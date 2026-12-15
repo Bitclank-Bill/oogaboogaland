@@ -227,6 +227,12 @@ comments you need kept (the bundle rewrites the file from its data).
 false, but each only switches on behaviour for a part that custom code builds (a board to
 ride, a mask to breathe through). On a plain-data Ooga they add nothing to see.
 
+`pixieDust: true` has small soft orbs of light rise round the Ooga from the ground to its waist, for an Ooga baked
+from its player's own repository (section 10); the intake does not take it in a cast file yet. A
+flame that burns is custom code: build each tongue of flame as a node of its own, its foot
+at the node's origin, and list the nodes as `k.parts.torch` (section 5). A circle laid flat on
+the ground under the Ooga turns slowly when its node is `k.parts.sigil`.
+
 A value outside these sends the file to custom review even though it holds no code.
 `npm run character:check` says so and names the field.
 
@@ -308,6 +314,10 @@ What tends to go wrong, from the Oogas already here:
   with four modelled legs and a body at least 0.64 m tall and 0.52 m long at its current
   scale also runs with a distinct gait when its Ooga sprints or when it falls behind on
   foot. It goes back to walking once it catches up. No extra character flag is needed.
+  For a pet that hops, such as a frog or a rabbit, set `parts.dog.hop = true`. It then
+  follows its Ooga in leaps instead of steps, crouched between them, with its hind legs
+  kicking back and its fore legs reaching for the landing. Whatever its size, it hurries
+  when its Ooga runs or when it falls behind, in longer, higher hops with hardly a pause.
   For a sprawling reptile, set `parts.dog.reptile = true`. List the fore left, fore right,
   hind left and hind right hip nodes in that order. Each hip has one knee or elbow child
   and that joint has one ankle child. Model the bend in their positions with neutral rotations

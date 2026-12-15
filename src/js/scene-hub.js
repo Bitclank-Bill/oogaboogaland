@@ -82,6 +82,7 @@
   const FINISH_FILL = [1, 0.86, 0.66];
   const DAY_STASH = { directStrength: 0, ambientFloor: 0, diffuseFloor: 0, torch: 0, lampFactor: 0, clear: new Float32Array(3), horizon: new Float32Array(3), zenith: new Float32Array(3), sky: new Float32Array(3), ground: new Float32Array(3), direct: new Float32Array(3) };
   const RENDER_OPTS = {
+    tightStaticBounds: true, trimPassInstances: true,
     clear: new Float32Array(3), horizon: new Float32Array(3), zenith: new Float32Array(3), sky: new Float32Array(3), ground: new Float32Array(3), sun: new Float32Array(3), direct: new Float32Array(3),
     light: { x: 0.55, y: 0.78, z: -0.25 }, sunDirection: { x: 0, y: 1, z: 0 }, moon: { x: 0, y: 1, z: 0 }, moonSun: { x: 0, y: -1, z: 0 }, celestialPole: { x: 0, y: Math.sin(20 * DEG), z: -Math.cos(20 * DEG) }, starMatrix: new Float32Array(9),
     stars: 0, torch: 0, day: 1, twilight: 0, lampFactor: 0, directStrength: 1, directionalLightStrength: 1, sunStrength: 1, moonStrength: 0, moonIllumination: 1, moonPhase: 0.5, ambientFloor: 0.18, diffuseFloor: 0, shadowStrength: 1, shadowFloor: 0, shadowBias: 0.002, outdoorDarkestSurfaceEstimate: 0.34, activeLightSource: "sun", latitude: 20, dayOfYear: 172, continuousDay: 171.5, solarDeclination: 0, siderealAngle: 0, sunAltitude: 90, sunAzimuth: 180, moonAltitude: -90, moonAzimuth: 0, sunriseHour: 6, sunsetHour: 18,
@@ -686,7 +687,7 @@
   const CLANKER_CAVITY = { floor: 0, ceiling: 0, caveIndex: 0 };
   const JETPACK_HUD_STATE = { owned: false, equipped: false, fuel: 1, blocked: false };
   let bifrostWalk = null;
-  let factoryDeparting = false, bifrostDeparting = false, factoryHeld = false;
+  let factoryDeparting = false, bifrostDeparting = false, factoryHeld = false, bifrostHeld = false;
   // The walk through the Lightning Factory's shield (factoryGlide): which way, the Ooga it walks, how long it has
   // walked, where the Ooga stood the frame before and whether it is through. `eyes` is the view through the walk, and
   // coming back out the Ooga walks on `stop` metres past the shield.
@@ -739,6 +740,11 @@
     window.addEventListener("pagehide", saveSpot);
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveSpot(); });
   }
+  // Aurora Heights keeps the island curtains lit between blocks, without starting a celebration.
+  // The race looks downhill. Lower the curtains partway with the haze bank as the lift climbs.
+  const levelAurora = { drop: 0.43, seed: 0.37, tier: 0, adjustment: 0, age: 0, power: 0.9, calm: false };
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let blockPulse = null;
   // The daylight inputs as last sampled; sampledDay starts at a never-true 0 so the first frame always samples.
   // `sampledSky` is the Cloud Hopper level sky sampled instead of the clock, and `skyHour` the hour the sky shows.
   let sampledHour = 0, sampledDay = 0, sampledLatitude = NaN, sampledContinuousDay = 0, sampledUtcMs = 0, sampledSky = null, skyHour = 12;
@@ -2018,7 +2024,7 @@
   let libraryPlugNode = null;
   const libraryPlugGeometry = () => {
     if (LIBRARY_PLUGS.has(island)) return LIBRARY_PLUGS.get(island);
-    const [U, ox, oy, oz] = island.sightGrid, PALETTE = BL.terrain.PALETTE, cos = Math.cos(LIBRARY.ry), sin = Math.sin(LIBRARY.ry);
+    const [U, ox, oy, oz] = island.sightGrid, PALETTE = island.cutawaySource.palette, cos = Math.cos(LIBRARY.ry), sin = Math.sin(LIBRARY.ry);
     const half = LIBRARY.width / 2, out = half + 2.5 * U, reach = Math.hypot(half, LIBRARY.depth + LIBRARY.entry) + 2 * U;
     const gx0 = Math.floor((LIBRARY.x - reach - ox) / U), gz0 = Math.floor((LIBRARY.z - reach - oz) / U);
     const gy0 = Math.floor((LIBRARY.floor - U - oy) / U), gy1 = Math.ceil((LIBRARY.floor + LIBRARY.height + U - oy) / U);
@@ -6221,7 +6227,8 @@
       }
       // A cube takes nothing with it: the backlog says what is left. Camera viewers see the same live event.
       if (poolEffectsActive || poolCameraActive) mempoolIsland.water.block(event.height);
-      hud.toast(`Block ${event.height} mined${event.txCount ? ` · ${event.txCount} transactions` : ""}`);
+      // The shared occasion already announces the height in every scene.
+      if (!RENDER_OPTS.blockSky) hud.toast(`Block ${event.height} mined${event.txCount ? ` · ${event.txCount} transactions` : ""}`);
       // The den's lottery miner shows NEW BLOCK for every block the network finds (it found none itself), with a
       // shower of sparks when its room is in view.
       if (headquarters) {
@@ -6930,10 +6937,14 @@
     const p = player.root.position, sr = Math.sin(m.ry), cr = Math.cos(m.ry), shield = BL.factoryModels.SHIELD_Z;
     const along = (p.x - m.x) * sr + (p.z - m.z) * cr, across = (p.x - m.x) * cr - (p.z - m.z) * sr;
     const feet = p.y - player.baseY - m.floorY;
-    if (w.phase === FACTORY_WALK_IN || (p.x - m.x) ** 2 + (p.y - m.floorY) ** 2 + (p.z - m.z) ** 2 <= FACTORY_NEAR2) {
+    const distance2 = (p.x - m.x) ** 2 + (p.y - m.floorY) ** 2 + (p.z - m.z) ** 2;
+    if (w.phase === FACTORY_WALK_IN || distance2 <= FACTORY_NEAR2) {
       factoryReady.approach();
       const working = factoryReady.working;
-      factoryReady.step(w.wait > 0 ? G.hurry : G.warm);
+      // Keep background work light on the paths past the Factory. Give it the full budget inside
+      // eight metres, or anywhere along the approach in line with the tunnel.
+      const approaching = w.phase === FACTORY_WALK_IN || distance2 <= 64 || Math.abs(across) < o.maxX;
+      factoryReady.step(w.wait > 0 ? G.hurry : approaching ? G.warm : G.warm / 3);
       w.warming = working || factoryReady.working;
     }
     if (factoryHeld) {
@@ -7142,7 +7153,12 @@
     const sr = Math.sin(p.ry), cr = Math.cos(p.ry);
     const along = (at.x - p.x) * sr + (at.z - p.z) * cr, across = (at.x - p.x) * cr - (at.z - p.z) * sr;
     const feet = at.y - player.baseY - p.floorY;
-    if (along > p.fieldZ || along < p.fieldZ - 2 || Math.abs(across) > p.halfW || feet < o.floorY - 0.12 || feet >= o.ceilingY) return;
+    // After a failed download give control back inside the field. Only a new crossing retries it.
+    if (along > p.fieldZ || along < p.fieldZ - 2 || Math.abs(across) > p.halfW || feet < o.floorY - 0.12 || feet >= o.ceilingY) {
+      bifrostHeld = false;
+      return;
+    }
+    if (bifrostHeld) return;
     b.phase.ripples.pulse(across, feet + 1, 0);
     world.bifrostCrossing = { ...BL.factoryWindow.doorView(pilot, p.ry + Math.PI), across };
     entering = bifrostDeparting = true;
@@ -7951,9 +7967,8 @@
     } else { hud.toast("That destination is unavailable."); return "That destination is unavailable."; }
     BL.scene.updateWorld(root);
     let found = false;
-    // Mouth approaches and the Bifrost stair foot need room on both axes:
-    // a wide body can overlap the whole arrival row but fit farther forward.
-    const depths = name === "lab" || name === "mirror" || name === "factory" || name === "bca" || name === "bifrost" || name.startsWith("leave-") ? NAVIGATION_DEPTHS : NAVIGATION_SAME_DEPTH;
+    // A whole arrival row can be blocked, including by the palms and bushes in front of the pile.
+    const depths = name === "pile" || name === "lab" || name === "mirror" || name === "factory" || name === "bca" || name === "bifrost" || name.startsWith("leave-") ? NAVIGATION_DEPTHS : NAVIGATION_SAME_DEPTH;
     if (randomPile) { PILE_ARRIVAL_SEARCH.next = 0; PILE_ARRIVAL_SEARCH.angle = Math.random() * Math.PI * 2; }
     const arrivals = randomPile ? 192 : depths.length * NAVIGATION_SIDES.length;
     for (let arrival = 0; arrival < arrivals; arrival++) {
@@ -8736,6 +8751,10 @@
   };
   const openJumbotron = () => hud.openBoard(jumbotronBoard);
   let prefetchAt = 0;
+  const prefetchNear = (p, mouth, scene) => {
+    const dx = p.x - mouth.x, dy = p.y - mouth.floorY, dz = p.z - mouth.z;
+    if (dx * dx + dy * dy + dz * dz <= 225) BL.deferred.prefetchScene(scene);
+  };
   let lazyBedJob = null;
   const stopLazyBedding = () => {
     const job = lazyBedJob;
@@ -8797,14 +8816,14 @@
     if (elapsed >= prefetchAt) {
       prefetchAt = elapsed + 0.25;
       const p = pilot.player ? pilot.player.root.position : camera.position;
+      if (bifrostIsle) prefetchNear(p, bifrostIsle.site.portal, "bifrost");
       for (let i = 0; i < caves.slots.length; i++) {
         const slot = caves.slots[i];
         if (!slot.scene || slot.status !== "open") continue;
         for (let j = 0; j < island.mouths.length; j++) {
           const mouth = island.mouths[j];
           if (mouth.id !== slot.id) continue;
-          const dx = p.x - mouth.x, dy = p.y - mouth.floorY, dz = p.z - mouth.z;
-          if (dx * dx + dy * dy + dz * dz <= 225) BL.deferred.prefetchScene(slot.scene);
+          prefetchNear(p, mouth, slot.scene);
           break;
         }
       }
@@ -8816,6 +8835,14 @@
     // A Cloud Hopper run flies under its level's own fixed sky, sampled once as it begins; the clock's hour still
     // turns the island's phases, so no phase toast comes of it, while the lamps light by the sky shown.
     const fixedSky = cloudPlaying() ? cloudHopper.sky : null;
+    if (fixedSky?.scenery === "aurora") {
+      levelAurora.age = elapsed;
+      levelAurora.calm = reduceMotion.matches;
+      levelAurora.power = levelAurora.calm ? 0.46 : 0.9;
+      levelAurora.tier = blockPulse.power > 0 ? blockPulse.tier : 0;
+      levelAurora.adjustment = blockPulse.power > 0 ? blockPulse.adjustment : 0;
+      RENDER_OPTS.blockSky = levelAurora;
+    } else RENDER_OPTS.blockSky = blockPulse;
     skyHour = fixedSky ? fixedSky.hour : hour;
     // The ephemeris turns the sun 0.0042 deg/s of island time (a 6e-4-hour budget is 2.16 s and misses no
     // pixel), so it resamples only when an input drifts; a fast debug clock misses the budget every frame,
@@ -9092,7 +9119,11 @@
     if (!cloudPlaying() && !copyOn) timechainIsland.gate.view(dt);
     if (factoryMouth && !cloudPlaying()) factoryWalk.eyes.view(dt);
     // Tess moves after the view is set, so a tour's glide has the last word on it.
-    if (!cloudHopper?.active && !architectCave?.active && !architectCave?.arriving && !copyOn) islandGuide.update(dt, elapsed);
+    if (arrival) {
+      arrival.view(camera, pilot, performance.now(), !document.getElementById("curtain"), clouds);
+      if (!arrival.active) arrival = null;
+    }
+    if (!arrival && !cloudHopper?.active && !architectCave?.active && !architectCave?.arriving && !copyOn) islandGuide.update(dt, elapsed);
     if (architectCave) {
       architectCave.update(dt); RENDER_OPTS.cameraFeeds = architectCave.active ? architectCave.renderFeeds : null;
       ARCHITECT_OPTS.viewRoots = architectCave.viewRoots;
@@ -9822,9 +9853,7 @@
   // rock shows no wall outlines. Any other arrival builds it in `enter`, its wall build having run behind the fade, and
   // so does Canvas 2D, whose few frames a second would stretch the slices out over a minute.
   // A read that cannot wait (`headquarters.rockGuides`: an inspector, the suite) finishes the build at once.
-  // The deferred wall build's CPU as a share of the boot that ran without it (`bootDeferred`), so the boot tier judges the
-  // build it replaced: measured 2026-11-19 on an M-series Mac, 0.26 to 0.32 of the sliced boot, cold and warm.
-  const ROCK_GUIDES_SLICE_MS = 4, ROCK_GUIDES_IDLE = { timeout: 100 }, ROCK_GUIDES_BOOT_SHARE = 0.3;
+  const ROCK_GUIDES_SLICE_MS = 4, ROCK_GUIDES_IDLE = { timeout: 100 };
   const rockGuidesSlice = { until: 0, budget: ROCK_GUIDES_SLICE_MS, work: 0 };
   let rockGuidesSteps = null, rockGuidesHandle = 0, rockGuidesIdle = false, rockGuidesIdled = false;
   const stepRockGuides = () => {
@@ -9849,10 +9878,13 @@
   const rockGuidesWork = (deadline) => {
     rockGuidesHandle = 0;
     if (!rockGuidesSteps) return;
-    rockGuidesIdled = true;
     for (;;) {
-      const left = deadline ? deadline.timeRemaining() - 1 : 0;
-      rockGuidesSlice.budget = left >= 1 ? Math.min(ROCK_GUIDES_SLICE_MS, left) : ROCK_GUIDES_SLICE_MS;
+      // An expired idle callback has no spare frame time. Leave the busy-frame
+      // slice to advanceRockGuides instead of starting a full slice here.
+      const left = deadline ? deadline.timeRemaining() - 1 : ROCK_GUIDES_SLICE_MS;
+      if (left < 1) break;
+      rockGuidesIdled = true;
+      rockGuidesSlice.budget = Math.min(ROCK_GUIDES_SLICE_MS, left);
       if (stepRockGuides()) return;
       if (!deadline || deadline.timeRemaining() <= 2) break;
     }
@@ -11599,6 +11631,15 @@
     if (!uiGuideObjects) uiGuideObjects = collectViewObjects();
     return !objectGuides.actorVisible(cave, guideSegmentClear);
   };
+  // A camera turn into rock can demand dozens of nearby silhouettes at once.
+  // Use only real idle time while driving, one immutable bake from the latest
+  // view per frame. The first covered frame still resolves every missing shape.
+  let outlineIdle = 0;
+  const warmOutline = (deadline) => {
+    outlineIdle = 0;
+    const left = deadline.timeRemaining();
+    if (left >= 3 && controlledGuideActor()) objectGuides.result.bakeNext(Math.min(2048, (left - 1) * 300));
+  };
   const prepareCoveredView = function* (overlayCanvas, slice) {
     const actor = crew.list.find((cave) => cave.root.visible);
     if (!actor) return;
@@ -11731,7 +11772,7 @@
     const bananaActor = bananaCover.prepare(camera, player, player ? player.root.position.y - (gorilla ? 0 : player.baseY) : 0, gorilla ? player.gorilla.bodyHeight : player?.bodyHeight);
     uiGuideObjects = null; uiGuidesReady = true;
     try { fx.drawOverlay(dt, drawExtra); } finally { uiGuidesReady = false; }
-    let touchesRock = false, occluded = false, guides = null, exteriorRamp = false;
+    let touchesRock = false, occluded = false, guides = null, exteriorRamp = false, cap = null;
     if (closeMix < 1) {
       const eye = camera.position, tangent = Math.tan(camera.fov / 2), aspect = renderer.size.width / Math.max(1, renderer.size.height);
       const radius = camera.near * Math.sqrt(1 + tangent * tangent * (1 + aspect * aspect));
@@ -11757,9 +11798,14 @@
       const rockSection = viewEligible && !cutawayPool && touchesRock && actorVisible && !exteriorRamp;
       const objectsEnabled = viewEligible && !cutawayPool && (exteriorRamp || rockSection || !actorVisible);
       const bananaEnabled = bananaCover.state.cameraInPile;
+      if (objects.idleBake && viewEligible && !cutawayPool && !objectsEnabled && !bananaEnabled && !outlineIdle && typeof requestIdleCallback === "function") {
+        outlineIdle = requestIdleCallback(warmOutline);
+      }
       occluded = cutawayPool ? viewEligible && !actorVisible : objectsEnabled;
       const contourUpdates = sightGuides.state.updates;
-      guides = sightGuides.update(player, null, objects, camera, aspect, dt, objectsEnabled, rockSection, SIGHT_RECOMPUTE_HZ);
+      // The cap is the overlay's current path until cameraCover.draw consumes it. No painting between them.
+      if (rockSection) cap = cameraCover.prepareRock(camera, cameraRockAt);
+      guides = sightGuides.update(player, null, objects, camera, aspect, dt, objectsEnabled, rockSection, SIGHT_RECOMPUTE_HZ, cap);
       // Keep a separate cap pass so split objects stay legible in fruit.
       // It must not change the visibility rules in the clear part of the view.
       const fruitGuides = bananaGuides.update(bananaEnabled ? player : null, null, objects, camera, aspect, dt, bananaEnabled, true, SIGHT_RECOMPUTE_HZ);
@@ -11783,7 +11829,7 @@
       GUIDE_ACTOR_FORWARD[0] = (t.x - p.x) / length; GUIDE_ACTOR_FORWARD[1] = (t.y - p.y) / length; GUIDE_ACTOR_FORWARD[2] = (t.z - p.z) / length;
     }
     cameraCover.state.opacity = 0.22 * (1 - closeMix);
-    cameraCover.draw(camera, bananaActor ? null : player?.root, touchesRock, occluded, cameraRockAt, cameraRockMaterialAt, cutawayPool && player ? null : guides, dt, 0, null, exteriorRamp ? guideActorVisibleAt : null);
+    cameraCover.draw(camera, bananaActor ? null : player?.root, touchesRock, occluded, cameraRockAt, cameraRockMaterialAt, cutawayPool && player ? null : guides, dt, 0, null, exteriorRamp ? guideActorVisibleAt : null, false, cap);
     bananaCover.draw(camera, player, dt, guideActorVisibleAt, bananaGuides.state, null);
     drawFirstPersonFire(crew.player);
   };
@@ -11948,7 +11994,7 @@
     glCanvas = ctx.canvas; overlayCanvas = ctx.overlay;
     heldHub = false;
     listenHammockShots();
-    factoryDeparting = bifrostDeparting = factoryHeld = entering = false;
+    factoryDeparting = bifrostDeparting = factoryHeld = bifrostHeld = entering = false;
     Object.assign(factoryWalk, { phase: 0, cave: null, seen: false, through: false, beat: 0, grab: false, still: 0, hold: 0, settle: false });
     world.islandKeep = null;
     if (factoryMouth) factoryMouth.snap = false;
@@ -12049,22 +12095,12 @@
   };
   // Prepare only raw character rigs: the published crew, its stable roster order, input, health and NPC/remote
   // registration are still created together by enter. No partly populated actor registry reaches a live scene.
-  const preparedCharacters = models.scopedMap(), characterLocations = new Map();
-  const rememberCharacterLocations = () => {
-    if (!crew) return;
-    characterLocations.clear();
-    for (const cave of crew.list) {
-      const p = cave.root.position;
-      characterLocations.set(cave.traits.name, { x: p.x, y: p.y, z: p.z });
-    }
-  };
+  const preparedCharacters = models.scopedMap();
   // A released hub comes back to an island its departure dropped, and to every hub-scoped model cache with it. The pure
   // builds run here in slices behind the fade, not in the swap frame (seconds on a phone): the island, the Mempool
   // island's meshes, the rock guides' walls (BL.rockGuides.prepareSteps) and every Ooga's rig. What is left for enter
   // is placing the props, the crew and the outline registry. A kept hub skips it; boot takes the same sliced path.
-  const prepareHubSteps = function* (ctx) {
-    if (heldHub || ctx.from === "hub") return null;
-    preparedCharacters.clear();
+  const landscapeSteps = function* (ctx) {
     const factory = caves.slots.find(slot => slot.status === "open" && slot.scene === "factory");
     const options = { seed: SEED, roofHole: factory ? { id: factory.id, ...BL.factoryModels.ROOF_TUBE } : null, nook: LIBRARY };
     const slice = { until: 0, budget: BL.buildTasks.SLICE_MS, work: 0 };
@@ -12091,19 +12127,13 @@
       yield;
       BL.solidProps.prepare(geometry);
     }
-    const roster = contributors.activeRoster, point = camera ? camera.position : PILE_VIEW.target;
-    const requested = ctx.world.pilot || params.get("character")?.trim().toLowerCase();
-    const distance = contributor => {
-      if (requested && contributor.name.toLowerCase() === requested.toLowerCase()) return -Infinity;
-      const p = characterLocations.get(contributor.name);
-      return p ? (p.x - point.x) ** 2 + (p.y - point.y) ** 2 + (p.z - point.z) ** 2 : Infinity;
-    };
-    // Last-visit positions give an exact nearest-first priority on a rebuild. Cold boot has no placed actors yet;
-    // its requested driver leads, then stable roster order. A cold spatial spawn planner remains a separate step.
-    const nearest = roster.map((contributor, index) => ({ contributor, index, distance: distance(contributor) }))
-      .sort((a, b) => a.distance - b.distance || a.index - b.index).slice(0, 10).map(row => row.contributor);
-    const first = new Set(nearest), ordered = nearest.concat(roster.filter(contributor => !first.has(contributor)));
-    for (const contributor of ordered) {
+  };
+  const prepareHubSteps = function* (ctx) {
+    if (heldHub || ctx.from === "hub") return null;
+    preparedCharacters.clear();
+    if (!ctx.builtLandscape) yield* landscapeSteps(ctx);
+    // Enter takes the finished rigs by name. Snapshot the roster in case it grows between yields.
+    for (const contributor of contributors.activeRoster.slice()) {
       preparedCharacters.set(contributor.name, models.caveman(contributors.traitsFor(contributor.name)));
       yield;
     }
@@ -12125,7 +12155,10 @@
   // hub's return in slices, a kept hub's resume in its first slice, since that never pauses. `enter` drains it at
   // once for any other caller. `pause` gives the event loop back once a slice has run its budget; between slices
   // nothing of the visit runs, and input stays held.
+  let arrival = null;
   const enterSteps = function* (ctx) {
+    arrival = ctx.arrival || null;
+    blockPulse = RENDER_OPTS.blockSky = ctx.pulse;
     const slice = { until: performance.now() + ENTER_SLICE_MS };
     prefetchAt = 0;
     reuseHub = ctx.hubPolicy === "keep";
@@ -12133,7 +12166,7 @@
     ({ renderer, game, world, go } = ctx);
     poolEffectsActive = poolCameraActive = false; poolEffectsTime = 0;
     glCanvas = ctx.canvas;
-    factoryDeparting = bifrostDeparting = factoryHeld = false;
+    factoryDeparting = bifrostDeparting = factoryHeld = bifrostHeld = false;
     Object.assign(factoryWalk, { phase: 0, cave: null, seen: false, through: false, beat: 0, grab: false, still: 0, hold: 0, settle: false });
     world.islandKeep = null;
     overlayCanvas = ctx.overlay;
@@ -12778,9 +12811,13 @@
     // Driving an Ooga builds the visitor a separate body (crew.js); its NPC stays on its track, drawn as a ghost.
     // The body takes part in the mirror and every portal as a roster Ooga does, for exactly as long as it exists.
     shared.separateBodies = true;
-    shared.onBody = (body, on) => {
+    const portals = [factoryMouth, bcaMouth, bifrostIsle].filter(Boolean);
+    const trackCharacter = body => {
       const height = body.traits.height * 2, verts = Math.max(body.headOpen.verts.length, body.headClosed.verts.length);
-      const portals = [factoryMouth, bcaMouth, bifrostIsle];
+      trackMirrorObject(body.root, height, verts);
+      for (const place of portals) place.phase.body.track(body.root, height, verts);
+    };
+    shared.onBody = (body, on) => {
       if (on) {
         // Its root is sightHidden, like a remote rig's: its UI uses the overlay's exact visibility test, and no scenery
         // pass or registry refresh takes it for scenery. The outline registry holds it as a character instead (guideBody);
@@ -12791,15 +12828,14 @@
         body.solidBounds = new Float64Array(6);
         mirrorActorRadius(body);
         crew?.setJetpackOwnership(body, true, hubModels.jetpack(), hubModels.jetFlame());
-        trackMirrorObject(body.root, height, verts);
-        for (const place of portals) place?.phase.body.track(body.root, height, verts);
+        trackCharacter(body);
         guideBody(body, true);
         npcGhosts?.set(body.npc, true);
       } else {
         // Forgotten while it still stands in the scene: crew.js detaches it only after this.
         guideBody(body, false);
         untrackMirrorObject(body.root);
-        for (const place of portals) place?.phase.body.untrack(body.root);
+        for (const place of portals) place.phase.body.untrack(body.root);
         fx.hush(body);
         npcGhosts?.set(body.npc, false);
       }
@@ -12873,25 +12909,15 @@
     listenHammockShots();
     BL.net.setHub(true);
     for (const cave of crew.list) crew.setJetpackOwnership(cave, true, hubModels.jetpack(), hubModels.jetFlame());
-    mirrorCave.body = BL.mirrorBody.create(mirrorCave.node, crew.cavemen);
+    mirrorCave.body = BL.mirrorBody.create(mirrorCave.node, new Map());
     pile.core.geometry.cameraFeedKeep = true;
     models.bananaTileGeometry().cameraFeedKeep = models.bananaTileGeometry(true).cameraFeedKeep = true;
     architectCave = BL.architectCave.create({ root, renderer, camera, pilot, crew, mirror: mirrorCave, weather, mouths: island.mouths,
       places: { pool: mempoolIsland.place, repos: repoIsland.spot, sphere: timechainIsland.place, bifrost: bifrostIsle?.site.node.position,
         hq: island.headquarters, library: LIBRARY, gate: island.gate } });
     yield* pause(slice);
-    for (const cave of crew.list) entropyLab.phase.body.track(cave.root, cave.traits.height * 2,
-      Math.max(cave.headOpen.verts.length, cave.headClosed.verts.length));
-    if (factoryMouth) for (const cave of crew.list) factoryMouth.phase.body.track(cave.root, cave.traits.height * 2,
-      Math.max(cave.headOpen.verts.length, cave.headClosed.verts.length));
-    if (bcaMouth) for (const cave of crew.list) bcaMouth.phase.body.track(cave.root, cave.traits.height * 2,
-      Math.max(cave.headOpen.verts.length, cave.headClosed.verts.length));
-    if (bifrostIsle) for (const cave of crew.list) bifrostIsle.phase.body.track(cave.root, cave.traits.height * 2,
-      Math.max(cave.headOpen.verts.length, cave.headClosed.verts.length));
-    for (const veil of caveVeils) for (const cave of crew.list) veil.phase.body.track(cave.root, cave.traits.height * 2,
-      Math.max(cave.headOpen.verts.length, cave.headClosed.verts.length));
-    for (let caveIndex = 0; caveIndex < crew.list.length; caveIndex++) {
-      const cave = crew.list[caveIndex];
+    for (const cave of crew.list) {
+      trackCharacter(cave);
       cave.root.matrixLiving = true;
       cave.solidBounds = new Float64Array(6);
       mirrorActorRadius(cave);
@@ -13422,6 +13448,7 @@
     if (arcadeMouth) arcadeMouth.entrance.stay();
     if (labDoor) { labDoor.entrance.stay(); world.cleanroomCrossing = null; }
     factoryHeld = factoryDeparting;
+    bifrostHeld = !!world.bifrostCrossing;
     entering = factoryDeparting = bifrostDeparting = false;
     factoryWalk.phase = 0; factoryWalk.seen = factoryWalk.through = factoryWalk.grab = false; factoryWalk.still = factoryWalk.hold = 0;
     if (factoryWalk.eyes) factoryWalk.eyes.reset();
@@ -13451,7 +13478,6 @@
       BL.headquartersDen.liveBoard(false);
       headquarters.denSite.den.shown = headquarters.denSite.den.group.visible = false;
     }
-    rememberCharacterLocations();
     stopLazyBedding();
     // What was readied behind the shield goes with the visit: the hall's own visit now holds its meshes, and a later
     // approach readies again whatever it needs.
@@ -13482,6 +13508,8 @@
     ghostHoverText = "";
     POOL_BLOCK_HIT.node = POOL_BLOCK_HIT.owner = GHOST_HIT.node = GHOST_HIT.owner = LIVE_HIT.node = LIVE_HIT.owner = null;
     selectDebugGorilla(null);
+    arrival = null;
+    blockPulse = RENDER_OPTS.blockSky = null;
     islandGuide.dispose();
     islandGuide = null;
     // GAME MODE ends with the visit; the island comes back built afresh.
@@ -13577,6 +13605,8 @@
     cameraCover.dispose();
     bananaCover.dispose();
     solids.dispose(); totemSolids.dispose();
+    if (outlineIdle) cancelIdleCallback(outlineIdle);
+    outlineIdle = 0;
     dropRockGuidesWork();
     if (rockGuides) rockGuides.dispose();
     delete headquarters.rockGuides;
@@ -13739,8 +13769,6 @@
     routed(place) { spotPlace = spotPlaceOf(place); },
     // Readying the hall takes a slice of frames that are otherwise the island's; the tier does not judge them.
     get warming() { return factoryWalk.warming || !!arcadeMouth?.entrance.warming || !!headquarters?.denSite.warming || !!labDoor?.entrance.warming; },
-    // The wall build a WebGL2 boot leaves for after its first paint, as a share of the boot CPU measured without it.
-    get bootDeferred() { return rockGuidesSteps ? ROCK_GUIDES_BOOT_SHARE : 0; },
     // The Lightning Factory's builders stay warm while the island runs, since its shield walks straight in.
     keeps: ["factory", "arcade"],
     root: null, camera: null, input: null, debug: null,
@@ -13764,6 +13792,7 @@
   };
   BL.scenes = BL.scenes || {};
   hubScene.prepare = place => place === "cloud-hopper" ? BL.deferred.load("cloud-hopper") : null;
+  hubScene.landscapeSteps = landscapeSteps;
   hubScene.buildSteps = prepareHubSteps;
   hubScene.controlsHelp = touch => {
     const H = BL.controlsHelp;
@@ -13837,8 +13866,13 @@
     const actor = clankerPlay?.active ? clankerPlay.player : pilot?.player;
     if (!actor || !island || !Object.hasOwn(MAP_ZONES, name)) return false;
     const p = actor.root.position, from = zoneOf(actor, !!clankerPlay?.active), to = MAP_ZONES[name], step = BL.zoneMap.next(from, to);
+    out.inZone = from === to;
+    out.vineBridge = false;
     out.note = "Entrance reached · use the on-screen action";
-    if (step && doorToward(from, step, out, p.x, p.z)) return true;
+    if (step && doorToward(from, step, out, p.x, p.z)) {
+      out.vineBridge = step === "rainforest" && BL.zoneMap.routeFrom(from) === "outside" && !!mempoolIsland;
+      return true;
+    }
     if (to === "hq") {
       if (BL.zoneMap.routeFrom(from) === "hq") { out.x = p.x; out.y = p.y; out.z = p.z; out.note = name === "basement" ? "Inside HQ · follow the stairs down to the basement" : "You are inside HQ"; return true; }
       return mouthDoor("hq", out, p.x, p.z);

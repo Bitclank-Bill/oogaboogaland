@@ -723,23 +723,14 @@
     }
     return M.merge(...parts);
   };
-  const slotOutlines = () => {
+  const slotOutlines = (dealerWells = true) => {
     const y = FELT_Y + 0.004, hw = CARD_W / 2 + SLOT_PAD, hd = CARD_L / 2 + SLOT_PAD, parts = [];
     const strip = (w, d, x, z) => parts.push(M.box({ w, h: 0.001, d, color: GOLD, emissive: 0.2, offset: { x, y, z } }));
     for (const slot of ZONES.slots) {
       strip(2 * hw, SLOT_LINE, slot.x, slot.z - hd + SLOT_LINE / 2); strip(2 * hw, SLOT_LINE, slot.x, slot.z + hd - SLOT_LINE / 2);
       strip(SLOT_LINE, 2 * hd - 2 * SLOT_LINE, slot.x - hw + SLOT_LINE / 2, slot.z); strip(SLOT_LINE, 2 * hd - 2 * SLOT_LINE, slot.x + hw - SLOT_LINE / 2, slot.z);
     }
-    if (!lite) {
-      parts.push(wells());
-      // A shallow change rack on the back rail, clear of the deck and burn pile.
-      const z = -RAIL_B, y = RAIL_TOP;
-      parts.push(M.box({w:.59,h:.024,d:.145,color:"#b98b49",offset:{x:-.66,y,z}}));
-      parts.push(M.box({w:.565,h:.012,d:.12,color:"#211920",offset:{x:-.66,y:y+.014,z}}));
-      for (const [i,color] of ["#c7443b","#efd399","#427c73","#362846"].entries()) {
-        for (let k=0;k<3;k++) parts.push(M.moved(disk(.05,0,.012,color,10),-.87+i*.14,y+.02+k*.013,z));
-      }
-    }
+    if (!lite && dealerWells) parts.push(wells());
     const geo = M.merge(...parts); geo.castShadow = false;
     return geo;
   };
@@ -836,6 +827,7 @@
       column: yield* at(() => K.column({ h: 8.8 })), palm: yield* at(palm), post: yield* at(ropePost), chandelier: yield* at(chandelierFrame), crystals: yield* at(crystals), ray: yield* at(chandelierRay),
       pinstripeGold: M.lathe({ segments: 64, profile: [[1, FELT_Y + 0.005], [0.993, FELT_Y + 0.005]], color: "#f2cf6e", emissive: 0.45 })
     };
+    built.terraceSlots = lite ? built.slots : slotOutlines(false);
     // Brushed brass and opal share the pendant mesh. Keep the lighter
     // finish there so the diffuser still supplies most of its own light.
     built.chandelier.tintedMetal = .72;

@@ -143,6 +143,7 @@
       retry.type = "button"; retry.className = "link"; retry.textContent = "Try again";
       retry.addEventListener("click", () => location.reload(), { once: true });
       saying.textContent = "The island could not open. "; saying.appendChild(retry);
+      curtain.removeAttribute("aria-hidden");
       curtain.dataset.failed = "true";
       retry.focus();
       return;
@@ -164,6 +165,10 @@
   window.BL.hud.setDonationStats(game.state);
   // world survives scene swaps: banana level, equipment ownership, and the Ooga handed from hub to scene.
   const world = { level: START_BANANAS, pilot: null };
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const pulse = BL.worldPulse.create($("block-occasion"), reduced);
+  const arrival = BL.islandArrival.create(world, params, DEBUG, reduced);
+  const rehearsal = DEBUG ? Number(params.get("rehearsal")) : 0;
   const debugMagazines = DEBUG ? (params.get("mag") === "2" ? 2 : params.get("mag") === "1" ? 1 : 0) : 0;
   world.magazine = { owned: debugMagazines > 0, count: debugMagazines, ammo: debugMagazines ? 30 : 0, carrier: null };
 
@@ -314,7 +319,7 @@
     // settles, whatever the old scene's last frames report (outdoor-scope.js `hold`); the next scene reports after.
     window.BL.outdoorScope.hold(true);
     controlsHelp.close();
-    transition = { next, place, out: true, t: 0, held: 0, instant, ready: true, redirect: null, failed: null, controller: new AbortController() };
+    transition = { next, place, out: true, t: 0, instant, ready: true, redirect: null, failed: null, controller: new AbortController() };
     if (next.prepare) {
       try { settle(transition, models.withScope(next.id, () => next.prepare(place, { ...ctx, signal: transition.controller.signal }, next.id))); }
       catch (error) { transition.failed = error; }
@@ -335,7 +340,7 @@
     if (active && active.id !== "hub") go("hub");
   });
   const agentPlay = BL.agent.createPlay();
-  const ctx = { renderer, canvas: sceneCanvas, overlay: overlayCanvas, game, world, go, agentPlay, hubPolicy: KEEP_HUB ? "keep" : "release", from: null, place: null, signal: null };
+  const ctx = { renderer, pulse, canvas: sceneCanvas, overlay: overlayCanvas, game, world, go, agentPlay, hubPolicy: KEEP_HUB ? "keep" : "release", from: null, place: null, signal: null };
   cabinetView = window.BL.arcadeView.create({ canvas: sceneCanvas, renderer, go });
   ctx.cabinet = cabinetView;
   const sceneSections = [...document.querySelectorAll("[data-scene]")];
@@ -498,7 +503,7 @@
     // a way out, with honest wording: an entry error says nothing about whether the deployment changed.
     active = null;
     window.BL.net.leaveCabinet();
-    if (t) t.entering = t.building = t.entryFailed = true;
+    if (t) t.entering = t.building = true;
     visitController?.abort();
     holdInput(true);
     window.BL.hud.offerReload("Ooga Booga Land could not be opened");
@@ -607,14 +612,11 @@
   };
   const stepTransition = (dt) => {
     // A scene entering in slices carries the transition on when its last slice is done (`swap`'s `done`).
-    if (transition.entering) {
-      if (fade === 1 || transition.instant) transition.held += dt;
-      return;
-    }
+    if (transition.entering) return;
     // Instant crossings skip the fade ramp. The departing scene can keep updating,
     // but drawFade covers preparation and sliced entry with an opaque black hold.
     if (transition.instant) {
-      if (!transition.ready || !buildLanding(transition)) { transition.held += dt; return; }
+      if (!transition.ready || !buildLanding(transition)) return;
       const arrive = () => { settled(); fade = 0; };
       if (transition.failed) abandon();
       else { const { next, place } = landing(transition); if (!swap(next, place, arrive)) return; }
@@ -624,7 +626,6 @@
     transition.t += dt;
     if (transition.out) {
       fade = Math.min(1, transition.t / FADE);
-      if (fade === 1) transition.held += dt;
       if (fade < 1 || !transition.ready || !buildLanding(transition)) return;
       const t = transition, fadeIn = () => { t.out = false; t.t = 0; };
       if (transition.failed) abandon();
@@ -636,7 +637,6 @@
     if (fade === 0) settled();
   };
   // Fills in CSS pixels (clientWidth/clientHeight, cached above), not backing-store pixels.
-  // Loading holds stay plain black, including an instant crossing awaiting its destination.
   const drawFade = () => {
     overlayCtx.globalAlpha = transition && transition.instant && (!transition.ready || transition.entering) ? 1 : fade;
     overlayCtx.fillStyle = "#000000";
@@ -731,7 +731,12 @@
     BL.destinationMap.update(now);
     minimap.update(now);
     elapsed += dt;
-    if (transition) stepTransition(dt);
+    if (transition) {
+      if (arrival.active) arrival.stop();
+      stepTransition(dt);
+    }
+    if (pulse.epoch !== -Infinity) pulse.sample(net.serverNow(), !transition && !arrival.active &&
+      (active?.id === "hub" || active?.id === "factory" || active?.id === "poker"));
     // Hold the fully black frame while resumable pure builders run; the old visit keeps its graph and controls.
     if (transition && transition.building) { drawFade(); return; }
     // The panels hold the scene, unless a live session needs it to keep stepping.
@@ -762,10 +767,16 @@
     updateWorldClock(now);
     // The view is final now: judge the driven heads from it, whatever moved it after the pilot did (pilot.js `settle`).
     BL.pilot.settle(active.camera);
+    // An opaque crossing still advances the old simulation and controls.
+    // No 3D pass can contribute a pixel while a deferred route is loading.
+    if (transition && transition.out && !transition.ready && (transition.instant || fade === 1)) {
+      active.input.update(); drawFade(); return;
+    }
     const drawn = renderer.render(active.root, active.camera, active.renderOpts, activeMeshRigs);
     if (drawn && !firstPlayable && !curtain.isConnected && !inputHeld && !transition) {
       firstPlayable = true;
       mark("first-playable");
+      if (rehearsal) pulse.rehearse(rehearsal, net.serverNow(), params.get("adjustment"));
     }
     if (drawn && !firstDraw) {
       firstDraw = true;
@@ -934,6 +945,8 @@
     checkVersion();
     if (document.hidden) {
       window.cancelAnimationFrame(raf);
+      pulse.clear();
+      if (arrival.active) arrival.stop();
       raf = 0;
       startHidden();
       return;
@@ -968,9 +981,18 @@
     worldBlockHeight.textContent = height ? height.toLocaleString("en-US") : "\u2014";
     worldBlock.setAttribute("aria-label", height ? `Bitcoin block height ${height}` : "Bitcoin block height unavailable");
   };
-  const unsubscribeBlockHeight = chain.subscribe(showBlockHeight);
+  const unsubscribeBlockHeight = chain.subscribe(snapshot => {
+    showBlockHeight(snapshot);
+    // REST may win the race. Only a header linked to the observed tip is
+    // news. A reconnect's baseline and a stale tab must remain silent.
+    if (snapshot.headerArrival && snapshot.headers.length && Date.now()-snapshot.headerSeenAt < 5000)
+      pulse.announce(snapshot.headers[0].height, BL.net.serverNow());
+  });
   const unsubscribeBlockFeed = mempool.subscribe((event) => {
-    if (event.type === "block") showBlockHeight(event);
+    if (event.type === "block") {
+      showBlockHeight(event);
+      pulse.announce(event.height, BL.net.serverNow());
+    }
   });
   showBlockHeight(chain.snapshot);
   if (!params.has("nosim") && params.get("mempool") !== "0") mempool.start();
@@ -1143,12 +1165,9 @@
   const ISLAND_FIRST = ["hub", "drop", "orbit"].includes(Object.hasOwn(scenes, sceneId) ? sceneId : Object.keys(scenes)[0]);
   if (terrainController && ISLAND_FIRST) window.BL.deferred.load("terrain-cache")?.catch(() => {});
   const boot = async () => {
-    // A signed-in newcomer must join before crew construction, including direct routes.
-    // net.start is bounded; an unavailable backend leaves the static island usable.
-    await accountReady;
+    // Terrain and static buildings have no account state. Start them during
+    // /api/me, keeping every character, donation and visit behind the join.
     if (destroyed) return;
-    // Explicit debug fixtures retain their own cast and arrival; ordinary routes start with this visitor's Ooga.
-    if (!DEBUG) world.pilot = net.prepareLocalCharacter().handle;
     const constructionCPU = window.BL.buildTasks.cpu;
     let first = Object.hasOwn(scenes, sceneId) ? scenes[sceneId] : scenes[Object.keys(scenes)[0]], place = routed && routed.place;
     if (!DEBUG && BL.arcadeCabinets.get(first.id)) { place = `cabinet:${first.id}`; first = scenes.arcade; }
@@ -1162,6 +1181,24 @@
       } catch { /* A rejected opt-in build uses the ordinary path unless this page was destroyed. */ }
       if (destroyed) { models.release(first.id, []); return; }
     }
+    let builtLandscape = false;
+    if (first === scenes.hub && first.landscapeSteps) {
+      try {
+        mark("landscape-start");
+        await BL.buildTasks.run(first.landscapeSteps(ctx), first.id, bootBuildController.signal);
+        mark("landscape-ready");
+        builtLandscape = true;
+      } catch (error) {
+        models.release(first.id, []);
+        if (!destroyed) { failBootDonations(); entryFailed(null, error); openCurtain(); }
+        return;
+      }
+    }
+    await accountReady;
+    if (destroyed) { models.release(first.id, []); return; }
+    if (!DEBUG) world.pilot = net.prepareLocalCharacter().handle;
+    if (first === scenes.hub && !place && !params.has("view") && !params.has("signin")) ctx.arrival = arrival;
+    else arrival.stop();
     if (first.prepare) {
       try {
         const redirect = await window.BL.buildTasks.measure(() => models.withScope(first.id, () => first.prepare(place, { ...ctx, signal: bootBuildController.signal }, first.id)));
@@ -1179,7 +1216,7 @@
     const bootFailed = (error) => { failBootDonations(); entryFailed(null, error); openCurtain(); };
     if (first.buildSteps) {
       try {
-        const steps = window.BL.buildTasks.measure(() => models.withScope(first.id, () => first.buildSteps({ ...ctx, place, signal: bootBuildController.signal })));
+        const steps = window.BL.buildTasks.measure(() => models.withScope(first.id, () => first.buildSteps({ ...ctx, place, builtLandscape, signal: bootBuildController.signal })));
         await window.BL.buildTasks.run(steps, first.id, bootBuildController.signal);
       } catch (error) {
         models.release(first.id, []);
@@ -1204,14 +1241,14 @@
         if (step.done) finish();
         else {
           active = null;
-          const rest = (function* () {
-            yield* steps;
+          await BL.buildTasks.run(steps, first.id, bootBuildController.signal);
+          const beforeUpload = BL.buildTasks.cpu;
+          const uploads = (function* () {
             yield;
-            const beforeUpload = performance.now();
-            yield* renderer.prepareSteps(first.root, first.renderOpts?.meshRigs === true, { until: beforeUpload + window.BL.buildTasks.SLICE_MS / 2 });
-            uploadCPU = performance.now() - beforeUpload;
+            yield* renderer.prepareSteps(first.root, first.renderOpts?.meshRigs === true, { until: performance.now() + BL.buildTasks.SLICE_MS / 2 });
           })();
-          await window.BL.buildTasks.run(rest, first.id, bootBuildController.signal);
+          await BL.buildTasks.run(uploads, first.id, bootBuildController.signal);
+          uploadCPU = BL.buildTasks.cpu - beforeUpload;
           finish();
         }
       } catch (error) {
@@ -1239,10 +1276,9 @@
     }
     mark("core-ready");
     mark("ready");
-    // A restored island counts as the build it replaced, and so does a build the scene left for after its first paint
-    // (`bootDeferred`), so neither starts a device a tier higher.
+    // Seed the opening quality once, counting a restored island as the build it replaced.
+    // After the first paint, autoTier judges delivered frames, including any work on the walls.
     bootCPU = window.BL.buildTasks.cpu - constructionCPU - uploadCPU + (window.BL.terrainCache?.stats.credit || 0);
-    bootCPU *= 1 + (active?.bootDeferred || 0);
     tierFromBoot(bootCPU);
     raf = window.requestAnimationFrame(frame);
     if (terrainController && window.BL.terrainCache?.stats.lastSource === "miss") fillTerrain();
@@ -1268,6 +1304,7 @@
       menu: gameMenu,
       renderer,
       startLevel: START_BANANAS,
+      pulse,
       get bootCPU() { return bootCPU; },
       hubPolicy: ctx.hubPolicy,
       project: renderer.project,
@@ -1324,6 +1361,8 @@
   }
   const destroy = () => {
     cabinetView.dispose();
+    arrival.stop();
+    pulse.clear();
     BL.destinationMap.dispose();
     minimap.dispose();
     controlsHelp.dispose();

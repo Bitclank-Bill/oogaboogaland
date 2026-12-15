@@ -20,7 +20,9 @@
   // all six are shuffled. The cut card goes in CUT to CUT + CUT_SPAN cards from the back. `SHUFFLE_S`: the dealer's shuffle
   // (blackjack-dealer.js), RIFFLES riffles of it, which no deal comes before.
   const SHOE = 312, CUT = 65, CUT_SPAN = 27, RIFFLES = 6, D = BL.pokerRules.DEAL;
-  const SHUFFLE_S = D.GATHER + RIFFLES * (D.SPLIT + D.RIFFLE + D.BRIDGE + D.SQUARE) + D.CUT + D.HOME;
+  // The six short passes on the cloth keep their own pace as the poker hands riffle in the air.
+  const RIFFLE_S = .45, PASS_S = D.SPLIT + RIFFLE_S + D.BRIDGE + D.SQUARE;
+  const SHUFFLE_S = D.GATHER + RIFFLES * PASS_S + D.CUT + D.HOME;
   // Seat numbers run along an open semicircle. The two ends are separated by the dealer.
   const inRound = (phase,p) => p && (p.wager || phase !== "bets" && phase !== "result" && p.hands?.length);
   const canTake = (state,j,practice) => {
@@ -64,7 +66,7 @@
     return cards;
   };
   // Showing an ace or a ten, the dealer looks at the hole card before anyone plays, for PEEK_S.
-  const PEEK_S = 2.4, peeks = up => value(up) >= 10;
+  const PEEK_S = 1.2, peeks = up => value(up) >= 10;
   // The side bets, each as much as the table's minimum: on the player's first two cards being a pair, and on those two and
   // the dealer's first card making a poker hand. What each makes and pays to one, or null.
   const SIDES = Object.freeze(["Perfect Pairs", "21+3"]), HANDS = 4;
@@ -333,5 +335,5 @@
         if (s.phase === "insurance" && !s.seats.some(p => p && "insure" in p)) s.due = Math.min(s.due || Infinity, s.dealt || 1);
       } };
   };
-  BL.blackjackRules = Object.freeze({ TABLES, SEATS, BUY, MINS, MAXS, HIGH_MINS, HIGH_MAXS, STACKS, ACTS, PACES, BOTS_MAX, DEFAULTS, validSetup, SHOE, RIFFLES, SHUFFLE_S, PEEK_S, peeks, SIGNAL_MS, INSURE_MS, SIDES, HANDS, pairs, threes, staked, paid, fits, canTake, value, score, totalLabel, create });
+  BL.blackjackRules = Object.freeze({ TABLES, SEATS, BUY, MINS, MAXS, HIGH_MINS, HIGH_MAXS, STACKS, ACTS, PACES, BOTS_MAX, DEFAULTS, validSetup, SHOE, RIFFLES, RIFFLE_S, PASS_S, SHUFFLE_S, PEEK_S, peeks, SIGNAL_MS, INSURE_MS, SIDES, HANDS, pairs, threes, staked, paid, fits, canTake, value, score, totalLabel, create });
 })();

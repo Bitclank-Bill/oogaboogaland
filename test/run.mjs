@@ -1235,7 +1235,8 @@ const visibilityStorageProof = async ({ compact = false, deferred = false } = {}
     let values = 0, exact = true, tightBacking = true, bytes = 0, count = 0, sharedIdentity = true;
     for (const [source, geometry] of guides.geometryRecords()) {
       const shared = B.characterVisibility.meshOf?.(source);
-      sharedIdentity &&= !!shared && geometry.indices === shared.order && geometry.triangleIndices === shared.indices;
+      sharedIdentity &&= !!shared && geometry.indices === shared.order && geometry.triangleIndices === shared.indices
+        && ["bounds", "left", "right", "starts", "counts"].every(key => ArrayBuffer.isView(shared[key]) && geometry[key] === shared[key]);
       const v = source.verts, expected = [];
       // The shared fan retains zero-area faces, which the exact ray predicate rejects;
       // edge and sample construction above still applies its original degenerate-face filter.
@@ -1425,6 +1426,22 @@ const visibilityStorageProof = async ({ compact = false, deferred = false } = {}
       lazyContours &&= materializations > 0 && materializations < 20;
       delayed.refresh(); lazyContours &&= delayed.contourScratchClear();
       eager.dispose(); delayed.dispose(); a.dispose(); b.dispose();
+      // A widening rock cut must restore lines before the next 15 Hz contour tick, including a segment
+      // crossing the cap with both ends outside. Compare against the unbounded production filter.
+      camera.position.x = 0;
+      const whole = sight(), bounded = sight(), lines = [];
+      for (let i = 0; i < 64; i++) lines.push(-0.2, 1 + i / 100, 8, 0.2, 1 + i / 100, 8);
+      lines.push(0, -2, 8, 0, 2, 8);
+      const edges = { version: 1, count: lines.length / 6, lines, ownerCapacity: 1 };
+      const band = { left: 0, right: 320, top: 95, bottom: 105, width: 320, height: 200 };
+      const all = whole.update(actor, null, edges, camera, 1.6, 0.25, true, true, 15);
+      const cut = bounded.update(actor, null, edges, camera, 1.6, 0.25, true, true, 15, band);
+      lazyContours &&= all.count === edges.count && cut.count === 1 && cut.sources[0] === 64;
+      band.top = 0;
+      const restored = bounded.update(actor, null, edges, camera, 1.6, 1 / 60, true, true, 15, band);
+      lazyContours &&= restored.count === all.count && restored.ownerAlphas[0] === all.ownerAlphas[0]
+        && all.lines.subarray(0, all.count * 6).every((v, i) => v === restored.lines[i]);
+      whole.dispose(); bounded.dispose();
     }
     return { lazyContours, exact, unchanged, bounded, tightBacking, storage, demand, sharedIdentity, coverAlignment, nearBounds, nearCases, boundaryHits, gridQueries, deferredExact, deferredGrids, deferredFewer, eagerBoundaryBuilds, deferredBoundaryBuilds, deferredRepeatBoundaryBuilds, values, count, bytes, lifecycle: sharedBake && removal && replacement && survivor && released && second.geometryRecords().size === 0 && hiddenTransitions, sharedBake, removal, replacement, survivor, released, hiddenTransitions, hiddenCases, disposed: guides.stats.registered === 0 };
   })()`, context);
@@ -3749,8 +3766,8 @@ const { npcLaneSpacingProbe, npcLaneCornerProbe, npcLaneCurveProbe, npcLabLanePr
   // Check the real lab trail from both ends, using the camera's screen-right
   // basis both down the authored curve and in the walking character's heading.
   const npcLabLaneProbe = ({ dt = 1 / 60 } = {}) => {
-    const B = window.__ooga, BL = window.BL, S = BL.scene, scene = BL.scenes.hub, rows = [];
-    const actors = [...B.cavemen.values()], cave = actors.find((c) => c.state === "working") || actors[0], path = B.island.path;
+    const B = window.__ooga, BL = window.BL, S = BL.scene, rows = [];
+    const path = B.island.path;
     const mouth = B.mouths.find((m) => m.id === "c11");
     let trail = null, nearest = Infinity;
     for (const line of path.centerlines) {
@@ -3759,29 +3776,36 @@ const { npcLaneSpacingProbe, npcLaneCornerProbe, npcLaneCurveProbe, npcLabLanePr
     }
     const points = trail.filter((p) => Math.hypot(p.x, p.z) > path.debug.ringCenterRadius + 1 && Math.hypot(p.x, p.z) < 15);
     const view = BL.math.mat4.create(), eye = { x: 0, y: 1, z: 0 }, ahead = { x: 0, y: 1, z: 0 }, up = { x: 0, y: 1, z: 0 };
-    const update = scene.update, propVisibility = B.props.map(prop => prop.node.visible);
-    scene.update = () => {}; B.pilot.release(true);
-    for (const prop of B.props) prop.node.visible = false;
-    for (const c of actors) {
-      c.root.visible = false; c.state = "working"; c.bedTravel.mode = ""; c.walk = null;
-      c.act.kind = "idle"; c.act.until = c.nextBuildAt = 1e12; c.hop = c.hopV = 0;
-    }
-    cave.root.visible = true;
-    let time = BL.scenes.hub.elapsed;
+    // Live hub NPCs follow the island clock or walk straight to local spots.
+    // Use the hub's lane planner and terrain with a crew we can step in isolation.
+    const root = S.createNode(), noop = () => {}, { npcPaths, solids } = B.headquarters;
+    const crew = BL.crew.create({ root, world: { level: 0 }, npcPaths, walkable: solids.npcWalkable,
+      groundAt: B.island.surfaceAt, npcDestinationBlocked: solids.npcDestinationBlocked,
+      input: { add: noop, remove: noop }, hud: { setRosterRow: noop }, game: { state: {} },
+      pile: { footprintEdge: 1, pileEdge: () => 1 }, viewYaw: 0, buildSpots: [], walkIn: { x: 0, z: 3 },
+      bedrolls: BL.contributors.roster.map((entry, i) => ({ x: 30 + i * 2, y: 0, z: 30, hidden: true })),
+      fx: { say: noop, zzzAt: noop, burst: noop, puff: noop, spawnParticle: noop, damageNumber: noop }
+    });
+    let time = 0;
     try {
+      const actors = [...crew.cavemen.values()], cave = actors[0];
+      for (const c of actors) { c.root.visible = false; c.state = "away"; c.bedTravel.mode = ""; }
+      cave.root.visible = true; cave.override = cave.state = "working";
+      cave.act.until = cave.nextBuildAt = cave.yawnAt = 1e12;
       for (const direction of [1, -1]) {
         const start = direction > 0 ? points[0] : points.at(-1), end = direction > 0 ? points.at(-1) : points[0];
-        Object.assign(cave.root.position, { x: start.x, y: cave.baseY, z: start.z });
+        Object.assign(cave.root.position, { x: start.x, y: B.island.surfaceAt(start.x, start.z) + cave.baseY, z: start.z });
         cave.act.kind = "wander"; Object.assign(cave.act.spot, { x: end.x, z: end.z, ry: 0 });
         cave.walk = { tx: end.x, tz: end.z, speed: 2.8, phase: 0, heading: Math.atan2(end.x - start.x, end.z - start.z), to: "spot" };
         cave.root.rotation.y = cave.walk.heading;
         cave.hop = cave.hopV = 0; cave.avoidance.tx = cave.pathing.tx = NaN; cave.avoidance.navigation.mode = 0;
         Object.assign(cave.traffic, { moving: false, waiting: false, leader: null });
-        S.updateWorld(scene.root); B.headquarters.solids.props.sync();
+        S.updateWorld(root);
+        const plans = cave.pathing.plans;
         let frames = 0, samples = 0, minimumRight = Infinity, minimumFacingRight = Infinity, laneError = 0, maximumHop = 0, maximumStep = 0;
         while (cave.walk && frames++ < Math.ceil(20 / dt)) {
           const p = cave.root.position, x = p.x, z = p.z;
-          B.crew.update(dt, time += dt); S.updateWorld(scene.root);
+          crew.update(dt, time += dt); S.updateWorld(root);
           maximumStep = Math.max(maximumStep, Math.hypot(p.x - x, p.z - z)); maximumHop = Math.max(maximumHop, cave.hop);
           if (Math.hypot(p.x - start.x, p.z - start.z) < 1.5 || Math.hypot(p.x - end.x, p.z - end.z) < 1.5) continue;
           let nearest = Infinity, right = 0, lateralX = 0, lateralZ = 0;
@@ -3800,13 +3824,10 @@ const { npcLaneSpacingProbe, npcLaneCornerProbe, npcLaneCurveProbe, npcLabLanePr
           minimumFacingRight = Math.min(minimumFacingRight, lateralX * view[0] + lateralZ * view[8]);
           laneError = Math.max(laneError, Math.abs(right - 0.35));
         }
-        rows.push({ direction, start, end, frames, samples, minimumRight, minimumFacingRight, laneError, maximumHop, maximumStep, arrived: !cave.walk });
+        rows.push({ direction, start, end, frames, plans: cave.pathing.plans - plans, samples, minimumRight, minimumFacingRight, laneError, maximumHop, maximumStep, arrived: !cave.walk });
       }
       return { dt, rows };
-    } finally {
-      for (let i = 0; i < B.props.length; i++) B.props[i].node.visible = propVisibility[i];
-      scene.update = update;
-    }
+    } finally { crew.dispose(); }
   };
 
   // The actual lab spoke joins a circular route at a sharp angle. The offset
@@ -4343,9 +4364,13 @@ const session = (url, steps, opts, final) => output.run({ lines: [], results: []
       };
     })()` });
     if (opts.initScript) await b.send("Page.addScriptToEvaluateOnNewDocument", { source: opts.initScript });
-    await b.open(url);
-    await b.focus(true);
-    await untilReady(b, opts.readyMs);
+    // Cold-boot fixtures install their hooks before the very first navigation.
+    if (opts.coldBoot) { b.bootURL = url; b.bootResult = null; }
+    else {
+      await b.open(url);
+      await b.focus(true);
+      await untilReady(b, opts.readyMs);
+    }
     ready = Date.now();
     for (const [i, [name, fn, open]] of steps.entries()) {
       const from = i ? b.logs.length : 0;
@@ -4497,7 +4522,7 @@ const LANES = Number(process.env.LANES) || (availableParallelism() >= 12 ? 3 : 2
 const CARNIVAL = ["skee", "hoops", "shy", "claw", "hockey", "billiards", "darts", "pinball", "ride"], RETRO = ["invaders", "snake", "pong", "stampede", "flap", "breaker", "dash", "stacker"];
 const DEFER_SCENES = [
   [/^poker|^lounge-track/, ["poker"]], [/^dsb$/, ["dsb"]], [/^raid-scene$/, ["raid"]], [/^timechain|^lecture-|^party-radio$/, ["timechain"]],
-  [/^hangar-scene$/, ["hangar"]], [/^keep-scene$/, ["keep", "keephalls", "bifrost"]], [/^cloud-hopper$/, ["arcade", "hub"]], [/^halloween/, ["arcade"]],
+  [/^hangar-scene$/, ["hangar"]], [/^keep-scene$/, ["keep", "keephalls", "bifrost"]], [/^bifrost-scene$/, ["bifrost", "hub"]], [/^cloud-hopper$/, ["arcade", "hub"]], [/^halloween/, ["arcade"]],
   [/^cleanroom-scene$/, ["cleanroom"]], [/^arcade$/, ["arcade", ...CARNIVAL, ...RETRO]], [/^arcade-scene$/, ["arcade"]], [/^carnival-scene$/, [...CARNIVAL, ...RETRO]],
   [/^factory-scene$/, ["factory", "hangar"]], [/^race/, ["race"]], [/^orbit/, ["orbit"]], [/^mine/, ["mine"]], [/^drop/, ["drop"]], [/^block-(scene|viewer)$/, ["block"]],
   [/^terrain-cache$|^hq-den$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]]
@@ -4808,6 +4833,25 @@ const canvasSurfaceCacheChecks = async () => {
   cache.get(a, rec); cache.dispose();
   if (cache.size || cache.pixels || canvases.some(c => c.width || c.height) || canvases.length > 9) failures++;
   record("Canvas surface reuse: unchanged faces reuse exact shaded images, every content/lighting/dimension input invalidates, an oversized surface shades once a frame, and eviction, scene release and disposal bound owned canvases", failures === 0, JSON.stringify({ failures, paints, canvases: canvases.length }));
+  {
+    let count = 0;
+    const room = create(() => count++), dome = geometry(), floor = geometry(), start = canvases.length;
+    dome.imageSurface.canvas = { width: 4096, height: 1024 };
+    floor.imageSurface.canvas = { width: 1920, height: 1920 };
+    for (let frame = 0; frame < 3; frame++) {
+      room.frame();
+      for (let face = 0; face < 68; face++) {
+        room.get(frame === 1 ? floor : dome, rec);
+        room.get(frame === 1 ? dome : floor, rec);
+      }
+    }
+    const reuse = count === 6;
+    floor.imageSurface.version++; room.get(floor, rec);
+    room.release(new Set());
+    record("Canvas surface reuse: interleaved Timechain dome and floor shade once each per frame, track content changes and release both backings",
+      reuse && count === 7 && canvases.length === start + 2 && canvases.slice(start).every(c => !c.width && !c.height), JSON.stringify({ count }));
+    room.dispose();
+  }
   // The curved jumbotron: a 1200x540 board drawn as ten faces a frame, each lit a little differently, under a sun
   // that moves every frame. It shades at most once a frame, and a slot keeps its backing store across repaints.
   const board = create(canvas => { canvas.serial = ++paints; }), slide = geometry();
@@ -5479,6 +5523,17 @@ const characterChecks = async () => {
     return !bytes;
   }).map(c => c.handle);
   record("characters: every Ooga's look passes the Cloud Hopper replay codec, so a record run uploads its ghost (regression: #897)", unreplayable.length === 0, JSON.stringify(unreplayable));
+  {
+    const vox = BL.models.makeVox(), opts = { unit: 0.125, palette: ["#334455", "#cc7722"] };
+    vox.fill(-4, 4, -2, 2, -3, 3, (x, y, z) => (x + y - z) % 5 ? (x + y + z) & 1 : null);
+    const same = () => JSON.stringify(BL.models.voxelGeometry(vox, opts)) ===
+      JSON.stringify(BL.models.voxelGeometry({ each: vox.each, has: vox.has }, opts));
+    const compact = same();
+    vox.set(10000, 0, 1, 0);
+    const sparse = same();
+    vox.set(0.5, 2, 3, 1);
+    record("voxel occupancy: dense, sparse and half-cell models preserve every face, colour and vertex in order", compact && sparse && same());
+  }
   const spare = BL.models.spareMagazine();
   collect(spare.node);
   for (const name of ["jumbotron-font", "jumbotron", "factory-kiosk-core", "factory-kiosk", "factory-models", "kortik-models", "tess"])
@@ -9340,11 +9395,10 @@ const soloDebugChecks = async () => {
   record("solo debug URL: filtered activity references retain the complete canonical roster across refreshes", r.preserved && r.canonical.length === CAST, JSON.stringify(r));
 };
 const labLanes = async (b) => {
-  for (const dt of RATES) {
-  const r = await b.evaluate(`(${npcLabLaneProbe.toString()})(${JSON.stringify({ dt })})`);
-  record(`work movement lab lanes: ${1 / dt}Hz outbound and returning characters keep to their actual facing-right side`, r.rows.length === 2 && r.rows.every((row) => row.arrived && row.samples > 0 && row.minimumRight > 0 && row.minimumFacingRight > 0 && row.laneError < 0.05 && row.maximumHop === 0 && row.maximumStep <= 2.8 * dt + 1e-6), JSON.stringify(r));
+  for (const dt of [1 / 20, 1 / 60]) {
+    const r = await b.evaluate(`(${npcLabLaneProbe.toString()})(${JSON.stringify({ dt })})`);
+    record(`work movement lab lanes: ${1 / dt}Hz lane planner’s outbound and returning walkers keep to their actual facing-right side`, r.rows.length === 2 && r.rows.every((row) => row.arrived && row.plans > 0 && row.samples > 0 && row.minimumRight > 0 && row.minimumFacingRight > 0 && row.laneError < 0.05 && row.maximumHop === 0 && row.maximumStep <= 2.8 * dt + 1e-6), JSON.stringify(r));
   }
-
 };
 const workCaveTrips = async (b) => {
   for (const dt of [1 / 20, 1 / 60]) {
@@ -23133,16 +23187,20 @@ const hubHostedDen = { name: "hub hosted den", label: "den", refuse: "/js/hq-den
 // file, served here behind a switch (`refused`, path prefixes) that answers 503, as a deploy mid-flight can, and the page's
 // own script, jumbotron snapshot and stylesheet follow (`--page-assets`). The source and portable pages keep every group
 // inline, so only this page can show what a scene reads before its code arrives.
-const hostedSite = async () => {
-  const html = readFileSync(join(root, "oogaboogaland.html"), "utf8"), out = mkdtempSync(join(tmpdir(), "ooga-hosted-"));
+const buildHostedPage = (out) => {
+  const html = readFileSync(join(root, "oogaboogaland.html"), "utf8");
   const deferred = new Map();
   for (const [, src, group] of readFileSync(join(root, "src/index.html"), "utf8").matchAll(/<script src="([^"]+)" data-defer="([a-z-]+)"><\/script>/g)) deferred.set(group, [...(deferred.get(group) || []), src]);
   // A module's block in the built page runs from its marker to the next module's.
   // A hosted-only group (the lounge's recordings) is not in the page at all: its bundle comes from the source, as
   // scripts/site.mjs builds it.
   const block = (src) => { const start = html.indexOf(`// ---- ${src} ----\n`); return start < 0 ? `// ---- ${src} ----\n${readFileSync(join(root, "src", src), "utf8").trim()}` : html.slice(start, html.indexOf("\n\n// ---- ", start + 1)); };
+  return externalizePage(externalizeModules(html, out, deferred, block), out, block, ["js/jumbotron-data.js"]);
+};
+// Share only the read-only build. Each test owns its origin, failures and request history.
+const hostedSite = async ({ page, out }) => {
   // `gone` answers 404, as a chunk a later deploy replaced does.
-  const page = externalizePage(externalizeModules(html, out, deferred, block), out, block, ["js/jumbotron-data.js"]), refused = [], gone = [], fetched = [], probed = [];
+  const refused = [], gone = [], fetched = [], probed = [];
   const server = createServer((req, res) => {
     const path = req.url.split("?")[0];
     if (path.startsWith("/css/")) { res.setHeader("content-type", "text/css"); return res.end(readFileSync(join(out, path))); }
@@ -23156,7 +23214,7 @@ const hostedSite = async () => {
   });
   await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
   return { origin: `http://127.0.0.1:${server.address().port}`, refused, gone, fetched, probed,
-    close: async () => { await new Promise(resolve => server.close(resolve)); rmSync(out, { recursive: true, force: true }); } };
+    close: () => new Promise(resolve => server.close(resolve)) };
 };
 // A refused bundle is logged by the browser as a failed resource; that line is the fixture's, not the page's.
 const dropRefusals = (b) => { for (let i = b.logs.length - 1; i >= 0; i--) if (/status of (?:503|404)/.test(b.logs[i])) b.logs.splice(i, 1); };
@@ -23194,21 +23252,30 @@ const arcadeHostedDrop = { name: "arcade hosted drop cabinet", refuse: "/js/drop
   record("arcade hosted: a refused Ooga Drop download returns from the cabinet without a fade or held controls, and Space at the same cabinet asks again and opens the game", recovered && refused && opened && asked === 2, JSON.stringify({ recovered, refused, opened, asked, fetched: site.fetched }));
 } };
 // The factory's code refused while the Ooga walks into the 2 o'clock shield, as offline or after a redeploy.
-const factoryHostedShield = { name: "factory hosted shield", refuse: "/js/factory-scene-", why: "regression: a refused factory download sent the Ooga back still inside the shield, which entered again on the same step, looping fade, toast and fetch with no frame of control", run: async (b, site) => {
-  await b.evaluate(`(() => { const B = window.__ooga, a = B.cavemen.get("portlandhodl"), slot = window.BL.caves.slots.find((s) => s.scene === "factory"), m = B.mouths.find((m) => m.id === slot.id), along = window.BL.factoryModels.SHIELD_Z + 0.6; if (B.crew.player !== a) B.pilot.possess(a); B.pilot.navigate({ position: { x: m.x + Math.sin(m.ry) * along, y: m.floorY, z: m.z + Math.cos(m.ry) * along }, yaw: m.ry, pitch: 0.2, dist: 5 }); B.advance(0.5, 1 / 60); window.__mouth = { x: m.x, z: m.z, ry: m.ry }; })()`);
-  const inKey = await b.evaluate(`(() => { const m = window.__mouth; return [-Math.sin(m.ry), -Math.cos(m.ry)]; })()`);
-  const asked = () => site.fetched.filter(chunkOf("factory-scene")).length;
+const hostedShield = id => ({ name: id + " hosted shield", refuse: "/js/" + id + "-scene-", why: "regression: a failed download left the Ooga in the shield, looping fade, toast and fetch with no frame of control", run: async (b, site) => {
+  const inKey = await b.evaluate(`(() => {
+    const B = __ooga, a = B.cavemen.get("portlandhodl"), factory = ${id === "factory"};
+    const m = factory ? B.mouths.find(m => m.id === BL.caves.slots.find(s => s.scene === "factory").id) : B.bifrost.site.portal;
+    const along = factory ? BL.factoryModels.SHIELD_Z + 0.6 : 0.9, sx = Math.sin(m.ry), sz = Math.cos(m.ry);
+    if (B.crew.player !== a) B.pilot.possess(a);
+    B.pilot.navigate({ position: { x: m.x + sx * along, y: m.floorY, z: m.z + sz * along }, yaw: m.ry, pitch: 0.2, dist: 5 });
+    B.advance(0.5, 1 / 60);
+    return [-sx, -sz];
+  })()`);
+  const asked = () => site.fetched.filter(chunkOf(id + "-scene")).length;
   await walkToward(b, inKey[0], inKey[1], 0.8);
-  const notified = await untilPage(b, 'B.scene === "hub" && !B.transitioning && ({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}}).textContent.includes("could not be opened")', 15000);
+  const notified = await untilPage(b, 'B.scene === "hub" && !B.transitioning && document.querySelector("#message-log li:last-child:not([data-gone])")?.children[1].textContent.includes("could not be opened")', 15000);
   await b.sleep(4000);
   const refused = { asked: asked(), ...await b.evaluate(`({ scene: __ooga.scene, transitioning: __ooga.transitioning, driving: !!__ooga.pilot.player })`) };
   site.refused.length = 0;
   dropRefusals(b);
   await walkToward(b, -inKey[0], -inKey[1], 0.8);
   await walkToward(b, inKey[0], inKey[1], 0.8);
-  const entered = await untilPage(b, 'B.scene === "factory" && !B.transitioning', 15000);
-  record("factory hosted: a refused factory download sends the Ooga back once, driving, until it steps out of the shield, and walking back in opens the hall", notified && refused.asked >= 1 && refused.asked <= 2 && refused.scene === "hub" && !refused.transitioning && refused.driving && entered && asked() > refused.asked, JSON.stringify({ notified, refused, entered, fetched: site.fetched }));
-} };
+  const entered = await untilPage(b, `B.scene === ${JSON.stringify(id)} && !B.transitioning`, 15000);
+  record(`${id} hosted: a refused ${id} download sends the Ooga back once, driving, until it steps out of the shield, and walking back in opens the hall`,
+    notified && refused.asked >= 1 && refused.asked <= 2 && refused.scene === "hub" && !refused.transitioning && refused.driving && entered && asked() > refused.asked,
+    JSON.stringify({ notified, refused, entered, fetched: site.fetched }));
+} });
 // The hub reaches first play without constructing an unrelated cabinet game.
 const hubHostedOptionalGame = { name: "hub hosted optional game", refuse: "/js/cloud-hopper-", why: "rule: an island visit leaves Cloud Hopper unloaded, and its real cabinet can recover from a refused download without losing its actor", run: async (b, site) => {
   const cold = await b.evaluate(`({ absent: !BL.cloudHopper && !document.querySelector(".cloud-hopper-panel"), scene: __ooga.scene, frames: __ooga.renderedFrames })`);
@@ -23338,10 +23405,10 @@ const secretColdStorageHosted = { name: "secret cold storage hosted", refuse: "/
     again.open && again.jet && opened.end === "left" && there.scene === "poker" && there.ooga === "portlandhodl" && there.salon === 1 && there.fromTube <= 0.5 && there.facing <= 0.3,
     JSON.stringify({ again, opened, there, asked: asked() }));
 } };
-for (const [id, step, path] of [["hub", hubHostedOptionalGame, "/"], ["hub", hubHostedDen, "/"], ["hub", hubHostedDenRoom, "/"], ["orbit", orbitHosted, "/oogaorbit"], ["orbit", orbitHostedDeploy, "/oogaorbit"], ["arcade", arcadeHostedDrop, "/oogaarcade"], ["factory", factoryHostedShield, "/"], ["bifrost", secretColdStorageHosted, "/"]]) {
+for (const [id, step, path] of [["hub", hubHostedOptionalGame, "/"], ["hub", hubHostedDen, "/"], ["hub", hubHostedDenRoom, "/"], ["orbit", orbitHosted, "/oogaorbit"], ["orbit", orbitHostedDeploy, "/oogaorbit"], ["arcade", arcadeHostedDrop, "/oogaarcade"], ["factory", hostedShield("factory"), "/"], ["bifrost", hostedShield("bifrost"), "/"], ["bifrost", secretColdStorageHosted, "/"]]) {
   if (ONLY && !onlyMatches(step.name)) continue;
-  tasks.push({ name: `${id} hosted${step.gone ? " deploy" : ""}${step.label ? ` ${step.label}` : ""}`, scene: id, perf: false, run: async () => {
-    const site = await hostedSite();
+  tasks.push({ name: `${id} hosted${step.gone ? " deploy" : ""}${step.label ? ` ${step.label}` : ""}`, scene: id, perf: false, hosted: true, run: async (files) => {
+    const site = await hostedSite(files);
     if (step.refuse) site.refused.push(step.refuse);
     if (step.gone) site.gone.push(step.gone);
     try { await fold(`${site.origin}${path}?debug=1&nosim=1&net=0&fps=0&hour=12&day=80&character=portlandhodl${step.query ? "&" + step.query : ""}`, [[step.name, (b) => step.run(b, site)]]); }
@@ -33038,7 +33105,7 @@ scene("hub", { label: "Merge Rock", query: "hour=0&pos=0", steps: [{
       JSON.stringify(result));
   }
 }] });
-scene("hub", { opts: !ONLY || onlyMatches(hubArrival.name) ? { initScript: `(${hubSleepWire.toString()})()` } : {}, steps: [hubArrival, { name: `work movement lab lanes ${1 / RATES[0]}Hz`, why: "regression: work walkers left their facing-right side of the lab lane", open: "on about 4 boots in 30 the lane targets sit on the centre or far side; unfixed", run: labLanes }, donation("hub"), hubWalking, hudVisit, hubKeptDelivery, hubMapNavigation, hubRainforestSteps, hubRoutes, hubGrounding, hubCloudCamera, hubCloudFraming, hubKeypadRedirect, trip("hub")] });
+scene("hub", { opts: !ONLY || onlyMatches(hubArrival.name) ? { initScript: `(${hubSleepWire.toString()})()` } : {}, steps: [hubArrival, { name: "work movement lab lanes 20Hz and 60Hz", why: "regression: work walkers left their facing-right side of the lab lane", run: labLanes }, donation("hub"), hubWalking, hudVisit, hubKeptDelivery, hubMapNavigation, hubRainforestSteps, hubRoutes, hubGrounding, hubCloudCamera, hubCloudFraming, hubKeypadRedirect, trip("hub")] });
 // These steps set Oogas' states or activity by hand and expect the crew to show them at once: the page crew's own
 // routine, which runs with `islandworld=0` (and in tabs from before the island world), not the world's.
 scene("hub", { label: "crew by hand", query: "islandworld=0", steps: [hubSeparateBodies, hubFall, trip("hub"), factoryActivityRouting, hubLiveWake] });
@@ -33188,7 +33255,42 @@ const hubEntryHold = { name: "hub entry hold", why: "regression: a released hub 
       && resumed.scene === "hub" && resumed.previewQuiet && resumed.live && resumed.actions === 1
       && held.padConnected && held.padReads >= 3 && held.padNeutral && resumed.padNoReplay && resumed.padQuiet, JSON.stringify({ held, pressed, resumed }));
 } };
-scene("hub", { label: "release policy", query: "hubcache=release", steps: [hudVisit, hubEntryHold, hubSlicedReturn, trip("hub")] });
+const hubRockMask = { name: "hub rock mask", why: "regression: changing the rock cut at a fixed camera must expose the right wall and preserve an independently outlined actor", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 320; canvas.height = 180;
+    document.body.appendChild(canvas);
+    const cover = BL.cameraCover.create(canvas), ctx = canvas.getContext("2d");
+    try {
+      const camera = BL.scene.createCamera(), actor = BL.scene.createNode();
+      Object.assign(camera.position, { x: 0, y: 0, z: 4 });
+      Object.assign(camera.target, { x: 0, y: 0, z: 0 });
+      const surface = [];
+      for (const x of [-1.5, 1.5]) {
+        BL.scene.addChild(actor, BL.scene.createNode({ geometry: BL.models.box({ w: 0.6, h: 0.6, d: 0.6, color: "#fff" }), position: { x, y: 0, z: 0 } }));
+        surface.push(x - 0.7, -1, 0, x + 0.7, -1, 0, x, 1, 0);
+      }
+      BL.scene.updateWorld(actor);
+      // Give the right side one more panel so stale cached masks can never pass.
+      surface.push(1.5, 1, 0, 2.2, -1, 0, 2.2, 1, 0);
+      const wall = { surface, surfaceCount: 3, surfaceGroups: [0, 0, 0], surfacePhases: [1], surfaceActive: true, surfaceVersion: 1 };
+      const guides = { rockOnly: true, structures: [wall], count: 0 }, rock = [128, 128, 128];
+      const draw = (side, outside = false) => {
+        ctx.clearRect(0, 0, 320, 180);
+        cover.draw(camera, actor, true, true, x => x * side > 0, () => rock, guides, 1 / 60, 0, null, null, outside);
+        return { ...cover.state };
+      };
+      const left = draw(-1), right = draw(1), repeat = draw(1), independent = draw(1, true);
+      wall.surfaceVersion++;
+      const fresh = draw(1);
+      return { partial: left.partialRock && right.partialRock, actor: left.faces, independent: independent.faces, wall: right.structureFaces,
+        moved: left.structureFaces === 1 && right.structureUpdates === left.structureUpdates + 1,
+        cached: repeat.structureCacheHits === right.structureCacheHits + 1 && repeat.structureFaces === right.structureFaces && right.structureFaces === fresh.structureFaces && fresh.structureUpdates === independent.structureUpdates + 1 };
+    } finally { cover.dispose(); canvas.remove(); }
+  })()`);
+  record("hub rock mask: a stationary camera follows a moving cut and keeps independent actor cues", r.partial && r.actor > 0 && r.independent === r.actor * 2 && r.wall === 2 && r.moved && r.cached, JSON.stringify(r));
+} };
+scene("hub", { label: "release policy", query: "hubcache=release", steps: [hudVisit, hubRockMask, hubEntryHold, hubSlicedReturn, trip("hub")] });
 const hubEntryFailure = async (b, stage) => {
   if (stage === "resume") await b.evaluate(`window.__resumeHud = __ooga.hud`);
   await tourGo(b, "lab");
@@ -33226,17 +33328,20 @@ const hubEntryFailure = async (b, stage) => {
   }
   record(`hub entry failure: ${phase} Reload works through the retained input hold and opens a fresh playable island`, reloaded);
 };
-const bootFixture = async (b, body) => {
-  const url = await b.evaluate("location.href");
-  const script = await b.send("Page.addScriptToEvaluateOnNewDocument", { source: `document.addEventListener("DOMContentLoaded",()=>{${body}})` });
-  await b.open(url);
-  // Each boot gets only its own fixture; later reloads in this session must not inherit intentional failures or holds.
-  await b.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: script.result.identifier });
+const bootFixture = async (b, body, before = "") => {
+  const script = await b.send("Page.addScriptToEvaluateOnNewDocument", { source: `${before}
+    document.addEventListener("DOMContentLoaded",()=>{${body}})` });
+  try {
+    await b.open(b.bootURL);
+    await b.focus(true);
+  } finally {
+    // A reload must never inherit the previous page's hold or intentional failure.
+    await b.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: script.result.identifier });
+  }
 };
 const bootWait = (b, condition, ms = 15000) => b.evaluate(`new Promise(resolve=>{const start=performance.now(),tick=()=>{let value=false;try{value=!!(${condition});}catch{}if(value||performance.now()-start>${ms})resolve(value);else setTimeout(tick,25);};tick();})`);
 const hubRendererFailure = { name: "hub renderer failure", why: "regression: black loading curtains hid the renderer failure message and retry control", run: async b => {
-  const normal = await b.evaluate(`(() => { const c = document.getElementById("curtain");
-    return !c || !c.dataset.failed && getComputedStyle(c.querySelector(".curtain-label")).visibility === "hidden"; })()`);
+  const normal = await b.evaluate('!document.getElementById("curtain")');
   const url = await b.evaluate("location.href");
   const script = await b.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
     window.__rendererFailure = { attempts: [], warnings: 0 };
@@ -33257,7 +33362,7 @@ const hubRendererFailure = { name: "hub renderer failure", why: "regression: bla
         hit: !!button && document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === button,
         x: rect?.x + rect?.width / 2, y: rect?.y + rect?.height / 2 };
     })()`);
-    record("renderer failure: normal loading stays black, but both failed renderers show a focused and clickable retry", normal && failed && r.attempts.includes("webgl2") && r.attempts.includes("2d") && r.warnings === 1 && r.text.includes("The island could not open.") && r.visible && r.focused && r.usable && r.hit, JSON.stringify(r));
+    record("renderer failure: normal play uncovers the game and both failed renderers show a focused and clickable retry", normal && failed && r.attempts.includes("webgl2") && r.attempts.includes("2d") && r.warnings === 1 && r.text.includes("The island could not open.") && r.visible && r.focused && r.usable && r.hit, JSON.stringify(r));
     await b.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: script.result.identifier });
     if (r.hit) {
       await b.mouse("mousePressed", r.x, r.y, { button: "left", buttons: 1 });
@@ -33267,15 +33372,37 @@ const hubRendererFailure = { name: "hub renderer failure", why: "regression: bla
     }
   } finally { await b.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: script.result.identifier }).catch(() => {}); }
 } };
-const hubBootHold = { name: "hub boot hold", why: "regression: sliced cold boot accepted canvas, HUD and keyboard input before the first visit was ready", run: async (b) => {
+// Input, upload accounting and queued donations all observe the same first visit.
+// Capture the tip before opening the map, which can replace the most recent message.
+const successfulBoot = async b => {
+  if (b.bootResult) return b.bootResult;
   await bootFixture(b, `
-    const H=BL.scenes.hub,steps=H.enterSteps,createPilot=BL.pilot.create,S=window.__bootHold={released:false,paused:false,actions:0};
+    const H=BL.scenes.hub,steps=H.enterSteps,createPilot=BL.pilot.create,S=window.__bootHold={released:false,paused:false,actions:0,seen:0};
+    const onDonation=H.onDonation;
+    H.onDonation=(...args)=>{S.seen++;return onDonation(...args);};
     BL.pilot.create=(...args)=>S.pilot=createPilot(...args);
     const createHud=BL.hud.create;BL.hud.create=(...args)=>{const hud=createHud(...args),onAction=hud.onAction;hud.onAction=fn=>onAction((...values)=>{S.actions++;return fn(...values);});return hud;};
     H.enterSteps=function*(ctx){S.signal=ctx.signal;const it=steps(ctx);it.next();S.paused=true;while(!S.released)yield;yield*it;};
+    const R=__ooga.renderer,prepare=R.prepareSteps,tier=window.__bootTier={initial:null},setQuality=R.setQuality;
+    R.setQuality=function(quality){tier.changes=(tier.changes||[]).concat({quality,at:performance.now(),ready:performance.getEntriesByName("ooga:ready").length>0});if(tier.initial===null)tier.initial=quality;return setQuality.call(this,quality);};
+    R.prepareSteps=function*(...args){tier.before=BL.buildTasks.cpu;yield*prepare.apply(R,args);BL.buildTasks.measure(()=>{const until=performance.now()+2000;while(performance.now()<until);});};
+  `, `
+    window.BL=window.BL||{};
+    Object.defineProperty(BL,"donations",{configurable:true,set(api){
+      Object.defineProperty(BL,"donations",{value:api,writable:true,configurable:true,enumerable:true});
+      const subscribe=api.subscribe;
+      api.subscribe=(fn,opts)=>{window.__bootTip=fn;return subscribe(fn,opts);};
+    }});
   `);
   const paused = await bootWait(b, "window.__bootHold?.paused");
   if (!paused) throw new Error("cold boot did not reach its first-slice pause");
+  const art = await b.evaluate(`(() => {
+    const c = document.getElementById("curtain");
+    return !!c && c.querySelectorAll(".curtain-half").length === 2 &&
+      [...c.querySelectorAll(".curtain-half,.curtain-label")].every(el => el.checkVisibility({visibilityProperty:true,opacityProperty:true})) &&
+      !!document.getElementById("curtain-saying").textContent;
+  })()`);
+  record("hub boot hold: the two jungle curtains and loading sign are visible during construction", art);
   const before = await b.evaluate(`(()=>{const S=__bootHold;S.before=JSON.stringify({mode:S.pilot.mode,aiming:S.pilot.aiming,preset:document.getElementById("detached-destination-name").textContent});return S.before;})()`);
   await b.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: 700, y: 450, deltaX: 0, deltaY: 120 });
   await b.evaluate(`(()=>{const map=document.getElementById("destination-hud"),canvas=document.getElementById("scene");map.click();canvas.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,pointerId:81,pointerType:"mouse",button:0,buttons:1}));canvas.dispatchEvent(new PointerEvent("pointerup",{bubbles:true,pointerId:81,pointerType:"mouse",button:0,buttons:0}));})()`);
@@ -33284,13 +33411,34 @@ const hubBootHold = { name: "hub boot hold", why: "regression: sliced cold boot 
   const held = await b.evaluate(`(()=>{const S=__bootHold,a=S.pilot.controls.read();return {scene:__ooga.scene,actions:S.actions,inert:[...document.querySelectorAll('[data-scene="hub"],#sheet,#equipment-hud,.joysticks,#act')].every(el=>el.inert),quiet:a.x===0&&a.y===0&&a.up===0&&a.yaw===0&&a.pitch===0,unchanged:S.before===JSON.stringify({mode:S.pilot.mode,aiming:S.pilot.aiming,preset:document.getElementById("detached-destination-name").textContent})};})()`);
   await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space" });
   await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "w", code: "KeyW" });
+  const captured = await b.evaluate(`typeof window.__bootTip==="function"`);
+  if (captured) await b.evaluate(`__bootTip({id:"boot-tip",sats:1200,handle:"boot-test",message:"",at:Date.now()},null)`);
   // A page with motion disabled gets no transitionend event.
   await b.evaluate(`document.getElementById("curtain").style.transition="none";__bootHold.released=true`);
+  const ready = await bootWait(b, 'window.__ooga?.scene==="hub"', 25000);
+  const tip = await b.evaluate(`({seen:__bootHold.seen,donations:__ooga.game.state.donations,
+    toast:document.querySelector("#message-log li:last-child:not([data-gone])")?.children[1].textContent})`);
+  const tier = await b.evaluate(`({...__bootTier,quality:__ooga.renderer.quality,cpu:BL.buildTasks.cpu})`);
   const uncovered = await bootWait(b, '!document.getElementById("curtain") && performance.getEntriesByName("ooga:first-playable").length === 1');
   record("hub boot hold: the first picture is playable even without a curtain transition", uncovered);
-  const resumed = await untilPage(b, 'B.scene==="hub"', 20000);
+  // Interact as soon as the HUD is live. Waiting for all animations to idle
+  // here would wait on the donation celebration and miss early input bugs.
+  const resumed = await untilPage(b, 'B.scene==="hub" && B.renderedFrames>=2 && !document.getElementById("curtain")', 20000);
+  return b.bootResult = { paused, held, resumed, before, ready, captured, tip, tier };
+};
+const hubBootHold = { name: "hub boot hold", why: "regression: sliced cold boot accepted canvas, HUD and keyboard input before the first visit was ready", run: async (b) => {
+  const { paused, held, resumed, before } = await successfulBoot(b);
   const live = await b.evaluate(`(()=>{const map=document.getElementById("destination-hud");map.click();document.querySelector('#minimap-places [data-place="lab"]')?.click();const previewQuiet=__bootHold.actions===0&&document.getElementById("minimap-full").open;document.getElementById("minimap-card-b").click();return {previewQuiet,live:!document.getElementById("equipment-hud").inert,actions:__bootHold.actions};})()`);
   record("hub boot hold: cold construction refuses HUD, wheel, canvas and Space/W input, then restores a live island", paused && held.scene === null && held.actions === 0 && held.inert && held.quiet && held.unchanged && resumed && live.previewQuiet && live.live && live.actions === 1, JSON.stringify({ held, resumed, live, before }));
+} };
+const hubBootTierUploads = { name: "hub boot tier uploads", why: "regression: initial GPU upload time moved a device from Medium to Low although construction had not changed", run: async (b) => {
+  const { ready, tier: state } = await successfulBoot(b);
+  // The outer builder charges the final slice only after prepareSteps returns.
+  record("hub boot tier uploads: an artificial 2 s upload does not force the opening quality tier to Low", ready && state.cpu - state.before >= 2000 && state.initial !== "low", JSON.stringify(state));
+} };
+const hubBootDonationReplay = { name: "hub boot donation replay", why: "regression: a donation delivered during sliced cold boot was counted but never shown by the arriving scene", run: async (b) => {
+  const { paused, captured, ready, tip: state } = await successfulBoot(b);
+  record("hub boot donation replay: the real subscription replays a boot tip to the arriving scene exactly once", paused && captured && ready && state.seen === 1 && state.donations === 1 && /1\.2K|1,200/.test(state.toast), JSON.stringify(state));
 } };
 const hubBootFailure = { name: "hub boot failure", why: "regression: a sliced cold-boot exception left a spinning curtain and live partial controls without recovery", run: async (b) => {
   await bootFixture(b, `
@@ -33316,36 +33464,49 @@ const hubBootPagehide = { name: "hub boot pagehide", why: "regression: non-persi
   state.logs = b.logs.filter(line => /AbortError|Build cancelled|Unhandled|exception/.test(line));
   record("hub boot pagehide: non-persisted pagehide closes the generator, stops CPU and marks, and leaves no rejection or first frame", paused && state.closed && state.aborted && state.frames === 0 && !state.ready && !state.drawn && state.cpuStopped && state.logs.length === 0, JSON.stringify(state));
 } };
-const hubBootTierUploads = { name: "hub boot tier uploads", why: "regression: initial GPU upload time moved a device from Medium to Low although construction had not changed", run: async (b) => {
-  await bootFixture(b, `
-    const R=__ooga.renderer,prepare=R.prepareSteps,S=window.__bootTier={initial:null},setQuality=R.setQuality;
-    R.setQuality=function(quality){S.changes=(S.changes||[]).concat({quality,at:performance.now(),ready:performance.getEntriesByName("ooga:ready").length>0});if(S.initial===null)S.initial=quality;return setQuality.call(this,quality);};
-    R.prepareSteps=function*(...args){S.before=BL.buildTasks.cpu;yield*prepare.apply(R,args);BL.buildTasks.measure(()=>{const until=performance.now()+2000;while(performance.now()<until);});S.after=BL.buildTasks.cpu;};
-  `);
-  const ready = await bootWait(b, 'window.__ooga?.scene==="hub"', 25000);
-  const state = await b.evaluate(`({initial:__bootTier.initial,changes:__bootTier.changes,before:__bootTier.before,after:__bootTier.after,quality:__ooga.renderer.quality,cpu:BL.buildTasks.cpu,logs:[]})`);
-  state.logs = b.logs.slice();
-  // `before` proves the fixture wrapped the boot's uploads; without it the tier check would pass on an ordinary boot.
-  record("hub boot tier uploads: an artificial 2 s upload does not force the opening quality tier to Low", ready && state.before !== undefined && state.initial !== "low", JSON.stringify(state));
-} };
-const hubBootDonationReplay = { name: "hub boot donation replay", why: "regression: a donation delivered during sliced cold boot was counted but never shown by the arriving scene", run: async (b) => {
-  await b.send("Page.addScriptToEvaluateOnNewDocument", { source: `(()=>{const timer=setInterval(()=>{if(!window.BL?.donations?.subscribe)return;clearInterval(timer);const subscribe=BL.donations.subscribe;BL.donations.subscribe=(fn,opts)=>{window.__bootDonation={fn};return subscribe(fn,opts);};},0);})()` });
-  await bootFixture(b, `
-    const H=BL.scenes.hub,steps=H.enterSteps,onDonation=H.onDonation,S=window.__bootDonationState={released:false,paused:false,seen:0};
-    H.onDonation=(...args)=>{S.seen++;return onDonation(...args);};
-    H.enterSteps=function*(ctx){const it=steps(ctx);it.next();S.paused=true;while(!S.released)yield;yield*it;};
-  `);
-  const paused = await bootWait(b, "window.__bootDonationState?.paused");
-  if (!paused) throw new Error("cold boot did not reach its donation pause");
-  const captured = await b.evaluate(`!!window.__bootDonation?.fn`);
-  if (captured) await b.evaluate(`__bootDonation.fn({id:"boot-tip",sats:1200,handle:"boot-test",message:"",at:Date.now()},null)`);
-  await b.evaluate(`__bootDonationState.released=true`);
-  const ready = await bootWait(b, 'window.__ooga?.scene==="hub"', 30000);
-  const state = await b.evaluate(`({ready:${ready},captured:!!window.__bootDonation?.fn,seen:__bootDonationState.seen,donations:__ooga.game.state.donations,toast:({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}}).textContent})`);
-  record("hub boot donation replay: the real subscription replays a boot tip to the arriving scene exactly once", paused && captured && ready && state.seen === 1 && state.donations === 1 && /1\.2K|1,200/.test(state.toast), JSON.stringify(state));
-} };
 scene("hub", { label: "renderer failure", steps: [hubRendererFailure] });
-scene("hub", { label: "boot lifecycle", query: "terrainworker=0", steps: [hubBootHold, hubBootFailure, hubBootPagehide, hubBootTierUploads, hubBootDonationReplay] });
+scene("hub", { label: "first expedition", query: "pos=0&character=hotpixelgroup&arrival=1", opts: { motion: true }, steps: [{
+  name: "first expedition", why: "playthrough: step out of the opening, set a walking bearing and see the first new block exactly once", run: async b => {
+    const r = await b.evaluate(`(() => {
+      const $ = id => document.getElementById(id), pulse = __ooga.pulse;
+      const offered = !$("arrival-route").hidden && $("island-arrival").hidden && !document.body.hasAttribute("data-landfall");
+      $("arrival-roam").focus();
+      $("arrival-fly").focus();
+      const canChoose = !$("arrival-route").hidden && !$("arrival-fly").hidden && document.activeElement === $("arrival-fly");
+      $("arrival-fly").click();
+      const opening = !$("island-arrival").hidden && $("arrival-route").hidden && document.body.hasAttribute("data-landfall")
+        && document.activeElement === $("arrival-skip");
+      $("arrival-skip").click();
+      const landed = $("island-arrival").hidden && !$("arrival-route").hidden && !document.body.hasAttribute("data-landfall")
+        && document.activeElement === $("arrival-guide");
+      $("arrival-guide").click();
+      const goal = BL.destinationMap.guiding({});
+      const play = $("arrival-route").hidden && !document.body.hasAttribute("data-landfall");
+      BL.mempool.parse(JSON.stringify({blocks:[{height:1049999}]}));
+      const quiet = !pulse.serial && $("block-occasion").hidden;
+      const news = JSON.stringify({block:{height:1050000}});
+      BL.mempool.parse(news);
+      BL.mempool.parse(news);
+      pulse.sample(pulse.epoch + 4000, true);
+      const seen = pulse.serial === 1 && pulse.power > 0 && !$("block-occasion").hidden && $("block-occasion").textContent.includes("Bitcoin halving");
+      pulse.sample(pulse.epoch + 31000, true);
+      return {offered, canChoose, opening, landed, goal, play, quiet, seen, done:pulse.power === 0 && $("block-occasion").hidden};
+    })()`);
+    record("hub arrival: flyover is opt-in; Skip restores the card and its guide", r.offered && r.canChoose && r.opening && r.landed && r.play && r.goal === "Mempool", JSON.stringify(r));
+    record("hub sky: silent baseline, one halving, then the ordinary sky", r.quiet && r.seen && r.done, JSON.stringify(r));
+  }
+}] });
+scene("factory", { label: "first expedition direct link", url: hubPage(src, "character=hotpixelgroup&arrival=1&rehearsal=1050000") + "#/lightning", steps: [{
+  name: "direct link preserves the block announcement", why: "regression: a first visit to another scene must not be held by the hub's arrival card", run: async b => {
+    const shown = await bootWait(b, `__ooga.scene === "factory" && !document.getElementById("block-occasion").hidden`);
+    const r = await b.evaluate(`(() => ({
+      cardHidden: document.getElementById("arrival-route").hidden,
+      label: document.getElementById("block-occasion").textContent
+    }))()`);
+    record("factory direct link: no expedition card and the block announcement is visible", shown && r.cardHidden && r.label.includes("Bitcoin halving"), JSON.stringify(r));
+  }
+}] });
+scene("hub", { label: "boot lifecycle", query: "terrainworker=0", opts: { coldBoot: true }, steps: [hubBootHold, hubBootTierUploads, hubBootDonationReplay, hubBootFailure, hubBootPagehide] });
 // A scene with no enterSteps is entered in one go: a throw there must end at the Reload notice, not throw again every frame.
 const ordinaryEntryFailure = { name: "ordinary entry failure", why: "regression: a throw from an ordinary scene's enter left every later frame throwing on a black screen with no way out", run: async (b) => {
   const r = await b.evaluate(`(async () => {
@@ -33431,7 +33592,7 @@ scene("hub", { label: "entry failure", query: "hubcache=release", steps: [{ name
   await hubEntryFailure(b, "first");
 } }] });
 scene("hub", { label: "kept entry failure", query: "hubcache=keep", steps: [{ name: "hub kept entry failure", why: "regression: a kept hub resumes inside the first entry slice, where an error repeated the swap instead of offering Reload", run: b => hubEntryFailure(b, "resume") }] });
-scene("hub", { label: "black loading", query: "hubcache=keep", steps: [{ name: "hub black loading", why: "rule: build and entry holds stay opaque black without spinner graphics, including instant crossings", run: async (b) => {
+scene("hub", { label: "black loading", query: "hubcache=keep", steps: [{ name: "hub black loading", why: "regression: the startup curtain flashed over long scene changes, including landings in Valhodl", run: async (b) => {
   const rows = await b.evaluate(`(async () => {
     const B = __ooga, L = BL.scenes.lab, canvas = document.getElementById("overlay"), ctx = canvas.getContext("2d");
     const saved = { build: L.buildSteps, enter: L.enterSteps, clear: ctx.clearRect, fill: ctx.fillRect, arc: ctx.arc };
@@ -33443,6 +33604,7 @@ scene("hub", { label: "black loading", query: "hubcache=keep", steps: [{ name: "
       if (a && x === 0 && y === 0 && w === canvas.clientWidth && h === canvas.clientHeight) {
         a.frames++; a.opaque = this.globalAlpha === 1 && this.fillStyle === "#000000"; a.clear = null;
         if (a.opaque) a.black++;
+        a.curtain ||= !!document.getElementById("curtain");
       }
       return saved.fill.call(this, x, y, w, h);
     };
@@ -33468,7 +33630,7 @@ scene("hub", { label: "black loading", query: "hubcache=keep", steps: [{ name: "
       if (!condition()) throw new Error("spinner hold did not settle");
     };
     const sample = label => {
-      S.audit = { frames: 0, black: 0, clears: 0, arcs: 0, covered: true, bounded: true, blackIntact: true };
+      S.audit = { frames: 0, black: 0, curtain: false, clears: 0, arcs: 0, covered: true, bounded: true, blackIntact: true };
       B.advance(2.8, 1 / 60);
       rows.push({ label, ...S.audit, clear: undefined, scene: B.scene, fade: B.fade });
       S.audit = null;
@@ -33484,6 +33646,7 @@ scene("hub", { label: "black loading", query: "hubcache=keep", steps: [{ name: "
         sample(instant ? "instant enter" : "black enter");
         S.enterReady = true;
         await wait(() => B.scene === "lab" && !B.transitioning);
+        rows.at(-1).cleared = !document.getElementById("curtain");
         B.go("hub");
         await wait(() => B.scene === "hub" && !B.transitioning);
       }
@@ -33494,6 +33657,8 @@ scene("hub", { label: "black loading", query: "hubcache=keep", steps: [{ name: "
       ctx.clearRect = saved.clear; ctx.fillRect = saved.fill; ctx.arc = saved.arc;
     }
   })()`);
+  record("hub loading: the startup curtain stays off every frame of long crossings and both landings",
+    rows.length === 4 && rows.every(row => !row.curtain && (!row.label.endsWith("enter") || row.cleared)), JSON.stringify(rows));
   record("hub loading: repeated build and entry holds are opaque black with no spinner, for regular and instant crossings",
     rows.length === 4 && rows.every(row => row.frames > 100 && row.arcs === 0 && row.black === row.frames
       && row.fade === (row.label.startsWith("instant") ? 0 : 1)), JSON.stringify(rows));
@@ -42116,6 +42281,8 @@ const coldStorageExit = { name: "cold storage lightning exit", why: "rule: the f
       && Math.abs(arrived.feet - arrived.floor) < 1e-3 && arrived.clear && arrived.landed && network.length === 0, JSON.stringify({ again, arrived, network, sent }));
 } };
 scene("poker", { label: "chapel book", query: "character=portlandhodl&room=lounge", steps: [{ name: "Book of Blocks", why: "playthrough: read the chapel book, light a memorial and look through the observatory", run: async b => {
+  // The book exists while the entrance portrait is still being fitted. The lamp bases refresh only in the visible chapel.
+  const shown = await untilPage(b, "BL.scenes.poker.debug.poker.chapelShown && !document.hidden");
   const result=await b.evaluate(`(()=>{
     const D=BL.scenes.poker.debug,P=D.poker,H=P.salons.heirlooms,s=BL.chain.snapshot,prior=s.headers;
     const book=H.items.find(i=>i.title==="Book of Blocks"),dialog=document.querySelector(".lounge-heirloom");
@@ -42147,7 +42314,7 @@ scene("poker", { label: "chapel book", query: "character=portlandhodl&room=loung
     }finally{s.headers=prior;H.away();}
   })()`);
   record("chapel book: recent and offline leaves, a real successor at halving, the January vigil, eight trees and sky return",
-    result.empty && result.days && result.old && result.current && result.trees===8 && result.lit && result.grove && result.cleared && result.view && result.left,JSON.stringify(result));
+    shown && result.empty && result.days && result.old && result.current && result.trees===8 && result.lit && result.grove && result.cleared && result.view && result.left,JSON.stringify({shown,...result}));
 } }] });
 scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: { initScript: POKER_FOG_SPOT }, steps: [{ name: "WebGL reload inside the fog", why: "rule: on WebGL as on Canvas 2D a reload partway over the bridge paints the fog bank first, never the hall it hides", run: async b => {
   const first = await b.evaluate(`(()=>({...window.__fogFirst,t:BL.scenes.poker.debug.poker.crossing.t,enter:BL.pokerCrossing.ENTER,swap:BL.pokerCrossing.SWAP,kind:__ooga.renderer.kind}))()`);
@@ -42284,6 +42451,10 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
   })()`);
   const rain=await b.evaluate(`(()=>{
     const P=BL.scenes.poker.debug.poker,bridge=P.crossingBridge,C=BL.pokerCrossing;
+    // Only the piers use the vault atlas. Both deck halves must still draw in reduced reflections.
+    const piers=bridge.root.children[1].geometry;
+    if(!piers?.frostSkin || !piers.imageSurface?.atlas || bridge.root.children[0].geometry.imageSurface ||
+      bridge.far.children[0].geometry.imageSurface)return false;
     const spans=[...bridge.root.children,...bridge.far.children].filter(n=>n.geometry?.imageSurface?.rain);
     const surface=spans[0]?.geometry.imageSurface;
     const walls=spans.filter(n=>!n.quaternion);
@@ -42839,6 +43010,38 @@ scene("poker", {label:"west terrace rails",opts:{initScript:pokerSavedSpot({x:-3
   }}]});
 scene("poker", {label:"gallery lift motion",query:"character=hotpixelgroup&pos=0",opts:{motion:true},steps:[{
   name:"Track the rider through both doors",why:"regression: boarding and disembarking snapped the camera through the lift frame",run:async b=>{
+    const spin=await b.evaluate(`(()=>{
+      const d=BL.scenes.poker.debug,h=d.poker.room.hall,root=d.poker.terrace.root.children.find(n=>n.quantum);
+      const old=Date.now,minute=Math.floor(old()/60000)*60000,angles=[];
+      try{
+        for(const offset of [59999,60000,75000]){
+          Date.now=()=>minute+offset;
+          __ooga.advance(.08,.04);
+          angles.push([root.quantum.rotor.rotation.y,h.pedestal.rotation.y]);
+        }
+      }finally{Date.now=old;}
+      return angles;
+    })()`);
+    record("Ember Den: the plate stack turns with the bull through the minute boundary and the next quarter turn",
+      spin.every(([rotor,bull])=>rotor===bull) && Math.abs(spin[2][0]-spin[1][0]-Math.PI/2)<.001,JSON.stringify(spin));
+    const pulse=await b.evaluate(`(()=>{
+      const d=BL.scenes.poker.debug,root=d.poker.terrace.root.children.find(n=>n.quantum);
+      const panel=document.getElementById("den-quantum"),bands=root.lattice.bands;
+      d.pilot.navigate({position:{x:-6,y:-27.6,z:-7.9},yaw:Math.PI,pitch:0,dist:3});__ooga.advance(.45,.05);
+      d.pilot.action();
+      if(!panel.open)return [];
+      panel.querySelector("[data-measure]").click();
+      const trace=[];
+      for(const dt of [.16,.36,.36,.6]){
+        __ooga.advance(dt,.04);
+        trace.push(bands.map(b=>b.nodes.filter(n=>n.visible).length));
+      }
+      panel.close();
+      return trace;
+    })()`);
+    record("Ember Den: measuring lights each rank of the ten gallery lattices from the centre out before they settle",
+      JSON.stringify(pulse)==="[[10,0,0],[0,10,0],[0,0,10],[0,0,0]]",JSON.stringify(pulse));
+    await b.sleep(100);
     for(const up of [false,true]){
       const result=await b.evaluate(`(()=>{
         const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position,eye=d.camera.position;
@@ -42861,10 +43064,16 @@ scene("poker", {label:"gallery lift motion",query:"character=hotpixelgroup&pos=0
             clear &&= eye.z< -40.2 && eye.z> -46 && eye.y>feet+.4 && eye.y<feet+2.4;
           }
         }
-        return {peak,drift,frames,clear,arrived:p.z> -40 && Math.abs(p.y-a.baseY-(up?.04:-27.6))<.01};
+        // The window shell stays present on both decks. The tables and crowd
+        // must be back when the west lift returns to the casino.
+        const room=d.poker.room;
+        const floorView=room.root.visible && room.occupants.visible===up && room.games.root.visible===up &&
+          (!up || room.glazing.walkway.visible) &&
+          room.tables.every(t=>t.root.visible===up) && room.blackjack.every(t=>t.root.visible===up);
+        return {peak,drift,frames,clear,floorView,arrived:p.z> -40 && Math.abs(p.y-a.baseY-(up?.04:-27.6))<.01};
       })()`);
       record("Ember Den: continuous gallery lift camera on "+(up?"angled west ascent":"east descent"),
-        result.arrived && result.frames>100 && result.peak<.35 && result.drift<.01 && result.clear,JSON.stringify(result));
+        result.arrived && result.floorView && result.frames>100 && result.peak<.35 && result.drift<.01 && result.clear,JSON.stringify(result));
     }
   }
 }]});
@@ -42896,6 +43105,12 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
     const go=(key,axis,dest)=>{
       const sign=Math.sign(dest-p[axis]),code="Key"+key.toUpperCase();
       window.dispatchEvent(new KeyboardEvent("keydown",{key,code}));
+      // Run the long straightaways at the director's 100 ms frame cap.
+      // Walk the last metre at the original step to line up with each door.
+      const shift={key:"Shift",code:"ShiftLeft"};
+      window.dispatchEvent(new KeyboardEvent("keydown",shift));
+      for(let i=0;i<100 && sign*(dest-p[axis])>1.2;i++)__ooga.advance(.1,.1);
+      window.dispatchEvent(new KeyboardEvent("keyup",shift));
       for(let i=0;i<350 && sign*(dest-p[axis])>.02;i++)__ooga.advance(.04,.04);
       window.dispatchEvent(new KeyboardEvent("keyup",{key,code}));
       __ooga.advance(.12,.04);
@@ -42941,6 +43156,10 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
   const cancel=await trip('approach(1,34.15) && (BL.scenes.poker.debug.pilot.action(),document.querySelector(".gallery-lift button:last-child").click(),!document.querySelector(".gallery-lift").open)');
   const walkAway=await trip('go("s","z",-27)');
   record("Ember Den: cancelling the floor picker releases movement on the same deck",cancel.ok && walkAway.ok,JSON.stringify({cancel,walkAway}));
+}}]});
+// The gallery checks start from a fresh save. None may depend on a particular
+// car being parked, or on a previous passenger having opened a floor picker.
+scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSavedSpot({x:34.15,y:-14.4,z:-37})},steps:[{name:"Visit the underwater galleries",why:"playthrough: both floors support a visit from the lift through the suites to the dive survey",run:async b=>{
   const thresholds=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,rows=[];
     for(const x of [-34.1,22.1])for(const y of [-14.4,-27.6])for(const z of [-34.55,-33.85]){
@@ -42977,6 +43196,20 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
   })()`);
   record("Ember Den: the rail keeps the eye on deck and clears the local body only while it blocks the suite",
     rail.every(r=>r.present && r.hidden===r.close && r.deck===-14.4),JSON.stringify(rail));
+  const sweep=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug;
+    const view=(x,y,z,yaw)=>{
+      d.pilot.navigate({position:{x,y,z},yaw,pitch:.25,dist:6.5,framed:true});
+      __ooga.advance(.025,.025);
+      return d.camera.position.z;
+    };
+    return {front:view(-6,-24.1,3.3,Math.PI),back:view(-6,-24.1,-3.3,0),
+      oblique:view(-7,-24.1,3.3,Math.PI),upper:view(-6,-14.4,6,Math.PI),
+      under:view(-6,-27.6,3.3,Math.PI),away:view(-6,-24.1,3.3,0)};
+  })()`);
+  record("Ember Den: the follow camera stops at the first quantum stage from either side and passes freely below it",
+    sweep.front>1.6 && sweep.front<1.9 && Math.abs(sweep.back+sweep.front)<.01 && sweep.oblique>1.25 && sweep.oblique<1.55 &&
+      sweep.upper>3.95 && sweep.upper<4.5 && sweep.under< -2.95 && sweep.away>9.55,JSON.stringify(sweep));
   const rays=await b.evaluate(`(()=>{
     const root=BL.scenes.poker.debug.poker.terrace.root.children.find(n=>n.ocean);
     const {joints,update}=root.mobiles,bodies=joints.filter(j=>!j.j && j.side>0).map(j=>j.hinge.parent);
@@ -43019,6 +43252,11 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
       const c=d.camera,eye=c.position,look=c.target;
       views.push({distance:Math.hypot(look.x-eye.x,look.y-eye.y,look.z-eye.z),
         facing:(east?1:-1)*(look.x-eye.x), label:document.getElementById("detached-destination-name").textContent});
+      // A save within the table's camera padding once aimed vertically,
+      // leaving the renderer without an invertible view matrix.
+      d.pilot.navigate({position:{x:east?19:-31,y:feet,z:-3},yaw,pitch:0,dist:5});
+      __ooga.advance(.3,.05);
+      views[views.length-1].axis=(east?1:-1)*(look.x-eye.x);
     }
     return views;
   })()`);
@@ -43059,6 +43297,8 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
     hops.every(v=>Math.abs(v.lid-v.floor-12.6)<.001 && v.eye<=v.lid-.21),JSON.stringify(hops));
   record("Ember Den: all four suite windows can be viewed from beside the table with a stable outward camera",
     views.every((v,i)=>v.distance>.05 && v.facing>.05 && v.label==="Poker Suite P"+(i+1)),JSON.stringify(views));
+  record("Ember Den: a close table restore leaves a horizontal viewing direction on each floor",
+    views.every(v=>v.axis>.01),JSON.stringify(views));
   const seats=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,a=d.pilot.player,rows=[];
     for(const [x,y,z] of [[-26.3,-14.4,36.6],[14.3,-27.6,36.6],[-26.85,-27.6,38.5],[14.86,-14.4,38.5]]){
@@ -43077,6 +43317,9 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
     const d=BL.scenes.poker.debug,root=d.poker.terrace.root.children.find(n=>n.ocean),o=root.ocean;
     const {life,models,schools}=o,whale=life.leviathan.body;
     const kinds=new Set(life.shoal.map(v=>v.kind)),sample=t=>o.update(.1,t,false);
+    sample(30);
+    const visitorPass=life.visitorBody.visible,patrol=models.survey.position.z;
+    const west=life.pod.map(w=>w.body.position.z);
     sample(900);const start=whale.position.x,sub=models.subs[0].position.x,angle=models.turbines[0].rotation.z;
     const pool=o.pools[0],drift=pool.rotation.y;
     sample(958);
@@ -43085,6 +43328,8 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
     const crossing=whale.visible && whale.position.x>start && whale.position.z-6.3*1.74>46 &&
       models.subs[0].position.x!==sub && models.turbines[0].rotation.z!==angle;
     sample(1042);const hidden=!whale.visible;
+    const channel=visitorPass && !life.visitorBody.visible && models.survey.position.z!==patrol &&
+      models.survey.position.x>24 && west.length===2 && life.pod.every((w,i)=>w.body.position.x< -36 && west[i]!==w.body.position.z);
     o.stats({inflow:3200,recent:[{txid:"sample",value:10100000000}]},1100);
     for(let i=0;i<60;i++)sample(1100+i/10);
     const busy=schools.filter(n=>n.visible).length,visitor=o.visitor;
@@ -43097,10 +43342,12 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
     sample(1322);const burst=schools.every(n=>n.visible) && models.links[0].position.y===-32.5;
     sample(1331);const end=!models.wave.visible && o.dim===1 && !schools[24].visible;
     o.update(.1,1312,true);const calm=!models.wave.visible && o.scatter===0 && o.dim===1;
-    const fixed=pool.rotation.y;
+    const fixed=pool.rotation.y,rest=life.pod[0].body.position.z;
     o.update(.1,1321,true);
-    return {moving,still:pool.rotation.y===fixed,crossing,hidden,kinds:kinds.size,lights:o.pools.length,drones:models.bots.length,busy,visitor,stale,dim,shock,lock,burst,end,calm};
+    return {channel,moving,still:pool.rotation.y===fixed && rest===life.pod[0].body.position.z && !life.visitorBody.visible,crossing,hidden,kinds:kinds.size,lights:o.pools.length,drones:models.bots.length,busy,visitor,stale,dim,shock,lock,burst,end,calm};
   })()`);
+  record("Ember Den: the whale pair stays west of the suites while the sub patrols the east and the squid passes",
+    sea.channel,JSON.stringify(sea));
   record("Ember Den: the tide carries the Leviathan past seven new species and the turbine city",
     sea.crossing && sea.hidden && sea.kinds===7 && sea.lights>0 && sea.drones===3,JSON.stringify(sea));
   record("Ember Den: refracted light shares one surface across both decks and holds still with reduced motion",
@@ -43109,6 +43356,92 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
     sea.busy>=18 && sea.visitor && sea.stale,JSON.stringify(sea));
   record("Ember Den: a new block takes over a rehearsal once, scatters the shoal and locks the link before the tide settles",
     sea.dim && sea.shock && sea.lock && sea.burst && sea.end && sea.calm,JSON.stringify(sea));
+  const tide=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,root=d.poker.terrace.root.children.find(n=>n.ocean),o=root.ocean;
+    const whale=o.life.leviathan.body;
+    const pass=t=>{o.update(.1,t,false);return whale.visible?whale.position.x:null;};
+    const start=pass(0),middle=pass(70),end=pass(141),quiet=pass(899),repeat=pass(900);
+    o.replay(3,1500);o.update(.1,1503,false,{power:1,epoch:1500000,age:3});
+    const replay=!whale.visible;
+    o.block(900101,1530);o.update(.1,1533,false,{power:1,epoch:1530000,age:3});
+    const clear=[[-17.2,-14.4],[5.2,-27.6]].every(([x,y])=>BL.pokerBasement.clear(x,36.5,x,40,y,.4));
+    return {start,middle,end,quiet,repeat,replay,block:!whale.visible,clear,
+      natural:!root.organ && !o.summon && !document.querySelector("#den-organ,[data-whale]")};
+  })()`);
+  record("Ember Den: both console sites stay clear and only the shared quarter-hour tide brings the Leviathan",
+    tide.start< -100 && tide.middle===-6 && tide.end===null && tide.quiet===null && tide.repeat===tide.start &&
+    tide.replay && tide.block && tide.clear && tide.natural,JSON.stringify(tide));
+  const underside=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,h=d.poker.room.hall,b=d.poker.terrace.root.children.find(n=>n.quantum);
+    const {packets,bed}=b.ceiling,axis=b.quantum.rotor.position;
+    // Measure the laid channel in gallery space, including the midpoint
+    // of each inner facet where a chord comes closest to the gold rim.
+    BL.scene.updateWorld(bed);
+    const gap=[Infinity,Infinity],span=[0,0],tiles=[],rim=BL.pokerQuantum.rimRadius;
+    for(const node of bed.children){
+      const m=node.world,v=node.geometry.verts;
+      const x=i=>m[0]*v[i]+m[4]*v[i+1]+m[8]*v[i+2]+m[12]-axis.x;
+      const z=i=>m[2]*v[i]+m[6]*v[i+1]+m[10]*v[i+2]+m[14]-axis.z;
+      let lo=Infinity,hi=-Infinity;
+      for(let i=0;i<v.length;i+=6){
+        lo=Math.min(lo,z(i),z(i+3));hi=Math.max(hi,z(i),z(i+3));
+        // The two inner edges coincide on the straight. Read the outer vertex.
+        const side=x(i+3)<0?0:1;
+        if(z(i)>8 && z(i)<20)span[side]=Math.max(span[side],Math.abs(x(i+3)));
+        gap[side]=Math.min(gap[side],Math.hypot(x(i),z(i))-rim);
+        if(i && x(i)*x(i-6)>0)
+          gap[side]=Math.min(gap[side],Math.hypot(x(i)+x(i-6),z(i)+z(i-6))*.5-rim);
+      }
+      const rain=node.geometry.imageSurface?.rain;
+      tiles.push({lo,hi,live:rain && !rain.washScale && rain.shifts===h.channel.surface.rain.shifts});
+    }
+    tiles.sort((a,b)=>a.lo-b.lo);
+    const rear=tiles[0].lo,front=tiles[tiles.length-1].hi;
+    const continuous=tiles.every((t,i)=>t.live && t.hi>t.lo && (!i || Math.abs(t.lo-tiles[i-1].hi)<.001));
+    const aligned=()=>bed.position.x===axis.x && bed.position.z===axis.z &&
+      packets.length===h.channel.packets.length && packets.length>0 && packets.every((n,i)=>{
+        const packet=h.channel.packets[i],p=packet.n,x=n.position.x-axis.x,z=p.position.z;
+        const width=span[x<0?0:1],dock=p.position.x,wide=dock*width/BL.pokerFloor.gallery.CHANNEL_HALF;
+        // Preserve the hall lane fraction across the wider run. Only the
+        // approach to the queue can lie between the wide and dock lanes.
+        const straight=z<=-24?Math.abs(x-dock)<.001:z>=-19?Math.abs(x-wide)<.001:
+          (x-dock)*(x-wide)<=.0001;
+        const follows=Math.abs(z)<BL.pokerFloor.gallery.FORK?
+          x*packet.lane>0 && Math.hypot(x,z)-n.scale.x*.71>rim:
+          straight && n.rotation.y===p.rotation.y;
+        // Both galleries see the same packet at the same fraction of each
+        // run. The split and packed cube keep their original dimensions.
+        const Z=n.position.z-axis.z,edge=n.scale.x*.71,fork=BL.pokerFloor.gallery.FORK;
+        const timing=z>fork?Math.abs((Z-fork)/(front-.34-fork)-(z-fork)/(h.channel.birth-fork))<.0001:
+          z<=-24?Math.abs((Z-rear)-(z+26)-3.3)<.001:
+          z< -fork?Math.abs((Z+fork)/(rear+5.3+fork)-(z+fork)/(-24+fork))<.0001:Z===z;
+        return n.visible===p.visible && (!p.visible || n.geometry===p.geometry && follows && timing &&
+          Z-edge>=rear && Z+edge<=front && n.scale.x===p.scale.x && n.position.y< -1.8);
+      });
+    const yaws=[];
+    for(const y of [-14.4,-27.6]){
+      d.pilot.navigate({position:{x:-6,y,z:-18},yaw:Math.PI,pitch:-.25,dist:3});
+      __ooga.advance(.3,.04);
+      yaws.push([b.quantum.rotor.rotation.y,h.pedestal.rotation.y,aligned(),d.poker.room.glazing.walkway.visible]);
+    }
+    const decks=[BL.pokerGalleryLifts.upper,BL.pokerGalleryLifts.lower];
+    const publicArt=b.children.filter(n=>n.geometry && Math.abs(n.position.z)===12.18 &&
+      decks.includes(n.position.y));
+    const suiteArt=b.children.filter(n=>n.geometry && Math.abs(n.position.z)===11.8 &&
+      decks.some(y=>Math.abs(n.position.y-y-6.12)<.0001));
+    const art=[publicArt,suiteArt].every(nodes=>nodes.length===8 && new Set(nodes.map(n=>n.geometry)).size===4);
+    const ice=b.children.filter(n=>n.geometry?.frostSkin);
+    const fixtures=ice.filter(n=>n.geometry===b.lattice.lenses).length;
+    return {yaws,art,fixtures,gap,span,rear,front,continuous,ice:ice.length,shared:ice.every(n=>n.geometry.imageSurface.canvas===ice[0].geometry.imageSurface.canvas)};
+  })()`);
+  record("Ember Den: neither gallery window shows the underside of the promenade",
+    underside.yaws.every(row=>row[3]===false),JSON.stringify(underside.yaws));
+  record("Ember Den: ceiling packets centre on the frozen rotary joint and both decks hold the bull angle under reduced motion",
+    underside.yaws.every(([rotor,bull,packets])=>rotor===bull && rotor===underside.yaws[0][0] && packets) && underside.art &&
+      underside.continuous && Math.abs(underside.rear+33.82)<.001 && Math.abs(underside.front-45.82)<.001 &&
+      underside.span.every(w=>Math.abs(w-2.86)<.001) &&
+      underside.gap.every(d=>d>.79 && d<.81) && Math.abs(underside.gap[0]-underside.gap[1])<.001 &&
+      underside.fixtures===10 && underside.ice-underside.fixtures>=3 && underside.shared,JSON.stringify(underside));
   const experiment=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,root=d.poker.terrace.root.children.find(n=>n.quantum),panel=document.getElementById("den-quantum");
     d.pilot.navigate({position:{x:-6,y:-27.6,z:-7.9},yaw:Math.PI,pitch:0,dist:3});__ooga.advance(.45,.05);
@@ -43117,7 +43450,9 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
     for(const button of panel.querySelectorAll("[data-gates]")){
       button.click();panel.querySelector("[data-measure]").click();
       const [a,b]=Array.from(panel.querySelectorAll("strong"),n=>Number(n.textContent.split(" ").pop()));
-      rows.push([panel.open,a,b,lamps.filter(n=>n.geometry===lamps[0].geometry).length]);
+      __ooga.advance(.18,.03);
+      const steady=root.lattice.bands.every(b=>b.nodes.every(n=>!n.visible));
+      rows.push([panel.open,a,b,lamps.filter(n=>n.geometry===lamps[0].geometry).length,steady]);
     }
     const lessons=new Set();
     for(const b of panel.querySelectorAll("[data-topic]")){b.click();lessons.add(panel.querySelector("[data-answer]").textContent);}
@@ -43126,7 +43461,7 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
   })()`);
   record("Ember Den: both circuits light the corresponding 100 lamps and offer three Bitcoin lessons",
     experiment.clear && experiment.lamps===100 && experiment.lessons===3 && experiment.rows.length===2 &&
-    experiment.rows.every(([open,a,b,n],i)=>open && a===n && a+b===100 && (i===0?a>0 && b>0:a===100)),JSON.stringify(experiment));
+    experiment.rows.every(([open,a,b,n,steady],i)=>open && steady && a===n && a+b===100 && (i===0?a>0 && b>0:a===100)),JSON.stringify(experiment));
   await b.sleep(100);
   await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug;
@@ -43139,8 +43474,6 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
     const d=BL.scenes.poker.debug,o=d.poker.terrace.root.children.find(n=>n.ocean).ocean,p=document.getElementById("den-dive");
     const press=q=>p.querySelector(q).click(),sites=new Set(),records=new Set();
     if(!p.open)return {open:false};
-    press("[data-whale]");__ooga.advance(.2,.04);
-    const call=o.life.leviathan.body.visible;
     press("[data-play]");__ooga.advance(.2,.04);
     for(let i=0;i<21;i++){
       if(i)press("[data-scan]");
@@ -43153,10 +43486,10 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
     const cues=o.cues;BL.sound.setMuted(true);__ooga.advance(.4,.05);
     const quiet=o.cues===cues;
     press("[data-surface]");
-    return {call,sites:sites.size,records:records.size,count:o.dive.count,halo:o.models.halo.filter(n=>n.visible).length,x,cues,quiet,eye,y:at.y-body.baseY,closed:!p.open};
+    return {sites:sites.size,records:records.size,count:o.dive.count,halo:o.models.halo.filter(n=>n.visible).length,x,cues,quiet,eye,y:at.y-body.baseY,closed:!p.open};
   })()`);
   record("Ember Den: the survey reaches all seven sites, inspects the four headers and opens Genesis without moving the player",
-    survey.call && survey.sites===7 && survey.records===4 && survey.count===21 && survey.halo===21 && survey.x<-10 &&
+    survey.sites===7 && survey.records===4 && survey.count===21 && survey.halo===21 && survey.x<-10 &&
     survey.eye<-55 && Math.abs(survey.y+27.6)<.01 && survey.closed,JSON.stringify(survey));
   record("Ember Den: the survey uses pooled audio and honors mute",survey.cues>0 && survey.quiet,JSON.stringify(survey));
 }}]});
@@ -43330,10 +43663,15 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
         return pair.length===2 && pair.every(n=>Math.abs(n.rotation.y-yaw)<1e-6);
       });
     const seats=D.poker.salons.roofSeats,booth=seats.filter(s=>!s.couch);
-    const music=booth.length===8 && high.concert.players===4 &&
+    const eastBooth=outline.wings[1],westCouch=outline.couches.find(c=>c.x===outline.sofa.x);
+    const music=booth.length===8 && high.concert.players===4 && eastBooth.yaw<0 && westCouch.yaw===-eastBooth.yaw &&
       booth.every(s=>{
         const table=poker.find(q=>q.x*s.x>0 && q.z<bear.z);
-        return R.onDeck(s.x,s.z) && table && Math.abs(s.yaw-Math.atan2(table.x-s.x,table.z-s.z))<1e-6;
+        if(!R.onDeck(s.x,s.z) || !table)return false;
+        // The listening booth's sightline turns with the cushions. The bar still faces its table.
+        const turn=s.x>0?eastBooth.yaw:0,depth=table.z-eastBooth.z;
+        const x=table.x+depth*Math.sin(turn),z=eastBooth.z+depth*Math.cos(turn);
+        return s.node.parent.rotation.y===turn && Math.abs(s.yaw-Math.atan2(x-s.x,z-s.z))<1e-6;
       }) && R.onDeck(0,outline.back+.5);
     // Enter the gap from either end, sit on every cushion, then stand back in the aisle.
     const couches=seats.length===21 && outline.couches.every(c=>{
@@ -44325,6 +44663,10 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
     P.select(0); document.querySelector('[data-poker="tools"]').click(); document.querySelector('[data-sheet="options"]').click(); document.querySelector('[data-poker-action="quick"]').click();
     // (a sit opens in first person with the table's rules to enter; entering them deals, and the visitor turns to the Table view)
     document.querySelector('[data-poker="rules-done"]').click(); P.seated.setView("2d"); __ooga.advance(1 / 30, 1 / 30);
+    // The button draw shows one public card per seat. Wait for the private deal to land in Table view.
+    const deal = P.room.tables[0].deal;
+    for (let g = 0; g < 1200 && (deal.drawAhead || deal.dealing); g++) __ooga.advance(1 / 30, 1 / 30);
+    if (deal.drawAhead || deal.dealing) throw new Error("poker phone: opening deal did not finish");
     for (let g = 0; t.playing && !t.snapshot(HERO).legal && g < 30; g++) { const s = t.snapshot(), p = s.seats[s.turn], l = t.snapshot(p.id).legal; t.act(p.id, l.check ? "check" : "call"); }
     P.action("auto", false);
     const s = t.snapshot(HERO), own = s.seats.find(p => p?.id === HERO), panel = document.querySelector('[data-poker="focus"]'), r = panel.getBoundingClientRect();
@@ -44792,7 +45134,11 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
       const tab = document.querySelector("#players-tab .tab-count");
       return { list, kinds, players: players === "0" ? "" : players, chat: chat === "0" ? "" : chat, tabBadge: tab.hidden ? "" : tab.textContent,
         total: total.hidden ? "" : total.textContent, breakdown: !panel.hidden, bell: bell.getAttribute("aria-label"),
-        rows: panel.hidden ? [] : [...document.querySelectorAll("#notifications-island li")].map((li) => li.textContent),
+        times: unread.lines.map(l => l.at),
+        rows: panel.hidden ? [] : [...document.querySelectorAll("#notifications-island li")].map(li => {
+          const time = li.querySelector("time");
+          return { text: li.querySelector(".notification-text")?.textContent, age: time?.textContent, at: Date.parse(time?.dateTime) / 1000 };
+        }),
         toast: toast.hidden ? "" : toast.textContent, toastTags: toast.children.length,
         shown: BL.sheet.visible(document.getElementById("players-panel")), said: W.said.slice() };
     };
@@ -44836,7 +45182,8 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
   const { closed, opened, read, reopened } = notifications;
   record("join alerts: a closed tab shows its own count, and opening the bell lists every unread event, newest first, and reads them all: the counts and badges clear and nothing is left unread",
     closed.tabBadge === "2" && closed.total === "4" && !closed.breakdown
-      && opened.breakdown && opened.rows.join("|") === "2 new messages in The Commons|Cy signed in|<b>Bea</b> signed in" && opened.total === ""
+      && opened.breakdown && opened.rows.map(row => row.text).join("|") === "2 new messages in The Commons|Cy signed in|<b>Bea</b> signed in" && opened.total === ""
+      && opened.rows.every((row, i) => row.age && row.at === closed.times[i])
       && opened.players === "" && opened.chat === "" && opened.tabBadge === "" && opened.bell === "Notifications"
       && !read.breakdown && read.list.length === 0 && read.total === "" && reopened.players === "" && reopened.chat === "" && reopened.total === "",
     JSON.stringify(notifications));
@@ -46316,12 +46663,15 @@ const gpuGeometryDiagnosticChecks = async () => {
   factoryCases.accumulatingInside = insideRejected;
   record("Factory residency guard: real current-visit collection excludes history; shared owners and hall upload phases pass while stale, accumulating, malformed and over-budget retention fails", Object.values(factoryCases).every(Boolean), JSON.stringify({ ...factoryCases, collectorError }));
 };
-const dsbSoak = async (b, { geometry = false, factory = false } = {}) => {
+const dsbSoak = async (b, { factory = false } = {}) => {
   // Compare the same roster and work sites even when an activity expires during the soak.
   // Only classification uses this instant; scene animation and the Factory feed keep their clocks.
   await b.evaluate(`(() => {
     // The transient Controls coach expires independently of scene travel.
     document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    // Let the Factory coil light during warmup. The first departure then releases its five sparks
+    // before either snapshot, even when the first visit was too fast to see the lamp come on.
+    if (BL.scenes.hub.elapsed < 3) __ooga.advance(3 - BL.scenes.hub.elapsed, 1 / 60);
     const C = BL.contributors, at = Date.now(), stateFor = C.stateFor, hasRecentActivity = C.hasRecentActivity;
     C.stateFor = contributor => stateFor(contributor, at);
     C.hasRecentActivity = (contributor, repo) => hasRecentActivity(contributor, repo, at);
@@ -46329,7 +46679,6 @@ const dsbSoak = async (b, { geometry = false, factory = false } = {}) => {
   await b.send("HeapProfiler.enable");
   const until = (cond, ms) => b.evaluate(`new Promise((resolve) => { const B = window.__ooga; const t0 = performance.now(); const tick = () => { const ok = !!(${cond}); if (ok || performance.now() - t0 > ${ms}) resolve(ok); else requestAnimationFrame(tick); }; tick(); })`);
   const rendered = (frames, ms = 6000) => b.evaluate(`new Promise((resolve) => { const B = window.__ooga; const start = B.renderedFrames; const t0 = performance.now(); const tick = () => { if (B.renderedFrames >= start + ${frames} || performance.now() - t0 > ${ms}) resolve(B.renderedFrames - start); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); })`);
-  const settled = (ms = 4000) => until("window.BL.scene.tweenCount() === 0", ms);
   // Later visits can expose a different attract frame or an Ooga that was behind scenery at baseline.
   // Upload the retained hub's existing character meshes and finite foliage LODs, without building new models, changing visibility or
   // replacing any resource. Subsequent growth is still measured by the same bounds. Cloud Hopper's cabinet now stands in
@@ -46418,16 +46767,13 @@ const dsbSoak = async (b, { geometry = false, factory = false } = {}) => {
       throw new Error("Incomplete heap node accounting");
     return { used: (await b.send("Runtime.getHeapUsage")).result.usedSize, objects: total - compiled, code: compiled, nodes: dom.nodes, listeners: dom.jsEventListeners };
   };
-  const snapshot = async (stats = null, { heap: measureHeap = true } = {}) => {
-    // Freeze the page so stats, DOM counters and heap describe one state despite other lanes' delays.
+  const snapshot = async () => {
+    // Freeze only for the two measurements that span separate stats, DOM and heap reads.
     await b.focus(false);
     try {
       await b.send("Page.setWebLifecycleState", { state: "frozen" });
-      if (geometry) {
-        const state = await b.evaluate(`({ stats: window.__ooga.stats(), geometry: ${gpuGeometryPageSnapshot}${factory ? ", factory: window.__factoryGeometryAudit.snapshot()" : ""} })`);
-        return { ...state, stats: stats || state.stats, ...(measureHeap ? await heap() : {}) };
-      }
-      return { stats: stats || await b.evaluate("window.__ooga.stats()"), ...(measureHeap ? await heap() : {}) };
+      const state = await b.evaluate(`({ stats: window.__ooga.stats(), geometry: ${gpuGeometryPageSnapshot}${factory ? ", factory: window.__factoryGeometryAudit.snapshot()" : ""} })`);
+      return { ...state, ...await heap() };
     } finally {
       await b.send("Page.setWebLifecycleState", { state: "active" });
       await b.focus(true);
@@ -46436,18 +46782,24 @@ const dsbSoak = async (b, { geometry = false, factory = false } = {}) => {
   };
   // A go() during a running transition is ignored: wait for swap, frames, animations and the fade first.
   const travel = (id) => b.evaluate(`new Promise((resolve, reject) => { const B = window.__ooga; const T = window.BL.scene.tweenCount; const t0 = performance.now(); let last = t0, requested = false, swap = 0, swapFrame = 0, swapGap = 0, accepted = false; const startFrames = B.renderedFrames, trail = []; const tick = () => { const now = performance.now(); const state=B.scene+":"+B.transitioning; if (!trail.length || trail[trail.length-1].state!==state) { if(trail.length<20)trail.push({state,at:now-t0,frames:B.renderedFrames}); } if (!requested && !B.transitioning && T() === 0) { accepted = B.go(${JSON.stringify(id)}); requested = true; } if (requested && !swap && B.scene === ${JSON.stringify(id)}) { swap = now - t0; swapGap = now - last; swapFrame = B.renderedFrames; } last = now; if (swap && B.renderedFrames >= swapFrame + 3 && T() === 0 && !B.transitioning) resolve({ swap, swapGap, settled: now - t0 }); else if (now - t0 > 8000) reject(new Error("Scene travel did not settle: " + JSON.stringify({ wanted: ${JSON.stringify(id)}, scene: B.scene, accepted, trail, framesTotal: B.renderedFrames-startFrames, hidden: document.hidden, focus: document.hasFocus(), requested, tweens: T(), framesSinceSwap: swap ? B.renderedFrames - swapFrame : -1, swap: Math.round(swap) }))); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); })`);
+  const visit = async (id) => {
+    const result = await travel(id);
+    if (id === "hub" && await b.evaluate('document.getElementById("message-log").textContent.includes("That arrival is blocked")'))
+      throw new Error("The return to the hub was blocked");
+    return result;
+  };
   const heapDetail = (a, z) => `objects ${mb(a.objects)} -> ${mb(z.objects)} MB (used ${mb(a.used)} -> ${mb(z.used)} MB, code ${mb(a.code)} -> ${mb(z.code)} MB)`;
   const within = (a, z, share) => Math.abs(z.objects - a.objects) <= a.objects * share;
-  return { until, rendered, settled, snapshot, travel, heapDetail, within, warmHubGeometry, warmWindowBatches };
+  return { until, rendered, snapshot, travel: visit, heapDetail, within, warmHubGeometry, warmWindowBatches };
 };
 
 scene("dsb", { label: "lifecycle", url: hubPage(src, "repospin=0"), steps: [{ name: "dsb lifecycle", why: "contract: repeated DSB visits release nodes, listeners and GPU resources", run: async (b) => {
-  const { until, rendered, settled, snapshot, travel, heapDetail, within, warmHubGeometry, warmWindowBatches } = await dsbSoak(b, { geometry: true });
+  const { until, rendered, snapshot, travel, heapDetail, within, warmHubGeometry, warmWindowBatches } = await dsbSoak(b);
   // The weather deck is sized by tier on each visit. Compare the same tier;
   // low is terminal, so the governor cannot change capacity during the soak.
   await b.evaluate('window.__ooga.renderer.setQuality("low")');
   // Warm the new cached model builders before comparing retained memory.
-  await travel("dsb"); await travel("hub"); await settled(); await rendered(2);
+  await travel("dsb"); await travel("hub"); await rendered(2);
   if (!await until("(() => { const s = BL.scenes.hub.debug.repoIsland?.stats(); return !s || s.built >= s.chunks && !s.pending; })()", 60000)) throw new Error("Merge Rock construction did not finish");
   const hubWarm = await warmHubGeometry(), beforeWindows = await warmWindowBatches(), before = await snapshot();
   for (let i = 0; i < 6; i++) { await travel("dsb"); await travel("hub"); }
@@ -46462,8 +46814,10 @@ scene("dsb", { label: "lifecycle", url: hubPage(src, "repospin=0"), steps: [{ na
     + (bounded ? "" : `, hub warmup ${JSON.stringify(hubWarm)}, geometry ${JSON.stringify(gpuGeometryDelta(before.geometry, after.geometry))}`));
 } }] });
 
-scene("factory", { label: "lifecycle", url: hubPage(src, "repospin=0"), steps: [{ name: "factory lifecycle", why: "contract: repeated factory visits, each left with a tip's show in the air, release the hall's listeners, nodes and GPU resources while retaining one bounded shared node", run: async (b) => {
-  const { until, rendered, settled, snapshot, travel, heapDetail, within, warmHubGeometry, warmWindowBatches } = await dsbSoak(b, { geometry: true, factory: true });
+// The two full heap snapshots competed with other Chrome sessions (#1249): 120 s timeout in three lanes,
+// 77.5 s alone. Keep all six trips, including the Lab stop, and the same session deadline.
+scene("factory", { label: "lifecycle", exclusive: true, url: hubPage(src, "repospin=0"), steps: [{ name: "factory lifecycle", why: "contract: repeated factory visits, each left with a tip's show in the air, release the hall's listeners, nodes and GPU resources while retaining one bounded shared node", run: async (b) => {
+  const { until, rendered, snapshot, travel, heapDetail, within, warmHubGeometry, warmWindowBatches } = await dsbSoak(b, { factory: true });
   // Keep resource comparisons at one tier, as in the other lifecycle soaks.
   await b.evaluate('__ooga.renderer.setQuality("low")');
   // Replay can become live after the first snapshot. These four static signal labels are intentionally
@@ -46486,14 +46840,20 @@ scene("factory", { label: "lifecycle", url: hubPage(src, "repospin=0"), steps: [
       return () => { if (live) { live = false; __factoryLife.subscriptions--; } return off(); };
     };
   })()`);
-  // A legendary tip two seconds before each departure, so every visit leaves with cubes or bananas in the air.
-  const tip = (id) => b.evaluate(`(() => { const B = window.__ooga; window.BL.scenes.factory.onDonation({ id: "${id}", sats: 120000, handle: "soak", message: "", at: Date.now() }); B.advance(2, 1 / 30); const c = B.stats().cooker; return c.cubes + c.bananas + c.queued; })()`);
+  // Two matching tips give every visit the same message shape, including the repeat count's text node.
+  // Leave with the cooker's show in flight, two seconds after the tips.
+  const tip = (id) => b.evaluate(`(() => {
+    for (let i = 0; i < 2; i++) BL.scenes.factory.onDonation({ id: "${id}-" + i, sats: 120000, handle: "soak", message: "", at: Date.now() });
+    __ooga.advance(2, 1 / 30);
+    const c = __ooga.stats().cooker;
+    return c.cubes + c.bananas + c.queued;
+  })()`);
   // The new body's idle-time preparation (both forms' welds, the outfits' pieces) runs on real-time timers this soak's
   // simulated time does not wait for; made before the warming visit, whose departure records the workers' body pool the
   // later visits are held to, so neither the pool nor the heap counts it as retained by a visit.
   await b.evaluate("BL.clankerBody && BL.clankerBody.prepareNow()");
   // Warm both scenes and the cooker's show, so the counts below start from a visit made after the instrumenting.
-  await travel("factory"); await tip("soak-warm"); await travel("lab"); await travel("hub"); await settled(); await rendered(2);
+  await travel("factory"); await tip("soak-warm"); await travel("lab"); await travel("hub"); await rendered(2);
   // Hold Merge Rock rotation steady and finish its required detail preloads before accounting.
   // Otherwise newly approached chunks are counted as resources retained by a departed scene.
   if (!await until("(() => { const s = window.BL.scenes.hub.debug.repoIsland?.stats(); return !s || s.built >= s.chunks && !s.pending; })()", 60000)) throw new Error("Merge Rock construction did not finish");
@@ -46510,12 +46870,16 @@ scene("factory", { label: "lifecycle", url: hubPage(src, "repospin=0"), steps: [
     const inFlight = await tip(`soak-${i}`);
     await travel("lab");
     const away = await b.evaluate('__factoryLife.subscriptions');
-    await travel("hub"); await settled(); await rendered(2);
-    const visit = await b.evaluate(`(() => {
+    await travel("hub"); await rendered(2);
+    // One synchronous read cannot straddle a frame. Keep full owner diagnostics at the endpoints,
+    // and send only the resident IDs used by factoryGeometryBound on intermediate visits.
+    const { visit, current } = await b.evaluate(`(() => {
       const n = __ooga.factory.node;
-      return { same: n === __factoryLife.node, subscriptions: __factoryLife.subscriptions, lines: n.placeOf.size, places: n.bays.length + n.stands.length };
+      const visit = { same: n === __factoryLife.node, subscriptions: __factoryLife.subscriptions, lines: n.placeOf.size, places: n.bays.length + n.stands.length };
+      const current = { stats: __ooga.stats(), geometry: ${gpuGeometryPageSnapshot}.map(({ id }) => ({ id })), factory: __factoryGeometryAudit.snapshot() };
+      return { visit, current };
     })()`);
-    const current = await snapshot(null, { heap: false }), geometry = factoryGeometryBound(before, previous, current);
+    const geometry = factoryGeometryBound(before, previous, current);
     previous = current;
     visits.push({ ...visit, hall, away, lighter, inFlight, geometry });
   }
@@ -47973,9 +48337,10 @@ const pokerFloorChecks = (BL) => {
       tick(.72);
       const firstPass = dealer.shown(1).length === 1 && !dealer.shown(0).length;
       const head = blackjack[0].agent.parts.head, neutral = head.rotation.x;
-      tick(2.2);
+      // (the peek starts about .88 s after the first pass; it is looked at halfway through, and the deal checked .5 s after it)
+      tick(.88 + BL.blackjackRules.PEEK_S/2);
       const peeked = dealer.busy && head.rotation.x > neutral + .3 && dealer.shown(0)[1] === null;
-      tick(1.7);
+      tick(BL.blackjackRules.PEEK_S/2 + .5);
       const dealt = peeked && !dealer.busy && dealer.shown(1).join() === "2,3" && dealer.shown(1 + 4 * BL.blackjackRules.HANDS).join() === "7,8" &&
         dealer.shown(0)[0] === 10 && dealer.shown(0)[1] === null;
       dealer.sync({...round,phase:"dealer",turn:-1,dealer:[10,4]},false);
@@ -48629,7 +48994,11 @@ const pokerCrossingChecks = (BL) => {
     // evenly out along it. Measured on the built geometry of both sets.
     const CM = BL.pokerCrossingModels, T = BL.pokerGlazing.TERRACE, bed = BL.pokerAquarium.BED, rows = {};
     for (const lite of [false, true]) {
-      const b = CM.bridge(lite), near = b.root.children[0].geometry.verts, far = b.far.children[0].geometry.verts;
+      const b = CM.bridge(lite), deck = b.root.children[0].geometry, island = b.far.children[0].geometry;
+      const near = deck.verts, far = island.verts, supports = b.root.children[1].geometry.verts;
+      record("crossing: the icy supports keep both marble spans eligible for reduced reflections (" + (lite ? "lite" : "full") + ")",
+        !deck.imageSurface && !island.imageSurface && supports.some((v,i)=>i%3===1 && v<=bed+.01) &&
+          near.every((v,i)=>i%3!==1 || v>=CM.TRUSS_Y-1e-9));
       // The last handrail ends inside each island newel. No bridge lamp should emerge through its cap.
       const landing = [-1,1].every(side => {
         let top = -Infinity;
@@ -48642,7 +49011,7 @@ const pokerCrossingChecks = (BL) => {
       // The truss's chord ends sit on span boundaries; a bent's gold collar shares the chord's lowest level, a span off one.
       const ends = new Set();
       let low = Infinity, wet = true, deepest = Infinity, deckLo = Infinity, deckHi = -Infinity, chordLo = Infinity;
-      for (const v of [near, far]) for (let i = 0; i < v.length; i += 3) {
+      for (const v of [near, far, supports]) for (let i = 0; i < v.length; i += 3) {
         const x = v[i], y = v[i + 1], z = v[i + 2];
         if (v === far) low = Math.min(low, y);
         if (y < CM.TRUSS_Y - .01) { deepest = Math.min(deepest, y); if (z <= C.WATER_EDGE_Z) wet = false; }
@@ -53396,12 +53765,12 @@ const pokerAudioChecks = (BL) => {
 // The recorded poker player: bounded voices, priority alerts, lazy decoding and release during a pending decode.
 const pokerFoleyChecks = async () => {
   const source = readFileSync(join(root, "src/js/poker-foley.js"), "utf8");
-  const keys = ["riffle", "card", "chip", "chipb", "bet", "betb", "betc", "check", "fold", "turn", "alert", "bank", "expired", "allin", "win", "pot", "room"];
+  const keys = ["riffle", "card", "chip", "chipb", "bet", "betb", "betc", "check", "fold", "turn", "alert", "bank", "expired", "allin", "win", "pot", "wash", "room"];
   const fresh = (room = false, hold = false, fetcher = null) => {
     const nodes = [], sources = [], pending = [], decoded = [];
     let loads = 0;
     const node = () => { const n = { outputs: [], connect(to) { this.outputs.push(to); }, disconnect() { this.disconnected = true; } }; nodes.push(n); return n; };
-    const param = () => ({ value: 1, setValueAtTime(v) { this.value = v; }, cancelScheduledValues() {} });
+    const param = () => ({ value: 1, setValueAtTime(v) { this.value = v; }, setTargetAtTime(v) { this.value = v; }, cancelScheduledValues() {} });
     const ctx = { state: "running", currentTime: 0,
       createGain() { return Object.assign(node(), { gain: param() }); },
       createStereoPanner() { return Object.assign(node(), { pan: param() }); },
@@ -53420,7 +53789,7 @@ const pokerFoleyChecks = async () => {
   const run = fresh(), p = run.player;
   const early = p.play("card"), a = p.prepare(), b = p.prepare();
   await a;
-  const ready = a === b && run.loads === 1 && run.decoded.length === 16 && run.sources.length === 0;
+  const ready = a === b && run.loads === 1 && run.decoded.length === 17 && run.sources.length === 0;
   const fixed = run.nodes.length;
   for (let i = 0; i < 8; i++) p.play("chip", false, 0, 0, i === 1 ? .25 : 1);
   const mix = source => {
@@ -53471,7 +53840,7 @@ const pokerFoleyChecks = async () => {
     loop && room.nodes.every(n => n.disconnected) && late.pending.length === 1 && !result && !late.player.play("room") && late.sources.length === 0 && late.nodes.every(n => n.disconnected),
     JSON.stringify({ loop, pending: late.pending.length, result, sources: late.sources.length }));
   // Fail one download twice while another download and the other decoders remain pending. Retrying the batch
-  // must reuse both kinds of unfinished work, then become playable when every recording finishes.
+  // must reuse both kinds of unfinished work. Join the wash mid-stroke, change pace and lift before the next deal.
   const requests = new Map(), downloads = new Map();
   const retry = fresh(false, true, url => {
     const key = /poker-([a-z]+)\.mp3$/.exec(url)[1];
@@ -53486,15 +53855,20 @@ const pokerFoleyChecks = async () => {
   const finishing = retry.player.prepare();
   downloads.get("card")();
   for (let i = 0; i < 12; i++) await Promise.resolve();
-  const bounded = requests.size === 16 && requests.get("riffle") === 3 && [...requests].every(([key, count]) => key === "riffle" || count === 1)
-    && retry.decoded.length === 16 && new Set(retry.decoded.map(bytes => new Uint8Array(bytes)[0])).size === 16;
-  for (const resolve of retry.pending) resolve({});
+  const bounded = requests.size === 17 && requests.get("riffle") === 3 && [...requests].every(([key, count]) => key === "riffle" || count === 1)
+    && retry.decoded.length === 17 && new Set(retry.decoded.map(bytes => new Uint8Array(bytes)[0])).size === 17;
+  for (const resolve of retry.pending) resolve({ duration: 2.435 });
   const recovered = await finishing;
+  retry.player.wash(.4, 1, 1, 0);
+  const wash = retry.sources[0];
+  retry.player.wash(.4, 2, 1, 0);
+  const following = retry.sources.length === 1 && wash.offset === .4 && wash.playbackRate.value === 2;
+  retry.player.wash(-1, 1, 1, 0);
   const playable = retry.player.play("card");
   retry.player.dispose();
-  record("poker foley: retries after a failed clip share sibling downloads and decodes still pending, then recover",
-    failures === 2 && bounded && recovered && playable && retry.nodes.every(n => n.disconnected),
-    JSON.stringify({ failures, bounded, recovered, playable, requests: [...requests], decoded: retry.decoded.length }));
+  record("poker foley: retries after a failed clip share sibling downloads and decodes still pending, then resume the wash at the dealer's pace",
+    failures === 2 && bounded && recovered && following && wash.stopped && playable && retry.nodes.every(n => n.disconnected),
+    JSON.stringify({ failures, bounded, recovered, following, playable, requests: [...requests], decoded: retry.decoded.length }));
 };
 // The Ember Den's lounge playlist (poker-audio.js) on a fake context in Node, and its deferred groups (deferred.js).
 // A world is a fresh copy of poker-audio.js in its own context with a fake AudioContext whose params keep their
@@ -53964,9 +54338,9 @@ const pokerPortableChecks = async () => {
       leads.push(bytes.subarray(0, skip));
       chunks.push(bytes.subarray(skip));
     }
-    record("quartet: independently fetchable AAC segments reconstruct all four recordings with continuous decoder preroll",
+    record("quartet: independently fetchable AAC segments reconstruct all six recordings with continuous decoder preroll",
       program.segment < 7 && program.count === Math.ceil(program.duration / program.segment) &&
-      Buffer.concat(chunks).equals(Buffer.concat(["concert.aac", "minuetto.aac", "lento.aac"].map(file =>
+      Buffer.concat(chunks).equals(Buffer.concat(["concert.aac", "minuetto.aac", "lento.aac", "lark.aac", "adagio.aac"].map(file =>
         readFileSync(join(root, "src/audio/quartet", file))))) &&
       leads.every((lead, i) => lead.length > 0 && chunks[(i+chunks.length-1)%chunks.length].subarray(-lead.length).equals(lead)));
     const stage = concert.stageDuration(), pause = concert.PAUSE;
@@ -53975,20 +54349,21 @@ const pokerPortableChecks = async () => {
     roomMs = (stage * 10 + .125) * 1000;
     const loop = concert.phase(stage);
     record("quartet: a late arrival joins Borodin in progress and the room clock wraps to Mozart",
-      pause >= 8 && stage === program.duration + 4 * pause &&
+      pause >= 8 && stage === program.duration + 6 * pause &&
       Math.abs(late - 451) < .001 && concert.slot(late) === 1 && Math.abs(concert.movementTime(late) - (135.757 - pause)) < .01
       && concert.slot(loop) === 0 && Math.abs(concert.movementTime(loop) - .125) < .001);
     runInNewContext(readFileSync(join(root, "src/js/poker-performance.js"), "utf8"), scope);
     const music = scope.window.BL.pokerMusicSpace.parts, performance = scope.window.BL.pokerPerformance;
-    const boundaries = [0, 14777, 40436, 52294, 74395].map(n => n * 1024 / 48000);
+    const boundaries = [0, 14777, 40436, 52294, 74395, 91819].map(n => n * 1024 / 48000);
+    boundaries.push(111593 * samplesPerPacket);
     record("quartet: credit and score advance on the same AAC packet at every movement boundary, after its pause",
-      program.duration === boundaries[4] && boundaries.slice(1,4).every((t, i) => {
+      program.duration === boundaries.at(-1) && boundaries.slice(1,-1).every((t, i) => {
         const at = t + (i+1) * pause;
         return concert.slot(at - pause - samplesPerPacket) === i && concert.slot(at - samplesPerPacket) === i &&
           concert.slot(at) === i+1 && concert.movementTime(at) === 0 &&
           Math.abs(concert.movementDuration(i) - (t - boundaries[i] + pause)) < 1e-9;
       }));
-    const valid = music.length === 4 && music.every((movement, m) => movement.length === 4 &&
+    const valid = music.length === 6 && music.every((movement, m) => movement.length === 4 &&
       movement.every(part => part.length > 0 && part.every(([start, end, pitch, lower, flags, level, from, to], i) =>
         start >= 0 && start < end && end <= 100 * (boundaries[m+1] - boundaries[m]) &&
         pitch >= 36 && pitch <= 100 && lower < pitch && flags >= 0 && flags <= 2 && level <= 100 &&
@@ -54037,17 +54412,23 @@ const pokerPortableChecks = async () => {
     const pluck = at(1, 3, 411), arco = at(1, 3, 490);
     record("quartet: the Borodin cello leads, the first violin rests then joins, and the cellist switches to pizzicato and back",
       solo.lift === 0 && waiting.lift === 1 && melody.lift === 0 && pluck.pizz === 1 && arco.pizz === 0);
-    record("quartet: rest the bow for long silences, raise it before the attack and stay ready through short gaps",
+    record("quartet: rest the bow for long silences, raise it before the attack and join Haydn in staggered order",
       waiting.lower === 1 && at(1, 0, 79.25).lower > 0 && at(1, 0, 79.65).lower === 0 &&
-      at(2, 1, .8).lower === 0 && at(0, 0, .34).lower === 0 && at(3, 0, 4).lower === 1);
-    record("quartet: Minuetto second violin and Lento cello draw and release the string on cue",
+      at(2, 1, .8).lower === 0 && at(0, 0, .34).lower === 0 && at(3, 0, 4).lower === 1 &&
+      at(4, 1, .32).lift === 0 && at(4, 2, .32).lift === 0 && at(4, 3, .32).lift === 1 &&
+      at(4, 3, 1.82).lift === 0 && at(4, 0, 5).lower === 1 && at(4, 0, 11.45).lift === 0);
+    record("quartet: Minuetto and Lento plucks and both closing Adagio chords draw and release the string on cue",
       at(2, 1, 107.38).pull > .99 && at(2, 1, 107.45).release === 1 &&
       at(3, 3, .48).pull > .99 && at(3, 3, .56).release === 1 && at(3, 3, .56).recoil > .95 &&
-      at(3, 3, .78).recoil === 0 && at(3, 3, 50).pizz === 0);
+      at(3, 3, .78).recoil === 0 && at(3, 3, 50).pizz === 0 &&
+      music[5].every((_, chair) => [418.86, 420.20].every(t =>
+        at(5, chair, t + performance.attackLead[5]).pull > .99 &&
+        at(5, chair, t + .1 + performance.attackLead[5]).release === 1) &&
+        at(5, chair, 424).pizz === 0));
     record("quartet: the first violin closes its eyes into a long swell and opens them before changing notes",
       at(0, 0, 19.66).close === 0 && at(0, 0, 20.55).close === 1 && at(0, 0, 21.34).close < .01);
-    record("quartet: first-chair crescendos carry across bow changes in all four recordings",
-      [56.8,243.85,93.65,181.3].every((t, track) =>
+    record("quartet: first-chair crescendos carry across bow changes in all six recordings",
+      [56.8,243.85,93.65,181.3,66.05,118.05].every((t, track) =>
         at(track, 0, t-.65).close === 1 && at(track, 0, t+.37).close === 1) &&
       at(0, 0, 58.1).close === 0 && at(2, 0, 93.65).close === 1);
     record("quartet: each last chord holds, each player releases on a beat of their own, then all are ready for the next recording",
@@ -54122,18 +54503,33 @@ const pokerPortableChecks = async () => {
         const length = (siteJazz.ends[track] - siteJazz.starts[track]) * 50;
         const gap = (siteJazz.starts[track+1] ?? siteJazz.duration) - siteJazz.ends[track];
         if (!(length>0 && Math.abs(gap-(name==="docks"?15:5))<.05)) return false;
-        return Object.entries({left:2,right:2,bass:2,ride:1,snare:1,kick:1,hat:1,tom:1,crash:1,horn:3}).every(([lane,stride]) => {
+        const lanes={left:2,right:2,bass:2,ride:1,snare:1,kick:1,hat:1,tom:1,crash:1,horn:3};
+        if (name==="fireside") {
+          const kit=cues[name];
+          Object.assign(lanes,{hatClosed:1,hatOpen:1,hatLeft:1,hatHold:1,snareRim:1,snareAccent:1,floor:1,macho:1,hembra:1});
+          if (kit.hatHold.length!==2*kit.hat.length || !kit.hat.every((t,i)=>kit.hatHold[2*i]===t && kit.hatOpen.includes(kit.hatHold[2*i+1]))) return false;
+          if (kit.crash.length!==1 || kit.crash[0]<=kit.hatOpen.at(-1)) return false;
+          if (!kit.hatLeft.every(t=>kit.hatClosed.includes(t) || kit.hatOpen.includes(t))) return false;
+          if (![...kit.snareRim,...kit.snareAccent].every(t=>kit.snare.includes(t))) return false;
+        }
+        return Object.entries(lanes).every(([lane,stride]) => {
           const events = cues[name][lane];
           Object.assign(cueDetail, {lane, count:events.length, index:null});
+          if (lane==="kick" && cues[name].kickVelocity?.length!==events.length) return false;
           if (name==="docks" && ["bass","ride","snare","kick","hat","tom","crash"].includes(lane)) return events.length === 0;
           if (name==="joy" && lane==="horn") return events.length === 0;
-          if ((lane==="tom" || lane==="crash") && !["fourway","shadows","joy"].includes(name)) return events.length === 0;
+          if (name==="fireside" && lane==="ride") return events.length === 0;
+          if ((lane==="tom" || (lane==="crash" && name!=="fireside")) && !["fourway","shadows","joy"].includes(name)) return events.length === 0;
           if (!events.length || events.length % stride) return false;
           const piano=lane==="left" || lane==="right";
           let chords=0;
           for (let i=0;i<events.length;i+=stride) {
             cueDetail.index = i;
             const t=events[i],pitch=events[i+stride-1];
+            if (lane==="kick") {
+              const velocity = cues[name].kickVelocity[i];
+              if (!Number.isInteger(velocity) || velocity<1 || velocity>127) return false;
+            }
             // Each piano attack has one or two ordered pitches. The next attack must be later.
             const chord = piano && i>=2 && t===events[i-2] && pitch>events[i-1] &&
               pitch-events[i-1]<=7 && (i===2 || events[i-4]<t);
@@ -57644,6 +58040,80 @@ const tileGpuChecks = async () => {
   ].map(([prepass, tile, override, rig, expected, heavy]) => ({ prepass, tile, override, rig, expected, heavy, got: enabled({ prepass }, tile, override, rig, heavy) }));
   record("tile-based GPU: named Apple silicon skips the prepass by default on every tier, heavy overdraw can opt in, explicit overrides apply and rigs retain their own path",
     rows.every(row => row.got === row.expected) && asked === 7 && policy.every(row => row.got === row.expected), JSON.stringify({ classification: rows.filter(row => row.got !== row.expected), policy }));
+
+  // A lamp can illuminate both sides of a tile edge or surround the eye.
+  // Reuse the same storage for a reflected view and then an empty pass.
+  const start = source.indexOf("    const viewLights ="), end = source.indexOf("    const lightsInView =", start);
+  const { viewLights, tileLights, hallLights, lightTiles } = new Function(`const POINT_LIGHT_CAPACITY = 32;
+    ${source.slice(start,end)} return { viewLights, tileLights, hallLights, lightTiles };`)();
+  const vp = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,-1,-1, 0,0,-1,0]);
+  viewLights.set([0,0,0,1]);
+  viewLights.set([0,0,-4,.2],8);
+  viewLights.set([2.5,1.5,-4,.1],31*8);
+  tileLights(vp,32);
+  const eye = lightTiles.every(bits => bits & 1);
+  const edge = [27,28,35,36].every(k => lightTiles[k] & 2) && !(lightTiles[0] & 2);
+  const last = lightTiles[46] >>> 31;
+  vp[0] = -1;
+  tileLights(vp,32);
+  const mirror = lightTiles[41] >>> 31 && !(lightTiles[46] >>> 31);
+  tileLights(vp,0);
+  record("point lights: tiles retain lamps crossing an edge, the eye and the last slot, and reset for each view",
+    eye && edge && last && mirror && !lightTiles.some(Boolean), JSON.stringify({ eye, edge, last, mirror }));
+  viewLights.fill(0);
+  viewLights.set([0,4,0,.5]);
+  viewLights.set([-48,0,52,1],8);
+  viewLights.set([6,2,-4,2],31*8);
+  hallLights(32);
+  const both = lightTiles[15] & lightTiles[16] & lightTiles[47] & lightTiles[48] & 1;
+  const outside = lightTiles[0] & lightTiles[63] & 2;
+  const rim = (lightTiles[20] & lightTiles[45]) >>> 31;
+  const separate = !(lightTiles[0] & lightTiles[48]) && !(lightTiles[20] & lightTiles[63]);
+  hallLights(0);
+  record("hall lights: world bins retain boundary lamps, off-grid lamps and slot 32, then clear for the next view",
+    both && outside && rim && separate && !lightTiles.some(Boolean), JSON.stringify({ both, outside, rim, separate }));
+  const guard = source.slice(source.indexOf("    const roomOpaque ="), source.indexOf("    const drawParts ="));
+  const makeGuard = new Function("mirror","cutawayCount","cutawayMaxY",`${guard} return roomOpaque;`);
+  const surface = { record: {} };
+  const accepts = makeGuard(surface,0,1e6);
+  const special = ["clipPlane","clipSlab","clipSlab2","cutawayHide","projective","imageSurface","frostSkin","frostZ",
+    "matrixCave","portalSurface","lakeBody","lakeOcclude","lakeWaves","lakeChargeRise"];
+  const missed = special.filter(key => accepts({}, { [key]: true }, {}));
+  record("room lighting: keep clipping, road cuts and special surfaces on the full shader",
+    accepts({}, { characterPart: true }, {}) && !accepts(surface.record,{}, {}) && !accepts({ instanceClip: true },{}, {}) &&
+    !accepts({ batch: {} },{}, {}) && !accepts({},{},{ road: true }) && !accepts({}, { clipMinY: 0 }, {}) &&
+    !accepts({}, { clipMaxY: 0 }, {}) && !makeGuard(surface,1,1e6)({},{},{}) && !makeGuard(surface,0,0)({},{},{}) &&
+    !missed.length, JSON.stringify({ missed }));
+  const crowd = source.slice(source.indexOf("    const crowdEnds ="), source.indexOf("    const roomOpaque ="));
+  const slots = [], draws = [];
+  const gl = { uniform4iv() {}, uniform4i() {}, bindVertexArray() {},
+    uniform4fv(_, data, first, n) { slots.push(Array.from(data.slice(first,first+n))); } };
+  const join = new Function("gl","roomOpaque","drawPart",`
+    const INSTANCE_FLOATS = 20, reducedCapture = false;
+    ${crowd} return drawCrowd;`)(gl, accepts, (_, start, count, n) => draws.push([start,count,n]));
+  const page = {}, program = { u: {} };
+  const parts = [0,1,2].map(i => ({
+    mesh: { page, firstIndex: i*6, count: 6, endVertex: i*4+4 }, geometry: { characterPart: true },
+    data: Float32Array.from({ length: 60 }, (_,j) => i*100+j), drawCount: 1,
+    mirrorVisible: true, trimMirror: true, mirrorCount: 3, mirrorMask: [0,0,1]
+  }));
+  const main = join(parts,0,program,false);
+  parts[2].mirrorMask[0] = 1;
+  const reflected = join(parts,0,program,true);
+  record("crowd batches: keep ordered poses, use the surviving reflected slot and leave multiple poses instanced",
+    main === 3 && reflected === 2 && slots[0].length === 60 && slots[1].length === 40 &&
+    slots[0].every((v,i) => v === Math.floor(i/20)*100+i%20) &&
+    slots[1].every((v,i) => v === Math.floor(i/20)*100+40+i%20) && JSON.stringify(draws) === "[[0,18,1],[0,12,1]]",
+    JSON.stringify({ main, reflected, draws }));
+  parts[1].instanceClip = true;
+  const clipped = join(parts,0,program,false);
+  parts[1].instanceClip = false;
+  parts[1].mesh.firstIndex = 12;
+  const gap = join(parts,0,program,false);
+  parts[1].mesh.firstIndex = 6;
+  parts[1].mesh.page = {};
+  record("crowd batches: never bridge a clipped part, index gap or buffer boundary",
+    !clipped && !gap && !join(parts,0,program,false) && draws.length === 2, JSON.stringify(draws));
 };
 const meshIndexChecks = () => {
   // Regression: WebGL 2 reserves 65535 for primitive restart, including when rig sources are joined.
@@ -57652,11 +58122,13 @@ const meshIndexChecks = () => {
   const context = { window: { location: { search: "?compactGeometry=1" } }, URLSearchParams, Object };
   runInNewContext(readFileSync(join(root, "src/js/compact-geometry.js"), "utf8"), context);
   const compact = context.window.BL.compactGeometry;
+  context.performance = performance;
+  runInNewContext(readFileSync(join(root, "src/js/build-tasks.js"), "utf8"), context);
   const writers = runInNewContext(`${source.match(/const MESH_WORDS = \d+;/)[0]}
 ${extract("indexArray", "    const meshLayout =")}
 ${extract("buildMeshPart", "    const buildRigPart =")}
 ${extract("buildRigPart", "    const LINE_CORNERS =")}
-({ buildMeshPart, buildRigPart });`, {
+({ buildMeshPart, buildRigPart, meshSteps });`, {
     BL: context.window.BL, meshLayout: () => [],
     makePart: (data, _stride, _layout, _ibo, indices) => ({ data: new Uint8Array(data), indices, count: indices.length })
   });
@@ -57673,7 +58145,12 @@ ${extract("buildRigPart", "    const LINE_CORNERS =")}
     const ordinary = build();
     for (const input of inputs) compact.pack(input, { immutable: true, renderOnly: true });
     const packed = build(), noLegacy = inputs.every(input => compact.storageOf(input).legacy.size === 0);
-    for (const [mode, parts] of [["ordinary", ordinary], ["compact", packed]]) {
+    // Exhaust the budget at every checkpoint, including both sides of the index width boundary.
+    const steps = writers.meshSteps(inputs[0], null, false, { until: 0, budget: 0 });
+    let result = steps.next(), pauses = 0;
+    while (!result.done) { pauses++; result = steps.next(); }
+    const resumed = result.value(null);
+    for (const [mode, parts] of [["ordinary", ordinary], ["compact", packed], ["resumed", [resumed]]]) {
       for (let i = 0; i < parts.length; i++) {
         const kind = i ? "rig" : "mesh", part = parts[i], expected = ordinary[i];
         const indices = part.indices, restart = indices.BYTES_PER_ELEMENT === 2 ? 65535 : 4294967295;
@@ -57682,7 +58159,7 @@ ${extract("buildRigPart", "    const LINE_CORNERS =")}
         rows.push({ kind, mode, corners, bytes: indices.BYTES_PER_ELEMENT, last: indices.at(-1), parity, noLegacy,
           valid: indices.BYTES_PER_ELEMENT === bytes && indices.at(-1) === corners - 1
             && indices.every(index => index !== restart) && (kind === "rig" || part.plainCount === indices.length)
-            && parity && noLegacy });
+            && parity && noLegacy && (mode !== "resumed" || pauses > 1 && compact.storageOf(inputs[0]).legacy.size === 0) });
       }
     }
   }
@@ -57781,10 +58258,17 @@ const raceRigChecks = async () => {
     // The Genesis Vault adds the opt-in uFrostSkin mineral pass to the shared fragment shader.
     // The bear and its carved stand use the same frost palette inside the rotating ice volume.
     // The bear now varies the ice tilt continuously across the surface.
-    "a0e35724da7aa9bfb74664e9c84c2df6ada07d8e77d118fad9c0ffbe8284ed23",
+    // Only the opt-in polished-metal branch is new. Check the rest against the previous shader below.
+    "930494b6f76d31a4778335b0676e97302bd6900a8c7a3fadb89e9448f7e84d55",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
+  const fragment = context.window.__ordinaryRigProof[1];
+  const polished = fragment.indexOf("  } else if (uChrome > 1.0) {");
+  const chrome = fragment.indexOf("  } else if (uChrome != 0.0) {", polished);
+  record("polished metal: regular chrome and all other fragment paths retain their previous bytes",
+    polished > 0 && chrome > polished && createHash("sha256").update(fragment.slice(0, polished) + fragment.slice(chrome)).digest("hex") ===
+      "a0e35724da7aa9bfb74664e9c84c2df6ada07d8e77d118fad9c0ffbe8284ed23");
   const extract = (name, next) => rendererSource.slice(rendererSource.indexOf(`    const ${name} =`), rendererSource.indexOf(next, rendererSource.indexOf(`    const ${name} =`))).trim();
   const cachedRig = {}, cachedGeometry = { meshRig: cachedRig }, cacheRecords = new Map([[cachedGeometry, {}]]), uniformCalls = [];
   const cacheMesh = { rig: cachedRig, u: { uRigCount: "mesh-count" } }, cacheShadow = { rig: cachedRig, u: { uRigCount: "shadow-count" } };
@@ -57846,6 +58330,8 @@ const visibilitySourceBakeProof = () => {
   const expose = source.replace("BL.characterVisibility = { create, meshOf };", "BL.characterVisibility = { create, meshOf }; window.__meshProof={meshOf,meshes,startMesh,builds};");
   return runInNewContext(math + "\n" + compact + "\n" + expose + `
 (() => {
+    const sameTree = (a, b) => ["bounds", "left", "right", "starts", "counts", "order"].every(key =>
+      a[key].length === b[key].length && a[key].every((v, i) => Object.is(v, b[key][i])));
     const {meshOf,meshes,startMesh,builds}=window.__meshProof;
     const source={verts:new Float64Array([0,0,0, 1,0,0, 0,1,0, 0,0,1]),faces:[{i:[0,1,2]},{i:[0,2,3]}]};
     const wrapper=()=>({...source,faces:source.faces.map(f=>({...f,matrixCave:2,matrixLocalGlyphSurface:true})),matrixSourceGeometry:source});
@@ -57853,7 +58339,7 @@ const visibilitySourceBakeProof = () => {
     const check=(ok,label)=>{cases++;if(!ok)throw Error(label);};
     for(let i=0;i<100;i++){const g=wrapper();check(meshOf(g)===baked,'Identical topology not shared');check(meshOf(g)===baked,'Alias cache changed');}
     const exact=wrapper(), independent=meshOf({verts:exact.verts,faces:exact.faces});
-    check(JSON.stringify(baked.nodes)===JSON.stringify(independent.nodes),'Shared BVH bounds differ');
+    check(sameTree(baked, independent),'Shared BVH bounds differ');
     check(JSON.stringify(Array.from(baked.indices))===JSON.stringify(Array.from(independent.indices)),'Shared triangles differ');
     check(JSON.stringify(Array.from(baked.order))===JSON.stringify(Array.from(independent.order)),'Shared order differs');
     check(exact.faces[0].matrixCave===2 && exact.faces[0].matrixLocalGlyphSurface===true,'Wrapper material ownership changed');
@@ -57871,7 +58357,7 @@ const visibilitySourceBakeProof = () => {
     for(const g of [changedVerts,changedFaces,reordered,truncated]){const fresh={verts:g.verts,faces:g.faces};const l=meshOf(g),r=meshOf(fresh);check(JSON.stringify(Array.from(l.indices))===JSON.stringify(Array.from(r.indices)),'Rejected topology differs');check(JSON.stringify(Array.from(l.order))===JSON.stringify(Array.from(r.order)),'Rejected ordering differs');}
     source.verts[0]=.125;
     const movedSource=wrapper();check(meshOf(movedSource)!==baked,'Mutated source vertices reused stale bounds');
-    const movedFresh=meshOf({verts:movedSource.verts,faces:movedSource.faces});check(JSON.stringify(meshOf(movedSource).nodes)===JSON.stringify(movedFresh.nodes),'Mutated source bounds differ');
+    const movedFresh=meshOf({verts:movedSource.verts,faces:movedSource.faces});check(sameTree(meshOf(movedSource), movedFresh),'Mutated source bounds differ');
     const decorated = { verts: plain.verts, faces: plain.faces.map((f,i)=>({...f,visibility:i ? false : undefined})) };
     const detailed = meshOf(decorated);
     check(detailed.indices.length===3,'Render-only decoration entered the visibility BVH');
@@ -57892,7 +58378,7 @@ const visibilitySourceBakeProof = () => {
     const data=C.storageOf(packed), cursor=C.createCursor(packed), actual=meshOf(packed);
     check(data && packed.verts instanceof Float64Array && Array.isArray(packed.faces),'Compact storage lost its explicit representation');
     check(packed.verts.every((v,i)=>Object.is(v,original.verts[i])),'Compact source doubles or signed zero changed');
-    check(JSON.stringify(Array.from(actual.indices))===JSON.stringify(Array.from(expected.indices)) && JSON.stringify(actual.nodes)===JSON.stringify(expected.nodes),'Compact visibility triangles differ');
+    check(JSON.stringify(Array.from(actual.indices))===JSON.stringify(Array.from(expected.indices)) && sameTree(actual, expected),'Compact visibility triangles differ');
     const firstFace=C.readFace(packed,0,cursor);
     check(firstFace.metadata===metadata && firstFace.matrixCave===2 && firstFace.emissive===.9 && firstFace.color.length===4 && firstFace.color[3]===-1,'Compact material metadata changed');
     check(C.readFace(packed,1,cursor)===firstFace && cursor.visibility===false && cursor.water===true && cursor.color[0]===255,'Compact face cursor lost reuse or tags');
@@ -57934,7 +58420,10 @@ const visibilitySourceBakeProof = () => {
       check(!builds.has(geometry) && meshes.get(geometry) === mesh, "On-demand query did not finish and publish the pending bake");
       warmGeometry = { ...geometry }; warmExpected = mesh;
       check(triangles === geometry.faces.filter(f => f.visibility).length, "Partition dropped visible triangles");
-      for (const node of mesh.nodes) {
+      const nodes = Array.from(mesh.starts, (from, i) => ({
+        from, to: from + mesh.counts[i], left: mesh.left[i], right: mesh.right[i], box: mesh.bounds.subarray(i * 6, i * 6 + 6)
+      }));
+      for (const node of nodes) {
         for (let k = node.from; k < node.to; k++) {
           const id = mesh.order[k];
           if (node.left < 0) seen[id]++;
@@ -57944,7 +58433,7 @@ const visibilitySourceBakeProof = () => {
           }
         }
         if (node.left >= 0) {
-          const left = mesh.nodes[node.left], right = mesh.nodes[node.right];
+          const left = nodes[node.left], right = nodes[node.right];
           check(left.from === node.from && left.to === right.from && right.to === node.to && Math.abs((left.to - left.from) - (right.to - right.from)) <= 1, "Partition is not balanced and contiguous");
         }
       }
@@ -57959,7 +58448,7 @@ const visibilitySourceBakeProof = () => {
         let expected = Infinity;
         for (let id = 0; id < triangles; id++) expected = Math.min(expected, hit(id, x, y));
         const visit = index => {
-          const n = mesh.nodes[index], box = n.box;
+          const n = nodes[index], box = n.box;
           if (x < box[0] || x > box[3] || y < box[1] || y > box[4]) return Infinity;
           if (n.left >= 0) return Math.min(visit(n.left), visit(n.right));
           let nearest = Infinity;
@@ -57994,7 +58483,7 @@ const visibilitySourceBakeProof = () => {
     check(ineligible.every(node => !meshes.has(node.geometry)), "Idle warmer baked a node the exact query cannot use");
     const warmed = meshes.get(warmGeometry);
     check(warmSlices > 1 && warmSlices < 1000 && warmed && !builds.has(warmGeometry), "Large idle bake was skipped, did not yield or did not finish");
-    check(JSON.stringify(warmed.nodes) === JSON.stringify(warmExpected.nodes) && warmed.indices.every((v, i) => v === warmExpected.indices[i]), "Idle and synchronous bakes differ");
+    check(sameTree(warmed, warmExpected) && warmed.indices.every((v, i) => v === warmExpected.indices[i]), "Idle and synchronous bakes differ");
     visibility.dispose();
     warmRoot.children[0].geometry = { ...warmGeometry };
     const leaving = window.BL.characterVisibility.create({ root: warmRoot, renderer: {}, camera: {} });
@@ -62365,7 +62854,7 @@ const pokerDealChecks = (BL) => {
   {
     const own = { window: { BL: {} } }, read = f => readFileSync(new URL("../src/js/" + f, import.meta.url), "utf8");
     runInNewContext(read("math.js"), own); runInNewContext(read("scene.js"), own);
-    own.window.BL.pokerRules = { SEATS: R.SEATS, PLAY: R.PLAY, DEAL: R.DEAL }; own.window.BL.pokerCards = { STACK: BL.pokerCards.STACK, LEVELS: BL.pokerCards.LEVELS };
+    own.window.BL.pokerRules = { SEATS: R.SEATS, PLAY: R.PLAY, DEAL: R.DEAL }; own.window.BL.pokerCards = BL.pokerCards;
     own.PM = {}; for (const k of ["ZONES", "SEATS", "CARD_K", "CARD_W", "CARD_L", "FELT_Y", "RAIL_TOP", "RAIL_B", "DEALER_Z"]) own.PM[k] = P[k];
     runInNewContext(`(() => { const BL = window.BL, geo = () => ({ verts: [], faces: [], castShadow: true }), turn = { x: 0, y: 0, z: 0 };
       const stub = { scopedMap: () => new Map(), track: () => ({ use() {} }), dieRotationFor: () => turn, geometry: geo,
@@ -66211,11 +66700,16 @@ const runTasks = async () => {
   try { times = JSON.parse(readFileSync(TIMES, "utf8")); } catch { /* No timings yet. */ }
   for (const t of picked) { const n = (seen.get(t.name) || 0) + 1; seen.set(t.name, n); t.key = n > 1 ? `${t.name} #${n}` : t.name; }
   const queue = picked.filter((t) => !t.perf && !t.exclusive).sort((a, b) => (times[b.key] ?? 1e9) - (times[a.key] ?? 1e9));
-  const lane = async () => {
-    while (queue.length) { const t = queue.shift(), t0 = Date.now(); await t.run(); times[t.key] = +((Date.now() - t0) / 1000).toFixed(1); }
-  };
   const laneStart = Date.now(), unit = unitBeside();
-  await Promise.all(Array.from({ length: LANES }, lane));
+  // Building in a lane blocks every local server, including /api/me with its six-second deadline.
+  const out = queue.some(t => t.hosted) ? mkdtempSync(join(tmpdir(), "ooga-hosted-")) : null;
+  try {
+    const files = out && { out, page: buildHostedPage(out) };
+    const lane = async () => {
+      while (queue.length) { const t = queue.shift(), t0 = Date.now(); await t.run(files); times[t.key] = +((Date.now() - t0) / 1000).toFixed(1); }
+    };
+    await Promise.all(Array.from({ length: LANES }, lane));
+  } finally { if (out) rmSync(out, { recursive: true, force: true }); }
   phases.lanes = Date.now() - laneStart;
   if (unit) await unit;
   mkdirSync(dirname(TIMES), { recursive: true });

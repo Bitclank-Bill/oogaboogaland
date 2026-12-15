@@ -1,8 +1,7 @@
 (() => {
   "use strict";
   const BL = window.BL, R = BL.pokerRules;
-  const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
-  const chips = n => number.format(n);
+  const chips = n => BL.pokerPrefs.chips(n);
   const leaveWarning = (mine, playing) => {
     let warning = "";
     if (playing && mine?.inHand) {
@@ -383,7 +382,7 @@
     const TICK_AT = 3;
     let chipQuietUntil = 0, riffleUntil = 0, soundEpoch = 0;
     // How loud the table heard here plays where the visitor stands (`setTableLevel`, from the scene every frame: 1
-    // seated or beside it, fainter with distance) and its side of the view. Alerts for the visitor alone stay full.
+    // seated, half on its rug, fainter with distance) and its side of the view. Alerts for the visitor alone stay full.
     // `panelLevel` and `panelPan` are the panel's own table's, for its cues (a hand's end): the panel follows its table
     // after the visitor walks off, while `tableSound` also carries other tables' sounds at their own levels.
     let tableLevel = 1, tablePan = 0, panelLevel = 1, panelPan = 0;
@@ -412,7 +411,7 @@
     // its distance from the eye through the chip recording: "shuffle" a chip landing in the riffle, "square" a tap
     // squaring the pile, a little louder.
     let shuffleFree = 0;
-    const tableSound = (kind, n = 1, level = 1, pan = tablePan) => {
+    const tableSound = (kind, n = 1, level = 1, pan = tablePan, shuffleRate = 1) => {
       if (!(n > 0)) return;
       // Blackjack shares poker's wager and settlement mix. A wager counts physical chips, not face value.
       if (kind === "bet" || kind === "win" || kind === "pot") { cue(kind, false, false, n); return; }
@@ -431,6 +430,11 @@
       if (kind === "chip") {
         if (audio.currentTime < chipQuietUntil) return;
         chipQuietUntil = audio.currentTime + .075;
+      }
+      // Poker times both releases at the cards. Only blackjack still plays a whole riffle take.
+      if (kind === "interleave" || kind === "bridge") {
+        if (level * heard > .02) foley?.play(kind, false, pan, 0, level * heard, level < 1 ? SHUFFLE_SPARE : 0, 1, shuffleRate);
+        return;
       }
       // Passing a table never takes a voice reserved for play or delays the next seated riffle.
       if (level < 1 && kind !== "shuffle" && kind !== "square") {
@@ -709,6 +713,29 @@
     };
     // What the visitor's seat can be topped up to now, 0 while it can't (a hand under way, or nothing to bring).
     let topTo = 0;
+    // The seated 2D table follows the same face-up cards as the 3D rail. Keep the
+    // actual snapshot for actions and restore its two-card rows after the draw.
+    let drawBits = -1, drawWinner = -1;
+    const single = [null], empty = [];
+    const setDraw = (bits, winner) => {
+      if (bits === drawBits && winner === drawWinner) return;
+      drawBits = bits; drawWinner = winner;
+      const drawing = bits >= 0, s = snapshot;
+      el.toggleAttribute("data-drawing", drawing);
+      const log = by("log");
+      log.textContent = drawing && winner < 0 ? "Drawing for the first dealer…" : lastLog;
+      log.scrollTop = log.scrollHeight;
+      for (let j = 0; j < seats.length; j++) {
+        const node = seats[j], p = s.seats[j];
+        if (!p) continue;
+        if (drawing) single[0] = bits & (1 << j) ? s.draw[j] : null;
+        cards(node.cards, drawing ? s.draw[j] >= 0 ? single : empty : p.inHand ? p.cards : empty);
+        node.badge.textContent = j === (drawing ? winner : s.dealer) ? "D" : "";
+        node.badge.hidden = !node.badge.textContent;
+        node.stack.textContent = money(p.stack + (drawing ? p.roundBet : 0));
+        node.wrapper.classList.toggle("turn", !drawing && !paused && j === s.turn);
+      }
+    };
     const update = (index, snapshots, viewer, pendingStand, isPaused, autoDeal, current = snapshots[index]) => {
       const previous = snapshot, switched = index !== lastIndex;
       const s = snapshot = snapshots[index], ownIndex = s.seats.findIndex(p => p?.id === viewer), own = s.seats[ownIndex], legal = s.legal;
@@ -866,7 +893,13 @@
       by("result-summary").hidden = !s.result;
       by("result-summary").textContent = !s.result ? "" : s.result.pots.some(pot => !pot.refund && pot.winners.includes(ownIndex)) ? `You collect ${chips(R.won(s.result, ownIndex))}` : "Hand complete";
       const log = s.history.slice(-8).join("\n") || "The gorilla is ready. Take a seat to begin.";
-      if (log !== lastLog) { by("log").textContent = log; by("log").scrollTop = by("log").scrollHeight; lastLog = log; }
+      if (log !== lastLog || drawBits >= 0) { by("log").textContent = log; by("log").scrollTop = by("log").scrollHeight; lastLog = log; }
+      if (drawBits >= 0) {
+        const bits = drawBits, winner = drawWinner;
+        drawBits = drawWinner = -1;
+        if (fresh || !s.draw) el.removeAttribute("data-drawing");
+        else setDraw(bits, winner);
+      }
       const historyKey = `${index}:${recorded[index]}`;
       if (historyKey !== lastHistory) {
         by("history").replaceChildren();
@@ -1099,9 +1132,22 @@
     // Seated in the Table view, the seated HUD (poker-seated.js) carries the table's buttons, timer, hand and betting,
     // so the panel keeps only its table: its own header buttons and dock stand aside.
     const setSeatedHud = on => { el.toggleAttribute("data-seated-hud", !!on); };
-    return { setSeatedHud, openRules, tableSound,
+    return { setSeatedHud, setDraw, openRules, tableSound,
       get tableSounds() { return sound.checked; },
       setTableLevel(level, pan = 0, own = level, ownPan = pan) { tableLevel = level; tablePan = pan; panelLevel = own; panelPan = ownPan; },
+      tableWash(deal, level = tableLevel, pan = tablePan) {
+        if (!foley) return;
+        const hear = deal && level > .02 && sound.checked && !paused && !BL.sound.muted && audio.state === "running";
+        const time = hear ? deal.slideTime : -1;
+        let strength = 1;
+        if (time >= 0 && deal.ribbonDuration) {
+          // The run uses smoothstep. Its speed peaks halfway across the felt.
+          const u = time / deal.ribbonDuration;
+          strength = 4 * u * (1 - u);
+          pan += .32 * deal.ribbonX * level * (1 - Math.abs(pan));
+        }
+        foley.wash(time, hear ? deal.rate : 1, level, pan, strength);
+      },
       toggleTableSounds() { sound.click(); },
       dealerTurnSound() {
         if (sound.checked && !BL.sound.muted && audio?.state === "running") foley?.play("turn", true, 0, 0, .6);
@@ -1126,7 +1172,7 @@
       foldHold.dispose(); undockTools(); settings.removeEventListener("click", onClick); settings.removeEventListener("change", onChange); el.removeEventListener("click", onClick); el.removeEventListener("input", onInput); el.removeEventListener("change", onChange);
       seatRoot.replaceChildren(); board.replaceChildren(); hand.replaceChildren(); potRoot.replaceChildren(); by("history").replaceChildren();
       el.removeAttribute("data-your-turn"); el.removeAttribute("data-connection");
-      el.removeAttribute("data-hand-complete");
+      el.removeAttribute("data-hand-complete"); el.removeAttribute("data-drawing");
       disposed = true; soundEpoch++; sound.checked = false; removeEventListener("pointerdown", wake, true); removeEventListener("keydown", wake, true); setFocused(false); foley?.dispose(); foley = null; soundChannel.release(); shuffleFree = 0; if (audio) { audio.close().catch(() => {}); audio = null; }
     } };
   };

@@ -1634,6 +1634,22 @@ void main() {
     float halo=1.-smoothstep(.025,.12,abs(seam-.064*grain));
     col+=detail*(vec3(.048,.031,.012)*halo-vec3(.025,.018,.009)*thread);
     col+=vec3(.042,.052,.069)*rim*(.65+.35*mineral);
+  } else if (uChrome > 1.0) {
+    // Polished metal reflects the icy ceiling and tall gallery windows.
+    // Filter the thin mullions across a pixel on distant cable runs.
+    vec3 eye = normalize(viewTowardEye(vWorld));
+    vec3 ray = reflect(-eye, n);
+    float bay = ray.x * 3.5 + ray.z * 2.2;
+    float width = min(.45, fwidth(bay));
+    float bar = abs(fract(bay + .5) - .5);
+    float stripe = (1.0 - smoothstep(.025, .083 + width, bar)) * .08 / (.08 + width);
+    float windows = 1.0 - smoothstep(.16,.6,abs(ray.y + .17));
+    float key = smoothstep(.82,.995,dot(ray,normalize(vec3(.52,-.65,.58))));
+    vec3 room = .54 * iceLight(ray) + vec3(.093,.059,.036) + windows * vec3(.29,.26,.23);
+    room += vec3(1.1,.94,.76) * (stripe * (.45 + windows) + key);
+    float edge = pow(1.0 - abs(dot(n, eye)), 5.0);
+    vec3 metal = base * (.10 + 1.47 * room) + (.09 + .18 * edge) * room * room;
+    col = mix(col, metal, uChrome - 1.0);
   } else if (uChrome != 0.0) {
     vec3 eye = normalize(viewTowardEye(vWorld));
     vec3 reflected = reflect(-eye, n);
@@ -2282,7 +2298,7 @@ uniform float uStars;
 uniform float uTime;
 uniform float uHazeDrop;
 uniform float uClouds;
-uniform vec4 uSea;
+uniform vec4 uSea; // enabled, surface height, eye height, curtain share of the haze drop
 uniform vec2 uSeaEye;
 uniform vec2 uSeaFog;
 uniform vec3 uSeaFogColor;
@@ -2348,6 +2364,43 @@ float moonAlbedo(vec2 p) {
   albedo += moonCrater(p, vec2(-0.65, 0.43), 0.012); // Aristarchus
   return clamp(albedo, 0.4, 1.0);
 }
+// Geomagnetic curtains in world direction, under the clouds. Integer
+// harmonics keep the folds continuous across the azimuth seam. The sea
+// samples the same sky along its reflected ray.
+uniform vec4 uBlockSky; // strength, seconds, block seed, palette (-1 down, 1 up, 3 halving)
+vec3 blockCurtains(vec3 ray) {
+  float h = ray.y, a = atan(ray.x,ray.z);
+  float t = uBlockSky.y, seed = uBlockSky.z * 6.2831853;
+  vec3 sum = vec3(0.0);
+  float gold = step(2.5,uBlockSky.w);
+  for (int i=0;i<3;i++) {
+    float j = float(i);
+    float x = a + seed + .72*j + t*(.037-.009*j) + .13*h;
+    float fold = sin(4.0*x + .7*sin(x*7.0+t*.23));
+    float tendril = sin(11.0*x - .19*t + fold);
+    float base = .13 + .102*j + .083*fold + .028*tendril;
+    float y = h-base;
+    float f = x + .026*tendril + .12*fold + .03*sin(h*4.3+x*5.0+t*.31);
+    float weave = .5+.5*sin(77.0*f+4.0*sin(23.0*f)+j);
+    float sparks = .5+.5*sin(181.0*f-2.0*sin(36.0*f)+t*.16);
+    float weight = .5+.5*sin(5.0*x+.4*t+j+fold);
+    float veil = smoothstep(-.015,.012,y)*exp2(-max(0.0,y)*(12.0-5.0*weight));
+    float edge = exp2(-abs(y)*79.0);
+    vec3 low = mix(vec3(.05,.98,.71),vec3(.09,.54,1.0),j*.42);
+    low = mix(low,vec3(1.0,.61,.09),gold*(1.0-.3*j));
+    vec3 high = mix(vec3(.64,.22,.98),vec3(.99,.32,.16),gold);
+    if (uBlockSky.w == -1.0) {
+      low = vec3(.12,1.0,.26);
+      high = vec3(.015,.79,.38);
+    } else if (uBlockSky.w == 1.0) {
+      low = vec3(1.0,.105,.055);
+      high = vec3(.93,.015,.14);
+    }
+    vec3 tint = mix(low,high,smoothstep(.018,.24,y));
+    sum += tint*(.38+.62*weight)*(.47*edge+veil*(.38+.29*weave+.12*sparks));
+  }
+  return sum * uBlockSky.x * smoothstep(.0,.065,h) * (1.0-smoothstep(.63,.94,h));
+}
 void main() {
   vec4 far = uInvViewProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
   vec3 d = normalize(far.xyz / far.w);
@@ -2409,6 +2462,13 @@ void main() {
     }
   }
   stars *= 1.0 - moonDisc;
+  float curtainDrop = uSea.w * uHazeDrop;
+  float curtainY = d.y + curtainDrop;
+  if (uBlockSky.x > 0.0 && curtainY > 0.0 && curtainY < .94) {
+    vec3 aurora = blockCurtains(vec3(d.x,curtainY,d.z));
+    col = col * (1.0 - .55*uBlockSky.x*smoothstep(0.0,.17,curtainY)) + aurora;
+    stars += aurora*.085;
+  }
   // The sea far below the island: the view ray meets a level plane, waves from two drifting noise fields bend
   // its normal, the sky reflects by Fresnel, the sun glints, crests foam, and it hazes into the horizon.
   if (uSea.x > 0.0 && d.y < -0.0005) {
@@ -2426,6 +2486,8 @@ void main() {
     vec3 r = reflect(d, n);
     float fres = 0.08 + 0.92 * pow(1.0 - max(dot(-d, n), 0.0), 5.0);
     vec3 skyR = mix(uHorizon, uZenith, smoothstep(0.0, 0.5, r.y));
+    float reflectedY = r.y - curtainDrop;
+    if (uBlockSky.x > 0.0 && reflectedY > .0 && reflectedY < .94) skyR += blockCurtains(vec3(r.x,reflectedY,r.z))*.64;
     float day = 1.0 - uStars;
     vec3 deep = mix(vec3(0.04, 0.06, 0.12), vec3(0.03, 0.34, 0.52), day);
     vec3 shallow = mix(vec3(0.05, 0.09, 0.15), vec3(0.06, 0.55, 0.62), day);
@@ -2906,7 +2968,7 @@ void main() {
         foliageShadow: compile(FOLIAGE_SHADOW_VS, FOLIAGE_SHADOW_FS, MESH_UNIFORMS),
         shadow: compile(ORDINARY_SHADOW_VS, SHADOW_FS, ["uRigCount", "uRigPass", "uRigMatrices", "uRigVisibility", "uLightViewProj", "uClipMinY", "uClipMaxY", "uObjectClip"]),
         line: compile(LINE_VS, LINE_FS, ["uViewProj", "uViewport", "uWidth", "uClipMaxY", "uObjectClip"]),
-        sky: compile(QUAD_VS, SKY_FS, ["uInvViewProj", "uHorizon", "uZenith", "uSun", "uSunDir", "uMoonDir", "uMoonSunDir", "uStarMatrix", "uStars", "uTime", "uHazeDrop", "uClouds", "uSea", "uSeaEye", "uSeaFog", "uSeaFogColor", "uFogVeil"]),
+        sky: compile(QUAD_VS, SKY_FS, ["uBlockSky", "uInvViewProj", "uHorizon", "uZenith", "uSun", "uSunDir", "uMoonDir", "uMoonSunDir", "uStarMatrix", "uStars", "uTime", "uHazeDrop", "uClouds", "uSea", "uSeaEye", "uSeaFog", "uSeaFogColor", "uFogVeil"]),
         frost: compile(IMAGE_VS, FROST_FS, ["uViewProj", "uPixel", "uBackdrop"]),
         blur: compile(QUAD_VS, BLUR_FS, ["uTex", "uDir"]),
         composite: compile(QUAD_VS, COMPOSITE_FS, ["uScene", "uBloom", "uBloomWide", "uBloomStrength", "uDepth", "uShaft", "uShaftColor", "uIce", "uIceMin", "uIceMax", "uIceEye", "uIceInverse", "uIceGrain"])
@@ -3306,6 +3368,18 @@ void main() {
       instanceStream.layout++;
       instanceStream.trimFrame = instanceStream.trimSince = -1;
     };
+    // Only immutable, ordinary costume parts share storage. Each VAO keeps its own
+    // instance stream and index range for shadows, single draws and other cameras.
+    const PAGE_VERTICES = 16384, PAGE_INDICES = PAGE_VERTICES * 3;
+    let crowdPage = null, crowdEnabled = false;
+    const crowdField = key => key === "characterPart" || key === "verts" || key === "faces" || key === "lines" || key === "pointing";
+    const crowdStorage = (vertices, indices) => {
+      if (vertices > PAGE_VERTICES || indices > PAGE_INDICES) return null;
+      if (!crowdPage || crowdPage.vertices + vertices > PAGE_VERTICES || crowdPage.indices + indices > PAGE_INDICES) {
+        crowdPage = { vbo: gl.createBuffer(), ebo: gl.createBuffer(), vertices: 0, indices: 0, live: 0 };
+      }
+      return crowdPage;
+    };
     const deleteRecord = (rec) => {
       if (rec.active) {
         const index = activeRecords.indexOf(rec);
@@ -3314,8 +3388,12 @@ void main() {
       }
       if (rec.mesh) {
         gl.deleteVertexArray(rec.mesh.vao);
-        gl.deleteBuffer(rec.mesh.vbo);
-        if (rec.mesh.ebo) gl.deleteBuffer(rec.mesh.ebo);
+        const page = rec.mesh.page;
+        if (!page || --page.live === 0) {
+          if (page === crowdPage) crowdPage = null;
+          gl.deleteBuffer(rec.mesh.vbo);
+          if (rec.mesh.ebo) gl.deleteBuffer(rec.mesh.ebo);
+        }
       }
       if (rec.line) {
         gl.deleteVertexArray(rec.line.vao);
@@ -3434,12 +3512,15 @@ void main() {
     };
     // `layout` holds [location, size, type, normalized, byte offset] for each attribute of a `stride`-byte vertex. With
     // `indices` the part is drawn through them, and its `count` and every range drawn from it count indices.
-    const makePart = (data, stride, layout, ibo, indices = null) => {
+    const makePart = (data, stride, layout, ibo, indices = null, page = null) => {
       const vao = gl.createVertexArray();
       gl.bindVertexArray(vao);
-      const vbo = gl.createBuffer();
+      const vbo = page ? page.vbo : gl.createBuffer(), firstIndex = page ? page.indices : 0;
       gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      if (page) {
+        if (!page.live) gl.bufferData(gl.ARRAY_BUFFER, PAGE_VERTICES * stride, gl.STATIC_DRAW);
+        gl.bufferSubData(gl.ARRAY_BUFFER, page.vertices * stride, data);
+      } else gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
       for (const [loc, size, type, normalized, offset] of layout) {
         gl.enableVertexAttribArray(loc);
         gl.vertexAttribPointer(loc, size, type, normalized, stride, offset);
@@ -3447,18 +3528,25 @@ void main() {
       bindInstanceAttribs(ibo);
       let ebo = null;
       if (indices) {
-        ebo = gl.createBuffer();
+        ebo = page ? page.ebo : gl.createBuffer();
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
-        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+        if (page) {
+          if (!page.live) gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, PAGE_INDICES * 2, gl.STATIC_DRAW);
+          for (let i = 0; i < indices.length; i++) indices[i] += page.vertices;
+          gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, firstIndex * 2, indices);
+          page.vertices += data.byteLength / stride;
+          page.indices += indices.length;
+          page.live++;
+        } else gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
       }
       gl.bindVertexArray(null);
-      return { vao, vbo, ebo, index: indices ? (indices.BYTES_PER_ELEMENT === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT) : 0,
+      return { vao, vbo, ebo, page, firstIndex, endVertex: page ? page.vertices : 0, index: indices ? (indices.BYTES_PER_ELEMENT === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT) : 0,
         indexSize: indices ? indices.BYTES_PER_ELEMENT : 0, count: indices ? indices.length : data.byteLength / stride };
     };
     // Triangles `first` to `first + count` (in corners) of a part, `instances` times.
     const drawPart = (part, first, count, instances) => {
       countDraw(count, instances);
-      if (part.index) gl.drawElementsInstanced(gl.TRIANGLES, count, part.index, first * part.indexSize, instances);
+      if (part.index) gl.drawElementsInstanced(gl.TRIANGLES, count, part.index, (first + (part.firstIndex || 0)) * part.indexSize, instances);
       else gl.drawArraysInstanced(gl.TRIANGLES, first, count, instances);
     };
     // Indices for `vertices` corners, reserving the type's maximum index for WebGL 2 primitive restart.
@@ -3469,12 +3557,16 @@ void main() {
       if (extra) layout.push([extra[0], extra[1], gl.FLOAT, false, MESH_WORDS * 4]);
       return layout;
     };
-    const buildMeshPart = (geometry, ibo, dataOnly = false) => {
+    const buildMeshPart = (geometry, ibo, dataOnly = false) => meshSteps(geometry, ibo, dataOnly, null).next().value;
+    // Keep only private CPU data across a pause. A cancelled approach owns no GL objects, and a draw
+    // that reaches this geometry meanwhile can build its record normally.
+    const meshSteps = function* (geometry, ibo, dataOnly, slice) {
       const { verts, faces } = geometry;
       const cursor = geometry.compactGeometry ? BL.compactGeometry.createCursor(geometry) : null;
       const readFace = index => cursor ? BL.compactGeometry.readFace(geometry, index, cursor) : faces[index];
       let triCount = 0, corners = 0;
       for (let index = 0; index < faces.length; index++) {
+        if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
         const f = readFace(index);
         if (f.i.length > 2) { triCount += f.i.length - 2; corners += f.i.length; }
       }
@@ -3502,6 +3594,7 @@ void main() {
       // taking the direction out of their canopy instead of their own facing.
       const given = geometry.normals || null;
       if (smooth) for (let index = 0; index < faces.length; index++) {
+        if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
         const f = readFace(index);
         let nx = 0, ny = 0, nz = 0;
         for (let k = 0, m = f.i.length; k < m; k++) {
@@ -3572,7 +3665,17 @@ void main() {
         const first = o / stride;
         // The mirror program reads this material slot as a reflection weight on glossy sheets.
         const material = geometry.gloss ? (f.glossScale ?? 1) : e;
-        for (const idx of f.i) put(idx, nx, ny, nz, f.color, material);
+        if (!smooth && !given && !source) {
+          // Flat corners share the exact packed normal, color and material. Quantize just once per face.
+          const start = o;
+          put(f.i[0], nx, ny, nz, f.color, material);
+          for (let k = 1; k < f.i.length; k++) {
+            const b = f.i[k] * 3;
+            floats[o] = verts[b]; floats[o + 1] = verts[b + 1]; floats[o + 2] = verts[b + 2];
+            words[o + 3] = words[start + 3]; words[o + 4] = words[start + 4]; words[o + 5] = words[start + 5];
+            o += stride;
+          }
+        } else for (const idx of f.i) put(idx, nx, ny, nz, f.color, material);
         for (let k = 1; k < f.i.length - 1; k++) {
           indices[n++] = first;
           indices[n++] = first + k;
@@ -3582,22 +3685,39 @@ void main() {
       // Faces the plain shader variant can draw (no special water, no Matrix cave or glyph tags) lead, so a camera
       // pass draws that range through it and the rest through the full shader. Blended meshes keep their face order.
       const special = (f) => f.water || f.lake || f.matrixCave || f.matrixLocalGlyphSurface || f.matrixWorldGlyphSurface || f.matrixPermanentFallback;
-      let plainCount = 0, plainGlass = !!geometry.glass;
+      let road = false, plainCount = 0, plainGlass = !!geometry.glass;
       if (dataOnly || geometry.glass || geometry.glassOpacity || geometry.matrixGlyph || geometry.matrixRevealBacking) {
-        for (let index = 0; index < faces.length; index++) { const f = readFace(index); if (plainGlass && special(f)) plainGlass = false; writeFace(f); }
+        for (let index = 0; index < faces.length; index++) {
+          if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
+          const f = readFace(index); if (plainGlass && special(f)) plainGlass = false; writeFace(f);
+        }
       } else {
-        for (let index = 0; index < faces.length; index++) { const f = readFace(index); if (!special(f)) writeFace(f); }
+        for (let index = 0; index < faces.length; index++) {
+          if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
+          const f = readFace(index);
+          if (f.road) road = true;
+          if (!special(f)) writeFace(f);
+        }
         plainCount = n;
-        for (let index = 0; index < faces.length; index++) { const f = readFace(index); if (special(f)) writeFace(f); }
+        for (let index = 0; index < faces.length; index++) {
+          if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
+          const f = readFace(index); if (special(f)) writeFace(f);
+        }
       }
       if (dataOnly) return { data: words, indices, voxel: gridded ? voxel : null };
-      const part = makePart(out, stride * 4, meshLayout(source ? [9, 3] : null), ibo, indices);
-      part.voxel = gridded ? voxel : null;
-      part.plainCount = plainCount;
-      // Glass with no such face: the plain variant can shade it too, whole and in its own order (`drawGlass`).
-      part.plainGlass = plainGlass;
-      if (dynamic) part.dynamic = { floats, words, cornerOf, smooth, stride, revision: geometry.revision };
-      return part;
+      const upload = (buffer) => {
+        const page = geometry.characterPart && crowdEnabled && !dynamic && !voxel && !source && !road && n === plainCount &&
+          !geometry.lines.length && Object.keys(geometry).every(crowdField) ? crowdStorage(corners, indices.length) : null;
+        const part = makePart(out, stride * 4, meshLayout(source ? [9, 3] : null), buffer, indices, page);
+        part.voxel = gridded ? voxel : null;
+        part.plainCount = plainCount;
+        part.road = road;
+        // Glass with no such face: the plain variant can shade it too, whole and in its own order (`drawGlass`).
+        part.plainGlass = plainGlass;
+        if (dynamic) part.dynamic = { floats, words, cornerOf, smooth, stride, revision: geometry.revision };
+        return part;
+      };
+      return slice ? upload : upload(ibo);
     };
     // A dynamic geometry whose `revision` moved: its positions and vertex normals rewritten into its buffer, nothing allocated.
     const refreshDynamic = (rec) => {
@@ -3674,11 +3794,11 @@ void main() {
       part.width = geometry.lineWidth || 1.5;
       return part;
     };
-    const recordFor = (geometry) => {
+    const recordFor = (geometry, upload = null) => {
       let rec = records.get(geometry);
       if (!rec) {
         const ibo = gl.createBuffer();
-        rec = { geometry, ibo, instanceBuffer: ibo, instanceFirst: 0, instanceChanged: 0, instanceCount: 0, streaming: false, streamFirst: 0, streamFrame: -1, streamSlots: 0, streamLayout: 0, capacity: 0, mesh: geometry.meshRig ? buildRigPart(geometry.meshRig, ibo) : buildMeshPart(geometry, ibo), line: buildLinePart(geometry, ibo), nodes: [], spheres: new Float64Array(4), count: 0, viewCount: 0, drawCount: 0, cameraHiddenCount: 0, active: false, data: null, batch: null, batchVersion: -1, lightVisible: true, mirrorVisible: true, living: false, imageTexture: null, rippleBodyTexture: null, rippleBodyState: null, rippleBodyVersion: -1, shadowChanged: 0, shadowSettle: SHADOW_SETTLE, shadowCount: -1, shadowClip: NaN, shadowStatic: false, shadowBake: -1 };
+        rec = { geometry, ibo, instanceBuffer: ibo, instanceFirst: 0, instanceChanged: 0, instanceCount: 0, streaming: false, streamFirst: 0, streamFrame: -1, streamSlots: 0, streamLayout: 0, capacity: 0, mesh: upload ? upload(ibo) : geometry.meshRig ? buildRigPart(geometry.meshRig, ibo) : buildMeshPart(geometry, ibo), line: buildLinePart(geometry, ibo), nodes: [], spheres: new Float64Array(4), count: 0, viewCount: 0, drawCount: 0, cameraHiddenCount: 0, active: false, data: null, batch: null, batchVersion: -1, lightVisible: true, mirrorVisible: true, living: false, imageTexture: null, rippleBodyTexture: null, rippleBodyState: null, rippleBodyVersion: -1, shadowChanged: 0, shadowSettle: SHADOW_SETTLE, shadowCount: -1, shadowClip: NaN, shadowStatic: false, shadowBake: -1 };
         records.set(geometry, rec);
       }
       return rec;
@@ -3704,6 +3824,52 @@ void main() {
     // A light contributes only inside its radius. Compact the tier's chosen lights for
     // each camera independently: a lamp behind the visitor can still light the mirror.
     const viewLights = new Float32Array(POINT_LIGHT_CAPACITY * 8);
+    // One bit per packed lamp in each of 8 x 8 screen tiles. A tile edge
+    // at NDC t has world plane row(axis) - t * row(w). Reject a side only
+    // when the whole sphere clears it, even for lights straddling the eye.
+    const lightTiles = new Uint32Array(64);
+    const tileLights = (vp, count) => {
+      lightTiles.fill(0);
+      for (let i = 0; i < count; i++) {
+        const o = i*8, x = viewLights[o], y = viewLights[o+1], z = viewLights[o+2], r = viewLights[o+3] + .05;
+        const w = vp[3]*x + vp[7]*y + vp[11]*z + vp[15];
+        let left = 0, right = 7, bottom = 0, top = 7;
+        for (let axis = 0; axis < 2; axis++) {
+          const c = vp[axis]*x + vp[axis+4]*y + vp[axis+8]*z + vp[axis+12];
+          for (let k = 1; k < 8; k++) {
+            const t = k*.25 - 1, d = c - t*w;
+            const h = r * Math.hypot(vp[axis]-t*vp[3], vp[axis+4]-t*vp[7], vp[axis+8]-t*vp[11]);
+            if (d > h) {
+              if (axis) bottom = k; else left = k;
+            } else if (d < -h) {
+              if (axis) top = k-1; else right = k-1;
+              break;
+            }
+          }
+        }
+        for (let row = bottom; row <= top; row++)
+          for (let col = left; col <= right; col++) lightTiles[row*8+col] |= 1 << i;
+      }
+    };
+    // The casino's lights overlap on screen but sit at different tables along
+    // the floor. Intersect two 32-bit lamp masks at the fragment's world X,Z.
+    // Two metres per bin spans the central hall. The outer bins extend to
+    // infinity so a light past the edge can still reach a wall or reflection.
+    const hallBin = x => Math.max(0, Math.min(31, Math.floor(x * .5 + 16)));
+    const hallLights = count => {
+      lightTiles.fill(0);
+      for (let i = 0; i < count; i++) {
+        const o = i * 8, r = viewLights[o + 3] + .05;
+        const x = viewLights[o], z = viewLights[o + 2], bit = 1 << i;
+        const right = hallBin(x + r), far = hallBin(z + r);
+        for (let k = hallBin(x - r); k <= right; k++) lightTiles[k] |= bit;
+        for (let k = hallBin(z - r); k <= far; k++) lightTiles[32 + k] |= bit;
+      }
+    };
+    const packLights = (vp, count) => {
+      if (projection) tileLights(vp, count);
+      else hallLights(count);
+    };
     const lightsInView = (source, count, planes) => {
       let next = 0;
       for (let i = 0; i < count * 8; i += 8) {
@@ -3759,21 +3925,29 @@ void main() {
         s[j * 4 + k] = t;
       }
     };
-    // Shadow and mirror draw every instance of a record; one wholly outside that pass's clip volume skips the
-    // draw call, partial records draw in full.
+    // Reject whole records outside this light. For large shared meshes in the hub,
+    // keep a visibility bit per instance so a partial record can draw in runs.
     const markLightVisible = () => {
       for (let i = 0; i < activeRecords.length; i++) {
         const rec = activeRecords[i];
         if (rec.geometry.castShadow === false || !rec.viewCount) { rec.lightVisible = false; continue; }
         const sphere = rec.batch && rec.batch.cullSphere;
         let visible = rec.batch ? !sphere || sphereInFrustum(sphere[0], sphere[1], sphere[2], sphere[3] + CULL_MARGIN, LIGHT_FRUSTUM) : false;
-        for (let k = 0; !rec.batch && !visible && k < rec.viewCount; k++) {
+        // A shared body part may have one caster on the island and dozens beyond the light.
+        // Keep its instance order for all passes. Draw just the runs in the light's frustum.
+        const trim = trimPassInstances && !rec.batch && rec.viewCount > 1 && rec.mesh?.count >= 384 &&
+          !rec.geometry.meshRig && !rec.geometry.projective && !rec.geometry.imageSurface;
+        rec.trimShadow = trim;
+        if (trim && (!rec.lightMask || rec.lightMask.length < rec.viewCount)) rec.lightMask = new Uint8Array(rec.viewCount * 2);
+        for (let k = 0; !rec.batch && (trim || !visible) && k < rec.viewCount; k++) {
           const node = rec.nodes[k], o = k * 4;
           // A marked prop's true physical bound may fall wholly outside the shadow volume even while the
           // camera's extra one-metre cull margin overlaps it. Keep unmarked/rig/cloud bounds unchanged.
-          visible = screenCullable(node) && !node.matrixCloud
+          const keep = screenCullable(node) && !node.matrixCloud
             ? sphereInFrustum(rec.spheres[o],rec.spheres[o+1],rec.spheres[o+2],Math.min(rec.spheres[o+3],physicalRadius(node.geometry,node.world,0,false)),LIGHT_FRUSTUM)
             : slotInFrustum(rec.spheres,o,LIGHT_FRUSTUM);
+          if (trim) rec.lightMask[k] = keep;
+          if (keep) visible = true;
         }
         rec.lightVisible = visible;
       }
@@ -3805,7 +3979,8 @@ void main() {
     };
     // A long wall, flat floor or rail has a loose enclosing sphere. Project its three
     // transformed half-axes onto each capture plane to bound the rigid mesh exactly.
-    let tightStaticBounds = false;
+    let tightStaticBounds = false, trimPassInstances = false;
+    let roomDepth = false, tiledLighting = false;
     const boxInView = (rec, index, planes) => {
       let w, hx, hy, hz;
       const o = index * 4, x = rec.spheres[o], y = rec.spheres[o+1], z = rec.spheres[o+2];
@@ -3828,7 +4003,7 @@ void main() {
       }
       return true;
     };
-    const markMirrorVisible = (trimInstances) => {
+    const markMirrorVisible = (trimInstances, floor) => {
       const captureRecords = cameraFeedSource?.captureRecords || activeRecords;
       for (let i = 0; i < captureRecords.length; i++) {
         const rec = captureRecords[i];
@@ -3837,17 +4012,23 @@ void main() {
         let visible = count > 0 && rec.batch ? !sphere || sphereInFrustum(sphere[0], sphere[1], sphere[2], sphere[3] + CULL_MARGIN, MIRROR_FRUSTUM) : false;
         const g = rec.geometry;
         let end = count;
-        rec.trimMirror = trimInstances && !rec.batch && !g.meshRig && !g.projective && rec.mesh?.count >= 96;
+        // A reduced floor capture already filters by radius. Do it here once,
+        // before setting uniforms, and keep the same detail cutoff for props.
+        rec.captureChecked = floor && !rec.batch && !g.meshRig && !g.projective;
+        rec.trimMirror = rec.captureChecked || trimInstances && !rec.batch && !g.meshRig && !g.projective && rec.mesh?.count >= 96;
         if (rec.trimMirror) {
           if (!rec.mirrorMask || rec.mirrorMask.length < count) rec.mirrorMask = new Uint8Array(Math.max(8,count*2));
           const rigid = !g.sway && !g.swing && !g.lakeWaves && !g.lakeBody && !g.lakeChargeRise && !g.lines.length;
           end = 0;
+          let kept = 0;
           for (let k = 0; k < count; k++) {
-            const keep = rigid && !rec.nodes[k].matrixCloud ? boxInView(rec,k,MIRROR_FRUSTUM)
-              : slotInFrustum(rec.spheres,k*4,MIRROR_FRUSTUM);
+            const box = rigid && !rec.nodes[k].matrixCloud;
+            const keep = rec.captureChecked ? captureInstanceVisible(rec, k) && (!box || boxInView(rec,k,MIRROR_FRUSTUM))
+              : box ? boxInView(rec,k,MIRROR_FRUSTUM) : slotInFrustum(rec.spheres,k*4,MIRROR_FRUSTUM);
             rec.mirrorMask[k] = keep;
-            if (keep) end = k+1;
+            if (keep) { end = k+1; kept++; }
           }
+          rec.trimMirror = kept !== end;
           visible = end > 0;
         } else for (let k = 0; !rec.batch && !visible && k < count; k++) visible = slotInFrustum(rec.spheres,k*4,MIRROR_FRUSTUM);
         rec.mirrorCount = end;
@@ -4122,7 +4303,7 @@ void main() {
       // require an instance upload without invalidating a static shadow.
       const d = rec.data;
       // Detect changed blocks before the shared stream copies the complete record for all passes.
-      let lo = need, hi = 0, moved = false, living = false;
+      let lo = need, hi = 0, moved = false, living = false, instanceClip = false;
       for (let i = 0; i < rec.count; i++) {
         const n = rec.nodes[i], w = n.world;
         const o = i * INSTANCE_FLOATS;
@@ -4155,6 +4336,7 @@ void main() {
         if (d[o + 17] !== highlight) { d[o + 17] = highlight; dirty = true; }
         if (d[o + 18] !== mode) { d[o + 18] = mode; dirty = true; }
         if (isLiving(mode)) living = true;
+        if (mode < 0 || mode > 5.5) instanceClip = true;
         const reveal = portal ? Math.fround(n.portalReveal) : 0;
         if (d[o + 19] !== reveal) { d[o + 19] = reveal; dirty = true; }
         if (dirty) {
@@ -4163,6 +4345,7 @@ void main() {
         }
       }
       rec.living = living;
+      rec.instanceClip = instanceClip;
       // Shadow depth reads only the transform, so glow and mode changes leave a caster static.
       if (moved) rec.shadowChanged = shadowFrame;
       const changed = hi > lo || rec.instanceCount !== rec.count;
@@ -4557,6 +4740,7 @@ void main() {
     };
     const onLost = (e) => {
       e.preventDefault();
+      crowdPage = null;
       res.projectionSets=projectionImage=res.projectionTexture=null;
       lost = true;
       lostFrames = 0;
@@ -4586,12 +4770,34 @@ void main() {
     window.addEventListener("resize", onResize);
     if (window.visualViewport) window.visualViewport.addEventListener("resize", onResize);
     let projection=null, projectionImage=null;
-    // Only the illuminated room requests these programs. The ordinary shaders and
-    // depth pass stay byte-identical, including the high-throughput race rig.
+    // Keep tiled lighting out of the ordinary, depth and race shaders. The
+    // hall and nave share the same mask storage and lamp ordering.
+    const tiledFragment = source => source.replace("uniform int uLightCount;", `uniform int uLightCount;
+uniform highp uvec4 uLightTiles[16];
+uniform vec2 uLightGrid;`).replace(`  for (int i = 0; i < 32; i++) {
+    if (i >= uLightCount) break;`, `  uint mask = 0u;
+  if (uLightGrid.x > 0.0) {
+${projection ? `    ivec2 tile = clamp(ivec2(gl_FragCoord.xy * uLightGrid), ivec2(0), ivec2(7));
+    mask = uLightTiles[tile.y * 2 + tile.x / 4][tile.x % 4];` :
+`    ivec2 cell = ivec2(clamp(vWorld.xz * .5 + 16.0, vec2(0.0), vec2(31.0)));
+    mask = uLightTiles[cell.x / 4][cell.x % 4] & uLightTiles[8 + cell.y / 4][cell.y % 4];`}
+  }
+  for (int j = 0; j < 32; j++) {
+    if (j >= uLightCount) break;
+    int i = j;
+    if (uLightGrid.x > 0.0) {
+      if (mask == 0u) break;
+      // Isolate the lowest set bit. Its exponent is the original lamp index,
+      // so the surviving contributions still add in exactly the same order.
+      i = int(floatBitsToUint(float(mask & (0u - mask))) >> 23u) - 127;
+      mask &= mask - 1u;
+    }`);
     const projectedPrograms=(parent,rig)=>{
       const sets=res.projectionSets || (res.projectionSets=new Map());
-      if(!sets.has(parent)){
-        let fs=(rig?MESH_FS:ORDINARY_MESH_FS).replace("uniform float uDiffuseFloor;",`uniform sampler2D uCharacterProjection;
+      const key=projection?parent:parent.mesh;
+      if(!sets.has(key)){
+        let fs=tiledFragment(rig?MESH_FS:ORDINARY_MESH_FS);
+        if(projection)fs=fs.replace("uniform float uDiffuseFloor;",`uniform sampler2D uCharacterProjection;
 uniform int uReceiveProjection;
 uniform vec4 uProjectionOrigin, uProjectionShape, uProjectionHearth, uProjectionVault;
 uniform vec3 uProjectionDirection;
@@ -4652,12 +4858,48 @@ uniform float uDiffuseFloor;`)
   }
   vec3 lit = base * lightFactor + leafSheen;`);
         if(gl.getExtension("OES_shader_multisample_interpolation"))fs=fs.replace("#version 300 es","#version 300 es\n#extension GL_OES_shader_multisample_interpolation : require\n#define MATRIX_SAMPLE_INTERPOLATION");
-        const uniforms=MESH_UNIFORMS.concat(["uCharacterProjection","uReceiveProjection","uProjectionOrigin","uProjectionShape","uProjectionHearth","uProjectionVault","uProjectionDirection"]);
+        const uniforms=MESH_UNIFORMS.concat(["uLightTiles","uLightGrid","uCharacterProjection","uReceiveProjection","uProjectionOrigin","uProjectionShape","uProjectionHearth","uProjectionVault","uProjectionDirection"]);
         const vs=rig?MESH_VS:ORDINARY_MESH_VS,mesh=compile(vs,fs,uniforms);
-        const plain=compile(vs,fs.replace("#version 300 es","#version 300 es\n#define PLAIN"),uniforms);
-        sets.set(parent,{...parent,mesh,plain});
+        // Plain room faces never sample painted images or ice volumes. Removing
+        // discard also lets the GPU reject covered samples before lighting them.
+        // roomOpaque below keeps every cut and deformation on the full shader.
+        const roomVS = derive(vs,
+          ["uLakeBodyShape.z > 0.0", "false"],
+          ["uLakeWaveCount > 0 || uLakeSurface.z > 0.0", "false"],
+          ["uLakeChargeRise > 0.0", "false"]);
+        const roomFS = derive(fs,
+          ["uniform float uCanvasSurface;", "const float uCanvasSurface = 0.0;"],
+          ["uniform float uFrostSkin;", "const float uFrostSkin = 0.0;"],
+          ["uniform vec2 uFrostZ;", "const vec2 uFrostZ = vec2(0.0);"],
+          ["if (clipped()) discard;", "vWorld = vWorldH.xyz;"]);
+        // A joined draw has at most four consecutive parts, one pose each.
+        // The shared index buffer addresses the whole page. Select the pose
+        // by its vertex range, without adding another attribute to each vertex.
+        const joined = !projection && !rig;
+        const plainVS = !joined ? roomVS : derive(roomVS,
+          ["uniform float uCanvasSurface;", "const float uCanvasSurface = 0.0;"],
+          [/aParams.z > 5.5/g, "false"],
+          ["aParams.w != 0.0", "false"],
+          ["void main() {", `
+uniform ivec4 uEnds;
+uniform vec4 uCrowd[20];
+void main() {
+  vec4 m0 = aM0, m1 = aM1, m2 = aM2, m3 = aM3, pose = aParams;
+  if (uEnds.x > 0) {
+    int i = gl_VertexID < uEnds.x ? 0 : gl_VertexID < uEnds.y ? 5 : gl_VertexID < uEnds.z ? 10 : 15;
+    m0 = uCrowd[i]; m1 = uCrowd[i+1]; m2 = uCrowd[i+2]; m3 = uCrowd[i+3]; pose = uCrowd[i+4];
+  }
+#define aM0 m0
+#define aM1 m1
+#define aM2 m2
+#define aM3 m3
+#define aParams pose
+`]);
+        const plain=compile(plainVS,roomFS.replace("#version 300 es","#version 300 es\n#define PLAIN"),
+          joined ? uniforms.concat(["uEnds","uCrowd"]) : uniforms);
+        sets.set(key,{...parent,mesh,plain});
       }
-      const set=sets.get(parent);
+      const set=sets.get(key);
       if(!set.projectionReady){
         if(parallel && (!gl.getProgramParameter(set.mesh.prog,parallel.COMPLETION_STATUS_KHR) ||
             !gl.getProgramParameter(set.plain.prog,parallel.COMPLETION_STATUS_KHR)))return parent;
@@ -5016,18 +5258,19 @@ uniform float uDiffuseFloor;`)
       return (radius >= minimum || rec.geometry.characterPart === true || cameraFeedCapture && rec.geometry.cameraFeedKeep
         || cameraFeedRoom && rec.geometry.architectRoom) && sphereInFrustum(x, y, z, radius + CULL_MARGIN, MIRROR_FRUSTUM);
     };
-    const drawCaptureRuns = (part, rec, first, count, instances, fullDetail=false) => {
+    const drawCaptureRuns = (part, rec, first, count, instances, mask) => {
       let shifted = false;
       try {
         let start = -1;
         for (let i = 0; i <= instances; i++) {
-          const visible = i < instances && (fullDetail ? rec.mirrorMask[i] : captureInstanceVisible(rec, i));
+          const visible = i < instances && (mask ? mask[i] : captureInstanceVisible(rec, i));
           if (visible && start < 0) start = i;
           if (!visible && start >= 0) {
             if (start) {
               bindInstanceAttribs(rec.instanceBuffer, rec.instanceFirst + start, false);
               shifted = true;
             }
+            if (mask && mask === rec.lightMask) shadowDraws++;
             drawPart(part, first, count, i - start);
             start = -1;
           }
@@ -5036,13 +5279,56 @@ uniform float uDiffuseFloor;`)
         if (shifted) bindInstanceAttribs(rec.instanceBuffer, rec.instanceFirst, false);
       }
     };
-    const drawParts = (kind, useProgram, excludeMirror = false, cull = false, matrixStage = 0, records = null) => {
+    // Only join contiguous ranges in submission order. A single reflected
+    // pose may be behind culled instances. More than one stays instanced.
+    const crowdEnds = new Int32Array(4), crowdData = new Float32Array(4 * INSTANCE_FLOATS);
+    const crowdSlot = (rec, reflect) => {
+      if (!reflect) return !rec.offscreen && rec.drawCount === 1 ? 0 : -1;
+      if (!rec.mirrorVisible) return -1;
+      if (!rec.trimMirror) return rec.mirrorCount === 1 && (!reducedCapture || rec.captureChecked || captureInstanceVisible(rec, 0)) ? 0 : -1;
+      const slot = rec.mirrorCount - 1;
+      for (let k = 0; k < slot; k++) if (rec.mirrorMask[k]) return -1;
+      return slot;
+    };
+    const drawCrowd = (list, start, program, reflect) => {
+      const part = list[start].mesh;
+      let draws = 0, count = 0;
+      while (start + draws < list.length && draws < 4) {
+        const r = list[start + draws], p = r.mesh;
+        if (p?.page !== part.page || p.firstIndex !== part.firstIndex + count ||
+            r.living && !r.livingClear || !roomOpaque(r, r.geometry, p)) break;
+        const slot = crowdSlot(r, reflect);
+        if (slot < 0) break;
+        const dst = draws * INSTANCE_FLOATS, src = slot * INSTANCE_FLOATS;
+        for (let l = 0; l < INSTANCE_FLOATS; l++) crowdData[dst+l] = r.data[src+l];
+        crowdEnds[draws++] = p.endVertex;
+        count += p.count;
+      }
+      if (draws < 2) return 0;
+      gl.uniform4iv(program.u.uEnds, crowdEnds);
+      gl.uniform4fv(program.u.uCrowd, crowdData, 0, draws * INSTANCE_FLOATS);
+      gl.bindVertexArray(part.vao);
+      drawPart(part, 0, count, 1);
+      gl.uniform4i(program.u.uEnds, 0, 0, 0, 0);
+      return draws;
+    };
+    // A batch supplies its own instance modes. Fades, road corners, portal
+    // apertures and cutaways all need the fragment shader's coverage test.
+    const roomOpaque = (rec, g, part) => !rec.batch && !rec.instanceClip && !part.road && rec !== mirror.record &&
+      !cutawayCount && cutawayMaxY === 1e6 && !g.cutawayHide && !g.clipPlane && !g.clipSlab && !g.clipSlab2 &&
+      g.clipMinY === undefined && g.clipMaxY === undefined && !g.projective && !g.imageSurface && !g.frostSkin && !g.frostZ &&
+      !g.matrixCave && !g.portalSurface && !g.lakeBody && !g.lakeOcclude && !g.lakeWaves && !g.lakeChargeRise;
+    const drawParts = (kind, useProgram, excludeMirror = false, cull = false, matrixStage = 0, records = null, floorCapture = false) => {
       // The depth pre-pass's and the plain variant's programs take every per-draw setting the mesh program does.
       const meshPass = useProgram === "mesh" || useProgram === "depth" || useProgram === "plain";
       const drawRecords = records || cameraFeedSource?.captureRecords || (kind === "line" ? lineRecords : stageRecords[matrixStage]
         || (glassPass ? glassRecords : blendPass ? blendRecords : activeRecords));
+      const room = floorCapture || useProgram === "plain" && programs.projectionReady;
+      const initial = programs[useProgram];
+      let program = initial;
       for (let i = 0; i < drawRecords.length; i++) {
-        const rec = drawRecords[i], g = rec.geometry, program = programs[useProgram];
+        const rec = drawRecords[i], g = rec.geometry;
+        if (roomDepth && g.characterPart) continue;
         if (g.architectFeedOnly && !cameraFeedRoom) continue;
         if ((g.cameraFeedSource || null) !== cameraFeedSource) continue;
         if (cameraFeedCapture && (g.reflector || g.mirrorSource || g.architectRoom && !cameraFeedRoom || g.lightBeam)) continue;
@@ -5083,6 +5369,13 @@ uniform float uDiffuseFloor;`)
         // A record drawn by another stage's pass drops out before any per-record uniform moves.
         const stage = kind === "mesh" && meshPass ? g.matrixRevealBacking ? 1 : g.matrixGlyph ? 2 : g.frostPlane ? 4 : g.glassOpacity ? 3 : 0 : 0;
         if (stage !== matrixStage) continue;
+        // Switch in place to preserve equal-depth ordering, including in
+        // the reflection where a mixed record is drawn as one complete mesh.
+        if (room) {
+          const simple = (!floorCapture || part.plainCount === part.count) && roomOpaque(rec, g, part);
+          const next = simple ? programs.plain : programs.mesh;
+          if (program !== next) { program = next; gl.useProgram(program.prog); }
+        }
         applyCutaway(program, g);
         if(meshPass && program.u.uReceiveProjection){
           const receives=projection ? (g.receiveProjection===true ? 2 : (g.receiveProjection==="matte" || g.characterPart || g.meshRig ? 1 : 0)) : 0;
@@ -5118,7 +5411,7 @@ uniform float uDiffuseFloor;`)
           program.objectClip = objectClip;
         }
         if (rigMode && kind === "mesh") applyRig(program, rec, useProgram === "shadow" ? 2 : cull ? 1 : 3);
-        if (useProgram === "shadow") shadowDraws++;
+        if (useProgram === "shadow" && !rec.trimShadow) shadowDraws++;
         if (useProgram === "shadow" && g.imageSurface?.atlas) {
           // Ordinary shadow bytes stay unchanged. Only silhouette cards need their alpha-tested shadow shader.
           const p = programs.foliageShadow;
@@ -5174,7 +5467,8 @@ uniform float uDiffuseFloor;`)
             gl.uniform1i(mesh.u.uPolishedStone, polishedStone ? 1 : 0);
             mesh.polishedStone = polishedStone;
           }
-          const chrome = g.tintedMetal ? -g.tintedMetal : g.chrome || 0;
+          // The extra interval reuses the chrome uniform only on polished meshes.
+          const chrome = g.polishedMetal ? 1 + g.polishedMetal : g.tintedMetal ? -g.tintedMetal : g.chrome || 0;
           if (chrome !== mesh.chrome) {
             gl.uniform1f(mesh.u.uChrome, chrome);
             mesh.chrome = chrome;
@@ -5319,10 +5613,15 @@ uniform float uDiffuseFloor;`)
           gl.enable(gl.POLYGON_OFFSET_FILL);
           gl.polygonOffset(0, -4);
         }
+        if (room && part.page && program.u.uCrowd && !cameraFeedCapture) {
+          const consumed = drawCrowd(drawRecords, i, program, floorCapture);
+          if (consumed) { i += consumed - 1; continue; }
+        }
         const trim = excludeMirror && !cull && rec.trimMirror && n > 1;
-        if (reducedCapture || trim) {
+        const trimLight = useProgram === "shadow" && rec.trimShadow;
+        if ((reducedCapture && !rec.captureChecked) || trim || trimLight) {
           gl.bindVertexArray(part.vao);
-          drawCaptureRuns(part, rec, first, count, n,!reducedCapture);
+          drawCaptureRuns(part, rec, first, count, n, trimLight ? rec.lightMask : trim ? rec.mirrorMask : null);
           if (offset) gl.disable(gl.POLYGON_OFFSET_FILL);
           continue;
         }
@@ -5330,6 +5629,7 @@ uniform float uDiffuseFloor;`)
         drawPart(part, first, count, n);
         if (offset) gl.disable(gl.POLYGON_OFFSET_FILL);
       }
+      if (program !== initial) gl.useProgram(initial.prog);
     };
     // Celestial rays depend only on orientation: strip translation before inversion to avoid altitude-dependent
     // cancellation in the star shader.
@@ -5359,7 +5659,8 @@ uniform float uDiffuseFloor;`)
       if (target !== mirror) ensureReflectorTarget(target);
       else if (!cube) ensureMirrorTarget();
       extractFrustum(mirrorViewProj, MIRROR_FRUSTUM);
-      markMirrorVisible(qualityName === "high" && target.record?.geometry.trimReflectionInstances && !cameraFeedCapture);
+      markMirrorVisible(qualityName === "high" && (target.record?.geometry.trimReflectionInstances || trimPassInstances && target === mirror) && !cameraFeedCapture,
+        qualityName !== "high" && target.record?.geometry.trimReflectionInstances && !cameraFeedCapture);
       // Every reflector shows in a reflection as its plain glass, but the one being captured.
       reflectorPass = target.record;
       const pg = programs;
@@ -5372,37 +5673,45 @@ uniform float uDiffuseFloor;`)
       gl.clearColor(clear[0], clear[1], clear[2], 1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.disable(gl.SCISSOR_TEST);
-      gl.useProgram(pg.mesh.prog);
-      gl.uniformMatrix4fv(pg.mesh.u.uViewProj, false, mirrorViewProj);
-      gl.uniformMatrix4fv(pg.mesh.u.uLightViewProj, false, lightViewProj);
-      gl.uniform3f(pg.mesh.u.uEye, mirrorEye.x, mirrorEye.y, mirrorEye.z);
-      applyViewDirection(pg.mesh, mirrorProj, mirrorView);
-      gl.uniform3f(pg.mesh.u.uLightDir, lx, ly, lz);
-      gl.uniform3fv(pg.mesh.u.uSky, sky);
-      gl.uniform3fv(pg.mesh.u.uGround, ground);
-      gl.uniform3fv(pg.mesh.u.uSun, direct);
-      gl.uniform1f(pg.mesh.u.uDirectStrength, directStrength);
-      gl.uniform1f(pg.mesh.u.uAmbientFloor, ambientFloor);
-      gl.uniform1f(pg.mesh.u.uRelit, relitGain); gl.uniform1i(pg.mesh.u.uRelitCount, relitCount);
-      if (relitCount) { gl.uniform4fv(pg.mesh.u.uRelitA, relitA); gl.uniform1fv(pg.mesh.u.uRelitTop, relitTop); }
-      gl.uniform1f(pg.mesh.u.uDiffuseFloor, diffuseFloor);
-      gl.uniform1f(pg.mesh.u.uShadowStrength, shadowStrength);
-      gl.uniform1f(pg.mesh.u.uShadowFloor, shadowFloor);
-      gl.uniform1f(pg.mesh.u.uShadowBias, shadowBias);
-      gl.uniform1f(pg.mesh.u.uShadowTexel, 1 / sh.size);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, sh.tex);
-      gl.uniform1i(pg.mesh.u.uShadow, 0);
-      bindProjection(pg.mesh);
-      bindMatrixTexture(pg.mesh);
-      // The shader breaks on uLightCount, so lights past it are dead traffic.
       const captureLights = lightsInView(lights, lightCount, MIRROR_FRUSTUM);
-      if (captureLights) gl.uniform4fv(pg.mesh.u.uLights, viewLights, 0, captureLights * 8);
-      gl.uniform1i(pg.mesh.u.uLightCount, captureLights);
-      gl.uniform4fv(pg.mesh.u.uSpotLight, spotUniform(spotLight));
-      gl.uniform3fv(pg.mesh.u.uFog, fog);
-      gl.uniform2f(pg.mesh.u.uFogRange, fogNear, fogFar);
-      gl.uniform4f(pg.mesh.u.uBlacklight, blacklight ? blacklight[0] : 0, blacklight ? blacklight[1] : 0, blacklight ? blacklight[2] : 0, blacklight ? blacklight[3] : 0);
+      if (tiledLighting && captureLights > 8) packLights(mirrorViewProj, captureLights);
+      const floorCapture = tiledLighting && target.record?.geometry.gloss && !matrix && !rigMode;
+      for (let k = floorCapture ? 0 : 1; k < 2; k++) {
+        const mp = k ? pg.mesh : pg.plain;
+        gl.useProgram(mp.prog);
+        gl.uniformMatrix4fv(mp.u.uViewProj, false, mirrorViewProj);
+        gl.uniformMatrix4fv(mp.u.uLightViewProj, false, lightViewProj);
+        gl.uniform3f(mp.u.uEye, mirrorEye.x, mirrorEye.y, mirrorEye.z);
+        applyViewDirection(mp, mirrorProj, mirrorView);
+        gl.uniform3f(mp.u.uLightDir, lx, ly, lz);
+        gl.uniform3fv(mp.u.uSky, sky);
+        gl.uniform3fv(mp.u.uGround, ground);
+        gl.uniform3fv(mp.u.uSun, direct);
+        gl.uniform1f(mp.u.uDirectStrength, directStrength);
+        gl.uniform1f(mp.u.uAmbientFloor, ambientFloor);
+        gl.uniform1f(mp.u.uRelit, relitGain); gl.uniform1i(mp.u.uRelitCount, relitCount);
+        if (relitCount) { gl.uniform4fv(mp.u.uRelitA, relitA); gl.uniform1fv(mp.u.uRelitTop, relitTop); }
+        gl.uniform1f(mp.u.uDiffuseFloor, diffuseFloor);
+        gl.uniform1f(mp.u.uShadowStrength, shadowStrength);
+        gl.uniform1f(mp.u.uShadowFloor, shadowFloor);
+        gl.uniform1f(mp.u.uShadowBias, shadowBias);
+        gl.uniform1f(mp.u.uShadowTexel, 1 / sh.size);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, sh.tex);
+        gl.uniform1i(mp.u.uShadow, 0);
+        bindProjection(mp);
+        bindMatrixTexture(mp);
+        if (captureLights) gl.uniform4fv(mp.u.uLights, viewLights, 0, captureLights * 8);
+        gl.uniform1i(mp.u.uLightCount, captureLights);
+        if (tiledLighting && captureLights > 8) {
+          gl.uniform4uiv(mp.u.uLightTiles, lightTiles);
+          gl.uniform2f(mp.u.uLightGrid, 8/captureWidth, 8/captureHeight);
+        } else if (mp.u.uLightGrid) gl.uniform2f(mp.u.uLightGrid, 0, 0);
+        gl.uniform4fv(mp.u.uSpotLight, spotUniform(spotLight));
+        gl.uniform3fv(mp.u.uFog, fog);
+        gl.uniform2f(mp.u.uFogRange, fogNear, fogFar);
+        gl.uniform4f(mp.u.uBlacklight, blacklight ? blacklight[0] : 0, blacklight ? blacklight[1] : 0, blacklight ? blacklight[2] : 0, blacklight ? blacklight[3] : 0);
+      }
       // The mirror closes before the retreat reaches the pile; its reflection must still show the same partially
       // transformed world as the main view.
       gl.uniform4f(pg.mesh.u.uMatrixParams, matrix ? matrix.active : 0, matrix ? matrix.radius : 0, matrix ? matrix.time : 0, matrix ? matrix.density : 0);
@@ -5420,7 +5729,7 @@ uniform float uDiffuseFloor;`)
       const previousReducedCapture = reducedCapture;
       reducedCapture = cameraFeedCapture || cube || qualityName !== "high";
       try {
-      drawParts("mesh", "mesh", true);
+      drawParts("mesh", "mesh", true, false, 0, null, floorCapture);
       if (skyOn) drawSky(mirrorInvViewProj, mirrorEye.y);
       if (reflectedFrost.length && !cameraFeedCapture) {
         // The virtual eye can see slabs outside the main view. Composite their ice grain
@@ -5889,8 +6198,8 @@ uniform float uDiffuseFloor;`)
       pictureFog = !!fog && opts.pictureFog === true; pictureFogColor = fogColor; pictureFogA = fogA; pictureFogB = fogB;
       if (fogVeil > 0) for (let i = 0; i < 3; i++) veiledClear[i] = clearOpt[i] + (fog[i] - clearOpt[i]) * fogVeil;
       const clear = fogVeil > 0 ? veiledClear : clearOpt;
+      if(projection || opts.tiledLighting)programs=projectedPrograms(programs,rigMode);
       // `windTime` holds the sway where it stands (seconds; a scene's GAME MODE); otherwise the wind runs on the clock.
-      if(projection)programs=projectedPrograms(programs,rigMode);
       const windTime = Number.isFinite(opts.windTime) ? opts.windTime : performance.now() * 0.001 % 3600;
       gl.useProgram(programs.plain.prog);
       gl.uniform1f(programs.plain.u.uWindTime, windTime);
@@ -5919,10 +6228,13 @@ uniform float uDiffuseFloor;`)
         gl.uniform3f(pg.sky.u.uMoonSunDir, moonSun.x, moonSun.y, moonSun.z);
         gl.uniformMatrix3fv(pg.sky.u.uStarMatrix, false, starMatrix);
         gl.uniform1f(pg.sky.u.uStars, stars);
+        const aurora = opts.blockSky;
+        if (aurora?.power > 0) gl.uniform4f(pg.sky.u.uBlockSky, aurora.power, aurora.calm ? 0 : aurora.age, aurora.seed, aurora.tier === 3 ? 3 : aurora.adjustment);
+        else gl.uniform4f(pg.sky.u.uBlockSky, 0, 0, 0, 0);
         // The sky's clouds, stars and sea move on the renderer's own clock, so every scene's water is alive.
         gl.uniform1f(pg.sky.u.uTime, performance.now() * 0.001 % 3600);
         gl.uniform1f(pg.sky.u.uClouds, clouds);
-        gl.uniform4f(pg.sky.u.uSea, sea === null ? 0 : 1, sea === null ? 0 : sea, camera.position.y, 0);
+        gl.uniform4f(pg.sky.u.uSea, sea === null ? 0 : 1, sea === null ? 0 : sea, camera.position.y, aurora?.drop || 0);
         gl.uniform2f(pg.sky.u.uSeaEye, camera.position.x, camera.position.z);
         gl.uniform2f(pg.sky.u.uSeaFog, opts.seaFog && fog ? fogNear : FOG_OFF, opts.seaFog && fog ? fogFar : FOG_OFF + 1);
         gl.uniform3fv(pg.sky.u.uSeaFogColor, opts.seaFog && fog ? fog : NO_FOG);
@@ -5973,8 +6285,11 @@ uniform float uDiffuseFloor;`)
       mirror.shards = mirrorDebug.shardsDrawn = 0;
       culled = drawn = suppressed = smallCulled = rippleSurfaces = rippleWaves = 0;
       shadowFrame++;
+      crowdEnabled = opts.crowdBatches === true && !rigMode;
       stableCasters=opts.stableShadowCasters===true;
+      tiledLighting = opts.tiledLighting === true && programs.projectionReady;
       tightStaticBounds=opts.tightStaticBounds===true;
+      trimPassInstances = opts.trimPassInstances === true;
       fogCull = opts.fogCull === true && fog && fogFar > fogNear && !projection ? fogFar : Infinity;
       fogEye[0] = camera.position.x; fogEye[1] = camera.position.y; fogEye[2] = camera.position.z;
       scopedView = !!opts.viewRoots;
@@ -6406,6 +6721,8 @@ uniform float uDiffuseFloor;`)
       // cave of their own, no living instances) and with no special water shade through the plain variant: the mesh
       // shader with all of that compiled out. Both take the frame's settings, the full one last.
       const mainLights = lightsInView(lights, nLights, FRUSTUM);
+      const tiled = tiledLighting && mainLights > 8;
+      if (tiled) packLights(viewProj, mainLights);
       const plainFrame = !rigMode && !(matrix && matrix.active > 0);
       for (let k = plainFrame ? 0 : 1; k < 2; k++) {
         const mp = k ? pg.mesh : pg.plain;
@@ -6434,6 +6751,10 @@ uniform float uDiffuseFloor;`)
         bindMatrixTexture(mp);
         if (mainLights) gl.uniform4fv(mp.u.uLights, viewLights, 0, mainLights * 8);
         gl.uniform1i(mp.u.uLightCount, mainLights);
+        if (tiled) {
+          gl.uniform4uiv(mp.u.uLightTiles, lightTiles);
+          gl.uniform2f(mp.u.uLightGrid, 8/pw, 8/ph);
+        } else if (mp.u.uLightGrid) gl.uniform2f(mp.u.uLightGrid, 0, 0);
         gl.uniform4fv(mp.u.uSpotLight, spotUniform(spotLight));
         gl.uniform3fv(mp.u.uFog, fogColor);
         gl.uniform2f(mp.u.uFogRange, fogA, fogB);
@@ -6469,10 +6790,14 @@ uniform float uDiffuseFloor;`)
         applyViewDirection(dp, proj, view);
         gl.uniform1f(dp.u.uWindTime, windTime);
         gl.colorMask(false, false, false, false);
+        // Hundreds of small costume meshes cost more to submit twice than
+        // they hide. Let them write depth in the colour pass against the room.
+        roomDepth = opts.roomDepth === true;
         drawParts("mesh", "depth", true, true);
         gl.colorMask(true, true, true, true);
-        gl.depthFunc(gl.EQUAL);
-        gl.depthMask(false);
+        gl.depthFunc(roomDepth ? gl.LEQUAL : gl.EQUAL);
+        gl.depthMask(roomDepth);
+        roomDepth = false;
         gl.useProgram(pg.mesh.prog);
       }
       if (plainFrame) {
@@ -6490,7 +6815,7 @@ uniform float uDiffuseFloor;`)
       drawReflectors(camera);
       if (skyOn) drawSky(invViewProj, camera.position.y);
       drawFrost(f,sh.tex);
-      drawGlass(true, plainFrame);
+      drawGlass(true, plainFrame && !pg.projectionReady);
       drawBlended(true);
       // Ordinary surfaces first, then the effect-only black liner and native voxel glyphs; alpha follows the backing
       // shader's wave, depth still rejects hidden faces.
@@ -6721,6 +7046,16 @@ uniform float uDiffuseFloor;`)
           gl.activeTexture(gl.TEXTURE0);
         }
         return true;
+      },
+      prepareGeometrySteps: function* (geometry, slice) {
+        if (lost || !pollPrograms() || records.has(geometry)) return;
+        if (!slice || geometry.dynamic || geometry.meshRig || geometry.faces.length < 1024) {
+          recordFor(geometry);
+          return;
+        }
+        const upload = yield* meshSteps(geometry, null, false, slice);
+        yield* BL.buildTasks.pause(slice);
+        if (!lost && pollPrograms()) recordFor(geometry, upload);
       },
       // A scene entering in slices (a released hub's return) builds here, a slice at a time, the meshes its first frame
       // would otherwise build all at once: every shown node's own mesh (with each of a foliage mesh's levels of detail,

@@ -491,6 +491,40 @@
     const keptOff = (pet, x, z, feet) => !!ctx.petKeepOff && ctx.petKeepOff(x, z, feet, pet.reach, KEEP);
     const RUN = { height: 0.64, length: 0.52, walk: 8.2, sprint: 14.4, start: 2.6, stop: 1.0, settle: 0.5,
       blocked: 0.85, beyond: 3, walkStride: 4.6, stride: 2.8, bob: 0.095 };
+    // A pet whose file sets `hop` (a frog, a rabbit) hops after its Ooga instead of walking: crouched between hops, it
+    // leaps a stretch at a time, hind legs kicking back and fore legs reaching for the landing, nose up and then down. Each
+    // hop is chosen at take-off: `reach` seconds of the speed it wants, between `shortest` and `longest` metres and never
+    // past where its spot will be when it lands (its Ooga's pace carries the spot on while it is aloft), `air` of the hop's time aloft (within `airMin` and `airMax` seconds) and the rest crouched, so it keeps
+    // the walker's average pace; the arc rises `arc` of the hop's length, `high` metres at most. Hurrying (its Ooga running,
+    // or the pet fallen behind: the follower's `running`, which a hopper shares with the large pets) each hop is chosen
+    // from the `hurry` set instead: longer, higher and with hardly a pause. The legs' angles aloft run
+    // from `kick` to `trail` (hind) and from `launch` to `reach` (fore), crouched they are `sitFront` and `sitHind` with
+    // the body `crouch` of its lying drop down, and the body pitches `tilt` either way.
+    // Following freely it never takes off for less than `least` metres: it sits until a full leap is due, and stays where
+    // it sat when its Ooga stops nearer than that. A spot a scene puts it on (a hold, beside the bed) it hops right onto.
+    const HOP = { min: 1.1, reach: 0.65, least: 1.5, shortest: 0.28, longest: 3.6, air: 0.72, airMin: 0.16, airMax: 0.55, arc: 0.32, high: 0.7,
+      hurry: { reach: 0.5, longest: 5.5, air: 0.88, high: 1 },
+      kick: 1.35, trail: 0.75, launchFront: 0.45, reachFront: -0.95, sitFront: -0.12, sitHind: 0.55, crouch: 0.35, tilt: 0.32 };
+    // Its horizontal speed this frame: a hop under way carries on to its landing, a crouched pet waits out its pause, and
+    // one that wants to move (`want` the follower's speed, `d` how far its spot is, `lead` its Ooga's pace, `hurry` whether
+    // it is running, `exact` whether its spot must be reached) takes off.
+    const hopSpeed = (hop, dt, want, d, lead, hurry, exact) => {
+      if (hop.air > 0) {
+        if ((hop.t += dt / hop.air) >= 1) { hop.t = 0; hop.air = 0; hop.wait = hop.rest; }
+        return hop.v;
+      }
+      if ((hop.wait -= dt) > 0) return 0;
+      hop.blocked = false;
+      if (!(want > 0.05)) return 0;
+      const set = hurry ? HOP.hurry : HOP, v = Math.max(want, HOP.min), full = clamp(v * set.reach, HOP.shortest, set.longest);
+      const length = Math.min(full, d + lead * clamp(set.air * full / v, HOP.airMin, HOP.airMax));
+      if (length < (exact ? 0.05 : HOP.least)) return 0;
+      hop.air = clamp(set.air * length / v, HOP.airMin, HOP.airMax);
+      hop.rest = Math.max(0, length / v - hop.air);
+      hop.v = length / hop.air; hop.t = 0; hop.high = Math.min(set.high, length * HOP.arc);
+      return hop.v;
+    };
+    const landHop = (hop) => { if (hop) { hop.air = hop.t = hop.wait = 0; hop.blocked = false; } };
     const resetPetRun = (pet) => {
       pet.running = pet.ownerRunning = false;
       pet.ownerPace = pet.runMix = pet.runDelay = 0;
@@ -528,6 +562,7 @@
       pet.eye = bounds ? { x: bounds.center[0], y: bounds.max[1] * 0.84, z: bounds.max[2] * 0.82 } : { x: 0, y: 0.18, z: 0 };
       if (node.skins?.neck) pet.python = BL.pythonPet.create(cave);
       pet.reptile = node.reptile ? BL.reptileGait.create(node) : null;
+      pet.hop = node.hop && !node.reptile ? { t: 0, air: 0, wait: 0, rest: 0, v: 0, high: 0, blocked: false } : null;
       measurePetRun(pet);
       resetPetRun(pet);
       pet.floorAt = (x, z, y) => groundAt(x, z, y, y, cave);
@@ -544,6 +579,7 @@
         const y = groundAt(x, z, feet + PET_STEP, feet + PET_STEP, cave);
         if (!Number.isFinite(y) || y < -100 || !walkable(x, z, x, z, y, PET_HEIGHT, cave) || keptOff(pet, x, z, y)) continue;
         if (pet.reptile) BL.reptileGait.release(pet.reptile);
+        landHop(pet.hop);
         pet.x = x; pet.z = z; pet.feet = y; pet.heading = heading; pet.warm = true;
         return true;
       }
@@ -630,7 +666,8 @@
       // Its Ooga's move since last frame; a jump further than a frame's walk is a relocation, which leads nothing.
       const mx = r.position.x - pet.ownX, my = r.position.y - pet.ownY, mz = r.position.z - pet.ownZ, relocated = !(Math.abs(mx) + Math.abs(mz) <= F.moved);
       pet.ownX = r.position.x; pet.ownY = r.position.y; pet.ownZ = r.position.z;
-      if (relocated || !pet.warm || !(pet.yaw === pet.yaw)) { pet.yaw = r.rotation.y; pet.realign = false; }
+      // A fall sets the landing direction while the body rolls. The roll isn't a walk or a turn in place.
+      if (relocated || seat?.fall || !pet.warm || !(pet.yaw === pet.yaw)) { pet.yaw = r.rotation.y; pet.realign = false; }
       else if (pet.python || (!pet.reptile && !cave.jet)) {
         // A turn in place (notably facing the pile) can change the way a pet looks
         // without sweeping its resting spot around the owner's heels.
@@ -688,6 +725,7 @@
       if (pet.mode && !(dt > 0)) return;
       if (pet.mode && dt > 0) {
         if (pet.reptile) BL.reptileGait.release(pet.reptile);
+        landHop(pet.hop);
         resetPetRun(pet);
         pet.down = 0;
         if (!pet.warm) {
@@ -744,8 +782,8 @@
       let moving = false, distance = 0, snap = d > PET_SNAP, along = 0;
       const large = !!pet.reptile || pet.runHeight * node.scale.y >= RUN.height && pet.runLength * node.scale.z >= RUN.length;
       const longBody = pet.reptile && node.petSize === "large";
-      // Pythons share the dog's catch-up pace, but drive their own wave from actual travel.
-      const canRun = (large || !!pet.python) && !hold && !resting && !seat && !beside && !airborne;
+      // Pythons and hoppers share the dog's catch-up pace, but drive their own wave or hops from actual travel.
+      const canRun = (large || !!pet.python || !!pet.hop) && !hold && !resting && !seat && !beside && !airborne;
       // Found standing where it is kept off (landed there, or the ground came to it), it turns up at its spot.
       const reset = !pet.warm || relocated || rehold || keptOff(pet, pet.x, pet.z, pet.feet);
       pet.lag = 0;
@@ -802,23 +840,29 @@
             pet.speed += (want - pet.speed) * Math.min(1, dt * F.accel);
           }
         }
-        if (pet.speed > 0.01) {
-          const step = Math.min(pet.speed * dt, d), nx = pet.x + Math.sin(pet.course) * step, nz = pet.z + Math.cos(pet.course) * step;
+        const pace = pet.hop ? hopSpeed(pet.hop, dt, pet.speed, d, pet.ownerPace, pet.running, !!(hold || beside)) : pet.speed;
+        // A hop cut short by a wall stays blocked through the rest of its arc and its pause, all of it time stuck, until
+        // it may take off again (`hopSpeed`).
+        let blocked = !!pet.hop?.blocked;
+        if (pace > 0.01) {
+          const step = Math.min(pace * dt, d), nx = pet.x + Math.sin(pet.course) * step, nz = pet.z + Math.cos(pet.course) * step;
           const floor = groundAt(nx, nz, pet.feet + PET_STEP, pet.feet + PET_STEP, cave);
           if (Number.isFinite(floor) && Math.abs(floor - pet.feet) <= PET_STEP
             && walkable(pet.x, pet.z, nx, nz, pet.feet, PET_HEIGHT, cave)
             && walkable(nx, nz, nx, nz, floor, PET_HEIGHT, cave) && !keptOff(pet, nx, nz, floor)) {
             pet.x = nx; pet.z = nz; distance = step; moving = true;
-            pet.feet = floor; pet.stuck = 0;
-          } else {
-            // A running companion gets longer to recover before using the checked placement by its owner.
-            pet.speed = 0;
-            if ((pet.stuck += dt) > (canRun ? RUN.blocked : F.stuck)
-              && (hold?.walk || Math.hypot(r.position.x - pet.x, r.position.z - pet.z) > F.behind)
-              && placePet(cave, tx, tz, level, face, spots)) {
-              pet.stuck = 0;
-              resetPetRun(pet);
-            }
+            pet.feet = floor; pet.stuck = 0; blocked = false;
+            if (pet.hop) pet.hop.blocked = false;
+          } else { blocked = true; pet.speed = 0; }
+        }
+        if (blocked) {
+          // A running companion gets longer to recover before using the checked placement by its owner.
+          if (pet.hop) { pet.hop.v = 0; pet.hop.blocked = true; }
+          if ((pet.stuck += dt) > (canRun ? RUN.blocked : F.stuck)
+            && (hold?.walk || Math.hypot(r.position.x - pet.x, r.position.z - pet.z) > F.behind)
+            && placePet(cave, tx, tz, level, face, spots)) {
+            pet.stuck = 0;
+            resetPetRun(pet);
           }
         }
         // At its spot and still, it turns the way its Ooga faces (or the way a held spot says).
@@ -853,6 +897,17 @@
         const down = pet.down, sit = Math.min(pet.sit, down), lie = down - sit;
         const run = pet.runMix * (1 - down), phase = pet.step;
         if (pet.reptile) { BL.reptileGait.pose(cave, distance, dt); return; }
+        if (pet.hop) {
+          // Aloft it arcs and stretches out; on the ground it crouches, and lies or sits down as any legged pet does.
+          const hop = pet.hop, a = hop.air > 0 ? hop.t : -1, up = 1 - down;
+          const front = a >= 0 ? lerp(HOP.launchFront, HOP.reachFront, a) : HOP.sitFront;
+          const hind = a >= 0 ? lerp(HOP.kick, HOP.trail, a) : HOP.sitHind;
+          node.position.y = cave.baseY + pet.feet + pet.lift + (a >= 0 ? 4 * hop.high * a * (1 - a) : -HOP.crouch * pet.drop) * up
+            - lie * pet.drop - sit * 0.5 * pet.drop;
+          node.rotation.z = 0; node.rotation.x = pet.pitch + (a >= 0 ? -HOP.tilt * Math.cos(Math.PI * a) : 0) * up - 0.4 * sit;
+          poseQuadruped(node, front * up + QUAD_GAIT.lieFront * lie + 0.35 * sit, hind * up + QUAD_GAIT.lieHind * down, 0, Math.sin(pet.wag * 7) * 0.25 * up, 0);
+          return;
+        }
         const bound = (0.5 + 0.5 * Math.cos(phase)) * RUN.bob;
         node.position.y = cave.baseY + pet.feet + pet.lift
           + lerp(Math.abs(Math.cos(phase)) * QUAD_GAIT.bob * walk, bound, run) - lie * pet.drop - sit * 0.5 * pet.drop;
@@ -1667,11 +1722,11 @@
   // `COMBO_SPIN_HOP`, head and all), which a charged strike also is. A cut
   // starts no sooner than COMBO_GAP after the last one did. Each is its strike's length and two poses, drawn up and struck through: how far the arm is lifted
   // from hanging, turned across the body (+ toward the left), its elbow's bend, the blade tipped on the fist (0 square
-  // to the forearm, -pi/2 along it) and the body's turn with the cut. A tap draws up over the first COMBO_LEAD of its strike.
+  // to the forearm, -pi/2 along it) and the body's turn with the cut. A `level` cut keeps a sword's edge level. A tap draws up over the first COMBO_LEAD of its strike.
   const COMBO = Object.freeze([
     { strike: 0.2, wind: [2.25, -0.55, 1.0, -0.3, -0.4], end: [0.55, 0.95, 0.3, -1.0, Math.PI / 2] },
-    { strike: 0.22, wind: [1.1, 1.15, 1.4, -1.55, Math.PI / 2], end: [1.3, -0.5, 0.1, -1.5, -Math.PI / 2] },
-    { strike: 0.85, quick: 0.55, wind: [1.35, -0.75, 0.5, -1.5, 0], end: [1.4, -0.55, 0.05, -1.55, 0] },
+    { strike: 0.22, level: true, wind: [1.1, 1.15, 1.4, -1.55, Math.PI / 2], end: [1.3, -0.5, 0.1, -1.5, -Math.PI / 2] },
+    { strike: 0.85, quick: 0.55, level: true, wind: [1.35, -0.75, 0.5, -1.5, 0], end: [1.4, -0.55, 0.05, -1.55, 0] },
     { strike: 0.88, lead: 0.55, hop: 1.69, both: true, wind: [2.75, 0.1, 0.8, 0.35, 0], end: [0.7, 0.05, 0.1, -1.0, 0] },
   ]);
   const COMBO_FIST = new Float64Array(3);
@@ -1703,9 +1758,11 @@
   // The weapon in the right fist, at its middle, square to the forearm bent by `flex`, the hand turned on its forearm
   // as it hangs, so the weapon stands in the elbow's plane: in the arm's frame, the forearm's bend, then the hand's hold.
   // A weapon's `combatTurn` turns it that much more about its own length in this hold (Joe's scales, front to back).
-  const COMBAT_TURN = math.quat.create();
-  const restInFist = (cave, flex, tip = 0) => {
-    const club = cave.parts.club, e = cave.elbow, turn = club.geometry.combatTurn;
+  // A sword (a weapon slung hilt up, broad along its z) turns a quarter, its edge ahead as in its carry; `edge` is how
+  // much of that quarter it takes, 0 for a cut swept level.
+  const COMBAT_TURN = math.quat.create(), EDGE_TURN = -Math.PI / 2;
+  const restInFist = (cave, flex, tip = 0, edge = 1) => {
+    const club = cave.parts.club, e = cave.elbow, turn = club.geometry.combatTurn || (club.geometry.slingHiltUp ? EDGE_TURN * edge : 0);
     cave.handTurnR = Math.PI / 2;
     math.quat.fromAxisAngle(cave.axeRotation, 1, 0, 0, -flex - tip);
     math.quat.multiply(cave.axeRotation, cave.axeRotation, SWING_CLUB);
@@ -1768,7 +1825,7 @@
       arm.quaternion = cave.reachR;
       const flex = lerp(hang, lerp(a[2], b[2], stroke), wind);
       fore.rotation.x = -flex;
-      restInFist(cave, flex, lerp(a[3], b[3], stroke) * wind);
+      restInFist(cave, flex, lerp(a[3], b[3], stroke) * wind, 1 - wind * (combo.level ? 1 : heavy));
       // The cross slash finishes turned a quarter to the left, the right shoulder to the attack, and the backhand sweep a
       // quarter to the right, the left shoulder to it; each holds there while the chain may go on (the next cut taking
       // the body from there), easing back once it can't.
@@ -2244,7 +2301,7 @@
         sitArm(cave, parts.armR, parts.forearmR, cave.reachR, ground);
         // The right arm mirrors the left, its hand unturned, and the weapon in it stands where that hand holds it.
         if (parts.club.parent === parts.armR) {
-          restInFist(cave, -parts.forearmR.rotation.x);
+          restInFist(cave, -parts.forearmR.rotation.x, 0, 0);
           if (parts.club.geometry.slingTurn !== undefined) math.quat.multiply(cave.axeRotation, cave.axeRotation, SIT_BLADE);
           restingClub = true;
         }
@@ -8880,6 +8937,8 @@
       for (let i = 0; i < members.length; i++) {
         const cave = members[i];
         if (cave.traits.gasMask || cave.maskBreath) BL.bitcoinSmoke.breathe(cave, root, ctx.fx, now,
+          cave === player || (!npcPaused && (cave.state === "working" || cave.state === "chilling")));
+        if (cave.parts.torch || cave.parts.sigil || cave.traits.pixieDust) BL.characterAura.update(cave, ctx.fx, dt, now,
           cave === player || (!npcPaused && (cave.state === "working" || cave.state === "chilling")));
       }
       // A paused NPC's companion waits too; the driven Ooga's pet still follows.

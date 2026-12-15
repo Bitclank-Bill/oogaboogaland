@@ -37,17 +37,21 @@ Two alcoves are cut into Cold Storage's side walls. In one sits an ice copy of S
 
 The hourglass on the west side of the promenade shows the observed block height. Gold sand drains according to the time since the tip and the recent average block interval. When a new tip arrives, the height lifts and a two-tone chime sounds. For 15 seconds, orange light travels across the three chandeliers from the hourglass toward the vault. The block hash selects which crystal facets and table bank catch the light first. With reduced motion, the chandeliers brighten together, hold steady, and fade gradually. On compact screens, one shaft lights up and reflections concentrate on the watched or nearest table. Opening the room on an existing tip is quiet. The sound follows the room audio controls.
 
-Walk through the middle of the even-numbered table wall to reach the marble terrace. Your Ooga gets a jetpack on the terrace and rooftop, around the exterior walkway, across the chapel bridge, on the chapel island and inside the chapel. Hold Jump to climb, use J or the jetpack button to toggle it, and land to walk back through the doorway. The brass telescope has controls for the Moon, black hole and Earth. At the portrait camera, use **Act**, take a picture and select **Save PNG**. Leaving the camera returns you to where you stood. The three Wall of Fame plaques on the hall side of the terrace near the Aquarium Lifts rank settled player awards of at least 100 play chips observed by this browser. Returned bets are excluded. The board resets at 6 a.m. local time.
+Walk through the middle of the even-numbered table wall to reach the marble terrace. Your Ooga gets a jetpack on the terrace and rooftop, around the exterior walkway, across the chapel bridge, on the chapel island and inside the chapel, and on both aquarium floors below. Hold Jump to climb, use J or the jetpack button to toggle it, and land to walk back through the doorway. The brass telescope has controls for the Moon, black hole and Earth. At the portrait camera, use **Act**, take a picture and select **Save PNG**. Leaving the camera returns you to where you stood. The three Wall of Fame plaques on the hall side of the terrace near the Aquarium Lifts rank settled player awards of at least 100 play chips observed by this browser. Returned bets are excluded. The board resets at 6 a.m. local time.
 
 Use **Act** by a booth cushion or select it to sit facing its circular firepit. Move or use **Act** again to stand.
 
-At either Aquarium Lift bank, use **Lift** and choose **Upper Gallery** or **Aquarium Lounge**. Two poker suites open off each underwater level. Choose **Casino** to return to the terrace. Sign in and use **Act** at an available door to start a private session. At the door you can issue a single-use invitation, allow a guest by account or online login, or revoke access. A guest redeems the link at the matching door, walks in, then chooses a chair and buy-in at the table. The lifts, gallery and lounge are public.
+At either Aquarium Lift bank, use **Lift** and choose **Upper Gallery** or **Aquarium Lounge**. Two poker suites open off each underwater level. Choose **Casino** to return to the terrace. Sign in and use **Act** at an available door to start a private session. At the door you can issue a single-use invitation, allow a guest by account or online login, or revoke access. A guest redeems the link at the matching door, walks in, then chooses a chair and buy-in at the table. The lifts, gallery and lounge are public. Your jetpack works on both floors: jump or fly over the Upper Gallery's balcony and pass down any side of the hanging quantum computer to reach the lounge, or fly back up the same way. A closed suite door still stops a flyer. The pack comes off in the lift lobbies, and at the doorway of your private suite, which you enter on foot; it goes back on inside.
 
-Fly above the eastern cornice and release Jump over the glass to land on the curved casino roof. For High Rollers, walk into the staffed lift west of the vault entrance. Walk around inside the parked car, then press **Space** (or **Act**) to have the operator work the lever from a seat facing across the cabin on the right. An Agent Clanker guards each landing. The downstairs guard glances toward nearby visitors. Press **Space** (or **Act**) beside the guard to call the shared car. Downstairs, the guard presses the up-arrow button. It lights until the car reaches the casino. The lower guard also blocks visitors below the admission threshold. A square woven rug covers most of the cabin’s ice floor. At the upper landing the rope posts stand at the two entrance corners. The guard faces the terrace and sidesteps on the visitor side to handle the rope with his left hand. He clips it across the entrance before the car descends and parks both ends on the same post as the car arrives upstairs. You can walk straight onto the terrace the moment the floors meet. The full-height metal scissor gate stays at the casino entrance. On departure the lower guard grips the handle and pulls the gate shut. The car starts rising as the gate reaches the latch. It stacks visibly against the right jamb when the car returns downstairs. You can walk and jump on the moving ice floor. The blue front slab stays fixed. The casino exit leads through the carved doorway when the gate is open. At either stop you stay where you are standing until you walk out or start another ride. Admission requires 100,000 chips. Available chips and your current table stacks count once each. Unsettled bets and pots are excluded. You can stay if you fall below the threshold during the visit. Leaving ends that admission. Returning to the roof or flying over it with fewer than 100,000 chips starts a five-second warning before security intervenes. Inside the vault below, the countdown stays off.
+The west suites are The Leviathan (P1) above the wreck in The Sunken Crown (P3). The east suites are The Abyss (P2) and Coral Palace (P4). At the central rail or beneath the processor, use **Inspect** to run the one-qubit simulation.
+
+Look up from the Upper Gallery to see the transaction channel fork around the quantum computer’s ceiling mount. The ice beneath the Genesis Vault reaches the suspended refrigerator, which turns once a minute with the bull. The Quantum Lattice lights above the sofas and tables have sixteen ice lenses each. When you run a measurement, a pulse travels from the centre to the outer lenses unless reduced motion is on. Walk past the suites to the Whale Gallery to see the Leviathan swim by every fifteen minutes.
+
+Fly above the eastern cornice and release Jump over the glass to land on the curved casino roof. For High Rollers, walk into the staffed lift west of the vault entrance. Walk around inside the parked car, then press **Space** (or **Act**) to have the operator work the lever from a seat facing across the cabin on the right. An Agent Clanker guards each landing. The downstairs guard glances toward nearby visitors. Press **Space** (or **Act**) beside the guard to call the shared car. Downstairs, the guard presses the up-arrow button. It lights until the car reaches the casino. The lower guard also blocks visitors below the admission threshold. Until the server confirms a signed-in visitor's chips at the door, the guard and the doorway go by the balance the page shows, and hold a visitor whose balance is not known yet. A square woven rug covers most of the cabin’s ice floor. At the upper landing the rope posts stand at the two entrance corners. The guard faces the terrace and sidesteps on the visitor side to handle the rope with his left hand. He clips it across the entrance before the car descends and parks both ends on the same post as the car arrives upstairs. You can walk straight onto the terrace the moment the floors meet. The full-height metal scissor gate stays at the casino entrance. On departure the lower guard grips the handle and pulls the gate shut. The car starts rising as the gate reaches the latch. It stacks visibly against the right jamb when the car returns downstairs. You can walk and jump on the moving ice floor. The blue front slab stays fixed. The casino exit leads through the carved doorway when the gate is open. At either stop you stay where you are standing until you walk out or start another ride. Admission requires 100,000 chips. Available chips and your current table stacks count once each. Unsettled bets and pots are excluded. You can stay if you fall below the threshold during the visit. Leaving ends that admission. Returning to the roof or flying over it with fewer than 100,000 chips starts a five-second warning before security intervenes. Inside the vault below, the countdown stays off.
 
 For a local lift play-test, open the poker scene on localhost with `debug=1&net=0&liftChips=0` or `liftChips=100000` alongside the same debug and network flags. **Shift+B** switches the test balance during the visit. Saved chips and live accounts keep their own balances.
 
-The curved terrace extends about 42 metres from the casino-side rail to the back of the 34-metre-wide music bay. The quartet plays between the Minuet bar and a listening booth with a four-seat couch. Both face the poker rows, and seated guests yield their places to players. The main playing floor has two rows of three tables. Each row has one blackjack dealer facing inward from the chapel side and two poker tables aligned with the banks downstairs. A rearing ice bear turns on the carved medallion between the four poker tables. Its floating quote follows the bronze bull’s Bitcoin price and switches to the reciprocal price on the opposite face. Each table has a cantilevered bronze lantern with two tiers of cut glass and an opal diffuser. Face a chair to sit down, or watch from the rail, just as on the casino floor. Terrace starting stacks are 50,000, 100,000, 250,000 and 500,000 chips. Poker blinds and blackjack minimum bets use 50 times the downstairs values. The blackjack maximum bet can be 5,000, 25,000, 50,000 or 100,000 chips. Use the lift to ride back down for free. Arriving by jetpack takes the same chip check. Three Agent Clankers patrol the deck upright. One pursues an unauthorized visitor while the others cover separate flanks. A guard who catches the visitor throws them back through the glass to the main floor.
+The curved terrace extends about 42 metres from the casino-side rail to the back of the 34-metre-wide music bay. The quartet plays between the Minuet bar and a listening booth with a four-seat couch. The listening booth and the couch west of the bar angle slightly toward the center of the deck. Seated guests yield their places to players. The main playing floor has two rows of three tables. Each row has one blackjack dealer facing inward from the chapel side and two poker tables aligned with the banks downstairs. A rearing ice bear turns on the carved medallion between the four poker tables. Its floating quote follows the bronze bull’s Bitcoin price and switches to the reciprocal price on the opposite face. The stained-glass pendants above the tables have ruby accents for poker and emerald accents for blackjack, with a compass pattern visible from the seats. Face a chair to sit down, or watch from the rail, just as on the casino floor. Terrace starting stacks are 50,000, 100,000, 250,000 and 500,000 chips. Poker blinds and blackjack minimum bets use 50 times the downstairs values. The blackjack maximum bet can be 5,000, 25,000, 50,000 or 100,000 chips. Use the lift to ride back down for free. Arriving by jetpack takes the same chip check. Three Agent Clankers patrol the deck upright. One pursues an unauthorized visitor while the others cover separate flanks. A guard who catches the visitor throws them back through the glass to the main floor.
 
 The river, dome and Whale Watch aquarium use recent transactions sampled by the existing mempool socket. A passing whale represents a transaction with at least 10 BTC in total outputs, including change. A new high in Kraken’s BTC/USD trading history brings up the hall lights and sounds a short fanfare. The first reading establishes a silent baseline.
 
@@ -359,14 +363,22 @@ the tables came down 0.6 m, and closer together over the smaller felt. Guests ga
 table has two rings of watchers' places. The dealer
 gorilla stands full-sized, as every clanker in the room does (the island's
 size), leaning over its rail with its hands at the table's edge: the deck held
-out over the felt in its left hand, the right taking each card off it. Every
-card is dealt in the rules' own order and flies to where it rests (the hole
+out over the felt in its left hand, the right taking each card off it. Before
+the opening draw, the right hand spreads the cards in an arc near the centre
+of the felt and gathers them along the same path. Every card is dealt in the rules' own order and flies to where it rests (the hole
 cards one at a time from left of the button, a burn before each street, the
 folded hands and burns to a messy pile by the dealer), and between hands the
-dealer sets the deck down on that pile, spreads every card face down on the felt
-before it and washes them round under both fists, squares and lifts the deck,
-riffles it with the halves held flat between its fists and cuts it once before
-the next deal (`poker-deal.js`). Bar stools are 0.62 m at a
+dealer sets the deck down on that pile. The dealer leans over the rail to sweep
+the board back, gathers the cards sliding in from the seats and washes them
+face down under both hands. The palms circle in opposite directions, taking
+turns sweeping through the middle. Cards slide and turn under the hands,
+then slow on the felt. The dealer draws the outer cards in first, squares
+the deck, lifts it and curls the inner ends of the two halves. The riffle takes 0.9 seconds, with 12 thin
+groups from each half alternating at the edges. Each riffle ends
+with a bridge as the deck arches between the hands and springs flat from the
+bottom up. To cut the deck, the right hand draws the top half clear and
+passes it under the other half. The left palm cradles the deck while the
+thumb slides each top card to the right hand for the pitch (`poker-deal.js`). Bar stools are 0.62 m at a
 0.95 m counter whose marble is set back under the top; the cashier's counter is
 0.95 m; the lounges' sofas and armchairs seat at 0.40 m with backs at 0.85 m;
 the low tables are 0.38 m and the rope posts 0.9 m. Everyone seated, at a table,
@@ -748,6 +760,12 @@ The band stops marking time after the final phrase.
 
 The drum chart estimates each cymbal attack from its rise, decay, stereo
 position and timing in the mix. A pedal close or splash moves the left foot.
+For the right foot, the charts use drum and bass tracks separated offline
+with Hybrid Demucs. The transcription discounts energy at the bass note
+and its harmonics and compares the attack and decay with kick samples
+from the same song. A kick can still land with a bass pluck. On soft hits
+the beater starts closer to the head, rebounds less and sets both skins
+moving more gently.
 The fills lane marks the first and last attacks of short snare runs and
 tom fills in pairs of ticks at 50 ticks per second. The elbow and shoulders
 prepare the next reach while each wrist times its rebound to the next
@@ -781,7 +799,20 @@ The trumpeter holds the horn low in both hands during the piano
 break from 1:06 to 1:49 and raises it before the first note back.
 On Joy the right hand keeps the ride pulse, moving between the bow,
 bell and edge. It joins the left for short snare fills. The left foot closes
-the hi-hat every beat on Joy and Fireside, following the tempo of each recording.
+the hi-hat every beat on Joy, following the tempo of the recording.
+On Fireside the right brush plays mostly closed eighths on the hi-hat.
+The foot holds the pair shut between open accents. It eases off for the
+break around 1:47–2:11, where the hand plays mostly quarters with a few
+gaps and pickups. The open hats give way to a light brush stroke on
+the crash at 2:39.74. The kick follows the low thumps in the separated
+drum track. The left brush covers the hats when the right hand moves
+to the floor tom.
+The left hand clicks the metal sleeve against the snare hoop and plays
+the stronger accents on the head. For the bongos it rolls from the
+traditional grip to the overhand grip, flips the brush end over end,
+strikes with the butt and rolls back for the snare. The high and low
+taps and rolls follow the pitched drum phrases in the mix. The bongos
+stand beside the hats on both versions of the kit in every song.
 On Joy, Four-Way and In Shadows the left stick pivots at the wrist for
 ordinary snare taps. The forearm lifts for strong accents estimated from
 the recording and carries the stick over to the rack tom.
@@ -816,16 +847,22 @@ page plays the same program from embedded fragments. A click or key enables
 audio. Synthesized swing plays while the first jazz fragment loads and serves
 as a fallback if playback fails. [Recording credits and licenses](../CREDITS.md)
 
-On the hosted High Rollers deck, the Musopen String Quartet plays four
+On the hosted High Rollers deck, the Musopen String Quartet plays six
 movements in order on the room clock.
 
 1. Mozart — Andante from String Quartet No. 15, K. 421
 2. Borodin — Notturno from String Quartet No. 2
 3. Mozart — Minuetto from String Quartet No. 15, K. 421
 4. Dvořák — Lento from String Quartet No. 12, Op. 96
+5. Haydn — Allegro moderato from The Lark, Op. 64 No. 5
+6. Beethoven — Adagio ma non troppo from String Quartet No. 6, Op. 18 No. 6
 
 Each musician follows a separate part timed to the recording. Join halfway
 through a movement and the bows and fingers pick up at the passage you hear.
+In The Lark, the second violin and viola start together. The cello joins
+before the first violin enters. All four players pluck the last two chords
+of Beethoven's Adagio before turning back to Mozart.
+
 During each ten-second break, the players turn to the next piece one by one.
 Most breaks are quiet. In some, one violinist tunes: they look toward the
 scroll, turn the A-string peg while bowing the open A, then check the D–A and
@@ -859,7 +896,7 @@ playing, its artist and its licence (a link to the licence), and the program
 lists every jazz recording in playing order. Where the High Rollers quartet
 outweighs the jazz, it is the classical dialog, in midnight blue and ivory. Its
 head names the movement, composer, work and players, with a link to the
-public-domain recording, and the program lists the four movements with their
+public-domain recording, and the program lists the six movements with their
 lengths. Both have a music level and mute. The playing row is marked with
 moving bars and follows the music, and an open dialog switches between jazz and
 classical as the Ooga walks between them. Between jazz records the head names
@@ -868,8 +905,8 @@ the house trio; between movements it says the next one begins shortly.
 The speaker panel’s **Music** row controls both programs. The mix dips while a
 table’s playing view is open and briefly dips further when a hand ends at the
 table you sit at or watch. **Room hum** controls positional sounds such as
-footsteps, and **Table sounds** controls deal, turn and win sounds. The page mute
-silences all three. Leaving the scene stops playback.
+footsteps, and **Table sounds** controls the spread, gather, wash, deal, turn
+and win sounds. The page mute silences all three. Leaving the scene stops playback.
 
 ### Adding a High Rollers quartet movement
 
@@ -890,8 +927,9 @@ and cello. Each part is a list of rows in time order.
 - Use flag 1 for a continued slur and 2 for pizzicato. Intensity runs
   from 0 to 100. Keep bow positions between −50 and 50 and start each
   stroke where the last ended. A tremolo row gives the number of strokes
-  on one held note. Keep separate attacks in the score even when the
-  fingering stays the same.
+  on one held note. Count them in the recording, since an unmeasured
+  tremolo runs faster than the written notes suggest. Keep separate
+  attacks in the score even when the fingering stays the same.
 
 #### How the hands follow the score
 
@@ -960,6 +998,12 @@ A stop `n` semitones above the open string lies at
   hand, collects and shuffles. **Auto top up between hands** in Settings does it after every hand.
 - Free chips bring a signed-in player's total up to 1,000. Once they have had 10,000 in all, they bring it up to 10,000 from
   then on.
+- The chip leaderboard (the chips button in the banner) lists everyone who has played, each total less the free chips
+  they were given, and opens at your own row. **Settle up** in its footer, on your feet, pays those free chips back from
+  your total, as many as you hold, after a question that says what your chips become: your score stays where it was, and
+  once everything is paid back your chips are your score.
+- Amounts of a million chips and more are written in millions (or billions) to two decimals, cut rather than rounded
+  (1,028,830 is 1.02M).
 - Refills are free between hands when below 1,000. A table holds at most 20,000
   chips (`TABLE_MAX`): a join or refill adds only the room left under it, and
   winnings are never cut. A practice table (and a hosted one, with an account's kept chips) makes the room first, so a refill or a
@@ -1129,7 +1173,8 @@ to three tables. Your browser connects within 14 m of each table's centre
 and stays connected until 16 m. **Watch** gives one table priority and keeps
 it connected wherever you walk. Its voices still fade with distance, from
 full within 4.5 m to silence by 16 m or on another floor; its chips, cards
-and dealer are heard only standing on its rug, and fall silent a step off it.
+and dealer play at half the level seated players hear while you stand on its
+rug, then fade to silence 4 m past it.
 Listening this way requires no microphone or **Join voice**.
 The players see how many are listening beside how many are seated.
 
@@ -1183,9 +1228,12 @@ river, then a beat before the hands are turned over. Until the dealer shows the
 result, the table panel and the seated view show the hand as it lies on the
 felt: the board dealt so far, the pot still in the middle, every stack as it
 was, nobody's cards but the visitor's own, and no winner; cheers and slumps
-wait for it too. While a table waits for its next deal the dealer keeps
-shuffling (not under reduced motion), and during the betting it looks at
-whoever's turn it is. In the table panel the visitor's hand is named from the
+wait for it too. At the start of a game a popup in both seated views explains
+the draw for the first dealer. One card goes out every 0.28 seconds. When
+the last one lands, the popup names the winner and shows the high card.
+Between hands the dealer riffles twice, with a third riffle if time allows
+and motion is not reduced, then holds the squared deck for the rest of the
+countdown. During betting the dealer looks at whoever's turn it is. In the table panel the visitor's hand is named from the
 start: before the flop "Pair" or "High card", then their best hand with the
 board. Their own two
 cards also show in 2D in the bottom left corner in both views, and pointing at
