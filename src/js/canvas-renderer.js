@@ -2335,7 +2335,11 @@
         for (let y = top; hidden && y <= bottom; y++) for (let x = left; x <= right; x++) {
           if (!covered[y * cols + x]) { hidden = false; break; }
         }
-        if (hidden) { active[i] = null; continue; }
+        if (hidden) {
+          active[i] = null;
+          info.calls--; info.passes.main.calls--;
+          continue;
+        }
         if (r.smokeOpacity !== 1 || r.n > 4 || r.scrMaxX - r.scrMinX < size + 2 || r.scrMaxY - r.scrMinY < size + 2) continue;
         const p = r.pts, n = r.n * 2;
         // A tile centre must lie on the same side of every edge, with a margin
