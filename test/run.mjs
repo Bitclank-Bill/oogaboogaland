@@ -1235,7 +1235,8 @@ const visibilityStorageProof = async ({ compact = false, deferred = false } = {}
     let values = 0, exact = true, tightBacking = true, bytes = 0, count = 0, sharedIdentity = true;
     for (const [source, geometry] of guides.geometryRecords()) {
       const shared = B.characterVisibility.meshOf?.(source);
-      sharedIdentity &&= !!shared && geometry.indices === shared.order && geometry.triangleIndices === shared.indices;
+      sharedIdentity &&= !!shared && geometry.indices === shared.order && geometry.triangleIndices === shared.indices
+        && ["bounds", "left", "right", "starts", "counts"].every(key => ArrayBuffer.isView(shared[key]) && geometry[key] === shared[key]);
       const v = source.verts, expected = [];
       // The shared fan retains zero-area faces, which the exact ray predicate rejects;
       // edge and sample construction above still applies its original degenerate-face filter.
@@ -58037,6 +58038,8 @@ const visibilitySourceBakeProof = () => {
   const expose = source.replace("BL.characterVisibility = { create, meshOf };", "BL.characterVisibility = { create, meshOf }; window.__meshProof={meshOf,meshes,startMesh,builds};");
   return runInNewContext(math + "\n" + compact + "\n" + expose + `
 (() => {
+    const sameTree = (a, b) => ["bounds", "left", "right", "starts", "counts", "order"].every(key =>
+      a[key].length === b[key].length && a[key].every((v, i) => Object.is(v, b[key][i])));
     const {meshOf,meshes,startMesh,builds}=window.__meshProof;
     const source={verts:new Float64Array([0,0,0, 1,0,0, 0,1,0, 0,0,1]),faces:[{i:[0,1,2]},{i:[0,2,3]}]};
     const wrapper=()=>({...source,faces:source.faces.map(f=>({...f,matrixCave:2,matrixLocalGlyphSurface:true})),matrixSourceGeometry:source});
@@ -58044,7 +58047,7 @@ const visibilitySourceBakeProof = () => {
     const check=(ok,label)=>{cases++;if(!ok)throw Error(label);};
     for(let i=0;i<100;i++){const g=wrapper();check(meshOf(g)===baked,'Identical topology not shared');check(meshOf(g)===baked,'Alias cache changed');}
     const exact=wrapper(), independent=meshOf({verts:exact.verts,faces:exact.faces});
-    check(JSON.stringify(baked.nodes)===JSON.stringify(independent.nodes),'Shared BVH bounds differ');
+    check(sameTree(baked, independent),'Shared BVH bounds differ');
     check(JSON.stringify(Array.from(baked.indices))===JSON.stringify(Array.from(independent.indices)),'Shared triangles differ');
     check(JSON.stringify(Array.from(baked.order))===JSON.stringify(Array.from(independent.order)),'Shared order differs');
     check(exact.faces[0].matrixCave===2 && exact.faces[0].matrixLocalGlyphSurface===true,'Wrapper material ownership changed');
@@ -58062,7 +58065,7 @@ const visibilitySourceBakeProof = () => {
     for(const g of [changedVerts,changedFaces,reordered,truncated]){const fresh={verts:g.verts,faces:g.faces};const l=meshOf(g),r=meshOf(fresh);check(JSON.stringify(Array.from(l.indices))===JSON.stringify(Array.from(r.indices)),'Rejected topology differs');check(JSON.stringify(Array.from(l.order))===JSON.stringify(Array.from(r.order)),'Rejected ordering differs');}
     source.verts[0]=.125;
     const movedSource=wrapper();check(meshOf(movedSource)!==baked,'Mutated source vertices reused stale bounds');
-    const movedFresh=meshOf({verts:movedSource.verts,faces:movedSource.faces});check(JSON.stringify(meshOf(movedSource).nodes)===JSON.stringify(movedFresh.nodes),'Mutated source bounds differ');
+    const movedFresh=meshOf({verts:movedSource.verts,faces:movedSource.faces});check(sameTree(meshOf(movedSource), movedFresh),'Mutated source bounds differ');
     const decorated = { verts: plain.verts, faces: plain.faces.map((f,i)=>({...f,visibility:i ? false : undefined})) };
     const detailed = meshOf(decorated);
     check(detailed.indices.length===3,'Render-only decoration entered the visibility BVH');
@@ -58083,7 +58086,7 @@ const visibilitySourceBakeProof = () => {
     const data=C.storageOf(packed), cursor=C.createCursor(packed), actual=meshOf(packed);
     check(data && packed.verts instanceof Float64Array && Array.isArray(packed.faces),'Compact storage lost its explicit representation');
     check(packed.verts.every((v,i)=>Object.is(v,original.verts[i])),'Compact source doubles or signed zero changed');
-    check(JSON.stringify(Array.from(actual.indices))===JSON.stringify(Array.from(expected.indices)) && JSON.stringify(actual.nodes)===JSON.stringify(expected.nodes),'Compact visibility triangles differ');
+    check(JSON.stringify(Array.from(actual.indices))===JSON.stringify(Array.from(expected.indices)) && sameTree(actual, expected),'Compact visibility triangles differ');
     const firstFace=C.readFace(packed,0,cursor);
     check(firstFace.metadata===metadata && firstFace.matrixCave===2 && firstFace.emissive===.9 && firstFace.color.length===4 && firstFace.color[3]===-1,'Compact material metadata changed');
     check(C.readFace(packed,1,cursor)===firstFace && cursor.visibility===false && cursor.water===true && cursor.color[0]===255,'Compact face cursor lost reuse or tags');
@@ -58125,7 +58128,10 @@ const visibilitySourceBakeProof = () => {
       check(!builds.has(geometry) && meshes.get(geometry) === mesh, "On-demand query did not finish and publish the pending bake");
       warmGeometry = { ...geometry }; warmExpected = mesh;
       check(triangles === geometry.faces.filter(f => f.visibility).length, "Partition dropped visible triangles");
-      for (const node of mesh.nodes) {
+      const nodes = Array.from(mesh.starts, (from, i) => ({
+        from, to: from + mesh.counts[i], left: mesh.left[i], right: mesh.right[i], box: mesh.bounds.subarray(i * 6, i * 6 + 6)
+      }));
+      for (const node of nodes) {
         for (let k = node.from; k < node.to; k++) {
           const id = mesh.order[k];
           if (node.left < 0) seen[id]++;
@@ -58135,7 +58141,7 @@ const visibilitySourceBakeProof = () => {
           }
         }
         if (node.left >= 0) {
-          const left = mesh.nodes[node.left], right = mesh.nodes[node.right];
+          const left = nodes[node.left], right = nodes[node.right];
           check(left.from === node.from && left.to === right.from && right.to === node.to && Math.abs((left.to - left.from) - (right.to - right.from)) <= 1, "Partition is not balanced and contiguous");
         }
       }
@@ -58150,7 +58156,7 @@ const visibilitySourceBakeProof = () => {
         let expected = Infinity;
         for (let id = 0; id < triangles; id++) expected = Math.min(expected, hit(id, x, y));
         const visit = index => {
-          const n = mesh.nodes[index], box = n.box;
+          const n = nodes[index], box = n.box;
           if (x < box[0] || x > box[3] || y < box[1] || y > box[4]) return Infinity;
           if (n.left >= 0) return Math.min(visit(n.left), visit(n.right));
           let nearest = Infinity;
@@ -58185,7 +58191,7 @@ const visibilitySourceBakeProof = () => {
     check(ineligible.every(node => !meshes.has(node.geometry)), "Idle warmer baked a node the exact query cannot use");
     const warmed = meshes.get(warmGeometry);
     check(warmSlices > 1 && warmSlices < 1000 && warmed && !builds.has(warmGeometry), "Large idle bake was skipped, did not yield or did not finish");
-    check(JSON.stringify(warmed.nodes) === JSON.stringify(warmExpected.nodes) && warmed.indices.every((v, i) => v === warmExpected.indices[i]), "Idle and synchronous bakes differ");
+    check(sameTree(warmed, warmExpected) && warmed.indices.every((v, i) => v === warmExpected.indices[i]), "Idle and synchronous bakes differ");
     visibility.dispose();
     warmRoot.children[0].geometry = { ...warmGeometry };
     const leaving = window.BL.characterVisibility.create({ root: warmRoot, renderer: {}, camera: {} });
