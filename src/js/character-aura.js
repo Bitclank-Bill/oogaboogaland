@@ -4,7 +4,7 @@
 //   `look.pixieDust: true`   motes of light rise round it from the ground, as off Valhodl's weapons;
 //   `parts.torch`            a list of flame nodes, each built with its foot at its own origin at scale 1 (hung on the
 //                            club or anywhere else on the body): each burns, swaying and stretching on its own clock, and
-//                            the first throws sparks.
+//                            the first throws sparks while it is drawn (never from a torch put away with its club).
 // The motes are the scene's pooled particles (fx.js), so a full pool drops them; under reduced motion nothing rises and
 // the flames hold still. Nothing is sent: every page moves its own copy. Allocates one small record a body, once.
 (() => {
@@ -21,6 +21,15 @@
   const AT = new Float32Array(3);
   const between = (r) => r[0] + Math.random() * (r[1] - r[0]);
   const pick = (list) => list[(Math.random() * list.length) | 0];
+  // Whether a node is drawn: itself and everything it hangs from, up to its body's root (a torch on a club put away is
+  // hidden through the club, and a hidden subtree's world matrix is stale).
+  const drawn = (node, root) => {
+    for (let at = node; at; at = at.parent) {
+      if (at.visible === false) return false;
+      if (at === root) return true;
+    }
+    return false;
+  };
   const update = (cave, fx, dt, elapsed, lively) => {
     const torch = cave.parts.torch, dusty = cave.traits.pixieDust === true;
     if (!torch && !dusty) return;
@@ -35,7 +44,7 @@
     }
     if (!shown || !fx) return;
     const h = cave.traits.height;
-    if (torch && torch.length && torch[0].visible !== false && (state.spark -= dt) <= 0) {
+    if (torch && torch.length && drawn(torch[0], cave.root) && (state.spark -= dt) <= 0) {
       state.spark = SPARK.every * (0.5 + Math.random());
       M4.transformPoint(AT, torch[0].world, 0, 0.12 * h, 0);
       fx.spawnParticle(pick(SPARK_BITS), AT[0], AT[1], AT[2], (Math.random() - 0.5) * SPARK.drift, between(SPARK.up), (Math.random() - 0.5) * SPARK.drift, between(SPARK.life), 8, -0.5, -1e3);
