@@ -13855,8 +13855,12 @@
     if (!actor || !island || !Object.hasOwn(MAP_ZONES, name)) return false;
     const p = actor.root.position, from = zoneOf(actor, !!clankerPlay?.active), to = MAP_ZONES[name], step = BL.zoneMap.next(from, to);
     out.inZone = from === to;
+    out.vineBridge = false;
     out.note = "Entrance reached · use the on-screen action";
-    if (step && doorToward(from, step, out, p.x, p.z)) return true;
+    if (step && doorToward(from, step, out, p.x, p.z)) {
+      out.vineBridge = step === "rainforest" && BL.zoneMap.routeFrom(from) === "outside" && !!mempoolIsland;
+      return true;
+    }
     if (to === "hq") {
       if (BL.zoneMap.routeFrom(from) === "hq") { out.x = p.x; out.y = p.y; out.z = p.z; out.note = name === "basement" ? "Inside HQ · follow the stairs down to the basement" : "You are inside HQ"; return true; }
       return mouthDoor("hq", out, p.x, p.z);
