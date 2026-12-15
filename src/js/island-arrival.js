@@ -70,7 +70,7 @@
       window.addEventListener("keydown", interrupt, options);
       window.addEventListener("wheel", interrupt, options);
       window.addEventListener("pointerdown", interrupt, options);
-      window.addEventListener("blur", stop, options);
+      window.addEventListener("blur", e => { if (e.target === window) stop(); }, options);
       skip.addEventListener("click", land, options);
       document.getElementById("arrival-roam").addEventListener("click", stop, options);
       guide.addEventListener("click", () => {
@@ -105,7 +105,7 @@
       q.y += 5*far;
       q.z -= 6*far;
     };
-    return { view, stop, get active() { return flying || shown; } };
+    return { view, stop, get active() { return pending || flying || shown; } };
   };
   BL.islandArrival = { create };
 })();

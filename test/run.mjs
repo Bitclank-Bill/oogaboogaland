@@ -33387,9 +33387,16 @@ scene("hub", { label: "first expedition", query: "pos=0&character=hotpixelgroup&
   name: "first expedition", why: "playthrough: step out of the opening, set a walking bearing and see the first new block exactly once", run: async b => {
     const r = await b.evaluate(`(() => {
       const $ = id => document.getElementById(id), pulse = __ooga.pulse;
-      const opening = !$("island-arrival").hidden && document.body.hasAttribute("data-landfall");
+      const offered = !$("arrival-route").hidden && $("island-arrival").hidden && !document.body.hasAttribute("data-landfall");
+      $("arrival-roam").focus();
+      $("arrival-fly").focus();
+      const canChoose = !$("arrival-route").hidden && !$("arrival-fly").hidden && document.activeElement === $("arrival-fly");
+      $("arrival-fly").click();
+      const opening = !$("island-arrival").hidden && $("arrival-route").hidden && document.body.hasAttribute("data-landfall")
+        && document.activeElement === $("arrival-skip");
       $("arrival-skip").click();
-      const landed = $("island-arrival").hidden && !$("arrival-route").hidden;
+      const landed = $("island-arrival").hidden && !$("arrival-route").hidden && !document.body.hasAttribute("data-landfall")
+        && document.activeElement === $("arrival-guide");
       $("arrival-guide").click();
       const goal = BL.destinationMap.guiding({});
       const play = $("arrival-route").hidden && !document.body.hasAttribute("data-landfall");
@@ -33401,9 +33408,9 @@ scene("hub", { label: "first expedition", query: "pos=0&character=hotpixelgroup&
       pulse.sample(pulse.epoch + 4000, true);
       const seen = pulse.serial === 1 && pulse.power > 0 && !$("block-occasion").hidden && $("block-occasion").textContent.includes("Bitcoin halving");
       pulse.sample(pulse.epoch + 31000, true);
-      return {opening, landed, goal, play, quiet, seen, done:pulse.power === 0 && $("block-occasion").hidden};
+      return {offered, canChoose, opening, landed, goal, play, quiet, seen, done:pulse.power === 0 && $("block-occasion").hidden};
     })()`);
-    record("hub arrival: skip hands control to the walker and the guide points to Mempool", r.opening && r.landed && r.play && r.goal === "Mempool", JSON.stringify(r));
+    record("hub arrival: flyover is opt-in; Skip restores the card and its guide", r.offered && r.canChoose && r.opening && r.landed && r.play && r.goal === "Mempool", JSON.stringify(r));
     record("hub sky: silent baseline, one halving, then the ordinary sky", r.quiet && r.seen && r.done, JSON.stringify(r));
   }
 }] });
