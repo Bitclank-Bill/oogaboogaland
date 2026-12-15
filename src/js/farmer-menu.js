@@ -20,7 +20,7 @@
   const details=item=>link("Product & ingredients",D.origin+"/products/"+encodeURIComponent(item.handle));
   const create=({camera,avatar,onOpen,cue})=>{
     let room=null,root=null,body,foot,route,order=null,kind=0,angle=0,inspect=null,saved=null;
-    let catalog=D.catalog(),status="loading",notice="",ticket=0,quote=null;
+    let catalog=D.catalog(),status="loading",notice="",ticket=0,quote=null,express=false;
     const merchant=BL.merchants.create("farmer-bills",(state,data)=>{
       if(state===status&&state!=="live")return;
       status=state;
@@ -65,7 +65,7 @@
       root.onkeydown=root.onkeyup=stop;root.oncancel=e=>{e.preventDefault();close();};
     };
     const nav=(text,r,cls)=>button(text,()=>render(r),cls);
-    const set=(code,r="pack")=>{notice="";order=catalog.order(code);cue("pack");render(r,r===route);};
+    const set=(code,r="pack")=>{notice="";express=false;order=catalog.order(code);cue("pack");render(r,r===route);};
     const add=item=>{
       const b=button(item.stock==="out"?"Sold out":"+ "+money(item.price),()=>set(packCode([...(order?.bags||[]),item])),"fb-add");
       b.disabled=!ready()||item.stock==="out"||!!order?.pack||order?.bags.length===4;
@@ -118,12 +118,16 @@
       if(item.image){const img=photo(item);img.className="fb-photo";body.append(img);}
       if(item.note)body.append(el("p",item.note));
       if(inspect)line(button("Turn left",()=>{angle-=Math.PI/4;room.pack(order,item,angle);}),button("Turn right",()=>{angle+=Math.PI/4;room.pack(order,item,angle);}));
-      body.append(el("p","Illustrative pouch. Check the current label, ingredients and storage guidance with Farmer Bill’s."));
-      line(details(item),boxed?boxButton(item):add(item));
+      const pack=boxed?boxButton(item):add(item);
+      if(status==="demo")line(el("small","Sample product"),pack);
+      else{
+        body.append(el("p","Illustrative pouch. Check the current label, ingredients and storage guidance with Farmer Bill’s."));
+        line(details(item),pack);
+      }
     };
     const remove=i=>set(packCode(order.bags.filter((_,j)=>i!==j)),"review");
     const review=()=>{
-      title("Packing slip",order?"One-time purchase · "+(order.pack?"Box":order.bags.length+" of 4 items"):"Your crate is empty.");
+      title("Packing slip",order?(status==="demo"?"Sample crate · ":"One-time purchase · ")+(order.pack?"Box":order.bags.length+" of 4 items"):"Your crate is empty.");
       if(!order)return;
       cue("stamp");
       if(order.pack)body.append(el("p",[order.pack.name,size(order.pack)].filter(Boolean).join(" · ")));
@@ -132,14 +136,14 @@
         if(order.pack)line(n);else line(n,button("Remove",()=>remove(i)));
       });
       if(order.pack){
-        body.append(details(order.pack));
+        if(status==="live")body.append(details(order.pack));
         if(order.pack===catalog.variety&&order.bags.length===4)body.append(nav("Remove a flavor","split","fb-choice"));
       }
       line(el("strong","Estimated subtotal"),el("strong",money(order.total)+" USD"));
       line(button("Clear crate",()=>set("")),nav("Share code","codes"));
     };
     const confirm=async()=>{
-      if(status==="demo"){render("checkout");return;}
+      if(status==="demo"&&order&&!order.blocked){render("delivery");return;}
       if(status!=="live"||!catalog.live||!order||order.blocked)return;
       notice="";render("pending");
       const id=ticket;
@@ -154,14 +158,29 @@
       }
       render("review");
     };
-    const checkout=()=>{
-      if(status==="demo"){
-        title("Crate packed","Practice total · "+money(order.total)+" USD");
-        body.append(el("p","This is a demo. No order was placed and no payment was taken.","fb-warning"));
-        for(const l of order.lines)line(el("strong",l.quantity+" × "+l.item.name),el("span",money(l.quantity*l.item.price)));
-        line(nav("Share code","codes"),button("Pack another",()=>set(""),"fb-add"));
-        return;
+    // Demo checkout never posts a cart. Delivery and payment are illustrative and local.
+    const deliveryFee=()=>express?8:0;
+    const demoCheckout=()=>{
+      const done=route==="receipt";
+      title(done?"Demo receipt":"Demo checkout",done?"No order was sent. Nothing will ship and you were not charged.":"Try a delivery option. No personal or payment details needed.");
+      if(done)body.append(el("b","CRATE "+order.code,"fb-code"));
+      else{
+        const choices=el("nav");
+        choices.setAttribute("aria-label","Sample shipping");
+        for(const fast of [false,true]){
+          const b=button(fast?"Express · $8":"Standard · Free",()=>{express=fast;render("delivery",true);});
+          b.setAttribute("aria-pressed",String(fast===express));choices.append(b);
+        }
+        body.append(choices);
       }
+      line(el("span","Ship to"),el("strong","Chora Harbor Guesthouse"));
+      line(el("span","Payment"),el("strong","OBL test card · 4242"));
+      for(const l of order.lines)line(el("span",l.quantity+" × "+l.item.name),el("span",money(l.quantity*l.item.price)));
+      line(el("span",express?"Express shipping":"Standard shipping"),el("span",money(deliveryFee())));
+      line(el("strong","Demo total"),el("strong",money(order.total+deliveryFee())+" USD"));
+      if(done)line(nav("Share code","codes"),button("Pack another",()=>set(""),"fb-add"));
+    };
+    const checkout=()=>{
       if(status==="live"&&quote){
         title("Shopify checkout","Shopify subtotal · "+money(quote.subtotal/100)+" USD");
         if(quote.total!==quote.subtotal||quote.total!==Math.round(order.total*100))
@@ -185,7 +204,7 @@
     const guide=()=>{
       if(route==="range"){
         title("Florida grasslands","Farmer Bill’s sources beef from Florida ranchers. When cattle move to fresh pasture, the plants in the previous field have time to grow back.");
-        body.append(link("Meet the producers",D.origin+"/pages/about-us"));
+        if(status==="live")body.append(link("Meet the producers",D.origin+"/pages/about-us"));
       }else if(route==="pump"){
         title("Wind pump",room.filled?"The trough is full. Walk left to the pasture gate.":"The cattle need water in the next pasture. Open the valve and watch the trough fill.");
         if(!room.filled)body.append(button("Fill the trough",()=>{room.pump();close();},"fb-go"));
@@ -206,10 +225,10 @@
       const item=route.startsWith("item-")&&catalog.all.find(v=>v.code===route.slice(5));
       if(notice)body.append(el("p",notice,"fb-warning"));
       if(!ready()){
-        if(status==="loading")title("Checking the shelves…","Getting prices and availability from Shopify.");
+        if(status==="loading")title("Checking the shelves…","Loading the shop.");
         else{
           title("Store temporarily unavailable","Live prices could not be verified. Your crate stays here while you explore.");
-          line(button("Try again",merchant.refresh),link("Visit Farmer Bill’s",D.origin));
+          line(button("Try again",merchant.refresh));
         }
       }else if(route==="keeper"){
         title("What sounds good?","A favorite flavor, or a bit of everything?");
@@ -219,24 +238,35 @@
         title("Inside the drying rack","Biltong comes from South Africa. Air moves around seasoned cuts of beef as they dry. A slab lets you choose the thickness. Slices come ready to serve.");
         if(catalog.items.has("J"))body.append(nav("Inspect a slab","item-J","fb-choice"));
         if(catalog.items.has("A"))body.append(nav("Try sliced biltong","item-A","fb-choice"));
-        body.append(link("Storage & handling",D.origin+"/pages/faq"));
+        if(status==="live")body.append(link("Storage & handling",D.origin+"/pages/faq"));
       }else if(route==="split"&&catalog.variety&&order?.pack===catalog.variety){
         title("Edit the variety pack","The remaining bags will be priced individually.");
         order.bags.forEach((b,i)=>line(el("strong",b.name),button("Remove",()=>remove(i))));
       }else if(route==="codes")codes();
       else if(route==="review")review();
       else if(route==="pending")title("Checking your crate…","Confirming quantities and current prices with Shopify.");
-      else if(route==="checkout"&&order&&(status==="demo"||status==="live"&&quote))checkout();
+      else if((route==="delivery"||route==="receipt")&&status==="demo"&&order&&!order.blocked)demoCheckout();
+      else if(route==="checkout"&&order&&status==="live"&&quote)checkout();
       else if(item)product(item);
       else{route="pack";shop();}
       const row=el("div",null,"fb-line");
       if(!ready()){room.pack(order,null,0);return;}
+      if(route==="delivery"||route==="receipt"){
+        if(route==="delivery"){
+          row.append(nav("Edit crate","review"),button("Place demo order · "+money(order.total+deliveryFee()),()=>{cue("stamp");render("receipt");},"fb-add"));
+          foot.append(row);
+        }
+        foot.append(el("small","Demo only · No payment or delivery"));
+        room.pack(order,null,0,true);root.scrollTop=scroll;
+        if(root.open)body.focus({preventScroll:true});
+        return;
+      }
       const total=route==="checkout"&&quote?quote.total/100:order?.total;
       row.append(el("strong",order?(order.pack?"Box":order.bags.length+" / 4")+" · "+money(total)+" USD":"Empty crate"));
       if(route!=="pending"){
         if(route!=="pack")row.append(nav("Pack","pack"));
         if(route==="review"&&order){
-          const go=button(order.blocked?"Sold out":status==="demo"?"Finish demo":"Check with Shopify",confirm,"fb-add");
+          const go=button(order.blocked?"Sold out":status==="demo"?"Demo checkout":"Check with Shopify",confirm,"fb-add");
           go.disabled=order.blocked;row.append(go);
         }else if(order)row.append(nav("Review","review","fb-add"));
       }

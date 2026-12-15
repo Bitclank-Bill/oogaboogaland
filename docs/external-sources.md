@@ -36,4 +36,4 @@ Plain links (citations, shop and project pages) open only when a visitor follows
 
 ## Farmer Bill’s Provisions
 
-The staging demo uses local sample data. Live activation requires maintainer approval. The browser calls the same-origin merchant API. The Worker queries the configured merchant’s myshopify.com Storefront endpoint, forwarding buyer IP, and proxies approved Shopify product photos. Product links and checkout open the merchant site only on a visitor action. See the [merchant guide](merchant-platform.md).
+The demo uses local sample data and keeps checkout inside OBL. Live activation requires maintainer approval. The browser calls the same-origin merchant API. In live mode the Worker queries the configured merchant’s myshopify.com Storefront endpoint, forwarding buyer IP, and proxies approved Shopify product photos. Product links and checkout open the merchant site only on a visitor action. See the [merchant guide](merchant-platform.md).

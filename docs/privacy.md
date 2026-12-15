@@ -10,4 +10,4 @@ No analytics, no personal data in the page, and no external requests beyond the 
 
 ## Farmer Bill’s Provisions
 
-In connected mode the Worker sends Shopify the buyer IP for Storefront requests, including catalog refreshes and cart creation, and sends variant IDs and quantities for a cart. The merchant API does not forward OBL identities, game activity or browser cookies. OBL does not store orders or checkout links in D1. The staging demo makes no Shopify API calls.
+In connected mode the Worker sends Shopify the buyer IP for Storefront requests, including catalog refreshes and cart creation, and sends variant IDs and quantities for a cart. The merchant API does not forward OBL identities, game activity or browser cookies. OBL does not store orders or checkout links in D1. Demo mode makes no Shopify calls and collects no customer, address or payment information. The fictional delivery selection and receipt stay in memory.

@@ -64985,6 +64985,28 @@ const WALLETS_SPOT=`(()=>{const D=__ooga.dsb,I=D.interiors,p=D.avatar.root.posit
     if(I.active?I.walkable(x,z,x,z,0,1,{bodyRadius:.7}):D.land.clearAt(x,z,.7))return {x,y,z};}
   return null;})()`;
 const walletsUntil=(b,cond)=>b.evaluate(`(()=>{for(let i=0;i<40&&!(${cond});i++)for(let k=0;k<2;k++)BL.scenes.dsb.update(1/20,k/20);return !!(${cond});})()`);
+scene("dsb",{label:"farmer demo",query:"&shop=farmer-bills&weather=clear&time=1200",opts:{w:390,h:844,mobile:true},steps:[{name:"dsb farmer demo",why:"playthrough: a guest packs a crate and gets a local receipt without customer details, merchant links or a cart request",run:async b=>{
+  if(!await untilPage(b,'B.dsb.interiors.active?.room.id==="farmer-bills"&&!B.dsb.interiors.transitioning'))throw Error("Packing table did not open");
+  const result=await b.evaluate(`(()=>{
+    const menu=__ooga.dsb.farmerMenu,send=window.fetch;
+    let requests=0,local=true;
+    window.fetch=(...args)=>{requests++;return send(...args);};
+    try{
+      menu.open();
+      const panel=document.getElementById("farmer-panel"),read=()=>panel.innerText;
+      const tap=selector=>{panel.querySelector(selector).click();local&&=!panel.querySelector("a,input,textarea,form");};
+      tap(".fb-tone0 + button");tap("footer .fb-add");tap("footer .fb-add");
+      const standard=read().includes("Demo checkout")&&read().includes("$18 USD");
+      tap("nav button:last-child");
+      const express=read().includes("$26 USD");
+      tap("footer .fb-add");
+      const receipt=read().includes("Demo receipt")&&read().includes("$26 USD")&&read().includes("not charged");
+      tap("section .fb-add");
+      return {standard,express,receipt,local,requests,empty:!menu.code};
+    }finally{window.fetch=send;menu.close();}
+  })()`);
+  record("Farmer Bill’s: local demo updates shipping, confirms a simulated order and resets the crate",result.standard&&result.express&&result.receipt&&result.local&&!result.requests&&result.empty,JSON.stringify(result));
+}}]});
 scene("dsb",{label:"wallets",query:"&view=wallets-door&weather=clear&time=1200",opts:{w:640,h:400},steps:[{name:"dsb wallets",why:"playthrough: VAC 2's real door enters Free Hardware Wallets, Space at the machine offers all six wallets by picture and name alone, Take hands one over with its countdown line and the keys, a floor click sets it down exactly there, Y throws the next; out in the Chora a carried device stays in hand, a ground click sets it down, devices together go off as one bigger blast and one left in the store goes off unseen; carried into the Studio's and Maxis's seats it rests on the lap and its blast leaves the Ooga seated",run:async b=>{
   await walletsStep(b);await b.key(" ");await walletsStep(b);
   const entry=await b.evaluate('(()=>{const D=__ooga.dsb,V=D.vacancies.resolve(2);return {id:D.interiors.active?.room.id,text:V.text,status:V.address.status,exterior:D.exterior.visible};})()');

@@ -11,7 +11,7 @@ Farmer Bill’s Provisions is the first Shopify merchant. The browser uses the s
 
 ## Demonstrate the store
 
-Open [the entrance](/dsb-farmer-bills?view=farmer-door) or [the packing table](/dsb-farmer-bills) on staging. Both Worker configurations default to `MERCHANT_PREVIEW=1`. It returns demo mode for the catalog and blocks cart and photo requests even if credentials have been entered. No merchant credentials are needed for the demo. See the [walkthrough](dsb-farmer-bills.md).
+Open [the entrance](/dsb-farmer-bills?view=farmer-door) or [the packing table](/dsb-farmer-bills) on production or staging. Select **Review**, then **Demo checkout**. Pick a shipping speed and select **Place demo order**. The sample destination and test card require no input. The receipt stays in the page. Both Worker configurations default to `MERCHANT_PREVIEW=1`. It returns demo mode for the catalog and blocks cart and photo requests even if credentials have been entered. No merchant credentials are needed for the demo. See the [walkthrough](dsb-farmer-bills.md).
 
 ## Activate staging first
 
