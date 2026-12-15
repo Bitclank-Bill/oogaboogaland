@@ -1184,7 +1184,8 @@
         if (phase === 2) bridges++;
       }
       release = phase;
-      const both = smooth(Math.min(F[SHUFT] / SH_GATHER, (SH_TIME - F[SHUFT]) / SH_HOME));
+      const u = Math.min(1, F[SHUFT] / SH_GATHER, (SH_TIME - F[SHUFT]) / SH_HOME);
+      const both = u * u * (3 - 2 * u);
       const L = 0, R = 3, l = halfA.visible ? halfA : deck, r = halfB.visible ? halfB : deck;
       want[L] = l.position.x + GRIP_X + (SHUF_HW + .084 - GRIP_X) * both;
       want[L + 1] = l.position.y - PALM_DOWN;
@@ -1195,19 +1196,20 @@
       // Swing the palms behind and over the packets. Keep the wrists outside the
       // falling cards as the fingertips turn underneath for the bridge.
       const cut = F[SHUFT] - CUT_START;
-      const rightOver = cut < 0 ? over : 1 - smooth((cut - SH_CUT) / .21);
+      const turn = Math.min(1, Math.max(0, (cut - SH_CUT) / .21));
+      const rightOver = cut < 0 ? over : 1 - turn * turn * (3 - 2 * turn);
       if (over || rightOver) {
         // Each hand follows its own packet once the bridge is closed.
         if (cut >= 0) span = SHUF_HW;
         const tilt = palmTilt(thumbLift, hook), x = palmX(span, tilt), y = palmY(tilt);
         const centre = (l.position.x + r.position.x) / 2;
-        const pinchDown = cut > 0 ? .016 * bump(cut / SH_CUT) : 0;
+        const pinchDown = cut > 0 && cut < SH_CUT ? .016 * Math.sin(Math.PI * cut / SH_CUT) : 0;
         want[L] += ((cut >= 0 ? l.position.x : centre) + x - want[L]) * over;
         want[R] += ((cut >= 0 ? r.position.x : centre) - x - want[R]) * rightOver;
         want[L + 1] += (y + PALM_DOWN - pinchDown) * over;
         want[R + 1] += (y + PALM_DOWN - pinchDown) * rightOver;
-        want[L + 2] += .009 * over - .16 * bump(over);
-        want[R + 2] += .009 * rightOver - .16 * bump(rightOver);
+        want[L + 2] += .009 * over - .16 * Math.sin(Math.PI * over);
+        want[R + 2] += .009 * rightOver - .16 * Math.sin(Math.PI * rightOver);
       }
       packetPose[OVER] = over; packetPose[HOOK] = hook; packetPose[WIDTH] = span;
       packetPose[LIFT_EDGE] = thumbLift; packetPose[BOTH] = both; packetPose[RIGHT_OVER] = rightOver;
@@ -1238,12 +1240,14 @@
       washPose[PICKUP] = lift;
       washPose[PRESSURE] = weight * (1 - lift);
       washPose[BEND] = (.36 + .25 * (1 - pull)) * smooth((t + WIND_UP) / .2) * (1 - lift);
+      const palm = smooth((t - MUCK_SPREAD) / .16) * (1 - square);
+      const swing = .24 * Math.sin(Math.PI * square);
       for (let o = 0; o <= 3; o += 3) {
         const side = o ? -1 : 1, q = (t < MUCK_SPREAD ? 0 : washTick) * 6 + o;
         const x = MUCK_AT.x + (DECK.x - MUCK_AT.x) * carry + side * (.41 * (1 - pull) + .178 * square)
           + (strokes[q] - MUCK_AT.x) * (pull - square);
         const z = RECEIVE_Z + (strokes[q + 1] - RECEIVE_Z) * pull + (DECK.z - MUCK_AT.z) * carry;
-        const yaw = strokes[q + 2] * (1 - square) - side * .24 * bump(square);
+        const yaw = strokes[q + 2] * (1 - square) - side * swing;
         // Each hand rests on the highest card under its own fingers.
         let y = FELT_Y + LIFT * F[RISE];
         for (let i = 0; i < muckN; i++) {
@@ -1256,14 +1260,13 @@
         if (muckDone) y += (POOL - 1) * PER;
         // Place the heel over the cards during the wash, keeping the
         // fingertips forward for the first reach and the final pickup.
-        const palm = smooth((t - MUCK_SPREAD) / .16) * (1 - square);
         contactPoint[0] = x - .135 * Math.sin(yaw); contactPoint[1] = y;
         contactPoint[2] = z + .085 * palm; contactPoint[3] = weight;
         press(o);
         if (muckDone) {
           const home = side > 0 ? GRIP : REST_R, u = side > 0 ? lift : smooth((lift - .35) / .65);
           want[o] += (home.x - want[o]) * u;
-          want[o + 1] += (home.y - want[o + 1]) * u + .05 * bump(u);
+          want[o + 1] += (home.y - want[o + 1]) * u + .05 * Math.sin(Math.PI * u);
           want[o + 2] += (home.z - want[o + 2]) * u;
         }
         washPose[o ? RIGHT_SWEEP : LEFT_SWEEP] = yaw;
@@ -1425,10 +1428,7 @@
           }
         } else if (kind === SPREAD || kind === GATHER) action = ACTION.follow;
         else if (kind === HOLD) {
-          // The deck on its way down onto the pile, posed here (a frame here calls nothing that hands a fraction over).
-          const d = F[DOWN], k = d * d * (3 - 2 * d), up = d > 0 && d < 1 ? 0.05 * Math.sin(Math.PI * d) : 0;
-          deck.position.x = DECK.x + (F[DOWN_X] - DECK.x) * k; deck.position.y = DECK.y + (F[DOWN_Y] - DECK.y) * k + up; deck.position.z = DECK.z + (F[DOWN_Z] - DECK.z) * k;
-          deck.rotation.y = DECK_YAW + (F[DOWN_W] - DECK_YAW) * k;
+          showDeck();
           // Keep the packet in the left palm until its edge settles on the pile.
           const a = Math.min(1, Math.max(0, (F[EVT] - DECK_DOWN) / .32));
           const release = releaseDeck, away = a * a * (3 - 2 * a);
