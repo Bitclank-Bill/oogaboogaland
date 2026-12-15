@@ -5,6 +5,8 @@
 //   `parts.torch`            a list of flame nodes, each built with its foot at its own origin at scale 1 (hung on the
 //                            club or anywhere else on the body): each burns, swaying and stretching on its own clock, and
 //                            the first throws sparks while it is drawn (never from a torch put away with its club).
+//   `parts.sigil`            a node laid flat on the ground under it (a rune circle) turns slowly, and
+//   `parts.sigilVeil`        the curtains of light standing on it (a node with `smokeOpacity`) breathe.
 // The orbs and sparks are the scene's pooled particles (fx.js), so a full pool drops them; under reduced motion nothing rises and
 // the flames hold still. Nothing is sent: every page moves its own copy. Allocates one small record a body, once.
 (() => {
@@ -14,6 +16,9 @@
   // Orbs a second, the ring they rise from (shares of the body's height), how far up each gets before it fades (a share of the
   // hip's height: to the waist and a little over), their drift (m/s) and life (s). Each rises at a steady pace, with no gravity.
   const DUST = { rate: 16, ring: [0.16, 0.6], reach: [0.95, 1.4], drift: 0.05, life: [1.6, 2.6] };
+  // A ground circle turns at this rate (rad/s, Valhodl's rune circle's) and its curtains of light breathe between
+  // these opacities.
+  const SIGIL = { turn: 0.24, veil: [0.28, 0.55] };
   const SPARK = { every: 0.16, up: [0.5, 1.1], drift: 0.22, life: [0.5, 1.1] };
   const bits = (list) => list.map(([color, w]) => BL.models.particleGeometry(color, w, 1));
   // Small round orbs in red, white and orange. Like the motes they replaced, they cast no shadow.
@@ -33,8 +38,8 @@
     return false;
   };
   const update = (cave, fx, dt, elapsed, lively) => {
-    const torch = cave.parts.torch, dusty = cave.traits.pixieDust === true;
-    if (!torch && !dusty) return;
+    const torch = cave.parts.torch, dusty = cave.traits.pixieDust === true, sigil = cave.parts.sigil;
+    if (!torch && !dusty && !sigil) return;
     const state = cave.aura || (cave.aura = { dust: 0, spark: 0 }), shown = lively && cave.root.visible !== false && !CALM.matches && dt > 0;
     if (torch && !CALM.matches) for (let i = 0; i < torch.length; i++) {
       const node = torch[i], t = elapsed + i * 1.7;
@@ -43,6 +48,11 @@
       node.rotation.z = 0.1 * Math.sin(t * 6.9) + 0.05 * Math.sin(t * 15.7);
       node.rotation.x = 0.08 * Math.sin(t * 5.3 + 2);
       node.glow = 0.85 + 0.2 * Math.sin(t * 13.1) + 0.1 * Math.sin(t * 29.3);
+    }
+    if (sigil && !CALM.matches) {
+      sigil.rotation.y = (elapsed * SIGIL.turn) % (Math.PI * 2);
+      const veil = cave.parts.sigilVeil;
+      if (veil) veil.smokeOpacity = SIGIL.veil[0] + (SIGIL.veil[1] - SIGIL.veil[0]) * (0.5 + 0.5 * Math.sin(elapsed * 1.7));
     }
     if (!shown || !fx) return;
     const h = cave.traits.height;
@@ -60,5 +70,5 @@
       fx.spawnParticle(pick(DUST_BITS), AT[0], AT[1], AT[2], (Math.random() - 0.5) * DUST.drift, hip * between(DUST.reach) / life, (Math.random() - 0.5) * DUST.drift, life, 0, 0, -1e3);
     }
   };
-  BL.characterAura = { update, DUST, SPARK };
+  BL.characterAura = { update, DUST, SPARK, SIGIL };
 })();
