@@ -43374,56 +43374,33 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
   const underside=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,h=d.poker.room.hall,b=d.poker.terrace.root.children.find(n=>n.quantum);
     const {packets,bed}=b.ceiling,axis=b.quantum.rotor.position;
-    // Measure the laid channel in gallery space, including the midpoint
-    // of each inner facet where a chord comes closest to the gold rim.
+    // The ceiling hangs the hall's own channel, code and lake, turned half over about
+    // the refrigerator's axis, so the two levels cannot drift apart.
     BL.scene.updateWorld(bed);
-    const gap=[Infinity,Infinity],span=[0,0],tiles=[],rim=BL.pokerQuantum.rimRadius;
-    const {RISE,LIP}=BL.pokerCeiling,roof=-1.8+RISE;let recessed=true;
-    for(const node of bed.children){
-      const m=node.world,v=node.geometry.verts;
-      const x=i=>m[0]*v[i]+m[4]*v[i+1]+m[8]*v[i+2]+m[12]-axis.x;
-      const z=i=>m[2]*v[i]+m[6]*v[i+1]+m[10]*v[i+2]+m[14]-axis.z;
-      const y=i=>m[1]*v[i]+m[5]*v[i+1]+m[9]*v[i+2]+m[13];
-      // Every row starts with the two edges of the bed and ends at the two lips.
-      let lo=Infinity,hi=-Infinity,row=3;
-      while(v[row+1]===v[1])row+=3;
-      for(let i=0;i<v.length;i+=row){
-        recessed=recessed && Math.abs(y(i)-roof)<.001 && Math.abs(y(i+3)-roof)<.001 &&
-          Math.abs(y(i+row-3)+1.8+LIP)<.001 && Math.abs(x(i+row-3)-x(i+3))<.001 && Math.abs(x(i+row-6)-x(i))<.001;
-        lo=Math.min(lo,z(i),z(i+3));hi=Math.max(hi,z(i),z(i+3));
-        // The two inner edges coincide on the straight. Read the outer vertex.
-        const side=x(i+3)<0?0:1;
-        if(z(i)>8 && z(i)<20)span[side]=Math.max(span[side],Math.abs(x(i+3)));
-        gap[side]=Math.min(gap[side],Math.hypot(x(i),z(i))-rim);
-        if(i && x(i)*x(i-row)>0)
-          gap[side]=Math.min(gap[side],Math.hypot(x(i)+x(i-row),z(i)+z(i-row))*.5-rim);
-      }
-      const rain=node.geometry.imageSurface?.rain;
-      tiles.push({lo,hi,live:rain && !rain.washScale && rain.shifts===h.channel.surface.rain.shifts});
-    }
-    tiles.sort((a,b)=>a.lo-b.lo);
-    const rear=tiles[0].lo,front=tiles[tiles.length-1].hi;
-    const continuous=tiles.every((t,i)=>t.live && t.hi>t.lo && (!i || Math.abs(t.lo-tiles[i-1].hi)<.001));
-    const aligned=()=>bed.position.x===axis.x && bed.position.z===axis.z &&
-      packets.length===h.channel.packets.length && packets.length>0 && packets.every((n,i)=>{
-        const packet=h.channel.packets[i],p=packet.n,x=n.position.x-axis.x,z=p.position.z;
-        const width=span[x<0?0:1],dock=p.position.x,wide=dock*width/BL.pokerFloor.gallery.CHANNEL_HALF;
-        // Preserve the hall lane fraction across the wider run. Only the
-        // approach to the queue can lie between the wide and dock lanes.
-        const straight=z<=-24?Math.abs(x-dock)<.001:z>=-19?Math.abs(x-wide)<.001:
-          (x-dock)*(x-wide)<=.0001;
-        const follows=Math.abs(z)<BL.pokerFloor.gallery.FORK?
-          x*packet.lane>0 && Math.hypot(x,z)-n.scale.x*.71>rim:
-          straight && n.rotation.y===p.rotation.y;
-        // Both galleries see the same packet at the same fraction of each
-        // run. The split and packed cube keep their original dimensions.
-        const Z=n.position.z-axis.z,edge=n.scale.x*.71,fork=BL.pokerFloor.gallery.FORK;
-        const timing=z>fork?Math.abs((Z-fork)/(front-.34-fork)-(z-fork)/(h.channel.birth-fork))<.0001:
-          z<=-24?Math.abs((Z-rear)-(z+26)-3.3)<.001:
-          z< -fork?Math.abs((Z+fork)/(rear+5.3+fork)-(z+fork)/(-24+fork))<.0001:Z===z;
-        return n.visible===p.visible && (!p.visible || n.geometry===p.geometry && follows && timing &&
-          Z-edge>=rear && Z+edge<=front && n.scale.x===p.scale.x && n.scale.y===p.scale.y &&
-          n.position.y+n.scale.y*.5<roof+.001 && n.position.y-n.scale.y*.5> -1.8-LIP);
+    const {LIP,REAR}=BL.pokerCeiling,{spans,PANE_Y}=BL.pokerFloor.gallery,near=BL.pokerFloor.LOCK_WELL.near,c=h.channel;
+    const hung=g=>bed.children.some(n=>n.geometry===g && n.position.y===0);
+    const tiles=c.lining.filter(t=>t.start>=near);
+    const inverted=bed.rotation.z===Math.PI && Math.abs(bed.position.y-PANE_Y+1.8+LIP)<1e-9 &&
+      [c.frame,c.pane,c.cover].every(hung) && tiles.length>=13 && tiles.every(t=>
+        bed.children.some(n=>n.geometry===t.skin && n.position.z===t.start)) &&
+      bed.children.some(n=>n.geometry.imageSurface?.rain && n.position.z===REAR && REAR===near-4);
+    // A chord between two sections comes closest to the mount's gold rim at its middle.
+    const gap=Math.min(...spans.filter(s=>s.ia && s.ib).flatMap(s=>[Math.hypot(s.ia,s.za),Math.hypot(s.ib,s.zb),
+      Math.hypot(s.ia+s.ib,s.za+s.zb)/2]))-BL.pokerQuantum.rimRadius;
+    const lake=()=>{
+      const here=b.ceiling.ripples(),there=c.waves;
+      const node=bed.children.find(n=>n.geometry.lakeWaves===here);
+      if(!node || node.geometry.faces!==c.pool.faces || here.surface[0]!==axis.x || here.surface[1]!==there.surface[1] || here.count!==there.count)return false;
+      for(let i=0;i<here.count*4;i++)if(Math.abs(here.data[i]-(i%4?there.data[i]:axis.x-there.data[i]))>1e-4)return false;
+      return true;
+    };
+    const aligned=()=>bed.position.x===axis.x && bed.position.z===axis.z && lake() &&
+      packets.length===c.packets.length && packets.length>0 && packets.every((n,i)=>{
+        const p=c.packets[i].n,z=p.position.z,slide=n.position.z-z;
+        return n.visible===p.visible && (!p.visible || n.geometry===p.geometry && n.rotation.y===p.rotation.y &&
+          ["x","y","z"].every(k=>n.scale[k]===p.scale[k]) && n.position.x===p.position.x && n.position.y===p.position.y &&
+          // Only the queue by the lock slides, to leave the last cube room to settle.
+          (z>=-BL.pokerFloor.gallery.FORK?slide===0:slide<=0 && slide>=-.7001) && n.position.z-n.scale.z*.71>=REAR);
       });
     const yaws=[];
     for(const y of [-14.4,-27.6]){
@@ -43439,15 +43416,14 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     const art=[publicArt,suiteArt].every(nodes=>nodes.length===8 && new Set(nodes.map(n=>n.geometry)).size===4);
     const ice=b.children.filter(n=>n.geometry?.frostSkin);
     const fixtures=ice.filter(n=>n.geometry===b.lattice.lenses).length;
-    return {yaws,art,fixtures,gap,span,rear,front,continuous,recessed,ice:ice.length,shared:ice.every(n=>n.geometry.imageSurface.canvas===ice[0].geometry.imageSurface.canvas)};
+    const calm=lake();c.waves.count=2;c.waves.data.set([0,30,.5,.1,0,29.9,.2,.05]);b.ceiling.update(c,0,true,true);const rippling=lake() && b.ceiling.ripples().count===2;c.waves.count=0;
+    return {yaws,art,fixtures,gap,inverted,calm,rippling,ice:ice.length,shared:ice.every(n=>n.geometry.imageSurface.canvas===ice[0].geometry.imageSurface.canvas)};
   })()`);
   record("Ember Den: neither gallery window shows the underside of the promenade",
     underside.yaws.every(row=>row[3]===false),JSON.stringify(underside.yaws));
   record("Ember Den: ceiling packets centre on the frozen rotary joint and both decks hold the bull angle under reduced motion",
     underside.yaws.every(([rotor,bull,packets])=>rotor===bull && rotor===underside.yaws[0][0] && packets) && underside.art &&
-      underside.continuous && underside.recessed && Math.abs(underside.rear+33.32)<.001 && Math.abs(underside.front-45.32)<.001 &&
-      underside.span.every(w=>Math.abs(w-2.86)<.001) &&
-      underside.gap.every(d=>d>.79 && d<.81) && Math.abs(underside.gap[0]-underside.gap[1])<.001 &&
+      underside.inverted && underside.calm && underside.rippling && underside.gap>.15 &&
       underside.fixtures===10 && underside.ice-underside.fixtures>=3 && underside.shared,JSON.stringify(underside));
   const experiment=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,root=d.poker.terrace.root.children.find(n=>n.quantum),panel=document.getElementById("den-quantum");

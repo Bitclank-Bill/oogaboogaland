@@ -96,7 +96,7 @@
   const codeFace = (g,points,start=0,k=1) => M.face(g,points.map(([x,y,z])=>
     M.pushVert(g,(x+y)*DIAGONAL,z-start,(x-y)*DIAGONAL)),[210,199,183].map(c=>c*k),{emissive:.85*k});
   // The light falls off from the lip to the foot of each wall, in bands from the bed
-  // up, and over the edge of the bed. The gallery's ceiling channel shares it.
+  // up, and over the edge of the bed.
   const CODE_WALL=Object.freeze([.34,.46,.64,.86]), CODE_FOOT=.7, CODE_EDGE=.12;
   const codeRotation = () => {
     const half=Math.PI/8;
@@ -104,11 +104,14 @@
       Math.sin(half)*DIAGONAL,Math.cos(half)*DIAGONAL]);
   };
   // Project a vertical return onto the same texture columns as the bed at the crease.
-  const foldCode=(g,lite,left,right,bed,lo,hi)=>{
-    const cols=lite?Math.ceil((right-left)/.48):1, rows=lite?Math.ceil((hi-lo)/.48):1;
+  const foldCode=(g,lite,left,right,bed,lo,hi,shade=null)=>{
+    const cols=lite?Math.ceil((right-left)/.48):1, rows=lite?Math.ceil((hi-lo)/.48):shade?CODE_WALL.length:1;
     const vertex=(i,j)=>M.pushVert(g,(left+(right-left)*i/cols+bed)*DIAGONAL,lo+(hi-lo)*j/rows,0);
-    for(let j=0;j<rows;j++)for(let i=0;i<cols;i++)
-      M.face(g,[vertex(i,j),vertex(i,j+1),vertex(i+1,j+1),vertex(i+1,j)],[210,199,183],{emissive:.85});
+    for(let j=0;j<rows;j++){
+      const k=shade && !lite?shade(lo+(hi-lo)*(j+.5)/rows):1, color=[210,199,183].map(c=>c*k);
+      for(let i=0;i<cols;i++)
+        M.face(g,[vertex(i,j),vertex(i,j+1),vertex(i+1,j+1),vertex(i+1,j)],color,{emissive:.85*k});
+    }
   };
   const channelLining = (lite,sections) => {
     const tiles=new Map(), panels=[];
@@ -663,14 +666,15 @@
   };
   // Fold up at the casino and down at the island. Split at a loop boundary so the
   // texture never clamps to a single row, even on the short return at the landing.
-  const bridgeEnd=(parent,lite,surface,x,y,z,row,side,bias,left,right)=>{
+  const bridgeEnd=(parent,lite,surface,x,y,z,row,side,bias,left,right,filterRows=true)=>{
     const height=PANE_Y-CODE_BED;
     for(let h=0;h<height-1e-6;){
       const start=side>0?row%CODE_LENGTH:row%CODE_LENGTH||CODE_LENGTH;
       const span=Math.min(height-h,side>0?CODE_LENGTH-start:start);
       const end=start+side*span,g=M.geometry();
-      foldCode(g,lite,left,right,CODE_BED,Math.min(start,end),Math.max(start,end));
-      g.castShadow=false;g.imageSurface=surface;g.filterRows=true;
+      foldCode(g,lite,left,right,CODE_BED,Math.min(start,end),Math.max(start,end),
+        v=>CODE_WALL[Math.floor((h+Math.abs(v-start))/height*CODE_WALL.length)]);
+      g.castShadow=false;g.imageSurface=surface;g.filterRows=filterRows;
       const n=child(parent,g,x-CODE_BED,y+CODE_BED+h-side*start,z);
       n.sightHidden=true;n.scale.x=1/DIAGONAL;n.depthBias=bias;n.glow=1;
       if(side<0)n.rotation.x=Math.PI;
@@ -737,7 +741,7 @@
         skin={...mesh,imageSurface:surface};
       }
       const n=child(root,skin,endWall?-foldY:0,endWall?foldY:0,start);
-      if(!endWall)lining.push({start,surface:skin.imageSurface});
+      if(!endWall)lining.push({start,skin});
       if(endWall)n.scale.x=1/DIAGONAL;
       else n.quaternion=codeRotation();
     }
@@ -769,11 +773,12 @@
     const count=CAPACITY+(lite?16:40);
     const pedestal=child(root,g.base), compass=child(pedestal,g.compass);
     child(root,g.channel.frame); child(root,g.channel.pane);
-    const channel={...lineChannel(root,g.channel.lining,lite),block:g.block,packets,travel:0,birth:BIRTH};
-    const waves={data:new Float32Array(BL.poolWater.WAVE_CAP*4),count:0,
+        const waves={data:new Float32Array(BL.poolWater.WAVE_CAP*4),count:0,
       surface:new Float32Array([POOL.x,POOL.z,POOL.ro-EDGE,0]),suction:new Float32Array(4),
       basin:new Float32Array([.20,.075,HEADROOM])};
-    child(root,{...g.pool,lakeWaves:waves,lakeClear:new Float32Array([0,LANE_SPLIT-.22,1.03,.22])},POOL.x,0,POOL.z);
+    const channel={...lineChannel(root,g.channel.lining,lite),block:g.block,packets,travel:0,
+      frame:g.channel.frame,pane:g.channel.pane,pool:g.pool,cover:g.cover,waves,clear:[LANE_SPLIT-.22,1.03,.22]};
+    child(root,{...g.pool,lakeWaves:waves,lakeClear:new Float32Array([0,...channel.clear])},POOL.x,0,POOL.z);
     child(root,g.cover,POOL.x,0,POOL.z);
     const wave=(x,z,r,amplitude)=>{
       if(waves.count===BL.poolWater.WAVE_CAP)return;
@@ -971,5 +976,5 @@
     const dispose = () => { mechanism.dispose(); while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
     return { root, channel, clock, pedestal, compass, vaultDoor, mechanism, iceChain, halving, aquarium, observe, blockRibbon, update, dispose };
   };
-  BL.pokerHall = Object.freeze({ CODE_LENGTH, CODE_WALL, CODE_FOOT, CODE_EDGE, codeRotation, bridgeChannel, bridgeEnd, build, floatingQuote, hangMoon, lunarSurface });
+  BL.pokerHall = Object.freeze({ CODE_LENGTH, codeRotation, bridgeChannel, bridgeEnd, build, floatingQuote, hangMoon, lunarSurface });
 })();

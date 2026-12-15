@@ -279,14 +279,12 @@
     slab(west,cx-10,-14,14,8,12);slab(cx+10,east,-14,14,8,12);
     // A pressure window fills the entire lower atrium. Collision stays flat.
     box(cx-10,cx+10,lower-.08,lower-.014,-14,14,"#207799",windows);
-    // The slab opens for the transaction channel, which stops short of the window
-    // arches and their columns at either end. A thin lid over the channel's bed
-    // keeps the sun out of the cut.
-    const shelf=.68;
-    const soffitIce=BL.pokerCeiling.underside(west-cx,east-cx,rear,front,shelf,lite);
+    // The slab opens for the transaction channel and the lake at its head. A thin
+    // lid over both beds keeps the sun out of the cut.
+    const soffitIce=BL.pokerCeiling.underside(west-cx,east-cx,rear,front,lite);
     const roofIce=add(mesh(BL.pokerIce.frosted(BL.pokerIce.material(lite?soffitIce:M.merge(soffitIce,
       M.box({w:east-west,h:.012,d:front-rear,color:glacier,emissive:.29,
-        offset:{x:0,y:BL.pokerCeiling.RISE+.014,z:(rear+front)/2}})),lite))),cx,top);
+        offset:{x:0,y:BL.pokerCeiling.LID,z:(rear+front)/2}})),lite))),cx,top);
     // Keep the backing behind the projected channel and glacier at grazing angles.
     if(lite)roofIce.depthBias=3;
     yield* BL.buildTasks.pause(slice);
@@ -361,7 +359,8 @@
     add(dial,cx,lower+.012);
     const header=.18,frames=[];
     const post=(x0,x1,y0,y1,z0,z1)=>box(x0,x1,y0,y1,z0,z1,glacier,frames);
-    root.ceiling=yield* BL.pokerCeiling.buildSteps(add,lite,slice,cx,top,rear+shelf,front-shelf);
+    // Keep the glacier off the window arches and their columns.
+    root.ceiling=yield* BL.pokerCeiling.buildSteps(add,lite,slice,cx,top,rear+.68,front-.68);
     const liftSign=mesh(M.merge(...[-1,1].flatMap(k=>[
       beam([k*.25,-.27,0],[k*.25,.27,0],.05,honey,.9),
       beam([k*.08,k*.09,0],[k*.25,k*.27,0],.05,honey,.9),
