@@ -4497,7 +4497,7 @@ const LANES = Number(process.env.LANES) || (availableParallelism() >= 12 ? 3 : 2
 const CARNIVAL = ["skee", "hoops", "shy", "claw", "hockey", "billiards", "darts", "pinball", "ride"], RETRO = ["invaders", "snake", "pong", "stampede", "flap", "breaker", "dash", "stacker"];
 const DEFER_SCENES = [
   [/^poker|^lounge-track/, ["poker"]], [/^dsb$/, ["dsb"]], [/^raid-scene$/, ["raid"]], [/^timechain|^lecture-|^party-radio$/, ["timechain"]],
-  [/^hangar-scene$/, ["hangar"]], [/^keep-scene$/, ["keep", "keephalls", "bifrost"]], [/^cloud-hopper$/, ["arcade", "hub"]], [/^halloween/, ["arcade"]],
+  [/^hangar-scene$/, ["hangar"]], [/^keep-scene$/, ["keep", "keephalls", "bifrost"]], [/^bifrost-scene$/, ["bifrost", "hub"]], [/^cloud-hopper$/, ["arcade", "hub"]], [/^halloween/, ["arcade"]],
   [/^cleanroom-scene$/, ["cleanroom"]], [/^arcade$/, ["arcade", ...CARNIVAL, ...RETRO]], [/^arcade-scene$/, ["arcade"]], [/^carnival-scene$/, [...CARNIVAL, ...RETRO]],
   [/^factory-scene$/, ["factory", "hangar"]], [/^race/, ["race"]], [/^orbit/, ["orbit"]], [/^mine/, ["mine"]], [/^drop/, ["drop"]], [/^block-(scene|viewer)$/, ["block"]],
   [/^terrain-cache$|^hq-den$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]]
@@ -23133,16 +23133,20 @@ const hubHostedDen = { name: "hub hosted den", label: "den", refuse: "/js/hq-den
 // file, served here behind a switch (`refused`, path prefixes) that answers 503, as a deploy mid-flight can, and the page's
 // own script, jumbotron snapshot and stylesheet follow (`--page-assets`). The source and portable pages keep every group
 // inline, so only this page can show what a scene reads before its code arrives.
-const hostedSite = async () => {
-  const html = readFileSync(join(root, "oogaboogaland.html"), "utf8"), out = mkdtempSync(join(tmpdir(), "ooga-hosted-"));
+const buildHostedPage = (out) => {
+  const html = readFileSync(join(root, "oogaboogaland.html"), "utf8");
   const deferred = new Map();
   for (const [, src, group] of readFileSync(join(root, "src/index.html"), "utf8").matchAll(/<script src="([^"]+)" data-defer="([a-z-]+)"><\/script>/g)) deferred.set(group, [...(deferred.get(group) || []), src]);
   // A module's block in the built page runs from its marker to the next module's.
   // A hosted-only group (the lounge's recordings) is not in the page at all: its bundle comes from the source, as
   // scripts/site.mjs builds it.
   const block = (src) => { const start = html.indexOf(`// ---- ${src} ----\n`); return start < 0 ? `// ---- ${src} ----\n${readFileSync(join(root, "src", src), "utf8").trim()}` : html.slice(start, html.indexOf("\n\n// ---- ", start + 1)); };
+  return externalizePage(externalizeModules(html, out, deferred, block), out, block, ["js/jumbotron-data.js"]);
+};
+// Share only the read-only build. Each test owns its origin, failures and request history.
+const hostedSite = async ({ page, out }) => {
   // `gone` answers 404, as a chunk a later deploy replaced does.
-  const page = externalizePage(externalizeModules(html, out, deferred, block), out, block, ["js/jumbotron-data.js"]), refused = [], gone = [], fetched = [], probed = [];
+  const refused = [], gone = [], fetched = [], probed = [];
   const server = createServer((req, res) => {
     const path = req.url.split("?")[0];
     if (path.startsWith("/css/")) { res.setHeader("content-type", "text/css"); return res.end(readFileSync(join(out, path))); }
@@ -23156,7 +23160,7 @@ const hostedSite = async () => {
   });
   await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
   return { origin: `http://127.0.0.1:${server.address().port}`, refused, gone, fetched, probed,
-    close: async () => { await new Promise(resolve => server.close(resolve)); rmSync(out, { recursive: true, force: true }); } };
+    close: () => new Promise(resolve => server.close(resolve)) };
 };
 // A refused bundle is logged by the browser as a failed resource; that line is the fixture's, not the page's.
 const dropRefusals = (b) => { for (let i = b.logs.length - 1; i >= 0; i--) if (/status of (?:503|404)/.test(b.logs[i])) b.logs.splice(i, 1); };
@@ -23194,21 +23198,30 @@ const arcadeHostedDrop = { name: "arcade hosted drop cabinet", refuse: "/js/drop
   record("arcade hosted: a refused Ooga Drop download returns from the cabinet without a fade or held controls, and Space at the same cabinet asks again and opens the game", recovered && refused && opened && asked === 2, JSON.stringify({ recovered, refused, opened, asked, fetched: site.fetched }));
 } };
 // The factory's code refused while the Ooga walks into the 2 o'clock shield, as offline or after a redeploy.
-const factoryHostedShield = { name: "factory hosted shield", refuse: "/js/factory-scene-", why: "regression: a refused factory download sent the Ooga back still inside the shield, which entered again on the same step, looping fade, toast and fetch with no frame of control", run: async (b, site) => {
-  await b.evaluate(`(() => { const B = window.__ooga, a = B.cavemen.get("portlandhodl"), slot = window.BL.caves.slots.find((s) => s.scene === "factory"), m = B.mouths.find((m) => m.id === slot.id), along = window.BL.factoryModels.SHIELD_Z + 0.6; if (B.crew.player !== a) B.pilot.possess(a); B.pilot.navigate({ position: { x: m.x + Math.sin(m.ry) * along, y: m.floorY, z: m.z + Math.cos(m.ry) * along }, yaw: m.ry, pitch: 0.2, dist: 5 }); B.advance(0.5, 1 / 60); window.__mouth = { x: m.x, z: m.z, ry: m.ry }; })()`);
-  const inKey = await b.evaluate(`(() => { const m = window.__mouth; return [-Math.sin(m.ry), -Math.cos(m.ry)]; })()`);
-  const asked = () => site.fetched.filter(chunkOf("factory-scene")).length;
+const hostedShield = id => ({ name: id + " hosted shield", refuse: "/js/" + id + "-scene-", why: "regression: a failed download left the Ooga in the shield, looping fade, toast and fetch with no frame of control", run: async (b, site) => {
+  const inKey = await b.evaluate(`(() => {
+    const B = __ooga, a = B.cavemen.get("portlandhodl"), factory = ${id === "factory"};
+    const m = factory ? B.mouths.find(m => m.id === BL.caves.slots.find(s => s.scene === "factory").id) : B.bifrost.site.portal;
+    const along = factory ? BL.factoryModels.SHIELD_Z + 0.6 : 0.9, sx = Math.sin(m.ry), sz = Math.cos(m.ry);
+    if (B.crew.player !== a) B.pilot.possess(a);
+    B.pilot.navigate({ position: { x: m.x + sx * along, y: m.floorY, z: m.z + sz * along }, yaw: m.ry, pitch: 0.2, dist: 5 });
+    B.advance(0.5, 1 / 60);
+    return [-sx, -sz];
+  })()`);
+  const asked = () => site.fetched.filter(chunkOf(id + "-scene")).length;
   await walkToward(b, inKey[0], inKey[1], 0.8);
-  const notified = await untilPage(b, 'B.scene === "hub" && !B.transitioning && ({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}}).textContent.includes("could not be opened")', 15000);
+  const notified = await untilPage(b, 'B.scene === "hub" && !B.transitioning && document.querySelector("#message-log li:last-child:not([data-gone])")?.children[1].textContent.includes("could not be opened")', 15000);
   await b.sleep(4000);
   const refused = { asked: asked(), ...await b.evaluate(`({ scene: __ooga.scene, transitioning: __ooga.transitioning, driving: !!__ooga.pilot.player })`) };
   site.refused.length = 0;
   dropRefusals(b);
   await walkToward(b, -inKey[0], -inKey[1], 0.8);
   await walkToward(b, inKey[0], inKey[1], 0.8);
-  const entered = await untilPage(b, 'B.scene === "factory" && !B.transitioning', 15000);
-  record("factory hosted: a refused factory download sends the Ooga back once, driving, until it steps out of the shield, and walking back in opens the hall", notified && refused.asked >= 1 && refused.asked <= 2 && refused.scene === "hub" && !refused.transitioning && refused.driving && entered && asked() > refused.asked, JSON.stringify({ notified, refused, entered, fetched: site.fetched }));
-} };
+  const entered = await untilPage(b, `B.scene === ${JSON.stringify(id)} && !B.transitioning`, 15000);
+  record(`${id} hosted: a refused ${id} download sends the Ooga back once, driving, until it steps out of the shield, and walking back in opens the hall`,
+    notified && refused.asked >= 1 && refused.asked <= 2 && refused.scene === "hub" && !refused.transitioning && refused.driving && entered && asked() > refused.asked,
+    JSON.stringify({ notified, refused, entered, fetched: site.fetched }));
+} });
 // The hub reaches first play without constructing an unrelated cabinet game.
 const hubHostedOptionalGame = { name: "hub hosted optional game", refuse: "/js/cloud-hopper-", why: "rule: an island visit leaves Cloud Hopper unloaded, and its real cabinet can recover from a refused download without losing its actor", run: async (b, site) => {
   const cold = await b.evaluate(`({ absent: !BL.cloudHopper && !document.querySelector(".cloud-hopper-panel"), scene: __ooga.scene, frames: __ooga.renderedFrames })`);
@@ -23338,10 +23351,10 @@ const secretColdStorageHosted = { name: "secret cold storage hosted", refuse: "/
     again.open && again.jet && opened.end === "left" && there.scene === "poker" && there.ooga === "portlandhodl" && there.salon === 1 && there.fromTube <= 0.5 && there.facing <= 0.3,
     JSON.stringify({ again, opened, there, asked: asked() }));
 } };
-for (const [id, step, path] of [["hub", hubHostedOptionalGame, "/"], ["hub", hubHostedDen, "/"], ["hub", hubHostedDenRoom, "/"], ["orbit", orbitHosted, "/oogaorbit"], ["orbit", orbitHostedDeploy, "/oogaorbit"], ["arcade", arcadeHostedDrop, "/oogaarcade"], ["factory", factoryHostedShield, "/"], ["bifrost", secretColdStorageHosted, "/"]]) {
+for (const [id, step, path] of [["hub", hubHostedOptionalGame, "/"], ["hub", hubHostedDen, "/"], ["hub", hubHostedDenRoom, "/"], ["orbit", orbitHosted, "/oogaorbit"], ["orbit", orbitHostedDeploy, "/oogaorbit"], ["arcade", arcadeHostedDrop, "/oogaarcade"], ["factory", hostedShield("factory"), "/"], ["bifrost", hostedShield("bifrost"), "/"], ["bifrost", secretColdStorageHosted, "/"]]) {
   if (ONLY && !onlyMatches(step.name)) continue;
-  tasks.push({ name: `${id} hosted${step.gone ? " deploy" : ""}${step.label ? ` ${step.label}` : ""}`, scene: id, perf: false, run: async () => {
-    const site = await hostedSite();
+  tasks.push({ name: `${id} hosted${step.gone ? " deploy" : ""}${step.label ? ` ${step.label}` : ""}`, scene: id, perf: false, hosted: true, run: async (files) => {
+    const site = await hostedSite(files);
     if (step.refuse) site.refused.push(step.refuse);
     if (step.gone) site.gone.push(step.gone);
     try { await fold(`${site.origin}${path}?debug=1&nosim=1&net=0&fps=0&hour=12&day=80&character=portlandhodl${step.query ? "&" + step.query : ""}`, [[step.name, (b) => step.run(b, site)]]); }
@@ -42149,6 +42162,8 @@ const coldStorageExit = { name: "cold storage lightning exit", why: "rule: the f
       && Math.abs(arrived.feet - arrived.floor) < 1e-3 && arrived.clear && arrived.landed && network.length === 0, JSON.stringify({ again, arrived, network, sent }));
 } };
 scene("poker", { label: "chapel book", query: "character=portlandhodl&room=lounge", steps: [{ name: "Book of Blocks", why: "playthrough: read the chapel book, light a memorial and look through the observatory", run: async b => {
+  // The book exists while the entrance portrait is still being fitted. The lamp bases refresh only in the visible chapel.
+  const shown = await untilPage(b, "BL.scenes.poker.debug.poker.chapelShown && !document.hidden");
   const result=await b.evaluate(`(()=>{
     const D=BL.scenes.poker.debug,P=D.poker,H=P.salons.heirlooms,s=BL.chain.snapshot,prior=s.headers;
     const book=H.items.find(i=>i.title==="Book of Blocks"),dialog=document.querySelector(".lounge-heirloom");
@@ -42180,7 +42195,7 @@ scene("poker", { label: "chapel book", query: "character=portlandhodl&room=loung
     }finally{s.headers=prior;H.away();}
   })()`);
   record("chapel book: recent and offline leaves, a real successor at halving, the January vigil, eight trees and sky return",
-    result.empty && result.days && result.old && result.current && result.trees===8 && result.lit && result.grove && result.cleared && result.view && result.left,JSON.stringify(result));
+    shown && result.empty && result.days && result.old && result.current && result.trees===8 && result.lit && result.grove && result.cleared && result.view && result.left,JSON.stringify({shown,...result}));
 } }] });
 scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: { initScript: POKER_FOG_SPOT }, steps: [{ name: "WebGL reload inside the fog", why: "rule: on WebGL as on Canvas 2D a reload partway over the bridge paints the fog bank first, never the hall it hides", run: async b => {
   const first = await b.evaluate(`(()=>({...window.__fogFirst,t:BL.scenes.poker.debug.poker.crossing.t,enter:BL.pokerCrossing.ENTER,swap:BL.pokerCrossing.SWAP,kind:__ooga.renderer.kind}))()`);
@@ -43403,10 +43418,15 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
         return pair.length===2 && pair.every(n=>Math.abs(n.rotation.y-yaw)<1e-6);
       });
     const seats=D.poker.salons.roofSeats,booth=seats.filter(s=>!s.couch);
-    const music=booth.length===8 && high.concert.players===4 &&
+    const eastBooth=outline.wings[1],westCouch=outline.couches.find(c=>c.x===outline.sofa.x);
+    const music=booth.length===8 && high.concert.players===4 && eastBooth.yaw<0 && westCouch.yaw===-eastBooth.yaw &&
       booth.every(s=>{
         const table=poker.find(q=>q.x*s.x>0 && q.z<bear.z);
-        return R.onDeck(s.x,s.z) && table && Math.abs(s.yaw-Math.atan2(table.x-s.x,table.z-s.z))<1e-6;
+        if(!R.onDeck(s.x,s.z) || !table)return false;
+        // The listening booth's sightline turns with the cushions. The bar still faces its table.
+        const turn=s.x>0?eastBooth.yaw:0,depth=table.z-eastBooth.z;
+        const x=table.x+depth*Math.sin(turn),z=eastBooth.z+depth*Math.cos(turn);
+        return s.node.parent.rotation.y===turn && Math.abs(s.yaw-Math.atan2(x-s.x,z-s.z))<1e-6;
       }) && R.onDeck(0,outline.back+.5);
     // Enter the gap from either end, sit on every cushion, then stand back in the aisle.
     const couches=seats.length===21 && outline.couches.every(c=>{
@@ -44865,7 +44885,11 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
       const tab = document.querySelector("#players-tab .tab-count");
       return { list, kinds, players: players === "0" ? "" : players, chat: chat === "0" ? "" : chat, tabBadge: tab.hidden ? "" : tab.textContent,
         total: total.hidden ? "" : total.textContent, breakdown: !panel.hidden, bell: bell.getAttribute("aria-label"),
-        rows: panel.hidden ? [] : [...document.querySelectorAll("#notifications-island li")].map((li) => li.textContent),
+        times: unread.lines.map(l => l.at),
+        rows: panel.hidden ? [] : [...document.querySelectorAll("#notifications-island li")].map(li => {
+          const time = li.querySelector("time");
+          return { text: li.querySelector(".notification-text")?.textContent, age: time?.textContent, at: Date.parse(time?.dateTime) / 1000 };
+        }),
         toast: toast.hidden ? "" : toast.textContent, toastTags: toast.children.length,
         shown: BL.sheet.visible(document.getElementById("players-panel")), said: W.said.slice() };
     };
@@ -44909,7 +44933,8 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
   const { closed, opened, read, reopened } = notifications;
   record("join alerts: a closed tab shows its own count, and opening the bell lists every unread event, newest first, and reads them all: the counts and badges clear and nothing is left unread",
     closed.tabBadge === "2" && closed.total === "4" && !closed.breakdown
-      && opened.breakdown && opened.rows.join("|") === "2 new messages in The Commons|Cy signed in|<b>Bea</b> signed in" && opened.total === ""
+      && opened.breakdown && opened.rows.map(row => row.text).join("|") === "2 new messages in The Commons|Cy signed in|<b>Bea</b> signed in" && opened.total === ""
+      && opened.rows.every((row, i) => row.age && row.at === closed.times[i])
       && opened.players === "" && opened.chat === "" && opened.tabBadge === "" && opened.bell === "Notifications"
       && !read.breakdown && read.list.length === 0 && read.total === "" && reopened.players === "" && reopened.chat === "" && reopened.total === "",
     JSON.stringify(notifications));
@@ -46395,6 +46420,9 @@ const dsbSoak = async (b, { geometry = false, factory = false } = {}) => {
   await b.evaluate(`(() => {
     // The transient Controls coach expires independently of scene travel.
     document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    // Let the Factory coil light during warmup. The first departure then releases its five sparks
+    // before either snapshot, even when the first visit was too fast to see the lamp come on.
+    if (BL.scenes.hub.elapsed < 3) __ooga.advance(3 - BL.scenes.hub.elapsed, 1 / 60);
     const C = BL.contributors, at = Date.now(), stateFor = C.stateFor, hasRecentActivity = C.hasRecentActivity;
     C.stateFor = contributor => stateFor(contributor, at);
     C.hasRecentActivity = (contributor, repo) => hasRecentActivity(contributor, repo, at);
@@ -46509,9 +46537,15 @@ const dsbSoak = async (b, { geometry = false, factory = false } = {}) => {
   };
   // A go() during a running transition is ignored: wait for swap, frames, animations and the fade first.
   const travel = (id) => b.evaluate(`new Promise((resolve, reject) => { const B = window.__ooga; const T = window.BL.scene.tweenCount; const t0 = performance.now(); let last = t0, requested = false, swap = 0, swapFrame = 0, swapGap = 0, accepted = false; const startFrames = B.renderedFrames, trail = []; const tick = () => { const now = performance.now(); const state=B.scene+":"+B.transitioning; if (!trail.length || trail[trail.length-1].state!==state) { if(trail.length<20)trail.push({state,at:now-t0,frames:B.renderedFrames}); } if (!requested && !B.transitioning && T() === 0) { accepted = B.go(${JSON.stringify(id)}); requested = true; } if (requested && !swap && B.scene === ${JSON.stringify(id)}) { swap = now - t0; swapGap = now - last; swapFrame = B.renderedFrames; } last = now; if (swap && B.renderedFrames >= swapFrame + 3 && T() === 0 && !B.transitioning) resolve({ swap, swapGap, settled: now - t0 }); else if (now - t0 > 8000) reject(new Error("Scene travel did not settle: " + JSON.stringify({ wanted: ${JSON.stringify(id)}, scene: B.scene, accepted, trail, framesTotal: B.renderedFrames-startFrames, hidden: document.hidden, focus: document.hasFocus(), requested, tweens: T(), framesSinceSwap: swap ? B.renderedFrames - swapFrame : -1, swap: Math.round(swap) }))); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); })`);
+  const visit = async (id) => {
+    const result = await travel(id);
+    if (id === "hub" && await b.evaluate('document.getElementById("message-log").textContent.includes("That arrival is blocked")'))
+      throw new Error("The return to the hub was blocked");
+    return result;
+  };
   const heapDetail = (a, z) => `objects ${mb(a.objects)} -> ${mb(z.objects)} MB (used ${mb(a.used)} -> ${mb(z.used)} MB, code ${mb(a.code)} -> ${mb(z.code)} MB)`;
   const within = (a, z, share) => Math.abs(z.objects - a.objects) <= a.objects * share;
-  return { until, rendered, settled, snapshot, travel, heapDetail, within, warmHubGeometry, warmWindowBatches };
+  return { until, rendered, settled, snapshot, travel: visit, heapDetail, within, warmHubGeometry, warmWindowBatches };
 };
 
 scene("dsb", { label: "lifecycle", url: hubPage(src, "repospin=0"), steps: [{ name: "dsb lifecycle", why: "contract: repeated DSB visits release nodes, listeners and GPU resources", run: async (b) => {
@@ -46559,8 +46593,14 @@ scene("factory", { label: "lifecycle", url: hubPage(src, "repospin=0"), steps: [
       return () => { if (live) { live = false; __factoryLife.subscriptions--; } return off(); };
     };
   })()`);
-  // A legendary tip two seconds before each departure, so every visit leaves with cubes or bananas in the air.
-  const tip = (id) => b.evaluate(`(() => { const B = window.__ooga; window.BL.scenes.factory.onDonation({ id: "${id}", sats: 120000, handle: "soak", message: "", at: Date.now() }); B.advance(2, 1 / 30); const c = B.stats().cooker; return c.cubes + c.bananas + c.queued; })()`);
+  // Two matching tips give every visit the same message shape, including the repeat count's text node.
+  // Leave with the cooker's show in flight, two seconds after the tips.
+  const tip = (id) => b.evaluate(`(() => {
+    for (let i = 0; i < 2; i++) BL.scenes.factory.onDonation({ id: "${id}-" + i, sats: 120000, handle: "soak", message: "", at: Date.now() });
+    __ooga.advance(2, 1 / 30);
+    const c = __ooga.stats().cooker;
+    return c.cubes + c.bananas + c.queued;
+  })()`);
   // The new body's idle-time preparation (both forms' welds, the outfits' pieces) runs on real-time timers this soak's
   // simulated time does not wait for; made before the warming visit, whose departure records the workers' body pool the
   // later visits are held to, so neither the pool nor the heap counts it as retained by a visit.
@@ -54215,6 +54255,7 @@ const pokerPortableChecks = async () => {
         return Object.entries(lanes).every(([lane,stride]) => {
           const events = cues[name][lane];
           Object.assign(cueDetail, {lane, count:events.length, index:null});
+          if (lane==="kick" && cues[name].kickVelocity?.length!==events.length) return false;
           if (name==="docks" && ["bass","ride","snare","kick","hat","tom","crash"].includes(lane)) return events.length === 0;
           if (name==="joy" && lane==="horn") return events.length === 0;
           if (name==="fireside" && lane==="ride") return events.length === 0;
@@ -54225,6 +54266,10 @@ const pokerPortableChecks = async () => {
           for (let i=0;i<events.length;i+=stride) {
             cueDetail.index = i;
             const t=events[i],pitch=events[i+stride-1];
+            if (lane==="kick") {
+              const velocity = cues[name].kickVelocity[i];
+              if (!Number.isInteger(velocity) || velocity<1 || velocity>127) return false;
+            }
             // Each piano attack has one or two ordered pitches. The next attack must be later.
             const chord = piano && i>=2 && t===events[i-2] && pitch>events[i-1] &&
               pitch-events[i-1]<=7 && (i===2 || events[i-4]<t);
@@ -66302,11 +66347,16 @@ const runTasks = async () => {
   try { times = JSON.parse(readFileSync(TIMES, "utf8")); } catch { /* No timings yet. */ }
   for (const t of picked) { const n = (seen.get(t.name) || 0) + 1; seen.set(t.name, n); t.key = n > 1 ? `${t.name} #${n}` : t.name; }
   const queue = picked.filter((t) => !t.perf && !t.exclusive).sort((a, b) => (times[b.key] ?? 1e9) - (times[a.key] ?? 1e9));
-  const lane = async () => {
-    while (queue.length) { const t = queue.shift(), t0 = Date.now(); await t.run(); times[t.key] = +((Date.now() - t0) / 1000).toFixed(1); }
-  };
   const laneStart = Date.now(), unit = unitBeside();
-  await Promise.all(Array.from({ length: LANES }, lane));
+  // Building in a lane blocks every local server, including /api/me with its six-second deadline.
+  const out = queue.some(t => t.hosted) ? mkdtempSync(join(tmpdir(), "ooga-hosted-")) : null;
+  try {
+    const files = out && { out, page: buildHostedPage(out) };
+    const lane = async () => {
+      while (queue.length) { const t = queue.shift(), t0 = Date.now(); await t.run(files); times[t.key] = +((Date.now() - t0) / 1000).toFixed(1); }
+    };
+    await Promise.all(Array.from({ length: LANES }, lane));
+  } finally { if (out) rmSync(out, { recursive: true, force: true }); }
   phases.lanes = Date.now() - laneStart;
   if (unit) await unit;
   mkdirSync(dirname(TIMES), { recursive: true });
