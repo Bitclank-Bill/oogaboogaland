@@ -43378,19 +43378,25 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     // of each inner facet where a chord comes closest to the gold rim.
     BL.scene.updateWorld(bed);
     const gap=[Infinity,Infinity],span=[0,0],tiles=[],rim=BL.pokerQuantum.rimRadius;
+    const {RISE,LIP}=BL.pokerCeiling,roof=-1.8+RISE;let recessed=true;
     for(const node of bed.children){
       const m=node.world,v=node.geometry.verts;
       const x=i=>m[0]*v[i]+m[4]*v[i+1]+m[8]*v[i+2]+m[12]-axis.x;
       const z=i=>m[2]*v[i]+m[6]*v[i+1]+m[10]*v[i+2]+m[14]-axis.z;
-      let lo=Infinity,hi=-Infinity;
-      for(let i=0;i<v.length;i+=6){
+      const y=i=>m[1]*v[i]+m[5]*v[i+1]+m[9]*v[i+2]+m[13];
+      // Every row starts with the two edges of the bed and ends at the two lips.
+      let lo=Infinity,hi=-Infinity,row=3;
+      while(v[row+1]===v[1])row+=3;
+      for(let i=0;i<v.length;i+=row){
+        recessed=recessed && Math.abs(y(i)-roof)<.001 && Math.abs(y(i+3)-roof)<.001 &&
+          Math.abs(y(i+row-3)+1.8+LIP)<.001 && Math.abs(x(i+row-3)-x(i+3))<.001 && Math.abs(x(i+row-6)-x(i))<.001;
         lo=Math.min(lo,z(i),z(i+3));hi=Math.max(hi,z(i),z(i+3));
         // The two inner edges coincide on the straight. Read the outer vertex.
         const side=x(i+3)<0?0:1;
         if(z(i)>8 && z(i)<20)span[side]=Math.max(span[side],Math.abs(x(i+3)));
         gap[side]=Math.min(gap[side],Math.hypot(x(i),z(i))-rim);
-        if(i && x(i)*x(i-6)>0)
-          gap[side]=Math.min(gap[side],Math.hypot(x(i)+x(i-6),z(i)+z(i-6))*.5-rim);
+        if(i && x(i)*x(i-row)>0)
+          gap[side]=Math.min(gap[side],Math.hypot(x(i)+x(i-row),z(i)+z(i-row))*.5-rim);
       }
       const rain=node.geometry.imageSurface?.rain;
       tiles.push({lo,hi,live:rain && !rain.washScale && rain.shifts===h.channel.surface.rain.shifts});
@@ -43416,7 +43422,8 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
           z<=-24?Math.abs((Z-rear)-(z+26)-3.3)<.001:
           z< -fork?Math.abs((Z+fork)/(rear+5.3+fork)-(z+fork)/(-24+fork))<.0001:Z===z;
         return n.visible===p.visible && (!p.visible || n.geometry===p.geometry && follows && timing &&
-          Z-edge>=rear && Z+edge<=front && n.scale.x===p.scale.x && n.position.y< -1.8);
+          Z-edge>=rear && Z+edge<=front && n.scale.x===p.scale.x && n.scale.y===p.scale.y &&
+          n.position.y+n.scale.y*.5<roof+.001 && n.position.y-n.scale.y*.5> -1.8-LIP);
       });
     const yaws=[];
     for(const y of [-14.4,-27.6]){
@@ -43432,13 +43439,13 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     const art=[publicArt,suiteArt].every(nodes=>nodes.length===8 && new Set(nodes.map(n=>n.geometry)).size===4);
     const ice=b.children.filter(n=>n.geometry?.frostSkin);
     const fixtures=ice.filter(n=>n.geometry===b.lattice.lenses).length;
-    return {yaws,art,fixtures,gap,span,rear,front,continuous,ice:ice.length,shared:ice.every(n=>n.geometry.imageSurface.canvas===ice[0].geometry.imageSurface.canvas)};
+    return {yaws,art,fixtures,gap,span,rear,front,continuous,recessed,ice:ice.length,shared:ice.every(n=>n.geometry.imageSurface.canvas===ice[0].geometry.imageSurface.canvas)};
   })()`);
   record("Ember Den: neither gallery window shows the underside of the promenade",
     underside.yaws.every(row=>row[3]===false),JSON.stringify(underside.yaws));
   record("Ember Den: ceiling packets centre on the frozen rotary joint and both decks hold the bull angle under reduced motion",
     underside.yaws.every(([rotor,bull,packets])=>rotor===bull && rotor===underside.yaws[0][0] && packets) && underside.art &&
-      underside.continuous && Math.abs(underside.rear+33.82)<.001 && Math.abs(underside.front-45.82)<.001 &&
+      underside.continuous && underside.recessed && Math.abs(underside.rear+33.32)<.001 && Math.abs(underside.front-45.32)<.001 &&
       underside.span.every(w=>Math.abs(w-2.86)<.001) &&
       underside.gap.every(d=>d>.79 && d<.81) && Math.abs(underside.gap[0]-underside.gap[1])<.001 &&
       underside.fixtures===10 && underside.ice-underside.fixtures>=3 && underside.shared,JSON.stringify(underside));

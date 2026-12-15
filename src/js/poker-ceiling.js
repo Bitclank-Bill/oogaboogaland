@@ -1,13 +1,17 @@
-// The two decks share a transaction stream. The gallery bends it around
-// the refrigerator on its own centreline.
+// The two decks share a transaction stream. The gallery turns the hall's glazed
+// channel upside down: code runs along a bed cut up into the slab and down its
+// walls to a brass lip and a clear pane. It splits around the refrigerator's
+// mount as the hall's splits around the bull.
 (()=>{
   "use strict";
   const BL=window.BL,M=BL.models,S=BL.scene,F=BL.pokerFloor,I=BL.pokerIce;
-  const tau=2*Math.PI,depth=.54,mesh=BL.pokerMarble.staticMesh;
+  const tau=2*Math.PI,mesh=BL.pokerMarble.staticMesh;
   const {CHANNEL_HALF,FORK,CODE_BED}=F.gallery;
-  // The ceiling can use the whole space between the ice shelves. Allow the
-  // code to run under the first ice facet, including on the coarser mesh.
-  const half=2.86,spread=half/CHANNEL_HALF,projection=2.04,bedDepth=.068;
+  // The ceiling can use the whole space between the ice shelves. The bed stays
+  // just under the stone of the hall's own channel, and the banks come down past
+  // the slab to the first ice for the rest of their depth.
+  const half=2.86,spread=half/CHANNEL_HALF,projection=2.12;
+  const RISE=1,LIP=.42,LIP_WIDTH=.1,tall=RISE+LIP;
   const bendSteps=lite=>lite?24:64;
   // Only the outer margin and end rows disappear into the slab.
   const glacier=function* (add,lite,slice,cx,top,rear,front){
@@ -22,7 +26,8 @@
       let last;
       for(let i=0;i<=n;i++){
         const t=i/n,z=rear+(front-rear)*t;
-        const edgeX=course(z,half)-(lite?.58:.42)+.14*random();
+        // Start the ice against the brass, so it never covers the channel's wall.
+        const edgeX=course(z,half)+LIP_WIDTH-.04+.12*random();
         // Keep the outer facets inside the gallery walls at both suites.
         const limit=10.96+.4*Math.cos(z*.72)+.24*random();
         const width=(limit-edgeX)*Math.pow(Math.sin(t*Math.PI),.45)*
@@ -34,10 +39,11 @@
           const mount=Math.max(0,1-Math.hypot(x,Z)/8);
           const edge=Math.min(1,m-j,i,n-i);
           const d=.63+.4*random()+.28*Math.sin(v*21+t*12)+mount*.91+.42*(1-t);
-          const h=j?-d:-.25-.2*random();
+          const h=j?-d:-LIP-.02-.16*random();
           row.push(M.pushVert(skin,x,edge?h:.09,Z));
           if(!j){
-            row.back=M.pushVert(skin,x,.09,Z);
+            // The brass hides this face above the lip. Canvas would sort it in front.
+            row.back=M.pushVert(skin,x,lite?-LIP:.09,Z);
             if(i){
               const a=last[0],b=row[0];
               const wall=[a,b,row.back,last.back];
@@ -84,7 +90,7 @@
       collar.push(I.icicles([p(i),p(i+1)],6,1.04+random()*.79,330+i,lite));
     }
     // Match every vertex on the inside of the split. The ice thickens
-    // between the flush channel edge and the recessed lip of the flange.
+    // between the channel's brass edge and the recessed lip of the flange.
     const inset=M.geometry(),rows=2*FORK*bendSteps(lite)/BL.pokerHall.CODE_LENGTH,cols=lite?4:8;
     for(const side of [-1,1]){
       const noise=BL.math.mulberry32(4189);
@@ -95,9 +101,9 @@
         const a=Math.atan2(z,side*x),lobes=Math.sin(4*a)**2;
         const ridge=.37+.31*lobes+.09*Math.cos(15*a)+.11*(r-inner);
         for(let j=0;j<=cols;j++){
-          const t=j/cols,k=start+(1-start)*t;
+          const t=j/cols,k=start+(1-LIP_WIDTH/r-start)*t;
           const relief=Math.sin(Math.PI*t)**2*(ridge+.15*(noise()-.5));
-          const h=.11*(1-t)+bedDepth*t+relief;
+          const h=.11*(1-t)+LIP*t+relief;
           row.push(M.pushVert(inset,side*x*k,-h,z*k));
           if(!i || !j)continue;
           const a=last[j-1],b=last[j],c=row[j],d=row[j-1];
@@ -146,27 +152,122 @@
     if(node)node.rotation.y=packet.turn+Math.atan(Math.sign(packet.lane*z)*slope);
     return x;
   };
-  // One thin sheet of moving glyphs. Use the live hall textures and
-  // phase, but omit its side walls, black runner and inlaid coins.
+  // Rows along the gallery: fine round the split, a tile at a time elsewhere.
+  const rowsOf=(rear,front,lite)=>{
+    const rows=[],step=BL.pokerHall.CODE_LENGTH,bend=step/bendSteps(lite);
+    for(let z=-FORK;z>rear;z-=step)rows.unshift(z);
+    rows.unshift(rear);
+    for(let i=1;i<=Math.round(2*FORK/bend);i++)rows.push(i*bend-FORK);
+    for(let z=FORK+step;z<front;z+=step)rows.push(z);
+    rows.push(front);
+    return rows;
+  };
+  // The underside of the slab with the channel cut out of it, about the gallery's
+  // centreline. Short faces keep Canvas sorting the opening against its walls.
+  const underside=(west,east,rear,front,shelf,lite)=>{
+    const g=M.geometry(),margin=inner+half+.25,tints=["#86b4c7","#6596b0","#b2d9e7","#487996"].map(BL.math.hexToRgb);
+    const tile=(a,b,c,d)=>{
+      const [x,z]=a,ids=[a,b,c,d].map(([x,z])=>M.pushVert(g,x,0,z));
+      const tint=lite?Math.sin(x*.47+z*.23)+Math.cos(z*.51-x*.12):0;
+      M.face(g,[ids[0],ids[1],ids[2]],tints[tint>0?0:1],{emissive:.29});
+      M.face(g,[ids[0],ids[2],ids[3]],tints[tint>.6?2:tint<-.6?3:1],{emissive:.29});
+    };
+    for(const [from,to] of [[west,-margin],[margin,east]])
+      for(let x=from;x<to;x+=4)for(let z=rear;z<front;z+=4){
+        const X=Math.min(x+4,to),Z=Math.min(z+4,front);
+        tile([x,z],[X,z],[X,Z],[x,Z]);
+      }
+    tile([-margin,rear],[margin,rear],[margin,rear+shelf],[-margin,rear+shelf]);
+    tile([-margin,front-shelf],[margin,front-shelf],[margin,front],[-margin,front]);
+    const rows=rowsOf(rear+shelf,front-shelf,lite);
+    for(let i=1;i<rows.length;i++){
+      const z=rows[i-1],Z=rows[i],a=course(z,half),b=course(Z,half),c=course(z,0),d=course(Z,0);
+      tile([-margin,z],[-a,z],[-b,Z],[-margin,Z]);
+      tile([a,z],[margin,z],[margin,Z],[b,Z]);
+      if(c || d)tile([-c,z],[c,z],[d,Z],[-d,Z]);
+    }
+    return g;
+  };
+  // A tile of the bed and its walls. Projecting diagonally across the section
+  // keeps the glyphs the same size on both, as the hall's lining does. The light
+  // falls off from the lip to the foot of each wall, so the depth reads from
+  // either deck. Each row of a side starts with the two edges of the bed.
+  const WALL=[.34,.46,.64,.86],FOOT=.7;
   const sheet=(start,length,lite,offset=0)=>{
     const g=M.geometry(),color=[210,199,183],curved=start<FORK && start+length> -FORK;
     const steps=curved?bendSteps(lite):lite?10:1;
+    const vertex=(x,h,v)=>M.pushVert(g,(x+h)/projection,v,(x-h)*Math.SQRT1_2);
+    const quad=(s,a,b,c,d,k)=>M.face(g,s>0?[a,b,c,d]:[d,c,b,a],color.map(c=>c*k),{emissive:.85*k});
     for(const s of [-1,1]){
-      let a,b;
+      let last,open;
       for(let i=0;i<=steps;i++){
-        const v=offset+i*length/steps,z=start+v;
-        const c=M.pushVert(g,s*course(z,0)/projection,v,0);
-        const d=M.pushVert(g,s*course(z,half)/projection,v,0);
-        if(i)M.face(g,s>0?[a,b,d,c]:[b,a,c,d],color,{emissive:.85});
-        a=c;b=d;
+        const v=offset+i*length/steps,a=course(start+v,0),b=course(start+v,half),row=[];
+        // The straight runs have no inner wall, and no shadow down the middle.
+        for(const u of [0,1,.12,.88])row.push(vertex(s*(a+(b-a)*u),tall/2,v));
+        for(let k=1;k<=WALL.length;k++)for(const x of [a,b])row.push(vertex(s*x,tall/2-tall*k/WALL.length,v));
+        if(i){
+          const inside=a || open;
+          quad(s,last[0],last[2],row[2],row[0],inside?FOOT:1);
+          quad(s,last[2],last[3],row[3],row[2],1);
+          quad(s,last[3],last[1],row[1],row[3],FOOT);
+          for(let k=0;k<WALL.length;k++){
+            const up=k?2*k+2:0,down=2*k+4;
+            quad(s,row[up+1],last[up+1],last[down+1],row[down+1],WALL[k]);
+            if(inside)quad(s,last[up],row[up],row[down],last[down],WALL[k]);
+          }
+        }
+        last=row;open=a;
       }
     }
     g.castShadow=false;
     return g;
   };
+  // Brass along both banks, its outer cheek closing the step down from the slab,
+  // and one clear pane across the opening.
+  const glazing=(rear,front,lite)=>{
+    const frame=M.geometry(),pane=M.geometry(),rows=rowsOf(rear,front,lite);
+    const brass=BL.math.hexToRgb("#b8893b"),bright=BL.math.hexToRgb("#f1b95d"),glass=BL.math.hexToRgb("#bad3d4");
+    const foot=-LIP-.035,floor=-LIP-.01,back=lite?-LIP:.02;
+    const band=(g,s,a,b,c,d,color,emissive)=>{
+      const ids=[a,b,c,d].map(([x,y,z])=>M.pushVert(g,s*x,y,z));
+      M.face(g,s>0?ids:ids.reverse(),color,{emissive});
+    };
+    for(let i=1;i<rows.length;i++){
+      const z=rows[i-1],Z=rows[i],a=course(z,0),b=course(Z,0),c=course(z,half),d=course(Z,half);
+      const C=course(z,half+LIP_WIDTH),D=course(Z,half+LIP_WIDTH);
+      const A=Math.max(0,course(z,-LIP_WIDTH)),B=Math.max(0,course(Z,-LIP_WIDTH));
+      for(const s of [-1,1]){
+        band(pane,s,[a,floor,z],[c,floor,z],[d,floor,Z],[b,floor,Z],glass,.32);
+        band(frame,s,[c,foot,z],[C,foot,z],[D,foot,Z],[d,foot,Z],bright,.72);
+        band(frame,s,[c,-LIP,z],[c,foot,z],[d,foot,Z],[d,-LIP,Z],brass,.62);
+        band(frame,s,[C,foot,z],[C,back,z],[D,back,Z],[D,foot,Z],brass,.4);
+        if(!a && !b)continue;
+        band(frame,s,[A,foot,z],[a,foot,z],[b,foot,Z],[B,foot,Z],bright,.72);
+        band(frame,s,[a,foot,z],[a,-LIP,z],[b,-LIP,Z],[b,foot,Z],brass,.62);
+        band(frame,s,[A,back,z],[A,foot,z],[B,foot,Z],[B,back,Z],brass,.4);
+      }
+    }
+    // Carry the brass across both ends, with its back closed toward the window.
+    for(const s of [-1,1]){
+      const z=s<0?rear:front,Z=z+s*LIP_WIDTH,w=half+LIP_WIDTH;
+      const strip=(y,v,Y,V,color,emissive)=>M.face(frame,
+        [[-w,y,v],[w,y,v],[w,Y,V],[-w,Y,V]].map(([x,y,z])=>M.pushVert(frame,s*x,y,z)),color,{emissive});
+      strip(foot,z,foot,Z,bright,.72);
+      strip(foot,Z,back,Z,brass,.4);
+      strip(-LIP,z,foot,z,brass,.62);
+    }
+    pane.glassOpacity=.065;pane.glassGrazing=.2;
+    frame.castShadow=pane.castShadow=false;
+    return {frame:mesh(frame),pane:mesh(pane)};
+  };
   const buildSteps=function* (add,lite,slice,cx,top,rear,front){
     yield* glacier(add,lite,slice,cx,top,rear,front);
-    const y=top-bedDepth,bed=add(null,cx,y,0),packets=[];
+    const trim=glazing(rear,front,lite);
+    for(const g of [trim.frame,trim.pane]){
+      const node=add(g,cx,top);
+      if(lite)node.depthBias=-1.8;
+    }
+    const roof=top+RISE,middle=roof-tall/2,bed=add(null,cx,middle,0),packets=[];
     const period=BL.pokerHall.CODE_LENGTH;
     const strip=sheet(FORK,period,lite);
     const bind=channel=>{
@@ -187,21 +288,44 @@
           if(straight)shared.set(surface,geometry);
         }
         const node=S.createNode({geometry,position:{x:0,y:0,z:start}});
-        node.rotation.x=Math.PI/2;
-        node.scale.x=projection;
-        if(lite)node.depthBias=-.21;
+        node.quaternion=BL.pokerHall.codeRotation();
+        node.scale.x=projection*Math.SQRT1_2;
+        // Keep the hall's floor, just over the bed, behind it on Canvas.
+        if(lite)node.depthBias=-1.5;
         S.addChild(bed,node);
       };
-      // Retain the vault's blue transition. Continue full periods to the
+      // Fold the code down each end of the bed, on the rows it meets there. Split
+      // at the loop's edge so the texture never clamps to a single row.
+      const close=(surface,at,side)=>{
+        for(let h=0;h<tall-1e-6;){
+          const row=at===0?period:at,band=Math.floor(h*WALL.length/tall+1e-6);
+          const span=Math.min((band+1)*tall/WALL.length-h,side<0?row:period-row%period);
+          const from=side<0?row-span:row%period,g=M.geometry();
+          const ids=[[-half,from],[half,from],[half,from+span],[-half,from+span]]
+            .map(([x,v])=>M.pushVert(g,(x+tall/2)/projection,v,0));
+          M.face(g,ids,[210,199,183].map(c=>c*WALL[band]),{emissive:.85*WALL[band]});
+          g.castShadow=false;
+          const n=add({...g,imageSurface:surface},cx-tall/2,
+            side<0?roof-h-row:roof-h+row%period,side<0?rear:front);
+          n.scale.x=projection;
+          if(side>0)n.rotation.x=Math.PI;
+          h+=span;at=side<0?row-span:(row+span)%period;
+        }
+      };
+      // The hall's change to ice spans the same split here. Continue full periods to the
       // opposite header and clip the two end tiles without stretching the glyphs.
       for(const {start,surface} of channel.lining){
-        if(start<FORK)lay(lite?surface:stream,start);
+        if(start>=FORK)continue;
+        lay(lite?surface:stream,start);
+        if(start<=rear && start+period>rear)close(lite?surface:stream,rear-start,-1);
       }
-      for(let start=FORK;start<front;start+=period)lay(stream,start);
+      let last=FORK;
+      for(let start=FORK;start<front;start+=period){lay(stream,start);last=start;}
+      close(stream,front-last,1);
       for(const p of channel.packets){
         const node=add(p.n.geometry);
         node.rotation.z=Math.PI;packets.push(node);
-        if(lite)node.depthBias=-.63;
+        if(lite)node.depthBias=-2.1;
       }
     };
     // Stretch only the straight runs. Translate the whole queue as one
@@ -224,11 +348,11 @@
           n.position.x=cx+p.position.x*(1+(spread-1)*fan*fan*(3-2*fan));
           n.rotation.y=p.rotation.y;
         }
-        n.position.y=y-depth*(p.position.y-CODE_BED);
-        n.scale.x=p.scale.x;n.scale.z=p.scale.z;n.scale.y=depth*p.scale.y;
+        n.position.y=roof-(p.position.y-CODE_BED);
+        n.scale.x=p.scale.x;n.scale.z=p.scale.z;n.scale.y=p.scale.y;
       }
     };
     return {bind,update,bed,packets};
   };
-  BL.pokerCeiling=Object.freeze({buildSteps});
+  BL.pokerCeiling=Object.freeze({buildSteps,underside,RISE,LIP});
 })();

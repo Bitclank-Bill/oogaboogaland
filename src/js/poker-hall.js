@@ -450,7 +450,9 @@
     return g;
   };
 
-  const FROST_START = -16, FROZEN = -32;
+  // The code and its blocks turn from amber to ice over the whole split: round the
+  // bull here, and round the refrigerator on the gallery's ceiling below.
+  const FROST_START = FORK, FROZEN = -FORK;
   // Canvas paints flat faces. Each facet has a fixed nucleation depth; feather its colour
   // continuously as the packet travels. WebGL resolves the crystal front per fragment.
   const canvasPacket = (warm, turn) => {
@@ -952,5 +954,5 @@
     const dispose = () => { mechanism.dispose(); while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
     return { root, channel, clock, pedestal, compass, vaultDoor, mechanism, iceChain, halving, aquarium, observe, blockRibbon, update, dispose };
   };
-  BL.pokerHall = Object.freeze({ CODE_LENGTH, bridgeChannel, bridgeEnd, build, floatingQuote, hangMoon, lunarSurface });
+  BL.pokerHall = Object.freeze({ CODE_LENGTH, codeRotation, bridgeChannel, bridgeEnd, build, floatingQuote, hangMoon, lunarSurface });
 })();
