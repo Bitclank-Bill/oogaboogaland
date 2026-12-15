@@ -518,8 +518,8 @@
       }
       return false;
     };
-    const visiblePart = (node, owner) => {
-      if (!node.visible || node.cameraHidden) return false;
+    const visiblePart = (node, owner, skip) => {
+      if (node === skip || !node.visible || node.cameraHidden) return false;
       const entry = records.get(node)?.[0], geometry = node.geometry;
       if (entry && entry.frame === frame && geometry) for (let index = 0; index < geometry.faces.length; index++) {
         const face = readFace(geometry, index, visibleCursors);
@@ -528,7 +528,7 @@
           if (count >= 3 && area(projected, count) >= 1e-14 && exposed(count, owner)) return true;
         }
       }
-      for (const child of node.children) if (visiblePart(child, owner)) return true;
+      for (const child of node.children) if (visiblePart(child, owner, skip)) return true;
       return false;
     };
     let headMinX = Infinity, headMaxX = -Infinity, headTop = Infinity;
@@ -583,11 +583,13 @@
       if (!present(cave.root) || occluded && occluded(cave)) return result;
       prepare();
       selectCandidates(cave.root);
-      if (!visiblePart(cave.root, cave.root)) return result;
+      // A head in view gives both the anchor and a witness. Try it before scanning the body behind a wall.
+      const head = cave.visualHead || cave.parts?.head, shown = present(head);
+      const first = shown && belongs(head, cave.root) ? head : null;
+      const headVisible = first && visiblePart(first, cave.root);
+      if (!headVisible && !visiblePart(cave.root, cave.root, first)) return result;
       result.visible = true; result.x = (witnessX + 1) * width / 2; result.y = (1 - witnessY) * height / 2;
-      // the drawn head (a clanker's new body draws its own: agent.visualHead)
-      const head = cave.visualHead || cave.parts.head;
-      if (present(head)) {
+      if (shown) {
         headMinX = Infinity; headMaxX = -Infinity; headTop = Infinity;
         projectHead(head);
         if (headTop !== Infinity) { result.x = (headMinX + headMaxX) / 2; result.y = headTop; }
