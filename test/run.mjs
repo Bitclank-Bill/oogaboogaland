@@ -29581,8 +29581,7 @@ const PHONE_COARSE = `(() => { const lines = [...document.querySelectorAll('[dat
 const PHONE_GO = `(() => { const g = document.querySelector('[data-intro]:not([hidden]) .game-intro-go, #mine-intro:not([hidden]) .game-intro-go'); if (!g) return null; const r = g.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`;
 
 const PHONE_SIZE = { w: 390, h: 844, mobile: true };
-const phone = (id, { card = null, play = null, required, sheet = false }) => ({ name: `${id} phone`, why: "rule: every scene is readable and playable on a phone, nothing clipped and every control under a thumb", run: async (b) => {
-  const seen = {};
+const phoneReference = async (b, id) => {
   const invoker = await b.evaluate(`(() => {
     const existing=document.querySelector("dialog[open]"), button=document.getElementById("controls-help-button"), r=button.getBoundingClientRect();
     window.__controlsExistingDialog = existing;
@@ -29608,6 +29607,18 @@ const phone = (id, { card = null, play = null, required, sheet = false }) => ({ 
   // that modal's inert background; ordinary scene visits exercise the open panel.
   if (reference.existing) record(`${id} phone: controls reference preserves the existing modal without opening a second`, reference.preserved&&!reference.open, JSON.stringify(reference));
   else record(`${id} phone: controls reference fits, uses touch controls and excludes removed equipment`, reference.open&&reference.rows>1&&reference.touch&&reference.fits&&!reference.overflow&&reference.returned&&(id!=="timechain"||!/weapon|rifle|jetpack/i.test(reference.text)), JSON.stringify(reference));
+};
+const phone = (id, { card = null, play = null, required, sheet = false }) => ({ name: `${id} phone`, why: "rule: every scene is readable and playable on a phone, nothing clipped and every control under a thumb", run: async (b) => {
+  const seen = {};
+  if (id === "wallets") {
+    // The review picker opens after the door fade. Exercise both the inert background
+    // and a real help tap in the room, without racing the opening dialog.
+    if (!await untilPage(b, "B.dsb.walletsMenu.isOpen")) throw Error("Wallet picker did not open");
+    await phoneReference(b, id);
+    await b.evaluate("__ooga.dsb.walletsMenu.close()");
+    if (!await untilPage(b, '!document.querySelector("dialog[open]")')) throw Error("Wallet picker did not close");
+  }
+  await phoneReference(b, id);
   if (["race", "drop", "orbit", "mine"].includes(id)) record(`${id} phone: Back help describes leaving separately from in-game navigation or pause`, /Leave (the race|Ooga Drop|Ooga Orbit|Ooga Mine)/.test(reference.text) && (id!=="drop"||reference.text.includes("Board button")) && (id!=="orbit"||reference.text.includes("Build button")), reference.text);
   if (["skee", "snake", "stacker"].includes(id)) record(`${id} phone: help does not invent a touch Pause button`, !reference.text.includes("Pause button"), reference.text);
   if (card) {
@@ -65548,6 +65559,16 @@ const dsbInteriorCheckpoint = { name: "dsb interior checkpoint", why: "rule: a r
     await b.send("Runtime.releaseObject",{objectId:obj.result.result.objectId});return result.result.listeners.length;
   };
   await warmDsbRoomResidents(b);
+  // Quality can change mid-visit. Warm both fixed meshes for each of the two
+  // plants that switch geometry, without advancing the scene or changing tiers.
+  const plants=await b.evaluate(`(()=>{
+    const B=__ooga,R=B.renderer,fields=B.dsb.enrichment.fields.filter(f=>f.geometry!==f.lowGeometry);
+    const meshes=new Set(fields.flatMap(f=>[f.geometry,f.lowGeometry]));
+    const prepare=()=>[...meshes].every(g=>R.prepareGeometry(g));
+    const first=prepare(),count=R.stats.records,second=prepare(),resident=new Set(R.geometryRecords());
+    return {kinds:fields.map(f=>f.kind).sort().join(","),size:meshes.size,ready:first&&second&&[...meshes].every(g=>resident.has(g)),stable:R.stats.records===count};
+  })()`);
+  record("DSB interior: both flowerbox and vine detail levels have fixed, reusable records",plants.kinds==="flowerbox,vine"&&plants.size===4&&plants.ready&&plants.stable,JSON.stringify(plants));
   const initial=await snapshot(),base=initial.counts,listeners=await listenerCount();
   let cycles=1;
   for(;cycles<10;cycles++){await tap();await b.evaluate('__ooga.pilot.navigate({position:__ooga.dsb.interiors.active.room.spawn,yaw:Math.PI,pitch:.22,dist:3})');await step();await tap();}
