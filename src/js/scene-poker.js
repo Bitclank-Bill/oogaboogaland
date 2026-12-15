@@ -740,9 +740,10 @@
   const onTerrace = (x, z) => salon < 0 && BL.pokerTerrace.contains(x, z);
   // On or over either aquarium floor: the galleries, the lounge and the suites, up to their ceilings.
   const inGalleries = (x,y,z) => salon<0 && BL.pokerBasement.floorAt(x,z,y)!==-Infinity;
+  const packBelow = (x,y,z) => inGalleries(x,y,z) && !suiteVisit?.doorway(x,BL.pokerBasement.floorAt(x,z,y),z);
   const terracePackAllowed = cave => cave === avatar && pilot.player === cave && !seated && !cave.camp.seat && !panel.focused && !leaving &&
     carry.phase === IDLE && !liftRide && !galleryLifts?.moving && !loungeChair && !bridgeTime && (roofLevel() || roofApproach() || salon === 0 || outdoors() && !belowTerrace() ||
-      inGalleries(avatar.root.position.x,avatar.root.position.y-avatar.baseY,avatar.root.position.z));
+      packBelow(avatar.root.position.x,avatar.root.position.y-avatar.baseY,avatar.root.position.z));
   const packState = { owned: false, equipped: false, fuel: 0, blocked: false };
   const jetpackStatus = cave => {
     packState.owned = !!cave?.jetpackOwned;
@@ -997,7 +998,7 @@
         const lobby=BL.pokerGalleryLifts,r=actor.bodyRadius, supportY=landingFeet(y);
         if((BL.pokerBasement.floorAt(ax,az,y)!==-Infinity || BL.pokerBasement.floorAt(bx,bz,y)!==-Infinity)){
           // A suite's door is judged by the floor below, so nobody jumps or flies past a closed one.
-          if(suiteVisit && !suiteVisit.clear(ax,bx,BL.pokerBasement.floorAt(ax,az,y),bz))return false;
+          if(suiteVisit && !suiteVisit.clear(ax,bx,BL.pokerBasement.floorAt(ax,az,y),bz,y))return false;
           if(BL.pokerBasement.clear(ax,az,bx,bz,y,r,null,h))return true;
           // The rear landing overlaps the doorway. It still supports lateral travel outside the wall.
           if(Math.max(az,bz)>-34-r)return false;
