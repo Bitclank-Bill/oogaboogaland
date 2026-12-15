@@ -657,7 +657,7 @@
     if (fade === 0) settled();
   };
   // Fills in CSS pixels (clientWidth/clientHeight, cached above), not backing-store pixels.
-  // Loading holds stay plain black, including an instant crossing awaiting its destination.
+  // The fade paints black; coverCrossing puts the loading curtain over a sustained hold.
   const drawFade = () => {
     overlayCtx.globalAlpha = transition && transition.instant && (!transition.ready || transition.entering) ? 1 : fade;
     overlayCtx.fillStyle = "#000000";
