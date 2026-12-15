@@ -93,8 +93,11 @@
   // A four-metre loop wraps from the bed onto either bank. Projecting diagonally
   // across the section gives upright walls and the flat bed the same glyph scale.
   const CODE_LENGTH=4, CODE_WIDTH=9, DIAGONAL=Math.SQRT1_2;
-  const codeFace = (g,points,start=0) => M.face(g,points.map(([x,y,z])=>
-    M.pushVert(g,(x+y)*DIAGONAL,z-start,(x-y)*DIAGONAL)),[210,199,183],{emissive:.85});
+  const codeFace = (g,points,start=0,k=1) => M.face(g,points.map(([x,y,z])=>
+    M.pushVert(g,(x+y)*DIAGONAL,z-start,(x-y)*DIAGONAL)),[210,199,183].map(c=>c*k),{emissive:.85*k});
+  // The light falls off from the lip to the foot of each wall, in bands from the bed
+  // up, and over the edge of the bed. The gallery's ceiling channel shares it.
+  const CODE_WALL=Object.freeze([.34,.46,.64,.86]), CODE_FOOT=.7, CODE_EDGE=.12;
   const codeRotation = () => {
     const half=Math.PI/8;
     return new Float32Array([Math.cos(half)*DIAGONAL,Math.sin(half)*DIAGONAL,
@@ -112,7 +115,7 @@
     let straightMesh;
     const origin=sections===spans?WELL.near:0;
     const tileAt=z=>Math.floor((z-origin)/CODE_LENGTH)*CODE_LENGTH+origin;
-    const strip=(a,b,c,d)=>{
+    const strip=(a,b,c,d,shade=1)=>{
       const length=Math.max(b[2]-a[2],c[2]-d[2]);
       const cuts=[0,1];
       for(let z=tileAt(a[2])+CODE_LENGTH;z<Math.max(b[2],c[2])-1e-6;z+=CODE_LENGTH)
@@ -127,15 +130,24 @@
         let g=tiles.get(start);
         if(!g){g=M.geometry();g.castShadow=false;tiles.set(start,g);}
         const points=[mix(a,b,lo),mix(a,b,hi),mix(d,c,hi),mix(d,c,lo)];
-        codeFace(g,points,start);
+        codeFace(g,points,start,shade);
       }
     };
-    const section=(za,zb,innerA,innerB,outerA,outerB,side,bed,innerWall)=>{
+    const section=(za,zb,innerA,innerB,outerA,outerB,side,bed,innerWall,shaded=!lite)=>{
       const at=(x,y,z)=>[side*x,y,z];
-      const face=(a,b,c,d)=>side===1?strip(a,b,c,d):strip(d,c,b,a);
-      face(at(innerA,bed,za),at(innerB,bed,zb),at(outerB,bed,zb),at(outerA,bed,za));
-      face(at(outerA,bed,za),at(outerB,bed,zb),at(outerB,PANE_Y,zb),at(outerA,PANE_Y,za));
-      if(innerWall)face(at(innerA,PANE_Y,za),at(innerB,PANE_Y,zb),at(innerB,bed,zb),at(innerA,bed,za));
+      const face=(a,b,c,d,k)=>side===1?strip(a,b,c,d,k):strip(d,c,b,a,k);
+      const across=(t,u,k)=>face(at(innerA+(outerA-innerA)*t,bed,za),at(innerB+(outerB-innerB)*t,bed,zb),
+        at(innerB+(outerB-innerB)*u,bed,zb),at(innerA+(outerA-innerA)*u,bed,za),k);
+      // Canvas draws the code unshaded, and the vault's well has its own depth.
+      const bands=shaded?CODE_WALL:[1],edge=shaded?CODE_EDGE:0;
+      if(edge && innerWall)across(0,edge,CODE_FOOT);
+      across(innerWall?edge:0,1-edge,1);
+      if(edge)across(1-edge,1,CODE_FOOT);
+      bands.forEach((k,i)=>{
+        const lo=bed+(PANE_Y-bed)*i/bands.length,hi=bed+(PANE_Y-bed)*(i+1)/bands.length;
+        face(at(outerA,lo,za),at(outerB,lo,zb),at(outerB,hi,zb),at(outerA,hi,za),k);
+        if(innerWall)face(at(innerA,hi,za),at(innerB,hi,zb),at(innerB,lo,zb),at(innerA,lo,za),k);
+      });
     };
     const bed=CODE_BED;
     for(const {za,zb,side,ia,ib,oa,ob} of sections){
@@ -149,12 +161,17 @@
         if(side===1)strip(left,l,r,right);else strip(right,r,l,left);
         if(k===n/16-1){
           const top=[u,PANE_Y,za],end=[u,PANE_Y,v];
-          if(side===1)strip(right,r,end,top);else strip(top,end,r,right);
+          const bands=lite?[1]:CODE_WALL,up=(p,q,t)=>[u,p[1]+(q[1]-p[1])*t,p[2]];
+          bands.forEach((k,i)=>{
+            const t=i/bands.length,w=(i+1)/bands.length;
+            const face=[up(right,top,t),up(r,end,t),up(r,end,w),up(right,top,w)];
+            strip(...side===1?face:face.reverse(),k);
+          });
         }
       }
     }
     if(sections!==spans)return [{start:0,mesh:tiles.get(0)}];
-    for(const side of [-1,1])section(WELL.far,WELL.near,0,0,WELL.half-.025,WELL.half-.025,side,-WELL.depth-.015,false);
+    for(const side of [-1,1])section(WELL.far,WELL.near,0,0,WELL.half-.025,WELL.half-.025,side,-WELL.depth-.015,false,false);
     for(const [start,g] of tiles){
       // The straight sections on either side of the bull instance one mesh.
       const straight=start>=WELL.near && start+CODE_LENGTH<=-FORK || start>=FORK && start+CODE_LENGTH<=26;
@@ -954,5 +971,5 @@
     const dispose = () => { mechanism.dispose(); while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
     return { root, channel, clock, pedestal, compass, vaultDoor, mechanism, iceChain, halving, aquarium, observe, blockRibbon, update, dispose };
   };
-  BL.pokerHall = Object.freeze({ CODE_LENGTH, codeRotation, bridgeChannel, bridgeEnd, build, floatingQuote, hangMoon, lunarSurface });
+  BL.pokerHall = Object.freeze({ CODE_LENGTH, CODE_WALL, CODE_FOOT, CODE_EDGE, codeRotation, bridgeChannel, bridgeEnd, build, floatingQuote, hangMoon, lunarSurface });
 })();

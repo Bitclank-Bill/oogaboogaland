@@ -189,10 +189,9 @@
     return g;
   };
   // A tile of the bed and its walls. Projecting diagonally across the section
-  // keeps the glyphs the same size on both, as the hall's lining does. The light
-  // falls off from the lip to the foot of each wall, so the depth reads from
-  // either deck. Each row of a side starts with the two edges of the bed.
-  const WALL=[.34,.46,.64,.86],FOOT=.7;
+  // keeps the glyphs the same size on both, and the walls darken to the bed, as in
+  // the hall. Each row of a side starts with the two edges of the bed.
+  const {CODE_WALL:WALL,CODE_FOOT:FOOT,CODE_EDGE:EDGE}=BL.pokerHall;
   const sheet=(start,length,lite,offset=0)=>{
     const g=M.geometry(),color=[210,199,183],curved=start<FORK && start+length> -FORK;
     const steps=curved?bendSteps(lite):lite?10:1;
@@ -203,7 +202,7 @@
       for(let i=0;i<=steps;i++){
         const v=offset+i*length/steps,a=course(start+v,0),b=course(start+v,half),row=[];
         // The straight runs have no inner wall, and no shadow down the middle.
-        for(const u of [0,1,.12,.88])row.push(vertex(s*(a+(b-a)*u),tall/2,v));
+        for(const u of [0,1,EDGE,1-EDGE])row.push(vertex(s*(a+(b-a)*u),tall/2,v));
         for(let k=1;k<=WALL.length;k++)for(const x of [a,b])row.push(vertex(s*x,tall/2-tall*k/WALL.length,v));
         if(i){
           const inside=a || open;
@@ -226,7 +225,7 @@
   // and one clear pane across the opening.
   const glazing=(rear,front,lite)=>{
     const frame=M.geometry(),pane=M.geometry(),rows=rowsOf(rear,front,lite);
-    const brass=BL.math.hexToRgb("#b8893b"),bright=BL.math.hexToRgb("#f1b95d"),glass=BL.math.hexToRgb("#bad3d4");
+    const brass=BL.math.hexToRgb("#b8893b"),glass=BL.math.hexToRgb("#bad3d4");
     const foot=-LIP-.035,floor=-LIP-.01,back=lite?-LIP:.02;
     const band=(g,s,a,b,c,d,color,emissive)=>{
       const ids=[a,b,c,d].map(([x,y,z])=>M.pushVert(g,s*x,y,z));
@@ -238,11 +237,11 @@
       const A=Math.max(0,course(z,-LIP_WIDTH)),B=Math.max(0,course(Z,-LIP_WIDTH));
       for(const s of [-1,1]){
         band(pane,s,[a,floor,z],[c,floor,z],[d,floor,Z],[b,floor,Z],glass,.32);
-        band(frame,s,[c,foot,z],[C,foot,z],[D,foot,Z],[d,foot,Z],bright,.72);
+        band(frame,s,[c,foot,z],[C,foot,z],[D,foot,Z],[d,foot,Z],brass,.62);
         band(frame,s,[c,-LIP,z],[c,foot,z],[d,foot,Z],[d,-LIP,Z],brass,.62);
         band(frame,s,[C,foot,z],[C,back,z],[D,back,Z],[D,foot,Z],brass,.4);
         if(!a && !b)continue;
-        band(frame,s,[A,foot,z],[a,foot,z],[b,foot,Z],[B,foot,Z],bright,.72);
+        band(frame,s,[A,foot,z],[a,foot,z],[b,foot,Z],[B,foot,Z],brass,.62);
         band(frame,s,[a,foot,z],[a,-LIP,z],[b,-LIP,Z],[b,foot,Z],brass,.62);
         band(frame,s,[A,back,z],[A,foot,z],[B,foot,Z],[B,back,Z],brass,.4);
       }
@@ -252,7 +251,7 @@
       const z=s<0?rear:front,Z=z+s*LIP_WIDTH,w=half+LIP_WIDTH;
       const strip=(y,v,Y,V,color,emissive)=>M.face(frame,
         [[-w,y,v],[w,y,v],[w,Y,V],[-w,Y,V]].map(([x,y,z])=>M.pushVert(frame,s*x,y,z)),color,{emissive});
-      strip(foot,z,foot,Z,bright,.72);
+      strip(foot,z,foot,Z,brass,.62);
       strip(foot,Z,back,Z,brass,.4);
       strip(-LIP,z,foot,z,brass,.62);
     }
