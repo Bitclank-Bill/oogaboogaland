@@ -593,8 +593,6 @@ uniform sampler2DShadow uShadow;
 uniform float uShadowTexel;
 uniform vec4 uLights[64];
 uniform int uLightCount;
-uniform highp uvec4 uLightTiles[16];
-uniform vec2 uLightGrid;
 uniform vec4 uSpotLight[6];
 ${VIEW_DIRECTION_GLSL}
 uniform vec3 uFog;
@@ -819,21 +817,8 @@ vec3 lightFactorAt(vec3 n) {
   factor += uSun * toon * uDirectStrength * lit;
   // Painted shadows: what the sun misses takes a cool violet fill instead of only going dark.
   factor += vec3(0.05, 0.04, 0.11) * uDirectStrength * (1.0 - lit * toon);
-  uint mask = 0u;
-  if (uLightGrid.x > 0.0) {
-    ivec2 tile = clamp(ivec2(gl_FragCoord.xy * uLightGrid), ivec2(0), ivec2(7));
-    mask = uLightTiles[tile.y * 2 + tile.x / 4][tile.x % 4];
-  }
-  for (int j = 0; j < 32; j++) {
-    if (j >= uLightCount) break;
-    int i = j;
-    if (uLightGrid.x > 0.0) {
-      if (mask == 0u) break;
-      // Isolate the lowest set bit. Its exponent is the original lamp index,
-      // so the surviving contributions still add in exactly the same order.
-      i = int(floatBitsToUint(float(mask & (0u - mask))) >> 23u) - 127;
-      mask &= mask - 1u;
-    }
+  for (int i = 0; i < 32; i++) {
+    if (i >= uLightCount) break;
     vec4 lp = uLights[i * 2];
     vec3 ld = lp.xyz - vWorld;
     float d2 = dot(ld, ld);
@@ -1766,7 +1751,7 @@ void main() {
   const ORDINARY_MESH_FS = derive(MESH_FS, ["flat in vec4 vVoxel;", "uniform vec4 uVoxel;"], [/\bvVoxel\b/g, "uVoxel"]);
   // The camera's depth pre-pass: the mesh shader's cuts and nothing else, the rest compiled away.
   const DEPTH_MESH_FS = ORDINARY_MESH_FS.slice(0, ORDINARY_MESH_FS.indexOf("void main() {")) + "void main() {\n  if (clipped()) discard;\n}";
-  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uLightTiles", "uLightGrid", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uWaterLamps", "uWaterShore", "uChrome", "uPolishedStone", "uCarvedIce", "uFrostSkin", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
+  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uWaterLamps", "uWaterShore", "uChrome", "uPolishedStone", "uCarvedIce", "uFrostSkin", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
   const ORDINARY_SHADOW_VS = derive(SHADOW_VS, [RIG_GLSL, ""], ["rigMatrix(mat4(aM0, aM1, aM2, aM3))", "mat4(aM0, aM1, aM2, aM3)"],
     ["layout(location=6) in vec4 aM3;\n\n", "layout(location=6) in vec4 aM3;\n"]);
   const LINE_VS = `#version 300 es
@@ -3918,7 +3903,8 @@ void main() {
     };
     // A long wall, flat floor or rail has a loose enclosing sphere. Project its three
     // transformed half-axes onto each capture plane to bound the rigid mesh exactly.
-    let tiledLighting = false, tightStaticBounds = false, trimPassInstances = false;
+    let tightStaticBounds = false, trimPassInstances = false;
+    let roomDepth = false, tiledLighting = false;
     const boxInView = (rec, index, planes) => {
       let w, hx, hy, hz;
       const o = index * 4, x = rec.spheres[o], y = rec.spheres[o+1], z = rec.spheres[o+2];
@@ -4699,12 +4685,32 @@ void main() {
     window.addEventListener("resize", onResize);
     if (window.visualViewport) window.visualViewport.addEventListener("resize", onResize);
     let projection=null, projectionImage=null;
-    // Only the illuminated room requests these programs. The ordinary shaders and
-    // depth pass stay byte-identical, including the high-throughput race rig.
+    // Keep tiled lighting out of the ordinary, depth and race shaders. The
+    // hall and the nave share the packing code but only the nave samples glass.
+    const tiledFragment = source => source.replace("uniform int uLightCount;", `uniform int uLightCount;
+uniform highp uvec4 uLightTiles[16];
+uniform vec2 uLightGrid;`).replace(`  for (int i = 0; i < 32; i++) {
+    if (i >= uLightCount) break;`, `  uint mask = 0u;
+  if (uLightGrid.x > 0.0) {
+    ivec2 tile = clamp(ivec2(gl_FragCoord.xy * uLightGrid), ivec2(0), ivec2(7));
+    mask = uLightTiles[tile.y * 2 + tile.x / 4][tile.x % 4];
+  }
+  for (int j = 0; j < 32; j++) {
+    if (j >= uLightCount) break;
+    int i = j;
+    if (uLightGrid.x > 0.0) {
+      if (mask == 0u) break;
+      // Isolate the lowest set bit. Its exponent is the original lamp index,
+      // so the surviving contributions still add in exactly the same order.
+      i = int(floatBitsToUint(float(mask & (0u - mask))) >> 23u) - 127;
+      mask &= mask - 1u;
+    }`);
     const projectedPrograms=(parent,rig)=>{
       const sets=res.projectionSets || (res.projectionSets=new Map());
-      if(!sets.has(parent)){
-        let fs=(rig?MESH_FS:ORDINARY_MESH_FS).replace("uniform float uDiffuseFloor;",`uniform sampler2D uCharacterProjection;
+      const key=projection?parent:parent.mesh;
+      if(!sets.has(key)){
+        let fs=tiledFragment(rig?MESH_FS:ORDINARY_MESH_FS);
+        if(projection)fs=fs.replace("uniform float uDiffuseFloor;",`uniform sampler2D uCharacterProjection;
 uniform int uReceiveProjection;
 uniform vec4 uProjectionOrigin, uProjectionShape, uProjectionHearth, uProjectionVault;
 uniform vec3 uProjectionDirection;
@@ -4765,12 +4771,12 @@ uniform float uDiffuseFloor;`)
   }
   vec3 lit = base * lightFactor + leafSheen;`);
         if(gl.getExtension("OES_shader_multisample_interpolation"))fs=fs.replace("#version 300 es","#version 300 es\n#extension GL_OES_shader_multisample_interpolation : require\n#define MATRIX_SAMPLE_INTERPOLATION");
-        const uniforms=MESH_UNIFORMS.concat(["uCharacterProjection","uReceiveProjection","uProjectionOrigin","uProjectionShape","uProjectionHearth","uProjectionVault","uProjectionDirection"]);
+        const uniforms=MESH_UNIFORMS.concat(["uLightTiles","uLightGrid","uCharacterProjection","uReceiveProjection","uProjectionOrigin","uProjectionShape","uProjectionHearth","uProjectionVault","uProjectionDirection"]);
         const vs=rig?MESH_VS:ORDINARY_MESH_VS,mesh=compile(vs,fs,uniforms);
         const plain=compile(vs,fs.replace("#version 300 es","#version 300 es\n#define PLAIN"),uniforms);
-        sets.set(parent,{...parent,mesh,plain});
+        sets.set(key,{...parent,mesh,plain});
       }
-      const set=sets.get(parent);
+      const set=sets.get(key);
       if(!set.projectionReady){
         if(parallel && (!gl.getProgramParameter(set.mesh.prog,parallel.COMPLETION_STATUS_KHR) ||
             !gl.getProgramParameter(set.plain.prog,parallel.COMPLETION_STATUS_KHR)))return parent;
@@ -5157,6 +5163,7 @@ uniform float uDiffuseFloor;`)
         || (glassPass ? glassRecords : blendPass ? blendRecords : activeRecords));
       for (let i = 0; i < drawRecords.length; i++) {
         const rec = drawRecords[i], g = rec.geometry, program = programs[useProgram];
+        if (roomDepth && g.characterPart) continue;
         if (g.architectFeedOnly && !cameraFeedRoom) continue;
         if ((g.cameraFeedSource || null) !== cameraFeedSource) continue;
         if (cameraFeedCapture && (g.reflector || g.mirrorSource || g.architectRoom && !cameraFeedRoom || g.lightBeam)) continue;
@@ -5518,7 +5525,7 @@ uniform float uDiffuseFloor;`)
         tileLights(mirrorViewProj, captureLights);
         gl.uniform4uiv(pg.mesh.u.uLightTiles, lightTiles);
         gl.uniform2f(pg.mesh.u.uLightGrid, 8/captureWidth, 8/captureHeight);
-      } else gl.uniform2f(pg.mesh.u.uLightGrid, 0, 0);
+      } else if (pg.mesh.u.uLightGrid) gl.uniform2f(pg.mesh.u.uLightGrid, 0, 0);
       gl.uniform4fv(pg.mesh.u.uSpotLight, spotUniform(spotLight));
       gl.uniform3fv(pg.mesh.u.uFog, fog);
       gl.uniform2f(pg.mesh.u.uFogRange, fogNear, fogFar);
@@ -6009,8 +6016,8 @@ uniform float uDiffuseFloor;`)
       pictureFog = !!fog && opts.pictureFog === true; pictureFogColor = fogColor; pictureFogA = fogA; pictureFogB = fogB;
       if (fogVeil > 0) for (let i = 0; i < 3; i++) veiledClear[i] = clearOpt[i] + (fog[i] - clearOpt[i]) * fogVeil;
       const clear = fogVeil > 0 ? veiledClear : clearOpt;
+      if(projection || opts.tiledLighting)programs=projectedPrograms(programs,rigMode);
       // `windTime` holds the sway where it stands (seconds; a scene's GAME MODE); otherwise the wind runs on the clock.
-      if(projection)programs=projectedPrograms(programs,rigMode);
       const windTime = Number.isFinite(opts.windTime) ? opts.windTime : performance.now() * 0.001 % 3600;
       gl.useProgram(programs.plain.prog);
       gl.uniform1f(programs.plain.u.uWindTime, windTime);
@@ -6097,7 +6104,7 @@ uniform float uDiffuseFloor;`)
       culled = drawn = suppressed = smallCulled = rippleSurfaces = rippleWaves = 0;
       shadowFrame++;
       stableCasters=opts.stableShadowCasters===true;
-      tiledLighting = opts.tiledLighting === true;
+      tiledLighting = opts.tiledLighting === true && programs.projectionReady;
       tightStaticBounds=opts.tightStaticBounds===true;
       trimPassInstances = opts.trimPassInstances === true;
       fogCull = opts.fogCull === true && fog && fogFar > fogNear && !projection ? fogFar : Infinity;
@@ -6564,7 +6571,7 @@ uniform float uDiffuseFloor;`)
         if (tiled) {
           gl.uniform4uiv(mp.u.uLightTiles, lightTiles);
           gl.uniform2f(mp.u.uLightGrid, 8/pw, 8/ph);
-        } else gl.uniform2f(mp.u.uLightGrid, 0, 0);
+        } else if (mp.u.uLightGrid) gl.uniform2f(mp.u.uLightGrid, 0, 0);
         gl.uniform4fv(mp.u.uSpotLight, spotUniform(spotLight));
         gl.uniform3fv(mp.u.uFog, fogColor);
         gl.uniform2f(mp.u.uFogRange, fogA, fogB);
@@ -6600,10 +6607,14 @@ uniform float uDiffuseFloor;`)
         applyViewDirection(dp, proj, view);
         gl.uniform1f(dp.u.uWindTime, windTime);
         gl.colorMask(false, false, false, false);
+        // Hundreds of small costume meshes cost more to submit twice than
+        // they hide. Let them write depth in the colour pass against the room.
+        roomDepth = opts.roomDepth === true;
         drawParts("mesh", "depth", true, true);
         gl.colorMask(true, true, true, true);
-        gl.depthFunc(gl.EQUAL);
-        gl.depthMask(false);
+        gl.depthFunc(roomDepth ? gl.LEQUAL : gl.EQUAL);
+        gl.depthMask(roomDepth);
+        roomDepth = false;
         gl.useProgram(pg.mesh.prog);
       }
       if (plainFrame) {

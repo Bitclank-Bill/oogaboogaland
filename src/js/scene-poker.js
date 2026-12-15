@@ -5493,6 +5493,7 @@
     const interiorView = salon===0 || salon<0 && crossing===BL.pokerCrossing.ZONE.HALL && !cabin && room.root.visible &&
       Math.abs(camera.position.x)<35 && Math.abs(camera.position.z)<35 && camera.position.y>0;
     renderOpts.tiledLighting = interiorView;
+    renderOpts.roomDepth = interiorView && salon<0;
     renderOpts.heavyOverdraw = !compactFloor.matches && pilot.player===avatar && (interiorView ||
       salon<0 && (cabin || avatar.root.position.x>BL.pokerRailway.edge-9 && camera.target.x>=camera.position.x-.2*Math.abs(camera.target.z-camera.position.z)));
     const inLowerCore=salon<0 && avatar.root.position.y-avatar.baseY< -2.3;
@@ -5965,7 +5966,7 @@
     const count = input.targetCount; input.dispose();
     document.body.removeAttribute("data-poker-seated");
     document.body.removeAttribute("data-poker-table-view");
-    renderOpts.lights=hallLights;renderOpts.heavyOverdraw=false;renderOpts.tiledLighting=false;
+    renderOpts.lights=hallLights;renderOpts.heavyOverdraw=false;renderOpts.tiledLighting=renderOpts.roomDepth=false;
     scene.input = scene.debug = null;
     hallSide = farTables = null; hallHidden = false;
     hud = panel = pilot = fx = people = avatar = room = mirror = input = session = game = world = go = cosmos = snow = null;
