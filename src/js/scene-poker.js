@@ -1076,6 +1076,8 @@
   };
   const sectionalReach=1.9,seatedReach=1.55;
   let loungeChair=null,bridgeTime=0,bridgeHeight=0,bullSeen=0,bullHold=null;
+  // A plinth that turns (the bull's, the bear's) turns the view with it in first person, as it turns the Ooga's eyes.
+  const rideTurn=turn=>{ if(pilot.player===avatar && pilot.mode==="first-person"){pilot.orbit.yaw+=turn;pilot.orbit.tYaw+=turn;} };
   // The stained glass room names what Action will do on the act button, never over the cursor: the same order as
   // `useNear` tries it. Null hands the button back to the pilot's own label.
   // The act button shows only with touch sticks, so a desktop visitor reads the same action as a line: "Space: sit",
@@ -5109,7 +5111,7 @@
     const bullYaw=BL.pokerBull.pose.yaw,turn=Math.atan2(Math.sin(bullYaw-bullSeen),Math.cos(bullYaw-bullSeen));
     if(salon<0 && turn && avatar.hop===0 && feet.y-avatar.baseY>.5 && feet.x*feet.x+feet.z*feet.z<BL.pokerFountain.RADIUS**2){
       const c=Math.cos(turn),s=Math.sin(turn),x=feet.x,z=feet.z;
-      feet.x=x*c+z*s; feet.z=-x*s+z*c; avatar.root.rotation.y+=turn;
+      feet.x=x*c+z*s; feet.z=-x*s+z*c; avatar.root.rotation.y+=turn; rideTurn(turn);
     }
     bullSeen=bullYaw;
     // While the Ooga is up on the bull's plinth its pet waits on the floor just outside it, sitting, facing the bull,
@@ -5521,7 +5523,7 @@
       if(turn && salon===2 && pilot.player===avatar && !avatar.hop && !liftRide &&
         Math.abs(bear.surfaceAt(p.x,p.z,feet)-feet)<.025){
         const z=bear.pedestal.position.z,dx=p.x,dz=p.z-z,c=Math.cos(turn),s=Math.sin(turn);
-        p.x=dx*c+dz*s;p.z=z+dz*c-dx*s;avatar.root.rotation.y+=turn;
+        p.x=dx*c+dz*s;p.z=z+dz*c-dx*s;avatar.root.rotation.y+=turn;rideTurn(turn);
       }
       bear.update(yaw,BL.chain.snapshot,now,camera,calm?Infinity:blockAge);
     }
