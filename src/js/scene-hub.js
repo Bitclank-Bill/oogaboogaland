@@ -12786,9 +12786,13 @@
     // Driving an Ooga builds the visitor a separate body (crew.js); its NPC stays on its track, drawn as a ghost.
     // The body takes part in the mirror and every portal as a roster Ooga does, for exactly as long as it exists.
     shared.separateBodies = true;
-    shared.onBody = (body, on) => {
+    const portals = [factoryMouth, bcaMouth, bifrostIsle].filter(Boolean);
+    const trackCharacter = body => {
       const height = body.traits.height * 2, verts = Math.max(body.headOpen.verts.length, body.headClosed.verts.length);
-      const portals = [factoryMouth, bcaMouth, bifrostIsle];
+      trackMirrorObject(body.root, height, verts);
+      for (const place of portals) place.phase.body.track(body.root, height, verts);
+    };
+    shared.onBody = (body, on) => {
       if (on) {
         // Its root is sightHidden, like a remote rig's: its UI uses the overlay's exact visibility test, and no scenery
         // pass or registry refresh takes it for scenery. The outline registry holds it as a character instead (guideBody);
@@ -12799,15 +12803,14 @@
         body.solidBounds = new Float64Array(6);
         mirrorActorRadius(body);
         crew?.setJetpackOwnership(body, true, hubModels.jetpack(), hubModels.jetFlame());
-        trackMirrorObject(body.root, height, verts);
-        for (const place of portals) place?.phase.body.track(body.root, height, verts);
+        trackCharacter(body);
         guideBody(body, true);
         npcGhosts?.set(body.npc, true);
       } else {
         // Forgotten while it still stands in the scene: crew.js detaches it only after this.
         guideBody(body, false);
         untrackMirrorObject(body.root);
-        for (const place of portals) place?.phase.body.untrack(body.root);
+        for (const place of portals) place.phase.body.untrack(body.root);
         fx.hush(body);
         npcGhosts?.set(body.npc, false);
       }
@@ -12881,25 +12884,15 @@
     listenHammockShots();
     BL.net.setHub(true);
     for (const cave of crew.list) crew.setJetpackOwnership(cave, true, hubModels.jetpack(), hubModels.jetFlame());
-    mirrorCave.body = BL.mirrorBody.create(mirrorCave.node, crew.cavemen);
+    mirrorCave.body = BL.mirrorBody.create(mirrorCave.node, new Map());
     pile.core.geometry.cameraFeedKeep = true;
     models.bananaTileGeometry().cameraFeedKeep = models.bananaTileGeometry(true).cameraFeedKeep = true;
     architectCave = BL.architectCave.create({ root, renderer, camera, pilot, crew, mirror: mirrorCave, weather, mouths: island.mouths,
       places: { pool: mempoolIsland.place, repos: repoIsland.spot, sphere: timechainIsland.place, bifrost: bifrostIsle?.site.node.position,
         hq: island.headquarters, library: LIBRARY, gate: island.gate } });
     yield* pause(slice);
-    for (const cave of crew.list) entropyLab.phase.body.track(cave.root, cave.traits.height * 2,
-      Math.max(cave.headOpen.verts.length, cave.headClosed.verts.length));
-    if (factoryMouth) for (const cave of crew.list) factoryMouth.phase.body.track(cave.root, cave.traits.height * 2,
-      Math.max(cave.headOpen.verts.length, cave.headClosed.verts.length));
-    if (bcaMouth) for (const cave of crew.list) bcaMouth.phase.body.track(cave.root, cave.traits.height * 2,
-      Math.max(cave.headOpen.verts.length, cave.headClosed.verts.length));
-    if (bifrostIsle) for (const cave of crew.list) bifrostIsle.phase.body.track(cave.root, cave.traits.height * 2,
-      Math.max(cave.headOpen.verts.length, cave.headClosed.verts.length));
-    for (const veil of caveVeils) for (const cave of crew.list) veil.phase.body.track(cave.root, cave.traits.height * 2,
-      Math.max(cave.headOpen.verts.length, cave.headClosed.verts.length));
-    for (let caveIndex = 0; caveIndex < crew.list.length; caveIndex++) {
-      const cave = crew.list[caveIndex];
+    for (const cave of crew.list) {
+      trackCharacter(cave);
       cave.root.matrixLiving = true;
       cave.solidBounds = new Float64Array(6);
       mirrorActorRadius(cave);
