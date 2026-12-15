@@ -11,14 +11,14 @@
   "use strict";
   const BL = window.BL, M4 = BL.math.mat4;
   const CALM = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
-  // Orbs a second, the ring they rise from (shares of the body's height), how far up toward the waist each gets before
-  // it fades (a share of the hip's height), their drift (m/s) and life (s). Each rises at a steady pace, with no gravity.
-  const DUST = { rate: 16, ring: [0.16, 0.6], reach: [0.7, 1], drift: 0.05, life: [1.6, 2.6] };
+  // Orbs a second, the ring they rise from (shares of the body's height), how far up each gets before it fades (a share of the
+  // hip's height: to the waist and a little over), their drift (m/s) and life (s). Each rises at a steady pace, with no gravity.
+  const DUST = { rate: 16, ring: [0.16, 0.6], reach: [0.95, 1.4], drift: 0.05, life: [1.6, 2.6] };
   const SPARK = { every: 0.16, up: [0.5, 1.1], drift: 0.22, life: [0.5, 1.1] };
   const bits = (list) => list.map(([color, w]) => BL.models.particleGeometry(color, w, 1));
-  // Small round orbs in soft warm tones.
+  // Small round orbs in red, white and orange.
   const orb = (color, r) => BL.models.lathe({ profile: [[0, -r], [r * 0.71, -r * 0.71], [r, 0], [r * 0.71, r * 0.71], [0, r]], segments: 8, color, emissive: 0.85 });
-  const DUST_BITS = [["#ffdcae", 0.011], ["#ffe9cc", 0.008], ["#ffc88a", 0.013], ["#fff4e2", 0.007], ["#ffd39a", 0.01]].map(([color, r]) => orb(color, r));
+  const DUST_BITS = [["#ff3b1f", 0.011], ["#ffffff", 0.008], ["#ff7a14", 0.013], ["#ffffff", 0.007], ["#ff5a10", 0.01], ["#e8200f", 0.009]].map(([color, r]) => orb(color, r));
   const SPARK_BITS = bits([["#ff7a1a", 0.03], ["#ffc14d", 0.022], ["#fff0b0", 0.016]]);
   const AT = new Float32Array(3);
   const between = (r) => r[0] + Math.random() * (r[1] - r[0]);
