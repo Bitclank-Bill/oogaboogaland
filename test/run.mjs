@@ -4662,7 +4662,7 @@ const changedArgs = (args) => {
   return [...args.filter((a) => a !== "changed" && a !== "--list"), ...picked, "unit"];
 };
 const ARGS = process.argv.slice(2).includes("changed") ? changedArgs(process.argv.slice(2)) : process.argv.slice(2);
-for (const a of ARGS) if (!SCENES.includes(a) && !["--browser-only", "unit", "poker-unit", "cloud-hopper-arcade", "cloud-hopper-record", "cloud-hopper-controller", "highscores-unit", "chat-unit", "integration-unit", "ooga-chat-app", "character-catalog-app", "equipment-app", "svrn-unit", "svrn-review", "vacancy-unit", "rescue-unit", "wallets-unit", "portal-unit", "water-baseline", "water-review", "water-unit", "stackchain-review", "stackchain-unit", "dsb-menus-unit", "maxis-unit", "exterior-unit", "rulers-unit", "ink-unit", "big-unit", "perf", "full", "poker-protocol"].includes(a)) throw new Error(`Unknown argument "${a}" (unit | perf | full | poker-protocol | --browser-only <scene> | ${SCENES.join(" | ")})`);
+for (const a of ARGS) if (!SCENES.includes(a) && !["--browser-only", "unit", "poker-unit", "cloud-hopper-arcade", "cloud-hopper-record", "cloud-hopper-controller", "highscores-unit", "chat-unit", "integration-unit", "ooga-chat-app", "character-catalog-app", "equipment-app", "farmer-unit", "svrn-unit", "svrn-review", "vacancy-unit", "rescue-unit", "wallets-unit", "portal-unit", "water-baseline", "water-review", "water-unit", "stackchain-review", "stackchain-unit", "dsb-menus-unit", "maxis-unit", "exterior-unit", "rulers-unit", "ink-unit", "big-unit", "perf", "full", "poker-protocol"].includes(a)) throw new Error(`Unknown argument "${a}" (unit | perf | full | poker-protocol | --browser-only <scene> | ${SCENES.join(" | ")})`);
 const ONLY = process.env.ONLY || ""; // Optional comma-separated substrings within the requested scenes.
 const onlyMatches = value => ONLY.split(",").some(part => value.includes(part));
 const FULL = ARGS.includes("full");
@@ -51455,8 +51455,8 @@ const vacancyChecks = async BL => {
   record("Vacancies: frozen initial IDs are unique and contiguous 1 through 35",R.length===35&&new Set(R.map(p=>p.number)).size===35&&Array.from({length:35},(_,i)=>i+1).every(n=>V.resolve(n))&&Object.isFrozen(R)&&R.every(Object.isFrozen));
   record("Vacancies: published identities cannot silently renumber",JSON.stringify(R.map(p=>p.buildingId))===JSON.stringify([21,20,19,4,1,5,2,3,11,10,9,8,7,6,25,24,23,22,15,12,13,14,17,18,16,32,26,33,27,28,31,30,29].map(n=>"VACANT "+n).concat(["olympus-mill-east","olympus-mill-west"])));
   record("Vacancies: one two-part world sign belongs to each registered address",V.group.children.length===35&&P.every(p=>p.node.parent===V.group&&p.node.children.length===2&&p.plaque.parent===p.node&&p.lettering.parent===p.node)&&new Set(P.map(p=>p.building)).size===35);
-  const OCCUPIED={1:"Free Puppies Rescue",2:"Free Hardware Wallets",7:"SVRN Society"};
-  record("Vacancies: actual lettering preserves VAC numbers with only VAC 1, VAC 2 and VAC 7 occupied, by Free Puppies Rescue, Free Hardware Wallets and SVRN Society",P.every(p=>p.text===(OCCUPIED[p.address.number]||"VAC "+p.address.number)&&p.lettering.geometry===BL.dsbModels.text(p.text,"#fff4df")&&(p.address.status==="occupied")===!!OCCUPIED[p.address.number]));
+  const OCCUPIED={1:"Free Puppies Rescue",2:"Free Hardware Wallets",3:"Farmer Bill\'s",7:"SVRN Society"};
+  record("Vacancies: actual lettering preserves VAC numbers with only VAC 1, VAC 2, VAC 3 and VAC 7 occupied",P.every(p=>p.text===(OCCUPIED[p.address.number]||"VAC "+p.address.number)&&p.lettering.geometry===BL.dsbModels.text(p.text,"#fff4df")&&(p.address.status==="occupied")===!!OCCUPIED[p.address.number]));
   S.updateWorld(W.root);
   const bounds=node=>{const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity],q=[];for(let i=0;i<node.geometry.verts.length;i+=3){BL.math.mat4.transformPoint(q,node.local,...node.geometry.verts.slice(i,i+3));for(let j=0;j<3;j++){lo[j]=Math.min(lo[j],q[j]);hi[j]=Math.max(hi[j],q[j]);}}return {lo,hi};};
   const placement=P.map(p=>{const b=p.building,a=bounds(p.plaque),t=bounds(p.lettering),house=p.address.type==="house",front=house?b.d/2:2.1;
@@ -55222,6 +55222,52 @@ const stackchainChecks = BL => {
   C.dispose();I.dispose();record("Stackchain lifecycle: ten visits preserve exterior return and audio gates without growing room/input resources",lifecycle&&targets.size===0&&!roomRoot.children.includes(R.root)&&!I.audio.stats.contexts);
 };
 
+const farmerChecks = BL => {
+  const {order,items,catalog,packCode}=BL.farmerBills,box=order("SDGO"),haul=order("HAUL"),mix=order("DDA");
+  record("Farmer Bill’s: exact packs, duplicates and mixed cuts keep their one-time Shopify variants",
+    box.total===69&&box.url==="https://farmerbillsprovisions.com/buy/48604892233953:1?continue_to=/cart"&&
+    haul.total===118&&haul.lines[0].item.id==="51499756716257"&&haul.bags.reduce((s,b)=>s+b.oz,0)===26&&
+    mix.total===72&&mix.url==="https://farmerbillsprovisions.com/buy/48604547317985:2,48604548169953:1?continue_to=/cart"&&
+    items.size===12&&new Set(Array.from(items.values(),b=>b.id)).size===12&&["","SDGGG","<",null,"XXXX","/buy"].every(c=>!order(c)));
+  const demo=BL.farmerBills.demo(),sample=demo.order("OGDS");
+  record("Farmer Bill’s: demo shows a pack discount and sold-out stock without checkout",sample.total===69&&sample.savings===3&&sample.url===null&&demo.order("M").blocked);
+  const root=BL.scene.createNode(),exterior={visible:true},noop=()=>{},weather={shared:{state:{muted:true}},setInterior:noop};
+  let point;
+  const I=BL.dsbInteriors.create({root,exterior,land:BL.dsbGeography.build(),weather,lock:noop,onChange:noop,relocate:p=>point=p});
+  const shelf=Array.from(items.values(),item=>({...item,stock:"available",price:1995}));
+  const special={id:"50001",name:"Limited edition",stock:"low",price:1499};
+  const sampler={...BL.farmerBills.variety,stock:"available",price:7295};
+  const live=catalog({items:[special,...shelf,sampler]});
+  const custom=live.order("#50001.O.#50001"),pack=live.order("OGDS");
+  record("Farmer Bill’s: new variants survive reordering and live totals use cents",
+    packCode(custom.bags)==="#50001.O.#50001"&&custom.total===49.93&&custom.lines[0].quantity===2&&custom.url===null&&
+    catalog({items:[...shelf,special]}).order(custom.code).total===custom.total&&pack.total===72.95&&pack.savings===6.85);
+  record("Farmer Bill’s: no substitution of missing products or more expensive packs",
+    !catalog({items:shelf}).order(custom.code)&&catalog({items:[...shelf,{...sampler,price:9999}]}).order("OGDS").total===79.8&&
+    catalog({items:[{...special,stock:"out"}]}).order("#50001").blocked&&!catalog({items:[]}).order("HAUL"));
+  const v=BL.dsbVacancies.REGISTRY[2],e=I.registry.get("farmer-bills"),use=p=>{I.request(p);I.update(.4);};
+  record("Farmer Bill’s: neighboring doors choose the right venue",["maxis-club","farmer-bills","free-wallets"].every(id=>I.target(I.registry.get(id).entry).id===id));
+  use(e.entry);
+  const shop=I.active.room,clear=(x,z,bx,bz)=>I.walkable(x,z,bx,bz,0,1.75,{bodyRadius:.44});
+  const visible=()=>shop.picks.filter(p=>p.node.visible&&p.route==="item-O").length;
+  shop.stock(live);const full=visible();
+  shop.stock(catalog({items:[special,{...shelf[0],stock:"low"}]}));const low=visible();
+  shop.stock(catalog({items:[special,{...shelf[0],stock:"out"}]}));const empty=visible();
+  shop.stock(live);shop.pack(custom,special,0);
+  record("Farmer Bill’s: shelves reflect stock changes without losing targets",full===3&&low===1&&empty===0&&visible()===3);
+  record("Farmer Bill’s: permanent VAC 3, packing table collision and clear east aisle to the ranch",
+    v.status==="occupied"&&v.interiorId===shop.id&&e.building.name==="VACANT 19"&&e.building.x===57&&e.building.z===57&&
+    !clear(0,4,0,1)&&clear(0,6,3.42,6)&&clear(3.42,6,3.42,-6)&&clear(3.42,-6,5,-9)&&shop.seats.every(s=>clear(s.walkAt.x,s.walkAt.z,s.walkAt.x,s.walkAt.z)));
+  use(shop.portal.point);const r=I.active.room;
+  r.release();const locked=!r.opened;r.pump();r.update(2,2,point);r.release();r.update(16,18,point);
+  record("Farmer Bill’s: fill before release and reach both pasture controls",r.id==="farmer-ranch"&&locked&&r.filled&&r.complete&&clear(0,9,0,-4)&&clear(0,-1,9,-1));
+  record("Farmer Bill’s: facing the visible barn door offers the way back",I.target({x:0,y:0,z:12.8},0)===I.active.definition&&!I.target({x:0,y:0,z:12.8},Math.PI));
+  use(r.exit);const back=I.active.room===shop&&!I.target(point)&&shop.root.visible&&!r.root.visible;
+  use(shop.exit);
+  record("Farmer Bill’s: nested trip returns to the same table then the correct Chora doorway",back&&!I.active&&exterior.visible&&point===e.entry&&I.rooms.size===2);
+  I.dispose();
+};
+
 const svrnChecks = BL => {
   // Regression: a healthy interior has zero water targets, unlike its exterior doorway.
   const health={scene:"dsb",kind:"webgl2",ready:true,failure:"",frames:111,draws:17,curtain:false,lost:false,errors:[],initialized:true,capacity:24,records:411,textures:0,interior:"svrn-society",roomVisible:true,exteriorVisible:false};
@@ -55244,7 +55290,7 @@ const svrnChecks = BL => {
   let seating=true;for(const seat of R.seats){Object.assign(A.root.position,{x:seat.walkAt.x,y:A.baseY,z:seat.walkAt.z});A.hop=A.hopV=0;seating&&=C.sitPlayer(seat);C.steer(.6,0);C.look(seat.ry,.3,1);C.update(.2,1);seating&&=A.camp.seat===seat&&A.root.position.x===seat.x&&A.root.position.z===seat.z;C.steer(0,0);seating&&=C.standPlayer()&&!A.camp.seat&&!seat.sitter&&clear(A.root.position.x,A.root.position.z);}
   record("SVRN seating: two shared seats support pose, look, movement lock and safe stand",seating&&R.seats.length===2);
   const v=BL.dsbVacancies.REGISTRY.find(p=>p.number===7),e=I.registry.get("svrn-society");
-  record("SVRN address: occupied VAC 7 keeps VACANT 2 at 10/23 and original facade",v.status==="occupied"&&v.occupant==="SVRN Society"&&v.interiorId===R.id&&e.building.name===v.buildingId&&e.building.x===10&&e.building.z===23&&e.building.yaw===Math.PI/2&&e.building.w===6&&e.building.d===5&&BL.dsbVacancies.REGISTRY.filter(p=>p.status==="vacant").length===32);
+  record("SVRN address: occupied VAC 7 keeps VACANT 2 at 10/23 and original facade",v.status==="occupied"&&v.occupant==="SVRN Society"&&v.interiorId===R.id&&e.building.name===v.buildingId&&e.building.x===10&&e.building.z===23&&e.building.yaw===Math.PI/2&&e.building.w===6&&e.building.d===5&&BL.dsbVacancies.REGISTRY.filter(p=>p.status==="vacant").length===31);
   const cases=[[8.3,11,"home"],[-9,-4,"shirts"],[-9,4,"hoodies"],[9,-4,"faith"],[9,5,"hats"],[0,-11.7,"collections"],[-6.5,-8.5,"lookbook"],[0,6.5,"home"]];
   record("SVRN zones: walkable apparel, faith, hats, collections, kiosk and lounge routes",cases.every(([x,z,r])=>reachable({x,z})&&BL.dsbMenuZones.resolve(R,{x,z}).route===r),JSON.stringify(cases.map(([x,z,want])=>({x,z,want,got:BL.dsbMenuZones.resolve(R,{x,z}).route,clear:reachable({x,z})}))));
   let nodes=0,finite=true;const geometry=new Set(),walk=n=>{nodes++;if(n.geometry){geometry.add(n.geometry);finite&&=n.geometry.verts.every(Number.isFinite);}n.children.forEach(walk);};S.updateWorld(R.root);walk(R.root);
@@ -55297,7 +55343,7 @@ const rescueChecks = BL => {
     const v=BL.dsbVacancies.REGISTRY.find(p=>p.number===1),W=waterWorld(BL),land=W.land,A=W.avatar,targets=new Set(),toasts=[];
     const exterior={visible:true},weather={shared:{state:{muted:true}},inside:false,setInterior(on){this.inside=on;}};
     const I=BL.dsbInteriors.create({root:W.root,exterior,land,weather,relocate:noop,lock:noop,onChange:noop}),e=I.registry.get("puppy-rescue");
-    record("Rescue address: occupied VAC 1 keeps VACANT 21 at 5/51 with its 4 x 4 m facade, beside SVRN at VAC 7",v.status==="occupied"&&v.occupant==="Free Puppies Rescue"&&v.interiorId==="puppy-rescue"&&e.building.name===v.buildingId&&e.building.x===5&&e.building.z===51&&e.building.w===4&&e.building.d===4&&e.label==="Free Puppies Rescue"&&BL.dsbVacancies.REGISTRY.filter(p=>p.status==="vacant").length===32,JSON.stringify({v,building:e.building}));
+    record("Rescue address: occupied VAC 1 keeps VACANT 21 at 5/51 with its 4 x 4 m facade, beside SVRN at VAC 7",v.status==="occupied"&&v.occupant==="Free Puppies Rescue"&&v.interiorId==="puppy-rescue"&&e.building.name===v.buildingId&&e.building.x===5&&e.building.z===51&&e.building.w===4&&e.building.d===4&&e.label==="Free Puppies Rescue"&&BL.dsbVacancies.REGISTRY.filter(p=>p.status==="vacant").length===31,JSON.stringify({v,building:e.building}));
     I.review("puppy-rescue",true);I.update(.4);const R=I.active.room;
     const clear=(ax,az,bx=ax,bz=az)=>I.walkable(ax,az,bx,bz,0,A.bodyHeight,A),step=.25,minX=-8.5,minZ=-9.5,w=69,h=77,seen=new Uint8Array(w*h),queue=[];
     const index=(x,z)=>Math.round((z-minZ)/step)*w+Math.round((x-minX)/step),start=index(R.spawn.x,R.spawn.z);seen[start]=1;queue.push(start);
@@ -55588,7 +55634,7 @@ const walletsChecks = BL => {
   const v=BL.dsbVacancies.REGISTRY.find(p=>p.number===2),Wd=waterWorld(BL),land=Wd.land,A=Wd.avatar,targets=new Set();
   const exterior={visible:true},weather={shared:{state:{muted:true}},inside:false,setInterior(on){this.inside=on;}};
   const I=BL.dsbInteriors.create({root:Wd.root,exterior,land,weather,relocate:noop,lock:noop,onChange:noop}),e=I.registry.get("free-wallets");
-  record("Wallets address: occupied VAC 2 keeps VACANT 20 at 26/60 with its 4 x 4 m facade, beside SVRN at VAC 7",v.status==="occupied"&&v.occupant==="Free Hardware Wallets"&&v.interiorId==="free-wallets"&&e.building.name===v.buildingId&&e.building.x===26&&e.building.z===60&&e.building.w===4&&e.building.d===4&&e.label==="Free Hardware Wallets"&&BL.dsbVacancies.REGISTRY.filter(p=>p.status==="vacant").length===32,JSON.stringify({v,building:e.building}));
+  record("Wallets address: occupied VAC 2 keeps VACANT 20 at 26/60 with its 4 x 4 m facade, beside SVRN at VAC 7",v.status==="occupied"&&v.occupant==="Free Hardware Wallets"&&v.interiorId==="free-wallets"&&e.building.name===v.buildingId&&e.building.x===26&&e.building.z===60&&e.building.w===4&&e.building.d===4&&e.label==="Free Hardware Wallets"&&BL.dsbVacancies.REGISTRY.filter(p=>p.status==="vacant").length===31,JSON.stringify({v,building:e.building}));
   I.review("free-wallets",true);I.update(.4);const Rm=I.active.room;
   // Regression: flat footprint blockers prevented jumping over furniture and never supplied a landing surface.
   const counterTop=I.groundAt(3.9,4.6,1.2,1.2,A),caseTop=I.groundAt(-4.1,-4.5,1.7,1.7,A);
@@ -57838,7 +57884,7 @@ const worldMapChecks = async () => {
     unknown: refused((t) => { find(t, "library").zones = ["library-nook"]; }, "which the game never reports"),
     unlinked: refused((t) => { find(t, "dsb").href = null; }, "/dsb is on the map 0 times"),
     everyRoute: routes.every((path) => hrefs.filter((h) => h === path).length === 1),
-    dsbVenues: find(tree, "dsb").children.length === game.dsbInteriors.definitions.length && find(tree, "dsb").children.every((n) => n.zones.length === 1),
+    dsbVenues: find(tree, "dsb").children.length === game.dsbInteriors.definitions.length && find(tree, "dsb").children.every((n) => n.id === "dsb-farmer-bills" ? n.zones.join() === "dsb-farmer.shop,dsb-farmer.ranch" : n.zones.length === 1),
     sphereRooms: find(tree, "sphere").children.map((n) => n.zones[0]).join() === game.timechainRooms.OPEN.map((id) => `sphere-${id}`).join()
   };
   record("World Map: every zone the game names is placed or dropped by name, each under its parent's place, every address once, DSB Land's venues and the Sphere's rooms from their own lists",
@@ -63318,6 +63364,7 @@ const unitChecks = async () => {
   if(ARGS.includes("highscores-unit")){await highscoreClientChecks();return;}
   if(ARGS.includes("chat-unit")){await chatNetChecks(BL);await chatClientChecks();await privatePadChecks();await chatAccountChecks(BL);return;}
   if(ARGS.includes("integration-unit")){await reviewCaptureChecks();await integrationChecks(BL);return;}
+  if(ARGS.includes("farmer-unit")){farmerChecks(BL);return;}
   if(ARGS.includes("svrn-unit")){svrnChecks(BL);menuShellChecks(BL);return;}
   if(ARGS.includes("vacancy-unit")){await vacancyChecks(BL);return;}
   if(ARGS.includes("wallets-unit")){walletsChecks(BL);return;}
@@ -63392,6 +63439,7 @@ const unitChecks = async () => {
   await integrationChecks(BL);
   walletShareChecks(BL);
   footstepChecks(BL);
+  farmerChecks(BL);
   fogVeilChecks(BL);
   await voiceAloneChecks();
   await voiceFailureChecks();
@@ -65049,7 +65097,7 @@ scene("dsb",{label:"SVRN visual review",query:"&view=svrn-door&weather=clear&tim
 
 scene("dsb",{label:"vacancy checkpoint",query:"&view=vac-overview&weather=clear&time=1200",opts:{w:640,h:400,readyMs:45000},steps:[{name:"dsb shoreline vacancy review",why:"contract: the integrated scene draws every vacancy sign and preserves review evidence",run:async b=>{
   const out=join(root,"untracked/vacancy-review");mkdirSync(out,{recursive:true});
-  const state=await b.evaluate('(()=>{const V=__ooga.dsb.vacancies;return {count:V.properties.length,signs:V.group.children.length,ids:V.properties.map(p=>p.address.number),texts:V.properties.every(p=>p.text===({1:"Free Puppies Rescue",2:"Free Hardware Wallets",7:"SVRN Society"}[p.address.number]||"VAC "+p.address.number)),visible:V.group.visible&&__ooga.dsb.exterior.visible};})()');
+  const state=await b.evaluate('(()=>{const V=__ooga.dsb.vacancies;return {count:V.properties.length,signs:V.group.children.length,ids:V.properties.map(p=>p.address.number),texts:V.properties.every(p=>p.text===({1:"Free Puppies Rescue",2:"Free Hardware Wallets",3:"Farmer Bill\'s",7:"SVRN Society"}[p.address.number]||"VAC "+p.address.number)),visible:V.group.visible&&__ooga.dsb.exterior.visible};})()');
   record("Vacancy browser: 35 registered signs are attached to the visible exterior",state.count===35&&state.signs===35&&state.texts&&state.visible&&new Set(state.ids).size===35,JSON.stringify(state));
   for(const name of ["vac-overview","vac-lower","vac-central","vac-upper","vac-windmills"]){
     await b.evaluate(`__ooga.pilot.goPreset(${JSON.stringify(name)});__shoreline.advance(.3)`);
@@ -65104,7 +65152,7 @@ scene("dsb",{label:"shoreline checkpoint weather",query:"&view=water-dry&weather
     record("DSB shoreline browser: "+name+" has finite water and bounded waterfall impacts",r.finite&&r.visible&&r.stats.impacts===5&&r.stats.streaks>0&&r.stats.active<=24&&r.maxActive<=24,JSON.stringify(r));
   }
   const preserved=await b.evaluate(`(()=>{const D=__ooga.dsb,O=D.olympus,L=D.land,A=D.avatar;let blocked=0;for(let i=1;i<L.trail.length;i++){const a=L.trail[i-1],b=L.trail[i];if(!L.walkable(...a.slice(0,2),...b.slice(0,2),L.heightAt(...a),A.bodyHeight,A)||!O.clearSegment(...a.slice(0,2),...b.slice(0,2),L.heightAt(...a),A.bodyHeight,A))blocked++;}return {blocked,bridges:O.bridges.length,rear:L.heightAt(-55,-91),milestones:Array.from(D.interiors.registry.keys())};})()`);
-  record("DSB shoreline browser: Sacred Way, both bridges, seven preserved venues plus SVRN, Free Puppies Rescue, Free Hardware Wallets and deep rear Olympus remain intact",preserved.blocked===0&&preserved.bridges===2&&preserved.rear===-5&&preserved.milestones.length===10&&["meme-factory","dsb-studio","maxis-club","without-rulers","proof-of-ink","big-bitcoin","stackchain-magazine","svrn-society","puppy-rescue","free-wallets"].every(id=>preserved.milestones.includes(id)),JSON.stringify(preserved));
+  record("DSB shoreline browser: Sacred Way, both bridges, seven preserved venues plus SVRN, Free Puppies Rescue, Free Hardware Wallets, Farmer Bill’s and deep rear Olympus remain intact",preserved.blocked===0&&preserved.bridges===2&&preserved.rear===-5&&preserved.milestones.length===11&&["meme-factory","dsb-studio","maxis-club","without-rulers","proof-of-ink","big-bitcoin","stackchain-magazine","svrn-society","puppy-rescue","free-wallets","farmer-bills"].every(id=>preserved.milestones.includes(id)),JSON.stringify(preserved));
   await shorelineFinish(b,"weather",{});
 }}]});
 scene("dsb",{label:"shoreline checkpoint reentry",query:"&view=water-dry&weather=clear&time=1200",opts:{w:480,h:320},steps:[{name:"dsb shoreline checkpoint reentry",why:"contract: two consecutive Portara trips release effects and retain identical renderer resources",run:async b=>{
