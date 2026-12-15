@@ -123,15 +123,17 @@
     for (const f of marble.faces) {
       if (f.i.every(i => marble.verts[i * 3 + 1] > y - .08)) f.emissive = .36;
     }
-    // Keep each span in one mesh. Only the blue faces receive frost, so
-    // the deck, lanterns and upper rail retain their original finishes.
-    const g = M.merge(stone, marble, ...rails, ...cages, ...supports);
-    if (supports.length) {
-      BL.pokerIce.frosted(BL.pokerIce.material(g, lite));
-      g.chrome = 0;
-    }
+    // Reflection captures skip atlas surfaces below high quality.
+    const g = M.merge(stone, marble, ...rails, ...cages);
     g.castShadow = false;
-    return K.staticMesh(g);
+    let ice = null;
+    if (supports.length) {
+      const piers = BL.pokerIce.frosted(BL.pokerIce.material(M.merge(...supports), lite));
+      piers.chrome = 0;
+      piers.castShadow = false;
+      ice = K.staticMesh(piers);
+    }
+    return { stone: K.staticMesh(g), ice };
   });
   const flame = () => once("flame", () => {
     const g = M.lathe({ segments: 6, color: FLAME, emissive: 1, profile: [[0, 0], [0.028, 0.035], [0, 0.1]] });
@@ -229,8 +231,12 @@
   const bridge = (lite,channel) => {
     const root = S.createNode(), far = S.createNode(), lanterns = [], bias = lite ? -LITE_BIAS : 0;
     for (const inside of [false, true]) {
-      const stone = S.createNode({ geometry: body(lite, inside) });
-      stone.glow = 1; stone.depthBias = bias; S.addChild(inside ? far : root, stone);
+      const { stone, ice } = body(lite, inside), parent = inside ? far : root;
+      for (const geometry of [stone, ice]) {
+        if (!geometry) continue;
+        const n = S.createNode({ geometry });
+        n.glow = 1; n.depthBias = bias; S.addChild(parent, n);
+      }
     }
     S.addChild(root, far);
     for (const p of LANTERNS) {

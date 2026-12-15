@@ -15,6 +15,31 @@
     }
     return 0;
   };
+  // Sweep the eye against the same stepped silhouette as the headroom check.
+  // A target already inside a tier can still look out from it.
+  const cameraHit=(x,y,z,dx,dy,dz)=>{
+    let hit=1;
+    const span=dx*dx+dz*dz, projection=x*dx+z*dz, distance=x*x+z*z;
+    for(let i=-1;i<stages.length;i++){
+      const r=i<0?1.6:stages[i][1]+.13;
+      const bottom=i<0?-22.04:i+1<stages.length?-stages[i+1][0]:-stages[i][0]-stages[i][2];
+      const offset=distance-r*r;
+      if(y>=bottom && offset<=0)continue;
+      let first=0,last=hit;
+      if(span){
+        const disc=projection*projection-span*offset;
+        if(disc<=0)continue;
+        const root=Math.sqrt(disc);
+        first=Math.max(first,(-projection-root)/span);
+        last=Math.min(last,(-projection+root)/span);
+      }else if(offset>0)continue;
+      if(dy>0)first=Math.max(first,(bottom-y)/dy);
+      else if(dy<0)last=Math.min(last,(bottom-y)/dy);
+      else if(y<bottom)continue;
+      if(first<last)hit=first;
+    }
+    return hit;
+  };
   const box=(x,y,z,w,h,d,color,emissive)=>M.box({w,h,d,color,emissive,offset:{x,y,z}});
   const pack=(g,finish=0)=>{
     if(finish)g.polishedMetal=finish;
@@ -196,5 +221,5 @@
     const close=()=>{if(panel.open)panel.close();};
     return {rotor,near,use,update,close,get open(){return panel.open;},dispose(){close();release();}};
   };
-  BL.pokerQuantum=Object.freeze({buildSteps,clearance,rimRadius});
+  BL.pokerQuantum=Object.freeze({buildSteps,clearance,cameraHit,rimRadius});
 })();

@@ -2112,7 +2112,12 @@
         p.x=a.x+dx*near;p.z=a.z+dz*near;
       }
       const ceiling=Math.min(BL.pokerBasement.overheadAt(a.x,a.z,feet,margin),BL.pokerBasement.overheadAt(p.x,p.z,feet,margin));
-      p.y=clamp(p.y,feet+margin,ceiling-margin);return;
+      p.y=clamp(p.y,feet+margin,ceiling-margin);
+      if(margin===.22 && pilot.player===avatar && !pilot.closeMix){
+        const o=pilot.orbit;
+        BL.pokerBasement.clampQuantumView(p,o.tx,o.ty,o.tz);
+      }
+      return;
     }
     s.clampView(a,p,landingFeet(feet),margin);
   };

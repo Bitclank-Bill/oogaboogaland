@@ -43405,13 +43405,18 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
       __ooga.advance(.3,.04);
       yaws.push([b.quantum.rotor.rotation.y,h.pedestal.rotation.y,aligned()]);
     }
-    const art=b.children.filter(n=>n.geometry===BL.pokerGalleryArt.blank()).length;
+    const decks=[BL.pokerGalleryLifts.upper,BL.pokerGalleryLifts.lower];
+    const publicArt=b.children.filter(n=>n.geometry && Math.abs(n.position.z)===12.18 &&
+      decks.includes(n.position.y));
+    const suiteArt=b.children.filter(n=>n.geometry && Math.abs(n.position.z)===11.8 &&
+      decks.some(y=>Math.abs(n.position.y-y-6.12)<.0001));
+    const art=[publicArt,suiteArt].every(nodes=>nodes.length===8 && new Set(nodes.map(n=>n.geometry)).size===4);
     const ice=b.children.filter(n=>n.geometry?.frostSkin);
     const fixtures=ice.filter(n=>n.geometry===b.lattice.lenses).length;
     return {yaws,art,fixtures,gap,span,rear,front,continuous,ice:ice.length,shared:ice.every(n=>n.geometry.imageSurface.canvas===ice[0].geometry.imageSurface.canvas)};
   })()`);
   record("Ember Den: ceiling packets centre on the frozen rotary joint and both decks hold the bull angle under reduced motion",
-    underside.yaws.every(([rotor,bull,packets])=>rotor===bull && rotor===underside.yaws[0][0] && packets) && underside.art===16 &&
+    underside.yaws.every(([rotor,bull,packets])=>rotor===bull && rotor===underside.yaws[0][0] && packets) && underside.art &&
       underside.continuous && Math.abs(underside.rear+33.82)<.001 && Math.abs(underside.front-45.82)<.001 &&
       underside.span.every(w=>Math.abs(w-2.86)<.001) &&
       underside.gap.every(d=>d>.79 && d<.81) && Math.abs(underside.gap[0]-underside.gap[1])<.001 &&

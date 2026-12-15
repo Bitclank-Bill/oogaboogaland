@@ -73,6 +73,13 @@
     const ice=z<front+r && z>rear-r && Math.abs(x-cx)<12+r;
     return top-Math.max(machinery,ice?2.63:0);
   };
+  const clampQuantumView=(p,x,y,z)=>{
+    const dx=p.x-x,dy=p.y-y,dz=p.z-z;
+    const hit=BL.pokerQuantum.cameraHit(x-cx,y-top,z,dx,dy,dz);
+    if(hit>=1)return;
+    const near=Math.max(0,hit-.06/Math.max(.06,Math.hypot(dx,dy,dz)));
+    p.x=x+dx*near;p.y=y+dy*near;p.z=z+dz*near;
+  };
   // Use the same placement for the furnishings and their walk blocks on either level.
   const furniture=[];
   const furnish=(kind,x,y,z,yaw,hx,hz)=>{
@@ -640,5 +647,5 @@
     }
     return root;
   };
-  BL.pokerBasement=Object.freeze({suites,wireY,worldY,floorAt,ceilingAt,overheadAt,headroomAt,areaAt,clear,lighting,buildSteps});
+  BL.pokerBasement=Object.freeze({suites,wireY,worldY,floorAt,ceilingAt,overheadAt,headroomAt,areaAt,clear,clampQuantumView,lighting,buildSteps});
 })();
