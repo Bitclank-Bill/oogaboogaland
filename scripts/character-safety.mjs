@@ -26,7 +26,7 @@ export const validateCharacterData = (row, now = Date.now()) => {
   for (const field of ["joined", "lastCommit"]) if (!Number.isSafeInteger(row[field]) || row[field] <= 0 || row[field] * 1000 > now) reject("Character dates must be valid past Unix seconds.");
   if (row.look !== undefined) {
     const colors = ["skin", "hair", "fur", "eyeColor"];
-    const flags = ["bald", "cleanShaven", "hairless", "noBrow", "wideEyes", "noPupils", "cigarette", "gasMask", "stoneAxe", "skater", "pumpkin", "pixieDust"];
+    const flags = ["bald", "cleanShaven", "hairless", "noBrow", "wideEyes", "noPupils", "cigarette", "gasMask", "stoneAxe", "skater", "pumpkin"];
     const looks = [...colors, ...flags, "face", "build", "frame", "height", "eyeGlow", "portrait", "signatureKey"];
     if (!keys(row.look, looks)) reject(`Unknown appearance field${object(row.look) ? ` ${named(unknown(row.look, looks))}` : ""}.`);
     for (const [key, value] of Object.entries(row.look)) {
