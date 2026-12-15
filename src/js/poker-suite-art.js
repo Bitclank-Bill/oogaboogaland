@@ -67,38 +67,16 @@
       ring(0,-1.08,.56,.56,.087,ivory,.97,24);
     }
   };
-  const wall=(id,t,lite)=>{
-    const p=BL.pokerGalleryArt.panel(),{g,pane,stroke,ring,gem}=p,parts=[g],n=lite?32:72;
-    const point=(a,r)=>[r*Math.sin(a),r*Math.cos(a)];
-    for(let j=0;j<n;j++){
-      const a=j*tau/n,b=(j+1)*tau/n;
-      pane(.006,j%2?t.silk:t.wall,.62,[0,0],point(a,4.18),point(b,4.18));
-      if(j%2===0)gem(...point(a,3.61),.083,.127,.037,t.light);
-    }
-    for(const [r,w,z,c] of [[4.27,.14,.015,brass],[4.06,.055,.021,t.light],[3.83,.087,.022,t.trim],
-      [3.4,.06,.027,brass],[3.27,3.27,.033,ink],[3.18,.046,.042,t.trim]])ring(0,0,r,w,z,c,.69,n);
-    crest(p,id,t);
+  const wall=t=>{
+    const {g,gem}=BL.pokerGalleryArt.panel(),parts=[g];
     for(const side of [-1,1]){
-      for(let i=0;i<9;i++){
-        const a=pi*(.19+i*.072);
-        stroke([side*4.33*Math.sin(a),4.33*Math.cos(a)],[side*(5.28+.12*Math.sin(a)),5.04*Math.cos(a)],.049,.026,t.trim);
-      }
-      const x=side*6.76;
-      for(let j=-4;j<=4;j++){
-        const h=8.42-.17*j*j;
-        parts.push(box(x+j*.29,0,.014,.268,h,.075,j%2?t.wall:t.silk));
-        parts.push(box(x+j*.29,0,.073,.037,h-.14,.054,t.trim));
-        gem(x+j*.29,h*.5,.128,.19,.093,t.light);
-      }
-      for(const h of [-1,1])parts.push(box(x,h*1.2,.097,1.16,.16,.14,brass));
-      for(let i=-2;i<=2;i++)parts.push(box(x+.178*i,0,.088,.138,2.17,.152,i%2?t.light:ivory,.94));
       for(let j=0;j<9;j++){
         const x=side*(j+.5)*.91;
-        parts.push(box(x,-5.02,0,.79,1.31,.097,t.silk));
-        gem(x,-5.04,.22,.43,.062,t.trim,.69);
+        parts.push(box(x,-5.38,0,.79,.81,.097,t.silk));
+        gem(x,-5.38,.22,.32,.062,t.trim,.69);
       }
     }
-    for(const y of [-5.86,-4.39,4.4,5.84]){
+    for(const y of [-5.86,-4.94,4.83,5.84]){
       parts.push(box(0,y,.019,16.97,.112,.141,brass),box(0,y+.115,.015,16.97,.046,.1,t.trim));
     }
     return pack(M.merge(...parts));
@@ -140,39 +118,6 @@
     }
     return pack(M.turnedX(g,-pi/2));
   };
-  // Suspended from the vault. Whalebone hoops, crystalline drops, ship's
-  // wheels and branching coral have distinct profiles from the doorway.
-  const canopy=(id,t,lite)=>{
-    const parts=[],n=lite?10:18;
-    const point=(i,r,y)=>[r*Math.sin(i*tau/n),y,r*Math.cos(i*tau/n)];
-    for(let j=0;j<n;j++){
-      const a=point(j,4.11,6.05),b=point(j+1,4.11,6.05);
-      parts.push(bar(a,b,.142,brass),bar(point(j,4.14,6.24),point(j+1,4.14,6.24),.048,t.light,.93));
-      const rib=u=>point(j+u*(id===1?1.46:0),4.1+3.84*u,6.12+5.79*Math.sin(u*pi/2));
-      for(let k=0;k<6;k++)parts.push(bar(rib(k/6),rib((k+1)/6),id===0?.22:.108,id===0?ivory:t.trim));
-      if(id===0){
-        const lower=point(j,3.84,4.85);
-        parts.push(bar(a,lower,.119,t.trim),bar(lower,point(j+.5,3.27,4.32),.077,t.light));
-      }else if(id===1){
-        const h=3.99+.69*Math.cos(j*2.31);
-        const end=point(j,4.11,h);
-        parts.push(bar(a,end,.035,brass),bead(...end,.18,t.light));
-        for(const k of [-1,1])parts.push(bar(point(j+k*.24,4.11,5),end,.073,t.trim));
-      }else if(id===2){
-        const v=point(j,4.11,5.21);
-        parts.push(bar(a,v,.128,oak),bar(v,point(j,4.11,4.78),.11,brass),bead(...v,.19,t.light));
-        for(const k of [-1,1])parts.push(bar(v,point(j+k*.5,4.11,5.6),.045,t.light));
-      }else{
-        const v=point(j+.13,4.21,5.45);
-        parts.push(bar(a,v,.133,t.light));
-        for(const k of [-1,1]){
-          const tip=point(j+k*.32,4.28,4.9+.15*k);
-          parts.push(bar(v,tip,.096,t.light),bead(...tip,.133,ivory));
-        }
-      }
-    }
-    return pack(M.merge(...parts));
-  };
   const buildSteps=function* (add,lite,slice,q,id){
     const t=rooms[id],{x,y,sign}=q,chairGeo=chair(t,id);
     add(carpet(id,t,lite),x,y);
@@ -186,10 +131,9 @@
     add(pack(M.turnedX(felt,-pi/2)),x,y+BL.pokerModels.FELT_Y+.005,0,0,BL.pokerModels.FELT_A,BL.pokerModels.FELT_B);
     for(const seat of BL.pokerModels.SEATS)add(chairGeo,x+seat.tuckX,y,seat.tuckZ,seat.yaw);
     yield* BL.buildTasks.pause(slice);
-    const art=wall(id,t,lite);
+    const art=wall(t);
+    for(const k of [-1,1])add(BL.pokerGalleryArt.blank(),x+sign*.19,y+6.12,k*11.8,k>0?pi:0);
     for(const k of [-1,1])add(art,x+sign*.19,y+6.12,k*11.8,k>0?pi:0);
-    yield* BL.buildTasks.pause(slice);
-    add(canopy(id,t,lite),x,y);
     yield* BL.buildTasks.pause(slice);
   };
   BL.pokerSuiteArt=Object.freeze({rooms,buildSteps});

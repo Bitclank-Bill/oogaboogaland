@@ -66,8 +66,13 @@
   for(const y of [upper,lower])for(const x of [west+.4,east-6.4])lintels.push({...rect(x,x+6,rear,rear+.18,y),top:y+3.2});
   // What a jumper or flyer keeps clear of in the atrium: the slab's edge and its rail, and the quantum computer hanging in
   // the middle (poker-quantum.js), with room to pass down every side of it.
-  const SLAB=upper-.60, RAIL=upper+1, HEAD=2.2, EDGE=.07, works={r:5.4,bottom:lower+3.6};
-  const worksDistance=(x,z)=>Math.hypot(x-cx,z);
+  const SLAB=upper-.60, RAIL=upper+1, HEAD=2.2, EDGE=.07;
+  const soffit=(x,z,r=0)=>{
+    const d=Math.hypot(x-cx,z)-r;
+    const machinery=d<5?BL.pokerQuantum.clearance(d):0;
+    const ice=z<front+r && z>rear-r && Math.abs(x-cx)<12+r;
+    return top-Math.max(machinery,ice?2.63:0);
+  };
   // Use the same placement for the furnishings and their walk blocks on either level.
   const furniture=[];
   const furnish=(kind,x,y,z,yaw,hx,hz)=>{
@@ -76,10 +81,6 @@
   };
   // Keep the whole compass walkable. Conversation groups face each other
   // across the window bays, clear of the central vista and the glass itself.
-  // The console faces the approach. Leave the centre aisle and each
-  // cushion's stand-up space clear, including the visitor's body radius.
-  const organs=[{x:cx-11.2,y:upper,z:38.5},{x:cx+11.2,y:lower,z:38.5}];
-  for(const {x,y,z} of organs)solids.push(rect(x-1.65,x+1.65,z-.64,z+.64,y));
   const lounges=[cx-19,cx+19],seatZ=38.5,span=(east-west)/10,windowSpan=(east-west)/9;
   const rearPier=j=>west+j*span+(j===1?.86:j===9?-.86:0);
   for(const y of [upper,lower])for(let j=1;j<10;j++){
@@ -99,16 +100,29 @@
     furnish("armchair",x,q.y,9.2,q.sign<0?Math.PI:0,.45,.48);
     furnish("lowTable",x,q.y,7.5,0,.5,.9);
   }
+  // Mounting and headroom use the same footprint. Both ends of the upper
+  // centreline stay open for the transaction channel.
+  const fixtures=[];
+  const fixture=(x,y,z,scale)=>fixtures.push({x,y,z,scale,radius:5.08*scale,bottom:y+clearance-2.23*scale});
+  for(const y of [upper,lower])for(const x of lounges)fixture(x,y,seatZ,1);
+  for(const z of [-22,24])fixture(cx,lower,z,.88);
+  for(const q of suites)fixture(q.x,q.y,0,.93);
+  const lightCeiling=(x,z,y,r)=>{
+    for(const f of fixtures){
+      if(y===f.y && (x-f.x)**2+(z-f.z)**2<(r+f.radius)**2)return f.bottom;
+    }
+    return Infinity;
+  };
   // The central fixture lights both storeys. Each private floor uses the two table lamps
   // on its own side of the slab, so lights from the other floor never shine through it.
   const floorLamps=[upper,lower].map(y=>new Float32Array([
-    cx,y+6,0,21,2.9,2.06,1.32,0,
+    cx,y+6,0,21,1.48,2.04,2.36,0,
     (west-18)/2,y+3.3,0,12,2.4,1.72,1.1,0,
     (east+6)/2,y+3.3,0,12,2.4,1.72,1.1,0,
-    cx,y+4.3,-22,16,2.4,1.64,.96,0,
-    cx,y+4.3,24,17,2.4,1.64,.96,0,
-    lounges[0],y+4,seatZ,13,1.94,1.28,.76,0,
-    lounges[1],y+4,seatZ,13,1.94,1.28,.76,0,
+    cx,y+4.3,-22,16,1.14,1.9,2.35,0,
+    cx,y+5.6,24,17,1.21,1.97,2.41,0,
+    lounges[0],y+5.6,seatZ,15,1.12,1.82,2.38,0,
+    lounges[1],y+5.6,seatZ,15,1.12,1.82,2.38,0,
     cx,y+4,42,15,.46,1.36,1.76,0,
     west+7,y+4,-24,14,1.2,1.44,1.56,0,
     east-7,y+4,-24,14,1.2,1.44,1.56,0
@@ -128,23 +142,24 @@
     const level=levelAt(y);
     return level===upper && inside(x,z) ? lower : level;
   };
+  // The architectural ceiling is measured independently of the fitted lights.
   const ceilingAt=(x,z,feet)=>{
     const floor=floorAt(x,z,feet);
     if(floor===-Infinity)return Infinity;
-    return floor===lower && !inside(x,z)?upper-.60:top;
+    return floor===lower && !inside(x,z)?SLAB:soffit(x,z);
   };
+  const overheadAt=(x,z,feet,r)=>Math.min(ceilingAt(x,z,feet),lightCeiling(x,z,floorAt(x,z,feet),r));
   // The ceiling over a body of radius r and height h: lower under a doorway's head, the slab's edge and the hanging machine.
   const headroomAt=(x,z,feet,r,h)=>{
-    let ceiling=ceilingAt(x,z,feet);
+    let ceiling=overheadAt(x,z,feet,r);
     if(ceiling===Infinity)return ceiling;
     const floor=floorAt(x,z,feet);
     for(const f of lintels)if(f.y===floor && feet<f.top && Math.abs(x-f.x)<f.hx+r && Math.abs(z-f.z)<f.hz+r)ceiling=Math.min(ceiling,f.top);
     if(floor===lower){
       // Only for a head coming up under the edge: one dropping past it from the balcony is never pulled down.
       if(feet+h<SLAB+.3 && ceiling>SLAB && rimDepth(x,z)<r+EDGE)ceiling=SLAB;
-      if(feet<works.bottom && worksDistance(x,z)<works.r+r)ceiling=Math.min(ceiling,works.bottom);
     }
-    return ceiling;
+    return Math.min(ceiling,soffit(x,z,r));
   };
   // Called on a supported private floor, with the walker's feet in hall coordinates.
   const areaAt=(x,z,y)=>{
@@ -180,9 +195,10 @@
       const to=rimDepth(bx,bz);
       if(to<r+EDGE && to<rimDepth(ax,az))return false;
     }
-    if(feet+head>works.bottom){
-      const to=worksDistance(bx,bz);
-      if(to<works.r+r && to<worksDistance(ax,az))return false;
+    if(feet+head>y+clearance-2.23 && feet+head>lightCeiling(bx,bz,y,r))return false;
+    if(feet+head>top-22.04){
+      const to=soffit(bx,bz,r);
+      if(feet+head>to && to<soffit(ax,az,r))return false;
     }
     for(const f of solids)if(f!==occupied && Math.abs(f.y-y)<.4 && BL.pokerModels.crosses(ax,az,bx,bz,r,f))return false;
     return true;
@@ -190,23 +206,37 @@
   const buildSteps=function* (renderer){
     const slice={budget:BL.buildTasks.SLICE_MS,until:0,work:0};
     const g=yield* BL.pokerModels.geometrySteps(slice),root=S.createNode(),parts=[],windows=[];
-    const add=(geo,x=0,y=0,z=0,ry=0,sx=1,sz=1)=>{
+    const addTo=parent=>(geo,x=0,y=0,z=0,ry=0,sx=1,sz=1)=>{
       const n=S.createNode({geometry:geo,position:{x,y,z},rotation:{x:0,y:ry,z:0}});
-      n.scale.x=sx;n.scale.z=sz;S.addChild(root,n);return n;
+      n.scale.x=sx;n.scale.z=sz;S.addChild(parent,n);return n;
     };
+    const add=addTo(root);
     const box=(x0,x1,y0,y1,z0,z1,color,list=parts)=>list.push(M.box({w:x1-x0,h:y1-y0,d:z1-z0,color,emissive:.29,offset:{x:(x0+x1)/2,y:(y0+y1)/2,z:(z0+z1)/2}}));
     const mesh=BL.pokerMarble.staticMesh,lite=renderer.kind==="canvas2d";
     const face=(geo,points,color,e=.29)=>M.face(geo,points.map(p=>M.pushVert(geo,...p)),BL.math.hexToRgb(color),{emissive:e});
     const beam=(a,b,w,c,e=.34)=>M.beam(...a,...b,w,c,e);
+    // Give each ceiling one continuous projection of the vault photograph.
+    // The four wings share their grain with the underside of the oval lip.
+    const glacier="#6596b0",wings=[],lip=M.geometry();
+    const freeze=g=>add(mesh(BL.pokerIce.frosted(BL.pokerIce.material(g,lite))));
     // A long backing face can paint over nearby tiles on Canvas. Give the
     // underside short faces there and leave the finished floor as the only top.
     const ceiling=(x0,x1,z0,z1,y)=>{
+      const frozen=y===top || y===SLAB;
       const g=M.geometry();
       for(let x=x0;x<x1;x+=4)for(let z=z0;z<z1;z+=4){
         const X=Math.min(x+4,x1),Z=Math.min(z+4,z1);
-        face(g,[[x,y,z],[X,y,z],[X,y,Z],[x,y,Z]],marble);
+        const a=[x,y,z],b=[X,y,z],c=[X,y,Z],d=[x,y,Z];
+        if(frozen){
+          const tint=Math.sin(x*.47+z*.23)+Math.cos(z*.51-x*.12);
+          face(g,[a,b,c],tint>0?"#86b4c7":glacier);
+          face(g,[a,c,d],tint>.6?"#b2d9e7":tint<-.6?"#487996":glacier);
+        }else face(g,[a,b,c,d],marble);
       }
-      parts.push(g);
+      // Keep the backing behind the projected channel and glacier at grazing angles.
+      if(y===top)freeze(g).depthBias=3;
+      else if(frozen)wings.push(g);
+      else parts.push(g);
     };
     // Cut the corners off each flag and set a contrasting lozenge in the joint.
     // Reuse the two wings and end fields across floors, including the ceiling below.
@@ -234,6 +264,7 @@
       const tiles=field(x1-x0,z1-z0,cols,rows);
       for(const y of [lower,upper]){
         if(lite)ceiling(x0,x1,z0,z1,y-.6);
+        else if(y===upper)box(x0,x1,SLAB,y-.012,z0,z1,glacier,wings);
         else box(x0,x1,y-.6,y-.012,z0,z1,marble);
         add(tiles,x0,y,z0);
       }
@@ -243,7 +274,8 @@
     // A pressure window fills the entire lower atrium. Collision stays flat.
     box(cx-10,cx+10,lower-.08,lower-.014,-14,14,"#207799",windows);
     if(lite)ceiling(west,east,rear,front,top);
-    else box(west,east,top,top+.32,rear,front,marble);
+    else freeze(M.box({w:east-west,h:.32,d:front-rear,color:glacier,emissive:.29,
+      offset:{x:cx,y:top+.16,z:(rear+front)/2}}));
     yield* BL.buildTasks.pause(slice);
     // The soffit and fascia return around the oval. The two brass lips frame a
     // luminous band of cut glass, visible from the lower approach in both directions.
@@ -252,7 +284,7 @@
       const p=rim[i],q=rim[(i+1)%rim.length];
       const at=(p,h)=>[p.x,upper+h,p.z],out=(p,h)=>[p.outerX,upper+h,p.outerZ];
       face(deck,[at(p,0),at(q,0),out(q,0),out(p,0)],i%2?"#456669":"#3a565f");
-      face(deck,[at(q,-.6),at(p,-.6),out(p,-.6),out(q,-.6)],marble);
+      face(lip,[at(q,-.6),at(p,-.6),out(p,-.6),out(q,-.6)],glacier);
       for(const [h,k,c,e] of [[-.60,-.49,bronze,.4],[-.49,-.43,honey,.92],[-.43,-.16,i%2?"#166875":"#389498",.56],
         [-.16,-.10,honey,.92],[-.10,0,gold,.42]])face(deck,[at(p,h),at(q,h),at(q,k),at(p,k)],c,e);
       const mid=h=>[(p.x+q.x)/2,upper+h,(p.z+q.z)/2];
@@ -261,6 +293,7 @@
       if(!lite)for(const end of [p,q])rail.push(beam(at(end,.54),mid(.16),.032,gold),beam(at(end,.54),mid(.94),.032,gold));
       if(i%4===2)rail.push(M.moved(M.lathe({segments:8,profile:[[.09,0],[.12,.08],[.08,.18],[0,.22]],color:honey,emissive:.95}),p.x,upper+1.06,p.z));
     }
+    freeze(M.merge(...wings,lip));
     add(mesh(deck));
     const brass=M.merge(...rail);brass.tintedMetal=.38;add(mesh(brass));
     yield* BL.buildTasks.pause(slice);
@@ -282,8 +315,7 @@
       const strip=mesh(runner);
       for(const y of [lower,upper])for(const z of [-26,-18,18,26,34,42])add(strip,cx,y,z);
     }
-    // A compass rose in book-matched stone. The mirrored rose overhead is
-    // recessed between turned rings, like the dial of a marine chronometer.
+    // The compass on the lower deck holds the measurement lamps.
     const rose=M.geometry(),polar=(a,r)=>[r*Math.cos(a),0,r*Math.sin(a)];
     // Sixteen radial braces pick up the corners of the pressure frame.
     const edge=a=>{
@@ -314,18 +346,9 @@
     }
     const dial=mesh(rose);
     add(dial,cx,lower+.012);
-    const overhead=add(dial,cx,top-.03,0,0,1.22,1.22);
-    overhead.rotation.x=Math.PI;if(lite)overhead.depthBias=-1.5;
-    const crown=M.lathe({segments:64,profile:[[6.98,0],[6.98,-.14],[6.86,-.23],[6.77,-.24],[6.74,-.36],
-      [6.61,-.36],[6.54,-.23],[6.45,-.18],[6.43,0]].reverse(),color:t=>t<.48?bronze:honey,emissive:.59});
-    add(mesh(crown),cx,top);
-    // Gilt ribs run out from the crown to the rail's outline above the suites.
-    for(let i=0;i<rim.length;i+=2){
-      const p=rim[i],q=rim[(i+2)%rim.length],a=i*tau/rim.length;
-      const pt=[p.x,top-.19,p.z];
-      parts.push(beam([cx+6.94*Math.cos(a),top-.15,6.94*Math.sin(a)],pt,.105,gold),
-        beam(pt,[q.x,top-.19,q.z],.14,honey,.78));
-    }
+    // The transaction bed ends flush with the inside faces of the window headers.
+    const header=.18;
+    root.ceiling=yield* BL.pokerCeiling.buildSteps(add,lite,slice,cx,top,rear+header,front-header);
     const liftSign=mesh(M.merge(...[-1,1].flatMap(k=>[
       beam([k*.25,-.27,0],[k*.25,.27,0],.05,honey,.9),
       beam([k*.08,k*.09,0],[k*.25,k*.27,0],.05,honey,.9),
@@ -345,10 +368,10 @@
         }
       }
       for(const [a,b] of [[west,west+.4],[west+6.4,west+6.7],[east-6.7,east-6.4],[east-.4,east]])box(a,b,y,lid,rear,rear+.18,green);
-      for(const z of [rear+.09,front-.09]){
+      for(const z of [rear+header/2,front-header/2]){
         const inset=z<0?6.7:0,a=west+inset,b=east-inset;
         box(a,b,y+.19,lid-.14,z-.024,z+.024,"#77dadd",windows);
-        for(const h of [y,lid-.14])box(a,b,h,h+.14,z-.09,z+.09,green);
+        for(const h of [y,lid-.14])box(a,b,h,h+.14,z-header/2,z+header/2,green);
         box(a,b,y+.14,y+.20,z-.09,z+.09,gold);
       }
       for(const x of [west+.4,east-6.4])box(x,x+6,y+3.2,lid,rear,rear+.18,walnut);
@@ -370,33 +393,18 @@
         }
         box(x-3.17,x+3.17,y+4.12,y+4.22,rear+.18,rear+.31,gold);
       }
-      for(const z of [-22,24,seatZ]){
-        // Shallow gold-edged coffers leave the full height above the walking lines.
-        for(const side of [-1,1]){
-          const zz=z+side*4.6;
-          box(west,east,lid-.23,lid,zz-.16,zz+.16,walnut);
-          box(west,east,lid-.25,lid-.22,zz-.11,zz+.11,gold);
-        }
-      }
-      for(const side of [-1,1]){
-        const x=cx+side*10;
-        for(const [a,b] of [[rear,-14],[14,front]]){
-          box(x-.17,x+.17,lid-.27,lid,a,b,green);
-          box(x-.1,x+.1,lid-.29,lid-.27,a,b,gold);
-          if(a>0)for(const t of [0,.23]){
-            const u=x+side*t;
-            box(u-.052,u+.052,y+.001,y+.009,a,b,gold);
-          }
-        }
+      // Keep the two floor inlays leading to the lounge clear of the ice above.
+      for(const side of [-1,1])for(const t of [0,.23]){
+        const u=cx+side*(10+t);
+        box(u-.052,u+.052,y+.001,y+.009,14,front,gold);
       }
     }
-    // Opposed ribs grow from the suite walls into a ribbed canopy at
-    // each end of the atrium. Clear the head of the arch even in third person.
+    // End each corbel at the roof, short of the glass channel and its sightline.
     const vault=[],inlay=M.geometry(),stepsPerArch=lite?8:20;
     for(const side of [-1,1]){
       const at=(t,z,trim=0)=>{
         const a=t*Math.PI/2;
-        return [side*(12.31-trim)*Math.cos(a),4.66+(7.57-trim)*Math.sin(a),z];
+        return [side*(10.36+(1.95-trim)*Math.cos(a)),4.66+(8.05-trim)*Math.sin(a),z];
       };
       for(let j=0;j<stepsPerArch;j++){
         const t=j/stepsPerArch,u=(j+1)/stepsPerArch;
@@ -530,26 +538,18 @@
       diamond(x,z,.09,.09,.038,red);
     }
     const rug=BL.pokerMarble.staticMesh(cloth);
-    const lightTop=S.boundsOf(g.chandelier).max[1];
-    const chandelier=(x,z,ceiling,scale)=>{
-      const y=ceiling-lightTop*scale;
-      for(const mesh of [g.chandelier,...g.amber]){
-        const n=add(mesh,x,y,z,0,scale,scale);n.scale.y=scale;
-      }
-    };
-    root.quantum=yield* BL.pokerQuantum.buildSteps(add,lite,slice,cx,top,lower,upper,rx,rz);
-    root.reef=yield* BL.pokerReef.buildSteps(add,lite,slice,{west,east,rear,front});
-    root.ocean=yield* BL.pokerOcean.buildSteps(add,root,lite,slice);
-    for(const y of [upper,lower]){
-      for(const z of [-22,24])chandelier(cx,z,y+clearance-.17,.78);
-      for(const x of lounges){
-        add(rug,x,y,seatZ,0,4.65,4.5);
-        chandelier(x,seatZ,y+clearance-.17,.78);
-      }
-    }
-    const art=yield* BL.pokerGalleryArt.buildSteps(add,lite,slice,cx,[upper,lower],clearance,lounges,seatZ);
+    root.lattice=yield* BL.pokerGalleryArt.latticeSteps(add,lite,slice);
+    for(const f of fixtures)root.lattice.mount(f.x,f.y+clearance,f.z,f.scale);
+    root.quantum=yield* BL.pokerQuantum.buildSteps(add,lite,slice,cx,top,lower,upper,rx,rz,root.lattice.light);
+    // The lift can face the reef with both gallery interiors behind it.
+    // Give the ocean its own visibility without moving the deck fittings.
+    root.exterior=S.createNode();
+    const outside=addTo(root.exterior);
+    root.reef=yield* BL.pokerReef.buildSteps(outside,lite,slice,{west,east,rear,front});
+    root.ocean=yield* BL.pokerOcean.buildSteps(outside,root.exterior,lite,slice);
+    for(const y of [upper,lower])for(const x of lounges)add(rug,x,y,seatZ,0,4.65,4.5);
+    const art=yield* BL.pokerGalleryArt.buildSteps(add,lite,slice,cx,[upper,lower],clearance);
     root.mobiles=art.rays;
-    root.organ=yield* BL.pokerTideOrgan.buildSteps(add,lite,slice,organs,furniture,root.ocean);
     root.suiteDoors=[];
     for(const q of suites){
       yield* BL.buildTasks.pause(slice);
@@ -597,7 +597,6 @@
       const id=suites.indexOf(q);
       floorLamps[y===upper?0:1].set(BL.pokerSuiteArt.rooms[id].lamp,sign<0?12:20);
       yield* BL.pokerSuiteArt.buildSteps(add,lite,slice,q,id);
-      chandelier(x,0,v,.81);
       add(g.base,x,y);add(g.stone,x,y,0,0,BL.pokerModels.TOP_A,BL.pokerModels.TOP_B);
       add(g.rim,x,y,0,0,4.5*BL.pokerModels.TABLE_K,2.92*BL.pokerModels.TABLE_K);
       add(g.felt,x,y,0,0,BL.pokerModels.FELT_A,BL.pokerModels.FELT_B);
@@ -606,7 +605,9 @@
     // Keep the decks separate since their seats coincide in plan.
     root.balconySeats=[];root.loungeSeats=[];
     root.seatsAt=y=>y<(upper+lower)/2?root.loungeSeats:root.balconySeats;
+    const pillows=BL.pokerGalleryArt.upholstery(),drinks=BL.pokerGalleryArt.tray();
     for(const f of furniture){
+      if(f.z>32 && f.kind!=="armchair")add(f.kind==="sofa"?pillows:drinks,f.x,f.y,f.z,f.yaw);
       const node=add(g[f.kind],f.x,f.y,f.z,f.yaw);
       if(f.z<28 || f.kind==="lowTable")continue;
       const sofa=f.kind==="sofa",yaw=f.yaw-Math.PI/2;
@@ -623,12 +624,12 @@
       if(n.geometry)meshes.add(n.geometry);
       for(const child of n.children)collect(child);
     };
-    collect(root);
+    collect(root);collect(root.exterior);
     for(const geometry of meshes){
       renderer.prepareGeometry(geometry);
       yield* BL.buildTasks.pause(slice);
     }
     return root;
   };
-  BL.pokerBasement=Object.freeze({suites,wireY,worldY,floorAt,ceilingAt,headroomAt,areaAt,clear,lighting,buildSteps});
+  BL.pokerBasement=Object.freeze({suites,wireY,worldY,floorAt,ceilingAt,overheadAt,headroomAt,areaAt,clear,lighting,buildSteps});
 })();
