@@ -578,9 +578,12 @@
     // The pool: each card's geometry while it flies (`face`: its face's, or -1 for a back), and its state.
     const nodes = new Array(POOL), FREE = 0, FLYING = 1, RESTING = 2, MUCKED = 3, SPREADC = 4;
     for (let n = 0; n < POOL; n++) { const c = S.createNode({ geometry: back, scale: { x: K, y: K, z: K } }); c.visible = false; nodes[n] = c; S.addChild(root, c); }
-    // A stack: its banded body scaled to its height (`tall`) and a card back on top, as large as a dealt card and as thick
+    // A stack: its banded body scaled to its height (`sizeDeck`) and a card back on top, as large as a dealt card and as thick
     // for the table's rise, so the deck in hand reads as the cards it deals.
-    const tall = (node, h) => { node.body.scale.y = h; node.top.position.y = h + HALF * F[RISE]; };
+    const sizeDeck = () => {
+      const h = Math.max(deckN, 1) * PER;
+      deck.body.scale.y = h; deck.top.position.y = h + HALF * F[RISE];
+    };
     const deck = stack(root, back), halfA = stack(root, back), halfB = stack(root, back);
     const flex = shuffleBends(), leaves = new Array(LEAVES);
     for (let i = 0; i < LEAVES; i++) {
@@ -706,7 +709,7 @@
       // A pitch across the holding hand clears the deck on the felt side.
       if (src[n] === S_DECK && to[o] > DECK.x) {
         const lead = Math.min(1, e / .16);
-        POSE[0] = from[o] + (POSE[0] - from[o]) * smooth(lead);
+        POSE[0] = from[o] + (POSE[0] - from[o]) * lead * lead * (3 - 2 * lead);
         POSE[2] += .36 * lead * (2 - lead) * (1 - e) * (1 - e);
       }
       POSE[3] = from[o + 3] + (to[o + 3] - from[o + 3]) * e; POSE[4] = from[o + 4] + (to[o + 4] - from[o + 4]) * u * u * (3 - 2 * u);
@@ -721,7 +724,7 @@
       const d = F[DOWN], k = d * d * (3 - 2 * d), up = d > 0 && d < 1 ? 0.05 * Math.sin(Math.PI * d) : 0;
       deck.position.x = DECK.x + (F[DOWN_X] - DECK.x) * k; deck.position.y = DECK.y + (F[DOWN_Y] - DECK.y) * k + up; deck.position.z = DECK.z + (F[DOWN_Z] - DECK.z) * k;
       deck.rotation.y = DECK_YAW + (F[DOWN_W] - DECK_YAW) * k; deck.rotation.z = 0;
-      tall(deck, Math.max(deckN, 1) * PER);
+      sizeDeck();
     };
     // A card coming to rest on the burn pile: on Canvas 2D sorted as one stack with the pile's first card, after every
     // card lower in the pile.
@@ -1133,7 +1136,7 @@
       }
       const u = smooth((t - MUCK_SPREAD - MUCK_WASH - MUCK_SQUARE) / MUCK_LIFT);
       deck.visible = true; deck.position.x = DECK.x; deck.position.y = rest - HALF * F[RISE] + (DECK.y - rest + HALF * F[RISE]) * u; deck.position.z = DECK.z; deck.rotation.y = DECK_YAW; deck.rotation.z = 0;
-      tall(deck, 52 * PER);
+      sizeDeck();
     };
     const finish = () => {
       const kind = qKind[head];
@@ -1217,10 +1220,12 @@
     };
 
     // Reach before contact, then follow the paper without another easing pass.
-    const press = (o, x, y, z, weight) => {
-      want[o] += (x - want[o]) * weight;
-      want[o + 1] += (y + PAD_Y - want[o + 1]) * weight + .075 * bump(weight);
-      want[o + 2] += (z - PAD_Z - want[o + 2]) * weight;
+    const contactPoint = new Float64Array(4);
+    const press = o => {
+      const weight = contactPoint[3];
+      want[o] += (contactPoint[0] - want[o]) * weight;
+      want[o + 1] += (contactPoint[1] + PAD_Y - want[o + 1]) * weight + .075 * Math.sin(Math.PI * weight);
+      want[o + 2] += (contactPoint[2] - PAD_Z - want[o + 2]) * weight;
     };
     const washPose = new Float64Array(5), LEFT_SWEEP = 0, RIGHT_SWEEP = 1, PICKUP = 2, PRESSURE = 3, BEND = 4;
     const muckHands = reaching => {
@@ -1252,7 +1257,9 @@
         // Place the heel over the cards during the wash, keeping the
         // fingertips forward for the first reach and the final pickup.
         const palm = smooth((t - MUCK_SPREAD) / .16) * (1 - square);
-        press(o, x - .135 * Math.sin(yaw), y, z + .085 * palm, weight);
+        contactPoint[0] = x - .135 * Math.sin(yaw); contactPoint[1] = y;
+        contactPoint[2] = z + .085 * palm; contactPoint[3] = weight;
+        press(o);
         if (muckDone) {
           const home = side > 0 ? GRIP : REST_R, u = side > 0 ? lift : smooth((lift - .35) / .65);
           want[o] += (home.x - want[o]) * u;
@@ -1374,7 +1381,7 @@
         if (fd[n] === 0) { const dx = to[o] - from[o], dz = to[o + 2] - from[o + 2]; fd[n] = FLY + FLY_M * Math.sqrt(dx * dx + dz * dz); }
         glide(n);
       }
-      if (F[SHUFT] < 0) tall(deck, (deckN > 1 ? deckN : 1) * PER);
+      if (F[SHUFT] < 0) sizeDeck();
       // The hands.
       const L = 0, R = 3;
       want[L] = GRIP.x; want[L + 1] = GRIP.y; want[L + 2] = GRIP.z;
@@ -1535,23 +1542,29 @@
         washR = smooth(t / (.29 * move)) * leave;
         sweep = (-.22 + .96 * across) * enter * leave;
         const hx = Math.min(-.05, x - .036);
-        press(R, hx + (x - .045 - PAD_Z * Math.sin(sweep) - hx) * enter, y,
-          z + .065 * bump(t / move) - .082 * enter + PAD_Z * (1 - Math.cos(sweep)), washR);
+        contactPoint[0] = hx + (x - .045 - PAD_Z * Math.sin(sweep) - hx) * enter;
+        contactPoint[1] = y;
+        contactPoint[2] = z + .065 * bump(t / move) - .082 * enter + PAD_Z * (1 - Math.cos(sweep));
+        contactPoint[3] = washR;
+        press(R);
         lean += (.5 + .16 * smooth((z + .76) / .5)) * smooth((t / move - .1) / .63) * leave;
       } else if (collecting || reaching) {
         want[L] = REST_L.x; want[L + 1] = REST_L.y; want[L + 2] = REST_L.z;
         muckHands(reaching);
         leftSweep = washPose[LEFT_SWEEP]; sweep = washPose[RIGHT_SWEEP];
         grip = washPose[PICKUP]; washL = washR = washPose[PRESSURE]; lean += washPose[BEND];
-      } else if (setting) {
-        const down = smooth(F[DOWN] / .62) * (1 - smooth((F[EVT] - DECK_DOWN) / .32));
-        washR = down; washL = down * (1 - grip);
-        press(R, deck.position.x - .1, deck.position.y + deckN * PER, deck.position.z, down);
-        lean += .2 * down;
-      } else if (receiving && !dealing) {
-        washR = smooth(receiving / .85);
-        press(R, F[FOLD_X], F[FOLD_Y], F[FOLD_Z], washR);
-        lean += .17 * washR;
+      } else if (setting || receiving && !dealing) {
+        // One contact point for the descending deck or an incoming fold.
+        const t = Math.min(1, setting ? F[DOWN] / .62 : receiving / .85);
+        const off = setting ? Math.max(0, (F[EVT] - DECK_DOWN) / .32) : 0;
+        washR = t * t * (3 - 2 * t) * (1 - off * off * (3 - 2 * off));
+        if (setting) washL = washR * (1 - grip);
+        contactPoint[0] = setting ? deck.position.x - .1 : F[FOLD_X];
+        contactPoint[1] = setting ? deck.position.y + deckN * PER : F[FOLD_Y];
+        contactPoint[2] = setting ? deck.position.z : F[FOLD_Z];
+        contactPoint[3] = washR;
+        press(R);
+        lean += (setting ? .2 : .17) * washR;
       } else if (!dealing || action === ACTION.chips) reachR(R);
       const contact = shuffling || handlingCards;
       if (far) {
