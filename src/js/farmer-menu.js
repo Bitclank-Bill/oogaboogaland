@@ -41,8 +41,7 @@
       }else room.pack(order,null,0);
     });
     if(merchant.demo){status="demo";catalog=D.demo();}
-    else if(merchant.offline)status="preview";
-    const ready=()=>status==="demo"||status==="preview"||status==="live";
+    const ready=()=>status==="demo"||status==="live";
     const close=()=>{
       ticket++;quote=null;
       if(!root?.open)return;
@@ -140,7 +139,8 @@
       line(button("Clear crate",()=>set("")),nav("Share code","codes"));
     };
     const confirm=async()=>{
-      if(status==="demo"||!catalog.live){render("checkout");return;}
+      if(status==="demo"){render("checkout");return;}
+      if(status!=="live"||!catalog.live||!order||order.blocked)return;
       notice="";render("pending");
       const id=ticket;
       try{
@@ -162,7 +162,7 @@
         line(nav("Share code","codes"),button("Pack another",()=>set(""),"fb-add"));
         return;
       }
-      if(catalog.live){
+      if(status==="live"&&quote){
         title("Shopify checkout","Shopify subtotal · "+money(quote.subtotal/100)+" USD");
         if(quote.total!==quote.subtotal||quote.total!==Math.round(order.total*100))
           line(el("strong","Shopify estimate"),el("strong",money(quote.total/100)+" USD"));
@@ -170,10 +170,6 @@
         const go=link("Continue to Shopify",quote.url);go.className="fb-go";body.append(go);
         return;
       }
-      title("Farmer Bill’s cart","Estimated subtotal · "+money(order.total)+" USD");
-      body.append(el("p","This opens a real Shopify cart and replaces any existing Farmer Bill’s cart. Check quantities and prices again. Unavailable items may be omitted. Shipping, taxes and payment are handled by Farmer Bill’s.","fb-warning"));
-      const go=link("Open Farmer Bill’s cart",order.url);go.className="fb-go";body.append(go);
-      for(const l of order.lines)body.append(details(l.item));
     };
     const codes=()=>{
       title("The captain’s table",order?"Tell a friend your crate code. Each of you checks out separately.":"Enter a friend’s code to recreate a mix.");
@@ -230,23 +226,24 @@
       }else if(route==="codes")codes();
       else if(route==="review")review();
       else if(route==="pending")title("Checking your crate…","Confirming quantities and current prices with Shopify.");
-      else if(route==="checkout"&&order&&(status==="demo"||quote||!catalog.live))checkout();
+      else if(route==="checkout"&&order&&(status==="demo"||status==="live"&&quote))checkout();
       else if(item)product(item);
       else{route="pack";shop();}
       const row=el("div",null,"fb-line");
+      if(!ready()){room.pack(order,null,0);return;}
       const total=route==="checkout"&&quote?quote.total/100:order?.total;
       row.append(el("strong",order?(order.pack?"Box":order.bags.length+" / 4")+" · "+money(total)+" USD":"Empty crate"));
-      if(ready()&&route!=="pending"){
+      if(route!=="pending"){
         if(route!=="pack")row.append(nav("Pack","pack"));
         if(route==="review"&&order){
-          const go=button(order.blocked?"Sold out":status==="demo"?"Finish demo":catalog.live?"Check with Shopify":"Continue",confirm,"fb-add");
+          const go=button(order.blocked?"Sold out":status==="demo"?"Finish demo":"Check with Shopify",confirm,"fb-add");
           go.disabled=order.blocked;row.append(go);
         }else if(order)row.append(nav("Review","review","fb-add"));
       }
       foot.append(row);
       if(order?.savings&&route!=="checkout")foot.append(el("b","Variety Pack applied · Save "+money(order.savings)));
       else if((order?.pack||order?.bags.length===4)&&route==="pack")foot.append(el("b","Crate full · Review to clear or edit"));
-      foot.append(el("small",status==="demo"?"Demo · Sample pricing and stock":status==="live"?"Shopify · USD · Confirm at checkout":status==="preview"?"Preview · Estimates from "+D.verified:"Waiting for Shopify"));
+      foot.append(el("small",status==="demo"?"Demo · Sample pricing and stock":status==="live"?"Shopify · USD · Confirm at checkout":"Waiting for Shopify"));
       room.pack(order,inspect,angle,route==="review"||route==="checkout");root.scrollTop=scroll;
       if(root.open)body.focus({preventScroll:true});
     };

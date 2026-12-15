@@ -1,10 +1,12 @@
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { handleMerchant } from "../src/merchants.js";
 import { handleApi } from "../src/api.js";
 
 const host = "farmerbillsprovisions.com";
-const env = { SITE_ORIGIN: "https://game.example", FARMER_BILLS_SHOP: "example.myshopify.com", FARMER_BILLS_TOKEN: "fixture-only" };
+const env = { MERCHANT_PREVIEW: "0", MERCHANT_LIMITER: { limit: async () => ({ success: true }) },
+  SITE_ORIGIN: "https://game.example", FARMER_BILLS_SHOP: "example.myshopify.com", FARMER_BILLS_TOKEN: "fixture-only" };
 const gid = "gid://shopify/ProductVariant/123";
 const price = amount => ({ amount, currencyCode: "USD" });
 const variant = { id: gid, title: "Default Title", availableForSale: true, quantityAvailable: 3, price: price("18.95"),
@@ -31,7 +33,7 @@ const reply = (over = {}) => answer({ cartCreate: { cart, userErrors: [], warnin
 
 test("merchant API routes only registered shops, validates origin and fails closed on partial configuration", async () => {
   const [req, url] = route("catalog");
-  assert.deepEqual(await (await handleApi(req, {}, url)).json(), { connected: false });
+  assert.deepEqual(await (await handleApi(req, {}, url)).json(), { connected: false, demo: true });
   assert.equal((await handleApi(req, env, new URL("/api/merchants/other/catalog", url))).status, 404);
   assert.equal((await handleApi(req, { ...env, FARMER_BILLS_TOKEN: "" }, url)).status, 503);
   assert.equal((await handleApi(req, { ...env, FARMER_BILLS_SHOP: "other.example" }, url)).status, 503);
@@ -39,6 +41,44 @@ test("merchant API routes only registered shops, validates origin and fails clos
   const [post, path] = route("cart", { lines }, { origin: "https://other.example" });
   assert.equal((await handleApi(post, env, path)).status, 403);
   assert.equal((await handleApi(req, env, path)).status, 405);
+});
+
+test("each deployed merchant limiter has its own namespace and enforces 30 requests per minute", () => {
+  const ids = new Set();
+  for (const target of ["production", "staging"]) {
+    const source = readFileSync(new URL("../../wrangler." + target + ".jsonc", import.meta.url), "utf8");
+    const config = JSON.parse(source.replace(/^\s*\/\/.*$/gm, ""));
+    const limits = config.ratelimits.filter(binding => binding.name === "MERCHANT_LIMITER");
+    assert.equal(limits.length, 1);
+    assert.deepEqual(limits[0].simple, { limit: 30, period: 60 });
+    assert.match(limits[0].namespace_id, /^\d+$/);
+    assert.equal(config.ratelimits.filter(binding => binding.namespace_id === limits[0].namespace_id).length, 1);
+    ids.add(limits[0].namespace_id);
+  }
+  assert.equal(ids.size, 2);
+});
+
+test("live access requires explicit activation, both credentials and a working rate limiter", async () => {
+  let calls = 0;
+  const send = () => { calls++; return answer(data()); };
+  for (const flag of [undefined, "1", "", "false"]) {
+    const config = { ...env, MERCHANT_PREVIEW: flag };
+    assert.deepEqual(await (await call(send, "catalog", null, null, config)).json(), { connected: false, demo: true });
+    assert.equal((await call(send, "cart", { lines }, null, config)).status, 403);
+  }
+  for (const missing of [{ FARMER_BILLS_SHOP: "", FARMER_BILLS_TOKEN: "" }, { FARMER_BILLS_SHOP: "" },
+    { FARMER_BILLS_TOKEN: "" }, { MERCHANT_LIMITER: undefined }, { MERCHANT_LIMITER: { limit: async () => { throw Error("offline"); } } }]) {
+    for (const action of ["catalog", "cart", "image/123"]) {
+      const response = await call(send, action, action === "cart" ? { lines } : null, null, { ...env, ...missing });
+      assert.equal(response.status, 503);
+      assert.equal((await response.json()).url, undefined);
+    }
+  }
+  const keys = [], config = { ...env, MERCHANT_LIMITER: { limit: ({ key }) => { keys.push(key); return { success: false }; } } };
+  assert.equal((await call(send, "catalog", null, null, config)).status, 429);
+  assert.equal((await call(send, "cart", { lines }, null, config)).status, 429);
+  assert.deepEqual(keys, ["read:192.0.2.1", "cart:192.0.2.1"]);
+  assert.equal(calls, 0);
 });
 
 test("US catalog pagination, private request headers, stock bands, sale and photo allowlist", async () => {

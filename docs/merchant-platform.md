@@ -11,7 +11,7 @@ Farmer Bill’s Provisions is the first Shopify merchant. The browser uses the s
 
 ## Demonstrate the store
 
-Open [the entrance](/dsb-farmer-bills?view=farmer-door) or [the packing table](/dsb-farmer-bills) on staging. The staging Worker has `MERCHANT_PREVIEW=1`. It returns demo mode for the catalog and blocks cart and photo requests even if credentials have been entered. No merchant credentials are needed for the demo. See the [walkthrough](dsb-farmer-bills.md).
+Open [the entrance](/dsb-farmer-bills?view=farmer-door) or [the packing table](/dsb-farmer-bills) on staging. Both Worker configurations default to `MERCHANT_PREVIEW=1`. It returns demo mode for the catalog and blocks cart and photo requests even if credentials have been entered. No merchant credentials are needed for the demo. See the [walkthrough](dsb-farmer-bills.md).
 
 ## Activate staging first
 
@@ -25,7 +25,7 @@ In [Cloudflare Workers](https://developers.cloudflare.com/workers/configuration/
 | `FARMER_BILLS_TOKEN` | Required. Private **Storefront API** token for server requests. |
 | `FARMER_BILLS_COLLECTION` | Optional. Exact collection handle if different from `ooga-booga-land`. Lowercase alphanumeric characters and hyphens. |
 
-After adding secrets, remove the preview flag in the staging configuration and deploy through the staging workflow. Keep production separate. It will need its own MERCHANT_LIMITER namespace, secrets and release approval. The Worker code, rate-limit binding and built page must all be deployed. Coordinate with the project maintainer because Worker deployments can interrupt game sessions.
+After adding secrets, set `MERCHANT_PREVIEW` to the string `"0"` in the staging configuration and deploy through the staging workflow. Keep production separate. The staging and production MERCHANT_LIMITER namespaces are 2021 and 1021. Leave production in demo mode until its own credentials and release are approved. The Worker code, rate-limit binding and built page must all be deployed. Coordinate with the project maintainer because Worker deployments can interrupt game sessions.
 
 1. On the staging origin, open `/api/merchants/farmer-bills/catalog`. Confirm `connected: true`, the expected assortment, USD prices in cents and the desired order. The response should contain no credentials or exact quantities. An empty list can mean all products are unpublished, unavailable to the US market or subscription-only. A configuration failure usually points to the shop host, handle, scopes, token, publication or collection size.
 2. Open `/dsb-farmer-bills` on that same origin. Avoid `nosim` and `net=0` for a live check. Compare an available item, a discounted item and a sold-out item with Shopify where available. Check the product photo and keeper’s pick. Verify a merchant-approved collection edit appears within roughly a minute, allowing for Shopify propagation.
@@ -39,7 +39,7 @@ After adding secrets, remove the preview flag in the staging configuration and d
 - `POST /api/merchants/<slug>/cart` accepts same-origin JSON with a `lines` array of string variant IDs, integer quantities and expected integer cent prices. A fresh collection check precedes [cartCreate](https://shopify.dev/docs/api/storefront/latest/mutations/cartCreate). A changed price, missing item, Shopify warning or altered quantity returns `changed: true` without a checkout link. The browser offers a fresh review. The estimate can differ after discounts, taxes or shipping. Checkout remains authoritative.
 - The Worker forwards the Cloudflare buyer IP to Shopify for server-side Storefront calls. It sends no OBL login, player name, cookies, voice data or account ID. It stores no cart or order in D1. Treat checkout URLs as sensitive. The application has no payment confirmation callback.
 - The first integration supports up to 100 products, 32 variants per product and 250 variants total. Oversize collections fail closed. Farmer Bill’s supports four items per crate. Physical shelves display up to four variants in each of three bays. Additional items are always available in the packing menu. New variants receive stable ID-based codes and generic pouch artwork. New bespoke art, a change to the original boxed product recipes or a different commerce provider can require code changes.
-- A file preview, `?demo=1`, `nosim` or `net=0` uses demo mode. Outside demo mode, a Worker without either required binding uses the dated preview and the original cart permalink. That link can replace the existing merchant cart. Once connected, a failed refresh suspends shopping instead of falling back to those prices.
+- A file preview, `?demo=1`, `nosim` or `net=0` uses demo mode. Only an explicit `MERCHANT_PREVIEW="0"` permits live access. Missing credentials, a missing limiter or a failed catalog refresh suspends shopping. Only a verified Shopify cart can provide a checkout link.
 
 ## Add another merchant
 

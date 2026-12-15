@@ -2,7 +2,7 @@
 // A code contains only the contents, never a customer, a price, or a checkout token.
 (() => {
   "use strict";
-  const origin="https://farmerbillsprovisions.com",verified="15 Dec 2026";
+  const origin="https://farmerbillsprovisions.com";
   const flavors=[
     ["Original","Cracked pepper and sea salt","#962c21","original"],
     ["Garlic & Herb","Garlic and rosemary","#236343","garlic-herb"],
@@ -61,9 +61,8 @@
         if(line)line.quantity++;else lines.push({item,quantity:1});
       }
       const total=pack?pack.price:sum/100;
-      const url=live?null:origin+"/buy/"+lines.map(l=>l.item.id+":"+l.quantity).join(",")+"?continue_to=/cart";
       const savings=pack===sampler&&pack&&bags.length===4&&bags.every(b=>b.stock!=="out")?Math.max(0,sum-Math.round(total*100))/100:0;
-      return {code,bags,lines,pack,total,url,savings,blocked:lines.some(l=>l.item.stock==="out")};
+      return {code,bags,lines,pack,total,url:null,savings,blocked:lines.some(l=>l.item.stock==="out")};
     };
     return {items:available,all,variety:sampler,haul:box,order,live,message:data?.message};
   };
@@ -72,5 +71,5 @@
     id:b.id,name:b.name,handle:b.handle,option:b.format+" · "+b.oz+" oz",note:b.note,price:b.price*100,
     stock:b.code==="B"?"low":b.code==="M"?"out":"available"
   }))});
-  window.BL.farmerBills={demo,origin,verified,items,formats,order:catalog().order,variety,haul,catalog,packCode,money};
+  window.BL.farmerBills={demo,origin,items,formats,order:catalog().order,variety,haul,catalog,packCode,money};
 })();

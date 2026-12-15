@@ -144,12 +144,15 @@ export const handleMerchant = async (request, env, url, send = fetch, cache = gl
   const [, slug, action, photo] = match, cart = action === "cart";
   if (request.method !== (cart ? "POST" : "GET")) return failure("method", 405);
   if (cart && !fromSite(request, env.SITE_ORIGIN)) return failure("forbidden", 403);
-  if (env.MERCHANT_PREVIEW === "1") return action === "catalog" ? json({ connected: false, demo: true }) : failure("preview", 403);
+  if (env.MERCHANT_PREVIEW !== "0") return action === "catalog" ? json({ connected: false, demo: true }) : failure("preview", 403);
   const ip = clientIp(request);
-  if (!await allowed(env.MERCHANT_LIMITER, (cart ? "cart:" : "read:") + ip)) return failure("busy", 429);
+  // Other APIs can run without a limiter. Live commerce requires its own binding.
+  if (!env.MERCHANT_LIMITER) return failure("configuration");
+  try {
+    if (!await allowed(env.MERCHANT_LIMITER, (cart ? "cart:" : "read:") + ip)) return failure("busy", 429);
+  } catch { return failure("unavailable"); }
   const token = env[merchant.prefix + "_TOKEN"], shop = env[merchant.prefix + "_SHOP"];
   const handle = env[merchant.prefix + "_COLLECTION"] || "ooga-booga-land";
-  if (!token && !shop) return json({ connected: false });
   if (!token || !/^[a-z0-9][a-z0-9-]{0,61}\.myshopify\.com$/.test(shop) || !/^[a-z0-9-]{1,120}$/.test(handle)) return failure("configuration");
   const config = { ...merchant, shop, handle };
   const deadline = AbortSignal.timeout(10000);

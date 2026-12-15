@@ -51178,7 +51178,9 @@ const waterGolden = W => {
 const waterUploadProbe = (BL, W) => {
   const buffers=new Map(),bindings=new Map(),attributes=new Map(),errors=[],uploads=new Map(),listeners=new Set();
   const fields=new Map(),fieldBuffers=new Map(),vaoFields=new Map(),fieldVaos=new Map(),bits=new Map();let serial=0,tier="",draws=0,vao=null;
-  const associate=(v,data)=>{vaoFields.set(v,data);let list=fieldVaos.get(data);if(!list)fieldVaos.set(data,list=new Set());list.add(v);};
+  // The renderer keys records by geometry. A flowerbox or vine reuses one CPU array across
+  // two meshes. Only the active mesh owns the current span, and drawing the other is an error.
+  const associate=(v,data,geometry)=>{vaoFields.set(v,{data,geometry});let list=fieldVaos.get(geometry);if(!list)fieldVaos.set(geometry,list=new Set());list.add(v);};
   const exactSpan=(v,data,count,start=0)=>{
     const expected=bits.get(data),attrs=attributes.get(v);if(!expected||!attrs||start+count>data.length/20)return false;
     for(let loc=3;loc<=7;loc++){
@@ -51190,7 +51192,8 @@ const waterUploadProbe = (BL, W) => {
   const draw=count=>{
     draws++;if(!count)return;
     for(const a of attributes.get(vao)?.values()||[])if(a.offset+(count-1)*a.stride+a.size*4>buffers.get(a.buffer)?.size)errors.push({tier,drawCount:count,offset:a.offset,stride:a.stride,capacity:buffers.get(a.buffer)?.size});
-    const data=vaoFields.get(vao),field=data&&fields.get(data);
+    const record=vaoFields.get(vao),data=record?.data,field=data&&fields.get(data);
+    if(field&&field.geometry!==record.geometry)errors.push({tier,inactiveGeometry:true,count});
     if(field){let found=false;for(let first=0;!found&&first+count<=field.instanceCount;first++)found=exactSpan(vao,data,count,first);if(!found)errors.push({tier,drawData:true,count,live:field.instanceCount});}
   };
   const api={
@@ -51214,7 +51217,7 @@ const waterUploadProbe = (BL, W) => {
       else{if(!storage.bytes){storage.bytes=new Uint8Array(capacity);storage.words=new Uint32Array(storage.bytes.buffer);}storage.bytes.set(new Uint8Array(data.buffer,data.byteOffset+start*data.BYTES_PER_ELEMENT,count*data.BYTES_PER_ELEMENT),offset);}
       uploads.set(data,{count,capacity});
       // First private uploads identify a field's VAOs. Later shared uploads must still fetch that exact field.
-      if(fields.has(data)){fieldBuffers.set(data,handle);for(const [v,attrs]of attributes)if(attrs.get(3)?.buffer===handle)associate(v,data);}
+      if(fields.has(data)){const geometry=fields.get(data).geometry;fieldBuffers.set(geometry,handle);for(const [v,attrs]of attributes)if(attrs.get(3)?.buffer===handle)associate(v,data,geometry);}
     },
     copyBufferSubData:(read,write,from,to,size)=>{
       const source=buffers.get(bindings.get(read)),target=buffers.get(bindings.get(write)),capacity=target.size;
@@ -51223,7 +51226,7 @@ const waterUploadProbe = (BL, W) => {
     },
     bindVertexArray:v=>{vao=v;if(v&&!attributes.has(v))attributes.set(v,new Map());},
     vertexAttribPointer:(loc,size,type,normalized,stride,offset)=>{if(loc>=3&&loc<=7)attributes.get(vao).set(loc,{buffer:bindings.get(gl.ARRAY_BUFFER),size,stride,offset});},
-    deleteVertexArray:v=>{const data=vaoFields.get(v);if(data)fieldVaos.get(data).delete(v);vaoFields.delete(v);attributes.delete(v);},deleteBuffer:b=>buffers.delete(b),
+    deleteVertexArray:v=>{const record=vaoFields.get(v);if(record)fieldVaos.get(record.geometry).delete(v);vaoFields.delete(v);attributes.delete(v);},deleteBuffer:b=>buffers.delete(b),
     drawArraysInstanced:(mode,first,count,instances)=>draw(instances),drawElementsInstanced:(mode,count,type,offset,instances)=>draw(instances)
   };
   const gl=new Proxy(api,{get:(o,k)=>k in o?o[k]:o[k]=/^[A-Z0-9_]+$/.test(k)?++serial:k.startsWith("create")||k==="getUniformLocation"?()=>({id:++serial}):()=>{}});
@@ -51242,9 +51245,9 @@ const waterUploadProbe = (BL, W) => {
       for(const [n,data]of arrays){
         if(uploads.has(data)){const upload=uploads.get(data);exact&&=upload.count===n.instanceCount*20&&upload.capacity===data.byteLength;}
         if(n.instanceCount&&owners.get(n.geometry)?.includes(n)){
-          const privateBuffer=fieldBuffers.get(data),vaos=fieldVaos.get(data);
+          const privateBuffer=fieldBuffers.get(n.geometry),vaos=fieldVaos.get(n.geometry);
           exact&&=!!privateBuffer&&buffers.get(privateBuffer)?.size===data.byteLength&&!!vaos?.size;
-          for(const v of vaos||[])exact&&=exactSpan(v,data,n.instanceCount);
+          for(const v of vaos||[])exact&&=vaoFields.get(v).data===data&&exactSpan(v,data,n.instanceCount);
         }
       }
       rows.push({tier,x,y,z,exclusive,bounded,drawn,exact});
@@ -51442,7 +51445,11 @@ const waterChecks = BL => {
 // eligible west-flank underwater shelf changes the full Olympus group (including
 // the stream's sea-facing geometry). The original dry-land fingerprint stays
 // separately fixed at bc6a1a4f, while the updated Olympus group is pinned below.
-const WATER_GOLDEN = {ground:"bc6a1a4f",olympus:"932687d1",bridges:"9164c056",buildings:"634c3799",fft:"aa331f6b"};
+// The same Node binary on Apple Silicon and under x64 emulation differs only at vertex
+// components 17 and 65 of one repeated mesh (19 nodes, <= 2^-55). All Float32 vertices,
+// indices and transforms match. Pin one exact full-precision hash per runtime.
+const OLYMPUS_GOLDEN = process.platform==="darwin"&&process.arch==="arm64" ? "b4a118b2" : "932687d1";
+const WATER_GOLDEN = {ground:"bc6a1a4f",olympus:OLYMPUS_GOLDEN,bridges:"9164c056",buildings:"634c3799",fft:"aa331f6b"};
 
 // Rule: exterior addresses must survive registry reordering and preserve every established route/venue.
 const vacancyChecks = async BL => {
@@ -55225,9 +55232,9 @@ const stackchainChecks = BL => {
 const farmerChecks = BL => {
   const {order,items,catalog,packCode}=BL.farmerBills,box=order("SDGO"),haul=order("HAUL"),mix=order("DDA");
   record("Farmer Bill’s: exact packs, duplicates and mixed cuts keep their one-time Shopify variants",
-    box.total===69&&box.url==="https://farmerbillsprovisions.com/buy/48604892233953:1?continue_to=/cart"&&
-    haul.total===118&&haul.lines[0].item.id==="51499756716257"&&haul.bags.reduce((s,b)=>s+b.oz,0)===26&&
-    mix.total===72&&mix.url==="https://farmerbillsprovisions.com/buy/48604547317985:2,48604548169953:1?continue_to=/cart"&&
+    box.total===69&&box.url===null&&box.lines.length===1&&box.lines[0].item.id==="48604892233953"&&box.lines[0].quantity===1&&
+    haul.total===118&&haul.url===null&&haul.lines[0].item.id==="51499756716257"&&haul.bags.reduce((s,b)=>s+b.oz,0)===26&&
+    mix.total===72&&mix.url===null&&mix.lines.map(l=>l.item.id+":"+l.quantity).join(",")==="48604547317985:2,48604548169953:1"&&
     items.size===12&&new Set(Array.from(items.values(),b=>b.id)).size===12&&["","SDGGG","<",null,"XXXX","/buy"].every(c=>!order(c)));
   const demo=BL.farmerBills.demo(),sample=demo.order("OGDS");
   record("Farmer Bill’s: demo shows a pack discount and sold-out stock without checkout",sample.total===69&&sample.savings===3&&sample.url===null&&demo.order("M").blocked);
