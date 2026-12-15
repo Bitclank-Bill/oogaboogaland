@@ -33,7 +33,7 @@
 // the pile, wholly inside `ZONES.burn`, each a few millimetres (`GAP`) above every card under it. The cards on the felt,
 // those in flight and the deck always add up to 52.
 //
-// Every node is made once in `create`: `POOL` (52) pool cards on the card backs' and faces' shared geometries, and three
+// The card nodes are made once in `create`: `POOL` (52) pool cards on the card backs' and faces' shared geometries, and three
 // stacks on one cached deck geometry. For the riffle and bridge the halves show thin groups on shared curved backs.
 // `update` allocates nothing. A queue running behind its snapshots plays faster (`rate`), and one more than `LAG`
 // seconds behind, or a first look or a session switch (`sync`'s `snap`), starts from the snapshot as a checkpoint: what
@@ -73,7 +73,7 @@
   // shoulders 0.2 m nearer the felt; its belly still clears the rail's outer edge (the unit tier measures it).
   const LEAN = 0.3;
   // Targets for the wrists in the table frame. The palm reaches forward from the cuff under the deck.
-  const PALM_DOWN = .084, GRIP_X = .182, GRIP_Z = -.012;
+  const PALM_DOWN = .084, GRIP_X = .182, GRIP_Z = -CARD_W / 2 - .015;
   const GRIP = Object.freeze({ x: DECK.x + GRIP_X, y: DECK.y - PALM_DOWN, z: DECK.z + GRIP_Z });
   const REST_R = Object.freeze({ x: -0.34, y: P.RAIL_TOP + 0.09, z: -P.RAIL_B }), REST_L = Object.freeze({ x: 0.34, y: REST_R.y, z: REST_R.z });
   const TAKE_X = DECK.x - .338, TAKE_Z = DECK.z - .046, TAKE_UP = -.142;
@@ -117,7 +117,8 @@
   const CUT_START = SH_GATHER + 2 * SH_ROUND;
   const LAST_RIFFLE = SH_GATHER + 3 * SH_ROUND;
   // A queue more than LAG seconds behind snaps; behind by more than CATCH it plays up to MAX_RATE times as fast.
-  const LAG = 9, CATCH = 1.2, MAX_RATE = 4;
+  // A complete showdown hold, collection and shuffle can still be on screen when the next hand arrives.
+  const LAG = SHOW + MUCK + SH_TIME, CATCH = 1.2, MAX_RATE = 4;
   // The wait's shuffle is left IDLE_OUT times as fast as it plays. The dealer's head turns at most LOOK_MAX either way
   // toward a seat, eased at LOOK_EASE a second; LOOK_FROM is how far ahead of its feet its head leans over the rail.
   const IDLE_OUT = 3, LOOK_MAX = 1.25, LOOK_EASE = 6, LOOK_FROM = 0.25;
@@ -245,11 +246,13 @@
   const SH_RATE = 120, SH_S = 24, SH_N = Math.ceil(SH_TIME * SH_RATE) + 2;
   // The flat packets interlock over just the last tenth of a card.
   const LOCK_X = SHUF_HW * .9;
-  const buildShuffleTable = surfaceY => {
+  const buildShuffleTable = (surfaceY, riffle = SH_RIFFLE) => {
+    const round = SH_SPLIT + riffle + SH_BRIDGE + SH_SQUARE;
+    const duration = SH_GATHER + 2 * round + SH_CUT + SH_HOME, samples = Math.ceil(duration * SH_RATE) + 2;
     const supported = surfaceY !== undefined, baseY = supported ? surfaceY : SHUF.y;
     // The blackjack table still uses its original closed hand.
     const home = supported ? { x: DECK.x, y: DECK.y - .1, z: DECK.z - CARD_L / 2 - .05 } : GRIP;
-    const T = new Float32Array(SH_N * SH_S), POSE = new Float64Array(5), want = new Float64Array(6);
+    const T = new Float32Array(samples * SH_S), POSE = new Float64Array(5), want = new Float64Array(6);
     const mock = () => ({ visible: false, n: 0, position: { x: 0, y: 0, z: 0 }, rotation: { y: 0, z: 0 } });
     const deck = mock(), halfA = mock(), halfB = mock();
     const place = (node, n) => { node.visible = n > 0; node.n = n > 0 ? n : 0; node.position.x = POSE[0]; node.position.y = POSE[1]; node.position.z = POSE[2]; node.rotation.y = POSE[3]; node.rotation.z = POSE[4]; };
@@ -265,8 +268,8 @@
         return;
       }
       let s = t - SH_GATHER;
-      if (s < 2 * SH_ROUND) {
-        s %= SH_ROUND;
+      if (s < 2 * round) {
+        s %= round;
         if (s < SH_SPLIT) {
           const u = smooth(s / SH_SPLIT);
           ax = SHUF.x + HALF_X * u; bx = SHUF.x - HALF_X * u;
@@ -275,25 +278,25 @@
             topHalf = (26 * PER + GAP) * (1 - smooth((s / SH_SPLIT - .8) / .2));
           }
         } else if (!supported) {
-          const u = (s - SH_SPLIT) / SH_RIFFLE, v = (s - SH_SPLIT - SH_RIFFLE) / SH_BRIDGE;
+          const u = (s - SH_SPLIT) / riffle, v = (s - SH_SPLIT - riffle) / SH_BRIDGE;
           const gap = (HALF_X + (LOCK_X - HALF_X) * smooth(u / .4)) * (1 - smooth((v - .48) / .78));
           ax = SHUF.x + gap; bx = SHUF.x - gap;
-          if (s >= SH_SPLIT + SH_RIFFLE + SH_BRIDGE + SH_SQUARE * .6) { mid = 52; a = bN = 0; }
-        } else if (s < SH_SPLIT + SH_RIFFLE) {
+          if (s >= SH_SPLIT + riffle + SH_BRIDGE + SH_SQUARE * .6) { mid = 52; a = bN = 0; }
+        } else if (s < SH_SPLIT + riffle) {
           // The halves tip in and their cards fall together, interleaved, into one stack between them.
-          const u = (s - SH_SPLIT) / SH_RIFFLE, k = smooth(u);
+          const u = (s - SH_SPLIT) / riffle, k = smooth(u);
           mid = Math.round(52 * k); a = Math.ceil((52 - mid) / 2); bN = 52 - mid - a;
           ax = SHUF.x + HALF_X * (1 - 0.35 * k); bx = SHUF.x - HALF_X * (1 - 0.35 * k);
           // Raise the inner ends to release the cards. Both outer ends stay planted on the cloth.
           ra = .19 * bump(u); rb = -ra; lift = SHUF_HW * Math.sin(ra);
-        } else if (s < SH_SPLIT + SH_RIFFLE + SH_BRIDGE) {
+        } else if (s < SH_SPLIT + riffle + SH_BRIDGE) {
           // The bridge: the stack arched up between the hands and let fall.
-          const u = (s - SH_SPLIT - SH_RIFFLE) / SH_BRIDGE; mid = 52; a = bN = 0; ra = 0.12 * bump(u); y = baseY + SHUF_HW * Math.sin(ra);
+          const u = (s - SH_SPLIT - riffle) / SH_BRIDGE; mid = 52; a = bN = 0; ra = 0.12 * bump(u); y = baseY + SHUF_HW * Math.sin(ra);
         } else { mid = 52; a = bN = 0; }
-      } else if (!supported && s < 2 * SH_ROUND + SH_CUT) {
+      } else if (!supported && s < 2 * round + SH_CUT) {
         // In-hand cut. Peel the top packet to the right, pass it below
         // the other only once the inside edges clear, then close and square.
-        const u = (s - 2 * SH_ROUND) / SH_CUT;
+        const u = (s - 2 * round) / SH_CUT;
         const open = smooth((u - .03) / .42), close = smooth((u - .46) / .42);
         const apart = open - close, swap = smooth((u - .29) / .33);
         const height = 26 * PER + .043 * (smooth(u / .29) - smooth((u - .62) / .28));
@@ -302,9 +305,9 @@
         lift = height * swap;
         topHalf = height * (1 - 2 * swap);
         if (u >= .9) { mid = 52; a = bN = 0; }
-      } else if (s < 2 * SH_ROUND + SH_CUT) {
+      } else if (s < 2 * round + SH_CUT) {
         // The cut: the top half lifted aside to the right, the rest set on it, and back to the middle.
-        const u = (s - 2 * SH_ROUND) / SH_CUT;
+        const u = (s - 2 * round) / SH_CUT;
         if (u < 0.4) { const k = smooth(u / 0.4); POSE[0] = SHUF.x - CUT_X * k; POSE[1] = baseY + 26 * PER * (1 - k) + 0.06 * bump(k); POSE[2] = SHUF.z; POSE[3] = SHUF_YAW; POSE[4] = 0; place(halfB, 26); POSE[0] = SHUF.x; POSE[1] = baseY; POSE[2] = SHUF.z; POSE[3] = SHUF_YAW; POSE[4] = 0; place(deck, 26); halfA.visible = false; }
         else if (u < 0.75) { const k = smooth((u - 0.4) / 0.35); POSE[0] = SHUF.x - CUT_X; POSE[1] = baseY; POSE[2] = SHUF.z; POSE[3] = SHUF_YAW; POSE[4] = 0; place(halfB, 26); POSE[0] = SHUF.x - CUT_X * k; POSE[1] = baseY + 26 * PER * k + 0.06 * bump(k); POSE[2] = SHUF.z; POSE[3] = SHUF_YAW; POSE[4] = 0; place(deck, 26); halfA.visible = false; }
         else { const k = smooth((u - 0.75) / 0.25); halfB.visible = halfA.visible = false; POSE[0] = SHUF.x - CUT_X * (1 - k); POSE[1] = baseY; POSE[2] = SHUF.z; POSE[3] = SHUF_YAW; POSE[4] = 0; place(deck, 52); }
@@ -313,7 +316,7 @@
         return;
       } else {
         // Home: back into the left hand's grip, its long side across the table again.
-        const u = smooth((s - 2 * SH_ROUND - SH_CUT) / SH_HOME);
+        const u = smooth((s - 2 * round - SH_CUT) / SH_HOME);
         POSE[0] = SHUF.x + (DECK.x - SHUF.x) * u; POSE[1] = baseY + (DECK.y - baseY) * u; POSE[2] = SHUF.z + (DECK.z - SHUF.z) * u; POSE[3] = SHUF_YAW + (DECK_YAW - SHUF_YAW) * u; POSE[4] = 0; place(deck, 52);
         halfA.visible = halfB.visible = false;
         want[L] = SHUF.x + HALF_X + SHUF_HW + 0.05 + (home.x - SHUF.x - HALF_X - SHUF_HW - 0.05) * u; want[L + 1] = baseY + 0.02 + (home.y - baseY - 0.02) * u; want[L + 2] = SHUF.z + (home.z - SHUF.z) * u;
@@ -326,9 +329,9 @@
       want[L] = (a ? ax : SHUF.x) + SHUF_HW + FIST; want[L + 1] = y + lift + hA; want[L + 2] = SHUF.z;
       want[R] = (bN ? bx : SHUF.x) - SHUF_HW - FIST; want[R + 1] = y + lift + hB; want[R + 2] = SHUF.z;
     };
-    for (let i = 0; i < SH_N; i++) {
+    for (let i = 0; i < samples; i++) {
       deck.visible = halfA.visible = halfB.visible = false;
-      pose(Math.min(SH_TIME, i / SH_RATE));
+      pose(Math.min(duration, i / SH_RATE));
       const o = i * SH_S;
       [deck, halfA, halfB].forEach((n, k) => { const q = o + k * 6; T[q] = n.position.x; T[q + 1] = n.position.y; T[q + 2] = n.position.z; T[q + 3] = n.rotation.y; T[q + 4] = n.rotation.z; T[q + 5] = n.visible ? n.n : 0; });
       if (supported) {
@@ -383,12 +386,13 @@
   };
   const stackHeight = (node, h, rise = 1) => { node.body.scale.y = h; node.top.position.y = h + HALF * rise; };
   // Both casino games sample the same deck, packet and fist poses through the riffles, bridge and cut.
-  const bindShuffle = (T, stacks, want, clock, timeIndex, riseIndex) => () => {
+  const bindShuffle = (T, stacks, want, clock, timeIndex, riseIndex, riffle = SH_RIFFLE) => () => {
+    const pass = SH_SPLIT + riffle + SH_BRIDGE + SH_SQUARE;
     const time = clock[timeIndex], rise = clock[riseIndex];
-    const st = time - SH_GATHER, round = st >= 0 && st < 2 * SH_ROUND ? Math.floor(st / SH_ROUND) : -1;
-    const key = round >= 0 && st - round * SH_ROUND >= SH_SPLIT && st - round * SH_ROUND < SH_SPLIT + SH_RIFFLE ? round : -1;
+    const st = time - SH_GATHER, round = st >= 0 && st < 2 * pass ? Math.floor(st / pass) : -1;
+    const key = round >= 0 && st - round * pass >= SH_SPLIT && st - round * pass < SH_SPLIT + riffle ? round : -1;
     const f = time * SH_RATE;
-    let i = f | 0; if (i > SH_N - 2) i = SH_N - 2;
+    let i = f | 0; if (i > T.length / SH_S - 2) i = T.length / SH_S - 2;
     const w = f - i, a = i * SH_S, b = a + SH_S;
     for (let k = 0; k < 3; k++) {
       const node = stacks[k], q = a + k * 6, r = b + k * 6, n = T[q + 5];
@@ -456,9 +460,10 @@
     // The dealer is posed before the cards in the table's child order. Limit
     // the heel against the actual bent forearm on every draw, including frames
     // between deal steps. Keep the target separate so the limit never accumulates.
-    let px = 0, py = 0, pz = 0, support = 0;
+    const target = new Float64Array(4);
     palm.beforeWorld = parent => {
       const m = BL.math.mat4, w = wristPoint;
+      const px = target[0], py = target[1], pz = target[2], support = target[3];
       m.transformPoint(w, fore.world, 0, -.608, 0);
       m.invert(toTable, parent);
       m.transformPoint(w, toTable, w[0], w[1], w[2]);
@@ -466,7 +471,7 @@
       // outside the long edge, leaving the entire card stack clear.
       const heel = .046 + .13 * support;
       const dx = px - heel * Math.sin(palm.rotation.y) - w[0], dy = py + .056 * support - w[1];
-      const dz = pz - heel * Math.cos(palm.rotation.y) + .036 * support - w[2];
+      const dz = pz - heel * Math.cos(palm.rotation.y) - .107 * support - w[2];
       // Keep the two rounded volumes overlapping even at full extension.
       const d2 = dx * dx + dy * dy + dz * dz;
       const pull = d2 > .125 * .125 ? 1 - .125 / Math.sqrt(d2) : 0;
@@ -482,15 +487,18 @@
     }
     const thumb = part(palm, g.thumb, -side * .14, 0, .025);
     const ball = part(palm, g.ball, 0, 0, 0);
+    // The heel curves back from the thumb to the wrist at the near corner.
+    const heel = part(palm, g.ball, 0, 0, 0);
+    heel.scale.y = .65;
     const pad = part(thumb, g.tip, 0, 0, .075);
     pad.scale.x = pad.scale.y = 1.22; pad.scale.z = .64;
     // In the left palm one finger curls around the short end, the other
     // three around the long edge. Drop the pads just below the card being pushed.
     const pose = (hand, o, grip, height, cradle, push, pitch, release, turn, wash, over, hook, lift, span, sweep = 0) => {
-      support = cradle;
-      px = hand[o] - (GRIP_X + .01) * cradle + .04 * turn;
-      py = hand[o + 1] - .011 * cradle - .009 * turn;
-      pz = hand[o + 2] + (.032 - GRIP_Z) * cradle + .026 * turn;
+      target[3] = cradle;
+      target[0] = hand[o] - (GRIP_X + .01) * cradle + .04 * turn;
+      target[1] = hand[o + 1] - .011 * cradle - .009 * turn;
+      target[2] = hand[o + 2] + (.032 - GRIP_Z) * cradle + .026 * turn;
       // Roll the pitching hand inward. The index supports the card opposite
       // the thumb while the three trailing fingers fold into the palm.
       palm.rotation.y = -side * (.32 + (Math.PI / 2 - .32) * grip + .86 * turn - .45 * release - .35 * wash);
@@ -526,6 +534,10 @@
       ball.position.x = thumb.position.x * .84;
       ball.position.y = thumb.position.y * .47 - .029 * cradle;
       ball.position.z = -.18 * cradle + .019 * turn;
+      heel.visible = cradle > 0;
+      heel.position.x = -.082 * cradle;
+      heel.position.y = .029 * cradle;
+      heel.position.z = -.144 * cradle;
       thumb.rotation.y = side * (-.42 + .63 * grip - .55 * cradle + .2 * push + .47 * turn - .31 * release);
       thumb.rotation.x = .22 - grip * .72 + turn * .49 - pitch * .16 - push * .09;
       pad.rotation.x = .24 + grip * .65 + .29 * cradle - turn * .66 - pitch * .27;
@@ -1129,16 +1141,16 @@
 
     // -- the shuffle's pose at F[SHUFT], read from its baked samples --
     const sampleShuffle = bindShuffle(shuffleTable(), [deck, halfA, halfB], want, F, SHUFT, RISE);
-    let over = 0, hook = 0, span = 0, thumbLift = 0;
+    const packetPose = new Float64Array(4);
     const applyShuffle = (silent = false) => {
       sampleShuffle();
       const j = Math.min(SH_N - 2, F[SHUFT] * SH_RATE | 0);
       const bend = halfA.visible && halfB.visible && flex.spread[j] > 0;
       halfA.body.visible = halfA.top.visible = halfB.body.visible = halfB.top.visible = !bend;
       const top = flex.bends[j * LEAVES + LEAVES - 1];
-      over = flex.over[j]; hook = flex.hook[j];
-      span = flex.edgeReach[top] * K || SHUF_HW + (halfA.visible ? halfA.position.x - SHUF.x : 0);
-      thumbLift = bend ? flex.height[top] * K : 0;
+      packetPose[0] = flex.over[j]; packetPose[1] = flex.hook[j];
+      packetPose[2] = flex.edgeReach[top] * K || SHUF_HW + (halfA.visible ? halfA.position.x - SHUF.x : 0);
+      packetPose[3] = bend ? flex.height[top] * K : 0;
       for (let i = 0; i < LEAVES; i++) {
         const leaf = leaves[i];
         leaf.visible = bend;
@@ -1346,7 +1358,8 @@
             const f = (F[EVT] - TAKE) / (F[EVDUR] - TAKE), out = 1 - smooth(f);
             // Let the card clear the pads before opening the hand into the follow-through.
             pinch = 1 - smooth(f * 2.6); flick = bump(f) * smooth(f * 3); feed = out;
-            const k = (calm ? .05 : .095) * flick / Math.max(.6, Math.hypot(tx - DECK.x, tz - DECK.z));
+            const dx = tx - DECK.x, dz = tz - DECK.z;
+            const k = (calm ? .05 : .095) * flick / Math.max(.6, Math.sqrt(dx * dx + dz * dz));
             want[R] = TAKE_X + PEEL_X + (tx - DECK.x) * k - .046 * flick;
             want[R + 1] = top + TAKE_UP + PEEL_Y * out + .094 * flick;
             want[R + 2] = TAKE_Z + PEEL_Z * out + (tz - DECK.z) * k + .108 * flick;
@@ -1423,7 +1436,7 @@
         chip[CT] += dt;
         const u = chip[CT] / chip[CDUR];
         if (u >= 1) chip[CDUR] = 0;
-        else if (!handlingCards) {
+        else if (deckDraw(kind) || !handlingCards && F[SHUFT] < 0) {
           action = ACTION.chips;
           // Only a free hand can brace the chips. The other keeps its grip on the deck.
           if (!playing && F[IDLE] < 0 && !deck.visible && !far && !calm) {
@@ -1432,7 +1445,10 @@
             want[L + 2] += (Z.pot.z - want[L + 2]) * .38 * gather;
           }
           const a = u < 0.2 ? u / 0.2 : 1, b = u < 0.15 ? 0 : u < 0.85 ? (u - 0.15) / 0.7 : 1, c = u < 0.85 ? 0 : (u - 0.85) / 0.15;
-          const w = a * a * (3 - 2 * a) * (1 - c * c * (3 - 2 * c)), k = b * b * (3 - 2 * b);
+          // Follow the sweep between pitches. A card pinned between the
+          // fingers stays on its path until the instant of release.
+          const free = deckDraw(kind) ? 1 - pinch : 1;
+          const w = free * a * a * (3 - 2 * a) * (1 - c * c * (3 - 2 * c)), k = b * b * (3 - 2 * b);
           want[R] += (chip[2] + (chip[4] - chip[2]) * k - want[R]) * w; want[R + 1] += (FELT_Y + .1 + (far || calm ? 0 : .065 * (1 - w)) - want[R + 1]) * w; want[R + 2] += (chip[3] + (chip[5] - chip[3]) * k - want[R + 2]) * w;
         }
       }
@@ -1442,7 +1458,8 @@
       const l = halfA.visible ? halfA : deck, r = halfB.visible ? halfB : deck;
       let washL = 0, washR = 0, lean = LEAN;
       let grip = deck.visible ? 1 - smooth((F[DOWN] - .5) * 2) : 0, both = 0;
-      let rightOver = 0, pivot = 0, sweep = 0, leftSweep = 0;
+      const over = packetPose[0], hook = packetPose[1], thumbLift = packetPose[3];
+      let span = packetPose[2], rightOver = 0, pivot = 0, sweep = 0, leftSweep = 0;
       if (shuffling) {
         both = smooth(Math.min(F[SHUFT] / SH_GATHER, (SH_TIME - F[SHUFT]) / SH_HOME));
         grip = 1;
@@ -1508,7 +1525,7 @@
         washR = smooth(receiving / .85);
         press(R, F[FOLD_X], F[FOLD_Y], F[FOLD_Z], washR);
         lean += .17 * washR;
-      } else if (!dealing) reachR(R);
+      } else if (!dealing || action === ACTION.chips) reachR(R);
       const contact = shuffling || handlingCards;
       if (far) {
         // Past the view the hands rest where they belong, posed once.
@@ -1547,7 +1564,7 @@
     // palms after its rig so their wrist limit always reads this frame’s pose.
     const setAgent = next => {
       if (hands) {
-        S.removeChild(table.root, hands);
+        S.removeChild(root, hands);
         hands = leftHand = rightHand = null;
       }
       agent = next;
@@ -1564,7 +1581,12 @@
       aim(agent, "armR", hand, 3);
       if (agent.body) {
         hands = S.createNode();
-        S.addChild(table.root, hands);
+        // Deferred staff arrive after the cards. Traverse their arms first.
+        if (table.root.children.at(-1) === agent.root) {
+          S.removeChild(table.root, root);
+          S.addChild(table.root, root);
+        }
+        S.addChild(root, hands);
         leftHand = makeHand(hands, agent.drawn("foreL"), 1);
         rightHand = makeHand(hands, agent.drawn("foreR"), -1);
         leftHand(hand, 0, 1, 52 * PER, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0);
