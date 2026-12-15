@@ -5547,7 +5547,11 @@
     basement.visible=inLowerCore && room.building.visible;
     // The casino's recessed transaction well projects past the rear glass.
     // Its packet clock still drives the ceiling while the eye is downstairs.
-    room.hall.root.visible=!inLowerCore || !inGalleries(camera.position.x,camera.position.y,camera.position.z);
+    const galleryView=inLowerCore && inGalleries(camera.position.x,camera.position.y,camera.position.z);
+    room.hall.root.visible=!galleryView;
+    // The promenade's underside cuts a grey strip across the aquarium
+    // windows. Leave the glass and the submerged bridge piers in view.
+    room.glazing.walkway.visible=!galleryView;
     room.hall.aquarium.setDeep(inLowerCore);
     if(inLowerCore){
       basement.ocean.update(dt,BL.net.serverNow()/1000,calm,sky);

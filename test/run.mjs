@@ -42451,6 +42451,10 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
   })()`);
   const rain=await b.evaluate(`(()=>{
     const P=BL.scenes.poker.debug.poker,bridge=P.crossingBridge,C=BL.pokerCrossing;
+    // Only the piers use the vault atlas. Both deck halves must still draw in reduced reflections.
+    const piers=bridge.root.children[1].geometry;
+    if(!piers?.frostSkin || !piers.imageSurface?.atlas || bridge.root.children[0].geometry.imageSurface ||
+      bridge.far.children[0].geometry.imageSurface)return false;
     const spans=[...bridge.root.children,...bridge.far.children].filter(n=>n.geometry?.imageSurface?.rain);
     const surface=spans[0]?.geometry.imageSurface;
     const walls=spans.filter(n=>!n.quaternion);
@@ -43064,6 +43068,7 @@ scene("poker", {label:"gallery lift motion",query:"character=hotpixelgroup&pos=0
         // must be back when the west lift returns to the casino.
         const room=d.poker.room;
         const floorView=room.root.visible && room.occupants.visible===up && room.games.root.visible===up &&
+          (!up || room.glazing.walkway.visible) &&
           room.tables.every(t=>t.root.visible===up) && room.blackjack.every(t=>t.root.visible===up);
         return {peak,drift,frames,clear,floorView,arrived:p.z> -40 && Math.abs(p.y-a.baseY-(up?.04:-27.6))<.01};
       })()`);
@@ -43191,6 +43196,20 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
   })()`);
   record("Ember Den: the rail keeps the eye on deck and clears the local body only while it blocks the suite",
     rail.every(r=>r.present && r.hidden===r.close && r.deck===-14.4),JSON.stringify(rail));
+  const sweep=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug;
+    const view=(x,y,z,yaw)=>{
+      d.pilot.navigate({position:{x,y,z},yaw,pitch:.25,dist:6.5,framed:true});
+      __ooga.advance(.025,.025);
+      return d.camera.position.z;
+    };
+    return {front:view(-6,-24.1,3.3,Math.PI),back:view(-6,-24.1,-3.3,0),
+      oblique:view(-7,-24.1,3.3,Math.PI),upper:view(-6,-14.4,6,Math.PI),
+      under:view(-6,-27.6,3.3,Math.PI),away:view(-6,-24.1,3.3,0)};
+  })()`);
+  record("Ember Den: the follow camera stops at the first quantum stage from either side and passes freely below it",
+    sweep.front>1.6 && sweep.front<1.9 && Math.abs(sweep.back+sweep.front)<.01 && sweep.oblique>1.25 && sweep.oblique<1.55 &&
+      sweep.upper>3.95 && sweep.upper<4.5 && sweep.under< -2.95 && sweep.away>9.55,JSON.stringify(sweep));
   const rays=await b.evaluate(`(()=>{
     const root=BL.scenes.poker.debug.poker.terrace.root.children.find(n=>n.ocean);
     const {joints,update}=root.mobiles,bodies=joints.filter(j=>!j.j && j.side>0).map(j=>j.hinge.parent);
@@ -43403,7 +43422,7 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     for(const y of [-14.4,-27.6]){
       d.pilot.navigate({position:{x:-6,y,z:-18},yaw:Math.PI,pitch:-.25,dist:3});
       __ooga.advance(.3,.04);
-      yaws.push([b.quantum.rotor.rotation.y,h.pedestal.rotation.y,aligned()]);
+      yaws.push([b.quantum.rotor.rotation.y,h.pedestal.rotation.y,aligned(),d.poker.room.glazing.walkway.visible]);
     }
     const decks=[BL.pokerGalleryLifts.upper,BL.pokerGalleryLifts.lower];
     const publicArt=b.children.filter(n=>n.geometry && Math.abs(n.position.z)===12.18 &&
@@ -43415,6 +43434,8 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     const fixtures=ice.filter(n=>n.geometry===b.lattice.lenses).length;
     return {yaws,art,fixtures,gap,span,rear,front,continuous,ice:ice.length,shared:ice.every(n=>n.geometry.imageSurface.canvas===ice[0].geometry.imageSurface.canvas)};
   })()`);
+  record("Ember Den: neither gallery window shows the underside of the promenade",
+    underside.yaws.every(row=>row[3]===false),JSON.stringify(underside.yaws));
   record("Ember Den: ceiling packets centre on the frozen rotary joint and both decks hold the bull angle under reduced motion",
     underside.yaws.every(([rotor,bull,packets])=>rotor===bull && rotor===underside.yaws[0][0] && packets) && underside.art &&
       underside.continuous && Math.abs(underside.rear+33.82)<.001 && Math.abs(underside.front-45.82)<.001 &&
@@ -48973,7 +48994,11 @@ const pokerCrossingChecks = (BL) => {
     // evenly out along it. Measured on the built geometry of both sets.
     const CM = BL.pokerCrossingModels, T = BL.pokerGlazing.TERRACE, bed = BL.pokerAquarium.BED, rows = {};
     for (const lite of [false, true]) {
-      const b = CM.bridge(lite), near = b.root.children[0].geometry.verts, far = b.far.children[0].geometry.verts;
+      const b = CM.bridge(lite), deck = b.root.children[0].geometry, island = b.far.children[0].geometry;
+      const near = deck.verts, far = island.verts, supports = b.root.children[1].geometry.verts;
+      record("crossing: the icy supports keep both marble spans eligible for reduced reflections (" + (lite ? "lite" : "full") + ")",
+        !deck.imageSurface && !island.imageSurface && supports.some((v,i)=>i%3===1 && v<=bed+.01) &&
+          near.every((v,i)=>i%3!==1 || v>=CM.TRUSS_Y-1e-9));
       // The last handrail ends inside each island newel. No bridge lamp should emerge through its cap.
       const landing = [-1,1].every(side => {
         let top = -Infinity;
@@ -48986,7 +49011,7 @@ const pokerCrossingChecks = (BL) => {
       // The truss's chord ends sit on span boundaries; a bent's gold collar shares the chord's lowest level, a span off one.
       const ends = new Set();
       let low = Infinity, wet = true, deepest = Infinity, deckLo = Infinity, deckHi = -Infinity, chordLo = Infinity;
-      for (const v of [near, far]) for (let i = 0; i < v.length; i += 3) {
+      for (const v of [near, far, supports]) for (let i = 0; i < v.length; i += 3) {
         const x = v[i], y = v[i + 1], z = v[i + 2];
         if (v === far) low = Math.min(low, y);
         if (y < CM.TRUSS_Y - .01) { deepest = Math.min(deepest, y); if (z <= C.WATER_EDGE_Z) wet = false; }
