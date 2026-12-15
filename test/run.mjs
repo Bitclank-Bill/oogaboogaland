@@ -56832,7 +56832,7 @@ const chatMembersNetChecks = async BL => {
   const shut = kept() + ":" + f.net.state.chatOnline;
   message({ t: "welcome", you: { id: 71 }, now: Date.now(), features: ["call-v1", "chat-summary-v1"], players: [], chatSummaries: [dev, { chat: "short", speakers: 1 }], chatOnline: 7 });
   const welcomed = kept(), online = [f.net.state.chatOnline];
-  message({ t: "chat-summary", chat: B, title: "Crowd\u0007", speakers: -1, listeners: 2.5e6, app: 9e9, members: [{ id: "gh:1", login: "amy" }] });
+  message({ t: "chat-summary", chat: B, title: "Crowd^G", speakers: -1, listeners: 2.5e6, app: 9e9, members: [{ id: "gh:1", login: "amy" }] });
   const added = kept(), frozen = Object.isFrozen(f.net.state.chatMembers.get(B));
   message({ t: "chat-online", n: 9e9 }); online.push(f.net.state.chatOnline);
   message({ t: "chat-online", n: -4 }); online.push(f.net.state.chatOnline);
@@ -56970,7 +56970,7 @@ const chatClientChecks = async () => {
   edit("new"); submit(); const second = sent.at(-1)?.clientId; receipt(first); const late = send.disabled && input.value === "new"; receipt(second);
   const examples = ["it’s working", "hello & welcome", "https://oogabooga.land", "café", "hello 🍌", "a+b=a", "👩‍👩‍👧‍👦", "✈️", "e\u0301"];
   const unicode = examples.every(text => { edit(text); return !send.disabled; });
-  edit("bad\u0000"); const policy = send.disabled && status.textContent.includes("control");
+  edit("bad^@"); const policy = send.disabled && status.textContent.includes("control");
   window.BL.net.state.chatUnicode = false; edit("hello 🍌"); const gated = send.disabled && status.textContent.includes("server");
   window.BL.net.state.chatUnicode = true; edit("hello 🍌"); const restored = !send.disabled;
   // Unread (#430): the arrival's lines and the visitor's own never count; a rejoin counts only lines newer than any the
@@ -57000,7 +57000,7 @@ const renameWireChecks = async BL => {
   const me = f.net.state.me;
   message({ t: "renamed", id: 2, display: "Anna Bold" });
   message({ t: "renamed", id: 71, display: "Tester Two" });
-  message({ t: "renamed", id: 2, display: "bad\u0000" });
+  message({ t: "renamed", id: 2, display: "bad^@" });
   message({ t: "renamed", id: 2, display: "x".repeat(51) });
   const anna = f.net.remotes.get(2).display, mine = { same: f.net.state.me === me, display: f.net.state.me.display };
   offRoster(); off(); f.net.dispose();
@@ -57919,6 +57919,26 @@ const tileGpuChecks = async () => {
   ].map(([prepass, tile, override, rig, expected, heavy]) => ({ prepass, tile, override, rig, expected, heavy, got: enabled({ prepass }, tile, override, rig, heavy) }));
   record("tile-based GPU: named Apple silicon skips the prepass by default on every tier, heavy overdraw can opt in, explicit overrides apply and rigs retain their own path",
     rows.every(row => row.got === row.expected) && asked === 7 && policy.every(row => row.got === row.expected), JSON.stringify({ classification: rows.filter(row => row.got !== row.expected), policy }));
+
+  // A lamp can illuminate both sides of a tile edge or surround the eye.
+  // Reuse the same storage for a reflected view and then an empty pass.
+  const start = source.indexOf("    const viewLights ="), end = source.indexOf("    const lightsInView =", start);
+  const { viewLights, tileLights, lightTiles } = new Function(`const POINT_LIGHT_CAPACITY = 32;
+    ${source.slice(start,end)} return { viewLights, tileLights, lightTiles };`)();
+  const vp = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,-1,-1, 0,0,-1,0]);
+  viewLights.set([0,0,0,1]);
+  viewLights.set([0,0,-4,.2],8);
+  viewLights.set([2.5,1.5,-4,.1],31*8);
+  tileLights(vp,32);
+  const eye = lightTiles.every(bits => bits & 1);
+  const edge = [27,28,35,36].every(k => lightTiles[k] & 2) && !(lightTiles[0] & 2);
+  const last = lightTiles[46] >>> 31;
+  vp[0] = -1;
+  tileLights(vp,32);
+  const mirror = lightTiles[41] >>> 31 && !(lightTiles[46] >>> 31);
+  tileLights(vp,0);
+  record("point lights: tiles retain lamps crossing an edge, the eye and the last slot, and reset for each view",
+    eye && edge && last && mirror && !lightTiles.some(Boolean), JSON.stringify({ eye, edge, last, mirror }));
 };
 const meshIndexChecks = () => {
   // Regression: WebGL 2 reserves 65535 for primitive restart, including when rig sources are joined.
@@ -60002,7 +60022,7 @@ const oogaChatChecks = async () => {
     participant: parse(account("github", "someone", "eligible", { identity: { participant: "gh:583231" } })).identity.participant === "gh:583231"
       && parse(account("x", "someone", "ineligible", { identity: { participant: `x:${big}` } })).identity.participant === `x:${big}`
       && ["x:583231", "gh:0", "gh:1 ", "pr_7f3a", 583231].every((participant) => parse(account("github", "someone", "eligible", { identity: { participant } })).identity.participant === null),
-    display: parse(account("github", "someone", "eligible", { identity: { display: "\u202eevil\u0007 name" } })).identity.display === "evil name",
+    display: parse(account("github", "someone", "eligible", { identity: { display: "\u202eevil^G name" } })).identity.display === "evil name",
     avatar: parse(account("github", "someone", "eligible", { identity: { avatar: "https://evil.example/a.png" } })).identity.avatar === null,
     staleBounded: parse(account("github", "someone", "eligible", { eligibility: { checkedAt: NOW, staleAfter: 999999 } })).eligibility.staleAfter === C.STALE_MAX_S,
     returned: C.parseReturn("?state=x&signin=denied&provider=github").result === "denied" && C.parseReturn("?signin=code123&provider=evil").result === "failed"
@@ -65102,7 +65122,7 @@ const dsbRadioTvCorrection = { name:"dsb radio TV correction", why:"regression: 
   record("DSB TV correction: bounded metadata and local official QR are visible",await b.evaluate('document.getElementById("dsb-tv-song").textContent==="Turtle Radio"&&document.querySelectorAll("#dsb-tv-queue li").length===1&&document.getElementById("dsb-tv-qr").width>100'));
   await b.evaluate('document.getElementById("dsb-tv-query").value="Ooga"');await click("dsb-tv-search");
   await b.evaluate('window.__paymentClock={native:window.setTimeout.bind(window)};window.setTimeout=(fn,ms,...args)=>{if(ms===5000){__paymentClock.tick=fn;__paymentClock.id=__paymentClock.native(()=>{},ms);return __paymentClock.id;}return __paymentClock.native(fn,ms,...args);};document.querySelector("#dsb-tv-results button").click()');await b.sleep(100);
-  const invoice=await b.evaluate(`(()=>{const T=BL.dsbTv,good={"bolt11": "lnbc2100n1p4vzq52pp50dsaw0kxfc0urmtzl7ezwv4qemxs8ufx98cyjjsj9wkz7l3l7afsdpltfshqgpg2c69v2f6ypqkzun0dcsykmm9de5kwgpdyppxjarrda5kugzzv4skx6qcqzzsxqzuysp535fyv3fcdnf59stpn82fd6mypgd245r8n9zg6mcnx90a8ws68v2s9qxpqysgqxj432mzxnppe93v7fqxvs8hav584jgqfejc3mrpagrkheq0ythhse9ldk82lc0p43njn39dcs36m0djafxgug2aa374eczjfm3ew54qqt8zcnh", "sats": 210, "payment_hash": "7b61d73ec64e1fc1ed62ffb22732a0cecd03f12629f0494a122bac2f7e3ff753"},bad={...good,sats:1},long="\u0000"+"x".repeat(500);return {valid:T.validInvoice(good),bad:T.validInvoice(bad),hash:T.validInvoice({...good,payment_hash:"bad"}),check:T.validInvoice({...good,bolt11:good.bolt11.slice(0,-1)+"q"}),clean:T.clean(long).length,bounded:T.results({results:Array.from({length:30},()=>({title:long,artist:"<img>",source:"library"}))}).length,open:!document.getElementById("dsb-tv-invoice").hidden,qr:document.getElementById("dsb-tv-invoice-qr").width,link:document.getElementById("dsb-tv-wallet").getAttribute("href"),width:document.getElementById("dsb-tv").scrollWidth<=document.getElementById("dsb-tv").clientWidth};})()`);
+  const invoice=await b.evaluate(`(()=>{const T=BL.dsbTv,good={"bolt11": "lnbc2100n1p4vzq52pp50dsaw0kxfc0urmtzl7ezwv4qemxs8ufx98cyjjsj9wkz7l3l7afsdpltfshqgpg2c69v2f6ypqkzun0dcsykmm9de5kwgpdyppxjarrda5kugzzv4skx6qcqzzsxqzuysp535fyv3fcdnf59stpn82fd6mypgd245r8n9zg6mcnx90a8ws68v2s9qxpqysgqxj432mzxnppe93v7fqxvs8hav584jgqfejc3mrpagrkheq0ythhse9ldk82lc0p43njn39dcs36m0djafxgug2aa374eczjfm3ew54qqt8zcnh", "sats": 210, "payment_hash": "7b61d73ec64e1fc1ed62ffb22732a0cecd03f12629f0494a122bac2f7e3ff753"},bad={...good,sats:1},long="^@"+"x".repeat(500);return {valid:T.validInvoice(good),bad:T.validInvoice(bad),hash:T.validInvoice({...good,payment_hash:"bad"}),check:T.validInvoice({...good,bolt11:good.bolt11.slice(0,-1)+"q"}),clean:T.clean(long).length,bounded:T.results({results:Array.from({length:30},()=>({title:long,artist:"<img>",source:"library"}))}).length,open:!document.getElementById("dsb-tv-invoice").hidden,qr:document.getElementById("dsb-tv-invoice-qr").width,link:document.getElementById("dsb-tv-wallet").getAttribute("href"),width:document.getElementById("dsb-tv").scrollWidth<=document.getElementById("dsb-tv").clientWidth};})()`);
   record("DSB TV correction: valid station invoice, local QR, bounded data and mobile layout",invoice.valid&&!invoice.bad&&!invoice.hash&&!invoice.check&&invoice.clean===160&&invoice.bounded===12&&invoice.open&&invoice.qr>200&&invoice.link.startsWith("lightning:lnbc")&&invoice.width,JSON.stringify(invoice));
   await b.evaluate('document.querySelector("#dsb-tv-results button").click()');
   record("DSB TV correction: duplicate invoice is refused",await b.evaluate('__dsbTvFixture.invoices===1'));

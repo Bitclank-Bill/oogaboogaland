@@ -593,6 +593,8 @@ uniform sampler2DShadow uShadow;
 uniform float uShadowTexel;
 uniform vec4 uLights[64];
 uniform int uLightCount;
+uniform highp uvec4 uLightTiles[16];
+uniform vec2 uLightGrid;
 uniform vec4 uSpotLight[6];
 ${VIEW_DIRECTION_GLSL}
 uniform vec3 uFog;
@@ -817,8 +819,21 @@ vec3 lightFactorAt(vec3 n) {
   factor += uSun * toon * uDirectStrength * lit;
   // Painted shadows: what the sun misses takes a cool violet fill instead of only going dark.
   factor += vec3(0.05, 0.04, 0.11) * uDirectStrength * (1.0 - lit * toon);
-  for (int i = 0; i < 32; i++) {
-    if (i >= uLightCount) break;
+  uint mask = 0u;
+  if (uLightGrid.x > 0.0) {
+    ivec2 tile = clamp(ivec2(gl_FragCoord.xy * uLightGrid), ivec2(0), ivec2(7));
+    mask = uLightTiles[tile.y * 2 + tile.x / 4][tile.x % 4];
+  }
+  for (int j = 0; j < 32; j++) {
+    if (j >= uLightCount) break;
+    int i = j;
+    if (uLightGrid.x > 0.0) {
+      if (mask == 0u) break;
+      // Isolate the lowest set bit. Its exponent is the original lamp index,
+      // so the surviving contributions still add in exactly the same order.
+      i = int(floatBitsToUint(float(mask & (0u - mask))) >> 23u) - 127;
+      mask &= mask - 1u;
+    }
     vec4 lp = uLights[i * 2];
     vec3 ld = lp.xyz - vWorld;
     float d2 = dot(ld, ld);
@@ -1751,7 +1766,7 @@ void main() {
   const ORDINARY_MESH_FS = derive(MESH_FS, ["flat in vec4 vVoxel;", "uniform vec4 uVoxel;"], [/\bvVoxel\b/g, "uVoxel"]);
   // The camera's depth pre-pass: the mesh shader's cuts and nothing else, the rest compiled away.
   const DEPTH_MESH_FS = ORDINARY_MESH_FS.slice(0, ORDINARY_MESH_FS.indexOf("void main() {")) + "void main() {\n  if (clipped()) discard;\n}";
-  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uWaterLamps", "uWaterShore", "uChrome", "uPolishedStone", "uCarvedIce", "uFrostSkin", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
+  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uLightTiles", "uLightGrid", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uWaterLamps", "uWaterShore", "uChrome", "uPolishedStone", "uCarvedIce", "uFrostSkin", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
   const ORDINARY_SHADOW_VS = derive(SHADOW_VS, [RIG_GLSL, ""], ["rigMatrix(mat4(aM0, aM1, aM2, aM3))", "mat4(aM0, aM1, aM2, aM3)"],
     ["layout(location=6) in vec4 aM3;\n\n", "layout(location=6) in vec4 aM3;\n"]);
   const LINE_VS = `#version 300 es
@@ -3767,6 +3782,33 @@ void main() {
     // A light contributes only inside its radius. Compact the tier's chosen lights for
     // each camera independently: a lamp behind the visitor can still light the mirror.
     const viewLights = new Float32Array(POINT_LIGHT_CAPACITY * 8);
+    // One bit per packed lamp in each of 8 x 8 screen tiles. A tile edge
+    // at NDC t has world plane row(axis) - t * row(w). Reject a side only
+    // when the whole sphere clears it, even for lights straddling the eye.
+    const lightTiles = new Uint32Array(64);
+    const tileLights = (vp, count) => {
+      lightTiles.fill(0);
+      for (let i = 0; i < count; i++) {
+        const o = i*8, x = viewLights[o], y = viewLights[o+1], z = viewLights[o+2], r = viewLights[o+3] + .05;
+        const w = vp[3]*x + vp[7]*y + vp[11]*z + vp[15];
+        let left = 0, right = 7, bottom = 0, top = 7;
+        for (let axis = 0; axis < 2; axis++) {
+          const c = vp[axis]*x + vp[axis+4]*y + vp[axis+8]*z + vp[axis+12];
+          for (let k = 1; k < 8; k++) {
+            const t = k*.25 - 1, d = c - t*w;
+            const h = r * Math.hypot(vp[axis]-t*vp[3], vp[axis+4]-t*vp[7], vp[axis+8]-t*vp[11]);
+            if (d > h) {
+              if (axis) bottom = k; else left = k;
+            } else if (d < -h) {
+              if (axis) top = k-1; else right = k-1;
+              break;
+            }
+          }
+        }
+        for (let row = bottom; row <= top; row++)
+          for (let col = left; col <= right; col++) lightTiles[row*8+col] |= 1 << i;
+      }
+    };
     const lightsInView = (source, count, planes) => {
       let next = 0;
       for (let i = 0; i < count * 8; i += 8) {
@@ -3876,7 +3918,7 @@ void main() {
     };
     // A long wall, flat floor or rail has a loose enclosing sphere. Project its three
     // transformed half-axes onto each capture plane to bound the rigid mesh exactly.
-    let tightStaticBounds = false, trimPassInstances = false;
+    let tiledLighting = false, tightStaticBounds = false, trimPassInstances = false;
     const boxInView = (rec, index, planes) => {
       let w, hx, hy, hz;
       const o = index * 4, x = rec.spheres[o], y = rec.spheres[o+1], z = rec.spheres[o+2];
@@ -5472,6 +5514,11 @@ uniform float uDiffuseFloor;`)
       const captureLights = lightsInView(lights, lightCount, MIRROR_FRUSTUM);
       if (captureLights) gl.uniform4fv(pg.mesh.u.uLights, viewLights, 0, captureLights * 8);
       gl.uniform1i(pg.mesh.u.uLightCount, captureLights);
+      if (tiledLighting && captureLights > 8) {
+        tileLights(mirrorViewProj, captureLights);
+        gl.uniform4uiv(pg.mesh.u.uLightTiles, lightTiles);
+        gl.uniform2f(pg.mesh.u.uLightGrid, 8/captureWidth, 8/captureHeight);
+      } else gl.uniform2f(pg.mesh.u.uLightGrid, 0, 0);
       gl.uniform4fv(pg.mesh.u.uSpotLight, spotUniform(spotLight));
       gl.uniform3fv(pg.mesh.u.uFog, fog);
       gl.uniform2f(pg.mesh.u.uFogRange, fogNear, fogFar);
@@ -6050,6 +6097,7 @@ uniform float uDiffuseFloor;`)
       culled = drawn = suppressed = smallCulled = rippleSurfaces = rippleWaves = 0;
       shadowFrame++;
       stableCasters=opts.stableShadowCasters===true;
+      tiledLighting = opts.tiledLighting === true;
       tightStaticBounds=opts.tightStaticBounds===true;
       trimPassInstances = opts.trimPassInstances === true;
       fogCull = opts.fogCull === true && fog && fogFar > fogNear && !projection ? fogFar : Infinity;
@@ -6483,6 +6531,8 @@ uniform float uDiffuseFloor;`)
       // cave of their own, no living instances) and with no special water shade through the plain variant: the mesh
       // shader with all of that compiled out. Both take the frame's settings, the full one last.
       const mainLights = lightsInView(lights, nLights, FRUSTUM);
+      const tiled = tiledLighting && mainLights > 8;
+      if (tiled) tileLights(viewProj, mainLights);
       const plainFrame = !rigMode && !(matrix && matrix.active > 0);
       for (let k = plainFrame ? 0 : 1; k < 2; k++) {
         const mp = k ? pg.mesh : pg.plain;
@@ -6511,6 +6561,10 @@ uniform float uDiffuseFloor;`)
         bindMatrixTexture(mp);
         if (mainLights) gl.uniform4fv(mp.u.uLights, viewLights, 0, mainLights * 8);
         gl.uniform1i(mp.u.uLightCount, mainLights);
+        if (tiled) {
+          gl.uniform4uiv(mp.u.uLightTiles, lightTiles);
+          gl.uniform2f(mp.u.uLightGrid, 8/pw, 8/ph);
+        } else gl.uniform2f(mp.u.uLightGrid, 0, 0);
         gl.uniform4fv(mp.u.uSpotLight, spotUniform(spotLight));
         gl.uniform3fv(mp.u.uFog, fogColor);
         gl.uniform2f(mp.u.uFogRange, fogA, fogB);
