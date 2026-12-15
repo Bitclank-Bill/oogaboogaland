@@ -57940,6 +57940,18 @@ const tileGpuChecks = async () => {
   tileLights(vp,0);
   record("point lights: tiles retain lamps crossing an edge, the eye and the last slot, and reset for each view",
     eye && edge && last && mirror && !lightTiles.some(Boolean), JSON.stringify({ eye, edge, last, mirror }));
+  const guard = source.slice(source.indexOf("    const roomOpaque ="), source.indexOf("    const drawParts ="));
+  const makeGuard = new Function("mirror","cutawayCount","cutawayMaxY",`${guard} return roomOpaque;`);
+  const surface = { record: {} };
+  const accepts = makeGuard(surface,0,1e6);
+  const special = ["clipPlane","clipSlab","clipSlab2","cutawayHide","projective","imageSurface","frostSkin","frostZ",
+    "matrixCave","portalSurface","lakeBody","lakeOcclude","lakeWaves","lakeChargeRise"];
+  const missed = special.filter(key => accepts({}, { [key]: true }, {}));
+  record("room lighting: keep clipping, road cuts and special surfaces on the full shader",
+    accepts({}, { characterPart: true }, {}) && !accepts(surface.record,{}, {}) && !accepts({ instanceClip: true },{}, {}) &&
+    !accepts({ batch: {} },{}, {}) && !accepts({},{},{ road: true }) && !accepts({}, { clipMinY: 0 }, {}) &&
+    !accepts({}, { clipMaxY: 0 }, {}) && !makeGuard(surface,1,1e6)({},{},{}) && !makeGuard(surface,0,0)({},{},{}) &&
+    !missed.length, JSON.stringify({ missed }));
 };
 const meshIndexChecks = () => {
   // Regression: WebGL 2 reserves 65535 for primitive restart, including when rig sources are joined.
