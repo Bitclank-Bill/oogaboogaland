@@ -8159,6 +8159,7 @@ const feedLifecycleChecks = async () => {
       donationRate: { stop() {} }, contributors: { applySnapshot() {} },
       hud: { showAccount() {}, showVoices() {}, showLevels() {} }, outdoorScope: { reset() {} },
       outdoorVoice: { attach() { return {}; } }, voiceSwitch: { attach() { return {}; } },
+      chatCall: { subscribe() { return () => {}; } },
       voice: { subscribe() { return () => {}; }, subscribeLevels() { return () => {}; } },
       net: { state: { room: "off", me: null }, subscribeChairInvites() { return () => {}; }, subscribe() { return () => {}; }, subscribeRoster() { return () => {}; }, start() { netStarts++; return Promise.resolve(); } }
     });
