@@ -2436,25 +2436,30 @@
     if (noted) place(note, noteTop + "px");
     placeDuel(noted ? noteTop + note.offsetHeight : y + h);
   };
+  // Why the microphone's last try failed. Voices the browser will not play yet (`blocked`) are no failure of it.
+  const micFailure = (voice) => voice.micWanted || voice.joining ? "" : voice.micError || (voice.blocked ? "" : voice.error) || "";
   // What the microphone is to the visitor: "" for nothing to show, "join" or "joining" before voice (only with `live`, a
   // live player whom voice can take), "failed" where the last try did not work, then "muted", "held" or "on" as a speaker,
   // and "reconnecting" while a dropped voice comes back.
   const micState = (voice, live) => {
     const speaker = !!voice.micWanted || !!voice.returning;
     if (speaker && voice.reconnecting) return "reconnecting";
+    // Before "muted": a returning visitor whose Unmute failed is still `returning` and muted.
+    if (live && micFailure(voice)) return "failed";
     if (speaker && voice.muted && (voice.publishing || voice.joining || voice.returning)) return "muted";
     // Alone (voice.js) says nothing: the microphone still meters, so the visitor sees it work with nobody about.
     if (speaker && voice.held) return "held";
     if (speaker && voice.publishing) return "on";
-    return !live ? "" : voice.joining ? "joining" : voice.error || voice.micError ? "failed" : "join";
+    return !live ? "" : voice.joining ? "joining" : "join";
   };
   const showMic = (voice, keyed, live) => {
     const state = micState(voice, live);
-    // A visitor only listening chose to: the rail's button still offers voice, the note says nothing.
-    const look = voice.enabled && (state === "join" || state === "failed") ? "" : state, muted = look === "muted";
+    // A visitor only listening chose to: the rail's button still offers voice, the note says nothing until
+    // a try at it fails.
+    const look = voice.enabled && state === "join" ? "" : state, muted = look === "muted";
     const shown = muted ? keyed && !MIC_COARSE ? "Mic muted \u00b7 M to unmute" : "Mic muted \u00b7 Unmute in the panel"
       : look === "held" ? "Leaving public voice \u00b7 mic held" : look === "on" ? "Mic on" : look === "reconnecting" ? "Reconnecting voice"
-        : look === "join" ? "Join voice" : look === "joining" ? "Joining voice\u2026" : look === "failed" ? `Voice: ${voice.error || voice.micError} \u00b7 Try again` : "";
+        : look === "join" ? "Join voice" : look === "joining" ? "Joining voice\u2026" : look === "failed" ? `Voice: ${micFailure(voice)} \u00b7 Try again` : "";
     if (shown === micShown) return;
     const note = $("mic-note"), was = micShown;
     micShown = shown;
