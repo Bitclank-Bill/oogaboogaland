@@ -6,7 +6,8 @@
 //                            club or anywhere else on the body): each burns, swaying and stretching on its own clock, and
 //                            the first throws sparks while it is drawn (never from a torch put away with its club).
 //   `parts.sigil`            a node laid flat on the ground under it (a rune circle) turns slowly, and
-//   `parts.sigilVeil`        the curtains of light standing on it (a node with `smokeOpacity`) breathe.
+//   `parts.sigilVeil`        the curtains of light standing on it (a list of nodes, each with `smokeOpacity` and its
+//                            foot at its own origin) rise from short to their full height and sink again, by turns.
 // The orbs and sparks are the scene's pooled particles (fx.js), so a full pool drops them; under reduced motion nothing rises and
 // the flames hold still. Nothing is sent: every page moves its own copy. Allocates one small record a body, once.
 (() => {
@@ -16,9 +17,9 @@
   // Orbs a second, the ring they rise from (shares of the body's height), how far up each gets before it fades (a share of the
   // hip's height: to the waist and a little over), their drift (m/s) and life (s). Each rises at a steady pace, with no gravity.
   const DUST = { rate: 16, ring: [0.16, 0.6], reach: [0.95, 1.4], drift: 0.05, life: [1.6, 2.6] };
-  // A ground circle turns at this rate (rad/s, Valhodl's rune circle's) and its curtains of light breathe between
-  // these opacities.
-  const SIGIL = { turn: 0.24, veil: [0.28, 0.55] };
+  // A ground circle turns at this rate (rad/s, Valhodl's rune circle's). Its curtains of light, a few nodes each on its
+  // own beat (`rise`, rad/s), grow from `low` of their height to all of it and back, brightening between these opacities.
+  const SIGIL = { turn: 0.24, rise: 1.5, low: 0.35, veil: [0.28, 0.58] };
   const SPARK = { every: 0.16, up: [0.5, 1.1], drift: 0.22, life: [0.5, 1.1] };
   const bits = (list) => list.map(([color, w]) => BL.models.particleGeometry(color, w, 1));
   // Small round orbs in red, white and orange. Like the motes they replaced, they cast no shadow.
@@ -51,8 +52,12 @@
     }
     if (sigil && !CALM.matches) {
       sigil.rotation.y = (elapsed * SIGIL.turn) % (Math.PI * 2);
-      const veil = cave.parts.sigilVeil;
-      if (veil) veil.smokeOpacity = SIGIL.veil[0] + (SIGIL.veil[1] - SIGIL.veil[0]) * (0.5 + 0.5 * Math.sin(elapsed * 1.7));
+      const veils = cave.parts.sigilVeil;
+      if (veils) for (let i = 0; i < veils.length; i++) {
+        const wave = 0.5 + 0.5 * Math.sin(elapsed * SIGIL.rise + i * 2.1);
+        veils[i].scale.y = SIGIL.low + (1 - SIGIL.low) * wave;
+        veils[i].smokeOpacity = SIGIL.veil[0] + (SIGIL.veil[1] - SIGIL.veil[0]) * wave;
+      }
     }
     if (!shown || !fx) return;
     const h = cave.traits.height;
