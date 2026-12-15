@@ -16,8 +16,8 @@
   const DUST = { rate: 16, ring: [0.16, 0.6], reach: [0.95, 1.4], drift: 0.05, life: [1.6, 2.6] };
   const SPARK = { every: 0.16, up: [0.5, 1.1], drift: 0.22, life: [0.5, 1.1] };
   const bits = (list) => list.map(([color, w]) => BL.models.particleGeometry(color, w, 1));
-  // Small round orbs in red, white and orange.
-  const orb = (color, r) => BL.models.lathe({ profile: [[0, -r], [r * 0.71, -r * 0.71], [r, 0], [r * 0.71, r * 0.71], [0, r]], segments: 8, color, emissive: 0.85 });
+  // Small round orbs in red, white and orange. Like the motes they replaced, they cast no shadow.
+  const orb = (color, r) => BL.models.noShadow(BL.models.lathe({ profile: [[0, -r], [r * 0.71, -r * 0.71], [r, 0], [r * 0.71, r * 0.71], [0, r]], segments: 8, color, emissive: 0.85 }));
   const DUST_BITS = [["#ff3b1f", 0.011], ["#ffffff", 0.008], ["#ff7a14", 0.013], ["#ffffff", 0.007], ["#ff5a10", 0.01], ["#e8200f", 0.009]].map(([color, r]) => orb(color, r));
   const SPARK_BITS = bits([["#ff7a1a", 0.03], ["#ffc14d", 0.022], ["#fff0b0", 0.016]]);
   const AT = new Float32Array(3);
