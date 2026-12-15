@@ -178,10 +178,9 @@
   // Start at the island so the fog boundary falls on a complete four-metre loop.
   const runner=(root,far,lite,channel)=>{
     if(!channel?.surface)return null;
-    const hall=BL.pokerHall,length=hall.CODE_LENGTH,live=channel.surface;
-    // The bridge runs out level with the bull, where the hall's stream turns to
-    // ice. Set that change out of reach so the code and blocks here stay amber.
-    const surface=live.rain?{...live,rain:{...live.rain,start:-1e6,get revision(){return live.rain.revision;}}}:live;
+    const hall=BL.pokerHall,length=hall.CODE_LENGTH,surface=channel.surface;
+    // The bridge runs out level with the bull, where the hall's blocks turn to
+    // ice. Set that change out of reach so the ones here stay amber.
     const block={...channel.block,frostZ:[-1e6,channel.block.frostZ[1]]};
     const full=hall.bridgeChannel(lite,surface,length,RUNNER),bias=lite?-LITE_BIAS-.32:0;
     const put=(parent,z,tile)=>{
