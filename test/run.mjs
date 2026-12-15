@@ -33414,6 +33414,16 @@ scene("hub", { label: "first expedition", query: "pos=0&character=hotpixelgroup&
     record("hub sky: silent baseline, one halving, then the ordinary sky", r.quiet && r.seen && r.done, JSON.stringify(r));
   }
 }] });
+scene("factory", { label: "first expedition direct link", url: hubPage(src, "character=hotpixelgroup&arrival=1&rehearsal=1050000") + "#/lightning", steps: [{
+  name: "direct link preserves the block announcement", why: "regression: a first visit to another scene must not be held by the hub's arrival card", run: async b => {
+    const shown = await bootWait(b, `__ooga.scene === "factory" && !document.getElementById("block-occasion").hidden`);
+    const r = await b.evaluate(`(() => ({
+      cardHidden: document.getElementById("arrival-route").hidden,
+      label: document.getElementById("block-occasion").textContent
+    }))()`);
+    record("factory direct link: no expedition card and the block announcement is visible", shown && r.cardHidden && r.label.includes("Bitcoin halving"), JSON.stringify(r));
+  }
+}] });
 scene("hub", { label: "boot lifecycle", query: "terrainworker=0", opts: { coldBoot: true }, steps: [hubBootHold, hubBootTierUploads, hubBootDonationReplay, hubBootFailure, hubBootPagehide] });
 // A scene with no enterSteps is entered in one go: a throw there must end at the Reload notice, not throw again every frame.
 const ordinaryEntryFailure = { name: "ordinary entry failure", why: "regression: a throw from an ordinary scene's enter left every later frame throwing on a black screen with no way out", run: async (b) => {
