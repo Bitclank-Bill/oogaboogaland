@@ -67,10 +67,9 @@
     }
     return pack(M.merge(...p));
   };
-  // High relief is confined to the jambs. The lights are ribbed opal
-  // tubes set inside double bronze collars, all above shoulder level.
+  // Keep the lit tubes separate from the frozen uprights and collars.
   const surround=(lite)=>{
-    const parts=[];
+    const parts=[],lamps=[];
     for(const [h,w,d,c,e] of [[.24,.47,.24,night,.6],[.48,.082,.28,gold,.69],[.55,.054,.24,cream,.87],
       [9.94,.088,.23,gold,.78],[10.05,.14,.29,bronze,.62]])
       parts.push(box(0,h,0,17.65,w,d,c,e));
@@ -82,12 +81,14 @@
         parts.push(box(x,h,.055,.71,.117,.32,gold,.71));
       for(const k of [-1,0,1]){
         const tx=x+.12*k;
-        parts.push(box(tx,3.56,.186,.092,1.94-.37*Math.abs(k),.075,k?gold:cream,.96));
+        lamps.push(box(tx,3.56,.186,.092,1.94-.37*Math.abs(k),.075,k?gold:cream,.96));
         if(!lite)for(const h of [2.24,4.91])
           parts.push(beam([tx,h,.18],[x,h+(h>4?.65:-.65),.18],.039,gold));
       }
     }
-    return pack(M.merge(...parts),.27);
+    const frame=M.merge(...parts);
+    frame.castShadow=false;
+    return [BL.pokerIce.framework(frame,lite),pack(M.merge(...lamps),.27)];
   };
 
   // A suspended kinetic sculpture. Each rib is hinged to the preceding
@@ -392,7 +393,7 @@
   };
 
   const buildSteps=function* (add,lite,slice,cx,levels,clearance){
-    const frame=surround(lite),jamb=gate(lite),dial=orrery(lite);
+    const [frame,lamps]=surround(lite),jamb=gate(lite),dial=orrery(lite);
     yield* BL.buildTasks.pause(slice);
     for(const y of levels){
       const deep=y===levels[1];
@@ -405,6 +406,7 @@
           add(blank(),x,y+5.24,dir*12.18,yaw);
           add(dial,cx+s*12.17,y+3.085,dir*6.4,-s*pi/2);
           add(frame,x,y,dir*12.183,yaw);
+          add(lamps,x,y,dir*12.183,yaw);
         }
         add(floor,cx+s*14.3,y,-22,s<0?pi:0);
         add(jamb,cx+s*12.23,y,0,-s*pi/2);

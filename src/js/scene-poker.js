@@ -4902,7 +4902,7 @@
     panel = BL.pokerHud.create(action, faceFor, emote, hud, npcAsk); panel.setDealer(gameTables[0].agent);
     seatedUi = BL.pokerSeated.create({ act: action, emote, shuffle: toggleShuffle, setView: setSeatView, seat: on => den?.seated(on), peek: () => {}, stand: () => panel.requestWalk(), tools: (host, kind) => host ? panel.dockTools(host, kind) : panel.undockTools(), canvas: ctx.canvas, hud, places: pokerPlaces, faceFor, personAt });
     lineTimer = timerNode(seatedUi.paintTimer().canvas); S.addChild(hallSide, lineTimer);
-    galleryLifts=BL.pokerGalleryLifts.create(terrace.root,document.querySelector('[data-poker="gallery-lift"]'),pilot,avatar,hud,ctx.canvas,audio);
+    galleryLifts=BL.pokerGalleryLifts.create(terrace.root,document.querySelector('[data-poker="gallery-lift"]'),pilot,avatar,hud,ctx.canvas,audio,ctx.renderer.kind==="canvas2d");
     roomLeave = document.querySelector('[data-poker="room-leave"]'); roomCanvas = ctx.canvas;
     roomLeave.addEventListener("click", onRoomLeave); roomLeave.addEventListener("close", roomLeaveClosed);
     hud.dismissOutside(roomLeave, () => roomLeave.close());

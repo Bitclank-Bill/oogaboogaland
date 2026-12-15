@@ -218,6 +218,7 @@
     // Give each ceiling one continuous projection of the vault photograph.
     // The four wings share their grain with the underside of the oval lip.
     const glacier="#6596b0",wings=[],lip=M.geometry();
+    const framework=g=>BL.pokerIce.framework(g,lite);
     const freeze=g=>add(mesh(BL.pokerIce.frosted(BL.pokerIce.material(g,lite))));
     // A long backing face can paint over nearby tiles on Canvas. Give the
     // underside short faces there and leave the finished floor as the only top.
@@ -277,7 +278,7 @@
     else freeze(M.box({w:east-west,h:.32,d:front-rear,color:glacier,emissive:.29,
       offset:{x:cx,y:top+.16,z:(rear+front)/2}}));
     yield* BL.buildTasks.pause(slice);
-    // The soffit and fascia return around the oval. The two brass lips frame a
+    // The soffit and fascia return around the oval. Two ice lips frame a
     // luminous band of cut glass, visible from the lower approach in both directions.
     const deck=M.geometry(),rail=[];
     for(let i=0;i<rim.length;i++){
@@ -285,8 +286,8 @@
       const at=(p,h)=>[p.x,upper+h,p.z],out=(p,h)=>[p.outerX,upper+h,p.outerZ];
       face(deck,[at(p,0),at(q,0),out(q,0),out(p,0)],i%2?"#456669":"#3a565f");
       face(lip,[at(q,-.6),at(p,-.6),out(p,-.6),out(q,-.6)],glacier);
-      for(const [h,k,c,e] of [[-.60,-.49,bronze,.4],[-.49,-.43,honey,.92],[-.43,-.16,i%2?"#166875":"#389498",.56],
-        [-.16,-.10,honey,.92],[-.10,0,gold,.42]])face(deck,[at(p,h),at(q,h),at(q,k),at(p,k)],c,e);
+      for(const [h,k,c,e] of [[-.60,-.49,glacier,.4],[-.49,-.43,honey,.92],[-.43,-.16,i%2?"#166875":"#389498",.56],
+        [-.16,-.10,honey,.92],[-.10,0,glacier,.42]])face(c===glacier?lip:deck,[at(p,h),at(q,h),at(q,k),at(p,k)],c,e);
       const mid=h=>[(p.x+q.x)/2,upper+h,(p.z+q.z)/2];
       rail.push(beam(at(p,0),at(p,1.02),.058,gold),beam(at(p,1.04),at(q,1.04),.083,gold),
         beam(at(p,.15),at(q,.15),.065,bronze),beam(at(p,.93),at(q,.93),.027,honey,.86));
@@ -295,7 +296,7 @@
     }
     freeze(M.merge(...wings,lip));
     add(mesh(deck));
-    const brass=M.merge(...rail);brass.tintedMetal=.38;add(mesh(brass));
+    add(framework(M.merge(...rail)));
     yield* BL.buildTasks.pause(slice);
     // Inlaid brass runners tie the rose to the lift and whale galleries.
     // Each tip ends in a split lozenge, leaving the threshold itself flat.
@@ -347,7 +348,8 @@
     const dial=mesh(rose);
     add(dial,cx,lower+.012);
     // The transaction bed ends flush with the inside faces of the window headers.
-    const header=.18;
+    const header=.18,frames=[];
+    const post=(x0,x1,y0,y1,z0,z1)=>box(x0,x1,y0,y1,z0,z1,glacier,frames);
     root.ceiling=yield* BL.pokerCeiling.buildSteps(add,lite,slice,cx,top,rear+header,front-header);
     const liftSign=mesh(M.merge(...[-1,1].flatMap(k=>[
       beam([k*.25,-.27,0],[k*.25,.27,0],.05,honey,.9),
@@ -360,19 +362,19 @@
       // the two end bays at the back, between the existing solid jambs.
       for(const x of [west+.09,east-.09]){
         box(x-.025,x+.025,y+.19,lid-.14,rear,front,"#77dadd",windows);
-        for(const h of [y,lid-.14])box(x-.09,x+.09,h,h+.14,rear,front,green);
-        box(x-.09,x+.09,y+.14,y+.20,rear,front,gold);
+        for(const h of [y,lid-.14])post(x-.09,x+.09,h,h+.14,rear,front);
+        post(x-.09,x+.09,y+.14,y+.20,rear,front);
         for(let i=0;i<=12;i++){
           const z=rear+i*(front-rear)/12;
-          box(x-.086,x+.086,y,lid,z-.058,z+.058,gold);
+          post(x-.086,x+.086,y,lid,z-.058,z+.058);
         }
       }
-      for(const [a,b] of [[west,west+.4],[west+6.4,west+6.7],[east-6.7,east-6.4],[east-.4,east]])box(a,b,y,lid,rear,rear+.18,green);
+      for(const [a,b] of [[west,west+.4],[west+6.4,west+6.7],[east-6.7,east-6.4],[east-.4,east]])post(a,b,y,lid,rear,rear+.18);
       for(const z of [rear+header/2,front-header/2]){
         const inset=z<0?6.7:0,a=west+inset,b=east-inset;
         box(a,b,y+.19,lid-.14,z-.024,z+.024,"#77dadd",windows);
-        for(const h of [y,lid-.14])box(a,b,h,h+.14,z-header/2,z+header/2,green);
-        box(a,b,y+.14,y+.20,z-.09,z+.09,gold);
+        for(const h of [y,lid-.14])post(a,b,h,h+.14,z-header/2,z+header/2);
+        post(a,b,y+.14,y+.20,z-.09,z+.09);
       }
       for(const x of [west+.4,east-6.4])box(x,x+6,y+3.2,lid,rear,rear+.18,walnut);
       for(const x of [west+3.4,east-3.4]){
@@ -422,7 +424,7 @@
       vault.push(M.moved(M.lathe({segments:10,profile:[[0,3.65],[.145,3.93],[.104,4.4],[.27,4.51],[.28,4.84],[0,4.96]],
         color:t=>t<.56?honey:bronze,emissive:.73}),side*12.21,0,0));
     }
-    const arcade=mesh(M.merge(inlay,...vault));
+    const arcade=framework(M.merge(inlay,...vault));
     for(const z of [-10.3,10.3])add(arcade,cx,upper,z);
     // Fluted, fan-shaped vaults spread along the outer cheeks of the aperture.
     const cheeks=[],shells=M.geometry();
@@ -443,13 +445,14 @@
         if(k===n-1)face(shells,[p,q,fold(b,u,.16),fold(b,t,.16)],j%2?"#186676":"#113f53",.65);
       }
     }
-    add(mesh(M.merge(shells,...cheeks)),cx,lower);
+    add(framework(M.merge(shells,...cheeks)),cx,lower);
     yield* BL.buildTasks.pause(slice);
     // Scalloped arcades. The front bays have open spandrels to the water.
     // On the blind walls a fan of leaded glass catches the light behind each rib.
 
+    const glassFan=M.geometry();
     const arch=(blind)=>{
-      const frame=[],glass=M.geometry(),half=span/2;
+      const frame=[],half=span/2;
       const arc=(a,r=1,d=0)=>[half*r*Math.cos(a),10.03+2.19*r*Math.sin(a),d];
       const count=lite?10:20;
       for(let i=0;i<count;i++){
@@ -457,9 +460,9 @@
         frame.push(beam(arc(a),arc(b),.18,bronze),beam(arc(a,.944,.035),arc(b,.944,.035),.061,honey,.91));
         if(blind){
           const mid=(a+b)/2;
-          face(glass,[[0,10.03,0],arc(a),arc(mid,.76)],i%2?"#7ec7ba":"#267b89",.65);
-          face(glass,[[0,10.03,0],arc(mid,.76),arc(b)],i%2?"#317987":"#164361",.65);
-          face(glass,[arc(a),arc(b),arc(mid,.76)],i%2?"#ffc46b":"#e28e52",.86);
+          face(glassFan,[[0,10.03,0],arc(a),arc(mid,.76)],i%2?"#7ec7ba":"#267b89",.65);
+          face(glassFan,[[0,10.03,0],arc(mid,.76),arc(b)],i%2?"#317987":"#164361",.65);
+          face(glassFan,[arc(a),arc(b),arc(mid,.76)],i%2?"#ffc46b":"#e28e52",.86);
           frame.push(beam([0,10.03,.02],arc(a,1,.02),.035,gold));
         }
       }
@@ -467,9 +470,10 @@
         frame.push(beam([-half,10.03,.04],[half,10.03,.04],.09,gold));
       }
       frame.push(M.moved(M.bevelBox({w:.34,d:.23,h:.61,bevel:.05,color:gold,emissive:.51}),0,12.24,0));
-      return mesh(M.merge(glass,...frame));
+      return framework(M.merge(...frame));
     };
-    const fan=arch(true),open=arch(false),pier=BL.pokerMarble.column({h:clearance,r:.235});
+    const fan=arch(true),open=arch(false),panels=mesh(glassFan);
+    const pier=framework(M.shaded([BL.pokerMarble.column({h:clearance,r:.235})]));
     for(const y of [upper,lower]){
       for(let j=0;j<10;j++){
         if(j<9)add(open,west+(j+.5)*windowSpan,y,front-.19,Math.PI,windowSpan/span);
@@ -486,7 +490,11 @@
         for(let j=0;j<12;j++)add(open,x,y,rear+(j+.5)*pitch,-side*Math.PI/2,pitch/span);
         const mid=cx+side*20.9;
         for(const dir of [-1,1]){
-          for(let j=-1;j<=1;j++)add(fan,mid+j*5.8,y,dir*12.24,dir<0?Math.PI:0,.97,1);
+          for(let j=-1;j<=1;j++){
+            const x=mid+j*5.8,turn=dir<0?Math.PI:0;
+            add(fan,x,y,dir*12.24,turn,.97,1);
+            add(panels,x,y,dir*12.24,turn,.97,1);
+          }
         }
       }
       yield* BL.buildTasks.pause(slice);
@@ -572,11 +580,11 @@
       for(const z of [-12,12])box(x0,x1,y,v,z-.15,z+.15,green);
       for(const [a,b] of [[-12,-1.2],[1.2,12]]){
         box(face-.10,face+.10,y,v,a,b,green);
-        for(const h of [.26,1.2,5.65,6.1,12.18])box(face-.13,face+.13,y+h,y+h+.055,a,b,gold);
-        for(let z=a+.9;z<b-.3;z+=1.6)box(face-.12,face+.12,y+1.22,y+12.18,z,z+.04,gold);
-        // The vault springs directly from a stepped walnut cornice.
-        for(const [h,d,w,c] of [[5.78,.27,.24,walnut],[5.99,.31,.083,gold],[6.08,.21,.15,bronze]])
-          box(face-d,face+d,y+h,y+h+w,a,b,c);
+        for(const h of [.26,1.2,5.65,6.1,12.18])post(face-.13,face+.13,y+h,y+h+.055,a,b);
+        for(let z=a+.9;z<b-.3;z+=1.6)post(face-.12,face+.12,y+1.22,y+12.18,z,z+.04);
+        // The vault springs directly from a stepped ice cornice.
+        for(const [h,d,w] of [[5.78,.27,.24],[5.99,.31,.083],[6.08,.21,.15]])
+          post(face-d,face+d,y+h,y+h+w,a,b);
       }
       box(face-.12,face+.12,y+3.25,v,-1.2,1.2,green);
       for(const side of [-1,1]){
@@ -616,6 +624,7 @@
           x:f.x+.065*Math.sin(yaw),z:f.z+dz+.065*Math.cos(yaw),yaw,solid:f.solid});
       }
     }
+    add(framework(M.merge(...frames)));
     add(BL.pokerMarble.staticMesh(M.merge(...parts)));
     const glass=M.merge(...windows);glass.glassOpacity=.038;glass.glassGrazing=.09;glass.castShadow=false;add(BL.pokerMarble.staticMesh(glass));
     // Upload each distinct mesh during the scene transition, including the hidden suites.
