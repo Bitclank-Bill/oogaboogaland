@@ -1076,8 +1076,9 @@
   };
   const sectionalReach=1.9,seatedReach=1.55;
   let loungeChair=null,bridgeTime=0,bridgeHeight=0,bullSeen=0,bullHold=null;
-  // A plinth that turns (the bull's, the bear's) turns the view with it in first person, as it turns the Ooga's eyes.
-  const rideTurn=turn=>{ if(pilot.player===avatar && pilot.mode==="first-person"){pilot.orbit.yaw+=turn;pilot.orbit.tYaw+=turn;} };
+  // A plinth that turns (the bull's, the bear's) turns the view with it in first person, as it turns the Ooga's eyes;
+  // not while the visitor drives their pet, whose view this is not.
+  const rideTurn=turn=>{ if(pilot.player===avatar && pilot.mode==="first-person" && !avatar.pet?.drive){pilot.orbit.yaw+=turn;pilot.orbit.tYaw+=turn;} };
   // The stained glass room names what Action will do on the act button, never over the cursor: the same order as
   // `useNear` tries it. Null hands the button back to the pilot's own label.
   // The act button shows only with touch sticks, so a desktop visitor reads the same action as a line: "Space: sit",
