@@ -3,20 +3,5 @@
   "lane": "manual",
   "openedOn": "2026-12-14T21",
   "round": "54a27aff9a1cf5b3bcd1c3996ba458810c4e8ad0",
-  "entries": [
-    {
-      "pr": 1356,
-      "head": "dd1a7e09527fa4f51e109783cfcc9ee7dcf8fa68",
-      "author": "w-s-bitcoin",
-      "path": "src/characters/hashbooga.js",
-      "base": "5c5a4c786f813d37bbf72fbd5d189a8b77505772",
-      "hash": "d33dd85f1023fedde9492a5f4194fd3abd9cd47bf44ea88c9583d6781fe70a9b",
-      "lane": "manual",
-      "queuedAt": "2026-12-14T21:54:32.939Z",
-      "versions": {
-        "day": "2026-12-14",
-        "count": 1
-      }
-    }
-  ]
+  "entries": []
 }
