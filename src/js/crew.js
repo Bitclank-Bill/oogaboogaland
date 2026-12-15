@@ -1725,7 +1725,7 @@
   // to the forearm, -pi/2 along it) and the body's turn with the cut. A `level` cut keeps a sword's edge level. A tap draws up over the first COMBO_LEAD of its strike.
   const COMBO = Object.freeze([
     { strike: 0.2, wind: [2.25, -0.55, 1.0, -0.3, -0.4], end: [0.55, 0.95, 0.3, -1.0, Math.PI / 2] },
-    { strike: 0.22, wind: [1.1, 1.15, 1.4, -1.55, Math.PI / 2], end: [1.3, -0.5, 0.1, -1.5, -Math.PI / 2] },
+    { strike: 0.22, level: true, wind: [1.1, 1.15, 1.4, -1.55, Math.PI / 2], end: [1.3, -0.5, 0.1, -1.5, -Math.PI / 2] },
     { strike: 0.85, quick: 0.55, level: true, wind: [1.35, -0.75, 0.5, -1.5, 0], end: [1.4, -0.55, 0.05, -1.55, 0] },
     { strike: 0.88, lead: 0.55, hop: 1.69, both: true, wind: [2.75, 0.1, 0.8, 0.35, 0], end: [0.7, 0.05, 0.1, -1.0, 0] },
   ]);
@@ -1825,7 +1825,7 @@
       arm.quaternion = cave.reachR;
       const flex = lerp(hang, lerp(a[2], b[2], stroke), wind);
       fore.rotation.x = -flex;
-      restInFist(cave, flex, lerp(a[3], b[3], stroke) * wind, combo.level ? 1 - wind : 1);
+      restInFist(cave, flex, lerp(a[3], b[3], stroke) * wind, 1 - wind * (combo.level ? 1 : heavy));
       // The cross slash finishes turned a quarter to the left, the right shoulder to the attack, and the backhand sweep a
       // quarter to the right, the left shoulder to it; each holds there while the chain may go on (the next cut taking
       // the body from there), easing back once it can't.
