@@ -3129,6 +3129,8 @@
   const HIP = { x: 0, z: 0 };
   // Into chair `index` of the selected table, in `view` (the visitor's choice of 3D or 2D, kept from their last seat).
   const sit = (index, view = BL.pokerSeated.savedView()) => {
+    // A close-up ends here, so its hidden lamps come back and standing up returns the Ooga's own view.
+    pilot.endLook();
     if (avatar.camp.seat?.kind === "spectator") people.standPlayer(avatar);
     const p = pokerPlaces[selected], s = BL.pokerModels.SEATS[index], hip = BL.pokerModels.chairHip(index, gameTables[selected].chairAt[index], BL.pokerModels.seatFwd(avatar), HIP);
     avatar.root.position.x = p.x + hip.x; avatar.root.position.z = p.z + hip.z;
