@@ -4,6 +4,7 @@
   const BL=globalThis.BL=globalThis.BL || {};
   // The ice follows both side elevations of the casino, including its blackjack wing.
   const sideX=24.42,westExtension=12;
+  const doorFrame=Object.freeze({front:-35.56,back:-37.012});
   const bounds=Object.freeze({x0:-sideX-westExtension,x1:sideX,z0:-72.5,z1:-37,ceiling:8.4,deck:9.9});
   const width=bounds.x1-bounds.x0,centerX=(bounds.x0+bounds.x1)/2,centerZ=(bounds.z0+bounds.z1)/2;
   const pokerX=11,rowGap=15,blackjackX=bounds.x0+8.5;
@@ -195,22 +196,5 @@
     return false;
   };
   const rail=Object.freeze({path,liftTurn,pierOffset,south,top,topHalf,topY,onTop,lanternSpacing});
-  const stations=[
-    ["Counting machine",-15.5,-49,3.2,2,1.6,"The rollers count a demonstration batch of 21 chips."],
-    ["Sorting bench",-8.2,-49,3.4,2,1.2,"The sorter separates chips into three denominations."],
-    ["Mechanical ledger",-15.5,-55.2,3.2,1.8,1.5,"Account balance"],
-    ["Stamp press",-8.2,-55.2,3.4,2,1.5,"The press stamps a treasury receipt for this demonstration."],
-    ["Display safe",15.2,-49,3.4,2,2.5,"Gold bars and coloured chips fill the display safe."],
-    ["Inspection desk",7.9,-49,3.4,2,1.2,"A bitcoin divides into 100,000,000 satoshis."],
-    ["Genesis exhibit",15.2,-55.2,3.4,2,2.2,"Bitcoin block 0 dates to 3 January 2009. Its coinbase records that day's Times headline."],
-    ["Lock demonstration",7.9,-55.2,3.4,2,1.8,"The wheel drives the model's radial locking bolts."]
-  ];
-  const near=(x,z)=>{
-    for(let i=0;i<stations.length;i++){
-      const s=stations[i],dx=Math.max(0,Math.abs(x-s[1])-s[3]/2),dz=Math.max(0,Math.abs(z-s[2])-s[4]/2);
-      if(dx*dx+dz*dz<1.6*1.6)return i;
-    }
-    return -1;
-  };
-  BL.pokerTreasuryLayout=Object.freeze({bounds,outline,westExtension,endZ,deck,lift,rail,stations,near,duration:2000});
+  BL.pokerTreasuryLayout=Object.freeze({bounds,outline,doorFrame,westExtension,endZ,deck,lift,rail});
 })();
