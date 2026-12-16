@@ -103,7 +103,8 @@
   // runs on every equipment pass.
   const refresh = (cave) => {
     const traits = cave && cave.traits, name = traits && traits.name;
-    if (!name || !started) return false;
+    // The hosted build can deliver a baked look before, or without, a live service.
+    if (!name) return false;
     const character = BL.characters.get(name);
     if (!character || (character.baked || null) === (traits.baked || null) || refused.get(cave) === character) return false;
     if (BL.characterWardrobe && !BL.characterWardrobe.reset(cave)) { refused.set(cave, character); return false; }
