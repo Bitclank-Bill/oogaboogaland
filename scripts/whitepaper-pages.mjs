@@ -170,7 +170,7 @@ try {
           };
           cut();
         };
-        img.onerror = () => resolve(D);
+        img.onerror = () => { D.ready = null; resolve(D); };
         img.src = D.strip;
       });
       return D.ready;
