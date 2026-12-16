@@ -61646,11 +61646,11 @@ const pokerAquariumChecks = BL => {
     record("Whale Watch: the same water reaches both suite sides and the front gallery, with the two poker floors dry",
       wet(westWall-2,0) && wet(BL.pokerGlazing.SIDE_X+2,0) && wet(-6,42) && !wet(-6,30) &&
       wet(36,18) && wet(-47,50) && !wet(50,18) && !wet(-61,81) &&
-      wet(-6,81) && wet(-6,119.99) && !wet(-6,120.01));
+      wet(-6,81) && wet(-6,119.99) && wet(-6,120.01) && wet(-6,179.99) && !wet(-6,180.01));
     const bay=cellsAt(BL.pokerAquarium.BAY);
     record("Station 21: lower water meets both weirs and extends past the platforms, viaduct and foundry",
       BL.pokerAquarium.BAY<top && BL.pokerAquarium.BAY>BL.pokerAquarium.BED &&
-      [48,51,63,72,88,190].every(x=>[rear,-32,0,18,42,90,135].every(z=>contains(bay,x,z))) &&
+      [48,51,63,72,88,190].every(x=>[rear,-32,0,18,42,90,135,180].every(z=>contains(bay,x,z))) &&
       bay.every(([x0,,z0])=>x0>=48 && z0>=rear));
     let galleryHit=null,galleryClear=true,westPass=0,eastPass=0,frontPass=false;
     let sequence = true, previous = 0, liveFish = 0, fed = 0, splash = true;

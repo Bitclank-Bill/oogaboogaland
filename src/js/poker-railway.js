@@ -723,7 +723,8 @@
   const skyline=[[-144,-14],[-123,13],[-115,19],[-110,17],[-104,29],[-100,26],[-97,33],[-94,31],[-92,32],[-87,21],
     [-82,29],[-79,30],[-75,37],[-71,28],[-67,25],[-60,21],[-53,26],[-50,24],[-44,19],[-36,15],[-27,22],
     [-20,23],[-12,28],[-8,24],[1,19],[7,20],[14,15],[25,19],[32,28],[35,26],[39,30],[49,17],
-    [56,23],[60,22],[65,29],[68,30],[71,34],[77,24],[81,26],[84,24],[89,30],[91,31],[94,37],[96,33],[99,32],[105,21],[110,26],[114,31],[122,16],[144,-14]];
+    [56,23],[60,22],[65,29],[68,30],[71,34],[77,24],[81,26],[84,24],[89,30],[91,31],[94,37],[96,33],[99,32],[105,21],[110,26],[114,31],
+    [122,16],[126,21],[129,18],[132,22],[136,13],[139,15],[142,5],[144,-8]];
   const mountains=function* (root,lite){
     const rand=BL.math.mulberry32(2309),grid=new Float32Array(1024);
     for(let i=0;i<grid.length;i++)grid[i]=rand()*2-1;
@@ -761,6 +762,16 @@
         const peak=a[1]+(b[1]-a[1])*(angle-a[0])/(b[0]-a[0]);
         const top=peak+1.56*noise(angle*.43)+.77*noise(angle*1.3);
         const shoulder=Math.min(top-1,13.6+4.1*noise(214+angle*.124)+1.44*noise(angle*.59));
+        // Curve the wooded shore around the back of the caldera, keeping
+        // the train's approach and the northern divide in place.
+        const bay=BL.math.clamp((angle-88)/38,0,1);
+        const point=BL.math.clamp((angle-123)/15,0,1);
+        const offshore=44*bay*bay*(3-2*bay)-32*point*point*(3-2*point);
+        // Turn the headland west at the surface. Tuck its submerged
+        // foot back towards the ridge, clear of the Leviathan's lane.
+        const turn=Math.max(0,angle-134)*.015;
+        const west=Math.max(0,angle-140)*11;
+        const dx=west*Math.sin(azimuth),dz=west*Math.cos(azimuth);
         for(let j=0;j<=rows;j++){
           const u=j/rows,low=j>rows-4;
           const h=low?shoulder-(j-rows+4)**2*1.78:top+(shoulder-top)*j/(rows-4)-Math.sin(j*pi/(rows-4))*2.08;
@@ -770,10 +781,10 @@
           const fold=5*noise(sweep*.26)+2.3*noise(sweep*.71+u*2)+1.07*noise(sweep*1.67-u);
           // The valley opens towards both tunnel mouths.
           const retreat=BL.math.clamp((Math.abs(Math.sin(angle*pi/180))-.18)*1.8,0,1);
-          const radius=115-47*u+fold+noise(angle*2.3+j*47)*.61+74*retreat*retreat*(3-2*retreat);
+          const radius=115-47*u+fold+noise(angle*2.3+j*47)*.61+74*retreat*retreat*(3-2*retreat)+offshore;
           const y=h+(j?noise(angle*1.54+j*31)*.89:0);
-          const bearing=r+Math.sin(j*.39+angle*.256)*Math.sin(i*pi/n)*.021;
-          const v=M.pushVert(g,radius*Math.sin(bearing),y,-radius*Math.cos(bearing));
+          const bearing=r+turn*BL.math.clamp(1+y/13,0,1)+Math.sin(j*.39+angle*.256)*Math.sin(i*pi/n)*.021;
+          const v=M.pushVert(g,dx+radius*Math.sin(bearing),y,dz-radius*Math.cos(bearing));
           if(i && j){
             const q=v-rows-1;
             if(rand()<.5){
@@ -784,7 +795,7 @@
           }
           if(i && j>=rows-5 && j<rows && y>0 && rand()<(j===rows-5?.39:.84)){
             const size=1.18+rand()**2*3.64;
-            fir(trees,(radius-.09)*Math.sin(bearing),y-.33,-(radius-.09)*Math.cos(bearing),size,rand);
+            fir(trees,dx+(radius-.09)*Math.sin(bearing),y-.33,dz-(radius-.09)*Math.cos(bearing),size,rand);
           }
         }
         if(i%16===15)yield;

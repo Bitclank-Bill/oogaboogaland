@@ -11,7 +11,7 @@
   const south=80, shoulder=crossing.BANK.z0-south;
   // Extend only the volcanic bay. The chapel, coastal breach and weirs
   // keep their original positions on the two sides of the headland.
-  const summitZ=108,farBank=summitZ+20;
+  const summitZ=108,farBank=summitZ+72;
   // Extend the southern shore past the chapel so the basin surrounds the whole island.
   // The east and south arms join the existing water around the dry casino. The old
   // falls still meet the feeding sites beyond the two shoulders of the new cove.
@@ -111,7 +111,7 @@
     }
     // The two eastern weirs empty into a lower basin. Carry its bed
     // beyond the viaduct and foundry, clear of the walking decks.
-    const lip=outline[0][0],far=south+60,step=lite?9:24;
+    const lip=outline[0][0],far=farBank+12,step=lite?9:24;
     for(let x=lip;x<outerEast;x+=step)for(let z=rear;z<far;z+=step){
       const xx=Math.min(outerEast,x+step),zz=Math.min(far,z+step);
       const quad=y=>[[x,y,z],[x,y,zz],[xx,y,zz],[xx,y,z]];
@@ -209,14 +209,17 @@
           const lip=Math.min(out/1.36,1),reach=deep*out+(1-deep)*lip*(.35+.34*ripple);
           return [x+edgeX*reach,TOP-deep*drop-(1-deep)*lip*lip*(.17+.31*ripple),z+edgeZ*reach];
         };
+        // Keep the distant spill into the station basin in moonlight
+        // so a bright line doesn't run across the open bay.
+        const distant=intoBay && z>G.END_Z;
         const waterRow=[at(0,0),at(.27,.055),at(.65,.43),at(1.05,1.8)];
         if(!intoBay)waterRow.push(at(1.36,6.2));
         if(!intoBay && !lite && !shallow)waterRow.push(at(1.62,24),at(1.78,150));
         const vertices=waterRow.map(p=>M.pushVert(falls,...p));
         if(prevWater)for(let k=1;k<vertices.length;k++){
-          const c=k===1?[169,221,216]:j%7===0?[124,200,207]:[75,158,181];
+          const c=distant?[29,91,103]:k===1?[169,221,216]:j%7===0?[124,200,207]:[75,158,181];
           M.face(falls,[prevWater[k-1],prevWater[k],vertices[k],vertices[k-1]],c,{emissive:k===1?.78:.64});
-          falls.faces[falls.faces.length-1].water=shallow?"moonlit":lite?true:"codefall";
+          falls.faces[falls.faces.length-1].water=shallow || distant?"moonlit":lite?true:"codefall";
         }
         prevWater=vertices;
       }
