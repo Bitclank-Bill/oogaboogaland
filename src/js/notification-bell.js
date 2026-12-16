@@ -303,27 +303,27 @@
       document.addEventListener("pointerdown", onOutside, true);
       panel.focus({ preventScroll: true });
     };
-    function close(restore = true) {
+    function close(restore = false) {
       if (panel.hidden) return;
-      const returnFocus = restore && panel.contains(document.activeElement);
+      const active = document.activeElement, hadFocus = panel.contains(active);
       panel.hidden = true;
       island = []; fresh.clear();
       button.setAttribute("aria-expanded", "false");
       window.removeEventListener("resize", place);
       window.removeEventListener("keydown", onKey, true);
       document.removeEventListener("pointerdown", onOutside, true);
-      if (returnFocus) {
+      if (restore && hadFocus) {
         if (!button.hidden && button.getClientRects().length) button.focus({ preventScroll: true });
-        else if (document.activeElement) document.activeElement.blur();
-      }
+        else active.blur();
+      } else if (hadFocus || (!restore && active === button)) active.blur();
     }
-    const onClick = () => { if (panel.hidden) open(); else close(); };
+    const onClick = (e) => { if (panel.hidden) open(); else close(e.detail === 0); };
     const onSignIn = () => net.login();
     const onKey = (e) => {
       if (panel.hidden) return;
       if (e.key === "Escape") {
         e.preventDefault(); e.stopPropagation();
-        close();
+        close(true);
         return;
       }
       if (e.key !== "Tab") return;
@@ -409,7 +409,7 @@
 
     button.addEventListener("click", onClick);
     panel.addEventListener("click", onList);
-    const onCloseButton = () => close();
+    const onCloseButton = (e) => close(e.detail === 0);
     $("notifications-close").addEventListener("click", onCloseButton);
     clear.addEventListener("click", onClear);
     signinGo.addEventListener("click", onSignIn);

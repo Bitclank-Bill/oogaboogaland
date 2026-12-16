@@ -680,7 +680,7 @@
       drawLandmarks(v, true);
       if (selected.kind === "ground") {
         project(v, selected.x, selected.z, 1e9);
-        g.beginPath(); g.arc(out.x, out.y, (6 + 3 * Math.sin(t * 6)) * k, 0, TAU);
+        g.beginPath(); g.arc(out.x, out.y, (still() ? 6 : 6 + 3 * Math.sin(t * 6)) * k, 0, TAU);
         g.lineWidth = 2 * k; g.strokeStyle = INK.select; g.stroke();
       }
       drawMarks(v, t);

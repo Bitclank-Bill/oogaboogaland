@@ -18403,7 +18403,7 @@ body[data-ui="next"] .minimap-caption {
   display: flex;
   font-variant-numeric: tabular-nums;
 }
-body[data-ui="next"] #minimap-title { overflow-wrap: anywhere; }
+body[data-ui="next"] #minimap-title { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 body[data-ui="next"] #minimap-scale { flex: none; }
 body[data-ui="next"] .minimap-full-bar {
   background: var(--ui-glass);

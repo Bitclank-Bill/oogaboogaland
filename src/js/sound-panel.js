@@ -70,7 +70,7 @@
       if (panel.hidden) return;
       if (e.key === "Escape") {
         e.preventDefault(); e.stopPropagation();
-        close();
+        close(true);
         return;
       }
       if (e.key !== "Tab") return;
@@ -93,9 +93,9 @@
       document.addEventListener("pointerdown", onOutside, true);
       panel.focus({ preventScroll: true });
     };
-    const close = () => {
+    const close = (restore = false) => {
       if (panel.hidden) return;
-      const returnFocus = panel.contains(document.activeElement);
+      const active = document.activeElement, hadFocus = panel.contains(active);
       panel.hidden = true;
       button.setAttribute("aria-expanded", "false");
       offWatch(); offVoice(); if (offNet) offNet();
@@ -103,25 +103,26 @@
       window.removeEventListener("resize", place);
       window.removeEventListener("keydown", onKey, true);
       document.removeEventListener("pointerdown", onOutside, true);
-      if (returnFocus) {
+      if (restore && hadFocus) {
         const target = invoker();
         if (target && target.getClientRects().length) target.focus({ preventScroll: true });
-        else if (document.activeElement) document.activeElement.blur();
-      }
+        else active.blur();
+      } else if (hadFocus || (!restore && active === button)) active.blur();
     };
-    const onClick = () => { if (panel.hidden) open(); else close(); };
+    const onClick = (e) => { if (panel.hidden) open(); else close(e.detail === 0); };
+    const onCloseButton = (e) => close(e.detail === 0);
     const onToggle = () => { sound.toggle(); toggle.blur(); };
     const onReset = (e) => { sound.resetLevels(); voice.setPlayersLevel(1); e.currentTarget.blur(); };
     const offMute = sound.subscribe(render);
     button.addEventListener("click", onClick);
     toggle.addEventListener("click", onToggle);
-    $("sound-mixer-close").addEventListener("click", close);
+    $("sound-mixer-close").addEventListener("click", onCloseButton);
     $("sound-mixer-reset").addEventListener("click", onReset);
     const dispose = () => {
       close(); offMute();
       button.removeEventListener("click", onClick);
       toggle.removeEventListener("click", onToggle);
-      $("sound-mixer-close").removeEventListener("click", close);
+      $("sound-mixer-close").removeEventListener("click", onCloseButton);
       $("sound-mixer-reset").removeEventListener("click", onReset);
     };
     return { open, close, dispose, get shown() { return !panel.hidden; } };
