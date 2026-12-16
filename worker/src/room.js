@@ -1883,8 +1883,14 @@ export class Room extends DurableObject {
     this.enforceStudio();
   }
 
+  // A private table alone does not change chat. When suites provide a
+  // conversation boundary, use it for both sides of the Commons relay.
+  inCommons(p) {
+    return !p.suite || !pokerSuites.together;
+  }
+
   publicLine(message) {
-    for (const p of this.players.values()) if (!p.suite) this.send(p.ws, message);
+    for (const p of this.players.values()) if (this.inCommons(p)) this.send(p.ws, message);
   }
 
   retryLine(key, fingerprint, clientId) {
@@ -1936,7 +1942,7 @@ export class Room extends DurableObject {
       this.send(p.ws, this.retryLine(key, fingerprint, clientId));
       return;
     }
-    if (this.aquarium && !p.suite && this.env?.ROOM) {
+    if (this.aquarium && this.inCommons(p) && this.env?.ROOM) {
       const author = { id: p.id, login: p.login, display: p.display };
       const reply = await this.env.ROOM.getByName("island").aquariumLine(author, text, clientId, key, fingerprint);
       if (reply && this.players.get(p.id) === p) this.send(p.ws, reply);
