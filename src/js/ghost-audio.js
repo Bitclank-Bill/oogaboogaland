@@ -56,7 +56,7 @@
     // The playlist's order, where in it we are, the one decoded track it holds at a time (a decoded track is tens of
     // megabytes) and whether the visitor wants music at all (this browser's choice, the mini player's toggle).
     const order = TRACKS.map((_, i) => i);
-    let place = 0, loaded = -1, loading = null, song = null, musicOn = true;
+    let place = 0, loaded = -1, loading = null, retryAt = 0, song = null, musicOn = true;
     try {
       musicOn = localStorage.getItem(MUSIC_KEY) !== "off";
     } catch {
@@ -469,6 +469,7 @@
         const bytes = bytesOf(k);
         if (!bytes) {
           // setMusic is called every frame. Subscribe just once until this track arrives.
+          if (Date.now() < retryAt) return;
           const fetching = fetchTrack(k);
           if (fetching) {
             loading = fetching;
@@ -476,7 +477,7 @@
               if (loading !== fetching) return;
               loading = null;
               startMusic();
-            }, () => { if (loading === fetching) loading = null; });
+            }, () => { if (loading === fetching) { loading = null; retryAt = Date.now() + 5000; } });
           }
           return;
         }
@@ -524,14 +525,14 @@
     const skip = () => {
       if (order.length < 2) return;
       stopMusic();
-      loading = null;
+      loading = null; retryAt = 0;
       advance();
       if (musicWanted && musicOn && !muted && live()) startMusic();
     };
     /** A hunt begins: the playlist in a new random order, from its top. */
     const newPlaylist = () => {
       stopMusic();
-      loading = null;
+      loading = null; retryAt = 0;
       shuffle();
     };
     /** The visitor's music switch (remembered in this browser): off stops it now, on plays from the track's top. */

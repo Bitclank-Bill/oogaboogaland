@@ -23234,6 +23234,7 @@ const hostedSite = async ({ page, out }) => {
   const server = createServer((req, res) => {
     const path = req.url.split("?")[0];
     if (path.startsWith("/css/")) { res.setHeader("content-type", "text/css"); return res.end(readFileSync(join(out, path))); }
+    if (/^\/audio\/halloween-track-[a-z]+-[0-9a-f]{16}\.mp3$/.test(path)) { res.setHeader("content-type", "audio/mpeg"); return res.end(readFileSync(join(out, path))); }
     if (!path.startsWith("/js/")) { res.setHeader("content-type", "text/html; charset=utf-8"); return res.end(page); }
     // The loader's HEAD probe after a failure is not a download; refusal counts read `fetched` alone.
     (req.method === "HEAD" ? probed : fetched).push(path);
@@ -58040,6 +58041,27 @@ const worldMapChecks = async () => {
   }
 };
 
+// The keep snapshot must reproduce every vertex, face winding and material, including
+// jumps beyond a signed byte in either direction. An older or broken bake must fail closed.
+const keepSnapshotChecks = () => {
+  const context = { TextEncoder, TextDecoder };
+  runInNewContext(readFileSync(join(root, "src/js/keep-snapshot.js"), "utf8"), context);
+  const S = context.BL.keepSnapshot;
+  const verts = [-32768, 0, 0, 32767, 127, -127, 32767, -1, 1, -32768, 0, 0];
+  const geo = { verts, faces: [{ i: [0, 3, 2, 1], emissive: 0.5 }], lines: [], voxel: [1, 0, 0, 0] };
+  const buffer = S.pack({ wall: geo }, "test"), snap = S.open(buffer, "test");
+  const restored = S.unpack(snap, "wall").next().value;
+  const part = snap.header.items.wall.parts[""];
+  record("keep snapshot: signed grid extremes, byte boundaries and winding round-trip exactly",
+    restored.verts.every((v, n) => v === verts[n]) && restored.verts.length === verts.length
+      && JSON.stringify(restored.faces) === JSON.stringify(geo.faces) && !S.open(buffer, "wrong key")
+      && !S.packer().add("off grid", { ...geo, verts: [0.5, ...verts.slice(1)] }));
+  snap.header.spans[part.grid][1]--;
+  let rejected = false;
+  try { S.unpack(snap, "wall").next(); } catch { rejected = true; }
+  record("keep snapshot: a truncated coordinate stream is refused", rejected);
+};
+
 const distributionAudioChecks = async () => {
   const out = mkdtempSync(join(tmpdir(), "ooga-audio-"));
   try {
@@ -63435,6 +63457,7 @@ record("character visibility source bakes: ownership wrappers share exact immuta
   const separateBodies = await separateBodyRegistryProof();
   record("visibility separate bodies (#501): a driven Ooga or gorilla body is a registry character from before the registry exists, reads in sight in the open and covered behind a blocker, keeps both head states through refreshes with its sightHidden effects left out, and is forgotten before it is detached with nothing left take after take",
     Object.values(separateBodies).every(Boolean), JSON.stringify(separateBodies));
+  keepSnapshotChecks();
   await distributionAudioChecks();
   distributionMinifyChecks();
   await worldMapChecks();
