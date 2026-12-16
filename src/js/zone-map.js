@@ -51,6 +51,11 @@
     "arcade.haunt": "arcade.hall", "ghost-arena.haunt": "arcade.haunt", "ghost-arena": "ghost-arena.haunt", "arcade-hunt": "ghost-arena", "arcade.arena": "ghost-arena",
     "bifrost.chamber": "bifrost", emberden: "bifrost.chamber", "emberden-aquarium": "emberden", "ember-den": "emberden", "byzantine-keep": "bifrost.chamber", "byzantine-keep.halls": "byzantine-keep", "dsb-outside": "bifrost.chamber", "dsb-transit": "bifrost.chamber", "dsb-farmer.ranch": "dsb-farmer.shop"
   };
+  for (let i = 1; i <= 6; i++) {
+    const zone = "emberden-p" + i;
+    PARENTS[zone] = "emberden-aquarium";
+    LANDS[zone] = "Ember Den · Poker Suite P" + i;
+  }
   // A zone is whatever a page reports, so the tables are read by their own keys alone, never their prototype's.
   const parentOf = (zone) => Object.hasOwn(PARENTS, zone) ? PARENTS[zone] : keepPlace(zone) && keepPlace(zone) !== zone ? (keepPlace(zone) === "byzantine-keep" ? PARENTS["byzantine-keep"] : "byzantine-keep") : (zone.startsWith("cave-") ? ROOT : /^sphere-[0-9]$/.test(zone) ? "sphere"
     : zone.startsWith("dsb-") ? "dsb-outside" : zone.startsWith("scene-") && zone !== "scene-transition" ? "arcade.hall" : null);

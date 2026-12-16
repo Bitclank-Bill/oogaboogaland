@@ -552,10 +552,13 @@
   const PLACED = { op: "placed" };
   const placed = () => { state.placed++; if (state.outdoorVoice) outdoorHeard(PLACED); };
   const sendBody = () => { send(JSON.stringify({ t: "body", name: body })); placed(); };
+  // The six private addresses share the aquarium socket. Only the Worker
+  // can admit a body to a suite, after checking its doorway crossing.
+  const aquariumZone = name => name === "emberden-aquarium" || /^emberden-p[1-6]$/.test(name);
   const sendZone = () => {
-    send(JSON.stringify({ t: "zone", name: zone }));
+    send(JSON.stringify({ t: "zone", name: aquariumZone(zone) ? "emberden-aquarium" : zone }));
     galleryState=null;
-    if (!target && (zone==="emberden" || zone==="emberden-aquarium")) send('{"t":"gallery-lift"}');
+    if (!target && (zone==="emberden" || aquariumZone(zone))) send('{"t":"gallery-lift"}');
     placed();
   };
   // The crossing last sent (`to`/`k`), "" for none; null after a zone forces the next report, including a clear.
@@ -768,7 +771,10 @@
         const rec = remotes.get(ps[i]);
         if (!rec) continue;
         // Every snapshot repeats everyone's last pose; only a new one says where a player stands in their zone now.
-        if (typeof ps[i + 1] === "number" && (ps[i + 1] !== rec.x || ps[i + 2] !== rec.y || ps[i + 3] !== rec.z || ps[i + 4] !== rec.yaw)) {
+        // The aquarium filters snapshots by admission. Its first pose after
+        // rejoining is valid even if this guest stayed in the same chair.
+        const restored = !rec.poseZone && rec.body && aquariumZone(rec.zone);
+        if (typeof ps[i + 1] === "number" && (restored || ps[i + 1] !== rec.x || ps[i + 2] !== rec.y || ps[i + 3] !== rec.z || ps[i + 4] !== rec.yaw)) {
           rec.poseZone = rec.zone;
           changed = true;
         }
@@ -951,6 +957,10 @@
       const rec = remotes.get(msg.id);
       if (rec) {
         if (diagnostic || connectionSubscribers.size) traceConnection("peer-body", { id: rec.id, body: typeof msg.name === "string" });
+        if (aquariumZone(rec.zone) && msg.name === null) {
+          rec.poseZone = null;
+          rec.hand = rec.call = rec.voice = rec.muted = false;
+        }
         rec.body = typeof msg.name === "string" ? msg.name : null;
         rec.bodyKind = bodyKind(rec.body);
         rec.bodyName = bodyName(rec.body);
@@ -1017,7 +1027,7 @@
       // A follower's own round, blow or poke at a loose prop, for this page as host (prop-sync.js).
       if (typeof msg.k === "string" && Array.isArray(msg.a) && msg.a.length === 6 && msg.a.every(Number.isFinite)) for (const fn of propSubscribers) fn(null, msg);
     } else if(msg.t==="gallery-lifts"){
-      if(target || zone!=="emberden" && zone!=="emberden-aquarium")return;
+      if(target || zone!=="emberden" && !aquariumZone(zone))return;
       if(msg.trips)galleryState=msg;
       for(const fn of galleryListeners)fn(msg);
     } else if(msg.t==="rollers"){
@@ -1254,7 +1264,7 @@
     // A tab opened in the background has no visibility change to arm this.
     if (document.hidden && !hiddenTimer) armHidden();
     openingAt = performance.now();
-    const aquarium = !target && zone === "emberden-aquarium";
+    const aquarium = !target && aquariumZone(zone);
     const path = target ? `/api/chats/${encodeURIComponent(target.chat)}/world` : aquarium ? "/room?zone=emberden-aquarium" : "/room";
     ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${path}${resumeKey ? (aquarium ? "&resume=" : "?resume=") + encodeURIComponent(resumeKey) : ""}`);
     ws.binaryType = "arraybuffer";
@@ -1474,7 +1484,8 @@
       state.blendTo = back ? BLEND.place(zone) : null;
       state.blendT = back ? 1 - state.blendT : 0;
     }
-    const transfer = !target && (name === "emberden-aquarium") !== (zone === "emberden-aquarium");
+    const wasBelow = aquariumZone(zone), below = aquariumZone(name);
+    const transfer = !target && below !== wasBelow;
     zone = state.zone = name;
     pokerVoice = state.pokerVoice = pokerNear = null;
     poseAt = 0; px = NaN;
@@ -1484,6 +1495,12 @@
         switchRoom();
         BL.voice.restart();
       }
+    } else if (wasBelow && below) {
+      // No voice link follows a player across a private threshold. The
+      // server sends the new subscriptions after it accepts the pose.
+      peersHeard = []; gensHeard = [];
+      BL.voice.setPeers(peersHeard, gensHeard);
+      placed();
     } else {
       if (moved) keepLinkedVoices();
       sendZone();

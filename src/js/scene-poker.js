@@ -1017,7 +1017,7 @@
         const bank=lobby.inBank(ax,az) || lobby.inBank(bx,bz);
         if(floor!==-Infinity || gallery.floorAt(bx,bz,y)!==-Infinity){
           // Both sweeps apply where a bank opens onto a public gallery.
-          if(suiteVisit && !suiteVisit.clear(ax,bx,floor,bz,y))return false;
+          if(suiteVisit && !suiteVisit.clear(ax,az,bx,bz,floor,y))return false;
           if(!gallery.clear(ax,az,bx,bz,y,r,null,h))return false;
           if(!bank)return true;
         }
@@ -2104,7 +2104,7 @@
     salon<0 && feet>=-.07 && feet<BL.pokerTreasury.bounds.deck &&
     underVault(x,z)?treasury.glacier.ceilingAt(x,z,actor.bodyRadius):
     actor===avatar && salon<0 && feet<-.07?
-    Math.min(BL.pokerBasement.headroomAt(x,z,feet,actor.bodyRadius,actor.bodyHeight),BL.pokerGalleryLifts.ceilingAt(x,z,feet)):Infinity;
+    Math.min(BL.pokerBasement.headroomAt(x,z,feet,actor.bodyRadius,actor.bodyHeight,suiteVisit?.index),BL.pokerGalleryLifts.ceilingAt(x,z,feet)):Infinity;
   const belowTerrace=()=>salon<0 && avatar && avatar.root.position.y-avatar.baseY<-.07;
   // The gaming floor, vault and roof deck share one orbit space, including the air
   // outside the hall. Cold Storage and the chapel have their own interior framing.
@@ -2635,7 +2635,7 @@
     return u >= 1 ? 0 : Math.cos(u * Math.PI / 2) / (1 + (d / FADE_HALF) ** 2);
   };
   // Whether the visitor stands where the tables are heard: the hall's floor, or the high rollers' deck once admitted.
-  const tablesInEar = () => !!avatar && BL.net.state.zone !== "emberden-aquarium" && !leaving && !liftRide && (roofLevel() || salon < 0 && !outdoors());
+  const tablesInEar = () => !!avatar && BL.net.state.zone === "emberden" && !leaving && !liftRide && (roofLevel() || salon < 0 && !outdoors());
   // Table place `t` where the room is heard from (EAR), and its side of the view.
   const heardAt = t => tablesInEar() ? fadeAt(t, EAR.x, EAR.y || 0, EAR.z) : 0;
   // A table's sounds (its chips, cards and dealer) are for whoever stands on its rug (`kind`'s, poker-high-rollers.js's
@@ -4690,7 +4690,9 @@
       }});
       targets.push(node);
     }
-    suiteVisit=BL.pokerSuites.create(basement,hud);
+    suiteVisit=BL.pokerSuites.create(basement,hud,q=>{
+      pilot.navigate({position:{x:q.px-q.dx*1.5,y:q.y,z:q.pz-q.dz*1.5},yaw:q.yaw,pitch:.18,dist:4,keepView:true});
+    },ctx.place);
     S.addChild(terrace.root,treasury.root,treasury.glacier.vista);
     terraceScope=terrace; basement.visible=basement.exterior.visible=false;
     S.addChild(terrace.root,basement,basement.exterior,basement.volcanoRoot);
@@ -4788,9 +4790,9 @@
     avatar.root.position.x = 0; avatar.root.position.y = avatar.baseY; avatar.root.position.z = 29;
     avatar.root.rotation.y = Math.PI; pilot.possess(avatar);
     // A reload of this tab stands where the Ooga stood on the floor (visit-spot.js), while it can walk on from there.
-    const aquariumStart = ctx.place === "galleries";
+    const suiteStart = suiteVisit.arrival, aquariumStart = ctx.place === "galleries" || !!suiteStart;
     let stood = ctx.from === null ? BL.visitSpot.take("poker") : null;
-    if (aquariumStart && stood?.place !== "galleries") stood = null;
+    if (suiteStart || aquariumStart && stood?.place !== "galleries") stood = null;
     if(stood?.place==="galleries")stood.place="";
     else if(stood && !stood.place && stood.z>=-34 && stood.z<=34 && stood.x>=-35.8 && stood.x<=23.8 &&
       (Math.abs(stood.y+7.8)<.005 || Math.abs(stood.y+14.4)<.005))
@@ -4836,6 +4838,12 @@
         const r = currentSalon();
         pilot.navigate({ position: { x: r.z+4.9, y: r.y, z: -r.x }, yaw: Math.PI/2, pitch: .18, dist: 3 });
         hud.setAreaLabel(r.name);
+      } else if (!restored && suiteStart) {
+        promenade = true;
+        const q=suiteStart, step=BL.net.state.resolved && !BL.net.state.me?1.9:-1.55;
+        // Solo visitors see the room immediately. Live players face the
+        // lock from the gallery, including on a reload or an invitation.
+        pilot.navigate({position:{x:q.px+step*q.dx,y:q.y,z:q.pz+step*q.dz},yaw:q.yaw,pitch:.16,dist:4,framed:true});
       } else if (!restored && aquariumStart) {
         promenade = true;
         pilot.navigate({ position: { x: 34.15, y: BL.pokerGalleryLifts.upper, z: -36.5 }, yaw: Math.PI/2, pitch: .18, dist: 4 });
@@ -4855,7 +4863,8 @@
     yield* BL.buildTasks.pause(slice);
     remotes = BL.remotePlayers.create({ root, crew: people, fx, worldY: BL.pokerBasement.worldY,
       shortlist: BL.pokerPresence.nearby(BL.remotePlayers.MAX, () => pilot.player ? avatar.root.position : camera.position, camera, BL.pokerBasement.worldY),
-      visible: rec => BL.remotePlayers.sameZone(rec) && BL.pokerCrossing.worldBank(rec.x, rec.z) === chapelShown &&
+      visible: rec => BL.remotePlayers.sameZone(rec) && (rec.zone==="emberden" || rec.poseZone===rec.zone) &&
+        BL.pokerCrossing.worldBank(rec.x, rec.z) === chapelShown &&
         (Math.abs(rec.x-BL.pokerRailway.cab)<5 && rec.z>=-5 && rec.z<=125)===!!journey?.aboard,
       posed: (cave, feetY, rec, dt) => {
       cave.parts.club.visible = cave.parts.gun.visible = false;
@@ -4960,6 +4969,7 @@
     hud.dismissOutside(roomLeave, () => roomLeave.close());
     chipsBoard = BL.pokerChipsBoard.create(hud, () => session.live?.refreshBank?.(), settleUp);
     den = BL.pokerDen.create({ action, hud, room: presented, available: i => i<hallCount ? !roofLevel() : roofLevel() && rollerState?.admitted, resize: k => seatedUi.size(k), view: seatedView, recolor: geometry => renderer.releaseGeometry(geometry) });
+    if (suiteStart && seatTable < 0) BL.sheet.closePanel("poker");
     den.seated(seatedUi.shown);
     blackjack = BL.blackjackTable.create({ seatTab: on => den?.seated(on), takeInvite: ctx.takeChairInvite, dealerStep, tableAudio:panel, models: blackjackModels, places: blackjackPlaces, avatar, pilot, hud, camera, saved: savedChips, save: setChips,
       won: (i, name, amount, own) => {
@@ -5282,7 +5292,7 @@
       }
     }
     freeLanding(dt,landed,oldX,oldZ);
-    const area=salon<0 && journey.area?journey.area:inTreasury()?"Genesis Vault":privateFloor?BL.pokerBasement.areaAt(pos.x,pos.z,pos.y-avatar.baseY):
+    const area=salon<0 && journey.area?journey.area:inTreasury()?"Genesis Vault":privateFloor?BL.pokerBasement.areaAt(pos.x,pos.z,pos.y-avatar.baseY,suiteVisit.index):
       galleryLifts.moving?"Aquarium Lift":galleryLifts.inShaft?"Jetpack shaft":landing && pos.y-avatar.baseY<-.28?
         (pos.y-avatar.baseY> -18?"Upper Gallery":"Aquarium Lounge"):"";
     if(area!==basementArea){
@@ -5366,10 +5376,11 @@
     for (let k = 0; k < RETURN_SLOTS; k++) if (elapsed >= returns[k]) { returns[k] = Infinity; crowd.returnGuest(0, BL.pokerModels.EXIT_Z - 1.8, Math.PI, camera.position); }
     // The Ooga driven here goes to the room with where it stands and its health; other players here are shown.
     // Follow the feet through either shaft. The camera can cross the ice independently.
+    if(privateFloor || suiteVisit.index>=0)suiteVisit.update(pos.x,pos.y-avatar.baseY,pos.z);
     const zoneY = galleryLifts.moving ? galleryLifts.deckY : pos.y-avatar.baseY;
     const aquarium = salon < 0 && !tubeRise && zoneY < BL.pokerGalleryLifts.soffit &&
       (privateFloor || landing || galleryLifts.moving || BL.pokerGalleryLifts.inBank(pos.x,pos.z) || pos.y-avatar.baseY < -2.3);
-    if (!leaving) BL.net.setZone(aquarium ? "emberden-aquarium" : "emberden");
+    if (!leaving) BL.net.setZone(aquarium ? suiteVisit.room?.zone || "emberden-aquarium" : "emberden");
     const drivenHere = people.player;
     BL.net.setBody(drivenHere ? drivenHere.traits.name : null);
     if (drivenHere) {
@@ -5385,7 +5396,7 @@
       const p = drivenHere.root.position;
       if (salon === 0 || roofLevel() && BL.pokerSalons.onDeck(p.x, p.z))
         BL.visitSpot.note("poker", salon === 0 ? "chapel" : "high-rollers", drivenHere);
-      else if (salon < 0 && seatTable < 0 && p.x <= BL.pokerRailway.edge) BL.visitSpot.note("poker", aquarium?"galleries":"", drivenHere);
+      else if (salon < 0 && seatTable < 0 && p.x <= BL.pokerRailway.edge) BL.visitSpot.note("poker", aquarium?suiteVisit.room?.place || "galleries":"", drivenHere);
     }
     // Which remote each chair is honoured for, before the pool poses them by it.
     presenceInput.zone = BL.net.state.zone; presenceInput.live = !!session.live; presenceInput.heroId = HERO; presenceInput.followed = session.live ? session.live.table : -1;
@@ -5465,6 +5476,7 @@
     EAR.nave = Math.max(0, (chapel-.6)*2.5) * (1-.28*doorPass);
     footsteps.update(drivenHere);
     EAR.ocean=aquarium?basement.ocean:null;
+    EAR.suite=aquarium && suiteVisit.index>=0;
     audio.update(dt, EAR, elapsed, chapel, doorPass);
     if(tubeFx){
       tubeFx=false;
@@ -5617,9 +5629,7 @@
       basement.ocean.update(dt,BL.net.serverNow()/1000,calm,sky);
       basement.reef.update(elapsed,calm,basement.ocean.scatter,basement.ocean.life.sharks,vaultView);
     }else if(terraceScope.root.visible)basement.ocean.updateBay(BL.net.serverNow()/1000,calm);
-    if(inLowerCore){
-      suiteVisit.update(avatar.root.position.x,avatar.root.position.y-avatar.baseY,avatar.root.position.z);
-    }
+    if(inLowerCore)suiteVisit.drawDoors(pos.x,pos.z,dt,calm);
     treasury.root.visible=salon!==1 && !inLowerCore;
     treasury.glacier.underside.visible=inLowerCore;
     treasury.furnishings.visible=!inLowerCore && camera.position.z< -12 && camera.position.y<BL.pokerTreasury.bounds.ceiling;
@@ -6046,7 +6056,7 @@
     rollerWarning.hidden=true;rollerWarning=null;soloGuards=null;lastShaftFeet=0;fallingInShaft=atShaftLanding=false;
     unlistenRollers?.();unlistenRollers=null;rollerState=null;
     endBeam();if(rollerBeam){rollerBeam.dispose();rollerBeam=null;}shardNodes.length=0;guardHeading=NaN;shownImpact=launchFrom.event=-1;
-    EAR.ocean=null;
+    EAR.ocean=null;EAR.suite=false;
     basement.quantum.dispose();
     suiteVisit.dispose();suiteVisit=null;
     delete renderOpts.iceAt;delete renderOpts.canvasSolids;treasury=null;
@@ -6102,6 +6112,8 @@
   };
   // Voice zone: the Ember Den, a portal of its own off the Bifrost chamber.
   const scene = BL.deferred.scene("poker", { id: "poker", padContext: "poker", voiceZone: "emberden", micKey: true, repeatKey: e => e.key.length === 1 && "-_=+".includes(e.key), ownKey: () => !!blackjack?.active, buildSteps, enter, enterSteps, update, stay, overlay: dt => { photo.afterDraw(); fx.drawOverlay(dt, extra); }, onKey, leave, liveGeometry, stats, renderOpts, wayOut, menuItems,
+    // Hold a linked suite address while a guest uses its public lock.
+    get routeZone() { return suiteVisit?.arrival?.zone; },
     onDonation(donation, counted = null) {
       game.recordDonation(donation, counted && counted.exact);
       world.level = Math.min(BL.pile.MAX_BANANAS, world.level + (counted ? counted.exact : BL.game.bananasFor(donation.sats)));

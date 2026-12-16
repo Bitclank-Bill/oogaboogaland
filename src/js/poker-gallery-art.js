@@ -1,8 +1,8 @@
-// Suite doors, lounge furnishings and the measurement lights in the ice galleries.
+// Lounge furnishings and the measurement lights in the ice galleries.
 (() => {
   "use strict";
   const BL=window.BL,M=BL.models,pi=Math.PI,tau=2*pi;
-  const ink="#081c30",night="#102539",bronze="#855039",gold="#df9b4d",cream="#ffe2a2",opal="#96fff3";
+  const ink="#081c30";
   const pack=(g,metal=0)=>{
     g.castShadow=false;
     if(metal)g.tintedMetal=metal;
@@ -117,42 +117,6 @@
     }
     return pack(M.merge(...p));
   };
-  const gate=lite=>{
-    const {g,ring,stroke,gem}=panel(),parts=[g];
-    for(const k of [-1,1]){
-      for(const [x,w,h,z,c] of [[1.52,.61,4.47,0,bronze],[1.55,.47,4.36,.014,night],[1.55,.3,4.14,.028,gold]]){
-        parts.push(box(k*x,h/2,z,w,h,.1,c));
-      }
-      for(const u of [-1,0,1])parts.push(box(k*1.55+u*.112,2.19,.065,.063,3.54,.061,u?bronze:cream,.83));
-      for(const y of [.2,.53,3.74,4.03])parts.push(box(k*1.55,y,.056,.66,.127,.17,gold,.72));
-      for(let j=0;j<4;j++){
-        const a=[k*(1.86+j*.14),3.96-j*.12],b=[k*(1.86+j*.14),1.11+j*.31];
-        stroke(a,b,.062,.087,j%2?bronze:gold);
-        gem(...b,.08,.16,.1,cream);
-      }
-    }
-    parts.push(box(0,3.711,.04,2.48,.88,.11,night));
-    for(const s of [-1,1])for(let j=0;j<3;j++)
-      parts.push(box(s*.85,3.53+j*.18,.11,.63-j*.1,.06,.042,j===1?cream:gold,.74));
-    ring(0,3.71,.425,.042,.117,gold,.77,lite?16:36);
-    return BL.pokerGlacier.galleryIce(BL.pokerGalleryLifts.iceTrim(M.merge(...parts)),lite);
-  };
-  const doorLeaf=()=>{
-    const {g,ring,stroke,gem}=panel();
-    for(const [h,w,c] of [[1.36,.453,"#91d9f0"],[1.28,.38,"#406a86"]]){
-      for(const s of [-1,1]){
-        stroke([s*w,-h],[s*w,h],.046,0,c);
-        stroke([-w,s*h],[w,s*h],.046,0,c);
-      }
-    }
-    for(const [r,w,h,c] of [[.363,.363,.008,night],[.327,.067,.016,"#91d9f0"],[.216,.216,.021,"#146578"]])
-      ring(0,.51,r,w,h,c,.68,20);
-    gem(0,.51,.072,.19,.028,"#e2fbff");
-    gem(0,.51,.165,.06,.03,"#e2fbff");
-    for(let i=-2;i<=2;i++)stroke([0,-1.14],[i*.15,.04-.04*i*i],.034,.008,"#91d9f0");
-    return pack(g);
-  };
-
   // The Quantum Lattice has 19 sockets. Three open bays expose the ceiling
   // through the frame. Integer corner coordinates share each rail and joint.
   const latticeSteps=function* (add,lite,slice){
@@ -270,11 +234,5 @@
     return {mount,light,bands,lenses};
   };
 
-  const buildSteps=function* (add,lite,slice,suites){
-    const jamb=gate(lite);
-    yield* BL.buildTasks.pause(slice);
-    for(const q of suites)add(jamb,q.door+q.sign*.23,q.y,0,-q.sign*pi/2);
-    return {leaf:doorLeaf()};
-  };
-  BL.pokerGalleryArt=Object.freeze({panel,radius,spacing,upholstery,tray,latticeSteps,buildSteps});
+  BL.pokerGalleryArt=Object.freeze({panel,radius,spacing,upholstery,tray,latticeSteps});
 })();

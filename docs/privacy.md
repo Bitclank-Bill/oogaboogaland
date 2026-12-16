@@ -10,7 +10,7 @@ No analytics, no personal data in the page, and no external requests beyond the 
 
 ## Ember Den Aquarium
 
-The two underwater floors share a separate room. Its player positions and voice sessions stay in that room. The World Map includes both rooms under the same visibility rules. Public viewers see counts and signed-in viewers can also see names. The map receives no player coordinates. The aquarium stores the latest trip of each lift and shares it with the island room. Each record contains only the two stops, start time and travel duration.
+The two underwater floors share a separate room. Its player positions and voice sessions stay in that room. In a private B1 suite, only other occupants of the same session receive your poses, reactions, voice and room chat. Suite chat is excluded from gallery history. The aquarium roster shows your name and suite number. The World Map includes each suite under the same visibility rules as the gallery. Public viewers see counts and signed-in viewers can also see names. The map receives no player coordinates. The aquarium stores the latest trip of each lift and shares it with the island room. Each record contains only the two stops, start time and travel duration.
 
 ## Farmer Bill’s Provisions
 
