@@ -1,6 +1,6 @@
-// Session authority for the four private poker suites. Only the room calls these methods.
+// Session authority for the two upper-gallery poker suites. Only the room calls these methods.
 // The caller supplies its authenticated account id and the server clock in milliseconds.
-export const SUITE_COUNT=4, HOST_GRACE=60000, DOOR_HOLD=1800;
+export const SUITE_COUNT=2, HOST_GRACE=60000, DOOR_HOLD=1800;
 const LIMIT=32;
 const member=(s,id)=>s.occupants.find(p=>p.id===id);
 const granted=(s,id)=>s.host===id || s.whitelist.includes(id) || s.invites.some(i=>i.account===id);
@@ -101,6 +101,7 @@ export function forget(s,id,now,settled) {
   reconcile(s,now,settled);
 }
 
+// Keep the retired venue names private for settlement and account cleanup.
 export const privateVenues=Object.freeze(["suite-p1","suite-p2","suite-p3","suite-p4"]);
 export const suiteIndex=name=>typeof name==="string" && name.startsWith("poker:")?privateVenues.indexOf(name.split(":")[1]):-1;
 
@@ -142,12 +143,13 @@ export function parse(msg) {
 }
 
 export function atDoor(p,index) {
-  const x=index%2?6:-18, y=index<2?-7.8:-14.4;
+  if(index!==0 && index!==1)return false;
+  const x=index?6:-18, y=-7.8;
   return Math.abs(p.y-y)<.6 && Math.abs(p.x-x)<2.35 && Math.abs(p.z)<1.85;
 }
 
 export function atSuite(p) {
   if(Math.abs(p.z)>=12 || p.x< -35.8 || p.x>23.8 || p.x>=-18 && p.x<=6)return -1;
-  const floor=p.y>=-7.9 && p.y< -1.8?0:p.y>=-14.5 && p.y< -8.4?2:-1;
-  return floor<0?-1:floor+(p.x>6?1:0);
+  if(p.y< -7.9 || p.y>=-1.8)return -1;
+  return p.x>6?1:0;
 }

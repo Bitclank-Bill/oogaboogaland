@@ -183,8 +183,8 @@ import "../../src/js/reaction-policy.js";
 // the room holds it, so the sender's page puts it back. HAND_EMOJI_FEATURE allows the same slot to carry `e`, one
 // policy-valid emoji, or "" for the original hand. Old pages omit it and still see the hand; old rooms never receive it.
 // Voice links: a room that keeps them lists LINK_FEATURE in welcome's `features`. Each player holds a set of asks by
-// account id, and two who have asked for each other are linked: `voicePeers` lets them hear each other wherever they
-// are, in any zone or none, with or without a body. An ask is told only to the one who made it, so the player asked
+// account id. Mutual asks outlive a move between rooms. `voicePeers` can carry a link only within one presence
+// room and never across private suite sessions. An ask is told only to the one who made it, so the player asked
 // sees nothing until they ask too; breaking a link takes back only the breaker's ask, so the other's still stands, and
 // they can cancel it. `link-all` answers every ask waiting on the sender from a player in the room or, with none
 // waiting, takes back all of the sender's asks. The asks go to the room's storage (`voiceLinks`, one value, LINK_WANTS an account and
@@ -333,7 +333,7 @@ export const SWING_HZ = 4;
 export const SWING_BURST = 4;
 // The frames that change who sees and hears whom, each fanned out to the whole room: well over anything a page sends,
 // and low enough that one account cannot saturate the island's only room.
-export const CONTROL_FRAMES = new Set(["lift", "suite", "hub", "visible", "zone", "poker-voice", "mute", "call", "travel", "body", "audience-view", "audience-resync"]);
+export const CONTROL_FRAMES = new Set(["lift", "gallery-lift", "suite", "hub", "visible", "zone", "poker-voice", "mute", "call", "travel", "body", "audience-view", "audience-resync"]);
 export const TRAVEL_FEATURE = "travel-v1";
 // A page in a hosted chat's voice (docs/ooga-chat-hosts.md) says so, and its Ooga carries the mark on every page.
 export const CALL_FEATURE = "call-v1";
@@ -503,6 +503,12 @@ export const parseClientMessage = (text) => {
   if (msg.t === "hub") {
     if (typeof msg.on !== "boolean" || msg.roster !== undefined && (typeof msg.roster !== "string" || !/^[a-f0-9]{64}$/.test(msg.roster))) return null;
     return { t: "hub", on: msg.on, ...(msg.props === true ? { props: true } : {}), ...(msg.roster !== undefined ? { roster: msg.roster } : {}) };
+  }
+  if (msg.t === "gallery-lift") {
+    const { car, to, start } = msg;
+    if (car === undefined && to === undefined && start === undefined) return { t: msg.t };
+    if ((car !== 0 && car !== 1) || (to !== 0 && to !== 1 && to !== 2) || !Number.isSafeInteger(start) || start < 0) return null;
+    return { t: msg.t, car, to, start };
   }
   if(msg.t==="lift"){
     if(msg.exit!==undefined)return Number.isSafeInteger(msg.exit) && msg.exit>=0?{t:"lift",exit:msg.exit}:null;
@@ -807,7 +813,7 @@ export const voicePeers = (players, studio = null, links = null) => {
       for (const q of players) {
         if (q === p || !q.voice || !q.voice.track) continue;
         if(p.suite || q.suite){
-          if(p.suite && q.suite && p.suite.index===q.suite.index && p.suite.generation===q.suite.generation && p.body && q.body && p.zone==="emberden" && q.zone==="emberden")ids.push(q.id);
+          if(p.suite && q.suite && p.suite.index===q.suite.index && p.suite.generation===q.suite.generation && p.body && q.body && p.zone==="emberden-aquarium" && q.zone==="emberden-aquarium")ids.push(q.id);
           continue;
         }
         if (voiceLinked(links, p.id, q.id) || listens && voiceAudible(q, studio) && voiceTogether(p, q) || passive && voiceAudible(q, studio) && tableHeard(p, q)) ids.push(q.id);

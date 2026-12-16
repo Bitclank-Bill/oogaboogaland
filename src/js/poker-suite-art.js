@@ -1,20 +1,18 @@
 // Dressing stays inside the existing suite footprints. Room order follows
-// the four persistent door numbers, west then east on each gallery.
+// the upper gallery doors, west then east.
 (()=>{
   "use strict";
   const BL=window.BL,M=BL.models,pi=Math.PI,tau=2*pi;
   const brass="#e4ab5b",ivory="#ffedbd",oak="#542f2b",ink="#091629";
   const rooms=[
     {title:"The Leviathan",wall:"#102d49",silk:"#21557a",light:"#92f3ff",trim:"#edcf9e",lamp:[1.36,2.14,2.64]},
-    {title:"The Abyss",wall:"#14112e",silk:"#4a3780",light:"#68fff3",trim:"#aa9ff2",lamp:[1.38,1.04,2.85]},
-    {title:"The Sunken Crown",wall:"#431a25",silk:"#953444",light:"#ffd472",trim:"#edaa50",lamp:[2.78,1.46,.62]},
-    {title:"Coral Palace",wall:"#0c3939",silk:"#087365",light:"#ff9982",trim:"#ffd5a5",lamp:[1.25,2.46,1.85]}
+    {title:"The Abyss",wall:"#14112e",silk:"#4a3780",light:"#68fff3",trim:"#aa9ff2",lamp:[1.38,1.04,2.85]}
   ];
   const pack=g=>{g.castShadow=false;return BL.pokerMarble.staticMesh(g);};
   const box=(x,y,z,w,h,d,color,emissive=.48)=>M.box({w,h,d,color,emissive,offset:{x,y,z}});
   const bead=(x,y,z,r,c,e=.86)=>M.moved(M.lathe({segments:7,profile:[[0,-r],[r,0],[0,r]],color:c,emissive:e}),x,y,z);
   const bar=(a,b,w,c,e=.63)=>M.beam(...a,...b,w,c,e);
-  // The four crests are drawn with the same leadwork as the public windows.
+  // The two crests are drawn with the same leadwork as the public windows.
   // Their silhouettes repeat on the chair backs and on the table felt.
   const crest=(p,id,t)=>{
     const {pane,stroke,gem,ring}=p;
@@ -33,7 +31,7 @@
         }
         for(let i=0;i<6;i++)gem(k*(.34+i*.31),-.97-.6*Math.cos(.62*i),.045,.18,.08,t.light);
       }
-    }else if(id===1){
+    }else{
       // Lantern squid with a pair of curled feeding arms.
       for(const s of [-1,1]){
         for(let j=0;j<4;j++){
@@ -45,26 +43,6 @@
         ring(.39*s,.46,.21,.21,.08,ink,.73,12);
         ring(.42*s,.53,.074,.074,.085,ivory,1,10);
       }
-    }else if(id===2){
-      // Five points of a jewelled diadem.
-      for(let i=-2;i<=2;i++){
-        const h=i===0?1.91:i%2?1.18:1.43;
-        pane(.066,t.trim,.76,[i*.79-.39,-.75],[i*1.12,h],[i*.79+.39,-.75]);
-        gem(i*1.12,h,.135,.19,.073,t.light);
-        gem(i*.79,-.96,.16,.19,.08,i%2?"#53ffda":ivory);
-      }
-      for(const h of [-1.34,-.71])line([-1.96,h],[1.96,h],.15,.084,t.light);
-      line([-1.83,-1.6],[1.83,-1.6],.065,.08,brass);
-    }else{
-      for(let i=-5;i<=5;i++){
-        const a=i*.24,r=3.39-.038*i*i;
-        const tip=v=>[r*Math.sin(v),r*Math.cos(v)-1.31];
-        pane(.063,i%2?t.light:t.trim,.76,[0,-1.31],tip(a-.115),tip(a+.115));
-        line([0,-1.31],tip(a),.043,.072,ivory);
-        ring(...tip(a),.117,.117,.078,ivory,.93,10);
-      }
-      ring(0,-1.12,.67,.67,.081,brass,.77,24);
-      ring(0,-1.08,.56,.56,.087,ivory,.97,24);
     }
   };
   const wall=(id,t,lite)=>{
@@ -120,29 +98,8 @@
     // Turning the crest about Y keeps its front facing the aisle.
     return pack(M.merge(p.g,...parts));
   };
-  const carpet=(id,t,lite)=>{
-    const {g,pane,gem,stroke,ring}=BL.pokerGalleryArt.panel();
-    for(const [w,z,c] of [[7.62,.009,oak],[7.49,.012,brass],[7.4,.015,t.wall],[6.68,.019,t.trim],[6.59,.022,t.silk]]){
-      pane(z,c,.42,[-w,-w],[w,-w],[w,w],[-w,w]);
-    }
-    const n=lite?32:64;
-    for(let i=0;i<n;i++){
-      const a=i*tau/n,b=(i+1)*tau/n;
-      const ray=(a,r)=>[Math.cos(a)*r,Math.sin(a)*r];
-      const r=5.41+.75*Math.cos((4+id*2)*a);
-      pane(.025,i%2?t.wall:t.silk,.48,ray(a,2.6),ray(a,r),ray(b,2.6));
-      stroke(ray(a,4.27),ray(a,r),.047,.03,t.trim,.53);
-    }
-    for(const [r,w,c] of [[4.41,.084,t.trim],[4.19,.23,t.wall],[3.77,.052,brass]])ring(0,0,r,w,.034,c,.53,n);
-    for(const s of [-1,1])for(let j=-8;j<=8;j++){
-      gem(j*.83,s*7.02,.38,.21,.026,j%2?t.silk:t.light,.58);
-      gem(s*7.02,j*.83,.21,.38,.026,j%2?t.silk:t.light,.58);
-    }
-    return pack(M.turnedX(g,-pi/2));
-  };
   const buildSteps=function* (add,lite,slice,q,id){
     const t=rooms[id],{x,y,sign}=q,chairGeo=chair(t,id);
-    add(carpet(id,t,lite),x,y);
     const thread=BL.pokerGalleryArt.panel();
     crest(thread,id,t);
     const felt=thread.g;

@@ -136,6 +136,8 @@
     };
     const heard=msg=>{
       if(!msg){stop();for(const v of views)v.admitted=v.host=false;return;}
+      // Older rooms can still broadcast the retired lower doors.
+      if(msg.index>=rooms.length)return;
       if(msg.error){if(dialog.open)status.textContent=msg.error;else hud.toast(msg.error);return;}
       if(msg.link && msg.index===active){
         const url=new URL(location.href);url.hash="suite="+active+"-"+msg.generation+"-"+msg.link;
