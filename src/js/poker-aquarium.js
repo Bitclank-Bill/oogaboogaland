@@ -11,7 +11,7 @@
   const south=80, shoulder=crossing.BANK.z0-south;
   // Extend only the volcanic bay. The chapel, coastal breach and weirs
   // keep their original positions on the two sides of the headland.
-  const summitZ=100,farBank=summitZ+20;
+  const summitZ=108,farBank=summitZ+20;
   // Extend the southern shore past the chapel so the basin surrounds the whole island.
   // The east and south arms join the existing water around the dry casino. The old
   // falls still meet the feeding sites beyond the two shoulders of the new cove.

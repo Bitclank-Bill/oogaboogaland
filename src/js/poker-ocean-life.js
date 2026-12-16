@@ -133,7 +133,25 @@
     }
     return {body:pack(p),fin:pack(fin)};
   };
-  const buildSteps=function* (add,root,lite,slice){
+  // Keep one articulated whale in the bay even before the reef streams in.
+  const buildCrossing=(root,lite)=>{
+    const hide=skin(lite),whale=BL.pokerBlueWhale;
+    const leviathan=whale.build(root,hide,6.3);
+    // Fold the pectorals back to cruise through the channel between the glass and caldera.
+    leviathan.fins[0].rotation.y=.91;leviathan.fins[1].rotation.y=-.91;
+    leviathan.tail.scale.z=.59;
+    leviathan.body.visible=false;
+    const update=(t,tide,calm)=>{
+      leviathan.body.visible=tide>=0 && tide<141;
+      if(leviathan.body.visible){
+        const phase=calm?60:tide,p=leviathan.body.position;
+        p.x=-6+(phase-70)*2.15;p.y=-11.5+.42*Math.sin(t*.13);p.z=60;
+        whale.pose(leviathan,t*.46,0,.014*Math.cos(.13*t),.035,0,.7,calm);
+      }
+    };
+    return {hide,leviathan,update};
+  };
+  const buildSteps=function* (add,root,lite,slice,crossing){
     const {channelY,crabLedges}=BL.pokerOceanModels;
     const shoal=[],species=["dolphin","hammerhead","turtle","squid","crab","seahorse"];
     for(const kind of species){
@@ -146,8 +164,7 @@
       }
       yield* BL.buildTasks.pause(slice);
     }
-    const hide=skin(lite),whale=BL.pokerBlueWhale;
-    const leviathan=whale.build(root,hide,6.3);
+    const {hide,leviathan}=crossing,whale=BL.pokerBlueWhale;
     // The west channel is deep enough for a pair to round the ends of the
     // reef. Their headings follow the tangent, even on the return pass.
     const pod=[whale.build(root,hide,1.33),whale.build(root,hide,.71)];
@@ -156,11 +173,8 @@
     const visitorBody=add(giant.body.geometry,0,0,0,-pi/2,2.51,2.51);
     visitorBody.scale.y=2.51;
     const arms=S.createNode({geometry:giant.fin.geometry});S.addChild(visitorBody,arms);
-    // Fold the pectorals back to cruise through the channel between the glass and caldera.
-    leviathan.fins[0].rotation.y=.91;leviathan.fins[1].rotation.y=-.91;
-    leviathan.tail.scale.z=.59;
-    leviathan.body.visible=false;
-    const update=(t,phase,calm,visitor)=>{
+    const update=(t,calm,visitor)=>{
+      const pass=leviathan.body.visible;
       for(let i=0;i<pod.length;i++){
         const w=pod[i],pos=w.body.position,a=t*tau/96-i*.38;
         pos.x=-54+(10+3*i)*Math.cos(a);pos.z=10+(21-i*3)*Math.sin(a);
@@ -179,13 +193,6 @@
         visitorBody.position.x=35+1.3*Math.sin(passTime*.19)+21*u*u*(3-2*u)+.24*Math.max(0,12-passTime)**2;
         visitorBody.position.y=-8.3+1.52*Math.sin(passTime*.33);
         arms.rotation.z=.119*Math.sin(passTime*1.7);
-      }
-      // Hold the shared crossing time and use a shallower tail stroke here.
-      const p=leviathan.body.position,pass=phase>=0 && phase<141;
-      leviathan.body.visible=pass;
-      if(pass){
-        p.x=-6+(phase-70)*2.15;p.y=-11.5+.42*Math.sin(t*.13);p.z=60;
-        whale.pose(leviathan,t*.46,0,.014*Math.cos(.13*t),.035,0,.7,calm);
       }
       for(let i=0;i<shoal.length;i++){
         const {kind,j,body,fin}=shoal[i],p=body.position,r=body.rotation,a=t*.054+j*.12;
@@ -216,5 +223,5 @@
     };
     return {update,leviathan,shoal,sharks,pod,visitorBody};
   };
-  BL.pokerOceanLife=Object.freeze({buildSteps});
+  BL.pokerOceanLife=Object.freeze({buildCrossing,buildSteps});
 })();

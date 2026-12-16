@@ -1019,6 +1019,7 @@ float frostSurface(inout vec3 base, inout float emission, float progress) {
 // Two rows of lamps along x: first post, last post, half width and spacing.
 uniform vec4 uWaterLamps;
 uniform vec4 uWaterShore;
+uniform float uSummitZ;
 vec3 moonlitWater(out vec3 bright) {
   vec2 p=vWorld.xz, footprint=fwidth(p);
   float pixel=max(footprint.x,footprint.y);
@@ -1100,8 +1101,8 @@ vec3 moonlitWater(out vec3 bright) {
   float bloomBand=1.0-smoothstep(.01,.23,abs(setWave+.78*crossSea-.44*roll));
   light+=vec3(.012,.32,.29)*bloomBand*(.24+crest+fine*smoothstep(.29,.47,chop))*swell;
   // Break the volcanic glow into streaks along the south basin's chop.
-  if (p.y>38. && p.y<112. && abs(p.x+6.)<32. && uEye.y>0.) {
-    float reach=91.-p.y;
+  if (p.y>38. && p.y<uSummitZ+12. && abs(p.x+6.)<32. && uEye.y>0.) {
+    float reach=uSummitZ-9.-p.y;
     float x=p.x+6.+reach*(slope.x*1.84+(p.x-uEye.x)/max(8.,length(p-uEye.xz)));
     float ripples=smoothstep(-.24,.41,roll+.84*crossSea+chop+.16*setWave);
     float pool=exp2(-.019*x*x-.006*reach*reach);
@@ -1899,9 +1900,12 @@ void main() {
     glassAlpha = mix(glassAlpha, 1.0, smoothstep(144.0, 1936.0, dot(reach, reach)));
     // Let the near flank show through the water beyond the south terrace.
     // Keep the wave highlights and the offshore haze beyond the crater.
-    if (vWorld.z>37. && vWorld.z<120.) {
-      vec2 d=(vWorld.xz-vec2(-6.,77.))/vec2(27.,43.);
-      float clear=(1.-smoothstep(.45,1.,dot(d,d)))*smoothstep(37.,43.,vWorld.z);
+    if (vWorld.z>37. && vWorld.z<uSummitZ+20.) {
+      // Follow the whole crossing, narrowing the clear water at the crater.
+      float flank=smoothstep(60.,uSummitZ,vWorld.z);
+      float across=abs(vWorld.x+6.)/mix(54.,27.,flank);
+      float clear=(1.-smoothstep(.68,1.,across))*smoothstep(37.,43.,vWorld.z)
+        *(1.-smoothstep(uSummitZ+4.,uSummitZ+20.,vWorld.z));
       glassAlpha=mix(glassAlpha,.39,clear);
     }
   }
@@ -1958,9 +1962,14 @@ void main() {
     }
     vec3 silhouette = vec3(.009,.006,.012)+normalColor*vec3(.056,.021,.017);
     silhouette += bounce*(.013+.16*back*back)*(.32+.68*normalColor.r);
+    // Cool light through the open water catches the whale's markings.
+    // Let it fall away before the lava beds and the distant reef.
+    float lane = smoothstep(48.,55.,p.z)*(1.-smoothstep(69.,78.,p.z));
+    lane *= smoothstep(-25.,-10.,p.y)*(1.-smoothstep(-3.,0.,p.y));
+    silhouette += normalColor*vec3(.28,.46,.61)*lane*(.61+.39*max(n.y,0.));
     // Rim light on the plume and hot spray escaping from the slope.
     if (p.z>46. && p.y> -17.) {
-      vec3 vent = (p-vec3(-6.,-3.6,81.))*vec3(.071,.149,.065);
+      vec3 vent = (p-vec3(-6.,-3.6,uSummitZ-19.))*vec3(.071,.149,.065);
       float radius = dot(vent,vent);
       float smoke = vnoise(p.xz*.25+vec2(.08,-.18)*uWindTime+p.y*.32);
       silhouette += bounce*exp(-radius)*(.18+.53*smoke);
@@ -2022,7 +2031,7 @@ void main() {
   const ORDINARY_MESH_FS = derive(MESH_FS, ["flat in vec4 vVoxel;", "uniform vec4 uVoxel;"], [/\bvVoxel\b/g, "uVoxel"]);
   // The camera's depth pre-pass: the mesh shader's cuts and nothing else, the rest compiled away.
   const DEPTH_MESH_FS = ORDINARY_MESH_FS.slice(0, ORDINARY_MESH_FS.indexOf("void main() {")) + "void main() {\n  if (clipped()) discard;\n}";
-  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uFirelight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uWaterLamps", "uWaterShore", "uChrome", "uPolishedStone", "uCarvedIce", "uFrostSkin", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
+  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uFirelight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uWaterLamps", "uWaterShore", "uSummitZ", "uChrome", "uPolishedStone", "uCarvedIce", "uFrostSkin", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
   const ORDINARY_SHADOW_VS = derive(SHADOW_VS, [RIG_GLSL, ""], ["rigMatrix(mat4(aM0, aM1, aM2, aM3))", "mat4(aM0, aM1, aM2, aM3)"],
     ["layout(location=6) in vec4 aM3;\n\n", "layout(location=6) in vec4 aM3;\n"]);
   const LINE_VS = `#version 300 es
@@ -7112,6 +7121,7 @@ void main() {
         gl.uniform3fv(mp.u.uFog, fogColor);
         gl.uniform2f(mp.u.uFogRange, fogA, fogB);
         gl.uniform1f(mp.u.uFirelight, opts.firelight || 0);
+        if (opts.summitZ) gl.uniform1f(mp.u.uSummitZ, opts.summitZ);
         gl.uniform4f(mp.u.uBlacklight, blacklight ? blacklight[0] : 0, blacklight ? blacklight[1] : 0, blacklight ? blacklight[2] : 0, blacklight ? blacklight[3] : 0);
         // With no matrix running these resolve to the same constants — its readers stay unreachable behind
         // uMatrixParams.x 0 and uMatrixPermanentCave 0 — so only the wave's arrivals move them again.

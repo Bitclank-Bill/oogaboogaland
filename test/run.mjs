@@ -43539,16 +43539,25 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     const whale=o.life.leviathan.body;
     const pass=t=>{o.update(.1,t,false);return whale.visible?whale.position.x:null;};
     const start=pass(0),middle=pass(70),end=pass(141),quiet=pass(899),repeat=pass(900);
+    // The terrace runs the bay alone. Switching to the full ocean at
+    // the same instant must preserve the whale and its entire pose.
+    o.updateBay(963,false);
+    const w=o.crossing.leviathan;
+    const pose=()=>[whale.position.x,whale.position.y,whale.position.z,...whale.quaternion,
+      w.stock.rotation.z,w.tail.rotation.z,...w.fins.map(fin=>fin.rotation.x)];
+    const top=pose(),shown=whale.visible && root.volcanoRoot.children.includes(whale);
+    o.update(.1,963,false);
+    const shared=shown && w.body===whale && whale.visible && pose().every((v,i)=>v===top[i]);
     o.replay(3,1500);o.update(.1,1503,false,{power:1,epoch:1500000,age:3});
     const replay=!whale.visible;
     o.block(900101,1530);o.update(.1,1533,false,{power:1,epoch:1530000,age:3});
     const clear=[[-17.2,-14.4],[5.2,-27.6]].every(([x,y])=>BL.pokerBasement.clear(x,36.5,x,40,y,.4));
-    return {start,middle,end,quiet,repeat,replay,block:!whale.visible,clear,
+    return {start,middle,end,quiet,repeat,shared,replay,block:!whale.visible,clear,
       natural:!root.organ && !o.summon && !document.querySelector("#den-organ,[data-whale]")};
   })()`);
   record("Ember Den: both console sites stay clear and only the shared quarter-hour tide brings the Leviathan",
     tide.start< -100 && tide.middle===-6 && tide.end===null && tide.quiet===null && tide.repeat===tide.start &&
-    tide.replay && tide.block && tide.clear && tide.natural,JSON.stringify(tide));
+    tide.shared && tide.replay && tide.block && tide.clear && tide.natural,JSON.stringify(tide));
   const underside=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,h=d.poker.room.hall,b=d.poker.terrace.root.children.find(n=>n.quantum);
     const {packets,bed,cargo}=b.ceiling,axis=b.quantum.rotor.position;
@@ -58163,8 +58172,8 @@ const raceRigChecks = async () => {
     // Ember Den adds opt-in magma, basalt and gallery firelight to the shared fragment shader.
     // The vault adds the vent, packet atlas and layered frost to the shared fragment.
     // Gallery firelight follows the cut banks on B2 and leaves the inverted pool self-lit.
-    // The south bay reflects the crater and reveals the same submerged basalt and lava channels.
-    "816ba292642996546c5296897c4643a5eff716ade92d5f7e58cd750fb11fedae",
+    // The bay follows the offshore summit and lights the shared Leviathan crossing.
+    "47a4a473fb8e39cd0dc14c0a82b5d2e42fe587ca79e7fdd875cef385e2eb9c90",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
@@ -58173,6 +58182,7 @@ const raceRigChecks = async () => {
   const withoutGallery = fragment
     .replace(/  \/\/ Break the volcanic glow[^\n]*\n  if \(p\.y>38\.[\s\S]*?\n  \}\n/, "")
     .replace(/    \/\/ Let the near flank show through[^\n]*\n    \/\/ Keep the wave highlights[^\n]*\n    if \(vWorld\.z>37\.[\s\S]*?\n    \}\n/, "")
+    .replace("uniform float uSummitZ;\n", "")
     .replace("uniform float uFirelight;\n", "")
     .replace(/\/\/ Follow each channel's banks,[\s\S]*?(?=vec3 matrixGlyphColor\()/, "")
     .replace("  else if (nl > 42.0 && nl < 45.0) col = basaltShade(surfaceBright);\n", "")

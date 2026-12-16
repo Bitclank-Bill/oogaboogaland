@@ -105,10 +105,11 @@
     const crest=a=>.21*Math.sin(7*a)+.14*Math.cos(11*a)+.08*Math.sin(19*a);
     let last;
     for(let j=0;j<=n;j++){
-      // Taper only the upper slope. Below the whale channel the same
-      // profile still meets the six B2 inlets in both mesh densities.
+      // Space the rows farther apart horizontally and closer in depth
+      // towards B2. Both tessellations land exactly on the inlet row.
       const t=j/n,crown=1-smooth(t/.4),w=53+107*t-43*crown;
-      const depth=(t<=.6?-lower*t/.6:-lower+65*(t-.6))-2.35*crown;
+      const q=Math.min(1,t/.6),run=Math.max(0,(q-.2)/.8);
+      const depth=-lower*(q+.6*q*q*(1-q))+65*Math.max(0,t-.6)-2.35*crown;
       const join=smooth((depth-19)/7);
       const fan=smooth((t-.04)/.36),radius=5.7+1.48*Math.min(6,t*46);
       const rimPoint=(a,y,noise)=>{
@@ -123,16 +124,16 @@
         const levee=bed?.12*(1-across*across):(.25+.58*Math.sin(pi*t))*rib+.21*heat;
         const s=x+bend,d=Math.abs(s),flank=smooth((d-4)/17);
         const wrap=1-smooth((d-42)/50);
-        // Stay offshore until the whole Leviathan has room to pass,
-        // including the underside of its fins at the deepest stroke.
-        const slope=smooth((depth-22)/(5.6-1.55*flank))*wrap;
+        // Roll gradually under the whale. The side mouths are farther
+        // inland, so put more of their run below the flukes.
+        const slope=run**(2.6+.9*flank)*wrap;
         const [bx,bz]=edge(Math.sign(s)*Math.min(d,42));
         // The two side bays widen again between the corner and the
         // stream mouths. Take the whole slope around those shoulders
         // before turning in to the sill. Rock and lava share the bend.
         const contact=join*wrap,relief=1-contact*(bed?1:.89);
         const turn=smooth((d-19)/8);
-        const setback=slope*smooth((-lower-depth)/3.8);
+        const setback=slope*(1-run);
         const angle=u*pi*.5;
         const y=-depth-drop*contact+relief*(levee+rough*(rand()-.5)-Math.abs(u)*(.97+3.2*t));
         const lip=-depth+Math.max(-.18,.37*(1-Math.cos(angle))+.53*crest(angle)+(bed?-.16:.14+.21*rib));
@@ -519,7 +520,6 @@
     add(pack(drift));
     const subs=[add(ship),add(ship)];
     const update=(t,age,calm)=>{
-      volcano.update(t);
       for(let i=0;i<steam.length;i++){
         const {plume,y}=steam[i],u=(t*.42+i*.13)%1;
         plume.position.y=y+u*.39;plume.rotation.y=t*.25+i;plume.glow=.81+.17*Math.sin(6.28*u);

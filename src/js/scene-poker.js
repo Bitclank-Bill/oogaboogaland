@@ -4681,6 +4681,7 @@
     // The basin (poker-aquarium.js) is the only water, under the near bridge; it stays on the root, out of the hall's side.
     basement=preparedBasement; preparedBasement=null;
     basement.ceiling.bind(room.hall.channel);
+    renderOpts.summitZ=BL.pokerAquarium.summitZ;
     basement.updateCrater=basement.volcano.bind(basement.volcanoRoot,room.hall.channel);
     for(const {node,side,pickRay} of basement.quantum.pads){
       input.add(node,{kind:"quantumPad",side,priority:2,pickRay:ray=>{
@@ -5615,7 +5616,7 @@
     if(basement.exterior.visible){
       basement.ocean.update(dt,BL.net.serverNow()/1000,calm,sky);
       basement.reef.update(elapsed,calm,basement.ocean.scatter,basement.ocean.life.sharks,vaultView);
-    }else if(terraceScope.root.visible)basement.volcano.update(calm?0:BL.net.serverNow()/1000%86400);
+    }else if(terraceScope.root.visible)basement.ocean.updateBay(BL.net.serverNow()/1000,calm);
     if(inLowerCore){
       suiteVisit.update(avatar.root.position.x,avatar.root.position.y-avatar.baseY,avatar.root.position.z);
     }

@@ -811,11 +811,13 @@
     root.volcanoRoot=S.createNode();
     root.volcano=yield* BL.pokerOceanModels.caldera(addTo(root.volcanoRoot),cx,lite,slice);
     root.exterior=S.createNode();
-    root.ocean=BL.pokerOcean.create();
+    const crossing=BL.pokerOceanLife.buildCrossing(root.volcanoRoot,lite);
+    root.ocean=BL.pokerOcean.create(crossing,root.volcano);
+    yield* BL.buildTasks.pause(slice);
     const waterSteps=function* (){
       const slice={budget:1,until:performance.now()+1,work:0},outside=addTo(root.exterior);
       root.reef=yield* BL.pokerReef.buildSteps(outside,lite,slice,{west,east,rear,front});
-      yield* BL.pokerOcean.buildSteps(outside,root.exterior,lite,slice,root.ocean,outlets,root.volcano);
+      yield* BL.pokerOcean.buildSteps(outside,root.exterior,lite,slice,root.ocean,outlets);
     };
     root.suiteDoors=[];
     const roomSteps=function* (){

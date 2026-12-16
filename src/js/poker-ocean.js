@@ -69,8 +69,14 @@
     }
     g.fogPierce=1;g.castShadow=false;return BL.pokerMarble.staticMesh(g);
   };
-  // Keep receiving the live clock and inflow upstairs, before the ocean has any meshes.
-  const create=()=>{
+  // The bay stays live upstairs while the gallery reef is still unloaded.
+  const create=(crossing,volcano)=>{
+    const updateBay=(now,calm)=>{
+      const t=calm?0:now%86400;
+      crossing.update(t,now%900,calm);
+      volcano.update(t);
+      return t;
+    };
     const current={age:Infinity,height:0,rehearsal:false,fresh:false,inflow:0,visitor:false,scatter:0,
       cues:0,dim:1};
     let when=-Infinity,latest=-1,sample=-Infinity,guest=-Infinity,seen="";
@@ -96,11 +102,11 @@
       current.fresh=now-sample<90;
       current.visitor=now-guest<36;
     };
-    return Object.assign(current,{stats,block,replay,sampleAt});
+    return Object.assign(current,{stats,block,replay,sampleAt,crossing,volcano,updateBay});
   };
-  const buildSteps=function* (add,root,lite,slice,current,outlets,volcano){
-    const models=yield* BL.pokerOceanModels.buildSteps(add,lite,slice,outlets,volcano);
-    const life=yield* BL.pokerOceanLife.buildSteps(add,root,lite,slice);
+  const buildSteps=function* (add,root,lite,slice,current,outlets){
+    const models=yield* BL.pokerOceanModels.buildSteps(add,lite,slice,outlets,current.volcano);
+    const life=yield* BL.pokerOceanLife.buildSteps(add,root,lite,slice,current.crossing);
     const group=school(lite),schools=[];
     for(let j=0;j<25;j++)schools.push(add(group));
     const pools=[],curtains=[];
@@ -135,11 +141,9 @@
     let approach=0,rate=0,distance=0;
     const update=(dt,now,calm,sky)=>{
       current.sampleAt(now);
-      const age=current.age,t=calm?0:now%86400;
-      // Every window sees the same pass, even if a visitor replays a block.
-      const tide=now%900;
+      const age=current.age,t=current.updateBay(now,calm);
       approach+=((current.visitor?1:0)-approach)*Math.min(1,dt*.46);
-      life.update(t,calm?(tide<141?60:200):tide,calm,calm?0:approach);
+      life.update(t,calm,calm?0:approach);
       const whale=life.leviathan.body;
       const shadow=whale.visible && !calm ? Math.max(0,1-Math.abs(whale.position.x+6)/65) : 0;
       models.update(t,age,calm);
