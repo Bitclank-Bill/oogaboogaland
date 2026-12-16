@@ -52,9 +52,9 @@
   const wayfinder = lite => {
     // Hung from the rib crossing the entrance aisle. Both arrows point west in room space.
     const x = 7.35, y = 4.3, z = 18, T = BL.pokerTerrace;
-    const inset = M.box({ w: 6.18, h: 1.60, d: .035, color: "#143c38", offset: { x: 0, y: 0, z: .084 } });
+    const inset = z => M.box({ w: 6.18, h: 1.60, d: .035, color: "#143c38", offset: { x: 0, y: 0, z } });
     const board = S.createNode({ geometry: T.signBacking(M.merge(
-      M.box({ w: 6.3, h: 1.72, d: .15, color: "#bc975a" }), inset, M.turnedY(inset, Math.PI))), position: { x, y, z }, canvasSign: true });
+      M.box({ w: 6.3, h: 1.72, d: .15, color: "#bc975a" }), inset(.084), inset(-.084))), position: { x, y, z }, canvasSign: true });
     const hooks = [-2.55, 2.55].map(dx => M.beam(dx, .86, 0, dx, BL.pokerVault.surfaceAt(x + dx, lite) - y, 0, .035, "#aa864c"));
     S.addChild(board, S.createNode({ geometry: M.merge(...hooks) }));
     for (const side of [1, -1]) {
