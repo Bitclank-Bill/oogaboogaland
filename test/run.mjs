@@ -5195,6 +5195,22 @@ const deferredLoadingChecks = async () => {
     return { BL, shell, scripts, links, base, baseGroup, baseFile, timeout, timers, probes, context };
   };
   const rejected = promise => promise.then(() => false, () => true);
+  // A hunt track uses the same group and retry rules as a script, but delivers MP3 bytes.
+  {
+    const f = fixture(), group = "halloween-track-boss", calls = [];
+    f.BL.deferredScripts[group] = "/audio/boss.mp3";
+    f.context.AbortSignal = AbortSignal;
+    f.context.fetch = async url => {
+      calls.push(url);
+      return calls.length === 1 ? new Response("", { status: 503 }) : new Response(Uint8Array.of(73, 68, 51, 1));
+    };
+    const first = f.BL.deferred.load(group), shared = first === f.BL.deferred.load(group);
+    const missed = await rejected(first) && !f.BL.deferred.present(group) && !f.BL.deferred.stale;
+    await f.BL.deferred.load(group);
+    rows.push({ path: "hunt recording shares a pending request and retries once as binary", ok: shared && missed
+      && f.BL.deferred.load(group) === null && !f.scripts().length && !f.BL.deferred.pending
+      && new Uint8Array(f.BL.ghostMusic.boss)[3] === 1 && calls.join() === "/audio/boss.mp3,/audio/boss.mp3?r=1" });
+  }
   {
     const f = fixture();
     f.context.navigator = { connection: { saveData: true } };
@@ -58031,6 +58047,17 @@ const distributionAudioChecks = async () => {
     record("distribution audio: exact MP3 assets replace embedded text and the final script retains its literal bytes and strict CSP hash",
       descriptor.external && urls.length === 5 && urls.every((url, i) => /^\/audio\/dsb-[a-f0-9]{64}\.mp3$/.test(url) && readFileSync(join(out, url)).equals(Buffer.from(encoded[i], "base64")))
       && staged.includes(`script-src 'sha256-${hash(updated)}'`) && updated.endsWith(script.slice(script.indexOf("const literal"))) && !updated.includes(encoded[0]), "staged recording/CSP mismatch");
+    const track = "js/ghost-boss-audio-data.js", group = "halloween-track-boss";
+    const module = `// ---- ${track} ----\n${readFileSync(join(root, "src", track), "utf8").trim()}`;
+    const player = { window: {} }, music = `\n${module}\n`;
+    runInNewContext(music, player);
+    const fixture = `<meta content="script-src 'sha256-${hash(music)}'"><script>${music}</script>`;
+    const pageWithTrack = externalizeModules(fixture, out, new Map([[group, [track]]]), () => module);
+    const url = JSON.parse(pageWithTrack.match(/deferredScripts = (\{[^}]*\})/)[1])[group];
+    const recording = Buffer.from(player.window.BL.ghostMusic.boss, "base64");
+    record("distribution audio: the hosted hunt track is exactly the portable MP3, under its own content hash",
+      url === `/audio/${group}-${createHash("sha256").update(recording).digest("hex").slice(0, 16)}.mp3`
+      && readFileSync(join(out, url)).equals(recording) && !pageWithTrack.includes(player.window.BL.ghostMusic.boss));
     // The DSB rooms' pictures leave the deferred dsb bundle as same-origin files of the same bytes; the bundle still evaluates.
     const blocks = new Map(PICTURE_MODULES.map(src => [src, `// ---- ${src} ----\n${readFileSync(join(root, "src", src), "utf8").trim()}`]));
     const pictures = [...blocks.values()].flatMap(text => [...text.matchAll(/data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)/g)]);

@@ -26,7 +26,10 @@ runInNewContext(read("js/cave-directory.js"), { window: {}, URL });
 writeCharacters();
 writeEquipmentHats();
 writeWardrobe();
-let html = read("index.html");
+// Drop indentation between tags before inlining. Keep the separating newline,
+// literal text and whitespace-sensitive blocks, including the offline instructions.
+let html = read("index.html").replace(/<(pre|textarea|script|style)\b[^>]*>[\s\S]*?<\/\1>|>\r?\n[ \t]+(?=<)/gi,
+  (part, tag) => tag ? part : ">\n");
 
 // The source links its touch icon beside index.html; the single-file page has no file beside it (opened from disk it
 // asked for a missing apple-touch-icon.png), so it carries the icon's bytes, as it carries its favicons. Site staging
