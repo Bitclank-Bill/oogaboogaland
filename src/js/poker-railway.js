@@ -299,9 +299,9 @@
     for(let i=2;i<v.length;i+=3)v[i]=(v[i]-.12)*.35;
     return M.moved(ins.geometry,cell-ins.width/2,2*cell,.045);
   };
-  const stationSign=(root,x,y,z,yaw,w,h,title,line)=>{
+  const stationSign=(root,x,y,z,yaw,w,h,title,line,depthBias=0)=>{
     const board=add(root,mesh(...stationBlank(w,h)),x,y,z,yaw);board.canvasSign=true;
-    board.depthBias=-.8; // Keep the platform scrollwork behind the lettering on Canvas.
+    board.depthBias=depthBias;
     const parts=[M.moved(carving(title,signCell(title,w,h*(line?.4:.62)),"#ffdfa0"),0,line?h*.161:0,0)];
     if(line){
       const cell=signCell(line,w*.90,h*.225),ink="#efbd72",dot=line.indexOf("•");
@@ -1496,7 +1496,8 @@
     stationSign(root,-.215,3.58,4,-pi/2,4.16,1.02,"STATION  21","SOVEREIGN / FOUNDRY");
 
     yield;
-    stationSign(root,10,4.36,-6.55,0,6.82,1.04,"NOTHING STOPS THIS TRAIN","FISCAL DOMINANCE • INSPIRED BY LYN ALDEN");
+    // Only the overhead platform board needs to clear the scrollwork on Canvas.
+    stationSign(root,10,4.36,-6.55,0,6.82,1.04,"NOTHING STOPS THIS TRAIN","FISCAL DOMINANCE • INSPIRED BY LYN ALDEN",-.8);
     stationSign(root,8,2.99,-4.978,0,3.19,.79,"TICKET OFFICE","SOVEREIGN / PLATFORM 21");
     for(const z of [-3.53,-.47])p.push(box(13.94,.81,z,.112,1.62,.112,copper),
       box(13.94,.1,z,.26,.2,.26,iron),box(13.94,.24,z,.19,.08,.19,gold));
