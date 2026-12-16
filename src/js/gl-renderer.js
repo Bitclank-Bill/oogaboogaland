@@ -7019,12 +7019,13 @@ void main() {
           mp.matrixNone = !matrix;
         }
       }
-      // Depth first, then the opaque pass shades against it with depth writes off: with no write a shader that may
-      // discard keeps the early depth test (written, the driver tests late and shades every hidden fragment). Each
-      // pixel is shaded once. The same vertex shader is invariant, but a driver that compiles the two programs apart
-      // (ANGLE on D3D11) can differ by a few depth steps, and under EQUAL those pixels fail and show black while the
-      // view moves. So the pre-pass sits a hair behind (polygon offset) and the colour pass tests LEQUAL: the nearest
-      // surface still wins, and nothing a step or two apart drops out. Rigs keep their own programs.
+      // Depth first, then the opaque pass shades under EQUAL with depth writes off: the same vertex shader, invariant,
+      // so the depths match, and with no write a shader that may discard keeps the early depth test (written, the
+      // driver tests late and shades every hidden fragment). Each pixel is shaded once. Rigs keep their own programs.
+      // A projected or tiled room's plain program is the exception: its vertex shader (roomVS, and the joined crowd
+      // path) is not the pre-pass's, so its depths can differ by a step or two, and under EQUAL those pixels fail and
+      // show black while the view moves (seen on ANGLE D3D11). For those frames the pre-pass sits a hair behind
+      // (polygon offset) and the colour pass tests LEQUAL: the nearest surface still wins.
       // A scene with many overlapping painted layers can opt in even on
       // tile GPUs. Preserve the debug override and rig exclusions.
       const prepass = depthPrepassEnabled(settings, tileBased, prepassOverride, rigMode, opts.heavyOverdraw);
@@ -7039,14 +7040,19 @@ void main() {
         // Hundreds of small costume meshes cost more to submit twice than
         // they hide. Let them write depth in the colour pass against the room.
         roomDepth = opts.roomDepth === true;
-        prepassOffset = true;
-        gl.enable(gl.POLYGON_OFFSET_FILL);
-        gl.polygonOffset(1, 2);
+        const loose = plainFrame && pg.projectionReady === true;
+        if (loose) {
+          prepassOffset = true;
+          gl.enable(gl.POLYGON_OFFSET_FILL);
+          gl.polygonOffset(1, 2);
+        }
         drawParts("mesh", "depth", true, true);
-        gl.disable(gl.POLYGON_OFFSET_FILL);
-        prepassOffset = false;
+        if (loose) {
+          gl.disable(gl.POLYGON_OFFSET_FILL);
+          prepassOffset = false;
+        }
         gl.colorMask(true, true, true, true);
-        gl.depthFunc(gl.LEQUAL);
+        gl.depthFunc(roomDepth || loose ? gl.LEQUAL : gl.EQUAL);
         gl.depthMask(roomDepth);
         roomDepth = false;
         gl.useProgram(pg.mesh.prog);
