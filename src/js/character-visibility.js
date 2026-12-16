@@ -235,7 +235,7 @@
       if (!list) { list = []; records.set(node, list); }
       const index = instance + 1;
       let entry = list[index];
-      if (!entry) { entry = { node, inverse: null, camera: null, world: mat4.create(), bounds: null, geometry: null, instanceData: null, instanceVersion: -1, frame: -1, viewVersion: -1, minX: -Infinity, minY: -Infinity, maxX: Infinity, maxY: Infinity, minDepth: 0, inFrustum: false, orientation: 1, radius: 0, x: 0, y: 0, z: 0, inverseDirty: true, projectionDirty: true, localMinY: -Infinity }; list[index] = entry; }
+      if (!entry) { entry = { node, inverse: null, camera: null, world: mat4.create(), bounds: null, geometry: null, instanceData: null, instanceVersion: -1, frame: -1, viewVersion: -1, minX: -Infinity, minY: -Infinity, maxX: Infinity, maxY: Infinity, minDepth: 0, maxDepth: Infinity, inFrustum: false, orientation: 1, radius: 0, x: 0, y: 0, z: 0, inverseDirty: true, projectionDirty: true, localMinY: -Infinity }; list[index] = entry; }
       const geometry = node.geometry, w = entry.world;
       const cloudOffset = node.matrixCloud && renderOpts ? Math.min(0, (renderOpts.cutawayCloudY || 0) - world[offset + 13]) * (renderOpts.cutawayCloudMix || 0) : 0;
       let changed = entry.geometry !== geometry || entry.cloudOffset !== cloudOffset;
@@ -293,23 +293,32 @@
       if (!entry.camera) entry.camera = mat4.create();
       mat4.multiply(entry.camera, view, entry.world);
       const m = entry.camera, bounds = entry.bounds;
-      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, minDepth = Infinity;
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, minDepth = Infinity, maxDepth = -Infinity;
+      let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity;
       for (let i = 0; i < 8; i++) {
         const bx = i & 1 ? bounds.max[0] : bounds.min[0], by = i & 2 ? bounds.max[1] : bounds.min[1], bz = i & 4 ? bounds.max[2] : bounds.min[2];
         const depth = -(m[2] * bx + m[6] * by + m[10] * bz + m[14]);
-        minDepth = Math.min(minDepth, depth);
+        minDepth = Math.min(minDepth, depth); maxDepth = Math.max(maxDepth, depth);
+        const x = m[0] * bx + m[4] * by + m[8] * bz + m[12], y = m[1] * bx + m[5] * by + m[9] * bz + m[13];
+        left = Math.min(left, x); right = Math.max(right, x); bottom = Math.min(bottom, y); top = Math.max(top, y);
         if (depth <= near) continue;
         const span = projectionDepth(depth);
-        const px = (m[0] * bx + m[4] * by + m[8] * bz + m[12]) / (span * tanX), py = (m[1] * bx + m[5] * by + m[9] * bz + m[13]) / (span * tanY);
+        const px = x / (span * tanX), py = y / (span * tanY);
         minX = Math.min(minX, px); minY = Math.min(minY, py); maxX = Math.max(maxX, px); maxY = Math.max(maxY, py);
       }
-      // Perspective extrema lie at box corners only when the whole box is
-      // in front of the near plane. Straddlers keep the full exact query.
+      // A near-plane cut adds vertices between corners. Enclose their
+      // projection with the full camera-space extents at the cut depth.
+      if (minDepth <= near) {
+        const span = projectionDepth(near);
+        minX = Math.min(minX, left / (span * tanX)); maxX = Math.max(maxX, right / (span * tanX));
+        minY = Math.min(minY, bottom / (span * tanY)); maxY = Math.max(maxY, top / (span * tanY));
+      }
       // Allow Float32 transform rounding before the exact local ray test.
       const margin = 1e-6 * Math.max(1, Math.abs(minX), Math.abs(minY), Math.abs(maxX), Math.abs(maxY));
-      entry.minX = minDepth > near ? minX - margin : -Infinity; entry.minY = minDepth > near ? minY - margin : -Infinity;
-      entry.maxX = minDepth > near ? maxX + margin : Infinity; entry.maxY = minDepth > near ? maxY + margin : Infinity;
+      entry.minX = minX - margin; entry.minY = minY - margin;
+      entry.maxX = maxX + margin; entry.maxY = maxY + margin;
       entry.minDepth = minDepth - 1e-6 * Math.max(1, Math.abs(minDepth));
+      entry.maxDepth = maxDepth + 1e-6 * Math.max(1, Math.abs(maxDepth));
     };
     // Smoke and phase fields are translucent; their effects do not cover UI. Surface overlays (`surfaceOverlay`: the
     // path's 25k tiles, banner marks, totem paint) lie on a backing that already covers whatever they would. Not every
@@ -566,27 +575,28 @@
       }
       for (const child of node.children) projectHead(child);
     };
-    let actorMinX = Infinity, actorMinY = Infinity, actorMaxX = -Infinity, actorMaxY = -Infinity;
+    let actorMinX = Infinity, actorMinY = Infinity, actorMaxX = -Infinity, actorMaxY = -Infinity, actorBack = -Infinity;
     const boundActor = (node) => {
       if (!node.visible || node.cameraHidden) return;
       const entry = records.get(node)?.[0];
       if (entry && entry.frame === frame) {
         projectEntry(entry);
+        actorBack = Math.max(actorBack, entry.maxDepth);
         actorMinX = Math.min(actorMinX, entry.minX); actorMinY = Math.min(actorMinY, entry.minY);
         actorMaxX = Math.max(actorMaxX, entry.maxX); actorMaxY = Math.max(actorMaxY, entry.maxY);
       }
       for (const child of node.children) boundActor(child);
     };
     const selectCandidates = (owner) => {
-      actorMinX = actorMinY = Infinity; actorMaxX = actorMaxY = -Infinity;
+      actorMinX = actorMinY = Infinity; actorMaxX = actorMaxY = actorBack = -Infinity;
       boundActor(owner);
       const previous = candidateCount; candidateCount = 0;
       // One conservative character bound excludes unrelated scenery before
       // thousands of exact witness rays, preserving the active entry order.
       for (const entry of active) {
-        if (entry.maxX < actorMinX || entry.minX > actorMaxX || entry.maxY < actorMinY || entry.minY > actorMaxY || belongs(entry.node, owner)) continue;
+        if (entry.minDepth > actorBack || entry.maxX < actorMinX || entry.minX > actorMaxX || entry.maxY < actorMinY || entry.minY > actorMaxY || belongs(entry.node, owner)) continue;
         projectEntry(entry);
-        if (entry.maxX >= actorMinX && entry.minX <= actorMaxX && entry.maxY >= actorMinY && entry.minY <= actorMaxY) candidates[candidateCount++] = entry;
+        if (entry.minDepth <= actorBack && entry.maxDepth >= near && entry.maxX >= actorMinX && entry.minX <= actorMaxX && entry.maxY >= actorMinY && entry.minY <= actorMaxY) candidates[candidateCount++] = entry;
       }
       for (let i = candidateCount; i < previous; i++) candidates[i] = null;
     };
