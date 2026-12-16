@@ -15,6 +15,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import v8 from "node:v8";
 import { createHash, webcrypto } from "node:crypto";
 import { externalizeAudio } from "../scripts/distribution-audio.mjs";
+import { bakeKeepGeometry, writeKeepGeometry } from "../scripts/distribution-keep.mjs";
 import { PICTURE_MODULES, externalizeModules, externalizePage, externalizePictures } from "../scripts/distribution-modules.mjs";
 import { minifyCss, minifyJs, pack } from "../scripts/distribution-minify.mjs";
 import { launch as launchChrome, acquire as acquireChrome, dispose, driverError } from "./browser.mjs";
@@ -4256,6 +4257,25 @@ const POOLED = process.env.POOL === "1";
 let realTimeTask = false;
 const retried = [];
 const SESSION_MS = 120000;
+// Long, synchronous debug advances consume no intermediate images. As in the shoreline checks, run every
+// director tick and draw the first and last frames and once per simulated second. Real frames and scene
+// transitions still render normally, including the uploads the return checks count.
+const sampleAdvance = () => {
+  const B = window.__ooga, R = B.renderer, advance = B.advance;
+  B.advance = (seconds, dt = 1 / 60) => {
+    const last = Math.round(seconds / dt), every = Math.max(1, Math.round(1 / dt));
+    if (last < 3 || B.transitioning) return advance(seconds, dt);
+    const render = R.render;
+    let tick = 0;
+    R.render = function (...args) {
+      tick++;
+      if (tick !== 1 && tick !== last && tick % every && !B.transitioning) return false;
+      return render.apply(this, args);
+    };
+    try { return advance(seconds, dt); }
+    finally { R.render = render; }
+  };
+};
 const failure = (err) => String(err.message || err).slice(0, 1600);
 // Blocks sharing a page run one after another in one Chrome, each with its own name, error and console check.
 // Records are held until the session ends, so a session that could not run can be dropped and rerun.
@@ -4370,6 +4390,7 @@ const session = (url, steps, opts, final) => output.run({ lines: [], results: []
       await b.open(url);
       await b.focus(true);
       await untilReady(b, opts.readyMs);
+      if (opts.sampleAdvance) await b.evaluate(`(${sampleAdvance})()`);
     }
     ready = Date.now();
     for (const [i, [name, fn, open]] of steps.entries()) {
@@ -4682,14 +4703,16 @@ const scene = (id, { query = "", steps, perf = false, opts = {}, label = "", url
   for (const s of steps) if (!WHY.test(s.why || "")) throw new Error(`${id}: step "${s.name}" must say why it exists: "regression: …", "playthrough: …", "rule: …" or "contract: …"`);
   const chosen = !ONLY || (label && onlyMatches(label)) ? steps : steps.filter(s => onlyMatches(s.name));
   if (!chosen.length) return;
-  tasks.push({ name: perf ? `${id} perf` : opts.mobile ? `${id} phone` : label ? `${id} ${label}` : id, scene: id, perf, exclusive, run: async () => {
+  const hosted = opts.hosted && !testOrigin;
+  tasks.push({ name: perf ? `${id} perf` : opts.mobile ? `${id} phone` : label ? `${id} ${label}` : id, scene: id, perf, exclusive, hosted, run: async (files) => {
     const t0 = Date.now();
-    const media = httpMedia && !testOrigin ? await mediaSourceServer() : null;
+    const site = hosted ? await hostedSite(files) : httpMedia && !testOrigin ? await mediaSourceServer() : null;
     try {
       // Rally is retired from visitor entry, but its existing checks still exercise the preserved game.
       const address = (url || sceneUrl(id, query)) + (id === "race" ? "&wip=race" : "");
-      await fold(media ? `${media.origin}/src/index.html${new URL(address).search}` : address, chosen.map((s) => [s.name, s.run, s.open]), opts);
-    } finally { if (media) await media.close(); }
+      const page = site ? site.origin + (hosted ? "/" : "/src/index.html") + new URL(address).search : address;
+      await fold(page, chosen.map((s) => [s.name, s.run, s.open]), opts);
+    } finally { if (site) await site.close(); }
     const took = (Date.now() - t0) / 1000;
     if (took > SCENE_BUDGET_S) console.log(`SLOW ${id} took ${took.toFixed(1)} s against a ${SCENE_BUDGET_S} s budget`);
   } });
@@ -23225,7 +23248,7 @@ const hubHostedDen = { name: "hub hosted den", label: "den", refuse: "/js/hq-den
 // file, served here behind a switch (`refused`, path prefixes) that answers 503, as a deploy mid-flight can, and the page's
 // own script, jumbotron snapshot and stylesheet follow (`--page-assets`). The source and portable pages keep every group
 // inline, so only this page can show what a scene reads before its code arrives.
-const buildHostedPage = (out) => {
+const buildHostedPage = (out, keepGeometry) => {
   const html = readFileSync(join(root, "oogaboogaland.html"), "utf8");
   const deferred = new Map();
   for (const [, src, group] of readFileSync(join(root, "src/index.html"), "utf8").matchAll(/<script src="([^"]+)" data-defer="([a-z-]+)"><\/script>/g)) deferred.set(group, [...(deferred.get(group) || []), src]);
@@ -23233,7 +23256,7 @@ const buildHostedPage = (out) => {
   // A hosted-only group (the lounge's recordings) is not in the page at all: its bundle comes from the source, as
   // scripts/site.mjs builds it.
   const block = (src) => { const start = html.indexOf(`// ---- ${src} ----\n`); return start < 0 ? `// ---- ${src} ----\n${readFileSync(join(root, "src", src), "utf8").trim()}` : html.slice(start, html.indexOf("\n\n// ---- ", start + 1)); };
-  return externalizePage(externalizeModules(html, out, deferred, block), out, block, ["js/jumbotron-data.js"]);
+  return externalizePage(externalizeModules(html, out, deferred, block, null, undefined, [], null, keepGeometry), out, block, ["js/jumbotron-data.js"]);
 };
 // Share only the read-only build. Each test owns its origin, failures and request history.
 const hostedSite = async ({ page, out }) => {
@@ -38725,9 +38748,11 @@ const studioPlaces = { name: "studio places", why: "playthrough: the studio is w
 scene("studio", { query: `character=${STUDIO_OOGA}`, steps: [studioPlaces, trip("studio")] });
 // Valhodl (scene-keep.js, scene-keep-halls.js), a `wip` land behind ₿IFRÖST's west window.
 const KEEP_OOGA = "portlandhodl";
-// Waits in the page until the director has landed on `id`.
-const keepGo = (b, id, place = null) => b.evaluate(`(async () => { const B = window.__ooga, t0 = performance.now(); B.go("${id}"${place ? `, "${place}"` : ""});
-  while ((B.transitioning || B.scene !== "${id}") && performance.now() - t0 < 60000) await new Promise((r) => setTimeout(r, 50));
+// Use the director's instant crossing for fixture placement. Boarding, rowing and both return trips keep their fades.
+const keepGo = (b, id, place = null) => b.evaluate(`(async () => { const B = window.__ooga, t0 = performance.now();
+  if (!B.go("${id}", ${JSON.stringify(place)}, true)) throw new Error("Keep placement refused: ${id}");
+  while (B.transitioning && performance.now() - t0 < 60000) await new Promise(requestAnimationFrame);
+  if (B.transitioning || B.scene !== "${id}") throw new Error("Keep placement failed: ${id}");
   B.advance(0.3, 1 / 60); return B.scene; })()`);
 const keepWalking = { name: "keep walking", why: "rule: W A S D walk the visitor's Ooga its way on screen in Valhodl's yard and inside its keep, from two camera angles", run: async (b) => {
   const yard = await walkKeys(b, KEEP_OOGA, 0, -48, [0, 2.2], 0.5);
@@ -38763,10 +38788,18 @@ const keepLink = { name: "keep link", why: "regression: walking into the keep cl
     G.open = (kind, venue, hooks) => kind !== "keep" ? log.real.open(kind, venue, hooks) : (log.opened++, { state: "live", send: (m) => { if (m.t === "here") log.here++; return true; }, close: () => { log.closed++; } }); })()`);
   try {
     await keepGo(b, "keephalls");
-    const inside = await b.evaluate(`(() => { const log = window.__keepLink, at = { opened: log.opened }; window.__ooga.advance(241, 1 / 10); at.here = log.here; at.closed = log.closed; return at; })()`);
+    // Advance the real link clock to just before its deadline. Only a tick from the halls at the
+    // end of the interval can send the heartbeat, so an absent halls update still fails.
+    const inside = await b.evaluate(`(() => {
+      const log = window.__keepLink, at = { opened: log.opened };
+      BL.keepLink.here(236);
+      if (log.here) throw new Error("Keep heartbeat arrived before the final five seconds");
+      window.__ooga.advance(5, 1 / 10);
+      at.here = log.here; at.closed = log.closed; return at;
+    })()`);
     await keepGo(b, "keep");
     const back = await b.evaluate(`({ opened: window.__keepLink.opened, closed: window.__keepLink.closed })`);
-    await keepGo(b, "hub");
+    await keepGo(b, "bifrost");
     const gone = await b.evaluate(`({ closed: window.__keepLink.closed })`);
     await keepGo(b, "keep");
     record("keep link: one link to the land's object across the yard and the halls, a `here` sent inside the keep within four minutes, and closed only once Valhodl is left",
@@ -38802,14 +38835,14 @@ const keepFud = { name: "keep fud island", why: "rule: FUD Island is entered onl
   // Boarding: back out of the mouth, sat in the boat she came in looking out to sea.
   const out = await b.evaluate(`(async () => { const B = window.__ooga, t0 = performance.now();
     BL.scenes.keephalls.debug.fud.act();
-    while ((B.transitioning || B.scene !== "keep") && performance.now() - t0 < 60000) { if (!B.transitioning && B.scene === "keephalls") B.advance(0.2, 1 / 30); await new Promise((r) => setTimeout(r, 50)); }
+    while ((B.transitioning || B.scene !== "keep") && performance.now() - t0 < 60000) { if (!B.transitioning && B.scene === "keephalls") B.advance(0.2, 1 / 30); await new Promise(requestAnimationFrame); }
     B.advance(0.5, 1 / 60);
     const k = BL.scenes.keep.debug.crew.player, p = k.root.position, F = BL.keepLayout.FUD;
     return { scene: B.scene, seat: !!k.camp.seat && k.camp.seat.kind, ahead: +(p.z - F.face).toFixed(1), across: +(p.x - F.x).toFixed(1), yaw: +k.root.rotation.y.toFixed(2) }; })()`);
   // Astern into the mouth: the stern passes the dark and the visitor is inside again.
   await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "s", code: "KeyS" });
   const back = await b.evaluate(`(async () => { const B = window.__ooga, t0 = performance.now();
-    while ((B.transitioning || B.scene !== "keephalls") && performance.now() - t0 < 60000) { if (!B.transitioning && B.scene === "keep") B.advance(0.5, 1 / 30); await new Promise((r) => setTimeout(r, 30)); }
+    while ((B.transitioning || B.scene !== "keephalls") && performance.now() - t0 < 60000) { if (!B.transitioning && B.scene === "keep") B.advance(0.5, 1 / 30); await new Promise(requestAnimationFrame); }
     B.advance(0.3, 1 / 60);
     const H = BL.scenes.keephalls.debug; return { scene: B.scene, lobby: !!(H && H.halls.here && H.halls.here.fud && H.halls.here.fud.lobby) }; })()`);
   await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "s", code: "KeyS" });
@@ -38828,7 +38861,8 @@ const keepFudLobby = { name: "keep fud lobby", why: "rule: until FUD Island's st
   record("keep fud lobby: the stages closed, the lobby's marker is gone, standing where it was offers nothing and starts no run, COMING SOON is painted on the floor there and every FUD saying is painted on the walls",
     r.open === false && r.marker === false && r.prompt === "" && r.took === false && !r.run && r.soon && r.sayings === r.all, JSON.stringify(r));
 } };
-scene("keep", { query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepFud, keepFudLobby, keepLink, keepPieces, trip("keep")] });
+// Leave through Valhodl's actual exit (scene-keep.js leaveKeep) on the link check and both round trips.
+scene("keep", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepFud, keepFudLobby, keepLink, keepPieces, trip("keep", null, "bifrost")] });
 // The halls step out to the yard, their own neighbour, so the kept island's own changes stay out of the reading.
 // A FUD Island run by a party of one, which the page holds itself where there is no backend (keep-fud-run.js `solo`,
 // the server's own rules): its enemies are brought down through the run's own blows (`sweep`).
@@ -38884,7 +38918,7 @@ const keepFudRun = { name: "keephalls fud run", why: "playthrough: a party of on
     r.prompt === "READY" && r.ready === "UNREADY" && r.started && r.stage1.here && r.stage1.cam === "third" && r.stage1.view !== "birds-eye" && !r.stage1.jet && r.stage1.zone === "byzantine-keep.hfud0s0" && r.played1 && r.circle1 && r.shut1 && r.open1 && r.fenceDown && r.on
     && r.stage2.cam === "topdown" && r.stage2.view === "birds-eye" && !r.stage2.jet && r.stage2.zone === "byzantine-keep.hfud0s1" && r.played2 && r.obits[0] === 5 && r.open2 && r.ended && r.still && r.walked && r.done && r.after.lobby && r.after.dock && r.after.cam === null && r.after.view && r.after.jet && r.after.xp > 0 && r.after.xp <= r.after.pays, JSON.stringify(r));
 } };
-scene("keephalls", { query: `wip=keep&character=${KEEP_OOGA}&fudopen=1`, steps: [keepFudRun, trip("keephalls", null, "keep")] });
+scene("keephalls", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&fudopen=1`, steps: [keepFudRun, trip("keephalls", null, "keep")] });
 const modelledCarryPoses = { name: "modelled Heimdall and axe poses", why: "regression: Heimdall's props followed the old straight arms and planting an axe lifted the whole arm before bending its elbow", run: async b => {
   const result = await b.evaluate(`(() => {
     const S = BL.scene, M = BL.models, C = BL.crew, stage = S.createNode(), rows = [], shots = [];
@@ -45219,7 +45253,7 @@ scene("hub", { label: "guide", query: "ooga=portlandhodl:clank:lab,obl,lf&charac
 scene("hub", { label: "shared guide phone", opts: { w: 390, h: 844, mobile: true }, query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&jetpack=1", steps: [hubSharedGuide] });
 // Native pointer-lock assertions need sole focus; another browser lane can
 // steal capture and spend this long scenario's deadline waiting for it back.
-scene("hub", { label: "camera modes", exclusive: true, query: "solo=1&character=portlandhodl&weapon=1&mode=shoulder&combat=1", steps: [hubCameraModes] });
+scene("hub", { label: "camera modes", exclusive: true, opts: { sampleAdvance: true }, query: "solo=1&character=portlandhodl&weapon=1&mode=shoulder&combat=1", steps: [hubCameraModes] });
 const hubPlayersAim = { name: "players camera targeting", why: "regression: the Players crosshair aimed through the orbit avatar, hiding its target behind the head; shoulder and first person must still centre it", run: async (b) => {
   const rows = await b.evaluate(`(() => {
     const B = __ooga, P = B.pilot, a = P.player || B.cavemen.get("portlandhodl"), rows = [];
@@ -57745,6 +57779,25 @@ const worldMapChecks = async () => {
   }
 };
 
+const sampleAdvanceChecks = () => {
+  let ticks = 0, interrupt = false;
+  const draws = [], render = () => draws.push(ticks), renderer = { render };
+  const B = { renderer, advance: (seconds, dt) => {
+    if (interrupt) throw new Error("interrupted");
+    for (let i = Math.round(seconds / dt); i > 0; i--) { ticks++; renderer.render(); }
+  } };
+  runInNewContext(`(${sampleAdvance})()`, { window: { __ooga: B } });
+  B.advance(1.25);
+  B.advance(1.3, 0.1);
+  B.transitioning = true; B.advance(0.4, 0.1); B.transitioning = false;
+  let interrupted = false;
+  interrupt = true;
+  try { B.advance(1); } catch { interrupted = true; }
+  renderer.render();
+  record("Browser advances: every simulation tick runs, including draws at both ends, throughout transitions and after an interruption",
+    ticks === 92 && draws.join() === "1,60,75,76,85,88,89,90,91,92,92" && interrupted && renderer.render === render, JSON.stringify(draws));
+};
+
 // The keep snapshot must reproduce every vertex, face winding and material, including
 // jumps beyond a signed byte in either direction. An older or broken bake must fail closed.
 const keepSnapshotChecks = () => {
@@ -63215,6 +63268,7 @@ record("character visibility source bakes: ownership wrappers share exact immuta
   const separateBodies = await separateBodyRegistryProof();
   record("visibility separate bodies (#501): a driven Ooga or gorilla body is a registry character from before the registry exists, reads in sight in the open and covered behind a blocker, keeps both head states through refreshes with its sightHidden effects left out, and is forgotten before it is detached with nothing left take after take",
     Object.values(separateBodies).every(Boolean), JSON.stringify(separateBodies));
+  sampleAdvanceChecks();
   keepSnapshotChecks();
   await distributionAudioChecks();
   distributionMinifyChecks();
@@ -66786,30 +66840,31 @@ const runTasks = async () => {
   const queue = picked.filter((t) => !t.perf && !t.exclusive).sort((a, b) => (times[b.key] ?? 1e9) - (times[a.key] ?? 1e9));
   const laneStart = Date.now(), unit = unitBeside();
   // Building in a lane blocks every local server, including /api/me with its six-second deadline.
-  const out = queue.some(t => t.hosted) ? mkdtempSync(join(tmpdir(), "ooga-hosted-")) : null;
+  const out = picked.some(t => t.hosted) ? mkdtempSync(join(tmpdir(), "ooga-hosted-")) : null;
   try {
-    const files = out && { out, page: buildHostedPage(out) };
+    const keep = out && picked.some(t => t.hosted && (t.scene === "keep" || t.scene === "keephalls"));
+    const files = out && { out, page: buildHostedPage(out, keep ? writeKeepGeometry(await bakeKeepGeometry(root), out) : null) };
     const lane = async () => {
       while (queue.length) { const t = queue.shift(), t0 = Date.now(); await t.run(files); times[t.key] = +((Date.now() - t0) / 1000).toFixed(1); }
     };
     await Promise.all(Array.from({ length: LANES }, lane));
+    phases.lanes = Date.now() - laneStart;
+    if (unit) await unit;
+    mkdirSync(dirname(TIMES), { recursive: true });
+    writeFileSync(TIMES, JSON.stringify(times, null, 1) + "\n");
+    // Pool resets and killed children can still own GPU resources after their last check.
+    // Drain them before the exclusive sessions, including when POOL=1 was requested.
+    await dispose();
+    // A session marked `exclusive` runs here alone, observing its own frame delivery rather than other Chrome renderers
+    // or heap snapshots. Three are marked: "camera modes" (native pointer-lock needs sole focus) and the Genesis Museum's
+    // "genesis shows" and "genesis show places" (until #1091 lands). Mark one only when it fails in the lanes and passes
+    // alone, and say why beside it.
+    const alone = Date.now();
+    for (const t of picked.filter((t) => !t.perf && t.exclusive)) { const t0 = Date.now(); await t.run(files); times[t.key] = +((Date.now() - t0) / 1000).toFixed(1); }
+    writeFileSync(TIMES, JSON.stringify(times, null, 1) + "\n");
+    await dispose();
+    phases.exclusive = Date.now() - alone;
   } finally { if (out) rmSync(out, { recursive: true, force: true }); }
-  phases.lanes = Date.now() - laneStart;
-  if (unit) await unit;
-  mkdirSync(dirname(TIMES), { recursive: true });
-  writeFileSync(TIMES, JSON.stringify(times, null, 1) + "\n");
-  // Pool resets and killed children can still own GPU resources after their last check.
-  // Drain them before the exclusive sessions, including when POOL=1 was requested.
-  await dispose();
-  // A session marked `exclusive` runs here alone, observing its own frame delivery rather than other Chrome renderers
-  // or heap snapshots. Three are marked: "camera modes" (native pointer-lock needs sole focus) and the Genesis Museum's
-  // "genesis shows" and "genesis show places" (until #1091 lands). Mark one only when it fails in the lanes and passes
-  // alone, and say why beside it.
-  const alone = Date.now();
-  for (const t of picked.filter((t) => !t.perf && t.exclusive)) { const t0 = Date.now(); await t.run(); times[t.key] = +((Date.now() - t0) / 1000).toFixed(1); }
-  writeFileSync(TIMES, JSON.stringify(times, null, 1) + "\n");
-  await dispose();
-  phases.exclusive = Date.now() - alone;
 };
 // Wall time of each phase of the run, printed with the total so a slow run says where its time went.
 const phases = {};
