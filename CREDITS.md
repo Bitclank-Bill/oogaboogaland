@@ -17,9 +17,8 @@ The approved table sounds (`src/js/poker-foley-data.js`) use recordings publishe
 - thatkellytrna recorded the [attention knocks](https://freesound.org/people/thatkellytrna/sounds/425780/).
 - blukotek, [ticking of the clock 01.wav](https://freesound.org/people/blukotek/sounds/412751/): low-time and time-bank ticks.
 - tonmayster, [desk bell center.mp3](https://freesound.org/people/tonmayster/sounds/685111/): expiration bell.
-- Breviceps, [Busy Room Ambience / People talking in background #2](https://freesound.org/people/Breviceps/sounds/465699/): distant crowd texture.
 
-Freesound inputs are the publicly available HQ MP3 previews. Edits include trims, filtering, level matching, fades, panning, sequencing and ambience layering. The approved mixes are encoded as 160 kbps stereo MP3. See the [poker sound mapping](docs/poker-sounds.md) for the selected takes.
+Freesound inputs are the publicly available HQ MP3 previews. Edits include trims, filtering, level matching, fades, panning and sequencing. The approved mixes are encoded as 160 kbps stereo MP3. See the [poker sound mapping](docs/poker-sounds.md) for the selected takes.
 
 ## Music
 

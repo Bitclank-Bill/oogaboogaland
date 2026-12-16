@@ -6,8 +6,7 @@
 // the hall but a stage cabinet (`carnival-scene`, on that base); Ooga Raid, behind the hall's back door (`raid-scene`,
 // on the same base, whose chip its music plays on); Block Frenzy's scene, trivia and sound (its rules,
 // models and live game load once for the arcade hall or Block Frenzy, whichever opens first); the poker room (all but its
-// one preset, poker-themes.js, which tints the island's ₿IFRÖST window), loaded by the room and ₿IFRÖST, and each track of its lounge playlist, a group
-// of its own fetched only as it comes up; and Ooga Drop's diver and sound (not its
+// one preset, poker-themes.js, which tints the island's ₿IFRÖST window), loaded by the room and ₿IFRÖST; and Ooga Drop's diver and sound (not its
 // models, whose canopy Ooga Orbit's capsule lands under). Rally's tracks, racers, items, HUD and sound, Mine's HUD, sound
 // and crew, and Orbit's models, HUD and sound load as bases before their scene implementations; their shared model,
 // flight and save modules stay inline. `npm run site` moves each group's modules out of the page into
