@@ -4359,18 +4359,20 @@
     // A passive NPC Clanker is never a step: players and Oogas pass through it.
     return !entry.nonInteractive && entry.active && entry.root.position.y <= y + STEP_MAX + 1e-7;
   };
-  const syncClankerMeshes = () => {
-    if (!clankerMeshes || !clankers) return;
+  const hasInteractiveClanker = () => {
+    if (typeof clankers === "undefined" || !clankers) return true;
+    if (clankers.player && !clankers.player.nonInteractive) return true;
     for (let i = 0; i < clankers.list.length; i++) {
       const entry = clankers.list[i];
-      const want = !entry.nonInteractive && entry.active && entry.root.visible;
-      if (want && !entry._inClankerMeshes) { clankerMeshes.add(entry.root); entry._inClankerMeshes = true; }
-      else if (!want && entry._inClankerMeshes) { clankerMeshes.remove(entry.root); entry._inClankerMeshes = false; }
+      if (!entry.nonInteractive && entry.active && entry.root.visible) return true;
     }
-    if (clankerMeshes.stats.nodes > 0) clankerMeshes.sync();
+    return false;
+  };
+  const syncClankerMeshes = () => {
+    if (clankerMeshes && clankers && hasInteractiveClanker()) clankerMeshes.sync();
   };
   const characterClankerSupportAt = (x, z, y, rise, actor) => {
-    if (!clankerMeshes || clankerMeshes.stats?.nodes === 0 || actor?.nonInteractive) return -Infinity;
+    if (!clankerMeshes || actor?.nonInteractive || !hasInteractiveClanker()) return -Infinity;
     // Grounded Oogas walk over the live mesh without a body/side barrier.
     // Airborne Oogas still land only on surfaces below their world feet.
     const step = actor && actor.hop === 0 && actor.hopV <= 0 && !actor.ladder?.plane
@@ -11550,7 +11552,7 @@
     visit(entry.root);
     // The drawn body's later rigs (its glyph form, made the first time it shows) are targets and parts too.
     if (body) body.onRig = (rig) => visit(rig);
-    entry._inClankerMeshes = false;
+    clankerMeshes.add(entry.root);
   };
   const CLANKER_TALL_OBSTACLE = {
     node: null, minAlong: 0, maxAlong: 0, minAcross: 0, maxAcross: 0,
