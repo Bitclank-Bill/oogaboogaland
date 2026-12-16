@@ -43939,7 +43939,20 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     D.pilot.navigate({position:{x:outline.westTurn+1.35,y:rail.topY,z:rear},yaw:0,pitch:.12,dist:3});
     const leftRail=walk("w",()=>p.z<z0-.25,2) && player.hop>0 && y()<rail.topY;
     const splash=leftRail && until(()=>D.poker.salon===-1 && player.hop===0 && Math.abs(p.x-BL.pokerFountain.X)<.1,4);
-    return {climbed,crossed,landed,traversed,landedOnDeck,furnished,bearFooting,bearIce,aisles,bridge,fixed,music,couches,seam,sills,unstuck,followsRail,lanterns,blocked,perched,corner,along,dismounted,leftRail,splash};
+    // Release movement on the first falling frame. The last step
+    // should still carry the Ooga away from the wall onto dry ground.
+    const carryOff=[[0,"d"],[-30,"d"],[-30,"a"],[29,"d"]].every(([z,key])=>{
+      D.pilot.navigate({position:{x:G.SIDE_X+.1,y:V.FOOT,z:0},yaw:0,pitch:.12,dist:3});
+      __ooga.advance(.1,1/30);
+      const side=key==="a"?-1:1,x=side<0?-G.SIDE_X-BL.pokerFloor.WEST_EXTENSION-.1:G.SIDE_X+.1;
+      D.pilot.navigate({position:{x,y:V.FOOT,z},yaw:0,pitch:.12,dist:3});
+      if(!walk(key,()=>player.hop>0,1) || player.hopV>0)return false;
+      const edge=p.x;
+      __ooga.advance(.4,1/30);
+      return (p.x-edge)*side>.5 && y()<V.FOOT && player.hop>0 &&
+        until(()=>player.hop===0,2) && Math.abs(y())<.1 && (p.x-edge)*side>.5 && Math.abs(p.z-z)<.1;
+    });
+    return {climbed,crossed,landed,traversed,landedOnDeck,carryOff,furnished,bearFooting,bearIce,aisles,bridge,fixed,music,couches,seam,sills,unstuck,followsRail,lanterns,blocked,perched,corner,along,dismounted,leftRail,splash};
   })()`);
   record("poker rooftop: walk off the main roof onto the ice deck, traverse its rail and fall into the water; 50 gaming seats, 13 couch cushions and three clear deck aisles",
     Object.values(rooftop).every(Boolean),JSON.stringify(rooftop));

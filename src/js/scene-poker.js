@@ -993,7 +993,7 @@
           return y>c.y+2 || R.clear(salons.solids[2],c,ax,az,bx,bz,r,false,y-c.y);
         }
         // The outside of the glass cannot be entered from below the cornice.
-        if(!inWalls(bx,bz) && !BL.pokerTerrace.contains(bx,bz) && overSill(bx,bz,r))
+        if(!inWalls(bx,bz) && overSill(bx,bz,r))
           return y>=V.FOOT-.24;
         if(BL.pokerGalleryLifts.onLanding(bx,bz))return true;
         if(overWater(bx,bz))return true;
@@ -1380,7 +1380,6 @@
     if(r.onDeck(x,z))return Math.max(r.ROOMS[2].y,salons.high.bear.surfaceAt(x,z,feet),BL.highRollers.furnitureTop(x,z,feet));
     if(r.onBridge(x,z))return r.ROOMS[2].y;
     if(r.inShaft(x,z))return salons.car.position.y;
-    if(BL.pokerTerrace.contains(x,z))return 0;
     if(!inWalls(x,z) && overSill(x,z,radius)){
       // At the north joint the cap meets the ice rail. A walker can
       // retrace the step from either side without dropping behind it.
@@ -1389,6 +1388,7 @@
         return rail.topY;
       return BL.pokerVault.FOOT;
     }
+    if(BL.pokerTerrace.contains(x,z))return 0;
     if(BL.pokerGalleryLifts.onLanding(x,z))return landingHeight(x,z,feet);
     if(overWater(x,z))return BL.pokerFloor.TOP;
     if(nearGround(x,z)){const h=walkGround(x,z);return h>-Infinity?h:BL.pokerFloor.TOP;}
@@ -5250,6 +5250,14 @@
     people.update(dt, elapsed);
     galleryLifts.update(dt,liftNow,calm);
     const landed=startedInAir && !avatar.hop;
+    // The roof disables automatic jumps. Carry the last walking step
+    // across the edge using the crew's normal air drag, without lifting.
+    if(roofLevel() && !startedInAir && avatar.hop>BL.pilot.WALK.step && avatar.hopV<=0 &&
+      overSill(oldX,oldZ,avatar.bodyRadius) && !overSill(feet.x,feet.z,avatar.bodyRadius)){
+      const dx=feet.x-oldX,dz=feet.z-oldZ;
+      const scale=BL.pilot.WALK.ledgeSpeed/Math.max(Math.hypot(dx,dz),BL.pilot.WALK.speed*dt);
+      avatar.leap.vx=dx*scale;avatar.leap.vz=dz*scale;
+    }
     startedInAir=false;
     if(tubeRise>0)tubeHold(0);
     const pos=avatar.root.position, C=BL.pokerCrossing;
@@ -5272,7 +5280,10 @@
       // A jetpacker who took off from a walkway outside the glass takes the rooftop's rules once out over its rails or up at
       // the roof's height, so the vault is solid under it and the water splashes it home.
       const flownOut=salon<0 && !!avatar.jet && !inWalls(p.x,p.z) && (overWater(p.x,p.z) || nearGround(p.x,p.z));
-      const upper=!apron && (BL.pokerSalons.onDeck(p.x,p.z) || p.x<BL.pokerTerrace.inner || overWater(p.x,p.z) || nearGround(p.x,p.z)) && (feet>=BL.pokerVault.FOOT-.24 || roofLevel() && (overWater(p.x,p.z) ||
+      // The landings begin under the cornice. Stay on the roof until
+      // the body clears the sill and the crew starts the fall.
+      const onCornice=roofLevel() && feet>=BL.pokerVault.FOOT-.24 && overSill(p.x,p.z,avatar.bodyRadius);
+      const upper=onCornice || !apron && (BL.pokerSalons.onDeck(p.x,p.z) || p.x<BL.pokerTerrace.inner || overWater(p.x,p.z) || nearGround(p.x,p.z)) && (feet>=BL.pokerVault.FOOT-.24 || roofLevel() && (overWater(p.x,p.z) ||
         nearGround(p.x,p.z) && (feet>railTop(p.x,p.z) || walkGround(p.x,p.z)===-Infinity)) ||
         flownOut && feet>railTop(p.x,p.z) && walkGround(p.x,p.z)===-Infinity) && (roofLevel() || tookOffOutside || flownOut);
       if(upper!==roofLevel()){
