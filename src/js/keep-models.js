@@ -1281,11 +1281,9 @@
       g.fillRect(x - r * 0.6, y, r * 1.2, len);
       g.beginPath(); g.arc(x, y + len, r, 0, Math.PI * 2); g.fill();
     }
-    const image = new Image();
-    image.src = canvas.toDataURL("image/png");
     const W = w / h, x0 = -W / 2;
     const geo = { verts: [x0, -0.5, 0, x0 + W, -0.5, 0, x0 + W, 0.5, 0, x0, 0.5, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false, width: W };
-    geo.imageSurface = { asset: { width: w, height: h, load: () => image }, rect: [x0, -0.5, W, 1], cutout: true, soft: true, blend: "alpha", bright: 0 };
+    geo.imageSurface = { fallback: () => canvas, rect: [x0, -0.5, W, 1], cutout: true, soft: true, blend: "alpha", bright: 0 };
     return geo;
   });
   // The amber socket's glow, and a soft round light in a colour of the skull's (0 green, 1 amber, 2 a spark's).
@@ -1318,10 +1316,8 @@
     const g = canvas.getContext("2d"), grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
     grad.addColorStop(0, "rgba(206,214,208,0.62)"); grad.addColorStop(0.55, "rgba(170,182,176,0.32)"); grad.addColorStop(1, "rgba(140,150,146,0)");
     g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
-    const image = new Image();
-    image.src = canvas.toDataURL("image/png");
     const geo = { verts: [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false, fogPierce: 0.6 };
-    geo.imageSurface = { asset: { width: 128, height: 128, load: () => image }, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "alpha", bright: 0 };
+    geo.imageSurface = { fallback: () => canvas, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "alpha", bright: 0 };
     return geo;
   });
   // A rock of the fog, a unit to its radius about its foot at the waterline, and the red candle that stands on one:
@@ -4785,11 +4781,9 @@
     const canvas = document.createElement("canvas");
     canvas.width = w; canvas.height = h;
     paint(canvas.getContext("2d"), w, h);
-    const image = new Image();
-    image.src = canvas.toDataURL("image/png");
     const unit = 1 / h, W = w * unit, x0 = -W / 2, y0 = -foot * unit;
     const geo = { verts: [x0, y0, 0, x0 + W, y0, 0, x0 + W, y0 + 1, 0, x0, y0 + 1, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    geo.imageSurface = { asset: { width: w, height: h, load: () => image }, rect: [x0, y0, W, 1], cutout: true, soft: true, blend: "add", bright: 0.9 };
+    geo.imageSurface = { fallback: () => canvas, rect: [x0, y0, W, 1], cutout: true, soft: true, blend: "add", bright: 0.9 };
     return geo;
   };
   const glowBeam = cached(() => lightPicture(64, 256, 0, (g, w, h) => {
@@ -4877,10 +4871,8 @@
     const g = canvas.getContext("2d"), grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
     grad.addColorStop(0, "rgba(58,50,48,0.9)"); grad.addColorStop(0.55, "rgba(44,40,40,0.55)"); grad.addColorStop(1, "rgba(30,28,30,0)");
     g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
-    const image = new Image();
-    image.src = canvas.toDataURL("image/png");
     const geo = { verts: [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false, fogPierce: 0.5 };
-    geo.imageSurface = { asset: { width: 128, height: 128, load: () => image }, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "alpha", bright: 0 };
+    geo.imageSurface = { fallback: () => canvas, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "alpha", bright: 0 };
     return geo;
   });
   // The alchemy cauldron's bubbles, glowing green domes, and its mist: a soft pale green puff, its middle at the
@@ -4892,10 +4884,8 @@
     const g = canvas.getContext("2d"), grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
     grad.addColorStop(0, "rgba(170,255,200,0.85)"); grad.addColorStop(0.5, "rgba(110,230,160,0.45)"); grad.addColorStop(1, "rgba(80,200,140,0)");
     g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
-    const image = new Image();
-    image.src = canvas.toDataURL("image/png");
     const geo = { verts: [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    geo.imageSurface = { asset: { width: 128, height: 128, load: () => image }, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "alpha", bright: 0.25 };
+    geo.imageSurface = { fallback: () => canvas, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "alpha", bright: 0.25 };
     return geo;
   });
   // Foam on the water behind and before a boat under way: a soft pale puff, its middle at the origin, a metre across,
@@ -4941,10 +4931,8 @@
       g.fillStyle = `rgba(255,255,255,${(0.35 * (1 - r / 60)).toFixed(3)})`;
       g.beginPath(); g.arc(x, y, 2 + (i % 4), 0, Math.PI * 2); g.fill();
     }
-    const image = new Image();
-    image.src = canvas.toDataURL("image/png");
     const geo = { verts: [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    geo.imageSurface = { asset: { width: 128, height: 128, load: () => image }, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "alpha", bright: 0.45 };
+    geo.imageSurface = { fallback: () => canvas, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "alpha", bright: 0.45 };
     return geo;
   });
   // The alchemy cauldron's beam: the same column of light in a faint green.
@@ -4994,10 +4982,8 @@
     const fade = g.createRadialGradient(W / 2, W / 2, W * 0.3, W / 2, W / 2, W / 2);
     fade.addColorStop(0, "rgba(0,0,0,1)"); fade.addColorStop(1, "rgba(0,0,0,0)");
     g.globalCompositeOperation = "destination-in"; g.fillStyle = fade; g.fillRect(0, 0, W, W);
-    const image = new Image();
-    image.src = canvas.toDataURL("image/png");
     const geo = { verts: [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    geo.imageSurface = { asset: { width: W, height: W, load: () => image }, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "alpha", bright: 0.7 };
+    geo.imageSurface = { fallback: () => canvas, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "alpha", bright: 0.7 };
     return geo;
   });
   // The wand's fourth step raised: a white column of light standing up off its gem into the sky.
@@ -5157,11 +5143,9 @@
         }
       }
     }
-    const image = new Image();
-    image.src = canvas.toDataURL("image/png");
     const unit = 1 / h, W2 = w * unit, x0 = -W2 / 2;
     const geo = { verts: [x0, 0, 0, x0 + W2, 0, 0, x0 + W2, 1, 0, x0, 1, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
-    geo.imageSurface = { asset: { width: w, height: h, load: () => image }, rect: [x0, 0, W2, 1], cutout: true, soft: true, blend: "alpha", bright: 0.9 };
+    geo.imageSurface = { fallback: () => canvas, rect: [x0, 0, W2, 1], cutout: true, soft: true, blend: "alpha", bright: 0.9 };
     return geo;
   });
   // The same crescent in the spells' colours, by `SWOOSH_TINTS` (white, purple, green, orange, gold, pale gold, blue, red):
