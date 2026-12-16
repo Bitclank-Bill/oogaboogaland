@@ -48359,11 +48359,11 @@ const pokerFloorChecks = (BL) => {
       hall.dispose();
     }
     const vaultTiles = (floor, lite) => {
-      const field = Fl.tiles(lite).field;
+      const dark = Fl.tiles(lite).dark;
       return [-4,0,4].every(x => [-32,-28].every(z => floor.root.children.some(n =>
-        n.position.x===x && n.position.z===z && field.includes(n.geometry)) === (x!==0)));
+        n.position.x===x && n.position.z===z && dark.includes(n.geometry)) === (x!==0)));
     };
-    record("poker floor: the two medallions tile the bull and pool bays and four field tiles flank the glacier lock",
+    record("poker floor: the two medallions tile the bull and pool bays and four checker tiles flank the glacier lock",
       vaultTiles(full,false) && vaultTiles(lite,true) && Fl.MEDALLIONS.length === 2 && Fl.MEDALLIONS.every((m, i) => m.x === want[i][0] && m.z === want[i][1]) && Fl.MEDALLIONS[0].r > F.RADIUS && Fl.MEDALLIONS[0].r < 2.84 &&
       blocked.length === 0 && tiling.every(t => Math.abs(t.sum - t.block) < 1e-3 && t.down === 0), JSON.stringify({ blocked: blocked.slice(0, 6), tiling }));
     // Rule: the floor is flat: nothing it holds stands above the cloth's top or sinks below the slabs, so it blocks no walk.
@@ -48964,7 +48964,7 @@ const pokerGlazingChecks = (BL) => {
       const pots=P.FURNITURE.filter(f=>f.kind==="chapelEntryPlanter");
       const planterBlocks=pots.length===2 && G.entryPlanters.every(bed=>pots.some(f=>f.x===bed.x && f.z===bed.z &&
         f.hx===bed.radius && f.hz===bed.radius && f.solid && !P.walkable(f.x,f.z,f.x,f.z,0,2,{bodyRadius:.4})));
-      const quiet = planterBlocks && westAisle && wallSeats && P.FURNITURE.filter(f => f.kind !== "bandstand" && f.kind !== "chapelEntryPlanter" && f.kind !== "wallSofa" && f.kind !== "armchair" && f.kind !== "lift" && f.kind !== "hourglass" && f.kind !== "game" && f.kind !== "eraSign" && f.kind !== "eraStand" && f.kind !== "founderChair").length === 24 && P.FURNITURE.filter(f=>f.kind==="eraSign" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="eraStand" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="founderChair" && f.solid).length === 1 && P.FURNITURE.filter(f => f.kind === "game").length === 4 && !P.FURNITURE.some(f => f.kind === "highTop") && P.FURNITURE.filter(f=>f.kind==="lift" && f.solid).length===1 && P.FURNITURE.filter(f => f.kind === "hourglass" && f.hx === BL.pokerHourglass.RADIUS).length === 1 && P.FURNITURE.every(f => !/glaz|sill|terrace|rail|sconce|portal/.test(f.kind)) && P.CLUB_LIGHTS.length === 40 &&
+      const quiet = planterBlocks && westAisle && wallSeats && P.FURNITURE.filter(f => f.kind !== "bandstand" && f.kind !== "chapelEntryPlanter" && f.kind !== "wallSofa" && f.kind !== "armchair" && f.kind !== "lift" && f.kind !== "hourglass" && f.kind !== "game" && f.kind !== "eraSign" && f.kind !== "eraStand" && f.kind !== "founderChair").length === 24 && P.FURNITURE.filter(f=>f.kind==="eraSign" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="eraStand" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="founderChair" && f.solid).length === 1 && P.FURNITURE.filter(f => f.kind === "game").length === P.GAMES.length && !P.FURNITURE.some(f => f.kind === "highTop") && P.FURNITURE.filter(f=>f.kind==="lift" && f.solid).length===1 && P.FURNITURE.filter(f => f.kind === "hourglass" && f.hx === BL.pokerHourglass.RADIUS).length === 1 && P.FURNITURE.every(f => !/glaz|sill|terrace|rail|sconce|portal/.test(f.kind)) && P.CLUB_LIGHTS.length === 40 &&
         P.walkable(22.5, 0, 23.5, 0, 0, 2, { bodyRadius: 0.4 }) && !P.walkable(0, 35, 0, 37, 0, 2, { bodyRadius: 0.4 }) && room.glazing.root.parent === env;
       const sconces = nodesOf(room.glazing.root).filter(n => n.geometry === G.parts(false).flame), cups = nodesOf(room.glazing.root).filter(n => n.geometry === G.parts(false).cup);
       const pier = cols.find(n=>n.position.x<0 && n.position.z===G.COLUMN_Z[5]);
@@ -50561,7 +50561,7 @@ const pokerChecks = (BL) => {
     const fx = { say(m) { said.push(now); if (m.cheer > 0 || m.gasp > 0) reactLines++; }, sayAt() { said.push(now); }, hush() {} };
     const crowd = BL.pokerCrowd.create({ root, fx, walkable: P.walkable, spots: P.spots(), publicState: (t, out) => { const v = tables[t]; out.pot = v.pot; out.phase = v.phase; out.hand = v.hand; out.winner = v.winner; out.allIn = v.allIn; },
       others: () => others, visitor: () => body, day: 20000, cap: 48 });
-    let sawStool = false, sawGroup = false, sawGlass = false, sawRail = false, maxBubbles = 0, insideWhileWalking = 0, counted = true;
+    let sawStool = false, sawGroup = false, sawGlass = false, sawRail = false, returned = 0, maxBubbles = 0, insideWhileWalking = 0, counted = true;
     const seen = new Set();
     let bossWatched = false;
     try {
@@ -50590,9 +50590,10 @@ const pokerChecks = (BL) => {
         maxBubbles = Math.max(maxBubbles, up);
         counted &&= crowd.stats().crowdBubbles === crowd.members.filter(m => m.talk > 0).length;
       }
+      returned = crowd.members.reduce((n, m) => n + m.visits, 0);
     } finally { crowd.dispose(); }
-    record("poker crowd behaviour: within five minutes guests sit at the bar, talk in groups, look out through the glass, watch tables, and never hold more than two bubbles",
-      sawStool && sawGroup && sawGlass && sawRail && maxBubbles <= 2 && insideWhileWalking === 0, JSON.stringify({ sawStool, sawGroup, sawGlass, sawRail, maxBubbles, insideWhileWalking, said: said.length, counted, seen: [...seen].sort() }));
+    record("poker crowd behaviour: within five minutes guests sit at the bar, talk in groups, look out through the glass, watch tables, leave through the mirror and come back, and never hold more than two bubbles",
+      sawStool && sawGroup && sawGlass && sawRail && returned > 0 && maxBubbles <= 2 && insideWhileWalking === 0, JSON.stringify({ sawStool, sawGroup, sawGlass, sawRail, returned, maxBubbles, insideWhileWalking, said: said.length, counted, seen: [...seen].sort() }));
     record("poker crowd speech: the crowd counts its own bubbles as they show", counted && said.length > 0);
     // The tables' feed reached the crowd: the pit boss went to a big pot and a watcher spoke up at a reaction.
     record("poker crowd behaviour: the five minutes' tables are read, bringing the pit boss to a big pot and a watcher's line at a reaction",
