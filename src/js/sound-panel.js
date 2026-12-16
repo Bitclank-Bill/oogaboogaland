@@ -62,7 +62,24 @@
       panel.style.setProperty("--sound-mixer-top", `${Math.round(r.bottom + 8)}px`);
       panel.style.setProperty("--sound-mixer-right", `${Math.round(window.innerWidth - r.right)}px`);
     };
+    const FOCUSABLE = 'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+    const focusables = () => [...panel.querySelectorAll(FOCUSABLE)].filter((el) => !el.hidden && el.getClientRects().length > 0);
+    const invoker = () => button.getClientRects().length ? button : document.getElementById("rail-menu");
     const onOutside = (e) => { if (!panel.contains(e.target) && !button.contains(e.target)) close(); };
+    const onKey = (e) => {
+      if (panel.hidden) return;
+      if (e.key === "Escape") {
+        e.preventDefault(); e.stopPropagation();
+        close();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const list = focusables();
+      if (!list.length) { e.preventDefault(); panel.focus({ preventScroll: true }); return; }
+      const first = list[0], last = list[list.length - 1], active = document.activeElement;
+      if (e.shiftKey && (active === first || active === panel || !panel.contains(active))) { e.preventDefault(); last.focus({ preventScroll: true }); }
+      else if (!e.shiftKey && (active === last || !panel.contains(active))) { e.preventDefault(); first.focus({ preventScroll: true }); }
+    };
     const open = () => {
       if (!panel.hidden) return;
       place();
@@ -72,37 +89,37 @@
       offWatch = sound.watch(render); offVoice = voice.subscribe(render); offNet = BL.net ? BL.net.subscribe(render) : null;
       render();
       window.addEventListener("resize", place);
+      window.addEventListener("keydown", onKey, true);
       document.addEventListener("pointerdown", onOutside, true);
       panel.focus({ preventScroll: true });
     };
     const close = () => {
       if (panel.hidden) return;
-      if (panel.contains(document.activeElement)) document.activeElement.blur();
+      const returnFocus = panel.contains(document.activeElement);
       panel.hidden = true;
       button.setAttribute("aria-expanded", "false");
       offWatch(); offVoice(); if (offNet) offNet();
       offWatch = offVoice = offNet = null;
       window.removeEventListener("resize", place);
+      window.removeEventListener("keydown", onKey, true);
       document.removeEventListener("pointerdown", onOutside, true);
+      if (returnFocus) {
+        const target = invoker();
+        if (target && target.getClientRects().length) target.focus({ preventScroll: true });
+        else if (document.activeElement) document.activeElement.blur();
+      }
     };
     const onClick = () => { if (panel.hidden) open(); else close(); };
-    const onKey = (e) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault(); e.stopPropagation();
-      close();
-    };
     const onToggle = () => { sound.toggle(); toggle.blur(); };
     const onReset = (e) => { sound.resetLevels(); voice.setPlayersLevel(1); e.currentTarget.blur(); };
     const offMute = sound.subscribe(render);
     button.addEventListener("click", onClick);
-    panel.addEventListener("keydown", onKey);
     toggle.addEventListener("click", onToggle);
     $("sound-mixer-close").addEventListener("click", close);
     $("sound-mixer-reset").addEventListener("click", onReset);
     const dispose = () => {
       close(); offMute();
       button.removeEventListener("click", onClick);
-      panel.removeEventListener("keydown", onKey);
       toggle.removeEventListener("click", onToggle);
       $("sound-mixer-close").removeEventListener("click", close);
       $("sound-mixer-reset").removeEventListener("click", onReset);
