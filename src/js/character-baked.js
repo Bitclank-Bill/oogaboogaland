@@ -339,10 +339,10 @@
     const retry = () => {
       const live = BL.characters.get(handle);
       if (live && live.digest !== digest && BL.characterLive && BL.characterLive.started && BL.characterLive.accepts(handle, digest)) {
-        BL.characterLive.want(handle, digest);
+        BL.characterLive.retryDeferred(handle, digest);
       }
     };
-    fetch(url, { credentials: "same-origin", headers: { accept: "application/json" } })
+    fetch(url, { credentials: "same-origin", headers: { accept: "application/json" }, signal: AbortSignal.timeout(15000) })
       .then((r) => r.ok ? r.json() : null)
       .then((data) => {
         if (!data || validate(data)) { retry(); return; }

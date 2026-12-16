@@ -205,5 +205,11 @@
     const key = String(handle).toLowerCase();
     return !wanted.has(key) || wanted.get(key) === digest;
   };
-  BL.characterLive = { start, refresh, want, accepts, outdated, sparkle, notify: (handle) => { for (const fn of listeners) fn(handle); }, forget: (cave) => { bases.delete(cave); refused.delete(cave); }, subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, get started() { return started; } };
+  const retryDeferred = (handle, digest) => {
+    const key = String(handle).toLowerCase();
+    if (wanted.get(key) === digest) return want(handle, digest);
+    // No publication notice yet: check the list, don't let a stale build's digest outrank it.
+    if (!wanted.has(key)) return read();
+  };
+  BL.characterLive = { start, refresh, want, accepts, retryDeferred, outdated, sparkle, notify: (handle) => { for (const fn of listeners) fn(handle); }, forget: (cave) => { bases.delete(cave); refused.delete(cave); }, subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, get started() { return started; } };
 })();

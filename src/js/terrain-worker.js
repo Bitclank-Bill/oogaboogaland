@@ -3,8 +3,14 @@
 // back. This worker never receives code or URLs.
 (() => {
   "use strict";
+  let activeKey = null, deliverSnapshot = false;
   self.onmessage = async event => {
-    const { key, build, options, deliver } = event.data || {};
+    const { key, build, options, deliver, cancelDelivery } = event.data || {};
+    if (cancelDelivery) {
+      if (cancelDelivery === activeKey) deliverSnapshot = false;
+      return;
+    }
+    activeKey = key; deliverSnapshot = deliver === true;
     try {
       if (typeof key !== "string" || typeof build !== "string" || !/^[0-9a-f]{64}$/.test(build) || key !== `${build}:${JSON.stringify(options)}`
         || !Number.isSafeInteger(options?.seed) || options.seed < 0 || options.seed > 0xffffffff) throw new Error("Invalid terrain request");
@@ -22,7 +28,7 @@
       do { result = window.BL.models.withScope("terrain-worker", () => steps.next()); } while (!result.done);
       const cpu = performance.now() - start;
       await window.BL.terrainCache.write(key, build, cpu, result.value);
-      self.postMessage(deliver ? { type: "stored", key, cpu, snapshot: result.value } : { type: "stored", key });
+      self.postMessage(deliverSnapshot ? { type: "stored", key, cpu, snapshot: result.value } : { type: "stored", key });
     } catch {
       self.postMessage({ type: "error", key });
     } finally {

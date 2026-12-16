@@ -1334,7 +1334,7 @@
     const schedule = () => (idle ? window.requestIdleCallback(start, { timeout: 2000 }) : window.setTimeout(start, 1000));
     schedule();
   };
-  window.requestAnimationFrame(() => window.setTimeout(boot, 0));
+  window.requestAnimationFrame(() => window.setTimeout(() => boot().finally(() => BL.terrainCache?.discard?.()), 0));
   if (DEBUG) {
     const ooga = {
       game,

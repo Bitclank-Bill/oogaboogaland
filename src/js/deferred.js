@@ -121,12 +121,8 @@
         link.onload = link.onerror = null;
         if (error) {
           if (ownLoading) loading.delete(group);
-          if (fetched) link.remove();
-          else {
-            link.onload = () => { link.onload = link.onerror = null; loadedStyles.add(group); };
-            link.onerror = () => { link.onload = link.onerror = null; link.remove(); };
-          }
-          if (ownLoading && fetched) attempts.set(group, tries + 1);
+          link.remove();
+          if (ownLoading) attempts.set(group, tries + 1);
           reject(error);
         } else {
           loadedStyles.add(group);
@@ -178,10 +174,12 @@
         document.head.appendChild(script);
       });
       if (!needStyle) return scriptPromise;
-      return Promise.all([loadStyle(cssFile, false), scriptPromise]).then(() => { loading.delete(group); return null; }, (error) => {
+      return Promise.allSettled([scriptPromise, loadStyle(cssFile, false)]).then(([script, style]) => {
         loading.delete(group);
-        if (!error.timeout) attempts.set(group, tries + 1);
-        throw error;
+        if (style.status === "rejected" || (script.status === "rejected" && !script.reason.timeout)) attempts.set(group, tries + 1);
+        if (script.status === "rejected") throw script.reason;
+        if (style.status === "rejected") throw style.reason;
+        return null;
       });
     };
     const promise = prerequisite ? prerequisite.then(start, (error) => {

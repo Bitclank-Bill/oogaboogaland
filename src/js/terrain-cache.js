@@ -12,7 +12,12 @@
   // stored the snapshot, less the restore's own, so a cached boot is judged on the same work as a direct one.
   const stats = { attempts: 0, hits: 0, misses: 0, workers: 0, stored: 0, failures: 0, cacheFailures: 0, lastSource: "", credit: 0 };
   let pending = null, delivered = null, waiting = false;
-  const discard = () => { waiting = false; delivered = null; };
+  let cancelDelivery = null;
+  const discard = () => {
+    waiting = false;
+    delivered = null;
+    cancelDelivery?.();
+  };
   const aborted = signal => { if (signal?.aborted) throw signal.reason || new DOMException("Terrain cancelled", "AbortError"); };
   const normalizeNook = (nook) => {
     if (!nook) return null;
@@ -94,12 +99,15 @@
     if (url.origin !== location.origin || !/^\/js\/terrain-worker-[0-9a-f]{16}\.js$/.test(url.pathname) || url.search || url.hash) throw new Error("Invalid terrain worker");
     const worker = new Worker(url), timer = setTimeout(() => finish(new Error("Terrain build timed out")), FILL_TIMEOUT);
     stats.workers++;
+    const cancel = () => { worker.postMessage({ cancelDelivery: key }); };
+    if (deliver) cancelDelivery = cancel;
     let finished = false;
     const onAbort = () => finish(signal.reason || new DOMException("Terrain cancelled", "AbortError"));
     const finish = (error, value) => {
       if (finished) return;
       finished = true; clearTimeout(timer); signal?.removeEventListener("abort", onAbort);
       worker.onmessage = worker.onerror = worker.onmessageerror = null;
+      if (cancelDelivery === cancel) cancelDelivery = null;
       worker.terminate();
       if (error) reject(error); else resolve(value);
     };
