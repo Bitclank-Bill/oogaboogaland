@@ -4690,7 +4690,6 @@
     basement=preparedBasement; preparedBasement=null;
     basement.ceiling.bind(room.hall.channel);
     suiteVisit=BL.pokerSuites.create(basement,hud);
-    unlistenRollers=BL.net.subscribeRollers(receiveRollers);
     S.addChild(terrace.root,treasury.root);
     terraceScope=terrace; basement.visible=basement.exterior.visible=false;
     S.addChild(terrace.root,basement); S.addChild(terrace.root,basement.exterior);
@@ -4919,6 +4918,8 @@
         if(k>=0) cave.root.visible=false;
       }
     } });
+    // Lift updates can clear a held or shaft pose, which reads remotes. Subscribe only once remotes exists.
+    unlistenRollers=BL.net.subscribeRollers(receiveRollers);
     unsubscribeReactions = BL.net.subscribeReactions(onReaction);
     // The driven Ooga's own footsteps, heard by this page alone (footsteps.js).
     yield* BL.buildTasks.pause(slice);
@@ -6040,7 +6041,7 @@
     audio.dispose(); audio = null; cheers = false;
     blockedTime=0;
     rollerWarning.hidden=true;rollerWarning=null;soloGuards=null;lastShaftFeet=0;fallingInShaft=atShaftLanding=false;
-    unlistenRollers();unlistenRollers=null;rollerState=null;
+    unlistenRollers?.();unlistenRollers=null;rollerState=null;
     endBeam();if(rollerBeam){rollerBeam.dispose();rollerBeam=null;}shardNodes.length=0;guardHeading=NaN;shownImpact=launchFrom.event=-1;
     EAR.ocean=null;
     basement.quantum.dispose();
