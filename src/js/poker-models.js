@@ -1015,7 +1015,7 @@
     // The fountain, statues, patterned marble floor, glass vault and glass walls, built once a room on the set `setLite`
     // chose; the hall animates only while its scene is active.
     if (slice) yield* BL.buildTasks.pause(slice);
-    const hall = BL.pokerHall.build(lite);
+    const hall = yield* BL.pokerHall.buildSteps(lite, slice);
     if (slice) yield* BL.buildTasks.pause(slice);
     const statues = BL.pokerStatues.build(lite, trees.length > 0);
     if (slice) yield* BL.buildTasks.pause(slice);
