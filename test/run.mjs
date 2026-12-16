@@ -43242,20 +43242,31 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
   record("Ember Den: a retired passage save resumes at the upper gallery lift",
     Math.abs(restored.x-34.15)<.02 && Math.abs(restored.y+14.4)<.02 && Math.abs(restored.z+37)<.02,JSON.stringify(restored));
   const water=await b.evaluate(`(()=>{
-    const tank=BL.scenes.poker.debug.poker.room.hall.aquarium.root;
-    const mesh=tank.children.map(n=>n.geometry).find(g=>g?.glass===.53 && g.verts[0]<-100);
-    if(!mesh)return {surface:false};
-    const dry=BL.pokerGalleryLifts.shells, wet=dry[0].x0-1, sampleZ=-30;
-    let cross=0,beside=false;
-    for(const face of mesh.faces){
-      let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
-      for(const k of face.i){const v=mesh.verts,x=v[3*k],z=v[3*k+2];x0=Math.min(x0,x);x1=Math.max(x1,x);z0=Math.min(z0,z);z1=Math.max(z1,z);}
-      if(dry.some(h=>Math.min(x1,h.x1)-Math.max(x0,h.x0)>.001 && Math.min(z1,h.z1)-Math.max(z0,h.z0)>.001))cross++;
-      if(x0<=wet && x1>=wet && z0<=sampleZ && z1>=sampleZ)beside=true;
-    }
-    return {surface:true,cross,beside};
+    const poker=BL.scenes.poker.debug.poker,tank=poker.room.hall.aquarium.root;
+    const surface=tank.children.find(n=>n.geometry?.glass===.53 && n.geometry.verts[0]<-100);
+    const lid=poker.terrace.root.children.find(n=>n.ocean).reef.lid;
+    const dry=BL.pokerGalleryLifts.shells,wet=dry[0].x0-1,sampleZ=-30;
+    const inspect=node=>{
+      if(!node)return {surface:false};
+      // The underside is a rotated panel. One side may be hidden from the current camera.
+      BL.scene.updateLocal(node);
+      const p=[],mesh=node.geometry,v=mesh.verts;
+      let cross=0,beside=false;
+      for(const face of mesh.faces){
+        let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
+        for(const k of face.i){
+          BL.math.mat4.transformPoint(p,node.local,v[3*k],v[3*k+1],v[3*k+2]);
+          x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0]);z0=Math.min(z0,p[2]);z1=Math.max(z1,p[2]);
+        }
+        if(dry.some(h=>Math.min(x1,h.x1)-Math.max(x0,h.x0)>.001 && Math.min(z1,h.z1)-Math.max(z0,h.z0)>.001))cross++;
+        if(x0<=wet && x1>=wet && z0<=sampleZ && z1>=sampleZ)beside=true;
+      }
+      return {surface:true,cross,beside};
+    };
+    return [inspect(surface),inspect(lid)];
   })()`);
-  record("Whale Watch: the water reaches the jetpack landing and leaves both dry cores clear",water.surface && !water.cross && water.beside,JSON.stringify(water));
+  record("Whale Watch: the water reaches the jetpack landing and leaves both dry cores clear from above and below",
+    water.every(w=>w.surface && !w.cross && w.beside),JSON.stringify(water));
   await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position;
     const dialog=document.querySelector(".gallery-lift");
@@ -43498,19 +43509,19 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
       westFoot=Math.min(westFoot,slope[i]);eastFoot=Math.max(eastFoot,slope[i]);
     }
     sample(30);
-    const visitorPass=life.visitorBody.visible,patrol=models.survey.position.z;
+    const visitorPass=life.visitorBody.visible;
     const west=life.pod.map(w=>w.body.position.z);
-    sample(900);const start=whale.position.x,sub=models.subs[0].position.x,angle=models.volcano.vents[0].rotation.y;
+    sample(900);const start=whale.position.x,angle=models.volcano.vents[0].rotation.y;
     const pool=o.pools[0],drift=pool.rotation.y;
     sample(958);
     const moving=pool.rotation.y!==drift && pool.geometry.imageSurface?.blend==="add" &&
       o.pools.every(n=>n.geometry===pool.geometry) && o.pools.some(n=>n.position.y<-27) && o.pools.some(n=>n.position.y>-15);
     const crossing=whale.visible && whale.position.x>start && whale.position.z-6.3*1.74>46 &&
       whale.scale.x===6.3 && nearBank>whale.position.z+2*whale.scale.x &&
-      models.subs[0].position.x!==sub && models.volcano.vents[0].rotation.y!==angle;
+      models.volcano.vents[0].rotation.y!==angle;
     sample(1042);const hidden=!whale.visible;
-    const channel=visitorPass && !life.visitorBody.visible && models.survey.position.z!==patrol &&
-      models.survey.position.x>24 && west.length===2 && life.pod.every((w,i)=>w.body.position.x< -36 && west[i]!==w.body.position.z);
+    const channel=visitorPass && !life.visitorBody.visible && west.length===2 &&
+      life.pod.every((w,i)=>w.body.position.x< -36 && west[i]!==w.body.position.z);
     o.stats({inflow:3200,recent:[{txid:"sample",value:10100000000}]},1100);
     for(let i=0;i<60;i++)sample(1100+i/10);
     const busy=schools.filter(n=>n.visible).length,visitor=o.visitor;
@@ -43528,7 +43539,7 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     o.update(.1,1321,true);
     return {nearBank,shared:root.volcano===models.volcano && root.volcanoRoot.visible,channel,moving,still:pool.rotation.y===fixed && rest===life.pod[0].body.position.z && !life.visitorBody.visible,crossing,hidden,kinds,span:eastFoot-westFoot,lights:o.pools.length,vents:models.volcano.vents.length,busy,visitor,stale,dim,shock,splash,burst,end,calm};
   })()`);
-  record("Ember Den: the whale pair stays west of the suites while the sub patrols the east and the squid passes",
+  record("Ember Den: the whale pair stays west of the suites while the squid passes in the east",
     sea.channel,JSON.stringify(sea));
   record("Ember Den: the Leviathan passes the gallery wildlife and a volcano at least 172 metres wide above the seabed",
     sea.shared && sea.crossing && sea.hidden && sea.span>=172 && sea.lights>0 && sea.vents===3 &&
@@ -58177,13 +58188,15 @@ const raceRigChecks = async () => {
     // The vault adds the vent, packet atlas and layered frost to the shared fragment.
     // Gallery firelight follows the cut banks on B2 and leaves the inverted pool self-lit.
     // The bay follows the offshore summit and lights the shared Leviathan crossing.
-    "47a4a473fb8e39cd0dc14c0a82b5d2e42fe587ca79e7fdd875cef385e2eb9c90",
+    // The aquarium sees refracted light from below the waves and a softer horizon above.
+    "f4e4844a20098241095e3cc69c31c54c5b0985dc1984a577897c0d8e406bf1f9",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
   const fragment = context.window.__ordinaryRigProof[1];
   // Remove only the gallery additions. Both remaining snapshots include the vault materials.
   const withoutGallery = fragment
+    .replace(/  \/\/ Undersea view of the same waves\.[\s\S]*?(?=  \/\/ The garden rim is a superellipse\.)/, "")
     .replace(/  \/\/ Break the volcanic glow[^\n]*\n  if \(p\.y>38\.[\s\S]*?\n  \}\n/, "")
     .replace(/    \/\/ Let the near flank show through[^\n]*\n    \/\/ Keep the wave highlights[^\n]*\n    if \(vWorld\.z>37\.[\s\S]*?\n    \}\n/, "")
     .replace("uniform float uSummitZ;\n", "")

@@ -66,30 +66,33 @@
     g.fogPierce=1;g.castShadow=false;
     return g;
   });
-  // Continue the very same painted shafts over the viewer. Fold the image at
-  // the waterline into four trapezoids. Their inner edges meet under the hall.
-  const makeCanopy=(cx,cz,shift=0)=>{
-    const g=M.geometry();
-    for(let j=0;j<12;j++)for(let i=0;i<24;i++){
-      // The north sheet lies between the eye and the real vault. Omit
-      // tiles behind its windows, with their edges hidden in solid ice.
-      if(cz!==undefined){
-        const z=cz-84+j*7,span=(84-j*7)*112/84;
-        if(BL.pokerGlacier.panes.some(([l,r,a,b])=>z<b && z+7>a &&
-          cx+(i/12-1)*span<r && cx+((i+1)/12-1)*span>l))continue;
-      }
-      const point=(u,v)=>M.pushVert(g,((u/12-1)*(84+Math.abs(shift))+shift)*(1-v/12),v*7,0);
-      M.face(g,[point(i,j),point(i+1,j),point(i+1,j+1),point(i,j+1)],[255,255,255],{emissive:1});
+  // Split the underside at the same landing boundaries as the upstairs
+  // water and at the vault windows. No face can bridge a dry opening.
+  const makeCanopy=(lite,cx,cz)=>{
+    const g=M.geometry(),left=cx-112,right=cx+112,rear=cz-84,front=BL.pokerAquarium.farBank;
+    const holes=[...BL.pokerGalleryLifts.shells,...BL.pokerGlacier.panes.map(([x0,x1,z0,z1])=>({x0,x1,z0,z1}))];
+    const xs=new Set([left,right]),zs=new Set([rear,front]);
+    for(const h of holes){xs.add(h.x0);xs.add(h.x1);zs.add(h.z0);zs.add(h.z1);}
+    // Shorter tiles keep the Canvas painter's depth ordering local.
+    if(lite){
+      for(let x=left+9;x<right;x+=9)xs.add(x);
+      for(let z=rear+9;z<front;z+=9)zs.add(z);
     }
-    // The waterline is 30 m from the top of the 82 m field.
-    const scale=84/30;
-    g.imageSurface={canvas:water().imageSurface.canvas,rect:[-84,84-82*scale,168,82*scale],version:1,smooth:true};
+    const cols=[...xs].sort((a,b)=>a-b),rows=[...zs].sort((a,b)=>a-b);
+    const point=(x,z)=>M.pushVert(g,x,-z,0);
+    for(let i=1;i<cols.length;i++)for(let j=1;j<rows.length;j++){
+      const x=cols[i-1],X=cols[i],z=rows[j-1],Z=rows[j];
+      if(holes.some(h=>x<h.x1 && X>h.x0 && z<h.z1 && Z>h.z0))continue;
+      M.face(g,[point(x,z),point(X,z),point(X,Z),point(x,Z)],[255,255,255],{emissive:lite?1:.08});
+    }
+    if(lite){
+      const h=(front-rear)*1.8;
+      g.imageSurface={canvas:water().imageSurface.canvas,rect:[left-2,-rear-h,right-left+4,h],version:1,smooth:true};
+    }else for(const f of g.faces)f.water="undersea";
     g.fogPierce=1;g.castShadow=false;
     return g;
   };
-  const canopy=M.cached(()=>makeCanopy());
   // The plume spreads under the waterline and dims the southern light shafts.
-  // Tint a reduced copy once, sharing it between the water and its folded lid.
   const volcanicWater=M.cached(()=>{
     const canvas=document.createElement("canvas"),c=canvas.getContext("2d");
     canvas.width=1024;canvas.height=256;
@@ -108,8 +111,7 @@
     }
     c.globalCompositeOperation="lighter";
     cloud(512,110,63,"#a31c02",.83);cloud(512,109,25,"#ff6607",.97);
-    const tint=g=>({...g,imageSurface:{...g.imageSurface,canvas}});
-    return {wall:tint(water()),lid:tint(canopy())};
+    return {...water(),imageSurface:{...water().imageSurface,canvas}};
   });
   const jelly=M.cached(()=>{
     const p=[],dome=M.lathe({segments:22,profile:[[0,.015],[.39,.024],[.61,-.11],[.63,-.05],[.55,.14],[.41,.26],[.21,.34],[0,.37]],
@@ -264,34 +266,23 @@
   };
   const buildSteps=function* (add,lite,slice,{west,east,rear,front}) {
     const rand=BL.math.mulberry32(36704),cx=(west+east)/2,cz=(rear+front)/2;
-    const lids=[];
+    const lid=add(makeCanopy(lite,cx,cz),0,-.12,0);
+    lid.rotation.x=-pi/2;
+    if(lite)lid.depthBias=10;
     const a=(east-west)/2,b=(front-rear)/2,blue=water(),landing=BL.pokerGalleryLifts.front;
     // Extend the south backdrop beyond the crater. The side sheets grow
-    // only at that end so the north canopy still meets the vault windows.
+    // only at that end so the north wall stays by the vault windows.
     const stretch=112/84,southReach=BL.pokerAquarium.farBank-cz;
     const shift=(southReach-84)/2;
     for(let j=0;j<4;j++){
       const angle=j*pi/2;
       const x=cx-112*Math.sin(angle),z=cz-(j===2?southReach:84)*Math.cos(angle);
       const south=j===2?volcanicWater():null;
-      const wall=add(south?south.wall:blue,x,-11.65,z,angle);
-      // The waterline must sit above the frozen underside and the collars
-      // of the archive stacks, including when looking almost straight up.
-      const sheet=south?south.lid:j===0?makeCanopy(cx,cz):makeCanopy(undefined,undefined,j===1?-shift:shift);
-      const lid=add(sheet,x,-.12,z,angle);
+      const wall=add(south || blue,x,-11.65,z,angle);
       if(j%2){
         wall.position.z+=shift;
         wall.scale.x=1+shift/84;
-        lid.scale.y=stretch;
-      }else{
-        wall.scale.x=lid.scale.x=stretch;
-        if(south)lid.scale.y=southReach/84;
-      }
-      lid.rotation.x=pi/2;
-      // Canvas sorts on the average depth of a tile. Keep the large water
-      // tiles behind the small ceiling panels and the suspended copper.
-      if(lite)lid.depthBias=10;
-      lids.push(lid);
+      }else wall.scale.x=stretch;
     }
     yield* BL.buildTasks.pause(slice);
     const gardens=[],shoals=[],animals=[],rays=manta();
@@ -321,12 +312,19 @@
       }
       yield* BL.buildTasks.pause(slice);
     }
-    // A close eastern reef in three terraces. Keep a slot for the submarine.
-    for(let j=0;j<5;j++){
+    // Continue the eastern reef along the crabs' paths. Each garden
+    // has a bare central rock with the fans and kelp around its edge.
+    for(let j=0;j<3;j++){
       const size=j%2?.75:1.03;
       const bed=add(gardens[j%4],east+6+(j%2)*2,-28.6+1.5*Math.cos(j*1.63),6*j-12,j,size,size);
       bed.scale.y=size;
     }
+    let ledge=0;
+    for(const [x,z] of BL.pokerOceanModels.crabLedges)add(gardens[ledge++],x,-27.98,z);
+    // Coral and basalt continue into the deeper water west and south.
+    add(gardens[5],-48,-26,0);
+    add(gardens[6],-13,-42,67);
+    add(gardens[7],1,-42,67);
     // Reuse the shallow coral shelves in the view through each cabin.
     for(const side of [-1,1])for(let j=0;j<3;j++){
       const q=32+j*6.3,x=side<0?-12-q:q;
@@ -370,8 +368,13 @@
     }
     const update=(time,calm,scatter,sharks,above=false)=>{
       // The underside of the water is a backdrop only for eyes below it.
-      for(let i=0;i<lids.length;i++)lids[i].visible=!above;
       const t=calm?0:time;
+      lid.visible=!above;
+      if(lite && !above){
+        const rect=lid.geometry.imageSurface.rect;
+        rect[0]=cx-rect[2]/2+1.7*Math.sin(.48*t);
+        lid.glow=.84+.07*Math.sin(.72*t);
+      }
       for(let i=0;i<bells.length;i++){
         const bell=bells[i],u=t*.52+i*2.4;
         bell.position.y=-7.1+2.3*Math.sin(u*.48);
@@ -428,7 +431,7 @@
         }else if(!school)rot.y+=.14*Math.sin(t*6+phase);
       }
     };
-    return {update};
+    return {update,lid};
   };
   BL.pokerReef=Object.freeze({buildSteps});
 })();
