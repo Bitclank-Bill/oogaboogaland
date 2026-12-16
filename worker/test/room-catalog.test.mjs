@@ -339,9 +339,25 @@ test("lost and reclaimed sockets keep private suite poses and voice until a real
     const voices=protocol.voicePeers([{...p,voice:mic},{id:2,zone:"emberden-aquarium",body:"visitor",voice:mic}]);
     assert.deepEqual(voices.get(1),[]);
   }
+  // Walking out while offline may put the first pose far beyond the threshold.
+  assert.equal(room.suitePose(p,{x:0,y:-7.8,z:0}),false);
+  room.hold(p,{code:1006});
+  const outside=(await h.join(1,"owner",p.resumeKey)).ws;
+  await h.send(outside,{t:"pose",x:0,y:-7.8,z:0,yaw:0});
+  assert.equal(p.suite,null);
+  assert.equal(p.x,0);
+
+  Object.assign(p,{x:-20,suite:{index:0,generation:3}});
+  const line={t:"chat",text:"Private",clientId:"one",suite:p.suite};
+  assert.equal(protocol.parseClientMessage(JSON.stringify({...line,suite:{index:6,generation:3}})),null);
+  await h.send(outside,{...line,suite:{index:0,generation:2}});
+  assert.equal(outside.sent.at(-1).t,"chat-rejected");
   room.hold(p,{code:1006});
   await room.suiteChanged({...view,revision:6,host:0,available:true,members:[]});
   const back=(await h.join(1,"owner",p.resumeKey)).ws;
   assert.equal(back.sent.find(m=>m.t==="suite").admitted,false);
   assert.equal(room.suitePresent(1,0,3),false);
+  await h.send(back,line);
+  assert.equal(back.sent.at(-1).t,"chat-rejected");
+  assert.ok(!back.sent.some(m=>m.t==="chat"));
 });

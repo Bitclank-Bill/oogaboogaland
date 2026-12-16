@@ -2257,8 +2257,13 @@ test("a player who sits out to walk keeps their chair its whole ten minutes thou
 test("a walk during a hand at a table that is not kept, by the last page there, holds the seat its ten minutes", () => {
   const g = create(1.7e12, {}, "poker:suite-p1:v1"), rules = g.debug.rules, b = { id: 2, login: "b", display: "B" };
   let now = 1.7e12;
-  g.join(b, now); g.message(b, { t: "sit", seat: rules.snapshot(null).seats.indexOf(null), plan: "post", style: -1 }, now);
-  chooseG(g, [b], now);
+  g.join(b, now);
+  assert.ok(rules.snapshot(null).seats.every(s => !s), "private tables open empty");
+  const sit = seat => g.message(b, { t: "sit", seat, plan: "post", style: -1 }, now);
+  assert.equal(sit(8), false, "no ninth chair in a suite");
+  sit(7);
+  // Request an opponent explicitly so there is a hand to walk away from.
+  g.message(b, { ...keepRules(g.stateFor(b).setup), bots: 1 }, now);
   for (let guard = 0; guard < 4000 && !g.stateFor(b).game.legal; guard++) { now += 250; g.step(now); }
   assert.ok(g.stateFor(b).game.legal, "in the hand, on turn");
   const chair = g.stateFor(b).you.seat;

@@ -130,13 +130,15 @@
     const face=M.bevelBox({w:1.025,h:.645,d:.09,bevel:.035,color:lit?"#7ff4fb":"#102334",emissive:lit?.97:.44,offset:{x:0,y:0,z:.073}});
     return mesh([rim,face,M.moved(word.geometry,cell-word.width/2,2*cell,-.012)]);
   });
-  // The landing cap lights edge to edge. Keep a dark arrow readable
-  // against the illuminated face, even in the ground-floor sunlight.
-  const callLights=[-1,1].map(dir=>M.cached(()=>mesh([
-    M.bevelBox({w:.265,h:.349,d:.017,bevel:.008,color:"#efffff",emissive:1}),
-    M.bevelBox({w:.226,h:.31,d:.015,bevel:.007,color:"#48f4ff",emissive:1,offset:{x:0,y:0,z:.012}}),
-    ...[-1,1].map(s=>beam(s*.076,-.036*dir,.025,0,.047*dir,.025,.036,"#092337",.36))
-  ])));
+  // Both chevrons are part of the same square cap, even at the terminal
+  // stops. The call belongs to this landing, not a direction of travel.
+  const callCaps=[false,true].map(lit=>M.cached(()=>{
+    const cap=[M.bevelBox({w:.354,h:.354,d:.044,bevel:.019,color:lit?"#69f6ff":"#142732",emissive:lit?1:.39})];
+    for(const dir of [-1,1])for(const s of [-1,1]){
+      cap.push(beam(s*.087,.035*dir,.029,0,.121*dir,.029,.031,lit?"#092337":"#d9ffff",lit?.32:.97));
+    }
+    return mesh(cap);
+  }));
   const keys=stops.map(text=>[keycap(text,false),keycap(text,true)]);
   const plate=M.cached(()=>mesh([M.bevelBox({w:1.39,h:2.69,d:.13,bevel:.06,color:"#638597"}),
     box(0,0,.057,1.29,2.59,.05,"#091d2b")]));
@@ -227,7 +229,8 @@
       if(!cold.has(g))cold.set(g,BL.pokerMarble.staticMesh(iceTrim(g)));
       return cold.get(g);
     };
-    const digits=keys.map(pair=>pair.map(make=>make()));
+    const digits=keys.map(pair=>pair.map(make=>make())),caps=callCaps.map(make=>make());
+    const rims=["#ab9675","#7c9cac"].map(color=>M.bevelBox({w:.435,h:.435,d:.065,color,bevel:.025,emissive:.36}));
     const add=(parent,g,x,y,z)=>{
       const n=S.createNode({geometry:g,position:{x,y,z}});n.glow=1;S.addChild(parent,n);return n;
     };
@@ -371,16 +374,11 @@
           if(!floor)parts.push(box(x,y+.01,rear,6.8,.04,.39,gilt));
           const post=floor?x-pitch/2:i?mid:mid-7.32;
           // A flat seat in the carved jamb keeps the face clear of facets.
-          if(floor)ceilings.push(box(post,y+1.38,rear+.23,.36,floor===1?1.04:.52,.41,blue));
-          for(const dir of [-1,1]){
-            if(!names[floor+dir])continue;
-            const h=y+1.38-(floor===1?dir*.26:0);
-            const button=BL.highRollers.landingButton(root,add,post,h,rear+(floor?.47:.345),dir<0,floor?"#7c9cac":undefined);
-            button.lit.geometry=callLights[dir<0?1:0]();
-            button.lit.glow=1.55;
-            car.calls.push({floor,button});
-            register(button.callButton,car,floor,floor);
-          }
+          if(floor)ceilings.push(box(post,y+1.38,rear+.23,.45,.48,.41,blue));
+          const button=add(root,rims[floor?1:0],post,y+1.38,rear+(floor?.47:.345));
+          const cap=add(button,caps[0],0,0,.048);
+          car.calls.push({floor,cap,caps});
+          register(button,car,floor,floor);
           const pair=[];
           for(const k of [-1,1]){
             const n=add(root,leaf(),x+k*1.68,y,rear);
@@ -411,8 +409,9 @@
   const illuminate=(car,floor)=>{
     for(const call of car.calls){
       const active=call.floor===floor;
-      call.button.lit.visible=active;
-      call.button.push.position.z=active?.034:.048;
+      call.cap.geometry=call.caps[active?1:0];
+      call.cap.glow=active?1.55:1;
+      call.cap.position.z=active?.034:.048;
     }
   };
   const pose=(car,at,to,moving,duration,open)=>{
@@ -461,7 +460,7 @@
       const owner={kind:"galleryLift",car,floor,to,label:floor<0?"Go to "+stops[to]+" · "+names[to]:"Call lift",priority:2,pickRay:ray=>{
         if(!available(owner) || ray.dz>=0)return Infinity;
         const m=node.world,t=(m[14]+(floor<0?.13:.077)-ray.oz)/ray.dz;
-        const half=floor===1?.26:floor<0?.41:.36;
+        const half=floor<0?.41:.4;
         return Math.abs(ray.ox+t*ray.dx-m[12])<=(floor<0?.56:.46) && Math.abs(ray.oy+t*ray.dy-m[13])<=half?t:Infinity;
       }};
       input.add(node,owner);targets.push(node);

@@ -1222,11 +1222,13 @@
     let last;
     for(let j=0;j<=rows;j++){
       const z=z0+(z1-z0)*j/rows,row=[];
+      // Include the neighbouring row so no sloping facet cuts through a suite lid.
+      const clearance=abs(z)<=12+step?BL.pokerGalleryLifts.upper+BL.pokerSuiteArt.lid+.05:-Infinity;
       for(let i=0;i<=cols;i++){
         const x=x0+(x1-x0)*i/cols,dist=Math.min(i,j,cols-i,rows-j);
         const q=y===BL.pokerGalleryLifts.top?BL.pokerCeiling.shelf(z):0;
         const fold=Math.max(.1,8.03-roofY(x,z-54))*.79;
-        const h=y+q+.12-Math.min(1,dist*.61)*fold;
+        const h=Math.max(clearance,y+q+.12-Math.min(1,dist*.61)*fold);
         const v=ice(g,x,h,z);row.push(v);
         if(i && j){
           cut(g,last[i-1],v,row[i-1],blues[2]);
@@ -1298,7 +1300,10 @@
           cut(rock,.66+.09*chip,chute?.08:-.09-.31*shoulder),cut(rock,.91,chute?.04:-.65*shoulder),
           cut(rock,1,-shoulder),cut(rock,1,0)];
         // Sink the last row into the slab to avoid coplanar triangles.
-        if(shoulder)rock.verts[ring[4]*3+1]+=s>0?.18:-.08;
+        // At the suite windows the lower arch must close inside the slab.
+        // Its top return flares several metres inwards under the finish.
+        const belowSuite=y===lower && abs(z+dz*U)<=12;
+        if(shoulder)rock.verts[ring[4]*3+1]+=s>0 && !belowSuite?.18:-.08;
         const glass=point(pane,u,v,.72);
         // Outside, turn back from the same translucent lip to the
         // shared edge of the next bay. The back of the wall has its
@@ -1352,7 +1357,7 @@
     }
     // The outer corners and suite returns flare into the roof like
     // the buttresses of the vault. Keep their toes on the wall line.
-    const spur=(x,z,y,lid,r)=>{
+    const spur=(x,z,y,lid,r,side=0)=>{
       let last;
       const n=lite?9:17;
       for(let j=0;j<=10;j++){
@@ -1360,7 +1365,14 @@
         for(let i=0;i<n;i++){
           const a=i*tau/n+.073*j;
           const w=(.26+r*(.08*sin(4*a+j)+.24*rng()+.27*t+3.48*t**3))*(1+.16*cos(3*a+z));
-          row.push(ice(rock,x+w*cos(a),h+.28*sin(i+j)*sin(t*PI),z+w*sin(a)));
+          let X=x+w*cos(a),Z=z+w*sin(a);
+          if(side){
+            // Keep the public flare, folding the inside back into the
+            // two 15 cm skins before it can pierce the salon linings.
+            const inset=Math.max(0,(side*(X-x)+.45+12-abs(Z))*.5-.12);
+            X-=side*inset;Z+=Math.sign(z)*inset;
+          }
+          row.push(ice(rock,X,h+.28*sin(i+j)*sin(t*PI),Z));
           if(last){
             const k=(i+n-1)%n;
             if(i){cut(rock,last[k],row[k],row[i],blues[2]);cut(rock,last[k],row[i],last[i],blues[3]);}
@@ -1376,7 +1388,7 @@
         if(e.north || e.len<8)continue;
         spur(e.x,e.z,y,lid,.72);
       }
-      if(y===upper)for(const q of BL.pokerBasement.suites)for(const z of [-11.86,11.86])spur(q.door+q.sign*.45,z,y,lid,.91);
+      if(y===upper)for(const q of BL.pokerBasement.suites)if(q.dx)for(const z of [-11.86,11.86])spur(q.door+q.sign*.45,z,y,lid,.91,q.sign);
     }
     // Carry the full outer contour around both landings, including
     // the lift pit. The old shortcut along the hall left the underside

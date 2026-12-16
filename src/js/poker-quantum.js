@@ -52,7 +52,7 @@
       return {node,side,pickRay};
     });
   };
-  const buildSteps=function* (add,lite,slice,cx,top,lower,upper,rz,light){
+  const buildSteps=function* (add,lite,slice,cx,top,upper,rz,light){
     const rotor=add(null,cx,top),pulses=[],segments=lite?28:80;
     const mount=(geometry,angle=0)=>{
       const n=S.createNode({geometry});
@@ -152,9 +152,6 @@
       mount(harness,a);mount(rods,a);
     }
     yield* BL.buildTasks.pause(slice);
-    const shades=["#376478","#69faff","#ff9c3c"].map((c,i)=>pack(box(0,0,6.03,.312,.014,.16,c,i?1:.55)));
-    const lamps=[];
-    for(let i=0;i<100;i++)lamps.push(add(shades[0],cx,lower+.018,0,Math.PI+i*tau/100));
     const padZ=rz+.125,pads=screens(add,cx,upper,padZ);
     const near=(x,y,z,side=Math.sign(z))=>Math.abs(y-upper)<.65 && side*z>=rz &&
       Math.hypot(x-cx,side*z-padZ)<=1.4;
@@ -166,7 +163,6 @@
       for(const button of gates)button.setAttribute("aria-pressed",+button.dataset.gates===n);
       zeros.textContent="0 → —";ones.textContent="1 → —";
       note.textContent=n===1?"|0⟩ → H → Measure. Expect about half of each reading.":"|0⟩ → H → H → Measure. Expect all zeros.";
-      for(const lamp of lamps)lamp.geometry=shades[0];
       pulse=-1;
       for(const ring of pulses)ring.visible=false;
       light(-1);
@@ -181,7 +177,6 @@
       let count=0;
       const cut=Math.round(b*b*65536);
       for(let i=0;i<100;i++)if(BL.math.randomInt(65536)<cut)count++;
-      for(let i=0;i<100;i++)lamps[i].geometry=shades[i<100-count?1:2];
       zeros.textContent="0 → "+(100-count);ones.textContent="1 → "+count;
       note.textContent=n===1?"One H makes 0 and 1 equally likely. The split varies. Try two gates before measuring.":
         "The second H cancels the amplitude for 1. With no measurement between gates, every trial returns to 0.";
