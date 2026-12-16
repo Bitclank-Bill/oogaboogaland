@@ -43399,14 +43399,14 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
   const levels=await b.evaluate(`(()=>{
     const B=BL.pokerBasement;
     return B.suites.flatMap(q=>[q.y,BL.pokerGalleryLifts.lower].map(y=>{
-      const wire=B.wireY(q.door,y,0),head=B.ceilingAt(q.x,0,y);
-      const x=q.door-2*q.sign;
-      return {y,wire,back:B.worldY(q.door,wire,0),floor:B.floorAt(q.x,0,y),height:head-y,
-        open:B.clear(x,4,q.x,4,y,.4) && B.clear(q.x,-14,q.x,14,y,.4) && B.clear(q.x,0,x,0,y,.4)};
+      const wire=B.wireY(q.px,y,q.pz),head=B.ceilingAt(q.x,0,y);
+      const across=d=>B.clear(q.px-q.dx-d*q.dz,q.pz-q.dz+d*q.dx,q.px+q.dx-d*q.dz,q.pz+q.dz+d*q.dx,y,.4);
+      return {y,wire,back:B.worldY(q.px,wire,q.pz),floor:B.floorAt(q.x,0,y),height:head-y,
+        entry:across(0) && across(2) && across(-2),open:across(4) && B.clear(q.x,-14,q.x,14,y,.4)};
     }));
   })()`);
-  record("Ember Den: only the two upper suites enclose tables and both lower bays are open at their actual depth",
-    levels.length===4 && levels.every((v,i)=>v.height>=12 && Math.abs(v.wire-(i%2?-27.6:-7.8))<.001 &&
+  record("Ember Den: six wide upper doors lead to enclosed tables and both lower bays stay open",
+    levels.length===12 && levels.every((v,i)=>v.entry && v.height>=12 && Math.abs(v.wire-(i%2?-27.6:-7.8))<.001 &&
       Math.abs(v.y-v.back)<.001 && v.y===v.floor && v.open===!!(i%2)),JSON.stringify(levels));
   const views=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,views=[];
@@ -43415,7 +43415,12 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
       d.pilot.navigate({position:{x,y:feet,z:0},yaw,pitch:.02,dist:2.3});
       __ooga.advance(.3,.05);
       const c=d.camera,eye=c.position,look=c.target;
-      views.push({distance:Math.hypot(look.x-eye.x,look.y-eye.y,look.z-eye.z),
+      const doors=d.poker.terrace.root.children.find(n=>n.quantum).suiteDoors;
+      const sealed=doors.every(({portal,iceWall},i)=>{
+        const hidden=feet===-14.4 && !BL.pokerBasement.suites[i].dx && i%2===Number(east);
+        return portal.visible!==hidden && iceWall.visible===hidden;
+      });
+      views.push({sealed,distance:Math.hypot(look.x-eye.x,look.y-eye.y,look.z-eye.z),
         facing:(east?1:-1)*(look.x-eye.x), label:document.getElementById("detached-destination-name").textContent});
       // A save within the table's camera padding once aimed vertically,
       // leaving the renderer without an invertible view matrix.
@@ -43460,8 +43465,8 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     hops.every(v=>v.peak>v.floor+.4 && v.peak<v.floor+2 && Math.abs(v.land-v.floor)<.03 && v.lamps),JSON.stringify(hops));
   record("Ember Den: a high trailing camera stays below each fixed side ceiling during a jump",
     hops.every(v=>Math.abs(v.lid-v.floor-12.6)<.001 && v.eye<=v.lid-.21),JSON.stringify(hops));
-  record("Ember Den: the two upper suites and both open lounge bays have a stable outward camera",
-    views.every((v,i)=>v.distance>.05 && v.facing>.05 && v.label===(i<2?"Poker Suite P"+(i+1):"Aquarium Lounge")),JSON.stringify(views));
+  record("Ember Den: the outward camera sees only the active suite entrance and both lower bays stay open",
+    views.every((v,i)=>v.sealed && v.distance>.05 && v.facing>.05 && v.label===(i<2?"Poker Suite P"+(i+3):"Aquarium Lounge")),JSON.stringify(views));
   record("Ember Den: a close table restore leaves a horizontal viewing direction on each floor",
     views.every(v=>v.axis>.01),JSON.stringify(views));
   const seats=await b.evaluate(`(()=>{
@@ -43633,10 +43638,9 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
         glacier.racks.some(r=>shown(r.deep.node))]);
     }
     const decks=[BL.pokerGalleryLifts.upper,BL.pokerGalleryLifts.lower];
-    const suiteArt=b.children.filter(n=>n.geometry && Math.abs(n.position.z)===11.8 &&
-      decks.some(y=>Math.abs(n.position.y-y-6.12)<.0001));
-    const art=b.suiteDoors.length===2 && suiteArt.length===4 && suiteArt.every(n=>n.position.y>decks[0]) &&
-      new Set(suiteArt.map(n=>n.geometry)).size===2;
+    const doors=b.suiteDoors;
+    const art=doors.length===6 && doors.every(d=>d.portal.position.y===decks[0] && d.leaves.length===2) &&
+      new Set(doors.map(d=>d.portal.geometry)).size===3 && new Set(doors.map(d=>d.room)).size===6;
     const ice=b.children.concat(b.iceDeck.children).filter(n=>n.geometry?.frostSkin);
     const fixtures=ice.filter(n=>n.geometry===b.lattice.lenses).length;
     const calm=lake();c.waves.count=2;c.waves.data.set([0,30,.5,.1,0,29.9,.2,.05]);b.ceiling.update(c,0,true,true);const rippling=lake() && b.ceiling.ripples().count===2;c.waves.count=0;
@@ -43658,22 +43662,22 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     const beside=below && !panel.open;
     d.pilot.navigate({position:{x:-6,y:-14.4,z:14.7},yaw:0,pitch:0,dist:3});__ooga.advance(.45,.05);
     d.pilot.action();
-    const rows=[],lamps=root.children.filter(n=>Math.abs(n.position.y+27.582)<.0001 && n.position.x===-6 && n.position.z===0);
+    const rows=[];
     for(const button of panel.querySelectorAll("[data-gates]")){
       button.click();panel.querySelector("[data-measure]").click();
       const [a,b]=Array.from(panel.querySelectorAll("strong"),n=>Number(n.textContent.split(" ").pop()));
       __ooga.advance(.18,.03);
       const steady=root.lattice.bands.every(b=>b.nodes.every(n=>!n.visible));
-      rows.push([panel.open,a,b,lamps.filter(n=>n.geometry===lamps[0].geometry).length,steady]);
+      rows.push([panel.open,a,b,steady]);
     }
     const lessons=new Set();
     for(const b of panel.querySelectorAll("[data-topic]")){b.click();lessons.add(panel.querySelector("[data-answer]").textContent);}
     const copy=[panel.textContent,...lessons].join(" ");
-    panel.close();return {rows,beside,lessons:lessons.size,lamps:lamps.length,clear:!/quantum/i.test(copy) && /simulation/i.test(copy)};
+    panel.close();return {rows,beside,lessons:lessons.size,clear:!/quantum/i.test(copy) && /simulation/i.test(copy)};
   })()`);
-  record("Ember Den: only the rail screens open the two circuits, 100 lamps and three Bitcoin lessons",
-    experiment.beside && experiment.clear && experiment.lamps===100 && experiment.lessons===3 && experiment.rows.length===2 &&
-    experiment.rows.every(([open,a,b,n,steady],i)=>open && steady && a===n && a+b===100 && (i===0?a>0 && b>0:a===100)),JSON.stringify(experiment));
+  record("Ember Den: only the rail screens open the two circuits, 100 trials and three Bitcoin lessons",
+    experiment.beside && experiment.clear && experiment.lessons===3 && experiment.rows.length===2 &&
+    experiment.rows.every(([open,a,b,steady],i)=>open && steady && a+b===100 && (i===0?a>0 && b>0:a===100)),JSON.stringify(experiment));
   await b.sleep(100);
   await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug;

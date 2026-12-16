@@ -784,7 +784,7 @@
     let nextTide=0,pressure=-1,tideNote=0;
     const oceanSound=(ear,time)=>{
       const sea=ear.ocean;
-      if(!sea || !sea.life || muted || document.hidden)return;
+      if(!sea || !sea.life || ear.suite || muted || document.hidden)return;
       const phase=sea.age<3?0:sea.age<6?1:sea.age<10?2:sea.age<15?3:sea.age<20?4:-1;
       const beat=phase>=0 && phase!==pressure;
       pressure=phase;
