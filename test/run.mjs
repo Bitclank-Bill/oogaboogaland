@@ -58314,15 +58314,27 @@ const raceRigChecks = async () => {
     // The bear and its carved stand use the same frost palette inside the rotating ice volume.
     // The bear now varies the ice tilt continuously across the surface.
     // Only the opt-in polished-metal branch is new. Check the rest against the previous shader below.
-    "930494b6f76d31a4778335b0676e97302bd6900a8c7a3fadb89e9448f7e84d55",
+    // Ember Den adds opt-in magma, basalt and gallery firelight to the shared fragment shader.
+    "5661b665efe8b9fbed38a514bbba44ba9a0555468f31d30e61ed21cb21e660f4",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
   const fragment = context.window.__ordinaryRigProof[1];
-  const polished = fragment.indexOf("  } else if (uChrome > 1.0) {");
-  const chrome = fragment.indexOf("  } else if (uChrome != 0.0) {", polished);
+  // Remove only the gallery additions before comparing with the original polished-metal baseline.
+  const withoutGallery = fragment
+    .replace("uniform float uFirelight;\n", "")
+    .replace(/\/\/ Follow each channel's banks,[\s\S]*?(?=vec3 matrixGlyphColor\()/, "")
+    .replace("  else if (nl > 42.0 && nl < 45.0) col = basaltShade(surfaceBright);\n", "")
+    .replace(/  else if \(nl > 12\.0 && nl < 20\.0\) \{\n    if \(nl < 15\.0 \|\| nl > 17\.0\) col = magmaShade\(nl > 17\.0, surfaceBright\);\n    else col = lavaShade\(surfaceBright\);\n  \}\n/,
+      "  else if (nl > 12.0 && nl < 20.0) col = lavaShade(surfaceBright);\n")
+    .replace(/  \/\/ The hot end of the gallery receives light[\s\S]*?(?=  glassAlpha \*= fallAlpha)/, "");
+  record("Ember Den firelight: other fragment paths retain their previous bytes",
+    createHash("sha256").update(withoutGallery).digest("hex") ===
+      "930494b6f76d31a4778335b0676e97302bd6900a8c7a3fadb89e9448f7e84d55");
+  const polished = withoutGallery.indexOf("  } else if (uChrome > 1.0) {");
+  const chrome = withoutGallery.indexOf("  } else if (uChrome != 0.0) {", polished);
   record("polished metal: regular chrome and all other fragment paths retain their previous bytes",
-    polished > 0 && chrome > polished && createHash("sha256").update(fragment.slice(0, polished) + fragment.slice(chrome)).digest("hex") ===
+    polished > 0 && chrome > polished && createHash("sha256").update(withoutGallery.slice(0, polished) + withoutGallery.slice(chrome)).digest("hex") ===
       "a0e35724da7aa9bfb74664e9c84c2df6ada07d8e77d118fad9c0ffbe8284ed23");
   const extract = (name, next) => rendererSource.slice(rendererSource.indexOf(`    const ${name} =`), rendererSource.indexOf(next, rendererSource.indexOf(`    const ${name} =`))).trim();
   const cachedRig = {}, cachedGeometry = { meshRig: cachedRig }, cacheRecords = new Map([[cachedGeometry, {}]]), uniformCalls = [];
