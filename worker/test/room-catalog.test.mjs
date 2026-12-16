@@ -61,7 +61,8 @@ const host = async ({ enabled = true, rows = [], name = "island" } = {}) => {
   h.wake = async () => { h.room = new context.Room(ctx, env); await ready; return h.room; };
   h.join = async (id = 1, login = "owner", resume = null) => {
     const count = sockets.length;
-    const response = await h.room.fetch({ url: `https://island.invalid/room${resume ? "?resume=" + resume : ""}`, headers: new Headers({ upgrade: "websocket",
+    const entry = env.ROOM ? env.ROOM.getByName("island") : h.room;
+    const response = await entry.fetch({ url: `https://island.invalid/room?zone=${name}${resume ? "&resume=" + resume : ""}`, headers: new Headers({ upgrade: "websocket",
       "x-player-id": String(id), "x-player-login": login, "x-player-contributor": "0" }) });
     return { response, ws: sockets[count] };
   };
@@ -223,6 +224,51 @@ test("catalog expiry stops NPC authority in memory while keeping connected playe
   assert.equal(h.state.reads, reads, "expiry detection never reads storage from a message");
 });
 
+test("regression: the island retires the old suite members once on upgrade", async () => {
+  const island = await host({ enabled: false, rows: [] }), ended = [];
+  island.stored.set("suiteViews", [{ index: 0, generation: 7, members: [3, 4] }]);
+  island.env.GAMES = { idFromName: name => name, get: () => ({ changeSuite: async (...args) => ended.push(args) }) };
+  await island.wake();
+  assert.equal(island.stored.has("suiteViews"), false);
+  await island.wake();
+  assert.deepEqual(ended, [3, 4].map(id => ["poker:suite-p1:v1", id, 7, "disconnect"]));
+});
+
+test("contract: crossing rooms replaces the old voice but carries Commons history and account links", async () => {
+  const rows = [{ handle: "owner" }, { handle: "guest" }];
+  const island = await host({ enabled: false, rows });
+  const aquarium = await host({ enabled: false, rows, name: "emberden-aquarium" });
+  island.env.ROOM = aquarium.env.ROOM = { getByName: name => name === "island" ? island.room : aquarium.room };
+  const { ws: old } = await island.join(), { ws: guest } = await island.join(2, "guest");
+  const player = island.room.players.get(1);
+  player.voice.pub = "live";
+  await island.send(old, { t: "link", to: 2, on: true });
+  await island.send(guest, { t: "link", to: 1, on: true });
+  const { ws: diver } = await aquarium.join();
+  assert.equal(old.closed.reason, "replaced");
+  assert.equal(player.voice.pub, null);
+  assert.deepEqual(diver.sent.find(m => m.t === "links").linked, [2]);
+  const chat = { t: "chat", text: "from below", clientId: "d1" };
+  await aquarium.send(diver, chat);
+  assert.ok(diver.sent.some(m => m.t === "chat-ack" && m.clientId === "d1"));
+  await island.send(guest, { t: "chat", text: "from above", clientId: "g1" });
+  for (const ws of [guest, diver]) assert.deepEqual(ws.sent.filter(m => m.t === "chat").map(m => m.text), ["from below", "from above"]);
+  await aquarium.send(diver, { t: "link-all" });
+  assert.deepEqual(guest.sent.filter(m => m.t === "links").at(-1).linked, []);
+  const { ws: back } = await island.join();
+  assert.equal(diver.closed.reason, "replaced");
+  assert.deepEqual(back.sent.find(m => m.t === "links").wants, []);
+  await island.send(back, chat);
+  assert.equal(guest.sent.filter(m => m.t === "chat").length, 2, "retry after crossing");
+  const { ws: again } = await aquarium.join();
+  assert.deepEqual(again.sent.find(m => m.t === "chat-history").messages.map(m => m.text), ["from below", "from above"]);
+  assert.equal(aquarium.room.denOccupied(), true);
+  await Promise.all([island.join(), aquarium.join()]);
+  assert.equal(island.room.players.has(1), false);
+  assert.equal(aquarium.room.players.has(1), true);
+  assert.equal(island.room.joins.size, 0);
+});
+
 test("contract: two riders and both Ember Den rooms follow the same lifts across simultaneous calls and sleep", async () => {
   const rows = [{ handle: "owner" }, { handle: "guest" }, { handle: "diver" }];
   const island = await host({ enabled: false, rows });
@@ -255,6 +301,8 @@ test("contract: two riders and both Ember Den rooms follow the same lifts across
   await aquarium.wake();
   const joining = await board(aquarium, 1, 34.15, -27.6, -37);
   assert.deepEqual(trips(joining), trips(a));
+  assert.equal(a.closed.reason, "replaced");
+  assert.equal(island.room.players.has(1), false);
   await aquarium.send(joining, { ...order, start: first.start });
   assert.deepEqual(trips(joining)[0], first);
   aquarium.state.now += 6000;
@@ -264,7 +312,7 @@ test("contract: two riders and both Ember Den rooms follow the same lifts across
   await island.send(b, { ...order, to: 0, start: first.start });
   assert.equal(trips(joining)[0].from, 2);
   assert.equal(trips(joining)[0].to, 0);
-  assert.deepEqual(trips(joining), trips(a));
+  assert.deepEqual(trips(joining), trips(b));
 });
 
 test("lost and reclaimed sockets keep private suite poses and voice until a real drop or revocation", async()=>{

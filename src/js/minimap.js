@@ -61,6 +61,8 @@
   const create = ({ current, ready }) => {
     const $ = id => document.getElementById(id);
     const glass = document.body.dataset.ui === "next";
+    const reducedMotion = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+    const still = () => !!reducedMotion && reducedMotion.matches;
     const root = $("minimap"), title = $("minimap-title"), scaleLabel = $("minimap-scale");
     const ghostMap = $("ghost-minimap");
     const zoomIn = $("minimap-zoom-in"), zoomOut = $("minimap-zoom-out"), expand = $("minimap-expand"), toggle = $("minimap-toggle");
@@ -443,10 +445,12 @@
     };
     // A face in a ring: the player's Ooga, or a dot while its face is still to be drawn.
     const avatar = (g, x, y, r, face, ring, glow) => {
-      g.save();
-      if (glow) { g.shadowColor = ring; g.shadowBlur = glow; }
+      if (glow) {
+        g.save(); g.globalAlpha = 0.28;
+        g.beginPath(); g.arc(x, y, r * 1.22 + glow * 0.45, 0, TAU); g.fillStyle = ring; g.fill();
+        g.restore();
+      }
       g.beginPath(); g.arc(x, y, r * 1.22, 0, TAU); g.fillStyle = ring; g.fill();
-      g.restore();
       g.beginPath(); g.arc(x, y, r, 0, TAU); g.fillStyle = "#13262a"; g.fill();
       if (face) {
         g.save(); g.beginPath(); g.arc(x, y, r, 0, TAU); g.clip();
@@ -464,13 +468,16 @@
       project(v, x, z, v.round ? v.mx - 12 * k : -10 * k);
       const tx = out.x, ty = out.y, inside = out.in;
       project(v, at.x, at.z, 1e9);
-      g.setLineDash(DASH); g.lineDashOffset = -t * 12 * k;
+      const quiet = still();
+      g.setLineDash(DASH); g.lineDashOffset = quiet ? 0 : -t * 12 * k;
       g.beginPath(); g.moveTo(out.x, out.y); g.lineTo(tx, ty);
       g.lineWidth = 2 * k; g.strokeStyle = glow; g.stroke(); g.setLineDash(NO_DASH);
-      const pulse = 0.5 + 0.5 * Math.sin(t * 5);
+      const pulse = quiet ? 0.5 : 0.5 + 0.5 * Math.sin(t * 5);
       if (inside || !v.round) {
         g.save(); g.translate(tx, ty);
-        g.shadowColor = ink; g.shadowBlur = (6 + pulse * 8) * k;
+        g.globalAlpha = 0.25 + pulse * 0.15;
+        g.beginPath(); g.arc(0, 0, (8 + pulse * 4) * k, 0, TAU); g.fillStyle = ink; g.fill();
+        g.globalAlpha = 1;
         if (diamond) { g.rotate(Math.PI / 4); g.fillStyle = ink; g.fillRect(-4.5 * k, -4.5 * k, 9 * k, 9 * k); }
         else { const s = k * (v.round ? 0.7 : 1.1); g.translate(-12 * s, -22 * s); g.scale(s, s); g.fillStyle = ink; g.fill(pinIcon); }
         g.restore();
@@ -552,7 +559,8 @@
           continue;
         }
         let flare;
-        if (v.round) {
+        if (still()) flare = 0.4;
+        else if (v.round) {
           // How long since the sweep crossed this bearing, 0 to 1: a face flares as the sweep passes and fades after.
           const bearing = (Math.atan2(out.y - v.my, out.x - v.mx) + TAU) % TAU;
           flare = Math.max(0, 1 - ((sweepAngle - bearing) % TAU + TAU) % TAU / TAU * 4);
@@ -572,9 +580,10 @@
         if (selected.kind === "self") { g.beginPath(); g.arc(x, y, 24 * k, 0, TAU); g.lineWidth = 2 * k; g.strokeStyle = INK.select; g.stroke(); }
         return;
       }
-      g.shadowColor = INK.meGlow; g.shadowBlur = 10 * k;
+      g.save(); g.globalAlpha = 0.28;
+      g.beginPath(); g.arc(x, y, 11 * k, 0, TAU); g.fillStyle = INK.meGlow; g.fill();
+      g.restore();
       arrow(g, x, y, heading, 8 * k, INK.me);
-      g.shadowBlur = 0;
     };
     const drawMarks = (v, t) => {
       const guided = BL.destinationMap.guiding?.(way) || "";
@@ -621,6 +630,7 @@
       }
     };
     let wayMetres = -1, wayText = "";
+    let lastRadarX = NaN, lastRadarZ = NaN, lastRadarYaw = NaN, lastRadarAt = 0;
     const drawRadar = t => {
       const v = radar, g = v.g, k = v.k, inner = v.mx - 4 * k;
       v.cx = at.x; v.cz = at.z; v.cos = Math.cos(yaw); v.sin = Math.sin(yaw);
@@ -634,7 +644,7 @@
       g.lineWidth = 1 * k; g.strokeStyle = INK.ring;
       for (let i = 1; i <= 2; i++) { g.beginPath(); g.arc(v.mx, v.my, inner * i / 3, 0, TAU); g.stroke(); }
       const sweepAngle = (t / SWEEP_S) % 1 * TAU;
-      if (v.sweep) {
+      if (v.sweep && !still()) {
         g.save(); g.translate(v.mx, v.my); g.rotate(sweepAngle); g.translate(-v.mx, -v.my);
         g.fillStyle = v.sweep; g.fillRect(0, 0, v.w, v.h); g.restore();
       }
@@ -676,7 +686,7 @@
       drawLandmarks(v, true);
       if (selected.kind === "ground") {
         project(v, selected.x, selected.z, 1e9);
-        g.beginPath(); g.arc(out.x, out.y, (6 + 3 * Math.sin(t * 6)) * k, 0, TAU);
+        g.beginPath(); g.arc(out.x, out.y, (still() ? 6 : 6 + 3 * Math.sin(t * 6)) * k, 0, TAU);
         g.lineWidth = 2 * k; g.strokeStyle = INK.select; g.stroke();
       }
       drawMarks(v, t);
@@ -1102,7 +1112,7 @@
       const body = document.body.classList;
       return body.contains("game-mode") || body.contains("cloud-hopper-active") || body.contains("arcade-game") || GAMES.has(scene.id) || !fullOpen && !!document.querySelector("dialog:modal");
     };
-    const update = now => {
+    const update = (now, layoutOnly = false) => {
       // The radar's work runs only while it shows or the full map is open; otherwise the place is only kept known, so
       // the full map opens at once wherever it can draw.
       const scene = ready() ? current() : null;
@@ -1132,11 +1142,14 @@
         // The floor plan is taken again once the visitor has walked or climbed far enough from where it was taken.
         // Outdoors it is taken too, for the detail laid over the terrain.
         const open = !!map && !under;
-        if (scene.root && (!survey || sOpen !== open) && (surveyScene !== scene || sOpen !== open || Math.hypot(at.x - sX, at.z - sZ) > RESURVEY_MOVE || Math.abs(at.y - sY) > RESURVEY_RISE)) startSurvey(scene, at, open);
+        const riseLimit = open ? 8 : RESURVEY_RISE;
+        if (scene.root && (!survey || sOpen !== open) && (surveyScene !== scene || sOpen !== open || Math.hypot(at.x - sX, at.z - sZ) > RESURVEY_MOVE || Math.abs(at.y - sY) > riseLimit)) startSurvey(scene, at, open);
       }
       const next = map && !under ? "terrain" : scene.root && (surveyScene === scene) ? "floor" : "";
       if (next !== mode) { mode = next; selected.kind = ""; }
       if (!mode || blocked && !fullOpen || !on && !fullOpen) { show(false); if (fullOpen && !mode) closeFull(); return; }
+      // Boot can size the radar without visiting nodes whose world matrices have not been drawn yet.
+      if (layoutOnly) { setCaption(); show(!fullOpen); return; }
       // Outdoors the detail is surveyed once the terrain picture is whole.
       if (mode === "terrain" && painted < TERRAIN) bakeStep();
       else surveyStep(fullOpen ? BAKE_FULL_MS : BAKE_MS);
@@ -1155,6 +1168,9 @@
       }
       show(true);
       if (!radar.w) return;
+      const moved = Math.abs(at.x - lastRadarX) > 1e-3 || Math.abs(at.z - lastRadarZ) > 1e-3 || Math.abs(yaw - lastRadarYaw) > 1e-3 || Math.abs(range - RANGES[zoomIndex]) > 0.01 || painted < TERRAIN || !!survey;
+      if (!moved && now - lastRadarAt < 50) return;
+      lastRadarX = at.x; lastRadarZ = at.z; lastRadarYaw = yaw; lastRadarAt = now;
       drawRadar(t);
     };
     const setOn = next => {

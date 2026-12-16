@@ -2862,14 +2862,31 @@ uniform sampler2D uTex;
 uniform vec2 uDir;
 out vec4 oColor;
 void main() {
-  float w[5] = float[](0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216);
-  vec3 sum = texture(uTex, vUv).rgb * w[0];
-  for (int i = 1; i < 5; i++) {
-    vec2 o = uDir * float(i);
-    sum += texture(uTex, vUv + o).rgb * w[i];
-    sum += texture(uTex, vUv - o).rgb * w[i];
-  }
+  vec2 o1 = uDir * 1.3846154;
+  vec2 o2 = uDir * 3.2307692;
+  vec3 sum = texture(uTex, vUv).rgb * 0.227027;
+  sum += (texture(uTex, vUv + o1).rgb + texture(uTex, vUv - o1).rgb) * 0.3162162;
+  sum += (texture(uTex, vUv + o2).rgb + texture(uTex, vUv - o2).rgb) * 0.0702700;
   oColor = vec4(sum, 1.0);
+}`;
+  const SHAFT_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uDepth;
+uniform vec4 uShaft;
+out vec4 oColor;
+void main() {
+  vec2 march = (uShaft.xy - vUv) / 28.0;
+  vec2 uv = vUv + march * fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+  float light = 0.0, w = 1.0;
+  for (int i = 0; i < 28; i++) {
+    light += step(0.99999, texture(uDepth, uv).r) * w;
+    w *= 0.955;
+    uv += march;
+  }
+  vec2 a = (vUv - uShaft.xy) * vec2(uShaft.w, 1.0);
+  float amount = light / 28.0 * (1.0 - smoothstep(0.0, 0.9, length(a)));
+  oColor = vec4(amount, 0.0, 0.0, 1.0);
 }`;
   // Display grade over every scene: obscurance, two bloom radii, a soft shoulder that rolls hot light off instead
   // of clipping it, a soft S curve, rich animation-cel saturation, cool shadows under warm highlights, vignette
@@ -2928,19 +2945,9 @@ vec3 throughIce(vec3 scene) {
 void main() {
   vec3 col = texture(uScene, vUv).rgb;
   if(uIce>0.0) col=throughIce(col);
-  // Sun shafts: open sky marched toward the sun's place on screen, so the light streams past every
-  // silhouette standing in front of it.
+  // Sun shafts: sampled from the half-resolution shaft march pass.
   if (uShaft.z > 0.0) {
-    vec2 march = (uShaft.xy - vUv) / 28.0;
-    vec2 uv = vUv + march * fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
-    float light = 0.0, w = 1.0;
-    for (int i = 0; i < 28; i++) {
-      light += step(0.99999, texture(uDepth, uv).r) * w;
-      w *= 0.955;
-      uv += march;
-    }
-    vec2 a = (vUv - uShaft.xy) * vec2(uShaft.w, 1.0);
-    col += uShaftColor * light / 28.0 * uShaft.z * (1.0 - smoothstep(0.0, 0.9, length(a)));
+    col += uShaftColor * texture(uDepth, vUv).r * uShaft.z;
   }
   col += (texture(uBloom, vUv).rgb + texture(uBloomWide, vUv).rgb * 0.7) * uBloomStrength;
   vec3 hot = max(col - 0.82, 0.0);
@@ -3063,6 +3070,20 @@ void main() {
     const records = new Map();
     // Refilled in place every frame (`activeCount` during collect), so its backing store is never dropped and regrown.
     const activeRecords = [];
+    const viewActorRecords = [];
+    let viewActorStamp = 0;
+    const walkViewActorRecords = (n) => {
+      if (!n.visible) return;
+      if (n.geometry) {
+        const rec = records.get(n.geometry);
+        if (rec && rec.active && rec.viewActorStamp !== viewActorStamp) { rec.viewActorStamp = viewActorStamp; viewActorRecords.push(rec); }
+      }
+      for (let i = 0; i < n.children.length; i++) walkViewActorRecords(n.children[i]);
+    };
+    const collectViewActorRecords = (node) => {
+      viewActorStamp++;
+      walkViewActorRecords(node);
+    };
     // Keep collect order for translucent layers. Each camera and reflection can then visit only
     // records that participate in its sparse material passes.
     const reflectedFrost = [], glassRecords = [], blendRecords = [], lineRecords = [], stageRecords = [null, [], [], [], []];
@@ -3266,6 +3287,7 @@ void main() {
         sky: compile(QUAD_VS, SKY_FS, ["uBlockSky", "uInvViewProj", "uHorizon", "uZenith", "uSun", "uSunDir", "uMoonDir", "uMoonSunDir", "uStarMatrix", "uStars", "uTime", "uHazeDrop", "uClouds", "uSea", "uSeaEye", "uSeaFog", "uSeaFogColor", "uFogVeil"]),
         frost: compile(IMAGE_VS, FROST_FS, ["uViewProj", "uPixel", "uBackdrop"]),
         blur: compile(QUAD_VS, BLUR_FS, ["uTex", "uDir"]),
+        shaft: compile(QUAD_VS, SHAFT_FS, ["uDepth", "uShaft"]),
         composite: compile(QUAD_VS, COMPOSITE_FS, ["uScene", "uBloom", "uBloomWide", "uBloomStrength", "uDepth", "uShaft", "uShaftColor", "uIce", "uIceLight", "uIceMin", "uIceMax", "uIceEye", "uIceInverse", "uIceGrain"])
       };
       programs = res.programs;
@@ -3619,6 +3641,9 @@ void main() {
       f.wideW = Math.max(1, bw >> 1);
       f.wideH = Math.max(1, bh >> 1);
       f.wide = settings.bloom ? [target(f.wideW, f.wideH, gl.RGBA8), target(f.wideW, f.wideH, gl.RGBA8)] : null;
+      f.shaftW = Math.max(1, pw >> 1);
+      f.shaftH = Math.max(1, ph >> 1);
+      f.shaft = settings.shafts && f.depth ? target(f.shaftW, f.shaftH, gl.R8) : null;
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       res.fbo = f;
     };
@@ -4658,8 +4683,8 @@ void main() {
           if (d[o + j] !== value) { d[o + j] = value; dirty = true; }
         }
         // The main view sorts visible instances to the front. This changes the upload order,
-        // but a fixed chair still casts exactly the same shadow when the visitor turns around.
-        if(stableCasters && !rec.shadowMobile && !rec.geometry.meshRig && rec.geometry.castShadow!==false){
+        // but a fixed prop still casts exactly the same shadow when the visitor turns around.
+        if(!(stableCasters && rec.shadowMobile) && !rec.geometry.meshRig && rec.geometry.castShadow!==false){
           let pose=casterPoses.get(n);
           if(!pose){
             pose={world:new Float32Array(w),frame:shadowFrame,slot:i};
@@ -4667,7 +4692,7 @@ void main() {
             if(rec.shadowCount>=0)moved=true;
           }else{
             if(pose.frame!==shadowFrame-1)moved=true;
-            if(dirty || pose.slot!==i)for(let j=0;j<16;j++)if(pose.world[j]!==w[j]){moved=true;break;}
+            if(dirty || pose.slot!==i)for(let j=0;j<16;j++)if(pose.world[j]!==w[j]){moved=true;pose.world.set(w);break;}
             pose.frame=shadowFrame;pose.slot=i;
           }
         }else if(dirty)moved=true;
@@ -5614,10 +5639,10 @@ void main() {
     // its own cropped viewport. The main pass and its depth pass always agree.
     const distantSlot = (rec, i, floor) => {
       const s = rec.spheres, o = i * 4, r = s[o+3] - CULL_MARGIN;
-      if (!floor) return screenDiameter(s[o],s[o+1],s[o+2],r) < 36;
+      if (!floor) return screenDiameter(s[o],s[o+1],s[o+2],r) < (stableCasters ? 48 : 36);
       const m = mirrorViewProj;
       const depth = m[3]*s[o]+m[7]*s[o+1]+m[11]*s[o+2]+m[15]-r;
-      const limit = rec.geometry.smallDetail?.floorPixels || 48;
+      const limit = rec.geometry.smallDetail?.floorPixels || (stableCasters ? 60 : 48);
       return depth > 0 && r * reflectorScale < limit * depth;
     };
     let reflectorScale = 0;
@@ -5988,6 +6013,12 @@ void main() {
         }
         const trim = excludeMirror && !cull && rec.trimMirror && n > 1;
         const trimLight = useProgram === "shadow" && rec.trimShadow;
+        // The hall's fixed light spans the whole room. Use the reduced silhouette
+        // for its depth map, independent of the camera so the static bake stays valid.
+        if (useProgram === "shadow" && stableCasters && crowdEnabled && part.farCount && !rec.batch) {
+          first = part.count;
+          count = part.farCount;
+        }
         const detail = !!part.farCount && crowdEnabled && !rec.batch && !cameraFeedCapture &&
           (floorCapture && (!reducedCapture || rec.captureChecked) || cull && meshPass && g.characterPart);
         if (detail || (reducedCapture && !rec.captureChecked) || trim || trimLight) {
@@ -6574,10 +6605,10 @@ void main() {
       // A scene with many overlapping painted layers can opt in even on
       // tile GPUs. Preserve the debug override and rig exclusions.
       const prepass = depthPrepassEnabled(settings, tileBased, prepassOverride, rigMode, opts.heavyOverdraw);
-      // The fast opaque shader has its own vertex path. Leave the hub and
-      // Factory on matching vertex programs wherever depth is drawn first.
+      // The fast opaque shader has its own vertex path; plainDepth draws plain faces through the same vertex shader
+      // when depth is drawn first, so tiled lighting stays depth-exact across all GPUs.
       const useTiles = opts.tiledLighting === true || (opts.singlePassLighting === true &&
-        !prepass && !rigMode && !opts.viewRoots && !(matrix && matrix.active > 0));
+        !rigMode && !opts.viewRoots && !(matrix && matrix.active > 0));
       if (projection || useTiles) programs = projectedPrograms(programs, rigMode);
       // `windTime` holds the sway where it stands (seconds; a scene's GAME MODE); otherwise the wind runs on the clock.
       const windTime = Number.isFinite(opts.windTime) ? opts.windTime : performance.now() * 0.001 % 3600;
@@ -6666,7 +6697,7 @@ void main() {
       culled = drawn = suppressed = smallCulled = rippleSurfaces = rippleWaves = 0;
       shadowFrame++;
       crowdEnabled = opts.crowdBatches === true && !rigMode;
-      stableCasters=opts.stableShadowCasters===true;
+      stableCasters = opts.stableShadowCasters === true;
       tiledLighting = useTiles && programs.projectionReady;
       tightStaticBounds=opts.tightStaticBounds===true;
       trimPassInstances = opts.trimPassInstances === true;
@@ -6965,8 +6996,10 @@ void main() {
           const node = reflectorNodes[i], t = reflectorTargets.get(node.geometry);
           // A polished floor can reuse its soft image at rest, never during a pan.
           // Cap the hold by wall time too, so slow frames never prolong a stale reflection.
-          if (t.stillView && t.valid && t.area > 0 && glossClock - t.at < (qualityName === "high" ? 5 : 7) &&
-              performance.now() - t.stillAt < 105 &&
+          // Offset a still floor refresh only when the very next frame can capture it.
+          const stagger = settings.mirrorCadence === 1 && stableCasters && shadowsOn && !reuseShadow;
+          if (t.stillView && t.valid && t.area > 0 && glossClock - t.at < (qualityName === "high" ? 5 : 7) + (stagger ? 1 : 0) &&
+              performance.now() - t.stillAt < (stagger ? 125 : 105) &&
               !node.geometry.reflectEveryFrame && node.reflectionRevision === t.revision) {
             let j = 0;
             while (j < 16 && t.stillView[j] === viewProj[j]) j++;
@@ -7094,7 +7127,9 @@ void main() {
               break;
             }
           }
-          for (let i = 0; i < activeRecords.length; i++) uploadForRender(activeRecords[i]);
+          viewActorRecords.length = 0;
+          collectViewActorRecords(viewActor.root);
+          for (let i = 0; i < viewActorRecords.length; i++) uploadForRender(viewActorRecords[i]);
           flushInstanceStream();
         } finally {
           opts.afterView?.();
@@ -7242,7 +7277,7 @@ void main() {
       if (f.samples > 0) blit(f);
       gl.disable(gl.DEPTH_TEST);
       const bw = f.bloomW, bh = f.bloomH;
-      if (settings.bloom) {
+      if (settings.bloom && bloomStrength > 0) {
         gl.useProgram(pg.blur.prog);
         gl.uniform1i(pg.blur.u.uTex, 0);
         gl.bindTexture(gl.TEXTURE_2D, f.bright);
@@ -7297,27 +7332,37 @@ void main() {
       gl.bindTexture(gl.TEXTURE_2D, f.wide ? f.wide[1].tex : f.color);
       gl.uniform1i(pg.composite.u.uBloomWide, 2);
       // The sun's place on screen, when the sky is drawn, the sun is up and roughly ahead of the view.
-      let shaft = 0;
-      if (skyOn && f.depth && settings.shafts && sy > 0.02) {
+      let shaft = 0, shaftUx = 0, shaftUy = 0;
+      if (skyOn && f.depth && f.shaft && settings.shafts && sy > 0.02) {
         const far = camera.far * 0.9;
         mat4.transformPoint4(P4, viewProj, camera.position.x + sx * far, camera.position.y + sy * far, camera.position.z + sz * far);
         if (P4[3] > 0) {
-          const ux = (P4[0] / P4[3]) * 0.5 + 0.5, uy = (P4[1] / P4[3]) * 0.5 + 0.5;
-          const off = Math.max(0, Math.hypot(ux - 0.5, uy - 0.5) - 0.5);
+          shaftUx = (P4[0] / P4[3]) * 0.5 + 0.5; shaftUy = (P4[1] / P4[3]) * 0.5 + 0.5;
+          const off = Math.max(0, Math.hypot(shaftUx - 0.5, shaftUy - 0.5) - 0.5);
           shaft = 0.55 * Math.min(1, sy * 6) * Math.max(0, 1 - off * 1.6);
-          gl.uniform4f(pg.composite.u.uShaft, ux, uy, shaft, width / height);
-          gl.uniform3fv(pg.composite.u.uShaftColor, sun);
         }
       }
-      if (!shaft) gl.uniform4f(pg.composite.u.uShaft, 0, 0, 0, 1);
-      // Only the shaft march reads the resolved depth, and it early-outs at zero strength.
-      if (shaft && f.depthFb && f.samples > 0) {
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, f.scene);
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, f.depthFb);
-        gl.blitFramebuffer(0, 0, pw, ph, 0, 0, pw, ph, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
-      }
+      // Only the shaft march reads the resolved depth, and it runs at half resolution into f.shaft.
+      if (shaft) {
+        if (f.depthFb && f.samples > 0) {
+          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, f.scene);
+          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, f.depthFb);
+          gl.blitFramebuffer(0, 0, pw, ph, 0, 0, pw, ph, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+        }
+        gl.useProgram(pg.shaft.prog);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, f.depth);
+        gl.uniform1i(pg.shaft.u.uDepth, 0);
+        gl.uniform4f(pg.shaft.u.uShaft, shaftUx, shaftUy, shaft, width / height);
+        fullscreen(pg.shaft, f.shaft.fb, f.shaftW, f.shaftH);
+        gl.useProgram(pg.composite.prog);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, f.color);
+        gl.uniform4f(pg.composite.u.uShaft, shaftUx, shaftUy, shaft, width / height);
+        gl.uniform3fv(pg.composite.u.uShaftColor, sun);
+      } else gl.uniform4f(pg.composite.u.uShaft, 0, 0, 0, 1);
       gl.activeTexture(gl.TEXTURE4);
-      gl.bindTexture(gl.TEXTURE_2D, f.depth || f.bright);
+      gl.bindTexture(gl.TEXTURE_2D, f.shaft ? f.shaft.tex : f.bright);
       gl.uniform1i(pg.composite.u.uDepth, 4);
       gl.uniform1f(pg.composite.u.uBloomStrength, settings.bloom ? bloomStrength : 0);
       fullscreen(pg.composite, null, pw, ph);

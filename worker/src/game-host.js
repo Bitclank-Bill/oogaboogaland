@@ -115,10 +115,13 @@ export class GameHost extends DurableObject {
     let next = Infinity;
     // A game due to move with nobody connected moves now, and its record (and any settlement) is written first.
     if (this.game && this.game.wakeAt && !this.game.running(now)) {
-      // (a kept poker table with nobody following it plays on only while anyone is in the Ember Den: the island room says)
+      // (a kept poker table with nobody following it plays on only while anyone is in the Ember Den: both rooms count)
       if (this.game.kept && this.game.kept()) {
         let there = true;
-        try { there = await this.env.ROOM.getByName("island").denOccupied(); } catch { /* the room unreachable: play on, and ask again next time */ }
+        try {
+          const occupied = await Promise.all(["island", "emberden-aquarium"].map(name => this.env.ROOM.getByName(name).denOccupied()));
+          there = occupied.some(Boolean);
+        } catch { /* the room unreachable: play on, and ask again next time */ }
         if (this.game.den(there, now) && !await this.save(now)) throw new Error("The game's record was not saved");
       }
       const due = this.game.wakeAt(now);

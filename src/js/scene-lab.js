@@ -349,16 +349,22 @@
   const buildSteps = function* () {
     const slice = { until: 0, budget: 20, work: 0 };
     prepared.clear();
+    // Keep the room with this visit's models, before any live crew or input exists.
+    prepared.set(models.labRoom, models.labRoom({ half: ROOM_HALF }));
+    festoons();
+    yield* BL.buildTasks.pause(slice);
     for (const contributor of contributors.activeRoster.slice()) {
       prepared.set(contributor.name, models.caveman(contributors.traitsFor(contributor.name)));
       yield* BL.buildTasks.pause(slice);
     }
+    // Start the live crew in a fresh task, even when the last model was cheap.
+    yield;
   };
   const enter = (ctx) => {
     ({ renderer, game, world, go, agentPlay } = ctx);
     camera = createCamera({ fov: 48, near: 0.25, far: 60 });
     root = createNode();
-    lab = models.labRoom({ half: ROOM_HALF });
+    lab = prepared.get(models.labRoom) || models.labRoom({ half: ROOM_HALF });
     addChild(root, lab.room);
     const dressed = festoons();
     addChild(lab.room, ...BL.dressing.nodes(dressed, { glow: 1 }));
@@ -530,7 +536,7 @@
     const all = (n) => 1 + n.children.reduce((sum, c) => sum + all(c), 0);
     return { visibleNodes: nodes, allNodes: all(root), tweens: tweenCount(), targets: input.targetCount, ...fx.stats(), ...crew.stats(), ...pile.stats(), ...(remotes ? remotes.stats() : {}) };
   };
-  const labScene = {
+  const labScene = BL.deferred.scene("lab", {
     // Voice zone: the EntropyLab group, which its cave on the island shares (`lab`).
     voiceZone: "lab.hall",
     micKey: true,
@@ -540,7 +546,7 @@
     get inMotion() {
       return pile.inMotion || fx.inMotion;
     }
-  };
+  });
   BL.scenes = BL.scenes || {};
   labScene.controlsHelp = touch => {
     const H = BL.controlsHelp, help = pilot.controlsHelp(touch, ["weapon", "attack", "swapWeapon"]), player = pilot.player;
@@ -551,5 +557,4 @@
     help.title = "Lab · " + help.title; return help;
   };
   labScene.controlsHelpHold = on => { pilot.controls.reset(); pilot.setMenuOpen(on, false); };
-  BL.scenes.lab = labScene;
 })();

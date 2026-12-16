@@ -2062,7 +2062,7 @@
         next=t+17+11*rng();audio.cue(eye.z< -55?"song":"creak",eye.x+6,eye.z-4);
       }
     };
-    return {plaque,seal,racks,submerged,shell,vista,underside,controls,update,dispose:times.dispose,
+    return {plaque,seal,racks,submerged,shell,vista,underside,controls,label,update,dispose:times.dispose,
       inspect(chain,action){return directoryBoard(chain,racks[action.rack],action.level||0,times);},
       ceilingAt(x,z,r){
         return Math.min(BL.pokerTreasury.headroom(x,z,r),collision.ceilingAt(x,z,.15,r));

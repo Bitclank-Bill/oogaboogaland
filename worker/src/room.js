@@ -125,12 +125,14 @@ export class Room extends DurableObject {
     this.catalogRevision = null;
     this.catalogGeneration = 0;
     this.catalogRoster = null;
+    this.joins = new Map();
     this.chat = chatLog();
     this.chatId = 0;
     this.chatAccepted = new Map();
     this.chatBuckets = new Map();
     this.pmAccounts = new Map();
     this.links = new Map();
+    this.linkRead = 0;
     // Until the stored voice links load, the island's word to the Audience waits (room-audience.js `world`): sent sooner,
     // it would name no linked partner and close every pull a partner in Ooga Chat holds.
     this.linksReady = false;
@@ -205,6 +207,18 @@ export class Room extends DurableObject {
       if (this.aquarium) await this.restoring("galleryTrips", trips => {
         if (Array.isArray(trips) && trips.length === 2) this.galleryTrips = trips;
       });
+      // Before the split, the island held these suites. Retire its roster
+      // against the original generation before admitting any new visitors.
+      if (!this.copy && !this.aquarium && env.GAMES) await this.restoring("suiteViews", async views => {
+        if (!Array.isArray(views)) return;
+        await Promise.all(views.map(async view => {
+          if (!view) return;
+          const name = "poker:" + pokerSuites.privateVenues[view.index] + ":v1";
+          const host = env.GAMES.get(env.GAMES.idFromName(name));
+          for (const id of view.members) await host.changeSuite(name, id, view.generation, "disconnect");
+        }));
+        await ctx.storage.delete("suiteViews");
+      });
       if (this.aquarium) await this.restoring("suiteViews",views=>{
         if(!Array.isArray(views))return;
         this.suiteViews=views;
@@ -214,7 +228,9 @@ export class Room extends DurableObject {
           this.background(this.suiteCommand({id},{op:"disconnect",index:view.index,generation:view.generation}));
         }
       });
-      await this.restoring("voiceLinks", (links) => { this.links = restoreLinks(links); });
+      if (this.aquarium && env.ROOM) {
+        if (this.players.size) await this.refreshCommons();
+      } else await this.restoring("voiceLinks", links => { this.links = restoreLinks(links); });
       if (this.copy) await this.restoring("copy", (saved) => copyRoom.restore(this, saved));
       else await this.restoring("away", (stored) => copyRoom.restoreAway(this, stored), () => { this.away = new Map(); });
       // The links are here, and the players (rebuilt from their sockets below, which ran at the first await above): outdoor
@@ -405,6 +421,9 @@ export class Room extends DurableObject {
     if (source) return;
     // The Commons and Online Oogas for Ooga Chat's contributors, without positions (room-commons.js).
     commonsRoom.relay(this, msg);
+    if (msg.t === "chat" && !this.copy && !this.aquarium && this.env?.ROOM) {
+      this.background(this.env.ROOM.getByName("emberden-aquarium").publicLine(msg));
+    }
   }
 
   // Whether this Room's own cast and contributor rule give the account an Ooga (an Ooga Chat member is vouched for).
@@ -420,7 +439,7 @@ export class Room extends DurableObject {
 
   // Whether anyone signed in is in the Ember Den (blackjack and the poker floor alike): a kept poker table plays on until nobody is.
   denOccupied() {
-    for (const p of this.players.values()) if (p.zone === "emberden" || p.zone === "ember-den" || typeof p.zone === "string" && p.zone.startsWith("emberden.")) return true;
+    for (const p of this.players.values()) if (p.zone === "emberden" || p.zone === "emberden-aquarium" || p.zone === "ember-den" || typeof p.zone === "string" && p.zone.startsWith("emberden.")) return true;
     return false;
   }
 
@@ -1046,6 +1065,37 @@ export class Room extends DurableObject {
       who.equipmentSession = session;
     }
 
+    if (this.copy || this.aquarium || !this.env.ROOM) return this.acceptPlayer(request, who);
+
+    // Serialize upgrades for this account only, including the peer's admission.
+    // No seat or resume token survives in the other room. The destination owns
+    // the socket directly, so poses and voice never pass through this queue.
+    const prior = this.joins.get(who.id);
+    const join = this.joinRoom(request, who, prior);
+    this.joins.set(who.id, join);
+    try { return await join; }
+    finally { if (this.joins.get(who.id) === join) this.joins.delete(who.id); }
+  }
+
+  async joinRoom(request, who, prior) {
+    if (prior) try { await prior; } catch { /* the next upgrade can still proceed */ }
+    const aquarium = this.env.ROOM.getByName("emberden-aquarium");
+    if (new URL(request.url).searchParams.get("zone") === "emberden-aquarium") {
+      await this.replacePlayer(who.id);
+      return aquarium.fetch(request);
+    }
+    await aquarium.replacePlayer(who.id);
+    return this.acceptPlayer(request, who);
+  }
+
+  async replacePlayer(id) {
+    const p = this.players.get(id);
+    if (p) this.evict(p, "replaced");
+    await audienceRoom.settled(this, id);
+  }
+
+  async acceptPlayer(request, who) {
+    if (this.aquarium && this.env.ROOM) await this.refreshCommons();
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server, [String(who.id)]);
@@ -1543,6 +1593,8 @@ export class Room extends DurableObject {
     } else if (msg.t === "audience-view" || msg.t === "audience-resync") {
       // Ooga Chat's panel (room-audience.js): its zone rides the attachment, saved there.
       return audienceRoom.view(this, p, msg.zone, msg.t === "audience-resync");
+    } else if (this.aquarium && (msg.t === "link" || msg.t === "link-all")) {
+      return this.aquariumLink(p, msg);
     } else if (msg.t === "link") {
       // Nothing in the attachment changes: asks live in storage, by account.
       return this.linkMessage(p, msg);
@@ -1890,6 +1942,66 @@ export class Room extends DurableObject {
     return state;
   }
 
+  // The island owns the public ring, its retry ids and rate buckets. An
+  // aquarium wake or new arrival catches up before the ordinary welcome.
+  commonsSnapshot() { return { lines: this.chat.list(), links: storedLinks(this.links) }; }
+
+  async refreshCommons() {
+    const revision = ++this.linkRead;
+    const { lines, links } = await this.env.ROOM.getByName("island").commonsSnapshot();
+    this.chat = chatLog();
+    for (const line of lines) this.chat.push(line);
+    if (revision !== this.linkRead) return;
+    this.links = restoreLinks(links);
+    this.enforceStudio();
+  }
+
+  // A private table alone does not change chat. When suites provide a
+  // conversation boundary, use it for both sides of the Commons relay.
+  inCommons(p) {
+    return !p.suite || !pokerSuites.together;
+  }
+
+  publicLine(message) {
+    for (const p of this.players.values()) if (this.inCommons(p)) this.send(p.ws, message);
+  }
+
+  retryLine(key, fingerprint, clientId) {
+    return this.chatAccepted.get(key) === fingerprint
+      ? { t: "chat-ack", clientId } : { t: "chat-rejected", clientId, reason: "conflict" };
+  }
+
+  newLine(p, text) {
+    const now = p.seenAt ?? Date.now();
+    if (!p.chatBucket) p.chatBucket = this.chatBucketFor(p.id, now);
+    if (!p.chatBucket || !takeToken(p.chatBucket, CHAT_HZ, now, CHAT_BURST)) {
+      return null;
+    }
+    const at = Date.now();
+    // Ids follow the clock and only grow, so a restarted room does not reuse one, as voice counts do not.
+    this.chatId = Math.max(at, this.chatId + 1);
+    return { id: this.chatId, at, login: p.login, name: p.display, text };
+  }
+
+  rememberLine(key, fingerprint) {
+    this.chatAccepted.set(key, fingerprint);
+    if (this.chatAccepted.size > CHAT_RETRY_KEEP) this.chatAccepted.delete(this.chatAccepted.keys().next().value);
+  }
+
+  // An authenticated public line from downstairs. No private conversation,
+  // player record or socket crosses this boundary.
+  aquariumLine(author, text, clientId, key, fingerprint) {
+    if (key && this.chatAccepted.has(key)) return this.retryLine(key, fingerprint, clientId);
+    const line = this.newLine(author, text);
+    if (!line) return { t: "chat-rejected", clientId, reason: "rate" };
+    if (key) {
+      this.rememberLine(key, fingerprint);
+    }
+    this.chat.push(line);
+    this.broadcast({ t: "chat", ...line });
+    if (key) return { t: "chat-ack", clientId };
+  }
+
   // A line from a player, named by the session's login and display name; over the rate its sender is told.
   async say(p, text, clientId, suite) {
     // A revocation can reach the room before a line already on the wire.
@@ -1912,22 +2024,22 @@ export class Room extends DurableObject {
       return;
     }
     if (key && this.chatAccepted.has(key)) {
-      this.send(p.ws, this.chatAccepted.get(key) === fingerprint
-        ? { t: "chat-ack", clientId } : { t: "chat-rejected", clientId, reason: "conflict" });
+      this.send(p.ws, this.retryLine(key, fingerprint, clientId));
       return;
     }
-    if (!p.chatBucket) p.chatBucket = this.chatBucketFor(p.id, p.seenAt);
-    if (!p.chatBucket || !takeToken(p.chatBucket, CHAT_HZ, p.seenAt, CHAT_BURST)) {
+    if (this.aquarium && this.inCommons(p) && this.env?.ROOM) {
+      const author = { id: p.id, login: p.login, display: p.display };
+      const reply = await this.env.ROOM.getByName("island").aquariumLine(author, text, clientId, key, fingerprint);
+      if (reply && this.players.get(p.id) === p) this.send(p.ws, reply);
+      return;
+    }
+    const line = this.newLine(p, text);
+    if (!line) {
       this.send(p.ws, { t: "chat-rejected", ...(clientId === undefined ? {} : { clientId }), reason: "rate" });
       return;
     }
-    const at = Date.now();
-    // Ids follow the clock and only grow, so a restarted room does not reuse one, as voice counts do not.
-    this.chatId = Math.max(at, this.chatId + 1);
-    const line = { id: this.chatId, at, login: p.login, name: p.display, text };
     if (key) {
-      this.chatAccepted.set(key, fingerprint);
-      if (this.chatAccepted.size > CHAT_RETRY_KEEP) this.chatAccepted.delete(this.chatAccepted.keys().next().value);
+      this.rememberLine(key, fingerprint);
     }
     if(!p.suite)this.chat.push(line);
     const message={ t: "chat", ...line };
@@ -2049,7 +2161,8 @@ export class Room extends DurableObject {
   // linked partners in Ooga Chat, who can hear it wherever it is, so Online Oogas shows each of them with the link.
   sendLinks(p, refused, all, n) {
     const view = linkView(this.links, p.id), app = audienceRoom.partners(this, p.id), q = this.players.get(p.id);
-    this.send(p.ws, { t: "links", ...view, ...(p.community ? {} : { app }), ...(refused ? { refused } : {}), ...(all ? { all, n } : {}) });
+    if (p.peers) p.reply = { refused, all, n };
+    else this.send(p.ws, { t: "links", ...view, ...(p.community ? {} : { app }), ...(refused ? { refused } : {}), ...(all ? { all, n } : {}) });
     if (q && q !== p) this.send(q.ws, { t: "links", ...view, app });
     commonsRoom.links(this, p.id, { t: "links", ...view }, p);
   }
@@ -2061,17 +2174,55 @@ export class Room extends DurableObject {
   }
   linkViewOf(id) { return linkView(this.links, id); }
 
-  saveLinks() { if (this.ctx && this.ctx.storage) this.background(this.ctx.storage.put("voiceLinks", storedLinks(this.links))); }
+  // One durable set of asks, on the island. Only account ids are needed
+  // to check that an aquarium request names someone in the same room.
+  async aquariumLink(p, msg) {
+    if (!this.linkToken(p)) return;
+    const peers = msg.t === "link-all" ? [...this.players.keys()] : this.players.has(msg.to) ? [msg.to] : [];
+    const reply = await this.env.ROOM.getByName("island").applyLink(p.id, msg, peers);
+    if (!reply) return;
+    await this.refreshLinks();
+    if (this.players.get(p.id) === p) this.sendLinks(p, reply.refused, reply.all, reply.n);
+  }
+
+  applyLink(id, msg, peers) {
+    const p = { id, peers };
+    if (msg.t === "link") this.linkMessage(p, msg);
+    else this.linkAllMessage(p);
+    return p.reply;
+  }
+
+  linkToken(p) {
+    if (p.peers) return true; // Spent by the sending room.
+    if (!p.linkBucket) p.linkBucket = { tokens: LINK_BURST, at: p.seenAt };
+    return takeToken(p.linkBucket, LINK_HZ, p.seenAt, LINK_BURST);
+  }
+
+  linkSnapshot() { return storedLinks(this.links); }
+
+  async refreshLinks() {
+    if (!this.players.size) return;
+    const revision = ++this.linkRead;
+    const links = await this.env.ROOM.getByName("island").linkSnapshot();
+    if (revision !== this.linkRead) return;
+    this.links = restoreLinks(links);
+    this.enforceStudio();
+    for (const player of this.players.values()) this.sendLinks(player);
+  }
+
+  saveLinks(p) {
+    if (this.ctx && this.ctx.storage) this.background(this.ctx.storage.put("voiceLinks", storedLinks(this.links)));
+    if (!p?.peers && this.env?.ROOM) this.background(this.env.ROOM.getByName("emberden-aquarium").refreshLinks());
+  }
 
   // One player asking for a voice link or taking their ask back. Only the asker is told, unless that made or broke a
   // link: then the other is told too, and who hears whom changes (`enforceStudio` closes what may no longer be heard).
   linkMessage(p, msg) {
     if (msg.to === p.id) return;
-    if (!p.linkBucket) p.linkBucket = { tokens: LINK_BURST, at: p.seenAt };
-    if (!takeToken(p.linkBucket, LINK_HZ, p.seenAt, LINK_BURST)) return;
+    if (!this.linkToken(p)) return;
     const wants = this.links.get(p.id);
     if (!!wants?.has(msg.to) === msg.on) return;
-    if (msg.on && !this.players.has(msg.to)) return;
+    if (msg.on && !(p.peers ? p.peers.includes(msg.to) : this.players.has(msg.to))) return;
     if (msg.on && (wants ? wants.size >= LINK_WANTS : this.links.size >= LINK_ACCOUNTS)) return this.sendLinks(p, "full");
     const was = voiceLinked(this.links, p.id, msg.to);
     if (!msg.on) {
@@ -2079,7 +2230,7 @@ export class Room extends DurableObject {
       if (!wants.size) this.links.delete(p.id);
     } else if (wants) wants.add(msg.to);
     else this.links.set(p.id, new Set([msg.to]));
-    this.saveLinks();
+    this.saveLinks(p);
     this.sendLinks(p);
     if (was === voiceLinked(this.links, p.id, msg.to)) return;
     this.tellLinks(msg.to);
@@ -2091,24 +2242,23 @@ export class Room extends DurableObject {
   // limits allow, or with nobody waiting take back every ask of this player's. One token, however many it changes; only
   // those whose link was made or broken are told.
   linkAllMessage(p) {
-    if (!p.linkBucket) p.linkBucket = { tokens: LINK_BURST, at: p.seenAt };
-    if (!takeToken(p.linkBucket, LINK_HZ, p.seenAt, LINK_BURST)) return;
+    if (!this.linkToken(p)) return;
     let wants = this.links.get(p.id);
     const waiting = [];
-    for (const id of this.players.keys()) if (id !== p.id && this.links.get(id)?.has(p.id) && !wants?.has(id)) waiting.push(id);
+    for (const id of p.peers || this.players.keys()) if (id !== p.id && this.links.get(id)?.has(p.id) && !wants?.has(id)) waiting.push(id);
     if (waiting.length) {
       if (!wants && this.links.size >= LINK_ACCOUNTS) return this.sendLinks(p, "full");
       if (!wants) this.links.set(p.id, wants = new Set());
       const fits = waiting.slice(0, LINK_WANTS - wants.size);
       for (const id of fits) wants.add(id);
       if (!fits.length) return this.sendLinks(p, "full");
-      this.saveLinks();
+      this.saveLinks(p);
       this.sendLinks(p, fits.length < waiting.length ? "full" : undefined, "linked", fits.length);
       for (const id of fits) this.tellLinks(id);
     } else if (wants) {
       const broken = [...wants].filter((id) => voiceLinked(this.links, p.id, id));
       this.links.delete(p.id);
-      this.saveLinks();
+      this.saveLinks(p);
       this.sendLinks(p, undefined, "unlinked", wants.size);
       for (const id of broken) this.tellLinks(id);
     } else return this.sendLinks(p, undefined, "none", 0);
@@ -2127,7 +2277,10 @@ export class Room extends DurableObject {
       if (!wants.size) this.links.delete(other);
     }
     if (!changed) return;
-    await this.ctx.storage.put("voiceLinks", storedLinks(this.links));
+    if (!this.aquarium) {
+      await this.ctx.storage.put("voiceLinks", storedLinks(this.links));
+      if (this.env?.ROOM) this.background(this.env.ROOM.getByName("emberden-aquarium").refreshLinks());
+    }
     for (const other of told) this.tellLinks(other);
     this.enforceStudio();
     audienceRoom.world(this);
@@ -3117,7 +3270,12 @@ export class Room extends DurableObject {
     if (next !== null) { await this.ctx.storage.setAlarm(next); this.alarmRegisteredAt = next; }
     // Connected players' character repositories, a few conditional requests at most (character-repos.js), last of all:
     // evictions, the other sweeps and the next alarm never wait behind a GitHub slow to answer.
-    if (sweepDue && !this.copy && this.players.size) try { await sweepRepositories(this.env, [...this.players.keys()], (_env, changes) => this.charactersPublished(changes), (_env, id, notice) => this.notifyReview(id, notice)); } catch { /* Read again at the next sweep. */ }
+    if (sweepDue && !this.copy && this.players.size) try {
+      await sweepRepositories(this.env, [...this.players.keys()], async (_env, changes) => {
+        await this.charactersPublished(changes);
+        await this.env.ROOM.getByName(this.aquarium ? "island" : "emberden-aquarium").charactersPublished(changes);
+      }, (_env, id, notice) => this.notifyReview(id, notice));
+    } catch { /* Read again at the next sweep. */ }
     this.alarmFinished = Date.now();
     this.inspect.tick();
     this.world.tick();

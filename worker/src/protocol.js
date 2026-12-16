@@ -183,8 +183,8 @@ import "../../src/js/reaction-policy.js";
 // the room holds it, so the sender's page puts it back. HAND_EMOJI_FEATURE allows the same slot to carry `e`, one
 // policy-valid emoji, or "" for the original hand. Old pages omit it and still see the hand; old rooms never receive it.
 // Voice links: a room that keeps them lists LINK_FEATURE in welcome's `features`. Each player holds a set of asks by
-// account id, and two who have asked for each other are linked: `voicePeers` lets them hear each other wherever they
-// are, in any zone or none, with or without a body. An ask is told only to the one who made it, so the player asked
+// account id. Mutual asks outlive a move between rooms. `voicePeers` can carry a link only within one presence
+// room and never across private suite sessions. An ask is told only to the one who made it, so the player asked
 // sees nothing until they ask too; breaking a link takes back only the breaker's ask, so the other's still stands, and
 // they can cancel it. `link-all` answers every ask waiting on the sender from a player in the room or, with none
 // waiting, takes back all of the sender's asks. The asks go to the room's storage (`voiceLinks`, one value, LINK_WANTS an account and

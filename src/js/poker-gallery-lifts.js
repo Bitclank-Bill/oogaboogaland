@@ -581,7 +581,17 @@
         c.pending=c.flash=0;
         c.stamp=stamp;
         const age=Math.max(0,now-stamp);
-        if(trip && age<trip.travel+2*door){
+        // A reconnect can miss the whole ride, or even the next departure.
+        // If the deck left without us, step out at our own landing.
+        const moving=trip && age<trip.travel+2*door;
+        if(inCar(c,p.x,p.z)){
+          const floor=stop(p.y-avatar.baseY-avatar.hop);
+          if(floor>=0 && floor!==(moving?trip.from:trip?.to ?? 0)){
+            ride=null;p.x=c.x;p.z=rear+3;
+            if(dialog.open){dialog.close();close();}
+          }
+        }
+        if(moving){
           start(c,trip.from,trip.to,stamp,age,trip.travel);
         }else{
           if(ride===c)ride=null;

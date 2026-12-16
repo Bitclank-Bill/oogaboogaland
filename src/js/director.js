@@ -1186,7 +1186,7 @@
         // On a cold hub visit the Worker can build the ground while this
         // thread prepares the other islands, collision trees and costumes.
         if (first === scenes.hub && ctx.renderer.kind === "webgl2" && BL.terrainCache.stats.lastSource === "miss") {
-          terrainFill = BL.terrainCache.fill(terrainController.signal)?.then(() => true, () => false);
+          terrainFill = BL.terrainCache.fill(terrainController.signal, true)?.then(() => true, () => false);
         }
       } catch { /* A rejected opt-in build uses the ordinary path unless this page was destroyed. */ }
       if (destroyed) { models.release(first.id, []); return; }
@@ -1199,6 +1199,7 @@
         mark("landscape-ready");
         builtLandscape = true;
       } catch (error) {
+        BL.terrainCache?.discard?.();
         models.release(first.id, []);
         if (!destroyed) { failBootDonations(); entryFailed(null, error); openCurtain(); }
         return;
@@ -1237,11 +1238,13 @@
           })]);
           clearTimeout(timer);
           if (stored && !destroyed) await BL.terrainCache.prepare(terrainOptions, first.id, terrainController.signal);
+          BL.terrainCache.discard?.();
           if (!BL.terrain.hasIsland(terrainOptions)) {
             await BL.buildTasks.run(BL.terrain.islandSteps(terrainOptions), first.id, bootBuildController.signal);
           }
         }
       } catch (error) {
+        BL.terrainCache?.discard?.();
         models.release(first.id, []);
         if (destroyed) return;
         if (first.id === Object.keys(scenes)[0]) { bootFailed(error); return; }
@@ -1258,17 +1261,19 @@
       try {
         holdInput(true);
         const retainedTime = arriving(first, place);
-        const steps = models.withScope(first.id, () => first.enterSteps(ctx));
+        const steps = models.withScope(first.id, () => first.enterSteps(ctx, true));
         const step = window.BL.buildTasks.measure(() => models.withScope(first.id, () => steps.next()));
         const finish = () => window.BL.buildTasks.measure(() => { arrived(first, place, retainedTime); finishBootDonations(); });
-        if (step.done) finish();
+        if (step.done && !first.prepareEntryGeometrySteps) finish();
         else {
           active = null;
-          await BL.buildTasks.run(steps, first.id, bootBuildController.signal);
+          if (!step.done) await BL.buildTasks.run(steps, first.id, bootBuildController.signal);
           const beforeUpload = BL.buildTasks.cpu;
           const uploads = (function* () {
             yield;
-            yield* renderer.prepareSteps(first.root, first.renderOpts?.meshRigs === true, { until: performance.now() + BL.buildTasks.SLICE_MS / 2 }, first.renderOpts?.crowdBatches);
+            const slice = { until: performance.now() + BL.buildTasks.SLICE_MS / 2, work: 0 };
+            yield* renderer.prepareSteps(first.root, first.renderOpts?.meshRigs === true, slice, first.renderOpts?.crowdBatches);
+            if (first.prepareEntryGeometrySteps) yield* first.prepareEntryGeometrySteps(slice);
           })();
           await BL.buildTasks.run(uploads, first.id, bootBuildController.signal);
           uploadCPU = BL.buildTasks.cpu - beforeUpload;
@@ -1289,7 +1294,12 @@
       const beforeUpload = window.BL.buildTasks.cpu;
       try {
         holdInput(true);
-        await window.BL.buildTasks.run(renderer.prepareSteps(first.root, activeMeshRigs, { until: performance.now() + window.BL.buildTasks.SLICE_MS / 2 }, first.renderOpts?.crowdBatches), first.id, bootBuildController.signal);
+        const uploads = (function* () {
+          // The lab creates its live crew synchronously. Give uploads a fresh budget.
+          if (first.id === "lab") yield;
+          yield* renderer.prepareSteps(first.root, activeMeshRigs, { until: performance.now() + window.BL.buildTasks.SLICE_MS / 2 }, first.renderOpts?.crowdBatches);
+        })();
+        await window.BL.buildTasks.run(uploads, first.id, bootBuildController.signal);
         holdInput(false);
       } catch (error) {
         if (destroyed) { models.release(first.id, []); return; }
@@ -1304,6 +1314,12 @@
     bootCPU = window.BL.buildTasks.cpu - constructionCPU - uploadCPU + (window.BL.terrainCache?.stats.credit || 0);
     tierFromBoot(bootCPU);
     raf = window.requestAnimationFrame(frame);
+    // Size the arriving room's radar before the first draw. Showing it forces
+    // layout of the whole HUD, which would otherwise block the first frame.
+    if (first.id === "arcade" || first.id === "poker" || first.id === "factory" || first.id === "dsb") {
+      try { minimap.update(performance.now(), true); }
+      catch (error) { reportError(error); }
+    }
     if (terrainController && window.BL.terrainCache?.stats.lastSource === "miss") fillTerrain();
   };
   // After a cache miss the island was built here as usual; at idle, never during a transition, the Worker builds the
@@ -1318,7 +1334,7 @@
     const schedule = () => (idle ? window.requestIdleCallback(start, { timeout: 2000 }) : window.setTimeout(start, 1000));
     schedule();
   };
-  window.requestAnimationFrame(() => window.setTimeout(boot, 0));
+  window.requestAnimationFrame(() => window.setTimeout(() => boot().finally(() => BL.terrainCache?.discard?.()), 0));
   if (DEBUG) {
     const ooga = {
       game,
