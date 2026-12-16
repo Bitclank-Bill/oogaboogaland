@@ -9,11 +9,14 @@
   // Keep the step back to the offshore falls a full basin width past the
   // bank, outside the view through the garden arches.
   const south=80, shoulder=crossing.BANK.z0-south;
+  // Extend only the volcanic bay. The chapel, coastal breach and weirs
+  // keep their original positions on the two sides of the headland.
+  const summitZ=100,farBank=summitZ+20;
   // Extend the southern shore past the chapel so the basin surrounds the whole island.
   // The east and south arms join the existing water around the dry casino. The old
   // falls still meet the feeding sites beyond the two shoulders of the new cove.
   const outline=[[48,rear],[outerEast,rear],[outerEast,outerRear],[outerWest,outerRear],
-    [outerWest,G.END_Z],[shoulder,G.END_Z],[shoulder,south],[48,south]];
+    [outerWest,G.END_Z],[shoulder,G.END_Z],[shoulder,south],[-60,south],[-60,farBank],[48,farBank]];
   const shore=[[west,G.END_Z],[G.SIDE_X,G.END_Z],[G.SIDE_X,rear],[vault.x1,rear],
     [vault.x1,vault.z0],[vault.x0,vault.z0],[vault.x0,rear],[west,rear]];
   const shores=[outline,shore];
@@ -612,5 +615,5 @@
     update(0,0,false);
     return {root,cover,visit,update,setDeep,residents:main.residents,galleryWhale,breach:main.breach,coast,get impactAge(){return main.impactAge;}};
   };
-  BL.pokerAquarium=Object.freeze({build,BED,BAY});
+  BL.pokerAquarium=Object.freeze({build,BED,BAY,summitZ,farBank});
 })();

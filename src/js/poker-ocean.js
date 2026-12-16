@@ -176,6 +176,8 @@
           p.x+=(Math.cos(arc)*11-6-p.x)*fold;
           p.y+=(-16+7*Math.sin(arc)-p.y)*fold;
         }
+        // The entire formation has to clear the rock, even during a block.
+        p.y=BL.pokerOceanModels.channelY(p.y,p.z);
         n.glow=burst?1.7:.79+.16*Math.cos(a);
         if(sky?.power)n.glow+=sky.power*(calm?.32:.88+.71*Math.sin(i*.96-sky.age*1.9));
       }

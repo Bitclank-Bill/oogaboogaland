@@ -1100,8 +1100,8 @@ vec3 moonlitWater(out vec3 bright) {
   float bloomBand=1.0-smoothstep(.01,.23,abs(setWave+.78*crossSea-.44*roll));
   light+=vec3(.012,.32,.29)*bloomBand*(.24+crest+fine*smoothstep(.29,.47,chop))*swell;
   // Break the volcanic glow into streaks along the south basin's chop.
-  if (p.y>38. && p.y<78. && abs(p.x+6.)<32. && uEye.y>0.) {
-    float reach=61.-p.y;
+  if (p.y>38. && p.y<112. && abs(p.x+6.)<32. && uEye.y>0.) {
+    float reach=91.-p.y;
     float x=p.x+6.+reach*(slope.x*1.84+(p.x-uEye.x)/max(8.,length(p-uEye.xz)));
     float ripples=smoothstep(-.24,.41,roll+.84*crossSea+chop+.16*setWave);
     float pool=exp2(-.019*x*x-.006*reach*reach);
@@ -1387,8 +1387,8 @@ vec3 magmaShade(bool slope, out vec3 bright) {
   col = mix(col,vec3(1.3,.92,.44),smoothstep(.91,1.23,heat));
   float fade = 1.-smoothstep(16.,62.,drop);
   // Light from the submerged channels loses its reds with depth.
-  if (slope && uEye.y>0.) {
-    float deep=1.-exp2(-.47*max(0.,-vWorld.y));
+  if (slope) {
+    float deep=(1.-exp2(-.28*max(0.,-vWorld.y)))*smoothstep(0.,2.,uEye.y);
     col=mix(col,vec3(.025,.083,.13),deep);
     fade*=1.-.84*deep;
   }
@@ -1408,7 +1408,7 @@ vec3 basaltShade(out vec3 bright) {
   float crack = (1.-smoothstep(.002,.042,vein))*smoothstep(.46,1.,heat);
   vec3 col = vec3(.027,.018,.024)*light+vec3(.51,.073,.013)*heat*light*pulse;
   col += vec3(.49,.105,.009)*crack*pulse;
-  if (uEye.y>0.) col=mix(col,vec3(.023,.071,.124)*(.55+light),smoothstep(0.,8.,-vWorld.y));
+  col=mix(col,vec3(.023,.071,.124)*(.55+light),smoothstep(0.,8.,-vWorld.y)*smoothstep(0.,2.,uEye.y));
   bright = col*.11;
   return col;
 }
@@ -1899,10 +1899,10 @@ void main() {
     glassAlpha = mix(glassAlpha, 1.0, smoothstep(144.0, 1936.0, dot(reach, reach)));
     // Let the near flank show through the water beyond the south terrace.
     // Keep the wave highlights and the offshore haze beyond the crater.
-    if (vWorld.z>37. && vWorld.z<80.) {
-      vec2 d=(vWorld.xz-vec2(-6.,61.))/vec2(24.,25.);
-      float clear=(1.-smoothstep(.29,1.,dot(d,d)))*smoothstep(37.,43.,vWorld.z);
-      glassAlpha=mix(glassAlpha,.43,clear);
+    if (vWorld.z>37. && vWorld.z<120.) {
+      vec2 d=(vWorld.xz-vec2(-6.,77.))/vec2(27.,43.);
+      float clear=(1.-smoothstep(.45,1.,dot(d,d)))*smoothstep(37.,43.,vWorld.z);
+      glassAlpha=mix(glassAlpha,.39,clear);
     }
   }
   if (lake) glassAlpha = lakeAlpha;

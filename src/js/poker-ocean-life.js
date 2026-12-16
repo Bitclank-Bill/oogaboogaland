@@ -134,6 +134,7 @@
     return {body:pack(p),fin:pack(fin)};
   };
   const buildSteps=function* (add,root,lite,slice){
+    const {channelY,crabLedges}=BL.pokerOceanModels;
     const shoal=[],species=["dolphin","hammerhead","turtle","squid","crab","seahorse"];
     for(const kind of species){
       const m=specimen(kind),n=lite?1:kind==="hammerhead"?5:kind==="squid"?2:4;
@@ -179,12 +180,12 @@
         visitorBody.position.y=-8.3+1.52*Math.sin(passTime*.33);
         arms.rotation.z=.119*Math.sin(passTime*1.7);
       }
-      // At 2.15 m/s about a minute passes between the eye and the flukes.
+      // Hold the shared crossing time and use a shallower tail stroke here.
       const p=leviathan.body.position,pass=phase>=0 && phase<141;
       leviathan.body.visible=pass;
       if(pass){
-        p.x=-6+(phase-70)*2.15;p.y=-11.8+.82*Math.sin(t*.13);p.z=60;
-        BL.pokerBlueWhale.pose(leviathan,t*.46,0,.014*Math.cos(.13*t),.035,0,.81,calm);
+        p.x=-6+(phase-70)*2.15;p.y=-11.5+.42*Math.sin(t*.13);p.z=60;
+        whale.pose(leviathan,t*.46,0,.014*Math.cos(.13*t),.035,0,.7,calm);
       }
       for(let i=0;i<shoal.length;i++){
         const {kind,j,body,fin}=shoal[i],p=body.position,r=body.rotation,a=t*.054+j*.12;
@@ -192,7 +193,8 @@
           p.x=-10+2.6*j;p.y=-12.8+.48*Math.sin(t+j);p.z=48.2+j*.53;r.y=j%2?0:pi;
           fin.rotation.x=.41*Math.sin(7*t+j);
         }else if(kind==="crab"){
-          p.x=15+j*4+.8*Math.sin(.4*t+j);p.z=50.5+j*.86;
+          const ledge=crabLedges[j];
+          p.x=ledge[0]+.8*Math.sin(.4*t+j);p.z=ledge[1];
           p.y=-27.5;r.y=j%2?0:pi;
           fin.rotation.z=.107*Math.cos(2.1*t+j);
         }else{
@@ -202,6 +204,7 @@
           p.x=-6+x;p.z=(shark?53:squid?52:dolphin?52:51)+z+.29*j;
           p.y=(dolphin?-6.7:shark?-17.8:squid?-18.4:-11.1)+1.46*Math.sin(2*a+j)+
             1.25*Math.sin(3*u+j*1.7)+(pass?1.7:0);
+          p.y=channelY(p.y,p.z);
           r.y=Math.atan2(3.3*Math.sin(u),reach*Math.cos(u));
           r.z=.092*Math.cos(a*2+j);
           const stroke=Math.sin(t*(dolphin?3.62:shark?2.53:1.24)+j);

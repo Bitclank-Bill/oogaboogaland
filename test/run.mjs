@@ -43480,6 +43480,13 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     const d=BL.scenes.poker.debug,root=d.poker.terrace.root.children.find(n=>n.ocean),o=root.ocean;
     const {life,models,schools}=o,whale=life.leviathan.body;
     const kinds=[...new Set(life.shoal.map(v=>v.kind))].sort(),sample=t=>o.update(.1,t,false);
+    // Both the lava and basalt must leave the full width of the
+    // swimming passage open, from the surface down to the whale's belly.
+    let nearBank=Infinity;
+    for(const g of [models.volcano.rock,models.volcano.melt]){
+      const v=g.verts;
+      for(let i=0;i<v.length;i+=3)if(v[i+1]>=-21.5)nearBank=Math.min(nearBank,v[i+2]);
+    }
     const slope=models.volcano.rock.verts;
     let westFoot=Infinity,eastFoot=-Infinity;
     for(let i=0;i<slope.length;i+=3)if(slope[i+1]>=-52.19){
@@ -43494,6 +43501,7 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     const moving=pool.rotation.y!==drift && pool.geometry.imageSurface?.blend==="add" &&
       o.pools.every(n=>n.geometry===pool.geometry) && o.pools.some(n=>n.position.y<-27) && o.pools.some(n=>n.position.y>-15);
     const crossing=whale.visible && whale.position.x>start && whale.position.z-6.3*1.74>46 &&
+      whale.scale.x===6.3 && nearBank>whale.position.z+2*whale.scale.x &&
       models.subs[0].position.x!==sub && models.volcano.vents[0].rotation.y!==angle;
     sample(1042);const hidden=!whale.visible;
     const channel=visitorPass && !life.visitorBody.visible && models.survey.position.z!==patrol &&
@@ -43513,7 +43521,7 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     o.update(.1,1312,true);const calm=streams.glow===1 && o.scatter===0 && o.dim===1;
     const fixed=pool.rotation.y,rest=life.pod[0].body.position.z;
     o.update(.1,1321,true);
-    return {shared:root.volcano===models.volcano && root.volcanoRoot.visible,channel,moving,still:pool.rotation.y===fixed && rest===life.pod[0].body.position.z && !life.visitorBody.visible,crossing,hidden,kinds,span:eastFoot-westFoot,lights:o.pools.length,vents:models.volcano.vents.length,busy,visitor,stale,dim,shock,splash,burst,end,calm};
+    return {nearBank,shared:root.volcano===models.volcano && root.volcanoRoot.visible,channel,moving,still:pool.rotation.y===fixed && rest===life.pod[0].body.position.z && !life.visitorBody.visible,crossing,hidden,kinds,span:eastFoot-westFoot,lights:o.pools.length,vents:models.volcano.vents.length,busy,visitor,stale,dim,shock,splash,burst,end,calm};
   })()`);
   record("Ember Den: the whale pair stays west of the suites while the sub patrols the east and the squid passes",
     sea.channel,JSON.stringify(sea));
@@ -58155,13 +58163,16 @@ const raceRigChecks = async () => {
     // Ember Den adds opt-in magma, basalt and gallery firelight to the shared fragment shader.
     // The vault adds the vent, packet atlas and layered frost to the shared fragment.
     // Gallery firelight follows the cut banks on B2 and leaves the inverted pool self-lit.
-    "918ae89260831e34f2cc8a696908d1eb8535df9348f3d37e5a4d34e015a680f7",
+    // The south bay reflects the crater and reveals the same submerged basalt and lava channels.
+    "816ba292642996546c5296897c4643a5eff716ade92d5f7e58cd750fb11fedae",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
   const fragment = context.window.__ordinaryRigProof[1];
   // Remove only the gallery additions. Both remaining snapshots include the vault materials.
   const withoutGallery = fragment
+    .replace(/  \/\/ Break the volcanic glow[^\n]*\n  if \(p\.y>38\.[\s\S]*?\n  \}\n/, "")
+    .replace(/    \/\/ Let the near flank show through[^\n]*\n    \/\/ Keep the wave highlights[^\n]*\n    if \(vWorld\.z>37\.[\s\S]*?\n    \}\n/, "")
     .replace("uniform float uFirelight;\n", "")
     .replace(/\/\/ Follow each channel's banks,[\s\S]*?(?=vec3 matrixGlyphColor\()/, "")
     .replace("  else if (nl > 42.0 && nl < 45.0) col = basaltShade(surfaceBright);\n", "")
@@ -61624,7 +61635,8 @@ const pokerAquariumChecks = BL => {
       contains(bridgeCells,bridgeMid,-C.X) && [-1,1].every(side=>wet(bridgeMid,-C.X+side*(C.HALF+.1))));
     record("Whale Watch: the same water reaches both suite sides and the front gallery, with the two poker floors dry",
       wet(westWall-2,0) && wet(BL.pokerGlazing.SIDE_X+2,0) && wet(-6,42) && !wet(-6,30) &&
-      wet(36,18) && wet(-47,50) && !wet(50,18) && !wet(-6,81));
+      wet(36,18) && wet(-47,50) && !wet(50,18) && !wet(-61,81) &&
+      wet(-6,81) && wet(-6,119.99) && !wet(-6,120.01));
     const bay=cellsAt(BL.pokerAquarium.BAY);
     record("Station 21: lower water meets both weirs and extends past the platforms, viaduct and foundry",
       BL.pokerAquarium.BAY<top && BL.pokerAquarium.BAY>BL.pokerAquarium.BED &&

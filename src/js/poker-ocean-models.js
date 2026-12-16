@@ -54,6 +54,15 @@
   // Six rivers meet the ice. Offsets measure distance round the shore,
   // so the outer two turn onto the flanks instead of ending at the corners.
   const drop=.16,mouths=[-38.8,-13.8,-3.1,3.7,12.1,37.6],widths=[.51,.62,.83,.69,.46,.57];
+  // In the passage above the banks rising from B2, keep the
+  // centres of the schools 9–17 m down. Ease into that channel before the
+  // first flank, leaving room for the trailing tentacles and wing tips.
+  const channelY=(y,z)=>{
+    if(z<=0)return y;
+    const u=Math.min(1,z/16),lane=-13+4*Math.tanh((y+13)/4);
+    return y+(lane-y)*u*u*(3-2*u);
+  };
+  const crabLedges=[[28,3],[28.7,7],[28.2,11],[27,15]];
   const caldera=function* (add,cx,lite,slice){
     const rand=BL.math.mulberry32(210079),rock=M.geometry(),melt=M.geometry();
     const n=lite?35:110,steps=lite?6:16;
@@ -92,7 +101,7 @@
     };
     // The front semicircle opens out into the submerged banks. The back
     // follows the same two end vertices all the way round to the sea bed.
-    const centreZ=70,poolY=2.04,backSteps=lite?24:64;
+    const centreZ=BL.pokerAquarium.summitZ,poolY=2.04,backSteps=lite?24:64;
     const crest=a=>.21*Math.sin(7*a)+.14*Math.cos(11*a)+.08*Math.sin(19*a);
     let last;
     for(let j=0;j<=n;j++){
@@ -101,7 +110,7 @@
       const t=j/n,crown=1-smooth(t/.4),w=53+107*t-43*crown;
       const depth=(t<=.6?-lower*t/.6:-lower+65*(t-.6))-2.35*crown;
       const join=smooth((depth-19)/7);
-      const fan=smooth((t-.105)/.131),radius=5.7+1.48*Math.min(6,t*46);
+      const fan=smooth((t-.04)/.36),radius=5.7+1.48*Math.min(6,t*46);
       const rimPoint=(a,y,noise)=>{
         const r=radius+crest(a)+noise;
         return {x:r*Math.sin(a),y,z:centreZ-r*Math.cos(a),angle:a};
@@ -111,10 +120,12 @@
         const bed=channel>=0,u=x/w,a=29*u+.79*Math.sin(9*t+u*7);
         const rib=Math.sin(a)+.46*Math.sin(2.68*a)+.24*Math.cos(6.8*a);
         const rough=bed?.055:.19+Math.min(.55,2*t);
-        const levee=bed?.12*(1-across*across):(.4+1.44*Math.sin(pi*t))*rib+.48*heat;
+        const levee=bed?.12*(1-across*across):(.25+.58*Math.sin(pi*t))*rib+.21*heat;
         const s=x+bend,d=Math.abs(s),flank=smooth((d-4)/17);
         const wrap=1-smooth((d-42)/50);
-        const slope=smooth((depth-19.8)/(7.8-2.25*flank))*wrap;
+        // Stay offshore until the whole Leviathan has room to pass,
+        // including the underside of its fins at the deepest stroke.
+        const slope=smooth((depth-22)/(5.6-1.55*flank))*wrap;
         const [bx,bz]=edge(Math.sign(s)*Math.min(d,42));
         // The two side bays widen again between the corner and the
         // stream mouths. Take the whole slope around those shoulders
@@ -125,7 +136,7 @@
         const angle=u*pi*.5;
         const y=-depth-drop*contact+relief*(levee+rough*(rand()-.5)-Math.abs(u)*(.97+3.2*t));
         const lip=-depth+Math.max(-.18,.37*(1-Math.cos(angle))+.53*crest(angle)+(bed?-.16:.14+.21*rib));
-        const face=78+2*u*u-2*t+.64*Math.sin(t*19)+rough*(rand()-.5)-(bed?.1:.55)*rib;
+        const face=centreZ-17+6*u*u-9*t+.64*Math.sin(t*19)+rough*(rand()-.5)-(bed?.1:.55)*rib;
         // Beyond the side bays the buttresses fan back out into open water.
         const ridge=bed?0:(.55+.26*rib)*contact;
         const outside=Math.max(0,d-42);
@@ -225,7 +236,7 @@
         i%3?"#ff8e34":"#ffe9a4",1));
     }
     const gas=pack(spray);
-    for(let j=0;j<3;j++)vents.push(add(gas,cx,-5.8,75,j*tau/3));
+    for(let j=0;j<3;j++)vents.push(add(gas,cx,-5.8,centreZ-16,j*tau/3));
     const update=t=>{
       erupt(t);
       core.glow=1+.06*Math.sin(t*1.31)+.035*Math.cos(t*2.57);
@@ -238,7 +249,7 @@
         v.glow=.6+.4*Math.sin(pi*u);
       }
     };
-    return {rock,vents,update,bind:(root,channel)=>BL.pokerHall.bindCrater(root,channel,cx,poolY,centreZ,5.08)};
+    return {rock,melt,vents,update,bind:(root,channel)=>BL.pokerHall.bindCrater(root,channel,cx,poolY,centreZ,5.08)};
   };
   const projection=canvas=>{
     const g=M.panel({w:1,h:1,tilesX:1,tilesY:1,color:"#ffffff",emissive:1});
@@ -485,9 +496,8 @@
       for(let k=0;k<22;k++)gas.push(dot(rand()*1.79-.89,k*.37,rand()*1.76-.88,.04+.16*rand(),k%3?"#76d6d9":"#ff9853"));
       const plume=add(pack(gas),x,y,z);steam.push({plume,y});
     }
-    // The crabs move along the ledges east of the southern glass.
-    for(let j=0;j<4;j++){
-      const x=15+j*4,z=50.5+j*.86;
+    // The eastern shelf ends before the first volcanic buttress.
+    for(const [x,z] of crabLedges){
       machinery.push(drum(x,-52,z,2.29,24.1,"#104668",.81,9),drum(x,-28,z,2.35,.1,"#259096",.69,9));
     }
     add(pack(machinery));yield* BL.buildTasks.pause(slice);
@@ -528,5 +538,5 @@
     };
     return {basin,update,subs,volcano,survey};
   };
-  BL.pokerOceanModels=Object.freeze({mouths,widths,drop,caldera,buildSteps});
+  BL.pokerOceanModels=Object.freeze({mouths,widths,drop,channelY,crabLedges,caldera,buildSteps});
 })();

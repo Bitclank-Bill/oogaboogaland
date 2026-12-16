@@ -68,7 +68,7 @@
   });
   // Continue the very same painted shafts over the viewer. Fold the image at
   // the waterline into four trapezoids. Their inner edges meet under the hall.
-  const makeCanopy=(cx,cz)=>{
+  const makeCanopy=(cx,cz,shift=0)=>{
     const g=M.geometry();
     for(let j=0;j<12;j++)for(let i=0;i<24;i++){
       // The north sheet lies between the eye and the real vault. Omit
@@ -78,7 +78,7 @@
         if(BL.pokerGlacier.panes.some(([l,r,a,b])=>z<b && z+7>a &&
           cx+(i/12-1)*span<r && cx+((i+1)/12-1)*span>l))continue;
       }
-      const point=(u,v)=>M.pushVert(g,(u/12-1)*(84-v*7),v*7,0);
+      const point=(u,v)=>M.pushVert(g,((u/12-1)*(84+Math.abs(shift))+shift)*(1-v/12),v*7,0);
       M.face(g,[point(i,j),point(i+1,j),point(i+1,j+1),point(i,j+1)],[255,255,255],{emissive:1});
     }
     // The waterline is 30 m from the top of the 82 m field.
@@ -266,19 +266,27 @@
     const rand=BL.math.mulberry32(36704),cx=(west+east)/2,cz=(rear+front)/2;
     const lids=[];
     const a=(east-west)/2,b=(front-rear)/2,blue=water(),landing=BL.pokerGalleryLifts.front;
-    // Carry the 168 m square out to 224 m across, keeping the folded lid
-    // joined to the walls and the volcano clear of both side panels.
-    const stretch=112/84;
+    // Extend the south backdrop beyond the crater. The side sheets grow
+    // only at that end so the north canopy still meets the vault windows.
+    const stretch=112/84,southReach=BL.pokerAquarium.farBank-cz;
+    const shift=(southReach-84)/2;
     for(let j=0;j<4;j++){
       const angle=j*pi/2;
-      const x=cx-112*Math.sin(angle),z=cz-84*Math.cos(angle);
+      const x=cx-112*Math.sin(angle),z=cz-(j===2?southReach:84)*Math.cos(angle);
       const south=j===2?volcanicWater():null;
       const wall=add(south?south.wall:blue,x,-11.65,z,angle);
       // The waterline must sit above the frozen underside and the collars
       // of the archive stacks, including when looking almost straight up.
-      const lid=add(south?south.lid:j===0?makeCanopy(cx,cz):canopy(),x,-.12,z,angle);
-      if(j%2)lid.scale.y=stretch;
-      else wall.scale.x=lid.scale.x=stretch;
+      const sheet=south?south.lid:j===0?makeCanopy(cx,cz):makeCanopy(undefined,undefined,j===1?-shift:shift);
+      const lid=add(sheet,x,-.12,z,angle);
+      if(j%2){
+        wall.position.z+=shift;
+        wall.scale.x=1+shift/84;
+        lid.scale.y=stretch;
+      }else{
+        wall.scale.x=lid.scale.x=stretch;
+        if(south)lid.scale.y=southReach/84;
+      }
       lid.rotation.x=pi/2;
       // Canvas sorts on the average depth of a tile. Keep the large water
       // tiles behind the small ceiling panels and the suspended copper.
@@ -406,6 +414,9 @@
           p.y+=(i%2?3.1:-3.1)*flee;
           rot.z=(i%2?.31:-.31)*flee*Math.sin(t*2+phase);
         }else if(!wings && !bell)rot.z=0;
+        // Apply after both scatter and flight so neither can push a school
+        // back into the basalt. The detached wings inherit the same depth.
+        p.y=BL.pokerOceanModels.channelY(p.y,p.z);
         if(wings){
           const flap=.38*Math.sin(t*1.48+phase)+.12;
           for(let k=0;k<2;k++){
