@@ -366,7 +366,7 @@
     && typeof q.login === "string" && LINK_LOGIN.test(q.login)).map((q) => Object.freeze({ id: q.id, login: q.login,
     display: typeof q.display === "string" && q.display.length <= 50 && !/[\u0000-\u001f\u007f]/.test(q.display) && q.display.trim() ? q.display : q.login })) : []);
   // The room's last word on whom to hear, for what a move to another place keeps.
-  let peersHeard = [], gensHeard = null;
+  let peersHeard = [], gensHeard = null, waitingVoice = null;
   let ws = null, retry = 0, retryTimer = 0, pingTimer = 0, unanswered = 0, hiddenTimer = 0, stopped = false;
   let probeTimer = 0, heardCount = 0, openingAt = 0;
   // The Durable Object inspector (worker/src/inspect-report.js), only while the room's welcome names its feature: why
@@ -531,7 +531,7 @@
     if (room !== "live") { cabinetSeats.clear(); cabinetSeat = null; state.cabinets = false; finishCabinetRequest("Connection to the arcade was lost"); }
     if (room !== "live") state.tessGuide = null;
     if (room !== "live") state.chatUnicode = state.privateChat = state.audience = state.chats = state.travel = false;
-    if (room !== "live") { state.voiceLinks = false; state.linkWants.clear(); state.linked.clear(); state.linkApp = linkApp(null); peersHeard = []; gensHeard = null; }
+    if (room !== "live") { state.voiceLinks = false; state.linkWants.clear(); state.linked.clear(); state.linkApp = linkApp(null); peersHeard = []; gensHeard = null; waitingVoice = null; }
     if (room !== "live") state.outdoorVoice = false;
     if (room !== "live") { chatMembersOn = false; if (state.chatMembers.size || state.chatOnline || state.chatPeople.length) { state.chatMembers.clear(); state.chatOnline = 0; state.chatPeople = NO_PEOPLE; chatMembersChanged(); } }
     if (lost) privateHeard({ op: "lost" });
@@ -554,7 +554,8 @@
   const sendBody = () => { send(JSON.stringify({ t: "body", name: body })); placed(); };
   // The six private addresses share the aquarium socket. Only the Worker
   // can admit a body to a suite, after checking its doorway crossing.
-  const aquariumZone = name => name === "emberden-aquarium" || /^emberden-p[1-6]$/.test(name);
+  const suiteIndex = name => /^emberden-p[1-6]$/.test(name) ? Number(name.slice(-1)) - 1 : -1;
+  const aquariumZone = name => name === "emberden-aquarium" || suiteIndex(name) >= 0;
   const sendZone = () => {
     send(JSON.stringify({ t: "zone", name: aquariumZone(zone) ? "emberden-aquarium" : zone }));
     galleryState=null;
@@ -622,6 +623,16 @@
     rec.gx = v;
   };
 
+  const readStatus = (rec, p) => {
+    rec.voice = p.voice === true;
+    rec.hp = Number.isFinite(p.hp) ? p.hp : 100;
+    rec.ko = p.ko === true;
+    rec.muted = p.muted === true;
+    rec.call = p.call === true;
+    rec.hand = p.hand === true;
+    rec.handTone = BL.reactionPolicy.tone(p.handTone) ? p.handTone : 0;
+    rec.handEmoji = BL.reactionPolicy.valid(p.handEmoji) ? p.handEmoji : "";
+  };
   const upsert = (p) => {
     if (!p || !Number.isSafeInteger(p.id) || p.id === state.selfId) return;
     const rec = remotes.get(p.id) || { id: p.id, login: "", display: "", body: null, bodyKind: null, bodyName: null, zone: "outside", voice: false, muted: false, hand: false, handTone: 0, handEmoji: "", hp: 100, ko: false, x: 0, y: 0, z: 0, yaw: 0, poseZone: null, g: null, gData: null, gx: null, gxData: null, jet: 0, weapon: 0 };
@@ -642,14 +653,7 @@
     readVisual(rec, p.v, p.va);
     readRest(rec, p.r);
     rec.zone = typeof p.zone === "string" ? p.zone : "outside";
-    rec.voice = p.voice === true;
-    rec.hp = Number.isFinite(p.hp) ? p.hp : 100;
-    rec.ko = p.ko === true;
-    rec.muted = p.muted === true;
-    rec.call = p.call === true;
-    rec.hand = p.hand === true;
-    rec.handTone = BL.reactionPolicy.tone(p.handTone) ? p.handTone : 0;
-    rec.handEmoji = BL.reactionPolicy.valid(p.handEmoji) ? p.handEmoji : "";
+    readStatus(rec, p);
     rec.x = +p.x || 0; rec.y = +p.y || 0; rec.z = +p.z || 0; rec.yaw = +p.yaw || 0;
     // A pose the room holds for someone driving is where they stand now; for anyone else it may be from a zone they
     // have since left, so it is not taken (`poseZone`).
@@ -698,6 +702,25 @@
     state.catalogMatch = !required && (!local || local.status === "embedded")
       || required && !!state.catalog && local?.status === "ready" && local.roster === state.catalog.roster;
     if (previous !== state.catalog?.roster || !state.catalogMatch) { npcFrame = null; state.npcVersion++; }
+  };
+
+  const hearVoice = (msg) => {
+    state.rail.clear();
+    state.tableVoices.clear(); state.tableOf.clear();
+    // Each one's table: the room's `tables` beside them, or the one table this page asked to hear.
+    const one = Number.isInteger(pokerNear) ? pokerNear : -1, tables = Array.isArray(msg.tables) ? msg.tables : null;
+    if (Array.isArray(msg.table)) msg.table.forEach((id, i) => {
+      if (!Number.isSafeInteger(id)) return;
+      state.tableVoices.add(id);
+      const t = tables ? tables[i] : one;
+      if (Number.isInteger(t) && t >= 0) state.tableOf.set(id, t);
+    });
+    state.tableListeners = Number.isSafeInteger(msg.near) && msg.near > 0 ? msg.near : 0;
+    if (Array.isArray(msg.rail)) for (const id of msg.rail) if (Number.isSafeInteger(id)) state.rail.add(id);
+    peersHeard = msg.peers; gensHeard = Array.isArray(msg.gens) ? msg.gens : null;
+    // Linked partners who only listen hold the microphone open as the Studio's audience does there.
+    const ears = Number.isSafeInteger(msg.ears) && msg.ears > 0 ? msg.peers.length + msg.ears : undefined;
+    BL.voice.setPeers(msg.peers, gensHeard, state.zone === "dsb-studio" ? msg.listeners : ears);
   };
 
   const onMessage = (e) => {
@@ -959,7 +982,7 @@
         if (diagnostic || connectionSubscribers.size) traceConnection("peer-body", { id: rec.id, body: typeof msg.name === "string" });
         if (aquariumZone(rec.zone) && msg.name === null) {
           rec.poseZone = null;
-          rec.hand = rec.call = rec.voice = rec.muted = false;
+          readStatus(rec, {});
         }
         rec.body = typeof msg.name === "string" ? msg.name : null;
         rec.bodyKind = bodyKind(rec.body);
@@ -972,6 +995,7 @@
         rec.dance = -1;
         rec.hp = 100;
         rec.ko = false;
+        if (msg.status) readStatus(rec, msg.status);
       }
       rosterChanged();
     } else if (msg.t === "call") {
@@ -1037,7 +1061,7 @@
       }
       for(const fn of rollerListeners)fn(msg);
     } else if(msg.t==="suite"){
-      if(Number.isInteger(msg.revision) && msg.index>=0 && msg.index<4){
+      if(Number.isInteger(msg.revision) && Number.isInteger(msg.index) && msg.index>=0 && msg.index<6){
         if(suites[msg.index]?.revision>msg.revision)return;
         suites[msg.index]=msg;
       }
@@ -1132,22 +1156,9 @@
       if (chatIdValid(msg.cycle)) doorHeard({ t: "transit-end", cycle: msg.cycle });
     } else if (msg.t === "voice") {
       if (Array.isArray(msg.peers)) {
-        state.rail.clear();
-        state.tableVoices.clear(); state.tableOf.clear();
-        // Each one's table: the room's `tables` beside them, or the one table this page asked to hear.
-        const one = Number.isInteger(pokerNear) ? pokerNear : -1, tables = Array.isArray(msg.tables) ? msg.tables : null;
-        if (Array.isArray(msg.table)) msg.table.forEach((id, i) => {
-          if (!Number.isSafeInteger(id)) return;
-          state.tableVoices.add(id);
-          const t = tables ? tables[i] : one;
-          if (Number.isInteger(t) && t >= 0) state.tableOf.set(id, t);
-        });
-        state.tableListeners = Number.isSafeInteger(msg.near) && msg.near > 0 ? msg.near : 0;
-        if (Array.isArray(msg.rail)) for (const id of msg.rail) if (Number.isSafeInteger(id)) state.rail.add(id);
-        peersHeard = msg.peers; gensHeard = Array.isArray(msg.gens) ? msg.gens : null;
-        // Linked partners who only listen hold the microphone open as the Studio's audience does there.
-        const ears = Number.isSafeInteger(msg.ears) && msg.ears > 0 ? msg.peers.length + msg.ears : undefined;
-        BL.voice.setPeers(msg.peers, gensHeard, state.zone === "dsb-studio" ? msg.listeners : ears);
+        // Revocation can move the listener before the scene returns them to the door.
+        waitingVoice = msg.zone && msg.zone !== zone ? msg : null;
+        if (!waitingVoice) hearVoice(msg);
       }
     } else if (msg.t === "links") {
       state.linkWants = linkIds(msg.wants); state.linked = linkIds(msg.linked); state.linkApp = linkApp(msg.app);
@@ -1496,10 +1507,13 @@
         BL.voice.restart();
       }
     } else if (wasBelow && below) {
-      // No voice link follows a player across a private threshold. The
-      // server sends the new subscriptions after it accepts the pose.
-      peersHeard = []; gensHeard = [];
-      BL.voice.setPeers(peersHeard, gensHeard);
+      // No voice link follows a player across a private threshold.
+      if (waitingVoice?.zone === name) hearVoice(waitingVoice);
+      else {
+        peersHeard = []; gensHeard = [];
+        BL.voice.setPeers(peersHeard, gensHeard);
+      }
+      waitingVoice = null;
       placed();
     } else {
       if (moved) keepLinkedVoices();
@@ -1794,13 +1808,20 @@
     privateSubscribers.add(fn);
     return () => privateSubscribers.delete(fn);
   };
+  // Commons keeps one pending line. Its retries must keep the original audience.
+  let chatRetry = null;
   const sendChat = (text, clientId) => {
     if (BL.chatPolicy.error(text)) return false;
     const line = BL.chatPolicy.text(text);
     if (!state.chatUnicode && !BL.chatPolicy.legacy(line)) return false;
     if (state.room !== "live" || !ws || ws.readyState !== WebSocket.OPEN || !line || line.length > CHAT_MAX) return false;
     if (clientId !== undefined && !chatIdValid(clientId)) return false;
-    send(JSON.stringify({ t: "chat", text: line, ...(clientId === undefined ? {} : { clientId }) }));
+    const index = suiteIndex(zone), view = suites[index];
+    if (index >= 0 && !view?.admitted) return false;
+    const suite = clientId !== undefined && chatRetry?.clientId === clientId ? chatRetry.suite
+      : index < 0 ? undefined : { index, generation: view.generation };
+    if (clientId !== undefined) chatRetry = { clientId, suite };
+    send(JSON.stringify({ t: "chat", text: line, clientId, suite }));
     return true;
   };
 

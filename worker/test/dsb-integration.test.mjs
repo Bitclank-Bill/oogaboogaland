@@ -843,7 +843,7 @@ test("suite grants permit a doorway crossing, never a direct jump, another guest
   room.ctx={id:{name:"emberden-aquarium"},getWebSockets:()=>[...room.sockets.keys()],storage:{put:async(k,v)=>saved.push(structuredClone(v))}};
   const add=id=>{
     const messages=[],ws={send:t=>messages.push(JSON.parse(t))};
-    const p={ws,id,messages,x:-17.5,z:0,y:-7.8,zone:"emberden-aquarium",body:"visitor"};
+    const p={ws,id,messages,voice:{},x:-17.5,z:0,y:-7.8,zone:"emberden-aquarium",body:"visitor"};
     room.players.set(id,p);room.sockets.set(ws,p);return p;
   };
   const host=add(1),visitor=add(2);
@@ -901,9 +901,12 @@ test("suite grants permit a doorway crossing, never a direct jump, another guest
     assert.deepEqual(peers.get(p.id),[]);
   }
   const mate=guests[2];
+  Object.assign(mate,{hand:true,handTone:2,muted:true,call:true});
   visitor.suiteEntry={index:2,generation:2};
   await room.suiteChanged({...view,generation:2,revision:5,host:mate.id,members:[mate.id,visitor.id]});
   assert.equal(room.suitePose(visitor,door),true);
+  const restored=visitor.messages.findLast(m=>m.t==="body" && m.id===mate.id);
+  assert.deepEqual(restored.status,{voice:true,muted:true,hand:true,handTone:2,call:true});
   Object.assign(visitor,door,{voice:{sub:"receive",track:"mic"}});
   room.dirty=true;room.snapshot();
   assert.equal(room.worldView().zones["emberden-p3"].length,2);

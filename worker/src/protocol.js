@@ -531,9 +531,17 @@ export const parseClientMessage = (text) => {
     if (typeof msg.text !== "string") return null;
     const line = sanitizeChat(msg.text);
     if (!line || line.length > CHAT_MAX) return null;
-    if (msg.clientId === undefined) return { t: "chat", text: line };
-    return typeof msg.clientId === "string" && msg.clientId.length > 0 && msg.clientId.length <= 64 && !/[^\w-]/.test(msg.clientId)
-      ? { t: "chat", text: line, clientId: msg.clientId } : null;
+    const chat = { t: "chat", text: line };
+    if (msg.clientId !== undefined) {
+      if (typeof msg.clientId !== "string" || !msg.clientId.length || msg.clientId.length > 64 || /[^\w-]/.test(msg.clientId)) return null;
+      chat.clientId = msg.clientId;
+    }
+    if (msg.suite !== undefined) {
+      const { index, generation } = msg.suite || {};
+      if (!Number.isInteger(index) || index < 0 || index >= pokerSuites.SUITE_COUNT || !Number.isSafeInteger(generation) || generation < 1) return null;
+      chat.suite = { index, generation };
+    }
+    return chat;
   }
   if (msg.t === "chalk") {
     // A page on an older board layout sends thousandths of a smaller board: none of it is taken.

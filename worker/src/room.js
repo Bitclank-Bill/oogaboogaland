@@ -340,12 +340,16 @@ export class Room extends DurableObject {
 
   attachment(p) {
     const equipment = this.env?.EQUIPMENT_ENABLED === "1" ? { equipment: p.equipment || null, equipmentSession: p.equipmentSession || null } : {};
-    return { ...(p.suiteEntry ? {suiteEntry:p.suiteEntry} : {}), ...(p.suite ? {suite:p.suite} : {}), ...(p.exhibit ? {exhibit:p.exhibit} : {}), cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...(p.travel ? { travel: true } : {}), ...equipment, ...duel.saved(p) };
+    return { ...(p.suiteEntry ? {suiteEntry:p.suiteEntry} : {}), ...(p.suite ? {suite:p.suite, suiteResumed:!!p.suiteResumed} : {}), ...(p.exhibit ? {exhibit:p.exhibit} : {}), cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...(p.travel ? { travel: true } : {}), ...equipment, ...duel.saved(p) };
+  }
+
+  playerStatus(p) {
+    return { voice: inVoice(p), muted: p.muted, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko,
+      ...(this.inCall(p) ? { call: true } : {}) };
   }
 
   view(p) {
-    return { id: p.id, login: p.login, display: p.display, body: p.body, zone: pokerSuites.zoneOf(p), x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, voice: inVoice(p), muted: p.muted, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, blendTo: p.blendTo, blendK: p.blendK,
-      ...(this.inCall(p) ? { call: true } : {}) };
+    return { id: p.id, login: p.login, display: p.display, body: p.body, zone: pokerSuites.zoneOf(p), x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, ...this.playerStatus(p), blendTo: p.blendTo, blendK: p.blendK };
   }
 
   // Every message the room sends goes through here, players' and Ooga Chat members' alike, so the inspector's `out` and
@@ -666,14 +670,17 @@ export class Room extends DurableObject {
   switchSuite(p,next) {
     const before={suite:p.suite};
     p.suite=next;
+    p.suiteResumed=false;
+    p.sent=null;
+    const status=this.playerStatus(p);
     const location={t:"zone",id:p.id,name:pokerSuites.zoneOf(p)};
     for(const q of this.players.values()){
       if(q===p)continue;
       this.send(q.ws,location);
       const together=pokerSuites.together(p,q);
       if(!together && !pokerSuites.together(before,q))continue;
-      this.send(q.ws,{t:"body",id:p.id,name:together?p.body:null});
-      this.send(p.ws,{t:"body",id:q.id,name:together?q.body:null});
+      this.send(q.ws,{t:"body",id:p.id,name:together?p.body:null,status:together?status:undefined});
+      this.send(p.ws,{t:"body",id:q.id,name:together?q.body:null,status:together?this.playerStatus(q):undefined});
     }
     this.world.changed();
     // Revoke existing SFU subscriptions as well as changing future pulls.
@@ -685,8 +692,12 @@ export class Room extends DurableObject {
     const index=pokerSuites.atSuite(msg,p.suite || p.suiteEntry), view=this.suiteViews?.[index];
     if(p.suiteEntry && index!==p.suiteEntry.index && !pokerSuites.atDoor(msg,p.suiteEntry.index))this.releaseSuite(p,"leave");
     if(index>=0 && (!view || view.available || !view.members.includes(p.id) || p.suite && p.suite.generation!==view.generation))return false;
+    // A player may have walked through the exit during the socket hold.
+    // Only the first outside pose on resume can skip the door check.
+    const leftOffline=p.suiteResumed && index<0;
+    if(p.suiteResumed)p.suiteResumed=false;
     if(p.suite && p.suite.index!==index){
-      if(!pokerSuites.atDoor(msg,p.suite.index))return false;
+      if(!leftOffline && !pokerSuites.atDoor(msg,p.suite.index))return false;
       this.releaseSuite(p,"leave");
     }
     if(index>=0 && view && !view.available && !p.suite){
@@ -1213,6 +1224,7 @@ export class Room extends DurableObject {
     // Its voice list is sent again whatever it was; its outdoor grants went with the hold, and it asks again as a new
     // connection does.
     p.sent = null;
+    p.suiteResumed = !!p.suite;
     p.outdoor = null;
     // A resumed socket must report the roster its page actually booted before hosting again.
     if (this.catalog.enabled) p.catalogRoster = null;
@@ -1498,7 +1510,7 @@ export class Room extends DurableObject {
       p.travel = true;
     } else if (msg.t === "chat") {
       // Nothing in the attachment changes.
-      return this.say(p, msg.text, msg.clientId);
+      return this.say(p, msg.text, msg.clientId, msg.suite);
     } else if (msg.t === "pm") {
       // Saves each attachment it changes itself.
       return this.privateMessage(p, msg);
@@ -1879,18 +1891,23 @@ export class Room extends DurableObject {
   }
 
   // A line from a player, named by the session's login and display name; over the rate its sender is told.
-  async say(p, text, clientId) {
+  async say(p, text, clientId, suite) {
+    // A revocation can reach the room before a line already on the wire.
+    if (!pokerSuites.together(p, { suite })) {
+      this.send(p.ws, { t: "chat-rejected", clientId, reason: "conflict" });
+      return;
+    }
     // Scope retry ids to the authenticated account, never to a socket or client-supplied identity.
     const key = clientId === undefined ? null : `${p.id}:${clientId}`;
     // Only the fingerprint outlives the visible ring. After the async hash, the identity check,
     // dedup lookup and acceptance run synchronously, so simultaneous retries cannot both accept.
-    const suite=p.suite;
+    const audience=p.suite;
     const fingerprint = key ? await sha256Hex(text) : null;
     // A player, or an Ooga Chat member (room-commons.js), still here after the hash.
     if (this.players.get(p.id) !== p && !commonsRoom.live(this, p)) return;
     // Never deliver a private line to the gallery if its author crossed
     // the threshold while the digest was being computed.
-    if(p.suite!==suite){
+    if(p.suite!==audience){
       this.send(p.ws,{t:"chat-rejected",clientId,reason:"conflict"});
       return;
     }
@@ -2220,7 +2237,7 @@ export class Room extends DurableObject {
       if (p.sent === sig) continue;
       p.sent = sig;
       p.ws.serializeAttachment(this.attachment(p));
-      this.send(p.ws, { t: "voice", peers, gens, ...(listeners === undefined ? {} : { listeners }), ...(ears ? { ears } : {}), ...(rail.length ? { rail } : {}), ...(near ? { near } : {}), ...(table.length ? { table } : {}), ...(tables.length ? { tables } : {}) });
+      this.send(p.ws, { t: "voice", peers, gens, ...(this.aquarium ? { zone: pokerSuites.zoneOf(p) } : {}), ...(listeners === undefined ? {} : { listeners }), ...(ears ? { ears } : {}), ...(rail.length ? { rail } : {}), ...(near ? { near } : {}), ...(table.length ? { table } : {}), ...(tables.length ? { tables } : {}) });
     }
   }
 
