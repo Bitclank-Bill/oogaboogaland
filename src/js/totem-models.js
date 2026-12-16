@@ -364,9 +364,9 @@
       if (c.ornament !== undefined && !bare()) {
         const g = { verts: [], faces: [], lines: [] }, ink = hexToRgb(CUT);
         if (!lite()) {
-          const rim = models.lathe({ profile: [[0.29, 0.046], [0.31, 0.073], [0.33, 0.069], [0.363, 0.076], [0.38, 0.043]],
-            segments: 48, color: t => t === 0 ? CUT : t < 0.5 ? "#f5cc79" : BRASS });
-          for (let k = 0; k < 48; k += 2) rim.faces[96 + k].color = ink;
+          const rim = models.lathe({ profile: [[0.38, 0.043], [0.363, 0.076], [0.33, 0.069], [0.31, 0.073], [0.29, 0.046]],
+            segments: 48, color: t => t < 0.5 ? BRASS : t === 0.5 ? "#f5cc79" : CUT });
+          for (let k = 0; k < 48; k += 2) rim.faces[48 + k].color = ink;
           c.flat.push(moved(turnedX(rim, Math.PI / 2), 0, cy, 0));
         }
         for (const side of [-1, 1]) BTC_SIGN.forEach((row, r) => [...row].forEach((on, col) => {
