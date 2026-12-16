@@ -2,55 +2,12 @@
 (() => {
   "use strict";
   const BL=window.BL,M=BL.models,pi=Math.PI,tau=pi*2;
-  const gold="#efaa4e",light="#ffdf91",bronze="#954c2f",blue="#28e6ee";
-  const pack=(p,metal=0)=>{
+  const pack=p=>{
     const g=M.merge(...p);g.fogPierce=1;g.castShadow=false;
-    if(metal)g.tintedMetal=metal;
     return BL.pokerMarble.staticMesh(g);
   };
   const box=(x,y,z,w,h,d,color,e=.66)=>M.box({w,h,d,color,emissive:e,offset:{x,y,z}});
-  const ring=(r,y,c,w=.09,n=40)=>M.moved(M.torus(r,w,c,.84,n,5),0,y,0);
-  const rail=(a,b,w,c,e=.69)=>M.beam(...a,...b,w,c,e);
   const dot=(x,y,z,r,c,e=1)=>M.moved(M.lathe({profile:[[0,-r],[r,0],[0,r]],segments:6,color:c,emissive:e}),x,y,z);
-  const drum=(x,y,z,r,h,c,e=.6,n=16)=>M.moved(M.lathe({profile:[[0,0],[r,0],[r,h],[0,h]],segments:n,color:c,emissive:e}),x,y,z);
-  const sub=()=>{
-    const p=[M.turnedZ(M.lathe({segments:18,profile:[[0,-3],[.47,-2.4],[1,-1.55],[1,1.57],[.81,2.11],[.27,2.46],[0,2.51]],
-      color:t=>t<.3?bronze:t<.6?"#e49434":"#1d9bb0",emissive:.69}),-pi/2),box(0,1.12,0,1.23,.75,1.11,bronze),
-      box(.24,1.72,0,.14,.56,.14,light),box(.44,1.99,0,.51,.14,.14,gold),
-      M.prism([[-2.9,0],[-2.58,1.47],[-1.3,.4]],.24,bronze,.68)];
-    for(const x of [-1.5,1.51,2.04])p.push(M.moved(M.turnedZ(ring(x>2?.79:1.01,0,gold,.08,18),pi/2),x,0,0));
-    for(const s of [-1,1]){
-      for(let i=-1;i<2;i++){
-        p.push(M.moved(M.turnedX(ring(.28,0,light,.07,14),pi/2),i,0,s*.99),
-          M.moved(M.turnedX(drum(0,0,0,.27,.08,blue,1),s*pi/2),i,0,s*.97));
-      }
-      p.push(box(-.78,-.41,s*1.2,1.52,.16,1.55,bronze),dot(1.88,-.45,s*.66,.155,light));
-    }
-    return pack(p,.46);
-  };
-  const temple=()=>{
-    const p=[box(0,0,0,14,.45,6,"#345663"),box(0,7,0,13.6,.57,5,gold),
-      box(0,7.6,0,11.8,.62,4,bronze),box(0,8.11,0,8.4,.53,3,gold)];
-    for(let i=-3;i<=3;i++)if(i){
-      const h=i===-2?3.56:6.8;
-      p.push(drum(i*1.94,0,0,.53,h,"#386779"),drum(i*1.94,h-.55,0,.68,.52,gold),
-        drum(i*1.94,.18,0,.74,.71,bronze),dot(i*1.94,1.1,-.52,.13,blue));
-    }
-    return pack(p,.17);
-  };
-  const wreck=()=>{
-    const p=[rail([0,0,0],[1.5,10,0],.31,bronze),rail([-4,7,0],[5.5,6,0],.24,bronze)];
-    for(let j=-6;j<=6;j++){
-      const x=j*1.06,w=2.8*(1-(j/7)**2);
-      for(const s of [-1,1])p.push(rail([x,-1,0],[x,j===-1?1:2.1,s*w],.25,gold));
-      if(j!==2)p.push(box(x,1,0,1,.24,2*w,"#884839"));
-    }
-    for(const s of [-1,1])for(let i=0;i<3;i++)for(let j=-6;j<6;j++){
-      const at=k=>[k*1.06,.22+i*.49,s*(1.3+i*.47)*(1-(k/7)**2)];
-      if(j!==2 && j!==3)p.push(rail(at(j),at(j+1),.44,bronze));
-    }
-    return pack(p);
-  };
   // Six rivers meet the ice. Offsets measure distance round the shore,
   // so the outer two turn onto the flanks instead of ending at the corners.
   const drop=.16,mouths=[-38.8,-13.8,-3.1,3.7,12.1,37.6],widths=[.51,.62,.83,.69,.46,.57];
@@ -468,75 +425,10 @@
     return {streams,level,melt,update};
   };
   const buildSteps=function* (add,lite,slice,outlets,volcano){
-    const rand=BL.math.mulberry32(20090103),cx=-6;
-    const machinery=[],steam=[];
+    const cx=-6;
     add(pack([box(cx,-52.5,6,224,.62,168,"#071938",.91)]));
     const basin=yield* basinSteps(add,cx,lite,slice,outlets);
-    const stone=temple(),ruin=wreck(),ship=sub();
-    add(stone,1,-42,67,pi,.84,.84);
-    add(ruin,-13,-41,67,.27).rotation.z=-.21;
-    // The port-side wreck rests on a basalt shelf, its lost cargo visible
-    // just below the sill of the Sunken Crown.
-    const keel=add(ruin,-48,-25.5,0,pi/2-.31,1.47,1.47);
-    keel.scale.y=1.11;keel.rotation.z=.14;
-    const hoard=[drum(-48,-48,0,8.34,21,"#19384e",.53,12)];
-    for(const z of [-4,3]){
-      hoard.push(box(-42,-26.34,z,1.41,.97,2.45,"#773825"),
-        box(-42,-25.81,z,1.45,.106,2.49,gold),box(-42.61,-25.22,z,.22,1.26,2.49,bronze));
-      for(const s of [-1,1])hoard.push(box(-41.25,-26.33,z+s*.83,.09,1.01,.14,gold),
-        box(-42.45,-25.24,z+s*.83,.11,1.34,.15,gold));
-      for(let j=0;j<19;j++)hoard.push(dot(-42+.47*Math.cos(j*2.7),-25.64+.14*Math.sin(j),z+.88*Math.sin(j*2.7),.199,j%4?gold:blue));
-    }
-    add(pack(hoard,.35));
-    const survey=add(ship);
-    for(let j=0;j<12;j++){
-      const x=cx+(j<6?-1:1)*(13+rand()*14),z=57+rand()*13,y=-42+rand()*7;
-      machinery.push(drum(x,-52,z,1.47,y+52,"#263952"),drum(x,y,z,1.2,.25,"#ff5935",.99),
-        drum(x,y+.26,z,.76,.16,"#ffce65",1));
-      const gas=[];
-      for(let k=0;k<22;k++)gas.push(dot(rand()*1.79-.89,k*.37,rand()*1.76-.88,.04+.16*rand(),k%3?"#76d6d9":"#ff9853"));
-      const plume=add(pack(gas),x,y,z);steam.push({plume,y});
-    }
-    // The eastern shelf ends before the first volcanic buttress.
-    for(const [x,z] of crabLedges){
-      machinery.push(drum(x,-52,z,2.29,24.1,"#104668",.81,9),drum(x,-28,z,2.35,.1,"#259096",.69,9));
-    }
-    add(pack(machinery));yield* BL.buildTasks.pause(slice);
-    // Rounded piles of basalt, coral fans and a tilted lantern mast anchor the wreck and ruins.
-    const drift=[],floor=drum(0,-11,0,1,10,"#0f3050",.74,11);
-    for(const [x,z] of [[-13,67],[1,67]]){
-      const foot=add(floor,x,-40.95,z,0,7.7,4.7);
-      foot.scale.y=.98;
-      for(let k=0;k<24;k++){
-        const a=tau*k/24,u=x+Math.cos(a)*6.87,v=z+Math.sin(a)*3.47,h=.62+rand()*.84;
-        drift.push(M.moved(M.lathe({segments:7,profile:[[1.4,-3],[1.58,-.5],[.85,h*.83],[0,h]],
-          color:k%3?"#184564":"#276487",emissive:.76}),u,-42.6,v));
-        for(let i=0;i<4;i++){
-          const tip=[u+rand()*1.5-.75,-42+h+rand(),v+rand()-.5];
-          drift.push(rail([u,-42,v],tip,.084,k%2?"#df4765":"#9d7bf2"),dot(...tip,.098,k%2?light:blue));
-        }
-      }
-    }
-    add(pack(drift));
-    const subs=[add(ship),add(ship)];
-    const update=(t,age,calm)=>{
-      for(let i=0;i<steam.length;i++){
-        const {plume,y}=steam[i],u=(t*.42+i*.13)%1;
-        plume.position.y=y+u*.39;plume.rotation.y=t*.25+i;plume.glow=.81+.17*Math.sin(6.28*u);
-      }
-      for(let i=0;i<2;i++){
-        const a=t*.053+i*pi,p=subs[i].position;
-        p.x=cx+34*Math.sin(a);p.z=59+2*Math.cos(a);p.y=-12-i*5+.89*Math.sin(3*a);
-        subs[i].rotation.y=Math.atan2(2*Math.sin(a),34*Math.cos(a));
-      }
-      const course=t*tau/72;
-      survey.position.x=35.8+3.4*Math.cos(course);
-      survey.position.y=-17.79+.57*Math.sin(course*2);
-      survey.position.z=8+23*Math.sin(course);
-      survey.rotation.y=Math.atan2(-23*Math.cos(course),-3.4*Math.sin(course));
-      basin.update(t,age,calm);
-    };
-    return {basin,update,subs,volcano,survey};
+    return {basin,update:basin.update,volcano};
   };
   BL.pokerOceanModels=Object.freeze({mouths,widths,drop,channelY,crabLedges,caldera,buildSteps});
 })();

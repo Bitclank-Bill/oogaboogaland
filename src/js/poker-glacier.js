@@ -1241,7 +1241,7 @@
   // Each irregular aperture follows the rounded cuts of the Genesis floor.
   const carveGallery=lite=>{
     const lift=BL.pokerGalleryLifts,{upper,lower,top,hall,rear,front,far}=lift;
-    const rock=M.geometry(),pane=M.geometry(),rim=M.geometry(),n=lite?24:64;
+    const rock=M.geometry(),pane=M.geometry(),n=lite?24:64;
     const rng=BL.math.mulberry32(418318),cutBack=(a,b,c)=>cut(rock,a,b,c,blues[2]);
     const walls=[];
     const bay=(x,z,X,Z,y,lid,shaft=false,north=false)=>{
@@ -1286,18 +1286,20 @@
         const u=.5+.5*c*r,v=.45+.5*s*r;
         const U=Math.max(0,Math.min(1,.5+.5*c*edge)),V=Math.max(0,Math.min(1,.5+.5*s*edge));
         const cut=(g,k,d)=>point(g,u+k*(U-u),v+k*(V-v),d);
-        const bevel=.12+.07*chip,atTop=Math.max(0,s),atFoot=Math.max(0,-s);
+        const atTop=Math.max(0,s),atFoot=Math.max(0,-s);
         // The upper wall rolls into the roof several metres before
         // the perimeter. The return closes each course behind the fold.
         const landing=abs(x+6)>hall+6 || abs(X+6)>hall+6;
         const arch=chute?0:Math.min(1,4*U,4*(1-U))*(landing?.35:1);
         const shoulder=arch*(north?Math.min(1,Math.max(0,(abs(x+dx*U-axis)-2.8)/3)):1)*(atTop*(3.3+1.13*chip+.62*sin(6*t+seed))+atFoot*.36);
-        const ring=[cut(rock,bevel,.59),cut(rock,.35+.13*chip,.15-.08*shoulder),
+        // Bring both opaque slopes right up to the pane. A separate
+        // translucent bevel outlines distant windows through nearer ones.
+        const ring=[point(rock,u,v,.72),cut(rock,.35+.13*chip,.15-.08*shoulder),
           cut(rock,.66+.09*chip,chute?.08:-.09-.31*shoulder),cut(rock,.91,chute?.04:-.65*shoulder),
           cut(rock,1,-shoulder),cut(rock,1,0)];
         // Sink the last row into the slab to avoid coplanar triangles.
         if(shoulder)rock.verts[ring[4]*3+1]+=s>0?.18:-.08;
-        const glass=point(pane,u,v,.72),lip=point(rim,u,v,.72),outer=cut(rim,bevel,.59);
+        const glass=point(pane,u,v,.72);
         // Outside, turn back from the same translucent lip to the
         // shared edge of the next bay. The back of the wall has its
         // own outward normals, independent of the camera and player.
@@ -1311,12 +1313,10 @@
         if(last){
           M.face(pane,[centre,last.glass,glass],blues[3],{emissive:.35});
           M.face(pane,[centre,glass,last.glass],blues[3],{emissive:.35});
-          M.face(rim,[lip,outer,last.outer,last.lip],blues[5],{emissive:.57});
           for(let j=1;j<back.length;j++){
             cutBack(last.back[j-1],back[j],last.back[j]);
             cutBack(last.back[j-1],back[j-1],back[j]);
           }
-          M.face(rim,[last.lip,last.outer,outer,lip],blues[5],{emissive:.57});
           for(let j=1;j<ring.length;j++){
             if(j===ring.length-1 && !shoulder && !last.shoulder)continue;
             const a=last.ring[j-1],b=last.ring[j],q=ring[j],p=ring[j-1];
@@ -1324,7 +1324,7 @@
             if(j<ring.length-1 || shoulder)M.face(rock,[a,q,p],blues[2],{emissive:.5});
           }
         }
-        last={ring,glass,lip,outer,shoulder,back};
+        last={ring,glass,shoulder,back};
       }
     };
     const {shore}=BL.pokerBasement;
@@ -1450,26 +1450,22 @@
         last=row;
       }
     }
-    // Same blue strata as the vault cuts, with less frost through the
-    // centres. Share the projection so the grain crosses the lip.
-    const frost=(g,opacity)=>{
-      g.glassOpacity=opacity;g.glassGrazing=.18;
-      const ice=layered(g,lite);
-      if(ice.imageSurface){
-        ice.imageSurface.atlasMin=[-60,-29,-81];ice.imageSurface.atlasMax=[55,1,46];
-      }
-      return ice;
-    };
-    return {wall:galleryIce(rock,lite),windows:frost(pane,.57),lip:frost(rim,.82),walls};
+    // Project the same grain across the rock and the thinner viewing ice.
+    pane.glassOpacity=.57;pane.glassGrazing=.18;
+    const windows=layered(pane,lite);
+    if(windows.imageSurface){
+      windows.imageSurface.atlasMin=[-60,-29,-81];windows.imageSurface.atlasMax=[55,1,46];
+    }
+    return {wall:galleryIce(rock,lite),windows,walls};
   };
   const lightWalls=M.cached(()=>carveGallery(true)),fullWalls=M.cached(()=>carveGallery(false));
   const galleryWalls=lite=>lite?lightWalls():fullWalls();
   // Seen down through the vault floor, the same cuts are backed by deep
   // blue ice so that this view need not draw the rooms and their contents.
   const galleryExterior=(root,lite)=>{
-    const {wall,windows,lip}=galleryWalls(lite);
+    const {wall,windows}=galleryWalls(lite);
     add(root,wall);
-    for(const g of [windows,lip])add(root,{...g,glassOpacity:0,glassGrazing:0});
+    add(root,{...windows,glassOpacity:0,glassGrazing:0});
   };
   // Cast a stepped ice socket around each real package shaft. Leave
   // the middle open so the active column can still rise through the ice.
