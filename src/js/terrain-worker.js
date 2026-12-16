@@ -1,9 +1,10 @@
 // One isolated deterministic build, stored in IndexedDB from here (terrain-cache.js's `write`), then stop. The page
-// gets a few bytes back, never the snapshot. This worker never receives code or URLs.
+// receives the snapshot only when a cold WebGL hub boot is actively waiting for it; otherwise it gets a few bytes
+// back. This worker never receives code or URLs.
 (() => {
   "use strict";
   self.onmessage = async event => {
-    const { key, build, options } = event.data || {};
+    const { key, build, options, deliver } = event.data || {};
     try {
       if (typeof key !== "string" || typeof build !== "string" || !/^[0-9a-f]{64}$/.test(build) || key !== `${build}:${JSON.stringify(options)}`
         || !Number.isSafeInteger(options?.seed) || options.seed < 0 || options.seed > 0xffffffff) throw new Error("Invalid terrain request");
@@ -21,7 +22,7 @@
       do { result = window.BL.models.withScope("terrain-worker", () => steps.next()); } while (!result.done);
       const cpu = performance.now() - start;
       await window.BL.terrainCache.write(key, build, cpu, result.value);
-      self.postMessage({ type: "stored", key, cpu, snapshot: result.value });
+      self.postMessage(deliver ? { type: "stored", key, cpu, snapshot: result.value } : { type: "stored", key });
     } catch {
       self.postMessage({ type: "error", key });
     } finally {

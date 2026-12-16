@@ -292,10 +292,6 @@
     };
     const open = (demo = false) => {
       if (dialog.open) return;
-      if (typeof BL.factoryKiosk?.create !== "function" && BL.deferred) {
-        BL.deferred.load("kiosk")?.then(() => open(demo), () => {});
-        return;
-      }
       simulated = demo;
       const link = donateLink();
       help.textContent = simulated ? "This is a local simulation. No Bitcoin is sent." : "Pay with Lightning or on-chain. Your bananas arrive from the Factory when the payment confirms.";

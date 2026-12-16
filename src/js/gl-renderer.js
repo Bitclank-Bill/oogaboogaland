@@ -3009,17 +3009,17 @@ void main() {
     const activeRecords = [];
     const viewActorRecords = [];
     let viewActorStamp = 0;
+    const walkViewActorRecords = (n) => {
+      if (!n.visible) return;
+      if (n.geometry) {
+        const rec = records.get(n.geometry);
+        if (rec && rec.active && rec.viewActorStamp !== viewActorStamp) { rec.viewActorStamp = viewActorStamp; viewActorRecords.push(rec); }
+      }
+      for (let i = 0; i < n.children.length; i++) walkViewActorRecords(n.children[i]);
+    };
     const collectViewActorRecords = (node) => {
-      const stamp = ++viewActorStamp;
-      const walk = (n) => {
-        if (!n.visible) return;
-        if (n.geometry) {
-          const rec = records.get(n.geometry);
-          if (rec && rec.active && rec.viewActorStamp !== stamp) { rec.viewActorStamp = stamp; viewActorRecords.push(rec); }
-        }
-        for (let i = 0; i < n.children.length; i++) walk(n.children[i]);
-      };
-      walk(node);
+      viewActorStamp++;
+      walkViewActorRecords(node);
     };
     // Keep collect order for translucent layers. Each camera and reflection can then visit only
     // records that participate in its sparse material passes.

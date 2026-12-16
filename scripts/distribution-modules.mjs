@@ -93,7 +93,7 @@ export function externalizeModules(html, out, deferred, block, terrainWorker = n
       namedStyles[group] = `/css/${cssName}`;
     }
     html = html.replace(style[0], () => `<style>${cssBody}</style>`)
-      .replace(oldStylePolicy, `style-src 'sha256-${hash(cssBody, "base64")}'`);
+      .replace(oldStylePolicy, `style-src 'self' 'sha256-${hash(cssBody, "base64")}'`);
   }
   const worker = terrainWorker ? `window.BL.terrainWorker = ${JSON.stringify(terrainWorker)};\n` : "";
   const filter = micFilter ? `window.BL.micFilter = ${JSON.stringify(micFilter)};\n` : "";
@@ -118,7 +118,8 @@ export function externalizeModules(html, out, deferred, block, terrainWorker = n
 export function externalizePage(html, out, block, data = [], pack = (text) => text) {
   const script = html.match(/<script>([\s\S]*?)<\/script>/), style = html.match(/<style>([\s\S]*?)<\/style>/);
   if (!script || !style) throw new Error("distribution: expected one inline script and one inline style");
-  const scriptHash = ` 'sha256-${hash(script[1], "base64")}'`, stylePolicy = `style-src 'sha256-${hash(style[1], "base64")}'`;
+  const scriptHash = ` 'sha256-${hash(script[1], "base64")}'`, styleHash = ` 'sha256-${hash(style[1], "base64")}'`;
+  const stylePolicy = html.includes(`style-src 'self'${styleHash}`) ? `style-src 'self'${styleHash}` : `style-src${styleHash}`;
   if (html.split(scriptHash).length !== 2 || !html.includes(`script-src 'self'${scriptHash}`) || html.split(stylePolicy).length !== 2) throw new Error("distribution: page hashes not found");
   // A deferred script runs after the whole page is parsed, so a script after this one would run before it.
   if (html.slice(script.index + script[0].length).includes("<script")) throw new Error("distribution: a script follows the page's own");

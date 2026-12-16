@@ -677,6 +677,20 @@
       }
       return 0;
     };
+    let liveApplied = false;
+    const applyData = (json) => {
+      let next;
+      try {
+        next = parseStats(json);
+      } catch (e) {
+        return false;
+      }
+      model = next;
+      cycleViews = buildCycle(model);
+      // A repo view whose repo vanished falls back inside renderRepo.
+      dirty = true;
+      return true;
+    };
     const api = {
       node,
       canvas,
@@ -843,16 +857,8 @@
       // A fresh /v2/stats payload from the live poller; invalid data is
       // ignored so a worker hiccup can never blank the board.
       refreshData(json) {
-        let next;
-        try {
-          next = parseStats(json);
-        } catch (e) {
-          return false;
-        }
-        model = next;
-        cycleViews = buildCycle(model);
-        // A repo view whose repo vanished falls back inside renderRepo.
-        dirty = true;
+        if (!applyData(json)) return false;
+        liveApplied = true;
         return true;
       },
       update(elapsed, renderer) {
@@ -895,7 +901,7 @@
         .then((r) => r.ok ? r.json() : null)
         .then((rows) => { if (Array.isArray(rows) && BL.jumbotronData) BL.jumbotronData.recent = rows; return rows; })
         .catch(() => null))
-        .then((rows) => { if (Array.isArray(rows) && rows.length && node.geometry && data === BL.jumbotronData) api.refreshData(data); });
+        .then((rows) => { if (Array.isArray(rows) && rows.length && node.geometry && data === BL.jumbotronData && !liveApplied) applyData(data); });
     }
     return api;
   };
