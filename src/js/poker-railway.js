@@ -301,6 +301,7 @@
   };
   const stationSign=(root,x,y,z,yaw,w,h,title,line)=>{
     const board=add(root,mesh(...stationBlank(w,h)),x,y,z,yaw);board.canvasSign=true;
+    board.depthBias=-.8; // Keep the platform scrollwork behind the lettering on Canvas.
     const parts=[M.moved(carving(title,signCell(title,w,h*(line?.4:.62)),"#ffdfa0"),0,line?h*.161:0,0)];
     if(line){
       const cell=signCell(line,w*.90,h*.225),ink="#efbd72",dot=line.indexOf("•");

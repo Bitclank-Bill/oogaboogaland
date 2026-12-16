@@ -109,9 +109,16 @@
   const goblet = (x,y,z,n) => turned(x,y,z,[[0,0],[.08,0],[.07,.018],[.016,.028],[.016,.14],[.075,.20],[.089,.29],[.079,.29],[.06,.225]],"#bbe2dc",n,.38);
   // The poker tables' gold edge, dark inset and raised ivory letters. The longer lift names fit the same opening.
   const entranceBoards=M.scopedMap();
-  const signBacking=g=>{for(const face of g.faces)face.layer=0;return g;};
+  const signBacking=g=>{
+    // Draw the box sides first so the inset's underside cannot paint over the gold rim from below.
+    for(const face of g.faces){
+      const i=face.i;
+      face.layer=g.verts[3*i[0]+2]===g.verts[3*i[2]+2]?0:-1;
+    }
+    return g;
+  };
   const signRelief=(board,geometry,yaw=0)=>S.addChild(board,S.createNode({
-    geometry, rotation:{x:0,y:yaw,z:0}, canvasDecal:true, layerAnchor:board
+    geometry, rotation:{x:0,y:yaw,z:0}, canvasDecal:true, layerAnchor:board, depthBias:board.depthBias
   }));
   const entranceSign=(words,back)=>{
     const key=back?words+"/"+back:words;
@@ -130,7 +137,8 @@
       sign={board:K.staticMesh(board),front:face(words),back:back?face(back):null};
       entranceBoards.set(key,sign);
     }
-    const board=S.createNode({geometry:sign.board,canvasSign:true});
+    // On Canvas the canopy and lintel sort by their centres. Keep the entire sign ahead of its mount.
+    const board=S.createNode({geometry:sign.board,canvasSign:true,depthBias:-1.4});
     signRelief(board,sign.front);
     if(sign.back)signRelief(board,sign.back,Math.PI);
     return board;
