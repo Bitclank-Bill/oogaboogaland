@@ -806,6 +806,8 @@
     root.quantum=yield* BL.pokerQuantum.buildSteps(add,lite,slice,cx,top,lower,upper,rz,root.lattice.light);
     // The lift can face the reef with both gallery interiors behind it.
     // Give the ocean its own visibility without moving the deck fittings.
+    root.crown=S.createNode();
+    yield* BL.pokerOceanModels.caldera(addTo(root.crown),cx,lite,slice,true);
     root.exterior=S.createNode();
     root.ocean=BL.pokerOcean.create();
     const waterSteps=function* (){

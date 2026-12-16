@@ -54,7 +54,7 @@
   // Six rivers meet the ice. Offsets measure distance round the shore,
   // so the outer two turn onto the flanks instead of ending at the corners.
   const drop=.16,mouths=[-38.8,-13.8,-3.1,3.7,12.1,37.6],widths=[.51,.62,.83,.69,.46,.57];
-  const caldera=function* (add,cx,lite,slice){
+  const caldera=function* (add,cx,lite,slice,summitOnly=false){
     const rand=BL.math.mulberry32(210079),rock=M.geometry(),melt=M.geometry();
     const n=lite?35:110,steps=lite?6:16;
     const fire=["#6c211b","#bf3114","#fb490e","#ff8418","#ffbe43","#ffe898"].map(BL.math.hexToRgb);
@@ -91,7 +91,10 @@
       if(!lite)g.faces[g.faces.length-1].water=lava?"magmaFall":"basalt";
     };
     let last;
-    for(let j=0;j<=n;j++){
+    // Above water, stop once every ridge has dipped under the surface.
+    // Starting from the same seed gives the terrace the exact same crest.
+    const rows=summitOnly?Math.ceil(.06*n):n;
+    for(let j=0;j<=rows;j++){
       // Taper only the upper slope. Below the whale channel the same
       // profile still meets the six B2 inlets in both mesh densities.
       const t=j/n,crown=1-smooth(t/.4),w=53+107*t-44*crown;
@@ -114,7 +117,7 @@
         const turn=smooth((d-19)/8);
         const setback=slope*smooth((-lower-depth)/3.8);
         const y=-depth-drop*contact-3.4*crown*smooth((Math.abs(x)-1.5)/5)+relief*(levee+rough*(rand()-.5)-Math.abs(u)*(.97+3.2*t));
-        const face=78+2*u*u-2*t-6*smooth(t/.15)*crown+.64*Math.sin(t*19)+rough*(rand()-.5)-(bed?.1:.55)*rib;
+        const face=74+2*u*u-2*t-6*smooth(t/.15)*crown+.64*Math.sin(t*19)+rough*(rand()-.5)-(bed?.1:.55)*rib;
         // Beyond the side bays the buttresses fan back out into open water.
         const ridge=bed?0:(.55+.26*rib)*contact;
         const outside=Math.max(0,d-42);
@@ -162,7 +165,7 @@
       }
       if(!last){
         // Slope the crest away from the viewer and back under the waves.
-        const back={x:0,y:-3,z:85,heat:0,exposure:.4};
+        const back={x:0,y:-3,z:79,heat:0,exposure:.4};
         for(let k=1;k<row.length;k++)triangle(row[k],row[k-1],back,-1);
       }else{
         for(let k=1;k<row.length;k++){
@@ -183,6 +186,7 @@
     yield* BL.buildTasks.pause(slice);
     const core=add(BL.pokerMarble.staticMesh(melt),cx);
     yield* BL.buildTasks.pause(slice);
+    if(summitOnly)return;
     const vents=[],spray=[];
     for(let i=0;i<(lite?16:70);i++){
       const a=rand()*tau,r=rand()**.5;
@@ -474,5 +478,5 @@
     };
     return {basin,update,subs,volcano,survey};
   };
-  BL.pokerOceanModels=Object.freeze({mouths,widths,drop,buildSteps});
+  BL.pokerOceanModels=Object.freeze({mouths,widths,drop,caldera,buildSteps});
 })();

@@ -61572,8 +61572,11 @@ const pokerAquariumChecks = BL => {
     const cells=cellsAt(top), underY=C.DECK_UNDER-.02, bridgeCells=cellsAt(underY);
     const contains=(box,x,z)=>box.some(c=>x>=c[0] && x<=c[1] && z>=c[2] && z<=c[3]);
     const wet=(x,z)=>contains(cells,x,z);
-    record("Whale Watch: pool meets the marble, extends 1800 m from the waterfront wall and 150 m behind the bar to the crossing's water edge, short of the island, and clears the vault",
-      wet(westWall-1,rear+1) && [-35,0,35].every(z=>wet(westWall-1799.99,z) && !wet(westWall-1800.01,z)) &&
+    const westApron=BL.pokerGalleryLifts.shells[0];
+    record("Whale Watch: pool meets the marble and stays outside the west landing, extends 1800 m from the waterfront wall and 150 m behind the bar to the crossing's water edge, short of the island, and clears the vault",
+      !wet(westWall-1,rear+1) && wet(westWall-1,westApron.z1+.01) && !wet(westWall-1,westApron.z1-.01) &&
+      wet(westApron.x0-.01,rear+1) && !wet(westApron.x0+.01,rear+1) &&
+      [-35,0,35].every(z=>wet(westWall-1799.99,z) && !wet(westWall-1800.01,z)) &&
       wet(westWall-1,rear-149.99) && !wet(westWall-1,rear-150.01) && [-1,1].every(side=>wet(C.WATER_EDGE_Z+.01,-C.X+side*(C.HALF+.1)) && !wet(C.WATER_EDGE_Z-.01,-C.X+side*(C.HALF+.1))) &&
       wet(197,rear-1) && !wet(198,rear-1) && !wet(westWall+1,0) &&
       wet(west-2,-60) && wet(east+2,-60) && I.z1<C.WATER_EDGE_Z &&

@@ -4691,7 +4691,7 @@
     suiteVisit=BL.pokerSuites.create(basement,hud);
     S.addChild(terrace.root,treasury.root,treasury.glacier.vista);
     terraceScope=terrace; basement.visible=basement.exterior.visible=false;
-    S.addChild(terrace.root,basement); S.addChild(terrace.root,basement.exterior);
+    S.addChild(terrace.root,basement,basement.exterior,basement.crown);
     S.addChild(basement.exterior,treasury.glacier.submerged);
     S.addChild(hallSide, terrace.root); S.addChild(root, room.hall.aquarium.root);
     for(const {node,seat} of terrace.seatNodes){input.add(node,{kind:"booth",seat});targets.push(node);}
@@ -5603,6 +5603,7 @@
       (pos.x>lifts.edge-12 || pos.x< -lifts.edge));
     basement.prepare(inLowerCore,vaultView,nearLift,salon<0 && pos.z<BL.pokerTreasury.bounds.z1+14);
     basement.exterior.visible=inLowerCore || vaultView;
+    basement.crown.visible=!basement.exterior.visible;
     treasury.glacier.shell.visible=vaultView;
     galleryLifts.root.visible=!vaultView;
     basement.visible=inLowerCore && room.building.visible;
