@@ -4681,6 +4681,7 @@
     // The basin (poker-aquarium.js) is the only water, under the near bridge; it stays on the root, out of the hall's side.
     basement=preparedBasement; preparedBasement=null;
     basement.ceiling.bind(room.hall.channel);
+    basement.updateCrater=basement.volcano.bind(basement.volcanoRoot,room.hall.channel);
     for(const {node,side,pickRay} of basement.quantum.pads){
       input.add(node,{kind:"quantumPad",side,priority:2,pickRay:ray=>{
         const p=avatar.root.position;
@@ -4691,7 +4692,7 @@
     suiteVisit=BL.pokerSuites.create(basement,hud);
     S.addChild(terrace.root,treasury.root,treasury.glacier.vista);
     terraceScope=terrace; basement.visible=basement.exterior.visible=false;
-    S.addChild(terrace.root,basement,basement.exterior,basement.crown);
+    S.addChild(terrace.root,basement,basement.exterior,basement.volcanoRoot);
     S.addChild(basement.exterior,treasury.glacier.submerged);
     S.addChild(hallSide, terrace.root); S.addChild(root, room.hall.aquarium.root);
     for(const {node,seat} of terrace.seatNodes){input.add(node,{kind:"booth",seat});targets.push(node);}
@@ -5603,7 +5604,6 @@
       (pos.x>lifts.edge-12 || pos.x< -lifts.edge));
     basement.prepare(inLowerCore,vaultView,nearLift,salon<0 && pos.z<BL.pokerTreasury.bounds.z1+14);
     basement.exterior.visible=inLowerCore || vaultView;
-    basement.crown.visible=!basement.exterior.visible;
     treasury.glacier.shell.visible=vaultView;
     galleryLifts.root.visible=!vaultView;
     basement.visible=inLowerCore && room.building.visible;
@@ -5615,7 +5615,7 @@
     if(basement.exterior.visible){
       basement.ocean.update(dt,BL.net.serverNow()/1000,calm,sky);
       basement.reef.update(elapsed,calm,basement.ocean.scatter,basement.ocean.life.sharks,vaultView);
-    }
+    }else if(terraceScope.root.visible)basement.volcano.update(calm?0:BL.net.serverNow()/1000%86400);
     if(inLowerCore){
       suiteVisit.update(avatar.root.position.x,avatar.root.position.y-avatar.baseY,avatar.root.position.z);
     }
@@ -5644,6 +5644,7 @@
     if(previousAge<BL.pokerGlacier.lowerTime && delivery.deliveryTime===BL.pokerGlacier.lowerTime &&
         salon<0 && BL.pokerGlacier.onHatch(avatar))hud.toast("Step off the glass to let the lift collect the block.");
     room.hall.update(dt, elapsed, calm, room.root.visible, camera);
+    if(terraceScope.root.visible)basement.updateCrater(calm);
     // Read the actual pose after the bull advances, including its reduced-motion hold.
     basement.quantum.rotor.rotation.y=room.hall.pedestal.rotation.y;
     if(inLowerCore){

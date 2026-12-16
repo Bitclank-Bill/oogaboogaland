@@ -806,14 +806,16 @@
     root.quantum=yield* BL.pokerQuantum.buildSteps(add,lite,slice,cx,top,lower,upper,rz,root.lattice.light);
     // The lift can face the reef with both gallery interiors behind it.
     // Give the ocean its own visibility without moving the deck fittings.
-    root.crown=S.createNode();
-    yield* BL.pokerOceanModels.caldera(addTo(root.crown),cx,lite,slice,true);
+    // One world-space volcano spans the surface, both galleries and
+    // their windows. Only the surrounding reef is streamed on approach.
+    root.volcanoRoot=S.createNode();
+    root.volcano=yield* BL.pokerOceanModels.caldera(addTo(root.volcanoRoot),cx,lite,slice);
     root.exterior=S.createNode();
     root.ocean=BL.pokerOcean.create();
     const waterSteps=function* (){
       const slice={budget:1,until:performance.now()+1,work:0},outside=addTo(root.exterior);
       root.reef=yield* BL.pokerReef.buildSteps(outside,lite,slice,{west,east,rear,front});
-      yield* BL.pokerOcean.buildSteps(outside,root.exterior,lite,slice,root.ocean,outlets);
+      yield* BL.pokerOcean.buildSteps(outside,root.exterior,lite,slice,root.ocean,outlets,root.volcano);
     };
     root.suiteDoors=[];
     const roomSteps=function* (){

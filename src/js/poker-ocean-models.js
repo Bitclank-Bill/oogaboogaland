@@ -54,7 +54,7 @@
   // Six rivers meet the ice. Offsets measure distance round the shore,
   // so the outer two turn onto the flanks instead of ending at the corners.
   const drop=.16,mouths=[-38.8,-13.8,-3.1,3.7,12.1,37.6],widths=[.51,.62,.83,.69,.46,.57];
-  const caldera=function* (add,cx,lite,slice,summitOnly=false){
+  const caldera=function* (add,cx,lite,slice){
     const rand=BL.math.mulberry32(210079),rock=M.geometry(),melt=M.geometry();
     const n=lite?35:110,steps=lite?6:16;
     const fire=["#6c211b","#bf3114","#fb490e","#ff8418","#ffbe43","#ffe898"].map(BL.math.hexToRgb);
@@ -90,16 +90,22 @@
       M.face(g,[vertex(g,a),vertex(g,b),vertex(g,c)],color,{emissive:lava || !lite?1:.69});
       if(!lite)g.faces[g.faces.length-1].water=lava?"magmaFall":"basalt";
     };
+    // The front semicircle opens out into the submerged banks. The back
+    // follows the same two end vertices all the way round to the sea bed.
+    const centreZ=70,poolY=2.04,backSteps=lite?24:64;
+    const crest=a=>.21*Math.sin(7*a)+.14*Math.cos(11*a)+.08*Math.sin(19*a);
     let last;
-    // Above water, stop once every ridge has dipped under the surface.
-    // Starting from the same seed gives the terrace the exact same crest.
-    const rows=summitOnly?Math.ceil(.06*n):n;
-    for(let j=0;j<=rows;j++){
+    for(let j=0;j<=n;j++){
       // Taper only the upper slope. Below the whale channel the same
       // profile still meets the six B2 inlets in both mesh densities.
-      const t=j/n,crown=1-smooth(t/.4),w=53+107*t-44*crown;
-      const depth=t<=.6?-1.05+(-lower+1.05)*t/.6:-lower+65*(t-.6);
+      const t=j/n,crown=1-smooth(t/.4),w=53+107*t-43*crown;
+      const depth=(t<=.6?-lower*t/.6:-lower+65*(t-.6))-2.35*crown;
       const join=smooth((depth-19)/7);
+      const fan=smooth((t-.105)/.131),radius=5.7+1.48*Math.min(6,t*46);
+      const rimPoint=(a,y,noise)=>{
+        const r=radius+crest(a)+noise;
+        return {x:r*Math.sin(a),y,z:centreZ-r*Math.cos(a),angle:a};
+      };
       const row=[],lines=[],bend=1.71*Math.sin(8*t)+.61*Math.sin(21*t);
       const point=(x,heat,across=0,channel=-1)=>{
         const bed=channel>=0,u=x/w,a=29*u+.79*Math.sin(9*t+u*7);
@@ -116,14 +122,18 @@
         const contact=join*wrap,relief=1-contact*(bed?1:.89);
         const turn=smooth((d-19)/8);
         const setback=slope*smooth((-lower-depth)/3.8);
-        const y=-depth-drop*contact-3.4*crown*smooth((Math.abs(x)-1.5)/5)+relief*(levee+rough*(rand()-.5)-Math.abs(u)*(.97+3.2*t));
-        const face=74+2*u*u-2*t-6*smooth(t/.15)*crown+.64*Math.sin(t*19)+rough*(rand()-.5)-(bed?.1:.55)*rib;
+        const angle=u*pi*.5;
+        const y=-depth-drop*contact+relief*(levee+rough*(rand()-.5)-Math.abs(u)*(.97+3.2*t));
+        const lip=-depth+Math.max(-.18,.37*(1-Math.cos(angle))+.53*crest(angle)+(bed?-.16:.14+.21*rib));
+        const face=78+2*u*u-2*t+.64*Math.sin(t*19)+rough*(rand()-.5)-(bed?.1:.55)*rib;
         // Beyond the side bays the buttresses fan back out into open water.
         const ridge=bed?0:(.55+.26*rib)*contact;
         const outside=Math.max(0,d-42);
         const X=s+(bx+Math.sign(s)*outside-s)*slope+Math.sign(s)*(ridge*flank+turn*setback*8);
         const z=face+(bz-face)*slope+ridge+(4-2.8*turn)*setback;
-        row.push({x:X,y,z,t,across,channel,exposure:.5+.24*rib,heat:heat+.29*Math.exp(-t*10),band:-1});
+        const p=rimPoint(angle,lip,.14*rib);
+        p.x+=(X-p.x)*fan;p.y+=(y-lip)*fan;p.z+=(z-p.z)*fan;
+        row.push({...p,t,across,channel,exposure:.5+.24*rib,heat:heat*(1-.33*crown)+.11*Math.exp(-t*10),band:-1});
       };
       // Let the middle streams spread on two shelves, then bring each
       // pair of banks to its shared mouth at the foot of the slope.
@@ -136,7 +146,7 @@
         const wide=i===3?.68:i===2 || i===4?.4:.16;
         const r=peaks[i]*(.67+.16*Math.sin(26*t+phase)+rand()*.078+wide*shelf*.71)*(.78+t);
         const inlet=i>0 && i<=mouths.length;
-        const radius=inlet?r+(widths[i-1]-r)*join:r;
+        const radius=(inlet?r+(widths[i-1]-r)*join:r)*(1-.52*crown);
         lines.push({x:inlet?drift+(mouths[i-1]-bend-drift)*join:drift,r:radius});
         span+=2*radius+.04;
       }
@@ -163,10 +173,31 @@
         }
         left=line.x+line.r;
       }
+      // Close the rear arc without a seam at either end of the semicircle.
+      const east=row[row.length-1],west=row[0];
+      for(let k=1;k<backSteps;k++){
+        const a=pi*(.5+k/backSteps),v=-Math.cos(a);
+        const p=rimPoint(a,-depth+.37*(1+v)+1.22*crest(a),.08*Math.sin(37*a));
+        p.x+=(east.x*Math.sin(a)-p.x)*fan;
+        p.y+=(-depth+.45*crest(a)-p.y)*fan;
+        p.z+=(Math.max(east.z,west.z)+v*26-p.z)*fan;
+        row.push({...p,heat:.08+.12*v,exposure:.57+.23*Math.sin(19*a),band:-1});
+      }
+      row.push(west);
       if(!last){
-        // Slope the crest away from the viewer and back under the waves.
-        const back={x:0,y:-3,z:79,heat:0,exposure:.4};
-        for(let k=1;k<row.length;k++)triangle(row[k],row[k-1],back,-1);
+        // A closed, scalloped lip around a sunken lava lake. Each hot
+        // channel crosses the lip at its own pair of bank vertices.
+        let prev;
+        for(const p of row){
+          const a=p.angle,r=3.88+.41*crest(a);
+          const q={x:r*Math.sin(a),y:poolY-.18,z:centreZ-r*Math.cos(a),
+            heat:.94,exposure:.56,t:.02,across:Math.sin(a),channel:3};
+          if(prev){
+            const {outer,inner}=prev;
+            triangle(outer,inner,q,outer.band);triangle(outer,q,p,outer.band);
+          }
+          prev={outer:p,inner:q};
+        }
       }else{
         for(let k=1;k<row.length;k++){
           const a=last[k-1],b=last[k],c=row[k],d=row[k-1];
@@ -186,7 +217,7 @@
     yield* BL.buildTasks.pause(slice);
     const core=add(BL.pokerMarble.staticMesh(melt),cx);
     yield* BL.buildTasks.pause(slice);
-    if(summitOnly)return;
+    const erupt=plume(add,cx,centreZ,lite);
     const vents=[],spray=[];
     for(let i=0;i<(lite?16:70);i++){
       const a=rand()*tau,r=rand()**.5;
@@ -196,6 +227,7 @@
     const gas=pack(spray);
     for(let j=0;j<3;j++)vents.push(add(gas,cx,-5.8,75,j*tau/3));
     const update=t=>{
+      erupt(t);
       core.glow=1+.06*Math.sin(t*1.31)+.035*Math.cos(t*2.57);
       for(let j=0;j<vents.length;j++){
         const v=vents[j],u=(t*.24+j/3)%1;
@@ -206,7 +238,7 @@
         v.glow=.6+.4*Math.sin(pi*u);
       }
     };
-    return {rock,vents,update};
+    return {rock,vents,update,bind:(root,channel)=>BL.pokerHall.bindCrater(root,channel,cx,poolY,centreZ,5.08)};
   };
   const projection=canvas=>{
     const g=M.panel({w:1,h:1,tilesX:1,tilesY:1,color:"#ffffff",emissive:1});
@@ -226,6 +258,25 @@
     }
     return projection(canvas);
   });
+  // Steam rises from the crater and where the lava hits the water.
+  const plume=(add,cx,centreZ,lite)=>{
+    const rand=BL.math.mulberry32(7012),mist=[],steam=vapour();
+    for(let j=0;j<(lite?6:18);j++){
+      const vent=j%3===0;
+      const x=vent?cx:cx+((j%5)-2)*3.14;
+      mist.push({n:add(steam,x,0,vent?centreZ:centreZ-9+.048*(x-cx)**2),x,vent,speed:.14+.16*rand(),offset:rand()});
+    }
+    return t=>{
+      for(let j=0;j<mist.length;j++){
+        const {n,x,vent,speed,offset}=mist[j],u=(t*speed+offset)%1;
+        n.position.x=x+u*(vent?4.6:1.42)+.44*Math.sin(6*u+j);
+        n.position.y=vent?2.6+u*9.3:.28+u*2.21;
+        n.rotation.z=j+u*.91;
+        n.scale.x=n.scale.y=n.scale.z=vent?4.8+u*8:3.4+u*3.1;
+        n.smokeOpacity=(vent?.28:.42)*Math.sin(pi*u);
+      }
+    };
+  };
   // Broken reflections along the little waves travelling out of the spray.
   const glints=M.cached(()=>{
     const canvas=document.createElement("canvas");canvas.width=canvas.height=256;
@@ -404,7 +455,7 @@
     };
     return {streams,level,melt,update};
   };
-  const buildSteps=function* (add,lite,slice,outlets){
+  const buildSteps=function* (add,lite,slice,outlets,volcano){
     const rand=BL.math.mulberry32(20090103),cx=-6;
     const machinery=[],steam=[];
     add(pack([box(cx,-52.5,6,224,.62,168,"#071938",.91)]));
@@ -426,7 +477,6 @@
     }
     add(pack(hoard,.35));
     const survey=add(ship);
-    const volcano=yield* caldera(add,cx,lite,slice);
     for(let j=0;j<12;j++){
       const x=cx+(j<6?-1:1)*(13+rand()*14),z=57+rand()*13,y=-42+rand()*7;
       machinery.push(drum(x,-52,z,1.47,y+52,"#263952"),drum(x,y,z,1.2,.25,"#ff5935",.99),

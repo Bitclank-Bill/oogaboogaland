@@ -334,6 +334,43 @@
     };
     return {nodes,update};
   };
+  // Run the crater from the actual stream. Reuse the lava and vent meshes
+  // and their local poses, but project the ripples into the volcano's frame.
+  const bindCrater=(root,channel,x,y,z,radius)=>{
+    const scale=radius/POOL.ro,base=child(root,null,x,y-scale*LAVA_Y,z-scale*POOL.z);
+    base.scale.x=base.scale.y=base.scale.z=scale;
+    const source=channel.waves;
+    const waves={...source,data:new Float32Array(source.data.length),
+      surface:new Float32Array([x,z,source.surface[2]*scale,0])};
+    child(base,{...channel.pool,lakeWaves:waves},0,0,POOL.z);
+    const vents=channel.vents.map(({geometry,position,rotation,scale})=>{
+      const n=S.createNode({geometry,position,rotation,scale});
+      S.addChild(base,n);
+      return n;
+    });
+    const cube=child(base,channel.block);
+    return calm=>{
+      waves.count=source.count;
+      waves.surface[3]=source.surface[3];
+      for(let i=0;i<waves.count*4;i+=4){
+        waves.data[i]=x+scale*source.data[i];
+        waves.data[i+1]=z+scale*(source.data[i+1]-POOL.z);
+        waves.data[i+2]=scale*source.data[i+2];
+        waves.data[i+3]=scale*source.data[i+3];
+      }
+      for(let i=0;i<vents.length;i++)vents[i].visible=channel.vents[i].visible;
+      // Here there is no outgoing belt. Let the same packet fall back
+      // through the pool before the next launch.
+      const p=channel.launching;
+      cube.visible=!!p && !calm;
+      if(!cube.visible)return;
+      const u=(BIRTH-p.position.z)/LAUNCH;
+      cube.position.x=p.position.x;cube.position.z=p.position.z;
+      cube.position.y=LAVA_Y-p.scale.y+4*u*(1-u)*1.36;
+      cube.rotation.x=p.rotation.x;cube.rotation.y=p.rotation.y;cube.rotation.z=p.rotation.z;
+      cube.scale.x=cube.scale.y=cube.scale.z=p.scale.y;
+    };
+  };
   const poolCover = lite => {
     const g=M.geometry(), sectors=BL.pokerFloor.lakeSectors(lite), y=PANE_Y;
     const vertex=(a,r,h)=>M.pushVert(g,r*Math.sin(a),h,r*Math.cos(a));
@@ -1069,6 +1106,7 @@
       waves.data[i]=x;waves.data[i+1]=z;waves.data[i+2]=r;waves.data[i+3]=amplitude;
     };
     const volcano=eruptions(root,lite,wave);
+    channel.vents=volcano.nodes;
     const lock = child(root,null,0,-WELL.depth,LOCK_Z);
     child(lock,g.lock.frame); child(lock,g.lock.pane);
     child(root,g.lock.backing,0,-WELL.depth,LOCK_Z);
@@ -1177,6 +1215,7 @@
       if(!calm)waves.surface[3]=time*.75;
       waves.basin[1]=calm?0:.16;
       let launch=LAUNCH;
+      channel.launching=null;
       const front=heap.front;
       for (let i=0;i<packets.length;i++) {
         const p=packets[i];
@@ -1213,7 +1252,7 @@
         // land on the existing lane without changing the packet's size.
         p.n.rotation.x=p.n.rotation.z=0;
         if(distance<LAUNCH){
-          launch=distance;
+          launch=distance;channel.launching=p.n;
           const t=distance/LAUNCH,peak=-.065-.76*size;
           const h=t<.6?LAVA_Y-size*.57:p.n.position.y;
           const q=(t-.6)/(t<.6?.6:.4);
@@ -1234,5 +1273,5 @@
     const dispose = () => { mechanism.dispose(); while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
     return { root, channel, clock, pedestal, compass, vaultDoor, mechanism, iceChain, halving, aquarium, observe, blockRibbon, update, dispose };
   };
-  BL.pokerHall = Object.freeze({ CODE_LENGTH, CODE_WALL, CODE_FOOT, CODE_EDGE, codeRotation, bridgeChannel, bridgeEnd, build, floatingQuote, hangMoon, lunarSurface });
+  BL.pokerHall = Object.freeze({ bindCrater, CODE_LENGTH, CODE_WALL, CODE_FOOT, CODE_EDGE, codeRotation, bridgeChannel, bridgeEnd, build, floatingQuote, hangMoon, lunarSurface });
 })();

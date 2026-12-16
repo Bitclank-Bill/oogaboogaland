@@ -98,8 +98,8 @@
     };
     return Object.assign(current,{stats,block,replay,sampleAt});
   };
-  const buildSteps=function* (add,root,lite,slice,current,outlets){
-    const models=yield* BL.pokerOceanModels.buildSteps(add,lite,slice,outlets);
+  const buildSteps=function* (add,root,lite,slice,current,outlets,volcano){
+    const models=yield* BL.pokerOceanModels.buildSteps(add,lite,slice,outlets,volcano);
     const life=yield* BL.pokerOceanLife.buildSteps(add,root,lite,slice);
     const group=school(lite),schools=[];
     for(let j=0;j<25;j++)schools.push(add(group));

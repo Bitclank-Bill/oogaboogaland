@@ -43513,12 +43513,12 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     o.update(.1,1312,true);const calm=streams.glow===1 && o.scatter===0 && o.dim===1;
     const fixed=pool.rotation.y,rest=life.pod[0].body.position.z;
     o.update(.1,1321,true);
-    return {channel,moving,still:pool.rotation.y===fixed && rest===life.pod[0].body.position.z && !life.visitorBody.visible,crossing,hidden,kinds,span:eastFoot-westFoot,lights:o.pools.length,vents:models.volcano.vents.length,busy,visitor,stale,dim,shock,splash,burst,end,calm};
+    return {shared:root.volcano===models.volcano && root.volcanoRoot.visible,channel,moving,still:pool.rotation.y===fixed && rest===life.pod[0].body.position.z && !life.visitorBody.visible,crossing,hidden,kinds,span:eastFoot-westFoot,lights:o.pools.length,vents:models.volcano.vents.length,busy,visitor,stale,dim,shock,splash,burst,end,calm};
   })()`);
   record("Ember Den: the whale pair stays west of the suites while the sub patrols the east and the squid passes",
     sea.channel,JSON.stringify(sea));
   record("Ember Den: the Leviathan passes the gallery wildlife and a volcano at least 172 metres wide above the seabed",
-    sea.crossing && sea.hidden && sea.span>=172 && sea.lights>0 && sea.vents===3 &&
+    sea.shared && sea.crossing && sea.hidden && sea.span>=172 && sea.lights>0 && sea.vents===3 &&
     sea.kinds.join(",")==="crab,dolphin,hammerhead,seahorse,squid,turtle",JSON.stringify(sea));
   record("Ember Den: refracted light shares one surface across both decks and holds still with reduced motion",
     sea.moving && sea.still,JSON.stringify(sea));
