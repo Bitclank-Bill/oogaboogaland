@@ -3986,6 +3986,7 @@
     // the same Ooga, which stands where it is. The character's own camera, its view and carry or combat, is kept once, as
     // the first look begins; looking from one place to another keeps that first one. A movement (or any other camera
     // input, or Escape) ends the look and gives it all back, and the movement goes on to the Ooga in that same frame.
+    // A scene may keep a look through a drag by turning it instead (`turnLook`).
     const posePlace = () => ({
       position: [0, 0, 0], target: [0, 0, 0], up: [0, 1, 0], fov: 0, orthoMix: 0, orthoHeight: 0, mode: "", closeWanted: false,
       combat: false, birdsEyeNorthUp: false, character: "", orbit: [0, 0, 0, 0, 0, 0], shoulderSide: 0, closeMix: 0, ads: 0,
