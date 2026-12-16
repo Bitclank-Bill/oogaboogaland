@@ -42978,24 +42978,32 @@ scene("poker", { label: "terrace booths", steps: [{ name: "Sit at every terrace 
     asked.open && asked.stay && asked.room && [escaped, stayed, outside, confirmed].every(s => !s.open && s.room && s.back),
     JSON.stringify({ asked, escaped, stayed, outside, confirmed }));
 } }] });
-scene("poker",{label:"public treasury",steps:[{name:"Walk into the public Genesis treasury",why:"playthrough: a fresh visitor reaches the seaward wall and all eight machines from the gaming floor",run:async b=>{
+scene("poker",{label:"public treasury",steps:[{name:"Walk into the public Genesis treasury",why:"playthrough: a fresh visitor walks into the vault and inspects Block 0 and the current epoch with Action",run:async b=>{
   const state=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position,v=BL.pokerTreasury;
     d.pilot.navigate({position:{x:0,y:0,z:-31},yaw:0,pitch:.15,dist:3});
     window.dispatchEvent(new KeyboardEvent("keydown",{key:"w",code:"KeyW"}));
     for(let i=0;i<300 && p.z>-66;i++)__ooga.advance(.05,.05);
     window.dispatchEvent(new KeyboardEvent("keyup",{key:"w",code:"KeyW"}));
-    const rear=[p.x,p.y-a.baseY,p.z],stations=[];
-    for(let i=0;i<v.stations.length;i++){
-      const s=v.stations[i],z=s[2]+s[4]/2+.65;
-      d.pilot.navigate({position:{x:s[1],y:0,z},yaw:0,pitch:.15,dist:3});
-      __ooga.advance(.12,.04);d.pilot.action();__ooga.advance(.12,.04);
-      stations.push({i:v.near(p.x,p.z),floor:p.y-a.baseY,free:v.clear(p.x,p.z,p.x,p.z,a.bodyRadius)});
-    }
-    return {rear,stations};
+    const rear=[p.x,p.y-a.baseY,p.z],modal=document.getElementById("board-modal");
+    const inspect=selector=>{
+      const free=v.clear(p.x,p.z,p.x,p.z,a.bodyRadius) && Math.abs(p.y-a.baseY)<.06;
+      d.pilot.action();__ooga.advance(.12,.04);
+      const text=modal.open ? modal.querySelector(selector)?.textContent : null;
+      d.hud.closeBoard();__ooga.advance(.12,.04);
+      return {free,text,closed:!modal.open};
+    };
+    const origin=inspect(".vault-reader .vr-body");
+    d.pilot.navigate({position:{x:4.06,y:0,z:-46},yaw:Math.PI,pitch:.15,dist:3});
+    __ooga.advance(.12,.04);
+    const epoch=inspect(".vr-archive .vr-identity");
+    return {rear,origin,epoch};
   })()`);
   record("Genesis treasury: a fresh visitor walks from the foyer along the unobstructed central aisle",state.rear[2]<-65.9 && Math.abs(state.rear[1])<.06,JSON.stringify(state.rear));
-  record("Genesis treasury: all eight mechanisms have a distinct public action at a clear standing position",state.stations.every((s,i)=>s.i===i && Math.abs(s.floor)<.06 && s.free),JSON.stringify(state.stations));
+  const {origin,epoch}=state;
+  record("Genesis Vault: Action opens and closes Block 0 and the current epoch at clear standing positions",
+    origin.free && origin.closed && origin.text?.includes("The first block") &&
+    epoch.free && epoch.closed && /^Epoch [0-9,]+(Snapshot|Current)$/.test(epoch.text),JSON.stringify(state));
 }}]});
 scene("poker", {label:"west terrace rails",opts:{initScript:pokerSavedSpot({x:-38.4,y:.04,z:-21})},steps:[{
   name:"West terrace to the island crossing and back",why:"playthrough: both former side exits stop a walker and the straight bridge remains open",run:async b=>{
@@ -58356,12 +58364,13 @@ const raceRigChecks = async () => {
     // The bear now varies the ice tilt continuously across the surface.
     // Only the opt-in polished-metal branch is new. Check the rest against the previous shader below.
     // Ember Den adds opt-in magma, basalt and gallery firelight to the shared fragment shader.
-    "5661b665efe8b9fbed38a514bbba44ba9a0555468f31d30e61ed21cb21e660f4",
+    // The vault adds the vent, packet atlas and layered frost to the shared fragment.
+    "3a33e4717f1a330a05cab0d1b5bb0773a93f3b7e0694a7985ed10c1ea63e049a",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
   const fragment = context.window.__ordinaryRigProof[1];
-  // Remove only the gallery additions before comparing with the original polished-metal baseline.
+  // Remove only the gallery additions. Both remaining snapshots include the vault materials.
   const withoutGallery = fragment
     .replace("uniform float uFirelight;\n", "")
     .replace(/\/\/ Follow each channel's banks,[\s\S]*?(?=vec3 matrixGlyphColor\()/, "")
@@ -58371,12 +58380,12 @@ const raceRigChecks = async () => {
     .replace(/  \/\/ The hot end of the gallery receives light[\s\S]*?(?=  glassAlpha \*= fallAlpha)/, "");
   record("Ember Den firelight: other fragment paths retain their previous bytes",
     createHash("sha256").update(withoutGallery).digest("hex") ===
-      "930494b6f76d31a4778335b0676e97302bd6900a8c7a3fadb89e9448f7e84d55");
+      "68b88984c43991ceae6bb1bd281c2c2157f80eb3cb44940734c95cbe8a223a32");
   const polished = withoutGallery.indexOf("  } else if (uChrome > 1.0) {");
   const chrome = withoutGallery.indexOf("  } else if (uChrome != 0.0) {", polished);
   record("polished metal: regular chrome and all other fragment paths retain their previous bytes",
     polished > 0 && chrome > polished && createHash("sha256").update(withoutGallery.slice(0, polished) + withoutGallery.slice(chrome)).digest("hex") ===
-      "a0e35724da7aa9bfb74664e9c84c2df6ada07d8e77d118fad9c0ffbe8284ed23");
+      "7e721153d679a503ba4024413d2506fd24f302a270667af77b743e52828bbe4e");
   const extract = (name, next) => rendererSource.slice(rendererSource.indexOf(`    const ${name} =`), rendererSource.indexOf(next, rendererSource.indexOf(`    const ${name} =`))).trim();
   const cachedRig = {}, cachedGeometry = { meshRig: cachedRig }, cacheRecords = new Map([[cachedGeometry, {}]]), uniformCalls = [];
   const cacheMesh = { rig: cachedRig, u: { uRigCount: "mesh-count" } }, cacheShadow = { rig: cachedRig, u: { uRigCount: "shadow-count" } };
@@ -63012,6 +63021,35 @@ const pokerRoomChecks = async (BL) => {
   pokerMarbleChecks(BL);
   pokerMarbleHallChecks(BL);
   pokerFloorChecks(BL);
+  // Regression: after seven retargets the oldest post-snapshot epoch fell
+  // out of both the reader and the record columns. Then cross one more.
+  {
+    const times=BL.pokerGlacier.archiveTimes(), span=BL.pokerGlacier.columnSize;
+    const start=BL.pokerEpochs.periods.length, epoch=start+7, boundary=(epoch+1)*span;
+    const chain={headers:[{id:"tip",height:boundary-1,time:1807000000}],archiveStart:0,
+      heightAt(i){return this.headers[0].height-i;}};
+    const original=BL.chain.blockPage, now=Date.now, calls=[];
+    let clock=now();
+    try{
+      Date.now=()=>clock;
+      BL.chain.blockPage=async h=>{
+        calls.push(h);
+        const time=BL.pokerEpochs.opening+(h-start*span)*600, parent="a".repeat(64);
+        return [{height:h,id:"b".repeat(64),previousblockhash:parent,timestamp:time,difficulty:h===(start+1)*span?1:2},
+          {height:h-1,id:parent,timestamp:time-600,difficulty:2}];
+      };
+      const tick=async()=>{clock+=6000;times.update(chain,true);times.update(chain,true);await Promise.resolve();};
+      for(let i=0;i<8;i++)await tick();
+      times.rank(epoch);
+      const ranked=times.group(16,epoch)===start && times.elapsed(chain,start*span)==="13d 23h 50m" &&
+        times.adjustment(chain,start*span)===-50;
+      chain.headers=[{id:"next",parent:"tip",height:boundary,time:1807000600}];
+      await tick();await tick();times.rank(epoch+1);
+      record("Genesis Vault: each missing boundary loads once and a record decrease stays ranked across a linked retarget",
+        ranked && times.group(16,epoch+1)===start && calls.length===8 && new Set(calls).size===8 &&
+        calls.at(-1)===boundary,JSON.stringify(calls));
+    }finally{times.dispose();BL.chain.blockPage=original;Date.now=now;}
+  }
   pokerVaultChecks(BL);
   {
     const lifts=BL.pokerGalleryLifts;
@@ -63325,7 +63363,7 @@ const unitChecks = async () => {
   const canvasStub = () => ({
     width: 0, height: 0,
     getContext: () => ({
-      canvas: null, fillRect() {}, clearRect() {}, drawImage() {}, save() {}, restore() {},
+      canvas: null, fillRect() {}, strokeRect() {}, clearRect() {}, drawImage() {}, save() {}, restore() {},
       setTransform() {}, translate() {}, scale() {}, beginPath() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {},
       closePath() {}, fill() {}, stroke() {}, arc() {}, rect() {}, clip() {},
       measureText: () => ({ width: 0 }), fillText() {}, strokeText() {}, createLinearGradient: () => ({ addColorStop() {} }),

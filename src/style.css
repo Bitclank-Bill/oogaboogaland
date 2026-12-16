@@ -13177,8 +13177,10 @@ body[data-raid-mirror] #overlay {
    styles" check holds them to it): corners (--ui-r a panel's, --ui-r-btn a control's, --ui-r-in what stands inside one,
    --ui-r-card a playing card's, --ui-r-pill a badge's), the dark glass and its edge, the lettering, and how a chosen
    button looks. A table's era keeps its own colours and title lettering (--pk-*, --era-font), never its own shapes. */
-#poker, #poker-panel {
+#poker, #poker-panel, .board-modal.board-reader {
   --ui-r: 12px; --ui-r-btn: 10px; --ui-r-in: 7px; --ui-r-card: 4px; --ui-r-pill: 99px;
+}
+#poker, #poker-panel {
   --ui-glass: #0f1211e0; --ui-edge: #ffffff1f; --ui-font: system-ui, sans-serif;
   --ui-on: #4fd08f; --ui-on-text: #c9f5dd; --ui-on-face: #2e7d5b33; --ui-on-ring: inset 0 0 0 1px #4fd08f55;
   --pk-accent: #dfbe77; --pk-bright: #f4dda2; --pk-ink: #213023;
@@ -19555,7 +19557,7 @@ body:has(.fb-table[open]) .dsb-menu-shade, .fb-table[open]::backdrop { backgroun
   color:#eefaff;
   background:radial-gradient(ellipse at top left,#19496566,transparent 62%),linear-gradient(150deg,#102d45,#071929);
   border:1px solid #6f9bb1;
-  border-radius:18px;
+  border-radius:var(--ui-r);
   box-shadow:0 18px 70px #020b18aa,inset 0 2px #b9ecff26,inset 0 -3px #03111f;
   scrollbar-color:var(--vr-edge) var(--vr-dark);
 }
@@ -19575,7 +19577,7 @@ body:has(.fb-table[open]) .dsb-menu-shade, .fb-table[open]::backdrop { backgroun
 }
 .board-reader .modal-close { margin:0 0 0 auto; width:40px; height:40px; font-size:25px; }
 .board-reader button, #poker :is(#htlc-lock,#htlc-pay) button {
-  background:#13354b; color:#e1f4ff; border:1px solid var(--vr-edge); border-radius:9px;
+  background:#13354b; color:#e1f4ff; border:1px solid var(--vr-edge); border-radius:var(--ui-r-btn);
   box-shadow:inset 0 1px #ffffff0e; cursor:pointer; touch-action:manipulation;
 }
 .board-reader button:disabled { opacity:.4; cursor:default; }

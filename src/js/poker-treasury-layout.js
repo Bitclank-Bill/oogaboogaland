@@ -196,5 +196,24 @@
     return false;
   };
   const rail=Object.freeze({path,liftTurn,pierOffset,south,top,topHalf,topY,onTop,lanternSpacing});
-  BL.pokerTreasuryLayout=Object.freeze({bounds,outline,doorFrame,westExtension,endZ,deck,lift,rail});
+  // Pages opened before the vault rebuild can still send treasury actions.
+  // The Worker validates their indices, reach and expiry against this layout.
+  const stations=[
+    ["Counting machine",-15.5,-49,3.2,2,1.6,"The rollers count a demonstration batch of 21 chips."],
+    ["Sorting bench",-8.2,-49,3.4,2,1.2,"The sorter separates chips into three denominations."],
+    ["Mechanical ledger",-15.5,-55.2,3.2,1.8,1.5,"Account balance"],
+    ["Stamp press",-8.2,-55.2,3.4,2,1.5,"The press stamps a treasury receipt for this demonstration."],
+    ["Display safe",15.2,-49,3.4,2,2.5,"Gold bars and coloured chips fill the display safe."],
+    ["Inspection desk",7.9,-49,3.4,2,1.2,"A bitcoin divides into 100,000,000 satoshis."],
+    ["Genesis exhibit",15.2,-55.2,3.4,2,2.2,"Bitcoin block 0 dates to 3 January 2009. Its coinbase records that day's Times headline."],
+    ["Lock demonstration",7.9,-55.2,3.4,2,1.8,"The wheel drives the model's radial locking bolts."]
+  ];
+  const near=(x,z)=>{
+    for(let i=0;i<stations.length;i++){
+      const s=stations[i],dx=Math.max(0,Math.abs(x-s[1])-s[3]/2),dz=Math.max(0,Math.abs(z-s[2])-s[4]/2);
+      if(dx*dx+dz*dz<1.6*1.6)return i;
+    }
+    return -1;
+  };
+  BL.pokerTreasuryLayout=Object.freeze({bounds,outline,doorFrame,westExtension,endZ,deck,lift,rail,stations,near,duration:2000});
 })();

@@ -822,7 +822,9 @@
     const update=(chain,nearby)=>{
       const head=chain.headers[0],next=BL.chain.snapshot.retarget;
       if(tip!==head){
-        if(tip && head.id!==tip.id && (head.parent!==tip.id || head.height%period===0))clear();
+        // A linked retarget adds a boundary. Only a replacement or gap
+        // invalidates the completed epochs in this visit's archive.
+        if(tip && head.id!==tip.id && head.parent!==tip.id)clear();
         // Keep only period boundaries across arrivals.
         for(const h of edges.keys())if(h%period!==0 && (h+1)%period!==0)edges.delete(h);
         tip=head;
@@ -838,10 +840,9 @@
       else if(end>0 && !lookup(chain,end))load(end);
       else {
         // One page supplies the new opening, the prior close and the actual change.
-        // Fill only missing recent boundaries, serially, using the existing feed.
-        for(let i=0;i<recent;i++){
-          const h=first-i*period;
-          if(h<=catalogue.periods.length*period)break;
+        // Work back to the snapshot, one page at a time. Earlier epochs
+        // remain eligible for the record columns after leaving the recent five.
+        for(let h=first;h>catalogue.periods.length*period;h-=period){
           if(!changes.has(h)){load(h);return;}
         }
         due=Date.now()+5000;
@@ -1821,5 +1822,5 @@
       },
       get deliveryTime(){return hoist.deliveryTime;}};
   }
-  BL.pokerGlacier=Object.freeze({build,layered,windows,baseWindows,windowZ,streamHalf,hatchNear,hatchFar,onHatch,route,conveyor,pressZ,slots,columnSize,pitch,depthY,freezeAt,departTime,lowerTime,gripTime,landTime,resetTime,solids,crossesBank,light,near});
+  BL.pokerGlacier=Object.freeze({build,archiveTimes,layered,windows,baseWindows,windowZ,streamHalf,hatchNear,hatchFar,onHatch,route,conveyor,pressZ,slots,columnSize,pitch,depthY,freezeAt,departTime,lowerTime,gripTime,landTime,resetTime,solids,crossesBank,light,near});
 })();
