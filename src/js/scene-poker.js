@@ -4841,7 +4841,6 @@
     // Where the visit begins on the crossing, and its fog, before the first frame paints.
     { const C = BL.pokerCrossing, p = avatar.root.position; crossing = salon > 0 ? C.ZONE.HALL : C.worldZone(p.x, p.z); }
     stepVeil(0); fogFill(0);
-    unsubscribeAccount = BL.net.subscribe(accountChanged);
     // Other signed-in players on the floor, as the Oogas they drive: one at a chair it is honoured for sits there, one
     // at a chair someone else holds is hidden, one at no chair stands as the pool posed it.
     // A player and their nameplate show only on the same side of the fog bank's edge as the local view: someone out of
@@ -5024,6 +5023,8 @@
       // Seated in 3D (#959): the HUD, the view, the peek, the near tables, each chair's lift and the turn markers.
       seated: { get ui() { return seatedUi; }, get view() { return seatView; }, setView: setSeatView, get yaw() { return seatYaw; }, get pitch() { return seatPitch; }, get peek() { return peekK; },
         get near() { return nearTable; }, get lifted() { return lifted; }, get markers() { return markers; }, get heroChair() { return heroChair; } } } };
+    // Account updates can open the live panel, which needs the snapshots built above.
+    unsubscribeAccount = BL.net.subscribe(accountChanged);
     if (new URLSearchParams(location.search).get("pokerLive") === "1") action("connect");
     else ensureLive();
   };
@@ -6013,7 +6014,7 @@
     if (session.live) session.live.dispose();
     BL.net.setPokerVoice(null); BL.voice.overhearTable(false);
     world.pilot = pilot.player ? pilot.player.traits.name : null;
-    unsubscribeAccount(); unsubscribeAccount = null; unsubscribeReactions(); unsubscribeReactions = null; BL.net.setBody(null);
+    unsubscribeAccount?.(); unsubscribeAccount = null; unsubscribeReactions(); unsubscribeReactions = null; BL.net.setBody(null);
     for (const t of gameTables) { if (!t.highRoller) t.agent.dispose(); t.deal.dispose(); }
     chips.dispose(); chips = sortPosed = null;
     shuffle = shuffleBy = null; shuffleMine = shuffleOn = false; roomCanvas.removeEventListener("pointerdown", onShufflePress); roomCanvas.removeEventListener("pointerdown", onChairDown); roomCanvas.removeEventListener("pointerup", onChairUp);
