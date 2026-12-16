@@ -6908,8 +6908,8 @@ void main() {
           const node = reflectorNodes[i], t = reflectorTargets.get(node.geometry);
           // A polished floor can reuse its soft image at rest, never during a pan.
           // Cap the hold by wall time too, so slow frames never prolong a stale reflection.
-          // Offset a still floor refresh from a shadow refresh by at most one frame.
-          const stagger = stableCasters && shadowsOn && !reuseShadow;
+          // Offset a still floor refresh only when the very next frame can capture it.
+          const stagger = settings.mirrorCadence === 1 && stableCasters && shadowsOn && !reuseShadow;
           if (t.stillView && t.valid && t.area > 0 && glossClock - t.at < (qualityName === "high" ? 5 : 7) + (stagger ? 1 : 0) &&
               performance.now() - t.stillAt < (stagger ? 125 : 105) &&
               !node.geometry.reflectEveryFrame && node.reflectionRevision === t.revision) {
