@@ -43134,8 +43134,8 @@ scene("poker", {label:"gallery lift motion",query:"character=hotpixelgroup&pos=0
       panel.close();
       return trace;
     })()`);
-    record("Ember Den: measuring lights each rank of the ten gallery lattices from the centre out before they settle",
-      JSON.stringify(pulse)==="[[10,0,0],[0,10,0],[0,0,10],[0,0,0]]",JSON.stringify(pulse));
+    record("Ember Den: measuring lights each rank of the eight gallery lattices from the centre out before they settle",
+      JSON.stringify(pulse)==="[[8,0,0],[0,8,0],[0,0,8],[0,0,0]]",JSON.stringify(pulse));
     await b.sleep(100);
     for(const up of [false,true]){
       const result=await b.evaluate(`(()=>{
@@ -44854,7 +44854,7 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
     const floor = BL.scenes.poker.debug.poker.terrace.root.children.find(n => n.quantum);
     const resident = new Set(__ooga.renderer.geometryRecords());
     return { hidden: !floor.visible, waiting: floor.pendingUploads?.some(g => !resident.has(g)),
-      deferred: !floor.ocean.life && !floor.suiteDoors, listening: typeof floor.ocean.block === "function" };
+      deferred: !floor.ocean.life && floor.suiteDoors.length===0, listening: typeof floor.ocean.block === "function" };
   })()`);
   record("regression: a phone entering the casino leaves hidden gallery uploads for the lift", gallery.hidden && gallery.waiting, JSON.stringify(gallery));
   record("regression: the ocean listens for blocks before the gallery scenery is built", gallery.deferred && gallery.listening, JSON.stringify(gallery));

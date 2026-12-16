@@ -63,8 +63,8 @@ const handleRoom = async (request, env, ctx) => {
     inspectEdge(env, ctx, "limited", found.player, { which: "room" });
     return text("Too many reconnects", 429);
   }
-  const aquarium = new URL(request.url).searchParams.get("zone") === "emberden-aquarium";
-  return env.ROOM.getByName(aquarium ? "emberden-aquarium" : ROOM_NAME).fetch(asPlayer(request, found,
+  // The island orders upgrades by account and forwards aquarium upgrades intact.
+  return env.ROOM.getByName(ROOM_NAME).fetch(asPlayer(request, found,
     env.EQUIPMENT_ENABLED === "1" ? { "x-player-equipment-session": found.session.token_hash } : null));
 };
 

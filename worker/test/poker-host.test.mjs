@@ -93,7 +93,7 @@ const harness = ({ stored = new Map(), puts = [], failing = { put: false }, now 
   const aborts = [];
   const ctx = { abort: (reason) => aborts.push(reason), setWebSocketAutoResponse() {}, blockConcurrencyWhile: (fn) => (ready = fn()), acceptWebSocket: (ws) => accepted.push(ws),
     getWebSockets: () => accepted.filter((ws) => !ws.closed && ws.store), storage };
-  const host = new context.GameHost(ctx, { DB: db, ROOM: { getByName: () => ({ denOccupied: () => den.on }) } });
+  const host = new context.GameHost(ctx, { DB: db, ROOM: { getByName: name => ({ denOccupied: () => name === "emberden-aquarium" ? den.downstairs : den.on }) } });
   const connect = async (headers) => {
     await ready;
     const before = accepted.length;
@@ -708,9 +708,15 @@ test("a table someone opened stays as they left it, asleep while nobody watches,
   assert.ok(back.game.hand <= opened.game.hand + 1, `no hands dealt while nobody watched (${opened.game.hand} to ${back.game.hand})`);
   assert.equal(back.you.seat, -1, "the player stood while away, their chips paid back");
   assert.deepEqual([back.setup.kept, back.setup.hosted, back.setup.blinds, back.setup.bots], [true, true, opened.setup.blinds, opened.setup.bots], "the table as they made it");
-  // Nobody left in the Ember Den: the next check resets it to the practice tables' own.
   h.host.webSocketClose(b, 1000, "", true);
   den.on = false;
+  den.downstairs = true;
+  await h.alarms(10 * 60000);
+  const gallery = (await h.player(1)).ws;
+  assert.equal(last(gallery).setup.kept, true, "the last visitor went downstairs");
+  h.host.webSocketClose(gallery, 1000, "", true);
+  // Nobody left in either room: the next check resets the table.
+  den.downstairs = false;
   await h.alarms(10 * 60000);
   const c = (await h.player(1)).ws, reset = last(c);
   assert.deepEqual([reset.setup.kept, reset.setup.hosted, reset.setup.bots], [false, false, -1], "reset once nobody was in the Ember Den");
