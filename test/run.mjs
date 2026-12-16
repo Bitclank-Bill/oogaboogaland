@@ -43171,7 +43171,7 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
 }}]});
 // The gallery checks start from a fresh save. None may depend on a particular
 // car being parked, or on a previous passenger having opened a floor picker.
-scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSavedSpot({x:34.15,y:-14.4,z:-37})},steps:[{name:"Visit the underwater galleries",why:"playthrough: both floors support a visit from the lift through the suites to the dive survey",run:async b=>{
+scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSavedSpot({x:34.15,y:-14.4,z:-37})},steps:[{name:"Visit the underwater galleries",why:"playthrough: both floors support a visit from the lift through the suites to the volcano windows",run:async b=>{
   const thresholds=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,rows=[];
     for(const x of [-34.1,22.1])for(const y of [-14.4,-27.6])for(const z of [-34.55,-33.85]){
@@ -43328,17 +43328,22 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
   const sea=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,root=d.poker.terrace.root.children.find(n=>n.ocean),o=root.ocean;
     const {life,models,schools}=o,whale=life.leviathan.body;
-    const kinds=new Set(life.shoal.map(v=>v.kind)),sample=t=>o.update(.1,t,false);
+    const kinds=[...new Set(life.shoal.map(v=>v.kind))].sort(),sample=t=>o.update(.1,t,false);
+    const slope=models.volcano.rock.verts;
+    let westFoot=Infinity,eastFoot=-Infinity;
+    for(let i=0;i<slope.length;i+=3)if(slope[i+1]>=-52.19){
+      westFoot=Math.min(westFoot,slope[i]);eastFoot=Math.max(eastFoot,slope[i]);
+    }
     sample(30);
     const visitorPass=life.visitorBody.visible,patrol=models.survey.position.z;
     const west=life.pod.map(w=>w.body.position.z);
-    sample(900);const start=whale.position.x,sub=models.subs[0].position.x,angle=models.turbines[0].rotation.z;
+    sample(900);const start=whale.position.x,sub=models.subs[0].position.x,angle=models.volcano.vents[0].rotation.y;
     const pool=o.pools[0],drift=pool.rotation.y;
     sample(958);
     const moving=pool.rotation.y!==drift && pool.geometry.imageSurface?.blend==="add" &&
       o.pools.every(n=>n.geometry===pool.geometry) && o.pools.some(n=>n.position.y<-27) && o.pools.some(n=>n.position.y>-15);
     const crossing=whale.visible && whale.position.x>start && whale.position.z-6.3*1.74>46 &&
-      models.subs[0].position.x!==sub && models.turbines[0].rotation.z!==angle;
+      models.subs[0].position.x!==sub && models.volcano.vents[0].rotation.y!==angle;
     sample(1042);const hidden=!whale.visible;
     const channel=visitorPass && !life.visitorBody.visible && models.survey.position.z!==patrol &&
       models.survey.position.x>24 && west.length===2 && life.pod.every((w,i)=>w.body.position.x< -36 && west[i]!==w.body.position.z);
@@ -43356,12 +43361,13 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     o.update(.1,1312,true);const calm=!models.wave.visible && o.scatter===0 && o.dim===1;
     const fixed=pool.rotation.y,rest=life.pod[0].body.position.z;
     o.update(.1,1321,true);
-    return {channel,moving,still:pool.rotation.y===fixed && rest===life.pod[0].body.position.z && !life.visitorBody.visible,crossing,hidden,kinds:kinds.size,lights:o.pools.length,drones:models.bots.length,busy,visitor,stale,dim,shock,lock,burst,end,calm};
+    return {channel,moving,still:pool.rotation.y===fixed && rest===life.pod[0].body.position.z && !life.visitorBody.visible,crossing,hidden,kinds,span:eastFoot-westFoot,lights:o.pools.length,vents:models.volcano.vents.length,busy,visitor,stale,dim,shock,lock,burst,end,calm};
   })()`);
   record("Ember Den: the whale pair stays west of the suites while the sub patrols the east and the squid passes",
     sea.channel,JSON.stringify(sea));
-  record("Ember Den: the tide carries the Leviathan past seven new species and the turbine city",
-    sea.crossing && sea.hidden && sea.kinds===7 && sea.lights>0 && sea.drones===3,JSON.stringify(sea));
+  record("Ember Den: the Leviathan passes the gallery wildlife and a volcano at least 172 metres wide above the seabed",
+    sea.crossing && sea.hidden && sea.span>=172 && sea.lights>0 && sea.vents===3 &&
+    sea.kinds.join(",")==="crab,dolphin,hammerhead,seahorse,squid,turtle",JSON.stringify(sea));
   record("Ember Den: refracted light shares one surface across both decks and holds still with reduced motion",
     sea.moving && sea.still,JSON.stringify(sea));
   record("Ember Den: mempool currents respond to arrivals, attract predators and expire",
@@ -43425,7 +43431,10 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
       decks.includes(n.position.y));
     const suiteArt=b.children.filter(n=>n.geometry && Math.abs(n.position.z)===11.8 &&
       decks.some(y=>Math.abs(n.position.y-y-6.12)<.0001));
-    const art=[publicArt,suiteArt].every(nodes=>nodes.length===8 && new Set(nodes.map(n=>n.geometry)).size===4);
+    const murals=publicArt.filter(n=>n.position.z>0);
+    const art=publicArt.length===8 && new Set(publicArt.map(n=>n.geometry)).size===8 &&
+      murals.length===4 && murals.every(n=>n.geometry.imageSurface?.canvas) &&
+      suiteArt.length===8 && new Set(suiteArt.map(n=>n.geometry)).size===4;
     const ice=b.children.filter(n=>n.geometry?.frostSkin);
     const fixtures=ice.filter(n=>n.geometry===b.lattice.lenses).length;
     const calm=lake();c.waves.count=2;c.waves.data.set([0,30,.5,.1,0,29.9,.2,.05]);b.ceiling.update(c,0,true,true);const rippling=lake() && b.ceiling.ripples().count===2;c.waves.count=0;
@@ -43465,28 +43474,26 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
   })()`);
   await b.key(" ");
   await b.sleep(250);
-  const survey=await b.evaluate(`(()=>{
-    const d=BL.scenes.poker.debug,o=d.poker.terrace.root.children.find(n=>n.ocean).ocean,p=document.getElementById("den-dive");
-    const press=q=>p.querySelector(q).click(),sites=new Set(),records=new Set();
-    if(!p.open)return {open:false};
-    press("[data-play]");__ooga.advance(.2,.04);
-    for(let i=0;i<21;i++){
-      if(i)press("[data-scan]");
-      press("[data-scan]");__ooga.advance(.12,.04);
-      sites.add(o.dive.region);
-      if(!p.querySelector("details").hidden)records.add(p.querySelector("output").textContent);
-    }
-    __ooga.advance(2.3,.05);
-    const x=o.models.gates[0].position.x,body=d.pilot.player,at=body.root.position,eye=d.camera.position.y;
-    const cues=o.cues;BL.sound.setMuted(true);__ooga.advance(.4,.05);
-    const quiet=o.cues===cues;
-    press("[data-surface]");
-    return {sites:sites.size,records:records.size,count:o.dive.count,halo:o.models.halo.filter(n=>n.visible).length,x,cues,quiet,eye,y:at.y-body.baseY,closed:!p.open};
+  const windows=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,o=d.poker.terrace.root.children.find(n=>n.ocean).ocean;
+    const onDeck=y=>{
+      const body=d.pilot.player,at=body.root.position;
+      return Math.abs(at.y-body.baseY-y)<.01 && Math.abs(at.z-41)<.1 && Math.abs(d.camera.position.y-y)<5 &&
+        !document.querySelector("dialog[open]");
+    };
+    o.replay(3,BL.net.serverNow()/1000);__ooga.advance(1.2,.05);
+    const lower=onDeck(-27.6);
+    d.pilot.navigate({position:{x:-6,y:-14.4,z:41},yaw:Math.PI,pitch:0,dist:3});
+    __ooga.advance(.45,.05);d.pilot.action();__ooga.advance(1.2,.05);
+    const upper=onDeck(-14.4),cues=o.cues;
+    BL.sound.setMuted(true);__ooga.advance(.4,.05);
+    const clear=!BL.pokerOceanDive && !o.dive && !document.getElementById("den-dive") &&
+      !o.models.halo && !o.models.gates && !o.models.turbines && !o.models.bots;
+    return {lower,upper,clear,cues,quiet:o.cues===cues};
   })()`);
-  record("Ember Den: the survey reaches all seven sites, inspects the four headers and opens Genesis without moving the player",
-    survey.sites===7 && survey.records===4 && survey.count===21 && survey.halo===21 && survey.x<-10 &&
-    survey.eye<-55 && Math.abs(survey.y+27.6)<.01 && survey.closed,JSON.stringify(survey));
-  record("Ember Den: the survey uses pooled audio and honors mute",survey.cues>0 && survey.quiet,JSON.stringify(survey));
+  record("Ember Den: using either volcano window keeps the visitor and camera on the same deck",
+    windows.lower && windows.upper && windows.clear,JSON.stringify(windows));
+  record("Ember Den: gallery audio uses pooled voices and honors mute",windows.cues>0 && windows.quiet,JSON.stringify(windows));
 }}]});
 scene("poker", { label: "waterfront", steps: [{ name: "Walk the casino waterfront", why: "playthrough: the marble promenade runs from either end of the terrace to the vault's sealed walls", run: async b => {
   const lap=await b.evaluate(`(()=>{
