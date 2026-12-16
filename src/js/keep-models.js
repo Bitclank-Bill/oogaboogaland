@@ -5157,9 +5157,13 @@
   // A swirling ball of fire, the maintainer's picture (keep-icon-data.js `fireball`) as a flat sprite a unit tall about
   // its middle, for the scene to turn to the view and spin: variant 0 drawn as it is, 1 laid over it lighter, 2 its
   // hot glow added on top.
-  const fireSwirl = variants((i) => {
-    const src = BL.keepIcons && BL.keepIcons.fireball, image = new Image(), W = 718 / 835;
+  const firePicture = cached(() => {
+    const src = BL.keepIcons && BL.keepIcons.fireball, image = new Image();
     if (src) image.src = src;
+    return image;
+  });
+  const fireSwirl = variants((i) => {
+    const image = firePicture(), W = 718 / 835;
     const geo = { verts: [-W / 2, -0.5, 0, W / 2, -0.5, 0, W / 2, 0.5, 0, -W / 2, 0.5, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false, fogPierce: 0.7 };
     geo.imageSurface = { asset: { width: 274, height: 320, load: () => image }, rect: [-W / 2, -0.5, W, 1], cutout: true, soft: true, blend: i === 2 ? "add" : "alpha", bright: i === 2 ? 0.9 : 1 };
     return geo;
@@ -5168,9 +5172,10 @@
   // middle in the x, y plane for the scene to lay flat: variant 0 its lines, 1 the same added on a little wider as their
   // glow.
   // Variants 2 and 3 the same in orange (the wand's rain), the picture tinted once it has loaded.
-  const runeCircle = variants((i) => {
+  // The disc and its glow share one picture per colour, including the tint pass.
+  const runePicture = variants((orange) => {
     const src = BL.keepIcons && BL.keepIcons.rune, image = new Image();
-    if (src && i < 2) image.src = src;
+    if (src && !orange) image.src = src;
     else if (src) {
       const from = new Image();
       from.onload = () => {
@@ -5181,6 +5186,10 @@
       };
       from.src = src;
     }
+    return image;
+  });
+  const runeCircle = variants((i) => {
+    const image = runePicture(i < 2 ? 0 : 1);
     const geo = { verts: [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false, fogPierce: 0.8 };
     geo.imageSurface = { asset: { width: 1048, height: 1048, load: () => image }, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: i % 2 ? "add" : "alpha", bright: 1 };
     return geo;
