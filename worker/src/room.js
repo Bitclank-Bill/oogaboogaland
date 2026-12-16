@@ -1892,7 +1892,7 @@ export class Room extends DurableObject {
       ? { t: "chat-ack", clientId } : { t: "chat-rejected", clientId, reason: "conflict" };
   }
 
-  newLine(p, text, key, fingerprint) {
+  newLine(p, text) {
     const now = p.seenAt ?? Date.now();
     if (!p.chatBucket) p.chatBucket = this.chatBucketFor(p.id, now);
     if (!p.chatBucket || !takeToken(p.chatBucket, CHAT_HZ, now, CHAT_BURST)) {
@@ -1901,20 +1901,23 @@ export class Room extends DurableObject {
     const at = Date.now();
     // Ids follow the clock and only grow, so a restarted room does not reuse one, as voice counts do not.
     this.chatId = Math.max(at, this.chatId + 1);
-    const line = { id: this.chatId, at, login: p.login, name: p.display, text };
-    if (key) {
-      this.chatAccepted.set(key, fingerprint);
-      if (this.chatAccepted.size > CHAT_RETRY_KEEP) this.chatAccepted.delete(this.chatAccepted.keys().next().value);
-    }
-    return line;
+    return { id: this.chatId, at, login: p.login, name: p.display, text };
+  }
+
+  rememberLine(key, fingerprint) {
+    this.chatAccepted.set(key, fingerprint);
+    if (this.chatAccepted.size > CHAT_RETRY_KEEP) this.chatAccepted.delete(this.chatAccepted.keys().next().value);
   }
 
   // An authenticated public line from downstairs. No private conversation,
   // player record or socket crosses this boundary.
   aquariumLine(author, text, clientId, key, fingerprint) {
     if (key && this.chatAccepted.has(key)) return this.retryLine(key, fingerprint, clientId);
-    const line = this.newLine(author, text, key, fingerprint);
+    const line = this.newLine(author, text);
     if (!line) return { t: "chat-rejected", clientId, reason: "rate" };
+    if (key) {
+      this.rememberLine(key, fingerprint);
+    }
     this.chat.push(line);
     this.broadcast({ t: "chat", ...line });
     if (key) return { t: "chat-ack", clientId };
@@ -1939,10 +1942,13 @@ export class Room extends DurableObject {
       if (reply && this.players.get(p.id) === p) this.send(p.ws, reply);
       return;
     }
-    const line = this.newLine(p, text, key, fingerprint);
+    const line = this.newLine(p, text);
     if (!line) {
       this.send(p.ws, { t: "chat-rejected", ...(clientId === undefined ? {} : { clientId }), reason: "rate" });
       return;
+    }
+    if (key) {
+      this.rememberLine(key, fingerprint);
     }
     this.chat.push(line);
     this.broadcast({ t: "chat", ...line });
