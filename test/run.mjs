@@ -46058,13 +46058,13 @@ scene("raid", { query: "pos=0", opts: PHONE_SIZE, steps: [raidPhoneSecrets, phon
 // The Bifrost entrance playthrough separately exercises the real travel windows.
 const dsbEnter = async (b) => {
   await b.evaluate(`(() => {
-    const B = __ooga, scene = BL.scenes.dsb, enter = scene.enter, name = B.pilot.player?.traits.name;
-    scene.enter = (ctx) => { scene.enter = enter; ctx.world.pilot = name || null; enter(ctx); };
+    const B = __ooga, scene = BL.scenes.dsb, enter = scene.enterSteps, name = B.pilot.player?.traits.name;
+    scene.enterSteps = function* (ctx) { scene.enterSteps = enter; ctx.world.pilot = name || null; return yield* enter(ctx); };
     // Keep the selected actor controlled until the transition owns it. Letting
     // its hub AI run during the fade could fire or reload and mutate the
     // persistent ammunition that DSB is required to leave untouched.
-    B.go("dsb"); B.advance(0.6);
   })()`);
+  await tourGo(b, "dsb");
 };
 const dsbApproach = async (b, name) => {
   if (name !== "tv") throw Error("No current DSB landmark: " + name);

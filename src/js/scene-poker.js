@@ -4415,6 +4415,12 @@
     BL.pokerModels.setLite(ctx.renderer.kind === "canvas2d");
     // The chip pool's bounds sweep every amount: worked out here, a slice at a time, before any table's chips are made.
     yield* BL.pokerChips.limitsSteps({ budget: BL.buildTasks.SLICE_MS, until: 0, work: 0 });
+    if (BL.clankerBody?.on) {
+      const slice = { until: 0, budget: 20, work: 0 };
+      yield* BL.clankerModel.prepareSteps("ape", slice, true);
+      yield* BL.clankerDress.outfitSteps("poker", slice);
+      yield* BL.clankerDress.leanSteps("poker", BL.pokerDeal.LEAN, slice);
+    }
     // The lower floors supply seats and collision from the start. On touch devices keep their
     // upload list on the visit instead of filling GPU memory with both galleries at the door.
     const defer = ctx.renderer.kind === "webgl2" && matchMedia("(pointer: coarse)").matches;
@@ -4426,7 +4432,9 @@
     // The crossing's beam fans, which the hall shows from its first frame, painted here rather than as they are first drawn.
     yield* BL.pokerCrossingModels.prepareSteps({ budget: BL.buildTasks.SLICE_MS, until: 0, work: 0 });
   };
-  const enter = ctx => {
+  const enter = (ctx) => { const steps = enterSteps(ctx); while (!steps.next().done); };
+  const enterSteps = function* (ctx) {
+    const slice = { until: performance.now() + 20, budget: 20, work: 0 };
     renderOpts.blockSky=ctx.pulse;
     pulseSerial=0;
     hallCount=BL.pokerRules.TABLES;
@@ -4574,13 +4582,15 @@
     fx = BL.fx.create({ root, particleReserve: 10, input, hooks, hud, game: ctx.game, world, renderer: ctx.renderer, camera, overlay: ctx.overlay, tickerAt: { x: 0, y: 5, z: -34 } });
     // Canvas 2D paints every face on the CPU, so it gets a lighter set of the same fittings.
     BL.pokerModels.setLite(ctx.renderer.kind === "canvas2d");
-    room = BL.pokerModels.build();
+    yield* BL.buildTasks.pause(slice);
+    room = yield* BL.pokerModels.roomSteps(undefined, slice);
     // A render-only parent keeps the hall clock, music and occupants running
     // when the rider turns away from the building.
     room.building = S.createNode();
     S.addChild(root, room.building); S.addChild(room.building, room.root);
     room.occupants = S.createNode();
     S.addChild(room.root, room.occupants);
+    yield* BL.buildTasks.pause(slice);
     jazzBand = BL.pokerJazz.build(room.occupants, ctx.renderer.kind === "canvas2d");
     // The hall's side outside the hall's own root (the terrace and its telescope, the weather, the mirror arch, the
     // plaques, markers and gloss) hangs under one node as it is built, hidden with the hall once the fog has
@@ -4610,10 +4620,12 @@
       input.add(entry.target,{kind:"chapelDoor",pickRay:ray=>salon===0?entry.pickRay(chapelRay(ray)):Infinity});targets.push(entry.target);
     };
     treasury=preparedTreasury;preparedTreasury=null;
-    salons = BL.pokerSalons.build(ctx.renderer.kind === "canvas2d", treasury.furnishings, game.state.emberDen,registerLounge,ctx.renderer.prepareGeometry); S.addChild(root, salons.root);
+    yield* BL.buildTasks.pause(slice);
+    salons = yield* BL.pokerSalons.buildSteps(ctx.renderer.kind === "canvas2d", treasury.furnishings, game.state.emberDen,registerLounge,ctx.renderer.prepareGeometry,slice); S.addChild(root, salons.root);
     if(ctx.renderer.kind==="canvas2d")renderOpts.canvasSolids=BL.pokerConcertCanvas.deck();
     renderOpts.iceAt=p=>treasury.iceAt(p) || salons.high.bear.iceAt(p,treasury.iceGrain);
     gameTables=room.tables.concat(salons.high.poker);
+    yield* BL.buildTasks.pause(slice);
     chips = BL.pokerChips.create(gameTables, ctx.renderer.kind === "canvas2d"); sortPosed = new Uint8Array(CHAIRS);
     shuffle = BL.pokerChipShuffle.create({ chips: chips.tables, places: pokerPlaces, sound: (kind, level, pan) => panel.tableSound(kind, 1, level, pan) });
     shuffleMine = shuffleOn = false; shuffleClock = 0; shuffleAsked = -Infinity; shuffleBy = new Array(CHAIRS).fill(null); ctx.canvas.addEventListener("pointerdown", onShufflePress); ctx.canvas.addEventListener("pointerdown", onChairDown); ctx.canvas.addEventListener("pointerup", onChairUp);
@@ -4648,6 +4660,7 @@
       seatNodes.add(seat.node);
       input.add(seat.node, { kind: "spectatorSeat", label: seat.label }); targets.push(seat.node);
     }
+    yield* BL.buildTasks.pause(slice);
     blockLight = BL.pokerBlockLight.create(room);
     evening = BL.pokerBlockLight.evening(room, renderer.kind === "canvas2d");
     floorEvents = floorLife();
@@ -4677,6 +4690,7 @@
     factoryReady = BL.doorReady.create({ code: "factory-scene", scope: "factory" });
     cosmos = Themes.hang({ canvas: ctx.renderer.kind === "canvas2d", sparse: ctx.renderer.kind === "canvas2d" || ctx.renderer.quality === "low" });
     EAR.blackHole = cosmos.parts.blackHole.center;
+    yield* BL.buildTasks.pause(slice);
     const terrace = BL.pokerTerrace.build(ctx.renderer.kind === "canvas2d");
     // The basin (poker-aquarium.js) is the only water, under the near bridge; it stays on the root, out of the hall's side.
     basement=preparedBasement; preparedBasement=null;
@@ -4717,6 +4731,7 @@
     musicPlaque = S.createNode({ geometry: BL.pokerStatues.wordPlate("Music"), position: { x: bar.x - bar.hx + 1.2, y: 0.62, z: bar.z + bar.hz + 0.02 } });
     S.addChild(hallSide, musicPlaque); input.add(musicPlaque, { kind: "music" }); targets.push(musicPlaque);
     // The return mirror is set into the far wall, facing down the central aisle.
+    yield* BL.buildTasks.pause(slice);
     const BM = BL.bifrostModels, face = BM.mirror(4), portalZ = BL.pokerModels.PORTAL_Z;
     const frame = S.createNode({ position: { x: 0, y: 0, z: portalZ }, rotation: { x: 0, y: Math.PI, z: 0 } });
     const stone = S.createNode({ geometry: BM.archStone() });
@@ -4764,6 +4779,7 @@
       if (heroChair < 0 || !gestureKind[heroChair]) seatHead(avatar);
       return true;
     } };
+    yield* BL.buildTasks.pause(slice);
     people = shared.crew = BL.crew.create(shared);
     for (const cave of people.cavemen.values()) {
       cave.weapon.primaryOwned = cave.weapon.secondaryOwned = false;
@@ -4836,6 +4852,7 @@
     // at a chair someone else holds is hidden, one at no chair stands as the pool posed it.
     // A player and their nameplate show only on the same side of the fog bank's edge as the local view: someone out of
     // the bank does not see players inside it, nor the reverse.
+    yield* BL.buildTasks.pause(slice);
     remotes = BL.remotePlayers.create({ root, crew: people, fx, worldY: BL.pokerBasement.worldY,
       shortlist: BL.pokerPresence.nearby(BL.remotePlayers.MAX, () => pilot.player ? avatar.root.position : camera.position, camera, BL.pokerBasement.worldY),
       visible: rec => BL.remotePlayers.sameZone(rec) && BL.pokerCrossing.worldBank(rec.x, rec.z) === chapelShown &&
@@ -4911,6 +4928,7 @@
     } });
     unsubscribeReactions = BL.net.subscribeReactions(onReaction);
     // The driven Ooga's own footsteps, heard by this page alone (footsteps.js).
+    yield* BL.buildTasks.pause(slice);
     footsteps = BL.footsteps.create(EAR);
     engineBlockAge = Infinity; blockLightStart = -Infinity;
     audio = BL.pokerAudio.create(); cheers = false;
@@ -4929,6 +4947,7 @@
     mirror.body.track(avatar.root, avatar.traits.height * 2, Math.max(avatar.headOpen.verts.length, avatar.headClosed.verts.length));
     if (seatTable >= 0 && !pendingStand) sit(session.tables[seatTable].snapshot().seats.findIndex(s => s?.id === HERO));
     while (faces.length < BL.pokerRules.SEATS) { const f = { key: "", cave: null, tag: null, paint: canvas => BL.hud.renderFaceIcon(canvas, f.cave, null, 96) }; faces.push(f); }
+    yield* BL.buildTasks.pause(slice);
     panel = BL.pokerHud.create(action, faceFor, emote, hud, npcAsk); panel.setDealer(gameTables[0].agent);
     seatedUi = BL.pokerSeated.create({ act: action, emote, shuffle: toggleShuffle, setView: setSeatView, seat: on => den?.seated(on), peek: () => {}, stand: () => panel.requestWalk(), tools: (host, kind) => host ? panel.dockTools(host, kind) : panel.undockTools(), canvas: ctx.canvas, hud, places: pokerPlaces, faceFor, personAt });
     lineTimer = timerNode(seatedUi.paintTimer().canvas); S.addChild(hallSide, lineTimer);
@@ -4977,9 +4996,15 @@
     snow = BL.pokerModels.holidays().length ? BL.pokerHoliday.snow(renderer) : null;
     if (snow) S.addChild(root, snow.node);
     S.removeChild(root, hallSide); S.addChild(root, hallSide);
+    // Build the first hands a table at a time. A normal refresh still catches any changes between slices.
+    for (let i = 0; i < TABLE_N; i++) {
+      yield* BL.buildTasks.pause(slice);
+      if (!snapshots[i] || gameTables[i].version !== session.tables[i].version) syncTable(i);
+    }
     refresh(); cheers = true; setView(seatTable >= 0 && !pendingStand);
     // What the gaming tables reach in the room: the crowd for their guests' cues, the room's sound for theirs.
     gameCtx = { crowd: null, cue: (name, x, z) => { if (audio) audio.cue(name, x, z); } };
+    yield* BL.buildTasks.pause(slice);
     crowd = BL.pokerCrowd.create({ root: room.occupants, fx, barService: terrace.barService, walkable: BL.pokerModels.walkable, spots: BL.pokerModels.spots(), publicState,
       others: () => crowdBodies, visitor: () => crowdBodies[0] === ownBody ? ownBody : null,
       day: Math.floor(Date.now() / 86400000), arrival: entranceView && seatTable<0, crossing: true, cap: crowdCap(), lite: renderer.kind === "canvas2d" });
@@ -6084,7 +6109,7 @@
     return out;
   };
   // Voice zone: the Ember Den, a portal of its own off the Bifrost chamber.
-  const scene = BL.deferred.scene("poker", { id: "poker", padContext: "poker", voiceZone: "emberden", micKey: true, repeatKey: e => e.key.length === 1 && "-_=+".includes(e.key), ownKey: () => !!blackjack?.active, buildSteps, enter, update, stay, overlay: dt => { photo.afterDraw(); fx.drawOverlay(dt, extra); }, onKey, leave, liveGeometry, stats, renderOpts, wayOut, menuItems,
+  const scene = BL.deferred.scene("poker", { id: "poker", padContext: "poker", voiceZone: "emberden", micKey: true, repeatKey: e => e.key.length === 1 && "-_=+".includes(e.key), ownKey: () => !!blackjack?.active, buildSteps, enter, enterSteps, update, stay, overlay: dt => { photo.afterDraw(); fx.drawOverlay(dt, extra); }, onKey, leave, liveGeometry, stats, renderOpts, wayOut, menuItems,
     onDonation(donation, counted = null) {
       game.recordDonation(donation, counted && counted.exact);
       world.level = Math.min(BL.pile.MAX_BANANAS, world.level + (counted ? counted.exact : BL.game.bananasFor(donation.sats)));

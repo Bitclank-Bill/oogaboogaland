@@ -517,7 +517,7 @@
   // visit) enters in slices instead: the departed scene is gone, nothing updates, draws or takes a key, and the screen
   // holds black until the last slice, when `done` carries the transition on.
   // A first slice that finishes the enter (a kept hub resuming) completes in the same frame, as `enter` would.
-  const swapScenes = (next, place, done) => {
+  const swapScenes = (next, place, done, handoff = false) => {
     const leaving = active;
     wakeAudio();
     agentPlay.stop(true);
@@ -530,7 +530,7 @@
     if (DEBUG && left.targets) throw new Error(`${leaving.id}.leave left ${left.targets} input targets`);
     clearTweens();
     if (DEBUG && tweenCount()) throw new Error(`${tweenCount()} tweens survived clearTweens`);
-    if (!next.enterSteps) {
+    if (handoff || !next.enterSteps) {
       const t = transition;
       try { enter(next, place); }
       catch (error) { entryFailed(t, error); return false; }
@@ -564,8 +564,8 @@
   };
   const swap = (next, place, done) => {
     // Physical games keep their player and voice in the hall through both sides of the scene handoff.
-    const arcade = !next.enterSteps && active.voiceZone === "arcade.hall" && next.voiceZone === "arcade.hall";
-    return arcade ? window.BL.net.handoffBody(() => swapScenes(next, place, done)) : swapScenes(next, place, done);
+    const arcade = active.voiceZone === "arcade.hall" && next.voiceZone === "arcade.hall";
+    return arcade ? window.BL.net.handoffBody(() => swapScenes(next, place, done, true)) : swapScenes(next, place, done);
   };
   // Where a settled transition lands: its own scene, or where its preparation redirected it.
   const landing = (t) => t.redirect ? { next: scenes[t.redirect.scene], place: t.redirect.place ?? null } : { next: t.next, place: t.place };

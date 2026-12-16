@@ -7274,6 +7274,16 @@ void main() {
       records.delete(geometry);
       if (!records.size) destroyInstanceStream();
     };
+    const prepareGeometrySteps = function* (geometry, slice) {
+      if (lost || !pollPrograms() || records.has(geometry)) return;
+      if (!slice || geometry.dynamic || geometry.meshRig || geometry.faces.length < 1024) {
+        recordFor(geometry);
+        return;
+      }
+      const upload = yield* meshSteps(geometry, null, false, slice);
+      yield* BL.buildTasks.pause(slice);
+      if (!lost && pollPrograms()) recordFor(geometry, upload);
+    };
     init();
     return {
       kind: "webgl2",
@@ -7300,20 +7310,13 @@ void main() {
         }
         return true;
       },
-      prepareGeometrySteps: function* (geometry, slice) {
-        if (lost || !pollPrograms() || records.has(geometry)) return;
-        if (!slice || geometry.dynamic || geometry.meshRig || geometry.faces.length < 1024) {
-          recordFor(geometry);
-          return;
-        }
-        const upload = yield* meshSteps(geometry, null, false, slice);
-        yield* BL.buildTasks.pause(slice);
-        if (!lost && pollPrograms()) recordFor(geometry, upload);
-      },
+      prepareGeometrySteps,
       // A scene entering in slices (a released hub's return) builds here, a slice at a time, the meshes its first frame
       // would otherwise build all at once: every shown node's own mesh (with each of a foliage mesh's levels of detail,
       // since its frame picks one by distance) and, as the frame does, a rig's parts when rigs are drawn and its rig when not.
       prepareSteps: function* (root, rigs, slice) {
+        // Share the deadline with the face loops of large static meshes.
+        slice.budget = BL.buildTasks.SLICE_MS / 2;
         const stack = [root];
         while (stack.length) {
           const node = stack.pop();
@@ -7325,17 +7328,13 @@ void main() {
           const small = g.smallDetail?.owner === g ? g.smallDetail.small : null;
           if (records.has(g) && (!small || records.has(small)) && (!lods || records.has(lods.medium) && records.has(lods.far))) continue;
           if (lost || !pollPrograms()) return;
-          recordFor(g);
-          if (small) recordFor(small);
+          yield* prepareGeometrySteps(g, slice);
+          if (small) yield* prepareGeometrySteps(small, slice);
           if (lods) {
-            // A large canopy and its two variants can each exhaust a slice.
-            if (performance.now() >= slice.until) { yield; slice.until = performance.now() + BL.buildTasks.SLICE_MS / 2; }
-            recordFor(lods.medium);
-            if (performance.now() >= slice.until) { yield; slice.until = performance.now() + BL.buildTasks.SLICE_MS / 2; }
-            recordFor(lods.far);
+            yield* prepareGeometrySteps(lods.medium, slice);
+            yield* prepareGeometrySteps(lods.far, slice);
           }
-          // Half a construction slice: one large mesh can take as long again.
-          if (performance.now() >= slice.until) { yield; slice.until = performance.now() + BL.buildTasks.SLICE_MS / 2; }
+          yield* BL.buildTasks.pause(slice);
         }
       },
       createRig: createRendererRig,
