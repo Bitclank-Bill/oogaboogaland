@@ -735,7 +735,7 @@
     // A cold skylight fills the shadowed rock. Snow settles on shelves
     // and retreats from the steep faces, even above the snow line.
     let sunX,sunZ;
-    const facet=(g,a,b,c,woods)=>{
+    const facet=(g,a,b,c,woods,random=rand)=>{
       const v=g.verts,i=a*3,j=b*3,k=c*3;
       const x=v[j]-v[i],y=v[j+1]-v[i+1],z=v[j+2]-v[i+2];
       const dx=v[k]-v[i],dy=v[k+1]-v[i+1],dz=v[k+2]-v[i+2];
@@ -743,12 +743,42 @@
       const norm=1/Math.sqrt(nx*nx+ny*ny+nz*nz);
       const light=Math.max(0,(ny*.69+nx*sunX+nz*sunZ)*norm);
       const h=(v[i+1]+v[j+1]+v[k+1])/3;
-      const ice=woods?0:BL.math.clamp((h-27.4)*.145+ny*norm*1.31+rand()*.22-.75,0,1);
+      const ice=woods?0:BL.math.clamp((h-27.4)*.145+ny*norm*1.31+random()*.22-.75,0,1);
       const mist=BL.math.clamp(1-h/19,0,1);
-      const t=Math.round((woods?13+light*15:21+light*28+ice*(31+78*light))+mist*8+rand()*5);
+      const t=Math.round((woods?13+light*15:21+light*28+ice*(31+78*light))+mist*8+random()*5);
       M.face(g,[a,b,c],[t,t+12,t+(woods?23:32)],{emissive:.84});
     };
     const n=lite?36:72,rows=lite?10:16;
+    // The southern ridge is visible end-on across the bay. Return the
+    // crest around the far slope and under the water to the same foot
+    // vertices, so the rock stays continuous even at the last headland.
+    const rock=BL.math.mulberry32(23091);
+    const closeRidge=(g,mid)=>{
+      const v=g.verts;
+      let prev;
+      for(let i=0;i<=n;i++){
+        const angle=mid-24+i*48/n,r=(angle-mid)*pi/180;
+        const top=i*(rows+1),foot=top+rows;
+        const x=v[3*top],y=v[3*top+1],z=v[3*top+2];
+        const depth=v[3*foot+1]-12-4*noise(angle*.66);
+        const width=20+5*noise(angle*.25)+2*noise(angle*1.3);
+        const outer=(d,h)=>M.pushVert(g,x+d*Math.sin(r),h,z-d*Math.cos(r));
+        const strip=[top,outer(width*.38,y-4+noise(angle*.87)),
+          outer(width,y*.46-7),outer(width*1.16,depth*.63),
+          outer(width*.64,depth),outer(-13,depth-6),foot];
+        if(prev)for(let k=1;k<strip.length;k++){
+          facet(g,prev[k-1],strip[k-1],strip[k],k>2,rock);
+          facet(g,prev[k-1],strip[k],prev[k],k>2,rock);
+        }
+        if(angle===48 || angle===144){
+          const centre=outer(-7,(y+depth)/2);
+          const cap=(a,b)=>angle===48?facet(g,b,a,centre,true,rock):facet(g,a,b,centre,true,rock);
+          for(let j=top;j<foot;j++)cap(j,j+1);
+          for(let j=1;j<strip.length;j++)cap(strip[j],strip[j-1]);
+        }
+        prev=strip;
+      }
+    };
     let crest=1;
     for(let sector=0;sector<6;sector++){
       const g=M.geometry(),trees=M.geometry(),mid=sector*48-120;
@@ -767,9 +797,10 @@
         const bay=BL.math.clamp((angle-88)/38,0,1);
         const point=BL.math.clamp((angle-123)/15,0,1);
         const offshore=44*bay*bay*(3-2*bay)-32*point*point*(3-2*point);
-        // Turn the headland west at the surface. Tuck its submerged
-        // foot back towards the ridge, clear of the Leviathan's lane.
-        const turn=Math.max(0,angle-134)*.015;
+        // Bring the point into the water before the western spill at
+        // z = 80. Keep the submerged rock south of the whale's lane.
+        const bend=BL.math.clamp((angle-134)/6,0,1);
+        const shore=76+1.4*noise(angle*1.2);
         const west=Math.max(0,angle-140)*11;
         const dx=west*Math.sin(azimuth),dz=west*Math.cos(azimuth);
         for(let j=0;j<=rows;j++){
@@ -783,7 +814,9 @@
           const retreat=BL.math.clamp((Math.abs(Math.sin(angle*pi/180))-.18)*1.8,0,1);
           const radius=115-47*u+fold+noise(angle*2.3+j*47)*.61+74*retreat*retreat*(3-2*retreat)+offshore;
           const y=h+(j?noise(angle*1.54+j*31)*.89:0);
-          const bearing=r+turn*BL.math.clamp(1+y/13,0,1)+Math.sin(j*.39+angle*.256)*Math.sin(i*pi/n)*.021;
+          const radial=r+Math.sin(j*.39+angle*.256)*Math.sin(i*pi/n)*.021;
+          const bank=shore+Math.max(0,y)*.75+1.5*u;
+          const bearing=bend?radial+(pi-Math.asin(bank/radius)-azimuth-radial)*bend*bend*(3-2*bend):radial;
           const v=M.pushVert(g,dx+radius*Math.sin(bearing),y,dz-radius*Math.cos(bearing));
           if(i && j){
             const q=v-rows-1;
@@ -800,6 +833,7 @@
         }
         if(i%16===15)yield;
       }
+      if(mid>=72)closeRidge(g,mid);
       add(root,mesh(g,trees),24,0,0,-azimuth-pi/2);
       yield;
     }
