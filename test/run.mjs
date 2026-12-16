@@ -47068,8 +47068,10 @@ const dsbSoak = async (b, { factory = false } = {}) => {
       await b.send("Page.bringToFront");
     }
   };
-  // A go() during a running transition is ignored: wait for swap, frames, animations and the fade first.
-  const travel = (id) => b.evaluate(`new Promise((resolve, reject) => { const B = window.__ooga; const T = window.BL.scene.tweenCount; const t0 = performance.now(); let last = t0, requested = false, swap = 0, swapFrame = 0, swapGap = 0, accepted = false; const startFrames = B.renderedFrames, trail = []; const tick = () => { const now = performance.now(); const state=B.scene+":"+B.transitioning; if (!trail.length || trail[trail.length-1].state!==state) { if(trail.length<20)trail.push({state,at:now-t0,frames:B.renderedFrames}); } if (!requested && !B.transitioning && T() === 0) { accepted = B.go(${JSON.stringify(id)}); requested = true; } if (requested && !swap && B.scene === ${JSON.stringify(id)}) { swap = now - t0; swapGap = now - last; swapFrame = B.renderedFrames; } last = now; if (swap && B.renderedFrames >= swapFrame + 3 && T() === 0 && !B.transitioning) resolve({ swap, swapGap, settled: now - t0 }); else if (now - t0 > 8000) reject(new Error("Scene travel did not settle: " + JSON.stringify({ wanted: ${JSON.stringify(id)}, scene: B.scene, accepted, trail, framesTotal: B.renderedFrames-startFrames, hidden: document.hidden, focus: document.hasFocus(), requested, tweens: T(), framesSinceSwap: swap ? B.renderedFrames - swapFrame : -1, swap: Math.round(swap) }))); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); })`);
+  // For the 21 scripted Factory crossings, skip only the fade ramp. Long fades let unrelated
+  // hub animations upload new meshes between measurements. Still require the swap, three
+  // rendered frames and settled animations within the same travel deadline.
+  const travel = (id) => b.evaluate(`new Promise((resolve, reject) => { const B = window.__ooga; const T = window.BL.scene.tweenCount; const t0 = performance.now(); let last = t0, requested = false, swap = 0, swapFrame = 0, swapGap = 0, accepted = false; const startFrames = B.renderedFrames, trail = []; const tick = () => { const now = performance.now(); const state=B.scene+":"+B.transitioning; if (!trail.length || trail[trail.length-1].state!==state) { if(trail.length<20)trail.push({state,at:now-t0,frames:B.renderedFrames}); } if (!requested && !B.transitioning && T() === 0) { accepted = B.go(${JSON.stringify(id)}, null, ${factory}); if (${factory} && !accepted) return reject(new Error("Scene travel refused: " + ${JSON.stringify(id)})); requested = true; } if (requested && !swap && B.scene === ${JSON.stringify(id)}) { swap = now - t0; swapGap = now - last; swapFrame = B.renderedFrames; } last = now; if (swap && B.renderedFrames >= swapFrame + 3 && T() === 0 && !B.transitioning) resolve({ swap, swapGap, settled: now - t0 }); else if (now - t0 > 8000) reject(new Error("Scene travel did not settle: " + JSON.stringify({ wanted: ${JSON.stringify(id)}, scene: B.scene, accepted, trail, framesTotal: B.renderedFrames-startFrames, hidden: document.hidden, focus: document.hasFocus(), requested, tweens: T(), framesSinceSwap: swap ? B.renderedFrames - swapFrame : -1, swap: Math.round(swap) }))); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); })`);
   const visit = async (id) => {
     const result = await travel(id);
     if (id === "hub" && await b.evaluate('document.getElementById("message-log").textContent.includes("That arrival is blocked")'))
@@ -47104,10 +47106,13 @@ scene("dsb", { label: "lifecycle", url: hubPage(src, "repospin=0"), steps: [{ na
 
 // The two full heap snapshots competed with other Chrome sessions (#1249): 120 s timeout in three lanes,
 // 77.5 s alone. Keep all six trips, including the Lab stop, and the same session deadline.
-scene("factory", { label: "lifecycle", exclusive: true, url: hubPage(src, "repospin=0"), steps: [{ name: "factory lifecycle", why: "contract: repeated factory visits, each left with a tip's show in the air, release the hall's listeners, nodes and GPU resources while retaining one bounded shared node", run: async (b) => {
+// Keep the full cast awake. An unrelated sleeper switching to its code rig during a beam
+// adds nodes and pick targets between snapshots, even with a fixed contributor clock.
+scene("factory", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSnapshots: true }, url: hubPage(src, "repospin=0&quality=low&status=chillin"), steps: [{ name: "factory lifecycle", why: "contract: repeated factory visits, each left with a tip's show in the air, release the hall's listeners, nodes and GPU resources while retaining one bounded shared node", run: async (b) => {
   const { until, rendered, snapshot, travel, heapDetail, within, warmHubGeometry, warmWindowBatches } = await dsbSoak(b, { factory: true });
-  // Keep resource comparisons at one tier, as in the other lifecycle soaks.
-  await b.evaluate('__ooga.renderer.setQuality("low")');
+  // The hosted build leaves unrelated scenes unloaded during heap snapshots. Load the hall's ownership
+  // collectors before instrumenting them. The URL pins the same low tier from the first hub frame.
+  await b.evaluate('Promise.resolve(BL.deferred.load("factory-scene")).then(() => true)');
   // Replay can become live after the first snapshot. These four static signal labels are intentionally
   // cached for the page lifetime; warm them before measuring per-visit retention, not the changing feed.
   const signalLabels = await b.evaluate(`(() => {
@@ -47149,6 +47154,8 @@ scene("factory", { label: "lifecycle", exclusive: true, url: hubPage(src, "repos
   // closing count is taken at the opening pile, set back through the hub's own pile.
   const startLevel = await b.evaluate("__ooga.level");
   const hubWarm = await warmHubGeometry(), beforeWindows = await warmWindowBatches(), before = await snapshot(), visits = [];
+  // Resume actual hub frames after the profiler freezes the page, before timing travel.
+  if (await rendered(3) < 3) throw new Error("The hub did not resume after the heap snapshot");
   let previous = before;
   for (let i = 0; i < 6; i++) {
     await travel("factory");
@@ -58504,10 +58511,10 @@ const browserDriverProof = async () => {
       return timer;
     };
     const clear = timer => { if (timer) { timer.active = false; timers.delete(timer); } };
-    const spawn = () => {
+    const spawn = (command, args) => {
       const handlers = new Map();
       const child = {
-        kills: [],
+        args, kills: [],
         on(name, fn) { handlers.set(name, fn); },
         listenerCount(name) { return handlers.has(name) ? 1 : 0; },
         emit(name, ...args) { handlers.get(name)?.(...args); },
@@ -58719,6 +58726,17 @@ const browserDriverProof = async () => {
     await flush();
     rows.push({ name: "duplicate close cannot publish two pool entries", pass: first !== second && f.children.length === 2 });
     first.close(true); second.close(true); await f.dispose();
+  }
+  {
+    const f = fixture(), ordinary = await f.acquire();
+    await f.release(ordinary);
+    const profile = await f.acquire({ heapSnapshots: true });
+    await f.release(profile);
+    const again = await f.acquire(), flags = ["--disable-renderer-backgrounding", "--disable-background-timer-throttling"];
+    rows.push({ name: "heap snapshots keep foreground priority in a separate pool",
+      pass: ordinary === again && profile !== ordinary && f.children.length === 2
+        && flags.every(flag => !f.children[0].args.includes(flag) && f.children[1].args.includes(flag)) });
+    await f.dispose();
   }
   {
     const f = fixture("delayed-exit"), browser = await f.launch();
@@ -63226,7 +63244,7 @@ const sourceChecks = async () => {
   const rigDisposal = await raceRigDisposalProof();
   record("race rig disposal: pending and linked variants release owned shaders and programs exactly once without context-loss support", rigDisposal.every(r => !r.programs && !r.shaders && !r.duplicateDeletes && r.arraysCleared && r.aliasesReleased), JSON.stringify(rigDisposal));
   const driver = await browserDriverProof();
-  record("browser driver: broken transports retire every pending command and owned child, discovery is bounded, and pool ownership remains exclusive", driver.cases === 24 && driver.failures === 0, JSON.stringify(driver));
+  record("browser driver: broken transports retire every pending command and owned child, discovery is bounded, and pool ownership remains exclusive", driver.cases === 25 && driver.failures === 0, JSON.stringify(driver));
 
 const carriedRelease = carriedReleaseProof();
 record("gorilla release: insufficient upright headroom retains the grab; unaimed throws keep a forward 45-degree launch at either charge despite running momentum, while aimed throws retain their target and momentum", carriedRelease.valid, JSON.stringify(carriedRelease));
