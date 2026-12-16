@@ -59608,6 +59608,9 @@ const terrainCacheChecks = async () => {
   await filling;
   const sent = miss.workers[0]?.sent, once = miss.cache.fill() === null;
   records.set(key, { key, build, cpu: 1200, used: 1, snapshot: {} });
+  const parallel = await miss.cache.prepare(options, "hub");
+  record("terrain cache: the same boot can restore a completed fill exactly once without another Worker",
+    parallel && miss.restored() === 1 && miss.cache.stats.credit === 1100 && miss.workers.length === 1 && miss.cache.fill() === null, JSON.stringify(miss.cache.stats));
   const hit = boot(records), restored = await hit.cache.prepare(options, "hub");
   const none = boot(new Map(), false), unavailable = await none.cache.prepare(options, "hub");
   const result = { missed, started, sent, stored: miss.cache.stats.stored, once, restored, credit: hit.cache.stats.credit, hitWorkers: hit.workers.length,
