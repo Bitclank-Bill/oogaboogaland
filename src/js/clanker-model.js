@@ -43,7 +43,8 @@
   const rainPick = (prefix, n, keep) => { const set = new Set(); for (let j = 0; j < n; j++) { if (set.has(j - 1) || (j === n - 1 && set.has(0))) continue; if (rmix(rstr(prefix + j), 1) < keep) set.add(j); } return set; };
   // (rainSrcOf and GLOWN are only asked about a mesh, so neither keeps a disposed rig's own meshes)
   const scopedMap = () => BL.models?.scopedMap ? BL.models.scopedMap() : new Map();
-  const RAINEXT = scopedMap(), rainSrcOf = new WeakMap(), GLOWN = new WeakSet();
+  // Extents stay with the mesh splits, which are reused across scene visits.
+  const RAINEXT = new Map(), rainSrcOf = new WeakMap(), GLOWN = new WeakSet();
   // a mesh split into its main faces and its rain cells (kept once per mesh; the cells' extents pooled per lane, so a
   // lane split over several meshes, the belly's and the chest's, falls as one)
   const rainSplit = (geo) => { if (!geo || !geo.faces) return null; if (rainSrcOf.has(geo)) return rainSrcOf.get(geo);
@@ -440,7 +441,8 @@
   // belly (its all-fours shape) up to WELDGAP blocks short of the waist, the chest from WELDGAP past it, both in place,
   // and a sleeve between their open ends, each point running on a cubic curve that leaves each end along its own spine,
   // so the surface turns the bend in one piece. pose() shows it while t <= MERGET and the separate pieces otherwise.
-  const MERGED = scopedMap();
+  // Weld zero owns the colours every later weld uses; keep them together for the page.
+  const MERGED = new Map();
   const buildMergedSteps = function* (r, form, tk, slice = null) {
     // b110 (WELDSTEADY, on): every weld of the stand-up the same back and stomach: one belly shape (the all-fours one,
     // FOURTOP), one seam (the all-fours FRONTSN and ease), so the welds differ only by the pose; and their colours are
