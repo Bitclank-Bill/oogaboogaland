@@ -5199,15 +5199,25 @@ const deferredLoadingChecks = async () => {
   {
     const f = fixture(), group = "halloween-track-boss", calls = [];
     f.BL.deferredScripts[group] = "/audio/boss.mp3";
-    f.context.AbortSignal = AbortSignal;
-    f.context.fetch = async url => {
+    let receiveBody, retrySignal;
+    f.context.fetch = async (url, { signal }) => {
       calls.push(url);
-      return calls.length === 1 ? new Response("", { status: 503 }) : new Response(Uint8Array.of(73, 68, 51, 1));
+      if (calls.length === 1) return new Response("", { status: 503 });
+      retrySignal = signal;
+      return { status: 200, arrayBuffer: () => new Promise(resolve => { receiveBody = resolve; }) };
     };
     const first = f.BL.deferred.load(group), shared = first === f.BL.deferred.load(group);
-    const missed = await rejected(first) && !f.BL.deferred.present(group) && !f.BL.deferred.stale;
-    await f.BL.deferred.load(group);
-    rows.push({ path: "hunt recording shares a pending request and retries once as binary", ok: shared && missed
+    const missed = await rejected(first) && !f.BL.deferred.present(group) && !f.BL.deferred.stale && !f.timers.size;
+    const slow = f.BL.deferred.load(group);
+    const boundedHeaders = f.timers.size === 1;
+    await Promise.resolve();
+    const sharedBody = !!receiveBody && !f.timers.size && !retrySignal.aborted && slow === f.BL.deferred.load(group);
+    // Advance any remaining deadline while the response body is still downloading.
+    if (f.timers.size) f.timeout();
+    receiveBody(Uint8Array.of(73, 68, 51, 1).buffer);
+    await slow;
+    rows.push({ path: "hunt recording retries a failed request but never restarts a slow body", ok: shared && missed
+      && boundedHeaders && sharedBody && !retrySignal.aborted
       && f.BL.deferred.load(group) === null && !f.scripts().length && !f.BL.deferred.pending
       && new Uint8Array(f.BL.ghostMusic.boss)[3] === 1 && calls.join() === "/audio/boss.mp3,/audio/boss.mp3?r=1" });
   }

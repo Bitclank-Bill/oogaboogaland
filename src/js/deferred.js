@@ -81,7 +81,11 @@
     // the next-track prefetch. Only publish complete bytes and let a failed load retry.
     if (group.startsWith("halloween-track-") && file.endsWith(".mp3")) {
       const key = group.slice("halloween-track-".length);
-      const request = fetch(src, { signal: AbortSignal.timeout(TIMEOUT_MS) }).then(response => {
+      const controller = new AbortController();
+      // Bound the wait for a response, not the transfer time of a multi-megabyte track.
+      const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+      const request = fetch(src, { signal: controller.signal }).then(response => {
+        clearTimeout(timer);
         if (response.status === 404 || response.status === 410) gone();
         if (response.status !== 200) throw new Error(`The ${group} recording could not be fetched`);
         return response.arrayBuffer();
@@ -93,7 +97,7 @@
       }).catch(error => {
         attempts.set(group, tries + 1);
         throw error;
-      }).finally(() => loading.delete(group));
+      }).finally(() => { clearTimeout(timer); loading.delete(group); });
       loading.set(group, request);
       return request;
     }
