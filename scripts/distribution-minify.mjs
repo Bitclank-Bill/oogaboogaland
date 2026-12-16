@@ -1,7 +1,7 @@
-// Hosted pages only: a conservative, dependency-free minifier for the files scripts/distribution-modules.mjs writes
+// A conservative, dependency-free minifier for the files scripts/distribution-modules.mjs writes
 // (js/main-<hash>.js, each data-defer group, the jumbotron's snapshot, css/style-<hash>.css) and the World Map's
 // stylesheet. It only takes out comments and whitespace; it renames nothing and rewrites no literal. The portable page
-// (oogaboogaland.html) is never minified.
+// (oogaboogaland.html) uses the same checks one module at a time.
 //
 // JavaScript goes through a real tokenizer (strings, template literals with nested `${}`, regular expressions told
 // from division by the token before them, comments), and whitespace between two tokens is kept only where it means

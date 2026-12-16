@@ -6,7 +6,7 @@
 // may rewrite a module's text as it enters its bundle: `--image-assets` writes the DSB rooms' pictures out of the dsb
 // bundle that way (`externalizePictures`), and `inline` names modules left in the page whose text it rewrites in place.
 // `pack(text, kind)` rewrites each file's whole text as it is written, before it is hashed and named: scripts/site.mjs
-// passes scripts/distribution-minify.mjs's `pack`, so the staged files go out minified and the portable page does not.
+// passes scripts/distribution-minify.mjs's `pack`, so each staged file is minified once.
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -117,7 +117,8 @@ export const PICTURE_MODULES = ["js/without-rulers-data.js", "js/stackchain-art.
   "js/cloud-hopper-art.js", "js/keep-icon-data.js", "js/bifrost-valhodl-art.js",
   "js/island-view-art.js", "js/poker-timeline-art.js", "js/poker-minneapolis-art.js", "js/poker-desert-throw-art.js", "js/poker-family-glass-art.js",
   "js/poker-railway-art.js", "js/poker-table-art.js", "js/poker-moon-map.js", "js/poker-ice-map.js", "js/poker-hearth-map.js",
-  "js/ghost-herald-data.js", // HALLOWEEN: the herald's views; goes with the ghost hunt.
+  "js/poker-builders-art.js", "js/poker-onyx-map.js", "js/whitepaper-pages.js",
+  "js/ghost-herald-data.js", "js/ghost-art-data.js", // HALLOWEEN: the herald and the hunt.
 ];
 export function externalizePictures(src, text, out) {
   mkdirSync(join(out, "art"), { recursive: true });
