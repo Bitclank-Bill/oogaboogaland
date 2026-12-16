@@ -6445,7 +6445,14 @@ void main() {
       pictureFog = !!fog && opts.pictureFog === true; pictureFogColor = fogColor; pictureFogA = fogA; pictureFogB = fogB;
       if (fogVeil > 0) for (let i = 0; i < 3; i++) veiledClear[i] = clearOpt[i] + (fog[i] - clearOpt[i]) * fogVeil;
       const clear = fogVeil > 0 ? veiledClear : clearOpt;
-      if(projection || opts.tiledLighting)programs=projectedPrograms(programs,rigMode);
+      // A scene with many overlapping painted layers can opt in even on
+      // tile GPUs. Preserve the debug override and rig exclusions.
+      const prepass = depthPrepassEnabled(settings, tileBased, prepassOverride, rigMode, opts.heavyOverdraw);
+      // The fast opaque shader has its own vertex path. Leave the hub and
+      // Factory on matching vertex programs wherever depth is drawn first.
+      const useTiles = opts.tiledLighting === true || (opts.singlePassLighting === true &&
+        !prepass && !rigMode && !opts.viewRoots && !(matrix && matrix.active > 0));
+      if (projection || useTiles) programs = projectedPrograms(programs, rigMode);
       // `windTime` holds the sway where it stands (seconds; a scene's GAME MODE); otherwise the wind runs on the clock.
       const windTime = Number.isFinite(opts.windTime) ? opts.windTime : performance.now() * 0.001 % 3600;
       gl.useProgram(programs.plain.prog);
@@ -6534,7 +6541,7 @@ void main() {
       shadowFrame++;
       crowdEnabled = opts.crowdBatches === true && !rigMode;
       stableCasters=opts.stableShadowCasters===true;
-      tiledLighting = opts.tiledLighting === true && programs.projectionReady;
+      tiledLighting = useTiles && programs.projectionReady;
       tightStaticBounds=opts.tightStaticBounds===true;
       trimPassInstances = opts.trimPassInstances === true;
       fogCull = opts.fogCull === true && fog && fogFar > fogNear && !projection ? fogFar : Infinity;
@@ -7027,9 +7034,6 @@ void main() {
       // Depth first, then the opaque pass shades under EQUAL with depth writes off: the same vertex shader, invariant,
       // so the depths match, and with no write a shader that may discard keeps the early depth test (written, the
       // driver tests late and shades every hidden fragment). Each pixel is shaded once. Rigs keep their own programs.
-      // A scene with many overlapping painted layers can opt in even on
-      // tile GPUs. Preserve the debug override and rig exclusions.
-      const prepass = depthPrepassEnabled(settings, tileBased, prepassOverride, rigMode, opts.heavyOverdraw);
       if (prepass) {
         const dp = pg.depth;
         gl.useProgram(dp.prog);

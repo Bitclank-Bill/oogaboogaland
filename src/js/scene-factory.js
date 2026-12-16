@@ -108,6 +108,7 @@
     galleries: view(4, 17, -16, 0, 0.14, 17)
   };
   const RENDER_OPTS = {
+    singlePassLighting: true,
     clear: [0.07, 0.05, 0.04], sky: [0.42, 0.3, 0.2], ground: [0.16, 0.11, 0.08],
     direct: [0.6, 0.45, 0.32], directStrength: 0.35, ambientFloor: 0.34,
     sun: { x: 0.25, y: 0.9, z: 0.3 }, shadowCenter: { x: 0, y: 6, z: -4 }, shadowExtent: 30,
