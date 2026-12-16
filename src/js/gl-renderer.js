@@ -1038,6 +1038,29 @@ vec3 moonlitWater(out vec3 bright) {
   // Long, oblique sets carry the smaller ripples, filtered with distance.
   float setWave=sin(dot(p,vec2(.74,.41))-t*.84+1.6*roll);
   slope+=swell*vec2(.054,.03)*setWave;
+  // Undersea view of the same waves. Refraction admits the sky inside
+  // Snell's window and reflects the darker reef outside the broken rim.
+  if (dot(vLocalNormal,vLocalNormal)<62.) {
+    vec3 ray=normalize(vWorld-uEye);
+    vec3 normal=normalize(vec3(slope.x,1.,slope.y));
+    float facing=clamp(dot(ray,normal),0.,1.);
+    float openSky=smoothstep(.62,.71,facing);
+    vec2 skyRay=refract(ray,-normal,1.333).xz;
+    float cloud=vnoise(4.*skyRay+wind*.18);
+    float crest=smoothstep(.12,.54,roll+.83*crossSea+.6*chop)*swell;
+    float ripple=1.-smoothstep(.02,.17,abs(roll-crossSea+.55*chop));
+    float silver=pow(max(0.,dot(normalize(ray-1.8*vec3(slope.x,0.,slope.y)),
+      vec3(-.32,.93,.18))),55.);
+    float south=smoothstep(0.,54.,p.y);
+    vec3 reef=mix(vec3(.012,.095,.185),vec3(.035,.48,.57),.34+.52*crest+.14*setWave*swell);
+    vec3 sky=mix(vec3(.12,.53,.69),vec3(.56,.95,.95),.72*cloud+.28*facing);
+    vec3 sea=mix(reef,sky,openSky)*(1.-.71*south);
+    vec3 shine=vec3(.68,.96,1.)*(.74*silver+.21*ripple*fine+.25*crest)*(1.-.65*south);
+    vec2 vent=(p-vec2(-6.,uSummitZ))+slope*13.;
+    shine+=vec3(1.,.24,.042)*exp2(-.0025*dot(vent,vent))*(.25+.75*crest);
+    bright=shine*.36;
+    return sea+shine;
+  }
   // The garden rim is a superellipse. Its gradient gives an outward
   // normal and converts the implicit distance to metres near the stones.
   vec2 shore=(p-uWaterShore.xy)*uWaterShore.zw;
@@ -1900,13 +1923,18 @@ void main() {
     glassAlpha = mix(glassAlpha, 1.0, smoothstep(144.0, 1936.0, dot(reach, reach)));
     // Let the near flank show through the water beyond the south terrace.
     // Keep the wave highlights and the offshore haze beyond the crater.
-    if (vWorld.z>37. && vWorld.z<uSummitZ+20.) {
+    if (vWorld.z>37.) {
       // Follow the whole crossing, narrowing the clear water at the crater.
       float flank=smoothstep(60.,uSummitZ,vWorld.z);
       float across=abs(vWorld.x+6.)/mix(54.,27.,flank);
       float clear=(1.-smoothstep(.68,1.,across))*smoothstep(37.,43.,vWorld.z)
         *(1.-smoothstep(uSummitZ+4.,uSummitZ+20.,vWorld.z));
       glassAlpha=mix(glassAlpha,.39,clear);
+      // Ease the distant water and spill into the open night sky.
+      float horizon=smoothstep(0.,1.,max((vWorld.z-uSummitZ-9.)/63.,(-vWorld.x-33.)/27.))
+        *smoothstep(58.,80.,vWorld.z)*(1.-smoothstep(56.,84.,abs(vWorld.x+6.)));
+      normalColor=mix(normalColor,vec3(.031,.026,.054),horizon);
+      normalBright*=1.-horizon;
     }
   }
   if (lake) glassAlpha = lakeAlpha;
@@ -1938,7 +1966,7 @@ void main() {
   // The hot end of the gallery receives light from the channels and vent.
   // The far reef reads in silhouette, including otherwise self-lit animals.
   // The inverted casino pool supplies its own light, like the flowing lava.
-  if (uFirelight > 0. && !lake && (vWorld.z>4. || vWorld.y< -26.) && !(nl>12. && nl<20.) && !(nl>42. && nl<45.)) {
+  if (uFirelight > 0. && !lake && !(offshore && nl<62.) && (vWorld.z>4. || vWorld.y< -26.) && !(nl>12. && nl<20.) && !(nl>42. && nl<45.)) {
     vec3 p = vWorld;
     float south = smoothstep(4.,18.,p.z);
     float shaft = (1.-smoothstep(14.,21.,length(p.xz+vec2(6.,0.))))*smoothstep(26.,30.,-p.y);
@@ -3946,7 +3974,7 @@ void main() {
         // Water, lava, roads and transparent lake water: three, four, five and six times over.
         // The two molten surfaces flank ordinary lava at 120, 128 and 136 in the packed length byte.
         const surface = f.water === "basalt" ? 211/32 : f.water === "magma" ? 3.75 : f.water === "magmaFall" ? 4.25 :
-          f.water === "codefall" ? 7.5 : f.water === "moonlit" ? 8 : f.water === "aegean" ? 7 : f.lake ? 6 : f.water === "lava" ? 4 : f.water ? 3 : f.road ? 5 : 0;
+          f.water === "codefall" ? 7.5 : f.water === "undersea" ? 7.75 : f.water === "moonlit" ? 8 : f.water === "aegean" ? 7 : f.lake ? 6 : f.water === "lava" ? 4 : f.water ? 3 : f.road ? 5 : 0;
         if (surface) {
           nx *= surface;
           ny *= surface;

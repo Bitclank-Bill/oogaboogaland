@@ -197,6 +197,7 @@
     for(const {edge:i,a,b,start,end} of spillRuns){
       const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
       const intoBay=i===0 || i===outline.length-1;
+      const beyondCove=!intoBay && (a[1]>south || b[1]>south);
       const shallow=spillHeight(...a)===0 && spillHeight(...b)===0;
       const [nx,nz]=normal(i), n=Math.ceil(len/(len>600?(lite?32:18):len>180?(lite?12:6):(lite?3.1:1.6)));
       const first=normal((i+outline.length-1)%outline.length),last=normal((i+1)%outline.length);
@@ -209,12 +210,12 @@
           const lip=Math.min(out/1.36,1),reach=deep*out+(1-deep)*lip*(.35+.34*ripple);
           return [x+edgeX*reach,TOP-deep*drop-(1-deep)*lip*lip*(.17+.31*ripple),z+edgeZ*reach];
         };
-        // Keep the distant spill into the station basin in moonlight
-        // so a bright line doesn't run across the open bay.
-        const distant=intoBay && z>G.END_Z;
+        // The distant spills behind the volcano and into the station
+        // basin share the dim moonlight of the surrounding water.
+        const distant=(intoBay && z>G.END_Z) || beyondCove;
         const waterRow=[at(0,0),at(.27,.055),at(.65,.43),at(1.05,1.8)];
         if(!intoBay)waterRow.push(at(1.36,6.2));
-        if(!intoBay && !lite && !shallow)waterRow.push(at(1.62,24),at(1.78,150));
+        if(!intoBay && !lite && !shallow && !beyondCove)waterRow.push(at(1.62,24),at(1.78,150));
         const vertices=waterRow.map(p=>M.pushVert(falls,...p));
         if(prevWater)for(let k=1;k<vertices.length;k++){
           const c=distant?[29,91,103]:k===1?[169,221,216]:j%7===0?[124,200,207]:[75,158,181];

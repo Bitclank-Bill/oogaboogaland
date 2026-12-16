@@ -66,9 +66,9 @@
     g.fogPierce=1;g.castShadow=false;
     return g;
   });
-  // Continue the very same painted shafts over the viewer. Fold the image at
-  // the waterline into four trapezoids. Their inner edges meet under the hall.
-  const makeCanopy=(cx,cz,shift=0)=>{
+  // The four sheets share the upstairs wave field in world coordinates.
+  // Canvas carries the painted shafts over the viewer with a moving crop.
+  const makeCanopy=(lite,cx,cz,shift=0)=>{
     const g=M.geometry();
     for(let j=0;j<12;j++)for(let i=0;i<24;i++){
       // The north sheet lies between the eye and the real vault. Omit
@@ -81,15 +81,14 @@
       const point=(u,v)=>M.pushVert(g,((u/12-1)*(84+Math.abs(shift))+shift)*(1-v/12),v*7,0);
       M.face(g,[point(i,j),point(i+1,j),point(i+1,j+1),point(i,j+1)],[255,255,255],{emissive:1});
     }
-    // The waterline is 30 m from the top of the 82 m field.
-    const scale=84/30;
-    g.imageSurface={canvas:water().imageSurface.canvas,rect:[-84,84-82*scale,168,82*scale],version:1,smooth:true};
+    if(lite){
+      const w=172+2*Math.abs(shift),h=82*84/30;
+      g.imageSurface={canvas:water().imageSurface.canvas,rect:[shift-w/2,84-h,w,h],version:1,smooth:true};
+    }else for(const f of g.faces){f.water="undersea";f.emissive=.08;}
     g.fogPierce=1;g.castShadow=false;
     return g;
   };
-  const canopy=M.cached(()=>makeCanopy());
   // The plume spreads under the waterline and dims the southern light shafts.
-  // Tint a reduced copy once, sharing it between the water and its folded lid.
   const volcanicWater=M.cached(()=>{
     const canvas=document.createElement("canvas"),c=canvas.getContext("2d");
     canvas.width=1024;canvas.height=256;
@@ -108,8 +107,7 @@
     }
     c.globalCompositeOperation="lighter";
     cloud(512,110,63,"#a31c02",.83);cloud(512,109,25,"#ff6607",.97);
-    const tint=g=>({...g,imageSurface:{...g.imageSurface,canvas}});
-    return {wall:tint(water()),lid:tint(canopy())};
+    return {...water(),imageSurface:{...water().imageSurface,canvas}};
   });
   const jelly=M.cached(()=>{
     const p=[],dome=M.lathe({segments:22,profile:[[0,.015],[.39,.024],[.61,-.11],[.63,-.05],[.55,.14],[.41,.26],[.21,.34],[0,.37]],
@@ -274,10 +272,10 @@
       const angle=j*pi/2;
       const x=cx-112*Math.sin(angle),z=cz-(j===2?southReach:84)*Math.cos(angle);
       const south=j===2?volcanicWater():null;
-      const wall=add(south?south.wall:blue,x,-11.65,z,angle);
+      const wall=add(south || blue,x,-11.65,z,angle);
       // The waterline must sit above the frozen underside and the collars
       // of the archive stacks, including when looking almost straight up.
-      const sheet=south?south.lid:j===0?makeCanopy(cx,cz):makeCanopy(undefined,undefined,j===1?-shift:shift);
+      const sheet=j===0?makeCanopy(lite,cx,cz):makeCanopy(lite,undefined,undefined,j===1?-shift:j===3?shift:0);
       const lid=add(sheet,x,-.12,z,angle);
       if(j%2){
         wall.position.z+=shift;
@@ -370,8 +368,16 @@
     }
     const update=(time,calm,scatter,sharks,above=false)=>{
       // The underside of the water is a backdrop only for eyes below it.
-      for(let i=0;i<lids.length;i++)lids[i].visible=!above;
       const t=calm?0:time;
+      for(let i=0;i<lids.length;i++){
+        const lid=lids[i];
+        lid.visible=!above;
+        if(lite && !above){
+          const rect=lid.geometry.imageSurface.rect;
+          rect[0]=(i===1?-shift:i===3?shift:0)-rect[2]/2+1.7*Math.sin(.48*t+i);
+          lid.glow=(i===2?.23:.84)+.07*Math.sin(.72*t+i);
+        }
+      }
       for(let i=0;i<bells.length;i++){
         const bell=bells[i],u=t*.52+i*2.4;
         bell.position.y=-7.1+2.3*Math.sin(u*.48);

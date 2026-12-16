@@ -723,8 +723,7 @@
   const skyline=[[-144,-14],[-123,13],[-115,19],[-110,17],[-104,29],[-100,26],[-97,33],[-94,31],[-92,32],[-87,21],
     [-82,29],[-79,30],[-75,37],[-71,28],[-67,25],[-60,21],[-53,26],[-50,24],[-44,19],[-36,15],[-27,22],
     [-20,23],[-12,28],[-8,24],[1,19],[7,20],[14,15],[25,19],[32,28],[35,26],[39,30],[49,17],
-    [56,23],[60,22],[65,29],[68,30],[71,34],[77,24],[81,26],[84,24],[89,30],[91,31],[94,37],[96,33],[99,32],[105,21],[110,26],[114,31],
-    [122,16],[126,21],[129,18],[132,22],[136,13],[139,15],[142,5],[144,-8]];
+    [56,23],[60,22],[65,29],[68,30],[71,34],[77,24],[80,23],[83,18],[86,14],[89,8],[92,3],[96,-7]];
   const mountains=function* (root,lite){
     const rand=BL.math.mulberry32(2309),grid=new Float32Array(1024);
     for(let i=0;i<grid.length;i++)grid[i]=rand()*2-1;
@@ -770,7 +769,7 @@
           facet(g,prev[k-1],strip[k-1],strip[k],k>2,rock);
           facet(g,prev[k-1],strip[k],prev[k],k>2,rock);
         }
-        if(angle===48 || angle===144){
+        if(angle===48 || angle===96){
           const centre=outer(-7,(y+depth)/2);
           const cap=(a,b)=>angle===48?facet(g,b,a,centre,true,rock):facet(g,a,b,centre,true,rock);
           for(let j=top;j<foot;j++)cap(j,j+1);
@@ -780,7 +779,7 @@
       }
     };
     let crest=1;
-    for(let sector=0;sector<6;sector++){
+    for(let sector=0;sector<5;sector++){
       const g=M.geometry(),trees=M.geometry(),mid=sector*48-120;
       const azimuth=mid*pi/180;
       sunX=.65*Math.sin(azimuth)+.32*Math.cos(azimuth);
@@ -792,32 +791,22 @@
         const peak=a[1]+(b[1]-a[1])*(angle-a[0])/(b[0]-a[0]);
         const top=peak+1.56*noise(angle*.43)+.77*noise(angle*1.3);
         const shoulder=Math.min(top-1,13.6+4.1*noise(214+angle*.124)+1.44*noise(angle*.59));
-        // Curve the wooded shore around the back of the caldera, keeping
-        // the train's approach and the northern divide in place.
-        const bay=BL.math.clamp((angle-88)/38,0,1);
-        const point=BL.math.clamp((angle-123)/15,0,1);
-        const offshore=44*bay*bay*(3-2*bay)-32*point*point*(3-2*point);
-        // Bring the point into the water before the western spill at
-        // z = 80. Keep the submerged rock south of the whale's lane.
-        const bend=BL.math.clamp((angle-134)/6,0,1);
-        const shore=76+1.4*noise(angle*1.2);
-        const west=Math.max(0,angle-140)*11;
-        const dx=west*Math.sin(azimuth),dz=west*Math.cos(azimuth);
+        // Let the railway ridge run out into the water east of the
+        // crater. Keep low shoulders descending all the way to the tip.
+        const dip=angle>77?Math.min(2.08,(top-shoulder)*.24):2.08;
         for(let j=0;j<=rows;j++){
           const u=j/rows,low=j>rows-4;
-          const h=low?shoulder-(j-rows+4)**2*1.78:top+(shoulder-top)*j/(rows-4)-Math.sin(j*pi/(rows-4))*2.08;
+          const h=low?shoulder-(j-rows+4)**2*1.78:top+(shoulder-top)*j/(rows-4)-Math.sin(j*pi/(rows-4))*dip;
           // Long flutes break into narrow ribs on the descent. Match
           // boundary vertices exactly, including across sector joins.
           const sweep=angle+u*noise(angle*.073)*7;
           const fold=5*noise(sweep*.26)+2.3*noise(sweep*.71+u*2)+1.07*noise(sweep*1.67-u);
           // The valley opens towards both tunnel mouths.
           const retreat=BL.math.clamp((Math.abs(Math.sin(angle*pi/180))-.18)*1.8,0,1);
-          const radius=115-47*u+fold+noise(angle*2.3+j*47)*.61+74*retreat*retreat*(3-2*retreat)+offshore;
+          const radius=115-47*u+fold+noise(angle*2.3+j*47)*.61+74*retreat*retreat*(3-2*retreat);
           const y=h+(j?noise(angle*1.54+j*31)*.89:0);
-          const radial=r+Math.sin(j*.39+angle*.256)*Math.sin(i*pi/n)*.021;
-          const bank=shore+Math.max(0,y)*.75+1.5*u;
-          const bearing=bend?radial+(pi-Math.asin(bank/radius)-azimuth-radial)*bend*bend*(3-2*bend):radial;
-          const v=M.pushVert(g,dx+radius*Math.sin(bearing),y,dz-radius*Math.cos(bearing));
+          const bearing=r+Math.sin(j*.39+angle*.256)*Math.sin(i*pi/n)*.021;
+          const v=M.pushVert(g,radius*Math.sin(bearing),y,-radius*Math.cos(bearing));
           if(i && j){
             const q=v-rows-1;
             if(rand()<.5){
@@ -828,12 +817,12 @@
           }
           if(i && j>=rows-5 && j<rows && y>0 && rand()<(j===rows-5?.39:.84)){
             const size=1.18+rand()**2*3.64;
-            fir(trees,dx+(radius-.09)*Math.sin(bearing),y-.33,dz-(radius-.09)*Math.cos(bearing),size,rand);
+            fir(trees,(radius-.09)*Math.sin(bearing),y-.33,-(radius-.09)*Math.cos(bearing),size,rand);
           }
         }
         if(i%16===15)yield;
       }
-      if(mid>=72)closeRidge(g,mid);
+      if(mid===72)closeRidge(g,mid);
       add(root,mesh(g,trees),24,0,0,-azimuth-pi/2);
       yield;
     }
@@ -862,21 +851,25 @@
           const inset=rock()*.7+Math.sin(u*1.33)*.3;
           // The front ledges, house foundations and the slope behind
           // them are one section. Fan the upper ridges into the divide.
+          // Fold the far end of the southern bluff into the descending
+          // ridge, leaving the level foundations at t = 0 unchanged.
+          const tip=side>0 && sideBank>0?BL.math.clamp((u-11)/(span-11),0,1):0;
+          const taper=tip*tip*(3-2*tip);
           const rows=lite?15:23;
           for(let j=0;j<=rows;j++){
             const t=Math.max(0,(j-7)/(rows-7)),ridge=Math.sin(u*.37+t*3)+.46*Math.sin(u*1.19-t*7);
             const shoulder=Math.sin(t*pi);
             const y=j<7?rise-(6-j)*1.52-(j===0?14:rock()*.77):
-              rise+.2+18*t+shoulder*(3.25*ridge+rock()*2.61+1.2);
-            const z=j<7?(6-j)*1.21-.36-inset+rock()*.44:-9-53*t+shoulder*ridge*2.24;
-            const p=x+sideBank*t*(1.45*u-7.2);
+              rise+.2+(18-25*taper)*t+shoulder*(1-.69*taper)*(3.25*ridge+rock()*2.61+1.2);
+            const z=j<7?(6-j)*1.21-.36-inset+rock()*.44:-9-(53-22*taper)*t+shoulder*ridge*2.24;
+            const p=x+sideBank*t*(1.45*u-7.2-26*taper);
             const a=M.pushVert(bluff,p,y,z);
             if(i && j){
               const b=a-rows-1,v=12+Math.floor(rock()*16+Math.min(9,j)*1.6+16*t+6*ridge);
               M.face(bluff,sideBank>0?[b-1,a-1,a]:[a,a-1,b-1],[v,v+9,v+20],{emissive:.74});
               M.face(bluff,sideBank>0?[b-1,a,b]:[b,a,b-1],[v+4,v+13,v+23],{emissive:.74});
             }
-            if(j>7 && t<.78 && rock()<(lite?.18:.28))fir(trees,p,y-.38,z,1.34+rock()*4.66,rock);
+            if(j>7 && t<.78 && y> -4 && rock()<(lite?.18:.28))fir(trees,p,y-.38,z,1.34+rock()*4.66,rock);
           }
         }
         village.push(bluff);

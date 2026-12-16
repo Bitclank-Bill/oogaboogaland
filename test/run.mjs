@@ -58173,13 +58173,15 @@ const raceRigChecks = async () => {
     // The vault adds the vent, packet atlas and layered frost to the shared fragment.
     // Gallery firelight follows the cut banks on B2 and leaves the inverted pool self-lit.
     // The bay follows the offshore summit and lights the shared Leviathan crossing.
-    "47a4a473fb8e39cd0dc14c0a82b5d2e42fe587ca79e7fdd875cef385e2eb9c90",
+    // The aquarium sees refracted light from below the waves and a softer horizon above.
+    "f4e4844a20098241095e3cc69c31c54c5b0985dc1984a577897c0d8e406bf1f9",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
   const fragment = context.window.__ordinaryRigProof[1];
   // Remove only the gallery additions. Both remaining snapshots include the vault materials.
   const withoutGallery = fragment
+    .replace(/  \/\/ Undersea view of the same waves\.[\s\S]*?(?=  \/\/ The garden rim is a superellipse\.)/, "")
     .replace(/  \/\/ Break the volcanic glow[^\n]*\n  if \(p\.y>38\.[\s\S]*?\n  \}\n/, "")
     .replace(/    \/\/ Let the near flank show through[^\n]*\n    \/\/ Keep the wave highlights[^\n]*\n    if \(vWorld\.z>37\.[\s\S]*?\n    \}\n/, "")
     .replace("uniform float uSummitZ;\n", "")
