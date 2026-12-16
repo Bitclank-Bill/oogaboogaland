@@ -28978,6 +28978,8 @@ const hubCameraModes = { name: "hub camera modes", why: "regression: hub carry/c
     const at = { x: body.root.position.x, y: body.root.position.y - body.baseY + a.baseY, z: body.root.position.z };
     B.pilot.release(true);
     if (a !== body) Object.assign(a.root.position, at);
+    // The released shoulder eye can look past its former owner. Frame the NPC from a detached orbit before picking.
+    B.pilot.navigate({ position: at, target: a.root.position, yaw: 0, pitch: 0.3, dist: 5 });
     B.advance(0.1, 1 / 60);
     const point = B.project(a.root.position.x, a.root.position.y - a.baseY + a.bodyHeight * 0.55, a.root.position.z, {});
     return { x: point.x, y: point.y, eye: [C.position.x, C.position.y, C.position.z] };
@@ -32477,7 +32479,8 @@ const hubDistantEffects = { name: "hub distant effects", why: "rule: distant por
       && animation.far.gorilla > 0 && animation.far.gorilla < 12 && animation.nearOoga.ooga >= 58 && animation.nearGorilla.gorilla >= 58
       && animation.host.ooga >= 58 && animation.host.gorilla >= 58 && animation.network && animation.controlled >= 58, JSON.stringify(animation));
 } };
-scene("hub", { label: "distant effects", query: "pos=0", steps: [hubDistantEffects] });
+// This exercises the browser host's npcSync and the crew's sleep override. The island world owns both otherwise.
+scene("hub", { label: "distant effects", query: "pos=0&islandworld=0", steps: [hubDistantEffects] });
 // A page that adds a guest likeness and a server-vouched contributor beside the bundled cast (as a real arrival does,
 // GUEST_LIKENESS_INIT) lays the island out as the bake and the Worker do: from the bundled cast alone.
 scene("hub", { label: "island layout guest cast", query: "pos=0&net=0", opts: { initScript: GUEST_LIKENESS_INIT }, steps: [{
@@ -41400,6 +41403,11 @@ const pokerSitStep = { name: "poker sit with Y", why: "playthrough: Y at a compu
     const broke = (live, stack = 0) => { const s = t.snapshot("local-player"); s.phase = "showdown"; s.turn = -1; s.seats[j].stack = stack; s.result = { revealed: false, names: s.seats.map(p => p && p.name), awards: s.seats.map(() => 0), pots: [] };
       P.seated.ui.update(s, j, i, { live, labels: false }); P.seated.ui.between(true, 9, "Deal now (D)", -1, false); return !el.querySelector('[data-seated-act="start"]').hidden; };
     // (and topping up while the dealer shuffles brings the button, on the same wait)
+    // The first dealer's announcement occupies the result card until the draw finishes.
+    const deal = P.room.tables[i].deal, card = el.querySelector('[data-seated="between"]');
+    const drawing = () => deal.drawAhead || card.hasAttribute("data-draw");
+    for (let g = 0; g < 1200 && drawing(); g++) B.advance(1 / 30, 1 / 30);
+    if (drawing()) throw new Error("poker seats: first dealer draw did not finish");
     const votes = [broke(true), broke(true, 1000), broke(false)];
     return { votes, off, j, prompt, playing, waiting, held, selected: P.selected, seated: document.body.hasAttribute("data-poker-seated"), closed: !rules.open, started: t.playing,
       level: dealt.length > 1 && dealt.every(p => p.stack + p.totalBet === stack) };
@@ -45038,8 +45046,15 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
     frame(); const heroStack = t.snapshot().seats.find(p => p?.id === HERO).stack, broke = heroStack === 0;
     if (broke) { click("refill"); frame(); } else if (heroStack < BL.pokerRules.BUY_IN) { t.refill(HERO); frame(); }
     look("waiting", false);
-    // The deal re-renders the panel at once (the action's refresh), so it is read before any frame lets an opponent act.
+    // The action refreshes the panel immediately. The first hand then draws for the button before betting.
+    // Keep checking the panel through that draw. Its chip is hidden until the winner appears on the next UI frame.
     click("start"); look("deal", true);
+    const deal = P.room.tables[T].deal, button = seatNodes[t.snapshot().dealer].querySelector(".poker-position");
+    for (let g = 0; g < 1200 && deal.drawAhead && (!deal.drawDealt || button.hidden); g++) {
+      frame(); look("draw", false);
+    }
+    if (!deal.drawDealt || !box(button)) throw new Error("poker panel: dealer button missing");
+    look("deal", true);
     const privateLabels = [...seatNodes].every(n => n.classList.contains("yours") || !n.querySelector(".poker-seat-hand-name").textContent);
     // Every state below needs the visitor in the hand: a hand they sit out says so and stops here.
     const dealt = t.snapshot(HERO), dealtIn = !!dealt.seats.find(p => p?.id === HERO)?.inHand;
