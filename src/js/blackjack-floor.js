@@ -55,12 +55,12 @@
     for (const dx of [-2.55, 2.55]) parts.push(M.beam(dx, .86, 0, dx, BL.pokerVault.surfaceAt(x + dx, lite) - y, 0, .035, "#aa864c"));
     parts.push(M.box({ w: 6.3, h: 1.72, d: .15, color: "#bc975a" }));
     for (const side of [1, -1]) {
-      const arrow = -side, ax = arrow * 2.4;
+      const arrow = -side, ax = arrow * 2.50;
       const face = [M.box({ w: 6.18, h: 1.60, d: .035, color: "#143c38", offset: { x: 0, y: 0, z: .084 } }),
-        wave(-arrow * 2.48, 0, .13, .63),
+        wave(-arrow * 2.53, 0, .13, .63),
         M.beam(ax - .35, 0, .14, ax + .35, 0, .14, .085, "#f4d591", .52)];
       for (const dy of [-.24, .24]) face.push(M.beam(ax + arrow * .35, 0, .14, ax, dy, .14, .085, "#f4d591", .52));
-      for (const [word, cell, top] of [["WATERFRONT", .077, .55], ["BLACKJACK", .115, .02]]) {
+      for (const [word, cell, top] of [["WATERFRONT", .077, .55], ["BLACKJACK", .108, .01]]) {
         const letters = BL.poolModels.carve(word, { cell, joined: true, color: "#fff1c9", emissive: .65 });
         face.push(M.moved(letters.geometry, -letters.width / 2 + cell, top, .01));
       }
