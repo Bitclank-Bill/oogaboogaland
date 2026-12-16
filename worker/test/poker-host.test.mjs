@@ -2464,7 +2464,7 @@ test("suite host transfer waits for the original lease through restart and prese
 });
 
 test("private voice stays inside an admitted generation, even for linked accounts", () => {
-  const players=[1,2,3,4].map(id=>({id,body:"p"+id,zone:"emberden",voice:{track:"mic",sub:"sub"},
+  const players=[1,2,3,4].map(id=>({id,body:"p"+id,zone:"emberden-aquarium",voice:{track:"mic",sub:"sub"},
     suite:id===4?null:{index:0,generation:id===3?2:1}}));
   const links=new Map([[1,new Set([4])],[4,new Set([1])]]);
   const peers=protocol.voicePeers(players,null,links);

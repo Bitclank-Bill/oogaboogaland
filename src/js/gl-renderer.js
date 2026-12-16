@@ -1910,17 +1910,20 @@ void main() {
   }
   // The hot end of the gallery receives light from the channels and vent.
   // The far reef reads in silhouette, including otherwise self-lit animals.
-  if (uFirelight > 0. && (vWorld.z>4. || vWorld.y< -26.) && !(nl>12. && nl<20.) && !(nl>42. && nl<45.)) {
+  // The inverted casino pool supplies its own light, like the flowing lava.
+  if (uFirelight > 0. && !lake && (vWorld.z>4. || vWorld.y< -26.) && !(nl>12. && nl<20.) && !(nl>42. && nl<45.)) {
     vec3 p = vWorld;
     float south = smoothstep(4.,18.,p.z);
     float shaft = (1.-smoothstep(14.,21.,length(p.xz+vec2(6.,0.))))*smoothstep(26.,30.,-p.y);
-    float zone = max(south,shaft);
+    float zone = max(south,shaft)*(uFrostSkin.x>0. ? .53 : 1.);
     float sea = smoothstep(45.9,47.5,p.z);
     float pulse = uFirelight*(.92+.08*sin(p.x*.36+p.z*.53+uWindTime*1.67));
-    float deck = clamp((p.z-14.)/31.84,0.,1.);
-    float lateral = abs(p.x+6.)-2.14-.79*deck*deck;
-    float h = min(abs(p.y+14.4),abs(p.y+27.6));
-    float wash = 1./(1.+.86*lateral*lateral+.43*h*h);
+    // The bevel itself catches the lava light along each meander.
+    float lateral = abs(p.x+6.)-2.14;
+    float h = -27.6-p.y;
+    float bank = uFrostSkin.x>0. && p.z>=14. ? smoothstep(.0,.1,h)*(1.-smoothstep(.16,.28,h)) : 0.;
+    float wash = bank*smoothstep(.075,.17,h);
+    normalColor *= 1.-.49*bank;
     float cascade = shaft/(1.+.83*lateral*lateral+pow(abs(p.z-13.4),2.));
     float back = 1.-abs(dot(n,normalize(viewTowardEye(p))));
     float copper = smoothstep(36.,46.,p.z)*(.36+.64*abs(n.z));
@@ -1932,7 +1935,7 @@ void main() {
     }
     vec3 silhouette = vec3(.009,.006,.012)+normalColor*vec3(.056,.021,.017);
     silhouette += bounce*(.013+.16*back*back)*(.32+.68*normalColor.r);
-    // Rim light on the plume and hot spray escaping from the crater.
+    // Rim light on the plume and hot spray escaping from the slope.
     if (p.z>46. && p.y> -17.) {
       vec3 vent = (p-vec3(-6.,-3.6,81.))*vec3(.071,.149,.065);
       float radius = dot(vent,vent);
@@ -2823,7 +2826,7 @@ uniform vec4 uShaft;
 uniform vec3 uShaftColor;
 // Optional solid ice around the lens. The scene supplies the cut piece containing
 // the camera; the ordinary composite samples its scene texture once outside it.
-uniform float uIce;
+uniform float uIce, uIceLight;
 uniform vec3 uIceMin, uIceMax, uIceEye;
 uniform mat4 uIceInverse;
 out vec4 oColor;
@@ -2860,7 +2863,7 @@ vec3 throughIce(vec3 scene) {
   vec3 refracted=(texture(uScene,uv).rgb*2.0+texture(uScene,uv+spread).rgb+texture(uScene,uv-spread).rgb)*.25;
   vec3 transmission=exp(-travel*(.66+.95*cloud)*vec3(1.50,.66,.42));
   vec3 frost=mix(vec3(.030,.135,.205),vec3(.37,.61,.70),smoothstep(.22,.74,cloud));
-  return mix(scene,refracted*transmission+(frost+vec3(.26,.37,.40)*vein)*(1.0-transmission),uIce);
+  return mix(scene,refracted*transmission+uIceLight*(frost+vec3(.26,.37,.40)*vein)*(1.0-transmission),uIce);
 }
 void main() {
   vec3 col = texture(uScene, vUv).rgb;
@@ -3203,7 +3206,7 @@ void main() {
         sky: compile(QUAD_VS, SKY_FS, ["uBlockSky", "uInvViewProj", "uHorizon", "uZenith", "uSun", "uSunDir", "uMoonDir", "uMoonSunDir", "uStarMatrix", "uStars", "uTime", "uHazeDrop", "uClouds", "uSea", "uSeaEye", "uSeaFog", "uSeaFogColor", "uFogVeil"]),
         frost: compile(IMAGE_VS, FROST_FS, ["uViewProj", "uPixel", "uBackdrop"]),
         blur: compile(QUAD_VS, BLUR_FS, ["uTex", "uDir"]),
-        composite: compile(QUAD_VS, COMPOSITE_FS, ["uScene", "uBloom", "uBloomWide", "uBloomStrength", "uDepth", "uShaft", "uShaftColor", "uIce", "uIceMin", "uIceMax", "uIceEye", "uIceInverse", "uIceGrain"])
+        composite: compile(QUAD_VS, COMPOSITE_FS, ["uScene", "uBloom", "uBloomWide", "uBloomStrength", "uDepth", "uShaft", "uShaftColor", "uIce", "uIceLight", "uIceMin", "uIceMax", "uIceEye", "uIceInverse", "uIceGrain"])
       };
       programs = res.programs;
       rigPrograms = null; rigProgramsReady = false; rigFailure = null;
@@ -7217,6 +7220,7 @@ void main() {
         const grain = atlasRecords.get(ice.grain.imageSurface?.canvas) || recordFor(ice.grain);
         gl.bindTexture(gl.TEXTURE_2D,grain.imageTexture || res.matrixTexture);
         gl.uniform1i(pg.composite.u.uIceGrain,3);
+        gl.uniform1f(pg.composite.u.uIceLight,ice.light??1);
         mat4.invert(invViewProj,viewProj);
         gl.uniformMatrix4fv(pg.composite.u.uIceInverse,false,invViewProj);
         gl.uniform3f(pg.composite.u.uIceEye,camera.position.x,camera.position.y,camera.position.z);

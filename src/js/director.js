@@ -401,7 +401,7 @@
     window.BL.net.setBody(null);
     window.BL.net.setBlend(null, 0);
     // The scene's own zone (`voiceZone`), else one of its own; the island and DSB Land report theirs as they go.
-    window.BL.net.setZone(next.voiceZone || (next.id === "dsb" ? "dsb-outside" : `scene-${next.id}`));
+    window.BL.net.setZone(next.id === "poker" && place === "galleries" ? "emberden-aquarium" : next.voiceZone || (next.id === "dsb" ? "dsb-outside" : `scene-${next.id}`));
     window.BL.models.setScope(next.id);
     visitController = new AbortController();
     ctx.signal = visitController.signal;

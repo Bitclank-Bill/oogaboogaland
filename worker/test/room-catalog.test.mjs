@@ -31,7 +31,7 @@ const loader = (state) => {
   };
 };
 const plain = (value) => JSON.parse(JSON.stringify(value));
-const host = async ({ enabled = true, rows = [] } = {}) => {
+const host = async ({ enabled = true, rows = [], name = "island" } = {}) => {
   const state = { now: START, remote: snapshot(START), reads: 0, restores: 0 };
   const stored = new Map(), writes = [], sockets = [], timers = new Map();
   let ready, nextTimer = 0;
@@ -51,7 +51,7 @@ const host = async ({ enabled = true, rows = [] } = {}) => {
   const source = readFileSync(new URL("../src/room.js", import.meta.url), "utf8")
     .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "").replace("export class Room", "class Room") + "\nglobalThis.Room = Room;";
   runInNewContext(source, context);
-  const ctx = { setWebSocketAutoResponse() {}, blockConcurrencyWhile: (fn) => { ready = fn(); },
+  const ctx = { id: { name }, setWebSocketAutoResponse() {}, blockConcurrencyWhile: (fn) => { ready = fn(); },
     acceptWebSocket: (ws) => sockets.push(ws), getWebSockets: () => sockets.filter((ws) => ws.readyState === 1),
     getWebSocketAutoResponseTimestamp: () => new Date(state.now), waitUntil() {},
     storage: { get: async (key) => structuredClone(stored.get(key)), put: async (key, value) => { writes.push(key); stored.set(key, structuredClone(value)); },
@@ -223,11 +223,59 @@ test("catalog expiry stops NPC authority in memory while keeping connected playe
   assert.equal(h.state.reads, reads, "expiry detection never reads storage from a message");
 });
 
+test("contract: two riders and both Ember Den rooms follow the same lifts across simultaneous calls and sleep", async () => {
+  const rows = [{ handle: "owner" }, { handle: "guest" }, { handle: "diver" }];
+  const island = await host({ enabled: false, rows });
+  const aquarium = await host({ enabled: false, rows, name: "emberden-aquarium" });
+  island.env.ROOM = aquarium.env.ROOM = { getByName: name => name === "island" ? island.room : aquarium.room };
+  const board = async (h, id, x, y, z) => {
+    const login = rows[id-1].handle, { ws } = await h.join(id, login);
+    if (h === island) h.send(ws, { t: "zone", name: "emberden" });
+    h.send(ws, { t: "body", name: login });
+    h.send(ws, { t: "pose", x, y, z, yaw: 0 });
+    await h.send(ws, { t: "gallery-lift" });
+    return ws;
+  };
+  const trips = ws => ws.sent.filter(m => m.t === "gallery-lifts").at(-1).trips;
+  const a = await board(island, 1, 33, .04, -43), b = await board(island, 2, 35, .04, -42);
+  const c = await board(aquarium, 3, 41.65, -7.8, -37);
+  assert.deepEqual(trips(a), [null, null]);
+  const order = { t: "gallery-lift", car: 0, to: 2, start: 0 };
+  await Promise.all([island.send(a, order), island.send(b, { ...order, to: 1 })]);
+  assert.equal(trips(a)[0].to, 2);
+  assert.deepEqual(trips(a), trips(b));
+  assert.deepEqual(trips(a), trips(c));
+  assert.deepEqual(Object.keys(trips(c)[0]).sort(), ["from", "start", "to", "travel"]);
+  const first = trips(c)[0];
+  await aquarium.send(c, { ...order, car: 1, to: 1 });
+  assert.equal(trips(a)[1].to, 1);
+  assert.deepEqual(trips(b)[0], first);
+  assert.equal(aquarium.writes.filter(k => k === "galleryTrips").length, 2);
+  aquarium.state.now += 1800;
+  await aquarium.wake();
+  const joining = await board(aquarium, 1, 34.15, -27.6, -37);
+  assert.deepEqual(trips(joining), trips(a));
+  await aquarium.send(joining, { ...order, start: first.start });
+  assert.deepEqual(trips(joining)[0], first);
+  aquarium.state.now += 6000;
+  await island.send(b, { ...order, to: 0, start: first.start });
+  assert.deepEqual(trips(b)[0], first, "an upstairs landing cannot select a floor inside the parked B2 car");
+  await island.send(b, { t: "pose", x: 34, y: .04, z: -37, yaw: 0 });
+  await island.send(b, { ...order, to: 0, start: first.start });
+  assert.equal(trips(joining)[0].from, 2);
+  assert.equal(trips(joining)[0].to, 0);
+  assert.deepEqual(trips(joining), trips(a));
+});
+
 test("lost and reclaimed sockets keep private suite poses and voice until a real drop or revocation", async()=>{
-  const h=await host({enabled:false,rows:[{handle:"owner"}]});
+  const h=await host({enabled:false,rows:[{handle:"owner"}],name:"emberden-aquarium"});
   const {ws}=await h.join();
   const room=h.room,p=room.players.get(1);
-  Object.assign(p,{zone:"emberden",body:"owner",x:-20,y:-7.8,z:0,suite:{index:0,generation:3}});
+  assert.equal(p.zone,"emberden-aquarium");
+  assert.match(p.connectionToken,/^aquarium:/);
+  h.send(ws,{t:"zone",name:"emberden"});
+  assert.equal(p.zone,"emberden-aquarium");
+  Object.assign(p,{body:"owner",x:-20,y:-7.8,z:0,suite:{index:0,generation:3}});
   const view={index:0,generation:3,revision:5,host:1,members:[1],available:false,opened:0};
   await room.suiteChanged(view);
   room.webSocketClose(ws,1006,"",false);
@@ -240,7 +288,7 @@ test("lost and reclaimed sockets keep private suite poses and voice until a real
     assert.deepEqual(plain(resumed.attachment.suite),{index:0,generation:3});
     assert.ok(room.suitePose(p,{x:-22,y:-7.8,z:0}));
     const mic={track:"mic",sub:"sub"};
-    const voices=protocol.voicePeers([{...p,voice:mic},{id:2,zone:"emberden",body:"visitor",voice:mic}]);
+    const voices=protocol.voicePeers([{...p,voice:mic},{id:2,zone:"emberden-aquarium",body:"visitor",voice:mic}]);
     assert.deepEqual(voices.get(1),[]);
   }
   room.hold(p,{code:1006});

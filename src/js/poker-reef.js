@@ -68,9 +68,16 @@
   });
   // Continue the very same painted shafts over the viewer. Fold the image at
   // the waterline into four trapezoids. Their inner edges meet under the hall.
-  const canopy=M.cached(()=>{
+  const makeCanopy=(cx,cz)=>{
     const g=M.geometry();
     for(let j=0;j<12;j++)for(let i=0;i<24;i++){
+      // The north sheet lies between the eye and the real vault. Omit
+      // tiles behind its windows, with their edges hidden in solid ice.
+      if(cz!==undefined){
+        const z=cz-84+j*7,span=(84-j*7)*112/84;
+        if(BL.pokerGlacier.panes.some(([l,r,a,b])=>z<b && z+7>a &&
+          cx+(i/12-1)*span<r && cx+((i+1)/12-1)*span>l))continue;
+      }
       const point=(u,v)=>M.pushVert(g,(u/12-1)*(84-v*7),v*7,0);
       M.face(g,[point(i,j),point(i+1,j),point(i+1,j+1),point(i,j+1)],[255,255,255],{emissive:1});
     }
@@ -79,7 +86,8 @@
     g.imageSurface={canvas:water().imageSurface.canvas,rect:[-84,84-82*scale,168,82*scale],version:1,smooth:true};
     g.fogPierce=1;g.castShadow=false;
     return g;
-  });
+  };
+  const canopy=M.cached(()=>makeCanopy());
   // The plume spreads under the waterline and dims the southern light shafts.
   // Tint a reduced copy once, sharing it between the water and its folded lid.
   const volcanicWater=M.cached(()=>{
@@ -257,7 +265,7 @@
   const buildSteps=function* (add,lite,slice,{west,east,rear,front}) {
     const rand=BL.math.mulberry32(36704),cx=(west+east)/2,cz=(rear+front)/2;
     const lids=[];
-    const a=(east-west)/2,b=(front-rear)/2,blue=water();
+    const a=(east-west)/2,b=(front-rear)/2,blue=water(),landing=BL.pokerGalleryLifts.front;
     // Carry the 168 m square out to 224 m across, keeping the folded lid
     // joined to the walls and the volcano clear of both side panels.
     const stretch=112/84;
@@ -266,7 +274,9 @@
       const x=cx-112*Math.sin(angle),z=cz-84*Math.cos(angle);
       const south=j===2?volcanicWater():null;
       const wall=add(south?south.wall:blue,x,-11.65,z,angle);
-      const lid=add(south?south.lid:canopy(),x,-.65,z,angle);
+      // The waterline must sit above the frozen underside and the collars
+      // of the archive stacks, including when looking almost straight up.
+      const lid=add(south?south.lid:j===0?makeCanopy(cx,cz):canopy(),x,-.12,z,angle);
       if(j%2)lid.scale.y=stretch;
       else wall.scale.x=lid.scale.x=stretch;
       lid.rotation.x=pi/2;
@@ -289,10 +299,11 @@
         const n=lite?4:row?8:5;
         for(let j=0;j<n;j++){
           const along=span*(2*(j+.15+.7*rand())/n-1);
-          const offset=(side%2?a:b)+(row?31+rand()*5:6+rand()*3);
+          const offset=(side%2?a:b)+(row?34+rand()*5:(side===2?8:6)+rand()*3);
           const x=cx+(side%2?sign*offset:along),z=cz+(side%2?along:sign*offset);
-          if(!row && z<rear && Math.abs(x-cx)>24)continue;
-          if(!row && side%2 && z<-22)continue;
+          // Keep the full radius of the near coral beds outside the glass.
+          if(!row && z<rear && Math.abs(x-cx)>22)continue;
+          if(!row && side%2 && z<landing+7)continue;
           const height=row?-12-rand()*16:-20-rand()*8;
           if(!row && (Math.abs(along)<4 || side%2 && Math.abs(z)<13) || side===0 && (row || Math.abs(along)<14))continue;
           const size=row?1.4+rand()*.76:.93+rand()*.43;
@@ -302,27 +313,6 @@
       }
       yield* BL.buildTasks.pause(slice);
     }
-    // A shelf of columnar basalt puts the luminous bells in silhouette.
-    // Taper each end into the open water beyond the windows.
-    const grotto=M.geometry(),random=BL.math.mulberry32(4392);
-    for(let j=-15;j<15;j++){
-      const z=1.72*j,cliff=k=>east+19+.1*k*k,x=cliff(j);
-      const foot=-53,crest=2.4-17*(j/15)**2-random()*4.1;
-      for(let s=0;s<2;s++){
-        const a=[x-s*.83,foot,z+s*.69],b=[s?cliff(j+1):x-.83,foot,z+(s?1.72:.69)];
-        const point=(p,k)=>[p[0],foot+(crest-foot)*k,p[2]];
-        const h=.68+random()*.13;
-        const ledge=.47+random()*.18;
-        polygon(grotto,[a,b,point(b,ledge),point(a,ledge)],s?"#123662":"#1b4676",.74);
-        polygon(grotto,[point(a,ledge),point(b,ledge),point(b,h),point(a,h)],s?"#132451":"#162e6a",.76);
-        polygon(grotto,[point(a,h),point(b,h),point(b,1),point(a,1)],s?"#103158":"#1b426c",.77);
-      }
-      for(let i=0;i<16;i++){
-        const y=crest-random()*26,r=.026+.064*random(),u=z+random()*1.6,d=x-1-random()*4;
-        polygon(grotto,[[d,y-r,u],[d,y,u-r],[d,y+r,u],[d,y,u+r]],i%3?"#5fdbff":"#bba1ff",.95);
-      }
-    }
-    add(pack(grotto));
     // A close eastern reef in three terraces. Keep a slot for the submarine.
     for(let j=0;j<5;j++){
       const size=j%2?.75:1.03;
@@ -336,9 +326,11 @@
     }
     const snow=[];
     if(!lite)for(let j=0;j<4;j++){
-      const angle=j*pi/2,d=(j%2?a:b)+8.5;
+      // Each cloud spans 38 m and drifts up to 6 m towards the glass.
+      const angle=j*pi/2,d=j===0?b+14:(j%2?a:b)+8.5;
+      const centre=j%2?landing+39:cz;
       for(const u of [-19,19])snow.push(add(marineSnow(),cx-d*Math.sin(angle)+u*Math.cos(angle),0,
-        cz-d*Math.cos(angle)-u*Math.sin(angle),angle));
+        centre-d*Math.cos(angle)-u*Math.sin(angle),angle));
     }
     // Each school follows the same rounded rectangle at its own offset,
     // with a small vertical travelling wave passing through its ranks.
@@ -393,10 +385,9 @@
         const p=node.position,rot=node.rotation;
         p.x=cx+sign*x;p.z=cz+sign*z;p.y=y+scatter*2.6*Math.sin(phase)+.54*Math.sin(.49*t+start*.21)+.24*Math.cos(phase+t);
         rot.y=angle+(sign*speed<0?pi:0);
-        // Bow the close lanes around the dry lift shafts and the shallow
-        // walkway behind the vault. Keep fins clear even on the inside turn.
-        if(p.z<rear+29 && r<28){
-          const q=Math.min(1,(rear+29-p.z)/14);
+        // Reach the outer lane before the leading fins reach either landing.
+        if(p.z<landing+19 && r<28){
+          const q=Math.min(1,(landing+19-p.z)/14);
           const ease=q*q*(3-2*q);
           p.x+=(p.x-cx)/a*Math.max(0,26-r)*ease;
           // Clear the outside wall before turning behind the shaft.

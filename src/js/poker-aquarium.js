@@ -64,7 +64,11 @@
     // truss dry, with one uninterrupted water sheet outside both kerbs.
     const truss={x0:C.LAND_Z,x1:C.WATER_EDGE_Z,z0:-C.X-G.BRIDGE_KERB,z1:-C.X+G.BRIDGE_KERB};
     const island={x0:C.ISLAND.z0,x1:C.ISLAND.z1,z0:-C.ISLAND.x1,z1:-C.ISLAND.x0};
-    const dry=[...BL.pokerGalleryLifts.shells,island,truss,underBridge];
+    const lift=BL.pokerGalleryLifts,dry=[...lift.shells,island,truss,underBridge];
+    // The basin extends beneath the landings. Keep scenery clear of the
+    // carved shell, including the ice flaring out beyond the deck edges.
+    const ice=[...lift.shells,{x0:west,x1:G.SIDE_X,z0:lift.rear,z1:46}];
+    const hitsIce=(x,z,r)=>ice.some(b=>x+r>=b.x0-3 && x-r<=b.x1+3 && z+r>=b.z0-3 && z-r<=b.z1+3);
     const waterTile=(x0,x1,z0,z1,at=0)=>{
       for(let i=at;i<dry.length;i++){
         const h=dry[i],a=Math.max(h.x0,x0),b=Math.min(h.x1,x1),c=Math.max(h.z0,z0),d=Math.min(h.z1,z1);
@@ -229,8 +233,9 @@
     for(let i=0;i<(lite?36:75);i++){
       const [x,z]=bedPoint(),y=BED-.42,h=1+random()*2.9;
       // Low outcrops on the sandy bed and ribbon kelp with a visible midrib.
-      const r=M.lathe({segments:6,profile:[[0,0],[1,0],[.85,h*.55],[.4,h],[0,h*.93]],color:i%2?"#345b63":"#42666a",emissive:.57});
       const wide=1.4+random()*2.1;
+      if(hitsIce(x,z,Math.max(wide,3)))continue;
+      const r=M.lathe({segments:6,profile:[[0,0],[1,0],[.85,h*.55],[.4,h],[0,h*.93]],color:i%2?"#345b63":"#42666a",emissive:.57});
       for(let j=0;j<r.verts.length;j+=3){r.verts[j]=x+r.verts[j]*wide;r.verts[j+1]+=y;r.verts[j+2]=z+r.verts[j+2]*wide*.71;}
       const bed=beds[(x>=west?1:0)+(z<rear?2:0)],plants=bed.plants;
       bed.stones.push(r);
@@ -245,6 +250,9 @@
       }
     }
     // Kelp on a submerged basalt ledge can be seen through the waterfront glazing.
+    // Begin south of the west shaft, allowing for the full boulder
+    // radius and the tips of the blades along the viewing windows.
+    const start=lift.front+5;
     const ledge=beds[4],kelp=(x,y,z,h,phase)=>{
       let last;
       for(let k=0;k<=8;k++){
@@ -260,7 +268,7 @@
       }
     };
     for(let i=0;i<(lite?18:38);i++){
-      const z=rear+2+random()*(G.END_Z-rear-4), x=west-5-random()*3.9,y=TOP-6-random()*2.1;
+      const z=start+random()*(G.END_Z-start-2), x=west-5.5-random()*3.9,y=TOP-6-random()*2.1;
       ledge.stones.push(pebble(x,y,z,1.1+random(),.6+random(),.8+random(),"#385c61"));
       for(let j=0;j<3;j++)kelp(x+j*.28,y+.77,z+.18*j,1.3+random()*3.2,i*.91+j);
     }
@@ -268,6 +276,7 @@
     const shafts=M.geometry();
     for(let i=0;i<(lite?24:52);i++){
       const [x,z]=bedPoint(),h=7+random()*13,r=.20+random()*.80;
+      if(hitsIce(x+1.5,z-1,1.5+2*r))continue;
       face(shafts,[[x-r,TOP-.2,z],[x+r,TOP-.2,z],[x+3+r*2,TOP-h,z-2],[x+3-r*2,TOP-h,z-2]],
         [99,177,179],.83);
     }

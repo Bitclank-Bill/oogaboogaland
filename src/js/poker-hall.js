@@ -174,11 +174,10 @@
       }
     }
     if(sections!==spans)return [{start:0,mesh:tiles.get(0)}];
-    // The lock and the indoor rollers share one straight bed and two full-height banks.
-    for(const side of [-1,1]){
-      section(lip,WELL.near,0,0,streamHalf,streamHalf,side,-WELL.depth-.015,false,false);
-      section(hatchFar,lip,bedHalf,bedHalf,streamHalf,streamHalf,side,-WELL.depth-.015,false,false);
-    }
+    // The gallery sees continuous code behind the rollers. The hall
+    // alone has a steel bed underneath them.
+    for(const side of [-1,1])
+      section(hatchFar,WELL.near,0,0,streamHalf,streamHalf,side,-WELL.depth-.015,false,false);
     for(const [start,g] of tiles){
       // The straight sections on either side of the bull instance one mesh.
       const straight=start>=WELL.near && start+CODE_LENGTH<=-FORK || start>=FORK && start+CODE_LENGTH<=26;
@@ -594,6 +593,7 @@
       pose(filled-1,x,y,mouth,upright,size,size,size,1);
     };
     return {
+      pile,overflow:banks.node,
       sample(vsize){
         target=Math.min(capacity,chunks(vsize));
         const extra=Math.max(0,vsize-HYDRO.OVERFLOW_VB);
@@ -670,35 +670,6 @@
       },
       get front(){return WELL.near+Math.ceil(overflow/banks.perRow)*banks.step;},
       get full(){return forming || filled>=target;}
-    };
-  };
-  const meterZ=(WELL.near+lip)/2,meterW=1.76,meterD=.634,meterDrop=.009;
-  const queueMeter=root=>{
-    // The screen sits just inside the brass rim under the unbroken pane.
-    const canvas=document.createElement("canvas");canvas.width=800;canvas.height=288;
-    const ink=canvas.getContext("2d"),g=M.panel({w:meterW,h:meterD,tilesX:1,tilesY:1,color:"#ffffff",emissive:.84});
-    const face=g.imageSurface={canvas,version:0,smooth:true,rect:[-meterW/2,-meterD/2,meterW,meterD]};
-    g.castShadow=false;
-    child(root,g,0,PANE_Y-meterDrop,meterZ).rotation.x=-Math.PI/2;
-    let last=-2,rate=-1,wasLive=false,waiting=-1;
-    return (vsize,fee,count,live)=>{
-      const depth=vsize<0?-1:Math.round(vsize/10000)/100;
-      if(last===depth && rate===fee && wasLive===live && waiting===count)return;
-      last=depth;rate=fee;wasLive=live;waiting=count;
-      ink.fillStyle="#0a2033";ink.fillRect(0,0,800,288);
-      ink.strokeStyle="#35627b";ink.lineWidth=3;ink.strokeRect(6,6,788,276);
-      ink.textAlign="left";ink.fillStyle="#ffd685";ink.font="bold 63px monospace";
-      ink.fillText("MEMPOOL",42,103);
-      ink.textAlign="right";ink.fillStyle="#edfbff";ink.font="bold 66px monospace";
-      ink.fillText(depth<0?"—":depth.toFixed(2)+" MvB",758,103,400);
-      ink.fillStyle="#31526b";ink.fillRect(42,137,716,23);
-      const load=Math.max(0,Math.min(1,vsize/HYDRO.FULL_VB));
-      ink.fillStyle="#87e6ef";ink.fillRect(42,137,716*load,23);
-      ink.font="bold 36px monospace";ink.fillStyle="#a5d9ec";
-      if(depth>=0)ink.fillText(count.toLocaleString("en-US")+" TXS",758,230,348);
-      ink.textAlign="left";ink.fillStyle="#e5f9ff";
-      ink.fillText(depth<0?"WAITING FOR DATA":!live?"LAST READING":fee>0?"NEXT ~"+fee+" sat/vB":"BACKLOG",42,230,336);
-      face.version++;
     };
   };
   const ease = t => { t=Math.max(0,Math.min(1,t)); return t*t*(3-2*t); };
@@ -792,21 +763,7 @@
     };
     glass(-streamHalf,far,streamHalf,WELL.far-LOCK_Z);
     glass(-streamHalf,WELL.far-LOCK_Z,streamHalf,near);
-    // Stack the bezel, steel housing and brass foot into the existing
-    // frame batch. Even the lower lip clears the highest packed pocket.
-    const seat=cap-meterDrop,centre=meterZ-LOCK_Z;
-    const layer=(drop,w,h,d,bevel,color,emissive)=>frame.push(M.bevelBox({
-      w:meterW+w,h,d:meterD+d,bevel,color,emissive,offset:{x:0,y:seat-drop,z:centre}}));
-    layer(.011,.052,.016,.052,.006,"#132b3f",.48);
-    layer(.023,.102,.019,.102,.008,"#dc9846",.58);
-    layer(.043,.092,.031,.092,.009,"#1b344b",.4);
-    layer(.062,.072,.014,.072,.006,"#a96934",.46);
-    for(const x of [-1,1])for(const z of [-1,1]){
-      const u=x*(meterW/2-.043),v=centre+z*(meterD/2+.047);
-      frame.push(box(u,seat-.043,v,.057,.029,.006,LIGHT,.55));
-    }
-    // Opaque bed in the cutout. The moving glyphs stay beside the rollers.
-    frame.push(box(0,-.045,(lip+hatchFar)/2-LOCK_Z,bedHalf*2,.06,lip-hatchFar,"#132839",.29));
+    const backing=box(0,-.034,(lip+hatchFar)/2-LOCK_Z,bedHalf*2,.06,lip-hatchFar,"#132839",.29);
     vaultInlay(frame,far,near,cap,lite);
     for (const side of [-1,1]) {
       const x=side*(streamHalf-.025);
@@ -814,7 +771,7 @@
         box(side*(streamHalf-.042),.19,(near+far)/2,.018,.022,near-far,"#8cced7",.75));
     }
     pane.glassOpacity=.065; pane.glassGrazing=.32; pane.castShadow=false;
-    return { frame:M.merge(...frame), pane };
+    return { frame:M.merge(...frame), pane,backing };
   };
   const packetMesh = () => {
     const g=BL.pokerIceChain.crystal(),gold=BL.math.hexToRgb(ORANGE),lit=BL.math.hexToRgb("#ffc263");
@@ -1030,7 +987,7 @@
     // The two palettes have identical glyphs and scroll phases, so only their ink changes.
     const warm=typeof CanvasRenderingContext2D==="undefined"?null:amberRain(72,192,rect,lite);
     const cold=warm && codeRain(72,192,192,1749,rect,ICE_BACK,ICE_INK,!lite);
-    const skins=new Map(), blends=[], lining=[];
+    const skins=new Map(), blends=[], lining=[], ends=[];
     if(warm && !lite){
       const period=warm.surface.rain.period, atlas=document.createElement("canvas");
       atlas.width=warm.surface.canvas.width;atlas.height=2*period;
@@ -1073,7 +1030,7 @@
       }
       const n=child(root,skin,endWall?-foldY:0,endWall?foldY:0,start);
       if(!endWall)lining.push({start,skin});
-      if(endWall)n.scale.x=1/DIAGONAL;
+      if(endWall){n.scale.x=1/DIAGONAL;ends.push(n);}
       else n.quaternion=codeRotation();
     }
     const paint=(time,calm)=>{
@@ -1089,7 +1046,7 @@
         surface.version++;
       }
     };
-    return {paint,surface:warm?.surface,lining};
+    return {paint,surface:warm?.surface,lining,ends};
   };
   // The bull's resting yaw, and its carousel turn: one revolution a minute.
   const BULL_YAW = -0.72, BULL_PERIOD = 60000;
@@ -1114,6 +1071,7 @@
     const volcano=eruptions(root,lite,wave);
     const lock = child(root,null,0,-WELL.depth,LOCK_Z);
     child(lock,g.lock.frame); child(lock,g.lock.pane);
+    child(root,g.lock.backing,0,-WELL.depth,LOCK_Z);
     const iceChain = BL.pokerIceChain.build(root,lite);
     const halving = BL.pokerHalving.build(root,lite);
     const clock = BL.pokerHourglass.build(lite, quoteGlyph);
@@ -1152,7 +1110,9 @@
     const mechanism=BL.pokerVaultDoor.create(vaultDoor,g.safe,lite,iceChain);
     const aquarium = BL.pokerAquarium.build(lite);
     const random = BL.math.mulberry32(210000);
-    const heap=buildHeap(root,lite,iceChain),meter=queueMeter(root);
+    const heap=buildHeap(root,lite,iceChain);
+    channel.lock=lock;channel.rail=iceChain.rail;
+    channel.pile=heap.pile;channel.overflow=heap.overflow;
     // Only the gallery freezes. The bridge keeps the warm source mesh.
     const stream=lite?BL.pokerIceChain.crystal():BL.pokerIceChain.finish({...g.block},false);
     if(!lite)stream.frostZ=[FORK,packetFrost,goldZ,cooling];
@@ -1187,16 +1147,12 @@
         aquarium.visit(tx.value);
       }
     };
-    let sampleAt=0,stamp=-1,backlog=-1,waiting=0;
+    let sampleAt=0,stamp=-1;
     // The lake and the well read the same virtual bytes. Hold a stale or
     // restored reading and distinguish a measured zero from no data.
     const readQueue=(chain,now)=>{
       stamp=chain.backlogAt;
-      if(stamp>0 || chain.vsize>0){backlog=chain.vsize;waiting=chain.count;}
-      const live=stamp>0 && now-stamp<HYDRO.FRESH_MS;
-      const feed=BL.mempool.state,fee=feed.connected && now-feed.lastAt<90000?feed.projected?.[0]?.medianFee:0;
-      if(backlog>=0)heap.sample(backlog);
-      meter(backlog,Number.isFinite(fee)?Math.round(fee):0,waiting,live);
+      if(stamp>0 || chain.vsize>0)heap.sample(chain.vsize);
       sampleAt=now+5000;
     };
     const update = (dt, time, calm=false, floorVisible=true, camera=null) => {

@@ -75,7 +75,9 @@ A profile row is the account's: deleting the account removes it.
 
 ## Presence
 
-A signed-in visitor holds one WebSocket to `/room` for the page life. The Worker checks the site `Origin` and the session, strips any client `x-player-*` headers, sets its own (`id`, `login`, `display`) and hands the upgrade to the Durable Object `Room` named `island` (`worker/src/room.js`); the room trusts only those headers.
+A signed-in visitor uses one room WebSocket at a time. The Worker checks the site `Origin` and the session, strips client `x-player-*` headers and supplies the verified identity. The default `/room` socket reaches the `island` instance of `Room`. Both floors of Ember Den Aquarium share a separate instance named `emberden-aquarium`, reached at `/room?zone=emberden-aquarium`. Crossing sea level in a lift or jetpack shaft closes the old socket cleanly and opens the other one. The previous room’s resume key, players and voice sessions are cleared. A zone message alone cannot switch rooms. Voice requests use the connection token to reach its issuing room, which checks the entire token and account. The World Map combines the two rooms’ counts and permitted names.
+
+The aquarium Room holds the latest trip for each east lift. On entry or reconnect the page sends `gallery-lift` for a snapshot. A button press also includes the car, destination and last known start time. The local Room checks the player's floor and proximity. The aquarium accepts the first valid command for a parked car. Both rooms receive `gallery-lifts` with only the departure and arrival floors, start time and travel duration for each car. Each passenger follows the shared deck locally. Neither room needs a list of riders or a timer for arrivals.
 
 | Direction | Message | Meaning |
 |---|---|---|
@@ -178,6 +180,7 @@ The hub works the zone out every frame from the driven Ooga or gorilla (`zoneOf`
 | `arcade.hall` and `arcade.haunt`, `ghost-arena` and `ghost-arena.haunt` | `/oogaarcade`, `/ghost-arena` | the hall inside its doors; just inside the arena from the haunted hallway, facing its middle (walked out to the hallway as any spectator is while a hunt runs) |
 | `dsb-outside`, `dsb-<venue>` | `/dsb`, `/dsb-studio`, `/dsb-maxis-club` … | DSB Land's arrival; inside the venue at its door |
 | `emberden` | `/emberden` | the poker room's own arrival |
+| `emberden-aquarium` | `/emberden-aquarium` | the B1 lift landing or the last saved gallery position |
 
 A reload stands the Ooga where it last stood free instead (`src/js/visit-spot.js`, kept under the route's place), and the bare address resumes the last place it was noted in, on the island too. A new zone comes with its route, arrival, World Map place and a row here: the checklist is **A zone** in `AGENTS.md`.
 

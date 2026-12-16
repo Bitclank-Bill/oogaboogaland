@@ -1,4 +1,4 @@
-// The island room: one Durable Object holding every signed-in player's socket. The Worker is its
+// Each Room instance holds the sockets for one place, including the island and Ember Den Aquarium. The Worker is its
 // only door (`/room`), and it hands over who the player is in x-player-* headers after checking the
 // session; nothing a client sends can change its identity. Ported from the OBL-Audio prototype:
 // hibernatable sockets with attachments, a snapshot at most 15 times a second while anything moves, an
@@ -73,12 +73,16 @@ const LOAD_MS = 2000, LOAD_CHAT = "ooga-chat";
 // A chat's copy reports nothing to the World Map: its players stand in a copy, not on the island.
 const NO_WORLD = Object.freeze({ on: false, changed() {}, tick() {}, watch: () => null, stats: () => ({ on: false }) });
 
+const AQUARIUM_MESSAGES = new Set(["gallery-lift", "back", "body", "pose", "hp", "visible", "suite", "mute", "call", "chat", "pm", "react", "hand", "link", "link-all"]);
+
 export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     // A hosted chat's copy of its zone (room-copy.js), `chat:<id>`, or null for the island itself.
+    this.aquarium = ctx?.id?.name === "emberden-aquarium";
     this.copy = copyRoom.of(ctx && ctx.id && ctx.id.name);
     this.suiteViews=[];this.rollers=rollers.fresh();
+    if (this.aquarium) this.galleryTrips = [null, null];
     this.catalog = roomCatalog.create(env, CAST_ROWS, castIndex, () => Date.now());
     this.inspect = inspectReporter(ctx, env, "Room", () => ctx.id.name, (detail) => this.inspectState(detail));
     // The World Map's live layer (world-report.js): who stands where, told to WorldWatch as it changes.
@@ -197,7 +201,10 @@ export class Room extends DurableObject {
         state.chase=state.chase.filter(a=>this.players.has(a.id));
         this.advanceRollers();
       });
-      await this.restoring("suiteViews",views=>{
+      if (this.aquarium) await this.restoring("galleryTrips", trips => {
+        if (Array.isArray(trips) && trips.length === 2) this.galleryTrips = trips;
+      });
+      if (this.aquarium) await this.restoring("suiteViews",views=>{
         if(!Array.isArray(views))return;
         this.suiteViews=views;
         for(const view of views)if(view)for(const id of view.members){
@@ -274,7 +281,7 @@ export class Room extends DurableObject {
 
   record(ws, a) {
     if (this.env?.EQUIPMENT_ENABLED === "1") a = { ...a, equipment: equipmentRoom.saved(this, a.equipment, a.login, a.id), equipmentReady: !!a.equipment };
-    return { ws, voice: { pub: null, sub: null, track: null, gen: 0, mids: {}, pubMid: null }, muted: false, hand: false, handTone: 0, handEmoji: "", hp: 100, ko: false, g: null, gx: null, j: 0, w: 0, v: null, va: 0, sent: null, zone: OUTSIDE, pokerVoice: null, pokerNear: null, inHub: false, visible: true, joinedAt: Date.now(), door: null, passes: [], roomLock: null, blendTo: null, blendK: 0, pm: { inv: [], open: 0, blocked: [] }, savedAt: 0, posePending: false, ...a, bucket: { tokens: MOVE_HZ, at: Date.now() }, npcBucket: { tokens: NPC_HZ, at: Date.now() }, hpBucket: { tokens: HP_HZ, at: Date.now() }, blendBucket: { tokens: BLEND_HZ, at: Date.now() }, doorBucket: { tokens: DOOR_BURST, at: Date.now() }, chatBucket: this.chatBucketFor(a.id, Date.now()), seenAt: a.joinedAt || Date.now() };
+    return { ws, voice: { pub: null, sub: null, track: null, gen: 0, mids: {}, pubMid: null }, muted: false, hand: false, handTone: 0, handEmoji: "", hp: 100, ko: false, g: null, gx: null, j: 0, w: 0, v: null, va: 0, sent: null, zone: this.aquarium ? "emberden-aquarium" : OUTSIDE, pokerVoice: null, pokerNear: null, inHub: false, visible: true, joinedAt: Date.now(), door: null, passes: [], roomLock: null, blendTo: null, blendK: 0, pm: { inv: [], open: 0, blocked: [] }, savedAt: 0, posePending: false, ...a, bucket: { tokens: MOVE_HZ, at: Date.now() }, npcBucket: { tokens: NPC_HZ, at: Date.now() }, hpBucket: { tokens: HP_HZ, at: Date.now() }, blendBucket: { tokens: BLEND_HZ, at: Date.now() }, doorBucket: { tokens: DOOR_BURST, at: Date.now() }, chatBucket: this.chatBucketFor(a.id, Date.now()), seenAt: a.joinedAt || Date.now() };
   }
 
   // Read once, then restore that snapshot. Only a value rejected by explicit validation is deleted; a failed write or an
@@ -414,6 +421,56 @@ export class Room extends DurableObject {
       !!rollers.guest(s,id) && !rollers.controlled(s,id);
   }
 
+  // The aquarium serializes both cars. One timestamp covers the closing doors,
+  // travel and reopening, so a parked car needs neither a timer nor a driver.
+  // Only the two trip records cross the room boundary, never the passengers.
+  async galleryCars(order) {
+    if (!order) return { trips: this.galleryTrips };
+    const { car, to, start, aboard, floor } = order;
+    const previous = this.galleryTrips[car], from = previous?.to ?? 0, now = Date.now();
+    if ((previous?.start ?? 0) !== start || from === to || (aboard && from !== floor) ||
+        (previous && now < previous.start + previous.travel + 1300)) return { trips: this.galleryTrips };
+    const heights = [.04, -14.4, -27.6];
+    const trips = this.galleryTrips.slice();
+    trips[car] = { from, to, start: now, travel: 2200 + 85 * Math.abs(heights[to] - heights[from]) };
+    this.galleryTrips = trips;
+    await this.ctx.storage.put("galleryTrips", trips);
+    this.galleryChanged(trips);
+    // A request from the island returns the same state to that Room directly.
+    if (floor !== 0) this.background(this.env.ROOM.getByName("island").galleryChanged(trips));
+    return { trips, changed: true };
+  }
+
+  galleryChanged(trips) {
+    const zone = this.aquarium ? "emberden-aquarium" : "emberden";
+    for (const p of this.players.values()) if (p.zone === zone && !p.held) this.send(p.ws, { t: "gallery-lifts", trips });
+  }
+
+  async galleryCommand(p, msg) {
+    if (this.copy || p.held || p.zone !== (this.aquarium ? "emberden-aquarium" : "emberden")) return;
+    let order = null;
+    if (msg.car !== undefined) {
+      // Upper Gallery feet still use the P1/P2 door elevation on the wire.
+      const floor = this.aquarium ? (p.y < -15 ? 2 : 1) : 0, aboard = p.z < -40;
+      const dx = Math.abs(p.x - (34.15 + msg.car * 7.5));
+      if (!p.body || p.suite || p.cabinet || Math.abs(p.y - [.04, -7.8, -27.6][floor]) > .48 ||
+          (aboard ? dx > 3.32 || p.z < -46.2 : dx > 6.5 || p.z > -34.5 || msg.to !== floor)) {
+        this.send(p.ws, { t: "gallery-lifts", refused: msg.car }); return;
+      }
+      order = { ...msg, floor, aboard };
+    }
+    const ws = p.ws;
+    try {
+      const owner = this.aquarium ? this : this.env.ROOM.getByName("emberden-aquarium");
+      const { trips, changed } = await owner.galleryCars(order);
+      if (changed) {
+        if (!this.aquarium) this.galleryChanged(trips);
+      } else if (p.ws === ws) this.send(ws, { t: "gallery-lifts", trips, reply: msg.car });
+    } catch {
+      if (p.ws === ws) this.send(ws, { t: "gallery-lifts", refused: msg.car });
+    }
+  }
+
   showRollers(p) {
     if(!this.rollers || p.zone!=="emberden")return;
     const {revision,floor,trip,calls,guards,catch:held,shaft,pane}=this.rollers;
@@ -515,7 +572,7 @@ export class Room extends DurableObject {
 
   suitePresent(id,index,generation) {
     const p=this.players.get(id);
-    return !!p && !!p.body && !p.held && p.zone==="emberden" && p.suite?.index===index &&
+    return !!p && !!p.body && !p.held && p.zone==="emberden-aquarium" && p.suite?.index===index &&
       p.suite.generation===generation && pokerSuites.atSuite(p)===index;
   }
 
@@ -526,7 +583,7 @@ export class Room extends DurableObject {
   }
 
   showSuites(p) {
-    if(p.zone!=="emberden")return;
+    if(p.zone!=="emberden-aquarium")return;
     for(const view of this.suiteViews || [])if(view)this.sendSuite(p,view);
   }
 
@@ -536,7 +593,7 @@ export class Room extends DurableObject {
     this.suiteViews[i]=view;
     let changed=false;
     for(const p of this.players.values()){
-      if(p.zone!=="emberden")continue;
+      if(p.zone!=="emberden-aquarium")continue;
       if((p.suite?.index===i || p.suiteEntry?.index===i) && !view.members.includes(p.id)){
         p.suite=p.suiteEntry=null;changed=true;this.saveAttachment(p);
       }
@@ -550,7 +607,7 @@ export class Room extends DurableObject {
     const {op,index,generation}=msg, token=p.connectionToken;
     const internal=op==="disconnect" || op==="leave";
     if(!this.env.GAMES || this.copy)return;
-    if(!internal && (p.zone!=="emberden" || !p.body || p.held || p.cabinet))return;
+    if(!internal && (p.zone!=="emberden-aquarium" || !p.body || p.held || p.cabinet))return;
     const crossing=op==="claim" || op==="enter";
     if(crossing && (p.suiteEntry && p.suiteEntry.index!==index || p.suite && p.suite.index!==index || !pokerSuites.atDoor(p,index) || p.pokerVoice!=null)){
       this.send(p.ws,{t:"suite",error:"Stand at the suite entrance with a free Ooga."});return;
@@ -564,7 +621,7 @@ export class Room extends DurableObject {
       const result=await host.changeSuite(name,p.id,generation,op,arg);
       if(!result)return;
       const {ok,...view}=result;
-      if(crossing && ok && (this.players.get(p.id)!==p || p.held || !p.body || p.connectionToken!==token || p.zone!=="emberden" || !pokerSuites.atDoor(p,index))){
+      if(crossing && ok && (this.players.get(p.id)!==p || p.held || !p.body || p.connectionToken!==token || p.zone!=="emberden-aquarium" || !pokerSuites.atDoor(p,index))){
         const cancelled=await host.changeSuite(name,p.id,view.generation,"disconnect");
         if(cancelled)await this.suiteChanged(cancelled);
         return;
@@ -589,7 +646,7 @@ export class Room extends DurableObject {
   }
 
   suitePose(p,msg) {
-    if(p.zone!=="emberden")return true;
+    if(p.zone!=="emberden-aquarium")return true;
     const index=pokerSuites.atSuite(msg), view=this.suiteViews?.[index];
     if(p.suiteEntry && index!==p.suiteEntry.index && !pokerSuites.atDoor(msg,p.suiteEntry.index))this.releaseSuite(p,"leave");
     if(index>=0 && (!view || view.available || !view.members.includes(p.id)))return false;
@@ -989,7 +1046,7 @@ export class Room extends DurableObject {
 
     const returning = !this.copy && copyRoom.returned(this, who.id);
     const spawn = spawnPoint(this.spawnSlot++);
-    const p = this.record(server, { ...who, connectionToken: crypto.randomUUID(), resumeKey: crypto.randomUUID(), body: null, x: spawn.x, y: 0, z: spawn.z, yaw: spawn.yaw });
+    const p = this.record(server, { ...who, connectionToken: this.connectionToken(), resumeKey: crypto.randomUUID(), body: null, x: this.aquarium ? 34.15 : spawn.x, y: this.aquarium ? -7.8 : 0, z: this.aquarium ? -36.5 : spawn.z, yaw: spawn.yaw });
     const kept = this.pmAccounts.get(p.id);
     if (kept) p.pm.blocked = kept.blocked.slice();
     server.serializeAttachment(this.attachment(p));
@@ -1019,6 +1076,10 @@ export class Room extends DurableObject {
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  connectionToken() {
+    return (this.aquarium ? "aquarium:" : "") + crypto.randomUUID();
+  }
+
   // Everything a page hears as its socket opens, a new record's or a resumed one's (`resumed`, its voice kept).
   welcome(p, resumed) {
     const server = p.ws, others = [];
@@ -1028,7 +1089,8 @@ export class Room extends DurableObject {
     // A copy offers exactly these; a check pins them, so an island feature never reaches a copy by default.
     const copied = this.copy && [...callFeatures(this.env), REACT_FEATURE, HAND_EMOJI_FEATURE, DANCE_FEATURE, ...copyRoom.cloudFeatures(this), ...shared, COPY_FEATURE];
     this.send(server, { t: "welcome", you: this.view(p), players: others, connectionToken: p.connectionToken, resume: p.resumeKey, ...(resumed ? { resumed: true } : {}), tickHz: TICK_HZ, now: Date.now(), loopEpoch: this.loopEpoch, host: this.hostId, followers: this.followers, locks: this.lockedRooms(),
-      ...(copied ? { features: copied } : { features: [PROP_FEATURE, tessQueue.FEATURE, CABINETS.FEATURE, CABINETS.OUTDOOR_FEATURE, "door", ROOM_LOCK_FEATURE, DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), ...chatMembersRoom.features(this), PM_FEATURE, CHALK_FEATURE, "hockey-v4", BLOCK.FEATURE, duel.FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...audienceRoom.features(this), ...(copyRoom.copies(this.env) ? [TRAVEL_FEATURE] : []), ...shared] }),
+      ...(this.aquarium ? { features: [DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), PM_FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...shared] }
+        : copied ? { features: copied } : { features: [PROP_FEATURE, tessQueue.FEATURE, CABINETS.FEATURE, CABINETS.OUTDOOR_FEATURE, "door", ROOM_LOCK_FEATURE, DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), ...chatMembersRoom.features(this), PM_FEATURE, CHALK_FEATURE, "hockey-v4", BLOCK.FEATURE, duel.FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...audienceRoom.features(this), ...(copyRoom.copies(this.env) ? [TRAVEL_FEATURE] : []), ...shared] }),
       // The account speaks from Ooga Chat on another device: this page's own voice waits for the visitor's word.
       ...(audienceRoom.elsewhere(this, p.id) || this.onChatStage(p.id) && !p.call ? { voiceElsewhere: true } : {}), ...(catalog ? { catalog } : {}),
       // A copy says whose and of what; the island, who is away in one.
@@ -1037,11 +1099,15 @@ export class Room extends DurableObject {
     else {
       // A message of its own after welcome, so a page that does not know chat ignores it; empty after the room slept.
       this.send(server, { t: "chat-history", messages: this.chat.list() });
-      this.sendCabinets(server);
       this.sendLinks(p);
-      this.send(server, { t: "chalk-board", marks: this.chalk.marks, editor: this.chalkEditor ? this.chalkEditor.id : 0 });
-      audienceRoom.welcome(this, p);
-      duel.welcome(this, p);
+      if (this.aquarium) {
+        if (!resumed) this.showSuites(p);
+      } else {
+        this.sendCabinets(server);
+        this.send(server, { t: "chalk-board", marks: this.chalk.marks, editor: this.chalkEditor ? this.chalkEditor.id : 0 });
+        audienceRoom.welcome(this, p);
+        duel.welcome(this, p);
+      }
     }
     if (this.env.EQUIPMENT_ENABLED === "1") equipmentRoom.welcome(this, p);
   }
@@ -1098,7 +1164,7 @@ export class Room extends DurableObject {
     p.ws = server;
     p.login = who.login; p.display = who.display; p.contributor = who.contributor;
     if (this.env.EQUIPMENT_ENABLED === "1") p.equipmentSession = who.equipmentSession;
-    p.connectionToken = crypto.randomUUID();
+    p.connectionToken = this.connectionToken();
     p.resumeKey = crypto.randomUUID();
     p.seenAt = Date.now();
     // Its voice list is sent again whatever it was; its outdoor grants went with the hold, and it asks again as a new
@@ -1194,8 +1260,8 @@ export class Room extends DurableObject {
     const cast = this.catalog.current();
     if (cast && !ownedBody(cast, p.login, p.contributor, p.id)) { this.evict(p, "revoked"); return; }
     if (typeof message !== "string") {
-      // A copy relays no NPC, prop or game frames.
-      if (this.copy) return;
+      // Copies and the aquarium relay no NPC, prop or game frames.
+      if (this.copy || this.aquarium) return;
       if (message instanceof ArrayBuffer && message.byteLength >= 4 && new DataView(message).getUint32(0, true) === BLOCK.MAGIC) block.frame(this, p, message);
       else if (message instanceof ArrayBuffer && message.byteLength >= 4 && new DataView(message).getUint32(0, true) === GHOST_MAGIC) return; // HALLOWEEN: a page from before the hunt ran on the server (game-host.js)
       else if (message instanceof ArrayBuffer && message.byteLength >= 4 && new DataView(message).getUint32(0, true) === PROP_MAGIC) this.propFrame(p, message);
@@ -1210,6 +1276,9 @@ export class Room extends DurableObject {
     }
     p.seenAt = Date.now();
     if (!msg) return;
+    // Crossing sea level requires a new socket. A zone message cannot move a player between objects.
+    if (this.aquarium && !AQUARIUM_MESSAGES.has(msg.t)) return;
+    if (msg.t === "zone" && msg.name === "emberden-aquarium") return;
     if (this.copy && copyRoom.refuses(this, msg)) return;
     // Once a connection, after a rejoin: why the page's last socket ended, as the page saw it (net.js).
     if (msg.t === "back") {
@@ -1239,6 +1308,7 @@ export class Room extends DurableObject {
       if (!p.controlBucket) p.controlBucket = { tokens: CONTROL_BURST, at: p.seenAt };
       if (!takeToken(p.controlBucket, CONTROL_HZ, p.seenAt, CONTROL_BURST)) return;
     }
+    if (msg.t === "gallery-lift") return this.galleryCommand(p, msg);
     if(msg.t==="lift"){
       if(msg.exit!==undefined){
         if(this.rollers && rollers.exitTrip(this.rollers,p,msg.exit,Date.now())){

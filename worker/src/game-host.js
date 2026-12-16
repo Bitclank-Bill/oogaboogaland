@@ -144,7 +144,7 @@ export class GameHost extends DurableObject {
       if(pokerSuites.reconcile(this.suite,now,this.game.suiteSettled())){
         await this.ctx.storage.put("privateSuite",{name:this.name,state:this.suite});
       }
-      await this.env.ROOM.getByName("island").suiteChanged(this.suiteView());
+      await this.env.ROOM.getByName("emberden-aquarium").suiteChanged(this.suiteView());
       next=Math.min(next,pokerSuites.nextDeadline(this.suite,now));
     }
     if (next < Infinity) this.sweep(next);
@@ -216,7 +216,7 @@ export class GameHost extends DurableObject {
     if(this.highRoller && (!who || !await this.env.ROOM.getByName("island").deckGuest(who.id)))return new Response("High Rollers guests only",{status:403});
     const generation = this.forgetGeneration, suiteGeneration=this.suite?.generation;
     if(this.suite){
-      const room=this.env.ROOM.getByName("island");
+      const room=this.env.ROOM.getByName("emberden-aquarium");
       if(!await room.suitePresent(who.id,this.suiteIndex,suiteGeneration))return new Response("Enter the suite first",{status:403});
     }
     if (who && this.kind.admit) {
@@ -415,7 +415,7 @@ export class GameHost extends DurableObject {
       const deadline=pokerSuites.nextDeadline(this.suite,now);
       if(Number.isFinite(deadline))this.sweep(deadline);
       // Retry the publication even when a previous attempt already removed the id.
-      await this.env.ROOM.getByName("island").suiteChanged(this.suiteView());
+      await this.env.ROOM.getByName("emberden-aquarium").suiteChanged(this.suiteView());
     }
     if (changed) this.broadcastState(now);
     this.schedule();

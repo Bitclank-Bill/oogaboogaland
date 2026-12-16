@@ -162,7 +162,7 @@
     const update=(t,phase,calm,visitor)=>{
       for(let i=0;i<pod.length;i++){
         const w=pod[i],pos=w.body.position,a=t*tau/96-i*.38;
-        pos.x=-54+(10+3*i)*Math.cos(a);pos.z=(21-i*3)*Math.sin(a);
+        pos.x=-54+(10+3*i)*Math.cos(a);pos.z=10+(21-i*3)*Math.sin(a);
         pos.y=-9.85+2.36*i+.76*Math.sin(a*2);
         whale.pose(w,t*.92+i,Math.atan2(-(21-i*3)*Math.cos(a),-(10+3*i)*Math.sin(a)),
           .058*Math.cos(2*a),.087*Math.cos(a),0,.77,calm);
@@ -172,16 +172,18 @@
       const passTime=t%240;
       visitorBody.visible=!calm && passTime<60;
       if(visitorBody.visible){
-        visitorBody.position.x=35+1.3*Math.sin(passTime*.19)+.24*Math.max(0,12-passTime)**2;
-        visitorBody.position.y=-8.3+1.52*Math.sin(passTime*.33);
         visitorBody.position.z=passTime*1.24-36;
+        // Round the east landing before turning towards the suite.
+        const u=BL.math.clamp((-visitorBody.position.z-7)/12,0,1);
+        visitorBody.position.x=35+1.3*Math.sin(passTime*.19)+21*u*u*(3-2*u)+.24*Math.max(0,12-passTime)**2;
+        visitorBody.position.y=-8.3+1.52*Math.sin(passTime*.33);
         arms.rotation.z=.119*Math.sin(passTime*1.7);
       }
       // At 2.15 m/s about a minute passes between the eye and the flukes.
       const p=leviathan.body.position,pass=phase>=0 && phase<141;
       leviathan.body.visible=pass;
       if(pass){
-        p.x=-6+(phase-70)*2.15;p.y=-16+1.36*Math.sin(t*.13);p.z=64.7;
+        p.x=-6+(phase-70)*2.15;p.y=-11.8+.82*Math.sin(t*.13);p.z=60;
         BL.pokerBlueWhale.pose(leviathan,t*.46,0,.014*Math.cos(.13*t),.035,0,.81,calm);
       }
       for(let i=0;i<shoal.length;i++){
@@ -197,8 +199,8 @@
           const dolphin=kind==="dolphin",shark=kind==="hammerhead",squid=kind==="squid";
           const w=shark?.047:dolphin?.082:.032,u=t*w+j*.42+.09*Math.sin(a+j)+(shark?1.3:squid?.7:0);
           const reach=shark?30-12*visitor:30,x=reach*Math.sin(u),z=3.3*Math.cos(u);
-          p.x=-6+x;p.z=(shark?56:squid?58:dolphin?52:51)+z+.29*j;
-          p.y=(dolphin?-6.7:shark?-18.3:squid?-29.5:-11.1)+1.46*Math.sin(2*a+j)+
+          p.x=-6+x;p.z=(shark?53:squid?52:dolphin?52:51)+z+.29*j;
+          p.y=(dolphin?-6.7:shark?-17.8:squid?-18.4:-11.1)+1.46*Math.sin(2*a+j)+
             1.25*Math.sin(3*u+j*1.7)+(pass?1.7:0);
           r.y=Math.atan2(3.3*Math.sin(u),reach*Math.cos(u));
           r.z=.092*Math.cos(a*2+j);

@@ -843,7 +843,7 @@ test("suite grants permit a doorway crossing, never a direct jump, another guest
   room.ctx={storage:{put:async(k,v)=>saved.push(structuredClone(v))}};
   const add=id=>{
     const messages=[],ws={send:t=>messages.push(JSON.parse(t))};
-    const p={ws,id,messages,x:-17.5,z:0,y:-7.8,zone:"emberden",body:"visitor"};
+    const p={ws,id,messages,x:-17.5,z:0,y:-7.8,zone:"emberden-aquarium",body:"visitor"};
     room.players.set(id,p);room.sockets.set(ws,p);return p;
   };
   const host=add(1),visitor=add(2);

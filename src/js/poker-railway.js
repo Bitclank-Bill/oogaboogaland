@@ -468,7 +468,9 @@
     pose(0,true);
     return {root:a.root,pose,grip:a.grip};
   };
-  const trackX=z=>17+.003*z*z;
+  // Both portals sit beyond the iceberg. Keep a full bore and
+  // carriage overhang inside the existing +/-140 m wrap.
+  const portalZ=109,trackX=z=>17+.003*z*z;
   // Draw an orthographic height field from the valley floor back to the
   // divide. Each column only exposes rock above the nearest visible slope.
   // This sunlit panorama travels with the carriage windows.
@@ -766,7 +768,9 @@
           // boundary vertices exactly, including across sector joins.
           const sweep=angle+u*noise(angle*.073)*7;
           const fold=5*noise(sweep*.26)+2.3*noise(sweep*.71+u*2)+1.07*noise(sweep*1.67-u);
-          const radius=115-47*u+fold+noise(angle*2.3+j*47)*.61;
+          // The valley opens towards both tunnel mouths.
+          const retreat=BL.math.clamp((Math.abs(Math.sin(angle*pi/180))-.18)*1.8,0,1);
+          const radius=115-47*u+fold+noise(angle*2.3+j*47)*.61+74*retreat*retreat*(3-2*retreat);
           const y=h+(j?noise(angle*1.54+j*31)*.89:0);
           const bearing=r+Math.sin(j*.39+angle*.256)*Math.sin(i*pi/n)*.021;
           const v=M.pushVert(g,radius*Math.sin(bearing),y,-radius*Math.cos(bearing));
@@ -795,7 +799,8 @@
     const lining=yield* tunnel();yield;
     for(const side of [-1,1]){
       const rock=BL.math.mulberry32(402+side);
-      const portal=add(root,null,trackX(49),4,49*side,Math.atan(.294*side)+(side>0?pi:0));
+      const mouth=side*portalZ;
+      const portal=add(root,null,trackX(mouth),4,mouth,Math.atan(.006*mouth)+(side>0?pi:0));
       add(portal,lining);
       add(portal,mesh(outcrop(rock,lite)));
       add(portal,tunnelTrack(side));
@@ -805,20 +810,28 @@
       // portal opening clear, including the outer swing of the coaches.
       for(const sideBank of [-1,1]){
         const village=[],bluff=M.geometry(),trees=M.geometry();
-        const span=lite?21:34,samples=lite?40:82;
+        const span=34,samples=lite?40:82;
         const ground=u=>1.57+Math.sin((u-3)*.24)*1.45+.51*Math.sin(u*.61);
         for(let i=0;i<=samples;i++){
           const u=span*i/samples,x=sideBank*(6+u),rise=ground(u)-Math.max(0,u-span+4)*1.1;
           const inset=rock()*.7+Math.sin(u*1.33)*.3;
-          for(let j=0;j<=7;j++){
-            const y=j===7?rise+.2:rise-(6-j)*1.52-(j===0?7:rock()*.77);
-            const z=j===7?-9:(6-j)*1.21-.36-inset+rock()*.44;
-            const a=M.pushVert(bluff,x,y,z);
+          // The front ledges, house foundations and the slope behind
+          // them are one section. Fan the upper ridges into the divide.
+          const rows=lite?15:23;
+          for(let j=0;j<=rows;j++){
+            const t=Math.max(0,(j-7)/(rows-7)),ridge=Math.sin(u*.37+t*3)+.46*Math.sin(u*1.19-t*7);
+            const shoulder=Math.sin(t*pi);
+            const y=j<7?rise-(6-j)*1.52-(j===0?14:rock()*.77):
+              rise+.2+18*t+shoulder*(3.25*ridge+rock()*2.61+1.2);
+            const z=j<7?(6-j)*1.21-.36-inset+rock()*.44:-9-53*t+shoulder*ridge*2.24;
+            const p=x+sideBank*t*(1.45*u-7.2);
+            const a=M.pushVert(bluff,p,y,z);
             if(i && j){
-              const v=12+Math.floor(rock()*16+j*1.6);
-              M.face(bluff,sideBank>0?[a-9,a-1,a]:[a,a-1,a-9],[v,v+9,v+20],{emissive:.74});
-              M.face(bluff,sideBank>0?[a-9,a,a-8]:[a-8,a,a-9],[v+4,v+13,v+23],{emissive:.74});
+              const b=a-rows-1,v=12+Math.floor(rock()*16+Math.min(9,j)*1.6+16*t+6*ridge);
+              M.face(bluff,sideBank>0?[b-1,a-1,a]:[a,a-1,b-1],[v,v+9,v+20],{emissive:.74});
+              M.face(bluff,sideBank>0?[b-1,a,b]:[b,a,b-1],[v+4,v+13,v+23],{emissive:.74});
             }
+            if(j>7 && t<.78 && rock()<(lite?.18:.28))fir(trees,p,y-.38,z,1.34+rock()*4.66,rock);
           }
         }
         village.push(bluff);
@@ -826,18 +839,29 @@
           const u=1.14+rock()*(span-4),z=rock()*5.48;
           fir(trees,sideBank*(6+u),ground(u)-1.36-z*1.26,z,.86+rock()**2*3.13,rock);
         }
-        let u=3.23;
-        while(u<span-3.1){
-          const x=sideBank*(6+u),y=ground(u)+1.23+rand()*.94,z=-3-rand()*2.61;
-          chalet(village,x,y,z,rand,lite);
+        // Set the doors at carriage scale. Widen the spacing
+        // and bury the deeper foundations in the same hillside.
+        const scale=2.12;
+        let u=3.23*scale;
+        while(u<span-2.1*scale){
+          const x=sideBank*(6+u),y=ground(u)+1.37+rand()*.43,z=-3.55-rand()*1.74;
+          const house=[];
+          chalet(house,0,0,0,rand,lite);
+          const home=M.merge(...house);
+          for(let k=0;k<home.verts.length;k+=3){
+            home.verts[k]=x+home.verts[k]*scale;
+            home.verts[k+1]=y+(scale-1)*1.52+home.verts[k+1]*scale;
+            home.verts[k+2]=z+home.verts[k+2]*scale;
+          }
+          village.push(home);
           for(let j=0;j<4;j++)fir(trees,x+rand()*3-1.5,y-1.57,z-2,2.3+rock()*4.27,rock);
-          u+=3.93+rand()*1.74;
+          u+=(3.93+rand()*1.74)*scale;
         }
         village.push(trees);
         add(portal,mesh(...village));yield;
       }
     }
-    for(let z=-50;z<50;z+=10){
+    for(let z=-portalZ-1;z<portalZ;z+=10){
       const p=[],x=trackX(z),u=trackX(z+10),sill=z===0?3.05:2.35;
       for(const s of [-1,1]){
         const a=x+s*2.28,b=u+s*2.28;
@@ -1098,16 +1122,17 @@
     return (distance,t,brake,extra,calm,impact=-1,age=-1,open=0)=>{
       door.position.z=3.1-2.47*open;
       // Arc length of the shallow parabolic track, through the cubic term.
-      const front=62-distance%280,spin=-front*(1+.000006*front*front)/.9;
+      const alongFront=62-distance%280,spin=-alongFront*(1+.000006*alongFront*alongFront)/.9;
+      const front=alongFront< -140?alongFront+280:alongFront;
       for(let i=0;i<train.length;i++){
         // During the cutaway the tail approaches as one coupled rake.
         const gap=i>=cars.length && impact>=0?Math.max(0,1-impact)*6:0;
         // Wrap each car inside the mountain. With all four extra cars
         // the tail is still in one bore as the engine enters the other.
         const n=train[i],along=front+i*(10-.21*brake)+gap;
-        const z=along>140?along-280:along< -140?along+280:along;
-        n.visible=Math.abs(z)<49+bore+6 && i<cars.length+extra;
-        if(i)reflections[i-1].visible=n.visible && Math.abs(z)>11 && Math.abs(z)<49;
+        const z=along>140?along-280:along;
+        n.visible=Math.abs(z)<portalZ+bore+6 && i<cars.length+extra;
+        if(i)reflections[i-1].visible=n.visible && Math.abs(z)>11 && Math.abs(z)<portalZ;
         if(!n.visible)continue;
         if(i){
           const wave=calm?0:Math.max(0,1-Math.abs(age-16-i*.49)*1.4);
@@ -1154,7 +1179,7 @@
         // Four exhaust strokes per revolution. Drift away from the stack
         // only after the jet expands, so the wind never detaches its base.
         const pulse=Math.cos(4*spin-45.6*u),swirl=t*2.9+7*u+i*.43;
-        n.visible=!calm && Math.abs(z)<49;
+        n.visible=!calm && Math.abs(z)<portalZ;
         if(n.visible){
           n.position.x=trackX(z)+u*(1.45+.72*Math.sin(swirl));n.position.z=z;n.position.y=8.87+u*(7.6-2.6*u+.41*pulse);
           n.scale.x=.77+u*3.31;n.scale.y=.93+u*(2.38+.49*pulse);n.rotation.y=-pi/2;n.rotation.z=u+i;

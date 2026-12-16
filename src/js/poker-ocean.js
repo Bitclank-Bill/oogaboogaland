@@ -98,8 +98,8 @@
     };
     return Object.assign(current,{stats,block,replay,sampleAt});
   };
-  const buildSteps=function* (add,root,lite,slice,current){
-    const models=yield* BL.pokerOceanModels.buildSteps(add,lite,slice);
+  const buildSteps=function* (add,root,lite,slice,current,outlets){
+    const models=yield* BL.pokerOceanModels.buildSteps(add,lite,slice,outlets);
     const life=yield* BL.pokerOceanLife.buildSteps(add,root,lite,slice);
     const group=school(lite),schools=[];
     for(let j=0;j<25;j++)schools.push(add(group));
@@ -119,10 +119,14 @@
           pools.push(n);
         }
       }
+      const water=add(light,-6,models.basin.level+.018,1);
+      water.rotation.x=-pi/2;water.scale.y=22;
+      pools.push(water);
       for(let i=0;i<4;i++){
-        const a=i*pi*.5,d=i%2?42:49;
+        // Keep the moving light sheets beyond the glass, including the landings.
+        const a=i*pi*.5,d=i%2?42:i===2?57:49,z=i%2?16:6;
         for(const s of [-1,1]){
-          const n=add(rays,-6+Math.sin(a)*d+Math.cos(a)*s*16,-14,6+Math.cos(a)*d-Math.sin(a)*s*16,a);
+          const n=add(rays,-6+Math.sin(a)*d+Math.cos(a)*s*16,-14,z+Math.cos(a)*d-Math.sin(a)*s*16,a);
           n.scale.x=32;n.scale.y=36;
           curtains.push(n);
         }
