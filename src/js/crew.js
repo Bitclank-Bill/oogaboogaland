@@ -3058,6 +3058,7 @@
     // neither can spend or reset the other's.
     const separateBodies = ctx.separateBodies === true && !ctx.playerName;
     const npcWorld = separateBodies ? { weapons: new Map(), health: new Map() } : world;
+    const navCosts = new Float32Array(NAV_SIZE), navParents = new Int16Array(NAV_SIZE), navHeights = new Float32Array(NAV_SIZE), navClosed = new Uint8Array(NAV_SIZE);
     const buildCave = (contributor, i, body = false) => {
       const maps = body ? world : npcWorld;
       const cave = !body && ctx.characterModel ? ctx.characterModel(contributor.name) : models.caveman(contributors.traitsFor(contributor.name));
@@ -3205,7 +3206,7 @@
           navigation: {
             mode: 0, x: 0, z: 0, count: 0, index: 0, searches: 0, expansions: 0,
             jumpCandidate: 0, jumps: 0, jumpX: 0, jumpZ: 0, clearance: 0, double: false, boosted: false, moving: false,
-            costs: new Float32Array(NAV_SIZE), parents: new Int16Array(NAV_SIZE), heights: new Float32Array(NAV_SIZE), closed: new Uint8Array(NAV_SIZE), path: new Int16Array(NAV_SIZE)
+            costs: navCosts, parents: navParents, heights: navHeights, closed: navClosed, path: new Int16Array(NAV_SIZE)
           }
         },
         hop: 0,

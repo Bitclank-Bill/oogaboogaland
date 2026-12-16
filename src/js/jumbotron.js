@@ -889,6 +889,14 @@
         node.geometry = null;
       }
     };
+    if (BL.jumbotronRecentUrl && data === BL.jumbotronData && (!data.recent || !data.recent.length) && typeof fetch === "function") {
+      const url = BL.jumbotronRecentUrl;
+      (BL._jumbotronRecentPromise ||= fetch(url, { credentials: "same-origin", headers: { accept: "application/json" } })
+        .then((r) => r.ok ? r.json() : null)
+        .then((rows) => { if (Array.isArray(rows) && BL.jumbotronData) BL.jumbotronData.recent = rows; return rows; })
+        .catch(() => null))
+        .then((rows) => { if (Array.isArray(rows) && rows.length && node.geometry && data === BL.jumbotronData) api.refreshData(data); });
+    }
     return api;
   };
 

@@ -330,5 +330,24 @@
   // `digest`, the SHA-256 of its JSON, is what the Worker publishes it under (character-live.js compares it).
   const entry = (data, digest) => ({ ...data.character, dress: Object.freeze(Object.fromEntries(data.hooks.map((h) => [h, true]))), baked: data, ...(digest ? { digest } : null) });
 
-  BL.characterBaked = Object.freeze({ STANDARD, BODY, LIMITS, HOOKS, validate, bake, restore, entry, reproducible });
+  // Hosted pages stage baked revisions under /art/ so main.js stays lean: keep the coded rig ready for frame 1,
+  // record the digest so character-live skips duplicate fetches, and apply the baked revision as soon as it arrives.
+  const publishDeferred = (handle, url, digest) => {
+    const c = BL.characters && BL.characters.get(handle);
+    if (!c || typeof fetch !== "function") return;
+    c.digest = digest;
+    fetch(url, { credentials: "same-origin", headers: { accept: "application/json" } })
+      .then((r) => r.ok ? r.json() : null)
+      .then((data) => {
+        if (!data || validate(data)) return;
+        const live = BL.characters.get(handle);
+        if (!live || live.digest !== digest) return;
+        BL.characters.publish(entry(data, digest));
+        if (BL.models && BL.models.forgetBaked) BL.models.forgetBaked(live.handle);
+        if (BL.characterLive && BL.characterLive.notify) BL.characterLive.notify(live.handle);
+      })
+      .catch(() => {});
+  };
+
+  BL.characterBaked = Object.freeze({ STANDARD, BODY, LIMITS, HOOKS, validate, bake, restore, entry, reproducible, publishDeferred });
 })();

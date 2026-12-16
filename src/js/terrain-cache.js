@@ -10,7 +10,7 @@
   // `credit` is what the boot-quality probe adds for a restored island: the build CPU the Worker measured when it
   // stored the snapshot, less the restore's own, so a cached boot is judged on the same work as a direct one.
   const stats = { attempts: 0, hits: 0, misses: 0, workers: 0, stored: 0, failures: 0, cacheFailures: 0, lastSource: "", credit: 0 };
-  let pending = null;
+  let pending = null, delivered = null;
   const aborted = signal => { if (signal?.aborted) throw signal.reason || new DOMException("Terrain cancelled", "AbortError"); };
   const normalizeNook = (nook) => {
     if (!nook) return null;
@@ -105,6 +105,7 @@
       const message = event.data;
       if (message?.key !== key) return;
       if (message.type !== "stored") { finish(new Error("Terrain worker failed")); return; }
+      if (message.snapshot && Number.isFinite(message.cpu)) delivered = { key, build: descriptor.build, cpu: message.cpu, snapshot: message.snapshot };
       finish(null, true);
     };
     worker.onerror = event => { event.preventDefault(); finish(new Error("Terrain worker unavailable")); };
@@ -126,7 +127,11 @@
       }
       const key = `${descriptor.build}:${JSON.stringify(options)}`;
       let cached;
-      try { cached = await read(key); } catch { stats.cacheFailures++; stats.lastSource = "unavailable"; return false; }
+      if (delivered && delivered.key === key && delivered.build === descriptor.build) {
+        cached = delivered; delivered = null;
+      } else {
+        try { cached = await read(key); } catch { stats.cacheFailures++; stats.lastSource = "unavailable"; return false; }
+      }
       aborted(signal);
       if (cached?.build === descriptor.build && Number.isFinite(cached.cpu) && cached.cpu > 0 && cached.cpu < 60000) {
         const cpu = BL.buildTasks.cpu;

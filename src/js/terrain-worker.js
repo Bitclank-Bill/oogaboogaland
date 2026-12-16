@@ -21,7 +21,7 @@
       do { result = window.BL.models.withScope("terrain-worker", () => steps.next()); } while (!result.done);
       const cpu = performance.now() - start;
       await window.BL.terrainCache.write(key, build, cpu, result.value);
-      self.postMessage({ type: "stored", key, cpu });
+      self.postMessage({ type: "stored", key, cpu, snapshot: result.value });
     } catch {
       self.postMessage({ type: "error", key });
     } finally {

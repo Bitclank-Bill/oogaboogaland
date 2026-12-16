@@ -1151,12 +1151,14 @@
   // the hall waits for it only HANGAR_GRACE, and an Ooga that walked in has already waited with the island running on.
   const HANGAR_GRACE = 1500;
   const prepare = (place, ctx) => {
+    const kiosk = BL.deferred.load("kiosk");
     const loading = FM.hangarEntry() && !ctx.world.factoryCrossing ? BL.deferred.load("hangar-scene") : null;
-    return loading && new Promise((resolve) => {
+    const hangar = loading && new Promise((resolve) => {
       const done = () => { clearTimeout(timer); resolve(null); };
       const timer = setTimeout(done, HANGAR_GRACE);
       loading.then(done, done);
     });
+    return kiosk && hangar ? Promise.all([kiosk, hangar]).then(() => null) : kiosk || hangar;
   };
   // On in through the gate's shield from the island: as far across and as far past it as the Ooga stood at the island's,
   // from that same eye, facing in, and the walk on.
