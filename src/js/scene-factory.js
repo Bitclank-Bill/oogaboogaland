@@ -2091,6 +2091,17 @@
     // Sent from the island's dialog to tip: on to the kiosk's glass at the first frame, once the pilot has placed the view.
     scene.toKiosk = ctx.place === "kiosk" && scene.corner;
 
+    // The first updates swap Tess's detail tiers and open the hangar view. These
+    // meshes are absent from the ordinary visible-tree upload until then.
+    if (renderer.kind === "webgl2") {
+      const pending = new Set();
+      greeter.liveGeometry(pending);
+      if (scene.hangar?.window) for (const batch of scene.hangar.window.root.children) pending.add(batch.geometry);
+      for (const geometry of pending) {
+        yield* BL.buildTasks.pause(slice);
+        yield* renderer.prepareGeometrySteps(geometry, slice, false);
+      }
+    }
     factoryScene.root = root;
     factoryScene.camera = camera;
     factoryScene.input = input;

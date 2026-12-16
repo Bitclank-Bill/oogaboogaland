@@ -399,6 +399,12 @@
     parts.push(glass);
     return BL.pokerMarble.staticMesh(M.merge(...parts));
   };
+  const build=(root,lite,prepare)=>{
+    const steps=buildSteps(root,lite,prepare,null);
+    let step;
+    do { step=steps.next(); } while(!step.done);
+    return step.value;
+  };
   const buildSteps=function* (root,lite,prepare,slice){
     const PM=BL.pokerModels,kit=PM.geometry(),solids=[],parts=[],seats=[],dealers=[];
     const add=(parent,geometry,x=0,y=0,z=0,yaw=0)=>{
@@ -1065,5 +1071,5 @@
     const showStaff=on=>{operator.root.visible=on;for(const porter of porters)porter.root.visible=on;};
     return {car,rugHeight:rug.position.y,liftPose,plantFeet,guardDoor,callButton,porters,guards,showStaff,disposeStaff};
   };
-  BL.highRollers={buildSteps,lift,near,places,RUGS,tableTop,furnitureTop};
+  BL.highRollers={build,buildSteps,lift,near,places,RUGS,tableTop,furnitureTop};
 })();

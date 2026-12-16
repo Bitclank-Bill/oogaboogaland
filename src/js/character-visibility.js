@@ -235,7 +235,7 @@
       if (!list) { list = []; records.set(node, list); }
       const index = instance + 1;
       let entry = list[index];
-      if (!entry) { entry = { node, inverse: mat4.create(), camera: mat4.create(), world: mat4.create(), bounds: null, geometry: null, instanceData: null, instanceVersion: -1, frame: -1, viewVersion: -1, minX: -Infinity, minY: -Infinity, maxX: Infinity, maxY: Infinity, minDepth: 0, inFrustum: false, orientation: 1, radius: 0, x: 0, y: 0, z: 0, inverseDirty: true, projectionDirty: true, localMinY: -Infinity }; list[index] = entry; }
+      if (!entry) { entry = { node, inverse: null, camera: null, world: mat4.create(), bounds: null, geometry: null, instanceData: null, instanceVersion: -1, frame: -1, viewVersion: -1, minX: -Infinity, minY: -Infinity, maxX: Infinity, maxY: Infinity, minDepth: 0, inFrustum: false, orientation: 1, radius: 0, x: 0, y: 0, z: 0, inverseDirty: true, projectionDirty: true, localMinY: -Infinity }; list[index] = entry; }
       const geometry = node.geometry, w = entry.world;
       const cloudOffset = node.matrixCloud && renderOpts ? Math.min(0, (renderOpts.cutawayCloudY || 0) - world[offset + 13]) * (renderOpts.cutawayCloudMix || 0) : 0;
       let changed = entry.geometry !== geometry || entry.cloudOffset !== cloudOffset;
@@ -288,6 +288,9 @@
     const projectEntry = (entry) => {
       if (!entry.projectionDirty) return;
       entry.projectionDirty = false;
+      // Only a projected candidate needs camera storage. Only a ray that
+      // reaches its bounds below needs the inverse. Both survive future frames.
+      if (!entry.camera) entry.camera = mat4.create();
       mat4.multiply(entry.camera, view, entry.world);
       const m = entry.camera, bounds = entry.bounds;
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, minDepth = Infinity;
@@ -327,9 +330,9 @@
       }
       for (const child of node.children) visit(child);
     };
-    const prepare = () => {
-      if (prepared) return;
-      prepared = true; active.length = 0;
+    const prepare = owner => {
+      if (prepared) return true;
+      active.length = 0;
       const size = renderer.size, tangent = Math.tan(camera.fov / 2);
       const mix = camera.orthoHeight > 0 ? Math.max(0, Math.min(1, camera.orthoMix || 0)) : 0;
       const offset = mat4.projectionDepth(0, camera.fov, mix, camera.orthoHeight || 0);
@@ -343,7 +346,14 @@
         sideX = Math.hypot(1, perspective * tanX); sideY = Math.hypot(1, perspective * tanY);
         view.set(nextView); viewVersion++;
       }
+      // A line from outside the view needs no blocker list. Use the very
+      // same conservative part bounds as the full visit, then restore its order.
+      visit(owner);
+      if (!active.length) return false;
+      active.length = 0;
       visit(root);
+      prepared = true;
+      return true;
     };
     const rayBox = (box, x, y, z, dx, dy, dz, limit, at = 0, min = box.min, max = box.max) => {
       let low = near, high = limit;
@@ -372,7 +382,11 @@
       for (let candidate = 0; candidate < candidateCount; candidate++) {
         const entry = candidates[candidate];
         if (sx < entry.minX || sx > entry.maxX || sy < entry.minY || sy > entry.maxY || entry.minDepth >= hitDepth) continue;
-        if (entry.inverseDirty) { mat4.invert(entry.inverse, entry.world); entry.inverseDirty = false; }
+        if (entry.inverseDirty) {
+          if (!entry.inverse) entry.inverse = mat4.create();
+          mat4.invert(entry.inverse, entry.world);
+          entry.inverseDirty = false;
+        }
         const m = entry.inverse;
         const x = m[0] * ray.ox + m[4] * ray.oy + m[8] * ray.oz + m[12], y = m[1] * ray.ox + m[5] * ray.oy + m[9] * ray.oz + m[13], z = m[2] * ray.ox + m[6] * ray.oy + m[10] * ray.oz + m[14];
         const ux = m[0] * dx + m[4] * dy + m[8] * dz, uy = m[1] * dx + m[5] * dy + m[9] * dz, uz = m[2] * dx + m[6] * dy + m[10] * dz;
@@ -538,6 +552,7 @@
       if (!node.visible || node.cameraHidden) return;
       const entry = records.get(node)?.[0];
       if (entry && entry.frame === frame) {
+        projectEntry(entry);
         const v = entry.geometry.verts, m = entry.camera;
         for (let i = 0; i < v.length; i += 3) {
           const x = v[i], y = v[i + 1], z = v[i + 2];
@@ -581,7 +596,7 @@
       if (result.frame === frame) return result;
       result.frame = frame; result.visible = false;
       if (!present(cave.root) || occluded && occluded(cave)) return result;
-      prepare();
+      if (!prepare(cave.root)) return result;
       selectCandidates(cave.root);
       // A head in view gives both the anchor and a witness. Try it before scanning the body behind a wall.
       const head = cave.visualHead || cave.parts?.head, shown = present(head);

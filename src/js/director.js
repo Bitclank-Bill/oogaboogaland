@@ -1289,7 +1289,12 @@
       const beforeUpload = window.BL.buildTasks.cpu;
       try {
         holdInput(true);
-        await window.BL.buildTasks.run(renderer.prepareSteps(first.root, activeMeshRigs, { until: performance.now() + window.BL.buildTasks.SLICE_MS / 2 }, first.renderOpts?.crowdBatches), first.id, bootBuildController.signal);
+        const uploads = (function* () {
+          // The lab creates its live crew synchronously. Give uploads a fresh budget.
+          if (first.id === "lab") yield;
+          yield* renderer.prepareSteps(first.root, activeMeshRigs, { until: performance.now() + window.BL.buildTasks.SLICE_MS / 2 }, first.renderOpts?.crowdBatches);
+        })();
+        await window.BL.buildTasks.run(uploads, first.id, bootBuildController.signal);
         holdInput(false);
       } catch (error) {
         if (destroyed) { models.release(first.id, []); return; }
@@ -1304,6 +1309,12 @@
     bootCPU = window.BL.buildTasks.cpu - constructionCPU - uploadCPU + (window.BL.terrainCache?.stats.credit || 0);
     tierFromBoot(bootCPU);
     raf = window.requestAnimationFrame(frame);
+    // Size the arriving room's radar before the first draw. Showing it forces
+    // layout of the whole HUD, which would otherwise block the first frame.
+    if (first.id === "arcade" || first.id === "poker" || first.id === "factory" || first.id === "dsb") {
+      try { minimap.update(performance.now()); }
+      catch (error) { reportError(error); }
+    }
     if (terrainController && window.BL.terrainCache?.stats.lastSource === "miss") fillTerrain();
   };
   // After a cache miss the island was built here as usual; at idle, never during a transition, the Worker builds the
