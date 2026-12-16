@@ -49393,6 +49393,45 @@ const pokerEveningChecks = (BL) => {
   // Eleven hall lights plus two at the bar, one per cashier and one at the fountain.
   record("poker light: Banana Club keeps 16 lights, and 26 with its colonnade and the lounges' lamps on the top tier", P.HALL_SLOTS === P.TABLES.length + 3 && P.HALL_SLOTS + P.CLUB_LIGHTS.length / 8 === 16 && 16 + (P.COLONNADE.length + P.LOUNGE_LIGHTS.length) / 8 === 26 &&
     BL.glRenderer.POINT_LIGHT_CAPACITY >= 26, JSON.stringify({ count: P.HALL_SLOTS + P.CLUB_LIGHTS.length / 8, colonnade: P.COLONNADE.length / 8, lounges: P.LOUNGE_LIGHTS.length / 8 }));
+  {
+    const source = readFileSync(join(root, "src/js/poker-basement.js"), "utf8");
+    const from = source.indexOf("  const fleck="), to = source.indexOf("  const buildSteps=", from);
+    const env = { BL, M: BL.models, S: BL.scene, tau: 2 * Math.PI, west: -35.8, east: 23.8, rear: -34, front: 46, cx: -6 };
+    const airCurrent = runInNewContext(source.slice(from, to) + "\nairCurrent", env);
+    const gallery = BL.scene.createNode(), lights = new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8);
+    const heat = airCurrent(gallery, false, true), cold = airCurrent(gallery, true, true), floor = -14.4;
+    const camera = { position: { x: -6, y: floor + 3, z: 11 }, target: { x: -6, y: floor + 3, z: 25 } };
+    cold(camera, 0, lights, heat(camera, 0, lights, 0, floor), floor);
+    const [embers, ice] = gallery.children;
+    const distinct = node => {
+      const positions = new Set();
+      for (let i = 0; i < node.drawInstanceCount; i++) {
+        positions.add(Array.from(node.instanceData.subarray(i * 20 + 12, i * 20 + 15)).join(","));
+      }
+      return positions.size > 1 && positions.size === node.drawInstanceCount && node.drawInstanceCount <= 122 &&
+        !node.geometry.imageSurface && node.geometry.faces.length > 0 && !node.geometry.castShadow;
+    };
+    record("Ember Den: Canvas uses independent emissive faces for simultaneous embers and ice",
+      distinct(embers) && distinct(ice) && embers.geometry.faces[0].color[0] > ice.geometry.faces[0].color[0]);
+    const scene = readFileSync(join(root, "src/js/scene-poker.js"), "utf8");
+    const select = scene.indexOf("    renderOpts.lights=salon===2"), end = scene.indexOf("    renderOpts.characterProjection=", select);
+    const hallLights = new Float32Array(lights.length), galleryLights = new Float32Array(lights.length), renderOpts = {};
+    const bar = P.HALL_SLOTS * 8;
+    hallLights.set(P.CLUB_LIGHTS, bar);
+    const setup = { BL, hallLights, galleryLights, renderOpts, salon: -1, elapsed: 0, calm: true,
+      camera: { position: { x: -6, y: floor + 3, z: 27 }, target: { x: -6, y: floor + 3, z: 38 } },
+      avatar: { root: { position: { x: -6, y: floor, z: 27 } }, baseY: 0 },
+      inLowerCore: true, inGalleries: () => true,
+      basement: { ocean: { dim: 1 }, air: (eye, time, calm, bank, offset) => heat(eye, time, bank, offset, floor) } };
+    const lightFrame = runInNewContext(`() => { ${scene.slice(select, end)} }`, setup);
+    lightFrame();
+    const galleryBank = renderOpts.lights === galleryLights && renderOpts.lightCount === P.HALL_SLOTS + 1 &&
+      galleryLights[bar - 5] === 4.5 && galleryLights[bar + 3] === 4.5;
+    setup.inLowerCore = false;
+    lightFrame();
+    record("Ember Den: returning from galleries with two extra lights leaves the fixed bar lamp intact",
+      galleryBank && renderOpts.lights === hallLights && P.CLUB_LIGHTS.every((v, i) => hallLights[bar + i] === v));
+  }
   // Rule: the floor's field is the diamond checker the owner chose, with real weight in the dark: its corner diamonds
   // cover between a third and a half of each field tile, on the full set as decals over the tiles and on Canvas 2D cut
   // into the tile's own top side by side (its dark and light pieces sum to the tile, none laid over another).

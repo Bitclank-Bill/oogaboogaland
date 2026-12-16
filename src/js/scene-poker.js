@@ -7,6 +7,7 @@
   const VIEW_NAMES = { entrance: "Overview" };
   let tableView = false, entranceView = false, blackjack = null;
   const hallLights = new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8);
+  const galleryLights = new Float32Array(hallLights.length);
   const renderOpts = { clear: [0.1, 0.12, 0.09], sky: [0.62, 0.57, 0.45], ground: [0.31, 0.36, 0.27],
     direct: [0.88, 0.77, 0.58], directStrength: 0.38, ambientFloor: 0.48, sun: { x: 0.2, y: 1, z: 0.3 },
     shadowCenter: { x: 0, y: 1.5, z: 0 }, shadowExtent: 35, stableShadowCasters: true, tightStaticBounds: true, crowdBatches: true, bloomStrength: 0.24,
@@ -5639,11 +5640,13 @@
     const lampFeet=avatar.root.position.y-avatar.baseY;
     if(inLowerCore && (lampFeet< -5.3 || inGalleries(avatar.root.position.x,lampFeet,avatar.root.position.z))){
       const lamps=BL.pokerBasement.lighting(lampFeet);
-      lights.set(lamps);
-      renderOpts.lightCount=basement.air(camera,elapsed,calm,lights,lamps.length)/8;
+      // The gallery currents can use the hall's fixed lamp slots. Keep the two banks separate.
+      galleryLights.set(lamps);
+      renderOpts.lights=galleryLights;
+      renderOpts.lightCount=basement.air(camera,elapsed,calm,galleryLights,lamps.length)/8;
       const dim=basement.ocean.dim;
       for(let i=0;i<lamps.length;i+=8){
-        lights[i+4]*=dim;lights[i+5]*=dim;lights[i+6]*=dim;
+        galleryLights[i+4]*=dim;galleryLights[i+5]*=dim;galleryLights[i+6]*=dim;
       }
       renderOpts.ambientFloor=Math.max(renderOpts.ambientFloor,.35);
     }
@@ -5681,6 +5684,7 @@
       renderOpts.ambientFloor+=(ambient-renderOpts.ambientFloor)*fillK;renderOpts.directStrength+=(.07-renderOpts.directStrength)*fillK;
     }
     if (chapelLit) {
+      if(renderOpts.lights===galleryLights)renderOpts.lights=lights;
       hearthLight(lights,0,hearthPulse,1);
       lights.set(salons.windowLights,8);
       const off=8+salons.windowLights.length,r=BL.pokerSalons.ROOMS[0];

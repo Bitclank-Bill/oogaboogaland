@@ -214,7 +214,18 @@
   };
   // The Hangar's wrapping field, with two currents straddling the atrium.
   // Each spark carries its own soft halo in the same draw as its hot core.
-  const fleck=ice=>{
+  const fleck=(ice,lite)=>{
+    if(lite){
+      // Canvas sorts the faces of each instance, but paints picture transforms later.
+      const g=M.geometry(),ink=BL.math.hexToRgb(ice?"#9be8ff":"#ffc457");
+      for(let j=0;j<(ice?3:1);j++){
+        const a=j*tau/3,c=Math.cos(a),s=Math.sin(a);
+        const point=(x,y)=>M.pushVert(g,x*c-y*s,x*s+y*c,0);
+        M.face(g,[point(-.12,-.10),point(.12,-.10),point(0,ice?.34:.26)],ink,{emissive:1});
+      }
+      g.castShadow=false;
+      return g;
+    }
     const map=document.createElement("canvas"),c=map.getContext("2d");
     map.width=map.height=128;
     c.translate(64,64);
@@ -246,7 +257,7 @@
     const rand=BL.math.mulberry32(ice?911:2121),count=lite?120:740,span=38;
     const seed=new Float32Array(count*5),data=new Float32Array((count+2)*20);
     for(let i=0;i<seed.length;i++)seed[i]=rand();
-    const node=S.createNode({geometry:fleck(ice),instanceData:data,instanceCount:count+2,
+    const node=S.createNode({geometry:fleck(ice,lite),instanceData:data,instanceCount:count+2,
       drawInstanceCount:0,instanceVersion:0,fixedInstanceCapacity:true,sightHidden:true});
     S.addChild(root,node);
     const wrap=(x,c)=>x-span*Math.floor((x-c)/span+.5);
