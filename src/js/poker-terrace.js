@@ -109,24 +109,31 @@
   const goblet = (x,y,z,n) => turned(x,y,z,[[0,0],[.08,0],[.07,.018],[.016,.028],[.016,.14],[.075,.20],[.089,.29],[.079,.29],[.06,.225]],"#bbe2dc",n,.38);
   // The poker tables' gold edge, dark inset and raised ivory letters. The longer lift names fit the same opening.
   const entranceBoards=M.scopedMap();
+  const signBacking=g=>{for(const face of g.faces)face.layer=0;return g;};
+  const signRelief=(board,geometry,yaw=0)=>S.addChild(board,S.createNode({
+    geometry, rotation:{x:0,y:yaw,z:0}, canvasDecal:true, layerAnchor:board
+  }));
   const entranceSign=(words,back)=>{
     const key=back?words+"/"+back:words;
-    let geometry=entranceBoards.get(key);
-    if(!geometry){
+    let sign=entranceBoards.get(key);
+    if(!sign){
       const width=Math.min(4.36,Math.max(3.6,BL.poolModels.carveCells(words)*.092+.34));
       const face=value=>{
         const cell=Math.min(.092,(width-.34)/BL.poolModels.carveCells(value));
         const ins=BL.poolModels.carve(value,{joined:true,cell,color:"#ffdfa0",emissive:.88});
-        return M.moved(ins.geometry,cell-ins.width/2,2*cell,.02);
+        const g=M.moved(ins.geometry,cell-ins.width/2,2*cell,.02);
+        g.castShadow=false;g.fogPierce=1;
+        return K.staticMesh(g);
       };
-      const parts=[box(0,0,0,width,.64,.25,"#ce9b50"),box(0,0,0,width-.08,.56,.27,"#1b3030"),face(words)];
-      if(back)parts.push(M.turnedY(face(back),Math.PI));
-      const board=M.merge(...parts);
+      const board=signBacking(M.merge(box(0,0,0,width,.64,.25,"#ce9b50"),box(0,0,0,width-.08,.56,.27,"#1b3030")));
       board.castShadow=false;board.fogPierce=1;
-      geometry=K.staticMesh(board);
-      entranceBoards.set(key,geometry);
+      sign={board:K.staticMesh(board),front:face(words),back:back?face(back):null};
+      entranceBoards.set(key,sign);
     }
-    return S.createNode({geometry});
+    const board=S.createNode({geometry:sign.board,canvasSign:true});
+    signRelief(board,sign.front);
+    if(sign.back)signRelief(board,sign.back,Math.PI);
+    return board;
   };
   const lamp = (x,y,z,h) => M.merge(turned(x,y,z,[[0,0],[.19,0],[.16,.05],[.042,.1],[.034,h*.69],[.2,h*.72]],brass),
     turned(x,y,z,[[.23,h*.72],[.21,h*.86],[.13,h],[0,h]],opal,10,.92));
@@ -1401,5 +1408,5 @@
     for(const y of [-.43,-.13,.23,.60]){const r=y>.2?.165:.134;const band=turned(0,0,0,[[r,y],[r+.007,y+.016],[r,y+.044]],dark,16);S.addChild(pitch,S.createNode({geometry:M.turnedX(band,Math.PI/2)}));}
     const target=add(pitch,M.turnedX(tube,Math.PI/2));return {root,yaw,pitch,target,station};
   };
-  BL.pokerTerrace=Object.freeze({westBar,station,booths,inner,halfSpan,outer,contains,clear,promenadeClear,serviceX,cocktail,makeCocktail,bartender,minuetStock,minuetService,fillGlass,counterZ,bar,mount,terraceLamp,entranceSign,build});
+  BL.pokerTerrace=Object.freeze({westBar,station,booths,inner,halfSpan,outer,contains,clear,promenadeClear,serviceX,cocktail,makeCocktail,bartender,minuetStock,minuetService,fillGlass,counterZ,bar,mount,terraceLamp,entranceSign,signBacking,signRelief,build});
 })();

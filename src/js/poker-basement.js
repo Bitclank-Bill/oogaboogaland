@@ -551,7 +551,7 @@
       for(const x of [west+3.4,east-3.4]){
         const liftSign=BL.pokerTerrace.entranceSign("LIFTS");
         liftSign.position.x=x;liftSign.position.y=y+3.7;liftSign.position.z=rear+.30;
-        S.addChild(liftSign,S.createNode({geometry:arrows}));S.addChild(root,liftSign);
+        BL.pokerTerrace.signRelief(liftSign,arrows);S.addChild(root,liftSign);
         for(const side of [-1,1]){
           const u=x+side*3.09;
           box(u-.08,u+.08,y+4.18,lid,rear+.18,rear+.29,gold);

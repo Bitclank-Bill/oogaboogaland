@@ -51,22 +51,24 @@
   };
   const wayfinder = lite => {
     // Hung from the rib crossing the entrance aisle. Both arrows point west in room space.
-    const x = 7.35, y = 4.3, z = 18, parts = [];
-    for (const dx of [-2.55, 2.55]) parts.push(M.beam(dx, .86, 0, dx, BL.pokerVault.surfaceAt(x + dx, lite) - y, 0, .035, "#aa864c"));
-    parts.push(M.box({ w: 6.3, h: 1.72, d: .15, color: "#bc975a" }));
+    const x = 7.35, y = 4.3, z = 18, T = BL.pokerTerrace;
+    const inset = M.box({ w: 6.18, h: 1.60, d: .035, color: "#143c38", offset: { x: 0, y: 0, z: .084 } });
+    const board = S.createNode({ geometry: T.signBacking(M.merge(
+      M.box({ w: 6.3, h: 1.72, d: .15, color: "#bc975a" }), inset, M.turnedY(inset, Math.PI))), position: { x, y, z }, canvasSign: true });
+    const hooks = [-2.55, 2.55].map(dx => M.beam(dx, .86, 0, dx, BL.pokerVault.surfaceAt(x + dx, lite) - y, 0, .035, "#aa864c"));
+    S.addChild(board, S.createNode({ geometry: M.merge(...hooks) }));
     for (const side of [1, -1]) {
       const arrow = -side, ax = arrow * 2.50;
-      const face = [M.box({ w: 6.18, h: 1.60, d: .035, color: "#143c38", offset: { x: 0, y: 0, z: .084 } }),
-        wave(-arrow * 2.53, 0, .13, .63),
+      const face = [wave(-arrow * 2.53, 0, .13, .63),
         M.beam(ax - .35, 0, .14, ax + .35, 0, .14, .085, "#f4d591", .52)];
       for (const dy of [-.24, .24]) face.push(M.beam(ax + arrow * .35, 0, .14, ax, dy, .14, .085, "#f4d591", .52));
       for (const [word, cell, top] of [["WATERFRONT", .077, .55], ["BLACKJACK", .108, .01]]) {
         const letters = BL.poolModels.carve(word, { cell, joined: true, color: "#fff1c9", emissive: .65 });
         face.push(M.moved(letters.geometry, -letters.width / 2 + cell, top, .01));
       }
-      parts.push(M.turnedY(M.merge(...face), side === 1 ? 0 : Math.PI));
+      T.signRelief(board, M.merge(...face), side === 1 ? 0 : Math.PI);
     }
-    return S.createNode({ geometry: M.merge(...parts), position: { x, y, z } });
+    return board;
   };
   // The dealer's float: a recess cut into the felt, `rows` rounded rows a colour, the chips lying in it on their edges, each
   // row as long as the bank holds of it, the lowest colour at the right. `x`, `z` its middle.

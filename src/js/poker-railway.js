@@ -290,7 +290,7 @@
   };
   // Station 21 uses the Den's carved alphabet. Keep the narrow second line clear of the gold lip.
   const stationBlank=(w,h)=>[box(0,0,0,w,h,.072,"#ce9b50",.36),
-    box(0,0,0,w-.09*h,.91*h,.084,"#1b3030",.1)];
+    box(0,0,0,w-.09*h,.91*h,.084,"#1b3030",.1)].map(BL.pokerTerrace.signBacking);
   const signCell=(words,w,h)=>Math.min(h/5,(w*.92)/BL.poolModels.carveCells(words));
   const carving=(words,cell,color)=>{
     const ins=BL.poolModels.carve(words,{joined:true,cell,color,emissive:.88});
@@ -300,8 +300,8 @@
     return M.moved(ins.geometry,cell-ins.width/2,2*cell,.045);
   };
   const stationSign=(root,x,y,z,yaw,w,h,title,line)=>{
-    const parts=stationBlank(w,h);
-    parts.push(M.moved(carving(title,signCell(title,w,h*(line?.4:.62)),"#ffdfa0"),0,line?h*.161:0,0));
+    const board=add(root,mesh(...stationBlank(w,h)),x,y,z,yaw);board.canvasSign=true;
+    const parts=[M.moved(carving(title,signCell(title,w,h*(line?.4:.62)),"#ffdfa0"),0,line?h*.161:0,0)];
     if(line){
       const cell=signCell(line,w*.90,h*.225),ink="#efbd72",dot=line.indexOf("•");
       parts.push(M.moved(carving(line,cell,ink),0,-h*.226,0));
@@ -310,15 +310,17 @@
         parts.push(box(column*cell,-h*.226,.059,cell,cell,.028,ink,.88));
       }
     }
-    add(root,mesh(...parts),x,y,z,yaw);
+    BL.pokerTerrace.signRelief(board,mesh(...parts));
   };
   // Only the departure sign turns over. Reuse its two rows of letters for the countdown and block number.
   const departureBoard=(root,x,y,z,w,h)=>{
-    const face=add(root,mesh(...stationBlank(w,h)),x,y,z);
+    const face=add(root,mesh(...stationBlank(w,h)),x,y,z);face.canvasSign=true;
     const row=(count,y,height,color)=>{
       const letters=Object.create(null);
       const glyph=ch=>letters[ch] || (letters[ch]=mesh(carving(ch,1,color)));
-      const slots=Array.from({length:count},()=>add(face,null,0,y));
+      const slots=Array.from({length:count},()=>{
+        const n=add(face,null,0,y);n.canvasDecal=true;n.layerAnchor=face;return n;
+      });
       return words=>{
         const cell=signCell(words,w,height);
         let cursor=-BL.poolModels.carveCells(words)/2,k=0;
