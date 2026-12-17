@@ -106,8 +106,10 @@ or `brew install node`). There is no `npm install`.
 account (a fork), download it and prepare a branch for their Ooga. Get permission
 for this setup first. It doesn't publish their design. Reuse an existing fork or
 local copy when possible. Check for work in progress before syncing or switching
-branches. For a new copy, use the commands below. Substitute the verified login
-for `<login>` or `<handle>` throughout.
+branches. For a new copy, use the commands below. Substitute the verified login, as
+GitHub spells it, for `<login>` (the account: its repositories and branches), and the
+handle for `<handle>` (the Ooga: its files, its name and its repository's folder). The
+handle is the same login, in lower case while joining is open (above).
 
 ```bash
 gh repo fork OogaBoogaX/oogaboogaland --clone --default-branch-only -- --depth 1
@@ -138,7 +140,7 @@ and run the character checks in section 7. With their OK, leave the studio
 running in the background for the session.
 
 ```bash
-npm run character:studio -- <login>
+npm run character:studio -- <handle>
 ```
 
 With no file yet it shows the default Ooga for their login. Save a first preview
@@ -159,7 +161,7 @@ inside joke. Offer a recommendation when they're unsure and accept "you decide".
 
 - **Build.** A male or a female Ooga? (`build: "normal"` or `build: "slim"`.) The studio's
   **Female** button shows a file-less Ooga in the other build, and
-  `npm run character:preview -- <login> <login>:slim` draws both as a still.
+  `npm run character:preview -- <handle> <handle>:slim` draws both as a still.
 - **Body.** Skin, hair and fur colours; taller or shorter; a beard, a smirk, a plain nose or
   no face feature; bald or not; eye colour, and whether the eyes glow.
 - **Outfit.** What they wear on the chest, hips, legs and feet.
@@ -624,15 +626,15 @@ the name: it is how the island found it, and how it finds it again if it is ever
 
 ```
 ooga.json                             which characters it holds
-characters/<login>/character.json     the baked character: the only file the island reads
-characters/<login>/src/<login>.js     what it is baked from (optional, for people)
+characters/<handle>/character.json    the baked character: the only file the island reads
+characters/<handle>/src/<handle>.js   what it is baked from (optional, for people)
 README.md                             optional
 ```
 
-`ooga.json` is exactly this, with the player's login:
+`ooga.json` is exactly this, with the player's handle:
 
 ```json
-{ "standard": 1, "characters": ["<login>"] }
+{ "standard": 1, "characters": ["<handle>"] }
 ```
 
 No other fields, and exactly one handle: an account has one character, its own Ooga. Pets,
@@ -657,8 +659,8 @@ gh repo create ooga-characters --public --description "My Oogas for Ooga Booga L
 cd ooga-characters
 git config user.name "$(gh api user --jq .login)"
 git config user.email "$(gh api user --jq '"\(.id)+\(.login)@users.noreply.github.com"')"
-mkdir -p characters/<login>/src
-printf '{ "standard": 1, "characters": ["%s"] }\n' "<login>" > ooga.json
+mkdir -p characters/<handle>/src
+printf '{ "standard": 1, "characters": ["%s"] }\n' "<handle>" > ooga.json
 cd ..
 ```
 
@@ -698,17 +700,17 @@ from the studio itself (**Save from the studio**). Bake and push by hand for any
 a change to the character file's own code.
 
 1. Edit the Ooga in the island's clone as sections 4 to 7 describe, in
-   `src/characters/<login>.js`, and show it in the studio. If the island's clone holds only
+   `src/characters/<handle>.js`, and show it in the studio. If the island's clone holds only
    the joining file (section 8), or none, put the player's source there from their
    repository's `src/`. A
-   `src/characters-baked/<login>.json` beside it is the revision the island last published,
+   `src/characters-baked/<handle>.json` beside it is the revision the island last published,
    and may stay. Do not commit either change to the island's clone.
 2. Bake it straight into their repository:
 
    ```bash
    npm run build
-   npm run character:bake -- <login> ../ooga-characters/characters/<login>/character.json
-   cp src/characters/<login>.js ../ooga-characters/characters/<login>/src/
+   npm run character:bake -- <handle> ../ooga-characters/characters/<handle>/character.json
+   cp src/characters/<handle>.js ../ooga-characters/characters/<handle>/src/
    ```
 
    The bake prints the file's size and `passes the check`. A failure names what is wrong;
@@ -725,7 +727,7 @@ a change to the character file's own code.
 
    ```bash
    cd ../ooga-characters
-   git add ooga.json characters/<login>/character.json characters/<login>/src/<login>.js
+   git add ooga.json characters/<handle>/character.json characters/<handle>/src/<handle>.js
    git commit -m "Update <login>'s Ooga"
    git push
    ```
