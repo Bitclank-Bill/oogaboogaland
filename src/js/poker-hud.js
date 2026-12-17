@@ -192,12 +192,15 @@
     // (whether the dialog is the first host's, whose table deals its first hand, everyone level, on Play)
     // `rulesMin`: the fewest computer opponents the rules may ask for (a practice table, which no other person can join, needs one).
     // `rulesRoom`: the private room whose table this is (poker-suites.js), which hears the choice itself: live players only, public or private.
-    let rulesFirst = false, rulesMin = 0, rulesRoom = null;
+    let rulesFirst = false, rulesMin = 0, rulesRoom = null, rulesKept = "", rulesKeptAt = 0;
     // What the visitor sits down with at the stack being chosen: their own chips, up to it.
     // (a private room's chips are its own)
     const mine = () => { if (rulesRoom) return `You sit with ${chips(draft.stack)} of the room’s own chips. `; const have = live ? live.chips : practiceRules ? practiceRules.chips : -1; return have > 0 ? `You sit with ${chips(Math.min(have, draft.stack))} of your ${chips(have)} chips. ` : ""; };
     // A tournament's start: the next time the visitor's clock reads the chosen time, as ms from now (-1 with none chosen).
+    // (a tournament's own start, left as it is: past once it waits only for players, never tomorrow's)
+    const startKept = () => rulesKept !== "" && rulesStart.value === rulesKept;
     const startIn = () => {
+      if (startKept()) return Math.max(0, rulesKeptAt - Date.now());
       const m = /^(\d\d):(\d\d)/.exec(rulesStart.value);
       if (!m) return -1;
       const now = new Date(), at = new Date(now); at.setHours(Number(m[1]), Number(m[2]), 0, 0);
@@ -255,8 +258,9 @@
       const game = room && setup.tourney;
       draft.game = game ? "tourney" : "cash"; draft.rebuys = setup.rebuys !== false; draft.every = game ? game.every : 10;
       // (a quarter of an hour ahead, on the next five minutes)
-      const at = new Date(game ? game.startAt : Math.ceil((Date.now() + 15 * 60000) / 300000) * 300000);
+      const at = new Date(game && !first ? game.startAt : Math.ceil((Date.now() + 15 * 60000) / 300000) * 300000);
       rulesStart.value = String(at.getHours()).padStart(2, "0") + ":" + String(at.getMinutes()).padStart(2, "0");
+      rulesKept = game && !first ? rulesStart.value : ""; rulesKeptAt = game ? game.startAt : 0;
       by("rules-access").hidden = !room; by("rules-npcs").hidden = !!room;
       rulesDialog.querySelector("[data-poker-table-name]").textContent = room ? room.name : themes[Math.max(0, lastIndex)][0];
       const stacks=!room && lastIndex>=R.TABLES || R.HIGH_STACKS.includes(setup.stack)?R.HIGH_STACKS:R.STACKS;
@@ -693,7 +697,7 @@
       else if (b.dataset.rulesRebuys !== undefined) { draft.rebuys = b.dataset.rulesRebuys === "1"; showRules(); }
       else if (b.dataset.rulesEvery !== undefined) { draft.every = Number(b.dataset.rulesEvery); showRules(); }
       else if (b.dataset.rulesBots !== undefined) { draft.bots = Math.max(rulesMin, Math.min(BL.pokerCarry.NPC_MAX, draft.bots + Number(b.dataset.rulesBots))); showRules(); }
-      else if (b.dataset.poker === "rules-done") { rulesDialog.close(); if (rulesRoom) rulesRoom.done({ blinds: draft.blinds, act: draft.act, bots: 0, stack: draft.stack, pace: draft.pace, private: draft.private, rebuys: draft.rebuys, ...(draft.game === "tourney" ? { start: Math.max(0, startIn()), every: draft.every } : null) }); else action("setup", { blinds: draft.blinds, act: draft.act, bots: draft.bots, stack: draft.stack, pace: draft.pace }); }
+      else if (b.dataset.poker === "rules-done") { rulesDialog.close(); if (rulesRoom) rulesRoom.done({ blinds: draft.blinds, act: draft.act, bots: 0, stack: draft.stack, pace: draft.pace, private: draft.private, rebuys: draft.rebuys, ...(draft.game === "tourney" && !startKept() ? { start: Math.max(0, startIn()), every: draft.every } : null) }); else action("setup", { blinds: draft.blinds, act: draft.act, bots: draft.bots, stack: draft.stack, pace: draft.pace }); }
       else if (b.dataset.poker === "rules-cancel") leaveRules();
       else if (b.dataset.poker === "rules-open") { b.blur(); action("rules-open"); }
       else if (b.dataset.poker === "stay") leaveDialog.close();

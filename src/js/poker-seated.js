@@ -1158,7 +1158,7 @@
         // Sitting out: the blinds it has missed (the rules' `owe`, posted on coming back) and, at a live table, the wish
         // for the next deal and the time left before the seat is let go (`releaseAt`, counted down in `frame`).
         const owe = me.owe || 0, owed = owe === 3 ? "BB + SB" : owe & 2 ? "BB" : owe ? "SB" : "";
-        outNote = looking ? "Watching" : state === "sittingOut" ? opts.sitWish === 2 ? "Back next hand" : "Sitting out" + (owed ? " · missed " + owed : "") : "";
+        outNote = looking ? opts.choosing ? "The host is choosing the rules" : "Watching" : state === "sittingOut" ? opts.sitWish === 2 ? "Back next hand" : "Sitting out" + (owed ? " · missed " + owed : "") : "";
         releaseAt = state === "sittingOut" && opts.sitWish !== 2 && opts.releaseAt > 0 && opts.now ? opts.releaseAt : 0; releaseNow = opts.now; releaseShown = -1;
         planText = (broke && !buys ? event ? "Out of chips · you can stay and watch" : "Out of chips · one buy-in each at this table" : broke ? me.rack ? "Out of chips: refill from your rack" : opts.live ? "Out of chips" : "Out of chips: refill free" : looking ? outNote : state === "sittingOut" ? outNote : state === "waiting" ? "Joining after this hand" : state === "postBB" ? owe ? "Posting missed " + owed + " next hand" : "Posting BB next hand" : planning ? "Waiting for the BB" : "");
         write(planNote, "plan", planText || peekHint());
@@ -1177,8 +1177,9 @@
         let playing = 0; for (const p of s.seats) if (p && p.stack > 0 && p.state === "playing") playing++;
         enterPost.hidden = !looking; enterWait.hidden = !looking || playing < 2; enterPost.toggleAttribute("data-alone", playing < 2 || !!event);
         // Asked how many of their chips to sit down with: up to the table's starting stack, free ones only up to a buy-in.
-        // (the first host is asked for the table's rules instead, and their chips come with those)
-        const purse = opts.purse, choosing = looking && !opts.hostChooses;
+        // (the first host is asked for the table's rules instead, and their chips come with those; in a private room
+        // everyone else is asked once they are chosen)
+        const purse = opts.purse, choosing = looking && !opts.hostChooses && !opts.choosing;
         if (!choosing) enterPost.hidden = enterWait.hidden = true;
         setAsking(choosing);
         if (choosing) {

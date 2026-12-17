@@ -303,8 +303,10 @@ const create = (now, env, name = "") => {
     setup.scores.push({ id: q.id, name: q.name, login: q.login || "", in: got, out: 0 });
   };
   // Whether a player may bring chips to their seat now: in a private room, again only where its host allows it; and in a
-  // tournament the whole buy-in or nothing, with none left, and after its start only as a rebuy.
+  // tournament the whole buy-in or nothing, with none left, and after its start only as a rebuy. Nobody brings any before
+  // a private room's host has chosen its rules, which set what a seat costs; the host's own come with them (`opening`).
   const buys = (q, now = clock) => {
+    if (suite && setup.awaiting && !(setup.opening && q.id === setup.host)) return false;
     if (suite && !setup.rebuys && scoreOf(q)) return false;
     if (!tourney()) return true;
     return stackOf(q) === 0 && !dealtIn(q) && (q.purse < 0 || q.purse + freeOf(q) >= setup.stack) && (!setup.started || !!scoreOf(q) && rebuysOpen(now));
@@ -860,7 +862,8 @@ const create = (now, env, name = "") => {
         setup.bots = suite ? 0 : Math.min(m.bots, rules.snapshot(null).seats.filter((x, k) => k < limit && (!x || x.bot)).length);
         if (setup.awaiting && !rules.playing) {
           q.plan = "post"; rules.setStack(setup.stack);
-          if (q.want || draw(q, 0)) { setup.opening = true; return true; }
+          setup.opening = true;
+          if (q.want || draw(q, 0)) return true;
           openTable(at); afterChange(at); return true;
         }
         applySetup();

@@ -2592,7 +2592,7 @@
       purse: session.live?.serverDeals ? session.live.purse : -1, free: session.live?.free || 0, buying: !!session.live?.buying, stack: session.live?.setup?.stack || BL.pokerRules.BUY_IN,
       topTo: panel.topTo, autoTopUp: panel.autoTopUp, hostChooses: !!session.live?.host && !!session.live.setup?.awaiting,
       setup: session.live?.serverDeals && session.live.host && selected !== suiteIndex ? session.live.setup : null,
-      room: selected === suiteIndex, tourney: session.live?.setup?.tourney || null, buys: session.live?.buys !== false,
+      room: selected === suiteIndex, choosing: selected === suiteIndex && !session.live?.host && !!session.live?.setup?.awaiting, tourney: session.live?.setup?.tourney || null, buys: session.live?.buys !== false,
       refillNext: !session.live && seatTable >= 0 && !!session.refillNext[seatTable],
       sitWish: session.live?.serverDeals ? session.live.sitWish : 0, releaseAt: session.live?.serverDeals ? session.live.releaseAt : 0, now: session.live?.serverDeals ? session.live.now : null });
   };

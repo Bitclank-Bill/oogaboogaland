@@ -2681,3 +2681,21 @@ test("a private tournament waits for its start, raises its blinds on time, and i
   assert.deepEqual(scores.map((x) => [x.name, x.in, x.out]).sort((x, y) => y[2] - x[2]).map((x) => x.slice(1)), [[1000, 2000], [1000, 0]], "its final standings");
   assert.deepEqual(g.stateFor(c).setup.scores, [], "for those who played in it");
 });
+
+test("nobody buys in to a private room before its rules are chosen, and saving them again keeps a tournament's start", () => {
+  const g = create(1.7e12, {}, "poker:suite-p1:v1"), a = { id: 1, login: "a", display: "A", mayHost: true }, b = { id: 2, login: "b", display: "B" };
+  let now = 1.7e12;
+  const stacks = () => g.stateFor(a).game.seats.filter(Boolean).map((s) => s.stack);
+  const rules = { t: "setup", blinds: 0, act: 10, bots: 0, stack: 5000, pace: 0, private: false, rebuys: true };
+  for (const p of [a, b]) g.join(p, now);
+  g.message(a, { t: "sit", seat: 0, plan: "post", style: -1 }, now);
+  g.message(b, { t: "sit", seat: 4, plan: "post", style: -1 }, now);
+  g.message(b, { t: "plan", plan: "post", chips: 400 }, now); g.message(b, { t: "refill" }, now); g.step(now);
+  assert.deepEqual([stacks(), g.stateFor(b).you.buys], [[0, 0], false]);
+  g.message(a, { ...rules, start: 0, every: 5 }, now); g.step(now);
+  g.message(b, { t: "plan", plan: "post" }, now); g.step(now);
+  assert.deepEqual(stacks(), [5000, 5000], "everyone starts with the one buy-in");
+  const startAt = g.stateFor(a).setup.tourney.startAt;
+  now += 500; g.message(a, { ...rules, private: true }, now);
+  assert.deepEqual([g.stateFor(a).setup.private, g.stateFor(a).setup.tourney.startAt], [true, startAt]);
+});
