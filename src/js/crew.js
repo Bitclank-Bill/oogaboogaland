@@ -3286,6 +3286,10 @@
       // swap, and the fresh build's go down there again after it.
       const atBed = cave.parts.gun.parent === cave.sleepWeapons;
       if (atBed) takeBedWeapons(cave);
+      // A place's weapon is put by for the swap too, and goes into the fresh build's hand after it.
+      const placeClub = cave.placeClub;
+      if (placeClub) setClub(cave, null);
+      cave.clubHung = null;
       const fresh = !cave.npc && ctx.characterModel ? ctx.characterModel(cave.contributor.name) : models.caveman(contributors.traitsFor(cave.contributor.name));
       const old = cave.parts, root = cave.root, flash = old.gunFlash, lift = fresh.root.position.y - cave.template.root.position.y;
       for (const node of cave.hitNodes) input.remove(node);
@@ -3313,6 +3317,7 @@
       if (parts.dog) { attachPet(cave); pets.resume(cave.pet, oldPet); cave.pet.node.visible = root.visible; }
       refreshBody(cave);
       registerHits(cave);
+      if (placeClub) setClub(cave, placeClub);
       if (atBed && cave.bedroll) putBedWeapons(cave);
     };
     // Characters the page shows anew while the crew runs (character-live.js `subscribe`), whose bodies are renewed at
@@ -4534,6 +4539,7 @@
         for (const node of cave.clubHung) removeChild(parts.club, node);
       }
       const use = club || cave.ownClub;
+      cave.placeClub = club;
       parts.club.geometry = use.geometry; cave.clubRest = use.rest; cave.clubCarry = use.carry || use.rest; cave.clubSwing = club ? club.swing : undefined;
       // A `spell` chains its steps (`SPELL`), each swung as its own kind; it starts on the cast.
       cave.wandChain = cave.clubSwing === "spell" || cave.clubSwing === "frost" || cave.clubSwing === "volley";
