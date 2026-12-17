@@ -4,7 +4,7 @@
   "use strict";
   const BL=window.BL,M=BL.models,S=BL.scene,L=BL.pokerGalleryLifts;
   const F=BL.pokerSlotFloor,schedule=BL.pokerService,floor=L.lower,pi=Math.PI,trip=schedule.period*.001;
-  const up=schedule.up*.001,transfer=16,ramp=.65,hold=2.6;
+  const up=schedule.up*.001,transfer=16,ramp=.65,serviceTime=2.6;
   const mix=(a,b,k)=>a+(b-a)*k;
   const ease=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
   const turn=(a,b,k)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*k;
@@ -14,24 +14,26 @@
   };
   const box=(x,y,z,w,h,d,color,emissive=.32)=>M.box({w,h,d,color,emissive,offset:{x,y,z}});
   const brass="#e2ac5c",silver="#c9dee5",rubber="#202234";
+  // Handle centres in the aid's frame. The rollator has a matching pair.
+  const bars={x:.28,y:.825,z:-.15},cane={x:0,y:.785,z:-.045};
   const aid=(walker,color)=>{
     const bits=[];
     if(walker){
       // Rollator with rubber tyres, hand brakes, a sling and a striped bag.
       for(const s of [-1,1]){
-        const x=.28*s;
+        const x=bars.x*s;
         for(const z of [-.16,.26]){
           bits.push(M.beam(x,.09,z,x,.82,-.12,.041,silver,.47),
             box(x,.077,z,.062,.145,.14,rubber),box(x,.077,z,.074,.066,.069,brass));
         }
-        bits.push(box(x,.825,-.15,.066,.063,.24,rubber),box(x,.753,-.18,.035,.023,.15,brass),
+        bits.push(box(x,bars.y,bars.z,.066,.063,.24,rubber),box(x,.753,-.18,.035,.023,.15,brass),
           box(x,.27,.06,.045,.045,.46,color),box(x,.49,.06,.055,.051,.41,silver));
       }
       bits.push(box(0,.48,.06,.54,.057,.32,rubber),box(0,.385,.17,.46,.21,.19,color),
         box(0,.42,.27,.45,.035,.017,brass),box(0,.635,.07,.59,.04,.045,silver));
     }else{
       bits.push(M.beam(0,.04,0,0,.76,0,.052,color,.55),box(0,.045,0,.076,.09,.076,rubber),
-        box(0,.72,0,.067,.05,.067,brass),box(0,.785,-.045,.081,.068,.2,brass),
+        box(0,.72,0,.067,.05,.067,brass),box(cane.x,cane.y,cane.z,.081,.068,.2,brass),
         box(0,.75,-.14,.07,.11,.065,brass),box(0,.69,-.12,.063,.038,.07,brass));
     }
     return M.merge(...bits);
@@ -86,7 +88,9 @@
     g.seatedY=g.root.position.y;
     g.aid=put(basement,aid(walker,walker?color:"#70402b"));
     g.chairs=chairs;g.index=index;g.walker=walker;g.sitting=true;
-    g.hand=BL.math.quat.create();g.skip=-1;
+    g.grip=walker?bars:cane;
+    g.hand=BL.math.quat.create();g.leftHand=walker?BL.math.quat.create():null;
+    g.restL=g.parts.forearmL.rotation.x;g.skip=-1;
     // A thumb button on the chair saves reaching across the full deck.
     const remote=put(g.root,M.merge(box(0,0,0,.15,.061,.21,rubber),
       box(0,.035,.01,.106,.026,.106,"#ffc24a",.95)),.29,.17,.38);
@@ -100,6 +104,18 @@
     chair.m.seat.node.position.z=chair.back-delta;
     chair.m.place.stool.z=chair.rest-delta;
     return delta;
+  };
+  // Both roots face the same way. Pitch the grip about the cane tip and
+  // subtract the hip height each frame so the step never lifts a hand off it.
+  const seatedArm=BL.math.quat.create();
+  const hold=(g,arm,forearm,q,x,y,z,side,stand)=>{
+    const rest=forearm.rotation.x;
+    BL.crew.reachArm(g,arm,forearm,q,x,y,z,.72*side,-1,-.2);
+    if(stand<1){
+      BL.math.quat.fromEuler(seatedArm,arm.rotation.x,0,arm.rotation.z);
+      BL.math.quat.slerpTo(q,seatedArm,1-stand);
+      forearm.rotation.x=mix(rest,forearm.rotation.x,stand);
+    }
   };
   // Walk out beside the stool, round the end of the pair and through
   // the clear inner aisles. Walk time follows distance, including turns.
@@ -141,8 +157,14 @@
     p.head.rotation.x=-.22+.36*stand+.11*tap;
     p.head.rotation.y=calm?0:.11*Math.sin(seconds*.88+idx);
     p.armL.rotation.z=g.armLZ;p.armR.rotation.z=g.armRZ;
-    p.armL.rotation.x=mix(-1.49+.27*tap,g.walker?-1.07:-.23+.21*step,stand);
-    p.armR.rotation.x=mix(-.62,-1.07,stand);
+    p.armL.rotation.x=g.walker?-1.49+.27*tap:mix(-1.49+.27*tap,-.23+.21*step,stand);
+    p.armR.rotation.x=-.62;
+    if(stand>0){
+      const h=g.grip,c=Math.cos(aid.rotation.x),s=Math.sin(aid.rotation.x);
+      const y=aid.position.y-root.position.y+h.y*c-h.z*s,z=reach+h.y*s+h.z*c;
+      hold(g,p.armR,p.forearmR,g.hand,side-h.x,y,z,-1,stand);
+      if(g.walker)hold(g,p.armL,p.forearmL,g.leftHand,h.x,y,z,1,stand);
+    }
     g.remote.visible=!walking;
     if(playing){
       const demo=to.demo,game=to.m.game,R=BL.pokerSlotRules;
@@ -245,7 +267,7 @@
     const last=chairs[3],lap=centreLap(last),lapTime=lap.length/4.6+2;
     // Split the remaining time evenly between deliveries and pickups.
     // The return still meets the car or the shaft at the scheduled time.
-    const speed=2*distance/(up-transfer-8*ramp-8*hold-lapTime);
+    const speed=2*distance/(up-transfer-8*ramp-8*serviceTime-lapTime);
     let end=transfer,heading=aisleYaw;
     const skate=(path,reverse,target,wait)=>{
       const yaw=target?target.serveYaw:aisleYaw+pi;
@@ -256,9 +278,9 @@
       heading=yaw;end+=time+wait;
       return end-wait;
     };
-    for(let i=0;i<chairs.length;i++)take[i]=skate(paths[i],false,chairs[i],hold);
-    give[3]=skate(lap,false,last,hold);
-    for(let i=2;i>=0;i--)give[i]=skate(paths[i+1],true,chairs[i],hold);
+    for(let i=0;i<chairs.length;i++)take[i]=skate(paths[i],false,chairs[i],serviceTime);
+    give[3]=skate(lap,false,last,serviceTime);
+    for(let i=2;i>=0;i--)give[i]=skate(paths[i+1],true,chairs[i],serviceTime);
     skate(paths[0],true,null,0);
     return {legs,patrons,take,give};
   };
@@ -584,7 +606,7 @@
   const grips=[
     [.091,.101,.235,.111],[.086,.105,.214,.108],[.096,.009,.437,.09],[.143,.088,.403,.101]
   ];
-  const trayPoint=new Float64Array(3),restArm=q.create(),fore=BL.math.mat4.create();
+  const trayPoint=new Float64Array(3),fore=BL.math.mat4.create();
   // The slot, the waiter's left fist and the guest's right fist own the
   // glass in turn. Run the same poses backwards to collect the empty.
   const pickup=.77,pass=1.48;
@@ -627,7 +649,7 @@
       }
     };
     const move=(slot,glass,age)=>{
-      const tuck=ease((age+1)/1.1)*ease((hold+.85-age)/.85);
+      const tuck=ease((age+1)/1.1)*ease((serviceTime+.85-age)/.85);
       if(!tuck)return;
       const p=server.root.position,yaw=server.root.rotation.y,c=Math.cos(yaw),s=Math.sin(yaw);
       // Turn the next glass to the open edge about the centre of the
@@ -695,9 +717,9 @@
     return {reset,move,atBar};
   };
   const handoff=(g,slot,glass,t,take,give,round,calm,hands)=>{
-    if(!g.root.visible && t>=take && t<give+hold)g.skip=round;
+    if(!g.root.visible && t>=take && t<give+serviceTime)g.skip=round;
     const served=g.skip!==round;
-    const age=served?Math.min(t-take,give+hold-t):-1;
+    const age=served?Math.min(t-take,give+serviceTime-t):-1;
     const held=ease((age-pass-.09)/.92);
     slot.visible=age<pickup;
     glass.visible=!slot.visible;
@@ -718,13 +740,8 @@
     const dx=mix(-.69,mix(-.31,-.035,sip),held)*h;
     const dz=mix(.13*h,mix(.404*h,lips+radius*up-rim*forward,sip),held);
     const dy=mix(floor+1.29-root.y,mix(.264*h,.635*h+radius*forward-rim*up,sip),held);
-    BL.crew.reachArm(g,p.armR,p.forearmR,g.hand,dx-gap,dy+rise*up,dz+rise*forward,-.72,-1,-.2);
     const reach=ease((age-.68)/.74);
-    if(reach<1){
-      q.fromEuler(restArm,p.armR.rotation.x,0,p.armR.rotation.z);
-      q.slerpTo(g.hand,restArm,1-reach);
-      p.forearmR.rotation.x*=reach;
-    }
+    hold(g,p.armR,p.forearmR,g.hand,dx-gap,dy+rise*up,dz+rise*forward,-1,reach);
     // Turn the thumb toward the rim. Read the solved fist in the
     // guest's frame so even a short arm never leaves the glass behind.
     S.updateLocal(p.armR);S.updateLocal(p.forearmR);
@@ -831,8 +848,9 @@
       }
       for(let i=0;i<guests.length;i++){
         const g=guests[i];
-        g.parts.armR.quaternion=null;
+        g.parts.armR.quaternion=g.parts.armL.quaternion=null;
         g.parts.forearmR.rotation.x=0;
+        g.parts.forearmL.rotation.x=g.restL;
         q.fromAxisAngle(g.parts.fingersR.quaternion,0,1,0,pi/2);
         poseGuest(g,clock,calm,own,taken,walks,ms);
       }
@@ -882,7 +900,7 @@
         }
       }
     };
-    return {update,server,liveGeometry:skating.liveGeometry,dispose:skating.dispose};
+    return {update,server,guests,liveGeometry:skating.liveGeometry,dispose:skating.dispose};
   };
   BL.pokerSlotGuests={create};
 })();
