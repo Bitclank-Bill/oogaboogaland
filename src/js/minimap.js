@@ -360,8 +360,17 @@
         // The other underground rooms share the scene graph, even hundreds of metres from this floor.
         const halls = scene.id === "keephalls" && BL.keepHallsLayout;
         const room = halls && halls.placeAt(sX, sZ, sY);
-        if (room && halls.ROOM[room.id]) {
-          b.minX = room.x0; b.maxX = room.x1; b.minZ = room.z0; b.maxZ = room.z1;
+        if (room?.cave) {
+          // Shards' five side rooms share the grid of the cave they branch from.
+          const cave = halls.caveNear(sX, sZ), grid = cave.grid;
+          b.minX = cave.x + grid.x0; b.maxX = cave.x + grid.x1;
+          b.minZ = cave.z + grid.z0; b.maxZ = cave.z + grid.z1;
+        } else if (room?.n) {
+          b.minX = room.x - halls.RO; b.maxX = room.x + halls.RO;
+          b.minZ = room.z - halls.RO; b.maxZ = room.z + halls.RO;
+        } else if (halls) {
+          const bounds = room || halls.K;
+          b.minX = bounds.x0; b.maxX = bounds.x1; b.minZ = bounds.z0; b.maxZ = bounds.z1;
         } else {
           b.minX = b.maxX = sX; b.minZ = b.maxZ = sZ;
           yield* surveySteps(scene.root, true);
@@ -382,7 +391,8 @@
       // A plan of the other kind (outdoors over the terrain, or a floor under it) is no use while the new one is taken.
       if (open !== planOpen) planReady = false;
       if (!whole) {
-        if (open !== sOpen || scene.id !== "keep" && Math.abs(p.y - sY) > RESURVEY_RISE) overviewReady = false;
+        if (open !== sOpen || scene.id !== "keep" && Math.abs(p.y - sY) > RESURVEY_RISE ||
+          scene.id === "keephalls" && overviewReady && (p.x < overviewBounds.minX || p.x > overviewBounds.maxX || p.z < overviewBounds.minZ || p.z > overviewBounds.maxZ)) overviewReady = false;
         surveyScene = scene; sOpen = open; sX = p.x; sY = p.y; sZ = p.z; sCut = p.y + (open && !map.floor ? OPEN_CUT : CUT); sLevel = p.y - 0.6;
       }
       sWide = whole; sSpan = SURVEY_SPAN; sMinX = sX - SURVEY_HALF; sMinZ = sZ - SURVEY_HALF;
@@ -980,7 +990,7 @@
     // A place chosen in the list: its card, and the map brought round to it where it lies on this floor.
     const pickPlace = info => {
       if (info.layer && layer === "all") setLayer(info.layer);
-      if (Number.isFinite(info.x) && (!under || localPlaces?.includes(info))) {
+      if (Number.isFinite(info.x) && (!under || info.marker)) {
         fcx = info.x; fcz = info.z; follow = fit = false;
         if (info.marker) frange = Math.min(frange, FULL_START);
       }
@@ -989,7 +999,8 @@
     const buildPlaces = () => {
       placesList.replaceChildren(); placeInfo.clear(); landInfo.clear();
       const home = localPlaces?.[0]?.layer;
-      places = localPlaces || current().floorPlaces?.() || BL.destinationMap.places();
+      const stops = !localPlaces && current().floorPlaces?.();
+      places = localPlaces || stops || BL.destinationMap.places();
       if (home) places = places.concat(BL.destinationMap.places().filter(p => p.layer !== home));
       lands = localPlaces ? empty : BL.destinationMap.lands();
       placesList.scrollTop = 0;
@@ -1003,7 +1014,7 @@
         row.setAttribute("aria-pressed", "false");
         row.style.setProperty("--place-ink", GROUP_INK[info.group] || "var(--ui-muted)");
         name.textContent = info.label;
-        far.textContent = floorNote(info) || info.status || (Number.isFinite(info.x) ? `${metresTo(info.x, info.z)} m` : "");
+        far.textContent = floorNote(info) || info.status || (stops && info.level) || (Number.isFinite(info.x) ? `${metresTo(info.x, info.z)} m` : "");
         if (info.group === "Other lands") row.dataset.land = `world-${info.name}`;
         // The default view can be current even before the visitor has chosen anything.
         if (info.selected) row.setAttribute("aria-current", "true");

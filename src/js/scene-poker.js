@@ -6450,9 +6450,12 @@
   };
   scene.navigationLevel = () => {
     if (!avatar || salon >= 0 || journey?.floorName) return null;
-    const y = avatar.root.position.y - avatar.baseY, lift = BL.pokerGalleryLifts;
+    const p = avatar.root.position, y = p.y - avatar.baseY, lift = BL.pokerGalleryLifts;
     if (y >= -2.3) return null;
-    return y < (lift.upper + lift.lower) / 2 ? lowerLevel : upperLevel;
+    // A flyer over the atrium or a shaft has only the lounge beneath them.
+    const floor = lift.inWell(p.x, p.z) ? lift.lower : lift.inBank(p.x, p.z) || lift.onLanding(p.x, p.z)
+      ? lift.deckAt(y) : BL.pokerBasement.floorAt(p.x, p.z, y);
+    return floor === lift.lower ? lowerLevel : floor === lift.upper ? upperLevel : null;
   };
   scene.navigationFloor = level => {
     const points = [liftLandmark()];
@@ -6470,12 +6473,16 @@
   scene.navigationMap = () => {
     if (chart) return chart;
     const C = BL.pokerCrossing, T = BL.pokerTerrace, G = BL.pokerGlazing.TERRACE, P = BL.pokerModels;
+    // The vault and High Rollers share the same curved footprint, including the stage past the rear wall.
+    const vault = BL.pokerTreasuryLayout.outline.extents, lift = BL.pokerGalleryLifts;
     const side = Math.max(G.endOut, C.ISLE.a);
     chart = {
       title: "Ember Den", floor: true,
-      bounds: { minX: C.ISLAND.z0, maxX: T.outer(0), minZ: -side, maxZ: side },
+      bounds: { minX: Math.min(C.ISLAND.z0, vault.x0, lift.shells[0].x0), maxX: Math.max(T.outer(0), vault.x1, lift.far),
+        minZ: Math.min(-side, vault.z0, lift.back), maxZ: side },
       surfaceAt: (x, z) => (x >= C.HEAD_Z && x <= G.out && Math.abs(z) <= G.endOut ||
-        T.contains(x, z) || C.worldZone(x, z) !== C.ZONE.HALL) ? 0 : NaN,
+        T.contains(x, z) || lift.onLanding(x, z) || lift.inBank(x, z) || underVault(x, z) ||
+        BL.pokerSalons.onBridge(x, z) || C.worldZone(x, z) !== C.ZONE.HALL) ? 0 : NaN,
       isPath: (x, z) => x < C.HEAD_Z && (x >= C.LAND_Z || C.worldZone(x, z) === C.ZONE.CHAPEL),
       points: [
         { name: "gaming", x: 0, z: 0, marker: true, about: "Walk up to a poker table to watch or take a seat." },
