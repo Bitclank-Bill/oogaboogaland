@@ -5448,9 +5448,13 @@ void main() {
       drawPart(rec.mesh, 0, rec.mesh.count, count);
       gl.useProgram(resume.prog);
     };
+    // A picture its owner can paint again (`dropPicture`) is let go once its texture is up; `fallback` repaints it for a
+    // texture made anew.
+    const DROPPED = { width: 1, height: 1 };
     const drawImageSurface = (rec, count, cameraPass, resume) => {
       if (rec.geometry.imageSurface.accretion) { drawAccretion(rec, count, cameraPass, resume); return; }
-      const surface = rec.geometry.imageSurface, image = surface.canvas || (surface.asset ? surface.asset.load() : surface.fallback());
+      const surface = rec.geometry.imageSurface, image = surface.dropPicture && rec.imageTexture ? DROPPED
+        : surface.canvas || (surface.asset ? surface.asset.load() : surface.fallback());
       let p = programs.image;
       if (surface.glazing) {
         if (!res.programs.glazingImage) {
@@ -5500,6 +5504,7 @@ void main() {
           } else {
             // Mipmapped, so lettering seen from across a hall stays legible instead of sparkling.
             gl.generateMipmap(gl.TEXTURE_2D);
+            surface.dropPicture?.();
           }
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, dynamic ? gl.LINEAR : gl.LINEAR_MIPMAP_LINEAR);
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
