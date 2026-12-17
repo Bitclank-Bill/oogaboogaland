@@ -2247,6 +2247,10 @@
       cave.handTurnR = handTurn(parts.armR, parts.forearmR, ax, ay, az);
     }
   };
+  const openHand = (fingers, open) => {
+    const skins = fingers.skins;
+    if (skins?.open) fingers.geometry = open ? skins.open : skins.fist;
+  };
   const poseFingers = (arm, fingers, held, side, turn = null) => {
     fingers.highlight = arm.highlight;
     // Select a square side with an exact quarter turn about the palm. The
@@ -2286,6 +2290,10 @@
     }
     poseFingers(parts.armR, parts.fingersR, rightHeld, 1, cave.handTurnR);
     poseFingers(parts.armL, parts.fingersL, leftHeld, -1, cave.handTurnL);
+    // A hand that ships an open shape beside its fist (`skins.open`) opens while it hangs empty and the body stands.
+    const idle = cave.gait === GAIT.stand && !cave.camp.seat && !cave.bedTravel.mode;
+    openHand(parts.fingersR, idle && !rightHeld);
+    openHand(parts.fingersL, idle && !leftHeld);
   };
   const reloadHandoffBlend = (w) => ease.inOutQuad(1 - Math.abs(1 - 2 * Math.min(RELOAD_HANDOFF_TIME, w.reloadHandoffTime) / RELOAD_HANDOFF_TIME));
   const poseEquipment = (cave, controlled, elapsed, hooks = null, sightCamera = null, sightMix = 0) => {
