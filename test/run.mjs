@@ -49689,7 +49689,7 @@ const pokerEveningChecks = (BL) => {
   {
     const source = readFileSync(join(root, "src/js/poker-basement.js"), "utf8");
     const from = source.indexOf("  const fleck="), to = source.indexOf("  const buildSteps=", from);
-    const env = { BL, M: BL.models, S: BL.scene, tau: 2 * Math.PI, west: -35.8, east: 23.8, rear: -34, front: 46, cx: -6 };
+    const env = { BL, M: BL.models, S: BL.scene, tau: 2 * Math.PI, west: -35.8, east: 23.8, rear: -34, front: 46, cx: -6, lower: BL.pokerGalleryLifts.lower };
     const airCurrent = runInNewContext(source.slice(from, to) + "\nairCurrent", env);
     const gallery = BL.scene.createNode(), lights = new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8);
     const heat = airCurrent(gallery, false, true), cold = airCurrent(gallery, true, true), floor = -14.4;
