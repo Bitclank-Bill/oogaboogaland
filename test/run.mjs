@@ -55012,7 +55012,7 @@ const frameV2Checks = BL => {
       && held.parts.club.geometry === mesh && BL.characterWardrobe.rebuild(held, held.template, old) === true);
   // A published head of many wide faces: the first is past the map's size, the second past the work under its faces.
   const slab = (r) => ({ verts: [-r, 0, -r, 0, 0, r, r, 0, -r], faces: new Array(30000).fill({ i: [0, 1, 2], color: [9, 9, 9] }), lines: [] });
-  const sized = (head) => BL.characterEquipment.supported({ parts: { head: {} }, traits: { dress: { skull: () => {} }, height: 0.55 }, headOpen: head, headClosed: head, bareHead() {} });
+  const sized = (head) => BL.characterEquipment.supports({ parts: { head: {} }, traits: { dress: { skull: () => {} }, height: 0.55 }, headOpen: head, headClosed: head, bareHead() {} });
   const measured = performance.now(), small = sized({ ...slab(0.2), faces: slab(0.2).faces.slice(0, 20) }), wide = sized(slab(6)), stacked = sized(slab(1.1));
   record("rule: a head too costly to measure for a hat takes none, at once", small && !wide && !stacked && performance.now() - measured < 2000, JSON.stringify({ small, wide, stacked }));
   const python = { verts: new Array((84 * 16 + 445) * 3).fill(0), faces: [], lines: [] };
