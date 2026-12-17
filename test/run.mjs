@@ -41738,19 +41738,54 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       p.x=15.5;p.y=a.baseY;p.z=0;d.pilot.resetCamera();d.pilot.turnToward(R.edge,1.4,0);
       advance(6);
       const doorway=j.profile.exterior && !j.profile.cabins;
+      // Sweep the longest train through both portals with the brake on.
+      // Visible cars must form one chain, even on the first red-car frame.
+      const {move,train,links}=j.stock;
+      let coupled=train.length===R.cars.length+4 && links.length===train.length-1;
+      const seenLinks=new Set();
+      for(let distance=0;distance<=R.circuit;distance+=2){
+        move(distance,0,1,4,false,0);
+        let prior=-1;
+        for(let i=0;i<train.length;i++){
+          const n=train[i],link=links[i-1];
+          if(i && link.visible!==(n.visible && train[i-1].visible))coupled=false;
+          if(!n.visible)continue;
+          if(prior>=0){
+            if(prior!==i-1 || !link.geometry)coupled=false;
+            seenLinks.add(link);
+            for(const end of [train[prior],n]){
+              const p=end.position,q=link.position;
+              if(Math.abs(Math.hypot(p.x-q.x,p.z-q.z)-R.pitch/2)>.025 || p.y!==q.y)coupled=false;
+            }
+          }
+          prior=i;
+        }
+      }
+      coupled=coupled && seenLinks.size===links.length;
       p.x=BL.pokerTerrace.inner+2;advance(.5);
       p.x=4;advance(.5);
-      const backInside=j.profile.exterior && !j.profile.cabins;
+      const backInside=j.profile.exterior && !j.profile.cabins && !d.poker.renderOpts.trimPassInstances && !d.poker.renderOpts.depthReach;
       p.x=R.edge;p.z=4;advance(.25);act();press("Try Bitcoin mining");
       const mining=j.watching && !!document.querySelector('dialog.rail-ticket[data-page="engine"][open]');
       press("Close");
       p.x=R.edge+4.5;p.z=11;advance(.15);act();advance(.1);
       const rested=j.near()==="STAND" && R.seatedAt(p.x,p.z,false);
       act();advance(.1);
-      const lounge=rested && !a.camp.seat && Math.abs(p.x-R.edge-4.5)<.1;
+      const stood=rested && !a.camp.seat && Math.abs(p.x-R.edge-4.5)<.1;
+      // Both wings flare out past the old ticket hall and the entry arch.
+      let lounge=stood;
+      for(const side of [-1,1]){
+        const x=R.edge+8+side*5.5;
+        p.x=x;p.z=34;advance(.15);act();advance(.1);
+        lounge=lounge && j.near()==="STAND" && R.seatedAt(p.x,p.z,false);
+        act();advance(.1);
+        lounge=lounge && !a.camp.seat && Math.abs(p.x-x)<.1;
+      }
       // Look back through the arches, then return to the gaming floor.
       const {room,terrace,renderOpts}=d.poker;
       p.x=R.edge+19;p.z=4;d.pilot.resetCamera();d.pilot.turnToward(R.edge,1.4,4);advance(.8);
+      const railwayPasses=renderOpts.heavyOverdraw && renderOpts.tiledLighting && renderOpts.roomDepth &&
+        renderOpts.trimPassInstances && renderOpts.depthReach>0;
       const distant=room.root.visible && !room.games.root.visible && !room.tables[0].root.visible &&
         !room.statues.mirror.visible && !room.blackjack[0].root.visible;
       p.x=R.edge-7;advance(.3);
@@ -41800,25 +41835,28 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       for(const name of ["den-sit","quick","seat","join","practice","watch","watch-sit","sit-chair","return"])d.poker.action(name,0);
       advance(.1);
       const boarded=j.aboard && Math.abs(p.x-R.cab)<1 && j.near()==="CAB" && !document.body.hasAttribute("data-poker-seated");
-      const isolated=j.insideCoach && !room.root.visible && !terrace.root.visible &&
+      const isolated=j.insideCoach && renderOpts.tiledLighting && renderOpts.roomDepth && renderOpts.trimPassInstances && !room.root.visible && !terrace.root.visible &&
         !room.hall.aquarium.root.visible && renderOpts.shadowSample===-1 &&
         !d.poker.crossingBridge.root.visible && !d.poker.fogBank.root.visible;
       // The director sweeps unused assets every minute. Even chapters
       // outside the window must keep their prepared panoramas.
       const retained=new Set();
       BL.scenes.poker.liveGeometry(retained);
-      const ready=[...retained].filter(g=>g.imageSurface?.rect?.[2]===108 && g.imageSurface.rect[3]===43).length===5;
+      const ready=[...retained].filter(g=>g.imageSurface?.rect?.[2]===108 && g.imageSurface.rect[3]===43).length===5 &&
+        [...retained].filter(g=>g.imageSurface?.rect?.[2]===62.04 && g.imageSurface.rect[3]===43).length===5;
+      const saloon=train[12].geometry!==train[11].geometry && train[12].geometry!==train[13].geometry &&
+        BL.scenes.poker.floorName==="The Sovereign" && BL.scenes.poker.floorPlaces().at(-1).z===R.tailZ;
       // A return walk must restore the nearby doorway signs, without
       // submitting the entire train's hidden lettering in either direction.
       const coach=BL.scenes.poker.root.children.find(n=>n.position.x===R.cab && n.visible);
       const signs=coach.children.filter(n=>n.geometry?.imageSurface?.rect?.[2]===3.65 &&
-        n.geometry.imageSurface.rect[3]===.69);
+        n.geometry.imageSurface.rect[3]===.4);
       const looking=(z,dir)=>{
         j.view({position:{x:R.cab,y:1.8,z},target:{x:R.cab,y:1.8,z:z+dir}});
-        const near=signs.find(n=>Math.abs(n.position.z-z)<6 && Math.cos(n.rotation.y)*dir<0);
+        const near=signs.find(n=>Math.abs(n.position.z-z)<R.pitch*.6 && Math.cos(n.rotation.y)*dir<0);
         return near && !BL.scene.hiddenFromCutaway(near) && signs.some(BL.scene.hiddenFromCutaway);
       };
-      const sight=looking(1,1) && looking(120,-1) && looking(1,1);
+      const sight=looking(1,1) && looking(R.tailZ,-1) && looking(1,1);
       // Compare light energy at the doorway from either side, independent
       // of which slots hold the retiring and arriving lamps.
       const lightAt=z=>{
@@ -41831,7 +41869,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
         return energy;
       };
       let smooth=true;
-      for(let z=5;z<120;z+=5){
+      for(let z=R.pitch/2;z<R.tailZ;z+=R.pitch/2){
         const before=lightAt(z-.001),after=lightAt(z+.001);
         if(!(before>0 && Math.abs(before-after)<.01))smooth=false;
       }
@@ -41839,10 +41877,11 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       // Leave room for two opposing lanes all the way through the vestibules.
       let windows=true,lanes=true;
       for(const side of [-1,1]){
-        const x=R.cab+side*2.08;
-        lanes=lanes && BL.pokerDispatch.clear(x,1,x,121,a.bodyRadius);
-        p.x=x;p.z=3.56;advance(.1);act();press("Take a window seat");advance(.1);
-        windows=windows && j.near()==="STAND" && (p.x-R.cab)*side>3.5 && R.seatedAt(p.x,p.z,true);
+        const x=R.cab+side*.41;
+        lanes=lanes && a.bodyRadius<.41 && BL.pokerDispatch.clear(x,1,x,R.tailZ+1,a.bodyRadius) &&
+          !BL.pokerDispatch.clear(x,1,R.cab+side*R.aisle,R.tailZ+1,a.bodyRadius);
+        p.x=x;p.z=.356*R.pitch;advance(.1);act();press("Take a window seat");advance(.1);
+        windows=windows && j.near()==="STAND" && (p.x-R.cab)*side>R.aisle && Math.abs(p.x-R.cab)<1.68 && R.seatedAt(p.x,p.z,true);
         act();advance(.1);
         windows=windows && !a.camp.seat && Math.abs(p.x-x)<.1;
       }
@@ -41880,7 +41919,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
         }
         press("Punch ticket");press(i===10?"Last car":"Next car");advance(.1);
       }
-      const solved=j.ticket.seals===2047 && !!(j.ticket.badges&4096) && p.z>115;
+      const solved=j.ticket.seals===2047 && !!(j.ticket.badges&4096) && Math.abs(p.z-R.tailZ)<.1;
       act();press("Open suitcase 6102");press("1933");advance(.1);
       const locked=j.open && !(j.ticket.badges&128);
       press("2009");advance(.1);act();press("Inspect Genesis computer");advance(.1);press("Close");
@@ -41945,7 +41984,25 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       try { j.step(.05,Math.ceil(now/4000)*4000+3500,false,true,false); }
       finally { audio.rail=rail; }
       const spatial=cues.length===1 && cues[0]>R.edge+32;
-      return {waits,doorway,backInside,mining,lounge,detail,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
+      // A passenger at each detent sends the same renewal to a spectator.
+      // A walk down the centre line must not operate the brake.
+      const peer={zone:BL.net.state.zone,x:R.cab,z:-1.92},peers=BL.net.remotes;
+      let shared=true;
+      peers.set("rail-observer",peer);
+      try{
+        let at=now+60000;
+        j.step(.2,at,false,true,false);
+        const priorCars=j.interestCars;
+        j.step(.2,at+6000,false,true,false);
+        shared=j.interestCars===priorCars;
+        for(const [x,count] of [[.12,1],[.24,2],[.36,4]]){
+          peer.x=R.cab+x;at+=20000;
+          j.step(.2,at,false,true,false);j.step(.2,at+5300,false,true,false);
+          shared=shared && j.interestCars===count && j.ticket.brakes===1;
+          peer.x=R.cab;j.step(.2,at+6000,false,true,false);
+        }
+      }finally{peers.delete("rail-observer");}
+      return {saloon,shared,waits,doorway,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
     })()`);
     record("Station 21: price renewals, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }
