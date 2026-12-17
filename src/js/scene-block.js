@@ -3187,8 +3187,8 @@
         if (phase === "board") { preview.spin = wrap(preview.spin + dx * 8e-3); show.spin = wrap(show.spin + dx * 8e-3); return; }
         if (onDeck()) { audio.unlock(); deckYaw = clamp(deckYaw - dx * 5e-3, -1.1, 1.1); deckPitch = clamp(deckPitch + dy * 3e-3, -0.25, 0.5); return; }
         if (!inRound()) return;
-        // The Island view keeps its own heading, which the Ooga's facing never turns.
-        if (cam.island) { cam.orbit = wrap(cam.orbit - dx * 5e-3); return; }
+        // The Island view keeps its own heading: a touch drag turns it, while a mouse held there is tracking its target.
+        if (cam.island && COARSE) { cam.orbit = wrap(cam.orbit - dx * 5e-3); return; }
         cam.face = wrap(cam.face - dx * 5e-3);
         cam.pitch = clamp(cam.pitch + dy * 3.5e-3, CAM.pitch[0], CAM.pitch[1]);
       },
