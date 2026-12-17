@@ -111,7 +111,29 @@
   // `addInvited`), with no NPC copy, bed or work of its own. Only the maintainer adds a login here; a character file
   // cannot mark itself invited.
   const INVITED = Object.freeze(new Set(["callebtc", "jcarlasare2186", "mononaut", "moonsettler", "reardencode", "rot13maxi"]));
-  const invited = (login) => typeof login === "string" && INVITED.has(login.toLowerCase());
+  // Players: owners of a bundled Ooga whose only work in the organization is that character. Drawing one or changing its
+  // look is playing, not contributing, so they are kept off the roster as a guest is, and keep their Ooga and sign-in.
+  // Work of theirs merged in any OogaBoogaX repository takes their line out (scripts/contributor-players.mjs, after each
+  // merge into rock). One login a line, in lower case.
+  const PLAYERS = Object.freeze(new Set([
+    "amlozano1",
+    "dickwhitmanbtc",
+    "getfoxy",
+    "global-dsb",
+    "hashbooga",
+    "homerhodl",
+    "ibrihamturay-coder",
+    "kitsboy",
+    "l0n0",
+    "laptopsplural",
+    "lirancohen",
+    "max-radin",
+    "nickdagreek1",
+    "satsmason",
+    "svrnsociety"
+  ]));
+  // In the cast as a character alone, a guest or a player, not as a contributor.
+  const invited = (login) => typeof login === "string" && (INVITED.has(login.toLowerCase()) || PLAYERS.has(login.toLowerCase()));
   // An Ooga's handle is its owner's GitHub login (scripts/character-identity.mjs `checkHandle`). These had another handle
   // once, by the login that owns them now: what was hashed from it keeps its look (characters.js `seedOf`), and the
   // owner's own repository may still name it (worker/src/character-repos.js). Never an alias: somebody else on GitHub
@@ -124,7 +146,7 @@
     "ottoz0r": "bc1gui"
   });
   const formerOf = (login) => { const key = String(login).toLowerCase(); return Object.hasOwn(FORMER, key) ? FORMER[key] : null; };
-  BL.contributorIdentities = { OWNERS, ownerOf, normalizeStats, INVITED, invited, FORMER, formerOf };
+  BL.contributorIdentities = { OWNERS, ownerOf, normalizeStats, INVITED, PLAYERS, invited, FORMER, formerOf };
   // Verified with GitHub /user/185141343 on 2026-11-04. `handle` is the account's login now; only an authenticated
   // numeric ID matches. `legacyLogin` is the one before, whose local saves are this account's and nobody else's.
   const ACCOUNTS = Object.freeze([
