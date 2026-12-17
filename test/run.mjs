@@ -35204,9 +35204,9 @@ const roomGo = (room) => `(() => { const B = window.__ooga; B.go("timechain", "$
 const timechainRoom = { name: "timechain room", why: "playthrough: a signed-out arrival gets a solo copy of its room with first-person, shoulder and orbit views, without weapons or a jetpack, its screens painted, and touches no network under nosim", run: async (b) => {
   const painted = await untilPage(b, 'B.scene === "timechain" && B.timechain.slots.every(s => s.shown)', 20000);
   const activity = await b.evaluate(`(() => {
-    const B = __ooga, C = BL.contributors, entry = C.roster.find(c => c.name === "nickdagreek1");
+    const B = __ooga, C = BL.contributors, entry = C.roster.find(c => c.name === "${NICK}");
     const saved = { lastCommitAt: entry.lastCommitAt, lastContributionAt: entry.lastContributionAt, activity: new Map(entry.activity) };
-    const row = document.querySelector('#roster [data-name="nickdagreek1"]'), state = row.querySelector(".roster-state"), age = row.querySelector(".roster-age");
+    const row = document.querySelector('#roster [data-name="${NICK}"]'), state = row.querySelector(".roster-state"), age = row.querySelector(".roster-age");
     try {
       entry.lastCommitAt = entry.lastContributionAt = Date.now() - 40 * 86400000;
       B.hud.setRosterRow(entry.name);
@@ -35215,7 +35215,7 @@ const timechainRoom = { name: "timechain room", why: "playthrough: a signed-out 
       const character = BL.characters.get(entry.name), login = character.github || character.handle;
       C.applySnapshot({ meta: { org: "OogaBoogaX", schema_version: 3 }, contributors: [{ login, last_seen_at: new Date(now).toISOString() }] }, now);
       return { away, fresh: !row.hidden && state.dataset.state === "working" && age.textContent === "0m ago",
-        same: document.querySelector('#roster [data-name="nickdagreek1"]') === node, scene: B.scene, player: B.pilot.player.traits.name };
+        same: document.querySelector('#roster [data-name="${NICK}"]') === node, scene: B.scene, player: B.pilot.player.traits.name };
     } finally { Object.assign(entry, saved); B.hud.setRosterRow(entry.name); }
   })()`);
   record("timechain roster: fresh contribution data unfolds and updates an Ooga absent from the room without recreating its row or changing the driven Ooga",

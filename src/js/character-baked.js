@@ -71,7 +71,9 @@
     && (c.color === undefined || HEX.test(c.color)) && [c.size, c.height].every((n) => n === undefined || Number.isInteger(n) && n >= 0 && n <= 1000);
   const made = (m) => plain(m) && only(m, ["source", "worn"]) && SOURCE.test(m.source || "") && plain(m.worn)
     && Object.keys(m.worn).length <= LIMITS.object && Object.entries(m.worn).every(([k, c]) => KEY.test(k) && choice(c));
-  const reproducible = (traits) => !!(traits && traits.baked && traits.baked.made && traits.source && traits.baked.made.source === traits.source);
+  // (A file renamed with its Ooga and not changed since is the same code: contributor-identities.js `SOURCES`.)
+  const reproducible = (traits) => !!(traits && traits.baked && traits.baked.made && traits.source
+    && (traits.baked.made.source === traits.source || BL.contributorIdentities.sameSource(traits.source, traits.baked.made.source)));
 
   // What an Ooga may cost everyone who meets it when its account is not in the island's cast (open joining): about four
   // times a median Ooga, so a full island of them stays drawable. `validate`'s second argument; the cast keeps LIMITS.

@@ -83,9 +83,9 @@
       if (problem) throw new Error(problem);
     } catch { return; }
     const c = data.character, base = own || current;
-    // Only the newest word for a handle is shown, and only as the character it replaces: the same handle (or the one its
-    // owner had before, in a file not yet baked again) and the same owner.
-    if (wanted.get(key) !== digest || c.handle !== base.handle && c.handle !== BL.characters.seedOf(base.handle) || (c.github || c.handle).toLowerCase() !== (base.github || base.handle).toLowerCase()) return;
+    // Only the newest word for a handle is shown, and only as the character it replaces: the same handle and owner, or
+    // the handle it had before, in a file not yet baked again (whose owner the Worker checked by their repository).
+    if (wanted.get(key) !== digest || (c.handle === base.handle ? (c.github || c.handle).toLowerCase() !== (base.github || base.handle).toLowerCase() : c.handle !== BL.characters.seedOf(base.handle))) return;
     return publish(revision(own || current, data, digest));
   };
 

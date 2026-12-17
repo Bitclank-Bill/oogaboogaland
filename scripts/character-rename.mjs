@@ -1,12 +1,13 @@
 // Renames an Ooga in the cast to its owner's GitHub login, after the owner renames their account or to mend a handle
 // that never matched: `npm run character:rename -- <handle> <login>`. Maintainers only. It asks GitHub that the login is
 // a person's account (and, where the Ooga's login has changed, that its old login no longer is another's), then changes
-// the character file, what its hashed looks come from (`FORMER`), the hats and wardrobe pieces credited to it, and
+// the character file, what its hashed looks come from (`FORMER`), the hash its baked looks were made from (`SOURCES`), the hats and wardrobe pieces credited to it, and
 // writes the migration for the handles D1 keeps. It runs no git. docs/account-rename-operator-path.md says how it lands.
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { LOGIN } from "../worker/src/contributor-policy.js";
+import { sourceOf } from "./character-bake.mjs";
 import { declaredIdentity } from "./character-identity.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -56,7 +57,12 @@ const rename = async (from, to) => {
   delete rows[github.toLowerCase()];
   rows[to.toLowerCase()] = first;
   const list = Object.keys(rows).sort().map((login) => `    ${JSON.stringify(login)}: ${JSON.stringify(rows[login])}`).join(",\n");
-  writeFileSync(identities, text.replace(/(const FORMER = Object\.freeze\(\{\n)[\s\S]*?(\n  \}\);)/, (_, a, b) => a + list + b));
+  // And the looks its owner baked from the file stay theirs to change.
+  const { SOURCES } = globalThis.BL.contributorIdentities, was = sourceOf(source), sources = { ...SOURCES, [sourceOf(renamed)]: [was, ...(SOURCES[was] || [])] };
+  delete sources[was];
+  const hashes = Object.keys(sources).sort().map((hash) => `    ${JSON.stringify(hash)}: Object.freeze(${JSON.stringify(sources[hash])})`).join(",\n");
+  writeFileSync(identities, text.replace(/(const FORMER = Object\.freeze\(\{\n)[\s\S]*?(\n  \}\);)/, (_, a, b) => a + list + b)
+    .replace(/(const SOURCES = Object\.freeze\(\{\n)[\s\S]*?(\n?  \}\);)/, (_, a, b) => a + hashes + (b.startsWith("\n") ? b : "\n" + b)));
   rmSync(file);
   writeFileSync(next, renamed);
   for (const path of CREDITS) {
