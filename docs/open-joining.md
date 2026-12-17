@@ -13,6 +13,12 @@ players at once for now ([A full island](#a-full-island)).
   owners are here. It ships in the page, so it stays bounded (`MAX_CHARACTERS`, 128). Joining no longer adds to it.
 - **Everyone else** is a player whose Ooga exists while they are here. It is named by their GitHub login in lower case.
   Its default look is hashed from that name, and a published one is fetched by the pages that meet it.
+  They are in no Contributing Oogas list and have no bed, cave or clanker at work: those mean contributing.
+- **Contributing turns a player into crew.** Once Oogatron counts a commit of theirs in an OogaBoogaX repository
+  (`contributorRows`; issues and comments alone do not), the job that follows each merge into `rock`
+  (`scripts/sync-characters.mjs`) gives them a place in the cast, which the next deploy brings to the island. From then on any activity there counts: they clank within an hour of
+  it, chill for a day, sleep for 30 and are away after that, here or not, as everyone in the cast does. Their
+  published look comes with them. The cast holds 128; past it, a newer contributor stays a player.
 - **Ooga Chat** keeps its own rule: speaking there by a GitHub account alone still takes a contributor
   (`chat-capability.js`).
 

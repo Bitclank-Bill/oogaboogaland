@@ -32,6 +32,7 @@ test("rule: anyone with a GitHub account signs in and has an Ooga named by their
   assert.equal(me.location, "/");
   const answer = (await call(me, env, "/api/me")).body;
   assert.equal(answer.character.handle, "brand-new");
+  assert.equal(answer.character.player, true, "a player, not a contributor");
   assert.ok(answer.character.lastCommit * 1000 < Date.now() - 3600000, "a visitor's slow clock still takes it");
   assert.equal(answer.openJoining, true);
   assert.equal((await signIn(env, "cave-name", 502)).location, "/?signin=name-taken");

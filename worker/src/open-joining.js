@@ -13,12 +13,12 @@ export const openJoining = (env) => !!env.DB && env.OPEN_JOINING === "1";
 const DATED_BACK_S = 86400;
 
 /** The Ooga an account owns, as `contributorDecision` answers it, with `joined: true` for one it has by open joining
- *  alone. A login that is another Ooga's name on the island gets none. */
+ *  alone, whose `character.player` says it has contributed nothing yet (contributors.js `addTemporary`). A login that is another Ooga's name on the island gets none. */
 export const accountDecision = async (env, { id, login, created_at: createdAt }) => {
   const decision = await contributorDecision(contributorForEnv(env), login, id, oogatron(env));
   if (decision.character || !decision.open || !openJoining(env)) return decision;
   const at = (createdAt || Math.floor(Date.now() / 1000)) - DATED_BACK_S;
-  return { character: { handle: login.toLowerCase(), joined: at, lastCommit: at }, fresh: true, joined: true };
+  return { character: { handle: login.toLowerCase(), joined: at, lastCommit: at, player: true }, fresh: true, joined: true };
 };
 
 export const PAUSES = Object.freeze(["joining", "publishing"]);
