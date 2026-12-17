@@ -73,7 +73,10 @@
     && Object.keys(m.worn).length <= LIMITS.object && Object.entries(m.worn).every(([k, c]) => KEY.test(k) && choice(c));
   const reproducible = (traits) => !!(traits && traits.baked && traits.baked.made && traits.source && traits.baked.made.source === traits.source);
 
-  const validate = (data) => {
+  // What an Ooga may cost everyone who meets it when its account is not in the island's cast (open joining): about four
+  // times a median Ooga, so a full island of them stays drawable. `validate`'s second argument; the cast keeps LIMITS.
+  const JOIN_LIMITS = Object.freeze({ bytes: 1024 * 1024, verts: 40000, faces: 30000 });
+  const validate = (data, budget = LIMITS) => {
     const fail = (where) => "character: " + where;
     if (!plain(data) || !only(data, ["standard", "body", "character", "hooks", "geometries", "nodes", "parts", "build", "bare", "made"])) return fail("fields");
     if (data.standard !== STANDARD) return fail("standard");
@@ -120,7 +123,7 @@
       for (const k of GEO_FLAGS) if (x[k] !== undefined && typeof x[k] !== "boolean") return fail(where + " " + k);
       verts += v.length / 3; faces += sizes.length;
     }
-    if (verts > LIMITS.verts || faces > LIMITS.faces) return fail("too detailed");
+    if (verts > budget.verts || faces > budget.faces) return fail("too detailed");
     for (let n = 0; n < N.length; n++) {
       const x = N[n], where = "node " + n;
       if (!plain(x) || !only(x, ["parent", "position", "rotation", "scale", "quaternion", "geometry", "legs", "tail", "spine", "skins", ...NODE_NUMBERS, ...NODE_FLAGS, ...NODE_OBJECTS])) return fail(where + " fields");
@@ -356,5 +359,5 @@
       .catch(retry);
   };
 
-  BL.characterBaked = Object.freeze({ STANDARD, BODY, LIMITS, HOOKS, validate, bake, restore, entry, reproducible, publishDeferred });
+  BL.characterBaked = Object.freeze({ STANDARD, BODY, LIMITS, JOIN_LIMITS, HOOKS, validate, bake, restore, entry, reproducible, publishDeferred });
 })();

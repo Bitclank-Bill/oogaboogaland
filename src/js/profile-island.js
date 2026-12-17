@@ -76,7 +76,15 @@
       title: returning ? `Welcome back, ${returning}` : "Welcome to Ooga Booga Land",
       bare: true,
       profile: { handle: own.handle, display: own.display || own.handle, revision: 0, equipment: null, sayings: [] },
-      note: {
+      note: net.state.openJoining ? {
+        lead: "This is the island's default Ooga. Sign in and you get your own right away.",
+        steps: [
+          { text: "Sign in with GitHub. No account yet? Making one is free.",
+            actions: [{ label: "Sign in with GitHub", primary: true, run: signIn }, { label: "Create a GitHub account", href: "https://github.com/signup" }] },
+          { text: "Want it to look like you? Design your own, and a pet if you like. It shows on the island within about a minute.",
+            actions: [{ label: "Make my Ooga", run: makeOoga }] }
+        ]
+      } : {
         lead: returning ? "There's no Ooga for your GitHub account yet. This is the island's default Ooga until yours arrives."
           : "This is the island's default Ooga. Here's how to get one of your own.",
         steps: [
@@ -124,11 +132,54 @@
     voice.away.hidden = here;
     voice.duel.hidden = !(here && BL.duel && BL.duel.offered(voiceFor));
   };
+  // Reporting another player's Ooga (worker/src/character-moderation.js), and for Team Ooga Booga acting on it at once.
+  const REASONS = [["look", "How it looks"], ["words", "What it says"], ["impersonation", "Pretending to be someone"], ["other", "Something else"]];
+  let care = null, careFor = "";
+  const buildCare = () => {
+    const el = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls; if (text) n.textContent = text; return n; };
+    const box = el("section", "profile-section profile-care"), head = el("h3", "profile-section-head", "Report this Ooga");
+    const row = el("div", "profile-voice-row"), why = el("select", "profile-care-why"), send = el("button", "profile-voice-mute", "Report"), said = el("p", "profile-voice-away");
+    why.setAttribute("aria-label", "What is wrong"); send.type = "button"; said.setAttribute("role", "status");
+    for (const [value, words] of REASONS) { const o = el("option", "", words); o.value = value; why.append(o); }
+    const post = async (path, body, done) => {
+      const handle = careFor;
+      let words = "Could not reach the island. Try again.";
+      try {
+        const res = await fetch(path, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ handle, ...body }) });
+        words = res.ok ? done : (await res.json()).error || words;
+      } catch { /* Said below. */ }
+      if (careFor === handle) said.textContent = words;
+    };
+    send.addEventListener("click", () => post("/api/characters/report", { reason: why.value }, "Thank you. A moderator will look."));
+    row.append(why, send);
+    box.append(head, row);
+    if (net.state.moderator) {
+      const team = el("div", "profile-voice-row");
+      for (const [action, label, sure, done] of [
+        ["block", "Remove character", "Take this character off the island? They can still play as a default Ooga.", "Removed. They wear the default Ooga now."],
+        ["ban", "Ban account", "Ban this account? They leave the island now and can't sign in again.", "Banned."]]) {
+        const b = el("button", "profile-voice-mute", label);
+        b.type = "button";
+        b.addEventListener("click", () => { if (window.confirm(sure)) post("/api/characters/moderation", { action, reason: why.value }, done); });
+        team.append(b);
+      }
+      box.append(team);
+    }
+    box.append(said);
+    care = { box, said };
+  };
   V.subscribe(paintVoice); net.subscribe(paintVoice); net.subscribeRoster(paintVoice); net.subscribeDuel(paintVoice);
   BL.profileOpen = (handle, options) => {
     const own = signedOutOwn(handle);
     const player = options && Number.isSafeInteger(options.player) && net.remotes.has(options.player) ? options.player : 0;
     if (player && !voice) buildVoice();
+    const reportable = player && net.state.me && net.state.characterRepos;
+    if (reportable) {
+      if (!care) buildCare();
+      careFor = BL.characters.get(handle)?.handle || handle;
+      care.said.textContent = "";
+      voice.box.append(care.box);
+    } else if (care) care.box.remove();
     voiceFor = player;
     const opened = dialog.open(own ? own.profile ? own.profile.handle : handle : handle, { ...options, ...own, aside: player ? voice.box : null });
     paintVoice();

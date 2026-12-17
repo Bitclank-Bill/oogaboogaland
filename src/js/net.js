@@ -1362,6 +1362,8 @@
       state.reviews = data.reviews === true;
       state.equipment = data.equipment === true;
       state.characterRepos = data.characterRepos === true;
+      state.openJoining = data.openJoining === true;
+      state.moderator = data.moderator === true;
       // The games the Worker hosts itself (worker/src/games.js), each followed over its own socket (game-net.js).
       state.games = Array.isArray(data.games) ? data.games.filter((g) => typeof g === "string").slice(0, 8) : [];
       state.resolved = data.player === null || !!state.me;

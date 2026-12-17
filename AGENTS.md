@@ -43,6 +43,7 @@ Start with the file's header comment. Read the relevant reference when you need 
 - [docs/adding-things.md](docs/adding-things.md): a contributor, a prop, a scene, a zone, a HUD element, a pop-up, a game's title card.
 - [docs/testing.md](docs/testing.md): which scenes to run for which files, what each scene proves, lanes, failures.
 - [docs/debug.md](docs/debug.md): `__ooga`, URL flags and fixtures; combat and the mirror.
+- [docs/open-joining.md](docs/open-joining.md): how players join without a pull request, its limits, moderation and pauses.
 - [docs/privacy.md](docs/privacy.md): everything the game and the Worker keep, about whom, and for how long.
 
 A change that alters what one of those says updates it in the same PR.

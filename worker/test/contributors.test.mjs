@@ -675,6 +675,11 @@ test("the scanner checks earlier character revisions and extracts only character
   current = null;
   author = "attacker";
   await assert.rejects(inspectSubmission(gh, { pr: 7, head }, rock), CharacterRejection);
+  // Once anyone joins by signing in, a new character is sent there instead; a change to one in the cast still lands.
+  author = "owner";
+  process.env.CHARACTER_OPEN_JOINING = "true";
+  try { await assert.rejects(inspectSubmission(gh, { pr: 7, head }, rock), /don't need a pull request to join/); }
+  finally { delete process.env.CHARACTER_OPEN_JOINING; }
 });
 
 const renameBase = `(() => {
