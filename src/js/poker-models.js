@@ -985,9 +985,10 @@
     if (era.art) S.addChild(base,node(era.art));
     S.addChild(group,label,stand);
     // The dealer, a full-sized gorilla (DEALER_SCALE), its deck and every card it deals poker-deal.js's (`table.deal`).
+    // (`deferDealer`: true for a table whose dealer comes later, "players" for one its players deal themselves)
     const agent = deferDealer ? null : dealerAgent(group, geo, DEALER_Z);
     S.addChild(root, group);
-    const table = { index: i, root: group, base, top, rim, felt, pinstripe, chairs, chips, backs, board, button, allIns, missed, label, plate:label, stand, piece, agent, deal: null,
+    const table = { index: i, root: group, base, top, rim, felt, pinstripe, chairs, chips, backs, board, button, allIns, missed, label, plate:label, stand, piece, agent, players: deferDealer === "players", deal: null,
       chairAt: new Float64Array(SEATS.length).fill(CHAIR_TUCK), chairHold: new Float64Array(SEATS.length), chairTaken: new Uint8Array(SEATS.length),
       beads: SEATS.map(() => null), toss: null, rise: 1, actors: new Array(SEATS.length).fill(null), version: -1 };
     chairOut.fill(CHAIR_TUCK, i * SEATS.length, (i + 1) * SEATS.length);
