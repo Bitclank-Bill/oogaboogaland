@@ -55,6 +55,22 @@ test("rule: a link finishes only for the player and the browser that started it"
   assert.equal((await readProfile(env, "zz-bob")).x, undefined);
 });
 
+test("rule: the callback is limited as the start is, so a made-up cookie can't spend calls to X", async () => {
+  const { env, start, back, calls } = setup();
+  const went = await start();
+  env.AUTH_LIMITER = { limit: async () => ({ success: false }) };
+  assert.equal(await back(went), "/?xlink=rate-limited");
+  assert.equal(calls.length, 0);
+});
+
+test("rule: a custom link shows no X account, only a post", () => {
+  const error = (url) => globalThis.BL.profilePolicy.clean({ links: [{ url }] }).errors["links.0"];
+  for (const url of ["https://x.com/satoshi", "https://x.com/satoshi/with_replies", "https://x.com/i/user/42", "https://x.com/intent/user?screen_name=satoshi",
+    "https://mobile.twitter.com/satoshi", "https://X.com./satoshi", "https://x.com/satoshi/status/1/../.."]) assert.ok(error(url), url);
+  for (const url of ["https://x.com/satoshi/status/123", "https://twitter.com/satoshi/status/123/photo/1?s=20", "https://x.com/i/web/status/123", "https://netflix.com/satoshi"])
+    assert.equal(error(url), undefined, url);
+});
+
 test("rule: one X account shows on one profile, the last to sign in with it", async () => {
   const { env, at, start, back } = setup();
   await back(await start());

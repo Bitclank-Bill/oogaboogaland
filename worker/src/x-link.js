@@ -42,6 +42,8 @@ export const createXLink = ({ session = getSessionFromRequest, fetcher = (...arg
     if (url.searchParams.get("error") === "access_denied") return back("denied");
     const code = url.searchParams.get("code");
     if (!code || !configured(env)) return back("failed");
+    // A browser can write its own cookie and state, so this is limited too: each code tried is a call to X.
+    if (!(await allowed(env.AUTH_LIMITER, clientIp(request)))) return back("rate-limited");
     try {
       // The player who asked, still signed in: an account switched meanwhile never takes the other's X account.
       const found = await session(request, env, true);

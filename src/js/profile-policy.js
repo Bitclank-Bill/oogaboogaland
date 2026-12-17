@@ -198,9 +198,10 @@
   };
 
   const plain = (v) => !!v && typeof v === "object" && !Array.isArray(v);
-  // An X account is shown only by signing in with it (worker/src/x-link.js), so a link to one is not taken here; a link to
-  // a post is.
-  const X_ACCOUNT = /^https:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/@?[A-Za-z0-9_]{1,15}\/?(?:[?#].*)?$/i;
+  // An X account is shown only by signing in with it (worker/src/x-link.js), so of X's own addresses a link takes a post's
+  // alone.
+  const X_HOST = /(?:^|\.)(?:x|twitter)\.com\.?$/, X_POST = /^\/(?:\w{1,15}|i\/web)\/status\/\d+(?:\/(?:photo|video)\/\d+)?\/?$/;
+  const otherX = (href) => { const { hostname, pathname } = new URL(href); return X_HOST.test(hostname) && !X_POST.test(pathname); };
   const FIELD = { npub: [npub, "Not a valid Nostr public key (npub1…)."],
     lnurl: [lnurl, "An LNURL (lnurl1…) or a Lightning Address (name@domain)."],
     onchain: [onchain, "Not a valid mainnet Bitcoin address (bc1…, 1… or 3…)."], silent: [silentPayment, "Not a valid mainnet Silent Payments address (sp1q…)."] };
@@ -244,7 +245,7 @@
           const url = typeof row.url === "string" ? link(row.url) : null;
           const labelError = textError(label, LABEL_MAX);
           if (!url) errors[`links.${i}`] = "An https:// address.";
-          else if (X_ACCOUNT.test(url)) errors[`links.${i}`] = "Connect X to show your X account.";
+          else if (otherX(url)) errors[`links.${i}`] = "Connect X to show your X account. Only links to posts work here.";
           else if (labelError) errors[`links.${i}`] = `Label: ${labelError}`;
           else links.push(label ? { label, url } : { url });
         });

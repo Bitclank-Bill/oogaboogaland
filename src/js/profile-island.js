@@ -49,10 +49,10 @@
   };
   const askX = (method) => fetch("/auth/x/link", { method, credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } });
   const X = {
-    connect: async () => {
+    connect: async (ready) => {
       try {
         const res = await askX("POST"), data = await res.json().catch(() => ({}));
-        if (res.ok && typeof data.url === "string" && data.url.startsWith("https://x.com/")) { location.assign(data.url); return ""; }
+        if (res.ok && typeof data.url === "string" && data.url.startsWith("https://x.com/")) { if (ready()) location.assign(data.url); return ""; }
         return res.status === 401 ? "Sign in again to connect X." : res.status === 429 ? "Too many tries. Wait a minute and try again." : "Couldn't reach X. Try again.";
       } catch { return "Couldn't reach X. Try again."; }
     },

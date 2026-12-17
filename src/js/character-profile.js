@@ -15,7 +15,7 @@
 // revision, equipment, … }`), `save(body)` (a promise of `{ status, profile?, errors? }`), `mine()` (the handle the
 // visitor owns, or null), `lines(handle)` (its file's own sayings), `preview()` (a promise, true once the 3D code is
 // here), optional `saved(profile)`, optional `x()` (how X is connected from this page: `{ connect, disconnect }`,
-// `connect` a promise of an error's words, or of nothing as the page leaves for X, and `disconnect` a promise of the
+// `connect(ready)` a promise of an error's words, or of nothing, the page leaving for X only if `ready()` still says so once X's address is here, and `disconnect` a promise of the
 // profile without it, or null; `{ href }`, the page where it is; or null, where it can't be) and optional `qr()` (a promise, settled once `BL.qr` is here, for a page that
 // fetches it later). `open`'s `aside`, a node the page builds, shows under the profile while it
 // is open, the island's controls for a player's voice (profile-island.js), even when the profile can't load. Returns `{ open(handle), refresh(handle, equipment), close(), node }`: `refresh`
@@ -349,6 +349,8 @@
           if (!fields || !row.isConnected) return;
           if (!next) { remove.disabled = false; error.textContent = "Couldn't disconnect X. Try again."; return; }
           profile = { ...profile }; delete profile.x;
+          // Back from connecting it, the note over the profile says so.
+          showNote(null); pageNote = false;
           fields.x = xRow(profile); row.replaceWith(fields.x);
           fields.x.querySelector("button")?.focus();
         });
@@ -358,8 +360,10 @@
         connect.addEventListener("click", async () => {
           if (dirty()) { error.textContent = "Save or discard your changes first."; return; }
           connect.disabled = true; error.textContent = "";
-          const words = await way.connect();
-          if (words) { connect.disabled = false; error.textContent = words; }
+          // Asked again as the page is about to leave: the form may have been edited, or closed, meanwhile.
+          const words = await way.connect(() => row.isConnected && !dirty());
+          connect.disabled = false;
+          error.textContent = words || (row.isConnected && dirty() ? "Save or discard your changes first." : "");
         });
         row.append(make("p", "profile-help", "Sign in with X to show your account here. Nothing is ever posted."), connect);
       }
