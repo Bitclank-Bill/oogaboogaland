@@ -22228,7 +22228,7 @@ const petOptInWire = () => {
     Object.defineProperty(BL, "characters", { configurable: true, writable: true, value: api });
     const add = api.add;
     api.add = (character) => {
-      if (character.handle === "Bitclank-Bill") { window.__billFileOptsIn = character.look.petRidesHat === true; character.look.petRidesHat = true; }
+      if (["Bitclank-Bill", "Bitcoin-Bill"].includes(character.handle)) { window.__billFileOptsIn = character.look.petRidesHat === true; character.look.petRidesHat = true; }
       return add(character);
     };
   } });
@@ -22471,7 +22471,7 @@ const hubPetRides = { name: "hub pet rides", why: "regression: a dog leaving a b
     const follows=(a)=>a.pet.mode===0&&a.pet.node.quaternion===null&&heel(a)<0.3&&!H.near(a.pet.x,a.pet.z,0.3)&&Math.abs(a.pet.feet-B.headquarters.solids.supportAt(a.pet.x,a.pet.z,a.pet.feet,a.pet.feet,a))<0.01;
     const lie=(a)=>{const entered=H.enter(a,s,seat=>B.crew.sitPlayer(seat));B.advance(2,1/60);return entered;};`;
   const ready = await b.evaluate(`(() => { const B=__ooga,H=BL.scenes.hub.debug.hammock,s=H.seats[0];
-    const selected=B.pilot.possess(B.cavemen.get("Bitclank-Bill"));
+    const selected=B.pilot.possess(B.cavemen.get("${BILL}"));
     B.pilot.navigate({position:{x:s.walkAt.x,y:s.floor,z:s.walkAt.z},yaw:s.ry,pitch:.5,dist:6});B.advance(1,1/60);
     return {selected,jet:!!B.crew.player.jet}; })()`);
   // The jetpack through its real key: on the hat while worn, down beside him when it comes off.
@@ -22497,10 +22497,10 @@ const hubPetRides = { name: "hub pet rides", why: "regression: a dog leaving a b
     return {hatAgain,entered,error,resting,backToHat,jetOff,bare,landed,clearOfBed,followed,tipLanded,feet:pet.feet,mode:pet.mode}; })()`);
   // Another page's Bill, through the real pool, bed and ground: and the yap's target, the nearest live body and never an NPC.
   const remote = await b.evaluate(`(() => { ${setup}
-    const rest=[0,2,255,0,0,0],npc=B.cavemen.get("Bitclank-Bill");
+    const rest=[0,2,255,0,0,0],npc=B.cavemen.get("${BILL}");
     const selected=B.pilot.possess(B.cavemen.get("portlandhodl"));
     B.pilot.navigate({position:{x:s.walkAt.x+6,y:s.floor,z:s.walkAt.z+6},yaw:s.ry,pitch:.5,dist:6});
-    const rec={id:9901,login:"Bitclank-Bill",display:"Bill",body:"Bitclank-Bill",zone:"outside",x:s.restX,y:s.restY,z:s.restZ,yaw:s.ry,jet:0,weapon:0,rest};
+    const rec={id:9901,login:"Bitclank-Bill",display:"Bill",body:"${BILL}",zone:"outside",x:s.restX,y:s.restY,z:s.restZ,yaw:s.ry,jet:0,weapon:0,rest};
     BL.net.remotes.set(rec.id,rec);B.advance(2,1/60);
     const R=BL.remotePlayers.body(rec.id),rdog=R.pet.node,reactions=D.petReactions,resting=onStomach(R),hidden=rdog.sightHidden===true;
     Object.assign(npc.root.position,{x:s.restX+1,y:s.floor+npc.baseY,z:s.restZ+1});npc.root.visible=true;B.advance(1/60,1/60);const npcIgnored=reactions.target===null;
@@ -39177,7 +39177,7 @@ const hangarShuffleSafety = { name: "hangar shuffle safety", why: "rule: the Jet
 scene("hangar", { query: "character=portlandhodl", opts: { motion: true }, steps: [hangarWalking, hangarDoor, hangarFire, hangarAnomalies, hangarShuffleSafety, trip("hangar")] });
 // EntropyLab's hall (the scene `cleanroom`), behind the island lab's sliding doors. Bitclank-Bill wears a hat and a
 // belt and keeps a pet, which is everything the suit and the deck have rules for.
-const CLEAN_OOGA = "Bitclank-Bill", CLEAN_QUERY = `character=${CLEAN_OOGA}`;
+const CLEAN_OOGA = BILL, CLEAN_QUERY = `character=${CLEAN_OOGA}`;
 const cleanroomWalking = { name: "cleanroom walking", why: "rule: W A S D walk the visitor's Ooga their way on screen on the clean room's lab floor, where it carries no weapon", run: async (b) => {
   // The most open floor in the hall: the back of bay 01, before the cross aisle to bay 07, 4 m clear every way.
   const ooga = await walkKeys(b, CLEAN_OOGA, -0.3, -19.9, [0, 2.2], 0.5);
