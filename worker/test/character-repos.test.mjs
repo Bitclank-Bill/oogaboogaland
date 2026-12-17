@@ -483,3 +483,25 @@ test("rule: the move notice is asked of an Ooga not yet published where the isla
   assert.deepEqual(JSON.parse(manifest), { standard: 1, characters: ["Ooga"] });
   assert.ok(message.includes("characters/Ooga/character.json") && message.includes("ooga/ooga-characters"));
 });
+
+test("regression: a page loaded after the message was copied looks for the repository itself; any other asks for nothing", async (t) => {
+  const saved = new Map(), stored = { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v), removeItem: (k) => saved.delete(k) };
+  const node = () => ({ dataset: {}, append() {}, setAttribute() {}, addEventListener() {} });
+  const published = { repository: "me/ooga-characters", error: null, characters: [{ handle: "Ooga" }] }, missing = { repository: null, error: null, characters: [] };
+  const was = Object.fromEntries(["window", "document", "localStorage", "fetch"].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+  t.after(() => { for (const [k, d] of Object.entries(was)) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; });
+  const set = (k, value) => Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
+  const calls = [];
+  set("window", { BL: { net: { state: { me: { id: 7, login: "me" }, characterRepos: true }, ownCharacter: () => ({ handle: "Ooga", source: "x" }), subscribe: () => () => {} } }, setTimeout, clearTimeout });
+  set("document", { hidden: false, createElement: node });
+  set("localStorage", stored);
+  set("fetch", async (path, init) => { calls.push(init.method || "GET"); return Response.json(init.method === "POST" ? published : missing); });
+  await import("../../src/js/character-move.js?load");
+  const load = async () => { calls.length = 0; const notice = window.BL.characterMove.create({ onChange() {} }); await new Promise((r) => setTimeout(r, 40)); notice.dispose(); return [notice.needed, ...calls]; };
+  assert.deepEqual(await load(), [true, "GET"]);
+  saved.set("oogaboogaland.move-asked.7", String(Date.now() - 3 * 86400000));
+  assert.deepEqual(await load(), [true, "GET"], "long ago");
+  saved.set("oogaboogaland.move-asked.7", String(Date.now() - 3600000));
+  assert.deepEqual(await load(), [false, "GET", "POST"]);
+  assert.equal(saved.size, 0, "and forgotten once it has moved");
+});

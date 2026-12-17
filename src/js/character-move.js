@@ -21,6 +21,11 @@
   };
   // How often, and for how long, the page looks for what the agent pushed (the Worker checks at most every 15 s).
   const LOOK_MS = 20000, LOOKS = 60;
+  // When this account last copied the message, so a page loaded while its agent is still at work, or after, looks too:
+  // the Worker by itself looks for a repository it has not found only once a day.
+  const ASKED_MS = 2 * 86400000, askedKey = (id) => `oogaboogaland.move-asked.${id}`;
+  const askedLately = (id) => { try { const ago = Date.now() - Number(localStorage.getItem(askedKey(id))); return ago >= 0 && ago < ASKED_MS; } catch { return false; } };
+  const remember = (id, on) => { try { if (on) localStorage.setItem(askedKey(id), String(Date.now())); else localStorage.removeItem(askedKey(id)); } catch { /* This visit still looks. */ } };
   const WAITING = "Now paste it to your clanker. Your Ooga's file is in your downloads, and this goes away once it has moved.";
   const fileOf = (handle) => `${handle}-ooga.json`;
   // The whole job, for an agent that knows nothing of the island. It pushes plain data and runs none of our code.
@@ -99,7 +104,7 @@ When it's pushed, tell me to go back to the island. It picks up the change by it
       const was = needed;
       needed = next.needed;
       if (needed) { if (!node) build(); paint(); }
-      if (was !== needed) { if (!needed) { node = null; stopLooking(); } onChange(); }
+      if (was !== needed) { if (!needed) { node = null; stopLooking(); remember(account, false); } onChange(); }
     };
     const request = async (path, init) => {
       const res = await fetch(path, { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" }, signal: AbortSignal.timeout(20000), ...init });
@@ -110,12 +115,15 @@ When it's pushed, tell me to go back to the island. It picks up the change by it
       if (!who) return;
       try {
         const reply = await request("/api/characters/repo");
-        if (!disposed && id === account && ticket === asked && reply.status === 200) settle(read(reply.data, who.handle));
+        if (!disposed && id === account && ticket === asked && reply.status === 200) {
+          settle(read(reply.data, who.handle));
+          if (needed && !timer && askedLately(id)) { looks = LOOKS; lookAgain(0); }
+        }
       } catch { /* Asked again on the next visit. */ }
     };
     // Looks for what the agent pushed, only while the tab shows, until it is published or LOOKS have gone by.
     const stopLooking = () => { window.clearTimeout(timer); timer = 0; looks = 0; };
-    const lookAgain = () => { window.clearTimeout(timer); timer = window.setTimeout(check, LOOK_MS); };
+    const lookAgain = (wait = LOOK_MS) => { window.clearTimeout(timer); timer = window.setTimeout(check, wait); };
     const check = async () => {
       const who = own(), id = account;
       if (disposed || !needed || !who) return;
@@ -154,6 +162,7 @@ When it's pushed, tell me to go back to the island. It picks up the change by it
       ask.textContent = copied ? "Copied. Copy again" : "Try copying again";
       status.textContent = copied ? WAITING : "Copy the message above and paste it to your clanker.";
       if (fixture) return;
+      remember(id, true);
       looks = LOOKS; lookAgain();
     }
     async function move() {

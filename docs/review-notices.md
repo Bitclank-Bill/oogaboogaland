@@ -26,7 +26,8 @@ nobody is asked whose Ooga is already published.
 saved with their account (`bakeOwn`), checked by the same validator. The agent makes the public repository and pushes
 that file and `ooga.json`. It needs `gh`, and no build, clone or GitHub App. While the tab shows, the page then asks
 `POST /api/characters/repo/sync` every 20 s for up to 20 minutes, passes on anything the island refused, and drops the
-notice once the Ooga is published.
+notice once the Ooga is published. The browser remembers for two days that this account copied the message
+(localStorage `oogaboogaland.move-asked.<id>`, gone once the Ooga has moved), so a page loaded meanwhile looks too.
 
 Folded under it, for a player with no agent, where the Worker can save to repositories:
 
