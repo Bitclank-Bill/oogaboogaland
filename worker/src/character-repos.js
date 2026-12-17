@@ -289,9 +289,9 @@ export const saveCharacter = async (request, env, player) => {
   if (!appConfigured(env)) return json({ error: "Saving to repositories is not set up here" }, 503);
   const now = Math.floor(Date.now() / 1000);
   // At most one save every SAVE_EVERY_S an account, claimed so two tabs at once save once. Its own timestamp, which
-  // only the player's own saves and checks move, so nothing anyone else sends can keep it refusing.
-  const claimed = await env.DB.prepare(`INSERT INTO character_repos (player_id, checked_at, acted_at) VALUES (?, 0, ?)
-    ON CONFLICT(player_id) DO UPDATE SET acted_at = excluded.acted_at WHERE character_repos.acted_at <= ?`).bind(player.id, now, now - SAVE_EVERY_S).run();
+  // only the player's own saves move, so neither a check just before it nor anything anyone else sends keeps it refusing.
+  const claimed = await env.DB.prepare(`INSERT INTO character_repos (player_id, checked_at, saved_at) VALUES (?, 0, ?)
+    ON CONFLICT(player_id) DO UPDATE SET saved_at = excluded.saved_at WHERE character_repos.saved_at <= ?`).bind(player.id, now, now - SAVE_EVERY_S).run();
   if (!claimed.meta?.changes) return json({ error: "Saved a moment ago; try again shortly" }, 429, { "retry-after": String(SAVE_EVERY_S) });
   let body;
   try { body = JSON.parse(await readBody(request, baked.LIMITS.bytes + 4096) || "null"); } catch { body = null; }

@@ -159,12 +159,18 @@ When it's pushed, tell me to go back to the island. It picks up the change by it
     async function move() {
       const who = own(), id = account;
       if (!who || fixture) return;
+      // The page's own looking would spend the Worker's allowance for this press.
+      const looking = !!timer;
+      stopLooking();
       go.disabled = true; status.textContent = "Looking for your repository…";
       let words = "GitHub could not be reached. Try again in a moment.";
       try {
-        const reply = await request("/api/characters/repo/sync", { method: "POST" });
+        let reply = await request("/api/characters/repo/sync", { method: "POST" });
+        // Checked moments ago: what that check found is as good.
+        const recent = reply.status === 429;
+        if (recent) reply = await request("/api/characters/repo");
         if (disposed || id !== account || !node) return;
-        if (reply.status === 429) words = "Checked a moment ago. Try again in 15 seconds.";
+        if (recent && (reply.status !== 200 || blocked(read(reply.data, who.handle), net.state.me.login))) words = "Checked a moment ago. Try again in 15 seconds.";
         else if (reply.status === 200) {
           const next = read(reply.data, who.handle);
           words = next.needed ? blocked(next, net.state.me.login) : "";
@@ -172,7 +178,7 @@ When it's pushed, tell me to go back to the island. It picks up the change by it
           settle(next);
         }
       } catch { /* `words` says so. */ }
-      if (node) { status.textContent = words; go.disabled = false; }
+      if (node) { status.textContent = words; go.disabled = false; if (looking) { looks = LOOKS; lookAgain(); } }
     }
     const onNet = () => {
       const me = net.state.me, id = me ? me.id : 0;

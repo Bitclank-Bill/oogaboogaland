@@ -416,7 +416,7 @@ test("character repos: Save refuses a stale base, a push the island has not read
   const s = setup(t), { DB, env, gh, me } = s;
   withApp(t, s);
   await syncRepository(env, me, { force: true });
-  const again = () => DB.raw.prepare("UPDATE character_repos SET checked_at = checked_at - 60, acted_at = acted_at - 60").run();
+  const again = () => DB.raw.prepare("UPDATE character_repos SET checked_at = checked_at - 60, acted_at = acted_at - 60, saved_at = saved_at - 60").run();
   const next = JSON.parse(CANONICAL); next.character.display = "Dressed";
   again();
   assert.equal((await saving(env, me, { handle: "w-s-bitcoin", base: "0".repeat(64), character: next })).status, 409);
@@ -449,7 +449,9 @@ test("playthrough: moving an Ooga to a repository just made: empty it is refused
   assert.equal(empty.status, 409);
   assert.match((await empty.json()).error, /no commits yet\. Add a README/);
   gh.head = SHA(1);
-  DB.raw.prepare("UPDATE character_repos SET acted_at = 0").run();
+  DB.raw.prepare("UPDATE character_repos SET saved_at = 0").run();
+  // The notice's last step has just checked for the repository: that never holds back the Save after it.
+  DB.raw.prepare("UPDATE character_repos SET acted_at = ?").run(Math.floor(Date.now() / 1000));
   // What the notice's last step reads: found, nothing published yet, and the App to save with.
   const sync = await handleCharacterRepos(new Request("https://site.test/api/characters/repo"), env, new URL("https://site.test/api/characters/repo"));
   assert.equal(sync.status, 401, "only for a signed-in account");
