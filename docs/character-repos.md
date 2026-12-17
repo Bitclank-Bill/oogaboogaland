@@ -25,7 +25,7 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
   character. Each code file's SHA-256 rides with it (`characters.setSource`), and the identity check counts baked owners.
 - All 70 characters of the cast bake, pass the validator and restore to the same nodes, meshes, heads and pixels as
   their builders make (vertices are kept at 32 bits, the precision the renderer draws). Sizes: median 282 KB, the
-  largest (Bitcoin-Bill) 1.45 MB; 24 to 88 KB over the wire with brotli.
+  largest (Bitclank-Bill) 1.45 MB; 24 to 88 KB over the wire with brotli.
 - `worker/src/character-repos.js` (migration `0022_character_repos.sql`), on while `CHARACTER_REPOS` is "1":
   - Nothing is linked by hand: the repository is `<login>/ooga-characters`, public, on the player's own account, found
     by that name and then followed by GitHub's numeric id (a rename keeps it; a transfer, deletion or turning private
@@ -249,7 +249,7 @@ subscriptions given more. What a budget should measure is what a character costs
 it downloads it and every page draws it:
 
 - **Detail** (vertices and faces), which is the cost on every viewer's GPU. This is the budget worth tiering. Today's
-  median Ooga is a sensible free amount; the cap above, about Bitcoin-Bill, is the most any tier should reach.
+  median Ooga is a sensible free amount; the cap above, about Bitclank-Bill, is the most any tier should reach.
 - **Bytes**, which follows detail closely and costs download and storage.
 - **Revisions per day**, which cost storage and review attention. Characters per account are not a budget: every account has one.
 

@@ -18,9 +18,10 @@ designed and not built, and should come before production is opened: one island 
 
 An account is decided by `accountDecision` (`worker/src/open-joining.js`): the cast's owner, else a contributor Oogatron
 vouches for, else open joining. An Oogatron outage cannot stop a newcomer. Display names are free
-to match; only the GitHub login tells two accounts apart. One clash is left: an Ooga in the cast whose handle is not its
-owner's login (`bc1gui`, `NickDaGreek`, `itsLiran`, `Bitcoin-Bill`, `joecarlasare`). A different GitHub account that has
-one of those as its login gets no Ooga (`?signin=name-taken`), since the island would take the two for one.
+to match; only the GitHub login tells two accounts apart. Every Ooga in the cast is named for its owner's login
+too (`scripts/character-rename.mjs` follows a rename), so a clash needs an owner who renamed their GitHub account and a
+stranger who then took the old login before the cast followed. That stranger gets no Ooga until it has
+(`?signin=name-taken`), since the island would take the two for one.
 
 ## What grows with the players, and what does not
 
@@ -72,7 +73,7 @@ await moderate({ action: "unblock", handle: "someone" });   // also: block, ban,
    `npx wrangler r2 bucket create oogaboogaland-staging-characters` and
    `npx wrangler r2 bucket create oogaboogaland-production-characters`. Characters already in D1 stay there and are
    served from there until their next revision.
-2. Deploy staging (migration `0028_open_joining.sql`). Sign in with an account that has never contributed, publish a
+2. Deploy staging (migrations `0028_open_joining.sql` and `0029_match_ooga_names.sql`). Sign in with an account that has never contributed, publish a
    repository for it, and meet it from a second account.
 3. Production: set `OPEN_JOINING` to `"1"` and deploy.
 4. Set the repository variable `CHARACTER_OPEN_JOINING` to `true`. The intake then turns away a pull request that adds a
