@@ -19,9 +19,10 @@ Making an Ooga lets you play. To be listed as a contributor too, see
 Build the character and pet together in `src/characters/<handle>.js` in a local copy of
 [OogaBoogaX/oogaboogaland](https://github.com/OogaBoogaX/oogaboogaland).
 The player keeps the finished design in their public `<login>/ooga-characters`
-repository. Only a small joining file goes to the island (section 8). After
-it merges and the site deploys, the player can sign in. Later changes go
-straight to their repository (section 10).
+repository. While joining is open (check it in section 1) nothing goes to the island: the
+player signs in with GitHub and the island wears the Ooga from their repository. Otherwise a
+small joining file goes to the island (section 8), and the player signs in once it merges and
+the site deploys. Later changes go straight to their repository (section 10).
 
 Read the [build rules](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/AGENTS.md)
 under **A contributor**, the [contribution rules](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/CONTRIBUTING.md),
@@ -78,8 +79,24 @@ gh api user --jq .login
 ```
 
 That answer is the handle. Use it, never a login typed in the chat, and show it to them to
-check it is the account they mean: the intake takes the PR's author as the character's
-owner, and refuses a file named for anyone else.
+check it is the account they mean: the island takes the signed-in account (or the PR's
+author) as the character's owner, and refuses a file named for anyone else.
+
+**Is joining open?** Ask the live island before you build anything:
+
+```bash
+curl -s https://oogabooga.land/api/me
+```
+
+With `"openJoining":true` in the answer the player joins by signing in, with no joining PR,
+and a newcomer's file has three rules from the start (a player already in the island's cast
+keeps their own name and the cast's limits):
+
+- The handle, and the file's name, is their login **in lower case**: `Brand-New` builds
+  `src/characters/brand-new.js` with `handle: "brand-new"`. The island refuses any other
+  spelling, even where local checks pass it.
+- No `display`: they set the name shown above them on the island.
+- At most 40,000 vertices and 30,000 faces drawn, and 1 MiB baked (`characterBaked.JOIN_LIMITS`).
 
 **The tools.** Check Git, Node 22 or newer and Chrome for the preview pictures.
 Install what's missing with their OK (Node from [nodejs.org](https://nodejs.org),
@@ -207,6 +224,7 @@ comments you need kept (the bundle rewrites the file from its data).
 ```
 
 - `handle` is the owner's GitHub login, always, and the file's name; `display` a name of at most 39 characters.
+  While joining is open, a newcomer's handle is the login in lower case and `display` is left out (section 1).
 - `joined` and `lastCommit` are Unix seconds, never in the future. `joined` orders the
   roster. For a new Ooga set both to now, the number `date +%s` prints: the numbers in the
   example above are only placeholders, and `npm run test:unit` fails a new player's file
@@ -471,17 +489,9 @@ repository too, so it is kept there, in the player's own hands, from now on.
 Give them a link to their repository after the push. Ask "Would you like me
 to submit your Ooga to the game for review?"
 
-**Is joining open?** Ask the live island:
-
-```bash
-curl -s https://oogabooga.land/api/me
-```
-
-With `"openJoining":true` in the answer there is **no joining PR**. The player signs in on
-the island with GitHub and has an Ooga at once. Their repository's Ooga shows on it within about a
-minute of their signing in. Skip the rest of this section and go to section 9. In their character
-file the handle must be their login in lower case, with no `display` (they set their name
-on the island), and it may have at most 40,000 vertices and 30,000 faces.
+**Is joining open?** You checked in section 1. If it is, there is **no joining PR**. The player
+signs in on the island with GitHub and has an Ooga at once. Their repository's Ooga shows on it
+within about a minute of their signing in. Skip the rest of this section and go to section 9.
 
 Without it, they join the older way:
 
