@@ -6,6 +6,7 @@
   "use strict";
   const BL = window.BL, { clamp } = BL.math;
   const angle = a => Math.atan2(Math.sin(a), Math.cos(a));
+  const DECK_SLACK = 0.6;
   let driven = null;
   const sample = visual => driven && driven.visualData === visual ? driven.pet?.drive : null;
   const available = c => c?.pet?.warm && c.pet.node.visible && !c.pet.mode && !c.pet.wrapping
@@ -100,9 +101,10 @@
       a[0] = p.x; a[1] = p.feet; a[2] = p.z;
       p.heading = a[3];
     } else {
-      const mix = !p.warm || distance > 4 ? 1 : 1 - Math.exp(-18 * dt);
-      p.x += dx * mix; p.z += dz * mix; p.feet += (a[1] - p.feet) * mix;
-      p.heading += angle(a[3] - p.heading) * mix;
+      // Aboard a moving ship its sampled place slides over the deck it is carried with: it walks only past that slack.
+      const mix = (!p.warm || distance > 4 ? 1 : 1 - Math.exp(-18 * dt)) * (p.deck && distance < 4 ? Math.max(0, 1 - DECK_SLACK / (distance || 1)) : 1);
+      p.x += dx * mix; p.z += dz * mix; p.feet += (a[1] - p.feet) * (p.deck ? 1 - Math.exp(-18 * dt) : mix);
+      p.heading += angle(a[3] - p.heading) * (p.deck ? 1 - Math.exp(-18 * dt) : mix);
       moved = distance * mix;
     }
     p.mode = 0; p.warm = true; p.speed = dt > 0 ? moved / dt : 0;
