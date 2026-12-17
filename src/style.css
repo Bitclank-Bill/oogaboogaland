@@ -730,7 +730,7 @@ body[data-active-scene="block"] .view-hud {
   .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden])~.joysticks,
   .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden])~.bottom-hud>.act { display: block; }
 
-  .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden])~:is(.joysticks, .bottom-hud, #block, #poker) { --stick-bottom: var(--drawer-lift); }
+  .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden])~:is(.joysticks, .bottom-hud, #block, #poker, .keep-cannon-leave, .rulers-tools) { --stick-bottom: var(--drawer-lift); }
   .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden])~.bottom-hud>.act {
     bottom: calc(var(--drawer-lift) + var(--act-inset) - var(--stick-inset));
   }
@@ -6756,7 +6756,7 @@ body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none;
   display: none;
 }
 
-.joysticks, .bottom-hud, #block, #poker {
+.joysticks, .bottom-hud, #block, #poker, .keep-cannon-leave, .rulers-tools {
   --stick-bottom: calc(max(48px, var(--stick-inset) - var(--home-chrome)) + var(--safe-bottom));
 }
 
@@ -14978,7 +14978,7 @@ body.dsb-menu-open :is(.bottom-hud,.top-hud,#joy-move,#joy-look,#act,.weapon-hud
 .wallet-throw { min-height: 36px; padding: 0 14px; color: #2a1d17; background: linear-gradient(#ffcf6b,#e2a04a); border: 2px solid #8a5a32; border-radius: 6px; font: 600 12px system-ui; letter-spacing: .06em; cursor: pointer; }
 .wallet-throw:hover { background: linear-gradient(#ffd98a,#f0b05a); }
 /* On touch screens the top holds the scene's buttons: the line sits over the act button, between the sticks. */
-@media (pointer: coarse) { .wallet-carry { top: auto; bottom: calc(172px + var(--safe-bottom)); max-width: min(420px, calc(100vw - 32px)); } }
+@media (pointer: coarse) { .wallet-carry { top: auto; bottom: calc(198px + var(--safe-bottom)); max-width: min(420px, calc(100vw - 32px)); } }
 
 .studio-session { width:min(42rem,calc(100vw - 2rem)); max-height:85vh; overflow:auto; background:#211b25; color:var(--fg); border:1px solid #aa8054; border-radius:.75rem; padding:1.2rem; }
 .studio-session::backdrop { background:rgba(0,0,0,.65); }
@@ -18883,6 +18883,14 @@ body[data-ui="next"] .sheet .sheet-edge:is(:active, :focus-visible)::after { opa
   body[data-thumbs] .block-paint { bottom: calc(var(--thumb-y) - 56px); }
   body[data-ui="next"][data-thumbs] .joysticks > .attack-hud { display: block; bottom: calc(var(--thumb-y) - 56px); }
 }
+/* What else stood in that corner keeps clear of the pair: a manned cannon's way off and the Without Rulers shop's tools go
+   above it, and the Observatory's curve panel beside it on a wide tablet. */
+@media (pointer: coarse) {
+  body[data-thumbs] :is(.keep-cannon-leave, .rulers-tools) { bottom: calc(var(--stick-bottom) + var(--stick-size) / 2 + 66px); }
+}
+@media (pointer: coarse) and (min-width: 1040px) and (min-height: 520px) {
+  body[data-thumbs] #stage:has(#act:not([hidden])) > #curve-projector { right: calc(var(--stick-size) + 48px + var(--safe-right)); }
+}
 /* Upright, the greeter's choices are wider than the gap between the stick and the buttons, so they stand above both. */
 @media (pointer: coarse) and (orientation: portrait) and (max-width: 720px) {
   body[data-thumbs] .greeter-menu:not(.greeter-tour) { bottom: calc(max(48px, var(--stick-inset) - var(--home-chrome)) + var(--safe-bottom) + var(--stick-size) + 18px); }
@@ -19173,7 +19181,7 @@ body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .n
   #stage > #curve-projector #curve-focus { flex-grow: 2; }
 }
 @media (pointer: coarse) and (orientation: portrait) {
-  #stage > #curve-projector, #stage:has(#act:not([hidden])) > #curve-projector { bottom: calc(184px + var(--safe-bottom)); }
+  #stage > #curve-projector, #stage:has(#act:not([hidden])) > #curve-projector { bottom: calc(198px + var(--safe-bottom)); }
 }
 @media (max-height: 519px) {
   #stage > #curve-projector, #stage:has(#act:not([hidden])) > #curve-projector {
