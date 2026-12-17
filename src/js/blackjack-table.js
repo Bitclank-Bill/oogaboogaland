@@ -547,10 +547,15 @@
       if (a === "insure" || a === "decline") return s.phase === "insurance" && p.insure === null;
       return s.turn === mine && s.actions.includes(a);
     };
+    // A sitter whose eyes would sit below the rail gets the chair's booster (poker-models.js `seatLift`).
+    let pad = null;
     const pose = () => {
+      if (pad) { pad.visible = false; pad = null; }
       if (mine < 0 || table < 0) return false;
+      const lift = PM.seatLift(avatar);
+      if (lift > 0) { pad = models[table].chairs[mine].booster; pad.scale.y = lift; pad.visible = true; }
       const t = places[table], s = F.hallSeats[mine], r = avatar.root;
-      r.position.x = t.x + s.x - s.nx*.08; r.position.z = t.z + s.z - s.nz*.08; r.position.y = (t.y || 0) + PM.sitY(avatar.traits.height);
+      r.position.x = t.x + s.x - s.nx*.08; r.position.z = t.z + s.z - s.nz*.08; r.position.y = (t.y || 0) + (lift > 0 ? PM.tableSitY(avatar) : PM.sitY(avatar.traits.height));
       r.rotation.y = s.yaw; PM.sitPose(avatar); models[table].dealer.poseSignal(avatar,mine); turnHead(avatar,headX,headY); return true;
     };
     const setGlance = n => {
@@ -574,7 +579,7 @@
           pitch = BL.math.clamp(pitch + pad.state.lookY * BL.pilot.PITCH_RATE * gain, -.65, .65);
         }
         const s = F.hallSeats[mine], eye = avatar.root.position;
-        c.x = eye.x - .22*s.nx; c.z = eye.z - .22*s.nz; c.y = eye.y + avatar.traits.height*.87;
+        c.x = eye.x - .22*s.nx; c.z = eye.z - .22*s.nz; c.y = PM.seatLift(avatar) > 0 ? (t.y || 0) + PM.tableEyeY(avatar) : eye.y + avatar.traits.height*.87;
         // Keep the shuffle in the exposed part of the screen at every seat, including the ends of the arc.
         const portrait = portraitTray.matches, sideTray = !portrait && innerWidth <= 1050;
         const aspect = innerWidth / Math.max(1, innerHeight);
@@ -746,6 +751,7 @@
       invitation = null; seatOffer.hidden = true; if (table >= 0) models[table].markChair(-1);
       hideCallout(); calledRound = -2; unreserve();
       if (table < 0 || closing) return;
+      if (pad) { pad.visible = false; pad = null; }
       closing = true; const token = epoch++;
       for (const d of [rulesDialog, leaveDialog]) if (d.open) d.close();
       const i = table, j = mine;

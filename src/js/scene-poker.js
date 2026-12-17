@@ -1407,7 +1407,7 @@
       // and restores the approach position on movement, action, or release.
       if(loungeChair)standLounge();
       const h=avatar.traits.height,seat={kind:"chaise",lying:true,keepEquipment:true,
-        x:x-.99*h,y:BL.pokerModels.SEAT_TOP+.13*h,z,ry:chair.rotation.y+Math.PI/2,
+        x:x-.99*h,y:BL.pokerModels.SEAT_TOP+(BL.models.deepBody(avatar) ? .35 : .13)*h,z,ry:chair.rotation.y+Math.PI/2,
         floor:r.y,walkAt:{x:p.x,z:p.z}};
       if(people.sitPlayer(seat)){
         pilot.controls.reset();chaisePose(avatar);
@@ -1416,7 +1416,8 @@
       return;
     }
     loungeChair={x:p.x,z:p.z,node:chair};
-    p.x=x;p.z=z;p.y=BL.pokerModels.SEAT_TOP+(avatar.parts.shinR ? .08 : BL.pokerModels.SIT_HIP)*avatar.traits.height;avatar.root.rotation.y=chair.rotation.y+Math.PI/2;
+    const front=BL.models.deepBody(avatar) ? .5 : 0;
+    p.x=x+Math.cos(chair.rotation.y)*front;p.z=z-Math.sin(chair.rotation.y)*front;p.y=BL.pokerModels.SEAT_TOP+(avatar.parts.shinR ? .08 : BL.pokerModels.SIT_HIP)*avatar.traits.height;avatar.root.rotation.y=chair.rotation.y+Math.PI/2;
     pilot.controls.reset();BL.pokerModels.sitPose(avatar, true);
     const tabletop=salons.heirlooms.near(chapelPoint(p),seatedReach);
     if(tabletop){
@@ -2918,7 +2919,7 @@
       // A peek ducks the eye in over the rail toward the pair between the Ooga's hands, as a player leans in to look
       // under a bent card: PEEK_AHEAD of the hip and PEEK_EYE over the felt, the view turned to the bent half (PEEK_AT
       // toward the chair from the pair's middle, PEEK_AIM up it), where the faces are.
-      const lean = smooth(peekK), ahead = 0.24 + (PEEK_AHEAD - 0.24) * lean, eye = p.y + 0.85 * h;
+      const lean = smooth(peekK), ahead = 0.24 + (PEEK_AHEAD - 0.24) * lean, eye = (pokerPlaces[seatTable].y || 0) + BL.pokerModels.tableEyeY(avatar);
       const T = pokerPlaces[(heroChair / 9) | 0], z = BL.pokerModels.ZONES.seats[heroChair % 9].cards;
       const sf = Math.sin(facing), cf = Math.cos(facing);
       camera.position.x = p.x + ahead * sf; camera.position.z = p.z + ahead * cf;
@@ -5622,7 +5623,7 @@
     else if (panel.chairView && seated && selected===seatTable) {
       const p=avatar.root.position, facing=avatar.root.rotation.y, aim=facing-panel.chairYaw;
       camera.position.x=p.x+.24*Math.sin(facing);camera.position.z=p.z+.24*Math.cos(facing);
-      camera.position.y=p.y+.85*avatar.traits.height;
+      camera.position.y=(pokerPlaces[seatTable].y || 0)+BL.pokerModels.tableEyeY(avatar);
       camera.target.x=camera.position.x+Math.sin(aim);camera.target.z=camera.position.z+Math.cos(aim);
       camera.target.y=camera.position.y+Math.tan(panel.chairPitch);
       camera.up=null;camera.orthoMix=0;camera.fov=Math.max(1.08,pilot.eyeFov());
@@ -5815,6 +5816,12 @@
         lights[o + 5] = theme.tableLight[1] - 0.14 * ease + .27 * jubilee; lights[o + 6] = theme.tableLight[2] - 0.2 * ease;
       }
       const v = gameTables[i];
+      // A booster under whoever is drawn in each chair (the visitor, a claimed seat, a remote or a held seat's ghost).
+      for (let j = 0; j < v.chairs.length; j++) {
+        const pad = v.chairs[j].booster, sitter = figureAt(i, j), lift = sitter ? BL.pokerModels.seatLift(sitter) : 0;
+        pad.visible = lift > 0;
+        if (pad.visible) pad.scale.y = lift;
+      }
       const moving = BL.pokerModels.stepChairs(v, dt);
       if (moving) followChairs(i, moving);
       // Far tables' cards stand taller, so their print layers keep apart in the depth buffer (poker-models.js).
