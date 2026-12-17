@@ -134,7 +134,9 @@ const extractDefinition = (base, definition, previous = null) => {
     content = archive.format === 1 ? checked(context, archive, "BL.equipmentHats.contentOf(JSON.parse(valueText))") : saved.contents[archive.content];
     source = hatHash(encoded(context, definition.source));
   } else {
-    const handle = definition.source.handle, text = read(join(base, "src/characters", handle + ".js"));
+    // (A creator's file keeps its former name until the rename of it lands: docs/account-rename-operator-path.md.)
+    const named = definition.source.handle, former = vm.runInContext(`BL.contributorIdentities.formerOf(${JSON.stringify(named)})`, context);
+    const handle = former && !existsSync(join(base, "src/characters", named + ".js")) ? former : named, text = read(join(base, "src/characters", handle + ".js"));
     if (Buffer.byteLength(text) > 1024 * 1024) throw new Error("Character source is too large");
     source = hatHash(text);
     vm.runInContext(text, context, { timeout: 2000, filename: handle + ".js" });
