@@ -2967,13 +2967,14 @@ void main() {
   // of every opaque draw: on an M1 Pro, skipping it raised every tier 10-20% (low 64 to 77 fps, medium 55 to 62, high
   // 45 to 51 at the landing view). Only a named Apple silicon GPU counts: Chrome's "ANGLE (Apple, ANGLE Metal Renderer:
   // Apple M1 Pro, ...)", Firefox's "Apple M1, or similar". Safari answers "Apple GPU" whatever the hardware, and
-  // Chrome's Metal backend on an Intel or AMD Mac also says "ANGLE (Apple, ...)", so those keep the prepass.
+  // Chrome's Metal backend on an Intel or AMD Mac also says "ANGLE (Apple, ...)", so those keep the prepass. A
+  // touchscreen settles Safari's answer: no Mac has one, and every iPhone and iPad GPU is tile-based.
   const APPLE_SILICON = /\bApple M\d+\b/;
-  const tileBasedGpu = (renderer, unmasked) => {
-    const named = String(renderer);
-    if (named !== "WebKit WebGL") return APPLE_SILICON.test(named);
+  const tileBasedGpu = (renderer, unmasked, touch = false) => {
+    const named = String(renderer), tiled = name => APPLE_SILICON.test(name) || touch && name === "Apple GPU";
+    if (named !== "WebKit WebGL") return tiled(named);
     const real = unmasked();
-    return real != null && APPLE_SILICON.test(String(real));
+    return real != null && tiled(String(real));
   };
   // A scene can opt back in for measured high-overdraw views such as Station 21.
   const depthPrepassEnabled = (settings, tileBased, override, rigMode, heavyOverdraw = false) => !rigMode
@@ -3003,7 +3004,7 @@ void main() {
     const tileBased = tileBasedGpu(gl.getParameter(gl.RENDERER), () => {
       const info = gl.getExtension("WEBGL_debug_renderer_info");
       return info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : null;
-    });
+    }, navigator.maxTouchPoints > 1);
     // `scale` is a scene's own share of the tier's pixel density (`setScale`), never under the 0.75 floor.
     let width = 0, height = 0, dpr = 1, pw = 0, ph = 0, scale = 1;
     const LOST_FRAMES = 900;
