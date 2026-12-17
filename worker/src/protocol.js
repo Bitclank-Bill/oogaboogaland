@@ -667,17 +667,20 @@ export const flooding = (p, message, now, share = 1) => {
 /** Accounts put out for flooding and when each may come back, kept while the object is awake. */
 export const floodList = () => {
   const until = new Map();
+  // Oldest first, so the ones whose wait is over are all at the front: forgotten at the next look, whoever it is for.
+  const forget = (now) => { for (const [id, at] of until) { if (at > now) return; until.delete(id); } };
   return {
     add(id, now) {
+      forget(now);
       until.delete(id);
       if (until.size >= FLOODS_KEPT) until.delete(until.keys().next().value);
       until.set(id, now + FLOOD_WAIT_MS);
     },
     has(id, now) {
-      const at = until.get(id);
-      if (at !== undefined && at <= now) until.delete(id);
-      return at > now;
-    }
+      forget(now);
+      return until.has(id);
+    },
+    get size() { return until.size; }
   };
 };
 

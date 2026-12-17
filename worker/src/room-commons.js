@@ -134,11 +134,11 @@ export const commonsRoom = {
     return m && m.ws === ws ? m : null;
   },
 
-  /** A member's frame, already parsed by the Room: a chat line, or a voice link's ask, is all it may send. */
-  async message(room, ws, msg, now = Date.now()) {
+  /** A member's frame, `raw` and already parsed by the Room: a chat line, or a voice link's ask, is all it may send. */
+  async message(room, ws, msg, now = Date.now(), raw = "") {
     const m = commonsRoom.memberOf(room, ws);
     if (!m) return;
-    if (flooding(m, "", now, 0.2)) { room.floods.add(m.id, now); commonsRoom.close(room, m, CLOSE.full, "flood"); return; }
+    if (flooding(m, raw, now, 0.2)) { room.floods.add(m.id, now); commonsRoom.close(room, m, CLOSE.full, "flood"); return; }
     if (msg === false) { commonsRoom.close(room, m, CLOSE.bad, "unreadable message"); return; }
     m.seenAt = now;
     if (m.authUntil <= m.seenAt) { commonsRoom.close(room, m, CLOSE.auth, "auth_required"); return; }

@@ -1478,7 +1478,7 @@ export class Room extends DurableObject {
     const p = this.byWs(ws);
     if (!p) {
       const a = ws.deserializeAttachment();
-      if (a && a.community) { this.countLoad(LOAD_CHAT, true); return commonsRoom.message(this, ws, parseClientMessage(typeof message === "string" ? message : ""), Date.now()); }
+      if (a && a.community) { this.countLoad(LOAD_CHAT, true); return commonsRoom.message(this, ws, parseClientMessage(typeof message === "string" ? message : ""), Date.now(), message); }
       return;
     }
     this.countLoad(pokerSuites.zoneOf(p), true);

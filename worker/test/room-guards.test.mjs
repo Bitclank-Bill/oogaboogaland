@@ -340,6 +340,14 @@ test("regression: a socket sending far more than any page is put out, its accoun
   assert.equal(b.closed?.code, protocol.CLOSE_KICK);
 });
 
+test("rule: an account put out for flooding is forgotten once its minute is up, whoever connects next", () => {
+  const floods = protocol.floodList();
+  floods.add(1, 0); floods.add(2, 1000);
+  assert.ok(floods.has(1, protocol.FLOOD_WAIT_MS - 1) && floods.has(2, protocol.FLOOD_WAIT_MS));
+  assert.equal(floods.size, 1, "the first went as the second was asked about");
+  assert.ok(!floods.has(3, protocol.FLOOD_WAIT_MS + 1000) && floods.size === 0);
+});
+
 test("regression: pings alone never hold a place; `here` does, through a wake too", async () => {
   const h = host(), r = h.room();
   await h.restored();
