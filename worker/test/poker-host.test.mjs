@@ -2591,6 +2591,30 @@ test("an unlocked suite stays the aquarium room's: its table is untouched until 
   assert.deepEqual([r.calls.length, view().generation], [before, 2]);
 });
 
+test("regression: a guest who came in through a locked door still gives up their seat by walking out once the room is public again", async () => {
+  const h = harness({ bank: rich(1, 2) }), name = gameName("poker", "suite-p6");
+  await h.ready();
+  const r = suiteRoom(h), cross = async (id, op, arg, generation) => { const said = await r.cross(5, id, op, arg, generation); await r.room.suiteChanged(said); return said; };
+  await cross(1, "enter", null, 0);
+  const a = (await h.player(1, name)).ws;
+  await h.send(a, { t: "sit", seat: 1, plan: "look" });
+  await h.send(a, { ...keepRules(last(a).setup), private: true });
+  await h.settle();
+  await cross(1, "allow", 2);
+  assert.ok((await cross(2, "enter")).ok);
+  const b = (await h.player(2, name)).ws;
+  await h.send(b, { t: "sit", seat: 0, plan: "look" });
+  assert.equal(last(b).you.seat, 0);
+  await h.send(a, { ...keepRules(last(a).setup), private: false });
+  await h.settle();
+  assert.deepEqual([r.room.suiteViews[5].locked, r.room.suiteViews[5].occupants.map((o) => !!o.table)], [false, [true, true]]);
+  await cross(2, "leave");
+  await h.settle();
+  assert.deepEqual(r.calls.at(-1), ["left", "leave", 2]);
+  assert.equal(b.closed.reason, "suite closed");
+  assert.equal(last(a).game.seats[0], null, "and the others are told at once");
+});
+
 test("a suite's lock that cannot reach the aquarium room is asked for again, and lets nobody past meanwhile", async () => {
   const h = harness({ bank: rich(1, 2) }), name = gameName("poker", "suite-p5");
   await h.ready();

@@ -220,6 +220,8 @@ export class GameHost extends DurableObject {
     if (watching && !this.kind.watchers) return new Response("Sign in first", { status: 403 });
     if(this.suite && (!who || this.suite.locked && !pokerSuites.insideSuite(this.suite,who.id)))return new Response("Private suite",{status:403});
     if(this.highRoller && (!who || !await this.env.ROOM.getByName("island").deckGuest(who.id)))return new Response("High Rollers guests only",{status:403});
+    // (a session on its way between this object and the Room settles first, so one of them marks who is at the table)
+    if(this.suite && (this.suiteWork || this.suite.due))try { await this.publishSuite(); } catch { return new Response("Retry connection",{status:503}); }
     const generation = this.forgetGeneration, suiteLefts=this.suiteLefts, suiteGeneration=this.suite?.locked?this.suite.generation:null;
     if(this.suite){
       const room=this.env.ROOM.getByName("emberden-aquarium");
@@ -235,8 +237,12 @@ export class GameHost extends DurableObject {
     if (this.kind.admit && generation !== this.forgetGeneration) return new Response("Retry connection", {status:503});
     // A record's account came back: its sweep starts over.
     if(this.suite?.locked && (suiteGeneration!==null && this.suite.generation!==suiteGeneration || !pokerSuites.insideSuite(this.suite,who.id)))return new Response("Private suite",{status:403});
-    // (someone left the room meanwhile: asked again, in case it was them)
-    if(this.suiteLefts!==suiteLefts)return new Response("Retry connection",{status:503});
+    // (someone left the room meanwhile, or it unlocked: asked again, in case it was them, or for the Room to mark them)
+    if(this.suiteLefts!==suiteLefts || suiteGeneration!==null && !this.suite.locked)return new Response("Retry connection",{status:503});
+    // At the table, as the Room marks those of an unlocked room (`suitePresent`): the mark goes back with the session, so
+    // leaving after the room has unlocked still stands them up.
+    const seen=this.suite?.locked && this.suite.occupants.find(q=>q.id===who.id);
+    if(seen && !seen.table){seen.table=true;Promise.resolve(this.ctx.storage.put("privateSuite",{name,state:this.suite})).catch(()=>{});}
     if (kept && this.kind.accountKeepMs !== Infinity) this.keepAccount(who.id, kept, Date.now());
 
     const pair = new WebSocketPair();
@@ -508,8 +514,9 @@ export class GameHost extends DurableObject {
     this.suiteLefts++;
     const p=this.sockets.get(id);
     if(!p)return;
-    if(op!=="disconnect")this.game.message(p,{t:"suite-leave"},Date.now());
+    const now=Date.now(),changed=op!=="disconnect" && this.game.message(p,{t:"suite-leave"},now);
     this.evict(p,"suite closed");
+    if(changed)this.broadcastState(now);
     this.work();this.schedule();
   }
 
