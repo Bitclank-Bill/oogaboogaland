@@ -298,7 +298,11 @@ test("contract: two riders and both Ember Den rooms follow the same lifts across
   assert.deepEqual(trips(b)[0], first);
   assert.equal(aquarium.writes.filter(k => k === "galleryTrips").length, 2);
   aquarium.state.now += 1800;
+  // The real Room cannot hibernate until its deferred pose timer fires.
+  // Preserve the diver at the outer door across the simulated wake.
+  aquarium.room.savePoses();
   await aquarium.wake();
+  assert.equal(aquarium.room.galleryFree(), 1, "the diver still occupies the outer landing after sleep");
   const joining = await board(aquarium, 1, 34.15, -27.6, -37);
   assert.deepEqual(trips(joining), trips(a));
   assert.equal(a.closed.reason, "replaced");
