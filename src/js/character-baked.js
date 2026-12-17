@@ -86,13 +86,19 @@
   const LISTS = Object.freeze(["gunBananas", "nativeHat", "nativeHeadgear", "chukTrail", "boardWheels", "hangers", "torch", "sigilVeil", "kneeR", "kneeL"]);
   // The parts whose rotation the page writes as a quaternion in place, where any other node is given one when it needs it.
   const TURNED = Object.freeze(["gun", "fingersR", "fingersL"]);
+  // The smallest a part may be drawn: the page divides by a part's scale (a pet's stride, what an arm holds). The cast's
+  // are 0.08 at the least.
+  const PART_SCALE = 0.02;
   const has = (v, keys) => plain(v) && keys.every((k) => finite(v[k]));
   // Whether `P` names a rig the page can pose, or the first part that is wrong.
   const rigProblem = (P, N, look) => {
     // Each part is a node of its own and never the root: the page moves some to another parent as they are used.
     const used = new Set([0]);
     for (const [k, v] of Object.entries(P)) {
-      for (const id of Array.isArray(v) ? v : [v]) { if (used.has(id)) return k; used.add(id); }
+      for (const id of Array.isArray(v) ? v : [v]) {
+        if (used.has(id) || !N[id].scale.every((s) => s >= PART_SCALE && s <= 1 / PART_SCALE)) return k;
+        used.add(id);
+      }
       const at = RIG[k] || EXTRA[k];
       if (LISTS.includes(k) ? !Array.isArray(v) : Array.isArray(v) || !at && !SINGLE.includes(k)) return k;
       if (at && (N[v].parent !== (at[0] === null ? 0 : P[at[0]]) || at[1] && N[v].geometry === undefined)) return k;
@@ -168,7 +174,7 @@
       if (n === 0 ? x.parent !== -1 : !(Number.isInteger(x.parent) && x.parent >= 0 && x.parent < n)) return fail(where + " parent");
       if (!numbers(x.position, 3) || !numbers(x.rotation, 3) || !numbers(x.scale, 3)) return fail(where + " transform");
       if (!x.position.every((p) => Math.abs(p) <= LIMITS.reach) || !x.scale.every((s) => Math.abs(s) <= LIMITS.scale)) return fail(where + " transform range");
-      if (x.quaternion !== undefined && !numbers(x.quaternion, 4)) return fail(where + " quaternion");
+      if (x.quaternion !== undefined && !(numbers(x.quaternion, 4) && Math.abs(Math.hypot(...x.quaternion) - 1) < 0.01)) return fail(where + " quaternion");
       if (x.geometry !== undefined && !geo(x.geometry)) return fail(where + " geometry");
       if (x.legs !== undefined && (!Array.isArray(x.legs) || x.legs.length !== 4 || !x.legs.every(node))) return fail(where + " legs");
       if (x.spine !== undefined && (!x.reptile || !Array.isArray(x.spine) || x.spine.length !== 3 ||
@@ -231,7 +237,7 @@
     if (!plain(b) || !only(b, ["modelled", "elbow", "back", "armScale", "fist", "hip", "headOffset", "headOpen", "headClosed", "portraitHead", "skins", "clubRest", "clubCarry", "tint", "gunHeadBounds", "height", "slim"])) return fail("build fields");
     if (typeof b.modelled !== "boolean" || !finite(b.hip) || !finite(b.headOffset)) return fail("build numbers");
     if (!(finite(b.height) && b.height > 0.5 && b.height < 2) || typeof b.slim !== "boolean") return fail("build height");
-    for (const k of ["back", "armScale"]) if (!finite(b[k])) return fail("build." + k);
+    if (!finite(b.back) || !(finite(b.armScale) && b.armScale > 0.1 && b.armScale < 10)) return fail("build.back or armScale");
     for (const k of ["elbow", "fist", "clubRest", "clubCarry", "gunHeadBounds"]) if (b[k] !== undefined && b[k] !== null && !measures(b[k])) return fail("build." + k);
     if (!has(b.elbow, ["y", "z", "length", "rest", "clear", "deltoid"])) return fail("build.elbow");
     if (!has(b.fist, ["palm", "span"]) || !numbers(b.fist.tip, 14)) return fail("build.fist");

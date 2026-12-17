@@ -54999,6 +54999,18 @@ const frameV2Checks = BL => {
   const baked = BL.characterBaked.bake(template, null, { handle: name, joined: 1, lastCommit: 1 }, {});
   const id = baked.nodes[baked.parts.gunBody].geometry;
   baked.geometries[id] = baked.geometries[baked.nodes[baked.parts.club].geometry];
+  // Two publications with the same tree, the club and a node with no mesh having traded places in it.
+  const before = JSON.parse(JSON.stringify(baked)), club = before.nodes[before.parts.club], bare = { parent: before.parts.armR, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] };
+  before.nodes.push(bare);
+  const after = JSON.parse(JSON.stringify(before));
+  after.nodes[after.parts.club] = bare; after.nodes[after.nodes.length - 1] = club; after.parts.club = after.nodes.length - 1;
+  const build = (data) => BL.characterBaked.restore(data, traits), old = build(before), held = BL.models.caveman({ ...traits, baked: before }), mesh = held.parts.club.geometry;
+  record("rule: a revision whose parts sit elsewhere in the same tree is built anew, never swapped onto the shown body",
+    !BL.characterBaked.validate(before) && !BL.characterBaked.validate(after) && BL.characterWardrobe.rebuild(held, held.template, build(after)) === false
+      && held.parts.club.geometry === mesh && BL.characterWardrobe.rebuild(held, held.template, old) === true);
+  const python = { verts: new Array((84 * 16 + 445) * 3).fill(0), faces: [], lines: [] };
+  record("rule: a python whose rings are not joined is drawn as any other pet",
+    BL.pythonPet.create({ pet: { node: { geometry: python, skins: { neck: python } }, side: 0, lift: 0, back: 0 } }) === null);
   const first = BL.models.caveman({ ...traits, baked }), second = BL.models.caveman({ ...traits, baked });
   const current = first.parts.gunBody.geometry;
   BL.models.forgetBaked(name);

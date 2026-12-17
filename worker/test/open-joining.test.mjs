@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
 
-const { syncRepository, handleCharacterRepos, checkCharacter, dropRenamed, PUBLISH_PER_DAY } = await import("../src/character-repos.js");
+const { deletePlayer } = await import("../src/db.js");
+const { syncRepository, forgetFiles, handleCharacterRepos, checkCharacter, dropRenamed, PUBLISH_PER_DAY } = await import("../src/character-repos.js");
 const SITE = "https://site.test", MIGRATIONS = new URL("../migrations/", import.meta.url);
 const CAST = [{ handle: "Cave-Name", github_login: "real-owner", display: "Grug", joined_at: "2026-09-01T00:00:00Z", last_commit_at: "2026-10-01T00:00:00Z" }];
 globalThis.caches = { default: { match: async () => undefined, put: async () => {}, delete: async () => false } };
@@ -167,6 +168,8 @@ test("rule: what the page poses every frame is checked before a character is pub
     "one node for two parts": (d) => { d.parts.sigil = d.parts.head; }, "a node twice in a list": (d) => { d.parts.nativeHat = [d.parts.face, d.parts.face]; }, "the root as a part": (d) => { d.parts.sigil = 0; },
     "an arm trailing from itself": (d) => { d.nodes.push({ ...d.nodes[d.parts.snack], parent: d.parts.club }); d.parts.chuk = d.nodes.length - 1; d.parts.chukTrail = [d.parts.armR]; },
     "a trail off the hand": (d) => { d.nodes.push({ ...d.nodes[d.parts.snack], parent: d.parts.club }, { ...d.nodes[d.parts.snack], parent: 0 }); d.parts.chuk = d.nodes.length - 2; d.parts.chukTrail = [d.nodes.length - 1]; },
+    "a pet shrunk to nothing": (d) => { d.nodes.push({ ...d.nodes[d.parts.snack], parent: 0, scale: [1e-9, 1e-9, 1e-9] }); d.parts.dog = d.nodes.length - 1; },
+    "a part turned inside out": (d) => { d.nodes[d.parts.armR].scale[0] = -1; }, "a rotation that is none": (d) => { d.nodes[d.parts.gun].quaternion = [0, 0, 0, 0]; },
     "half a bare head": (d) => { d.bare = { headOpen: d.build.headOpen }; },
   })) assert.ok(broken(change), name);
 });
@@ -223,6 +226,32 @@ test("rule: an account whose files cannot be deleted stays, to be deleted again"
   env.CHARACTERS.delete = remove;
   assert.equal((await ask()).status, 204);
   assert.deepEqual([files.size, DB.raw.prepare("SELECT count(*) AS n FROM players WHERE id = 501").get().n], [0, 0]);
+});
+
+test("rule: a file published while its account is being deleted goes with the account, whichever is first", async (t) => {
+  const { DB, env: base, state, files, me } = repository(t, { bucket: true }), env = { ...base, SITE_ORIGIN: SITE, ROOM: { getByName: () => ({ charactersPublished: async () => {}, forgetVoiceLinks: async () => {}, forgetEquipment: async () => {} }) } };
+  await syncRepository(env, me);
+  // The account goes while the new revision is being stored.
+  const put = env.CHARACTERS.put.bind(env.CHARACTERS);
+  env.CHARACTERS.put = async (...args) => { await put(...args); await forgetFiles(env, me.id); await deletePlayer(DB, me.id); };
+  state.head = 2; state.text = character("newcomer", "later");
+  await syncRepository(env, me).catch(() => {});
+  assert.equal(files.size, 0, "stored after the account went");
+});
+
+test("rule: a revision published between an account's files and its rows being deleted goes too", async (t) => {
+  const { DB, env: base, state, files, me } = repository(t, { bucket: true }), env = { ...base, SITE_ORIGIN: SITE, ROOM: { getByName: () => ({ charactersPublished: async () => {}, forgetVoiceLinks: async () => {}, forgetEquipment: async () => {} }) } };
+  await syncRepository(env, me);
+  const saved = globalThis.fetch, who = await signIn(env, "Newcomer", 501), remove = env.CHARACTERS.delete.bind(env.CHARACTERS);
+  globalThis.fetch = saved;
+  env.CHARACTERS.delete = async (keys) => {
+    env.CHARACTERS.delete = remove;
+    await remove(keys);
+    state.head = 2; state.text = character("newcomer", "later");
+    assert.equal((await syncRepository(env, me, { force: true })).changes.length, 1);
+  };
+  const reply = await who.worker.fetch(new Request(`${SITE}/api/me`, { method: "DELETE", headers: { origin: SITE, cookie: `__Host-obl_session=${who.token}` } }), env, { waitUntil: () => {} });
+  assert.deepEqual([reply.status, files.size, DB.raw.prepare("SELECT count(*) AS n FROM character_published").get().n], [204, 0, 0]);
 });
 
 test("rule: only the cast's sayings are read, whatever case their login is kept in", async () => {

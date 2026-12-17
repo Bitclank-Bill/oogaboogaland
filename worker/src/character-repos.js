@@ -51,11 +51,17 @@ const deleteFiles = async (env, digests) => {
   if (env.CHARACTERS && digests.length) await env.CHARACTERS.delete(digests.map(fileKey));
 };
 // One left behind by a replacement or a withdrawal is never served again, so a failure there is let be.
-const dropFiles = (env, digests) => deleteFiles(env, digests).catch(() => {});
+export const dropFiles = (env, digests) => deleteFiles(env, digests).catch(() => {});
+// One put for a row that was then not written (a block, an account deleted meanwhile), unless a row names it after all.
+const dropUnnamed = async (env, digest) => {
+  if (!await env.DB.prepare("SELECT 1 FROM character_published WHERE digest = ?").bind(digest).first()) await dropFiles(env, [digest]);
+};
+/** The statement that lists an account's files' digests. */
+export const publishedDigests = (env, playerId) => env.DB.prepare("SELECT digest FROM character_published WHERE player_id = ?").bind(playerId);
 /** An account's files, before its rows go with it (api.js): the rows are all that names them, so a failure throws and
  *  the account stays to be deleted again. */
 export const forgetFiles = async (env, playerId) => {
-  const { results } = await env.DB.prepare("SELECT digest FROM character_published WHERE player_id = ?").bind(playerId).all();
+  const { results } = await publishedDigests(env, playerId).all();
   await deleteFiles(env, results.map((r) => r.digest));
 };
 
@@ -265,18 +271,21 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
                     AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?1)`)
                   .bind(playerId, now, handle, sha, digest, url),
                 env.DB.prepare(`INSERT INTO character_published (handle, player_id, digest, body, commit_sha, data, published_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
-                  WHERE NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?2)
+                  WHERE EXISTS (SELECT 1 FROM players WHERE id = ?2) AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?2)
                   ON CONFLICT(handle) DO UPDATE SET digest = excluded.digest, body = excluded.body, commit_sha = excluded.commit_sha, data = excluded.data, published_at = excluded.published_at
                   WHERE character_published.player_id = excluded.player_id AND character_published.digest <> excluded.digest`)
                   .bind(handle, playerId, digest, body, sha, env.CHARACTERS ? EMPTY : packed, now),
                 ...retainNoticeStatements(env.DB, playerId, now),
-              ]);
+              ]).catch(async (e) => { await dropUnnamed(env, digest).catch(() => {}); throw e; });
               if (result[1].meta.changes) {
                 changes.push({ handle, digest });
                 await env.DB.prepare(`INSERT INTO character_repos (player_id, publish_day, publish_count) VALUES (?1, ?2, 1) ON CONFLICT(player_id) DO UPDATE
                   SET publish_count = CASE WHEN publish_day = ?2 THEN publish_count + 1 ELSE 1 END, publish_day = ?2`).bind(playerId, today()).run();
                 if (old) await dropFiles(env, [old.digest]);
-              } else if (await publishingBlocked(env, playerId)) { held = BLOCKED; await dropFiles(env, [digest]); }
+              } else {
+                await dropUnnamed(env, digest);
+                if (await publishingBlocked(env, playerId)) held = BLOCKED;
+              }
               if (result[0].meta.changes) {
                 const row = await env.DB.prepare(`SELECT id, handle, url, created_at FROM character_update_notices
                   WHERE player_id = ? AND handle = ? AND commit_sha = ? AND digest = ?`).bind(playerId, handle, sha, digest).first();
