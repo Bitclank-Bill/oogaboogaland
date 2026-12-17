@@ -5864,7 +5864,7 @@
       for(let i=0;i<lamps.length;i+=8){
         galleryLights[i+4]*=dim;galleryLights[i+5]*=dim;galleryLights[i+6]*=dim;
       }
-      renderOpts.ambientFloor=Math.max(renderOpts.ambientFloor,.35);
+      renderOpts.ambientFloor=Math.max(renderOpts.ambientFloor,BL.pokerBasement.fillAt(lampFeet));
     }
     renderOpts.characterProjection=salon===0?salons.projector:null;
     // The veil's light set: the hall's until the fog has closed, none in the thickest fog, then the chapel's, which holds
