@@ -32,13 +32,14 @@ const setup = (t) => {
           owner: { type: "User", id: gh.owner, login: gh.login } });
       if (u.pathname === "/repositories/555/commits/HEAD") {
         if (!gh.exists) return new Response("{}", { status: 404 });
+        if (!gh.head) return new Response("{}", { status: 409 });
         if (headers["if-none-match"] === `"${gh.head}"`) return new Response(null, { status: 304 });
         return new Response(gh.head);
       }
     }
     if (u.host === "raw.githubusercontent.com") {
       const [, , , sha, ...rest] = u.pathname.split("/"), path = rest.join("/");
-      if (path === "ooga.json") return new Response(gh.manifest);
+      if (path === "ooga.json" && gh.manifest) return new Response(gh.manifest);
       if (path === "characters/w-s-bitcoin/character.json" && gh.files[sha]) return new Response(gh.files[sha]);
     }
     return new Response("missing", { status: 404 });
@@ -375,9 +376,10 @@ const withApp = (t, setupResult) => {
         const body = JSON.parse(init.body), text = Buffer.from(body.content, "base64").toString();
         gh.writes.push({ path, sha: body.sha || null, author: body.author, message: body.message });
         if (path === "ooga.json") gh.manifest = text;
-        else { if (body.sha !== gh.blob) return new Response("{}", { status: 409 }); gh.head = SHA(gh.writes.length + 6); gh.files[gh.head] = text; gh.blob = "b" + gh.writes.length; }
+        else { if ((body.sha || null) !== gh.blob) return new Response("{}", { status: 409 }); gh.head = SHA(gh.writes.length + 6); gh.files[gh.head] = text; gh.blob = "b" + gh.writes.length; }
         return Response.json({ commit: { sha: gh.head } });
       }
+      if (!(path === "ooga.json" ? gh.manifest : gh.blob)) return new Response("{}", { status: 404 });
       if (path === "ooga.json") return Response.json({ type: "file", sha: "m1", encoding: "base64", content: Buffer.from(gh.manifest).toString("base64") });
       return Response.json({ type: "file", sha: gh.blob, encoding: "base64", content: "" });
     }
@@ -436,4 +438,46 @@ test("character repos: Save refuses a stale base, a push the island has not read
   assert.equal((await install.json()).install, "https://github.com/apps/ooga-booga-land/installations/new");
   // Not set up at all.
   assert.equal((await saving({ ...env, CHARACTER_APP_KEY: "" }, me, { handle: "w-s-bitcoin", base: pushed, character: next })).status, 503);
+});
+
+test("playthrough: moving an Ooga to a repository just made: empty it is refused with what to do, and with only a README the first Save publishes it", async (t) => {
+  const s = setup(t), { DB, env, gh, me } = s;
+  withApp(t, s);
+  Object.assign(gh, { head: null, manifest: null, blob: null, files: {} });
+  const next = JSON.parse(CANONICAL), save = () => saving(env, me, { handle: "w-s-bitcoin", base: null, character: next });
+  const empty = await save();
+  assert.equal(empty.status, 409);
+  assert.match((await empty.json()).error, /no commits yet\. Add a README/);
+  gh.head = SHA(1);
+  DB.raw.prepare("UPDATE character_repos SET acted_at = 0").run();
+  // What the notice's last step reads: found, nothing published yet, and the App to save with.
+  const sync = await handleCharacterRepos(new Request("https://site.test/api/characters/repo"), env, new URL("https://site.test/api/characters/repo"));
+  assert.equal(sync.status, 401, "only for a signed-in account");
+  const reply = await save(), body = await reply.json();
+  assert.equal(reply.status, 200, body.error);
+  assert.equal(body.error, null);
+  assert.deepEqual(gh.writes.map((w) => w.path), ["characters/w-s-bitcoin/character.json", "ooga.json"]);
+  assert.deepEqual(JSON.parse(gh.manifest), { standard: 1, characters: ["w-s-bitcoin"] });
+  assert.equal(body.characters[0].digest, DIGEST);
+});
+
+test("rule: the move notice is asked of an Ooga not yet published where the island can save, and says what is missing", async () => {
+  globalThis.window = { BL: {} };
+  await import("../../src/js/character-move.js");
+  const { read, blocked, promptOf } = globalThis.window.BL.characterMove;
+  delete globalThis.window;
+  const save = { available: true, install: "https://github.com/apps/obl-characters/installations/new" };
+  const of = (more) => read({ repository: null, error: null, characters: [], save, ...more }, "Ooga");
+  assert.equal(of().needed, true);
+  assert.equal(of({ characters: [{ handle: "ooga" }] }).needed, false, "moved");
+  assert.deepEqual([of({ save: { available: false, install: null } }).needed, of({ save: { available: false, install: null } }).install], [true, ""], "an agent needs no App");
+  assert.equal(read(null, "Ooga").needed, false);
+  assert.equal(of({ save: { available: true, install: "javascript:alert(1)" } }).install, "");
+  assert.match(blocked(of(), "ooga"), /Do step 1/);
+  assert.match(blocked(of({ repository: "ooga/ooga-characters", error: "The repository has no commits yet" }), "ooga"), /is empty/);
+  assert.equal(blocked(of({ repository: "ooga/ooga-characters", error: "ooga.json is missing" }), "ooga"), "", "the first Save writes it");
+  // The manifest the message dictates is one the reader takes, and its path the one the reader reads.
+  const message = promptOf("Ooga", "ooga"), manifest = message.split("\n").find((line) => line.startsWith("{"));
+  assert.deepEqual(JSON.parse(manifest), { standard: 1, characters: ["Ooga"] });
+  assert.ok(message.includes("characters/Ooga/character.json") && message.includes("ooga/ooga-characters"));
 });

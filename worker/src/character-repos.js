@@ -329,7 +329,11 @@ export const saveCharacter = async (request, env, player) => {
       const text = JSON.stringify({ standard: 1, characters: [...handles, handle] }) + "\n";
       await writeFile(token, full, "ooga.json", branch, text, manifest?.sha || null, `Name ${handle} in ooga.json`, author);
     }
-  } catch { return json({ error: "GitHub could not be written to just now; try again" }, 502); }
+  } catch (e) {
+    // An empty repository has no branch to write to.
+    if (e.refusal) return json({ error: `${e.message}. Add a README to it on GitHub, then save again` }, 409);
+    return json({ error: "GitHub could not be written to just now; try again" }, 502);
+  }
   const result = await syncRepository(env, player, { force: true });
   return json({ ...await status(env, player.id), saved: await digestOf(checked.text), error: result.error });
 };
