@@ -121,6 +121,9 @@
   // Whether a checked file stays within reach and budget however the page shows it. The page changes the meshes a node
   // draws (its poses' skins, a colourway's twins, the heads, the weapons' own) and the scales of some parts, so each
   // node is measured as the heaviest and largest it can become, never only as the file has it.
+  // How far the stock jetpack and its flame reach from the pack's middle (hub-models.js `jetpack`, `jetFlame`), and the size
+  // a large reptile's is drawn at least.
+  const PACK_REACH = 0.6, PACK_LARGE = 1.5;
   const drawnProblem = (data, budget, radius, corners, detail) => {
     const { geometries: G, nodes: N, parts: P, build: b } = data, kin = G.map((_, g) => g);
     const of = (g) => { while (kin[g] !== g) g = kin[g]; return g; };
@@ -154,6 +157,12 @@
         far = Math.max(far, radius[k]); most = Math.max(most, corners[k]); heavy = Math.max(heavy, detail[k]);
       }
       verts += most; faces += heavy;
+      // A pet wears the page's own jetpack in its frame, where `packAt` puts it or on its back, as large as `packAt.scale`
+      // (a large reptile's at least PACK_LARGE), its middle moved back by up to as much again (crew.js `fitPetPack`).
+      if (n === P.dog) {
+        const at = x.packAt, pack = Math.max(at ? at.scale : 0.25, x.reptile ? PACK_LARGE : 0);
+        if (away[n] + size[n] * ((at ? Math.hypot(at.y, at.z) : far) + 2 * pack * PACK_REACH) > LIMITS.extent) return false;
+      }
       return away[n] + size[n] * far <= LIMITS.extent;
     };
     // Both arms before what either may hold, wherever the file lists them.

@@ -186,6 +186,7 @@ test("rule: what the page poses every frame is checked before a character is pub
     "a light mesh with a heavy twin": (d) => { const g = wide(d), twin = wide(d, 3, 9000); d.build.tint = [[g, twin]]; while (d.nodes.length < 90) d.nodes.push({ ...d.nodes[d.parts.snack], parent: 0, geometry: g }); },
     "a twin of a twin": (d) => { const g = wide(d), via = wide(d), twin = wide(d, 3, 9000); d.build.tint = [[g, via], [via, twin]]; while (d.nodes.length < 90) d.nodes.push({ ...d.nodes[d.parts.snack], parent: 0, geometry: g }); },
     "a rifle slung a mile behind": (d) => { d.build.back = 900; }, "a weapon held a mile off": (d) => { d.build.clubRest.z = -900; }, "a charm that drops a mile": (d) => { d.nodes[d.parts.snack].flatDrop = 9; },
+    "a big pet's pack set far off": (d) => { d.nodes.push({ ...d.nodes[d.parts.snack], parent: 0, scale: [8, 8, 8], packAt: { y: 3, z: 3, scale: 3 } }); d.parts.dog = d.nodes.length - 1; },
     "half a bare head": (d) => { d.bare = { headOpen: d.build.headOpen }; },
   })) assert.ok(broken(change), name);
 });
