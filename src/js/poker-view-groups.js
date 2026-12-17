@@ -42,8 +42,10 @@
     const above = { nodes: [hall], box: null, radius: Infinity, hidden: false, still: false, placed: false };
     const valley = { nodes: [], box: null, radius: Infinity, hidden: false, still: false, placed: false };
     const groups = [above], cells = new Map();
-    // A wide or mixed fixture is taken apart, so each piece goes with its own part of the hall.
+    // A wide or mixed fixture is taken apart, so each piece goes with its own part of the hall. A body that poses itself
+    // before its matrices are read (`beforeWorld`: a dealer, cashier or guard) is no fixture: it moves.
     const gather = node => {
+      if (node.beforeWorld) return;
       const m = sized(node), wide = m && Math.max(m.box[3] - m.box[0], m.box[5] - m.box[2]) > CELL * 1.5;
       if ((!m || wide) && node.children.length) { for (const child of node.children) gather(child); return; }
       if (!m || wide) return;

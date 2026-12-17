@@ -6338,6 +6338,8 @@ void main() {
     };
     // Each reflector facing the eye draws its own last capture, through the matrix it was captured with, and its
     // ripples in its crest tint.
+    // A looking-glass pane (not a floor's gloss) was drawn last frame: its capture reuses what the main pass collected.
+    let reflectorShown = false;
     const drawReflectors = (camera) => {
       if (!reflectorNodes.length || !mirror.programReady) return;
       const pg = mirror.program;
@@ -6371,6 +6373,7 @@ void main() {
         const polish=node.geometry.polishRegion;
         if (polish) gl.uniform4fv(pg.u.uPolishRegion, polish);
         else gl.uniform4f(pg.u.uPolishRegion, 0, 0, 0, 0);
+        if (!gloss) reflectorShown = true;
         if (gloss) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, polish ? gl.ONE_MINUS_SRC_ALPHA : gl.ONE); gl.depthMask(false); }
         gl.uniform2f(pg.u.uReflectionScale, t.renderWidth / t.size, t.renderHeight / t.size);
         const tint = node.rippleTint, ripples = node.mirrorRipples, body = node.mirrorBody;
@@ -6724,7 +6727,8 @@ void main() {
       }
       activeCount = 0;
       reflectorNodes.length = 0;
-      const mirrorShown = mirrorDebug.surfaceDrawn;
+      const mirrorShown = mirrorDebug.surfaceDrawn || reflectorShown;
+      reflectorShown = false;
       mirror.node = mirror.record = null;
       mirror.portal = mirror.frontFacing = mirror.walkThrough = false;
       mirror.reveal = 0;
