@@ -22,7 +22,8 @@
 // The NPC host: the room elects one page showing the island (`setHub`, which also counts a hidden tab
 // out) to keep the loose props in step, and to run the Oogas for a page off the island's server world (island-world.js). `state.hostId` names it; the host sends its binary pose frames with
 // `sendNpc`, and every other page reads the latest one from `npcFrame` (with `state.npcVersion` counting).
-// `state.followers` is how many pages follow the host; with none, the host sends nothing.
+// `state.followers` is how many pages follow the host's props, `state.crewFollowers` how many follow its crew as well;
+// with none, the host sends nothing.
 // A tab hidden for HIDDEN_PAUSE_MS leaves the room (`paused`, voice stopped) and comes back when it is
 // looked at again, so a forgotten tab does not hold the room, the host role or voice. A shown tab with no key,
 // pointer, wheel or pad input for IDLE_PAUSE_MS does the same (`idle`, heard by `subscribeIdle`, which game-net.js
@@ -153,7 +154,7 @@
   // How long before leaving a hidden tab still in voice hears each warning.
   const HIDDEN_WARN_BEFORE_MS = [30000, 15000];
   // A shown tab nobody has touched this long leaves the room too (`idle`), checked every IDLE_CHECK_MS.
-  const IDLE_PAUSE_MS = 10 * 60000, IDLE_CHECK_MS = 30000;
+  const IDLE_PAUSE_MS = 10 * 60000, IDLE_CHECK_MS = 30000, HERE_MS = 4 * 60000;
   const BACKOFF_MS = 500, BACKOFF_MAX_MS = 15000;
   // How often a page turned away by a full island asks again (±25%), well under the Worker's reconnect limit.
   const FULL_MS = 20000;
@@ -332,7 +333,7 @@
   const offline = new URLSearchParams(location.search);
   const state = { roomLocks: false, dance: false, lockedRooms: new Uint8Array(10), roomPin: "", roomPinRoom: -1, backend: false, games: [], me: null, donations: false, tess: false, voiceTurn: false, tessShared: false, tessGuide: null, highscores: false, highscoreSnapshots: false, reviews: false, logoutEpoch: 0, started: false,
     resolved: offline.has("nosim") || offline.get("net") === "0" || location.protocol !== "http:" && location.protocol !== "https:",
-    room: "off", pauseReason: "", selfId: 0, online: 0, released: null, loopEpoch: 0, zone: "outside", body: null, bodyKind: null, bodyName: null, hostId: 0, followers: 0, hostEpoch: 0, props: false, npcVersion: 0, catalogRequired: false, catalogMatch: false, catalog: null, doorway: false, pokerVoice: null, rail: new Set(), tableVoices: new Set(), tableOf: new Map(), tableListeners: 0,
+    room: "off", pauseReason: "", selfId: 0, online: 0, released: null, loopEpoch: 0, zone: "outside", body: null, bodyKind: null, bodyName: null, hostId: 0, followers: 0, crewFollowers: 0, hostEpoch: 0, props: false, npcVersion: 0, catalogRequired: false, catalogMatch: false, catalog: null, doorway: false, pokerVoice: null, rail: new Set(), tableVoices: new Set(), tableOf: new Map(), tableListeners: 0,
     self: { x: NaN, y: NaN, z: NaN, zone: "" }, chatUnicode: false, privateChat: false, chalk: null, blendTo: null, blendT: 0, reactions: false, customHand: false, hand: false, handTone: 0, handEmoji: "",
     voiceLinks: false, linkWants: new Set(), linked: new Set(), linkApp: Object.freeze([]), outdoorVoice: false, duel: false, placed: 0, audience: false, chats: false, call: false, clouds: NO_CLOUDS, chatMembers: new Map(), chatOnline: 0, chatPeople: Object.freeze([]),
     travel: false, copy: null, target: null, copyLeft: 0, copyReason: "", away: new Map(),
@@ -431,7 +432,7 @@
       events: diagnostic.events.map(event => ({ ...event })) };
   };
 
-  let npcFrame = null, inHub = false, hubSent = null, visibleSent = null;
+  let npcFrame = null, inHub = false, hubCrew = false, hubSent = null, visibleSent = null;
   let zone = "outside", body = null, muted = false, call = false, hpSent = 100, koSent = false, hpAt = 0, poseAt = 0, px = NaN, py = NaN, pz = NaN, pyaw = NaN;
   const gSent = new Float64Array(6);
   // With a gorilla's locomotion, the new body's climbing and dragging (`gx`, worker/src/protocol.js GORILLA_EXTRA):
@@ -594,7 +595,7 @@
     if (on === hubSent || !ws || ws.readyState !== WebSocket.OPEN) return;
     hubSent = on;
     const roster = BL.characterCatalog?.current?.roster;
-    send(on ? JSON.stringify({ t: "hub", on: true, props: true, ...(typeof roster === "string" ? { roster } : {}) }) : '{"t":"hub","on":false}');
+    send(on ? JSON.stringify({ t: "hub", on: true, props: true, ...(hubCrew ? { crew: true } : {}), ...(typeof roster === "string" ? { roster } : {}) }) : '{"t":"hub","on":false}');
   };
   // Whether this tab is visible, so the room hands Block Frenzy's hosting only to a page that runs frames (block.js).
   const sendVisible = () => {
@@ -880,6 +881,7 @@
       state.loopEpoch = typeof msg.loopEpoch === "number" ? msg.loopEpoch : 0;
       state.hostId = Number.isSafeInteger(msg.host) ? msg.host : 0;
       state.followers = Number.isSafeInteger(msg.followers) ? msg.followers : 0;
+      state.crewFollowers = Number.isSafeInteger(msg.crew) ? msg.crew : 0;
       state.hostEpoch++;
       state.props = Array.isArray(msg.features) && msg.features.includes(PROP_FEATURE);
       state.selfId = msg.you.id;
@@ -1048,6 +1050,7 @@
       if (msg.id !== state.hostId) { npcFrame = null; state.npcVersion++; }
       state.hostId = Number.isSafeInteger(msg.id) ? msg.id : 0;
       state.followers = Number.isSafeInteger(msg.followers) ? msg.followers : 0;
+      state.crewFollowers = Number.isSafeInteger(msg.crew) ? msg.crew : 0;
       state.hostEpoch++;
       emit();
     } else if (msg.t === "prop") {
@@ -1202,7 +1205,7 @@
     } else if (msg.t === "kick") {
       if (diagnostic || connectionSubscribers.size) traceConnection("kick", { reason: diagnosticReason(msg.reason) });
       // Sent home from a chat's copy (off the stage, removed, the chat over, not a speaker): back to the island.
-      if (target && msg.reason !== "stale" && msg.reason !== "replaced" && msg.reason !== "full" && msg.reason !== "revoked") { leaveCopy(msg.reason); return; }
+      if (target && msg.reason !== "stale" && msg.reason !== "replaced" && msg.reason !== "full" && msg.reason !== "revoked" && msg.reason !== "flood") { leaveCopy(msg.reason); return; }
       // Revoked access stops reconnecting; the operator may later restore access.
       if (msg.reason === "revoked") { state.me = null; state.hand = false; }
       // A full island is asked again until somebody leaves; the state stays "full" meanwhile (`connect`), said once.
@@ -1213,9 +1216,11 @@
         retryTimer = window.setTimeout(connect, FULL_MS * (0.75 + Math.random() * 0.5));
         return;
       }
-      // replaced stops here; stale reconnects like any drop.
-      if (msg.reason !== "stale") stopped = true;
-      close(msg.reason === "stale" ? "connecting" : msg.reason, "kicked");
+      // replaced stops here; stale reconnects like any drop, and so does a page that sent too much, which the
+      // room lets back in after a wait.
+      const again = msg.reason === "stale" || msg.reason === "flood";
+      if (!again) stopped = true;
+      close(again ? "connecting" : msg.reason, "kicked");
     }
   };
 
@@ -1247,7 +1252,7 @@
     setClouds(NO_CLOUDS);
     state.voiceElsewhere = false;
     state.hostId = 0;
-    state.followers = 0;
+    state.followers = state.crewFollowers = 0;
     state.props = false;
     // Any request for the doorway went with the socket.
     if (state.doorway) doorHeard({ t: "door", op: "lost" });
@@ -1374,6 +1379,7 @@
       state.characterRepos = data.characterRepos === true;
       state.openJoining = data.openJoining === true;
       state.moderator = data.moderator === true;
+      state.xLink = data.xLink === true;
       // The games the Worker hosts itself (worker/src/games.js), each followed over its own socket (game-net.js).
       state.games = Array.isArray(data.games) ? data.games.filter((g) => typeof g === "string").slice(0, 8) : [];
       state.resolved = data.player === null || !!state.me;
@@ -1557,8 +1563,9 @@
   };
 
   // The hub says when it shows the island; a hidden tab stops counting until it is looked at again.
-  const setHub = (on) => {
-    inHub = on;
+  // `crew`: it follows the host's crew (npc-sync.js), so the room sends it those frames.
+  const setHub = (on, crew = false) => {
+    inHub = on; hubCrew = crew;
     sendHub();
   };
   // Hidden long enough, the tab leaves the room; shown again, it rejoins as a fresh connection.
@@ -1608,7 +1615,7 @@
   document.addEventListener("visibilitychange", onVisibility);
 
   // Idle (see the top): the last input, kept by listeners that only stamp a time, and a check every IDLE_CHECK_MS.
-  let inputAt = Date.now(), idle = false, idleTimer = 0;
+  let inputAt = Date.now(), idle = false, idleTimer = 0, hereAt = 0;
   const idleSubscribers = new Set();
   const setIdle = (on) => {
     if (idle === on) return;
@@ -1623,6 +1630,8 @@
   };
   const idleCheck = () => {
     idleTimer = window.setTimeout(idleCheck, IDLE_CHECK_MS);
+    // The room puts out a page it hears nothing from (protocol.js IDLE_MS): while this one stays, it says so.
+    if (!idle && state.room === "live" && Date.now() - hereAt >= HERE_MS) { hereAt = Date.now(); send('{"t":"here"}'); }
     const pad = BL.gamepad && BL.gamepad.state;
     if (pad && pad.activeAt > inputAt) inputAt = pad.activeAt;
     if (idle || document.hidden || Date.now() - inputAt < IDLE_PAUSE_MS) return;

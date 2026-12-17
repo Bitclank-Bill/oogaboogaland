@@ -6,6 +6,7 @@
 // this Worker hosts itself (games.js, over the GAMES binding), each a page then follows over its own socket. Deleting the
 // account also deletes what those games keep for it (game-summaries.js `forgetGameAccounts`: Ember Den's chips). Its `reviews`
 // says this Worker keeps review notices (review-notices.js) for the banner's bell; deleting the account deletes them too.
+// Its `xLink`, for a signed-in player, says the Worker can link an X account to their profile (x-link.js).
 
 import { handleMerchant } from "./merchants.js";
 import { cookieNames, isSecureOrigin, serializeCookie } from "./cookies.js";
@@ -34,6 +35,7 @@ const me = async (request, env, ctx) => {
     games: env.GAMES ? [...GAME_KINDS.values()].filter(k => !k.enabled || k.enabled(env)).map(k => k.id) : [], equipment: equipmentEnabled(env), characterRepos: characterReposEnabled(env),
     ...(openJoining(env) ? { openJoining: true } : {}),
     ...(found && teamMember(env, found.player.id) ? { moderator: true } : {}),
+    ...(found && env.DB && env.X_CLIENT_ID && env.X_CLIENT_SECRET ? { xLink: true } : {}),
     ...(found && turnConfigured(env) ? { voiceTurn: true } : {}) });
   if (!fromSite(request, env.SITE_ORIGIN)) return json({ error: "forbidden" }, 403);
   if (!found) return json({ error: "unauthenticated" }, 401);

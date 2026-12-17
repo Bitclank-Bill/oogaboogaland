@@ -32450,7 +32450,7 @@ const hubDistantEffects = { name: "hub distant effects", why: "rule: distant por
   const animation = await b.evaluate(`(() => {
     const B = __ooga, P = B.pilot, H = BL.scenes.hub.debug, a = B.cavemen.get("portlandhodl"), e = B.clankers.list.find(entry => entry.owner === a);
     ${DRIVEN_OF}
-    const net = BL.net, st = net.state, saved = { room: st.room, hostId: st.hostId, selfId: st.selfId, followers: st.followers };
+    const net = BL.net, st = net.state, saved = { room: st.room, hostId: st.hostId, selfId: st.selfId, followers: st.followers, crewFollowers: st.crewFollowers };
     const send = net.sendNpc, override = a.override, out = {}; let sent = 0, current = true;
     const view = (p) => { P.navigate({ position: { x: p.x, y: p.y + 3, z: p.z + 4 }, target: p, yaw: 0, pitch: 0.2, dist: 5 }); B.advance(0.2, 1 / 60); };
     const far = () => view({ x: 500, y: 300, z: 500 });
@@ -32486,7 +32486,7 @@ const hubDistantEffects = { name: "hub distant effects", why: "rule: distant por
         }
         return true;
       };
-      Object.assign(st, { room: "live", hostId: 71, selfId: 71, followers: 1 }); far(); out.host = sample();
+      Object.assign(st, { room: "live", hostId: 71, selfId: 71, followers: 1, crewFollowers: 1 }); far(); out.host = sample();
       out.network = sent >= 3 && current && B.npcSync.role === "host";
       Object.assign(st, saved); B.advance(1 / 60, 1 / 60);
       // The controlled actor is the driven body (a separate one in the hub), whose own poses must stay full rate far off.
@@ -43660,9 +43660,14 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     const slots=BL.scenes.poker.debug.poker.terrace.root.children.find(n=>n.quantum).slots;
     const c=document.createElement("canvas").getContext("2d"),skip=()=>{},outside=[];
     const R=BL.pokerSlotRules,F=BL.pokerSlotFeatures;
-    let checked=0,stages=0;
+    let checked=0,stages=0,legacy=0;
     for(const {game,display} of slots){
       const {board}=game,H=display.boardH;
+      // A reload can resume an older reel spin even at a peg or dice board.
+      const paid=R.spin(game,game.seed,game.bets[0],1,0,()=>0);
+      const miss=R.spin(game,game.seed,game.bets[0],2,0,n=>n-1);
+      if(BL.pokerSlotBoards.reason(game,paid)==="Line paid · 1×" &&
+          BL.pokerSlotBoards.reason(game,miss)==="No matching line")legacy++;
       // Sweep both routes of the actual seal bonus. Follow the corners of
       // moving artwork through rotation and the cabinet's vertical scale.
       const symbol=(k,x,y,size)=>{
@@ -43676,6 +43681,18 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
         const beat=F.beat(game.id);
         for(let ms=r.baseMs;ms<r.duration;ms+=beat/8)bonus.render(r,ms,false);
         bonus.render(r,r.duration,true);
+        // Regression: the seated score rails referenced a missing player,
+        // freezing the glass even while Space advanced the control deck.
+        const player=BL.pokerSlotBonuses.challenge(game,r,false,null);
+        bonus.render(r,player.age(player.start),false,0,player);
+        for(let move=0;move<3;move++){
+          const t=player.start+1000;
+          player.tick(t);
+          for(let tap=0;tap<5 && !player.release;tap++)player.press(t+tap*100);
+          bonus.render(r,player.age(t+500),false,0,player);
+          player.tick(t+1500);
+        }
+        if(player.active || player.turn!==3)outside.push([game.id,r.route,player.turn]);
         stages++;
       };
       for(const hit of [0,1]){
@@ -43715,8 +43732,9 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
             (rims.length!==4 || rims[0]!==rims[2] || rims[1]!==rims[3]))outside.push([game.id,rims]);
       }
     }
-    return {checked,stages,outside};
+    return {checked,stages,legacy,outside};
   })()`);
+  record("Ember Den: all 18 boards describe wins and misses from older reel spins",stops.legacy===18,JSON.stringify(stops));
   record("Ember Den: bonus artwork, moving markers and result outlines stay on the glass",
     stops.checked>0 && stops.stages===60 && !stops.outside.length,JSON.stringify(stops));
   // Regression: adding the reach to the last frame's arm swing sent the
@@ -43736,11 +43754,34 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
         if(count<previous)returned++;
         previous=count;
       }
-      return {highest,served,returned};
+      // Regression: fixed shoulder angles left fists off the grips. Compare
+      // the drawn hands with the moving handles through turns and full strides.
+      const F=BL.pokerSlotFloor,point=[];
+      let gap=0,held=0;
+      for(const g of slotGuests.guests){
+        const check=(hand,side)=>{
+          const h=g.grip,m=hand.world;
+          BL.math.mat4.transformPoint(point,g.aid.world,side*h.x,h.y,h.z);
+          gap=Math.max(gap,Math.hypot(m[12]-point[0],m[13]-point[1],m[14]-point[2]));
+        };
+        const end=F.move(g.index).seconds;
+        for(const t of [1.9,3.1,4.6,6.2,end/2,end-1.9]){
+          slotGuests.update(0,g.index*F.interval+t*1000,t===end/2,null);
+          if(!g.root.visible || g.sitting)continue;
+          BL.scene.updateWorld(g.root,g.root.parent.world);
+          BL.scene.updateWorld(g.aid,g.aid.parent.world);
+          check(g.parts.fingersR,-1);
+          if(g.walker)check(g.parts.fingersL,1);
+          held++;
+        }
+      }
+      return {highest,served,returned,gap,held};
     }finally{slotGuests.update(0,BL.net.serverNow(),false,null);}
   })()`);
   record("Ember Den: the waiter's free hand stays below his shoulder serving four drinks and gathering the empties",
     service.served===4 && service.returned===4 && service.highest<0,JSON.stringify(service));
+  record("Ember Den: all six regulars hold their canes or both walker grips throughout the walk",
+    service.held===36 && service.gap<.001,JSON.stringify(service));
   // Regression: after a regular yielded a side stool, its back covered the
   // visitor's approach and both sideways exits. Leave must reach clear floor.
   const stool=await b.evaluate(`(()=>{
@@ -43752,7 +43793,15 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     d.pilot.navigate({position:start,yaw:m.yaw,pitch:0,dist:3});
     __ooga.advance(.16,.04);
     d.pilot.action();__ooga.advance(.2,.04);
-    const dialog=document.getElementById("den-news"),sat=dialog.open && a.camp.seat?.place?.slot===m.game,moved=m.stool.z>tucked;
+    const dialog=document.getElementById("den-news"),sat=!dialog.hidden && a.camp.seat?.place?.slot===m.game,moved=m.stool.z>tucked;
+    // Regression: a modal cabinet made the banner inert and blocked Controls.
+    const button=document.getElementById("controls-help-button"),box=button.getBoundingClientRect();
+    const reachable=button.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2));
+    button.dispatchEvent(new MouseEvent("click",{bubbles:true,detail:1}));
+    const help=document.getElementById("controls-help").open;
+    document.getElementById("controls-help-close").click();
+    const spin=dialog.querySelector("button[autofocus]"),keyBox=spin.getBoundingClientRect();
+    const resumed=BL.padFocus.layer()===dialog && document.elementFromPoint(keyBox.left+keyBox.width/2,keyBox.top+keyBox.height/2)===spin;
     // Let a remote take this exact seat while the accepted play is on
     // the glass. Both arms must press on the same beat, then release.
     const seat=a.camp.seat.place,old=Date.now,now=old(),calm=d.poker.calm;
@@ -43761,7 +43810,9 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     try{
       d.poker.calm=false;
       Date.now=()=>now;
-      dialog.querySelector(".news-keys button[autofocus]").click();
+      // A pointer-opened Controls panel returns focus to the canvas.
+      for(const type of ["keydown","keyup"])
+        document.activeElement.dispatchEvent(new KeyboardEvent(type,{key:" ",code:"Space",bubbles:true,cancelable:true}));
       Date.now=()=>now+430;
       __ooga.advance(.08,.04);
       const spun=dialog.hasAttribute("data-spinning");
@@ -43775,7 +43826,7 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
       __ooga.advance(.32,.04);
       const remote=other.root.visible && !!other.slotPress && !!other.parts.armR.quaternion;
       Date.now=()=>now+1200;__ooga.advance(.08,.04);
-      return {sat,moved,stood:!dialog.open && !a.camp.seat,clear:BL.pokerBasement.clear(x,z,x,z,start.y,a.bodyRadius),
+      return {sat,moved,reachable,help,resumed,stood:dialog.hidden && !a.camp.seat,clear:BL.pokerBasement.clear(x,z,x,z,start.y,a.bodyRadius),
         spun,local,remote,released:!a.slotPress && !other.slotPress && !other.parts.armR.quaternion};
     }finally{
       Date.now=old;d.poker.calm=calm;BL.net.remotes.delete(peer.id);
@@ -43783,6 +43834,8 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
       if(saved===null)localStorage.removeItem(key);else localStorage.setItem(key,saved);
     }
   })()`);
+  record("Ember Den: open Controls from the banner and return to the slot without standing",
+    stool.sat && stool.reachable && stool.help && stool.resumed && stool.spun,JSON.stringify(stool));
   record("Ember Den: leave a regular's stool after taking it from close behind",
     stool.sat && stool.moved && stool.stood && stool.clear,JSON.stringify(stool));
   record("Ember Den: a spin moves the seated hand for the player and the observer, then releases both",
@@ -43823,7 +43876,7 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
       const end=Date.now()+60000;
       Date.now=()=>end;__ooga.advance(.1,.05);
       return {spun,balance,debit,visible,finished:!dialog.hasAttribute("data-spinning"),
-        rejoined:dialog.open && dialog.querySelector(".news-keys div button:last-child").getAttribute("aria-pressed")==="true",
+        rejoined:!dialog.hidden && dialog.querySelector(".news-keys div button:last-child").getAttribute("aria-pressed")==="true",
         result:count.textContent,saved:BL.scenes.poker.debug.poker.session.chips.toLocaleString("en-US")};
     })()`);
     record("Ember Den: a full lever stroke buys the three displayed lines once and a short drag costs nothing",
@@ -43850,10 +43903,49 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
       const count=document.getElementById("chips-count").textContent;
       d.pilot.navigate({position:m.place.point(0,2.49),yaw:m.place.yaw,pitch:0,dist:3});
       __ooga.advance(.2,.05);d.pilot.action();__ooga.advance(.1,.05);
-      return {saved,kept,count,ready:dialog.open && !spin.disabled && spin.textContent==="Spin"};
+      return {saved,kept,count,ready:!dialog.hidden && !spin.disabled && spin.textContent==="Spin"};
     })()`);
     record("Ember Den: leaving B2 during a free round protects the award at the cashier and releases the cabinet",
       away.saved>1000 && away.kept===away.saved && away.count===away.saved.toLocaleString("en-US") && away.ready,JSON.stringify(away));
+    // Regression: A chose Watch during reveals. A rejoin after the host
+    // paid a slow opening's finish also dropped the second stage and Recent.
+    const rejoin=await b.evaluate(`(()=>{
+      const d=BL.scenes.poker.debug,net=BL.net.state,R=BL.pokerSlotRules,g=R.byId.get("obituary");
+      const dialog=document.getElementById("den-news"),action=dialog.querySelector(".news-action");
+      const {me,games}=net,open=BL.gameNet.open,now=performance.now;
+      const first=R.play(g,g.seed,g.bets[0],1,Date.now(),g.board.start,n=>n===1000000?810000:0);
+      const last=R.advance(g,first,first.offer,()=>0);
+      let receive,t=first.at+first.baseMs+1000,clock=performance.now();
+      const step=()=>__ooga.advance(.08,.04);
+      const show=(r,mine)=>receive({s:{boards:true,rounds:{[g.id]:r},chips:1000,mine,until:r.at+R.length(r)}});
+      try{
+        dialog.querySelector(".news-keys > button:last-child").click();
+        net.me={id:17,login:"slot-player"};net.games=["slots"];
+        BL.gameNet.open=(kind,id,opts)=>{
+          receive=opts.state;
+          return {id:17,state:"live",serverNow:()=>t,close(){},send:()=>true};
+        };
+        performance.now=()=>clock;
+        step();d.pilot.action();show(first,g.id);step();
+        let moves=0;
+        for(let i=0;i<6;i++){
+          BL.padFocus.verb("select");
+          BL.padFocus.verb("select");
+          if(!action.hidden && document.activeElement===action && action.getAttribute("aria-disabled")==="true")moves++;
+          if(!i){t=last.at+R.length(last)+1000;show(last,null);}
+          clock+=1000;step();
+        }
+        const result=dialog.querySelector("output").textContent;
+        dialog.querySelector(".news-recent").click();
+        const rows=dialog.querySelectorAll("article li");
+        return {moves,result,entries:rows.length,summary:rows[0]?.textContent};
+      }finally{
+        performance.now=now;BL.gameNet.open=open;net.me=me;net.games=games;step();
+      }
+    })()`);
+    record("Ember Den: pad A plays both stages across a settled reconnect and records the total once",
+      rejoin.moves===6 && rejoin.result.includes("/6") && rejoin.result.includes("Net +") &&
+      rejoin.entries===1 && rejoin.summary.includes("/6") && rejoin.summary.includes("Net +"),JSON.stringify(rejoin));
   }finally{
     await b.evaluate(`(()=>{
       const {now,balance,saved}=window.__gripSave;
@@ -60453,7 +60545,7 @@ const npcActivityRefreshProof = (BL) => {
     for (const [host, local] of [["working", "chilling"], ["chilling", "working"], ["sleeping", "working"], ["working", "sleeping"], ["working", "away"]]) {
       for (const settle of [false, true]) {
         stamp("away"); crew.refreshStates(); stamp(host); crew.refreshStates(true);
-        BL.net = { state: { room: "live", hostId: "host", selfId: "host", followers: 1, npcVersion: 1 },
+        BL.net = { state: { room: "live", hostId: "host", selfId: "host", followers: 1, crewFollowers: 1, npcVersion: 1 },
           sendNpc(bytes) { this.npcFrame = bytes.slice().buffer; } };
         sync = BL.npcSync.create({ crew, fx: {}, onPlan: noop, onHit: noop, onModelChange: noop });
         sync.update(0.3); BL.net.state.selfId = "follower"; sync.update(0.3);
@@ -64460,7 +64552,7 @@ const unitChecks = async () => {
       const savedNet = BL.net, savedSites = crew.workSites;
       let sync, sharedGear = false;
       try {
-        BL.net = { state: { room: "live", hostId: "host", selfId: "host", followers: 1, npcVersion: 1 }, sendNpc(bytes) { this.npcFrame = bytes.slice().buffer; } };
+        BL.net = { state: { room: "live", hostId: "host", selfId: "host", followers: 1, crewFollowers: 1, npcVersion: 1 }, sendNpc(bytes) { this.npcFrame = bytes.slice().buffer; } };
         sync = BL.npcSync.create({ crew, fx: {}, onPlan: noop, onHit: noop, onModelChange: noop });
         sync.update(0.3);
         BL.net.state.selfId = "follower";
