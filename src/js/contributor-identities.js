@@ -112,12 +112,29 @@
   // cannot mark itself invited.
   const INVITED = Object.freeze(new Set(["callebtc", "jcarlasare2186", "mononaut", "moonsettler", "reardencode", "rot13maxi"]));
   const invited = (login) => typeof login === "string" && INVITED.has(login.toLowerCase());
-  BL.contributorIdentities = { OWNERS, ownerOf, normalizeStats, INVITED, invited };
-  // Verified with GitHub /user/185141343 on 2026-11-04. Keep the authored handle;
-  // no proposed login is authorized here. Only an authenticated numeric ID matches.
-  const ACCOUNTS = Object.freeze([Object.freeze({ id: 185141343, handle: "Bitcoin-Bill", legacyLogin: "bitcoin-bill" })]);
+  // An Ooga's handle is its owner's GitHub login (scripts/character-identity.mjs `checkHandle`). These had another handle
+  // once, by the login that owns them now: what was hashed from it keeps its look (characters.js `seedOf`), and the
+  // owner's own repository may still name it (worker/src/character-repos.js). Never an alias: somebody else on GitHub
+  // may hold the old name, so it counts only together with the owner's login. `npm run character:rename` adds one.
+  const FORMER = Object.freeze({
+    "bitclank-bill": "Bitcoin-Bill",
+    "jcarlasare2186": "joecarlasare",
+    "lirancohen": "itsLiran",
+    "nickdagreek1": "NickDaGreek",
+    "ottoz0r": "bc1gui"
+  });
+  const formerOf = (login) => { const key = String(login).toLowerCase(); return Object.hasOwn(FORMER, key) ? FORMER[key] : null; };
+  BL.contributorIdentities = { OWNERS, ownerOf, normalizeStats, INVITED, invited, FORMER, formerOf };
+  // Verified with GitHub /user/185141343 on 2026-11-04. `handle` is the account's login now; only an authenticated
+  // numeric ID matches. `legacyLogin` is the one before, whose local saves are this account's and nobody else's.
+  const ACCOUNTS = Object.freeze([
+    Object.freeze({ id: 185141343, handle: "Bitclank-Bill", legacyLogin: "bitcoin-bill" })
+  ]);
   const accountForId = id => ACCOUNTS.find(row => row.id === id) || null;
-  const accountForHandle = handle => ACCOUNTS.find(row => row.handle.toLowerCase() === String(handle).toLowerCase()) || null;
+  const accountForHandle = handle => {
+    const name = String(handle).toLowerCase();
+    return ACCOUNTS.find(row => row.handle.toLowerCase() === name || row.legacyLogin === name) || null;
+  };
   BL.accountIdentities = { accountForId, accountForHandle };
 
 })();

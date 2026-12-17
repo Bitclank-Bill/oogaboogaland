@@ -223,6 +223,25 @@ test("character repos: only the owner's own characters, from a repository that i
   assert.match((await syncRepository(env, me, { force: true })).error, /ooga\.json must be/);
 });
 
+test("character repos: an owner's repository that still names their Ooga's former handle publishes it under the new one", async (t) => {
+  const { DB, env, gh, told, me } = setup(t), data = JSON.parse(BAKED);
+  const text = JSON.stringify({ ...data, character: { ...data.character, handle: "Bitcoin-Bill", github: "Bitclank-Bill" } });
+  DB.raw.prepare("UPDATE players SET login = 'Bitclank-Bill' WHERE id = 100").run();
+  me.login = gh.login = "Bitclank-Bill";
+  gh.manifest = '{"standard":1,"characters":["Bitcoin-Bill"]}';
+  const through = globalThis.fetch;
+  globalThis.fetch = async (url, init) => String(url).endsWith("/characters/Bitcoin-Bill/character.json") ? new Response(text)
+    : through(String(url).replace("/repos/Bitclank-Bill/", "/repos/w-s-bitcoin/"), init);
+  assert.equal((await syncRepository(env, me, { force: true })).error, null);
+  const cast = JSON.parse(readFileSync(new URL("../src/characters.gen.json", import.meta.url), "utf8")), bill = cast.find((c) => c.github_login === "Bitclank-Bill").handle;
+  assert.equal(DB.raw.prepare("SELECT handle FROM character_published").get().handle, bill);
+  assert.equal(told[0].changes[0].handle, bill);
+  // The former handle is that owner's alone: somebody else whose login it is has no claim on the Ooga.
+  DB.raw.prepare("DELETE FROM character_published").run();
+  gh.login = me.login = "bc1gui"; gh.manifest = '{"standard":1,"characters":["Bitcoin-Bill"]}';
+  assert.match((await syncRepository(env, me, { force: true })).error, /belongs to Bitclank-Bill, not bc1gui/);
+});
+
 test("character repos: a character the manifest stops naming is withdrawn", async (t) => {
   const { DB, env, gh, told, me } = setup(t);
   await syncRepository(env, me, { force: true });
