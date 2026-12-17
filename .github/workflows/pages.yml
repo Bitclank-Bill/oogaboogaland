@@ -32,6 +32,11 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
+      - name: Count who has contributed since
+        if: github.event_name == 'push' || inputs.merge_sha != ''
+        run: node scripts/contributor-players.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - name: Reconcile contributor files on OBL merges
         if: github.event_name == 'push' || inputs.merge_sha != ''
         run: node scripts/sync-characters.mjs --merge
@@ -39,11 +44,6 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           CHARACTER_BOT_LOGIN: ${{ vars.CHARACTER_BOT_LOGIN || 'github-actions[bot]' }}
           CHARACTER_MERGE_SHA: ${{ inputs.merge_sha }}
-      - name: Count players who have contributed since
-        if: github.event_name == 'push' || inputs.merge_sha != ''
-        run: node scripts/contributor-players.mjs
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
       - name: Refresh Oogatron activity snapshot
         run: node scripts/jumbotron-data.mjs "$OOGATRON_STATS_URL"
         env:

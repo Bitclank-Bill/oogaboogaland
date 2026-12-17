@@ -114,8 +114,8 @@
   // Players: owners of a bundled Ooga with nothing else of theirs landed in the organization. Drawing one or changing its
   // look is playing, not contributing, so they are kept off the roster as a guest is, and keep their Ooga and sign-in.
   // Work of theirs merged in any OogaBoogaX repository takes their line out (scripts/contributor-players.mjs, after each
-  // merge into rock); so does a maintainer, by hand, for a design of theirs approved for building. An issue, or a pull
-  // request still open or closed unmerged, does not. One login a line, in lower case.
+  // merge into rock), as does an issue of theirs that a merged pull request closed, and a maintainer does by hand for a
+  // design approved for building. Any other issue, or a pull request not merged, does not. One lower-case login a line.
   const PLAYERS = Object.freeze(new Set([
     "amlozano1",
     "dickwhitmanbtc",
@@ -141,6 +141,13 @@
     "unclejim7",
     "yuri-svb"
   ]));
+  // Credited: contributors with no commit of their own. The same script adds somebody whose issue a merged pull request
+  // closed; a maintainer adds the rest by hand (an approved design, a co-author, a private security report: CONTRIBUTING.md,
+  // Who is a contributor). worker/src/contributor-policy.js counts them as it counts anyone with a commit.
+  const CREDITED = Object.freeze(new Set([
+    "100megasats",
+    "bitcoinubuntu"
+  ]));
   // In the cast as a character alone, a guest or a player, not as a contributor.
   const invited = (login) => typeof login === "string" && (INVITED.has(login.toLowerCase()) || PLAYERS.has(login.toLowerCase()));
   // An Ooga's handle is its owner's GitHub login (scripts/character-identity.mjs `checkHandle`). These had another handle
@@ -155,7 +162,7 @@
     "ottoz0r": "bc1gui"
   });
   const formerOf = (login) => { const key = String(login).toLowerCase(); return Object.hasOwn(FORMER, key) ? FORMER[key] : null; };
-  BL.contributorIdentities = { OWNERS, ownerOf, normalizeStats, INVITED, PLAYERS, invited, FORMER, formerOf };
+  BL.contributorIdentities = { OWNERS, ownerOf, normalizeStats, INVITED, PLAYERS, CREDITED, invited, FORMER, formerOf };
   // Verified with GitHub /user/185141343 on 2026-11-04. `handle` is the account's login now; only an authenticated
   // numeric ID matches. `legacyLogin` is the one before, whose local saves are this account's and nobody else's.
   const ACCOUNTS = Object.freeze([

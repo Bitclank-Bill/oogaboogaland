@@ -2,11 +2,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { characterOnly, promoted, withoutPlayers } from "../../scripts/contributor-players.mjs";
+import { characterOnly, promoted, reporters, withList } from "../../scripts/contributor-players.mjs";
+import { contributorRows } from "../src/contributor-policy.js";
 import { castRows } from "../src/chat-public.js";
 import CAST_ROWS from "../src/characters.gen.json" with { type: "json" };
 
-const { PLAYERS, INVITED, invited } = globalThis.BL.contributorIdentities;
+const { PLAYERS, CREDITED, INVITED, invited } = globalThis.BL.contributorIdentities;
 const now = Date.parse("2026-12-17T12:00:00Z"), seen = new Date(now - 3600000).toISOString();
 
 test("every player owns an Ooga in the cast and is in no list of contributors", () => {
@@ -35,13 +36,24 @@ test("work in any repository makes a player a contributor; a character alone doe
   assert.ok(!characterOnly(["src/js/characters.js"]), "the registry is code");
 });
 
-test("a promotion takes out that line alone and leaves a file that still runs", () => {
-  const source = readFileSync(new URL("../../src/js/contributor-identities.js", import.meta.url), "utf8"), list = [...PLAYERS];
-  for (const gone of [[list[0]], [list.at(-1)], [list[1], list[2]], list]) {
-    const window = {};
-    new Function("window", "globalThis", withoutPlayers(source, gone))(window, { window });
-    assert.deepEqual([...window.BL.contributorIdentities.PLAYERS], list.filter((login) => !gone.includes(login)));
-    assert.equal(window.BL.contributorIdentities.INVITED.size, INVITED.size);
+test("an issue a merged pull request closed credits its reporter, whoever wrote the fix", () => {
+  const issue = (login, merged, __typename = "User") => ({ author: login && { login, __typename }, closedByPullRequestsReferences: { nodes: merged.map((m) => ({ merged: m })) } });
+  assert.deepEqual(reporters([issue("Finder", [false, true]), issue("finder", [true]), issue("asker", []), issue("unlucky", [false]),
+    issue("dependabot", [true]), issue("helper", [true], "Bot"), issue(null, [true])]), ["finder"]);
+  const [reporter] = CREDITED, person = (login, commits) => ({ login, first_seen_at: seen, last_seen_at: seen, counts: { commits } });
+  const stats = { meta: { org: "OogaBoogaX", schema_version: 3, generated_at: seen }, contributors: [person(reporter, 0), person("commenter", 0), person("coder", 1)] };
+  assert.deepEqual(contributorRows(stats, now).map((row) => row.handle), [reporter, "coder"].sort());
+  for (const login of CREDITED) assert.ok(login === login.toLowerCase() && !invited(login), login);
+});
+
+test("either list can be rewritten alone, and the file still runs", () => {
+  const source = readFileSync(new URL("../../src/js/contributor-identities.js", import.meta.url), "utf8");
+  const read = (text) => { const window = {}; new Function("window", "globalThis", text)(window, { window }); return window.BL.contributorIdentities; };
+  assert.equal(withList(withList(source, "PLAYERS", [...PLAYERS]), "CREDITED", [...CREDITED]), source);
+  for (const players of [[], [...PLAYERS].slice(1), [...PLAYERS].slice(0, -2)]) {
+    const lists = read(withList(withList(source, "PLAYERS", players), "CREDITED", [...CREDITED, "a-finder"]));
+    assert.deepEqual([...lists.PLAYERS], players);
+    assert.deepEqual([...lists.CREDITED].sort(), [...CREDITED, "a-finder"].sort());
+    assert.equal(lists.INVITED.size, INVITED.size);
   }
-  assert.equal(withoutPlayers(source, []), source);
 });

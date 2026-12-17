@@ -19,8 +19,8 @@ export const contributorRows = (stats, now = Date.now()) => {
   const rows = new Map();
   for (const row of stats.contributors) {
     if (!row || typeof row.login !== "string" || !LOGIN.test(row.login) || row.login.includes("--")) continue;
-    if (!Number.isSafeInteger(row.counts?.commits) || row.counts.commits < 1) continue;
     const handle = row.login.toLowerCase();
+    if (!(Number.isSafeInteger(row.counts?.commits) && row.counts.commits >= 1) && !globalThis.BL.contributorIdentities.CREDITED.has(handle)) continue;
     if (EXCLUDED.has(handle) || row.is_bot === true || row.isBot === true
       || row.type !== undefined && row.type !== "User") continue;
     const first = time(row.first_seen_at), last = time(row.last_seen_at);
