@@ -304,9 +304,9 @@ const create = (now, env, name = "") => {
   };
   // Whether a player may bring chips to their seat now: in a private room, again only where its host allows it; and in a
   // tournament the whole buy-in or nothing, with none left, and after its start only as a rebuy. Nobody brings any before
-  // a private room's host has chosen its rules, which set what a seat costs; the host's own come with them (`opening`).
+  // a private room has a host who has chosen its rules, which set what a seat costs; the host's own come with them (`opening`).
   const buys = (q, now = clock) => {
-    if (suite && setup.awaiting && !(setup.opening && q.id === setup.host)) return false;
+    if (suite && (!setup.host || setup.awaiting && !(setup.opening && q.id === setup.host))) return false;
     if (suite && !setup.rebuys && scoreOf(q)) return false;
     if (!tourney()) return true;
     return stackOf(q) === 0 && !dealtIn(q) && (q.purse < 0 || q.purse + freeOf(q) >= setup.stack) && (!setup.started || !!scoreOf(q) && rebuysOpen(now));

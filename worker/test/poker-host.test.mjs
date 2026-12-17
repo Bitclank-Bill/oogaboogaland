@@ -2692,6 +2692,10 @@ test("nobody buys in to a private room before its rules are chosen, and saving t
   g.message(b, { t: "sit", seat: 4, plan: "post", style: -1 }, now);
   g.message(b, { t: "plan", plan: "post", chips: 400 }, now); g.message(b, { t: "refill" }, now); g.step(now);
   assert.deepEqual([stacks(), g.stateFor(b).you.buys], [[0, 0], false]);
+  // Nor once the host who was choosing has stood up, until another has chosen.
+  g.message(a, { t: "stand" }, now); g.message(b, { t: "plan", plan: "post", chips: 400 }, now); g.step(now);
+  assert.deepEqual([stacks(), g.stateFor(b).setup.hosted, g.stateFor(b).you.buys], [[0], false, false]);
+  g.message(a, { t: "sit", seat: 0, plan: "look", style: -1 }, now);
   g.message(a, { ...rules, start: 0, every: 5 }, now); g.step(now);
   g.message(b, { t: "plan", plan: "post" }, now); g.step(now);
   assert.deepEqual(stacks(), [5000, 5000], "everyone starts with the one buy-in");

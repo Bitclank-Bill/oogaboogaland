@@ -1158,7 +1158,7 @@
         // Sitting out: the blinds it has missed (the rules' `owe`, posted on coming back) and, at a live table, the wish
         // for the next deal and the time left before the seat is let go (`releaseAt`, counted down in `frame`).
         const owe = me.owe || 0, owed = owe === 3 ? "BB + SB" : owe & 2 ? "BB" : owe ? "SB" : "";
-        outNote = looking ? opts.choosing ? "The host is choosing the rules" : "Watching" : state === "sittingOut" ? opts.sitWish === 2 ? "Back next hand" : "Sitting out" + (owed ? " · missed " + owed : "") : "";
+        outNote = looking ? opts.choosing ? opts.hosted ? "The host is choosing the rules" : "Waiting for a host" : "Watching" : state === "sittingOut" ? opts.sitWish === 2 ? "Back next hand" : "Sitting out" + (owed ? " · missed " + owed : "") : "";
         releaseAt = state === "sittingOut" && opts.sitWish !== 2 && opts.releaseAt > 0 && opts.now ? opts.releaseAt : 0; releaseNow = opts.now; releaseShown = -1;
         planText = (broke && !buys ? event ? "Out of chips · you can stay and watch" : "Out of chips · one buy-in each at this table" : broke ? me.rack ? "Out of chips: refill from your rack" : opts.live ? "Out of chips" : "Out of chips: refill free" : looking ? outNote : state === "sittingOut" ? outNote : state === "waiting" ? "Joining after this hand" : state === "postBB" ? owe ? "Posting missed " + owed + " next hand" : "Posting BB next hand" : planning ? "Waiting for the BB" : "");
         write(planNote, "plan", planText || peekHint());
