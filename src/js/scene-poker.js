@@ -3648,7 +3648,7 @@
     if (live && i >= 0 && chipSeat > 0 && chipRest >= 0 && stageOf(i)) return;
     const s = i >= 0 ? presented(i) : null, me = s && s.seats.find(p => p?.id === HERO);
     chipSeat = me ? me.stack + me.totalBet + (me.rack || 0) : 0;
-    if (!live) { chipOut = 0; chipGiven = -1; chipRest = me ? 0 : BL.pokerLive.hosted() ? -1 : slots?.held ?? savedChips(); return; }
+    if (!live) { chipOut = 0; chipGiven = -1; chipRest = me ? 0 : BL.pokerLive.hosted() ? -1 : savedChips(); return; }
     if (!live.serverDeals) chipRest = chipGiven = -1;
     else if (live.rest >= 0) { chipRest = live.rest; chipOut = live.afar; chipGiven = live.given; }
   };

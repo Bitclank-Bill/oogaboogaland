@@ -29,7 +29,7 @@ const create=(at,env,venue)=>{
   // Meter changes leave the last human result, serial and receipt
   // untouched. The next paid start folds them into its opening pool.
   const meters={};
-  let lastBeat=-1;
+  let lastBeat=-1,connected=0;
   const issue=job=>{pending.set(job.id,job);queue.push(job);};
   const read=q=>{
     if(pending.has(q.id) || q.reading)return;
@@ -44,7 +44,7 @@ const create=(at,env,venue)=>{
     if(!round.cells)round.cells=rounds[cabinet]?.cells??oldGlass[R.byId.get(cabinet).index];
     rounds[cabinet]=round;
     if(q){q.until=until;q.mine=cabinet;}
-    writes.set(id,{until});
+    writes.set(id,{until,cabinet});
     if(round.offer)offers.set(id,{id,sid,cabinet});
     else{
       offers.delete(id);
@@ -64,12 +64,15 @@ const create=(at,env,venue)=>{
       return true;
     },
     join(p,now,kept){
+      connected++;
       if(p.watcher)return;
-      const q={id:p.id,chips:null,until:kept?.until??0,mine:offers.get(p.id)?.cabinet??null,reading:null};
+      const until=kept?.until??0;
+      const mine=offers.get(p.id)?.cabinet??(now<until?kept.cabinet:null);
+      const q={id:p.id,chips:null,until,mine,reading:null};
       people.set(q.id,q);
       read(q);
     },
-    leave(p){people.delete(p.id);},
+    leave(p){connected--;people.delete(p.id);},
     forget(id){
       people.delete(id);writes.delete(id);
       const held=offers.get(id);
@@ -134,8 +137,14 @@ const create=(at,env,venue)=>{
       for(const job of data.offers??[])offers.set(job.id,job);
       for(const job of data.pending)issue(job);
     },
-    wakeAt:now=>pending.size?now+5000:0,
-    running:()=>offers.size>0,
+    // With nobody watching, GameHost switches from ticks to a durable
+    // alarm. The earliest held round must survive a restart on its own.
+    wakeAt(now){
+      let next=pending.size?now+5000:Infinity;
+      for(const job of offers.values())next=Math.min(next,rounds[job.cabinet].offer);
+      return next===Infinity?0:next;
+    },
+    running:()=>connected>0 && offers.size>0,
     motion:()=>false,
     step(now){
       let changed=false;

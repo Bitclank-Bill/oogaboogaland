@@ -89,9 +89,11 @@
     const refresh=()=>{
       if(!game)return;
       const t=now(),chips=state.chips,round=state.rounds[game.id],own=state.rounds[state.mine];
-      // A spin in progress may belong to the previous visitor. Show
-      // their lines during playback without copying their next wager.
-      const shown=round?.lines && (busy(round,t) || round.offer)?round.lines-1:stake;
+      // Restore our own lines on a return to the seat or a reconnect.
+      // A previous visitor's lines are only shown during playback.
+      const playing=round?.lines && (busy(round,t) || round.offer);
+      if(playing && state.mine===game.id && state.until===round.at+R.length(round))stake=round.lines-1;
+      const shown=playing?round.lines-1:stake;
       const bet=game.bets[shown],board=game.board;
       locked=!!(t<state.until || busy(round,t));
       dialog.toggleAttribute("data-spinning",locked);
@@ -214,7 +216,7 @@
       if(settled)refreshBank();
       if(!game){pending=0;return;}
       const round=state.rounds[game.id],t=now();
-      if(busy(round,t)){
+      if(busy(round,t) || round?.offer){
         path=round.pick??game.board.start;
         status=display.progress+"…";
       }
@@ -226,8 +228,10 @@
       practice.choice=round.offer?id:null;
       // Save the full automatic result even if the player leaves early.
       practice.chips=round.offer?practice.chips:saved();
-      receive(practice);
-      if(!game)showChips();
+      if(state===practice){
+        receive(practice);
+        if(!game)showChips();
+      }
     };
     const pull=()=>{
       if(spin.disabled || !dialog.open || !sameAccount())return;
@@ -401,6 +405,12 @@
     const update=(camera,calm,elapsed,roomTime)=>{
       const p=avatar.root.position;
       if(game && avatar.camp.seat?.place?.slot!==game)close();
+      // The practice award is already saved. Release its display hold
+      // even if the player has taken the lift back to the casino.
+      if(autoFinish && Date.now()>=autoFinish.at){
+        const next=autoFinish;
+        autoFinish=null;practiceResult(practice.choice,next);
+      }
       // The B1 viewing ice looks onto live cabinets. Keep the distant
       // artwork while upstairs, even directly over a player.
       const feet=p.y-avatar.baseY;
@@ -423,10 +433,6 @@
       }
       if(game)view(camera,p);
       const t=now();
-      if(!link && autoFinish && t>=autoFinish.at){
-        const next=autoFinish;
-        autoFinish=null;practiceResult(practice.choice,next);
-      }
       // An offline visit has its own meters. Count only a new start
       // seen downstairs, never elapsed time or an already playing reel.
       if(mode==="practice"){
@@ -509,7 +515,7 @@
         refresh();
       }
     };
-    return {show,close,update,reserved,pose,release,get balance(){return shownChips;},get held(){return practice.choice?practice.chips:null;},get open(){return dialog.open;},dispose(){deckSize.disconnect();close();disconnect();dialog.remove();}};
+    return {show,close,update,reserved,pose,release,get balance(){return shownChips;},get open(){return dialog.open;},dispose(){deckSize.disconnect();close();disconnect();dialog.remove();}};
   };
   BL.pokerSlotPlay={create};
 })();

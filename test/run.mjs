@@ -43814,15 +43814,44 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
       const dialog=document.getElementById("den-news"),count=document.getElementById("chips-count");
       const spun=dialog.hasAttribute("data-spinning"),balance=dialog.querySelector(".news-ledger span").textContent;
       const debit=count.textContent,visible=count.offsetWidth>0;
-      // Allow any automatic bonus to finish before reading the final balance.
+      // Return to our own stool before the reveal. Its three lines
+      // must stay selected when the animation gives way to the result.
+      dialog.querySelector(".news-keys > button:last-child").click();
+      __ooga.advance(.1,.05);BL.scenes.poker.debug.pilot.action();__ooga.advance(.1,.05);
       const end=Date.now()+60000;
       Date.now=()=>end;__ooga.advance(.1,.05);
       return {spun,balance,debit,visible,finished:!dialog.hasAttribute("data-spinning"),
+        rejoined:dialog.open && dialog.querySelector(".news-keys div button:last-child").getAttribute("aria-pressed")==="true",
         result:count.textContent,saved:BL.scenes.poker.debug.poker.session.chips.toLocaleString("en-US")};
     })()`);
     record("Ember Den: a full lever stroke buys the three displayed lines once and a short drag costs nothing",
       idle && grip.price==="Spin for 30 chips" && pull.spun && pull.balance.includes("99,970") && pull.visible &&
-      pull.debit==="99,970" && pull.finished && pull.result===pull.saved,JSON.stringify({grip,idle,pull}));
+      pull.debit==="99,970" && pull.rejoined && pull.finished && pull.result===pull.saved,JSON.stringify({grip,idle,pull}));
+    // Regression: a practice bonus used to leave the cashier reading
+    // the post-wager display, overwriting a larger saved win upstairs.
+    const away=await b.evaluate(`(()=>{
+      const d=BL.scenes.poker.debug,P=d.poker,dialog=document.getElementById("den-news");
+      const m=P.terrace.root.children.find(n=>n.quantum).slots.find(t=>t.game.id==="obituary");
+      const leave=dialog.querySelector(".news-keys > button:last-child"),spin=dialog.querySelector("button[autofocus]");
+      leave.click();__ooga.advance(.1,.05);
+      P.session.chips=1000;
+      d.pilot.action();__ooga.advance(.1,.05);
+      let first=true;
+      crypto.getRandomValues=a=>{a.fill(first?810000:0);first=false;return a;};
+      try{spin.click();}finally{delete crypto.getRandomValues;}
+      const saved=P.session.chips;
+      leave.click();
+      d.pilot.navigate({position:{x:8.5,y:0,z:34},yaw:0,pitch:0,dist:3});
+      __ooga.advance(.2,.05);P.useCashier();
+      const kept=P.session.chips,end=Date.now()+60000;
+      Date.now=()=>end;__ooga.advance(.2,.05);
+      const count=document.getElementById("chips-count").textContent;
+      d.pilot.navigate({position:m.place.point(0,2.49),yaw:m.place.yaw,pitch:0,dist:3});
+      __ooga.advance(.2,.05);d.pilot.action();__ooga.advance(.1,.05);
+      return {saved,kept,count,ready:dialog.open && !spin.disabled && spin.textContent==="Spin"};
+    })()`);
+    record("Ember Den: leaving B2 during a free round protects the award at the cashier and releases the cabinet",
+      away.saved>1000 && away.kept===away.saved && away.count===away.saved.toLocaleString("en-US") && away.ready,JSON.stringify(away));
   }finally{
     await b.evaluate(`(()=>{
       const {now,balance,saved}=window.__gripSave;

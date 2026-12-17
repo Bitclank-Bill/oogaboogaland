@@ -493,6 +493,35 @@ test("contract: B2 free round belongs to one seat and pays once across a restart
   await restart.send(again, { ...advance, serial:2 });
   assert.equal(bank.wallets.get(1).chips, 100005);
   assert.deepEqual(bank.wallets.get(1).play, {});
+
+  // This time the last page closes during the opening, and a restart
+  // discards all timers. Only the storage alarm can return the chips.
+  restart.run(finish.duration);
+  // The harness runs storage alarms separately from the connected ticks.
+  await restart.alarms(0);
+  ticket = true;
+  await restart.send(again, { ...spin, serial:2 });
+  const held = last(again).rounds.moon;
+  assert.ok(held.offer);
+  restart.host.webSocketClose(again, 1000, "", true);
+  assert.equal(restart.alarm.at, held.offer);
+  const empty = harness({ stored:h.stored, now:restart.clock.now, bank });
+  await empty.ready();
+  assert.equal(empty.timers.length, 0);
+  await empty.alarms(held.offer - empty.clock.now - 1);
+  assert.equal(bank.wallets.get(1).chips, 100000);
+  await empty.alarms(1);
+  assert.equal(bank.wallets.get(1).chips, 100010);
+  assert.deepEqual(bank.wallets.get(1).play, {});
+
+  // Rejoin the paid animation after another restart, before the reveal.
+  const replay = harness({ stored:h.stored, now:empty.clock.now+100, bank });
+  const owner = (await replay.player(1, name)).ws;
+  await replay.settle();
+  assert.equal(last(owner).choice, undefined);
+  assert.equal(last(owner).mine, "moon");
+  assert.ok(last(owner).until > replay.clock.now);
+  assert.equal(last(owner).chips, 100010);
 });
 
 // Plays a seat's turn the moment its page hears it is up: calls, or checks.
