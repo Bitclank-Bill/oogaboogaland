@@ -45,6 +45,8 @@
   const reason=(game,r)=>{
     const b=game.board;
     if(r.symbol===8)return "Jackpot";
+    // A spin started before the board upgrade only has a reel result.
+    if(r.pick===undefined)return r.symbol<0?"No matching line":"Line paid · "+r.win/r.bet+"×";
     if(r.seals===7)return F.stories[game.id].name;
     if(b.steps)return titles[game.id][3]+" "+(r.level+1)+(r.value?" outside pick":" · "+r.win/r.bet+"×");
     if(b.kind==="wheel")return (r.value%2?"Blue":"Pink")+(r.value%3?"":" ★")+(r.win?" · "+r.win/r.bet+"×":" · Miss");

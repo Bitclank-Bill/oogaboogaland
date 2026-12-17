@@ -51,7 +51,7 @@
       '<button class="news-fast" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 5 7 7-7 7m9-14 7 7-7 7"/></svg>Turbo</button></div>'+
       '<div class="news-paths" role="group" aria-label="Board choices" hidden></div>'+
       '<div class="news-keys"><button>Paytable</button><div role="group" aria-label="Bet in chips"><button></button><button></button><button></button></div><button autofocus>Spin</button><button>Leave</button></div>'+
-      '<button class="news-action" aria-keyshortcuts="Space" hidden></button></footer>';
+      '<button class="news-action primary" aria-keyshortcuts="Space" hidden></button></footer>';
     const [rules,spin,leave]=dialog.querySelectorAll(".news-keys > button");
     const options=dialog.querySelector(".news-paths"),routes=options.children;
     const prices=dialog.querySelectorAll(".news-keys div button");
@@ -105,13 +105,13 @@
       action.textContent=a.verb;
       action.toggleAttribute("data-hit",go || a.release && a.success);
       action.toggleAttribute("data-miss",a.release && !a.success);
-      if(a.release && document.activeElement===action)dialog.focus({preventScroll:true});
-      action.disabled=!!a.release;
+      // Keep the pad on the action through each reveal. Watch is opt-in.
+      action.setAttribute("aria-disabled",!!a.release);
       const turn=a.turn+Number(!a.release);
       result.textContent=turn+"/3 · "+(a.feedback || (go?"GO!":a.prompt));
     };
     const press=()=>{
-      if(!player?.active || !book.hidden || !sameAccount() || action.disabled)return;
+      if(!player?.active || !book.hidden || !sameAccount() || player.release)return;
       player.press(performance.now());
       playStatus();
     };
@@ -135,8 +135,10 @@
         if(!player.round.offer)status+=" · "+netResult(player.round);
         changed=true;
       }
-      if(loaded && round?.seals===7 && state.mine===game.id && state.until===endAt(round) &&
-          player?.round.at!==round.at && !player?.auto && (next || t<state.until)){
+      // After settlement a rejoin omits mine. The matching free finish
+      // still belongs to the opening we are playing at this seat.
+      if(loaded && round?.seals===7 && player?.round.at!==round.at && !player?.auto &&
+          (next || state.mine===game.id && state.until===endAt(round) && t<state.until)){
         const age=(t-round.at)*(round.speed || (link && fastRound===round.at?2:1));
         if(age>=round.baseMs+F.intro){
           player=BL.pokerSlotBonuses.challenge(game,round,calm,next?player:null);
@@ -186,6 +188,7 @@
       const bet=game.bets[shown],board=game.board;
       const playingBonus=!!player?.active;
       locked=!!(playingBonus || t<state.until || busy(round,t));
+      if(!playingBonus && (document.activeElement===action || document.activeElement===watch))dialog.focus({preventScroll:true});
       dialog.toggleAttribute("data-challenge",playingBonus);
       action.hidden=watch.hidden=!playingBonus;
       fast.hidden=recent.hidden=playingBonus;
@@ -264,8 +267,16 @@
       footer.inert=!book.hidden;
       if(!dialog.hidden)(book.hidden?player?.active?dialog:returnKey:back).focus({preventScroll:true});
     };
+    // Pointer-opened HUD panels hand focus back to the scene on close.
+    // While seated, route that handoff to the active cabinet control.
+    const canvas=document.getElementById("scene");
+    const focusSeat=()=>{
+      const target=!book.hidden?back:player?.active?action:spin.disabled?dialog:spin;
+      target.focus({preventScroll:true});
+    };
     const close=()=>{
       if(dialog.hidden)return;
+      canvas.removeEventListener("focus",focusSeat);
       release(avatar);player=null;
       dialog.hidden=true;stage.style.removeProperty("--slot-clear");
       if(!book.hidden)toggle();
@@ -311,7 +322,8 @@
       status="";
       pilot.controls.reset();pilot.setActive(false);
       refresh();dialog.hidden=false;deckHeight=0;fitDeck();
-      (spin.disabled?dialog:spin).focus({preventScroll:true});
+      canvas.addEventListener("focus",focusSeat);
+      focusSeat();
       return true;
     };
     const receive=next=>{
@@ -570,9 +582,10 @@
       if(game)view(camera,p);
       const t=now();
       if(game)syncBonus(t,calm);
-      if(!player?.active && loaded && state.mine && t>=state.until && !state.pending){
-        const own=state.rounds[state.mine];
-        if(own && !own.offer && own.at!==recorded && state.until===endAt(own))remember(R.byId.get(state.mine),own);
+      const mine=state.mine??(player?game.id:null);
+      if(!player?.active && loaded && mine && t>=state.until && !state.pending){
+        const own=state.rounds[mine];
+        if(own && !own.offer && own.at!==recorded && state.until===endAt(own))remember(R.byId.get(mine),own);
       }
       // An offline visit has its own meters. Count only a new start
       // seen downstairs, never elapsed time or an already playing reel.
@@ -673,7 +686,7 @@
       }
       if(locked && !player?.active && game && t>=state.until && !busy(state.rounds[game.id],t)){
         const round=state.rounds[game.id];
-        if(round && state.mine===game.id && state.until===endAt(round)){
+        if(round && mine===game.id && state.until===endAt(round)){
           status=round.offer?"":B.reason(game,round)+" · "+netResult(round);
           if(player?.ended && !player.auto && player.round.at===round.at)status+=" · "+grade(player);
         }else status="Ready";

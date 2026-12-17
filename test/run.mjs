@@ -43658,9 +43658,14 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     const slots=BL.scenes.poker.debug.poker.terrace.root.children.find(n=>n.quantum).slots;
     const c=document.createElement("canvas").getContext("2d"),skip=()=>{},outside=[];
     const R=BL.pokerSlotRules,F=BL.pokerSlotFeatures;
-    let checked=0,stages=0;
+    let checked=0,stages=0,legacy=0;
     for(const {game,display} of slots){
       const {board}=game,H=display.boardH;
+      // A reload can resume an older reel spin even at a peg or dice board.
+      const paid=R.spin(game,game.seed,game.bets[0],1,0,()=>0);
+      const miss=R.spin(game,game.seed,game.bets[0],2,0,n=>n-1);
+      if(BL.pokerSlotBoards.reason(game,paid)==="Line paid · 1×" &&
+          BL.pokerSlotBoards.reason(game,miss)==="No matching line")legacy++;
       // Sweep both routes of the actual seal bonus. Follow the corners of
       // moving artwork through rotation and the cabinet's vertical scale.
       const symbol=(k,x,y,size)=>{
@@ -43725,8 +43730,9 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
             (rims.length!==4 || rims[0]!==rims[2] || rims[1]!==rims[3]))outside.push([game.id,rims]);
       }
     }
-    return {checked,stages,outside};
+    return {checked,stages,legacy,outside};
   })()`);
+  record("Ember Den: all 18 boards describe wins and misses from older reel spins",stops.legacy===18,JSON.stringify(stops));
   record("Ember Den: bonus artwork, moving markers and result outlines stay on the glass",
     stops.checked>0 && stops.stages===60 && !stops.outside.length,JSON.stringify(stops));
   // Regression: adding the reach to the last frame's arm swing sent the
@@ -43789,7 +43795,7 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     // Regression: a modal cabinet made the banner inert and blocked Controls.
     const button=document.getElementById("controls-help-button"),box=button.getBoundingClientRect();
     const reachable=button.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2));
-    button.click();
+    button.dispatchEvent(new MouseEvent("click",{bubbles:true,detail:1}));
     const help=document.getElementById("controls-help").open;
     document.getElementById("controls-help-close").click();
     const spin=dialog.querySelector("button[autofocus]"),keyBox=spin.getBoundingClientRect();
@@ -43802,7 +43808,9 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     try{
       d.poker.calm=false;
       Date.now=()=>now;
-      dialog.querySelector(".news-keys button[autofocus]").click();
+      // A pointer-opened Controls panel returns focus to the canvas.
+      for(const type of ["keydown","keyup"])
+        document.activeElement.dispatchEvent(new KeyboardEvent(type,{key:" ",code:"Space",bubbles:true,cancelable:true}));
       Date.now=()=>now+430;
       __ooga.advance(.08,.04);
       const spun=dialog.hasAttribute("data-spinning");
@@ -43825,7 +43833,7 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     }
   })()`);
   record("Ember Den: open Controls from the banner and return to the slot without standing",
-    stool.sat && stool.reachable && stool.help && stool.resumed,JSON.stringify(stool));
+    stool.sat && stool.reachable && stool.help && stool.resumed && stool.spun,JSON.stringify(stool));
   record("Ember Den: leave a regular's stool after taking it from close behind",
     stool.sat && stool.moved && stool.stood && stool.clear,JSON.stringify(stool));
   record("Ember Den: a spin moves the seated hand for the player and the observer, then releases both",
@@ -43897,6 +43905,45 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     })()`);
     record("Ember Den: leaving B2 during a free round protects the award at the cashier and releases the cabinet",
       away.saved>1000 && away.kept===away.saved && away.count===away.saved.toLocaleString("en-US") && away.ready,JSON.stringify(away));
+    // Regression: A chose Watch during reveals. A rejoin after the host
+    // paid a slow opening's finish also dropped the second stage and Recent.
+    const rejoin=await b.evaluate(`(()=>{
+      const d=BL.scenes.poker.debug,net=BL.net.state,R=BL.pokerSlotRules,g=R.byId.get("obituary");
+      const dialog=document.getElementById("den-news"),action=dialog.querySelector(".news-action");
+      const {me,games}=net,open=BL.gameNet.open,now=performance.now;
+      const first=R.play(g,g.seed,g.bets[0],1,Date.now(),g.board.start,n=>n===1000000?810000:0);
+      const last=R.advance(g,first,first.offer,()=>0);
+      let receive,t=first.at+first.baseMs+1000,clock=performance.now();
+      const step=()=>__ooga.advance(.08,.04);
+      const show=(r,mine)=>receive({s:{boards:true,rounds:{[g.id]:r},chips:1000,mine,until:r.at+R.length(r)}});
+      try{
+        dialog.querySelector(".news-keys > button:last-child").click();
+        net.me={id:17,login:"slot-player"};net.games=["slots"];
+        BL.gameNet.open=(kind,id,opts)=>{
+          receive=opts.state;
+          return {id:17,state:"live",serverNow:()=>t,close(){},send:()=>true};
+        };
+        performance.now=()=>clock;
+        step();d.pilot.action();show(first,g.id);step();
+        let moves=0;
+        for(let i=0;i<6;i++){
+          BL.padFocus.verb("select");
+          BL.padFocus.verb("select");
+          if(!action.hidden && document.activeElement===action && action.getAttribute("aria-disabled")==="true")moves++;
+          if(!i){t=last.at+R.length(last)+1000;show(last,null);}
+          clock+=1000;step();
+        }
+        const result=dialog.querySelector("output").textContent;
+        dialog.querySelector(".news-recent").click();
+        const rows=dialog.querySelectorAll("article li");
+        return {moves,result,entries:rows.length,summary:rows[0]?.textContent};
+      }finally{
+        performance.now=now;BL.gameNet.open=open;net.me=me;net.games=games;step();
+      }
+    })()`);
+    record("Ember Den: pad A plays both stages across a settled reconnect and records the total once",
+      rejoin.moves===6 && rejoin.result.includes("/6") && rejoin.result.includes("Net +") &&
+      rejoin.entries===1 && rejoin.summary.includes("/6") && rejoin.summary.includes("Net +"),JSON.stringify(rejoin));
   }finally{
     await b.evaluate(`(()=>{
       const {now,balance,saved}=window.__gripSave;
