@@ -56054,7 +56054,7 @@ const netFixture=(BL,response,step=200,cookie="")=>{
   const location={protocol:"https:",host:"fixture.invalid",pathname:"/",search:"",assign:url=>navigations.push(url)},pilot={saveLoginView(){savedViews++;}};
   const context={window:{BL:{characters:BL.characters,accountIdentities:BL.accountIdentities,contributors:BL.contributors,donations:BL.donations,chatPolicy:BL.chatPolicy,profilePolicy:BL.profilePolicy,reactionPolicy:BL.reactionPolicy,arcadeCabinets:BL.arcadeCabinets,chalkBoard:BL.chalkBoard,voiceBlend:BL.voiceBlend,audience:BL.audience,voice,pilot},setTimeout:(fn,ms)=>{timers.push({fn,ms});return 1;},clearTimeout(){},setInterval:(fn,ms)=>{intervals.push({fn,ms});return 1;},clearInterval(){},addEventListener(){},removeEventListener(){}},navigator:{},document:{hidden:false,cookie,addEventListener:(k,v)=>events.set(k,v),removeEventListener:k=>events.delete(k)},location,fetch:async(...args)=>{calls++;return response(...args);},AbortSignal,WebSocket:Socket,performance:{now:()=>tick+=step},Date,ArrayBuffer,URLSearchParams};
   runInNewContext(source,context);
-  return {net:context.window.BL.net,document:context.document,voice,sockets,sent,events,location,navigations,timers,intervals,advance(ms){tick+=ms;},get calls(){return calls;},get savedViews(){return savedViews;}};
+  return {net:context.window.BL.net,BL:context.window.BL,document:context.document,voice,sockets,sent,events,location,navigations,timers,intervals,advance(ms){tick+=ms;},get calls(){return calls;},get savedViews(){return savedViews;}};
 };
 const connectionReportChecks = async () => {
   const source = readFileSync(join(root, "src/js/connection-reports.js"), "utf8");
@@ -56318,6 +56318,21 @@ const roomSocketChecks = async BL => {
   run(hidden, [270000, 15000]);
   record("room socket: a tab opened hidden leaves the room after its five minutes like any other", hidden.sockets[0].readyState === 3 && hidden.net.state.room === "paused", JSON.stringify({ room: hidden.net.state.room, delays: delays() }));
   record("hidden tab: the warnings come at 4:30 and 4:45 and the hang-up at five minutes", delays().join() === "270000,15000,15000" && hidden.voice.warnings.join() === "0,1" && hidden.voice.hangUps === 1, JSON.stringify({ delays: delays(), warnings: hidden.voice.warnings, hangUps: hidden.voice.hangUps }));
+  {
+    // A full island (the 33rd player): told once, asked again under the Worker's 20 a minute, and joined when there is a place.
+    const waiting = netFixture(BL, reply), told = [];
+    waiting.BL.hud = { toast: (text) => told.push(text) };
+    await waiting.net.start();
+    const turnAway = () => { const ws = waiting.sockets.at(-1); ws.onopen(); ws.onmessage({ data: JSON.stringify({ t: "kick", reason: "full" }) }); return waiting.timers.at(-1); };
+    const firstWait = turnAway(); firstWait.fn();
+    const asking = waiting.net.state.room, secondWait = turnAway(); secondWait.fn();
+    const tries = waiting.sockets.length;
+    waiting.sockets.at(-1).onmessage({ data: JSON.stringify({ t: "welcome", you: { id: 71 }, players: [], now: Date.now() }) });
+    record("rule: a page turned away by a full island keeps asking, says so once, and joins when a place opens",
+      tries === 3 && asking === "full" && told.length === 1 && [firstWait, secondWait].every(t => t.ms >= 15000 && t.ms <= 25000) && waiting.net.state.room === "live",
+      JSON.stringify({ tries, asking, told: told.length, waits: [firstWait.ms, secondWait.ms], room: waiting.net.state.room }));
+    waiting.net.dispose();
+  }
   // In voice the hang-up plays out first, and leaves the room only when it is over.
   const speaking = netFixture(BL, reply);
   speaking.voice.playing = 700;

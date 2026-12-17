@@ -4,8 +4,8 @@ Anyone with a GitHub account can play: they sign in and have an Ooga at once, wi
 wait. A custom look comes from a repository of their own ([character-repos.md](character-repos.md)), with no pull
 request either. This page is the design, its limits, and how it is turned on.
 
-Status: built behind `OPEN_JOINING` (Wrangler config), `"1"` on staging and `"0"` in production. **Islands** below is
-designed and not built, and should come before production is opened: one island holds 32 players.
+Status: built behind `OPEN_JOINING` (Wrangler config), `"1"` on staging and `"0"` in production. The island holds 32
+players at once for now ([A full island](#a-full-island)).
 
 ## Who is who
 
@@ -82,18 +82,20 @@ await moderate({ action: "unblock", handle: "someone" });   // also: block, ban,
 
 To go back, set `OPEN_JOINING` to `"0"`: newcomers' sessions read as signed out, and nothing of theirs is deleted.
 
-## Islands (to build)
+## A full island
 
-One Durable Object holds the island and refuses the 33rd player (`MAX_PLAYERS`, 32). Raising that number helps only so
-far: every player's movement goes to every other near them, so the work grows with the square of the crowd. The answer is
-more islands, each the same place with its own crowd:
+One Durable Object holds the island and takes 32 players at once (`MAX_PLAYERS`). The next is told it is full, can look
+around alone, and joins by itself within about 20 s of somebody leaving (`net.js` `FULL_MS`).
 
-- **Rooms.** `island` stays the first; `island:2`, `island:3` and on are the same class. Each has its own aquarium room,
-  since the two are ordered together, its own game tables, and its own NPC crew on the server.
-- **Who goes where.** A small directory object hears each room's head count and answers with an island at sign-in: the one
-  a friend's link names, else the fullest with space kept for friends, else a new one. Nobody is refused while
-  another island can be made. An empty one sleeps and costs nothing.
-- **What is shared by all.** Accounts, chips, high scores, equipment, characters, the pile and Ooga Chat's live stage.
-- **What belongs to one island.** Movement, voice, text chat, props, seats, duels and games.
-- **What has to change.** Every place that names `"island"` or `"emberden-aquarium"` (the account's own room must be
-  looked up, and news for everyone must reach every room), the World Map, Online Oogas, and a way to choose an island.
+The maintainer's decision of 2026-11-15 is one plaza shared by everyone, 150 at once, and not several islands side by
+side. The room's own work allows it: 150 players all walking took about 5% of a processor core in the plaza and 24% in
+the Ember Den, where every listener has a snapshot of its own, sending each page some 50 KB and 22 KB a second (the Room class run in Node on a
+laptop against stand-in sockets, 2026-12-17, so without the network's own cost). Before `MAX_PLAYERS` is raised:
+
+- **The page.** Nobody has measured a browser drawing 150 players, a phone above all. The NPC crowd has to thin as
+  players arrive, and names, bubbles and far players need less detail.
+- **Voice.** Each listener should hear at most 12 voices, the nearest, with links, seated circles and the stage first.
+- **Movement in the plaza.** It should go by distance as the Ember Den's does (`TIERED_GROUPS`).
+- **A load test on staging** with real connections, a step at a time.
+
+Draft pull request #645 plans the larger re-architecture and has work of its own under way.
