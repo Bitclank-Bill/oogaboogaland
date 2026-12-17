@@ -41848,7 +41848,8 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
         BL.scenes.poker.floorName==="The Sovereign" && BL.scenes.poker.floorPlaces().at(-1).z===R.tailZ;
       // A return walk must restore the nearby doorway signs, without
       // submitting the entire train's hidden lettering in either direction.
-      const coach=BL.scenes.poker.root.children.find(n=>n.position.x===R.cab && n.visible);
+      const isEndSky=n=>n.geometry?.imageSurface?.rect?.[2]===62.04 && n.geometry.imageSurface.rect[3]===43;
+      const coach=BL.scenes.poker.root.children.find(n=>n.visible && n.children.some(m=>m.children.some(isEndSky)));
       const signs=coach.children.filter(n=>n.geometry?.imageSurface?.rect?.[2]===3.65 &&
         n.geometry.imageSurface.rect[3]===.4);
       const looking=(z,dir)=>{
@@ -41857,6 +41858,24 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
         return near && !BL.scene.hiddenFromCutaway(near) && signs.some(BL.scene.hiddenFromCutaway);
       };
       const sight=looking(1,1) && looking(R.tailZ,-1) && looking(1,1);
+      // The sky must sit beyond the shell at either end of the walk.
+      const endSky=coach.children.flatMap(n=>n.children).filter(isEndSky);
+      const clearAisle=()=>{
+        const z=endSky.map(n=>n.position.z).sort((a,b)=>a-b);
+        return z.length===2 && z[0]<-R.pitch/2 && z[1]>R.tailZ+R.pitch/2;
+      };
+      const cabSky=clearAisle();
+      p.z=R.tailZ;advance(.05);
+      const clearPanorama=cabSky && clearAisle();
+      p.x=R.cab;p.z=1;advance(.05);
+      const sideView={position:{x:R.cab+2,y:1.7,z:1},target:{x:R.cab,y:1.1,z:1}};
+      j.view(sideView);
+      const bodyVisible=a.root.visible && !BL.scene.hiddenFromCutaway(a.root);
+      // Normal walking cannot release a brake that was never pulled.
+      p.x=R.cab+.36;p.y=a.baseY;p.z=-1.92;
+      j.step(.05,BL.net.serverNow(),true,true,false);
+      const unarmedNotch=Math.abs(p.x-(R.cab+.36))<.001;
+      p.x=R.cab;p.z=1;advance(.05);
       // Compare light energy at the doorway from either side, independent
       // of which slots hold the retiring and arriving lamps.
       const lightAt=z=>{
@@ -42002,7 +42021,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
           peer.x=R.cab;j.step(.2,at+6000,false,true,false);
         }
       }finally{peers.delete("rail-observer");}
-      return {saloon,shared,waits,doorway,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
+      return {clearPanorama,bodyVisible,unarmedNotch,saloon,shared,waits,doorway,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
     })()`);
     record("Station 21: price renewals, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }

@@ -69,6 +69,7 @@
     let valley=null,coach=null,aboard=false,transfer=-1,elapsed=0,chapter=-1,seen=0,loops=0,car=0;
     let blockHash="",showAt=-Infinity,seed=0,shown=0,tip=-1,litStars=0,sweeping=false,printed=0,phase=-1,shiftRound=0;
     let brakeView=false,braking=-Infinity,extra=0,remoteHeld=false,lastFront=-1,brakeZ=0,whistleAt=-Infinity,guiding=false,directionsUntil=-Infinity;
+    let brakeNotch=null,brakeReleaseAt=0;
     let counter=-1,brakeBeat=-1,sceneClock=0,rideDistance=0,score=0,previous=0;
     const badges=[],gear=[
       ()=>R.mesh(R.drum(0,.38,0,.24,.095,R.blue),R.box(0,.38,.12,.45,.04,.37,R.gold)),
@@ -141,6 +142,7 @@
     dialog.addEventListener("cancel",e=>{e.preventDefault();close();});
     dialog.addEventListener("keydown",e=>e.stopPropagation());
     const position=(x,z,y=0)=>{
+      brakeNotch=null;
       p.x=x;p.z=z;p.y=avatar.baseY+y;avatar.hop=avatar.hopV=0;
     };
     const land=(x,z)=>{
@@ -149,7 +151,6 @@
       exit.hidden=true;
       aboard=false;car=0;transfer=-1;dialog.classList.remove("rail-transit");position(edge+x,z);pilot.setActive(true);pilot.controls.reset();
       pilot.resetCamera();pilot.turnToward(edge+4,1.2,4);
-      avatar.root.cutawayWholeHidden=false;
       if(coach)coach.root.visible=false;
       if(valley){
         valley.station.move();valley.station.gate.position.y=0;
@@ -679,7 +680,9 @@
         return;
       }
       close();
-      position(pedal(renewal/25),-1.92);BL.net.poseNow();brakeView=true;
+      const notch=pedal(renewal/25);
+      position(notch,-1.92);brakeNotch=notch;brakeReleaseAt=sceneClock+12;
+      BL.net.poseNow();brakeView=true;
       if(avatar.root.visible){avatar.root.visible=false;portraitHidden=true;}
       caption.textContent="Brake applied   ·   $100 owed";caption.hidden=false;
       funding="";billCars=brakeCars=renewal/25;braking=sceneClock;brakeBeat=-1;t.brakes++;award(1);
@@ -1041,7 +1044,6 @@
       slices++;peak=Math.max(peak,cost);total+=cost;
     };
     const step=(dt,now,calm,hall,roof,sky)=>{
-      avatar.root.cutawayWholeHidden=false;
       sceneClock=now*.001;
       // The entire east wall is glass. Distance to the pier gates the cabins
       // and interactions, never the skyline seen from the gaming floor.
@@ -1127,8 +1129,11 @@
         remoteHeld=!!remote;
       }
       const b=sceneClock-braking,pressure=b>=0 && b<8?Math.min(1,b/2,(8-b)/3):0;
-      // Release the notch even if the visitor skipped the shot.
-      if(b>=12 && aboard && Math.abs(p.z+1.92)<.008 && Math.abs(p.x-pedal(brakeCars))<.008)position(cab,-1.92);
+      // Release only the local pull, even if the visitor skipped its shot.
+      if(brakeNotch!==null){
+        if(!aboard || Math.abs(p.z+1.92)>=.008 || Math.abs(p.x-brakeNotch)>=.008 || Math.abs(p.y-avatar.baseY)>=.008)brakeNotch=null;
+        else if(sceneClock>=brakeReleaseAt)position(cab,-1.92);
+      }
       if(brakeView && (b>=12 || !aboard || pilot.controls.moving() || Math.abs(p.z+1.92)>.22)){
         brakeView=false;caption.hidden=true;restoreBody();
       }
@@ -1250,9 +1255,7 @@
         camera.target.y+=(eye.y-y)*lift;
         camera.target.z+=(eye.z-z)*lift;
       }
-      // A sideways orbit or the transition to eye level can put the
-      // camera against the local passenger's head in either space.
-      avatar.root.cutawayWholeHidden=Math.hypot(eye.x-p.x,eye.z-p.z)<1.34;
+      // The pilot tests the head against the final camera; keep the body drawn.
     };
     const concourse=camera=>{
       if(p.x<=edge+2 || p.x>=edge+16 || p.z>=43 || p.z<=-7)return;
@@ -1403,10 +1406,6 @@
         // Keep the orbit inside the velvet and the backs of the display cases.
         confine(camera,cab-.76,cab+.76,-2.44,tailZ+2.29,2.36);
       }
-      if(aboard && !still && !dialog.open && !brakeView && !pilot.closeMix && !pilot.looking){
-        const phase=rideDistance*Math.PI/2.4,roll=.012*Math.sin(phase*.5),lift=.008*Math.sin(phase);
-        eye.x+=roll;eye.y+=lift;camera.target.x+=roll*.62;camera.target.y+=lift*.5;
-      }
       if(aboard)coach.sight(eye);
     };
     // Reuse table slots while out of range of the hall.
@@ -1467,7 +1466,6 @@
       }
     };
     const dispose=()=>{
-      avatar.root.cutawayWholeHidden=false;
       audio.quietRail(false);restoreBody();exit.remove();caption.remove();dialog.remove();
       for(const n of badges)if(n?.parent)BL.scene.removeChild(n.parent,n);
     };
@@ -1511,10 +1509,13 @@
         g.strokeRect(cab-1.68,z,3.36,pitch-.76);
       }
     };
+    const floorFonts=[{k:0,value:""},{k:0,value:""}];
     const floorGuide=(v,project)=>{
       if(!floorName())return;
       const {g,k}=v;
-      g.save();g.lineWidth=k;g.textAlign="center";g.textBaseline="middle";g.font="bold "+9*k+"px monospace";
+      const font=floorFonts[v.round?0:1];
+      if(font.k!==k){font.k=k;font.value="bold "+9*k+"px monospace";}
+      g.save();g.lineWidth=k;g.textAlign="center";g.textBaseline="middle";g.font=font.value;
       if(aboard){
         const span=pitch*v.scale/k;
         for(let i=0;i<cars.length;i++){

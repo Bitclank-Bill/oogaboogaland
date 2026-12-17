@@ -682,13 +682,19 @@
       const offset=(elapsed+21)%42-21;
       cutting.visible=!calm && elapsed>21 && Math.abs(offset)<4;
       if(cutting.visible)cutting.position.z=p.z+offset*R.speed;
-      // Anchor all four sides, ceiling and lake to the same passenger.
-      const centre=p.z+2*Math.sin(distance*.012);
+      // Keep the painted ends outside the whole carriage shell, not
+      // just outside the current view. Span the sides between those ends.
+      const eyeZone=p.z+2*Math.sin(distance*.012);
+      const front=Math.min(eyeZone-53.99,-pitch/2-1);
+      const back=Math.max(eyeZone+53.99,tailZ+pitch/2+1);
+      const centre=(front+back)/2,span=back-front;
       roof.position.z=water.position.z=centre;
+      roof.scale.y=span/108.1;water.scale.z=Math.max(1,span/114);
       for(let j=0;j<2;j++){
-        ends[j].geometry=caps[chapter];ends[j].position.z=centre+(j?53.99:-53.99);
-        distant[j].geometry=skies[chapter];
-        waterRows[j].position.z=distant[j].position.z=centre;
+        ends[j].geometry=caps[chapter];ends[j].position.z=j?back:front;
+        distant[j].geometry=skies[chapter];distant[j].scale.x=span/108;
+        distant[j].position.z=centre;
+        waterRows[j].position.z=eyeZone;
       }
       pass(banks,28,-3,p,distance*.38);
       for(let j=0;j<banks.length;j++){
