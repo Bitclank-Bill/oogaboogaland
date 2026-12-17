@@ -35,7 +35,9 @@
     BL.characters.replace(character);
     BL.models.forgetBaked(character.handle);
     // Its build made now, outside the frame, so a body renewed from it on the next one is a clone (models.js caches it).
-    try { BL.models.templateFor((BL.contributors || BL.characters).traitsFor(character.handle)); } catch { /* Built when first shown. */ }
+    // A revision that cannot be built is never shown: whoever it belongs to keeps the Ooga they had.
+    try { BL.models.templateFor((BL.contributors || BL.characters).traitsFor(character.handle)); }
+    catch { if (character.baked) { BL.characters.replace(current); BL.models.forgetBaked(character.handle); return; } }
     for (const fn of listeners) fn(character.handle);
   };
 
@@ -72,7 +74,7 @@
     const publish = (next) => {
       const reset = follow && changedPet(current, next.baked);
       show(current.handle, next);
-      if (reset) return follow();
+      if (reset && BL.characters.get(key) === next) return follow();
     };
     if (own && own.digest === digest) return publish(own);
     let data;
@@ -130,7 +132,7 @@
     const here = new Set([key]);
     for (const rec of BL.net.remotes.values()) if (rec.bodyName) here.add(rec.bodyName.toLowerCase());
     for (const gone of met) if (!here.has(gone)) {
-      BL.models.forgetBaked(BL.characters.get(gone).handle);
+      BL.models.forgetCharacter(BL.characters.get(gone).handle);
       BL.characters.unmeet(gone);
       met.delete(gone); wanted.delete(gone); original.delete(gone);
     }
@@ -237,7 +239,12 @@
   BL.net?.subscribe((net) => {
     if (net.characterRepos) start();
     if (connected && net.room !== "live") observed = null;
-    if (started && !connected && net.room === "live" && BL.equipment) observePet(BL.equipment.state);
+    if (started && !connected && net.room === "live") {
+      // What a newcomer published while the room was out of reach was told to nobody.
+      const own = BL.net.ownCharacter();
+      if (own && own.temporary) ask(own.handle);
+      if (BL.equipment) observePet(BL.equipment.state);
+    }
     connected = net.room === "live";
   });
   // `subscribe(fn)` hears each handle whose revision this page shows anew (the studio redraws its Ooga).

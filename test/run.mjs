@@ -56332,6 +56332,17 @@ const roomSocketChecks = async BL => {
       tries === 3 && asking === "full" && told.length === 1 && [firstWait, secondWait].every(t => t.ms >= 15000 && t.ms <= 25000) && waiting.net.state.room === "live",
       JSON.stringify({ tries, asking, told: told.length, waits: [firstWait.ms, secondWait.ms], room: waiting.net.state.room }));
     waiting.net.dispose();
+    // Nobody at the page while it waits: it stops asking, and the next input asks again.
+    const left = netFixture(BL, reply), now = Date.now;
+    await left.net.start();
+    const ws = left.sockets.at(-1); ws.onopen(); ws.onmessage({ data: JSON.stringify({ t: "kick", reason: "full" }) });
+    const check = left.timers[0];
+    try { Date.now = () => now() + 86400000; check.fn(); } finally { Date.now = now; }
+    const idled = [left.net.state.room, left.sockets.length];
+    left.net.wake();
+    record("rule: a page waiting on a full island stops asking once nobody is at it, and asks again at the next input",
+      idled.join() === "paused,1" && left.sockets.length === 2, JSON.stringify({ idled, after: left.sockets.length }));
+    left.net.dispose();
   }
   // In voice the hang-up plays out first, and leaves the room only when it is over.
   const speaking = netFixture(BL, reply);

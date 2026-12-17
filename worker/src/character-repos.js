@@ -47,13 +47,16 @@ const ask = async (url, init) => {
 
 // Where a published file's bytes are: the bucket by digest, or the row itself (an older row, or no bucket bound).
 const fileKey = (digest) => `published/${digest}.json.gz`, EMPTY = new Uint8Array(0);
-const dropFiles = async (env, digests) => {
-  if (env.CHARACTERS && digests.length) await env.CHARACTERS.delete(digests.map(fileKey)).catch(() => {});
+const deleteFiles = async (env, digests) => {
+  if (env.CHARACTERS && digests.length) await env.CHARACTERS.delete(digests.map(fileKey));
 };
-/** An account's files, before its rows go with it (api.js). */
+// One left behind by a replacement or a withdrawal is never served again, so a failure there is let be.
+const dropFiles = (env, digests) => deleteFiles(env, digests).catch(() => {});
+/** An account's files, before its rows go with it (api.js): the rows are all that names them, so a failure throws and
+ *  the account stays to be deleted again. */
 export const forgetFiles = async (env, playerId) => {
   const { results } = await env.DB.prepare("SELECT digest FROM character_published WHERE player_id = ?").bind(playerId).all();
-  await dropFiles(env, results.map((r) => r.digest));
+  await deleteFiles(env, results.map((r) => r.digest));
 };
 
 const github = async (env, path) => {
@@ -170,9 +173,9 @@ export const announce = async (env, changes) => {
 };
 
 // Why an account may publish nothing now, or null. Asked only when there is something new to read.
-const today = () => Math.floor(Date.now() / 86400000);
+const today = () => Math.floor(Date.now() / 86400000), BLOCKED = "A moderator has stopped this account publishing characters";
 const heldBack = async (env, playerId) => {
-  if (await publishingBlocked(env, playerId)) return "A moderator has stopped this account publishing characters";
+  if (await publishingBlocked(env, playerId)) return BLOCKED;
   if (await paused(env, "publishing")) return "Publishing is paused on the island for now; your newest is read once it resumes";
   const row = await env.DB.prepare("SELECT publish_day, publish_count FROM character_repos WHERE player_id = ?").bind(playerId).first();
   if (row && row.publish_day === today() && row.publish_count >= PUBLISH_PER_DAY)
@@ -230,15 +233,16 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
         if (!sha) sha = (await headOf(env, info.id, null)).sha;
         if (!sha) throw refusal("The repository has no commits yet");
         if (force || sha !== head) {
-          // Held back with the old head kept, so the same commit is read once it may be.
-          const held = await heldBack(env, playerId);
-          if (held) throw refusal(held);
+          // Held back, nothing new is published and the old head is kept, so the same commit is read once it may be. What
+          // its owner took out of the manifest still goes: a limit on publishing never keeps a character up.
+          let held = await heldBack(env, playerId);
           const handles = parseManifest(await file(info.full_name, sha, "ooga.json", MANIFEST_BYTES));
           const problems = [], kept = new Set();
           for (const named of handles) {
             const handle = castName(named, info.owner.login);
             // Named by its former handle and its own: its own is the one that counts.
             if (handle !== named && handles.some((h) => h.toLowerCase() === handle.toLowerCase())) continue;
+            if (held) { kept.add(handle.toLowerCase()); continue; }
             try {
               const { text, body } = checkCharacter(await file(info.full_name, sha, `characters/${named}/character.json`, baked.LIMITS.bytes), named, info.owner.login, openJoining(env));
               const digest = await digestOf(text);
@@ -247,7 +251,8 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
               kept.add(handle.toLowerCase());
               if (old?.digest === digest) continue;
               // Record a receipt in the same transaction as the actual publication, not for a webhook or an
-              // unchanged file. Recheck the row inside the write to handle a push and a sweep racing.
+              // unchanged file. Recheck the row inside the write to handle a push and a sweep racing, and the block, which
+              // a moderator may have set since `heldBack`.
               const packed = await gzip(text);
               if (env.CHARACTERS) await env.CHARACTERS.put(fileKey(digest), packed);
               const url = `https://github.com/${repo.split("/").map(encodeURIComponent).join("/")}/commit/${sha}`;
@@ -255,9 +260,11 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
                 env.DB.prepare(`INSERT OR IGNORE INTO character_update_notices (player_id, created_at, handle, commit_sha, digest, url)
                   SELECT ?1, ?2, ?3, ?4, ?5, ?6
                   WHERE EXISTS (SELECT 1 FROM players WHERE id = ?1 AND last_login_at > 0 AND banned_at IS NULL)
-                    AND NOT EXISTS (SELECT 1 FROM character_published WHERE handle = ?3 AND (player_id <> ?1 OR digest = ?5))`)
+                    AND NOT EXISTS (SELECT 1 FROM character_published WHERE handle = ?3 AND (player_id <> ?1 OR digest = ?5))
+                    AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?1)`)
                   .bind(playerId, now, handle, sha, digest, url),
-                env.DB.prepare(`INSERT INTO character_published (handle, player_id, digest, body, commit_sha, data, published_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+                env.DB.prepare(`INSERT INTO character_published (handle, player_id, digest, body, commit_sha, data, published_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
+                  WHERE NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?2)
                   ON CONFLICT(handle) DO UPDATE SET digest = excluded.digest, body = excluded.body, commit_sha = excluded.commit_sha, data = excluded.data, published_at = excluded.published_at
                   WHERE character_published.player_id = excluded.player_id AND character_published.digest <> excluded.digest`)
                   .bind(handle, playerId, digest, body, sha, env.CHARACTERS ? EMPTY : packed, now),
@@ -268,7 +275,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
                 await env.DB.prepare(`INSERT INTO character_repos (player_id, publish_day, publish_count) VALUES (?1, ?2, 1) ON CONFLICT(player_id) DO UPDATE
                   SET publish_count = CASE WHEN publish_day = ?2 THEN publish_count + 1 ELSE 1 END, publish_day = ?2`).bind(playerId, today()).run();
                 if (old) await dropFiles(env, [old.digest]);
-              }
+              } else if (await publishingBlocked(env, playerId)) { held = BLOCKED; await dropFiles(env, [digest]); }
               if (result[0].meta.changes) {
                 const row = await env.DB.prepare(`SELECT id, handle, url, created_at FROM character_update_notices
                   WHERE player_id = ? AND handle = ? AND commit_sha = ? AND digest = ?`).bind(playerId, handle, sha, digest).first();
@@ -289,8 +296,8 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
             await dropFiles(env, [digest]);
             changes.push({ handle, digest: null });
           }
-          head = sha;
-          error = problems.length ? problems.join("; ").slice(0, 500) : null;
+          if (!held) head = sha;
+          error = held || (problems.length ? problems.join("; ").slice(0, 500) : null);
         }
       }
     }
@@ -298,7 +305,8 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
     error = e.refusal ? e.message.slice(0, 500) : "GitHub could not be read just now; trying again later";
   }
   await env.DB.prepare(`INSERT INTO character_repos (player_id, repo_id, repo, head, verified_at, checked_at, error) VALUES (?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(player_id) DO UPDATE SET repo_id = excluded.repo_id, repo = excluded.repo, head = excluded.head, verified_at = excluded.verified_at,
+    ON CONFLICT(player_id) DO UPDATE SET repo_id = excluded.repo_id, repo = excluded.repo,
+    head = CASE WHEN EXISTS (SELECT 1 FROM character_blocks b WHERE b.player_id = excluded.player_id) THEN NULL ELSE excluded.head END, verified_at = excluded.verified_at,
     checked_at = excluded.checked_at, error = excluded.error`).bind(playerId, repoId, repo, head, verified, now, error).run();
   if (changes.length) await caches.default.delete(LIST_KEY).catch(() => false);
   await tell(env, changes);

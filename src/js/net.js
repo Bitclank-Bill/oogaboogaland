@@ -1630,12 +1630,15 @@
     if (voice && (voice.enabled || voice.joining)) return;
     if (new URLSearchParams(location.search).get("scene") === "studio") return;
     setIdle(true);
-    if (stopped || !state.me || !ws) return;
+    // Waiting for a place on a full island counts as being in it: nobody here, so it stops asking.
+    const waiting = state.room === "full";
+    if (stopped || !state.me || !ws && !waiting) return;
     stopped = true;
     state.pauseReason = "idle";
     window.clearTimeout(retryTimer);
     close("paused", "paused");
-    if (BL.hud && BL.hud.toast) BL.hud.toast("Away for a while, so you've stepped out of the island's room. Move or click to come back.", "idle");
+    if (BL.hud && BL.hud.toast) BL.hud.toast(waiting ? "Away for a while, so you've stopped waiting for a place on the island. Move or click to ask again."
+      : "Away for a while, so you've stepped out of the island's room. Move or click to come back.", "idle");
   };
   const IDLE_EVENTS = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"];
   const IDLE_OPTIONS = { capture: true, passive: true };

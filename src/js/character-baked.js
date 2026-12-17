@@ -75,6 +75,32 @@
   const reproducible = (traits) => !!(traits && traits.baked && traits.baked.made && traits.source
     && (traits.baked.made.source === traits.source || BL.contributorIdentities.sameSource(traits.source, traits.baked.made.source)));
 
+  // The rig every page poses and draws each frame without asking again what it holds, as the builder makes it
+  // (models.js `buildCaveman`): each part's parent by name (null the root), and whether it has a mesh of its own.
+  const RIG = Object.freeze({ head: [null, true], torso: [null, true], legR: [null, true], legL: [null, true], armR: [null, true], armL: [null, true],
+    forearmR: ["armR", true], forearmL: ["armL", true], fingersR: ["forearmR", true], fingersL: ["forearmL", true], club: ["armR", true], snack: ["armL", true],
+    gun: [null, false], gunBody: ["gun", true], face: ["head", false] });
+  // Parts only some have: one node, with its parent where the page counts on it, or a list of nodes.
+  const EXTRA = Object.freeze({ dog: [null, true], jetpack: [null, false], jetFlame: ["jetpack", true], board: [null, true], shield: ["forearmL", true], chuk: ["club", true] });
+  const SINGLE = Object.freeze(["sigil", "shinR", "shinL", "footR", "footL", "toesR", "toesL", "fringeR", "fringeL", "fringeBack", "loin"]);
+  const LISTS = Object.freeze(["gunBananas", "nativeHat", "nativeHeadgear", "chukTrail", "boardWheels", "hangers", "torch", "sigilVeil", "kneeR", "kneeL"]);
+  const has = (v, keys) => plain(v) && keys.every((k) => finite(v[k]));
+  // Whether `P` names a rig the page can pose, or the first part that is wrong.
+  const rigProblem = (P, N, look) => {
+    for (const [k, v] of Object.entries(P)) {
+      const at = RIG[k] || EXTRA[k];
+      if (LISTS.includes(k) ? !Array.isArray(v) : Array.isArray(v) || !at && !SINGLE.includes(k)) return k;
+      if (at && (N[v].parent !== (at[0] === null ? 0 : P[at[0]]) || at[1] && N[v].geometry === undefined)) return k;
+    }
+    for (const k of [...Object.keys(RIG), "gunBananas"]) if (P[k] === undefined) return k;
+    // What one part, or a trait read beside it, needs of another.
+    if ((P.jetpack === undefined) !== (P.jetFlame === undefined) || look.footRockets && P.jetpack === undefined) return "jetFlame";
+    if (look.nunchaku && P.chuk === undefined || (P.chuk === undefined) !== (P.chukTrail === undefined) || P.chukTrail && !P.chukTrail.length) return "chukTrail";
+    if (P.hangers && !P.hangers.every((id) => N[id].hang > 0 && N.some((n) => n.parent === id))) return "hangers";
+    for (const k of ["legR", "legL"]) if (N[P[k]].skins && !["stand", "seated", "ground"].every((pose) => N[P[k]].skins[pose] !== undefined)) return k;
+    return null;
+  };
+
   // What an Ooga may cost everyone who meets it when its account is not in the island's cast (open joining): about four
   // times a median Ooga, so a full island of them stays drawable. `validate`'s second argument; the cast keeps LIMITS.
   const JOIN_LIMITS = Object.freeze({ bytes: 1024 * 1024, verts: 40000, faces: 30000 });
@@ -91,6 +117,10 @@
     if (!finite(c.joined / 1e6) || !finite(c.lastCommit / 1e6)) return fail("dates");
     if (!plain(c.look) || Object.keys(c.look).length > LIMITS.look) return fail("look");
     for (const [k, v] of Object.entries(c.look)) if (!KEY.test(k) || !(finite(v) || typeof v === "boolean" || text(v, 64) || measures(v))) return fail("look." + k);
+    // The look the page reads as a size, a colour or a pair of corners, whatever the build beside it says.
+    if (c.look.height !== undefined && !(finite(c.look.height) && c.look.height > 0.5 && c.look.height < 2)) return fail("look.height");
+    for (const k of ["skin", "hair", "fur", "eyeColor"]) if (c.look[k] !== undefined && !(typeof c.look[k] === "string" && /^#[0-9a-f]{6}$/i.test(c.look[k]))) return fail("look." + k);
+    if (c.look.portrait !== undefined && !(plain(c.look.portrait) && ["min", "max"].every((k) => numbers(c.look.portrait[k], 3)))) return fail("look.portrait");
     if (c.voice !== undefined) {
       const v = c.voice;
       if (!plain(v) || !only(v, ["poke", "idle"]) || (v.poke !== undefined && !text(v.poke)) || (v.idle !== undefined
@@ -134,7 +164,7 @@
       if (!x.position.every((p) => Math.abs(p) <= LIMITS.reach) || !x.scale.every((s) => Math.abs(s) <= LIMITS.scale)) return fail(where + " transform range");
       if (x.quaternion !== undefined && !numbers(x.quaternion, 4)) return fail(where + " quaternion");
       if (x.geometry !== undefined && !geo(x.geometry)) return fail(where + " geometry");
-      if (x.legs !== undefined && (!Array.isArray(x.legs) || x.legs.length > 8 || !x.legs.every(node))) return fail(where + " legs");
+      if (x.legs !== undefined && (!Array.isArray(x.legs) || x.legs.length !== 4 || !x.legs.every(node))) return fail(where + " legs");
       if (x.spine !== undefined && (!x.reptile || !Array.isArray(x.spine) || x.spine.length !== 3 ||
         !x.spine.every(node) || new Set(x.spine).size !== 3)) return fail(where + " spine");
       if (x.tail !== undefined && !node(x.tail)) return fail(where + " tail");
@@ -142,10 +172,13 @@
       for (const k of NODE_NUMBERS) if (x[k] !== undefined && !finite(x[k])) return fail(where + " " + k);
       for (const k of NODE_FLAGS) if (x[k] !== undefined && typeof x[k] !== "boolean") return fail(where + " " + k);
       for (const k of NODE_OBJECTS) if (x[k] !== undefined && !measures(x[k])) return fail(where + " " + k);
+      if (x.ride !== undefined && !(has(x.ride, ["deck", "under", "wheel"]) && x.ride.wheel > 0 && has(x.ride.rest, ["x", "y", "z", "turn"])) || x.packAt !== undefined && !has(x.packAt, ["y", "z", "scale"])) return fail(where + " measures");
     }
     const P = data.parts;
     if (!plain(P) || Object.keys(P).length > 64) return fail("parts");
     for (const [k, v] of Object.entries(P)) if (!KEY.test(k) || !(node(v) || (Array.isArray(v) && v.length <= 32 && v.every(node)))) return fail("parts." + k);
+    const wrong = rigProblem(P, N, c.look);
+    if (wrong) return fail("parts." + wrong);
     // The animated frame is opt-in. Never enter its pose code with partial or aliased joints.
     if (P.shinR !== undefined || P.shinL !== undefined || c.look.frame === 2) {
       const used = new Set();
@@ -191,14 +224,18 @@
     const b = data.build;
     if (!plain(b) || !only(b, ["modelled", "elbow", "back", "armScale", "fist", "hip", "headOffset", "headOpen", "headClosed", "portraitHead", "skins", "clubRest", "clubCarry", "tint", "gunHeadBounds", "height", "slim"])) return fail("build fields");
     if (typeof b.modelled !== "boolean" || !finite(b.hip) || !finite(b.headOffset)) return fail("build numbers");
-    if ((b.height !== undefined && !(finite(b.height) && b.height > 0.5 && b.height < 2)) || (b.slim !== undefined && typeof b.slim !== "boolean")) return fail("build height");
-    for (const k of ["back", "armScale"]) if (b[k] !== undefined && !finite(b[k])) return fail("build." + k);
+    if (!(finite(b.height) && b.height > 0.5 && b.height < 2) || typeof b.slim !== "boolean") return fail("build height");
+    for (const k of ["back", "armScale"]) if (!finite(b[k])) return fail("build." + k);
     for (const k of ["elbow", "fist", "clubRest", "clubCarry", "gunHeadBounds"]) if (b[k] !== undefined && b[k] !== null && !measures(b[k])) return fail("build." + k);
+    if (!has(b.elbow, ["y", "z", "length", "rest", "clear", "deltoid"])) return fail("build.elbow");
+    if (!has(b.fist, ["palm", "span"]) || !numbers(b.fist.tip, 14)) return fail("build.fist");
+    for (const k of ["clubRest", "clubCarry"]) if (!has(b[k], ["x", "z"]) || b[k].y !== undefined && !finite(b[k].y)) return fail("build." + k);
     if (!geo(b.headOpen) || !geo(b.headClosed) || !geo(b.portraitHead)) return fail("build heads");
     if (!plain(b.skins) || !only(b.skins, ["club", "gun"])) return fail("build.skins");
     for (const s of Object.values(b.skins)) if (!plain(s) || Object.keys(s).length > 16 || !Object.entries(s).every(([k, g]) => KEY.test(k) && geo(g))) return fail("build.skins");
+    if (!geo(b.skins.club?.default) || !geo(b.skins.gun?.default)) return fail("build.skins");
     if (b.tint !== null && (!Array.isArray(b.tint) || b.tint.length > G.length || !b.tint.every((p) => Array.isArray(p) && p.length === 2 && geo(p[0]) && geo(p[1])))) return fail("build.tint");
-    if (data.bare !== null && (!plain(data.bare) || !only(data.bare, ["headOpen", "headClosed", "portraitHead"]) || !Object.values(data.bare).every(geo))) return fail("bare heads");
+    if (data.bare !== null && (!plain(data.bare) || !only(data.bare, ["headOpen", "headClosed", "portraitHead"]) || !["headOpen", "headClosed", "portraitHead"].every((k) => geo(data.bare[k])))) return fail("bare heads");
     return null;
   };
 

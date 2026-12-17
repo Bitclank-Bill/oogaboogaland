@@ -146,7 +146,7 @@
       let words = "Could not reach the island. Try again.";
       try {
         const res = await fetch(path, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ handle, ...body }) });
-        words = res.ok ? done : (await res.json()).error || words;
+        words = res.ok ? typeof done === "function" ? done(handle) : done : (await res.json()).error || words;
       } catch { /* Said below. */ }
       if (careFor === handle) said.textContent = words;
     };
@@ -155,12 +155,16 @@
     box.append(head, row);
     if (net.state.moderator) {
       const team = el("div", "profile-voice-row");
+      // An Ooga in the cast goes back to the copy built into the island, which only a change to the island takes out.
+      const bundled = (handle) => { const c = BL.characters.get(handle); return !!c && !c.temporary; };
       for (const [action, label, sure, done] of [
-        ["block", "Remove character", "Take this character off the island? They can still play as a default Ooga.", "Removed. They wear the default Ooga now."],
-        ["ban", "Ban account", "Ban this account? They leave the island now and can't sign in again.", "Banned."]]) {
+        ["block", "Remove character", () => bundled(careFor) ? "Take what this player published off the island? They go back to the island's own copy of their Ooga, which stays."
+          : "Take this character off the island? They can still play as a default Ooga.",
+        (handle) => bundled(handle) ? "Removed. They wear the island's own copy of their Ooga now." : "Removed. They wear the default Ooga now."],
+        ["ban", "Ban account", () => "Ban this account? They leave the island now and can't sign in again.", "Banned."]]) {
         const b = el("button", "profile-voice-mute", label);
         b.type = "button";
-        b.addEventListener("click", () => { if (window.confirm(sure)) post("/api/characters/moderation", { action, reason: why.value }, done); });
+        b.addEventListener("click", () => { if (window.confirm(sure())) post("/api/characters/moderation", { action, reason: why.value }, done); });
         team.append(b);
       }
       box.append(team);

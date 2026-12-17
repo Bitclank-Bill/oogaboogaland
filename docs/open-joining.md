@@ -58,7 +58,8 @@ There is no account age limit and no daily cap on joining, on purpose: many play
 
 Nobody approves a character first, so what the validator cannot judge is handled after. A player's profile has **Report
 this player**, for a character or for abuse in chat or voice (only the reason chosen is kept, nothing that was said). For Team Ooga Booga (the `TEAM_IDS` secret) it also has **Remove character**, which takes the character off
-every page and publishes no more of it (they play on as a default Ooga), and **Ban account**, which puts them out at
+every page and publishes no more of it (they play on as a default Ooga, or, for an Ooga in the cast, as the island's own
+copy of it, which only a change to the island takes out), and **Ban account**, which puts them out at
 once and refuses their next sign-in. A report alone hides nothing. A removal outlives a deleted account.
 
 The rest is `/api/characters/moderation` (`worker/src/character-moderation.js`). From the browser console on the island,
