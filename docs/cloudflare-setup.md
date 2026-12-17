@@ -69,6 +69,27 @@ Production's `DONATIONS` binding to `bananapayserver-production`'s `PageApi` and
 
 On `bananapayserver-production`, keep `PILE_START=0` and `PILE_EAT_PER_HOUR=0` as Cloudflare secrets, set with `wrangler secret put` in that repository. Normal Wrangler deploys preserve secrets absent from the config, so these settings stay out of `vars` and need no deploy-time reset. Donation records and donor totals live in its D1 database, and the corrected pile lives in its existing Durable Object namespace; keep both resource identities and migrations intact. `PILE_START` initializes a new pile only, so never use it to re-credit a donation already recorded.
 
+## When something goes wrong
+
+Pick the one that fits, smallest first. Each needs a Cloudflare sign-in with rights to the account. Examples are for
+production; say what you did in the maintainers' channel.
+
+- **A flood of requests.** On the `oogabooga.land` zone, Security, turn on **Under Attack Mode** until it passes: every
+  visitor gets a short check first. GitHub's webhook and other machine callers may be turned away meanwhile.
+- **The backend stopped answering for everyone.** Look at Billing, Spend limits before anything else. A reached limit
+  blocks Workers or Durable Objects until it is raised or the billing period ends. The site's static files are a separate
+  matter from the room and the games.
+- **A bad deploy.** `npx wrangler rollback <version-id> -c wrangler.production.jsonc`, with the version recorded at an
+  earlier deploy or listed by `npx wrangler deployments list -c wrangler.production.jsonc`. It brings back the code, not
+  the database, and cannot go back past a Durable Object class migration.
+- **Damaged data.** D1 can return to an earlier minute. First look, which changes nothing:
+  `npx wrangler d1 time-travel info oogaboogaland-production --timestamp=<time> -c wrangler.production.jsonc`.
+  Then `... time-travel restore ...` with that bookmark. **A restore rewinds every table**: accounts, chips, scores and
+  saved looks made since are lost, and what Durable Objects and R2 hold is not rewound with it. Note the current
+  bookmark first (`time-travel info` without a time): it is the way back. Practise on staging before it is ever needed.
+- **A leaked key.** Replace it where it was issued, then `npx wrangler secret put <NAME> -c wrangler.production.jsonc`.
+  Deleting it from the repository is not enough: the history is public.
+
 ## Local development
 
 ```sh
