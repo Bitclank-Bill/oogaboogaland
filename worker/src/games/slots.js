@@ -39,7 +39,9 @@ const create=(at,env,venue)=>{
       if(!q || p.watcher || pending.has(q.id))return false;
       if(m.t==="read"){read(q);return false;}
       const last=rounds[m.id];
-      if(q.reading || now<q.until || m.serial!==(last?.serial??0) || last && now<last.at+R.length(last))return false;
+      // A waking socket may already have a balance read in flight. GameHost
+      // runs the stake after that read. The bank checks funds at debit time.
+      if(now<q.until || m.serial!==(last?.serial??0) || last && now<last.at+R.length(last))return false;
       for(const j of pending.values())if(j.cabinet===m.id && j.t==="stake")return false;
       issue({t:"stake",id:q.id,venue,cabinet:m.id,path:m.path,sid:crypto.randomUUID(),op:1,hold:0,want:m.bet});
       return true;

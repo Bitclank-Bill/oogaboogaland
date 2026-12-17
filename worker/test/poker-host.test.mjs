@@ -189,8 +189,13 @@ test("B2 restarts after a debit or payout reuse the same poker-bank receipt", ()
     return g;
   };
   let g = open();
-  for (const j of g.jobs()) g.ran(j, bank.run(j), 0);
-  assert.ok(g.message(p, { t: "spin", id: "deep", path: 2, bet: 25, serial: 0 }, 1));
+  const [read] = g.jobs();
+  assert.equal(read.t, "read");
+  const spin = { t: "spin", id: "deep", path: 2, bet: 25, serial: 0 };
+  assert.ok(g.message(p, spin, 1), "the first pull on wake can queue behind the join read");
+  assert.equal(g.message(p, spin, 1), false, "only one debit may wait behind the read");
+  g.ran(read, bank.run(read), 1);
+  assert.equal(g.stateFor(p).pending, "stake");
   for (const type of ["stake", "cash"]) {
     const saved = g.save(), [job] = g.jobs();
     assert.equal(job.t, type);

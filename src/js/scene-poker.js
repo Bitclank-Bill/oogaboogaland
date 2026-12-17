@@ -1215,7 +1215,7 @@
     }
     if (!people.sitPlayer({ kind: "spectator", place: seat, hipLift: avatar.parts.shinR ? .08 : BL.pokerModels.SIT_HIP,
         poseLegs: BL.pokerModels.spectatorLegs, x: seat.x, y: seat.floor + seat.top, z: seat.z, ry: seat.yaw,
-        floor: seat.floor, walkAt: { x: p.x, z: p.z } })) return false;
+        floor: seat.floor, walkAt: seat.slot ? seat.walkAt : { x: p.x, z: p.z } })) return false;
     pilot.controls.reset();
     if(seat.slot){hud.tooltip.hide();return slots.show(seat.slot);}
     pilot.turnToward(seat.x + 4 * Math.sin(seat.yaw), seat.floor + 1, seat.z + 4 * Math.cos(seat.yaw));

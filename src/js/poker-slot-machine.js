@@ -7,9 +7,11 @@
   // Bank centres follow shallow arcs about the atrium axis at x=-6.
   // Each wall bows toward the aisle, with both cabinets in each pair fanning out.
   // Keep the bank order tied to the existing cabinet ids and jackpots.
-  const sideBank=(side,row)=>({x:-6+side*(24.2+1.2*row*row),z:-.3+11.3*row,
-    yaw:side*(-Math.PI/2+.21*row)});
-  const northBank=col=>({x:-6+13.4*col,z:-30-1.5*col*col,yaw:.22*col});
+  // The two cross aisles under the B1 doors run through the gaps at
+  // z = ±12. Let the end pairs span those aisles and clear the cut glass.
+  const sideBank=(side,row)=>({x:-6+side*(24+.25*row*row),z:12*row,
+    yaw:side*(-Math.PI/2+.02*row),spread:row?3.2:2.8});
+  const northBank=col=>({x:-6+13.4*col,z:-30-1.5*col*col,yaw:.22*col,spread:2.15});
   const banks=[northBank(-1),northBank(1),sideBank(1,-1),sideBank(1,1),
     sideBank(-1,1),sideBank(-1,-1),sideBank(1,0),sideBank(-1,0),northBank(0)];
   // Fascia, line lights, marquee break, signature symbol and the free last-reel cue.
@@ -34,7 +36,7 @@
     ["#005274","#4cffe4","Deep","Treasure chest","RESURFACE","LIQUIDITY LOCKED   •   ON THE SEABED"]
   ];
   const places=R.machines.map(game=>{
-    const i=game.index,bank=banks[i>>1],side=i%2?1:-1,shift=side*2.15;
+    const i=game.index,bank=banks[i>>1],side=i%2?1:-1,shift=side*bank.spread;
     const x=bank.x+shift*Math.cos(bank.yaw),z=bank.z-shift*Math.sin(bank.yaw);
     const yaw=bank.yaw+side*.16,sn=Math.sin(yaw),cs=Math.cos(yaw);
     const point=(u,v)=>({x:x+cs*u+sn*v,y:floor,z:z-sn*u+cs*v});
@@ -192,6 +194,9 @@
     box(0,.85,1.61,.653,.54,.132,black,.49,.053);
     for(let i=-2;i<=2;i++)box(i*.119,.88,1.543,.109,.397,.067,base,.49,.029);
     const node=mount(M.merge(...parts),0,0,seatZ-1.31),seat={...point(0,seatZ),floor,top:.63,yaw:yaw+Math.PI,node,label:game.title,slot:game};
+    // A regular pulls the stool forward. Leave behind its fully extended
+    // back even if the player walked into the gap before taking the seat.
+    seat.walkAt=point(0,seatZ+1.2);
     return {root,face,frame,seat,beacon,display,place,game};
   };
   const artwork=()=>{

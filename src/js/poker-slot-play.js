@@ -21,6 +21,10 @@
     const stages=new Uint8Array(machines.length),serials=new Float64Array(machines.length);
     let link=null,state=practice,game=null,stake=0,pending=0,loaded=false,locked=false,mode="",status="",account=null;
     const now=()=>link?link.serverNow():Date.now();
+    // Reconnects use the browser's current cookie. A different tab can
+    // change it while this page still has the previous island identity.
+    const sameAccount=()=>account===(BL.net.state.me?.id??null) &&
+      (!link || (mode==="rail"?link.id<0:link.id===account));
     const busy=(round,t)=>round && t<round.at+R.length(round);
     // Leave the player's result on the glass before a regular takes this seat.
     const reserved=machine=>{
@@ -35,8 +39,8 @@
       dialog.toggleAttribute("data-spinning",locked);
       const blocked=locked || pending!==0 || state.pending || !book.hidden || !loaded;
       const visible=own && t<state.until && !state.pending?chips-own.win:chips;
-      balance.textContent=loaded?(link?"Cashier":"Practice")+" · "+M.money(visible)+" chips":"Checking chips…";
-      result.textContent=state.pending && !locked?"Settling…":status;
+      balance.textContent=loaded?(link?"Cashier":"Practice")+" · "+M.money(visible)+" chips":link?.state==="closed"?"":"Checking chips…";
+      result.textContent=link?.state==="closed"?"Account changed. Reload to play.":state.pending && !locked?"Settling…":status;
       for(let i=0;i<prices.length;i++){
         prices[i].disabled=blocked || game.bets[i]>chips;
         prices[i].setAttribute("aria-pressed",i===stake);
@@ -46,12 +50,16 @@
       spin.textContent=locked?display.progress:display.action;
       spin.setAttribute("aria-label",locked?display.progress:display.action+" · Spin for "+bet+" chips");
       spin.disabled=blocked || chips<bet;
-      if(!blocked && chips<bet)result.textContent=stake?"Lower bet":chips<R.machines[0].bets[0]?"Visit the casino cashier":"Try a cheaper tower";
+      if(!blocked && chips<bet){
+        const hint=stake?"Lower bet":chips<R.machines[0].bets[0]?"Visit the casino cashier":"Try a cheaper tower";
+        result.textContent=status+" · "+hint;
+      }
     };
     const toggle=()=>{
       if(book.hidden){
         const bet=game.bets[stake];
         book.querySelector("strong").textContent=bet+" chips per play";
+        book.querySelector("[data-jackpot]").textContent=(bet*game.tickets/10000)+"%";
         for(const prize of book.querySelectorAll("[data-pay]")){
           const factor=Number(prize.dataset.pay);
           prize.textContent=factor+"×  ·  "+M.money(factor*bet)+" chips";
@@ -71,7 +79,7 @@
     const show=selected=>{
       game=selected;stake=0;turn=tilt=0;
       if(!link)practice.chips=saved();
-      else if(loaded && !state.pending && link.send({t:"read"})){loaded=false;pending=Date.now();}
+      else if(loaded && sameAccount() && !state.pending && link.send({t:"read"})){loaded=false;pending=Date.now();}
       display=machines[game.index].display;
       path=state.rounds[game.id]?.path??0;
       const n=game.line.length;
@@ -87,9 +95,9 @@
       const instruction="Match "+n+" "+target;
       const choice=display.paths?" Choose a route before playing. Only that route pays. Each route has the same odds.":"";
       dialog.setAttribute("aria-label",game.title);
-      const payouts=[7,5,1,4,2,3,6,0].map(k=>'<dt>'+display.labels[k]+'</dt><dd data-pay="'+R.pay[k]+'"></dd>').join("");
+      const payouts=[7,5,1,4,2,3,6,0].map(k=>'<dt>'+display.labels[k]+' <small>'+game.weights[k]/10000+'%</small></dt><dd data-pay="'+R.pay[k]+'"></dd>').join("");
       book.innerHTML='<h2>'+game.title+'</h2><strong></strong><p>'+instruction+'.'+choice+' One play in eight repeats the last stop for free. Only the final result pays.</p>'+
-        '<dl><dt>'+n+' stars</dt><dd>Jackpot</dd>'+payouts+'</dl>'+
+        '<dl><dt>'+n+' stars <small data-jackpot></small></dt><dd>Jackpot</dd>'+payouts+'</dl>'+
         '<p>Returns include your bet. 2% of every bet goes to this jackpot. A line of stars pays all whole chips in the pot. The fraction rolls over with the '+M.money(game.seed/100)+' starting chips. Other prizes leave it growing.</p>'+
         '<p>Jackpot odds per spin are '+game.bets.map(b=>b*game.tickets).join(', ')+' in a million at bets of '+game.bets.join(', ')+' respectively. At the minimum bet '+((game.profit+game.tickets*game.bets[0])/10000).toFixed(3)+'% of spins finish ahead. Long-run return including the progressive is 96%. Casino chips have no cash value.</p>';
       status=instruction;
@@ -108,7 +116,7 @@
       refresh();
     };
     const pull=()=>{
-      if(spin.disabled || !dialog.open || account!==(BL.net.state.me?.id??null))return;
+      if(spin.disabled || !dialog.open || !sameAccount())return;
       const {id}=game,last=state.rounds[id],serial=last?.serial??0;
       const bet=game.bets[stake];
       pending=Date.now();status="Spinning…";refresh();
@@ -213,7 +221,11 @@
         if(mode){close();disconnect();}
         mode=desired;account=net.me?.id??null;
         if(mode==="practice")receive(practice);
-        else link=BL.gameNet.open("slots","aquarium",{keep:()=>!!game,state:m=>receive(m.s)});
+        else link=BL.gameNet.open("slots","aquarium",{keep:()=>!!game,state:m=>{
+          if(sameAccount()){receive(m.s);return;}
+          link.close();pending=0;loaded=false;state=practice;locked=false;
+          refresh();
+        }});
       }
       if(link && (link.state!=="live" && loaded || pending && Date.now()-pending>5500 ||
           link.refused && status!=="Studio unavailable")){

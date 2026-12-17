@@ -655,7 +655,8 @@ body:has(#den-news[open]) :is(#minimap,#position-debug,#poker) {visibility:hidde
 #den-news section {box-sizing:border-box;margin:auto;max-width:min(95vw,550px);border:2px solid #ffbd41;border-radius:16px;touch-action:pan-y;padding:16px;overflow:auto;background:linear-gradient(135deg,#112e57,#070921);font-weight:500;color:#fff;font-size:clamp(14px,2.05vh,20px)}
 #den-news h2,#den-news dd {color:#ffcc4e;font-weight:900}
 #den-news dl {display:grid;grid-template-columns:1fr auto;line-height:1.65}
-#den-news dd {text-align:right}
+#den-news dd {text-align:right;margin-inline-start:10px}
+#den-news dt small {display:inline-block;color:var(--trim);font-variant-numeric:tabular-nums;font-weight:700}
 /* Keep the chip selectors in the same order across all six control decks. */
 #den-news {--trim:#72e5ff;--deck:#152239;--key:#ffce61;--corner:12px}
 #den-news[data-kind=orbit] {--trim:#f3a4ff;--deck:#421969;--key:#ffb8ee;--corner:32px}
