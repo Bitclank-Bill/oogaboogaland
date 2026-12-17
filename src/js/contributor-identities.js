@@ -149,9 +149,9 @@
     "yuri-svb"
   ]));
   // Credited: contributors with no commit of their own. The same script adds somebody whose issue a merged pull request
-  // closed; a maintainer adds the rest by hand (an approved design, a co-author, a private security report: CONTRIBUTING.md,
-  // Who is a contributor). Each with the day they were credited (UTC), which dates their Ooga when Oogatron has never
-  // seen them. worker/src/contributor-policy.js counts them as it counts anyone with a commit.
+  // closed; a maintainer adds the rest by hand (an approved design, a co-author, a private security reporter who asked
+  // for credit, never one who did not: CONTRIBUTING.md, Who is a contributor). Each with the day they were credited
+  // (UTC), which dates their Ooga when Oogatron has never seen them. worker/src/contributor-policy.js counts them as it counts anyone with a commit.
   const CREDITED = Object.freeze(new Map([
     ["100megasats", "2026-12-17"],
     ["bitcoinubuntu", "2026-12-17"]

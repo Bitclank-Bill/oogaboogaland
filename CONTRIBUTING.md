@@ -28,7 +28,7 @@ the rest as much as this one:
 | **Report something** that gets fixed or built | A merged pull request closes your issue, whoever wrote it | Automatically, when GitHub links the two (`Fixes #123`) |
 | **Design something** | A maintainer approves your proposal for building, in writing on its issue | By a maintainer |
 | **Work with somebody** on their pull request | It is merged with you credited as co-author | By a maintainer |
-| **Report a security problem** privately ([SECURITY.md](SECURITY.md)) | It leads to a fix | By a maintainer |
+| **Report a security problem** privately ([SECURITY.md](SECURITY.md)) | It leads to a fix and you ask for credit; otherwise it stays private | By a maintainer |
 
 You do not need to write code: a clear bug report is one of the quickest ways in.
 Already counted once? You stay a contributor.
