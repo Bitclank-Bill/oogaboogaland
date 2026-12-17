@@ -313,6 +313,24 @@ test("contract: two riders and both Ember Den rooms follow the same lifts across
   assert.equal(trips(joining)[0].from, 2);
   assert.equal(trips(joining)[0].to, 0);
   assert.deepEqual(trips(joining), trips(b));
+
+  const schedule = protocol.pokerService, hint = { t: "gallery-lift", service: true };
+  aquarium.state.now = (Math.ceil(aquarium.state.now / schedule.period) + 1) * schedule.period;
+  const before = trips(joining);
+  await aquarium.send(joining, hint);
+  assert.deepEqual(trips(joining), before, "with both approaches busy the waiter leaves both cars for riders");
+  await island.send(b, { t: "pose", x: 32, y: .04, z: -30, yaw: 0 });
+  await aquarium.send(joining, { t: "pose", x: 32, y: -27.6, z: -30, yaw: 0 });
+  aquarium.state.now += schedule.period;
+  await Promise.all([island.send(b, hint), aquarium.send(joining, hint)]);
+  assert.equal(trips(joining)[0].waiter, aquarium.state.now, "the inner car takes the waiter while the outer door is busy");
+  assert.equal(trips(joining)[0].to, 2);
+  assert.deepEqual(trips(joining)[1], before[1]);
+  assert.deepEqual(trips(joining), trips(b));
+  aquarium.state.now += schedule.up;
+  await aquarium.send(joining, hint);
+  assert.equal(trips(b)[0].to, 0, "the same car can collect him on B2");
+  assert.deepEqual(trips(joining), trips(b));
 });
 
 test("lost and reclaimed sockets keep private suite poses and voice until a real drop or revocation", async()=>{
