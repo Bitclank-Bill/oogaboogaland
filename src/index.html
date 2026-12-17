@@ -1033,6 +1033,22 @@
       <div class="joystick" id="joy-look" aria-hidden="true"><span></span></div>
       <button type="button" class="act attack-hud" id="attack-hud" hidden>Hit!</button>
     </div>
+    <div class="deep-guide" id="deep-guide" data-scene="deep" hidden>
+      <div class="deep-note" id="deep-note" role="status" hidden>
+        <p><b id="deep-note-name"></b><span id="deep-note-span"></span></p>
+        <div class="deep-note-track" aria-hidden="true"><i id="deep-note-mark"></i><i id="deep-note-bar"></i></div>
+        <p id="deep-note-words"></p>
+      </div>
+      <div class="deep-way" id="deep-way" hidden>
+        <svg id="deep-way-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 20 19 12 15 4 19Z" /></svg>
+        <p><span id="deep-way-words" aria-live="polite"></span> <small id="deep-way-far"></small></p>
+        <button type="button" id="deep-way-close" aria-label="Hide the guide">✕</button>
+      </div>
+      <div class="deep-lift">
+        <button type="button" id="deep-rise" aria-label="Rise">▲</button>
+        <button type="button" id="deep-sink" aria-label="Sink">▼</button>
+      </div>
+    </div>
     <div class="race" id="race" data-scene="race" hidden>
       <section class="garage" id="garage" aria-label="Garage">
         <div class="garage-head">
@@ -3436,6 +3452,7 @@
   <script src="js/deep-bells.js" data-defer="deep-scene"></script>
   <script src="js/deep-organ.js" data-defer="deep-scene"></script>
   <script src="js/deep-piranha.js" data-defer="deep-scene"></script>
+  <script src="js/deep-guide.js" data-defer="deep-scene"></script>
   <script src="js/deep-instrument.js" data-defer="deep-scene"></script>
   <script src="js/deep-rooms.js" data-defer="deep-scene"></script>
   <script src="js/scene-deep.js" data-defer="deep-scene"></script>

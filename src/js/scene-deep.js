@@ -47,7 +47,7 @@
     if (g > 0.001) for (let i = 0; i < 3; i++) { O.clear[i] = O.fog[i] += (TIDE.fog[i] - O.fog[i]) * g; O.sky[i] += (TIDE.sky[i] - O.sky[i]) * g; O.ground[i] += (TIDE.ground[i] - O.ground[i]) * g; }
   };
   const TIPS = {
-    sealed: "The Rai Gate · sealed until the next block's light",
+    sealed: "The Rai Gate · sealed. Swim closer, and the latest block's light will open it",
     open: "The Rai Gate · its hole is open · swim through",
     stone: "A rai stone: stone money of Yap, lost at sea long ago. No one has seen it in generations, yet everyone still knows who owns it."
   };
@@ -56,7 +56,7 @@
   let renderer, world, go, root, camera, hud, hooks, input, controls, signal;
   let helmetGlass = null, helmetTrim = null, helmetSize = 1, bubbles = null, bubbleNext = 0;
   let swimmer = null, cave = null, yawNode = null, leanNode = null, stoneNode = null, sealNode = null, rimNode = null, beamNode = null;
-  let lavaPools = [], shafts = null, grove = null, concert = null, grottoToast = 0, instrument = null, webs = null, rooms = null, leaving = false;
+  let lavaPools = [], shafts = null, grove = null, concert = null, grottoToast = 0, instrument = null, webs = null, rooms = null, guide = null, leaving = false;
   // Where the swimmer is: the open sea, the way down (`shaft`: the throat and the shaft), the Hall of Broken Money (`grotto`), or the
   // rooms past it, the Plebs' Grotto, the Whale Passage and the last cave (`below`, deep-rooms.js).
   let region = "sea";
@@ -72,6 +72,8 @@
   const wrapAngle = (a) => a - TAU * Math.floor((a + Math.PI) / TAU);
 
   // ---- The beam and the stone --------------------------------------------------------------------------------------
+  // What the guide is told each frame, and where it leads: the gate, the moneys, the Printer and the door.
+  const guideWord = { region: "sea", p: null, eye: null, look: null, open: false, gate: STONE, hall: { x: GROTTO.x, y: GROTTO.floor + 3, z: GROTTO.z }, moneys: BL.deepInstrument.SLOTS.slice(0, 7).map((s) => ({ id: s.id, x: s.x, y: GROTTO.floor + 2, z: s.z })), printer: { x: BL.deepInstrument.SLOTS[7].x, y: GROTTO.floor + 2, z: BL.deepInstrument.SLOTS[7].z }, door: { x: 0, y: GROTTO.floor + 2.3, z: BL.deepRooms.LINK.front } };
   const strike = (height = 0) => {
     beam.t = 0;
     beam.height = height;
@@ -115,7 +117,7 @@
     const listed = contributors.roster.find((c) => c.name === name) || contributors.activeRoster[0];
     return listed ? listed.name : null;
   };
-  let diving = false;
+  let diving = false, looked = -9, leaned = false;
   const buildSwimmer = (name) => {
     cave = models.caveman(contributors.traitsFor(name));
     const h = cave.traits ? cave.traits.height : 1;
@@ -259,10 +261,33 @@
   const updateSwimmer = (dt, a) => {
     view.yaw = wrapAngle(view.yaw + a.yaw * VIEW.turn * dt);
     view.pitch = clamp(view.pitch + a.pitch * VIEW.turn * dt, VIEW.pitch[0], VIEW.pitch[1]);
-    const cy = Math.cos(view.yaw), sy = Math.sin(view.yaw), cp = Math.cos(view.pitch), sp = Math.sin(view.pitch);
-    // Forward is along the view, down with it; right is level.
+    // Forward is along the view, down with it, and level where the view rests, looking a little down; right is level.
+    const dip = view.pitch - VIEW.start.pitch, cy = Math.cos(view.yaw), sy = Math.sin(view.yaw), cp = Math.cos(dip), sp = Math.sin(dip);
     const speed = a.sprint ? SWIM.sprint : SWIM.speed;
-    const wx = (-sy * cp * a.y + cy * a.x) * speed, wy = (-sp * a.y + a.up) * speed, wz = (-cy * cp * a.y - sy * a.x) * speed;
+    let wx = (-sy * cp * a.y + cy * a.x) * speed, wy = (-sp * a.y + a.up) * speed, wz = (-cy * cp * a.y - sy * a.x) * speed;
+    const here = swimmer.position;
+    if (a.yaw || a.pitch) looked = sceneTime;
+    // The way in and out carries whoever swims on through it, whichever way they are turned to go: round the bend and down,
+    // or up and out. The view leans after them unless they are looking about themselves.
+    if (region === "shaft" && Math.abs(a.y) > 0.2 && !a.up) {
+      const down = (view.pitch > 0.6 ? 1 : view.pitch < -0.5 ? -1 : cy >= 0 ? 1 : -1) * a.y, b = here.y > 0 ? alongThroat(here) : null;
+      let ty = -1, tz = 0, my = here.y, mz = WELL.z;
+      if (b) { ty = -b.t * (THROAT.y0 - THROAT.y1); tz = (1 - b.t) * (THROAT.z1 - THROAT.z0); const l = Math.hypot(ty, tz); ty /= l; tz /= l; my = b.y; mz = b.z; }
+      wx = -here.x * 2; wy = ty * down * speed + (my - here.y) * 2; wz = tz * down * speed + (mz - here.z) * 2;
+      if (sceneTime - looked > 1.5) {
+        leaned = true;
+        view.pitch = damp(view.pitch, (b ? b.t : 1) * (cy >= 0 ? 1.05 : -0.75) + (b ? 1 - b.t : 0) * VIEW.start.pitch, 1.6, dt);
+      }
+    } else if (leaned && region !== "shaft") {
+      // Out of it, the view comes level again.
+      view.pitch = damp(view.pitch, VIEW.start.pitch, 2, dt);
+      if (sceneTime - looked < 0.5 || Math.abs(view.pitch - VIEW.start.pitch) < 0.03) leaned = false;
+    }
+    // An open gate draws in whoever swims at it.
+    if (region === "sea" && stone.open > 0.85 && !a.up && wz < -1 && here.z > STONE.z && here.z < STONE.z + 17 && Math.hypot(here.x - STONE.x, here.y - STONE.y) < 9) {
+      const pull = 1.4 * clamp((STONE.z + 17 - here.z) / 8, 0, 1);
+      wx += (STONE.x - here.x) * pull; wy += (STONE.y - here.y) * pull;
+    }
     vel.x = damp(vel.x, wx, SWIM.response, dt);
     vel.y = damp(vel.y, wy, SWIM.response, dt);
     vel.z = damp(vel.z, wz, SWIM.response, dt);
@@ -686,7 +711,13 @@
   const update = (dt, elapsed) => {
     sceneTime = elapsed;
     if (firstBeam > 0 && elapsed >= firstBeam) { firstBeam = 0; strike(BL.mempool?.state?.height || 0); }
-    updateSwimmer(dt, controls.read());
+    const axes = controls.read();
+    axes.up = clamp(axes.up + guide.lift, -1, 1);
+    updateSwimmer(dt, axes);
+    // The latest block's light falls again for whoever comes up to a sealed gate, so nobody waits ten minutes for the next.
+    if (region === "sea" && beam.t < 0 && stone.open < 0.01 && !firstBeam && Math.hypot(swimmer.position.x - STONE.x, swimmer.position.z - STONE.z) < 24) strike(BL.mempool?.state?.height || 0);
+    const G = guideWord; G.region = region; G.p = swimmer.position; G.eye = camera.position; G.look = camera.target; G.open = stone.open > 0.5;
+    guide.update(dt, G);
     const beamK = updateBeam(dt);
     updateStone(dt);
     updateLife(dt);
@@ -773,7 +804,8 @@
     // A polished floor where the gloss can be drawn.
     if (renderer.kind !== "canvas2d") addChild(root, createNode({ geometry: DM.glossFloors().grotto, position: { x: 0, y: GROTTO.floor + 0.03, z: 0 }, rotation: { x: -Math.PI / 2, y: 0, z: 0 }, sightHidden: true }));
     addChild(root, chair);
-    instrument = BL.deepInstrument.create({ renderer, root, pick, hud, camera, shaft, onStrike: (id) => { if (id === "bitcoin" && rooms) rooms.knock(); } });
+    guide = BL.deepGuide.create({ coarse: COARSE, signal });
+    instrument = BL.deepInstrument.create({ renderer, root, pick, hud, camera, shaft, tell: guide.tell, onPrint: guide.print, onStrike: (id) => { guide.struck(id); if (id === "bitcoin" && rooms) rooms.knock(); } });
     const before = new Set(root.children);
     rooms = DR.create({ root, pick, hud, renderer, camera, bells: instrument.bells });
     const after = new Set(root.children);
@@ -799,7 +831,7 @@
     world.pilot = null;
     Object.assign(view, VIEW.start, { yaw: wrapAngle(swim.heading + Math.PI) });
     vel.x = vel.y = vel.z = 0;
-    beam.t = -1; stone.open = 0; stone.until = -1; inHole = false; lastSide = 1; throughToast = 0;
+    looked = -9; leaned = false; beam.t = -1; stone.open = 0; stone.until = -1; inHole = false; lastSide = 1; throughToast = 0;
     // The latest block's light falls soon after arriving, so a first visit sees the stone open.
     firstBeam = 1.5;
     unsubscribeBlocks = BL.mempool ? BL.mempool.subscribe((e) => { if (e.type === "block") { strike(e.height); rooms.block(e.height); } }) : null;
@@ -823,6 +855,7 @@
         if (hit.owner.kind === "stone") hud.toast(TIPS.stone);
       },
       onOrbit: (dx, dy) => {
+        looked = sceneTime;
         view.yaw = wrapAngle(view.yaw - dx * 5e-3);
         view.pitch = clamp(view.pitch + dy * 4e-3, VIEW.pitch[0], VIEW.pitch[1]);
       },
@@ -832,7 +865,7 @@
     hud.toast("The Ooga Deep · beneath the Timechain Sphere");
     Object.assign(deepScene, {
       root, camera, input,
-      debug: { deep: { block: strike, swimmer, stone, beam, view, layout: LAYOUT, instrument, rooms, stoneAt: STONE, life: { mantas, whales, seahorses, octopus }, get region() { return region; }, dive() { region = "grotto"; Object.assign(swimmer.position, { x: GROTTO.x, y: GROTTO.floor + 4, z: GROTTO.z + 5 }); } } }
+      debug: { deep: { block: strike, swimmer, stone, beam, view, layout: LAYOUT, instrument, rooms, guide, stoneAt: STONE, life: { mantas, whales, seahorses, octopus }, get region() { return region; }, dive() { region = "grotto"; Object.assign(swimmer.position, { x: GROTTO.x, y: GROTTO.floor + 4, z: GROTTO.z + 5 }); } } }
     });
     placeCamera();
   };
@@ -843,7 +876,7 @@
     concert.dispose();
     instrument.dispose();
     rooms.dispose();
-    concert = instrument = rooms = null;
+    concert = instrument = rooms = guide = null;
     controls.dispose();
     for (const node of picks) input.remove(node);
     picks.length = 0;
@@ -878,7 +911,7 @@
       return { title: "The Ooga Deep · Controls", rows: [
         H.row(BL.controls.keysFor("forward", "back"), "Swim along the view"),
         H.row(BL.controls.keysFor("left", "right"), "Swim across"),
-        H.row(touch ? [] : [" ", "x"], "Up and down"),
+        H.row(touch ? [] : [" ", "x"], "Up and down", "Hold ▲ or ▼"),
         H.row(touch ? [] : ["Shift"], "Swim faster"),
         H.row([], "Look around", "Drag"),
         H.row(touch ? [] : ["1", "7"], `Ring a money, in the ${DM.NAME}`, "Swim into a pool, or tap it"),

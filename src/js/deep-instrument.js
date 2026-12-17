@@ -270,7 +270,7 @@
   const PIPES = Object.freeze([67.5, 112.5, -112.5, -67.5].flatMap((deg, s) => [0, -1, 1].map((side, n) => Object.freeze({ a: Math.PI + deg * Math.PI / 180 + side * 0.092, h: (n ? 4.3 : 6) - s * 0.5 - (n === 2 ? 0.35 : 0), wide: (n ? 1.15 : 1.5) - s * 0.07 }))).sort((a, b) => b.h - a.h));
   const pipeOf = (k) => Math.floor(k * PIPES.length / ERAS.length);
 
-  const create = ({ renderer, root, pick, hud, camera, shaft, onStrike }) => {
+  const create = ({ renderer, root, pick, hud, camera, shaft, tell, onStrike, onPrint }) => {
     const bells = BL.deepBells.create(), G = { basin: basin(), lights: lights(), hung: hung(), heaps: heaps(), plates: plates(), press: press() };
     const era = Math.min(ERAS.length - 1, Math.max(4, Math.floor((BL.mempool?.state?.height || 0) / 210000)));
     const PL = DM.plaques();
@@ -499,19 +499,20 @@
       bells.strike(v.id, weak(v));
       if (v.door) { waveT = 0; waveNode.position.z = v.z; waveReach = 29; }
       onStrike(v.id);
-      if (told && song < 0) hud.toast(!flood || !v.thin && v.id !== "paper" ? v.line : v.id === "paper" ? `Paper · there is ${2 ** flood} times as much of it, so each note buys less` : v.thin, "deep-voice");
+      if (told && song < 0) tell(!flood || !v.thin && v.id !== "paper" ? v.line : v.id === "paper" ? `Paper · there is ${2 ** flood} times as much of it, so each note buys less` : v.thin, v.life, v.light);
       return true;
     };
     const print = () => {
       run = 0; quiet = 0;
+      onPrint();
       bells.print();
       if (flood < MAX_FLOOD && ebb >= 1) {
         printedAt[flood] = time;
         flood++;
         drift.visible = true;
         paintDial();
-        hud.toast(flood === 1 ? "The Printer runs · twice the paper. Now ring each money again" : `The Printer runs · ${2 ** flood} times the paper`, "deep-voice");
-      } else hud.toast("The Printer runs · the cave is already full of paper", "deep-voice");
+        tell(flood === 1 ? "The Printer runs · twice the paper. Now ring each money again" : `The Printer runs · ${2 ** flood} times the paper`, 0, 0);
+      } else tell("The Printer runs · the cave is already full of paper", 0, 0);
       return flood;
     };
     const stop = () => { song = -1; songEra = songNote = -1; paintRest(); bells.chord(null); };
