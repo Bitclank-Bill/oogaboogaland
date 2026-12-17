@@ -159,6 +159,13 @@ test("rule: players report, only the team acts, and a block takes the character 
 test("rule: what the page poses every frame is checked before a character is published", () => {
   const { validate } = globalThis.BL.characterBaked, broken = (change) => { const data = JSON.parse(character("newcomer")); change(data); return validate(data); };
   assert.equal(broken(() => {}), null);
+  // A mesh reaching six units, of as many corners and faces as asked; its index in the file.
+  const wide = (d, corners = 3, faces = 1) => {
+    const v = new Float32Array(corners * 3); v.set([6, 0, 0, 0, 6, 0, 0, 0, 6]);
+    const b64 = (a) => Buffer.from(a.buffer).toString("base64");
+    d.geometries.push({ verts: b64(v), sizes: b64(new Uint8Array(faces).fill(3)), index: b64(Uint32Array.from({ length: faces * 3 }, (_, i) => i % 3)), colors: b64(new Uint8Array(faces * 3)) });
+    return d.geometries.length - 1;
+  };
   for (const [name, change] of Object.entries({
     "gunBananas as a node": (d) => { d.parts.gunBananas = 5; }, "a missing arm": (d) => { delete d.parts.forearmL; }, "a list for a node": (d) => { d.parts.club = [d.parts.club]; },
     "a head off the root": (d) => { d.parts.head = d.parts.snack; }, "an unknown part": (d) => { d.parts.wing = 1; }, "a bodiless torso": (d) => { delete d.nodes[d.parts.torso].geometry; },
@@ -171,9 +178,14 @@ test("rule: what the page poses every frame is checked before a character is pub
     "a pet shrunk to nothing": (d) => { d.nodes.push({ ...d.nodes[d.parts.snack], parent: 0, scale: [1e-9, 1e-9, 1e-9] }); d.parts.dog = d.nodes.length - 1; },
     "a part turned inside out": (d) => { d.nodes[d.parts.armR].scale[0] = -1; }, "a rotation that is none": (d) => { d.nodes[d.parts.gun].quaternion = [0, 0, 0, 0]; },
     "gear scaled out of sight": (d) => { d.nodes.push({ ...d.nodes[d.parts.snack], parent: d.parts.head, scale: [50, 50, 50] }, { ...d.nodes[d.parts.snack], parent: d.nodes.length, scale: [50, 50, 50] }); d.parts.nativeHeadgear = [d.nodes.length - 2]; },
-    "one heavy mesh drawn many times": (d) => { const g = d.nodes[d.parts.torso].geometry, faces = atob(d.geometries[g].sizes).length, box = d.geometries[g];
-      box.sizes = btoa(atob(box.sizes).repeat(Math.ceil(4000 / faces))); box.index = btoa(atob(box.index).repeat(Math.ceil(4000 / faces))); box.colors = btoa(atob(box.colors).repeat(Math.ceil(4000 / faces)));
-      while (d.nodes.length < 90) d.nodes.push({ ...d.nodes[d.parts.snack], parent: 0, geometry: g }); },
+    "one heavy mesh drawn many times": (d) => { const g = wide(d, 3, 9000); while (d.nodes.length < 90) d.nodes.push({ ...d.nodes[d.parts.snack], parent: 0, geometry: g }); },
+    "a small circle the page opens wide": (d) => { const g = wide(d); d.nodes.push({ ...d.nodes[d.parts.snack], parent: 0, scale: [0.02, 0.02, 0.02] }, { ...d.nodes[d.parts.snack], parent: d.nodes.length, position: [0, 0, 0], scale: [50, 50, 50], geometry: g }); d.parts.sigil = d.nodes.length - 2; },
+    "a weapon shrunk in the file": (d) => { const g = wide(d); d.nodes[d.parts.club].scale = [0.02, 0.02, 0.02]; d.nodes.push({ ...d.nodes[d.parts.snack], parent: d.parts.club, scale: [50, 50, 50], geometry: g }); },
+    "a weapon too big for the other hand": (d) => { d.nodes[d.parts.armL].scale = [50, 50, 50]; },
+    "one mesh of many corners drawn many times": (d) => { const g = wide(d, 9000); while (d.nodes.length < 90) d.nodes.push({ ...d.nodes[d.parts.snack], parent: d.parts.head, geometry: g }); },
+    "a light mesh with a heavy twin": (d) => { const g = wide(d), twin = wide(d, 3, 9000); d.build.tint = [[g, twin]]; while (d.nodes.length < 90) d.nodes.push({ ...d.nodes[d.parts.snack], parent: 0, geometry: g }); },
+    "a twin of a twin": (d) => { const g = wide(d), via = wide(d), twin = wide(d, 3, 9000); d.build.tint = [[g, via], [via, twin]]; while (d.nodes.length < 90) d.nodes.push({ ...d.nodes[d.parts.snack], parent: 0, geometry: g }); },
+    "a rifle slung a mile behind": (d) => { d.build.back = 900; }, "a weapon held a mile off": (d) => { d.build.clubRest.z = -900; }, "a charm that drops a mile": (d) => { d.nodes[d.parts.snack].flatDrop = 9; },
     "half a bare head": (d) => { d.bare = { headOpen: d.build.headOpen }; },
   })) assert.ok(broken(change), name);
 });

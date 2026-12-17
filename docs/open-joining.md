@@ -47,8 +47,9 @@ stranger who then took the old login before the cast followed. That stranger get
 |---|---|---|
 | Sign-in attempts | 10 a minute an address | `AUTH_LIMITER` |
 | Revisions published | 20 a UTC day an account; the newest is read the day after | `PUBLISH_PER_DAY` |
-| Detail of a character outside the cast | 40,000 vertices, 30,000 faces drawn (a mesh used twice counts twice), 1 MiB | `characterBaked.JOIN_LIMITS` |
-| How far any published character reaches from its root | 12 units, every scale counted (the cast's reach 3.2 at most) | `characterBaked.LIMITS.extent` |
+| Detail of a character outside the cast | 40,000 vertices, 30,000 faces drawn (a mesh used twice counts twice, each node at the heaviest mesh it can show: its poses, colourway twin, heads, weapons), 1 MiB | `characterBaked.JOIN_LIMITS` |
+| How far any published character reaches from its root | 12 units, every scale counted, each part at the largest scale and heaviest mesh the page can give it (the cast's reach 3.2 at most) | `characterBaked.LIMITS.extent` |
+| What places a part (grip, sling, hip, a hanging charm's drop) | 3 units, a laid charm 0.5 | `characterBaked.LIMITS.measure`, `drop` |
 | Its name | The account's login; the file may name no other | `checkCharacter` |
 | Public character reads the edge does not hold | 120 a minute an address | `CHARACTER_READ_LIMITER` |
 | Reports | 20 a day a player, one kept for each Ooga | `REPORTS_PER_DAY` |

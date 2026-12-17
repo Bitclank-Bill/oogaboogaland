@@ -55015,6 +55015,14 @@ const frameV2Checks = BL => {
   const sized = (head) => BL.characterEquipment.supports({ parts: { head: {} }, traits: { dress: { skull: () => {} }, height: 0.55 }, headOpen: head, headClosed: head, bareHead() {} });
   const measured = performance.now(), small = sized({ ...slab(0.2), faces: slab(0.2).faces.slice(0, 20) }), wide = sized(slab(6)), stacked = sized(slab(1.1));
   record("rule: a head too costly to measure for a hat takes none, at once", small && !wide && !stacked && performance.now() - measured < 2000, JSON.stringify({ small, wide, stacked }));
+  // A published rifle or weapon of many long edges, slung behind the head: leaning it clear of the head is not tried.
+  const slung = BL.models.caveman({ ...traits, baked }), leant = performance.now();
+  slung.parts.gunBody.geometry = { ...slab(6), characterPart: true };
+  BL.crew.preparePresentation(slung);
+  Object.assign(slung.weapon, { secondaryOwned: true, equipped: false, primaryEquipped: false });
+  BL.crew.poseEquipment(slung, true, 1);
+  record("rule: a slung rifle too costly to lean clear of the head takes the furthest lean, at once",
+    slung.gunPoints === null && slung.gunLean > 0 && performance.now() - leant < 2000, JSON.stringify({ points: slung.gunPoints, lean: slung.gunLean, modelled: slung.modelled }));
   const python = { verts: new Array((84 * 16 + 445) * 3).fill(0), faces: [], lines: [] };
   record("rule: a python whose rings are not joined is drawn as any other pet",
     BL.pythonPet.create({ pet: { node: { geometry: python, skins: { neck: python } }, side: 0, lift: 0, back: 0 } }) === null);
