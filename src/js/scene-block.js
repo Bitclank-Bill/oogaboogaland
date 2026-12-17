@@ -7,7 +7,7 @@
 // draws them: the arena and stands built once a visit, the four Oogas posed from the sim each frame, the two blocks on
 // their stands, at a carrier's back or lying where they fell, pooled crates, throws and splats, each map's own
 // sky and time of day, and a chase camera behind the visitor's Ooga that a captured mouse, Q E, the
-// arrows or the look stick turns. The keys follow the island's: W A S D move from where the Ooga faces, Shift
+// arrows or a drag turns. The keys follow the island's: W A S D move from where the Ooga faces, Shift
 // sprints, Space jumps (again in the air) or uses what stands beside it (a zipline or catapult), a
 // left click or Enter throws the chosen tool (1 to 7 pick one, G steps through them), X or a click captures the
 // mouse, a right click aims (the scope with the sniper rifle out), Tab or T throws what is in hand, B drops a crate, F lifts, stacks and sets crates, K
@@ -439,7 +439,7 @@
     ["View and game", [[["X"], "Capture the mouse"], [["V"], "Change view"], [["Wheel"], "Zoom"], [["0"], "Level the camera"], [["U"], "Hide the weapons bar"], [["N"], "Hide the map"], [["Z"], "Everyone's tally (hold)"],
       [["1", "–", "4"], "Answer a quiz"], [["?"], "Help"], [["P"], "Pause"], [["Esc"], "Step back"]]]
   ];
-  const TOUCH_GROUPS = [["Controls", [[["Left stick"], "Move"], [["Right stick"], "Turn and aim"], [["Jump"], "Jump, jetpack"], [["Jump"], "Break a gorilla's grip (tap fast)"], [["Throw!"], "Fire"], [["Weapons bar"], "Pick a weapon"], [["Ride"], "Zipline, catapult"], [["Your tally"], "Everyone's tally (tap)"]]]];
+  const TOUCH_GROUPS = [["Controls", [[["Left stick"], "Move"], [["Drag"], "Turn and aim"], [["Jump"], "Jump, jetpack"], [["Jump"], "Break a gorilla's grip (tap fast)"], [["Throw!"], "Fire"], [["Weapons bar"], "Pick a weapon"], [["Ride"], "Zipline, catapult"], [["Your tally"], "Everyone's tally (tap)"]]]];
   blockScene.controlsHelp = (touch) => ({ title: "Block Frenzy", rows: (touch ? TOUCH_GROUPS : CONTROL_GROUPS)
     .flatMap(([, rows]) => rows.map(([keys, what]) => BL.controlsHelp.row(touch ? [] : keys, what, touch ? keys.join(" / ") : ""))) });
   const SUMMARY = [[["W", "A", "S", "D"], "move"], [["Q", "E"], "turn"], [["Click"], "fires"], [["Space"], "jumps"], [["Tab"], "throws"], [["P"], "pauses"], [["Esc"], "steps back"]];
@@ -1787,7 +1787,7 @@
   };
 
   // Steering, as the island has it: W A S D (and the move stick) run the Ooga forward, back and sideways from where it
-  // faces; a captured mouse, Q E, the arrows and the look stick turn it, the chase camera swinging round behind.
+  // faces; a captured mouse, Q E, the arrows and a pad's look stick turn it, the chase camera swinging round behind.
   const TURN = 2.7;
   const readInput = (dt) => {
     // A captive only struggles: E counts as a press there (`onKey`), so the keys and stick don't turn it as well.
@@ -3172,7 +3172,7 @@
     paintTeams();
     nameShowcase();
     // X is the mouse-look switch here, never a descent.
-    controls = controlsMod.create({ move: document.getElementById("joy-move"), look: document.getElementById("joy-look"), boost: hud.el.act, onAction: act, pressActions: true, canDescend: () => false });
+    controls = controlsMod.create({ move: document.getElementById("joy-move"), boost: hud.el.act, onAction: act, pressActions: true, thumbs: true, canDescend: () => false });
     blockScene.agentControls = controls;
     Object.assign(hooks, {
       onHover: (hit, p) => {
@@ -3244,7 +3244,7 @@
     el.help = document.getElementById("block-help");
     el.controlsList = document.getElementById("block-controls-list");
     // The board keeps one short line; the whole list waits behind "All controls", so it never crowds the choices.
-    if (COARSE) el.help.textContent = "Left stick moves · right stick turns · Throw! fires · View · Main menu";
+    if (COARSE) el.help.textContent = "Left stick moves · drag turns · Throw! fires · View · Main menu";
     else paintSummary(el.help);
     paintControls(el.controlsList);
     showBoard();
