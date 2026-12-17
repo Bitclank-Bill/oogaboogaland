@@ -1,5 +1,6 @@
 // Reports and moderation of players' Oogas (docs/open-joining.md). Nobody approves a character before it shows, so what
-// the validator cannot judge (a crude shape, a name's meaning, a line of speech) is handled after:
+// the validator cannot judge (a crude shape, a name's meaning, a line of speech) is handled after, and so is how somebody
+// behaves in chat or voice (`behaviour`; nothing said is kept with it):
 //   POST /api/characters/report       any signed-in player: `{ handle, reason }`, one kept a player and Ooga, the newest
 //                                     reason, at most REPORTS_PER_DAY a day. A report by itself hides nothing.
 //   GET  /api/characters/moderation   Team Ooga Booga (TEAM_IDS, poker-hosting.js): what is paused, the reported Oogas
@@ -18,7 +19,7 @@ import { PAUSES } from "./open-joining.js";
 import { teamMember } from "./poker-hosting.js";
 import CAST_ROWS from "./characters.gen.json" with { type: "json" };
 
-export const REASONS = Object.freeze(["look", "words", "impersonation", "other"]), REPORTS_PER_DAY = 20, REPORT_KEEP_S = 90 * 86400;
+export const REASONS = Object.freeze(["look", "words", "behaviour", "impersonation", "other"]), REPORTS_PER_DAY = 20, REPORT_KEEP_S = 90 * 86400;
 const HANDLE = /^[A-Za-z0-9-]{1,39}$/, LIST_MAX = 50;
 const CAST = new Map(CAST_ROWS.map((row) => [row.handle.toLowerCase(), row.github_login || row.handle]));
 

@@ -133,11 +133,11 @@
     voice.duel.hidden = !(here && BL.duel && BL.duel.offered(voiceFor));
   };
   // Reporting another player's Ooga (worker/src/character-moderation.js), and for Team Ooga Booga acting on it at once.
-  const REASONS = [["look", "How it looks"], ["words", "What it says"], ["impersonation", "Pretending to be someone"], ["other", "Something else"]];
+  const REASONS = [["look", "How it looks"], ["words", "Words on it or in its lines"], ["behaviour", "What they say or do"], ["impersonation", "Pretending to be someone"], ["other", "Something else"]];
   let care = null, careFor = "";
   const buildCare = () => {
     const el = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls; if (text) n.textContent = text; return n; };
-    const box = el("section", "profile-section profile-care"), head = el("h3", "profile-section-head", "Report this Ooga");
+    const box = el("section", "profile-section profile-care"), head = el("h3", "profile-section-head", "Report this player");
     const row = el("div", "profile-voice-row"), why = el("select", "profile-care-why"), send = el("button", "profile-voice-mute", "Report"), said = el("p", "profile-voice-away");
     why.setAttribute("aria-label", "What is wrong"); send.type = "button"; said.setAttribute("role", "status");
     for (const [value, words] of REASONS) { const o = el("option", "", words); o.value = value; why.append(o); }
