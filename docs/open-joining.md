@@ -70,8 +70,8 @@ await moderate({ action: "unblock", handle: "someone" });   // also: block, ban,
 ## Turning it on
 
 1. Make the buckets once, private, before the first deploy that names them (a deploy fails without): from `worker/`,
-   `npx wrangler r2 bucket create oogaboogaland-staging-characters` and
-   `npx wrangler r2 bucket create oogaboogaland-production-characters`. Characters already in D1 stay there and are
+   `npx wrangler r2 bucket create oogaboogaland-production-characters`. Staging's, `oogaboogaland-staging-characters`,
+   has existed since November with a few old files nothing reads; it is used as it is. Characters already in D1 stay there and are
    served from there until their next revision.
 2. Deploy staging (migrations `0028_open_joining.sql` and `0029_match_ooga_names.sql`). Sign in with an account that has never contributed, publish a
    repository for it, and meet it from a second account.
