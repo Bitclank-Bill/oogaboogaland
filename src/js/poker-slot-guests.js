@@ -274,6 +274,7 @@
       const time=path===lap?lapTime:path.length/speed+ramp;
       const leg=glide(path,end,time,heading,yaw,reverse,!!wait);
       leg.lap=path===lap;
+      leg.diagonal=path===paths[0];
       legs.push(leg);
       heading=yaw;end+=time+wait;
       return end-wait;
@@ -324,7 +325,7 @@
     const {path,reverse,ds,at,v,rate,side}=leg;
     const age=t-leg.start,left=leg.time-age;
     // Gather over one blade on the open diagonal, once each way.
-    const twirl=calm?0:leg.start===transfer?age-1.65:reverse && !leg.stop?4.03-left:0;
+    const twirl=calm || !leg.diagonal?0:reverse?4.03-left:age-1.65;
     const spin=stride.spin=ease(twirl/.38)*ease((2.38-twirl)/.4);
     // A spiral around the far edge of the lap, then a single jump
     // on the way out. Load the knees before takeoff and on landing.
@@ -557,7 +558,9 @@
       shift=.08*edge-.05*wave+.1*bank-.09*balance;
       height=.92-.062*moving-.033*Math.abs(wave)-.073*brake+.041*balance-.15*dip-.07*tuck;
       lean=.085*wave-bank-.16*edge;
-      if(server.body)tray.rotation.z=-lean;
+      // poseLean rolls the whole local transform, including the offset
+      // about the tray centre, after the service hand has turned it.
+      if(server.body)tray.poseLean=-lean;
       if(active){
         const sway=-.105*wave;
         stride.x+=Math.cos(stride.face)*sway;stride.z-=Math.sin(stride.face)*sway;
