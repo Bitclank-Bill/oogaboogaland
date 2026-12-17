@@ -5669,7 +5669,9 @@
       // Seated, the turn of the head goes where an aim's would (nothing aims at a table): `seatHead`'s or the blackjack seat's, for the others' pages.
       if (visual && drivenHere === avatar && (seated || blackjack.seat >= 0)) visual[2] = Math.round(avatar.parts.head.rotation.y * 100);
       // Keep the room's chair height on the wire. The fitted hip minus standing leg length can put V2 below the seat band.
-      const y = drivenHere === avatar && seated && heroChair >= 0 ? (pokerPlaces[(heroChair / 9) | 0].y || 0) + BL.pokerModels.sitY(avatar.traits.height) : p.y;
+      // A blackjack seat sends the same standard hip, booster or not; each page adds the lift (blackjack's `remotePose`).
+      const y = drivenHere === avatar && seated && heroChair >= 0 ? (pokerPlaces[(heroChair / 9) | 0].y || 0) + BL.pokerModels.sitY(avatar.traits.height)
+        : drivenHere === avatar && blackjack.seat >= 0 ? (blackjackPlaces[blackjack.table].y || 0) + BL.pokerModels.sitY(avatar.traits.height) : p.y;
       BL.net.sendPose(p.x, BL.pokerBasement.wireY(p.x,y-drivenHere.baseY,p.z), p.z, drivenHere.root.rotation.y, null, BL.crew.jetFlags(drivenHere), 0, visual, onChaise()?chaiseRest:0); BL.net.setHealth(drivenHere.health.value, drivenHere.health.stunned); }
     if (drivenHere && !leaving && !liftRide && !galleryLifts.moving && !loungeChair && !seated && !blackjack.active) {
       const p = drivenHere.root.position;

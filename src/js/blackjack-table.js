@@ -46,6 +46,8 @@
     // remote head eased toward the look its pose carries: two numbers a chair.
     let headX = 0, headY = 0;
     const remoteHead = new Float32Array(places.length * R.SEATS * 2);
+    // Each chair's booster under a remote sitter this frame (poker-models.js `seatLift`), shown by `figures`.
+    const remoteLift = new Float32Array(places.length * R.SEATS);
     const turnHead = (cave, x, y) => { const p = cave.parts.head; if (p) { p.rotation.x = x; p.rotation.y = y; } };
     const receipt = panel.querySelector("[data-bj-signal]"), option = key => seatOptions.querySelector('[data-bj="' + key + '"]');
     const pulseKey = "ooga-blackjack-turn-vibration";
@@ -983,6 +985,9 @@
       if (chair < 0 || !cave.root.visible) return false;
       const i = Math.floor(chair/R.SEATS), j = chair % R.SEATS;
       masks[i] |= 1 << j; PM.sitPose(cave); models[i].dealer.poseSignal(cave,j);
+      // Their page sends the standard hip; a sitter short of the rail sits up on the chair's booster here too.
+      const lift = PM.seatLift(cave);
+      if (lift > 0) { cave.root.position.y = (places[i].y || 0) + PM.tableSitY(cave); remoteLift[chair] = lift; }
       // Their head as they turn it, over a hand signal's nod, eased from where it was drawn last (as at a poker table).
       const v = rec.visual, e = 1 - Math.exp(-10*dt), k = chair*2;
       remoteHead[k] += ((v ? v[0]/100 : 0)-remoteHead[k])*e; remoteHead[k+1] += ((v ? v[2]/100 : 0)-remoteHead[k+1])*e;
@@ -993,7 +998,13 @@
     const figures = () => {
       build.left = 1;
       for (let i=0;i<places.length;i++) models[i].figures(table === i ? mine : -1, masks[i], build);
-      masks.fill(0);
+      for (let k=0;k<remoteLift.length;k++) {
+        const b = models[(k / R.SEATS) | 0].chairs[k % R.SEATS].booster;
+        if (b === pad) continue;
+        b.visible = remoteLift[k] > 0;
+        if (b.visible) b.scale.y = remoteLift[k];
+      }
+      masks.fill(0); remoteLift.fill(0);
     };
     const inPlay = () => {
       const s = current(), p = s?.seats[mine];

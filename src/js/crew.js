@@ -2982,6 +2982,29 @@
   // lean, a close walk's step sideways and back, the shoulder's turn round an obstacle, and how far onto a ladder.
   const VISUAL_SIZE = 23, VISUAL_BODY = 17;
   const visualMillis = (value, max) => Math.round(clamp(value || 0, 0, max) * 1000);
+  // A deep body's cushion on its seat (models.deepBody), `lift` metres of it under the hip, hidden at 0, the root
+  // standing SEAT_PAD_HIP over its top. Its own page sets it in `fitDeep`; other pages from its pose's seated gait,
+  // 1100 and the lift in centimetres (`visualState`, remote-players.js), so everyone draws what holds it up.
+  const SEAT_PAD_HIP = .026;
+  let seatPadGeometry = null;
+  const seatPad = (cave, lift) => {
+    cave.padLift = lift;
+    if (!cave.seatPad) {
+      if (lift <= 0) return;
+      seatPadGeometry ||= models.merge(
+        models.box({ w: .55, h: .82, d: .36, color: "#533638", offset: { y: -.09 } }),
+        models.box({ w: .56, h: .05, d: .37, color: "#e0ae62", offset: { y: .34 } }),
+        models.box({ w: .57, h: .14, d: .38, color: "#995140", offset: { y: .43 } }));
+      cave.seatPad = createNode({ geometry: seatPadGeometry });
+      cave.seatPad.seatSupport = true;
+      addChild(cave.root, cave.seatPad);
+    }
+    const pad = cave.seatPad;
+    pad.visible = lift > 0;
+    if (!pad.visible) return;
+    pad.scale.y = lift;
+    pad.position.y = -SEAT_PAD_HIP - lift * .5;
+  };
   const visualState = (cave) => {
     if (!cave || !cave.weapon) return null;
     const w = cave.weapon, v = cave.visualData || (cave.visualData = new Int16Array(VISUAL_SIZE));
@@ -3013,7 +3036,7 @@
     // Use two spare gait codes. Older pages see a stationary player, with the same position.
     if (cave.parts.shinR && !lying) {
       const leg = cave.parts.legR;
-      if (leg.geometry === leg.skins.seated) v[17] = 1002;
+      if (leg.geometry === leg.skins.seated) v[17] = cave.padLift > 0 ? 1100 + Math.min(99, Math.round(cave.padLift * 100)) : 1002;
       else if (leg.geometry === leg.skins.ground) v[17] = 1003;
     }
     v[18] = Math.round(clamp((cave.peek || 0) * 0.5, -0.5, 0.5) * 100);
@@ -3818,27 +3841,16 @@
       p.z += front * Math.cos(seat.ry);
       const head = cave.template.parts.head, bounds = cave.gunHeadBounds;
       const eyes = head.position.y + bounds.center[1] * head.scale.y * Math.cos(.32) - bounds.max[2] * head.scale.z * Math.sin(.32);
-      const hip = .026, top = seat.y + (seat.trimHeight || 0);
-      const lift = seat.counterHeight ? seat.floor + seat.counterHeight + .29 - top - hip - eyes : 0;
+      const top = seat.y + (seat.trimHeight || 0);
+      const lift = seat.counterHeight ? seat.floor + seat.counterHeight + .29 - top - SEAT_PAD_HIP - eyes : 0;
       if (lift <= 0) return;
-      if (!cave.seatPad) {
-        cave.seatPad = createNode({ geometry: models.merge(
-          models.box({ w: .55, h: .82, d: .36, color: "#533638", offset: { y: -.09 } }),
-          models.box({ w: .56, h: .05, d: .37, color: "#e0ae62", offset: { y: .34 } }),
-          models.box({ w: .57, h: .14, d: .38, color: "#995140", offset: { y: .43 } })) });
-        cave.seatPad.seatSupport = true;
-        addChild(cave.root, cave.seatPad);
-      }
-      const pad = cave.seatPad;
-      pad.visible = true;
-      pad.scale.y = lift;
-      pad.position.y = -hip - lift * .5;
-      p.y = top + lift + hip;
+      seatPad(cave, lift);
+      p.y = top + lift + SEAT_PAD_HIP;
     };
     const clearSeat = cave => {
       const seat = cave.camp.seat;
       if (!seat) return;
-      if (cave.seatPad) cave.seatPad.visible = false;
+      seatPad(cave, 0);
       if (seat.sitter === cave) seat.sitter = null;
       if (seat.poseLegs) seat.poseLegs(cave.parts, false);
       else if (cave.parts.shinR) poseSeatedLegs(cave.parts, "stand");
@@ -9232,5 +9244,5 @@
       }
     };
   };
-  BL.crew = { strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseCloseWalk, poseGroundSit, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, jetpackNode, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
+  BL.crew = { seatPad, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseCloseWalk, poseGroundSit, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, jetpackNode, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
 })();
