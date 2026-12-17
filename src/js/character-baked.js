@@ -8,7 +8,7 @@
   const BL = scope.BL = scope.BL || {};
   const STANDARD = 1, BODY = "hero-1";
   const LIMITS = Object.freeze({ bytes: 2 * 1024 * 1024, nodes: 96, geometries: 96, verts: 120000, faces: 80000, faceVerts: 64,
-    reach: 6, scale: 50, number: 1e4, text: 200, idle: 24, look: 64, object: 24, depth: 3 });
+    reach: 6, extent: 12, scale: 50, number: 1e4, text: 200, idle: 24, look: 64, object: 24, depth: 3 });
   const HANDLE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/, KEY = /^[A-Za-z][A-Za-z0-9]{0,31}$/;
   const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
   // The builder's hooks a character may have been baked from: kept by name only, so the equipment and the wardrobe
@@ -142,6 +142,8 @@
     const G = data.geometries, N = data.nodes;
     if (!Array.isArray(G) || G.length > LIMITS.geometries || !Array.isArray(N) || N.length < 1 || N.length > LIMITS.nodes) return fail("counts");
     const geo = (i) => Number.isInteger(i) && i >= 0 && i < G.length, node = (i) => Number.isInteger(i) && i >= 0 && i < N.length;
+    // Each mesh's furthest corner from its own origin.
+    const radius = new Float64Array(G.length), detail = new Uint32Array(G.length);
     let verts = 0, faces = 0;
     for (let g = 0; g < G.length; g++) {
       const x = G[g], where = "geometry " + g;
@@ -149,6 +151,7 @@
       const v = fromBase64(x.verts, Float32Array), sizes = fromBase64(x.sizes, Uint8Array), index = fromBase64(x.index, Uint32Array), colors = fromBase64(x.colors, Uint8Array);
       if (!v || v.length % 3 || !sizes || !index || !colors || colors.length !== sizes.length * 3) return fail(where + " arrays");
       for (let i = 0; i < v.length; i++) if (!(Math.abs(v[i]) <= LIMITS.reach)) return fail(where + " reaches too far");
+      for (let i = 0; i < v.length; i += 3) radius[g] = Math.max(radius[g], Math.hypot(v[i], v[i + 1], v[i + 2]));
       let at = 0;
       for (let f = 0; f < sizes.length; f++) {
         if (sizes[f] < 3 || sizes[f] > LIMITS.faceVerts) return fail(where + " face size");
@@ -165,9 +168,12 @@
       for (const k of ["pointing", "tinted"]) if (x[k] !== undefined && (!geo(x[k]) || x[k] === g)) return fail(where + " " + k);
       for (const k of GEO_NUMBERS) if (x[k] !== undefined && !finite(x[k])) return fail(where + " " + k);
       for (const k of GEO_FLAGS) if (x[k] !== undefined && typeof x[k] !== "boolean") return fail(where + " " + k);
-      verts += v.length / 3; faces += sizes.length;
+      verts += v.length / 3; faces += sizes.length; detail[g] = sizes.length;
     }
     if (verts > budget.verts || faces > budget.faces) return fail("too detailed");
+    // How far each node may be from the Ooga's root, and how large it is drawn there, its parents' scales in it: the most
+    // either can be however the parts are turned. (The cast's reach 3.2 at the most.)
+    const away = new Float64Array(N.length), size = new Float64Array(N.length);
     for (let n = 0; n < N.length; n++) {
       const x = N[n], where = "node " + n;
       if (!plain(x) || !only(x, ["parent", "position", "rotation", "scale", "quaternion", "geometry", "legs", "tail", "spine", "skins", ...NODE_NUMBERS, ...NODE_FLAGS, ...NODE_OBJECTS])) return fail(where + " fields");
@@ -181,11 +187,16 @@
         !x.spine.every(node) || new Set(x.spine).size !== 3)) return fail(where + " spine");
       if (x.tail !== undefined && !node(x.tail)) return fail(where + " tail");
       if (x.skins !== undefined && (!plain(x.skins) || Object.keys(x.skins).length > 8 || !Object.entries(x.skins).every(([k, g]) => KEY.test(k) && geo(g)))) return fail(where + " skins");
+      size[n] = (n ? size[x.parent] : 1) * Math.max(...x.scale.map(Math.abs));
+      away[n] = n ? away[x.parent] + size[x.parent] * Math.hypot(...x.position) : 0;
+      for (const g of [x.geometry, ...Object.values(x.skins || {})]) if (g !== undefined && away[n] + size[n] * radius[g] > LIMITS.extent) return fail(where + " reaches too far");
       for (const k of NODE_NUMBERS) if (x[k] !== undefined && !finite(x[k])) return fail(where + " " + k);
       for (const k of NODE_FLAGS) if (x[k] !== undefined && typeof x[k] !== "boolean") return fail(where + " " + k);
       for (const k of NODE_OBJECTS) if (x[k] !== undefined && !measures(x[k])) return fail(where + " " + k);
       if (x.ride !== undefined && !(has(x.ride, ["deck", "under", "wheel"]) && x.ride.wheel > 0 && has(x.ride.rest, ["x", "y", "z", "turn"])) || x.packAt !== undefined && !has(x.packAt, ["y", "z", "scale"])) return fail(where + " measures");
     }
+    // Many nodes may draw one mesh, and each is drawn.
+    if (N.reduce((sum, x) => sum + (x.geometry === undefined ? 0 : detail[x.geometry]), 0) > budget.faces) return fail("too detailed");
     const P = data.parts;
     if (!plain(P) || Object.keys(P).length > 64) return fail("parts");
     for (const [k, v] of Object.entries(P)) if (!KEY.test(k) || !(node(v) || (Array.isArray(v) && v.length <= 32 && v.every(node)))) return fail("parts." + k);
@@ -243,6 +254,7 @@
     if (!has(b.fist, ["palm", "span"]) || !numbers(b.fist.tip, 14)) return fail("build.fist");
     for (const k of ["clubRest", "clubCarry"]) if (!has(b[k], ["x", "z"]) || b[k].y !== undefined && !finite(b[k].y)) return fail("build." + k);
     if (!geo(b.headOpen) || !geo(b.headClosed) || !geo(b.portraitHead)) return fail("build heads");
+    if ([b.headOpen, b.headClosed, b.portraitHead].some((g) => away[P.head] + size[P.head] * radius[g] > LIMITS.extent)) return fail("build heads reach too far");
     if (!plain(b.skins) || !only(b.skins, ["club", "gun"])) return fail("build.skins");
     for (const s of Object.values(b.skins)) if (!plain(s) || Object.keys(s).length > 16 || !Object.entries(s).every(([k, g]) => KEY.test(k) && geo(g))) return fail("build.skins");
     if (!geo(b.skins.club?.default) || !geo(b.skins.gun?.default)) return fail("build.skins");

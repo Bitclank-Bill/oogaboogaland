@@ -170,6 +170,10 @@ test("rule: what the page poses every frame is checked before a character is pub
     "a trail off the hand": (d) => { d.nodes.push({ ...d.nodes[d.parts.snack], parent: d.parts.club }, { ...d.nodes[d.parts.snack], parent: 0 }); d.parts.chuk = d.nodes.length - 2; d.parts.chukTrail = [d.nodes.length - 1]; },
     "a pet shrunk to nothing": (d) => { d.nodes.push({ ...d.nodes[d.parts.snack], parent: 0, scale: [1e-9, 1e-9, 1e-9] }); d.parts.dog = d.nodes.length - 1; },
     "a part turned inside out": (d) => { d.nodes[d.parts.armR].scale[0] = -1; }, "a rotation that is none": (d) => { d.nodes[d.parts.gun].quaternion = [0, 0, 0, 0]; },
+    "gear scaled out of sight": (d) => { d.nodes.push({ ...d.nodes[d.parts.snack], parent: d.parts.head, scale: [50, 50, 50] }, { ...d.nodes[d.parts.snack], parent: d.nodes.length, scale: [50, 50, 50] }); d.parts.nativeHeadgear = [d.nodes.length - 2]; },
+    "one heavy mesh drawn many times": (d) => { const g = d.nodes[d.parts.torso].geometry, faces = atob(d.geometries[g].sizes).length, box = d.geometries[g];
+      box.sizes = btoa(atob(box.sizes).repeat(Math.ceil(4000 / faces))); box.index = btoa(atob(box.index).repeat(Math.ceil(4000 / faces))); box.colors = btoa(atob(box.colors).repeat(Math.ceil(4000 / faces)));
+      while (d.nodes.length < 90) d.nodes.push({ ...d.nodes[d.parts.snack], parent: 0, geometry: g }); },
     "half a bare head": (d) => { d.bare = { headOpen: d.build.headOpen }; },
   })) assert.ok(broken(change), name);
 });
