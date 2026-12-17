@@ -5909,6 +5909,9 @@
     basement.exterior.visible=inLowerCore || vaultView;
     treasury.glacier.shell.visible=vaultView;
     galleryLifts.root.visible=!vaultView;
+    // On a phone, the floor hides the ice under it from the middle of the hall: only an eye near the glass can see down past the edge.
+    if(floorMemory)galleryLifts.root.ice.visible=inLowerCore || nearLift || !interiorView ||
+      Math.abs(camera.position.x)>18 || camera.position.z< -26 || camera.position.z>27 || camera.position.y>8;
     basement.visible=inLowerCore && room.building.visible;
     // The casino's recessed transaction well projects past the rear glass.
     // Its packet clock still drives the ceiling while the eye is downstairs.
