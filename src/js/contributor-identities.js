@@ -111,10 +111,11 @@
   // `addInvited`), with no NPC copy, bed or work of its own. Only the maintainer adds a login here; a character file
   // cannot mark itself invited.
   const INVITED = Object.freeze(new Set(["callebtc", "jcarlasare2186", "mononaut", "moonsettler", "reardencode", "rot13maxi"]));
-  // Players: owners of a bundled Ooga whose only work in the organization is that character. Drawing one or changing its
+  // Players: owners of a bundled Ooga with nothing else of theirs landed in the organization. Drawing one or changing its
   // look is playing, not contributing, so they are kept off the roster as a guest is, and keep their Ooga and sign-in.
   // Work of theirs merged in any OogaBoogaX repository takes their line out (scripts/contributor-players.mjs, after each
-  // merge into rock). One login a line, in lower case.
+  // merge into rock); so does a maintainer, by hand, for a design of theirs approved for building. An issue, or a pull
+  // request still open or closed unmerged, does not. One login a line, in lower case.
   const PLAYERS = Object.freeze(new Set([
     "amlozano1",
     "dickwhitmanbtc",
@@ -124,13 +125,21 @@
     "homerhodl",
     "ibrihamturay-coder",
     "kitsboy",
+    "korg1970",
     "l0n0",
     "laptopsplural",
     "lirancohen",
     "max-radin",
+    "miguelmedeiros",
+    "mikeinspace",
+    "natalievarty",
+    "needcreations",
     "nickdagreek1",
     "satsmason",
-    "svrnsociety"
+    "shitnobi",
+    "svrnsociety",
+    "unclejim7",
+    "yuri-svb"
   ]));
   // In the cast as a character alone, a guest or a player, not as a contributor.
   const invited = (login) => typeof login === "string" && (INVITED.has(login.toLowerCase()) || PLAYERS.has(login.toLowerCase()));
