@@ -55015,6 +55015,11 @@ const frameV2Checks = BL => {
   const sized = (head) => BL.characterEquipment.supports({ parts: { head: {} }, traits: { dress: { skull: () => {} }, height: 0.55 }, headOpen: head, headClosed: head, bareHead() {} });
   const measured = performance.now(), small = sized({ ...slab(0.2), faces: slab(0.2).faces.slice(0, 20) }), wide = sized(slab(6)), stacked = sized(slab(1.1));
   record("rule: a head too costly to measure for a hat takes none, at once", small && !wide && !stacked && performance.now() - measured < 2000, JSON.stringify({ small, wide, stacked }));
+  // A turn a little longer than one, as a file may give it, is restored as exactly one: nested, it would stretch.
+  const stretched = JSON.parse(JSON.stringify(baked));
+  stretched.nodes[stretched.parts.gun].quaternion = [1.009, 0, 0, 0];
+  const unit = BL.characterBaked.restore(stretched, traits).parts.gun.quaternion;
+  record("rule: a published turn is restored at unit length", !BL.characterBaked.validate(stretched) && Math.abs(Math.hypot(...unit) - 1) < 1e-6, JSON.stringify(Array.from(unit)));
   // A published rifle or weapon of many long edges, slung behind the head: leaning it clear of the head is not tried.
   const slung = BL.models.caveman({ ...traits, baked }), leant = performance.now();
   slung.parts.gunBody.geometry = { ...slab(6), characterPart: true };

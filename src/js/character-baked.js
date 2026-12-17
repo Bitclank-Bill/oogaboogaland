@@ -124,6 +124,9 @@
   // How far the stock jetpack and its flame reach from the pack's middle (hub-models.js `jetpack`, `jetFlame`), and the size
   // a large reptile's is drawn at least.
   const PACK_REACH = 0.6, PACK_LARGE = 1.5;
+  // The most a player may enlarge their pet (equipment-wardrobe.js `PET`), and how far the stock rifle the page puts on
+  // a body baked without its own (models.js, the `gear` hook) reaches from its origin, of the body's height (0.4 drawn).
+  const PET_MOST = 1.5, STOCK_RIFLE = 0.7;
   const drawnProblem = (data, budget, radius, corners, detail) => {
     const { geometries: G, nodes: N, parts: P, build: b } = data, kin = G.map((_, g) => g);
     const of = (g) => { while (kin[g] !== g) g = kin[g]; return g; };
@@ -149,13 +152,14 @@
     const place = (n) => {
       const x = N[n], from = held.has(n) ? [0, P.armR, P.armL] : n ? [x.parent] : [];
       const scale = Math.max(1 * !n, ...from.map((id) => size[id]));
-      size[n] = scale * Math.max(least.get(n) || 0, ...x.scale.map(Math.abs));
+      size[n] = scale * Math.max(least.get(n) || 0, ...x.scale.map(Math.abs)) * (n === P.dog ? PET_MOST : 1);
       away[n] = n ? Math.max(...from.map((id) => away[id])) + scale * Math.hypot(...x.position) : 0;
       let far = 0, most = 0, heavy = 0;
       for (const g of [x.geometry, ...Object.values(x.skins || {}), ...worn.get(n) || []]) if (g !== undefined) {
         const k = of(g);
         far = Math.max(far, radius[k]); most = Math.max(most, corners[k]); heavy = Math.max(heavy, detail[k]);
       }
+      if (n === P.gunBody && !data.hooks.includes("gear")) far = Math.max(far, STOCK_RIFLE * b.height);
       verts += most; faces += heavy;
       // A pet wears the page's own jetpack in its frame, where `packAt` puts it or on its back, as large as `packAt.scale`
       // (a large reptile's at least PACK_LARGE), its middle moved back by up to as much again (crew.js `fitPetPack`).
@@ -242,7 +246,7 @@
       for (const k of NODE_NUMBERS) if (x[k] !== undefined && !finite(x[k])) return fail(where + " " + k);
       for (const k of NODE_FLAGS) if (x[k] !== undefined && typeof x[k] !== "boolean") return fail(where + " " + k);
       for (const k of NODE_OBJECTS) if (x[k] !== undefined && !measures(x[k])) return fail(where + " " + k);
-      if (x.ride !== undefined && !(has(x.ride, ["deck", "under", "wheel"]) && x.ride.wheel > 0 && has(x.ride.rest, ["x", "y", "z", "turn"])) || x.packAt !== undefined && !has(x.packAt, ["y", "z", "scale"])) return fail(where + " measures");
+      if (x.ride !== undefined && !(has(x.ride, ["deck", "under", "wheel"]) && x.ride.wheel > 0 && has(x.ride.rest, ["x", "y", "z", "turn"])) || x.packAt !== undefined && !has(x.packAt, ["y", "z", "scale"]) || x.packAt !== undefined && !(x.packAt.scale > 0)) return fail(where + " measures");
       // A hanging piece laid flat drops by `flatDrop` over the little it is squeezed to (crew.js HANG_LAID).
       if (![x.hang, x.ride, x.packAt].every(near) || Math.abs(x.flatDrop || 0) > LIMITS.drop) return fail(where + " measures");
     }
@@ -413,7 +417,8 @@
     const N = data.nodes.map((x) => {
       const n = createNode({ position: { x: x.position[0], y: x.position[1], z: x.position[2] }, rotation: { x: x.rotation[0], y: x.rotation[1], z: x.rotation[2] },
         scale: { x: x.scale[0], y: x.scale[1], z: x.scale[2] }, geometry: x.geometry === undefined ? null : G[x.geometry] });
-      if (x.quaternion) n.quaternion = Float32Array.from(x.quaternion);
+      // Checked to be near unit length; made exactly so, since a longer one would stretch what it turns.
+      if (x.quaternion) { const l = Math.hypot(...x.quaternion); n.quaternion = Float32Array.from(x.quaternion, (q) => q / l); }
       for (const k of [...NODE_NUMBERS, ...NODE_FLAGS]) if (x[k] !== undefined) n[k] = x[k];
       for (const k of NODE_OBJECTS) if (x[k] !== undefined) n[k] = JSON.parse(JSON.stringify(x[k]));
       if (x.skins) n.skins = Object.fromEntries(Object.entries(x.skins).map(([k, g]) => [k, G[g]]));
