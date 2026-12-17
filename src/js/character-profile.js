@@ -538,7 +538,7 @@
         });
         steps.append(make("li", "", make("p", "profile-note-text", step.text), ...(acts.length ? [make("div", "profile-note-acts", ...acts)] : [])));
       }
-      parts.push(steps);
+      if (steps.children.length) parts.push(steps);
       ui.note.replaceChildren(...parts);
     };
 
