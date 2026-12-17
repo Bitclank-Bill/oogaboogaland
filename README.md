@@ -249,6 +249,8 @@ Third-party music and code keep their own licences: see [CREDITS.md](CREDITS.md)
 
 ## Contributing
 
+**Want to become a contributor?** A merged change, a bug report that gets fixed or an approved design all count, in any OogaBoogaX repository: see [who is a contributor](CONTRIBUTING.md#who-is-a-contributor).
+
 Start with [CONTRIBUTING.md](CONTRIBUTING.md): what the project is for, what needs no permission, what needs a maintainer's yes before you build it, and what is not wanted.
 
 Start with [AGENTS.md](AGENTS.md) for engine patterns, required checks and links to the module map and contributor guides.
