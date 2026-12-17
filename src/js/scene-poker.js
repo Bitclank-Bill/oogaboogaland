@@ -930,7 +930,7 @@
     if(actor===avatar){
       if(galleryLifts?.moving)return galleryLifts.cabinClear(bx,bz,actor.bodyRadius);
       if(salon<0 && journey && !liftRide && Math.max(ax,bx)>BL.pokerRailway.edge-actor.bodyRadius &&
-        (ax>BL.pokerRailway.edge || az>=2 && az<=6) && y>=-.06 && !roofApproach()){
+        (ax>BL.pokerRailway.edge || Math.abs(az-BL.pokerTerrace.pier)<=2) && y>=-.06 && !roofApproach()){
         if(journey.moving)return false;
         if(bx>BL.pokerRailway.edge-actor.bodyRadius || ax>BL.pokerRailway.edge-actor.bodyRadius)
           return BL.pokerDispatch.clear(ax,az,bx,bz,actor.bodyRadius);
@@ -1061,7 +1061,7 @@
         }
       }
       if(salon<0 && (promenade || onTerrace(ax,az))){
-        if(BL.pokerTerrace.promenadeClear(ax,az,bx,bz,actor.bodyRadius,y))return true;
+        if(BL.pokerTerrace.promenadeClear(ax,az,bx,bz,actor.bodyRadius,y,true))return true;
         if(promenade && !onTerrace(ax,az))return false;
       }
       if(salon>0) return BL.pokerSalons.clear(salons.solids[salon],currentSalon(),ax,az,bx,bz,actor.bodyRadius);
@@ -1139,10 +1139,11 @@
     actPrompt=true;hud.setAct(act);
     if(!coarse)hud.hint(actTitle?`${actTitle} · Space: ${ACT_WORDS[act]}`:`Space: ${ACT_WORDS[act]}`,600000);
   };
+  // Sit down from the deck or from standing on the couch, though not from its back or in the air.
   const boothReach=1.85;
   const canSitOutside=()=>salon<0 && pilot.player===avatar && !seated && !panel.focused && !liftRide &&
     carry.phase===IDLE && !scripted() && !telescope.active && !photo.active && !avatar.camp.seat &&
-    onTerrace(avatar.root.position.x,avatar.root.position.z) && Math.abs(avatar.root.position.y-avatar.baseY)<.16;
+    onTerrace(avatar.root.position.x,avatar.root.position.z) && !avatar.hop && avatar.root.position.y-avatar.baseY<BL.pokerTerrace.COUCH.ledge+.04;
   const boothSeatAt=(x,z,reach)=>{
     let nearest=null,distance=reach**2;
     for(const {seat} of terraceScope.seatNodes){
@@ -1161,8 +1162,8 @@
     if(avatar.camp.seat?.kind==="booth")return people.standPlayer(avatar);
     const p=avatar.root.position;
     if(!canSitOutside() || Math.hypot(p.x-seat.x,p.z-seat.z)>boothReach)return false;
-    const seatedHere=people.sitPlayer({kind:"booth",x:seat.x,y:.61,z:seat.z,ry:seat.ry,
-      floor:0,walkAt:{x:p.x,z:p.z}});
+    const seatedHere=people.sitPlayer({kind:"booth",x:seat.x,y:BL.pokerTerrace.COUCH.top,z:seat.z,ry:seat.ry,
+      poseLegs:BL.pokerModels.spectatorLegs,floor:p.y-avatar.baseY,walkAt:{x:p.x,z:p.z}});
     if(seatedHere){
       pilot.controls.reset();
       pilot.turnToward(seat.pit.x,.67,seat.pit.z);
@@ -1240,7 +1241,7 @@
       const seat = nearbyVisitorSeat();
       if (seat) { if(!seat.solid)actTitle=seat.label; return "SIT"; }
       // The chair faced is sat in from its prompt's Sit down (Y from a keyboard), never the act button.
-      if(nearbyBoothSeat()){actTitle="Terrace booth";return "SIT";}
+      if(nearbyBoothSeat()){actTitle="Terrace couch";return "SIT";}
       if(!seated && !panel.focused && seatTable<0 && nearPhoto()){actTitle="Moon Portraits";return "PHOTO";}
       if(nearWesternTree()){actTitle="Arizona Bitcoiners' tree";return "READ THIS MERRY MESSAGE";}
       if(nearCashier()){actTitle="Cashier";return chipRest>=0 && chipRest<freeTotal()?"TOP UP":"CHIPS";}
@@ -1423,6 +1424,7 @@
     }
     if(salon<0 && westThreshold(x,z))return BL.pokerGlazing.westSillHeight(x);
     if(promenade)return BL.pokerGlazing.TERRACE.top;
+    if(onTerrace(x,z))return BL.pokerTerrace.couchTop(x,z);
     // The bull's plinth and casting, and the tables no live player sits at, stand the visitor's Ooga on their tops.
     if(salon<0 && avatar){
       const top=BL.pokerModels.surfaceAt(x,z,Number.isFinite(from)?from:avatar.root.position.y-avatar.baseY);
@@ -4904,7 +4906,7 @@
         return;
       }
       // A booth sitter shares the cushion position and hip height in the ordinary body pose.
-      if(BL.pokerTerrace.contains(rec.x,rec.z) && Math.abs(rec.y-(.61+.08*cave.traits.height-cave.baseY))<.07 &&
+      if(BL.pokerTerrace.contains(rec.x,rec.z) && Math.abs(rec.y-(BL.pokerTerrace.COUCH.top+.08*cave.traits.height-cave.baseY))<.07 &&
         boothSeatAt(rec.x,rec.z,.10)){
         BL.pokerModels.sitPose(cave, true);
         return;

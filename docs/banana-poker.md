@@ -41,7 +41,7 @@ The hourglass on the west side of the promenade shows the observed block height.
 
 Walk through the middle of the even-numbered table wall to reach the marble terrace. Your Ooga gets a jetpack on the terrace and rooftop, around the exterior walkway, across the chapel bridge, on the chapel island and inside the chapel, and on both aquarium floors below. Hold Jump to climb, use J or the jetpack button to toggle it, and land to walk back through the doorway. The brass telescope has controls for the Moon, black hole and Earth. At the portrait camera, use **Act**, take a picture and select **Save PNG**. Leaving the camera returns you to where you stood. The three Wall of Fame plaques on the hall side of the terrace near the Aquarium Lifts rank settled player awards of at least 100 play chips observed by this browser. Returned bets are excluded. The board resets at 6 a.m. local time.
 
-Use **Act** by a booth cushion or select it to sit facing its circular firepit. Move or use **Act** again to stand.
+Four fire lounges stand on the terrace, two either side of the walk from the casino's door to Station 21, whose arch is straight ahead of the door. Each is a low curved couch of five seats round a circular firepit, facing in to that walk. Use **Act** by a cushion, or select it, to sit facing the fire. Move or use **Act** again to stand. The couches can be walked over from either side: up the drinks ledge behind, over the back and down the seat.
 
 Both basement floors appear on the map as **Ember Den Aquarium** at `/emberden-aquarium`. Crossing sea level changes which players you can see and hear.
 
