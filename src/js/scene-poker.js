@@ -329,11 +329,12 @@
     audio.blockChime(salon===0 ? door[3] : x, salon===0 ? -door[2] : z);
   };
   const EAR = { x: 0, z: 0, fx: 0, fz: 1, nave: 0 };
-  // The crowd walking the floor (poker-crowd.js), as many as the renderer's tier carries, giving way to the bodies in
+  // The crowd walking the floor (poker-crowd.js), as many as the renderer's tier carries (half the
+  // low tier's on a touch device), giving way to the bodies in
   // `crowdBodies`: the visitor's Ooga and the other players here, rewritten in place each frame.
   let crowd = null, renderer = null, crowdTimer = 0;
-  const CROWD_CAP = { high: 64, medium: 40, low: 24 }, CANVAS_CAP = 12, crowdBodies = [], ownBody = { x: 0, z: 0, radius: 0 };
-  const crowdCap = () => renderer.kind === "canvas2d" ? CANVAS_CAP : CROWD_CAP[renderer.quality];
+  const CROWD_CAP = { high: 64, medium: 40, low: 24 }, SMALL_CAP = 12, crowdBodies = [], ownBody = { x: 0, z: 0, radius: 0 };
+  const crowdCap = () => renderer.kind === "canvas2d" || BL.pokerMarble.compact() ? SMALL_CAP : CROWD_CAP[renderer.quality];
   // The other players in the Den, each of whom takes a guest's place in the crowd.
   const playersHere = () => { let n = 0; for (const rec of BL.net.remotes.values()) if (rec.body && BL.remotePlayers.sameZone(rec)) n++; return n; };
   // The seated opponents who smoke (`pokerCrowdModels.SMOKERS`): `SEAT_SMOKES` cigar smoke batches a visit, shared out
