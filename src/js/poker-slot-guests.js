@@ -281,7 +281,9 @@
   // Separate approaches let the loaded tray turn out past the last stool
   // without the waiter having to reverse in place.
   const barRoutes=bar=>{
-    const aisle=[fork,{x:35,z:-27},{x:33.35,z:-19},{x:35.6,z:-11},
+    // Pass midway between the new fire lounges on terrace columns two and five.
+    const lane=L.inner+3.5*L.tile;
+    const aisle=[fork,{x:35,z:-27},{x:lane,z:-19},{x:lane,z:-8},
       {x:35,z:-2.1},{x:28,z:-.8},{x:19.2,z:-1.7},
       {x:18.75,z:-8},{x:19.4,z:-15},{x:18.7,z:-21.5}];
     const stop={x:mat.x,z:bar.z+bar.hz+1.49};
