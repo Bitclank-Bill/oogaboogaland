@@ -29745,7 +29745,7 @@ const phone = (id, { card = null, play = null, required, sheet = false }) => ({ 
     // transform itself to arrive at open (no offset left).
     await b.evaluate(`document.getElementById("sheet-toggle").click()`);
     for (let i = 0; i < 200 && !(await b.evaluate(`(() => { const s = document.getElementById("sheet"), t = getComputedStyle(s).transform; return s.dataset.open === "true" && (t === "none" || new DOMMatrix(t).m42 === 0); })()`)); i++) await b.sleep(50);
-    seen.sheet = await b.evaluate(PHONE(["#sheet-toggle", "#sheet-bananas", "#joy-move", "#joy-look"]));
+    seen.sheet = await b.evaluate(PHONE(["#sheet-toggle", "#sheet-bananas", "#joy-move", "#act"]));
     // The name exception is narrow: other titled row text cut short with an ellipsis is still caught.
     seen.planted = await b.evaluate(`(() => { __ooga.hud.selectTab("roster"); const row = document.querySelector("#roster > li[data-name]"); if (!row) return ["no roster row"];
       const plant = document.createElement("button"); plant.className = "planted-ellipsis"; plant.textContent = plant.title = "A titled row button far too long to fit in its narrow row";
@@ -40740,11 +40740,14 @@ scene("poker", { label: "floor crowd", query: "character=portlandhodl", steps: [
     room.busy === room.full - 6 && room.after === room.full && room.busyStaff === room.hands && room.seen === 0, JSON.stringify(room));
   const tables = await b.evaluate(`(() => {
     const P = BL.scenes.poker.debug.poker, C = BL.pokerCarry;
-    const bots = t => P.session.tables[t].snapshot().seats.filter(p => p?.bot).length;
-    const untouched = P.session.tables[P.session.tables.length - 2].snapshot();
-    return { counts: P.session.tables.map((t, i) => bots(i)), hand: untouched.hand, ok: P.session.tables.every((t, i) => bots(i) >= 2 && bots(i) <= C.NPC_MAX) && untouched.hand >= 1 };
+    // The last slot represents the current live-only suite. Only the public floor and roof deal practice hands.
+    const practice = BL.pokerModels.TABLES.length + BL.highRollers.places.filter(p => p.kind === "poker").length;
+    const games = P.session.tables.map(t => t.snapshot()), counts = games.map(s => s.seats.filter(p => p?.bot).length);
+    const hand = games[practice - 1].hand, suite = games[practice];
+    const seated = counts.slice(0, practice).every((n, i) => n >= 2 && n <= C.NPC_MAX && n === C.NPC_COUNTS[i % C.NPC_COUNTS.length]);
+    return { counts, hand, ok: games.length === practice + 1 && seated && hand >= 1 && suite.hand === 0 && !suite.seats.some(Boolean) };
   })()`);
-  record("rule: every table plays among its own computer opponents, two to five a table, and one the visitor never touched has dealt hands", tables.ok, JSON.stringify(tables));
+  record("rule: every public table has its practice opponents, an untouched table has dealt hands and the live-only suite stays empty", tables.ok, JSON.stringify(tables));
 } }] });
 scene("poker", { label: "floor carry", query: "character=portlandhodl", steps: [{ name: "poker floor and play carry", why: "playthrough: walk, lift a guest, throw, put down and leave mid-carry", run: async b => {
   await watchPokerAudio(b);
@@ -41539,12 +41542,15 @@ const pokerJoinStep = { name: "poker join live table", why: "regression: nobody 
       const j = t.snapshot().turn, state = () => { const game = t.snapshot(null); game.hand += later; game.seats[0].id = "seat-0"; hooks.state({ s: { v: 1, table: at, game, setup: { hosted: true, act: 15, stack: 1000 }, you: { seat: -1, standing: false, pending }, clock: null } }); };
       // Far from every table, then walking up to this one, never pressing Watch.
       p.x = 0; p.z = M.EXIT_Z - 1.5; B.advance(0.1, 1 / 30); const far = voice();
-      // The aisle hears this table alone. At the chair the next row is in earshot too.
-      p.x = T.x + 6; p.z = T.z; B.advance(0.1, 1 / 30); const near = voice();
+      // At 9 m across the aisle the adjacent rows are 15 m away, outside the 14 m entry radius.
+      // Approach the chair from there so the 16 m retention radius does not keep the far row.
+      p.x = T.x + 9; p.z = T.z; B.advance(0.1, 1 / 30); const near = voice();
       const c = M.SEATS[j], d = cave.bodyRadius + 0.45;
       const stand = () => { p.x = T.x + c.x + c.nx * d; p.z = T.z + c.z + c.nz * d; p.y = cave.baseY; cave.root.rotation.y = c.yaw; B.advance(1 / 30, 1 / 30); };
       const button = document.querySelector('#poker [data-poker-action="sit-chair"]'), offer = () => button.hidden ? "" : button.firstChild.data + "|" + document.getElementById("poker-approach-title").textContent;
       stand(); B.advance(0.1, 1 / 30); const atChair = voice();
+      // Move back toward the table centreline. Both adjacent rows are now within 14 m.
+      p.x = T.x + 6; p.z = T.z; B.advance(0.1, 1 / 30); const overlap = voice();
       state(); stand(); const active = offer();
       t.act(t.snapshot().seats[j].id, "fold"); state(); stand();
       const playing = t.playing, idle = offer(), actor = P.room.tables[i].actors[j];
@@ -41579,11 +41585,11 @@ const pokerJoinStep = { name: "poker join live table", why: "regression: nobody 
       told(false); bea(); await new Promise(r => setTimeout(r, 1700)); const joining = bea();
       told(true); const leaving = bea();
       told(false, true); const dropped = bea();
-      return { flat, sawHand, early, listens, at, j, far, near, atChair, active, playing, idle, sat, up, ask, waited, atTable, theirs: [owners(true), owners(false)], joining, leaving, dropped };
+      return { flat, sawHand, early, listens, at, j, far, near, atChair, overlap, active, playing, idle, sat, up, ask, waited, atTable, theirs: [owners(true), owners(false)], joining, leaving, dropped };
     } finally { BL.net.setPokerVoice = was.voice; BL.voice.overhearTable = was.hear; N.me = was.me; N.games = was.games; G.open = was.open; window.fetch = was.fetch; }
   })()`);
   record("poker join live table: walking up to a live table is enough to hear its players; the chair of an NPC playing its hand can be claimed, and one out of it gets up as the visitor sits down in its chair, at once, on every page; a seated player not in the room is shown as their own Ooga, joining or leaving",
-    r.flat === "Take this seat" && r.sawHand && !r.early && r.listens === "true,false" && r.at === 2 && r.far === "," && r.near === ",2" && r.atChair === ",0,2" && /^Claim seat\|Table 3 /.test(r.active) && r.playing && /^Sit down\|Table 3 /.test(r.idle) && r.sat && r.up && r.ask?.seat === r.j && r.waited && r.atTable === "2," && r.theirs[0] && !r.theirs[1]
+    r.flat === "Take this seat" && r.sawHand && !r.early && r.listens === "true,false" && r.at === 2 && r.far === "," && r.near === ",2" && r.atChair === ",0,2" && r.overlap === ",0,2,4" && /^Claim seat\|Table 3 /.test(r.active) && r.playing && /^Sit down\|Table 3 /.test(r.idle) && r.sat && r.up && r.ask?.seat === r.j && r.waited && r.atTable === "2," && r.theirs[0] && !r.theirs[1]
       && r.joining.join("|") === "tiffanyvarty|Bea is joining\u2026" && r.leaving.join("|") === "tiffanyvarty|Bea is leaving\u2026" && r.dropped.join("|") === "tiffanyvarty|Bea is reconnecting\u2026", JSON.stringify(r));
 } };
 // An NPC's chair at a live table claimed while it plays its hand (the link faked, as above): the visitor watches from it, and
@@ -41919,7 +41925,17 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       press("Dining car · 10");press("Collect the hot bowl");press("Back to Coal");press("Tell him what the crew owes");
       press("Close");advance(.1);
       const fed=j.ticket.supper===7 && !!(j.ticket.badges&16384) && a.root.visible;
-      act();press("Night ledger · 0/11");press("1  Treasury");press("Punch ticket");
+      act();press("Compare rate shocks");
+      const adjust=(i,value)=>{
+        const s=ticket().querySelectorAll("input")[i];s.value=value;s.dispatchEvent(new Event("input"));
+      };
+      const fixed=ticket().textContent.includes("Treasury ($) 100") && ticket().textContent.includes("Mortgage ($) 0") &&
+        ticket().textContent.includes("Treasury pays $4 more") && ticket().textContent.includes("Homeowner pays $0 more");
+      adjust(0,25);adjust(1,100);
+      const flipped=ticket().textContent.includes("Treasury pays $1 more") && ticket().textContent.includes("Homeowner pays $4 more");
+      press("Back to car");
+      const timing=fixed && flipped && ticket().textContent.includes("Renewing $100");
+      press("Night ledger · 0/11");press("1  U.S. Treasury");press("Punch ticket");
       const refused=j.ticket.seals===0;
       const actions=[
         ["Meals +2","Meals +2","Meals +2","Rails +2","Rails +2","Rails +2","Rails +2"],
@@ -41933,13 +41949,16 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
         if(j.ticket.seals!==(1<<i)-1)throw Error("Early punch in car "+(i+1));
         for(const label of actions[i])press(label);
         if(i===7){
-          const rails=ticket().querySelectorAll("input");
-          for(let k=0;k<2;k++){rails[k].value=10*(k+1);rails[k].dispatchEvent(new Event("input"));}
+          adjust(0,10);adjust(1,20);
+          if(!reading().includes("Gain $20") || !reading().includes("Tax $4"))throw Error("Tax must apply to the realized gain");
         }
-        press("Punch ticket");press(i===10?"Last car":"Next car");advance(.1);
+        press("Punch ticket");
+        if(i===5 && !reading().includes("No new cash went to Treasury"))throw Error("Fed purchase confused with deficit financing");
+        press(i===10?"Last car":"Next car");advance(.1);
       }
-      const solved=j.ticket.seals===2047 && !!(j.ticket.badges&4096) && Math.abs(p.z-R.tailZ)<.1;
-      act();press("Open suitcase 6102");press("1933");advance(.1);
+      const solved=j.ticket.seals===2047 && !!(j.ticket.badges&4096) && Math.abs(p.z-R.tailZ)<.1 &&
+        ticket().querySelector("h3").textContent==="Bitcoin";
+      press("Open suitcase 6102");press("1933");advance(.1);
       const locked=j.open && !(j.ticket.badges&128);
       press("2009");advance(.1);act();press("Inspect Genesis computer");advance(.1);press("Close");
       const unlocked=!!(j.ticket.badges&128) && a.root.visible;
@@ -41959,6 +41978,10 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       const retry=ticket().lastElementChild.hidden;
       press("No, nodes would reject the block");
       const remembered=reading().includes("meal allowance") && !ticket().lastElementChild.hidden;
+      press("Test the Bitcoin thesis");press("Yes, scarcity guarantees a gain");
+      const priceRetry=reading().includes("no exchange rate") && ticket().lastElementChild.hidden;
+      press("No, the dollar price can fall");
+      const priceRisk=priceRetry && reading().includes("liquidity") && !ticket().lastElementChild.hidden;
       press("One last question");press("A fresh subsidy");
       const noSubsidy=reading().includes("subsidy is zero") && !ticket().textContent.includes("Return to Station 21");
       press("Senders’ existing bitcoin");
@@ -42021,7 +42044,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
           peer.x=R.cab;j.step(.2,at+6000,false,true,false);
         }
       }finally{peers.delete("rail-observer");}
-      return {clearPanorama,bodyVisible,unarmedNotch,saloon,shared,waits,doorway,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
+      return {clearPanorama,bodyVisible,unarmedNotch,saloon,shared,waits,doorway,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,timing,priceRisk,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
     })()`);
     record("Station 21: price renewals, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }
@@ -42266,12 +42289,19 @@ const pokerWatchStep = { name: "poker watch", why: "playthrough: Watch at a tabl
 scene("poker", { label: "watch", query: "character=portlandhodl", steps: [pokerWatchStep] });
 scene("poker", { label: "den tab", query: "character=portlandhodl", steps: [pokerDenStep] });
 // A reload's saved spot handed to the first arrival in the Ember Den: out on the bridge's deck over space, in the fog
-// bank at its thickest, midway between the crossing's ENTER (the hall gone) and SWAP (the chapel's set). As the arrival's `enter` returns (before any frame), the fog it set up and whether the hall's room is
-// shown are noted in `__fogFirst`.
+// bank at its thickest, midway between the crossing's ENTER (the hall gone) and SWAP (the chapel's set).
+// Entry yields between builders. Observe the first draw of the room, when the renderer receives its visibility and fog.
 const POKER_FOG_SPOT = `(() => { window.BL = window.BL || {}; let spot = null;
   Object.defineProperty(window.BL, "visitSpot", { configurable: true, get: () => spot, set: v => { let held = true;
     spot = { ...v, take: (scene, place) => { if (!held || scene !== "poker") return v.take(scene, place); held = false;
-      queueMicrotask(() => { const P = window.BL.scenes.poker; window.__fogFirst = { veil: P.renderOpts.fogVeil, hall: P.debug.poker.room.root.visible }; });
+      const P = window.BL.scenes.poker, R = window.__ooga.renderer, render = R.render;
+      R.render = function (...args) {
+        if (args[0] === P.root) {
+          R.render = render;
+          window.__fogFirst = { veil: args[2].fogVeil, hall: P.debug.poker.room.root.visible };
+        }
+        return render.apply(this, args);
+      };
       const C = window.BL.pokerCrossing; return { scene, place: "", x: C.HEAD_Z - (C.ENTER + C.SWAP) / 2 * C.LENGTH, y: C.DECK_Y, z: -C.X, yaw: Math.PI/2, view: null }; } }; } }); })()`;
 // Hold just the entrance portrait. Other artwork and the normal scene loader run as usual.
 function chapelPortraitFixture(failed){
@@ -43375,7 +43405,7 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
       // The underside is a rotated panel. One side may be hidden from the current camera.
       BL.scene.updateLocal(node);
       const p=[],mesh=node.geometry,v=mesh.verts;
-      let cross=0,beside=false;
+      let cross=0,beside=false,west=false,east=false;
       for(const face of mesh.faces){
         let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
         for(const k of face.i){
@@ -43384,13 +43414,19 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
         }
         if(dry.some(h=>Math.min(x1,h.x1)-Math.max(x0,h.x0)>.001 && Math.min(z1,h.z1)-Math.max(z0,h.z0)>.001))cross++;
         if(x0<=wet && x1>=wet && z0<=sampleZ && z1>=sampleZ)beside=true;
+        // The curved vault leaves wet crescents immediately beyond both landings.
+        const lip=BL.pokerGalleryLifts.rear-.05;
+        if(z0<=lip && z1>=lip){
+          if(x0<=-39 && x1>=-39)west=true;
+          if(x0<=27 && x1>=27)east=true;
+        }
       }
-      return {surface:true,cross,beside};
+      return {surface:true,cross,beside,west,east};
     };
     return [inspect(surface),inspect(lid)];
   })()`);
   record("Whale Watch: the water reaches the jetpack landing and leaves both dry cores clear from above and below",
-    water.every(w=>w.surface && !w.cross && w.beside),JSON.stringify(water));
+    water.every(w=>w.surface && !w.cross && w.beside && w.west && w.east),JSON.stringify(water));
   await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position;
     const dialog=document.querySelector(".gallery-lift");
@@ -43893,7 +43929,12 @@ scene("poker", { label: "waterfront", steps: [{ name: "Walk the casino waterfron
     const T=BL.pokerTerrace,r=player.bodyRadius,{booth,wall}=BL.pokerClub;
     const portrait=booth.x===32 && booth.z===19 && booth.cameraZ<booth.z &&
       T.clear(32,17,32,18,r) && !T.clear(32,18,32,19,r) && !T.clear(32,14,32,booth.cameraZ,r);
-    const liftApproach=T.clear(33,-14,33,-21,r);
+    // The old straight line at x=33 starts in a couch. Take the aisle between the two north firepits,
+    // turn behind the couch and walk through the landing to the first lift.
+    const L=BL.pokerGalleryLifts,aisle=(T.booths[0].x+T.booths[1].x)/2,lift=L.centre(0);
+    const liftApproach=!T.clear(33,-14,33,-21,r) && T.clear(aisle,-6,aisle,-18,r) &&
+      T.clear(aisle,-18,lift,-18,r) && T.clear(lift,-18,lift,-21,r) &&
+      L.clear(lift,-21,lift,-37,G.TERRACE.top,r);
     const wallApproach=T.clear(wall.x+3,wall.z,wall.x+1,wall.z,r) &&
       !T.clear(wall.x+1,wall.z,wall.x,wall.z,r);
     return {portrait,liftApproach,wallApproach,east,north,atVault,viewAtVault,west,alongWater,viewAtWater,front,pastMirror,back,steady,seamJump:jump.toFixed(2),hall,
@@ -44782,7 +44823,7 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
         window.fetch=(url,...args)=>String(url).startsWith("/api/games/blackjack") ? Promise.resolve(Response.json({venues:{}})) : fetch0(url,...args);
         // The floor reuses its nearby list. Save each call as the network does.
         BL.net.setPokerVoice=(t,near=null)=>{heard.push([t,Array.isArray(near)?near.slice():near,false]);}; BL.voice.overhearTable=(on,watched)=>{heard.at(-1)[2]=!!on;};
-        // Only this table is in earshot on the west side. Standing up on the east side adds two neighbours.
+        // Only blackjack 10 is in earshot on the west side. Its east exit adds poker 6 and blackjack 11.
         const t=BL.pokerModels.BLACKJACK[2]; at.x=t.x-5; at.z=t.z+3.5; out.beside=tick();
         net.me={id:824,login:"guest"}; net.games=["blackjack"]; transport.open=(_,__,opts)=>{receive=opts.state;return link;};
         game.join(3,"Guest",false,100); game.join(4,"Cedar",false,100);
@@ -44797,7 +44838,7 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
     })()`);
     record("blackjack: the side panel stays up, and the table's voices are heard from beside it, watching and seated, each with its mark",
       seen.sheet && seen.beside[0]===null && seen.beside[1]===10 && String(seen.watching)===",10,true" && String(seen.seated)==="10,,true" &&
-      seen.left[0]===null && String(seen.left)===",4,10,11,false" && seen.mark && seen.muted, JSON.stringify(seen));
+      seen.left[0]===null && String(seen.left)===",6,10,11,false" && seen.mark && seen.muted, JSON.stringify(seen));
   }
 }, {
   name: "blackjack side bets never block a bet", why: "regression: side bets chosen with a larger stack disabled Bet and both side-bet buttons once the stack fell", run: async b => {
@@ -45013,7 +45054,7 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
   record("poker HUD: pressing the backdrop dismisses table tools and cancels departure while keeping the seat",toolsClosed && leaving && stayed,JSON.stringify({toolsClosed,leaving,stayed}));
 } };
 scene("poker", { opts: PHONE_SIZE, steps: [pokerEraHudStep] });
-scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-move", "#joy-look"] }), { name: "poker phone actions", why: "rule: seated touch players can read private cards and access legal actions without horizontal overflow", run: async b => {
+scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-move", "#act"] }), { name: "poker phone actions", why: "rule: seated touch players can read private cards and access legal actions without horizontal overflow", run: async b => {
   const gallery = await b.evaluate(`(() => {
     const floor = BL.scenes.poker.debug.poker.terrace.root.children.find(n => n.quantum);
     const resident = new Set(__ooga.renderer.geometryRecords());
@@ -45027,15 +45068,15 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
     await b.send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:true});
     await b.evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
     const pad=await b.evaluate(`(() => {
-      const j=document.querySelector("#joy-look").getBoundingClientRect();
+      const j=document.querySelector("#joy-move").getBoundingClientRect();
       const clear=!document.querySelector('#poker-panel:not([hidden]), [data-fold="poker-panel"], [data-poker="tables"]');
       return {clear,x:j.x+j.width/2,y:j.y+j.height/2};
     })()`);
     await b.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:pad.x,y:pad.y}]});
     await b.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:pad.x+18,y:pad.y-8}]});
-    const looking=await b.evaluate('document.getElementById("joy-look").classList.contains("live")');
+    const walking=await b.evaluate('document.getElementById("joy-move").classList.contains("live")');
     await b.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
-    record("poker floor: entry has no table list and the look stick is draggable at "+width+"×"+height,pad.clear && looking,JSON.stringify({pad,looking}));
+    record("poker floor: entry has no table list and the move stick is draggable at "+width+"×"+height,pad.clear && walking,JSON.stringify({pad,walking}));
   }
   const r = await b.evaluate(`(() => {
     const P = BL.scenes.poker.debug.poker, t = P.session.tables[0], HERO = "local-player";
@@ -46117,7 +46158,7 @@ const hubTourTouch = { name: "hub tour touch", why: "regression: the touch stick
       && resized.layout.sticks === "true" && resized.layout.stick.bottom <= resized.layout.sheet.top && resized.layout.panel.bottom <= resized.layout.stick.top, JSON.stringify(rows));
 } };
 scene("hub", { label: "live nameplates phone", query: "ooga=portlandhodl:clank:lab,obl,lf&solo=1&character=portlandhodl&pos=0", opts: PHONE_SIZE, steps: [hubNameplates] });
-scene("hub", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("hub", { required: ["#joy-move", "#joy-look", "#sheet-toggle", "#sheet-bananas"], sheet: true }), hubTourTouch, { name: "hub home screen", why: "rule: an iPhone home-screen web app is named OogaBoogaLand and carries its own icon", run: async (b) => {
+scene("hub", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("hub", { required: ["#joy-move", "#act", "#sheet-toggle", "#sheet-bananas"], sheet: true }), hubTourTouch, { name: "hub home screen", why: "rule: an iPhone home-screen web app is named OogaBoogaLand and carries its own icon", run: async (b) => {
   const meta = await b.evaluate(`(() => {
     const title = document.querySelector('meta[name="apple-mobile-web-app-title"]')?.content;
     const capable = document.querySelector('meta[name="apple-mobile-web-app-capable"]')?.content;
@@ -46129,7 +46170,7 @@ scene("hub", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("hub", { required
   const staged = readFileSync(join(root, "scripts/site.mjs"), "utf8").includes('rel="manifest" href="manifest.webmanifest"');
   record("hub home screen: the installed name is OogaBoogaLand, with a same-origin icon; the manifest link is added only for the hosted site", meta.title === "OogaBoogaLand" && meta.capable === "yes" && meta.icon === "apple-touch-icon.png" && !meta.manifestLink && meta.manifestSrc && manifest.short_name === "OogaBoogaLand" && manifest.display === "standalone" && staged, JSON.stringify({ meta, short: manifest.short_name, staged }));
 } }] });
-scene("lab", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("lab", { required: ["#joy-move", "#joy-look", PHONE_LEAVE] })] });
+scene("lab", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("lab", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
 // On a phone the move stick (controls.js, the same in every scene with the sticks) lets go however a press ends, not
 // only on a clean lift: iOS Safari hands a touch to a system gesture or to the toolbar under the sticks with a cancel,
 // a hidden or cached page never hears the lift, and two thumbs (walk and look, or walk and JUMP!) end in either order.
@@ -46150,7 +46191,7 @@ const touchRelease = { name: "touch release", why: "regression: on iPhone Safari
   const at = await b.evaluate(`(() => { document.getElementById("joy-move").addEventListener("pointerdown", (e) => { window.__stickPointer = e.pointerId; });
     const B = __ooga, a = B.cavemen.get("${STUDIO_OOGA}"); ${DRIVEN_OF} if (!drivenOf(B, a)) B.pilot.possess(a); B.advance(0.3, 1 / 60);
     const c = (q) => { const r = document.querySelector(q).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, h: r.height, shown: r.width > 0 }; };
-    return { move: c("#joy-move"), look: c("#joy-look"), act: c("#act"), bottom: innerHeight - 2 }; })()`);
+    return { move: c("#joy-move"), look: { x: innerWidth / 2, y: innerHeight * 0.35, shown: document.elementFromPoint(innerWidth / 2, innerHeight * 0.35)?.id === "scene" }, act: c("#act"), bottom: innerHeight - 2 }; })()`);
   // How far the Ooga walks in a quarter second, on the ground plane; `live` is the move stick's own engaged look.
   const walk = () => b.evaluate(`(() => { const B = __ooga, r = B.pilot.player.root.position, x = r.x, z = r.z; B.advance(0.25, 1 / 60);
     return { d: +Math.hypot(r.x - x, r.z - z).toFixed(3), live: document.getElementById("joy-move").classList.contains("live") }; })()`);
@@ -46184,10 +46225,13 @@ const touchRelease = { name: "touch release", why: "regression: on iPhone Safari
     // A touchEnd naming one finger lifts that finger alone.
     if (order === "walk first") {
       await touch("touchEnd", [push()]);
-      row.afterWalk = { ...await walk(), look: await b.evaluate(`document.getElementById("joy-look").classList.contains("live")`) };
+      // The other thumb, on the view, still turns it.
+      const yaw = await b.evaluate("__ooga.pilot.orbit.tYaw");
+      await touch("touchMove", [{ ...other, x: other.x + 40 }]);
+      row.afterWalk = { ...await walk(), look: Math.abs(await b.evaluate("__ooga.pilot.orbit.tYaw") - yaw) > 0.01 };
     } else if (order === "cancel both") {
       await touch("touchCancel");
-      row.afterWalk = { ...await walk(), look: await b.evaluate(`document.getElementById("joy-look").classList.contains("live")`) };
+      row.afterWalk = await walk();
     } else {
       await touch("touchEnd", [{ ...other, x: other.x + 6 }]);
       row.afterOther = await walk();
@@ -46221,12 +46265,12 @@ const touchRelease = { name: "touch release", why: "regression: on iPhone Safari
     at.move.shown && at.look.shown && rows.length === 7 && rows.every(r => r.walking.d > 0.3 && r.walking.live && stopped(r.after)) && unheard.d > 0.3 && unheard.live, JSON.stringify({ rows, unheard }));
   record("touch release: with two thumbs down (walk and look, or walk and JUMP!), lifting the other keeps walking, lifting the walk thumb stops it in either order, and a cancel stops both",
     at.act.shown && thumbs.length === 4 && thumbs.every(t => t.both.d > 0.3 && t.both.live && stopped(t.afterWalk) && (!t.afterOther || t.afterOther.d > 0.3 && t.afterOther.live))
-      && thumbs[0].afterWalk.look && !thumbs[2].afterWalk.look, JSON.stringify(thumbs));
+      && thumbs[0].afterWalk.look, JSON.stringify(thumbs));
 } };
-scene("studio", { query: `pos=0&character=${STUDIO_OOGA}`, opts: !ONLY || onlyMatches(touchRelease.name) ? { ...PHONE_SIZE, initScript: `(${touchEndEater.toString()})()` } : PHONE_SIZE, steps: [phone("studio", { required: ["#joy-move", "#joy-look", "#act"] }), touchRelease] });
+scene("studio", { query: `pos=0&character=${STUDIO_OOGA}`, opts: !ONLY || onlyMatches(touchRelease.name) ? { ...PHONE_SIZE, initScript: `(${touchEndEater.toString()})()` } : PHONE_SIZE, steps: [phone("studio", { required: ["#joy-move", "#act"] }), touchRelease] });
 scene("race", { query: "pos=0&rain=0&draw=0", opts: PHONE_SIZE, steps: [phone("race", { card: '[data-intro="race"]', play: "window.__ooga.race.startRace()", required: ["#joy-move", "#act", "#item-btn", "#race-garage-btn", PHONE_LEAVE] })] });
 scene("drop", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("drop", { card: '[data-intro="drop"]', play: "window.__ooga.drop.start()", required: ["#joy-move", "#joy-look", "#act", PHONE_LEAVE] })] });
-scene("block", { label: "block phone", opts: PHONE_SIZE, steps: [phone("block", { card: '[data-intro="block"]', play: "__ooga.block.start()", required: ["#joy-move", "#joy-look", "#act", "#block-paint", "#block-tools [data-tool=paint]"] }), {
+scene("block", { label: "block phone", opts: PHONE_SIZE, steps: [phone("block", { card: '[data-intro="block"]', play: "__ooga.block.start()", required: ["#joy-move", "#act", "#block-paint", "#block-tools [data-tool=paint]"] }), {
   name: "block phone actions and results", why: "regression: Throw overlapped Jump and the sticks, and small results cards clipped names and action labels", run: async b => {
     if (await b.evaluate(`!document.querySelector('[data-intro="block"]').hidden`)) await b.key(" ");
     const rows = [];
@@ -46236,7 +46280,7 @@ scene("block", { label: "block phone", opts: PHONE_SIZE, steps: [phone("block", 
       await b.evaluate(`__ooga.block.showBoard();document.querySelector('#block-board [data-map="${map}"]').click();new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
       rows.push({ map, width, phase: "board", bad: await b.evaluate(PHONE(['#block-board [data-action="block-start"]'])) });
       await b.evaluate(`(() => { const D=__ooga.block;D.start(604);D.sim.prep=0;Object.assign(D.sim.actors[0],{flight:0,grounded:true,x:-7,z:4,y:0,vy:0,guard:30}); })()`);
-      rows.push({ map, width, phase: "play", bad: await b.evaluate(PHONE(["#joy-move", "#joy-look", "#act", "#block-paint", "#block-tools [data-tool=paint]"])) });
+      rows.push({ map, width, phase: "play", bad: await b.evaluate(PHONE(["#joy-move", "#act", "#block-paint", "#block-tools [data-tool=paint]"])) });
       // Hold simulation time while the native touch crosses CDP: a short shot cooldown can expire between calls.
       const at = await b.evaluate(`(() => { const scene=BL.scenes.block;window.__blockPhoneUpdate=scene.update;scene.update=()=>{};const r=document.getElementById("block-paint").getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`);
       let fired;
@@ -46266,12 +46310,12 @@ scene("block", { label: "block phone", opts: PHONE_SIZE, steps: [phone("block", 
   }
 }, blockThrowScore, blockMirage] });
 scene("orbit", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("orbit", { card: '[data-intro="orbit"]', play: "window.__ooga.orbit.launch()", required: ["#joy-move", "#act", PHONE_LEAVE] })] });
-scene("mine", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("mine", { card: "#mine-intro", required: ["#joy-move", "#joy-look", "#act", "#mine-view-btn", "#mine-pause-btn", "#environment-sound", PHONE_LEAVE] })] });
-scene("factory", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("factory", { required: ["#joy-move", "#joy-look", PHONE_LEAVE] }), factoryGreeter] });
-scene("hangar", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("hangar", { required: ["#joy-move", "#joy-look", PHONE_LEAVE] })] });
-scene("cleanroom", { query: `pos=0&${CLEAN_QUERY}`, opts: PHONE_SIZE, steps: [phone("cleanroom", { required: ["#joy-move", "#joy-look", PHONE_LEAVE] })] });
-scene("bifrost", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("bifrost", { required: ["#joy-move", "#joy-look", PHONE_LEAVE] })] });
-scene("timechain", { url: roomPage(0), opts: PHONE_SIZE, steps: [phone("timechain", { required: ["#joy-move", "#joy-look", PHONE_LEAVE] })] });
+scene("mine", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("mine", { card: "#mine-intro", required: ["#joy-move", "#act", "#mine-view-btn", "#mine-pause-btn", "#environment-sound", PHONE_LEAVE] })] });
+scene("factory", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("factory", { required: ["#joy-move", "#act", PHONE_LEAVE] }), factoryGreeter] });
+scene("hangar", { query: "pos=0&character=portlandhodl", opts: PHONE_SIZE, steps: [phone("hangar", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
+scene("cleanroom", { query: `pos=0&${CLEAN_QUERY}`, opts: PHONE_SIZE, steps: [phone("cleanroom", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
+scene("bifrost", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("bifrost", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
+scene("timechain", { url: roomPage(0), opts: PHONE_SIZE, steps: [phone("timechain", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
 // The keypad's controls are its physical keys: from the first person a phone shows, each is on screen with nothing of
 // the page's over it (the hint over the view takes no pointer, so it is checked as text, not as a control).
 const sphereKeypadPhone = phone("hub", { play: `(() => { const B = __ooga, ${sphereLocal}; ${sphereStand("0.7", "13.8")} T.gate.engage(); B.advance(0.6, 1 / 60); })()`, required: [] });
@@ -46334,7 +46378,7 @@ scene("hub", { label: "sphere keypad", query: "solo=1&character=portlandhodl&vie
       return { key: k.key, x: Math.round(out.x), y: Math.round(out.y), on: out.x > 0 && out.x < innerWidth && out.y > 0 && out.y < innerHeight, free: !!hit && hit.id === "scene" }; }); })()`);
   record("timechain keypad phone: in first person every physical key, 1–9, 0, Back, Enter and Directory, is on screen with nothing over it", keys.length === 13 && keys.every((k) => k.on && k.free), JSON.stringify(keys));
 } }] });
-scene("arcade", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("arcade", { required: ["#joy-move", "#joy-look", PHONE_LEAVE] })] });
+scene("arcade", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("arcade", { required: ["#joy-move", "#act", PHONE_LEAVE] })] });
 // pos=0 hides the debug position readout, which otherwise stands over the nav's Pause.
 scene("raid", { query: "pos=0", opts: PHONE_SIZE, steps: [raidPhoneSecrets, phone("raid", { card: '[data-intro="raid"]', required: ["#joy-move", "#act", "#raid-fire", "#raid-pause-btn", PHONE_LEAVE] })] });
 
@@ -65241,7 +65285,7 @@ scene("dsb",{label:"wallets door",query:"&interior=free-wallets&weather=clear&ti
 }}]});
 const walletsPhoneCarrying={name:"wallets phone carrying",why:"rule: every scene is readable and playable on a phone, nothing clipped and every control under a thumb",run:async b=>{
   await b.evaluate('(()=>{const D=__ooga.dsb;D.walletsMenu.close();D.takeWallet(1);__ooga.advance(1,1/60);})()');
-  const bad=await b.evaluate(PHONE(["#joy-move","#joy-look",".wallet-carry .wallet-throw"]));
+  const bad=await b.evaluate(PHONE(["#joy-move","#act",".wallet-carry .wallet-throw"]));
   await walletsClick(b,".wallet-carry .wallet-throw");const thrown=await b.evaluate('__ooga.dsb.wallets.list().some(d=>d.state==="flying")');
   record("wallets phone carrying: the carry line and its Throw button sit on screen under a thumb beside the sticks, nothing clipped, and a tap on Throw throws",bad.length===0&&thrown,JSON.stringify({bad,thrown}));
 }};
