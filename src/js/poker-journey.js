@@ -1,7 +1,7 @@
 // Ember Den railway service. Only the punched ticket lives beyond the visit.
 (() => {
   "use strict";
-  const BL=window.BL, R=BL.pokerRailway, E=BL.pokerExhibits, D=BL.pokerDispatch, {edge,cab,cars,engines,pitch,tailZ}=R;
+  const BL=window.BL, R=BL.pokerRailway, E=BL.pokerExhibits, D=BL.pokerDispatch, {edge,cab,cars,engines,pitch,tailZ,shift}=R;
   const chapters=BL.pokerCarriages.chapters,key="obl.den.sovereign.1";
   const numbers=cars.map((_,i)=>i?String(i):"C");
   const locations=cars.map((name,i)=>i?i+" / 12  ·  "+name:"Engine cab");
@@ -61,7 +61,14 @@
   };
   const save=t=>{try{localStorage.setItem(key,JSON.stringify(t));}catch{ /* Session only. */ }};
   const create=(parent,vapour,lite,avatar,pilot,people,hud,audio,actors,interior=parent,prepareGeometry)=>{
-    const t=ticket(),p=avatar.root.position;
+    const t=ticket(),body=avatar.root.position;
+    // Everything here is written in the railway's own frame. `p` is the player's place in it; what goes out to the room,
+    // its sounds, seats, lamps and camera, is turned back into the world's.
+    const p={get x(){return body.x;},set x(v){body.x=v;},get y(){return body.y;},set y(v){body.y=v;},
+      get z(){return body.z-shift(body.x);},set z(v){body.z=v+shift(body.x);}};
+    const rail=(kind,x,z,pitch)=>audio.rail(kind,x,z+shift(x),pitch);
+    const turnToward=(x,y,z)=>pilot.turnToward(x,y,z+shift(x));
+    const recentre=(camera,by)=>{camera.position.z+=by;camera.target.z+=by;};
     // Inspect poses at room cadence, not the (potentially much faster) frame rate.
     let scenic=false,speaker=null,nextPedal=0,preview=-1,tour=-1,rehearsal=false,still=false,axle=0;
     const dialog=document.createElement("dialog");
@@ -150,7 +157,7 @@
       if(scenic || brakeView){brakeView=scenic=false;caption.hidden=true;restoreBody();audio.quietRail(false);}
       exit.hidden=true;
       aboard=false;car=0;transfer=-1;dialog.classList.remove("rail-transit");position(edge+x,z);pilot.setActive(true);pilot.controls.reset();
-      pilot.resetCamera();pilot.turnToward(edge+4,1.2,4);
+      pilot.resetCamera();turnToward(edge+4,1.2,4);
       if(coach)coach.root.visible=false;
       if(valley){
         valley.station.move();valley.station.gate.position.y=0;
@@ -250,15 +257,15 @@
         stride((dock.across-.86)*(cross-ease((time-dt-6.45)/1.86)),
           Math.PI+v.shuttle.rotation.y-turn*Math.PI/2,dt);
       }
-      if(time>=.55 && time-dt<.55 || time>=6.34 && time-dt<6.34)audio.rail(2,p.x,p.z,0);
-      if(time>=4.32 && time-dt<4.32)audio.rail(1,p.x,p.z,0);
-      if(Math.floor(u*6)>Math.floor(ease((time-dt-.68)/4.8)*6))audio.rail(4,p.x,p.z,0);
+      if(time>=.55 && time-dt<.55 || time>=6.34 && time-dt<6.34)rail(2,p.x,p.z,0);
+      if(time>=4.32 && time-dt<4.32)rail(1,p.x,p.z,0);
+      if(Math.floor(u*6)>Math.floor(ease((time-dt-.68)/4.8)*6))rail(4,p.x,p.z,0);
     };
     const board=(clock=false)=>{
       // The scripted gait owns the whole pose. Release the pilot's lean,
       // shoulder twist and head look before the crew pauses normal steering.
       people.clearHeadLook(avatar);
-      people.relocatePlayer({x:p.x,y:0,z:p.z},avatar.root.rotation.y);
+      people.relocatePlayer({x:body.x,y:0,z:body.z},avatar.root.rotation.y);
       returnToClock=clock;approachRoute();door=0;skip=false;
       valley.station.allAboard();
       if(!clock){billCars=0;funding="";}
@@ -267,7 +274,7 @@
         coach.keeper.visible=coach.genesis.visible=false;
         if(t.seals===E.sealMask)coach.reveal();else coach.echo("THE LAST CAR","210 000 BLOCKS PER ERA");
       }
-      audio.rail(6,p.x,p.z,0);
+      rail(6,p.x,p.z,0);
     };
     const exit=button("Exit train",()=>exits());
     exit.className="rail-exit";exit.hidden=true;dialog.after(exit);
@@ -328,9 +335,9 @@
         parts.legR.rotation.x=.72*swing+flat*(.32+.59*rebound);
         parts.legL.rotation.x=-.72*swing+.08*flat;
       }
-      if(tumble>=1.06 && tumble-dt<1.06)audio.rail(1,p.x,p.z,0);
-      if(down>=0 && down<dt)audio.rail(2,p.x,p.z,0);
-      if(tumble>=recover && tumble-dt<recover)audio.rail(6,p.x,p.z,0);
+      if(tumble>=1.06 && tumble-dt<1.06)rail(1,p.x,p.z,0);
+      if(down>=0 && down<dt)rail(2,p.x,p.z,0);
+      if(tumble>=recover && tumble-dt<recover)rail(6,p.x,p.z,0);
     };
     const plural=(n,word)=>n+" "+word+(n===1?"":"s");
     const routeLine=()=>extra?"12 passenger cars + "+plural(extra,"interest car")+" outside":"Cab  ›  Exhibits 1–11  ›  Clock in car 12";
@@ -525,7 +532,7 @@
         const el=button(label,()=>choose(k));el.setAttribute("aria-pressed","false");strip.append(el);
       });
       if(i<4)button("Next · "+engines[i+1],()=>{
-        position(edge+32,3.4+(i+1)*6.3);pilot.resetCamera();pilot.turnToward(edge+36,1.34,p.z);
+        position(edge+32,3.4+(i+1)*6.3);pilot.resetCamera();turnToward(edge+36,1.34,p.z);
         experiment(i+1);
       }).className="poker-primary";
       else button("Ride to the last car",()=>board(true)).className="poker-primary";
@@ -631,16 +638,16 @@
       const row=aboard?R.seats[car]:R.stationSeats,others=actors();
       let nearest=Infinity,place=null;
       for(const seat of row){
-        const x=(aboard?cab:edge)+seat.x,z=(aboard?pitch*car:0)+seat.z;
-        const d=Math.hypot(x-p.x,z-p.z);
+        const x=(aboard?cab:edge)+seat.x,z=(aboard?pitch*car:shift(edge))+seat.z;
+        const d=Math.hypot(x-body.x,z-body.z);
         if(d>=nearest || others.some(a=>Math.hypot(a.x-x,a.z-z)<.52))continue;
         nearest=d;
-        place={kind:"rail",x,y:aboard?.48:.57,z,ry:-seat.side*Math.PI/2,floor:0,walkAt:{x:p.x,z:p.z}};
+        place={kind:"rail",x,y:aboard?.48:.57,z,ry:-seat.side*Math.PI/2,floor:0,walkAt:{x:body.x,z:body.z}};
       }
       if(!place){hud.toast(aboard?"All seats in this car are taken.":"All waiting room seats are taken.");return;}
       if(people.sitPlayer(place)){
         const side=place.x>(aboard?cab:edge+8)?1:-1;
-        pilot.turnToward(aboard?cab+10*side:edge+8,1.48,place.z-1.48);
+        turnToward(aboard?cab+10*side:edge+8,1.48,p.z-1.48);
       }
     };
     const station=()=>{
@@ -670,9 +677,9 @@
       collect(extras);done();
     };
     // Place the sound at the machine, even when a remote player starts it.
-    const sound=(kind,tone=0)=>audio.rail(kind,cab,car*pitch,tone);
-    const valve=(kind,index,pitch=0)=>audio.rail(kind,edge+36.27,3.4+index*6.3,pitch);
-    const brakeSound=kind=>audio.rail(kind,cab,-1.92,0);
+    const sound=(kind,tone=0)=>rail(kind,cab,car*pitch,tone);
+    const valve=(kind,index,pitch=0)=>rail(kind,edge+36.27,3.4+index*6.3,pitch);
+    const brakeSound=kind=>rail(kind,cab,-1.92,0);
     const pull=()=>{
       if(sceneClock-braking<12){
         const notice=dialog.querySelector("output")||write("output","");
@@ -695,7 +702,7 @@
     };
     const travel=i=>{
       close();position(cab,i*pitch+(i?0:1));car=i;
-      pilot.resetCamera();pilot.turnToward(cab,1.67,i?i*pitch+4:-4);
+      pilot.resetCamera();turnToward(cab,1.67,i?i*pitch+4:-4);
     };
     const ledger=()=>{
       start("ledger","The night ledger");
@@ -844,7 +851,7 @@
       const hint=write("output","");hint.setAttribute("aria-live","polite");
       for(const y of [1933,1971,2009])button(String(y),()=>{
         if(y!==2009){hint.textContent="Try the year Bitcoin began.";return;}
-        close();coach.genesis.visible=true;coach.echo("GENESIS","03 JAN 2009");award(7);sound(2);pilot.turnToward(cab,1.55,tailZ+4.89);
+        close();coach.genesis.visible=true;coach.echo("GENESIS","03 JAN 2009");award(7);sound(2);turnToward(cab,1.55,tailZ+4.89);
       });
       done();
     };
@@ -1111,7 +1118,7 @@
         if((calm || skip || transfer>=walkTime+8.45) && coach){
           v.move();v.gate.position.y=0;door=0;transfer=-1;dialog.classList.remove("rail-transit");aboard=true;exit.hidden=false;t.rides++;award(0);
           BL.crew.poseGait(avatar,BL.crew.GAIT.stand);avatar.root.rotation.y=Math.PI;
-          position(cab,1);pilot.setActive(true);pilot.resetCamera();pilot.turnToward(cab,1,-4);
+          position(cab,1);pilot.setActive(true);pilot.resetCamera();turnToward(cab,1,-4);
           if(returnToClock){returnToClock=false;travel(12);wind();}
         }
       }
@@ -1170,12 +1177,12 @@
       if(phase!==beat){
         phase=beat;
         if(tour>=0)report(beat);
-        if(beat===0)audio.rail(6,aboard?cab:edge+11.8,aboard?p.z:-5,0);
+        if(beat===0)rail(6,aboard?cab:edge+11.8,aboard?p.z:-5,0);
         if(beat>=1 && beat<=5)valve(3,beat-1,beat+(seed&3));
-        if(beat===6)audio.rail(3,aboard?cab:edge+32,aboard?p.z:4,0);
-        if(beat===7)audio.rail(0,aboard?cab:edge+17,aboard?p.z:4,0);
-        if(beat===8)audio.rail(2,edge+32,39,0);
-        if(beat===9)audio.rail(0,aboard?cab:edge+32,aboard?p.z:39,seed%5);
+        if(beat===6)rail(3,aboard?cab:edge+32,aboard?p.z:4,0);
+        if(beat===7)rail(0,aboard?cab:edge+17,aboard?p.z:4,0);
+        if(beat===8)rail(2,edge+32,39,0);
+        if(beat===9)rail(0,aboard?cab:edge+32,aboard?p.z:39,seed%5);
       }
       // Integrate the brake deficit, then regain timetable phase over the next 12 s.
       const lag=b<0 || b>=20?0:b<2?b*b/4:b<5?b-1:b<8?4+(b-5)-(b-5)**2/6:5.5*(20-b)/12;
@@ -1206,7 +1213,7 @@
         const travel=transfer>=0?62-dock.arc-R.speed*(left>5?left-2.5:left*left/10):preview>=0?36+preview*R.speed:
           procession?130+(tour-16)*R.speed:distance;
         const front=valley.stock.move(calm?(preview>=0?80:59):travel,tm,pressure,extra,calm,-1,age,door);
-        if(!procession && preview<0 && lastFront>30 && front<=30 && !calm)audio.rail(0,edge+16,12,0);
+        if(!procession && preview<0 && lastFront>30 && front<=30 && !calm)rail(0,edge+16,12,0);
         if(transfer<0 && preview<0)v.dispatch(front,tm,calm,speaker,!rehearsal && age>=18 && age<30?shown:0,age);
         lastFront=front;
       }else{
@@ -1228,14 +1235,14 @@
         if(elapsed>=210 && seen===31 && !(t.badges&64))award(6);
         // The tunnel and the whistle follow wheel travel, including a stop.
         const offset=(elapsed+21)%42-21;
-        if(!calm && lastOffset< -3.8 && offset>=-3.8)audio.rail(0,cab,p.z-7,0);
+        if(!calm && lastOffset< -3.8 && offset>=-3.8)rail(0,cab,p.z-7,0);
         rideDistance+=run;
         axle+=run;
         if(axle>=4.8){
           axle%=4.8;
           if(!dialog.open && !(seated && chapter===3)){
-            audio.rail(4,cab+1,p.z,elapsed>21 && Math.abs(offset)<2?1:0);
-            if(seated && Math.floor(rideDistance/4.8)%5===0)audio.rail(5,cab+3,p.z,chapter);
+            rail(4,cab+1,p.z,elapsed>21 && Math.abs(offset)<2?1:0);
+            if(seated && Math.floor(rideDistance/4.8)%5===0)rail(5,cab+3,p.z,chapter);
           }
         }
         coach.draw(p,calm?0:rideDistance,chapter,pressure,calm,h,dt,elapsed,speaker,t.supper,dialog.open && dialog.dataset.page==="case",age);
@@ -1265,7 +1272,7 @@
       confine(camera,passage?edge-3:edge+8-span,passage?edge+17:edge+8+span,
         p.x<edge+9.7?-4.41:-5.96,42.16,5.34);
     };
-    const view=camera=>{
+    const frame=camera=>{
       const eye=camera.position,w=window.innerWidth,h=window.innerHeight;
       // Match the inspection panel's side layout, including a phone on its side.
       const side=w>=620 && w>=h*1.25,compact=side && h<=580;
@@ -1408,9 +1415,15 @@
       }
       if(aboard)coach.sight(eye);
     };
+    // Every shot on the station side is placed afresh each frame; only the coaches keep the pilot's own camera.
+    const view=camera=>{frame(camera);recentre(camera,shift(camera.position.x));};
+    const follow=camera=>{
+      const by=shift(camera.position.x);
+      recentre(camera,-by);concourse(camera);recentre(camera,by);
+    };
     // Reuse table slots while out of range of the hall.
     const lamp=(l,i,x,y,z,r,a,b,c)=>{
-      l[i]=x;l[i+1]=y;l[i+2]=z;l[i+3]=r;l[i+4]=a;l[i+5]=b;l[i+6]=c;l[i+7]=0;
+      l[i]=x;l[i+1]=y;l[i+2]=z+shift(x);l[i+3]=r;l[i+4]=a;l[i+5]=b;l[i+6]=c;l[i+7]=0;
     };
     const light=(opts,l)=>{
       if(!valley || p.x<edge-7 || !opts.lightCount)return;
@@ -1481,9 +1494,9 @@
         about:!i?"Pull the emergency brake to test the interest bill.":i===12?"Wind the halving clock or open suitcase 6102.":stories[i]
       }));
       return [
-        {name:"platform-21",label:"Platform 21",x:edge+11.8,z:-5,about:"Board The Sovereign beside the ticket office."},
-        {name:"foundry",label:"Mining foundry",x:edge+32,z:9,about:"Follow the turquoise plates under the tracks to the mining bays."},
-        {name:"station-clock",label:"Waiting hall clock",x:edge+8,z:40,about:"Walk between the benches to the end of the hall."}
+        {name:"platform-21",label:"Platform 21",x:edge+11.8,z:-5+shift(edge+11.8),about:"Board The Sovereign beside the ticket office."},
+        {name:"foundry",label:"Mining foundry",x:edge+32,z:9+shift(edge+32),about:"Follow the turquoise plates under the tracks to the mining bays."},
+        {name:"station-clock",label:"Waiting hall clock",x:edge+8,z:40+shift(edge+8),about:"Walk between the benches to the end of the hall."}
       ].map(stop=>({...stop,group:"Station 21",marker:true}));
     };
     const marker=(v,project,x,z,text,lit)=>{
@@ -1524,13 +1537,13 @@
           marker(v,project,cab,i*pitch,word,i>0 && i<12 && t.seals&(1<<(i-1)));
         }
       }else{
-        marker(v,project,edge+11.8,-5,v.round?"21":"Platform 21",true);
-        marker(v,project,edge+32,9,v.round?"F":"Foundry",false);
-        if(!v.round && v.scale/k>3)marker(v,project,edge+8,40,"Clock",false);
+        marker(v,project,edge+11.8,-5+shift(edge+11.8),v.round?"21":"Platform 21",true);
+        marker(v,project,edge+32,9+shift(edge+32),v.round?"F":"Foundry",false);
+        if(!v.round && v.scale/k>3)marker(v,project,edge+8,40+shift(edge+8),"Clock",false);
       }
       g.restore();
     };
-    return {step,view,concourse,light,block,near,title,use,dispose,floorBase,floorGuide,floorPlaces,get floorName(){return floorName();},liveGeometry(set){for(const g of scenery)set.add(g);},get open(){return dialog.open;},get aboard(){return aboard;},get insideCoach(){return aboard && coach.root.visible;},
+    return {step,view,concourse:follow,light,block,near,title,use,dispose,floorBase,floorGuide,floorPlaces,get floorName(){return floorName();},liveGeometry(set){for(const g of scenery)set.add(g);},get open(){return dialog.open;},get aboard(){return aboard;},get insideCoach(){return aboard && coach.root.visible;},
       get watching(){return avatar.camp.seat?.kind==="rail" || bay>=0 || speaker!==null && speaker<0 || preview>=0 || tour>=0;},get dazed(){return tumble>=impact && tumble<recover;},get moving(){return transfer>=0 || tumble>=0;},get area(){return aboard?locations[car]:p.x<edge?"":p.x<edge+25?p.z<0?"Platform 21":"Station 21":"Mining foundry";},
       get stock(){return valley?.stock;},get interestCars(){return extra;},get profile(){return {slices,peak,total,exterior:!!valley?.root.visible,cabins:!!coach};},get ticket(){return t;}};
   };

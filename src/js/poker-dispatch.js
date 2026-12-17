@@ -1,7 +1,7 @@
 // Station 21. Pure exhibit arithmetic. No money, background mining or writes to the room.
 (() => {
   "use strict";
-  const BL=window.BL, {edge,cab,pitch,tailZ,aisle}=BL.pokerRailway;
+  const BL=window.BL, {edge,cab,pitch,tailZ,aisle,origin}=BL.pokerRailway;
   const subsidy=h=>Math.floor(5e9/2**Math.floor(h/210000));
   // Rebuild Bitcoin's first 80-byte header from the Genesis room fields.
   // One candidate per click. Display the digest in block explorer byte order.
@@ -51,8 +51,8 @@
         if(Math.abs(a.x-cab)<1.26 && Math.abs(a.z-pitch)<1.5)mask|=1;
         if(Math.abs(a.x-cab)<1.26 && Math.abs(a.z-8*pitch)<1.5)mask|=2;
       }else{
-        const j=Math.round((a.z-3.4)/6.3);
-        if(j>=0 && j<5 && Math.abs(a.z-3.4-j*6.3)<1.1 && Math.abs(a.x-edge-35.45)<1)mask|=1<<j;
+        const z=a.z-origin,j=Math.round((z-3.4)/6.3);
+        if(j>=0 && j<5 && Math.abs(z-3.4-j*6.3)<1.1 && Math.abs(a.x-edge-35.45)<1)mask|=1<<j;
       }
     }
     return mask;
@@ -69,6 +69,7 @@
       return seam>hi || Math.max(Math.abs(ax-cab),Math.abs(bx-cab))<=.78-r;
     }
     const a=ax-edge,b=bx-edge;
+    az-=origin;bz-=origin;
     if(b>36.2-r || bz>(b<16?42.46:41.86)-r || bz< -6.25+r)return false;
     // The long waiting bays are recessed outside the through lane.
     const wide=Math.min(az,bz)>19.62+r;

@@ -41721,7 +41721,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
   name:"Sovereign journey", why:"playthrough: board from the terrace, try the brake, ride to the foundry and earn a shift stamp",
   run:async b=>{
     const result=await b.evaluate(`(() => {
-      const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position,j=d.poker.journey,R=BL.pokerRailway;
+      const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position,j=d.poker.journey,R=BL.pokerRailway,O=R.origin;
       const act=()=>d.pilot.action(),advance=s=>__ooga.advance(s,.05);
       const press=name=>{
         const b=[...document.querySelectorAll("dialog.rail-ticket[open] button")].find(n=>(n.getAttribute("aria-label")||n.textContent)===name);
@@ -41729,7 +41729,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
         b.click();
       };
       // A saved visit can start at the arch before the first build slice.
-      p.x=R.edge;p.y=a.baseY;p.z=4;
+      p.x=R.edge;p.y=a.baseY;p.z=O+4;
       const cold=BL.pokerJourney.create(null,null,true,a,d.pilot,d.crew,d.hud,d.poker.audio,()=>[]);
       const waits=!cold.near() && !cold.use();
       cold.dispose();
@@ -41765,10 +41765,10 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       p.x=BL.pokerTerrace.inner+2;advance(.5);
       p.x=4;advance(.5);
       const backInside=j.profile.exterior && !j.profile.cabins && !d.poker.renderOpts.trimPassInstances && !d.poker.renderOpts.depthReach;
-      p.x=R.edge;p.z=4;advance(.25);act();press("Try Bitcoin mining");
+      p.x=R.edge;p.z=O+4;advance(.25);act();press("Try Bitcoin mining");
       const mining=j.watching && !!document.querySelector('dialog.rail-ticket[data-page="engine"][open]');
       press("Close");
-      p.x=R.edge+4.5;p.z=11;advance(.15);act();advance(.1);
+      p.x=R.edge+4.5;p.z=O+11;advance(.15);act();advance(.1);
       const rested=j.near()==="STAND" && R.seatedAt(p.x,p.z,false);
       act();advance(.1);
       const stood=rested && !a.camp.seat && Math.abs(p.x-R.edge-4.5)<.1;
@@ -41776,14 +41776,14 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       let lounge=stood;
       for(const side of [-1,1]){
         const x=R.edge+8+side*5.5;
-        p.x=x;p.z=34;advance(.15);act();advance(.1);
+        p.x=x;p.z=O+34;advance(.15);act();advance(.1);
         lounge=lounge && j.near()==="STAND" && R.seatedAt(p.x,p.z,false);
         act();advance(.1);
         lounge=lounge && !a.camp.seat && Math.abs(p.x-x)<.1;
       }
       // Look back through the arches, then return to the gaming floor.
       const {room,terrace,renderOpts}=d.poker;
-      p.x=R.edge+19;p.z=4;d.pilot.resetCamera();d.pilot.turnToward(R.edge,1.4,4);advance(.8);
+      p.x=R.edge+19;p.z=O+4;d.pilot.resetCamera();d.pilot.turnToward(R.edge,1.4,O+4);advance(.8);
       const railwayPasses=renderOpts.heavyOverdraw && renderOpts.tiledLighting && renderOpts.roomDepth &&
         renderOpts.trimPassInstances && renderOpts.depthReach>0;
       const distant=room.root.visible && !room.games.root.visible && !room.tables[0].root.visible &&
@@ -41791,7 +41791,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       p.x=R.edge-7;advance(.3);
       const detail=distant && room.root.visible && room.games.root.visible && room.tables[0].root.visible &&
         room.statues.mirror.visible && room.blackjack[0].root.visible;
-      p.x=R.edge+11.8;p.z=-4.8;advance(.25);act();
+      p.x=R.edge+11.8;p.z=O-4.8;advance(.25);act();
       const issue=document.querySelector('dialog.rail-ticket[data-page="edition"][open]');
       const rates=[25,50,100].every(amount=>{
         press("$"+amount);
@@ -41800,7 +41800,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
           issue.querySelector("output").textContent.includes("from $2 to $"+(2+amount/25)+".");
       });
       press("Close");
-      p.x=R.edge+10;p.y=a.baseY;p.z=-2;advance(.25);
+      p.x=R.edge+10;p.y=a.baseY;p.z=O-2;advance(.25);
       // Board facing away from the arch with a shoulder still turned
       // from passing a neighbour. Neither pose should survive the pivot.
       a.root.rotation.y=0;a.shoulder.yaw=a.parts.torso.poseYaw=1.3;
@@ -41825,8 +41825,8 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
           if(a.gait!==BL.crew.GAIT.walk || Math.abs(a.parts.torso.poseYaw)>.01 ||
             (p.x-x)*Math.sin(yaw)+(p.z-z)*Math.cos(yaw)<.995*step)aligned=false;
         }
-        if(z>=-6.37 && p.z< -6.37)gate=Math.abs(p.x-R.edge-dock.x)<.45 && p.y-a.baseY<.05;
-        const dx=p.x-R.edge-dock.endX,dz=p.z-dock.endZ;
+        if(z>=O-6.37 && p.z<O-6.37)gate=Math.abs(p.x-R.edge-dock.x)<.45 && p.y-a.baseY<.05;
+        const dx=p.x-R.edge-dock.endX,dz=p.z-O-dock.endZ;
         if(gate && Math.hypot(dx,dz)<.001 && Math.abs(p.y-a.baseY-4.1-dock.floor)<.001)stopped=true;
         if(stopped && dx>3 && Math.abs(dx*Math.sin(dock.angle)+dz*Math.cos(dock.angle))<.01)crossed=true;
       }
@@ -42030,7 +42030,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
   run:async b=>{
     const result=await b.evaluate(`(() => {
       const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position,edge=BL.pokerRailway.edge;
-      p.x=edge-5;p.y=a.baseY;p.z=4;d.pilot.resetCamera();d.pilot.turnToward(edge+9,1.4,4);
+      p.x=edge-5;p.y=a.baseY;p.z=0;d.pilot.resetCamera();d.pilot.turnToward(edge+9,1.4,0);
       __ooga.advance(1.3,.05);
       const previous=Object.getOwnPropertyDescriptor(navigator,"getGamepads");
       const pad={index:0,id:"Stadia Controller",mapping:"standard",connected:true,axes:[0,0,0,0],
@@ -43115,13 +43115,27 @@ scene("poker", { label: "terrace frame pacing", query: "fps=60&character=portlan
 scene("poker", { label: "terrace booths", steps: [{ name: "Sit at every terrace firepit", why: "playthrough: the terrace seats face circular firepits and return their visitor to clear floor", run: async b => {
   const booths=await b.evaluate(`(()=>{
     const D=BL.scenes.poker.debug,T=BL.pokerTerrace,terrace=D.poker.terrace,player=D.pilot.player,p=player.root.position;
-    return T.booths.map(({x,z,side,seats,pit},index)=>{
-      const seat=seats[3], approach=z+side*.68;
-      D.pilot.navigate({position:{x,y:0,z:approach},yaw:side>0?Math.PI:0,pitch:.15,dist:3});
+    const walk=(x,z,u,v)=>{
+      D.pilot.navigate({position:{x,y:0,z},yaw:Math.atan2(x-u,z-v),pitch:.15,dist:3});__ooga.advance(.16,.04);
+      let top=0,there=false;
+      window.dispatchEvent(new KeyboardEvent("keydown",{key:"w",code:"KeyW"}));
+      for(let i=0;i<90 && !there;i++){
+        __ooga.advance(1/60,1/60);top=Math.max(top,p.y-player.baseY);
+        there=(p.x-x)*(u-x)+(p.z-z)*(v-z)>=(u-x)**2+(v-z)**2;
+      }
+      window.dispatchEvent(new KeyboardEvent("keyup",{key:"w",code:"KeyW"}));__ooga.advance(.24,.04);
+      return there && top>T.COUCH.top+.2 && Math.abs(p.y-player.baseY)<.02;
+    };
+    return T.booths.map(({x,z,yaw,seats,pit},index)=>{
+      const seat=seats[(seats.length-1)/2], dx=Math.sin(yaw),dz=Math.cos(yaw), atX=seat.x+.8*dx,atZ=seat.z+.8*dz;
+      // Over the back from the deck and out again; anyone but the player goes round.
+      const ax=x-4.3*Math.sin(yaw+.25),az=z-4.3*Math.cos(yaw+.25),bx=x-1.7*Math.sin(yaw+.25),bz=z-1.7*Math.cos(yaw+.25);
+      const over=walk(ax,az,bx,bz) && walk(bx,bz,ax,az) && !T.clear(ax,az,bx,bz,player.bodyRadius);
+      D.pilot.navigate({position:{x:atX,y:0,z:atZ},yaw:yaw+Math.PI,pitch:.15,dist:3});
       __ooga.advance(.16,.04);
       D.pilot.action();__ooga.advance(.24,.04);
       const sat=player.camp.seat?.kind==="booth" && Math.hypot(p.x-seat.x,p.z-seat.z)<.02 &&
-        player.parts.legL.rotation.x < -1.4 && Math.cos(player.root.rotation.y)*side<-.99;
+        player.parts.legL.rotation.x < -1 && Math.cos(player.root.rotation.y-yaw)>.99;
       if(index%2===0)D.pilot.action();
       else {
         window.dispatchEvent(new KeyboardEvent("keydown",{key:"a",code:"KeyA"}));
@@ -43138,12 +43152,12 @@ scene("poker", { label: "terrace booths", steps: [{ name: "Sit at every terrace 
         };
         return clearAt(pit.r+player.bodyRadius+.04) && !clearAt(pit.r+player.bodyRadius-.04);
       }).every(Boolean);
-      return {sat,stood:!player.camp.seat && Math.hypot(p.x-x,p.z-approach)<(index%2===0?.05:1.4) && player.hop===0,
-        front:basin.position.x===x && basin.position.z===pit.z && (z-pit.z)*side>1 && basin.children.length===3 && rim};
+      return {sat,over,stood:!player.camp.seat && Math.hypot(p.x-atX,p.z-atZ)<(index%2===0?.05:1.4) && player.hop===0,
+        front:basin.position.x===pit.x && basin.position.z===pit.z && Math.cos(Math.atan2(pit.x-seat.x,pit.z-seat.z)-seat.ry)>.999 && basin.children.length===3 && rim};
     });
   })()`);
-  record("poker booths: sit facing the fire in all six enlarged booths and stand with Action or movement",
-    booths.length===6 && booths.every(b=>b.sat && b.stood && b.front),JSON.stringify(booths));
+  record("poker booths: sit facing the fire in all four lounges, stand with Action or movement and walk over every couch both ways",
+    booths.length===4 && booths.every(b=>b.sat && b.stood && b.front && b.over),JSON.stringify(booths));
   const couches = await b.evaluate(`(() => {
     const D = BL.scenes.poker.debug, player = D.pilot.player, p = player.root.position;
     return D.poker.room.wallSeats.map(seat => {
@@ -49751,7 +49765,7 @@ const pokerEveningChecks = (BL) => {
   {
     const source = readFileSync(join(root, "src/js/poker-basement.js"), "utf8");
     const from = source.indexOf("  const fleck="), to = source.indexOf("  const buildSteps=", from);
-    const env = { BL, M: BL.models, S: BL.scene, tau: 2 * Math.PI, west: -35.8, east: 23.8, rear: -34, front: 46, cx: -6 };
+    const env = { BL, M: BL.models, S: BL.scene, tau: 2 * Math.PI, west: -35.8, east: 23.8, rear: -34, front: 46, cx: -6, lower: BL.pokerGalleryLifts.lower };
     const airCurrent = runInNewContext(source.slice(from, to) + "\nairCurrent", env);
     const gallery = BL.scene.createNode(), lights = new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8);
     const heat = airCurrent(gallery, false, true), cold = airCurrent(gallery, true, true), floor = -14.4;
@@ -50419,7 +50433,8 @@ const pokerChecks = (BL) => {
     const step=2*h/512;
     let area=4*BL.pokerGlazing.OPEN;
     for(let sample=0;sample<512;sample++)area+=step*(T.outer(-h+(sample+.5)*step)-25);
-    const route=T.clear(22,0,45,0,r) && T.clear(36,0,36,20,r) && T.clear(36,20,36,-20,r);
+    // Straight on from the middle of the door to the way out to Station 21, and off between the lounges to either end.
+    const route=T.clear(22,0,T.outer(0)-r-.01,0,r) && [-1,1].every(s=>T.clear(37.5,0,37.5,s*16,r));
     const enclosed=!T.clear(36,20,36,h+1,r) && !T.clear(36,15,23,15,r) && !T.clear(36,0,T.outer(0)+1,0,r);
     record("poker terrace: tenfold walk polygon, open promenade and both wings, contained at the outer rail and glass",Math.abs(area-1138)<.01 && route && enclosed && T.station.x>45,JSON.stringify({area,route,enclosed}));
   }
