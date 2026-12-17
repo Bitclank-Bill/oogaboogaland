@@ -418,11 +418,11 @@
         const box = el.stage.getBoundingClientRect(), stageWidth = el.stage.offsetWidth;
         stage.left = box.left; stage.top = box.top; stage.k = stageWidth ? box.width / stageWidth : 1;
         // The edges keep the same gap as the rail does (style.css `--ui-gap`).
-        // On a wider screen the equipment stands as tall as the rail's buttons; a phone's, a little shorter, as it was.
+        // The equipment stands as tall as the rail's buttons, on every screen.
         const railNode = $("rail"), phone = window.innerWidth <= 720;
         let rail = inStage(railNode), count = 0, buttonHeight = 0, firstTwo = 0;
         for (const button of el.equipmentRow.children) if (!button.hidden && getComputedStyle(button).display !== "none") { count++; buttonHeight = Math.max(buttonHeight, button.offsetHeight); if (count <= 2) firstTwo += button.offsetWidth; }
-        const scale = phone || !buttonHeight ? 0.8 : Math.min(0.9, (rail.bottom - rail.top) / buttonHeight);
+        const scale = !buttonHeight ? 0.8 : Math.min(0.9, (rail.bottom - rail.top) / buttonHeight);
         // The rail's buttons and the equipment's stand equally far apart on screen, by whole pixels, since a part of one is
         // drawn wider between some buttons than others. Measured again after, so everything placed from the rail's edge sees it.
         const apart = phone ? 6 : 8;
@@ -803,7 +803,7 @@
           el.modeHealth.setAttribute("aria-valuenow", String(Math.ceil(health)));
         }
       }
-      if (stateChanged) { modeCombat = combat; modeView = view; modeCombatEnabled = combatEnabled; }
+      if (stateChanged) { modeCombat = combat; modeView = view; modeCombatEnabled = combatEnabled; syncAttack(); }
       if (identityChanged || stateChanged) {
         el.mode.dataset.shooter = String(selected && combat && combatEnabled);
         el.mode.dataset.combat = String(selected && combat);
@@ -848,9 +848,9 @@
       if (el.weapon.hasPointerCapture(pointer)) el.weapon.releasePointerCapture(pointer);
       if (actionHandler) actionHandler(cancel ? "weapon-secondary-cancel" : "weapon-secondary-up");
     };
-    // The attack button's press (`#attack-hud`, under the right stick on a phone on its side), held as the weapon
+    // The attack button's press (`#attack-hud`, under the jump button on a touch screen), held as the weapon
     // button it stands for is: the AK in hand fires while it is held, the club charges its swing (pilot.js
-    // `weapon-attack-down`). Shown while either weapon button is, and named for what it does.
+    // `weapon-attack-down`). Shown in combat while either weapon button is, and named for what it does.
     let attackPointer = -1, attackLabel = "";
     const finishAttack = (cancel) => {
       if (attackPointer < 0) return;
@@ -860,7 +860,7 @@
       if (actionHandler) actionHandler(cancel ? "weapon-attack-cancel" : "weapon-attack-up");
     };
     const syncAttack = () => {
-      const shown = !el.primary.hidden || !el.weapon.hidden;
+      const shown = modeCombat && (!el.primary.hidden || !el.weapon.hidden);
       if (el.attack.hidden === shown) el.attack.hidden = !shown;
       if (!shown) finishAttack(true);
       const label = weaponEquipped || el.primary.hidden ? "Shoot!" : "Hit!";

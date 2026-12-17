@@ -6,14 +6,16 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
 
 ## What goes where
 
-- **Top left**: the equipment row (on a touch screen the carry/combat target, then the jetpack and the weapons; the club
+- **Top left**: the equipment row (the driven Ooga's face first, a square with the face in its middle, which
+  opens its Character Profile (signed out: the visitor's own read-only, or a first visit's welcome with the default
+  Ooga; `profile-island.js`); on a touch screen the carry/combat target; then the jetpack and the weapons; the club
   a square as tall as the row), on every screen. It
   sits beside the rail when it fits and under it when it doesn't (all of it where not even its first two buttons fit). Where the place has its own strip of buttons (its
   views, a game's buttons), the strip follows it on the same row, or goes under it. The title, the zone line, the clock
   and the block height are gone from the screen; the menu says where the visitor is and when. No shade runs behind
   the buttons: the view goes up to the screen's top edge. The buttons stand one small gap (6px, style.css `--ui-gap`)
-  in from the screen's top and sides, and the messages line up with them. On a screen wider than a phone they are as
-  tall as the rail's buttons (hud.js `fitNext`); on a phone a little shorter. The face (in the rail, below) and the
+  in from the screen's top and sides, and the messages line up with them. They are as tall as the
+  rail's buttons on every screen (hud.js `fitNext`). The face and the
   touch screen's target, which switches between carry and combat, show only where the player can switch: not in a game with no Ooga to walk (Drop, Orbit, Mine, the hall's
   machines and cabinets), while a game keeps the Ooga in combat (the ghost hunt), or at a card table; Cloud Hopper keeps
   it. In either layout.
@@ -21,12 +23,11 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
   at the foot. At most six lines show, four on a phone, and the oldest leave first. On a phone, a hint or notice in the
   same corner stands above them.
 - **Top right**, the rail, left to right:
-  - Sign in, a gold button as tall as the others, shown only while signed out where the page has a backend
+  - Sign in, a gold button as tall as the others, shown only while signed out where the page has a backend;
+    on a phone (720px or narrower) its icon alone
   - a live player's microphone: grey before voice, where a press joins it, then green while open, filling with their
     voice, and red and crossed while muted, where a press mutes or unmutes it. A desktop without touch also has the mic
     note in the middle of the top: Join voice, a button too (not over an arcade game), then whether the mic is muted
-  - the driven Ooga's face, a square with the face in its middle, which opens its Character Profile (signed out: the
-    visitor's own read-only, or a first visit's welcome with the default Ooga; `profile-island.js`)
   - the bell, with every notification (`docs/review-notices.md`); signed out it shows too, and its list says what signing
     in brings, with Sign in where the page can
   - the menu, which holds Map, so the rail has no Map of its own and no place shows the classic Map tile
@@ -79,11 +80,13 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
   leaves the rail its corner.
 - **DSB Land's arrival card** stands in the middle under the rail's row, as wide as its lines, and the menu opens over
   it.
-- **The bottom** keeps only what is pressed: the Space action, and on a phone the sticks. On a phone on its side the
-  Space action (JUMP and the rest) stands over the right stick and Shoot! or Hit! under it, the weapon in hand held to
-  fire or charge (the club taken out when nothing is in hand; Cloud Hopper's hook first while it holds one), shown only
-  where the weapon buttons are; both rise with the sticks over an open drawer. Upright, and in the classic layout, the
-  Space action stays in the middle and there is no Shoot! button.
+- **The bottom** keeps only what is pressed: the Space action, and on a touch screen the move stick. A drag
+  looks, so where an Ooga is driven there is no look stick: the Space action (JUMP and the rest) stands centred in its
+  place under the right thumb. In combat Shoot! or Hit! stands under it, the pair centred on the same middle (dark
+  glass, jump edged in amber and an attack in red, filled while pressed), the weapon in hand held to fire or charge (the
+  club taken out when nothing is in hand; Cloud Hopper's hook first while it holds one), shown only where the weapon
+  buttons are; both rise with the stick over an open drawer. The classic layout has no Shoot! button. Ooga Orbit and
+  Ooga Drop keep the right stick, which flies them.
 
 ## The look
 
