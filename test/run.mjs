@@ -3493,7 +3493,7 @@ const { contributorActivityProbe } = (() => {
         && !hasRecentActivity(first, "oogaboogax/entropylab", firstAt + HOUR);
       const snapshot = (repo, login, age) => ({ meta: { repo, schema_version: 1, generated_at: new Date(at).toISOString() },
         contributors: [{ login, last_seen_at: new Date(at - age).toISOString() }] });
-      const alias = roster.find((entry) => entry.name === "bc1gui");
+      const alias = roster.find((entry) => entry.name === OTTO);
       const snapshotUpdates = applySnapshot([
         snapshot("OogaBoogaX/entropyLab", "ottoz0r", HOUR / 2),
         snapshot("OogaBoogaX/another-project", second.name, HOUR / 4)
@@ -3878,13 +3878,12 @@ const { soloDebugParsingProbe, soloDebugSnapshot, soloDebugLifecycleProbe, soloD
       { query: "?debug=1&solo=other&character=MrHodlX", solo: false, names: canonical },
       { query: "?debug=1&solo=1&character=%20mRhOdLx%20", solo: true, names: ["MrHodlX"] },
       { query: "?debug=1&solo&character=MrHodlX", solo: true, names: ["MrHodlX"] },
-      { query: "?debug=1&solo=1&character=BC1GUI", solo: true, names: ["bc1gui"] },
+      { query: `?debug=1&solo=1&character=${OTTO.toUpperCase()}`, solo: true, names: [OTTO] },
       { query: "?debug=1&solo=1", solo: true, names: [] },
       { query: "?debug=1&solo&character=", solo: true, names: [] },
       { query: "?debug=1&solo=1&character=%20%20", solo: true, names: [] },
       { query: "?debug=1&solo=1&character=unknown-ooga", solo: true, names: [] },
-      { query: "?debug=1&solo=1&character=MrHodl", solo: true, names: [] },
-      { query: "?debug=1&solo=1&character=ottoz0r", solo: true, names: [] }
+      { query: "?debug=1&solo=1&character=MrHodl", solo: true, names: [] }
     ];
     const rows = cases.map((fixture) => {
       const C = load(fixture.query), active = C.activeRoster, before = active.map((entry) => entry.name);
@@ -4025,12 +4024,15 @@ const CHARACTER_FILES = [...readdirSync(join(root, "src", "characters")).filter(
     .filter((f) => f.endsWith(".json") && f !== "sources.json" && !existsSync(join(root, "src", "characters", f.replace(/\.json$/, ".js")))) : [])];
 const identityContext = { window: {} };
 runInNewContext(readFileSync(join(root, "src", "js", "contributor-identities.js"), "utf8"), identityContext);
-// An invited guest is known by the file's GitHub login, which can differ from its handle (joecarlasare is jcarlasare2186).
+// An invited guest is known by the file's GitHub login, where the file gives one beside its handle.
 const ownerLogin = (f) => {
   if (f.endsWith(".json")) { const c = JSON.parse(readFileSync(join(root, "src", "characters-baked", f), "utf8")).character; return c.github || c.handle; }
   return readFileSync(join(root, "src", "characters", f), "utf8").match(/\bgithub:\s*"([^"]+)"/)?.[1] || f.slice(0, -3);
 };
 const CAST = CHARACTER_FILES.filter((f) => !identityContext.window.BL.contributorIdentities.invited(ownerLogin(f))).length;
+// An owner's Ooga by the name its file carries: the owner's login, or its former name until the rename of the file has merged.
+const oogaOf = (login) => CHARACTER_FILES.includes(`${login}.js`) ? login : identityContext.window.BL.contributorIdentities.formerOf(login) || login;
+const NICK = oogaOf("nickdagreek1"), BILL = oogaOf("Bitclank-Bill"), OTTO = oogaOf("ottoz0r");
 // HTTP media acceptance needs a real same-origin server, never a relaxed file security flag.
 const testOrigin = process.env.TEST_ORIGIN ? new URL(process.env.TEST_ORIGIN) : null;
 if (testOrigin && (testOrigin.protocol !== "http:" || !["127.0.0.1", "localhost", "[::1]"].includes(testOrigin.hostname) || testOrigin.username || testOrigin.password || testOrigin.pathname !== "/" || testOrigin.search || testOrigin.hash)) throw new Error("TEST_ORIGIN must be a loopback HTTP origin");
@@ -4782,7 +4784,8 @@ const contributorActivityChecks = async () => {
   // baked lastCommit and sleeps in the HQ forever (the DrNeski/itsneski bug).
   // Characters younger than the committed bake are exempt: their login cannot
   // be in it yet, and CI regenerates the bake after each merge. So are invited
-  // guests (contributor-identities.js): no contributor, and never an NPC that sleeps.
+  // guests (contributor-identities.js): no contributor, and never an NPC that sleeps. Somebody credited by hand may
+  // have nothing public for Oogatron to see.
   const bakedLogins = new Set([
     ...live.jumbotronData.contributors.map((c) => c.login),
     ...Object.values(live.jumbotronData.leaderboards).flat().map((c) => c.login),
@@ -4790,7 +4793,8 @@ const contributorActivityChecks = async () => {
     ...live.jumbotronData.recent.map((c) => c.login)
   ].map((login) => login.toLowerCase()));
   const unjoined = live.characters.all()
-    .filter((c) => c.joined * 1e3 <= generatedAt && !bakedLogins.has((c.github || c.handle).toLowerCase()) && !live.contributorIdentities.invited(c.github || c.handle))
+    .filter((c) => c.joined * 1e3 <= generatedAt && !bakedLogins.has((c.github || c.handle).toLowerCase()) && !live.contributorIdentities.invited(c.github || c.handle)
+      && !live.contributorIdentities.CREDITED.has((c.github || c.handle).toLowerCase()))
     .map((c) => ({ handle: c.handle, joinKey: (c.github || c.handle).toLowerCase() }));
   record("characters: every join key (github || handle) matches a login in the baked Oogatron snapshot, so no Ooga sleeps forever on a mismatch", unjoined.length === 0,
     unjoined.length ? `fix the handle, add github: "<login>" to the character file, or regenerate src/js/jumbotron-data.js: ${JSON.stringify(unjoined)}` : "");
@@ -9415,7 +9419,7 @@ const debugActivityStatusChecks = async () => {
     for (const source of sources) runInNewContext(source, context);
     return context.window.BL.contributors;
   };
-  const example = "ooga=w-s-bitcoin:clank:lab,obl,lf&ooga=portlandhodl:clank:lab,obl&ooga=DrNeski:clank:lab,lf&ooga=bc1gui:clank:lab&ooga=2140data:clank:obl&ooga=SaniExp:chill&ooga=MrHodlX:chill&ooga=Holo-Elfstone:chill&ooga=Tmmmemcee:chill&ooga=YellowBrokeIt:chill";
+  const example = `ooga=w-s-bitcoin:clank:lab,obl,lf&ooga=portlandhodl:clank:lab,obl&ooga=DrNeski:clank:lab,lf&ooga=${OTTO}:clank:lab&ooga=2140data:clank:obl&ooga=SaniExp:chill&ooga=MrHodlX:chill&ooga=Holo-Elfstone:chill&ooga=Tmmmemcee:chill&ooga=YellowBrokeIt:chill`;
   const C = load(`?debug=1&status=sleepin&${example}`), lab = "oogaboogax/entropylab", obl = "oogaboogax/oogaboogaland", lf = "oogaboogax/lightningfoundry";
   C.seedDebugActivity(at);
   const modes = C.roster.map(entry => C.stateFor(entry, at));
@@ -9432,15 +9436,15 @@ const debugActivityStatusChecks = async () => {
   }
   const eligible = C.roster.every(entry => {
     const name = entry.name.toLowerCase();
-    return C.hasRecentActivity(entry, lab, at) === ["w-s-bitcoin", "portlandhodl", "drneski", "bc1gui"].includes(name)
+    return C.hasRecentActivity(entry, lab, at) === ["w-s-bitcoin", "portlandhodl", "drneski", OTTO].includes(name)
       && C.hasRecentActivity(entry, obl, at) === ["w-s-bitcoin", "portlandhodl", "2140data"].includes(name)
       && C.hasRecentActivity(entry, lf, at) === ["w-s-bitcoin", "drneski"].includes(name)
       && !C.hasRecentActivity(entry, "oogaboogax/unknown", at);
   });
-  const empty = load("?debug=1&ooga="), invalid = load("?debug=1&ooga=w-s-bitcoin:unknown:lab&ooga=bc1gui:clank:missing&ooga=DrNeski:clank&ooga=Holo-Elfstone&ooga=missing:chill");
+  const empty = load("?debug=1&ooga="), invalid = load(`?debug=1&ooga=w-s-bitcoin:unknown:lab&ooga=${OTTO}:clank:missing&ooga=DrNeski:clank&ooga=Holo-Elfstone&ooga=missing:chill`);
   const defaults = [empty, invalid].every(c => c.roster.every(entry => c.stateFor(entry, at) === "sleeping" && !c.hasRecentActivity(entry, lab, at)));
   const ignored = load(`?${example}`), alias = load("?debug=1&ooga=OTTOZ0R:clank:c11,oogaboogax/oogaboogaland,c2&ooga=DrNeski:clank:entropylab,c1,drneski/lightning-foundry&ooga=SaniExp:chill&ooga=SaniExp:sleep");
-  const aliases = alias.roster.filter(entry => ["bc1gui", "DrNeski"].includes(entry.name)).every(entry => alias.stateFor(entry, at) === "working" && [lab, obl, lf].every(repo => alias.hasRecentActivity(entry, repo, at)))
+  const aliases = alias.roster.filter(entry => [OTTO, "DrNeski"].includes(entry.name)).every(entry => alias.stateFor(entry, at) === "working" && [lab, obl, lf].every(repo => alias.hasRecentActivity(entry, repo, at)))
     && alias.stateFor(alias.roster.find(entry => entry.name === "SaniExp"), at) === "sleeping";
   record("debug activity status URL: valid global and per-owner modes remain pinned across refreshes and elapsed time, with unlisted owners sleeping", pinned && defaults && aliases && !ignored.debugRoster && counts.working === 5 && counts.chilling === 5 && counts.sleeping === C.roster.length - 10 && rows.every(row => row.parsed === row.expected && (row.expected ? [...row.before, ...row.after, ...row.later].every(state => state === row.expected) : new Set(row.before).size === 3 && row.after.every(state => state === "working") && row.later.every((state, i) => state === (row.maintainers[i] ? "working" : "sleeping")))), JSON.stringify({ rows, counts, pinned, defaults, aliases }));
   record("debug activity status URL: source timestamps still refresh, global clankin stays eligible for EntropyLab, and explicit workers visit only their listed repos", eligible && counts.multi === 3 && rows.every(row => row.sourceUpdated && row.workEligible === (row.expected === "working")), JSON.stringify({ rows, counts, eligible }));
@@ -9452,7 +9456,7 @@ const soloDebugChecks = async () => {
     for (const source of sources) runInNewContext(source, context);
     return context.window.BL.contributors;
   });
-  record("solo debug URL: flags require debug and exact known handles with case and whitespace normalization", r.flags && r.rows.length === 14, JSON.stringify(r.rows));
+  record("solo debug URL: flags require debug and exact known handles with case and whitespace normalization", r.flags && r.rows.length === 13, JSON.stringify(r.rows));
   record("solo debug URL: filtered activity references retain the complete canonical roster across refreshes", r.preserved && r.canonical.length === CAST, JSON.stringify(r));
 };
 const labLanes = async (b) => {
@@ -9669,7 +9673,7 @@ const DRIVEN_OF = "const drivenOf = (B, c) => { const p = B.pilot.player; return
 const factoryActivityRouting = { name: "factory contribution routing", why: "regression: normal repo activity must assign both the Ooga and its clanker to Factory without falling back to OBL", run: async (b) => {
   const r = await b.evaluate(`(() => {
     const B = __ooga, C = BL.contributors, sites = B.crew.workSites, index = sites.findIndex(site => site.mouth.id === "c2"), site = sites[index];
-    const cave = ["bc1gui", "DrNeski"].map(name => B.cavemen.get(name))
+    const cave = ["ottoz0r", "DrNeski"].map(name => B.cavemen.get(name))
       .find(c => c && !c.traits.maintainer && !c.contributor.maintainer && !c.camp.burning && !c.camp.rolling && !c.health.stunned);
     const entry = cave.contributor, saved = { activity: [...entry.activity], lastCommitAt: entry.lastCommitAt, lastContributionAt: entry.lastContributionAt,
       override: cave.override, controlOverride: cave.controlOverride }, rows = [];
@@ -22226,13 +22230,13 @@ const petOptInWire = () => {
     Object.defineProperty(BL, "characters", { configurable: true, writable: true, value: api });
     const add = api.add;
     api.add = (character) => {
-      if (character.handle === "Bitcoin-Bill") { window.__billFileOptsIn = character.look.petRidesHat === true; character.look.petRidesHat = true; }
+      if (["Bitclank-Bill", "Bitcoin-Bill"].includes(character.handle)) { window.__billFileOptsIn = character.look.petRidesHat === true; character.look.petRidesHat = true; }
       return add(character);
     };
   } });
 };
 const hubPetOptIn = { name: "hub pet opt-in", why: "regression: #523's checks set the flag themselves while Bill's own file lost it, so live Bill's dog never rode anything", run: async (b) => {
-  record("hub pets: Bitcoin-Bill's own character file opts his dog in to riding", await b.evaluate("window.__billFileOptsIn === true"));
+  record("hub pets: Bitclank-Bill's own character file opts his dog in to riding", await b.evaluate("window.__billFileOptsIn === true"));
 } };
 // A character published anew from its owner's repository with a part its old build lacks (a pet) reaches every body
 // of it already shown, in place: the visitor's driven Ooga, its NPC copy and another player's copy, with no reload.
@@ -22334,7 +22338,7 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       const gap = () => cave.root.position.z - pet.back - pet.z;
       return { cave, pet, step, gap, pets };
     };
-    const runner = make("timechainb"), small = make("reardencode"), legless = make("Bitcoin-Bill");
+    const runner = make("timechainb"), small = make("reardencode"), legless = make("Bitclank-Bill");
     let foreSwing = 0, speed = 0, maxGap = 0;
     for (let i = 0; i < 240; i++) {
       const oldZ = runner.pet.z; runner.step(sprint);
@@ -22469,7 +22473,7 @@ const hubPetRides = { name: "hub pet rides", why: "regression: a dog leaving a b
     const follows=(a)=>a.pet.mode===0&&a.pet.node.quaternion===null&&heel(a)<0.3&&!H.near(a.pet.x,a.pet.z,0.3)&&Math.abs(a.pet.feet-B.headquarters.solids.supportAt(a.pet.x,a.pet.z,a.pet.feet,a.pet.feet,a))<0.01;
     const lie=(a)=>{const entered=H.enter(a,s,seat=>B.crew.sitPlayer(seat));B.advance(2,1/60);return entered;};`;
   const ready = await b.evaluate(`(() => { const B=__ooga,H=BL.scenes.hub.debug.hammock,s=H.seats[0];
-    const selected=B.pilot.possess(B.cavemen.get("Bitcoin-Bill"));
+    const selected=B.pilot.possess(B.cavemen.get("${BILL}"));
     B.pilot.navigate({position:{x:s.walkAt.x,y:s.floor,z:s.walkAt.z},yaw:s.ry,pitch:.5,dist:6});B.advance(1,1/60);
     return {selected,jet:!!B.crew.player.jet}; })()`);
   // The jetpack through its real key: on the hat while worn, down beside him when it comes off.
@@ -22495,10 +22499,10 @@ const hubPetRides = { name: "hub pet rides", why: "regression: a dog leaving a b
     return {hatAgain,entered,error,resting,backToHat,jetOff,bare,landed,clearOfBed,followed,tipLanded,feet:pet.feet,mode:pet.mode}; })()`);
   // Another page's Bill, through the real pool, bed and ground: and the yap's target, the nearest live body and never an NPC.
   const remote = await b.evaluate(`(() => { ${setup}
-    const rest=[0,2,255,0,0,0],npc=B.cavemen.get("Bitcoin-Bill");
+    const rest=[0,2,255,0,0,0],npc=B.cavemen.get("${BILL}");
     const selected=B.pilot.possess(B.cavemen.get("portlandhodl"));
     B.pilot.navigate({position:{x:s.walkAt.x+6,y:s.floor,z:s.walkAt.z+6},yaw:s.ry,pitch:.5,dist:6});
-    const rec={id:9901,login:"Bitclank-Bill",display:"Bill",body:"Bitcoin-Bill",zone:"outside",x:s.restX,y:s.restY,z:s.restZ,yaw:s.ry,jet:0,weapon:0,rest};
+    const rec={id:9901,login:"Bitclank-Bill",display:"Bill",body:"${BILL}",zone:"outside",x:s.restX,y:s.restY,z:s.restZ,yaw:s.ry,jet:0,weapon:0,rest};
     BL.net.remotes.set(rec.id,rec);B.advance(2,1/60);
     const R=BL.remotePlayers.body(rec.id),rdog=R.pet.node,reactions=D.petReactions,resting=onStomach(R),hidden=rdog.sightHidden===true;
     Object.assign(npc.root.position,{x:s.restX+1,y:s.floor+npc.baseY,z:s.restZ+1});npc.root.visible=true;B.advance(1/60,1/60);const npcIgnored=reactions.target===null;
@@ -26123,8 +26127,8 @@ const hubNameplates = { name: "live nameplates", why: "rule: names over live pla
     if (B.crew.player !== a) B.pilot.possess(a);
     const p = a.root.position, r = Math.hypot(p.x, p.z) || 1, ox = p.x / r, oz = p.z / r;
     const x = p.x - oz * 6 + ox * 1.5, z = p.z + ox * 6 + oz * 1.5, yaw = Math.atan2(p.x - x, p.z - z);
-    net.remotes.set(515515, { id: 515515, login: "plate-peer", display: "Plate peer", body: "${kind}" === "gorilla" ? "gorilla:NickDaGreek" : "NickDaGreek",
-      bodyKind: "${kind}", bodyName: "NickDaGreek", zone: net.state.body ? net.state.zone : "outside", x, y: B.island.surfaceAt(x, z), z, yaw: yaw + Math.PI, hp: 60 });
+    net.remotes.set(515515, { id: 515515, login: "plate-peer", display: "Plate peer", body: "${kind}" === "gorilla" ? "gorilla:nickdagreek1" : "nickdagreek1",
+      bodyKind: "${kind}", bodyName: "nickdagreek1", zone: net.state.body ? net.state.zone : "outside", x, y: B.island.surfaceAt(x, z), z, yaw: yaw + Math.PI, hp: 60 });
     B.pilot.navigate({ position: { x: p.x, y: p.y - a.baseY, z: p.z }, yaw: yaw + ${turn}, pitch: 0.3, dist: 6 });
     B.advance(0.6, 1 / 60);
   })()`);
@@ -26250,7 +26254,7 @@ const hubNameplates = { name: "live nameplates", why: "rule: names over live pla
 // same. The spot has nothing else to stand on near it: a tree's crown is a landing surface, and a rider lifted within
 // a step of one steps onto it.
 const hubPlayerStacking = { name: "players stand on players", why: "regression: landing on another player from above sank into their body, and a driven gorilla passed straight through them; their head holds the lander, Ooga or gorilla, carries it as they walk or fly and lets go when they leave, and a jump or fall into them is held off", run: async (b) => {
-  const SHORT = "NickDaGreek", TALL = "rules-without-rulers";
+  const SHORT = "nickdagreek1", TALL = "rules-without-rulers";
   const drops = await b.evaluate(`(() => {
     const B = __ooga, npc = B.cavemen.get("portlandhodl"), net = BL.net;
     ${DRIVEN_OF}
@@ -32448,7 +32452,7 @@ const hubDistantEffects = { name: "hub distant effects", why: "rule: distant por
   const animation = await b.evaluate(`(() => {
     const B = __ooga, P = B.pilot, H = BL.scenes.hub.debug, a = B.cavemen.get("portlandhodl"), e = B.clankers.list.find(entry => entry.owner === a);
     ${DRIVEN_OF}
-    const net = BL.net, st = net.state, saved = { room: st.room, hostId: st.hostId, selfId: st.selfId, followers: st.followers };
+    const net = BL.net, st = net.state, saved = { room: st.room, hostId: st.hostId, selfId: st.selfId, followers: st.followers, crewFollowers: st.crewFollowers };
     const send = net.sendNpc, override = a.override, out = {}; let sent = 0, current = true;
     const view = (p) => { P.navigate({ position: { x: p.x, y: p.y + 3, z: p.z + 4 }, target: p, yaw: 0, pitch: 0.2, dist: 5 }); B.advance(0.2, 1 / 60); };
     const far = () => view({ x: 500, y: 300, z: 500 });
@@ -32484,7 +32488,7 @@ const hubDistantEffects = { name: "hub distant effects", why: "rule: distant por
         }
         return true;
       };
-      Object.assign(st, { room: "live", hostId: 71, selfId: 71, followers: 1 }); far(); out.host = sample();
+      Object.assign(st, { room: "live", hostId: 71, selfId: 71, followers: 1, crewFollowers: 1 }); far(); out.host = sample();
       out.network = sent >= 3 && current && B.npcSync.role === "host";
       Object.assign(st, saved); B.advance(1 / 60, 1 / 60);
       // The controlled actor is the driven body (a separate one in the hub), whose own poses must stay full rate far off.
@@ -33786,7 +33790,7 @@ scene("hub", { label: "black loading", query: "hubcache=keep", steps: [{ name: "
     rows.length === 4 && rows.every(row => row.frames > 100 && row.arcs === 0 && row.black === row.frames
       && row.fade === (row.label.startsWith("instant") ? 0 : 1)), JSON.stringify(rows));
 } }] });
-scene("hub", { query: "ooga=portlandhodl:clank:lab,obl,lf&ooga=w-s-bitcoin:clank:lab,obl,lf&ooga=bc1gui:clank:lab,obl,lf&ooga=DrNeski:clank:lab,obl,lf&ooga=2140data:clank:lab,obl,lf&islandworld=0", steps: [{ name: "work movement cave trips", why: "regression: cave traffic aimed through obstacles, started backwards detours and got trapped behind players by short lane hints", run: workCaveTrips }] });
+scene("hub", { query: "ooga=portlandhodl:clank:lab,obl,lf&ooga=w-s-bitcoin:clank:lab,obl,lf&ooga=ottoz0r:clank:lab,obl,lf&ooga=DrNeski:clank:lab,obl,lf&ooga=2140data:clank:lab,obl,lf&islandworld=0", steps: [{ name: "work movement cave trips", why: "regression: cave traffic aimed through obstacles, started backwards detours and got trapped behind players by short lane hints", run: workCaveTrips }] });
 scene("hub", { label: "hammock", query: "solo=1&character=portlandhodl&pos=0", steps: [hubHammockEntry, hubHammockGetUp, hubHammockRopes, hubHammockEnds, hubHammock, hubHammockCamera, hubHammockRemoval] });
 scene("hub", { label: "pet rides", opts: !ONLY || onlyMatches(hubPetRides.name) ? { initScript: `(${petOptInWire.toString()})()` } : {}, query: "character=Bitcoin-Bill&jetpack=1&pos=0", steps: [hubPetOptIn, hubPetRides, hubLiveRebuild, hubLargePetRun] });
 scene("hub", { label: "hammock exit", query: "solo=1&character=portlandhodl&pos=0&hubcache=release", steps: [hubHammockExit, trip("hub")] });
@@ -35202,9 +35206,9 @@ const roomGo = (room) => `(() => { const B = window.__ooga; B.go("timechain", "$
 const timechainRoom = { name: "timechain room", why: "playthrough: a signed-out arrival gets a solo copy of its room with first-person, shoulder and orbit views, without weapons or a jetpack, its screens painted, and touches no network under nosim", run: async (b) => {
   const painted = await untilPage(b, 'B.scene === "timechain" && B.timechain.slots.every(s => s.shown)', 20000);
   const activity = await b.evaluate(`(() => {
-    const B = __ooga, C = BL.contributors, entry = C.roster.find(c => c.name === "NickDaGreek");
+    const B = __ooga, C = BL.contributors, entry = C.roster.find(c => c.name === "mhodl");
     const saved = { lastCommitAt: entry.lastCommitAt, lastContributionAt: entry.lastContributionAt, activity: new Map(entry.activity) };
-    const row = document.querySelector('#roster [data-name="NickDaGreek"]'), state = row.querySelector(".roster-state"), age = row.querySelector(".roster-age");
+    const row = document.querySelector('#roster [data-name="mhodl"]'), state = row.querySelector(".roster-state"), age = row.querySelector(".roster-age");
     try {
       entry.lastCommitAt = entry.lastContributionAt = Date.now() - 40 * 86400000;
       B.hud.setRosterRow(entry.name);
@@ -35213,7 +35217,7 @@ const timechainRoom = { name: "timechain room", why: "playthrough: a signed-out 
       const character = BL.characters.get(entry.name), login = character.github || character.handle;
       C.applySnapshot({ meta: { org: "OogaBoogaX", schema_version: 3 }, contributors: [{ login, last_seen_at: new Date(now).toISOString() }] }, now);
       return { away, fresh: !row.hidden && state.dataset.state === "working" && age.textContent === "0m ago",
-        same: document.querySelector('#roster [data-name="NickDaGreek"]') === node, scene: B.scene, player: B.pilot.player.traits.name };
+        same: document.querySelector('#roster [data-name="mhodl"]') === node, scene: B.scene, player: B.pilot.player.traits.name };
     } finally { Object.assign(entry, saved); B.hud.setRosterRow(entry.name); }
   })()`);
   record("timechain roster: fresh contribution data unfolds and updates an Ooga absent from the room without recreating its row or changing the driven Ooga",
@@ -39173,9 +39177,9 @@ const hangarShuffleSafety = { name: "hangar shuffle safety", why: "rule: the Jet
       && r.held.kind === null && r.held.rest && r.rider.kind === null && r.rider.rest, JSON.stringify(r));
 } };
 scene("hangar", { query: "character=portlandhodl", opts: { motion: true }, steps: [hangarWalking, hangarDoor, hangarFire, hangarAnomalies, hangarShuffleSafety, trip("hangar")] });
-// EntropyLab's hall (the scene `cleanroom`), behind the island lab's sliding doors. Bitcoin-Bill wears a hat and a
+// EntropyLab's hall (the scene `cleanroom`), behind the island lab's sliding doors. Bitclank-Bill wears a hat and a
 // belt and keeps a pet, which is everything the suit and the deck have rules for.
-const CLEAN_OOGA = "Bitcoin-Bill", CLEAN_QUERY = `character=${CLEAN_OOGA}`;
+const CLEAN_OOGA = BILL, CLEAN_QUERY = `character=${CLEAN_OOGA}`;
 const cleanroomWalking = { name: "cleanroom walking", why: "rule: W A S D walk the visitor's Ooga their way on screen on the clean room's lab floor, where it carries no weapon", run: async (b) => {
   // The most open floor in the hall: the back of bay 01, before the cross aisle to bay 07, 4 m clear every way.
   const ooga = await walkKeys(b, CLEAN_OOGA, -0.3, -19.9, [0, 2.2], 0.5);
@@ -43658,9 +43662,14 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     const slots=BL.scenes.poker.debug.poker.terrace.root.children.find(n=>n.quantum).slots;
     const c=document.createElement("canvas").getContext("2d"),skip=()=>{},outside=[];
     const R=BL.pokerSlotRules,F=BL.pokerSlotFeatures;
-    let checked=0,stages=0;
+    let checked=0,stages=0,legacy=0;
     for(const {game,display} of slots){
       const {board}=game,H=display.boardH;
+      // A reload can resume an older reel spin even at a peg or dice board.
+      const paid=R.spin(game,game.seed,game.bets[0],1,0,()=>0);
+      const miss=R.spin(game,game.seed,game.bets[0],2,0,n=>n-1);
+      if(BL.pokerSlotBoards.reason(game,paid)==="Line paid · 1×" &&
+          BL.pokerSlotBoards.reason(game,miss)==="No matching line")legacy++;
       // Sweep both routes of the actual seal bonus. Follow the corners of
       // moving artwork through rotation and the cabinet's vertical scale.
       const symbol=(k,x,y,size)=>{
@@ -43674,6 +43683,18 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
         const beat=F.beat(game.id);
         for(let ms=r.baseMs;ms<r.duration;ms+=beat/8)bonus.render(r,ms,false);
         bonus.render(r,r.duration,true);
+        // Regression: the seated score rails referenced a missing player,
+        // freezing the glass even while Space advanced the control deck.
+        const player=BL.pokerSlotBonuses.challenge(game,r,false,null);
+        bonus.render(r,player.age(player.start),false,0,player);
+        for(let move=0;move<3;move++){
+          const t=player.start+1000;
+          player.tick(t);
+          for(let tap=0;tap<5 && !player.release;tap++)player.press(t+tap*100);
+          bonus.render(r,player.age(t+500),false,0,player);
+          player.tick(t+1500);
+        }
+        if(player.active || player.turn!==3)outside.push([game.id,r.route,player.turn]);
         stages++;
       };
       for(const hit of [0,1]){
@@ -43713,8 +43734,9 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
             (rims.length!==4 || rims[0]!==rims[2] || rims[1]!==rims[3]))outside.push([game.id,rims]);
       }
     }
-    return {checked,stages,outside};
+    return {checked,stages,legacy,outside};
   })()`);
+  record("Ember Den: all 18 boards describe wins and misses from older reel spins",stops.legacy===18,JSON.stringify(stops));
   record("Ember Den: bonus artwork, moving markers and result outlines stay on the glass",
     stops.checked>0 && stops.stages===60 && !stops.outside.length,JSON.stringify(stops));
   // Regression: adding the reach to the last frame's arm swing sent the
@@ -43734,11 +43756,34 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
         if(count<previous)returned++;
         previous=count;
       }
-      return {highest,served,returned};
+      // Regression: fixed shoulder angles left fists off the grips. Compare
+      // the drawn hands with the moving handles through turns and full strides.
+      const F=BL.pokerSlotFloor,point=[];
+      let gap=0,held=0;
+      for(const g of slotGuests.guests){
+        const check=(hand,side)=>{
+          const h=g.grip,m=hand.world;
+          BL.math.mat4.transformPoint(point,g.aid.world,side*h.x,h.y,h.z);
+          gap=Math.max(gap,Math.hypot(m[12]-point[0],m[13]-point[1],m[14]-point[2]));
+        };
+        const end=F.move(g.index).seconds;
+        for(const t of [1.9,3.1,4.6,6.2,end/2,end-1.9]){
+          slotGuests.update(0,g.index*F.interval+t*1000,t===end/2,null);
+          if(!g.root.visible || g.sitting)continue;
+          BL.scene.updateWorld(g.root,g.root.parent.world);
+          BL.scene.updateWorld(g.aid,g.aid.parent.world);
+          check(g.parts.fingersR,-1);
+          if(g.walker)check(g.parts.fingersL,1);
+          held++;
+        }
+      }
+      return {highest,served,returned,gap,held};
     }finally{slotGuests.update(0,BL.net.serverNow(),false,null);}
   })()`);
   record("Ember Den: the waiter's free hand stays below his shoulder serving four drinks and gathering the empties",
     service.served===4 && service.returned===4 && service.highest<0,JSON.stringify(service));
+  record("Ember Den: all six regulars hold their canes or both walker grips throughout the walk",
+    service.held===36 && service.gap<.001,JSON.stringify(service));
   // Regression: after a regular yielded a side stool, its back covered the
   // visitor's approach and both sideways exits. Leave must reach clear floor.
   const stool=await b.evaluate(`(()=>{
@@ -43750,7 +43795,15 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     d.pilot.navigate({position:start,yaw:m.yaw,pitch:0,dist:3});
     __ooga.advance(.16,.04);
     d.pilot.action();__ooga.advance(.2,.04);
-    const dialog=document.getElementById("den-news"),sat=dialog.open && a.camp.seat?.place?.slot===m.game,moved=m.stool.z>tucked;
+    const dialog=document.getElementById("den-news"),sat=!dialog.hidden && a.camp.seat?.place?.slot===m.game,moved=m.stool.z>tucked;
+    // Regression: a modal cabinet made the banner inert and blocked Controls.
+    const button=document.getElementById("controls-help-button"),box=button.getBoundingClientRect();
+    const reachable=button.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2));
+    button.dispatchEvent(new MouseEvent("click",{bubbles:true,detail:1}));
+    const help=document.getElementById("controls-help").open;
+    document.getElementById("controls-help-close").click();
+    const spin=dialog.querySelector("button[autofocus]"),keyBox=spin.getBoundingClientRect();
+    const resumed=BL.padFocus.layer()===dialog && document.elementFromPoint(keyBox.left+keyBox.width/2,keyBox.top+keyBox.height/2)===spin;
     // Let a remote take this exact seat while the accepted play is on
     // the glass. Both arms must press on the same beat, then release.
     const seat=a.camp.seat.place,old=Date.now,now=old(),calm=d.poker.calm;
@@ -43759,7 +43812,9 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
     try{
       d.poker.calm=false;
       Date.now=()=>now;
-      dialog.querySelector(".news-keys button[autofocus]").click();
+      // A pointer-opened Controls panel returns focus to the canvas.
+      for(const type of ["keydown","keyup"])
+        document.activeElement.dispatchEvent(new KeyboardEvent(type,{key:" ",code:"Space",bubbles:true,cancelable:true}));
       Date.now=()=>now+430;
       __ooga.advance(.08,.04);
       const spun=dialog.hasAttribute("data-spinning");
@@ -43773,7 +43828,7 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
       __ooga.advance(.32,.04);
       const remote=other.root.visible && !!other.slotPress && !!other.parts.armR.quaternion;
       Date.now=()=>now+1200;__ooga.advance(.08,.04);
-      return {sat,moved,stood:!dialog.open && !a.camp.seat,clear:BL.pokerBasement.clear(x,z,x,z,start.y,a.bodyRadius),
+      return {sat,moved,reachable,help,resumed,stood:dialog.hidden && !a.camp.seat,clear:BL.pokerBasement.clear(x,z,x,z,start.y,a.bodyRadius),
         spun,local,remote,released:!a.slotPress && !other.slotPress && !other.parts.armR.quaternion};
     }finally{
       Date.now=old;d.poker.calm=calm;BL.net.remotes.delete(peer.id);
@@ -43781,6 +43836,8 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
       if(saved===null)localStorage.removeItem(key);else localStorage.setItem(key,saved);
     }
   })()`);
+  record("Ember Den: open Controls from the banner and return to the slot without standing",
+    stool.sat && stool.reachable && stool.help && stool.resumed && stool.spun,JSON.stringify(stool));
   record("Ember Den: leave a regular's stool after taking it from close behind",
     stool.sat && stool.moved && stool.stood && stool.clear,JSON.stringify(stool));
   record("Ember Den: a spin moves the seated hand for the player and the observer, then releases both",
@@ -43821,7 +43878,7 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
       const end=Date.now()+60000;
       Date.now=()=>end;__ooga.advance(.1,.05);
       return {spun,balance,debit,visible,finished:!dialog.hasAttribute("data-spinning"),
-        rejoined:dialog.open && dialog.querySelector(".news-keys div button:last-child").getAttribute("aria-pressed")==="true",
+        rejoined:!dialog.hidden && dialog.querySelector(".news-keys div button:last-child").getAttribute("aria-pressed")==="true",
         result:count.textContent,saved:BL.scenes.poker.debug.poker.session.chips.toLocaleString("en-US")};
     })()`);
     record("Ember Den: a full lever stroke buys the three displayed lines once and a short drag costs nothing",
@@ -43848,10 +43905,49 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
       const count=document.getElementById("chips-count").textContent;
       d.pilot.navigate({position:m.place.point(0,2.49),yaw:m.place.yaw,pitch:0,dist:3});
       __ooga.advance(.2,.05);d.pilot.action();__ooga.advance(.1,.05);
-      return {saved,kept,count,ready:dialog.open && !spin.disabled && spin.textContent==="Spin"};
+      return {saved,kept,count,ready:!dialog.hidden && !spin.disabled && spin.textContent==="Spin"};
     })()`);
     record("Ember Den: leaving B2 during a free round protects the award at the cashier and releases the cabinet",
       away.saved>1000 && away.kept===away.saved && away.count===away.saved.toLocaleString("en-US") && away.ready,JSON.stringify(away));
+    // Regression: A chose Watch during reveals. A rejoin after the host
+    // paid a slow opening's finish also dropped the second stage and Recent.
+    const rejoin=await b.evaluate(`(()=>{
+      const d=BL.scenes.poker.debug,net=BL.net.state,R=BL.pokerSlotRules,g=R.byId.get("obituary");
+      const dialog=document.getElementById("den-news"),action=dialog.querySelector(".news-action");
+      const {me,games}=net,open=BL.gameNet.open,now=performance.now;
+      const first=R.play(g,g.seed,g.bets[0],1,Date.now(),g.board.start,n=>n===1000000?810000:0);
+      const last=R.advance(g,first,first.offer,()=>0);
+      let receive,t=first.at+first.baseMs+1000,clock=performance.now();
+      const step=()=>__ooga.advance(.08,.04);
+      const show=(r,mine)=>receive({s:{boards:true,rounds:{[g.id]:r},chips:1000,mine,until:r.at+R.length(r)}});
+      try{
+        dialog.querySelector(".news-keys > button:last-child").click();
+        net.me={id:17,login:"slot-player"};net.games=["slots"];
+        BL.gameNet.open=(kind,id,opts)=>{
+          receive=opts.state;
+          return {id:17,state:"live",serverNow:()=>t,close(){},send:()=>true};
+        };
+        performance.now=()=>clock;
+        step();d.pilot.action();show(first,g.id);step();
+        let moves=0;
+        for(let i=0;i<6;i++){
+          BL.padFocus.verb("select");
+          BL.padFocus.verb("select");
+          if(!action.hidden && document.activeElement===action && action.getAttribute("aria-disabled")==="true")moves++;
+          if(!i){t=last.at+R.length(last)+1000;show(last,null);}
+          clock+=1000;step();
+        }
+        const result=dialog.querySelector("output").textContent;
+        dialog.querySelector(".news-recent").click();
+        const rows=dialog.querySelectorAll("article li");
+        return {moves,result,entries:rows.length,summary:rows[0]?.textContent};
+      }finally{
+        performance.now=now;BL.gameNet.open=open;net.me=me;net.games=games;step();
+      }
+    })()`);
+    record("Ember Den: pad A plays both stages across a settled reconnect and records the total once",
+      rejoin.moves===6 && rejoin.result.includes("/6") && rejoin.result.includes("Net +") &&
+      rejoin.entries===1 && rejoin.summary.includes("/6") && rejoin.summary.includes("Net +"),JSON.stringify(rejoin));
   }finally{
     await b.evaluate(`(()=>{
       const {now,balance,saved}=window.__gripSave;
@@ -54919,11 +55015,11 @@ const frameV2Checks = BL => {
 
 const petChecks = BL => {
   const noop=()=>{},S=BL.scene,root=S.createNode();let wall=false,missing=false,cliff=false,offsetWall=false,npcPaused=false;
-  const look=BL.characters.get("Bitcoin-Bill").look,rides=look.petRidesHat;delete look.petRidesHat;
-  const C=BL.crew.create({root,world:{level:0},playerName:"Bitcoin-Bill",input:{add:noop,remove:noop},hud:{setRosterRow:noop},game:{state:{assignments:{},inventory:[]}},viewYaw:0,npcPaused:()=>npcPaused,
+  const look=BL.characters.get(BILL).look,rides=look.petRidesHat;delete look.petRidesHat;
+  const C=BL.crew.create({root,world:{level:0},playerName:BILL,input:{add:noop,remove:noop},hud:{setRosterRow:noop},game:{state:{assignments:{},inventory:[]}},viewYaw:0,npcPaused:()=>npcPaused,
     groundAt:x=>missing?-Infinity:cliff&&x>1?-50:0,walkable:(ax,az,bx,bz)=>!(wall&&bx>1.5)&&!(offsetWall&&bx>0.3),fx:{say:noop,zzzAt:noop,burst:noop,puff:noop,spawnParticle:noop,damageNumber:noop}});
   if(rides)look.petRidesHat=rides;
-  const A=C.cavemen.get("Bitcoin-Bill"),pet=A&&A.pet,dog=A&&A.parts.dog;
+  const A=C.cavemen.get(BILL),pet=A&&A.pet,dog=A&&A.parts.dog;
   const lifted=!!pet&&dog.parent===root&&!A.root.children.includes(dog)&&pet.ride===null;
   A.root.visible=true;Object.assign(A.root.position,{x:0,y:A.baseY,z:0});A.root.rotation.y=0;
   let t=0;const run=n=>{for(let i=0;i<n;i++){t+=1/60;C.update(1/60,t);}};
@@ -55022,10 +55118,10 @@ const petFollowChecks = BL => {
 const petRideChecks = BL => {
   const noop=()=>{},S=BL.scene,M=BL.math.mat4,root=S.createNode();let wall=false;
   // Character changes are queued separately; exercise the engine opt-in independently of that bundle.
-  const look=BL.characters.get("Bitcoin-Bill").look,rides=look.petRidesHat;look.petRidesHat=true;
-  const C=BL.crew.create({root,world:{level:0},playerName:"Bitcoin-Bill",input:{add:noop,remove:noop},hud:{setRosterRow:noop},game:{state:{assignments:{},inventory:[]}},viewYaw:0,
+  const look=BL.characters.get(BILL).look,rides=look.petRidesHat;look.petRidesHat=true;
+  const C=BL.crew.create({root,world:{level:0},playerName:BILL,input:{add:noop,remove:noop},hud:{setRosterRow:noop},game:{state:{assignments:{},inventory:[]}},viewYaw:0,
     groundAt:()=>0,walkable:(ax,az,bx,bz)=>!(wall&&bx>0.3),fx:{say:noop,zzzAt:noop,burst:noop,puff:noop,spawnParticle:noop,damageNumber:noop}});
-  const A=C.cavemen.get("Bitcoin-Bill"),pet=A.pet,dog=pet.node,ride=pet.ride,seat=ride&&ride.seat;
+  const A=C.cavemen.get(BILL),pet=A.pet,dog=pet.node,ride=pet.ride,seat=ride&&ride.seat;
   A.root.visible=true;Object.assign(A.root.position,{x:0,y:A.baseY,z:0});A.root.rotation.y=0;
   let t=0;const run=n=>{for(let i=0;i<n;i++){t+=1/60;C.update(1/60,t);}};
   // Where the dog stands in the head's own frame: on the measured loop, at its height.
@@ -55068,7 +55164,7 @@ const petRideChecks = BL => {
     if(rec.rest){cave.root.quaternion ||= BL.math.quat.create();BL.math.quat.fromEuler(cave.root.quaternion,-Math.PI/2,0,0.2);}
     else cave.root.quaternion=null;
   }});
-  records.set(81,{id:81,login:"Bitclank-Bill",display:"Bill",body:"Bitcoin-Bill",zone:"outside",x:0,y:0,z:0,yaw:0,jet:0,weapon:0});
+  records.set(81,{id:81,login:"Bitclank-Bill",display:"Bill",body:BILL,zone:"outside",x:0,y:0,z:0,yaw:0,jet:0,weapon:0});
   const tick=n=>{for(let i=0;i<n;i++)pool.update(1/60);};
   tick(5);const R=pool.body(81),rdog=R.parts.dog,home={...rdog.position};
   const atHeel=()=>rdog.parent===sceneRoot&&rdog.quaternion==null&&Math.hypot(rdog.position.x-R.root.position.x-home.x,rdog.position.z-R.root.position.z-home.z)<0.16&&Math.abs(R.pet.feet)<1e-6;
@@ -56461,7 +56557,7 @@ const playersTabChecks = async BL => {
   await f.net.start();
   const ws = f.sockets[0], message = v => ws.onmessage({ data: JSON.stringify(v) }), rec = id => f.net.remotes.get(id);
   message({ t: "welcome", you: { id: 71 }, now: Date.now(), players: [
-    { id: 2, login: "a", display: "A", body: "NickDaGreek", zone: "outside", x: 1, y: 0, z: 2, yaw: 0 },
+    { id: 2, login: "a", display: "A", body: NICK, zone: "outside", x: 1, y: 0, z: 2, yaw: 0 },
     { id: 3, login: "b", display: "B", body: null, zone: "lab", x: 5, y: 0, z: 5, yaw: 0 },
     { id: 4, login: "c", display: "C", body: "YellowBrokeIt", zone: "outside" }] });
   const joined = [rec(2).poseZone, rec(3).poseZone, rec(4).poseZone];
@@ -56477,7 +56573,7 @@ const playersTabChecks = async BL => {
   record("players tab positions: a remote's position counts only in the zone it was reported in; a repeated snapshot or a pose the room held from before is not taken, and letting go keeps the last",
     joined.join() === "outside,," && repeated === 0 && movedAway === "outside" && arrived === "lab" && heard === 1 && letGo === "lab" && rec(2).x === 4,
     JSON.stringify({ joined, repeated, movedAway, arrived, heard, letGo }));
-  f.net.setBody("NickDaGreek"); f.net.setZone("outside"); f.net.sendPose(3, 0, 4, 0);
+  f.net.setBody(NICK); f.net.setZone("outside"); f.net.sendPose(3, 0, 4, 0);
   const placed = { ...f.net.state.self };
   f.net.setBody(null);
   const kept = { ...f.net.state.self };
@@ -56489,7 +56585,7 @@ const playersTabChecks = async BL => {
   // the page keeps every voice and turns its crossing round, as the room does; a remote's position stays placed across
   // the two halves' shared coordinates and goes stale on leaving them.
   const dropped = [];
-  f.net.setBody("NickDaGreek"); f.net.setZone("arcade.haunt");
+  f.net.setBody(NICK); f.net.setZone("arcade.haunt");
   f.voice.setPeers = ids => dropped.push(ids.length);
   f.net.setBlend("ghost-arena", 0.55);
   const nearHalf = { to: f.net.state.blendTo, t: f.net.state.blendT };
@@ -56555,46 +56651,46 @@ const rememberedCharacterChecks = async BL => {
     && localBL.contributors.activeRoster.includes(row) && localBL.contributors.stateFor(row) === "chilling" && localBL.contributors.traitsFor(row.name).display === "Ooga"
     && localBL.contributors.roster.length === count && !localBL.characters.get("Ooga") && !fresh.net.ownCharacter() && !fresh.sockets.length);
   record("arrival identity: guests cannot borrow other Oogas or companions and game pickers hold their local Ooga", fresh.net.mayDrive("Ooga") === null
-    && fresh.net.mayDrive("NickDaGreek") !== null && fresh.net.mayDrive("fixture-missing") !== null && fresh.net.mayDriveGorilla("NickDaGreek") !== null
+    && fresh.net.mayDrive(BILL) !== null && fresh.net.mayDrive("fixture-missing") !== null && fresh.net.mayDriveGorilla(BILL) !== null
     && fresh.net.ownAmong(localBL.contributors.roster) === "Ooga");
   fresh.net.state.backend = false;
   record("arrival identity: static hosting keeps the same assigned-character restriction", fresh.net.mayDrive("Ooga") === null && fresh.net.mayDrive("YellowBrokeIt") !== null);
-  const signed = netFixture(localBL, () => reply({ id: 71, login: "nickdagreek1", display: "Nick" }));
+  const signed = netFixture(localBL, () => reply({ id: 185141343, login: "Bitclank-Bill", display: "Bill" }));
   await signed.net.start();
   const cookie = signed.document.cookie;
-  record("arrival identity: a successful login remembers the canonical GitHub username with bounded same-origin cookie settings", cookie.startsWith("ooga-last-github=nickdagreek1;")
+  record("arrival identity: a successful login remembers the canonical GitHub username with bounded same-origin cookie settings", cookie.startsWith("ooga-last-github=bitclank-bill;")
     && cookie.includes("Path=/") && cookie.includes("Max-Age=31536000") && cookie.includes("SameSite=Lax") && cookie.includes("Secure"));
   const returning = netFixture(localBL, () => reply(null), 200, cookie.split(";")[0]);
   await returning.net.start();
   const preferred = returning.net.prepareLocalCharacter();
   returning.net.setBody(preferred.handle); returning.net.sendPose(1, 0, 1, 0);
-  record("arrival identity: remembered login aliases select the right local character without authenticating or sending presence", preferred.handle === "NickDaGreek"
-    && returning.net.preferredCharacter() === preferred && !returning.net.ownCharacter() && returning.net.ownAmong(localBL.contributors.roster) === "NickDaGreek" && !returning.sockets.length && !returning.sent.length);
-  record("arrival identity: remembered visitors can drive only their assigned Ooga and companion", returning.net.mayDrive("NickDaGreek") === null
-    && returning.net.mayDriveGorilla("NickDaGreek") === null && returning.net.mayDrive("YellowBrokeIt") !== null && returning.net.mayDriveGorilla("YellowBrokeIt") !== null);
-  returning.net.remotes.set(72, { login: "nickdagreek1", body: "NickDaGreek" });
-  record("arrival identity: a remembered preference cannot take the online owner's Ooga", returning.net.mayDrive("NickDaGreek") !== null && returning.net.prepareLocalCharacter().handle === "Ooga");
+  record("arrival identity: remembered login aliases select the right local character without authenticating or sending presence", preferred.handle === BILL
+    && returning.net.preferredCharacter() === preferred && !returning.net.ownCharacter() && returning.net.ownAmong(localBL.contributors.roster) === BILL && !returning.sockets.length && !returning.sent.length);
+  record("arrival identity: remembered visitors can drive only their assigned Ooga and companion", returning.net.mayDrive(BILL) === null
+    && returning.net.mayDriveGorilla(BILL) === null && returning.net.mayDrive("YellowBrokeIt") !== null && returning.net.mayDriveGorilla("YellowBrokeIt") !== null);
+  returning.net.remotes.set(72, { login: "Bitclank-Bill", body: BILL });
+  record("arrival identity: a remembered preference cannot take the online owner's Ooga", returning.net.mayDrive(BILL) !== null && returning.net.prepareLocalCharacter().handle === "Ooga");
   const unknown = netFixture(localBL, () => reply(null), 200, "ooga-last-github=returning-visitor");
   await unknown.net.start();
   const unbundled = unknown.net.prepareLocalCharacter();
-  const lookalike = netFixture(localBL, () => reply(null), 200, "ooga-last-github=nickdagreek");
+  const lookalike = netFixture(localBL, () => reply(null), 200, "ooga-last-github=bitcoin-bill");
   await lookalike.net.start();
-  record("arrival identity: an unbundled remembered login gets a local likeness without a contributor claim, never an Ooga whose handle it only matches", unbundled.handle === "returning-visitor"
+  record("arrival identity: an unbundled remembered login gets a local likeness without a contributor claim, never another's Ooga", unbundled.handle === "returning-visitor"
     && !localBL.characters.get(unbundled.handle) && !unknown.net.ownCharacter() && !unknown.sockets.length
-    && lookalike.net.prepareLocalCharacter().handle === "Ooga" && lookalike.net.mayDrive("NickDaGreek") !== null);
+    && lookalike.net.prepareLocalCharacter().handle === (BILL === "Bitclank-Bill" ? "bitcoin-bill" : "Ooga") && lookalike.net.mayDrive(BILL) !== null);
   lookalike.net.dispose();
-  const forged = netFixture(localBL, () => reply({ id: 72, login: "YellowBrokeIt", display: "Yellow" }), 200, "ooga-last-github=nickdagreek1");
+  const forged = netFixture(localBL, () => reply({ id: 72, login: "YellowBrokeIt", display: "Yellow" }), 200, "ooga-last-github=bitclank-bill");
   await forged.net.start();
-  record("arrival identity: authenticated identity wins over a changed preference cookie", forged.net.prepareLocalCharacter().handle === "YellowBrokeIt" && forged.net.mayDrive("NickDaGreek") !== null);
+  record("arrival identity: authenticated identity wins over a changed preference cookie", forged.net.prepareLocalCharacter().handle === "YellowBrokeIt" && forged.net.mayDrive(BILL) !== null);
   const invalid = netFixture(localBL, () => reply(null), 200, "ooga-last-github=%3Cscript%3E");
   await invalid.net.start();
   const bad = invalid.net.prepareLocalCharacter().handle === "Ooga";
   Object.defineProperty(invalid.document, "cookie", { get() { throw new Error("blocked"); }, set() { throw new Error("blocked"); } });
   const blocked = invalid.net.prepareLocalCharacter().handle === "Ooga";
-  const denied = netFixture(localBL, () => reply({ id: 71, login: "nickdagreek1", display: "Nick" }));
+  const denied = netFixture(localBL, () => reply({ id: 185141343, login: "Bitclank-Bill", display: "Bill" }));
   Object.defineProperty(denied.document, "cookie", { get() { throw new Error("blocked"); }, set() { throw new Error("blocked"); } });
   await denied.net.start();
-  record("arrival identity: malformed or denied cookies fall back safely and cannot break sign-in", bad && blocked && denied.net.ownCharacter()?.handle === "NickDaGreek");
+  record("arrival identity: malformed or denied cookies fall back safely and cannot break sign-in", bad && blocked && denied.net.ownCharacter()?.handle === BILL);
   for (const f of [fresh, signed, returning, unknown, forged, invalid, denied]) f.net.dispose();
 };
 // Private conversations' pads (#188), as one-time-pad.js keeps them: run in Node over a store and lock that behave
@@ -57722,32 +57818,32 @@ const integrationChecks = async BL => {
   // Rule: a companion keeps its authenticated owner and real pose when a visitor switches bodies.
   const temporary={handle:"fixture-visitor",temporary:true};
   const registry={get:name=>String(name).toLowerCase()===temporary.handle?temporary:BL.characters.get(name)};
-  const g=netFixture({...BL,characters:registry},()=>({ok:true,headers:{get:()=>"application/json"},json:async()=>({player:{id:71,login:"nickdagreek1",display:"Nick"}})}),0);
+  const g=netFixture({...BL,characters:registry},()=>({ok:true,headers:{get:()=>"application/json"},json:async()=>({player:{id:185141343,login:"Bitclank-Bill",display:"Bill"}})}),0);
   await g.net.start();let gw=g.sockets[0];const gm=v=>gw.onmessage({data:JSON.stringify(v)});
   gm({t:"welcome",you:{id:71},players:[],now:Date.now()});
-  const gorilla=g.net.gorillaBody("nickdagreek1"),account=g.net.state.me;
-  let permission=gorilla==="gorilla:NickDaGreek"&&g.net.mayDriveGorilla("NickDaGreek")===null&&g.net.mayDriveGorilla("YellowBrokeIt")!==null
-    &&g.net.mayDrive("NickDaGreek",true)===null&&g.net.mayDrive("YellowBrokeIt",false)!==null;
-  g.net.state.me={id:73,login:temporary.handle};permission&&=g.net.mayDriveGorilla(temporary.handle)===null&&g.net.mayDriveGorilla("NickDaGreek")!==null
-    &&g.net.mayDrive(temporary.handle,true)===null&&g.net.mayDrive("NickDaGreek",false)!==null;
+  const gorilla=g.net.gorillaBody(BILL),account=g.net.state.me;
+  let permission=gorilla===`gorilla:${BILL}`&&g.net.mayDriveGorilla(BILL)===null&&g.net.mayDriveGorilla("YellowBrokeIt")!==null
+    &&g.net.mayDrive(BILL,true)===null&&g.net.mayDrive("YellowBrokeIt",false)!==null;
+  g.net.state.me={id:73,login:temporary.handle};permission&&=g.net.mayDriveGorilla(temporary.handle)===null&&g.net.mayDriveGorilla(BILL)!==null
+    &&g.net.mayDrive(temporary.handle,true)===null&&g.net.mayDrive(BILL,false)!==null;
   g.net.state.me={id:74,login:"fixture-no-owner"};
-  const noOwner=!g.net.ownCharacter()&&g.net.mayDrive("NickDaGreek",false)!==null&&g.net.mayDrive("NickDaGreek",true)!==null
-    &&g.net.mayDrive("fixture-missing",false)!==null&&g.net.mayDriveGorilla("NickDaGreek")!==null&&g.net.mayDriveGorilla("fixture-missing")!==null;
+  const noOwner=!g.net.ownCharacter()&&g.net.mayDrive(BILL,false)!==null&&g.net.mayDrive(BILL,true)!==null
+    &&g.net.mayDrive("fixture-missing",false)!==null&&g.net.mayDriveGorilla(BILL)!==null&&g.net.mayDriveGorilla("fixture-missing")!==null;
   g.net.state.backend=false;
-  const local=g.net.mayDrive("NickDaGreek",true)!==null&&g.net.mayDriveGorilla("NickDaGreek")!==null;
+  const local=g.net.mayDrive(BILL,true)!==null&&g.net.mayDriveGorilla(BILL)!==null;
   g.net.state.backend=true;g.net.state.me=null;
-  permission&&=g.net.mayDriveGorilla(temporary.handle)!==null&&g.net.mayDriveGorilla("NickDaGreek")===null
-    &&g.net.mayDrive(temporary.handle,false)!==null&&g.net.mayDrive("NickDaGreek",false)===null&&g.net.mayDrive("NickDaGreek",true)===null;
+  permission&&=g.net.mayDriveGorilla(temporary.handle)!==null&&g.net.mayDriveGorilla(BILL)===null
+    &&g.net.mayDrive(temporary.handle,false)!==null&&g.net.mayDrive(BILL,false)===null&&g.net.mayDrive(BILL,true)===null;
   g.net.state.me=account;
   record("integration actor identity: signed-in accounts can drive only their own pair, including login aliases and temporary owners; accounts without an own character cannot borrow, while remembered signed-out control stays with the same pair and backend failure never grants another account access",permission&&noOwner&&local,JSON.stringify({permission,noOwner,local}));
   const motion=new Float64Array([4,1.5,2,.5,-.25,0]),poses=()=>g.sent.filter(m=>m.t==="pose");
-  g.net.setBody("NickDaGreek");g.net.sendPose(2,3,4,.5);
+  g.net.setBody(BILL);g.net.sendPose(2,3,4,.5);
   g.net.setBody(gorilla);g.net.sendPose(2,3,4,.5,motion);
-  const switched=poses().length===2&&g.net.state.bodyKind==="gorilla"&&g.net.state.bodyName==="NickDaGreek"&&poses().at(-1).g.join()===motion.join();
+  const switched=poses().length===2&&g.net.state.bodyKind==="gorilla"&&g.net.state.bodyName===BILL&&poses().at(-1).g.join()===motion.join();
   motion[0]=8;motion[2]=3;g.net.sendPose(2,3,4,.5,motion);const throttled=poses().length===2;
   g.advance(101);g.net.sendPose(2,3,4,.5,motion);const changed=poses().length===3&&poses().at(-1).g[0]===8&&poses()[1].g[0]===4;
   g.advance(101);g.net.sendPose(2,3,4,.5,motion);const quiet=poses().length===3;
-  g.net.setBody("NickDaGreek");g.net.sendPose(2,3,4,.5,motion);
+  g.net.setBody(BILL);g.net.sendPose(2,3,4,.5,motion);
   const plain=poses().length===4&&!Object.hasOwn(poses().at(-1),"g")&&g.net.state.bodyKind==="ooga";
   record("integration gorilla poses: switching at identical coordinates publishes the new body; stationary locomotion changes obey the throttle, unchanged frames stay quiet, and Ooga poses omit gorilla state",switched&&throttled&&changed&&quiet&&plain,JSON.stringify({switched,throttled,changed,quiet,plain,poses:poses()}));
   g.net.setBody(gorilla);
@@ -57785,7 +57881,7 @@ const integrationChecks = async BL => {
   record("integration gorilla reconnect: rejoining restores body and unchanged locomotion, including another player's airborne late-join pose",g.sockets.length===2&&g.sent.some(m=>m.t==="body"&&m.name===gorilla)&&poses().length===beforeRejoin+1&&poses().at(-1).g[0]===8&&g.net.remotes.get(72).g[0]===1);
   // An Ooga's jetpack rides its pose as `j`, on a change only and never for a gorilla; remotes keep it as `jet`.
   const jetBefore=poses().length;
-  g.net.setBody("NickDaGreek");g.advance(101);g.net.sendPose(7,3,4,.5,null,5);
+  g.net.setBody(BILL);g.advance(101);g.net.sendPose(7,3,4,.5,null,5);
   const jetOn=poses().length===jetBefore+1&&poses().at(-1).j===5;
   g.advance(101);g.net.sendPose(7,3,4,.5,null,5);const jetQuiet=poses().length===jetBefore+1;
   g.advance(101);g.net.sendPose(7,3,4,.5,null,1);const jetChanged=poses().length===jetBefore+2&&poses().at(-1).j===1;
@@ -57802,7 +57898,7 @@ const integrationChecks = async BL => {
     JSON.stringify({jetOn,jetQuiet,jetChanged,jetOff,gorillaBare,joinJet,streamed,absent,invalid,bodyCleared}));
   // Weapons ride the pose the same way as `w`; shots and strikes go to the room as their own small messages.
   const sentOf=t=>g.sent.filter(m=>m.t===t),armedBefore=poses().length;
-  g.net.setBody("NickDaGreek");g.advance(101);g.net.sendPose(8,3,4,.5,null,0,2|4|12<<3);
+  g.net.setBody(BILL);g.advance(101);g.net.sendPose(8,3,4,.5,null,0,2|4|12<<3);
   const armed=poses().length===armedBefore+1&&poses().at(-1).w===(2|4|12<<3);
   g.advance(101);g.net.sendPose(8,3,4,.5,null,0,1);const swapped=poses().length===armedBefore+2&&poses().at(-1).w===1;
   const shotSent=g.net.sendShot(1,2,3,4,5,6)&&sentOf("shot").at(-1)?.a?.join()==="1,2,3,4,5,6",swingSent=g.net.sendSwing()&&sentOf("swing").length===1;
@@ -57818,11 +57914,11 @@ const integrationChecks = async BL => {
     JSON.stringify({armed,swapped,shotSent,swingSent,gorillaQuiet,heardShot,unsubscribed,streamedWeapon,weaponAbsent}));
   // Regression: looking while stationary and interrupting/rejoining during an action must reconcile state.
   const visual=[-80,-60,12,7,0,0,0,0,0,0,0,0,1300,0,0,0,0];
-  g.net.setBody("NickDaGreek");g.advance(101);g.net.sendPose(8,3,4,.5,null,0,1,visual);
+  g.net.setBody(BILL);g.advance(101);g.net.sendPose(8,3,4,.5,null,0,1,visual);
   const lookSent=poses().at(-1).v?.[0]===-80,lookBefore=poses().length;
   g.advance(101);g.net.sendPose(8,3,4,.5,null,0,1,visual);const lookQuiet=poses().length===lookBefore;
   visual[0]=65;g.advance(101);g.net.sendPose(8,3,4,.5,null,0,1,visual);const idleLook=poses().length===lookBefore+1&&poses().at(-1).v[0]===65;
-  gm({t:"join",p:{id:74,login:"look",body:"NickDaGreek",zone:"outside",v:visual,va:Date.now()}});
+  gm({t:"join",p:{id:74,login:"look",body:BILL,zone:"outside",v:visual,va:Date.now()}});
   const looked=g.net.remotes.get(74),lookStore=looked.visual;
   gm({t:"state",ps:[74,0,0,0,0],vs:[[74,Date.now(),...visual]]});const lookReused=looked.visual===lookStore&&looked.visual[0]===65;
   gm({t:"state",ps:[74,0,0,0,0]});const lookCleared=looked.visual===null;
@@ -57839,7 +57935,7 @@ const integrationChecks = async BL => {
   const boundedRest=rawPose.length<=256&&poses().at(-1).r?.join()===rest.join(),restBefore=poses().length;
   g.advance(101);g.net.sendPose(-159.999,-129.999,-159.999,-3.142,null,7,255,maxVisual,rest);
   const restingQuiet=poses().length===restBefore;
-  gm({t:"join",p:{id:75,login:"rest",body:"NickDaGreek",zone:"outside",v:maxVisual,va:Date.now(),r:rest}});
+  gm({t:"join",p:{id:75,login:"rest",body:BILL,zone:"outside",v:maxVisual,va:Date.now(),r:rest}});
   const resting=g.net.remotes.get(75),restStore=resting.rest;
   gm({t:"state",ps:[75,0,0,0,0],rs:[[75,...rest]]});const restReused=resting.rest===restStore&&resting.rest[1]===1;
   gm({t:"state",ps:[75,0,0,0,0],rs:[[75,0]]});const explicitStand=resting.rest===0;
@@ -57933,7 +58029,7 @@ const integrationChecks = async BL => {
   const gripRows=[],noopPose=()=>{};
   const sameVector=(a,b)=>Math.abs(a.x-b.x)<.025&&Math.abs(a.y-b.y)<.025&&Math.abs(a.z-b.z)<.025;
   const sameTurn=(a,b)=>!!a===!!b&&(!a||Math.abs(a[0]*b[0]+a[1]*b[1]+a[2]*b[2]+a[3]*b[3])>.999);
-  for(const name of ["NickDaGreek","MrHodlX","w-s-bitcoin"]){
+  for(const name of [BILL,"MrHodlX","w-s-bitcoin"]){
     const local=BL.crew.create({root:BL.scene.createNode(),world:{level:100},playerName:name,input:{add:noopPose,remove:noopPose},hud:{setRosterRow:noopPose},
       game:{state:{assignments:{},inventory:[]}},viewYaw:0,groundAt:()=>0,walkable:()=>true,fx:{say:noopPose,zzzAt:noopPose,burst:noopPose,puff:noopPose,spawnParticle:noopPose,damageNumber:noopPose}});
     const actor=local.cavemen.get(name);actor.override="chilling";local.refreshStates(true);local.control(actor);
@@ -60428,7 +60524,7 @@ const npcActivityRefreshProof = (BL) => {
     for (const [host, local] of [["working", "chilling"], ["chilling", "working"], ["sleeping", "working"], ["working", "sleeping"], ["working", "away"]]) {
       for (const settle of [false, true]) {
         stamp("away"); crew.refreshStates(); stamp(host); crew.refreshStates(true);
-        BL.net = { state: { room: "live", hostId: "host", selfId: "host", followers: 1, npcVersion: 1 },
+        BL.net = { state: { room: "live", hostId: "host", selfId: "host", followers: 1, crewFollowers: 1, npcVersion: 1 },
           sendNpc(bytes) { this.npcFrame = bytes.slice().buffer; } };
         sync = BL.npcSync.create({ crew, fx: {}, onPlan: noop, onHit: noop, onModelChange: noop });
         sync.update(0.3); BL.net.state.selfId = "follower"; sync.update(0.3);
@@ -64435,7 +64531,7 @@ const unitChecks = async () => {
       const savedNet = BL.net, savedSites = crew.workSites;
       let sync, sharedGear = false;
       try {
-        BL.net = { state: { room: "live", hostId: "host", selfId: "host", followers: 1, npcVersion: 1 }, sendNpc(bytes) { this.npcFrame = bytes.slice().buffer; } };
+        BL.net = { state: { room: "live", hostId: "host", selfId: "host", followers: 1, crewFollowers: 1, npcVersion: 1 }, sendNpc(bytes) { this.npcFrame = bytes.slice().buffer; } };
         sync = BL.npcSync.create({ crew, fx: {}, onPlan: noop, onHit: noop, onModelChange: noop });
         sync.update(0.3);
         BL.net.state.selfId = "follower";
@@ -66693,7 +66789,7 @@ const equipmentAppChecks = async () => {
       Object.values(peerLook).every(Boolean), JSON.stringify(peerLook));
     const bouquet = equipmentWardrobe.slotItems("weapon").find((row) => row.label === "Bouquet");
     const borrowed = await b.evaluate(`(() => {
-      const cave=BL.models.caveman(BL.contributors.traitsFor('itsLiran')),plate=cave.parts.club.children[0];
+      const cave=BL.models.caveman(BL.contributors.traitsFor('LiranCohen')),plate=cave.parts.club.children[0];
       const own=!!plate&&plate.visible;
       BL.characterWardrobe.apply(cave,{weapon:{item:${JSON.stringify(bouquet.id)},version:${JSON.stringify(bouquet.version)}}});
       const hidden=!plate.visible;
@@ -66705,7 +66801,7 @@ const equipmentAppChecks = async () => {
       const recent=BL.models.templateFor({...t,wardrobeKey:'cap-32'})===BL.models.templateFor({...t,wardrobeKey:'cap-32'});
       const evicted=BL.models.templateFor({...t,wardrobeKey:'cap-0'})!==first;
       // A pet keeps its file's size at any height its Ooga is worn at, and the Pet slot sizes it alone.
-      const bill=BL.models.caveman(BL.contributors.traitsFor('Bitcoin-Bill')),dog=bill.parts.dog,petGeo=dog.geometry,petScale=dog.scale.x;
+      const bill=BL.models.caveman(BL.contributors.traitsFor('Bitclank-Bill')),dog=bill.parts.dog,petGeo=dog.geometry,petScale=dog.scale.x;
       BL.characterWardrobe.apply(bill,{height:{item:'custom',version:null,height:118}});
       const petKept=dog.geometry===petGeo&&dog.scale.x===petScale&&bill.traits.height===1.18;
       BL.characterWardrobe.apply(bill,{height:{item:'custom',version:null,height:118},pet:{item:'custom',version:null,size:150}});

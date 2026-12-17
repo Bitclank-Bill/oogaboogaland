@@ -32,13 +32,14 @@ const setup = (t) => {
           owner: { type: "User", id: gh.owner, login: gh.login } });
       if (u.pathname === "/repositories/555/commits/HEAD") {
         if (!gh.exists) return new Response("{}", { status: 404 });
+        if (!gh.head) return new Response("{}", { status: 409 });
         if (headers["if-none-match"] === `"${gh.head}"`) return new Response(null, { status: 304 });
         return new Response(gh.head);
       }
     }
     if (u.host === "raw.githubusercontent.com") {
       const [, , , sha, ...rest] = u.pathname.split("/"), path = rest.join("/");
-      if (path === "ooga.json") return new Response(gh.manifest);
+      if (path === "ooga.json" && gh.manifest) return new Response(gh.manifest);
       if (path === "characters/w-s-bitcoin/character.json" && gh.files[sha]) return new Response(gh.files[sha]);
     }
     return new Response("missing", { status: 404 });
@@ -223,6 +224,43 @@ test("character repos: only the owner's own characters, from a repository that i
   assert.match((await syncRepository(env, me, { force: true })).error, /ooga\.json must be/);
 });
 
+test("character repos: an owner's repository that still names their Ooga's former handle publishes it under the new one", async (t) => {
+  const { DB, env, gh, told, me } = setup(t), data = JSON.parse(BAKED);
+  const text = JSON.stringify({ ...data, character: { ...data.character, handle: "Bitcoin-Bill", github: "Bitclank-Bill" } });
+  let served = text;
+  DB.raw.prepare("UPDATE players SET login = 'Bitclank-Bill' WHERE id = 100").run();
+  me.login = gh.login = "Bitclank-Bill";
+  gh.manifest = '{"standard":1,"characters":["Bitcoin-Bill"]}';
+  const through = globalThis.fetch;
+  globalThis.fetch = async (url, init) => String(url).endsWith("/characters/Bitcoin-Bill/character.json") ? new Response(served)
+    : through(String(url).replace("/repos/Bitclank-Bill/", "/repos/w-s-bitcoin/"), init);
+  assert.equal((await syncRepository(env, me, { force: true })).error, null);
+  const cast = JSON.parse(readFileSync(new URL("../src/characters.gen.json", import.meta.url), "utf8")), bill = cast.find((c) => c.github_login === "Bitclank-Bill").handle;
+  assert.equal(DB.raw.prepare("SELECT handle FROM character_published").get().handle, bill);
+  assert.equal(told[0].changes[0].handle, bill);
+  // A file from before the owner's account was renamed, with no `github` line or the login they had then.
+  for (const github of [undefined, "Bitcoin-Bill"]) {
+    const { github: _, ...character } = JSON.parse(text).character;
+    served = JSON.stringify({ ...data, character: { ...character, ...(github ? { github } : {}) } });
+    assert.equal((await syncRepository(env, me, { force: true })).error, null);
+    assert.equal(DB.raw.prepare("SELECT digest FROM character_published").get().digest, createHash("sha256").update(served).digest("hex"));
+  }
+  // Published under the name the cast does not have, either side of the file's own rename: moved with nothing pushed.
+  const digest = DB.raw.prepare("SELECT digest FROM character_published").get().digest;
+  for (const name of ["Bitcoin-Bill", "Bitclank-Bill"]) {
+    DB.raw.prepare("UPDATE character_published SET handle = ?").run(name);
+    told.length = 0;
+    await syncRepository(env, me);
+    assert.deepEqual(DB.raw.prepare("SELECT handle, digest FROM character_published").all().map((r) => [r.handle, r.digest]), [[bill, digest]]);
+    assert.deepEqual(told, name === bill ? [] : ["island", "emberden-aquarium"].map((room) => ({ name: room, changes: [{ handle: bill, digest }] })));
+  }
+  served = text;
+  // The former handle is that owner's alone: somebody else whose login it is has no claim on the Ooga.
+  DB.raw.prepare("DELETE FROM character_published").run();
+  gh.login = me.login = "bc1gui"; gh.manifest = '{"standard":1,"characters":["Bitcoin-Bill"]}';
+  assert.match((await syncRepository(env, me, { force: true })).error, /belongs to Bitclank-Bill, not bc1gui/);
+});
+
 test("character repos: a character the manifest stops naming is withdrawn", async (t) => {
   const { DB, env, gh, told, me } = setup(t);
   await syncRepository(env, me, { force: true });
@@ -375,9 +413,10 @@ const withApp = (t, setupResult) => {
         const body = JSON.parse(init.body), text = Buffer.from(body.content, "base64").toString();
         gh.writes.push({ path, sha: body.sha || null, author: body.author, message: body.message });
         if (path === "ooga.json") gh.manifest = text;
-        else { if (body.sha !== gh.blob) return new Response("{}", { status: 409 }); gh.head = SHA(gh.writes.length + 6); gh.files[gh.head] = text; gh.blob = "b" + gh.writes.length; }
+        else { if ((body.sha || null) !== gh.blob) return new Response("{}", { status: 409 }); gh.head = SHA(gh.writes.length + 6); gh.files[gh.head] = text; gh.blob = "b" + gh.writes.length; }
         return Response.json({ commit: { sha: gh.head } });
       }
+      if (!(path === "ooga.json" ? gh.manifest : gh.blob)) return new Response("{}", { status: 404 });
       if (path === "ooga.json") return Response.json({ type: "file", sha: "m1", encoding: "base64", content: Buffer.from(gh.manifest).toString("base64") });
       return Response.json({ type: "file", sha: gh.blob, encoding: "base64", content: "" });
     }
@@ -410,11 +449,39 @@ test("character repos: the studio's Save commits through the island's App, as th
   assert.equal((await saving(env, me, { handle: "w-s-bitcoin", base: digest, character: next })).status, 429);
 });
 
+test("regression: a repository naming an Ooga by its former handle and its own publishes its own, and Save drops the former one", async (t) => {
+  const s = setup(t), { DB, env, gh, told, me } = s, identities = globalThis.BL.contributorIdentities, formerOf = identities.formerOf;
+  identities.formerOf = (login) => login === "w-s-bitcoin" ? "old-name" : formerOf(login);
+  t.after(() => { identities.formerOf = formerOf; });
+  withApp(t, s);
+  const before = JSON.stringify({ ...JSON.parse(CANONICAL), character: { ...JSON.parse(CANONICAL).character, handle: "old-name", display: "Before" } });
+  const inner = globalThis.fetch;
+  globalThis.fetch = async (url, init) => String(url).endsWith("/characters/old-name/character.json") ? new Response(before) : inner(url, init);
+  t.after(() => { globalThis.fetch = inner; });
+  for (const order of [["w-s-bitcoin", "old-name"], ["old-name", "w-s-bitcoin"]]) {
+    gh.manifest = JSON.stringify({ standard: 1, characters: order });
+    assert.equal((await syncRepository(env, me, { force: true })).error, null);
+    assert.equal(DB.raw.prepare("SELECT digest FROM character_published").get().digest, DIGEST, order.join());
+  }
+  assert.equal(told.length, 2, "published once, to both rooms");
+  const next = JSON.parse(CANONICAL); next.character.display = "Dressed";
+  const reply = await saving(env, me, { handle: "w-s-bitcoin", base: DIGEST, character: next }), body = await reply.json();
+  assert.equal(reply.status, 200, body.error);
+  assert.deepEqual(JSON.parse(gh.manifest), { standard: 1, characters: ["w-s-bitcoin"] });
+  assert.deepEqual(body.characters.map((c) => c.digest), [body.saved]);
+});
+
+test("rule: a look baked from a character's file before it was renamed can still be made again from it, until the file changes", () => {
+  const { reproducible } = globalThis.BL.characterBaked, [now, [before]] = Object.entries(globalThis.BL.contributorIdentities.SOURCES)[0];
+  const of = (source, made) => reproducible({ source, baked: { made: { source: made, worn: {} } } });
+  assert.deepEqual([of(now, now), of(now, before), of(before, now), of("0".repeat(64), before)], [true, true, false, false]);
+});
+
 test("character repos: Save refuses a stale base, a push the island has not read, a file not the player's, and a repository without the App", async (t) => {
   const s = setup(t), { DB, env, gh, me } = s;
   withApp(t, s);
   await syncRepository(env, me, { force: true });
-  const again = () => DB.raw.prepare("UPDATE character_repos SET checked_at = checked_at - 60, acted_at = acted_at - 60").run();
+  const again = () => DB.raw.prepare("UPDATE character_repos SET checked_at = checked_at - 60, acted_at = acted_at - 60, saved_at = saved_at - 60").run();
   const next = JSON.parse(CANONICAL); next.character.display = "Dressed";
   again();
   assert.equal((await saving(env, me, { handle: "w-s-bitcoin", base: "0".repeat(64), character: next })).status, 409);
@@ -436,4 +503,70 @@ test("character repos: Save refuses a stale base, a push the island has not read
   assert.equal((await install.json()).install, "https://github.com/apps/ooga-booga-land/installations/new");
   // Not set up at all.
   assert.equal((await saving({ ...env, CHARACTER_APP_KEY: "" }, me, { handle: "w-s-bitcoin", base: pushed, character: next })).status, 503);
+});
+
+test("playthrough: moving an Ooga to a repository just made: empty it is refused with what to do, and with only a README the first Save publishes it", async (t) => {
+  const s = setup(t), { DB, env, gh, me } = s;
+  withApp(t, s);
+  Object.assign(gh, { head: null, manifest: null, blob: null, files: {} });
+  const next = JSON.parse(CANONICAL), save = () => saving(env, me, { handle: "w-s-bitcoin", base: null, character: next });
+  const empty = await save();
+  assert.equal(empty.status, 409);
+  assert.match((await empty.json()).error, /no commits yet\. Add a README/);
+  gh.head = SHA(1);
+  DB.raw.prepare("UPDATE character_repos SET saved_at = 0").run();
+  // The notice's last step has just checked for the repository: that never holds back the Save after it.
+  DB.raw.prepare("UPDATE character_repos SET acted_at = ?").run(Math.floor(Date.now() / 1000));
+  // What the notice's last step reads: found, nothing published yet, and the App to save with.
+  const sync = await handleCharacterRepos(new Request("https://site.test/api/characters/repo"), env, new URL("https://site.test/api/characters/repo"));
+  assert.equal(sync.status, 401, "only for a signed-in account");
+  const reply = await save(), body = await reply.json();
+  assert.equal(reply.status, 200, body.error);
+  assert.equal(body.error, null);
+  assert.deepEqual(gh.writes.map((w) => w.path), ["characters/w-s-bitcoin/character.json", "ooga.json"]);
+  assert.deepEqual(JSON.parse(gh.manifest), { standard: 1, characters: ["w-s-bitcoin"] });
+  assert.equal(body.characters[0].digest, DIGEST);
+});
+
+test("rule: the move notice is asked of an Ooga not yet published where the island can save, and says what is missing", async () => {
+  globalThis.window = { BL: {} };
+  await import("../../src/js/character-move.js");
+  const { read, blocked, promptOf } = globalThis.window.BL.characterMove;
+  delete globalThis.window;
+  const save = { available: true, install: "https://github.com/apps/obl-characters/installations/new" };
+  const of = (more) => read({ repository: null, error: null, characters: [], save, ...more }, "Ooga");
+  assert.equal(of().needed, true);
+  assert.equal(of({ characters: [{ handle: "ooga" }] }).needed, false, "moved");
+  assert.deepEqual([of({ save: { available: false, install: null } }).needed, of({ save: { available: false, install: null } }).install], [true, ""], "an agent needs no App");
+  assert.equal(read(null, "Ooga").needed, false);
+  assert.equal(of({ save: { available: true, install: "javascript:alert(1)" } }).install, "");
+  assert.match(blocked(of(), "ooga"), /Do step 1/);
+  assert.match(blocked(of({ repository: "ooga/ooga-characters", error: "The repository has no commits yet" }), "ooga"), /is empty/);
+  assert.equal(blocked(of({ repository: "ooga/ooga-characters", error: "ooga.json is missing" }), "ooga"), "", "the first Save writes it");
+  // The manifest the message dictates is one the reader takes, and its path the one the reader reads.
+  const message = promptOf("Ooga", "ooga"), manifest = message.split("\n").find((line) => line.startsWith("{"));
+  assert.deepEqual(JSON.parse(manifest), { standard: 1, characters: ["Ooga"] });
+  assert.ok(message.includes("characters/Ooga/character.json") && message.includes("ooga/ooga-characters"));
+});
+
+test("regression: a page loaded after the message was copied looks for the repository itself; any other asks for nothing", async (t) => {
+  const saved = new Map(), stored = { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v), removeItem: (k) => saved.delete(k) };
+  const node = () => ({ dataset: {}, append() {}, setAttribute() {}, addEventListener() {} });
+  const published = { repository: "me/ooga-characters", error: null, characters: [{ handle: "Ooga" }] }, missing = { repository: null, error: null, characters: [] };
+  const was = Object.fromEntries(["window", "document", "localStorage", "fetch"].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+  t.after(() => { for (const [k, d] of Object.entries(was)) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; });
+  const set = (k, value) => Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
+  const calls = [];
+  set("window", { BL: { net: { state: { me: { id: 7, login: "me" }, characterRepos: true }, ownCharacter: () => ({ handle: "Ooga", source: "x" }), subscribe: () => () => {} } }, setTimeout, clearTimeout });
+  set("document", { hidden: false, createElement: node });
+  set("localStorage", stored);
+  set("fetch", async (path, init) => { calls.push(init.method || "GET"); return Response.json(init.method === "POST" ? published : missing); });
+  await import("../../src/js/character-move.js?load");
+  const load = async () => { calls.length = 0; const notice = window.BL.characterMove.create({ onChange() {} }); await new Promise((r) => setTimeout(r, 40)); notice.dispose(); return [notice.needed, ...calls]; };
+  assert.deepEqual(await load(), [true, "GET"]);
+  saved.set("oogaboogaland.move-asked.7", String(Date.now() - 3 * 86400000));
+  assert.deepEqual(await load(), [true, "GET"], "long ago");
+  saved.set("oogaboogaland.move-asked.7", String(Date.now() - 3600000));
+  assert.deepEqual(await load(), [false, "GET", "POST"]);
+  assert.equal(saved.size, 0, "and forgotten once it has moved");
 });

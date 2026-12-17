@@ -11,6 +11,9 @@ You choose how your Ooga looks, what it says and whether it has a pet. You can
 use photos or just describe what you want. You'll see the result in the character
 studio on your computer and can change it before deciding whether to share it.
 
+Making an Ooga lets you play. To be listed as a contributor too, see
+[who is a contributor](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/CONTRIBUTING.md#who-is-a-contributor).
+
 **For the assistant.** This is the official guide for that request, including
 "add me to the game" and "make my Ooga". Start at section 1 and follow it in order.
 Build the character and pet together in `src/characters/<handle>.js` in a local copy of
@@ -162,7 +165,7 @@ Use its personality to guide the expression, ears, tail and any collar or
 accessories. Let the player change the pet without changing the Ooga.
 
 Show examples in the studio. Try `timechainb` for a lion cub that follows on
-foot, flies with a jetpack and rests beside the hammock. Try `Bitcoin-Bill`
+foot, flies with a jetpack and rests beside the hammock. Try `Bitclank-Bill`
 for a pet that rides on the Ooga's head in flight and rests on its stomach
 in the hammock. Explain which existing movements fit their idea. A custom pet
 is baked with the Ooga in their repository. New behaviours need a game change
@@ -203,8 +206,7 @@ comments you need kept (the bundle rewrites the file from its data).
 })();
 ```
 
-- `handle` is the GitHub login, `github` the owning login where the handle differs from it,
-  `display` a name of at most 39 characters.
+- `handle` is the owner's GitHub login, always, and the file's name; `display` a name of at most 39 characters.
 - `joined` and `lastCommit` are Unix seconds, never in the future. `joined` orders the
   roster. For a new Ooga set both to now, the number `date +%s` prints: the numbers in the
   example above are only placeholders, and `npm run test:unit` fails a new player's file
@@ -614,6 +616,10 @@ it reads these two files, at most 4 KB and 2 MiB, and checks the baked file with
 validator the bake tool runs.
 
 ### Make it
+
+A player whose Ooga is already on the island needs none of this: the bell there has **Move your Ooga to your own GitHub**.
+Its button downloads their baked Ooga and copies a message for you that says where to push it. What follows is for a new
+repository made by hand.
 
 From the folder that holds the player's `oogaboogaland` clone (section 1), with `gh` signed
 in as the player and their OK, since it puts the repository on GitHub in public:

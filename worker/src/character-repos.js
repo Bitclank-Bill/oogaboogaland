@@ -62,6 +62,29 @@ export const parseManifest = (text) => {
   return manifest.characters;
 };
 
+// The handle the cast has for a name in an account's repository: the name itself, or the owner's Ooga where it is the
+// handle that Ooga had before (contributor-identities.js `FORMER`), so a rename never waits on the repository.
+const castHandleOf = (login) => {
+  for (const row of CAST.values()) if ((row.github_login || row.handle).toLowerCase() === login.toLowerCase()) return row.handle;
+  return null;
+};
+const castName = (handle, login) => handle === globalThis.BL.contributorIdentities.formerOf(login) ? castHandleOf(login) || handle : handle;
+
+// What an account published under its Ooga's other name, the former one or the new one a deploy has not brought the
+// cast to yet, moves to the name the cast has now, so a rename never leaves a published look unworn.
+const moveToCast = async (env, player) => {
+  const former = globalThis.BL.contributorIdentities.formerOf(player.login), now = former && castHandleOf(player.login);
+  if (!now) return [];
+  const changes = [];
+  for (const other of [former, player.login]) if (other !== now) {
+    const row = await env.DB.prepare("SELECT digest FROM character_published WHERE handle = ? AND player_id = ?").bind(other, player.id).first();
+    if (!row) continue;
+    const moved = await env.DB.prepare("UPDATE OR IGNORE character_published SET handle = ? WHERE handle = ? AND player_id = ?").bind(now, other, player.id).run();
+    if (moved.meta?.changes) changes.push({ handle: now, digest: row.digest });
+  }
+  return changes;
+};
+
 // One character's file, checked: the validator, then whose it is. Returns the canonical JSON or throws a refusal.
 export const checkCharacter = (text, handle, login) => {
   if (new TextEncoder().encode(text).length > baked.LIMITS.bytes) throw refusal(`${handle}: larger than ${baked.LIMITS.bytes} bytes`);
@@ -71,10 +94,12 @@ export const checkCharacter = (text, handle, login) => {
   if (problem) throw refusal(`${handle}: ${problem}`);
   const c = data.character;
   if (c.handle !== handle) throw refusal(`${handle}: its file names ${c.handle}`);
-  if ((c.github || c.handle).toLowerCase() !== login.toLowerCase()) throw refusal(`${handle}: belongs to ${c.github || c.handle}, not ${login}`);
-  const row = CAST.get(handle.toLowerCase());
+  // A file under the Ooga's former handle, in its owner's own repository, may name the login they had then or none.
+  if (handle !== globalThis.BL.contributorIdentities.formerOf(login) && (c.github || c.handle).toLowerCase() !== login.toLowerCase())
+    throw refusal(`${handle}: belongs to ${c.github || c.handle}, not ${login}`);
+  const name = castName(handle, login), row = CAST.get(name.toLowerCase());
   if (!row) throw refusal(`${handle}: not in the island's cast yet; a new Ooga joins with its joining pull request (docs/make-your-ooga.md, section 8)`);
-  if (row.handle !== handle || (row.github_login || row.handle).toLowerCase() !== login.toLowerCase()) throw refusal(`${handle}: the island's cast has it as someone else's`);
+  if (row.handle !== name || (row.github_login || row.handle).toLowerCase() !== login.toLowerCase()) throw refusal(`${handle}: the island's cast has it as someone else's`);
   return { text: JSON.stringify(data), body: data.body };
 };
 
@@ -114,7 +139,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
   const playerId = player.id, now = Math.floor(Date.now() / 1000);
   const link = await env.DB.prepare("SELECT repo_id, repo, head, verified_at, error FROM character_repos WHERE player_id = ?").bind(playerId).first() || {};
   let error = link.error ?? null, head = link.head ?? null, repo = link.repo ?? null, repoId = link.repo_id ?? null, verified = link.verified_at ?? 0;
-  const changes = [], notices = [];
+  const changes = await moveToCast(env, player), notices = [];
   const forget = async () => { changes.push(...await withdrawAll(env, playerId)); repoId = repo = head = null; verified = 0; };
   try {
     let sha = null, missing = false, settled = false;
@@ -142,9 +167,12 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
         if (force || sha !== head) {
           const handles = parseManifest(await file(info.full_name, sha, "ooga.json", MANIFEST_BYTES));
           const problems = [], kept = new Set();
-          for (const handle of handles) {
+          for (const named of handles) {
+            const handle = castName(named, info.owner.login);
+            // Named by its former handle and its own: its own is the one that counts.
+            if (handle !== named && handles.some((h) => h.toLowerCase() === handle.toLowerCase())) continue;
             try {
-              const { text, body } = checkCharacter(await file(info.full_name, sha, `characters/${handle}/character.json`, baked.LIMITS.bytes), handle, info.owner.login);
+              const { text, body } = checkCharacter(await file(info.full_name, sha, `characters/${named}/character.json`, baked.LIMITS.bytes), named, info.owner.login);
               const digest = await digestOf(text);
               const old = await env.DB.prepare("SELECT player_id, digest FROM character_published WHERE handle = ?").bind(handle).first();
               if (old && old.player_id !== playerId) throw refusal(`${handle}: published by another account`);
@@ -289,9 +317,9 @@ export const saveCharacter = async (request, env, player) => {
   if (!appConfigured(env)) return json({ error: "Saving to repositories is not set up here" }, 503);
   const now = Math.floor(Date.now() / 1000);
   // At most one save every SAVE_EVERY_S an account, claimed so two tabs at once save once. Its own timestamp, which
-  // only the player's own saves and checks move, so nothing anyone else sends can keep it refusing.
-  const claimed = await env.DB.prepare(`INSERT INTO character_repos (player_id, checked_at, acted_at) VALUES (?, 0, ?)
-    ON CONFLICT(player_id) DO UPDATE SET acted_at = excluded.acted_at WHERE character_repos.acted_at <= ?`).bind(player.id, now, now - SAVE_EVERY_S).run();
+  // only the player's own saves move, so neither a check just before it nor anything anyone else sends keeps it refusing.
+  const claimed = await env.DB.prepare(`INSERT INTO character_repos (player_id, checked_at, saved_at) VALUES (?, 0, ?)
+    ON CONFLICT(player_id) DO UPDATE SET saved_at = excluded.saved_at WHERE character_repos.saved_at <= ?`).bind(player.id, now, now - SAVE_EVERY_S).run();
   if (!claimed.meta?.changes) return json({ error: "Saved a moment ago; try again shortly" }, 429, { "retry-after": String(SAVE_EVERY_S) });
   let body;
   try { body = JSON.parse(await readBody(request, baked.LIMITS.bytes + 4096) || "null"); } catch { body = null; }
@@ -324,12 +352,19 @@ export const saveCharacter = async (request, env, player) => {
     const manifest = await readFile(token, full, "ooga.json", branch);
     let handles = [];
     if (manifest?.text) { try { handles = parseManifest(manifest.text); } catch { handles = null; } }
-    if (handles && !handles.some((h) => h.toLowerCase() === handle.toLowerCase())) {
+    // The name it had before gives way to the new one.
+    const others = handles?.filter((h) => h.toLowerCase() !== handle.toLowerCase() && castName(h, player.login) !== handle);
+    if (handles && (others.length < handles.length - 1 || !handles.some((h) => h.toLowerCase() === handle.toLowerCase()))) {
+      handles = others;
       if (handles.length >= CHARACTERS_PER_REPO) return json({ error: `ooga.json already names ${CHARACTERS_PER_REPO} characters` }, 409);
       const text = JSON.stringify({ standard: 1, characters: [...handles, handle] }) + "\n";
       await writeFile(token, full, "ooga.json", branch, text, manifest?.sha || null, `Name ${handle} in ooga.json`, author);
     }
-  } catch { return json({ error: "GitHub could not be written to just now; try again" }, 502); }
+  } catch (e) {
+    // An empty repository has no branch to write to.
+    if (e.refusal) return json({ error: `${e.message}. Add a README to it on GitHub, then save again` }, 409);
+    return json({ error: "GitHub could not be written to just now; try again" }, 502);
+  }
   const result = await syncRepository(env, player, { force: true });
   return json({ ...await status(env, player.id), saved: await digestOf(checked.text), error: result.error });
 };

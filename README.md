@@ -33,7 +33,7 @@ Oogas can swing, fire their AK-47s, reload and swap magazines in the HUB, with n
 
 Click, shoot or club the restless ghost to open the ghost-hunt lobby. Its menu frees the cursor to choose Ready or Not this time. Closing it restores crosshair mouse-look if you are in combat mode; declining in carry mode keeps its free cursor. During the hunt, controlled characters stay in combat mode, including after switching characters: X and the portrait cannot switch to carry until the hunt ends. Scroll and right-click still change views, and Tab or Escape can still free the cursor.
 
-- **Minimap:** a round radar in the corner that turns with your view: the terrain, landmarks, other players nearby as their Ooga's face, and the place Guide me leads to. Scroll over it or use its **+** and **−** to zoom. Press **I** (or **Map**, or click or tap the radar) for the full-screen map, with a panel of places and players beside it: drag to pan, scroll or pinch to zoom, **Recenter** to follow yourself again, and **North up** or **Heading up**. Tap a player to turn to them or track them, a landmark for Guide me or a look there, or the ground to drop a marker the minimap points to. Indoors, underground and in places with no outline of their own (the caves' halls, HQ, the Ember Den, the Timechain rooms, other lands) it draws a floor plan of the room around you, taken again as you walk on or change floor. Outdoors the trees, cave fronts, bridges and buildings around you are drawn over the terrain. It stays out of the games. The corner radar starts on for larger screens and off on phones; **Shift+I**, or the switch at the foot of the map's panel, shows or hides it, and this browser remembers the choice.
+- **Minimap:** a round radar in the corner that turns with your view: the terrain, landmarks, other players nearby as their Ooga's face, and the place Guide me leads to. Scroll over it or use its **+** and **−** to zoom. Both maps zoom out to fit the land up to a 110 m radius. Pan the full map to see farther. Press **I** (or **Map**, or click or tap the radar) for the full-screen map, with a panel of places and players beside it: drag to pan, scroll or pinch to zoom, **Recenter** to follow yourself again, and **North up** or **Heading up**. Tap a player to turn to them or track them, a landmark for directions, a view or a marker, or the ground to drop a marker the minimap points to. Indoors, underground and in places with no outline of their own (the caves' halls, HQ, the Ember Den, the Timechain rooms, other lands) it draws a floor plan of the room around you, taken again as you walk on or change floor. Outdoors the trees, cave fronts, bridges and buildings around you are drawn over the terrain. It stays out of the games. The corner radar starts on for larger screens and off on phones; **Shift+I**, or the switch at the foot of the map's panel, shows or hides it, and this browser remembers the choice.
 - **Destinations:** open **Map** (or press **I**) for the world's map. Choose a place in its list to see it on the map and read about it. **View** moves the camera while your Ooga stays where it stands. Move or press Escape to return to your Ooga. Use **Guide me there** on the hub for directions to entrances and bridges while driving an Ooga or gorilla. In ₿IFRÖST, find the destination’s window and walk through it. In a DSB room, walk up to the exit and use the door. On a standard gamepad, Menu opens Map, the stick or D-pad moves focus, A selects and B closes. The optional movement and Map guide can be replayed from Controls.
 - **Reset camera:** **0** restores framing at your current location in walking scenes. It keeps your actor, carry/combat mode and view type.
 - **Looks:** **Map** and the camera viewpoint tabs (the place buttons and each interior's stations) take the camera to a place for a look while your Ooga stands where it is, still yours. Any movement, camera input, carry/combat toggle or **Escape** ends the look, restores your own camera exactly as it was, and the movement goes on to your Ooga. In the Ember Den's overhead poker table views a drag turns the view round the table and the wheel or a pinch zooms it, without ending the look. A movement likewise ends Tess's tour at once.
@@ -147,10 +147,10 @@ With `debug=1`, contributor states follow activity timestamps; debug mode alone 
 
 Clanking requires a comma-separated cave list: `lab` for EntropyLab, `bca` for B.C.A., `obl` for Ooga Booga Land, and `lf` for Lightning Factory. Cave IDs (`c11`, `c10`, `c1`, `c2`) and repository names (`oogaboogax/entropylab`, `oogaboogax/bananacertifiedaccounting`, `oogaboogax/oogaboogaland`, `oogaboogax/lightningfoundry`) also work. Historical Lightning Factory/Foundry names and `bananapayserver` resolve to LF. Unknown caves are ignored; a clank entry with no valid caves sleeps. Workers cycle through only their listed caves. `&ooga=` makes everyone sleep. In normal play, recent contributions to either `lightningfoundry` or `bananapayserver` send the Ooga and its Clanker to the Lightning Factory cave.
 
-Example: five clanking owners, five chilling owners, and everyone else sleeping. w-s-bitcoin visits all three repositories, portlandhodl visits lab/OBL, DrNeski visits lab/LF, bc1gui visits the lab, and 2140data visits OBL. Append this query to the built page's address:
+Example: five clanking owners, five chilling owners, and everyone else sleeping. w-s-bitcoin visits all three repositories, portlandhodl visits lab/OBL, DrNeski visits lab/LF, ottoz0r visits the lab, and 2140data visits OBL. Append this query to the built page's address:
 
 ```text
-?debug=1&nosim=1&ooga=w-s-bitcoin:clank:lab,obl,lf&ooga=portlandhodl:clank:lab,obl&ooga=DrNeski:clank:lab,lf&ooga=bc1gui:clank:lab&ooga=2140data:clank:obl&ooga=SaniExp:chill&ooga=MrHodlX:chill&ooga=Holo-Elfstone:chill&ooga=Tmmmemcee:chill&ooga=YellowBrokeIt:chill
+?debug=1&nosim=1&ooga=w-s-bitcoin:clank:lab,obl,lf&ooga=portlandhodl:clank:lab,obl&ooga=DrNeski:clank:lab,lf&ooga=ottoz0r:clank:lab&ooga=2140data:clank:obl&ooga=SaniExp:chill&ooga=MrHodlX:chill&ooga=Holo-Elfstone:chill&ooga=Tmmmemcee:chill&ooga=YellowBrokeIt:chill
 ```
 
 B.C.A. seats two gorillas at its desks and stands a third at a wait spot until one frees. Three owners clanking only there show it:
@@ -185,7 +185,7 @@ Writes `oogaboogaland.html`, one self-contained page with the content policy pin
 
 For a smaller offline download, `npm run build:offline` also writes `untracked/offline/oogaboogaland-core.html` and `untracked/offline/lounge.roompack`. The core runs on its own. To visit the lounge across the bridge behind the casino bar, choose the matching pack at the plaque on the closed gate at the bridge head once per session. The regular `oogaboogaland.html` includes the same artwork and needs no pack.
 
-Two Cloudflare Workers serve the same site with GitHub sign-in, the shared island and voice: https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev and https://oogabooga.land (production) deploy through GitHub Actions, staging on every merge to `rock` and production by hand; `docs/cloudflare-setup.md` covers the setup and local development with `wrangler dev`, and `docs/auth-and-presence.md` the sign-in flow.
+Two Cloudflare Workers serve the same site with GitHub sign-in, the shared island and voice: https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev and https://oogabooga.land (production) deploy through GitHub Actions, both by hand; `docs/cloudflare-setup.md` covers the setup and local development with `wrangler dev`, and `docs/auth-and-presence.md` the sign-in flow.
 
 ### Deploying to Cloudflare
 
@@ -193,8 +193,8 @@ Deploy only through GitHub Actions, and keep Cloudflare's Git connection (Worker
 
 | Environment | URL | Deploys |
 |---|---|---|
-| Staging | https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev | on every merge to `rock`, then Ooga Chat's staging from the same commit; by hand on any branch: **Actions → Deploy OBL staging → Run workflow**, until the next merge replaces it |
-| Production | https://oogabooga.land | by hand once staging looks right: **Actions → Deploy OBL production → Run workflow** on `rock` |
+| Staging | https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev | by hand on any branch, to try a change before production: **Actions → Deploy OBL staging → Run workflow**. It stays until the next staging deploy. Ooga Chat's staging is a deploy of its own: **Deploy OC staging** |
+| Production | https://oogabooga.land | by hand when a maintainer decides, and after staging only for a change that needs trying there ([which ones](docs/pull-requests.md#after-the-merge)): **Actions → Deploy OBL production → Run workflow** on `rock` |
 
 Each workflow builds the site (`npm run build:site`), runs the Worker's checks, applies D1 migrations and deploys with `wrangler.<env>.jsonc`. A deploy drops live connections for a moment, and players reconnect on their own.
 
@@ -204,7 +204,7 @@ Don't:
 - run a plain `wrangler deploy` without `--config wrangler.<env>.jsonc`.
 
 After each deploy, from `worker/`:
-1. `npx wrangler deployments list --config ../wrangler.<env>.jsonc` shows one new deploy for the push.
+1. `npx wrangler deployments list --config ../wrangler.<env>.jsonc` shows one new deploy for the run.
 2. `npx wrangler secret list --config ../wrangler.<env>.jsonc` lists `GITHUB_CLIENT_SECRET` and `REALTIME_SECRET`.
 3. `curl -s https://<host>/api/me` returns `{"player":null}`, not HTML.
 4. Two players, one of them in a second browser or a private window, sign in with GitHub, see each other move, and hear each other after **Join voice**.
@@ -248,6 +248,8 @@ Public domain under [The Ooga Booga License](LICENSE), a caveman-speak dedicatio
 Third-party music and code keep their own licences: see [CREDITS.md](CREDITS.md).
 
 ## Contributing
+
+**Want to become a contributor?** A merged change, a bug report that gets fixed or an approved design all count, in any OogaBoogaX repository: see [who is a contributor](CONTRIBUTING.md#who-is-a-contributor).
 
 Start with [CONTRIBUTING.md](CONTRIBUTING.md): what the project is for, what needs no permission, what needs a maintainer's yes before you build it, and what is not wanted.
 
