@@ -4784,7 +4784,8 @@ const contributorActivityChecks = async () => {
   // baked lastCommit and sleeps in the HQ forever (the DrNeski/itsneski bug).
   // Characters younger than the committed bake are exempt: their login cannot
   // be in it yet, and CI regenerates the bake after each merge. So are invited
-  // guests (contributor-identities.js): no contributor, and never an NPC that sleeps.
+  // guests (contributor-identities.js): no contributor, and never an NPC that sleeps. Somebody credited by hand may
+  // have nothing public for Oogatron to see.
   const bakedLogins = new Set([
     ...live.jumbotronData.contributors.map((c) => c.login),
     ...Object.values(live.jumbotronData.leaderboards).flat().map((c) => c.login),
@@ -4792,7 +4793,8 @@ const contributorActivityChecks = async () => {
     ...live.jumbotronData.recent.map((c) => c.login)
   ].map((login) => login.toLowerCase()));
   const unjoined = live.characters.all()
-    .filter((c) => c.joined * 1e3 <= generatedAt && !bakedLogins.has((c.github || c.handle).toLowerCase()) && !live.contributorIdentities.invited(c.github || c.handle))
+    .filter((c) => c.joined * 1e3 <= generatedAt && !bakedLogins.has((c.github || c.handle).toLowerCase()) && !live.contributorIdentities.invited(c.github || c.handle)
+      && !live.contributorIdentities.CREDITED.has((c.github || c.handle).toLowerCase()))
     .map((c) => ({ handle: c.handle, joinKey: (c.github || c.handle).toLowerCase() }));
   record("characters: every join key (github || handle) matches a login in the baked Oogatron snapshot, so no Ooga sleeps forever on a mismatch", unjoined.length === 0,
     unjoined.length ? `fix the handle, add github: "<login>" to the character file, or regenerate src/js/jumbotron-data.js: ${JSON.stringify(unjoined)}` : "");

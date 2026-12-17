@@ -109,8 +109,15 @@
   // character files are bundled like anyone's, so the Worker lets them sign in as the owner of that Ooga, but the page
   // keeps them off the contributor roster: their Ooga joins only as its owner's own avatar (contributors.js
   // `addInvited`), with no NPC copy, bed or work of its own. Only the maintainer adds a login here; a character file
-  // cannot mark itself invited.
-  const INVITED = Object.freeze(new Set(["callebtc", "jcarlasare2186", "mononaut", "moonsettler", "reardencode", "rot13maxi"]));
+  // cannot mark itself invited. Work of theirs takes their line out just as it does a player's (next).
+  const INVITED = Object.freeze(new Set([
+    "callebtc",
+    "jcarlasare2186",
+    "mononaut",
+    "moonsettler",
+    "reardencode",
+    "rot13maxi"
+  ]));
   // Players: owners of a bundled Ooga with nothing else of theirs landed in the organization. Drawing one or changing its
   // look is playing, not contributing, so they are kept off the roster as a guest is, and keep their Ooga and sign-in.
   // Work of theirs merged in any OogaBoogaX repository takes their line out (scripts/contributor-players.mjs, after each
@@ -143,10 +150,11 @@
   ]));
   // Credited: contributors with no commit of their own. The same script adds somebody whose issue a merged pull request
   // closed; a maintainer adds the rest by hand (an approved design, a co-author, a private security report: CONTRIBUTING.md,
-  // Who is a contributor). worker/src/contributor-policy.js counts them as it counts anyone with a commit.
-  const CREDITED = Object.freeze(new Set([
-    "100megasats",
-    "bitcoinubuntu"
+  // Who is a contributor). Each with the day they were credited (UTC), which dates their Ooga when Oogatron has never
+  // seen them. worker/src/contributor-policy.js counts them as it counts anyone with a commit.
+  const CREDITED = Object.freeze(new Map([
+    ["100megasats", "2026-12-17"],
+    ["bitcoinubuntu", "2026-12-17"]
   ]));
   // In the cast as a character alone, a guest or a player, not as a contributor.
   const invited = (login) => typeof login === "string" && (INVITED.has(login.toLowerCase()) || PLAYERS.has(login.toLowerCase()));

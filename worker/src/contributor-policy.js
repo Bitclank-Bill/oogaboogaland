@@ -32,6 +32,11 @@ export const contributorRows = (stats, now = Date.now()) => {
       previous.lastCommit = Math.max(previous.lastCommit, lastCommit);
     } else rows.set(handle, { handle, joined, lastCommit });
   }
+  // Somebody credited by hand may have done nothing in public (a private security report): the day of it stands in.
+  for (const [handle, day] of globalThis.BL.contributorIdentities.CREDITED) {
+    const credited = time(day + "T00:00:00Z") / 1000;
+    if (!rows.has(handle) && credited * 1000 <= now) rows.set(handle, { handle, joined: credited, lastCommit: credited });
+  }
   return [...rows.values()].sort((a, b) => a.handle < b.handle ? -1 : a.handle > b.handle ? 1 : 0);
 };
 
