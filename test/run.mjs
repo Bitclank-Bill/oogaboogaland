@@ -56426,6 +56426,7 @@ const roomSocketChecks = async BL => {
     waiting.net.dispose();
     // Nobody at the page while it waits: it stops asking, and the next input asks again.
     const left = netFixture(BL, reply), now = Date.now;
+    left.BL.hud = { toast() {} };
     await left.net.start();
     const ws = left.sockets.at(-1); ws.onopen(); ws.onmessage({ data: JSON.stringify({ t: "kick", reason: "full" }) });
     const check = left.timers[0];
