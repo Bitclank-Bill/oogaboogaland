@@ -4118,7 +4118,9 @@
       const cut = CUTS[Math.max(0, Math.min(CUTS.length - 1, m.step))];
       if (m.w === "axe") env.audio().maul(p.x, p.y + 1, p.z);
       else if (!cut.slam) env.audio().sword(p.x, p.y + 1, p.z);
-      else { beamOn(cave); if (m.w === "axe") env.audio().pulseBoom(p.x, p.y, p.z, MAUL_BOOM); }
+      // The slam's orb, the only one, never taken from one under way; the maul's boom within earshot.
+      if (cut.slam && !st.beamCave) beamOn(cave);
+      if (cut.slam && m.w === "axe" && farOf(p) < CASTERS.ear) env.audio().pulseBoom(p.x, p.y, p.z, MAUL_BOOM);
       for (let i = 0; i < st.blows.length; i++) {
         const b = st.blows[i];
         if (b.t > 0) continue;
