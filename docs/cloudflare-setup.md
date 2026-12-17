@@ -5,7 +5,7 @@ The island runs as two Cloudflare Workers in the account `1e5c1e8f7c343bf6cabced
 | Worker | Address | Config | Deploys |
 |---|---|---|---|
 | `oogaboogaland-staging` | https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev | `wrangler.staging.jsonc` | on every merge to `rock` (once at the end of a merge queue burst), or by hand (`cloudflare-staging.yml`) |
-| `oogaboogaland-production` | https://oogabooga.land (www redirects there; the workers.dev address serves the page signed out) | `wrangler.production.jsonc` | by hand on `rock` (`cloudflare-production.yml`) |
+| `oogaboogaland-production` | https://oogabooga.land (www redirects there; `workers_dev` is off, since that address would pass by the zone's firewall and rate rules) | `wrangler.production.jsonc` | by hand on `rock` (`cloudflare-production.yml`) |
 
 The two share code and nothing else: each has its own D1 database, room, OAuth App, Realtime app, secrets and rate-limit counters. Everything below is done once per Worker.
 
@@ -41,7 +41,7 @@ Secrets cannot be read back once set; keep the OAuth client secrets, Realtime ap
 Run from `worker/` after `npm ci`, logged in with `npx wrangler login` as a member of the account (`npx wrangler whoami` lists it). `<env>` is `staging` or `production`.
 
 1. **D1.** `npx wrangler d1 create oogaboogaland-<env>`; put its id in `database_id` (wrangler may offer to add a second binding: keep only `DB`).
-2. **GitHub OAuth App** (OogaBoogaX → Settings → Developer settings → OAuth Apps → New): homepage `https://oogaboogaland-<env>.wickedsmartbitcoin.workers.dev`, callback `https://oogaboogaland-<env>.wickedsmartbitcoin.workers.dev/auth/callback`. Put the client id in `vars.GITHUB_CLIENT_ID`, then `npx wrangler secret put GITHUB_CLIENT_SECRET --config ../wrangler.<env>.jsonc`.
+2. **GitHub OAuth App** (OogaBoogaX → Settings → Developer settings → OAuth Apps → New): homepage `https://oogaboogaland-<env>.wickedsmartbitcoin.workers.dev` (`https://oogabooga.land` for production), callback the same with `/auth/callback`. Put the client id in `vars.GITHUB_CLIENT_ID`, then `npx wrangler secret put GITHUB_CLIENT_SECRET --config ../wrangler.<env>.jsonc`.
 3. **Voice.** dash.cloudflare.com → Realtime → Serverless SFU → Create `oogaboogaland-<env>`; put the App ID in `vars.REALTIME_APP_ID`, then `npx wrangler secret put REALTIME_SECRET --config ../wrangler.<env>.jsonc` with the App token. Without it **Join voice** says voice is unavailable and everything else works.
    For UDP-blocked networks, create a separate Realtime TURN key per environment and set `REALTIME_TURN_KEY_ID` and `REALTIME_TURN_TOKEN` as Worker secrets. Configure staging first. To exercise renewal quickly on staging, temporarily set `REALTIME_TURN_TTL` to `300` (accepted range 300–7200 seconds; default 7200), then restore the default after testing.
 4. **Tess's answers** (optional). An Anthropic API key from a workspace with a monthly spend limit, one key per Worker: `npx wrangler secret put ANTHROPIC_API_KEY --config ../wrangler.<env>.jsonc`. Without it `/api/tess` answers `closed` and Tess says only what the page knows by itself.

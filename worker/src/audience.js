@@ -25,6 +25,7 @@ import { decideCapability } from "./chat-capability.js";
 import { contributorForEnv } from "./contributor-access.js";
 import { oogatron, readContributorSnapshot } from "./contributor-policy.js";
 import { bridgeFeatures } from "./chat-bridge-protocol.js";
+import { flooding } from "./protocol.js";
 import { COPY_REVISION, freeCopySeat, SEAT_REVISION } from "./cloud-seats.js";
 import "../../src/js/equipment-wardrobe.js";
 import "../../src/js/emoji-data.js";
@@ -805,6 +806,8 @@ export class Audience extends DurableObject {
     let bucket = this.buckets.get(c.connId);
     if (!bucket) this.buckets.set(c.connId, bucket = { tokens: MSG_BURST, at: now });
     this.inspect.tick();
+    // One that keeps on far past its allowance is closed rather than answered for ever (protocol.js).
+    if (flooding(bucket, message, now, 0.2)) { this.close(c.connId, CLOSE.full, "flood"); return; }
     if (!take(bucket, now)) { this.inspect.count("rateLimited"); if (msg.requestId !== undefined) this.result(c.connId, msg.requestId, { ok: false, code: "rate_limited", retryable: true }); return; }
     if (msg.type === "join") return this.onJoin(c, msg);
     // A client that saw a revision gap asks again: counted, the one sign of a gap the server can see.
