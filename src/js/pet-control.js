@@ -89,9 +89,11 @@
     const dx = a[0] - p.x, dz = a[2] - p.z, distance = Math.hypot(dx, dz);
     let moved = 0;
     if (p.drive) {
+      // The room's bounds on a position, taken from the middle of the area its Ooga is in (net.js `sendPose`).
+      const o = BL.zoneMap.offsetOf(BL.net.state.zone);
       const floor = groundAt(a[0], a[2], p.feet + .45, p.feet + .45, cave);
       if (distance && Number.isFinite(floor) && Math.abs(floor - p.feet) <= .45
-        && Math.abs(a[0]) <= 360 && Math.abs(a[2]) <= 360 && floor >= -130 && floor <= 100
+        && Math.abs(a[0] - o.x) <= 360 && Math.abs(a[2] - o.z) <= 360 && floor >= -130 && floor <= 100
         && walkable(p.x, p.z, a[0], a[2], p.feet, .5, cave) && walkable(a[0], a[2], a[0], a[2], floor, .5, cave)) {
         p.x = a[0]; p.z = a[2]; p.feet = floor; moved = distance;
       }
