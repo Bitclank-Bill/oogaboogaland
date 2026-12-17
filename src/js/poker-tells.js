@@ -285,7 +285,7 @@
     BL.crew.reachArm(cave, A, p.forearmL, r.l, A.position.x, ay + k * (hy * c - hz * sn), az + k * (hy * sn + hz * c), 0, POLE_Y, POLE_Z);
     reachOne(cave, R, p.forearmR, r.r, r.foreR, e, x, y, z, -1);
   };
-  // Both fists of a sitter dealing the cards (a table its players deal), the left at `l` and the right at `r` (x y z in the
+  // Both fists of a sitter dealing (a table its players deal), the left at `l` and the right at `r` (x y z in the
   // figure's own frame) by `e`, the body leaning in only as far as either arm is too short.
   const DEAL_LEAN = 0.6, DEAL_BOW = 0.2;
   const deal = (cave, e, lx, ly, lz, rx, ry, rz) => {
