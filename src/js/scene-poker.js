@@ -5226,7 +5226,7 @@
     S.addChild(galleryLifts.root,basement.iceDeck);
     floorMemory=renderer.kind==="webgl2" && BL.pokerMarble.compact()?BL.pokerFloorMemory.create(renderer,root,
       {ocean:[basement.exterior],rooms:[basement,basement.iceDeck]},"casino"):null;
-    viewGroups=floorMemory && BL.pokerViewGroups.create({guests:room.occupants,tables:room.tables.map(t=>t.root),
+    viewGroups=floorMemory && BL.pokerViewGroups.create({hall:room.root,guests:room.occupants,tables:room.tables.map(t=>t.root),
       fixtures:[...room.root.children[0].children.filter(n=>n!==room.hall.root),...salons.root?.children || []]});
     roomLeave = document.querySelector('[data-poker="room-leave"]'); roomCanvas = ctx.canvas;
     roomLeave.addEventListener("click", onRoomLeave); roomLeave.addEventListener("close", roomLeaveClosed);
@@ -5909,12 +5909,15 @@
     basement.exterior.visible=inLowerCore || vaultView;
     treasury.glacier.shell.visible=vaultView;
     galleryLifts.root.visible=!vaultView;
-    // On a phone, leave out the ice under the hall and the lava lake beyond it while the floor hides them: only an eye
-    // near the glass can see down past the edge.
+    // On a phone, leave out the ice under the hall and the lava lake beyond it while the hall hides them: only an eye
+    // near the glass can see down past the edge, one looking out of the entrance, or one above the roof by the lifts.
     if(floorMemory){
-      const overFloor=interiorView && !inLowerCore && !nearLift && camera.position.y<8 &&
-        Math.abs(camera.position.x)<24 && camera.position.z> -28 && camera.position.z<30;
-      galleryLifts.root.ice.visible=basement.volcanoRoot.visible=!overFloor;
+      const eye=camera.position,inside=interiorView || salon<0 && crossing===BL.pokerCrossing.ZONE.HALL && !cabin && room.root.visible;
+      const overFloor=inside && !inLowerCore && !nearLift && eye.y>0 && eye.y<8 && Math.abs(eye.x)<24 && eye.z> -28 && eye.z<37 &&
+        (eye.z<20 || camera.target.z<eye.z);
+      const overRoof=inside && !galleryLifts.moving && eye.y>15 && eye.x<30;
+      galleryLifts.root.ice.visible=!overFloor && !(overRoof && Math.abs(pos.x)<22);
+      basement.volcanoRoot.visible=!overFloor && !overRoof;
     }
     basement.visible=inLowerCore && room.building.visible;
     // The casino's recessed transaction well projects past the rear glass.
@@ -5929,7 +5932,9 @@
     if(inLowerCore)suiteVisit.drawDoors(pos.x,pos.z,dt,calm);
     treasury.root.visible=salon!==1 && !inLowerCore;
     treasury.glacier.underside.visible=inLowerCore;
-    if(viewGroups)viewGroups.update(journey.valley);
+    // Under the sea nothing of the valley shows, except beside the east lift. The hall goes too, from seven metres down.
+    const under=inLowerCore?-camera.position.y:0;
+    if(viewGroups)viewGroups.update(journey.valley,under>7,under>3 && camera.position.x<30);
     renderOpts.viewGroups=viewGroups?.groups;
     if(floorMemory){
       const nearVault=salon<0 && !inLowerCore && pos.z<BL.pokerTreasury.bounds.z1+14;

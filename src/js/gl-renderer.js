@@ -4507,11 +4507,14 @@ void main() {
       if (level !== previous) states.set(node, level);
       return level === 0 ? g : level === 1 ? lods.medium : lods.far;
     };
-    // A scene's `viewGroups` (`poker-view-groups.js`): a box in world space, or a radius about its first node.
+    // A scene's `viewGroups` (`poker-view-groups.js`): a box in world space, a radius about its first node, or `hidden`
+    // where the scene already knows.
     const skippedNodes = [];
     const skipGroup = (group) => {
       const b = group.box, w = group.nodes[0].world;
-      if (b) {
+      if (group.hidden) {
+        // Left out whichever way the camera looks.
+      } else if (b) {
         let seen = true;
         for (let i = 0; seen && i < 24; i += 4) {
           const x = FRUSTUM[i], y = FRUSTUM[i + 1], z = FRUSTUM[i + 2];

@@ -37,8 +37,11 @@
     c.nodes.push(node); c.count += m.count;
     for (let k = 0; k < 3; k++) { c.box[k] = Math.min(c.box[k], b[k]); c.box[k + 3] = Math.max(c.box[k + 3], b[k + 3]); }
   };
-  const create = ({ fixtures, tables, guests }) => {
-    const groups = [], cells = new Map();
+  const create = ({ fixtures, tables, guests, hall }) => {
+    // The whole hall and the whole valley outside it, for an eye under the sea.
+    const above = { nodes: [hall], box: null, radius: Infinity, hidden: false, still: false, placed: false };
+    const valley = { nodes: [], box: null, radius: Infinity, hidden: false, still: false, placed: false };
+    const groups = [above], cells = new Map();
     // A wide or mixed fixture is taken apart, so each piece goes with its own part of the hall.
     const gather = node => {
       const m = sized(node), wide = m && Math.max(m.box[3] - m.box[0], m.box[5] - m.box[2]) > CELL * 1.5;
@@ -53,8 +56,10 @@
     let size = -1, station = null;
     return {
       groups,
-      /** Once a frame: guests come and go, and the station is built after the hall (`root`, trains running along z). */
-      update(root) {
+      /** Once a frame: guests come and go, and the station is built after the hall (`root`, trains running along z).
+       * `noHall` and `noValley` say the sea or the ice covers them. */
+      update(root, noHall, noValley) {
+        above.hidden = noHall; valley.hidden = noValley;
         if (size === guests.children.length && station === root) return;
         size = guests.children.length; station = root; groups.length = fixed;
         for (const node of guests.children) {
@@ -64,6 +69,7 @@
           if (radius < REACH) groups.push({ nodes: [node], box: null, radius, still: false, placed: false });
         }
         if (root) {
+          valley.nodes[0] = root; groups.push(valley);
           // The land round the station reaches back past the hall, so it goes by wide cells of its own.
           S.updateLocal(root); mat4.multiply(root.world, root.parent.world, root.local);
           const beyond = [], land = new Map(); let x = Infinity;
