@@ -110,6 +110,10 @@ or likeness without their permission.
 - **You answer for your PR.** Most code here is written with AI agents, and
   that is welcome. Read your own diff, run the change, and answer review
   yourself. "The agent did it" is not an explanation.
+- **Your agent stays with the PR.** It watches for the review and fixes what it
+  finds without being asked, until the PR merges.
+  [docs/pull-requests.md](docs/pull-requests.md) is the whole path, from issue
+  to production.
 - **Maintainers decide and merge.** A maintainer plays every change before it
   merges, so custom work can take days and rounds of notes. Automated reviews
   (they sign themselves Watchtower) point things out; they are not approval,
