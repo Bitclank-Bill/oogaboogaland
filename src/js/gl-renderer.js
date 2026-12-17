@@ -4506,6 +4506,20 @@ void main() {
       if (level !== previous) states.set(node, level);
       return level === 0 ? g : level === 1 ? lods.medium : lods.far;
     };
+    // A scene's `viewGroups` (`poker-view-groups.js`): a box in world space, or a radius about its first node.
+    const skippedNodes = [];
+    const skipGroup = (group) => {
+      const b = group.box, w = group.nodes[0].world;
+      if (b) {
+        let seen = true;
+        for (let i = 0; seen && i < 24; i += 4) {
+          const x = FRUSTUM[i], y = FRUSTUM[i + 1], z = FRUSTUM[i + 2];
+          seen = x * b[x > 0 ? 3 : 0] + y * b[y > 0 ? 4 : 1] + z * b[z > 0 ? 5 : 2] + FRUSTUM[i + 3] >= 0;
+        }
+        if (seen) return;
+      } else if (sphereInFrustum(w[12], w[13], w[14], group.radius)) return;
+      for (const node of group.nodes) if (node.visible) { node.visible = false; skippedNodes.push(node); }
+    };
     const collect = (node) => {
       if (!node.geometry || !rigMode && node.geometry.meshRig || hiddenFromCutaway(node) || cutawayFade === 1 && node.geometry.cutawayHide) return;
       if (collectingCapture && viewNodes.get(node) === shadowFrame) return;
@@ -6706,6 +6720,7 @@ void main() {
       }
       activeCount = 0;
       reflectorNodes.length = 0;
+      const mirrorShown = mirrorDebug.surfaceDrawn;
       mirror.node = mirror.record = null;
       mirror.portal = mirror.frontFacing = mirror.walkThrough = false;
       mirror.reveal = 0;
@@ -6731,6 +6746,15 @@ void main() {
           updateWorld(node, node.parent?.world || null);
           traverseVisible(node, collectForRender);
         }
+      } else if (opts.viewGroups && !mirrorShown) {
+        // Whole groups out of view are stepped over in one test each, their world matrices too when they stand still.
+        const groups = opts.viewGroups;
+        for (let i = 0; i < groups.length; i++) if (groups[i].still && groups[i].placed) skipGroup(groups[i]);
+        updateWorld(root, null);
+        for (let i = 0; i < groups.length; i++) if (!groups[i].still || !groups[i].placed) { skipGroup(groups[i]); groups[i].placed = true; }
+        traverseVisible(root, collectForRender);
+        for (let i = 0; i < skippedNodes.length; i++) skippedNodes[i].visible = true;
+        skippedNodes.length = 0;
       } else { updateWorld(root, null); traverseVisible(root, collectForRender); }
       for (let i = 0; i < activeCount; i++) activeRecords[i].viewCount = activeRecords[i].count;
       // Decide the one capture before collecting observer graphs. Every other camera keeps its texture
