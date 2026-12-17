@@ -86,6 +86,11 @@ PR=1234 WANT=review; for i in $(seq 60); do
       elif any(.statusCheckRollup[]; (.conclusion // .state) | IN("FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED")) then "CHECK FAILED"
       elif $review != "" and "'"$WANT"'" == "review" then "REVIEW CLEAN"
       else empty end')
+  [ -n "$now" ] || now=$(gh api graphql -F n="$PR" -f query='query($n: Int!) {
+    repository(owner: "OogaBoogaX", name: "oogaboogaland") { pullRequest(number: $n) { timelineItems(last: 1, itemTypes: [
+      ADDED_TO_MERGE_QUEUE_EVENT, REMOVED_FROM_MERGE_QUEUE_EVENT, PULL_REQUEST_COMMIT, HEAD_REF_FORCE_PUSHED_EVENT
+    ]) { nodes { ... on RemovedFromMergeQueueEvent { reason } } } } } }' --jq '
+    .data.repository.pullRequest.timelineItems.nodes[0].reason // "merged" | select(. != "merged") | "TURNED AWAY BY THE QUEUE: " + .')
   [ -n "$now" ] && break; sleep 60
 done; echo "${now:-NOTHING AFTER AN HOUR}"
 ```
@@ -102,6 +107,7 @@ done; echo "${now:-NOTHING AFTER AN HOUR}"
 | `REVIEW CLEAN` | Tell the person, then watch on with `WANT=merge` |
 | `CHECK FAILED` | Read the failing job (`gh pr checks 1234`, then `gh run view <run> --log-failed`) and fix the cause |
 | `CONFLICT` | Merge `rock` into your branch, keep both sides' intent, push, watch again |
+| `TURNED AWAY BY THE QUEUE` | Its checks ran on the queue's own commit, so the PR's still look green. Find the run with `gh run list --event merge_group`, fix the cause, push, watch again. With nothing to fix, ask a maintainer to queue it again |
 | `MERGED` | Go to **After the merge** |
 | `CLOSED` | Read the reason and tell the person. Do not reopen or rebuild it |
 | `NOTHING AFTER AN HOUR` | See **When nothing comes** |
@@ -111,7 +117,8 @@ done; echo "${now:-NOTHING AFTER AN HOUR}"
 Read all of it: the summary and the inline comments.
 
 ```sh
-gh pr view 1234 --json reviews --jq '.reviews[-1].body'
+gh pr view 1234 --json headRefOid,reviews --jq '.headRefOid as $head
+  | .reviews[] | select(.body | contains("reviewed=" + $head)) | "From \(.author.login):\n\(.body)\n"'
 gh api --paginate repos/OogaBoogaX/oogaboogaland/pulls/1234/comments --jq '.[] | "\(.path):\(.line) \(.body)\n"'
 ```
 
@@ -150,7 +157,6 @@ A review signed **Watchtower (supplemental)** comes from another maintainer's re
   when a PR that changes character files is turned away asking for it.
 - **Before every push, check the PR is still open and not queued** (`gh pr view 1234 --json state`, and the PR's page). A
   commit pushed to a merged branch reaches nobody: a later fix is a new branch from `rock` and a new PR.
-- **Turned away by the queue?** Open the failed run, fix it, push and watch again.
 - **PRs that build on one another:** say the order in each description, and keep the later ones drafts until the first
   has merged. Then point them at `rock`.
 

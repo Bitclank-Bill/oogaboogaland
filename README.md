@@ -194,7 +194,7 @@ Deploy only through GitHub Actions, and keep Cloudflare's Git connection (Worker
 | Environment | URL | Deploys |
 |---|---|---|
 | Staging | https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev | by hand on any branch, to try a change before production: **Actions → Deploy OBL staging → Run workflow**. It stays until the next staging deploy. Ooga Chat's staging is a deploy of its own: **Deploy OC staging** |
-| Production | https://oogabooga.land | by hand once staging looks right: **Actions → Deploy OBL production → Run workflow** on `rock` |
+| Production | https://oogabooga.land | by hand when a maintainer decides, and after staging only for a change that needs trying there ([which ones](docs/pull-requests.md#after-the-merge)): **Actions → Deploy OBL production → Run workflow** on `rock` |
 
 Each workflow builds the site (`npm run build:site`), runs the Worker's checks, applies D1 migrations and deploys with `wrangler.<env>.jsonc`. A deploy drops live connections for a moment, and players reconnect on their own.
 
