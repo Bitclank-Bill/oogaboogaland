@@ -82,14 +82,15 @@ const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).pa
 export const digestOf = async (text) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
 const gzip = async (text) => new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
 
+// The handles `ooga.json` names. None is how an owner takes their only character off the island.
 export const parseManifest = (text) => {
   let manifest;
   try { manifest = JSON.parse(text); } catch { manifest = null; }
-  if (!manifest || manifest.standard !== 1 || !Array.isArray(manifest.characters) || !manifest.characters.length
+  if (!manifest || manifest.standard !== 1 || !Array.isArray(manifest.characters)
     || manifest.characters.length > CHARACTERS_PER_REPO || Object.keys(manifest).some((k) => k !== "standard" && k !== "characters")
     || !manifest.characters.every((h) => typeof h === "string" && NAME.test(h))
     || new Set(manifest.characters.map((h) => h.toLowerCase())).size !== manifest.characters.length)
-    throw refusal(`ooga.json must be { "standard": 1, "characters": [one to ${CHARACTERS_PER_REPO} handles] }`);
+    throw refusal(`ooga.json must be { "standard": 1, "characters": [up to ${CHARACTERS_PER_REPO} handles] }`);
   return manifest.characters;
 };
 

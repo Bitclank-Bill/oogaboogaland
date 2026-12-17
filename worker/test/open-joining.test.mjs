@@ -163,7 +163,11 @@ test("rule: what the page poses every frame is checked before a character is pub
     "a head off the root": (d) => { d.parts.head = d.parts.snack; }, "an unknown part": (d) => { d.parts.wing = 1; }, "a bodiless torso": (d) => { delete d.nodes[d.parts.torso].geometry; },
     "a jetpack with no flame": (d) => { d.parts.jetpack = d.parts.gun; }, "a nunchaku with no chain": (d) => { d.character.look.nunchaku = true; },
     "no elbow": (d) => { delete d.build.elbow; }, "a short fist": (d) => { d.build.fist.tip.pop(); }, "no club rest": (d) => { d.build.clubRest = {}; }, "no club skin": (d) => { d.build.skins.club = {}; },
-    "a height in words": (d) => { d.character.look.height = "tall"; }, "a colour in words": (d) => { d.character.look.skin = "url(x)"; }, "half a bare head": (d) => { d.bare = { headOpen: d.build.headOpen }; },
+    "a height in words": (d) => { d.character.look.height = "tall"; }, "a colour in words": (d) => { d.character.look.skin = "url(x)"; }, "a gun with no rotation": (d) => { delete d.nodes[d.parts.gun].quaternion; }, "fingers with no rotation": (d) => { delete d.nodes[d.parts.fingersL].quaternion; },
+    "one node for two parts": (d) => { d.parts.sigil = d.parts.head; }, "a node twice in a list": (d) => { d.parts.nativeHat = [d.parts.face, d.parts.face]; }, "the root as a part": (d) => { d.parts.sigil = 0; },
+    "an arm trailing from itself": (d) => { d.nodes.push({ ...d.nodes[d.parts.snack], parent: d.parts.club }); d.parts.chuk = d.nodes.length - 1; d.parts.chukTrail = [d.parts.armR]; },
+    "a trail off the hand": (d) => { d.nodes.push({ ...d.nodes[d.parts.snack], parent: d.parts.club }, { ...d.nodes[d.parts.snack], parent: 0 }); d.parts.chuk = d.nodes.length - 2; d.parts.chukTrail = [d.nodes.length - 1]; },
+    "half a bare head": (d) => { d.bare = { headOpen: d.build.headOpen }; },
   })) assert.ok(broken(change), name);
 });
 
@@ -182,6 +186,17 @@ test("rule: a held-back account still withdraws what its manifest no longer name
   state.names = null;
   DB.raw.prepare("UPDATE character_repos SET publish_day = publish_day - 1").run();
   assert.equal((await syncRepository(env, me)).changes.length, 1, "the same commit is read once it may be");
+});
+
+test("rule: taking the only character out of the manifest withdraws it, and naming it again brings it back", async (t) => {
+  const { DB, env, state, files, me } = repository(t, { bucket: true });
+  await syncRepository(env, me);
+  state.head = 2; state.names = [];
+  const gone = await syncRepository(env, me);
+  assert.deepEqual([gone.changes, gone.error, files.size], [[{ handle: "newcomer", digest: null }], null, 0]);
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM character_published").get().n, 0);
+  state.head = 3; state.names = null;
+  assert.equal((await syncRepository(env, me)).changes.length, 1);
 });
 
 test("rule: a block set while a repository is being read publishes nothing from it", async (t) => {

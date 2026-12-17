@@ -84,18 +84,24 @@
   const EXTRA = Object.freeze({ dog: [null, true], jetpack: [null, false], jetFlame: ["jetpack", true], board: [null, true], shield: ["forearmL", true], chuk: ["club", true] });
   const SINGLE = Object.freeze(["sigil", "shinR", "shinL", "footR", "footL", "toesR", "toesL", "fringeR", "fringeL", "fringeBack", "loin"]);
   const LISTS = Object.freeze(["gunBananas", "nativeHat", "nativeHeadgear", "chukTrail", "boardWheels", "hangers", "torch", "sigilVeil", "kneeR", "kneeL"]);
+  // The parts whose rotation the page writes as a quaternion in place, where any other node is given one when it needs it.
+  const TURNED = Object.freeze(["gun", "fingersR", "fingersL"]);
   const has = (v, keys) => plain(v) && keys.every((k) => finite(v[k]));
   // Whether `P` names a rig the page can pose, or the first part that is wrong.
   const rigProblem = (P, N, look) => {
+    // Each part is a node of its own and never the root: the page moves some to another parent as they are used.
+    const used = new Set([0]);
     for (const [k, v] of Object.entries(P)) {
+      for (const id of Array.isArray(v) ? v : [v]) { if (used.has(id)) return k; used.add(id); }
       const at = RIG[k] || EXTRA[k];
       if (LISTS.includes(k) ? !Array.isArray(v) : Array.isArray(v) || !at && !SINGLE.includes(k)) return k;
       if (at && (N[v].parent !== (at[0] === null ? 0 : P[at[0]]) || at[1] && N[v].geometry === undefined)) return k;
     }
     for (const k of [...Object.keys(RIG), "gunBananas"]) if (P[k] === undefined) return k;
+    for (const k of TURNED) if (N[P[k]].quaternion === undefined) return k;
     // What one part, or a trait read beside it, needs of another.
     if ((P.jetpack === undefined) !== (P.jetFlame === undefined) || look.footRockets && P.jetpack === undefined) return "jetFlame";
-    if (look.nunchaku && P.chuk === undefined || (P.chuk === undefined) !== (P.chukTrail === undefined) || P.chukTrail && !P.chukTrail.length) return "chukTrail";
+    if (look.nunchaku && P.chuk === undefined || (P.chuk === undefined) !== (P.chukTrail === undefined) || P.chukTrail && !(P.chukTrail.length && P.chukTrail.every((id) => N[id].parent === P.armR))) return "chukTrail";
     if (P.hangers && !P.hangers.every((id) => N[id].hang > 0 && N.some((n) => n.parent === id))) return "hangers";
     for (const k of ["legR", "legL"]) if (N[P[k]].skins && !["stand", "seated", "ground"].every((pose) => N[P[k]].skins[pose] !== undefined)) return k;
     return null;
