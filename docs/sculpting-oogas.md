@@ -6,6 +6,28 @@ Use this guide when a drawing needs a custom mesh or something looks right from
 only one angle. The examples come from two sculpted Oogas, one broad and one
 slim. Keep the player’s own silhouette, expression and style.
 
+## Try both studies
+
+From the repository root, run the local Studio with the examples enabled.
+
+```sh
+npm run character:studio -- --studies
+```
+
+Choose **Ooga Study Male** or **Ooga Study Female** in the character list.
+To start with the slim study, run
+`npm run character:studio -- ooga-study-female --studies`.
+Add `--no-open` to print the address without opening a browser.
+Press **1** for the club, **2** for the rifle, **X** to switch between
+carry and combat and **J** for the jetpack. Walk with **W A S D** and
+try the **Bed** and **Hammock** buttons. Use **Free cam** for low angles.
+
+The examples use fixed sample identities for their stones. They load only
+with this flag and leave the shared defaults and contributor files alone.
+Edit [the sculpt](../scripts/ooga-studies/sculpt.js) for shape and colour or
+[the Studio rig](../scripts/ooga-studies/rig.js) for joint fit, cloth and
+grips. Saving reloads the preview. Stop the server with **Ctrl+C**.
+
 **What travels with a character?** A character can supply shapes, colours,
 pivots, measurements and supported poses. Use the stock body or
 [Body Frame V2](make-your-ooga.md#body-frame-v2) where it fits. The studies also
