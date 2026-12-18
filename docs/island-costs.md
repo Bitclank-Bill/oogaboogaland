@@ -188,17 +188,23 @@ Provide this shape in each staged run's `network` field. The numbers below are f
 ```json
 {
   "runId": "11111111111111111111111111111111", "startMs": 60000, "endMs": 120000,
-  "transport": { "opens": 2, "messages": 110, "bytes": 7000, "replies": 120,
+  "transport": { "opens": 2, "messages": 110, "batches": 410, "bytes": 7000, "replies": 120,
     "failures": 1, "baselines": 3, "reconnects": 1 },
   "balancing": { "repairs": 0, "moves": 1, "overflows": 1 },
-  "receivedBatches": 100, "fallbackRpc": 2
+  "receivedMessages": 100, "receivedBatches": 400, "fallbackRpc": 2
 }
 ```
 
 - Cover the same complete run at both ends. Collect the sender's link counters, including
   reconnects within successful opens, enqueue failures and full snapshots. Replies can include
-  resynchronization requests. Measure `receivedBatches` at the receiving objects. Keep failed
+  resynchronization requests. Count `receivedMessages` at the receiving objects. Keep failed
   sends separate. Set each counter to zero only when verified, including a disabled transport.
+- A physical WebSocket message carries one through eight logical batches. The receiving
+  side counts each envelope once for billing, even if it holds eight updates. `messages`
+  and `receivedMessages` count physical data messages sent and received. `replies` is
+  also physical. `batches` and `receivedBatches` count logical updates. Capture the
+  whole drained window. Reject partial counters or unexplained losses. Older uncombined
+  records may omit both `receivedMessages` and `batches` together only for comparison.
 - Read `counts.balancing` at drain for outstanding repairs. Include successful automatic moves
   and new overflow owners over the run. Never sum repeated snapshots of the pending repair count.
   A positive repair count is preserved so the release gate can stop promotion.
@@ -206,7 +212,7 @@ Provide this shape in each staged run's `network` field. The numbers below are f
   both directions, or 15 request units already inside provider usage. The 110 enqueued sends
   are diagnostic. Reconnects, snapshots and failed attempts receive no extra assumed charge.
   When using provider counters each category must cover the corresponding network subset.
-- The comparison replaces just those 15 units with 102 hypothetical RPC units (one per
+- The comparison replaces just those 15 units with 402 hypothetical RPC units (one per
   delivered batch plus two fallback calls), preserving all other usage and the same prior
   account baseline. A positive `comparison.differenceUsd` means the RPC alternative costs more.
   Both layouts share the same rounded blocks. Verify CPU, connection duration, idle wakes,
@@ -217,14 +223,14 @@ Provide this shape in each staged run's `network` field. The numbers below are f
 When the #1482, #1485 and #1486 draft tools are available, save the aggregate output of
 `node scripts/island-routing.mjs --combined --players 1000` outside the checkout and pass
 it to `--settle`. Also compare 280 and 500. The command adds the link upgrades, received
-batches, replies and fallback calls to the simulated input request units once. It keeps
+data messages, replies and fallback calls to the simulated input request units once. It keeps
 these counters under `offlineRouting`, separate from real staging evidence. A rehearsal
 has zero provider spend.
 
 The original production illustration budgets one stream per partition to a shared relay.
 The dense implementation multiplexes many origins over each directed link. With 32 owners
 a full update still needs 992 directed origin-to-destination batches. A smaller number of
-sockets does not reduce that delivery count. In one short in-process 1,000-fixture check
+sockets does not reduce that delivery count. In an earlier uncombined 1,000-fixture check
 there were 186 simultaneous links, 187 opens including a reconnect, 1,024 received batches
 and 1,024 replies. That represents 289.4 modeled link request units before client traffic.
 One full baseline plus reconnect and a final update cannot establish a sustained rate.
@@ -238,6 +244,14 @@ one call per delivery. The scenarios hold costs outside relay requests equal. Th
 estimate provider limits, retries after startup, additional persistent pose writes, CPU
 pressure, location-dependent transfer or idle savings. Reconcile these separately. Do not
 replace an approved monthly forecast with a synthetic sensitivity row.
+
+The additional `partitioned` scenario includes one awake Room per owner. Compare its RPC
+and unpacked stream totals against its own `packedUsd`. This optimistic case assumes one
+data message per active directed link per round, at least the ceiling of logical deliveries
+divided by eight, and one physical acknowledgment per data message. It assumes all links
+carry work in a full round. Timers, uneven route lengths and batch size limits may prevent
+this degree of packing. The illustration excludes membership renewal and other control
+traffic. Measure those separately before projecting production cost.
 
 For a staged run with a dense outside drill include `network.lifecycle` from the same window.
 Record the outside population, active owners, distinct owners observed, smallest complete

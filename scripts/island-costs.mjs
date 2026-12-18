@@ -198,12 +198,20 @@ export function denseCosts({ outside, owners, peakLinks }, rates = prices) {
     throw new Error("Invalid dense routing dimensions");
   const pairs = owners * (owners - 1);
   const base = production({ players: outside, partitions: owners, awake: 2 * owners + 4, relayHz: 0 });
-  const withRequests = n => quote({ ...base, objectRequests: base.objectRequests + n }, { includePlan: true, rates }).usd;
+  // The earlier illustration only has movement and motion owners. A partitioned
+  // socket home also stays awake. Show its effect separately from packet packing.
+  const homes = production({ players: outside, partitions: owners, awake: 3 * owners + 4, relayHz: 0 });
+  const withRequests = (n, units = base) =>
+    quote({ ...units, objectRequests: units.objectRequests + n }, { includePlan: true, rates }).usd;
+  const minimumMessages = Math.max(peakLinks, Math.ceil(pairs / 8));
   return { pairs, peakLinks, awake: 2 * owners + 4, monthly: [1, 5, 10, 20].map(hz => {
     const batches = pairs * hz * 720 * 3600;
     // One received batch and one received reply, plus one initial upgrade for each link.
     const streamUnits = peakLinks + 2 * batches / 20;
-    return { hz, batches, streamUnits, streamUsd: withRequests(streamUnits), rpcUsd: withRequests(batches) };
+    const packedUnits = peakLinks + 2 * minimumMessages * hz * 720 * 3600 / 20;
+    return { hz, batches, streamUnits, streamUsd: withRequests(streamUnits), rpcUsd: withRequests(batches),
+      partitioned: { awake: 3 * owners + 4, minimumMessages, packedUnits, packedUsd: withRequests(packedUnits, homes),
+        streamUsd: withRequests(streamUnits, homes), rpcUsd: withRequests(batches, homes) } };
   }) };
 }
 
@@ -249,10 +257,24 @@ function networkWindow(s, network, observed, actual) {
   const balancing = counters(network.balancing, placementFields);
   const { receivedBatches, fallbackRpc } = counters(network, ["receivedBatches", "fallbackRpc"]);
   const { opens, reconnects, messages, bytes, replies } = transport;
-  const received = receivedBatches + replies;
+  // Legacy runs had exactly one batch per data message. Mixed versions cannot
+  // establish the receiver count. Charge received envelopes, including reply envelopes.
+  const packed = network.receivedMessages !== undefined || network.transport.batches !== undefined;
+  const receivedMessages = packed ? network.receivedMessages : receivedBatches;
+  if (packed) {
+    const batches = network.transport.batches;
+    if (!counter(receivedMessages) || !counter(batches) || receivedMessages > messages ||
+        receivedMessages > receivedBatches || receivedBatches > receivedMessages * 8 ||
+        messages > batches || batches > messages * 8 || receivedBatches > batches ||
+        batches - receivedBatches < messages - receivedMessages ||
+        batches - receivedBatches > (messages - receivedMessages) * 8)
+      throw new Error("Inconsistent physical and logical traffic");
+    transport.batches = batches;
+  }
+  const received = receivedMessages + replies;
   const units = opens + fallbackRpc + received / 20;
   const provider = observed?.counters;
-  if (reconnects > opens || receivedBatches > messages || !!messages !== !!bytes ||
+  if (reconnects > opens || receivedMessages > messages || !!messages !== !!bytes ||
       !counter(received) || !counter(opens + fallbackRpc + receivedBatches) ||
       (actual && units > actual.units.objectRequests) || (provider &&
       (opens > provider.ordinary || fallbackRpc > provider.rpc || received > provider.received)))
@@ -260,7 +282,8 @@ function networkWindow(s, network, observed, actual) {
   // Hold delivered work, fallback RPC and all non-request costs fixed.
   const rpcUnits = receivedBatches + fallbackRpc;
   const lifecycle = network.lifecycle == null ? null : lifecycleWindow(s, network.lifecycle);
-  return { transport, balancing, receivedBatches, fallbackRpc, units, rpcUnits, lifecycle };
+  return { transport, balancing, receivedBatches, ...(packed ? { receivedMessages } : {}),
+    fallbackRpc, units, rpcUnits, lifecycle };
 }
 
 // Price an in-progress campaign against a fixed account baseline. Unbilled usage

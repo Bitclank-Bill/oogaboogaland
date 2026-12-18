@@ -259,3 +259,28 @@ test("rule: reconcile observed supervision and two-pass drain without hiding a r
     assert.throws(() => settle(altered), /drain/);
   }
 });
+
+test("contract: bill received envelopes once and keep unpacked RPC work independent", () => {
+  const group = staged();
+  const batch = group.runs[0].network;
+  batch.transport.batches = 410;
+  batch.receivedBatches = 400;
+  batch.receivedMessages = 100;
+  const priced = settle(group).cases[0].network;
+  assert.equal(priced.units, 15);
+  assert.equal(priced.rpcUnits, 402);
+  assert.equal(priced.receivedMessages, 100);
+  for (const change of [
+    n => { delete n.receivedMessages; }, n => { delete n.transport.batches; },
+    n => { n.receivedMessages = 49; }, n => { n.receivedMessages = 111; },
+    n => { n.transport.batches = 409; }, n => { n.transport.batches = 481; }
+  ]) {
+    const alternate = structuredClone(group);
+    change(alternate.runs[0].network);
+    assert.throws(() => settle(alternate), /physical/);
+  }
+  const { partitioned } = denseCosts({ outside: 1000, owners: 32, peakLinks: 186 }).monthly[2];
+  assert.equal(partitioned.awake, 100);
+  assert.equal(partitioned.minimumMessages, 186);
+  assert.ok(partitioned.packedUsd < partitioned.streamUsd && partitioned.streamUsd < partitioned.rpcUsd);
+});
