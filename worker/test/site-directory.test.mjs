@@ -37,6 +37,7 @@ test("contract: every staging partition and casino relay shares one panel withou
   const env = { ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", DESTINATION_ADMISSION: "1", DESTINATION_CASINO: "1" };
   const names = rosterSources(env);
   assert.equal(names.length, 35);
+  assert.deepEqual(rosterSources({ ...env, MOVEMENT_HOST: "drain" }), names);
   assert.deepEqual(rosterSources({ ...env, ENVIRONMENT: "production" }), SOURCES);
   const { rooms, flush, up } = fixture(env);
   let id = 0;

@@ -166,7 +166,7 @@ The staging Worker has an optional `site-roster-v1` feature (#1483). Migration v
 staging deployment can set it to `"1"`. Restore zero and reconnect to roll back, leaving the migration in place.
 Production has no binding. Older pages ignore the extra fields. No World Map viewer or second socket is needed.
 
-The island and aquarium Rooms register by default. On staging, `MOVEMENT_HOST=partitioned` also registers
+The island and aquarium Rooms register by default. On staging, `MOVEMENT_HOST=partitioned` or `drain` also registers
 `island:1` through `island:32`. Enabling both destination admission and casino adds `emberden-casino`.
 Each signals changes after a 100 ms debounce. The directory batches for
 500 ms, reads the latest rows from changed sources and sends at most one ordinary delta to each occupied Room. A missing

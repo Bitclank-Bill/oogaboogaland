@@ -7,7 +7,7 @@ export const SOURCES = ["island", "emberden-aquarium"];
 const partitions = Array.from({ length: 32 }, (_, i) => "island:" + (i + 1));
 export function rosterSources(env) {
   if (env.ENVIRONMENT !== "staging") return SOURCES;
-  const names = env.MOVEMENT_HOST === "partitioned" ? SOURCES.concat(partitions) : SOURCES;
+  const names = env.MOVEMENT_HOST === "partitioned" || env.MOVEMENT_HOST === "drain" ? SOURCES.concat(partitions) : SOURCES;
   return env.DESTINATION_ADMISSION === "1" && env.DESTINATION_CASINO === "1" ? names.concat("emberden-casino") : names;
 }
 const TRANSFER_MS = 3000, MAX_PENDING = 32, RESYNC_MS = 2000;
