@@ -9,7 +9,15 @@
   // save themselves; a frame loop runs only while the dialog is open.
   const G = BL.gamepad, B = G.BUTTON, P = G.PLACE;
   const S = 0, E = 1, W = 2, N = 3, LB = 4, RB = 5, LT = 6, RT = 7, VIEW = 8, MENU = 9, LS = 10, RS = 11, UP = 12, DOWN = 13, LEFT = 14, RIGHT = 15, HOME = 16, PAD = 17;
-  const COLORS = { xbox: ["g-xa", "g-xb", "g-xx", "g-xy"], playstation: ["g-pcross", "g-pcircle", "g-psquare", "g-ptri"], stadia: ["g-xa", "g-xb", "g-xx", "g-xy"] };
+  // Front views in the same coordinate system as the live stick and button overlays.
+  const SHELLS = {
+    xbox: "M100 56 Q225 70 350 56 C398 56 426 136 434 230 Q439 275 407 274 C387 274 374 237 349 210 Q225 193 101 210 C76 237 63 274 43 274 Q11 275 16 230 C24 136 52 56 100 56 Z",
+    playstation: "M92 54 Q225 43 358 54 C406 57 434 151 434 248 Q433 281 412 278 C384 273 362 218 336 188 Q297 223 261 203 L189 203 Q153 223 114 188 C88 218 66 273 38 278 Q17 281 16 248 C16 151 44 57 92 54 Z",
+    nintendo: "M103 52 Q225 55 347 52 Q401 51 416 121 L432 219 Q438 260 410 268 Q386 278 362 241 L336 203 Q225 193 114 203 L88 241 Q64 278 40 268 Q12 260 18 219 L34 121 Q49 51 103 52 Z",
+    stadia: "M93 55 Q225 57 357 55 C406 56 423 118 432 214 C439 287 384 295 361 245 L339 200 Q225 218 111 200 L89 245 C66 295 11 287 18 214 C27 118 44 56 93 55 Z",
+    generic: "M100 56 H350 Q398 56 410 104 L430 218 Q438 262 394 262 L341 208 H109 L56 262 Q12 262 20 218 L40 104 Q52 56 100 56 Z"
+  };
+  const COLORS = { xbox: ["g-xa", "g-xb", "g-xx", "g-xy"], playstation: ["g-pcross", "g-pcircle", "g-psquare", "g-ptri"] };
   const CONTEXT_IDS = Object.keys(G.CONTEXTS);
   const STEPS = [[S, "the bottom face button"], [E, "the right face button"], [W, "the left face button"], [N, "the top face button"],
     [LB, "the left bumper"], [RB, "the right bumper"], [LT, "the left trigger"], [RT, "the right trigger"],
@@ -20,25 +28,28 @@
   const create = ({ ready, current, hold }) => {
     const $ = (id) => document.getElementById(id);
     const dialog = $("pad-settings"), svg = $("pad-diagram"), tabs = $("pad-tabs"), list = $("pad-list"), hintEl = $("pad-hint");
+    const actions = $("pad-actions"), tune = $("pad-tune"), assign = $("pad-assign"), adjust = $("pad-adjust");
+    const reset = $("pad-reset"), pages = assign.parentElement;
     const toastEl = $("pad-toast"), toastText = $("pad-toast-text"), undoButton = $("pad-toast-undo");
     let tab = "foot", capture = null, setup = null, raf = 0, owner = null, undo = null, toastTimer = 0;
     const nodes = {};
     let sticks = [];
     const family = () => G.family;
-    const name = (i) => G.glyph(i);
+    const name = i => G.glyph(i);
+    const stickSide = e => G.feel.swap ? 1 - e.stick : e.stick;
+    const stickLabel = side => side ? "Right stick" : "Left stick";
     const def = () => G.CONTEXTS[tab];
     const glyph = (i) => {
       const el = document.createElement("span");
       const colors = COLORS[family()];
-      el.className = "pad-glyph" + (i < 4 ? " round" : "") + (colors && i < 4 ? " " + colors[i] : "");
-      el.textContent = name(i);
+      el.className = "pad-glyph" + (i < 4 && family() !== "generic" ? " round" : "") + (colors && i < 4 ? " " + colors[i] : "");
+      el.textContent = (i === LS || i === RS ? "Press " : "") + name(i);
       return el;
     };
     const stickGlyph = (side) => {
       const el = document.createElement("span");
-      el.className = "pad-glyph stick";
-      el.textContent = side ? "R" : "L";
-      el.title = side ? "Right stick" : "Left stick";
+      el.className = "pad-glyph";
+      el.textContent = stickLabel(side);
       return el;
     };
     const mk = (tag, attrs, parent) => {
@@ -47,43 +58,79 @@
       (parent || svg).appendChild(n);
       return n;
     };
-    // The diagram in the family's layout: PlayStation's d-pad high and its sticks low, the others' offset sticks.
+    // Keep the physical places fixed when swapping the sticks' jobs. Only the dots and action labels change.
     const draw = () => {
       svg.replaceChildren();
       for (const k in nodes) delete nodes[k];
-      const ps = family() === "playstation";
-      mk("path", { class: "body", d: "M96 64 Q200 50 304 64 Q352 70 366 118 Q388 196 372 232 Q356 262 326 252 Q300 242 282 206 Q240 196 200 196 Q160 196 118 206 Q100 242 74 252 Q44 262 28 232 Q12 196 34 118 Q48 70 96 64 Z" });
-      const ctl = (i, shape, x, y, w, h, small) => {
-        const g = mk("g", { class: "ctl" + (small ? " small" : ""), "data-i": i });
-        if (shape === "c") mk("circle", { class: "cap", cx: x, cy: y, r: w }, g);
-        else mk("rect", { class: "cap", x: x - w / 2, y: y - h / 2, width: w, height: h, rx: Math.min(8, h / 2) }, g);
-        const t = mk("text", { x, y }, g);
-        t.textContent = i === LS || i === RS ? "" : name(i);
-        if (COLORS[family()] && i < 4) t.classList.add(COLORS[family()][i]);
+      shown = -1;
+      const layout = family(), ps = layout === "playstation", stadia = layout === "stadia", xbox = layout === "xbox";
+      const symmetric = ps || stadia;
+      svg.setAttribute("aria-label", `${G.FAMILIES[layout]} controller layout. ${symmetric ? "Both sticks below the D-pad and face buttons." : "Left stick above the D-pad, right stick below the face buttons."}`);
+      const defs = mk("defs", {});
+      const gradient = mk("linearGradient", { id: "pad-shell", x2: 0, y2: "100%" }, defs);
+      const tones = symmetric ? ["#fff", "#dadde4", "#90969e"] : xbox ? ["#51565b", "#303438", "#171a1e"] : ["#50555c", "#292b32", "#111318"];
+      tones.forEach((color, i) => mk("stop", { offset: i / 2, "stop-color": color }, gradient));
+      const ctl = (i, x, y, w, h, label = name(i)) => {
+        const g = mk("g", { class: "ctl", "data-i": i });
+        mk("title", {}, g).textContent = i === LS || i === RS ? stickLabel(i === RS) : name(i);
+        if (h) mk("rect", { class: "cap", x: x - w / 2, y: y - h / 2, width: w, height: h, rx: Math.min(8, h / 2) }, g);
+        else mk("circle", { class: "cap", cx: x, cy: y, r: w }, g);
+        if (label) {
+          const t = mk("text", { x, y }, g);
+          t.textContent = label;
+          if (label.length > 2) t.classList.add("small");
+          if (COLORS[layout] && i < 4) t.classList.add(COLORS[layout][i]);
+        }
         nodes[i] = g;
         return g;
       };
-      ctl(LT, "r", 92, 20, 58, 22); ctl(RT, "r", 308, 20, 58, 22);
-      ctl(LB, "r", 92, 46, 70, 18, true); ctl(RB, "r", 308, 46, 70, 18, true);
-      ctl(N, "c", 304, 94, 13); ctl(E, "c", 330, 120, 13); ctl(W, "c", 278, 120, 13); ctl(S, "c", 304, 146, 13);
-      const dp = ps ? [96, 120] : [150, 176], ls = ps ? [150, 178] : [96, 120], rs = [250, 178];
-      ctl(UP, "r", dp[0], dp[1] - 19, 16, 18); ctl(DOWN, "r", dp[0], dp[1] + 19, 16, 18);
-      ctl(LEFT, "r", dp[0] - 19, dp[1], 18, 16); ctl(RIGHT, "r", dp[0] + 19, dp[1], 18, 16);
-      if (ps) ctl(PAD, "r", 200, 98, 74, 34, true);
-      ctl(VIEW, "r", ps ? 140 : 172, ps ? 84 : 110, 34, 14, true); ctl(MENU, "r", ps ? 260 : 228, ps ? 84 : 110, 34, 14, true);
-      ctl(HOME, "c", 200, ps ? 140 : 84, 10, 0, true);
+      for (const x of [96, 354]) {
+        ctl(x === 96 ? LT : RT, x, 16, 59, 24);
+        ctl(x === 96 ? LB : RB, x, 44, 83, 24);
+      }
+      mk("path", { class: "body", d: SHELLS[layout] });
+      if (ps) {
+        mk("path", { fill: "#191d26", d: "M152 52 H298 L310 115 Q312 148 370 163 L415 268 Q364 185 333 197 Q297 223 261 203 H189 Q153 223 117 197 Q86 185 35 268 L80 163 Q138 148 140 115Z" });
+        mk("path", { stroke: "#699aff", "stroke-width": 3, fill: "none", d: "M150 62 L160 113 M300 62 L290 113" });
+        ctl(PAD, 225, 85, 126, 58);
+        ctl(VIEW, 136, 74, 14, 24, "⁝"); ctl(MENU, 314, 74, 14, 24, "≡");
+        ctl(HOME, 225, 158, 14);
+        mk("rect", { x: 214, y: 181, width: 22, height: 5, rx: 2, fill: "#666b72" });
+      } else if (layout === "nintendo") {
+        mk("path", { fill: "#121318", d: "M34 132 Q79 170 112 202 L87 240 Q65 275 41 266 Q14 259 20 219Z M416 132 Q371 170 338 202 L363 240 Q385 275 409 266 Q436 259 430 219Z" });
+        ctl(VIEW, 158, 86, 16); ctl(MENU, 292, 86, 16);
+        ctl(PAD, 193, 117, 25, 25, "▣"); ctl(HOME, 257, 117, 14, 0, "⌂");
+      } else if (stadia) {
+        ctl(VIEW, 165, 89, 15, 0, "•••"); ctl(MENU, 285, 89, 15, 0, "≡");
+        ctl(PAD, 193, 120, 13, 0, "●");
+        mk("rect", { x: 246, y: 109, width: 22, height: 22, rx: 6, fill: "#585c61" });
+        mk("circle", { cx: 257, cy: 120, r: 6, fill: "#fff" });
+        ctl(HOME, 225, 160, 21);
+      } else {
+        ctl(HOME, 225, 87, 18);
+        ctl(VIEW, 186, 117, 54, 23); ctl(MENU, 264, 117, 54, 23);
+        if (xbox) ctl(PAD, 225, 150, 44, 20);
+      }
+      const dp = symmetric ? [92, 115] : [156, 176], ls = symmetric ? [156, 176] : [92, 115], rs = [294, 176];
+      if (xbox) mk("path", { fill: "#16191d", stroke: "#64696b", d: "M141 140 H171 L192 161 V191 L171 212 H141 L120 191 V161Z" });
+      if (!ps) mk("rect", { x: dp[0] - 11, y: dp[1] - 11, width: 22, height: 22, fill: "#222528" });
+      ctl(UP, dp[0], dp[1] - 22, 21, 22); ctl(DOWN, dp[0], dp[1] + 22, 21, 22);
+      ctl(LEFT, dp[0] - 22, dp[1], 22, 21); ctl(RIGHT, dp[0] + 22, dp[1], 22, 21);
+      for (const [i, x, y] of [[N, 358, 83], [E, 390, 115], [W, 326, 115], [S, 358, 147]]) {
+        ctl(i, x, y, 17, 0, layout === "generic" ? name(i)[0] : name(i));
+      }
       sticks = [ls, rs].map(([x, y], side) => {
-        const g = ctl(side ? RS : LS, "c", x, y, 24);
+        mk("circle", { cx: x, cy: y, r: 32, fill: "#111317", stroke: stadia ? "#ff7744" : "#63686c", "stroke-width": 3 });
+        const g = ctl(side ? RS : LS, x, y, 25, 0, "");
         const dead = mk("circle", { class: "dead", cx: x, cy: y, r: 0 }, g);
-        const dot = mk("circle", { class: "stickdot", cx: x, cy: y, r: 6 }, g);
-        const t = mk("text", { x, y: y + 34, class: "stick-name" }, g);
-        t.textContent = side ? "R" : "L";
+        const dot = mk("circle", { class: "stickdot", cx: x, cy: y, r: 5 }, g);
+        mk("text", { x, y: y - 14, class: "small" }, g).textContent = name(side ? RS : LS);
         return { x, y, dead, dot };
       });
       paintDead();
       paintUse();
     };
-    const paintDead = () => { for (const s of sticks) s.dead.setAttribute("r", (24 * G.feel.dead).toFixed(1)); };
+    const paintDead = () => { for (const s of sticks) s.dead.setAttribute("r", (19 * G.feel.dead).toFixed(1)); };
     // Dash the caps that do nothing in this tab, so free buttons are easy to spot.
     const paintUse = () => {
       const used = new Set([LS, RS]);
@@ -91,8 +138,10 @@
       for (const i in nodes) nodes[i].classList.toggle("unused", !used.has(+i) && !(G.BUTTON[P[i]] & G.RESERVED));
     };
     const hint = (text) => { hintEl.textContent = text; };
-    const idle = () => hint(capture ? "Waiting for a press…" : setup ? "" : G.state.connected ? "Press or click any button to see what it does here." : "Press any button on your controller, or click the picture.");
-    const usersOf = (i) => def().entries.filter(e => e.stick === undefined ? G.bindings(e.id, tab).includes(P[i]) : (i === LS || i === RS) && e.stick === (i === RS ? 1 : 0));
+    const idle = () => hint(capture ? "Press a button or choose one on the diagram." : setup ? "" : !tune.hidden ?
+      "Move each stick to check its range. The dotted ring shows the dead zone." :
+      `${def().label} · Choose a button to see its actions. Dashed buttons are free.`);
+    const usersOf = (i) => def().entries.filter(e => e.stick === undefined ? G.bindings(e.id, tab).includes(P[i]) : (i === LS || i === RS) && stickSide(e) === (i === RS ? 1 : 0));
     const hintFor = (i) => {
       for (const n of Object.values(nodes)) n.classList.remove("sel");
       for (const r of list.querySelectorAll(".pad-row.lit")) r.classList.remove("lit");
@@ -100,8 +149,10 @@
       if (G.BUTTON[P[i]] & G.RESERVED) { hint(`${name(i)} is kept for your ${i === HOME ? "system" : "controller"}.`); return; }
       const users = usersOf(i);
       for (const e of users) { const row = list.querySelector(`.pad-row[data-action="${e.id}"]`); if (row) row.classList.add("lit"); }
-      const what = i === LS ? "Left stick" : i === RS ? "Right stick" : name(i);
-      hint(users.length ? `${what} · ${users.map(e => e.label).join(" · ")} in ${def().label}` : `${what} is free in ${def().label}. Pick an action and press Change to use it.`);
+      if (!actions.hidden) list.querySelector(".lit")?.scrollIntoView({ block: "nearest" });
+      const what = i === LS || i === RS ? stickLabel(i === RS) : name(i);
+      const role = e => e.stick === undefined && (i === LS || i === RS) ? "Press to " + e.label : e.label;
+      hint(users.length ? `${def().label} · ${what} · ${users.map(role).join(" · ")}` : `${what} is free. Choose Change next to an action to assign it.`);
     };
     // ---- Tabs and rows ----
     for (const id of CONTEXT_IDS) {
@@ -110,11 +161,47 @@
       b.setAttribute("role", "tab");
       b.textContent = G.CONTEXTS[id].label;
       b.dataset.tab = id;
-      b.addEventListener("click", () => { tab = id; endCapture(); render(); });
+      b.id = "pad-tab-" + id;
+      b.setAttribute("aria-controls", "pad-list");
+      b.addEventListener("click", () => {
+        endCapture(); tab = id; render(); list.scrollTop = 0; idle();
+      });
       tabs.appendChild(b);
     }
+    tabs.addEventListener("keydown", e => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      e.preventDefault();
+      const count = CONTEXT_IDS.length;
+      const next = tabs.children[(CONTEXT_IDS.indexOf(tab) + (e.key === "ArrowLeft" ? -1 : 1) + count) % count];
+      next.click(); next.focus();
+    });
+    const showPage = tuning => {
+      endCapture();
+      assign.setAttribute("aria-pressed", String(!tuning)); adjust.setAttribute("aria-pressed", String(tuning));
+      tune.hidden = !tuning; actions.hidden = tuning; reset.hidden = tuning;
+      idle();
+    };
+    assign.addEventListener("click", () => showPage(false));
+    adjust.addEventListener("click", () => showPage(true));
+    const highlight = (row, entry) => {
+      if (capture || setup) return;
+      const names = entry.stick === undefined ? G.bindings(entry.id, tab) : [stickSide(entry) ? "rs" : "ls"];
+      for (const i in nodes) nodes[i].classList.toggle("sel", names.includes(P[i]));
+      for (const r of list.children) r.classList.toggle("lit", r === row);
+      const label = entry.stick === undefined ? names.map(n => G.glyph(n)).join(" / ") || "Unassigned" : stickLabel(stickSide(entry));
+      hint(`${entry.label} · ${label}`);
+    };
     const render = () => {
-      for (const b of tabs.children) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
+      const top = list.scrollTop;
+      list.setAttribute("aria-labelledby", "pad-tab-" + tab);
+      reset.textContent = `Reset · ${def().label}`;
+      const shortcut = family() === "nintendo" ? "− and +" : `${name(VIEW)} + ${name(MENU)}`;
+      $("pad-saved").textContent = `${shortcut} opens settings · Saved in this browser`;
+      for (const i in nodes) nodes[i].classList.remove("sel");
+      for (const b of tabs.children) {
+        b.setAttribute("aria-selected", String(b.dataset.tab === tab));
+        b.tabIndex = b.dataset.tab === tab ? 0 : -1;
+      }
       list.replaceChildren();
       const d = def();
       if (d.note) { const p = document.createElement("p"); p.className = "pad-note"; p.textContent = d.note; list.appendChild(p); }
@@ -124,17 +211,22 @@
         row.dataset.action = e.id;
         nm.className = "pad-name";
         nm.textContent = e.label;
-        if (e.note) { const s = document.createElement("small"); s.textContent = e.note; nm.appendChild(s); }
+        if (e.note && !(e.id === "move" && (tab === "foot" || tab === "poker")) && !e.fixed) {
+          const s = document.createElement("small"); s.textContent = e.note; nm.appendChild(s);
+        }
+        row.addEventListener("pointerenter", () => highlight(row, e));
+        row.addEventListener("focusin", () => highlight(row, e));
+        row.addEventListener("click", event => { if (!event.target.closest("button")) highlight(row, e); });
         gl.className = "pad-glyphs";
-        if (e.stick !== undefined) gl.appendChild(stickGlyph(e.stick));
+        if (e.stick !== undefined) gl.appendChild(stickGlyph(stickSide(e)));
         else for (const n of G.bindings(e.id, tab)) gl.appendChild(glyph(P.indexOf(n)));
         if (!gl.childElementCount) { const none = document.createElement("span"); none.className = "pad-none"; none.textContent = "None"; gl.appendChild(none); }
         ch.type = "button";
         ch.className = "pad-change";
         ch.textContent = e.fixed ? "Fixed" : e.stick !== undefined ? "Swap" : "Change";
-        ch.disabled = !!e.fixed;
+        ch.disabled = !!e.fixed || !!capture;
         ch.setAttribute("aria-label", `${ch.textContent} ${e.label}`);
-        ch.addEventListener("click", () => (e.stick !== undefined ? swapSticks() : startCapture(e.id)));
+        ch.addEventListener("click", () => (e.stick !== undefined ? swapSticks(e.id) : startCapture(e.id)));
         row.append(nm, gl, ch);
         if (capture && capture.id === e.id) {
           row.classList.add("capture");
@@ -151,16 +243,27 @@
             swap.addEventListener("click", () => commit(capture.conflict.i, true));
             keep.addEventListener("click", endCapture);
             p.append(swap, keep);
-            window.requestAnimationFrame(() => swap.focus());
           } else {
-            p.id = "pad-capture-prompt";
-            p.textContent = promptText(e);
+            const message = document.createElement("span"), cancel = document.createElement("button");
+            message.id = "pad-capture-prompt"; message.textContent = promptText(e);
+            cancel.type = "button"; cancel.textContent = "Cancel";
+            cancel.addEventListener("click", endCapture);
+            p.append(message, cancel);
           }
           row.appendChild(p);
         }
         list.appendChild(row);
       }
-      for (const b of dialog.querySelectorAll("[data-family]")) b.setAttribute("aria-pressed", String((b.dataset.family || null) === (G.familyOverride || "") || !b.dataset.family && !G.familyOverride));
+      list.scrollTop = top;
+      if (capture) {
+        const row = list.querySelector(".capture");
+        row.querySelector(".pad-prompt button").focus({ preventScroll: true });
+        row.scrollIntoView({ block: "nearest" });
+      }
+      for (const b of dialog.querySelectorAll("[data-family]")) {
+        b.setAttribute("aria-pressed", String((b.dataset.family || null) === G.familyOverride));
+        if (!b.dataset.family) b.title = G.state.connected ? `Detected ${G.FAMILIES[G.detectedFamily]}` : "Use the connected controller";
+      }
       paintUse();
       device();
     };
@@ -169,9 +272,11 @@
       const id = G.state.id, unknown = G.state.unknown;
       $("pad-device-dot").classList.toggle("live", G.state.connected);
       $("pad-device-name").textContent = G.state.connected ? G.nameOf(id) : unknown ? G.nameOf(unknown) : "No controller yet";
-      $("pad-device-sub").textContent = G.state.connected ? (G.profileOf(id) ? "Set up on this browser" : "Ready") : unknown ? "Needs a one-time setup" : "Press any button on your controller";
+      const status = G.state.connected ? "Connected" : unknown ? "Setup needed" : "Press a button to connect";
+      const auto = G.state.connected && G.familyOverride ? ` · Detected ${G.FAMILIES[G.detectedFamily]}` : "";
+      $("pad-device-sub").textContent = `${status}${auto} · ${G.FAMILIES[family()]} layout`;
       const pad = G.raw();
-      $("pad-setup-open").hidden = !pad || pad.mapping === "standard";
+      $("pad-setup-open").hidden = !!setup || !pad || pad.mapping === "standard";
       $("pad-setup-open").textContent = pad && G.profileOf(pad.id) ? "Set up this controller again" : "Set up this controller";
     };
     // ---- Remap ----
@@ -184,6 +289,7 @@
       toastTimer = window.setTimeout(() => { toastEl.hidden = true; undo = null; }, 5000);
     };
     undoButton.addEventListener("click", () => {
+      endCapture();
       if (undo) G.restore(undo);
       undo = null;
       toastEl.hidden = true;
@@ -192,16 +298,18 @@
     });
     const startCapture = (id) => {
       endSetup();
-      capture = { id, armed: false, until: performance.now() + 6000, conflict: null };
+      capture = { id, armed: false, seconds: -1, until: performance.now() + 6000, conflict: null };
       G.listen(onRaw);
       render();
       idle();
     };
     const endCapture = () => {
       if (!capture) return;
+      const id = capture.id;
       capture = null;
       G.listen(null);
       render();
+      list.querySelector(`[data-action="${id}"] .pad-change`).focus({ preventScroll: true });
       idle();
     };
     // A press while waiting: the same button again changes nothing; a button another action uses asks first.
@@ -225,14 +333,17 @@
       capture = null;
       G.listen(null);
       render();
+      list.querySelector(`[data-action="${e.id}"] .pad-change`).focus({ preventScroll: true });
       idle();
-      toast(swap ? `${e.label} is now ${name(i)}; swapped with the old button.` : `${e.label} is now ${name(i)}.`, before);
+      toast(`${def().label} · ${e.label} now uses ${name(i)}.`, before);
     };
-    const swapSticks = () => {
+    const swapSticks = id => {
       const before = G.snapshot();
       G.setFeel("swap", !G.feel.swap);
       syncFeel();
-      toast(G.feel.swap ? "Sticks swapped: the right stick moves." : "Sticks back: the left stick moves.", before);
+      render();
+      list.querySelector(`[data-action="${id}"] .pad-change`).focus({ preventScroll: true });
+      toast(G.feel.swap ? "Stick assignments swapped across games." : "Original stick assignments restored.", before);
     };
     // Raw presses from the gamepad while waiting for one.
     const onRaw = (mask) => {
@@ -244,9 +355,9 @@
     };
     svg.addEventListener("click", (e) => {
       const g = e.target.closest(".ctl");
-      if (!g) return;
+      if (!g || setup) return;
       const i = +g.dataset.i;
-      if (capture && !capture.conflict) { offer(i); return; }
+      if (capture) { if (!capture.conflict) offer(i); return; }
       hintFor(i);
     });
     // ---- Feel ----
@@ -261,7 +372,7 @@
     const rumbleInput = $("pad-rumble");
     rumbleInput.addEventListener("input", () => { G.setStrength(Number(rumbleInput.value) / 100); $("pad-rumble-out").textContent = G.strength ? `${Math.round(G.strength * 100)}%` : "Off"; });
     for (const b of dialog.querySelectorAll("[data-feel]")) b.addEventListener("click", () => { G.setFeel(b.dataset.feel, b.dataset.value === "true"); syncFeel(); });
-    for (const k of ["invertX", "invertY", "swap"]) $(`pad-${k}`).addEventListener("change", (e) => { G.setFeel(k, e.target.checked); });
+    for (const k of ["invertX", "invertY", "swap"]) $(`pad-${k}`).addEventListener("change", (e) => { G.setFeel(k, e.target.checked); if (k === "swap") render(); });
     const syncFeel = () => {
       for (const k in fields) { const [input, fmt, scale] = fields[k]; input.value = String(Math.round(G.feel[k] * scale)); $(`${input.id}-out`).textContent = fmt(G.feel[k]); }
       rumbleInput.value = String(Math.round(G.strength * 100));
@@ -274,8 +385,17 @@
       if (!G.strength) { toast("Vibration is off.", null); return; }
       if (!G.rumble(0.7, 0.7, 260)) toast("This controller or browser doesn't vibrate.", null);
     });
-    for (const b of dialog.querySelectorAll("[data-family]")) b.addEventListener("click", () => { G.setFamily(b.dataset.family || null); draw(); render(); });
-    $("pad-reset").addEventListener("click", () => {
+    // Undo and an in-progress swap belong to the layout that started them.
+    const changeLayout = () => {
+      endCapture();
+      undo = null; toastEl.hidden = true;
+      draw(); render(); showStep();
+    };
+    for (const b of dialog.querySelectorAll("[data-family]")) b.addEventListener("click", () => {
+      G.setFamily(b.dataset.family || null); changeLayout();
+    });
+    reset.addEventListener("click", () => {
+      endCapture();
       const before = G.snapshot();
       G.resetBindings(tab);
       render();
@@ -287,10 +407,13 @@
     const showStep = () => {
       for (const n of Object.values(nodes)) n.classList.remove("target");
       $("pad-setup").hidden = !setup;
+      pages.hidden = !!setup;
+      reset.hidden = actions.hidden = !!setup || !tune.hidden;
+      device();
       if (!setup) { idle(); return; }
       if (setup.step >= STEPS.length) { finishSetup(); return; }
       const [i, what] = STEPS[setup.step];
-      $("pad-setup-step").textContent = `Press ${what}`;
+      $("pad-setup-step").textContent = `Step ${setup.step + 1} of ${STEPS.length} · ${what}`;
       $("pad-setup-bar").style.width = `${100 * setup.step / STEPS.length}%`;
       const at = i >= 0 ? i : i > -3 ? LS : RS;
       if (nodes[at]) nodes[at].classList.add("target");
@@ -298,7 +421,7 @@
     const startSetup = () => {
       const pad = G.raw();
       if (!pad) return;
-      endCapture();
+      showPage(false);
       setup = { id: pad.id, step: 0, map: new Array(18).fill(null), axes: [null, null, null, null], base: null, wait: true };
       G.listen(() => {});
       showStep();
@@ -361,16 +484,19 @@
         if (fresh && !capture) for (let i = 0; i < 18; i++) if (fresh & 1 << i && i !== S && i !== E && i < UP) { hintFor(i); break; }
       }
       for (let s = 0; s < 2; s++) {
-        const x = s ? st.rawRx : st.rawLx, y = s ? st.rawRy : st.rawLy, m = Math.hypot(x, y), stick = sticks[s];
-        stick.dot.setAttribute("cx", (stick.x + x * 18).toFixed(1));
-        stick.dot.setAttribute("cy", (stick.y + y * 18).toFixed(1));
+        const x = s ? st.rawRx : st.rawLx, y = s ? st.rawRy : st.rawLy, m = Math.hypot(x, y), stick = sticks[G.feel.swap ? 1 - s : s];
+        stick.dot.setAttribute("cx", (stick.x + x * 19).toFixed(1));
+        stick.dot.setAttribute("cy", (stick.y + y * 19).toFixed(1));
         stick.dot.classList.toggle("rest", m <= G.feel.dead);
       }
       if (capture && !capture.conflict) {
         if (!capture.armed && !st.physical) capture.armed = true;
         if (performance.now() > capture.until) { endCapture(); hint("Nothing pressed, so nothing changed."); return; }
-        const p = $("pad-capture-prompt");
-        if (p) p.textContent = promptText(def().entries.find(x => x.id === capture.id));
+        const seconds = Math.ceil((capture.until - performance.now()) / 1000);
+        if (seconds !== capture.seconds) {
+          capture.seconds = seconds;
+          $("pad-capture-prompt").textContent = promptText(def().entries.find(x => x.id === capture.id));
+        }
       }
     };
     // Escape cancels a wait or the setup before it closes the screen.
@@ -388,7 +514,7 @@
     dialog.addEventListener("close", () => { if (!dialog.open) finish(); });
     const offDevice = G.subscribe((what) => {
       if (!dialog.open) return;
-      if (what === "device" || what === "unknown") { draw(); render(); }
+      if (what === "device" || what === "unknown" || what === "disconnected") changeLayout();
     });
     const open = (opts = {}) => {
       if (dialog.open) { if (opts.setup) startSetup(); return; }
@@ -402,15 +528,18 @@
         hold(true);
       }
       if (document.pointerLockElement) document.exitPointerLock();
-      tab = owner && owner.padContext || "foot";
+      tab = current().padContext || "foot";
+      $("pad-done").textContent = help.open ? "Back to Controls" : "Done";
+      showPage(false);
+      list.scrollTop = tune.scrollTop = dialog.scrollTop = 0;
       shown = -1;
       draw();
       syncFeel();
       render();
       idle();
       dialog.showModal();
-      const first = list.querySelector(".pad-change:not([disabled])");
-      if (first) first.focus({ preventScroll: true });
+      assign.focus({ preventScroll: true });
+      tabs.scrollLeft = Math.max(0, $("pad-tab-" + tab).offsetLeft - tabs.offsetLeft);
       raf = window.requestAnimationFrame(tick);
       if (opts.setup) startSetup();
     };

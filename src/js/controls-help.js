@@ -63,7 +63,8 @@
       const pad = BL.gamepad, id = owner.padContext || "foot", def = pad.CONTEXTS[id];
       const menu = action => pad.bindings(action, "menus").map(key => pad.glyph(key)).join(" / ") || "Unassigned";
       context.textContent = `${title} · ${pad.FAMILIES[pad.family]}`;
-      note.textContent = `${pad.state.connected ? pad.nameOf(pad.state.id) : "Preview"} · Select: ${menu("select")} · Back: ${menu("back")} · Settings: ${pad.glyph("view")} + ${pad.glyph("menu")}`;
+      const shortcut = pad.family === "nintendo" ? "− and +" : `${pad.glyph("view")} + ${pad.glyph("menu")}`;
+      note.textContent = `${pad.state.connected ? pad.nameOf(pad.state.id) : "Preview"} · ${menu("select")} selects · ${menu("back")} goes back · ${shortcut} opens settings`;
       heading("Sticks");
       let buttons = false;
       for (const entry of def.entries) {
@@ -91,9 +92,11 @@
       context.textContent = help.title;
       note.textContent = touch ? "Try these gestures after closing Controls." : "Press keys to light them up. Your character stays still.";
       const sceneRows = groupedRows(help.rows);
+      const moveKeys = BL.controls.keysFor("forward", "left", "back", "right", "yawLeft", "yawRight");
+      const reset = BL.controls.shortcutKeys("resetView");
       const movement = [], actions = [];
       for (const r of sceneRows) {
-        const moves = r.keys?.some(k => k === "shiftleft" || k.startsWith("arrow") || k === "w" || k === "s") ||
+        const moves = r.keys?.length && r.keys.every(k => moveKeys.includes(k) || reset.includes(k) || k === "shiftleft") ||
           ["Left stick", "Drag", "Pinch", "Drag / scroll"].includes(r.gesture);
         (moves ? movement : actions).push(r);
       }
