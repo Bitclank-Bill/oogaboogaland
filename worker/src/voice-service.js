@@ -59,9 +59,11 @@ export class VoiceAuthority extends DurableObject {
     catch (e) { this.#scheduled = 0; throw e; }
   }
 
-  async #schedule() {
-    let at = this.#voice.nextSweep() ?? Infinity;
-    for (const p of this.#members.values()) at = Math.min(at, p.until);
+  async #schedule(id) {
+    let at = this.#voice.nextSweep(id) ?? Infinity;
+    if (id === undefined) {
+      for (const p of this.#members.values()) at = Math.min(at, p.until);
+    } else at = Math.min(at, this.#members.get(id)?.until ?? Infinity);
     if (Number.isFinite(at)) await this.#arm(Math.max(Date.now() + 100, at));
   }
 
@@ -76,9 +78,11 @@ export class VoiceAuthority extends DurableObject {
     if (old && (k.generation < old.generation || k.generation === old.generation &&
         (!same(old, k) || !old.eligible || grant.serial <= old.serial))) return fail("stale");
     if (this.#pending.has(k.id)) return fail("busy");
-    const token = {};
+    const token = { until: grant.until };
     this.#pending.set(k.id, token);
     try {
+      await this.#arm(token.until);
+      if (this.#pending.get(k.id) !== token) return fail("stale");
       const a = await this.env.MOVEMENT_CONTROL.command({ op: "read", id: k.id, session: k.session });
       if (this.#pending.get(k.id) !== token || !enabled(this.env)) return fail("stale");
       if (!a?.ok || a.id !== k.id || a.generation !== k.generation || a.owner !== k.owner ||
@@ -97,8 +101,10 @@ export class VoiceAuthority extends DurableObject {
         if (this.#pending.get(k.id) !== token || expiresAt <= Date.now()) return fail("expired");
       }
       this.#members.set(k.id, p);
-      if (!same(old, p) || old.local !== p.local || old.links !== p.links || old.canPublish !== p.canPublish)
+      if (!same(old, p) || old.local !== p.local || old.links !== p.links || old.canPublish !== p.canPublish) {
         await this.#voice.changed(k.id);
+        if (old) await this.#arm(Date.now() + 1000);
+      }
       return this.#members.get(k.id) === p ? { ok: true, expiresAt } : fail("stale");
     } finally {
       if (this.#pending.get(k.id) === token) this.#pending.delete(k.id);
@@ -109,6 +115,7 @@ export class VoiceAuthority extends DurableObject {
     this.#pending.delete(p.id);
     // Keep a short tombstone to reject delayed grants until they have expired.
     this.#members.set(p.id, { ...p, eligible: false, expiresAt: 0, until: Date.now() + LEASE_MS });
+    await this.#arm(Date.now() + 1000);
     await this.#voice.revoke(p.id);
     return { ok: true };
   }
@@ -116,6 +123,15 @@ export class VoiceAuthority extends DurableObject {
   async command(q) {
     if (!enabled(this.env) || !this.#voice) return fail("disabled");
     if (q?.op === "epoch") return { ok: true, epoch: this.#epoch };
+    // The trusted deletion hook runs after invalidating the account at the directory. It must
+    // also work when the account has disconnected and has no remaining movement assignment.
+    if (q?.op === "forget" && q.epoch === this.#epoch && positive(q.id)) {
+      this.#pending.delete(q.id);
+      this.#members.delete(q.id);
+      await this.#arm(Date.now() + 1000);
+      await this.#voice.forget(q.id);
+      return { ok: true };
+    }
     const k = q?.key;
     if (q?.epoch !== this.#epoch || !valid(k)) return fail("stale");
     const p = this.#members.get(k.id);
@@ -132,7 +148,10 @@ export class VoiceAuthority extends DurableObject {
           ? { ok: true } : fail("unavailable");
       }
       if (q.op === "view") return { ok: true, value: this.#voice.view(k) };
-      if (q.op === "link" && q.message) return { ok: true, value: await this.#voice.link(k, q.message) };
+      if (q.op === "link" && q.message) {
+        await this.#arm(Date.now() + 1000);
+        return { ok: true, value: await this.#voice.link(k, q.message) };
+      }
       if (!receive(q.op)) return fail("operation");
       let value;
       if (q.op === "delivery") value = this.#voice.delivery(k);
@@ -142,7 +161,7 @@ export class VoiceAuthority extends DurableObject {
       else value = await this.#voice.drop(k, q.id, q.version);
       return { ok: true, value };
     } catch { return fail("recover"); }
-    finally { await this.#schedule(); }
+    finally { await this.#schedule(k.id); }
   }
 
   async alarm() {
@@ -153,9 +172,13 @@ export class VoiceAuthority extends DurableObject {
       this.#pending.clear();
     }
     const now = Date.now();
+    for (const [id, token] of this.#pending) if (token.until <= now) this.#pending.delete(id);
     for (const [id, p] of this.#members) if (p.until <= now) this.#members.delete(id);
     try { await this.#voice.sweep(); }
-    finally { await this.#schedule(); }
+    finally {
+      await this.#schedule();
+      for (const token of this.#pending.values()) await this.#arm(token.until);
+    }
   }
 }
 

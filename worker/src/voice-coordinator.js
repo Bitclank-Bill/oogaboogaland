@@ -257,19 +257,25 @@ export async function createVoiceCoordinator({ storage, committed, canLink, canH
     await changed(id);
   }
 
+  let resumeAt;
   async function sweep() {
     if (orphans.length) return recover();
-    for (const entry of sessions.values()) {
-      if (!member(entry)) retire(entry);
-      await clean(entry);
-    }
+    // Expired sessions all lose authority before the first network await. Bound slow provider
+    // work just like Room cleanup and rotate so failures cannot starve late receivers.
+    const queue = [...sessions.values()];
+    for (const entry of queue) if (!member(entry)) retire(entry);
+    const start = queue.findIndex(entry => entry.id === resumeAt);
+    if (start > 0) queue.push(...queue.splice(0, start));
+    const attempted = await cleanupPass(queue, clean, now);
+    resumeAt = attempted < queue.length ? queue.find(entry => sessions.has(entry.id))?.id : undefined;
   }
 
   // The host can arm its alarm for the first deadline even when every client has disconnected.
-  function nextSweep() {
+  function nextSweep(id) {
     if (orphans.length) return now() + 1000;
     let at = Infinity;
-    for (const entry of sessions.values()) {
+    if (id !== undefined && !sessions.has(id)) return null;
+    for (const entry of id === undefined ? sessions.values() : [sessions.get(id)]) {
       const p = member(entry);
       if (!p || entry.retiring) at = Math.min(at, now() + 1000);
       else at = Math.min(at, p.expiresAt);

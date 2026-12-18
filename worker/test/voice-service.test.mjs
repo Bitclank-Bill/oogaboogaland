@@ -20,8 +20,10 @@ async function fixture(t) {
     if (path.endsWith("/tracks/close")) return Response.json({ tracks: body.tracks });
     throw new Error("Unexpected provider operation");
   });
+  const stored = new Map();
   const storage = { sql: { exec: (query, ...args) => db.prepare(query).all(...args) },
-    get: async () => undefined, setAlarm: async at => { due = at; } };
+    get: async name => stored.get(name), put: async (name, data) => stored.set(name, structuredClone(data)),
+    setAlarm: async at => { due = at; } };
   const ctx = { id: { name: "outside-voice-v1" }, storage, blockConcurrencyWhile(fn) { ready = fn(); } };
   const env = {
     ENVIRONMENT: "staging", VOICE_PILOT: "1", REALTIME_APP_ID: "fixture", REALTIME_SECRET: "fixture",
@@ -138,4 +140,35 @@ test("rule: an evicted authority drains journaled sessions on alarm even after d
   assert.equal(f.rows(), 0);
   assert.equal(f.due(), null);
   assert.ok(f.traffic.includes("receiver-session-1/tracks/close"));
+});
+
+test("rule: a stalled directory cannot pin an unbound account or resurrect its grant on a late reply", async t => {
+  const f = await fixture(t), k = f.key(1);
+  const gate = Promise.withResolvers(), started = Promise.withResolvers(), read = f.env.MOVEMENT_CONTROL.command;
+  f.env.MOVEMENT_CONTROL.command = () => { started.resolve(); return gate.promise; };
+  const inflight = f.refresh(k);
+  await started.promise;
+  assert.equal(f.due(), 110000);
+  f.advance(10000);
+  await f.alarm();
+  f.env.MOVEMENT_CONTROL.command = read;
+  f.members.set(k.id, k);
+  assert.ok((await f.refresh(k, 2)).ok);
+  gate.resolve({ ok: true, ...k, state: "active", awaiting: false, body: "old", expiresAt: 130000 });
+  assert.equal((await inflight).code, "stale");
+  assert.ok((await f.bind(k)).ok);
+  assert.equal(f.rows(), 1);
+});
+
+test("rule: only control can clear both sides of durable consent after directory deletion", async t => {
+  const f = await fixture(t), a = await f.add(1), b = await f.add(2);
+  const ask = (p, q) => f.send(p, "link", { message: { t: "link", to: q.id, on: true } });
+  await ask(a, b);
+  assert.deepEqual((await ask(b, a)).value.linked, [1]);
+  f.members.delete(1);
+  assert.equal((await f.send(a, "forget", { id: 1 }, f.receiver)).code, "operation");
+  assert.ok((await f.send(a, "forget", { id: 1 })).ok);
+  await f.wake();
+  assert.ok((await f.refresh(b)).ok);
+  assert.deepEqual((await f.send(b, "view")).value, { wants: [], linked: [] });
 });
