@@ -2992,8 +2992,9 @@
           liftCards(i, j, heroBend[0], heroBend[1]);
         } else liftCards(i, j, live ? e * OTHERS_BEND : 0);
       }
+      // (only at the table the visitor sits at and plays: nowhere else, not even stood beside a held seat)
       const m = markers[i], turn = s.turn;
-      m.visible = turn >= 0 && !s.result;
+      m.visible = turn >= 0 && !s.result && seated && i === seatTable && !pendingStand;
       if (m.visible) {
         const T = pokerPlaces[i], seat = BL.pokerModels.SEATS[turn], f = figureAt(i, turn), h = f ? f.traits.height : 1;
         // Over the figure's own head (hair and hats too), else where a head of its height would be; coloured as the clock.
