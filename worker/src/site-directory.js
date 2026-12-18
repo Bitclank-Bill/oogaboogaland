@@ -3,7 +3,7 @@
 // registered sources again. The host supplies a fresh range of revisions at wake. No player data goes to storage.
 import { SOURCES } from "./room-roster.js";
 
-const MAX_ROWS = 1024;
+const MAX_ROWS = 1024, MAX_SAMPLE_MS = 60000;
 export class Directory {
   constructor(rooms, base, sources = SOURCES) {
     this.rooms = rooms;
@@ -22,18 +22,26 @@ export class Directory {
   }
 
   async flush() {
+    // A last disconnect can lose its dirty signal. Recheck old nonempty samples on the next ordinary sweep,
+    // even if the old owner has no sockets left to trigger a sweep of its own.
+    const at = Date.now(), cold = !this.views.size;
+    for (const [name, view] of this.views) {
+      if ((view.rows.length || view.chats) && at - view.at >= MAX_SAMPLE_MS) this.dirty.add(name);
+    }
     const dirty = [...this.dirty];
     this.dirty.clear();
     const samples = await Promise.all(dirty.map(name => this.rooms.getByName(name).rosterView()));
-    for (let i = 0; i < dirty.length; i++) this.views.set(dirty[i], samples[i]);
+    for (let i = 0; i < dirty.length; i++) this.views.set(dirty[i], { ...samples[i], at });
     const now = Date.now(), owners = new Map(), targets = [];
     for (const [name, view] of this.views) {
       if (view.active) targets.push(name);
       for (const p of view.rows) {
         const old = this.rows.get(p.id);
-        if (p.until && (p.until <= now || old && (old.source !== name || old.since !== p.since))) continue;
+        // A pending transfer can extend only its own row. It cannot reintroduce a departed destination.
+        if (p.until && (p.until <= now || !cold && (old?.source !== name || old.since !== p.since))) continue;
         const was = owners.get(p.id);
-        if (was && (was.until ? p.until && was.since >= p.since : p.until || was.since >= p.since)) continue;
+        if (was && !was.until && p.until) continue;
+        if (was && !!was.until === !!p.until && was.since >= p.since) continue;
         owners.set(p.id, { ...p, source: name });
       }
     }
@@ -64,7 +72,8 @@ export class Directory {
       const view = this.views.get(name);
       if (view.revision === revision) return;
       const room = this.rooms.getByName(name);
-      if (!changed || view.revision !== revision - 1 || !await room.rosterUpdate(delta)) await room.rosterUpdate(full());
+      const incremental = changed && changes.length <= MAX_ROWS && view.revision === revision - 1;
+      if (!incremental || !await room.rosterUpdate(delta)) await room.rosterUpdate(full());
       view.revision = revision;
     }));
     return targets.filter((name, i) => delivery[i].status === "rejected");

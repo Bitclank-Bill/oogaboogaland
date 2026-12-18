@@ -10,7 +10,7 @@ const rowOf = p => ({ id: p.id, display: p.display || p.login, zone: zoneOf(p), 
 export function roomRoster(room) {
   const name = room.ctx?.id?.name;
   if (room.copy || room.env?.SITE_ROSTER_ENABLED !== "1" || !room.env.ROSTER || !SOURCES.includes(name)) return null;
-  let revision = 0, scheduled = false, current = null;
+  let revision = 0, scheduled = false, failures = 0, current = null, chatOnline = 0;
   const pending = new Map();
   const send = frame => {
     const text = JSON.stringify({ t: "site-roster", ...frame });
@@ -21,13 +21,22 @@ export function roomRoster(room) {
     send({ unavailable: true });
   };
   // Collapse all the local changes in a burst into one dirty signal. Failure never interrupts a room admission.
+  const notify = async () => {
+    try {
+      await room.env.ROSTER.getByName(ROSTER_NAME).changed(name);
+      failures = 0;
+    } catch {
+      unavailable();
+      if (++failures <= 3) changed();
+    }
+  };
   const changed = () => {
     if (scheduled) return;
     scheduled = true;
     setTimeout(() => {
       scheduled = false;
-      room.ctx.waitUntil(room.env.ROSTER.getByName(ROSTER_NAME).changed(name).catch(unavailable));
-    }, 100);
+      room.ctx.waitUntil(notify());
+    }, failures ? 500 * (1 << Math.min(3, failures)) : 100);
   };
   const cancel = id => {
     const old = pending.get(id);
@@ -40,9 +49,9 @@ export function roomRoster(room) {
       if (transfer) {
         // The old heading covers only the socket switch. This holds no admission slot, body or audio.
         if (pending.size >= MAX_PENDING) cancel(pending.keys().next().value);
-        const until = Date.now() + TRANSFER_MS;
-        const timer = setTimeout(() => { pending.delete(p.id); changed(); }, TRANSFER_MS);
-        pending.set(p.id, { row: { ...rowOf(p), until }, timer });
+        const id = p.id, until = Date.now() + TRANSFER_MS;
+        const timer = setTimeout(() => { pending.delete(id); changed(); }, TRANSFER_MS);
+        pending.set(id, { row: { ...rowOf(p), until }, timer });
       }
       if (!room.players.size) current = null;
       changed();
@@ -56,7 +65,7 @@ export function roomRoster(room) {
     welcome(p) {
       cancel(p.id);
       changed();
-      return current ? { full: true, revision, changes: [...current.values()], chatOnline: room.siteChatOnline } : { pending: true };
+      return current ? { full: true, revision, changes: [...current.values()], chatOnline } : { pending: true };
     },
     apply(frame) {
       if (!room.players.size) { current = null; return true; }
@@ -73,7 +82,7 @@ export function roomRoster(room) {
         }
       }
       revision = frame.revision;
-      room.siteChatOnline = frame.chatOnline;
+      chatOnline = frame.chatOnline;
       send({ revision, full: frame.full, reconcile: frame.full, changes: frame.changes, chatOnline: frame.chatOnline });
       return true;
     },
@@ -82,7 +91,7 @@ export function roomRoster(room) {
       if (p.rosterAt && now - p.rosterAt < RESYNC_MS) return;
       p.rosterAt = now;
       if (!current) { changed(); return; }
-      room.send(p.ws, { t: "site-roster", full: true, revision, changes: [...current.values()], chatOnline: room.siteChatOnline });
+      room.send(p.ws, { t: "site-roster", full: true, revision, changes: [...current.values()], chatOnline });
     },
   };
 }

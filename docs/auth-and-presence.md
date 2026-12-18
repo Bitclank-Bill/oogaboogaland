@@ -161,15 +161,37 @@ Old open pages still understand Ooga poses but interpret `gorilla:<handle>` as a
 
 ### Online Oogas across rooms
 
-The browser understands an optional `site-roster-v1` feature on a signed-in island or aquarium room socket (#1483).
-The current Worker does not offer it yet. Hosted copies stay local. There is no second socket, polling or dependency on a World Map viewer.
+The staging Worker has an optional `site-roster-v1` feature (#1483). Migration v7 creates `SiteRoster` and the
+`ROSTER` binding names its one instance `site`. The checked-in `SITE_ROSTER_ENABLED` is `"0"`. A separately approved
+staging deployment can set it to `"1"`. Restore zero and reconnect to roll back, leaving the migration in place.
+Production has no binding. Older pages ignore the extra fields. No World Map viewer or second socket is needed.
 
-* A welcome starts a new stream. Its `siteRoster` contains `{full:true, revision:1, changes:[…]}`. Each row contains a positive account `id`, a positive session `generation`, a `display` name and an authorized `zone`. The browser pins self separately and keeps at most 1,024 other rows. Only the Room can authorize a heading. A proposed destination, private grant or pending lift ride cannot establish entry.
-* Subsequent `{t:"site-roster", revision, changes}` frames advance the revision by one, with at most one change per account. Upserts replace a whole row. A departure carries `{id, generation, left:true}`. A newer tab supersedes the old generation. A receiver ignores replay and older generations, retaining up to 1,024 departure generations until the next full replacement. The publisher must also reject stale events before sequencing them.
-* A gap or invalid batch shows a labelled room-only list, silences site notifications and asks once for `{t:"site-roster-resync"}`. Reply with a fresh full frame at or beyond the latest observed revision. Full snapshots never ring the bell. A disconnect discards the directory. To roll back, omit the feature on the next welcome and reconnect existing viewers. Older pages ignore the extra fields.
-* The directory supplies names, groups and the player count. Only a matching local record enables the existing controls. Poses, audio, reactions, link state, chat data and access credentials stay out of directory frames. The directory is in memory for the connection only.
+Only the island and aquarium Rooms can register. Each signals changes after a 100 ms debounce. The directory batches for
+500 ms, reads the latest rows from changed sources and sends at most one ordinary delta to each occupied Room. A missing
+baseline gets a snapshot. No position, media, grant, credential or per-person chat data goes through the directory.
+Hosted copies stay local. The island calculates the number in hosted chats through the app, excluding all site players.
+It returns only that count. The Commons and the standalone Ooga Chat app keep their separate delivery and access rules.
 
-Before enabling this feature the publisher needs a bounded travel hold, coalesced changes with no motion traffic, permission filtering and a hosted-chat count that excludes accounts across both Rooms. A crossing should produce one upsert. A failed transfer must expire to one departure. Verify both directions, a third observer joining late, private suites, replacement tabs and loss of access on staging.
+* The welcome's `siteRoster` contains `{full:true, revision, changes, chatOnline}` or `{pending:true}` during initial synchronization. The browser pins self separately. The only row fields are positive account `id`, session `generation`, `display` and logical `zone`. The Room supplies the suite heading only after admission. Only matching local records enable player controls.
+* Subsequent `{t:"site-roster", revision, changes, chatOnline}` frames advance by one per batch. Each account has at most one upsert or `{id,generation,left:true}` removal. A clean travel close or replacement keeps the old display entry eligible for three seconds. A live owner wins immediately. No seat, body or voice is reserved by that display hold. The existing reconnect hold remains independent.
+* The browser ignores replays and older generations, retaining at most 1,024 departure generations until the next snapshot. On a gap it shows a labelled local list and asks for `{t:"site-roster-resync"}` on its own socket. The Room rate limits this to once per two seconds per player. A welcome or resync is silent. A directory wake reserves a higher revision range and reconstructs from the Rooms. A full frame with `reconcile:true` lets an already synchronized viewer announce just the accounts gained or lost.
+* An unavailable source triggers local-only mode, bounded retries and recovery on the normal sweep. A failed relay leaves the other deliveries intact. The directory rechecks samples older than a minute on a subsequent flush. Empty rosters generate no continuous polling.
+
+#### Local size check
+
+Using synthetic IDs 1 through N, names like Ooga 2, the outside zone and nine-digit revisions, the real serializer and
+browser decoder gave these uncompressed sizes. A single move to the aquarium dirtied one mock source. The rest of the
+sources kept their previous snapshots. Each relay serializes once for its player sockets.
+
+| Accounts | Mock owners | Snapshot bytes per viewer | Single change bytes per viewer | Source reads for change | Relay calls for change |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 500 | 16 | 35,880 | 145 | 1 | 16 |
+| 1,000 | 32 | 71,882 | 145 | 1 | 32 |
+
+These are membership messages only. Name length and simultaneous changes affect the sizes. The browser keeps the
+directory while the panel is hidden, with row layout deferred until it opens. The 1,024-account ceiling protects memory.
+Actual Room capacity, dynamic assignment, phone layout and rendering cost, recovery after infrastructure faults and
+cross-room audio still need separate work. The registered Rooms retain their existing admission limits.
 
 ### Zones
 

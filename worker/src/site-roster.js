@@ -37,7 +37,7 @@ export class SiteRoster extends DurableObject {
       failed = SOURCES;
     }
     if (failed.length) {
-      await Promise.allSettled(failed.map(name => this.env.ROOM.getByName(name).rosterUpdate({ unavailable: true })));
+      await Promise.allSettled(failed.map(async name => this.env.ROOM.getByName(name).rosterUpdate({ unavailable: true })));
       if (++this.failures <= 3) for (const name of failed) this.directory.invalidate(name);
     } else this.failures = 0;
     this.failures = Math.min(this.failures, 4);

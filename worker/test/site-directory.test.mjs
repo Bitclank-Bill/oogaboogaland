@@ -1,6 +1,8 @@
 // Offline Room -> SiteRoster -> Room -> browser contract. No Cloudflare calls, accounts, or movement sockets.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { Directory } from "../src/site-directory.js";
 import { roomRoster, SOURCES } from "../src/room-roster.js";
 import { chatMembersRoom } from "../src/room-chat-members.js";
@@ -123,4 +125,49 @@ test("contract: 1,000 accounts across 32 owners require only one changed source 
   assert.equal(sent, 32);
   assert.ok(!last.full);
   assert.ok(Buffer.byteLength(JSON.stringify(last)) < bytes / 100);
+});
+
+test("contract: the directory coalesces invalidations, retries missing sources and advances after a wake", async () => {
+  const { up, down } = fixture();
+  up.players.set(1, player(1, "outside"));
+  const timers = [], stored = new Map();
+  let boot, work;
+  const ctx = {
+    storage: { get: key => stored.get(key), put: (key, value) => stored.set(key, value) },
+    blockConcurrencyWhile(fn) { boot = fn(); }, waitUntil(promise) { work = promise; }
+  };
+  const src = readFileSync(new URL("../src/site-roster.js", import.meta.url), "utf8")
+    .replace(/^import .*;$/gm, "").replace("export class SiteRoster", "class SiteRoster") + "\nglobalThis.SiteRoster = SiteRoster;";
+  const context = { Directory, SOURCES, setTimeout: (fn, delay) => timers.push({ fn, delay }),
+    DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } } };
+  runInNewContext(src, context);
+  const env = { SITE_ROSTER_ENABLED: "1", ROOM: { getByName: name => name === "island" ? up : down } };
+  const run = async delay => {
+    assert.equal(timers.length, 1);
+    const next = timers.shift();
+    assert.equal(next.delay, delay);
+    next.fn();
+    await work;
+  };
+  const service = new context.SiteRoster(ctx, env);
+  await boot;
+  service.changed("chat:private");
+  assert.equal(timers.length, 0);
+  service.changed("island");
+  service.changed("island");
+  const read = down.rosterView;
+  down.rosterView = () => { throw new Error("reset"); };
+  await run(500);
+  assert.equal(up.sent.at(-1).unavailable, true);
+  down.rosterView = read;
+  await run(1000);
+  const first = up.sent.at(-1);
+  assert.ok(first.full && first.changes.length === 1);
+  assert.deepEqual([...stored.keys()], ["through"]);
+  const next = new context.SiteRoster(ctx, env);
+  await boot;
+  next.changed("island");
+  await run(500);
+  assert.ok(up.sent.at(-1).revision > first.revision);
+  assert.equal(timers.length, 0);
 });
