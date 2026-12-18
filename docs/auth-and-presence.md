@@ -231,6 +231,11 @@ One conversation and up to four invitations in each direction fit per endpoint. 
 eligible live socket. Locked rooms, copies, suites and pending seats cannot use the bridge. Turn off the switch
 to restore Room-local routing. Site conversations never fall back to another connection.
 
+On a cold directory the first private lookup and any pending membership update share one bounded
+rebuild. A failed read denies delivery. Existing socket blocks are always checked at both endpoints.
+The additional directory block cache expires on sleep. Account deletion triggers a private link
+refresh at populated Rooms even when the canonical island has no local players.
+
 ### Zones
 
 Where a signed-in player is decides whom they hear and see. A zone is `<group>` or `<group>.<place>`: voice is shared within a group, and players are shown only to others in the same zone, since a hall has coordinates of its own.

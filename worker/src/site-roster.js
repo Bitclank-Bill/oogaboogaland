@@ -2,7 +2,7 @@
 // After a wake an old relay can therefore recognize a fresh full snapshot, even if it missed the last update.
 import { DurableObject } from "cloudflare:workers";
 import { Directory } from "./site-directory.js";
-import { rosterSources } from "./room-roster.js";
+import { rosterSources, rosterReply } from "./room-roster.js";
 
 const BATCH_MS = 500, RANGE = 100000000;
 export class SiteRoster extends DurableObject {
@@ -17,11 +17,30 @@ export class SiteRoster extends DurableObject {
     });
   }
 
-  privateRoute(q) {
+  async privateRoute(q) {
     if (this.env.ENVIRONMENT !== "staging" || this.env.SITE_PM !== "1" ||
-        this.env.SITE_ROSTER_ENABLED !== "1" || this.failures) return null;
-    if (!this.directory.lastBatch) this.schedule();
+        this.env.SITE_ROSTER_ENABLED !== "1") return null;
+    // The directory may have hibernated between invite and accept. Wait for
+    // the same bounded sample as any simultaneous join, never replay a frame.
+    const old = this.directory.rows.get(q?.id);
+    if (!this.directory.lastBatch || old && old.source === q.source && old.mailbox !== q.mailbox) {
+      if (old) this.directory.invalidate(old.source);
+      if (!await this.schedule(true)) return null;
+    }
+    if (this.failures) return null;
     return this.directory.privateRoute(q);
+  }
+
+  // The canonical island can have zero sockets. A link deletion must still reach
+  // the populated Rooms. No partner IDs or link graph cross the directory.
+  async invalidateVoice() {
+    if (this.env.ENVIRONMENT !== "staging" || this.env.SITE_VOICE !== "1" ||
+        this.env.SITE_ROSTER_ENABLED !== "1") return;
+    if (!this.directory.lastBatch) await this.schedule(true);
+    const names = this.directory.sources.filter(name => name !== "island" &&
+      (this.failures || this.directory.views.get(name)?.active));
+    await Promise.allSettled(names.map(async name =>
+      rosterReply(this.env.ROOM.getByName(name).siteLinkRefresh())));
   }
 
   changed(name) {
@@ -38,10 +57,16 @@ export class SiteRoster extends DurableObject {
     return summary;
   }
 
-  schedule() {
-    if (this.busy) return;
+  schedule(immediate = false) {
+    if (this.busy) return this.cycle;
     this.busy = true;
-    setTimeout(() => this.ctx.waitUntil(this.publish()), BATCH_MS * (1 << this.failures));
+    let finish;
+    this.cycle = new Promise(resolve => { finish = resolve; });
+    setTimeout(() => this.ctx.waitUntil(this.publish().then(() => finish(!this.failures), () => {
+      this.busy = false;
+      finish(false);
+    })), immediate ? 0 : BATCH_MS * (1 << this.failures));
+    return this.cycle;
   }
 
   async publish() {

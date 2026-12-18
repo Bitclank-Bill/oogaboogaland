@@ -96,6 +96,7 @@ export function sitePrivate(room) {
     return null;
   }
   async function send(p, msg) {
+    if (!state.has(p)) mailbox(p);
     const { to, op } = msg, e = state.get(p), account = room.pmAccount(p);
     const refuse = reason => tell(room, p, { op: "refused", to, reason, ...(op === "data" ? { n: msg.n } : {}) });
     if (!e || !active(e) || to === p.id) return refuse("unavailable");

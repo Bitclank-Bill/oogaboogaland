@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { Directory } from "../src/site-directory.js";
-import { roomRoster, rosterSources, SOURCES } from "../src/room-roster.js";
+import { roomRoster, rosterSources, rosterReply, SOURCES } from "../src/room-roster.js";
 import { chatMembersRoom } from "../src/room-chat-members.js";
 import "../../src/js/site-roster.js";
 
@@ -303,7 +303,7 @@ test("contract: the directory coalesces invalidations, retries missing sources a
   };
   const src = readFileSync(new URL("../src/site-roster.js", import.meta.url), "utf8")
     .replace(/^import .*;$/gm, "").replace("export class SiteRoster", "class SiteRoster") + "\nglobalThis.SiteRoster = SiteRoster;";
-  const context = { Directory, rosterSources, setTimeout: (fn, delay) => timers.push({ fn, delay }),
+  const context = { Directory, rosterSources, rosterReply, setTimeout: (fn, delay) => timers.push({ fn, delay }),
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } } };
   runInNewContext(src, context);
   const env = { SITE_ROSTER_ENABLED: "1", ROOM: { getByName: name => name === "island" ? up : down } };
@@ -358,4 +358,22 @@ test("contract: the directory coalesces invalidations, retries missing sources a
   await run(8000);
   assert.equal(next.inspectorSummary().accounts, 2, "an unrelated signal repairs an exhausted source");
   assert.equal(next.inspectorSummary().status, "ready");
+  // One rebuild serves the first PM and an overlapping canonical-island revocation.
+  Object.assign(env, { ENVIRONMENT: "staging", SITE_VOICE: "1", SITE_PM: "1" });
+  for (const r of [up, down]) {
+    r.env.SITE_PM = "1";
+    r.siteMailbox = p => "endpoint-" + p.id;
+  }
+  let refreshes = 0;
+  down.siteLinkRefresh = () => { refreshes++; };
+  const cold = new context.SiteRoster(ctx, env);
+  await boot;
+  const route = cold.privateRoute({ source: "island", id: 1, to: 8, mailbox: "endpoint-1" });
+  const invalidate = cold.invalidateVoice();
+  await run(0);
+  assert.deepEqual(await route, { source: "emberden-aquarium", mailbox: "endpoint-8" });
+  await invalidate;
+  assert.equal(refreshes, 1);
+  assert.equal(timers.length, 0);
+  assert.doesNotMatch(JSON.stringify(up.sent), /endpoint-/);
 });
