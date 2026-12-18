@@ -31,8 +31,6 @@
     low: { dpr: 1, msaa: 0, shadow: 512, bloom: false, shafts: false, mirror: 256, mirrorCadence: 4, prepass: true, environment: 64, environmentCadence: 4, lights: 10 }
   };
   const INSTANCE_FLOATS = 20;
-  // params.w carries a portal reveal, a batch facing sign (+/-1) or this body tag.
-  const BODY_TAG = 2;
   const NO_OBJECT_CLIP = new Float32Array([0, 0, 0, -1]);
   const NO_OBJECT_SLAB = new Float32Array(4);
   // A glossy reflector's capture: its size against the tier's mirror size, and how many frames apart it refreshes on
@@ -215,6 +213,8 @@ mat4 rigMatrix(mat4 ordinary) {
   return visible ? m : mat4(vec4(0.0), vec4(0.0), vec4(0.0), m[3]);
 }
 `;
+  // params.w carries a portal reveal, a batch facing sign (+/-1) or this body tag.
+  const BODY_TAG = 2;
   const MESH_VS = `#version 300 es
 precision highp float;
 // The depth pre-pass draws these vertices through its own program; invariance keeps both programs' depths equal.
