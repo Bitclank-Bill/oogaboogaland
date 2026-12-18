@@ -4,6 +4,14 @@ This is the internal #1484 checkpoint in the [presence plan](https://github.com/
 
 ## Voice across island partitions and public floors
 
+With a synchronized public profile reference, Online Oogas and Contributing Oogas
+can both open a remote account's volume, mute and voice link controls. Each action
+rechecks the account and current capability. A request still needs the other
+player's consent and a profile never grants a publication or a duel. The controls
+disable on loss of the public row unless the account is present locally. The
+production release must opt in with `MULTIPLAYER_RELEASE=partitioned-v1` and
+the matching feature flags before cross-room controls are enabled.
+
 `SITE_VOICE=1` on staging requires the private #1483 site roster. It keeps the existing Room
 as the only provider writer for that Room's users. Peer lists combine locally authorized sources
 with active outside players from other partitions and mutually linked partners in other public
