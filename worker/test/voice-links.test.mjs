@@ -9,6 +9,7 @@ import { sha256Hex } from "../src/crypto.js";
 import { getPlayer } from "../src/db.js";
 import * as studioPolicy from "../src/studio-policy.js";
 import { siteVoice } from "../src/site-voice.js";
+import { forgetRoomVoice } from "../src/room-voice.js";
 
 const { parseClientMessage, voicePeers, restoreLinks, storedLinks, linkView, LINK_FEATURE, LINK_BURST, LINK_WANTS, LINK_ACCOUNTS } = protocol;
 
@@ -71,7 +72,7 @@ const harness = async () => {
     .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "")
     .replace("export class Room", "class Room") + "\nglobalThis.Room = Room;";
   const context = {
-    ...protocol, ...studioPolicy, sha256Hex, getPlayer, siteVoice, sfuClient: () => null,
+    ...protocol, ...studioPolicy, sha256Hex, getPlayer, siteVoice, forgetRoomVoice, sfuClient: () => null,
     CAST_ROWS: [{ handle: "a", github_login: "a" }, { handle: "b", github_login: "b" }, { handle: "c", github_login: "c" }],
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } },
     WebSocketPair, Response, WebSocketRequestResponsePair: class {}, URL, crypto, Date: Clock, Map, Set, setTimeout, clearTimeout, console, ArrayBuffer, DataView,
@@ -280,6 +281,13 @@ test("room: a deleted account's asks, and every ask of it, go at once", async ()
   assert.deepEqual(hears(b), [3], "and hears only their own zone");
   await h.room.forgetVoiceLinks(99);
   assert.deepEqual(h.saved.get("voiceLinks"), [], "an account with no links writes nothing new");
+  const deleted = [];
+  h.room.ctx.id = { name: "island" };
+  h.room.env = { ENVIRONMENT: "staging", VOICE_CONTROL: { command: async q => { deleted.push(q); return { ok: true }; } } };
+  await h.room.forgetVoiceLinks(99);
+  h.room.ctx.id.name = "dsb-studio";
+  await h.room.forgetVoiceLinks(99);
+  assert.deepEqual(deleted, [{ op: "deleteAccount", id: 99 }]);
 });
 
 test("contract: two real Rooms resolve outside microphones, require a mutual link across floors and close a late pull", async t => {
@@ -301,6 +309,13 @@ test("contract: two real Rooms resolve outside microphones, require a mutual lin
   await upstairs.room.siteLinkRefresh();
   await downstairs.room.siteLinkRefresh();
   assert.deepEqual(plan(), [2]);
+  downstairs.room.env.VOICE_VERIFY_ROOM = "1";
+  const resolve = () => upstairs.room.siteBridge().resolve(p, new Set([2]));
+  assert.equal((await resolve()).size, 0, "a publication alone supplies no movement grant");
+  q.roomVoice = { key: { id: 2, session: "private-motion" }, version: q.voice.gen, epoch: "cold", expiresAt: Date.now() + 10000 };
+  assert.equal((await resolve()).get(2).proof.key.session, "private-motion");
+  assert.doesNotMatch(JSON.stringify(a.sent), /private-motion/);
+  downstairs.room.env.VOICE_VERIFY_ROOM = "0";
   q.zone = "emberden-aquarium";
   routes.set(2, { ...routes.get(2), ...downstairs.room.siteVoiceSummary(q) });
   assert.deepEqual(plan(), []);
@@ -333,6 +348,13 @@ test("contract: two real Rooms resolve outside microphones, require a mutual lin
   assert.deepEqual(closed, [["late"], ["first"]]);
   assert.deepEqual(plan(), []);
   assert.doesNotMatch(JSON.stringify(a.sent), /only-the-server/);
+  q.zone = "dsb-studio";
+  downstairs.room.studio.hostId = q.id;
+  assert.equal(downstairs.room.siteVoiceSummary(q).gen, 0);
+  downstairs.room.env.STUDIO_HOST_IDS = "2";
+  assert.equal(downstairs.room.siteVoiceSummary(q).gen, q.voice.gen);
+  q.studioRevoked = true;
+  assert.equal(downstairs.room.siteVoiceSummary(q).gen, 0);
   q.suite = { index: 1 };
   assert.equal(downstairs.room.siteVoiceSummary(q), null);
 });

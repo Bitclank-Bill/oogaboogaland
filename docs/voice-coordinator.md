@@ -16,7 +16,10 @@ checks the current publisher before answering. After allocation the receiver rep
 retires rejected MIDs. A five-second check of active remote subscriptions groups liveness by source
 Room, including recovery from a lost revocation signal. The browser still owns one receive session.
 
-Private suites, Studio, hosted copies, Ooga Chat and blended crossings retain their existing local
+The registered public destinations include the casino, Sphere, Studio and Arcade. A linked Studio
+partner can listen remotely. A Studio publication requires current host authorization and the
+same speaking permission used inside the venue. Private suites, locked rooms, hosted copies,
+Ooga Chat and blended crossings retain their existing local
 policies. The bridge does not interpolate positions or extend hearing range. Browser reconnection
 and provider timing through a whole socket change still need end-to-end acceptance.
 
@@ -31,6 +34,17 @@ The named service `oogaboogaland-voice-staging` accepts private RPC only when `E
 3. After explicit opt-in use `bind` with the same epoch and key, a fresh confirmed receiver and optionally a confirmed publication plus version. The trusted host must release any resources refused before binding. The service retains a successful binding across an ordinary committed movement transfer. Refresh the new generation only after confirmation. An outdated key cannot pull, close or renew the successor's tracks.
 4. `view` and `link` use the same identity. Put the existing link operation in `message`. Use `revoke` on withdrawal from voice and `forget` with epoch and numeric ID after account invalidation. The isolated pilot has its own empty consent store. Never copy production links into a test.
 5. Give the demand reconciler only the `VoiceReceiver` entrypoint. Requests include the same epoch and key and one of `delivery`, `pull`, `answer` or `drop`. Each response wraps the coordinator result in `{ ok: true, value }`. A stale or disabled service requires a fresh authority check. Recover uncertain mutations by reconciling the actual subscriptions.
+
+The canonical island Room forwards account deletion to `VoiceControl` when the private staging binding
+exists. The idempotent `deleteAccount` call also works with new admission disabled. Keep the staging service
+and its cleanup credentials available until deletion and cleanup finish. An unreachable service gets one
+retry. The existing account API treats Room cleanup as best effort, so operators must reconcile outages.
+
+The trusted host can report confirmed provider session loss with `providerEnded`, the current epoch,
+movement key and opaque resource reference. Only an exact match retires an isolated binding and closes
+downstream MIDs. A delayed event cannot retire a replacement session. No public webhook is installed.
+In Room verification mode the source Room includes the outside movement grant with the authorized
+publication for the receiving Room. Neither field goes to the browser.
 
 ## Ownership
 
@@ -66,4 +80,4 @@ This mode leaves the island as sole owner of its provider sessions, voice links 
 
 ## Before activation
 
-Complete the account deletion hook for the isolated link store, venue policies, stage ownership and rollback. Keep screen-share permissions independent. Exercise disabled cleanup, directory loss and provider deadlines with the actual platform before any release. Test both directions of travel, private venues, concurrent devices, reconnects and stage transitions with encoded audio under #1482. No audio continuity, device capacity or billing result has been established.
+Confirm service bindings, provider event delivery and rollback. Keep screen-share permissions independent. Exercise disabled cleanup, directory loss and provider deadlines with the actual platform before any release. Test both directions of travel, private venues, concurrent devices, reconnects and stage transitions with encoded audio under #1482. No audio continuity, device capacity or billing result has been established.

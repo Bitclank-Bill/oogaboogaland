@@ -28,6 +28,12 @@ The two underwater floors share a separate room. Its player positions and voice 
 
 ## Isolated staging voice service
 
+With receiver verification also enabled, an authorized outside pull can carry the publisher's current
+movement key, grant epoch and expiration between the two Rooms in memory. These values never enter
+the browser or directory. The canonical island sends the numeric account ID for deletion to a configured
+staging voice service even during shutdown. A trusted provider loss report uses the matching opaque
+resource and current movement key only to retire that binding and close affected subscriptions.
+
 With the separate staging Room bridge enabled, a publishing Room can give another Room its current
 provider publication session and track name in memory for an authorized pull. The other Room checks
 the publication again after allocation. Neither value goes to the roster or to a player. The bridge

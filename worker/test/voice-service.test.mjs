@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readJsonc } from "./cloudflare-host.mjs";
-import { roomVoice } from "../src/room-voice.js";
+import { roomVoice, forgetRoomVoice } from "../src/room-voice.js";
 const { DatabaseSync } = await import("node:sqlite");
 const { VoiceAuthority, VoiceControl, VoiceReceiver, default: worker } = await import("../src/voice-service.js");
 
@@ -168,10 +168,29 @@ test("rule: only control can clear both sides of durable consent after directory
   assert.deepEqual((await ask(b, a)).value.linked, [1]);
   f.members.delete(1);
   assert.equal((await f.send(a, "forget", { id: 1 }, f.receiver)).code, "operation");
+  f.env.VOICE_PILOT = "0";
+  assert.equal((await f.send(a, "deleteAccount", { id: 1 }, f.receiver)).code, "operation");
+  assert.ok(await forgetRoomVoice(f.control, 1));
+  assert.ok(await forgetRoomVoice(f.control, 1));
+  f.env.VOICE_PILOT = "1";
   assert.ok((await f.send(a, "forget", { id: 1 })).ok);
   await f.wake();
   assert.ok((await f.refresh(b)).ok);
   assert.deepEqual((await f.send(b, "view")).value, { wants: [], linked: [] });
+});
+
+test("contract: an authenticated provider end signal revokes only the matching live binding and its listeners", async t => {
+  const f = await fixture(t), a = await f.add(1), b = await f.add(2);
+  const pull = await f.send(b, "pull", { id: 1, version: 11 }, f.receiver);
+  assert.ok(pull.ok);
+  const event = { resource: "publisher-session-1" };
+  assert.equal((await f.send(a, "providerEnded", event, f.receiver)).code, "operation");
+  assert.equal((await f.send(b, "providerEnded", event)).code, "stale");
+  assert.equal((await f.send(a, "providerEnded", { ...event, epoch: "previous" })).code, "stale");
+  assert.ok((await f.send(a, "providerEnded", event)).ok);
+  assert.equal((await f.send(a, "providerEnded", event)).code, "stale");
+  assert.deepEqual((await f.send(b, "delivery", {}, f.receiver)).value.subscriptions, []);
+  assert.ok(f.traffic.includes("receiver-session-2/tracks/close"));
 });
 
 test("contract: confirmed outside media earns only a lease and stop defeats a late refresh", async t => {

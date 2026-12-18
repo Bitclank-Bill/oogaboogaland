@@ -51,7 +51,7 @@ import { sfuClient, turnCredentials } from "./sfu.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
 import CAST_ROWS from "./characters.gen.json";
 import { sweepRepositories } from "./character-repos.js";
-import { roomVoice } from "./room-voice.js";
+import { forgetRoomVoice, roomVoice } from "./room-voice.js";
 import { siteVoice } from "./site-voice.js";
 
 // The voice cleanup queue's bound (`shedCleanup`).
@@ -2405,6 +2405,11 @@ export class Room extends DurableObject {
   // An account deleted (`DELETE /api/me`, through the Worker's binding alone): its asks, and every ask of it, go.
   async forgetVoiceLinks(id) {
     this.forgetSuites(id);
+    const authority = this.ctx?.id?.name === "island";
+    // Only the canonical Room controls the service. Also delete accounts with
+    // no current island socket, asks or movement assignment.
+    const forgetting = authority && this.env?.ENVIRONMENT === "staging" && this.env.VOICE_CONTROL &&
+      forgetRoomVoice(this.env.VOICE_CONTROL, id);
     const told = [];
     let changed = this.links.delete(id);
     for (const [other, wants] of this.links) {
@@ -2413,14 +2418,16 @@ export class Room extends DurableObject {
       told.push(other);
       if (!wants.size) this.links.delete(other);
     }
-    if (!changed) return;
-    if (!this.aquarium) {
+    if (!changed) return forgetting;
+    if (!this.aquarium && (!this.siteBridge() || authority)) {
       await this.ctx.storage.put("voiceLinks", storedLinks(this.links));
-      if (this.env?.ROOM) this.background(this.env.ROOM.getByName("emberden-aquarium").refreshLinks());
+      if (this.siteBridge()) this.voiceBridge.invalidate();
+      else if (this.env?.ROOM) this.background(this.env.ROOM.getByName("emberden-aquarium").refreshLinks());
     }
     for (const other of told) this.tellLinks(other);
     this.enforceStudio();
     audienceRoom.world(this);
+    return forgetting;
   }
 
   // One bucket a record for reactions and the hand, made full on first use.
@@ -2530,7 +2537,7 @@ export class Room extends DurableObject {
       if (p.zone === STUDIO_ZONE) {
         listeners = 0;
         for (const q of this.players.values()) if (q !== p && q.voice && q.voice.sub && (q.zone === STUDIO_ZONE || voiceLinked(this.links, p.id, q.id))) listeners++;
-        listeners += audienceRoom.ears(this, p.id);
+        listeners += audienceRoom.ears(this, p.id) + (this.siteBridge()?.listeners(p) || 0);
       }
       // Someone back from an earlier session with the microphone closed, or a linked partner in a Studio audience.
       // Linked partners hearing it from Ooga Chat count too.
@@ -2830,7 +2837,7 @@ export class Room extends DurableObject {
           const pub = src && src.session, track = src && src.track;
           if (!allowed.has(id) || !audible.has(id) || !pub || !track) continue;
           tracks.push({ location: "remote", sessionId: pub, trackName: track });
-          requested.set(pub, { id, track, gen: src.gen, remote: remote?.has(id) });
+          requested.set(pub, { id, track, gen: src.gen, remote: remote?.has(id), proof: src.proof });
         }
         if (!tracks.length) return json({ tracks: [], requiresImmediateRenegotiation: false });
         if (Object.keys(p.voice.mids || {}).length + tracks.length > 64) return json({ error: "close old subscriptions first" }, 409);

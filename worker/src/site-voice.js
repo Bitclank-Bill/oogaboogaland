@@ -1,15 +1,19 @@
 // Private Room-to-Room microphone resolution. The roster never sees media references. Public
 // outside listeners share an acoustic space. Other eligible pairs require the island's mutual link.
 import { inVoice, voiceLinked } from "./protocol.js";
+import { STUDIO_ZONE, studioCanSpeak, studioHostAllowed } from "./studio-policy.js";
 
-const publicPlayer = p => p && !p.held && !p.travel && !p.suite && !p.suiteEntry && p.zone !== "dsb-studio";
+const publicPlayer = p => p && !p.held && !p.travel && !p.suite && !p.suiteEntry && !p.roomLock;
 const outside = p => p.zone === "outside" && !!p.body && !p.blendTo && !p.voice.passive;
-const sourceGen = p => p.voice.pub && p.voice.track && !p.call ? p.voice.gen : 0;
 const hears = (p, q, links) => !p.call && (outside(p) && q.outside || voiceLinked(links, p.id, q.id));
 const bounded = async call => {
   let timer;
   try {
-    return await Promise.race([call, new Promise((_, reject) => {
+    const reply = Promise.resolve(call).then(value => {
+      value?.[Symbol.dispose]?.();
+      return value;
+    });
+    return await Promise.race([reply, new Promise((_, reject) => {
       timer = setTimeout(() => reject(new Error("Voice grant unavailable")), 2000);
     })]);
   } finally { clearTimeout(timer); }
@@ -21,6 +25,12 @@ export function siteVoice(room) {
   const island = () => name === "island" ? room : remote("island");
   const routes = () => room.roster.voices();
   const local = p => publicPlayer(p) && routes().get(p.id)?.source === name;
+  const sourceGen = p => {
+    if (!p.voice.pub || !p.voice.track || p.call) return 0;
+    if (p.zone === STUDIO_ZONE && (!studioCanSpeak(room.studio, p) ||
+        !studioHostAllowed(room.env, room.studio.hostId))) return 0;
+    return p.voice.gen;
+  };
   let timer, refreshing, ready = name === "island";
 
   // Lost revocation notifications must not leave an established remote subscription open.
@@ -137,7 +147,13 @@ export function siteVoice(room) {
       const p = room.players.get(q.id);
       if (!local(p) || !q.gen || sourceGen(p) !== q.gen ||
           !(receiver.outside && outside(p) || confirmed?.linked.includes(q.id))) continue;
-      result.push({ id: q.id, gen: q.gen, session: p.voice.pub, track: p.voice.track });
+      const row = { id: q.id, gen: q.gen, session: p.voice.pub, track: p.voice.track };
+      if (room.env.VOICE_VERIFY_ROOM === "1" && receiver.outside && outside(p)) {
+        const lease = p.roomVoice;
+        if (!lease || lease.version !== q.gen || lease.expiresAt <= Date.now()) continue;
+        row.proof = { key: lease.key, epoch: lease.epoch, version: lease.version, expiresAt: lease.expiresAt };
+      }
+      result.push(row);
     }
     return result;
   }
@@ -155,6 +171,13 @@ export function siteVoice(room) {
     try { await bounded(room.refreshLinks()); ready = true; }
     catch { ready = false; room.links.clear(); }
     room.enforceStudio();
+  }
+  function invalidate() {
+    // Also covers account deletion and withdrawals from another app, which can
+    // affect distant subscribers even when the island has no players.
+    const peers = new Set();
+    for (const route of routes().values()) if (route.source !== name) peers.add(route.source);
+    for (const key of peers) room.background(bounded(remote(key).siteLinkRefresh()).catch(() => {}));
   }
   function changed() {
     room.enforceStudio();
@@ -176,5 +199,5 @@ export function siteVoice(room) {
     await refresh();
     if (reply && room.players.get(p.id) === p) room.sendLinks(p, reply.refused, reply.all, reply.n);
   }
-  return { summary, observe, plan, listeners, resolve, publications, versions, changed, refresh, link };
+  return { summary, observe, plan, listeners, resolve, publications, versions, changed, refresh, link, invalidate };
 }

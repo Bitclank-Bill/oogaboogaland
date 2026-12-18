@@ -286,6 +286,10 @@ export async function createVoiceCoordinator({ storage, committed, canLink, canH
   }
 
   return { bind, pull, answer, drop, delivery, link, changed, revoke, sweep, nextSweep,
+    owns(key, resource) {
+      const entry = sessions.get(key.id);
+      return matches(key, member(entry)) && (entry.receiver === resource || entry.publication === resource);
+    },
     view: (key) => matches(key, current(key.id)) ? consent.view(key.id) : null,
     async forget(id) { await revoke(id); await consent.forget(id); },
   };

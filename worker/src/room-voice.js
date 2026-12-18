@@ -3,6 +3,18 @@
 const same = (a, b) => a && b && a.session === b.session && a.generation === b.generation && a.owner === b.owner;
 const serial = room => room.voiceSerial = Math.max(Date.now(), (room.voiceSerial || 0) + 1);
 
+// Account deletion must reach the private grant store even while admission is disabled.
+// No other Room, browser or receiver is given this capability. The operation is idempotent.
+export async function forgetRoomVoice(control, id) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const reply = await control.command({ op: "deleteAccount", id });
+      if (reply?.ok) return true;
+    } catch { /* A cold wake or lost response permits one retry. */ }
+  }
+  return false;
+}
+
 async function retire(control, lease) {
   if (!lease.epoch) return;
   try {

@@ -16,7 +16,7 @@ const fail = code => ({ ok: false, code });
 const receive = op => ["delivery", "pull", "drop", "answer", "verify"].includes(op);
 
 async function route(env, q) {
-  if (!enabled(env) || !env.VOICE_AUTHORITY) return fail("disabled");
+  if (env.ENVIRONMENT !== "staging" || !env.VOICE_AUTHORITY || !enabled(env) && q?.op !== "deleteAccount") return fail("disabled");
   try { return await env.VOICE_AUTHORITY.getByName(NAME).command(q); }
   catch { return fail("recover"); }
 }
@@ -141,11 +141,11 @@ export class VoiceAuthority extends DurableObject {
   }
 
   async command(q) {
-    if (!enabled(this.env) || !this.#voice) return fail("disabled");
+    if (!this.#voice || !enabled(this.env) && q?.op !== "deleteAccount") return fail("disabled");
     if (q?.op === "epoch") return { ok: true, epoch: this.#epoch };
     // The trusted deletion hook runs after invalidating the account at the directory. It must
     // also work when the account has disconnected and has no remaining movement assignment.
-    if (q?.op === "forget" && q.epoch === this.#epoch && positive(q.id)) {
+    if ((q?.op === "deleteAccount" || q?.op === "forget" && q.epoch === this.#epoch) && positive(q.id)) {
       this.#pending.delete(q.id);
       this.#members.delete(q.id);
       await this.#arm(Date.now() + 1000);
@@ -166,6 +166,12 @@ export class VoiceAuthority extends DurableObject {
       if (!same(p, k) || !p.eligible || p.expiresAt <= Date.now()) return fail("stale");
       if (q.op === "verify") return this.#verify(p, q.sources);
       if (p.room) return fail("operation");
+      // Trusted provider adapter only. A delayed disconnect for a retired
+      // resource must never silence a replacement on the same account.
+      if (q.op === "providerEnded") {
+        if (!opaque(q.resource) || !this.#voice.owns(k, q.resource)) return fail("stale");
+        return await this.#revoke(p);
+      }
       if (q.op === "revoke") return await this.#revoke(p);
       if (q.op === "bind") {
         if (!opaque(q.receiver) || q.publication != null && !opaque(q.publication)) return fail("session");
