@@ -446,28 +446,6 @@
     }
   };
 
-  // Short cascades over the rim, rooted under the coping. Drawn with the paving, so the
-  // Canvas renderer needn't sort the leaves. Stay inside the bridge's clearance as the rock turns.
-  const ivy = (g, a, rand) => {
-    const r = ISLE.R + 0.046, n = 3 + Math.floor(rand() * 7), drift = (rand() - 0.5) * 0.06;
-    let last = ringAt(ISLE.R + 0.026, a, 0.03);
-    for (let k = 0; k < n; k++) {
-      a += (drift + (rand() - 0.5) * 0.055) / r;
-      const y = -k * 0.17, w = (0.14 + rand() * 0.085) * (1 - k / n * 0.55), side = k % 2 ? 1 : -1;
-      const tip = ringAt(r, a + side * w * 0.45 / r, y - 0.26), fold = ringAt(r + 0.012, a, y - 0.09);
-      for (const s of [-1, 1]) {
-        const shoulder = ringAt(r - 0.006, a + s * w * 0.58 / r, y + 0.01);
-        const edge = ringAt(r - 0.012, a + s * w / r, y - 0.075);
-        const lobe = ringAt(r, a + s * w * 0.56 / r, y - 0.14);
-        facet(g, [last, shoulder, fold], 0, y, 0, LEAVES[s < 0 ? 1 : 2]);
-        facet(g, [shoulder, edge, fold], 0, y, 0, LEAVES[s < 0 ? 1 : 3]);
-        facet(g, [edge, lobe, fold], 0, y, 0, LEAVES[s < 0 ? 0 : 2]);
-        facet(g, [fold, lobe, tip], 0, y, 0, LEAVES[s < 0 ? 0 : 1]);
-      }
-      last = ringAt(r + 0.004, a, y - 0.12);
-    }
-  };
-
   const KERB = 0.07;
   const paveSteps = function* (slice, { spokes, wedges, totems }) {
     const g = { verts: [], faces: [], lines: [] }, rand = mulberry32(0xc0bb1e), cobble = shades(rand, GROUND.cobbles), kerb = shades(rand, GROUND.kerbs);
@@ -535,14 +513,6 @@
     for (const t of totems) {
       if (t.r) rosette(g, t);
       if (due(slice, 15)) yield* pause(slice);
-    }
-    const vines = mulberry32(0x1eaf);
-    for (const w of wedges) {
-      for (const a of [w.from, w.from + (w.to - w.from) * 0.58]) {
-        const count = 2 + Math.floor(vines() * 3);
-        for (let k = 0; k < count; k++) ivy(g, a + k * 0.017, vines);
-      }
-      yield* pause(slice);
     }
     return g;
   };
