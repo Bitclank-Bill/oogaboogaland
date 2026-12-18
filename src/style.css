@@ -16579,21 +16579,17 @@ body[data-ui="next"] #rail-menu[data-hint="pulse"]::after { border-radius: var(-
 .pad-foot .pad-buttons { margin-left: auto; }
 .pad-toast { position: absolute; bottom: 68px; left: 0; right: 0; display: flex; align-items: center; gap: 10px; width: fit-content; max-width: 100%; margin: 12px auto 0; padding: 8px 12px; border-radius: 8px; background: var(--stone-lt); box-shadow: 0 6px 20px #0008; font-size: 12px; }
 .pad-toast button { border: 0; background: transparent; color: #ffd84a; font-weight: 700; }
-#pad-diagram .body { fill: url(#pad-shell); stroke: #888e94; stroke-width: 2; }
 #pad-diagram .ctl { cursor: pointer; }
-#pad-diagram .ctl .cap { fill: #202429; stroke: #858b93; stroke-width: 1.5; transition: fill .08s; }
-#pad-diagram .ctl text { fill: var(--paper); font: 700 14px system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
-#pad-diagram .ctl text.small { font-size: 10px; }
-#pad-diagram .ctl text.g-xa { fill: #5fb94a; } #pad-diagram .ctl text.g-xb { fill: #e5533d; } #pad-diagram .ctl text.g-xx { fill: #3d8be5; } #pad-diagram .ctl text.g-xy { fill: #e8c43a; }
-#pad-diagram .ctl text.g-pcross { fill: #8fb3f0; } #pad-diagram .ctl text.g-pcircle { fill: #f07a7a; } #pad-diagram .ctl text.g-psquare { fill: #ee97d6; } #pad-diagram .ctl text.g-ptri { fill: #4fd1a8; }
-#pad-diagram .ctl:hover .cap, #pad-diagram .ctl.sel .cap { stroke: #ffd84a; stroke-width: 2.5; }
+#pad-diagram text { font-family: system-ui, sans-serif; font-weight: 600; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+#pad-diagram .ctl.unused .cap { stroke: #aaaeb6; stroke-width: 1.5; stroke-dasharray: 3 3; }
+#pad-diagram .ctl:is(:hover, .sel, .on, .target) .cap { stroke: #ffd84a; stroke-width: 3; stroke-dasharray: none; }
 #pad-diagram .ctl.on .cap { fill: #ffd84a; }
 #pad-diagram .ctl.on text { fill: #171308; }
-#pad-diagram .ctl.target .cap { stroke: #ffd84a; stroke-width: 3; animation: pad-pulse 1s ease-in-out infinite; }
-#pad-diagram .ctl.unused .cap { stroke-dasharray: 3 3; }
-#pad-diagram .dead { fill: none; stroke: #ffd84ac0; stroke-dasharray: 2 3; }
-#pad-diagram .stickdot { fill: var(--accent); }
+#pad-diagram .ctl.target .cap { animation: pad-pulse 1s ease-in-out infinite; }
+#pad-diagram .dead { stroke: #ffd84a; stroke-width: 1.5; stroke-dasharray: 2 2; }
+#pad-diagram .stickdot { fill: var(--accent); stroke: #191a1d; }
 #pad-diagram .stickdot.rest { fill: var(--faint); }
+.pad-settings:has(#pad-assign[aria-pressed="true"]) #pad-diagram :is(.dead, .stickdot.rest) { visibility: hidden; }
 @keyframes pad-pulse { 50% { stroke-opacity: .25; } }
 @media (prefers-reduced-motion: reduce) { #pad-diagram .ctl.target .cap { animation: none; } }
 @media (pointer: coarse) {
@@ -16613,14 +16609,14 @@ body[data-ui="next"] #rail-menu[data-hint="pulse"]::after { border-radius: var(-
   .pad-device #pad-device-name { display: inline; white-space: normal; overflow-wrap: anywhere; }
   .pad-foot .pad-note { display: none; }
   .pad-buttons { gap: 4px; }
-  .pad-hint { font-size: 12px; padding: 6px; min-height: 0; }
+  .pad-hint { font-size: 12px; padding: 6px; min-height: 3.5em; }
 }
 @media (max-width: 760px) {
   .pad-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(240px, 1fr); }
   .pad-settings { height: calc(100dvh - 24px - var(--safe-top) - var(--safe-bottom)); }
   .pad-family { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .pad-family h3 { display: none; }
-  .pad-picture svg { flex: none; height: clamp(125px, 20dvh, 205px); }
+  .pad-picture svg { flex: none; height: clamp(145px, 26dvh, 240px); }
   .pad-settings .pad-pages button { font-size: 13px; }
   .pad-settings .pad-device { font-size: 12px; }
   .pad-settings .pad-family button, .pad-settings .pad-tabs button { font-size: 11px; min-height: 36px; }

@@ -9,13 +9,29 @@
   // save themselves; a frame loop runs only while the dialog is open.
   const G = BL.gamepad, B = G.BUTTON, P = G.PLACE;
   const S = 0, E = 1, W = 2, N = 3, LB = 4, RB = 5, LT = 6, RT = 7, VIEW = 8, MENU = 9, LS = 10, RS = 11, UP = 12, DOWN = 13, LEFT = 14, RIGHT = 15, HOME = 16, PAD = 17;
-  // Front views in the same coordinate system as the live stick and button overlays.
-  const SHELLS = {
-    xbox: "M100 56 Q225 70 350 56 C398 56 426 136 434 230 Q439 275 407 274 C387 274 374 237 349 210 Q225 193 101 210 C76 237 63 274 43 274 Q11 275 16 230 C24 136 52 56 100 56 Z",
-    playstation: "M92 54 Q225 43 358 54 C406 57 434 151 434 248 Q433 281 412 278 C384 273 362 218 336 188 Q297 223 261 203 L189 203 Q153 223 114 188 C88 218 66 273 38 278 Q17 281 16 248 C16 151 44 57 92 54 Z",
-    nintendo: "M103 52 Q225 55 347 52 Q401 51 416 121 L432 219 Q438 260 410 268 Q386 278 362 241 L336 203 Q225 193 114 203 L88 241 Q64 278 40 268 Q12 260 18 219 L34 121 Q49 51 103 52 Z",
-    stadia: "M93 55 Q225 57 357 55 C406 56 423 118 432 214 C439 287 384 295 361 245 L339 200 Q225 218 111 200 L89 245 C66 295 11 287 18 214 C27 118 44 56 93 55 Z",
-    generic: "M100 56 H350 Q398 56 410 104 L430 218 Q438 262 394 262 L341 208 H109 L56 262 Q12 262 20 218 L40 104 Q52 56 100 56 Z"
+  // Front views. The two rear triggers are tipped towards the player so they remain selectable.
+  // Each layout places its controls relative to its own shell, in the diagram's 450 × 340 viewBox.
+  const MODELS = {
+    xbox: {
+      shell: "M225 35 C122 35 96 33 76 62 C58 89 15 206 14 258 C13 291 30 317 53 319 C79 321 112 244 137 239 Q149 235 166 235 H284 Q301 235 313 239 C338 244 371 321 397 319 C420 317 437 291 436 258 C435 206 392 89 374 62 C354 33 328 35 225 35Z",
+      tones: ["#52555a", "#25262a", "#101114", "#08090b"], shoulder: 115, ls: [117, 105], rs: [280, 171], pad: [169, 175], face: [334, 107, 29, 14]
+    },
+    playstation: {
+      shell: "M225 38 Q134 38 63 56 C40 85 4 207 18 271 Q24 310 50 311 L74 313 C107 235 109 210 142 217 H308 C341 210 343 235 376 313 L400 311 Q426 310 432 271 C446 207 410 85 387 56 Q316 38 225 38Z",
+      tones: ["#fff", "#e7eaf3", "#d2d4de", "#989ca9"], shoulder: 94, ls: [157, 173], rs: [293, 173], pad: [94, 115], face: [356, 115, 31, 14]
+    },
+    nintendo: {
+      shell: "M225 34 C91 34 57 36 42 104 Q13 233 15 270 C17 313 62 336 84 299 C104 265 110 235 126 235 H324 C340 235 346 265 366 299 C388 336 433 313 435 270 Q437 233 408 104 C393 36 359 34 225 34Z",
+      tones: ["#808388", "#494c52", "#2e3036", "#1b1c21"], shoulder: 108, ls: [109, 116], rs: [281, 175], pad: [160, 175], face: [336, 116, 32, 15]
+    },
+    stadia: {
+      shell: "M225 39 H141 C89 39 63 66 46 124 Q19 220 16 264 C13 324 87 329 101 276 C118 214 119 202 152 202 H298 C331 202 332 214 349 276 C363 329 437 324 434 264 Q431 220 404 124 C387 66 361 39 309 39Z",
+      tones: ["#fff", "#f5f5f7", "#e5e6ec", "#a7a9af"], shoulder: 112, ls: [158, 149], rs: [292, 149], pad: [106, 98], face: [344, 98, 27, 13]
+    },
+    generic: {
+      shell: "M102 39 H348 Q394 39 406 103 L431 249 Q438 297 399 300 Q378 300 337 232 H113 Q72 300 51 300 Q12 297 19 249 L44 103 Q56 39 102 39Z",
+      tones: ["#7b899b", "#434e60", "#27303f", "#151b26"], shoulder: 106, ls: [103, 108], rs: [287, 177], pad: [161, 177], face: [345, 108, 30, 15]
+    }
   };
   const COLORS = { xbox: ["g-xa", "g-xb", "g-xx", "g-xy"], playstation: ["g-pcross", "g-pcircle", "g-psquare", "g-ptri"] };
   const CONTEXT_IDS = Object.keys(G.CONTEXTS);
@@ -66,66 +82,181 @@
       const layout = family(), ps = layout === "playstation", stadia = layout === "stadia", xbox = layout === "xbox";
       const symmetric = ps || stadia;
       svg.setAttribute("aria-label", `${G.FAMILIES[layout]} controller layout. ${symmetric ? "Both sticks below the D-pad and face buttons." : "Left stick above the D-pad, right stick below the face buttons."}`);
+      const model = MODELS[layout], pro = layout === "nintendo";
       const defs = mk("defs", {});
-      const gradient = mk("linearGradient", { id: "pad-shell", x2: 0, y2: "100%" }, defs);
-      const tones = symmetric ? ["#fff", "#dadde4", "#90969e"] : xbox ? ["#51565b", "#303438", "#171a1e"] : ["#50555c", "#292b32", "#111318"];
-      tones.forEach((color, i) => mk("stop", { offset: i / 2, "stop-color": color }, gradient));
-      const ctl = (i, x, y, w, h, label = name(i)) => {
-        const g = mk("g", { class: "ctl", "data-i": i });
+      const gradient = (id, colors, radial) => {
+        const grad = radial ? mk("radialGradient", { id, cy: "25%", r: "78%" }, defs) : mk("linearGradient", { id, x2: 0, y2: "100%" }, defs);
+        colors.forEach((color, i) => mk("stop", { offset: i / (colors.length - 1), "stop-color": color }, grad));
+        return "url(#" + id + ")";
+      };
+      const body = gradient("pad-shell", model.tones, true);
+      const rubber = gradient("pad-rubber", ["#46494f", "#25282d", "#08090b"]);
+      const dish = gradient("pad-dish", ["#111216", "#34363d"]);
+      const glass = gradient("pad-glass", ps ? ["#fff", "#e3e6ee", "#bdc0cc"] : ["#55585d", "#1c1d22", "#050609"], true);
+      const trim = gradient("pad-trim", ["#96999e", "#282a30", "#08090d", "#4b4e55"]);
+      const bevel = gradient("pad-bevel", ["#000", "#17181c", "#797b80"]);
+      const grain = mk("pattern", { id: "pad-grain", width: 3, height: 3, patternUnits: "userSpaceOnUse" }, defs);
+      const circle = (g, cx, cy, r, fill, attrs) => mk("circle", { cx, cy, r, fill, ...attrs }, g);
+      const path = (g, d, fill, attrs) => mk("path", { d, fill, ...attrs }, g);
+      const rect = (g, x, y, width, height, rx, fill, attrs) => mk("rect", { x, y, width, height, rx, fill, ...attrs }, g);
+      const line = (g, d, stroke, width = 1) => path(g, d, "none", { stroke, "stroke-width": width, "stroke-linecap": "round", "stroke-linejoin": "round" });
+      const label = (g, x, y, value, size, fill = "#eee") => {
+        mk("text", { x, y, fill, "font-size": size }, g).textContent = value;
+      };
+      const ctl = (i, x, y, hit = 0) => {
+        const g = mk("g", { class: "ctl", "data-i": i, transform: "translate(" + x + " " + y + ")" });
         mk("title", {}, g).textContent = i === LS || i === RS ? stickLabel(i === RS) : name(i);
-        if (h) mk("rect", { class: "cap", x: x - w / 2, y: y - h / 2, width: w, height: h, rx: Math.min(8, h / 2) }, g);
-        else mk("circle", { class: "cap", cx: x, cy: y, r: w }, g);
-        if (label) {
-          const t = mk("text", { x, y }, g);
-          t.textContent = label;
-          if (label.length > 2) t.classList.add("small");
-          if (COLORS[layout] && i < 4) t.classList.add(COLORS[layout][i]);
-        }
+        if (hit) circle(g, 0, 0, hit, "transparent");
         nodes[i] = g;
         return g;
       };
-      for (const x of [96, 354]) {
-        ctl(x === 96 ? LT : RT, x, 16, 59, 24);
-        ctl(x === 96 ? LB : RB, x, 44, 83, 24);
+      const cap = { class: "cap", stroke: ps ? "#9699a3" : trim };
+      const button = (i, x, y, r, fill = rubber) => {
+        const g = ctl(i, x, y, Math.max(19, r));
+        circle(g, 0, 1, r + 2, ps || stadia && i === HOME ? "#acafb8" : bevel);
+        circle(g, 0, 0, r, fill, cap);
+        return g;
+      };
+      const menu = g => line(g, "M-5 -3 H5 M-5 0 H5 M-5 3 H5", "#eee", 1.3);
+      const home = g => path(g, "M-7 0 L0 -6 L7 0 H5 V6 H-5 V0Z", "#ddd");
+      circle(grain, 1, 1, .7, "#ffffff24");
+      circle(grain, 1, 2, .6, "#0003");
+
+      // Separate hit areas for the trigger and the raised shoulder in front of it.
+      for (const right of [false, true]) {
+        const x = right ? 450 - model.shoulder : model.shoulder;
+        const trigger = ctl(right ? RT : LT, x, 7);
+        path(trigger, "M-26 12 Q-25 -9 -16 -10 Q0 -14 16 -10 Q25 -9 26 12Z", rubber, cap);
+        label(trigger, 0, 0, name(right ? RT : LT), 12);
+        const bumper = ctl(right ? RB : LB, x, 27);
+        path(bumper, right ? "M-39 22 L-34 -9 Q31 -13 40 32 L25 42Z" : "M39 22 L34 -9 Q-31 -13 -40 32 L-25 42Z", rubber, cap);
+        label(bumper, right ? 7 : -7, 1, name(right ? RB : LB), 12);
       }
-      mk("path", { class: "body", d: SHELLS[layout] });
+      path(svg, model.shell, body, { stroke: symmetric ? "#fff" : "#71747a", "stroke-width": 1.2 });
+      const shine = mk("radialGradient", { id: "pad-shine" }, defs);
+      mk("stop", { offset: 0, "stop-color": "#fff", "stop-opacity": symmetric ? .7 : .15 }, shine);
+      mk("stop", { offset: 1, "stop-color": "#fff", "stop-opacity": 0 }, shine);
+      for (const side of [0, 1]) {
+        const half = side ? mk("g", { transform: "translate(450 0) scale(-1 1)" }) : svg;
+        if (pro) {
+          const grip = "M39 119 L119 237 C104 246 99 276 83 299 C61 335 18 312 16 270 Q14 229 39 119Z";
+          path(half, grip, rubber);
+          path(half, grip, "url(#pad-grain)");
+          path(half, "M75 73 L113 54 H170 V97 H195 V195 L183 215 H121 L71 148Z", "#17191d26");
+          for (const [x, y] of [[57, 97], [161, 60], [131, 219]]) circle(half, x, y, 4, "#1113", { stroke: "#fff1" });
+        } else if (xbox || symmetric) {
+          mk("ellipse", { cx: 68, cy: 171, rx: 38, ry: 115, transform: "rotate(16 68 171)", fill: "url(#pad-shine)" }, half);
+        }
+      }
       if (ps) {
-        mk("path", { fill: "#191d26", d: "M152 52 H298 L310 115 Q312 148 370 163 L415 268 Q364 185 333 197 Q297 223 261 203 H189 Q153 223 117 197 Q86 185 35 268 L80 163 Q138 148 140 115Z" });
-        mk("path", { stroke: "#699aff", "stroke-width": 3, fill: "none", d: "M150 62 L160 113 M300 62 L290 113" });
-        ctl(PAD, 225, 85, 126, 58);
-        ctl(VIEW, 136, 74, 14, 24, "⁝"); ctl(MENU, 314, 74, 14, 24, "≡");
-        ctl(HOME, 225, 158, 14);
-        mk("rect", { x: 214, y: 181, width: 22, height: 5, rx: 2, fill: "#666b72" });
-      } else if (layout === "nintendo") {
-        mk("path", { fill: "#121318", d: "M34 132 Q79 170 112 202 L87 240 Q65 275 41 266 Q14 259 20 219Z M416 132 Q371 170 338 202 L363 240 Q385 275 409 266 Q436 259 430 219Z" });
-        ctl(VIEW, 158, 86, 16); ctl(MENU, 292, 86, 16);
-        ctl(PAD, 193, 117, 25, 25, "▣"); ctl(HOME, 257, 117, 14, 0, "⌂");
+        path(svg, "M137 58 H313 L301 103 C300 136 344 132 390 299 L399 311 L376 313 C341 224 340 213 306 218 H144 C110 213 109 224 74 313 L51 311 L60 299 C106 132 150 136 149 103Z", rubber);
+        const touch = ctl(PAD, 225, 85);
+        path(touch, "M-88 -39 L-73 28 Q-69 43 -49 43 H49 Q69 43 73 28 L88 -39", "#4277ff", { stroke: "#669aff", "stroke-width": 3 });
+        path(touch, "M-85 -41 Q0 -52 85 -41 L70 27 Q67 42 49 42 H-49 Q-67 42 -70 27Z", gradient("pad-touch", ["#f1f3fb", "#cbd0dc"]), cap);
+        for (let row = 0; row < 3; row++) {
+          for (let j = -3 + row; j <= 3 - row; j++) circle(svg, 225 + j * 5, 134 + row * 4, 1.5, "#06070b");
+        }
+        for (const i of [VIEW, MENU]) {
+          const g = ctl(i, i === VIEW ? 126 : 324, 69, 14);
+          rect(g, -5, -10, 10, 20, 5, glass, { ...cap, transform: i === VIEW ? "rotate(-13)" : "rotate(13)" });
+          line(g, i === VIEW ? "M-6 -14 L-8 -17 M-2 -15 L-3 -19 M2 -15 V-18" : "M-2 -18 H7 M-2 -15 H7 M-2 -12 H7", "#80838d");
+        }
+        const guide = ctl(HOME, 225, 167, 15);
+        path(guide, "M-4 -10 Q10 -7 8 -1 Q7 3 3 1 V-4 L1 -5 V10 L-4 8Z M-6 0 L-13 3 Q-18 7 -6 8 V5 L-10 5 L-6 3Z M3 4 Q14 0 15 5 L3 10 V7 L10 5 L3 6Z", "#07090e", cap);
+        rect(svg, 215, 189, 20, 5, 2.5, rubber, { stroke: "#090b0d" });
+        line(svg, "M222 198 L228 204 M228 198 L222 204", "#787b80");
+      } else if (pro) {
+        rect(ctl(VIEW, 172, 84, 17), -9, -3, 18, 6, 1, rubber, cap);
+        path(ctl(MENU, 278, 84, 17), "M-3 -9 H3 V-3 H9 V3 H3 V9 H-3 V3 H-9 V-3 H-3Z", rubber, cap);
+        const captureKey = ctl(PAD, 195, 116, 17);
+        rect(captureKey, -9, -9, 18, 18, 2, rubber, cap);
+        circle(captureKey, 0, 0, 6, dish);
+        circle(svg, 255, 116, 14, trim);
+        home(button(HOME, 255, 116, 10));
+        path(svg, "M223 51 H219 Q211 51 211 59 V70 Q211 78 219 78 H223Z", "none", { stroke: "#22252a", "stroke-width": 2 });
+        path(svg, "M227 50 H231 Q240 50 240 59 V70 Q240 79 231 79 H227Z", "#22252a");
+        circle(svg, 218, 59, 3, "#22252a"); circle(svg, 233, 69, 3, "#61656b");
+        label(svg, 225, 87, "N I N T E N D O", 6, "#17191d");
+        label(svg, 225, 97, "SWITCH", 11, "#17191d");
       } else if (stadia) {
-        ctl(VIEW, 165, 89, 15, 0, "•••"); ctl(MENU, 285, 89, 15, 0, "≡");
-        ctl(PAD, 193, 120, 13, 0, "●");
-        mk("rect", { x: 246, y: 109, width: 22, height: 22, rx: 6, fill: "#585c61" });
-        mk("circle", { cx: 257, cy: 120, r: 6, fill: "#fff" });
-        ctl(HOME, 225, 160, 21);
+        for (const i of [VIEW, MENU]) {
+          const g = ctl(i, i === VIEW ? 177 : 273, 70, 16);
+          rect(g, -11, -6, 22, 12, 6, rubber, cap);
+          if (i === MENU) menu(g);
+          else for (const x of [-4, 0, 4]) circle(g, x, 0, 1.3, "#eee");
+        }
+        const assistant = button(PAD, 195, 98, 8);
+        circle(assistant, -2, -1, 2.6, "#fff"); circle(assistant, 3, -3, 1.1, "#fff");
+        circle(assistant, 2, 3, 1.7, "#fff"); circle(assistant, 5, 1, .8, "#fff");
+        circle(svg, 255, 98, 9, rubber);
+        line(svg, "M251 97 V94 H254 M256 94 H259 V97 M259 99 V102 H256 M254 102 H251 V99", "#fff");
+        circle(svg, 255, 98, 1.5, "#fff");
+        path(button(HOME, 225, 153, 14, "#f7f7fa"), "M-9 -4 Q1 -9 9 -4 L6 -1 Q0 -4 -6 0Z M-5 1 Q0 -2 6 1 L3 4 Q0 3 -2 6Z", "#292b30");
+      } else if (xbox) {
+        const guide = button(HOME, 225, 63, 16, "#e9eaeb");
+        path(guide, "M-11 -12 Q-7 -14 0 -10 Q7 -14 11 -12 Q6 -12 3 -8 Q13 2 13 9 Q7 0 0 -5 Q-7 0 -13 9 Q-13 2 -3 -8 Q-6 -12 -11 -12Z", "#16171a");
+        const view = button(VIEW, 194, 105, 9);
+        line(view, "M-3 1 H-5 V-4 H2 V-2 M-2 -1 H5 V4 H-2Z", "#ddd", 1.2);
+        menu(button(MENU, 256, 105, 9));
+        const share = ctl(PAD, 225, 128, 16);
+        rect(share, -12, -6, 24, 12, 6, rubber, cap);
+        line(share, "M-5 0 V3 H5 V0 M0 1 V-4 M-3 -1 L0 -4 L3 -1", "#ddd", 1.2);
       } else {
-        ctl(HOME, 225, 87, 18);
-        ctl(VIEW, 186, 117, 54, 23); ctl(MENU, 264, 117, 54, 23);
-        if (xbox) ctl(PAD, 225, 150, 44, 20);
+        home(button(HOME, 225, 75, 16));
+        for (const i of [VIEW, MENU]) {
+          const g = ctl(i, i === VIEW ? 192 : 258, 114);
+          rect(g, -26, -10, 52, 20, 10, rubber, cap);
+          label(g, 0, 0, name(i), 11);
+        }
       }
-      const dp = symmetric ? [92, 115] : [156, 176], ls = symmetric ? [156, 176] : [92, 115], rs = [294, 176];
-      if (xbox) mk("path", { fill: "#16191d", stroke: "#64696b", d: "M141 140 H171 L192 161 V191 L171 212 H141 L120 191 V161Z" });
-      if (!ps) mk("rect", { x: dp[0] - 11, y: dp[1] - 11, width: 22, height: 22, fill: "#222528" });
-      ctl(UP, dp[0], dp[1] - 22, 21, 22); ctl(DOWN, dp[0], dp[1] + 22, 21, 22);
-      ctl(LEFT, dp[0] - 22, dp[1], 22, 21); ctl(RIGHT, dp[0] + 22, dp[1], 22, 21);
-      for (const [i, x, y] of [[N, 358, 83], [E, 390, 115], [W, 326, 115], [S, 358, 147]]) {
-        ctl(i, x, y, 17, 0, layout === "generic" ? name(i)[0] : name(i));
+
+      // One hit area per direction, even where the physical D-pad is one piece.
+      const [dx, dy] = model.pad;
+      if (xbox) circle(svg, dx, dy, 35, bevel);
+      if (!ps) rect(svg, dx - 11, dy - 11, 22, 22, 1, "#25262b");
+      const directions = [UP, RIGHT, DOWN, LEFT];
+      for (let j = 0; j < 4; j++) {
+        const g = ctl(directions[j], dx, dy);
+        const arm = mk("g", { transform: "rotate(" + j * 90 + ")" }, g);
+        path(arm, "M0 0 L-22 -22 V-39 H22 V-22Z", "transparent");
+        if (ps) {
+          path(arm, "M-12 -19 Q-13 -34 -8 -34 Q0 -36 8 -34 Q13 -34 12 -19 L4 -9 Q0 -5 -4 -9Z", glass, cap);
+          path(arm, "M-4 -20 H4 L0 -25Z", "#989ca7");
+        } else if (xbox) {
+          path(arm, "M-11 -11 V-31 H11 V-11Z", j === 0 ? dish : rubber, cap);
+          path(arm, "M11 -11 V-31 L24 -24 L31 -11Z", j < 2 ? "#3a3b40" : "#18191c", { stroke: "#0e0f12" });
+        } else {
+          path(arm, stadia ? "M-11 -10 V-21 C-11 -35 11 -35 11 -21 V-10Z" : "M-10 -10 V-29 Q-10 -32 -7 -32 H7 Q10 -32 10 -29 V-10Z", "#25262b", { class: "cap", stroke: "#16171a" });
+          if (!stadia) path(arm, "M-4 -20 H4 L0 -25Z", "#989ca7");
+        }
       }
-      sticks = [ls, rs].map(([x, y], side) => {
-        mk("circle", { cx: x, cy: y, r: 32, fill: "#111317", stroke: stadia ? "#ff7744" : "#63686c", "stroke-width": 3 });
-        const g = ctl(side ? RS : LS, x, y, 25, 0, "");
-        const dead = mk("circle", { class: "dead", cx: x, cy: y, r: 0 }, g);
-        const dot = mk("circle", { class: "stickdot", cx: x, cy: y, r: 5 }, g);
-        mk("text", { x, y: y - 14, class: "small" }, g).textContent = name(side ? RS : LS);
-        return { x, y, dead, dot };
+      const [fx, fy, pitch, r] = model.face;
+      for (const [i, x, y] of [[N, fx, fy - pitch], [E, fx + pitch, fy], [W, fx - pitch, fy], [S, fx, fy + pitch]]) {
+        const g = button(i, x, y, r, glass);
+        if (ps) {
+          const ink = "#6f7381";
+          if (i === E) circle(g, 0, 0, 8.5, "none", { stroke: ink, "stroke-width": 1.5 });
+          else line(g, i === S ? "M-7 -7 L7 7 M7 -7 L-7 7" : i === W ? "M-7 -7 H7 V7 H-7Z" : "M0 -9 L9 7 H-9Z", ink, 1.6);
+        } else {
+          const ink = xbox ? ["#96d554", "#ff5457", "#51aaff", "#ffda4b"][i] : "#eee";
+          label(g, 0, 0, layout === "generic" ? name(i)[0] : name(i), xbox ? 19 : 14, ink);
+        }
+      }
+      sticks = [model.ls, model.rs].map(([x, y], side) => {
+        const radius = pro ? 27 : stadia ? 22 : 25;
+        if (stadia) {
+          circle(svg, x, y + 5, 28, "#ff572c", { stroke: "#d5d6dc", "stroke-width": 3 });
+        } else {
+          circle(svg, x, y + 1, radius + 10, bevel);
+          circle(svg, x, y, radius + 8, "#0c0d10", { stroke: trim, "stroke-width": 2 });
+        }
+        const g = ctl(side ? RS : LS, x, y);
+        circle(g, 0, 0, radius, rubber, { class: "cap", stroke: trim });
+        circle(g, 0, 0, radius - 3, "none", { stroke: "#ffffff30", "stroke-width": 2, "stroke-dasharray": "1 2" });
+        circle(g, 0, 0, radius - 6, ps || pro ? rubber : dish, { stroke: "#0e1014", "stroke-width": 1.5 });
+        const dot = circle(g, 0, 0, 2.5, "none", { class: "stickdot rest" });
+        const dead = circle(g, 0, 0, 0, "none", { class: "dead" });
+        return { dead, dot, x: 0, y: 0 };
       });
       paintDead();
       paintUse();
@@ -485,8 +616,8 @@
       }
       for (let s = 0; s < 2; s++) {
         const x = s ? st.rawRx : st.rawLx, y = s ? st.rawRy : st.rawLy, m = Math.hypot(x, y), stick = sticks[G.feel.swap ? 1 - s : s];
-        stick.dot.setAttribute("cx", (stick.x + x * 19).toFixed(1));
-        stick.dot.setAttribute("cy", (stick.y + y * 19).toFixed(1));
+        if (x !== stick.x) { stick.x = x; stick.dot.cx.baseVal.value = x * 19; }
+        if (y !== stick.y) { stick.y = y; stick.dot.cy.baseVal.value = y * 19; }
         stick.dot.classList.toggle("rest", m <= G.feel.dead);
       }
       if (capture && !capture.conflict) {
@@ -531,13 +662,13 @@
       tab = current().padContext || "foot";
       $("pad-done").textContent = help.open ? "Back to Controls" : "Done";
       showPage(false);
-      list.scrollTop = tune.scrollTop = dialog.scrollTop = 0;
       shown = -1;
       draw();
       syncFeel();
       render();
       idle();
       dialog.showModal();
+      list.scrollTop = tune.scrollTop = dialog.scrollTop = 0;
       assign.focus({ preventScroll: true });
       tabs.scrollLeft = Math.max(0, $("pad-tab-" + tab).offsetLeft - tabs.offsetLeft);
       raf = window.requestAnimationFrame(tick);
