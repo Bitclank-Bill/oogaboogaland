@@ -1510,6 +1510,8 @@ float matrixPermanentAt(vec3 point, float caveIndex) {
 }
 // Every cut a fragment takes, also the whole of the depth pre-pass's shader, so both passes keep the same pixels.
 bool clipped() {
+  // Cut-out code keeps only its ink.
+  if (uCanvasSurface > 0.5 && uCanvasCurve.x == -3.0 && uRainLayout.w < 0.0 && canvasColor().g > 0.8) return true;
   if (uCanvasSurface > 0.5 && uCanvasCurve.x >= 0.0 && canvasColor().a <= (uCanvasAtlas > 0.5 ? 0.5 : 0.0)) return true;
   vWorld = uProjective > 0.5 ? vWorldH.xyz / vWorldH.w : vWorldH.xyz;
   if (vWorld.y < uClipMinY || dot(uObjectClip, vec4(vWorld, 1.0)) > 0.0 || abs(dot(uObjectSlab.xyz, vWorld) + uObjectSlab.w) > 1.0 || abs(dot(uObjectSlab2.xyz, vWorld) + uObjectSlab2.w) > 1.0 || cutaway(vWorld, vSmokeOpacity)) return true;
@@ -1906,6 +1908,27 @@ void main() {
     // Compress the bright facets and open the midtones inside the clear carving.
     vec3 x=max(col,vec3(0.))*.84;
     col=pow(clamp(x*(2.51*x+.03)/(x*(2.43*x+.59)+.14),0.,1.),vec3(.74));
+  } else if (uPolishedStone && uChrome > 0.0) {
+    // Polished marble cut as a block: veins run through the solid, and its faces carry
+    // the night sky, the warm deck below and the lamps along both rails.
+    vec3 q=vLocal*vec3(2.1,2.7,2.3);
+    vec2 a=q.xy+q.zx*vec2(.83,-.61);
+    float cloud=vnoise(a+3.7), fine=vnoise(a*3.1+cloud*2.6);
+    float seam=abs(cloud+.27*fine-.6);
+    float thread=1.-smoothstep(.008,.045+fwidth(seam),seam);
+    float near=1.-smoothstep(.1,.6,length(fwidth(q)));
+    // Keep the stone's own white in the strong garden light, with the sides falling into shade.
+    col=min(col,vec3(1.02,.99,.95));
+    float side=1.-smoothstep(.3,.8,abs(n.y));
+    col*=1.-side*mix(.5,.2,smoothstep(-.5,.45,vLocal.y));
+    col*=1.+near*(.12*(cloud-.5)-.36*thread);
+    vec3 eye=normalize(viewTowardEye(vWorld)), ray=reflect(-eye,n);
+    float fresnel=pow(1.-clamp(dot(n,eye),0.,1.),4.);
+    vec3 sky=mix(vec3(.78,.84,.95),vec3(.34,.40,.52),smoothstep(0.,.55,ray.y));
+    vec3 scene=mix(vec3(.74,.66,.57),sky,smoothstep(-.12,.04,ray.y));
+    float bay=abs(fract(atan(ray.z,ray.x)*2.4+vWorld.x*.2)-.5);
+    float lamp=(1.-smoothstep(.03,.1,bay))*(1.-smoothstep(.1,.34,abs(ray.y-.08)));
+    col=mix(col,scene,uChrome*(.3+.7*fresnel))+vec3(1.,.80,.5)*lamp*uChrome*.8;
   } else if (uPolishedStone) {
     // Clouding within each slab, underneath the cut veins and gloss sheet.
     vec2 q=vLocal.xz*vec2(.78,1.65)+vWorld.xz*.13;
@@ -5538,7 +5561,7 @@ void main() {
       const rain=surface.rain;
       if(rain && (program.rainId!==identity || program.rainRevision!==rain.revision)){
         gl.uniform4iv(program.u.uRainShifts,rain.shifts);
-        gl.uniform4f(program.u.uRainLayout,rain.period,rain.rows,rain.start||0,rain.frost);
+        gl.uniform4f(program.u.uRainLayout,rain.period,rain.rows,rain.start||0,rain.cutout?-1:rain.frost);
         if(!rain.frost)gl.uniform4fv(program.u.uRainContact,rain.contacts);
         program.rainId=identity;program.rainRevision=rain.revision;
       }
