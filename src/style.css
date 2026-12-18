@@ -14264,7 +14264,7 @@ body[data-poker-seated-3d] #poker .poker-return { display: none; }
    that runs down (`--held`, the share of the hold left), Sit back and Give up beside it. */
 @property --held { syntax: "<number>"; inherits: false; initial-value: 1; }
 #poker[data-seat-held] .poker-return { display: none; }
-#poker .poker-held { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: center; width: 270px; max-width: calc(100vw - 24px); box-sizing: border-box; padding: 12px; border: 1px solid var(--ui-edge); border-radius: var(--ui-r); background: var(--ui-glass); color: var(--pk-text); pointer-events: auto; }
+#poker .poker-held { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: center; width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box; padding: 12px; border: 1px solid var(--ui-edge); border-radius: var(--ui-r); background: var(--ui-glass); color: var(--pk-text); pointer-events: auto; }
 #poker .poker-held[hidden] { display: none; }
 .poker-held-ring { width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--pk-accent) calc(var(--held) * 360deg), color-mix(in srgb, var(--pk-text) 10%, transparent) 0); transition: --held 1s linear; }
 .poker-held-ring b { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: #141a17; color: var(--pk-bright); font-size: 13px; font-weight: 750; font-variant-numeric: tabular-nums; }
