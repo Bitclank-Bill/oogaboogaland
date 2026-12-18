@@ -1,0 +1,118 @@
+# Multiplayer cost forecast and reconciliation
+
+[Issue #1490](https://github.com/OogaBoogaX/oogaboogaland/issues/1490) tracks this part of
+[the scaling plan](https://github.com/OogaBoogaX/oogaboogaland/issues/1480). All examples use
+synthetic data and USD. The calculator only reads local files and prints results. It has no
+provider credentials, grant issuer, spending authority or stop mechanism.
+
+```sh
+node scripts/island-costs.mjs
+node scripts/island-costs.mjs --json
+node --test scripts/island-costs.test.mjs
+node scripts/island-costs.mjs --reconcile /path/to/local-record.json
+```
+
+## Price sheet and account scope
+
+The December 2026 scenario in [the model](../scripts/island-costs.mjs) uses the following inputs.
+Verify the account contract, region, quotas and other users of the allowance before each decision.
+
+| Meter | Planning rate and allocation |
+| --- | --- |
+| [Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/) | First 1M requests and 400,000 GB-s included. Round each positive excess up to whole millions at $0.15 and $12.50 respectively. Count ordinary requests and RPC individually, each received WebSocket message as 1/20 for billing. |
+| [Workers](https://developers.cloudflare.com/workers/platform/pricing/) | $5 per account-month. $0.30 per million requests above 10M and $0.02 per million CPU ms above 30M, proportional to excess. |
+| [Realtime](https://developers.cloudflare.com/realtime/sfu/platform/pricing/) | $0.05 per decimal GB of billed egress beyond 1,000 GB shared across SFU and TURN. Use the provider's billed path. Exclude SFU ingress. |
+| [Generators](https://www.digitalocean.com/pricing/droplets) | The issue assumes $0.25 per VM-hour. Replace it with a quote and add [billable transfer](https://docs.digitalocean.com/platform/billing/bandwidth/) separately. |
+
+Use one account baseline per billing period across island, OC, staging, production and other projects.
+Split at month boundaries. `sum` combines raw meters before rounding. `quote(units, { prior })`
+prices the account with and without those units, so partially used blocks count correctly. For the
+whole account use `includePlan: true` once. For an incremental campaign leave it off. The cost per
+player-hour uses actual player-hours for that window and is null when nobody was connected.
+
+## Make a forecast
+
+Production defaults to a 720-hour month, average occupancy of 25 per partition and four additional
+awake objects. Half the players move at 10 Hz. Each player sends 0.5 other messages per second,
+uses 20 ordinary object requests and 120 Worker requests per hour, with 5 ms CPU per Worker request.
+Each partition sends 20 batches per second to one relay. RPC shares of 1, 0.1 and 0 model three
+alternative transports. Keep delivered detail constant. The billing ratio never reduces modeled CPU.
+Measure downstream hops, reconnects and any extra awake time caused by sockets.
+
+The JSON report includes light, moderate and heavy voice scenarios. Moderate means 30% receiving
+four delivered tracks at 24 kbps each, averaged over quiet and speech. Replace the defaults with
+measured occupancy buckets. For example, to model a month with shorter busy periods, import
+the functions from a local module or run Node with `--input-type=module`.
+
+```js
+import { production, quote, sum, voice } from "./scripts/island-costs.mjs";
+const units = sum([
+  production({ players: 100, hours: 690, rpcShare: 0.1 }),
+  production({ players: 500, hours: 30, rpcShare: 0.1, audio: voice.heavy })
+]);
+console.log(quote(units, { includePlan: true }));
+```
+
+The #1482 campaign illustration excludes the optional 80-player step. The following placement
+reconstructs the quoted 9,421,600 object requests and 52,992 GB-s. The issue does not uniquely
+specify that placement. It uses one owner for each initial 15-minute step, two for the 100-player
+crossing, then one per 40 players rounded up. The 32-seat comparison adds owners where needed.
+Four shared objects remain awake in each run. Allow 10 setup requests per player, 10 incoming
+messages per second per player and 20 coordination RPC per owner per second.
+
+| 12.5-hour alternative | Unused allowances | Exhausted allowances | Limitation |
+| --- | ---: | ---: | --- |
+| Illustration | $44.68 | $70.47 | 14 runs exceed 32 seats per owner. One needs 199 incoming tracks. |
+| 32 seats | $44.98 | $70.77 | Still needs 199 tracks. |
+| Reduced last audio case | $29.68 | $48.88 | 16 tracks instead of 199. Still exceeds 32 seats. |
+| 32 seats and reduced audio | $29.98 | $49.18 | Changes both workloads. Cannot demonstrate full delivery. |
+
+The voice case with 199 incoming tracks exceeds the current 64-track receiver limit. Reducing it
+is a separate comparison. The generator assumptions are 200 lightweight clients or 10 media
+clients per VM, reducing media density above 20 tracks. Round each pool up separately, include ten
+minutes of setup per machine per job and count local devices separately in the run record. The
+illustration needs 173.33 VM-hours, including up to 200 machines at once. Recheck actual supply.
+For a slower generator try `campaign({ media: 5, kbps: 64 })`. No scenario proves capacity.
+
+## Reconcile a local run
+
+The following complete example uses fabricated aggregate observations. Save it outside the repository.
+Use a synthetic run ID, matching epoch millisecond boundaries and the same prior usage for both estimates.
+A missing meter makes the comparison incomplete. Only enter zero when known or explicitly assumed
+for a forecast. Do not include identities, audio or per-connection logs.
+
+```json
+{
+  "prior": { "playerHours": 0, "objectRequests": 1000000, "durationGBs": 0, "workerRequests": 0,
+    "cpuMs": 0, "voiceGB": 999, "vmHours": 0, "transferUsd": 0, "otherUsd": 0 },
+  "forecast": { "runId": "fixture", "startMs": 100, "endMs": 3600100,
+    "units": { "playerHours": 10, "objectRequests": 0, "durationGBs": 0, "workerRequests": 0,
+      "cpuMs": 0, "voiceGB": 1, "vmHours": 2, "transferUsd": 0, "otherUsd": 0 } },
+  "observed": { "runId": "fixture", "startMs": 100, "endMs": 3600100,
+    "counters": { "ordinary": 3, "rpc": 7, "received": 100,
+      "otherUnits": { "playerHours": 8, "durationGBs": 0, "workerRequests": 0,
+        "cpuMs": 0, "voiceGB": 3, "vmHours": 3, "transferUsd": 2, "otherUsd": 1 } } }
+}
+```
+
+The example forecasts $0.50 and observes $4.00 across eight player-hours. The $3.50 difference
+covers $0.15 in requests, $0.10 in media, $0.25 in VM time, $2 in transfer and $1 in other charges.
+Use either `observed.units` with already billed request units or the disjoint counters shown above.
+Count handshakes in ordinary requests. Attribute retries, replies and relay hops to the actual
+transport. Include cold starts, idle sockets, failed attempts, recovery and teardown in measured
+duration, CPU and machine uptime. Keep a separate breakdown of [D1](https://developers.cloudflare.com/d1/platform/pricing/),
+SQLite, R2, logging, game, private venue and other costs behind `otherUsd`. Avoid counting a
+metered cost again. The staging illustration assumes no incremental charges for these or for
+Worker requests, CPU and generator transfer. Unmodeled costs can exceed either estimate.
+
+## Operator review
+
+- Attach the run ID, seed, build, identical delivered detail, price sheet, account allocation,
+  forecasts and cleanup plan. Compare #1481 traffic, #1486 delivery and #1489 provider windows.
+  Investigate differences before crediting savings. Reject a cheaper result that loses quality.
+- Review each standalone run at $25 and campaigns at $150. These are proposed review points.
+  Each standalone estimate assumes exhausted allowances and a fresh block. Never add these
+  rounded estimates together. Review larger runs, real media and quota changes separately.
+- Before any live test, verify #1482's independent deadline, budget stop, identity and grant expiry,
+  orphan machine cleanup and spend alerts under controller loss. Preserve aggregate evidence and
+  report test spend, monthly projection and unresolved costs to #1491. No live run is authorized here.

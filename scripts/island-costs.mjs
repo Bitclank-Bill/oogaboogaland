@@ -1,6 +1,7 @@
 // Offline multiplayer forecast (#1490). Aggregate one account-month before applying allowances.
 // Workloads and prices are editable planning inputs. Nothing here issues grants or starts a run.
 import { pathToFileURL } from "node:url";
+import { readFileSync } from "node:fs";
 import { egressGB, COST_PER_GB } from "./ooga-chat-capacity.mjs";
 
 export const prices = {
@@ -50,6 +51,8 @@ function charges(units, rates) {
 // prior includes other environments, OC and earlier runs. Subtracting invoices also credits
 // unused space in an already-open block. Include the plan fee once for a whole-account forecast.
 export function quote(units, { prior = empty(), includePlan = false, rates = prices } = {}) {
+  for (const key of Object.keys(prices.included)) nonnegative(rates.included[key], key);
+  for (const key of Object.keys(prices)) if (key !== "month" && key !== "included") nonnegative(rates[key], key);
   const combined = sum([prior, units]);
   const before = charges(prior, rates), after = charges(combined, rates);
   const breakdown = { account: includePlan ? rates.account : 0 };
@@ -90,6 +93,99 @@ export function monthly() {
   return rows;
 }
 
+// One possible reconstruction of the #1490 staging totals. The first five workloads
+// deliberately probe one owner. Later packed runs assume 40 per owner. Neither raises a cap.
+export function workloads(lastTracks = 199, respectSeats = false) {
+  const job = (id, players, minutes, owners, tracks = 8, receivers = Math.ceil(players / 5)) =>
+    ({ id, players, minutes, owners: respectSeats ? Math.max(owners, Math.ceil(players / 32)) : owners, tracks, receivers });
+  return [
+    ...[16, 32, 48, 64, 100].map(n => job("baseline-" + n, n, 15, 1)),
+    job("crossing", 100, 30, 2), job("pile", 200, 60, 5, 12),
+    job("distributed", 500, 30, 13), job("candidate", 1000, 15, 25), job("soak", 200, 480, 5),
+    ...[3, 12, 25, 1, 4, lastTracks].map((tracks, i) => job("audio-" + (i + 1), 200, 10, 5, tracks, 200))
+  ];
+}
+
+export function stage(job, { kbps = 48, setupMinutes = 10, lightweight = 200, media = 10 } = {}) {
+  const { players, minutes, owners, tracks, receivers } = job;
+  if (![players, minutes, owners, tracks, receivers, lightweight, media].every(n => Number.isSafeInteger(n) && n > 0) ||
+      receivers > players || tracks >= players || !(nonnegative(kbps, "kbps") > 0)) throw new RangeError("Invalid workload");
+  nonnegative(setupMinutes, "setupMinutes");
+  const mediaPerVM = Math.max(1, Math.floor(media * Math.min(1, 20 / tracks)));
+  const machines = Math.ceil((players - receivers) / lightweight) + Math.ceil(receivers / mediaPerVM);
+  const seconds = minutes * 60;
+  const units = { ...empty(), playerHours: players * minutes / 60,
+    objectRequests: players * 10 + seconds * (players * 10 / 20 + owners * 20),
+    durationGBs: (owners + 4) * seconds * 0.128, vmHours: machines * (minutes + setupMinutes) / 60,
+    voiceGB: egressGB(receivers, tracks, kbps * 1000, seconds) };
+  return { job, machines, units, exceedsSeats: players > 32 * owners, exceedsTracks: tracks > 64 };
+}
+
+// Each run gets its own conservative review point. The total is priced once over the
+// whole campaign, never as a sum of separately rounded per-run prices.
+export function campaign({ jobs = workloads(), prior = empty(), rates = prices, ...generator } = {}) {
+  const exhausted = { ...empty(), ...rates.included };
+  const runs = jobs.map(job => {
+    const run = stage(job, generator);
+    const standalone = quote(run.units, { prior: exhausted, rates });
+    return { ...run, standaloneUsd: standalone.usd, review25: standalone.usd >= 25 };
+  });
+  const units = sum(runs.map(run => run.units));
+  const incremental = quote(units, { prior, rates });
+  const conservative = quote(units, { prior: exhausted, rates });
+  return { hours: jobs.reduce((n, job) => n + job.minutes, 0) / 60, runs, incremental, conservative,
+    review150: conservative.usd >= 150 };
+}
+
+// Convert disjoint received counters to billable request units. Ordinary requests include
+// handshakes. Count retries, replies and relay hops once each, by the transport actually received.
+export function metered({ ordinary, rpc, received, otherUnits }) {
+  if (![ordinary, rpc, received].every(n => Number.isSafeInteger(n) && n >= 0) || "objectRequests" in otherUnits)
+    throw new Error("Expected disjoint request counts");
+  return sum([{ ...otherUnits, objectRequests: ordinary + rpc + received / 20 }]);
+}
+
+// The forecast and observation must cover the same period and run. Keep only totals.
+export function reconcile({ forecast, observed, prior, rates = prices }) {
+  if (!forecast?.runId || typeof forecast.runId !== "string" || forecast.runId !== observed?.runId ||
+      !Number.isSafeInteger(forecast.startMs) || !Number.isSafeInteger(forecast.endMs) ||
+      forecast.startMs < 0 || forecast.startMs >= forecast.endMs ||
+      forecast.startMs !== observed.startMs || forecast.endMs !== observed.endMs || !prior)
+    throw new Error("Expected matching run, window and account baseline");
+  if (observed.units && observed.counters) throw new Error("Choose one source of observed units");
+  const units = observed.counters ? metered(observed.counters) : sum([observed.units]);
+  const expected = quote(forecast.units, { prior, rates });
+  const actual = quote(units, { prior, rates });
+  const delta = {};
+  for (const key of fields) delta[key] = units[key] - forecast.units[key];
+  const deltaUsd = actual.usd - expected.usd;
+  return { runId: forecast.runId, startMs: forecast.startMs, endMs: forecast.endMs, rates, prior, expected, actual,
+    delta, deltaUsd, review25: Math.max(actual.usd, expected.usd) >= 25 };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  console.log(JSON.stringify(monthly(), null, 2));
+  const [mode, file, extra] = process.argv.slice(2);
+  let result;
+  if (!mode || (mode === "--json" && !file)) {
+    result = { prices, production: monthly(), illustration: campaign(), seats32: campaign({ jobs: workloads(199, true) }),
+      reducedAudio: campaign({ jobs: workloads(16) }), seats32Reduced: campaign({ jobs: workloads(16, true) }) };
+  } else if (mode === "--reconcile" && file && !extra) {
+    result = reconcile(JSON.parse(readFileSync(file, "utf8")));
+  } else throw new Error("Usage: node scripts/island-costs.mjs [--json | --reconcile local-record.json]");
+  if (mode) console.log(JSON.stringify(result, null, 2));
+  else {
+    console.log("Offline USD scenarios, " + prices.month + ". No spend or capacity authorized.");
+    console.log("Players    RPC    10% RPC    Streams    Monthly production with moderate voice");
+    for (const n of [100, 200, 500, 1000]) {
+      const totals = result.production.filter(r => r.players === n && r.mix === "moderate");
+      console.log(String(n).padStart(5), ...totals.map(r => r.usd.toFixed(2).padStart(9)));
+    }
+    console.log("Staging campaign      Fresh   Exhausted   Runs above 32 seats / 64 tracks");
+    for (const key of ["illustration", "seats32", "reducedAudio", "seats32Reduced"]) {
+      const { incremental, conservative, runs } = result[key];
+      console.log(key.padEnd(19), incremental.usd.toFixed(2), conservative.usd.toFixed(2).padStart(10),
+        String(runs.filter(r => r.exceedsSeats).length).padStart(10), "/", runs.filter(r => r.exceedsTracks).length);
+    }
+    console.log("Use --json for individual workloads, price inputs, capacity flags and operator review points.");
+  }
 }

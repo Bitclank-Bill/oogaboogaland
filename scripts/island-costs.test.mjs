@@ -1,7 +1,7 @@
 // Published scenarios in #1490, plus the boundaries where allocating an allowance twice changes the decision.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { empty, monthly, production, quote, sum } from "./island-costs.mjs";
+import { campaign, empty, monthly, production, quote, reconcile, sum, workloads } from "./island-costs.mjs";
 
 test("contract: monthly totals reproduce the RPC, stream, hybrid and voice sensitivities", () => {
   const rows = monthly();
@@ -43,4 +43,55 @@ test("rule: awake idle objects still cost money and incomplete meters never impl
   assert.throws(() => production({ players: 33, partitions: 1 }), /occupancy/);
   assert.throws(() => production({ players: 2, rpcShare: 1.1 }), /rpcShare/);
   assert.throws(() => production({ players: NaN }), /players/);
+});
+
+test("contract: the 12.5 hour illustration keeps its unsupported workloads and setup time visible", () => {
+  const c = campaign();
+  assert.equal(c.hours, 12.5);
+  assert.equal(c.runs.length, 16);
+  assert.equal(c.runs.at(-1).machines, 200);
+  assert.equal(c.runs.at(-1).units.voiceGB, 143.28);
+  assert.equal(c.runs.at(-1).exceedsTracks, true);
+  assert.equal(c.runs.at(-1).review25, true);
+  assert.equal(c.review150, false);
+  const u = c.incremental.units;
+  assert.equal(u.vmHours.toFixed(2), "173.33");
+  assert.equal(u.objectRequests, 9421600);
+  assert.equal(Math.round(u.durationGBs), 52992);
+  assert.equal(Math.round(u.voiceGB), 263);
+  assert.equal(c.incremental.usd.toFixed(2), "44.68");
+  assert.equal(c.conservative.usd.toFixed(2), "70.47");
+  const reduced = campaign({ jobs: workloads(16) });
+  assert.equal(reduced.runs.at(-1).exceedsTracks, false);
+  assert.equal(reduced.runs.at(-1).machines, 20);
+  assert.equal(reduced.conservative.usd.toFixed(2), "48.88");
+  const current = campaign({ jobs: workloads(199, true) });
+  assert.equal(current.runs.some(r => r.exceedsSeats), false);
+  assert.equal(current.runs.at(-1).exceedsTracks, true);
+  assert.equal(current.incremental.units.objectRequests, 11257600);
+  const smaller = campaign({ jobs: workloads(16, true) });
+  assert.equal(smaller.runs.some(r => r.exceedsSeats || r.exceedsTracks), false);
+  assert.equal(smaller.conservative.usd.toFixed(2), "49.18");
+  assert.equal(campaign({ media: 1, kbps: 96 }).review150, true);
+});
+
+test("contract: reconcile the same run once against prior usage and retain actual player-hours", () => {
+  const prior = { ...empty(), voiceGB: 999, objectRequests: 1000000 };
+  const forecast = { runId: "fixture", startMs: 100, endMs: 3600100,
+    units: { ...empty(), playerHours: 10, voiceGB: 1, vmHours: 2 } };
+  const { objectRequests, ...otherUnits } = forecast.units;
+  Object.assign(otherUnits, { playerHours: 8, vmHours: 3, voiceGB: 3, transferUsd: 2, otherUsd: 1 });
+  const observed = { runId: "fixture", startMs: 100, endMs: 3600100,
+    counters: { ordinary: 3, rpc: 7, received: 100, otherUnits } };
+  const r = reconcile({ forecast, observed, prior });
+  assert.equal(r.delta.objectRequests, 15);
+  assert.equal(r.delta.playerHours, -2);
+  assert.equal(r.deltaUsd, 3.50);
+  assert.equal(r.actual.usdPerPlayerHour, 0.5);
+  assert.throws(() => reconcile({ forecast, observed, prior, rates: {} }));
+  assert.throws(() => reconcile({ forecast, observed, prior: null }), /baseline/);
+  assert.throws(() => reconcile({ forecast, observed: { ...observed, endMs: 0 }, prior }), /window/);
+  assert.throws(() => reconcile({ forecast, observed: { ...observed, runId: "different" }, prior }), /run/);
+  otherUnits.objectRequests = objectRequests;
+  assert.throws(() => reconcile({ forecast, observed, prior }), /disjoint/);
 });
