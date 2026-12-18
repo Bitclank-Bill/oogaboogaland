@@ -171,7 +171,9 @@ The island and aquarium Rooms register by default. On staging, `MOVEMENT_HOST=pa
 Each signals changes after a 100 ms debounce. The directory batches for
 500 ms, reads the latest rows from changed sources and sends at most one ordinary delta to each occupied Room. A missing
 baseline gets a snapshot. No position, media, grant, credential or per-person chat data goes through the directory.
-Hosted copies stay local. The island calculates the number in hosted chats through the app, excluding all site players.
+Hosted copies stay local. Travel into a copy keeps the existing private return seat. The previous public row and
+its voice route go away. A participating account counts once in the hosted-chat total until it returns to the site.
+The island calculates the number in hosted chats through the app, excluding all site players.
 It returns only that count. The Commons and the standalone Ooga Chat app keep their separate delivery and access rules.
 
 * The welcome's `siteRoster` contains `{full:true, revision, changes, chatOnline}` or `{pending:true}` during initial synchronization. The browser pins self separately. Each row includes account `id`, session `generation`, `display` and logical `zone`. The Room supplies the suite heading only after admission. The optional staging voice bridge adds `audio` bits for links (1), voice (2), mute (4) and calls (8) on eligible public rows. These support remote link and local mute buttons. Profiles and camera controls still require matching local records.

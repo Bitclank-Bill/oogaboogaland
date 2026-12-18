@@ -99,6 +99,38 @@ test("regression #1483: the actual Room keeps only a display row on travel, then
   assert.equal(welcomeOf(late).siteRoster.changes.find(row => row.id === 5).zone, "emberden-aquarium");
 });
 
+test("contract: travel into a hosted copy reserves the seat privately and keeps one aggregate count until return", async () => {
+  const env = { SITE_ROSTER_ENABLED: "1", OOGA_CHAT_FEATURES: "chats,copies",
+    ROSTER: { getByName: () => ({ changed: async () => {} }) } };
+  const island = host("island", env), up = island.room();
+  const directory = new Directory({ getByName: () => up }, 1, ["island"]);
+  const observer = await island.join(up, 4, "new-contributor");
+  const peer = await island.join(up, 5, "another-one");
+  up.chatRosters.set("private-chat", { ids: ["gh:5"], speakers: 1, listeners: 0 });
+  const refresh = async () => {
+    directory.invalidate("island");
+    await directory.flush();
+    return heard(observer, "site-roster").at(-1);
+  };
+  assert.equal((await refresh()).chatOnline, 0);
+  await up.webSocketMessage(peer, '{"t":"travel"}');
+  peer.closed = { code: 1000 };
+  up.webSocketClose(peer, 1000, "travel", true);
+  const away = await refresh();
+  assert.equal(up.away.has(5), true);
+  assert.equal(up.players.has(5), false);
+  assert.equal(up.roster.voices().has(5), false);
+  assert.equal(away.changes[0].left, true);
+  assert.equal(away.chatOnline, 1);
+  assert.doesNotMatch(JSON.stringify(away), /private-chat|another-one|character/);
+  await island.join(up, 5, "another-one");
+  const back = await refresh();
+  assert.equal(up.away.has(5), false);
+  assert.equal(back.chatOnline, 0);
+  assert.equal(back.changes[0].id, 5);
+  assert.equal(directory.summary().accounts, 2);
+});
+
 test("a socket lost without a word is held: nobody else hears a leave, and the player still stands in their view", async () => {
   const { room, join } = host(), r = room();
   const a = await join(r, 4, "new-contributor"), b = await join(r, 5, "another-one");
