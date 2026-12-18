@@ -155,3 +155,40 @@ export function meter(job, { run, start, owners, bounds, tail }) {
     return { ...result, cumulative };
   };
 }
+
+// Fallback for delayed provider reports. Only a separately reviewed, enforced
+// ceiling may be used. Keep the *entire* allowance reserved from launch until
+// settlement. Counters are observations, never interpolated provider data.
+export function prepaidMeter(job, { run, media, start, maximum, owners }) {
+  const ceiling = { ...check(maximum) };
+  const expected = new Set(owners);
+  if (!valid(start) || !start || expected.size !== owners.length || !expected.size ||
+      !/^[0-9a-f]{32}$/.test(media) || media === run ||
+      !fields.every(k => ceiling[k] > 0 || k === "machineMicros"))
+    fail("Incomplete prepaid ceiling");
+  let at = start, closed = false;
+  return window => {
+    if (closed) fail("Prepaid meter closed");
+    closed = true;
+    const { readings, end } = window;
+    if (window.run !== run || window.start !== at || !Array.isArray(readings) || readings.length !== expected.size)
+      fail("Missing prepaid observations");
+    const pending = new Set(expected);
+    let actual = zeroUsage();
+    for (const r of readings) {
+      if (!pending.delete(r.owner) || r.start !== at || r.end !== end || r.run !== run ||
+          r.media !== media || r.at < at || r.at > end || !valid(r.at) || !r.observed ||
+          !Object.keys(r.observed).length) fail("Unmatched prepaid observation");
+      for (const [k, value] of Object.entries(r.observed)) {
+        if (!fields.includes(k) || !valid(value)) fail("Unknown observation");
+        actual[k] += value;
+      }
+    }
+    if (!fits(check(actual), ceiling)) fail("Prepaid ceiling exceeded");
+    const tail = row(k => ceiling[k] - actual[k]);
+    const result = job.observe({ run, start: at, end, cumulative: actual, tail });
+    at = end;
+    closed = result.action === "stop";
+    return { ...result, cumulative: actual, reserved: ceiling };
+  };
+}

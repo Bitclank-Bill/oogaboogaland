@@ -382,3 +382,7 @@ The meter uses the [Durable Objects paid price sheet](https://developers.cloudfl
 Supply a fixed owner list, enforced duration and bandwidth bounds and a worst-case shutdown tail. Every one-to-five second window needs complete deltas for every owner. The meter charges every potentially active object and every reserved media stream even during silence. It rejects gaps, duplicate owners, stale time and reservations it cannot cover. These inputs require independent evidence and review. Missing counters cannot be filled from a forecast.
 
 Warn at $18, admit no new job from $20, drain at $22 and stop at $25. Only settle a run after the independent fence and zero grants, leases, machines, sessions and tracks. Include the last gap through teardown in the final counters. Run `node --test scripts/phase-budget.test.mjs` locally to exercise the ledger.
+
+### Delayed usage reports
+
+The optional `prepaidMeter` path requires a previously reconciled ledger and independent review of enforced per-job ceilings across both private deployments. It measures only the identified counters available directly to the operator. The full residual allowance remains in the tail, including unreported categories, from the first window through shutdown. Settle at the **entire** reviewed maximum after both independent readbacks. An omitted or stale reader, regression, lost cleanup or ceiling breach leaves the reservation open. Do not reuse unmeasured headroom. A live read or a local estimate alone cannot establish the maximum or the remaining account balance.

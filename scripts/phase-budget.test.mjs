@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { boundWindow, exposure, meter, openCampaign, reserveJob, zeroUsage } from "./phase-budget.mjs";
+import { boundWindow, exposure, prepaidMeter, meter, openCampaign, reserveJob, zeroUsage } from "./phase-budget.mjs";
 
 const run = "a".repeat(32), second = "b".repeat(32);
 const window = (start, n, tail = 0) => ({ run, start, end: start + 1000,
@@ -80,4 +80,23 @@ test("contract: every interval charges quiet peers and requires each owner exact
     assert.throws(() => read(sample(start, ids)));
     assert.throws(() => read(sample(start)));
   }
+});
+
+test("contract: delayed provider reporting keeps the full reviewed ceiling and rejects stale owner reads", t => {
+  const now = Date.now(), start = now - 2000, media = second;
+  const maximum = Object.fromEntries(Object.keys(zeroUsage()).map(k => [k, 100]));
+  const file = ledger(t), job = reserveJob(file, run, maximum);
+  const observe = prepaidMeter(job, { run, media, start, maximum, owners: ["room", "registry"] });
+  const sample = (start, frames) => ({
+    run, start, end: start + 1000,
+    readings: ["room", "registry"].map(owner => ({ owner, run, media, at: start + 999, start, end: start + 1000,
+      observed: owner === "room" ? { received: frames } : { mediaBytes: 10 } }))
+  });
+  const first = observe(sample(start, 10));
+  assert.equal(first.reading.spentMicros + first.reading.tailMicros, exposure(maximum));
+  const bad = sample(start + 1000, 12);
+  bad.readings[0].at = start;
+  assert.throws(() => observe(bad));
+  assert.throws(() => observe(sample(start + 1000, 20)));
+  assert.throws(() => reserveJob(file, media, maximum));
 });
