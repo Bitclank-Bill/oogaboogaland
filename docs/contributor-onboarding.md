@@ -34,7 +34,10 @@ revalidates its exact source before committing that removal; customized profiles
 are preserved. This removes Harry's duplicate without recreating it on later merges.
 Missing contributors get `src/characters/<lowercase-login>.js` with only their
 handle and Oogatron's first/last contribution times. Their appearance hashes from
-the same handle at build time and during a temporary session.
+the same handle at build time and during a temporary session. The bundle marks
+a generated default only when its entire file matches the output of
+`scripts/character-default.mjs`. A custom file or published bake owns its
+appearance. The catalog keeps the marker only for unchanged source.
 
 The deploy job remains read-only with checkout credentials disabled. It builds
 with the new files and uploads them with the page and refreshed jumbotron bake.
