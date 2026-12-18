@@ -326,6 +326,39 @@ test("room: a deleted account's asks, and every ask of it, go at once", async ()
   assert.deepEqual(deleted, [{ op: "deleteAccount", id: 99 }]);
 });
 
+test("regression: an entirely local venue pull with the site bridge active checks each speaker through allocation", async () => {
+  const { room, join } = await harness();
+  await join(1, "a", "arcade");
+  await join(2, "b", "arcade");
+  const p = room.players.get(1), q = room.players.get(2);
+  room.ctx.id = { name: "arcade" };
+  room.env = { ENVIRONMENT: "staging", SITE_VOICE: "1" };
+  room.socketHome = {};
+  const routes = new Map();
+  room.roster = { voices: () => routes, changed() {} };
+  for (const x of [p, q]) {
+    x.seat = { source: "arcade", until: Date.now() + 30000 };
+    routes.set(x.id, { ...room.siteVoiceSummary(x), id: x.id, source: "arcade" });
+  }
+  room.shedCleanup = async () => true;
+  const closed = [];
+  room.queueClose = async (_, mids) => closed.push(...mids);
+  const pull = () => room.voiceOperation("pull", {
+    headers: new Headers({ "x-player-id": "1", "x-room-token": p.connectionToken }), json: async () => ({ ids: [2] })
+  }, p);
+  let expired = false;
+  room.sfu.newTracks = async (_, { tracks }) => {
+    if (expired) q.seat.until = 0;
+    return { tracks: [{ ...tracks[0], mid: expired ? "late" : "accepted" }] };
+  };
+  assert.equal((await pull()).status, 200);
+  assert.equal(p.voice.mids.accepted, 2);
+  expired = true;
+  await pull();
+  assert.deepEqual(closed, ["late"]);
+  assert.equal(p.voice.mids.late, undefined);
+});
+
 test("contract: two real Rooms resolve outside microphones, require a mutual link across floors and close a late pull", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const island = await harness(), upstairs = await harness(), downstairs = await harness();

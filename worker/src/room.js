@@ -2583,7 +2583,14 @@ export class Room extends DurableObject {
 
   // Ooga Chat speakers join the plan for island players with an open outdoor grant (room-audience.js).
   voicePlan(listener) {
-    const plan = audienceRoom.addSources(this, voicePeers([...this.players.values()], this.studio, this.links, listener), listener);
+    let participants = [...this.players.values()];
+    if (this.socketHome) {
+      const now = Date.now(), name = this.ctx.id.name;
+      const seated = p => !p.held && !p.travel && p.seat?.until > now && p.seat.source === name;
+      if (listener && !seated(listener)) return new Map([[listener.id, []]]);
+      participants = participants.filter(seated);
+    }
+    const plan = audienceRoom.addSources(this, voicePeers(participants, this.studio, this.links, listener), listener);
     return this.siteBridge()?.plan(plan, listener) || plan;
   }
 
@@ -2873,7 +2880,7 @@ export class Room extends DurableObject {
           if (p.voice.sub === receivingSession) { p.voice.sub = null; p.voice.mids = {}; p.sent = null; p.ws.serializeAttachment(this.attachment(p)); }
           await this.queueClose(receivingSession, [], true, true); throw err;
         }
-        const confirmed = remote?.size && await bridge.resolve(p, new Set(remote.keys()));
+        const confirmed = remote?.size ? await bridge.resolve(p, new Set(remote.keys())) : null;
         // A zone, body, socket, permission or publication can change while the SFU request is in flight. Keep
         // only the tracks still eligible (same publisher session and track) and close every other one, through
         // the retried cleanup queue, before its descriptor reaches the page.
