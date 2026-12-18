@@ -1,5 +1,6 @@
 // Room-only detail for a continuous Inspector watch, discarded on sleep or at the end of the lease. No timers,
 // retained player or socket references, account IDs or message contents. Fixed names bound malformed traffic.
+import { multiplayerRuntime } from "./multiplayer-runtime.js";
 const TYPES = new Set(["pose", "here", "visible", "hub", "body", "zone", "back", "travel", "hp", "prop", "hand",
   "react", "chat", "pm", "link", "link-all", "call", "mute", "studio", "chalk", "gallery-lift", "suite",
   "binary", "community", "site-roster-resync", "rejected", "unknown"]);
@@ -26,7 +27,7 @@ export function payloadBytes(data) {
 // or retaining any player, recipient, payload or remote session data.
 export function venueWire(env, name) {
   const cap = env?.DESTINATION_CAPACITY;
-  if (env?.ENVIRONMENT !== "staging" || !["drain", "partitioned"].includes(env.MOVEMENT_HOST) ||
+  if (!multiplayerRuntime(env) || !["drain", "partitioned"].includes(env.MOVEMENT_HOST) ||
       env.DESTINATION_ADMISSION !== "1" || typeof cap !== "string" ||
       !/^[1-9]\d{1,3}$/.test(cap) || +cap <= 32 || +cap > 1000) return null;
   const flag = name === "emberden-aquarium" || name === "emberden-casino" ? "CASINO" :
@@ -124,7 +125,7 @@ export function roomMetrics(from) {
 const budgets = ["cpuMsPerSecond", "tickLateMs", "incomingBytesPerSecond", "outgoingBytesPerSecond",
   "pendingPoses", "snapshotAgeMs"];
 export function islandPressure(env, name, from) {
-  if (env?.ENVIRONMENT !== "staging" || env.MOVEMENT_HOST !== "partitioned"
+  if (!multiplayerRuntime(env) || env.MOVEMENT_HOST !== "partitioned"
       || !/^island:([1-9]|[12]\d|3[0-2])$/.test(name) || typeof env.ISLAND_PRESSURE_LIMITS !== "string"
       || env.ISLAND_PRESSURE_LIMITS.length > 1024) return null;
   let limits;

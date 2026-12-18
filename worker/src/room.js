@@ -30,6 +30,7 @@
 // caused them, zone and host changes and voice failures as they happen, and its state with the time since its last
 // report, riding snapshots and the sweep; it adds no timer. Off, every call returns at once.
 
+import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { DurableObject } from "cloudflare:workers";
 import {
   rollers, pokerSuites, pokerService, pokerSlotFloor, TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
@@ -3465,7 +3466,7 @@ export class Room extends DurableObject {
       name === "timechain-sphere" && env.DESTINATION_SPHERE === "1" ||
       name === "dsb-studio" && env.DESTINATION_STUDIO === "1" ||
       name === "arcade" && env.DESTINATION_ARCADE === "1");
-    if (env.ENVIRONMENT !== "staging" || !["partitioned", "drain"].includes(env.MOVEMENT_HOST)
+    if (!multiplayerRuntime(env) || !["partitioned", "drain"].includes(env.MOVEMENT_HOST)
         || !home && !venue) return { ok: false };
     const at = Date.now(), { reserved, pending } = copyRoom.inspectAway(this, at);
     let held = 0;
@@ -3526,7 +3527,7 @@ export class Room extends DurableObject {
     // Recovery counters survive a new watch but reset on wake. Sample only
     // existing memory. A roster view would itself trigger a revision check.
     let crossing, relay, draining;
-    if (this.env.ENVIRONMENT === "staging") {
+    if (multiplayerRuntime(this.env)) {
       const ops = this.islandOperations();
       draining = ops.draining;
       if (ops.venue) {

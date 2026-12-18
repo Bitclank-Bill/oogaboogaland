@@ -1,6 +1,7 @@
 // Optional operator reads on staging. The allowlisted Inspector chooses the RPCs and sends only
 // counts and balancing decisions over its existing socket. No polling, caller-selected names, user ids or cached player rows.
-export const canInspectOwners = env => env.ENVIRONMENT === "staging" &&
+import { multiplayerRuntime } from "./multiplayer-runtime.js";
+export const canInspectOwners = env => multiplayerRuntime(env) &&
   !!(env.SITE_ROSTER_ENABLED === "1" && env.ROSTER || env.MOVEMENT_CONTROL);
 
 const count = n => Number.isSafeInteger(n) && n >= 0;
@@ -98,7 +99,7 @@ async function read(call, timeout) {
 // Private provider adapter. Only complete, disjoint, recent per-object windows
 // can establish CPU pressure. Never convert elapsed wall time into CPU time.
 export async function deliverUsage(env, window) {
-  if (env.ENVIRONMENT !== "staging" || env.MOVEMENT_HOST !== "partitioned" ||
+  if (!multiplayerRuntime(env) || env.MOVEMENT_HOST !== "partitioned" ||
       !env.ISLAND_PRESSURE_LIMITS || !env.ROOM) return disabled;
   const { startMs, endMs, owners } = window ?? {}, now = Date.now();
   if (!count(startMs) || !count(endMs) || endMs > now || now - endMs >= 5000 ||
