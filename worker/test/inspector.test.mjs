@@ -12,7 +12,7 @@ import { getPlayer } from "../src/db.js";
 import { listed, listedIds } from "../src/allowlist.js";
 import { inspectorAllowed, inspectorOn, inspectReporter, INSPECT_FEATURE } from "../src/inspect-report.js";
 import { roomMetrics, islandPressure } from "../src/inspect-room.js";
-import { canInspectOwners, inspectOwners } from "../src/inspect-owners.js";
+import { canInspectOwners, deliverUsage, inspectOwners } from "../src/inspect-owners.js";
 import { AWAY_MS } from "../src/room-copy.js";
 import { absorb, cleanReport, KEEP_MS, LOG_KEEP, nextAlarm, expiredEvents, STALE_MS, sweep } from "../src/inspector-logic.js";
 import { routeFixture } from "./routes.mjs";
@@ -448,7 +448,7 @@ const inspectorHost = (db = new DatabaseSync(":memory:"), env = {}) => {
   }
   const source = readFileSync(new URL("../src/inspector.js", import.meta.url), "utf8")
     .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "").replace("export class Inspector", "class Inspector") + "\nglobalThis.Inspector = Inspector;";
-  const context = { inspectorAllowed, canInspectOwners, inspectOwners, LIMITS: {}, RECENT_MS: 120000, WATCH_MS: 90000, absorb, cleanReport, nextAlarm, expiredEvents, sweep,
+  const context = { inspectorAllowed, canInspectOwners, deliverUsage, inspectOwners, LIMITS: {}, RECENT_MS: 120000, WATCH_MS: 90000, absorb, cleanReport, nextAlarm, expiredEvents, sweep,
     DurableObject: class { constructor(c, e) { this.ctx = c; this.env = e; } }, WebSocketPair, WebSocketRequestResponsePair: class {}, Response, JSON, Date, Map, Set, Number, setTimeout, clearTimeout };
   runInNewContext(source, context);
   const envFull = { INSPECTOR: {}, INSPECTOR_IDS: "1", ...env };
@@ -503,21 +503,61 @@ test("contract: balancing is aggregate only and invalid pressure samples cannot 
   }
 });
 
-test("contract: all 35 roster sources coexist with an independent socket home seat book", async () => {
+test("contract: private provider windows feed measured CPU per socket home without leaking provider fields", async () => {
+  const at = Date.now(), sent = [];
+  const env = { ...pressureEnv, ROOM: { getByName: name => ({
+    reportIslandCpu(sample) { sent.push({ name, sample }); return sample.owner !== 32; }
+  }) } };
+  const first = { owner: 1, requests: 9, cpuMs: 400, wallMs: 500, durationGBs: 0.3, errors: 0,
+    rowsRead: 8, rowsWritten: 2, privateField: "secret" };
+  const data = { startMs: at - 2000, endMs: at, owners: [first, { ...first, owner: 32 }] };
+  for (const invalid of [{ endMs: at + 5000 }, { endMs: at - 6000 }, { owners: [first, first] },
+    { owners: [first, { ...first, owner: 33 }] }, { owners: [{ ...first, cpuMs: undefined }] }])
+    assert.equal((await deliverUsage(env, { ...data, ...invalid })).status, "unavailable");
+  assert.equal((await deliverUsage({ ...env, ENVIRONMENT: "production" }, data)).status, "disabled");
+  assert.equal(sent.length, 0);
+  const inspector = inspectorHost(undefined, env).object;
+  assert.deepEqual(await inspector.reportIslandUsage(data), { status: "partial", accepted: 1, expected: 2 });
+  assert.equal(sent[0].name, "island:1");
+  assert.equal(sent[0].sample.cpuMsPerSecond, 200);
+  assert.doesNotMatch(JSON.stringify(sent), /secret/);
+  const meter = islandPressure(env, "island:1", data.startMs);
+  assert.ok(meter.ingest(sent[0].sample, at));
+  assert.equal(meter.ingest({ ...sent[0].sample, at: at + 1 }, at + 1), false, "overlapping intervals");
+  assert.equal(meter.sample(1, at).cpu, 2);
+});
+
+test("rule: public venue drain reads are limited to enabled destinations", () => {
+  for (const [name, flag] of [["emberden-casino", "CASINO"], ["timechain-sphere", "SPHERE"],
+    ["dsb-studio", "STUDIO"], ["arcade", "ARCADE"]]) {
+    const { room } = roomHost({ name, env: { ENVIRONMENT: "staging", MOVEMENT_HOST: "drain",
+      DESTINATION_ADMISSION: "1", ["DESTINATION_" + flag]: "1" } });
+    assert.equal(room.islandOperations().venue, name);
+    assert.equal(room.inspectState(false).draining, true);
+    room.env.MOVEMENT_HOST = "partitioned";
+    assert.equal(room.islandOperations().draining, false);
+    room.env.DESTINATION_DRAIN = "other, " + name;
+    assert.equal(room.islandOperations().draining, true);
+    delete room.env["DESTINATION_" + flag];
+    assert.equal(room.islandOperations().ok, false);
+  }
+});
+
+test("contract: all 38 roster sources coexist with an independent socket home seat book", async () => {
   const homes = Array.from({ length: 32 }, (_, i) => ({ home: i + 1, seats: i, key: "private" }));
-  const names = ["island", "emberden-casino", "emberden-aquarium", ...homes.map(h => "island:" + h.home)];
+  const names = ["island", "emberden-casino", "emberden-aquarium", "timechain-sphere", "dsb-studio", "arcade", ...homes.map(h => "island:" + h.home)];
   const owners = names.map(name => ({ name, sampled: 123, connected: 1, held: 0, pending: 0 }));
   let reads = 0;
   const env = { ENVIRONMENT: "staging", MOVEMENT_HOST: "drain", SITE_ROSTER_ENABLED: "1",
     ROSTER: { getByName: () => ({ inspectorSummary: () => ({
-      status: "ready", accounts: 35, owners, revision: 2, at: 320, chatOnline: 0 }) }) },
+      status: "ready", accounts: 38, owners, revision: 2, at: 320, chatOnline: 0 }) }) },
     MOVEMENT_CONTROL: { command({ op }) {
       if (op !== "socketCounts") return { ok: false, code: "disabled" };
       reads++;
       return { ok: true, total: 496, homes };
     } } };
   const result = await inspectOwners(env);
-  assert.equal(result.roster.owners.length, 35);
+  assert.equal(result.roster.owners.length, 38);
   assert.equal(result.sockets.total, 496);
   assert.equal(result.sockets.draining, true);
   assert.doesNotMatch(JSON.stringify(result), /private/);

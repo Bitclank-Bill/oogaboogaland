@@ -118,6 +118,8 @@ export function islandPressure(env, name, from) {
       if (reading?.owner !== owner || !Number.isSafeInteger(reading.at) || reading.at > now
           || reading.at <= cpuAt || now - reading.at > 5000 || !Number.isFinite(reading.cpuMsPerSecond)
           || reading.cpuMsPerSecond < 0) return false;
+      if (reading.startMs !== undefined && (!Number.isSafeInteger(reading.startMs) || reading.startMs < cpuAt ||
+          reading.at - reading.startMs < 1000 || reading.at - reading.startMs > 5000)) return false;
       const ratio = reading.cpuMsPerSecond / limits.cpuMsPerSecond;
       if (!Number.isFinite(ratio)) return false;
       cpuAt = reading.at;

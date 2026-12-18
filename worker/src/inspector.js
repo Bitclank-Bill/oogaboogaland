@@ -10,13 +10,16 @@
 // limit optional staging owner reads. Its alarm runs only to mark rows stale and age the log.
 import { DurableObject } from "cloudflare:workers";
 import { inspectorAllowed } from "./inspect-report.js";
-import { canInspectOwners, inspectOwners } from "./inspect-owners.js";
+import { canInspectOwners, deliverUsage, inspectOwners } from "./inspect-owners.js";
 import { LIMITS, RECENT_MS, WATCH_MS, absorb, cleanReport, nextAlarm, expiredEvents, sweep } from "./inspector-logic.js";
 
 const BATCH_MS = 250;
 const CLOSE_KICK = 4000;
 
 export class Inspector extends DurableObject {
+  // Private binding only. This method has no browser frame or public route.
+  reportIslandUsage(window) { return deliverUsage(this.env, window); }
+
   constructor(ctx, env) {
     super(ctx, env);
     this.rows = new Map();

@@ -3453,12 +3453,20 @@ export class Room extends DurableObject {
   }
 
   islandOperations() {
-    if (this.env.ENVIRONMENT !== "staging" || !["partitioned", "drain"].includes(this.env.MOVEMENT_HOST)
-        || !/^island:([1-9]|[12]\d|3[0-2])$/.test(this.ctx.id.name)) return { ok: false };
+    const env = this.env, name = this.ctx.id.name;
+    const home = /^island:([1-9]|[12]\d|3[0-2])$/.test(name) ? Number(name.slice(7)) : 0;
+    const venue = env.DESTINATION_ADMISSION === "1" && (name === "emberden-aquarium" ||
+      name === "emberden-casino" && env.DESTINATION_CASINO === "1" ||
+      name === "timechain-sphere" && env.DESTINATION_SPHERE === "1" ||
+      name === "dsb-studio" && env.DESTINATION_STUDIO === "1" ||
+      name === "arcade" && env.DESTINATION_ARCADE === "1");
+    if (env.ENVIRONMENT !== "staging" || !["partitioned", "drain"].includes(env.MOVEMENT_HOST)
+        || !home && !venue) return { ok: false };
     const at = Date.now(), { reserved, pending } = copyRoom.inspectAway(this, at);
     let held = 0;
     for (const player of this.players.values()) if (player.held) held++;
-    return { ok: true, at, home: Number(this.ctx.id.name.slice(7)), draining: this.islandDraining?.() === true,
+    return { ok: true, at, home, venue: venue ? name : null,
+      draining: env.MOVEMENT_HOST === "drain" || !!(venue && env.DESTINATION_DRAIN?.split(",").some(s => s.trim() === name)),
       sockets: this.ctx.getWebSockets().length, connected: this.players.size - held, held, reserved, pending,
       joining: this.joins.size, releasing: this.departures?.size ?? 0, upgrading: this.arrivals?.size ?? 0,
       cleanup: this.cleanupJobs.length, busy: this.cleanupTasks?.size ?? 0, pressure: this.pressure?.read(at) };
@@ -3496,8 +3504,9 @@ export class Room extends DurableObject {
       reserved, expired, occupied: this.players.size + reserved + pending, joiningAccounts: this.joins.size };
     // Recovery counters survive a new watch but reset on wake. Sample only
     // existing memory. A roster view would itself trigger a revision check.
-    let crossing, relay;
+    let crossing, relay, draining;
     if (this.env.ENVIRONMENT === "staging") {
+      draining = this.islandOperations().draining;
       if (this.crossings) {
         const { attempts, recovered, reconciled, conflicts, failed } = this.crossings;
         crossing = { attempts, recovered, reconciled, conflicts, failed, pending,
@@ -3509,7 +3518,7 @@ export class Room extends DurableObject {
       }
     }
     return { status: this.players.size || commons ? "live" : "empty", players: this.players.size, maxPlayers: MAX_PLAYERS, sockets, seats,
-      crossing, relay, pressure: this.pressure?.read(Date.now()),
+      crossing, relay, draining, pressure: this.pressure?.read(Date.now()),
       zones, hub, hidden, driving, host: host ? host.login : null, followers: this.followers, speaking, listening, pulled, maxPulled, pullCap: 64,
       cleanup: this.cleanupJobs.length, cleanupCap: CLEANUP_JOBS_MAX, doors: this.doorQueue.length + (this.doorActive ? 1 : 0), tickHz: TICK_HZ,
       cleanupAttempt: this.cleanupAttempt || null, cleanupBusy: this.cleanupTasks ? this.cleanupTasks.size : 0,

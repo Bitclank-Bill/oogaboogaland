@@ -201,6 +201,8 @@ function roomCard(row) {
     ["admission", c.reconciled + " releases confirmed after failure · " + c.conflicts + " conflicts · " + c.failed + " errors"]]);
   if (relay) body += fields([["roster relay", (relay.ready ? "ready" : "local only") + " · revision " + relay.revision],
     ["since wake", relay.checks + " checks · " + relay.repairs + " repair requests · " + relay.outages + " outage notices"]]);
+  if (st.draining !== undefined)
+    body += fields([["placement", st.draining ? "draining · no new arrivals" : "accepting eligible arrivals"]]);
   var p = st.pressure;
   if (p) body += fields([["socket home pressure", dur(now() - p.at) + " ago · " + (now() - p.at > 5000 ? "stale" : "budget ratios")],
     ["measured CPU", p.partial ? "unavailable" : num(p.cpu, 2) + "×"],

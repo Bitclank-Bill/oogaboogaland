@@ -44,12 +44,13 @@ test("the private counts frame shows separate authorities without overwriting Ro
 
 test("contract: the page distinguishes new seats, recovered arrivals and independent roster revisions", () => {
   const r = room("island", [player(1, "one", "outside")]);
+  r.state.draining = true;
   r.state.pressure = { at, cpu: null, partial: true, tickLate: 1.2, incoming: .1, outgoing: .5, backlog: .25, snapshotAge: .7 };
   r.state.crossing = { attempts: 4, recovered: 2, reconciled: 1, conflicts: 0, failed: 0, pending: 3, upgrading: 4, releasing: 1 };
   r.state.relay = { ready: true, revision: 10, checks: 3, repairs: 1, outages: 0 };
   const { elements, send } = page([r]);
   assert.match(elements.cards.innerHTML, /4 upgrading · 3 new seats · 1 releasing.*2 recovered.*3 checks · 1 repair requests/);
-  assert.match(elements.cards.innerHTML, /measured CPU.*unavailable.*socket bytes.*flush pressure/);
+  assert.match(elements.cards.innerHTML, /draining · no new arrivals.*measured CPU.*unavailable.*socket bytes.*flush pressure/);
   for (const [revision, status] of [[11, "earlier"], [10, "same"], [9, "later"]]) {
     send({ t: "owner-counts", counts: { at, roster: { status: "ready", revision, at, accounts: 1, chatOnline: 0,
       owners: [{ name: "island", sampled: at, connected: 1, held: 0, pending: 0 }] }, movement: { status: "disabled" } } });

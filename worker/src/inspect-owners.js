@@ -28,17 +28,18 @@ function balancing(data, known) {
   return { status: "ready", limit, repairs, moves, overflows, owners };
 }
 
+const venues = new Set(["island", "emberden-casino", "emberden-aquarium", "timechain-sphere", "dsb-studio", "arcade"]);
 async function roster(env) {
   if (env.SITE_ROSTER_ENABLED !== "1" || !env.ROSTER) return disabled;
   const r = await env.ROSTER.getByName("site").inspectorSummary();
   if (!statuses.includes(r.status)) return unavailable;
   if (!r.owners && r.status !== "ready") return { status: r.status };
-  if (!Array.isArray(r.owners) || !r.owners.length || r.owners.length > 35 ||
+  if (!Array.isArray(r.owners) || !r.owners.length || r.owners.length > 32 + venues.size ||
       ![r.revision, r.at, r.accounts, r.chatOnline].every(count)) return unavailable;
   const seen = new Set(), owners = [];
   let total = 0;
   for (const { name, sampled, connected, held, pending } of r.owners) {
-    if (typeof name !== "string" || !/^(?:island(?::[1-9]|:[12]\d|:3[0-2])?|emberden-(?:casino|aquarium))$/.test(name) || seen.has(name) ||
+    if (typeof name !== "string" || !(venues.has(name) || /^island:([1-9]|[12]\d|3[0-2])$/.test(name)) || seen.has(name) ||
         ![sampled, connected, held, pending].every(count)) return unavailable;
     seen.add(name);
     total += connected + held + pending;
@@ -91,6 +92,41 @@ async function read(call, timeout) {
   try { return await Promise.race([call, deadline]); }
   catch { return unavailable; }
   finally { clearTimeout(timer); }
+}
+
+
+// Private provider adapter. Only complete, disjoint, recent per-object windows
+// can establish CPU pressure. Never convert elapsed wall time into CPU time.
+export async function deliverUsage(env, window) {
+  if (env.ENVIRONMENT !== "staging" || env.MOVEMENT_HOST !== "partitioned" ||
+      !env.ISLAND_PRESSURE_LIMITS || !env.ROOM) return disabled;
+  const { startMs, endMs, owners } = window ?? {}, now = Date.now();
+  if (!count(startMs) || !count(endMs) || endMs > now || now - endMs >= 5000 ||
+      endMs - startMs < 1000 || endMs - startMs > 5000 ||
+      !Array.isArray(owners) || !owners.length || owners.length > 32) return unavailable;
+  const samples = [], seen = new Set();
+  for (const row of owners) {
+    if (!row) return unavailable;
+    const { owner, cpuMs, wallMs, requests, errors, rowsRead, rowsWritten, durationGBs } = row;
+    if (![owner, requests, errors, rowsRead, rowsWritten].every(count) ||
+        ![cpuMs, wallMs, durationGBs].every(n => Number.isFinite(n) && n >= 0) ||
+        !owner || owner > 32 || seen.has(owner) || !requests || errors > requests || cpuMs > wallMs)
+      return unavailable;
+    seen.add(owner);
+    samples.push({ owner, at: endMs, cpuMsPerSecond: cpuMs * 1000 / (endMs - startMs),
+      startMs, cpuMs, wallMs, requests, errors, rowsRead, rowsWritten, durationGBs });
+  }
+  let index = 0, accepted = 0;
+  async function lane() {
+    while (index < samples.length && Date.now() - now < 3000) {
+      const sample = samples[index++];
+      const left = 3000 - (Date.now() - now);
+      const call = async () => env.ROOM.getByName("island:" + sample.owner).reportIslandCpu(sample);
+      if (await read(call(), left) === true) accepted++;
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, samples.length) }, lane));
+  return { status: accepted === samples.length ? "ready" : "partial", accepted, expected: samples.length };
 }
 
 export async function inspectOwners(env, timeout = 3000) {

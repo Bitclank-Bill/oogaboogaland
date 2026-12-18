@@ -545,7 +545,7 @@ the other. Transfers in the roster are display entries. Pending destinations in 
 At most one read per operation runs together, and viewers share the result for five seconds while the Inspector
 stays awake. No polling, new storage, public map fields or new deployment bindings are added.
 
-The directory can list the original island, 32 named island homes, the aquarium and casino.
+The directory can list the original island, 32 named island homes, aquarium, casino, Timechain Sphere, studio and arcade.
 In partitioned or drain mode, a separate socket seat read checks all 32 homes against the
 authoritative total. It uses the private movement service once and never polls the individual
 Rooms. A socket can remain at its home after its movement owner changes. Neither tally is
@@ -578,7 +578,12 @@ compression, including sends to each recipient. `tickLateMs` covers the worst fl
 `pendingPoses` the largest distinct queue, and `snapshotAgeMs` the longest wait until flush
 or sampling. These measure the Room queue only. `cpuMsPerSecond` is the budget for externally
 measured CPU delivered to the private `reportIslandCpu({owner, at, cpuMsPerSecond})` RPC.
-No provider adapter or budgets are enabled here. Missing, stale, future and replayed CPU
+The private Inspector binding also accepts `reportIslandUsage({startMs, endMs, owners})`.
+Pass disjoint one-to-five-second provider windows, each with numeric `owner`, `requests`,
+`cpuMs`, `wallMs`, `durationGBs`, `errors`, `rowsRead` and `rowsWritten`. Include only
+already active physical homes. The adapter checks the complete window before addressing
+up to four homes at once. Only the CPU rate feeds placement. Unreported homes remain
+unknown. No provider credentials, delivery service or budgets are enabled here. Missing, stale, future and replayed CPU
 readings cannot establish spare capacity. The card labels missing CPU explicitly.
 
 Each renewal samples one to five seconds of aggregate activity on its own physical socket
@@ -586,7 +591,10 @@ home, even when nobody watches. A different movement owner receives no attributi
 No sample survives a wake, establishes reserve capacity after a long pause or adds a timer.
 `islandOperations()` is a private staging read of socket, seat, upgrade and cleanup counts,
 the last fresh sample and the drain flag, also available while `MOVEMENT_HOST=drain`.
-Do not infer that one empty home means the entire island has drained.
+Do not infer that one empty home means the entire island has drained. Enabled public
+venues report their own admission state. A global drain applies to all. In partitioned
+mode the comma-separated names in `DESTINATION_DRAIN` stop new arrivals selectively.
+A same-place reconnect may still arrive. Check actual occupancy as well as the flag.
 
 ## Capturing a brief player dropout
 
