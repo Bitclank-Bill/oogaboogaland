@@ -186,6 +186,11 @@ Each Room serializes this frame once per revision and reuses it on repairs.
 It is discarded on revision change, loss of synchronization or last departure.
 Each new socket still receives the names of all public accounts.
 
+During a public zone change, an open Online Oogas panel keeps its last count and rows
+read-only until the destination welcomes the player. Opening it without a current list
+shows “Moving…” while the socket changes. The old Room loses its controls immediately.
+Failed connections, sign-outs and travel to or from hosted copies use the usual connection states.
+
 With `SITE_PM` enabled the binding in `worker/src/site-private.js` uses the
 directory only to locate each active mailbox. The two Rooms enforce consent
 and limits. A roster row grants no message access. An encrypted data frame

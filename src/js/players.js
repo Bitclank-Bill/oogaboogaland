@@ -396,9 +396,28 @@
 
   // Who is in the room and where: rows placed by group and name, groups by the visitor's own first, then heading.
   const render = () => {
-    if (!showing) { if (!net.state.me) clear(); stale = true; return; }
-    stale = false;
+    if (!showing) {
+      if (!net.state.me) clear();
+      if (!net.state.changingZone) list.inert = false;
+      stale = true;
+      return;
+    }
     const s = net.state, live = s.room === "live" && !!s.me;
+    // Leave the last painted public rows in place while changing sockets.
+    // Never use them for actions or repopulate the new Room from them.
+    if (s.changingZone && s.me) {
+      if (!list.inert) {
+        list.inert = true;
+        list.hidden = stale || selfRow.id !== s.selfId || !selfRow.li.isConnected;
+        if (list.hidden) count.textContent = "Moving…";
+        status.textContent = "Changing zones…";
+        status.hidden = false;
+      }
+      stale = true;
+      return;
+    }
+    list.inert = false;
+    stale = false;
     const syncing = s.siteRoster && !s.siteRoster.rows;
     const words = live && syncing ? "Showing this room only while the player list reconnects." :
       !s.me || live ? "" : s.room === "paused" && s.pauseReason === "idle" ? "Paused while idle." : ROOM_WORDS[s.room] || "";

@@ -342,7 +342,7 @@
     room: "off", pauseReason: "", selfId: 0, online: 0, released: null, loopEpoch: 0, zone: "outside", body: null, bodyKind: null, bodyName: null, hostId: 0, followers: 0, crewFollowers: 0, hostEpoch: 0, props: false, npcVersion: 0, catalogRequired: false, catalogMatch: false, catalog: null, doorway: false, pokerVoice: null, rail: new Set(), tableVoices: new Set(), tableOf: new Map(), tableListeners: 0,
     self: { x: NaN, y: NaN, z: NaN, zone: "" }, chatUnicode: false, privateChat: false, chalk: null, blendTo: null, blendT: 0, reactions: false, customHand: false, hand: false, handTone: 0, handEmoji: "",
     voiceLinks: false, linkWants: new Set(), linked: new Set(), linkApp: Object.freeze([]), outdoorVoice: false, duel: false, placed: 0, audience: false, chats: false, call: false, clouds: NO_CLOUDS, chatMembers: new Map(), chatOnline: 0, chatPeople: Object.freeze([]),
-    travel: false, copy: null, target: null, copyLeft: 0, copyReason: "", away: new Map(), siteRoster: null,
+    travel: false, copy: null, target: null, copyLeft: 0, copyReason: "", away: new Map(), siteRoster: null, changingZone: false,
     // Voice on another device (voice-handoff.js): `voiceElsewhere` while the account speaks from Ooga Chat somewhere
     // else, as the room's welcome and its `voice-elsewhere` say; `voiceMoved` counts the times Ooga Chat took this
     // page's voice on the visitor's word there (`voice-moved`, which leaves voice here).
@@ -537,6 +537,7 @@
   const setRoom = (room) => {
     const lost = state.room === "live" && room !== "live";
     state.room = room;
+    if (room !== "connecting") state.changingZone = false;
     if (room !== "paused") state.pauseReason = "";
     if (room !== "live") { cabinetSeats.clear(); cabinetSeat = null; state.cabinets = false; finishCabinetRequest("Connection to the arcade was lost"); }
     if (room !== "live") state.tessGuide = null;
@@ -1264,6 +1265,10 @@
     }
     // Out of the room for good: nothing held to come back to. A move to another place keeps no key either.
     if (room !== "connecting" || travelling) resumeKey = "";
+    // Only a planned public crossing can keep the panel on screen. Set this
+    // before clearing peers notifies the panel. A failed dial ends the hold.
+    state.changingZone = why === "travel" && room === "connecting" && !target && !state.copy &&
+      (state.room === "live" || state.changingZone);
     state.copy = null;
     state.away.clear();
     // Out of every room for good (signed out, another tab, revoked, full), a chat's copy is left too: a rejoin is the island's.
