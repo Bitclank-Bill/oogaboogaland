@@ -1320,6 +1320,7 @@ export class Room extends DurableObject {
       ...(this.copy ? { copy: { chat: this.copy.chat, zone: this.copy.zone } } : { ...copyRoom.awayWelcome(this), ...chatMembersRoom.welcome(this) }) });
     if (this.copy) copyRoom.welcome(this, p);
     else {
+      this.roster?.welcomed(p);
       // A message of its own after welcome, so a page that does not know chat ignores it; empty after the room slept.
       this.send(server, { t: "chat-history", messages: p.suite ? [] : this.chat.list() });
       this.sendLinks(p);

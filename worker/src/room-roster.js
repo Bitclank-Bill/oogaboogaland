@@ -39,7 +39,17 @@ export function roomRoster(room, clock = Date.now) {
   const name = room.ctx?.id?.name;
   if (room.copy || room.env?.SITE_ROSTER_ENABLED !== "1" || !room.env.ROSTER || !rosterSources(room.env).includes(name)) return null;
   const routes = new Map();
+  let encoded = null;
+  const separate = () => room.capacity > 32 || name.startsWith("island:");
+  // Full repair and welcome share one immutable public frame for a revision.
+  // Never include the private mailbox or receiver routes from the directory.
+  const baseline = p => {
+    if (!current) return;
+    encoded ??= JSON.stringify({ t: "site-roster", full: true, revision, changes: [...current.values()], chatOnline });
+    room.send(p.ws, encoded);
+  };
   const clear = () => {
+    encoded = null;
     current = null;
     if (routes.size) {
       routes.clear();
@@ -141,8 +151,9 @@ export function roomRoster(room, clock = Date.now) {
     welcome(p) {
       cancel(p.id);
       changed();
-      return current ? { full: true, revision, changes: [...current.values()], chatOnline } : { pending: true };
+      return current && !separate() ? { full: true, revision, changes: [...current.values()], chatOnline } : { pending: true };
     },
+    welcomed(p) { if (separate()) baseline(p); },
     apply(frame) {
       if (frame.epoch && frame.epoch !== epoch) return false;
       // Changing a heading advances the public revision. A retry with no changes
@@ -174,6 +185,7 @@ export function roomRoster(room, clock = Date.now) {
         }
       }
       revision = frame.revision;
+      encoded = null;
       verifyAt = clock() + 60000;
       chatOnline = frame.chatOnline;
       if (frame.routes) for (const route of frame.routes) routes.set(route.id, route);
@@ -187,7 +199,7 @@ export function roomRoster(room, clock = Date.now) {
       p.rosterAt = now;
       repairs++;
       if (!current) { changed(); return; }
-      room.send(p.ws, { t: "site-roster", full: true, revision, changes: [...current.values()], chatOnline });
+      baseline(p);
     },
   };
 }

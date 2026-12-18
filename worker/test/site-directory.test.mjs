@@ -187,6 +187,28 @@ test("contract: a full destination can transfer 1,000 accounts in one batch with
   await flush();
   assert.equal(sends, 1000);
   assert.equal(JSON.parse(frame).changes.length, 1000);
+  // One encoding across all synchronized admissions and repairs. Neither
+  // transfer holds nor private routing metadata belong on this wire.
+  let encodes = 0;
+  const stringify = JSON.stringify;
+  const spy = t.mock.method(JSON, "stringify", (value, ...args) => {
+    if (value?.t === "site-roster" && value.full) encodes++;
+    return stringify(value, ...args);
+  });
+  for (const p of down.players.values()) {
+    assert.deepEqual(down.roster.welcome(p), { pending: true });
+    down.roster.welcomed(p);
+  }
+  down.roster.resync(down.players.get(1));
+  assert.equal(encodes, 1);
+  assert.equal(sends, 2001);
+  assert.doesNotMatch(frame, /mailbox|secret|routes|pending|private/);
+  down.players.get(1).display = "New display";
+  await flush(down);
+  down.roster.welcomed(down.players.get(2));
+  assert.equal(encodes, 2);
+  assert.equal(JSON.parse(frame).changes.find(row => row.id === 1).display, "New display");
+  spy.mock.restore();
   for (const [id, p] of down.players) {
     down.players.delete(id);
     down.roster.depart(p, true);

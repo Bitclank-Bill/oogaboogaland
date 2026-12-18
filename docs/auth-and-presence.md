@@ -178,6 +178,12 @@ its voice route go away. A participating account counts once in the hosted-chat 
 The island calculates the number in hosted chats through the app, excluding all site players.
 It returns only that count. The Commons and the standalone Ooga Chat app keep their separate delivery and access rules.
 
+Numbered island homes and enlarged destinations keep the personal welcome small.
+They send `pending` followed by one cached public roster frame if synchronized.
+Each Room serializes this frame once per revision and reuses it on repairs.
+It is discarded on revision change, loss of synchronization or last departure.
+Each new socket still receives the names of all public accounts.
+
 * The welcome's `siteRoster` contains `{full:true, revision, changes, chatOnline}` or `{pending:true}` during initial synchronization. The browser pins self separately. Each row includes account `id`, session `generation`, `display` and logical `zone`. The Room supplies the suite heading only after admission. The optional staging voice bridge adds `audio` bits for links (1), voice (2), mute (4) and calls (8) on eligible public rows. These support remote link and local mute buttons. Profiles and camera controls still require matching local records.
 * Subsequent `{t:"site-roster", revision, changes, chatOnline}` frames advance by one per batch. Each account has at most one upsert or `{id,generation,left:true}` removal. A clean travel close or replacement keeps the old display entry eligible for three seconds. A live owner wins immediately. No seat, body or voice is reserved by that display hold. The existing reconnect hold remains independent.
 * The browser ignores replays and older generations, retaining at most 2,560 departure generations until the next snapshot. On a gap it shows a labelled local list and asks for `{t:"site-roster-resync"}` on its own socket. The Room rate limits this to once per two seconds per player. A welcome or resync is silent. A directory wake reserves a higher revision range and reconstructs from the Rooms. A full frame with `reconcile:true` lets an already synchronized viewer announce just the accounts gained or lost.
