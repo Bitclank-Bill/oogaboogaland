@@ -1,0 +1,141 @@
+// Private command surface with a real SQL journal. Every provider request is intercepted in process.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readJsonc } from "./cloudflare-host.mjs";
+const { DatabaseSync } = await import("node:sqlite");
+const { VoiceAuthority, VoiceControl, VoiceReceiver, default: worker } = await import("../src/voice-service.js");
+
+async function fixture(t) {
+  const db = new DatabaseSync(":memory:"), members = new Map(), traffic = [];
+  let now = 100000, due, object, ready, epoch;
+  t.after(() => db.close());
+  t.mock.method(Date, "now", () => now);
+  const upstream = { inspect: async () => ({ tracks: [] }) };
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    const path = new URL(url).pathname.split("/sessions/")[1];
+    traffic.push(path);
+    const body = init.body && JSON.parse(init.body);
+    if (init.method === "GET") return Response.json(await upstream.inspect(path));
+    if (path.endsWith("/tracks/new")) return Response.json({ tracks: [{ ...body.tracks[0], mid: "1" }] });
+    if (path.endsWith("/tracks/close")) return Response.json({ tracks: body.tracks });
+    throw new Error("Unexpected provider operation");
+  });
+  const storage = { sql: { exec: (query, ...args) => db.prepare(query).all(...args) },
+    get: async () => undefined, setAlarm: async at => { due = at; } };
+  const ctx = { id: { name: "outside-voice-v1" }, storage, blockConcurrencyWhile(fn) { ready = fn(); } };
+  const env = {
+    ENVIRONMENT: "staging", VOICE_PILOT: "1", REALTIME_APP_ID: "fixture", REALTIME_SECRET: "fixture",
+    VOICE_AUTHORITY: { getByName(name) { assert.equal(name, ctx.id.name); return object; } },
+    MOVEMENT_CONTROL: { async command(q) {
+      const p = members.get(q.id);
+      assert.equal(q.op, "read");
+      return p?.session === q.session ? { ok: true, body: "ooga", state: "active", awaiting: false,
+        expiresAt: now + 45000, ...p } : { ok: false };
+    } }
+  };
+  const control = new VoiceControl({}, env), receiver = new VoiceReceiver({}, env);
+  const wake = async () => {
+    object = new VoiceAuthority(ctx, env);
+    await ready;
+    epoch = (await control.command({ op: "epoch" })).epoch;
+  };
+  await wake();
+  const key = id => ({ id, owner: id, generation: 1, session: "private-session-" + id, zone: "outside" });
+  const send = (k, op, extra, entry = control) => entry.command({ key: k, epoch, op, ...extra });
+  const refresh = (k, serial = 1) => send(k, "refresh",
+    { grant: { serial, until: now + 10000, local: true, links: true, canPublish: true } });
+  const bind = k => send(k, "bind", { receiver: "receiver-session-" + k.id, publication: "publisher-session-" + k.id, version: 11 });
+  const add = async id => {
+    const k = key(id);
+    members.set(id, k);
+    assert.equal((await refresh(k)).ok, true);
+    assert.equal((await bind(k)).ok, true);
+    return k;
+  };
+  const rows = () => storage.sql.exec("select * from voice_cleanup").length;
+  return { receiver, control, env, key, add, send, bind, refresh, members, traffic, upstream, wake, rows, epoch: () => epoch,
+    advance(ms) { now += ms; }, due: () => due, async alarm() { due = null; await object.alarm(); } };
+}
+
+test("contract: only the private, explicitly enabled staging binding can install a grant", async t => {
+  const config = readJsonc(new URL("../../wrangler.voice.staging.jsonc", import.meta.url));
+  assert.equal(config.workers_dev, false);
+  assert.equal(config.preview_urls, false);
+  assert.equal(config.vars.VOICE_PILOT, "0");
+  assert.equal(config.services[0].entrypoint, "MovementControl");
+  assert.equal(worker.fetch().status, 404);
+  const f = await fixture(t), k = f.key(1);
+  assert.equal((await f.send(k, "refresh", {}, f.receiver)).code, "operation");
+  assert.equal((await f.refresh(k)).code, "unconfirmed");
+  f.env.VOICE_PILOT = "0";
+  assert.equal((await f.refresh(k)).code, "disabled");
+  f.env.VOICE_PILOT = "1";
+  f.env.ENVIRONMENT = "production";
+  assert.equal((await f.refresh(k)).code, "disabled");
+  assert.deepEqual(f.traffic, []);
+});
+
+test("contract: committed transfers preserve tracks, stale and held grants cannot renew", async t => {
+  const f = await fixture(t), a = await f.add(1), b = await f.add(2);
+  assert.equal(f.due(), 110000);
+  const pull = await f.send(a, "pull", { id: b.id, version: 11 }, f.receiver);
+  assert.deepEqual(pull, { ok: true, value: { id: 2, mid: "1", version: 11 } });
+  const moved = { ...a, owner: 32, generation: 3 };
+  assert.equal((await f.refresh(moved)).code, "unconfirmed");
+  f.members.set(a.id, { ...moved, awaiting: true });
+  assert.equal((await f.refresh(moved)).code, "unconfirmed");
+  f.members.set(a.id, moved);
+  assert.ok((await f.refresh(moved)).ok);
+  assert.equal((await f.send(a, "delivery")).code, "stale");
+  assert.equal((await f.refresh(a, 9)).code, "stale");
+  assert.equal((await f.refresh(moved)).code, "stale");
+  assert.deepEqual((await f.send(moved, "delivery")).value.subscriptions, [{ id: 2, gen: 11 }]);
+  assert.equal(f.traffic.length, 1);
+  f.members.set(b.id, { ...b, state: "held" });
+  assert.equal((await f.refresh(b, 2)).code, "unconfirmed");
+  assert.ok(f.traffic.includes("receiver-session-1/tracks/close"));
+  assert.equal(f.rows(), 1);
+});
+
+test("rule: revocation wins over a delayed directory reply and an outage cannot extend a lease", async t => {
+  const f = await fixture(t), k = await f.add(1), b = await f.add(2);
+  const gate = Promise.withResolvers();
+  f.env.MOVEMENT_CONTROL.command = () => gate.promise;
+  const delayed = f.refresh(k, 2);
+  assert.equal((await f.refresh(k, 3)).code, "busy");
+  await f.send(k, "revoke");
+  gate.resolve({ ok: true, ...k, body: "ooga", state: "active", expiresAt: 120000, awaiting: false });
+  assert.equal((await delayed).code, "stale");
+  assert.equal((await f.refresh(k, 3)).code, "stale");
+  f.env.MOVEMENT_CONTROL.command = async () => { throw new Error("outage"); };
+  assert.equal((await f.refresh(b, 2)).code, "recover");
+  f.advance(10000);
+  assert.equal((await f.send(b, "delivery")).code, "stale");
+  await f.alarm();
+  assert.equal(f.rows(), 0);
+});
+
+test("rule: an evicted authority drains journaled sessions on alarm even after disable", async t => {
+  const f = await fixture(t), a = await f.add(1), epoch = f.epoch();
+  await f.wake();
+  assert.notEqual(f.epoch(), epoch);
+  assert.equal((await f.send(a, "refresh", { epoch })).code, "stale");
+  assert.equal(f.due(), 101000);
+  assert.ok((await f.refresh(a)).ok);
+  assert.equal((await f.bind(a)).code, "unavailable");
+  f.env.VOICE_PILOT = "0";
+  f.advance(1000);
+  await f.alarm();
+  assert.equal(f.rows(), 1);
+  f.advance(20000);
+  f.upstream.inspect = async () => { throw new Error("timeout"); };
+  await f.alarm();
+  assert.equal(f.rows(), 1);
+  assert.equal(f.due(), 122000);
+  f.upstream.inspect = async () => ({ tracks: [{ mid: "late" }] });
+  f.advance(1000);
+  await f.alarm();
+  assert.equal(f.rows(), 0);
+  assert.equal(f.due(), null);
+  assert.ok(f.traffic.includes("receiver-session-1/tracks/close"));
+});
