@@ -4,6 +4,7 @@
 import { VOICE_TRACK, voicePeers } from "./protocol.js";
 import { STUDIO_ZONE, studioCanSpeak } from "./studio-policy.js";
 import { voiceConsent } from "./voice-consent.js";
+import { validSdp } from "./voice-media.js";
 
 const MAX_SESSIONS = 2048, MAX_TRACKS = 64;
 const positive = (n) => Number.isSafeInteger(n) && n > 0;
@@ -13,7 +14,7 @@ const matches = (key, p) => !!p && key.id === p.id && key.session === p.session 
 
 // committed(id) is a local read of leased, committed membership. A pending move never replaces it. The
 // caller must notify changed(id) on commit or revocation and run sweep() at lease deadlines and on retries.
-// media.pull(receiver, {session, track}) returns one confirmed mid. close and retire must be idempotent,
+// media.pull(receiver, {session, track}) returns a confirmed mid or {mid, sdp} for renegotiation. close and retire must be idempotent,
 // throwing on failure. retire must reclaim unknown allocations after a lost provider response too.
 export async function createVoiceCoordinator({ storage, committed, canLink, canHear, studio, media, now = Date.now }) {
   const sessions = new Map(), resources = new Set();
@@ -41,7 +42,8 @@ export async function createVoiceCoordinator({ storage, committed, canLink, canH
     if (publication !== null && (!speaker(p) || !token(publication) || publication === receiver || resources.has(publication)
       || !positive(version) || passive)) return false;
     const entry = { id: p.id, session: p.session, receiver, publication, version, passive,
-      tracks: new Map(), listeners: new Set(), busy: false, recheck: false, retiring: false, revision: 0 };
+      tracks: new Map(), listeners: new Set(), busy: false, recheck: false, retiring: false, revision: 0,
+      pending: null, inspectUntil: 0 };
     sessions.set(p.id, entry);
     resources.add(receiver);
     if (publication) resources.add(publication);
@@ -74,6 +76,7 @@ export async function createVoiceCoordinator({ storage, committed, canLink, canH
   // Invalidate first. No further pulls can use a retiring publication or a slot awaiting cleanup.
   function retire(entry) {
     entry.retiring = true;
+    entry.pending = null;
     for (const listener of entry.listeners) listener.tracks.get(entry.id).closing = true;
   }
 
@@ -84,6 +87,9 @@ export async function createVoiceCoordinator({ storage, committed, canLink, canH
     entry.busy = true;
     entry.recheck = false;
     try {
+      // Never continue signalling on a receiver whose outstanding offer is no longer authorized.
+      const pending = entry.pending;
+      if (pending && (pending.deadline <= now() || pending.slot.closing || !allowed(entry, pending.slot.source))) retire(entry);
       for (const [id, slot] of entry.tracks) {
         if (!slot.closing && allowed(entry, slot.source)) continue;
         slot.closing = true;
@@ -96,6 +102,7 @@ export async function createVoiceCoordinator({ storage, committed, canLink, canH
       }
       if (entry.retiring) {
         await media.retire(entry.receiver, entry.publication);
+        if (now() < entry.inspectUntil) return;
         sessions.delete(entry.id);
         resources.delete(entry.receiver);
         if (entry.publication) resources.delete(entry.publication);
@@ -116,24 +123,32 @@ export async function createVoiceCoordinator({ storage, committed, canLink, canH
     await Promise.all(work);
   }
 
-  async function pull(key, id) {
+  async function pull(key, id, version) {
     const listener = sessions.get(key.id), source = sessions.get(id);
     if (!matches(key, member(listener)) || !allowed(listener, source)) return null;
-    if (listener.busy || listener.tracks.has(id) || listener.tracks.size >= MAX_TRACKS) return null;
+    if (version !== undefined && version !== source.version) return null;
+    if (listener.busy || listener.pending || listener.tracks.has(id) || listener.tracks.size >= MAX_TRACKS) return null;
     const before = member(source), revision = listener.revision, pubRevision = source.revision;
     if (!before) return null;
     const sourceKey = { id, session: source.session, owner: before.owner, generation: before.generation, zone: before.zone };
     listener.busy = true;
-    let slot;
+    let slot, offer;
     try {
-      const mid = await media.pull(listener.receiver, { session: source.publication, track: VOICE_TRACK });
+      const answer = await media.pull(listener.receiver, { session: source.publication, track: VOICE_TRACK });
+      const mid = typeof answer === "string" ? answer : answer.mid;
       if (!token(mid)) throw new Error("unconfirmed subscription");
       for (const other of listener.tracks.values()) if (other.mid === mid) throw new Error("duplicate receiver mid");
+      if (typeof answer !== "string") {
+        if (!validSdp(answer.sdp)) throw new Error("invalid offer");
+        offer = { ticket: crypto.randomUUID(), sdp: answer.sdp };
+      }
       slot = { mid, source, closing: false };
       listener.tracks.set(id, slot);
       source.listeners.add(listener);
+      if (offer) listener.pending = { slot, ticket: offer.ticket, deadline: now() + 10000 };
     } catch {
       // An SFU timeout can mean a successful but unacknowledged allocation. Abandon the receiver before retry.
+      listener.inspectUntil = now() + (media.inspectMs || 0);
       retire(listener);
     } finally { listener.busy = false; }
     if (!slot) { await changed(listener.id); return null; }
@@ -141,9 +156,52 @@ export async function createVoiceCoordinator({ storage, committed, canLink, canH
       && matches(key, member(listener)) && matches(sourceKey, member(source)) && allowed(listener, source);
     if (!valid()) slot.closing = true;
     await clean(listener);
-    if (valid()) return { id, mid: slot.mid, version: source.version };
+    if (valid()) return { id, mid: slot.mid, version: source.version, ...(offer ? { offer } : {}) };
     if (listener.tracks.get(id) === slot) { slot.closing = true; await clean(listener); }
     return null;
+  }
+
+  // The receiver can answer only its latest outstanding offer. Never persist the offer or answer.
+  async function answer(key, ticket, sdp) {
+    const entry = sessions.get(key.id), pending = entry?.pending;
+    if (!pending || entry.busy || ticket !== pending.ticket || !validSdp(sdp) || !matches(key, member(entry))) return false;
+    const valid = () => entry.pending === pending && now() < pending.deadline && !pending.slot.closing &&
+      allowed(entry, pending.slot.source);
+    if (!valid()) { await changed(entry.id); return false; }
+    entry.busy = true;
+    try {
+      await media.answer(entry.receiver, sdp);
+      if (valid()) entry.pending = null;
+      else retire(entry);
+    } catch { retire(entry); }
+    finally { entry.busy = false; }
+    await changed(entry.id);
+    return matches(key, member(entry)) && !pending.slot.closing && allowed(entry, pending.slot.source);
+  }
+
+  // Explicit per-receiver snapshot. No provider references or MIDs. Neither eligibility nor the
+  // listener's microphone gate depends on packet demand. Never truncate the wanted set to 64 here.
+  function delivery(key) {
+    const entry = sessions.get(key.id);
+    if (!matches(key, member(entry))) return null;
+    const eligible = [], subscriptions = [];
+    for (const source of sessions.values()) {
+      if (allowed(entry, source)) eligible.push({ id: source.id, gen: source.version });
+    }
+    let closing = false;
+    for (const [id, slot] of entry.tracks) {
+      if (slot.closing) closing = true;
+      else subscriptions.push({ id, gen: slot.source.version });
+    }
+    return { eligible, subscriptions, pending: !!entry.pending || entry.busy, closing };
+  }
+
+  async function drop(key, id, version) {
+    const entry = sessions.get(key.id), slot = entry?.tracks.get(id);
+    if (!slot || !matches(key, member(entry)) || slot.source.version !== version || entry.busy || entry.pending) return false;
+    slot.closing = true;
+    await clean(entry);
+    return matches(key, member(entry)) && !entry.tracks.has(id);
   }
 
   async function link(key, msg) {
@@ -174,7 +232,20 @@ export async function createVoiceCoordinator({ storage, committed, canLink, canH
     }
   }
 
-  return { bind, pull, link, changed, revoke, sweep,
+  // The host can arm its alarm for the first deadline even when every client has disconnected.
+  function nextSweep() {
+    let at = Infinity;
+    for (const entry of sessions.values()) {
+      const p = member(entry);
+      if (!p || entry.retiring) at = Math.min(at, now() + 1000);
+      else at = Math.min(at, p.expiresAt);
+      if (entry.pending) at = Math.min(at, entry.pending.deadline);
+      for (const slot of entry.tracks.values()) if (slot.closing) at = Math.min(at, now() + 1000);
+    }
+    return Number.isFinite(at) ? at : null;
+  }
+
+  return { bind, pull, answer, drop, delivery, link, changed, revoke, sweep, nextSweep,
     view: (key) => matches(key, current(key.id)) ? consent.view(key.id) : null,
     async forget(id) { await revoke(id); await consent.forget(id); },
   };

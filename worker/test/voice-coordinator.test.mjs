@@ -2,20 +2,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createVoiceCoordinator } from "../src/voice-coordinator.js";
+import { voiceMedia } from "../src/voice-media.js";
 import { LINK_BURST } from "../src/protocol.js";
 
 const ask = (to, on = true) => ({ t: "link", to, on });
 const all = { t: "link-all" };
 const key = ({ id, session, owner, generation, zone }) => ({ id, session, owner, generation, zone });
 
-async function fixture() {
+async function fixture(adapter) {
   let at = 1000;
   const members = new Map(), saved = new Map(), pulls = [], closed = [], retired = [];
   const storage = {
     get: async (name) => structuredClone(saved.get(name)),
     put: async (name, value) => { saved.set(name, structuredClone(value)); },
   };
-  const media = {
+  const media = adapter || {
     async pull(sub, source) { pulls.push({ sub, source }); return "mid" + pulls.length; },
     async close(sub, mid) { closed.push([sub, mid]); },
     async retire(sub, pub) { retired.push([sub, pub]); },
@@ -197,4 +198,92 @@ test("a friend's link carries only their own microphone and cannot grant Studio 
   a.stage = true;
   await c.changed(1);
   assert.deepEqual(retired.at(-1), ["sub1", "pub1"]);
+});
+
+async function provider() {
+  const calls = [], answers = [], closes = [], inspections = [];
+  const sfu = {
+    async newTracks(receiver, body) {
+      calls.push([receiver, body]);
+      return { tracks: [{ mid: "m" + calls.length, ...body.tracks[0] }], requiresImmediateRenegotiation: true,
+        sessionDescription: { type: "offer", sdp: "private-offer", extra: "provider" } };
+    },
+    async renegotiate(receiver, sdp) { answers.push([receiver, sdp]); },
+    async closeTracks(receiver, mids) { closes.push([receiver, mids]); return { tracks: mids.map(mid => ({ mid })) }; },
+    async getSession(receiver) { inspections.push(receiver); return { tracks: [] }; },
+  };
+  const { c, add, advance } = await fixture(voiceMedia(sfu));
+  const a = add(1, "outside", false), b = add(2, "outside");
+  add(3, "outside"); add(4, "emberden-aquarium");
+  return { sfu, calls, answers, closes, inspections, c, k: key(a), b, advance };
+}
+
+test("contract: delivery exposes eligible generations, negotiates once and closes only the intended generation", async () => {
+  const { c, k, calls, answers, closes, sfu } = await provider();
+  const wanted = [{ id: 2, gen: 11 }, { id: 3, gen: 11 }];
+  assert.deepEqual(c.delivery(k), { eligible: wanted, subscriptions: [], pending: false, closing: false });
+  assert.equal(await c.pull(k, 2, 10), null);
+  const track = await c.pull(k, 2, 11);
+  assert.equal(track.offer.sdp, "private-offer");
+  assert.deepEqual(Object.keys(track.offer).sort(), ["sdp", "ticket"]);
+  assert.equal(c.delivery(k).pending, true);
+  assert.equal(c.nextSweep(), 11000);
+  assert.equal(await c.pull(k, 3, 11), null);
+  assert.deepEqual(calls, [["sub1", { tracks: [{ location: "remote", sessionId: "pub2", trackName: "mic" }] }]]);
+  assert.equal(await c.answer(k, "wrong", "answer"), false);
+  assert.equal(await c.answer(k, track.offer.ticket, "answer"), true);
+  assert.equal(await c.answer(k, track.offer.ticket, "replay"), false);
+  assert.deepEqual(answers, [["sub1", "answer"]]);
+  assert.equal(c.nextSweep(), 31000);
+  assert.equal(await c.drop(k, 2, 10), false);
+  assert.deepEqual(c.delivery(k).subscriptions, [wanted[0]]);
+  sfu.closeTracks = async () => ({ tracks: [{ mid: "m1", errorCode: "failed" }] });
+  assert.equal(await c.drop(k, 2, 11), false);
+  assert.ok(c.delivery(k).closing);
+  assert.equal(c.nextSweep(), 2000);
+  sfu.closeTracks = async (receiver, mids) => { closes.push([receiver, mids]); return { tracks: [{ mid: "m1", errorCode: "close_track_error" }] }; };
+  await c.sweep();
+  assert.deepEqual(closes, [["sub1", ["m1"]]]);
+  assert.deepEqual(c.delivery(k), { eligible: wanted, subscriptions: [], pending: false, closing: false });
+});
+
+test("rule: a lost or revoked offer retires the receiver even during renegotiation", async () => {
+  for (const reason of ["timeout", "revoked", "answer-failure"]) {
+    const { sfu, inspections, c, k, b, advance } = await provider();
+    const { offer } = await c.pull(k, 2);
+    if (reason === "timeout") {
+      advance(10000);
+      await c.sweep();
+    } else {
+      const gate = Promise.withResolvers();
+      sfu.renegotiate = () => gate.promise;
+      const inflight = c.answer(k, offer.ticket, "answer");
+      if (reason === "revoked") {
+        b.locked = true;
+        await c.changed(b.id);
+        gate.resolve();
+      } else gate.reject(new Error("lost reply"));
+      assert.equal(await inflight, false);
+    }
+    assert.equal(c.delivery(k), null);
+    assert.deepEqual(inspections, ["sub1"]);
+  }
+});
+
+test("rule: a lost allocation remains fenced through late inspection and an unconfirmed close", async () => {
+  const { sfu, closes, c, k, advance } = await provider();
+  sfu.newTracks = async () => ({ tracks: [{ mid: "wrong", sessionId: "different" }] });
+  assert.equal(await c.pull(k, 2), null);
+  assert.equal(c.nextSweep(), 2000);
+  assert.ok(!c.bind(k, { receiver: "replacement" }));
+  advance(20000);
+  sfu.getSession = async () => ({ tracks: [{ mid: "inactive", status: "inactive" }, { mid: "late" }] });
+  const close = sfu.closeTracks;
+  sfu.closeTracks = async () => ({ tracks: [] });
+  await c.sweep();
+  assert.ok(!c.bind(k, { receiver: "replacement" }));
+  sfu.closeTracks = close;
+  await c.sweep();
+  assert.deepEqual(closes, [["sub1", ["late"]]]);
+  assert.ok(c.bind(k, { receiver: "replacement" }));
 });
