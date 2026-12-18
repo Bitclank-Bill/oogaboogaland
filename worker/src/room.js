@@ -3478,6 +3478,10 @@ export class Room extends DurableObject {
     if (delivery) {
       const { ticks, receivers, rows, deferred, bytes, failures } = delivery;
       venueMotion = { ticks, receivers, rows, deferred, bytes, failures };
+    } else if (this.venueWire && !this.venueMotion) {
+      // The scheduler is lazy. Start the observation before the first
+      // admission without creating the scheduler or discarding early joins.
+      venueMotion = { ticks: 0, receivers: 0, rows: 0, deferred: 0, bytes: 0, failures: 0 };
     }
     return { ok: true, at, since: this.inspect.startedAt, home, venue: venue ? name : null,
       capacity, occupied, venueMotion, wire: this.venueWire?.read(),

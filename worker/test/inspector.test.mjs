@@ -538,6 +538,10 @@ test("contract: an unwatched high-capacity venue counts every serialized roster 
     MOVEMENT_HOST: "partitioned", DESTINATION_ARCADE: "1" };
   const { room, ready } = roomHost({ name: "arcade", env, inspector: false });
   await ready;
+  const baseline = room.islandOperations();
+  assert.equal(baseline.wire.sends, 0);
+  assert.deepEqual({ ...baseline.venueMotion }, { ticks: 0, receivers: 0, rows: 0, deferred: 0, bytes: 0, failures: 0 });
+  assert.ok(!room.venueMotion, "observation cannot start venue movement");
   const sent = [], ws = { send(data) { sent.push(data); } };
   for (const t of ["welcome", "join", "body", "zone", "leave", "voice", "site-roster"])
     assert.ok(room.send(ws, { t, message: "🐒" }));
