@@ -315,6 +315,11 @@ test("contract: two real Rooms resolve outside microphones, require a mutual lin
   q.roomVoice = { key: { id: 2, session: "private-motion" }, version: q.voice.gen, epoch: "cold", expiresAt: Date.now() + 10000 };
   assert.equal((await resolve()).get(2).proof.key.session, "private-motion");
   assert.doesNotMatch(JSON.stringify(a.sent), /private-motion/);
+  downstairs.room.socketHome = {};
+  q.seat = { source: "emberden-aquarium", until: Date.now() };
+  assert.equal((await resolve()).size, 0, "the sending Room enforces socket expiry before its next sweep");
+  q.seat.until += 30000;
+  assert.equal((await resolve()).size, 1);
   downstairs.room.env.VOICE_VERIFY_ROOM = "0";
   q.zone = "emberden-aquarium";
   routes.set(2, { ...routes.get(2), ...downstairs.room.siteVoiceSummary(q) });

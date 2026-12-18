@@ -24,7 +24,8 @@ export function siteVoice(room) {
   const remote = key => room.env.ROOM.getByName(key);
   const island = () => name === "island" ? room : remote("island");
   const routes = () => room.roster.voices();
-  const local = p => publicPlayer(p) && routes().get(p.id)?.source === name;
+  const seated = p => !room.socketHome || p.seat?.until > Date.now() && p.seat.source === name;
+  const local = p => publicPlayer(p) && seated(p) && routes().get(p.id)?.source === name;
   const sourceGen = p => {
     if (!p.voice.pub || !p.voice.track || p.call) return 0;
     if (p.zone === STUDIO_ZONE && (!studioCanSpeak(room.studio, p) ||
@@ -118,7 +119,7 @@ export function siteVoice(room) {
   }
 
   function summary(p) {
-    if (!publicPlayer(p)) return null;
+    if (!publicPlayer(p) || !seated(p)) return null;
     return { audio: 1 | (inVoice(p) ? 2 : 0) | (p.muted ? 4 : 0) | (p.call ? 8 : 0),
       listener: !!p.voice.sub && !p.call, gen: sourceGen(p), outside: !p.call && outside(p) };
   }
@@ -228,7 +229,7 @@ export function siteVoice(room) {
     }
   }
   async function link(p, msg) {
-    if (!room.linkToken(p)) return;
+    if (!seated(p) || !room.linkToken(p)) return;
     const peers = new Set(room.players.keys());
     if (local(p)) for (const id of routes().keys()) peers.add(id);
     const reply = await bounded(island().applyLink(p.id, msg, [...peers]));
