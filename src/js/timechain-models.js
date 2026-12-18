@@ -196,9 +196,10 @@
     const length = DECK_END - DECK, middle = (DECK + DECK_END) / 2, geos = [box({ w: SITE.width, h: 0.16, d: length, color: WOOD, offset: { y: -0.01, z: middle } })];
     for (const side of [-1, 1]) {
       const x = side * (SITE.width / 2 + 0.1);
-      const posts = open && side < 0 ? divePosts : POSTS;
+      const sideOpen = open && side < 0, posts = sideOpen ? divePosts : POSTS;
+      if (!sideOpen) geos.push(box({ w: 0.12, h: 0.12, d: GATE - POSTS[0], color: WOOD, offset: { x, y: 0.95, z: (POSTS[0] + GATE) / 2 } }));
       for (const z of posts) geos.push(box({ w: 0.26, h: 1.3, d: 0.26, color: WOOD, offset: { x, y: 0.5, z } }));
-      if (open && side < 0) {
+      if (sideOpen) {
         for (const [from, to] of [[posts[0], diveSpans[0]], [diveSpans[1], GATE]]) {
           geos.push(box({ w: 0.12, h: 0.12, d: to - from, color: WOOD, offset: { x, y: 0.95, z: (from + to) / 2 } }));
         }
@@ -207,7 +208,7 @@
         for (const z of diveSpans) geos.push(
           box({ w: DIVE.railLength, h: 0.12, d: 0.12, color: WOOD, offset: { x: x - DIVE.railLength / 2, y: 0.95, z } }),
           box({ w: 0.26, h: 1.3, d: 0.26, color: WOOD, offset: { x: x - DIVE.railLength, y: 0.5, z } }));
-      } else geos.push(box({ w: 0.12, h: 0.12, d: GATE - POSTS[0], color: WOOD, offset: { x, y: 0.95, z: (POSTS[0] + GATE) / 2 } }));
+      }
       geos.push(box({ w: 0.36, h: 3.95, d: 0.36, color: WOOD, offset: { x: side * (SITE.width / 2 + 0.18), y: 1.7, z: GATE } }));
     }
     geos.push(box({ w: SITE.width + 0.9, h: 0.3, d: 0.3, color: WOOD, offset: { y: 3.8, z: GATE } }));
