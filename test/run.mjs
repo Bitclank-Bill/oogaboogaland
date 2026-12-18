@@ -5209,6 +5209,8 @@ const deferredLoadingChecks = async () => {
     const baseGroup = id === "hangar" ? "factory-scene" : id, baseFile = id === "hangar" ? "/factory.js" : `/${id}.js`;
     const context = { window: { BL: { deferredScripts: { [baseGroup]: baseFile, [`${id}-scene`]: "/scene.js" } } }, document, fetch, AbortController,
       setTimeout: fn => { timers.set(++serial, fn); return serial; }, clearTimeout: id => timers.delete(id) };
+    // The poker group stands on the glacier's (deferred.js `SCENE_BASE`), here already arrived, as after the Keep's.
+    if (id === "poker") Object.assign(context.window.BL, { deferredScripts: { ...context.window.BL.deferredScripts, glacier: "/glacier.js" }, pokerReef: {} });
     runInNewContext(source, context);
     const BL = context.window.BL, shell = BL.deferred.scene(id);
     if (id === "hangar") BL.deferred.scene("factory");
@@ -58721,7 +58723,8 @@ const raceRigChecks = async () => {
     // All three fragment snapshots include the wax highlight, the spillway glyphs and the higher contrast over ice.
     // Merge Rock adds mineral veins only on quartz. Pin the entire new fragment and the prior paths below.
     // The chapel path adds cut-out code and a polished marble block, both opt-in and removed below.
-    "d758b692150cde343050def4b821c8055097c2680a90be715e522c7226235737",
+    // The casino's crater glow, flank and horizon follow uSummitZ, so Valhodl's sea can share moonlitWater.
+    "f98c9ae5a690565778607db0a94c1651bb726c070405cddb8f48d34bcfd9dad2",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   const fragment = context.window.__ordinaryRigProof[1];
@@ -58733,12 +58736,12 @@ const raceRigChecks = async () => {
     .replace(/  if \(uQuartzSkin\) \{\n[\s\S]*?\n  \}\n/, "");
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path",
     ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]) &&
-    createHash("sha256").update(withoutQuartz).digest("hex") === "d847c0a631bb7cad631fba931c009a60721377c359194e775c6c9a76a138dc5d", JSON.stringify(ordinaryHashes));
+    createHash("sha256").update(withoutQuartz).digest("hex") === "05366f5a3f225125028de5c1e8e8d166852510a308df04104d5a7f5effbda76f", JSON.stringify(ordinaryHashes));
   // Remove only the gallery additions from the pre-quartz fragment. Both snapshots include the vault materials.
   const withoutGallery = withoutQuartz
     .replace(/  \/\/ Undersea view of the same waves\.[\s\S]*?(?=  \/\/ The garden rim is a superellipse\.)/, "")
-    .replace(/  \/\/ Break the volcanic glow[^\n]*\n  if \(p\.y>38\.[\s\S]*?\n  \}\n/, "")
-    .replace(/    \/\/ Let the near flank show through[^\n]*\n    \/\/ Keep the wave highlights[^\n]*\n    if \(vWorld\.z>37\.[\s\S]*?\n    \}\n/, "")
+    .replace(/  \/\/ Break the volcanic glow[^\n]*\n  if \(uSummitZ>0\. && p\.y>38\.[\s\S]*?\n  \}\n/, "")
+    .replace(/    \/\/ Let the near flank show through[^\n]*\n    \/\/ Keep the wave highlights[^\n]*\n    if \(uSummitZ>0\. && vWorld\.z>37\.[\s\S]*?\n    \}\n/, "")
     .replace(/    \/\/ Fade the open sea[^\n]*\n    if \(nl>62\.\) \{[\s\S]*?\n    \}\n/, "")
     .replace("uniform float uSummitZ;\n", "")
     .replace("uniform float uFirelight;\n", "")
