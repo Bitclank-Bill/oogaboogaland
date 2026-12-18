@@ -101,6 +101,11 @@ speech. Real travel timing, browser and provider tests remain release gates.
 
 ## Private outside pilot
 
+This experiment stays off on the game release path. Its `owner` is a movement
+owner (1 through 64), independent of the 32 socket homes. A value in range
+still requires confirmation from MovementControl for this session and generation.
+Cross-zone game voice and the public roster use the Room bridge above.
+
 Run `node --test worker/test/voice-service.test.mjs worker/test/voice-coordinator.test.mjs` locally after `npm run build:worker-data`. The tests intercept every provider call, exercise the real Worker entrypoints and use in-memory SQLite. They need no deployment or credentials.
 
 The named service `oogaboogaland-voice-staging` accepts private RPC only when `ENVIRONMENT` is `staging`, `VOICE_PILOT` is `1` and a separate staging Realtime app is configured. The pilot uses a single object named `outside-voice-v1`. Its `MOVEMENT_CONTROL` binding expects the #1485 service. This dependency matters only for an eventual deployment. No public Worker has either voice binding.

@@ -93,6 +93,13 @@ test("contract: committed transfers preserve tracks, stale and held grants canno
   assert.equal((await f.refresh(a, 9)).code, "stale");
   assert.equal((await f.refresh(moved)).code, "stale");
   assert.deepEqual((await f.send(moved, "delivery")).value.subscriptions, [{ id: 2, gen: 11 }]);
+  const expanded = { ...moved, owner: 64, generation: 4 };
+  assert.equal((await f.refresh({ ...expanded, owner: 65 })).code, "stale");
+  assert.equal((await f.refresh(expanded)).code, "unconfirmed");
+  f.members.set(a.id, expanded);
+  assert.ok((await f.refresh(expanded)).ok);
+  assert.equal((await f.send(moved, "delivery")).code, "stale");
+  assert.deepEqual((await f.send(expanded, "delivery")).value.subscriptions, [{ id: 2, gen: 11 }]);
   assert.equal(f.traffic.length, 1);
   f.members.set(b.id, { ...b, state: "held" });
   assert.equal((await f.refresh(b, 2)).code, "unconfirmed");

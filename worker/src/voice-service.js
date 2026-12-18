@@ -9,7 +9,8 @@ const NAME = "outside-voice-v1", LEASE_MS = 10000, LIMIT = 2048;
 const enabled = env => env.ENVIRONMENT === "staging" && env.VOICE_PILOT === "1";
 const positive = n => Number.isSafeInteger(n) && n > 0;
 const opaque = s => typeof s === "string" && /^[A-Za-z0-9_-]{16,128}$/.test(s);
-const valid = k => positive(k?.id) && positive(k.owner) && k.owner <= 32 && positive(k.generation) &&
+// Match the movement directory's owner range. Socket home numbers are independent.
+const valid = k => positive(k?.id) && positive(k.owner) && k.owner <= 64 && positive(k.generation) &&
   opaque(k.session) && k.zone === "outside";
 const same = (p, k) => p && p.session === k.session && p.owner === k.owner && p.generation === k.generation;
 const fail = code => ({ ok: false, code });
