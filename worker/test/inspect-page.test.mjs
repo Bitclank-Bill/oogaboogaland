@@ -23,8 +23,16 @@ function page(objects) {
   runInNewContext(script, { document, location: {}, WebSocket: class { constructor() { socket = this; } }, setInterval() {} });
   const send = (msg) => socket.onmessage({ data: JSON.stringify({ now: at, events: [], ...msg }) });
   send({ t: "snapshot", objects, limits: LIMITS });
-  return { elements, update: (upsert, remove = [], now = at) => send({ t: "update", upsert, remove, now }) };
+  return { elements, send, update: (upsert, remove = [], now = at) => send({ t: "update", upsert, remove, now }) };
 }
+
+test("the private counts frame shows separate authorities without overwriting Room reports", () => {
+  const { elements, send } = page([room("island", [player(1, "one", "outside")])]);
+  send({ t: "owner-counts", counts: { at, roster: { status: "ready", revision: 8, at, accounts: 3, chatOnline: 0,
+    owners: [{ name: "island", sampled: at, connected: 1, held: 1, pending: 1 }] }, movement: { status: "disabled" } } });
+  assert.match(elements.owners.innerHTML, /island.*1 connected · 1 held · 1 transferring.*disabled/);
+  assert.match(elements.zones.innerHTML, />one</);
+});
 
 test("equal-time Room reports retain their own zones and count an account once across Rooms, games and voice", () => {
   const island = room("island", [player(1, "one", "casino"), player(2, "two", "factory")]);

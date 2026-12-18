@@ -538,6 +538,13 @@ npx wrangler d1 execute oogaboogaland --remote --command \
 - **What is kept.** The Inspector keeps each object's last row and the last 500 log lines in its own SQLite storage for 24 hours at most, whether or not anyone watches: logins and numeric ids of signed-in players, zones, close codes and reasons, and timings. Rows whose object was busy and went quiet for five minutes are marked stale; others are dropped a day after their last report. Delayed log events expire by their event time even when reports arrive out of order, and an open inspector page removes expired lines too.
 - **What it costs.** One Durable Object request per report ($0.15 a million past the plan's allowance): about one a second per busy object while someone watches, one a minute otherwise. Viewers' pings are answered without waking the Inspector. Opening the page asks each object heard from in the last two minutes for its detail at once, which wakes a sleeping one once. CPU, memory and billing are on the Cloudflare dashboard's Durable Objects metrics.
 
+On staging the private Inspector offers **Read owner counts** when the enabled site roster or a private
+`MOVEMENT_CONTROL` binding exists. The button reads the last completed directory revision and the outside
+pilot’s seat totals independently. Each service can be disabled, unavailable or inconsistent without zeroing
+the other. Transfers in the roster are display entries. Pending destinations in movement consume seats.
+At most one read per service runs together, and viewers share the result for five seconds while the Inspector
+stays awake. No polling, new storage, public map fields or new deployment bindings are added.
+
 ## Capturing a brief player dropout
 
 A remote Ooga disappearing and returning with an open microphone can still be a room reconnect. The client clears its remote roster on socket loss, then retries; an already enabled speaker keeps their microphone intent and mute state through voice restart. A fresh page's muted return is a different path. Late movement snapshots alone do not remove a remote Ooga.

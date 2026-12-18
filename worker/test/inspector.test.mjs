@@ -12,6 +12,7 @@ import { getPlayer } from "../src/db.js";
 import { listed, listedIds } from "../src/allowlist.js";
 import { inspectorAllowed, inspectorOn, inspectReporter, INSPECT_FEATURE } from "../src/inspect-report.js";
 import { roomMetrics } from "../src/inspect-room.js";
+import { canInspectOwners, inspectOwners } from "../src/inspect-owners.js";
 import { AWAY_MS } from "../src/room-copy.js";
 import { absorb, cleanReport, KEEP_MS, LOG_KEEP, nextAlarm, expiredEvents, STALE_MS, sweep } from "../src/inspector-logic.js";
 import { routeFixture } from "./routes.mjs";
@@ -363,12 +364,42 @@ const inspectorHost = (db = new DatabaseSync(":memory:"), env = {}) => {
   }
   const source = readFileSync(new URL("../src/inspector.js", import.meta.url), "utf8")
     .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "").replace("export class Inspector", "class Inspector") + "\nglobalThis.Inspector = Inspector;";
-  const context = { inspectorAllowed, LIMITS: {}, RECENT_MS: 120000, WATCH_MS: 90000, absorb, cleanReport, nextAlarm, expiredEvents, sweep,
+  const context = { inspectorAllowed, canInspectOwners, inspectOwners, LIMITS: {}, RECENT_MS: 120000, WATCH_MS: 90000, absorb, cleanReport, nextAlarm, expiredEvents, sweep,
     DurableObject: class { constructor(c, e) { this.ctx = c; this.env = e; } }, WebSocketPair, WebSocketRequestResponsePair: class {}, Response, JSON, Date, Map, Set, Number, setTimeout, clearTimeout };
   runInNewContext(source, context);
   const envFull = { INSPECTOR: {}, INSPECTOR_IDS: "1", ...env };
   return { db, sockets, object: new context.Inspector(ctx, envFull), env: envFull, alarm: () => alarm };
 };
+
+test("staging owner reads coalesce, project only aggregate counts and recheck viewer permission after the RPC", async () => {
+  const gate = Promise.withResolvers();
+  let calls = 0;
+  const env = { ENVIRONMENT: "staging", SITE_ROSTER_ENABLED: "1",
+    ROSTER: { getByName: () => ({ inspectorSummary: () => { calls++; return gate.promise; } }) },
+    MOVEMENT_CONTROL: { command: async q => ({ ok: q.op === "counts", owners: [
+      { owner: 1, active: 1, held: 2, returning: 3, pending: 4, seats: 10, session: "private" }] }) } };
+  const h = inspectorHost(undefined, env);
+  for (let i = 0; i < 2; i++) await h.object.fetch({ headers: new Headers({ upgrade: "websocket", "x-viewer-id": "1" }) });
+  const [a, b] = h.sockets;
+  assert.equal(calls, 0);
+  const reads = [a, b].map(ws => h.object.webSocketMessage(ws, "owner-counts"));
+  b.store.id = 9;
+  gate.resolve({ revision: 11, at: 400, accounts: 3, chatOnline: 8, status: "ready", owners: [
+    { name: "island", sampled: 123, connected: 2, held: 1, pending: 0, players: ["private"] }] });
+  await Promise.all(reads);
+  await h.object.webSocketMessage(a, "owner-counts");
+  assert.equal(calls, 1);
+  assert.equal(b.closed.code, 4000);
+  assert.equal(b.sent.length, 1);
+  assert.equal(a.sent.at(-1).counts.movement.owners[0].seats, 10);
+  assert.equal(a.sent.at(-1).counts.roster.revision, 11);
+  assert.doesNotMatch(JSON.stringify(a.sent), /private/);
+  const bad = await inspectOwners({ ...env, ROSTER: { getByName() { throw new Error("reset"); } },
+    MOVEMENT_CONTROL: { command: () => ({ ok: true, owners: [{ owner: 1, active: 1, held: 0, returning: 0, pending: 1, seats: 1 }] }) } });
+  assert.equal(bad.roster.status, "unavailable");
+  assert.equal(bad.movement.status, "inconsistent");
+  assert.equal(canInspectOwners({ ...env, ENVIRONMENT: "production" }), false);
+});
 
 test("the Inspector keeps rows and the log across a restart, and tells objects when someone watches", async () => {
   const room = { cls: "Room", name: "island", span: 1000, state: { status: "live", sockets: 1 }, events: [{ at: Date.now(), kind: "join", id: 1, login: "a" }] };

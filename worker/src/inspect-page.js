@@ -97,6 +97,11 @@ label { color: var(--soft); font-size: 13px; display: inline-flex; gap: 6px; ali
     <div class="theme" id="theme" role="radiogroup" aria-label="Appearance"><button type="button" role="radio" data-choice="system">System</button><button type="button" role="radio" data-choice="light">Light</button><button type="button" role="radio" data-choice="dark">Dark</button></div></header>
   <section class="tiles" id="tiles"></section>
   <p class="sample">Counts use each object’s latest report and exclude stale samples. Room accounts include held players. Connected accounts exclude holds. Both count each ID once across Rooms. A dash means there’s too little detail to count. Admission includes seats held for travellers. A returning traveller can use their own seat.</p>
+  <section id="authorities" hidden>
+    <h2>Staging membership and seats</h2>
+    <div class="controls"><button id="read-owners" type="button">Read owner counts</button><span id="read-age" class="sample"></span></div>
+    <div class="cards" id="owners"></div>
+  </section>
   <h2>Objects</h2>
   <section class="cards" id="cards"></section>
   <h2>Room players by zone</h2>
@@ -394,14 +399,40 @@ function renderTiles(t) {
     .map(function (t) { return '<div class="tile"><b>' + esc(t[1]) + "</b><span>" + esc(t[0]) + "</span></div>"; }).join("");
 }
 
+function renderOwners(data) {
+  var r = data.roster, m = data.movement;
+  var membership = [["directory", r.status]], seats = [["movement", m.status]];
+  if (r.owners) {
+    membership.push(["revision", r.revision], ["completed", clock(r.at)], ["accounts", r.accounts], ["additional chat", r.chatOnline]);
+    r.owners.forEach(function (o) {
+      membership.push([o.name, o.connected + " connected · " + o.held + " held · " + o.pending + " transferring · " + clock(o.sampled)]);
+    });
+  }
+  if (m.owners) m.owners.forEach(function (o) {
+    seats.push(["owner " + o.owner, o.seats + " seats · " + o.active + " active · " + o.held + " held · " + o.returning + " returning · " + o.pending + " reserved"]);
+  });
+  $("owners").innerHTML = '<article class="card"><h3>Site roster</h3>' + fields(membership)
+    + '</article><article class="card"><h3>Outside pilot</h3>' + fields(seats) + '</article>';
+  S.readAt = data.at;
+  readAge();
+}
+function readAge() {
+  if (!S.readAt) return;
+  var age = Math.max(0, now() - S.readAt);
+  $("read-age").textContent = (age >= 60000 ? "Old sample · " : "") + "Read " + dur(age) + " ago · independent snapshots";
+}
 function render() {
   var t = now(), rows = Array.from(S.objects.values()).sort(function (a, b) { return a.key < b.key ? -1 : a.key > b.key ? 1 : 0; });
-  renderTiles(t); renderCards(rows, t); renderZones(rows, t); renderLog();
+  renderTiles(t); renderCards(rows, t); renderZones(rows, t); renderLog(); readAge();
 }
 
 function apply(msg) {
   S.offset = msg.now - Date.now();
+  if (msg.t === "owner-counts") { renderOwners(msg.counts); return; }
   if (msg.t === "snapshot") {
+    $("authorities").hidden = !msg.ownerCounts;
+    S.readAt = 0;
+    $("read-age").textContent = $("owners").innerHTML = "";
     S.objects = new Map(); S.previous.clear(); S.events = msg.events.slice(); S.limits = msg.limits; S.you = msg.you;
     msg.objects.forEach(function (row) { S.objects.set(row.key, row); });
   } else {
@@ -425,6 +456,7 @@ function connect() {
   socket.onopen = function () { retry = 0; setFeed("Live", "ok"); pinger = setInterval(function () { if (socket.readyState === 1) socket.send("ping"); }, 30000); };
   socket.onmessage = function (ev) { if (ev.data === "pong") return; apply(JSON.parse(ev.data)); };
   socket.onclose = function (ev) {
+    $("authorities").hidden = true;
     clearInterval(pinger);
     if (ev.code === 4000) { setFeed("Not allowed", "bad"); return; }
     setFeed("Reconnecting", "warn");
@@ -442,6 +474,10 @@ $("theme").addEventListener("click", function (ev) { var b = ev.target.closest("
 choose(document.documentElement.getAttribute("data-theme") || "system");
 $("filter").addEventListener("input", renderLog);
 $("drops").addEventListener("change", renderLog);
+$("read-owners").addEventListener("click", function () {
+  if (socket.readyState !== 1) return;
+  socket.send("owner-counts");
+});
 setInterval(function () { if (!document.hidden) render(); }, 1000);
 render();
 connect();
