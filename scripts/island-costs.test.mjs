@@ -1,7 +1,7 @@
 // Published scenarios in #1490, plus the boundaries where allocating an allowance twice changes the decision.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { campaign, empty, monthly, production, quote, reconcile, sum, workloads } from "./island-costs.mjs";
+import { campaign, empty, monthly, production, quote, reconcile, settle, sum, workloads } from "./island-costs.mjs";
 
 test("contract: monthly totals reproduce the RPC, stream, hybrid and voice sensitivities", () => {
   const rows = monthly();
@@ -94,4 +94,56 @@ test("contract: reconcile the same run once against prior usage and retain actua
   assert.throws(() => reconcile({ forecast, observed: { ...observed, runId: "different" }, prior }), /run/);
   otherUnits.objectRequests = objectRequests;
   assert.throws(() => reconcile({ forecast, observed, prior }), /disjoint/);
+});
+
+const settlement = (i = 1) => ({
+  version: 1, source: "crowd-staging", runId: String(i).repeat(32), seed: 1482,
+  players: 16, machines: 1, participating: 1, startMs: i * 60000, endMs: (i + 1) * 60000,
+  releaseMs: (i + 1) * 60000, reason: "drained", playerMs: 840400, machineMs: 60000,
+  actual: { frames: 5085, bytes: 276696, micros: 5000 }, reserved: { frames: 0, bytes: 0, micros: 0 },
+  limit: { frames: 700000, bytes: 100000000, micros: 1000000 }, forecastMicros: 6000, peakLagMs: 0
+});
+const staged = () => ({
+  prior: { ...empty(), voiceGB: 999 }, month: [{ players: 100, hours: 720 }],
+  runs: [1, 2].map(i => {
+    const s = settlement(i);
+    const forecast = { runId: s.runId, startMs: s.startMs, endMs: s.endMs,
+      units: { ...empty(), objectRequests: 300, voiceGB: 1, vmHours: 1, playerHours: s.playerMs / 3600000 } };
+    return { settlement: s, forecast, observed: structuredClone(forecast) };
+  })
+});
+
+test("contract: paired layouts share account allowances and retain real overages for rollout review", () => {
+  const group = staged(), report = settle(group);
+  assert.equal(report.source, "crowd-staging");
+  assert.equal(report.runUsd, 0.55);
+  assert.equal(report.cases[1].actualUsd, 0.30);
+  assert.equal(report.reports[1].prior.voiceGB, 1000);
+  assert.equal(report.exceedsCap, false);
+  group.runs[0].observed.units.transferUsd = 2;
+  assert.equal(settle(group).exceedsCap, true);
+});
+
+test("rule: unresolved, overlapping and mixed evidence cannot become a gate report", () => {
+  for (const change of [
+    s => { s.source = "offline"; }, s => { s.reason = "emergency"; }, s => { s.reserved.bytes = 1; },
+    s => { s.participating = 0; }, s => { s.seed++; }, s => { s.startMs--; },
+    s => { s.playerMs++; }, s => { s.machineMs *= 2; }, s => { s.runId = "1".repeat(32); }
+  ]) {
+    const input = staged();
+    change(input.runs[1].settlement);
+    assert.throws(() => settle(input));
+  }
+  const input = staged();
+  input.runs[1].observed.units.vmHours = 0;
+  assert.throws(() => settle(input), /activity/);
+  assert.throws(() => settle(settlement()));
+});
+
+test("contract: offline controller output stays synthetic and counts validated inputs only once", () => {
+  const report = settle({ ...settlement(), source: "offline" });
+  assert.equal(report.source, "offline");
+  assert.equal(report.runUsd, 0);
+  assert.equal(report.reports[0].actual.units.objectRequests, 254.25);
+  assert.equal(report.reports[0].actual.units.playerHours, 840400 / 3600000);
 });

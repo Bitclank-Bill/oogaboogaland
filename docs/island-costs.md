@@ -116,3 +116,33 @@ Worker requests, CPU and generator transfer. Unmodeled costs can exceed either e
 - Before any live test, verify #1482's independent deadline, budget stop, identity and grant expiry,
   orphan machine cleanup and spend alerts under controller loss. Preserve aggregate evidence and
   report test spend, monthly projection and unresolved costs to #1491. No live run is authorized here.
+
+## Reconcile the controller with rollout evidence
+
+`node scripts/island-costs.mjs --settle FILE` accepts the version 1 JSON produced by #1482's
+`--metered` offline rehearsal. This shortcut keeps `source` set to `offline`. It compares a
+10 Hz fully occupied minute against the local parser's accepted frames and active player time.
+The rehearsal has zero provider charges. Its illustrative monthly projection uses the player
+count and standard production defaults. It can exercise imports in #1491 and cannot clear a gate.
+
+For a future staged gate supply a JSON object with these fields.
+
+- `prior` is the account baseline shown above. `rates` may override the full price sheet.
+- `month` is an array of production inputs with explicit `hours` adding to 720. The monthly quote
+  uses its own full account allowance and plan fee. Keep the production projection separate
+  from the incremental cost of a staging attempt.
+- `runs` contains one or two chronological entries, each with `settlement` from the private
+  controller and `forecast` and `observed` in the reconciliation format above. Supply the
+  distributed layout first when comparing two cases. Match the run ID, seed, window and
+  settled active player time. Use metered provider traffic, including handshakes and retries.
+  Supply paid machine hours covering at least the settled lease time, with setup and cleanup
+  allocated to that run. Local unpaid fixtures belong in the offline path.
+
+Only fully participating drained runs without pending reservations can produce evidence.
+Archive interrupted runs separately and include their billed usage in the next baseline.
+Use one billing month and account for a pair. The second comparison starts from prior usage
+plus the first observation. `reports` preserves the price sheet, units and deltas. `cases`
+keeps controller estimates and ceilings alongside independently quoted forecast and observed
+costs. Investigate discrepancies, including controller underestimates. `exceedsCap` records
+an overrun even if credits keep the combined gate under budget. The CLI reports evidence
+for review. It neither enforces a live stop nor authenticates provider records.

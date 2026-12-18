@@ -1,7 +1,7 @@
 // Offline multiplayer forecast (#1490). Aggregate one account-month before applying allowances.
 // Workloads and prices are editable planning inputs. Nothing here issues grants or starts a run.
 import { pathToFileURL } from "node:url";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { egressGB, COST_PER_GB } from "./ooga-chat-capacity.mjs";
 
 export const prices = {
@@ -163,15 +163,91 @@ export function reconcile({ forecast, observed, prior, rates = prices }) {
     delta, deltaUsd, review25: Math.max(actual.usd, expected.usd) >= 25 };
 }
 
+// Join closed #1482 controller records to independently measured provider windows.
+// The only shortcut is a labelled offline rehearsal. Generated frames are never treated
+// as received messages in the staging path. Charge one baseline across ordered runs.
+const positive = n => Number.isSafeInteger(n) && n > 0;
+function validateSettlement(s) {
+  if (s?.version !== 1 || !["offline", "crowd-staging"].includes(s.source) ||
+      typeof s.runId !== "string" || !/^[0-9a-f]{32}$/.test(s.runId) ||
+      !Number.isSafeInteger(s.seed) || s.seed < 0 || s.seed > 0xffffffff ||
+      !positive(s.players) || s.players > 1000 || !positive(s.machines) ||
+      s.machines > Math.min(200, s.players) || s.participating !== s.machines ||
+      !positive(s.startMs) || !positive(s.endMs) || s.endMs <= s.startMs ||
+      s.reason !== "drained" || s.releaseMs !== s.endMs)
+    throw new Error("Expected a complete drained controller settlement");
+  const elapsed = s.endMs - s.startMs;
+  if (elapsed > 28920000 || !positive(s.playerMs) || s.playerMs > elapsed * s.players ||
+      !positive(s.machineMs) || s.machineMs > elapsed * s.machines ||
+      s.playerMs > s.machineMs * Math.ceil(s.players / s.machines) ||
+      !positive(s.actual?.frames) || !positive(s.actual?.bytes) || !positive(s.forecastMicros) ||
+      s.forecastMicros > s.limit?.micros)
+    throw new Error("Invalid controller meters");
+  for (const key of ["frames", "bytes", "micros"]) {
+    if (s.reserved?.[key] !== 0 || !positive(s.limit?.[key]) || !Number.isSafeInteger(s.actual[key]) ||
+        s.actual[key] < 0 || s.actual[key] > s.limit[key]) throw new Error("Unresolved controller budget");
+  }
+}
+
+function rehearsal(s) {
+  validateSettlement(s);
+  const { runId, startMs, endMs, players } = s, hours = (endMs - startMs) / 3600000;
+  const forecast = { runId, startMs, endMs, units: { ...empty(), playerHours: players * hours,
+    objectRequests: players * hours * 3600 * 10 / 20 } };
+  const observed = { runId, startMs, endMs, units: { ...empty(), playerHours: s.playerMs / 3600000,
+    objectRequests: s.actual.frames / 20 } };
+  return { prior: empty(), runs: [{ settlement: s, forecast, observed }], month: [{ players, hours: 720 }] };
+}
+
+export function settle(input) {
+  const offline = input?.source === "offline";
+  const { prior, rates = prices, runs, month } = offline ? rehearsal(input) : input;
+  if (!prior || !Array.isArray(runs) || !runs.length || runs.length > 2 ||
+      !Array.isArray(month) || !month.length || month.length > 744 ||
+      month.some(row => !(row?.hours > 0)) || month.reduce((n, row) => n + row.hours, 0) !== 720)
+    throw new Error("Expected a gate, account baseline and 720-hour projection");
+  const source = offline ? "offline" : "crowd-staging";
+  const projection = quote(sum(month.map(production)), { includePlan: true, rates });
+  if (!projection.units.playerHours) throw new Error("Empty production workload");
+  const cases = [], reports = [];
+  let baseline = prior;
+  for (const { settlement: s, forecast, observed } of runs) {
+    validateSettlement(s);
+    if (s.source !== source || cases.some(c => c.runId === s.runId) ||
+        (cases.length && (cases.at(-1).endMs > s.startMs || cases[0].seed !== s.seed)) ||
+        forecast?.runId !== s.runId || forecast.startMs !== s.startMs || forecast.endMs !== s.endMs)
+      throw new Error("Inconsistent source, seed, run or window");
+    const report = reconcile({ forecast, observed, prior: baseline, rates });
+    const { actual, expected } = report;
+    if (Math.round(actual.units.playerHours * 3600000) !== s.playerMs || !actual.units.objectRequests ||
+        (!offline && Math.round(actual.units.vmHours * 3600000) < s.machineMs))
+      throw new Error("Provider window disagrees with controller activity");
+    const capUsd = s.limit.micros / 1e6;
+    cases.push({ runId: s.runId, seed: s.seed, startMs: s.startMs, endMs: s.endMs, players: s.players,
+      frames: s.actual.frames, bytes: s.actual.bytes, playerMs: s.playerMs, machineMs: s.machineMs,
+      estimateUsd: s.actual.micros / 1e6, forecastUsd: s.forecastMicros / 1e6, capUsd,
+      expectedUsd: expected.usd, actualUsd: actual.usd });
+    reports.push(report);
+    baseline = sum([baseline, actual.units]);
+  }
+  const runUsd = cases.reduce((n, c) => n + c.actualUsd, 0);
+  return { version: 1, source, cases, runUsd, monthlyUsd: projection.usd, reports, projection,
+    exceedsCap: cases.some(c => Math.max(c.actualUsd, c.expectedUsd) > c.capUsd),
+    review150: runUsd >= 150 };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [mode, file, extra] = process.argv.slice(2);
   let result;
   if (!mode || (mode === "--json" && !file)) {
     result = { prices, production: monthly(), illustration: campaign(), seats32: campaign({ jobs: workloads(199, true) }),
       reducedAudio: campaign({ jobs: workloads(16) }), seats32Reduced: campaign({ jobs: workloads(16, true) }) };
-  } else if (mode === "--reconcile" && file && !extra) {
-    result = reconcile(JSON.parse(readFileSync(file, "utf8")));
-  } else throw new Error("Usage: node scripts/island-costs.mjs [--json | --reconcile local-record.json]");
+  } else if (["--reconcile", "--settle"].includes(mode) && file && !extra) {
+    const info = statSync(file);
+    if (!info.isFile() || info.size > 1024 * 1024) throw new Error("Expected local JSON up to 1 MiB");
+    const input = JSON.parse(readFileSync(file, "utf8"));
+    result = mode === "--settle" ? settle(input) : reconcile(input);
+  } else throw new Error("Usage: node scripts/island-costs.mjs [--json | --reconcile FILE | --settle FILE]");
   if (mode) console.log(JSON.stringify(result, null, 2));
   else {
     console.log("Offline USD scenarios, " + prices.month + ". No spend or capacity authorized.");
