@@ -664,3 +664,34 @@ The capture is off by default. It keeps only the latest 64 lifecycle/presence ev
 - If presence remains stable, inspect scene visibility, frame time and console errors. If only audio cuts out, also inspect `BL.voice.inspect()`, hearing range and microphone/receive state. This room capture does not measure WebRTC packet loss, render culling or network RTT.
 
 Record both clients' exact event time, deployed build, browser/OS and whether the avatar, Online Oogas entry, audio or all three disappeared. Correlate with deployment history and operator logs. Ordinary [Durable Object hibernation](https://developers.cloudflare.com/durable-objects/best-practices/websockets/) preserves connections, whereas [Cloudflare network updates](https://developers.cloudflare.com/network/websockets/) can terminate WebSockets. A captured reconnect identifies a recovery path; its underlying cause still needs evidence. Do not deploy or reload an active player's session merely to collect this information.
+
+## Private device and fixture diagnostics
+
+`scripts/island-diagnostics.mjs` runs only in a trusted operator host. No new
+page script, upload, query parameter or Inspector route can retrieve these data.
+For a consenting device on a private debug build, call `deviceWindow(__ooga, labels)`.
+Provide a short model label, browser version, power mode, network profile,
+build ID, layout and an approved long-frame budget in milliseconds as
+`device`, `browser`, `power`, `network`, `build`, `layout`, `longFrameMs`, plus
+the unsigned `seed`. Exclude serial numbers and account names. Call
+`frame(timestamp)` from the operator's animation-frame callback and stop
+that callback before leaving. Sample presentation and verified audio at
+operator intervals with `sample({ full, reduced, symbolic, disconnects,
+receivedStreams, missingSignals, forbiddenSignals, oldestPoseMs })`.
+Use actual counts from the test client. Leave a run incomplete if counters
+are missing. The collector reads the game's instance-buffer sizes when
+available. These are partial memory counts. It does not read a media stream.
+
+`read()` reports one-millisecond upper bounds for draw-interval percentiles,
+the exact worst interval, long and missed frame counts and independent peaks.
+Percentiles over five seconds are unavailable. Discard incomplete, hidden-tab
+or missed-frame samples for threshold decisions and retain the failure reason.
+
+In the isolated #1494 host, `await syntheticView(env, run, players)` reads
+only the numbered fixture Rooms on demand. Use `plotSynthetic(ctx, frame,
+{ x, z, radius })` on a private canvas. The circle marks the workload area,
+colour marks socket home, rings mark holds and larger dots mark crossings.
+Socket homes overlap and have no geographic borders. An assigned movement
+owner can differ. The plot omits other zones and fixtures without accepted
+poses. Clear the canvas on close or a missed read. Never store frames,
+include them in reports or bridge the fixture namespace to island routes.
