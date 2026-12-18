@@ -40,6 +40,12 @@ The private object arms an alarm before admitting a lease or binding. It sweeps 
 
 The SQLite store journals only provider receiver and optional publisher references in `voice_cleanup`. Local tests use an in-memory database. On a cold wake the owner has lost the authenticated assignments. It drains all orphan references through bounded cleanup passes before accepting any binding. An outage can therefore delay all new bindings on that owner. References remain until confirmed retirement. There are at most 2,048 rows, with no SDP, account ID, peer graph, mute choices or audio. Review retention and handling of permanent failures before enabling persistent use.
 
+## Island membership pilot
+
+The island hook requires staging, `VOICE_ROOM_PILOT=1`, a private `VOICE_CONTROL` binding and confirmed assignments from #1485. The public configuration supplies none of these by default. A confirmed receiver or live microphone earns a renewable grant for the current outside assignment. Passive sessions, calls, copies and unconfirmed publications do not. A clear, transfer, call or disconnect invalidates local state synchronously. A serial fences delayed retirements and refreshes. Renewals recover after a failed call or authority restart.
+
+This mode leaves the island as sole owner of its provider sessions, voice links and consent plan. The receiver binding can verify the listener and current source generations for a pull under #1489. It cannot bind, pull or change a Room-owned microphone through the isolated service. Keep separate pilot accounts for the two modes.
+
 ## Before activation
 
-Wire the trusted opt-in caller, publication creation, account deletion hook, venue policies, stage ownership and rollback. Keep screen-share permissions independent. Exercise disabled cleanup, directory loss and provider deadlines with the actual platform before any release. Test both directions of travel, private venues, concurrent devices, reconnects and stage transitions with encoded audio under #1482. No audio continuity, device capacity or billing result has been established.
+Complete the account deletion hook for the isolated link store, venue policies, stage ownership and rollback. Keep screen-share permissions independent. Exercise disabled cleanup, directory loss and provider deadlines with the actual platform before any release. Test both directions of travel, private venues, concurrent devices, reconnects and stage transitions with encoded audio under #1482. No audio continuity, device capacity or billing result has been established.

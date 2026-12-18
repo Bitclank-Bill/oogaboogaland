@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readJsonc } from "./cloudflare-host.mjs";
+import { roomVoice } from "../src/room-voice.js";
 const { DatabaseSync } = await import("node:sqlite");
 const { VoiceAuthority, VoiceControl, VoiceReceiver, default: worker } = await import("../src/voice-service.js");
 
@@ -171,4 +172,46 @@ test("rule: only control can clear both sides of durable consent after directory
   await f.wake();
   assert.ok((await f.refresh(b)).ok);
   assert.deepEqual((await f.send(b, "view")).value, { wants: [], linked: [] });
+});
+
+test("contract: confirmed outside media earns only a lease and stop defeats a late refresh", async t => {
+  const f = await fixture(t), work = [];
+  const room = { env: { VOICE_CONTROL: f.control }, players: new Map(), background: job => work.push(job) };
+  const a = f.key(1), b = f.key(2);
+  const p = { id: 1, zone: a.zone, body: "A", voice: { sub: "listen", passive: true } };
+  const q = { id: 2, zone: b.zone, body: "B", voice: { pub: "talk", pending: "microphone" } };
+  for (const [key, player] of [[a, p], [b, q]]) {
+    room.players.set(key.id, player);
+    f.members.set(key.id, key);
+    roomVoice(room, player, key);
+  }
+  assert.equal(work.length, 0);
+  p.voice.passive = false;
+  Object.assign(q.voice, { track: "microphone", gen: 123 });
+  roomVoice(room, p, a);
+  roomVoice(room, q, b);
+  await Promise.all(work);
+  const verify = version => f.send(a, "verify", { sources: [{ key: b, version }] }, f.receiver);
+  assert.ok((await verify(123)).ok);
+  assert.equal((await verify(124)).ok, false);
+  assert.equal((await f.bind(a)).ok, false);
+  assert.equal((await f.send(a, "delivery", {}, f.receiver)).ok, false);
+  const { promise, resolve } = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const read = f.env.MOVEMENT_CONTROL.command;
+  f.env.MOVEMENT_CONTROL.command = async msg => { started.resolve(); await promise; return read(msg); };
+  f.advance(5000);
+  roomVoice(room, q, b);
+  await started.promise;
+  roomVoice(room, q, null);
+  assert.equal(q.roomVoice, null);
+  resolve();
+  await Promise.all(work);
+  assert.equal((await verify(123)).ok, false);
+  roomVoice(room, q, b);
+  await Promise.all(work);
+  assert.ok((await verify(123)).ok);
+  await f.wake();
+  assert.equal((await verify(123)).ok, false);
+  assert.deepEqual(f.traffic, []);
 });

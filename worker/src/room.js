@@ -51,6 +51,7 @@ import { sfuClient, turnCredentials } from "./sfu.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
 import CAST_ROWS from "./characters.gen.json";
 import { sweepRepositories } from "./character-repos.js";
+import { roomVoice } from "./room-voice.js";
 
 // The voice cleanup queue's bound (`shedCleanup`).
 const CLEANUP_JOBS_MAX = 64;
@@ -1682,6 +1683,7 @@ export class Room extends DurableObject {
       // In a hosted chat's voice (docs/ooga-chat-hosts.md): the page has paused its island voice; others show the mark.
       if (!callOn(this.env) || msg.on === !!p.call) return;
       p.call = msg.on;
+      if (this.env?.VOICE_ROOM_PILOT === "1") this.voiceMovement(p, this.motion?.assignment(p));
       this.broadcast({ t: "call", id: p.id, on: this.inCall(p) }, p.ws);
     } else if (msg.t === "travel") {
       // Its page leaves for a chat's copy and closes next: that close is a leave that keeps its seat (`drop`).
@@ -2486,6 +2488,10 @@ export class Room extends DurableObject {
     this.inspect.count("npcBytes", relayed * data.byteLength);
   }
 
+  voiceMovement(p, assignment) {
+    if (this.env?.ENVIRONMENT === "staging" && this.env.VOICE_ROOM_PILOT === "1") roomVoice(this, p, assignment);
+  }
+
   // Tells each player whom to hear, with each one's publication (`gens`: a microphone published again is
   // pulled again), only when that changed since the list the player last got (`sent`, kept through a
   // hibernation; null sends regardless). Called wherever it can change: a join or leave, a body or zone, a
@@ -2498,6 +2504,7 @@ export class Room extends DurableObject {
     const quiet = new Map();
     for (const q of this.players.values()) if (q.voice.sub) for (const id of desired.get(q.id) || []) if (!q.voice.track || !(desired.get(id) || []).includes(q.id)) quiet.set(id, (quiet.get(id) || 0) + 1);
     for (const p of this.players.values()) {
+      if (this.env?.VOICE_ROOM_PILOT === "1") this.voiceMovement(p, this.motion?.assignment(p));
       const peers = desired.get(p.id) || [];
       const reopened = p.voice.reopened || {}, gens = peers.map((id) => { const src = this.voiceSource(id), gen = src ? src.gen : 0;
         return gen < 0 ? gen - (reopened[id] || 0) : gen + (reopened[id] || 0); });
@@ -3159,11 +3166,13 @@ export class Room extends DurableObject {
     const mids = kind === "pub" ? (v.pubMid ? [v.pubMid] : []) : Object.keys(v.mids || {});
     const session = v[kind]; v[kind] = null;
     if (kind === "pub") { v.track = v.pending = v.pubMid = null; } else v.mids = {};
+    if (p.roomVoice) this.voiceMovement(p, this.motion?.assignment(p));
     await this.queueClose(session, mids, !!session && !mids.length, true);
   }
 
   async clearVoice(p) {
     const old = p.voice;
+    if (p.roomVoice) this.voiceMovement(p, null);
     p.voice = { pub: null, sub: null, track: null, pending: null, gen: old.gen || 0, mids: {}, pubMid: null };
     await Promise.all([this.queueClose(old.pub, old.pubMid ? [old.pubMid] : [], !!old.pub && !old.pubMid, true), this.queueClose(old.sub, Object.keys(old.mids || {}), !!old.sub && !Object.keys(old.mids || {}).length, true)]);
   }

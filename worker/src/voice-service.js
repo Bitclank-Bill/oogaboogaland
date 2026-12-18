@@ -13,7 +13,7 @@ const valid = k => positive(k?.id) && positive(k.owner) && k.owner <= 32 && posi
   opaque(k.session) && k.zone === "outside";
 const same = (p, k) => p && p.session === k.session && p.owner === k.owner && p.generation === k.generation;
 const fail = code => ({ ok: false, code });
-const receive = op => ["delivery", "pull", "drop", "answer"].includes(op);
+const receive = op => ["delivery", "pull", "drop", "answer", "verify"].includes(op);
 
 async function route(env, q) {
   if (!enabled(env) || !env.VOICE_AUTHORITY) return fail("disabled");
@@ -74,11 +74,16 @@ export class VoiceAuthority extends DurableObject {
     if (!this.env.MOVEMENT_CONTROL || !positive(grant?.serial) || !positive(grant.until) ||
         grant.until <= now || grant.until > now + LEASE_MS ||
         ![grant.local, grant.links, grant.canPublish].every(v => typeof v === "boolean")) return fail("grant");
+    const room = grant.room === true;
+    if (room && (!grant.local || grant.links || typeof grant.listener !== "boolean" ||
+        (grant.canPublish ? !positive(grant.version) : grant.version !== 0))) return fail("grant");
     if (!old && this.#members.size + this.#pending.size >= LIMIT) return fail("busy");
     if (old && (k.generation < old.generation || k.generation === old.generation &&
-        (!same(old, k) || !old.eligible || grant.serial <= old.serial))) return fail("stale");
-    if (this.#pending.has(k.id)) return fail("busy");
-    const token = { until: grant.until };
+        (!same(old, k) || room !== old.room || !old.eligible && !room || grant.serial <= old.serial))) return fail("stale");
+    const pending = this.#pending.get(k.id);
+    if (pending && !(room && pending.room && (k.generation > pending.generation ||
+        same(pending, k) && grant.serial > pending.serial))) return fail("busy");
+    const token = { ...k, room, serial: grant.serial, until: grant.until };
     this.#pending.set(k.id, token);
     try {
       await this.#arm(token.until);
@@ -95,6 +100,7 @@ export class VoiceAuthority extends DurableObject {
       if (expiresAt <= Date.now()) return fail("expired");
       const p = { id: k.id, session: k.session, owner: a.owner, generation: a.generation, zone: a.zone,
         body: a.body, expiresAt, until: grant.until, serial: grant.serial, eligible: true,
+        room, listener: room && grant.listener, version: room ? grant.version : 0,
         canPublish: grant.canPublish, local: grant.local, links: grant.links };
       if (old?.eligible && old.expiresAt <= Date.now()) {
         await this.#voice.revoke(k.id);
@@ -109,6 +115,20 @@ export class VoiceAuthority extends DurableObject {
     } finally {
       if (this.#pending.get(k.id) === token) this.#pending.delete(k.id);
     }
+  }
+
+  // Room remains the only writer to its SFU sessions. This additional membership check contains
+  // no session or track references, and cannot independently authorize a pull.
+  #verify(p, sources) {
+    if (!p.room || !p.listener || !Array.isArray(sources) || !sources.length || sources.length > 64) return fail("grant");
+    let expiresAt = p.expiresAt;
+    for (const s of sources) {
+      const source = this.#members.get(s?.key?.id);
+      if (!valid(s?.key) || !same(source, s.key) || source.id === p.id || !source.eligible ||
+          !source.room || !source.canPublish || source.version !== s.version) return fail("stale");
+      expiresAt = Math.min(expiresAt, source.expiresAt);
+    }
+    return expiresAt > Date.now() ? { ok: true, expiresAt } : fail("expired");
   }
 
   async #revoke(p) {
@@ -137,7 +157,15 @@ export class VoiceAuthority extends DurableObject {
     const p = this.#members.get(k.id);
     try {
       if (q.op === "refresh") return await this.#refresh(k, q.grant);
+      if (q.op === "retire" && positive(q.serial)) {
+        const pending = this.#pending.get(k.id);
+        const active = pending || p;
+        if (!same(active, k) || !active.room || active.serial > q.serial) return fail("stale");
+        return await this.#revoke({ ...active, serial: q.serial });
+      }
       if (!same(p, k) || !p.eligible || p.expiresAt <= Date.now()) return fail("stale");
+      if (q.op === "verify") return this.#verify(p, q.sources);
+      if (p.room) return fail("operation");
       if (q.op === "revoke") return await this.#revoke(p);
       if (q.op === "bind") {
         if (!opaque(q.receiver) || q.publication != null && !opaque(q.publication)) return fail("session");

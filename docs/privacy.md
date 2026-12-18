@@ -20,6 +20,8 @@ After **Copy message for my clanker**, this browser keeps the time it was copied
 
 ## Isolated staging voice service
 
+Enabling the separate island staging hook would send the voice service the outside movement key, listener status, publication generation, expiry and ordering serial. It sends no island provider identifiers, audio, link lists or mute choices. The Room keeps the resulting lease only in memory for this connection. Clearing voice or losing membership invalidates it.
+
 The [private voice pilot](voice-coordinator.md) is disabled by default. Its local checks use synthetic accounts and a fake provider. No public island or Ooga Chat binding sends it player data. If enabled for isolated staging, the host reads the current outside character, account, movement owner and connection generation from the staging directory. Voice grants last at most ten seconds per renewal. The service keeps the private connection key and permissions in memory until expiry and cleanup, with a ten-second revocation marker to reject delayed grants.
 
 Only existing voice link requests (numeric account IDs until withdrawal or deletion) and opaque SFU session references (until confirmed cleanup) survive a cold wake. The isolated store has no production link data. The server passes signalling data through memory to the existing Cloudflare Realtime client. It does not store SDP, audio, device preferences or a listening history. Repeated provider failures can delay deletion of session references. Require separate retention review and account deletion integration before admitting visitors.
