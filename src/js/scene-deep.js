@@ -62,7 +62,7 @@
   };
 
   // One visit's state: made in enter(), dropped in leave().
-  let renderer, world, go, root, camera, hud, hooks, input, controls, signal;
+  let renderer, world, game, go, root, camera, hud, hooks, input, controls, signal;
   let helmetGlass = null, helmetTrim = null, helmetSize = 1, bubbles = null, bubbleNext = 0;
   let swimmer = null, cave = null, yawNode = null, leanNode = null, stoneNode = null, sealNode = null, rimNode = null, beamNode = null;
   let lavaPools = [], shafts = null, grove = null, concert = null, grottoToast = 0, instrument = null, webs = null, rooms = null, guide = null, leaving = false;
@@ -862,7 +862,7 @@
     if (BL.controls.matches(e, "resetView") && !e.repeat) Object.assign(view, VIEW.start, { yaw: wrapAngle(swim.heading + Math.PI) });
   };
   const enter = (ctx) => {
-    ({ renderer, world, go, signal } = ctx);
+    ({ renderer, world, game, go, signal } = ctx);
     kelpInterval = renderer.kind === "canvas2d" ? 1 / 22 : 1 / 36;
     layer = ctx.overlay;
     camera = createCamera({ fov: 55, near: 0.2, far: 260 });
@@ -987,6 +987,11 @@
     });
     placeCamera();
   };
+  // The director delivers tips in every scene. Keep the shared tally without interrupting a swim lesson.
+  const onDonation = (donation, counted = null) => {
+    game.recordDonation(donation, counted && counted.exact);
+    hud.setStats(game.state);
+  };
   const leave = () => {
     world.pilot = cave ? cave.traits?.name || null : null;
     if (unsubscribeBlocks) unsubscribeBlocks();
@@ -1023,7 +1028,7 @@
   };
   const deepScene = BL.deferred.scene("deep", {
     id: "deep", wip: true, renderOpts: RENDER_OPTS, root: null, camera: null, input: null, debug: null,
-    enter, update, overlay, onKey, leave, stay: () => {
+    enter, update, overlay, onDonation, onKey, leave, stay: () => {
       leaving = false; world.deepLift = false; liftAction(false);
       const p = swimmer.position;
       if (region === "below") p.x -= 3; else p.y -= 4;
