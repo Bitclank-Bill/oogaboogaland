@@ -130,6 +130,12 @@ test("contract: private conversations between live roster endpoints require curr
   assert.ok(directory.blocks.get(2).has(1));
   assert.equal(directory.privateRoute({ id: 1, source: "island:1", mailbox: directory.rows.get(1).mailbox, to: 2 }), null);
   assert.ok(p.pm.blocked.includes(1));
+  right.room.socketHome = {};
+  p.seat = { source: "timechain-sphere", until: Date.now() };
+  assert.equal(right.room.siteMailbox(p), null, "a delayed delivery cannot use an expired home");
+  p.seat.until += 10000;
+  p.seat.source = "arcade";
+  assert.equal(right.room.siteMailbox(p), null, "an old socket cannot speak for the new destination");
 });
 
 test("room: an invite and its accept open one conversation, whose frames reach the other end alone and are never kept", async () => {

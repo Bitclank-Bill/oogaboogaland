@@ -9,7 +9,8 @@ const tell = (room, p, msg) => room.send(p.ws, { t: "pm", ...msg });
 const matches = (a, b) => a && b && a.source === b.source && a.mailbox === b.mailbox;
 export function sitePrivate(room) {
   const source = room.ctx.id.name, state = new WeakMap();
-  const live = p => p && room.players.get(p.id) === p && !p.held && !p.travel && !p.suite && !p.suiteEntry && !p.roomLock;
+  const live = p => p && room.players.get(p.id) === p && !p.held && !p.travel && !p.suite && !p.suiteEntry && !p.roomLock &&
+    (!room.socketHome || p.seat?.until > Date.now() && p.seat.source === source);
   const active = e => live(e.p) && e.p.ws === e.ws && state.get(e.p) === e;
   const current = (e, pair) => active(e) && e.peers.get(pair.id) === pair && Date.now() < pair.until;
   const blocked = (e, id) => e.p.pm.blocked.includes(id) || e.p.pm.open;
