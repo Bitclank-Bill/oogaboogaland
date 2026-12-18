@@ -1028,7 +1028,7 @@
     return { visibleNodes: nodes, allNodes: all(root), tweens: tweenCount(), targets: input.targetCount, open: stone.open };
   };
   const deepScene = BL.deferred.scene("deep", {
-    id: "deep", wip: true, renderOpts: RENDER_OPTS, root: null, camera: null, input: null, debug: null,
+    id: "deep", renderOpts: RENDER_OPTS, root: null, camera: null, input: null, debug: null,
     enter, update, overlay, onDonation, onKey, leave, stay: () => {
       leaving = false; world.deepLift = false; liftAction(false);
       const p = swimmer.position;
