@@ -163,21 +163,87 @@
   // rises (`lean`, more again by `curl` near its tip) toward bearing `yaw`; widest a third of the way up and tapering
   // to a point, its edges ruffled, a faint glowing vein down its middle as this sea's plants have.
   const frond = (g, x0, y0, z0, len, wid, yaw, lean, curl, base, tip, vein, phase) => {
-    const N = Math.max(8, Math.round(len * 3)), step = len / N, sx = -Math.sin(yaw), sz = Math.cos(yaw);
+    const N = Math.max(8, Math.round(len * 2)), step = len / N, sx = -Math.sin(yaw), sz = Math.cos(yaw);
     const cb = rgb(base), ct = rgb(tip), cv = rgb(vein);
-    let px = x0, py = y0, pz = z0, L = null, R = null, M0 = null;
+    // Separate front and back vertices: coincident opposite faces would cancel smooth normals.
+    let px = x0, py = y0, pz = z0, prev = null;
     for (let k = 0; k <= N; k++) {
       const t = k / N, pitch = lean * t + curl * t * t, dx = Math.sin(pitch) * Math.cos(yaw), dy = Math.cos(pitch), dz = Math.sin(pitch) * Math.sin(yaw);
       if (k) { px += dx * step; py += dy * step; pz += dz * step; }
-      const nx = dy * sz, ny = dz * sx - dx * sz, nz = -dy * sx, w = wid * Math.pow(Math.sin(Math.PI * Math.min(1, Math.pow(t, 0.62))), 0.8) / 2 + 0.01;
-      const rl = Math.sin(t * 22 + phase) * 0.07 * w * 6, rr = Math.sin(t * 22 + phase + 1.7) * 0.07 * w * 6;
-      const l = [px - sx * w + nx * rl, py + ny * rl, pz - sz * w + nz * rl], r = [px + sx * w + nx * rr, py + ny * rr, pz + sz * w + nz * rr], m = [px + nx * 0.012, py + ny * 0.012, pz + nz * 0.012];
-      if (k) {
-        both(g, [L, R, r, l], mix(cb, ct, t), 0.18 + t * 0.12);
-        both(g, [[M0[0] - sx * 0.018, M0[1], M0[2] - sz * 0.018], [M0[0] + sx * 0.018, M0[1], M0[2] + sz * 0.018], [m[0] + sx * 0.018, m[1], m[2] + sz * 0.018], [m[0] - sx * 0.018, m[1], m[2] - sz * 0.018]], cv, 0.85);
+      const nx = dy * sz, ny = dz * sx - dx * sz, nz = -dy * sx;
+      const w = wid * Math.sin(Math.PI * t ** 0.66) ** 0.86 * (0.93 + 0.07 * Math.cos(t * 16 + phase)) * 0.5 + 0.006;
+      const row = [-1, -0.06, 0.06, 1].map((u) => {
+        const edge = Math.abs(u), ripple = Math.sin(t * 22 + phase + u * 1.2);
+        const rib = w * (0.22 * (1 - edge) + 0.36 * edge * ripple);
+        return [px + sx * u * w + nx * rib, py + ny * rib, pz + sz * u * w + nz * rib];
+      });
+      const front = row.map(([x, y, z]) => M.pushVert(g, x, y, z));
+      const back = row.map(([x, y, z]) => M.pushVert(g, x, y, z));
+      if (prev) {
+        const blade = mix(cb, ct, t * 0.9), rim = mix(blade, ct, 0.16 + 0.07 * Math.sin(t * 33 + phase));
+        for (let j = 0; j < 3; j++) {
+          const rib = j === 1;
+          M.face(g, [prev.front[j], prev.front[j + 1], front[j + 1], front[j]], rib ? mix(blade, cv, 0.62) : j === 0 ? blade : rim, { emissive: rib ? 0.31 : 0.07 + t * 0.11 });
+          M.face(g, [prev.back[j + 1], prev.back[j], back[j], back[j + 1]], rib ? mix(blade, cv, 0.34) : mix(cb, rim, 0.76), { emissive: rib ? 0.20 : 0.06 + t * 0.08 });
+        }
       }
-      L = l; R = r; M0 = m;
+      prev = { front, back };
     }
+  };
+  // Local, length-preserving approximation: integrate a unit tangent up the stipe, then carry each blade section
+  // in that frame. Drag aligns with the water; buoyancy/stiffness keep the holdfast still and limit tip deflection.
+  // A short table is shared by every copy of a pose, so neither renderer runs a per-plant simulation.
+  const createKelpPose = (source) => {
+    const rest = source.verts, root = 0.27, steps = 24;
+    let height = root;
+    for (let i = 1; i < rest.length; i += 3) height = Math.max(height, rest[i]);
+    const span = height - root, ds = span / steps;
+    const frames = new Float32Array((steps + 1) * 6);
+    // Let the renderer's cached sphere cover the whole deformation, without adding faces.
+    let width = 0;
+    for (let i = 0; i < rest.length; i += 3) width = Math.max(width, Math.hypot(rest[i], rest[i + 2]));
+    const margin = width + span * 0.61;
+    const padded = new Float32Array(rest.length + 24);
+    padded.set(rest);
+    let n = rest.length;
+    for (const x of [-margin, margin]) for (const y of [-width, height + width]) for (const z of [-margin, margin]) {
+      padded[n++] = x; padded[n++] = y; padded[n++] = z;
+    }
+    const geometry = { ...source, verts: padded, smooth: true, dynamic: true, revision: 0 };
+    const bend = (time, flowX, flowZ, surge, side, beat, motion) => {
+      const speed = Math.hypot(flowX, flowZ), drag = 0.39 * speed / (0.18 + speed * speed);
+      const meanX = drag * flowX, meanZ = drag * flowZ;
+      let cx = 0, cy = root, cz = 0, px = 0, py = 1, pz = 0;
+      for (let j = 0; j <= steps; j++) {
+        const h = j / steps, flex = h * h * (3 - 2 * h), delayed = time - h * 0.9;
+        const wave = motion * (0.21 * Math.sin(delayed * 0.85 + surge) + 0.055 * Math.sin(delayed * 1.73 + side) + beat);
+        const cross = motion * 0.095 * Math.sin(delayed * 0.67 + side - h * 1.15);
+        const tx = flex * (meanX + wave * Math.cos(side) - cross * Math.sin(side));
+        const tz = flex * (meanZ + wave * Math.sin(side) + cross * Math.cos(side));
+        const scale = 1 / Math.hypot(tx, 1, tz), sx = tx * scale, sy = scale, sz = tz * scale;
+        if (j) { cx += (px + sx) * 0.5 * ds; cy += (py + sy) * 0.5 * ds; cz += (pz + sz) * 0.5 * ds; }
+        const o = j * 6;
+        frames[o] = cx; frames[o + 1] = cy; frames[o + 2] = cz;
+        frames[o + 3] = px = sx; frames[o + 4] = py = sy; frames[o + 5] = pz = sz;
+      }
+      for (let i = 0; i < rest.length; i += 3) {
+        const x = rest[i], y = rest[i + 1], z = rest[i + 2];
+        if (y <= root) continue;
+        const step = Math.min(steps, (y - root) / ds), j = Math.min(steps - 1, step | 0), a = j * 6, f = step - j;
+        const sx = frames[a + 3] + (frames[a + 9] - frames[a + 3]) * f;
+        const sz = frames[a + 5] + (frames[a + 11] - frames[a + 5]) * f;
+        const sy = Math.sqrt(Math.max(0, 1 - sx * sx - sz * sz));
+        // Shortest rotation from upright to the sampled tangent: the attachment cross-section stays orthonormal.
+        const along = sx * x + sz * z, across = along / (1 + sy);
+        // A smaller, faster twist at the outside edge is folded into the existing ribbon silhouette.
+        const edge = motion * (step / steps) ** 2 * 0.09 * (x - z) * Math.sin(time * 1.65 - step * 0.2 + side);
+        padded[i] = frames[a] + (frames[a + 6] - frames[a]) * f + x - sx * across + edge;
+        padded[i + 1] = frames[a + 1] + (frames[a + 7] - frames[a + 1]) * f - along;
+        padded[i + 2] = frames[a + 2] + (frames[a + 8] - frames[a + 2]) * f + z - sz * across - edge;
+      }
+      geometry.revision++;
+    };
+    return { geometry, bend };
   };
   // Seaweed on the floor: a clump of long ruffled blades from one holdfast, each with a gas bladder at its foot, its
   // foot at the origin. Three sizes, in the greens and golds of real kelp with this sea's glow along their veins.
@@ -186,7 +252,7 @@
     for (let k = 0; k < n; k++) {
       const yaw = k / n * TAU + rand() * 0.6, len = (4 + v * 3) * (0.7 + rand() * 0.5), wid = 0.38 + rand() * 0.22;
       const [base, tip] = [["#1d4a2a", "#8fbf4a"], ["#24502e", "#c9b85a"], ["#1a4a3e", "#6fd8a0"]][(k + v) % 3];
-      frond(g, Math.cos(yaw) * 0.12, 0, Math.sin(yaw) * 0.12, len, wid, yaw, 0.12 + rand() * 0.3, (rand() - 0.3) * 0.5, base, tip, k % 2 ? "#9fe9e2" : DECO.honey, rand() * TAU);
+      frond(g, Math.cos(yaw) * 0.12, 0, Math.sin(yaw) * 0.12, len, wid * (1.15 + v * 0.09), yaw, 0.12 + rand() * 0.3, (rand() - 0.3) * 0.5, base, tip, k % 2 ? "#86d2a8" : "#dbbc6b", rand() * TAU);
       parts.push(ball(0.07, "#d9c25a", 0.6, Math.cos(yaw) * 0.22, 0.25, Math.sin(yaw) * 0.22, 5));
     }
     parts.push(M.lathe({ profile: [[0.28, 0], [0.18, 0.12], [0.05, 0.25]], segments: 6, color: () => "#3a3020" }));
@@ -755,7 +821,7 @@
     const g = M.geometry(), rand = mulberry32(120 + v);
     for (let y = 1.1, k = 0; y < H - 0.3; y += 0.6, k++) {
       const p = at(y / H), yaw = k * 2.4 + rand() * 0.5, len = 1.8 + rand() * 1.4;
-      frond(g, p.x, p.y, p.z, len, 0.28 + rand() * 0.12, yaw, 0.9 + rand() * 0.4, 0.5, "#3d6a22", ["#a8c94a", "#d9c25a", "#7fd890"][v], k % 3 ? "#7ff6ff" : "#ffd77a", rand() * TAU);
+      frond(g, p.x, p.y, p.z, len, 0.43 + rand() * 0.24, yaw, 0.9 + rand() * 0.4, 0.5, "#305a32", ["#94bf59", "#c9ad55", "#6fbf85"][v], k % 3 ? "#8adab5" : "#e0bd6d", rand() * TAU);
       parts.push(ball(0.09, k % 4 ? "#e0c45a" : "#7ffcff", 0.9, p.x + Math.cos(yaw) * 0.1, p.y, p.z + Math.sin(yaw) * 0.1, 5));
     }
     parts.push(g);
@@ -1507,8 +1573,17 @@
     scatter(out.spires, 10, 44, 58, 4, 10);
     scatter(out.kelp, 70, 8, 48, 3, 1.6);
     scatter(out.anemones, 36, 6, 44, 2, 1.4);
+    // Reuse some of the more distant unoccupied holdfasts to frame the lamp trail.
+    // Seahorses use every fifth root; neither those roots nor the other species move.
+    const banks = mulberry32(2309), donors = out.kelp.map((p, i) => [i, Math.hypot(p.x, p.z)])
+      .filter(([i, r]) => i % 5 !== 0 && r > 30).sort((a, b) => b[1] - a[1]);
+    for (const side of [-1, 1]) for (const [x0, z0] of [[9, 20], [13, 12], [9, 4], [14, -9]]) {
+      const x = side * (x0 + banks() * 2), z = z0 + (banks() - 0.5) * 3;
+      if (!donors.length || !clear(x, z, 4) || out.kelp.some((p) => Math.hypot(x - p.x, z - p.z) < 2.2)) continue;
+      out.kelp[donors.shift()[0]] = { x, y: floorAt(x, z) - 0.18, z, v: 1 + Math.floor(banks() * 2) };
+    }
     for (const t of out.trees) t.v %= 2;
     return out;
   });
-  BL.deepModels = { LAYOUT, THROAT, throatAt, throat, mound, writing, STONE, CHAMBER, WELL, GROTTO, grotto, rockWall, spike, dripstone, seat, cowrieShell, glassBead, JEWELS, bill, meltParts, bitcoinMark, bitcoinCoin, INKS, EEL, eelSkin, eelParts, DECO, NAME, ringPearl, lampPost, causticFloors, causticSea, glossDisc, glossFloors, plaques, lightShaft, panel, gilt, both, ball, shell, bead, rai, struck, bitcoinCoin, jelly, tentacles, floorAt, outerAt, holeAt, stoneHalf, raiFoot, seabed, pebbles, pole, kelp, lanternTree, anemone, spire, raiStone, seal, rim, beam, surface, helmet, bubble, mantaBody, mantaWing, mantaEyes, MANTA_HINGE, whaleBody, whaleFlipper, whaleFlukes, seahorse, OCTO, octoMantle, octoArm, REEFS, reef, fish, GROVE, giantKelp, organPipe, clam, spore, placements };
+  BL.deepModels = { LAYOUT, THROAT, throatAt, throat, mound, writing, STONE, CHAMBER, WELL, GROTTO, grotto, rockWall, spike, dripstone, seat, cowrieShell, glassBead, JEWELS, bill, meltParts, bitcoinMark, bitcoinCoin, INKS, EEL, eelSkin, eelParts, DECO, NAME, ringPearl, lampPost, causticFloors, causticSea, glossDisc, glossFloors, plaques, lightShaft, panel, gilt, both, ball, shell, bead, rai, struck, bitcoinCoin, jelly, tentacles, floorAt, outerAt, holeAt, stoneHalf, raiFoot, seabed, pebbles, pole, kelp, createKelpPose, lanternTree, anemone, spire, raiStone, seal, rim, beam, surface, helmet, bubble, mantaBody, mantaWing, mantaEyes, MANTA_HINGE, whaleBody, whaleFlipper, whaleFlukes, seahorse, OCTO, octoMantle, octoArm, REEFS, reef, fish, GROVE, giantKelp, organPipe, clam, spore, placements };
 })();

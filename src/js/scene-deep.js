@@ -19,6 +19,7 @@
   const { LAYOUT, STONE, CHAMBER, THROAT, WELL, GROTTO, floorAt } = DM;
   const TAU = Math.PI * 2;
   const COARSE = window.matchMedia("(pointer: coarse)").matches;
+  const CALM_WATER = window.matchMedia("(prefers-reduced-motion: reduce)");
   // Swimming: cruising and sprinting speeds, how fast the body takes up a new velocity, and the clearances kept from
   // the floor, the surface and the bowl's edge.
   const SWIM = { speed: 4.2, sprint: 8.5, response: 2.4, floor: 0.7, surface: 1.6, edge: LAYOUT.wall };
@@ -28,7 +29,8 @@
   const SPORES = 150, JELLIES = 14, MANTAS = 4, SEAHORSES = 12, FISH = 42;
   // The water's own light: luminous aqua out in the sea, and indoors (the way down and the grotto) the water
   // clears and darkens and the lamps take over; `dress` eases between the two as the swimmer goes in and out.
-  const SEA = { fog: [0.05, 0.42, 0.54], sky: [0.4, 0.78, 0.82], ground: [0.12, 0.28, 0.34], ambient: 0.6, bloom: 0.5, near: 14, far: 120 };
+  const SEA = { fog: [0.095, 0.46, 0.52], sky: [0.48, 0.83, 0.85], ground: [0.10, 0.26, 0.29], ambient: 0.57, bloom: 0.5, near: 13, far: 119 };
+  const DEEP_WATER = { fog: [0.035, 0.30, 0.39], sky: [0.27, 0.61, 0.68], ground: [0.075, 0.20, 0.25] };
   const ROOM = { fog: [0.02, 0.1, 0.14], sky: [0.42, 0.46, 0.46], ground: [0.17, 0.16, 0.16], ambient: 0.5, bloom: 0.5, near: 16, far: 90 };
   const TIDE = { fog: [0.52, 0.34, 0.1], sky: [1, 0.8, 0.46], ground: [0.4, 0.26, 0.1] };
   const RENDER_OPTS = {
@@ -39,9 +41,16 @@
   };
   let indoors = 0;
   const dress = (k) => {
-    const O = RENDER_OPTS, at = (a, b) => a + (b - a) * k;
-    for (let i = 0; i < 3; i++) { O.clear[i] = O.fog[i] = at(SEA.fog[i], ROOM.fog[i]); O.sky[i] = at(SEA.sky[i], ROOM.sky[i]); O.ground[i] = at(SEA.ground[i], ROOM.ground[i]); }
-    O.ambientFloor = at(SEA.ambient, ROOM.ambient); O.bloomStrength = at(SEA.bloom, ROOM.bloom); O.fogNear = at(SEA.near, ROOM.near); O.fogFar = at(SEA.far, ROOM.far);
+    const O = RENDER_OPTS, depth = clamp((47 - swimmer.position.y) / 52, 0, 1);
+    for (let i = 0; i < 3; i++) {
+      O.clear[i] = O.fog[i] = lerp(lerp(SEA.fog[i], DEEP_WATER.fog[i], depth), ROOM.fog[i], k);
+      O.sky[i] = lerp(lerp(SEA.sky[i], DEEP_WATER.sky[i], depth), ROOM.sky[i], k);
+      O.ground[i] = lerp(lerp(SEA.ground[i], DEEP_WATER.ground[i], depth), ROOM.ground[i], k);
+    }
+    O.ambientFloor = lerp(SEA.ambient - 0.075 * depth, ROOM.ambient, k);
+    O.bloomStrength = lerp(SEA.bloom, ROOM.bloom, k);
+    O.fogNear = lerp(SEA.near - 3 * depth, ROOM.near, k);
+    O.fogFar = lerp(SEA.far - 20 * depth, ROOM.far, k);
     // The halving's tide, gold through the open water.
     const g = rooms.gold * (1 - k);
     if (g > 0.001) for (let i = 0; i < 3; i++) { O.clear[i] = O.fog[i] += (TIDE.fog[i] - O.fog[i]) * g; O.sky[i] += (TIDE.sky[i] - O.sky[i]) * g; O.ground[i] += (TIDE.ground[i] - O.ground[i]) * g; }
@@ -59,7 +68,8 @@
   let lavaPools = [], shafts = null, grove = null, concert = null, grottoToast = 0, instrument = null, webs = null, rooms = null, guide = null, leaving = false;
   // Where the swimmer is: the open sea, the way down (`shaft`: the throat and the shaft), the Hall of Broken Money (`grotto`), or the
   // rooms past it, the Plebs' Grotto, the Whale Passage and the last cave (`below`, deep-rooms.js).
-  let region = "sea";
+  let region = "sea", lift = null, liftBeacon = null;
+  let seaKelp = null, tallKelp = null, nextKelp = 0, kelpReduced = false, kelpInterval = 1 / 36;
   let kelpNodes = null, treeNodes = null, anemoneNodes = null, jellies = null, mantas = null, whales = null, seahorses = null, octopus = null, schools = null, sporeBatches = null;
   const picks = [];
   const pick = (node, owner, radius = 0) => { input.add(node, owner, { radius }); picks.push(node); };
@@ -113,11 +123,11 @@
   const pickOoga = () => {
     const asked = new URLSearchParams(location.search).get("character")?.trim().toLowerCase();
     const named = asked && contributors.roster.find((c) => c.name.toLowerCase() === asked);
-    const name = named ? named.name : world.pilot || BL.net.preferredCharacter()?.handle;
+    const name = world.pilot || (named && named.name) || BL.net.preferredCharacter()?.handle;
     const listed = contributors.roster.find((c) => c.name === name) || contributors.activeRoster[0];
     return listed ? listed.name : null;
   };
-  let diving = false, looked = -9, leaned = false;
+  let diving = false, plunge = 0, looked = -9, leaned = false;
   const buildSwimmer = (name) => {
     cave = models.caveman(contributors.traitsFor(name));
     const h = cave.traits ? cave.traits.height : 1;
@@ -126,6 +136,10 @@
     leanNode = createNode();
     // The body turns about its middle, as Ooga Drop's diver does.
     cave.root.position.y -= 0.55 * h;
+    // The upright rig puts its pivots outside the chest for walking/carry clearance. Anchor the
+    // swim rig inside the shoulder silhouette so sweeping the upper arm never opens a seam.
+    cave.parts.armL.position.x -= 0.105 * h;
+    cave.parts.armR.position.x += 0.105 * h;
     addChild(leanNode, cave.root);
     addChild(yawNode, leanNode);
     addChild(swimmer, yawNode);
@@ -137,7 +151,7 @@
     addChild(cave.parts.head, helmetGlass, helmetTrim);
     swim.heading = LAYOUT.start.heading;
     // By the dive, down from the light at the surface; or, opened by its own address, on the path with the Rai Gate ahead.
-    Object.assign(swimmer.position, diving ? { x: 0, y: DR.DIVE.y - 5, z: 0 } : { x: 0, y: floorAt(0, 29) + 3.9, z: 20.5 });
+    Object.assign(swimmer.position, diving ? { x: 0, y: DR.DIVE.y - 1.45, z: 0 } : { x: 0, y: floorAt(0, 29) + 3.9, z: 20.5 });
     pick(cave.root, { kind: "ooga" });
   };
   const keepInWater = (p) => {
@@ -161,7 +175,8 @@
       if (rho > lim && rho > 1e-4) { p.x = STONE.x + dx / rho * lim; p.y = STONE.y + dy / rho * lim; }
       if (side !== lastSide && sceneTime > throughToast) {
         throughToast = sceneTime + 6;
-        hud.toast(`Through the Rai Gate · follow the gold rings down to the ${DM.NAME}`);
+        hud.toast(side < 0 ? `Through the Rai Gate · follow the gold rings down to the ${DM.NAME}`
+          : "Back in open water · Space rises, Esc calls the bubble lift");
       }
       lastSide = side;
       return;
@@ -226,7 +241,7 @@
     if (d > max && !(wr < lim && p.y > GROTTO.y)) { p.x = GROTTO.x + gx / d * max; p.y = GROTTO.y + gy / d * max; p.z = GROTTO.z + gz / d * max; }
     p.y = Math.max(p.y, GROTTO.floor + SWIM.floor);
     if (resting !== ORGAN) instrument.organ.keepOff(p, BODY);
-    if (sceneTime > grottoToast) { grottoToast = sceneTime + 60; hud.toast(`The ${DM.NAME} · ring each one. Swim into its pool, or tap it`); }
+    if (sceneTime > grottoToast) { grottoToast = sceneTime + 60; hud.toast(`The ${DM.NAME} · ring a money, or tap the bubble beacon to return`); }
   };
   // What is drawn from where: past the arch the rooms below alone, out in the sea everything but them, and both from the
   // hall and the arch between. Told only when it changes, each node given back as it was.
@@ -254,9 +269,56 @@
     if (p.x > DR.LOUNGE.x - 1.5 && Math.hypot(p.y - DR.LOUNGE.y, p.z - DR.STILL.z) < DR.LOUNGE.r) exitTo("poker");
   };
   // The ways out, each taken once; a trip that is turned down (`stay`) leaves the swimmer a little way back from it.
-  const exitTo = (id) => { if (!leaving && BL.scenes[id]) leaving = go(id); };
+  const exitTo = (id) => { if (!leaving && BL.scenes[id]) leaving = go(id, id === "hub" ? "timechain" : null); };
+  const liftAction = (busy) => {
+    const button = document.getElementById("deep-lift-action");
+    button.disabled = busy;
+    button.textContent = busy ? "Bubble rising…" : "Ride Bubble to Bridge";
+  };
+  const finishLift = () => {
+    if (leaving) return;
+    if (lift) for (const bubble of lift.bubbles) removeChild(root, bubble);
+    lift = null;
+    exitTo("hub");
+    world.deepLift = leaving;
+    if (!leaving) liftAction(false);
+  };
+  const startLift = () => {
+    if (leaving) return;
+    if (!lift) liftAction(true);
+    if (CALM_WATER.matches || lift) { finishLift(); return; }
+    const bubbles = [];
+    for (let i = 0; i < 15; i++) {
+      const n = createNode({ geometry: DM.bubble(), glow: 0.92 });
+      bubbles.push(n); addChild(root, n);
+    }
+    lift = { t: 0, bubbles };
+    resting = -1;
+    vel.x = vel.y = vel.z = 0;
+    controls.reset();
+    hud.toast("Bubble lift · rising to the Sphere bridge");
+  };
+  const updateLift = (dt) => {
+    const a = lift, p = swimmer.position, t = Math.min(1, (a.t += dt) / 0.56);
+    // Only the bubbles gather here. The exterior shot starts at the waterline, with no fake ascent through a roof.
+    leanNode.rotation.x = damp(leanNode.rotation.x, 0, 5, dt);
+    const parts = cave.parts;
+    parts.armL.rotation.x = parts.armR.rotation.x = -0.53;
+    parts.armL.rotation.z = 0.21; parts.armR.rotation.z = -0.21;
+    parts.armL.rotation.y = parts.armR.rotation.y = 0;
+    parts.legL.rotation.x = parts.legR.rotation.x = -0.16;
+    for (let i = 0; i < a.bubbles.length; i++) {
+      const n = a.bubbles[i], f = (t + i / a.bubbles.length) % 1, theta = i * 2.399 + t * 4.6;
+      const r = (0.38 + 0.54 * Math.sin(Math.PI * f)) * (0.25 + 0.75 * Math.min(1, t * 4));
+      const size = (i % 5 === 0 ? 0.25 : 0.13) * Math.sin(Math.PI * f) * Math.min(1, t * 5);
+      n.position.x = p.x + Math.cos(theta) * r; n.position.z = p.z + Math.sin(theta) * r;
+      n.position.y = p.y - 0.55 + f * 2.6;
+      n.scale.x = n.scale.y = n.scale.z = size;
+    }
+    if (t >= 1) finishLift();
+  };
   const seaExits = (p) => {
-    if (p.y > DR.DIVE.y && Math.hypot(p.x, p.z) < DR.DIVE.r) exitTo("hub");
+    if (p.y > DR.DIVE.y && Math.hypot(p.x, p.z) < DR.DIVE.r) startLift();
   };
   const updateSwimmer = (dt, a) => {
     view.yaw = wrapAngle(view.yaw + a.yaw * VIEW.turn * dt);
@@ -264,7 +326,10 @@
     // Forward is along the view, down with it, and level where the view rests, looking a little down; right is level.
     const dip = view.pitch - VIEW.start.pitch, cy = Math.cos(view.yaw), sy = Math.sin(view.yaw), cp = Math.cos(dip), sp = Math.sin(dip);
     const speed = a.sprint ? SWIM.sprint : SWIM.speed;
-    let wx = (-sy * cp * a.y + cy * a.x) * speed, wy = (-sp * a.y + a.up) * speed, wz = (-cy * cp * a.y - sy * a.x) * speed;
+    if (a.x || a.y || a.up) plunge = 0; // Taking the controls immediately ends the entry glide.
+    const sink = plunge > 0 ? 8.2 * Math.min(1, plunge / 0.7) : 0;
+    plunge = Math.max(0, plunge - dt);
+    let wx = (-sy * cp * a.y + cy * a.x) * speed, wy = (-sp * a.y + a.up) * speed - sink, wz = (-cy * cp * a.y - sy * a.x) * speed - sink * 0.42;
     const here = swimmer.position;
     if (a.yaw || a.pitch) looked = sceneTime;
     // The way in and out carries whoever swims on through it, whichever way they are turned to go: round the bend and down,
@@ -307,7 +372,10 @@
       vel.x = vel.y = vel.z = 0;
       swim.heading += wrapAngle(n.face - swim.heading) * k; swim.lean = damp(swim.lean, 0, 5, dt);
       yawNode.rotation.y = swim.heading; leanNode.rotation.x = swim.lean;
-      parts.legR.rotation.x = parts.legL.rotation.x = -Math.PI / 2 + 0.06; parts.armR.rotation.x = parts.armL.rotation.x = -0.7; parts.armR.rotation.z = -0.12; parts.armL.rotation.z = 0.12; parts.head.rotation.x = 0;
+      parts.legR.rotation.x = parts.legL.rotation.x = -Math.PI / 2 + 0.06;
+      parts.armR.rotation.x = parts.armL.rotation.x = -0.7;
+      parts.armR.rotation.y = parts.armL.rotation.y = 0;
+      parts.armR.rotation.z = -0.12; parts.armL.rotation.z = 0.12; parts.head.rotation.x = 0;
       if (resting === ORGAN) { const q = instrument.organ.hands; parts.armR.rotation.x = -1.12 - q[0] * 0.14; parts.armL.rotation.x = -1.12 - q[1] * 0.14; parts.head.rotation.x = 0.12; }
       return;
     }
@@ -318,17 +386,19 @@
     swim.lean = damp(swim.lean, lerp(0.12, along, k), 4, dt);
     yawNode.rotation.y = swim.heading;
     leanNode.rotation.x = swim.lean;
-    // A breaststroke's reach and sweep, and a flutter of the legs; sculling hands while treading water.
-    swim.phase += dt * (1.6 + v * 0.55);
-    const parts = cave.parts, st = Math.sin(swim.phase * 2), sw = Math.cos(swim.phase * 2);
-    const reach = lerp(-0.9 + st * 0.35, -2.3 + st * 0.75, k), spread = lerp(0.55 + sw * 0.2, 0.25 + Math.max(0, sw) * 0.9, k);
-    parts.armR.rotation.x = parts.armL.rotation.x = reach;
-    parts.armR.rotation.z = -spread;
-    parts.armL.rotation.z = spread;
-    const kick = Math.sin(swim.phase * 3) * lerp(0.18, 0.4, k);
+    // Reach together, sweep back, then bring the arms close to the body for the recovery.
+    // Broad arm movement comes from pitching and turning the shoulder, not hinging it wide off the chest.
+    swim.phase += dt * (1.25 + v * 0.39);
+    const parts = cave.parts, cycle = swim.phase * 2, pulse = 0.5 - 0.5 * Math.cos(cycle), sweep = pulse * pulse;
+    const reach = lerp(-0.64 + 0.18 * Math.sin(cycle), -2.62 + 1.51 * sweep, k);
+    const open = lerp(0.20 + 0.12 * Math.cos(cycle), 0.08 + 0.37 * sweep, k);
+    parts.armL.rotation.x = parts.armR.rotation.x = reach;
+    parts.armL.rotation.y = 0.48 * sweep * k; parts.armR.rotation.y = -parts.armL.rotation.y;
+    parts.armL.rotation.z = open; parts.armR.rotation.z = -open;
+    const kick = Math.sin(cycle * 1.43 - 0.8) * lerp(0.15, 0.36, k);
     parts.legR.rotation.x = kick;
     parts.legL.rotation.x = -kick;
-    parts.head.rotation.x = -0.6 * k * clamp(swim.lean / 1.6, 0, 1);
+    parts.head.rotation.x = -0.52 * k * clamp(swim.lean / 1.6, 0, 1);
     // A slow bob over it all.
     swimmer.position.y += Math.sin(sceneTime * 1.3) * 0.08 * dt;
   };
@@ -363,9 +433,23 @@
   };
 
   // ---- Life --------------------------------------------------------------------------------------------------------
+  // Six poses per habitat: size variants and two loosely coherent beds. Meshes bend on a bounded cadence,
+  // not once per plant per render frame. GL and Canvas both consume the same vertices.
+  const kelpBeds = (sources, phase) => [0, 1].map((bed) => sources.map((source, v) => ({
+    ...DM.createKelpPose(source), yaw: v * 1.16 + bed * 2.1 + phase,
+    phase: bed * 0.96 + v * 0.38 + phase, x: 0, z: 0, count: 0, lag: 0
+  })));
+  const plantKelp = (beds, v, x, y, z, lag = 0, side = x < 0 ? 0 : 1) => {
+    const pose = beds[side][v];
+    pose.x += x; pose.z += z; pose.count++; pose.lag += lag;
+    return createNode({ geometry: pose.geometry, position: { x, y, z }, rotation: { x: 0, y: pose.yaw, z: 0 } });
+  };
   const buildLife = () => {
-    const P = DM.placements(), kelps = DM.kelp(), trees = DM.lanternTree(), spires = DM.spire();
-    kelpNodes = P.kelp.map((s) => createNode({ geometry: kelps[s.v], position: { x: s.x, y: s.y, z: s.z }, rotation: { x: 0, y: s.turn, z: 0 } }));
+    const P = DM.placements(), trees = DM.lanternTree(), spires = DM.spire();
+    seaKelp = kelpBeds(DM.kelp(), 0.4);
+    tallKelp = kelpBeds(DM.giantKelp(), 1.7);
+    nextKelp = 0; kelpReduced = CALM_WATER.matches;
+    kelpNodes = P.kelp.map((s) => plantKelp(seaKelp, s.v, s.x, s.y, s.z));
     treeNodes = P.trees.map((s) => createNode({ geometry: trees[s.v], position: { x: s.x, y: s.y, z: s.z }, rotation: { x: 0, y: s.turn, z: 0 } }));
     anemoneNodes = P.anemones.map((s) => createNode({ geometry: DM.anemone(), position: { x: s.x, y: s.y + 0.2, z: s.z }, rotation: { x: 0, y: s.turn, z: 0 } }));
     const spireNodes = P.spires.map((s) => createNode({ geometry: spires[s.v], position: { x: s.x, y: s.y - 1, z: s.z }, rotation: { x: 0, y: s.turn, z: 0 } }));
@@ -463,12 +547,13 @@
       return { node, data, state };
     });
     // The kelp forest: giant kelp round a crescent of organ pipes, and the singing clam in the middle.
-    const G = DM.GROVE, giants = DM.giantKelp(), rg = mulberry32(21), kelp = [], pipes = [];
+    const G = DM.GROVE, rg = mulberry32(21), kelp = [], pipes = [];
     for (let i = 0; i < 46; i++) {
       const a = rg() * TAU, r = 4 + Math.sqrt(rg()) * (G.r - 2), x = G.x + Math.cos(a) * r, z = G.z + Math.sin(a) * r;
       if (Math.hypot(x - G.x + 7, z - G.z) < 3.5) continue;
-      const node = createNode({ geometry: giants[i % 3], position: { x, y: floorAt(x, z) - 0.2, z }, rotation: { x: 0, y: rg() * TAU, z: 0 } });
-      kelp.push({ node, lag: Math.hypot(x - G.x, z - G.z) * 0.08, phase: rg() * TAU });
+      // Keep the same seeded positions as the original grove.
+      rg(); rg();
+      kelp.push(plantKelp(tallKelp, i % 3, x, floorAt(x, z) - 0.2, z, r * 0.08, x < G.x ? 0 : 1));
     }
     for (let i = 0; i < BL.deepAudio.PIPES.length; i++) {
       const a = Math.PI + (i - (BL.deepAudio.PIPES.length - 1) / 2) * 0.16, x = G.x + Math.cos(a) * 7, z = G.z + Math.sin(a) * 7, h = 9 - i * 0.55;
@@ -479,7 +564,7 @@
     const C = DM.clam(), clamNode = createNode({ position: { x: G.x, y: floorAt(G.x, G.z) + 0.1, z: G.z }, rotation: { x: 0, y: Math.PI * 0.5, z: 0 } });
     const lid = createNode({ geometry: C.upper, position: { x: 0, y: 0.36, z: -2.05 } }), pearl = createNode({ geometry: C.pearl });
     addChild(clamNode, createNode({ geometry: C.lower }), lid, pearl);
-    addChild(root, ...kelp.map((k) => k.node), ...pipes, clamNode);
+    addChild(root, ...kelp, ...pipes, clamNode);
     pick(clamNode, { kind: "clam" });
     grove = { kelp, pipes, lid, pearl };
     // Shafts of light slanting down from the surface, swaying slowly.
@@ -507,6 +592,12 @@
   const wrapNear = (v, c) => c - SPAN * 0.5 + ((v - c + SPAN * 0.5) % SPAN + SPAN) % SPAN;
   // Life answers the swimmer: kelp, anemones and the forest's kelp brighten as the Ooga passes.
   const nearGlow = (n, p, reach = 6) => { const d = Math.hypot(n.position.x - p.x, n.position.z - p.z, (n.position.y + 2) - p.y); return d < reach ? 1 - d / reach : 0; };
+  const advanceKelp = (pose, time, x, z, beat) => {
+    const c = Math.cos(pose.yaw), s = Math.sin(pose.yaw), alongBed = (0.62 * pose.x + 0.78 * pose.z) / pose.count;
+    // Send both the prevailing current and the coherent surface surge into the mesh's local axes.
+    const turn = 0.8 + time * 0.013 + pose.yaw;
+    pose.bend(time, c * x - s * z, s * x + c * z, pose.phase - alongBed * 0.055, turn, beat, 1);
+  };
   const updateLife = (dt) => {
     const t = sceneTime, song = concert.update(dt, swimmer.position), sp = swimmer.position;
     for (const sh of shafts) {
@@ -515,29 +606,34 @@
       sh.node.glow = 0.7 + 0.3 * Math.sin(t * 0.3 + sh.phase);
     }
     for (let i = 0; i < kelpNodes.length; i++) kelpNodes[i].glow = 1 + 1.2 * nearGlow(kelpNodes[i], sp);
-    for (let i = 0; i < grove.kelp.length; i++) {
-      const k = grove.kelp[i], beat = Math.sin(song.pos * Math.PI - k.lag);
-      k.node.rotation.x = (0.05 + 0.07 * song.sing) * beat + Math.sin(t * 0.4 + k.phase) * 0.02;
-      k.node.rotation.z = (0.03 + 0.04 * song.sing) * Math.cos(t * 0.31 + k.phase);
-      k.node.scale.y = 1 + song.pulse * 0.025;
-      k.node.glow = 0.7 + 0.3 * song.pulse + nearGlow(k.node, sp, 7);
-    }
+    for (const n of grove.kelp) n.glow = 0.7 + 0.48 * song.pulse + nearGlow(n, sp, 7);
     for (let i = 0; i < grove.pipes.length; i++) grove.pipes[i].glow = song.pipes[i];
     grove.lid.rotation.x = -(0.12 + 0.5 * song.sing);
     // Water light: two webs a floor, turning against each other indoors and breathing by turns over the sand.
     for (let k = 0; k < 2; k++) {
       webs.grotto[k].rotation.z = t * (k ? -0.035 : 0.027) + k * 2;
       webs.grotto[k].smokeOpacity = 0.15 + 0.05 * Math.sin(t * 0.9 + k * 2.6);
-      webs.sea[k].position.x = Math.sin(t * 0.21 + k * 3) * 0.5; webs.sea[k].position.z = Math.cos(t * 0.17 + k * 3) * 0.5;
-      webs.sea[k].smokeOpacity = 0.17 + 0.1 * Math.sin(t * 0.7 + k * Math.PI);
+      const waterTime = CALM_WATER.matches ? 0 : t;
+      webs.sea[k].position.x = Math.sin(waterTime * 0.21 + k * 3) * 0.21;
+      webs.sea[k].position.z = Math.cos(waterTime * 0.17 + k * 3) * 0.21;
+      webs.sea[k].smokeOpacity = 0.16 + 0.07 * Math.sin(waterTime * 0.7 + k * 2.35);
     }
     instrument.update(dt, sp, region === "grotto", region === "below");
     rooms.update(dt, sp, region, view);
     grove.pearl.glow = 0.5 + 0.5 * song.sing * (0.8 + 0.2 * Math.sin(t * 6));
-    for (let i = 0; i < kelpNodes.length; i++) {
-      const n = kelpNodes[i], ph = i * 1.7;
-      n.rotation.x = Math.sin(t * 0.6 + ph) * 0.07 + rooms.current.z * 0.28;
-      n.rotation.z = Math.cos(t * 0.45 + ph) * 0.06 - rooms.current.x * 0.28;
+    const reduced = CALM_WATER.matches;
+    if (reduced !== kelpReduced) { kelpReduced = reduced; nextKelp = 0; }
+    if (region === "sea" && t >= nextKelp && !reduced) {
+      nextKelp = t + kelpInterval;
+      const { x, z } = rooms.current;
+      for (const bed of seaKelp) for (const pose of bed) if (pose.count) advanceKelp(pose, t, x, z, 0);
+      for (const bed of tallKelp) for (const pose of bed) if (pose.count) {
+        advanceKelp(pose, t, x, z, 0.052 * song.sing * Math.sin(song.pos * Math.PI - pose.lag / pose.count));
+      }
+    } else if (reduced && nextKelp !== Infinity) {
+      nextKelp = Infinity;
+      for (const bed of seaKelp) for (const pose of bed) if (pose.count) pose.bend(0, 0, 0, 0, 0, 0, 0);
+      for (const bed of tallKelp) for (const pose of bed) if (pose.count) pose.bend(0, 0, 0, 0, 0, 0, 0);
     }
     for (let i = 0; i < anemoneNodes.length; i++) anemoneNodes[i].glow = 0.75 + 0.25 * Math.sin(t * 1.3 + i) + 1.2 * nearGlow(anemoneNodes[i], sp, 5);
     for (let i = 0; i < treeNodes.length; i++) treeNodes[i].glow = 0.85 + 0.15 * Math.sin(t * 0.5 + i * 2.3);
@@ -711,9 +807,12 @@
   const update = (dt, elapsed) => {
     sceneTime = elapsed;
     if (firstBeam > 0 && elapsed >= firstBeam) { firstBeam = 0; strike(BL.mempool?.state?.height || 0); }
-    const axes = controls.read();
-    axes.up = clamp(axes.up + guide.lift, -1, 1);
-    updateSwimmer(dt, axes);
+    if (lift) updateLift(dt);
+    else if (!leaving) {
+      const axes = controls.read();
+      axes.up = clamp(axes.up + guide.lift, -1, 1);
+      updateSwimmer(dt, axes);
+    }
     // The latest block's light falls again for whoever comes up to a sealed gate, so nobody waits ten minutes for the next.
     if (region === "sea" && beam.t < 0 && stone.open < 0.01 && !firstBeam && Math.hypot(swimmer.position.x - STONE.x, swimmer.position.z - STONE.z) < 24) strike(BL.mempool?.state?.height || 0);
     const G = guideWord; G.region = region; G.p = swimmer.position; G.eye = camera.position; G.look = camera.target; G.open = stone.open > 0.5;
@@ -721,6 +820,8 @@
     const beamK = updateBeam(dt);
     updateStone(dt);
     updateLife(dt);
+    liftBeacon.visible = region === "grotto";
+    if (liftBeacon.visible && !CALM_WATER.matches) liftBeacon.children[1].position.y = 1.02 + Math.sin(elapsed * 1.8) * 0.16;
     updateBubbles(dt);
     updateLights(beamK);
     indoors = damp(indoors, region === "below" && swimmer.position.x > DR.PASSAGE.front && swimmer.position.x < DR.LANDING.x - 6 ? 0.55 : region !== "sea" ? 1 : 0, 2.2, dt);
@@ -736,6 +837,7 @@
   // What of the grotto's answers a pointer, and from inside it alone.
   const IN_GROTTO = new Set(["voice", "printer", "era", "song", "great", "manual", "bench", "piranha"]);
   const tooltipFor = (hit) => {
+    if (hit.owner.kind === "deep-lift") return region === "grotto" ? "Bubble lift · tap to return to the Sphere bridge" : "";
     if (region === "below") return rooms.kinds.has(hit.owner.kind) ? rooms.tip(hit.owner) : "";
     if (region !== "sea") return rooms.hall.has(hit.owner.kind) ? rooms.tip(hit.owner) : IN_GROTTO.has(hit.owner.kind) ? instrument.tip(hit.owner) : "";
     switch (hit.owner.kind) {
@@ -754,12 +856,14 @@
     }
   };
   const onKey = (e) => {
-    if (BL.controls.matches(e, "escape")) { go("hub"); return; }
+    if (BL.controls.matches(e, "escape")) { if (!e.repeat) startLift(); return; }
+    if (lift || leaving) return;
     if (region === "grotto" && !e.repeat && instrument.key(e)) return;
     if (BL.controls.matches(e, "resetView") && !e.repeat) Object.assign(view, VIEW.start, { yaw: wrapAngle(swim.heading + Math.PI) });
   };
   const enter = (ctx) => {
     ({ renderer, world, go, signal } = ctx);
+    kelpInterval = renderer.kind === "canvas2d" ? 1 / 22 : 1 / 36;
     layer = ctx.overlay;
     camera = createCamera({ fov: 55, near: 0.2, far: 260 });
     root = createNode();
@@ -797,6 +901,13 @@
     for (const g of [GR.tube, GR.shell, GR.hung, GR.ground, GR.growth, GR.broken, GR.lava]) addChild(root, createNode({ geometry: g }));
     const shaft = createNode({ geometry: GR.light });
     addChild(root, shaft);
+    liftBeacon = createNode({ position: { x: GROTTO.x - 8, y: GROTTO.floor + 0.13, z: GROTTO.z + 1 }, visible: false });
+    const beaconBase = models.ring({ r: 0.91, thickness: 0.095, segments: 30, color: "#bb9865", emissive: 0.5 });
+    const float = createNode({ geometry: DM.bubble(), position: { x: 0, y: 1.02, z: 0 },
+      scale: { x: 0.62, y: 0.78, z: 0.62 }, glow: 1.3 });
+    addChild(liftBeacon, createNode({ geometry: beaconBase }), float);
+    addChild(root, liftBeacon);
+    pick(float, { kind: "deep-lift" }, 0.92);
     // The step under the shaft's light, where the instrument stands its music box.
     const chair = createNode({ position: { x: GROTTO.x, y: GROTTO.floor, z: GROTTO.z } });
     const step = createNode({ geometry: DM.seat().step });
@@ -810,7 +921,8 @@
     rooms = DR.create({ root, pick, hud, renderer, camera, bells: instrument.bells });
     const after = new Set(root.children);
     lowNodes = [...after].filter((n) => !before.has(n) && !rooms.seaside.has(n)).map((node) => ({ node, was: true }));
-    leaving = false; roomSaid = ""; resting = -1;
+    leaving = false; lift = null; roomSaid = ""; resting = -1;
+    liftAction(false);
     pick(sealNode, { kind: "stone" });
     concert = BL.deepAudio.create();
     region = "sea";
@@ -830,16 +942,22 @@
     bubbleNext = 0;
     world.pilot = null;
     Object.assign(view, VIEW.start, { yaw: wrapAngle(swim.heading + Math.PI) });
-    vel.x = vel.y = vel.z = 0;
+    vel.x = vel.z = 0; vel.y = diving && !CALM_WATER.matches ? -3.2 : 0;
+    plunge = diving && !CALM_WATER.matches ? 2.3 : 0;
+    if (diving && !CALM_WATER.matches) view.pitch = 0.50;
     looked = -9; leaned = false; beam.t = -1; stone.open = 0; stone.until = -1; inHole = false; lastSide = 1; throughToast = 0;
     // The latest block's light falls soon after arriving, so a first visit sees the stone open.
-    firstBeam = 1.5;
+    firstBeam = diving ? 4.8 : 1.5;
     unsubscribeBlocks = BL.mempool ? BL.mempool.subscribe((e) => { if (e.type === "block") { strike(e.height); rooms.block(e.height); } }) : null;
     Object.assign(hooks, {
       onHover: (hit, p) => { if (hit) hud.tooltip.show(tooltipFor(hit), p.x, p.y); else hud.tooltip.hide(); },
       onHoverMove: (hit, p) => hud.tooltip.show(tooltipFor(hit), p.x, p.y),
       onTap: (hit) => {
-        if (!hit) return;
+        if (!hit || leaving || lift) return;
+        if (hit.owner.kind === "deep-lift") {
+          if (region === "grotto") startLift();
+          return;
+        }
         if (region === "below") {
           if (hit.owner.kind === "idea") { const b = rooms.boardOf(hit.owner.index); b.go(0); hud.openBoard(b); }
           else if (hit.owner.kind === "menu") { const b = rooms.boardOf("menu"); b.go(0); hud.openBoard(b); }
@@ -861,8 +979,8 @@
       },
       onZoom: (factor) => { view.dist = clamp(view.dist / factor, VIEW.dist[0], VIEW.dist[1]); }
     });
-    hud.onAction((action) => { if (action === "leave") go("hub"); });
-    hud.toast("The Ooga Deep · beneath the Timechain Sphere");
+    hud.onAction((action) => { if (action === "leave" || action === "deep-lift") startLift(); });
+    hud.toast(diving ? "The Ooga Deep · descend toward the Rai Gate" : "The Ooga Deep · beneath the Timechain Sphere");
     Object.assign(deepScene, {
       root, camera, input,
       debug: { deep: { block: strike, swimmer, stone, beam, view, layout: LAYOUT, instrument, rooms, guide, stoneAt: STONE, life: { mantas, whales, seahorses, octopus }, get region() { return region; }, dive() { region = "grotto"; Object.assign(swimmer.position, { x: GROTTO.x, y: GROTTO.floor + 4, z: GROTTO.z + 5 }); } } }
@@ -889,8 +1007,8 @@
     if (cave) BL.equipment?.clear(cave);
     swimmer = cave = yawNode = leanNode = stoneNode = sealNode = rimNode = beamNode = null;
     seaNodes = lowNodes = null;
-    grove = shafts = webs = null;
-    region = "sea";
+    grove = shafts = webs = seaKelp = tallKelp = null;
+    region = "sea"; lift = liftBeacon = null;
     kelpNodes = treeNodes = anemoneNodes = jellies = mantas = whales = seahorses = octopus = schools = sporeBatches = null;
     hud = hooks = input = controls = null;
     deepScene.input = deepScene.debug = null;
@@ -905,7 +1023,11 @@
   };
   const deepScene = BL.deferred.scene("deep", {
     id: "deep", wip: true, renderOpts: RENDER_OPTS, root: null, camera: null, input: null, debug: null,
-    enter, update, overlay, onKey, leave, stay: () => { leaving = false; const p = swimmer.position; if (region === "below") p.x -= 3; else p.y -= 4; }, stats, liveGeometry,
+    enter, update, overlay, onKey, leave, stay: () => {
+      leaving = false; world.deepLift = false; liftAction(false);
+      const p = swimmer.position;
+      if (region === "below") p.x -= 3; else p.y -= 4;
+    }, stats, liveGeometry,
     controlsHelp: (touch) => {
       const H = BL.controlsHelp;
       return { title: "The Ooga Deep · Controls", rows: [
@@ -917,7 +1039,7 @@
         H.row(touch ? [] : ["1", "7"], `Ring a money, in the ${DM.NAME}`, "Swim into a pool, or tap it"),
         H.row(touch ? [] : ["8"], "Pull the Printer's lever", "Tap it"),
         H.row(touch ? [] : ["9"], "Play the 21 Million Song", "Tap the great ring"),
-        H.row(touch ? [] : BL.controls.shortcutKeys("escape"), "Back to the island")
+        H.row(touch ? [] : BL.controls.shortcutKeys("escape"), "Bubble lift back to the Sphere bridge")
       ] };
     },
     controlsHelpHold: () => controls && controls.reset(),

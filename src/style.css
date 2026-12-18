@@ -19762,6 +19762,21 @@ body:has(.fb-table[open]) .dsb-menu-shade, .fb-table[open]::backdrop { backgroun
 .deep-note-track { position: relative; height: 8px; margin: 6px 0; overflow: hidden; border-radius: 99px; background: #ffffff1f; }
 .deep-note-track i { position: absolute; inset: 0; background: #8fe3dd66; transform-origin: left; }
 .deep-note-track i + i { background: linear-gradient(90deg, #62c9cb, #ffdf9c); }
+/* The ride is a separate action, above the touch controls and below the guide, not another swim button. */
+.deep-ride {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px 15px;
+  border: 1px solid #ffdf9cb3;
+  border-radius: 10px;
+  color: #181a1b;
+  background: #ffdf9c;
+  font: 700 13px/1.25 system-ui, sans-serif;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.deep-ride:hover:not(:disabled) { background: #fff0c8; }
+.deep-ride:disabled { opacity: 0.72; cursor: default; }
 .deep-lift { display: none; }
 body[data-active-scene="deep"] .message-line { padding: 5px 9px; border-radius: 8px; background: #0c1f29d9; color: #ece9e2; }
 @media (pointer: coarse) {
