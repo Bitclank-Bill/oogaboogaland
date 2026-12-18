@@ -944,6 +944,27 @@
   };
   const amberRain=(columns,rows,rect,lite)=>BL.hubModels.codeRain(columns,rows,rows,1749,rect,
     "#191311",["#653318","#8e4619","#b95d1d","#e48430","#ffb656"],!lite);
+  // The chapel bridge's own code and cubes, in the deck's marble. The garden before the
+  // chapel is lit far more strongly, so its ink starts darker to read at the same strength.
+  const BRIDGE_INK=["#aaa59d","#8f8b85","#76726d","#5e5b58","#484644"],
+    GARDEN_INK=["#827e78","#69655f","#54514d","#423f3c","#32302e"];
+  const marbleBlock=lite=>{
+    const key=lite?"marble-block-lite":"marble-block";
+    if(cache.has(key))return cache.get(key);
+    const g=packetMesh(), top=BL.math.hexToRgb("#fffdf9"), side=BL.math.hexToRgb("#f0ebe3");
+    for(const f of g.faces){const up=f.emissive>.3;f.color=up?top:side;f.emissive=up?.72:.3;}
+    g.polishedStone=true;g.chrome=.42;
+    cache.set(key,g);return g;
+  };
+  const marbleChannel=(channel,lite)=>{
+    const rect=[-CODE_WIDTH*DIAGONAL/2,0,CODE_WIDTH*DIAGONAL,CODE_LENGTH];
+    // WebGL cuts the ground away and shows the marble bed below. Canvas paints it in the stone's colour.
+    const rain=ink=>codeRain(72,192,192,1749,rect,lite?BL.pokerMarble.WHITE:"#ffffff",ink,!lite);
+    const bridge=rain(BRIDGE_INK), garden=rain(GARDEN_INK);
+    if(!lite)bridge.surface.rain.cutout=garden.surface.rain.cutout=true;
+    return {surface:bridge.surface,garden:garden.surface,block:marbleBlock(lite),
+      paint(time,calm){bridge.scroll(time,calm);garden.scroll(time,calm);}};
+  };
   // Use the hall's straight cross-section and live atlas, including for a short end tile.
   const bridgeChannel = (lite,surface,length,width,threshold=0,forecourt=false,za=0) => {
     const sections=[-1,1].map(side=>({za,zb:length,side,ia:0,ib:0,oa:width,ob:width}));
@@ -955,7 +976,10 @@
       const ids=[[-x,end-.035],[-x,end],[x,end],[x,end-.035]].map(([a,z])=>M.pushVert(frame,a,y,z));
       M.face(frame,ids,BL.math.hexToRgb(BRASS),{emissive:.62});
     }
-    return {frame,pane,lining:{...lining[0].mesh,imageSurface:surface,filterRows:true},rotation:codeRotation()};
+    const skin={...lining[0].mesh,imageSurface:surface,filterRows:true};
+    // Every span and end wall samples the first span's texture.
+    if(surface.rain && !surface.owner)surface.owner=skin;
+    return {frame,pane,lining:skin,rotation:codeRotation()};
   };
   // Fold up at the casino and down at the island. Split at a loop boundary so the
   // texture never clamps to a single row, even on the short return at the landing.
@@ -1237,5 +1261,5 @@
     const dispose = () => { mechanism.dispose(); while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
     return { root, channel, clock, pedestal, compass, vaultDoor, mechanism, iceChain, halving, aquarium, observe, blockRibbon, update, dispose };
   };
-  BL.pokerHall = Object.freeze({ bindCrater, CODE_LENGTH, CODE_WALL, CODE_FOOT, CODE_EDGE, codeRotation, bridgeChannel, bridgeEnd, build, buildSteps, floatingQuote, hangMoon, lunarSurface });
+  BL.pokerHall = Object.freeze({ bindCrater, CODE_LENGTH, CODE_WALL, CODE_FOOT, CODE_EDGE, codeRotation, bridgeChannel, bridgeEnd, marbleChannel, build, buildSteps, floatingQuote, hangMoon, lunarSurface });
 })();
