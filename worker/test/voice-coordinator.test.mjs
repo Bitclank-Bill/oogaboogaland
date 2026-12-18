@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { createVoiceCoordinator } from "../src/voice-coordinator.js";
 import { voiceMedia } from "../src/voice-media.js";
 import { LINK_BURST } from "../src/protocol.js";
+import "./cloudflare-host.mjs";
+const { DatabaseSync } = await import("node:sqlite");
 
 const ask = (to, on = true) => ({ t: "link", to, on });
 const all = { t: "link-all" };
@@ -286,4 +288,37 @@ test("rule: a lost allocation remains fenced through late inspection and an unco
   await c.sweep();
   assert.deepEqual(closes, [["sub1", ["late"]]]);
   assert.ok(c.bind(k, { receiver: "replacement" }));
+});
+
+test("contract: a cold owner drains abandoned provider sessions before permitting another microphone", async () => {
+  const db = new DatabaseSync(":memory:");
+  const storage = { sql: { exec: (query, ...args) => db.prepare(query).all(...args) }, get: async () => undefined };
+  let clock = 0;
+  const p = { id: 1, session: "account-session", owner: 1, generation: 1, zone: "outside",
+    eligible: true, canPublish: true, expiresAt: 30000, state: "active" };
+  const bound = { receiver: "rx", publication: "tx", version: 1 };
+  const media = { inspectMs: 20000, async retire() { throw new Error("unavailable"); } };
+  const wake = () => createVoiceCoordinator({ storage, committed: () => p, media, now: () => clock });
+  const initial = await wake();
+  assert.ok(initial.bind(key(p), bound));
+  const rows = () => storage.sql.exec("select * from voice_cleanup").map(r => ({ ...r }));
+  assert.deepEqual(rows(), [{ receiver: "rx", publication: "tx" }]);
+  const cold = await wake();
+  assert.equal(cold.nextSweep(), 1000);
+  await cold.sweep();
+  assert.ok(!cold.bind(key(p), bound));
+  const calls = [];
+  media.retire = async (...args) => { calls.push(args); };
+  await cold.sweep();
+  assert.ok(!cold.bind(key(p), bound));
+  clock += 20000;
+  await cold.sweep();
+  assert.deepEqual(calls, [["rx", "tx"], ["rx", "tx"]]);
+  assert.deepEqual(rows(), []);
+  assert.ok(cold.bind(key(p), { receiver: "rx2", publication: "tx2", version: 2 }));
+  p.state = "held";
+  await cold.changed(p.id);
+  assert.deepEqual(rows(), []);
+  assert.equal(cold.nextSweep(), null);
+  db.close();
 });

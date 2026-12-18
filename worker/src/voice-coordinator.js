@@ -5,6 +5,7 @@ import { VOICE_TRACK, voicePeers } from "./protocol.js";
 import { STUDIO_ZONE, studioCanSpeak } from "./studio-policy.js";
 import { voiceConsent } from "./voice-consent.js";
 import { validSdp } from "./voice-media.js";
+import { cleanupPass } from "./sfu.js";
 
 const MAX_SESSIONS = 2048, MAX_TRACKS = 64;
 const positive = (n) => Number.isSafeInteger(n) && n > 0;
@@ -18,13 +19,40 @@ const matches = (key, p) => !!p && key.id === p.id && key.session === p.session 
 // throwing on failure. retire must reclaim unknown allocations after a lost provider response too.
 export async function createVoiceCoordinator({ storage, committed, canLink, canHear, studio, media, now = Date.now }) {
   const sessions = new Map(), resources = new Set();
+  // The optional dedicated SQLite store contains only opaque provider references. A cold owner cannot
+  // reconstruct authenticated voice grants from them. Drain orphan sessions before any fresh binding.
+  const sql = storage.sql;
+  const orphans = [];
+  let draining = false;
+  if (sql) {
+    sql.exec("create table if not exists voice_cleanup (receiver text primary key, publication text)");
+    const inspectUntil = now() + (media.inspectMs || 0);
+    for (const row of sql.exec("select receiver,publication from voice_cleanup"))
+      orphans.push({ receiver: row.receiver, publication: row.publication, inspectUntil });
+  }
+
+  async function recover() {
+    if (draining) return;
+    draining = true;
+    try {
+      await cleanupPass(orphans, async job => {
+        try {
+          await media.retire(job.receiver, job.publication);
+          if (now() < job.inspectUntil) return;
+          sql.exec("delete from voice_cleanup where receiver=?", job.receiver);
+          orphans.splice(orphans.indexOf(job), 1);
+        } catch { /* Never release a resource on an uncertain retirement. */ }
+      }, now);
+    } finally { draining = false; }
+  }
 
   function current(id) {
     if (!positive(id)) return null;
     let p;
     try { p = committed(id); } catch { return null; }
     return p && p.id === id && token(p.session) && positive(p.generation) && positive(p.owner) && token(p.zone)
-      && Number.isSafeInteger(p.expiresAt) && p.expiresAt > now() && p.eligible === true && !p.held && !p.stage ? p : null;
+      && Number.isSafeInteger(p.expiresAt) && p.expiresAt > now() && p.eligible === true && !p.held && !p.stage
+      && (p.state === undefined || p.state === "active") ? p : null;
   }
   const mayLink = (a, b) => canLink(a, b) === true;
   const consent = await voiceConsent(storage, current, mayLink, now);
@@ -37,6 +65,7 @@ export async function createVoiceCoordinator({ storage, committed, canLink, canH
   // The voice session follows the same authenticated session through owner and generation changes.
   // A second device must retire the first before binding, even if cleanup needs another attempt.
   function bind(key, { receiver, publication = null, version = 0, passive = false }) {
+    if (orphans.length || draining) return false;
     const p = current(key.id);
     if (!matches(key, p) || !token(receiver) || resources.has(receiver) || sessions.has(p.id) || sessions.size >= MAX_SESSIONS) return false;
     if (publication !== null && (!speaker(p) || !token(publication) || publication === receiver || resources.has(publication)
@@ -44,6 +73,7 @@ export async function createVoiceCoordinator({ storage, committed, canLink, canH
     const entry = { id: p.id, session: p.session, receiver, publication, version, passive,
       tracks: new Map(), listeners: new Set(), busy: false, recheck: false, retiring: false, revision: 0,
       pending: null, inspectUntil: 0 };
+    sql?.exec("insert into voice_cleanup values (?,?)", receiver, publication);
     sessions.set(p.id, entry);
     resources.add(receiver);
     if (publication) resources.add(publication);
@@ -103,6 +133,7 @@ export async function createVoiceCoordinator({ storage, committed, canLink, canH
       if (entry.retiring) {
         await media.retire(entry.receiver, entry.publication);
         if (now() < entry.inspectUntil) return;
+        sql?.exec("delete from voice_cleanup where receiver=?", entry.receiver);
         sessions.delete(entry.id);
         resources.delete(entry.receiver);
         if (entry.publication) resources.delete(entry.publication);
@@ -175,7 +206,8 @@ export async function createVoiceCoordinator({ storage, committed, canLink, canH
       else retire(entry);
     } catch { retire(entry); }
     finally { entry.busy = false; }
-    await changed(entry.id);
+    if (entry.retiring || !member(entry)) await changed(entry.id);
+    else await clean(entry);
     return matches(key, member(entry)) && !pending.slot.closing && allowed(entry, pending.slot.source);
   }
 
@@ -226,6 +258,7 @@ export async function createVoiceCoordinator({ storage, committed, canLink, canH
   }
 
   async function sweep() {
+    if (orphans.length) return recover();
     for (const entry of sessions.values()) {
       if (!member(entry)) retire(entry);
       await clean(entry);
@@ -234,6 +267,7 @@ export async function createVoiceCoordinator({ storage, committed, canLink, canH
 
   // The host can arm its alarm for the first deadline even when every client has disconnected.
   function nextSweep() {
+    if (orphans.length) return now() + 1000;
     let at = Infinity;
     for (const entry of sessions.values()) {
       const p = member(entry);
