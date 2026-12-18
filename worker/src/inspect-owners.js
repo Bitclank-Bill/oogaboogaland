@@ -14,8 +14,9 @@ const decisions = ["unknown", "stay", "prepare", "split", "divert", "merge"];
 // conceal the authoritative seats or reveal an arbitrary field from the peer.
 function balancing(data, known) {
   if (!data || data.enabled === false) return disabled;
-  const { limit, repairs, moves, overflows } = data;
-  if (data.enabled !== true || ![limit, repairs, moves, overflows].every(count) || limit < known.size || limit > 32 ||
+  const { limit, target = limit, repairs, moves, overflows } = data;
+  if (data.enabled !== true || ![limit, target, repairs, moves, overflows].every(count) ||
+      limit < known.size || limit > 64 || target < 2 || target > limit ||
       !Array.isArray(data.owners) || data.owners.length > known.size) return unavailable;
   const seen = new Set(), owners = [];
   for (const sample of data.owners) {
@@ -26,7 +27,7 @@ function balancing(data, known) {
     seen.add(owner);
     owners.push({ owner, at, peak, decision });
   }
-  return { status: "ready", limit, repairs, moves, overflows, owners };
+  return { status: "ready", limit, target, repairs, moves, overflows, owners };
 }
 
 const venues = new Set(["island", "emberden-casino", "emberden-aquarium", "timechain-sphere", "dsb-studio", "arcade"]);
@@ -72,10 +73,10 @@ async function movement(env) {
   if (!env.MOVEMENT_CONTROL) return disabled;
   const result = await env.MOVEMENT_CONTROL.command({ op: "counts" });
   if (result.ok !== true) return result.code === "disabled" ? disabled : unavailable;
-  if (!Array.isArray(result.owners) || !result.owners.length || result.owners.length > 32) return unavailable;
+  if (!Array.isArray(result.owners) || !result.owners.length || result.owners.length > 64) return unavailable;
   const seen = new Set(), owners = [];
   for (const { owner, active, held, returning, pending, seats } of result.owners) {
-    if (![owner, active, held, returning, pending, seats].every(count) || !owner || owner > 32 || seen.has(owner)) return unavailable;
+    if (![owner, active, held, returning, pending, seats].every(count) || !owner || owner > 64 || seats > 32 || seen.has(owner)) return unavailable;
     if (active + held + returning + pending !== seats) return { status: "inconsistent" };
     seen.add(owner);
     owners.push({ owner, active, held, returning, pending, seats });

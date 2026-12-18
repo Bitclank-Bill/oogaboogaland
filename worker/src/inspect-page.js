@@ -458,7 +458,15 @@ function renderOwners(data) {
   }
   var b = m.balancing, balance = [["status", b && b.status]];
   if (b && b.owners) {
-    balance.push(["owners", m.owners.length + " / " + b.limit], ["moves", b.moves], ["repairs", b.repairs], ["overflows", b.overflows]);
+    var target = b.target || b.limit, occupied = 0, empty = 0, retiring = 0;
+    m.owners.forEach(function (o) {
+      if (o.seats) occupied++;
+      if (o.owner <= target && !o.seats) empty++;
+      if (o.owner > target) retiring += o.seats;
+    });
+    balance.push(["occupied owners", occupied + " / " + b.limit], ["placement limit", target],
+      ["empty within limit", empty], ["seats draining above limit", retiring],
+      ["moves", b.moves], ["repairs", b.repairs], ["overflows", b.overflows]);
     m.owners.forEach(function (seat) {
       var sample = b.owners.find(function (o) { return o.owner === seat.owner; });
       var detail = "no sample";

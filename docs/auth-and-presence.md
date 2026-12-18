@@ -570,7 +570,10 @@ authoritative total. It uses the private movement service once and never polls t
 Rooms. A socket can remain at its home after its movement owner changes. Neither tally is
 a replacement for the roster's distinct account count.
 
-The same movement read can include density balancing. The private page shows owner count and limit,
+The same movement read can include density balancing. The private page shows occupied
+movement owners out of up to 64, the placement limit, empty owners within that
+limit and seats draining above it. Empty owners can still be cooling down.
+The page also lists
 moves, repairs, overflows, and each owner's decision, peak pressure ratio and sample age at read time.
 The ratio comes from the movement controller. A missing sample is distinct from an explicit unknown
 decision. Invalid samples suppress the balancing section's figures while valid seat counts stay visible.

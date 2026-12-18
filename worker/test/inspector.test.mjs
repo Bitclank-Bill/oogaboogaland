@@ -502,6 +502,15 @@ test("contract: balancing is aggregate only and invalid pressure samples cannot 
   assert.equal(good.balancing.repairs, 1);
   assert.doesNotMatch(JSON.stringify(good), /private|"id"/);
   assert.equal((await read([])).balancing.status, "ready");
+  const pool = Array.from({ length: 64 }, (_, i) => ({ ...owner, owner: i + 1 }));
+  const expanded = async target => (await inspectOwners({ ENVIRONMENT: "staging", MOVEMENT_CONTROL: { command: () => ({
+    ok: true, owners: pool, balancing: { enabled: true, limit: 64, target, moves: 1, repairs: 0, overflows: 0,
+      owners: [{ ...sample, owner: 64 }] }
+  }) } })).movement;
+  assert.equal((await expanded(48)).balancing.target, 48);
+  assert.equal((await expanded(65)).balancing.status, "unavailable");
+  pool.push({ ...owner, owner: 65 });
+  assert.equal((await expanded(48)).status, "unavailable");
   for (const rows of [[sample, sample], [{ ...sample, peak: Infinity }], [{ ...sample, owner: 2 }], [{ ...sample, decision: "secret" }]]) {
     const result = await read(rows);
     assert.equal(result.balancing.status, "unavailable");
