@@ -1,8 +1,8 @@
 // A held poker seat away from the Ember Den. A seat sitting out while its player walks (worker/src/games/poker.js `walk`)
 // is kept its ten minutes whether or not a page is at the table, so it goes with them out of the den: scene-poker.js
-// hands it over as it leaves (`hold`) and takes it back as it enters (`home`). Between, this card (#held-seat, the den's
-// own Seat held card) shows the time left in every other place. Sit back takes them to the den, where the scene sits
-// them in the chair (`home` answering true). Give up opens the table's own link (game-net.js) just long enough to stand
+// hands it over as it leaves (`hold`) and takes it back as it enters (`home`, which answers with the table, so the den
+// follows it and finds the seat). Between, this card (#held-seat, the den's own Seat held card) shows the time left in
+// every other place. Sit back takes them to the den, where the scene sits them in the chair (`home`'s `sitBack`). Give up opens the table's own link (game-net.js) just long enough to stand
 // them, as the den's Give up does. Run out, the card goes, as the server lets the seat go. The hold is kept in this
 // browser under the account's id (localStorage `oogaboogaland.held-seat.<id>`) until then, so a reload away from the
 // den brings the card back once the account is known (`restore`); it is never sent.
@@ -15,7 +15,8 @@
   const create = ({ go }) => {
     const card = document.getElementById("held-seat"), ring = card.querySelector(".poker-held-ring"), clock = ring.querySelector("b");
     const title = card.querySelector("strong"), back = card.querySelector('[data-held="back"]'), giveUp = card.querySelector('[data-held="give-up"]');
-    // `held`: { venue, until (ms, this page's clock), full (s, the longest time left seen in the hold) }, null for none.
+    // `held`: { table (the den's index), venue, until (ms, this page's clock), full (s, the longest time left seen in the
+    // hold), place }, null for none.
     // `account`: whose hold is shown and kept, the signed-in id it was held or restored under.
     let held = null, timer = 0, sitBack = false, link = null, linkTimer = 0, account = null;
     const keep = () => { try { if (held) localStorage.setItem(key(account), JSON.stringify(held)); else if (account !== null) localStorage.removeItem(key(account)); } catch { /* This visit still shows it. */ } };
@@ -50,11 +51,12 @@
       linkTimer = setTimeout(() => { closeLink(); BL.hud.toast("The table did not answer. Try again."); }, GIVE_UP_MS);
     });
     return {
-      /** The seat held at `venue` until `until` (ms, Date.now's clock), `full` s its longest time left, named `place`. */
-      hold({ venue, until, full, place }) {
+      /** The seat held at the den's table `table` (`venue` on the server) until `until` (ms, Date.now's clock), `full` s its
+       *  longest time left, named `place`. */
+      hold({ table, venue, until, full, place }) {
         closeLink(); clear();
         account = BL.net.state.me ? BL.net.state.me.id : null;
-        show({ venue, until, full: Math.max(1, full, (until - Date.now()) / 1000), place }, place);
+        show({ table, venue, until, full: Math.max(1, full, (until - Date.now()) / 1000), place }, place);
         if (held && account !== null) keep();
       },
       /** A hold kept from before a reload, shown again for the account signed in, outside the den (it shows its own). */
@@ -65,12 +67,16 @@
         try { h = JSON.parse(localStorage.getItem(key(me.id))); } catch { return; }
         account = me.id;
         const left = h && typeof h === "object" ? (h.until - Date.now()) / 1000 : 0;
-        if (!h || typeof h.venue !== "string" || !VENUE.test(h.venue) || !Number.isFinite(h.until) || !(left > 0 && left <= LONGEST_S) ||
+        if (!h || !Number.isInteger(h.table) || h.table < 0 || h.table > 63 || typeof h.venue !== "string" || !VENUE.test(h.venue) || !Number.isFinite(h.until) || !(left > 0 && left <= LONGEST_S) ||
           !Number.isFinite(h.full) || h.full < 1 || h.full > LONGEST_S || typeof h.place !== "string" || h.place.length > 80) { if (h !== null) keep(); return; }
-        show({ venue: h.venue, until: h.until, full: h.full, place: h.place }, h.place);
+        show({ table: h.table, venue: h.venue, until: h.until, full: h.full, place: h.place }, h.place);
       },
-      /** Back in the den, which shows its own card: this one goes. True when Sit back brought them, to sit them down. */
-      home() { const want = sitBack; sitBack = false; if (BL.net.state.me) account = BL.net.state.me.id; closeLink(); clear(); return want; }
+      /** Back in the den, which shows its own card: this one goes. The table held, to follow, and whether Sit back brought
+       *  them (`sitBack`), to sit them down; null with nothing held. */
+      home() {
+        const back = held ? { table: held.table, sitBack } : null;
+        sitBack = false; if (BL.net.state.me) account = BL.net.state.me.id; closeLink(); clear(); return back;
+      }
     };
   };
   BL.heldSeat = { create };

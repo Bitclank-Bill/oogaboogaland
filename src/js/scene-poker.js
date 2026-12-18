@@ -3929,7 +3929,8 @@
       // (a held seat let go, by Give up seat or its 10 minutes: its Ooga is already walking, wherever it is)
       if (previous >= 0 && seatTable < 0) { pendingStand = false; if (ghostSeat) ghostSeat = false; else if (session.away === previous) hud.toast("Your held seat was let go. Your chips are back with you."); else if (seated) { placeInAisle(); setView(false); } }
       if (seatTable < 0 && session.away >= 0) session.away = -1;
-      if (seatTable >= 0 && previous < 0) sitBackWanted = false;
+      // (Sit back's wish goes once the seat is found, or once the table's state shows it gone)
+      if (seatTable >= 0 && previous < 0 || seatTable < 0 && live.heard) sitBackWanted = false;
       // The visitor sat down first at a hosted table: its rules are theirs to set, once as they become its host.
       const host = !!live.host && seatTable >= 0 && !ghostSeat && !!live.setup;
       // (a table handed to them with its game under way is told, never a menu over the hand they are playing)
@@ -4672,7 +4673,8 @@
     dealerLag = new Float64Array(TABLE_N + blackjackPlaces.length);
     compactFloor = matchMedia("(max-width: 720px), (pointer: coarse)"); coarsePointer = matchMedia("(pointer: coarse)");
     for (let j = 0; j < 9; j++) for (let s = 0; s < 9; s++) { const a = Math.atan2(chairs[s].x - chairs[j].x, chairs[s].z - chairs[j].z) - chairs[j].yaw; LOOK_YAW[j * 9 + s] = Math.atan2(Math.sin(a), Math.cos(a)); }
-    sitBackWanted = BL.heldSeat.home();
+    // A seat held while away (held-seat.js): the table to follow, and Sit back's wish to sit down in it.
+    const heldBack = BL.heldSeat.home(); sitBackWanted = !!heldBack?.sitBack;
     game = ctx.game; world = ctx.world; go = ctx.go; renderer = ctx.renderer; crowdTimer = 0; leaving = false; timer = 0; HERO = "local-player"; connecting = false;
     // The secret way's tube comes up in Cold Storage only while its lock is open; otherwise the visitor walks in as ever.
     const tubeStart = ctx.place === "cold-storage" && game.coldStorageOpen();
@@ -4717,6 +4719,7 @@
     selected = session.selected === suiteIndex ? 0 : session.selected; pendingStand = session.pendingStand;
     seatTable = session.tables.findIndex(t => t.snapshot().seats.some(s => s?.id === HERO));
     if (seatTable >= 0) selected = seatTable;
+    else if (heldBack && heldBack.table < TABLE_N && heldBack.table !== suiteIndex) selected = heldBack.table;
     // A seat kept at a table wins over the tube, as the arrival below has it: only an Ooga coming up the tube skips both.
     const tubeArrival = tubeStart && seatTable < 0;
     if (!tubeArrival && (ctx.from === "bifrost" || !game.state.emberDen.visits)) game.recordDen("visit");
@@ -6340,7 +6343,7 @@
     document.getElementById("chips-hud").hidden = true; chipRest = -1; chipShown = "";
     session.selected = selected; session.pendingStand = pendingStand;
     // A held seat goes with its Ooga out of the den: its card shows wherever they go (held-seat.js).
-    if (holding() && session.live.releaseAt > 0) BL.heldSeat.hold({ venue: session.live.venue, until: Date.now() + (session.live.releaseAt - session.live.now()) * 1000,
+    if (holding() && session.live.releaseAt > 0) BL.heldSeat.hold({ table: seatTable, venue: session.live.venue, until: Date.now() + (session.live.releaseAt - session.live.now()) * 1000,
       full: heldFull, place: document.querySelector('[data-poker="held-title"]').textContent });
     sitBackWanted = false;
     if (session.live) session.live.dispose();

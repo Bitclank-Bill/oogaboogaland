@@ -162,8 +162,8 @@
         else if (name === "raise") act("raise", expectedVersion, value);
         else throw new Error("The server deals at these tables; there is nothing to " + name);
       },
-      // The server's name for the table followed (game-host.js's venue), "" before the first.
-      get venue() { return venueName; },
+      // The server's name for the table followed (game-host.js's venue), "" before the first; whether its state has come.
+      get venue() { return venueName; }, get heard() { return !!last; },
       get identity() { return link && link.id > 0 ? `u${link.id}` : resting() && account ? `u${account}` : ""; },
       get table() { return selected; }, get account() { return account; },
       // A wish to sit out (1) or come back (2) at the next deal, and when a seat sitting out is let go (s on the server's

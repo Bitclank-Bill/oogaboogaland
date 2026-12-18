@@ -343,6 +343,8 @@
   const ctx = { renderer, pulse, canvas: sceneCanvas, overlay: overlayCanvas, game, world, go, agentPlay, hubPolicy: KEEP_HUB ? "keep" : "release", from: null, place: null, signal: null };
   cabinetView = window.BL.arcadeView.create({ canvas: sceneCanvas, renderer, go });
   ctx.cabinet = cabinetView;
+  // A held poker seat's card in every place but the Ember Den, which hands it over and takes it back (held-seat.js).
+  window.BL.heldSeat = window.BL.heldSeat.create({ go });
   const sceneSections = [...document.querySelectorAll("[data-scene]")];
   // The banner's line under its title says where the visitor is (zone-map.js `line`) in every place that carries
   // `data-zone-line`; a game keeps its own words. A line's own markup (the Arcade's abbreviation on a phone) stands
@@ -1028,8 +1030,6 @@
   };
   chairButtons[0].addEventListener("click", inspectChair); chairButtons[1].addEventListener("click", dismissChair);
   ctx.takeChairInvite = () => { const invite = requestedChair; requestedChair = null; return invite; };
-  // A held poker seat's card in every place but the Ember Den, which hands it over and takes it back (held-seat.js).
-  window.BL.heldSeat = window.BL.heldSeat.create({ go });
   const unsubscribeChair = net.subscribeChairInvites(msg => {
     if ("sent" in msg) { BL.hud.toast(msg.sent ? "Chair invitation sent." : "The invitation could not be delivered."); return; }
     offeredChair = msg;
