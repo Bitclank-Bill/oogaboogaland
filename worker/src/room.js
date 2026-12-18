@@ -3538,8 +3538,8 @@ export class Room extends DurableObject {
     }
     return { status: this.players.size || commons ? "live" : "empty", players: this.players.size, maxPlayers: MAX_PLAYERS, sockets, seats,
       crossing, relay, draining, pressure: this.pressure?.read(Date.now()),
-      zones, hub, hidden, driving, host: host ? host.login : null, followers: this.followers, speaking, listening, pulled, maxPulled, pullCap: 64,
-      cleanup: this.cleanupJobs.length, cleanupCap: CLEANUP_JOBS_MAX, doors: this.doorQueue.length + (this.doorActive ? 1 : 0), tickHz: TICK_HZ,
+      zones, hub, hidden, driving, host: host ? host.login : null, followers: this.followers, speaking, listening, pulled, maxPulled, pullCap: this.wideReceiver?.() ? 1200 : 64,
+      cleanup: this.cleanupJobs.length, cleanupCap: this.cleanupCapacity?.() || CLEANUP_JOBS_MAX, doors: this.doorQueue.length + (this.doorActive ? 1 : 0), tickHz: TICK_HZ,
       cleanupAttempt: this.cleanupAttempt || null, cleanupBusy: this.cleanupTasks ? this.cleanupTasks.size : 0,
       alarmStarted: this.alarmStarted || 0, alarmFinished: this.alarmFinished || 0,
       alarmRegisteredAt: this.alarmRegisteredAt || 0,

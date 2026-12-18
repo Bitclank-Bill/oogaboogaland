@@ -548,6 +548,12 @@ test("rule: public venue drain reads are limited to enabled destinations", () =>
     assert.equal(sample.venueMotion.rows, 20);
     assert.equal(sample.venueMotion.player, undefined);
     assert.equal(room.inspectState(false).seats.occupied, 7);
+    assert.equal(room.inspectState(false).pullCap, 64);
+    room.wideReceiver = () => true;
+    room.cleanupCapacity = () => 1200;
+    const audio = room.inspectState(false);
+    assert.equal(audio.pullCap, 1200);
+    assert.equal(audio.cleanupCap, 1200);
     assert.equal(room.inspectState(false).draining, true);
     room.env.MOVEMENT_HOST = "partitioned";
     assert.equal(room.islandOperations().draining, false);
