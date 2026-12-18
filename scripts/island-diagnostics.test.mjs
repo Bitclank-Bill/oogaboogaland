@@ -55,4 +55,15 @@ test("rule: operator view strips slot identifiers and rejects stale, duplicate o
   rows.pop();
   point.slot = 32;
   await assert.rejects(syntheticView(env, run, 2));
+  const split = { ENVIRONMENT: env.ENVIRONMENT, CROWD_RUN: run, CROWD_ROOMS: { getByName(name) {
+    assert.match(name, /^island:\d+$/);
+    const owner = Number(name.slice(7));
+    return { fixtureView: () => ({ run, at, owner, partitioned: true,
+      rows: owner === 7 ? [{ ...point, movementOwner: 3 }] : [] }) };
+  } } };
+  await assert.rejects(syntheticView(split, "b".repeat(32), 33));
+  const placed = await syntheticView(split, run, 33);
+  assert.equal(placed.points[0].owner, 3);
+  assert.equal(placed.points[0].home, 7);
+  assert.equal(placed.connectedAndHeld, 1);
 });

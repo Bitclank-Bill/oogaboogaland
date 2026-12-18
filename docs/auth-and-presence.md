@@ -690,8 +690,10 @@ or missed-frame samples for threshold decisions and retain the failure reason.
 In the isolated #1494 host, `await syntheticView(env, run, players)` reads
 only the numbered fixture Rooms on demand. Use `plotSynthetic(ctx, frame,
 { x, z, radius })` on a private canvas. The circle marks the workload area,
-colour marks socket home, rings mark holds and larger dots mark crossings.
-Socket homes overlap and have no geographic borders. An assigned movement
-owner can differ. The plot omits other zones and fixtures without accepted
+rings mark holds and larger dots mark crossings. Colour marks socket home
+in the fixed profile. In the private partitioned profile supply `CROWD_RUN`
+matching the run ID. The collector scans all 32 numbered homes, reports the
+current movement owner and colours by that owner. Grey means no confirmed
+assignment. Homes and owners may differ and have no geographic borders. The plot omits other zones and fixtures without accepted
 poses. Clear the canvas on close or a missed read. Never store frames,
 include them in reports or bridge the fixture namespace to island routes.

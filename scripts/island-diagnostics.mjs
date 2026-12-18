@@ -64,24 +64,27 @@ export async function syntheticView(env, run, players) {
   if (env?.ENVIRONMENT !== "crowd-staging" || !env.CROWD_ROOMS?.getByName ||
       typeof run !== "string" || !/^[0-9a-f]{32}$/.test(run) || !count(players) || players < 1 || players > 1000)
     throw new Error("Private synthetic namespace required");
-  const start = Date.now(), owners = Math.ceil(players / 32), points = [];
+  const split = env.CROWD_RUN === run;
+  if (!split && env.CROWD_RUN !== undefined) throw new Error("Wrong synthetic run");
+  const start = Date.now(), owners = split ? 32 : Math.ceil(players / 32), points = [];
   let next = 1, timer, closed = false;
   const seen = new Set();
   async function lane() {
     while (!closed && next <= owners) {
       const owner = next++;
-      const room = env.CROWD_ROOMS.getByName("fixtures:" + run + ":" + owner);
+      const room = env.CROWD_ROOMS.getByName(split ? "island:" + owner : "fixtures:" + run + ":" + owner);
       const frame = await room.fixtureView(run);
-      if (closed || frame?.run !== run || frame.owner !== owner || !count(frame.at) ||
+      if (closed || frame?.run !== run || frame.owner !== owner || !!frame.partitioned !== split || !count(frame.at) ||
           frame.at < start || frame.at > Date.now() || !Array.isArray(frame.rows) || frame.rows.length > 32)
         throw new Error("Incomplete synthetic view");
       for (const row of frame.rows) {
-        if (!count(row?.slot) || row.slot >= players || (row.slot >> 5) + 1 !== owner || seen.has(row.slot) ||
+        if (!count(row?.slot) || row.slot >= players || !split && (row.slot >> 5) + 1 !== owner || seen.has(row.slot) ||
+            split && row.movementOwner !== null && (!count(row.movementOwner) || !row.movementOwner || row.movementOwner > 32) ||
             !count(row.poses) || ![row.body, row.outside, row.crossing, row.held].every(v => typeof v === "boolean") ||
             row.poses && ![row.x, row.z].every(Number.isFinite)) throw new Error("Invalid fixture");
         seen.add(row.slot);
-        if (row.poses && row.body && row.outside) points.push({ owner, x: row.x, z: row.z,
-          crossing: row.crossing, held: row.held });
+        if (row.poses && row.body && row.outside) points.push({ home: owner, owner: split ? row.movementOwner : owner,
+          x: row.x, z: row.z, crossing: row.crossing, held: row.held });
       }
     }
   }
@@ -110,7 +113,7 @@ export function plotSynthetic(ctx, frame, { x, z, radius }) {
     ctx.globalAlpha = 0.75;
     for (const p of frame.points) {
       const u = cx + (p.x - x) * scale, v = cy + (p.z - z) * scale;
-      ctx.fillStyle = ctx.strokeStyle = "hsl(" + (137 * p.owner % 360) + " 77% 48%)";
+      ctx.fillStyle = ctx.strokeStyle = p.owner === null ? "#888" : "hsl(" + (137 * p.owner % 360) + " 77% 48%)";
       ctx.beginPath();
       ctx.arc(u, v, p.crossing ? 6 : 3, 0, Math.PI * 2);
       if (p.held) ctx.stroke();
