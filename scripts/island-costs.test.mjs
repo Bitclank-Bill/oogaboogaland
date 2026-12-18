@@ -1,7 +1,7 @@
 // Published scenarios in #1490, plus the boundaries where allocating an allowance twice changes the decision.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { campaign, costSample, reportCost, denseCosts, empty, monthly, production, quote, reconcile, settle, sum, workloads } from "./island-costs.mjs";
+import { campaign, operationsFeed, poseStorage, costSample, reportCost, denseCosts, empty, monthly, production, quote, reconcile, settle, sum, workloads } from "./island-costs.mjs";
 
 test("contract: monthly totals reproduce the RPC, stream, hybrid and voice sensitivities", () => {
   const rows = monthly();
@@ -241,19 +241,55 @@ test("contract: price a cumulative reading and unbilled tail once across a billi
   assert.throws(() => costSample(input), /disjoint/);
 });
 
+test("contract: provider windows meter SQLite rows once, forward physical CPU and stop on a partial reading", async t => {
+  const run = "a".repeat(32), startMs = 60000;
+  let now = startMs + 2000, calls = 0;
+  t.mock.method(Date, "now", () => now);
+  const storage = { freeWrites: 4, freeReads: 2, writeMillion: 1, readMillion: .5 };
+  const send = operationsFeed({ observe() { calls++; return true; } }, {
+    reportIslandUsage(sample) {
+      assert.equal(sample.startMs, now - 2000);
+      assert.equal(sample.owners[0].private, undefined);
+      return { status: calls === 1 ? "ready" : "partial", accepted: 1, expected: 1 };
+    }
+  }, { runId: run, startMs, prior: empty(), storage });
+  const row = { owner: 2, requests: 5, errors: 0, cpuMs: 35, wallMs: 42,
+    rowsRead: 4, rowsWritten: 6, durationGBs: .25, private: "not forwarded" };
+  const { objectRequests, ...otherUnits } = empty();
+  const input = { run, start: startMs, end: now, owners: [row], tail: empty(),
+    counters: { ordinary: 5, rpc: 0, received: 0, otherUnits: { ...otherUnits, durationGBs: .5 } },
+    rows: { inputBatches: 4, frameWrites: 4, rowsRead: 4, rowsWritten: 6 } };
+  const report = await send(input);
+  assert.equal(report.sqlite.unassignedWrites, 2);
+  assert.equal(report.cpuMs, 35);
+  assert.equal(report.counters.otherUnits.cpuMs, 0);
+  assert.equal(report.reading.spentMicros, 3);
+  assert.throws(() => poseStorage({ ...storage, ...input.rows, rowsWritten: 3 }), /storage/);
+  now += 2000;
+  input.counters.ordinary += 5;
+  input.counters.otherUnits.durationGBs += .5;
+  input.rows.rowsRead += 4;
+  input.rows.rowsWritten += 6;
+  await assert.rejects(send({ ...input, start: now - 2000, end: now }), /CPU delivery/);
+  await assert.rejects(send(input), /unavailable/);
+  assert.equal(calls, 2);
+});
+
 test("rule: reconcile observed supervision and two-pass drain without hiding a reserve shortfall", () => {
   const group = staged(), run = group.runs[1];
   run.islandDrain = { runId: run.settlement.runId, firstMs: 180000, confirmedMs: 181100, homes: 32, passes: 2 };
+  run.islandDrain.venues = ["arcade", "timechain-sphere"];
   run.settlement.monitor.tailMicros = 50000;
   const r = settle(group).cases[1];
   assert.equal(r.islandDrain.confirmedMs, 181100);
+  assert.deepEqual(r.islandDrain.venues, run.islandDrain.venues);
   assert.equal(r.monitor.uncoveredMicros, 50000);
   for (const change of [{ samples: 1 }, { maxGapMs: 15000 }, { spentMicros: 400000 }, { at: 120001 }, { mode: "lost" }]) {
     const altered = structuredClone(group);
     Object.assign(altered.runs[1].settlement.monitor, change);
     assert.throws(() => settle(altered), /supervision/);
   }
-  for (const change of [{ runId: "0".repeat(32) }, { homes: 31 }, { passes: 1 }, { firstMs: 179999 }, { confirmedMs: 180500 }]) {
+  for (const change of [{ runId: "0".repeat(32) }, { homes: 31 }, { venues: ["arcade", "arcade"] }, { venues: ["private"] }, { passes: 1 }, { firstMs: 179999 }, { confirmedMs: 180500 }]) {
     const altered = structuredClone(group);
     Object.assign(altered.runs[1].islandDrain, change);
     assert.throws(() => settle(altered), /drain/);

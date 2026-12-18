@@ -218,6 +218,32 @@ Provide this shape in each staged run's `network` field. The numbers below are f
   Both layouts share the same rounded blocks. Verify CPU, connection duration, idle wakes,
   recovery and delivered quality independently before treating that difference as savings.
 
+## Feed provider and SQLite counters
+
+Create `operationsFeed(controller, inspector, {runId, startMs, prior, rates, storage})`
+only for an already authorized run. Keep the feed in trusted operations. It takes
+a controller observer and a restricted Inspector proxy, never a user-supplied URL.
+Each call supplies `run`, adjacent epoch millisecond `start` and `end`, one to five
+seconds of `owners` deltas matching the private Inspector CPU window, cumulative
+`counters`, cumulative `rows` and a fresh worst-case `tail` including storage.
+A partial or stale delivery disables further submissions. Stop the run and investigate.
+Neither operation renews the controller heartbeat.
+
+Supply the actual remaining included rows at run start as `storage.freeReads` and
+`storage.freeWrites`, and the contracted USD per million as `readMillion` and
+`writeMillion`. No default contract is assumed. Read `inputBatches` and
+`frameWrites` from physical home operations, summing acknowledged deltas since the
+run began. Detect wakes and resets before aggregation. The new format writes one
+pose row per accepted owner input group. Use actual account-attributable Durable
+Object SQLite `rowsRead` and `rowsWritten` for the entire run including movement
+objects. Other writes and lost responses can leave `unassignedWrites`. Keep
+storage out of input `otherUsd`. Use the returned `counters` for final reconciliation,
+where the adapter has already added the priced storage once. Physical home CPU is
+diagnostic only. Keep billable Workers CPU separate.
+
+The settlement preserves the enabled venue names from a full island drain. A
+selective drain with zero homes cannot be substituted.
+
 ## Compare dense routing with the single-relay illustration
 
 When the #1482, #1485 and #1486 draft tools are available, save the aggregate output of

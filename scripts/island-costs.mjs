@@ -307,6 +307,77 @@ export async function reportCost(controller, sample) {
   return reading;
 }
 
+// Durable Object SQLite rows are independent of Workers CPU and request
+// discounts. Only charge the provider's count. Lost acknowledgments can make
+// the observed motion counters lower than the corresponding provider usage.
+export function poseStorage({ inputBatches, frameWrites, rowsWritten, rowsRead, freeWrites, freeReads,
+  writeMillion, readMillion }) {
+  if (![inputBatches, frameWrites, rowsWritten, rowsRead, freeWrites, freeReads].every(counter) ||
+      frameWrites !== inputBatches || frameWrites > rowsWritten)
+    throw new Error("Invalid pose storage counters");
+  const cost = (n, free, rate) => nonnegative(Math.max(0, n - free) * nonnegative(rate, "row rate") / 1e6, "storage");
+  const writesUsd = cost(rowsWritten, freeWrites, writeMillion);
+  const readsUsd = cost(rowsRead, freeReads, readMillion);
+  return { inputBatches, frameWrites, rowsWritten, rowsRead, writesUsd, readsUsd,
+    unassignedWrites: rowsWritten - frameWrites, usd: writesUsd + readsUsd };
+}
+
+// One instance per already-authorized campaign. The provider supplies window
+// deltas by physical home and cumulative run totals. Never treat a missing
+// sample or a partial Inspector delivery as permission to renew the run.
+export function operationsFeed(controller, inspector, { runId, startMs, prior, rates = prices, storage }) {
+  let through = startMs, previous, stopped = false, busy = false;
+  return async function deliver({ run, start, end, owners, counters, rows, tail }) {
+    if (stopped || busy) throw new Error("Feed unavailable");
+    busy = true;
+    let timer;
+    try {
+      const now = Date.now();
+      if (run !== runId || !positive(start) || !positive(end) || start !== through ||
+          end - start < 1000 || end - start > 5000 || end > now || now - end >= 5000 ||
+          !Array.isArray(owners) || !owners.length || owners.length > 32)
+        throw new Error("Invalid provider window");
+      const seen = new Set(), samples = [];
+      let requests = 0, cpuMs = 0, durationGBs = 0, reads = 0, writes = 0;
+      for (const o of owners) {
+        if (!o || !positive(o.owner) || o.owner > 32 || seen.has(o.owner) || !positive(o.requests) ||
+            ![o.errors, o.rowsRead, o.rowsWritten].every(counter) || o.errors > o.requests ||
+            ![o.cpuMs, o.wallMs, o.durationGBs].every(n => Number.isFinite(n) && n >= 0) || o.cpuMs > o.wallMs)
+          throw new Error("Invalid physical home");
+        seen.add(o.owner);
+        const { owner, requests: n, errors, rowsRead, rowsWritten, cpuMs: cpu, wallMs, durationGBs: duration } = o;
+        samples.push({ owner, requests: n, errors, rowsRead, rowsWritten, cpuMs: cpu, wallMs, durationGBs: duration });
+        requests += n;
+        cpuMs += cpu;
+        durationGBs += duration;
+        reads += rowsRead;
+        writes += rowsWritten;
+      }
+      const { inputBatches, frameWrites, rowsRead, rowsWritten } = rows;
+      const sqlite = poseStorage({ ...storage, inputBatches, frameWrites, rowsRead, rowsWritten });
+      const totals = { ...metered(counters), ordinary: counters.ordinary, rpc: counters.rpc,
+        received: counters.received, inputBatches, frameWrites, rowsRead, rowsWritten };
+      const delta = key => totals[key] - (previous?.[key] ?? 0);
+      if (Object.keys(totals).some(k => delta(k) < 0) || delta("rowsRead") < reads || delta("rowsWritten") < writes ||
+          delta("ordinary") + delta("rpc") + delta("received") < requests || delta("durationGBs") + 1e-9 < durationGBs)
+        throw new Error("Incomplete cumulative provider totals");
+      const otherUnits = { ...counters.otherUnits, otherUsd: totals.otherUsd + sqlite.usd };
+      const sample = { runId, startMs, at: end, prior, rates, counters: { ordinary: totals.ordinary, rpc: totals.rpc, received: totals.received, otherUnits }, tail };
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Late provider delivery")), Math.min(4000, end + 5000 - now));
+      });
+      const [reading, delivered] = await Promise.race([Promise.all([reportCost(controller, sample),
+        inspector.reportIslandUsage({ startMs: start, endMs: end, owners: samples })]), timeout]);
+      if (delivered?.status !== "ready" || delivered.accepted !== samples.length || delivered.expected !== samples.length)
+        throw new Error("Incomplete CPU delivery");
+      through = end;
+      previous = totals;
+      return { reading, sqlite, homes: samples.length, cpuMs, requests, durationGBs, counters: sample.counters };
+    } catch (e) { stopped = true; throw e; }
+    finally { clearTimeout(timer); busy = false; }
+  };
+}
+
 function supervision(s, actual) {
   const { samples, at, maxGapMs, spentMicros, tailMicros, drainAt, mode } = s.monitor || {};
   const charged = Math.ceil(actual.usd * 1e6);
@@ -323,11 +394,14 @@ function supervision(s, actual) {
 
 function verifiedDrain(s, cleanup, receipt) {
   if (receipt == null) return null;
-  const { runId, firstMs, confirmedMs, homes, passes } = receipt;
+  const { runId, firstMs, confirmedMs, homes, passes, venues = [] } = receipt;
+  const allowed = ["emberden-aquarium", "emberden-casino", "timechain-sphere", "dsb-studio", "arcade"];
+  if (!Array.isArray(venues) || venues.length > allowed.length || new Set(venues).size !== venues.length ||
+      venues.some(name => !allowed.includes(name))) throw new Error("Invalid island drain venues");
   if (runId !== s.runId || homes !== 32 || passes !== 2 || !positive(firstMs) || !positive(confirmedMs)
       || firstMs < cleanup.confirmedMs || confirmedMs - firstMs < 1000 || confirmedMs - firstMs > 10000)
     throw new Error("Unconfirmed island drain");
-  return { runId, firstMs, confirmedMs, homes, passes };
+  return { runId, firstMs, confirmedMs, homes, passes, venues: [...venues] };
 }
 
 function cleanupWindow(s) {
