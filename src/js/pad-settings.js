@@ -385,7 +385,7 @@
       if (capture || setup) { if (setup) endSetup(); else endCapture(); return; }
       close();
     });
-    dialog.addEventListener("close", () => finish());
+    dialog.addEventListener("close", () => { if (!dialog.open) finish(); });
     const offDevice = G.subscribe((what) => {
       if (!dialog.open) return;
       if (what === "device" || what === "unknown") { draw(); render(); }
@@ -394,11 +394,13 @@
       if (dialog.open) { if (opts.setup) startSetup(); return; }
       if (!ready()) return;
       const help = document.getElementById("controls-help");
-      if (help && help.open) document.getElementById("controls-help-close").click();
-      if (document.querySelector("dialog:modal")) return;
-      owner = current();
-      if (owner && owner.controlsHelpHold) owner.controlsHelpHold(true);
-      hold(true);
+      // Controls keeps its scene hold and scroll position beneath the settings dialog.
+      if (document.querySelector("dialog:modal:not(#controls-help)")) return;
+      if (!help.open) {
+        owner = current();
+        owner?.controlsHelpHold?.(true);
+        hold(true);
+      }
       if (document.pointerLockElement) document.exitPointerLock();
       tab = owner && owner.padContext || "foot";
       shown = -1;
@@ -413,17 +415,22 @@
       if (opts.setup) startSetup();
     };
     const finish = () => {
+      if (!raf) return;
+      window.clearTimeout(toastTimer);
       window.cancelAnimationFrame(raf);
       raf = 0;
       capture = null;
       endSetup();
       G.listen(null);
       toastEl.hidden = true;
-      if (owner && owner.controlsHelpHold) owner.controlsHelpHold(false);
-      owner = null;
-      hold(false);
+      if (owner) {
+        owner.controlsHelpHold?.(false);
+        owner = null;
+        hold(false);
+      }
+      G.requireNeutral();
     };
-    const close = () => { if (dialog.open) dialog.close(); };
+    const close = () => { if (dialog.open) { dialog.close(); finish(); } };
     return { open, close, get isOpen() { return dialog.open; }, dispose() { close(); offDevice(); } };
   };
   BL.padSettings = { create, open: () => {}, close: () => {} };

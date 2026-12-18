@@ -16449,16 +16449,41 @@ body[data-ui="next"] #rail-menu[data-hint="pulse"]::after { border-radius: var(-
   .controls-help-button[data-hint="pulse"]::after,
   body[data-ui="next"] #rail-menu[data-hint="pulse"]::after { animation: none; opacity: 1; box-shadow: 0 0 0 3px rgba(216, 137, 43, 0.55); }
 }
-.controls-help { width: min(480px, calc(100vw - 24px)); padding: 16px; max-height: calc(100dvh - 32px - var(--safe-top) - var(--safe-bottom)); overflow-y: auto; overscroll-behavior: contain; }
-/* Its words and its keys sit on stone slabs, as the sound panel's rows do, never on the planks. */
-.controls-help-about { margin: 0 0 10px; padding: 9px 12px; }
-#controls-help-context { margin: 0 0 4px; color: var(--gold, #ffd84a); font-size: 12px; }
-#controls-help-note { margin: 0; font-size: 12px; line-height: 1.4; color: rgba(243, 239, 228, 0.78); }
-.controls-list { margin-top: 10px; padding: 3px 12px; background: var(--slab-dark); border: 2px solid var(--stone-dk); border-radius: 9px 7px 10px 8px; box-shadow: var(--tablet-shadow); }
-.controls-list:empty { display: none; }
-.controls-row { display: grid; grid-template-columns: 174px minmax(0, 1fr); align-items: center; gap: 12px; padding: 6px 0; border-top: 1px solid rgba(243, 239, 228, 0.07); font-size: 12px; line-height: 1.4; }
-.controls-row:first-child { border-top: 0; }
-.controls-keys { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* Both references keep their title and actions in reach as the bindings scroll. */
+.controls-help, .pad-settings {
+  --control-gold: var(--ui-gold, #ffd488);
+  --control-face: var(--ui-face, #ffffff0d);
+  --control-edge: var(--ui-face-edge, #ffffff26);
+  --control-muted: var(--ui-muted, #cec6b9);
+  width: min(580px, calc(100vw - 24px - var(--safe-left) - var(--safe-right)));
+  max-height: calc(100dvh - 24px - var(--safe-top) - var(--safe-bottom));
+  padding: 16px;
+  font: 14px/1.4 var(--ui-font, system-ui, sans-serif);
+  overscroll-behavior: contain;
+}
+.controls-help[open] { display: flex; flex-direction: column; gap: 10px; }
+:is(.controls-help, .pad-settings) .panel-head { align-items: center; }
+:is(.controls-help, .pad-settings) .panel-head h2 { margin: 0; font-size: 19px; letter-spacing: -.02em; }
+:is(.controls-help, .pad-settings) .modal-close { margin: 0; width: 36px; height: 36px; }
+#controls-help-context { flex: 1; font-size: 13px; overflow-wrap: anywhere; }
+.controls-modes { display: grid; grid-template-columns: 1.5fr .9fr 1.1fr; padding: 4px; gap: 3px; background: var(--tablet); border-radius: 10px; }
+.controls-modes button {
+  font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+  border: 0; border-radius: 7px; background: transparent; color: var(--paper); padding: 5px; min-height: 36px;
+}
+.controls-modes button:hover { background: var(--control-face); }
+.controls-modes button[aria-pressed="true"] { color: #20180a; background: var(--control-gold); }
+.controls-help :focus-visible { outline: 2px solid var(--control-gold); outline-offset: 1px; }
+#controls-help-note { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.controls-list {
+  overflow-y: auto; overscroll-behavior: contain; min-height: 78px; padding: 0 14px 6px;
+  background: var(--tablet); border-radius: 10px; box-shadow: var(--tablet-shadow);
+}
+.controls-list h3 { margin: 0; padding: 14px 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .1em; color: var(--control-gold); }
+.controls-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 45%); align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.controls-row:has([data-pressed="true"]) { color: var(--control-gold); }
+.controls-keys { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; }
+.controls-keys .controls-gesture { border: 0; background: transparent; text-align: right; color: var(--control-muted); }
 .controls-keys kbd, .controls-gesture { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; padding: 2px 5px; border: 1px solid #f3efe465; border-bottom-width: 3px; border-radius: 4px; background: var(--stone); color: #f3efe4; font: inherit; }
 .controls-keys kbd[data-pressed="true"] { background: #ffd84a; color: #171308; border-color: transparent; }
 .controls-key-cluster { display: grid; grid-template-columns: repeat(3, 24px); gap: 3px; }
@@ -16466,16 +16491,22 @@ body[data-ui="next"] #rail-menu[data-hint="pulse"]::after { border-radius: var(-
 .controls-key-cluster :is([data-key="a"], [data-key="arrowleft"]) { grid-area: 2 / 1; }
 .controls-key-cluster :is([data-key="s"], [data-key="arrowdown"]) { grid-area: 2 / 2; }
 .controls-key-cluster :is([data-key="d"], [data-key="arrowright"]) { grid-area: 2 / 3; }
-.controls-aliases { display: flex; flex-wrap: wrap; gap: 4px; }
-@media (max-width: 420px) {
-  .controls-help { padding: 12px; }
-  .controls-row { grid-template-columns: minmax(110px, 1fr) 1.1fr; gap: 8px; }
+.controls-aliases { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 4px; }
+@media (max-width: 480px), (max-height: 500px) {
+  .controls-help[open] { padding: 10px; gap: 6px; }
+  .controls-row { gap: 6px; font-size: 13px; }
+  .controls-list { padding-inline: 10px; }
+  .controls-modes button { font-size: 12px; padding-inline: 2px; }
+  .controls-help-buttons button { min-width: 0; padding-inline: 4px; }
+}
+@media (pointer: coarse) {
+  .controls-help button, .pad-settings button { min-height: 44px; }
 }
 .controls-help-pad { margin: 0 0 4px; padding: 6px 12px; border: 2px solid var(--wood-edge); border-radius: 6px; background: var(--accent); color: #1b1006; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
 .controls-help-pad:hover, .controls-help-pad:focus-visible { background: #e89a3c; outline: 2px solid #ffd84a; outline-offset: 2px; }
 .controls-glyph, .pad-glyph { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; padding: 0 6px; border: 1px solid #f3efe465; border-radius: 12px; background: var(--slab-dark); color: #f3efe4; font-weight: 700; font-size: 12px; white-space: nowrap; }
 .controls-glyph.round, .pad-glyph.round { width: 24px; padding: 0; }
-.controls-glyph.stick, .pad-glyph.stick { width: 24px; padding: 0; border-radius: 50%; border-style: double; border-width: 3px; font-size: 10px; }
+.pad-glyph.stick { width: 24px; padding: 0; border-radius: 50%; border-style: double; border-width: 3px; font-size: 10px; }
 .g-xa { color: #5fb94a; } .g-xb { color: #e5533d; } .g-xx { color: #3d8be5; } .g-xy { color: #e8c43a; }
 .g-pcross { color: #8fb3f0; } .g-pcircle { color: #f07a7a; } .g-psquare { color: #ee97d6; } .g-ptri { color: #4fd1a8; }
 /* A pad's focus ring, the same in every dialog and card the controller walks. */
@@ -18400,19 +18431,10 @@ dialog.poker-chips > p:empty { display:none; }
   }
 }
 
-.controls-help-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0 0 4px;
-}
-
-.controls-help-buttons .controls-help-pad {
-  margin: 0;
-}
-
+.controls-help-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.controls-help-buttons button { min-height: 38px; margin: 0; overflow-wrap: anywhere; }
+.controls-help-pad::after { content: "  ›"; }
 .controls-help-minimap {
-  min-width: 120px;
   padding: 6px 12px;
   border: 2px solid var(--wood-edge);
   border-radius: 6px;

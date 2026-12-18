@@ -29,7 +29,7 @@ npm run watch   # the same, rebuilding on every change under src/
 
 ## The island
 
-The controller button beside the environment speaker opens a controls reference for the current place and game. It follows the last keyboard, mouse, touch or controller input, and with a controller lists its buttons by their own names. Press keys in the panel to light their keycaps; W sits above A/S/D. Local play waits while it is open, and Escape or the close button returns to play. Multiplayer connections remain live.
+Open **Controls** for the current place or game. It starts with your last input. Choose **Keyboard & mouse**, **Touch** or **Controller** to browse another layout. Press keys to light them up without moving, or use Page Up and Page Down to scroll. **Corner minimap** shows or hides the radar while you look. **Controller settings** opens over the reference and returns you to the same spot. Escape or the close button returns to play. Multiplayer connections remain live.
 
 Oogas can swing, fire their AK-47s, reload and swap magazines in the HUB, with normal animations and ammunition use but no damage. DSB's seated venue interactions also allow harmless shots and tomato throws. Damage, regeneration, knockouts, dropped gear, gorilla rage and grabbing/throwing remain game-only. **X still switches between cursor look and click-and-drag look**, with the same first-person, shoulder and bird's-eye views. The camera modes called carry/combat below remain available independently of damage.
 

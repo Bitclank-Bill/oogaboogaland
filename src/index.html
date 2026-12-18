@@ -2404,14 +2404,20 @@
     <dialog class="modal controls-help" id="controls-help" tabindex="-1" aria-labelledby="controls-help-title" aria-describedby="controls-help-note">
       <div class="panel-head">
         <h2 id="controls-help-title">Controls</h2>
+        <span id="controls-help-context"></span>
         <button type="button" class="modal-close" id="controls-help-close" aria-label="Close controls">&times;</button>
       </div>
-      <div class="slab controls-help-about">
-        <p id="controls-help-context"></p>
-        <p id="controls-help-note">Try the keys here. Your character stays still while this panel is open.</p>
+      <div class="controls-modes" role="group" aria-label="Show controls for">
+        <button type="button" data-input="keyboard">Keyboard &amp; mouse</button>
+        <button type="button" data-input="touch">Touch</button>
+        <button type="button" data-input="controller">Controller</button>
       </div>
-      <div class="controls-help-buttons"><button type="button" class="controls-help-pad" id="controls-help-pad">Controller settings</button><button type="button" class="controls-help-minimap" id="minimap-toggle" aria-pressed="false" title="Shift+I shows or hides the corner minimap · I opens the map">Corner minimap: off</button></div>
-      <div class="controls-list" id="controls-help-list"></div>
+      <p id="controls-help-note"></p>
+      <div class="controls-list" id="controls-help-list" role="region" aria-label="Actions" tabindex="0"></div>
+      <div class="controls-help-buttons">
+        <button type="button" class="controls-help-minimap" id="minimap-toggle" aria-pressed="false" title="Shift+I shows or hides the corner minimap · I opens the map">Corner minimap: off</button>
+        <button type="button" class="controls-help-pad" id="controls-help-pad" aria-haspopup="dialog" aria-controls="pad-settings">Controller settings</button>
+      </div>
     </dialog>
     <dialog class="modal destination-map" id="destination-map" aria-labelledby="destination-map-title">
       <div class="panel-head"><h2 id="destination-map-title">Explore the island</h2><button type="button" class="modal-close" id="destination-map-close" aria-label="Close map">&times;</button></div>
