@@ -1075,6 +1075,7 @@
   let unsubscribeDonations = null;
   accountReady.then(() => {
     if (destroyed) return;
+    window.BL.heldSeat.restore();
     if (net.state.donations) donations.useOrigin();
     // A Worker's page whose look went unanswered knows nothing of its API: no made-up tips under the visitor's own name.
     else if (net.state.started && !net.state.backend && document.documentElement.dataset.workerPage === "1") donations.config.simulate = false;

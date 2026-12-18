@@ -1260,7 +1260,7 @@ also goes with them out of the Ember Den: through the mirror or any other way ou
 the same card stays at the top right in every place (the main island, Valhodl, the
 Sphere and the rest) until the time runs out. Sit back there brings them back to
 the Ember Den and sits them in the chair; Give up lets the seat go from where they
-are. A reload away from the den loses the card, though the seat stays held.
+are. The card comes back after a reload too, for the same signed-in account.
 
 Seated at a live table, a click on another chair (in 2D, or a tap on it in the
 seated 3D view) opens its menu with **Move to this seat**, or **Swap seats with**
