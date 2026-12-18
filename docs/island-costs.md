@@ -386,3 +386,16 @@ Warn at $18, admit no new job from $20, drain at $22 and stop at $25. Only settl
 ### Delayed usage reports
 
 The optional `prepaidMeter` path requires a previously reconciled ledger and independent review of enforced per-job ceilings across both private deployments. It measures only the identified counters available directly to the operator. The full residual allowance remains in the tail, including unreported categories, from the first window through shutdown. Settle at the **entire** reviewed maximum after both independent readbacks. An omitted or stale reader, regression, lost cleanup or ceiling breach leaves the reservation open. Do not reuse unmeasured headroom. A live read or a local estimate alone cannot establish the maximum or the remaining account balance.
+
+### Quote the full manifest before approval
+
+In the combined checkout pass `phaseCases().map(spec => ({ spec, limits: phaseLimits(spec) }))`
+and a complete setup allowance to `phaseQuote` in `scripts/phase-budget.mjs`.
+Each quote includes two minutes for setup, three minutes for cleanup and a
+single billing period. Check each prefix, including the cost before each
+start. A final forecast under $25 can still hit the hold or drain gates.
+All dollar fields are integer millionths. The worksheet assumes 30 ms
+per ingress call, local media hosts, two publishers and a 256 kbps wire
+allowance per subscription. Check service CPU, storage lifetime, indexed
+writes, retries, earlier spending and actual network limits independently.
+A quote has no authority to issue a grant or initialize a real ledger.

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { boundWindow, exposure, prepaidMeter, meter, openCampaign, reserveJob, zeroUsage } from "./phase-budget.mjs";
+import { boundWindow, exposure, phaseQuote, prepaidMeter, meter, openCampaign, reserveJob, zeroUsage } from "./phase-budget.mjs";
 
 const run = "a".repeat(32), second = "b".repeat(32);
 const window = (start, n, tail = 0) => ({ run, start, end: start + 1000,
@@ -99,4 +99,20 @@ test("contract: delayed provider reporting keeps the full reviewed ceiling and r
   assert.throws(() => observe(bad));
   assert.throws(() => observe(sample(start + 1000, 20)));
   assert.throws(() => reserveJob(file, media, maximum));
+});
+
+test("rule: a prepaid series checks earlier holds even if its final price fits the stop limit", () => {
+  const spec = { players: 16, receivers: 4, machines: 1, minutes: 15, id: "first" };
+  const limits = { seconds: 1020, homes: 2, batches: 24576, picks: 49024 };
+  const cases = [{ spec, limits }, { spec: { ...spec, id: "second" }, limits }];
+  const initial = phaseQuote(cases, zeroUsage());
+  const setup = { ...zeroUsage(), otherMicros: 20000000 - initial.rows[0].peak };
+  const proposed = phaseQuote(cases, setup);
+  assert.equal(proposed.rows[0].peak, 20000000);
+  assert.equal(proposed.rows[1].before, proposed.rows[0].peak);
+  assert.equal(proposed.rows[1].gate, "hold");
+  assert.equal(proposed.firstBlocked, "second");
+  assert.ok(proposed.total < 25000000);
+  assert.equal(proposed.total, exposure(proposed.cumulative));
+  assert.throws(() => phaseQuote([{ spec, limits: { ...limits, homes: 0 } }], setup));
 });

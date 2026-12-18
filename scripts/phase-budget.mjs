@@ -192,3 +192,72 @@ export function prepaidMeter(job, { run, media, start, maximum, owners }) {
     return { ...result, cumulative: actual, reserved: ceiling };
   };
 }
+
+// Per-case reserve worksheet. A candidate is only a quote. A separate
+// reviewer must verify every envelope against the deployed resource owners.
+// Include idle time during startup and final guard and provider readbacks.
+export function phaseReserve(spec, limits) {
+  const { players, receivers, machines, minutes } = spec;
+  const { seconds, homes, batches, picks } = limits;
+  if (![players, receivers, machines, minutes, seconds, homes, batches, picks].every(n => valid(n) && n) ||
+      seconds !== minutes * 60 + 120 || homes < Math.ceil(players / 32) ||
+      machines !== Math.ceil(players / 16) || receivers > 16 || receivers < 4)
+    fail("Incomplete case limits");
+  const span = seconds + 180, windows = Math.ceil(span / 2);
+  const sessions = receivers + 2, tracks = (receivers - 1) * 2;
+  const pulses = 10 * machines * span;
+  const polls = 4 * span;
+  const operator = pulses + 14 * windows + 1000;
+  const inputs = homes * batches, selections = homes * picks;
+  const membership = players * (Math.ceil(seconds / 3) + 1);
+  const sockets = players * (Math.ceil(seconds / 18) + 1);
+  // Seed 1482 assigns five of the 100 crossing players to the lab.
+  const moves = spec.layout === "cross" ? 5 * (Math.ceil(seconds / 12) + 1) : 0;
+  const frames = players * (seconds * 11 + 32);
+  const leases = machines * (Math.ceil(seconds / 5) + 2);
+  const calls = zeroUsage();
+  // Two movement dispatches per accepted input, and a directory lookup
+  // plus a dispatch per selection group. Include admission, inventory,
+  // repeated control and renewal, interaction and cleanup calls separately.
+  calls.rpc = 2 * inputs + selections + pulses + 2 * polls + (80 + homes) * windows +
+    8 * leases + 3 * membership + 2 * sockets + 30 * moves + 60 * players +
+    Math.ceil(frames / 10) + 10000;
+  calls.alarms = (12 + homes * 2) * span + 2000;
+  calls.http = 1000 + players + sessions;
+  calls.upgrades = players + 2 * receivers + 1024;
+  calls.received = 2 * frames + 32 * inputs + 16 * receivers * windows;
+  // Each input reads its motion frame and at most one indexed pose
+  // per member. A home selection checks one membership revision. Keep
+  // a larger allowance for the other RPCs and inventory scans.
+  calls.rowsRead = 100 * (calls.rpc - 2 * inputs - selections) +
+    33 * inputs + selections + 10000 * windows;
+  // Separate indexed membership/seat renewals, registry rotation,
+  // durable batch reservations and worst-case retries at teardown.
+  calls.rowsWritten = inputs + Math.ceil((inputs + selections) / 128) +
+    3 * membership + 2 * sockets + 24 * moves + 3 * sessions * windows +
+    12 * leases + 32 * windows + calls.alarms + 64 * players + 4000;
+  calls.byteMonths = 40000000;
+  calls.workerRequests = operator + polls;
+  calls.otherMicros = 1000;
+  const bounds = { ms: span * 1000, objects: 177 + machines, tracks, wireKbps: 256,
+    machines: 0, hourlyMicros: 0, cpuLimitMs: 30 };
+  const maximum = boundWindow({ ...bounds, calls });
+  return { bounds, maximum, frames, operator, polls, inputs, selections, membership, sockets, leases };
+}
+
+// Aggregate raw units before rounding. Never add 19 independently rounded
+// prices. A prepaid job burns its entire maximum even after clean teardown.
+export function phaseQuote(cases, setup) {
+  let cumulative = { ...check(setup) };
+  const rows = cases.map(({ spec, limits: caps }) => {
+    const budget = phaseReserve(spec, caps);
+    const before = exposure(cumulative);
+    cumulative = add(cumulative, budget.maximum);
+    const peak = exposure(cumulative);
+    const gate = peak >= limits.stop ? "stop" : before >= limits.hold ? "hold" :
+      peak >= limits.drain ? "drain" : peak >= limits.warn ? "warn" : "watch";
+    return { spec, limits: caps, budget, before, peak, gate };
+  });
+  return { rows, cumulative, total: exposure(cumulative),
+    firstBlocked: rows.find(row => !["watch", "warn"].includes(row.gate))?.spec.id ?? null };
+}
