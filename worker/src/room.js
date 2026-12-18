@@ -54,6 +54,7 @@ import { sweepRepositories } from "./character-repos.js";
 import { forgetRoomVoice, roomVoice } from "./room-voice.js";
 import { siteVoice } from "./site-voice.js";
 import { readLinkPages, writeLinkPages } from "./voice-link-pages.js";
+import { venueAudience, sendVenueAudience } from "./room-venue-voice.js";
 
 // The voice cleanup queue's bound (`shedCleanup`).
 const CLEANUP_JOBS_MAX = 64;
@@ -2545,13 +2546,22 @@ export class Room extends DurableObject {
     // waits. Pulls, answers and revocation always consult live state synchronously.
     if (!this.players.size) {
       if (this.voiceTimer) clearTimeout(this.voiceTimer);
+      this.commonVoices = null;
       this.voiceTimer = null;
     } else if (!this.voiceTimer) {
       this.voiceTimer = setTimeout(() => {
         this.voiceTimer = null;
-        if (this.players.size && this.sfu) this.sendVoicePlan(this.voicePlan());
+        if (this.players.size && this.sfu) this.flushVoice();
       }, 100);
     }
+  }
+
+  flushVoice() {
+    const shared = venueAudience(this);
+    if (shared) return sendVenueAudience(this, shared);
+    this.commonVoices = null;
+    for (const p of this.players.values()) p.commonVoice = null;
+    this.sendVoicePlan(this.voicePlan());
   }
 
   sendVoicePlan(desired) {
@@ -2596,8 +2606,17 @@ export class Room extends DurableObject {
   }
 
   // Ooga Chat speakers join the plan for island players with an open outdoor grant (room-audience.js).
-  voicePlan(listener) {
-    let participants = [...this.players.values()];
+  voicePlan(listener, candidates) {
+    // Pull and answer checks need only this batch's sources. Keep all
+    // socket, place and speaker checks even when the shared list is fresh.
+    let participants;
+    if (candidates && listener) {
+      participants = [];
+      for (const id of candidates) {
+        const source = this.players.get(id);
+        if (source) participants.push(source);
+      }
+    } else participants = [...this.players.values()];
     if (this.socketHome) {
       const now = Date.now(), name = this.ctx.id.name;
       const seated = p => !p.held && !p.travel && p.seat?.until > now && p.seat.source === name;
@@ -2605,7 +2624,7 @@ export class Room extends DurableObject {
       participants = participants.filter(seated);
     }
     const plan = audienceRoom.addSources(this, voicePeers(participants, this.studio, this.links, listener), listener);
-    return this.siteBridge()?.plan(plan, listener) || plan;
+    return this.siteBridge()?.plan(plan, listener, candidates) || plan;
   }
 
   // Presence is not a microphone: an account may stand on the island while speaking from Ooga Chat. Only a live
@@ -2827,6 +2846,7 @@ export class Room extends DurableObject {
         // A receive session the page opened by itself to overhear the public conversation (voice.js `overhear`), until a
         // session of the visitor's own replaces it or a microphone is published over it.
         p.voice.passive = kind === "sub" ? body.passive === true && !p.voice.pub : false;
+        if (kind === "sub") p.voice.delta = body.delta === true;
         // A restarted client cleared its local list, even if the room's list
         // and audience count have not changed since its previous receiver.
         if (kind === "sub") p.sent = null;
@@ -2874,9 +2894,10 @@ export class Room extends DurableObject {
         const tracks = [], requested = new Map();
         const ids = new Set(body.ids.slice(0, 64));
         const bridge = this.siteBridge();
-        const remote = bridge && await bridge.resolve(p, new Set([...ids].filter(id => allowed.has(id) && this.voiceSource(id)?.remote)));
-        if (bridge && (!current() || !p.voice.sub)) return json({ error: "voice membership changed" }, 409);
-        const audible = bridge ? new Set(this.voicePlan(p).get(p.id) || []) : allowed;
+        const pending = bridge && new Set([...ids].filter(id => allowed.has(id) && this.voiceSource(id)?.remote));
+        const remote = pending?.size ? await bridge.resolve(p, pending) : null;
+        if (remote && (!current() || !p.voice.sub)) return json({ error: "voice membership changed" }, 409);
+        const audible = remote ? new Set(this.voicePlan(p, ids).get(p.id) || []) : allowed;
         for (const id of ids) {
           const src = remote?.get(id) || this.voiceSource(id);
           // An Ooga Chat speaker the plan allows is pulled by the Audience's reference, never by anything the page sent.
@@ -3226,13 +3247,19 @@ export class Room extends DurableObject {
     }
     // Skip the full permission graph during join bursts until there is a
     // subscription to revoke. Never postpone closing an existing track.
-    let desired;
+    let desired, shared;
     for (const p of this.players.values()) {
       const active = Object.keys(p.voice.mids || {});
       if (!active.length) continue;
-      desired ||= this.voicePlan();
-      const allowed = new Set(desired.get(p.id));
-      const mids = active.filter(mid => !allowed.has(p.voice.mids[mid]));
+      if (!desired && !shared) {
+        shared = this.capacity > 32 && venueAudience(this);
+        if (!shared) desired = this.voicePlan();
+      }
+      const allowed = new Set(shared ? shared.extra(p) : desired.get(p.id));
+      const mids = active.filter(mid => {
+        const id = p.voice.mids[mid];
+        return !allowed.has(id) && !(shared && p.voice.sub && id !== p.id && shared.speakers.has(id));
+      });
       if (mids.length) {
         this.background(this.queueClose(p.voice.sub, mids));
         // The page cannot see this close: a speaker back in its list with the same publication must still read as new, or it is never pulled again.

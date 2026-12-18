@@ -135,11 +135,11 @@ export function siteVoice(room) {
   function candidates(p) {
     return outside(p) ? routes().keys() : ready && room.links.get(p.id);
   }
-  function plan(desired, listener) {
+  function plan(desired, listener, requested) {
     const sources = routes();
     for (const p of listener ? [listener] : room.players.values()) {
       if (!p.voice.sub || !local(p)) continue;
-      const ids = candidates(p);
+      const ids = requested || candidates(p);
       if (!ids) continue;
       const peers = desired.get(p.id), seen = new Set(peers);
       for (const id of ids) {

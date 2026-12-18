@@ -44,6 +44,15 @@ Venues configured above 32 seats combine peer announcements over 100 millisecond
 The timer builds the latest list for each listener. Pulls and answers still check current
 permission, and an existing track that loses permission goes to cleanup immediately.
 
+When active participants occupy one ordinary indoor zone, the Room builds one publication
+map. A receiver can request `delta: true` at session creation. It gets a `voice-shared` reset,
+then changed publication generations and withdrawals on its ordered socket. Its own publication
+is filtered before playback. Private grants and reopened tracks are recalculated per listener.
+Older clients receive ordinary peer lists. The next update sends a fresh base after a failed
+send, wake, replacement or crossing. Blends, calls, private suites, poker, expired leases and
+mixed zones retain individual authorization. An initial all-speaker snapshot still sends
+quadratic bytes and the SFU still has to deliver every eligible stream.
+
 ## Private outside pilot
 
 Run `node --test worker/test/voice-service.test.mjs worker/test/voice-coordinator.test.mjs` locally after `npm run build:worker-data`. The tests intercept every provider call, exercise the real Worker entrypoints and use in-memory SQLite. They need no deployment or credentials.

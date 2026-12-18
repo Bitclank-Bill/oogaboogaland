@@ -9,6 +9,7 @@ import { sha256Hex } from "../src/crypto.js";
 import { getPlayer } from "../src/db.js";
 import * as studioPolicy from "../src/studio-policy.js";
 import { siteVoice } from "../src/site-voice.js";
+import { venueAudience, sendVenueAudience } from "../src/room-venue-voice.js";
 import { readLinkPages, writeLinkPages } from "../src/voice-link-pages.js";
 import { forgetRoomVoice } from "../src/room-voice.js";
 
@@ -73,7 +74,7 @@ const harness = async () => {
     .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "")
     .replace("export class Room", "class Room") + "\nglobalThis.Room = Room;";
   const context = {
-    ...protocol, ...studioPolicy, sha256Hex, getPlayer, siteVoice, forgetRoomVoice, readLinkPages, writeLinkPages, sfuClient: () => null,
+    ...protocol, ...studioPolicy, sha256Hex, getPlayer, siteVoice, venueAudience, sendVenueAudience, forgetRoomVoice, readLinkPages, writeLinkPages, sfuClient: () => null,
     CAST_ROWS: [{ handle: "a", github_login: "a" }, { handle: "b", github_login: "b" }, { handle: "c", github_login: "c" }],
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } },
     WebSocketPair, Response, WebSocketRequestResponsePair: class {}, URL, crypto, Date: Clock, Map, Set, setTimeout, clearTimeout, console, ArrayBuffer, DataView,
@@ -104,6 +105,59 @@ const harness = async () => {
 const seen = (ws) => ws.sent.filter((m) => m.t === "links");
 const last = (ws) => { const m = seen(ws).at(-1); return { wants: m.wants, linked: m.linked }; };
 const hears = (ws) => ws.sent.filter((m) => m.t === "voice").at(-1).peers;
+
+test("contract: one public base, private generations, ordered changes, old clients and a fresh base after interruption", async () => {
+  const h = await harness(), room = h.room;
+  const a = await h.join(1, "a", "arcade"), b = await h.join(2, "b", "arcade"), c = await h.join(3, "c", "arcade");
+  const p = room.players.get(1), q = room.players.get(2);
+  p.voice.delta = q.voice.delta = true;
+  room.env = { ENVIRONMENT: "staging" };
+  room.capacity = 1000;
+  const client = readFileSync(new URL("../../src/js/net.js", import.meta.url), "utf8");
+  const expand = runInNewContext(client.slice(client.indexOf("let commonVoice ="), client.indexOf("\n  };", client.indexOf("const expandVoices =")) + 5) + "\nexpandVoices", { state: { selfId: 1 } });
+  const receive = () => JSON.parse(JSON.stringify(expand(a.sent.at(-1))));
+  room.flushVoice();
+  assert.equal(a.sent.at(-1).reset, true);
+  assert.deepEqual(receive().peers, [2, 3]);
+  assert.deepEqual(hears(c), [1, 2]);
+  const count = a.sent.length;
+  room.flushVoice();
+  assert.equal(a.sent.length, count);
+  q.voice.gen++;
+  p.voice.reopened = { 2: 5 };
+  room.flushVoice();
+  assert.deepEqual(a.sent.at(-1).put, [2, 2]);
+  assert.deepEqual(receive().gens, [7, 1]);
+  assert.deepEqual(b.sent.at(-1).more, []);
+  assert.deepEqual(c.sent.at(-1).gens, [1, 2]);
+  const retired = [];
+  room.queueClose = async (sub, mids) => retired.push(...mids);
+  p.voice.mids = { gone: 2, keep: 3 };
+  q.voice.track = null;
+  room.enforceStudio();
+  assert.deepEqual(retired, ["gone"]);
+  room.flushVoice();
+  assert.deepEqual(a.sent.at(-1).drop, [2]);
+  assert.deepEqual(receive().peers, [3]);
+  assert.equal(b.sent.at(-1).ears, undefined);
+  assert.equal(a.sent.at(-1).ears, 1);
+  p.voice.sub = "replacement";
+  room.flushVoice();
+  assert.equal(a.sent.at(-1).reset, true);
+  q.zone = "dsb-outside";
+  q.voice.track = "mic";
+  room.flushVoice();
+  assert.deepEqual(hears(a), [3]);
+  assert.deepEqual(hears(b), []);
+  room.links = links([1, 2], [2, 1]);
+  room.flushVoice();
+  assert.deepEqual(hears(a), [2, 3]);
+  assert.deepEqual(hears(c), [1]);
+  q.zone = "arcade";
+  room.flushVoice();
+  assert.equal(a.sent.at(-1).reset, true);
+  assert.deepEqual(receive().peers, [2, 3]);
+});
 
 test("packed venues batch announcements but revoke active subscriptions before the next list", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -316,6 +370,11 @@ test("contract: a 1,000-player hall can evaluate one receiver and restore all pr
   assert.equal(heard.size, 1);
   assert.equal(heard.get(1000).length, 999);
   assert.equal(heard.get(1000).includes(1000), false);
+  const listener = room.players.get(1000);
+  const before = room.players.values;
+  room.players.values = () => { throw Error("walked the venue during a batch authorization"); };
+  assert.deepEqual([...room.voicePlan(listener, new Set([3, 1, 1000])).get(1000)], [1, 3]);
+  room.players.values = before;
   assert.ok(room.linkLimit() >= room.links.size);
   await room.writeLinks();
   assert.equal(writes.at(-1), 17);

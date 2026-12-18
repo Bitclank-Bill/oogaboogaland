@@ -1086,7 +1086,7 @@
     if (subPc) subPc.close();
     subPc = null;
     const config = await iceFor(token); current(token);
-    await api("session", overheard ? { kind: "sub", passive: true } : { kind: "sub" }, token);
+    await api("session", overheard ? { kind: "sub", passive: true } : { kind: "sub", delta: true }, token);
     current(token);
     const was = bare, pc = new RTCPeerConnection(shaped(config));
     subPc = pc; stats.receiveState = "idle";
