@@ -698,7 +698,7 @@
 
   // The microphone's session and connection, announced only once connected; one more try on a fresh session
   // when the first connection does not come up.
-  const publish = async (token, generation) => {
+  const publish = async (token, generation, takeover) => {
     await cleanup;
     const valid = () => { current(token); if (!microphoneWanted || generation !== micGeneration) throw new Error("microphone cancelled"); };
     for (let attempt = 0; ; attempt++) {
@@ -706,7 +706,7 @@
       const config = await iceFor(token); valid();
       let pc = null;
       try {
-        await api("session", { kind: "pub" }, token); valid();
+        await api("session", { kind: "pub", ...(takeover ? { takeover: true } : {}) }, token); valid();
         const was = bare;
         pc = new RTCPeerConnection(shaped(config));
         pubPc = pc;
@@ -1013,6 +1013,9 @@
   // `recovering` (the recovery's own tries): a connection that will not come up keeps the microphone and the mute for
   // the next try, where a join of the visitor's own gives the microphone up.
   const enable = async (preserveMute = false, recovering = false) => {
+    // Capture the visitor's switch decision before permission or ICE waits.
+    // A stage change arriving during recovery cannot turn into a takeover.
+    const takeover = !recovering && BL.net.state.voiceElsewhere === true;
     const missing = supportError(support());
     if (missing) { stats.error = missing; emit(); return; }
     activate();
@@ -1041,7 +1044,7 @@
       if (token !== lifecycle || generation !== micGeneration || !microphoneWanted) return;
       if (ice.blocked) { stats.error = ICE_BLOCKED; if (recovering) teardown(); else dropMic(); return; }
       openingPublisher = true;
-      await publish(token, generation);
+      await publish(token, generation, takeover);
       openingPublisher = false;
       if (token !== lifecycle || generation !== micGeneration || !microphoneWanted) return;
       stats.publishing = true;

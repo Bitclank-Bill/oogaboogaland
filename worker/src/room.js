@@ -56,6 +56,7 @@ import { siteVoice } from "./site-voice.js";
 import { readLinkPages, writeLinkPages } from "./voice-link-pages.js";
 import { venueAudience, sendVenueAudience } from "./room-venue-voice.js";
 import * as transferVoice from "./voice-transfer.js";
+import * as voiceStage from "./voice-stage.js";
 
 // The voice cleanup queue's bound (`shedCleanup`).
 const CLEANUP_JOBS_MAX = 64;
@@ -2680,8 +2681,23 @@ export class Room extends DurableObject {
   }
 
   /** In a hosted chat: this page said so (`call`), or the account holds a chat's stage from another device. */
-  inCall(p) { return !!p.call || this.onChatStage(p.id); }
-  onChatStage(id) { return !!this.chatVoices && this.chatVoices.has(id); }
+  inCall(p) { return !!p.call || !p.stageUnknown && this.onChatStage(p.id); }
+  onChatStage(id) {
+    const p = this.players.get(id);
+    if (p?.stageRead) return p.stageActive || p.stageUnknown;
+    return !!this.chatVoices?.has(id);
+  }
+  refreshVoiceStage(p, seat) {
+    if (this.env.SITE_VOICE === "1" && callOn(this.env)) return voiceStage.refreshStage(this, p, seat);
+    return true;
+  }
+  stageFor(...args) { return voiceStage.stageFor(this, ...args); }
+  async stageChanged(id) {
+    if (!this.socketHome || !voiceStage.splitStage(this)) return false;
+    if (this.voiceTransfers?.has(id)) await transferVoice.cancelTransfer(this, id);
+    const p = this.players.get(id);
+    return !!p && voiceStage.refreshStage(this, p, p.seat, true);
+  }
   keepChatVoices() { this.later(this.ctx.storage.put("chatVoices", [...this.chatVoices])); }
   later(task) { if (this.ctx.waitUntil) this.ctx.waitUntil(task); else task.catch(() => {}); }
 
@@ -2694,10 +2710,12 @@ export class Room extends DurableObject {
     if (!Number.isSafeInteger(id) || typeof chat !== "string" || !callOn(this.env)) return { ok: false };
     // Off that chat's stage: a seat kept while it walked the chat's copy goes.
     if (!on) copyRoom.stageLeft(this, id, chat);
+    const relay = this.ctx?.id?.name === "island" && this.env.SITE_VOICE === "1" && voiceStage.splitStage(this);
     if (on) this.chatVoices.set(id, chat);
     else if (this.chatVoices.get(id) === chat) this.chatVoices.delete(id);
-    else return { ok: true };
+    else return relay ? voiceStage.relayStage(this, id) : { ok: true };
     this.keepChatVoices();
+    if (relay) return voiceStage.relayStage(this, id);
     const p = this.players.get(id);
     if (!p) return { ok: true };
     if (on && inVoice(p)) {
@@ -2851,6 +2869,11 @@ export class Room extends DurableObject {
       if (op === "session") {
         const kind = body.kind === "pub" ? "pub" : "sub";
         if (kind === "pub" && !mayPublish()) return json({ error: "Studio speaking is not permitted" }, 403);
+        if (this.socketHome && this.env.SITE_VOICE === "1" && callOn(this.env) && (kind === "pub" || body.passive !== true)) {
+          const take = body.takeover === true && kind === "pub" && p.stageActive;
+          const valid = await voiceStage.refreshStage(this, p, p.seat, take, take);
+          if (!valid || !current() || p.stageActive) return json({ error: "voice stage changed" }, 409);
+        }
         await this.clearVoiceKind(p, kind);
         generation = voice.version || 0;
         const { sessionId } = await this.sfu.newSession();

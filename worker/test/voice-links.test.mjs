@@ -10,6 +10,7 @@ import { getPlayer } from "../src/db.js";
 import * as studioPolicy from "../src/studio-policy.js";
 import { siteVoice } from "../src/site-voice.js";
 import { venueAudience, sendVenueAudience } from "../src/room-venue-voice.js";
+import * as voiceStage from "../src/voice-stage.js";
 import { readLinkPages, writeLinkPages } from "../src/voice-link-pages.js";
 import { forgetRoomVoice } from "../src/room-voice.js";
 
@@ -74,7 +75,7 @@ const harness = async () => {
     .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "")
     .replace("export class Room", "class Room") + "\nglobalThis.Room = Room;";
   const context = {
-    ...protocol, ...studioPolicy, sha256Hex, getPlayer, siteVoice, venueAudience, sendVenueAudience, forgetRoomVoice, readLinkPages, writeLinkPages, sfuClient: () => null,
+    ...protocol, ...studioPolicy, sha256Hex, getPlayer, siteVoice, voiceStage, venueAudience, sendVenueAudience, forgetRoomVoice, readLinkPages, writeLinkPages, sfuClient: () => null,
     CAST_ROWS: [{ handle: "a", github_login: "a" }, { handle: "b", github_login: "b" }, { handle: "c", github_login: "c" }],
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } },
     WebSocketPair, Response, WebSocketRequestResponsePair: class {}, URL, crypto, Date: Clock, Map, Set, setTimeout, clearTimeout, console, ArrayBuffer, DataView,
@@ -105,6 +106,61 @@ const harness = async () => {
 const seen = (ws) => ws.sent.filter((m) => m.t === "links");
 const last = (ws) => { const m = seen(ws).at(-1); return { wants: m.wants, linked: m.linked }; };
 const hears = (ws) => ws.sent.filter((m) => m.t === "voice").at(-1).peers;
+
+test("contract: only the verified stage owner receives a private takeover and stale replies never clear a replacement", async () => {
+  const canonical = await harness(), owner = await harness(), home = canonical.room, room = owner.room;
+  const a = await owner.join(1, "a"), b = await owner.join(2, "b"), p = room.players.get(1);
+  const target = "island:2", chat = "ABCDEFGHIJKLMNOP", calls = [];
+  const seat = p.seat = { id: 1, key: "opaque", home: 2, source: target, revision: 7, until: Date.now() + 10000 };
+  const control = { command: async q => q.op === "socketLookup" ? { ok: true, source: target, home: 2 }
+    : { ok: q.key === seat.key, revision: 7, source: target, expiresAt: seat.until } };
+  const env = { ENVIRONMENT: "staging", SITE_VOICE: "1", MOVEMENT_HOST: "partitioned", OOGA_CHAT_FEATURES: "chats",
+    MOVEMENT_CONTROL: control, ROOM: { getByName(name) {
+      calls.push(name);
+      assert.ok(name === target || name === "island");
+      return name === target ? room : home;
+    } } };
+  home.ctx.id = { name: "island" };
+  room.ctx.id = { name: target };
+  home.env = room.env = env;
+  room.socketHome = {};
+  room.queueClose = async () => {};
+  assert.equal((await home.chatVoice(1, chat, true)).ok, true);
+  assert.deepEqual(calls, [target, "island"]);
+  assert.equal(p.voice.pub, null);
+  assert.equal(p.voice.sub, null);
+  assert.equal(room.onChatStage(1), true);
+  assert.ok(a.sent.some(msg => msg.t === "voice-moved"));
+  assert.ok(!b.sent.some(msg => msg.t === "voice-moved" || msg.t === "voice-elsewhere"));
+  assert.ok(!JSON.stringify([a.sent, b.sent]).includes(chat));
+  assert.equal(await home.stageFor(1, target, { ...seat, key: "wrong" }), null);
+  assert.equal(await home.stageFor(1, target, { ...seat, revision: 6 }), null);
+  assert.equal(await home.stageFor(1, "arcade", seat), null);
+  const yields = [];
+  env.AUDIENCE = { getByName: key => ({ yieldVoice: async id => { yields.push([key, id]); return { ok: true }; } }) };
+  assert.equal(await home.stageFor(1, target, { ...seat, revision: 5 }, true), null);
+  assert.deepEqual(yields, []);
+  assert.equal(await voiceStage.refreshStage(room, p, seat, true, true), true);
+  assert.deepEqual(yields, [["chat:" + chat, "gh:1"]]);
+  assert.equal(room.onChatStage(1), false);
+  assert.equal((await home.chatVoice(1, chat, false)).ok, true);
+  assert.equal(room.onChatStage(1), false);
+  control.command = async () => { throw Error("offline"); };
+  assert.equal((await home.chatVoice(1, chat, true)).ok, false, "Audience retries the invalidation");
+  assert.equal(await room.refreshVoiceStage(p), false);
+  assert.equal(p.stageUnknown, true);
+  assert.equal(room.inCall(p), false, "a verification failure is not public evidence of a stage");
+  assert.equal(room.players.get(1), p, "a stage outage does not evict the player");
+  let complete;
+  control.command = () => new Promise(resolve => { complete = resolve; });
+  const pending = room.refreshVoiceStage(p);
+  await Promise.resolve(); await Promise.resolve();
+  p.ws = {};
+  p.stageActive = false;
+  complete({ ok: true, source: target, revision: 7, expiresAt: seat.until });
+  assert.equal(await pending, false);
+  assert.equal(p.stageActive, false);
+});
 
 test("contract: one public base, private generations, ordered changes, old clients and a fresh base after interruption", async () => {
   const h = await harness(), room = h.room;

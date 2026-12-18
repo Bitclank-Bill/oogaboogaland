@@ -57,6 +57,17 @@ incomplete admissions and more than 64 distinct profiles use the individual plan
 threshold limits cached groups only. An initial all-speaker snapshot still sends
 quadratic bytes and the SFU still has to deliver every eligible stream.
 
+## Hosted-chat takeover
+
+With hosted chats and split staging voice enabled, the canonical island keeps the chat's
+stage record. The lease directory selects a single socket owner to invalidate. Only a
+verified current seat can read the private on-stage bit. The Room rechecks at admission,
+resume and active session creation. A stage takeover releases the island sessions and
+the existing Switch here flow requires the chat to yield before creating another microphone.
+Lost invalidations use the existing Audience retry alarm. A failed verification temporarily
+blocks voice without removing the player from the venue. No public chat broadcast, outdoor
+grant or screen-share permission results from a hosted-chat stage.
+
 ## Reuse during public destination transfers
 
 Add `VOICE_TRANSFER=1` to staging with `SITE_VOICE=1`, the site roster, partitioned

@@ -1231,7 +1231,9 @@ export class Audience extends DurableObject {
     if (!word || !word.chat || !this.env.ROOM) return;
     let told = false;
     try {
-      const replies = await Promise.all(["island", "emberden-aquarium"].map(async name =>
+      const split = this.env.ENVIRONMENT === "staging" && this.env.SITE_VOICE === "1" &&
+        (this.env.MOVEMENT_HOST === "partitioned" || this.env.MOVEMENT_HOST === "drain");
+      const replies = await Promise.all((split ? ["island"] : ["island", "emberden-aquarium"]).map(async name =>
         this.env.ROOM.getByName(name).chatVoice(Number(id.slice(3)), word.chat, word.on)));
       told = replies.every(reply => reply.ok === true);
     } catch { told = false; }
