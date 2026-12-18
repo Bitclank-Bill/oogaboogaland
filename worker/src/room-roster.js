@@ -1,5 +1,6 @@
 // Site membership (#1483) on the Room side. Only authenticated player sockets hear the directory.
 // The directory pulls the latest rows after a change. No queued diff from a previous Room incarnation can win.
+import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { zoneOf } from "./poker-suites.js";
 
 export const ROSTER_FEATURE = "site-roster-v1", ROSTER_NAME = "site";
@@ -10,7 +11,7 @@ const destinations = [
   ["DESTINATION_STUDIO", "dsb-studio"], ["DESTINATION_ARCADE", "arcade"],
 ];
 export function rosterSources(env) {
-  if (env.ENVIRONMENT !== "staging") return SOURCES;
+  if (!multiplayerRuntime(env)) return SOURCES;
   const names = env.MOVEMENT_HOST === "partitioned" || env.MOVEMENT_HOST === "drain" ? SOURCES.concat(partitions) : SOURCES;
   if (env.DESTINATION_ADMISSION !== "1") return names;
   return names.concat(destinations.filter(([flag]) => env[flag] === "1").map(([, name]) => name));
