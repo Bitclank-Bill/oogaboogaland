@@ -1,10 +1,11 @@
 // Hosted chat owns the stage. Only the canonical island keeps its chat ID.
 // Resolve the current authenticated socket lease privately. A stale directory
 // or a newer callback may invalidate a reply even after a successful lookup.
+import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { callOn } from "./protocol.js";
 import { cancelTransfer } from "./voice-transfer.js";
 
-export const splitStage = room => room.env?.ENVIRONMENT === "staging" && room.env.SITE_VOICE === "1" &&
+export const splitStage = room => multiplayerRuntime(room.env) && room.env.SITE_VOICE === "1" &&
   (room.env.MOVEMENT_HOST === "partitioned" || room.env.MOVEMENT_HOST === "drain") && callOn(room.env);
 
 async function within(call, ms = 750) {

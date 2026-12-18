@@ -30,6 +30,7 @@
 // caused them, zone and host changes and voice failures as they happen, and its state with the time since its last
 // report, riding snapshots and the sweep; it adds no timer. Off, every call returns at once.
 
+import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { DurableObject } from "cloudflare:workers";
 import {
   rollers, pokerSuites, pokerService, pokerSlotFloor, TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
@@ -271,7 +272,7 @@ export class Room extends DurableObject {
       await this.restoring(null, () => {
         if (this.studio.hostId && (!this.players.has(this.studio.hostId) || this.players.get(this.studio.hostId).zone !== STUDIO_ZONE || !studioHostAllowed(env, this.studio.hostId))) this.suspendStudio();
       });
-      if (env.ENVIRONMENT === "staging" && env.VOICE_TRANSFER) await transferVoice.recoverTransfers(this);
+      if (multiplayerRuntime(env) && env.VOICE_TRANSFER) await transferVoice.recoverTransfers(this);
       if (env.EQUIPMENT_ENABLED === "1") await this.restoring(null, () => equipmentRoom.refreshAll(this, true));
       // Stored cleanup retries from an alarm due now, never inside this block: several bounded SFU calls can accumulate, and a
       // block past 30 s resets the island's only room, presence and voice with it.
@@ -2342,7 +2343,7 @@ export class Room extends DurableObject {
   }
 
   linkLimit() {
-    return this.env?.ENVIRONMENT === "staging" && this.env.SITE_VOICE === "1" &&
+    return multiplayerRuntime(this.env) && this.env.SITE_VOICE === "1" &&
       ["partitioned", "drain"].includes(this.env.MOVEMENT_HOST) ? 2048 : LINK_ACCOUNTS;
   }
 
@@ -2526,7 +2527,7 @@ export class Room extends DurableObject {
   }
 
   siteBridge() {
-    if (this.env?.ENVIRONMENT !== "staging" || this.env.SITE_VOICE !== "1" || !this.roster?.voices || this.copy) return null;
+    if (!multiplayerRuntime(this.env) || this.env.SITE_VOICE !== "1" || !this.roster?.voices || this.copy) return null;
     return this.voiceBridge ||= siteVoice(this);
   }
   siteVoiceSummary(p) { return this.siteBridge()?.summary(p); }

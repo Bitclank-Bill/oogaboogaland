@@ -1,6 +1,7 @@
 // A group shares one local hearing plan, never a link or a provider reference.
 // Keep the ordinary planner for outdoor grants, incomplete admissions and an
 // adversarial number of distinct crossing positions.
+import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { audienceRoom, fromRail, overhearing, pokerSuites, tableListeners, toRail, voiceLinked, voicePeers } from "./protocol.js";
 import { STUDIO_ZONE } from "./studio-policy.js";
 
@@ -10,7 +11,7 @@ const profile = p => JSON.stringify([p.zone, !!p.body, p.blendTo, p.blendK || 0,
   p.pokerNear, p.suite?.index, p.suite?.generation, overhearing(p)]);
 
 export function venueAudience(room) {
-  if (!(room.capacity > 32) || room.env?.ENVIRONMENT !== "staging" || room.copy || room.chatSources?.length) return;
+  if (!(room.capacity > 32) || !multiplayerRuntime(room.env) || room.copy || room.chatSources?.length) return;
   const now = Date.now(), groups = new Map(), byId = new Map(), active = [];
   let studio = 0;
   for (const p of room.players.values()) {

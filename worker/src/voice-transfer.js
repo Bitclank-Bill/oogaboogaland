@@ -1,10 +1,11 @@
 // Move existing WebRTC sessions only after a validated public departure and
 // the next revision of the same private socket lease. No browser-supplied SFU
 // identifiers. A failed or ambiguous transfer retires the sessions.
+import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { voiceLinked, audienceRoom } from "./protocol.js";
 
 const PREFIX = "voiceTransit:", LIFE = 6000;
-export const enabled = room => room.env?.ENVIRONMENT === "staging" && room.env.VOICE_TRANSFER === "1" &&
+export const enabled = room => multiplayerRuntime(room.env) && room.env.VOICE_TRANSFER === "1" &&
   room.env.SITE_VOICE === "1" && room.env.MOVEMENT_HOST === "partitioned" && room.env.DESTINATION_ADMISSION === "1" &&
   !!room.sfu && !!room.socketHome && !!room.siteBridge() && !room.copy;
 const elsewhere = (room, p) => p.call || room.onChatStage(p.id) || audienceRoom.elsewhere(room, p.id);
