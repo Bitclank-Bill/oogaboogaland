@@ -12,7 +12,8 @@
 // any whose time has passed, and while the tab is hidden one background tick schedules further ahead instead.
 // `update(dt, ear)` runs once a frame with where the visitor hears from (`ear`: `x`, `y`, `z` and the unit facing `fx`,
 // `fz` on the floor, written in place by the scene). `cue(name, x, z, floorY)` plays a room event where it happens.
-// The music stays at the level the player sets: sitting at a table or a hand's end never lowers it. `stats` is one object updated in place, and `pools`, the voice pools by name, are live arrays for tests and
+// The music stays at the level the player sets: sitting at a table, a hand's end or a train braking never lowers it.
+// `stats` is one object updated in place, and `pools`, the voice pools by name, are live arrays for tests and
 // debugging to inspect. It honours the page-wide mute, opens no context while muted, and `dispose` closes it.
 //
 // The live floor uses the room-clock jazz program through its entrance filter and elevator gain.
@@ -1000,10 +1001,9 @@
         cue("chip", t.x, t.z);
       }
     };
-    // The music bus's level: none while muted or the rail brakes, else its full level.
-    let brakingMusic=false;
-    const musicLevel = () => muted || brakingMusic ? 0 : MUSIC;
-    // Eases the music bus to its level now, to within 5% over `ease`, so the rail's brake and the mute compose.
+    // The music bus's level: none while muted, else its full level.
+    const musicLevel = () => muted ? 0 : MUSIC;
+    // Eases the music bus to its level now, to within 5% over `ease`.
     const duckBus = (g, ease) => {
       const now = ctx.currentTime;
       g.cancelScheduledValues(now);
@@ -1012,11 +1012,6 @@
     const duck = ease => {
       duckBus(music.gain, ease);
       if (stringBus) duckBus(stringBus.gain, ease);
-    };
-    const quietRail=on=>{
-      if(brakingMusic===on)return;
-      brakingMusic=on;
-      if(ready)duck(on?.18:1.15);
     };
 
     const mixRooms = ease => {
@@ -1068,7 +1063,7 @@
     // Walking through the portal used a gesture in the previous scene. The room is built after that event;
     // waiting solely for a new keydown left returning or stationary visitors listening to silence.
     if (navigator.userActivation?.hasBeenActive) activate();
-    return { update, cue, slot, rail, quietRail, wingbeats, blockChime, fanfare, flourish, dispose, stats, pools,
+    return { update, cue, slot, rail, wingbeats, blockChime, fanfare, flourish, dispose, stats, pools,
       loungeTracks,
       credits: loungeTracks.map(t => `"${t.title}" ${t.by}\n${t.licence} · Level-matched AAC\n${t.url}`).concat(...(program ? BL.pokerMusicSpace.quartet.map(t => t.title + " · " + t.by + "\nPublic-domain recording\nMusopen collection, 2012") : [])),
       get jazzTime() {
