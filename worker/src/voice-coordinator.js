@@ -27,7 +27,11 @@ export async function createVoiceCoordinator({ storage, committed, canLink, canH
   }
   const mayLink = (a, b) => canLink(a, b) === true;
   const consent = await voiceConsent(storage, current, mayLink, now);
-  const speaker = (p) => p.canPublish === true && (p.zone !== STUDIO_ZONE || studioCanSpeak(studio(), p));
+  function speaker(p) {
+    if (p.canPublish !== true) return false;
+    if (p.zone !== STUDIO_ZONE) return true;
+    try { return studioCanSpeak(studio(), p); } catch { return false; }
+  }
 
   // The voice session follows the same authenticated session through owner and generation changes.
   // A second device must retire the first before binding, even if cleanup needs another attempt.
@@ -37,7 +41,7 @@ export async function createVoiceCoordinator({ storage, committed, canLink, canH
     if (publication !== null && (!speaker(p) || !token(publication) || publication === receiver || resources.has(publication)
       || !positive(version) || passive)) return false;
     const entry = { id: p.id, session: p.session, receiver, publication, version, passive,
-      tracks: new Map(), listeners: new Set(), busy: false, retiring: false, revision: 0 };
+      tracks: new Map(), listeners: new Set(), busy: false, recheck: false, retiring: false, revision: 0 };
     sessions.set(p.id, entry);
     resources.add(receiver);
     if (publication) resources.add(publication);
@@ -54,13 +58,17 @@ export async function createVoiceCoordinator({ storage, committed, canLink, canH
     if (listener === source || !source?.publication) return false;
     const a = member(listener), b = member(source);
     if (!a || !b) return false;
-    if (consent.linked(a.id, b.id) && mayLink(a, b)) return true;
+    let policy;
+    try {
+      if (consent.linked(a.id, b.id) && mayLink(a, b)) return true;
+      if (canHear(a, b) !== true) return false;
+      policy = studio();
+    } catch { return false; }
     // Reuse the island's actual asymmetric crossing, rail, table, suite and Studio policy for this pair.
     // The host additionally enforces venue admission, hearing settings and other private thresholds.
-    if (canHear(a, b) !== true) return false;
     const p = { ...a, voice: { sub: true, passive: listener.passive, pub: listener.publication, track: listener.publication } };
     const q = { ...b, voice: { track: VOICE_TRACK } };
-    return voicePeers([p, q], studio()).get(a.id).includes(b.id);
+    return voicePeers([p, q], policy).get(a.id).includes(b.id);
   }
 
   // Invalidate first. No further pulls can use a retiring publication or a slot awaiting cleanup.
@@ -71,8 +79,10 @@ export async function createVoiceCoordinator({ storage, committed, canLink, canH
 
   // Only the receiver owns its mutations. A failure leaves the exact work in place for the next sweep.
   async function clean(entry) {
-    if (entry.busy || sessions.get(entry.id) !== entry) return;
+    if (sessions.get(entry.id) !== entry) return;
+    if (entry.busy) { entry.recheck = true; return; }
     entry.busy = true;
+    entry.recheck = false;
     try {
       for (const [id, slot] of entry.tracks) {
         if (!slot.closing && allowed(entry, slot.source)) continue;
@@ -92,6 +102,8 @@ export async function createVoiceCoordinator({ storage, committed, canLink, canH
       }
     } catch { /* A failed retirement still owns the account. */ }
     finally { entry.busy = false; }
+    // A policy change during close may affect an earlier slot. Coalesce such changes into one more pass.
+    if (entry.recheck) await clean(entry);
   }
 
   async function changed(id) {
@@ -124,12 +136,13 @@ export async function createVoiceCoordinator({ storage, committed, canLink, canH
       // An SFU timeout can mean a successful but unacknowledged allocation. Abandon the receiver before retry.
       retire(listener);
     } finally { listener.busy = false; }
-    const valid = () => slot && !slot.closing && revision === listener.revision && pubRevision === source.revision
+    if (!slot) { await changed(listener.id); return null; }
+    const valid = () => !slot.closing && revision === listener.revision && pubRevision === source.revision
       && matches(key, member(listener)) && matches(sourceKey, member(source)) && allowed(listener, source);
-    if (slot && !valid()) slot.closing = true;
+    if (!valid()) slot.closing = true;
     await clean(listener);
     if (valid()) return { id, mid: slot.mid, version: source.version };
-    if (slot && listener.tracks.get(id) === slot) { slot.closing = true; await clean(listener); }
+    if (listener.tracks.get(id) === slot) { slot.closing = true; await clean(listener); }
     return null;
   }
 

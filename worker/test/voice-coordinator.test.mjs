@@ -21,7 +21,10 @@ async function fixture() {
     async retire(sub, pub) { retired.push([sub, pub]); },
   };
   const open = () => createVoiceCoordinator({ storage, media, now: () => at, committed: (id) => members.get(id),
-    canLink: (a, b) => !a.hidden && !b.hidden, canHear: (a, b) => !a.locked && !b.locked, studio: () => ({ hostId: 9 }) });
+    canLink: (a, b) => !a.hidden && !b.hidden, canHear: (a, b) => {
+      if (b.unverified) throw new Error("venue unavailable");
+      return !a.locked && !b.locked;
+    }, studio: () => ({ hostId: 9 }) });
   const c = await open();
   function add(id, zone, publish = true) {
     const p = { id, session: "session" + id, generation: 1, owner: id, zone, body: "ooga", eligible: true, canPublish: true, expiresAt: at + 30000 };
@@ -110,6 +113,23 @@ test("held, expired or replaced accounts lose subscriptions and failed closes re
   await c.sweep();
   assert.deepEqual(retired.at(-1), ["sub1", "pub1"]);
   assert.equal(c.view(key(a)), null);
+});
+
+test("a second revocation while a close is pending rechecks earlier tracks without another sweep", async () => {
+  const { c, add, media, closed } = await fixture();
+  const a = add(1, "outside"), b = add(2, "outside"), d = add(3, "outside");
+  await c.pull(key(a), 2);
+  await c.pull(key(a), 3);
+  const gate = Promise.withResolvers();
+  media.close = async (sub, mid) => { closed.push([sub, mid]); if (mid === "mid2") await gate.promise; };
+  d.locked = true;
+  const pending = c.changed(3);
+  b.unverified = true;
+  await c.changed(2);
+  assert.deepEqual(closed, [["sub1", "mid2"]]);
+  gate.resolve();
+  await pending;
+  assert.deepEqual(closed, [["sub1", "mid2"], ["sub1", "mid1"]]);
 });
 
 test("late confirmations after tab replacement and unknown provider allocations fail closed", async () => {
