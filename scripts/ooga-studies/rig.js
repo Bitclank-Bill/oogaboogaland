@@ -481,7 +481,6 @@
   function poseStudio(cave,dt){
     const p=cave.parts,r=poses.get(p.fingersR.geometry);
     if(!r||!p.loin?.studyWrap)return;
-    restPose(cave);
     drape(cave,dt);
     const l=poses.get(p.fingersL.geometry),w=cave.weapon,gun=w.carry==="hands";
     seatGear(cave);
@@ -670,5 +669,5 @@
       dress:{model:(k,wear)=>model(k,wear,identity),club}
     });
   }
-  BL.oogaStudy={fitSkirt,poseStudio,clearFeet};
+  BL.oogaStudy={fitSkirt,restPose,poseStudio,clearFeet};
 })(window);

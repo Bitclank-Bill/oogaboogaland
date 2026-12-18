@@ -106,7 +106,7 @@ palm against the cuff at full extension and the shoulder at full lift.
 | Idle and release | Fingers relax toward the thigh. The thumb stays on the correct side. Check the free hand during a swing too. |
 | Club | Put the wrapped handle through the palm on a straight axis, heavy end up. Allow for the leather thickness. Check the butt below the hand and the full swing. |
 | Rifle carry | In the study the right hand holds the stock and the left supports the wood up front. Follow each forearm straight into its palm. |
-| Rifle combat | In the study the right hand holds the pistol grip and the left drops free. Only the index finger reaches the trigger. Check the guard, recoil, reload and return to carry. |
+| Rifle combat | In the study the right hand holds the pistol grip and the left drops free. Only the index finger reaches the trigger. Fit the fingers and elbows after the camera updates the aim. Check the guard, recoil, reload and return to carry. |
 
 ## Hair and clothing from both sides
 

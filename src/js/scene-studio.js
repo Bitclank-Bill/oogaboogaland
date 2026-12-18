@@ -1579,9 +1579,13 @@
     stepTweens(dt);
     // The lying camera reads the posed head, including during a roll.
     const study = studies && cave.parts.loin?.studyWrap;
-    if (study) studies.poseStudio(cave, dt);
+    if (study) studies.restPose(cave);
     pilot.update(dt);
-    if (study && !free.on) studies.clearFeet(cave, pilot, camera);
+    // Aiming poses the weapon again. Fit the grip and elbows to that final pose.
+    if (study) {
+      studies.poseStudio(cave, dt);
+      if (!free.on) studies.clearFeet(cave, pilot, camera);
+    }
     if (free.on) flyFree(dt);
   };
   const overlay = (dt) => fx.drawOverlay(dt, drawExtra);
