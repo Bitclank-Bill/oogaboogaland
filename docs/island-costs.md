@@ -218,6 +218,27 @@ Provide this shape in each staged run's `network` field. The numbers below are f
   Both layouts share the same rounded blocks. Verify CPU, connection duration, idle wakes,
   recovery and delivered quality independently before treating that difference as savings.
 
+## Account for large venues
+
+A production interval can include a `venues` array with at most one row per
+enabled public destination. For example, a hypothetical Arcade interval adds
+`{"name":"arcade","capacity":200,"players":150,"gameplayRpcHz":3,"crossingRpcHz":2,"observationHz":0.2,"transferUsd":0}`.
+Supply the actual additional received RPC rates per second and incremental
+transfer charge in USD for that interval, including explicit zeroes.
+One Room remains awake for each listed venue throughout the interval.
+Split intervals to represent idle periods. Exclude those Rooms from `awake`.
+Keep all numbered island seats and the original total player count. Voice,
+player-hours and incoming movement are counted once. A venue's outbound
+motion bytes do not receive an extra inbound request charge.
+
+For measured staging cases include the last private #1494 observation as
+`runs[i].venue`. Its single-authority window must fit the run, match a venue
+in the full drain receipt and have continuous observations. The settlement
+keeps motion and occupancy totals, including failures and excess occupancy.
+Do not add these reads to actual usage a second time. Use the provider totals.
+The observed payload volume and deferred work cannot establish latency or
+a steady rate without separate measurements.
+
 ## Feed provider and SQLite counters
 
 Create `operationsFeed(controller, inspector, {runId, startMs, prior, rates, storage})`

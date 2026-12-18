@@ -119,6 +119,35 @@ const staged = () => ({
   })
 });
 
+test("contract: venue budgets keep island seats, bill one Room per venue and preserve the authoritative sample", () => {
+  const base = { players: 500, hours: 1 }, opt = { name: "arcade", capacity: 500, players: 350,
+    gameplayRpcHz: 7, crossingRpcHz: 2, observationHz: 1, transferUsd: .05 };
+  const previous = production(base), now = production({ ...base, venues: [opt] });
+  assert.equal(now.objectRequests - previous.objectRequests, 36000);
+  assert.ok(Math.abs(now.durationGBs - previous.durationGBs - 460.8) < 1e-8);
+  assert.equal(now.transferUsd, .05);
+  assert.equal(now.voiceGB, previous.voiceGB);
+  assert.equal(now.playerHours, previous.playerHours);
+  for (const bad of [{ name: "island:1" }, { capacity: 200 }, { capacity: 1001 }, { players: -1 }])
+    assert.throws(() => production({ ...base, venues: [{ ...opt, ...bad }] }), /venue/);
+  for (const second of [opt, { ...opt, name: "timechain-sphere" }])
+    assert.throws(() => production({ ...base, venues: [opt, second] }), /venue/);
+  const group = staged(), run = group.runs[1], runId = run.settlement.runId;
+  run.islandDrain = { runId, homes: 32, passes: 2, venues: ["arcade"], firstMs: 180000, confirmedMs: 181000 };
+  run.venue = { name: "arcade", runId, startMs: 120000, endMs: 179000, capacity: 200, samples: 7, maxGapMs: 10000,
+    peakConnected: 16, peakOccupied: 16, peakDoors: 0, peakLocks: 0, ticks: 200, receivers: 500, rows: 8000,
+    deferred: 5, bytes: 160000, failures: 1, privateKey: "redact" };
+  const measured = settle(group).cases[1].venue;
+  assert.equal(measured.failures, 1);
+  assert.equal(measured.privateKey, undefined);
+  for (const change of [{ name: "dsb-studio" }, { maxGapMs: 15000 }, { peakConnected: 17 }, { rows: -1 },
+    { startMs: 100 }, { samples: 3 }, { capacity: 32 }, { peakOccupied: 10 }]) {
+    const altered = structuredClone(group);
+    Object.assign(altered.runs[1].venue, change);
+    assert.throws(() => settle(altered), /venue/);
+  }
+});
+
 test("contract: paired layouts share account allowances and retain real overages for rollout review", () => {
   const group = staged(), report = settle(group);
   assert.equal(report.source, "crowd-staging");

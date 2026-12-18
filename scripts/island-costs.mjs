@@ -61,9 +61,32 @@ export function quote(units, { prior = empty(), includePlan = false, rates = pri
   return { units, breakdown, usd, usdPerPlayerHour: units.playerHours ? usd / units.playerHours : null };
 }
 
+const destinations = ["emberden-aquarium", "emberden-casino", "timechain-sphere", "dsb-studio", "arcade"];
+
+// Venue players retain their island seats. Count their existing inputs and
+// voice once. Add a single physical authority per enabled venue and the
+// extra received RPCs separately from any observed outbound payload volume.
+export function venueCosts(venues, players, seconds) {
+  if (!Array.isArray(venues) || venues.length > destinations.length) throw new Error("Invalid venues");
+  const seen = new Set();
+  let occupants = 0, objectRequests = 0, transferUsd = 0;
+  for (const v of venues) {
+    if (!destinations.includes(v?.name) || seen.has(v.name) || !Number.isInteger(v.capacity) ||
+        v.capacity < 32 || v.capacity > 1000 || !Number.isInteger(v.players) || v.players < 0 || v.players > v.capacity)
+      throw new Error("Invalid venue authority or occupancy");
+    seen.add(v.name);
+    occupants += v.players;
+    objectRequests += seconds * (nonnegative(v.gameplayRpcHz, "gameplayRpcHz") +
+      nonnegative(v.crossingRpcHz, "crossingRpcHz") + nonnegative(v.observationHz, "observationHz"));
+    transferUsd += nonnegative(v.transferUsd, "venue transfer");
+  }
+  if (occupants > players) throw new Error("Duplicate venue occupancy");
+  return { occupants, rooms: seen.size, objectRequests, durationGBs: seen.size * seconds * 0.128, transferUsd };
+}
+
 // Count one fan-out stream per partition. Only received WebSocket messages get the billing ratio.
 export function production({ players, hours = 720, partitions = Math.ceil(players / 25), awake = partitions + 4,
-  rpcShare = 1, moving = 0.5, hz = 10, otherHz = 0.5, relayHz = 20, audio = voice.moderate }) {
+  rpcShare = 1, moving = 0.5, hz = 10, otherHz = 0.5, relayHz = 20, audio = voice.moderate, venues = [] }) {
   for (const [key, value] of Object.entries({ players, hours, partitions, awake, hz, otherHz, relayHz, tracks: audio.tracks, kbps: audio.kbps }))
     nonnegative(value, key);
   fraction(rpcShare, "rpcShare");
@@ -74,9 +97,10 @@ export function production({ players, hours = 720, partitions = Math.ceil(player
   const seconds = hours * 3600, playerHours = players * hours;
   const relay = partitions * relayHz * seconds, input = players * (moving * hz + otherHz) * seconds;
   const workerRequests = playerHours * 120;
+  const extra = venueCosts(venues, players, seconds);
   return { ...empty(), playerHours, workerRequests, cpuMs: workerRequests * 5,
-    objectRequests: (input + relay * (1 - rpcShare)) / 20 + relay * rpcShare + playerHours * 20,
-    durationGBs: awake * seconds * 0.128,
+    objectRequests: (input + relay * (1 - rpcShare)) / 20 + relay * rpcShare + playerHours * 20 + extra.objectRequests,
+    durationGBs: awake * seconds * 0.128 + extra.durationGBs, transferUsd: extra.transferUsd,
     voiceGB: egressGB(players * audio.share, audio.tracks, audio.kbps * 1000, seconds) };
 }
 
@@ -395,13 +419,30 @@ function supervision(s, actual) {
 function verifiedDrain(s, cleanup, receipt) {
   if (receipt == null) return null;
   const { runId, firstMs, confirmedMs, homes, passes, venues = [] } = receipt;
-  const allowed = ["emberden-aquarium", "emberden-casino", "timechain-sphere", "dsb-studio", "arcade"];
+  const allowed = destinations;
   if (!Array.isArray(venues) || venues.length > allowed.length || new Set(venues).size !== venues.length ||
       venues.some(name => !allowed.includes(name))) throw new Error("Invalid island drain venues");
   if (runId !== s.runId || homes !== 32 || passes !== 2 || !positive(firstMs) || !positive(confirmedMs)
       || firstMs < cleanup.confirmedMs || confirmedMs - firstMs < 1000 || confirmedMs - firstMs > 10000)
     throw new Error("Unconfirmed island drain");
   return { runId, firstMs, confirmedMs, homes, passes, venues: [...venues] };
+}
+
+// Authority readings cover a contiguous interval inside the campaign.
+// They are already in provider totals. Keep observed failures and overfull
+// Rooms visible for the separate rollout decision.
+function observedVenue(s, drain, row, actual) {
+  if (row == null) return null;
+  const keys = ["capacity", "startMs", "endMs", "samples", "maxGapMs", "peakConnected", "peakOccupied",
+    "peakDoors", "peakLocks", "ticks", "receivers", "rows", "deferred", "bytes", "failures"];
+  if (row.runId !== s.runId || !drain?.venues.includes(row.name) || !keys.every(k => counter(row[k])) ||
+      row.capacity < 33 || row.capacity > 1000 || row.startMs < s.startMs || row.endMs > s.endMs ||
+      row.samples < 2 || row.samples > actual.units.objectRequests || row.peakConnected > s.players ||
+      row.peakConnected > row.peakOccupied || row.peakOccupied > 1000 ||
+      row.maxGapMs < 1 || row.maxGapMs >= 15000 || row.endMs - row.startMs < row.samples - 1 ||
+      row.endMs - row.startMs > (row.samples - 1) * row.maxGapMs || row.maxGapMs > row.endMs - row.startMs)
+    throw new Error("Unverified venue window");
+  return { runId: s.runId, name: row.name, ...Object.fromEntries(keys.map(k => [k, row[k]])) };
 }
 
 function cleanupWindow(s) {
@@ -424,7 +465,7 @@ export function settle(input) {
   if (!projection.units.playerHours) throw new Error("Empty production workload");
   const cases = [], reports = [];
   let baseline = prior;
-  for (const { settlement: s, forecast, observed, network, islandDrain } of runs) {
+  for (const { settlement: s, forecast, observed, network, islandDrain, venue } of runs) {
     validateSettlement(s);
     if (s.source !== source || cases.some(c => c.runId === s.runId) ||
         (cases.length && ((cases.at(-1).islandDrain || cases.at(-1).cleanup).confirmedMs > s.startMs || cases[0].seed !== s.seed)) ||
@@ -440,7 +481,8 @@ export function settle(input) {
     const capUsd = s.limit.micros / 1e6;
     const monitor = offline ? null : supervision(s, actual);
     const drain = offline ? null : verifiedDrain(s, cleanup, islandDrain);
-    cases.push({ network: link, cleanup, monitor, islandDrain: drain, runId: s.runId, seed: s.seed, startMs: s.startMs, endMs: s.endMs, players: s.players,
+    cases.push({ network: link, cleanup, monitor, islandDrain: drain, venue: observedVenue(s, drain, venue, actual),
+      runId: s.runId, seed: s.seed, startMs: s.startMs, endMs: s.endMs, players: s.players,
       frames: s.actual.frames, bytes: s.actual.bytes, playerMs: s.playerMs, machineMs: s.machineMs,
       estimateUsd: s.actual.micros / 1e6, forecastUsd: s.forecastMicros / 1e6, capUsd,
       expectedUsd: expected.usd, actualUsd: actual.usd });
