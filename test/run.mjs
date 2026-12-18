@@ -38891,7 +38891,7 @@ const deepBridgeWait = { name: "deep bridge wait", why: "regression: released hu
   const r = await b.evaluate(`(async () => {
     const B = __ooga, status = document.getElementById("deep-crossing-status"), water = status.querySelector(".deep-crossing-water");
     const tasks = BL.buildTasks, run = tasks.run;
-    let stages = 0, visible = true, foreground = true, ride = false;
+    let stages = 0, visible = true, ride = false;
     let pending = null;
     tasks.run = (...args) => {
       const next = run(...args);
@@ -38899,7 +38899,6 @@ const deepBridgeWait = { name: "deep bridge wait", why: "regression: released hu
         stages++;
         visible &&= !status.hidden && status.hasAttribute("data-preparing") && getComputedStyle(water).display !== "none"
           && document.getElementById("deep-crossing-text").textContent === "Preparing the bridge…";
-        foreground &&= args[3] === true;
         pending = next;
       }
       return next;
@@ -38915,11 +38914,11 @@ const deepBridgeWait = { name: "deep bridge wait", why: "regression: released hu
       }
     } finally { tasks.run = run; }
     const pool = BL.scenes.hub.debug?.timechainIsland?.deepPool, p = B.pilot?.player?.root.position;
-    return { stages, visible, foreground, ride, hidden: status.hidden && !status.hasAttribute("data-preparing"),
+    return { stages, visible, ride, hidden: status.hidden && !status.hasAttribute("data-preparing"),
       centered: !!(p && pool && Math.hypot(p.x - pool.centerX, p.z - pool.centerZ) < 0.15) };
   })()`);
-  record("deep bridge wait: both rebuild stages show water and use foreground tasks, then the bubble lands at the bridge center",
-    r.stages === 2 && r.visible && r.foreground && r.ride && r.hidden && r.centered, JSON.stringify(r));
+  record("deep bridge wait: both rebuild stages show water, then the bubble lands at the bridge center",
+    r.stages === 2 && r.visible && r.ride && r.hidden && r.centered, JSON.stringify(r));
 } };
 scene("deep", { label: "deep release return", query: "wip=deep&character=portlandhodl&pos=0&hubcache=release&terrainworker=0", steps: [trip("deep"), deepBridgeWait] });
 scene("keep", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepFud, keepFudLobby, keepLink, keepPieces, trip("keep", null, "bifrost")] });

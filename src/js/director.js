@@ -308,6 +308,29 @@
   };
   let cabinetView = null;
   const deepCrossingStatus = $("deep-crossing-status"), deepCrossingText = $("deep-crossing-text");
+  // A released Deep return blocks travel, so Safari must not wait for the idle
+  // timeout between slices. Keep this scheduler local to that crossing; the
+  // regular builder is also a source for the offline DSB route bake.
+  const runCrossingBuild = async (steps, scope, signal, foreground) => {
+    const tasks = BL.buildTasks;
+    if (!foreground || typeof globalThis.scheduler?.postTask === "function") return tasks.run(steps, scope, signal);
+    const { port1, port2 } = new MessageChannel();
+    const advance = () => models.withScope(scope, () => steps.next());
+    try {
+      for (;;) {
+        if (signal.aborted) throw signal.reason || new DOMException("Build cancelled", "AbortError");
+        const step = tasks.measure(advance);
+        if (step.done) return step.value;
+        await new Promise(resolve => {
+          port1.onmessage = resolve;
+          port2.postMessage(0);
+        });
+      }
+    } finally {
+      port1.close(); port2.close();
+      tasks.measure(() => models.withScope(scope, () => steps.return()));
+    }
+  };
   const showDeepCrossing = (text, preparing = false) => {
     deepCrossingStatus.toggleAttribute("data-preparing", preparing);
     deepCrossingStatus.hidden = !text;
@@ -567,7 +590,7 @@
       yield;
       yield* renderer.prepareSteps(next.root, next.renderOpts?.meshRigs === true, { until: performance.now() + window.BL.buildTasks.SLICE_MS / 2 }, next.renderOpts?.crowdBatches);
     })();
-    window.BL.buildTasks.run(rest, next.id, visitController.signal, t.deepReturn && !KEEP_HUB).then(() => {
+    runCrossingBuild(rest, next.id, visitController.signal, t.deepReturn && !KEEP_HUB).then(() => {
       finish();
       t.entering = t.building = false;
       done();
@@ -603,7 +626,7 @@
     let steps;
     try { steps = models.withScope(next.id, () => next.buildSteps(buildCtx)); }
     catch (error) { t.failed = error; t.ready = true; t.building = false; return true; }
-    window.BL.buildTasks.run(steps, next.id, t.controller.signal, deepRebuild).then(() => {
+    runCrossingBuild(steps, next.id, t.controller.signal, deepRebuild).then(() => {
       t.ready = true;
       t.building = false;
     }, error => {

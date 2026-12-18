@@ -17,18 +17,15 @@
     yield;
     slice.until = performance.now() + slice.budget;
   };
-  const later = (foreground) => {
+  const later = () => {
     // Hidden tabs clamp idle callbacks and timers; there is no visible frame to yield for while the page is hidden.
     // A macrotask, never a microtask: a build run in microtasks alone would starve sockets, timers and events until it ends.
-    const hidden = typeof document !== "undefined" && document.hidden;
-    if (!hidden && globalThis.scheduler && typeof scheduler.postTask === "function") return scheduler.postTask(() => {}, { priority: "user-visible" });
-    // A blocking travel screen is not idle work. On Safari, wait for a normal
-    // task rather than paying the idle-callback timeout between every slice.
-    if (foreground || hidden) return new Promise(resolve => {
+    if (typeof document !== "undefined" && document.hidden) return new Promise(resolve => {
       const { port1, port2 } = new MessageChannel();
       port1.onmessage = () => { port1.close(); resolve(); };
       port2.postMessage(0);
     });
+    if (globalThis.scheduler && typeof scheduler.postTask === "function") return scheduler.postTask(() => {}, { priority: "user-visible" });
     return new Promise(resolve => {
       if (typeof requestIdleCallback === "function") requestIdleCallback(resolve, { timeout: 16 });
       else setTimeout(resolve, 0);
@@ -42,13 +39,13 @@
     try { return work(); }
     finally { if (--measuring === 0) cpu += performance.now() - start; }
   };
-  const run = async (steps, scope, signal = null, foreground = false) => {
+  const run = async (steps, scope, signal = null) => {
     try {
       for (;;) {
         if (signal && signal.aborted) throw signal.reason || new DOMException("Build cancelled", "AbortError");
         const step = measure(() => BL.models.withScope(scope, () => steps.next()));
         if (step.done) return step.value;
-        await later(foreground);
+        await later();
       }
     } finally {
       // Partial terrain is private to the iterator until completion; closing it releases every construction array.
