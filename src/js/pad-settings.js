@@ -27,12 +27,10 @@
     stadia: {
       shell: "M225 39 H141 C89 39 63 66 46 124 Q19 220 16 264 C13 324 87 329 101 276 C118 214 119 202 152 202 H298 C331 202 332 214 349 276 C363 329 437 324 434 264 Q431 220 404 124 C387 66 361 39 309 39Z",
       tones: ["#fff", "#f5f5f7", "#e5e6ec", "#a7a9af"], shoulder: 112, ls: [158, 149], rs: [292, 149], pad: [106, 98], face: [344, 98, 27, 13]
-    },
-    generic: {
-      shell: "M102 39 H348 Q394 39 406 103 L431 249 Q438 297 399 300 Q378 300 337 232 H113 Q72 300 51 300 Q12 297 19 249 L44 103 Q56 39 102 39Z",
-      tones: ["#7b899b", "#434e60", "#27303f", "#151b26"], shoulder: 106, ls: [103, 108], rs: [287, 177], pad: [161, 177], face: [345, 108, 30, 15]
     }
   };
+  // Other shares the Xbox hardware layout, with its own center buttons and saved bindings.
+  const shellFor = layout => layout === "generic" ? "xbox" : layout;
   const COLORS = { xbox: ["g-xa", "g-xb", "g-xx", "g-xy"], playstation: ["g-pcross", "g-pcircle", "g-psquare", "g-ptri"] };
   const CONTEXT_IDS = Object.keys(G.CONTEXTS);
   const STEPS = [[S, "the bottom face button"], [E, "the right face button"], [W, "the left face button"], [N, "the top face button"],
@@ -57,8 +55,8 @@
     const def = () => G.CONTEXTS[tab];
     const glyph = (i) => {
       const el = document.createElement("span");
-      const colors = COLORS[family()];
-      el.className = "pad-glyph" + (i < 4 && family() !== "generic" ? " round" : "") + (colors && i < 4 ? " " + colors[i] : "");
+      const colors = COLORS[shellFor(family())];
+      el.className = "pad-glyph" + (i < 4 ? " round" : "") + (colors && i < 4 ? " " + colors[i] : "");
       el.textContent = (i === LS || i === RS ? "Press " : "") + name(i);
       return el;
     };
@@ -79,10 +77,10 @@
       svg.replaceChildren();
       for (const k in nodes) delete nodes[k];
       shown = -1;
-      const layout = family(), ps = layout === "playstation", stadia = layout === "stadia", xbox = layout === "xbox";
+      const layout = family(), shell = shellFor(layout), ps = layout === "playstation", stadia = layout === "stadia", xbox = shell === "xbox";
       const symmetric = ps || stadia;
       svg.setAttribute("aria-label", `${G.FAMILIES[layout]} controller layout. ${symmetric ? "Both sticks below the D-pad and face buttons." : "Left stick above the D-pad, right stick below the face buttons."}`);
-      const model = MODELS[layout], pro = layout === "nintendo";
+      const model = MODELS[shell], pro = layout === "nintendo";
       const defs = mk("defs", {});
       const gradient = (id, colors, radial) => {
         const grad = radial ? mk("radialGradient", { id, cy: "25%", r: "78%" }, defs) : mk("linearGradient", { id, x2: 0, y2: "100%" }, defs);
@@ -192,7 +190,7 @@
         line(svg, "M251 97 V94 H254 M256 94 H259 V97 M259 99 V102 H256 M254 102 H251 V99", "#fff");
         circle(svg, 255, 98, 1.5, "#fff");
         path(button(HOME, 225, 153, 14, "#f7f7fa"), "M-9 -4 Q1 -9 9 -4 L6 -1 Q0 -4 -6 0Z M-5 1 Q0 -2 6 1 L3 4 Q0 3 -2 6Z", "#292b30");
-      } else if (xbox) {
+      } else if (layout === "xbox") {
         const guide = button(HOME, 225, 63, 16, "#e9eaeb");
         path(guide, "M-11 -12 Q-7 -14 0 -10 Q7 -14 11 -12 Q6 -12 3 -8 Q13 2 13 9 Q7 0 0 -5 Q-7 0 -13 9 Q-13 2 -3 -8 Q-6 -12 -11 -12Z", "#16171a");
         const view = button(VIEW, 194, 105, 9);
@@ -202,10 +200,11 @@
         rect(share, -12, -6, 24, 12, 6, rubber, cap);
         line(share, "M-5 0 V3 H5 V0 M0 1 V-4 M-3 -1 L0 -4 L3 -1", "#ddd", 1.2);
       } else {
-        home(button(HOME, 225, 75, 16));
+        home(button(HOME, 225, 63, 16));
         for (const i of [VIEW, MENU]) {
-          const g = ctl(i, i === VIEW ? 192 : 258, 114);
-          rect(g, -26, -10, 52, 20, 10, rubber, cap);
+          const g = ctl(i, i === VIEW ? 194 : 256, 105);
+          rect(g, -26, -11, 52, 24, 12, bevel);
+          rect(g, -24, -10, 48, 20, 10, rubber, cap);
           label(g, 0, 0, name(i), 11);
         }
       }
@@ -239,7 +238,7 @@
           else line(g, i === S ? "M-7 -7 L7 7 M7 -7 L-7 7" : i === W ? "M-7 -7 H7 V7 H-7Z" : "M0 -9 L9 7 H-9Z", ink, 1.6);
         } else {
           const ink = xbox ? ["#96d554", "#ff5457", "#51aaff", "#ffda4b"][i] : "#eee";
-          label(g, 0, 0, layout === "generic" ? name(i)[0] : name(i), xbox ? 19 : 14, ink);
+          label(g, 0, 0, name(i), xbox ? 19 : 14, ink);
         }
       }
       sticks = [model.ls, model.rs].map(([x, y], side) => {

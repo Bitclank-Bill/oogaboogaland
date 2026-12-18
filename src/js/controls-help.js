@@ -77,7 +77,7 @@
           if (!buttons) { heading("Buttons"); buttons = true; }
           for (const key of pad.bindings(entry.id, id)) {
             const press = key === "ls" || key === "rs";
-            keys.append(padGlyph((press ? "Press " : "") + pad.glyph(key), pad.family !== "generic" && pad.PLACE.indexOf(key) < 4));
+            keys.append(padGlyph((press ? "Press " : "") + pad.glyph(key), pad.PLACE.indexOf(key) < 4));
           }
           if (!keys.childElementCount) keys.textContent = "Unassigned";
         }
