@@ -2942,8 +2942,8 @@
     }
   };
   // Each frame: the peek eased in and out, the near tables (with a margin so one at the edge does not flicker), their
-  // cards bent by whoever peeks (the visitor, a remote player by their pose's flag, a chair's own look on its turn), the turn markers
-  // over the acting heads of the near tables, and the HUD's countdown and press area. Allocates nothing.
+  // cards bent by whoever peeks (the visitor, a remote player by their pose's flag, a chair's own look on its turn), the turn marker
+  // over the acting head at the table the visitor sits at and plays, and the HUD's countdown and press area. Allocates nothing.
   const stepSeated = (dt, elapsed) => {
     if (seatedUi && seatTable >= 0 && gameTables[seatTable].deal.dealing !== seatDealing) refreshSeated();
     // There is a peek only while the visitor holds cards: dealt in, not folded, the hand not over, and a card landed in
