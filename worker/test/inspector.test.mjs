@@ -11,6 +11,8 @@ import { sha256Hex } from "../src/crypto.js";
 import { getPlayer } from "../src/db.js";
 import { listed, listedIds } from "../src/allowlist.js";
 import { inspectorAllowed, inspectorOn, inspectReporter, INSPECT_FEATURE } from "../src/inspect-report.js";
+import { roomMetrics } from "../src/inspect-room.js";
+import { AWAY_MS } from "../src/room-copy.js";
 import { absorb, cleanReport, KEEP_MS, LOG_KEEP, nextAlarm, expiredEvents, STALE_MS, sweep } from "../src/inspector-logic.js";
 import { routeFixture } from "./routes.mjs";
 
@@ -42,6 +44,7 @@ test("a reporter switched off sends nothing and costs nothing", async () => {
   const INSPECTOR = binding(), waited = [];
   const r = inspectReporter({ waitUntil: (p) => waited.push(p) }, { INSPECTOR }, "Room", () => "island", () => { throw new Error("state read while off"); });
   assert.equal(r.on, false);
+  assert.equal(r.meter, null);
   r.woke(3); r.event("join", { id: 1, login: "a" }); r.count("in"); r.peak("late", 9); r.tick(); r.watch(Date.now() + 1000);
   await flush();
   assert.equal(INSPECTOR.reports.length, 0);
@@ -66,6 +69,35 @@ test("a reporter batches events into one report, and sends its rows once someone
   assert.deepEqual(details, [false, true]);
   assert.equal(second.events.length, 0);
   assert.equal(second.wake, null);
+  assert.ok(r.meter, "Room detail starts when the Inspector acknowledges a viewer");
+});
+
+test("a late Inspector RPC keeps the log but cannot replace or refresh a newer sample from the same Room", () => {
+  const sample = (at, players) => cleanReport({ cls: "Room", name: "island", at, state: { status: "live", players },
+    events: [{ kind: "join", at }] });
+  const { row } = absorb(null, sample(110, 2), 130);
+  const late = absorb(row, sample(100, 1), 140);
+  assert.equal(late.row, row);
+  assert.equal(late.events[0].at, 100);
+  assert.equal(absorb(row, sample(110, 3), 150).row.state.players, 3, "a timestamp is not a unique report id");
+});
+
+test("watched detail bounds tick samples and message labels, counts bytes and never includes message bodies", () => {
+  const meter = roomMetrics(1), text = "🔊 私 é \ud800";
+  for (let i = 0; i < 300; i++) meter.incoming("untrusted" + i, text);
+  meter.incoming("binary", new ArrayBuffer(16));
+  const p = {};
+  meter.pose(p, 900); meter.pose(p, 901); meter.pose({}, 910);
+  for (let i = 0; i < 300; i++) meter.tick(1000 + i, 1000);
+  const report = () => cleanReport({ cls: "Room", name: "test", state: { sample: meter.report() } }).state.sample;
+  const s = report();
+  assert.deepEqual(s.bytes, { other: 300 * Buffer.byteLength(text), binary: 16 });
+  assert.deepEqual([s.highWater, s.pending, s.waited, s.coalesced], [2, 0, 100, 1]);
+  assert.deepEqual([s.samples, s.ticks, s.p50, s.p95, s.p99], [256, 300, 171, 287, 297]);
+  meter.tick(2000, 1999);
+  assert.equal(report().ticks, 301);
+  assert.equal(s.ticks, 300);
+  assert.doesNotMatch(JSON.stringify(s), /untrusted|私/);
 });
 
 test("reports are bounded at the Inspector's door", () => {
@@ -184,6 +216,34 @@ test("the room tells the inspector who joined, moved and dropped, with what the 
   assert.deepEqual([held.login, held.fields.code, held.fields.clean, held.fields.zone, held.fields.on], ["a", 1006, false, "factory", 65000]);
   const [left] = lines.filter((e) => e.kind === "leave");
   assert.deepEqual([left.login, left.fields.code, left.fields.said, left.fields.clean], ["b", 1000, "paused", true]);
+});
+
+test("watching counts the Room's real state fan-out, held seats and unexpired travel seats without running a sweep", async () => {
+  const { room, join, INSPECTOR } = roomHost();
+  const a = await join(1, "a"), b = await join(2, "b");
+  await flush();
+  assert.equal(room.inspect.meter, null);
+  room.inspectWatch(Date.now() + 60000);
+  const msg = JSON.stringify({ t: "visible", on: false });
+  room.webSocketMessage(a, msg);
+  room.dirty = true;
+  room.snapshot();
+  const frames = [a, b].map((ws) => ws.sent.find((m) => m.t === "state"));
+  b.closed = { code: 1006 };
+  room.webSocketClose(b, 1006, "", false);
+  room.away.set(3, { at: 100000 - AWAY_MS });
+  room.away.set(4, { at: 100000 - AWAY_MS - 1 });
+  await flush();
+  const { sample, seats, rows } = cleanReport(INSPECTOR.reports.at(-1)).state;
+  assert.equal(sample.bytes.visible, Buffer.byteLength(msg));
+  assert.equal(sample.holds, 1);
+  assert.equal(sample.snapshots, 2);
+  assert.equal(sample.snapshotBytes, frames.reduce((n, frame) => n + Buffer.byteLength(JSON.stringify(frame)), 0));
+  assert.deepEqual([seats.connected, seats.held, seats.reserved, seats.expired, seats.occupied], [1, 1, 1, 1, 3]);
+  assert.equal(rows.find((r) => r.id === 2).held, true);
+  assert.equal(room.away.size, 2, "viewing must not release or persist any seat");
+  assert.equal(room.inspect.meter, null, "the next answer ended the watch");
+  assert.equal(room.inspectState(false).sample, undefined);
 });
 
 test("the room counts every message it sends, NPC frames on counters of their own", async () => {

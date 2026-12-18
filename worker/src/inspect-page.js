@@ -96,7 +96,7 @@ label { color: var(--soft); font-size: 13px; display: inline-flex; gap: 6px; ali
   <header><div class="head"><h1>Durable Objects · Ooga Booga Land</h1><span id="feed" class="pill mute">Connecting</span></div>
     <div class="theme" id="theme" role="radiogroup" aria-label="Appearance"><button type="button" role="radio" data-choice="system">System</button><button type="button" role="radio" data-choice="light">Light</button><button type="button" role="radio" data-choice="dark">Dark</button></div></header>
   <section class="tiles" id="tiles"></section>
-  <p class="sample">Counts use each object’s latest report and exclude stale samples. Room accounts include held players and count each ID once across Rooms. A dash means there’s too little detail to count. Player records omit seats reserved for travellers.</p>
+  <p class="sample">Counts use each object’s latest report and exclude stale samples. Room accounts include held players. Connected accounts exclude holds. Both count each ID once across Rooms. A dash means there’s too little detail to count. Admission includes seats held for travellers. A returning traveller can use their own seat.</p>
   <h2>Objects</h2>
   <section class="cards" id="cards"></section>
   <h2>Room players by zone</h2>
@@ -157,11 +157,32 @@ function statusPill(row, t) {
   return '<span class="pill ' + (BUSY[row.status] ? "ok" : "mute") + '">' + esc(row.status) + "</span>";
 }
 
+function watchFields(m, at) {
+  if (!m) return "";
+  var types = Object.keys(m.messages).sort().map(function (k) { return k + " " + m.messages[k] + " (" + m.bytes[k] + " B)"; });
+  return fields([["watched totals", clock(m.from) + " · " + dur(at - m.from)],
+    ["inbound", types.join(", ") || "none"],
+    ["outbound", m.sends + " sends · " + m.sentBytes + " B · " + m.failedSends + " failed"],
+    ["state sends", m.snapshots + " · " + m.snapshotBytes + " B"],
+    ["per state send", m.snapshots ? num(m.snapshotBytes / m.snapshots) + " B avg · " + m.largest + " B max" : "—"],
+    ["pose updates", m.coalesced + " coalesced · " + m.refusedPoses + " refused"],
+    ["changed records", m.pending + " since flush · " + m.highWater + " peak"],
+    ["pose to flush", (m.pending ? num(at - m.oldest) + " ms waiting · " : "") + m.waited + " ms worst"],
+    ["flushes", m.ticks + (m.lastTick ? " · last " + dur(at - m.lastTick) + " before sample" : "")],
+    ["late p50/95/99", m.samples ? [num(m.p50, 1), num(m.p95, 1), num(m.p99, 1)].join(" / ") + " ms · last " + m.samples : "—"],
+    ["churn", m.joins + " joined · " + m.holds + " held · " + m.resumes + " resumed · " + m.leaves + " left · " + m.full + " full"],
+    ["player checks", m.accountReads + " D1 attempts · " + m.readFailures + " failed · " + m.sweeps + " sweeps"]]);
+}
 function roomCard(row) {
   var st = row.state || {}, r = row.rates || {}, pk = row.peaks || {}, L = S.limits;
+  var seats = st.seats;
   var zones = st.zones ? Object.keys(st.zones).map(function (z) { return z + " " + st.zones[z]; }).join(", ") : "";
   var sfuAvg = r.sfu ? (r.sfuMs || 0) / r.sfu : 0;
-  var body = fields([["sockets", st.sockets], ["in hub", st.hub], ["hidden tabs", st.hidden], ["driving", st.driving],
+  var body = fields([["sockets", st.sockets],
+    ["connected", seats && seats.connected + " players · " + seats.activeBodies + " driving"],
+    ["other sockets", seats && seats.commons + " Commons · " + seats.otherSockets + " closing or pending"],
+    ["seats", seats && seats.held + " held · " + seats.reserved + " travellers · " + seats.expired + " expired"],
+    ["routing joins", seats && seats.joiningAccounts], ["in hub", st.hub], ["hidden tabs", st.hidden], ["driving", st.driving],
     ["npc host", st.host ? st.host + " · " + st.followers + " following" : "none"], ["voice", (st.speaking || 0) + " speaking · " + (st.listening || 0) + " listening"],
     ["doors", st.doors], ["zones", zones || "—"], ["flush", st.flushPending ? "pending" : "idle"], ["next alarm", st.alarmAt ? "in " + dur(st.alarmAt - now()) : "none"],
     ["reports lost", row.failed || 0], ["cleanup running", st.cleanupBusy || 0],
@@ -169,14 +190,16 @@ function roomCard(row) {
     ["alarm started", st.alarmStarted ? dur(now() - st.alarmStarted) + " ago" : "none"],
     ["alarm finished", st.alarmFinished ? dur(now() - st.alarmFinished) + " ago" : "none"],
     ["alarm registered", st.alarmRegisteredAt ? (st.alarmRegisteredAt < now() ? "overdue " + dur(now() - st.alarmRegisteredAt) : "in " + dur(st.alarmRegisteredAt - now())) : "none"]]);
-  var bars = cpuBar(r) + bar("player records", st.players, st.maxPlayers, num(st.players) + " / " + num(st.maxPlayers))
+  body += watchFields(st.sample, row.sampled || row.lastSeen);
+  var used = seats ? seats.occupied : st.players;
+  var bars = cpuBar(r) + bar(seats ? "admission" : "player records", used, st.maxPlayers, num(used) + " / " + num(st.maxPlayers))
     + bar("messages in", r.in || 0, L.requestsPerSecond, num(r.in, 1) + "/s of ~" + L.requestsPerSecond)
     + bar("snapshots", r.snapshots || 0, st.tickHz, num(r.snapshots, 1) + " of " + st.tickHz + " Hz · worst " + num(pk.late) + " ms late")
     + bar("sent", r.out || 0, L.requestsPerSecond * 4, num(r.out, 1) + " msg/s · " + num((r.outBytes || 0) / 1024, 1) + " KB/s")
     + bar("npc frames in", r.npc || 0, 20, num(r.npc, 1) + "/s · relayed " + num(r.npcOut, 1) + "/s · " + num((r.npcBytes || 0) / 1024, 1) + " KB/s of the sent")
     + bar("pulled voices", st.maxPulled || 0, st.pullCap, (st.pulled || 0) + " total · max " + (st.maxPulled || 0) + " / " + st.pullCap)
     + bar("voice cleanup", st.cleanup || 0, st.cleanupCap, (st.cleanup || 0) + " / " + st.cleanupCap)
-    + (st.attachMax !== undefined ? bar("largest attachment", st.attachMax, L.attachmentBytes, num(st.attachMax / 1024, 1) + " / " + (L.attachmentBytes / 1024) + " KB") : "")
+    + (st.attachMax !== undefined ? bar("attachment JSON", st.attachMax, L.attachmentBytes, num(st.attachMax / 1024, 1) + " / " + (L.attachmentBytes / 1024) + " KB") : "")
     + bar("sfu", sfuAvg, 5000, num(r.sfu, 2) + " calls/s · avg " + num(sfuAvg) + " ms · worst " + num(pk.sfuMax) + " ms · " + num(r.sfuFail, 2) + " failed/s")
     + bar("voice requests", r.voiceRefused || 0, Math.max(r.voiceOps || 0, 0.01), num(r.voiceOps, 2) + "/s · " + num(r.voiceRefused, 2) + " refused/s");
   return body + '<div class="bars">' + bars + "</div>";
@@ -261,6 +284,7 @@ function roomZones(room, t, current) {
       var moved = t - movedAt < 3000;
       html += '<div class="sock' + (you ? " you" : "") + (moved ? " moved" : "") + '"><span class="who">' + esc(s.login) + "</span>"
         + (s.host ? ' <span class="pill ok">npc host</span>' : "") + (you ? ' <span class="pill mute">you</span>' : "")
+        + (s.held ? ' <span class="pill warn">held</span>' : "")
         + '<div class="meta">' + esc((s.body || "no Ooga") + " · " + (s.hub ? "hub" : "away from hub") + (s.visible ? "" : " · tab hidden")
         + " · voice " + s.voice + (s.voice !== "off" && s.muted ? " (muted)" : "") + (s.pulled ? " · hears " + s.pulled : "")
         + " · on for " + dur(room.lastSeen - s.since) + " at report · heard " + dur(heard) + " ago") + "</div></div>";
@@ -274,8 +298,9 @@ function renderZones(rows, t) {
   var html = "", current = new Map();
   rows.forEach(function (room) {
     if (room.cls !== "Room") return;
-    html += '<article class="room"><h3>' + esc(room.key) + " " + statusPill(room, t) + '</h3><p class="sample">Received '
-      + clock(room.lastSeen) + " · " + dur(t - room.lastSeen) + " ago · build " + esc(room.version ? room.version.slice(0, 8) : "unavailable")
+    var at = room.sampled || room.lastSeen;
+    html += '<article class="room"><h3>' + esc(room.key) + " " + statusPill(room, t) + '</h3><p class="sample">' + (room.sampled ? "Sampled " : "Received ")
+      + clock(at) + " · " + dur(Math.max(0, t - at)) + " ago · build " + esc(room.version ? room.version.slice(0, 8) : "unavailable")
       + "</p>" + roomZones(room, t, current) + "</article>";
   });
   S.previous = current;
@@ -343,7 +368,7 @@ function renderLog() {
 
 function renderTiles(t) {
   var busy = 0, rooms = 0, sockets = 0, games = 0, gameSockets = 0, voice = 0, drops = 0, hour = t - 3600000;
-  var accounts = new Set(), complete = true;
+  var accounts = new Set(), connected = new Set(), complete = true, holdsKnown = true;
   S.objects.forEach(function (row) {
     if (stale(row, t)) return;
     if (BUSY[row.status]) busy++;
@@ -355,10 +380,15 @@ function renderTiles(t) {
     voice += st.speaking + st.listening;
     if (st.players === 0) return;
     if (!st.rows || st.rows.length !== st.players) { complete = false; return; }
-    st.rows.forEach(function (s) { accounts.add(s.id); });
+    st.rows.forEach(function (s) {
+      accounts.add(s.id);
+      if (s.held === undefined) holdsKnown = false;
+      else if (!s.held) connected.add(s.id);
+    });
   });
   for (var i = 0; i < S.events.length; i++) if (S.events[i].kind === "leave" && S.events[i].at >= hour) drops++;
   $("tiles").innerHTML = [["busy objects", busy + " / " + S.objects.size], ["Room accounts", rooms && complete ? accounts.size : "—"],
+    ["connected accounts", rooms && complete && holdsKnown ? connected.size : "—"],
     ["Room sockets", rooms && Number.isFinite(sockets) ? sockets : "—"], ["Room voice records", rooms && Number.isFinite(voice) ? voice : "—"],
     ["game sockets", games && Number.isFinite(gameSockets) ? gameSockets : "—"], ["drops, last hour", drops], ["log lines", S.events.length]]
     .map(function (t) { return '<div class="tile"><b>' + esc(t[1]) + "</b><span>" + esc(t[0]) + "</span></div>"; }).join("");

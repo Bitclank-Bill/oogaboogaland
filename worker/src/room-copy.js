@@ -229,6 +229,12 @@ export const copyRoom = {
     copyRoom.sweepAway(room, Date.now());
     return room.away.size - (room.away.has(id) ? 1 : 0);
   },
+  // Inspector equivalent for a new account. Reading a report must never release a seat or write storage.
+  inspectAway(room, now) {
+    let expired = 0;
+    for (const entry of room.away.values()) if (now - entry.at > AWAY_MS) expired++;
+    return { reserved: room.away.size - expired, expired };
+  },
   // The account is back on the island: its kept seat goes. True when it had one.
   returned(room, id) {
     if (!room.away || !room.away.delete(id)) return false;

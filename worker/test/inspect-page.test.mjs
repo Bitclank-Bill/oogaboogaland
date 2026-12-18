@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
 import { PAGE } from "../src/inspect-page.js";
+import { roomMetrics } from "../src/inspect-room.js";
 import { absorb, cleanReport, LIMITS, STALE_MS } from "../src/inspector-logic.js";
 
 const at = 1000000;
@@ -51,4 +52,16 @@ test("missing detail prevents an account total and stale detail stays visible bu
   update([room("aquarium", [player(2, "two", "aquarium")], later)], [], later);
   assert.match(zones.innerHTML, /Room:island.*stale \(live\).*5m\d+s ago.*>one</);
   assert.match(tiles.innerHTML, /<b>1<\/b><span>Room accounts.*<b>1<\/b><span>Room sockets/);
+});
+
+test("connected accounts exclude held rows and capacity includes unexpired traveller seats", () => {
+  const r = room("island", [{ ...player(1, "one", "casino"), held: true }, { ...player(2, "two", "factory"), held: false }]);
+  const meter = roomMetrics(at - 1000);
+  meter.incoming("chat", "🐒");
+  r.state.sample = meter.report();
+  r.state.seats = { connected: 1, activeBodies: 0, held: 1, reserved: 1, expired: 0, commons: 0, otherSockets: 0, occupied: 3 };
+  const { elements: { zones, cards, tiles } } = page([r]);
+  assert.match(tiles.innerHTML, /<b>2<\/b><span>Room accounts.*<b>1<\/b><span>connected accounts/);
+  assert.match(cards.innerHTML, /chat 1 \(4 B\).*admission.*3 \/ 32/);
+  assert.match(zones.innerHTML, />one<.*>held</);
 });

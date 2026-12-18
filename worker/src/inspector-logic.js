@@ -60,7 +60,8 @@ export const cleanReport = (raw) => {
   const state = raw.state && typeof raw.state === "object" && !Array.isArray(raw.state) ? cleanValue(raw.state) : null;
   const wake = raw.wake && Number.isSafeInteger(raw.wake.sockets) && raw.wake.sockets >= 0 ? { sockets: raw.wake.sockets } : null;
   const events = Array.isArray(raw.events) ? raw.events.slice(0, 64).map(cleanEvent).filter(Boolean) : [];
-  return { cls: raw.cls, name: raw.name, span: finite(raw.span) && raw.span > 0 ? raw.span : 0, version: str(raw.version, 64),
+  return { cls: raw.cls, name: raw.name, at: Number.isSafeInteger(raw.at) && raw.at > 0 ? raw.at : 0,
+    span: finite(raw.span) && raw.span > 0 ? raw.span : 0, version: str(raw.version, 64),
     wake, state, counters: numbers(raw.counters), peaks: numbers(raw.peaks), events,
     dropped: Number.isSafeInteger(raw.dropped) && raw.dropped > 0 ? raw.dropped : 0,
     failed: Number.isSafeInteger(raw.failed) && raw.failed > 0 ? raw.failed : 0 };
@@ -70,13 +71,17 @@ export const cleanReport = (raw) => {
 // object's last report; a wake carries how many sockets came through it, which is how a reset is told from a nap.
 export const absorb = (prev, r, now) => {
   const key = keyOf(r), events = [];
+  // A slow RPC may reach us after a later sample. Retain its log lines without making old state appear fresh.
+  // Bound clock skew so an erroneous future timestamp cannot suppress subsequent reports indefinitely.
+  const sampled = r.at && r.at <= now + 60000 ? r.at : 0;
+  if (prev && sampled && sampled < prev.sampled) return { row: prev, events: r.events.map((e) => ({ ...e, key })) };
   const state = r.state || (prev ? prev.state : null);
   const rates = {};
   if (r.span >= 500) for (const [k, n] of Object.entries(r.counters)) rates[k] = n / (r.span / 1000);
   const row = {
     key, cls: r.cls, name: r.name,
     status: state && typeof state.status === "string" ? state.status : prev ? prev.status : "unknown",
-    state, firstSeen: prev ? prev.firstSeen : now, lastSeen: now,
+    state, sampled, firstSeen: prev ? prev.firstSeen : now, lastSeen: now,
     wakes: (prev ? prev.wakes : 0) + (r.wake && prev ? 1 : 0),
     slept: r.wake && prev ? now - prev.lastSeen : prev ? prev.slept : 0,
     version: r.version || (prev ? prev.version : ""),
