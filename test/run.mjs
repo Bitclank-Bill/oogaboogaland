@@ -58720,11 +58720,15 @@ const raceRigChecks = async () => {
     // The offshore haze follows eye distance and the exposed lava cools at the waterline.
     // All three fragment snapshots include the wax highlight, the spillway glyphs and the higher contrast over ice.
     // Merge Rock adds mineral veins only on quartz. Pin the entire new fragment and the prior paths below.
-    "e5bf3f9bdbac7e0245af004c13e6ffa85628c23044a2df2002f43509f00d696b",
+    // The chapel path adds cut-out code and a polished marble block, both opt-in and removed below.
+    "d758b692150cde343050def4b821c8055097c2680a90be715e522c7226235737",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   const fragment = context.window.__ordinaryRigProof[1];
-  const withoutQuartz = fragment
+  const withoutMarblePath = fragment
+    .replace(/  \/\/ Cut-out code keeps only its ink\.\n[^\n]*\n/, "")
+    .replace(/  \} else if \(uPolishedStone && uChrome > 0\.0\) \{\n[\s\S]*?(?=  \} else if \(uPolishedStone\) \{)/, "");
+  const withoutQuartz = withoutMarblePath
     .replace(/uniform bool uQuartzSkin;\n[\s\S]*?(?=\/\/ Solid ice seen from outside)/, "")
     .replace(/  if \(uQuartzSkin\) \{\n[\s\S]*?\n  \}\n/, "");
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path",
