@@ -1028,6 +1028,8 @@
   };
   chairButtons[0].addEventListener("click", inspectChair); chairButtons[1].addEventListener("click", dismissChair);
   ctx.takeChairInvite = () => { const invite = requestedChair; requestedChair = null; return invite; };
+  // A held poker seat's card in every place but the Ember Den, which hands it over and takes it back (held-seat.js).
+  window.BL.heldSeat = window.BL.heldSeat.create({ go });
   const unsubscribeChair = net.subscribeChairInvites(msg => {
     if ("sent" in msg) { BL.hud.toast(msg.sent ? "Chair invitation sent." : "The invitation could not be delivered."); return; }
     offeredChair = msg;
