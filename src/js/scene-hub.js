@@ -13925,6 +13925,12 @@
     }
     for (const node of targets) input.remove(node);
     for (const node of placed) removeChild(root, node);
+    // The lift is in world coordinates, outside the Sphere's placed subtree.
+    const deepPool = timechainIsland.deepPool;
+    if (deepPool) {
+      removeChild(root, deepPool.bubble);
+      for (const puff of deepPool.pop) removeChild(root, puff);
+    }
     // The hill's plug for a chat's copy (`buildLibraryPlug`) hangs on the root outside `placed`.
     if (libraryPlugNode) removeChild(root, libraryPlugNode);
     if (physics) { physics.dispose(); physics = null; }

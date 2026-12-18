@@ -38887,6 +38887,7 @@ const deepLessonControls = { name: "deep lesson controls", why: "regression: rel
   record("deep lesson: opposing touch controls release independently, the first silent ring drains visibly, and paper ebbs", Object.values(r).every(Boolean), JSON.stringify(r));
 } };
 scene("deep", { query: "wip=deep&character=portlandhodl&pos=0", steps: [deepLessonControls, trip("deep")] });
+scene("deep", { label: "deep release return", query: "wip=deep&character=portlandhodl&pos=0&hubcache=release&terrainworker=0", steps: [trip("deep")] });
 scene("keep", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepFud, keepFudLobby, keepLink, keepPieces, trip("keep", null, "bifrost")] });
 // The halls step out to the yard, their own neighbour, so the kept island's own changes stay out of the reading.
 // A FUD Island run by a party of one, which the page holds itself where there is no backend (keep-fud-run.js `solo`,
