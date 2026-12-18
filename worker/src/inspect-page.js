@@ -3,6 +3,7 @@
 // then updates as objects report (inspector.js). Everything it shows arrived from the objects themselves, and its CPU
 // figures are the estimate cpu-model.js makes of their rates. Light or dark in the Hum app's palette, as /map is.
 import { CPU_MODEL } from "./cpu-model.js";
+import { STALE_MS } from "./inspector-logic.js";
 
 export const PAGE = String.raw`<!doctype html>
 <html lang="en">
@@ -63,7 +64,10 @@ h2 { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: u
 .bar .fill.warn { background: var(--warn); } .bar .fill.bad { background: var(--bad); }
 .bar.cpu .t span:first-child { color: var(--accent-text); font-weight: 600; }
 .foot { padding: 8px 16px; border-top: 1px solid var(--line); color: var(--soft); font-size: 12px; }
-.zones { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+.room { margin: 16px 0 24px; }
+.room h3 { margin: 0; font: 600 15px var(--mono); overflow-wrap: anywhere; }
+.sample { margin: 4px 0 10px; color: var(--soft); font-size: 13px; }
+.zones { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 16px; }
 .zone { background-color: var(--card); background-image: var(--card-img); box-shadow: var(--shadow-card); border-radius: 16px; overflow: hidden; }
 .zone h4 { margin: 0; padding: 9px 14px; font: 600 13px var(--mono); border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; }
 .sock { padding: 7px 14px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
@@ -92,10 +96,11 @@ label { color: var(--soft); font-size: 13px; display: inline-flex; gap: 6px; ali
   <header><div class="head"><h1>Durable Objects · Ooga Booga Land</h1><span id="feed" class="pill mute">Connecting</span></div>
     <div class="theme" id="theme" role="radiogroup" aria-label="Appearance"><button type="button" role="radio" data-choice="system">System</button><button type="button" role="radio" data-choice="light">Light</button><button type="button" role="radio" data-choice="dark">Dark</button></div></header>
   <section class="tiles" id="tiles"></section>
+  <p class="sample">Counts use each object’s latest report and exclude stale samples. Room accounts include held players and count each ID once across Rooms. A dash means there’s too little detail to count. Player records omit seats reserved for travellers.</p>
   <h2>Objects</h2>
   <section class="cards" id="cards"></section>
-  <h2>Island sockets by zone</h2>
-  <section class="zones" id="zones"></section>
+  <h2>Room players by zone</h2>
+  <section id="zones"></section>
   <h2>Log</h2>
   <div class="controls">
     <input type="search" id="filter" placeholder="Filter by login, zone or kind" aria-label="Filter the log">
@@ -106,7 +111,7 @@ label { color: var(--soft); font-size: 13px; display: inline-flex; gap: 6px; ali
 </main>
 <script nonce="__NONCE__">
 "use strict";
-var S = { objects: new Map(), events: [], limits: {}, you: null, offset: 0, zoneOf: new Map(), movedAt: new Map() };
+var S = { objects: new Map(), events: [], limits: {}, you: null, offset: 0, previous: new Map() };
 var $ = function (id) { return document.getElementById(id); };
 var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
 var now = function () { return Date.now() + S.offset; };
@@ -123,6 +128,7 @@ var clock = function (t) { return new Date(t).toLocaleTimeString([], { hour12: f
 var num = function (n, d) { return n === undefined || n === null ? "—" : Number(n).toFixed(d || 0); };
 var label = function (key) { var i = key.indexOf(":"); return key.slice(i + 1) + " : " + key.slice(0, i); };
 var BUSY = { live: 1, running: 1, open: 1 };
+var STALE_MS = ${STALE_MS};
 var CPU = ${JSON.stringify(CPU_MODEL)};
 
 // The estimated CPU of an object's messages in and sends out a second (cpu-model.js), against its one thread.
@@ -141,9 +147,14 @@ function fields(list) {
   for (var i = 0; i < list.length; i++) if (list[i][1] !== undefined) out += "<dt>" + esc(list[i][0]) + " =</dt><dd>" + esc(list[i][1]) + "</dd>";
   return '<dl class="fields">' + out + "</dl>";
 }
-function statusPill(row) {
-  var s = row.status, cls = BUSY[s] ? "ok" : s === "stale" ? "warn" : "mute";
-  return '<span class="pill ' + cls + '">' + esc(s === "stale" && row.was ? "stale (" + row.was + ")" : s) + "</span>";
+// The Inspector marks busy rows stale on an alarm. Age them here too if the viewer loses its feed.
+function stale(row, t) {
+  return row.status === "stale" || (BUSY[row.status] && t - row.lastSeen >= STALE_MS);
+}
+function statusPill(row, t) {
+  if (stale(row, t)) return '<span class="pill warn">stale (' + esc(row.was || row.status) + ')</span>';
+  if (!row.state) return '<span class="pill mute">unavailable</span>';
+  return '<span class="pill ' + (BUSY[row.status] ? "ok" : "mute") + '">' + esc(row.status) + "</span>";
 }
 
 function roomCard(row) {
@@ -158,7 +169,7 @@ function roomCard(row) {
     ["alarm started", st.alarmStarted ? dur(now() - st.alarmStarted) + " ago" : "none"],
     ["alarm finished", st.alarmFinished ? dur(now() - st.alarmFinished) + " ago" : "none"],
     ["alarm registered", st.alarmRegisteredAt ? (st.alarmRegisteredAt < now() ? "overdue " + dur(now() - st.alarmRegisteredAt) : "in " + dur(st.alarmRegisteredAt - now())) : "none"]]);
-  var bars = cpuBar(r) + bar("players", st.players, st.maxPlayers, (st.players || 0) + " / " + st.maxPlayers)
+  var bars = cpuBar(r) + bar("player records", st.players, st.maxPlayers, num(st.players) + " / " + num(st.maxPlayers))
     + bar("messages in", r.in || 0, L.requestsPerSecond, num(r.in, 1) + "/s of ~" + L.requestsPerSecond)
     + bar("snapshots", r.snapshots || 0, st.tickHz, num(r.snapshots, 1) + " of " + st.tickHz + " Hz · worst " + num(pk.late) + " ms late")
     + bar("sent", r.out || 0, L.requestsPerSecond * 4, num(r.out, 1) + " msg/s · " + num((r.outBytes || 0) / 1024, 1) + " KB/s")
@@ -209,14 +220,14 @@ function edgeCard(row) {
   return fields([["refusals, last hour", n]]);
 }
 
-function renderCards() {
-  var rows = Array.from(S.objects.values()).sort(function (a, b) { return (BUSY[b.status] ? 1 : 0) - (BUSY[a.status] ? 1 : 0) || b.lastSeen - a.lastSeen; });
+function renderCards(rows, t) {
   if (!rows.length) { $("cards").innerHTML = '<div class="empty">No object has reported yet.</div>'; return; }
   var html = "";
   for (var i = 0; i < rows.length; i++) {
-    var row = rows[i], t = now();
-    var inner = row.cls === "Room" ? roomCard(row) : row.cls === "GameHost" ? gameCard(row) : row.cls === "Audience" ? audienceCard(row) : edgeCard(row);
-    html += '<article class="card' + (BUSY[row.status] ? " busy" : row.status === "stale" ? " stale" : "") + '"><h3><span>' + esc(label(row.key)) + "</span>" + statusPill(row) + "</h3>" + inner
+    var row = rows[i];
+    var inner = row.cls === "Worker" ? edgeCard(row) : !row.state ? '<div class="empty">State unavailable.</div>'
+      : row.cls === "Room" ? roomCard(row) : row.cls === "GameHost" ? gameCard(row) : audienceCard(row);
+    html += '<article class="card' + (stale(row, t) ? " stale" : BUSY[row.status] ? " busy" : "") + '"><h3><span>' + esc(label(row.key)) + "</span>" + statusPill(row, t) + "</h3>" + inner
       + '<div class="foot">seen ' + dur(t - row.lastSeen) + " ago · known for " + dur(t - row.firstSeen)
       + (row.wakes ? " · woke " + row.wakes + "×, last after " + dur(row.slept) + " asleep" : "") + (row.version ? " · version " + esc(row.version.slice(0, 8)) : "") + "</div></article>";
   }
@@ -226,34 +237,49 @@ function renderCards() {
   for (var j = 0; j < fills.length; j++) fills[j].style.width = fills[j].getAttribute("data-w") + "%";
 }
 
-function renderZones() {
-  var room = null;
-  S.objects.forEach(function (row) { if (row.cls === "Room" && (!room || row.lastSeen > room.lastSeen)) room = row; });
-  var rows = room && room.state && room.state.rows;
-  if (!rows) { $("zones").innerHTML = '<div class="empty">' + (room ? "Socket rows arrive with the room's next report while this page is open." : "The island room has not reported yet.") + "</div>"; return; }
-  if (!rows.length) { $("zones").innerHTML = '<div class="empty">Nobody is in the island room.</div>'; return; }
-  var groups = {}, t = now();
+function roomZones(room, t, current) {
+  var st = room.state, rows = st && st.rows;
+  if (!st) return '<div class="empty">State unavailable.</div>';
+  if (st.players === 0) return '<div class="empty">No players at last report.</div>';
+  if (!rows || !rows.length) return '<div class="empty">Player detail unavailable · ' + num(st.players) + ' reported.</div>';
+  var groups = Object.create(null);
   for (var i = 0; i < rows.length; i++) {
     var s = rows[i];
-    if (S.zoneOf.has(s.id) && S.zoneOf.get(s.id) !== s.zone) S.movedAt.set(s.id, t);
-    S.zoneOf.set(s.id, s.zone);
     (groups[s.zone] = groups[s.zone] || []).push(s);
   }
-  var html = "";
+  var html = rows.length === st.players ? "" : '<div class="empty">Partial detail · ' + rows.length + ' of ' + num(st.players) + ' players.</div>';
+  html += '<div class="zones">';
   Object.keys(groups).sort().forEach(function (z) {
-    var list = groups[z].sort(function (a, b) { return a.login < b.login ? -1 : 1; });
+    var list = groups[z].sort(function (a, b) { return a.login === b.login ? a.id - b.id : a.login < b.login ? -1 : 1; });
     html += '<div class="zone"><h4><span>' + esc(z) + "</span><span>" + list.length + "</span></h4>";
     for (var i = 0; i < list.length; i++) {
-      var s = list[i], heard = t - s.heard, you = S.you && s.id === S.you.id, moved = t - (S.movedAt.get(s.id) || 0) < 3000;
+      var s = list[i], heard = t - s.heard, you = S.you && s.id === S.you.id;
+      // Two reports can include the same account during travel. Only highlight moves within this Room.
+      var key = room.key + ":" + s.id, prev = S.previous.get(key);
+      var movedAt = prev && prev.zone !== z ? t : prev && prev.movedAt;
+      current.set(key, { zone: z, movedAt: movedAt });
+      var moved = t - movedAt < 3000;
       html += '<div class="sock' + (you ? " you" : "") + (moved ? " moved" : "") + '"><span class="who">' + esc(s.login) + "</span>"
         + (s.host ? ' <span class="pill ok">npc host</span>' : "") + (you ? ' <span class="pill mute">you</span>' : "")
         + '<div class="meta">' + esc((s.body || "no Ooga") + " · " + (s.hub ? "hub" : "away from hub") + (s.visible ? "" : " · tab hidden")
         + " · voice " + s.voice + (s.voice !== "off" && s.muted ? " (muted)" : "") + (s.pulled ? " · hears " + s.pulled : "")
-        + " · on " + dur(t - s.since) + " · heard " + dur(heard) + " ago") + "</div></div>";
+        + " · on for " + dur(room.lastSeen - s.since) + " at report · heard " + dur(heard) + " ago") + "</div></div>";
     }
     html += "</div>";
   });
-  $("zones").innerHTML = html;
+  return html + "</div>";
+}
+
+function renderZones(rows, t) {
+  var html = "", current = new Map();
+  rows.forEach(function (room) {
+    if (room.cls !== "Room") return;
+    html += '<article class="room"><h3>' + esc(room.key) + " " + statusPill(room, t) + '</h3><p class="sample">Received '
+      + clock(room.lastSeen) + " · " + dur(t - room.lastSeen) + " ago · build " + esc(room.version ? room.version.slice(0, 8) : "unavailable")
+      + "</p>" + roomZones(room, t, current) + "</article>";
+  });
+  S.previous = current;
+  $("zones").innerHTML = html || '<div class="empty">No Room has reported yet.</div>';
 }
 
 function describe(e) {
@@ -315,29 +341,45 @@ function renderLog() {
   $("log").innerHTML = html || '<div class="empty">No lines' + (q || drops ? " match." : " yet.") + "</div>";
 }
 
-function renderTiles() {
-  var awake = 0, sockets = 0, voice = 0, drops = 0, hour = now() - 3600000;
+function renderTiles(t) {
+  var busy = 0, rooms = 0, sockets = 0, games = 0, gameSockets = 0, voice = 0, drops = 0, hour = t - 3600000;
+  var accounts = new Set(), complete = true;
   S.objects.forEach(function (row) {
-    if (BUSY[row.status]) awake++;
+    if (stale(row, t)) return;
+    if (BUSY[row.status]) busy++;
     var st = row.state || {};
-    if (row.cls === "Room" || row.cls === "GameHost") sockets += st.sockets || 0;
-    if (row.cls === "Room") voice += (st.speaking || 0) + (st.listening || 0);
+    if (row.cls === "GameHost") { games++; gameSockets += st.sockets; }
+    if (row.cls !== "Room") return;
+    rooms++;
+    sockets += st.sockets;
+    voice += st.speaking + st.listening;
+    if (st.players === 0) return;
+    if (!st.rows || st.rows.length !== st.players) { complete = false; return; }
+    st.rows.forEach(function (s) { accounts.add(s.id); });
   });
   for (var i = 0; i < S.events.length; i++) if (S.events[i].kind === "leave" && S.events[i].at >= hour) drops++;
-  $("tiles").innerHTML = [["busy objects", awake + " / " + S.objects.size], ["sockets", sockets], ["in voice", voice], ["drops, last hour", drops], ["log lines", S.events.length]]
+  $("tiles").innerHTML = [["busy objects", busy + " / " + S.objects.size], ["Room accounts", rooms && complete ? accounts.size : "—"],
+    ["Room sockets", rooms && Number.isFinite(sockets) ? sockets : "—"], ["Room voice records", rooms && Number.isFinite(voice) ? voice : "—"],
+    ["game sockets", games && Number.isFinite(gameSockets) ? gameSockets : "—"], ["drops, last hour", drops], ["log lines", S.events.length]]
     .map(function (t) { return '<div class="tile"><b>' + esc(t[1]) + "</b><span>" + esc(t[0]) + "</span></div>"; }).join("");
 }
 
-function render() { renderTiles(); renderCards(); renderZones(); renderLog(); }
+function render() {
+  var t = now(), rows = Array.from(S.objects.values()).sort(function (a, b) { return a.key < b.key ? -1 : a.key > b.key ? 1 : 0; });
+  renderTiles(t); renderCards(rows, t); renderZones(rows, t); renderLog();
+}
 
 function apply(msg) {
   S.offset = msg.now - Date.now();
   if (msg.t === "snapshot") {
-    S.objects = new Map(); S.events = msg.events.slice(); S.limits = msg.limits; S.you = msg.you;
+    S.objects = new Map(); S.previous.clear(); S.events = msg.events.slice(); S.limits = msg.limits; S.you = msg.you;
     msg.objects.forEach(function (row) { S.objects.set(row.key, row); });
   } else {
     msg.remove.forEach(function (key) { S.objects.delete(key); });
-    msg.upsert.forEach(function (row) { S.objects.set(row.key, row); });
+    msg.upsert.forEach(function (row) {
+      var prev = S.objects.get(row.key);
+      if (!prev || row.lastSeen >= prev.lastSeen) S.objects.set(row.key, row);
+    });
     S.events = S.events.concat(msg.events);
     if (S.events.length > 500) S.events = S.events.slice(-500);
   }
@@ -370,7 +412,7 @@ $("theme").addEventListener("click", function (ev) { var b = ev.target.closest("
 choose(document.documentElement.getAttribute("data-theme") || "system");
 $("filter").addEventListener("input", renderLog);
 $("drops").addEventListener("change", renderLog);
-setInterval(function () { if (!document.hidden) { renderTiles(); renderCards(); renderZones(); renderLog(); } }, 1000);
+setInterval(function () { if (!document.hidden) render(); }, 1000);
 render();
 connect();
 </script>

@@ -1,0 +1,54 @@
+// Regression #1481. Drive the private page's own snapshot and update handlers with the Inspector's wire rows.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { runInNewContext } from "node:vm";
+import { PAGE } from "../src/inspect-page.js";
+import { absorb, cleanReport, LIMITS, STALE_MS } from "../src/inspector-logic.js";
+
+const at = 1000000;
+const report = (name, state, seen = at, cls = "Room") => absorb(null, cleanReport({ cls, name, version: "build123", state }), seen).row;
+const player = (id, login, zone) => ({ id, login, zone, since: at - 1000, heard: at, voice: "off" });
+const room = (name, rows, seen) => report(name, { status: rows.length ? "live" : "empty", rows, players: rows.length,
+  maxPlayers: 32, sockets: rows.length, speaking: 0, listening: 0 }, seen);
+
+function page(objects) {
+  let socket;
+  const elements = {};
+  const document = {
+    documentElement: { getAttribute: () => null, removeAttribute() {} },
+    getElementById: (id) => elements[id] ||= { value: "", querySelectorAll: () => [], addEventListener() {} },
+  };
+  const script = [...PAGE.matchAll(/<script [^>]+>([\s\S]*?)<\/script>/g)].at(-1)[1];
+  runInNewContext(script, { document, location: {}, WebSocket: class { constructor() { socket = this; } }, setInterval() {} });
+  const send = (msg) => socket.onmessage({ data: JSON.stringify({ now: at, events: [], ...msg }) });
+  send({ t: "snapshot", objects, limits: LIMITS });
+  return { elements, update: (upsert, remove = [], now = at) => send({ t: "update", upsert, remove, now }) };
+}
+
+test("equal-time Room reports retain their own zones and count an account once across Rooms, games and voice", () => {
+  const island = room("island", [player(1, "one", "casino"), player(2, "two", "factory")]);
+  const aquarium = room("aquarium", [player(1, "one", "aquarium")]);
+  aquarium.state.rows[0].voice = "speaking";
+  aquarium.state.speaking = 1;
+  const game = report("table", { status: "open", sockets: 1 }, at, "GameHost");
+  const { elements: { zones, tiles }, update } = page([island, game, aquarium, room("copy:9", [])]);
+  assert.match(zones.innerHTML, /Room:aquarium.*build123.*>aquarium<.*>one<.*Room:copy:9.*No players.*Room:island.*>casino<.*>one<.*>factory<.*>two</);
+  assert.match(tiles.innerHTML, /<b>2<\/b><span>Room accounts.*<b>3<\/b><span>Room sockets.*<b>1<\/b><span>Room voice records.*<b>1<\/b><span>game sockets/);
+  update([room("island", [], at - 1)]);
+  assert.match(zones.innerHTML, /Room:island.*>casino</);
+  assert.doesNotMatch(zones.innerHTML, /sock moved/);
+  update([room("island", [player(2, "two", "casino")])], ["Room:copy:9"]);
+  assert.match(zones.innerHTML, /Room:aquarium.*>one<.*Room:island.*sock moved.*>two</);
+  assert.doesNotMatch(zones.innerHTML, /Room:copy:9/);
+});
+
+test("missing detail prevents an account total and stale detail stays visible but leaves the totals", () => {
+  const { elements: { zones, tiles }, update } = page([room("island", [player(1, "one", "casino")]),
+    report("aquarium", { status: "live", players: 1, sockets: 1 })]);
+  assert.match(zones.innerHTML, /Room:aquarium.*Player detail unavailable.*Room:island.*>one</);
+  assert.match(tiles.innerHTML, /<b>—<\/b><span>Room accounts/);
+  const later = at + STALE_MS;
+  update([room("aquarium", [player(2, "two", "aquarium")], later)], [], later);
+  assert.match(zones.innerHTML, /Room:island.*stale \(live\).*5m\d+s ago.*>one</);
+  assert.match(tiles.innerHTML, /<b>1<\/b><span>Room accounts.*<b>1<\/b><span>Room sockets/);
+});
