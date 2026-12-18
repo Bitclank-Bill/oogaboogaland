@@ -533,6 +533,34 @@ test("contract: private provider windows feed measured CPU per socket home witho
   assert.equal(meter.sample(1, at).cpu, 2);
 });
 
+test("contract: an unwatched high-capacity venue counts every serialized roster or voice send and only its bytes", async () => {
+  const env = { ENVIRONMENT: "staging", DESTINATION_ADMISSION: "1", DESTINATION_CAPACITY: "200",
+    MOVEMENT_HOST: "partitioned", DESTINATION_ARCADE: "1" };
+  const { room, ready } = roomHost({ name: "arcade", env, inspector: false });
+  await ready;
+  const sent = [], ws = { send(data) { sent.push(data); } };
+  for (const t of ["welcome", "join", "body", "zone", "leave", "voice", "site-roster"])
+    assert.ok(room.send(ws, { t, message: "🐒" }));
+  const shared = '{"t":"voice-shared","privateSession":"redacted"}';
+  room.send(ws, shared);
+  room.send(ws, shared);
+  room.send(ws, '{"t":"venue-roster","full":true}');
+  room.send(ws, new ArrayBuffer(10));
+  room.send(ws, { t: "voices" });
+  assert.equal(room.send({ send() { throw new Error(); } }, shared), false);
+  const { wire } = room.islandOperations();
+  assert.equal(wire.sentBytes, sent.reduce((n, data) => n + (typeof data === "string" ? Buffer.byteLength(data) : data.byteLength), 0));
+  assert.equal(wire.sends, sent.length);
+  assert.deepEqual([wire.welcome, wire.legacy, wire.roster, wire.site, wire.voice, wire.failed], [1, 4, 1, 1, 3, 1]);
+  assert.equal(wire.voiceBytes, 2 * Buffer.byteLength(shared) + Buffer.byteLength(sent[5]));
+  assert.doesNotMatch(JSON.stringify(wire), /redacted|privateSession/);
+  wire.voice = 0;
+  assert.equal(room.inspectState(false).seats.wire.voice, 3);
+  for (const name of ["island:1", "dsb-studio"]) assert.equal(room.inspect.venueWire(env, name), null);
+  for (const change of [{ DESTINATION_CAPACITY: "32" }, { ENVIRONMENT: "production" }, { DESTINATION_ARCADE: "0" }])
+    assert.equal(room.inspect.venueWire({ ...env, ...change }, "arcade"), null);
+});
+
 test("rule: public venue drain reads are limited to enabled destinations", async () => {
   for (const [name, flag] of [["emberden-casino", "CASINO"], ["timechain-sphere", "SPHERE"],
     ["dsb-studio", "STUDIO"], ["arcade", "ARCADE"]]) {

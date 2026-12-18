@@ -89,6 +89,7 @@ export class Room extends DurableObject {
     // The World Map's live layer (world-report.js): who stands where, told to WorldWatch as it changes.
     this.world = this.copy ? NO_WORLD : worldReporter(ctx, env, () => this.worldView());
     this.pressure = this.inspect.islandPressure(env, ctx?.id?.name, Date.now());
+    this.venueWire = this.inspect.venueWire(env, ctx?.id?.name);
     this.flushDue = 0;
     this.players = new Map();
     // Accounts on a hosted chat's stage (docs/ooga-chat-hosts.md), GitHub id -> chat id: their island voice gives way.
@@ -383,10 +384,14 @@ export class Room extends DurableObject {
       ws.send(data);
     } catch {
       // A socket closing under us is dropped by its close event.
-      if (ws !== GONE) this.inspect.meter?.failed();
+      if (ws !== GONE) {
+        this.inspect.meter?.failed();
+        this.venueWire?.failed();
+      }
       return false;
     }
     this.pressure?.sent(data);
+    this.venueWire?.sent(data);
     this.inspect.meter?.sent(data, snapshot);
     this.inspect.count("out");
     this.inspect.count("outBytes", typeof data === "string" ? data.length : data.byteLength);
@@ -3475,7 +3480,7 @@ export class Room extends DurableObject {
       venueMotion = { ticks, receivers, rows, deferred, bytes, failures };
     }
     return { ok: true, at, since: this.inspect.startedAt, home, venue: venue ? name : null,
-      capacity, occupied, venueMotion,
+      capacity, occupied, venueMotion, wire: this.venueWire?.read(),
       doors: this.doorQueue.length + (this.doorActive ? 1 : 0), locks: this.roomLocks.size,
       inputBatches: writes?.inputBatches, frameWrites: writes?.frameWrites,
       draining: env.MOVEMENT_HOST === "drain" || !!(venue && env.DESTINATION_DRAIN?.split(",").some(s => s.trim() === name)),
@@ -3525,6 +3530,7 @@ export class Room extends DurableObject {
         seats.occupied = ops.occupied;
         seats.locks = ops.locks;
         seats.motion = ops.venueMotion;
+        seats.wire = ops.wire;
       }
       if (this.crossings) {
         const { attempts, recovered, reconciled, conflicts, failed } = this.crossings;

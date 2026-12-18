@@ -92,6 +92,7 @@ test("regression: one public venue preserves all 1000 bounded player rows while 
     unexpected: "private value" }));
   const state = { status: "live", maxPlayers: 1000, players: 1000, sockets: 1000, rows,
     seats: { venue: name, occupied: 1000, locks: 2,
+      wire: { sends: 1000, sentBytes: 5000, failed: 0, roster: 500, rosterBytes: 3000, voice: 500, voiceBytes: 2000 },
       motion: { ticks: 4, receivers: 23, bytes: 5000, rows: 230, deferred: 3, failures: 1 } } };
   const sample = report(name, state);
   assert.equal(sample.state.rows.length, 1000);
@@ -100,6 +101,7 @@ test("regression: one public venue preserves all 1000 bounded player rows while 
   assert.match(zones.innerHTML, />fixture999</);
   assert.match(tiles.innerHTML, /<b>1000<\/b><span>Room accounts/);
   assert.match(cards.innerHTML, /one Room · 2 room locks.*230 sent · 3 deferred · 1 failures.*1000 \/ 1000/);
+  assert.match(cards.innerHTML, /venue roster.*500 sends · 3000 B.*voice control.*500 sends · 2000 B/);
   const reduced = page([report(name, { ...state, maxPlayers: 32 })]);
   assert.match(reduced.elements.cards.innerHTML, /968 over capacity/);
   assert.match(reduced.elements.zones.innerHTML, />fixture999</);

@@ -21,6 +21,42 @@ export function payloadBytes(data) {
   return bytes;
 }
 
+// Aggregate physical sends for enlarged staging venues. The Room owns
+// serialization. Recognize only its fixed frame prefixes, without parsing
+// or retaining any player, recipient, payload or remote session data.
+export function venueWire(env, name) {
+  const cap = env?.DESTINATION_CAPACITY;
+  if (env?.ENVIRONMENT !== "staging" || !["drain", "partitioned"].includes(env.MOVEMENT_HOST) ||
+      env.DESTINATION_ADMISSION !== "1" || typeof cap !== "string" ||
+      !/^[1-9]\d{1,3}$/.test(cap) || +cap <= 32 || +cap > 1000) return null;
+  const flag = name === "emberden-aquarium" || name === "emberden-casino" ? "CASINO" :
+    name === "timechain-sphere" ? "SPHERE" : name === "dsb-studio" ? "STUDIO" : name === "arcade" ? "ARCADE" : "";
+  if (!flag || env["DESTINATION_" + flag] !== "1") return null;
+  const counts = { sends: 0, sentBytes: 0, failed: 0, welcome: 0, welcomeBytes: 0, legacy: 0, legacyBytes: 0,
+    roster: 0, rosterBytes: 0, site: 0, siteBytes: 0, voice: 0, voiceBytes: 0 };
+  return {
+    failed() { counts.failed++; },
+    sent(data) {
+      const n = payloadBytes(data);
+      counts.sends++;
+      counts.sentBytes += n;
+      if (typeof data !== "string") return;
+      if (data.startsWith('{"t":"venue-roster"')) { counts.roster++; counts.rosterBytes += n; }
+      else if (data.startsWith('{"t":"site-roster"')) { counts.site++; counts.siteBytes += n; }
+      else if (data.startsWith('{"t":"voice"') || data.startsWith('{"t":"voice-shared"')) {
+        counts.voice++;
+        counts.voiceBytes += n;
+      } else if (data.startsWith('{"t":"welcome"')) { counts.welcome++; counts.welcomeBytes += n; }
+      else if (data.startsWith('{"t":"join"') || data.startsWith('{"t":"body"') ||
+          data.startsWith('{"t":"leave"') || data.startsWith('{"t":"zone"')) {
+        counts.legacy++;
+        counts.legacyBytes += n;
+      }
+    },
+    read() { return { ...counts }; }
+  };
+}
+
 export function roomMetrics(from) {
   const late = new Float64Array(TICKS);
   let ticks = 0, lastTick = 0;

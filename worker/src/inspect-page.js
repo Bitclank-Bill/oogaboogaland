@@ -199,6 +199,13 @@ function roomCard(row) {
     var free = st.maxPlayers - seats.occupied;
     body += fields([["venue", "one Room · " + seats.locks + " room locks · " +
       (free < 0 ? (-free) + " over capacity" : free + " unoccupied seats")]]);
+    var wire = seats.wire;
+    if (wire) body += fields([["outbound since wake", wire.sends + " sends · " + wire.sentBytes + " B · " + wire.failed + " failures"],
+      ["welcome", wire.welcome + " sends · " + wire.welcomeBytes + " B"],
+      ["individual changes", wire.legacy + " sends · " + wire.legacyBytes + " B"],
+      ["venue roster", wire.roster + " sends · " + wire.rosterBytes + " B"],
+      ["site roster", wire.site + " sends · " + wire.siteBytes + " B"],
+      ["voice control", wire.voice + " sends · " + wire.voiceBytes + " B"]]);
     var delivered = seats.motion;
     if (delivered) body += fields([["motion since wake", delivered.ticks + " ticks · " +
       delivered.receivers + " receiver updates · " + delivered.bytes + " B"],

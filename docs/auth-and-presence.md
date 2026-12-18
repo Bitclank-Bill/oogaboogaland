@@ -555,6 +555,15 @@ The Inspector accepts the same bounded player fields as smaller Rooms, rejects
 duplicate accounts within one extended list and leaves incomplete totals unknown.
 Other report arrays retain their existing bounds.
 
+An enlarged staging venue also counts physical sends and UTF-8 or binary payload
+bytes since wake, even with no viewer. The private operations read and card separate
+welcomes, individual join, body, zone and leave messages, venue roster batches, site
+roster messages and voice controls. Each recipient counts, including recipients of
+the same serialized string. Failed sends to real sockets are separate. A welcome
+that contains an older inline roster counts only as a welcome. Totals include other
+messages. Voice signaling excludes media traffic. No payloads, new identifiers,
+writes or timers are needed to maintain these counters.
+
 The directory can list the original island, 32 named island homes, aquarium, casino, Timechain Sphere, studio and arcade.
 In partitioned or drain mode, a separate socket seat read checks all 32 homes against the
 authoritative total. It uses the private movement service once and never polls the individual
