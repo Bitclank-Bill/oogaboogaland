@@ -138,6 +138,18 @@ For a future staged gate supply a JSON object with these fields.
   Supply paid machine hours covering at least the settled lease time, with setup and cleanup
   allocated to that run. Local unpaid fixtures belong in the offline path.
 
+For #1494's separate protocol-only Worker configuration the controller records
+`generatorHost: "durable-object"`. Include `observed.generators` with the assigned
+`machines`, counted `pulses` and provider `durationGBs` for those generators.
+The counters are subsets of the observed totals. Their object duration must
+cover the leased time at 0.128 GB and each pulse must have a measured request.
+Keep any additional control, admission, monitoring, teardown and bootstrap usage
+in the full provider totals. Do not add VM hours for a Durable Object. Forecast
+one pulse RPC per generator every 100 ms in addition to socket traffic,
+coordinator requests and any private service charges. For example, two generators
+for 15 minutes need 18,000 pulse requests plus 230.4 GB-s of generator uptime,
+before setup, idle tails and other service costs.
+
 Only fully participating drained runs without pending reservations can produce evidence.
 Archive interrupted runs separately and include their billed usage in the next baseline.
 Use one billing month and account for a pair. The second comparison starts from prior usage

@@ -569,15 +569,25 @@ export function settle(input) {
       throw new Error("Inconsistent source, seed, run or window");
     const report = reconcile({ forecast, observed, prior: baseline, rates });
     const { actual, expected } = report;
+    let generators;
+    if (s.generatorHost !== undefined || observed.generators !== undefined) {
+      const g = observed.generators;
+      if (offline || s.generatorHost !== "durable-object" || g?.machines !== s.machines ||
+          !positive(g.pulses) || g.pulses < s.machines || g.pulses > actual.units.objectRequests ||
+          !Number.isFinite(g.durationGBs) || g.durationGBs + 1e-9 < s.machineMs * 0.128 / 1000 ||
+          g.durationGBs > actual.units.durationGBs)
+        throw new Error("Unverified private generator activity");
+      generators = { machines: s.machines, pulses: g.pulses, durationGBs: g.durationGBs };
+    }
     if (Math.round(actual.units.playerHours * 3600000) !== s.playerMs || !actual.units.objectRequests ||
-        (!offline && Math.round(actual.units.vmHours * 3600000) < s.machineMs))
+        (!offline && !generators && Math.round(actual.units.vmHours * 3600000) < s.machineMs))
       throw new Error("Provider window disagrees with controller activity");
     const cleanup = offline ? null : cleanupWindow(s);
     const link = offline ? null : networkWindow(s, network, observed, actual);
     const capUsd = s.limit.micros / 1e6;
     const monitor = offline ? null : supervision(s, actual);
     const drain = offline ? null : verifiedDrain(s, cleanup, islandDrain);
-    cases.push({ network: link, cleanup, monitor, islandDrain: drain, venue: observedVenue(s, drain, venue, actual),
+    cases.push({ ...(generators ? { generators } : {}), network: link, cleanup, monitor, islandDrain: drain, venue: observedVenue(s, drain, venue, actual),
       runId: s.runId, seed: s.seed, startMs: s.startMs, endMs: s.endMs, players: s.players,
       frames: s.actual.frames, bytes: s.actual.bytes, playerMs: s.playerMs, machineMs: s.machineMs,
       estimateUsd: s.actual.micros / 1e6, forecastUsd: s.forecastMicros / 1e6, capUsd,

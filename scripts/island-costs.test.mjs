@@ -119,6 +119,24 @@ const staged = () => ({
   })
 });
 
+test("rule: private protocol generators need their own measured request and duration evidence", () => {
+  const group = staged(), run = group.runs[0];
+  run.settlement.generatorHost = "durable-object";
+  run.settlement.monitor.spentMicros = 0;
+  run.observed.units.vmHours = 0;
+  run.observed.units.durationGBs = 100;
+  assert.throws(() => settle(group), /generator/);
+  run.observed.generators = { machines: 1, pulses: 100, durationGBs: 8 };
+  const report = settle(group);
+  assert.equal(report.cases[0].generators.pulses, 100);
+  assert.equal(report.reports[0].actual.units.vmHours, 0);
+  for (const change of [{ machines: 2 }, { pulses: 301 }, { durationGBs: 7 }, { durationGBs: 101 }]) {
+    const copy = structuredClone(group);
+    Object.assign(copy.runs[0].observed.generators, change);
+    assert.throws(() => settle(copy), /generator/);
+  }
+});
+
 test("contract: measured transport comparisons require three distinct drains with matching quality and delivered work", () => {
   const group = staged(), detail = { trace: "sha256:" + "a".repeat(64), deliveredRows: 800, deliveredBytes: 24000,
     subscribedMs: 500, qualityPassed: true, review: "sha256:" + "b".repeat(64), unauthorized: 0, missing: 0 };
