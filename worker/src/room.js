@@ -88,6 +88,7 @@ export class Room extends DurableObject {
     this.inspect = inspectReporter(ctx, env, "Room", () => ctx.id.name, (detail) => this.inspectState(detail));
     // The World Map's live layer (world-report.js): who stands where, told to WorldWatch as it changes.
     this.world = this.copy ? NO_WORLD : worldReporter(ctx, env, () => this.worldView());
+    this.pressure = this.inspect.islandPressure(env, ctx?.id?.name, Date.now());
     this.flushDue = 0;
     this.players = new Map();
     // Accounts on a hosted chat's stage (docs/ooga-chat-hosts.md), GitHub id -> chat id: their island voice gives way.
@@ -385,6 +386,7 @@ export class Room extends DurableObject {
       if (ws !== GONE) this.inspect.meter?.failed();
       return false;
     }
+    this.pressure?.sent(data);
     this.inspect.meter?.sent(data, snapshot);
     this.inspect.count("out");
     this.inspect.count("outBytes", typeof data === "string" ? data.length : data.byteLength);
@@ -1477,6 +1479,7 @@ export class Room extends DurableObject {
   }
 
   handleMessage(ws, message) {
+    this.pressure?.incoming(message);
     const p = this.byWs(ws);
     const meter = this.inspect.meter;
     if (!p) {
@@ -1560,6 +1563,7 @@ export class Room extends DurableObject {
       this.studioMessage(p, msg);
     } else if (msg.t === "pose") {
       if (!takeToken(p.bucket, MOVE_HZ, p.seenAt) || !this.rollerPose(p,msg) || !this.suitePose(p,msg)) { meter?.refusedPose(); return; }
+      this.pressure?.pose(p, p.seenAt);
       meter?.pose(p, p.seenAt);
       p.x = msg.x; p.y = msg.y; p.z = msg.z; p.yaw = msg.yaw;
       if(this.aquarium && !this.slotTimer && pokerSlotFloor.downstairs(p.y))this.scheduleSlotPull();
@@ -1925,6 +1929,7 @@ export class Room extends DurableObject {
     step("host", () => this.electHost());
     step("voices", () => this.updateVoice());
     if (!this.players.size && this.flushTimer) {
+      this.pressure?.cancel();
       this.inspect.meter?.cancel();
       clearTimeout(this.flushTimer);
       this.flushTimer = 0;
@@ -1978,6 +1983,7 @@ export class Room extends DurableObject {
       // How late the timer fired: the room's one sign of being too busy to keep its own pace.
       const at = Date.now();
       this.inspect.peak("late", at - this.flushDue);
+      this.pressure?.tick(at, this.flushDue);
       this.inspect.meter?.tick(at, this.flushDue);
       this.snapshot();
       this.inspect.tick();
@@ -3436,6 +3442,28 @@ export class Room extends DurableObject {
     return Math.max(p.seenAt, pinged ? pinged.getTime() : 0);
   }
 
+  // Private staging control surface. Physical sockets can stay behind when their movement
+  // lease changes owner. Never attach these measurements to the new logical owner.
+  motionPressure(owner) {
+    return this.pressure?.sample(owner, Date.now());
+  }
+
+  reportIslandCpu(reading) {
+    return this.pressure?.ingest(reading, Date.now()) ?? false;
+  }
+
+  islandOperations() {
+    if (this.env.ENVIRONMENT !== "staging" || !["partitioned", "drain"].includes(this.env.MOVEMENT_HOST)
+        || !/^island:([1-9]|[12]\d|3[0-2])$/.test(this.ctx.id.name)) return { ok: false };
+    const at = Date.now(), { reserved, pending } = copyRoom.inspectAway(this, at);
+    let held = 0;
+    for (const player of this.players.values()) if (player.held) held++;
+    return { ok: true, at, home: Number(this.ctx.id.name.slice(7)), draining: this.islandDraining?.() === true,
+      sockets: this.ctx.getWebSockets().length, connected: this.players.size - held, held, reserved, pending,
+      joining: this.joins.size, releasing: this.departures?.size ?? 0, upgrading: this.arrivals?.size ?? 0,
+      cleanup: this.cleanupJobs.length, busy: this.cleanupTasks?.size ?? 0, pressure: this.pressure?.read(at) };
+  }
+
   // The room as the inspector shows it; `detail` adds a row per player while someone watches. No positions, chat,
   // tokens, session descriptions or SFU ids.
   inspectState(detail) {
@@ -3481,7 +3509,7 @@ export class Room extends DurableObject {
       }
     }
     return { status: this.players.size || commons ? "live" : "empty", players: this.players.size, maxPlayers: MAX_PLAYERS, sockets, seats,
-      crossing, relay,
+      crossing, relay, pressure: this.pressure?.read(Date.now()),
       zones, hub, hidden, driving, host: host ? host.login : null, followers: this.followers, speaking, listening, pulled, maxPulled, pullCap: 64,
       cleanup: this.cleanupJobs.length, cleanupCap: CLEANUP_JOBS_MAX, doors: this.doorQueue.length + (this.doorActive ? 1 : 0), tickHz: TICK_HZ,
       cleanupAttempt: this.cleanupAttempt || null, cleanupBusy: this.cleanupTasks ? this.cleanupTasks.size : 0,

@@ -564,6 +564,24 @@ since wake. The owner read compares each relay's sampled revision with the direc
 later sample can be ordinary timing skew. Review sample times before inferring a lost update. Reading
 these counters cannot trigger a resync or release a seat. No recovery key or reservation list is reported.
 
+When the staging island uses `MOVEMENT_HOST=partitioned`, a named socket home
+(`island:1` to `island:32`) can opt into renewal pressure with `ISLAND_PRESSURE_LIMITS`.
+Supply a JSON string with six positive numbers chosen from an approved baseline.
+`incomingBytesPerSecond` and `outgoingBytesPerSecond` cover application payloads before
+compression, including sends to each recipient. `tickLateMs` covers the worst flush delay,
+`pendingPoses` the largest distinct queue, and `snapshotAgeMs` the longest wait until flush
+or sampling. These measure the Room queue only. `cpuMsPerSecond` is the budget for externally
+measured CPU delivered to the private `reportIslandCpu({owner, at, cpuMsPerSecond})` RPC.
+No provider adapter or budgets are enabled here. Missing, stale, future and replayed CPU
+readings cannot establish spare capacity. The card labels missing CPU explicitly.
+
+Each renewal samples one to five seconds of aggregate activity on its own physical socket
+home, even when nobody watches. A different movement owner receives no attribution.
+No sample survives a wake, establishes reserve capacity after a long pause or adds a timer.
+`islandOperations()` is a private staging read of socket, seat, upgrade and cleanup counts,
+the last fresh sample and the drain flag, also available while `MOVEMENT_HOST=drain`.
+Do not infer that one empty home means the entire island has drained.
+
 ## Capturing a brief player dropout
 
 A remote Ooga disappearing and returning with an open microphone can still be a room reconnect. The client clears its remote roster on socket loss, then retries; an already enabled speaker keeps their microphone intent and mute state through voice restart. A fresh page's muted return is a different path. Late movement snapshots alone do not remove a remote Ooga.

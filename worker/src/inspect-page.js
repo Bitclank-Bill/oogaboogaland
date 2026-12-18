@@ -201,6 +201,11 @@ function roomCard(row) {
     ["admission", c.reconciled + " releases confirmed after failure · " + c.conflicts + " conflicts · " + c.failed + " errors"]]);
   if (relay) body += fields([["roster relay", (relay.ready ? "ready" : "local only") + " · revision " + relay.revision],
     ["since wake", relay.checks + " checks · " + relay.repairs + " repair requests · " + relay.outages + " outage notices"]]);
+  var p = st.pressure;
+  if (p) body += fields([["socket home pressure", dur(now() - p.at) + " ago · " + (now() - p.at > 5000 ? "stale" : "budget ratios")],
+    ["measured CPU", p.partial ? "unavailable" : num(p.cpu, 2) + "×"],
+    ["socket bytes", num(p.incoming, 2) + "× in · " + num(p.outgoing, 2) + "× out"],
+    ["flush pressure", num(p.tickLate, 2) + "× late · " + num(p.backlog, 2) + "× queued · " + num(p.snapshotAge, 2) + "× age"]]);
   body += watchFields(st.sample, row.sampled || row.lastSeen);
   var used = seats ? seats.occupied : st.players;
   var bars = cpuBar(r) + bar(seats ? "admission" : "player records", used, st.maxPlayers, num(used) + " / " + num(st.maxPlayers))

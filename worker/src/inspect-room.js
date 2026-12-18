@@ -82,3 +82,65 @@ export function roomMetrics(from) {
     },
   };
 }
+
+// Staging-only routing counters for the physical socket home. Unlike the detailed Inspector
+// watch these feed renewals without a viewer. No storage, extra tick or reference to a player.
+const budgets = ["cpuMsPerSecond", "tickLateMs", "incomingBytesPerSecond", "outgoingBytesPerSecond",
+  "pendingPoses", "snapshotAgeMs"];
+export function islandPressure(env, name, from) {
+  if (env?.ENVIRONMENT !== "staging" || env.MOVEMENT_HOST !== "partitioned"
+      || !/^island:([1-9]|[12]\d|3[0-2])$/.test(name) || typeof env.ISLAND_PRESSURE_LIMITS !== "string"
+      || env.ISLAND_PRESSURE_LIMITS.length > 1024) return null;
+  let limits;
+  try { limits = JSON.parse(env.ISLAND_PRESSURE_LIMITS); } catch { return null; }
+  if (!budgets.every(k => Number.isFinite(limits?.[k]) && limits[k] > 0)) return null;
+  const owner = Number(name.slice(7)), dirty = new WeakMap();
+  let incoming = 0, outgoing = 0, tickLate = 0, high = 0, waited = 0, pending = 0, oldest = 0, epoch = 0;
+  let latest, cpu, cpuAt = 0;
+  function clear() { oldest = pending = 0; epoch++; }
+  return {
+    incoming(data) { incoming += payloadBytes(data); },
+    sent(data) { outgoing += payloadBytes(data); },
+    pose(player, at) {
+      if (dirty.get(player) === epoch) return;
+      dirty.set(player, epoch);
+      if (!pending) oldest = at;
+      high = Math.max(high, ++pending);
+    },
+    cancel: clear,
+    tick(at, due) {
+      tickLate = Math.max(tickLate, at - due);
+      if (pending) waited = Math.max(waited, at - oldest);
+      clear();
+    },
+    // Only the private provider adapter can supply CPU. Never substitute the map's estimate.
+    ingest(reading, now) {
+      if (reading?.owner !== owner || !Number.isSafeInteger(reading.at) || reading.at > now
+          || reading.at <= cpuAt || now - reading.at > 5000 || !Number.isFinite(reading.cpuMsPerSecond)
+          || reading.cpuMsPerSecond < 0) return false;
+      const ratio = reading.cpuMsPerSecond / limits.cpuMsPerSecond;
+      if (!Number.isFinite(ratio)) return false;
+      cpuAt = reading.at;
+      cpu = ratio;
+      return true;
+    },
+    sample(source, now) {
+      const elapsed = now - from;
+      if (source !== owner || elapsed < 1000) return;
+      const partial = !cpuAt || now < cpuAt || now - cpuAt > 5000;
+      // A late renewal cannot turn a long idle window into proof of spare capacity.
+      latest = elapsed > 5000 ? undefined : {
+        at: now, partial, cpu: partial ? null : cpu, tickLate: tickLate / limits.tickLateMs,
+        incoming: incoming * 1000 / elapsed / limits.incomingBytesPerSecond,
+        outgoing: outgoing * 1000 / elapsed / limits.outgoingBytesPerSecond,
+        backlog: high / limits.pendingPoses,
+        snapshotAge: Math.max(waited, pending ? now - oldest : 0) / limits.snapshotAgeMs,
+      };
+      from = now;
+      incoming = outgoing = tickLate = waited = 0;
+      high = pending;
+      return latest;
+    },
+    read(now) { return latest && now >= latest.at && now - latest.at <= 5000 ? latest : undefined; },
+  };
+}

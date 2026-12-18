@@ -11,7 +11,7 @@ import { sha256Hex } from "../src/crypto.js";
 import { getPlayer } from "../src/db.js";
 import { listed, listedIds } from "../src/allowlist.js";
 import { inspectorAllowed, inspectorOn, inspectReporter, INSPECT_FEATURE } from "../src/inspect-report.js";
-import { roomMetrics } from "../src/inspect-room.js";
+import { roomMetrics, islandPressure } from "../src/inspect-room.js";
 import { canInspectOwners, inspectOwners } from "../src/inspect-owners.js";
 import { AWAY_MS } from "../src/room-copy.js";
 import { absorb, cleanReport, KEEP_MS, LOG_KEEP, nextAlarm, expiredEvents, STALE_MS, sweep } from "../src/inspector-logic.js";
@@ -147,7 +147,7 @@ test("busy rows go stale after five quiet minutes, the rest leave after a day, a
 });
 
 // The real room, as doorway.test.mjs runs it, with the inspector on.
-const roomHost = ({ sfu = null, inspector = true, env = {} } = {}) => {
+const roomHost = ({ name = "island", sfu = null, inspector = true, env = {} } = {}) => {
   let now = 100000;
   const accepted = [];
   const socket = () => ({
@@ -179,7 +179,7 @@ const roomHost = ({ sfu = null, inspector = true, env = {} } = {}) => {
   runInNewContext(source, context);
   const stored = new Map(), INSPECTOR = binding();
   const ctx = {
-    id: { name: "island" }, waitUntil: () => {},
+    id: { name }, waitUntil: () => {},
     setWebSocketAutoResponse() {}, blockConcurrencyWhile: (fn) => fn(), acceptWebSocket: (ws) => accepted.push(ws),
     getWebSockets: () => accepted.filter((ws) => !ws.closed), getWebSocketAutoResponseTimestamp: () => null,
     storage: {
@@ -197,6 +197,68 @@ const roomHost = ({ sfu = null, inspector = true, env = {} } = {}) => {
   const counters = () => INSPECTOR.reports.reduce((sum, r) => { for (const [k, n] of Object.entries(r.counters)) sum[k] = (sum[k] || 0) + n; return sum; }, {});
   return { room, join, events, counters, accepted, INSPECTOR, advance: (ms) => { now += ms; } };
 };
+
+const pressureEnv = { ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned",
+  ISLAND_PRESSURE_LIMITS: JSON.stringify({ cpuMsPerSecond: 100, tickLateMs: 10, incomingBytesPerSecond: 1000,
+    outgoingBytesPerSecond: 1000, pendingPoses: 2, snapshotAgeMs: 200 }) };
+
+test("contract: physical home pressure spans renewals without a viewer or detail retention", async () => {
+  const { room, join, advance, INSPECTOR } = roomHost({ inspector: false, name: "island:12", env: pressureEnv });
+  const ws = await join(8, "a");
+  const message = JSON.stringify({ t: "visible", on: true });
+  room.webSocketMessage(ws, message);
+  assert.equal(room.motionPressure(12), undefined);
+  advance(3000);
+  assert.equal(room.motionPressure(1), undefined);
+  const first = room.motionPressure(12);
+  assert.equal(first.cpu, null);
+  assert.equal(first.partial, true);
+  assert.equal(first.incoming, message.length / 3 / 1000);
+  assert.ok(first.outgoing > 0);
+  const ops = room.islandOperations();
+  assert.equal(ops.connected, 1);
+  assert.equal(ops.home, 12);
+  assert.doesNotMatch(JSON.stringify(ops), /login|session|body|message|player/);
+  assert.equal(room.inspectState(false).pressure, first);
+  assert.equal(room.inspectState(false).sample, undefined);
+  assert.equal(INSPECTOR.reports.length, 0);
+  const cpu = { owner: 12, at: 103000, cpuMsPerSecond: 95 };
+  for (const change of [{ owner: 1 }, { at: 103001 }, { at: 97000 }, { cpuMsPerSecond: -1 }])
+    assert.equal(room.reportIslandCpu({ ...cpu, ...change }), false);
+  assert.equal(room.reportIslandCpu(cpu), true);
+  assert.equal(room.reportIslandCpu(cpu), false);
+  advance(3000);
+  const full = room.motionPressure(12);
+  assert.equal(full.cpu, .95);
+  assert.equal(full.partial, false);
+  assert.equal(full.incoming, 0);
+  advance(3000);
+  assert.equal(room.motionPressure(12).cpu, null);
+  advance(6000);
+  assert.equal(room.islandOperations().pressure, undefined);
+  assert.equal(room.motionPressure(12), undefined);
+});
+
+test("rule: valid named staging homes alone can sample pose backlog and late flushes", () => {
+  for (const name of ["island", "island:00", "island:33", "chat:9", "emberden-aquarium"])
+    assert.equal(islandPressure(pressureEnv, name, 0), null);
+  for (const change of [{ ENVIRONMENT: "production" }, { MOVEMENT_HOST: "drain" },
+    { ISLAND_PRESSURE_LIMITS: "{}" }, { ISLAND_PRESSURE_LIMITS: "{" }])
+    assert.equal(islandPressure({ ...pressureEnv, ...change }, "island:1", 0), null);
+  const meter = islandPressure(pressureEnv, "island:32", 0), p = {};
+  meter.pose(p, 120);
+  meter.pose(p, 140);
+  meter.tick(270, 250);
+  meter.pose(p, 800);
+  meter.pose({}, 810);
+  const first = meter.sample(32, 1000);
+  assert.equal(first.backlog, 1);
+  assert.equal(first.snapshotAge, 1);
+  assert.equal(first.tickLate, 2);
+  assert.equal(meter.sample(32, 2000).snapshotAge, 6);
+  meter.cancel();
+  assert.equal(meter.sample(32, 3000).snapshotAge, 0);
+});
 
 test("the room tells the inspector who joined, moved and dropped, with what the close said", async () => {
   const { room, join, events, advance } = roomHost();
