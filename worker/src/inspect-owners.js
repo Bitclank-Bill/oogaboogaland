@@ -1,5 +1,5 @@
 // Optional operator reads on staging. The allowlisted Inspector chooses the two RPCs and sends only
-// counts over its existing socket. No polling, caller-selected names, user ids or cached player rows.
+// counts and balancing decisions over its existing socket. No polling, caller-selected names, user ids or cached player rows.
 export const canInspectOwners = env => env.ENVIRONMENT === "staging" &&
   !!(env.SITE_ROSTER_ENABLED === "1" && env.ROSTER || env.MOVEMENT_CONTROL);
 
@@ -7,6 +7,26 @@ const count = n => Number.isSafeInteger(n) && n >= 0;
 const unavailable = { status: "unavailable" };
 const disabled = { status: "disabled" };
 const statuses = ["warming", "updating", "ready", "stale", "degraded", "disabled"];
+const decisions = ["unknown", "stay", "prepare", "split", "divert", "merge"];
+
+// Treat the optional pressure samples separately. Bad telemetry must never
+// conceal the authoritative seats or reveal an arbitrary field from the peer.
+function balancing(data, known) {
+  if (!data || data.enabled === false) return disabled;
+  const { limit, repairs, moves, overflows } = data;
+  if (data.enabled !== true || ![limit, repairs, moves, overflows].every(count) || limit < known.size || limit > 32 ||
+      !Array.isArray(data.owners) || data.owners.length > known.size) return unavailable;
+  const seen = new Set(), owners = [];
+  for (const sample of data.owners) {
+    if (!sample) return unavailable;
+    const { owner, at, peak, decision } = sample;
+    if (!known.has(owner) || seen.has(owner) || !count(at) || at > Date.now() + 5000 ||
+        !Number.isFinite(peak) || peak < 0 || !decisions.includes(decision)) return unavailable;
+    seen.add(owner);
+    owners.push({ owner, at, peak, decision });
+  }
+  return { status: "ready", limit, repairs, moves, overflows, owners };
+}
 
 async function roster(env) {
   if (env.SITE_ROSTER_ENABLED !== "1" || !env.ROSTER) return disabled;
@@ -40,12 +60,24 @@ async function movement(env) {
     seen.add(owner);
     owners.push({ owner, active, held, returning, pending, seats });
   }
-  return { status: "ready", owners };
+  return { status: "ready", owners, balancing: balancing(result.balancing, seen) };
 }
 
-export async function inspectOwners(env) {
+// Neither a stalled directory nor an owner restart can lock the shared read
+// indefinitely. A late reply has no write path into the Inspector's cache.
+async function read(call, timeout) {
+  let timer;
+  const deadline = new Promise(resolve => {
+    timer = setTimeout(() => resolve({ status: "timed out" }), timeout);
+  });
+  try { return await Promise.race([call, deadline]); }
+  catch { return unavailable; }
+  finally { clearTimeout(timer); }
+}
+
+export async function inspectOwners(env, timeout = 3000) {
   if (!canInspectOwners(env)) return { roster: disabled, movement: disabled };
   const at = Date.now();
-  const [directory, pool] = await Promise.all([roster(env).catch(() => unavailable), movement(env).catch(() => unavailable)]);
+  const [directory, pool] = await Promise.all([read(roster(env), timeout), read(movement(env), timeout)]);
   return { at, roster: directory, movement: pool };
 }

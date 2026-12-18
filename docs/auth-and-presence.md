@@ -545,6 +545,13 @@ the other. Transfers in the roster are display entries. Pending destinations in 
 At most one read per service runs together, and viewers share the result for five seconds while the Inspector
 stays awake. No polling, new storage, public map fields or new deployment bindings are added.
 
+The same movement read can include density balancing. The private page shows owner count and limit,
+moves, repairs, overflows, and each owner's decision, peak pressure ratio and sample age at read time.
+The ratio comes from the movement controller. A missing sample is distinct from an explicit unknown
+decision. Invalid samples suppress the balancing section's figures while valid seat counts stay visible.
+Each service has a three-second reply deadline. A timed-out service is labelled separately even when
+the other one answers, and late replies cannot overwrite the result.
+
 ## Capturing a brief player dropout
 
 A remote Ooga disappearing and returning with an open microphone can still be a room reconnect. The client clears its remote roster on socket loss, then retries; an already enabled speaker keeps their microphone intent and mute state through voice restart. A fresh page's muted return is a different path. Late movement snapshots alone do not remove a remote Ooga.

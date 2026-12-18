@@ -31,6 +31,12 @@ test("the private counts frame shows separate authorities without overwriting Ro
   send({ t: "owner-counts", counts: { at, roster: { status: "ready", revision: 8, at, accounts: 3, chatOnline: 0,
     owners: [{ name: "island", sampled: at, connected: 1, held: 1, pending: 1 }] }, movement: { status: "disabled" } } });
   assert.match(elements.owners.innerHTML, /island.*1 connected · 1 held · 1 transferring.*disabled/);
+  const seats = owner => ({ owner, active: 4, held: 1, returning: 0, pending: 0, seats: 5 });
+  send({ t: "owner-counts", counts: { at, roster: { status: "timed out" }, movement: { status: "ready", owners: [seats(2), seats(1)],
+    balancing: { status: "ready", limit: 32, moves: 3, repairs: 2, overflows: 1, owners: [
+      { owner: 1, at: at - 5000, peak: 1.25, decision: "divert" }] } } } });
+  assert.match(elements.owners.innerHTML, /timed out.*5 seats.*Density balancing.*2 \/ 32.*moves.*repairs.*overflows/);
+  assert.match(elements.owners.innerHTML, /owner 2.*no sample.*owner 1.*divert · 1.25× peak pressure · 5s old at read/);
   assert.match(elements.zones.innerHTML, />one</);
 });
 

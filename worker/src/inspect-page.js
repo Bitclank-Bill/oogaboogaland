@@ -411,8 +411,22 @@ function renderOwners(data) {
   if (m.owners) m.owners.forEach(function (o) {
     seats.push(["owner " + o.owner, o.seats + " seats · " + o.active + " active · " + o.held + " held · " + o.returning + " returning · " + o.pending + " reserved"]);
   });
+  var b = m.balancing, balance = [["status", b && b.status]];
+  if (b && b.owners) {
+    balance.push(["owners", m.owners.length + " / " + b.limit], ["moves", b.moves], ["repairs", b.repairs], ["overflows", b.overflows]);
+    m.owners.forEach(function (seat) {
+      var sample = b.owners.find(function (o) { return o.owner === seat.owner; });
+      var detail = "no sample";
+      if (sample) {
+        var age = Math.max(0, data.at - sample.at);
+        detail = sample.decision + " · " + num(sample.peak, 2) + "× peak pressure · " + dur(age) + " old at read";
+      }
+      balance.push(["owner " + seat.owner, detail]);
+    });
+  }
   $("owners").innerHTML = '<article class="card"><h3>Site roster</h3>' + fields(membership)
-    + '</article><article class="card"><h3>Outside pilot</h3>' + fields(seats) + '</article>';
+    + '</article><article class="card"><h3>Outside pilot</h3>' + fields(seats) + '</article>'
+    + (b ? '<article class="card"><h3>Density balancing</h3>' + fields(balance) + '</article>' : "");
   S.readAt = data.at;
   readAge();
 }

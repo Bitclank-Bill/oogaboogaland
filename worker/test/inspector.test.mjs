@@ -401,6 +401,36 @@ test("staging owner reads coalesce, project only aggregate counts and recheck vi
   assert.equal(canInspectOwners({ ...env, ENVIRONMENT: "production" }), false);
 });
 
+test("contract: balancing is aggregate only and invalid pressure samples cannot hide the movement seats", async () => {
+  const owner = { owner: 1, active: 2, held: 0, returning: 0, pending: 1, seats: 3 };
+  const sample = { owner: 1, at: Date.now(), peak: 1.2, decision: "split", id: 321, session: "private" };
+  const read = async owners => (await inspectOwners({ ENVIRONMENT: "staging", MOVEMENT_CONTROL: { command: () => ({
+    ok: true, owners: [owner], balancing: { enabled: true, limit: 32, moves: 3, repairs: 1, overflows: 0, owners, debug: "private" }
+  }) } })).movement;
+  const good = await read([sample]);
+  assert.equal(good.balancing.owners[0].decision, "split");
+  assert.equal(good.balancing.repairs, 1);
+  assert.doesNotMatch(JSON.stringify(good), /private|"id"/);
+  assert.equal((await read([])).balancing.status, "ready");
+  for (const rows of [[sample, sample], [{ ...sample, peak: Infinity }], [{ ...sample, owner: 2 }], [{ ...sample, decision: "secret" }]]) {
+    const result = await read(rows);
+    assert.equal(result.balancing.status, "unavailable");
+    assert.deepEqual(result.owners, [owner]);
+  }
+});
+
+test("contract: a hung service cannot block its peer or overwrite the read after timeout", async () => {
+  const pending = Promise.withResolvers();
+  const env = { ENVIRONMENT: "staging", SITE_ROSTER_ENABLED: "1", ROSTER: { getByName: () => ({ inspectorSummary: () => pending.promise }) },
+    MOVEMENT_CONTROL: { command: () => ({ ok: true, owners: [{ owner: 1, active: 0, held: 0, returning: 0, pending: 1, seats: 1 }] }) } };
+  const counts = await inspectOwners(env, 20);
+  assert.equal(counts.roster.status, "timed out");
+  assert.equal(counts.movement.status, "ready");
+  pending.resolve({ status: "warming" });
+  assert.equal((await inspectOwners(env)).roster.status, "warming");
+  assert.equal(counts.roster.status, "timed out");
+});
+
 test("the Inspector keeps rows and the log across a restart, and tells objects when someone watches", async () => {
   const room = { cls: "Room", name: "island", span: 1000, state: { status: "live", sockets: 1 }, events: [{ at: Date.now(), kind: "join", id: 1, login: "a" }] };
   const first = inspectorHost();

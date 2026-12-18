@@ -6,8 +6,8 @@
 //
 // This is the app's view, not Cloudflare's: an object that never reports is not here, sleep is inferred from a
 // constructor running, and CPU, memory and billing are on the dashboard. It costs one request per report and nothing
-// between them: viewers' pings are answered without waking it, the only timer is a quarter-second batch of updates
-// for viewers after a report, and its alarm runs only to mark rows stale and age the log.
+// between them: viewers' pings are answered without waking it. Timers batch reports for a quarter second and
+// limit optional staging owner reads. Its alarm runs only to mark rows stale and age the log.
 import { DurableObject } from "cloudflare:workers";
 import { inspectorAllowed } from "./inspect-report.js";
 import { canInspectOwners, inspectOwners } from "./inspect-owners.js";
