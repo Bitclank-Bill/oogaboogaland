@@ -1256,7 +1256,7 @@
         // Closed only to open again at once: the room holds this page's record for the next socket. A move to or from a
         // chat's copy closes clean.
         const code = room === "connecting" && !travelling ? CLOSE_RECONNECT : 1000;
-        if (inspectOn) ws.close(code, why);
+        if (inspectOn || state.siteRoster && why === "travel") ws.close(code, why);
         else ws.close(code);
       }
       ws = null;

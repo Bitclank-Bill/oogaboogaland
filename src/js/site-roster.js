@@ -10,7 +10,7 @@
     !/[\u0000-\u001f\u007f]/.test(p.display) && typeof p.zone === "string" && /^[a-z0-9-]{1,24}(\.[a-z0-9-]{1,16})?$/.test(p.zone);
 
   const create = (self, resync, presence) => {
-    let revision = 0, latest = 0, waiting = false, rows = null;
+    let revision = 0, latest = 0, waiting = false, rows = null, chatOnline = 0;
     // The revision orders frames. Generations protect a replacement tab from a late departure in a newer frame.
     const departed = new Map();
     const gap = () => {
@@ -21,8 +21,13 @@
       return true;
     };
     const apply = frame => {
+      if (frame?.pending || frame?.unavailable) {
+        rows = null;
+        waiting = false;
+        return true;
+      }
       if (!frame || !positive(frame.revision)) return gap();
-      if (frame.revision <= revision || frame.revision < latest) return false;
+      if (frame.revision < latest || frame.revision === revision && rows) return false;
       latest = frame.revision;
       const full = frame.full === true;
       if (!full && (!rows || frame.revision !== revision + 1)) return gap();
@@ -50,13 +55,18 @@
         }
       }
       if (next.size > LIMIT) return gap();
+      if (full && rows && frame.reconcile) {
+        for (const [id, row] of next) if (!rows.has(id)) events.push([row, true]);
+        for (const [id, row] of rows) if (!next.has(id)) events.push([row, false]);
+      }
       rows = next;
+      chatOnline = Number.isSafeInteger(frame.chatOnline) && frame.chatOnline >= 0 ? frame.chatOnline : 0;
       revision = frame.revision;
       waiting = false;
       for (const [row, joined] of events) presence(row, joined);
       return true;
     };
-    return { apply, get rows() { return rows; } };
+    return { apply, get rows() { return rows; }, get chatOnline() { return chatOnline; } };
   };
   BL.siteRoster = { create };
 })();

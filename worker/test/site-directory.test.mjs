@@ -1,0 +1,126 @@
+// Offline Room -> SiteRoster -> Room -> browser contract. No Cloudflare calls, accounts, or movement sockets.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Directory } from "../src/site-directory.js";
+import { roomRoster, SOURCES } from "../src/room-roster.js";
+import { chatMembersRoom } from "../src/room-chat-members.js";
+import "../../src/js/site-roster.js";
+
+function fixture() {
+  const byName = new Map(), rooms = { getByName: name => byName.get(name) };
+  let directory = new Directory(rooms, 1);
+  const env = { SITE_ROSTER_ENABLED: "1", OOGA_CHAT_FEATURES: "chats",
+    ROSTER: { getByName: () => ({ changed: async name => directory.invalidate(name) }) } };
+  for (const name of SOURCES) {
+    const room = { env, ctx: { id: { name }, waitUntil() {} }, players: new Map(), sent: [], chatRosters: new Map(),
+      send(ws, text) { this.sent.push(typeof text === "string" ? JSON.parse(text) : text); },
+      rosterView() { return { ...this.roster.view(), chats: this.chatRosters.size > 0 }; },
+      rosterUpdate(frame) { return this.roster.apply(frame); },
+      rosterChatCount(ids) { return chatMembersRoom.siteCount(this, new Set(ids)); } };
+    room.roster = roomRoster(room);
+    byName.set(name, room);
+  }
+  const [up, down] = byName.values();
+  const flush = async (...changed) => {
+    for (const room of changed) directory.invalidate(room.ctx.id.name);
+    assert.deepEqual(await directory.flush(), []);
+  };
+  return { up, down, flush, wake() { directory = new Directory(rooms, 100000001); } };
+}
+const player = (id, zone, joinedAt = 1) => ({ id, display: "Ooga " + id, zone, joinedAt, ws: {}, x: 123, body: "private", voice: { token: "secret" } });
+
+test("regression #1483: two rooms share a single arrival across a lift, suite entry and replacement", async () => {
+  const { up, down, flush, wake } = fixture();
+  const notifications = [], client = globalThis.BL.siteRoster.create(1, () => assert.fail("unexpected gap"), (p, on) => notifications.push([p.id, on]));
+  up.players.set(1, player(1, "emberden"));
+  up.players.set(2, player(2, "emberden"));
+  down.players.set(3, player(3, "emberden-aquarium"));
+  up.chatRosters.set("chat", { ids: ["gh:3", "gh:4"] });
+  await flush();
+  client.apply(up.sent.at(-1));
+  assert.equal(client.rows.size, 2);
+  assert.equal(client.chatOnline, 1);
+  assert.equal(down.sent.at(-1).chatOnline, 1);
+  const old = up.players.get(2);
+  up.players.delete(2);
+  up.roster.depart(old, true);
+  const sent = up.sent.length;
+  await flush(up);
+  assert.equal(up.sent.length, sent, "no empty frame and no departure during the switch");
+  const peer = player(2, "emberden-aquarium", 2);
+  peer.suiteEntry = { index: 4, whitelist: [1] };
+  down.players.set(2, peer);
+  await flush(down);
+  client.apply(up.sent.at(-1));
+  assert.equal(client.rows.get(2).zone, "emberden-aquarium");
+  assert.deepEqual(Object.keys(up.sent.at(-1).changes[0]).sort(), ["display", "generation", "id", "zone"]);
+  assert.equal(down.roster.welcome(peer).changes.length, 3);
+  for (let index = 0; index < 6; index++) {
+    peer.suite = { index, generation: 123 };
+    await flush(down);
+    client.apply(up.sent.at(-1));
+    assert.equal(client.rows.get(2).zone, "emberden-p" + (index + 1));
+  }
+  wake();
+  await flush();
+  client.apply(up.sent.at(-1));
+  assert.deepEqual(notifications, []);
+  down.players.delete(2);
+  up.players.set(2, player(2, "emberden", 3));
+  await flush(up, down);
+  client.apply(up.sent.at(-1));
+  assert.equal(client.rows.get(2).zone, "emberden");
+  assert.deepEqual(notifications, []);
+  up.players.delete(2);
+  await flush(up);
+  client.apply(up.sent.at(-1));
+  assert.deepEqual(notifications, [[2, false]]);
+});
+
+test("contract: a failed crossing expires, a failed relay recovers by snapshot, copies never participate", async () => {
+  const { up, down, flush } = fixture();
+  assert.equal(roomRoster({ ...up, copy: { chat: "private" } }), null);
+  assert.equal(roomRoster({ ...up, env: { ...up.env, SITE_ROSTER_ENABLED: "0" } }), null);
+  down.players.set(4, player(4, "emberden-aquarium"));
+  up.players.set(1, player(1, "outside"));
+  await flush();
+  const prior = up.sent.at(-1);
+  up.roster.apply({ unavailable: true });
+  await flush(up);
+  assert.equal(up.sent.at(-1).full, true);
+  assert.equal(up.sent.at(-1).revision, prior.revision);
+  down.players.clear();
+  down.rosterView = () => ({ active: false, rows: [{ id: 4, since: 1, until: Date.now() - 1 }] });
+  await flush(down);
+  const leave = up.sent.at(-1).changes;
+  assert.equal(leave.length, 1);
+  assert.equal(leave[0].id, 4);
+  assert.equal(leave[0].left, true);
+  up.roster.apply(prior);
+  assert.equal(up.sent.at(-1).changes, leave);
+});
+
+test("contract: 1,000 accounts across 32 owners require only one changed source read and one delta per occupied relay", async () => {
+  const sources = Array.from({ length: 32 }, (_, i) => "partition-" + i);
+  let read = 0, sent = 0, last, revision = 0;
+  const peers = sources.map((name, i) => ({
+    rows: Array.from({ length: i < 31 ? 32 : 8 }, (_, k) => player(i * 32 + k + 1, "outside")),
+    rosterView() { read++; return { active: true, rows: structuredClone(this.rows), revision }; },
+    rosterUpdate(frame) { sent++; last = frame; revision = frame.revision; return true; }
+  }));
+  const directory = new Directory({ getByName: name => peers[sources.indexOf(name)] }, 1, sources);
+  await directory.flush();
+  assert.equal(sent, 32);
+  assert.equal(last.changes.length, 1000);
+  assert.equal(last.full, true);
+  const bytes = Buffer.byteLength(JSON.stringify(last));
+  read = sent = 0;
+  peers[0].rows[1].display = "Renamed";
+  directory.invalidate(sources[0]);
+  await directory.flush();
+  assert.equal(last.changes.length, 1);
+  assert.equal(read, 1);
+  assert.equal(sent, 32);
+  assert.ok(!last.full);
+  assert.ok(Buffer.byteLength(JSON.stringify(last)) < bytes / 100);
+});

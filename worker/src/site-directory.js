@@ -1,0 +1,72 @@
+// One directory for all movement owners. Membership changes dirty a source, never a position, pose or voice frame.
+// A single pass reads only dirty owners and writes a single ordered batch per populated Room. A wake reads all
+// registered sources again. The host supplies a fresh range of revisions at wake. No player data goes to storage.
+import { SOURCES } from "./room-roster.js";
+
+const MAX_ROWS = 1024;
+export class Directory {
+  constructor(rooms, base, sources = SOURCES) {
+    this.rooms = rooms;
+    this.sources = sources;
+    this.revision = base;
+    this.views = new Map();
+    this.rows = new Map();
+    this.chatOnline = 0;
+    this.dirty = new Set(sources);
+  }
+
+  invalidate(name) {
+    if (!this.sources.includes(name)) return false;
+    this.dirty.add(name);
+    return true;
+  }
+
+  async flush() {
+    const dirty = [...this.dirty];
+    this.dirty.clear();
+    const samples = await Promise.all(dirty.map(name => this.rooms.getByName(name).rosterView()));
+    for (let i = 0; i < dirty.length; i++) this.views.set(dirty[i], samples[i]);
+    const now = Date.now(), owners = new Map(), targets = [];
+    for (const [name, view] of this.views) {
+      if (view.active) targets.push(name);
+      for (const p of view.rows) {
+        const old = this.rows.get(p.id);
+        if (p.until && (p.until <= now || old && (old.source !== name || old.since !== p.since))) continue;
+        const was = owners.get(p.id);
+        if (was && (was.until ? p.until && was.since >= p.since : p.until || was.since >= p.since)) continue;
+        owners.set(p.id, { ...p, source: name });
+      }
+    }
+    if (owners.size > MAX_ROWS) throw new Error("Roster capacity exceeded");
+    // A chat identity may appear in several hosted chats. Only the island sees that list, and returns a count.
+    const chatOnline = targets.length && this.views.get("island")?.chats ?
+      await this.rooms.getByName("island").rosterChatCount([...owners.keys()]) : 0;
+    const changes = [], next = new Map(), pending = [];
+    for (const [id, p] of owners) {
+      const old = this.rows.get(id);
+      const same = old && old.source === p.source && old.since === p.since;
+      if (p.until) pending.push(id);
+      const generation = same ? old.row.generation : this.revision + 1;
+      const row = { id, display: p.display, zone: p.zone, generation };
+      if (!same || old.row.display !== row.display || old.row.zone !== row.zone) changes.push(row);
+      next.set(id, { source: p.source, since: p.since, row });
+    }
+    for (const [id, old] of this.rows) if (!next.has(id)) changes.push({ id, generation: old.row.generation, left: true });
+    const changed = changes.length || chatOnline !== this.chatOnline;
+    this.rows = next;
+    this.chatOnline = chatOnline;
+    if (changed) this.revision++;
+    const revision = this.revision, delta = { revision, chatOnline, pending, changes };
+    let snapshot;
+    const full = () => snapshot ||= { ...delta, full: true, changes: [...next.values()].map(p => p.row) };
+    // One slow or resetting relay cannot prevent the others receiving this batch. A missing base takes a snapshot.
+    const delivery = await Promise.allSettled(targets.map(async name => {
+      const view = this.views.get(name);
+      if (view.revision === revision) return;
+      const room = this.rooms.getByName(name);
+      if (!changed || view.revision !== revision - 1 || !await room.rosterUpdate(delta)) await room.rosterUpdate(full());
+      view.revision = revision;
+    }));
+    return targets.filter((name, i) => delivery[i].status === "rejected");
+  }
+}

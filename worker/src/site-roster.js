@@ -1,0 +1,47 @@
+// Internal RPC only. No HTTP route and no player sockets. The only durable value is a revision range reservation.
+// After a wake an old relay can therefore recognize a fresh full snapshot, even if it missed the last update.
+import { DurableObject } from "cloudflare:workers";
+import { Directory } from "./site-directory.js";
+import { SOURCES } from "./room-roster.js";
+
+const BATCH_MS = 500, RANGE = 100000000;
+export class SiteRoster extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.busy = false;
+    this.failures = 0;
+    ctx.blockConcurrencyWhile(async () => {
+      const base = (await ctx.storage.get("through")) || 1;
+      await ctx.storage.put("through", base + RANGE);
+      this.directory = new Directory(env.ROOM, base);
+    });
+  }
+
+  changed(name) {
+    if (this.env.SITE_ROSTER_ENABLED !== "1" || !this.directory.invalidate(name)) return;
+    this.schedule();
+  }
+
+  schedule() {
+    if (this.busy) return;
+    this.busy = true;
+    setTimeout(() => this.ctx.waitUntil(this.publish()), BATCH_MS * (1 << this.failures));
+  }
+
+  async publish() {
+    let failed;
+    try {
+      failed = await this.directory.flush();
+    } catch {
+      // A missing sample is not an empty room. Drop to local-only mode and rebuild from all sources.
+      failed = SOURCES;
+    }
+    if (failed.length) {
+      await Promise.allSettled(failed.map(name => this.env.ROOM.getByName(name).rosterUpdate({ unavailable: true })));
+      if (++this.failures <= 3) for (const name of failed) this.directory.invalidate(name);
+    } else this.failures = 0;
+    this.failures = Math.min(this.failures, 4);
+    this.busy = false;
+    if (this.directory.dirty.size) this.schedule();
+  }
+}
