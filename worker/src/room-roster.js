@@ -5,10 +5,15 @@ import { zoneOf } from "./poker-suites.js";
 export const ROSTER_FEATURE = "site-roster-v1", ROSTER_NAME = "site";
 export const SOURCES = ["island", "emberden-aquarium"];
 const partitions = Array.from({ length: 32 }, (_, i) => "island:" + (i + 1));
+const destinations = [
+  ["DESTINATION_CASINO", "emberden-casino"], ["DESTINATION_SPHERE", "timechain-sphere"],
+  ["DESTINATION_STUDIO", "dsb-studio"], ["DESTINATION_ARCADE", "arcade"],
+];
 export function rosterSources(env) {
   if (env.ENVIRONMENT !== "staging") return SOURCES;
   const names = env.MOVEMENT_HOST === "partitioned" || env.MOVEMENT_HOST === "drain" ? SOURCES.concat(partitions) : SOURCES;
-  return env.DESTINATION_ADMISSION === "1" && env.DESTINATION_CASINO === "1" ? names.concat("emberden-casino") : names;
+  if (env.DESTINATION_ADMISSION !== "1") return names;
+  return names.concat(destinations.filter(([flag]) => env[flag] === "1").map(([, name]) => name));
 }
 const TRANSFER_MS = 3000, MAX_PENDING = 32, RESYNC_MS = 2000;
 const rowOf = p => ({ id: p.id, display: p.display || p.login, zone: zoneOf(p), since: p.joinedAt, held: !!p.held });
@@ -116,6 +121,7 @@ export function roomRoster(room, clock = Date.now) {
       for (const p of room.players.values()) {
         const row = rowOf(p);
         if (!p.held && !p.suite && !p.suiteEntry && room.siteVoiceSummary) row.voice = room.siteVoiceSummary(p);
+        if (room.env.SITE_PM === "1") row.mailbox = room.siteMailbox?.(p);
         rows.push(row);
       }
       for (const { row } of pending.values()) if (row.until > now && !room.players.has(row.id)) rows.push(row);

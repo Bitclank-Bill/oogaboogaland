@@ -31,6 +31,12 @@ aggregate counts per owner in the private Inspector. It keeps player records in 
 display-only grace period of up to three seconds during travel. A disconnected client discards its directory.
 The only value written to directory storage is a revision counter. Hosted chat participation contributes an aggregate
 count. The directory receives no chat text, invitations, grant lists, coordinates, audio descriptors or session keys.
+The optional staging private conversation relay adds a random socket identifier to private directory samples.
+The directory resolves the two account IDs on demand, keeping up to 32 blocked IDs per account in memory
+for up to 2,560 accounts until eviction or sleep. The socket's existing blocks also apply. The two Rooms hold
+invitation tickets for up to a minute and mutual consent until either leaves or after 15 idle minutes. They
+exchange account logins to check pad files on acceptance. Only the two Rooms relay sealed messages. No tickets,
+message frames or partner data from this relay enter the panel, Inspector, attachments or permanent storage.
 The optional staging voice bridge adds link availability, voice, mute and call marks for public rows. The
 source Room name, publication generation and listener eligibility stay internal to the registered Rooms.
 No such marks or route are supplied for held sessions, transfer placeholders or poker suites.

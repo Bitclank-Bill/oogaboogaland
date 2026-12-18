@@ -34,9 +34,11 @@ function fixture(settings = {}) {
 const player = (id, zone, joinedAt = 1) => ({ id, display: "Ooga " + id, zone, joinedAt, ws: {}, x: 123, body: "private", voice: { token: "secret" } });
 
 test("contract: every staging partition and casino relay shares one panel without leaking private voice routes", async () => {
-  const env = { ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", DESTINATION_ADMISSION: "1", DESTINATION_CASINO: "1" };
+  const env = { ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", DESTINATION_ADMISSION: "1", DESTINATION_CASINO: "1",
+    DESTINATION_SPHERE: "1", DESTINATION_STUDIO: "1", DESTINATION_ARCADE: "1" };
   const names = rosterSources(env);
-  assert.equal(names.length, 35);
+  assert.equal(names.length, 38);
+  assert.deepEqual(names.slice(-4), ["emberden-casino", "timechain-sphere", "dsb-studio", "arcade"]);
   assert.deepEqual(rosterSources({ ...env, MOVEMENT_HOST: "drain" }), names);
   assert.deepEqual(rosterSources({ ...env, ENVIRONMENT: "production" }), SOURCES);
   const { rooms, flush, up } = fixture(env);

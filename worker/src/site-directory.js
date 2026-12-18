@@ -3,8 +3,8 @@
 // registered sources again. The host supplies a fresh range of revisions at wake. No player data goes to storage.
 import { rosterReply, SOURCES } from "./room-roster.js";
 
-// Up to 35 Rooms, each with 32 seats and 32 short display-only travel holds.
-const MAX_ROWS = 2304, MAX_SAMPLE_MS = 60000;
+// Up to 38 Rooms, each with 32 seats and 32 short display-only travel holds.
+const MAX_ROWS = 2560, MAX_SAMPLE_MS = 60000;
 export class Directory {
   constructor(rooms, base, sources = SOURCES, timeout = 3000) {
     this.rooms = rooms;
@@ -18,6 +18,29 @@ export class Directory {
     this.chatOnline = 0;
     this.lastBatch = null;
     this.dirty = new Set(sources);
+    this.blocks = new Map();
+  }
+
+  // Return only the current recipient's Room and a private socket incarnation.
+  // The caller supplies its own incarnation, never a name chosen by a page.
+  privateRoute(q) {
+    const a = this.rows.get(q?.id), b = this.rows.get(q?.to);
+    if (!a?.mailbox || a.mailbox !== q.mailbox || a.source !== q.source || this.repair.has(a.source) ||
+        !Number.isSafeInteger(q.to) || q.to <= 0 || q.id === q.to) return null;
+    if (q.block) {
+      if (!this.blocks.has(q.id) && this.blocks.size >= MAX_ROWS) {
+        for (const id of this.blocks.keys()) if (!this.rows.has(id)) { this.blocks.delete(id); break; }
+      }
+      const list = this.blocks.get(q.id) || new Set();
+      list.delete(q.to);
+      if (list.size >= 32) list.delete(list.values().next().value);
+      list.add(q.to);
+      this.blocks.set(q.id, list);
+      return null;
+    }
+    if (!b?.mailbox || this.repair.has(b.source) || this.blocks.get(q.id)?.has(q.to) ||
+        this.blocks.get(q.to)?.has(q.id)) return null;
+    return { source: b.source, mailbox: b.mailbox };
   }
 
   invalidate(name) {
@@ -103,7 +126,7 @@ export class Directory {
         changes.push(row);
         if (route) routes.push(route);
       }
-      next.set(id, { source: p.source, since: p.since, row, route });
+      next.set(id, { source: p.source, since: p.since, row, route, mailbox: !p.until && !p.held && p.mailbox });
     }
     for (const [id, old] of this.rows) if (!next.has(id)) changes.push({ id, generation: old.row.generation, left: true });
     const changed = changes.length || chatOnline !== this.chatOnline;

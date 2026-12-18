@@ -167,7 +167,9 @@ staging deployment can set it to `"1"`. Restore zero and reconnect to roll back,
 Production has no binding. Older pages ignore the extra fields. No World Map viewer or second socket is needed.
 
 The island and aquarium Rooms register by default. On staging, `MOVEMENT_HOST=partitioned` or `drain` also registers
-`island:1` through `island:32`. Enabling both destination admission and casino adds `emberden-casino`.
+`island:1` through `island:32`. With `DESTINATION_ADMISSION=1`, the individual staging switches
+`DESTINATION_CASINO`, `DESTINATION_SPHERE`, `DESTINATION_STUDIO` and `DESTINATION_ARCADE` set to `1`
+add `emberden-casino`, `timechain-sphere`, `dsb-studio` and `arcade` respectively.
 Each signals changes after a 100 ms debounce. The directory batches for
 500 ms, reads the latest rows from changed sources and sends at most one ordinary delta to each occupied Room. A missing
 baseline gets a snapshot. No position, media, grant, credential or per-person chat data goes through the directory.
@@ -178,7 +180,7 @@ It returns only that count. The Commons and the standalone Ooga Chat app keep th
 
 * The welcome's `siteRoster` contains `{full:true, revision, changes, chatOnline}` or `{pending:true}` during initial synchronization. The browser pins self separately. Each row includes account `id`, session `generation`, `display` and logical `zone`. The Room supplies the suite heading only after admission. The optional staging voice bridge adds `audio` bits for links (1), voice (2), mute (4) and calls (8) on eligible public rows. These support remote link and local mute buttons. Profiles and camera controls still require matching local records.
 * Subsequent `{t:"site-roster", revision, changes, chatOnline}` frames advance by one per batch. Each account has at most one upsert or `{id,generation,left:true}` removal. A clean travel close or replacement keeps the old display entry eligible for three seconds. A live owner wins immediately. No seat, body or voice is reserved by that display hold. The existing reconnect hold remains independent.
-* The browser ignores replays and older generations, retaining at most 2,304 departure generations until the next snapshot. On a gap it shows a labelled local list and asks for `{t:"site-roster-resync"}` on its own socket. The Room rate limits this to once per two seconds per player. A welcome or resync is silent. A directory wake reserves a higher revision range and reconstructs from the Rooms. A full frame with `reconcile:true` lets an already synchronized viewer announce just the accounts gained or lost.
+* The browser ignores replays and older generations, retaining at most 2,560 departure generations until the next snapshot. On a gap it shows a labelled local list and asks for `{t:"site-roster-resync"}` on its own socket. The Room rate limits this to once per two seconds per player. A welcome or resync is silent. A directory wake reserves a higher revision range and reconstructs from the Rooms. A full frame with `reconcile:true` lets an already synchronized viewer announce just the accounts gained or lost.
 * An unavailable source triggers local-only mode, bounded retries and recovery on the normal sweep. A failed relay leaves the other deliveries intact. The directory rechecks samples older than a minute on a subsequent flush. Empty rosters generate no continuous polling.
 
 Only one dirty signal can be in flight from each Room. Changes during that call request one more batch. A rejected
@@ -216,10 +218,18 @@ sources kept their previous snapshots. Each relay serializes once for its player
 | 1,000 | 32 | 71,882 | 145 | 1 | 32 |
 
 These are membership messages only. Name length and simultaneous changes affect the sizes. The browser keeps the
-directory while the panel is hidden, with row layout deferred until it opens. A 2,304-entry ceiling covers 35 Rooms
+directory while the panel is hidden, with row layout deferred until it opens. A 2,560-entry ceiling covers 38 Rooms
 with up to 32 seats and 32 short display-only travel holds each, and also bounds departure generations.
 Actual Room capacity, dynamic assignment, phone layout and rendering cost, recovery after infrastructure faults and
 cross-room audio still need separate work. The registered Rooms retain their existing admission limits.
+
+The optional `SITE_PM=1` staging pilot uses the enabled site roster for the existing private conversation protocol.
+It keeps the existing Ooga Chat controls. Both Rooms resolve the current socket independently before a sealed frame
+is delivered. The receiver acknowledges successful socket sends only. Neither side retries frames. Conversations
+end on transfer, replacement, disconnection, server restart or 15 minutes of inactivity. Invitations last one minute.
+One conversation and up to four invitations in each direction fit per endpoint. A new destination must have an
+eligible live socket. Locked rooms, copies, suites and pending seats cannot use the bridge. Turn off the switch
+to restore Room-local routing. Site conversations never fall back to another connection.
 
 ### Zones
 

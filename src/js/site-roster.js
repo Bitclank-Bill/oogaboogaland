@@ -4,7 +4,7 @@
 (() => {
   "use strict";
   const BL = globalThis.BL = globalThis.BL || {};
-  const LIMIT = 2304, positive = n => Number.isSafeInteger(n) && n > 0;
+  const LIMIT = 2560, positive = n => Number.isSafeInteger(n) && n > 0;
   const valid = p => p && positive(p.id) && positive(p.generation);
   const readable = p => typeof p.display === "string" && p.display.trim() && p.display.length <= 50 &&
     !/[\u0000-\u001f\u007f]/.test(p.display) && typeof p.zone === "string" && /^[a-z0-9-]{1,24}(\.[a-z0-9-]{1,16})?$/.test(p.zone);

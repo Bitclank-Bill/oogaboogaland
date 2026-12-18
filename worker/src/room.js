@@ -47,6 +47,7 @@ import {
 import { randomToken, sha256Hex } from "./crypto.js";
 import { getPlayer } from "./db.js";
 import { deliverHighscores } from "./highscore-store.js";
+import { sitePrivate } from "./site-private.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
 import CAST_ROWS from "./characters.gen.json";
@@ -2188,9 +2189,17 @@ export class Room extends DurableObject {
     if (key) this.send(p.ws, { t: "chat-ack", clientId });
   }
 
+  privateBridge() {
+    if (this.env?.ENVIRONMENT !== "staging" || this.env.SITE_PM !== "1" || !this.roster || this.copy) return null;
+    return this.privateRelay ||= sitePrivate(this);
+  }
+  siteMailbox(p) { return this.privateBridge()?.mailbox(p); }
+  sitePrivateReceive(q) { return this.privateBridge()?.receive(q) || null; }
+
   // A private conversation (#188): invites, the conversation itself, and its sealed frames relayed as they come. The
   // room never reads a frame; it checks only that both ends still hold the conversation and the sender's rate.
   privateMessage(p, msg) {
+    if (this.privateBridge()) return this.privateRelay.send(p, msg);
     const now = p.seenAt, q = this.players.get(msg.to), to = msg.to;
     const tell = (x, m) => this.send(x.ws, { t: "pm", ...m });
     const account = this.pmAccount(p);
@@ -2283,6 +2292,7 @@ export class Room extends DurableObject {
 
   // A player leaving ends their conversation and every invite to or from them, each told it was a leave, not a no.
   privateLeave(p) {
+    this.privateRelay?.leave(p);
     for (const q of this.players.values()) {
       if (q === p) continue;
       let changed = false;

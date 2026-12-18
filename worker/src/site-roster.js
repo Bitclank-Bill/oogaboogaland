@@ -17,6 +17,13 @@ export class SiteRoster extends DurableObject {
     });
   }
 
+  privateRoute(q) {
+    if (this.env.ENVIRONMENT !== "staging" || this.env.SITE_PM !== "1" ||
+        this.env.SITE_ROSTER_ENABLED !== "1" || this.failures) return null;
+    if (!this.directory.lastBatch) this.schedule();
+    return this.directory.privateRoute(q);
+  }
+
   changed(name) {
     if (this.env.SITE_ROSTER_ENABLED !== "1" || !this.directory.invalidate(name)) return;
     this.schedule();
