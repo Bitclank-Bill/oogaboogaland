@@ -19814,11 +19814,34 @@ body[data-active-scene="deep"] .message-line { padding: 5px 9px; border-radius: 
 }
 @media (prefers-reduced-motion: reduce) { .deep-way svg { transition: none; } }
 
-/* A stable Deep travel cue stays above the fade while a released island rebuilds. */
+/* The travel view stays visible without running the 3D scene during a rebuild. */
 #deep-crossing-status:not([hidden]) {
-  position: absolute; z-index: 30; top: 50%; left: 50%; transform: translate(-50%, -50%);
-  width: max-content; max-width: calc(100% - 32px); pointer-events: none;
+  position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; pointer-events: none;
+}
+.deep-crossing-caption {
+  position: relative; width: max-content; max-width: calc(100% - 32px);
   background: #0c1f29; border: 1px solid #8fe3dd; border-radius: 14px; padding: 12px 16px;
   text-align: center; color: #f4f9f7; font: 600 15px/1.4 system-ui, sans-serif;
 }
-#deep-crossing-status > span:first-child { color: #8fe3dd; }
+.deep-crossing-caption > span:first-child { color: #8fe3dd; }
+.deep-crossing-water { display: none; }
+#deep-crossing-status[data-preparing] .deep-crossing-water {
+  display: block; position: absolute; inset: 0; overflow: hidden;
+  background: radial-gradient(ellipse at 50% -25%, #468e9a, #174555 38%, #081b2e 76%, #050d1a);
+}
+.deep-crossing-water i {
+  position: absolute; bottom: 23%; left: 25%; width: 27px; aspect-ratio: 1; border-radius: 50%;
+  border: 1px solid #89dbe5; box-shadow: inset 4px 4px 7px #89dbe544;
+  background: radial-gradient(circle at 28% 24%, #cbffff 0, #b3faff77 7%, transparent 27%);
+}
+.deep-crossing-water i:nth-child(2) { left: 64%; bottom: 31%; width: 44px; }
+.deep-crossing-water i:nth-child(3) { left: 73%; bottom: 18%; width: 17px; }
+@media (prefers-reduced-motion: no-preference) {
+  .deep-crossing-water i { animation: deep-crossing-drift 5s ease-in-out infinite alternate; }
+  .deep-crossing-water i:nth-child(2) { animation-duration: 7s; }
+  .deep-crossing-water i:nth-child(3) { animation-duration: 6s; }
+}
+@keyframes deep-crossing-drift {
+  from { transform: translateY(0); opacity: .55; }
+  to { transform: translateY(-36px); opacity: .95; }
+}

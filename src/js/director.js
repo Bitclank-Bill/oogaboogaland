@@ -308,6 +308,11 @@
   };
   let cabinetView = null;
   const deepCrossingStatus = $("deep-crossing-status"), deepCrossingText = $("deep-crossing-text");
+  const showDeepCrossing = (text, preparing = false) => {
+    deepCrossingStatus.toggleAttribute("data-preparing", preparing);
+    deepCrossingStatus.hidden = !text;
+    deepCrossingText.textContent = text;
+  };
   const go = (id, place = null, instant = false) => {
     if (cabinetView?.route(id, place)) return true;
     // Public game links take the same cabinet entrance; debug scene fixtures remain isolated.
@@ -323,11 +328,9 @@
     const deepReturn = active?.id === "deep" && id === "hub" && place === "timechain";
     const gentleDive = active?.id === "hub" && id === "deep" && place === "dive" && reduced.matches;
     transition = { next, place, out: true, t: 0, instant, ready: true, redirect: null, failed: null, controller: new AbortController(),
-      deepArrival: gentleDive ? "Splash · you’re in the Deep" : deepReturn && reduced.matches ? "Pop · back on the Sphere bridge" : "" };
-    if (deepReturn || gentleDive) {
-      deepCrossingStatus.hidden = false;
-      deepCrossingText.textContent = deepReturn ? "Bubble rising · returning to the Sphere bridge…" : "Splash · diving into the Deep…";
-    }
+      deepReturn, deepArrival: gentleDive ? "Splash · you’re in the Deep" : deepReturn && reduced.matches ? "Pop · back on the Sphere bridge" : "" };
+    if (deepReturn) showDeepCrossing(KEEP_HUB ? "Bubble rising · returning to the Sphere bridge…" : "Preparing the bridge…");
+    if (gentleDive) showDeepCrossing("Splash · diving into the Deep…");
     if (next.prepare) {
       try { settle(transition, models.withScope(next.id, () => next.prepare(place, { ...ctx, signal: transition.controller.signal }, next.id))); }
       catch (error) { transition.failed = error; }
@@ -515,6 +518,7 @@
     active = null;
     window.BL.net.leaveCabinet();
     if (t) t.entering = t.building = true;
+    if (!deepCrossingStatus.hidden) showDeepCrossing("");
     visitController?.abort();
     holdInput(true);
     window.BL.hud.offerReload("Ooga Booga Land could not be opened");
@@ -563,7 +567,7 @@
       yield;
       yield* renderer.prepareSteps(next.root, next.renderOpts?.meshRigs === true, { until: performance.now() + window.BL.buildTasks.SLICE_MS / 2 }, next.renderOpts?.crowdBatches);
     })();
-    window.BL.buildTasks.run(rest, next.id, visitController.signal).then(() => {
+    window.BL.buildTasks.run(rest, next.id, visitController.signal, t.deepReturn && !KEEP_HUB).then(() => {
       finish();
       t.entering = t.building = false;
       done();
@@ -591,13 +595,15 @@
     const { next, place } = landing(t);
     if (!next.buildSteps) return true;
     t.building = true;
+    const deepRebuild = t.deepReturn && !KEEP_HUB;
+    if (deepRebuild) showDeepCrossing("Preparing the bridge…", true);
     holdInput(true);
     t.ready = false;
     const buildCtx = { ...ctx, place, from: active.id, signal: t.controller.signal };
     let steps;
     try { steps = models.withScope(next.id, () => next.buildSteps(buildCtx)); }
     catch (error) { t.failed = error; t.ready = true; t.building = false; return true; }
-    window.BL.buildTasks.run(steps, next.id, t.controller.signal).then(() => {
+    window.BL.buildTasks.run(steps, next.id, t.controller.signal, deepRebuild).then(() => {
       t.ready = true;
       t.building = false;
     }, error => {
@@ -613,10 +619,7 @@
   };
   const settled = () => {
     const { failed, deepArrival } = transition;
-    if (!deepCrossingStatus.hidden) {
-      deepCrossingStatus.hidden = true;
-      deepCrossingText.textContent = "";
-    }
+    if (!deepCrossingStatus.hidden) showDeepCrossing("");
     if (!failed && deepArrival) BL.hud.toast(deepArrival);
     transition.controller.abort();
     transition = null;
@@ -643,7 +646,10 @@
     if (transition.out) {
       fade = Math.min(1, transition.t / FADE);
       if (fade < 1 || !transition.ready || !buildLanding(transition)) return;
-      const t = transition, fadeIn = () => { t.out = false; t.t = 0; };
+      const t = transition, fadeIn = () => {
+        if (t.deepReturn && !t.failed) showDeepCrossing("Bubble rising · returning to the Sphere bridge…");
+        t.out = false; t.t = 0;
+      };
       if (transition.failed) abandon();
       else { const { next, place } = landing(transition); if (!swap(next, place, fadeIn)) return; }
       fadeIn();

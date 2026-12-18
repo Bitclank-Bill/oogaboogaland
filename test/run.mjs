@@ -38887,7 +38887,41 @@ const deepLessonControls = { name: "deep lesson controls", why: "regression: rel
   record("deep lesson: opposing touch controls release independently, the first silent ring drains visibly, and paper ebbs", Object.values(r).every(Boolean), JSON.stringify(r));
 } };
 scene("deep", { query: "wip=deep&character=portlandhodl&pos=0", steps: [deepLessonControls, trip("deep")] });
-scene("deep", { label: "deep release return", query: "wip=deep&character=portlandhodl&pos=0&hubcache=release&terrainworker=0", steps: [trip("deep")] });
+const deepBridgeWait = { name: "deep bridge wait", why: "regression: released hubs looked black while the bridge rebuilt; the ride must wait for real geometry", run: async (b) => {
+  const r = await b.evaluate(`(async () => {
+    const B = __ooga, status = document.getElementById("deep-crossing-status"), water = status.querySelector(".deep-crossing-water");
+    const tasks = BL.buildTasks, run = tasks.run;
+    let stages = 0, visible = true, foreground = true, ride = false;
+    let pending = null;
+    tasks.run = (...args) => {
+      const next = run(...args);
+      if (args[1] === "hub") {
+        stages++;
+        visible &&= !status.hidden && status.hasAttribute("data-preparing") && getComputedStyle(water).display !== "none"
+          && document.getElementById("deep-crossing-text").textContent === "Preparing the bridge…";
+        foreground &&= args[3] === true;
+        pending = next;
+      }
+      return next;
+    };
+    try {
+      document.getElementById("deep-lift-action").click();
+      for (let i = 0; i < 360; i++) {
+        B.advance(1 / 30, 1 / 30);
+        ride ||= !status.hidden && !status.hasAttribute("data-preparing") && status.textContent.includes("Bubble rising");
+        if (B.scene === "hub" && !B.transitioning && !B.pilot?.player?.root.quaternion) break;
+        if (pending) { const next = pending; pending = null; await next; }
+        else await new Promise(resolve => setTimeout(resolve, 0));
+      }
+    } finally { tasks.run = run; }
+    const pool = BL.scenes.hub.debug?.timechainIsland?.deepPool, p = B.pilot?.player?.root.position;
+    return { stages, visible, foreground, ride, hidden: status.hidden && !status.hasAttribute("data-preparing"),
+      centered: !!(p && pool && Math.hypot(p.x - pool.centerX, p.z - pool.centerZ) < 0.15) };
+  })()`);
+  record("deep bridge wait: both rebuild stages show water and use foreground tasks, then the bubble lands at the bridge center",
+    r.stages === 2 && r.visible && r.foreground && r.ride && r.hidden && r.centered, JSON.stringify(r));
+} };
+scene("deep", { label: "deep release return", query: "wip=deep&character=portlandhodl&pos=0&hubcache=release&terrainworker=0", steps: [trip("deep"), deepBridgeWait] });
 scene("keep", { opts: { hosted: true, sampleAdvance: true }, query: `wip=keep&character=${KEEP_OOGA}&castle=1`, steps: [keepWalking, keepFrames, keepFud, keepFudLobby, keepLink, keepPieces, trip("keep", null, "bifrost")] });
 // The halls step out to the yard, their own neighbour, so the kept island's own changes stay out of the reading.
 // A FUD Island run by a party of one, which the page holds itself where there is no backend (keep-fud-run.js `solo`,

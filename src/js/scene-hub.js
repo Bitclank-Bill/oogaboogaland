@@ -12368,14 +12368,16 @@
   // builds run here in slices behind the fade, not in the swap frame (seconds on a phone): the island, the Mempool
   // island's meshes, the rock guides' walls (BL.rockGuides.prepareSteps) and every Ooga's rig. What is left for enter
   // is placing the props, the crew and the outline registry. A kept hub skips it; boot takes the same sliced path.
+  // Reuse the cold WebGL boot's idle work for optional guides and alternate costumes.
+  // The bridge, collision, and ordinary character rigs are still built before landing.
+  const deferScenery = ctx => ctx.renderer.kind === "webgl2" && (!ctx.from || ctx.from === "deep" && ctx.place === "timechain");
   const landscapeSteps = function* (ctx, buildingTerrain = false) {
     const factory = caves.slots.find(slot => slot.status === "open" && slot.scene === "factory");
     const options = { seed: SEED, roofHole: factory ? { id: factory.id, ...BL.factoryModels.ROOF_TUBE } : null, nook: LIBRARY };
     const slice = { until: 0, budget: BL.buildTasks.SLICE_MS, work: 0 };
     if (!buildingTerrain && !terrain.hasIsland(options)) yield* terrain.islandSteps(options, slice);
     yield* poolModels.prepareSteps();
-    // A WebGL2 boot leaves the walls for after its first paint (see ensureRockGuides).
-    if (ctx.from || ctx.renderer.kind !== "webgl2") yield* BL.rockGuides.prepareSteps(terrain.island(options), slice);
+    if (!deferScenery(ctx)) yield* BL.rockGuides.prepareSteps(terrain.island(options), slice);
     // The Mempool island's walked meshes' collision trees, and ₿IFRÖST's islet, each a task of its own.
     for (const geometry of [poolModels.islet(), poolModels.rampFloor(), poolModels.membrane(), poolModels.crossing(), poolModels.bridge()]) {
       yield;
@@ -12387,7 +12389,7 @@
     // cold WebGL visits. A direct request still constructs it on demand.
     if (BL.clankerBody && BL.clankerBody.on) {
       yield* BL.clankerModel.prepareSteps("ape", slice, true);
-      if (ctx.from || ctx.renderer.kind !== "webgl2" || typeof requestIdleCallback !== "function") {
+      if (!deferScenery(ctx) || typeof requestIdleCallback !== "function") {
         yield* BL.clankerModel.prepareSteps("code", slice, true);
       }
       if (BL.clankerDress) yield* BL.clankerDress.prepareSteps(slice);
@@ -12901,7 +12903,7 @@
     cameraCover = BL.cameraCover.create(ctx.overlay);
     headquarters.cameraCover = cameraCover.state;
     yield* pause(slice);
-    if (!ctx.from && renderer.kind === "webgl2" && !BL.rockGuides.built(island)) {
+    if (deferScenery(ctx) && !BL.rockGuides.built(island)) {
       Object.assign(rockGuidesSlice, { until: 0, budget: ROCK_GUIDES_SLICE_MS, work: 0 });
       rockGuidesSteps = BL.rockGuides.createSteps({ island, sealed: sealedCaves }, rockGuidesSlice);
       // The first frame, the one that lifts the curtain, takes no slice: the build starts in the idle time after it.
