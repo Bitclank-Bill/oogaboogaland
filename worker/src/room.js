@@ -2199,7 +2199,7 @@ export class Room extends DurableObject {
   // A private conversation (#188): invites, the conversation itself, and its sealed frames relayed as they come. The
   // room never reads a frame; it checks only that both ends still hold the conversation and the sender's rate.
   privateMessage(p, msg) {
-    if (this.privateBridge()) return this.privateRelay.send(p, msg);
+    if (this.privateBridge()) return this.privateRelay.dispatch(p, msg);
     const now = p.seenAt, q = this.players.get(msg.to), to = msg.to;
     const tell = (x, m) => this.send(x.ws, { t: "pm", ...m });
     const account = this.pmAccount(p);

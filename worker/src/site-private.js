@@ -96,7 +96,7 @@ export function sitePrivate(room) {
     }
     return null;
   }
-  async function send(p, msg) {
+  async function dispatch(p, msg) {
     if (!state.has(p)) mailbox(p);
     const { to, op } = msg, e = state.get(p), account = room.pmAccount(p);
     const refuse = reason => tell(room, p, { op: "refused", to, reason, ...(op === "data" ? { n: msg.n } : {}) });
@@ -152,5 +152,5 @@ export function sitePrivate(room) {
     remove(e, pair, "left", pair === e.open);
     return refuse("unavailable");
   }
-  return { mailbox, receive, send, leave };
+  return { mailbox, receive, dispatch, leave };
 }
