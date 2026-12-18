@@ -595,6 +595,9 @@ Do not infer that one empty home means the entire island has drained. Enabled pu
 venues report their own admission state. A global drain applies to all. In partitioned
 mode the comma-separated names in `DESTINATION_DRAIN` stop new arrivals selectively.
 A same-place reconnect may still arrive. Check actual occupancy as well as the flag.
+The physical home also reports `inputBatches` and `frameWrites` from acknowledged motion
+writes when available. Deltas may undercount dropped responses or reset on wake. Use
+provider row counts for billing.
 
 ## Capturing a brief player dropout
 

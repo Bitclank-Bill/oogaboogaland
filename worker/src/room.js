@@ -3465,7 +3465,9 @@ export class Room extends DurableObject {
     const at = Date.now(), { reserved, pending } = copyRoom.inspectAway(this, at);
     let held = 0;
     for (const player of this.players.values()) if (player.held) held++;
+    const writes = home ? this.motion?.stats?.() : null;
     return { ok: true, at, home, venue: venue ? name : null,
+      inputBatches: writes?.inputBatches, frameWrites: writes?.frameWrites,
       draining: env.MOVEMENT_HOST === "drain" || !!(venue && env.DESTINATION_DRAIN?.split(",").some(s => s.trim() === name)),
       sockets: this.ctx.getWebSockets().length, connected: this.players.size - held, held, reserved, pending,
       joining: this.joins.size, releasing: this.departures?.size ?? 0, upgrading: this.arrivals?.size ?? 0,

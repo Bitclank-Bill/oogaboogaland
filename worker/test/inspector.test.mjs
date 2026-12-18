@@ -215,7 +215,12 @@ test("contract: physical home pressure spans renewals without a viewer or detail
   assert.equal(first.partial, true);
   assert.equal(first.incoming, message.length / 3 / 1000);
   assert.ok(first.outgoing > 0);
+  const old = room.motion;
+  room.motion = { stats: () => ({ inputBatches: 3, frameWrites: 3, player: 42 }) };
   const ops = room.islandOperations();
+  room.motion = old;
+  assert.equal(ops.inputBatches, 3);
+  assert.equal(ops.frameWrites, 3);
   assert.equal(ops.connected, 1);
   assert.equal(ops.home, 12);
   assert.doesNotMatch(JSON.stringify(ops), /login|session|body|message|player/);
