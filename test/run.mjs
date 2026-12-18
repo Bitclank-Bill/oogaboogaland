@@ -4544,7 +4544,7 @@ const LANES = Number(process.env.LANES) || (availableParallelism() >= 12 ? 3 : 2
 // can reach every scene and asks for `full`. `changed --list` prints the choice and why, and runs nothing.
 const CARNIVAL = ["skee", "hoops", "shy", "claw", "hockey", "billiards", "darts", "pinball", "ride"], RETRO = ["invaders", "snake", "pong", "stampede", "flap", "breaker", "dash", "stacker"];
 const DEFER_SCENES = [
-  [/^poker/, ["poker"]], [/^dsb$/, ["dsb"]], [/^raid-scene$/, ["raid"]], [/^timechain|^lecture-|^party-radio$/, ["timechain"]],
+  [/^poker/, ["poker"]], [/^glacier$/, ["poker", "keep", "keephalls"]], [/^dsb$/, ["dsb"]], [/^raid-scene$/, ["raid"]], [/^timechain|^lecture-|^party-radio$/, ["timechain"]],
   [/^hangar-scene$/, ["hangar"]], [/^keep-scene$/, ["keep", "keephalls", "bifrost"]], [/^bifrost-scene$/, ["bifrost", "hub"]], [/^cloud-hopper$/, ["arcade", "hub"]], [/^halloween/, ["arcade"]],
   [/^cleanroom-scene$/, ["cleanroom"]], [/^arcade$/, ["arcade", ...CARNIVAL, ...RETRO]], [/^arcade-scene$/, ["arcade"]], [/^carnival-scene$/, [...CARNIVAL, ...RETRO]],
   [/^factory-scene$/, ["factory", "hangar"]], [/^race/, ["race"]], [/^orbit/, ["orbit"]], [/^mine/, ["mine"]], [/^drop/, ["drop"]], [/^block-(scene|viewer)$/, ["block"]],

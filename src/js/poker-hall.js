@@ -711,51 +711,6 @@
   };
   const ease = t => { t=Math.max(0,Math.min(1,t)); return t*t*(3-2*t); };
   const ICE_INK=["#164867","#20668b","#2f89af","#55b9dd","#a5efff"], ICE_BACK="#071825";
-  const codeRain = (columns,rows,period,seed,rect,background,tones,gpu=false) => {
-    // Paint a repeating strip per column once. Scrolling windows into those strips
-    // gives each stream its own pace on both renderers without rebuilding any glyphs.
-    const cell=6, glyphs=BL.hubModels.MATRIX_GLYPHS;
-    const canvas=document.createElement("canvas"), atlas=document.createElement("canvas");
-    canvas.width=atlas.width=columns*cell; canvas.height=rows;
-    atlas.height=period+canvas.height;
-    const ctx=canvas.getContext("2d"), ink=atlas.getContext("2d"), rand=BL.math.mulberry32(seed);
-    const speeds=[], offsets=[];
-    ink.fillStyle=background; ink.fillRect(0,0,atlas.width,atlas.height);
-    for(let i=0;i<columns;i++){
-      speeds.push(7+rand()*13); offsets.push(Math.floor(rand()*period));
-      let age=0, length=7;
-      for(let y=0;y<period;y+=8){
-        if(age>=length){age=0;length=5+Math.floor(rand()*10);}
-        const glyph=glyphs[Math.floor(rand()*glyphs.length)];
-        ink.fillStyle=tones[Math.min(4,Math.floor(5*(age/Math.max(1,length-1))**2))];
-        for(let r=0;r<glyph.length;r++)for(let c=0;c<glyph[r].length;c++)
-          if(glyph[r][c]==="1")ink.fillRect(i*cell+1+c,y+1+r,1,1);
-        age++;
-      }
-    }
-    ink.drawImage(atlas,0,0,atlas.width,canvas.height,0,period,atlas.width,canvas.height);
-    const surface={canvas,version:0,rect,smooth:false};
-    const shifts=gpu?new Int32Array(72):null;
-    if(gpu){
-      surface.rain={shifts,period,rows,revision:0,contacts:new Float32Array(8),frost:0};
-      surface.canvas=atlas;
-    }
-    let painted=-1;
-    const scroll=(time,calm)=>{
-      const tick=calm?0:Math.floor(time*20);
-      if(tick===painted)return false;
-      painted=tick;
-      for(let i=0;i<columns;i++){
-        const y=(period-(Math.floor(tick*speeds[i]/20)+offsets[i])%period)%period;
-        if(gpu)shifts[i]=y;
-        else ctx.drawImage(atlas,i*cell,y,cell,canvas.height,i*cell,0,cell,canvas.height);
-      }
-      if(gpu)surface.rain.revision++;
-      else surface.version++;
-      return true;
-    };
-    return {surface,scroll,ctx};
-  };
   // Brass follows the sides of the glass without crossing the track.
   const vaultInlay = (frame,far,near,cap,lite) => {
     const g=M.geometry(),ink="#142630",steel="#344956",gold="#edc681",glacier="#a9edff";
@@ -987,7 +942,7 @@
       channel:channelMesh(lite), pool:entrancePool(lite), cover:poolCover(lite), lock:glacierLock(lite) };
     cache.set(key, g); return g;
   };
-  const amberRain=(columns,rows,rect,lite)=>codeRain(columns,rows,rows,1749,rect,
+  const amberRain=(columns,rows,rect,lite)=>BL.hubModels.codeRain(columns,rows,rows,1749,rect,
     "#191311",["#653318","#8e4619","#b95d1d","#e48430","#ffb656"],!lite);
   // Use the hall's straight cross-section and live atlas, including for a short end tile.
   const bridgeChannel = (lite,surface,length,width,threshold=0,forecourt=false,za=0) => {
@@ -1023,7 +978,7 @@
     const rect=[-CODE_WIDTH*DIAGONAL/2,0,CODE_WIDTH*DIAGONAL,CODE_LENGTH];
     // The two palettes have identical glyphs and scroll phases, so only their ink changes.
     const warm=typeof CanvasRenderingContext2D==="undefined"?null:amberRain(72,192,rect,lite);
-    const cold=warm && codeRain(72,192,192,1749,rect,ICE_BACK,ICE_INK,!lite);
+    const cold=warm && BL.hubModels.codeRain(72,192,192,1749,rect,ICE_BACK,ICE_INK,!lite);
     const skins=new Map(), blends=[], lining=[], ends=[];
     if(warm && !lite){
       const period=warm.surface.rain.period, atlas=document.createElement("canvas");

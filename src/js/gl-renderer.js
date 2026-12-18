@@ -1051,13 +1051,15 @@ vec3 moonlitWater(out vec3 bright) {
     float ripple=1.-smoothstep(.02,.17,abs(roll-crossSea+.55*chop));
     float silver=pow(max(0.,dot(normalize(ray-1.8*vec3(slope.x,0.,slope.y)),
       vec3(-.32,.93,.18))),55.);
-    float south=smoothstep(0.,54.,p.y);
+    // The casino's own (uSummitZ set): its south basin dims and its volcano's vent glows; other seas have neither.
+    bool casino=uSummitZ>0.;
+    float south=casino?smoothstep(0.,54.,p.y):0.;
     vec3 reef=mix(vec3(.012,.095,.185),vec3(.035,.48,.57),.34+.52*crest+.14*setWave*swell);
     vec3 sky=mix(vec3(.12,.53,.69),vec3(.56,.95,.95),.72*cloud+.28*facing);
     vec3 sea=mix(reef,sky,openSky)*(1.-.71*south);
     vec3 shine=vec3(.68,.96,1.)*(.74*silver+.21*ripple*fine+.25*crest)*(1.-.65*south);
     vec2 vent=(p-vec2(-6.,uSummitZ))+slope*13.;
-    shine+=vec3(1.,.24,.042)*exp2(-.0025*dot(vent,vent))*(.25+.75*crest);
+    if (casino) shine+=vec3(1.,.24,.042)*exp2(-.0025*dot(vent,vent))*(.25+.75*crest);
     bright=shine*.36;
     return sea+shine;
   }
@@ -1124,7 +1126,7 @@ vec3 moonlitWater(out vec3 bright) {
   float bloomBand=1.0-smoothstep(.01,.23,abs(setWave+.78*crossSea-.44*roll));
   light+=vec3(.012,.32,.29)*bloomBand*(.24+crest+fine*smoothstep(.29,.47,chop))*swell;
   // Break the volcanic glow into streaks along the south basin's chop.
-  if (p.y>38. && p.y<uSummitZ+12. && abs(p.x+6.)<32. && uEye.y>0.) {
+  if (uSummitZ>0. && p.y>38. && p.y<uSummitZ+12. && abs(p.x+6.)<32. && uEye.y>0.) {
     float reach=uSummitZ-9.-p.y;
     float x=p.x+6.+reach*(slope.x*1.84+(p.x-uEye.x)/max(8.,length(p-uEye.xz)));
     float ripples=smoothstep(-.24,.41,roll+.84*crossSea+chop+.16*setWave);
@@ -1922,8 +1924,8 @@ void main() {
     vec2 reach = uEye.xz - vWorld.xz;
     glassAlpha = mix(glassAlpha, 1.0, smoothstep(144.0, 1936.0, dot(reach, reach)));
     // Let the near flank show through the water beyond the south terrace.
-    // Keep the wave highlights and the offshore haze beyond the crater.
-    if (vWorld.z>37.) {
+    // Keep the wave highlights and the offshore haze beyond the crater. The casino's alone (uSummitZ set).
+    if (uSummitZ>0. && vWorld.z>37.) {
       // Follow the whole crossing, narrowing the clear water at the crater.
       float flank=smoothstep(60.,uSummitZ,vWorld.z);
       float across=abs(vWorld.x+6.)/mix(54.,27.,flank);
@@ -7240,7 +7242,8 @@ void main() {
         mp.firelight = opts.firelight || 0;
         mp.skipFirelight = false;
         gl.uniform1f(mp.u.uFirelight, mp.firelight);
-        if (opts.summitZ) gl.uniform1f(mp.u.uSummitZ, opts.summitZ);
+        // Cleared off the casino, so its crater's features stay on its own water (`moonlitWater`).
+        gl.uniform1f(mp.u.uSummitZ, opts.summitZ || 0);
         gl.uniform4f(mp.u.uBlacklight, blacklight ? blacklight[0] : 0, blacklight ? blacklight[1] : 0, blacklight ? blacklight[2] : 0, blacklight ? blacklight[3] : 0);
         // With no matrix running these resolve to the same constants — its readers stay unreachable behind
         // uMatrixParams.x 0 and uMatrixPermanentCave 0 — so only the wave's arrivals move them again.
