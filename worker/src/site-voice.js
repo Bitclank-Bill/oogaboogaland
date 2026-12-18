@@ -62,6 +62,7 @@ export function siteVoice(room) {
       }
       if (!closed.length) continue;
       p.sent = null;
+      room.receiverChanged?.(p);
       room.saveAttachment(p);
       room.background(room.queueClose(v.sub, closed));
     }
