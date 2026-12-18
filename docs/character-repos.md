@@ -137,7 +137,11 @@ server's work is one validator over one file, and an approval is never needed.
 
 ## The repository standard
 
-A contributor keeps one public repository, `<login>/ooga-characters`, on their own GitHub account. Its layout:
+A contributor keeps one public repository, `<login>/ooga-characters`, on their own GitHub account.
+Start a new repository on `rock`. After the first push, verify that GitHub lists `rock` as its default branch.
+The reader and studio follow the actual default branch, so existing repositories can keep their branch names.
+
+Its layout:
 
 ```
 ooga.json                      the manifest
