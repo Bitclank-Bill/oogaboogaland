@@ -16,6 +16,11 @@ checks the current publisher before answering. After allocation the receiver rep
 retires rejected MIDs. A five-second check of active remote subscriptions groups liveness by source
 Room, including recovery from a lost revocation signal. The browser still owns one receive session.
 
+The receiver records the current source Room and generation in memory for each remote MID.
+A replacement, crossing or loss of that proof on wake forces the old MID through cleanup before
+reauthorization. Account deletion asks the roster to refresh all occupied Rooms without forwarding
+partner IDs. This also works when the canonical island holds no player sockets.
+
 The registered public destinations include the casino, Sphere, Studio and Arcade. A linked Studio
 partner can listen remotely. A Studio publication requires current host authorization and the
 same speaking permission used inside the venue. Private suites, locked rooms, hosted copies,

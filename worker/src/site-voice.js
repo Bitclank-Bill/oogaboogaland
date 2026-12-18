@@ -32,6 +32,43 @@ export function siteVoice(room) {
     return p.voice.gen;
   };
   let timer, refreshing, ready = name === "island";
+  const subscriptions = new WeakMap();
+
+  // MID -> account alone cannot distinguish two consecutive publications from
+  // that account. Keep only the current allocations' owner and generation in RAM.
+  function allocated(p, kept, remote) {
+    const saved = subscriptions.get(p) || new Map();
+    for (const mid of saved.keys()) if (!Object.hasOwn(p.voice.mids, mid)) saved.delete(mid);
+    for (const track of kept) {
+      if (track.errorCode || typeof track.mid !== "string") continue;
+      const row = remote?.get(track.id);
+      if (row) saved.set(track.mid, { id: track.id, gen: row.gen, source: routes().get(track.id)?.source });
+      else saved.delete(track.mid);
+    }
+    subscriptions.set(p, saved);
+  }
+
+  function retireReplaced(p) {
+    const saved = subscriptions.get(p), v = p.voice, closed = [];
+    for (const [mid, id] of Object.entries(v.mids || {})) {
+      const row = saved?.get(mid), route = routes().get(id);
+      if (!row && !room.voiceSource(id)?.remote) continue;
+      if (row && row.id === id && row.gen === route?.gen && row.source === route.source &&
+          room.voiceSource(id)?.remote) continue;
+      // A cold Room no longer has the proof. Rebuild the subscription through
+      // normal authorization even if the account appears unchanged to the page.
+      saved?.delete(mid);
+      closed.push(mid);
+      delete v.mids[mid];
+      const counts = v.reopened ||= {};
+      counts[id] = (counts[id] || 0) + 1;
+    }
+    if (!closed.length) return;
+    p.sent = null;
+    room.receiverChanged?.(p);
+    room.saveAttachment(p);
+    room.background(room.queueClose(v.sub, closed));
+  }
 
   // Lost revocation notifications must not leave an established remote subscription open.
   // Recheck only Rooms with outstanding subscriptions. Sender validation includes generation.
@@ -173,13 +210,16 @@ export function siteVoice(room) {
     room.enforceStudio();
   }
   function invalidate() {
-    // Also covers account deletion and withdrawals from another app, which can
-    // affect distant subscribers even when the island has no players.
+    if (room.env.ROSTER) {
+      room.background(bounded(room.env.ROSTER.getByName("site").invalidateVoice()).catch(() => {}));
+      return;
+    }
     const peers = new Set();
     for (const route of routes().values()) if (route.source !== name) peers.add(route.source);
     for (const key of peers) room.background(bounded(remote(key).siteLinkRefresh()).catch(() => {}));
   }
   function changed() {
+    for (const p of room.players.values()) if (p.voice.sub) retireReplaced(p);
     room.enforceStudio();
     arm();
     if (!ready && !refreshing && room.players.size) {
@@ -199,5 +239,5 @@ export function siteVoice(room) {
     await refresh();
     if (reply && room.players.get(p.id) === p) room.sendLinks(p, reply.refused, reply.all, reply.n);
   }
-  return { summary, observe, plan, listeners, resolve, publications, versions, changed, refresh, link, invalidate };
+  return { summary, observe, plan, listeners, resolve, publications, versions, changed, refresh, link, invalidate, allocated };
 }

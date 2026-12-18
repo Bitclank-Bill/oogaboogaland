@@ -2863,6 +2863,7 @@ export class Room extends DurableObject {
             kept.push({ id: asked.id, mid: t.mid, errorCode: t.errorCode });
           } else if (typeof t.mid === "string" && !t.errorCode) close.push(t.mid);
         }
+        if (bridge && live) bridge.allocated(p, kept, confirmed);
         // Kept MIDs take their receiver slots before any await, so a change during cleanup still closes them.
         if (live) {
           p.voice.mids = p.voice.mids || {};
