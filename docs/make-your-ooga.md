@@ -424,9 +424,11 @@ and `<handle>:slim` its female build.
   jetpack (or J) and what it holds (1 and 2: the rifle puts the held thing on its back).
   The list at the top right puts any other Ooga on the pad, A to Z, in the same place
   and view and with no reload: useful for seeing how others solved the same problem.
-- The player can walk it too: W A S D, Space beside a place to sit, sleep or rest and again
-  to get up, the wheel to zoom in to its own eyes, a drag to look round it. Asleep, the
-  movement keys turn it over.
+- Walk with W A S D. Stand still beside the furniture and press Space to sit,
+  sleep or rest. Press it again to get up. While moving, press Space to jump
+  over the hammock. The minimap stays at floor height. Drag to look around
+  and use the wheel to zoom into the Ooga’s eyes. Asleep, use the movement
+  keys to turn over. Zoom back out to check the previous orbit angle.
 - **This Ooga**, the panel on the right, lists everything the file gives the Ooga on the
   pad: its plain-data look and voice (a click on a colour copies its value), each custom
   hook (its name's tooltip says what such a hook does), and the parts it builds (a pet, its
