@@ -239,6 +239,24 @@ Do not add these reads to actual usage a second time. Use the provider totals.
 The observed payload volume and deferred work cannot establish latency or
 a steady rate without separate measurements.
 
+The `wire` subrecord preserves measured output. Failed sends remain separate
+from successfully sent application payloads. The sum of movement deliveries
+and the welcome, legacy, venue roster, site roster and voice control categories
+cannot exceed the measured send or byte totals. Unknown fields are discarded.
+
+### Compare two offline venue bursts
+
+Use `node scripts/island-costs.mjs --compare-venue /path/to/pair.json` with
+`before` and `after` objects from the same #1494 venue command on two builds.
+Set `burstsPerMonth` to a count of equivalent bursts and `transferUsdPerGB`
+to the explicit incremental charge, including zero if the path is free. This
+is a sensitivity estimate based on uncompressed decimal gigabytes. It excludes
+timer-dependent gameplay traffic and uses only the disjoint admission, change,
+departure and optional publication phases. The comparison shows how fewer
+messages can still transmit substantial bytes. A negative saving means traffic
+increased. No outgoing payload receives the incoming 20-to-1 discount. Provider
+observations remain required for CPU, invoices and media egress.
+
 ## Feed provider and SQLite counters
 
 Create `operationsFeed(controller, inspector, {runId, startMs, prior, rates, storage})`

@@ -428,6 +428,63 @@ function verifiedDrain(s, cleanup, receipt) {
   return { runId, firstMs, confirmedMs, homes, passes, venues: [...venues] };
 }
 
+// Compare matching local bursts rather than using timer-dependent total
+// output as an hourly throughput estimate. These are sends to clients. They
+// do not create billable incoming WebSocket messages or media track egress.
+export function compareVenueBursts({ before, after, burstsPerMonth, transferUsdPerGB }) {
+  if (before?.source !== "offline" || after?.source !== "offline" || !destinations.includes(before.name) ||
+      ![64, 200, 500, 1000].includes(before.players) || !positive(before.frames) || !positive(before.bytes) ||
+      !["name", "players", "frames", "bytes", "blocked", "homes"].every(k => before[k] === after[k]) ||
+      before.homes !== 32 || before.blocked !== (before.name === "timechain-sphere" ? before.players - 1 : 0) ||
+      !!before.voice !== !!after.voice || !positive(burstsPerMonth)) throw new Error("Unmatched venue bursts");
+  nonnegative(transferUsdPerGB, "transfer rate");
+  function measure(report) {
+    if (report.refused !== 1 || report.remaining !== 0) throw new Error("Incomplete venue drain");
+    const phases = {};
+    let sends = 0, sentBytes = 0;
+    function add(name, item, minimum) {
+      if (!counter(item?.sends) || !counter(item?.sentBytes) || item.sends < minimum || item.sentBytes < item.sends ||
+          !item.sends && item.sentBytes) throw new Error("Invalid venue phase");
+      phases[name] = { sends: item.sends, sentBytes: item.sentBytes };
+      sends += item.sends;
+      sentBytes += item.sentBytes;
+    }
+    add("admission", report.admission, report.players);
+    add("changes", report.changes, report.players);
+    add("departures", report.departures, 1);
+    if (report.voice) {
+      if (report.name !== "arcade" || report.voice.unchanged?.sends !== 0 || report.voice.unchanged?.sentBytes !== 0)
+        throw new Error("Unexpected voice control repeat");
+      for (const key of ["initial", "unpublished", "published"]) add(key, report.voice[key], report.players - 1);
+    }
+    if (!counter(report.sends) || !counter(report.sentBytes) || sends > report.sends || sentBytes > report.sentBytes)
+      throw new Error("Venue phases exceed totals");
+    const monthlyGB = nonnegative(sentBytes * burstsPerMonth / 1e9, "payload");
+    return { phases, sends, sentBytes, monthlyGB, transferUsd: nonnegative(monthlyGB * transferUsdPerGB, "transfer") };
+  }
+  const a = measure(before), b = measure(after);
+  return { source: "offline", name: before.name, players: before.players, burstsPerMonth, transferUsdPerGB,
+    before: a, after: b, savedSends: a.sends - b.sends, savedBytes: a.sentBytes - b.sentBytes,
+    monthlyTransferDifferenceUsd: a.transferUsd - b.transferUsd };
+}
+
+const wireKeys = ["sends", "sentBytes", "failed", "welcome", "welcomeBytes", "legacy", "legacyBytes",
+  "roster", "rosterBytes", "site", "siteBytes", "voice", "voiceBytes"];
+function outputCounters(row) {
+  const w = row.wire;
+  if (!wireKeys.every(k => counter(w?.[k]))) throw new Error("Incomplete venue counters");
+  let sends = row.receivers, bytes = row.bytes;
+  for (const key of ["welcome", "roster", "legacy", "site", "voice"]) {
+    const n = w[key], size = w[key + "Bytes"];
+    if (n > size || !n && size) throw new Error("Invalid venue frame counts");
+    sends += n;
+    bytes += size;
+  }
+  if (w.sentBytes < bytes || w.sends < sends || w.sentBytes < w.sends || !w.sends && w.sentBytes)
+    throw new Error("Venue groups exceed totals");
+  return Object.fromEntries(wireKeys.map(k => [k, w[k]]));
+}
+
 // Authority readings cover a contiguous interval inside the campaign.
 // They are already in provider totals. Keep observed failures and overfull
 // Rooms visible for the separate rollout decision.
@@ -442,7 +499,7 @@ function observedVenue(s, drain, row, actual) {
       row.maxGapMs < 1 || row.maxGapMs >= 15000 || row.endMs - row.startMs < row.samples - 1 ||
       row.endMs - row.startMs > (row.samples - 1) * row.maxGapMs || row.maxGapMs > row.endMs - row.startMs)
     throw new Error("Unverified venue window");
-  return { runId: s.runId, name: row.name, ...Object.fromEntries(keys.map(k => [k, row[k]])) };
+  return { runId: s.runId, name: row.name, wire: outputCounters(row), ...Object.fromEntries(keys.map(k => [k, row[k]])) };
 }
 
 function cleanupWindow(s) {
@@ -514,12 +571,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!mode || (mode === "--json" && !file)) {
     result = { prices, production: monthly(), illustration: campaign(), seats32: campaign({ jobs: workloads(199, true) }),
       reducedAudio: campaign({ jobs: workloads(16) }), seats32Reduced: campaign({ jobs: workloads(16, true) }) };
-  } else if (["--reconcile", "--settle", "--observe"].includes(mode) && file && !extra) {
+  } else if (["--reconcile", "--settle", "--observe", "--compare-venue"].includes(mode) && file && !extra) {
     const info = statSync(file);
     if (!info.isFile() || info.size > 1024 * 1024) throw new Error("Expected local JSON up to 1 MiB");
     const input = JSON.parse(readFileSync(file, "utf8"));
-    result = mode === "--observe" ? costSample(input) : mode === "--settle" ? settle(input) : reconcile(input);
-  } else throw new Error("Usage: node scripts/island-costs.mjs [--json | --reconcile FILE | --observe FILE | --settle FILE]");
+    result = mode === "--compare-venue" ? compareVenueBursts(input)
+      : mode === "--observe" ? costSample(input) : mode === "--settle" ? settle(input) : reconcile(input);
+  } else throw new Error("Usage: node scripts/island-costs.mjs [--json | --reconcile FILE | --observe FILE | --settle FILE | --compare-venue FILE]");
   if (mode) console.log(JSON.stringify(result, null, 2));
   else {
     console.log("Offline USD scenarios, " + prices.month + ". No spend or capacity authorized.");

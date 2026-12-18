@@ -1,7 +1,7 @@
 // Published scenarios in #1490, plus the boundaries where allocating an allowance twice changes the decision.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { campaign, operationsFeed, poseStorage, costSample, reportCost, denseCosts, empty, monthly, production, quote, reconcile, settle, sum, workloads } from "./island-costs.mjs";
+import { campaign, compareVenueBursts, operationsFeed, poseStorage, costSample, reportCost, denseCosts, empty, monthly, production, quote, reconcile, settle, sum, workloads } from "./island-costs.mjs";
 
 test("contract: monthly totals reproduce the RPC, stream, hybrid and voice sensitivities", () => {
   const rows = monthly();
@@ -119,6 +119,28 @@ const staged = () => ({
   })
 });
 
+test("contract: compare only disjoint physical venue sends and apply an explicit transfer rate", () => {
+  const phase = (sends, sentBytes) => ({ sends, sentBytes });
+  const before = { source: "offline", name: "arcade", players: 200, homes: 32, blocked: 0, refused: 1,
+    remaining: 0, frames: 600, bytes: 19700, sends: 100000, sentBytes: 5000000,
+    admission: phase(2000, 3000000), changes: phase(4000, 1000000), departures: phase(1000, 400000),
+    voice: { initial: phase(200, 200000), published: phase(200, 200000),
+      unpublished: phase(200, 200000), unchanged: phase(0, 0) } };
+  const after = structuredClone(before);
+  after.voice.published = phase(200, 10000);
+  after.admission = phase(200, 2000000);
+  const input = { before, after, burstsPerMonth: 1000, transferUsdPerGB: 1 };
+  const comparison = compareVenueBursts(input);
+  assert.equal(comparison.savedSends, 1800);
+  assert.equal(comparison.savedBytes, 1190000);
+  assert.equal(comparison.before.transferUsd, 5);
+  assert.equal(comparison.after.transferUsd, 3.81);
+  assert.equal(compareVenueBursts({ ...input, transferUsdPerGB: 0 }).monthlyTransferDifferenceUsd, 0);
+  for (const invalid of [{ frames: 599 }, { source: "crowd-staging" }, { voice: null }, { remaining: 1 },
+    { changes: phase(0, 0) }, { sentBytes: 1 }])
+    assert.throws(() => compareVenueBursts({ ...input, after: { ...after, ...invalid } }));
+});
+
 test("contract: venue budgets keep island seats, bill one Room per venue and preserve the authoritative sample", () => {
   const base = { players: 500, hours: 1 }, opt = { name: "arcade", capacity: 500, players: 350,
     gameplayRpcHz: 7, crossingRpcHz: 2, observationHz: 1, transferUsd: .05 };
@@ -136,10 +158,20 @@ test("contract: venue budgets keep island seats, bill one Room per venue and pre
   run.islandDrain = { runId, homes: 32, passes: 2, venues: ["arcade"], firstMs: 180000, confirmedMs: 181000 };
   run.venue = { name: "arcade", runId, startMs: 120000, endMs: 179000, capacity: 200, samples: 7, maxGapMs: 10000,
     peakConnected: 16, peakOccupied: 16, peakDoors: 0, peakLocks: 0, ticks: 200, receivers: 500, rows: 8000,
-    deferred: 5, bytes: 160000, failures: 1, privateKey: "redact" };
+    deferred: 5, bytes: 160000, failures: 1, privateKey: "redact",
+    wire: { sends: 600, sentBytes: 260000, failed: 1, welcome: 16, welcomeBytes: 40000, legacy: 0,
+      legacyBytes: 0, roster: 30, rosterBytes: 50000, site: 0, siteBytes: 0,
+      voice: 30, voiceBytes: 5000, credential: "discard" } };
   const measured = settle(group).cases[1].venue;
   assert.equal(measured.failures, 1);
   assert.equal(measured.privateKey, undefined);
+  assert.equal(measured.wire.failed, 1);
+  assert.equal(measured.wire.credential, undefined);
+  for (const change of [{ sentBytes: 160001 }, { sends: 550 }, { voice: 0 }, { rosterBytes: null }]) {
+    const altered = structuredClone(group);
+    Object.assign(altered.runs[1].venue.wire, change);
+    assert.throws(() => settle(altered), /[Vv]enue/);
+  }
   for (const change of [{ name: "dsb-studio" }, { maxGapMs: 15000 }, { peakConnected: 17 }, { rows: -1 },
     { startMs: 100 }, { samples: 3 }, { capacity: 32 }, { peakOccupied: 10 }]) {
     const altered = structuredClone(group);
