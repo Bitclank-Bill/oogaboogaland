@@ -163,6 +163,60 @@ test("contract: 1,000 accounts across 32 owners require only one changed source 
   assert.ok(Buffer.byteLength(JSON.stringify(last)) < bytes / 100);
 });
 
+test("contract: late outage and snapshot replies cannot replace a repaired relay or a new Room incarnation", async () => {
+  const { up, down } = fixture();
+  up.players.set(1, player(1, "outside"));
+  down.players.set(2, player(2, "emberden-aquarium"));
+  const directory = new Directory({ getByName: name => name === "island" ? up : down }, 1, SOURCES, 20);
+  const accept = up.rosterUpdate;
+  let delayed, outage;
+  up.rosterUpdate = frame => {
+    if (frame.unavailable) { outage = frame; return true; }
+    delayed = frame;
+    return new Promise(() => {});
+  };
+  const failed = await directory.flush();
+  assert.deepEqual(failed, ["island"]);
+  assert.equal(down.sent.at(-1).changes.length, 2, "one stalled relay cannot strand the other");
+  await directory.degrade(failed);
+  up.rosterUpdate = accept;
+  up.players.get(1).display = "Newer";
+  directory.invalidate("emberden-aquarium");
+  assert.deepEqual(await directory.flush(), []);
+  assert.equal(up.sent.at(-1).changes.find(p => p.id === 1).display, "Newer");
+  const count = up.sent.length;
+  up.rosterUpdate(outage);
+  up.rosterUpdate(delayed);
+  assert.equal(up.sent.length, count);
+  assert.doesNotMatch(JSON.stringify(up.sent), /epoch|batch/);
+  up.roster = roomRoster(up);
+  assert.equal(up.rosterUpdate(delayed), false);
+  directory.invalidate("island");
+  await directory.flush();
+  assert.equal(up.sent.at(-1).full, true);
+  assert.equal(up.sent.length, count + 1);
+});
+
+test("contract: a lost acknowledgement and late failure cannot undo an unchanged accepted revision", async () => {
+  const { up, down } = fixture();
+  up.players.set(1, player(1, "outside"));
+  const directory = new Directory({ getByName: name => name === "island" ? up : down }, 1);
+  const accept = up.rosterUpdate;
+  let outage;
+  up.rosterUpdate = frame => {
+    if (frame.unavailable) { outage = frame; return true; }
+    accept.call(up, frame);
+    throw new Error("lost acknowledgement");
+  };
+  await directory.degrade(await directory.flush());
+  assert.equal(up.sent.length, 1);
+  up.rosterUpdate = accept;
+  assert.deepEqual(await directory.flush(), []);
+  up.rosterUpdate(outage);
+  assert.equal(up.sent.length, 1, "duplicate delivery and delayed outage are silent");
+  assert.equal(up.roster.view().revision, directory.revision);
+});
+
 test("contract: the directory coalesces invalidations, retries missing sources and advances after a wake", async () => {
   const { up, down } = fixture();
   up.players.set(1, player(1, "outside"));
@@ -219,4 +273,14 @@ test("contract: the directory coalesces invalidations, retries missing sources a
   await run(500);
   assert.ok(up.sent.at(-1).revision > first.revision);
   assert.equal(timers.length, 0);
+  down.rosterView = () => { throw new Error("unavailable"); };
+  next.changed("emberden-aquarium");
+  for (const delay of [500, 1000, 2000, 4000]) await run(delay);
+  assert.equal(timers.length, 0, "no background polling after the retry budget");
+  down.rosterView = read;
+  down.players.set(8, player(8, "emberden-aquarium"));
+  next.changed("island");
+  await run(8000);
+  assert.equal(next.inspectorSummary().accounts, 2, "an unrelated signal repairs an exhausted source");
+  assert.equal(next.inspectorSummary().status, "ready");
 });

@@ -1,13 +1,16 @@
 // One directory for all movement owners. Membership changes dirty a source, never a position, pose or voice frame.
 // A single pass reads only dirty owners and writes a single ordered batch per populated Room. A wake reads all
 // registered sources again. The host supplies a fresh range of revisions at wake. No player data goes to storage.
-import { SOURCES } from "./room-roster.js";
+import { rosterReply, SOURCES } from "./room-roster.js";
 
 const MAX_ROWS = 1024, MAX_SAMPLE_MS = 60000;
 export class Directory {
-  constructor(rooms, base, sources = SOURCES) {
+  constructor(rooms, base, sources = SOURCES, timeout = 3000) {
     this.rooms = rooms;
     this.sources = sources;
+    this.timeout = timeout;
+    this.batch = base;
+    this.repair = new Set();
     this.revision = base;
     this.views = new Map();
     this.rows = new Map();
@@ -22,6 +25,16 @@ export class Directory {
     return true;
   }
 
+  async degrade(names) {
+    // A failed read stays suspect even after automatic retries stop. On the
+    // next ordinary signal read every suspect source, including empty ones.
+    await Promise.allSettled(names.map(async name => {
+      this.repair.add(name);
+      const failed = { unavailable: true, batch: this.batch, epoch: this.views.get(name)?.epoch };
+      await rosterReply(this.rooms.getByName(name).rosterUpdate(failed), this.timeout);
+    }));
+  }
+
   // Private operator counts only. Keep the last *completed* batch while a read or relay is in flight.
   // The public roster never gets owner names, held flags or transfer markers.
   summary(now = Date.now()) {
@@ -32,6 +45,8 @@ export class Directory {
   }
 
   async flush() {
+    const batch = ++this.batch;
+    for (const name of this.repair) this.dirty.add(name);
     // A last disconnect can lose its dirty signal. Recheck old nonempty samples on the next ordinary sweep,
     // even if the old owner has no sockets left to trigger a sweep of its own.
     const at = Date.now(), cold = !this.views.size;
@@ -40,7 +55,7 @@ export class Directory {
     }
     const dirty = [...this.dirty];
     this.dirty.clear();
-    const samples = await Promise.all(dirty.map(name => this.rooms.getByName(name).rosterView()));
+    const samples = await Promise.all(dirty.map(name => rosterReply(this.rooms.getByName(name).rosterView(), this.timeout)));
     for (let i = 0; i < dirty.length; i++) this.views.set(dirty[i], { ...samples[i], at });
     const now = Date.now(), owners = new Map(), targets = [];
     for (const [name, view] of this.views) {
@@ -58,7 +73,7 @@ export class Directory {
     if (owners.size > MAX_ROWS) throw new Error("Roster capacity exceeded");
     // A chat identity may appear in several hosted chats. Only the island sees that list, and returns a count.
     const chatOnline = targets.length && this.views.get("island")?.chats ?
-      await this.rooms.getByName("island").rosterChatCount([...owners.keys()]) : 0;
+      await rosterReply(this.rooms.getByName("island").rosterChatCount([...owners.keys()]), this.timeout) : 0;
     const changes = [], next = new Map(), pending = [], totals = new Map();
     for (const [name, view] of this.views) {
       totals.set(name, { name, sampled: view.at, connected: 0, held: 0, pending: 0 });
@@ -92,14 +107,16 @@ export class Directory {
     // One slow or resetting relay cannot prevent the others receiving this batch. A missing base takes a snapshot.
     const delivery = await Promise.allSettled(targets.map(async name => {
       const view = this.views.get(name);
-      if (view.revision === revision) return;
+      if (view.revision === revision && !this.repair.has(name)) return;
       const room = this.rooms.getByName(name);
-      const incremental = changed && changes.length <= MAX_ROWS && view.revision === revision - 1;
-      if (!incremental || !await room.rosterUpdate(delta)) {
-        if (!await room.rosterUpdate(full())) throw new Error("Roster relay declined snapshot");
+      const send = frame => rosterReply(room.rosterUpdate({ ...frame, batch, epoch: view.epoch }), this.timeout);
+      const incremental = !this.repair.has(name) && changed && changes.length <= MAX_ROWS && view.revision === revision - 1;
+      if (!incremental || !await send(delta)) {
+        if (!await send(full())) throw new Error("Roster relay declined snapshot");
       }
       view.revision = revision;
     }));
+    this.repair.clear();
     this.lastBatch = { revision, at: Date.now(), accounts: next.size, chatOnline, owners: [...totals.values()] };
     return targets.filter((name, i) => delivery[i].status === "rejected");
   }

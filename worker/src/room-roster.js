@@ -7,10 +7,22 @@ export const SOURCES = ["island", "emberden-aquarium"];
 const TRANSFER_MS = 3000, MAX_PENDING = 32, RESYNC_MS = 2000;
 const rowOf = p => ({ id: p.id, display: p.display || p.login, zone: zoneOf(p), since: p.joinedAt, held: !!p.held });
 
+// A lost reply must not block subsequent batches. This bounds the wait only.
+// The receiver still fences late deliveries by its wake identity and the directory's batch number.
+export async function rosterReply(call, timeout = 3000) {
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Roster reply timed out")), timeout);
+  });
+  try { return await Promise.race([call, limit]); }
+  finally { clearTimeout(timer); }
+}
+
 export function roomRoster(room) {
   const name = room.ctx?.id?.name;
   if (room.copy || room.env?.SITE_ROSTER_ENABLED !== "1" || !room.env.ROSTER || !SOURCES.includes(name)) return null;
-  let revision = 0, scheduled = false, again = false, failures = 0, current = null, chatOnline = 0;
+  const epoch = crypto.randomUUID();
+  let batch = 0, revision = 0, scheduled = false, again = false, failures = 0, current = null, chatOnline = 0;
   const pending = new Map();
   const send = frame => {
     const text = JSON.stringify({ t: "site-roster", ...frame });
@@ -22,11 +34,12 @@ export function roomRoster(room) {
   };
   // Collapse all the local changes in a burst into one dirty signal. Failure never interrupts a room admission.
   const notify = async () => {
+    const before = batch;
     try {
-      await room.env.ROSTER.getByName(ROSTER_NAME).changed(name);
+      await rosterReply(room.env.ROSTER.getByName(ROSTER_NAME).changed(name));
       failures = 0;
     } catch {
-      unavailable();
+      if (batch === before) unavailable();
       if (++failures <= 3) again = true;
     } finally {
       scheduled = false;
@@ -65,7 +78,7 @@ export function roomRoster(room) {
       const rows = [];
       for (const p of room.players.values()) rows.push(rowOf(p));
       for (const { row } of pending.values()) if (row.until > Date.now() && !room.players.has(row.id)) rows.push(row);
-      return { rows, active: room.players.size > 0, revision: current ? revision : 0 };
+      return { rows, epoch, active: room.players.size > 0, revision: current ? revision : 0 };
     },
     welcome(p) {
       cancel(p.id);
@@ -73,10 +86,23 @@ export function roomRoster(room) {
       return current ? { full: true, revision, changes: [...current.values()], chatOnline } : { pending: true };
     },
     apply(frame) {
-      if (!room.players.size) { current = null; return true; }
-      if (frame.unavailable) { unavailable(); return true; }
-      if (frame.revision < revision || current && frame.revision === revision) return true;
+      if (frame.epoch && frame.epoch !== epoch) return false;
+      // Changing a heading advances the public revision. A retry with no changes
+      // still advances the private batch, superseding a late outage or snapshot.
+      if (frame.batch && frame.batch <= batch) return true;
+      if (!room.players.size || frame.unavailable) {
+        if (frame.batch) batch = frame.batch;
+        if (room.players.size) unavailable();
+        else current = null;
+        return true;
+      }
+      if (frame.revision < revision) return true;
+      if (current && frame.revision === revision) {
+        if (frame.batch) batch = frame.batch;
+        return true;
+      }
       if (!frame.full && (!current || frame.revision !== revision + 1)) return false;
+      if (frame.batch) batch = frame.batch;
       if (frame.full) current = new Map();
       for (const row of frame.changes) {
         if (row.left) current.delete(row.id);

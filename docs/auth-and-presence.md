@@ -184,6 +184,13 @@ previous owner's cached row so a subsequent departure cannot restore it. The pri
 times, counts of connected, held and transferring accounts, the separate chat count and synchronization status.
 A cold read returns a warming status without polling either Room. Player frames contain none of this operator detail.
 
+Each internal RPC waits at most three seconds. The caller can stop waiting before the peer finishes. A private
+batch number therefore orders both successful deliveries and failure notices, even on a retry with no visible
+change. Each Room also supplies a random identifier per wake so an old reply cannot populate a replacement
+relay. Neither value goes to the browser or storage. An unconfirmed delivery forces a fresh read and snapshot.
+After three automatic retries, the next ordinary change or sweep rechecks every suspect source. A failed
+source read never counts as a departure. A missed acknowledgement cannot generate a duplicate notification.
+
 #### Local size check
 
 Using synthetic IDs 1 through N, names like Ooga 2, the outside zone and nine-digit revisions, the real serializer and
