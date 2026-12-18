@@ -115,6 +115,9 @@ test("rule: a prepaid series checks earlier holds even if its final price fits t
   assert.equal(proposed.firstBlocked, "second");
   assert.ok(proposed.total < 25000000);
   assert.equal(phaseQuote(cases, setup, "reviewed48").firstBlocked, null);
+  // The extended final-case allowance never opens a new job at $40.
+  const held = { ...setup, otherMicros: 40000000 - initial.rows[0].peak };
+  assert.equal(phaseQuote(cases, held, "reviewed60").firstBlocked, "second");
   const larger = { ...spec, players: 32, machines: 2 };
   const pair = phaseQuote([{ spec: larger, limits }], zeroUsage()).rows[0].budget;
   assert.equal(pair.operator, initial.rows[0].budget.operator);

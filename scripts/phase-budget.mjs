@@ -11,9 +11,11 @@ const row = fn => Object.fromEntries(fields.map(k => [k, fn(k)]));
 export const zeroUsage = () => row(() => 0);
 export const limits = Object.freeze({ warn: 18000000, hold: 20000000, drain: 22000000, stop: 25000000 });
 const expanded = Object.freeze({ warn: 32000000, hold: 40000000, drain: 44000000, stop: 48000000 });
+const extended = Object.freeze({ ...expanded, drain: 56000000, stop: 60000000 });
 export function campaignLimits(policy) {
   if (policy === undefined) return limits;
   if (policy === "reviewed48") return expanded;
+  if (policy === "reviewed60") return extended;
   fail("Unknown campaign policy");
 }
 function check(a) {

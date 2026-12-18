@@ -402,8 +402,10 @@ A quote has no authority to issue a grant or initialize a real ledger.
 
 The default $25 policy remains in force unless the operator and independent
 reviewer approve a new ledger with the named `reviewed48` policy. Its thresholds
-are $32 warning, $40 hold on new starts, $44 drain and $48 stop. Include the
-exact policy in the series digest, setup row and every reservation call.
+are $32 warning, $40 hold on new starts, $44 drain and $48 stop. For an additional
+rounded duration block during the final case, a separately reviewed
+`reviewed60` ledger retains the $32 warning and $40 hold and uses a $56
+drain and $60 stop. Include the exact policy in the series digest, setup row and every reservation call.
 Carry prior raw usage and all retained reserves forward once, before rounding.
 The revised operator sends one group pulse per 100 ms. Each generator still
 receives its own call, which stays in the Durable Object request allowance.
