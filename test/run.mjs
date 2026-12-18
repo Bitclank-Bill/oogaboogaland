@@ -58712,9 +58712,10 @@ const raceRigChecks = async () => {
     // Gallery firelight follows the cut banks on B2 and leaves the inverted pool self-lit.
     // The bay follows the offshore summit and lights the shared Leviathan crossing.
     // The aquarium sees refracted light from below the waves and a softer horizon above.
+    // The opt-in wax highlight on smooth heads changes the shared fragment shader.
     // The offshore haze follows eye distance and the exposed lava cools at the waterline.
-    // All three fragment snapshots include the spillway glyphs and the higher contrast over ice.
-    "2c8e2e427078ee7f5a401bac0729fbe3009f16b6af9699d79da72cbc94c319b0",
+    // All three fragment snapshots include the wax highlight, the spillway glyphs and the higher contrast over ice.
+    "d847c0a631bb7cad631fba931c009a60721377c359194e775c6c9a76a138dc5d",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));
@@ -58734,12 +58735,12 @@ const raceRigChecks = async () => {
     .replace(/  \/\/ The hot end of the gallery receives light[\s\S]*?(?=  glassAlpha \*= fallAlpha)/, "");
   record("Ember Den firelight: other fragment paths retain their previous bytes",
     createHash("sha256").update(withoutGallery).digest("hex") ===
-      "58702dd07d0403de4830305e9161381225815595f324e079696b210559b4bae8");
+      "ae8e2688b7619a409e27493f467c332a4712bb37c34250c4ae71dd3cc1ce3ee3");
   const polished = withoutGallery.indexOf("  } else if (uChrome > 1.0) {");
   const chrome = withoutGallery.indexOf("  } else if (uChrome != 0.0) {", polished);
   record("polished metal: regular chrome and all other fragment paths retain their previous bytes",
     polished > 0 && chrome > polished && createHash("sha256").update(withoutGallery.slice(0, polished) + withoutGallery.slice(chrome)).digest("hex") ===
-      "fdb5822ab3d545702a3f677af4b37823ad4f2c61692dcf4220a455cac9f5eed9");
+      "47015550b26fd3741d3d54614a9b1837b5e24b70a35e0b099b512dd2d0af18ec");
   const extract = (name, next) => rendererSource.slice(rendererSource.indexOf(`    const ${name} =`), rendererSource.indexOf(next, rendererSource.indexOf(`    const ${name} =`))).trim();
   const cachedRig = {}, cachedGeometry = { meshRig: cachedRig }, cacheRecords = new Map([[cachedGeometry, {}]]), uniformCalls = [];
   const cacheMesh = { rig: cachedRig, u: { uRigCount: "mesh-count" } }, cacheShadow = { rig: cachedRig, u: { uRigCount: "shadow-count" } };
