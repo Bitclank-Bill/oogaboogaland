@@ -132,7 +132,7 @@ For a future staged gate supply a JSON object with these fields.
   uses its own full account allowance and plan fee. Keep the production projection separate
   from the incremental cost of a staging attempt.
 - `runs` contains one or two chronological entries, each with `settlement` from the private
-  controller and `forecast` and `observed` in the reconciliation format above. Supply the
+  controller, a `network` window and `forecast` and `observed` in the reconciliation format above. Supply the
   distributed layout first when comparing two cases. Match the run ID, seed, window and
   settled active player time. Use metered provider traffic, including handshakes and retries.
   Supply paid machine hours covering at least the settled lease time, with setup and cleanup
@@ -146,3 +146,40 @@ keeps controller estimates and ceilings alongside independently quoted forecast 
 costs. Investigate discrepancies, including controller underestimates. `exceedsCap` records
 an overrun even if credits keep the combined gate under budget. The CLI reports evidence
 for review. It neither enforces a live stop nor authenticates provider records.
+
+## Account for network failure and recovery
+
+A staged settlement needs the independent guard's positive `cleanup.attempts` and
+`cleanup.confirmedMs` at or after the end of the run and before the next case starts.
+Bill setup and recovery to the same run even when teardown finishes later. Keep synthetic
+inputs on the offline path. Version 2 reports leave cleanup and network evidence null
+for that path.
+
+Provide this shape in each staged run's `network` field. The numbers below are fixtures.
+
+```json
+{
+  "runId": "11111111111111111111111111111111", "startMs": 60000, "endMs": 120000,
+  "transport": { "opens": 2, "messages": 110, "bytes": 7000, "replies": 120,
+    "failures": 1, "baselines": 3, "reconnects": 1 },
+  "balancing": { "repairs": 0, "moves": 1, "overflows": 1 },
+  "receivedBatches": 100, "fallbackRpc": 2
+}
+```
+
+- Cover the same complete run at both ends. Collect the sender's link counters, including
+  reconnects within successful opens, enqueue failures and full snapshots. Replies can include
+  resynchronization requests. Measure `receivedBatches` at the receiving objects. Keep failed
+  sends separate. Set each counter to zero only when verified, including a disabled transport.
+- Read `counts.balancing` at drain for outstanding repairs. Include successful automatic moves
+  and new overflow owners over the run. Never sum repeated snapshots of the pending repair count.
+  A positive repair count is preserved so the release gate can stop promotion.
+- The example accounts for two opens, two fallback RPC calls and 220 received messages in
+  both directions, or 15 request units already inside provider usage. The 110 enqueued sends
+  are diagnostic. Reconnects, snapshots and failed attempts receive no extra assumed charge.
+  When using provider counters each category must cover the corresponding network subset.
+- The comparison replaces just those 15 units with 102 hypothetical RPC units (one per
+  delivered batch plus two fallback calls), preserving all other usage and the same prior
+  account baseline. A positive `comparison.differenceUsd` means the RPC alternative costs more.
+  Both layouts share the same rounded blocks. Verify CPU, connection duration, idle wakes,
+  recovery and delivered quality independently before treating that difference as savings.

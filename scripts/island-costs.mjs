@@ -199,6 +199,43 @@ function rehearsal(s) {
   return { prior: empty(), runs: [{ settlement: s, forecast, observed }], month: [{ players, hours: 720 }] };
 }
 
+// A sender's enqueue count is not a billable receive count. Join both ends of a
+// complete run, including replies and fallback RPC, without adding to provider usage.
+const linkFields = ["opens", "messages", "bytes", "replies", "failures", "baselines", "reconnects"];
+const placementFields = ["repairs", "moves", "overflows"];
+const counter = n => Number.isSafeInteger(n) && n >= 0;
+function counters(input, names) {
+  if (!names.every(k => counter(input?.[k]))) throw new Error("Incomplete network counters");
+  return Object.fromEntries(names.map(k => [k, input[k]]));
+}
+
+function networkWindow(s, network, observed, actual) {
+  if (network?.runId !== s.runId || network.startMs !== s.startMs || network.endMs !== s.endMs)
+    throw new Error("Unmatched network window");
+  const transport = counters(network.transport, linkFields);
+  const balancing = counters(network.balancing, placementFields);
+  const { receivedBatches, fallbackRpc } = counters(network, ["receivedBatches", "fallbackRpc"]);
+  const { opens, reconnects, messages, bytes, replies } = transport;
+  const received = receivedBatches + replies;
+  const units = opens + fallbackRpc + received / 20;
+  const provider = observed.counters;
+  if (reconnects > opens || receivedBatches > messages || !!messages !== !!bytes ||
+      !counter(received) || !counter(opens + fallbackRpc + receivedBatches) ||
+      units > actual.units.objectRequests || (provider &&
+      (opens > provider.ordinary || fallbackRpc > provider.rpc || received > provider.received)))
+    throw new Error("Network totals disagree with provider counters");
+  // Hold delivered work, fallback RPC and all non-request costs fixed.
+  const rpcUnits = receivedBatches + fallbackRpc;
+  return { transport, balancing, receivedBatches, fallbackRpc, units, rpcUnits };
+}
+
+function cleanupWindow(s) {
+  const { attempts, confirmedMs } = s.cleanup || {};
+  if (!positive(attempts) || attempts > 6 || !positive(confirmedMs) || confirmedMs < s.endMs)
+    throw new Error("Unconfirmed resource cleanup");
+  return { attempts, confirmedMs };
+}
+
 export function settle(input) {
   const offline = input?.source === "offline";
   const { prior, rates = prices, runs, month } = offline ? rehearsal(input) : input;
@@ -211,10 +248,10 @@ export function settle(input) {
   if (!projection.units.playerHours) throw new Error("Empty production workload");
   const cases = [], reports = [];
   let baseline = prior;
-  for (const { settlement: s, forecast, observed } of runs) {
+  for (const { settlement: s, forecast, observed, network } of runs) {
     validateSettlement(s);
     if (s.source !== source || cases.some(c => c.runId === s.runId) ||
-        (cases.length && (cases.at(-1).endMs > s.startMs || cases[0].seed !== s.seed)) ||
+        (cases.length && (cases.at(-1).cleanup.confirmedMs > s.startMs || cases[0].seed !== s.seed)) ||
         forecast?.runId !== s.runId || forecast.startMs !== s.startMs || forecast.endMs !== s.endMs)
       throw new Error("Inconsistent source, seed, run or window");
     const report = reconcile({ forecast, observed, prior: baseline, rates });
@@ -222,8 +259,10 @@ export function settle(input) {
     if (Math.round(actual.units.playerHours * 3600000) !== s.playerMs || !actual.units.objectRequests ||
         (!offline && Math.round(actual.units.vmHours * 3600000) < s.machineMs))
       throw new Error("Provider window disagrees with controller activity");
+    const cleanup = offline ? null : cleanupWindow(s);
+    const link = offline ? null : networkWindow(s, network, observed, actual);
     const capUsd = s.limit.micros / 1e6;
-    cases.push({ runId: s.runId, seed: s.seed, startMs: s.startMs, endMs: s.endMs, players: s.players,
+    cases.push({ network: link, cleanup, runId: s.runId, seed: s.seed, startMs: s.startMs, endMs: s.endMs, players: s.players,
       frames: s.actual.frames, bytes: s.actual.bytes, playerMs: s.playerMs, machineMs: s.machineMs,
       estimateUsd: s.actual.micros / 1e6, forecastUsd: s.forecastMicros / 1e6, capUsd,
       expectedUsd: expected.usd, actualUsd: actual.usd });
@@ -231,7 +270,19 @@ export function settle(input) {
     baseline = sum([baseline, actual.units]);
   }
   const runUsd = cases.reduce((n, c) => n + c.actualUsd, 0);
-  return { version: 1, source, cases, runUsd, monthlyUsd: projection.usd, reports, projection,
+  let comparison = null;
+  if (!offline) {
+    // Price both alternatives once over the whole group. Opening a block during
+    // one layout changes the marginal price of the second.
+    const rpc = sum(reports.map(({ actual }, i) => {
+      const { units, rpcUnits } = cases[i].network;
+      return { ...actual.units, objectRequests: actual.units.objectRequests - units + rpcUnits };
+    }));
+    const hypothetical = quote(rpc, { prior, rates });
+    comparison = { rpcUsd: hypothetical.usd, rpcRequestUnits: rpc.objectRequests,
+      differenceUsd: hypothetical.usd - runUsd };
+  }
+  return { version: 2, source, cases, runUsd, monthlyUsd: projection.usd, reports, projection, comparison,
     exceedsCap: cases.some(c => Math.max(c.actualUsd, c.expectedUsd) > c.capUsd),
     review150: runUsd >= 150 };
 }

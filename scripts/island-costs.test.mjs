@@ -99,6 +99,7 @@ test("contract: reconcile the same run once against prior usage and retain actua
 const settlement = (i = 1) => ({
   version: 1, source: "crowd-staging", runId: String(i).repeat(32), seed: 1482,
   players: 16, machines: 1, participating: 1, startMs: i * 60000, endMs: (i + 1) * 60000,
+  cleanup: { attempts: 1, confirmedMs: (i + 1) * 60000 },
   releaseMs: (i + 1) * 60000, reason: "drained", playerMs: 840400, machineMs: 60000,
   actual: { frames: 5085, bytes: 276696, micros: 5000 }, reserved: { frames: 0, bytes: 0, micros: 0 },
   limit: { frames: 700000, bytes: 100000000, micros: 1000000 }, forecastMicros: 6000, peakLagMs: 0
@@ -109,7 +110,10 @@ const staged = () => ({
     const s = settlement(i);
     const forecast = { runId: s.runId, startMs: s.startMs, endMs: s.endMs,
       units: { ...empty(), objectRequests: 300, voiceGB: 1, vmHours: 1, playerHours: s.playerMs / 3600000 } };
-    return { settlement: s, forecast, observed: structuredClone(forecast) };
+    const network = { runId: s.runId, startMs: s.startMs, endMs: s.endMs,
+      transport: { opens: 2, messages: 110, bytes: 7000, replies: 120, failures: 1, baselines: 3, reconnects: 1 },
+      balancing: { repairs: 0, moves: 1, overflows: 1 }, receivedBatches: 100, fallbackRpc: 2 };
+    return { settlement: s, forecast, observed: structuredClone(forecast), network };
   })
 });
 
@@ -143,7 +147,45 @@ test("rule: unresolved, overlapping and mixed evidence cannot become a gate repo
 test("contract: offline controller output stays synthetic and counts validated inputs only once", () => {
   const report = settle({ ...settlement(), source: "offline" });
   assert.equal(report.source, "offline");
+  assert.equal(report.cases[0].cleanup, null);
+  assert.equal(report.cases[0].network, null);
+  assert.equal(report.comparison, null);
   assert.equal(report.runUsd, 0);
   assert.equal(report.reports[0].actual.units.objectRequests, 254.25);
   assert.equal(report.reports[0].actual.units.playerHours, 840400 / 3600000);
+});
+
+test("contract: price acknowledged traffic against RPC once across both layouts without rebilling sends", () => {
+  const input = staged();
+  input.prior.objectRequests = 999400;
+  const r = settle(input);
+  assert.equal(r.cases[0].network.units, 15);
+  assert.equal(r.cases[0].network.rpcUnits, 102);
+  assert.equal(r.reports[0].actual.units.objectRequests, 300);
+  assert.equal(r.comparison.rpcRequestUnits, 774);
+  assert.equal(r.comparison.differenceUsd.toFixed(2), "0.15");
+  // Unresolved owner repairs must reach the gate, even when traffic was cheap.
+  input.runs[0].network.balancing.repairs = 1;
+  assert.equal(settle(input).cases[0].network.balancing.repairs, 1);
+});
+
+test("rule: mismatched cleanup, impossible network evidence and underreported provider meters hold a run", () => {
+  for (const change of [
+    r => { r.settlement.cleanup.confirmedMs = null; }, r => { r.settlement.cleanup.confirmedMs++; },
+    r => { r.settlement.cleanup.attempts = 0; }, r => { r.network.runId = "2".repeat(32); },
+    r => { r.network.startMs++; }, r => { r.network.transport.reconnects = 3; },
+    r => { delete r.network.balancing.repairs; }, r => { r.network.receivedBatches = 111; },
+    r => { r.network.fallbackRpc = 301; }, r => { r.network.transport.bytes = 0; }
+  ]) {
+    const input = staged();
+    change(input.runs[0]);
+    assert.throws(() => settle(input), String(change));
+  }
+  const input = staged(), observed = input.runs[0].observed;
+  const { objectRequests, ...otherUnits } = observed.units;
+  delete observed.units;
+  observed.counters = { ordinary: objectRequests, rpc: 2, received: 219, otherUnits };
+  assert.throws(() => settle(input), /Network/);
+  observed.counters.received++;
+  assert.equal(settle(input).cases[0].network.units, 15);
 });
