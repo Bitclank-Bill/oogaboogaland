@@ -39,6 +39,14 @@ a generated default only when its entire file matches the output of
 `scripts/character-default.mjs`. A custom file or published bake owns its
 appearance. The catalog keeps the marker only for unchanged source.
 
+Both sculpted builds keep the owner’s LifeHash across changes of build,
+height, pose and clothing. The browser maps all 32 by 32 cells onto the
+front and back of a translucent stone. Its seed uses the existing lowercase
+GitHub owner login in a provider-specific namespace, independent of the
+display name, activity and sign-in time. No new account data is collected.
+A GitHub login rename can change the stone. It is decorative and never
+used for identifying or authorizing an account.
+
 The deploy job remains read-only with checkout credentials disabled. It builds
 with the new files and uploads them with the page and refreshed jumbotron bake.
 The existing separate artifact job is the only job with `contents: write`; it

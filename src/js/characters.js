@@ -119,7 +119,7 @@
   const FURS = ["#d98a2e", "#cc7f28", "#c98936", "#e09a40", "#c27a24", "#d4913a"];
   // A character's look overrides the hashed skin, hair and fur and carries its
   // flags into the traits; its dress hooks go to models.buildCaveman.
-  const traitsFor = (name, display = "") => {
+  const traitsFor = (name, display = "", preview = false) => {
     const { fnv1a, mulberry32 } = BL.math, character = get(name), seed = seedOf(name);
     const look = character?.look || {};
     const slim = look.build === "slim";
@@ -140,8 +140,8 @@
       rand: mulberry32(fnv1a(seed + "/body")),
       dress: character?.dress,
       // Stable across temporary sign-in, promotion to the roster and display name changes.
-      stoneIdentity: !character?.baked && (character?.generated || character?.met || character?.studio)
-        ? "github:" + ownerOf(name) : null,
+      stoneIdentity: !character?.baked && (character?.generated || character?.met || character?.studio || (!character && preview))
+        ? "character:github:" + ownerOf(name) : null,
       // A baked character (character-baked.js) is shown from its data; its hooks are names only.
       baked: character?.baked,
       // The hash of the code it has (characters.mjs), against which a baked revision is `reproducible`.
