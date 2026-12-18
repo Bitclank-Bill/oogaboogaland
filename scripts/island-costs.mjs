@@ -189,14 +189,47 @@ function validateSettlement(s) {
   }
 }
 
+// Explicit sensitivity for the dense relay. One directed link can multiplex several
+// origins. A full round still delivers one batch from every owner to every other owner.
+// Compare equal logical work with the same awake objects and client traffic.
+export function denseCosts({ outside, owners, peakLinks }, rates = prices) {
+  if (!positive(owners) || owners < 2 || owners > 32 || !positive(outside) || outside > 1000 ||
+      outside < owners || outside > owners * 32 || !positive(peakLinks) || peakLinks > owners * (owners - 1))
+    throw new Error("Invalid dense routing dimensions");
+  const pairs = owners * (owners - 1);
+  const base = production({ players: outside, partitions: owners, awake: 2 * owners + 4, relayHz: 0 });
+  const withRequests = n => quote({ ...base, objectRequests: base.objectRequests + n }, { includePlan: true, rates }).usd;
+  return { pairs, peakLinks, awake: 2 * owners + 4, monthly: [1, 5, 10, 20].map(hz => {
+    const batches = pairs * hz * 720 * 3600;
+    // One received batch and one received reply, plus one initial upgrade for each link.
+    const streamUnits = peakLinks + 2 * batches / 20;
+    return { hz, batches, streamUnits, streamUsd: withRequests(streamUnits), rpcUsd: withRequests(batches) };
+  }) };
+}
+
+const lifecycleFields = ["outside", "owners", "observers", "minOthers", "peakLinks", "maxIncoming",
+  "maxOutgoing", "restoredObservers", "linkRecoveryMs", "linksLeft", "seatsLeft", "resumes", "replacements",
+  "staleRejected", "repaired", "repairMs"];
+function lifecycleWindow(s, data) {
+  const l = counters(data, lifecycleFields), elapsed = s.endMs - s.startMs;
+  if (!l.owners || l.owners > 32 || l.outside > s.players || l.owners > l.outside ||
+      l.outside > l.owners * 32 || l.minOthers >= l.outside || l.observers > l.owners ||
+      l.restoredObservers > l.observers || l.linkRecoveryMs > elapsed || l.repairMs > elapsed ||
+      l.linksLeft > l.peakLinks || l.seatsLeft > s.players)
+    throw new Error("Invalid lifecycle window");
+  return l;
+}
+
 function rehearsal(s) {
   validateSettlement(s);
   const { runId, startMs, endMs, players } = s, hours = (endMs - startMs) / 3600000;
+  const link = s.network ? networkWindow(s, s.network, null, null) : null;
+  const offlineRouting = link && { runId, ...link, sensitivity: denseCosts(link.lifecycle) };
   const forecast = { runId, startMs, endMs, units: { ...empty(), playerHours: players * hours,
     objectRequests: players * hours * 3600 * 10 / 20 } };
   const observed = { runId, startMs, endMs, units: { ...empty(), playerHours: s.playerMs / 3600000,
-    objectRequests: s.actual.frames / 20 } };
-  return { prior: empty(), runs: [{ settlement: s, forecast, observed }], month: [{ players, hours: 720 }] };
+    objectRequests: s.actual.frames / 20 + (link?.units ?? 0) } };
+  return { offlineRouting, prior: empty(), runs: [{ settlement: s, forecast, observed }], month: [{ players, hours: 720 }] };
 }
 
 // A sender's enqueue count is not a billable receive count. Join both ends of a
@@ -218,15 +251,16 @@ function networkWindow(s, network, observed, actual) {
   const { opens, reconnects, messages, bytes, replies } = transport;
   const received = receivedBatches + replies;
   const units = opens + fallbackRpc + received / 20;
-  const provider = observed.counters;
+  const provider = observed?.counters;
   if (reconnects > opens || receivedBatches > messages || !!messages !== !!bytes ||
       !counter(received) || !counter(opens + fallbackRpc + receivedBatches) ||
-      units > actual.units.objectRequests || (provider &&
+      (actual && units > actual.units.objectRequests) || (provider &&
       (opens > provider.ordinary || fallbackRpc > provider.rpc || received > provider.received)))
     throw new Error("Network totals disagree with provider counters");
   // Hold delivered work, fallback RPC and all non-request costs fixed.
   const rpcUnits = receivedBatches + fallbackRpc;
-  return { transport, balancing, receivedBatches, fallbackRpc, units, rpcUnits };
+  const lifecycle = network.lifecycle == null ? null : lifecycleWindow(s, network.lifecycle);
+  return { transport, balancing, receivedBatches, fallbackRpc, units, rpcUnits, lifecycle };
 }
 
 function cleanupWindow(s) {
@@ -238,7 +272,8 @@ function cleanupWindow(s) {
 
 export function settle(input) {
   const offline = input?.source === "offline";
-  const { prior, rates = prices, runs, month } = offline ? rehearsal(input) : input;
+  const prepared = offline ? rehearsal(input) : input;
+  const { prior, rates = prices, runs, month } = prepared;
   if (!prior || !Array.isArray(runs) || !runs.length || runs.length > 2 ||
       !Array.isArray(month) || !month.length || month.length > 744 ||
       month.some(row => !(row?.hours > 0)) || month.reduce((n, row) => n + row.hours, 0) !== 720)
@@ -283,6 +318,7 @@ export function settle(input) {
       differenceUsd: hypothetical.usd - runUsd };
   }
   return { version: 2, source, cases, runUsd, monthlyUsd: projection.usd, reports, projection, comparison,
+    offlineRouting: offline ? prepared.offlineRouting : null,
     exceedsCap: cases.some(c => Math.max(c.actualUsd, c.expectedUsd) > c.capUsd),
     review150: runUsd >= 150 };
 }

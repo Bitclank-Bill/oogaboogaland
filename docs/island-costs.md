@@ -183,3 +183,37 @@ Provide this shape in each staged run's `network` field. The numbers below are f
   account baseline. A positive `comparison.differenceUsd` means the RPC alternative costs more.
   Both layouts share the same rounded blocks. Verify CPU, connection duration, idle wakes,
   recovery and delivered quality independently before treating that difference as savings.
+
+## Compare dense routing with the single-relay illustration
+
+When the #1482, #1485 and #1486 draft tools are available, save the aggregate output of
+`node scripts/island-routing.mjs --combined --players 1000` outside the checkout and pass
+it to `--settle`. Also compare 280 and 500. The command adds the link upgrades, received
+batches, replies and fallback calls to the simulated input request units once. It keeps
+these counters under `offlineRouting`, separate from real staging evidence. A rehearsal
+has zero provider spend.
+
+The original production illustration budgets one stream per partition to a shared relay.
+The dense implementation multiplexes many origins over each directed link. With 32 owners
+a full update still needs 992 directed origin-to-destination batches. A smaller number of
+sockets does not reduce that delivery count. In one short in-process 1,000-fixture check
+there were 186 simultaneous links, 187 opens including a reconnect, 1,024 received batches
+and 1,024 replies. That represents 289.4 modeled link request units before client traffic.
+One full baseline plus reconnect and a final update cannot establish a sustained rate.
+
+`offlineRouting.sensitivity` compares 1, 5, 10 and 20 complete rounds per second over
+720 hours. Both alternatives use one movement and one motion object per active owner plus
+four shared objects continuously awake, the standard player workload and moderate voice.
+Each round sends one batch per ordered pair. The stream scenario counts a reply for every
+delivery plus one initial upgrade per observed simultaneous link. The RPC scenario counts
+one call per delivery. The scenarios hold costs outside relay requests equal. They do not
+estimate provider limits, retries after startup, additional persistent pose writes, CPU
+pressure, location-dependent transfer or idle savings. Reconcile these separately. Do not
+replace an approved monthly forecast with a synthetic sensitivity row.
+
+For a staged run with a dense outside drill include `network.lifecycle` from the same window.
+Record the outside population, active owners, distinct owners observed, smallest complete
+remote view, maximum link counts, observed recovery times, stale connection refusals and
+remaining resources. Use the #1482 field names. Per-run evidence keeps the aggregate fields
+only. Known leaks remain visible for #1491 to flag. A synthetic rehearsal cannot supply
+the staging receipt, approvals or provider counters.

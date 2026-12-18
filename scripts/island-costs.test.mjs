@@ -1,7 +1,7 @@
 // Published scenarios in #1490, plus the boundaries where allocating an allowance twice changes the decision.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { campaign, empty, monthly, production, quote, reconcile, settle, sum, workloads } from "./island-costs.mjs";
+import { campaign, denseCosts, empty, monthly, production, quote, reconcile, settle, sum, workloads } from "./island-costs.mjs";
 
 test("contract: monthly totals reproduce the RPC, stream, hybrid and voice sensitivities", () => {
   const rows = monthly();
@@ -188,4 +188,38 @@ test("rule: mismatched cleanup, impossible network evidence and underreported pr
   assert.throws(() => settle(input), /Network/);
   observed.counters.received++;
   assert.equal(settle(input).cases[0].network.units, 15);
+});
+
+test("contract: multiplexing reduces open links while each changed owner still reaches every receiver", () => {
+  const input = { ...settlement(), source: "offline", players: 1000 };
+  input.network = { runId: input.runId, startMs: input.startMs, endMs: input.endMs,
+    transport: { opens: 187, messages: 1024, bytes: 668707, replies: 1024, failures: 1, baselines: 993, reconnects: 1 },
+    balancing: { repairs: 0, moves: 0, overflows: 30 }, receivedBatches: 1024, fallbackRpc: 0,
+    lifecycle: { outside: 1000, owners: 32, observers: 32, minOthers: 999, peakLinks: 186,
+      maxIncoming: 6, maxOutgoing: 6, restoredObservers: 31, linkRecoveryMs: 950,
+      linksLeft: 0, seatsLeft: 0, resumes: 1, replacements: 1, staleRejected: 2, repaired: 1, repairMs: 1012 } };
+  const report = settle(input);
+  assert.equal(report.cases[0].network, null);
+  assert.equal(report.offlineRouting.units, 289.4);
+  assert.equal(report.reports[0].actual.units.objectRequests, 543.65);
+  const sensitivity = report.offlineRouting.sensitivity;
+  assert.equal(sensitivity.pairs, 992);
+  assert.equal(sensitivity.awake, 68);
+  assert.equal(sensitivity.monthly[2].batches, 25712640000);
+  assert.ok(sensitivity.monthly[2].streamUsd < sensitivity.monthly[2].rpcUsd);
+  assert.equal(report.runUsd, 0);
+  input.network.lifecycle.observers++;
+  assert.throws(() => settle(input), /lifecycle/);
+  assert.throws(() => denseCosts({ outside: 1000, owners: 31, peakLinks: 180 }), /dimensions/);
+});
+
+test("rule: staged lifecycle evidence keeps leaks visible and discards private fixture fields", () => {
+  const group = staged();
+  group.runs[0].network.lifecycle = { outside: 16, owners: 2, observers: 2, minOthers: 15, peakLinks: 2,
+    maxIncoming: 1, maxOutgoing: 1, restoredObservers: 1, linkRecoveryMs: 950, linksLeft: 1, seatsLeft: 1,
+    resumes: 1, replacements: 1, staleRejected: 2, repaired: 1, repairMs: 1012, session: "fixture-ignored" };
+  const report = settle(group);
+  assert.equal(report.offlineRouting, null);
+  assert.equal(report.cases[0].network.lifecycle.seatsLeft, 1);
+  assert.ok(!JSON.stringify(report).includes("fixture-ignored"));
 });
