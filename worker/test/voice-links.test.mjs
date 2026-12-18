@@ -147,16 +147,54 @@ test("contract: one public base, private generations, ordered changes, old clien
   q.zone = "dsb-outside";
   q.voice.track = "mic";
   room.flushVoice();
-  assert.deepEqual(hears(a), [3]);
-  assert.deepEqual(hears(b), []);
+  assert.deepEqual(receive().peers, [3]);
+  assert.deepEqual(b.sent.at(-1).put, [2, 2]);
+  assert.deepEqual(b.sent.at(-1).more, []);
   room.links = links([1, 2], [2, 1]);
   room.flushVoice();
-  assert.deepEqual(hears(a), [2, 3]);
+  assert.deepEqual(receive().peers, [2, 3]);
   assert.deepEqual(hears(c), [1]);
   q.zone = "arcade";
   room.flushVoice();
-  assert.equal(a.sent.at(-1).reset, true);
+  assert.equal(b.sent.at(-1).reset, true);
   assert.deepEqual(receive().peers, [2, 3]);
+});
+
+test("contract: mixed table, rail, suite generation, blend and listener-only group plans match individual authorization", async () => {
+  const { room } = await harness();
+  room.env = { ENVIRONMENT: "staging" };
+  room.capacity = 1000;
+  room.links = links([1, 3], [3, 1], [2, 6], [6, 2], [4, 5], [5, 4], [9, 1], [1, 9]);
+  const scenarios = [
+    [{ pokerVoice: 1 }, { pokerVoice: 1 }, { pokerVoice: 2 }, { pokerNear: [1, 2] },
+      { pokerNear: 1 }, {}, { passive: true, pokerNear: 2 }, { pokerVoice: 2 }, {}],
+    [0, 0, 1, 1, 0, 0, 1, 1, 0].map((index, i) => ({ zone: "emberden-aquarium",
+      suite: i < 7 ? { index, generation: i < 4 ? 1 : 2 } : null })),
+    ["arcade.hall", "arcade", "arcade", "arcade", "arcade.hall", "arcade.hall", "arcade", "arcade", "arcade"]
+      .map((zone, i) => ({ zone, ...(i === 1 ? { blendTo: "arcade.hall", blendK: 2 } : {}) })),
+    [{}, {}, { zone: "dsb-studio" }, { zone: "dsb-studio", body: null }, {}, { zone: "none" }, {}, {}, {}]
+  ];
+  for (const rows of scenarios) {
+    room.aquarium = rows[0].zone === "emberden-aquarium";
+    for (const [i, model] of rows.entries()) {
+      const id = i + 1;
+      const p = speaker(id, "emberden", model);
+      p.ws = {};
+      const silent = model.passive || id === 6 || id === 9 || p.zone === "dsb-studio";
+      p.voice = { sub: "rx", passive: model.passive, pub: silent ? null : "tx", track: silent ? null : "mic", gen: id };
+      room.players.set(id, p);
+    }
+    const received = [];
+    room.attachment = () => ({});
+    room.send = (_, msg) => { received.push(JSON.parse(typeof msg === "string" ? msg : JSON.stringify(msg))); return true; };
+    for (const p of room.players.values()) p.ws.serializeAttachment = () => {};
+    room.sendVoicePlan(room.voicePlan());
+    const expected = received.splice(0);
+    const plan = venueAudience(room);
+    assert.ok(plan && plan.groups.size < rows.length);
+    sendVenueAudience(room, plan);
+    assert.deepEqual(received, expected);
+  }
 });
 
 test("packed venues batch announcements but revoke active subscriptions before the next list", async t => {

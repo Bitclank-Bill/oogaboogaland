@@ -3280,7 +3280,7 @@ export class Room extends DurableObject {
       const allowed = new Set(shared ? shared.extra(p) : desired.get(p.id));
       const mids = active.filter(mid => {
         const id = p.voice.mids[mid];
-        return !allowed.has(id) && !(shared && p.voice.sub && id !== p.id && shared.speakers.has(id));
+        return !allowed.has(id) && !(shared && p.voice.sub && id !== p.id && shared.byId.get(p.id).speakers.has(id));
       });
       if (mids.length) {
         this.background(this.queueClose(p.voice.sub, mids));
