@@ -1,4 +1,5 @@
-// The Online Oogas tab beside Contributing Oogas (#361), for signed-in visitors: every player in the island room, grouped by
+// The Online Oogas tab beside Contributing Oogas (#361), for signed-in visitors: each account on the site roster
+// (the local room until the server offers site-roster-v1). Only a matching local record grants controls. Group by
 // the zone they are in (zone-map.js), the visitor's own group first with their own row at its head, then the other
 // groups by heading and everyone in a group by name. A row keeps the roster's marks (the online dot, the host's dot,
 // the voice mark, which mutes as it does there), the name, which opens the player's profile (`BL.profileOpen`, where
@@ -43,6 +44,11 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const net = BL.net, Z = BL.zoneMap;
+  const members = () => net.state.siteRoster?.rows || net.remotes;
+  const local = row => {
+    const rec = net.remotes.get(row.id);
+    return rec && rec.zone === row.zone && members().get(row.id)?.zone === row.zone ? rec : null;
+  };
   const $ = (id) => document.getElementById(id);
   const sheet = $("sheet"), panel = $("players-panel"), list = $("players-list"), status = $("players-status"), count = $("players-count");
   const hearing = $("players-hearing"), range = $("players-hearing-range"), rangeValue = $("players-hearing-value"), V = BL.voice;
@@ -205,7 +211,8 @@
     paintMark(selfRow, inVoice ? voice.muted ? "muted" : voice.speaking ? "speaking" : "on" : "", "", inVoice, s.hostId === s.selfId, s.hand ? (s.handEmoji || BL.reactionPolicy.HANDS[s.handTone]) : "");
     paintCall(selfRow, !!s.call);
     for (const row of rows.values()) {
-      const rec = net.remotes.get(row.id);
+      if (row.away) continue;
+      const rec = local(row);
       if (!rec) continue;
       // A player out of voice shows no mic at all.
       const look = rec.voice ? rec.muted ? "muted" : !row.faded && BL.voice.speaking(rec.id) ? "speaking" : "on" : "";
@@ -266,7 +273,8 @@
   // then it shows nowhere.
   const reacted = (id, emoji) => {
     if (!showing || stale) return;
-    popRow(id === 0 ? selfRow : rows.get(id), emoji);
+    const row = id === 0 ? selfRow : rows.get(id);
+    if (row && !row.away) popRow(row, emoji);
   };
   // A cloud speaker's reaction, from the room's audience feed (`kind: "react"`, for the zone they speak in).
   const cloudReacted = (msg) => {
@@ -292,7 +300,8 @@
     shownZone = mine; shownRadius = radius;
     let faded = false;
     for (const row of rows.values()) {
-      const rec = net.remotes.get(row.id);
+      if (row.away) continue;
+      const rec = local(row);
       if (!rec) continue;
       let aim = "route", metres = -1, distance = -1, lastKnown = false;
       if (BL.voiceBlend.sameFrame(rec.zone, mine) || Z.sharedFrame(rec.zone, mine)) {
@@ -362,10 +371,12 @@
 
   // Who is in the room and where: rows placed by group and name, groups by the visitor's own first, then heading.
   const render = () => {
-    if (!showing) { stale = true; return; }
+    if (!showing) { if (!net.state.me) clear(); stale = true; return; }
     stale = false;
     const s = net.state, live = s.room === "live" && !!s.me;
-    const words = !s.me || live ? "" : s.room === "paused" && s.pauseReason === "idle" ? "Paused while idle." : ROOM_WORDS[s.room] || "";
+    const syncing = s.siteRoster && !s.siteRoster.rows;
+    const words = live && syncing ? "Showing this room only while the player list reconnects." :
+      !s.me || live ? "" : s.room === "paused" && s.pauseReason === "idle" ? "Paused while idle." : ROOM_WORDS[s.room] || "";
     if (status.textContent !== words) status.textContent = words;
     status.hidden = !words;
     list.hidden = !live;
@@ -379,10 +390,20 @@
     order.length = 0;
     selfRow.id = s.selfId; selfRow.name = s.me.display; selfRow.zone = s.zone; selfRow.group = Z.groupOf(s.zone);
     order.push(selfRow);
-    for (const rec of net.remotes.values()) {
+    const accounts = members();
+    for (const rec of accounts.values()) {
+      const away = net.remotes.get(rec.id)?.zone !== rec.zone;
       let row = rows.get(rec.id);
+      // A room switch must discard the previous body's controls, reaction, distance and voice level together.
+      if (row && row.away !== away) { row.li.remove(); row = null; }
       if (!row) {
         row = makeRow();
+        row.away = away;
+        if (away) {
+          row.toggle.disabled = true;
+          row.toggle.removeAttribute("aria-haspopup");
+          row.button.hidden = true;
+        }
         row.id = rec.id; row.li.dataset.id = String(rec.id);
         rows.set(rec.id, row);
       }
@@ -391,6 +412,7 @@
     }
     for (const [id, row] of rows) if (row.seen !== pass) { row.li.remove(); rows.delete(id); }
     for (const c of s.clouds) {
+      if (c.id.startsWith("gh:") && accounts.has(Number(c.id.slice(3)))) continue;
       let row = cloudRows.get(c.id);
       if (!row) {
         row = makeRow();
@@ -416,7 +438,7 @@
     // the link, under Main Island while listening there, else under Ooga Chat, and on its cloud while speaking.
     for (const q of s.linkApp) {
       const key = `gh:${q.id}`;
-      if (q.id === s.selfId || net.remotes.has(q.id) || cloudRows.has(key)) continue;
+      if (q.id === s.selfId || accounts.has(q.id) || cloudRows.has(key)) continue;
       const row = listenerRow(key);
       if (row.seen !== pass) { row.name = q.display; row.zone = "ooga-chat"; row.group = "ooga-chat"; row.seen = pass; order.push(row); }
       row.account = q.id;
@@ -434,6 +456,7 @@
       if (group.ul.children[rowIndex] !== row.li) group.ul.insertBefore(row.li, group.ul.children[rowIndex] || null);
       rowIndex++;
       if (row.label.textContent !== row.name) { row.label.textContent = row.name; row.label.title = row.name; }
+      if (row.away) continue;
       const words = row.self ? "Open your profile" : `Open ${row.name}'s profile`;
       if (row.toggle.title !== words) { row.toggle.title = words; row.toggle.setAttribute("aria-label", `${row.name}. ${words}`); }
     }
@@ -470,8 +493,8 @@
       if (cloudSpot && cloudSpot(row.cloud, spot)) BL.pilot.turnToward(spot.x, spot.y + BODY_Y, spot.z);
       return;
     }
-    const rec = net.remotes.get(row.id);
-    if (!rec || rec.zone !== row.zone) return;
+    const rec = local(row);
+    if (!rec) return;
     if (BL.voiceBlend.sameFrame(rec.zone, s.zone) || Z.sharedFrame(rec.zone, s.zone)) {
       const o = Z.offsetOf(rec.zone);
       if (rec.poseZone === rec.zone) BL.pilot.turnToward(rec.x + o.x, rec.y + BODY_Y, rec.z + o.z);
@@ -481,6 +504,12 @@
     if (step && doors && doors(s.zone, step, door, placed ? me.x : NaN, placed ? me.z : NaN)) BL.pilot.turnToward(door.x, door.y, door.z);
   };
   list.addEventListener("click", (e) => {
+    const li = e.target.closest("li");
+    if (!showing || stale || !li || net.state.room !== "live" || !net.state.me) return;
+    if (li.dataset.id && !li.dataset.cloud && !li.dataset.listener) {
+      const row = rowOf(li);
+      if (!row || row.li !== li || row.away || !local(row)) return;
+    }
     const link = e.target.closest(".players-link");
     if (link) {
       link.blur();
@@ -503,7 +532,7 @@
       const row = rowOf(toggle.closest("li"));
       if (!row || row.cloud || row.listener || !BL.profileOpen) return;
       if (row.self) { const me = net.state.me, own = net.ownCharacter(); if (me) BL.profileOpen(own ? own.handle : me.login); return; }
-      const rec = net.remotes.get(row.id);
+      const rec = local(row);
       if (!rec) return;
       const own = net.characterOf(rec.login, rec.id);
       BL.profileOpen(own ? own.handle : rec.login, { player: rec.id });
@@ -595,7 +624,7 @@
     // On a desktop in the new layout the bell's card says it at the top right instead (notification-bell.js `popsUp`).
     if (!BL.notificationBell.popsUp()) BL.hud.toast(shownText, "joins");
     say(rec.display);
-  });
+  }, true);
   BL.sheet.watchViews(panel, () => { if (unread) setUnread(0); });
   net.subscribe(() => {
     if (net.state.me) return;
@@ -639,7 +668,7 @@
   BL.voice.subscribeLevels(() => {
     if (!showing || stale) return;
     fillMark(selfRow, V.ownLevel());
-    for (const row of rows.values()) fillMark(row, V.level(row.id));
+    for (const row of rows.values()) if (!row.away) fillMark(row, V.level(row.id));
     for (const row of cloudRows.values()) fillMark(row, row.cloud.startsWith("gh:") ? V.level(Number(row.cloud.slice(3))) : 0);
   });
   // The scene the visitor is in names its doors (`fn(from, step, out, nearX, nearZ)`, true with `out` written), or null.

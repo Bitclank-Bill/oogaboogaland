@@ -195,7 +195,7 @@
     for (const r of model.rows.values()) {
       if (r.role !== "listener" || r.self) continue;
       const gh = r.id.startsWith("gh:") ? Number(r.id.slice(3)) : 0;
-      if (gh && (gh === net.state.selfId || net.remotes.has(gh))) continue;
+      if (gh && (gh === net.state.selfId || (net.state.siteRoster?.rows || net.remotes).has(gh))) continue;
       out.push(r);
     }
     return out;

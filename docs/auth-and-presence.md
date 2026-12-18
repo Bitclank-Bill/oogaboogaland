@@ -159,6 +159,18 @@ The extension adds at most 88 JSON characters for `v` at its declared bounds (th
 
 Old open pages still understand Ooga poses but interpret `gorilla:<handle>` as an unknown Ooga handle. They can show a hashed Ooga alongside their still-active local gorilla, rather than the remote companion. Refresh all participating pages together for multiplayer companion play; the room does not negotiate client versions. The extension carries locomotion, not attacks, captive Oogas, throws or authoritative combat damage.
 
+### Online Oogas across rooms
+
+The browser understands an optional `site-roster-v1` feature on a signed-in island or aquarium room socket (#1483).
+The current Worker does not offer it yet. Hosted copies stay local. There is no second socket, polling or dependency on a World Map viewer.
+
+* A welcome starts a new stream. Its `siteRoster` contains `{full:true, revision:1, changes:[…]}`. Each row contains a positive account `id`, a positive session `generation`, a `display` name and an authorized `zone`. The browser pins self separately and keeps at most 1,024 other rows. Only the Room can authorize a heading. A proposed destination, private grant or pending lift ride cannot establish entry.
+* Subsequent `{t:"site-roster", revision, changes}` frames advance the revision by one, with at most one change per account. Upserts replace a whole row. A departure carries `{id, generation, left:true}`. A newer tab supersedes the old generation. A receiver ignores replay and older generations, retaining up to 1,024 departure generations until the next full replacement. The publisher must also reject stale events before sequencing them.
+* A gap or invalid batch shows a labelled room-only list, silences site notifications and asks once for `{t:"site-roster-resync"}`. Reply with a fresh full frame at or beyond the latest observed revision. Full snapshots never ring the bell. A disconnect discards the directory. To roll back, omit the feature on the next welcome and reconnect existing viewers. Older pages ignore the extra fields.
+* The directory supplies names, groups and the player count. Only a matching local record enables the existing controls. Poses, audio, reactions, link state, chat data and access credentials stay out of directory frames. The directory is in memory for the connection only.
+
+Before enabling this feature the publisher needs a bounded travel hold, coalesced changes with no motion traffic, permission filtering and a hosted-chat count that excludes accounts across both Rooms. A crossing should produce one upsert. A failed transfer must expire to one departure. Verify both directions, a third observer joining late, private suites, replacement tabs and loss of access on staging.
+
 ### Zones
 
 Where a signed-in player is decides whom they hear and see. A zone is `<group>` or `<group>.<place>`: voice is shared within a group, and players are shown only to others in the same zone, since a hall has coordinates of its own.
