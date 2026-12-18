@@ -9,7 +9,7 @@
 // and one who let go of their Ooga keeps their last, shown in red as their last known location. The visitor's own is
 // their Ooga's last reported (`net.state.self`), kept after they let go; the visitor's row shows no distance.
 // The crosshair turns toward a player in those coordinates, or their last known spot; toward anywhere else, at the
-// door the route there takes first, as the scene the visitor is in names it (`setDoors`; the island's for now). It is
+// door the route there takes first (the island's `setDoors`, or the Ember Den's public lifts and mirror). It is
 // greyed out, saying why, where there is no spot or no door. Nothing moves but the camera. A click checks again that
 // the player is still in the room and where the row put them and that the visitor has not changed zone; if anything
 // changed it does nothing, and the next event redraws the rows.
@@ -303,6 +303,22 @@
     };
   };
 
+  // Cross-zone targets need only a public landmark in our own scene, never a remote pose.
+  const doorToward = (from, step, me, placed) => {
+    if (!step) return false;
+    if (doors && doors(from, step, door, placed ? me.x : NaN, placed ? me.z : NaN)) return true;
+    if (from === "emberden" && step === "bifrost.chamber" && BL.pokerModels) {
+      door.x = 0; door.y = 1; door.z = BL.pokerModels.EXIT_Z;
+      return true;
+    }
+    const lift = BL.pokerGalleryLifts;
+    if (!lift || !(from === "emberden" && step === "emberden-aquarium" || from === "emberden-aquarium" && step === "emberden")) return false;
+    door.x = (lift.centre(0) + lift.centre(1)) / 2;
+    door.y = 1 + (from === "emberden" ? 0 : placed ? lift.deckAt(me.y) : lift.upper);
+    door.z = lift.rear;
+    return true;
+  };
+
   // Distances and crosshairs, from where everyone stands now.
   const measure = () => {
     if (!showing || stale) return;
@@ -323,7 +339,7 @@
         } else aim = "nowhere";
       } else {
         const step = Z.next(mine, rec.zone);
-        if (step && doors && doors(mine, step, door, placed ? me.x : NaN, placed ? me.z : NaN)) aim = "door";
+        if (doorToward(mine, step, me, placed)) aim = "door";
       }
       if (row.aim !== aim) {
         row.aim = aim;
@@ -517,7 +533,7 @@
       return;
     }
     const me = s.self, placed = me.zone === s.zone, step = Z.next(s.zone, rec.zone);
-    if (step && doors && doors(s.zone, step, door, placed ? me.x : NaN, placed ? me.z : NaN)) BL.pilot.turnToward(door.x, door.y, door.z);
+    if (doorToward(s.zone, step, me, placed)) BL.pilot.turnToward(door.x, door.y, door.z);
   };
   list.addEventListener("click", (e) => {
     const li = e.target.closest("li");
