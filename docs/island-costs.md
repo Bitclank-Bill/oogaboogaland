@@ -399,3 +399,11 @@ per ingress call, local media hosts, two publishers and a 256 kbps wire
 allowance per subscription. Check service CPU, storage lifetime, indexed
 writes, retries, earlier spending and actual network limits independently.
 A quote has no authority to issue a grant or initialize a real ledger.
+
+The default $25 policy remains in force unless the operator and independent
+reviewer approve a new ledger with the named `reviewed48` policy. Its thresholds
+are $32 warning, $40 hold on new starts, $44 drain and $48 stop. Include the
+exact policy in the series digest, setup row and every reservation call.
+Carry prior raw usage and all retained reserves forward once, before rounding.
+The revised operator sends one group pulse per 100 ms. Each generator still
+receives its own call, which stays in the Durable Object request allowance.

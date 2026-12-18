@@ -10,6 +10,12 @@ const fail = reason => { throw new Error(reason); };
 const row = fn => Object.fromEntries(fields.map(k => [k, fn(k)]));
 export const zeroUsage = () => row(() => 0);
 export const limits = Object.freeze({ warn: 18000000, hold: 20000000, drain: 22000000, stop: 25000000 });
+const expanded = Object.freeze({ warn: 32000000, hold: 40000000, drain: 44000000, stop: 48000000 });
+export function campaignLimits(policy) {
+  if (policy === undefined) return limits;
+  if (policy === "reviewed48") return expanded;
+  fail("Unknown campaign policy");
+}
 function check(a) {
   if (!a || !fields.every(k => Object.hasOwn(a, k) && valid(a[k])) || Object.keys(a).length !== fields.length)
     fail("Missing or unknown billing counter");
@@ -65,18 +71,21 @@ function save(file, record, first = false) {
 
 // The caller holds the independent review and evidence for these bounds.
 // Open once in a fresh private directory. Never replace an existing ledger.
-export function openCampaign(file, setup) {
+export function openCampaign(file, setup, policy) {
+  const limits = campaignLimits(policy);
   if (exposure(setup) >= limits.hold) fail("Setup already at hold threshold");
-  save(file, { kind: "setup", usage: setup }, true);
+  save(file, { kind: "setup", usage: setup, policy }, true);
 }
 
-export function reserveJob(file, run, maximum) {
+export function reserveJob(file, run, maximum, policy) {
+  const limits = campaignLimits(policy);
   if (typeof run !== "string" || !/^[0-9a-f]{32}$/.test(run)) fail("Bad run ID");
   const lock = file + ".active";
   const data = readFileSync(file, "utf8");
   if (!data.endsWith("\n")) fail("Incomplete budget ledger");
   const records = data.trimEnd().split("\n").map(line => JSON.parse(line));
   if (records.length > 38 || records.length % 2 !== 1 || records[0].kind !== "setup") fail("Unsettled campaign");
+  if (records[0].policy !== policy) fail("Changed campaign policy");
   let prior = check(records[0].usage);
   for (let i = 1; i < records.length; i += 2) {
     const a = records[i], b = records[i + 1];
@@ -207,7 +216,8 @@ export function phaseReserve(spec, limits) {
   const sessions = receivers + 2, tracks = (receivers - 1) * 2;
   const pulses = 10 * machines * span;
   const polls = 4 * span;
-  const operator = pulses + 14 * windows + 1000;
+  // One private ingress per tick, still one DO call per generator.
+  const operator = 10 * span + 14 * windows + 1000;
   const inputs = homes * batches, selections = homes * picks;
   const membership = players * (Math.ceil(seconds / 3) + 1);
   const sockets = players * (Math.ceil(seconds / 18) + 1);
@@ -247,7 +257,8 @@ export function phaseReserve(spec, limits) {
 
 // Aggregate raw units before rounding. Never add 19 independently rounded
 // prices. A prepaid job burns its entire maximum even after clean teardown.
-export function phaseQuote(cases, setup) {
+export function phaseQuote(cases, setup, policy) {
+  const limits = campaignLimits(policy);
   let cumulative = { ...check(setup) };
   const rows = cases.map(({ spec, limits: caps }) => {
     const budget = phaseReserve(spec, caps);

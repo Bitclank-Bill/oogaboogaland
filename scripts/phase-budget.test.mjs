@@ -40,6 +40,7 @@ test("contract: precharge before first lease, reject concurrent or repeated star
   const max = { ...zeroUsage(), otherMicros: 8000000 };
   assert.throws(() => openCampaign(file, zeroUsage()));
   assert.throws(() => reserveJob(file, run, { ...max, http: 1 }));
+  assert.throws(() => reserveJob(file, run, max, "reviewed48"), /policy/);
   const job = reserveJob(file, run, max);
   assert.throws(() => reserveJob(file, second, max));
   assert.equal(job.observe(window(now - 3000, 1000000)).warn, true);
@@ -113,6 +114,11 @@ test("rule: a prepaid series checks earlier holds even if its final price fits t
   assert.equal(proposed.rows[1].gate, "hold");
   assert.equal(proposed.firstBlocked, "second");
   assert.ok(proposed.total < 25000000);
+  assert.equal(phaseQuote(cases, setup, "reviewed48").firstBlocked, null);
+  const larger = { ...spec, players: 32, machines: 2 };
+  const pair = phaseQuote([{ spec: larger, limits }], zeroUsage()).rows[0].budget;
+  assert.equal(pair.operator, initial.rows[0].budget.operator);
+  assert.ok(pair.maximum.rpc > initial.rows[0].budget.maximum.rpc);
   assert.equal(proposed.total, exposure(proposed.cumulative));
   assert.throws(() => phaseQuote([{ spec, limits: { ...limits, homes: 0 } }], setup));
 });
