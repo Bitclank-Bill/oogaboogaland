@@ -1,5 +1,5 @@
 // The Online Oogas tab beside Contributing Oogas (#361), for signed-in visitors: each account on the site roster
-// (the local room until the server offers site-roster-v1). Only a matching local record grants controls. Group by
+// (the local room until the server offers site-roster-v1). Remote controls require an explicit voice mark. Group by
 // the zone they are in (zone-map.js), the visitor's own group first with their own row at its head, then the other
 // groups by heading and everyone in a group by name. A row keeps the roster's marks (the online dot, the host's dot,
 // the voice mark, which mutes as it does there), the name, which opens the player's profile (`BL.profileOpen`, where
@@ -211,7 +211,14 @@
     paintMark(selfRow, inVoice ? voice.muted ? "muted" : voice.speaking ? "speaking" : "on" : "", "", inVoice, s.hostId === s.selfId, s.hand ? (s.handEmoji || BL.reactionPolicy.HANDS[s.handTone]) : "");
     paintCall(selfRow, !!s.call);
     for (const row of rows.values()) {
-      if (row.away) continue;
+      if (row.away) {
+        const audio = members().get(row.id)?.audio || 0;
+        const look = audio & 2 ? audio & 4 ? "muted" : BL.voice.speaking(row.id) ? "speaking" : "on" : "";
+        paintMark(row, look, row.name, false, false, "");
+        paintCall(row, !!(audio & 8));
+        paintLink(row, s.voiceLinks && audio & 1 ? net.voiceLink(row.id) : "", row.name);
+        continue;
+      }
       const rec = local(row);
       if (!rec) continue;
       // A player out of voice shows no mic at all.
@@ -508,7 +515,11 @@
     if (!showing || stale || !li || net.state.room !== "live" || !net.state.me) return;
     if (li.dataset.id && !li.dataset.cloud && !li.dataset.listener) {
       const row = rowOf(li);
-      if (!row || row.li !== li || row.away || !local(row)) return;
+      if (!row || row.li !== li) return;
+      if (row.away) {
+        const audio = members().get(row.id)?.audio || 0;
+        if (!(audio & 1 && e.target.closest(".players-link") || audio & 2 && e.target.closest(".roster-voice"))) return;
+      } else if (!local(row)) return;
     }
     const link = e.target.closest(".players-link");
     if (link) {

@@ -4,6 +4,12 @@ import { zoneOf } from "./poker-suites.js";
 
 export const ROSTER_FEATURE = "site-roster-v1", ROSTER_NAME = "site";
 export const SOURCES = ["island", "emberden-aquarium"];
+const partitions = Array.from({ length: 32 }, (_, i) => "island:" + (i + 1));
+export function rosterSources(env) {
+  if (env.ENVIRONMENT !== "staging") return SOURCES;
+  const names = env.MOVEMENT_HOST === "partitioned" ? SOURCES.concat(partitions) : SOURCES;
+  return env.DESTINATION_ADMISSION === "1" && env.DESTINATION_CASINO === "1" ? names.concat("emberden-casino") : names;
+}
 const TRANSFER_MS = 3000, MAX_PENDING = 32, RESYNC_MS = 2000;
 const rowOf = p => ({ id: p.id, display: p.display || p.login, zone: zoneOf(p), since: p.joinedAt, held: !!p.held });
 
@@ -20,7 +26,15 @@ export async function rosterReply(call, timeout = 3000) {
 
 export function roomRoster(room, clock = Date.now) {
   const name = room.ctx?.id?.name;
-  if (room.copy || room.env?.SITE_ROSTER_ENABLED !== "1" || !room.env.ROSTER || !SOURCES.includes(name)) return null;
+  if (room.copy || room.env?.SITE_ROSTER_ENABLED !== "1" || !room.env.ROSTER || !rosterSources(room.env).includes(name)) return null;
+  const routes = new Map();
+  const clear = () => {
+    current = null;
+    if (routes.size) {
+      routes.clear();
+      room.siteVoiceChanged?.();
+    }
+  };
   const epoch = crypto.randomUUID();
   let verifyAt = 0;
   let checks = 0, repairs = 0, outages = 0;
@@ -32,7 +46,7 @@ export function roomRoster(room, clock = Date.now) {
   };
   const unavailable = () => {
     outages++;
-    current = null;
+    clear();
     send({ unavailable: true });
   };
   // Collapse all the local changes in a burst into one dirty signal. Failure never interrupts a room admission.
@@ -65,6 +79,7 @@ export function roomRoster(room, clock = Date.now) {
   };
   return {
     changed,
+    voices: () => routes,
     depart(p, transfer) {
       cancel(p.id);
       if (transfer) {
@@ -74,7 +89,7 @@ export function roomRoster(room, clock = Date.now) {
         const timer = setTimeout(() => { pending.delete(id); changed(); }, TRANSFER_MS);
         pending.set(id, { row: { ...rowOf(p), until }, timer });
       }
-      if (!room.players.size) current = null;
+      if (!room.players.size) clear();
       changed();
     },
     // Private, read-only aggregate for Inspector. Never call view() to
@@ -92,7 +107,11 @@ export function roomRoster(room, clock = Date.now) {
         send({ verify: true, revision });
       }
       const rows = [];
-      for (const p of room.players.values()) rows.push(rowOf(p));
+      for (const p of room.players.values()) {
+        const row = rowOf(p);
+        if (!p.held && !p.suite && !p.suiteEntry && room.siteVoiceSummary) row.voice = room.siteVoiceSummary(p);
+        rows.push(row);
+      }
       for (const { row } of pending.values()) if (row.until > now && !room.players.has(row.id)) rows.push(row);
       return { rows, epoch, active: room.players.size > 0, revision: current ? revision : 0 };
     },
@@ -109,7 +128,7 @@ export function roomRoster(room, clock = Date.now) {
       if (!room.players.size || frame.unavailable) {
         if (frame.batch) batch = frame.batch;
         if (room.players.size) unavailable();
-        else current = null;
+        else clear();
         return true;
       }
       if (frame.revision < revision) return true;
@@ -119,8 +138,10 @@ export function roomRoster(room, clock = Date.now) {
       }
       if (!frame.full && (!current || frame.revision !== revision + 1)) return false;
       if (frame.batch) batch = frame.batch;
-      if (frame.full) current = new Map();
+      const hadRoutes = routes.size;
+      if (frame.full) { current = new Map(); routes.clear(); }
       for (const row of frame.changes) {
+        routes.delete(row.id);
         if (row.left) current.delete(row.id);
         else {
           current.set(row.id, row);
@@ -131,6 +152,8 @@ export function roomRoster(room, clock = Date.now) {
       revision = frame.revision;
       verifyAt = clock() + 60000;
       chatOnline = frame.chatOnline;
+      if (frame.routes) for (const route of frame.routes) routes.set(route.id, route);
+      if (hadRoutes || routes.size) room.siteVoiceChanged?.();
       send({ revision, full: frame.full, reconcile: frame.full, changes: frame.changes, chatOnline: frame.chatOnline });
       return true;
     },

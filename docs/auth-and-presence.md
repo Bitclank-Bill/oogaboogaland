@@ -166,15 +166,17 @@ The staging Worker has an optional `site-roster-v1` feature (#1483). Migration v
 staging deployment can set it to `"1"`. Restore zero and reconnect to roll back, leaving the migration in place.
 Production has no binding. Older pages ignore the extra fields. No World Map viewer or second socket is needed.
 
-Only the island and aquarium Rooms can register. Each signals changes after a 100 ms debounce. The directory batches for
+The island and aquarium Rooms register by default. On staging, `MOVEMENT_HOST=partitioned` also registers
+`island:1` through `island:32`. Enabling both destination admission and casino adds `emberden-casino`.
+Each signals changes after a 100 ms debounce. The directory batches for
 500 ms, reads the latest rows from changed sources and sends at most one ordinary delta to each occupied Room. A missing
 baseline gets a snapshot. No position, media, grant, credential or per-person chat data goes through the directory.
 Hosted copies stay local. The island calculates the number in hosted chats through the app, excluding all site players.
 It returns only that count. The Commons and the standalone Ooga Chat app keep their separate delivery and access rules.
 
-* The welcome's `siteRoster` contains `{full:true, revision, changes, chatOnline}` or `{pending:true}` during initial synchronization. The browser pins self separately. The only row fields are positive account `id`, session `generation`, `display` and logical `zone`. The Room supplies the suite heading only after admission. Only matching local records enable player controls.
+* The welcome's `siteRoster` contains `{full:true, revision, changes, chatOnline}` or `{pending:true}` during initial synchronization. The browser pins self separately. Each row includes account `id`, session `generation`, `display` and logical `zone`. The Room supplies the suite heading only after admission. The optional staging voice bridge adds `audio` bits for links (1), voice (2), mute (4) and calls (8) on eligible public rows. These support remote link and local mute buttons. Profiles and camera controls still require matching local records.
 * Subsequent `{t:"site-roster", revision, changes, chatOnline}` frames advance by one per batch. Each account has at most one upsert or `{id,generation,left:true}` removal. A clean travel close or replacement keeps the old display entry eligible for three seconds. A live owner wins immediately. No seat, body or voice is reserved by that display hold. The existing reconnect hold remains independent.
-* The browser ignores replays and older generations, retaining at most 1,024 departure generations until the next snapshot. On a gap it shows a labelled local list and asks for `{t:"site-roster-resync"}` on its own socket. The Room rate limits this to once per two seconds per player. A welcome or resync is silent. A directory wake reserves a higher revision range and reconstructs from the Rooms. A full frame with `reconcile:true` lets an already synchronized viewer announce just the accounts gained or lost.
+* The browser ignores replays and older generations, retaining at most 2,304 departure generations until the next snapshot. On a gap it shows a labelled local list and asks for `{t:"site-roster-resync"}` on its own socket. The Room rate limits this to once per two seconds per player. A welcome or resync is silent. A directory wake reserves a higher revision range and reconstructs from the Rooms. A full frame with `reconcile:true` lets an already synchronized viewer announce just the accounts gained or lost.
 * An unavailable source triggers local-only mode, bounded retries and recovery on the normal sweep. A failed relay leaves the other deliveries intact. The directory rechecks samples older than a minute on a subsequent flush. Empty rosters generate no continuous polling.
 
 Only one dirty signal can be in flight from each Room. Changes during that call request one more batch. A rejected
@@ -212,7 +214,8 @@ sources kept their previous snapshots. Each relay serializes once for its player
 | 1,000 | 32 | 71,882 | 145 | 1 | 32 |
 
 These are membership messages only. Name length and simultaneous changes affect the sizes. The browser keeps the
-directory while the panel is hidden, with row layout deferred until it opens. The 1,024-account ceiling protects memory.
+directory while the panel is hidden, with row layout deferred until it opens. A 2,304-entry ceiling covers 35 Rooms
+with up to 32 seats and 32 short display-only travel holds each, and also bounds departure generations.
 Actual Room capacity, dynamic assignment, phone layout and rendering cost, recovery after infrastructure faults and
 cross-room audio still need separate work. The registered Rooms retain their existing admission limits.
 

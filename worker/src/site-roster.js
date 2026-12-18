@@ -2,7 +2,7 @@
 // After a wake an old relay can therefore recognize a fresh full snapshot, even if it missed the last update.
 import { DurableObject } from "cloudflare:workers";
 import { Directory } from "./site-directory.js";
-import { SOURCES } from "./room-roster.js";
+import { rosterSources } from "./room-roster.js";
 
 const BATCH_MS = 500, RANGE = 100000000;
 export class SiteRoster extends DurableObject {
@@ -13,7 +13,7 @@ export class SiteRoster extends DurableObject {
     ctx.blockConcurrencyWhile(async () => {
       const base = (await ctx.storage.get("through")) || 1;
       await ctx.storage.put("through", base + RANGE);
-      this.directory = new Directory(env.ROOM, base);
+      this.directory = new Directory(env.ROOM, base, rosterSources(env));
     });
   }
 
@@ -43,7 +43,7 @@ export class SiteRoster extends DurableObject {
       failed = await this.directory.flush();
     } catch {
       // A missing sample is not an empty room. Drop to local-only mode and rebuild from all sources.
-      failed = SOURCES;
+      failed = this.directory.sources;
     }
     if (failed.length) {
       await this.directory.degrade(failed);

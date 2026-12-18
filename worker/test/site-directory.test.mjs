@@ -4,16 +4,18 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { Directory } from "../src/site-directory.js";
-import { roomRoster, SOURCES } from "../src/room-roster.js";
+import { roomRoster, rosterSources, SOURCES } from "../src/room-roster.js";
 import { chatMembersRoom } from "../src/room-chat-members.js";
 import "../../src/js/site-roster.js";
 
-function fixture() {
+function fixture(settings = {}) {
   const byName = new Map(), rooms = { getByName: name => byName.get(name) };
-  let directory = new Directory(rooms, 1);
+  const sources = rosterSources(settings);
+  let directory = new Directory(rooms, 1, sources);
   const env = { SITE_ROSTER_ENABLED: "1", OOGA_CHAT_FEATURES: "chats",
     ROSTER: { getByName: () => ({ changed: async name => directory.invalidate(name) }) } };
-  for (const name of SOURCES) {
+  Object.assign(env, settings);
+  for (const name of sources) {
     const room = { env, ctx: { id: { name }, waitUntil() {} }, players: new Map(), sent: [], chatRosters: new Map(),
       send(ws, text) { this.sent.push(typeof text === "string" ? JSON.parse(text) : text); },
       rosterView() { return { ...this.roster.view(), chats: this.chatRosters.size > 0 }; },
@@ -27,9 +29,42 @@ function fixture() {
     for (const room of changed) directory.invalidate(room.ctx.id.name);
     assert.deepEqual(await directory.flush(), []);
   };
-  return { up, down, flush, summary: at => directory.summary(at), wake() { directory = new Directory(rooms, 100000001); } };
+  return { up, down, rooms, flush, summary: at => directory.summary(at), wake() { directory = new Directory(rooms, 100000001, sources); } };
 }
 const player = (id, zone, joinedAt = 1) => ({ id, display: "Ooga " + id, zone, joinedAt, ws: {}, x: 123, body: "private", voice: { token: "secret" } });
+
+test("contract: every staging partition and casino relay shares one panel without leaking private voice routes", async () => {
+  const env = { ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned", DESTINATION_ADMISSION: "1", DESTINATION_CASINO: "1" };
+  const names = rosterSources(env);
+  assert.equal(names.length, 35);
+  assert.deepEqual(rosterSources({ ...env, ENVIRONMENT: "production" }), SOURCES);
+  const { rooms, flush, up } = fixture(env);
+  let id = 0;
+  for (const name of names) {
+    const room = rooms.getByName(name);
+    for (let i = 0; i < 32; i++) {
+      id++;
+      room.players.set(id, player(id, name === "emberden-casino" ? "emberden" : "outside"));
+    }
+  }
+  const source = rooms.getByName("island:32"), peer = source.players.values().next().value;
+  source.siteVoiceSummary = p => p === peer ? { gen: 787, outside: true, listener: true, audio: 3, session: "secret" } : null;
+  await flush();
+  const panel = globalThis.BL.siteRoster.create(1, () => assert.fail(), () => {});
+  panel.apply(up.sent.at(-1));
+  assert.equal(panel.rows.size, id - 1);
+  assert.equal(panel.rows.get(peer.id).audio, 3);
+  assert.equal(up.roster.voices().get(peer.id).source, "island:32");
+  assert.equal(up.roster.voices().get(peer.id).gen, 787);
+  assert.doesNotMatch(JSON.stringify(up.sent), /"routes"|island:32|"gen"|secret/);
+  assert.doesNotMatch(JSON.stringify([...up.roster.voices()]), /secret/);
+  peer.held = {};
+  await flush(source);
+  panel.apply(up.sent.at(-1));
+  assert.equal(panel.rows.get(peer.id).audio, undefined);
+  assert.equal(up.roster.voices().has(peer.id), false);
+  assert.equal(panel.rows.size, id - 1);
+});
 
 test("regression #1483: two rooms share a single arrival across a lift, suite entry and replacement", async () => {
   const { up, down, flush, wake } = fixture();
@@ -265,7 +300,7 @@ test("contract: the directory coalesces invalidations, retries missing sources a
   };
   const src = readFileSync(new URL("../src/site-roster.js", import.meta.url), "utf8")
     .replace(/^import .*;$/gm, "").replace("export class SiteRoster", "class SiteRoster") + "\nglobalThis.SiteRoster = SiteRoster;";
-  const context = { Directory, SOURCES, setTimeout: (fn, delay) => timers.push({ fn, delay }),
+  const context = { Directory, rosterSources, setTimeout: (fn, delay) => timers.push({ fn, delay }),
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } } };
   runInNewContext(src, context);
   const env = { SITE_ROSTER_ENABLED: "1", ROOM: { getByName: name => name === "island" ? up : down } };

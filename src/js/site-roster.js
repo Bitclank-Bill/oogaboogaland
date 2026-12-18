@@ -4,7 +4,7 @@
 (() => {
   "use strict";
   const BL = globalThis.BL = globalThis.BL || {};
-  const LIMIT = 1024, positive = n => Number.isSafeInteger(n) && n > 0;
+  const LIMIT = 2304, positive = n => Number.isSafeInteger(n) && n > 0;
   const valid = p => p && positive(p.id) && positive(p.generation);
   const readable = p => typeof p.display === "string" && p.display.trim() && p.display.length <= 50 &&
     !/[\u0000-\u001f\u007f]/.test(p.display) && typeof p.zone === "string" && /^[a-z0-9-]{1,24}(\.[a-z0-9-]{1,16})?$/.test(p.zone);
@@ -77,6 +77,7 @@
           departed.set(p.id, p.generation);
         } else {
           const row = { id: p.id, generation: p.generation, display: p.display, zone: p.zone };
+          if (positive(p.audio) && p.audio <= 15) row.audio = p.audio;
           next.set(p.id, row);
           if (!full && !old) events.push([row, true]);
         }

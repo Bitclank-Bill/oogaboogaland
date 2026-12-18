@@ -3,7 +3,8 @@
 // registered sources again. The host supplies a fresh range of revisions at wake. No player data goes to storage.
 import { rosterReply, SOURCES } from "./room-roster.js";
 
-const MAX_ROWS = 1024, MAX_SAMPLE_MS = 60000;
+// Up to 35 Rooms, each with 32 seats and 32 short display-only travel holds.
+const MAX_ROWS = 2304, MAX_SAMPLE_MS = 60000;
 export class Directory {
   constructor(rooms, base, sources = SOURCES, timeout = 3000) {
     this.rooms = rooms;
@@ -74,7 +75,7 @@ export class Directory {
     // A chat identity may appear in several hosted chats. Only the island sees that list, and returns a count.
     const chatOnline = targets.length && this.views.get("island")?.chats ?
       await rosterReply(this.rooms.getByName("island").rosterChatCount([...owners.keys()]), this.timeout) : 0;
-    const changes = [], next = new Map(), pending = [], totals = new Map();
+    const changes = [], next = new Map(), pending = [], totals = new Map(), routes = [];
     for (const [name, view] of this.views) {
       totals.set(name, { name, sampled: view.at, connected: 0, held: 0, pending: 0 });
       // Destination arrived first. A subsequent disconnect there must not resurrect the old
@@ -93,17 +94,26 @@ export class Directory {
       else total.connected++;
       const generation = same ? old.row.generation : this.revision + 1;
       const row = { id, display: p.display, zone: p.zone, generation };
-      if (!same || old.row.display !== row.display || old.row.zone !== row.zone) changes.push(row);
-      next.set(id, { source: p.source, since: p.since, row });
+      // Project each field explicitly. Authorization and provider references never enter this directory.
+      const v = !p.until && !p.held && p.voice;
+      const route = v ? { id, source: p.source, zone: p.zone, gen: v.gen, listener: v.listener, outside: v.outside } : null;
+      if (route) row.audio = v.audio;
+      if (!same || old.row.display !== row.display || old.row.zone !== row.zone || old.row.audio !== row.audio ||
+          old.route?.gen !== route?.gen || old.route?.listener !== route?.listener || old.route?.outside !== route?.outside) {
+        changes.push(row);
+        if (route) routes.push(route);
+      }
+      next.set(id, { source: p.source, since: p.since, row, route });
     }
     for (const [id, old] of this.rows) if (!next.has(id)) changes.push({ id, generation: old.row.generation, left: true });
     const changed = changes.length || chatOnline !== this.chatOnline;
     this.rows = next;
     this.chatOnline = chatOnline;
     if (changed) this.revision++;
-    const revision = this.revision, delta = { revision, chatOnline, pending, changes };
+    const revision = this.revision, delta = { revision, chatOnline, pending, changes, ...(routes.length ? { routes } : {}) };
     let snapshot;
-    const full = () => snapshot ||= { ...delta, full: true, changes: [...next.values()].map(p => p.row) };
+    const full = () => snapshot ||= { ...delta, full: true, changes: [...next.values()].map(p => p.row),
+      routes: [...next.values()].filter(p => p.route).map(p => p.route) };
     // One slow or resetting relay cannot prevent the others receiving this batch. A missing base takes a snapshot.
     const delivery = await Promise.allSettled(targets.map(async name => {
       const view = this.views.get(name);
