@@ -2,6 +2,24 @@
 
 This is the internal #1484 checkpoint in the [presence plan](https://github.com/OogaBoogaX/oogaboogaland/issues/1480). The public Worker and browser still use [the existing voice protocol](auth-and-presence.md). The [staging configuration](../wrangler.voice.staging.jsonc) declares a dedicated SQLite object and a private service binding to the movement directory. It has no public route, preview URL, production binding or automatic deployment. The pilot is off by default.
 
+## Voice across island partitions and public floors
+
+`SITE_VOICE=1` on staging requires the private #1483 site roster. It keeps the existing Room
+as the only provider writer for that Room's users. Peer lists combine locally authorized sources
+with active outside players from other partitions and mutually linked partners in other public
+Rooms. The island keeps the existing durable link graph. Link changes notify affected Rooms.
+The directory carries a publication generation, eligibility and routing hints only.
+
+During an island pull the receiving Room asks each relevant source Room for its own publications.
+The source verifies the listener's Room, checks reciprocal consent on the island when needed, and
+checks the current publisher before answering. After allocation the receiver repeats the checks and
+retires rejected MIDs. A five-second check of active remote subscriptions groups liveness by source
+Room, including recovery from a lost revocation signal. The browser still owns one receive session.
+
+Private suites, Studio, hosted copies, Ooga Chat and blended crossings retain their existing local
+policies. The bridge does not interpolate positions or extend hearing range. Browser reconnection
+and provider timing through a whole socket change still need end-to-end acceptance.
+
 ## Private outside pilot
 
 Run `node --test worker/test/voice-service.test.mjs worker/test/voice-coordinator.test.mjs` locally after `npm run build:worker-data`. The tests intercept every provider call, exercise the real Worker entrypoints and use in-memory SQLite. They need no deployment or credentials.

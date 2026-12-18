@@ -8,6 +8,7 @@ import * as protocol from "../src/protocol.js";
 import { sha256Hex } from "../src/crypto.js";
 import { getPlayer } from "../src/db.js";
 import * as studioPolicy from "../src/studio-policy.js";
+import { siteVoice } from "../src/site-voice.js";
 
 const { parseClientMessage, voicePeers, restoreLinks, storedLinks, linkView, LINK_FEATURE, LINK_BURST, LINK_WANTS, LINK_ACCOUNTS } = protocol;
 
@@ -70,7 +71,7 @@ const harness = async () => {
     .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "")
     .replace("export class Room", "class Room") + "\nglobalThis.Room = Room;";
   const context = {
-    ...protocol, ...studioPolicy, sha256Hex, getPlayer, sfuClient: () => null,
+    ...protocol, ...studioPolicy, sha256Hex, getPlayer, siteVoice, sfuClient: () => null,
     CAST_ROWS: [{ handle: "a", github_login: "a" }, { handle: "b", github_login: "b" }, { handle: "c", github_login: "c" }],
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } },
     WebSocketPair, Response, WebSocketRequestResponsePair: class {}, URL, crypto, Date: Clock, Map, Set, setTimeout, clearTimeout, console, ArrayBuffer, DataView,
@@ -279,4 +280,59 @@ test("room: a deleted account's asks, and every ask of it, go at once", async ()
   assert.deepEqual(hears(b), [3], "and hears only their own zone");
   await h.room.forgetVoiceLinks(99);
   assert.deepEqual(h.saved.get("voiceLinks"), [], "an account with no links writes nothing new");
+});
+
+test("contract: two real Rooms resolve outside microphones, require a mutual link across floors and close a late pull", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const island = await harness(), upstairs = await harness(), downstairs = await harness();
+  const a = await upstairs.join(1, "a"), b = await downstairs.join(2, "b");
+  const rooms = new Map([["island", island.room], ["island:1", upstairs.room], ["emberden-aquarium", downstairs.room]]);
+  const routes = new Map(), closed = [];
+  const p = upstairs.room.players.get(1), q = downstairs.room.players.get(2);
+  q.voice.pub = "only-the-server-sees-this";
+  for (const [name, room] of rooms) {
+    room.env = { ENVIRONMENT: "staging", SITE_VOICE: "1", ROOM: { getByName: key => rooms.get(key) } };
+    room.ctx.id = { name };
+    room.roster = { voices: () => routes, changed() {} };
+    for (const player of room.players.values())
+      routes.set(player.id, { ...room.siteVoiceSummary(player), id: player.id, source: name });
+  }
+  const plan = () => [...upstairs.room.voicePlan().get(1)];
+  await upstairs.room.siteLinkRefresh();
+  await downstairs.room.siteLinkRefresh();
+  assert.deepEqual(plan(), [2]);
+  q.zone = "emberden-aquarium";
+  routes.set(2, { ...routes.get(2), ...downstairs.room.siteVoiceSummary(q) });
+  assert.deepEqual(plan(), []);
+  await upstairs.room.siteBridge().link(p, { t: "link", to: 2, on: true });
+  assert.deepEqual(plan(), []);
+  assert.deepEqual(last(b).wants, []);
+  await downstairs.room.siteBridge().link(q, { t: "link", to: 1, on: true });
+  await upstairs.room.siteLinkRefresh();
+  assert.deepEqual(last(a).linked, [2]);
+  assert.deepEqual(plan(), [2]);
+  const pull = () => upstairs.room.voiceOperation("pull", {
+    headers: new Headers({ "x-player-id": "1", "x-room-token": p.connectionToken }), json: async () => ({ ids: [2] })
+  }, p);
+  let revoke = false;
+  upstairs.room.shedCleanup = async () => true;
+  upstairs.room.queueClose = async (session, mids) => closed.push([...mids]);
+  upstairs.room.sfu.newTracks = async (session, { tracks }) => {
+    assert.equal(tracks[0].sessionId, q.voice.pub);
+    if (revoke) island.room.links.clear();
+    return { tracks: [{ ...tracks[0], mid: revoke ? "late" : "first" }] };
+  };
+  const first = await pull();
+  assert.equal(first.status, 200);
+  assert.equal(p.voice.mids.first, 2);
+  assert.doesNotMatch(first.body, /only-the-server/);
+  revoke = true;
+  await pull();
+  assert.deepEqual(closed, [["late"]]);
+  await upstairs.room.siteLinkRefresh();
+  assert.deepEqual(closed, [["late"], ["first"]]);
+  assert.deepEqual(plan(), []);
+  assert.doesNotMatch(JSON.stringify(a.sent), /only-the-server/);
+  q.suite = { index: 1 };
+  assert.equal(downstairs.room.siteVoiceSummary(q), null);
 });

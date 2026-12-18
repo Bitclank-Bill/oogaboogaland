@@ -20,6 +20,11 @@ After **Copy message for my clanker**, this browser keeps the time it was copied
 
 ## Isolated staging voice service
 
+With the separate staging Room bridge enabled, a publishing Room can give another Room its current
+provider publication session and track name in memory for an authorized pull. The other Room checks
+the publication again after allocation. Neither value goes to the roster or to a player. The bridge
+uses the existing island voice links and does not persist a second graph or listening history.
+
 Enabling the separate island staging hook would send the voice service the outside movement key, listener status, publication generation, expiry and ordering serial. It sends no island provider identifiers, audio, link lists or mute choices. The Room keeps the resulting lease only in memory for this connection. Clearing voice or losing membership invalidates it.
 
 The [private voice pilot](voice-coordinator.md) is disabled by default. Its local checks use synthetic accounts and a fake provider. No public island or Ooga Chat binding sends it player data. If enabled for isolated staging, the host reads the current outside character, account, movement owner and connection generation from the staging directory. Voice grants last at most ten seconds per renewal. The service keeps the private connection key and permissions in memory until expiry and cleanup, with a ten-second revocation marker to reject delayed grants.

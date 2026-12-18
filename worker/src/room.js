@@ -52,6 +52,7 @@ import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCa
 import CAST_ROWS from "./characters.gen.json";
 import { sweepRepositories } from "./character-repos.js";
 import { roomVoice } from "./room-voice.js";
+import { siteVoice } from "./site-voice.js";
 
 // The voice cleanup queue's bound (`shedCleanup`).
 const CLEANUP_JOBS_MAX = 64;
@@ -1683,6 +1684,7 @@ export class Room extends DurableObject {
       // In a hosted chat's voice (docs/ooga-chat-hosts.md): the page has paused its island voice; others show the mark.
       if (!callOn(this.env) || msg.on === !!p.call) return;
       p.call = msg.on;
+      this.siteBridge()?.observe(p);
       if (this.env?.VOICE_ROOM_PILOT === "1") this.voiceMovement(p, this.motion?.assignment(p));
       this.broadcast({ t: "call", id: p.id, on: this.inCall(p) }, p.ws);
     } else if (msg.t === "travel") {
@@ -1724,6 +1726,8 @@ export class Room extends DurableObject {
     } else if (msg.t === "audience-view" || msg.t === "audience-resync") {
       // Ooga Chat's panel (room-audience.js): its zone rides the attachment, saved there.
       return audienceRoom.view(this, p, msg.zone, msg.t === "audience-resync");
+    } else if ((msg.t === "link" || msg.t === "link-all") && this.siteBridge()) {
+      return this.siteBridge().link(p, msg);
     } else if (this.aquarium && (msg.t === "link" || msg.t === "link-all")) {
       return this.aquariumLink(p, msg);
     } else if (msg.t === "link") {
@@ -2488,6 +2492,16 @@ export class Room extends DurableObject {
     this.inspect.count("npcBytes", relayed * data.byteLength);
   }
 
+  siteBridge() {
+    if (this.env?.ENVIRONMENT !== "staging" || this.env.SITE_VOICE !== "1" || !this.roster?.voices || this.copy) return null;
+    return this.voiceBridge ||= siteVoice(this);
+  }
+  siteVoiceSummary(p) { return this.siteBridge()?.summary(p); }
+  siteVoiceChanged() { this.siteBridge()?.changed(); }
+  siteLinkRefresh() { return this.siteBridge()?.refresh(); }
+  siteVersions() { return this.siteBridge()?.versions() || []; }
+  sitePublications(id, owner, requests) { return this.siteBridge()?.publications(id, owner, requests) || []; }
+
   voiceMovement(p, assignment) {
     if (this.env?.ENVIRONMENT === "staging" && this.env.VOICE_ROOM_PILOT === "1") roomVoice(this, p, assignment);
   }
@@ -2505,6 +2519,7 @@ export class Room extends DurableObject {
     for (const q of this.players.values()) if (q.voice.sub) for (const id of desired.get(q.id) || []) if (!q.voice.track || !(desired.get(id) || []).includes(q.id)) quiet.set(id, (quiet.get(id) || 0) + 1);
     for (const p of this.players.values()) {
       if (this.env?.VOICE_ROOM_PILOT === "1") this.voiceMovement(p, this.motion?.assignment(p));
+      this.siteBridge()?.observe(p);
       const peers = desired.get(p.id) || [];
       const reopened = p.voice.reopened || {}, gens = peers.map((id) => { const src = this.voiceSource(id), gen = src ? src.gen : 0;
         return gen < 0 ? gen - (reopened[id] || 0) : gen + (reopened[id] || 0); });
@@ -2519,7 +2534,7 @@ export class Room extends DurableObject {
       }
       // Someone back from an earlier session with the microphone closed, or a linked partner in a Studio audience.
       // Linked partners hearing it from Ooga Chat count too.
-      const ears = p.zone === STUDIO_ZONE ? 0 : (quiet.get(p.id) || 0) + audienceRoom.ears(this, p.id);
+      const ears = p.zone === STUDIO_ZONE ? 0 : (quiet.get(p.id) || 0) + audienceRoom.ears(this, p.id) + (this.siteBridge()?.listeners(p) || 0);
       const rail = peers.filter((id) => { const q = this.players.get(id); return !!q && fromRail(p, q) && !voiceLinked(this.links, p.id, id); });
       // (and from the floor, which of the peers play at the table stood by or watched)
       const table = peers.filter((id) => { const q = this.players.get(id); return !!q && toRail(p, q); });
@@ -2535,7 +2550,10 @@ export class Room extends DurableObject {
   }
 
   // Ooga Chat speakers join the plan for island players with an open outdoor grant (room-audience.js).
-  voicePlan() { return audienceRoom.addSources(this, voicePeers([...this.players.values()], this.studio, this.links)); }
+  voicePlan() {
+    const plan = audienceRoom.addSources(this, voicePeers([...this.players.values()], this.studio, this.links));
+    return this.siteBridge()?.plan(plan) || plan;
+  }
 
   // Presence is not a microphone: an account may stand on the island while speaking from Ooga Chat. Only a live
   // island publication wins. Negative chat generations distinguish handoffs even when both clocks issued the same count.
@@ -2543,11 +2561,14 @@ export class Room extends DurableObject {
     const v = this.players.get(id)?.voice;
     if (v && v.pub && v.track) return { session: v.pub, track: v.track, gen: v.gen || 0 };
     const s = audienceRoom.sourceOf(this, id);
-    return s ? { session: s.session, track: s.track, gen: -(s.gen || 0) - 1 } : null;
+    if (s) return { session: s.session, track: s.track, gen: -(s.gen || 0) - 1 };
+    const route = this.siteBridge() && !this.players.has(id) && this.roster.voices().get(id);
+    return route?.gen ? { gen: route.gen, remote: true } : null;
   }
 
   // Every other page's roster shows who is in voice (a live microphone) and who muted it: sent on a change only.
   voiceState(p) {
+    this.siteBridge()?.observe(p);
     this.broadcast({ t: "vstate", id: p.id, voice: inVoice(p), muted: p.muted }, p.ws);
     audienceRoom.world(this);
     // Back in island voice while a chat holds the account's stage (Switch here): the chat gives it up.
@@ -2798,13 +2819,18 @@ export class Room extends DurableObject {
         const allowed = new Set(this.voicePlan().get(p.id) || []);
         if (Object.keys(p.voice.mids || {}).length >= 64) return json({ error: "close old subscriptions first" }, 409);
         const tracks = [], requested = new Map();
-        for (const id of [...new Set(body.ids.slice(0, 64))]) {
-          const src = this.voiceSource(id);
+        const ids = new Set(body.ids.slice(0, 64));
+        const bridge = this.siteBridge();
+        const remote = bridge && await bridge.resolve(p, new Set([...ids].filter(id => allowed.has(id) && this.voiceSource(id)?.remote)));
+        if (bridge && (!current() || !p.voice.sub)) return json({ error: "voice membership changed" }, 409);
+        const audible = bridge ? new Set(this.voicePlan().get(p.id) || []) : allowed;
+        for (const id of ids) {
+          const src = remote?.get(id) || this.voiceSource(id);
           // An Ooga Chat speaker the plan allows is pulled by the Audience's reference, never by anything the page sent.
           const pub = src && src.session, track = src && src.track;
-          if (!allowed.has(id) || !pub || !track) continue;
+          if (!allowed.has(id) || !audible.has(id) || !pub || !track) continue;
           tracks.push({ location: "remote", sessionId: pub, trackName: track });
-          requested.set(pub, { id, track, gen: src.gen });
+          requested.set(pub, { id, track, gen: src.gen, remote: remote?.has(id) });
         }
         if (!tracks.length) return json({ tracks: [], requiresImmediateRenegotiation: false });
         if (Object.keys(p.voice.mids || {}).length + tracks.length > 64) return json({ error: "close old subscriptions first" }, 409);
@@ -2815,6 +2841,7 @@ export class Room extends DurableObject {
           if (p.voice.sub === receivingSession) { p.voice.sub = null; p.voice.mids = {}; p.sent = null; p.ws.serializeAttachment(this.attachment(p)); }
           await this.queueClose(receivingSession, [], true, true); throw err;
         }
+        const confirmed = remote?.size && await bridge.resolve(p, new Set(remote.keys()));
         // A zone, body, socket, permission or publication can change while the SFU request is in flight. Keep
         // only the tracks still eligible (same publisher session and track) and close every other one, through
         // the retried cleanup queue, before its descriptor reaches the page.
@@ -2822,7 +2849,8 @@ export class Room extends DurableObject {
         const allowedNow = live ? new Set(this.voicePlan().get(p.id) || []) : new Set();
         const kept = [], close = [];
         for (const t of res.tracks || []) {
-          const asked = requested.get(t.sessionId), src = asked && this.voiceSource(asked.id);
+          const asked = requested.get(t.sessionId);
+          const src = asked && (asked.remote ? confirmed?.get(asked.id) : this.voiceSource(asked.id));
           const still = !!src && src.session === t.sessionId && src.track === asked.track && src.gen === asked.gen;
           if (live && asked && allowedNow.has(asked.id) && still) {
             kept.push({ id: asked.id, mid: t.mid, errorCode: t.errorCode });
