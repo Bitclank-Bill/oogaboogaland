@@ -2535,7 +2535,7 @@
       setVec(banana.scale, models.GUN_BANANA_SCALE.x * h * pop, models.GUN_BANANA_SCALE.y * h * pop, models.GUN_BANANA_SCALE.z * h * pop);
     }
     gun.ammoReloading = w.reloading;
-    if (backPack(cave) && appleRig(cave)) {
+    if (backPack(cave) && cave.jet.node.parent === cave.root && appleRig(cave)) {
       const jet = cave.jet, pivot = parts.head.position;
       setVec(jet.node.position, 0, pivot.y + jet.mountY, pivot.z + jet.mountZ);
       followApple(parts.head, jet.node);
