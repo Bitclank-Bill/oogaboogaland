@@ -3,7 +3,7 @@
 import { multiplayerRuntime } from "./multiplayer-runtime.js";
 import { DurableObject } from "cloudflare:workers";
 import { Directory } from "./site-directory.js";
-import { rosterSources, rosterReply } from "./room-roster.js";
+import { rosterEnabled, rosterSources, rosterReply } from "./room-roster.js";
 
 const BATCH_MS = 500, RANGE = 100000000;
 export class SiteRoster extends DurableObject {
@@ -11,6 +11,7 @@ export class SiteRoster extends DurableObject {
     super(ctx, env);
     this.busy = false;
     this.failures = 0;
+    if (!rosterEnabled(env)) return;
     ctx.blockConcurrencyWhile(async () => {
       const base = (await ctx.storage.get("through")) || 1;
       await ctx.storage.put("through", base + RANGE);
@@ -45,13 +46,13 @@ export class SiteRoster extends DurableObject {
   }
 
   changed(name) {
-    if (this.env.SITE_ROSTER_ENABLED !== "1" || !this.directory.invalidate(name)) return;
+    if (!this.directory || !this.directory.invalidate(name)) return;
     this.schedule();
   }
 
   // Called by the private Inspector only. A cold read never polls Rooms or opens a watch.
   inspectorSummary() {
-    if (this.env.SITE_ROSTER_ENABLED !== "1") return { status: "disabled" };
+    if (!this.directory) return { status: "disabled" };
     const summary = this.directory.summary();
     if (this.failures) summary.status = "degraded";
     else if (this.busy) summary.status = "updating";
@@ -59,6 +60,7 @@ export class SiteRoster extends DurableObject {
   }
 
   schedule(immediate = false) {
+    if (!this.directory) return false;
     if (this.busy) return this.cycle;
     this.busy = true;
     let finish;
@@ -71,6 +73,7 @@ export class SiteRoster extends DurableObject {
   }
 
   async publish() {
+    if (!this.directory) return;
     let failed;
     try {
       failed = await this.directory.flush();

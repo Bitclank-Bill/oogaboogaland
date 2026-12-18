@@ -164,7 +164,9 @@ Old open pages still understand Ooga poses but interpret `gorilla:<handle>` as a
 The staging Worker has an optional `site-roster-v1` feature (#1483). Migration v7 creates `SiteRoster` and the
 `ROSTER` binding names its one instance `site`. The checked-in `SITE_ROSTER_ENABLED` is `"0"`. A separately approved
 staging deployment can set it to `"1"`. Restore zero and reconnect to roll back, leaving the migration in place.
-Production has no binding. Older pages ignore the extra fields. No World Map viewer or second socket is needed.
+Production needs a separate binding and migration plus `MULTIPLAYER_RELEASE=partitioned-v1`.
+Without that release even the island and aquarium keep their local lists. Older pages ignore
+the extra fields. No World Map viewer or second socket is needed.
 
 The island and aquarium Rooms register by default. On staging, `MOVEMENT_HOST=partitioned` or `drain` also registers
 `island:1` through `island:32`. With `DESTINATION_ADMISSION=1`, the individual staging switches

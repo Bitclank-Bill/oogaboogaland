@@ -5,6 +5,8 @@ import { zoneOf } from "./poker-suites.js";
 
 export const ROSTER_FEATURE = "site-roster-v1", ROSTER_NAME = "site";
 export const SOURCES = ["island", "emberden-aquarium"];
+export const rosterEnabled = env => env?.SITE_ROSTER_ENABLED === "1" &&
+  (env.ENVIRONMENT !== "production" || multiplayerRuntime(env));
 const partitions = Array.from({ length: 32 }, (_, i) => "island:" + (i + 1));
 const destinations = [
   ["DESTINATION_CASINO", "emberden-casino"], ["DESTINATION_SPHERE", "timechain-sphere"],
@@ -38,7 +40,7 @@ export async function rosterReply(call, timeout = 3000) {
 
 export function roomRoster(room, clock = Date.now) {
   const name = room.ctx?.id?.name;
-  if (room.copy || room.env?.SITE_ROSTER_ENABLED !== "1" || !room.env.ROSTER || !rosterSources(room.env).includes(name)) return null;
+  if (room.copy || !rosterEnabled(room.env) || !room.env.ROSTER || !rosterSources(room.env).includes(name)) return null;
   const routes = new Map();
   let encoded = null;
   const separate = () => room.capacity > 32 || name.startsWith("island:");

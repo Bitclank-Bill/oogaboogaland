@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { Directory } from "../src/site-directory.js";
 import { multiplayerRuntime } from "../src/multiplayer-runtime.js";
-import { roomRoster, rosterSources, rosterReply, SOURCES } from "../src/room-roster.js";
+import { roomRoster, rosterEnabled, rosterSources, rosterReply, SOURCES } from "../src/room-roster.js";
 import { chatMembersRoom } from "../src/room-chat-members.js";
 import "../../src/js/site-roster.js";
 
@@ -42,6 +42,14 @@ test("contract: every staging partition and casino relay shares one panel withou
   assert.deepEqual(names.slice(-4), ["emberden-casino", "timechain-sphere", "dsb-studio", "arcade"]);
   assert.deepEqual(rosterSources({ ...env, MOVEMENT_HOST: "drain" }), names);
   assert.deepEqual(rosterSources({ ...env, ENVIRONMENT: "production" }), SOURCES);
+  const production = { ...env, ENVIRONMENT: "production" };
+  const disabled = fixture(production);
+  assert.equal(disabled.up.roster, null);
+  assert.equal(disabled.down.roster, null);
+  production.MULTIPLAYER_RELEASE = "partitioned-v1";
+  assert.deepEqual(rosterSources(production), names);
+  assert.ok(fixture(production).up.roster);
+  assert.equal(fixture({ ...production, CROWD_RUN: "fixture" }).up.roster, null);
   const { rooms, flush, up } = fixture(env);
   let id = 0;
   for (const name of names) {
@@ -369,7 +377,7 @@ test("contract: the directory coalesces invalidations, retries missing sources a
   };
   const src = readFileSync(new URL("../src/site-roster.js", import.meta.url), "utf8")
     .replace(/^import .*;$/gm, "").replace("export class SiteRoster", "class SiteRoster") + "\nglobalThis.SiteRoster = SiteRoster;";
-  const context = { Directory, rosterSources, rosterReply, multiplayerRuntime, setTimeout: (fn, delay) => timers.push({ fn, delay }),
+  const context = { Directory, rosterEnabled, rosterSources, rosterReply, multiplayerRuntime, setTimeout: (fn, delay) => timers.push({ fn, delay }),
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } } };
   runInNewContext(src, context);
   const env = { SITE_ROSTER_ENABLED: "1", ROOM: { getByName: name => name === "island" ? up : down } };
@@ -380,6 +388,11 @@ test("contract: the directory coalesces invalidations, retries missing sources a
     next.fn();
     await work;
   };
+  const disabled = new context.SiteRoster(ctx, { ...env, ENVIRONMENT: "production" });
+  disabled.changed("island");
+  assert.equal(disabled.inspectorSummary().status, "disabled");
+  assert.equal(timers.length, 0);
+  assert.equal(stored.size, 0);
   const service = new context.SiteRoster(ctx, env);
   await boot;
   assert.equal(service.inspectorSummary().status, "warming");
