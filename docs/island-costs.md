@@ -345,7 +345,8 @@ estimate provider limits, retries after startup, additional persistent pose writ
 pressure, location-dependent transfer or idle savings. Reconcile these separately. Do not
 replace an approved monthly forecast with a synthetic sensitivity row.
 
-The additional `partitioned` scenario includes one awake Room per owner. Compare its RPC
+The additional `partitioned` scenario includes one awake Room per owner up to
+32 physical homes and allows up to 64 movement owners. Compare its RPC
 and unpacked stream totals against its own `packedUsd`. This optimistic case assumes one
 data message per active directed link per round, at least the ceiling of logical deliveries
 divided by eight, and one physical acknowledgment per data message. It assumes all links
@@ -359,3 +360,15 @@ remote view, maximum link counts, observed recovery times, stale connection refu
 remaining resources. Use the #1482 field names. Per-run evidence keeps the aggregate fields
 only. Known leaks remain visible for #1491 to flag. A synthetic rehearsal cannot supply
 the staging receipt, approvals or provider counters.
+
+For private media runs supply `media` to `operationsFeed` with approved
+`publishers`, `machines`, conservative wire `kbps` per delivered track and
+`shutdownMs` covering forced teardown, at least the ten-second lease.
+Every window must include `audio` with matching `at`, 200 receivers, publisher
+count, cumulative `rtpBytes` and `providerBytes`, the provider's
+`billedThrough` time and the independent registry's sessions, tracks and
+unknown count. The provider bytes must already be included in the invoice
+counters. The observer reserves the full fan-out through shutdown plus billing
+lag and unaccounted RTP bytes. It keeps the larger of this floor and the
+submitted reserve on each resource. Missing readings, lost handles or counter
+resets stop the feed. Stop the generators on refusal and withhold heartbeats.

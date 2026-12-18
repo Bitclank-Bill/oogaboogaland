@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { campaign, compareLinks, prices, compareVenueBursts, operationsFeed, poseStorage, costSample, reportCost, denseCosts, empty, monthly, production, quote, reconcile, settle, sum, workloads } from "./island-costs.mjs";
+import { mediaReserve } from "./island-costs.mjs";
 
 test("contract: monthly totals reproduce the RPC, stream, hybrid and voice sensitivities", () => {
   const rows = monthly();
@@ -422,6 +423,22 @@ test("contract: bill received envelopes once and keep unpacked RPC work independ
   }
   const { partitioned } = denseCosts({ outside: 1000, owners: 32, peakLinks: 186 }).monthly[2];
   assert.equal(partitioned.awake, 100);
+  assert.equal(denseCosts({ outside: 1000, owners: 48, peakLinks: 250 }).monthly[2].partitioned.awake, 132);
+  assert.throws(() => denseCosts({ outside: 1000, owners: 65, peakLinks: 300 }), /dimensions/);
   assert.equal(partitioned.minimumMessages, 186);
   assert.ok(partitioned.packedUsd < partitioned.streamUsd && partitioned.streamUsd < partitioned.rpcUsd);
+});
+
+test("rule: audio tail covers the full published matrix, missing bytes and browser teardown", () => {
+  const policy = { publishers: 200, kbps: 80, shutdownMs: 10000, machines: 20 };
+  const audio = { at: 13000, billedThrough: 11000, unknown: 0, sessions: 1600, tracks: 40000,
+    receivers: 200, publishers: 200, rtpBytes: 30000000, providerBytes: 10000000 };
+  const reserve = (change, tail = empty()) =>
+    mediaReserve(policy, { ...audio, ...change }, 11000, 13000, { voiceGB: .01 }, tail);
+  assert.equal(reserve({}).voiceGB, 4.796);
+  assert.equal(reserve({}).vmHours, 1 / 15);
+  assert.equal(reserve({}, { ...empty(), voiceGB: 6 }).voiceGB, 6);
+  for (const change of [{ at: 10000 }, { billedThrough: 14000 }, { sessions: 1601 }, { unknown: 1 },
+    { publishers: 199 }, { receivers: 199 }, { providerBytes: 10000001 }])
+    assert.throws(() => reserve(change), /media/);
 });

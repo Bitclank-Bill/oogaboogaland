@@ -217,14 +217,15 @@ function validateSettlement(s) {
 // origins. A full round still delivers one batch from every owner to every other owner.
 // Compare equal logical work with the same awake objects and client traffic.
 export function denseCosts({ outside, owners, peakLinks }, rates = prices) {
-  if (!positive(owners) || owners < 2 || owners > 32 || !positive(outside) || outside > 1000 ||
+  if (!positive(owners) || owners < 2 || owners > 64 || !positive(outside) || outside > 1000 ||
       outside < owners || outside > owners * 32 || !positive(peakLinks) || peakLinks > owners * (owners - 1))
     throw new Error("Invalid dense routing dimensions");
   const pairs = owners * (owners - 1);
   const base = production({ players: outside, partitions: owners, awake: 2 * owners + 4, relayHz: 0 });
   // The earlier illustration only has movement and motion owners. A partitioned
   // socket home also stays awake. Show its effect separately from packet packing.
-  const homes = production({ players: outside, partitions: owners, awake: 3 * owners + 4, relayHz: 0 });
+  const awake = 2 * owners + Math.min(32, owners) + 4;
+  const homes = production({ players: outside, partitions: owners, awake, relayHz: 0 });
   const withRequests = (n, units = base) =>
     quote({ ...units, objectRequests: units.objectRequests + n }, { includePlan: true, rates }).usd;
   const minimumMessages = Math.max(peakLinks, Math.ceil(pairs / 8));
@@ -234,7 +235,7 @@ export function denseCosts({ outside, owners, peakLinks }, rates = prices) {
     const streamUnits = peakLinks + 2 * batches / 20;
     const packedUnits = peakLinks + 2 * minimumMessages * hz * 720 * 3600 / 20;
     return { hz, batches, streamUnits, streamUsd: withRequests(streamUnits), rpcUsd: withRequests(batches),
-      partitioned: { awake: 3 * owners + 4, minimumMessages, packedUnits, packedUsd: withRequests(packedUnits, homes),
+      partitioned: { awake, minimumMessages, packedUnits, packedUsd: withRequests(packedUnits, homes),
         streamUsd: withRequests(streamUnits, homes), rpcUsd: withRequests(batches, homes) } };
   }) };
 }
@@ -244,7 +245,7 @@ const lifecycleFields = ["outside", "owners", "observers", "minOthers", "peakLin
   "staleRejected", "repaired", "repairMs"];
 function lifecycleWindow(s, data) {
   const l = counters(data, lifecycleFields), elapsed = s.endMs - s.startMs;
-  if (!l.owners || l.owners > 32 || l.outside > s.players || l.owners > l.outside ||
+  if (!l.owners || l.owners > 64 || l.outside > s.players || l.owners > l.outside ||
       l.outside > l.owners * 32 || l.minOthers >= l.outside || l.observers > l.owners ||
       l.restoredObservers > l.observers || l.linkRecoveryMs > elapsed || l.repairMs > elapsed ||
       l.linksLeft > l.peakLinks || l.seatsLeft > s.players)
@@ -349,9 +350,30 @@ export function poseStorage({ inputBatches, frameWrites, rowsWritten, rowsRead, 
 // One instance per already-authorized campaign. The provider supplies window
 // deltas by physical home and cumulative run totals. Never treat a missing
 // sample or a partial Inspector delivery as permission to renew the run.
-export function operationsFeed(controller, inspector, { runId, startMs, prior, rates = prices, storage }) {
+// Price every authorised delivery until the independent cutoff, including
+// billing lag and teardown. RTP is a lower bound and overlaps the invoice.
+export function mediaReserve(policy, sample, through, end, totals, tail) {
+  const { publishers, kbps, shutdownMs, machines } = policy;
+  if (!positive(publishers) || publishers > 200 || !positive(machines) || machines > 200 ||
+      !positive(kbps) || !positive(shutdownMs) || shutdownMs < 10000 || shutdownMs > 3600000 ||
+      !sample || sample.at !== end || sample.receivers !== 200 || sample.publishers !== publishers ||
+      !counter(sample.rtpBytes) || !counter(sample.providerBytes) || !counter(sample.billedThrough) ||
+      sample.billedThrough > end || !positive(through) || end < through || sample.unknown !== 0 ||
+      !counter(sample.sessions) || sample.sessions > 1600 || !counter(sample.tracks) ||
+      sample.tracks > 200 * publishers || totals.voiceGB < sample.providerBytes / 1e9)
+    throw new Error("Invalid media observation");
+  const span = shutdownMs + end - sample.billedThrough;
+  const outstanding = Math.max(0, sample.rtpBytes - sample.providerBytes);
+  const bytes = Math.ceil(199 * publishers * kbps * span / 8);
+  if (!counter(bytes)) throw new Error("Invalid media allowance");
+  return { ...tail, voiceGB: Math.max(tail.voiceGB, (bytes + outstanding) / 1e9),
+    vmHours: Math.max(tail.vmHours, machines * span / 3600000) };
+}
+
+export function operationsFeed(controller, inspector, { runId, startMs, prior, rates = prices, storage, media }) {
   let through = startMs, previous, stopped = false, busy = false;
-  return async function deliver({ run, start, end, owners, counters, rows, tail }) {
+  let lastAudio;
+  return async function deliver({ run, start, end, owners, counters, rows, tail, audio }) {
     if (stopped || busy) throw new Error("Feed unavailable");
     busy = true;
     let timer;
@@ -386,6 +408,13 @@ export function operationsFeed(controller, inspector, { runId, startMs, prior, r
           delta("ordinary") + delta("rpc") + delta("received") < requests || delta("durationGBs") + 1e-9 < durationGBs)
         throw new Error("Incomplete cumulative provider totals");
       const otherUnits = { ...counters.otherUnits, otherUsd: totals.otherUsd + sqlite.usd };
+      if (media || audio) {
+        if (!media || !audio || audio.billedThrough < startMs ||
+            lastAudio && ["rtpBytes", "providerBytes", "billedThrough"].some(k => audio[k] < lastAudio[k]))
+          throw new Error("Missing or reset media observation");
+        tail = mediaReserve(media, audio, start, end, totals, tail);
+        lastAudio = { rtpBytes: audio.rtpBytes, providerBytes: audio.providerBytes, billedThrough: audio.billedThrough };
+      }
       const sample = { runId, startMs, at: end, prior, rates, counters: { ordinary: totals.ordinary, rpc: totals.rpc, received: totals.received, otherUnits }, tail };
       const timeout = new Promise((_, reject) => {
         timer = setTimeout(() => reject(new Error("Late provider delivery")), Math.min(4000, end + 5000 - now));
