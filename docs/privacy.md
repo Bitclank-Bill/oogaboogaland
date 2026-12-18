@@ -28,6 +28,10 @@ The two underwater floors share a separate room. Its player positions and voice 
 
 ## Isolated staging voice service
 
+On partitioned staging the same numeric link requests can span 32 pages of 64 accounts in the
+canonical Room. The 64-ask limit per account and removal on withdrawal or deletion are unchanged.
+An in-memory revision token lets another Room skip an unchanged read.
+
 With receiver verification also enabled, an authorized outside pull can carry the publisher's current
 movement key, grant epoch and expiration between the two Rooms in memory. These values never enter
 the browser or directory. The canonical island sends the numeric account ID for deletion to a configured

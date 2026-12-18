@@ -9,6 +9,7 @@ import { sha256Hex } from "../src/crypto.js";
 import { getPlayer } from "../src/db.js";
 import * as studioPolicy from "../src/studio-policy.js";
 import { siteVoice } from "../src/site-voice.js";
+import { readLinkPages, writeLinkPages } from "../src/voice-link-pages.js";
 import { forgetRoomVoice } from "../src/room-voice.js";
 
 const { parseClientMessage, voicePeers, restoreLinks, storedLinks, linkView, LINK_FEATURE, LINK_BURST, LINK_WANTS, LINK_ACCOUNTS } = protocol;
@@ -72,7 +73,7 @@ const harness = async () => {
     .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "")
     .replace("export class Room", "class Room") + "\nglobalThis.Room = Room;";
   const context = {
-    ...protocol, ...studioPolicy, sha256Hex, getPlayer, siteVoice, forgetRoomVoice, sfuClient: () => null,
+    ...protocol, ...studioPolicy, sha256Hex, getPlayer, siteVoice, forgetRoomVoice, readLinkPages, writeLinkPages, sfuClient: () => null,
     CAST_ROWS: [{ handle: "a", github_login: "a" }, { handle: "b", github_login: "b" }, { handle: "c", github_login: "c" }],
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } },
     WebSocketPair, Response, WebSocketRequestResponsePair: class {}, URL, crypto, Date: Clock, Map, Set, setTimeout, clearTimeout, console, ArrayBuffer, DataView,
@@ -268,6 +269,41 @@ test("room: link-all answers everyone here who has asked, with nobody waiting ta
   assert.equal(seen(a).at(-1).refused, "full", "more waiting than fit says so");
   assert.deepEqual(did(a), ["linked", 1], "and links as many as fit");
   assert.equal(h.room.links.get(1).size, LINK_WANTS);
+});
+
+test("contract: a 1,000-player hall can evaluate one receiver and restore all private asks in bounded pages", async () => {
+  const { room } = await harness(), stored = new Map(), writes = [];
+  room.env = { ENVIRONMENT: "staging", SITE_VOICE: "1", MOVEMENT_HOST: "partitioned" };
+  room.ctx.storage = {
+    async put(fields) {
+      writes.push(Object.keys(fields).length);
+      for (const [key, value] of Object.entries(fields)) {
+        assert.ok(JSON.stringify(value).length < 128 * 1024);
+        stored.set(key, structuredClone(value));
+      }
+    },
+    async get(keys) { return new Map(keys.map(key => [key, stored.get(key)])); }
+  };
+  for (let id = 1; id <= 1000; id++) {
+    room.players.set(id, speaker(id, "arcade"));
+    room.links.set(id, new Set(Array.from({ length: 64 }, (_, i) => (id + i) % 1000 + 1)));
+  }
+  const heard = room.voicePlan(room.players.get(1000));
+  assert.equal(heard.size, 1);
+  assert.equal(heard.get(1000).length, 999);
+  assert.equal(heard.get(1000).includes(1000), false);
+  assert.ok(room.linkLimit() >= room.links.size);
+  await room.writeLinks();
+  assert.equal(writes.at(-1), 17);
+  room.links.get(1000).delete(2);
+  await room.writeLinks(1000);
+  assert.equal(writes.at(-1), 2, "only the updated page plus its manifest");
+  const back = await readLinkPages(room, stored.get("voiceLinks"));
+  assert.deepEqual(back, room.links);
+  for (let id = 1; id <= 960; id++) room.links.delete(id);
+  await room.writeLinks();
+  assert.deepEqual(await readLinkPages(room, stored.get("voiceLinks")), room.links);
+  assert.equal(stored.get("voiceLinks:15"), null);
 });
 
 test("room: a deleted account's asks, and every ask of it, go at once", async () => {

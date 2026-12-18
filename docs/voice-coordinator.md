@@ -28,6 +28,18 @@ Ooga Chat and blended crossings retain their existing local
 policies. The bridge does not interpolate positions or extend hearing range. Browser reconnection
 and provider timing through a whole socket change still need end-to-end acceptance.
 
+## Packed destinations
+
+With site voice and partitioned movement enabled on staging, the canonical island supports 2,048
+accounts with outstanding asks. Each account keeps the existing 64 explicit asks. Ordinary venue
+voice is independent of these asks. The graph uses up to 32 pages of 64 accounts, with a manifest
+and changed pages written together. A deletion repacks the pages and clears unused values.
+Leave the reader in place during rollback so existing requests survive a drain.
+
+Receiver operations can compute authorization for one listener without building all 1,000 lists.
+Indoor remote checks follow that listener's explicit links. Liveness polls compare a volatile
+island revision before fetching the graph. A cold island uses a fresh revision.
+
 ## Private outside pilot
 
 Run `node --test worker/test/voice-service.test.mjs worker/test/voice-coordinator.test.mjs` locally after `npm run build:worker-data`. The tests intercept every provider call, exercise the real Worker entrypoints and use in-memory SQLite. They need no deployment or credentials.

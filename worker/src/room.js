@@ -53,6 +53,7 @@ import CAST_ROWS from "./characters.gen.json";
 import { sweepRepositories } from "./character-repos.js";
 import { forgetRoomVoice, roomVoice } from "./room-voice.js";
 import { siteVoice } from "./site-voice.js";
+import { readLinkPages, writeLinkPages } from "./voice-link-pages.js";
 
 // The voice cleanup queue's bound (`shedCleanup`).
 const CLEANUP_JOBS_MAX = 64;
@@ -234,7 +235,9 @@ export class Room extends DurableObject {
       });
       if (this.aquarium && env.ROOM) {
         if (this.players.size) await this.refreshCommons();
-      } else await this.restoring("voiceLinks", links => { this.links = restoreLinks(links); });
+      } else await this.restoring("voiceLinks", async links => {
+        this.links = links?.pages ? await readLinkPages(this, links) : restoreLinks(links);
+      });
       if (this.copy) await this.restoring("copy", (saved) => copyRoom.restore(this, saved));
       else await this.restoring("away", (stored) => copyRoom.restoreAway(this, stored), () => { this.away = new Map(); });
       // The links are here, and the players (rebuilt from their sockets below, which ran at the first await above): outdoor
@@ -2088,7 +2091,7 @@ export class Room extends DurableObject {
     this.chat = chatLog();
     for (const line of lines) this.chat.push(line);
     if (revision !== this.linkRead) return;
-    this.links = restoreLinks(links);
+    this.links = restoreLinks(links, this.linkLimit());
     this.enforceStudio();
   }
 
@@ -2334,6 +2337,18 @@ export class Room extends DurableObject {
     return takeToken(p.linkBucket, LINK_HZ, p.seenAt, LINK_BURST);
   }
 
+  linkLimit() {
+    return this.env?.ENVIRONMENT === "staging" && this.env.SITE_VOICE === "1" &&
+      ["partitioned", "drain"].includes(this.env.MOVEMENT_HOST) ? 2048 : LINK_ACCOUNTS;
+  }
+
+  writeLinks(id) {
+    this.linkVersion = null;
+    if (this.linkPages || this.linkLimit() > LINK_ACCOUNTS && this.links.size > 64) return writeLinkPages(this, id);
+    return this.ctx.storage.put("voiceLinks", storedLinks(this.links));
+  }
+
+  linkRevision() { return this.linkVersion ||= crypto.randomUUID(); }
   linkSnapshot() { return storedLinks(this.links); }
 
   async refreshLinks() {
@@ -2341,12 +2356,18 @@ export class Room extends DurableObject {
     const revision = ++this.linkRead;
     const links = await this.env.ROOM.getByName("island").linkSnapshot();
     if (revision !== this.linkRead) return;
-    this.links = restoreLinks(links);
+    this.links = restoreLinks(links, this.linkLimit());
     this.enforceStudio();
     for (const player of this.players.values()) this.sendLinks(player);
   }
 
   saveLinks(p) {
+    this.linkVersion = null;
+    if (this.linkPages || this.linkLimit() > LINK_ACCOUNTS) {
+      this.background(this.writeLinks(p?.id));
+      if (!p?.peers) this.siteBridge()?.invalidate();
+      return;
+    }
     if (this.ctx && this.ctx.storage) this.background(this.ctx.storage.put("voiceLinks", storedLinks(this.links)));
     if (!p?.peers && this.env?.ROOM) this.background(this.env.ROOM.getByName("emberden-aquarium").refreshLinks());
   }
@@ -2359,7 +2380,7 @@ export class Room extends DurableObject {
     const wants = this.links.get(p.id);
     if (!!wants?.has(msg.to) === msg.on) return;
     if (msg.on && !(p.peers ? p.peers.includes(msg.to) : this.players.has(msg.to))) return;
-    if (msg.on && (wants ? wants.size >= LINK_WANTS : this.links.size >= LINK_ACCOUNTS)) return this.sendLinks(p, "full");
+    if (msg.on && (wants ? wants.size >= LINK_WANTS : this.links.size >= this.linkLimit())) return this.sendLinks(p, "full");
     const was = voiceLinked(this.links, p.id, msg.to);
     if (!msg.on) {
       wants.delete(msg.to);
@@ -2383,7 +2404,7 @@ export class Room extends DurableObject {
     const waiting = [];
     for (const id of p.peers || this.players.keys()) if (id !== p.id && this.links.get(id)?.has(p.id) && !wants?.has(id)) waiting.push(id);
     if (waiting.length) {
-      if (!wants && this.links.size >= LINK_ACCOUNTS) return this.sendLinks(p, "full");
+      if (!wants && this.links.size >= this.linkLimit()) return this.sendLinks(p, "full");
       if (!wants) this.links.set(p.id, wants = new Set());
       const fits = waiting.slice(0, LINK_WANTS - wants.size);
       for (const id of fits) wants.add(id);
@@ -2420,7 +2441,7 @@ export class Room extends DurableObject {
     }
     if (!changed) return forgetting;
     if (!this.aquarium && (!this.siteBridge() || authority)) {
-      await this.ctx.storage.put("voiceLinks", storedLinks(this.links));
+      await this.writeLinks();
       if (this.siteBridge()) this.voiceBridge.invalidate();
       else if (this.env?.ROOM) this.background(this.env.ROOM.getByName("emberden-aquarium").refreshLinks());
     }
@@ -2517,13 +2538,17 @@ export class Room extends DurableObject {
   // pulled again), only when that changed since the list the player last got (`sent`, kept through a
   // hibernation; null sends regardless). Called wherever it can change: a join or leave, a body or zone, a
   // voice session opened, announced or left.
-  updateVoice() {
+  updateVoice(authorized) {
     if (!this.sfu) return;
-    const desired = this.voicePlan();
+    const desired = authorized || this.voicePlan();
     // Who hears a speaker the speaker does not hear (they publish nothing, or sit at a poker table it stands by) is on no
     // list of the speaker's own, so count them for it.
-    const quiet = new Map();
-    for (const q of this.players.values()) if (q.voice.sub) for (const id of desired.get(q.id) || []) if (!q.voice.track || !(desired.get(id) || []).includes(q.id)) quiet.set(id, (quiet.get(id) || 0) + 1);
+    const quiet = new Map(), audiences = new Map();
+    for (const [id, peers] of desired) if (peers.length > 32) audiences.set(id, new Set(peers));
+    for (const q of this.players.values()) if (q.voice.sub) for (const id of desired.get(q.id) || []) {
+      if (!q.voice.track || !(audiences.get(id)?.has(q.id) ?? desired.get(id)?.includes(q.id)))
+        quiet.set(id, (quiet.get(id) || 0) + 1);
+    }
     for (const p of this.players.values()) {
       if (this.env?.VOICE_ROOM_PILOT === "1") this.voiceMovement(p, this.motion?.assignment(p));
       this.siteBridge()?.observe(p);
@@ -2557,9 +2582,9 @@ export class Room extends DurableObject {
   }
 
   // Ooga Chat speakers join the plan for island players with an open outdoor grant (room-audience.js).
-  voicePlan() {
-    const plan = audienceRoom.addSources(this, voicePeers([...this.players.values()], this.studio, this.links));
-    return this.siteBridge()?.plan(plan) || plan;
+  voicePlan(listener) {
+    const plan = audienceRoom.addSources(this, voicePeers([...this.players.values()], this.studio, this.links, listener), listener);
+    return this.siteBridge()?.plan(plan, listener) || plan;
   }
 
   // Presence is not a microphone: an account may stand on the island while speaking from Ooga Chat. Only a live
@@ -2830,7 +2855,7 @@ export class Room extends DurableObject {
         const bridge = this.siteBridge();
         const remote = bridge && await bridge.resolve(p, new Set([...ids].filter(id => allowed.has(id) && this.voiceSource(id)?.remote)));
         if (bridge && (!current() || !p.voice.sub)) return json({ error: "voice membership changed" }, 409);
-        const audible = bridge ? new Set(this.voicePlan().get(p.id) || []) : allowed;
+        const audible = bridge ? new Set(this.voicePlan(p).get(p.id) || []) : allowed;
         for (const id of ids) {
           const src = remote?.get(id) || this.voiceSource(id);
           // An Ooga Chat speaker the plan allows is pulled by the Audience's reference, never by anything the page sent.
@@ -3191,7 +3216,7 @@ export class Room extends DurableObject {
         p.ws.serializeAttachment(this.attachment(p));
       }
     }
-    this.updateVoice();
+    this.updateVoice(desired);
   }
 
   background(task) { if (this.ctx && this.ctx.waitUntil) this.ctx.waitUntil(task); else task.catch(() => {}); }

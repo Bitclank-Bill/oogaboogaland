@@ -96,7 +96,8 @@ export function siteVoice(room) {
       const versions = await bounded(remote(source).siteVersions());
       for (const row of versions) if (ids.has(row.id)) live.set(row.id, row);
     });
-    await Promise.allSettled([...jobs, refresh()]);
+    await Promise.allSettled([...jobs, refresh(true)]);
+    let changed = false;
     for (const p of room.players.values()) {
       const v = p.voice, closed = [];
       for (const [mid, id] of Object.entries(v.mids || {})) {
@@ -109,12 +110,13 @@ export function siteVoice(room) {
         delete v.mids[mid];
       }
       if (!closed.length) continue;
+      changed = true;
       p.sent = null;
       room.receiverChanged?.(p);
       room.saveAttachment(p);
       room.background(room.queueClose(v.sub, closed));
     }
-    room.updateVoice();
+    if (changed) room.updateVoice();
     arm();
   }
 
@@ -128,23 +130,35 @@ export function siteVoice(room) {
     const tag = v && [v.audio, v.listener, v.gen, v.outside].join("/");
     if (tag !== p.siteVoiceTag) { p.siteVoiceTag = tag; room.roster.changed(); }
   }
-  function plan(desired) {
+  // Indoor listeners can hear remote accounts only by mutual link. Never
+  // walk the complete site roster for every attendee of a packed venue.
+  function candidates(p) {
+    return outside(p) ? routes().keys() : ready && room.links.get(p.id);
+  }
+  function plan(desired, listener) {
     const sources = routes();
-    for (const p of room.players.values()) {
+    for (const p of listener ? [listener] : room.players.values()) {
       if (!p.voice.sub || !local(p)) continue;
+      const ids = candidates(p);
+      if (!ids) continue;
       const peers = desired.get(p.id), seen = new Set(peers);
-      for (const q of sources.values()) {
-        if (!q.gen || q.source === name || room.players.has(q.id) || seen.has(q.id)) continue;
+      for (const id of ids) {
+        const q = sources.get(id);
+        if (!q?.gen || q.source === name || room.players.has(id) || seen.has(id)) continue;
         if (hears(p, q, ready ? room.links : null)) peers.push(q.id);
       }
-      peers.sort((a, b) => a - b);
+      if (peers.length !== seen.size) peers.sort((a, b) => a - b);
     }
     return desired;
   }
   function listeners(p) {
     if (!local(p)) return 0;
     let count = 0;
-    for (const q of routes().values()) if (q.source !== name && q.listener && hears(p, q, ready ? room.links : null)) count++;
+    const ids = candidates(p);
+    if (ids) for (const id of ids) {
+      const q = routes().get(id);
+      if (q?.listener && q.source !== name && hears(p, q, ready ? room.links : null)) count++;
+    }
     return count;
   }
 
@@ -204,11 +218,26 @@ export function siteVoice(room) {
     return rows;
   }
 
-  async function refresh() {
+  let known, read = 0;
+  async function refresh(poll = false) {
     if (name === "island" || !room.players.size) return;
-    try { await bounded(room.refreshLinks()); ready = true; }
-    catch { ready = false; room.links.clear(); }
-    room.enforceStudio();
+    const seq = ++read;
+    try {
+      const version = await bounded(island().linkRevision());
+      if (seq !== read || poll && ready && known === version) return;
+      await bounded(room.refreshLinks());
+      if (seq !== read) return;
+      known = version;
+      const first = !ready;
+      ready = true;
+      if (first) room.enforceStudio();
+    } catch {
+      if (seq !== read) return;
+      room.linkRead++;
+      ready = false;
+      room.links.clear();
+      room.enforceStudio();
+    }
   }
   function invalidate() {
     if (room.env.ROSTER) {
