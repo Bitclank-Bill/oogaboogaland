@@ -1,5 +1,5 @@
-// The Ooga Deep: the sea under the Timechain Sphere, where the Bitcoin Observatory looks down. Still being built
-// (`wip`): open it with ?wip=deep.
+// The Ooga Deep: the sea under the Timechain Sphere, where the Bitcoin Observatory looks down.
+// Enter from the diving platform halfway across the Sphere bridge.
 //
 // The visitor swims their Ooga freely in three dimensions: W and S along the view (so a look down dives), A and D
 // across it, Space up and X down, Shift faster; a drag or Q, E, R and F turn the view, the wheel draws it in and out.
