@@ -15,7 +15,7 @@ export function rosterSources(env) {
   if (env.DESTINATION_ADMISSION !== "1") return names;
   return names.concat(destinations.filter(([flag]) => env[flag] === "1").map(([, name]) => name));
 }
-const TRANSFER_MS = 3000, MAX_PENDING = 32, RESYNC_MS = 2000;
+const TRANSFER_MS = 3000, RESYNC_MS = 2000;
 const rowOf = p => ({ id: p.id, display: p.display || p.login, zone: zoneOf(p), since: p.joinedAt, held: !!p.held });
 
 // A lost reply must not block subsequent batches. This bounds the wait only.
@@ -51,6 +51,7 @@ export function roomRoster(room, clock = Date.now) {
   let checks = 0, repairs = 0, outages = 0;
   let batch = 0, revision = 0, scheduled = false, again = false, failures = 0, current = null, chatOnline = 0;
   const pending = new Map();
+  let expiry;
   const send = frame => {
     const text = JSON.stringify({ t: "site-roster", ...frame });
     for (const p of room.players.values()) if (!p.held) room.send(p.ws, text);
@@ -84,10 +85,20 @@ export function roomRoster(room, clock = Date.now) {
       room.ctx.waitUntil(notify());
     }, failures ? 500 * (1 << Math.min(3, failures)) : 100);
   };
-  const cancel = id => {
-    const old = pending.get(id);
-    if (old) { clearTimeout(old.timer); pending.delete(id); }
-  };
+  // One deadline for the Room, even if a whole venue leaves together. Renewing
+  // a hold moves it to the back, so an early wake only reads the next deadline.
+  function expire() {
+    expiry = null;
+    const now = clock(), before = pending.size;
+    for (const [id, row] of pending) {
+      if (row.until > now) { expiry = setTimeout(expire, row.until - now); break; }
+      pending.delete(id);
+    }
+    if (pending.size !== before) changed();
+  }
+  function cancel(id) {
+    if (pending.delete(id) && !pending.size) { clearTimeout(expiry); expiry = null; }
+  }
   return {
     changed,
     voices: () => routes,
@@ -95,10 +106,10 @@ export function roomRoster(room, clock = Date.now) {
       cancel(p.id);
       if (transfer) {
         // The old heading covers only the socket switch. This holds no admission slot, body or audio.
-        if (pending.size >= MAX_PENDING) cancel(pending.keys().next().value);
+        if (pending.size >= (room.capacity || 32)) cancel(pending.keys().next().value);
         const id = p.id, until = clock() + TRANSFER_MS;
-        const timer = setTimeout(() => { pending.delete(id); changed(); }, TRANSFER_MS);
-        pending.set(id, { row: { ...rowOf(p), until }, timer });
+        pending.set(id, { ...rowOf(p), until });
+        if (!expiry) expiry = setTimeout(expire, TRANSFER_MS);
       }
       if (!room.players.size) clear();
       changed();
@@ -124,7 +135,7 @@ export function roomRoster(room, clock = Date.now) {
         if (room.env.SITE_PM === "1") row.mailbox = room.siteMailbox?.(p);
         rows.push(row);
       }
-      for (const { row } of pending.values()) if (row.until > now && !room.players.has(row.id)) rows.push(row);
+      for (const row of pending.values()) if (row.until > now && !room.players.has(row.id)) rows.push(row);
       return { rows, epoch, active: room.players.size > 0, revision: current ? revision : 0 };
     },
     welcome(p) {
@@ -152,13 +163,14 @@ export function roomRoster(room, clock = Date.now) {
       if (frame.batch) batch = frame.batch;
       const hadRoutes = routes.size;
       if (frame.full) { current = new Map(); routes.clear(); }
+      const transferring = pending.size ? new Set(frame.pending) : null;
       for (const row of frame.changes) {
         routes.delete(row.id);
         if (row.left) current.delete(row.id);
         else {
           current.set(row.id, row);
           // A live owner has taken over. Never resurrect its predecessor on the next read.
-          if (pending.has(row.id) && !frame.pending.includes(row.id)) cancel(row.id);
+          if (transferring && !transferring.has(row.id)) cancel(row.id);
         }
       }
       revision = frame.revision;

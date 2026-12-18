@@ -218,10 +218,11 @@ sources kept their previous snapshots. Each relay serializes once for its player
 | 1,000 | 32 | 71,882 | 145 | 1 | 32 |
 
 These are membership messages only. Name length and simultaneous changes affect the sizes. The browser keeps the
-directory while the panel is hidden, with row layout deferred until it opens. A 2,560-entry ceiling covers 38 Rooms
-with up to 32 seats and 32 short display-only travel holds each, and also bounds departure generations.
-Actual Room capacity, dynamic assignment, phone layout and rendering cost, recovery after infrastructure faults and
-cross-room audio still need separate work. The registered Rooms retain their existing admission limits.
+directory while the panel is hidden, with row layout deferred until it opens. A 2,560-entry ceiling bounds
+unique account IDs and departure generations. A traveller retains the same admission while away from a
+numbered island, so the five destinations share that pool. The admitted destination capacity from #1488
+also bounds its three-second display holds (32 by default, up to 1,000 in the staging pilot). A Room uses
+one expiry timer across those holds. Actual phone rendering and server capacity still require acceptance.
 
 The optional `SITE_PM=1` staging pilot uses the enabled site roster for the existing private conversation protocol.
 It keeps the existing Ooga Chat controls. Both Rooms resolve the current socket independently before a sealed frame

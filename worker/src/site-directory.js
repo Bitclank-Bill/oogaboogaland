@@ -3,7 +3,8 @@
 // registered sources again. The host supplies a fresh range of revisions at wake. No player data goes to storage.
 import { rosterReply, SOURCES } from "./room-roster.js";
 
-// Up to 38 Rooms, each with 32 seats and 32 short display-only travel holds.
+// A venue uses the same account's numbered island admission. Count unique
+// accounts once, with headroom for short departure holds and mixed drains.
 const MAX_ROWS = 2560, MAX_SAMPLE_MS = 60000;
 export class Directory {
   constructor(rooms, base, sources = SOURCES, timeout = 3000) {

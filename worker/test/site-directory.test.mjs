@@ -176,6 +176,33 @@ test("operator counts separate held and travelling accounts without publishing t
   assert.doesNotMatch(JSON.stringify(down.sent), /held|private|until/);
 });
 
+test("contract: a full destination can transfer 1,000 accounts in one batch without reintroducing old seats", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10000 });
+  const { up, down, flush, summary } = fixture();
+  down.capacity = 1000;
+  // Keep the real relay and aggregate the identical socket sends in this fixture.
+  let frame, sends = 0;
+  down.send = (_, text) => { sends++; frame = text; };
+  for (let id = 1; id <= 1000; id++) down.players.set(id, player(id, "emberden-aquarium"));
+  await flush();
+  assert.equal(sends, 1000);
+  assert.equal(JSON.parse(frame).changes.length, 1000);
+  for (const [id, p] of down.players) {
+    down.players.delete(id);
+    down.roster.depart(p, true);
+  }
+  await flush(down);
+  assert.equal(summary().owners[1].pending, 1000);
+  for (let id = 1; id <= 32; id++) up.players.set(id, player(id, "outside", 2));
+  await flush(up);
+  assert.equal(summary().accounts, 1000);
+  assert.equal(summary().owners[1].pending, 968);
+  t.mock.timers.tick(3000);
+  await flush(down);
+  assert.equal(summary().accounts, 32);
+  assert.equal(down.roster.view().rows.length, 0);
+});
+
 test("contract: 1,000 accounts across 32 owners require only one changed source read and one delta per occupied relay", async () => {
   const sources = Array.from({ length: 32 }, (_, i) => "partition-" + i);
   let read = 0, sent = 0, last, revision = 0;
