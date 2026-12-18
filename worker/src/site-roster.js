@@ -22,6 +22,15 @@ export class SiteRoster extends DurableObject {
     this.schedule();
   }
 
+  // Called by the private Inspector only. A cold read never polls Rooms or opens a watch.
+  inspectorSummary() {
+    if (this.env.SITE_ROSTER_ENABLED !== "1") return { status: "disabled" };
+    const summary = this.directory.summary();
+    if (this.failures) summary.status = "degraded";
+    else if (this.busy) summary.status = "updating";
+    return summary;
+  }
+
   schedule() {
     if (this.busy) return;
     this.busy = true;

@@ -5,12 +5,12 @@ import { zoneOf } from "./poker-suites.js";
 export const ROSTER_FEATURE = "site-roster-v1", ROSTER_NAME = "site";
 export const SOURCES = ["island", "emberden-aquarium"];
 const TRANSFER_MS = 3000, MAX_PENDING = 32, RESYNC_MS = 2000;
-const rowOf = p => ({ id: p.id, display: p.display || p.login, zone: zoneOf(p), since: p.joinedAt });
+const rowOf = p => ({ id: p.id, display: p.display || p.login, zone: zoneOf(p), since: p.joinedAt, held: !!p.held });
 
 export function roomRoster(room) {
   const name = room.ctx?.id?.name;
   if (room.copy || room.env?.SITE_ROSTER_ENABLED !== "1" || !room.env.ROSTER || !SOURCES.includes(name)) return null;
-  let revision = 0, scheduled = false, failures = 0, current = null, chatOnline = 0;
+  let revision = 0, scheduled = false, again = false, failures = 0, current = null, chatOnline = 0;
   const pending = new Map();
   const send = frame => {
     const text = JSON.stringify({ t: "site-roster", ...frame });
@@ -27,14 +27,19 @@ export function roomRoster(room) {
       failures = 0;
     } catch {
       unavailable();
-      if (++failures <= 3) changed();
+      if (++failures <= 3) again = true;
+    } finally {
+      scheduled = false;
+      if (again) changed();
     }
   };
   const changed = () => {
-    if (scheduled) return;
+    if (scheduled) { again = true; return; }
     scheduled = true;
     setTimeout(() => {
-      scheduled = false;
+      // Changes before dispatch share one signal. During the RPC they need one more pass, never
+      // an overlapping call whose late failure could erase a newer successful synchronization.
+      again = false;
       room.ctx.waitUntil(notify());
     }, failures ? 500 * (1 << Math.min(3, failures)) : 100);
   };

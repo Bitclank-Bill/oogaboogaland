@@ -177,6 +177,13 @@ It returns only that count. The Commons and the standalone Ooga Chat app keep th
 * The browser ignores replays and older generations, retaining at most 1,024 departure generations until the next snapshot. On a gap it shows a labelled local list and asks for `{t:"site-roster-resync"}` on its own socket. The Room rate limits this to once per two seconds per player. A welcome or resync is silent. A directory wake reserves a higher revision range and reconstructs from the Rooms. A full frame with `reconcile:true` lets an already synchronized viewer announce just the accounts gained or lost.
 * An unavailable source triggers local-only mode, bounded retries and recovery on the normal sweep. A failed relay leaves the other deliveries intact. The directory rechecks samples older than a minute on a subsequent flush. Empty rosters generate no continuous polling.
 
+Only one dirty signal can be in flight from each Room. Changes during that call request one more batch. A rejected
+snapshot counts as a failed relay. If the destination reports a newer arrival first, the directory discards the
+previous owner's cached row so a subsequent departure cannot restore it. The private Inspector can request
+`SiteRoster.inspectorSummary()` for the last completed batch. The reply gives its revision, per-owner sample
+times, counts of connected, held and transferring accounts, the separate chat count and synchronization status.
+A cold read returns a warming status without polling either Room. Player frames contain none of this operator detail.
+
 #### Local size check
 
 Using synthetic IDs 1 through N, names like Ooga 2, the outside zone and nine-digit revisions, the real serializer and

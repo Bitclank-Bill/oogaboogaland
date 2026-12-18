@@ -26,7 +26,8 @@ The hosted slot floor uses the existing poker chip account. While a pull settles
 
 When the staging site roster is enabled, signed-in players in either Room can see the other Room's account IDs,
 display names and group headings, including admitted suite numbers under the same rule as the World Map.
-The directory compares join times internally to resolve transfers. It keeps player records in memory, including a
+The directory compares join times internally to resolve transfers. A reconnect hold flag stays internal for
+aggregate counts per owner in the private Inspector. It keeps player records in memory, including a
 display-only grace period of up to three seconds during travel. A disconnected client discards its directory.
 The only value written to directory storage is a revision counter. Hosted chat participation contributes an aggregate
 count. The directory receives no chat text, invitations, grant lists, coordinates, audio descriptors or session keys.

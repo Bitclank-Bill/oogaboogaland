@@ -27,7 +27,7 @@ function fixture() {
     for (const room of changed) directory.invalidate(room.ctx.id.name);
     assert.deepEqual(await directory.flush(), []);
   };
-  return { up, down, flush, wake() { directory = new Directory(rooms, 100000001); } };
+  return { up, down, flush, summary: at => directory.summary(at), wake() { directory = new Directory(rooms, 100000001); } };
 }
 const player = (id, zone, joinedAt = 1) => ({ id, display: "Ooga " + id, zone, joinedAt, ws: {}, x: 123, body: "private", voice: { token: "secret" } });
 
@@ -102,6 +102,42 @@ test("contract: a failed crossing expires, a failed relay recovers by snapshot, 
   assert.equal(up.sent.at(-1).changes, leave);
 });
 
+test("a destination departure cannot resurrect the earlier cached owner after a missed source notification", async () => {
+  const { up, down, flush, summary } = fixture();
+  assert.equal(summary().status, "warming");
+  up.players.set(1, player(1, "outside"));
+  up.players.set(2, player(2, "emberden"));
+  await flush();
+  up.players.delete(2);
+  down.players.set(2, player(2, "emberden-aquarium", 2));
+  await flush(down);
+  const live = summary();
+  assert.equal(live.accounts, 2);
+  assert.equal(live.revision, up.sent.at(-1).revision);
+  assert.deepEqual(live.owners.map(o => o.connected), [1, 1]);
+  assert.equal(summary(live.at + 61000).status, "stale");
+  assert.doesNotMatch(JSON.stringify(live), /display|zone|login|secret|Ooga/);
+  down.players.clear();
+  await flush(down);
+  assert.equal(summary().accounts, 1);
+  assert.equal(up.sent.at(-1).changes[0].left, true);
+});
+
+test("operator counts separate held and travelling accounts without publishing those flags to players", async () => {
+  const { up, down, flush, summary } = fixture();
+  const traveller = player(1, "emberden");
+  up.players.set(1, traveller);
+  up.players.set(2, { ...player(2, "outside"), held: { detail: "private" } });
+  down.players.set(3, player(3, "emberden-aquarium"));
+  await flush();
+  up.players.delete(1);
+  up.roster.depart(traveller, true);
+  await flush(up);
+  assert.equal(summary().accounts, 3);
+  assert.deepEqual(summary().owners.map(o => [o.connected, o.held, o.pending]), [[0, 1, 1], [1, 0, 0]]);
+  assert.doesNotMatch(JSON.stringify(down.sent), /held|private|until/);
+});
+
 test("contract: 1,000 accounts across 32 owners require only one changed source read and one delta per occupied relay", async () => {
   const sources = Array.from({ length: 32 }, (_, i) => "partition-" + i);
   let read = 0, sent = 0, last, revision = 0;
@@ -151,6 +187,7 @@ test("contract: the directory coalesces invalidations, retries missing sources a
   };
   const service = new context.SiteRoster(ctx, env);
   await boot;
+  assert.equal(service.inspectorSummary().status, "warming");
   service.changed("chat:private");
   assert.equal(timers.length, 0);
   service.changed("island");
@@ -159,10 +196,22 @@ test("contract: the directory coalesces invalidations, retries missing sources a
   down.rosterView = () => { throw new Error("reset"); };
   await run(500);
   assert.equal(up.sent.at(-1).unavailable, true);
+  assert.equal(service.inspectorSummary().status, "degraded");
   down.rosterView = read;
   await run(1000);
+  assert.equal(service.inspectorSummary().status, "ready");
   const first = up.sent.at(-1);
   assert.ok(first.full && first.changes.length === 1);
+  const accept = up.rosterUpdate;
+  up.rosterUpdate = () => false;
+  up.players.get(1).display = "Changed";
+  service.changed("island");
+  await run(500);
+  assert.equal(service.inspectorSummary().status, "degraded");
+  up.rosterUpdate = accept;
+  await run(1000);
+  assert.equal(service.inspectorSummary().status, "ready");
+  assert.equal(up.sent.at(-1).changes[0].display, "Changed");
   assert.deepEqual([...stored.keys()], ["through"]);
   const next = new context.SiteRoster(ctx, env);
   await boot;

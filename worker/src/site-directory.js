@@ -12,6 +12,7 @@ export class Directory {
     this.views = new Map();
     this.rows = new Map();
     this.chatOnline = 0;
+    this.lastBatch = null;
     this.dirty = new Set(sources);
   }
 
@@ -19,6 +20,15 @@ export class Directory {
     if (!this.sources.includes(name)) return false;
     this.dirty.add(name);
     return true;
+  }
+
+  // Private operator counts only. Keep the last *completed* batch while a read or relay is in flight.
+  // The public roster never gets owner names, held flags or transfer markers.
+  summary(now = Date.now()) {
+    const batch = this.lastBatch;
+    if (!batch) return { status: "warming" };
+    const old = batch.owners.some(o => (o.connected || o.held || o.pending) && now - o.sampled >= MAX_SAMPLE_MS);
+    return { ...batch, status: old ? "stale" : "ready" };
   }
 
   async flush() {
@@ -49,11 +59,23 @@ export class Directory {
     // A chat identity may appear in several hosted chats. Only the island sees that list, and returns a count.
     const chatOnline = targets.length && this.views.get("island")?.chats ?
       await this.rooms.getByName("island").rosterChatCount([...owners.keys()]) : 0;
-    const changes = [], next = new Map(), pending = [];
+    const changes = [], next = new Map(), pending = [], totals = new Map();
+    for (const [name, view] of this.views) {
+      totals.set(name, { name, sampled: view.at, connected: 0, held: 0, pending: 0 });
+      // Destination arrived first. A subsequent disconnect there must not resurrect the old
+      // Room's cached copy while we wait for that Room's delayed departure signal.
+      if (view.rows.some(p => owners.get(p.id)?.source !== name)) {
+        view.rows = view.rows.filter(p => owners.get(p.id)?.source === name);
+      }
+    }
     for (const [id, p] of owners) {
       const old = this.rows.get(id);
       const same = old && old.source === p.source && old.since === p.since;
       if (p.until) pending.push(id);
+      const total = totals.get(p.source);
+      if (p.until) total.pending++;
+      else if (p.held) total.held++;
+      else total.connected++;
       const generation = same ? old.row.generation : this.revision + 1;
       const row = { id, display: p.display, zone: p.zone, generation };
       if (!same || old.row.display !== row.display || old.row.zone !== row.zone) changes.push(row);
@@ -73,9 +95,12 @@ export class Directory {
       if (view.revision === revision) return;
       const room = this.rooms.getByName(name);
       const incremental = changed && changes.length <= MAX_ROWS && view.revision === revision - 1;
-      if (!incremental || !await room.rosterUpdate(delta)) await room.rosterUpdate(full());
+      if (!incremental || !await room.rosterUpdate(delta)) {
+        if (!await room.rosterUpdate(full())) throw new Error("Roster relay declined snapshot");
+      }
       view.revision = revision;
     }));
+    this.lastBatch = { revision, at: Date.now(), accounts: next.size, chatOnline, owners: [...totals.values()] };
     return targets.filter((name, i) => delivery[i].status === "rejected");
   }
 }
