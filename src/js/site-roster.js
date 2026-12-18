@@ -9,26 +9,53 @@
   const readable = p => typeof p.display === "string" && p.display.trim() && p.display.length <= 50 &&
     !/[\u0000-\u001f\u007f]/.test(p.display) && typeof p.zone === "string" && /^[a-z0-9-]{1,24}(\.[a-z0-9-]{1,16})?$/.test(p.zone);
 
-  const create = (self, resync, presence) => {
+  const create = (self, resync, presence, timers) => {
     let revision = 0, latest = 0, waiting = false, rows = null, chatOnline = 0;
+    let retry = 0, attempts = 0, closed = false;
+    const stop = () => {
+      if (retry) timers.clearTimeout(retry);
+      retry = attempts = 0;
+    };
+    // One lost snapshot must not leave a quiet page local-only forever.
+    // Retries stay outside the Room's two-second per-player limit. A later
+    // revision check can start another round after the budget runs out.
+    const arm = () => {
+      if (!timers || retry || attempts >= 3 || closed) return;
+      retry = timers.setTimeout(() => {
+        retry = 0;
+        if (!waiting || closed) return;
+        attempts++;
+        resync();
+        arm();
+      }, 2500 * (1 << attempts));
+    };
     // The revision orders frames. Generations protect a replacement tab from a late departure in a newer frame.
     const departed = new Map();
     const gap = () => {
       if (waiting) return false;
       waiting = true;
       rows = null;
+      chatOnline = 0;
       resync();
+      arm();
       return true;
     };
     const apply = frame => {
+      if (closed) return false;
       if (frame?.pending || frame?.unavailable) {
         rows = null;
-        waiting = false;
+        chatOnline = 0;
+        waiting = true;
+        arm();
         return true;
       }
       if (!frame || !positive(frame.revision)) return gap();
       if (frame.revision < latest || frame.revision === revision && rows) return false;
       latest = frame.revision;
+      if (frame.verify === true) {
+        if (waiting && !retry) { attempts = 0; waiting = false; }
+        return gap();
+      }
       const full = frame.full === true;
       if (!full && (!rows || frame.revision !== revision + 1)) return gap();
       if (!Array.isArray(frame.changes) || frame.changes.length > LIMIT) return gap();
@@ -63,10 +90,12 @@
       chatOnline = Number.isSafeInteger(frame.chatOnline) && frame.chatOnline >= 0 ? frame.chatOnline : 0;
       revision = frame.revision;
       waiting = false;
+      stop();
       for (const [row, joined] of events) presence(row, joined);
       return true;
     };
-    return { apply, get rows() { return rows; }, get chatOnline() { return chatOnline; } };
+    const dispose = () => { closed = true; stop(); rows = null; departed.clear(); chatOnline = 0; };
+    return { apply, dispose, get rows() { return rows; }, get chatOnline() { return chatOnline; } };
   };
   BL.siteRoster = { create };
 })();

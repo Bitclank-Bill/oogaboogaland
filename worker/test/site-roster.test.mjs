@@ -45,3 +45,29 @@ test("contract: replay, gaps and malformed batches cannot publish partial member
   assert.equal(roster.rows, null);
   assert.deepEqual(events, ["resync", "resync"]);
 });
+
+test("rule: pending welcomes retry on a budget and a disconnected page cannot resync through the next socket", () => {
+  const timers = new Map(), attempts = [];
+  const roster = globalThis.BL.siteRoster.create(1, () => attempts.push(true), () => assert.fail("unexpected bell"), {
+    setTimeout(fn, delay) { timers.set(fn, delay); return fn; }, clearTimeout(fn) { timers.delete(fn); }
+  });
+  roster.apply({ pending: true });
+  for (const delay of [2500, 5000, 10000]) {
+    roster.apply({ unavailable: true });
+    assert.equal(timers.size, 1);
+    const [[fn, ms]] = timers;
+    assert.equal(ms, delay);
+    timers.delete(fn);
+    fn();
+  }
+  assert.equal(timers.size, 0);
+  assert.equal(attempts.length, 3);
+  roster.apply({ verify: true, revision: 8 });
+  assert.equal(attempts.length, 4);
+  const [old] = timers.keys();
+  roster.dispose();
+  assert.equal(timers.size, 0);
+  old();
+  assert.equal(attempts.length, 4);
+  assert.equal(roster.apply({ full: true, revision: 9, changes: [bea] }), false);
+});

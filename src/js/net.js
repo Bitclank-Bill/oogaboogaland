@@ -551,7 +551,7 @@
     if (room !== "live" && state.duel) { state.duel = false; for (const fn of duelSubscribers) fn({ op: "lost" }); }
     if(room!=="live"){galleryState=null;rollerState=null;for(const fn of rollerListeners)fn(null);suites.length=0;for(const fn of suiteSubscribers)fn(null);}
     if (room !== "live") { state.studio = null; state.connectionToken = ""; studioEmit({t:"studio-state",state:null}); }
-    if (room !== "live") state.siteRoster = null;
+    if (room !== "live" && state.siteRoster) { state.siteRoster.dispose(); state.siteRoster = null; }
     state.online = room === "live" ? (state.siteRoster?.rows || remotes).size + 1 : 0;
     emit();
   };
@@ -935,9 +935,10 @@
       for (const p of msg.players) upsert(p);
       // A socket for a copy that does not say it is one is no place to stay: back to the island.
       if (target && !state.copy) { leaveCopy("not-copy"); return; }
+      state.siteRoster?.dispose();
       state.siteRoster = null;
       if (state.me && !target && !state.copy && Array.isArray(msg.features) && msg.features.includes("site-roster-v1")) {
-        state.siteRoster = BL.siteRoster.create(state.selfId, () => send('{"t":"site-roster-resync"}'), sitePresence);
+        state.siteRoster = BL.siteRoster.create(state.selfId, () => send('{"t":"site-roster-resync"}'), sitePresence, window);
         state.siteRoster.apply(msg.siteRoster);
       }
       setRoom("live");

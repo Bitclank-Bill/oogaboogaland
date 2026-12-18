@@ -217,6 +217,43 @@ test("contract: a lost acknowledgement and late failure cannot undo an unchanged
   assert.equal(up.roster.view().revision, directory.revision);
 });
 
+test("contract: a lost last delta and a lost repair recover without another arrival or a second socket", async () => {
+  const { up, down, flush } = fixture();
+  let now = 100000, attempts = 0;
+  up.roster = roomRoster(up, () => now);
+  const p = player(1, "outside");
+  up.players.set(p.id, p);
+  const timers = new Map(), requests = {
+    setTimeout(fn, delay) { timers.set(fn, delay); return fn; }, clearTimeout(fn) { timers.delete(fn); }
+  };
+  const page = globalThis.BL.siteRoster.create(1, () => { attempts++; up.roster.resync(p); }, () => assert.fail("repair rang the bell"), requests);
+  await flush();
+  page.apply(up.sent.at(-1));
+  down.players.set(2, player(2, "emberden-aquarium"));
+  await flush(down);
+  const lost = up.sent.at(-1);
+  assert.equal(page.rows.size, 0);
+  now += 60000;
+  await flush(up);
+  const check = up.sent.at(-1);
+  assert.deepEqual(check, { t: "site-roster", verify: true, revision: lost.revision });
+  page.apply(check);
+  assert.equal(attempts, 1);
+  assert.ok(up.sent.at(-1).full);
+  // Discard that first repair too. Let the client's retry through.
+  const [[fn, delay]] = timers;
+  timers.delete(fn);
+  now += delay;
+  fn();
+  assert.equal(attempts, 2);
+  page.apply(up.sent.at(-1));
+  assert.equal(page.rows.get(2).zone, "emberden-aquarium");
+  assert.equal(timers.size, 0);
+  assert.equal(page.apply(check), false);
+  assert.equal(attempts, 2);
+  assert.deepEqual(up.roster.summary(), { revision: lost.revision, ready: true, checks: 1, repairs: 2, outages: 0 });
+});
+
 test("contract: the directory coalesces invalidations, retries missing sources and advances after a wake", async () => {
   const { up, down } = fixture();
   up.players.set(1, player(1, "outside"));

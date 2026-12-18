@@ -18,10 +18,12 @@ export async function rosterReply(call, timeout = 3000) {
   finally { clearTimeout(timer); }
 }
 
-export function roomRoster(room) {
+export function roomRoster(room, clock = Date.now) {
   const name = room.ctx?.id?.name;
   if (room.copy || room.env?.SITE_ROSTER_ENABLED !== "1" || !room.env.ROSTER || !SOURCES.includes(name)) return null;
   const epoch = crypto.randomUUID();
+  let verifyAt = 0;
+  let checks = 0, repairs = 0, outages = 0;
   let batch = 0, revision = 0, scheduled = false, again = false, failures = 0, current = null, chatOnline = 0;
   const pending = new Map();
   const send = frame => {
@@ -29,6 +31,7 @@ export function roomRoster(room) {
     for (const p of room.players.values()) if (!p.held) room.send(p.ws, text);
   };
   const unavailable = () => {
+    outages++;
     current = null;
     send({ unavailable: true });
   };
@@ -67,17 +70,30 @@ export function roomRoster(room) {
       if (transfer) {
         // The old heading covers only the socket switch. This holds no admission slot, body or audio.
         if (pending.size >= MAX_PENDING) cancel(pending.keys().next().value);
-        const id = p.id, until = Date.now() + TRANSFER_MS;
+        const id = p.id, until = clock() + TRANSFER_MS;
         const timer = setTimeout(() => { pending.delete(id); changed(); }, TRANSFER_MS);
         pending.set(id, { row: { ...rowOf(p), until }, timer });
       }
       if (!room.players.size) current = null;
       changed();
     },
+    // Private, read-only aggregate for Inspector. Never call view() to
+    // inspect a relay, since view() may also notify its sockets.
+    summary() {
+      return { revision, ready: !!current, checks, repairs, outages };
+    },
     view() {
+      // Piggyback on the directory's ordinary source read. If the last
+      // socket send failed, a quiet room may have no following delta.
+      const now = clock();
+      if (current && room.players.size && now >= verifyAt) {
+        checks++;
+        verifyAt = now + 60000;
+        send({ verify: true, revision });
+      }
       const rows = [];
       for (const p of room.players.values()) rows.push(rowOf(p));
-      for (const { row } of pending.values()) if (row.until > Date.now() && !room.players.has(row.id)) rows.push(row);
+      for (const { row } of pending.values()) if (row.until > now && !room.players.has(row.id)) rows.push(row);
       return { rows, epoch, active: room.players.size > 0, revision: current ? revision : 0 };
     },
     welcome(p) {
@@ -113,14 +129,16 @@ export function roomRoster(room) {
         }
       }
       revision = frame.revision;
+      verifyAt = clock() + 60000;
       chatOnline = frame.chatOnline;
       send({ revision, full: frame.full, reconcile: frame.full, changes: frame.changes, chatOnline: frame.chatOnline });
       return true;
     },
     resync(p) {
-      const now = Date.now();
+      const now = clock();
       if (p.rosterAt && now - p.rosterAt < RESYNC_MS) return;
       p.rosterAt = now;
+      repairs++;
       if (!current) { changed(); return; }
       room.send(p.ws, { t: "site-roster", full: true, revision, changes: [...current.values()], chatOnline });
     },

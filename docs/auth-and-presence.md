@@ -191,6 +191,15 @@ relay. Neither value goes to the browser or storage. An unconfirmed delivery for
 After three automatic retries, the next ordinary change or sweep rechecks every suspect source. A failed
 source read never counts as a departure. A missed acknowledgement cannot generate a duplicate notification.
 
+After a minute without a roster update, the next ordinary directory read has the Room send
+`{t:"site-roster", verify:true, revision}` to its connected players. This catches a missed last delta even
+when nobody else arrives. Matching revisions require no reply. A gap requests a snapshot. A pending welcome,
+an unavailable directory or a missing snapshot permits three retries on that same socket after 2.5, 5 and 10
+seconds. The next revision check can restart recovery. A complete snapshot, socket close or replacement
+welcome cancels outstanding retries. This adds no Worker timer and sends no positions or player IDs.
+The private Inspector can read a relay's current revision, readiness and aggregate checks, accepted
+repair requests and unavailability notices since wake without triggering a check itself.
+
 #### Local size check
 
 Using synthetic IDs 1 through N, names like Ooga 2, the outside zone and nine-digit revisions, the real serializer and
