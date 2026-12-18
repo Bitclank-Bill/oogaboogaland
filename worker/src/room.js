@@ -2540,7 +2540,21 @@ export class Room extends DurableObject {
   // voice session opened, announced or left.
   updateVoice(authorized) {
     if (!this.sfu) return;
-    const desired = authorized || this.voicePlan();
+    if (!(this.capacity > 32)) return this.sendVoicePlan(authorized || this.voicePlan());
+    // A burst of arrivals can change every listener's list. Only the announcement
+    // waits. Pulls, answers and revocation always consult live state synchronously.
+    if (!this.players.size) {
+      if (this.voiceTimer) clearTimeout(this.voiceTimer);
+      this.voiceTimer = null;
+    } else if (!this.voiceTimer) {
+      this.voiceTimer = setTimeout(() => {
+        this.voiceTimer = null;
+        if (this.players.size && this.sfu) this.sendVoicePlan(this.voicePlan());
+      }, 100);
+    }
+  }
+
+  sendVoicePlan(desired) {
     // Who hears a speaker the speaker does not hear (they publish nothing, or sit at a poker table it stands by) is on no
     // list of the speaker's own, so count them for it.
     const quiet = new Map(), audiences = new Map();
@@ -3210,10 +3224,15 @@ export class Room extends DurableObject {
         this.send(p.ws, { t: "studio-mic-revoked" });
       }
     }
-    const desired = this.voicePlan();
+    // Skip the full permission graph during join bursts until there is a
+    // subscription to revoke. Never postpone closing an existing track.
+    let desired;
     for (const p of this.players.values()) {
+      const active = Object.keys(p.voice.mids || {});
+      if (!active.length) continue;
+      desired ||= this.voicePlan();
       const allowed = new Set(desired.get(p.id));
-      const mids = Object.keys(p.voice.mids || {}).filter(mid => !allowed.has(p.voice.mids[mid]));
+      const mids = active.filter(mid => !allowed.has(p.voice.mids[mid]));
       if (mids.length) {
         this.background(this.queueClose(p.voice.sub, mids));
         // The page cannot see this close: a speaker back in its list with the same publication must still read as new, or it is never pulled again.

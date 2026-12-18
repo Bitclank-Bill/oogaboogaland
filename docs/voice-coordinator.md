@@ -40,6 +40,10 @@ Receiver operations can compute authorization for one listener without building 
 Indoor remote checks follow that listener's explicit links. Liveness polls compare a volatile
 island revision before fetching the graph. A cold island uses a fresh revision.
 
+Venues configured above 32 seats combine peer announcements over 100 milliseconds.
+The timer builds the latest list for each listener. Pulls and answers still check current
+permission, and an existing track that loses permission goes to cleanup immediately.
+
 ## Private outside pilot
 
 Run `node --test worker/test/voice-service.test.mjs worker/test/voice-coordinator.test.mjs` locally after `npm run build:worker-data`. The tests intercept every provider call, exercise the real Worker entrypoints and use in-memory SQLite. They need no deployment or credentials.

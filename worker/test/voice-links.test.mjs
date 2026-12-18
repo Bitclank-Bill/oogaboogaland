@@ -105,6 +105,30 @@ const seen = (ws) => ws.sent.filter((m) => m.t === "links");
 const last = (ws) => { const m = seen(ws).at(-1); return { wants: m.wants, linked: m.linked }; };
 const hears = (ws) => ws.sent.filter((m) => m.t === "voice").at(-1).peers;
 
+test("packed venues batch announcements but revoke active subscriptions before the next list", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = await harness(), room = h.room;
+  const a = await h.join(1, "a");
+  await h.join(2, "b");
+  room.capacity = 1000;
+  const plan = room.voicePlan.bind(room), closed = [];
+  let computed = 0;
+  room.voicePlan = () => { computed++; return plan(); };
+  room.queueClose = async (sub, mids) => { closed.push(...mids); };
+  for (let i = 0; i < 1000; i++) { room.enforceStudio(); room.updateVoice(); }
+  assert.equal(computed, 0);
+  t.mock.timers.tick(100);
+  assert.equal(computed, 1);
+  assert.deepEqual(hears(a), [2]);
+  room.players.get(1).voice.mids = { x: 2 };
+  room.players.get(2).voice.track = null;
+  room.enforceStudio();
+  assert.deepEqual(closed, ["x"]);
+  assert.equal(computed, 2);
+  t.mock.timers.tick(100);
+  assert.deepEqual(hears(a), []);
+});
+
 test("room: one ask shows to the asker alone, a second makes the link for both, a break returns the other's ask, and cancelling ends it", async () => {
   const h = await harness();
   const a = await h.join(1, "a"), b = await h.join(2, "b", "dsb-outside");
