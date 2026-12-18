@@ -178,9 +178,10 @@ const roomHost = ({ name = "island", sfu = null, inspector = true, env = {} } = 
   };
   runInNewContext(source, context);
   const stored = new Map(), INSPECTOR = binding();
+  let ready;
   const ctx = {
     id: { name }, waitUntil: () => {},
-    setWebSocketAutoResponse() {}, blockConcurrencyWhile: (fn) => fn(), acceptWebSocket: (ws) => accepted.push(ws),
+    setWebSocketAutoResponse() {}, blockConcurrencyWhile: (fn) => ready = fn(), acceptWebSocket: (ws) => accepted.push(ws),
     getWebSockets: () => accepted.filter((ws) => !ws.closed), getWebSocketAutoResponseTimestamp: () => null,
     storage: {
       get: async (key) => Array.isArray(key) ? new Map(key.filter((k) => stored.has(k)).map((k) => [k, stored.get(k)])) : stored.get(key),
@@ -195,7 +196,7 @@ const roomHost = ({ name = "island", sfu = null, inspector = true, env = {} } = 
   };
   const events = () => INSPECTOR.reports.flatMap((r) => r.events);
   const counters = () => INSPECTOR.reports.reduce((sum, r) => { for (const [k, n] of Object.entries(r.counters)) sum[k] = (sum[k] || 0) + n; return sum; }, {});
-  return { room, join, events, counters, accepted, INSPECTOR, advance: (ms) => { now += ms; } };
+  return { room, ready, join, events, counters, accepted, INSPECTOR, advance: (ms) => { now += ms; } };
 };
 
 const pressureEnv = { ENVIRONMENT: "staging", MOVEMENT_HOST: "partitioned",
@@ -532,11 +533,13 @@ test("contract: private provider windows feed measured CPU per socket home witho
   assert.equal(meter.sample(1, at).cpu, 2);
 });
 
-test("rule: public venue drain reads are limited to enabled destinations", () => {
+test("rule: public venue drain reads are limited to enabled destinations", async () => {
   for (const [name, flag] of [["emberden-casino", "CASINO"], ["timechain-sphere", "SPHERE"],
     ["dsb-studio", "STUDIO"], ["arcade", "ARCADE"]]) {
-    const { room } = roomHost({ name, env: { ENVIRONMENT: "staging", MOVEMENT_HOST: "drain",
+    const { room, ready } = roomHost({ name, env: { ENVIRONMENT: "staging", MOVEMENT_HOST: "drain",
       DESTINATION_ADMISSION: "1", ["DESTINATION_" + flag]: "1" } });
+    // Finish the real wake before substituting capacity and voice counters.
+    await ready;
     room.capacity = 200;
     room.occupiedSeats = () => 7;
     room.venueMotion = { stats: () => ({ ticks: 2, rows: 20, receivers: 4, deferred: 3,
