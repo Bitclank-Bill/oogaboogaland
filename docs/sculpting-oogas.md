@@ -26,7 +26,9 @@ The examples use fixed sample identities for their stones. They load only
 with this flag and leave the shared defaults and contributor files alone.
 Edit [the sculpt](../scripts/ooga-studies/sculpt.js) for shape and colour or
 [the Studio rig](../scripts/ooga-studies/rig.js) for joint fit, cloth and
-grips. Saving reloads the preview. Stop the server with **Ctrl+C**.
+grips. Saving reloads the preview. If either file goes missing or fails
+the syntax check, the server keeps the last pair that parsed until you
+fix the file. Stop the server with **Ctrl+C**.
 
 **What travels with a character?** A character can supply shapes, colours,
 pivots, measurements and supported poses. Use the stock body or
@@ -182,8 +184,10 @@ Check the nose and cheek from the side. The studies lie face down with
 palms up when prone. On either side stack the legs with a slight knee
 offset, support the lower arm and let the upper arm fall toward the ribs.
 Check wrists against the face, chest and other arm. Repeat in the hammock.
-Switch from third person to first and back while reclining, then stand
-and re-equip the gear. Look for an inherited camera roll or a stuck limb.
+Roll over in first person. Fit the head to the pillow before the camera
+reads it each frame so the view stays with the head throughout the roll.
+Switch back to third person while reclining, then stand and re-equip the
+gear. Look for an inherited camera roll or a stuck limb.
 
 ## Compare the result
 

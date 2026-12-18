@@ -18,7 +18,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync, watch } from "node:fs";
 import { createServer } from "node:http";
-import { dirname, extname, join, normalize, sep } from "node:path";
+import { basename, dirname, extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Script } from "node:vm";
 import { describe } from "./character-check.mjs";
@@ -48,11 +48,16 @@ const TYPES = {
 const started = Date.now();
 let edits = 0, error = "", note = "", count = 0;
 const fileOf = (name) => join(characters, `${name}.js`);
-// A character file's syntax, without running it: "" when it parses.
-const parses = (file) => {
-  try { new Script(readFileSync(file, "utf8"), { filename: file }); return ""; } catch (e) {
+// Check syntax without running the file. Keep the exact source checked for the local studies.
+const parses = (file, sources) => {
+  try {
+    const source = readFileSync(file, "utf8");
+    new Script(source, { filename: file });
+    if (sources) sources.set(basename(file), source);
+    return "";
+  } catch (e) {
     const at = /:(\d+)\n/.exec(String(e.stack || ""));
-    return `${file.slice(characters.length + 1)}${at ? ` line ${at[1]}` : ""}: ${e.message}`;
+    return `${basename(file)}${at ? ` line ${at[1]}` : ""}: ${e.message}`;
   }
 };
 const read = (file) => {
@@ -99,9 +104,26 @@ watch(src, { recursive: true }, (event, name) => {
   }, 100);
 });
 
-if (studies) watch(studyDir, (event, name) => {
-  if (examples.includes(name)) edits++;
-});
+// Publish the pair together. During a rename or a broken save, keep serving the last working pair.
+let studySources = new Map(), studyError = "";
+if (studies) {
+  const loadStudies = () => {
+    const next = new Map();
+    for (const name of examples) {
+      studyError = parses(join(studyDir, name), next);
+      if (studyError) { console.log(`Not reloaded: ${studyError}`); return; }
+    }
+    studySources = next;
+    edits++;
+  };
+  loadStudies();
+  let timer;
+  watch(studyDir, (event, name) => {
+    if (name && !examples.includes(name)) return;
+    clearTimeout(timer);
+    timer = setTimeout(loadStudies, 100);
+  });
+}
 
 const send = (res, status, type, body) => {
   res.writeHead(status, { "content-type": type, "cache-control": "no-store", "x-content-type-options": "nosniff" });
@@ -130,7 +152,7 @@ const boot = `// The character studio's first script (scripts/character-studio.m
 // The page itself, with that script ahead of every other.
 const page = () => {
   let html = readFileSync(join(src, "index.html"), "utf8");
-  if (studies) {
+  if (studySources.size) {
     // Register after the real cast and before contributors builds its roster.
     const bundle = '<script src="js/characters.gen.js"></script>';
     if (!html.includes(bundle)) throw new Error("index.html: no character bundle");
@@ -147,11 +169,11 @@ const server = createServer((req, res) => {
   if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, "text/plain; charset=utf-8", "Method not allowed");
   let url, path;
   try { url = new URL(req.url, `http://${HOST}`); path = decodeURIComponent(url.pathname); } catch { return send(res, 400, "text/plain; charset=utf-8", "Bad request"); }
-  if (path === "/__studio/version") return send(res, 200, TYPES[".json"], JSON.stringify({ version: `${started}-${edits}`, error, note, count }));
+  if (path === "/__studio/version") return send(res, 200, TYPES[".json"], JSON.stringify({ version: `${started}-${edits}`, error: error || studyError, note, count }));
   if (path === "/__studio/reading") return send(res, 200, TYPES[".json"], JSON.stringify(reading(url.searchParams.get("character") || "")));
   if (path === "/__studio/boot.js") return send(res, 200, TYPES[".js"], boot);
-  if (studies) for (const file of examples) {
-    if (path === "/__studio/" + file) return send(res, 200, TYPES[".js"], readFileSync(join(studyDir, file)));
+  for (const [file, source] of studySources) {
+    if (path === "/__studio/" + file) return send(res, 200, TYPES[".js"], source);
   }
   // Every page address is the studio: the bare one is answered with the page, whatever its query, and the page's
   // file by name or a path with no file type (as the island's routes are) is sent on to it.

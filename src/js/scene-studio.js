@@ -1577,11 +1577,11 @@
     }
     fx.update(dt, elapsed);
     stepTweens(dt);
+    // The lying camera reads the posed head, including during a roll.
+    const study = studies && cave.parts.loin?.studyWrap;
+    if (study) studies.poseStudio(cave, dt);
     pilot.update(dt);
-    if (studies && cave.parts.loin?.studyWrap) {
-      studies.poseStudio(cave, dt);
-      if (!free.on) studies.clearFeet(cave, pilot, camera);
-    }
+    if (study && !free.on) studies.clearFeet(cave, pilot, camera);
     if (free.on) flyFree(dt);
   };
   const overlay = (dt) => fx.drawOverlay(dt, drawExtra);
