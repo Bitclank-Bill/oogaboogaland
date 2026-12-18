@@ -263,10 +263,9 @@
     if (room !== roomSaid) {
       roomSaid = room;
       if (room === "still") hud.toast(rooms.ritual ? "The Plebs’ Grotto · today is the genesis block’s day. The candles burn tall" : "The Plebs’ Grotto · grab a drink, pull up a couch, read the walls", "deep-room");
-      if (room === "passage") hud.toast("Whale Passage · swim on to the Aquarium Lounge", "deep-room");
-      if (room === "landing") hud.toast("The Tribe’s Wall · tap it to leave your mark, then swim into the window", "deep-room");
+      if (room === "passage") hud.toast("Whale Passage · follow the whales to the Tribe’s Wall", "deep-room");
+      if (room === "landing") hud.toast("The Tribe’s Wall · tap it to leave your mark", "deep-room");
     }
-    if (p.x > DR.LOUNGE.x - 1.5 && Math.hypot(p.y - DR.LOUNGE.y, p.z - DR.STILL.z) < DR.LOUNGE.r) exitTo("poker");
   };
   // The ways out, each taken once; a trip that is turned down (`stay`) leaves the swimmer a little way back from it.
   const exitTo = (id) => { if (!leaving && BL.scenes[id]) leaving = go(id, id === "hub" ? "timechain" : null); };
@@ -737,7 +736,7 @@
   const buildBubbles = () => {
     const data = new Float32Array(BUBBLES * 20), life = new Float32Array(BUBBLES).fill(-1), seed = new Float32Array(BUBBLES);
     for (let i = 0; i < BUBBLES; i++) { const o = i * 20; data[o + 15] = 1; data[o + 16] = 1; seed[i] = i * 2.39; }
-    const node = createNode({ geometry: DM.bubble(), instanceData: data, instanceCount: BUBBLES, instanceVersion: 0, fixedInstanceCapacity: true, glow: 1 });
+    const node = createNode({ geometry: { ...DM.bubble() }, instanceData: data, instanceCount: BUBBLES, instanceVersion: 0, fixedInstanceCapacity: true, glow: 1 });
     addChild(root, node);
     bubbles = { node, data, life, seed, next: 0 };
   };
@@ -807,10 +806,12 @@
   const update = (dt, elapsed) => {
     sceneTime = elapsed;
     if (firstBeam > 0 && elapsed >= firstBeam) { firstBeam = 0; strike(BL.mempool?.state?.height || 0); }
+    guideWord.driven = false;
     if (lift) updateLift(dt);
     else if (!leaving) {
       const axes = controls.read();
       axes.up = clamp(axes.up + guide.lift, -1, 1);
+      guideWord.driven = !!(axes.x || axes.y || axes.up);
       updateSwimmer(dt, axes);
     }
     // The latest block's light falls again for whoever comes up to a sealed gate, so nobody waits ten minutes for the next.

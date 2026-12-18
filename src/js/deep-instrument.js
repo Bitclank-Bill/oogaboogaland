@@ -548,10 +548,10 @@
     };
 
     // `p` is where the visitor swims; `here` whether they are in the hall, where alone any of it
-    // runs, and `quiet` whether they are in the rooms past it, which only a bell reaches.
-    const update = (dt, p, here, quiet = false) => {
+    // runs, and `below` whether they are in the rooms past it, which only a bell reaches.
+    const update = (dt, p, here, below = false) => {
       shaft.glow = here ? clearOf(GROTTO.x, GROTTO.z) : 1;
-      bells.setNear(here || quiet);
+      bells.setNear(here || below);
       if (!here) { if (song >= 0) stop(); wasHere = false; return; }
       time += dt;
       organ.update(dt, here);

@@ -307,6 +307,7 @@
     } else t.redirect = answer || null;
   };
   let cabinetView = null;
+  const deepCrossingStatus = $("deep-crossing-status"), deepCrossingText = $("deep-crossing-text");
   const go = (id, place = null, instant = false) => {
     if (cabinetView?.route(id, place)) return true;
     // Public game links take the same cabinet entrance; debug scene fixtures remain isolated.
@@ -319,7 +320,14 @@
     // settles, whatever the old scene's last frames report (outdoor-scope.js `hold`); the next scene reports after.
     window.BL.outdoorScope.hold(true);
     controlsHelp.close();
-    transition = { next, place, out: true, t: 0, instant, ready: true, redirect: null, failed: null, controller: new AbortController() };
+    const deepReturn = active?.id === "deep" && id === "hub" && place === "timechain";
+    const gentleDive = active?.id === "hub" && id === "deep" && place === "dive" && reduced.matches;
+    transition = { next, place, out: true, t: 0, instant, ready: true, redirect: null, failed: null, controller: new AbortController(),
+      deepArrival: gentleDive ? "Splash · you’re in the Deep" : deepReturn && reduced.matches ? "Pop · back on the Sphere bridge" : "" };
+    if (deepReturn || gentleDive) {
+      deepCrossingStatus.hidden = false;
+      deepCrossingText.textContent = deepReturn ? "Bubble rising · returning to the Sphere bridge…" : "Splash · diving into the Deep…";
+    }
     if (next.prepare) {
       try { settle(transition, models.withScope(next.id, () => next.prepare(place, { ...ctx, signal: transition.controller.signal }, next.id))); }
       catch (error) { transition.failed = error; }
@@ -604,7 +612,12 @@
     return false;
   };
   const settled = () => {
-    const failed = transition.failed;
+    const { failed, deepArrival } = transition;
+    if (!deepCrossingStatus.hidden) {
+      deepCrossingStatus.hidden = true;
+      deepCrossingText.textContent = "";
+    }
+    if (!failed && deepArrival) BL.hud.toast(deepArrival);
     transition.controller.abort();
     transition = null;
     window.BL.outdoorScope.hold(false);

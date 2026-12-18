@@ -19813,3 +19813,12 @@ body[data-active-scene="deep"] .message-line { padding: 5px 9px; border-radius: 
   .deep-lift { bottom: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .deep-way svg { transition: none; } }
+
+/* A stable Deep travel cue stays above the fade while a released island rebuilds. */
+#deep-crossing-status:not([hidden]) {
+  position: absolute; z-index: 30; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: max-content; max-width: calc(100% - 32px); pointer-events: none;
+  background: #0c1f29; border: 1px solid #8fe3dd; border-radius: 14px; padding: 12px 16px;
+  text-align: center; color: #f4f9f7; font: 600 15px/1.4 system-ui, sans-serif;
+}
+#deep-crossing-status > span:first-child { color: #8fe3dd; }

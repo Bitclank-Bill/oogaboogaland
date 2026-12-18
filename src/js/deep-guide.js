@@ -18,9 +18,23 @@
     let swum = 0, printed = false, again = false, opened = false, been = false, left = 0, tick = 0, said = "", metres = -1, turned = 999, held = 0;
     way.hidden = true; note.hidden = true;
     $("deep-way-close").addEventListener("click", (e) => { e.currentTarget.blur(); finish(); }, { signal });
-    for (const [id, dir] of [["deep-rise", 1], ["deep-sink", -1]]) {
-      const b = $(id), off = () => { if (held === dir) held = 0; delete b.dataset.held; };
-      b.addEventListener("pointerdown", (e) => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch { /* A pointer already up. */ } held = dir; b.dataset.held = "true"; }, { signal });
+    let pressed = 0;
+    for (const [id, dir, bit] of [["deep-rise", 1, 1], ["deep-sink", -1, 2]]) {
+      const b = $(id);
+      let pointer = null;
+      const off = (e) => {
+        if (pointer === null || e.type !== "blur" && e.pointerId !== pointer) return;
+        pointer = null; pressed &= ~bit;
+        if (held === dir) held = pressed ? -dir : 0;
+        delete b.dataset.held;
+      };
+      b.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        if (pointer !== null) return;
+        pointer = e.pointerId;
+        try { b.setPointerCapture(pointer); } catch { /* A pointer already up. */ }
+        pressed |= bit; held = dir; b.dataset.held = "true";
+      }, { signal });
       for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(type, off, { signal });
       b.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
       window.addEventListener("blur", off, { signal });
@@ -30,6 +44,7 @@
       const cut = text.indexOf(" · ");
       name.textContent = cut < 0 ? text : text.slice(0, cut);
       line.textContent = cut < 0 ? "" : text[cut + 3].toUpperCase() + text.slice(cut + 4);
+      note.hidden = false;
       bar.parentElement.hidden = span.hidden = !seconds;
       if (seconds) {
         span.textContent = `rings ${seconds < 1 ? seconds.toFixed(1) : Math.round(seconds)} s`;
@@ -39,7 +54,6 @@
         void bar.offsetWidth;
         bar.style.transition = `transform ${seconds}s linear`; bar.style.transform = "scaleX(0)";
       }
-      note.hidden = false;
       left = Math.max(4, seconds + NOTE_STAYS);
     };
     const struck = (id) => { if (id === "bitcoin") opened = again; else { rung.add(id); if (printed) again = true; } };
@@ -63,7 +77,7 @@
       if (left > 0 && (left -= dt) <= 0) note.hidden = true;
       if (seen) return;
       const p = s.p;
-      if (was.set) swum += Math.min(1, Math.hypot(p.x - was.x, p.y - was.y, p.z - was.z));
+      if (was.set && s.driven) swum += Math.min(1, Math.hypot(p.x - was.x, p.y - was.y, p.z - was.z));
       was.x = p.x; was.y = p.y; was.z = p.z; was.set = true;
       if ((tick -= dt) > 0) return;
       tick = 0.12;

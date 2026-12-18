@@ -34,18 +34,23 @@
   const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
 
   // ---- The water -----------------------------------------------------------------------------------------------------
-  const BALLS = [STILL, LANDING];
+  const BALLS = [STILL, LANDING], PASSAGE_LIGHTS = [[24, 9], [48, 9], [24, -9], [48, -9]];
+  const keepNear = (p, out, best, x, y, z) => {
+    const d = Math.hypot(x - p.x, y - p.y, z - p.z);
+    if (d < best) { out.x = x; out.y = y; out.z = z; return d; }
+    return best;
+  };
+  const pipeScale = (dy, d2, r, pad) => { const d = Math.hypot(dy, d2); return d > r - pad ? (r - pad) / d : 1; };
   const gapTo = (p, pad, out) => {
     let best = Infinity;
-    const keep = (x, y, z) => { const d = Math.hypot(x - p.x, y - p.y, z - p.z); if (d < best) { best = d; out.x = x; out.y = y; out.z = z; } };
     for (const c of BALLS) {
       const dx = p.x - c.x, dy = p.y - c.y, dz = p.z - c.z, d = Math.hypot(dx, dy, dz), k = d > c.R - pad ? (c.R - pad) / d : 1;
-      keep(c.x + dx * k, Math.max(c.y + dy * k, c.floor + pad * 0.5), c.z + dz * k);
+      best = keepNear(p, out, best, c.x + dx * k, Math.max(c.y + dy * k, c.floor + pad * 0.5), c.z + dz * k);
     }
-    const pipe = (dy, d2, r) => { const d = Math.hypot(dy, d2); return d > r - pad ? (r - pad) / d : 1; };
-    { const k = pipe(p.y - LINK.y, p.x, LINK.r); keep(p.x * k, LINK.y + (p.y - LINK.y) * k, clamp(p.z, LINK.to, LINK.from)); }
-    { const dz = p.z - STILL.z, k = pipe(p.y - PASSAGE.y, dz, PASSAGE.r); keep(clamp(p.x, PASSAGE.from, PASSAGE.to), PASSAGE.y + (p.y - PASSAGE.y) * k, STILL.z + dz * k); }
-    return best;
+    const link = pipeScale(p.y - LINK.y, p.x, LINK.r, pad);
+    best = keepNear(p, out, best, p.x * link, LINK.y + (p.y - LINK.y) * link, clamp(p.z, LINK.to, LINK.from));
+    const dz = p.z - STILL.z, passage = pipeScale(p.y - PASSAGE.y, dz, PASSAGE.r, pad);
+    return keepNear(p, out, best, clamp(p.x, PASSAGE.from, PASSAGE.to), PASSAGE.y + (p.y - PASSAGE.y) * passage, STILL.z + dz * passage);
   };
   const NEAR = { x: 0, y: 0, z: 0 };
   const holds = (p, pad = 0.3) => gapTo(p, pad, NEAR) < 1e-4;
@@ -699,8 +704,11 @@
   };
   const signs = M.cached(() => ({
     still: archSign(LINK.r, 0.8, [["The Plebs’ Grotto", 0.37, 0.49, D.honey, 0.02], ["ring Bitcoin, and the door opens", 0.14, 0.2, "#bfe9e4", 0.014]]),
-    passage: archSign(PASSAGE.r, 0.66, [["Whale Passage", 0.4, 0.49, D.honey, 0.035], ["to the Aquarium Lounge", 0.15, 0.2, "#bfe9e4", 0.022]]),
-    wall: gilt(3.2, 0.7, [["The Tribe’s Wall", 0.42, 0.5]], 420), lounge: gilt(3.2, 0.7, [["The Aquarium Lounge", 0.4, 0.5]], 420)
+    passage: archSign(PASSAGE.r, 0.66, [["Whale Passage", 0.4, 0.49, D.honey, 0.035], ["follow the whales", 0.15, 0.2, "#bfe9e4", 0.022]]),
+    wall: gilt(3.2, 0.7, [["The Tribe’s Wall", 0.42, 0.5]], 420),
+    lounge: gilt(3.2, 0.7, [["Aquarium Window", 0.4, 0.5]], 420),
+    bar: gilt(3.2, 0.7, [["Hard Money, Soft Drinks", 0.39, 0.5]], 420),
+    reserved: gilt(1.05, 0.32, [["Reserved", 0.46, 0.5]], 240)
   }));
 
   // ---- The Tribe's Wall ----------------------------------------------------------------------------------------------
@@ -1002,11 +1010,16 @@
     const ledgeLife = () => {
       for (let k = 0; k < SHELF.length; k++) {
         const o = k * 20, z = 1 + 0.12 * Math.sin(k * 2.6), s = (1.35 + (k % 3) * 0.2), x = LANDING.x + SHELF[k], y = LANDING.floor + 0.75 - 0.24, depth = LANDING.z - 5.7 + z, beat = 1 + 0.1 * Math.sin(time * 7 + k * 2.1) + 0.06 * Math.sin(time * 11.3 + k * 3.7), lean = Math.sin(time * 3.1 + k) * 0.08, lit = 0.88 + 0.12 * Math.sin(time * 8.3 + k * 1.9), foot = y + 0.345 * s;
-        for (const [q, tall] of [[shelf.wax.data, s], [shelf.hearts.data, s * beat]]) { q[o] = q[o + 10] = s; q[o + 5] = tall; q[o + 12] = x; q[o + 13] = q === shelf.wax.data ? y : foot - 0.345 * tall; q[o + 14] = depth; }
+        const wax = shelf.wax.data, hearts = shelf.hearts.data, tall = s * beat;
+        wax[o] = wax[o + 10] = hearts[o] = hearts[o + 10] = s;
+        wax[o + 5] = s; hearts[o + 5] = tall;
+        wax[o + 12] = hearts[o + 12] = x;
+        wax[o + 13] = y; hearts[o + 13] = foot - 0.345 * tall;
+        wax[o + 14] = hearts[o + 14] = depth;
         soften(shelf.bodies.data, o, x, foot + 0.2 * s * beat, depth, 0.32 * s, 0.52 * s * beat, 0.5, lean, 0.95 * lit, 0.04);
         soften(shelf.hues.data, o, x, foot + 0.16, depth, 1.9, 1.9, 0, 0, 0.8 * lit, 0.22);
       }
-      for (const q of [shelf.wax, shelf.hearts, shelf.hues, shelf.bodies]) q.node.instanceVersion++;
+      shelf.wax.node.instanceVersion++; shelf.hearts.node.instanceVersion++; shelf.hues.node.instanceVersion++; shelf.bodies.node.instanceVersion++;
     };
     addChild(root, board);
     const marks = loadMarks();
@@ -1015,7 +1028,7 @@
     const dive = add(diveRing(), { x: 0, y: DIVE.y, z: 0 });
     pick(dive, { kind: "dive" });
     const beds = buds().map((geometry, v) => {
-      const n = DAY / 3, data = new Float32Array(n * 20), node = createNode({ geometry, instanceData: data, instanceCount: n, instanceVersion: 0, fixedInstanceCapacity: true, glow: 1 });
+      const n = DAY / 3, data = new Float32Array(n * 20), node = createNode({ geometry: { ...geometry }, instanceData: data, instanceCount: n, instanceVersion: 0, fixedInstanceCapacity: true, glow: 1 });
       for (let i = 0; i < n; i++) { data[i * 20 + 15] = 1; data[i * 20 + 16] = 1; }
       addChild(root, node);
       pick(node, { kind: "garden" });
@@ -1272,7 +1285,7 @@
       hud.toast(`${short}, your mark is on the Tribe’s Wall${height ? ` · block ${height.toLocaleString("en-US")}` : ""}`, "deep-wall");
       return true;
     };
-    const TIPS = { cleft: "Nothing to see here · just old seashells", shrine: "A rai stone with a light behind it · the reserved booth", offering: "Left for an absent friend · a shell, a bead, a stone, silver and gold: every money people trusted once", niche: "Pull up a seat · tap to sit a while", bar: "The bar · tap for a drink", menu: "Hard Money, Soft Drinks · tap for the menu", door: "Bitcoin · ring it, and the door rolls open", candle: "Fifty candles · one for each bitcoin of the first block’s reward, which nobody can ever spend", brine: "A brine pool · look down into it", toStill: "The Plebs’ Grotto · ring Bitcoin, and the door opens", toPassage: "Whale Passage · to the Aquarium Lounge", whale: "Glow whale", lounge: "The Aquarium Lounge · swim into the glass", wall: "The Tribe’s Wall · tap to leave your mark", dive: "The surface · swim up through the ring for the island", garden: "The block garden · 144 corals, one for each block of the last day" };
+    const TIPS = { cleft: "Nothing to see here · just old seashells", shrine: "A rai stone with a light behind it · the reserved booth", offering: "Left for an absent friend · a shell, a bead, a stone, silver and gold: every money people trusted once", niche: "Pull up a seat · tap to sit a while", bar: "The bar · tap for a drink", menu: "Hard Money, Soft Drinks · tap for the menu", door: "Bitcoin · ring it, and the door rolls open", candle: "Fifty candles · one for each bitcoin of the first block’s reward, which nobody can ever spend", brine: "A brine pool · look down into it", toStill: "The Plebs’ Grotto · ring Bitcoin, and the door opens", toPassage: "Whale Passage · to the Tribe’s Wall", whale: "Glow whale", lounge: "Aquarium window · look through the glass", wall: "The Tribe’s Wall · tap to leave your mark", dive: "The surface · swim up through the ring for the island", garden: "The block garden · 144 corals, one for each block of the last day" };
     const tip = (owner) => owner.kind === "idea" ? `${IDEAS[owner.index].head} · tap to read` : owner.kind === "tablet" ? `${TABLETS[owner.index].head} · tap to read` : owner.kind === "pleb" ? "A pleb · tap to talk" : owner.kind === "keeper" ? ritual ? "Reserved · the genesis block is remembered today" : "Reserved · for whoever left the idea. Nobody has ever come" : TIPS[owner.kind] || "";
     const boards = new Map();
     const boardOf = (k) => { if (!boards.has(k)) boards.set(k, BL.deepLessons.board(k === "menu" ? MENU : typeof k === "string" ? { title: TABLETS[+k.slice(1)].head, mark: "◉", pages: TABLETS[+k.slice(1)].pages } : { title: IDEAS[k].head, mark: "◉", pages: IDEAS[k].pages })); return boards.get(k); };
@@ -1284,7 +1297,7 @@
         for (const c of COUCHES) n = light(n, STILL.x + Math.sin(c.a) * 11, FLOOR + 1.7, STILL.z + Math.cos(c.a) * 11, 5.5, 0.95, 0.62, 0.34);
         n = light(n, LANDING.x + 3.5, LOUNGE.y, LANDING.z, 11, 1.3, 0.86, 0.46); n = light(n, LANDING.x, LANDING.floor + 3.2, LANDING.z - 3, 10, 0.62, 0.46, 0.3);
         n = light(n, PASSAGE.mouth - 3.2, PASSAGE.y + 0.4, STILL.z, 5, 0.5, 0.3, 0.14);
-        for (const [x, z] of [[24, 9], [48, 9], [24, -9], [48, -9]]) n = light(n, x, PASSAGE.y + 3, STILL.z + z, 19, 0.45, 1.05, 1.05);
+        for (const [x, z] of PASSAGE_LIGHTS) n = light(n, x, PASSAGE.y + 3, STILL.z + z, 19, 0.45, 1.05, 1.05);
         return n;
       },
       get gold() { return gold; }, get ritual() { return ritual; }, get height() { return height; }, get marks() { return marks; },
