@@ -32988,7 +32988,7 @@ scene("hub", { label: "walk-through totems", query: "pos=0&totemglow=1&repospin=
 }] });
 scene("hub", { label: "Merge Rock footing", query: "pos=0&repospin=0", steps: [{
   name: "Merge Rock footing: the bridge deck crosses both ways between solid parapets, and airborne totems remain solid through camera fading without holding a body that touches them",
-  why: "regression: bridge posts snagged walkers and its collision slab stopped short of the curved landing; its flags shared the terrace's plane and flickered; walk-through totems also lost their landing surfaces, and held a body perched or risen inside one",
+  why: "regression: quartz went hollow below the island and the low Oogatron crowded the approach; bridge posts snagged walkers and its collision slab stopped short of the curved landing; its flags shared the terrace's plane and flickered; walk-through totems also lost their landing surfaces, and held a body perched or risen inside one",
   run: async (b) => {
     const ready = await untilPage(b, "(() => { const s = BL.scenes.hub.debug.repoIsland?.stats(); return s && s.built === s.chunks; })()", 60000);
     if (!ready) throw new Error("Totem chunks did not finish building");
@@ -32998,6 +32998,17 @@ scene("hub", { label: "Merge Rock footing", query: "pos=0&repospin=0", steps: [{
       B.pilot.navigate({ position: { x: 0, y: site.spot.y, z: site.spot.z + M.bridge().from }, yaw: Math.PI, pitch: 0.3, dist: 4 });
       B.advance(0.1, 1 / 60);
       const bridge = M.bridge(), walls = bridge.walls, failures = [], paths = [], start = site.spot.z + bridge.from - 0.2, end = site.spot.z - M.PLAN.edge + 0.3;
+      // A flight through the old cavity stays in quartz until it clears the underside.
+      const eye = { ...site.spot, y: site.spot.y - 3 };
+      for (let dx = -8; dx <= 8; dx += 0.25) {
+        eye.x = site.spot.x + dx;
+        if (!site.iceAt(eye, H.camera.near)) failures.push({ missingQuartz: dx });
+      }
+      eye.x = site.spot.x; eye.y = site.spot.y - 20;
+      if (site.iceAt(eye, H.camera.near)) failures.push({ quartzBelow: eye.y });
+      const board = H.jumbotron.node, bounds = BL.scene.boundsOf(board.geometry);
+      const cap = board.position.y + bounds.max[1] * board.scale.y, feet = board.position.y + bounds.min[1] * board.scale.y;
+      if (Math.abs(cap - H.copy.treetop) > 1e-5 || feet >= site.spot.y) failures.push({ cap, feet, treetop: H.copy.treetop });
       // Between the parapets, a hair off either one, the whole way from the terrace onto the island.
       const hug = walls.inner - 0.31, begin = start;
       for (const across of [-hug, -0.7, 0, 0.7, hug]) for (const reverse of [false, true]) {
@@ -33082,7 +33093,7 @@ scene("hub", { label: "Merge Rock footing", query: "pos=0&repospin=0", steps: [{
       site.afterCamera(H.camera, false);
       return { paths, failures, wall, coplanar, groundThrough, airBlocked, insideFree, landing, fadedLanding, standing, canWalkOff, offFloor, floor: site.spot.y, apex: t.L.apex };
     })()`);
-    record("Merge Rock footing: bridge crossings stay supported between parapets that stop walkers, carry them on top and close both ends, ground movement passes totems, and airborne collision/landing survives fading and standing without trapping",
+    record("Merge Rock footing: quartz fills the middle, the Oogatron reaches the treetops, bridge crossings stay supported between parapets that stop walkers, carry them on top and close both ends, ground movement passes totems, and airborne collision/landing survives fading and standing without trapping",
       r.paths.every(p => p.reached) && !r.failures.length && r.wall.reach > r.wall.inner - 0.45 && r.wall.reach < r.wall.inner - 0.29 && Math.abs(r.wall.wallTop - r.wall.top) < 1e-6 && r.wall.wallOff && r.wall.drop > 0.5
         && !r.wall.gaps && r.wall.lanterns === 10 && r.wall.heights === 1 && !r.coplanar && r.insideFree && r.groundThrough && r.airBlocked && r.landing > r.floor + r.apex / 2 && r.fadedLanding === r.landing && r.standing === r.landing && r.canWalkOff && r.offFloor < r.landing - 1,
       JSON.stringify(r));
