@@ -42711,7 +42711,11 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const spans=[...bridge.root.children,...bridge.far.children].filter(n=>n.geometry?.imageSurface?.rain);
     const surface=spans[0]?.geometry.imageSurface;
     const walls=spans.filter(n=>!n.quaternion);
-    if(spans.length-walls.length!==Math.ceil(C.LENGTH/BL.pokerHall.CODE_LENGTH) || surface!==P.room.hall.channel.surface || !spans.every(n=>n.geometry.imageSurface===surface))return false;
+    if(spans.length-walls.length!==Math.ceil(C.LENGTH/BL.pokerHall.CODE_LENGTH) || surface===P.room.hall.channel.surface)return false;
+    // The garden before the chapel has its own darker ink, met by the returns at the landing.
+    const shared=new Set(walls.filter(n=>Math.abs(n.position.z-C.LAND_Z)<.1).map(n=>n.geometry.imageSurface));
+    if(shared.size!==1 || shared.has(surface) || shared.has(P.room.hall.channel.surface) ||
+      !spans.every(n=>n.geometry.imageSurface===surface || walls.includes(n) && shared.has(n.geometry.imageSurface)))return false;
     for(const z of [C.HEAD_Z,C.LAND_Z]){
       const ends=walls.filter(n=>Math.abs(n.position.z-z)<.1);
       let low=Infinity,high=-Infinity;
@@ -42734,7 +42738,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
       return moved && surface.rain.revision===still;
     }finally{P.calm=calm;}
   })()`);
-  record("the bridge scrolls one shared code texture across every span and up both end walls",rain);
+  record("the bridge scrolls one code texture of its own across every span, with the garden's ink on the landing's end walls",rain);
   // Rule: the bar end is glass all along where the ice arch once let a walker out to the terrace.
   const furniture = await b.evaluate(`(() => {
     const D=BL.scenes.poker.debug,P=D.poker,G=BL.pokerGlazing,x=G.barDoor.x,z=G.barGlass.z;
@@ -58716,11 +58720,15 @@ const raceRigChecks = async () => {
     // The offshore haze follows eye distance and the exposed lava cools at the waterline.
     // All three fragment snapshots include the wax highlight, the spillway glyphs and the higher contrast over ice.
     // Merge Rock adds mineral veins only on quartz. Pin the entire new fragment and the prior paths below.
-    "e5bf3f9bdbac7e0245af004c13e6ffa85628c23044a2df2002f43509f00d696b",
+    // The chapel path adds cut-out code and a polished marble block, both opt-in and removed below.
+    "d758b692150cde343050def4b821c8055097c2680a90be715e522c7226235737",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   const fragment = context.window.__ordinaryRigProof[1];
-  const withoutQuartz = fragment
+  const withoutMarblePath = fragment
+    .replace(/  \/\/ Cut-out code keeps only its ink\.\n[^\n]*\n/, "")
+    .replace(/  \} else if \(uPolishedStone && uChrome > 0\.0\) \{\n[\s\S]*?(?=  \} else if \(uPolishedStone\) \{)/, "");
+  const withoutQuartz = withoutMarblePath
     .replace(/uniform bool uQuartzSkin;\n[\s\S]*?(?=\/\/ Solid ice seen from outside)/, "")
     .replace(/  if \(uQuartzSkin\) \{\n[\s\S]*?\n  \}\n/, "");
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path",
