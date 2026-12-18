@@ -147,6 +147,34 @@ costs. Investigate discrepancies, including controller underestimates. `exceedsC
 an overrun even if credits keep the combined gate under budget. The CLI reports evidence
 for review. It neither enforces a live stop nor authenticates provider records.
 
+## Private live cost observation
+
+`node scripts/island-costs.mjs --observe FILE` prices one local JSON input without sending
+anything. On a trusted host, `reportCost(controller, input)` forwards the same allowlisted
+aggregate to #1494's private `observe` method. There is no token, grant, HTTP route or
+provider connection in this module. The operator must verify account entitlements, choose
+the run baseline and supply trusted measurements. Never use a public client as the source.
+
+- Supply `runId` (32 lowercase hex characters), the controller's `startMs`, measurement
+  time `at` in epoch milliseconds, the same `prior` and optional `rates` as settlement.
+  Use cumulative `counters` from run start in the disjoint provider format above. Include
+  setup allocated to this run. Do not add outbound frames to received totals.
+- Supply `tail` in the same units as `prior`. Include conservative unbilled usage through
+  the next update and a safe stop, e.g. delayed provider charges, retries and machine
+  teardown. Reprice the reserve after observed usage. Each quote rounds up to integer
+  millionths of a dollar. Never deduct estimated future credits.
+- Send before the first lease and frequently enough that the most recent accepted reading
+  stays under 15 seconds old, including during graceful drain. A refusal is an error.
+  The receipt confirms observation only. The controller may have stopped on a hard breach.
+  If the provider feed is too slow, keep the system disabled.
+- The final staged settlement requires the controller's `monitor` summary. Reconcile the
+  last sample against the final provider quote. Positive `uncoveredMicros` means final
+  spend exceeded the last observed spend plus reserve. Revisit the reserve before advancing.
+  A cost-triggered drain is also flagged separately from a completed planned workload.
+- For partitioned rollback, add the two-pass `islandDrain` receipt beside the matching
+  run's `settlement`. Begin after the independent cleanup receipt. Wait for all scans to
+  finish before starting the next case. Include this control traffic in provider totals.
+
 ## Account for network failure and recovery
 
 A staged settlement needs the independent guard's positive `cleanup.attempts` and

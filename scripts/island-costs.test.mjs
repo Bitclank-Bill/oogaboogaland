@@ -1,7 +1,7 @@
 // Published scenarios in #1490, plus the boundaries where allocating an allowance twice changes the decision.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { campaign, denseCosts, empty, monthly, production, quote, reconcile, settle, sum, workloads } from "./island-costs.mjs";
+import { campaign, costSample, reportCost, denseCosts, empty, monthly, production, quote, reconcile, settle, sum, workloads } from "./island-costs.mjs";
 
 test("contract: monthly totals reproduce the RPC, stream, hybrid and voice sensitivities", () => {
   const rows = monthly();
@@ -99,6 +99,8 @@ test("contract: reconcile the same run once against prior usage and retain actua
 const settlement = (i = 1) => ({
   version: 1, source: "crowd-staging", runId: String(i).repeat(32), seed: 1482,
   players: 16, machines: 1, participating: 1, startMs: i * 60000, endMs: (i + 1) * 60000,
+  monitor: { samples: 6, at: (i + 1) * 60000 - 1000, maxGapMs: 10000, spentMicros: 200000,
+    tailMicros: 100000, drainAt: (i + 1) * 60000 - 500, mode: "operator" },
   cleanup: { attempts: 1, confirmedMs: (i + 1) * 60000 },
   releaseMs: (i + 1) * 60000, reason: "drained", playerMs: 840400, machineMs: 60000,
   actual: { frames: 5085, bytes: 276696, micros: 5000 }, reserved: { frames: 0, bytes: 0, micros: 0 },
@@ -222,4 +224,38 @@ test("rule: staged lifecycle evidence keeps leaks visible and discards private f
   assert.equal(report.offlineRouting, null);
   assert.equal(report.cases[0].network.lifecycle.seatsLeft, 1);
   assert.ok(!JSON.stringify(report).includes("fixture-ignored"));
+});
+
+test("contract: price a cumulative reading and unbilled tail once across a billing boundary", async () => {
+  const { objectRequests, ...otherUnits } = empty();
+  const input = { runId: "1".repeat(32), startMs: 60000, at: 65000, prior: { ...empty(), objectRequests: 999999 },
+    counters: { ordinary: 1, rpc: 0, received: 1, otherUnits }, tail: { ...empty(), objectRequests: 5000, vmHours: .5 } };
+  const expected = { run: input.runId, startMs: 60000, at: 65000, spentMicros: 150000, tailMicros: 125000 };
+  let sent;
+  assert.deepEqual(await reportCost({ observe(row) { sent = row; return true; } }, input), expected);
+  assert.deepEqual(sent, expected);
+  await assert.rejects(reportCost({ observe: () => false }, input), /refused/);
+  assert.throws(() => costSample({ ...input, tail: null }), /observation/);
+  assert.throws(() => costSample({ ...input, at: 59999 }), /observation/);
+  input.counters.received = -1;
+  assert.throws(() => costSample(input), /disjoint/);
+});
+
+test("rule: reconcile observed supervision and two-pass drain without hiding a reserve shortfall", () => {
+  const group = staged(), run = group.runs[1];
+  run.islandDrain = { runId: run.settlement.runId, firstMs: 180000, confirmedMs: 181100, homes: 32, passes: 2 };
+  run.settlement.monitor.tailMicros = 50000;
+  const r = settle(group).cases[1];
+  assert.equal(r.islandDrain.confirmedMs, 181100);
+  assert.equal(r.monitor.uncoveredMicros, 50000);
+  for (const change of [{ samples: 1 }, { maxGapMs: 15000 }, { spentMicros: 400000 }, { at: 120001 }, { mode: "lost" }]) {
+    const altered = structuredClone(group);
+    Object.assign(altered.runs[1].settlement.monitor, change);
+    assert.throws(() => settle(altered), /supervision/);
+  }
+  for (const change of [{ runId: "0".repeat(32) }, { homes: 31 }, { passes: 1 }, { firstMs: 179999 }, { confirmedMs: 180500 }]) {
+    const altered = structuredClone(group);
+    Object.assign(altered.runs[1].islandDrain, change);
+    assert.throws(() => settle(altered), /drain/);
+  }
 });

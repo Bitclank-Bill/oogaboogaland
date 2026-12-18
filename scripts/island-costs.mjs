@@ -263,6 +263,50 @@ function networkWindow(s, network, observed, actual) {
   return { transport, balancing, receivedBatches, fallbackRpc, units, rpcUnits, lifecycle };
 }
 
+// Price an in-progress campaign against a fixed account baseline. Unbilled usage
+// follows the observed units so a partially used block isn't charged a second time.
+export function costSample({ runId, startMs, at, prior, rates = prices, counters, tail }) {
+  if (typeof runId !== "string" || !/^[0-9a-f]{32}$/.test(runId) || !positive(startMs)
+      || !positive(at) || at < startMs || at - startMs > 28920000 || !prior || !tail)
+    throw new Error("Invalid cost observation");
+  const units = metered(counters);
+  const spentMicros = Math.ceil(quote(units, { prior, rates }).usd * 1e6);
+  const tailMicros = Math.ceil(quote(tail, { prior: sum([prior, units]), rates }).usd * 1e6);
+  if (!counter(spentMicros + tailMicros)) throw new Error("Invalid spend");
+  return { run: runId, startMs, at, spentMicros, tailMicros };
+}
+
+// A failed delivery cannot be treated as a heartbeat. Let the controller expire
+// unattended campaigns, even if the adapter cannot reach its stop method.
+export async function reportCost(controller, sample) {
+  const reading = costSample(sample);
+  if (await controller.observe(reading) !== true) throw new Error("Cost reading refused");
+  return reading;
+}
+
+function supervision(s, actual) {
+  const { samples, at, maxGapMs, spentMicros, tailMicros, drainAt, mode } = s.monitor || {};
+  const charged = Math.ceil(actual.usd * 1e6);
+  if (!positive(samples) || !positive(at) || !positive(drainAt) || at < s.startMs || at > s.endMs ||
+      drainAt < s.startMs || drainAt > s.endMs || !["operator", "deadline", "cost"].includes(mode) ||
+      !counter(maxGapMs) || maxGapMs >= 15000 || s.endMs - at >= 15000 ||
+      samples > at - s.startMs + 1 || at - s.startMs > samples * maxGapMs ||
+      !counter(spentMicros) || !counter(tailMicros) || spentMicros + tailMicros > s.limit.micros ||
+      !counter(charged) || charged < spentMicros)
+    throw new Error("Inconsistent cost supervision");
+  return { samples, at, maxGapMs, spentMicros, tailMicros, drainAt, mode,
+    uncoveredMicros: Math.max(0, charged - spentMicros - tailMicros) };
+}
+
+function verifiedDrain(s, cleanup, receipt) {
+  if (receipt == null) return null;
+  const { runId, firstMs, confirmedMs, homes, passes } = receipt;
+  if (runId !== s.runId || homes !== 32 || passes !== 2 || !positive(firstMs) || !positive(confirmedMs)
+      || firstMs < cleanup.confirmedMs || confirmedMs - firstMs < 1000 || confirmedMs - firstMs > 10000)
+    throw new Error("Unconfirmed island drain");
+  return { runId, firstMs, confirmedMs, homes, passes };
+}
+
 function cleanupWindow(s) {
   const { attempts, confirmedMs } = s.cleanup || {};
   if (!positive(attempts) || attempts > 6 || !positive(confirmedMs) || confirmedMs < s.endMs)
@@ -283,10 +327,10 @@ export function settle(input) {
   if (!projection.units.playerHours) throw new Error("Empty production workload");
   const cases = [], reports = [];
   let baseline = prior;
-  for (const { settlement: s, forecast, observed, network } of runs) {
+  for (const { settlement: s, forecast, observed, network, islandDrain } of runs) {
     validateSettlement(s);
     if (s.source !== source || cases.some(c => c.runId === s.runId) ||
-        (cases.length && (cases.at(-1).cleanup.confirmedMs > s.startMs || cases[0].seed !== s.seed)) ||
+        (cases.length && ((cases.at(-1).islandDrain || cases.at(-1).cleanup).confirmedMs > s.startMs || cases[0].seed !== s.seed)) ||
         forecast?.runId !== s.runId || forecast.startMs !== s.startMs || forecast.endMs !== s.endMs)
       throw new Error("Inconsistent source, seed, run or window");
     const report = reconcile({ forecast, observed, prior: baseline, rates });
@@ -297,7 +341,9 @@ export function settle(input) {
     const cleanup = offline ? null : cleanupWindow(s);
     const link = offline ? null : networkWindow(s, network, observed, actual);
     const capUsd = s.limit.micros / 1e6;
-    cases.push({ network: link, cleanup, runId: s.runId, seed: s.seed, startMs: s.startMs, endMs: s.endMs, players: s.players,
+    const monitor = offline ? null : supervision(s, actual);
+    const drain = offline ? null : verifiedDrain(s, cleanup, islandDrain);
+    cases.push({ network: link, cleanup, monitor, islandDrain: drain, runId: s.runId, seed: s.seed, startMs: s.startMs, endMs: s.endMs, players: s.players,
       frames: s.actual.frames, bytes: s.actual.bytes, playerMs: s.playerMs, machineMs: s.machineMs,
       estimateUsd: s.actual.micros / 1e6, forecastUsd: s.forecastMicros / 1e6, capUsd,
       expectedUsd: expected.usd, actualUsd: actual.usd });
@@ -329,12 +375,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!mode || (mode === "--json" && !file)) {
     result = { prices, production: monthly(), illustration: campaign(), seats32: campaign({ jobs: workloads(199, true) }),
       reducedAudio: campaign({ jobs: workloads(16) }), seats32Reduced: campaign({ jobs: workloads(16, true) }) };
-  } else if (["--reconcile", "--settle"].includes(mode) && file && !extra) {
+  } else if (["--reconcile", "--settle", "--observe"].includes(mode) && file && !extra) {
     const info = statSync(file);
     if (!info.isFile() || info.size > 1024 * 1024) throw new Error("Expected local JSON up to 1 MiB");
     const input = JSON.parse(readFileSync(file, "utf8"));
-    result = mode === "--settle" ? settle(input) : reconcile(input);
-  } else throw new Error("Usage: node scripts/island-costs.mjs [--json | --reconcile FILE | --settle FILE]");
+    result = mode === "--observe" ? costSample(input) : mode === "--settle" ? settle(input) : reconcile(input);
+  } else throw new Error("Usage: node scripts/island-costs.mjs [--json | --reconcile FILE | --observe FILE | --settle FILE]");
   if (mode) console.log(JSON.stringify(result, null, 2));
   else {
     console.log("Offline USD scenarios, " + prices.month + ". No spend or capacity authorized.");
