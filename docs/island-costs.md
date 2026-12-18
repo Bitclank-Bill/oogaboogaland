@@ -409,5 +409,10 @@ drain and $60 stop. If retained reservations move the second duration
 block into an earlier case, `reviewed60-two-blocks` requires a separate
 approval for a $54 hold with the same $56 drain and $60 stop. Include the exact policy in the series digest, setup row and every reservation call.
 Carry prior raw usage and all retained reserves forward once, before rounding.
-The revised operator sends one group pulse per 100 ms. Each generator still
-receives its own call, which stays in the Durable Object request allowance.
+The operator sends one group pulse per 100 ms. The signed case duration
+includes two minutes for startup and drain. The operator caps individual
+generator calls at ten per second per machine over this duration plus 200
+per machine for drain and timer jitter. A group consumes one call per
+machine before dispatch. The separate ingress ceiling includes 1,000 extra
+calls and four polls per second through the full three-minute cleanup tail.
+Keep the entire tail for provider, alarm, control and object costs.

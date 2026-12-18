@@ -218,10 +218,12 @@ export function phaseReserve(spec, limits) {
     fail("Incomplete case limits");
   const span = seconds + 180, windows = Math.ceil(span / 2);
   const sessions = receivers + 2, tracks = (receivers - 1) * 2;
-  const pulses = 10 * machines * span;
+  // Active ticks stop at the signed deadline. Include another 20 seconds
+  // per machine for the ten-second individual drain and timer jitter.
+  const pulses = (10 * seconds + 200) * machines;
   const polls = 4 * span;
   // One private ingress per tick, still one DO call per generator.
-  const operator = 10 * span + 14 * windows + 1000;
+  const operator = 10 * seconds + 14 * Math.ceil(seconds / 2) + 1000;
   const inputs = homes * batches, selections = homes * picks;
   const membership = players * (Math.ceil(seconds / 3) + 1);
   const sockets = players * (Math.ceil(seconds / 18) + 1);
@@ -256,7 +258,7 @@ export function phaseReserve(spec, limits) {
   const bounds = { ms: span * 1000, objects: 177 + machines, tracks, wireKbps: 256,
     machines: 0, hourlyMicros: 0, cpuLimitMs: 30 };
   const maximum = boundWindow({ ...bounds, calls });
-  return { bounds, maximum, frames, operator, polls, inputs, selections, membership, sockets, leases };
+  return { bounds, maximum, frames, operator, pulses, polls, inputs, selections, membership, sockets, leases };
 }
 
 // Aggregate raw units before rounding. Never add 19 independently rounded
