@@ -278,12 +278,12 @@
   }));
   // A sea anemone: a plump column and a crown of soft arms in three rows, each a curling tube pale at its tip.
   const anemone = M.cached(() => {
-    const parts = [M.lathe({ profile: [[0.75, 0], [0.5, 0.18], [0.46, 0.5], [0.62, 0.78], [0.5, 0.86], [0.01, 0.8]], segments: 16, color: (t) => t < 0.5 ? "#9c3f52" : "#c9606a", emissive: 0.18 })];
+    const parts = [M.lathe({ profile: [[0.75, 0], [0.5, 0.18], [0.46, 0.5], [0.62, 0.78], [0.5, 0.86], [0.01, 0.8]], segments: 12, color: (t) => t < 0.5 ? "#9c3f52" : "#c9606a", emissive: 0.18 })];
     for (const [n, r0, out, up, w] of [[9, 0.18, 0.35, 1.15, 0.075], [14, 0.36, 0.85, 0.95, 0.07], [18, 0.5, 1.15, 0.55, 0.06]]) for (let k = 0; k < n; k++) {
       const a = k / n * TAU + n, c = Math.cos(a), q = Math.sin(a), curl = Math.sin(k * 2.7) * 0.3;
       parts.push(M.tube({
         path: (t) => { const r = r0 + out * t * (1 - 0.35 * t * t), b = curl * t * t; return { x: (c - q * b) * r, y: 0.78 + up * Math.sin(t * 1.9), z: (q + c * b) * r }; },
-        radius: (t) => w * (1 - t * 0.35), rings: 7, segments: 5, colorFn: (t) => t > 0.82 ? "#fff0d6" : t > 0.45 ? "#ffb39a" : "#e57f80", emissive: 0.34
+        radius: (t) => w * (1 - t * 0.35), rings: 5, segments: 4, colorFn: (t) => t > 0.82 ? "#fff0d6" : t > 0.45 ? "#ffb39a" : "#e57f80", emissive: 0.34
       }));
     }
     const g = M.merge(...parts);
