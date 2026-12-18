@@ -1,4 +1,4 @@
-// Optional operator reads on staging. The allowlisted Inspector chooses the two RPCs and sends only
+// Optional operator reads on staging. The allowlisted Inspector chooses the RPCs and sends only
 // counts and balancing decisions over its existing socket. No polling, caller-selected names, user ids or cached player rows.
 export const canInspectOwners = env => env.ENVIRONMENT === "staging" &&
   !!(env.SITE_ROSTER_ENABLED === "1" && env.ROSTER || env.MOVEMENT_CONTROL);
@@ -33,12 +33,12 @@ async function roster(env) {
   const r = await env.ROSTER.getByName("site").inspectorSummary();
   if (!statuses.includes(r.status)) return unavailable;
   if (!r.owners && r.status !== "ready") return { status: r.status };
-  if (!Array.isArray(r.owners) || !r.owners.length || r.owners.length > 32 ||
+  if (!Array.isArray(r.owners) || !r.owners.length || r.owners.length > 35 ||
       ![r.revision, r.at, r.accounts, r.chatOnline].every(count)) return unavailable;
   const seen = new Set(), owners = [];
   let total = 0;
   for (const { name, sampled, connected, held, pending } of r.owners) {
-    if (typeof name !== "string" || !/^[a-z0-9-]{1,64}$/.test(name) || seen.has(name) ||
+    if (typeof name !== "string" || !/^(?:island(?::[1-9]|:[12]\d|:3[0-2])?|emberden-(?:casino|aquarium))$/.test(name) || seen.has(name) ||
         ![sampled, connected, held, pending].every(count)) return unavailable;
     seen.add(name);
     total += connected + held + pending;
@@ -46,6 +46,24 @@ async function roster(env) {
   }
   if (total !== r.accounts) return { status: "inconsistent" };
   return { status: r.status, at: r.at, revision: r.revision, accounts: total, chatOnline: r.chatOnline, owners };
+}
+
+// The socket stays at its physical home through a logical movement transfer.
+// Read the central seat book once, without waking 32 Rooms to enumerate sockets.
+async function sockets(env) {
+  if (!env.MOVEMENT_CONTROL || !["partitioned", "drain"].includes(env.MOVEMENT_HOST)) return disabled;
+  const result = await env.MOVEMENT_CONTROL.command({ op: "socketCounts" });
+  if (result?.ok !== true || !count(result.total) || result.total > 1000 ||
+      !Array.isArray(result.homes) || result.homes.length !== 32) return unavailable;
+  const homes = [];
+  let total = 0;
+  for (const { home, seats } of result.homes) {
+    if (home !== homes.length + 1 || !count(seats) || seats > 32) return unavailable;
+    total += seats;
+    homes.push({ home, seats });
+  }
+  if (total !== result.total) return { status: "inconsistent" };
+  return { status: "ready", total, homes, draining: env.MOVEMENT_HOST === "drain" };
 }
 
 async function movement(env) {
@@ -78,6 +96,8 @@ async function read(call, timeout) {
 export async function inspectOwners(env, timeout = 3000) {
   if (!canInspectOwners(env)) return { roster: disabled, movement: disabled };
   const at = Date.now();
-  const [directory, pool] = await Promise.all([read(roster(env), timeout), read(movement(env), timeout)]);
-  return { at, roster: directory, movement: pool };
+  const [directory, pool, homes] = await Promise.all([
+    read(roster(env), timeout), read(movement(env), timeout), read(sockets(env), timeout)
+  ]);
+  return { at, roster: directory, movement: pool, sockets: homes };
 }

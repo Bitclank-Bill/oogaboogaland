@@ -542,8 +542,14 @@ On staging the private Inspector offers **Read owner counts** when the enabled s
 `MOVEMENT_CONTROL` binding exists. The button reads the last completed directory revision and the outside
 pilot’s seat totals independently. Each service can be disabled, unavailable or inconsistent without zeroing
 the other. Transfers in the roster are display entries. Pending destinations in movement consume seats.
-At most one read per service runs together, and viewers share the result for five seconds while the Inspector
+At most one read per operation runs together, and viewers share the result for five seconds while the Inspector
 stays awake. No polling, new storage, public map fields or new deployment bindings are added.
+
+The directory can list the original island, 32 named island homes, the aquarium and casino.
+In partitioned or drain mode, a separate socket seat read checks all 32 homes against the
+authoritative total. It uses the private movement service once and never polls the individual
+Rooms. A socket can remain at its home after its movement owner changes. Neither tally is
+a replacement for the roster's distinct account count.
 
 The same movement read can include density balancing. The private page shows owner count and limit,
 moves, repairs, overflows, and each owner's decision, peak pressure ratio and sample age at read time.

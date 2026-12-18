@@ -428,6 +428,16 @@ function renderOwners(data) {
   if (m.owners) m.owners.forEach(function (o) {
     seats.push(["owner " + o.owner, o.seats + " seats · " + o.active + " active · " + o.held + " held · " + o.returning + " returning · " + o.pending + " reserved"]);
   });
+  var physical = data.sockets, homes = [];
+  if (physical && physical.status !== "disabled") {
+    homes.push(["socket directory", physical.status]);
+    if (physical.homes) {
+      homes.push(["allocated", physical.total + " seats · " + (physical.draining ? "draining" : "partitioned")]);
+      physical.homes.forEach(function (o) {
+        homes.push(["island:" + o.home, o.seats + " / 32"]);
+      });
+    }
+  }
   var b = m.balancing, balance = [["status", b && b.status]];
   if (b && b.owners) {
     balance.push(["owners", m.owners.length + " / " + b.limit], ["moves", b.moves], ["repairs", b.repairs], ["overflows", b.overflows]);
@@ -443,6 +453,7 @@ function renderOwners(data) {
   }
   $("owners").innerHTML = '<article class="card"><h3>Site roster</h3>' + fields(membership)
     + '</article><article class="card"><h3>Outside pilot</h3>' + fields(seats) + '</article>'
+    + (homes.length ? '<article class="card"><h3>Socket homes</h3>' + fields(homes) + '</article>' : "")
     + (b ? '<article class="card"><h3>Density balancing</h3>' + fields(balance) + '</article>' : "");
   S.readAt = data.at;
   readAge();

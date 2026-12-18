@@ -503,6 +503,35 @@ test("contract: balancing is aggregate only and invalid pressure samples cannot 
   }
 });
 
+test("contract: all 35 roster sources coexist with an independent socket home seat book", async () => {
+  const homes = Array.from({ length: 32 }, (_, i) => ({ home: i + 1, seats: i, key: "private" }));
+  const names = ["island", "emberden-casino", "emberden-aquarium", ...homes.map(h => "island:" + h.home)];
+  const owners = names.map(name => ({ name, sampled: 123, connected: 1, held: 0, pending: 0 }));
+  let reads = 0;
+  const env = { ENVIRONMENT: "staging", MOVEMENT_HOST: "drain", SITE_ROSTER_ENABLED: "1",
+    ROSTER: { getByName: () => ({ inspectorSummary: () => ({
+      status: "ready", accounts: 35, owners, revision: 2, at: 320, chatOnline: 0 }) }) },
+    MOVEMENT_CONTROL: { command({ op }) {
+      if (op !== "socketCounts") return { ok: false, code: "disabled" };
+      reads++;
+      return { ok: true, total: 496, homes };
+    } } };
+  const result = await inspectOwners(env);
+  assert.equal(result.roster.owners.length, 35);
+  assert.equal(result.sockets.total, 496);
+  assert.equal(result.sockets.draining, true);
+  assert.doesNotMatch(JSON.stringify(result), /private/);
+  homes[0].seats++;
+  assert.equal((await inspectOwners(env)).sockets.status, "inconsistent");
+  homes[0].home = 2;
+  owners[3].name = "chat:3";
+  const bad = await inspectOwners(env);
+  assert.equal(bad.roster.status, "unavailable");
+  assert.equal(bad.sockets.status, "unavailable");
+  assert.equal((await inspectOwners({ ...env, MOVEMENT_HOST: "shadow" })).sockets.status, "disabled");
+  assert.equal(reads, 3);
+});
+
 test("contract: a hung service cannot block its peer or overwrite the read after timeout", async () => {
   const pending = Promise.withResolvers();
   const env = { ENVIRONMENT: "staging", SITE_ROSTER_ENABLED: "1", ROSTER: { getByName: () => ({ inspectorSummary: () => pending.promise }) },
