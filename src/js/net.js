@@ -894,6 +894,7 @@
       clockSample(msg.now);
       // Before voice is put back below: it stays out while the account speaks from another device.
       state.voiceElsewhere = msg.voiceElsewhere === true;
+      state.voiceTransfer = msg.voiceTransfer === true;
       state.loopEpoch = typeof msg.loopEpoch === "number" ? msg.loopEpoch : 0;
       state.hostId = Number.isSafeInteger(msg.host) ? msg.host : 0;
       state.followers = Number.isSafeInteger(msg.followers) ? msg.followers : 0;

@@ -53,6 +53,29 @@ send, wake, replacement or crossing. Blends, calls, private suites, poker, expir
 mixed zones retain individual authorization. An initial all-speaker snapshot still sends
 quadratic bytes and the SFU still has to deliver every eligible stream.
 
+## Reuse during public destination transfers
+
+Add `VOICE_TRANSFER=1` to staging with `SITE_VOICE=1`, the site roster, partitioned
+movement, destination admission and the #1500 arrival protocol. A compatible page sends
+`carry: true` when opening its receiver. Ordinary movement between owners keeps the same
+Room socket. For a new venue socket the authenticated source checks its arrival nonce,
+detaches settled receiver and publisher sessions and closes nonlinked tracks. The next
+seat revision with the same private lease key can claim them once. Each retained MID
+requires its publisher's generation and fresh canonical mutual consent. The browser
+silences nonlinked tracks at departure and reuses its working peer connections only
+after confirmation. Local voices require normal destination authorization.
+
+After six seconds the reservation expires. A timeout, loss of proof, outstanding
+negotiation, Studio transition, passive listening or a stage conflict takes the existing
+recovery path. In-flight cleanup keeps a recovery reference across wake. Set
+`VOICE_TRANSFER=drain` on rollback until outstanding references are retired. The public
+Worker still authenticates every operation with the new socket token. No screen-share,
+outdoor grant or microphone request travels with these sessions.
+
+Use the offline `voice-transfer.test.mjs` fixture to exercise the handshake, failed
+acknowledgements and cleanup. A preserved session alone cannot prove uninterrupted
+speech. Real travel timing, browser and provider tests remain release gates.
+
 ## Private outside pilot
 
 Run `node --test worker/test/voice-service.test.mjs worker/test/voice-coordinator.test.mjs` locally after `npm run build:worker-data`. The tests intercept every provider call, exercise the real Worker entrypoints and use in-memory SQLite. They need no deployment or credentials.

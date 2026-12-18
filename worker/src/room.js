@@ -55,6 +55,7 @@ import { forgetRoomVoice, roomVoice } from "./room-voice.js";
 import { siteVoice } from "./site-voice.js";
 import { readLinkPages, writeLinkPages } from "./voice-link-pages.js";
 import { venueAudience, sendVenueAudience } from "./room-venue-voice.js";
+import * as transferVoice from "./voice-transfer.js";
 
 // The voice cleanup queue's bound (`shedCleanup`).
 const CLEANUP_JOBS_MAX = 64;
@@ -269,6 +270,7 @@ export class Room extends DurableObject {
       await this.restoring(null, () => {
         if (this.studio.hostId && (!this.players.has(this.studio.hostId) || this.players.get(this.studio.hostId).zone !== STUDIO_ZONE || !studioHostAllowed(env, this.studio.hostId))) this.suspendStudio();
       });
+      if (env.ENVIRONMENT === "staging" && env.VOICE_TRANSFER) await transferVoice.recoverTransfers(this);
       if (env.EQUIPMENT_ENABLED === "1") await this.restoring(null, () => equipmentRoom.refreshAll(this, true));
       // Stored cleanup retries from an alarm due now, never inside this block: several bounded SFU calls can accumulate, and a
       // block past 30 s resets the island's only room, presence and voice with it.
@@ -2426,6 +2428,7 @@ export class Room extends DurableObject {
 
   // An account deleted (`DELETE /api/me`, through the Worker's binding alone): its asks, and every ask of it, go.
   async forgetVoiceLinks(id) {
+    if (this.voiceTransfers?.has(id)) await transferVoice.cancelTransfer(this, id);
     this.forgetSuites(id);
     const authority = this.ctx?.id?.name === "island";
     // Only the canonical Room controls the service. Also delete accounts with
@@ -2530,6 +2533,19 @@ export class Room extends DurableObject {
   siteLinkRefresh() { return this.siteBridge()?.refresh(); }
   siteVersions() { return this.siteBridge()?.versions() || []; }
   sitePublications(id, owner, requests) { return this.siteBridge()?.publications(id, owner, requests) || []; }
+
+  transferVoiceWelcome(p) {
+    if (this.env?.VOICE_TRANSFER === "1" && transferVoice.enabled(this))
+      return { voiceTransfer: true, voiceTransferred: !!(p.voiceTransferred && p.voice.carry && p.voice.sub) };
+  }
+  reserveVoiceTransfer(p, arrival, destination) {
+    if (this.env?.VOICE_TRANSFER === "1") transferVoice.reserveTransfer(this, p, arrival, destination);
+  }
+  claimVoiceTransfer(...args) { return transferVoice.claimTransfer(this, ...args); }
+  finishVoiceTransfer(...args) { return transferVoice.finishTransfer(this, ...args); }
+  acceptVoiceTransfer(p, arrival, source) {
+    if (this.env?.VOICE_TRANSFER === "1") return transferVoice.acceptTransfer(this, p, arrival, source);
+  }
 
   voiceMovement(p, assignment) {
     if (this.env?.ENVIRONMENT === "staging" && this.env.VOICE_ROOM_PILOT === "1") roomVoice(this, p, assignment);
@@ -2783,7 +2799,9 @@ export class Room extends DurableObject {
         "cache-control": "no-store", "content-type": "application/json", "x-content-type-options": "nosniff",
       } });
     }
-    const result = (p.voiceQueue || Promise.resolve()).catch(() => {}).then(() => this.voiceOperation(op, request, p));
+    p.voiceBusy = (p.voiceBusy || 0) + 1;
+    const result = (p.voiceQueue || Promise.resolve()).catch(() => {}).then(() => this.voiceOperation(op, request, p))
+      .finally(() => { p.voiceBusy--; });
     if (this.inspect.on) result.then((res) => {
       this.inspect.count("voiceOps");
       // A failed SFU call has its own line (`voice-fail`); refusals by the room are counted and logged here.
@@ -2846,7 +2864,11 @@ export class Room extends DurableObject {
         // A receive session the page opened by itself to overhear the public conversation (voice.js `overhear`), until a
         // session of the visitor's own replaces it or a microphone is published over it.
         p.voice.passive = kind === "sub" ? body.passive === true && !p.voice.pub : false;
-        if (kind === "sub") p.voice.delta = body.delta === true;
+        if (kind === "sub") {
+          p.voice.delta = body.delta === true;
+          p.voice.carry = p.voice.delta && body.carry === true && this.env?.VOICE_TRANSFER === "1";
+          p.voiceTransferred = false;
+        }
         // A restarted client cleared its local list, even if the room's list
         // and audience count have not changed since its previous receiver.
         if (kind === "sub") p.sent = null;
@@ -3436,7 +3458,8 @@ export class Room extends DurableObject {
   // it and for at most CLEANUP_MS. An unlocked suite forgets whoever dropped out of it on time too. null: nothing to wake for.
   nextAlarm(now = Date.now()) {
     const here = this.players.size > 0 || commonsRoom.size(this) > 0;
-    const cleanup = this.sfu && this.cleanupJobs && this.cleanupJobs.length ? (this.cleanupAt || now + SWEEP_MS) : Infinity;
+    let cleanup = this.sfu && this.cleanupJobs && this.cleanupJobs.length ? (this.cleanupAt || now + SWEEP_MS) : Infinity;
+    if (this.voiceTransfers) for (const item of this.voiceTransfers.values()) cleanup = Math.min(cleanup, item.until);
     const next = Math.min(here ? this.sweepAt || now + SWEEP_MS : Infinity, here ? this.nextDoorExpiry() : Infinity, cleanup, tessQueue.deadline(this),
       audienceRoom.retryDue(this), ...(this.suiteViews || []).map(pokerSuites.openDeadline));
     return Number.isFinite(next) ? next : null;
@@ -3476,6 +3499,8 @@ export class Room extends DurableObject {
     block.sweep(this);
     duel.sweep(this);
     tessQueue.sweep(this);
+    if (this.voiceTransfers) for (const [id, item] of this.voiceTransfers)
+      if (item.until <= Date.now()) await transferVoice.cancelTransfer(this, id);
     // Ooga Chat's audience told again what it missed, and grants still closing asked about again (#667).
     await audienceRoom.retry(this);
     // A chat that did not give an account's voice back when its island voice went live is asked again.

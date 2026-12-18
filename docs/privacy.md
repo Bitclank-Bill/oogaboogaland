@@ -48,6 +48,14 @@ and publication generations. Each receiver removes itself from that list. Only t
 listener receives additional linked voices or reopened publication counts. The shared list
 and per-connection changes live in memory until replaced, disconnected or hibernated.
 
+The optional staging transfer passes existing receiver and microphone session references,
+publication generations, mute status and mutually linked track references privately between
+the two authorized Rooms. The source holds a one-use reservation for at most six seconds.
+During handoff each owner journals only opaque SFU session references under a random key
+for crash cleanup. Acknowledgement removes the source entry. Adoption removes the target
+entry. Abandoned references go through the existing retry queue. No device identifier,
+audio, SDP, movement credential or listening history is saved by this journal.
+
 Enabling the separate island staging hook would send the voice service the outside movement key, listener status, publication generation, expiry and ordering serial. It sends no island provider identifiers, audio, link lists or mute choices. The Room keeps the resulting lease only in memory for this connection. Clearing voice or losing membership invalidates it.
 
 The [private voice pilot](voice-coordinator.md) is disabled by default. Its local checks use synthetic accounts and a fake provider. No public island or Ooga Chat binding sends it player data. If enabled for isolated staging, the host reads the current outside character, account, movement owner and connection generation from the staging directory. Voice grants last at most ten seconds per renewal. The service keeps the private connection key and permissions in memory until expiry and cleanup, with a ten-second revocation marker to reject delayed grants.
