@@ -3484,7 +3484,9 @@ export class Room extends DurableObject {
   // Private calls from SiteRoster. Never relay these frames to the Commons or a hosted chat copy.
   rosterView() {
     if (!this.roster) throw new Error("Directory disabled");
-    return { ...this.roster.view(), chats: !this.aquarium && this.chatRosters.size > 0 };
+    const cast = this.catalog.current();
+    const view = this.roster.view(cast && (p => ownedBody(cast, p.login, p.contributor, p.id)));
+    return { ...view, chats: !this.aquarium && this.chatRosters.size > 0 };
   }
   rosterUpdate(frame) { return this.roster?.apply(frame) ?? false; }
   rosterChatCount(ids) { return this.roster && !this.aquarium ? chatMembersRoom.siteCount(this, new Set(ids)) : 0; }

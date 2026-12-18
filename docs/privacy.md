@@ -26,6 +26,10 @@ The hosted slot floor uses the existing poker chip account. While a pull settles
 
 When the staging site roster is enabled, signed-in players in registered Rooms can see the other Rooms' account IDs,
 display names and group headings, including admitted suite numbers under the same rule as the World Map.
+For public players the synchronized roster also carries their public profile handle and, when available,
+the current outfit revision. Held seats, transfer markers, private suites, pending suite entries and locked
+rooms omit both fields. The profile opens through the existing public endpoint. Neither the driven body,
+wardrobe contents nor coordinates enter the directory. The same restrictions apply to an opted-in release.
 The directory compares join times internally to resolve transfers. A reconnect hold flag stays internal for
 aggregate counts per owner in the private Inspector. It keeps player records in memory, including a
 display-only grace period of up to three seconds during travel. A disconnected client discards its directory.

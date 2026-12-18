@@ -78,6 +78,12 @@
         } else {
           const row = { id: p.id, generation: p.generation, display: p.display, zone: p.zone };
           if (positive(p.audio) && p.audio <= 15) row.audio = p.audio;
+          // Only a public profile reference and its outfit revision. The
+          // profile dialog loads the actual equipment when someone opens it.
+          if (typeof p.profile === "string" && /^[A-Za-z0-9-]{1,39}$/.test(p.profile)) {
+            row.profile = p.profile;
+            if (Number.isSafeInteger(p.outfit) && p.outfit >= 0) row.outfit = p.outfit;
+          }
           next.set(p.id, row);
           if (!full && !old) events.push([row, true]);
         }

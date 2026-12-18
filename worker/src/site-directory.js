@@ -118,11 +118,16 @@ export class Directory {
       else total.connected++;
       const generation = same ? old.row.generation : this.revision + 1;
       const row = { id, display: p.display, zone: p.zone, generation };
+      if (!p.until && !p.held && typeof p.profile === "string" && /^[A-Za-z0-9-]{1,39}$/.test(p.profile)) {
+        row.profile = p.profile;
+        if (Number.isSafeInteger(p.outfit) && p.outfit >= 0) row.outfit = p.outfit;
+      }
       // Project each field explicitly. Authorization and provider references never enter this directory.
       const v = !p.until && !p.held && p.voice;
       const route = v ? { id, source: p.source, zone: p.zone, gen: v.gen, listener: v.listener, outside: v.outside } : null;
       if (route) row.audio = v.audio;
       if (!same || old.row.display !== row.display || old.row.zone !== row.zone || old.row.audio !== row.audio ||
+          old.row.profile !== row.profile || old.row.outfit !== row.outfit ||
           old.route?.gen !== route?.gen || old.route?.listener !== route?.listener || old.route?.outside !== route?.outside) {
         changes.push(row);
         if (route) routes.push(route);

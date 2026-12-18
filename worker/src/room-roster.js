@@ -130,7 +130,7 @@ export function roomRoster(room, clock = Date.now) {
     summary() {
       return { revision, ready: !!current, checks, repairs, outages };
     },
-    view() {
+    view(profile) {
       // Piggyback on the directory's ordinary source read. If the last
       // socket send failed, a quiet room may have no following delta.
       const now = clock();
@@ -142,6 +142,15 @@ export function roomRoster(room, clock = Date.now) {
       const rows = [];
       for (const p of room.players.values()) {
         const row = rowOf(p);
+        // Use the authenticated owner of the public profile. No body,
+        // wardrobe or account login is copied from the player record.
+        if (profile && multiplayerRuntime(room.env) && !p.held && !p.travel && !p.suite && !p.suiteEntry && !p.roomLock) {
+          const handle = profile(p);
+          if (handle) {
+            row.profile = handle;
+            if (p.equipmentReady && p.equipment) row.outfit = p.equipment.revision;
+          }
+        }
         if (!p.held && !p.suite && !p.suiteEntry && room.siteVoiceSummary) row.voice = room.siteVoiceSummary(p);
         if (room.env.SITE_PM === "1") row.mailbox = room.siteMailbox?.(p);
         rows.push(row);

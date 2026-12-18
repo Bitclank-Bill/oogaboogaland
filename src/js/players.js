@@ -45,9 +45,12 @@
   const BL = window.BL = window.BL || {};
   const net = BL.net, Z = BL.zoneMap;
   const members = () => net.state.siteRoster?.rows || net.remotes;
-  const local = row => {
+  const current = row => {
+    const entry = members().get(row.id);
+    if (!entry || entry.zone !== row.zone || entry.generation !== row.generation) return null;
     const rec = net.remotes.get(row.id);
-    return rec && rec.zone === row.zone && members().get(row.id)?.zone === row.zone ? rec : null;
+    if (row.away) return rec?.zone !== row.zone ? entry : null;
+    return rec?.zone === row.zone ? rec : null;
   };
   const $ = (id) => document.getElementById(id);
   const sheet = $("sheet"), panel = $("players-panel"), list = $("players-list"), status = $("players-status"), count = $("players-count");
@@ -212,14 +215,14 @@
     paintCall(selfRow, !!s.call);
     for (const row of rows.values()) {
       if (row.away) {
-        const audio = members().get(row.id)?.audio || 0;
-        const look = audio & 2 ? audio & 4 ? "muted" : BL.voice.speaking(row.id) ? "speaking" : "on" : "";
+        const audio = current(row)?.audio || 0;
+        const look = audio & 2 ? audio & 4 ? "muted" : !row.faded && BL.voice.speaking(row.id) ? "speaking" : "on" : "";
         paintMark(row, look, row.name, false, false, "");
         paintCall(row, !!(audio & 8));
         paintLink(row, s.voiceLinks && audio & 1 ? net.voiceLink(row.id) : "", row.name);
         continue;
       }
-      const rec = local(row);
+      const rec = current(row);
       if (!rec) continue;
       // A player out of voice shows no mic at all.
       const look = rec.voice ? rec.muted ? "muted" : !row.faded && BL.voice.speaking(rec.id) ? "speaking" : "on" : "";
@@ -307,8 +310,7 @@
     shownZone = mine; shownRadius = radius;
     let faded = false;
     for (const row of rows.values()) {
-      if (row.away) continue;
-      const rec = local(row);
+      const rec = current(row);
       if (!rec) continue;
       let aim = "route", metres = -1, distance = -1, lastKnown = false;
       if (BL.voiceBlend.sameFrame(rec.zone, mine) || Z.sharedFrame(rec.zone, mine)) {
@@ -402,17 +404,20 @@
       const away = net.remotes.get(rec.id)?.zone !== rec.zone;
       let row = rows.get(rec.id);
       // A room switch must discard the previous body's controls, reaction, distance and voice level together.
-      if (row && row.away !== away) { row.li.remove(); row = null; }
+      if (row && (row.away !== away || row.generation !== rec.generation || row.zone !== rec.zone)) {
+        row.li.remove(); row = null;
+      }
       if (!row) {
         row = makeRow();
         row.away = away;
-        if (away) {
-          row.toggle.disabled = true;
-          row.toggle.removeAttribute("aria-haspopup");
-          row.button.hidden = true;
-        }
+        row.generation = rec.generation;
         row.id = rec.id; row.li.dataset.id = String(rec.id);
         rows.set(rec.id, row);
+      }
+      if (away) {
+        row.toggle.disabled = row.button.hidden = !rec.profile;
+        if (rec.profile) row.toggle.setAttribute("aria-haspopup", "dialog");
+        else row.toggle.removeAttribute("aria-haspopup");
       }
       row.name = rec.display; row.zone = rec.zone; row.group = Z.groupOf(rec.zone); row.seen = pass;
       order.push(row);
@@ -463,7 +468,11 @@
       if (group.ul.children[rowIndex] !== row.li) group.ul.insertBefore(row.li, group.ul.children[rowIndex] || null);
       rowIndex++;
       if (row.label.textContent !== row.name) { row.label.textContent = row.name; row.label.title = row.name; }
-      if (row.away) continue;
+      if (row.away && row.toggle.disabled) {
+        row.toggle.title = "";
+        row.toggle.removeAttribute("aria-label");
+        continue;
+      }
       const words = row.self ? "Open your profile" : `Open ${row.name}'s profile`;
       if (row.toggle.title !== words) { row.toggle.title = words; row.toggle.setAttribute("aria-label", `${row.name}. ${words}`); }
     }
@@ -500,7 +509,7 @@
       if (cloudSpot && cloudSpot(row.cloud, spot)) BL.pilot.turnToward(spot.x, spot.y + BODY_Y, spot.z);
       return;
     }
-    const rec = local(row);
+    const rec = current(row);
     if (!rec) return;
     if (BL.voiceBlend.sameFrame(rec.zone, s.zone) || Z.sharedFrame(rec.zone, s.zone)) {
       const o = Z.offsetOf(rec.zone);
@@ -516,10 +525,11 @@
     if (li.dataset.id && !li.dataset.cloud && !li.dataset.listener) {
       const row = rowOf(li);
       if (!row || row.li !== li) return;
-      if (row.away) {
-        const audio = members().get(row.id)?.audio || 0;
-        if (!(audio & 1 && e.target.closest(".players-link") || audio & 2 && e.target.closest(".roster-voice"))) return;
-      } else if (!local(row)) return;
+      const rec = current(row);
+      if (!rec) return;
+      if (row.away && !(rec.audio & 1 && e.target.closest(".players-link") ||
+          rec.audio & 2 && e.target.closest(".roster-voice") ||
+          rec.profile && e.target.closest(".players-name-toggle, .players-look"))) return;
     }
     const link = e.target.closest(".players-link");
     if (link) {
@@ -543,8 +553,9 @@
       const row = rowOf(toggle.closest("li"));
       if (!row || row.cloud || row.listener || !BL.profileOpen) return;
       if (row.self) { const me = net.state.me, own = net.ownCharacter(); if (me) BL.profileOpen(own ? own.handle : me.login); return; }
-      const rec = local(row);
+      const rec = current(row);
       if (!rec) return;
+      if (row.away) { BL.profileOpen(rec.profile, { player: rec.id }); return; }
       const own = net.characterOf(rec.login, rec.id);
       BL.profileOpen(own ? own.handle : rec.login, { player: rec.id });
       return;
@@ -679,7 +690,7 @@
   BL.voice.subscribeLevels(() => {
     if (!showing || stale) return;
     fillMark(selfRow, V.ownLevel());
-    for (const row of rows.values()) if (!row.away) fillMark(row, V.level(row.id));
+    for (const row of rows.values()) fillMark(row, V.level(row.id));
     for (const row of cloudRows.values()) fillMark(row, row.cloud.startsWith("gh:") ? V.level(Number(row.cloud.slice(3))) : 0);
   });
   // The scene the visitor is in names its doors (`fn(from, step, out, nearX, nearZ)`, true with `out` written), or null.

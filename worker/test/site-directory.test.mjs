@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { Directory } from "../src/site-directory.js";
+import { multiplayerRuntime } from "../src/multiplayer-runtime.js";
 import { roomRoster, rosterSources, rosterReply, SOURCES } from "../src/room-roster.js";
 import { chatMembersRoom } from "../src/room-chat-members.js";
 import "../../src/js/site-roster.js";
@@ -18,7 +19,7 @@ function fixture(settings = {}) {
   for (const name of sources) {
     const room = { env, ctx: { id: { name }, waitUntil() {} }, players: new Map(), sent: [], chatRosters: new Map(),
       send(ws, text) { this.sent.push(typeof text === "string" ? JSON.parse(text) : text); },
-      rosterView() { return { ...this.roster.view(), chats: this.chatRosters.size > 0 }; },
+      rosterView() { return { ...this.roster.view(this.profile), chats: this.chatRosters.size > 0 }; },
       rosterUpdate(frame) { return this.roster.apply(frame); },
       rosterChatCount(ids) { return chatMembersRoom.siteCount(this, new Set(ids)); } };
     room.roster = roomRoster(room);
@@ -51,12 +52,24 @@ test("contract: every staging partition and casino relay shares one panel withou
     }
   }
   const source = rooms.getByName("island:32"), peer = source.players.values().next().value;
+  peer.login = "private-login";
+  peer.equipmentReady = true;
+  peer.equipment = { revision: 9, wardrobe: { item: "private-hat" } };
+  source.profile = p => p === peer ? "public-handle" : null;
   source.siteVoiceSummary = p => p === peer ? { gen: 787, outside: true, listener: true, audio: 3, session: "secret" } : null;
   await flush();
   const panel = globalThis.BL.siteRoster.create(1, () => assert.fail(), () => {});
   panel.apply(up.sent.at(-1));
   assert.equal(panel.rows.size, id - 1);
   assert.equal(panel.rows.get(peer.id).audio, 3);
+  assert.equal(panel.rows.get(peer.id).profile, "public-handle");
+  assert.equal(panel.rows.get(peer.id).outfit, 9);
+  assert.doesNotMatch(JSON.stringify(up.sent), /private-login|private-hat/);
+  peer.equipment.revision++;
+  await flush(source);
+  assert.equal(up.sent.at(-1).changes.length, 1);
+  panel.apply(up.sent.at(-1));
+  assert.equal(panel.rows.get(peer.id).outfit, 10);
   assert.equal(up.roster.voices().get(peer.id).source, "island:32");
   assert.equal(up.roster.voices().get(peer.id).gen, 787);
   assert.doesNotMatch(JSON.stringify(up.sent), /"routes"|island:32|"gen"|secret/);
@@ -65,12 +78,14 @@ test("contract: every staging partition and casino relay shares one panel withou
   await flush(source);
   panel.apply(up.sent.at(-1));
   assert.equal(panel.rows.get(peer.id).audio, undefined);
+  assert.equal(panel.rows.get(peer.id).profile, undefined);
+  assert.equal(panel.rows.get(peer.id).outfit, undefined);
   assert.equal(up.roster.voices().has(peer.id), false);
   assert.equal(panel.rows.size, id - 1);
 });
 
 test("regression #1483: two rooms share a single arrival across a lift, suite entry and replacement", async () => {
-  const { up, down, flush, wake } = fixture();
+  const { up, down, flush, wake } = fixture({ ENVIRONMENT: "staging" });
   const notifications = [], client = globalThis.BL.siteRoster.create(1, () => assert.fail("unexpected gap"), (p, on) => notifications.push([p.id, on]));
   up.players.set(1, player(1, "emberden"));
   up.players.set(2, player(2, "emberden"));
@@ -88,6 +103,7 @@ test("regression #1483: two rooms share a single arrival across a lift, suite en
   await flush(up);
   assert.equal(up.sent.length, sent, "no empty frame and no departure during the switch");
   const peer = player(2, "emberden-aquarium", 2);
+  down.profile = p => p === peer ? "public-handle" : null;
   peer.suiteEntry = { index: 4, whitelist: [1] };
   down.players.set(2, peer);
   await flush(down);
@@ -100,6 +116,7 @@ test("regression #1483: two rooms share a single arrival across a lift, suite en
     await flush(down);
     client.apply(up.sent.at(-1));
     assert.equal(client.rows.get(2).zone, "emberden-p" + (index + 1));
+    assert.equal(client.rows.get(2).profile, undefined);
   }
   wake();
   await flush();
@@ -352,7 +369,7 @@ test("contract: the directory coalesces invalidations, retries missing sources a
   };
   const src = readFileSync(new URL("../src/site-roster.js", import.meta.url), "utf8")
     .replace(/^import .*;$/gm, "").replace("export class SiteRoster", "class SiteRoster") + "\nglobalThis.SiteRoster = SiteRoster;";
-  const context = { Directory, rosterSources, rosterReply, setTimeout: (fn, delay) => timers.push({ fn, delay }),
+  const context = { Directory, rosterSources, rosterReply, multiplayerRuntime, setTimeout: (fn, delay) => timers.push({ fn, delay }),
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } } };
   runInNewContext(src, context);
   const env = { SITE_ROSTER_ENABLED: "1", ROOM: { getByName: name => name === "island" ? up : down } };

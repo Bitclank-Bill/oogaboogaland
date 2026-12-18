@@ -99,6 +99,21 @@ test("regression #1483: the actual Room keeps only a display row on travel, then
   assert.equal(welcomeOf(late).siteRoster.changes.find(row => row.id === 5).zone, "emberden-aquarium");
 });
 
+test("contract: the public handle follows the authenticated seat and disappears during travel", async () => {
+  const env = { ENVIRONMENT: "staging", SITE_ROSTER_ENABLED: "1", ROSTER: { getByName: () => ({ changed: async () => {} }) } };
+  const island = host("island", env), up = island.room();
+  const peer = await island.join(up, 5, "another-one");
+  const p = up.players.get(5);
+  p.display = "Misleading Name";
+  assert.equal(up.rosterView().rows[0].profile, "another-one");
+  p.roomLock = { pin: "private" };
+  assert.equal(up.rosterView().rows[0].profile, undefined);
+  p.roomLock = null;
+  peer.closed = { code: 1000 };
+  up.webSocketClose(peer, 1000, "travel", true);
+  assert.equal(up.rosterView().rows[0].profile, undefined);
+});
+
 test("contract: travel into a hosted copy reserves the seat privately and keeps one aggregate count until return", async () => {
   const env = { SITE_ROSTER_ENABLED: "1", OOGA_CHAT_FEATURES: "chats,copies",
     ROSTER: { getByName: () => ({ changed: async () => {} }) } };
