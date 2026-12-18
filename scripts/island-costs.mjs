@@ -428,6 +428,45 @@ function verifiedDrain(s, cleanup, receipt) {
   return { runId, firstMs, confirmedMs, homes, passes, venues: [...venues] };
 }
 
+// Reprice each alternative from the same pre-run account position. These
+// are three separate drained runs, not a counterfactual derived from a
+// single transfer. Keep actual usage differences, including duration.
+export function compareLinks({ prior, rates, runs, month }) {
+  if (!prior || !rates || !Array.isArray(runs) || runs.length !== 3)
+    throw new Error("Expected three measured transports and one price sheet");
+  const kinds = ["rpc", "stream", "hybrid"], result = {}, seen = new Set();
+  const reference = runs[0]?.settlement, detail = runs[0]?.detail;
+  const digest = v => typeof v === "string" && /^sha256:[0-9a-f]{64}$/.test(v);
+  let next = 0;
+  for (const run of runs) {
+    const { kind, settlement: s, detail: d } = run;
+    if (!kinds.includes(kind) || result[kind] || seen.has(s?.runId) || s?.source !== "crowd-staging" ||
+        s.seed !== reference.seed || s.players !== reference.players || s.startMs < next ||
+        !digest(d?.trace) || !digest(d.review) || !positive(d.deliveredRows) || !positive(d.deliveredBytes) ||
+        !counter(d.subscribedMs) || d.qualityPassed !== true || d.unauthorized !== 0 || d.missing !== 0 ||
+        !["trace", "deliveredRows", "deliveredBytes", "subscribedMs"].every(k => d[k] === detail[k]))
+      throw new Error("Transport evidence does not match");
+    seen.add(s.runId);
+    const receipt = settle({ runs: [run], prior, rates, month });
+    const row = receipt.cases[0], { network: n, monitor } = row;
+    const stream = n.receivedBatches > 0, rpc = n.fallbackRpc > 0;
+    if (rpc !== (kind !== "stream") || stream !== (kind !== "rpc") ||
+        !run.observed.counters || stream && (!n.receivedMessages || !n.transport.batches) ||
+        !stream && (n.transport.opens || n.transport.messages || n.transport.replies) ||
+        receipt.exceedsCap || monitor.mode === "cost" || monitor.uncoveredMicros || n.balancing.repairs)
+      throw new Error("Incomplete or mislabelled transport run");
+    next = (row.islandDrain || row.cleanup).confirmedMs;
+    const { units, usd, usdPerPlayerHour } = receipt.reports[0].actual;
+    result[kind] = { runId: row.runId, review: d.review, requests: units.objectRequests,
+      motionRequests: n.units, rpc: n.fallbackRpc, received: n.receivedMessages ?? 0,
+      replies: n.transport.replies, durationGBs: units.durationGBs, cpuMs: units.cpuMs, voiceGB: units.voiceGB,
+      vmHours: units.vmHours, usd, usdPerPlayerHour };
+  }
+  return { source: "crowd-staging", trace: detail.trace, deliveredRows: detail.deliveredRows,
+    alternatives: result, streamDifferenceUsd: result.rpc.usd - result.stream.usd,
+    hybridDifferenceUsd: result.rpc.usd - result.hybrid.usd };
+}
+
 // Compare matching local bursts rather than using timer-dependent total
 // output as an hourly throughput estimate. These are sends to clients. They
 // do not create billable incoming WebSocket messages or media track egress.
@@ -571,13 +610,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!mode || (mode === "--json" && !file)) {
     result = { prices, production: monthly(), illustration: campaign(), seats32: campaign({ jobs: workloads(199, true) }),
       reducedAudio: campaign({ jobs: workloads(16) }), seats32Reduced: campaign({ jobs: workloads(16, true) }) };
-  } else if (["--reconcile", "--settle", "--observe", "--compare-venue"].includes(mode) && file && !extra) {
+  } else if (["--reconcile", "--settle", "--observe", "--compare-links", "--compare-venue"].includes(mode) && file && !extra) {
     const info = statSync(file);
     if (!info.isFile() || info.size > 1024 * 1024) throw new Error("Expected local JSON up to 1 MiB");
     const input = JSON.parse(readFileSync(file, "utf8"));
-    result = mode === "--compare-venue" ? compareVenueBursts(input)
+    result = mode === "--compare-links" ? compareLinks(input) : mode === "--compare-venue" ? compareVenueBursts(input)
       : mode === "--observe" ? costSample(input) : mode === "--settle" ? settle(input) : reconcile(input);
-  } else throw new Error("Usage: node scripts/island-costs.mjs [--json | --reconcile FILE | --observe FILE | --settle FILE | --compare-venue FILE]");
+  } else throw new Error("Usage: node scripts/island-costs.mjs [--json | --reconcile FILE | --observe FILE | --settle FILE | --compare-links FILE | --compare-venue FILE]");
   if (mode) console.log(JSON.stringify(result, null, 2));
   else {
     console.log("Offline USD scenarios, " + prices.month + ". No spend or capacity authorized.");

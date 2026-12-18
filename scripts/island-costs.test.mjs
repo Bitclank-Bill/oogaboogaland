@@ -1,7 +1,7 @@
 // Published scenarios in #1490, plus the boundaries where allocating an allowance twice changes the decision.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { campaign, compareVenueBursts, operationsFeed, poseStorage, costSample, reportCost, denseCosts, empty, monthly, production, quote, reconcile, settle, sum, workloads } from "./island-costs.mjs";
+import { campaign, compareLinks, prices, compareVenueBursts, operationsFeed, poseStorage, costSample, reportCost, denseCosts, empty, monthly, production, quote, reconcile, settle, sum, workloads } from "./island-costs.mjs";
 
 test("contract: monthly totals reproduce the RPC, stream, hybrid and voice sensitivities", () => {
   const rows = monthly();
@@ -117,6 +117,32 @@ const staged = () => ({
       balancing: { repairs: 0, moves: 1, overflows: 1 }, receivedBatches: 100, fallbackRpc: 2 };
     return { settlement: s, forecast, observed: structuredClone(forecast), network };
   })
+});
+
+test("contract: measured transport comparisons require three distinct drains with matching quality and delivered work", () => {
+  const group = staged(), detail = { trace: "sha256:" + "a".repeat(64), deliveredRows: 800, deliveredBytes: 24000,
+    subscribedMs: 500, qualityPassed: true, review: "sha256:" + "b".repeat(64), unauthorized: 0, missing: 0 };
+  const runs = ["rpc", "stream", "hybrid"].map((kind, i) => {
+    const s = settlement(i + 1), window = { runId: s.runId, startMs: s.startMs, endMs: s.endMs };
+    const { objectRequests, ...otherUnits } = group.runs[0].forecast.units;
+    const n = kind === "rpc" ? 0 : kind === "hybrid" ? 80 : 100, rpc = 100 - n;
+    const network = { ...window, receivedBatches: n, receivedMessages: n / 2, fallbackRpc: rpc,
+      balancing: { repairs: 0, moves: 0, overflows: 0 }, transport: { opens: n ? 1 : 0, messages: n / 2, batches: n,
+        bytes: n * 20, replies: n / 2, failures: 0, baselines: n ? 1 : 0, reconnects: 0 } };
+    return { kind, detail: { ...detail }, settlement: s, network, forecast: { ...window, units: { ...otherUnits, objectRequests } },
+      observed: { ...window, counters: { ordinary: 2, rpc, received: n, otherUnits } } };
+  });
+  const input = { runs, prior: group.prior, rates: prices, month: group.month };
+  const { alternatives } = compareLinks(input);
+  assert.equal(alternatives.rpc.motionRequests, 100);
+  assert.equal(alternatives.stream.motionRequests, 6);
+  assert.equal(alternatives.hybrid.motionRequests, 25);
+  for (const change of [r => { r.detail.missing++; }, r => { r.detail.subscribedMs++; }, r => { r.detail.qualityPassed = false; },
+    r => { r.kind = "rpc"; }, r => { r.settlement.seed++; }, r => { r.network.fallbackRpc++; }]) {
+    const copy = structuredClone(input);
+    change(copy.runs[1]);
+    assert.throws(() => compareLinks(copy));
+  }
 });
 
 test("contract: compare only disjoint physical venue sends and apply an explicit transfer rate", () => {

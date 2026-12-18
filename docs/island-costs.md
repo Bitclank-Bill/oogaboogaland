@@ -244,6 +244,29 @@ from successfully sent application payloads. The sum of movement deliveries
 and the welcome, legacy, venue roster, site roster and voice control categories
 cannot exceed the measured send or byte totals. Unknown fields are discarded.
 
+### Compare three measured transport runs
+
+`node scripts/island-costs.mjs --compare-links /path/to/triple.json` accepts
+a common `prior`, explicit `rates`, a production `month` and three chronologically
+ordered `runs` in settlement format. Label them once each with `kind` set to
+`rpc`, `stream` or `hybrid`. Count all movement RPCs in `network.fallbackRpc`
+including the RPC-only case. Use actual provider counters on all three, with
+physical and logical envelope counts for both streaming modes. Require separate
+cleanup for each run. This command reads existing evidence only.
+
+Add a `detail` object per run. Use SHA-256 references (`sha256:` plus 64 lowercase
+hex digits) for the common seeded workload `trace` and each quality `review`.
+Compare the same `deliveredRows`, decoded logical `deliveredBytes` and total
+`subscribedMs` across receivers. Require measured `missing` and `unauthorized`
+counts of zero and a reviewed `qualityPassed` boolean. If volume or reviewed
+quality differs, keep the trials separate. Audit the referenced artifacts
+before using any result. The command checks their shape only.
+
+Each alternative uses the same allowance position. Use ordinary settlement
+with actual prior usage for each invoice. Positive differences mean lower
+cost than the RPC run. All charges including machine time and measured CPU
+can differ. Report cost per player-hour when actual durations differ.
+
 ### Compare two offline venue bursts
 
 Use `node scripts/island-costs.mjs --compare-venue /path/to/pair.json` with
