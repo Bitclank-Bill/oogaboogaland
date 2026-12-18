@@ -1,0 +1,83 @@
+// Exercise the private operator's real filesystem ledger with disjoint synthetic counters.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { boundWindow, exposure, meter, openCampaign, reserveJob, zeroUsage } from "./phase-budget.mjs";
+
+const run = "a".repeat(32), second = "b".repeat(32);
+const window = (start, n, tail = 0) => ({ run, start, end: start + 1000,
+  cumulative: { ...zeroUsage(), otherMicros: n }, tail: { ...zeroUsage(), otherMicros: tail } });
+const cleared = { run, fenced: true, remaining: { grants: 0, leases: 0, machines: 0, tracks: 0, sessions: 0 } };
+function ledger(t, prior = 0) {
+  const dir = mkdtempSync(join(tmpdir(), "phase-budget-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const file = join(dir, "budget.jsonl");
+  openCampaign(file, { ...zeroUsage(), otherMicros: prior });
+  return file;
+}
+
+test("rule: absolute exposure counts awake objects, received frames, rows, CPU and media without allowances", () => {
+  const u = zeroUsage();
+  assert.equal(exposure(u), 0);
+  assert.equal(exposure({ ...u, received: 20000000 }), 150000);
+  assert.equal(exposure({ ...u, received: 20000000, upgrades: 1 }), 300000);
+  assert.equal(exposure({ ...u, objectMs: 7812500000 }), 12500000);
+  assert.equal(exposure({ ...u, objectMs: 7812500001 }), 25000000);
+  assert.equal(exposure({ ...u, rowsWritten: 1000001, rowsRead: 3 }), 2001000);
+  const bounded = boundWindow({ ms: 1000, objects: 4, tracks: 2, wireKbps: 96, machines: 1,
+    hourlyMicros: 250000, calls: { ...u, workerRequests: 2 }, cpuLimitMs: 10 });
+  assert.equal(bounded.mediaBytes, 24000);
+  assert.equal(bounded.objectMs, 4000);
+  assert.equal(bounded.workerCpuMs, 20);
+  assert.equal(bounded.machineMicros, 70);
+  assert.throws(() => exposure({ ...u, rowsRead: undefined }));
+});
+
+test("contract: precharge before first lease, reject concurrent or repeated starts and require a clean inventory", t => {
+  const file = ledger(t, 17000000), now = Date.now();
+  const max = { ...zeroUsage(), otherMicros: 8000000 };
+  assert.throws(() => openCampaign(file, zeroUsage()));
+  assert.throws(() => reserveJob(file, run, { ...max, http: 1 }));
+  const job = reserveJob(file, run, max);
+  assert.throws(() => reserveJob(file, second, max));
+  assert.equal(job.observe(window(now - 3000, 1000000)).warn, true);
+  assert.equal(job.observe(window(now - 2000, 3000000, 2000000)).action, "drain");
+  assert.equal(job.observe(window(now - 1000, 3000000)).action, "drain");
+  const actual = { ...zeroUsage(), otherMicros: 3000000 };
+  assert.throws(() => job.settle(actual, { ...cleared, fenced: false }));
+  assert.equal(job.settle(actual, cleared), 20000000);
+  assert.throws(() => reserveJob(file, second, zeroUsage()));
+});
+
+test("rule: gaps, regression and stale evidence latch shutdown before another lease", t => {
+  const now = Date.now();
+  for (const bad of [window(now - 1000, 0), window(now - 1500, 1), window(now - 7000, 1), window(now - 1000, 1, 2)]) {
+    const file = ledger(t), job = reserveJob(file, run, { ...zeroUsage(), otherMicros: 2 });
+    job.observe(window(now - 2000, 1));
+    assert.throws(() => job.observe(bad));
+    assert.throws(() => job.observe(window(now - 1000, 2)));
+    assert.throws(() => reserveJob(file, second, zeroUsage()));
+  }
+});
+
+test("contract: every interval charges quiet peers and requires each owner exactly once", t => {
+  const start = Date.now() - 3000, owners = ["motion", "media"];
+  const bounds = { objects: 5, tracks: 2, wireKbps: 128, machines: 0, hourlyMicros: 0, cpuLimitMs: 10 };
+  const tail = { ...zeroUsage(), otherMicros: 100000 };
+  const maximum = { ...tail, objectMs: 15000, mediaBytes: 96000, rowsWritten: 8 };
+  const open = () => meter(reserveJob(ledger(t), run, maximum), { run, start, owners, bounds, tail });
+  const sample = (start, ids = owners) => ({ run, start, end: start + 1000, readings: ids.map(owner =>
+    ({ owner, run, start, end: start + 1000, complete: true, delta: { ...zeroUsage(), rowsWritten: 1 } })) });
+  const next = open();
+  assert.equal(next(sample(start)).cumulative.objectMs, 5000);
+  const second = next(sample(start + 1000));
+  assert.equal(second.cumulative.mediaBytes, 64000);
+  assert.equal(second.cumulative.rowsWritten, 4);
+  for (const ids of [["motion"], ["motion", "motion"], ["media", "other"]]) {
+    const read = open();
+    assert.throws(() => read(sample(start, ids)));
+    assert.throws(() => read(sample(start)));
+  }
+});

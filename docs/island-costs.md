@@ -372,3 +372,13 @@ counters. The observer reserves the full fan-out through shutdown plus billing
 lag and unaccounted RTP bytes. It keeps the larger of this floor and the
 submitted reserve on each resource. Missing readings, lost handles or counter
 resets stop the feed. Stop the generators on refusal and withhold heartbeats.
+
+## Private Phase B campaign meter
+
+Use `scripts/phase-budget.mjs` only on the trusted operator. Hold one ledger outside the checkout for the full campaign. Call `openCampaign` once with conservative prior charges including deployment and diagnostics. Store each cost as integer microdollars or raw units. Reserve a complete run including delays, cleanup and stranded resources with `reserveJob` before granting any lease. A crash leaves that reservation outstanding. Never open another file to retry.
+
+The meter uses the [Durable Objects paid price sheet](https://developers.cloudflare.com/durable-objects/platform/pricing/) with whole overage blocks and no free allowance. It also charges Worker CPU, Worker requests, SFU wire bytes, machine time and other provider charges. Include alarm scheduling writes, index updates, every RPC and every relay copy. Only inbound WebSocket messages get the 20 to 1 adjustment. Sum raw counters across runs before rounding. Recheck rates, billing period, storage retention, taxes and any other charges before launch. A billing period change requires a new baseline including the previous period's full charge.
+
+Supply a fixed owner list, enforced duration and bandwidth bounds and a worst-case shutdown tail. Every one-to-five second window needs complete deltas for every owner. The meter charges every potentially active object and every reserved media stream even during silence. It rejects gaps, duplicate owners, stale time and reservations it cannot cover. These inputs require independent evidence and review. Missing counters cannot be filled from a forecast.
+
+Warn at $18, admit no new job from $20, drain at $22 and stop at $25. Only settle a run after the independent fence and zero grants, leases, machines, sessions and tracks. Include the last gap through teardown in the final counters. Run `node --test scripts/phase-budget.test.mjs` locally to exercise the ledger.
