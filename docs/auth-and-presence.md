@@ -552,6 +552,18 @@ decision. Invalid samples suppress the balancing section's figures while valid s
 Each service has a three-second reply deadline. A timed-out service is labelled separately even when
 the other one answers, and late replies cannot overwrite the result.
 
+The staging Room card also shows recovery when the corresponding pilot is enabled. The admission
+bar counts a pending arrival only when it consumes an extra seat. Reconnects and returning travellers
+reuse their existing seats. Upgrades in progress and pending source releases are shown separately.
+Arrival attempts count upgrades carrying a crossing key. Recoveries count those reclaiming an existing
+destination. Release confirmations count successful checks after a failed release reply. Conflicts
+and errors include ordinary upgrades using the same reservation path. These totals reset on wake.
+
+For the roster, the card shows revision, readiness, checks, accepted repair requests and outage notices
+since wake. The owner read compares each relay's sampled revision with the directory. An earlier or
+later sample can be ordinary timing skew. Review sample times before inferring a lost update. Reading
+these counters cannot trigger a resync or release a seat. No recovery key or reservation list is reported.
+
 ## Capturing a brief player dropout
 
 A remote Ooga disappearing and returning with an open microphone can still be a room reconnect. The client clears its remote roster on socket loss, then retries; an already enabled speaker keeps their microphone intent and mute state through voice restart. A fresh page's muted return is a different path. Late movement snapshots alone do not remove a remote Ooga.

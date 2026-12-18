@@ -3462,11 +3462,26 @@ export class Room extends DurableObject {
     }
     const host = this.players.get(this.hostId);
     const sockets = this.ctx.getWebSockets().length, commons = commonsRoom.size(this), connected = this.players.size - held;
-    const { reserved, expired } = copyRoom.inspectAway(this, Date.now());
+    const { reserved, expired, pending } = copyRoom.inspectAway(this, Date.now());
     // As in worldView, the remainder includes sockets still closing. It can also include an upgrade awaiting admission.
     const seats = { connected, held, activeBodies, commons, otherSockets: Math.max(0, sockets - connected - commons),
-      reserved, expired, occupied: this.players.size + reserved, joiningAccounts: this.joins.size };
+      reserved, expired, occupied: this.players.size + reserved + pending, joiningAccounts: this.joins.size };
+    // Recovery counters survive a new watch but reset on wake. Sample only
+    // existing memory. A roster view would itself trigger a revision check.
+    let crossing, relay;
+    if (this.env.ENVIRONMENT === "staging") {
+      if (this.crossings) {
+        const { attempts, recovered, reconciled, conflicts, failed } = this.crossings;
+        crossing = { attempts, recovered, reconciled, conflicts, failed, pending,
+          upgrading: this.arrivals.size, releasing: this.departures.size };
+      }
+      if (this.roster?.summary) {
+        const { revision, ready, checks, repairs, outages } = this.roster.summary();
+        relay = { revision, ready, checks, repairs, outages };
+      }
+    }
     return { status: this.players.size || commons ? "live" : "empty", players: this.players.size, maxPlayers: MAX_PLAYERS, sockets, seats,
+      crossing, relay,
       zones, hub, hidden, driving, host: host ? host.login : null, followers: this.followers, speaking, listening, pulled, maxPulled, pullCap: 64,
       cleanup: this.cleanupJobs.length, cleanupCap: CLEANUP_JOBS_MAX, doors: this.doorQueue.length + (this.doorActive ? 1 : 0), tickHz: TICK_HZ,
       cleanupAttempt: this.cleanupAttempt || null, cleanupBusy: this.cleanupTasks ? this.cleanupTasks.size : 0,

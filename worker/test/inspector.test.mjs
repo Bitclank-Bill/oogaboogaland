@@ -247,6 +247,28 @@ test("watching counts the Room's real state fan-out, held seats and unexpired tr
   assert.equal(room.inspectState(false).sample, undefined);
 });
 
+test("contract: private recovery totals count only new reservations and expose no keys or roster contents", async () => {
+  const { room, join } = roomHost({ env: { ENVIRONMENT: "staging" } });
+  await join(1, "a");
+  room.away.set(2, { at: 100000 - AWAY_MS });
+  room.away.set(3, { at: 100000 - AWAY_MS - 1 });
+  room.arrivals = new Set([1, 2, 3, 4]);
+  room.departures = new Map([[5, "private-departure"]]);
+  room.crossings = { attempts: 6, recovered: 2, reconciled: 1, conflicts: 1, failed: 0, key: "private-arrival" };
+  room.roster = { changed() {}, view() { assert.fail("a report must not ask the browser to resync"); },
+    summary: () => ({ revision: 11, ready: true, checks: 2, repairs: 1, outages: 0, epoch: "private-epoch" }) };
+  const state = cleanReport({ cls: "Room", name: "island", state: room.inspectState(false) }).state;
+  assert.equal(state.seats.occupied, 4);
+  assert.deepEqual(state.crossing, { attempts: 6, recovered: 2, reconciled: 1, conflicts: 1, failed: 0,
+    pending: 2, upgrading: 4, releasing: 1 });
+  assert.deepEqual(state.relay, { revision: 11, ready: true, checks: 2, repairs: 1, outages: 0 });
+  assert.equal(room.away.size, 2);
+  assert.doesNotMatch(JSON.stringify(state), /private|ticket|session|resumeKey/);
+  room.env.ENVIRONMENT = "production";
+  assert.equal(room.inspectState(false).crossing, undefined);
+  assert.equal(room.inspectState(false).relay, undefined);
+});
+
 test("the room counts every message it sends, NPC frames on counters of their own", async () => {
   const { room, join, counters, accepted } = roomHost();
   const a = await join(1, "a"), b = await join(2, "b");

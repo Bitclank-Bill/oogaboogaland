@@ -2,7 +2,7 @@
 // retained player or socket references, account IDs or message contents. Fixed names bound malformed traffic.
 const TYPES = new Set(["pose", "here", "visible", "hub", "body", "zone", "back", "travel", "hp", "prop", "hand",
   "react", "chat", "pm", "link", "link-all", "call", "mute", "studio", "chalk", "gallery-lift", "suite",
-  "binary", "community", "rejected", "unknown"]);
+  "binary", "community", "site-roster-resync", "rejected", "unknown"]);
 const TICKS = 256;
 const NON_ASCII = /[^\x00-\x7f]/;
 

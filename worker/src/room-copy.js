@@ -231,9 +231,15 @@ export const copyRoom = {
   },
   // Inspector equivalent for a new account. Reading a report must never release a seat or write storage.
   inspectAway(room, now) {
-    let expired = 0;
+    let expired = 0, pending = 0;
     for (const entry of room.away.values()) if (now - entry.at > AWAY_MS) expired++;
-    return { reserved: room.away.size - expired, expired };
+    // A reconnect or a traveller can have an upgrade in progress without
+    // taking another seat. Expired return slots have already stopped counting.
+    if (room.arrivals) for (const id of room.arrivals) {
+      const seat = room.away.get(id);
+      if (!room.players.has(id) && (!seat || now - seat.at > AWAY_MS)) pending++;
+    }
+    return { reserved: room.away.size - expired, expired, pending };
   },
   // The account is back on the island: its kept seat goes. True when it had one.
   returned(room, id) {

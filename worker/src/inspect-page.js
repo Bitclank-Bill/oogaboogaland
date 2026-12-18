@@ -195,6 +195,12 @@ function roomCard(row) {
     ["alarm started", st.alarmStarted ? dur(now() - st.alarmStarted) + " ago" : "none"],
     ["alarm finished", st.alarmFinished ? dur(now() - st.alarmFinished) + " ago" : "none"],
     ["alarm registered", st.alarmRegisteredAt ? (st.alarmRegisteredAt < now() ? "overdue " + dur(now() - st.alarmRegisteredAt) : "in " + dur(st.alarmRegisteredAt - now())) : "none"]]);
+  var c = st.crossing, relay = st.relay;
+  if (c) body += fields([["crossing now", c.upgrading + " upgrading · " + c.pending + " new seats · " + c.releasing + " releasing"],
+    ["since wake", c.attempts + " arrival attempts · " + c.recovered + " recovered"],
+    ["admission", c.reconciled + " releases confirmed after failure · " + c.conflicts + " conflicts · " + c.failed + " errors"]]);
+  if (relay) body += fields([["roster relay", (relay.ready ? "ready" : "local only") + " · revision " + relay.revision],
+    ["since wake", relay.checks + " checks · " + relay.repairs + " repair requests · " + relay.outages + " outage notices"]]);
   body += watchFields(st.sample, row.sampled || row.lastSeen);
   var used = seats ? seats.occupied : st.players;
   var bars = cpuBar(r) + bar(seats ? "admission" : "player records", used, st.maxPlayers, num(used) + " / " + num(st.maxPlayers))
@@ -406,6 +412,12 @@ function renderOwners(data) {
     membership.push(["revision", r.revision], ["completed", clock(r.at)], ["accounts", r.accounts], ["additional chat", r.chatOnline]);
     r.owners.forEach(function (o) {
       membership.push([o.name, o.connected + " connected · " + o.held + " held · " + o.pending + " transferring · " + clock(o.sampled)]);
+      var room = S.objects.get("Room:" + o.name), relay = room && room.state && room.state.relay;
+      if (relay) {
+        var state = stale(room, now()) ? "stale sample" : !relay.ready ? "local only" :
+          relay.revision === r.revision ? "same revision" : relay.revision < r.revision ? "earlier revision" : "later revision";
+        membership.push(["relay at read", state + " · " + relay.revision + " · " + clock(room.sampled || room.lastSeen)]);
+      }
     });
   }
   if (m.owners) m.owners.forEach(function (o) {
