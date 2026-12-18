@@ -20,7 +20,13 @@ export async function rosterReply(call, timeout = 3000) {
   const limit = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new Error("Roster reply timed out")), timeout);
   });
-  try { return await Promise.race([call, limit]); }
+  // All roster replies are data. Dispose their RPC wrapper even if the
+  // timeout won and the original requester no longer needs this sample.
+  const reply = Promise.resolve(call).then(value => {
+    value?.[Symbol.dispose]?.();
+    return value;
+  });
+  try { return await Promise.race([reply, limit]); }
   finally { clearTimeout(timer); }
 }
 
