@@ -195,6 +195,15 @@ function roomCard(row) {
     ["alarm started", st.alarmStarted ? dur(now() - st.alarmStarted) + " ago" : "none"],
     ["alarm finished", st.alarmFinished ? dur(now() - st.alarmFinished) + " ago" : "none"],
     ["alarm registered", st.alarmRegisteredAt ? (st.alarmRegisteredAt < now() ? "overdue " + dur(now() - st.alarmRegisteredAt) : "in " + dur(st.alarmRegisteredAt - now())) : "none"]]);
+  if (seats && seats.venue) {
+    var free = st.maxPlayers - seats.occupied;
+    body += fields([["venue", "one Room · " + seats.locks + " room locks · " +
+      (free < 0 ? (-free) + " over capacity" : free + " unoccupied seats")]]);
+    var delivered = seats.motion;
+    if (delivered) body += fields([["motion since wake", delivered.ticks + " ticks · " +
+      delivered.receivers + " receiver updates · " + delivered.bytes + " B"],
+      ["motion rows", delivered.rows + " sent · " + delivered.deferred + " deferred · " + delivered.failures + " failures"]]);
+  }
   var c = st.crossing, relay = st.relay;
   if (c) body += fields([["crossing now", c.upgrading + " upgrading · " + c.pending + " new seats · " + c.releasing + " releasing"],
     ["since wake", c.attempts + " arrival attempts · " + c.recovered + " recovered"],

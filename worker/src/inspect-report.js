@@ -70,6 +70,7 @@ export const inspectReporter = (ctx, env, cls, nameOf, stateOf) => {
   return {
     on,
     islandPressure,
+    startedAt: Date.now(),
     get meter() { return active(); },
     watched: () => on && watched(Date.now()),
     // A line in the Inspector's log; `p` is the player it is about (its id and login), or null.

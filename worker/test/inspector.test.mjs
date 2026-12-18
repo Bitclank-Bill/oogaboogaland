@@ -537,7 +537,17 @@ test("rule: public venue drain reads are limited to enabled destinations", () =>
     ["dsb-studio", "STUDIO"], ["arcade", "ARCADE"]]) {
     const { room } = roomHost({ name, env: { ENVIRONMENT: "staging", MOVEMENT_HOST: "drain",
       DESTINATION_ADMISSION: "1", ["DESTINATION_" + flag]: "1" } });
-    assert.equal(room.islandOperations().venue, name);
+    room.capacity = 200;
+    room.occupiedSeats = () => 7;
+    room.venueMotion = { stats: () => ({ ticks: 2, rows: 20, receivers: 4, deferred: 3,
+      bytes: 1200, failures: 0, player: "private" }) };
+    const sample = room.islandOperations();
+    assert.equal(sample.venue, name);
+    assert.equal(sample.capacity, 200);
+    assert.equal(sample.occupied, 7);
+    assert.equal(sample.venueMotion.rows, 20);
+    assert.equal(sample.venueMotion.player, undefined);
+    assert.equal(room.inspectState(false).seats.occupied, 7);
     assert.equal(room.inspectState(false).draining, true);
     room.env.MOVEMENT_HOST = "partitioned";
     assert.equal(room.islandOperations().draining, false);

@@ -3466,7 +3466,17 @@ export class Room extends DurableObject {
     let held = 0;
     for (const player of this.players.values()) if (player.held) held++;
     const writes = home ? this.motion?.stats?.() : null;
-    return { ok: true, at, home, venue: venue ? name : null,
+    const capacity = home ? MAX_PLAYERS : this.capacity ?? MAX_PLAYERS;
+    const occupied = this.occupiedSeats?.() ?? this.players.size + reserved + pending;
+    const delivery = venue ? this.venueMotion?.stats() : null;
+    let venueMotion;
+    if (delivery) {
+      const { ticks, receivers, rows, deferred, bytes, failures } = delivery;
+      venueMotion = { ticks, receivers, rows, deferred, bytes, failures };
+    }
+    return { ok: true, at, since: this.inspect.startedAt, home, venue: venue ? name : null,
+      capacity, occupied, venueMotion,
+      doors: this.doorQueue.length + (this.doorActive ? 1 : 0), locks: this.roomLocks.size,
       inputBatches: writes?.inputBatches, frameWrites: writes?.frameWrites,
       draining: env.MOVEMENT_HOST === "drain" || !!(venue && env.DESTINATION_DRAIN?.split(",").some(s => s.trim() === name)),
       sockets: this.ctx.getWebSockets().length, connected: this.players.size - held, held, reserved, pending,
@@ -3508,7 +3518,14 @@ export class Room extends DurableObject {
     // existing memory. A roster view would itself trigger a revision check.
     let crossing, relay, draining;
     if (this.env.ENVIRONMENT === "staging") {
-      draining = this.islandOperations().draining;
+      const ops = this.islandOperations();
+      draining = ops.draining;
+      if (ops.venue) {
+        seats.venue = ops.venue;
+        seats.occupied = ops.occupied;
+        seats.locks = ops.locks;
+        seats.motion = ops.venueMotion;
+      }
       if (this.crossings) {
         const { attempts, recovered, reconciled, conflicts, failed } = this.crossings;
         crossing = { attempts, recovered, reconciled, conflicts, failed, pending,

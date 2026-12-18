@@ -55,9 +55,32 @@ const cleanEvent = (e) => {
 
 export const keyOf = (r) => `${r.cls}:${r.name}`;
 
+// Only an enabled staging venue supplies seats.venue. Its single Room can
+// exceed the generic 64-item array bound. Copy the established player fields
+// explicitly so a large list cannot smuggle extra keys or nested objects.
+const publicRooms = new Set(["emberden-aquarium", "emberden-casino", "timechain-sphere", "dsb-studio", "arcade"]);
+function venueRows(list, state) {
+  const n = state.players, cap = state.maxPlayers;
+  if (!Number.isInteger(n) || !Number.isInteger(cap) || cap < 32 || cap > 1000 ||
+      n <= 64 || n > 1000 || n !== list.length) return undefined;
+  const seen = new Set(), rows = [];
+  for (const p of list) {
+    if (!Number.isSafeInteger(p?.id) || p.id <= 0 || seen.has(p.id) || !p.login || !p.zone ||
+        typeof p.login !== "string" || typeof p.zone !== "string" || !finite(p.since) || !finite(p.heard))
+      return undefined;
+    seen.add(p.id);
+    rows.push({ id: p.id, login: str(p.login, 40), zone: str(p.zone, 96), held: !!p.held,
+      body: str(p.body, 80) || null, hub: !!p.hub, visible: !!p.visible, since: p.since,
+      heard: p.heard, voice: str(p.voice, 12), muted: !!p.muted, pulled: finite(p.pulled) ? p.pulled : 0, host: !!p.host });
+  }
+  return rows;
+}
+
 export const cleanReport = (raw) => {
   if (!raw || typeof raw !== "object" || !CLASSES.includes(raw.cls) || typeof raw.name !== "string" || !NAME.test(raw.name)) return null;
   const state = raw.state && typeof raw.state === "object" && !Array.isArray(raw.state) ? cleanValue(raw.state) : null;
+  if (raw.cls === "Room" && state?.seats?.venue === raw.name && publicRooms.has(raw.name) &&
+      Array.isArray(raw.state.rows) && raw.state.rows.length > 64) state.rows = venueRows(raw.state.rows, state);
   const wake = raw.wake && Number.isSafeInteger(raw.wake.sockets) && raw.wake.sockets >= 0 ? { sockets: raw.wake.sockets } : null;
   const events = Array.isArray(raw.events) ? raw.events.slice(0, 64).map(cleanEvent).filter(Boolean) : [];
   return { cls: raw.cls, name: raw.name, at: Number.isSafeInteger(raw.at) && raw.at > 0 ? raw.at : 0,
