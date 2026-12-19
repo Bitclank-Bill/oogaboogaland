@@ -2821,14 +2821,16 @@
     addChild(phone, dial);
     addChild(phone, handset);
     nodes.push(dial, handset);
-    const office = { room, group, nodes, shades, dial, handset, handsetRest: O.handsetAt.y, lampOn: false, ringUntil: 0, shown: false, everShown: false };
+    const office = { room, group, nodes, shades, dial, handset, handsetRest: O.handsetAt.y, lampOn: false, ringUntil: 0, shown: false, everShown: false, picks: [] };
+    // Pick spheres stay off the graph, as the set dressing's do: a world position under the room's own group would
+    // be transformed twice, and the lamp and the phone could not be poked.
     const toWorld = (x, y, z) => ({ x: room.x + c * x + s * z, y: room.floor + y, z: room.z - s * x + c * z });
     for (const pick of O.picks) {
       const at = toWorld(pick.at.x, pick.at.y, pick.at.z);
-      const node = createNode({ position: at, geometry: PICK_GEOMETRY, sightHidden: true });
-      addChild(group, node);
-      nodes.push(node);
+      const node = createNode({ position: at, geometry: PICK_GEOMETRY });
+      BL.scene.updateWorld(node);
       addTarget(node, { kind: "piece", piece: pick.piece, variant: 0, office, x: at.x, y: at.y, z: at.z, next: 0, weaponType: "none" }, { radius: pick.radius });
+      office.picks.push({ piece: pick.piece, node, local: pick.at, x: at.x, y: at.y, z: at.z });
     }
     addChild(root, group);
     placed.push(group);
@@ -2836,7 +2838,7 @@
     return office;
   };
   const officeSteps = function* (site, slice) {
-    const O = BL.headquartersOffice;
+    const O = BL.headquartersOffice, { pause } = BL.buildTasks;
     O.fit(site.room);
     const baked = yield* O.build.steps(slice);
     const office = assembleOffice(baked, site.room);
@@ -2847,8 +2849,8 @@
       for (const child of node.children) stack.push(child);
     }
     for (const geometry of meshes) {
-      yield* pause(slice);
       renderer.prepareGeometry(geometry);
+      yield* pause(slice);
     }
     site.den = office;
   };
