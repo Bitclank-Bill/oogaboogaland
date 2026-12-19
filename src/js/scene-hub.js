@@ -1313,7 +1313,7 @@
     const plazaRig = firePitRig, hearthRig = headquarters && headquarters.hearth && headquarters.hearth.rig;
     const plazaLamp = plazaRig ? plazaRig.lamp : null;
     const plazaPulse = plazaRig ? 1 + (plazaRig.light - 1) * 1.5 : 1;
-    const hearthK = hearthRig ? 1 + (hearthRig.light - 1) * 1.2 : 1;
+    const hearthK = hearthRig ? 1.25 + (hearthRig.light - 1) * 1.2 : 1;
     let count = 0, approximated = 0, registered = 0;
     for (let i = 0; i < lamps.length; i++) {
       const l = lamps[i], node = l.node;
@@ -1426,49 +1426,55 @@
       LIGHTING_DEBUG.approximatedCount = approximated;
       LIGHTING_DEBUG.tier = webgl ? renderer.quality : "canvas2d";
     }
+    // In a bend the eye can touch the entrance or rock while the subject is still on the slope.
+    // Choose the lights from the space being viewed, independent of which doorway owns the eye.
+    const focus = camera.target, hq = island.headquarters;
+    const inside = headquarters && focus.y < 0 && island.cavityAt(focus.x, focus.z, AREA_COLUMN, hq.caveIndex, focus.y)
+      && AREA_COLUMN.caveIndex === hq.caveIndex && focus.y >= AREA_COLUMN.floor && focus.y < AREA_COLUMN.ceiling;
     // The coil's lamp follows its charge every frame, so a held selection still repaints its slot.
-    if (coilLamp && coilLamp.selected) {
+    if (!inside && coilLamp && coilLamp.selected) {
       const o = coilLamp.slot * 8, s = coilLamp.k * coilLamp.gain * coilCharge.level;
       lights[o + 4] = coilLamp.kind.r * s; lights[o + 5] = coilLamp.kind.g * s; lights[o + 6] = coilLamp.kind.b * s;
     }
-    if (plazaLamp && plazaLamp.selected) {
+    if (!inside && plazaLamp && plazaLamp.selected) {
       const o = plazaLamp.slot * 8, s = plazaLamp.k * plazaLamp.gain;
       lights[o + 4] = plazaLamp.kind.r * s; lights[o + 5] = plazaLamp.kind.g * s; lights[o + 6] = plazaLamp.kind.b * s;
     }
-    if (!keyHit && headquarters && camera.position.y < -1 && cameraCaveIndex && CAMERA_OPENINGS[cameraCaveIndex - 1].headquarters) {
-      const underground = headquarters.sources;
+    if (!keyHit && inside) {
       // The upper hearth cannot cast through the rock into the basement.
-      const below = camera.position.y < island.headquarters.floor;
-      const total = below ? 0 : Math.min(limit, underground.length);
+      const below = focus.y < hq.floor;
+      const underground = headquarters.sources[below ? 1 : 0], total = Math.min(limit, underground.length);
+      headquarters.hearth.selected = false;
       for (let i = 0; i < underground.length; i++) underground[i].selected = false;
       for (let i = 0; i < total; i++) {
         let nearest = null, distance = Infinity;
         for (let n = 0; n < underground.length; n++) {
           const l = underground[n];
           const d = (l.x - camera.position.x) ** 2 + (l.y - camera.position.y) ** 2 + (l.z - camera.position.z) ** 2;
+          if (!l.selected && l.rig) { nearest = l; break; }
           if (!l.selected && d < distance) { nearest = l; distance = d; }
         }
-        const l = nearest, o = i * 8, sky = l.daylight ? 0.12 + RENDER_OPTS.day * 0.88 : 1;
-        const kk = l.rig ? hearthK : 1;
+        const l = nearest, o = i * 8;
+        const kk = l.rig ? hearthK : l.gain;
         l.selected = true;
         l.slot = i;
         lights[o] = l.x;
         lights[o + 1] = l.y;
         lights[o + 2] = l.z;
-        lights[o + 3] = l.daylight ? 11 : 9;
-        lights[o + 4] = (l.daylight ? 0.8 : 1) * sky * kk;
-        lights[o + 5] = (l.daylight ? 0.88 : 0.65) * sky * kk;
-        lights[o + 6] = (l.daylight ? 1 : 0.3) * sky * kk;
-        lights[o + 7] = 0;
+        lights[o + 3] = l.radius;
+        lights[o + 4] = 1.65 * kk;
+        lights[o + 5] = 0.73 * kk;
+        lights[o + 6] = 0.23 * kk;
+        lights[o + 7] = 1;
         LIGHTING_DEBUG.selectedIds[i] = l.id;
       }
       for (let i = total; i < LIGHT_CAPACITY; i++) LIGHTING_DEBUG.selectedIds[i] = null;
       RENDER_OPTS.lightCount = lampLights = LIGHTING_DEBUG.activeFullLightCount = LIGHTING_DEBUG.selectedCount = total;
     }
     const hearth = headquarters && headquarters.hearth;
-    if (hearth?.selected && camera.position.y < -1 && cameraCaveIndex && CAMERA_OPENINGS[cameraCaveIndex - 1].headquarters) {
+    if (inside && hearth.selected) {
       const o = hearth.slot * 8;
-      lights[o + 4] = hearthK; lights[o + 5] = 0.65 * hearthK; lights[o + 6] = 0.3 * hearthK;
+      lights[o + 4] = 1.65 * hearthK; lights[o + 5] = 0.73 * hearthK; lights[o + 6] = 0.23 * hearthK;
     }
     if (!keyHit) {
       key.tx = camera.target.x; key.ty = camera.target.y; key.tz = camera.target.z;
@@ -2953,6 +2959,22 @@
     addChild(root, disc);
     placed.push(disc);
     solids.add(disc);
+    const dress = (geometry, x = 0, y = 0, z = 0, yaw = 0) => {
+      const node = createNode({ geometry, position: { x, y, z }, rotation: { x: 0, y: yaw, z: 0 }, sightHidden: true });
+      addChild(root, node);
+      placed.push(node);
+    };
+    for (const level of [island.headquarters, basement]) {
+      dress(headquartersModels.hall(level));
+      for (const ramp of level.ramps) dress(headquartersModels.passage(island, ramp));
+      let frame;
+      for (const opening of island.headquarters.windows) {
+        if (opening.kind !== "ramp" || !!opening.basement !== (level === basement)) continue;
+        frame ||= headquartersModels.windowFrame(opening);
+        const radius = Math.hypot(opening.x, opening.z) + level.ramps[0].width / 2 - 0.24;
+        dress(frame, Math.sin(opening.angle) * radius, opening.sill, -Math.cos(opening.angle) * radius, -opening.angle);
+      }
+    }
     const room = createNode({ position: { x: 0, y: floor, z: 0 }, geometry: headquartersModels.room() });
     addChild(root, room);
     placed.push(room);
@@ -2972,11 +2994,11 @@
       const bounds = BL.scene.boundsOf(node.geometry);
       entrances.push({ roomIndex, node, basement: lower, ramp, sr: Math.sin(node.rotation.y), cr: Math.cos(node.rotation.y), radius: Math.hypot(Math.max(Math.abs(bounds.min[0]), Math.abs(bounds.max[0])) * node.scale.x, Math.max(Math.abs(bounds.min[2]), Math.abs(bounds.max[2]))), minY: node.position.y + bounds.min[1], maxY: node.position.y + bounds.max[1] });
     };
-    const torchAt = (x, y, z) => {
+    const torchAt = (x, y, z, lower, ramp = false) => {
       const node = createNode({ position: { x, y, z }, geometry: hubModels.torch(), glow: 0.85, matrixEmissiveLiving: true });
       addChild(root, node);
       placed.push(node);
-      lights.push({ id: `headquarters:${lights.length}`, node, x, y: y + 1.6, z });
+      lights.push({ id: `headquarters:${lights.length}`, node, x, y: y + 1.36, z, lower, radius: ramp ? 6.6 : 5.3, gain: ramp ? 1.21 : 0.95 });
     };
     // Existing network bed numbers precede every new bunk on either tier.
     for (const legacy of [true, false]) for (const level of [island.headquarters, basement]) for (const cave of level.rooms) {
@@ -2986,6 +3008,8 @@
       addEntrance(entrance, i, level === basement);
       const dimensions = headquartersModels.MATTRESS, across = -(cave.width / 2 - dimensions.wallInset - dimensions.width / 2), along = cave.depth / 2 - dimensions.wallInset - dimensions.depth / 2;
       const sx = Math.sin(angle), cx = Math.cos(angle), geometry = LAZY_BEDDING ? headquartersModels.mattressPlaceholder(cave) : headquartersModels.mattress(cave);
+      const jamb = 2.25 * entrance.scale.x;
+      torchAt(cave.entrance.x + cx * jamb - sx * 0.36, cave.floor + 0.8, cave.entrance.z + sx * jamb + cx * 0.36, level === basement);
       const sign = createNode({ position: { x: cave.entrance.x - sx * 0.28, y: cave.floor + 3.78, z: cave.entrance.z + cx * 0.28 }, rotation: { x: 0, y: -angle, z: 0 }, geometry: headquartersModels.roomSign(cave, LAZY_BEDDING), matrixSignLiving: true });
       addChild(root, sign);
       placed.push(sign);
@@ -3062,13 +3086,23 @@
     };
     for (let i = 0; i < island.headquarters.ramps.length; i++) addRampMarker(island.headquarters.ramps[i], "HQ", 0, i);
     for (let i = 0; i < basement.ramps.length; i++) addRampMarker(basement.ramps[i], "B1", floor, i + 2);
-    for (const ramp of island.headquarters.ramps) {
-      const p = ramp.samples[ramp.windowIndices[1]], angle = Math.atan2(p.x, -p.z), radius = Math.hypot(p.x, p.z) - 1.6;
-      torchAt(Math.sin(angle) * radius, p.y + 0.6, -Math.cos(angle) * radius);
+    for (const level of [island.headquarters, basement]) for (const ramp of level.ramps) {
+      for (let s = 3; s < ramp.descentLength; s += 6.5) {
+        const i = ramp.samples.findIndex(p => p.s >= s), p = ramp.samples[i], next = ramp.samples[i + 1];
+        const d = (ramp.width / 2 - 0.18) * ramp.direction / (next.s - p.s);
+        torchAt(p.x - (next.z - p.z) * d, p.y + 0.83, p.z + (next.x - p.x) * d, level === basement, true);
+      }
     }
+    for (const side of [-1, 1]) torchAt(side * 4.85, basement.floor, 0, true);
     const firepit = createNode({ position: { x: 0, y: floor, z: 0 }, geometry: headquartersModels.hearth() });
     solids.add(firepit);
-    // The island's voxel flame burns in the HQ hearth too; its embers are the hub's critter batch at the hearth.
+    // Smooth tongues share one mesh and sway with the shader. The live rig supplies sparks, flicker and ignition.
+    const rand = BL.math.mulberry32(1541);
+    for (let j = 0; j < 7; j++) {
+      const a = j * Math.PI / 3, r = j === 6 ? 0 : 0.685, size = j === 6 ? 5.65 : 1.85 + rand() * 1.8;
+      addChild(firepit, createNode({ geometry: BL.blaze.smooth(), sightHidden: true, position: { x: r * Math.sin(a), y: 0.52, z: -r * Math.cos(a) },
+        rotation: { x: 0, y: a, z: 0 }, scale: { x: size, y: size, z: size } }));
+    }
     const scale = 2, rig = BL.blaze.createVoxelRig({ scale, sightHidden: true });
     addChild(firepit, rig.root);
     fireRigs.push(rig);
@@ -3076,11 +3110,14 @@
     fireHazards.push({ node: rig.root, boxes: rig.boxes.map(n => n * scale), pit: firepit, x: 0, y: floor, z: 0, scale, avoidRadius: FIRE_AVOID_RADIUS * scale });
     addChild(root, firepit);
     placed.push(firepit);
-    const hearth = { id: "headquarters:hearth", node: rig.root, rig, x: 0, y: floor + 0.6 * scale, z: 0, phase: 23 };
+    const hearth = { id: "headquarters:hearth", node: rig.root, rig, x: 0, y: floor + 2, z: 0, lower: false, radius: 13, phase: 23 };
     lights.push(hearth);
-    // The hearth is the only shared HQ point light.
-    // Windows and ramp torches stay physical/emissive; no camera-proximity light spills into an unclaimed room.
-    const sources = [hearth];
+    for (let i = 0; i < 4; i++) {
+      const a = i * Math.PI / 2;
+      lights.push({ id: `headquarters:coals:${i}`, x: 1.55 * Math.sin(a), y: floor + 0.78, z: -1.55 * Math.cos(a), lower: false, radius: 5.6, gain: 0.53 });
+    }
+    // Rank the nearest torches within the current tier's light budget. Keep the hearth first upstairs.
+    const sources = [lights.filter(l => !l.lower), lights.filter(l => l.lower)];
     // One destination per landing, shared by the walking view and both maps.
     // The sampled routes run on across the flat floor after the slope ends.
     const landings = [], foot = ramp => ramp.samples.find(p => p.y === ramp.samples.at(-1).y);

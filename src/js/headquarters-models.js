@@ -1,4 +1,5 @@
-// Cached geometry for the underground HQ and its basement: `room`, `entranceRamp`, `roomEntrance`,
+// Geometry for the underground HQ and its basement. Hall and passage finishes follow the terrain profile.
+// Cached pieces include `room`, `entranceRamp`, `roomEntrance`,
 // `rampEntrance`, `mattress` (blanket plus a pillow carrying the same LifeHash a quarter turn round),
 // `roomSign` (the first eight hex of that hash), `MATTRESS` and `ROOM_RADIUS`. Signs and beds reuse geometry
 // by the stable room key, independent of the tier and the order of doors.
@@ -202,20 +203,111 @@
     return { x: 4.2 * sx, z: -4.2 * cz, sx, cz, yaw: -angle };
   });
   const seatHeight = 0.58;
-  // Each band shares its boundary vertices with the adjacent stonework.
-  // Keep the top flush all the way to both unguarded edges.
-  const disc = ({ radius, innerRadius }) => {
-    const rings = [], segments = 128;
-    const band = (profile, color) => rings.push(BL.models.lathe({ profile, segments, color }));
-    band([[radius, -0.65], [radius, -0.15], [radius - 0.15, 0], [radius - 0.45, 0]], STONE[1]);
-    band([[radius - 0.45, 0], [radius - 0.55, 0]], "#cc9851");
-    for (let i = 0; i < 8; i++) {
-      const step = (radius - innerRadius - 1.1) / 8, outer = radius - 0.55 - i * step;
-      band([[outer, 0], [outer - step, 0]], i % 2 ? "#948371" : "#897968");
+  // A course goes round the axis like a lathe, but the stones can change colour at each joint.
+  // Share the seam and omit the buried faces between courses.
+  const course = (geo, outer, high, inner, low, count, ink, emissive) => {
+    const first = geo.verts.length / 3;
+    for (let i = 0; i < count; i++) {
+      const a = i * Math.PI * 2 / count, x = Math.cos(a), z = Math.sin(a);
+      geo.verts.push(x * outer, high, z * outer, x * inner, low, z * inner);
+      const j = first + i * 2, next = i + 1 < count ? j + 2 : first;
+      BL.models.face(geo, [j, j + 1, next + 1, next], ink(i), { emissive });
     }
-    band([[innerRadius + 0.55, 0], [innerRadius + 0.45, 0]], "#cc9851");
-    band([[innerRadius + 0.45, 0], [innerRadius, 0], [innerRadius, -0.65], [radius, -0.65]], STONE[1]);
-    return merge(...rings);
+  };
+  const inks = (...hex) => hex.map(BL.math.hexToRgb);
+  const disc = ({ radius, innerRadius }) => {
+    const geo = BL.models.geometry(), rand = BL.math.mulberry32(1541);
+    const tiles = inks("#ab9276", "#9e836a", "#8a715c", "#ae946f"), [brass, dark, light] = inks("#be8950", "#635547", "#786858");
+    const stone = () => tiles[Math.floor(rand() * tiles.length)], band = () => brass;
+    for (let i = 0; i < 12; i++) {
+      const r = innerRadius + i;
+      course(geo, i === 11 ? radius : r + 1, 0, r, 0, 144, i === 0 || i === 6 || i === 11 ? band : stone, 0.09);
+    }
+    course(geo, innerRadius, 0, innerRadius, -0.72, 144, band, 0.09);
+    course(geo, innerRadius, -0.72, radius, -0.72, 144, i => i % 2 ? dark : light, 0.09);
+    course(geo, radius, -0.72, radius, 0, 144, band, 0.09);
+    return geo;
+  };
+  // The walk stays bare above the drop. The lip, coloured stripe and studs all face into the hall
+  // below the balcony floor. Inlays sit just above the solid voxel floor, clear of the shaft bevel.
+  const hall = ({ innerRadius: r, floor, balconyFloor: top, hole }) => {
+    const geo = BL.models.geometry(), rand = BL.math.mulberry32(1904);
+    const [oak, wood, lip, gold, tone, ray, bronze, umber] = inks("#765133", "#7e583b", "#dca65c", "#ecad4e",
+      hole ? "#267979" : "#a6452a", "#966339", "#a77b4d", "#916a42");
+    const tiles = inks("#493932", "#514037", "#483830", "#4d3b32", "#54433a");
+    const edge = (a, b, depth, color, glow) => course(geo, r - depth, top - a, r - depth, top - b, 360, color, glow);
+    course(geo, r + 0.25, top + 0.009, r - 0.18, top + 0.009, 360, () => lip, 0.3);
+    edge(-0.009, 1.24, 0.18, i => i % 3 ? oak : wood, 0.16);
+    edge(0.035, 0.17, 0.2, () => lip, 0.3);
+    edge(1.075, 1.21, 0.2, () => lip, 0.3);
+    edge(0.46, 0.91, 0.195, () => tone, 0.22);
+    course(geo, r - 0.18, top - 1.24, r + 0.25, top - 1.24, 360, () => oak, 0.16);
+    const arc = (a, b, ri, ro, y, h, color, emissive) => {
+      const n = geo.verts.length / 3;
+      for (const t of [a, b]) geo.verts.push(ro * Math.cos(t), y, ro * Math.sin(t), ri * Math.cos(t), y - h, ri * Math.sin(t));
+      BL.models.face(geo, [n, n + 1, n + 3, n + 2], color, { emissive });
+    };
+    for (let i = 0; i < 72; i++) {
+      const a = i * Math.PI / 36;
+      arc(a, a + 0.16 / r, r - 0.21, r - 0.21, top - 0.6, 0.16, gold, 0.75);
+    }
+    const start = hole ? hole.mouthRadius : 1.5;
+    for (let d = start; d < r; d++) {
+      course(geo, Math.min(r, d + 1), floor + 0.006, d, floor + 0.006, 120, () => tiles[Math.floor(rand() * tiles.length)], 0.075);
+    }
+    for (let i = 0; i < 40; i++) {
+      const a = i * Math.PI / 20;
+      arc(a, a + 0.014, 4.55, r - 0.2, floor + 0.014, 0, ray, 0.14);
+    }
+    for (const d of [5.05, r - 0.65]) course(geo, d + 0.15, floor + 0.022, d, floor + 0.022, 200, () => tone, 0.38);
+    if (hole) {
+      const rim = i => i % 4 ? bronze : umber;
+      course(geo, hole.mouthRadius + 0.12, floor + 0.025, hole.mouthRadius - 0.18, floor + 0.025, 120, rim, 0.23);
+      course(geo, hole.mouthRadius - 0.18, floor + 0.025, hole.radius, floor - hole.rimDepth + 0.17, 120, rim, 0.23);
+      course(geo, hole.mouthRadius + 0.12, floor + 0.031, hole.mouthRadius, floor + 0.031, 120, () => gold, 0.78);
+    }
+    geo.castShadow = false;
+    return geo;
+  };
+
+  // Lay the preview's five courses and two guide strips across the actual curved route. Use the
+  // playable support mesh for the height at each joint, including the tighter inside bends.
+  const passage = (island, ramp) => {
+    const geo = BL.models.geometry(), route = ramp.samples, w = ramp.width;
+    const tiles = inks("#907564", "#836755", "#96775c", "#8e6d52", "#88725c");
+    const tint = BL.math.hexToRgb(ramp.basement ? "#35daca" : "#ecad4e");
+    const offsets = [-0.45, -0.3, -0.1, 0.1, 0.3, 0.45, -0.435, -0.416, 0.416, 0.435];
+    const stride = offsets.length;
+    for (let i = 0; i < route.length; i++) {
+      const p = route[i], a = route[Math.max(0, i - 1)], b = route[Math.min(route.length - 1, i + 1)];
+      const dx = b.x - a.x, dz = b.z - a.z, unit = w / Math.hypot(dx, dz);
+      for (let k = 0; k < stride; k++) {
+        const d = offsets[k] * unit, x = p.x - d * dz, z = p.z + d * dx;
+        const y = island.supportAt(x, z, p.y, 0.3);
+        geo.verts.push(x, (Math.abs(y - p.y) < 0.2 ? y : p.y) + (k < 6 ? 0.012 : 0.026), z);
+      }
+      if (!i) continue;
+      for (const k of [0, 1, 2, 3, 4, 6, 8]) {
+        const j = (i - 1) * stride + k, tile = tiles[(k * 3 + Math.floor(p.s * 1.25)) % 5];
+        BL.models.face(geo, [j, j + 1, j + 1 + stride, j + stride], k < 5 ? tile : tint, { emissive: k < 5 ? 0.08 : 0.65 });
+      }
+    }
+    geo.castShadow = false;
+    return geo;
+  };
+  const windowFrame = (opening) => {
+    const parts = [], half = opening.width / 2, height = opening.height;
+    const bar = (x, y, z, endX, endY, size, color, light = 0) => parts.push(BL.models.beam(x, y, z, endX, endY, z, size, color, light));
+    for (const side of [-1, 1]) {
+      const x = side * (half + 0.06);
+      bar(x, -0.16, 0, x, height + 0.19, 0.21, "#583521");
+      for (const y of [0.08, height - 0.07]) bar(x, y - 0.08, 0.03, x, y + 0.08, 0.26, "#a86d35", 0.15);
+    }
+    for (const y of [-0.075, height + 0.08]) {
+      bar(-half - 0.32, y, 0, half + 0.32, y, 0.22, "#704727");
+      bar(-half - 0.26, y - 0.02, 0.128, half + 0.26, y - 0.02, 0.055, opening.basement ? "#40cdbb" : "#efaf52", 0.72);
+    }
+    return merge(...parts);
   };
   const room = cached(() => {
     const { bevelBox, turnedY, moved } = BL.models;
@@ -247,13 +339,23 @@
         : bevelBox({ w: width + 0.04, h: 0.12, d: rim + 0.12, color: "#2c2d32", bevel: 0.04 });
       parts.push(turnedY(moved(block, 0, row < 2 ? (row + 0.5) * ch : 2 * ch + 0.06, r + rim / 2), angle));
     }
-    parts.push(BL.models.lathe({ profile: [[r, 0], [r, 0.08], [0, 0.08]], segments: count, color: "#30221e" }));
-    for (let i = 0; i < 8; i++) {
-      const angle = i * Math.PI / 4;
-      parts.push(turnedY(bevelBox({ w: 1.3, h: 0.22, d: 0.24, bevel: 0.045, color: i % 2 ? "#5a3929" : "#40291c",
-        offset: { x: 0.54, y: 0.19 + i % 2 * 0.16, z: 0.32 } }), angle));
+    parts.push(BL.models.lathe({ profile: [[r, 0], [r, 0.23], [0, 0.23]], segments: 32, color: "#45170d", emissive: 0.12 }));
+    const surround = merge(...parts), rand = BL.math.mulberry32(1904);
+    const coals = ["#ff6924", "#431912", "#bb3311", "#ffab31"];
+    for (let i = 0; i < 170; i++) {
+      const a = i * 2.4, radius = Math.sqrt(rand()) * 1.37;
+      parts.push(turnedY(box({ w: 0.115 + rand() * 0.14, h: 0.06 + rand() * 0.1, d: 0.12 + rand() * 0.14,
+        offset: { x: radius, y: 0.26 }, color: coals[i % 4], emissive: i % 4 === 1 ? 0.1 : 0.81 }), a));
     }
-    return merge(...parts);
+    const point = (r, a, y) => [r * Math.sin(a), y, -r * Math.cos(a)];
+    for (let k = 0; k < 9; k++) {
+      const a = k * Math.PI * 2 / 9;
+      parts.push(BL.models.beam(...point(1.29, a, 0.43), ...point(0.33, a + 2.25, 0.89 + rand() * 0.18), 0.26, k % 2 ? "#452116" : "#251d19"));
+      parts.push(BL.models.beam(...point(1.24, a, 0.52), ...point(0.57, a + 0.11, 0.75), 0.05, "#eb4515", 0.8));
+    }
+    const geo = merge(...parts);
+    geo.collisionGeometry = surround;
+    return geo;
   });
   // Rough cairns sit outside the clear entrance at x = +/-2.3; the slope begins between them.
   const entranceRamp = cached(() => {
@@ -331,5 +433,5 @@
     geo.bunk = { ...BUNK, ladder: { x: ladderX, z: ladderZ } };
     return geo;
   });
-  BL.headquartersModels = { disc, room, hearth, benches, seatHeight, entranceRamp, roomEntrance, rampEntrance, mattress, mattressSteps, mattressPlaceholder, roomSign, rampMarkerLabel, rampMarkerArrow, bunkFrame, BUNK, MATTRESS, ROOM_RADIUS };
+  BL.headquartersModels = { hall, passage, windowFrame, disc, room, hearth, benches, seatHeight, entranceRamp, roomEntrance, rampEntrance, mattress, mattressSteps, mattressPlaceholder, roomSign, rampMarkerLabel, rampMarkerArrow, bunkFrame, BUNK, MATTRESS, ROOM_RADIUS };
 })();
