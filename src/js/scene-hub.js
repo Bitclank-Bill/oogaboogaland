@@ -188,42 +188,6 @@
   // How tall a remote visitor's Ooga stands for the crew's walkers (`outsideActorHeight`).
   const REMOTE_BODY_HEIGHT = 2.2;
   const SCENERY_CLEARANCE = 0.25;
-  // The plaza library: a shallow nook cut into the hillside between the headquarters and the Timechain stairs,
-  // a little further round the hill than the flight's terrace, its stone mouth facing the pile. The island cuts
-  // the chamber (the `nook` option of `terrain.island`); the scene dresses it with shelves and a stone mouth.
-  // `floor`, `width`, `depth` and `height` shape the cut; `entry` is the short cut up from the meadow to the mouth
-  // and `reach` its ground claim. A book opens in the shared board window; its link opens the site itself in a new
-  // tab, since a page from elsewhere cannot be framed here.
-  const LIBRARY = (() => {
-    const bearing = 227 * Math.PI / 180, radius = MEADOW - 1.25;
-    // Match the side of the Headquarters bluff, parallel to its 10:15 tunnel axis, rather than aiming at the pile.
-    // The terrain cut, shelving and picks all share this frame.
-    const ry = Math.PI / 2 - 10.25 / 12 * Math.PI * 2;
-    return {
-      x: Math.sin(bearing) * radius, z: -Math.cos(bearing) * radius, ry,
-      floor: 0.25, width: 5.4, depth: 0.78, height: 3.3, entry: 1.1, reach: 3.25
-    };
-  })();
-  const BOOKS = [
-    {
-      title: "Learn Me A Bitcoin", heading: ["LEARN ME", "A BITCOIN"], site: "LEARNMEABITCOIN.COM",
-      href: "https://learnmeabitcoin.com/", label: "Read Learn Me A Bitcoin (new tab)",
-      blurb: "A plain-English guide to how Bitcoin works: keys, transactions, mining and the Lightning Network, one idea at a time.",
-      note: "Learn Me A Bitcoin explains Bitcoin a piece at a time: what a key is, how a transaction is made, what miners do, and how the Lightning Network moves sats. The link below opens it in a new tab."
-    },
-    {
-      title: "Bitcoin.org", heading: ["BITCOIN.ORG"], site: "BITCOIN.ORG",
-      href: "https://bitcoin.org/", label: "Read Bitcoin.org (new tab)",
-      blurb: "The original home of Bitcoin: what it is, how to choose a wallet, and how to run your own node.",
-      note: "Bitcoin.org answers the first questions: what Bitcoin is, how to get a wallet, how to accept payments, and how to run a full node. The link below opens it in a new tab."
-    },
-    {
-      title: "The Bitcoin Whitepaper", heading: ["THE BITCOIN", "WHITEPAPER"], site: "BITCOIN.ORG/BITCOIN.PDF",
-      href: "https://bitcoin.org/bitcoin.pdf", label: "Read the whitepaper (new tab)",
-      blurb: "Satoshi Nakamoto's 2008 paper, nine pages that set out a purely peer-to-peer version of electronic cash.",
-      note: "Bitcoin: A Peer-to-Peer Electronic Cash System, by Satoshi Nakamoto, 2008. The link below opens the paper itself in a new tab."
-    }
-  ];
   const MEADOW_INNER = 5, MEADOW_OUTER = MEADOW - 1.5, CLIFF_INNER = MEADOW + 1.5, CLIFF_OUTER = RADIUS - 1;
   const LADDER_Z = -3.6, LADDER_LEAN = 0.65;
   // Two disjoint annuli keep sparse clouds around the horizon, passing below and above the bridges.
@@ -360,7 +324,7 @@
   // mouth wears (`copyBarred`, through `crossesSealedCave`); the doors that change scene refuse with SEALED. Only the
   // main island stands: the Mempool island, Merge Rock, the Timechain Sphere's islet and ₿IFRÖST's islet go with their
   // bridges, Heimdall, the Oogatron, the OBL cave's mirror, the signs over the sealed mouths, every cave's banners, lanterns,
-  // lamp strings and the pieces outside it (the lab's dice and chalkboard and the like, the loose ones' physics resting), ₿IFRÖST's arch, the plaza's library (the hill it was cut into whole again, `libraryPlugNode`), the islets out at sea and the gulls and sails round the island
+  // lamp strings and the pieces outside it (the lab's dice and chalkboard and the like, the loose ones' physics resting), ₿IFRÖST's arch, the islets out at sea and the gulls and sails round the island
   // (`copyOffMap`, hidden
   // in `copyMask`, so they neither draw nor stand anywhere to walk on or bump into: a walker off a bridgehead falls to
   // the water and comes back by the pile), their lamps take no light (`copyOff`), and none of them runs: the Mempool
@@ -448,7 +412,6 @@
     updatePoolEffectsActivity();
     lampSelValid = false;
     copySeal(on);
-    if (libraryPlugNode) libraryPlugNode.visible = on;
     layoutClouds(on);
     solids.sync(); totemSolids.sync();
   };
@@ -1999,87 +1962,6 @@
     lawn.node.instanceVersion++;
     lawn.version = island.path.version;
   };
-  // The plaza library: the fitted nook in the hillside between the headquarters and the Timechain stairs, its
-  // mouth facing the pile. The island has cut its chamber; this dresses it, claims its ground and gives each
-  // shelf of books its pick. A tap on a shelf opens that book in the shared board window.
-  const buildLibrary = () => {
-    const cos = Math.cos(LIBRARY.ry), sin = Math.sin(LIBRARY.ry);
-    const node = place(hubModels.libraryNook(), LIBRARY.x, LIBRARY.z, LIBRARY.ry, LIBRARY.floor);
-    solids.add(node);
-    // A chat's copy takes the library down, its lamps out and its shelves' targets with it.
-    copyOffMap.push(node);
-    claim(LIBRARY.x, LIBRARY.z, LIBRARY.reach);
-    // Matching lanterns on both jambs, their warm light coming up with the island's other lanterns.
-    const lampY = 2.8, lampZ = 0.21;
-    for (const lampX of [-2.595, 2.595]) {
-      const lampNode = createNode({ geometry: hubModels.libraryLamp(), position: { x: lampX, y: lampY, z: lampZ } });
-      addChild(node, lampNode);
-      const lamp = addLamp(lampNode, LAMP.lantern, LIBRARY.x + cos * lampX + sin * lampZ, LIBRARY.floor + lampY - 0.34, LIBRARY.z - sin * lampX + cos * lampZ, true, 0, "library");
-      lamp.nightOnly = lamp.copyOff = true;
-    }
-    // The lower two rows share the first book, the next two the second; the top row opens the whitepaper link panel.
-    // Picks cover the books and scrolls at their new shallow face without swallowing adjacent rows.
-    for (let i = 0; i < hubModels.LIBRARY_SHELF_Y.length; i++) {
-      const ly = hubModels.LIBRARY_SHELF_Y[i] + 0.23, index = Math.floor(i / 2);
-      for (const lx of [-2.2, -1.65, -1.1, -0.55, 0, 0.55, 1.1, 1.65, 2.2]) {
-        const lz = -0.28;
-        const pick = createNode({ position: { x: LIBRARY.x + cos * lx + sin * lz, y: LIBRARY.floor + ly, z: LIBRARY.z - sin * lx + cos * lz }, geometry: PICK_GEOMETRY });
-        BL.scene.updateWorld(pick);
-        copyOffMap.push(pick);
-        addTarget(pick, { kind: "book", index, priority: 2, node: pick, x: pick.position.x, y: pick.position.y, z: pick.position.z, weaponType: "none" }, { radius: 0.33 });
-      }
-    }
-    buildLibraryPlug();
-    return node;
-  };
-  // A chat's copy has no library, and the hill it was cut into stands whole again (`libraryPlugNode`): the nook's
-  // cells filled back with rock, each the colour of the hill's own cell at that height a little way out beside the cut,
-  // so its strata and its turf run on across, and none where the hill beside stands no higher. Made once an island from
-  // the island's own queries, shown and stood on only in the copy (`copyMode`; a hidden solid stops nobody).
-  const LIBRARY_PLUGS = new WeakMap();
-  let libraryPlugNode = null;
-  const libraryPlugGeometry = () => {
-    if (LIBRARY_PLUGS.has(island)) return LIBRARY_PLUGS.get(island);
-    const [U, ox, oy, oz] = island.sightGrid, PALETTE = island.cutawaySource.palette, cos = Math.cos(LIBRARY.ry), sin = Math.sin(LIBRARY.ry);
-    const half = LIBRARY.width / 2, out = half + 2.5 * U, reach = Math.hypot(half, LIBRARY.depth + LIBRARY.entry) + 2 * U;
-    const gx0 = Math.floor((LIBRARY.x - reach - ox) / U), gz0 = Math.floor((LIBRARY.z - reach - oz) / U);
-    const gy0 = Math.floor((LIBRARY.floor - U - oy) / U), gy1 = Math.ceil((LIBRARY.floor + LIBRARY.height + U - oy) / U);
-    const n = Math.ceil(2 * reach / U) + 2, grid = BL.terrain.makeGrid(n, gy1 - gy0 + 1, n);
-    const beside = (lx, lz, y) => island.rockMaterialAt(LIBRARY.x + cos * lx + sin * lz, y, LIBRARY.z - sin * lx + cos * lz);
-    // The cut's own dark stone (its floor, and the walls and roof a step round it) is covered too, as the hill.
-    const dark = [PALETTE[7], PALETTE[9]];
-    let cells = 0;
-    for (let i = 0; i < n; i++) for (let k = 0; k < n; k++) {
-      const x = ox + (gx0 + i + 0.5) * U, z = oz + (gz0 + k + 0.5) * U, dx = x - LIBRARY.x, dz = z - LIBRARY.z;
-      const lx = cos * dx - sin * dz, lz = sin * dx + cos * dz;
-      if (Math.abs(lx) > half + U || lz > LIBRARY.entry + U || lz < -LIBRARY.depth - U) continue;
-      const cut = Math.abs(lx) <= half && lz <= LIBRARY.entry && lz >= -LIBRARY.depth, side = lx < 0 ? -out : out;
-      for (let j = 0; j < grid.sy; j++) {
-        const y = oy + (gy0 + j + 0.5) * U;
-        if (island.solidAt(x, y, z) ? !dark.includes(island.rockMaterialAt(x, y, z)) : !cut) continue;
-        // Where the hill beside is air at that height: the rock straight behind the nook, and under the hill (behind its
-        // face) plain stone, so no cell of the cut is left open.
-        const rock = beside(side, lz, y) || beside(-side, lz, y) || (lz < 0 ? beside(lx, -LIBRARY.depth - 2.5 * U, y) || PALETTE[5] : null);
-        if (!rock) continue;
-        const index = PALETTE.indexOf(rock);
-        grid.set(i, j, k, index > 0 ? index : 5);
-        cells++;
-      }
-    }
-    const geometry = cells ? BL.terrain.gridGeometry(grid, { unit: U, palette: PALETTE, origin: { x: ox + gx0 * U, y: oy + gy0 * U, z: oz + gz0 * U } }) : null;
-    LIBRARY_PLUGS.set(island, geometry);
-    return geometry;
-  };
-  const buildLibraryPlug = () => {
-    const geometry = libraryPlugGeometry();
-    if (!geometry) return;
-    // A few millimetres proud of the hill about the nook's middle, so where it covers the cut's dark stone it is the
-    // nearer of two faces in one plane.
-    const k = 1.002, cx = LIBRARY.x, cy = LIBRARY.floor + LIBRARY.height / 2, cz = LIBRARY.z;
-    libraryPlugNode = createNode({ geometry, visible: copyOn, position: { x: cx * (1 - k), y: cy * (1 - k), z: cz * (1 - k) }, scale: { x: k, y: k, z: k } });
-    addChild(root, libraryPlugNode);
-    solids.add(libraryPlugNode);
-  };
   // Palms: single palms spread evenly across the meadow, from beside the pile's ring out to the cliffs, and groves
   // of one to three on the cliff tops. Each is its own node on one of three shared geometries, so the wind bends
   // every crown on its own phase for three draws; each claims its own slot, so nothing else stands in its trunk or
@@ -2177,19 +2059,6 @@
       }
       if (best === PALM_GAP) break;
       meadowPalms.push(plant(x, z));
-    }
-    // The palm that stood against the hill in the library's frontage steps a couple of metres out into the meadow,
-    // so the widened nook and the stone above it stand clear of its crown.
-    const axis = Math.atan2(LIBRARY.x, -LIBRARY.z);
-    for (const { owner, reservation } of meadowPalms) {
-      if (!owner) continue;
-      const r = Math.hypot(owner.x, owner.z), bearing = Math.atan2(owner.x, -owner.z);
-      if (r > 20.2 || Math.abs(bearing - axis) * r > LIBRARY.width / 2 + 1.4) continue;
-      const moved = r - 2.5, x = Math.sin(bearing) * moved, z = -Math.cos(bearing) * moved;
-      owner.node.position.x = x; owner.node.position.z = z;
-      owner.node.position.y = island.surfaceAt(x, z);
-      owner.x = x; owner.z = z;
-      reservation.x = x; reservation.z = z;
     }
     // Along the cliff tops, where they break the skyline.
     const cliffTop = (x, z) => island.surfaceAt(x, z) > 2.5 && !nearMouth(x, z, 5);
@@ -6860,8 +6729,6 @@
       case "repo-sign":
       case "repo-bridge":
         return repoIsland ? repoIsland.tip(o) : "";
-      case "book":
-        return `${BOOKS[o.index].title} · open it`;
       case "prop":
         if (o.prop === "jumbotron" && jumbotron?.behind(camera.position)) return "Merge Rock · tap for recent merges and lit totems";
         if (o.prop === "timechainentrance") return "Timechain Sphere · ten rooms, chosen at the keypad";
@@ -6976,7 +6843,7 @@
   const reticleTarget = (hit) => {
     const o = hit.owner;
     if (hit.node === mirrorCave.node || o.kind === "repo-totem" && onMergeRock() || o.kind === "cave-sign" || o.kind === "room-sign" || o.kind === "den-poster" || o.kind === "sphere-key" || o.kind === "sphere-directory" || o === DEEP_DIVE
-      || o.kind === "lab-link" || o.kind === "piece" || o.kind === "book") return "object";
+      || o.kind === "lab-link" || o.kind === "piece") return "object";
     if (o.kind === "cave") return "none";
     if (o.kind === "prop" && RETICLE_PROPS.has(o.prop)) return "object";
     return "none";
@@ -7803,9 +7670,6 @@
       case "repo-sign":
       case "repo-bridge":
         hud.toast(tooltipFor(hit));
-        break;
-      case "book":
-        openBook(o.index);
         break;
       case "prop":
         useProp(o, p);
@@ -9030,70 +8894,6 @@
     const first = phase === null;
     phase = next;
     if (!first) hud.toast(PHASE_TOASTS[next]);
-  };
-  // The plaza library's books in the shared board window: one page a book, its title, its site and what it is,
-  // with the page's link under it. A page from another site cannot be framed by this one (the content policy
-  // and the sites' own headers forbid it), so the link opens it in a new tab.
-  const LIBRARY_PAGE_W = 480, LIBRARY_PAGE_H = 270;
-  let libraryCanvas = null;
-  const wrapBookText = (text, max) => {
-    const lines = [];
-    let line = "";
-    for (const word of text.split(" ")) {
-      const next = line ? `${line} ${word}` : word;
-      if (next.length > max && line) { lines.push(line); line = word; } else line = next;
-    }
-    if (line) lines.push(line);
-    return lines;
-  };
-  const paintLibraryPage = () => {
-    if (!libraryCanvas) {
-      libraryCanvas = document.createElement("canvas");
-      libraryCanvas.width = LIBRARY_PAGE_W;
-      libraryCanvas.height = LIBRARY_PAGE_H;
-    }
-    const c2 = libraryCanvas.getContext("2d"), text = BL.jumbotron.text, book = BOOKS[libraryBoard.index];
-    c2.fillStyle = "#e9dfc4";
-    c2.fillRect(0, 0, LIBRARY_PAGE_W, LIBRARY_PAGE_H);
-    c2.strokeStyle = "#7a5a3a";
-    c2.lineWidth = 5;
-    c2.strokeRect(9, 9, LIBRARY_PAGE_W - 18, LIBRARY_PAGE_H - 18);
-    text.drawText(c2, "LIBRARY OF BITCOIN", 32, 26, "#8a5a2a", 2);
-    let y = 54;
-    for (const line of book.heading) {
-      text.drawText(c2, line, 32, y, "#2a2118", 4);
-      y += 34;
-    }
-    text.drawText(c2, book.site, 32, y + 6, "#7a5a3a", 2);
-    y += 32;
-    for (const line of wrapBookText(book.blurb, 34)) {
-      text.drawText(c2, line, 32, y, "#3a2f22", 2);
-      y += 16;
-    }
-    text.drawText(c2, "OPEN THE LINK BELOW", 32, LIBRARY_PAGE_H - 36, "#8a5a2a", 2);
-    text.drawText(c2, `${libraryBoard.index + 1} / ${BOOKS.length}`, LIBRARY_PAGE_W - 70, LIBRARY_PAGE_H - 36, "#7a5a3a", 2);
-  };
-  const libraryBoard = {
-    title: "Library of Bitcoin", help: "Arrow keys flip between the books. A book's link opens the site in a new tab.",
-    count: BOOKS.length, index: 0, version: 0,
-    get canvas() {
-      if (!libraryCanvas) paintLibraryPage();
-      return libraryCanvas;
-    },
-    get caption() { return `${BOOKS[libraryBoard.index].title} · book ${libraryBoard.index + 1} of ${BOOKS.length}`; },
-    get note() { return BOOKS[libraryBoard.index].note; },
-    get links() { return [{ href: BOOKS[libraryBoard.index].href, label: BOOKS[libraryBoard.index].label }]; },
-    go(i) {
-      libraryBoard.index = (i + BOOKS.length) % BOOKS.length;
-      paintLibraryPage();
-      libraryBoard.version++;
-    }
-  };
-  const openBook = (index) => {
-    libraryBoard.index = index;
-    paintLibraryPage();
-    libraryBoard.version++;
-    hud.openBoard(libraryBoard);
   };
   // The jumbotron's close-up in the shared board dialog, read straight off the board as it pages and repaints.
   const jumbotronBoard = {
@@ -12532,7 +12332,7 @@
   const deferScenery = ctx => ctx.renderer.kind === "webgl2" && (!ctx.from || ctx.from === "deep" && ctx.place === "timechain");
   const landscapeSteps = function* (ctx, buildingTerrain = false) {
     const factory = caves.slots.find(slot => slot.status === "open" && slot.scene === "factory");
-    const options = { seed: SEED, roofHole: factory ? { id: factory.id, ...BL.factoryModels.ROOF_TUBE } : null, nook: LIBRARY };
+    const options = { seed: SEED, roofHole: factory ? { id: factory.id, ...BL.factoryModels.ROOF_TUBE } : null };
     const slice = { until: 0, budget: BL.buildTasks.SLICE_MS, work: 0 };
     if (!buildingTerrain && !terrain.hasIsland(options)) yield* terrain.islandSteps(options, slice);
     yield* poolModels.prepareSteps();
@@ -12621,7 +12421,7 @@
     clock = daylight.createClock({ hour: hourParam, daylen: daylenParam, day: dayParam, time: timeParam, now: new Date() });
     phase = null;
     const factorySlot = caves.slots.find(slot => slot.status === "open" && slot.scene === "factory");
-    island = terrain.island({ seed: SEED, roofHole: factorySlot ? { id: factorySlot.id, ...BL.factoryModels.ROOF_TUBE } : null, nook: LIBRARY });
+    island = terrain.island({ seed: SEED, roofHole: factorySlot ? { id: factorySlot.id, ...BL.factoryModels.ROOF_TUBE } : null });
     guideWitness[0] = -1;
     cutawayPathBounds = buildCutawayPathBounds(island.cutawayPaths);
     guideSegmentClear.boxGrid = POOL_SEAMS[0].boxGrid = POOL_SEAMS[1].boxGrid = island.sightGrid;
@@ -12834,8 +12634,6 @@
     cloudRememberNodes(cloudNodeStart);
     yield* pause(slice);
     yield* scatter(slice);
-    // The library comes after the seeded scenery, so its ground claim moves nothing already placed.
-    buildLibrary();
     mempoolIsland.claimGround();
     timechainIsland.claimGround();
     if (bifrostIsle) bifrostIsle.claimGround();
@@ -12845,10 +12643,10 @@
     reflowScenery();
     buildSpots();
     buildClouds();
-    // Raise the old terrace-to-cap height by 30%. Only the screen grows wider.
+    // Keep the cap 4% above the original terrace-to-treetop span.
     {
       const jScale = 2.6, ground = island.surfaceAt(jx, jz);
-      const jy = ground + (cloudTreetop - ground) * 1.3 - BL.jumbotron.TOP * jScale;
+      const jy = ground + (cloudTreetop - ground) * 1.04 - BL.jumbotron.TOP * jScale;
       jumbotron = BL.jumbotron.create({
         data: BL.jumbotronData,
         position: { x: jx, y: jy, z: jz },
@@ -13352,7 +13150,7 @@
     models.bananaTileGeometry().cameraFeedKeep = models.bananaTileGeometry(true).cameraFeedKeep = true;
     architectCave = BL.architectCave.create({ root, renderer, camera, pilot, crew, mirror: mirrorCave, weather, mouths: island.mouths,
       places: { pool: mempoolIsland.place, repos: repoIsland.spot, sphere: timechainIsland.place, bifrost: bifrostIsle?.site.node.position,
-        hq: island.headquarters, library: LIBRARY, gate: island.gate } });
+        hq: island.headquarters, gate: island.gate } });
     yield* pause(slice);
     for (const cave of crew.list) {
       trackCharacter(cave);
@@ -14099,8 +13897,6 @@
       removeChild(root, deepPool.bubble);
       for (const puff of deepPool.pop) removeChild(root, puff);
     }
-    // The hill's plug for a chat's copy (`buildLibraryPlug`) hangs on the root outside `placed`.
-    if (libraryPlugNode) removeChild(root, libraryPlugNode);
     if (physics) { physics.dispose(); physics = null; }
     targets.length = placed.length = claimed.length = scenery.length = sceneryClaims.length = matrixGates.length = sealedCaves.length = clouds.length = lamps.length = pilePosts.length = fireSeats.length = sleepers.length = labels.length = signDetails.length = spots.length = chillSpots.length = headquartersRimLintels.length = climbMasonry.length = props.length = meadowPalms.length = 0;
     campFires.length = fireHazards.length = 0;
@@ -14145,7 +13941,7 @@
     magazineState = weather = footsteps = petReactions = mempoolIsland = timechainIsland = clankers = clankerPlay = null;
     hubScene.input = hubScene.debug = null;
     doorIsland = doorZones = null;
-    island = chalkboardDressing = chalkboardClearance = libraryPlugNode = null;
+    island = chalkboardDressing = chalkboardClearance = null;
     guideSegmentClear.boxGrid = POOL_SEAMS[0].boxGrid = POOL_SEAMS[1].boxGrid = null;
     return { targets: count };
   };
@@ -14209,7 +14005,7 @@
     id: "hub", enter, enterSteps, update, overlay, onDonation, onKey,
     ownKey: e => BL.crew.signatureMatch(e, crew?.player),
     get renderOpts() { return architectCave?.active ? ARCHITECT_OPTS : RENDER_OPTS; },
-    stay, leave, stats, liveGeometry, cachedGeometry, islandGeometry, libraryNook: LIBRARY,
+    stay, leave, stats, liveGeometry, cachedGeometry, islandGeometry,
     get architect() { return architectCave; },
     get retained() { return heldHub; }, get elapsed() { return now; },
     get retainedRoot() { return heldHub ? root : null; },

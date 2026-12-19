@@ -184,7 +184,6 @@ export const buildTree = (BL = load()) => {
         children: [node("lab-hall", "The Lab", { land: "lab", via: "sliding doors", zones: ["lab.cleanroom"], ...at("entropylab-lab"),
           children: LAB_PARTS.map(([name, via, blurb], i) => node(`lab-part-${i}`, name, { kind: "room", land: "lab", via, blurb,
             items: i < 2 ? [] : Object.values(cleanroomLessons.LESSONS).filter((l) => /^(0[1-9]|1[0-2])$/.test(l.number)).map((l) => ({ name: `${l.number} ${l.name}`, href: null, note: null })) })) })] }),
-      node("library", "Library nook", { land: "island", via: "stair terrace", blurb: "Shelves of books beside the Timechain stairs: Learn Me A Bitcoin, Bitcoin.org and the whitepaper." })
     ]
   });
 };

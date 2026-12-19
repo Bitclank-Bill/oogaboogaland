@@ -382,8 +382,7 @@ Agreed 2026-11-23:
 - **What a copy carries:** the main island's open air as it is (scenery, the banana pile, the clouds), HQ and its
   basement down its open ramps, and the chat's members' Oogas, nothing else: no NPC crew or gorillas, every other cave
   mouth and door sealed in stone (the OBL cave's mirror, the signs over the sealed mouths, everything outside the caves
-  (banners, lanterns, lamp strings, the lab's dice and chalkboard and the like), ₿IFRÖST's arch, the plaza's library (the hill it was cut into standing whole
-  again: scene-hub.js `libraryPlugNode`), the Oogatron, the islets at sea and the gulls and sails taken down),
+  (banners, lanterns, lamp strings, the lab's dice and chalkboard and the like), ₿IFRÖST's arch, the Oogatron, the islets at sea and the gulls and sails taken down),
   no games, and none of the other islands or their bridges (the Mempool island, Merge Rock, the Timechain Sphere's islet,
   ₿IFRÖST's islet), so a walker off a bridgehead falls to the water and comes back beside the pile.
 - **Who goes:** speakers alone (the host, co-hosts and invited speakers) who are signed into the island with an Ooga.
@@ -563,9 +562,9 @@ As built (`src/js/island-view.js`, drawn by the shared views, chat-hosts.js, in 
   256, every neighbour set), the fires and the clouds' deal; gzipped into `src/ooga-chat/art/island-scene-<layer>.bin.gz`. Ooga Chat stages them
   under `scene/<hash>/` (scripts/ooga-chat.mjs, cached immutable, never in the service worker's shell). A viewer fetches
   the base layer first, and its speed with the device's memory sets the tier (`tierFor`): `full` (8 Mb/s and 8 GB: every
-  layer, trees whole, about 4.29 MiB in all, drawn at the renderer's High tier), `lite` (2 Mb/s and 4 GB: props, the lawn
-  and the medium trees, about 4.23 MiB, Medium tier) or `base` (the ground, the pile, the paths and the clouds alone,
-  about 3.55 MiB, Low tier, with no lamps or fire).
+  layer, trees whole, about 4.28 MiB in all, drawn at the renderer's High tier), `lite` (2 Mb/s and 4 GB: props, the lawn
+  and the medium trees, about 4.22 MiB, Medium tier) or `base` (the ground, the pile, the paths and the clouds alone,
+  about 3.54 MiB, Low tier, with no lamps or fire).
   It draws only while the strip shows and can be seen: on the full tier every frame (its sky, clouds, wind and fire
   alive), on lite thirty times a second, on base every five seconds and whenever something changed (the camera, a
   walker, the size), each as often as the device keeps up (a sixtieth of a second at best, a sixth at worst, from how
