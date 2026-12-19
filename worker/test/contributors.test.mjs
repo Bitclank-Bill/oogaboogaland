@@ -8,7 +8,7 @@ import { missingCharacters, characterSource, retiredCharacters, queuedDefaults }
 import { checkCharacterIdentities, identityAdvice } from "../../scripts/contributor-pr.mjs";
 import { declaredIdentity, mayAuthorIdentity } from "../../scripts/character-identity.mjs";
 import { CharacterRejection, parseSafeCharacter, scanCharacter, screenFinding, safeCharacterSource, checkOwner, isGitHubDisplayRename } from "../../scripts/character-safety.mjs";
-import { LANES, MAINTAINER_UPDATES, digest, due, inspectSubmission, manifestPath, readManifest, queuedCharacters, reviewDecision, trustedHead } from "../../scripts/character-submissions.mjs";
+import { HOSTED_CAST, LANES, MAINTAINER_UPDATES, digest, due, inspectSubmission, manifestPath, readManifest, queuedCharacters, reviewDecision, trustedHead } from "../../scripts/character-submissions.mjs";
 import { createCoordinator, runAccountRenameChecks } from "../../scripts/character-bundles.mjs";
 import { BOT, OPERATORS, isOperator } from "../../scripts/character-operators.mjs";
 import { inspectAccountRename, onlyAccountLoginChanged } from "../../scripts/character-account-rename.mjs";
@@ -663,17 +663,18 @@ test("an otherwise validated overdue daily bundle never calls merge when conflic
 test("the scanner checks earlier character revisions and extracts only character files from mixed PRs", async () => {
   const path = "src/characters/owner.js", head = "a".repeat(40), old = "b".repeat(40), rock = "c".repeat(40), base = "d".repeat(40);
   const source = characterSource({ handle: "owner", joined: 1, lastCommit: 2 });
-  let poisoned = true, author = "owner", current = null;
+  let poisoned = true, author = "owner", current = null, proposed = source, permission = "read";
   const gh = {
+    tree: async (ref) => { assert.equal(ref, HOSTED_CAST); return new Map(); },
     list: async () => [{ sha: old }, { sha: head }],
     api: async (url) => {
       if (url === "pulls/7") return { number: 7, user: { login: "owner" }, base: { ref: "rock" }, head: { sha: head } };
-      if (url.startsWith("collaborators/")) return { permission: "read" };
+      if (url.startsWith("collaborators/")) return { permission };
       if (url.startsWith("compare/")) return { merge_base_commit: { sha: base }, total_commits: 2, files: [{ filename: path, status: "added" }, { filename: "README.md", status: "modified" }] };
       if (url.startsWith("commits/")) return { author: { login: author }, parents: [{ sha: base }], files: [{ filename: path, status: "added" }] };
       throw new Error("Unexpected API call");
     },
-    file: async (ref) => ref === base ? null : ref === rock ? current : { source: ref === old && poisoned ? source + 'fetch("/api/me");' : source, sha: ref }
+    file: async (ref) => ref === base ? null : ref === rock ? current : { source: ref === old && poisoned ? source + 'fetch("/api/me");' : proposed, sha: ref }
   };
   await assert.rejects(inspectSubmission(gh, { pr: 7, head }, rock), CharacterRejection);
   poisoned = false;
@@ -688,9 +689,17 @@ test("the scanner checks earlier character revisions and extracts only character
   await assert.rejects(inspectSubmission(gh, { pr: 7, head }, rock), CharacterRejection);
   // Once anyone joins by signing in, a new character is sent there instead; a change to one in the cast still lands.
   author = "owner";
+  for (permission of ["read", "admin"]) {
+    for (proposed of [safeCharacterSource({ handle: "owner", joined: 1, lastCommit: 2, look: { bald: true } }), renameBase]) {
+      await assert.rejects(inspectSubmission(gh, { pr: 7, head }, rock), /ooga-characters/);
+    }
+  }
+  proposed = source;
   process.env.CHARACTER_OPEN_JOINING = "true";
-  try { await assert.rejects(inspectSubmission(gh, { pr: 7, head }, rock), /don't need a pull request to join/); }
-  finally { delete process.env.CHARACTER_OPEN_JOINING; }
+  try {
+    for (permission of ["read", "admin"])
+      await assert.rejects(inspectSubmission(gh, { pr: 7, head }, rock), /don't need a pull request to join/);
+  } finally { delete process.env.CHARACTER_OPEN_JOINING; }
 });
 
 const renameBase = `(() => {
@@ -726,6 +735,7 @@ test("rename intake requires immutable operator authority and cosmetic-only hist
   const rock = "a".repeat(40), head = "b".repeat(40), old = "c".repeat(40), path = "src/characters/owner.js";
   let user = { ...OPERATORS[0], type: "User" }, permission = "admin", earlier = false;
   const gh = {
+    tree: async () => new Map([[path, {}]]),
     list: async () => [...(earlier ? [{ sha: old }] : []), { sha: head }],
     api: async (url) => {
       if (url === "pulls/7") return { number: 7, user, base: { ref: "rock" }, head: { sha: head } };
@@ -1447,6 +1457,9 @@ const overrideFixture = () => {
   };
   const f = { repo, bot, char, custom, sources, commits, commit, blob, permission: { maint: "admin" }, statuses: [], comments: new Map(), writes: [], calls: [], updates: [] };
   f.rock = commit([], { [char("kept")]: characterSource({ handle: "kept", joined: 1, lastCommit: 2 }), [char("bad-actor")]: sources.bad, "README.md": "readme\n" });
+  // These old cast members can be restored even after their files have left rock.
+  commits.set(HOSTED_CAST, { tree: new Map(["kept", "bad-actor", "repaired", "natalievarty", "tiffanyvarty", "held"]
+    .map((name) => [char(name), custom(name)])) });
   const r0 = f.r0 = f.rock;
   const source = (number, login, path, text) => {
     const head = commit([r0], { [path]: text }, login, false);
@@ -1680,6 +1693,15 @@ test("regression: ordinary PR checks bypass the writer queue only with complete 
   });
 });
 
+test("rule: automatic contributor defaults never grant island hosting, even in a queued revision", async () => {
+  const f = overrideFixture(), path = f.char("new");
+  f.rock = f.commit([f.rock], { [path]: characterSource({ handle: "new", joined: 1, lastCommit: 2 }) });
+  const entry = f.enqueue(710, "new", path, f.custom("new"));
+  f.gh.list = async (url) => { assert.equal(url, "pulls/710/commits"); return [{ sha: entry.head }]; };
+  for (const archived of [false, true])
+    await assert.rejects(inspectSubmission(f.gh, { pr: entry.pr, head: entry.head, archived }, f.rock), /ooga-characters/);
+});
+
 test("a maintainer override PR is verified and audited without parsing replaced sources or touching the queue before merge", async () => {
   const f = overrideFixture();
   // The queued Natalie revision is unreadable as an identity; ordinary readers still refuse it.
@@ -1721,6 +1743,7 @@ test("maintainer overrides refuse nonmaintainers, forks, bots, drafts, mixed or 
   await denied((f) => { f.override.head.sha = f.commit([f.override.head.sha], { "worker/src/auth.js": "export {};\n" }, "maint"); }, /only src\/characters/);
   await denied((f) => { f.override.head.sha = f.commit([f.override.head.sha], { [f.char("tiffanyvarty")]: "BL.characters.add({ handle: tiffany });" }, "maint"); }, /literal character identity/);
   await denied((f) => { f.override.head.sha = f.commit([f.override.head.sha], { [f.char("tiffanyvarty")]: f.custom("held") }, "maint"); }, /different character file/);
+  await denied((f) => { f.override.head.sha = f.commit([f.override.head.sha], { [f.char("new")]: f.custom("new") }, "maint"); }, /ooga-characters/);
   // Rock replaced a file after the override was written: update the branch first.
   await denied((f) => { f.rock = f.commit([f.rock], { [f.char("bad-actor")]: f.custom("bad-actor") }, "maint"); }, /update the branch/, "error");
   await denied((f) => {
@@ -1931,6 +1954,10 @@ test("the identity check lets a verified override delete a malformed character w
   await assert.rejects(checkCharacterIdentities(pr("character-override/varty")), /character-override/);
   permission = "admin"; addedSource = 'BL.characters.add({ handle: "natalievarty", github: "w-s-bitcoin", joined: 1, lastCommit: 2 });';
   await assert.rejects(checkCharacterIdentities(pr("character-override/varty")), /duplicate character handle or GitHub owner/, "the resulting registry stays coherent");
+  for (const status of ["added", "renamed"]) {
+    files = [{ filename: "src/characters-baked/new.json", status }];
+    await assert.rejects(checkCharacterIdentities(pr("baked")), /ooga-characters/);
+  }
   for (const change of [{ filename: "scripts/ci-priority.mjs", status: "modified" },
     { filename: "scripts/renamed.mjs", previous_filename: "scripts/ci-priority.mjs", status: "renamed" }]) {
     files = [change];
