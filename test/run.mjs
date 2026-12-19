@@ -21204,9 +21204,9 @@ const donationClientChecks = async () => {
   record("donation popup: signed-out visitors can quote a payment, edits on the details screen save automatically on the same invoice, Tab goes between its fields, a failed save keeps the screen with its error until it is tried again or given up on for the details the invoice holds, and a saved one goes back to the quote with the keys on the popup's screen, Lightning returns to its quote without replacing the invoice, unrelated donations keep its invoice open, its settlement reveals the scene immediately, an on-chain payment can be left waiting, and disposal cancels frames, timers, listeners and late replies",
     anonymous && signedIn && edited && detailsDone && keptSaved && invoiceEdited && lightningBack && sameLightning && other && settled && popupSeen && leftWaiting && disposed, JSON.stringify({ anonymous, signedIn, edited, detailsDone, keptSaved, invoiceEdited, lightningBack, sameLightning, other, settled, popupSeen, leftWaiting, disposed }));
 
-  const routeLocation = { protocol: "https:", pathname: "/donate", search: "", hash: "" }, routeDocument = { title: "" };
+  const routeLocation = new URL("https://example.org/donate"), routeDocument = { title: "" };
   const routeHistory = { state: null, url: "", replaceState(state, _title, url) {
-    this.state = state; this.url = url; routeLocation.pathname = url;
+    this.state = state; this.url = url; routeLocation.href = new URL(url, routeLocation).href;
   }, pushState() {} };
   const routeContext = { window: { BL: {}, addEventListener() {}, removeEventListener() {} }, location: routeLocation,
     document: routeDocument, history: routeHistory, URLSearchParams };
