@@ -170,7 +170,7 @@ Update the PR you have instead of opening another for the same change. Keep it
 a draft until it is finished, as the [README](README.md#contributing) describes.
 The PR form and the **Proposal** issue form ask for what a maintainer needs.
 
-Publish a new custom Ooga and its updates in your own public `ooga-characters`
+Publish a new custom Ooga and its updates in your own public `ooga`
 repository. With open joining, sign in with GitHub to play, even without a
 custom look. Where joining is closed, only a small joining file goes in a PR.
 Characters already in the cast through [#1175](https://github.com/OogaBoogaX/oogaboogaland/pull/1175)

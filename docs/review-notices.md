@@ -16,10 +16,15 @@ The panels' own bells are gone. A closed tab still shows its own count.
 ## Moving your Ooga (`src/js/character-move.js`)
 
 A player whose Ooga is still in the island's own code gets a notice that stays until it lives in their own
-`ooga-characters` repository ([character-repos.md](character-repos.md)). It is pinned first in the bell's list and counts
+`ooga` repository ([character-repos.md](character-repos.md)). It is pinned first in the bell's list and counts
 on the bell. On a desktop it is also a card under the rail, which × puts away for that visit; on a phone one toast points
 at the bell. **Clear all** leaves it. The island knows from `GET /api/characters/repo`, asked once an account a page, so
-nobody is asked whose Ooga is already published.
+a player with an existing published look never has to download it again.
+
+For an Ooga published from `ooga-characters`, the bell instead offers **Rename your Ooga repo**.
+**Copy message for my clanker** asks the agent to check ownership and availability, rename the
+existing repository in place, and verify its ID and default branch head. No files change. The same
+sync loop clears the notice when the island sees the new name, even without a new commit.
 
 **Copy message for my clanker** is the whole of it. It copies a message that asks the player's own agent to do the job
 (`promptOf`), and downloads `<handle>-ooga.json`: their Ooga baked in the page from the cast's own code, in the look
@@ -34,7 +39,7 @@ notice once the Ooga is published. The browser remembers for two days that this 
 Folded under it, for a player with no agent, where the Worker can save to repositories:
 
 1. **Make your repository** opens GitHub's new repository page with the name, description and public already filled in.
-   The player turns on **Add README**, since the island cannot save to an empty one, and creates it.
+   Add a README, then create `ooga.json` containing `{"standard":2,"characters":[]}` to opt in.
 2. **Let the island save to it** opens the GitHub App's install page, for that one repository.
 3. **Move my Ooga** looks for the repository at once, says what is missing if it cannot be used yet, and otherwise
    opens the studio on their Ooga, where **Save my look** bakes it and writes it there.

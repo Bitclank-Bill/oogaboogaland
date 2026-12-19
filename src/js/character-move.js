@@ -1,4 +1,5 @@
-// The notice that asks a player whose Ooga still lives in the island's own code to move it to a repository of their own
+// A published Ooga in ooga-characters needs only a repository rename, with no download or file changes.
+// An Ooga still in the island's own code can move to a repository of its own
 // (docs/review-notices.md, Moving your Ooga). It stays until the move is done: pinned first in the bell's list, counted
 // on the bell, and on a desktop a card under the rail that × puts away for this visit alone (notification-bell.js holds
 // both places; this makes the one node that goes between them). One button copies a message for the player's own agent
@@ -9,14 +10,16 @@
 (() => {
   "use strict";
   const BL = window.BL;
-  const REPO = "ooga-characters";
+  const REPO = "ooga";
   const MAKE = `https://github.com/new?name=${REPO}&visibility=public&description=${encodeURIComponent("My Ooga for Ooga Booga Land")}`;
   const INSTALL = /^https:\/\/github\.com\/apps\/[A-Za-z0-9-]+\/installations\/new$/;
   // What `GET /api/characters/repo` says of an Ooga: whether it still has to move, and whether its repository was found.
-  const read = (data, handle) => {
+  const read = (data, handle, canBake = true) => {
     const at = data && Array.isArray(data.characters) ? data.characters : null;
     const install = data && data.save && data.save.available === true && INSTALL.test(data.save.install) ? data.save.install : "";
-    return { needed: !!at && !at.some((c) => c && typeof c.handle === "string" && c.handle.toLowerCase() === handle.toLowerCase()),
+    const published = at?.some((c) => c && typeof c.handle === "string" && c.handle.toLowerCase() === handle.toLowerCase());
+    const rename = !!published && /^[a-z0-9-]+\/ooga-characters$/i.test(data.repository);
+    return { rename, needed: rename || !!at && canBake && !published,
       install, repository: data && typeof data.repository === "string" ? data.repository : "", error: data && typeof data.error === "string" ? data.error : "" };
   };
   // How often, and for how long, the page looks for what the agent pushed (the Worker checks at most every 15 s).
@@ -27,16 +30,18 @@
   const askedLately = (id) => { try { const ago = Date.now() - Number(localStorage.getItem(askedKey(id))); return ago >= 0 && ago < ASKED_MS; } catch { return false; } };
   const remember = (id, on) => { try { if (on) localStorage.setItem(askedKey(id), String(Date.now())); else localStorage.removeItem(askedKey(id)); } catch { /* This visit still looks. */ } };
   const WAITING = "Now paste it to your clanker. Your Ooga's file is in your downloads, and this goes away once it has moved.";
+  const RENAMING = "Paste it to your clanker. This notice disappears when the island sees the new name.";
+  const renamePrompt = login => `Please rename my GitHub repository ${login}/ooga-characters to ${login}/ooga. You have my permission to rename it. Verify you are signed in as ${login} and own it. If ooga is taken or you are unsure, stop and tell me. Rename the existing repository in place, keeping its ID, history, settings, branches and every file unchanged. No rebaking or pushing. Verify the same repository ID and default branch commit after renaming. Update any local remote pointing to the old repository and tell me when it is done.`;
   const fileOf = (handle) => `${handle}-ooga.json`;
   // The whole job, for an agent that knows nothing of the island. It pushes plain data and runs none of our code.
   const promptOf = (handle, login) => `Please move my Ooga Booga Land character into a GitHub repository of my own. Do every step for me. You have my OK to create this public repository and push to it.
 
 1. Find "${fileOf(handle)}", which I just downloaded. It should be the newest file of that name in my Downloads folder. It is game data: don't open or change it.
 2. Make sure the GitHub CLI (gh) is installed and signed in as ${login}. If it isn't, help me sign in.
-3. Create the public repository ${login}/${REPO} on my personal account. For a new or empty repository, start on rock. If it already has commits, use its default branch and leave its other files alone.
-4. Copy the downloaded file into it as characters/${handle}/character.json
-5. Write ooga.json at its top level, with exactly this in it:
-{ "standard": 1, "characters": ["${handle}"] }
+3. Create ${login}/${REPO} as a public personal repository on rock. If it exists, verify it is my Ooga repository and follow its default branch. Stop if unrelated. Preserve existing files and use the existing manifest format.
+4. For a new repository, copy the downloaded file to character/${handle}/character.json and create ooga.json at the top level:
+{ "standard": 2, "characters": ["${handle}"] }
+5. If ooga.json already exists, preserve other entries, add my handle if missing and use character/${handle}/character.json for standard 2 or characters/${handle}/character.json for standard 1. Stop before overwriting an existing design.
 6. Commit both files and push. For a first push, set rock as the default branch on GitHub. Verify that the default branch points to the commit you pushed.
 
 When it's pushed, tell me to go back to the island. It picks up the change by itself.`;
@@ -82,12 +87,19 @@ When it's pushed, tell me to go back to the island. It picks up the change by it
       text.readOnly = true; text.hidden = true; text.setAttribute("aria-label", "The message for your clanker");
       status = element("p", "notification-move-status");
       status.setAttribute("role", "status");
+      if (found.rename) {
+        node.append(element("b", "notification-move-title", "Rename your Ooga repo"),
+          element("p", "", "Your Ooga is safe. Copy this message to your clanker to rename ooga-characters to ooga. No files need to move."), ask, text, status);
+        first = go = null;
+        node.append(away);
+        return;
+      }
       node.append(element("b", "notification-move-title", "Move your Ooga to your own GitHub"),
         element("p", "", "Copy this message and paste it to your clanker. It does the rest."), ask, text, status);
       first = go = null;
       if (found.install) {
         const steps = element("ol", "notification-move-steps"), hand = element("details", "notification-move-hand");
-        first = step("Make your repository", MAKE, "Turn on “Add README”, then press Create repository.");
+        first = step("Make your repository", MAKE, "Create the repo with a README, then add ooga.json containing {\"standard\":2,\"characters\":[]}.");
         const second = step("Let the island save to it", found.install, `Choose “Only select repositories”, pick ${REPO}, then Install.`);
         const third = step("Move my Ooga", "", "Opens the studio. Press “Save my look” there and you're done.");
         go = third.act;
@@ -100,11 +112,13 @@ When it's pushed, tell me to go back to the island. It picks up the change by it
     };
     const paint = () => { if (!first) return; if (found.repository) first.li.dataset.done = "true"; else delete first.li.dataset.done; };
     const settle = (next) => {
+      const changed = needed && next.needed && found.rename !== next.rename;
+      if (changed) { node.remove(); node = null; }
       found = next;
       const was = needed;
       needed = next.needed;
       if (needed) { if (!node) build(); paint(); }
-      if (was !== needed) { if (!needed) { node = null; stopLooking(); remember(account, false); } onChange(); }
+      if (was !== needed || changed) { if (!needed) { node = null; stopLooking(); remember(account, false); } onChange(); }
     };
     const request = async (path, init) => {
       const res = await fetch(path, { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" }, signal: AbortSignal.timeout(20000), ...init });
@@ -116,7 +130,7 @@ When it's pushed, tell me to go back to the island. It picks up the change by it
       try {
         const reply = await request("/api/characters/repo");
         if (!disposed && id === account && ticket === asked && reply.status === 200) {
-          settle(read(reply.data, who.handle));
+          settle(read(reply.data, who.handle, !!who.source));
           if (needed && !timer && askedLately(id)) { looks = LOOKS; lookAgain(0); }
         }
       } catch { /* Asked again on the next visit. */ }
@@ -133,10 +147,11 @@ When it's pushed, tell me to go back to the island. It picks up the change by it
         const reply = await request("/api/characters/repo/sync", { method: "POST" });
         if (disposed || id !== account || !needed || !timer) return;
         if (reply.status === 200) {
-          const next = read(reply.data, who.handle);
+          const next = read(reply.data, who.handle, !!who.source);
+          const renaming = found.rename;
           settle(next);
-          if (!next.needed) { BL.hud?.toast?.("Your Ooga now lives in your own GitHub.", "move"); return; }
-          status.textContent = next.repository && next.error ? `Found your repository, but it isn't right yet. Tell your clanker: “${next.error}”` : WAITING;
+          if (!next.needed) { BL.hud?.toast?.(renaming ? "Your Ooga repo has been renamed." : "Your Ooga now lives in your own GitHub.", "move"); return; }
+          status.textContent = next.repository && next.error ? `Found your repository, but it isn't right yet. Tell your clanker: “${next.error}”` : next.rename ? RENAMING : WAITING;
         }
       } catch { /* Asked again below. */ }
       lookAgain();
@@ -144,7 +159,21 @@ When it's pushed, tell me to go back to the island. It picks up the change by it
     async function handOver() {
       const who = own(), id = account;
       if (!who) return;
-      const message = promptOf(who.handle, fixture ? "your-login" : net.state.me.login);
+      const login = fixture ? "your-login" : net.state.me.login;
+      if (found.rename) {
+        const message = renamePrompt(login), card = node;
+        let copied = false;
+        try { await navigator.clipboard.writeText(message); copied = true; } catch { /* Select the text below. */ }
+        if (disposed || account !== id || card !== node) return;
+        text.hidden = copied; text.value = copied ? "" : message;
+        if (!copied) text.select();
+        ask.textContent = copied ? "Copied. Copy again" : "Try copying again";
+        status.textContent = copied ? RENAMING : "Copy the message above and paste it to your clanker.";
+        remember(id, true);
+        looks = LOOKS; lookAgain();
+        return;
+      }
+      const message = promptOf(who.handle, login);
       // Copied before anything is waited on, while the press still allows it.
       let copied = false;
       const copying = Promise.resolve().then(() => navigator.clipboard.writeText(message)).then(() => { copied = true; }, () => {});
@@ -179,9 +208,9 @@ When it's pushed, tell me to go back to the island. It picks up the change by it
         const recent = reply.status === 429;
         if (recent) reply = await request("/api/characters/repo");
         if (disposed || id !== account || !node) return;
-        if (recent && (reply.status !== 200 || blocked(read(reply.data, who.handle), net.state.me.login))) words = "Checked a moment ago. Try again in 15 seconds.";
+        if (recent && (reply.status !== 200 || blocked(read(reply.data, who.handle, !!who.source), net.state.me.login))) words = "Checked a moment ago. Try again in 15 seconds.";
         else if (reply.status === 200) {
-          const next = read(reply.data, who.handle);
+          const next = read(reply.data, who.handle, !!who.source);
           words = next.needed ? blocked(next, net.state.me.login) : "";
           if (!words && next.needed) { status.textContent = "Found it. Opening the studio…"; location.assign(`/?scene=studio&character=${encodeURIComponent(who.handle)}`); return; }
           settle(next);
@@ -194,16 +223,16 @@ When it's pushed, tell me to go back to the island. It picks up the change by it
       if (id === account || fixture) return;
       account = id; asked++;
       if (needed) { needed = false; node = null; stopLooking(); onChange(); }
-      // Only an Ooga with code in the island has anywhere to move from.
-      if (id && net.state.characterRepos && own()?.source) look();
+      // Repository-only players can rename without a source file in the island.
+      if (id && net.state.characterRepos && own()) look();
       else if (id && !net.state.characterRepos) account = 0;
     };
     const offNet = net.subscribe(onNet);
-    const offLive = BL.characterLive?.subscribe((handle) => { if (needed && own()?.handle.toLowerCase() === handle.toLowerCase()) look(); });
+    const offLive = BL.characterLive?.subscribe((handle) => { if (account && own()?.handle.toLowerCase() === handle.toLowerCase()) look(); });
     if (fixture) settle({ needed: true, install: "https://github.com/apps/obl-characters/installations/new", repository: "", error: "" });
     else onNet();
-    return { get needed() { return needed; }, get node() { return node; },
+    return { get needed() { return needed; }, get rename() { return !!found?.rename; }, get node() { return node; },
       dispose: () => { disposed = true; stopLooking(); offNet(); offLive?.(); } };
   };
-  BL.characterMove = { create, read, blocked, promptOf, bakeOwn };
+  BL.characterMove = { create, read, blocked, promptOf, renamePrompt, bakeOwn };
 })();
