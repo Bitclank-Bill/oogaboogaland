@@ -8116,8 +8116,9 @@
       if (jet.power) jet.flame.scale.y = (0.7 + Math.sin(elapsed * 40 + cave.phase) * 0.3) * jet.power / 2;
     };
     // Flying is also blocked by rock standing above him.
-    const canStep = (cave, flying, fromX, fromZ, toX, toZ) => {
-      if (cave === player && ctx.canTow && !ctx.canTow(toX, toZ)) return false;
+    const canStep = (cave, flying, fromX, fromZ, toX, toZ) =>
+      (cave !== player || !ctx.lounge?.dragging || ctx.lounge.canTow(toX, toZ)) && clearStep(cave, flying, fromX, fromZ, toX, toZ);
+    const clearStep = (cave, flying, fromX, fromZ, toX, toZ) => {
       const y = cave.root.position.y - cave.baseY;
       const height = cave.bodyHeight + Math.max(0, cave.viewLift);
       // On foot, the scene's own walkers are bodies to walk round, not through.
@@ -8284,7 +8285,8 @@
         } else {
           const k = Math.min(1, len) * (flying ? JET_SPEED : PLAYER_SPEED * steer.speed) * dt;
           pushBlock = null;
-          movePlayer(cave, flying, steer.x / len * k, steer.z / len * k);
+          if (cave !== player || !ctx.lounge?.dragging || ctx.lounge.turnTow(flying, steer.x, steer.z, clearStep))
+            movePlayer(cave, flying, steer.x / len * k, steer.z / len * k);
           if (cave === player) pushOn(flying ? 0 : k, fromX, fromZ, dt);
         }
         const heading = Math.atan2(steer.x, steer.z);

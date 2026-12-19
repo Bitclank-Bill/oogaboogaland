@@ -382,7 +382,7 @@ The banana pile level, donations, crates and what shots do to the world (the mir
 
 ## Outlook chairs
 
-The island room includes the ten chairs in `welcome.outlook`. A nearby player sends `{ t: "outlook", i, mode }` to sit, drag or drop. Each chair has one user at a time. The room derives motion from accepted player poses and broadcasts the changed chair, including its heading. The pulling player predicts between updates. The room decides the final placement. Jumping keeps the grip. At the edge of the outlook the player stops with the chair.
+The island room includes the ten chairs in `welcome.outlook`. A nearby player sends `{ t: "outlook", i, mode }` to sit, drag or drop. Each chair has one user at a time. The room derives motion from accepted player poses and broadcasts the changed chair, including its heading. The pulling player predicts between updates. The room decides the final placement. Reversing direction swaps the puller and chair without releasing the armrest. The room reads the turn from the player’s facing at the old chair position. Jumping keeps the grip. At the edge of the outlook the player stops with the chair.
 
 A chair left more than 2 m from home or blocking its neighbour’s original spot or exit returns after 60 seconds. Sitting or grabbing cancels the return. A blocked return waits until the space is clear.
 

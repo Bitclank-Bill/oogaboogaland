@@ -97,6 +97,9 @@ export function pose(room, p) {
   // A blocked step keeps the last legal pose. Only a genuine departure
   // (a warp out of reach, for instance) ends the claim without a drop.
   if (chairs.departed(s, p.x, p.y, p.z)) return leave(room, p, false, p.seenAt);
-  if (!chairs.tow(s, room.chairs, p.x, p.z)) return;
+  // A reversed grip arrives as a pose at the old chair facing back down
+  // the path. Allow for the distance walked between network poses.
+  const swap = Math.cos(p.yaw - s.ry - s.grip) < -0.5 && Math.hypot(p.x - x, p.z - z) <= s.length + 0.05;
+  if (swap ? !chairs.reverse(s, room.chairs, p.x, p.z, p.yaw) : !chairs.tow(s, room.chairs, p.x, p.z)) return;
   if (s.x !== x || s.z !== z || s.ry !== ry) publish(room, p, s);
 }

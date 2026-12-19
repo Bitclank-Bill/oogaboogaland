@@ -5375,7 +5375,9 @@
   };
   const propSupportAt = (x, z, y, rise, actor, ignoreClanker = false, passTraffic = false) => {
     const npc = actor?.contributor && actor !== pilot?.player;
-    let floor = solids ? solids.supportAt(x, z, y, rise, PLAYER_RADIUS, null, null, passTraffic, npc ? npcTreeSupportAllowed : null, passTraffic) : -Infinity;
+    // The held chair follows a jump. Counting it as the puller's ground
+    // makes each lifted armrest the next step up.
+    let floor = solids ? solids.supportAt(x, z, y, rise, PLAYER_RADIUS, actor?.pullingChair, null, passTraffic, npc ? npcTreeSupportAllowed : null, passTraffic) : -Infinity;
     if (airborneTotems(actor)) floor = Math.max(floor, totemSolids.supportAt(x, z, y, 0, PLAYER_RADIUS));
     if (!ignoreClanker) floor = Math.max(floor, characterClankerSupportAt(x, z, y, rise, actor));
     if (altar && ALTAR_HEIGHT <= y + rise + 1e-7 && Math.hypot(x, z) < altar.platformRadius + PLAYER_RADIUS - 1e-7) floor = Math.max(floor, ALTAR_HEIGHT);
@@ -5389,7 +5391,7 @@
     if (crew && !passTraffic) floor = Math.max(floor, crew.outsideSupportAt(actor, x, z, y, rise));
     return floor;
   };
-  const propCeilingAt = (x, z, y, radius, actor, ignore = null) => {
+  const propCeilingAt = (x, z, y, radius, actor, ignore = actor?.pullingChair) => {
     const passTraffic = rageThrown(actor);
     let ceiling = solids ? solids.ceilingAt(x, z, y, radius, ignore, passTraffic, passTraffic) : Infinity;
     if (airborneTotems(actor)) ceiling = Math.min(ceiling, totemSolids.ceilingAt(x, z, y, radius));
@@ -5424,8 +5426,8 @@
   };
   const propSegmentClear = (x, y, z, toX, toY, toZ, radius, height, actor, carrying = false, escaping = false, toRadius = radius, toHeight = height,
     passTraffic = rageThrown(actor), passRageProps = passTraffic) => {
-    if (solids && !(escaping ? solids.segmentClear(x, y, z, toX, toY, toZ, radius, height, null, radius, height, false, false, true, passRageProps)
-      : solids.segmentClear(x, y, z, toX, toY, toZ, radius, height, null, toRadius, toHeight, passTraffic, false, false, passRageProps))) return false;
+    if (solids && !(escaping ? solids.segmentClear(x, y, z, toX, toY, toZ, radius, height, actor?.pullingChair, radius, height, false, false, true, passRageProps)
+      : solids.segmentClear(x, y, z, toX, toY, toZ, radius, height, actor?.pullingChair, toRadius, toHeight, passTraffic, false, false, passRageProps))) return false;
     if (totemsBlock(actor) && !totemSolids.segmentClear(x, y, z, toX, toY, toZ, radius, height, null, toRadius, toHeight, false, false, escaping)) return false;
     radius = Math.max(radius, toRadius); height = Math.max(height, toHeight);
     if (altar && !cylinderSegmentClear(x, y, z, toX, toY, toZ, radius, height, 0, 0, 0, ALTAR_HEIGHT, altar.platformRadius)) return false;
@@ -5630,7 +5632,7 @@
     }
     return true;
   };
-  const physicalClearAt = (x, y, z, radius, height, actor = pilot?.player, ignore = null) => island.clearAt(x, y, z, radius, height) && y + height <= Math.min(entranceCeilingAt(x, z, y, radius), bedCeilingAt(x, z, y, radius), propCeilingAt(x, z, y, radius, actor, ignore)) + 1e-7
+  const physicalClearAt = (x, y, z, radius, height, actor = pilot?.player, ignore = actor?.pullingChair) => island.clearAt(x, y, z, radius, height) && y + height <= Math.min(entranceCeilingAt(x, z, y, radius), bedCeilingAt(x, z, y, radius), propCeilingAt(x, z, y, radius, actor, ignore)) + 1e-7
     && (!solids || solids.segmentClear(x, y, z, x, y, z, radius, height, ignore, radius, height, rageThrown(actor), false, false, rageThrown(actor)))
     && (!totemsBlock(actor) || totemSolids.clearAt(x, y, z, radius, height));
   const jetpackAllowed = (cave) => {
@@ -12821,7 +12823,7 @@
     mark("props");
     const shared = { root, input, hooks, hud, game, world, renderer, camera, overlay: ctx.overlay, overlayVisible: matrixOverlayVisible, zzzVisible: sleepMarksVisible, tickerAt: TICKER_AT, buildSpots: buildSpotsList, walkIn: WALK_IN, clampDrag, viewYaw: PILE_VIEW.yaw, bedrolls, pileScale: PILE_SCALE, pileY: ALTAR_HEIGHT + 0.02, matrixLivingPile: true, onLayout: layoutPile, crateRadius: () => Math.max(4.4, altar.platformRadius + 0.8), groundAt: playerSupportAt, petLanding, ceilingAt, wanderSpot, walkable, flyable, glideJetCeiling, useNear, abyssAt, abyssRespawnY: ABYSS_RESPAWN_Y, seaY: SEA_Y, jetpackAllowed, reticleTarget, phase: () => phase };
     shared.ladders = headquarters.ladders;
-    shared.canTow = headquarters.lounge.canTow;
+    shared.lounge = headquarters.lounge;
     shared.weaponsEnabled = true;
     shared.jetpackRefills = cave => !(cloudHopper?.active && cave === cloudHopper.actor);
     shared.jetpackLiftOnly = cave => !!cloudHopper?.active && cave === cloudHopper.actor;

@@ -99,7 +99,7 @@
       if (!seat) return;
       if (live && live === net.outlook) { flushPose(); net.chairAction(seat.i, "drop"); }
       else chairs.release(solo[seat.i], clock);
-      if (seat.actor) seat.actor.pullingChair = false;
+      if (seat.actor) seat.actor.pullingChair = null;
       dragging = false;
       seat.actor = mine = pending = actor = null;
     };
@@ -146,13 +146,36 @@
       return true;
     };
     const predicted = { x: 0, z: 0, ry: 0 };
+    // Swap once on a sharp reversal of movement. Leave the orbit alone so
+    // holding the same key keeps pulling in the new direction.
+    const turnTow = (flying, dx, dz, clearStep) => {
+      if (!mine) return false;
+      const p = actor.root.position, x = mine.x, z = mine.z;
+      const fx = p.x - x, fz = p.z - z;
+      if (dx * fx + dz * fz >= -0.5 * Math.hypot(dx, dz) * mine.length) return true;
+      const states = live ? live.seats : solo, yaw = Math.atan2(-fx, -fz);
+      // Near a wall the player can fit where the chair cannot. In that
+      // case pivot about the chair and step clear on the opposite side.
+      let tx = x, tz = z;
+      if (!chairs.reverse(mine, states, tx, tz, yaw, predicted)) {
+        tx -= fx; tz -= fz;
+        if (!chairs.reverse(mine, states, tx, tz, yaw, predicted)) return false;
+      }
+      if (!clearStep(actor, flying, p.x, p.z, tx, tz)) return false;
+      p.x = tx; p.z = tz;
+      actor.root.rotation.y = yaw;
+      mine.swing = 0;
+      place(mine, predicted.x, predicted.z, predicted.ry);
+      if (live) flushPose();
+      else Object.assign(states[mine.i], predicted);
+      return true;
+    };
     // Reject the step rather than dropping the armrest at a bay edge. Use
     // the same test for the slide alternatives and movement while airborne.
     const canTow = (x, z) => {
-      if (!dragging) return true;
       if (pending) return false;
       const states = live ? live.seats : solo;
-      return chairs.tow(states[mine.i], states, x, z, predicted);
+      return chairs.tow(mine, states, x, z, predicted);
     };
     // Finalise the tow after walking and camera steering, before sending the
     // pose. The room still owns the release position and the other players' views.
@@ -162,8 +185,7 @@
       if (mine) {
         const states = live ? live.seats : solo, state = states[mine.i], out = live ? predicted : state;
         if (!live && chairs.departed(state, p.x, p.y - actor.baseY, p.z)) return drop();
-        if (chairs.tow(state, states, p.x, p.z, out)) place(seat, out.x, out.z, out.ry);
-        else if (live) place(seat, state.x, state.z, state.ry);
+        if (chairs.tow(seat, states, p.x, p.z, out)) place(seat, out.x, out.z, out.ry);
       }
       actor.root.rotation.y = Math.atan2(p.x - seat.x, p.z - seat.z);
     };
@@ -203,10 +225,11 @@
           if (state.owner !== self) body = remotes.body(state.owner);
           else if (mine === seat) body = player;
         }
-        if (seat.actor && seat.actor !== body) seat.actor.pullingChair = false;
+        if (seat.actor && seat.actor !== body) seat.actor.pullingChair = null;
         seat.actor = body;
-        if (body) body.pullingChair = true;
+        if (body) body.pullingChair = seat.node;
         seat.grip = state.grip;
+        seat.length = state.length;
       }
     };
     const pose = dt => {
@@ -229,7 +252,7 @@
         }
       }
     };
-    return { grab, request, drop, update, canTow, follow, pose, get dragging() { return dragging; } };
+    return { grab, request, drop, update, turnTow, canTow, follow, pose, get dragging() { return dragging; } };
   };
   BL.outlookLounge = { create };
 })();

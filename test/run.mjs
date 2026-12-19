@@ -23757,6 +23757,20 @@ const hubHearth = { name: "hq hearth", why: "playthrough: visitors can use both 
     if (player.hop <= 0 || chair.actor !== player || !away()) failed.push("lost the grip or failed to jump");
     B.advance(1.1, 1 / 60);
     if (chair.actor !== player) failed.push("lost the grip on landing");
+    // W then S used to step onto the rising armrest and launch the puller.
+    const pull = k => {
+      const opts = { key: k, code: "Key" + k.toUpperCase(), bubbles: true, cancelable: true };
+      window.dispatchEvent(new KeyboardEvent("keydown", opts));
+      B.advance(0.25, 1 / 60);
+      window.dispatchEvent(new KeyboardEvent("keyup", opts));
+    };
+    pull("w");
+    const beforeX = chair.x, beforeZ = chair.z, facing = player.root.rotation.y;
+    pull("s");
+    if (chair.actor !== player || !away() || Math.abs(at.y - player.baseY - chair.floor) > 0.001 ||
+        Math.cos(player.root.rotation.y - facing) > -0.9 ||
+        (at.x - beforeX) * Math.sin(facing) + (at.z - beforeZ) * Math.cos(facing) >= 0)
+      failed.push("reversing must pull past the old pivot on the floor");
     key();
     if (!held || !moved || chair.actor || chair.node.rotation.x || chair.node.rotation.z || chair.node.position.y !== chair.floor || !B.crew.sitPlayer(chair) || !B.crew.standPlayer())
       failed.push({ held, moved, x: chair.x, z: chair.z, yaw: chair.ry });

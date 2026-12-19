@@ -75,10 +75,16 @@
   const candidate = { x: 0, z: 0, ry: 0 };
   // The tow is horizontal. Jump height affects the hand and chair pose only.
   const tow = (s, all, x, z, out = s) => {
-    const home = homes[s.i], dx = x - s.x, dz = z - s.z, d = Math.hypot(dx, dz);
+    const dx = x - s.x, dz = z - s.z, d = Math.hypot(dx, dz);
     if (d > s.length + 1.25 || d < 0.55) return false;
-    const angle = Math.atan2(dx, dz), ry = angle - s.grip;
-    const nx = x - dx * s.length / d, nz = z - dz * s.length / d;
+    return fit(s, all, x - dx * s.length / d, z - dz * s.length / d, Math.atan2(dx, dz), out);
+  };
+  // At a reversal the player occupies the old pivot, so the direction
+  // comes from the new facing instead of a vector of length zero.
+  const reverse = (s, all, x, z, yaw, out = s) =>
+    fit(s, all, x - Math.sin(yaw) * s.length, z - Math.cos(yaw) * s.length, yaw, out);
+  const fit = (s, all, nx, nz, yaw, out) => {
+    const home = homes[s.i], ry = yaw - s.grip;
     const ex = nx + 1.1 * Math.sin(ry), ez = nz + 1.1 * Math.cos(ry);
     if (!clear(home, nx, nz, 1.17) || !clear(home, ex, ez, 0.54)) return false;
     candidate.x = nx; candidate.z = nz; candidate.ry = ry;
@@ -88,5 +94,5 @@
   };
   // A warp can take the player outside the bay without a walking step.
   const departed = (s, x, y, z) => Math.abs(y - homes[s.i].floor) > 5 || Math.hypot(x - s.x, z - s.z) > 5;
-  BL.outlookChairs = { homes, create, take, release, tow, settle, departed };
+  BL.outlookChairs = { homes, create, take, release, tow, reverse, settle, departed };
 })();

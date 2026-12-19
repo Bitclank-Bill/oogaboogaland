@@ -395,6 +395,16 @@ test("outlook chairs keep a single grip, heading and position across handoff, ar
   }
   assert.equal(b.sent.at(-1).refused, 0, "the first player has the grip");
   say(b, { ...grab, mode: "drop" });
+  const pivot = r.chairs[0], original = { ...pivot };
+  h.advance(100);
+  say(a, { ...start, x: original.x, z: original.z, yaw: Math.PI });
+  const reversed = b.sent.at(-1).seat;
+  assert.equal(reversed.owner, 1);
+  assert.equal(reversed.grip, original.grip);
+  assert.ok(Math.abs(reversed.z - start.z) < 0.001 && Math.cos(reversed.ry - original.ry) < -0.99);
+  h.advance(100);
+  say(a, start);
+  assert.ok(Math.abs(pivot.z - original.z) < 0.001);
   say(a, { ...start, x: s.x + 0.75, z: s.z + 1.55 });
   const turned = b.sent.at(-1).seat;
   assert.equal(turned.owner, 1);
