@@ -776,7 +776,8 @@
             const long = !!(rec.signature & 1), v = rec.visual, gait = v && rec.visualBody ? v[17] : 0;
             const seated = gait === 1002 || gait === 1003 || gait >= 1100 && gait <= 1199;
             const before = cave.baseY;
-            BL.appleLegs.remote(cave, long, seated, dt);
+            // Rest has no seated gait. Fit the bed or hammock to short legs from its first frame.
+            BL.appleLegs.remote(cave, long && !rec.rest, seated || !!rec.rest, dt);
             // The wire position is hip minus baseY. Keep the chair fixed while that offset changes.
             if (seated && entry.legSeated) entry.y += before - cave.baseY;
             entry.legSeated = seated;

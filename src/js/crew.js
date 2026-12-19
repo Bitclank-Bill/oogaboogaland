@@ -3772,7 +3772,7 @@
       if (parts.jetpack && !cave.traits.footRockets && !cave.jet) cave.jet = { node: parts.jetpack, flame: parts.jetFlame, thrust: false, spending: false, power: 0, puff: 0 };
       if (parts.dog) { attachPet(cave); pets.resume(cave.pet, oldPet); cave.pet.node.visible = root.visible; }
       refreshBody(cave);
-      if (cave === player && longLegs && stretches(cave) && cave.state !== "sleeping") BL.appleLegs.set(cave, true);
+      if (cave === player && longLegs && stretches(cave) && cave.state !== "sleeping" && !cave.camp.seat?.lying) BL.appleLegs.set(cave, true);
       registerHits(cave);
       if (placeClub) setClub(cave, placeClub);
       if (atBed && cave.bedroll) putBedWeapons(cave);

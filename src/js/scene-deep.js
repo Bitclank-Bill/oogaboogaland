@@ -368,7 +368,7 @@
     if (resting >= 0) {
       const n = resting === ORGAN ? instrument.organ.bench : rooms.niches[resting], parts = cave.parts, k = Math.min(1, dt * 4);
       const h = cave.traits ? cave.traits.height : 1;
-      let ahead = .1, lift = .36 * h;
+      let ahead = .1, y = GROTTO.floor + n.h + .36 * h;
       if (parts.shinR) {
         if (BL.crew.longLegs && BL.crew.stretches(cave)) BL.appleLegs.set(cave, true);
         if (parts.legR.niche !== n) {
@@ -377,12 +377,13 @@
           parts.legR.ahead = Math.max(.1, BL.bodyFrameV2.seatForward(cave, edge, .08 * h));
         }
         ahead = parts.legR.ahead;
-        lift = .08 * h - cave.root.position.y;
-        parts.legR.seatHeight = (resting === ORGAN ? .6 : n.h) + .08 * h;
+        // The organ bench stands on the balcony, above the floor the other seats use.
+        parts.legR.seatHeight = (n.top ?? n.h) + .08 * h;
+        y = (n.floor ?? GROTTO.floor) + parts.legR.seatHeight - cave.root.position.y;
       }
       p.x += (n.x + Math.sin(n.face) * ahead - p.x) * k;
       p.z += (n.z + Math.cos(n.face) * ahead - p.z) * k;
-      p.y += (GROTTO.floor + n.h + lift - p.y) * k;
+      p.y += (y - p.y) * k;
       vel.x = vel.y = vel.z = 0;
       swim.heading += wrapAngle(n.face - swim.heading) * k; swim.lean = damp(swim.lean, 0, 5, dt);
       yawNode.rotation.y = swim.heading; leanNode.rotation.x = swim.lean;

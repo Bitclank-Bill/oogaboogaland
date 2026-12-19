@@ -55264,6 +55264,18 @@ const frameV2Checks = BL => {
     BL.bodyFrameV2.poseSeatedLegs(p, "seated");
     const bent = p.shinR.visible && p.shinR.rotation.x > 0 && p.kneeR.every(b => b.visible);
     BL.bodyFrameV2.poseSeatedLegs(p, "stand");
+    // Regression: the lounge kept the table booster and bent the shins below the floor.
+    const poker = BL.pokerModels;
+    poker.sitPose(actor, true);
+    const lounge = p.legR.seatHeight, angle = p.shinR.rotation.x;
+    poker.standPose(actor);
+    poker.sitPose(actor);
+    const raised = p.legR.seatHeight > lounge;
+    poker.standPose(actor);
+    poker.sitPose(actor, true);
+    record("Body Frame V2: leaving a boosted poker table restores the lounge knee bend",
+      raised && p.legR.seatHeight === lounge && p.shinR.rotation.x === angle);
+    poker.standPose(actor);
     BL.appleLegs.set(actor, false);
     record("Body Frame V2: reverse extension, keep the soles down, bend for a chair and recover the original joints",
       reversing && Math.abs(sole) < 1e-5 && bent && actor.hip === hip && Math.abs(actor.root.position.y - hip) < 1e-6 &&
