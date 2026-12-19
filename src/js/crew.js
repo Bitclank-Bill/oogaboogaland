@@ -3207,7 +3207,7 @@
     const r = lerp(c[j], c[j + 3], run), s = lerp(d[j], d[j + 3], run);
     return q + (r - q) * t * t * (3 - 2 * t) + 0.5 * t * (1 - t) * ((1 - t) * (r - p) - t * (s - q));
   };
-  const strideLeg = (leg, knee, shin, foot, toes, step, run, anchored) => {
+  const strideLeg = (leg, knee, shin, foot, toes, step, run, anchored, longWalk) => {
     const i = Math.floor(step), t = step - i;
     const hip = strideAngle(i, t, 0, run), bend = strideAngle(i, t, 1, run), pitch = strideAngle(i, t, 2, run);
     leg.geometry = leg.skins.thigh;
@@ -3222,7 +3222,7 @@
     const support = lerp(walk, sprint, run);
     const unit = -toes.position.y / 1.02;
     const clearance = 0.24 * unit * easeInOut(step - 6) * easeInOut(11 - step);
-    if (anchored) return BL.appleLegs.stride(leg, knee, shin, foot, toes, hip, bend, pitch, support, clearance);
+    if (anchored) return BL.appleLegs.stride(leg, knee, shin, foot, toes, hip, bend, pitch, support, clearance, step * TAU / STRIDE.length, longWalk);
     leg.rotation.x = -hip;
     BL.bodyFrameV2.bendKnee(knee, shin, bend);
     foot.rotation.x = hip - bend - pitch;
@@ -3249,8 +3249,9 @@
       if (parts.shinR) {
         const n = STRIDE.length, step = ((phase / TAU - 0.25) % 1 + 1) % 1 * n;
         const anchored = !!cave.legForm || stretches(cave);
-        strideLeg(parts.legL, parts.kneeL, parts.shinL, parts.footL, parts.toesL, step, mix, anchored);
-        strideLeg(parts.legR, parts.kneeR, parts.shinR, parts.footR, parts.toesR, (step + n / 2) % n, mix, anchored);
+        const longWalk = (cave.legForm?.fraction || 0) * (1 - mix);
+        strideLeg(parts.legL, parts.kneeL, parts.shinL, parts.footL, parts.toesL, step, mix, anchored, longWalk);
+        strideLeg(parts.legR, parts.kneeR, parts.shinR, parts.footR, parts.toesR, (step + n / 2) % n, mix, anchored, longWalk);
       } else {
         parts.legR.rotation.x = swing * 0.55;
         parts.legL.rotation.x = -swing * 0.55;

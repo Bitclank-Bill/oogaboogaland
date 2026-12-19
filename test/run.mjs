@@ -55214,12 +55214,14 @@ const frameV2Checks = BL => {
     actor.camp = { seat: null };
     const socket = p.legR.position.y;
     // Regression: long strides pulled the hip out of the body by up to 26 cm.
-    const attached = () => {
+    const ankles = { L: [], R: [] };
+    const attached = (track = false) => {
       for (const mix of [0, .5, 1]) for (let i = 0; i < 48; i++) {
         poseGait(actor, GAIT.walk, i * Math.PI / 24, mix);
         BL.scene.updateWorld(actor.root);
         for (const side of ["R", "L"]) {
           const leg = p["leg" + side], shin = p["shin" + side], v = leg.geometry.verts;
+          if (track && !mix) ankles[side].push(p["foot" + side].world[14] - leg.world[14]);
           let seam = Infinity;
           for (let j = 1; j < v.length; j += 3) seam = Math.min(seam, v[j]);
           if (leg.position.y !== socket || Math.abs(seam - shin.position.y) > 1e-6) return false;
@@ -55242,8 +55244,19 @@ const frameV2Checks = BL => {
     const reversing = hip < actor.hip && actor.hip < half;
     BL.appleLegs.start(actor, true);
     BL.appleLegs.step(actor, 1);
+    const extendedStride = attached(true);
     record("Body Frame V2: changing length keeps both hips and knees joined and walking and running shoes above ground",
-      growing && attached() && Math.abs(actor.root.position.y + BL.appleLegs.eyeOffset(actor) - 1.71) < 1e-6);
+      growing && extendedStride && Math.abs(actor.root.position.y + BL.appleLegs.eyeOffset(actor) - 1.71) < 1e-6);
+    // Regression: at toe-off a long shoe snapped backwards by a fifth of its whole
+    // travel in one of 48 samples. Include the wrap from the last pose to the first.
+    const smoothStep = path => {
+      const span = Math.max(...path) - Math.min(...path);
+      const steps = path.map((z, i) => z - path[(i + path.length - 1) % path.length]);
+      const turns = steps.filter((dz, i) => dz * steps[(i + steps.length - 1) % steps.length] < 0);
+      return turns.length === 2 && steps.every(dz => Math.abs(dz) < span / 8);
+    };
+    record("Body Frame V2: each extended walking shoe sweeps back and forward once without flicking at toe-off",
+      smoothStep(ankles.L) && smoothStep(ankles.R), JSON.stringify(ankles));
     let sole = Infinity;
     const v = p.legR.geometry.verts;
     for (let i = 1; i < v.length; i += 3) sole = Math.min(sole, v[i] + actor.root.position.y);

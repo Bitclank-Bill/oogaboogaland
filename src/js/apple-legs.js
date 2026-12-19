@@ -18,15 +18,15 @@
     }
     return { ...source, verts };
   };
-  const build = (template, lift, full) => {
+  const build = (template, lift, fraction = 1) => {
     const p = template.parts;
-    const form = { lift, high: {}, normal: {} };
+    const form = { lift, fraction, high: {}, normal: {} };
     for (const side of SIDES) {
       const leg = p["leg" + side].skins, shin = p["shin" + side], foot = p["foot" + side];
       const knee = -shin.position.y, ankle = -foot.position.y;
       form.normal[side] = { leg, shin: shin.skins, knee: -knee, ankle: -ankle };
       // At a high counter or on a booster, put more of the extension below the knee so it clears the rail.
-      for (const rig of full ? [form, form.high] : [form]) {
+      for (const rig of fraction === 1 ? [form, form.high] : [form]) {
         const upper = rig === form ? lift * .48 : Math.min(lift * .48, .15), lower = lift - upper;
         const thigh = stretch(leg.thigh, upper, 0, knee, ankle);
         rig[side] = {
@@ -44,13 +44,13 @@
     let list = forms.get(t);
     if (!list) {
       list = [null];
-      list[STEPS] = build(t, Math.max(0, EYE - t.hip - eyeOffset(t)), true);
+      list[STEPS] = build(t, Math.max(0, EYE - t.hip - eyeOffset(t)));
       forms.set(t, list);
     }
     if (animate && !list[1]) {
       for (let i = 1; i < STEPS; i++) {
-        const x = i / STEPS;
-        list[i] = build(t, list[STEPS].lift * x * x * (3 - 2 * x), false);
+        const x = i / STEPS, fraction = x * x * (3 - 2 * x);
+        list[i] = build(t, list[STEPS].lift * fraction, fraction);
       }
     }
     return list;
@@ -141,18 +141,34 @@
     return low;
   };
   // Keep the hip socket fixed. During support, solve the two rigid bones to the rolling
-  // shoe, shortening its forward reach if necessary. Leave the airborne swing alone.
-  const stride = (leg, knee, shin, foot, toes, hip, bend, pitch, support, clearance) => {
-    const a = -shin.position.y, b = -foot.position.y, toe = pitch - toes.rotation.x;
+  // shoe, shortening its forward reach if necessary.
+  const stride = (leg, knee, shin, foot, toes, hip, bend, pitch, support, clearance, phase, longWalk) => {
+    const a = -shin.position.y, b = -foot.position.y;
+    let forward = a * Math.sin(hip) + b * Math.sin(hip - bend);
+    let rise = 0;
+    if (longWalk) {
+      // On long legs the short stride's toe-off sent the heel backwards before recovery.
+      // Sweep the ankle in one arc. Roll the shoe flat as it passes under the hip and
+      // ease off the ball of the foot through the airborne half of the cycle.
+      const sweep = Math.cos(phase) - .25;
+      const lift = Math.max(0, -Math.sin(phase)) ** 2;
+      const tilt = .36 * sweep * Math.abs(sweep);
+      forward = BL.math.lerp(forward, .14 * (a + b) * sweep, longWalk);
+      pitch = BL.math.lerp(pitch, tilt, longWalk);
+      toes.rotation.x = BL.math.lerp(toes.rotation.x, Math.min(0, tilt) * (1 - lift), longWalk);
+      rise = .09 * (a + b) * lift;
+    }
+    const toe = pitch - toes.rotation.x;
     const c = Math.cos(pitch), s = Math.sin(pitch);
     const sole = Math.min(bottom(foot.geometry, c, s),
       toes.position.y * c + toes.position.z * s + bottom(toes.geometry, Math.cos(toe), Math.sin(toe)));
     const floor = a + b - toes.position.y + sole;
     const swing = a * Math.cos(hip) + b * Math.cos(hip - bend);
+    const target = swing + (floor - swing) * support - clearance * (1 - support);
     // Stop just shy of a locked knee so the three seam strips retain a nonzero thickness.
-    const down = Math.min(floor, a + b - .00001, swing + (floor - swing) * support - clearance * (1 - support));
+    const down = Math.min(floor, a + b - .00001, BL.math.lerp(target, floor - rise, longWalk));
     const limit = Math.sqrt(Math.max(0, (a + b) ** 2 - down * down)) * .995;
-    const reach = BL.math.clamp(a * Math.sin(hip) + b * Math.sin(hip - bend), -limit, limit);
+    const reach = BL.math.clamp(forward, -limit, limit);
     const flex = Math.acos(BL.math.clamp((down * down + reach * reach - a * a - b * b) / (2 * a * b), -1, 1));
     const angle = Math.atan2(reach, down) + Math.atan2(b * Math.sin(flex), a + b * Math.cos(flex));
     leg.rotation.x = -angle;
