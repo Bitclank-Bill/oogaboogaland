@@ -413,6 +413,29 @@
     else if (edge === 2) ink = border;
     BL.models.face(geo, radial ? [n - stride - 1, n - 1, n, n - stride] : [n - stride - 1, n - stride, n, n - 1], ink, { emissive: guide ? 0.7 : 0.11 });
   };
+  // Smaller, unlit versions of the hall petals. The first axis runs along
+  // the paving and carries the grade of the ramp under the whole mark.
+  const [brick, jade, sand, walnut] = inks("#945539", "#527974", "#be9462", "#694933");
+  const walkRosette = (geo, deep, x, y, z, dx, dz, grade = 0) => {
+    const point = (u, v) => geo.verts.push(x + u * dx - v * dz, y + u * grade, z + u * dz + v * dx);
+    const finish = { emissive: 0.11 }, centre = [];
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4, c = Math.cos(a), s = Math.sin(a), n = geo.verts.length / 3;
+      point(0.09 * c, 0.09 * s);
+      point(0.19 * c - 0.055 * s, 0.19 * s + 0.055 * c);
+      point(0.28 * c, 0.28 * s);
+      point(0.19 * c + 0.055 * s, 0.19 * s - 0.055 * c);
+      BL.models.face(geo, [n, n + 1, n + 2, n + 3], deep ? jade : brick, finish);
+      centre.push(n + 4);
+      point(0.06 * c, -0.06 * s);
+    }
+    BL.models.face(geo, centre, sand, finish);
+    for (const side of [-1, 1]) {
+      const n = geo.verts.length / 3, v = side * 0.47;
+      point(0, v - 0.105); point(-0.052, v); point(0, v + 0.105); point(0.052, v);
+      BL.models.face(geo, [n, n + 1, n + 2, n + 3], walnut, finish);
+    }
+  };
   // The level tail of each ramp enters the SIDE of its landing. Terminate
   // the sweep here and share the whole cross-section with the landing.
   const landing = (deck, ramp, outer) => {
@@ -547,6 +570,14 @@
       if (!span.wing) cursor = span.b;
     }
     sector({ a: cursor, b: Math.PI, radii: ring }, true);
+    if (upper) {
+      // Space by bearing so the window bays never interrupt the repeat.
+      const count = deep ? 12 : 24, r = (inner + outer) / 2;
+      for (let i = 0; i < count; i++) {
+        const a = i * 2 * Math.PI / count, x = Math.cos(a), z = Math.sin(a);
+        walkRosette(geo, deep, r * x, y + 0.007, r * z, -z, x);
+      }
+    }
   };
   // Twelve repeats around the hearth or shaft. Mirror each half of the
   // painted border and scale its depth to leave room for B1's smaller rim.
@@ -633,14 +664,24 @@
     edge(1.075, 1.21, 0.2, () => lip, 0.3);
     edge(0.46, 0.91, 0.195, () => tone, 0.22);
     course(geo, r - 0.18, top - 1.24, r + 0.25, top - 1.24, 360, () => oak, 0.16);
-    const arc = (a, b, ri, ro, y, h, color, emissive) => {
-      const n = geo.verts.length / 3;
-      for (const t of [a, b]) geo.verts.push(ro * Math.cos(t), y, ro * Math.sin(t), ri * Math.cos(t), y - h, ri * Math.sin(t));
-      BL.models.face(geo, [n, n + 1, n + 3, n + 2], color, { emissive });
-    };
+    // Repeat the cut petals along the flat lip and the face below it.
+    // The gold centres on the face keep the original marker lights.
     for (let i = 0; i < 72; i++) {
-      const a = i * Math.PI / 36;
-      arc(a, a + 0.16 / r, r - 0.21, r - 0.21, top - 0.6, 0.16, gold, 0.75);
+      const a = i * Math.PI / 36, x = Math.cos(a), z = Math.sin(a);
+      const diamond = (flat, at, w, h, ink, glow) => {
+        const n = geo.verts.length / 3;
+        for (const [u, v] of [[-w, 0], [0, h], [w, 0], [0, -h]]) {
+          const d = flat ? r + 0.035 - v : r - 0.21;
+          geo.verts.push(d * x - (at + u) * z, flat ? top + 0.016 : top - 0.685 - v, d * z + (at + u) * x);
+        }
+        BL.models.face(geo, [n, n + 1, n + 2, n + 3], ink, { emissive: glow });
+      };
+      diamond(true, 0, 0.19, 0.105, hole ? jade : brick, 0.15);
+      diamond(false, 0, 0.12, 0.12, gold, 0.75);
+      for (const side of [-1, 1]) {
+        diamond(true, side * 0.29, 0.055, 0.05, walnut, 0.14);
+        diamond(false, side * 0.28, 0.115, 0.065, lip, 0.26);
+      }
     }
     // Neighbouring stones share their irregular corners. Leave both rims circular.
     const start = hole ? hole.mouthRadius : 1.5, rows = Math.ceil(r - start), count = 120;
@@ -692,6 +733,18 @@
         if (k && i) pave(geo, n, cuts.length, ramp.basement, Math.min(k - 1, cuts.length - 1 - k), Math.floor(p.s * 1.25), k);
       }
       if (finish) break;
+    }
+    // Work from the finished paving, including the curved, level tail.
+    // Use the middle joint pair on each row to follow the actual incline.
+    const verts = geo.verts, stride = cuts.length * 3, rows = verts.length / stride;
+    const middle = k => (verts[k] + verts[k + 3]) * 0.5;
+    const count = Math.round(route[rows - 1].s / 5.5);
+    for (let i = 0; i < count; i++) {
+      const row = Math.round((i + 0.5) * (rows - 1) / count);
+      const k = row * stride + (cuts.length / 2 - 1) * 3;
+      const dx = middle(k + stride) - middle(k - stride), dz = middle(k + stride + 2) - middle(k - stride + 2);
+      const dy = middle(k + stride + 1) - middle(k - stride + 1), run = Math.hypot(dx, dz);
+      walkRosette(geo, ramp.basement, middle(k), middle(k + 1) + 0.009, middle(k + 2), dx / run, dz / run, dy / run);
     }
     geo.castShadow = false;
     return geo;
