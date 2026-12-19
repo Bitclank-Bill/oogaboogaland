@@ -140,6 +140,19 @@
     for (let i = 0; i < points.length; i += 2) low = Math.min(low, points[i] * c + points[i + 1] * s);
     return low;
   };
+  const shoeBottom = (foot, toes, pitch) => {
+    const toe = pitch - toes.rotation.x;
+    const c = Math.cos(pitch), s = Math.sin(pitch);
+    return Math.min(bottom(foot.geometry, c, s),
+      toes.position.y * c + toes.position.z * s + bottom(toes.geometry, Math.cos(toe), Math.sin(toe)));
+  };
+  // Raise the thigh just enough to clear the floor beside a low saddle.
+  // Add the same angle at the knee to keep the shin and shoe pointing as before.
+  const riderLift = (shin, foot, toes, height, hip, bend, pitch) => {
+    const down = height + shoeBottom(foot, toes, pitch) + foot.position.y * Math.cos(hip - bend);
+    const limit = down / -shin.position.y;
+    return limit < Math.cos(hip) ? Math.acos(Math.max(-1, limit)) - hip : 0;
+  };
   // Keep the hip socket fixed. During support, solve the two rigid bones to the rolling
   // shoe, shortening its forward reach if necessary.
   const stride = (leg, knee, shin, foot, toes, hip, bend, pitch, support, clearance, phase, longWalk) => {
@@ -158,10 +171,7 @@
       toes.rotation.x = BL.math.lerp(toes.rotation.x, Math.min(0, tilt) * (1 - lift), longWalk);
       rise = .09 * (a + b) * lift;
     }
-    const toe = pitch - toes.rotation.x;
-    const c = Math.cos(pitch), s = Math.sin(pitch);
-    const sole = Math.min(bottom(foot.geometry, c, s),
-      toes.position.y * c + toes.position.z * s + bottom(toes.geometry, Math.cos(toe), Math.sin(toe)));
+    const sole = shoeBottom(foot, toes, pitch);
     const floor = a + b - toes.position.y + sole;
     const swing = a * Math.cos(hip) + b * Math.cos(hip - bend);
     const target = swing + (floor - swing) * support - clearance * (1 - support);
@@ -215,5 +225,5 @@
     } else if (node === p.footR || node === p.footL) pick.position = node === p.footR ? t.footR.position : t.footL.position;
     return true;
   };
-  BL.appleLegs = { set, seat, start, step, eyeOffset, stride, extended, remote, pickPart };
+  BL.appleLegs = { set, seat, start, step, eyeOffset, stride, riderLift, extended, remote, pickPart };
 })();

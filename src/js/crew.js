@@ -3257,21 +3257,24 @@
   };
   // Open each thigh out from the hip, with the lower leg hanging down on articulated bodies.
   // The leg crossing the back leads the other. The same pose runs on the driver and the room's copy.
-  const riderLeg = (leg, knee, shin, foot, toes, side, cross, sit, swing, load) => {
+  const riderLeg = (leg, knee, shin, foot, toes, side, cross, sit, swing, load, height) => {
     const reach = cross - .18 * sit + .32 * swing;
     leg.rotation.y = side * (1.22 * cross + .22 * swing);
     if (!shin) { leg.rotation.x = -1.54 * reach + .21 * sit - .28 * load; return; }
     const hip = 1.78 * reach + .46 * load, bend = 1.26 * cross + .38 * swing + .92 * load;
     showStride(leg, shin);
-    leg.rotation.x = -hip;
-    BL.bodyFrameV2.bendKnee(knee, shin, bend);
-    foot.rotation.x = hip - bend - .25 * cross;
     toes.rotation.x = 0;
+    const lift = height ? BL.appleLegs.riderLift(shin, foot, toes, height + leg.position.y, hip, bend, .25 * cross) : 0;
+    leg.rotation.x = -hip - lift;
+    BL.bodyFrameV2.bendKnee(knee, shin, bend + lift);
+    foot.rotation.x = hip - bend - .25 * cross;
   };
   const poseRider = (cave, cross, sit, side, swing, load, sway) => {
     const p = cave.parts;
-    riderLeg(p.legR, p.kneeR, p.shinR, p.footR, p.toesR, -1, cross, sit, side > 0 ? swing : 0, load);
-    riderLeg(p.legL, p.kneeL, p.shinL, p.footL, p.toesL, 1, cross, sit, side < 0 ? swing : 0, load);
+    // Measure from the pet's foot plane, including its jump and the animated saddle offset.
+    const height = cave.legForm ? cave.root.position.y + cave.root.poseOffset.y - cave.pet.node.position.y + cave.baseY + cave.pet.lift : 0;
+    riderLeg(p.legR, p.kneeR, p.shinR, p.footR, p.toesR, -1, cross, sit, side > 0 ? swing : 0, load, height);
+    riderLeg(p.legL, p.kneeL, p.shinL, p.footL, p.toesL, 1, cross, sit, side < 0 ? swing : 0, load, height);
     if (p.shinR) BL.bodyFrameV2.drape(p, -p.legR.rotation.x, -p.legL.rotation.x, 0);
     p.torso.rotation.x = .16 * cross + .26 * load + .14 * swing;
     p.torso.rotation.z = -.13 * side * swing + .045 * sway * sit;

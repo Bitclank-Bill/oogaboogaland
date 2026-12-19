@@ -55380,6 +55380,15 @@ const frameV2Checks = BL => {
     const socket = p.legR.position.y;
     // Regression: long strides pulled the hip out of the body by up to 26 cm.
     const ankles = { L: [], R: [] };
+    const clearSole = side => {
+      for (const shoe of [p["foot" + side], p["toes" + side]]) {
+        const m = shoe.world, verts = shoe.geometry.verts;
+        for (let j = 0; j < verts.length; j += 3) {
+          if (!(m[1] * verts[j] + m[5] * verts[j + 1] + m[9] * verts[j + 2] + m[13] >= -1e-5)) return false;
+        }
+      }
+      return true;
+    };
     const attached = (track = false) => {
       for (const mix of [0, .5, 1]) for (let i = 0; i < 48; i++) {
         poseGait(actor, GAIT.walk, i * Math.PI / 24, mix);
@@ -55390,12 +55399,7 @@ const frameV2Checks = BL => {
           let seam = Infinity;
           for (let j = 1; j < v.length; j += 3) seam = Math.min(seam, v[j]);
           if (leg.position.y !== socket || Math.abs(seam - shin.position.y) > 1e-6) return false;
-          for (const shoe of [p["foot" + side], p["toes" + side]]) {
-            const m = shoe.world, verts = shoe.geometry.verts;
-            for (let j = 0; j < verts.length; j += 3) {
-              if (!(m[1] * verts[j] + m[5] * verts[j + 1] + m[9] * verts[j + 2] + m[13] >= -1e-5)) return false;
-            }
-          }
+          if (!clearSole(side)) return false;
         }
       }
       poseGait(actor, GAIT.stand);
@@ -55412,6 +55416,14 @@ const frameV2Checks = BL => {
     const extendedStride = attached(true);
     record("Body Frame V2: changing length keeps both hips and knees joined and walking and running shoes above ground",
       growing && extendedStride && Math.abs(actor.root.position.y + BL.appleLegs.eyeOffset(actor) - 1.71) < 1e-6);
+    // Regression: the extended shoes went through the ground beside the crocodile.
+    actor.pet = { node: BL.scene.createNode(), lift: -actor.baseY };
+    actor.root.poseOffset = { x: 0, y: .65 - actor.baseY, z: 0 };
+    BL.crew.poseRider(actor, 1, 1, 1, 0, 0, 0);
+    BL.scene.updateWorld(actor.root);
+    record("Body Frame V2: both extended shoes clear the floor beside a low saddle", clearSole("L") && clearSole("R"));
+    actor.root.poseOffset = actor.pet = null;
+    poseGait(actor, GAIT.stand);
     // Regression: at toe-off a long shoe snapped backwards by a fifth of its whole
     // travel in one of 48 samples. Include the wrap from the last pose to the first.
     const smoothStep = path => {

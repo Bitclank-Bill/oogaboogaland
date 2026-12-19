@@ -187,7 +187,8 @@ lab. The standing eye reaches 1.71 m, about 12 cm below a six-foot crown.
 Walk, sprint and reverse the growth in first person. The view should follow
 the eyes through the change and stay at chair height if you toggle while
 seated. Check the hip joints from the side and watch the shoes roll from
-heel to toe. Reduced motion switches lengths immediately.
+heel to toe. Mount a crocodile and check both soles beside the saddle
+through the hop on and off. Reduced motion switches lengths immediately.
 Press again to shorten the legs. The choice lasts for the page. A bed,
 chaise or hammock folds the legs away until the Ooga gets up.
 
