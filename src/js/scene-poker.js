@@ -4618,6 +4618,8 @@
     return Math.hypot(p.x - m.x, p.z - m.z) <= 2.2;
   };
   const buildSteps=function* (ctx){
+    // Link while the hall builds. The first draw belongs behind the entry curtain.
+    ctx.renderer.prepareProjection();
     BL.pokerModels.setLite(ctx.renderer.kind === "canvas2d");
     // The chip pool's bounds sweep every amount: worked out here, a slice at a time, before any table's chips are made.
     yield* BL.pokerChips.limitsSteps({ budget: BL.buildTasks.SLICE_MS, until: 0, work: 0 });
@@ -4636,6 +4638,7 @@
   const enter = (ctx) => { const steps = enterSteps(ctx); while (!steps.next().done); };
   const enterSteps = function* (ctx, boot = false) {
     const slice = { until: performance.now() + 20, budget: 20, work: 0 };
+    ctx.renderer.prepareProjection(true);
     renderOpts.blockSky=ctx.pulse;
     pulseSerial=0;
     hallCount=BL.pokerRules.TABLES;
@@ -4848,7 +4851,7 @@
     // Populate the racks before the first draw. Later updates still follow chain revisions.
     treasury.glacier.label(room.hall.iceChain);
     yield* BL.buildTasks.pause(slice);
-    salons = yield* BL.pokerSalons.buildSteps(ctx.renderer.kind === "canvas2d", treasury.furnishings, game.state.emberDen,registerLounge,ctx.renderer.prepareGeometry,slice); S.addChild(root, salons.root);
+    salons = yield* BL.pokerSalons.buildSteps(ctx.renderer.kind === "canvas2d", treasury.furnishings, game.state.emberDen,registerLounge,ctx.renderer.prepareGeometry,slice,ctx.renderer.prepareGeometrySteps); S.addChild(root, salons.root);
     if(ctx.renderer.kind==="canvas2d")renderOpts.canvasSolids=BL.pokerConcertCanvas.deck();
     renderOpts.iceAt=p=>basement && (basement.visible || p.y<=BL.pokerGalleryLifts.soffit)?basement.iceAt(p,treasury.iceGrain):
       treasury.iceAt(p) || salons.high.bear.iceAt(p,treasury.iceGrain);
@@ -5084,11 +5087,11 @@
         }
       } else if (!loungeStart || savedChapel) {
         if (savedClub) salon = 2;
-        else if (savedChapel && (!stood.place || stood.place === "chapel")) { salons.finish(); salon = 0; }
+        else if (savedChapel && (!stood.place || stood.place === "chapel")) { yield* salons.finish(slice); salon = 0; }
         const supported = salon >= 0 ? Math.abs(ground(stood.x, stood.z, stood.y) - stood.y) < .05 :
           floorSpot && (lowerSpot || Math.abs(stood.y-BL.pokerTreasury.sillHeight(stood.x,stood.z)) < .05 || stood.x < BL.pokerCrossing.HEAD_Z && Math.abs(stood.y - BL.pokerCrossing.DECK_Y) < .05);
         if (supported && BL.visitSpot.holds(stood, floorWalk, avatar)) {
-          if (stood.x < BL.pokerCrossing.HEAD_Z) salons.finish();
+          if (stood.x < BL.pokerCrossing.HEAD_Z) yield* salons.finish(slice);
           if (salon >= 0) { showSalon(salon); hud.setAreaLabel(currentSalon().name); }
           atClub = salon === 2;
           pilot.navigate({ position: stood, yaw: stood.yaw - Math.PI, pitch: .18, dist: 4 });
@@ -5096,6 +5099,7 @@
         } else salon = -1;
       }
       if (!restored && loungeStart) {
+        yield* salons.finish(slice);
         salon = 0; showSalon(salon);
         const r = currentSalon();
         pilot.navigate({ position: { x: r.z+4.9, y: r.y, z: -r.x }, yaw: Math.PI/2, pitch: .18, dist: 3 });
@@ -5208,7 +5212,7 @@
     footsteps = BL.footsteps.create(EAR);
     engineBlockAge = Infinity; blockLightStart = -Infinity;
     audio = BL.pokerAudio.create(); cheers = false;
-    journey=BL.pokerJourney.create(terrace.root,terrace.engines.vapour,renderer.kind==="canvas2d" || renderer.quality==="low",avatar,pilot,people,hud,audio,()=>remotes.actors(),root,renderer.prepareGeometry);
+    journey=BL.pokerJourney.create(terrace.root,terrace.engines.vapour,renderer.kind==="canvas2d" || renderer.quality==="low",avatar,pilot,people,hud,audio,()=>remotes.actors(),root,renderer);
     sunrise=0;
     market=BL.pokerMarket.create(()=>{
       sunrise=14;audio.fanfare();hud.toast("A new BTC/USD high on Kraken.");
@@ -5632,7 +5636,7 @@
     }
     // Through the chapel's door the lounge begins: its sill (FRONT_Z) is the line, crossed only within the doorway.
     if(!riding && salon<=0 && !roofLevel()){
-      const next=crossing===C.ZONE.CHAPEL?0:-1;
+      const next=crossing===C.ZONE.CHAPEL && salons.ready?0:-1;
       if(next!==salon){
         salon=next;showSalon(next);
         if(next===0){
@@ -5954,7 +5958,8 @@
     // Keep every lamp and caster. Trim only instances outside the pass frustum,
     // and submit moving costume parts once against the depth of the scenery.
     const railwayView = salon<0 && pilot.player===avatar && (cabin || avatar.root.position.x>BL.pokerRailway.edge-9);
-    renderOpts.tiledLighting = interiorView || railwayView;
+    // Until the glass is fitted a direct chapel arrival needs only the ordinary lamps.
+    renderOpts.tiledLighting = interiorView && (salon!==0 || !!salons.projector) || railwayView;
     renderOpts.roomDepth = renderOpts.tiledLighting && salon<0;
     renderOpts.trimPassInstances = railwayView || inLowerCore;
     // Cover the length of the waiting room. The casino beyond it still
@@ -6465,6 +6470,7 @@
     document.body.removeAttribute("data-poker-table-view");
     renderOpts.lights=hallLights;renderOpts.heavyOverdraw=renderOpts.orderedDepth=false;
     renderOpts.tiledLighting=renderOpts.roomDepth=renderOpts.trimPassInstances=false;
+    renderOpts.characterProjection=null;
     renderOpts.depthReach=0;
     scene.input = scene.debug = null;
     hallSide = farTables = null; hallHidden = false;

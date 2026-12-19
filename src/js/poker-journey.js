@@ -60,7 +60,7 @@
     return t;
   };
   const save=t=>{try{localStorage.setItem(key,JSON.stringify(t));}catch{ /* Session only. */ }};
-  const create=(parent,vapour,lite,avatar,pilot,people,hud,audio,actors,interior=parent,prepareGeometry)=>{
+  const create=(parent,vapour,lite,avatar,pilot,people,hud,audio,actors,interior=parent,renderer)=>{
     const t=ticket(),body=avatar.root.position;
     // Everything here is written in the railway's own frame. `p` is the player's place in it; what goes out to the room,
     // its sounds, seats, lamps and camera, is turned back into the world's.
@@ -1089,11 +1089,21 @@
       award(3);if(t.run>=6)award(4);
     };
     // Spread the glass hall’s view over updates. The aisle waits for the station.
-    const scenery=[];
+    const scenery=[],exteriorSlice={budget:4,until:0,work:0};
+    // Keep the railway hidden until its meshes are packed too. Revealing
+    // the entire valley at once used to charge the first draw for every car.
+    const buildExterior=function* (){
+      const next=yield* R.build(parent,lite,vapour);
+      if(renderer?.kind==="webgl2"){
+        for(const child of next.root.children)yield* renderer.prepareSteps(child,false,exteriorSlice,true,exteriorSlice.budget);
+      }
+      return next;
+    };
     let pending=null,slices=0,peak=0,total=0;
     const prepare=()=>{
-      const start=performance.now(),budget=transfer>=0?3:2;
-      if(!pending)pending=valley?BL.pokerCarriages.build(interior,lite,t.seals,vapour,prepareGeometry,scenery):R.build(parent,lite,vapour);
+      const start=performance.now(),budget=valley?(transfer>=0?3:2):exteriorSlice.budget;
+      exteriorSlice.until=start+budget;
+      if(!pending)pending=valley?BL.pokerCarriages.build(interior,lite,t.seals,vapour,renderer?.prepareGeometry,scenery):buildExterior();
       do{
         const part=pending.next();
         if(part.done){

@@ -160,16 +160,17 @@
     do { step = steps.next(); } while (!step.done);
     return step.value;
   };
-  const buildSteps = function* (lite, furnishings, den, onLoungeReady, prepare, slice) {
+  const buildSteps = function* (lite, furnishings, den, onLoungeReady, prepare, slice, prepareGeometrySteps) {
     let tube, hearth, heirlooms, entry, wind, landscapes, exterior, gardens, gardenLife;
     const glasswork={};
     const chairs=[],roofSeats=[],windowLight=S.createNode({visible:false});
     windowLight.lights=new Float32Array(2*BL.pokerCathedral.bayCount*8);
     const root = S.createNode(), solids = [], targets = [], rooms = [];
-    // The chapel is a whole second scene. Build it once on approach, or immediately for a room spawn.
+    // The chapel is a whole second scene. Build it in slices on approach or during a room spawn.
     const lighting=new AbortController();
     const buildLounge=function* (slice){
       BL.pokerTimelineGlass.prime();
+      yield* BL.buildTasks.pause(slice);
       const r=ROOMS[0],entrance=rooms[0],g=interior(0,lite);
       entry=BL.pokerLoungeDoor.build(entrance,r,DOORS[0][3]-r.z-r.d/2);
       // The shut front leaves occlude the whole nave from the bridge and the forecourt. Keep the
@@ -182,6 +183,7 @@
       yield* BL.buildTasks.pause(slice);
       const {windows,rect}=BL.pokerLoungeStone.outfit(room,r,lite,windowLight);
       glasswork.windows=windows;
+      yield* BL.buildTasks.pause(slice);
       wind=(time,calm,tier)=>{
         meadow(time,calm,tier);heirlooms.sway(time,calm);
         if(!windowLight.dust)return;
@@ -229,6 +231,7 @@
       }
       yield* BL.buildTasks.pause(slice);
       hearth=fireplace(room,r,lite);
+      yield* BL.buildTasks.pause(slice);
       const {table,toys,tent,blanket}=BL.pokerLoungeStone.firesideTable(room,r);
       yield* BL.buildTasks.pause(slice);
       heirlooms=yield* BL.pokerLoungeHeirlooms.createSteps(room,r,lite,g.solids,blanket,slice,windowLight);
@@ -239,14 +242,15 @@
       // The chapel's outside and its island stand in the world with the nave, seen from the hall and the bridge.
       // Built after the glass install: it hangs copies of the finished glasswork (windows, end murals, vault) and the entry's leaves.
       if(exterior)S.removeChild(root,exterior);
-      exterior=BL.pokerLoungeExterior.build(r,glasswork,entry,lite).root;
+      exterior=(yield* BL.pokerLoungeExterior.buildSteps(r,glasswork,entry,lite,slice)).root;
       exterior.rotation.y=Math.PI/2;
       S.addChild(exterior,gardens);S.addChild(root,exterior);
       const surfaces=new Set();
       const gather=node=>{if(node.geometry)surfaces.add(node.geometry);for(const child of node.children)gather(child);};
       gather(entrance);gather(exterior);
       for(const geometry of surfaces){
-        prepare(geometry);
+        if(prepareGeometrySteps)yield* prepareGeometrySteps(geometry,slice,true);
+        prepare(geometry,true);
         yield* BL.buildTasks.pause(slice);
       }
       onLoungeReady?.(heirlooms,landscapes,chairs,entry);
@@ -296,7 +300,6 @@
     });
     // The two closed rooms have opaque walls behind the bar. The rooftop is visible from outside.
     const show = id => {
-      if(id===0 && !BL.offlineLoungePack && !lounge.ready)lounge.step(Infinity);
       if(id!==0)windowLight.visible=false;
       facade.visible=id<=0;
       if(id===1)rooms[2].visible=false;
@@ -313,8 +316,14 @@
       if(d2<64)lounge.step(4);
       else if(d2<196 && Math.abs(position.z+C.X)<4)lounge.step(1);
     };
-    // The chapel built at once, for a spawn inside it or out on the crossing.
-    const finish=()=>{if(!lounge.ready && !BL.offlineLoungePack)lounge.step(Infinity);};
+    // A saved crossing or nave has no approach walk. Borrow the director's entry
+    // budget and return control between slices, before testing the saved feet.
+    const finish=function* (slice){
+      while(!lounge.ready && !BL.offlineLoungePack){
+        yield* BL.buildTasks.pause(slice);
+        lounge.step(Math.max(0,slice.until-performance.now()));
+      }
+    };
     // The nave drawn with the hall's view of it: inside, or through the open doors from the island.
     const nave=on=>{rooms[0].visible=windowLight.visible=on;};
     // The rooftop, hidden with the rest of the hall's side behind the fog bank.

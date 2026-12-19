@@ -60,7 +60,7 @@
     pad(0,top-.08,back+.32,seatWidth-.028,.68,.32,"#f5f1e9",-.14);
     if(end)pad(end*(seatWidth*.5-.095),.275,back+.65,.22,.46,1.27,"#e7e1d8");
     const g=M.shaded(parts);
-    if(typeof CanvasRenderingContext2D!=="undefined")g.imageSurface={canvas:felt(),atlas:true,
+    if(typeof CanvasRenderingContext2D!=="undefined")g.imageSurface={canvas:felt(),atlas:true,sharedAtlas:true,
       atlasMin:[-seatWidth/2,0,back-.04],atlasMax:[seatWidth/2,1.10,to],rect:[0,0,1,1],version:1};
     return g;
   });

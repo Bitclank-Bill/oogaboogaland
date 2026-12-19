@@ -42322,7 +42322,22 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       // Start inside the casino looking through the terrace doorway, then
       // cross the threshold and return without approaching the boarding gate.
       p.x=15.5;p.y=a.baseY;p.z=0;d.pilot.resetCamera();d.pilot.turnToward(R.edge,1.4,0);
-      advance(6);
+      // On the first visible frame, the large meshes must already be
+      // resident. Small moving parts can change with the train's pose.
+      const renderer=__ooga.renderer,render=renderer.render;
+      let packed=null;
+      renderer.render=function(){
+        if(packed===null && j.profile.exterior){
+          const ready=new Set(renderer.geometryRecords());
+          packed=true;
+          BL.scene.traverseVisible(j.valley,node=>{
+            const g=node.geometry;
+            if(g && !g.dynamic && g.faces.length>=1024 && !ready.has(g))packed=false;
+          });
+        }
+        return render.apply(this,arguments);
+      };
+      try{advance(6);}finally{renderer.render=render;}
       const doorway=j.profile.exterior && !j.profile.cabins;
       // Sweep the longest train through both portals with the brake on.
       // Visible cars must form one chain, even on the first red-car frame.
@@ -42624,7 +42639,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
           peer.x=R.cab;j.step(.2,at+6000,false,true,false);
         }
       }finally{peers.delete("rail-observer");}
-      return {clearPanorama,bodyVisible,unarmedNotch,saloon,shared,waits,doorway,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,timing,priceRisk,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
+      return {clearPanorama,bodyVisible,unarmedNotch,saloon,shared,waits,doorway,packed,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,timing,priceRisk,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
     })()`);
     record("Station 21: price renewals, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }
@@ -43210,6 +43225,35 @@ scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: {
   const parts = ["rock", "chapel", "roots", "nodules"];
   record("poker crossing: from the west door no island, chapel or root is drawn, and with the fog lifted 25 m short of the landing the island, the chapel and its roots are all drawn in view",
     result.roots === 2 && parts.every(k => result.bar[k] === "hidden" || result.bar[k] === "off screen") && parts.every(k => result.lifted[k] === "drawn"), JSON.stringify(result));
+} }, { name: "First walk into the nave", why: "regression: compiling the projected lamps and uploading the city survey at the doors froze the first walk inside", run: async b => {
+  const result = await b.evaluate(`(async () => {
+    const D = BL.scenes.poker.debug, P = D.poker, C = BL.pokerCrossing, feet = D.pilot.player.root.position;
+    const gl = document.getElementById("scene").getContext("webgl2");
+    D.pilot.navigate({framed:true, position:{x:C.FRONT_Z+14,y:C.DECK_Y,z:-C.X}, yaw:Math.PI/2, pitch:.17, dist:3});
+    const deadline = performance.now()+30000;
+    while (!P.salons.windowLights.at(-5) && performance.now()<deadline) {
+      __ooga.advance(1/30,1/30);
+      await new Promise(resolve=>setTimeout(resolve,16));
+    }
+    __ooga.advance(.3,1/30);
+    const link = gl.linkProgram, upload = gl.texImage2D;
+    let links = 0, pixels = 0;
+    gl.linkProgram = function () { links++; return link.apply(gl, arguments); };
+    gl.texImage2D = function () {
+      if (arguments.length === 6) pixels = Math.max(pixels, arguments[5].width * arguments[5].height);
+      return upload.apply(gl, arguments);
+    };
+    try {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key:"w", code:"KeyW" }));
+      for (let i=0; i<180 && feet.x>C.FRONT_Z-3; i++) __ooga.advance(1/30,1/30);
+    } finally {
+      window.dispatchEvent(new KeyboardEvent("keyup", { key:"w", code:"KeyW" }));
+      delete gl.linkProgram; delete gl.texImage2D;
+    }
+    return { inside:P.salon===0 && feet.x<=C.FRONT_Z-3, lit:!!BL.scenes.poker.renderOpts.characterProjection, links, pixels };
+  })()`);
+  record("the first walk through the doors has projected glass without linking shaders or uploading the large floor survey",
+    result.inside && result.lit && !result.links && result.pixels < 4096*3072, JSON.stringify(result));
 } }] });
 // A reload's saved spot (visit-spot.js, which debug pages neither read nor write) handed to the first arrival in the
 // Ember Den. By default the Ooga stands in the middle of the chapel forecourt, facing its door.

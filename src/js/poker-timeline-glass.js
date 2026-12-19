@@ -32,13 +32,19 @@
     g.castShadow=false;return g;
   };
   const readImage=src=>new Promise(resolve=>{
-    const image=new Image();image.onload=()=>resolve(image);image.onerror=()=>resolve(null);image.src=src;
+    const image=new Image();
+    // A load event alone can leave the entire atlas to decode in the first pane.
+    image.onload=()=>{
+      if(image.decode)image.decode().then(()=>resolve(image),()=>resolve(image));
+      else resolve(image);
+    };
+    image.onerror=()=>resolve(null);image.src=src;
   });
   const wallImages=new Map();
   const wallTile=art=>{
     if(!wallImages.has(art))wallImages.set(art,readImage(art).then(image=>{
       if(!image)return null;
-      const tile=canvas(image.naturalWidth,image.naturalHeight);
+      const tile=canvas(image.naturalWidth,image.naturalHeight,true);
       tile.getContext("2d").drawImage(image,0,0);return tile;
     }));
     return wallImages.get(art);
@@ -73,7 +79,7 @@
   const outsideTiles = new WeakMap();
   const exteriorTile = tile => {
     if (outsideTiles.has(tile)) return outsideTiles.get(tile);
-    const w = tile.width, h = tile.height, copy = canvas(w,h), c = copy.getContext("2d");
+    const w = tile.width, h = tile.height, copy = canvas(w,h,true), c = copy.getContext("2d");
     c.drawImage(tile,0,0);
     // The outer wall sees the back of the glass. Reverse just the lettering inside the book's gold rim.
     const x = .565 * w, y = .636 * h;
@@ -187,7 +193,7 @@
     surfaces.vault=glass;
     if(!vaultImage)vaultImage=readImage(BL.vaultGlassArt).then(image=>{
       if(!image){vaultImage=null;return null;}
-      const tile=canvas(image.naturalWidth,image.naturalHeight);
+      const tile=canvas(image.naturalWidth,image.naturalHeight,true);
       tile.getContext("2d").drawImage(image,0,0);return tile;
     });
     // The saddle bars follow the underside of the vault. Each stays within its
@@ -265,8 +271,8 @@
   };
   // Cut the colour filter to the stone opening before adding the opaque museum labels.
   const landscapeTop=.585;
-  const pane=(img,index,glass,rect,landscape)=>{
-    const w=img.naturalWidth/BL.pokerCathedral.bayCount,h=img.naturalHeight/2,tile=canvas(Math.round(w),Math.round(h));
+  const pane=function* (img,index,glass,rect,landscape,slice){
+    const w=img.width/BL.pokerCathedral.bayCount,h=img.height/2,tile=canvas(Math.round(w),Math.round(h),true);
     const c=tile.getContext("2d");
     c.drawImage(img,index%BL.pokerCathedral.bayCount*w,Math.floor(index/BL.pokerCathedral.bayCount)*h,w,h,0,0,tile.width,tile.height);
     const bays=BL.pokerCathedral.bayCount,column=index%bays,row=Math.floor(index/bays);
@@ -308,8 +314,8 @@
     ctx.putImageData(pixels,0,0);
     for(let k=0;k<3;k++)colour[k]/=255*Math.max(1,weight);
     for(let i=0;i<2;i++){
-      const x=w*(.25+.5*i),tag=canvas(640,80);
-      BL.pokerCathedral.engrave(tag.getContext("2d"),640,80,chapters[index][i],"",true);
+      const x=w*(.25+.5*i),tag=canvas(640,80,true);
+      yield* BL.pokerCathedral.engrave(tag.getContext("2d"),640,80,chapters[index][i],"",true,slice);
       c.drawImage(tag,x-w*.214,h*labelY,w*.428,h*.056);
       ctx.clearRect(size*(.25+.5*i-.214),size*labelY,size*.428,size*.056);
     }
@@ -534,7 +540,11 @@
   // Begin decoding while the geometry is built. Reuse the same promises at installation.
   const prime=()=>{
     if(typeof Image==="undefined")return;
-    if(!atlas)atlas=readImage(BL.pokerTimelineArt).then(image=>{if(!image)atlas=null;return image;});
+    if(!atlas){
+      const src=BL.pokerTimelineArt;
+      const load=typeof createImageBitmap==="function"?BL.pokerCathedral.webpBitmap(src).catch(()=>readImage(src)):readImage(src);
+      atlas=load.then(image=>{if(!image)atlas=null;return image;});
+    }
     for(const art of [BL.satoshiGlassArt,BL.hearthGlassArt,BL.pokerFamilyGlassArt])if(art)wallTile(art);
   };
   const install=(room,r,group,windows,rect,occluders,lite,groundMesh,signal,surfaces={})=>{
@@ -551,7 +561,7 @@
         const panes=[];
         for(const [i,node] of windows.entries()){
           yield* BL.buildTasks.pause(slice);
-          panes.push(pane(img,i,node.geometry,rect,landscape));
+          panes.push(yield* pane(img,i,node.geometry,rect,landscape,slice));
         }
         const floor=canvas(512,Math.round(512*depth/width),true),wall=canvas(512,Math.round(512*height/width));
         const floorPixel=(x,y,z,rx,rz)=>[(.5+(x+rx*(y-floorY))/width)*floor.width,(.5+(z+rz*(y-floorY))/depth)*floor.height];
