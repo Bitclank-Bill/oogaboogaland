@@ -12510,7 +12510,7 @@
       onRefused: (text) => hud.toast(text)
     });
     yield* pause(slice);
-    terrainRampRoof = BL.terrainCutaway.createRampRoof(island.cutawaySource, island.geometry, renderer.releaseGeometry);
+    terrainRampRoof = BL.terrainCutaway.createRampRoof(island.cutawaySource, island.geometry, renderer.releaseGeometry, [island.headquarters, island.headquarters.basement]);
     yield* pause(slice);
     terrainRampRoof.baseGeometry.cameraFeedLabel = "island terrain";
     debugMovementTerrain = place(terrainRampRoof.baseGeometry, 0, 0, 0, 0);
