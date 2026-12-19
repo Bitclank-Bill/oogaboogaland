@@ -243,10 +243,12 @@ export const reviewDecision = async (gh, pr, lane) => {
     if (review.state === "CHANGES_REQUESTED") changesRequested = true;
     if (review.state === "APPROVED" && review.commit_id === pr.head.sha) approved = true;
   }
+  const verdict = report?.body.match(/^\*\*Verdict:\*\*.*$/gm)?.join("\n").trim();
   const watchtower = !changesRequested && report?.state === "COMMENTED" && report.commit_id === pr.head.sha
     && report.body.split(/\r?\n/).includes(`<!-- watchtower:reviewed=${pr.head.sha} -->`)
-    && report.body.match(/^\*\*Verdict:\*\*.*$/gm)?.join("\n").trim() === "**Verdict:** `No required fixes`"
-    && (lane !== "standalone" || report.body.match(/^\*\*Security:\*\*.*$/gm)?.join("\n").trim() === "**Security:** `Nothing suspicious`")
+    && (verdict === "**Verdict:** `No required fixes`" || lane === "standalone" && verdict === "**Verdict:** No required fixes")
+    && (lane !== "standalone" || ["**Security:** `Nothing suspicious`", "**Security:** Nothing suspicious"]
+      .includes(report.body.match(/^\*\*Security:\*\*.*$/gm)?.join("\n").trim()))
     && await isMaintainer(gh, report.user.login);
   return { approved: approved && !changesRequested, changesRequested, watchtower };
 };

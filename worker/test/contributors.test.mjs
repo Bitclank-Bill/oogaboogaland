@@ -953,6 +953,9 @@ test("standalone character PRs keep the original fork and require a current clea
       await send({ workflow_run: { event: "pull_request_review", pull_requests: [{ number: 7 }] } });
       assert.equal(gate(), Object.keys(change).length ? "pending" : "success");
     }
+    reviews.push({ ...report, body: report.body.replaceAll("`", "") });
+    await send({ workflow_run: { event: "pull_request_review", pull_requests: [{ number: 7 }] } });
+    assert.equal(gate(), "success", "Watchtower also posts plain text fields");
     reviews.push({ user: { ...OPERATORS[1], type: "User" }, state: "CHANGES_REQUESTED" });
     await send({ workflow_run: { event: "pull_request_review", pull_requests: [] } });
     assert.equal(gate(), "pending");
@@ -2091,17 +2094,21 @@ test("rock's merge queue gets a PR's character statuses only for the commit GitH
   const checker = { path: ".github/workflows/character-identities.yml", event: "pull_request_target" }, other = { path: ".github/workflows/own.yml", event: "pull_request" };
   const suites = new Map([[10, checker], [20, checker], [30, checker], [40, other], [50, other]]);
   const actions = { api: async (url) => ({ workflow_runs: [suites.get(Number(/check_suite_id=(\d+)/.exec(url)[1]))] }) };
+  const pr = { number: 7, head: { sha: head }, user: { login: "owner" }, state: "open" };
+  const review = { user: OPERATORS[0], state: "COMMENTED", commit_id: head,
+    body: "**Verdict:** `No required fixes`\n**Security:** Nothing suspicious\n<!-- watchtower:reviewed=" + head + " -->" };
   const gh = { repo, queue: async () => f.entries,
-    list: async (url) => url === `commits/${head}/statuses` ? f.statuses : url === "pulls/7/files" ? f.files : assert.fail(url),
+    list: async (url) => url === `commits/${head}/statuses` ? f.statuses : url === "pulls/7/files" ? f.files : url === "pulls/7/reviews" ? [review] : assert.fail(url),
     api: async (url, method, data) => {
-      if (url === "pulls/7") return { number: 7, head: { sha: head } };
+      if (url === "pulls/7") return pr;
+      if (url === "collaborators/w-s-bitcoin/permission") return { permission: "admin" };
       if (url === `commits/${queued}?per_page=1`) return { parents: [{ sha: base }, { sha: head }] };
       if (url.startsWith(`commits/${head}/check-runs`)) return { check_runs: f.identity };
       if (url === `compare/${base}...${head}?per_page=1`) return { status: f.compare };
       if (url === `statuses/${queued}` && method === "POST") { f.posted.push(`${data.context}:${data.state}`); return {}; }
       throw new Error(`Unexpected API call ${url}`);
     } };
-  const forward = async () => { f.posted = []; await createCoordinator(gh, bot).forwardMergeGroup(run, actions); return f.posted; };
+  const forward = async (standalone = false) => { f.posted = []; await createCoordinator(gh, bot).forwardMergeGroup(run, actions, standalone); return f.posted; };
   const all = (state) => ["Character intake", "Character bundle safety", "Character identity ownership"].map((context) => `${context}:${state}`);
   assert.deepEqual(await forward(), all("success"), "a cleared PR's results carry onto its queued commit");
   f.identity.push({ id: 2, app: { slug: "github-actions" }, check_suite: { id: 20 }, conclusion: "failure" }, { id: 4, app: { slug: "github-actions" }, check_suite: { id: 40 }, conclusion: "success" });
@@ -2114,6 +2121,17 @@ test("rock's merge queue gets a PR's character statuses only for the commit GitH
   f.files = [{ filename: "src/characters/owner.js" }];
   assert.deepEqual(await forward(), all("failure"), "character changes are only carried once current with the queue's base");
   f.compare = "ahead";
+  assert.deepEqual(await forward(true), all("failure"), "legacy statuses do not clear a standalone character PR");
+  f.statuses[0].description = "Standalone character PR #7: ownership and source verified";
+  f.statuses[1].description = "Standalone character PR #8: clean Watchtower review";
+  assert.deepEqual(await forward(true), all("failure"), "two PRs at one head cannot share a review");
+  f.statuses[1].description = "Standalone character PR #7: clean Watchtower review";
+  assert.deepEqual(await forward(true), all("success"), "current standalone review and matching App results");
+  pr.labels = [{ name: "hold" }];
+  assert.deepEqual(await forward(true), all("failure"), "a late hold stops the queued commit");
+  pr.labels = [];
+  review.state = "DISMISSED";
+  assert.deepEqual(await forward(true), all("failure"), "a dismissed review cannot be carried");
   f.statuses = [{ context: "Character intake", state: "success", creator: { login: "someone" } }, ...f.statuses.slice(1)];
   assert.deepEqual(await forward(), all("failure"), "only the App's own intake result counts");
   f.entries = [{ headCommit: { oid: "d".repeat(40) }, pullRequest: { number: 7, headRefOid: head } }];
