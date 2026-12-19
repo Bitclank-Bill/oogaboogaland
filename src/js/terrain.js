@@ -1914,7 +1914,10 @@
         const front = headquartersFronts[n], dx = wx - front.center.x, dz = wz - front.center.z;
         const across = dx * front.tangent.x + dz * front.tangent.z;
         const depth = dx * -front.tangent.z + dz * front.tangent.x;
-        headquartersPath = Math.abs(across) < front.halfLength && Math.abs(depth) < front.halfWidth && tops[c] === 0;
+        // Carry the dirt tiles to the diagonal apron, including the last
+        // partial row of uncarved columns in front of each entrance.
+        const threshold = Math.abs(across) < headquartersRamps[n].width / 2 && depth < -front.halfWidth && depth > -1.5;
+        headquartersPath = (threshold || Math.abs(across) < front.halfLength && Math.abs(depth) < front.halfWidth) && tops[c] === 0;
       }
       const timechainAlong = wx * TIMECHAIN_X + wz * TIMECHAIN_Z;
       if (timechainAlong >= MASTER_PATH_CENTER && Math.abs(wx * TIMECHAIN_Z - wz * TIMECHAIN_X - timechainStairCenter(timechainAlong)) < PATH_HALF) path = true;

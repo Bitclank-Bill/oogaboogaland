@@ -263,107 +263,141 @@
     }
     return merge(geo, benchGeometry(discBenches));
   };
-  // From one dark kerb to the other. Inlay and paving meet at shared vertices
-  // so even the tightest turn has no floating strips or coincident faces.
-  const bands = [-0.45, -0.425, -0.398, -0.315, -0.105, 0.105, 0.315, 0.398, 0.425, 0.45];
+  // Distances in metres. Every finish has the same 10 cm kerb and ribbon
+  // followed by 30 cm of dark stone, whatever the width of the walk.
+  const joints = (width, count = 3) => {
+    const row = [0, 0.1, 0.2];
+    for (let i = 0; i <= count; i++) row.push(0.5 + (width - 1) * i / count);
+    row.push(width - 0.2, width - 0.1, width);
+    return row;
+  };
   const paving = inks("#967964", "#856950", "#a48768", "#947558", "#8f755d", "#a08468", "#806752");
   const [kerb, border, amber, teal, honey, mint] = inks("#48362d", "#624b3d", "#efa841", "#34cabc", "#ffdf84", "#8df6de");
-  const pave = (geo, deep, row, crossing = -1) => {
-    const stride = bands.length, start = geo.verts.length / 3 - 2 * stride;
-    if (start < 0) return;
-    for (let k = 0; k < stride - 1; k++) {
-      // At a landing the ramp's two edging strips turn into the outer guide.
-      const band = k < 2 && crossing >= 0 ? crossing : k;
-      const guide = band === 1 || band === 7, key = row % 5 === 0;
-      let color = paving[(row + k * 3 + Math.floor(row / 3)) % paving.length];
-      if (guide) color = deep ? (key ? mint : teal) : (key ? honey : amber);
-      else if (band === 0 || band === 8) color = kerb;
-      else if (band === 2 || band === 6) color = border;
-      const j = start + k;
-      BL.models.face(geo, [j, j + 1, j + 1 + stride, j + stride], color, { emissive: guide ? 0.7 : 0.11 });
-    }
+  const pave = (geo, n, stride, deep, edge, row, col, radial = false) => {
+    const guide = edge === 1, key = row % 5 === 0;
+    let ink = paving[(row + col * 3 + Math.floor(row / 3)) % paving.length];
+    if (guide) ink = deep ? (key ? mint : teal) : (key ? honey : amber);
+    else if (edge === 0) ink = kerb;
+    else if (edge === 2) ink = border;
+    BL.models.face(geo, radial ? [n - stride - 1, n - 1, n, n - stride] : [n - stride - 1, n - stride, n, n - 1], ink, { emissive: guide ? 0.7 : 0.11 });
   };
-  // Pave the whole fan between the circular walk and each window or open
-  // landing. Leave a margin at the exposed lip. HQ's two dog-leg bays
-  // widen only after clearing the basement ramps.
-  const bayPath = (geo, bay, outer, deep) => {
-    const deck = !!bay.openingRadius, inner = outer - 0.3, end = bay.radius - (deck ? 0.5 : 0.4);
-    const inset = 0.28 / outer, left = bay.startAngle + inset, right = bay.endAngle - inset;
-    const throat = (bay.throat || 0) + inset, turn = (bay.turn || 0) + 0.25;
-    const first = bay.turn && left > 0 ? throat : left, last = bay.turn && right < 0 ? -throat : right;
-    const tile = (lo, hi, a, b, back) => {
-      const width = Math.ceil((b - a) * hi / 1.1), height = Math.ceil((hi - lo) / 0.95);
-      const angles = [a, a + 0.1 / hi, a + 0.19 / hi], radii = [lo];
-      for (let i = 1; i < width; i++) angles.push(a + (b - a) * i / width);
-      angles.push(b - 0.19 / hi, b - 0.1 / hi, b);
-      for (let j = 1; j < height; j++) radii.push(lo + (hi - lo) * j / height);
-      if (back) radii.push(hi - 0.19, hi - 0.1);
-      radii.push(hi);
-      const stride = angles.length;
-      for (let j = 0; j < radii.length; j++) for (let i = 0; i < stride; i++) {
-        const n = geo.verts.length / 3, a = angles[i];
-        geo.verts.push(Math.sin(a) * radii[j], bay.floor + 0.006, -Math.cos(a) * radii[j]);
-        if (!i || !j) continue;
-        const edge = Math.min(i, stride - i, back ? radii.length - j : 4);
-        const light = edge === 2;
-        const ink = edge === 1 ? kerb : light ? (deep ? teal : amber) : edge === 3 ? border : paving[(i * 3 + j) % paving.length];
-        BL.models.face(geo, [n - stride - 1, n - stride, n, n - 1], ink, { emissive: light ? 0.7 : 0.11 });
+  // The level tail of each ramp enters the SIDE of its landing. Terminate
+  // the sweep here and share the whole cross-section with the landing.
+  const landing = (deck, ramp, outer) => {
+    const p = ramp.samples.find(p => p.s >= ramp.descentLength);
+    const width = ramp.width * 0.9, center = Math.hypot(p.x, p.z);
+    return { angle: deck.side > 0 ? deck.endAngle - 0.25 / outer : deck.startAngle + 0.25 / outer,
+      radii: joints(width).map(d => center - width / 2 + d) };
+  };
+  // Build each opening and its stretch of the ring as one polar grid.
+  // Edge distances count courses from the exposed perimeter. At a turn
+  // the same three courses wrap the corner and leave the junction clear.
+  const ringPath = (geo, level, upper) => {
+    const { room, ramps, balconies, outlooks, basement } = level;
+    const inner = level.innerRadius + 0.25, outer = room.radius - 0.2;
+    const y = (upper ? level.balconyFloor : level.floor) + 0.012, deep = !!level.hole;
+    const ring = joints(outer - inner).map(d => inner + d), lip = ring.length - 1;
+    const spans = [];
+    for (const bay of [...outlooks, ...balconies]) {
+      if (bay.floor !== (upper ? level.balconyFloor : level.floor)) continue;
+      const a = bay.startAngle + 0.25 / room.radius, b = bay.endAngle - 0.25 / room.radius;
+      const end = bay.radius - (bay.openingRadius ? 0.5 : 0.4);
+      const turn = bay.turn ? bay.turn + 0.25 : 0, throat = turn && bay.throat + 0.25 / room.radius;
+      const side = bay.side || Math.sign(a), exit = bay.openingRadius && landing(bay, ramps[side > 0 ? 1 : 0], room.radius);
+      const radii = ring.slice();
+      const fill = r => {
+        const from = radii[radii.length - 1], count = Math.ceil((r - from) / 0.95);
+        for (let i = 1; i < count; i++) radii.push(from + (r - from) * i / count);
+      };
+      let start = -1, stop = -1;
+      if (exit) {
+        fill(exit.radii[0]);
+        start = radii.length;
+        radii.push(...exit.radii);
+        stop = radii.length - 1;
+      } else if (turn) {
+        fill(turn - 0.5);
+        radii.push(turn - 0.5, turn - 0.2, turn - 0.1, turn);
+        start = radii.length - 1;
       }
-    };
-    if (bay.turn) {
-      tile(inner, turn, first, last, false);
-      tile(turn, end, left, right, true);
-    } else tile(inner, end, left, right, true);
-  };
-  // The arc meets each straight ramp end at all ten of its actual tile joints.
-  // Between landings the outer edge draws back slightly from the voxel wall.
-  const ringPath = (geo, ramps, inner, outer, y, deep, bays, descending) => {
-    const width = (outer - inner - 0.45) / 0.9, offset = geo.verts.length;
+      fill(end - 0.5);
+      radii.push(end - 0.5, end - 0.2, end - 0.1, end);
+      spans.push({ a: turn && side > 0 ? throat : a, b: turn && side < 0 ? -throat : b,
+        radii, side: turn ? -side : side, start, stop });
+      // Past the elbow the rest of the window runs alongside this bay.
+      if (turn) spans.push({ a: side > 0 ? a : -throat, b: side > 0 ? throat : b,
+        radii: radii.slice(start), wing: side });
+    }
+    if (!upper && basement) for (const ramp of basement.ramps) {
+      const width = ramp.width * 0.9, half = Math.atan2(width / 2, room.radius);
+      spans.push({ a: ramp.startAngle - half, b: ramp.startAngle + half, radii: ring, ramp });
+    }
+    spans.sort((a, b) => a.a - b.a);
     let row = 0;
-    const section = (angle, edge, crossing) => {
-      const sx = Math.sin(angle), cz = Math.cos(angle);
-      if (crossing < 0) {
-        const a = Math.atan2(sx, cz);
-        for (const bay of bays) {
-          if (bay.floor !== y || a <= bay.startAngle || a >= bay.endAngle || (bay.turn && Math.abs(a) < bay.throat)) continue;
-          crossing = 4;
+    const sector = ({ a, b, radii, side, start, stop, wing, ramp }, plain) => {
+      const count = Math.ceil((b - a) * outer / 0.9), stride = radii.length, last = stride - 1;
+      const cols = plain ? count : ramp ? 9 : count + 6;
+      const across = ramp && joints(ramp.width * 0.9).map(d => d - ramp.width * 0.45);
+      for (let i = 0; i <= cols; i++) {
+        for (let j = 0; j <= last; j++) {
+          let radius = radii[j], angle;
+          if (plain) angle = i === cols ? b : a + (b - a) * i / cols;
+          else if (ramp) {
+            angle = ramp.startAngle + Math.atan2(across[i], room.radius);
+            if (j >= lip - 3) radius += Math.hypot(room.radius, across[i]) - outer;
+          } else {
+            // A fixed angular inset would make the trim wider near the window.
+            const left = i < 3 ? i * 0.1 : 0.5, right = i > cols - 3 ? (cols - i) * 0.1 : 0.5;
+            angle = i < 3 ? a + left / radius : i > cols - 3 ? b - right / radius
+              : a + (0.5 + ((b - a) * radius - 1) * (i - 3) / count) / radius;
+          }
+          // Match the flared outer corners of the two basement thresholds.
+          if (plain && !upper && basement && j >= lip - 3 && (!i || i === cols)) {
+            for (const entry of spans) if (entry.ramp && (angle === entry.a || angle === entry.b)) {
+              radius += Math.hypot(room.radius, entry.ramp.width * 0.45) - outer;
+            }
+          }
+          const n = geo.verts.length / 3;
+          geo.verts.push(Math.sin(angle) * radius, y, -Math.cos(angle) * radius);
+          if (!i || !j) continue;
+          let left = i - 1, right = cols - i;
+          if (wing) {
+            if (wing > 0) right = 4;
+            else left = 4;
+          } else if (start >= 0) {
+            const opening = Math.min(j - start - 1, stop < 0 ? 4 : stop - j);
+            if (side > 0) right = Math.max(right, opening);
+            else left = Math.max(left, opening);
+          }
+          const margin = Math.min(left, right);
+          let edge = Math.min(j - 1, last - j);
+          if (wing) edge = Math.min(edge, margin);
+          else if (!plain) edge = j <= lip ? Math.min(j - 1, Math.max(lip - j, margin)) : Math.min(last - j, margin);
+          // A tile split for a turning ribbon keeps a single stone colour.
+          let col = j;
+          if (!wing && j > lip - 3 && j <= lip) col = lip - 2;
+          if (start >= 0 && j > start && j <= start + 3) col = start + 1;
+          if (stop >= 0 && j > stop - 3 && j <= stop) col = stop;
+          pave(geo, n, stride, deep, edge, row, col, true);
         }
+        if (i && (plain || i >= 3 && i <= cols - 3 || i === cols)) row++;
       }
-      for (let i = 0; i < bands.length; i++) {
-        const radius = i === 0 ? edge : inner + 0.25 + (0.45 - bands[i]) * width;
-        geo.verts.push(sx * radius, y + 0.012, -cz * radius);
-      }
-      if (row) pave(geo, deep, row, crossing);
-      row++;
     };
-    // B1's lower walk has no ramp leaving it.
-    if (!ramps.length) {
-      const count = Math.ceil(outer * 2 * Math.PI / 0.8);
-      for (let i = 0; i < count; i++) section(i * 2 * Math.PI / count, outer - 0.2, -1);
+    let cursor = -Math.PI;
+    for (const span of spans) {
+      if (!span.wing && span.a > cursor) sector({ a: cursor, b: span.a, radii: ring }, true);
+      sector(span, false);
+      if (!span.wing) cursor = span.b;
     }
-    for (let i = 0; i < ramps.length; i++) {
-      const ramp = ramps[i], next = ramps[(i + 1) % ramps.length];
-      const angle = descending ? ramp.startAngle : ramp.endAngle;
-      for (let k = 0; k < bands.length; k++) {
-        const across = bands[k] * ramp.width;
-        section(angle + Math.atan2(across, outer), Math.hypot(outer, across), k - 1);
-      }
-      const start = angle + Math.atan2(0.45 * ramp.width, outer);
-      const end = (descending ? next.startAngle : next.endAngle) - Math.atan2(0.45 * next.width, outer);
-      const span = (end - start + 2 * Math.PI) % (2 * Math.PI), count = Math.ceil(outer * span / 0.8);
-      for (let j = 1; j < count; j++) section(start + span * j / count, outer - 0.2, -1);
-    }
-    for (let i = 0; i < bands.length * 3; i++) geo.verts.push(geo.verts[offset + i]);
-    pave(geo, deep, row);
+    sector({ a: cursor, b: Math.PI, radii: ring }, true);
   };
   // The walk stays bare above the drop. The lip, coloured stripe and studs all face into the hall
   // below the balcony floor. Inlays sit just above the solid voxel floor, clear of the shaft bevel.
-  const hall = ({ innerRadius: r, floor, balconyFloor: top, hole, room, ramps, basement, outlooks, balconies }) => {
+  const hall = level => {
+    const { innerRadius: r, floor, balconyFloor: top, hole } = level;
     const geo = BL.models.geometry(), rand = BL.math.mulberry32(1904);
-    ringPath(geo, ramps, r, room.radius, top, !!hole, outlooks, false);
-    ringPath(geo, basement ? basement.ramps : [], r, room.radius, floor, !!hole, outlooks, true);
-    for (const bay of outlooks) bayPath(geo, bay, room.radius, !!hole);
-    for (const deck of balconies) bayPath(geo, deck, room.radius, !!hole);
+    ringPath(geo, level, true);
+    ringPath(geo, level, false);
     const [oak, wood, lip, gold, tone, ray, bronze, umber] = inks("#765133", "#7e583b", "#dca65c", "#ecad4e",
       hole ? "#267979" : "#a6452a", "#966339", "#a77b4d", "#916a42");
     const tiles = inks("#493932", "#514037", "#483830", "#4d3b32", "#54433a");
@@ -402,20 +436,29 @@
     return geo;
   };
 
-  // Continue the balcony paving along the curved route. Use the
-  // playable support mesh for the height at each joint, including the tighter inside bends.
+  // Follow the playable support mesh on the descent. The landing takes
+  // over at a radial section of the already level run.
   const passage = (island, ramp) => {
-    const geo = BL.models.geometry(), route = ramp.samples, w = ramp.width;
+    const level = ramp.basement ? island.headquarters.basement : island.headquarters;
+    const deck = level.balconies[level.ramps.indexOf(ramp)], end = landing(deck, ramp, level.room.radius);
+    const geo = BL.models.geometry(), route = ramp.samples, width = ramp.width * 0.9, cuts = joints(width);
     for (let i = 0; i < route.length; i++) {
       const p = route[i], a = route[Math.max(0, i - 1)], b = route[Math.min(route.length - 1, i + 1)];
-      // Square the first row to the doorway, before the curve starts.
-      const dx = i ? b.x - a.x : ramp.axis.x, dz = i ? b.z - a.z : ramp.axis.z, unit = w / Math.hypot(dx, dz);
-      for (let k = 0; k < bands.length; k++) {
-        const d = bands[k] * unit, x = p.x - d * dz, z = p.z + d * dx;
-        const y = island.supportAt(x, z, p.y, 0.3);
-        geo.verts.push(x, (Math.abs(y - p.y) < 0.2 ? y : p.y) + 0.012, z);
+      const finish = p.s >= ramp.descentLength && Math.abs(Math.atan2(p.x, -p.z)) <= Math.abs(end.angle) + 0.032;
+      const dx = i ? b.x - a.x : ramp.axis.x, dz = i ? b.z - a.z : ramp.axis.z, length = Math.hypot(dx, dz);
+      for (let k = 0; k < cuts.length; k++) {
+        const n = geo.verts.length / 3;
+        if (finish) {
+          const r = end.radii[deck.side > 0 ? k : cuts.length - 1 - k];
+          geo.verts.push(Math.sin(end.angle) * r, level.balconyFloor + 0.012, -Math.cos(end.angle) * r);
+        } else {
+          const d = (cuts[k] - width / 2) / length, x = p.x - d * dz, z = p.z + d * dx;
+          const y = island.supportAt(x, z, p.y, 0.3);
+          geo.verts.push(x, (Math.abs(y - p.y) < 0.2 ? y : p.y) + 0.012, z);
+        }
+        if (k && i) pave(geo, n, cuts.length, ramp.basement, Math.min(k - 1, cuts.length - 1 - k), Math.floor(p.s * 1.25), k);
       }
-      pave(geo, ramp.basement, Math.floor(p.s * 1.25));
+      if (finish) break;
     }
     geo.castShadow = false;
     return geo;

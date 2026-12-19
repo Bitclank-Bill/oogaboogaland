@@ -2940,12 +2940,35 @@
     }
     // Rank the nearest torches within the current tier's light budget. Keep the hearth first upstairs.
     const sources = [lights.filter(l => !l.lower), lights.filter(l => l.lower)];
-    // One destination per landing, shared by the walking view and both maps.
+    // Attach the same carved boards as the meadow caves to the wall beside
+    // each opening. Face the arriving player, clear of the walking line.
+    const board = (name, x, y, z, yaw, size) => {
+      const node = createNode({ geometry: hubModels.caveSign(name, null, false, true), sightHidden: true,
+        position: { x, y: y + 2.05, z }, rotation: { x: 0, y: yaw, z: 0 }, scale: { x: size, y: size, z: size } });
+      addChild(root, node);
+      placed.push(node);
+    };
+    for (const level of [island.headquarters, basement]) for (const [i, ramp] of level.ramps.entries()) {
+      const { from, axis } = ramp, deck = level.balconies[i], side = deck.side;
+      if (level === basement) {
+        const a = ramp.angle - side * 0.164, r = island.headquarters.room.radius - 0.25;
+        board("Basement", r * Math.sin(a), floor, -r * Math.cos(a), -a, 0.78);
+      } else {
+        board("HQ", from.x - axis.x * 0.58 - side * axis.z * 2.95, 0,
+          from.z - axis.z * 0.58 + side * axis.x * 2.95, Math.atan2(-axis.x, -axis.z), 0.52);
+      }
+      const a = side > 0 ? deck.endAngle : deck.startAngle;
+      const foot = ramp.samples.find(p => p.s >= ramp.descentLength);
+      const r = Math.hypot(foot.x, foot.z) - 3.65;
+      board(level === basement ? "HQ" : "Mainland", r * Math.sin(a) - side * 0.23 * Math.cos(a),
+        deck.floor, -r * Math.cos(a) - side * 0.23 * Math.sin(a), -a - side * Math.PI / 2, 0.7);
+    }
+    // Map destinations remain at the ramp mouths.
     // The sampled routes run on across the flat floor after the slope ends.
     const landings = [], foot = ramp => ramp.samples.find(p => p.y === ramp.samples.at(-1).y);
     for (const ramp of island.headquarters.ramps) landings.push({ at: foot(ramp), y: island.headquarters.balconyFloor, label: "Up to surface", icon: "up" });
     for (const ramp of basement.ramps) {
-      landings.push({ at: ramp.entrance, y: floor, label: "Down to B1", icon: "down" });
+      landings.push({ at: ramp.entrance, y: floor, label: "Basement", icon: "down" });
       landings.push({ at: foot(ramp), y: basement.balconyFloor, label: "Up to HQ", icon: "up" });
     }
     return { node: room, denSite, denSites, entrances, mattresses, roomSigns, rampMarkers, landings, lazyBeds, benches, fireHazards, lights, sources, hearth, firepit, rooms: island.headquarters.rooms, windows: island.headquarters.windows, ramps: island.headquarters.ramps, openFloor: island.headquarters.room, basement, sleepMarksVisible };
@@ -9915,27 +9938,8 @@
   };
   // Signed-in players are shown wherever they are in the main world, whether this one is driving or looking round free.
   const remoteShown = (rec) => !cloudPlaying() && BL.remotePlayers.onIsland(rec.zone);
-  const drawRampLabels = (ctx, project) => {
-    const actor = controlledGuideActor();
-    if (!actor || pilot.looking || RENDER_OPTS.birdsEyeCutaway) return;
-    const p = actor.root.position, feet = p.y - (clankerPlay.active ? 0 : actor.baseY);
-    if (feet > island.headquarters.floor + 2) return;
-    for (const landing of headquarters.landings) {
-      const { x, z } = landing.at;
-      if (Math.abs(feet - landing.y) > 2 || Math.hypot(p.x - x, p.z - z) > 24) continue;
-      const point = project(x, landing.y + 2.4, z);
-      const eye = camera.position;
-      if (!point || !island.sightClearAt(eye.x, eye.y, eye.z, x, landing.y + 2.4, z)) continue;
-      ctx.save();
-      ctx.font = "bold 14px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.lineJoin = "round"; ctx.lineWidth = 4; ctx.strokeStyle = "#17130f"; ctx.fillStyle = "#ffdf94";
-      ctx.strokeText(landing.label, point.x, point.y); ctx.fillText(landing.label, point.x, point.y);
-      ctx.restore();
-    }
-  };
   const drawExtra = (ctx2d, project) => {
     if (cloudPlaying()) return;
-    drawRampLabels(ctx2d, project);
     crew.drawDrops(ctx2d, project);
     remotes.drawNames(ctx2d, project, gameMode);
     duels.draw(ctx2d, project);
