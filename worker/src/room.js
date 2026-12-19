@@ -281,7 +281,7 @@ export class Room extends DurableObject {
       if (a && a.community) { commonsRoom.restore(this, ws, a, Date.now()); continue; }
       if (a) { const p = this.record(ws, a); this.players.set(a.id, p); this.sockets.set(ws, p); }
     }
-    outlook.restore(this);
+    outlook.restore(this, Date.now());
     // Old guest sockets can survive a deployment in hibernated attachments.
     // Use the ordinary departure path so peers drop their presence and voice.
     if (!this.catalog.enabled) for (const p of this.players.values()) if (!ownedBody(this.catalog.current(), p.login, p.contributor, p.id)) this.evict(p, "revoked");
@@ -3324,7 +3324,7 @@ export class Room extends DurableObject {
   nextAlarm(now = Date.now()) {
     const here = this.players.size > 0 || commonsRoom.size(this) > 0;
     const cleanup = this.sfu && this.cleanupJobs && this.cleanupJobs.length ? (this.cleanupAt || now + SWEEP_MS) : Infinity;
-    const next = Math.min(here ? this.sweepAt || now + SWEEP_MS : Infinity, here ? this.nextDoorExpiry() : Infinity, cleanup, tessQueue.deadline(this),
+    const next = Math.min(here ? this.sweepAt || now + SWEEP_MS : Infinity, here ? this.nextDoorExpiry() : Infinity, cleanup, outlook.deadline(this), tessQueue.deadline(this),
       audienceRoom.retryDue(this), ...(this.suiteViews || []).map(pokerSuites.openDeadline));
     return Number.isFinite(next) ? next : null;
   }
@@ -3370,6 +3370,7 @@ export class Room extends DurableObject {
     const now = Date.now();
     const sweepDue = !this.sweepAt || now >= this.sweepAt;
     this.expireDoors(now);
+    outlook.settle(this, now);
     this.expireSuites(now);
     // A cancelled lease can leave its earlier alarm in place. Before the recorded sweep deadline that wake only
     // expires door state and reschedules; it must not turn account reads and stale checks into a high-frequency poll.

@@ -382,13 +382,15 @@ The banana pile level, donations, crates and what shots do to the world (the mir
 
 ## Outlook chairs
 
-The island room includes the ten chairs in `welcome.outlook`. A nearby player sends `{ t: "outlook", i, mode }` to sit, drag or drop. Each chair has one user at a time. The room derives motion from accepted player poses and broadcasts the changed chair, including its heading. The pulling player predicts between updates. The room decides the final placement.
+The island room includes the ten chairs in `welcome.outlook`. A nearby player sends `{ t: "outlook", i, mode }` to sit, drag or drop. Each chair has one user at a time. The room derives motion from accepted player poses and broadcasts the changed chair, including its heading. The pulling player predicts between updates. The room decides the final placement. Jumping keeps the grip. At the edge of the outlook the player stops with the chair.
+
+A chair left more than 2 m from home or blocking its neighbour’s original spot or exit returns after 60 seconds. Sitting or grabbing cancels the return. A blocked return waits until the space is clear.
 
 The layout travels with one live socket through hibernation, passing to another on departure. Leaving releases the chair. There is no database save. Solo play uses the same movement rules locally.
 
 ## The loose props in step
 
-Signed-in players on the island see the same dice, abacuses and other loose pieces (`physics.js`) tumble and come to rest in the same places (`src/js/prop-sync.js`), on the room's elected host page. The server's island world does not run them.
+Signed-in players on the island see the same dice, abacuses and other loose pieces (`physics.js`) tumble and come to rest in the same places (`src/js/prop-sync.js`), on the room's elected host page. The server's island world does not run them. Surface props return home 60 seconds after the last hit or push.
 
 - **The host simulates.** The page the room elected runs the props as every page used to. It already sees the other players as walkers, so their pushes land there.
 - **It sends only what moves.** While a page follows, at most 15 times a second, one binary frame under its own magic word: a 10-byte header (the magic, a signature of the bodies, a FULL flag, a count) and 14 bytes for each body that is awake or whose state changed since the last frame (home, moving, at rest out of place): its index, its centre from where it rests in 1/256 m, and its turn as the smallest three of a quaternion. Props at rest cost nothing. A FULL frame lists everything out of place: on election, whenever the room's followers change (so an arriving page catches up, and the room keeps no frame), and every 3 s while anything is out.

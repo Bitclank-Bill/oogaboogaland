@@ -416,4 +416,36 @@ test("outlook chairs keep a single grip, heading and position across handoff, ar
   assert.deepEqual([current.x, current.z, current.ry, current.owner], [turned.x, turned.z, turned.ry, 2]);
   awake.drop(awake.players.get(2), "closed");
   assert.equal(again.sent.filter(m => m.t === "outlook").at(-1).seat.owner, 0);
+
+  b.close(1000);
+  const send = msg => awake.webSocketMessage(again, JSON.stringify(msg));
+  // A jump and a blocked tow must not release the armrest. After an explicit
+  // drop the room, including a fresh socket attachment after sleep, owns the timer.
+  h.advance(500);
+  send({ t: "body", name: "a" });
+  send({ t: "hub", on: true });
+  const approach = { ...start, x: current.x, z: current.z + 1.2 };
+  send(approach);
+  send(grab);
+  assert.equal(awake.chairs[0].owner, 1);
+  for (let n = 1; n <= 16; n++) {
+    h.advance(100);
+    send({ ...approach, y: n === 2 ? -5.9 : -7, z: approach.z + n * 0.75 });
+    assert.equal(awake.chairs[0].owner, 1);
+  }
+  const moved = awake.chairs[0].z;
+  assert.ok(moved > s.z + 2 && moved < approach.z + 10);
+  send({ ...grab, mode: "drop" });
+  assert.equal(awake.chairs[0].returnAt, h.now() + 60000);
+  awake.savePoses();
+  const resumed = h.room();
+  await h.restored();
+  h.advance(59999);
+  await resumed.alarm();
+  assert.equal(resumed.chairs[0].z, moved);
+  assert.equal(resumed.nextAlarm(), h.now() + 1);
+  h.advance(1);
+  await resumed.alarm();
+  const home = again.sent.filter(m => m.t === "outlook").at(-1).seat;
+  assert.deepEqual([home.x, home.z, home.ry, home.owner], [s.x, s.z, s.ry, 0]);
 });

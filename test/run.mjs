@@ -4999,7 +4999,7 @@ const propSyncChecks = async () => {
       const homes = [];
       const sync = BL.propSync.create({ physics: () => world, net, onHome: (i) => homes.push(i) });
       const page = { id, BL, world, nodes, net, sync, subscribers, homes, stepped: 0,
-        tick: (dt) => { if (sync.update(dt)) return; page.stepped++; world.clearActors(); world.step(dt); world.settle(dt, 15); sync.publish(dt); } };
+        tick: (dt) => { if (sync.update(dt)) return; page.stepped++; world.clearActors(); world.step(dt); world.settle(dt, BL.physics.SURFACE_HOME_AFTER); sync.publish(dt); } };
       pages.push(page);
       bus.tell();
       return page;
@@ -5039,11 +5039,13 @@ const propSyncChecks = async () => {
     const moving = bus.frames - quiet, perBody = (bus.bytes - quietBytes) / Math.max(1, moving);
     record("prop sync: one tumbling die costs about a record a frame at no more than the send rate", moving <= 9 * 15 + 4 && perBody <= 10 + 14 * 6, JSON.stringify({ moving, perBody }));
     // Left alone it goes home on the host's clock, and every page hears it.
-    bus.run(11);
+    bus.run(50);
+    const stillOut = host.world.displaced(2) && guest.world.displaced(2);
+    bus.run(1.2);
     const sent = bus.frames;
     bus.run(5);
     record("prop sync: a prop the host sends home goes home on the follower too, and then nothing is sent",
-      !host.world.displaced(2) && !guest.world.displaced(2) && same(host, guest) && guest.homes.includes(2) && bus.frames === sent, JSON.stringify({ ...apart(host, guest), homes: guest.homes, after: bus.frames - sent }));
+      stillOut && !host.world.displaced(2) && !guest.world.displaced(2) && same(host, guest) && guest.homes.includes(2) && bus.frames === sent, JSON.stringify({ ...apart(host, guest), homes: guest.homes, after: bus.frames - sent }));
   }
   // 2. A follower's own poke, round, blow and reset are the host's to apply.
   {
@@ -23730,6 +23732,8 @@ const hubHearth = { name: "hq hearth", why: "playthrough: visitors can use both 
     B.pilot.navigate({ position: { x: x - Math.sin(yaw) * 1.2, y: chair.floor, z: z - Math.cos(yaw) * 1.2 }, yaw, pitch: 0.25, dist: 4 });
     B.advance(0.2);
     key();
+    const away = () => (at.x - chair.x) * Math.sin(player.root.rotation.y) + (at.z - chair.z) * Math.cos(player.root.rotation.y) > 0;
+    const turned = away();
     for (let n = 0; n < 15; n++) {
       at.x += 0.06; at.z += 0.05;
       B.advance(1 / 60);
@@ -23740,11 +23744,19 @@ const hubHearth = { name: "hq hearth", why: "playthrough: visitors can use both 
     const palm = (hand[8] * w[4] + hand[9] * w[5] + hand[10] * w[6]) / Math.hypot(hand[8], hand[9], hand[10]);
     const side = Math.sign(contact(0)), bearing = Math.atan2(at.x - chair.x, at.z - chair.z) - chair.ry;
     const foot = (x, z) => w[13] + w[1] * x + w[9] * z - chair.floor;
-    const held = chair.actor === player && palm < -0.99
+    const held = turned && away() && chair.actor === player && palm < -0.99
       && Math.abs(Math.abs(contact(0)) - 0.56) < 0.04 && contact(4) > 0.84 && contact(4) < 0.96 && Math.abs(contact(8)) < 0.35
       && side * Math.sin(bearing) > 0.99 && w[4] * (at.x - chair.x) + w[6] * (at.z - chair.z) > 0
       && [-0.39, 0.32].every(z => Math.abs(foot(side * 0.599, z)) < 0.001 && foot(-side * 0.599, z) > 0.1);
     const moved = Math.hypot(chair.x - x, chair.z - z) > 0.4 && Math.cos(chair.ry - yaw) < 0.95;
+    // Space used to release the chair before a jump could start.
+    const jump = type => window.dispatchEvent(new KeyboardEvent(type, { key: " ", code: "Space", bubbles: true, cancelable: true }));
+    jump("keydown");
+    B.advance(0.2, 1 / 60);
+    jump("keyup");
+    if (player.hop <= 0 || chair.actor !== player || !away()) failed.push("lost the grip or failed to jump");
+    B.advance(1.1, 1 / 60);
+    if (chair.actor !== player) failed.push("lost the grip on landing");
     key();
     if (!held || !moved || chair.actor || chair.node.rotation.x || chair.node.rotation.z || chair.node.position.y !== chair.floor || !B.crew.sitPlayer(chair) || !B.crew.standPlayer())
       failed.push({ held, moved, x: chair.x, z: chair.z, yaw: chair.ry });

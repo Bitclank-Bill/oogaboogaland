@@ -1776,8 +1776,6 @@
     const p = physics.position(i, PHYSICS_AT);
     fx.burst(p.x, p.y, p.z, 6, [DUST], 1.1);
   };
-  // A loose prop out of place goes home 15 s after anything last hit or pushed it.
-  const PHYSICS_HOME_AFTER = 15;
   let physicsPlayerX = NaN, physicsPlayerZ = NaN;
   const updatePhysics = (dt) => {
     // A chat's copy has none of the mouths' pieces: they stand hidden where they were until the trip ends.
@@ -1794,7 +1792,7 @@
     } else physicsPlayerX = physicsPlayerZ = NaN;
     if (remotes) for (const a of remotes.actors()) if (dt > 0) physics.actor(a.x, a.y, a.z, a.radius, a.height, a.dx / dt, a.dz / dt);
     physics.step(dt);
-    physics.settle(dt, PHYSICS_HOME_AFTER, physicsHome);
+    physics.settle(dt, BL.physics.SURFACE_HOME_AFTER, physicsHome);
     if (propSync) propSync.publish(dt);
   };
   // A round's first loose prop stops it and is knocked along it; the driven Ooga's blow knocks what is in front of it.
@@ -5391,9 +5389,9 @@
     if (crew && !passTraffic) floor = Math.max(floor, crew.outsideSupportAt(actor, x, z, y, rise));
     return floor;
   };
-  const propCeilingAt = (x, z, y, radius, actor) => {
+  const propCeilingAt = (x, z, y, radius, actor, ignore = null) => {
     const passTraffic = rageThrown(actor);
-    let ceiling = solids ? solids.ceilingAt(x, z, y, radius, null, passTraffic, passTraffic) : Infinity;
+    let ceiling = solids ? solids.ceilingAt(x, z, y, radius, ignore, passTraffic, passTraffic) : Infinity;
     if (airborneTotems(actor)) ceiling = Math.min(ceiling, totemSolids.ceilingAt(x, z, y, radius));
     if (altar && y < ALTAR_HEIGHT - 1e-7 && Math.hypot(x, z) < altar.platformRadius + radius - 1e-7) ceiling = Math.min(ceiling, 0);
     if (crew && !passTraffic) for (let i = 0; i < crew.list.length; i++) {
@@ -5632,8 +5630,8 @@
     }
     return true;
   };
-  const physicalClearAt = (x, y, z, radius, height, actor = pilot?.player) => island.clearAt(x, y, z, radius, height) && y + height <= Math.min(entranceCeilingAt(x, z, y, radius), bedCeilingAt(x, z, y, radius), propCeilingAt(x, z, y, radius, actor)) + 1e-7
-    && (!solids || solids.segmentClear(x, y, z, x, y, z, radius, height, null, radius, height, rageThrown(actor), false, false, rageThrown(actor)))
+  const physicalClearAt = (x, y, z, radius, height, actor = pilot?.player, ignore = null) => island.clearAt(x, y, z, radius, height) && y + height <= Math.min(entranceCeilingAt(x, z, y, radius), bedCeilingAt(x, z, y, radius), propCeilingAt(x, z, y, radius, actor, ignore)) + 1e-7
+    && (!solids || solids.segmentClear(x, y, z, x, y, z, radius, height, ignore, radius, height, rageThrown(actor), false, false, rageThrown(actor)))
     && (!totemsBlock(actor) || totemSolids.clearAt(x, y, z, radius, height));
   const jetpackAllowed = (cave) => {
     if (cloudHopper?.active) return !cloudHopper.held && cave === cloudHopper.actor;
@@ -7184,7 +7182,6 @@
     else if (action === ROLL_ACTION) crew.dropRoll();
     else if (action === STAND_ACTION) crew.standPlayer(pilot.player, true);
     else if (action.kind === "architect-chair") architectCave.sit();
-    else if (action === DROP_CHAIR) headquarters.lounge.drop();
     else if (action.kind === "chair") headquarters.lounge.request(action, pilot.player, "sit", crew);
     else if (action.kind === "bench" || action.kind === "hollow") crew.sitPlayer(action);
     else if (action === HAMMOCK_FULL) hud.toast("The hammock is occupied: one Ooga at a time");
@@ -7199,7 +7196,7 @@
   // Stationary functional controls take priority over a jump or jetpack thrust.
   const useNear = (x, z, reach, feetY) => {
     const action = nearbyAction(x, feetY + 1.1, z, reach);
-    if (!action) return false;
+    if (!action || action === DROP_CHAIR) return false;
     useNearbyAction(action);
     return true;
   };
@@ -7975,7 +7972,7 @@
         hud.setAct("SIT");
       } else if (action === DROP_CHAIR) {
         hud.hint("Walk to pull and turn · G to let go");
-        hud.setAct("RELEASE");
+        pilot.showAct();
       } else if (action.kind === "chair") {
         hud.hint(COARSE ? "Tap SIT to enjoy the view" : "Space · Sit   G · Drag chair");
         hud.setAct("SIT");
@@ -8475,7 +8472,13 @@
     }
     return floor;
   };
-  const cameraClearAt = (x, y, z) => physicalClearAt(x, y - CAMERA_RADIUS, z, CAMERA_RADIUS, CAMERA_RADIUS * 2);
+  // The seated eye can cross its own backrest in either direction. Leave
+  // the chair solid for movement, stand-up checks and everyone else's view.
+  const cameraChair = () => {
+    const seat = pilot?.player?.camp.seat;
+    return seat?.kind === "chair" ? seat.node : null;
+  };
+  const cameraClearAt = (x, y, z) => physicalClearAt(x, y - CAMERA_RADIUS, z, CAMERA_RADIUS, CAMERA_RADIUS * 2, pilot?.player, cameraChair());
   // The carved throat can extend beyond room-ownership columns; it is still HQ while rock encloses it.
   // Match the whole eye footprint at the sloping edge of an exterior window floor.
   const headquartersWindowAirAt = (x, y, z) => y < -CAMERA_RADIUS && cameraClearAt(x, y, z) && island.ceilingAt(x, y - CAMERA_RADIUS, z, CAMERA_RADIUS) < Infinity && island.supportAt(x, z, y - CAMERA_RADIUS, 0, ABYSS_FLOOR, CAMERA_RADIUS) > ABYSS_FLOOR;
@@ -8524,7 +8527,7 @@
   };
   const combatCameraSegmentClear = (a, x, y, z) => {
     if (!cameraSegmentClear(a.x, a.y, a.z, x, y, z)
-      || !solids.segmentClear(a.x, a.y - CAMERA_RADIUS, a.z, x, y - CAMERA_RADIUS, z, CAMERA_RADIUS, CAMERA_RADIUS * 2)) return false;
+      || !solids.segmentClear(a.x, a.y - CAMERA_RADIUS, a.z, x, y - CAMERA_RADIUS, z, CAMERA_RADIUS, CAMERA_RADIUS * 2, cameraChair())) return false;
     // The voxel sweep excludes rendered ramp prisms. Sample their actual
     // camera volume as the ordinary close-camera sweep does.
     const steps = Math.max(1, Math.min(1024, Math.ceil(Math.hypot(x - a.x, y - a.y, z - a.z) / (island.unit * 0.5))));
@@ -9428,6 +9431,7 @@
       architectCave.update(dt); RENDER_OPTS.cameraFeeds = architectCave.active ? architectCave.renderFeeds : null;
       ARCHITECT_OPTS.viewRoots = architectCave.viewRoots;
     }
+    headquarters.lounge.follow();
     if (deepCrossing) animateDeepCrossing(dt);
     else shareDrivenPose();
     if (!architectCave?.active && !copyOn) timechainIsland.site.view(camera.position);
@@ -12216,7 +12220,7 @@
     if (BL.controls.matches(e, "view") && !e.repeat && pilot.modeAction("mode-toggle")) return;
     if (BL.controls.matches(e, "weapon") && pilot.weaponMode(Number(e.key))) return;
     if (BL.controls.matches(e, "grab") && !e.metaKey && !e.ctrlKey && !e.altKey &&
-        headquarters.lounge.grab(pilot.player, e.repeat)) {
+        headquarters.lounge.grab(pilot.player, e.repeat, pilot.orbit)) {
       e.preventDefault();
       return true;
     }
@@ -12817,6 +12821,7 @@
     mark("props");
     const shared = { root, input, hooks, hud, game, world, renderer, camera, overlay: ctx.overlay, overlayVisible: matrixOverlayVisible, zzzVisible: sleepMarksVisible, tickerAt: TICKER_AT, buildSpots: buildSpotsList, walkIn: WALK_IN, clampDrag, viewYaw: PILE_VIEW.yaw, bedrolls, pileScale: PILE_SCALE, pileY: ALTAR_HEIGHT + 0.02, matrixLivingPile: true, onLayout: layoutPile, crateRadius: () => Math.max(4.4, altar.platformRadius + 0.8), groundAt: playerSupportAt, petLanding, ceilingAt, wanderSpot, walkable, flyable, glideJetCeiling, useNear, abyssAt, abyssRespawnY: ABYSS_RESPAWN_Y, seaY: SEA_Y, jetpackAllowed, reticleTarget, phase: () => phase };
     shared.ladders = headquarters.ladders;
+    shared.canTow = headquarters.lounge.canTow;
     shared.weaponsEnabled = true;
     shared.jetpackRefills = cave => !(cloudHopper?.active && cave === cloudHopper.actor);
     shared.jetpackLiftOnly = cave => !!cloudHopper?.active && cave === cloudHopper.actor;

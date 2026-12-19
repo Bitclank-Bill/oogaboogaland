@@ -32,6 +32,9 @@
     r.y = seat.ry + seat.swing * (1 - seat.lift);
     r.z = -rail * seat.lift * tilt;
     ground(seat);
+    // A jump carries the held rail with the hand. The shared floor pose
+    // stays horizontal, including when the player releases in mid-air.
+    node.position.y += Math.max(0, root.position.y - cave.baseY - seat.floor);
     quat.fromEuler(turn, 0, r.y, r.z);
     // The off hand closes across the side rail, clear of the back and both ends.
     quat.rotateVec(target, turn, rail * 0.56, 0.855 + 0.35 * cave.fist.palm, -rail * 0.2);
@@ -84,13 +87,20 @@
       seats.push(seat);
       return seat;
     });
-    let mine = null, pending = null, actor = null, live = null;
+    let visitor = null, mine = null, pending = null, actor = null, live = null, dragging = false, clock = 0;
+    const blocked = home => {
+      const body = visitor;
+      if (!body) return false;
+      const p = body.root.position;
+      return Math.abs(p.y - body.baseY - home.floor) < 1.6 && Math.hypot(p.x - home.x, p.z - home.z) < 1.25;
+    };
     const drop = () => {
       const seat = mine || pending;
       if (!seat) return;
       if (live && live === net.outlook) { flushPose(); net.chairAction(seat.i, "drop"); }
-      else chairs.release(solo[seat.i]);
+      else chairs.release(solo[seat.i], clock);
       if (seat.actor) seat.actor.pullingChair = false;
+      dragging = false;
       seat.actor = mine = pending = actor = null;
     };
     const request = (seat, player, mode, crew) => {
@@ -106,8 +116,9 @@
         if (mode === "sit" && !crew.sitPlayer(seat)) { drop(); return; }
       }
       actor = player;
+      dragging = mode === "drag";
     };
-    const grab = (player, repeat) => {
+    const grab = (player, repeat, orbit) => {
       if (mine || pending) {
         if (player?.camp.seat) return false;
         if (!repeat) drop();
@@ -123,41 +134,64 @@
         if (d < distance) { nearest = seat; distance = d; }
       }
       if (!nearest) return false;
-      if (!repeat && !nearest.sitter) request(nearest, player, "drag");
+      if (!repeat && !nearest.sitter) {
+        request(nearest, player, "drag");
+        if (dragging) {
+          // Forward should immediately pull away, even when facing the chair at pickup.
+          const yaw = Math.atan2(p.x - nearest.x, p.z - nearest.z);
+          player.root.rotation.y = yaw;
+          orbit.yaw = orbit.tYaw = yaw + Math.PI;
+        }
+      }
       return true;
     };
     const predicted = { x: 0, z: 0, ry: 0 };
+    // Reject the step rather than dropping the armrest at a bay edge. Use
+    // the same test for the slide alternatives and movement while airborne.
+    const canTow = (x, z) => {
+      if (!dragging) return true;
+      if (pending) return false;
+      const states = live ? live.seats : solo;
+      return chairs.tow(states[mine.i], states, x, z, predicted);
+    };
+    // Finalise the tow after walking and camera steering, before sending the
+    // pose. The room still owns the release position and the other players' views.
+    const follow = () => {
+      if (!dragging) return;
+      const seat = mine || pending, p = actor.root.position;
+      if (mine) {
+        const states = live ? live.seats : solo, state = states[mine.i], out = live ? predicted : state;
+        if (!live && chairs.departed(state, p.x, p.y - actor.baseY, p.z)) return drop();
+        if (chairs.tow(state, states, p.x, p.z, out)) place(seat, out.x, out.z, out.ry);
+        else if (live) place(seat, state.x, state.z, state.ry);
+      }
+      actor.root.rotation.y = Math.atan2(p.x - seat.x, p.z - seat.z);
+    };
     const update = (dt, player, crew, remotes) => {
+      visitor = player;
+      clock += dt * 1000;
       if (live !== net.outlook) {
         drop();
         live = net.outlook;
         if (player?.camp.seat?.kind === "chair") crew.standPlayer();
       }
       const states = live ? live.seats : solo, self = live ? net.state.selfId : 1;
-      if (pending && live.refused === pending.i) pending = actor = null;
+      if (pending && live.refused === pending.i) { pending = actor = null; dragging = false; }
       if (actor && (actor !== player || player.health.stunned || player.grabbedBy || player.camp.burning)) drop();
       if (mine && (states[mine.i].owner !== self || (states[mine.i].mode === "sit") !== (player.camp.seat === mine))) drop();
       for (let i = 0; i < list.length; i++) {
         const seat = list[i], state = states[i];
-        // The puller's hand moves between room samples. Predict only the displayed
-        // pose, never the packet. Everyone takes the exact drop from the room.
-        let target = state;
-        if (state.mode === "drag" && mine === seat) {
-          const p = player.root.position;
-          if (chairs.tow(state, states, p.x, p.y - player.baseY, p.z, live ? predicted : state)) {
-            if (live) target = predicted;
-          } else if (!live) drop();
-        }
+        if (!live && state.returnAt && state.returnAt <= clock) chairs.settle(state, states, clock, blocked);
         if (state.mode === "drag" && !seat.actor) {
-          const a = seat.ry - target.ry;
+          const a = seat.ry - state.ry;
           seat.swing = Math.atan2(Math.sin(a), Math.cos(a));
         }
-        if (seat.x !== target.x || seat.z !== target.z || seat.ry !== target.ry) {
+        if (!(mine === seat && dragging) && (seat.x !== state.x || seat.z !== state.z || seat.ry !== state.ry)) {
           if (live && state.mode === "drag" && state.owner !== self && seat.actor) {
-            const k = 1 - Math.exp(-30 * dt), a = target.ry - seat.ry;
-            place(seat, seat.x + (target.x - seat.x) * k, seat.z + (target.z - seat.z) * k,
+            const k = 1 - Math.exp(-30 * dt), a = state.ry - seat.ry;
+            place(seat, seat.x + (state.x - seat.x) * k, seat.z + (state.z - seat.z) * k,
               seat.ry + Math.atan2(Math.sin(a), Math.cos(a)) * k);
-          } else place(seat, target.x, target.z, target.ry);
+          } else place(seat, state.x, state.z, state.ry);
         }
         if (state.owner === self && pending === seat) {
           mine = seat; pending = null;
@@ -185,16 +219,17 @@
         } else if (seat.lift) {
           const k = Math.min(1, dt * 12 / seat.lift), n = seat.node;
           seat.lift = Math.max(0, seat.lift - dt * 12);
-          const x = n.position.x, z = n.position.z;
+          const x = n.position.x, y = n.position.y, z = n.position.z;
           n.rotation.y = seat.ry;
           n.rotation.z *= 1 - k;
           ground(seat);
           n.position.x += (x - n.position.x) * (1 - k);
+          n.position.y += (y - n.position.y) * (1 - k);
           n.position.z += (z - n.position.z) * (1 - k);
         }
       }
     };
-    return { grab, request, drop, update, pose, get dragging() { return mine && !mine.sitter; } };
+    return { grab, request, drop, update, canTow, follow, pose, get dragging() { return dragging; } };
   };
   BL.outlookLounge = { create };
 })();

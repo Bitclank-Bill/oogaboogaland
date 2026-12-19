@@ -8117,6 +8117,7 @@
     };
     // Flying is also blocked by rock standing above him.
     const canStep = (cave, flying, fromX, fromZ, toX, toZ) => {
+      if (cave === player && ctx.canTow && !ctx.canTow(toX, toZ)) return false;
       const y = cave.root.position.y - cave.baseY;
       const height = cave.bodyHeight + Math.max(0, cave.viewLift);
       // On foot, the scene's own walkers are bodies to walk round, not through.
