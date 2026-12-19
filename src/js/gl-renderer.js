@@ -4081,6 +4081,20 @@ void main() {
     };
     // Indices for `vertices` corners, reserving the type's maximum index for WebGL 2 primitive restart.
     const indexArray = (vertices, length) => vertices <= 65535 ? new Uint16Array(length) : new Uint32Array(length);
+    // A renderer keeps one staging buffer. Take it out of circulation before
+    // the first yield that writes it. A draw while preparation is paused, or
+    // a second sliced build, must have its own bytes until upload completes.
+    const STAGING_LIMIT = 4 * 1024 * 1024;
+    let spareMesh = null;
+    const takeMeshBuffer = size => {
+      if (size > STAGING_LIMIT) return new ArrayBuffer(size);
+      const held = spareMesh;
+      spareMesh = null;
+      if (held && held.byteLength >= size) return held;
+      let capacity = 16384;
+      while (capacity < size) capacity *= 2;
+      return new ArrayBuffer(capacity);
+    };
     // A packed mesh vertex (MESH_WORDS), and an extra float attribute after it: [location, size].
     const meshLayout = (extra) => {
       const layout = [[0, 3, gl.FLOAT, false, 0], [1, 4, gl.INT_2_10_10_10_REV, true, 12], [2, 4, gl.UNSIGNED_BYTE, true, 16], [10, 1, gl.FLOAT, false, 20]];
@@ -4140,8 +4154,14 @@ void main() {
       };
       let gridded = 0;
       // A face's corners are written once and its triangles fan out of them through the indices.
-      const out = new ArrayBuffer(corners * stride * 4), words = new Uint32Array(out), floats = new Float32Array(out), bytes = new Uint8ClampedArray(out);
-      let indices = indexArray(corners, triCount * 3);
+      // Rig sources are read later and dynamic parts retain their vertices.
+      // Static uploads overwrite every corner and index, even after page rebasing.
+      const dynamic = !dataOnly && geometry.dynamic === true, staged = !dataOnly && !dynamic;
+      const size = corners * stride, indexCount = triCount * 3;
+      const Index = corners <= 65535 ? Uint16Array : Uint32Array;
+      const out = staged ? takeMeshBuffer(size * 4 + indexCount * Index.BYTES_PER_ELEMENT) : new ArrayBuffer(size * 4);
+      const words = new Uint32Array(out, 0, size), floats = new Float32Array(out, 0, size), bytes = new Uint8ClampedArray(out, 0, size * 4);
+      let indices = staged ? new Index(out, size * 4, indexCount) : new Index(indexCount);
       let n = 0;
       // A `smooth` geometry shades with vertex normals: each face's area-weighted Newell normal summed into the
       // vertices it uses, once at upload (cartoon foliage reads as soft round clumps, not facets).
@@ -4164,7 +4184,6 @@ void main() {
       let o = 0;
       // A `dynamic` geometry (smooth, plain faces) rewrites its vertices in place, bumping `revision`: each corner's vertex
       // is kept so `refreshDynamic` can write new positions and vertex normals into the same buffer.
-      const dynamic = !dataOnly && geometry.dynamic === true;
       if (dynamic && (!smooth || source)) throw new Error("A dynamic geometry must be smooth, with no mirror source");
       const cornerOf = dynamic ? new Int32Array(corners) : null;
       // Optional per-corner colour data shares the existing RGB slot.
@@ -4343,6 +4362,7 @@ void main() {
           for (let i = 0; i < low.indices.length; i++) elements[n+i] = corners + low.indices[i];
         }
         const part = makePart(vertices, stride * 4, meshLayout(source ? [9, 3] : null), buffer, elements, page);
+        if (staged && out.byteLength <= STAGING_LIMIT && (!spareMesh || spareMesh.byteLength < out.byteLength)) spareMesh = out;
         if (elements !== indices) { part.farCount = elements.length - n; part.count = n; }
         part.voxel = gridded ? voxel : null;
         part.boxes = boxes;
@@ -7880,6 +7900,7 @@ void main() {
       resize();
     };
     const dispose = () => {
+      spareMesh = null;
       if(dsbGPU){dsbGPU.dispose();dsbGPU=null;}
       canvas.removeEventListener("webglcontextlost", onLost);
       canvas.removeEventListener("webglcontextrestored", onRestored);

@@ -349,8 +349,8 @@
   // Each face is printed once per deck of inks into an SVG data URL (the policy's img-src allows data:), and a HUD card
   // shows it through one <image>: a few nodes under the card instead of one per printed shape (about 300 for a court
   // card), which kept the Ember Den's page heavy to style and lay out. Bounded: 53 cards, two inks, with or without the
-  // traced ranks. The first card of a deck asks for the rest to be decoded while the page is idle, so a card dealt later
-  // has its picture ready rather than blank for a frame.
+  // traced ranks. A hidden observer panel may need just the back while visiting another floor.
+  // Decode its full deck on approach to a table, or immediately request it when the panel opens.
   const urls = new Map(), warmed = new Set();
   const idle = window.requestIdleCallback || (f => setTimeout(f, 200));
   const art = (c, fontRanks) => {
@@ -382,7 +382,7 @@
     };
     idle(step);
   };
-  const svg = (c, fontRanks = false) => {
+  const svg = (c, fontRanks = false, preload = true) => {
     const root = document.createElementNS(NS, "svg");
     root.setAttribute("viewBox", "0 0 100 140"); root.setAttribute("aria-hidden", "true"); root.setAttribute("focusable", "false");
     const image = document.createElementNS(NS, "image");
@@ -398,7 +398,7 @@
       if (half) text.setAttribute("transform", "translate(100 140) rotate(180)");
       text.textContent = value <= 10 ? String(value) : "JQKA"[value - 11]; root.appendChild(text);
     }
-    warm(fontRanks);
+    if (preload) warm(fontRanks);
     return root;
   };
   const label = c => c === null ? "Face-down card" : ["Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Jack", "Queen", "King", "Ace"][c % 13] + " of " + ["clubs", "diamonds", "hearts", "spades"][Math.floor(c / 13)];
@@ -414,5 +414,5 @@
     for (const n of document.querySelectorAll("image[data-art]")) { const c = +n.dataset.art; n.setAttribute("href", art(c === 52 ? null : c, n.hasAttribute("data-ranks"))); }
     for (const cache of [bends, tightBends]) cache.forEach((geo, k) => again(geo, Math.floor(k / (BENDS + 1))));
   };
-  BL.pokerCards = { setSuits, geometry, bent, shuffleBacks, bendAngle, BENDS, svg, label, STEP, LEVELS, STACK };
+  BL.pokerCards = { setSuits, geometry, bent, shuffleBacks, bendAngle, BENDS, svg, warm, label, STEP, LEVELS, STACK };
 })();

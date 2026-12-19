@@ -924,10 +924,39 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
       const ph = Math.floor(rmix(h, 5) * RN + d * (RN / nd + rmix(h, 9 + d) * RN / (3 * nd))), step = Math.floor((((f + ph) % RN) + RN) % RN / s), head = e[1] + 1 - step;
       for (let a = 0; a < T; a++) { const k = head + a; if (k >= e[0] && k <= e[1]) out(k, a, T); } } };
   const rainHex = (A, B, t) => "#" + [1, 3, 5].map((n) => Math.round(parseInt(A.slice(n, n + 2), 16) * (1 - t) + parseInt(B.slice(n, n + 2), 16) * t).toString(16).padStart(2, "0")).join("");
+  // Every still of the rain uses the same short trails. Only position
+  // changes with the lane. Share the read-only ink and quad indices across
+  // the loop; painted outfits create their own colours.
+  const rainInks = [], rainQuads = [];
   const rainFrame = (src, f) => { if (src.frames[f]) return src.frames[f]; const g = BL.models.geometry();
-    for (const [key, L] of src.lanes) rainLit(key, f, (k, a, T) => { const c = L.get(k); if (!c) return;
-      const t = T > 2 ? (a - 1) / (T - 2) : 0, col = a === 0 ? "${process.env.RAINHEAD || "#e4ffe0"}" : rainHex("${process.env.RAINBODY || "#7dff66"}", "${process.env.RAINTAIL || "#3fb83a"}", Math.max(0, t)), e = a === 0 ? 1 : 1 - 0.3 * Math.max(0, t);
-      for (const pts of c) BL.heroBody.poly(g, pts, col, null, e); });
+    let lane;
+    const light = (k, a, T) => {
+      const c = lane.get(k);
+      if (!c) return;
+      const trail = rainInks[T] || (rainInks[T] = []);
+      if (!trail[a]) {
+        const t = T > 2 ? (a - 1) / (T - 2) : 0, col = a === 0 ? "${process.env.RAINHEAD || "#e4ffe0"}" : rainHex("${process.env.RAINBODY || "#7dff66"}", "${process.env.RAINTAIL || "#3fb83a"}", Math.max(0, t)), e = a === 0 ? 1 : 1 - 0.3 * Math.max(0, t);
+        trail[a] = { color: BL.math.hexToRgb(col), emissive: e, faces: [] };
+      }
+      const { color, emissive, faces } = trail[a];
+      for (const pts of c) {
+        const first = g.verts.length / 3;
+        for (const p of pts) g.verts.push(p[0], p[1], p[2]);
+        // All the ordinary dashes are four consecutive vertices. A clipped
+        // polygon may start between slots, so keep its own index list.
+        if (pts.length !== 4 || first % 4) {
+          g.faces.push({ i: pts.map((_, n) => first + n), color, emissive });
+          continue;
+        }
+        const slot = first / 4;
+        if (!faces[slot]) {
+          const i = rainQuads[slot] || (rainQuads[slot] = [first, first + 1, first + 2, first + 3]);
+          faces[slot] = { i, color, emissive };
+        }
+        g.faces.push(faces[slot]);
+      }
+    };
+    for (const [key, cells] of src.lanes) { lane = cells; rainLit(key, f, light); }
     // (one of a looping set: a look painted over it, the NPC ghost's, is kept while it may come round again)
     g.characterPart = true; g.cycles = true; return src.frames[f] = g; };
   // All 41 poses start from the same two cross sections per form. Trace and shade them once.

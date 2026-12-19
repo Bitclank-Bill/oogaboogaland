@@ -2972,6 +2972,8 @@
         markers[i].visible = false;
       }
       if (!near) continue;
+      // The galleries project onto the same x/z as the tables upstairs.
+      if (!nearTable[i] && (!belowTerrace() || suiteAt >= 0) && onGamingFloor(i)) BL.pokerCards.warm(true);
       nearTable[i] = 1;
       if (focusTable < 0 && d < best) { best = d; if (d < NEAR_IN) focusTable = -2 - i; }
       const s = snapshots[i];

@@ -59289,7 +59289,11 @@ const meshIndexChecks = () => {
   runInNewContext(readFileSync(join(root, "src/js/build-tasks.js"), "utf8"), context);
   const writerContext = {
     BL: context.window.BL, crowdEnabled: false, meshLayout: () => [],
-    makePart: (data, _stride, _layout, _ibo, indices) => ({ data: new Uint8Array(data), indices, count: indices.length })
+    // Like bufferData, capture exactly the bytes in each view before staging is reused.
+    makePart: (data, _stride, _layout, _ibo, indices) => ({
+      data: new Uint8Array(data.buffer || data, data.byteOffset || 0, data.byteLength).slice(),
+      indices: indices.slice(), count: indices.length
+    })
   };
   const writers = runInNewContext(`${source.match(/const MESH_WORDS = \d+;/)[0]}
 ${extract("indexArray", "    const meshLayout =")}
@@ -59333,7 +59337,19 @@ ${extract("buildRigPart", "    const LINE_CORNERS =")}
     triangle, { ...triangle, i: [0,2,3] }, { ...triangle, color: [80,90,100] },
     { ...triangle, color: [80,90,100], emissive: .5 }
   ] };
+  // A geometry can be encountered by a draw while another scene has
+  // suspended a build, including after its last yield and before upload.
+  const held = writers.meshSteps(fan, null, false, { until: 0, budget: 0 });
+  const other = geometry(513);
+  let pending = held.next();
+  while (!pending.done) { writers.buildMeshPart(other, null); pending = held.next(); }
+  writers.buildMeshPart(other, null);
+  const resume = pending.value(null);
   const shared = writers.buildMeshPart(fan, null, true);
+  const expectedBytes = new Uint8Array(shared.data.buffer, shared.data.byteOffset, shared.data.byteLength);
+  record("mesh staging: interrupted smooth upload retains every vertex byte and index",
+    resume.data.length === expectedBytes.length && resume.data.every((v, i) => v === expectedBytes[i]) &&
+    resume.indices.length === shared.indices.length && resume.indices.every((v, i) => v === shared.indices[i]));
   const colors = new Uint8Array(shared.data.buffer), values = new Float32Array(shared.data.buffer);
   record("smooth mesh: only matching colours and emissive values share corners across a seam",
     shared.indices.join() === "0,1,2,0,2,3,4,5,6,7,8,9" && colors[16] === 255 && colors[4*24+16] === 80 &&
@@ -63251,6 +63267,11 @@ const pokerChipChecks = (BL) => {
   // the low values lie at the bottom and the high ones on top. Past one stack of 10Ks, plaques pile on their own.
   {
     const { chips } = make(), tb = chips.tables[0], bad = [];
+    const pool = tb.holder.children, transforms = pool[0].world.buffer;
+    record("poker chips: every slot has independent world and local matrices before the first deal",
+      pool.length === tb.cap && pool.every((n, i) => n.world.buffer === transforms && n.local.buffer === transforms &&
+        n.world.byteOffset === i * 128 && n.local.byteOffset === i * 128 + 64 &&
+        n.world.length === 16 && n.local.length === 16 && n.world.every((v, k) => v === n.local[k] && v === +(k % 5 === 0))));
     let plaques = 0, shared = 0, varied = 0, worst = 0;
     for (const blinds of [[5, 10], [10, 20], [50, 100]]) for (let style = 0; style < R.STYLES; style++) for (const stack of [5, 7, 10, 12, 45, 50, 95, 100, 130, 250, 640, 1000, 1995, 2735, 9950, 9999, 10000, 12340, 23455, 99999, 190000, 345675, 999995]) {
       const least = R.chipOf(blinds[0]), chosen = R.STYLE_STACKS[style];

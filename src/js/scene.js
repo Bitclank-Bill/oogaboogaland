@@ -31,8 +31,9 @@
     // One WebGL traversal stamp and the inherited visibility and Matrix flags.
     renderMemo: -1,
     renderFlags: 0,
-    world: mat4.create(),
-    local: mat4.create(),
+    // A clone or pool may supply its own matrix storage.
+    world: options?.world ?? mat4.create(),
+    local: options?.local ?? mat4.create(),
     ...restPose,
     ...options
   });
