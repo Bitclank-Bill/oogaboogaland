@@ -294,12 +294,14 @@
 
   // Quarter-unit cells; clock positions run clockwise from -z.
   const UNIT = 0.25;
-  const SX = 248, SY = 156, SZ = 248;
+  const RADIUS = 30, MEADOW = 22, DEPTH = RADIUS / Math.SQRT2;
+  // Leave a metre on the rim and below the cap, keeping the existing 30 m working depth on smaller islands.
+  const SURFACE = Math.max(30 / UNIT, Math.ceil((DEPTH + 1) / UNIT));
+  const SX = 2 * Math.ceil((RADIUS + 1) / UNIT), SY = SURFACE + 9 / UNIT, SZ = SX;
+  const SNAPSHOT = Object.freeze({ version: 2, SX, SY, SZ, UNIT, SURFACE });
   // Paths use a grid twice as fine as the voxels, so their edges step at half a voxel.
   const PX = SX * 2, PZ = SZ * 2;
-  const SURFACE = 120;
   const ORIGIN = { x: -SX / 2 * UNIT, y: -SURFACE * UNIT, z: -SZ / 2 * UNIT };
-  const RADIUS = 30, MEADOW = 22, DEPTH = RADIUS / Math.SQRT2;
   const UNDER_SPHERE_RADIUS = DEPTH * 1.5;
   const UNDER_SPHERE_CENTER = DEPTH - UNDER_SPHERE_RADIUS;
   const MAX_HEIGHT = 8;
@@ -465,6 +467,11 @@
     }
     return clipped;
   };
+  // Underground columns all belong to HQ. Spend both bytes on grid rows so the same
+  // interval works from a ramp mouth down to the bottom of the cap. Zero means solid.
+  const hallFloor = interval => ((interval & 255) - SURFACE) * UNIT;
+  const hallCeiling = interval => ((interval >>> 8) - SURFACE) * UNIT;
+  const hallInterval = (floor, ceiling) => (SURFACE + Math.round(floor / UNIT)) | ((SURFACE + Math.round(ceiling / UNIT)) << 8);
   // Fresh and cached islands use the same ground and collision queries. Cutting the roof needs the ground
   // height before the mesh exists. Bind the collision queries once its final ramp faces are known.
   const islandQueries = ({ gridData: data, land, surface, height, cavities, lowerCavities, basementCavities, basementCells,
@@ -494,14 +501,14 @@
       if (basementHole.contains(x, z)) return -Infinity;
       const px = (x - ORIGIN.x) / UNIT, pz = (z - ORIGIN.z) / UNIT, gx = Math.floor(px), gz = Math.floor(pz);
       const cell = gx * SZ + gz;
-      if (!basementCells[cell]) return (((basementCavities[cell] >> 4) & 63) - 64) * UNIT;
+      if (!basementCells[cell]) return hallFloor(basementCavities[cell]);
       const i = gx * (SZ + 1) + gz, tx = px - gx, tz = pz - gz;
       const a = basementHeights[i], b = basementHeights[i + 1], c = basementHeights[i + SZ + 2], d = basementHeights[i + SZ + 1];
       return tz >= tx ? a * (1 - tz) + b * (tz - tx) + c * tx : a * (1 - tx) + c * tz + d * (tx - tz);
     };
     const heightAt = (x, z) => {
       const i = column(x, z);
-      return i < 0 ? 0 : rampCells[i] ? rampFloorAt(x, z) : lowerCavities[i] ? (((lowerCavities[i] >> 4) & 63) - 32) * UNIT : basementCavities[i] ? basementFloorAt(x, z) : height[i];
+      return i < 0 ? 0 : rampCells[i] ? rampFloorAt(x, z) : lowerCavities[i] ? hallFloor(lowerCavities[i]) : basementCavities[i] ? basementFloorAt(x, z) : height[i];
     };
     const surfaceAt = (x, z) => {
       const i = column(x, z);
@@ -525,8 +532,8 @@
           gy++;
         }
         const floor = (gy - SURFACE) * UNIT;
-        if (basementCells[i] && y < ((basementCavities[i] >> 10) - 64) * UNIT) return Math.max(floor, basementFloorAt(x, z));
-        const rampBase = (((lowerCavities[i] >> 4) & 63) - 32) * UNIT;
+        if (basementCells[i] && y < hallCeiling(basementCavities[i])) return Math.max(floor, basementFloorAt(x, z));
+        const rampBase = hallFloor(lowerCavities[i]);
         return rampCells[i] && y + maxStep >= rampBase ? Math.max(floor, rampFloorAt(x, z)) : floor;
       };
       const windowPieceTop = (piece, x, z, radius, direction = 1) => {
@@ -619,7 +626,7 @@
           }
           for (let layer = 0; layer < 2; layer++) {
             const range = layer ? basementCollision[i] : rampCollision[i];
-            const base = layer ? (((basementCavities[i] >> 4) & 63) - 64) * UNIT : (((lowerCavities[i] >> 4) & 63) - 32) * UNIT;
+            const base = hallFloor(layer ? basementCavities[i] : lowerCavities[i]);
             if (!range || y + bodyHeight <= base + epsilon) continue;
             for (let n = 0; n < (range & 3); n++) {
               const face = geometry.faces[rampFaceOffset + (range >>> 2) + n], verts = geometry.verts;
@@ -682,7 +689,7 @@
             && BL.convex.hullsOverlap(piece.vertices, vertices)) return false;
           for (let layer = 0; layer < 2; layer++) {
             const range = layer ? basementCollision[cell] : rampCollision[cell];
-            const floor = layer ? (((basementCavities[cell] >> 4) & 63) - 64) * UNIT : (((lowerCavities[cell] >> 4) & 63) - 32) * UNIT;
+            const floor = hallFloor(layer ? basementCavities[cell] : lowerCavities[cell]);
             if (!range || maxY <= floor) continue;
             for (let n = 0; n < (range & 3); n++) {
               const face = geometry.faces[rampFaceOffset + (range >>> 2) + n], verts = geometry.verts;
@@ -724,15 +731,15 @@
       // using the exact stepped arrays above.
       const upperFloorAt = (i, fallback, y, maxStep) => {
         for (let layer = 0; layer < 2; layer++) {
-          const cavity = layer ? lowerCavities[i] : cavities[i], floor = (((cavity >> 4) & 63) - 32) * UNIT;
+          const cavity = layer ? lowerCavities[i] : cavities[i], floor = layer ? hallFloor(cavity) : (((cavity >> 4) & 63) - 32) * UNIT;
           if (cavity && floor <= y + maxStep && floor > fallback) fallback = floor;
         }
         return fallback;
       };
       const smoothSupportAt = (x, z, y, maxStep, radius = 0) => {
         const center = column(x, z);
-        if (center >= 0 && basementCells[center] && y < ((basementCavities[center] >> 10) - 64) * UNIT) return basementFloorAt(x, z);
-        if (center >= 0 && rampCells[center] && y + maxStep >= (((lowerCavities[center] >> 4) & 63) - 32) * UNIT && (y < surface[center] - maxStep || surface[center] <= rampFloorAt(x, z))) return upperFloorAt(center, rampFloorAt(x, z), y, maxStep);
+        if (center >= 0 && basementCells[center] && y < hallCeiling(basementCavities[center])) return basementFloorAt(x, z);
+        if (center >= 0 && rampCells[center] && y + maxStep >= hallFloor(lowerCavities[center]) && (y < surface[center] - maxStep || surface[center] <= rampFloorAt(x, z))) return upperFloorAt(center, rampFloorAt(x, z), y, maxStep);
         const px = (x - ORIGIN.x) / UNIT - 0.5, pz = (z - ORIGIN.z) / UNIT - 0.5;
         const gx = Math.floor(px), gz = Math.floor(pz), tx = px - gx, tz = pz - gz;
         if (gx < 0 || gz < 0 || gx + 1 >= SX || gz + 1 >= SZ) return y;
@@ -762,9 +769,12 @@
       };
       const cavityAt = (x, z, out, caveIndex = 0, y = Infinity) => {
         if (Number.isFinite(y) && y < basementHole.bottom && basementHole.contains(x, z)) return false;
-        const i = column(x, z), cavity = i < 0 ? 0 : caveIndex === HEADQUARTERS_CAVE ? lowerCavities[i] : cavities[i] || lowerCavities[i];
-        if (i >= 0 && basementCavities[i] && (!caveIndex || caveIndex === HEADQUARTERS_CAVE)) {
-          const ceiling = ((basementCavities[i] >> 10) - 64) * UNIT;
+        const i = column(x, z);
+        if (i < 0) return false;
+        const surfaceCave = caveIndex === HEADQUARTERS_CAVE ? 0 : cavities[i];
+        const cavity = surfaceCave || lowerCavities[i];
+        if (basementCavities[i] && (!caveIndex || caveIndex === HEADQUARTERS_CAVE)) {
+          const ceiling = hallCeiling(basementCavities[i]);
           if (!cavity || y < ceiling) {
             out.caveIndex = HEADQUARTERS_CAVE;
             out.floor = basementFloorAt(x, z);
@@ -773,19 +783,25 @@
           }
         }
         if (!cavity) return false;
-        out.caveIndex = cavity & 15;
-        out.floor = out.caveIndex === HEADQUARTERS_CAVE && rampCells[i] ? rampFloorAt(x, z) : (((cavity >> 4) & 63) - 32) * UNIT;
-        const ceiling = cavity >> 10;
-        out.ceiling = ceiling === 63 ? Infinity : (ceiling - 32) * UNIT;
+        if (surfaceCave) {
+          out.caveIndex = cavity & 15;
+          out.floor = (((cavity >> 4) & 63) - 32) * UNIT;
+          const ceiling = cavity >> 10;
+          out.ceiling = ceiling === 63 ? Infinity : (ceiling - 32) * UNIT;
+        } else {
+          out.caveIndex = HEADQUARTERS_CAVE;
+          out.floor = rampCells[i] ? rampFloorAt(x, z) : hallFloor(cavity);
+          out.ceiling = hallCeiling(cavity);
+        }
         return true;
       };
       // Structural guides use the carved footprint to tell a tunnel's side wall from its stepped ceiling's risers.
       const rampColumnAt = (x, z, basement, out) => {
         const i = column(x, z), id = i < 0 ? 0 : basement ? basementCells[i] : rampCells[i];
         if (!id) return 0;
-        const cavity = basement ? basementCavities[i] : lowerCavities[i], offset = basement ? 64 : 32;
-        out.floor = (((cavity >> 4) & 63) - offset) * UNIT;
-        out.ceiling = ((cavity >> 10) - offset) * UNIT;
+        const cavity = basement ? basementCavities[i] : lowerCavities[i];
+        out.floor = hallFloor(cavity);
+        out.ceiling = hallCeiling(cavity);
         return id;
       };
       const frontageColumnAt = (x, z) => { const i = column(x, z); return i < 0 ? 0 : frontageCells[i]; };
@@ -853,10 +869,9 @@
     // Ownership follows carved empty cells so merged exterior faces cannot inherit a cave's Matrix layer from a
     // shared bounding box.
     let matrixCaves = new Uint8Array(grid.data.length);
-    // Carved column floor/ceiling in quarter-unit cells, six bits each spanning -8..7.5; ceiling 63 is open sky.
+    // Surface cave floor/ceiling in quarter-unit cells, six bits each spanning -8..7.5; ceiling 63 is open sky.
     const cavities = new Uint16Array(SX * SZ);
     const lowerCavities = new Uint16Array(SX * SZ);
-    // Basement intervals use their own six-bit range, -16..-0.25.
     const basementCavities = new Uint16Array(SX * SZ);
     const basementCells = new Uint8Array(SX * SZ);
     const basementStations = new Float32Array(SX * SZ);
@@ -1008,9 +1023,9 @@
         }
       }
     }
-    const encodeCavity = (caveIndex, floor, ceiling, offset = 32) => {
-      const floorCell = Math.round(floor / UNIT) + offset;
-      const ceilingCell = Number.isFinite(ceiling) ? Math.round(ceiling / UNIT) + offset : 63;
+    const encodeCavity = (caveIndex, floor, ceiling) => {
+      const floorCell = Math.round(floor / UNIT) + 32;
+      const ceilingCell = Number.isFinite(ceiling) ? Math.round(ceiling / UNIT) + 32 : 63;
       return caveIndex | (floorCell << 4) | (ceilingCell << 10);
     };
     // Fit every surface chamber inside its existing mountain. Check
@@ -1134,7 +1149,7 @@
       grid.set(gx, floorGy, gz, P.floor);
       for (let gy = floorGy + 1; gy < ceilingGy; gy++) grid.set(gx, gy, gz, 0);
       if (grid.has(gx, ceilingGy, gz)) grid.set(gx, ceilingGy, gz, ceilingMaterial);
-      if (!deep) lowerCavities[gx * SZ + gz] = encodeCavity(HEADQUARTERS_CAVE, floor, ceiling);
+      if (!deep) lowerCavities[gx * SZ + gz] = hallInterval(floor, ceiling);
       for (let gy = floorGy + 1; gy < ceilingGy; gy++) {
         if (grid.has(gx + 1, gy, gz)) grid.set(gx + 1, gy, gz, strata((gx + 1) * UNIT + ORIGIN.x, gz * UNIT + ORIGIN.z, gy));
         if (grid.has(gx - 1, gy, gz)) grid.set(gx - 1, gy, gz, strata((gx - 1) * UNIT + ORIGIN.x, gz * UNIT + ORIGIN.z, gy));
@@ -1301,7 +1316,7 @@
       if (!ri) continue;
       const x = gx * UNIT + ORIGIN.x, z = gz * UNIT + ORIGIN.z, i = gx * (SZ + 1) + gz;
       const corners = [[x, rampHeights[i], z], [x, rampHeights[i + 1], z + UNIT], [x + UNIT, rampHeights[i + SZ + 2], z + UNIT], [x + UNIT, rampHeights[i + SZ + 1], z]];
-      const base = (((lowerCavities[cell] >> 4) & 63) - 32) * UNIT;
+      const base = hallFloor(lowerCavities[cell]);
       const neighbors = [gx ? rampCells[cell - SZ] : 0, gz + 1 < SZ ? rampCells[cell + 1] : 0, gx + 1 < SX ? rampCells[cell + SZ] : 0, gz ? rampCells[cell - 1] : 0];
       for (let edge = 0; edge < 4; edge++) {
         if (neighbors[edge] === ri) continue;
@@ -1380,7 +1395,7 @@
         if (rampProbe.distance <= ramp.width / 2) { basementCells[i] = ri + 1; basementStations[i] = rampProbe.station; break; }
       }
       if (!basementCells[i] || !lowerCavities[i]) continue;
-      const floor = (((lowerCavities[i] >> 4) & 63) - 32) * UNIT;
+      const floor = hallFloor(lowerCavities[i]);
       basement.floor = Math.min(basement.floor, floor - UNIT - HEADQUARTERS_ROCK - HEADQUARTERS_HEIGHT);
     } }
     basement.clearanceDrop = HEADQUARTERS_FLOOR - basement.floor;
@@ -1408,7 +1423,7 @@
           station = Math.min(station, rampProbe.station);
         }
         if (station < 1) continue;
-        const floor = (((lowerCavities[i] >> 4) & 63) - 32) * UNIT;
+        const floor = hallFloor(lowerCavities[i]);
         let sample = 1;
         while (sample < ramp.samples.length - 1 && ramp.samples[sample].s < station) { sample++; }
         const a = ramp.samples[sample - 1].s, b = ramp.samples[sample].s;
@@ -1470,7 +1485,7 @@
       const low = Math.min(a, b, c, d), high = Math.max(a, b, c, d), sloped = high - low > 1e-9;
       const floor = sloped ? Math.floor(low / UNIT) * UNIT - UNIT : low, ceiling = Math.ceil((high + HEADQUARTERS_HEIGHT) / UNIT) * UNIT;
       carveHeadquartersColumn(gx, gz, floor, ceiling, true);
-      basementCavities[cell] = encodeCavity(HEADQUARTERS_CAVE, floor, ceiling, 64);
+      basementCavities[cell] = hallInterval(floor, ceiling);
       if (ri === basementCommon) basementCells[cell] = 0;
       if (!sloped) continue;
       const v = rampGeometry.verts.length / 3;
@@ -1489,7 +1504,7 @@
       if (!ri || ri >= basementCommon) continue;
       const x = gx * UNIT + ORIGIN.x, z = gz * UNIT + ORIGIN.z, i = gx * (SZ + 1) + gz;
       const corners = [[x, basementHeights[i], z], [x, basementHeights[i + 1], z + UNIT], [x + UNIT, basementHeights[i + SZ + 2], z + UNIT], [x + UNIT, basementHeights[i + SZ + 1], z]];
-      const base = (((basementCavities[cell] >> 4) & 63) - 64) * UNIT;
+      const base = hallFloor(basementCavities[cell]);
       const cutawayFloorChannel = ri + 1;
       const cutawayFloorStation = 1 + Math.round(clamp(basementStations[cell] / basementRoutes[ri - 1].length, 0, 1) * 254);
       const neighbors = [gx ? basementCells[cell - SZ] : 0, gz + 1 < SZ ? basementCells[cell + 1] : 0, gx + 1 < SX ? basementCells[cell + SZ] : 0, gz ? basementCells[cell - 1] : 0];
@@ -1518,7 +1533,7 @@
       for (let gy = bottomGy; gy <= basementFloorGy; gy++) { grid.set(gx, gy, gz, 0); }
       if (!shaft) {
         grid.set(gx, bottomGy - 1, gz, P.stoneDark);
-        basementCavities[gx * SZ + gz] = encodeCavity(HEADQUARTERS_CAVE, floor, basement.ceiling, 64);
+        basementCavities[gx * SZ + gz] = hallInterval(floor, basement.ceiling);
       }
     } }
     // Window openings cut through the cliff, with solid stone below each sill.
@@ -1969,18 +1984,18 @@
       cutawayPathInitial[channel] = 1 + Math.round(Math.min(ramp.length, ramp.width) / ramp.length * 254);
     }
     for (let cell = 0; cell < cutawayPathKeys.length; cell++) { if (due(slice, 63)) yield* pause(slice);
-      let channel = -1, station = 0, cavity = 0, offset = 32;
+      let channel = -1, station = 0, cavity = 0;
       const upper = rampCells[cell];
       if (upper && upper <= 2) {
         channel = upper - 1; station = rampStations[cell]; cavity = lowerCavities[cell];
       } else {
         const lower = basementCells[cell];
-        if (lower && lower < 3) { channel = lower + 1; station = basementStations[cell]; cavity = basementCavities[cell]; offset = 64; }
+        if (lower && lower < 3) { channel = lower + 1; station = basementStations[cell]; cavity = basementCavities[cell]; }
       }
       if (channel < 0 || !cavity) continue;
       const length = cutawayPathLengths[channel] || 1;
       const encoded = 1 + Math.round(clamp(station / length, 0, 1) * 254);
-      const bottom = ((cavity >> 10) - offset) * UNIT;
+      const bottom = hallCeiling(cavity);
       cutawayPathKeys[cell] = (encoded << (channel * 8)) >>> 0;
       cutawayPathBottoms[cell] = bottom;
       cutawayPathBottomByStation[channel * 256 + encoded] = Math.min(cutawayPathBottomByStation[channel * 256 + encoded], bottom);
@@ -2124,7 +2139,7 @@
     for (let i = 0; i < SX * SZ; i++) { if (due(slice, 63)) yield* pause(slice); if (windowColumns[i] || rampCollision[i] || basementCollision[i]) sightColumnWork[i] = 1; }
     // Only data crosses the Worker and IndexedDB boundary. The Worker never
     // needs to assemble the live paths or queries it would immediately discard.
-    const state = { version: 1, options: { seed, roofHole, nook }, gridData: data,
+    const state = { version: SNAPSHOT.version, options: { seed, roofHole, nook }, gridData: data,
       constants: { UNIT, SX, SY, SZ, PX, PZ, SURFACE, ORIGIN, RADIUS, MEADOW, DEPTH, RING_HALF, PATH_UNIT, PATH_CAPACITY, PATH_LIFT, GATE_Z, PASS_HALF, STAIR_TERRACE, TIMECHAIN, TIMECHAIN_X, TIMECHAIN_Z, POOL_APPROACH, POOL_X, POOL_Z, P, PALETTE, PATH_TILE, UNDER_SPHERE_CENTER, UNDER_SPHERE_RADIUS, HEADQUARTERS_CAVE, HEADQUARTERS_FLOOR, HEADQUARTERS_CEILING, HEADQUARTERS_HEIGHT, HEADQUARTERS_ROCK, HEADQUARTERS_ROOM },
       cavities, lowerCavities, basementCavities, basementCells, basementHeights, basementCollision, rampCells, rampHeights, rampCollision, frontageCells, height, surface, land, meadow, windowColumns, windowSightPlanes, windowSightRefs, headquartersRamps, headquartersRooms, headquartersWindows, headquartersGallery, headquartersBalconies, headquartersFronts, cutawayPaths, birdseyeWindowMask, birdseyeWindowTops, birdseyeWindowCeilings, geometry, roofOpening, rampFaceOffset, rockCaves, rampSight, sightColumnWork, masterList, masterPathCount, masterPathHash, centerlines, mouths, windowFragmentCount,
       basement, windowFaceCount: windowGeometry.faces.length };
@@ -2387,7 +2402,7 @@
       // including the main ramp's dark stone patches, instead of guessing from elevation.
       for (let layer = 0; layer < 2; layer++) {
         const range = layer ? basementCollision[i] : rampCollision[i];
-        const base = layer ? (((basementCavities[i] >> 4) & 63) - 64) * UNIT : (((lowerCavities[i] >> 4) & 63) - 32) * UNIT;
+        const base = hallFloor(layer ? basementCavities[i] : lowerCavities[i]);
         if (!range || y <= base + 1e-7) continue;
         for (let n = 0; n < (range & 3); n++) {
           const face = geometry.faces[rampFaceOffset + (range >>> 2) + n];
@@ -2477,7 +2492,7 @@
             for (let layer = 0; layer < 2; layer++) {
               const range = layer ? basementCollision[column] : rampCollision[column];
               if (!range) continue;
-              const base = layer ? (((basementCavities[column] >> 4) & 63) - 64) * UNIT : (((lowerCavities[column] >> 4) & 63) - 32) * UNIT;
+              const base = hallFloor(layer ? basementCavities[column] : lowerCavities[column]);
               if (maxY <= base + 1e-9) continue;
               const bottom = dy ? (base - y) / dy : 0, start = dy > 0 ? Math.max(t, bottom) : t, finish = dy < 0 ? Math.min(columnEnd, bottom) : columnEnd;
               if (start >= finish - 1e-12) continue;
@@ -2513,7 +2528,7 @@
         for (let layer = 0; layer < 2; layer++) {
           const range = layer ? basementCollision[column] : rampCollision[column];
           if (!range) continue;
-          const base = layer ? (((basementCavities[column] >> 4) & 63) - 64) * UNIT : (((lowerCavities[column] >> 4) & 63) - 32) * UNIT;
+          const base = hallFloor(layer ? basementCavities[column] : lowerCavities[column]);
           if (maxY < base) continue;
           for (let n = 0; n < (range & 3); n++) if (minY <= rampSight[((range >>> 2) + n) * 17 + 16]) return false;
         }
@@ -2573,7 +2588,7 @@
       // fills only actual solid cells and the continuous window/ramp remnants.
       cutawaySource: { data, sx: SX, sy: SY, sz: SZ, unit: UNIT, origin: ORIGIN, palette: PALETTE, windows: windowColumns, cutawayPaths,
         birdseyeWindows: { mask: birdseyeWindowMask, tops: birdseyeWindowTops, ceilings: birdseyeWindowCeilings, levels: 2 },
-        rampGeometry: geometry, rampFaceOffset, rampLayers: [{ ranges: rampCollision, cavities: lowerCavities, offset: 32 }, { ranges: basementCollision, cavities: basementCavities, offset: 64 }] },
+        rampGeometry: geometry, rampFaceOffset, rampLayers: [{ ranges: rampCollision, cavities: lowerCavities }, { ranges: basementCollision, cavities: basementCavities }] },
       path,
       cutawayPaths,
       heightAt,
@@ -2632,5 +2647,5 @@
     return rememberIsland(cacheKey, BL.terrainSnapshot.create(snapshot));
   };
   const island = (options) => finishBuild(islandSteps(options, null));
-  BL.terrain = { makeGrid, gridGeometry, gridGeometrySteps, compactVertices, compactVerticesSteps, island, islandSteps, islandSnapshotSteps, finishIsland, hasIsland, restoreIslandSnapshot, segmentBoxClear, segmentBoxQueryClear, cutawaySourceFromVox, PALETTE, MAX_HEIGHT, TIMECHAIN, POOL_APPROACH };
+  BL.terrain = { SNAPSHOT, makeGrid, gridGeometry, gridGeometrySteps, compactVertices, compactVerticesSteps, island, islandSteps, islandSnapshotSteps, finishIsland, hasIsland, restoreIslandSnapshot, segmentBoxClear, segmentBoxQueryClear, cutawaySourceFromVox, PALETTE, MAX_HEIGHT, TIMECHAIN, POOL_APPROACH };
 })();

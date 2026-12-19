@@ -3,8 +3,9 @@
   "use strict";
   const BL = window.BL;
   const validate = state => {
-    const c = state?.constants;
-    if (state?.version !== 1 || c?.SX !== 248 || c?.SY !== 156 || c?.SZ !== 248 || c?.UNIT !== 0.25) throw new Error("Unknown terrain snapshot");
+    const c = state?.constants, grid = BL.terrain.SNAPSHOT;
+    if (state?.version !== grid.version || c?.SX !== grid.SX || c.SY !== grid.SY || c.SZ !== grid.SZ
+      || c.UNIT !== grid.UNIT || c.SURFACE !== grid.SURFACE) throw new Error("Unknown terrain snapshot");
     const columns = c.SX * c.SZ, cells = columns * c.SY;
     const arrays = { gridData: [Uint8Array, cells], cavities: [Uint16Array, columns], lowerCavities: [Uint16Array, columns],
       basementCavities: [Uint16Array, columns], basementCells: [Uint8Array, columns], basementCollision: [Uint32Array, columns],
