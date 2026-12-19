@@ -318,17 +318,18 @@
   const FX = 2 * OPEN_X / SW, FY = 2 * OPEN_Y / SH;
   const CURVE_HALF = (SW + 2 * BORDER + 0.2) / 2, CURVE_SAG = 0.07, CURVE_STEP = CURVE_HALF / 6;
   const curveOffset = (x, curved) => curved ? CURVE_SAG * (x / CURVE_HALF) ** 2 : 0;
+  const FRAME_Z = 0.02 + DEPTH / 2 - FRAME_D / 2;
   const cabinetGeometry = (drop) => {
     const outerW = SW + 2 * BORDER, outerH = SH + 2 * BORDER;
     const t = RAIL;
     // Rails sit forward of the backing, never flush: coplanar faces make the board sparkle from either side.
     // The rails' faces stay where the chrome and the tap plane expect them (z = 0.02 + DEPTH / 2); the timber
     // grows backwards to FRAME_D, so the cabinet reads as thick bevelled wood like the island's signs.
-    const fz = 0.02 + DEPTH / 2 - FRAME_D / 2;
+    const fz = FRAME_Z;
     const parts = [
       // Backing is 0.024 narrower than the rails (0.012 a side): matching their extent flickers coplanar seams.
-      // Its back sits 0.02 behind the rails' backs, never flush with them.
-      box({ w: outerW - 0.024, h: outerH - 0.024, d: 0.2, color: PALETTE.plank, offset: { z: -0.13 } }),
+      // Recess the backing equally between both sets of controls, inside the bevelled rails.
+      box({ w: outerW - 0.024, h: outerH - 0.024, d: 0.16, color: PALETTE.plank, offset: { z: fz } }),
       bevelBox({ w: outerW - 0.008, h: t, d: FRAME_D, color: PALETTE.woodDark, offset: { y: outerH / 2 - t / 2, z: fz } }),
       bevelBox({ w: outerW - 0.008, h: t, d: FRAME_D, color: PALETTE.woodDark, offset: { y: -(outerH / 2 - t / 2), z: fz } }),
       // Side rails a clear 0.02 shallower front and back than the top and bottom ones they overlap at the corners.
@@ -339,9 +340,9 @@
     ];
     // No thin strips: edge-on they fall below a pixel and sparkle against the screen. Depth comes from chunky parts.
     const nx = outerW / 2 - t / 2, ny = outerH / 2 - t / 2;
-    for (const [px, py] of [[-nx, ny], [nx, ny], [-nx, -ny], [nx, -ny]]) {
-      parts.push(box({ w: 0.1, h: 0.1, d: 0.014, color: PALETTE.woodJoint, offset: { x: px, y: py, z: DEPTH / 2 + 0.025 } }));
-      parts.push(box({ w: 0.07, h: 0.07, d: 0.028, color: PALETTE.nail, offset: { x: px, y: py, z: DEPTH / 2 + 0.042 } }));
+    for (const side of [-1, 1]) for (const [px, py] of [[-nx, ny], [nx, ny], [-nx, -ny], [nx, -ny]]) {
+      parts.push(box({ w: 0.1, h: 0.1, d: 0.014, color: PALETTE.woodJoint, offset: { x: px, y: py, z: fz + side * (FRAME_D / 2 + 0.005) } }));
+      parts.push(box({ w: 0.07, h: 0.07, d: 0.028, color: PALETTE.nail, offset: { x: px, y: py, z: fz + side * (FRAME_D / 2 + 0.022) } }));
     }
     const legX = SW / 2 - 0.18, bottom = -outerH / 2;
     for (const sx of [-legX, legX]) {
@@ -475,12 +476,12 @@
     return geo;
   };
 
-  // The wood ends at z = -0.23. Turn the back towards the bridge, then reverse the
-  // curvature in its own coordinates so the lettering stays right-reading.
-  const REAR_Z = -0.245;
+  // Mirror the face through the cabinet centre. Reverse the bend in rear-local space
+  // while keeping the same relief between the screen, arrows, dots and rails.
+  const REAR_Z = 2 * FRAME_Z - SCREEN_Z;
   const bendRear = (geometry, curved, fit) => {
     const v = geometry.verts;
-    for (let i = 0; i < v.length; i += 3) v[i + 2] = -curveOffset(v[i] * fit, curved);
+    for (let i = 0; i < v.length; i += 3) v[i + 2] -= SCREEN_Z + 2 * curveOffset(v[i] * fit, curved);
   };
   const mountChrome = (parent, curved, rear) => {
     // The navigation chrome lives on the wood frame, unscaled cabinet space.
@@ -528,7 +529,7 @@
       return { name: repo.name.toUpperCase(), entry: state.repos[i], section };
     });
     const canvas = document.createElement("canvas"), ctx = canvas.getContext("2d", { alpha: false });
-    const resolution = 4;
+    const resolution = 5;
     canvas.width = BOARD_W * resolution; canvas.height = BOARD_H * resolution;
     const root = createNode({ position: { x: 0, y: 0, z: REAR_Z }, rotation: { x: 0, y: Math.PI, z: 0 } });
     const geometry = screenGeometryFrom(ctx, curved);
@@ -538,7 +539,7 @@
     addChild(parent, root);
     const chrome = mountChrome(root, curved, true);
     const limit = 7, pages = Math.ceil(sections.length / limit), latest = new Array(limit);
-    const cool = "#8edefa", warm = PALETTE.accent;
+    const cool = PALETTE.prs, warm = PALETTE.accent;
     let lit = 0, active = 0, newest = 0, minute = -1, boundary = Infinity, version = -1, status = "", last = 0, switched = 0;
     const tally = now => {
       lit = active = newest = 0;
@@ -573,10 +574,10 @@
       const page = board.index;
       clearBoard(ctx, resolution);
       header(ctx, page === 0 ? "MERGE ROCK" : page === 1 ? "LATEST MERGES" : "LIT BY SECTION " + (page - 1) + "/" + pages,
-        status || "LAST 24H", cool);
+        status || "LAST 24H", warm);
       const unavailable = status === "LOADING" ? "WAITING FOR MERGE DATA" : "MERGE DATA UNAVAILABLE";
       if (!page) {
-        metric("LIT REPOS", 6, lit, projects.length, warm);
+        metric("LIT REPOS", 6, lit, projects.length, PALETTE.commits);
         metric("ACTIVE SECTIONS", 126, active, sections.length, cool);
         if (!state.read) drawText(ctx, unavailable, 6, 83, PALETTE.dim);
         else if (newest) {

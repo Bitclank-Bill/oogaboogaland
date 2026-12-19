@@ -1816,6 +1816,20 @@
       basementHeights, basementCollision, basement, rampCells, rampHeights, rampCollision, frontageCells,
       headquartersRamps, windowColumns
     });
+    // The new half-hour caves branch off the ten and two o'clock trails. Share the exact
+    // bend through the fork, then ease onto the branch with no corner at either end.
+    const west = frames.find(s => s.id === "c10"), east = frames.find(s => s.id === "c2");
+    for (const s of spokes) {
+      if (s.id === "c930" || s.id === "c1030") s.parent = west;
+      if (s.id === "c130" || s.id === "c230") s.parent = east;
+    }
+    const bearingAt = (s, r, wave, t) => {
+      if (s.id === "c1") wave *= 1 - smooth((t - 0.5) / 0.35);
+      const angle = s.angle + (-s.lean * TRAIL_LEAN + s.wobble * (s.lean ? Math.abs(wave) : wave)) / r;
+      if (!s.parent || r >= 29) return angle;
+      const trunk = s.parent.angle + s.parent.wobble * wave / r;
+      return trunk + (angle - trunk) * smooth((r - 12) / 17);
+    };
     // Master spokes are banana-independent; ring changes only clip this fixed mask.
     let masterPaths = new Uint8Array(PX * PZ);
     const masterList = [];
@@ -1851,14 +1865,11 @@
       let path = !!masterPaths[i], headquartersPath = false;
       if (!path && meadow[c] && r >= MASTER_PATH_CENTER) {
         const theta = Math.atan2(wx, -wz);
+        const t = (r - MASTER_PATH_CENTER) / (MEADOW - MASTER_PATH_CENTER), wave = Math.sin(t * Math.PI * 2);
         for (const s of spokes) {
-          if (s === south && r >= MEADOW) continue;
-          const d = theta - s.angle;
-          const lateral = r * Math.atan2(Math.sin(d), Math.cos(d));
-          const t = (r - MASTER_PATH_CENTER) / (MEADOW - MASTER_PATH_CENTER);
-          let bend = Math.sin(t * Math.PI * 2);
-          if (s.id === "c1") bend *= 1 - smooth((t - 0.5) / 0.35);
-          if (Math.abs(lateral + s.lean * TRAIL_LEAN - s.wobble * (s.lean ? Math.abs(bend) : bend)) < PATH_HALF) {
+          if (s === south && r >= MEADOW || s.parent && r <= 12) continue;
+          const d = theta - bearingAt(s, r, wave, t);
+          if (Math.abs(r * Math.atan2(Math.sin(d), Math.cos(d))) < PATH_HALF) {
             path = true;
             break;
           }
@@ -1900,9 +1911,7 @@
       const points = [];
       for (let r = MASTER_PATH_CENTER; r <= MEADOW; r += PATH_UNIT) {
         const t = (r - MASTER_PATH_CENTER) / (MEADOW - MASTER_PATH_CENTER);
-        let bend = Math.sin(t * Math.PI * 2);
-        if (s.id === "c1") bend *= 1 - smooth((t - 0.5) / 0.35);
-        const angle = s.angle + (-s.lean * TRAIL_LEAN + s.wobble * (s.lean ? Math.abs(bend) : bend)) / r;
+        const angle = bearingAt(s, r, Math.sin(t * Math.PI * 2), t);
         points.push({ x: Math.sin(angle) * r, z: -Math.cos(angle) * r });
       }
       return points;

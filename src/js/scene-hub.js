@@ -161,8 +161,13 @@
     tier: "high", selectedIds: new Array(LIGHT_CAPACITY).fill(null), approximatedIds: new Array(LIGHT_CAPACITY).fill(null)
   };
   const LAMP_STAGGER = 0.12, LAMP_RAMP = 0.4, LAMP_OFF = 0.12;
-  // The meadow's fire pit sits out toward the foot of the Mempool stairs, clear of the paths; the rest are its fallbacks.
-  const FIRE_DEGREES = [125, 122, 128, 119, 131, 116, 134], FIRE_RADIUS = 13.5, FIRE_SEATS = 6, FIRE_SEAT_RADIUS = 1.8;
+  // On each clearing's outer side, the hammock faces back toward its fire.
+  const CAMPS = [
+    { bearing: 125, radius: 13.5, ax: 15.56, az: 4.14, bx: 15.56, bz: 11.34 },
+    { bearing: 229, radius: 22, ax: -17.24, az: 20.16, bx: -22.33, bz: 15.07 },
+    { bearing: 158, radius: 22, ax: 12.88, az: 23.81, bx: 5.93, bz: 25.68 }
+  ];
+  const FIRE_SEATS = 6, INNER_SEATS = FIRE_SEATS * CAMPS.length, FIRE_SEAT_RADIUS = 1.8;
   const FIRE_CONTACT_RADIUS = 0.65, FIRE_AVOID_RADIUS = 1.25, FIRE_BOTTOM = 0.12, FIRE_TOP = 0.85;
   const NIGHT = 0.5, FIRE_SEAT_CHANCE = 0.5;
   // Clock-face degrees to a meadow point: 0 is -z (far), 90 is +x (right).
@@ -175,7 +180,8 @@
   const DRESSED = new WeakMap();
   const DRESSING_LAMPS = BL.dressing.LIGHT_RGB.map(([r, g, b]) => ({ r, g, b, radius: 5.5, glow: 0.9, hide: false }));
   const dressingLights = [], copyDressingLights = [];
-  const PILE_POST_DEGREES = [315, 78, 195], pilePosts = [];
+  const PILE_POST_DEGREES = [82, 202, 322], pilePosts = [];
+  const POST_INNER = 5.875, POST_OUTER = 18.05; // Grass clearance at the minimum and maximum pile.
   const PILE_POST_NIGHT_BOOST = 0.25, PILE_POST_NIGHT_REACH = 2;
   const PILE_SCALE = 0.45;
   // How tall a remote visitor's Ooga stands for the crew's walkers (`outsideActorHeight`).
@@ -999,7 +1005,7 @@
   // basement reads both. Invalidated in leave; NaN fields never compare equal.
   const LAMP_SEL_KEY = { tx: NaN, ty: NaN, tz: NaN, px: NaN, py: NaN, pz: NaN, torch: NaN, lampFactor: NaN, poolShade: NaN, poolUnder: NaN, lanternsOn: false, coilActive: false, cave: 0, limit: -1 };
   let lampSelValid = false;
-  const fireSeats = [];
+  const fireSeats = [], campFires = [];
   const fireHazards = [];
   let clankerFireReachable = null;
   const workZones = [];
@@ -1277,7 +1283,8 @@
   const pilePostCorridorClear = (x, z, radius) => {
     for (const degrees of PILE_POST_DEGREES) {
       const s = Math.sin(degrees * DEG), c = Math.cos(degrees * DEG);
-      if (x * s - z * c > 0 && Math.abs(x * c + z * s) < radius + 0.7) return false;
+      const along = x * s - z * c, reach = radius + 0.7;
+      if (along > 0 && along < POST_OUTER + reach && Math.abs(x * c + z * s) < reach) return false;
     }
     return true;
   };
@@ -1310,9 +1317,7 @@
     const lanternsOn = phaseNow === "dusk" || phaseNow === "night" || phaseNow === "midnight" || (cloudPlaying() && !!cloudHopper.finishLights && cloudHopper.turns > 0);
     const coilLamp = coilCharge && coilCharge.lamp, coilActive = !!coilLamp && coilCharge.level > 0.02;
     // The pits' lights follow their flames: the plaza lamp's gain and the HQ hearth's colour pulse with the flicker.
-    const plazaRig = firePitRig, hearthRig = headquarters && headquarters.hearth && headquarters.hearth.rig;
-    const plazaLamp = plazaRig ? plazaRig.lamp : null;
-    const plazaPulse = plazaRig ? 1 + (plazaRig.light - 1) * 1.5 : 1;
+    const hearthRig = headquarters && headquarters.hearth && headquarters.hearth.rig;
     const hearthK = hearthRig ? 1.25 + (hearthRig.light - 1) * 1.2 : 1;
     let count = 0, approximated = 0, registered = 0;
     for (let i = 0; i < lamps.length; i++) {
@@ -1321,7 +1326,7 @@
       // In a chat's copy the other islands' lamps rest, hidden with them, and take no light (`far`, as out of reach).
       if (copyOn && l.copyOff) { l.far = true; continue; }
       // GAME MODE puts the meadow's fire pit out: no flame, no light, nothing to catch fire from.
-      const k = l === coilLamp ? (coilActive ? 1 : 0) : l === fire && gameMode ? 0 : l.always ? 1 : l.nightOnly ? (lanternsOn ? 1 : 0)
+      const k = l === coilLamp ? (coilActive ? 1 : 0) : l.camp && gameMode ? 0 : l.always ? 1 : l.nightOnly ? (lanternsOn ? 1 : 0)
         : Math.min(1, Math.max(0, (RENDER_OPTS.torch - l.order * LAMP_STAGGER) / LAMP_RAMP));
       const lit = k > 0.05;
       if (lit && !l.lit && spark) fx.burst(l.x, l.y, l.z, 5, [SPARK], 1.3);
@@ -1356,7 +1361,7 @@
       if (l.reach > 0) {
         const away = Math.hypot(l.fromX - camera.target.x, l.fromY - camera.target.y, l.fromZ - camera.target.z);
         l.gain = Math.max(poolShade, poolUnder) * Math.min(1, Math.max(0, (l.reach - away) / l.fade));
-      } else l.gain = (1 - poolShade) * (l === plazaLamp ? plazaPulse : 1);
+      } else l.gain = (1 - poolShade) * (l.camp ? 1 + (node.lampRig.light - 1) * 1.5 : 1);
       l.far = l.gain < 0.02;
       if (l.debug) {
         l.debug.factor = k;
@@ -1436,7 +1441,9 @@
       const o = coilLamp.slot * 8, s = coilLamp.k * coilLamp.gain * coilCharge.level;
       lights[o + 4] = coilLamp.kind.r * s; lights[o + 5] = coilLamp.kind.g * s; lights[o + 6] = coilLamp.kind.b * s;
     }
-    if (!inside && plazaLamp && plazaLamp.selected) {
+    if (!inside) for (let i = 0; i < campFires.length; i++) {
+      const plazaLamp = campFires[i];
+      if (!plazaLamp.selected) continue;
       const o = plazaLamp.slot * 8, s = plazaLamp.k * plazaLamp.gain;
       lights[o + 4] = plazaLamp.kind.r * s; lights[o + 5] = plazaLamp.kind.g * s; lights[o + 6] = plazaLamp.kind.b * s;
     }
@@ -1487,40 +1494,37 @@
     RENDER_OPTS.lightCount = lampLights;
     if (pickupReserved) RENDER_OPTS.lightCount += cloudHopper.pickupLights(lights, RENDER_OPTS.lightCount, pickupReserved);
   };
-  const buildFire = () => {
-    let p = null;
-    for (const deg of FIRE_DEGREES) {
-      const c = polar(deg, FIRE_RADIUS);
-      if (island.surfaceAt(c.x, c.z) === 0 && free(c.x, c.z, 1.6) && !nearPath(c.x, c.z, 1.8)) {
-        p = c;
-        break;
-      }
-    }
-    if (!p) throw new Error("No clear spot for the fire pit");
+  const buildFire = (camp, index) => {
+    const p = polar(camp.bearing, camp.radius);
     const pit = place(hubModels.firepit(), p.x, p.z, 0, 0, "firepit", 1.2);
-    // The island's voxel flame: a stream of glowing blocks pouring up off the pit's coals. The pit's embers are
-    // the hub's own critter ember batch drawn for the fire at `firePos`, the same style as the HQ hearth's.
+    // Each fire gets its own flicker and contact boxes. The original camp also owns the meadow ember batch.
     const rig = BL.blaze.createVoxelRig({ scale: 1, sightHidden: true });
     addChild(pit, rig.root);
-    rig.lamp = addLamp(rig.root, LAMP.fire, p.x, 0.6, p.z, true, 3, "firepit");
+    rig.lamp = addLamp(rig.root, LAMP.fire, p.x, 0.6, p.z, true, 3, index ? "firepit:" + index : "firepit");
+    rig.lamp.camp = true;
+    pit.campLamp = rig.lamp;
+    campFires.push(rig.lamp);
     rig.lamp.always = true;
     // The lamp's glow and flare land on this geometry-less root; the rig reads them for its blocks.
     rig.root.lampRig = rig;
     fireRigs.push(rig);
-    firePitRig = rig;
+    if (!index) firePitRig = rig;
     fireHazards.push({ node: rig.root, boxes: rig.boxes, pit, x: p.x, y: pit.position.y, z: p.z, scale: 1, avoidRadius: FIRE_AVOID_RADIUS });
     claim(p.x, p.z, 1.4);
-    // Spare concentric rings let the whole chilling roster arrive together.
-    // Keep the original six seats first; ordinary strolls still use that ring.
-    for (let ring = 1; fireSeats.length < Math.max(FIRE_SEATS, CAST_SIZE * 3); ring++) {
+    return p;
+  };
+  const buildCamps = () => {
+    const fires = CAMPS.map(buildFire);
+    // Fill all three inner rings first, then add spare rings for larger groups.
+    for (let ring = 1; fireSeats.length < Math.max(INNER_SEATS, CAST_SIZE * 3); ring++) {
       const count = FIRE_SEATS * ring, radius = FIRE_SEAT_RADIUS * ring;
-      for (let i = 0; i < count; i++) {
+      for (const p of fires) for (let i = 0; i < count; i++) {
         const a = (i + 0.5) / count * Math.PI * 2;
         const x = p.x + Math.cos(a) * radius, z = p.z + Math.sin(a) * radius;
         fireSeats.push({ x, z, ry: Math.atan2(p.x - x, p.z - z), sit: true });
       }
     }
-    return p;
+    return fires[0];
   };
   // Mouth local frame: +z leads out of the cave.
   const sealedCaveVariant = (id) => id === "c3" ? 1 : id === "c10" ? 2 : 0;
@@ -1874,17 +1878,9 @@
     if (!pilePosts.length) return;
     // The posts' light positions change even while the camera and daylight stay fixed.
     lampSelValid = false;
-    // A shared radius keeps the same three angles as the ring changes. Check the actual half-metre
-    // post bases against the rasterized road, not the broad NPC work-area reservations.
-    let radius = island.path.debug.ringOuterRadius + 0.8;
-    for (; radius < MEADOW - 0.7; radius += island.pathUnit) {
-      let clear = true;
-      for (const post of pilePosts) {
-        const p = polar(post.degrees, radius);
-        if (!island.isGrassAt(p.x, p.z) || island.path.overlaps(p.x, p.z, 0.36)) { clear = false; break; }
-      }
-      if (clear) break;
-    }
+    // Three straight grass corridors, 120 degrees apart. The narrowest one
+    // opens at 5.875 m. Beyond it the posts follow the ring without jumps.
+    const radius = Math.max(POST_INNER, island.path.debug.ringOuterRadius + 0.8);
     for (const post of pilePosts) {
       const spot = polar(post.degrees, radius);
       post.node.visible = post.pick.node.visible = post.lamp.light = true;
@@ -2102,7 +2098,7 @@
     // Level ground off the paths and stairs, with nothing else claimed where the trunk would stand.
     const stands = (x, z) => {
       const y = island.surfaceAt(x, z);
-      if (nearPath(x, z, PALM_PATH) || island.overlapsStairs(x, z, 2) || !free(x, z, 1.2)) return false;
+      if (!pilePostCorridorClear(x, z, 1) || nearPath(x, z, PALM_PATH) || island.overlapsStairs(x, z, 2) || !free(x, z, 1.2)) return false;
       // Level ground only: every side within a quarter metre of the foot.
       for (let i = 0; i < 4; i++) if (Math.abs(island.surfaceAt(x + Math.cos(i * 1.571) * 0.6, z + Math.sin(i * 1.571) * 0.6) - y) > 0.26) return false;
       return true;
@@ -2164,7 +2160,7 @@
         if (meadowFits(p.x, p.z)) { meadowPalms.push(plant(p.x, p.z)); return; }
       }
     };
-    plantHammock(offRuns, stands, plant);
+    for (const camp of CAMPS) plantHammock(camp, offRuns, stands, plant);
     northPalm(-1);
     northPalm(1);
     // Best candidate: of PALM_CANDIDATES seeded spots each time, the fitting one farthest from the palms already
@@ -2216,19 +2212,17 @@
       meadowPalms.splice(i, 1);
       input.remove(owner.node); drop(targets, owner.node); drop(props, owner); drop(claimed, reservation);
       solids.remove(owner.node); removeChild(root, owner.node); drop(placed, owner.node);
-      if (hammock && hammock.anchors.includes(owner)) removeHammock();
+      if (owner.hammock) removeHammock(owner.hammock);
       removed = true;
     }
     if (removed && clankers) clankers.supportRemoved();
   };
-  // Keep the Arcade hammock on its original palms, within reach of the growing pile.
-  // Reserve the swing and exit before scattering the rest of the meadow.
-  let hammock = null;
-  const hammockClaims = [];
-  const plantHammock = (offRuns, stands, plant) => {
-    if (!arcadeMouth) return;
+  // Reserve each swing and exit before scattering the rest of the meadow.
+  const hammocks = [];
+  const plantHammock = (camp, offRuns, stands, plant) => {
     const H = BL.hubHammock, variant = 2, trunk = BL.dressing.palmTrunk(variant, H.TIE);
-    const a = { x: 5.236455, z: 3.284186, yaw: 3.17068 }, b = { x: 13.5, z: 2.75, yaw: 0 };
+    const yaw = Math.atan2(camp.az - camp.bz, camp.bx - camp.ax);
+    const a = { x: camp.ax, z: camp.az, yaw }, b = { x: camp.bx, z: camp.bz, yaw };
     const fits = ({ x, z }) => stands(x, z) && entranceClear(x, z, 1.2) && offRuns(x, z) && !nearMouth(x, z, 6);
     if (!fits(a) || !fits(b)) return;
     const tie = ({ x, z, yaw }) => ({ x: x + Math.cos(yaw) * trunk.x, z: z - Math.sin(yaw) * trunk.x, ground: island.surfaceAt(x, z) });
@@ -2239,15 +2233,20 @@
     const first = plant(a.x, a.z, a.yaw, variant), second = plant(b.x, b.z, b.yaw, variant);
     meadowPalms.push(first, second);
     const anchors = [first.owner, second.owner];
-    hammock = H.create({ plan, root, solids, ra: trunk.r, rb: trunk.r, seed: fnv1a("hammock"), anchors, bumpSlots: HAMMOCK_SLOTS });
+    const hammock = H.create({ plan, root, solids, ra: trunk.r, rb: trunk.r, seed: fnv1a("hammock"), anchors, bumpSlots: HAMMOCK_SLOTS });
     hammock.anchors = anchors;
+    hammock.camp = camp;
+    hammock.claims = [];
+    for (const owner of anchors) owner.hammock = hammock;
+    hammock.seats[0].hammock = hammock;
+    hammocks.push(hammock);
     // Three circles along the bed's swing (its `envelope`), each covering a third of its length and its whole width.
     const { half, across } = plan.envelope, cover = Math.hypot(half / 3, across);
-    for (const k of [-1, 0, 1]) hammockClaims.push(claim(plan.x + plan.ux * k * half * 2 / 3, plan.z + plan.uz * k * half * 2 / 3, cover));
-    for (const seat of hammock.seats) hammockClaims.push(claim(seat.walkAt.x, seat.walkAt.z, 0.5));
+    for (const k of [-1, 0, 1]) hammock.claims.push(claim(plan.x + plan.ux * k * half * 2 / 3, plan.z + plan.uz * k * half * 2 / 3, cover));
+    for (const seat of hammock.seats) hammock.claims.push(claim(seat.walkAt.x, seat.walkAt.z, 0.5));
   };
   // A visitor resting in the hammock gets up first: stood beside it where there is room, else let go where it sits.
-  const vacateHammock = () => {
+  const vacateHammock = (hammock) => {
     for (const seat of hammock.seats) {
       const cave = seat.sitter;
       if (!cave || cave.camp.seat !== seat || crew.standPlayer(cave)) continue;
@@ -2260,17 +2259,30 @@
     }
   };
   // The hammock comes down with either palm (the pile's ring path can take one mid-visit), or with the visit.
-  const removeHammock = () => {
-    vacateHammock();
+  const removeHammock = (hammock) => {
+    vacateHammock(hammock);
     hammock.dispose();
-    for (const reservation of hammockClaims) drop(claimed, reservation);
-    hammockClaims.length = 0;
-    hammock = null;
+    for (const owner of hammock.anchors) owner.hammock = null;
+    for (const reservation of hammock.claims) drop(claimed, reservation);
+    drop(hammocks, hammock);
+  };
+  // Seat zero stays the hammock on the wire. Its world position identifies
+  // the camp, including while the player is getting in or out.
+  const hammockAt = (x, z) => {
+    for (let i = 0; i < hammocks.length; i++) {
+      const h = hammocks[i];
+      if (Math.hypot(h.plan.x - x, h.plan.z - z) < 4) return h;
+    }
+    return null;
+  };
+  const petLanding = (x, z, lying) => {
+    const h = hammockAt(x, z);
+    return h ? h.landing(x, z, lying) : null;
   };
   const HAMMOCK_FULL = { kind: "hammock-full" }, HAMMOCK_FROM = { x: 0, z: 0 };
   // Space beside the hammock: into the free seat nearest, with a push to the swing.
   const restInHammock = (seat) => {
-    if (!hammock.enter(pilot.player, seat, crew.sitPlayer)) hud.toast("No room to get into the hammock from here");
+    if (!seat.hammock.enter(pilot.player, seat, crew.sitPlayer)) hud.toast("No room to get into the hammock from here");
   };
   // Another page's Ooga took this visitor's seat first (the lower room id keeps it): along to a free seat, or up.
   const moveHammockSeat = (cave, from, to) => {
@@ -2305,10 +2317,10 @@
     if (fresh) { if (free < 0) return; slot = free; hamRemoteId[slot] = rec.id; }
     hamRemoteSeen[slot] = hamFrame;
     // First seen (or just up from the hammock), standing still: one already against the bed has to step clear before it can push.
-    if (fresh) hammock.bump(slot, rec.x, rec.y, rec.z, 0, 0);
+    if (fresh) for (let i = 0; i < hammocks.length; i++) hammocks[i].bump(slot, rec.x, rec.y, rec.z, 0, 0);
     else if (rec.x !== hamRemoteX[slot] || rec.z !== hamRemoteZ[slot]) {
       const dt = now - hamRemoteT[slot];
-      if (dt > 0 && dt < 0.5) hammock.bump(slot, rec.x, rec.y, rec.z, (rec.x - hamRemoteX[slot]) / dt, (rec.z - hamRemoteZ[slot]) / dt);
+      if (dt > 0 && dt < 0.5) for (let i = 0; i < hammocks.length; i++) hammocks[i].bump(slot, rec.x, rec.y, rec.z, (rec.x - hamRemoteX[slot]) / dt, (rec.z - hamRemoteZ[slot]) / dt);
     } else return;
     hamRemoteX[slot] = rec.x; hamRemoteZ[slot] = rec.z; hamRemoteT[slot] = now;
   };
@@ -2317,20 +2329,20 @@
     if (gameMode) { hamLocalHave = false; return; }
     if (player && !player.camp.seat && player.root.visible && dt > 0) {
       const p = player.root.position;
-      if (hamLocalHave && hammock.bump(0, p.x, p.y - player.baseY, p.z, (p.x - hamLocalX) / dt, (p.z - hamLocalZ) / dt) > 0) crew.pushPose(player);
+      if (hamLocalHave) for (let i = 0; i < hammocks.length; i++) if (hammocks[i].bump(0, p.x, p.y - player.baseY, p.z, (p.x - hamLocalX) / dt, (p.z - hamLocalZ) / dt) > 0) crew.pushPose(player);
       hamLocalX = p.x; hamLocalZ = p.z; hamLocalHave = true;
     } else hamLocalHave = false;
     hamFrame = (hamFrame + 1) | 0;
     BL.net.remotes.forEach(hamRemote);
     for (let i = 1; i < HAMMOCK_SLOTS; i++) if (hamRemoteId[i] && hamRemoteSeen[i] !== hamFrame) hamRemoteId[i] = 0;
-    if (hammock.spilling) tipOutOfHammock();
+    for (let i = 0; i < hammocks.length; i++) if (hammocks[i].spilling) tipOutOfHammock(hammocks[i]);
   };
   // Swung hard enough, the bed tips its occupant out: only the visitor's own Ooga on this page. It rolls out over the edge on the side the bed
   // was last knocked toward (hub-hammock.js `tip`, `fallSide`), away from the push or the gunfire, lies a moment and gets up there: past the
   // bed's whole swing on that side (`plan.swing`, HAMMOCK_LAND metres past the stand-up distance from it, the first clear, level one), else on the other side,
   // else it is stood up at once as before. Other pages see it leave the seat at once and follow its body through the ordinary pose sync; a bed
   // held by another page's pose is never emptied from here.
-  const tipOutOfHammock = () => {
+  const tipOutOfHammock = (hammock) => {
     const seat = hammock.seats[0], cave = seat.sitter;
     if (!cave || cave !== pilot.player || seat.fall) return;
     const plan = hammock.plan, first = hammock.fallSide || plan.side, out = plan.swing.across + BL.hubHammock.STAND;
@@ -2343,21 +2355,27 @@
       hud.toast("Tipped out of the hammock!");
       return;
     }
-    vacateHammock();
+    vacateHammock(hammock);
     if (cave.camp.seat) return;
     fx.say(cave, "WHOA!", 1.5);
     hud.toast("Tipped out of the hammock!");
   };
   // The roll is over: up on its feet where it landed, the seat released through the crew's usual stand-up (or let go, as `vacateHammock` does).
   const landTipped = (cave, target) => {
-    if (cave.camp.seat && !crew.standPlayer(cave)) vacateHammock();
+    if (cave.camp.seat && !crew.standPlayer(cave)) vacateHammock(cave.camp.seat.hammock);
     const p = cave.root.position;
     p.x = target.x; p.y = target.y; p.z = target.z;
     cave.root.rotation.y = target.ry;
   };
   // Another player's banana, from the room's shot relay: drawn elsewhere, and here it rocks the hammock if it crosses it.
   const hammockShotHeard = (id, a) => {
-    if (hammock && !gameMode && hammock.crosses(a[0], a[1], a[2], a[3], a[4], a[5])) hammock.hit(a[0], a[2], a[3], a[5]);
+    if (!gameMode) hitHammocks(a[0], a[1], a[2], a[3], a[4], a[5]);
+  };
+  const hitHammocks = (x, y, z, tx, ty, tz) => {
+    for (let i = 0; i < hammocks.length; i++) {
+      const h = hammocks[i];
+      if (h.crosses(x, y, z, tx, ty, tz)) h.hit(x, z, tx, tz);
+    }
   };
   const listenHammockShots = () => { if (!unshotHammock) unshotHammock = BL.net.subscribeShots(hammockShotHeard); };
   const muteHammockShots = () => { if (unshotHammock) { unshotHammock(); unshotHammock = null; } };
@@ -4010,7 +4028,7 @@
     };
     const meadowAt = () => polar(rand() * 360, Math.sqrt(lerp(MEADOW_INNER * MEADOW_INNER, MEADOW_OUTER * MEADOW_OUTER, rand())));
     const meadowSpot = (x, z, radius) => island.surfaceAt(x, z) <= 0 && !nearMouth(x, z, 3.5) && workSceneryClear(x, z, radius)
-      && candidateFree(x, z, radius) && free(x, z, radius) && !routeOverlaps(x, z, radius);
+      && pilePostCorridorClear(x, z, radius) && candidateFree(x, z, radius) && free(x, z, radius) && !routeOverlaps(x, z, radius);
     const meadowTurn = (square) => square ? Math.floor(rand() * 4) * Math.PI / 2 + (rand() - 0.5) * 0.4 : rand() * Math.PI * 2;
     const meadow = (count, radius, kind, geometryAt, square = false) => {
       for (let n = 0, tries = 0; n < count && tries < 1500; tries++) {
@@ -4276,9 +4294,9 @@
     return false;
   };
   const freeSeat = () => {
-    const start = Math.floor(Math.random() * FIRE_SEATS);
-    for (let i = 0; i < FIRE_SEATS; i++) {
-      const s = fireSeats[(start + i) % FIRE_SEATS];
+    const start = Math.floor(Math.random() * INNER_SEATS);
+    for (let i = 0; i < INNER_SEATS; i++) {
+      const s = fireSeats[(start + i) % INNER_SEATS];
       if (!seatTaken(s)) return s;
     }
     return null;
@@ -4411,7 +4429,7 @@
       meadowRadius: island.meadowRadius,
       lines: lines.map((line) => line.map((p) => [r(p.x), r(p.z)])),
       fire: [r(fire.x), r(fire.z), FIRE_AVOID_RADIUS],
-      firstSeats: FIRE_SEATS,
+      firstSeats: INNER_SEATS,
       seats: fireSeats.map(spot), chillSpots: chillSpots.map(spot), spots: spots.map(spot),
       // Each work cave: its mouth [x, z, floor, heading], where its trail is rejoined, and its fan's places that every
       // Ooga may shoot from, [place, x, z], in place order.
@@ -6018,7 +6036,10 @@
   const walkable = (fromX, fromZ, toX, toZ, y, height = 1.5, actor = pilot?.player) => {
     if (architectCave?.contains(fromX, y, fromZ, actor)) return architectCave.segmentClear(fromX, y, fromZ, toX, y, toZ, PLAYER_RADIUS, height);
     // An occupied hammock is a wall to walk into, not a cloth to cross (an empty one is stepped onto): whoever is inside it already may leave.
-    if (hammock && hammock.blocks(toX, y, toZ, PLAYER_RADIUS) && !hammock.blocks(fromX, y, fromZ, PLAYER_RADIUS)) return false;
+    for (let i = 0; i < hammocks.length; i++) {
+      const h = hammocks[i];
+      if (h.blocks(toX, y, toZ, PLAYER_RADIUS) && !h.blocks(fromX, y, fromZ, PLAYER_RADIUS)) return false;
+    }
     if (Math.hypot(toX, toZ) > worldBound() || crossesSealedCave(fromX, fromZ, toX, toZ, y)) return false;
     const floor = playerSupportAt(toX, toZ, y, y, actor), feet = Math.max(y, floor);
     if (floor - y > STEP_MAX && floor !== characterClankerSupportAt(toX, toZ, y, STEP_MAX, actor)) return false;
@@ -6990,7 +7011,7 @@
         break;
       case "palm":
         if (!wobble(o.node, 0.05)) return;
-        if (hammock && hammock.anchors.includes(o)) hammock.kick();
+        if (o.hammock) o.hammock.kick();
         fx.burst(x, w[13] + 3.6, z, 12, [LEAF], 1.6);
         hud.toast(PALM_WORDS[fnv1a(`${o.x}/${o.z}/${Math.floor(now)}`) % PALM_WORDS.length]);
         break;
@@ -7015,11 +7036,11 @@
         break;
       case "firepit":
         // The voxel flame burns by day and night, so the click flares it whenever the lamp is lit.
-        if (!fire || !fire.lit) {
+        if (!o.node.campLamp.lit) {
           hud.toast("Cold ashes. Ooga waits for night.");
           break;
         }
-        fire.node.flare = 1;
+        o.node.campLamp.node.flare = 1;
         fx.burst(x, 0.9, z, 10, [SPARK], 1.6);
         hud.toast("Warm. Ooga likes.");
         break;
@@ -7172,6 +7193,7 @@
       }
       if (nearest) return nearest;
     }
+    const hammock = hammockAt(x, z);
     if (player && hammock && player.hop < 0.03 && player.hopV <= 0
       && hammock.reachable(x, player.root.position.y - player.baseY, z, Math.min(reach, 1.25))) {
       HAMMOCK_FROM.x = x; HAMMOCK_FROM.z = z;
@@ -9371,14 +9393,17 @@
     else if (!cloudPlaying() && !copyOn) npcSync.prepare();
     if (!cloudHopper?.held) crew.update(dt, elapsed);
     cloudHopper?.postUpdate();
-    if (hammock) {
-      hammock.settle(BL.net.remotes, BL.net.state.selfId, remoteShown, moveHammockSeat, leaveFullHammock);
+    if (hammocks.length) {
+      for (let i = 0; i < hammocks.length; i++) hammocks[i].settle(BL.net.remotes, BL.net.state.selfId, remoteShown, moveHammockSeat, leaveFullHammock);
       // Sample once so the CPU suspension ends and GPU palm/wrap sway share a clock.
       if (!gameMode) RENDER_OPTS.windTime = performance.now() * 0.001 % 3600;
       rockHammock(dt);
-      hammock.update(dt, elapsed, gameMode, null);
-      // The bed poses after the crew; keep its pet on this frame's torso without advancing its leap twice.
-      for (const seat of hammock.seats) if (seat.sitter?.pet?.ride) crew.pets.update(seat.sitter, 0);
+      for (let i = 0; i < hammocks.length; i++) {
+        const h = hammocks[i];
+        h.update(dt, elapsed, gameMode, null);
+        const sitter = h.seats[0].sitter;
+        if (sitter?.pet?.ride) crew.pets.update(sitter, 0);
+      }
     } else if (!gameMode) RENDER_OPTS.windTime = NaN;
     for (let i = 0; i < crew.list.length; i++) {
       const cave = crew.list[i];
@@ -9398,8 +9423,14 @@
     remotes.update(dt);
     updatePhysics(dt);
     duels.update(dt);
-    const petSeat = hammock?.seats[0];
-    const petOwner = petSeat?.sitter === crew.player ? crew.player : petSeat?.remote ? remotes.body(petSeat.remote) : null;
+    let petOwner = null, petDistance = Infinity;
+    for (let i = 0; i < hammocks.length; i++) {
+      const seat = hammocks[i].seats[0];
+      const owner = seat.sitter || (seat.remote ? remotes.body(seat.remote) : null);
+      if (!owner?.pet) continue;
+      const distance = owner === crew.player ? 0 : Math.hypot(camera.position.x - seat.restX, camera.position.z - seat.restZ);
+      if (distance < petDistance) { petOwner = owner; petDistance = distance; }
+    }
     petReactions.update(petOwner, BL.net.state.me ? controlledGuideActor() : null, remotes, dt);
     if (poolEffectsActive) {
       mempoolIsland.wildlife.update(dt, poolEffectsTime);
@@ -9441,7 +9472,7 @@
     }
     fx.update(dt);
     stepTweens(dt);
-    if (hammock) hammock.syncRopes(RENDER_OPTS.windTime, renderer.kind === "webgl2");
+    for (let i = 0; i < hammocks.length; i++) hammocks[i].syncRopes(RENDER_OPTS.windTime, renderer.kind === "webgl2");
     // Keep the exact camera and controlled actor pose until the board closes; losing the Ooga, or its being moved
     // away from the board, closes it, or stops waiting for the room to hand it over.
     if (chalkboard.waiting && chalkboardRefusal()) chalkboard.close();
@@ -10068,7 +10099,7 @@
       BL.net.setHealth(gorilla.health.value / gorilla.health.max * 100, gorilla.health.value <= 0);
     } else if (driven.camp.seat && driven.camp.seat.kind === "hammock") {
       // Entry/exit share the actual body transform; settled rest shares a still seat, with no sway traffic.
-      const seat = driven.camp.seat, rest = hammock.stateFor(driven), moving = rest[1] !== 2;
+      const seat = driven.camp.seat, rest = seat.hammock.stateFor(driven), moving = rest[1] !== 2;
       BL.net.sendPose(moving ? p.x : seat.restX, moving ? p.y - driven.baseY : seat.restY + driven.traits.height * 0.08 - driven.baseY,
         moving ? p.z : seat.restZ, seat.ry, null, BL.crew.jetFlags(driven), BL.crew.weaponFlags(driven), BL.crew.visualState(driven), rest);
       BL.net.setHealth(driven.health.value, driven.health.stunned);
@@ -12298,7 +12329,7 @@
     architectCave?.suspend(); RENDER_OPTS.cameraFeeds = null;
     stopLazyBedding();
     // A kept hammock stays hung; its sitter gets up to go.
-    if (hammock) vacateHammock();
+    for (const h of hammocks) vacateHammock(h);
     // A kept island ends its game as a full leave does, and lowers the ring at once.
     setGameMode(false);
     gameRingK = gameRingWait = ringPulseWait = 0; gameRing.visible = false;
@@ -12779,16 +12810,16 @@
     // A chat's copy keeps the main island alone: these islands and their bridges go, with their lamps and ₿IFRÖST's arch's.
     for (let i = cloudNodeStart; i < root.children.length; i++) copyOffMap.push(root.children[i]);
     for (let i = islandLamps; i < lamps.length; i++) lamps[i].copyOff = true;
-    const firePos = buildFire();
+    const firePos = buildCamps();
     yield* pause(slice);
-    fire = lamps[lamps.length - 1];
+    fire = campFires[0];
     fire.centerLight = true;
     // The arch's lanterns pool warm light on its stone, ranked right after the fire so every tier keeps the fires first;
     // its glass glows with the islet's lamps.
     if (archLamp) addLamp({ glow: 0, flare: 0, visible: true }, LAMP.arch, archLamp.pool.x, archLamp.pool.y, archLamp.pool.z, true, 1, "bifrost:arch").copyOff = true;
     // Reserve the south stairs before scattering trees. Their tallest crown sets the Oogatron's height.
     const jx = 0, jz = RADIUS - 1.5;
-    claim(jx, jz, 3.8);
+    claim(jx, jz, 5.7);
     yield* pause(slice);
     addDressingLights();
     buildPilePosts();
@@ -12813,9 +12844,9 @@
     reflowScenery();
     buildSpots();
     buildClouds();
-    // Align the cap with the treetops measured for the clouds. Only the posts grow.
+    // Keep the cap at the cloud treetop datum. The larger cabinet grows down and out.
     {
-      const jScale = 2.6, jy = cloudTreetop - BL.jumbotron.TOP * jScale;
+      const jScale = 3.9, jy = cloudTreetop - BL.jumbotron.TOP * jScale;
       jumbotron = BL.jumbotron.create({
         data: BL.jumbotronData,
         position: { x: jx, y: jy, z: jz },
@@ -12828,7 +12859,7 @@
       addChild(root, jumbotron.node);
       placed.push(jumbotron.node);
       copyOffMap.push(jumbotron.node);
-      addProp("jumbotron", jumbotron.node, jx, jz, 3.8).pickRay = ray => jumbotron.pickRay(ray);
+      addProp("jumbotron", jumbotron.node, jx, jz, 5.7).pickRay = ray => jumbotron.pickRay(ray);
       hud.restoreBoards(jumbotronBoard);
       // Live stats land on the board and on the roster: fresh last-seen
       // times flow through contributors -> crew.refreshStates, which wakes a
@@ -12860,7 +12891,7 @@
     critters = crittersMod.create({ root, renderer, flowers: scenery.filter((o) => o.prop === "flower" && o.active), fire: firePos, secondaryFire: { x: 0, y: island.headquarters.floor, z: 0 }, meadowRadius: MEADOW, heightAt: island.surfaceAt, activeAt: effectsActiveAt });
     cloudRememberNodes(cloudNodeStart);
     mark("props");
-    const shared = { root, input, hooks, hud, game, world, renderer, camera, overlay: ctx.overlay, overlayVisible: matrixOverlayVisible, zzzVisible: sleepMarksVisible, tickerAt: TICKER_AT, buildSpots: buildSpotsList, walkIn: WALK_IN, clampDrag, viewYaw: PILE_VIEW.yaw, bedrolls, pileScale: PILE_SCALE, pileY: ALTAR_HEIGHT + 0.02, matrixLivingPile: true, onLayout: layoutPile, crateRadius: () => Math.max(4.4, altar.platformRadius + 0.8), groundAt: playerSupportAt, petLanding: (x, z, lying) => hammock ? hammock.landing(x, z, lying) : null, ceilingAt, wanderSpot, walkable, flyable, glideJetCeiling, useNear, abyssAt, abyssRespawnY: ABYSS_RESPAWN_Y, seaY: SEA_Y, jetpackAllowed, reticleTarget, phase: () => phase };
+    const shared = { root, input, hooks, hud, game, world, renderer, camera, overlay: ctx.overlay, overlayVisible: matrixOverlayVisible, zzzVisible: sleepMarksVisible, tickerAt: TICKER_AT, buildSpots: buildSpotsList, walkIn: WALK_IN, clampDrag, viewYaw: PILE_VIEW.yaw, bedrolls, pileScale: PILE_SCALE, pileY: ALTAR_HEIGHT + 0.02, matrixLivingPile: true, onLayout: layoutPile, crateRadius: () => Math.max(4.4, altar.platformRadius + 0.8), groundAt: playerSupportAt, petLanding, ceilingAt, wanderSpot, walkable, flyable, glideJetCeiling, useNear, abyssAt, abyssRespawnY: ABYSS_RESPAWN_Y, seaY: SEA_Y, jetpackAllowed, reticleTarget, phase: () => phase };
     shared.weaponsEnabled = true;
     shared.jetpackRefills = cave => !(cloudHopper?.active && cave === cloudHopper.actor);
     shared.jetpackLiftOnly = cave => !!cloudHopper?.active && cave === cloudHopper.actor;
@@ -13264,7 +13295,9 @@
         floatPose(cave, feet, height, 0, now);
         const bed = rec.rest && rec.rest[0] > 0 ? headquarters.mattresses[rec.rest[0] - 1] : null;
         if (!bed) crew.wakeSleeper(cave);
-        if (hammock) hammock.poseRemote(cave, feet, rec, remoteShown(rec) && cave.root.visible);
+        const h = hammockAt(rec.x, rec.z);
+        if (cave.restBed && cave.restBed !== h) cave.restBed.upright(cave);
+        if (h) h.poseRemote(cave, feet, rec, remoteShown(rec) && cave.root.visible);
         if (bed) poseRemoteBed(cave, rec, bed, dt);
         if (poolEffectsActive) mempoolIsland.wake(cave.root, p.x, feet, p.z, height, 0.35);
       }
@@ -13307,7 +13340,7 @@
       duels.shot(cave, from, to);
       npcSync.recordShot(cave, from, to);
       // The visitor's own banana through the hammock rocks it; the crew's and work shots never do.
-      if (hammock && !gameMode && cave === pilot.player && hammock.crosses(from.x, from.y, from.z, to.x, to.y, to.z)) hammock.hit(from.x, from.z, to.x, to.z);
+      if (!gameMode && cave === pilot.player) hitHammocks(from.x, from.y, from.z, to.x, to.y, to.z);
     };
     listenHammockShots();
     BL.net.setHub(true, !BL.islandWorld.enabled());
@@ -13681,7 +13714,7 @@
         get shown() {
           return pile.shown;
         },
-        terrainSections, caveSections, cutawayPaths: CUTAWAY_PATH_STATE, terrainRampRoof, get cutawayTravelRamp() { return cutawayTravelRamp; }, get cutawayTravelChannel() { return cutawayTravelChannel; }, get cutawayTravelStation() { return cutawayTravelStation; }, island, mouths: island.mouths, labels, camera, weather, chain, beasts, pokeBeast, useProp, refreshChainSign, get chainSign() { return chainSign; }, get poolIsland() { return mempoolIsland; }, cameraPose: POSITION_POSE, crew, fx, controls: pilot.controls, props, get hammock() { return hammock; }, altar, path: island.path.debug, headquarters, jumbotron, get repoIsland() { return repoIsland; }, get physics() { return physics; }, get propSync() { return propSync; }, get npcSync() { return npcSync; }, get npcGhosts() { return npcGhosts; }, claimOwnOoga: () => { ownOogaClaimed = false; return claimOwnOoga(); }, accountChanged: () => onAccountChange(), clankers, clankerPlay, rageThrowMap, rageEdgeGoal, rageLandAt, rageCaptureLandAt, rageMapRouteClear, rageCaptureEligible, rageApproach, rageWarpRequired, rageGrab, rageCaptive, rageRelease, rageThrow, rageDragClear,
+        terrainSections, caveSections, cutawayPaths: CUTAWAY_PATH_STATE, terrainRampRoof, get cutawayTravelRamp() { return cutawayTravelRamp; }, get cutawayTravelChannel() { return cutawayTravelChannel; }, get cutawayTravelStation() { return cutawayTravelStation; }, island, mouths: island.mouths, labels, camera, weather, chain, beasts, pokeBeast, useProp, refreshChainSign, get chainSign() { return chainSign; }, get poolIsland() { return mempoolIsland; }, cameraPose: POSITION_POSE, crew, fx, controls: pilot.controls, props, hammocks, get hammock() { return hammocks.find(h => h.camp === CAMPS[0]) || null; }, altar, path: island.path.debug, headquarters, jumbotron, get repoIsland() { return repoIsland; }, get physics() { return physics; }, get propSync() { return propSync; }, get npcSync() { return npcSync; }, get npcGhosts() { return npcGhosts; }, claimOwnOoga: () => { ownOogaClaimed = false; return claimOwnOoga(); }, accountChanged: () => onAccountChange(), clankers, clankerPlay, rageThrowMap, rageEdgeGoal, rageLandAt, rageCaptureLandAt, rageMapRouteClear, rageCaptureEligible, rageApproach, rageWarpRequired, rageGrab, rageCaptive, rageRelease, rageThrow, rageDragClear,
         scenery: {
           get candidateCount() { return scenery.length; },
           get visibleCount() { return sceneryVisible; },
@@ -13893,7 +13926,9 @@
     if (reuseHub && !destroy) return suspendHub();
     // A dressed room half built goes with the visit; its finished meshes are the builders' caches, released with the hub's.
     if (headquarters?.denSites) for (const site of headquarters.denSites) site.ready.reset();
-    if (hammock) removeHammock();
+    while (hammocks.length) removeHammock(hammocks[hammocks.length - 1]);
+    hamLocalHave = false;
+    hamRemoteId.fill(0);
     heldHub = false; heldDebug = null;
     cloudHopper?.dispose(); cloudIsland?.dispose();
     cloudPileSolids?.dispose();
@@ -14066,7 +14101,7 @@
     if (libraryPlugNode) removeChild(root, libraryPlugNode);
     if (physics) { physics.dispose(); physics = null; }
     targets.length = placed.length = claimed.length = scenery.length = sceneryClaims.length = matrixGates.length = sealedCaves.length = clouds.length = lamps.length = pilePosts.length = fireSeats.length = sleepers.length = labels.length = signDetails.length = spots.length = chillSpots.length = headquartersRimLintels.length = climbMasonry.length = props.length = meadowPalms.length = 0;
-    fireHazards.length = 0;
+    campFires.length = fireHazards.length = 0;
     fireRigs = null;
     firePitRig = null;
     clankerFireReachable = null;

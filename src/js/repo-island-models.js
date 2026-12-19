@@ -48,7 +48,7 @@
   // posts, to `clear` off the lip's round edge, so neither end leaves a way off the deck's side.
   const ISLE = { R: 15.75, unit: 0.5, soil: 1.5 };
   const LIP = { width: 1.4, rise: 0.08, drop: 1.5, flags: 72, trim: 0.22 };
-  const BRIDGE = { span: 16, width: 4.6, slab: 0.6, parapet: 0.82, wall: 0.4, pillar: 0.66, pillarH: 1.3, pillarStep: 4, sill: 1.6, proud: 0.025, head: 1.1, clear: 0.1 };
+  const BRIDGE = { span: 16, width: 4.6, slab: 0.6, parapet: 0.82, wall: 0.4, pillar: 0.66, pillarH: 1.3, pillarStep: 4, sill: 3.2, proud: 0.025, head: 1.1, clear: 0.1 };
   // The plan's radii: the plaza, the Core ring the rest of Core's section stands on, the ring path, the spokes' half
   // width, the least gap between two totems' reaches, the edge of the top, where the lip begins, and the middle of the
   // lip's flags, where the section plaques lie.
@@ -855,7 +855,9 @@
     const parts = [], glass = [], frame = [], lamps = [];
     // The deck ends a few centimetres off the lip's round edge, clear of its stones and under its coping: at its middle
     // (`to`) and, a flag at a time, on toward it where the edge curves away, so no gap shows beside the turning lip.
-    const end = ISLE.R + 0.06, from = -(ISLE.R + BRIDGE.span) - 0.6, to = -end, W = BRIDGE.width, rand = mulberry32(0x6b1d);
+    // Two more rows of flags reach behind the scalloped south rim, so the
+    // first pair of parapets starts on full-width ground under the Oogatron.
+    const end = ISLE.R + 0.06, from = -(ISLE.R + BRIDGE.span) - 2.2, to = -end, W = BRIDGE.width, rand = mulberry32(0x6b1d);
     const edgeAt = (x) => -Math.sqrt(end * end - x * x);
     // The deck's flags, a row every 0.8 m, three across and staggered, flush at y 0 over the slab. The rows of the
     // threshold lie on the terrace, whose top is at y 0 too: they stand a little proud of it, so no two faces share

@@ -22267,17 +22267,25 @@ const hubHammock = { name: "hub hammock", why: "rule: one face-up Ooga rests off
       lands.push({ level: Math.abs(p.surfaceAt(x, z) - p.ground), path: B.island.isPath(x, z), palm: Math.min(...H.anchors.map((o) => Math.hypot(o.x - x, o.z - z))) });
     }
     const placed = { pivot: [p.x, p.z], side: p.side, palms: H.anchors.map((o) => [o.x, o.z]), walkAt: [s.walkAt.x, s.walkAt.z], cap: BL.hubHammock.SWAY_MAX, swingSway: p.swing.sway, low: p.y + p.swing.lo - p.ground, lands };
-    return { hammock: true, crossings, seats: H.seats.length, act: document.getElementById("act").textContent, placed };
+    const beds = BL.scenes.hub.debug.hammocks, fires = B.lamps.filter(l => l.camp);
+    const camps = beds.length === 3 && fires.length === 3 && beds.every((bed, i) => {
+      const plan = bed.plan, fire = fires[i];
+      if (bed.seats.length !== 1 || bed.anchors.length !== 2 || Math.hypot(plan.x - fire.x, plan.z - fire.z) > 5) return false;
+      for (let k = 0; k <= 100; k++) {
+        if (B.island.isPath(plan.ax + (plan.bx - plan.ax) * k / 100, plan.az + (plan.bz - plan.az) * k / 100)) return false;
+      }
+      return true;
+    });
+    return { hammock: true, camps, crossings, seats: H.seats.length, act: document.getElementById("act").textContent, placed };
   })()`);
-  record("hub hammock: both palms share a grass patch with no path crossing and one REST place", setup.hammock && setup.crossings === 0 && setup.seats === 1 && setup.act === "REST", JSON.stringify(setup));
-  // Keep the original palms (#499). The expanded Arcade path clips the old swing at (9.32, 2.17), so the
-  // planner hangs the bed 1.4 m toward the near palm. It still faces away from the path.
+  record("hub hammock: all three fires have paired palms clear of the paths and one REST place each", setup.hammock && setup.camps && setup.crossings === 0 && setup.seats === 1 && setup.act === "REST", JSON.stringify(setup));
+  // The original camp now faces its fire from the outer side, beside the Arcade.
   // Its whole swing (SWAY_MAX) keeps the lowest cloth 0.3 m over the ground, and every landing spot a tipped Ooga may be rolled to is level
   // and clear of both palms. A path may run there: the plan keeps paths off the anchor span, the swing and the stand-up spot, and a tip lands on
   // any level walkable ground (scene-hub.js tipOutOfHammock), which a path is; the meadow's later paths cross one landing spot.
   const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= 0.01, placed = setup.placed;
   record("hub hammock: it hangs clear of the expanded path (pivot, palms, side and stand-up spot within 1 cm), its whole swing clears the ground, and every landing spot is level, clear of the palms",
-    !!placed && near(placed.pivot, [7.9707, 3.1072]) && placed.side === 1 && near(placed.palms[0], [5.2365, 3.2842]) && near(placed.palms[1], [13.5, 2.75]) && near(placed.walkAt, [8.0560, 4.5624])
+    !!placed && near(placed.pivot, [15.56, 8.3053]) && placed.side === 1 && near(placed.palms[0], [15.56, 4.14]) && near(placed.palms[1], [15.56, 11.34]) && near(placed.walkAt, [14.1038, 8.3053])
       && placed.swingSway === placed.cap && placed.low >= 0.3 && placed.lands.every((l) => l.level < 0.25 && l.palm > 1.5),
     JSON.stringify(placed));
   if (!setup.hammock) return;
@@ -22872,7 +22880,7 @@ const hubHammockEnds = { name: "hub hammock ends", why: "regression: both gather
   record("hub hammock ends: the moving tips remain within the planned bounds, the sole occupant stays face-up, and approved tree positions are preserved",
     // Face-up on the rocking bed (aligned with its surface normal), on the palms "hub hammock" approves (within 1 cm).
     result.inside&&result.faceY>.98&&!result.states[0].seated&&result.states[0].free&&result.states[1].seated&&!result.states[1].free
-      &&Math.hypot(result.anchors[0].x-5.2365,result.anchors[0].z-3.2842)<=.01&&result.anchors[1].x===13.5&&result.anchors[1].z===2.75,JSON.stringify(result));
+      &&Math.hypot(result.anchors[0].x-15.56,result.anchors[0].z-4.14)<=.01&&result.anchors[1].x===15.56&&result.anchors[1].z===11.34,JSON.stringify(result));
 } };
 const hubHammockCamera = { name: "hub hammock camera", why: "regression: scrolling out of a reclining first-person view kept its rolled head basis in orbit", run: async (b) => {
   await b.evaluate(`(() => {
@@ -22919,10 +22927,10 @@ const hubHammockRemoval = { name: "hub hammock removal", why: "regression: remov
     while (BL.scenes.hub.debug.hammock && bananas < 1e7) { bananas *= 4; B.setPileLevel(bananas); B.advance(0.2, 1 / 60); }
     const gone = !BL.scenes.hub.debug.hammock, p = a.root.position, feet = p.y - a.baseY;
     B.advance(0.5, 1 / 60);
-    return { sat, gone, reach, bananas, seated: !!a.camp.seat, upright: !a.root.quaternion && a.root.rotation.x === 0, ridgeOff: !ridge.parent, grounded: Math.abs(a.root.position.y - a.baseY - B.island.surfaceAt(a.root.position.x, a.root.position.z)) < 0.15 };
+    return { sat, gone, others: BL.scenes.hub.debug.hammocks.length, reach, bananas, seated: !!a.camp.seat, upright: !a.root.quaternion && a.root.rotation.x === 0, ridgeOff: !ridge.parent, grounded: Math.abs(a.root.position.y - a.baseY - B.island.surfaceAt(a.root.position.x, a.root.position.z)) < 0.15 };
   })()`);
   record("hub hammock: when the pile's ring path takes an anchor palm the hammock comes down, its Ooga stood up and back on the ground",
-    grown.sat && grown.gone && !grown.seated && grown.upright && grown.ridgeOff && grown.grounded, JSON.stringify(grown));
+    grown.sat && grown.gone && grown.others === 2 && !grown.seated && grown.upright && grown.ridgeOff && grown.grounded, JSON.stringify(grown));
 } };
 // Leaving the island with an Ooga resting stands it up, and the hammock hangs again, empty, on return.
 const hubHammockExit = { name: "hub hammock exit", why: "rule: an Ooga resting in the hammock when the island is left is never kept seated in a hammock it cannot see, and the hammock comes back empty", run: async (b) => {
@@ -23812,25 +23820,35 @@ const donation = (id, { stat = "dropsLanded", seconds = 6, where = "lands its ba
       const camera = JSON.stringify([B.camera.position, B.camera.target]);
       const sample = () => B.lamps.filter(l => l.pileProfile).map(l => {
         const index = B.lighting.selectedIds.indexOf(l.id), o = index * 8;
-        return { position: [l.x, l.y, l.z], selected: index >= 0,
+        const p = l.node.parent.position;
+        return { base: [p.x, p.z], position: [l.x, l.y, l.z], selected: index >= 0,
           error: Math.hypot(l.x - B.renderOpts.lights[o], l.y - B.renderOpts.lights[o + 1], l.z - B.renderOpts.lights[o + 2]) };
       });
       try {
         B.setHour(0);
         B.setPileLevel(100); B.advance(0.1);
         const before = sample();
+        const clear = before.every(({ base: [x, z] }, i) => {
+          const r = Math.hypot(x, z), [a, b] = before[(i + 1) % before.length].base;
+          if (Math.abs((x * a + z * b) / (r * Math.hypot(a, b)) + 0.5) > 1e-6) return false;
+          for (let d = r; d <= 18.05; d += 0.025) {
+            if (!B.island.isGrassAt(x * d / r, z * d / r) || B.island.path.overlaps(x * d / r, z * d / r, 0.36)) return false;
+          }
+          return true;
+        });
         B.setPileLevel(1000000); B.advance(0.1);
         const grown = sample();
         B.setPileLevel(100); B.advance(0.1);
         const shrunk = sample();
-        return { before, grown, shrunk, still: camera === JSON.stringify([B.camera.position, B.camera.target]) };
+        return { before, grown, shrunk, clear, still: camera === JSON.stringify([B.camera.position, B.camera.target]) };
       } finally {
         B.setPileLevel(level); B.setHour(hour); B.advance(0.1);
       }
     })()`);
-    record("hub donation: stationary night lighting follows pile posts through growth and shrinkage", lights.still
+    record("hub donation: stationary night lighting follows three evenly spaced pile posts on clear grass through growth and shrinkage", lights.still && lights.clear
       && [lights.before, lights.grown, lights.shrunk].every(rows => rows.length === 3 && rows.every(l => l.selected && l.error < 1e-5))
-      && lights.grown.every((l, i) => Math.hypot(...l.position.map((v, axis) => v - lights.before[i].position[axis])) > 1), JSON.stringify(lights));
+      && lights.grown.every((l, i) => Math.abs(l.base[0] * lights.before[i].base[1] - l.base[1] * lights.before[i].base[0]) < 1e-6
+        && Math.hypot(...l.position.map((v, axis) => v - lights.before[i].position[axis])) > 1), JSON.stringify(lights));
 
   }
 } });
@@ -28492,7 +28510,9 @@ const hubJumbotron = { name: "hub jumbotron", why: "rule: the island rotation st
     const expected = types.flatMap(type => [type + "/a", type + "/b"]).join(",");
     const stableOrder = order(tied) === expected && order(tied.reverse()) === expected;
     const atRim = j.node.position.x === 0 && j.node.position.z === B.island.radius - 1.5
-      && B.island.surfaceAt(0, j.node.position.z) === 2.5;
+      && B.island.surfaceAt(0, j.node.position.z) === 2.5
+      && j.node.scale.y === 3.9 && j.node.scale.x === 1.25 * j.node.scale.y
+      && Math.abs(j.node.position.y + BL.jumbotron.TOP * j.node.scale.y - BL.scenes.hub.debug.copy.treetop) < 1e-5;
     return { atRim, count: j.count, captions, wrapped, differs: plain !== drafted, stableOrder,
       filtered, ownerOnly, restoredOwner, bufferCreates, bufferDeletes, cycleStable, rewarm,
       stable: !!surfaceGeometry && surfaceNode.geometry === surfaceGeometry && surfaceGeometry.imageSurface.canvas === surfaceCanvas
@@ -36883,14 +36903,16 @@ scene("hub", { label: "chilling", query: "status=chillin&pos=0&islandworld=0",
   opts: { initScript: `Math.random = (() => { let a = 3; return () => { let t = a += 0x6D2B79F5; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; })();` },
   steps: [{ name: "chilling Ooga placement", why: "regression: chilling Oogas must load in separate campfire rings when the inner ring fills, and 2140data must not spin his nunchaku as a permanent idle stance", run: async (b) => {
   const state = await b.evaluate(`(() => {
-    const B = __ooga, fire = B.lamps.find(lamp => lamp.id === "firepit"), actors = B.crew.list, rings = new Map();
+    const B = __ooga, fires = B.lamps.filter(lamp => lamp.camp), actors = B.crew.list, rings = new Map();
     // An accepted arrival must remain a valid idle destination on later frames.
     B.advance(2, 1 / 60);
     const rows = actors.map(c => {
-      const p = c.root.position, radius = Math.hypot(p.x - fire.x, p.z - fire.z), ring = radius.toFixed(6);
+      const p = c.root.position, seat = B.fireSeats.findIndex(s => Math.hypot(s.x - p.x, s.z - p.z) < 1e-6);
+      const fire = fires.reduce((a, b) => Math.hypot(p.x - a.x, p.z - a.z) < Math.hypot(p.x - b.x, p.z - b.z) ? a : b);
+      const radius = Math.hypot(p.x - fire.x, p.z - fire.z), ring = radius.toFixed(6);
       rings.set(ring, (rings.get(ring) || 0) + 1);
       return { name: c.traits.name, state: c.state, visible: c.root.visible, feet: p.y - c.baseY + c.restLower, bed: !!c.bedroll || !!c.bedTravel.mode,
-        seated: B.fireSeats.some(s => Math.hypot(s.x - p.x, s.z - p.z) < 1e-6), radius, snack: c.parts.snack.visible,
+        seated: seat >= 0, radius, snack: c.parts.snack.visible,
         facing: Math.cos(c.root.rotation.y - Math.atan2(fire.x - p.x, fire.z - p.z)) };
     });
     let gap = Infinity;
