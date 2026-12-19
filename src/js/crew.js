@@ -491,11 +491,6 @@
     // away, and are never stood or walked onto it. `reach` is half the pet's width, as it waits side on.
     const PET_KEEP_MOVE = 1.5, KEEP = { x: 0, z: 0, yaw: 0 };
     const keptOff = (pet, x, z, feet) => !!ctx.petKeepOff && ctx.petKeepOff(x, z, feet, pet.reach, KEEP);
-    // A scene with moving decks (`ctx.deckAt(x, z, feet)`: the ship under a body, its `x`, `z` and `yaw`, or null): a pet
-    // aboard is carried by the ship's own move and turn since the last frame (`DECK`) before it follows, so it walks only
-    // as its Ooga moves about the deck. While its Ooga stands, it keeps one place on the deck until that Ooga is
-    // PET_BERTH away from where it was, so a remote Ooga's sampled position sliding over the deck never sets it walking.
-    const PET_BERTH = 2;
     // On a mount both bodies must fit. Sample the whole crossing to a flank, including the landing.
     const ridePath = (cave, x, z, y, tx, tz, clearance) => {
       const n = Math.max(1, Math.ceil(Math.hypot(tx - x, tz - z) / 0.16));
@@ -511,6 +506,11 @@
       }
       return y;
     };
+    // A scene with moving decks (`ctx.deckAt(x, z, feet)`: the ship under a body, its `x`, `z` and `yaw`, or null): a pet
+    // aboard is carried by the ship's own move and turn since the last frame (`DECK`) before it follows, so it walks only
+    // as its Ooga moves about the deck. While its Ooga stands, it keeps one place on the deck until that Ooga is
+    // PET_BERTH away from where it was, so a remote Ooga's sampled position sliding over the deck never sets it walking.
+    const PET_BERTH = 2;
     const DECK = { x: 0, z: 0, toX: 0, toZ: 0, turn: 0, sin: 0, cos: 1,
       // The place in `o`'s fields `kx` and `kz`, carried with the deck; `slide` turns a direction alone.
       move(o, kx, kz) {
@@ -530,6 +530,7 @@
       DECK.move(node.position, "x", "z");
       pet.heading += turn; pet.course += turn; pet.yaw += turn; pet.berthYaw += turn; node.rotation.y += turn;
       if (ride) { DECK.move(ride, "sx", "sz"); DECK.move(ride, "ex", "ez"); }
+      if (pet.mount) { DECK.move(pet.mount, "x", "z"); pet.mount.yaw += turn; }
       if (pet.drive) { DECK.move(pet.drive, 0, 2); pet.drive[3] = wrapAngle(pet.drive[3] + turn); }
       if (pet.reptile) BL.reptileGait.carry(pet.reptile, DECK);
       if (pet.python) pet.python.carry(DECK);
@@ -3514,7 +3515,7 @@
     const walkable = ctx.walkable || (() => true);
     const npcWalkable = ctx.npcWalkable || walkable;
     const pets = createPets(ctx, root, (c, ax, az, x, z, y, height) =>
-      shoulderClear(c, x, z) && outsideClear(ax, az, x, z, y, height, c.bodyRadius, false, false, true));
+      shoulderClear(c, x, z) && outsideClear(ax, az, x, z, y, height, c.bodyRadius));
     const attachPet = pets.attach, updatePet = pets.update;
     const inBananas = ctx.inBananas || (() => false);
     const npcDestinationBlocked = ctx.npcDestinationBlocked || inBananas;

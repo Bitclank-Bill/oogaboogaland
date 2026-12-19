@@ -1,5 +1,5 @@
 // P drives a companion alone or carries its owner along at ground level. Only the visual pose rises.
-// Started from first person the camera is the pet's eyes. From a third-person view the pilot keeps its own orbit
+// Solo control can use the pet's eyes. For riders and third-person solo control the pilot keeps its own orbit
 // (angle and zoom, shared with the Ooga's) and only moves its centre to the pet (`view`'s out); the pet walks
 // relative to that camera and turns to face its way.
 (() => {
@@ -24,7 +24,7 @@
     const pet = c.pet, p = c.root.position, dx = p.x - pet.x, dz = p.z - pet.z;
     const y = p.y - c.baseY, h = c.traits.height;
     if (pet.hold || pet.keeping || Math.hypot(dx, dz) > 3 || Math.abs(y - pet.feet) > .45) return null;
-    const clearance = c.bodyHeight + Math.max(0, pet.saddle.y * pet.node.scale.y + .14*h - c.baseY) + .09;
+    const clearance = c.bodyHeight + Math.max(0, pet.lift + pet.saddle.y * pet.node.scale.y + .14*h) + .09;
     const floor = pet.ridePath(c, p.x, p.z, y, pet.x, pet.z, clearance + .25*h);
     if (!Number.isFinite(floor) || Math.abs(floor - pet.feet) > .05) return null;
     return { t: 0, off: false, x: p.x, z: p.z, y, yaw: c.root.rotation.y, clearance, scale: pet.node.scale.y,
@@ -176,8 +176,8 @@
   };
   const remoteRider = (c, code, mix) => {
     const pet = c.pet, t = code >= 1600 ? code - 1600 : code - 1400;
-    if (pet) pet.remoteRide = !!pet.remote && t >= 0 && t <= 100 && rideable(pet);
-    if (!pet?.remoteRide) { c.root.poseOffset = null; return; }
+    pet.remoteRide = !!pet.remote && t >= 0 && t <= 100 && rideable(pet);
+    if (!pet.remoteRide) { c.root.poseOffset = null; return; }
     pet.remoteMix = mix;
     pet.remoteMount = c.root.poseOffset !== pet.rider ? t / 100 : lerp(pet.remoteMount, t / 100, mix);
     pet.remoteSide = code >= 1600 ? 1 : -1;
@@ -192,7 +192,7 @@
     if (p.drive) {
       // The room's bounds on a position, taken from the middle of the area its Ooga is in (net.js `sendPose`).
       const o = BL.zoneMap.offsetOf(BL.net.state.zone);
-      const floor = p.mount ? p.ridePath(cave, p.x, p.z, p.feet, a[0], a[2], p.mount.clearance)
+      const floor = !distance ? p.feet : p.mount ? p.ridePath(cave, p.x, p.z, p.feet, a[0], a[2], p.mount.clearance)
         : groundAt(a[0], a[2], p.feet + .45, p.feet + .45, cave);
       if (distance && Number.isFinite(floor) && Math.abs(floor - p.feet) <= .45
         && Math.abs(a[0] - o.x) <= 360 && Math.abs(a[2] - o.z) <= 360 && floor >= -130 && floor <= 100

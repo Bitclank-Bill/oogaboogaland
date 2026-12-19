@@ -22502,6 +22502,13 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       driver.view(owner, orbitCentre);
       BL.scene.updateWorld(owner.root);
     };
+    const homeX = owner.root.position.x, homeZ = owner.root.position.z;
+    driver.start(owner, true, true);
+    for (let i = 0; i < 23; i++) tick();
+    const interrupted = owner.root.poseOffset?.y > 0 && driver.dismount();
+    for (let i = 0; i < 25; i++) tick();
+    const reversed = interrupted && !driver.active && !owner.root.poseOffset
+      && Math.hypot(owner.root.position.x - homeX, owner.root.position.z - homeZ) < .001;
     const mounted = driver.start(owner, true, true);
     let jump = 0, last = owner.baseY;
     for (let i = 0; i < 60; i++) {
@@ -22545,7 +22552,7 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     for (let i = 0; i < 20; i++) tick();
     const solo = owner.root.position.z === parkedZ && mount.z > beforeSolo && mount.node.cameraHidden;
     driver.stop();
-    const riding = { mounted, seated, together, directions, spread, landed, solo, restored: !mount.node.cameraHidden,
+    const riding = { reversed, mounted, seated, together, directions, spread, landed, solo, restored: !mount.node.cameraHidden,
       small: !BL.petControl.rideable(dragon.pet) };
     const low = BL.reptilePets.create("crocodile", cave);
     delete low.petSize; low.scale.y = 0.2;
