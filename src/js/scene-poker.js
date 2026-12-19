@@ -4634,7 +4634,7 @@
     yield* BL.pokerCrossingModels.prepareSteps({ budget: BL.buildTasks.SLICE_MS, until: 0, work: 0 });
   };
   const enter = (ctx) => { const steps = enterSteps(ctx); while (!steps.next().done); };
-  const enterSteps = function* (ctx) {
+  const enterSteps = function* (ctx, boot = false) {
     const slice = { until: performance.now() + 20, budget: 20, work: 0 };
     renderOpts.blockSky=ctx.pulse;
     pulseSerial=0;
@@ -5319,7 +5319,9 @@
       if(BL.clankerBody?.on)yield* BL.clankerDress.leanRangeSteps("poker",BL.pokerDeal.LEAN,slice);
       yield* basement.prepareArrival(slice);
       blackjack.startBelow();
-      yield* slotGuests.prepareTransfer(slice,renderer);
+      yield* slotGuests.prepareTransfer(slice);
+      // At boot the director times uploads separately from the opening quality decision.
+      if(!boot)yield* slotGuests.uploadTransfer(slice,renderer);
       basement.visible=basement.exterior.visible=true;
       room.hall.root.visible=treasury.root.visible=false;
       treasury.glacier.underside.visible=treasury.glacier.vista.visible=true;
@@ -6505,6 +6507,7 @@
   // the curtain, without advancing the room clock or consuming any input.
   const prepareEntryGeometrySteps = function* (slice) {
     if (renderer.kind !== "webgl2" || salon >= 0 || avatar.root.position.y - avatar.baseY >= -2.3) return;
+    yield* slotGuests.uploadTransfer(slice, renderer);
     remotes.measurePlate();
     yield* BL.buildTasks.pause(slice);
     BL.pilot.settle(camera);
