@@ -5464,7 +5464,7 @@ const hudNoticeChecks = async () => {
   const reload = notice.children[1], words = notice.textContent;
   f.hud.toast("Your on-chain tip is on its way · waiting for a block");
   const seen = lines().length === 2 && lines()[1] === "Your on-chain tip is on its way · waiting for a block" && notice.textContent === words && notice.classList.contains("show") && !notice.hidden;
-  // The same again counts up on the newest line; a keyed line is written over in place.
+  // The same again counts up on the newest line. A keyed update returns to the foot.
   f.hud.toast("Your on-chain tip is on its way · waiting for a block");
   const counted = lines().length === 2 && lines()[1] === "Your on-chain tip is on its way · waiting for a block ×2";
   f.hud.toast("Bea is online", "joins"); f.hud.toast("Bea and Cy are online", "joins");
@@ -5487,12 +5487,16 @@ const hudNoticeChecks = async () => {
   const chatLi = log.children[log.children.length - 1];
   f.hud.clearChat();
   const cleared = !lines().some((l) => l.startsWith("Ann:")) && chatLi.children.every((c) => c.textContent === "") && lines().length > 0;
+  f.hud.toast("Waiting", "status"); f.hud.toast("Another notice"); f.hud.toast("Sent", "status");
+  const moved = lines().at(-1) === "Sent" && !lines().includes("Waiting");
+  f.hud.clearToast("status");
+  const removed = lines().at(-1) === "Another notice" && !lines().includes("Sent");
   const failed = fixture();
   failed.hud.offerReload("Ooga Booga Land could not be opened");
   const accurate = failed.nodes["reload-notice"].textContent === "Ooga Booga Land could not be opened · Reload" && !failed.timers.size;
-  record("HUD messages: notices go to the message list (newest at the foot, a repeat counted on its line, a keyed line written over in place, chat lines with their speaker and gone at sign-out, ten at most, each gone after its life) beside a lasting reload offer with one Reload action and accurate entry-failure wording",
-    previous && seen && counted && keyed && chatted && capped && expired && persistent && singleReload && accurate && cleared,
-    JSON.stringify({ previous, seen, counted, keyed, chatted, capped, expired, persistent, singleReload, accurate, cleared, lines: lines() }));
+  record("HUD messages: notices go to the message list (newest at the foot, a repeat counted on its line, a keyed update newest and removable, chat lines with their speaker and gone at sign-out, ten at most, each gone after its life) beside a lasting reload offer with one Reload action and accurate entry-failure wording",
+    previous && seen && counted && keyed && chatted && capped && expired && persistent && singleReload && accurate && cleared && moved && removed,
+    JSON.stringify({ previous, seen, counted, keyed, chatted, capped, expired, persistent, singleReload, accurate, cleared, moved, removed, lines: lines() }));
 };
 // A character's source as the page joins it: its file in src/characters/, or, once it has moved to its owner's
 // repository (docs/character-repos.md), its baked registration from src/characters-baked/.
@@ -46587,6 +46591,18 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
     pinned.expanded && pinned.shown && bellReady(bellsOut) && out.bells.me && bellReady(bellsBack) && bellReady(again), JSON.stringify(out.bells));
   await b.open(hubPage(src, "pos=0")); await untilReady(b);
   record("join alerts: the enabled reading choice survives reload", await b.evaluate('BL.players.stats.speakOn&&document.getElementById("players-speak-input").checked'));
+  const feed = await b.evaluate(`(async () => {
+    for (let i = 1; i <= 12; i++) BL.hud.toast("Notice " + i);
+    BL.hud.toast("A long message that should wrap onto the next line and still stay clear of the other controls at the bottom of the screen.");
+    await Promise.resolve();
+    const log = document.getElementById("message-log"), r = log.getBoundingClientRect(), last = log.lastElementChild;
+    const row = parseFloat(getComputedStyle(last).lineHeight);
+    return { first: log.firstElementChild.textContent, last: last.textContent, wrapped: last.offsetHeight > row,
+      rows: r.height / row, centred: Math.abs(r.left + r.width / 2 - innerWidth / 2) < 1, bottom: innerHeight - r.bottom };
+  })()`);
+  record("join alerts: wrapped lines count towards the ten rows at bottom centre and the oldest alerts leave first",
+    feed.first === "Notice 5" && feed.last.startsWith("A long message") && feed.wrapped && feed.rows === 10 &&
+    feed.centred && feed.bottom >= 0 && feed.bottom < 40, JSON.stringify(feed));
 
 } };
 // #443: operate the real controls with native keyboard/touch events while voice has never connected.
@@ -56874,10 +56890,14 @@ const connectionReportChecks = async () => {
     const net = { state, subscribe: fn => updates.push(fn), subscribeConnection: fn => {
       observers.add(fn); return () => observers.delete(fn);
     } };
-    const context = { BL: { net }, document: {
+    const hud = {
+      toast(text, key) { notice.key = key; notice.textContent = text; notice.hidden = false; },
+      clearToast(key) { if (key === notice.key) notice.hidden = true; }
+    };
+    const context = { BL: { net, hud }, document: {
       currentScript: { src: "https://site.test/js/main-1234abcd.js" },
       getElementById: id => ({ "players-diagnostics": box, "players-diagnostics-input": input,
-        "players-diagnostics-status": status, "diagnostics-notice": notice, "players-diagnostics-help": help, "players-diagnostics-info": helpButton })[id],
+        "players-diagnostics-status": status, "players-diagnostics-help": help, "players-diagnostics-info": helpButton })[id],
     }, localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
       window: { innerHeight: 844, addEventListener: (type, fn) => listeners.set(type, fn), removeEventListener: type => listeners.delete(type), setTimeout: (fn, ms) => { const id = ++next; timers.set(id, { fn, at: now + ms }); return id; },
       clearTimeout: id => timers.delete(id) }, performance: { now: () => now }, AbortController,

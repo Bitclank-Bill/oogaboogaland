@@ -2791,11 +2791,12 @@
       <button type="button" class="act" id="act" data-action="act" hidden>JUMP!</button>
       <div class="message-stack" id="message-stack">
         <output class="toast" id="reload-notice" data-reload="true" hidden></output>
-        <output class="toast show" id="diagnostics-notice" data-diagnostics="true" role="status" aria-live="polite" hidden></output>
-        <div class="hint" id="hint" hidden></div>
+        <span class="hint" id="hint" hidden></span>
       </div>
     </div>
-    <ol class="message-log" id="message-log" role="log" aria-live="polite" aria-relevant="additions" aria-label="Messages"></ol>
+    <div class="message-feed" id="message-feed">
+      <ol class="message-log" id="message-log" role="log" aria-live="polite" aria-relevant="additions" aria-label="Messages"></ol>
+    </div>
     <button type="button" class="mic-note" id="mic-note" data-action="rail-mic" data-muted="false" aria-live="polite" disabled hidden></button>
     <!-- Duels on the island (duel.js shows and hides these; the hub alone creates it). -->
     <div class="duel-stack" id="duel-stack">

@@ -65,21 +65,15 @@
   const MESSAGE_FADE_MS = 300;
   // The window width from which the top buttons stand as large as the equipment row's, each named inside it.
   const WIDE_BANNER = 1100;
-  // The page's one message list (`#message-log`), which every scene's HUD, the director and The Commons share: plain
-  // text at the lower left, each new line coming in at the bottom and pushing the older up, at most `LOG_MAX` at once
-  // (the oldest going as another comes), each fading after `LOG_LIFE_MS`. The same text as the newest line counts up
-  // on it (×2) instead of adding one, and a line given a `key` (`toast(text, key)`) is written over in place while it
-  // shows (`toastShown`). Its elements are a pool of `LOG_MAX`, reused.
+  // The bottom-centre log holds toasts, Commons lines and timed hints in arrival
+  // order. Pool at most ten plain messages. The actual line budget includes wrapping.
   const LOG_MAX = 10, LOG_LIFE_MS = 8000;
   const logFree = [], logLive = [];
-  const logLine = () => {
-    let li = logFree.pop();
-    if (!li) {
-      li = document.createElement("li");
-      li.className = "message-line";
-      li.append(document.createElement("b"), document.createElement("span"), document.createElement("i"));
-      li.timer = 0; li.gone = 0;
-    }
+  const makeLine = (className) => {
+    const li = document.createElement("li");
+    li.className = className;
+    li.append(document.createElement("b"), document.createElement("span"), document.createElement("i"));
+    li.timer = 0; li.gone = 0;
     return li;
   };
   const logDrop = (li) => {
@@ -93,10 +87,33 @@
     for (const c of li.children) c.textContent = "";
     logFree.push(li);
   };
+  // Measure only when the contents or available space change. Read before removing anything, and retire
+  // whole entries so an older message cannot come back when a newer one expires. The hint owns its timer.
+  const watchMessages = () => {
+    const feed = $("message-feed"), log = $("message-log");
+    const fit = () => {
+      let over = log.offsetHeight - feed.clientHeight, count = 0;
+      while (over > 0 && count < log.children.length - 1) over -= log.children[count++].offsetHeight;
+      while (count-- > 0) {
+        const oldest = log.firstElementChild;
+        if (oldest.dismissMessage) oldest.dismissMessage();
+        else logDrop(oldest);
+      }
+    };
+    const resize = new ResizeObserver(fit), changes = new MutationObserver(fit);
+    resize.observe(feed);
+    changes.observe(log, { childList: true, subtree: true });
+    return () => { resize.disconnect(); changes.disconnect(); };
+  };
+  const logFade = (li) => {
+    window.clearTimeout(li.timer);
+    li.dataset.gone = "true";
+    li.gone = window.setTimeout(() => logDrop(li), MESSAGE_FADE_MS);
+  };
   const logLife = (li) => {
     window.clearTimeout(li.timer); window.clearTimeout(li.gone);
     li.removeAttribute("data-gone");
-    li.timer = window.setTimeout(() => { li.dataset.gone = "true"; li.gone = window.setTimeout(() => logDrop(li), MESSAGE_FADE_MS); }, LOG_LIFE_MS);
+    li.timer = window.setTimeout(() => logFade(li), LOG_LIFE_MS);
   };
   const logWrite = (li, name, text) => {
     li.children[0].textContent = name ? name + ": " : "";
@@ -110,12 +127,18 @@
     const label = String(text == null ? "" : text), last = logLive[logLive.length - 1];
     if (key) {
       const was = logLive.find((li) => li.key === key);
-      if (was) { was.text = label; was.count = 1; logWrite(was, name, label); logLife(was); return; }
-    } else if (last && !last.key && last.text === label && last.name === name) {
+      if (was) {
+        was.text = label; was.count = 1; logWrite(was, name, label);
+        if (was !== last) { logLive.splice(logLive.indexOf(was), 1); logLive.push(was); }
+        box.append(was);
+        logLife(was);
+        return;
+      }
+    } else if (last && last === box.children[box.children.length - 1] && !last.key && last.text === label && last.name === name) {
       last.count++; logWrite(last, name, label); logLife(last); return;
     }
     while (logLive.length >= LOG_MAX) logDrop(logLive[0]);
-    const li = logLine();
+    const li = logFree.pop() || makeLine("message-line");
     li.key = key || ""; li.text = label; li.name = name; li.count = 1;
     li.style.color = color;
     logWrite(li, name, label);
@@ -124,6 +147,11 @@
     logLife(li);
   };
   const toast = (text, key) => logPush("", text, key);
+  const clearToast = (key, fade = false) => {
+    const li = logLive.find((line) => line.key === key);
+    if (!li) return;
+    if (fade) logFade(li); else logDrop(li);
+  };
   const toastShown = (key, text) => logLive.some((li) => li.key === key && li.text === text && !li.dataset.gone);
   /** A Commons line in the list too, its speaker's name before it, in `color` (another player's own, chat.js). */
   const chatLine = (name, text, color) => { logPush(String(name || ""), text, "", color || ""); const li = logLive[logLive.length - 1]; if (li) li.chat = true; };
@@ -455,7 +483,7 @@
     el.weapon.hidden = true;
     el.magazine.hidden = true;
     el.jetpack.hidden = true;
-    const listeners = [];
+    const listeners = [watchMessages()];
     const on = (target, type, fn, opts) => {
       target.addEventListener(type, fn, typeof opts === "boolean" ? { capture: opts, signal } : { ...opts, signal });
       listeners.push(() => target.removeEventListener(type, fn, opts));
@@ -486,7 +514,7 @@
           top: (r.top - stage.top) / stage.k, bottom: (r.bottom - stage.top) / stage.k, width: r.width / stage.k };
       };
       // The new layout (game-menu.js): the rail at the top right, and at the top left the equipment row (beside the rail
-      // when it fits, else under it) with the place's own strip after it or under it; the messages stand under them all.
+      // when it fits, else under it) with the place's own strip after it or under it.
       const fitNext = () => {
         // Read before any write below: the stage's width does not move with the banner, and reading it after them forced a
         // second layout.
@@ -2311,28 +2339,32 @@
       return tooltip;
     };
     const tooltip = createTooltip(el.tooltip, el.tooltipText, el.tooltipHealth, el.tooltipHealthFill);
+    // A hint follows the scene's current action. Return the one hint node to its home when hidden so the
+    // next visit can still find it and the log contains only live messages.
+    const hintLine = makeLine("message-hint");
+    const removeHint = () => {
+      window.clearTimeout(hintTimer);
+      window.clearTimeout(hintHideTimer);
+      el.hint.classList.remove("show");
+      el.hint.hidden = true;
+      if (hintLine.parentNode) { el.messageStack.append(el.hint); hintLine.remove(); }
+    };
+    hintLine.dismissMessage = removeHint;
+    const hideHint = () => {
+      window.clearTimeout(hintTimer);
+      window.clearTimeout(hintHideTimer);
+      el.hint.classList.remove("show");
+      hintHideTimer = window.setTimeout(removeHint, MESSAGE_FADE_MS);
+    };
     const hint = (text, ms = 4200) => {
       window.clearTimeout(hintTimer);
       window.clearTimeout(hintHideTimer);
       el.hint.textContent = BL.controls.words(text);
       el.hint.hidden = false;
-      el.messageStack.append(el.hint);
+      hintLine.children[1].append(el.hint);
+      $("message-log").append(hintLine);
       el.hint.classList.add("show");
-      hintTimer = window.setTimeout(() => {
-        el.hint.classList.remove("show");
-        hintHideTimer = window.setTimeout(() => {
-          if (!el.hint.classList.contains("show")) el.hint.hidden = true;
-        }, MESSAGE_FADE_MS);
-      }, ms);
-    };
-    // Takes the hint down now: a scene whose state moved on (a race starting) does not leave garage advice up.
-    const hideHint = () => {
-      window.clearTimeout(hintTimer);
-      window.clearTimeout(hintHideTimer);
-      el.hint.classList.remove("show");
-      hintHideTimer = window.setTimeout(() => {
-        if (!el.hint.classList.contains("show")) el.hint.hidden = true;
-      }, MESSAGE_FADE_MS);
+      hintTimer = window.setTimeout(hideHint, ms);
     };
     const selectTab = (name) => sheet.selectTab(name);
     const foldPanels = () => sheet.fold();
@@ -2373,8 +2405,7 @@
       finishPrimary(true);
       finishWeapon(true);
       finishAttack(true);
-      window.clearTimeout(hintTimer);
-      window.clearTimeout(hintHideTimer);
+      removeHint();
       window.clearTimeout(copyTimer);
       for (const off of listeners) off();
       listeners.length = 0;
@@ -2382,8 +2413,6 @@
       if (liveRows === rosterRows) liveRows = liveOnline = null;
       if (liveDonors === bananas.refresh) liveDonors = null;
       // Page-owned roster and donation rows remain attached; the next visit reconciles their contents.
-      el.hint.classList.remove("show");
-      el.hint.hidden = true;
       tooltip.hide();
       modePointer = -1;
       setGorilla(null);
@@ -2822,5 +2851,5 @@
     const clear = () => { for (const r of pool) r.li.remove(); pool.length = 0; };
     return { set, clear };
   };
-  BL.hud = { REFUSALS, tooltipFloor: 0, toastShown, chat: chatLine, clearChat, create, renderIcon, renderFaceIcon, renderBodyIcon, faceScores, signLettering, showAccount, openRecipe: showRecipe, showMic, showMicButton, placeMic, showVoices, showLevels, setDonationStats, donationValueText, toast, offerReload, offerUpdate, holdRow, leaveTo, STATE_LABELS, statusFor, voiceWords };
+  BL.hud = { REFUSALS, tooltipFloor: 0, toastShown, clearToast, chat: chatLine, clearChat, create, renderIcon, renderFaceIcon, renderBodyIcon, faceScores, signLettering, showAccount, openRecipe: showRecipe, showMic, showMicButton, placeMic, showVoices, showLevels, setDonationStats, donationValueText, toast, offerReload, offerUpdate, holdRow, leaveTo, STATE_LABELS, statusFor, voiceWords };
 })();
