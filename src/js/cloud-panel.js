@@ -88,6 +88,8 @@
     const handle = BL.audienceTiles.applePortrait(row) ? "w-s-bitcoin" : row.character;
     t.face = handle && BL.characters.get(handle) ? faceUrl(handle) : key ? `/api/avatar/${key}` : "";
     t.look = look; t.hand = row.hand; t.micPressed = blocked;
+    // A hand raised from this page: one raised in Ooga Chat's app is that page's to lower.
+    t.lower = row.self && row.source === "world" && net.state.hand;
     // The visitor's own button works their microphone, so only while they are in voice.
     t.micDisabled = row.self && !voice.stats.enabled && !voice.stats.returning;
     t.micWords = speaker ? `${row.display}: ${BL.hud.voiceWords(look, row.self, blocked, row.login)}` : "";
@@ -105,12 +107,13 @@
     const blocked = speaker && !self && calls.media.mutedLocally(p.id);
     t.id = p.id; t.display = p.display; t.role = p.role; t.source = speaker ? "chat" : ""; t.self = self;
     t.face = chatFace(p);
-    t.look = look; t.hand = p.hand || ""; t.micPressed = blocked; t.micDisabled = self && !own;
+    t.look = look; t.hand = p.hand || ""; t.lower = own; t.micPressed = blocked; t.micDisabled = self && !own;
     t.micWords = speaker ? `${p.display}: ${BL.hud.voiceWords(look, self, blocked, p.login)}` : "";
     t.rank = p.rank || ""; t.request = p.request || ""; t.chat = true; t.walking = speaker && !!p.walking; t.reconnecting = !!p.reconnecting;
   };
   let menu = null;
-  const tiles = BL.audienceTiles.create(list, { menu: (...a) => menu?.(...a), mic(id) {
+  const lower = () => { const link = inChat() ? chatLink : net; return link.setHand(false, link.state.handTone); };
+  const tiles = BL.audienceTiles.create(list, { menu: (...a) => menu?.(...a), lower, mic(id) {
     if (inChat()) {
       const m = calls.media;
       if (id === myId()) m.mute(); else m.muteLocal(id, !m.mutedLocally(id));
