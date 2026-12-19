@@ -1458,12 +1458,19 @@
     RENDER_OPTS.lightCount = lampLights;
     if (pickupReserved) RENDER_OPTS.lightCount += cloudHopper.pickupLights(lights, RENDER_OPTS.lightCount, pickupReserved);
   };
+  // Both meadow pits and the HQ basin share one flame, smoke and contact profile.
+  const lightPit = (pit, scale) => {
+    const rig = BL.blaze.createVoxelRig({ scale, sightHidden: true, smoke: true });
+    addChild(pit, rig.root);
+    fireRigs.push(rig);
+    const { x, y, z } = pit.position, boxes = scale === 1 ? rig.boxes : rig.boxes.map(n => n * scale);
+    fireHazards.push({ node: rig.root, boxes, pit, x, y, z, scale, avoidRadius: FIRE_AVOID_RADIUS * scale });
+    return rig;
+  };
   const buildFire = (camp, index) => {
     const p = polar(camp.bearing, camp.radius);
     const pit = place(hubModels.firepit(), p.x, p.z, 0, 0, "firepit", 1.2);
-    // Each fire gets its own flicker and contact boxes. The original camp also owns the meadow ember batch.
-    const rig = BL.blaze.createVoxelRig({ scale: 1, sightHidden: true });
-    addChild(pit, rig.root);
+    const rig = lightPit(pit, 1);
     rig.lamp = addLamp(rig.root, LAMP.fire, p.x, 0.6, p.z, true, 3, index ? "firepit:" + index : "firepit");
     rig.lamp.camp = true;
     pit.campLamp = rig.lamp;
@@ -1471,9 +1478,7 @@
     rig.lamp.always = true;
     // The lamp's glow and flare land on this geometry-less root; the rig reads them for its blocks.
     rig.root.lampRig = rig;
-    fireRigs.push(rig);
     if (!index) firePitRig = rig;
-    fireHazards.push({ node: rig.root, boxes: rig.boxes, pit, x: p.x, y: pit.position.y, z: p.z, scale: 1, avoidRadius: FIRE_AVOID_RADIUS });
     claim(p.x, p.z, 1.4);
     return p;
   };
@@ -1488,7 +1493,7 @@
         fireSeats.push({ x, z, ry: Math.atan2(p.x - x, p.z - z), sit: true });
       }
     }
-    return fires[0];
+    return fires;
   };
   // Mouth local frame: +z leads out of the cave.
   const sealedCaveVariant = (id) => id === "c3" ? 1 : id === "c10" ? 2 : 0;
@@ -2920,18 +2925,7 @@
     for (const side of [-1, 1]) torchAt(side * 4.85, basement.floor, 0, true);
     const firepit = createNode({ position: { x: 0, y: floor, z: 0 }, geometry: headquartersModels.hearth() });
     solids.add(firepit);
-    // Smooth tongues share one mesh and sway with the shader. The live rig supplies sparks, flicker and ignition.
-    const rand = BL.math.mulberry32(1541);
-    for (let j = 0; j < 7; j++) {
-      const a = j * Math.PI / 3, r = j === 6 ? 0 : 0.685, size = j === 6 ? 5.65 : 1.85 + rand() * 1.8;
-      addChild(firepit, createNode({ geometry: BL.blaze.smooth(), sightHidden: true, position: { x: r * Math.sin(a), y: 0.52, z: -r * Math.cos(a) },
-        rotation: { x: 0, y: a, z: 0 }, scale: { x: size, y: size, z: size } }));
-    }
-    const scale = 2, rig = BL.blaze.createVoxelRig({ scale, sightHidden: true });
-    addChild(firepit, rig.root);
-    fireRigs.push(rig);
-    // The shared rig stores its ignition boxes in unscaled local coordinates.
-    fireHazards.push({ node: rig.root, boxes: rig.boxes.map(n => n * scale), pit: firepit, x: 0, y: floor, z: 0, scale, avoidRadius: FIRE_AVOID_RADIUS * scale });
+    const rig = lightPit(firepit, 2.5);
     addChild(root, firepit);
     placed.push(firepit);
     const hearth = { id: "headquarters:hearth", node: rig.root, rig, x: 0, y: floor + 2, z: 0, lower: false, radius: 13, phase: 23 };
@@ -12617,7 +12611,7 @@
     // A chat's copy keeps the main island alone: these islands and their bridges go, with their lamps and ₿IFRÖST's arch's.
     for (let i = cloudNodeStart; i < root.children.length; i++) copyOffMap.push(root.children[i]);
     for (let i = islandLamps; i < lamps.length; i++) lamps[i].copyOff = true;
-    const firePos = buildCamps();
+    const firePositions = buildCamps();
     yield* pause(slice);
     fire = campFires[0];
     fire.centerLight = true;
@@ -12644,7 +12638,7 @@
     timechainIsland.claimGround();
     if (bifrostIsle) bifrostIsle.claimGround();
     for (const [x, z, r] of repoIsland.claims) claim(x, z, r);
-    clearFireBush(firePos);
+    clearFireBush(firePositions[0]);
     buildLawn();
     reflowScenery();
     buildSpots();
@@ -12694,7 +12688,7 @@
       ringLanterns.push(node);
     }
     cloudNodeStart = root.children.length;
-    critters = crittersMod.create({ root, renderer, flowers: scenery.filter((o) => o.prop === "flower" && o.active), fire: firePos, secondaryFire: { x: 0, y: island.headquarters.floor, z: 0 }, meadowRadius: MEADOW, heightAt: island.surfaceAt, activeAt: effectsActiveAt });
+    critters = crittersMod.create({ root, renderer, flowers: scenery.filter((o) => o.prop === "flower" && o.active), fires: firePositions, secondaryFire: { x: 0, y: island.headquarters.floor, z: 0, scale: headquarters.hearth.node.scale.x }, meadowRadius: MEADOW, heightAt: island.surfaceAt, activeAt: effectsActiveAt });
     cloudRememberNodes(cloudNodeStart);
     mark("props");
     const shared = { root, input, hooks, hud, game, world, renderer, camera, overlay: ctx.overlay, overlayVisible: matrixOverlayVisible, zzzVisible: sleepMarksVisible, tickerAt: TICKER_AT, buildSpots: buildSpotsList, walkIn: WALK_IN, clampDrag, viewYaw: PILE_VIEW.yaw, bedrolls, pileScale: PILE_SCALE, pileY: ALTAR_HEIGHT + 0.02, matrixLivingPile: true, onLayout: layoutPile, crateRadius: () => Math.max(4.4, altar.platformRadius + 0.8), groundAt: playerSupportAt, petLanding, ceilingAt, wanderSpot, walkable, flyable, glideJetCeiling, useNear, abyssAt, abyssRespawnY: ABYSS_RESPAWN_Y, seaY: SEA_Y, jetpackAllowed, reticleTarget, phase: () => phase };
