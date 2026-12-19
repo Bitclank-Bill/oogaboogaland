@@ -18806,6 +18806,197 @@ body[data-ui="next"] .minimap-card .actions button:enabled:hover { border-color:
    tokens (native.css, shared with Ooga Chat), so every panel follows without a rule of its own; the rules below only take off what glass has no use for
    (carved lettering, nail heads, drop shadows) and place the rail, the menu, the drawer and the equipment row. */
 
+/* Mainland windows and prompts share the rail's glass. The floating boards and sheets own their resize edges. */
+body[data-ui="next"][data-active-scene="hub"] :is(
+  .controls-help, .pad-settings, .chalk-modal, #recipe, #donation-popup, .microphone-dialog,
+  .board-modal:not(.board-floating), #arrival-route, #block-occasion:not([data-tier="3"]),
+  .equipment-update, .greeter-menu, .duel-target, .duel-invite, .duel-hud, .destination-map-receipt, #destination-return
+) {
+  background: var(--ui-glass); border: 1px solid var(--ui-edge); border-radius: var(--ui-r);
+  box-shadow: 0 6px 18px #0006; color: var(--ui-text); font-family: var(--ui-font);
+}
+body[data-ui="next"][data-active-scene="hub"] :is(#recipe, #donation-popup) .help {
+  padding: 0; border: 0; background: none; text-shadow: none; font: 500 13px/1.45 var(--ui-font);
+}
+body[data-ui="next"][data-active-scene="hub"] #recipe-text {
+  background: var(--ui-face); border: 1px solid var(--ui-edge); border-radius: var(--ui-r-in);
+  color: var(--ui-text); font: 400 14px/1.5 var(--ui-font);
+}
+body[data-ui="next"][data-active-scene="hub"] .microphone-dialog :is(label, [role="status"]) { font-size: 13px; }
+body[data-ui="next"][data-active-scene="hub"] .microphone-dialog select {
+  border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-in); min-height: 44px;
+}
+body[data-ui="next"][data-active-scene="hub"] #recipe a { color: var(--ui-on-text); }
+body[data-ui="next"][data-active-scene="hub"] #arrival-route p { font: 650 18px/1.3 var(--ui-font); }
+body[data-ui="next"][data-active-scene="hub"] :is(.equipment-update, .greeter-menu, .duel-invite) {
+  padding: 12px; gap: 8px; font-size: 13px; line-height: 1.4; text-shadow: none;
+}
+body[data-ui="next"][data-active-scene="hub"] :is(.greeter-menu-title, .greeter-menu-help) {
+  text-transform: none; letter-spacing: normal; font-size: 13px;
+}
+body[data-ui="next"][data-active-scene="hub"] .greeter-menu-title { font-weight: 650; }
+body[data-ui="next"][data-active-scene="hub"] .greeter-ask input {
+  background: var(--ui-face); border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-in);
+  font-family: var(--ui-font); color: var(--ui-text);
+}
+
+/* One primary action per prompt. Selected tabs and tools keep the same green as an enabled menu setting. */
+body[data-ui="next"][data-active-scene="hub"] :is(
+  .greeter-choice, .greeter-stop, .greeter-chip, .equipment-update button, .duel-button, .recipe-actions button,
+  .microphone-dialog .foot-button, .chalk-tool, .chalk-actions button, .controls-modes button,
+  .pad-settings button:not(.modal-close), .pad-prompt button
+) {
+  border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-btn); background: var(--ui-face);
+  color: var(--ui-text); font: 600 13px/1.2 var(--ui-font); text-transform: none; letter-spacing: normal;
+  box-shadow: none; text-shadow: none; cursor: pointer;
+}
+body[data-ui="next"][data-active-scene="hub"] :is(#arrival-route button, #stage #arrival-skip) {
+  color: var(--ui-text); background: var(--ui-face); border-color: var(--ui-face-edge); border-radius: var(--ui-r-btn);
+}
+body[data-ui="next"][data-active-scene="hub"] .greeter-chip { border-radius: var(--ui-r-pill); font-size: 12px; }
+body[data-ui="next"][data-active-scene="hub"] :is(.greeter-menu, .equipment-update, .duel-invite, #arrival-route,
+  .chalk-modal, #recipe, .controls-help, .pad-settings) button:enabled:not(.modal-close, .chalk-close):hover {
+  border-color: var(--ui-gold-bright);
+}
+body[data-ui="next"][data-active-scene="hub"] :is(.greeter-menu, .equipment-update, .duel-stack, #arrival-route,
+  .chalk-modal, #recipe, .controls-help, .pad-settings) :focus-visible {
+  outline: 2px solid var(--ui-gold-bright); outline-offset: 1px;
+}
+body[data-ui="next"][data-active-scene="hub"] :is(.controls-help, .pad-settings, .chalk-modal, .minimap-layers)
+  button:is([aria-pressed="true"], [aria-selected="true"]),
+body[data-ui="next"][data-active-scene="hub"] .controls-keys kbd[data-pressed="true"] {
+  color: var(--ui-on-text); background: var(--ui-on-face); border-color: var(--ui-on); box-shadow: var(--ui-on-ring);
+}
+body[data-ui="next"][data-active-scene="hub"] .controls-keys kbd:not([data-pressed="true"]) {
+  border-color: var(--ui-face-edge); border-bottom-width: 2px; background: var(--ui-face); color: var(--ui-text);
+}
+body[data-ui="next"][data-active-scene="hub"] :is(
+  #equipment-accept, .microphone-dialog .foot-primary, #arrival-route #arrival-guide, .greeter-row .greeter-choice:first-child,
+  [data-duel="accept"], [data-action="recipe-copy"], #pad-done, .pad-prompt button:not(.plain)
+) {
+  background: linear-gradient(120deg, var(--ui-gold-bright), var(--ui-gold)); color: var(--ui-gold-ink);
+  border-color: transparent;
+}
+
+/* Keep each line inside the existing ten-row / half-screen message budget. */
+body[data-ui="next"][data-active-scene="hub"] :is(.message-line, .message-hint .hint) {
+  box-sizing: border-box; padding-inline: 8px; border-radius: var(--ui-r-in); background: var(--ui-glass);
+  color: var(--ui-text); font-family: var(--ui-font); text-shadow: none;
+}
+body[data-ui="next"][data-active-scene="hub"] :is(.tooltip:not(.tooltip--name), .mic-note, .toast[data-reload]) {
+  background: var(--ui-glass); border: 1px solid var(--ui-edge); border-radius: var(--ui-r-in);
+  font: 500 13px/1.35 var(--ui-font); letter-spacing: normal; box-shadow: none;
+}
+body[data-ui="next"][data-active-scene="hub"] .mic-note[data-muted="true"] { border-color: var(--danger); }
+body[data-ui="next"][data-active-scene="hub"] .bottom-hud > .act {
+  font-family: var(--ui-font); border-width: 1px; border-radius: var(--ui-r-btn); letter-spacing: normal;
+}
+
+/* Reserve room for the heading and tools before sizing the 8:5 drawing surface. */
+body[data-ui="next"][data-active-scene="hub"] .chalk-modal {
+  width: min(1040px, 100vw - 24px, max(300px, (100dvh - var(--chalk-tools, 190px)) * 1.6));
+  max-height: calc(100dvh - 24px); padding: 12px; overscroll-behavior: contain;
+}
+body[data-ui="next"][data-active-scene="hub"] .chalk-frame {
+  border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-in); box-shadow: none;
+}
+body[data-ui="next"][data-active-scene="hub"] .chalk-ledge {
+  min-height: 0; margin-top: 10px; padding: 0; border: 0; background: none; box-shadow: none;
+}
+body[data-ui="next"][data-active-scene="hub"] .chalk-hint { color: var(--ui-text); line-height: 1.35; }
+body[data-ui="next"][data-active-scene="hub"] .chalk-modal button:not(.chalk-close) { min-height: var(--chalk-target, 36px); }
+body[data-ui="next"][data-active-scene="hub"] .minimap-full-scale { white-space: nowrap; }
+body[data-ui="next"][data-active-scene="hub"] .minimap-panel {
+  background: var(--ui-glass); border-color: var(--ui-edge); overscroll-behavior: contain;
+}
+@media (max-width: 800px) {
+  /* The map canvas uses this same inset. A selected card needs room above the list and the two settings rows. */
+  body[data-ui="next"][data-active-scene="hub"] .minimap-full:has(.minimap-card:not([hidden])) {
+    --panel-h: min(540px, max(48dvh, 100dvh - 168px));
+  }
+  body[data-ui="next"][data-active-scene="hub"] #minimap-switch::before { content: ""; position: absolute; inset: -8px 0; }
+}
+@media (pointer: coarse) {
+  body[data-ui="next"][data-active-scene="hub"] .chalk-modal { --chalk-target: 44px; --chalk-tools: 220px; }
+  body[data-ui="next"][data-active-scene="hub"] :is(.pad-settings, .greeter-menu, .duel-invite) button {
+    min-height: 44px;
+  }
+  body[data-ui="next"][data-active-scene="hub"] .greeter-menu {
+    width: min(320px, 100vw - 32px); max-width: none; max-height: calc(100dvh - 140px - var(--safe-bottom)); overflow-y: auto;
+  }
+}
+@media (max-width: 480px) {
+  body[data-ui="next"][data-active-scene="hub"] :is(.controls-help, .pad-settings, .chalk-actions) button:not(.modal-close) {
+    font-size: 12px; padding-inline: 5px;
+  }
+  body[data-ui="next"][data-active-scene="hub"] .chalk-ledge { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  body[data-ui="next"][data-active-scene="hub"] .chalk-hint { grid-area: 1 / 1 / 2 / 3; font-size: 13px; }
+  body[data-ui="next"][data-active-scene="hub"] .chalk-tool { justify-content: center; }
+}
+
+@media (max-width: 560px) and (max-height: 730px) {
+  body[data-ui="next"][data-active-scene="hub"] .minimap-full-bar { grid-template-columns: minmax(0, 1fr) auto; }
+  body[data-ui="next"][data-active-scene="hub"] .minimap-full-tools { grid-row: 1; grid-column: 1; }
+  body[data-ui="next"][data-active-scene="hub"] .minimap-full-bar h2 { display: none; }
+  body[data-ui="next"][data-active-scene="hub"] .greeter-menu:not(.greeter-tour) {
+    max-height: max(150px, 60dvh - var(--stick-size, 0px) - 100px); overflow-y: auto;
+  }
+}
+
+/* On short phones only the controller diagram and editor scroll. The close and Done buttons stay put. */
+@media (max-height: 560px), (max-width: 760px) {
+  body[data-ui="next"][data-active-scene="hub"] .pad-main {
+    min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  }
+}
+@media (max-width: 760px) {
+  body[data-ui="next"][data-active-scene="hub"] .pad-main { grid-template-rows: max-content minmax(280px, 1fr); }
+}
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 600px) {
+  body[data-ui="next"][data-active-scene="hub"] .pad-main {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); grid-template-rows: minmax(290px, 1fr);
+  }
+  body[data-ui="next"][data-active-scene="hub"] .pad-picture svg { flex: 1; min-height: 0; }
+  body[data-ui="next"][data-active-scene="hub"] .greeter-menu:not(.greeter-tour) {
+    left: calc(12px + var(--safe-left)); transform: none; bottom: calc(12px + var(--safe-bottom));
+    width: min(320px, 44vw); max-height: calc(100dvh - 84px); overflow-y: auto;
+  }
+  body[data-ui="next"][data-active-scene="hub"] .chalk-modal[open] {
+    display: grid; grid-template-columns: minmax(0, 1fr) 170px; gap: 8px 12px;
+    width: min(100vw - 24px, (100dvh - 110px) * 1.6 + 210px);
+  }
+  body[data-ui="next"][data-active-scene="hub"] .chalk-head { grid-column: 1 / -1; margin: 0; }
+  body[data-ui="next"][data-active-scene="hub"] .chalk-frame { grid-row: 2 / 4; align-self: center; }
+  body[data-ui="next"][data-active-scene="hub"] .chalk-ledge {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 0;
+  }
+  body[data-ui="next"][data-active-scene="hub"] .chalk-tool { min-width: 0; padding: 2px; gap: 4px; font-size: 12px; }
+  body[data-ui="next"][data-active-scene="hub"] .chalk-hint { grid-area: 1 / 1 / 2 / 3; font-size: 12px; }
+  body[data-ui="next"][data-active-scene="hub"] .chalk-actions {
+    display: grid; grid-template-columns: auto 1fr; margin: 0; gap: 4px;
+  }
+  body[data-ui="next"][data-active-scene="hub"] #chalk-reset { grid-column: 1 / -1; }
+}
+
+/* In landscape the switches go below the map, leaving the list and its selection the full height on the right. */
+@media (min-width: 640px) and (max-width: 1024px) and (max-height: 500px) {
+  body[data-ui="next"][data-active-scene="hub"] #minimap-full {
+    --panel-w: min(50vw, 400px); --panel-h: calc(108px + var(--safe-bottom));
+  }
+  body[data-ui="next"][data-active-scene="hub"] .minimap-panel {
+    inset: 0 0 0 auto; height: auto; width: var(--panel-w); border-radius: 0;
+    padding: 6px calc(10px + var(--safe-right)) 8px 10px;
+  }
+  body[data-ui="next"][data-active-scene="hub"] .minimap-full-bar { right: var(--panel-w); grid-template-columns: 1fr auto; }
+  body[data-ui="next"][data-active-scene="hub"] .minimap-full-bar h2 { display: none; }
+  body[data-ui="next"][data-active-scene="hub"] .minimap-full-tools { flex-wrap: nowrap; }
+  body[data-ui="next"][data-active-scene="hub"] .minimap-settings {
+    position: fixed; inset: auto var(--panel-w) 0 0; margin: 0; height: var(--panel-h);
+    padding: 6px 10px 0 calc(10px + var(--safe-left)); background: var(--ui-glass);
+  }
+  body[data-ui="next"][data-active-scene="hub"] .minimap-switch-row small { display: none; }
+}
+
 /* The banner: no title, zone line, clock or block height, and no shade behind its buttons; the controls and sound
    buttons live in the menu. */
 body[data-ui="next"] .topbar { background: none; }

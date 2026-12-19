@@ -100,6 +100,16 @@ The panels keep the classic look's own type: their carved titles, the classic fo
 Feed the Oogas as the classic amber button in carved lettering (`.feed-open` and `.panel-primary` keep the classic
 `--ink`, `--wood-edge` and `--nail`, and their carved signs).
 
+On the mainland, the controls and controller guides, chalkboard, Tess's choices, map, donation and setup dialogs,
+voice picker and interaction prompts use the same glass, text and button states as the rail. Green identifies a
+selected tool or setting. Gold marks the primary action and outlines keyboard focus. The donation screen, board
+art and character portraits keep their own artwork.
+
+On small screens the chalkboard reserves room for tools before fitting its 8 by 5 canvas. In phone landscape
+the tools sit beside it. The controller editor scrolls between its header and footer. Selecting a map destination
+expands the phone sheet to leave room for its settings. In short landscape windows the list sits beside the map
+with the switches below the map.
+
 Someone else's Ooga or gorilla, tapped, simply stays put: the refusal that it is not the visitor's own goes unsaid
 (`net.unsaid`, checked where `pilot.js`, `clanker-play.js` and the hub would toast it). Every other refusal is still said.
 
