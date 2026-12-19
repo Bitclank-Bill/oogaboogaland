@@ -20620,19 +20620,20 @@ const highscoreClientChecks = async () => {
 };
 // A page that has heard no donation yet still names where to resume from: a tip paid while its socket is down is replayed.
 const donationResumeCheck = async () => {
-  const sockets = [], timers = new Set(), played = [], document = new EventTarget();
+  const sockets = [], timers = new Set(), played = [], seen = [], document = new EventTarget();
   const window = Object.assign(new EventTarget(), {
     setTimeout(fn, ms) { const t = { fn, ms }; timers.add(t); return t; },
     clearTimeout(t) { timers.delete(t); }
   });
   const fire = () => { const [t] = timers; timers.delete(t); t.fn(); };
   const context = { window, document, location: { protocol: "https:", origin: "https://site.test" },
-    fetch: async () => ({ ok: true, json: async () => ({ request: "request", invoice: { id: "tip", expires: Date.now() / 1000 + 600, bolt11: "lnbc-test" } }) }),
+    fetch: async path => ({ ok: true, json: async () => path === "/donations/onchain" ? { address: "syntheticAddress", sats: 1000 }
+      : { request: "request", invoice: { id: "tip", expires: Date.now() / 1000 + 600, bolt11: "lnbc-test" } } }),
     WebSocket: class { constructor(url) { this.url = url; sockets.push(this); } close() { this.closed = true; } } };
   runInNewContext(await readFile(new URL("../src/js/donations.js", import.meta.url), "utf8"), context);
   const D = context.window.BL.donations;
   D.useOrigin();
-  const stop = D.subscribe(d => { played.push(d.id); D.receivedOwnInvoice(d.id); });
+  const stop = D.subscribe(d => { played.push(d.id); D.receivedOwnInvoice(d.id); }, { onSeen: (id, sats, due, left) => seen.push([id, sats, due, left]) });
   const first = sockets.at(-1), row = (id, seq) => ({ id, sats: 1000, handle: "a", message: "", at: Date.now(), bananas: 0.25, seq });
   first.onmessage({ data: JSON.stringify({ type: "recent", entries: [row("older", 8), row("newest", 9)] }) });
   first.onclose();
@@ -20648,15 +20649,27 @@ const donationResumeCheck = async () => {
   const paying = timers.size === 1 && [...timers][0].ms < quiet;
   fire();
   const third = sockets.at(-1);
-  const recovered = second.closed && !second.onmessage && third !== second && third.url.endsWith("?after=newest")
+  const recovering = !second.closed && third !== second && third.url.endsWith("?after=newest")
     && !D.state.synced && D.state.tally.count === 9;
   third.onopen(); tally(9);
+  const recovered = recovering && second.closed && !second.onmessage && [...timers][0].ms < quiet;
+  await D.onchain("request");
+  const switched = timers.size === 1 && [...timers][0].ms === quiet;
   document.hidden = true; document.dispatchEvent(new Event("visibilitychange"));
   const listening = !third.closed;
   document.hidden = false; document.dispatchEvent(new Event("visibilitychange"));
+  // A failed replacement must leave the original listener in place. A partial payment seen
+  // before the next tally isn't replayed, and the previous socket's tally can't finish the switch.
+  const failed = sockets.at(-1);
+  failed.onclose();
+  fire();
   const fourth = sockets.at(-1);
-  const returned = third.closed && fourth !== third && fourth.url.endsWith("?after=newest");
-  fourth.onopen(); tally(10);
+  fourth.onopen();
+  third.onmessage({ data: JSON.stringify({ type: "tally", count: 9, sats: 9000, bananas: 2.25, last: 1000, hours: [] }) });
+  third.onmessage({ data: JSON.stringify({ type: "seen", id: "tip", sats: 400, due: 1000, left: 600 }) });
+  const during = failed !== third && !third.closed && !D.state.synced && seen.length === 1 && seen[0].join() === "tip,400,1000,600";
+  tally(10);
+  const returned = during && third.closed && !third.onmessage && fourth.url.endsWith("?after=newest");
   const tip = row("tip", 10);
   message({ type: "recent", entries: [tip, row("newest", 9)] });
   const replay = { type: "donation", donation: tip, bananas: { exact: 0.25, rounded: 0 }, seq: 10 };
@@ -20664,13 +20677,13 @@ const donationResumeCheck = async () => {
   const caughtUp = D.state.synced && D.state.tally.count === 10 && D.state.recent.map(r => r.id).join() === "tip,newest"
     && played.join() === "tip" && timers.size === 1 && [...timers][0].ms === quiet;
   window.dispatchEvent(new Event("online"));
-  const online = fourth.closed && sockets.at(-1).url.endsWith("?after=tip") && !D.state.synced;
+  const online = !fourth.closed && sockets.at(-1).url.endsWith("?after=tip") && !D.state.synced;
   stop();
   const count = sockets.length;
   window.dispatchEvent(new Event("online")); document.dispatchEvent(new Event("visibilitychange"));
-  record("donation socket: a silent Lightning wait, returning from a wallet and coming online catch up once and release the feed on stop",
-    paying && recovered && listening && returned && caughtUp && online && sockets.length === count && sockets.at(-1).closed && !timers.size,
-    JSON.stringify({ paying, recovered, listening, returned, caughtUp, online, played, timers: timers.size }));
+  record("donation socket: a silent Lightning wait, wallet return and network recovery preserve on-chain notices, catch up once and release both sockets on stop",
+    paying && recovered && switched && listening && returned && caughtUp && online && sockets.length === count && fourth.closed && sockets.at(-1).closed && !timers.size,
+    JSON.stringify({ paying, recovered, switched, listening, returned, caughtUp, online, played, seen, timers: timers.size }));
 };
 const donationClientChecks = async () => {
   const sockets = [], timers = [], received = [], seen = [], requests = [];
