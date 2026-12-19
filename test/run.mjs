@@ -58406,6 +58406,25 @@ const integrationChecks = async BL => {
     BL.scene.addChild(gear,item);const gearBack=along(gearPoint)&&liveHit.node===item;
     BL.scene.removeChild(live.root,gear);const gearOff=!along(gearPoint)&&cleared()&&along(livePoint)&&liveHit.owner.cave===live;
     const lateGear=gearFound&&gearHidden&&gearCameraHidden&&gearBlocked&&gearReplaced&&gearMoved&&gearBack&&gearOff;
+    // Regression: a powered head took duel hits metres above the player. The same rays must still meet the
+    // ordinary head and its gear at the same distance, even during the shake, without disturbing the drawing.
+    gear.position.x=2/remoteHead.scale.x;BL.scene.addChild(remoteHead,gear);BL.scene.updateWorld(ghostRoot);
+    const itemPoint=()=>[item.world[12],item.world[13],item.world[14]],atRest=itemPoint(),traits=live.traits;
+    const headDistance=along(livePoint)&&liveHit.distance,gearDistance=along(atRest)&&liveHit.distance;
+    live.traits={...traits,power:20};
+    const samePick=(on,dt)=>{
+      BL.characterPower.update(live,on,dt);BL.scene.updateWorld(ghostRoot);
+      const drawn=itemPoint();
+      return along(livePoint)&&liveHit.distance===headDistance&&along(atRest)&&liveHit.node===item&&liveHit.distance===gearDistance
+        &&drawn.every((v,i)=>v===item.world[12+i]);
+    };
+    const large=samePick(true,0)&&remoteHead.scale.x>live.template.parts.head.scale.x&&!along(itemPoint())&&cleared();
+    const charging=samePick(false,.3),normal=samePick(false,3);
+    live.traits.power=.25;
+    const small=samePick(true,3)&&remoteHead.scale.x<live.template.parts.head.scale.x;
+    live.traits=traits;BL.characterPower.update(live,false,0);BL.scene.removeChild(remoteHead,gear);BL.scene.updateWorld(ghostRoot);
+    record("integration remotes: a powered head and its gear keep their ordinary contacts through growth, charge and shrink",
+      large&&charging&&normal&&small,JSON.stringify({large,charging,normal,small,headDistance,gearDistance}));
     // A body taken out of the scene keeps its visible, parentless meshes, which must not be found as the player.
     BL.scene.removeChild(ghostRoot,live.root);const detached=!along(livePoint)&&cleared();BL.scene.addChild(ghostRoot,live.root);
     ghostCrew.player={traits:{name:"w-s-bitcoin"}};ghostPool.update(.1);
