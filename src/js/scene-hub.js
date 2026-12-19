@@ -2986,7 +2986,8 @@
     // each opening. Face the arriving player, clear of the walking line.
     const board = (name, direction, x, y, z, yaw, size) => {
       const text = direction > 0 ? name + " ›" : "‹ " + name;
-      const node = createNode({ geometry: hubModels.caveSign(text, null, false, true), sightHidden: true,
+      // Fit the planks to the letters and caret without the cave-mouth minimum width.
+      const node = createNode({ geometry: hubModels.caveSign(text, null, false, true, 0, 0), sightHidden: true,
         position: { x, y: y + 2.05, z }, rotation: { x: 0, y: yaw, z: 0 }, scale: { x: size, y: size, z: size } });
       addChild(root, node);
       placed.push(node);

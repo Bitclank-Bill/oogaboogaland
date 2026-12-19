@@ -128,8 +128,8 @@
   // cached version leaves small gaps between square letter cells for close views. `lit` makes the name and the
   // badge glow outright, as the island's cave mouths hang them. The front face sits at SIGN_FRONT and nothing reaches behind
   // z = -0.07, so it hangs where the old board did.
-  const caveSign = (text = "EntropyLab", iconName = null, pixels = false, lit = false, endPad = 0) => {
-    const key = `${text}|${iconName || ""}|${pixels ? "pixels" : "solid"}${lit ? "|lit" : ""}${endPad ? `|pad:${endPad}` : ""}`;
+  const caveSign = (text = "EntropyLab", iconName = null, pixels = false, lit = false, endPad = 0, minWidth = CAVE_SIGN_WIDTH) => {
+    const key = `${text}|${iconName || ""}|${minWidth}|${pixels ? "pixels" : "solid"}${lit ? "|lit" : ""}${endPad ? `|pad:${endPad}` : ""}`;
     const hit = SIGN_CACHE.get(key);
     if (hit) return hit;
     let cells = -1;
@@ -141,7 +141,7 @@
     }
     const textW = cells * SIGN_CELL;
     const iconW = iconName ? BADGE_CELL * BADGE_CELLS : 0;
-    const width = Math.max(CAVE_SIGN_WIDTH, textW + SIGN_PAD + (iconName ? iconW + BADGE_GAP : 0)) + endPad * 2;
+    const width = Math.max(minWidth, textW + SIGN_PAD + (iconName ? iconW + BADGE_GAP : 0)) + endPad * 2;
     // The badge leads the name; the pair is centred together, so the name moves right by half the badge and its gap.
     const shift = iconName ? (iconW + BADGE_GAP) * 0.5 : 0;
     const half = CAVE_SIGN_HEIGHT * 0.5, plankH = (CAVE_SIGN_HEIGHT - 0.04) / 3, depth = 0.3, mid = SIGN_FRONT - depth / 2;
