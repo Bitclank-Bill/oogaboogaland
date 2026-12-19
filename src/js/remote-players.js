@@ -772,8 +772,11 @@
           const cave = entry.cave;
           BL.equipment?.applyRemote(cave, rec.id);
           if (BL.crew.stretches(cave)) {
-            BL.appleLegs.set(cave, !!(rec.signature & 1));
-            cave.parts.legR.seatHeight = rec.visualBody && rec.visual?.[22] ? rec.visual[22] * .015 : undefined;
+            const long = !!(rec.signature & 1);
+            if (!!cave.legForm !== long) BL.appleLegs.set(cave, long);
+            const v = rec.visual, gait = v && rec.visualBody ? v[17] : 0;
+            cave.parts.legR.seatHeight = long && (gait === 1002 || gait === 1003 || gait >= 1100 && gait <= 1199)
+              ? v[22] * .015 : undefined;
           }
         }
         // A copy this page drove when the body arrived (another tab's takeover) becomes its ghost once let go.

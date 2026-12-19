@@ -4205,11 +4205,15 @@
     const fitLegs = (cave, seat) => {
       const room = seat.sphereRoom, p = cave.root.position;
       const edge = seat.seatFront ?? (room === "conference" ? .41 : room === "lecture" ? .34
-        : room === "theater" ? .4 : seat.kind === "bench" ? .31 : 0);
+        : room === "theater" ? .4 : room === "temple" ? .335 : room === "genesis" ? .22
+        : room === "workout" && !seat.grip ? .21 : seat.kind === "bench" ? .31 : 0);
+      const top = seat.y + (seat.trimHeight || 0);
+      if (!cave.padLift && seat.trimHeight) p.y += seat.trimHeight;
       if (!edge) return;
       const sx = Math.sin(seat.ry), sz = Math.cos(seat.ry);
       const ahead = (p.x - seat.x) * sx + (p.z - seat.z) * sz;
-      const shift = BL.bodyFrameV2.seatForward(cave, edge, p.y - seat.y) - ahead;
+      const shift = BL.bodyFrameV2.seatForward(cave, edge, p.y - top) - ahead;
+      if (seat.forward !== undefined) seat.forward = Math.max(0, shift);
       if (shift > 0) { p.x += shift * sx; p.z += shift * sz; }
     };
     const clearSeat = cave => {
@@ -4219,6 +4223,7 @@
       if (seat.sitter === cave) seat.sitter = null;
       if (seat.poseLegs) seat.poseLegs(cave.parts, false);
       else if (cave.parts.shinR) poseSeatedLegs(cave.parts, "stand");
+      if (seat.forward !== undefined) seat.forward = 0;
       cave.parts.legR.seatHeight = undefined;
       cave.camp.seat = null;
       if (seat.lying && cave.humanControlled && longLegs && stretches(cave)) BL.appleLegs.set(cave, true);
@@ -5990,7 +5995,8 @@
         if (c.seat.poseLegs) c.seat.poseLegs(parts, true);
         else if (c.seat.ground) poseSeatedLegs(parts, "ground");
         else if (c.seat.kind === "bench" || c.seat.kind === "chair" || parts.shinR && !c.seat.lying) {
-          const low = c.seat.sphereRoom === "planetarium" && !cave.legForm || c.seat.y - c.seat.floor < cave.traits.height * (parts.shinR ? 0.23 : 0.3);
+          const low = parts.shinR && c.seat.sphereRoom === "planetarium" && !cave.legForm ||
+            !cave.padLift && c.seat.y - (c.seat.footFloor ?? c.seat.floor) < cave.traits.height * (parts.shinR ? 0.23 : 0.3);
           poseSeatedLegs(parts, low ? "ground" : "seated");
         } else parts.legR.rotation.x = parts.legL.rotation.x = -Math.PI / 2;
         parts.armR.rotation.x = parts.armL.rotation.x = parts.shinR && !c.seat.lying ? BL.bodyFrameV2.restArm : -0.75;

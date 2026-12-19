@@ -629,7 +629,7 @@
     const r = parts.legR, l = parts.legL;
     const height = r.seatHeight ?? .55;
     if (r.long) {
-      BL.appleLegs.seat(parts, pose === "seated" && height > .8);
+      BL.appleLegs.seat(parts, pose === "seated" && height >= .81);
       // Open the knees either side of the view when sitting around the fire.
       r.rotation.y = pose === "ground" ? -.62 : 0;
       l.rotation.y = -r.rotation.y;

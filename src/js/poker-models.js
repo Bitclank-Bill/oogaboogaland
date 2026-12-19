@@ -1485,7 +1485,10 @@
   };
   const sitPose = (cave, lounge = false) => {
     const p = cave.parts;
-    if (cave.legForm && !cave.camp?.seat) p.legR.seatHeight = lounge ? SEAT_TOP + .08 * cave.traits.height : tableSitY(cave);
+    if (cave.legForm && !cave.camp?.seat) {
+      if (!lounge) p.legR.seatHeight = tableSitY(cave);
+      else p.legR.seatHeight ??= SEAT_TOP + .08 * cave.traits.height;
+    }
     spectatorLegs(p, true);
     const angle = lounge && p.shinR ? BL.bodyFrameV2.restArm : SIT_ARMS;
     if (p.armL) p.armL.rotation.x = angle; if (p.armR) p.armR.rotation.x = angle;
