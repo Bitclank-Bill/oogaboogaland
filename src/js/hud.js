@@ -173,6 +173,7 @@
   };
   const BOARD_STATE_KEY = "oogaboogaland.oogatron.windows.v1";
   const MAX_FLOATING_BOARDS = 12;
+  const BOARD_RATIO = 550 / 368;
   const readBoardState = () => {
     try {
       const state = JSON.parse(localStorage.getItem(BOARD_STATE_KEY));
@@ -200,10 +201,12 @@
             .filter((value) => typeof value === "string" && value.length <= 256
               && (kind !== "types" || ["commit", "pr", "review", "merge", "issue", "comment"].includes(value))))] : null;
         }
-        windows.push({ x: entry.x, y: entry.y, width: entry.width, paused: entry.paused, screen: { name: screen.name, params }, filters, rollup: entry.rollup === true,
+        const height = Number.isFinite(entry.height) && entry.height > 0 ? entry.height : entry.width / BOARD_RATIO;
+        windows.push({ x: entry.x, y: entry.y, width: entry.width, height, paused: entry.paused, screen: { name: screen.name, params }, filters, rollup: entry.rollup === true,
           controlsHidden: entry.controlsHidden === true });
       }
       return { windows, lastUsed: Number.isInteger(state.lastUsed) ? state.lastUsed : -1,
+        lastHeight: Number.isFinite(state.lastHeight) && state.lastHeight > 0 ? state.lastHeight : null,
         lastWidth: Number.isFinite(state.lastWidth) && state.lastWidth > 0 ? state.lastWidth : 440 };
     } catch { return null; }
   };
@@ -1129,14 +1132,14 @@
       for (let i = 0; i < floatingBoards.length; i++) floatingBoards[i].setLayer(20 + i);
     };
     let boardWindowId = 0;
-    let lastBoard = null, lastBoardWidth = 550, boardSaveTimer = 0, boardSavingEnabled = false, boardSavingSuspended = false;
+    let lastBoard = null, lastBoardWidth = 550, lastBoardHeight = 368, boardSaveTimer = 0, boardSavingEnabled = false, boardSavingSuspended = false;
     const saveBoardState = () => {
       window.clearTimeout(boardSaveTimer);
       boardSaveTimer = 0;
       if (!boardSavingEnabled || boardSavingSuspended) return;
-      if (lastBoard) lastBoardWidth = lastBoard.width;
+      if (lastBoard) { lastBoardWidth = lastBoard.width; lastBoardHeight = lastBoard.height; }
       try {
-        localStorage.setItem(BOARD_STATE_KEY, JSON.stringify({ version: 1, lastWidth: lastBoardWidth,
+        localStorage.setItem(BOARD_STATE_KEY, JSON.stringify({ version: 1, lastWidth: lastBoardWidth, lastHeight: lastBoardHeight,
           lastUsed: floatingBoards.indexOf(lastBoard), windows: floatingBoards.map((popup) => popup.snapshot()) }));
       } catch { /* Storage may be unavailable or full. */ }
     };
@@ -1165,7 +1168,16 @@
         el.boardFilter.title = "Filter activity";
         el.boardPrev.title = "Previous page";
         el.boardNext.title = "Next page";
-        el.boardResize.title = "Drag to resize";
+        el.boardResize.title = "Drag to resize · Arrow keys resize";
+        for (const side of ["left", "right"]) {
+          const handle = document.createElement("button");
+          handle.type = "button";
+          handle.className = "board-side";
+          handle.dataset.side = side;
+          handle.setAttribute("aria-label", `Resize Oogatron from ${side} with left or right arrow`);
+          handle.title = "Drag to change column space · Arrow keys resize";
+          node.append(handle);
+        }
       }
       el.boardFilter.setAttribute("aria-controls", el.boardFilterMenu.id);
       el.boardFilterRepos.setAttribute("aria-controls", el.boardFilterList.id);
@@ -1236,9 +1248,9 @@
         }
       };
       // Geometry and pointer state belong to this window for this visit.
-      const boardRatio = 550 / 368;
       const width = saved?.width ?? lastBoard?.width ?? lastBoardWidth;
-      const boardWindow = { x: saved?.x ?? 0, y: saved?.y ?? 0, width, height: width / boardRatio, placed: !!saved };
+      const height = saved?.height ?? lastBoard?.height ?? lastBoardHeight;
+      const boardWindow = { x: saved?.x ?? 0, y: saved?.y ?? 0, width, height, placed: !!saved };
       const boardBounds = { left: 0, top: 0, right: 0, bottom: 0 };
       const overlapsBoard = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
       const readBoardBounds = () => {
@@ -1249,7 +1261,6 @@
       const interactBoard = () => {
         if (!floatingId) return;
         lastBoard = controller;
-        lastBoardWidth = boardWindow.width;
         const index = floatingBoards.indexOf(controller);
         if (index >= 0 && index !== floatingBoards.length - 1) {
           floatingBoards.splice(index, 1);
@@ -1336,17 +1347,21 @@
         if (!e.repeat) toggleBoardControls();
       });
       let boardPointer = -1, boardHandle = null, boardResizing = false, boardDragging = false, suppressBoardClick = false;
-      let boardStartX = 0, boardStartY = 0, boardStartLeft = 0, boardStartTop = 0, boardStartWidth = 0;
+      let boardStartX = 0, boardStartY = 0, boardStartLeft = 0, boardStartTop = 0, boardStartWidth = 0, boardStartHeight = 0;
+      const syncBoardAspect = () => {
+        if (board.setAspect(boardWindow.width / (boardWindow.height * BOARD_RATIO))) updateBoard();
+      };
       const layoutBoard = () => {
-        const w = window.innerWidth, h = window.innerHeight, b = boardWindow;
-        const maxWidth = Math.min(w, h * boardRatio);
-        b.width = Math.min(maxWidth, Math.max(Math.min(260, maxWidth), b.width));
-        b.height = b.width / boardRatio;
+        const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight), b = boardWindow;
+        // Widen columns at the same glyph height. Bound each reader's
+        // bitmap to three times its normal width, including when restoring old saves.
+        b.width = Math.min(w, h * BOARD_RATIO * 3, Math.max(260, b.width));
+        b.height = Math.min(h, b.width / BOARD_RATIO, Math.max(260 / BOARD_RATIO, b.width / (3 * BOARD_RATIO), b.height));
         b.x = Math.max(0, Math.min(w - b.width, b.x));
         el.board.style.width = `${b.width}px`;
         el.board.style.height = `${b.height}px`;
         el.board.style.left = `${b.x}px`;
-        el.board.style.setProperty("--board-scale", String(Math.min(b.width, 550) / 440));
+        el.board.style.setProperty("--board-scale", String(Math.min(b.height * BOARD_RATIO, 550) / 440));
         // The footer may sit below the viewport; keep the black display itself in view.
         const screenBottom = el.boardScreen.getBoundingClientRect().bottom - el.board.getBoundingClientRect().top;
         b.y = Math.max(0, Math.min(h - screenBottom, b.y));
@@ -1393,17 +1408,21 @@
         el.board.style.left = `${b.x}px`; el.board.style.top = `${b.y}px`;
         readBoardBounds();
       };
-      const resizeBoard = (width) => {
+      const resizeBoard = (width, height, left) => {
         const before = { ...boardWindow }, bounds = { ...boardBounds };
-        const maxWidth = window.innerWidth - boardWindow.x;
-        boardWindow.width = Math.min(maxWidth, Math.max(Math.min(260, maxWidth), width));
+        const right = before.x + before.width;
+        const maxWidth = Math.min(left ? right : window.innerWidth - before.x, window.innerHeight * BOARD_RATIO * 3);
+        boardWindow.width = Math.min(maxWidth, Math.max(260, width));
+        boardWindow.height = height;
+        if (left) boardWindow.x = right - boardWindow.width;
         layoutBoard();
         for (const popup of floatingBoards) {
           if (popup === controller || overlapsBoard(bounds, popup.bounds) || !overlapsBoard(boardBounds, popup.bounds)) continue;
-          boardWindow.x = before.x; boardWindow.y = before.y; boardWindow.width = before.width;
+          Object.assign(boardWindow, before);
           layoutBoard();
-          break;
+          return;
         }
+        syncBoardAspect();
       };
       const placeBoard = () => {
         if (!floatingBoards.some(popup => popup !== controller && overlapsBoard(boardBounds, popup.bounds))) return;
@@ -1463,10 +1482,10 @@
         e.stopPropagation();
         boardPointer = e.pointerId;
         boardHandle = e.target;
-        boardResizing = boardHandle === el.boardResize;
+        boardResizing = boardHandle === el.boardResize || boardHandle.classList.contains("board-side");
         boardStartX = e.clientX; boardStartY = e.clientY;
         boardStartLeft = boardWindow.x; boardStartTop = boardWindow.y;
-        boardStartWidth = boardWindow.width;
+        boardStartWidth = boardWindow.width; boardStartHeight = boardWindow.height;
         // The locked virtual cursor already captures its synthetic pointer itself.
         if (e.isTrusted) boardHandle.setPointerCapture(e.pointerId);
       });
@@ -1481,8 +1500,8 @@
         }
         e.preventDefault(); e.stopPropagation();
         if (boardResizing) {
-          // Project the pointer's motion onto the fixed-ratio corner diagonal.
-          resizeBoard(boardStartWidth + (dx + dy / boardRatio) / (1 + 1 / (boardRatio * boardRatio)));
+          const left = boardHandle.dataset.side === "left";
+          resizeBoard(boardStartWidth + (left ? -dx : dx), boardStartHeight + (boardHandle === el.boardResize ? dy : 0), left);
         } else moveBoard(boardStartLeft + dx, boardStartTop + dy);
       });
       const endBoardPointer = e => {
@@ -1503,18 +1522,20 @@
       on(window, "blur", cancelBoardPointer);
       on(document, "visibilitychange", () => { if (document.hidden) cancelBoardPointer(); });
       on(window, "resize", () => {
-        if (board?.floating && !panelsHidden) { layoutBoard(); placeBoard(); scheduleBoardSave(); }
+        if (board?.floating && !panelsHidden) { layoutBoard(); placeBoard(); syncBoardAspect(); scheduleBoardSave(); }
       });
-      on(el.boardResize, "keydown", (e) => {
-        let step;
-        if (e.key === "ArrowLeft" || e.key === "ArrowUp") step = -20;
-        else if (e.key === "ArrowRight" || e.key === "ArrowDown") step = 20;
-        else return;
+      const resizeByKey = e => {
+        const dx = e.key === "ArrowLeft" ? -20 : e.key === "ArrowRight" ? 20 : 0;
+        const dy = e.key === "ArrowUp" ? -20 : e.key === "ArrowDown" ? 20 : 0;
+        if (!dx && (!dy || e.target !== el.boardResize)) return;
         e.preventDefault(); e.stopPropagation();
         interactBoard();
-        resizeBoard(boardWindow.width + step);
+        const left = e.target.dataset.side === "left";
+        resizeBoard(boardWindow.width + (left ? -dx : dx), boardWindow.height + dy, left);
         scheduleBoardSave();
-      });
+      };
+      on(el.boardResize, "keydown", resizeByKey);
+      for (const handle of node.querySelectorAll(".board-side")) on(handle, "keydown", resizeByKey);
       const paintBoardPause = () => {
         const label = board.paused ? "Resume screen cycling" : "Pause screen cycling";
         el.boardPause.setAttribute("aria-label", label);
@@ -1526,8 +1547,8 @@
         if (board.reader) return;
         const src = board.canvas, screen = el.boardScreen;
         if (screen.width !== src.width || screen.height !== src.height) {
-          screen.width = src.width;
-          screen.height = src.height;
+          if (screen.width !== src.width) screen.width = src.width;
+          if (screen.height !== src.height) screen.height = src.height;
           screen.style.setProperty("--board-ratio", String(src.width / src.height));
         }
         screen.getContext("2d").drawImage(src, 0, 0);
@@ -1645,7 +1666,7 @@
             document.activeElement?.blur();
           } else el.board.showModal();
         }
-        if (board.floating) { layoutBoard(); placeBoard(); }
+        if (board.floating) { layoutBoard(); placeBoard(); syncBoardAspect(); }
       };
       const closeBoard = () => {
         finishScreenPointer(true); finishBoardPointer();
@@ -1655,7 +1676,7 @@
         closing?.reader?.remove();
         if (el.board.open) el.board.close();
         if (floatingId) {
-          if (lastBoard === controller) { lastBoardWidth = boardWindow.width; lastBoard = null; }
+          if (lastBoard === controller) { lastBoardWidth = boardWindow.width; lastBoardHeight = boardWindow.height; lastBoard = null; }
           for (const off of boardListeners) off();
           boardListeners.length = 0;
           closing?.dispose();
@@ -1778,13 +1799,15 @@
             updateBoard();
             layoutBoard();
             placeBoard();
+            syncBoardAspect();
           }
         },
         escape() { if (!el.boardFilterMenu.hidden) showFilters(false); else closeBoard(); },
         bounds: boardBounds,
         setLayer(layer) { el.board.style.zIndex = String(layer); },
         get width() { return boardWindow.width; },
-        snapshot() { return { x: boardWindow.x, y: boardWindow.y, width: boardWindow.width, screen: board.view, paused: board.paused, filters: board.filters, rollup: board.rollup, controlsHidden }; },
+        get height() { return boardWindow.height; },
+        snapshot() { return { x: boardWindow.x, y: boardWindow.y, width: boardWindow.width, height: boardWindow.height, screen: board.view, paused: board.paused, filters: board.filters, rollup: board.rollup, controlsHidden }; },
         dispose() {
           closeBoard();
           for (const off of boardListeners) off();
@@ -1815,6 +1838,7 @@
       boardSavingSuspended = true;
       if (saved) {
         lastBoardWidth = saved.lastWidth;
+        lastBoardHeight = saved.lastHeight ?? lastBoardWidth / BOARD_RATIO;
         for (const entry of saved.windows) openFloatingBoard(next, entry);
         lastBoard = floatingBoards[saved.lastUsed] || null;
       }

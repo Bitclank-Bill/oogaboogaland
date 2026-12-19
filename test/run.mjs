@@ -28207,6 +28207,7 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
     return { id: node.id, caption: node.querySelector('.board-caption').textContent,
       head: visible('.panel-head'), foot: visible('.board-nav'), resize: visible('.board-resize'),
       paused: node.querySelector('.board-pause').getAttribute('aria-pressed') === 'true',
+      canvasWidth: screen.width, canvasHeight: screen.height,
       expanded: screen.getAttribute('aria-expanded'), x: r.x, y: r.y, width: r.width, height: r.height,
       fits: r.x >= 0 && r.y >= 0 && r.right <= innerWidth + 1
         && s.width > 0 && s.height > 0 && s.x >= r.x && s.y >= r.y && s.right <= r.right + 1 && s.bottom <= innerHeight + 1,
@@ -28320,6 +28321,14 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
   await move(moving.id, moving.x, moving.y);
   await press(fixed.id, ".board-screen");
   await press(fixed.id, "[data-action='board-close']");
+  if (!mobile) {
+    const before = (await read())[0], from = await point(before.id, '.board-side[data-side="right"]');
+    await b.drag(from, { x: from.x + 120, y: from.y }, 4);
+    const wider = (await read())[0];
+    record("Oogatron desktop: the side grip adds drawing space without stretching the rows or moving the opposite edge",
+      wider.x === before.x && wider.width > before.width && wider.screenHeight === before.screenHeight
+        && wider.canvasWidth > before.canvasWidth && wider.canvasHeight === before.canvasHeight && wider.head, JSON.stringify({ before, wider }));
+  }
   const edge = (await read()).find(row => row.caption === "Recent activity"), viewportHeight = await b.evaluate("innerHeight");
   await move(edge.id, edge.x, viewportHeight - (edge.screenY - edge.y + edge.screenHeight));
   await press(edge.id, ".board-screen");
