@@ -5901,6 +5901,9 @@
     // From the bridge even a westward view stacks the train, station and
     // casino. Establish depth before shading those layers in either direction.
     renderOpts.heavyOverdraw = railwayView || !compactFloor.matches && pilot.player===avatar && interiorView;
+    // Behind the aquarium walls the ice, reef and suite interiors overlap.
+    // Preserve the first visible sample where painted faces share depth.
+    renderOpts.orderedDepth = inLowerCore && !renderOpts.tiledLighting;
     renderOpts.firelight=inLowerCore ? (calm?1:.98+.065*Math.sin(elapsed*1.31)+.038*Math.cos(elapsed*2.57)) : 0;
     // The ice windows and the lower galleries look into one ocean. Keep
     // the dry rooms, suite triggers and passenger lifts on their own floor.
@@ -6396,7 +6399,7 @@
     const count = input.targetCount; input.dispose();
     document.body.removeAttribute("data-poker-seated");
     document.body.removeAttribute("data-poker-table-view");
-    renderOpts.lights=hallLights;renderOpts.heavyOverdraw=false;
+    renderOpts.lights=hallLights;renderOpts.heavyOverdraw=renderOpts.orderedDepth=false;
     renderOpts.tiledLighting=renderOpts.roomDepth=renderOpts.trimPassInstances=false;
     renderOpts.depthReach=0;
     scene.input = scene.debug = null;

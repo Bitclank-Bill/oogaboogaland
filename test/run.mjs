@@ -58518,7 +58518,10 @@ const qualityFramebufferChecks = async () => {
   let created = 0, deleted = 0, writes = 0;
   const allocate = () => { const handle = { id: ++created }; live.add(handle); return handle; };
   const release = handle => { if (!live.delete(handle)) throw new Error("Framebuffer resource released twice"); deleted++; };
-  const gl = new Proxy({ getParameter: () => 2, createFramebuffer: allocate, deleteFramebuffer: release, deleteTexture: release, deleteRenderbuffer: release }, {
+  const storage = (w, h, format) => Object.assign(allocate(), { format });
+  const attach = (target, attachment, type, handle) => { handle.attachment = attachment; };
+  const gl = new Proxy({ getParameter: () => 2, createFramebuffer: allocate, deleteFramebuffer: release, deleteTexture: release, deleteRenderbuffer: release,
+    framebufferTexture2D: attach, framebufferRenderbuffer: attach }, {
     get: (target, name) => name in target ? target[name] : /^[A-Z_0-9]+$/.test(name) ? name : () => {}
   });
   const canvas = { clientWidth: 1920, clientHeight: 1080 };
@@ -58528,7 +58531,7 @@ const qualityFramebufferChecks = async () => {
   }
   const context = { gl, canvas, window: { devicePixelRatio: 2 }, MAX_PIXELS: 2.6e6,
     settings: { dpr: 1.5, msaa: 2, bloom: true, shafts: true }, maxSamples: 2, res: {}, size: {},
-    createTexture: allocate, createRenderbuffer: allocate, DRAW_BOTH: [], DRAW_COLOR: [] };
+    createTexture: storage, createRenderbuffer: storage, DRAW_BOTH: [], DRAW_COLOR: [] };
   const r = runInNewContext(`(() => {
     let width, height, dpr, pw, ph, scale = 1;
     ${extract("destroyFbo", "    const buildFbo =")}
@@ -58537,6 +58540,12 @@ const qualityFramebufferChecks = async () => {
     resize(); const first = res.fbo, initialCreates = countCreated(), initialWrites = countWrites();
     settings = { ...settings, dpr: 1.25 }; resize();
     const reused = res.fbo === first && countCreated() === initialCreates && countWrites() === initialWrites;
+    const packed = handle => handle.format === gl.DEPTH24_STENCIL8 && handle.attachment === gl.DEPTH_STENCIL_ATTACHMENT;
+    res.stencil = true; buildFbo();
+    const upgraded = res.fbo;
+    const paired = upgraded !== first && upgraded.stencil && upgraded.renderbuffers.some(packed) && packed(upgraded.depth);
+    res.stencil = false; buildFbo();
+    const retained = res.fbo === upgraded;
     let replacements = true;
     for (const change of [{ msaa: 0 }, { bloom: false }, { shafts: false }]) {
       const before = res.fbo; settings = { ...settings, ...change }; resize();
@@ -58546,9 +58555,12 @@ const qualityFramebufferChecks = async () => {
     const resized = res.fbo !== beforeLow && canvas.width === 1920 && canvas.height === 1080;
     const compact = !res.fbo.bright && res.fbo.ping.length === 1 && !res.fbo.wide && !!res.fbo.depth;
     const beforeRepeat = res.fbo; resize(); const repeated = res.fbo === beforeRepeat;
+    const unpacked = res.fbo.depth.format === gl.DEPTH_COMPONENT24 && res.fbo.depth.attachment === gl.DEPTH_ATTACHMENT;
+    res.stencil = true; buildFbo();
+    const single = !res.fbo.samples && packed(res.fbo.depth);
     destroyFbo(); const disposed = liveCount() === 0 && res.fbo === null;
     resize(); const restored = res.fbo !== beforeRepeat && liveCount() > 0;
-    destroyFbo(); return { reused, replacements, resized, compact, repeated, disposed, restored, released: liveCount() === 0 };
+    destroyFbo(); return { paired, retained, unpacked, single, reused, replacements, resized, compact, repeated, disposed, restored, released: liveCount() === 0 };
   })()`, { ...context, countCreated: () => created, countWrites: () => writes, isLive: handle => live.has(handle), liveCount: () => live.size });
   record("quality framebuffer: capped tiers and repeated resizes preserve identical targets, every changed attachment configuration rebuilds and disposal permits fresh restoration", Object.values(r).every(Boolean), JSON.stringify({ ...r, created, deleted, writes }));
 };
@@ -58587,6 +58599,15 @@ const tileGpuChecks = async () => {
   ].map(([prepass, tile, override, rig, expected, heavy]) => ({ prepass, tile, override, rig, expected, heavy, got: enabled({ prepass }, tile, override, rig, heavy) }));
   record("tile-based GPU: named Apple silicon skips the prepass by default on every tier, heavy overdraw can opt in, explicit overrides apply and rigs retain their own path",
     rows.every(row => row.got === row.expected) && asked === 9 && policy.every(row => row.got === row.expected), JSON.stringify({ classification: rows.filter(row => row.got !== row.expected), policy }));
+
+  const ordered = new Function(`${helper}; return orderedDepthEnabled;`)();
+  const lower = { orderedDepth: true };
+  const selects = (opts = lower, tile = true, override = null, rig = false, prepass = true) =>
+    ordered({ prepass }, tile, override, rig, opts);
+  record("ordered depth: only a single-pass tile view can opt in, preserving overrides, rigs and specialised passes",
+    selects() && !selects({}) && !selects(lower, false) && !selects(lower, true, null, true) && !selects(lower, true, null, false, false) &&
+    !selects(lower, true, "0") && !selects(lower, true, "1") &&
+    ["heavyOverdraw", "roomDepth", "tiledLighting", "singlePassLighting", "characterProjection"].every(key => !selects({ ...lower, [key]: true })));
 
   // A lamp can illuminate both sides of a tile edge or surround the eye.
   // Reuse the same storage for a reflected view and then an empty pass.

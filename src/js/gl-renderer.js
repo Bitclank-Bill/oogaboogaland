@@ -3119,6 +3119,11 @@ void main() {
   // A scene can opt back in for measured high-overdraw views such as Station 21.
   const depthPrepassEnabled = (settings, tileBased, override, rigMode, heavyOverdraw = false) => !rigMode
     && (override === "1" || override !== "0" && settings.prepass && (!tileBased || heavyOverdraw));
+  // For layered scenery on a tile GPU, replace a single LESS pass only.
+  // Leave existing depth passes (including the partial hall pass) alone.
+  const orderedDepthEnabled = (settings, tileBased, override, rigMode, opts) => opts.orderedDepth === true &&
+    tileBased && !rigMode && settings.prepass && override !== "0" && override !== "1" &&
+    !opts.heavyOverdraw && !opts.roomDepth && !opts.tiledLighting && !opts.singlePassLighting && !opts.characterProjection;
   const isSupported = () => {
     try {
       const probe = document.createElement("canvas");
@@ -3275,7 +3280,7 @@ void main() {
     // without. Each picture takes it as a mesh does, less its fogPierce (`fogKeep` and the veil as `uFogPierce` has them).
     let pictureFog = false, pictureFogColor = null, pictureFogA = 0, pictureFogB = 1;
     let canvasSurfaceSerial = 0;
-    const res = { programs: {}, fbo: null, shadow: null, bloom: null, quadVao: null, matrixTexture: null };
+    const res = { programs: {}, fbo: null, stencil: false, shadow: null, bloom: null, quadVao: null, matrixTexture: null };
     const mirror = { node: null, record: null, geometry: null, program: null, programReady: false, fb: null, tex: null, depth: null, width: 0, height: 0, renderWidth: 0, renderHeight: 0, capturedWidth: 0, capturedHeight: 0, portal: false, reveal: 0, frontFacing: false, walkThrough: false, captureValid: false, readable: false, bodyTex: null, bodyState: null, bodyVersion: -1, shards: 0, query: null, queryPending: false, occluded: false, frame: 0, cadence: 1 };
     const environment = { program: null, ready: false, fb: null, tex: null, depth: null, size: 0, next: 0, valid: 0, frame: 0, origin: new Float32Array(3) };
     // Reflectors: plain planar mirrors a scene may hold several of (the factory's peer shields), each with a capture
@@ -3720,10 +3725,15 @@ void main() {
     const buildFbo = () => {
       const samples = Math.min(settings.msaa, maxSamples);
       const previous = res.fbo;
-      if (previous && previous.width === pw && previous.height === ph && previous.samples === samples &&
+      if (previous && (!res.stencil || previous.stencil) && previous.width === pw && previous.height === ph && previous.samples === samples &&
           previous.bloom === settings.bloom && previous.shafts === settings.shafts) return;
       destroyFbo();
-      const f = { textures: [], renderbuffers: [], framebuffers: [], samples,
+      // Only upgrade on demand. Reuse the packed target on leaving the
+      // galleries until the next natural resize or quality change. Depth
+      // and its single-sample resolve must use the same 24-bit format.
+      const depthFormat = res.stencil ? gl.DEPTH24_STENCIL8 : gl.DEPTH_COMPONENT24;
+      const depthAttachment = res.stencil ? gl.DEPTH_STENCIL_ATTACHMENT : gl.DEPTH_ATTACHMENT;
+      const f = { stencil: res.stencil, textures: [], renderbuffers: [], framebuffers: [], samples,
         width: pw, height: ph, bloom: settings.bloom, shafts: settings.shafts };
       f.color = createTexture(pw, ph, gl.RGBA8, gl.LINEAR);
       // Low has neither bloom nor MSAA. Drop the second full-size color target
@@ -3742,26 +3752,26 @@ void main() {
         gl.bindFramebuffer(gl.FRAMEBUFFER, f.scene);
         const c0 = createRenderbuffer(pw, ph, gl.RGBA8, samples);
         const c1 = createRenderbuffer(pw, ph, gl.RGBA8, samples);
-        const d = createRenderbuffer(pw, ph, gl.DEPTH_COMPONENT24, samples);
+        const d = createRenderbuffer(pw, ph, depthFormat, samples);
         f.renderbuffers.push(c0, c1, d);
         gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, c0);
         gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.RENDERBUFFER, c1);
-        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, depthAttachment, gl.RENDERBUFFER, d);
         if (settings.shafts) {
           // Sun shafts read a single-sample copy of the depth, blitted after the scene resolves.
-          f.depth = createTexture(pw, ph, gl.DEPTH_COMPONENT24, gl.NEAREST);
+          f.depth = createTexture(pw, ph, depthFormat, gl.NEAREST);
           f.depthFb = gl.createFramebuffer();
           f.textures.push(f.depth);
           f.framebuffers.push(f.depthFb);
           gl.bindFramebuffer(gl.FRAMEBUFFER, f.depthFb);
-          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, f.depth, 0);
+          gl.framebufferTexture2D(gl.FRAMEBUFFER, depthAttachment, gl.TEXTURE_2D, f.depth, 0);
           gl.drawBuffers([gl.NONE]);
         }
       } else {
         f.scene = f.resolve;
-        f.depth = createTexture(pw, ph, gl.DEPTH_COMPONENT24, gl.NEAREST);
+        f.depth = createTexture(pw, ph, depthFormat, gl.NEAREST);
         f.textures.push(f.depth);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, f.depth, 0);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, depthAttachment, gl.TEXTURE_2D, f.depth, 0);
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER, f.scene);
       gl.drawBuffers(f.bright ? DRAW_BOTH : DRAW_COLOR);
@@ -6944,7 +6954,10 @@ void main() {
       const clear = fogVeil > 0 ? veiledClear : clearOpt;
       // A scene with many overlapping painted layers can opt in even on
       // tile GPUs. Preserve the debug override and rig exclusions.
-      const prepass = depthPrepassEnabled(settings, tileBased, prepassOverride, rigMode, opts.heavyOverdraw);
+      const orderedDepth = orderedDepthEnabled(settings, tileBased, prepassOverride, rigMode, opts);
+      res.stencil = orderedDepth;
+      if (orderedDepth && !res.fbo.stencil) buildFbo();
+      const prepass = orderedDepth || depthPrepassEnabled(settings, tileBased, prepassOverride, rigMode, opts.heavyOverdraw);
       // The fast opaque shader has its own vertex path; plainDepth draws plain faces through the same vertex shader
       // when depth is drawn first, so tiled lighting stays depth-exact across all GPUs.
       const useTiles = opts.tiledLighting === true || (opts.singlePassLighting === true &&
@@ -7491,7 +7504,7 @@ void main() {
       gl.bindFramebuffer(gl.FRAMEBUFFER, f.scene);
       gl.viewport(0, 0, pw, ph);
       gl.clearColor(clear[0], clear[1], clear[2], 1);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | (orderedDepth ? gl.STENCIL_BUFFER_BIT : 0));
       if (f.bright) gl.clearBufferfv(gl.COLOR, 1, ZERO4);
       // With no Matrix wave running, meshes the mirror cave's standing Matrix cannot reach (no cave or glyph faces, no
       // cave of their own, no living instances) and with no special water shade through the plain variant: the mesh
@@ -7577,6 +7590,13 @@ void main() {
           applyViewDirection(dp, proj, view);
           gl.uniform1f(dp.u.uWindTime, windTime);
         }
+        // Mark only samples that actually passed LESS. A fragment exactly
+        // on the far plane must not match the cleared depth during colour.
+        if (orderedDepth) {
+          gl.enable(gl.STENCIL_TEST);
+          gl.stencilFunc(gl.ALWAYS, 1, 1);
+          gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+        }
         gl.colorMask(false, false, false, false);
         // Hundreds of small costume meshes cost more to submit twice than
         // they hide. Let them write depth in the colour pass against the room.
@@ -7595,6 +7615,12 @@ void main() {
         gl.colorMask(true, true, true, true);
         gl.depthFunc(roomDepth ? gl.LEQUAL : gl.EQUAL);
         gl.depthMask(roomDepth);
+        if (orderedDepth) {
+          // EQUAL alone lets the last coplanar fragment win. Consume each
+          // marked sample on its first colour write in the original order.
+          gl.stencilFunc(gl.EQUAL, 1, 1);
+          gl.stencilOp(gl.KEEP, gl.KEEP, gl.ZERO);
+        }
         roomDepth = false;
         gl.useProgram(pg.mesh.prog);
       }
@@ -7607,6 +7633,7 @@ void main() {
       }
       drawParts("mesh", "mesh", true, true);
       plainFilter = 0;
+      if (orderedDepth) gl.disable(gl.STENCIL_TEST);
       gl.depthFunc(gl.LESS);
       gl.depthMask(true);
       drawMirrorSurface(camera);
