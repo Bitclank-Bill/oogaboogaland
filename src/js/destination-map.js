@@ -115,44 +115,88 @@
     const slot = BL.caves.slots.find(s => s.place === name || s.scene === name || s.status === "mirror" && name === "mirror");
     return slot && (slot.repo || slot.link) || "";
   };
-  // A ridged arrow above the HUD. Turn the solid around its vertical axis
-  // before projecting it, so the bronze sides stay below the gold facets.
+  // A small solid arrow for the HUD. The knapped edge and dark wood use
+  // the stone and haft colours of w-s-bitcoin's axe.
   const makeArrow = canvas => {
-    const g = canvas.getContext("2d"), x = new Float32Array(4), y = new Float32Array(4);
-    const across = [0, 32, 0, -32], along = [-44, 29, 13, 29];
-    let previous = NaN;
+    const g = canvas.getContext("2d"), sides = 8;
+    const flint = ["#343235", "#47443f", "#57534c", "#68635a", "#7f796e", "#918a7c", "#b8b09e", "#e2d9c5"];
+    const haft = ["#271409", "#2f1a0d", "#4a2b16", "#68401f", "#85512d", "#a16b40", "#ba8556", "#d49e66"];
+    const feather = ["#775739", "#977048", "#b28c61", "#cba578", "#e1be8f", "#eed6ab", "#f8e9c6", "#fff7de"];
+    const cord = ["#663a1e", "#8c5627", "#b17232", "#cd9046", "#e4af62", "#ebc47f", "#ffdf95", "#ffedb5"];
+    const amber = ["#ff9011", "#ffab18", "#ffc131", "#ffd449", "#ffe97a", "#fff5a3", "#fff9c4", "#fffde2"];
+    // Station along the shaft, half-width, half-depth, surface, sweep of
+    // the two outer edges. The feather vanes and stone barbs trail the spine.
+    const profile = [
+      [-36, 0, 0], [-36, 3, 3, amber], [-35, 4, 4, haft],
+      [-30, 12, 5, feather, 8], [-27, 12, 5, feather, 8], [-25, 11, 5, haft, 8],
+      [-22, 11, 5, amber, 8], [-19, 11, 5, feather, 8], [-15, 4, 4, feather],
+      [-3, 4, 4, haft], [-2, 6, 5, cord], [0, 6, 5, cord], [0.5, 5, 5, haft],
+      [1, 6, 5, cord], [3, 6, 5, cord], [4, 5, 4, haft],
+      [7, 9, 7, flint], [8, 22, 8, flint, 12], [10, 23, 9, flint, 11],
+      [13, 19, 9, flint, 7], [14, 20, 9, flint, 6], [16, 17, 8, flint, 4],
+      [17, 16, 8, amber, 4], [20, 16, 8, flint, 4], [23, 12, 6, flint, 2],
+      [24, 13, 6, flint, 2], [30, 8, 4, flint], [39, 0, 0, flint]
+    ];
+    const rings = profile.length, x = new Float32Array(rings * sides), y = new Float32Array(x.length);
+    const u = new Float32Array(sides), v = new Float32Array(sides);
+    const width = new Float32Array(x.length), height = new Float32Array(x.length), along = new Float32Array(x.length);
+    for (let i = 0; i < sides; i++) {
+      const a = i * 2 * Math.PI / sides;
+      u[i] = Math.cos(a); v[i] = Math.sin(a);
+      for (let k = 0; k < rings; k++) {
+        const ring = profile[k], j = k * sides + i;
+        const chip = ring[3] === flint && i % 2 ? (k * 5 + i) % 3 - 1 : 0;
+        width[j] = ring[1] * u[i];
+        height[j] = ring[2] * v[i];
+        along[j] = ring[0] - (ring[4] || 0) * Math.abs(u[i]) + (k < rings - 1 ? chip * 0.55 : 0);
+      }
+    }
+    const view = new Float32Array(16), up = { x: 0, y: 1, z: 0 };
+    let lastX = Infinity, lastY = 0, lastZ = 0;
     g.scale(3, 3);
-    g.lineJoin = "round";
-    return angle => {
-      if (angle === previous) return;
-      previous = angle;
-      const c = Math.cos(angle), s = Math.sin(angle);
+    g.lineJoin = "round"; g.lineWidth = 0.45;
+    return (camera, p, target) => {
+      const dx = target.x - p.x, dy = target.y - p.y, dz = target.z - p.z;
+      const distance = Math.hypot(dx, dy, dz);
+      if (distance < 0.001) return;
+      BL.math.mat4.lookAt(view, camera.position, camera.target, camera.up || up);
+      // Use the rendered view, including its up vector in overhead modes.
+      // Positive depth here points into the screen.
+      const fx = (dx * view[0] + dy * view[4] + dz * view[8]) / distance;
+      const fy = (dx * view[1] + dy * view[5] + dz * view[9]) / distance;
+      const fz = -(dx * view[2] + dy * view[6] + dz * view[10]) / distance;
+      if (Math.abs(fx - lastX) + Math.abs(fy - lastY) + Math.abs(fz - lastZ) < 0.003) return;
+      lastX = fx; lastY = fy; lastZ = fz;
+      const yaw = Math.atan2(dx, dz), c = Math.cos(yaw), s = Math.sin(yaw);
+      const ax = s * view[8] - c * view[0], ay = s * view[9] - c * view[1], az = c * view[2] - s * view[10];
+      const bx = fy * az - fz * ay, by = fz * ax - fx * az, bz = fx * ay - fy * ax;
+      for (let j = 0; j < x.length; j++) {
+        const a = width[j], b = height[j], z = along[j];
+        const scale = 200 / (200 + z * fz + a * az + b * bz);
+        x[j] = 48 + scale * (z * fx + a * ax + b * bx);
+        y[j] = 42 - scale * (z * fy + a * ay + b * by);
+      }
+      // Draw from the far end toward the eye, culling back faces. A fixed
+      // light above the left shoulder picks out the chisel planes.
+      const lf = -0.4 * fx + 0.72 * fy - 0.56 * fz;
+      const la = -0.4 * ax + 0.72 * ay - 0.56 * az, lb = -0.4 * bx + 0.72 * by - 0.56 * bz;
       g.clearRect(0, 0, 96, 84);
-      for (let i = 0; i < 4; i++) {
-        x[i] = 48 + across[i] * c - along[i] * s;
-        y[i] = 38 + (along[i] * c + across[i] * s) * 0.76;
+      for (let n = 1; n < rings; n++) {
+        const k = fz > 0 ? rings - n : n, band = profile[k], prev = profile[k - 1];
+        const dh = band[0] - prev[0], dr = band[1] - prev[1], len = Math.hypot(dh, dr);
+        for (let i = 0; i < sides; i++) {
+          const j = (i + 1) % sides, a = (k - 1) * sides + i, b = (k - 1) * sides + j;
+          const d = a + sides, e = b + sides;
+          if ((x[e] - x[a]) * (y[d] - y[b]) <= (y[e] - y[a]) * (x[d] - x[b])) continue;
+          const radial = ((u[i] + u[j]) * la + (v[i] + v[j]) * lb) * 0.5;
+          const shade = (dh * radial - dr * lf) / len;
+          const chip = band[3] === flint ? (i * 7 + k * 5) % 3 - 1 : 0;
+          g.fillStyle = g.strokeStyle = band[3][Math.max(0, Math.min(7, Math.round(3 + shade * 4 + chip)))];
+          g.beginPath(); g.moveTo(x[a], y[a]); g.lineTo(x[b], y[b]);
+          g.lineTo(x[e], y[e]); g.lineTo(x[d], y[d]); g.closePath();
+          g.fill(); g.stroke();
+        }
       }
-      g.lineWidth = 2; g.strokeStyle = "#43230b";
-      for (let i = 0; i < 4; i++) {
-        const j = (i + 1) % 4;
-        if (x[i] <= x[j]) continue;
-        g.beginPath(); g.moveTo(x[i], y[i]); g.lineTo(x[j], y[j]);
-        g.lineTo(x[j], y[j] + 8); g.lineTo(x[i], y[i] + 8); g.closePath();
-        g.fillStyle = y[j] < y[i] ? "#a54b10" : "#d8730e";
-        g.fill(); g.stroke();
-      }
-      // The raised spine splits the two long faces and the cut at the tail.
-      for (let i = 0; i < 4; i++) {
-        const j = (i + 1) % 4;
-        g.beginPath(); g.moveTo(x[i], y[i]); g.lineTo(x[j], y[j]); g.lineTo(48, 30); g.closePath();
-        g.fillStyle = i === 0 ? "#ffb21e" : i === 3 ? "#ffe47c" : i === 1 ? "#e58012" : "#ffca3a";
-        g.fill(); g.strokeStyle = g.fillStyle; g.lineWidth = 1; g.stroke();
-      }
-      g.beginPath(); g.moveTo(x[0], y[0]);
-      for (let i = 1; i < 4; i++) g.lineTo(x[i], y[i]);
-      g.closePath(); g.strokeStyle = "#63360e"; g.lineWidth = 3; g.stroke();
-      g.strokeStyle = "#ffefad"; g.lineWidth = 1.4; g.stroke();
-      g.beginPath(); g.moveTo(x[0], y[0]); g.lineTo(48, 30); g.stroke();
     };
   };
   // A first visit to the island pulses the controls button (issue 755): an amber ring three times, no text.
@@ -171,7 +215,21 @@
     let layer = "all", waypointName = "", waypointOwner = null, waypointAt = 0, merged = null, mergedOpen = false, mergedFromButton = false;
     const waypointPoint = { x: 0, y: 0, z: 0, note: "" }, probe = { x: 0, y: 0, z: 0, note: "" };
     let onReach = null;
-    const stopGuidance = () => { onReach = null; waypointName = ""; waypointOwner = null; waypoint.hidden = true; };
+    // Keep just the chosen map key. The scene resolves a fresh waypoint
+    // once both the hub and the controlled actor are available again.
+    const GUIDE_KEY = "ooga-map-guide";
+    let savedGuide = "";
+    try { savedGuide = localStorage.getItem(GUIDE_KEY) || ""; } catch { /* Storage unavailable. */ }
+    const saveGuide = name => {
+      if (name === savedGuide) return;
+      savedGuide = name;
+      try {
+        if (name) localStorage.setItem(GUIDE_KEY, name);
+        else localStorage.removeItem(GUIDE_KEY);
+      } catch { /* Keep directions for this visit. */ }
+    };
+    const hideGuidance = () => { onReach = null; waypointName = ""; waypointOwner = null; waypoint.hidden = true; };
+    const stopGuidance = () => { hideGuidance(); saveGuide(""); };
     const returnToActor = () => { current()?.navigationReturn?.(); hideReceipt(); returnButton.hidden = true; $("scene").focus({ preventScroll: true }); };
     const setDisplay = view => { dialog.dataset.display = view; mapTab.setAttribute("aria-pressed", String(view === "map")); listTab.setAttribute("aria-pressed", String(view === "list")); };
     const showMap = () => setDisplay("map"), showList = () => setDisplay("list");
@@ -189,12 +247,16 @@
       detail.textContent = "Choose a landmark on this floor."; status.textContent = "";
       atlas?.select("", provider?.position?.());
     };
-    const guideTo = (name, reached = null) => {
+    const guideTo = (name, reached = null, restoring = false) => {
       const scene = current();
       if (!canOpen() || !name || !provider.names().includes(name) || !scene.navigationWaypoint?.(name, waypointPoint)) return false;
       onReach = reached; waypoint.classList.toggle("expedition", !!onReach);
       waypointName = name; waypointOwner = scene; waypointAt = 0;
-      scene.navigationReturn?.(); hideReceipt();
+      if (!restoring) {
+        // The welcome tour's one-shot callback belongs to this visit.
+        saveGuide(reached ? "" : name);
+        scene.navigationReturn?.(); hideReceipt();
+      }
       return true;
     };
     const startGuidance = () => { if (guideTo(selectedName)) close(true); };
@@ -500,13 +562,16 @@
         const refusal = current().navigationStatus?.(name);
         return refusal || provider.travel(name);
       },
-      connect(next) { close(); hideReceipt(); stopGuidance(); provider = next; },
-      disconnect(previous) { if (provider === previous) { close(); hideReceipt(); stopGuidance(); returnButton.hidden = true; provider = null; } },
+      connect(next) { close(); hideReceipt(); hideGuidance(); provider = next; },
+      disconnect(previous) { if (provider === previous) { close(); hideReceipt(); hideGuidance(); returnButton.hidden = true; provider = null; } },
       update() {
         returnButton.hidden = dialog.open || !current()?.navigationLooking?.();
+        if (savedGuide && !waypointName && current()?.id === "hub" && canOpen() && provider.position()) {
+          if (!guideTo(savedGuide, null, true)) saveGuide("");
+        }
         if (waypointName) {
-          const scene = current(), at = performance.now();
-          if (scene !== waypointOwner || !provider?.position?.()) stopGuidance();
+          const scene = current(), at = performance.now(), p = provider?.position?.();
+          if (scene !== waypointOwner || !p) hideGuidance();
           else if (at >= waypointAt) {
             waypointAt = at + 100;
             if (!scene.navigationWaypoint(waypointName, waypointPoint)) stopGuidance();
@@ -516,11 +581,10 @@
               reached();
             }
             else {
-              const p = provider.position(), camera = scene.camera, dx = waypointPoint.x - p.x, dz = waypointPoint.z - p.z, distance = Math.hypot(dx, dz);
-              const arrived = distance < 2.5 && Math.abs(p.y - waypointPoint.y) < 3;
-              const facing = camera ? Math.atan2(camera.target.x - camera.position.x, camera.target.z - camera.position.z) : 0;
+              const dx = waypointPoint.x - p.x, dy = waypointPoint.y - p.y, dz = waypointPoint.z - p.z;
+              const distance = Math.hypot(dx, dy, dz);
+              const arrived = Math.hypot(dx, dz) < 2.5 && Math.abs(dy) < 3;
               waypointArrow.hidden = arrived;
-              if (!arrived) drawArrow(facing - Math.atan2(dx, dz));
               const bridge = onReach && waypointPoint.vineBridge;
               const text = arrived ? (bridge ? "Cross the vine bridge" : waypointPoint.note || "Entrance reached · use the on-screen action")
                 : bridge ? "Vine bridge" : provider.label(waypointName);
@@ -530,6 +594,8 @@
               waypoint.hidden = dialog.open;
             }
           }
+          // Keep camera motion smooth between the slower route queries.
+          if (!waypoint.hidden && !waypointArrow.hidden) drawArrow(scene.camera, p, waypointPoint);
         }
         if (dialog.open && (!ready() || current() !== owner)) close();
         if (hinting) { if (controlsDialog.open) { remember(); endHint(); } return; }
@@ -540,7 +606,7 @@
         document.addEventListener("pointerdown", onHintPress, true);
       },
       dispose() {
-        close(); hideReceipt(); stopGuidance(); endHint(); returnButton.hidden = true; atlas?.dispose();
+        close(); hideReceipt(); hideGuidance(); endHint(); returnButton.hidden = true; atlas?.dispose();
         mapTab.removeEventListener("click", showMap); listTab.removeEventListener("click", showList); layers.removeEventListener("click", changeLayer);
         guide.removeEventListener("click", startGuidance); returnButton.removeEventListener("click", returnToActor); waypointStop.removeEventListener("click", stopGuidance); provider = null;
         travel.removeEventListener("click", choose); go.removeEventListener("click", choose); visit.removeEventListener("click", leaveForSite);

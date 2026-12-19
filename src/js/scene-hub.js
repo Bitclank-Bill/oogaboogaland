@@ -8177,6 +8177,8 @@
     }
     return true;
   };
+  const hallLandingZ = (hall, balcony) => balcony ? (hall.innerRadius + hall.room.radius) / 2
+    : hall === island.headquarters ? 7 : 8;
   // `look`: the map's and the views' buttons. With an Ooga driven they only look at the place (pilot.js `look`): the Ooga
   // stays where it stands, driven, and a movement brings the view back to it. Arrivals and respawns travel. `outward`:
   // the menu's Leave, out of a cave or up a level, where the view may end in rock; it starts at the body.
@@ -8291,7 +8293,7 @@
       const look = m ? 3 : -LEAVE_STEP;
       setVec(target, x + Math.sin(yaw) * look, island.surfaceAt(x, z) + 1.4, z + Math.cos(yaw) * look);
     } else if (underground) {
-      z = disc ? 10.08 : balcony ? (hall.innerRadius + hall.room.radius) / 2 : basement ? 8 : 7;
+      z = disc ? 10.08 : hallLandingZ(hall, balcony);
       setVec(target, 0, landingY + 0.8, balcony ? z - 3 : 0);
       pitch = player ? 0.4 : 0.15;
       dist = player ? 6 : 8;
@@ -14251,10 +14253,10 @@
     if (B) include(B.site.cloud.x, B.site.cloud.z, B.site.cloud.r);
     if (R) include(R.spot.x, R.spot.z, BL.repoIslandModels.ISLE.R);
     const points = [{ name: "pile", x: 0, z: 0 },
-      { name: "underground", layer: "hq", x: 0, z: 7, level: "HQ · hearth" },
-      { name: "hq-balcony", layer: "hq", x: 0, z: 22.75, level: "HQ · balcony" },
-      { name: "basement", layer: "basement", x: 0, z: 8, level: "B1 · floor" },
-      { name: "b1-balcony", layer: "basement", x: 0, z: 14.25, level: "B1 · balcony" },
+      { name: "underground", layer: "hq", x: 0, z: hallLandingZ(island.headquarters, false), level: "HQ · hearth" },
+      { name: "hq-balcony", layer: "hq", x: 0, z: hallLandingZ(island.headquarters, true), level: "HQ · balcony" },
+      { name: "basement", layer: "basement", x: 0, z: hallLandingZ(island.headquarters.basement, false), level: "B1 · floor" },
+      { name: "b1-balcony", layer: "basement", x: 0, z: hallLandingZ(island.headquarters.basement, true), level: "B1 · balcony" },
       { name: "disc", layer: "disc", x: 0, z: 10.08, level: "Disc · open air" },
       { name: "mempool", x: M.place.x, z: M.place.z, level: "Chamber · beneath the lake" }];
     for (const point of points) point.landing = LANDINGS.has(point.name);
@@ -14315,9 +14317,44 @@
     }
     if (to === "hq") {
       if (BL.zoneMap.routeFrom(from) === "hq") {
-        const lower = from === "hq-basement";
-        out.x = p.x; out.y = p.y; out.z = p.z;
-        out.note = lower === (name === "basement" || name === "b1-balcony") ? lower ? "You are inside B1" : "You are inside HQ" : lower ? "Follow a ramp up to HQ" : "Follow a ramp down to B1";
+        const lower = from === "hq-basement", hq = island.headquarters, hall = lower ? hq.basement : hq;
+        const down = name === "basement" || name === "b1-balcony", base = clankerPlay?.active ? 0 : actor.baseY;
+        // On a curved ramp, point a few metres along the slope even after
+        // crossing the zone boundary. The mouth is now behind the player.
+        const channel = island.rampColumnAt(p.x, p.z, true, LEVEL_COLUMN);
+        if (channel && channel <= hq.basement.ramps.length && p.y - base >= LEVEL_COLUMN.floor - 0.25 && p.y - base < LEVEL_COLUMN.ceiling) {
+          const samples = hq.basement.ramps[channel - 1].samples;
+          let nearest = 0, best = Infinity;
+          for (let i = 0; i < samples.length; i++) {
+            const d = Math.hypot(samples[i].x - p.x, samples[i].z - p.z);
+            if (d < best) { best = d; nearest = i; }
+          }
+          const step = down ? 1 : -1;
+          let i = nearest;
+          while (samples[i + step] && Math.abs(samples[i].s - samples[nearest].s) < 5) i += step;
+          if (Math.abs(samples[i].s - samples[nearest].s) > 2.5) {
+            out.x = samples[i].x; out.y = samples[i].y + base; out.z = samples[i].z;
+            return true;
+          }
+        }
+        if (lower !== down) {
+          // Guide to the nearer end of a connecting ramp, never through the slab.
+          const floor = lower ? hall.balconyFloor : hall.floor;
+          let best = Infinity;
+          for (const landing of headquarters.landings) if (landing.y === floor) {
+            const d = Math.hypot(landing.at.x - p.x, landing.at.z - p.z);
+            if (d < best) {
+              best = d;
+              out.x = landing.at.x; out.y = floor + base; out.z = landing.at.z;
+            }
+          }
+          out.note = lower ? "Follow the ramp up to HQ" : "Follow the ramp down to B1";
+        } else {
+          const balcony = name === "hq-balcony" || name === "b1-balcony";
+          out.x = 0; out.y = (balcony ? hall.balconyFloor : hall.floor) + base;
+          out.z = hallLandingZ(hall, balcony);
+          out.note = lower ? "You are inside B1" : "You are inside HQ";
+        }
         return true;
       }
       return mouthDoor("hq", out, p.x, p.z);
