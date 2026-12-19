@@ -24,9 +24,6 @@
   // The deep spill returns gradually beyond the chapel frontage.
   const spillHeight=(x,z)=>BL.pokerWhaleBreach.smooth(0,40,
     Math.max(chapelCove.x0-x,x-west,chapelCove.z0-20-z,z-chapelCove.z1-20));
-  // West of the chapel the basin meets open water. A luminous spill here
-  // draws a straight line to the horizon when seen from the roof.
-  const westSeam=(a,b)=>a[1]===G.END_Z && b[1]===G.END_Z;
   // Continue the two falls around the ice below the terrace rail. The last
   // six metres of the station lip climb the same slope as the bay surface.
   const lip=outline[0][0],spillX=54,spillWidth=12;
@@ -41,6 +38,9 @@
   const spillRuns=[];
   for(let i=0;i<path.length-1;i++){
     const a=path[i],b=path[i+1],dx=b[0]-a[0],dz=b[1]-a[1];
+    // The western sea joins the basin at water level. Neither renderer
+    // needs a curled lip or falling streams along these three edges.
+    if(a[0]<=shoulder && a[1]>=G.END_Z)continue;
     const cuts=[0,1],bounds=dx?[chapelCove.x0-40,chapelCove.x0,west,west+40]:
       [chapelCove.z0-60,chapelCove.z0-20,chapelCove.z1+20,chapelCove.z1+60];
     for(const bound of bounds){
@@ -87,6 +87,20 @@
     // carved shell, including the ice flaring out beyond the deck edges.
     const ice=[...lift.shells,{x0:west,x1:G.SIDE_X,z0:lift.rear,z1:46}];
     const hitsIce=(x,z,r)=>ice.some(b=>x+r>=b.x0-3 && x-r<=b.x1+3 && z+r>=b.z0-3 && z-r<=b.z1+3);
+    const bayTile=(x,xx,z,zz,y=BAY,yy=y)=>{
+      face(bay,[[x,y,z],[x,yy,zz],[xx,yy,zz],[xx,y,z]],[29,91,103],.50);
+    };
+    // Continue each western tile at its exact edge so the waves line up
+    // even at grazing angles. Ease down to the lower bay beyond the cove.
+    const offshore=(x,xx,front)=>{
+      if(front<south)bayTile(x,xx,front,south,TOP);
+      let y=TOP;
+      for(let z=south;z<farBank;z+=20){
+        const zz=Math.min(z+20,farBank),yy=TOP+(BAY-TOP)*BL.pokerWhaleBreach.smooth(south,farBank,zz);
+        bayTile(x,xx,z,zz,y,yy);
+        y=yy;
+      }
+    };
     const waterTile=(x0,x1,z0,z1,at=0)=>{
       for(let i=at;i<dry.length;i++){
         const h=dry[i],a=Math.max(h.x0,x0),b=Math.min(h.x1,x1),c=Math.max(h.z0,z0),d=Math.min(h.z1,z1);
@@ -115,11 +129,13 @@
         patches.push({left,right,back,front,area:(right-left)*(front-back)});
         // Short faces keep the Canvas painter's depth local to the whale passing underneath.
         const cols=Math.ceil((right-left)/(right-left>600?(lite?64:44):right-left>150?(lite?26:16):9)),rows=Math.ceil((front-back)/9);
+        const edge=front===G.END_Z?shoulder:front===south?volcanoWest:left;
         for(let ix=0;ix<cols;ix++)for(let iz=0;iz<rows;iz++){
           const x=left+(right-left)*ix/cols,xx=left+(right-left)*(ix+1)/cols;
           const z=back+(front-back)*iz/rows,zz=back+(front-back)*(iz+1)/rows;
           const quad=y=>[[x,y,z],[x,y,zz],[xx,y,zz],[xx,y,z]];
           waterTile(x,xx,z,zz);
+          if(iz===rows-1 && x<edge)offshore(x,Math.min(xx,edge),front);
           face(reef,quad(BED),[24,71,83],.60);
         }
       }
@@ -144,14 +160,12 @@
     const horizon=1250, tile=lite?96:384;
     const openWater=(left,right,back,front)=>{
       for(let x=left;x<right;x+=tile)for(let z=back;z<front;z+=tile){
-        const xx=Math.min(right,x+tile),zz=Math.min(front,z+tile);
-        face(bay,[[x,BAY,z],[x,BAY,zz],[xx,BAY,zz],[xx,BAY,z]],[29,91,103],.50);
+        bayTile(x,Math.min(right,x+tile),z,Math.min(front,z+tile));
       }
     };
     openWater(outerWest,outerEast,-horizon,outerRear);
     openWater(outerEast,horizon,-horizon,horizon);
-    openWater(outerWest,shoulder,G.END_Z,horizon);
-    openWater(shoulder,volcanoWest,south,horizon);
+    openWater(outerWest,volcanoWest,farBank,horizon);
     openWater(volcanoWest,lip,farBank,horizon);
     openWater(lip,outerEast,far,horizon);
     // Fill the four corners of the rectangular cut up to the exact stone rim.
@@ -236,7 +250,7 @@
     // farther down the curtain separates into translucent streams against open sky.
     for(const {a,b,nx,nz,from,to} of spillRuns){
       const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
-      const beyondCove=a[1]>south || b[1]>south || westSeam(a,b);
+      const beyondCove=a[1]>south || b[1]>south;
       const ice=a[0]===lip && b[0]===lip;
       const shallow=spillHeight(...a)===0 && spillHeight(...b)===0;
       const n=Math.ceil(len/(len>600?(lite?32:18):len>180?(lite?12:6):(lite?3.1:1.6)));
@@ -490,7 +504,7 @@
       return bitmap;
     }};
     for(const {a,b,from,to} of spillRuns){
-      if(westSeam(a,b) || !spillHeight(...a) && !spillHeight(...b))continue;
+      if(!spillHeight(...a) && !spillHeight(...b))continue;
       const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
       const tx=dx/len,tz=dz/len,steps=Math.ceil(len/width),join=1.05;
       const offset=from*join,span=len-offset+to*join;
