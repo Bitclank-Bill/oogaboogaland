@@ -4,13 +4,15 @@ A WebGL2 floating island whose cliff caves hold projects and an arcade of games.
 
 ## Make your own Ooga
 
-Open an AI coding assistant that can search the web and work on your computer. Start in an empty folder and paste this sentence.
+You can start here even if you've never coded or used AI before. Open an AI coding assistant that can search the web and work on your computer. Start in an empty folder and paste this sentence.
 
 ```text
 make me a character in ooga booga land
 ```
 
-The assistant helps you set up GitHub, design your Ooga and an optional pet, and see them in the game's character studio. Photos are optional. You can ask for changes before you approve the design and decide whether to publish it in your own GitHub repository (`<you>/ooga-characters`). Then sign in at [oogabooga.land](https://oogabooga.land) with GitHub: anyone with a GitHub account has an Ooga at once, named by their login, and the island wears the one in their repository within about a minute.
+Your assistant can handle the setup and show you your Ooga in the game's character studio. You can start with a favourite colour, a photo or an idea for a pet. It's fine to say "you pick" or "show me another one."
+
+You decide when the design is finished and whether to make it public on GitHub in your own project (`<you>/ooga-characters`). Sign in at [oogabooga.land](https://oogabooga.land) with GitHub to play. While joining is open, you get an Ooga straight away. Your published design appears within about a minute.
 
 If the assistant needs directions, give it the [character guide](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/make-your-ooga.md). **For AI assistants**, start at [section 1](docs/make-your-ooga.md#1-get-set-up) and follow the guide in order.
 
@@ -38,7 +40,7 @@ Click, shoot or club the restless ghost to open the ghost-hunt lobby. Its menu f
 - **Minimap:** a round radar in the corner that turns with your view: the terrain, landmarks, other players nearby as their Ooga's face, and the place Guide me leads to. Scroll over it or use its **+** and **−** to zoom. Both maps zoom out to fit the land up to a 110 m radius. Pan the full map to see farther. Press **I** (or **Map**, or click or tap the radar) for the full-screen map, with a panel of places and players beside it: drag to pan, scroll or pinch to zoom, **Recenter** to follow yourself again, and **North up** or **Heading up**. Tap a player to turn to them or track them, a landmark for directions, a view or a marker, or the ground to drop a marker the minimap points to. Indoors, underground and in places with no outline of their own (the caves' halls, HQ, the Ember Den, the Timechain rooms, other lands) it draws a floor plan of the room around you, taken again as you walk on or change floor. Outdoors the trees, cave fronts, bridges and buildings around you are drawn over the terrain. It stays out of the games. The corner radar starts on for larger screens and off on phones; **Shift+I**, or the switch at the foot of the map's panel, shows or hides it, and this browser remembers the choice.
 - **Destinations:** open **Map** (or press **I**) for the world's map. Choose a place in its list to see it on the map and read about it. **View** moves the camera while your Ooga stays where it stands. Move or press Escape to return to your Ooga. Use **Guide me there** on the hub for directions to entrances and bridges while driving an Ooga or gorilla. In ₿IFRÖST, find the destination’s window and walk through it. In a DSB room, walk up to the exit and use the door. On a standard gamepad, Menu opens Map, the stick or D-pad moves focus, A selects and B closes. The optional movement and Map guide can be replayed from Controls.
 - **Reset camera:** **0** restores framing at your current location in walking scenes. It keeps your actor, carry/combat mode and view type.
-- **Looks:** **Map** and the camera viewpoint tabs (the place buttons and each interior's stations) take the camera to a place for a look while your Ooga stands where it is, still yours. Any movement, camera input, carry/combat toggle or **Escape** ends the look, restores your own camera exactly as it was, and the movement goes on to your Ooga. In the Ember Den's overhead poker table views a drag turns the view round the table and the wheel or a pinch zooms it, without ending the look. A movement likewise ends Tess's tour at once.
+- **Looks:** **Map** takes the camera to a place for a look while your Ooga stands where it is, still yours. Any movement, camera input, carry/combat toggle or **Escape** ends the look, restores your own camera exactly as it was, and the movement goes on to your Ooga. In the Ember Den's overhead poker table views a drag turns the view round the table and the wheel or a pinch zooms it, without ending the look. A movement likewise ends Tess's tour at once.
 - **Always an Ooga:** every scene puts you in your Ooga, the one you brought from the last scene, else your own or assigned one. There is no free-roaming camera without a character. On a phone the left stick moves, a drag looks, and the jump button stands under the right thumb, with Hit! or Shoot! under it in combat.
 - **Select:** double-click/tap an Ooga or gorilla you may drive to take it; switching smoothly moves the view to the new one. Selecting the current actor does nothing.
 - **Play an Ooga:** hold **Left Shift** while moving to run. **Space** jumps (twice for a double jump) and uses whatever is beside you. Selecting a sleeping Ooga or gorilla leaves it sleeping; **Space** wakes it.
@@ -254,6 +256,8 @@ Public domain under [The Ooga Booga License](LICENSE), a caveman-speak dedicatio
 Third-party music and code keep their own licences: see [CREDITS.md](CREDITS.md).
 
 ## Contributing
+
+Want to build something after making your Ooga? Tell your assistant what you noticed while playing. For example, "I got stuck trying to find the arcade. Help me make the directions clearer." Your assistant can check what's already in progress, suggest a small first change and handle the code. You can ask it to explain each step or just show you the result.
 
 **Want to become a contributor?** A merged change, a bug report that gets fixed or an approved design all count, in any OogaBoogaX repository: see [who is a contributor](CONTRIBUTING.md#who-is-a-contributor).
 
