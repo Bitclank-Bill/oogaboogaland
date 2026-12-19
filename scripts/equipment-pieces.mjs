@@ -41,17 +41,25 @@ const unlistedHats = () => {
     .filter((handle) => /\b(hat|hatNodes)\s*(\(\s*k\b|:)/.test(read(join(root, "src/characters", handle + ".js"))) && !listed.has(handle.toLowerCase()));
 };
 
-const author = (out) => {
-  const before = new Map(catalogOf(wardrobe).map((row) => [row.version, row]));
-  authorWardrobe(root);
-  const after = catalogOf(wardrobe);
-  const added = after.filter((row) => !before.has(row.version) && !row.retired);
+export const wardrobeChanges = (previous, after) => {
+  const before = new Map(previous.map((row) => [row.version, row]));
+  const added = after.filter((row) => !row.retired && (!before.has(row.version) || before.get(row.version).retired));
   const retired = after.filter((row) => row.retired && before.has(row.version) && !before.get(row.version).retired);
   const renamed = after.filter((row) => before.has(row.version) && before.get(row.version).label !== row.label)
     .map((row) => ({ ...row, was: before.get(row.version).label }));
+  const credited = after.filter((row) => before.has(row.version) && before.get(row.version).creators.join(",") !== row.creators.join(","))
+    .map((row) => ({ ...row, was: before.get(row.version).creators }));
+  const waiting = new Set([...added, ...retired, ...renamed, ...credited].map((row) => row.version)).size;
+  return { added, retired, renamed, credited, waiting };
+};
+
+const author = (out) => {
+  const before = catalogOf(wardrobe);
+  authorWardrobe(root);
+  const changes = wardrobeChanges(before, catalogOf(wardrobe)), { added, retired, renamed, credited } = changes;
   // Each reviewed hat is built on its own: one that no longer builds is reported, never stopping the wardrobe's run.
   const drift = checkEquipmentHatSources(root), unlisted = unlistedHats();
-  const report = { added, retired, renamed, hats: { geometryChanged: drift.geometryChanged.map((row) => row.id), failed: drift.failed, unlisted } };
+  const report = { ...changes, hats: { geometryChanged: drift.geometryChanged.map((row) => row.id), failed: drift.failed, unlisted } };
   const who = (row) => row.creators.join(", ");
   const lines = ["## Equipment pieces from rock", ""];
   if (added.length) {
@@ -67,6 +75,11 @@ const author = (out) => {
   if (renamed.length) {
     lines.push("**Renamed**", "");
     for (const row of renamed) lines.push(`- ${row.slot}: ${row.was} → ${row.label}`);
+    lines.push("");
+  }
+  if (credited.length) {
+    lines.push("**Wardrobe creator credits**", "");
+    for (const row of credited) lines.push(`- ${row.slot}: ${row.label} — ${row.was.join(", ")} → ${who(row)}`);
     lines.push("");
   }
   const hatLines = [];
