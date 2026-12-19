@@ -38,8 +38,9 @@
   const preloadedJetpackWear = preloadedJetpack;
   const POSITION_DEBUG = DEBUG && params.get("pos") !== "0";
   const islandLatitude = Number.isFinite(latitudeParam) ? Math.max(-90, Math.min(90, latitudeParam)) : daylight.ISLAND_LATITUDE_DEG;
-  // MEADOW/RADIUS are island measures owned by terrain.js; keep them in sync.
-  const MEADOW = 33, RADIUS = 45;
+  const { MEADOW, RADIUS } = BL.terrain;
+  const meadowCount = (count) => Math.round(count * (MEADOW / 22) ** 2);
+  const ridgeCount = (count) => Math.round(count * (RADIUS ** 2 - MEADOW ** 2) / (30 ** 2 - 22 ** 2));
   const PITCH_MIN = 0.2, PITCH_MAX = 1.25, DIST_MIN = 3.5, DIST_MAX = 64, BIRDS_EYE_MIN = 21, GORILLA_BIRDS_EYE_MIN = 8;
   const CLEARANCE = 1.5;
   const PILE_VIEW = { yaw: Number.isFinite(yawParam) ? yawParam : 0, pitch: 0.62, dist: 24, target: { x: 0, y: 0.6, z: 0 } };
@@ -227,8 +228,8 @@
   // The longest stretch between two crossings, the one swing that goes the whole way.
   const CLOUD_SWING = CLOUD_CROSSINGS.reduce((most, a, i) => Math.max(most, ((CLOUD_CROSSINGS[(i + 1) % CLOUD_CROSSINGS.length] - a) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2)), 0);
   const CLOUD_TRACKS = [
-    { radius: 36, speed: 0.48, phase: 0.1, baseY: -4, waveY: 1.5 },
-    { radius: 40, speed: 0.56, phase: 0.6, baseY: 11, waveY: -2.25 }
+    { radius: RADIUS + 6, speed: 0.48, phase: 0.1, baseY: -4, waveY: 1.5 },
+    { radius: RADIUS + 10, speed: 0.56, phase: 0.6, baseY: 11, waveY: -2.25 }
   ];
   const WANDER_COUNT = 36, WANDER_INNER = 5.5;
   const ALTAR_HEIGHT = 0.34, ALTAR_BLOCK_WIDTH = 0.2, ALTAR_BLOCK_ARC = 0.3, ALTAR_RING_GAP = 0.02, ALTAR_MAX_BLOCKS = 512;
@@ -1534,8 +1535,8 @@
   };
   // Themes choose only [side, variant]. The whole standard stays behind and outside the lanterns,
   // on its own cave's rock shoulder. These extents include the kit's crossbar and foot, not just its pole.
-  const CAVE_LANTERN_X = 4.4, CAVE_LANTERN_Z = 1.6;
-  const CAVE_BANNER_X = 5.25, CAVE_BANNER_Z = -2;
+  const CAVE_LANTERN_X = 3.625, CAVE_LANTERN_Z = 1.6;
+  const CAVE_BANNER_X = 4.5, CAVE_BANNER_Z = -6.25;
   const BANNER_HALF_X = 9 / 16, BANNER_HALF_Z = 3 / 16, BANNER_GAP = 1 / 16;
   const checkCaveBanner = (mouth, side) => {
     const u = BL.dressing.U;
@@ -1955,7 +1956,7 @@
   // The lawn: swaying tufts in small clumps across the meadow's grass as one fixed instanced batch, a single
   // draw. Clumps with bare grass between them read as tufts, not a carpet of blades. It follows the painted
   // paths, so it is laid again whenever the island's paths change.
-  const LAWN_CAP = 300;
+  const LAWN_CAP = meadowCount(300);
   // Every tuft owns its slot: it keeps a tuft's width off the roads, off anything claimed on the island (props,
   // dressing, palms, scenery) and a cell apart from every other tuft, checked through a grid of the tufts
   // already laid (tuft index + 1 per cell). The grid is allocated once a page and cleared on each relay.
@@ -2084,7 +2085,7 @@
   // every bedtime walk ends, and out of the south, where the Oogatron faces the pile; the first frame
   // the north pass, one each side where it fits. A trunk stands PALM_PATH off every path; one the pile's ring path
   // grows to is removed.
-  const PALM_COUNT = 8, PALM_CANDIDATES = 400, PALM_GAP = 5, PALM_INNER = 6, PALM_OUTER = MEADOW_OUTER - 2.5;
+  const PALM_COUNT = meadowCount(8), PALM_CANDIDATES = 400, PALM_GAP = 5, PALM_INNER = 6, PALM_OUTER = MEADOW_OUTER - 2.5;
   const PALM_RUN_CLEAR = 3, PALM_STAIR_CLEAR = 6, PALM_SOUTH = 45 * DEG, PALM_PATH = 0.9;
   // The visit's meadow palms, { owner, reservation }, for the ring to take back.
   const meadowPalms = [];
@@ -2189,7 +2190,7 @@
     plantHammock(offRuns, { plant, fits: meadowFits, stands, variant: () => n % 3 });
     // Along the cliff tops, where they break the skyline.
     const cliffTop = (x, z) => island.surfaceAt(x, z) > 2.5 && !nearMouth(x, z, 5);
-    for (let deg = 11, placedTop = 0; deg < 360 && placedTop < 16; deg += 34) {
+    for (let deg = 11, placedTop = 0; deg < 360 && placedTop < ridgeCount(16); deg += 34 * 30 / RADIUS) {
       const size = groveSize();
       for (let k = 0; k < 5; k++) {
         const p = polar(deg + (rand() - 0.5) * 14, lerp(CLIFF_INNER, CLIFF_OUTER, rand()));
@@ -2447,7 +2448,7 @@
   let life = null;
   const buildLife = () => {
     if (renderer.kind === "canvas2d") return;
-    const gulls = BL.dressing.flock({ count: 22, radius: [28, 70], height: [8, 30], seed: 3 });
+    const gulls = BL.dressing.flock({ count: 22, radius: [RADIUS - 2, RADIUS + 40], height: [8, 30], seed: 3 });
     const shore = BL.dressing.flock({ count: 10, radius: [90, 150], height: [SEA_Y + 6, SEA_Y + 20], seed: 8, scale: 3 });
     // Keep the full hulls between the main island's outlying islets and the sea stacks starting at r240.
     const boats = BL.dressing.fleet({ sea: SEA_Y, spots: [[140, 0.4, 5.6], [160, 2.2, 6.8], [125, 3.9, 6.2], [150, 5.1, 5.3], [170, 1.3, 7.3]] });
@@ -4120,14 +4121,14 @@
       }
     };
     yield* pause(slice);
-    cliff(40, 1.4, 3, "tree", (n) => hubModels.tree(n % 4 === 3 ? 3 : n % 3), true);
+    cliff(ridgeCount(40), 1.4, 3, "tree", (n) => hubModels.tree(n % 4 === 3 ? 3 : n % 3), true);
     yield* pause(slice);
-    cliff(30, 1, 0.5, "bush", (n) => hubModels.bush(n % 3));
+    cliff(ridgeCount(30), 1, 0.5, "bush", (n) => hubModels.bush(n % 3));
     spread([
-      { kind: "bush", count: 30, radius: 0.7, geometryAt: (n) => hubModels.bush(n % 3) }
+      { kind: "bush", count: meadowCount(30), radius: 0.7, geometryAt: (n) => hubModels.bush(n % 3) }
     ]);
-    meadow(50, 0.35, "flower", () => hubModels.flowerTuft());
-    meadow(18, 0.3, "grass", () => hubModels.grass());
+    meadow(meadowCount(50), 0.35, "flower", () => hubModels.flowerTuft());
+    meadow(meadowCount(18), 0.3, "grass", () => hubModels.grass());
   };
   const sceneryReason = (o) => {
     const clearance = island.path.debug.ringOuterRadius + SCENERY_CLEARANCE;
@@ -12821,7 +12822,7 @@
     // its glass glows with the islet's lamps.
     if (archLamp) addLamp({ glow: 0, flare: 0, visible: true }, LAMP.arch, archLamp.pool.x, archLamp.pool.y, archLamp.pool.z, true, 1, "bifrost:arch").copyOff = true;
     // Reserve the south stairs before scattering trees. Their tallest crown sets the Oogatron's height.
-    const jx = 0, jz = 28.5;
+    const jx = 0, jz = RADIUS - 1.5;
     claim(jx, jz, 3.8);
     yield* pause(slice);
     addDressingLights();

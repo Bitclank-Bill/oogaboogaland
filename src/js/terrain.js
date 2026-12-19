@@ -241,8 +241,8 @@
   // material-sampling closure.
   const compactCaveLabelsSteps = function* (labels, geometry, grid, unit, origin, slice = null) {
     if (slice && !slice.until) { slice.work = 0; slice.until = performance.now() + slice.budget; }
-    const extents = new Int32Array(8 * 6), regions = [];
-    for (let cave = 0; cave < 8; cave++) {
+    const extents = new Int32Array(CLOCKS.length * 6), regions = [];
+    for (let cave = 0; cave < CLOCKS.length; cave++) {
       const at = cave * 6;
       extents[at] = grid.sx; extents[at + 1] = grid.sy; extents[at + 2] = grid.sz;
       extents[at + 3] = extents[at + 4] = extents[at + 5] = -1;
@@ -250,7 +250,7 @@
     const v = geometry.verts;
     for (const face of geometry.faces) { if (due(slice, 63)) yield* pause(slice);
       const cave = face.matrixCave || 0;
-      if (cave < 1 || cave > 8) continue;
+      if (cave < 1 || cave > CLOCKS.length) continue;
       const at = (cave - 1) * 6;
       for (const vertex of face.i) {
         const n = vertex * 3, x = Math.floor((v[n] - origin.x) / unit), y = Math.floor((v[n + 1] - origin.y) / unit), z = Math.floor((v[n + 2] - origin.z) / unit);
@@ -259,7 +259,7 @@
       }
     }
     let bytes = 0;
-    for (let cave = 0; cave < 8; cave++) {
+    for (let cave = 0; cave < CLOCKS.length; cave++) {
       const at = cave * 6;
       if (extents[at + 3] < 0) continue;
       const x = Math.max(0, extents[at] - 1), y = Math.max(0, extents[at + 1] - 1), z = Math.max(0, extents[at + 2] - 1);
@@ -269,7 +269,7 @@
         const source = ((x + dx) * grid.sy + y + dy) * grid.sz + z, target = (dx * sy + dy) * sz;
         for (let dz = 0; dz < sz; dz++) {
           const label = caveLabel(labels, source + dz);
-          if (label > 0 && label <= 8) data[target + dz] = label;
+          if (label > 0 && label <= CLOCKS.length) data[target + dz] = label;
         }
       } }
       regions.push({ x, y, z, sx, sy, sz, data }); bytes += data.byteLength;
@@ -305,7 +305,7 @@
   // Leave a metre on the rim and below the cap, keeping the existing 30 m working depth on smaller islands.
   const SURFACE = Math.max(30 / UNIT, Math.ceil((DEPTH + 1) / UNIT));
   const SX = 2 * Math.ceil((RADIUS + 1) / UNIT), SY = SURFACE + 9 / UNIT, SZ = SX;
-  const SNAPSHOT = Object.freeze({ version: 3, SX, SY, SZ, UNIT, SURFACE });
+  const SNAPSHOT = Object.freeze({ version: 4, SX, SY, SZ, UNIT, SURFACE });
   // Paths use a grid twice as fine as the voxels, so their edges step at half a voxel.
   const PX = SX * 2, PZ = SZ * 2;
   const ORIGIN = { x: -SX / 2 * UNIT, y: -SURFACE * UNIT, z: -SZ / 2 * UNIT };
@@ -324,8 +324,8 @@
   const PATH_HALF = 0.75;
   const RING_HALF = PATH_HALF * 1.5;
   const PATH_UNIT = UNIT / 2;
-  // At constant path width the spokes and the largest loading ring grow with radius.
-  const PATH_CAPACITY = Math.ceil(32768 * RADIUS / 30);
+  // Reserve room for the extra cave spokes as well as the larger loading ring.
+  const PATH_CAPACITY = Math.ceil(32768 * (RADIUS / 30) ** 2);
   const PATH_LIFT = 0.006;
   const MASTER_PATH_CENTER = 2;
   const GATE_Z = -(RADIUS - 2), PASS_HALF = 2.5, PASS_TOP = 5, TRAIL_HALF = 1;
@@ -356,8 +356,10 @@
     return Math.sqrt(Math.max(0, UNDER_SPHERE_RADIUS * UNDER_SPHERE_RADIUS - reach * reach));
   };
   // CLOCKS entries are [slot, ring clock, tunnel clock].
-  const CLOCKS = [["c11", 11], ["c10", 10], ["c9", 9], ["c730", 7.25, 10.25], ["c1", 1], ["c2", 2], ["c3", 3], ["c5", 4.75, 1.75]];
-  const HEADQUARTERS_CAVE = 9;
+  const CLOCKS = [["c11", 11], ["c10", 10], ["c9", 9], ["c730", 7.25, 10.25], ["c1", 1], ["c2", 2], ["c3", 3], ["c5", 4.75, 1.75],
+    // Append the empty slots so existing cave numbers keep their meaning in the mesh and camera.
+    ["c930", 9.5], ["c1030", 10.5], ["c130", 1.5], ["c230", 2.5]];
+  const HEADQUARTERS_CAVE = CLOCKS.length + 1;
   const HEADQUARTERS_FLOOR = -12.5;
   const HEADQUARTERS_CEILING = -2.75;
   const HEADQUARTERS_HEIGHT = 4.25;
@@ -925,7 +927,11 @@
       }
       const theta = Math.atan2(wx, -wz);
       const rim = bluff > 0 ? r : r + (noise(wx / 6 + 40, wz / 6 + 40) - 0.5) * 2 + (around(theta, 3, 120) - 0.5) * 4;
-      if (rim >= RADIUS) return;
+      // The jagged shoreline can recede behind the bridge anchor. Carry the full deck, including
+      // the diagonal edge cells, out to the last tread before sampling its height for the rainforest.
+      const poolAlong = wx * POOL_X + wz * POOL_Z, poolAcross = Math.abs(wx * POOL_Z - wz * POOL_X);
+      if (rim >= RADIUS && !(poolAlong >= POOL_APPROACH.from && poolAlong <= POOL_APPROACH.to + UNIT
+        && poolAcross <= POOL_APPROACH.halfWidth + UNIT)) return;
       let near = 0;
       for (const f of frames) near = Math.max(near, 1 - smooth((Math.hypot(wx - f.x, wz - f.z) - 5) / 5));
       const edge = MEADOW + (around(theta, 2.2, 30) - 0.5) * 7 * (1 - near);
@@ -974,8 +980,6 @@
         meadow[i] = top === 0 ? 1 : 0;
       }
       // The rainforest crossing gets the same grass-topped, terrain-solid stair terrace, without a trail.
-      const poolAlong = wx * POOL_X + wz * POOL_Z;
-      const poolAcross = Math.abs(wx * POOL_Z - wz * POOL_X);
       if (poolAlong >= POOL_APPROACH.from - 1 && poolAlong <= POOL_APPROACH.to + 0.5 && poolAcross < POOL_APPROACH.halfWidth + POOL_APPROACH.blend) {
         const tread = Math.min(POOL_APPROACH.top, Math.max(0, Math.floor((poolAlong - POOL_APPROACH.from) / POOL_APPROACH.tread) * UNIT));
         const mix = smooth((poolAcross - POOL_APPROACH.halfWidth) / POOL_APPROACH.blend);
@@ -2619,5 +2623,5 @@
     return rememberIsland(cacheKey, BL.terrainSnapshot.create(snapshot));
   };
   const island = (options) => finishBuild(islandSteps(options, null));
-  BL.terrain = { SNAPSHOT, makeGrid, gridGeometry, gridGeometrySteps, compactVertices, compactVerticesSteps, island, islandSteps, islandSnapshotSteps, finishIsland, hasIsland, restoreIslandSnapshot, segmentBoxClear, segmentBoxQueryClear, cutawaySourceFromVox, PALETTE, MAX_HEIGHT, TIMECHAIN, POOL_APPROACH };
+  BL.terrain = { RADIUS, MEADOW, SNAPSHOT, makeGrid, gridGeometry, gridGeometrySteps, compactVertices, compactVerticesSteps, island, islandSteps, islandSnapshotSteps, finishIsland, hasIsland, restoreIslandSnapshot, segmentBoxClear, segmentBoxQueryClear, cutawaySourceFromVox, PALETTE, MAX_HEIGHT, TIMECHAIN, POOL_APPROACH };
 })();

@@ -26131,14 +26131,17 @@ const hubRainforestSteps = { name: "rainforest bridge steps", why: "regression: 
         // The walker is the driven body (a separate one in the hub), not the roster NPC left on its own track.
         const a = drivenOf(B, npc);
         if (B.pilot.aiming !== replay) B.pilot.modeAction("mode-toggle");
-        const x = replay ? 25.38348 : D.x * 25.5 + D.z * across, z = replay ? 8.36988 : D.z * 25.5 - D.x * across;
+        // Keep the original combat replay on its tread when the foot of the stairs moves.
+        const shift = P.SITE.approachFrom - 19, start = P.SITE.approachFrom - 0.5;
+        const x = replay ? 25.38348 + D.x * shift : D.x * start + D.z * across;
+        const z = replay ? 8.36988 + D.z * shift : D.z * start - D.x * across;
         B.pilot.navigate({ position: { x, y: replay ? 4.58241 - a.baseY : B.island.surfaceAt(x, z), z }, yaw: replay ? 13.77019 - Math.PI : Math.atan2(D.x, D.z) + Math.PI, pitch: replay ? 0.105 : 0.25, dist: 8 });
         B.advance(0.2, 1 / 60);
         let stalled = 0, longest = 0, airborne = false;
         key("keydown", "w");
         // Stop at the bridge landing rather than running for the old walking
         // duration, which now carries the faster Ooga beyond the diagonal test lane.
-        for (let i = 0; i < 90 && a.root.position.x * D.x + a.root.position.z * D.z < 33; i++) {
+        for (let i = 0; i < 240 && a.root.position.x * D.x + a.root.position.z * D.z < 48; i++) {
           const p = a.root.position, before = p.x * D.x + p.z * D.z;
           B.advance(1 / 60, 1 / 60);
           stalled = p.x * D.x + p.z * D.z - before < 0.01 ? stalled + 1 : 0;
@@ -26147,7 +26150,7 @@ const hubRainforestSteps = { name: "rainforest bridge steps", why: "regression: 
         key("keyup", "w");
         const top = a.root.position.x * D.x + a.root.position.z * D.z, feet = a.root.position.y - a.baseY;
         key("keydown", "s");
-        for (let i = 0; i < 90 && a.root.position.x * D.x + a.root.position.z * D.z > 26; i++) {
+        for (let i = 0; i < 240 && a.root.position.x * D.x + a.root.position.z * D.z > 30; i++) {
           B.advance(1 / 60, 1 / 60); airborne ||= a.hop > 0.01;
         }
         key("keyup", "s");
@@ -26163,7 +26166,7 @@ const hubRainforestSteps = { name: "rainforest bridge steps", why: "regression: 
     B.pilot.release(true); B.pilot.goPreset("pile");
     return { rows, tails };
   })()`);
-  record("rainforest approach: Oogas walk onto the bridge and back without stopping or jumping, including the reported W-S Bitcoin combat position", r.rows.every(row => row.top > 32 && row.bottom < 27 && row.feet > 5 && row.longest < 4 && !row.airborne), JSON.stringify(r.rows));
+  record("rainforest approach: Oogas walk onto the bridge and back without stopping or jumping, including the reported W-S Bitcoin combat position", r.rows.every(row => row.top > 47 && row.bottom < 31 && row.feet > 5 && row.longest < 4 && !row.airborne), JSON.stringify(r.rows));
   record("rainforest bridge: hanging vines end at the gateways instead of extending through the stair rock", r.tails === 0, JSON.stringify({ tails: r.tails }));
 } };
 // The island opens Ooga Arcade with Space at its mouth; the Mempool is walked into.
@@ -32742,8 +32745,8 @@ const hubDistantEffects = { name: "hub distant effects", why: "rule: distant por
       const a = initial[i], b = initial[j];
       pairs.push({ a, b, sameLane: a.track === b.track, distance: Math.hypot(a.x - b.x, a.z - b.z) });
     }
-    const initialized = initial.length === 18 && [36, 40].every(radius => initial.filter(c => c.track === radius).length === 9)
-      && initial.every(c => Number.isFinite(c.radius) && Math.abs(c.radius - c.track) < 1e-8 && Number.isFinite(c.speed) && c.speed > 0);
+    const initialized = initial.length === 18 && [51, 55].every(radius => initial.filter(c => c.track === radius).length === 9)
+      && initial.every(c => c.inner > B.island.radius && Number.isFinite(c.radius) && Math.abs(c.radius - c.track) < 1e-8 && Number.isFinite(c.speed) && c.speed > 0);
     const out = { count: initial.length, initialized, persistent: true, decorative: true, horizontal: true, tangent: true,
       seconds: 0, laps: 0, radialDrift: 0, minHeight: Infinity, maxHeight: -Infinity, maxVerticalSpeed: 0,
       maxStep: 0, maxTravelExcess: 0, minGap: Infinity, spacingDrift: 0 };
@@ -32791,12 +32794,12 @@ const hubDistantEffects = { name: "hub distant effects", why: "rule: distant por
       D.advanceClouds(dt); sample(dt); out.seconds += dt;
     }
     out.laps = Math.min(...initial.map(c => c.turn / (Math.PI * 2)));
-    out.rings = [36, 40].map(radius => {
+    out.rings = [51, 55].map(radius => {
       const ring = initial.filter(c => c.track === radius && !c.speaker);
       return { radius, count: ring.length, minHeight: Math.min(...ring.map(c => c.minY)), maxHeight: Math.max(...ring.map(c => c.maxY)),
         maxVerticalSpeed: Math.max(...ring.map(c => c.maxVerticalSpeed)),
-        eachCloudDips: ring.every(c => c.minY < (radius === 36 ? -3.9 : 2.1)),
-        eachCloudRises: ring.every(c => c.maxY > (radius === 36 ? 1.9 : 10.9)) };
+        eachCloudDips: ring.every(c => c.minY < (radius === 51 ? -3.9 : 2.1)),
+        eachCloudRises: ring.every(c => c.maxY > (radius === 51 ? 1.9 : 10.9)) };
     });
     out.treetop = Math.max(BL.terrain.MAX_HEIGHT, ...B.props.filter(o => o.prop === "tree").map(o =>
       o.node.position.y + BL.scene.boundsOf(o.node.geometry).max[1] * o.node.scale.y));
@@ -32822,8 +32825,8 @@ const hubDistantEffects = { name: "hub distant effects", why: "rule: distant por
   record("hub distant effects: all 18 decorative clouds keep size, orbit and spacing for two full laps, carry no benches (speakers sit only in a hosted chat's copy), every cloud in its inner -4..2m or outer 2..11m height band, stay horizontal and tangent, and never become collision surfaces", clouds.initialized && clouds.persistent && clouds.decorative && clouds.horizontal && clouds.tangent
     && clouds.seconds > 145 && clouds.laps >= 2 && clouds.radialDrift < 1e-8
     && clouds.rings.length === 2 && clouds.rings.every(ring => ring.eachCloudDips && ring.eachCloudRises
-      && ring.minHeight >= (ring.radius === 36 ? -4 : 2) && ring.maxHeight <= (ring.radius === 36 ? 2 : 11)
-      && ring.maxVerticalSpeed <= (ring.radius === 36 ? 0.2 : 0.25))
+      && ring.minHeight >= (ring.radius === 51 ? -4 : 2) && ring.maxHeight <= (ring.radius === 51 ? 2 : 11)
+      && ring.maxVerticalSpeed <= (ring.radius === 51 ? 0.2 : 0.25))
     && clouds.speakers.length === 0 && clouds.rings.every(ring => ring.count === 9)
     && clouds.maxTravelExcess < 1e-7 && clouds.minGap > 0 && clouds.spacingDrift < 1e-8
     && clouds.cutaway?.selected && clouds.cutaway.view === "shoulder" && clouds.cutaway.combat && !clouds.cutaway.active && clouds.cutaway.mix === 0 && clouds.cutaway.heights
@@ -61071,7 +61074,7 @@ const terrainCacheChecks = async () => {
 // must keep its golden digest, and the snapshot's queries, rehydrated after a structured clone (the Worker's and
 // IndexedDB's codec), must answer exactly as the direct build does on a seeded sample of every query.
 // Exact Float64 mesh bytes from the expanded island on Apple silicon and the Linux CI runner.
-const TERRAIN_GOLDEN = process.platform === "darwin" && process.arch === "arm64" ? "09fff82c47809482" : "5eada84f2c4c78a7";
+const TERRAIN_GOLDEN = process.platform === "darwin" && process.arch === "arm64" ? "d5208237642783cb" : "5eada84f2c4c78a7";
 const terrainParityChecks = (BL, island) => {
   const islandDigest = (built) => {
     const h = createHash("sha256"), g = built.geometry, faces = g.faces;
@@ -65020,7 +65023,8 @@ const unitChecks = async () => {
   {
     const expected = {
       c11: [6.25, 0.75, 6.75], c10: [6.25, 0.75, 6.75], c9: [7, 0.5, 6.75],
-      c1: [6.25, 0.75, 6.75], c2: [6.25, 0.75, 6.75], c3: [7, 0.5, 7]
+      c1: [6.25, 0.75, 6.75], c2: [6.25, 0.75, 6.75], c3: [7, 0.5, 7],
+      c930: [6.25, 0.75, 6.75], c1030: [6.25, 0.75, 6.75], c130: [6.25, 0.75, 6.75], c230: [6.25, 0.75, 6.75]
     };
     const column = { caveIndex: 0, floor: 0, ceiling: 0 }, rows = [];
     for (let caveIndex = 0; caveIndex < island.mouths.length; caveIndex++) {
@@ -65043,7 +65047,7 @@ const unitChecks = async () => {
         swept: island.voxelSegmentClearAt(sweepFrom.x, 0.05, sweepFrom.z, sweepTo.x, 0.05, sweepTo.z, 0.3, 1.7), walls: walls.every((p) => island.solidAt(p.x, 1, p.z)) });
     }
     const ramps = island.mouths.filter((mouth) => mouth.id === "c730" || mouth.id === "c5");
-    record("surface caves: every non-HQ mouth uses a terrain-fitted full-height carved chamber with owned air, solid floors, roofs and enclosing walls", rows.length === 6 && [...new Set(rows.map((row) => row.id))].sort().join() === Object.keys(expected).sort().join()
+    record("surface caves: every non-HQ mouth uses a terrain-fitted full-height carved chamber with owned air, solid floors, roofs and enclosing walls", rows.length === 10 && [...new Set(rows.map((row) => row.id))].sort().join() === Object.keys(expected).sort().join()
       && rows.every((row) => row.dimensions && row.samples === (row.id === "c3" ? 36 : 33) && row.owned && row.clear && row.enclosed && row.swept && row.walls)
       && ramps.length === 2 && ramps.every((mouth) => mouth.room.w === 6 && mouth.room.h === 4 && mouth.room.from === 2.5 && mouth.room.to === 6.5), JSON.stringify({ rows, ramps: ramps.map((mouth) => ({ id: mouth.id, room: mouth.room })) }));
     // #554: the Arcade cave's four cabinets stand in the recesses the terrain cuts, at the seats the room is told.
