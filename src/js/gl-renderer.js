@@ -1775,18 +1775,18 @@ void main() {
     col += uSun * uDirectStrength * sunlit * (0.62 * pow(spec, 86.0) + 0.15 * pow(spec, 9.0));
   }
   // Glass, packed normal length 1.25. Reflect a bright sky down to the horizon and a darker ground below.
-  // Even a glowing lens can catch the sun. Let its own colour take over at night.
-  if (nl > 1.15 && nl < 1.65 && uDirectStrength > 0.0) {
+  // Even a glowing lens can catch the sun. The fade starts above moonlight's 0.26, so at night it keeps its own colour.
+  if (nl > 1.15 && nl < 1.65 && uDirectStrength > 0.26) {
     if (emissive >= 1.0) lightFactorAt(n, sunlit);
     vec3 v = normalize(viewTowardEye(vWorld)), r = reflect(-v, n);
     float fres = pow(1.0 - clamp(dot(v, n), 0.0, 1.0), 3.0);
     float sky = smoothstep(-0.04, 0.04, r.y);
     vec3 skyc = uSky * (2.0 - 0.95 * smoothstep(0.0, 0.2, r.y));
     vec3 env = mix(uGround * 0.55, skyc, sky);
-    float day = smoothstep(0.0, 0.6, uDirectStrength);
+    float day = smoothstep(0.26, 0.6, uDirectStrength);
     col = mix(col, env, day * (0.12 + 0.4 * sky + 0.36 * fres));
     float spec = clamp(dot(r, uLightDir), 0.0, 1.0);
-    col += uSun * uDirectStrength * sunlit * (3.2 * pow(spec, 180.0) + 0.45 * pow(spec, 24.0));
+    col += uSun * uDirectStrength * day * sunlit * (3.2 * pow(spec, 180.0) + 0.45 * pow(spec, 24.0));
   }
   col = mix(col, vec3(1.0, 0.86, 0.45), vParams.y * 0.4);
   float tip = clamp(vParams.z, 0.0, 1.0) * (1.0 - step(1.5, vParams.z));
