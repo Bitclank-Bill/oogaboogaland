@@ -28206,6 +28206,8 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
     const visible = selector => { const e = node.querySelector(selector); return e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden'; };
     return { id: node.id, caption: node.querySelector('.board-caption').textContent,
       head: visible('.panel-head'), foot: visible('.board-nav'), resize: visible('.board-resize'),
+      paused: node.querySelector('.board-pause').getAttribute('aria-pressed') === 'true',
+      canvasWidth: screen.width, canvasHeight: screen.height,
       expanded: screen.getAttribute('aria-expanded'), x: r.x, y: r.y, width: r.width, height: r.height,
       fits: r.x >= 0 && r.y >= 0 && r.right <= innerWidth + 1
         && s.width > 0 && s.height > 0 && s.x >= r.x && s.y >= r.y && s.right <= r.right + 1 && s.bottom <= innerHeight + 1,
@@ -28230,8 +28232,9 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
     await b.sleep(40);
     await Promise.all([down, b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [], timestamp: Date.now() / 1000 })]);
   };
-  const move = async (id, x, y, blocked = false) => {
-    const from = await point(id, ".panel-head", 0.2, 0.05), state = (await read()).find(row => row.id === id);
+  const move = async (id, x, y, blocked = false, selector = ".panel-head") => {
+    const from = selector === ".panel-head" ? await point(id, selector, 0.2, 0.05) : await point(id, selector);
+    const state = (await read()).find(row => row.id === id);
     const to = { x: from.x + x - state.x, y: from.y + y - state.y };
     const steps = blocked ? 1 : 4;
     if (!mobile) await b.drag(from, to, steps);
@@ -28241,7 +28244,8 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
       await b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     }
     const moved = (await read()).find(row => row.id === id);
-    if (!blocked) record(`Oogatron ${mode}: window moves through its header`, Math.abs(moved.x - x) < 1 && Math.abs(moved.y - y) < 1, JSON.stringify(moved));
+    if (!blocked) record(`Oogatron ${mode}: drag from ${selector} moves the window without activating its controls`,
+      Math.abs(moved.x - x) < 1 && Math.abs(moved.y - y) < 1 && moved.head === state.head && moved.paused === state.paused, JSON.stringify(moved));
     return moved;
   };
   const open = async () => {
@@ -28259,12 +28263,16 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
   await move(first, mobile ? 0 : 40, 80);
   await press(first, ".board-screen", 0.03, 0.03);
   const hidden = (await read())[0];
+  await move(first, hidden.x, hidden.y + 24, false, ".board-screen");
+  await move(first, hidden.x, hidden.y, false, ".board-screen");
   await press(first, ".board-screen", 0.97, 0.97);
   const shown = (await read())[0];
   record(`Oogatron ${mode}: screen corners make both sections transparent and restore them without moving or enlarging the screen`,
     !hidden.head && !hidden.foot && hidden.transparent && hidden.through && shown.head && shown.foot && shown.resize
       && ["x", "y", "width", "height", "screenX", "screenY", "screenWidth", "screenHeight"].every(key => hidden[key] === shown[key]),
     JSON.stringify({ hidden, shown }));
+  await move(first, shown.x, shown.y + 24, false, ".board-pause");
+  await move(first, shown.x, shown.y, false, ".board-screen");
   await press(first, ".board-screen");
   const second = await open();
   await press(second, ".board-nav [data-action='board-next']");
@@ -28313,6 +28321,14 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
   await move(moving.id, moving.x, moving.y);
   await press(fixed.id, ".board-screen");
   await press(fixed.id, "[data-action='board-close']");
+  if (!mobile) {
+    const before = (await read())[0], from = await point(before.id, '.board-side[data-side="right"]');
+    await b.drag(from, { x: from.x + 120, y: from.y }, 4);
+    const wider = (await read())[0];
+    record("Oogatron desktop: the side grip adds drawing space without stretching the rows or moving the opposite edge",
+      wider.x === before.x && wider.width > before.width && wider.screenHeight === before.screenHeight
+        && wider.canvasWidth > before.canvasWidth && wider.canvasHeight === before.canvasHeight && wider.head, JSON.stringify({ before, wider }));
+  }
   const edge = (await read()).find(row => row.caption === "Recent activity"), viewportHeight = await b.evaluate("innerHeight");
   await move(edge.id, edge.x, viewportHeight - (edge.screenY - edge.y + edge.screenHeight));
   await press(edge.id, ".board-screen");
@@ -31060,11 +31076,11 @@ const bifrostDsb = { name: "bifrost dsb round trip", why: "playthrough: the same
   const pictured = await untilPage(b, 'B.scene === "bifrost" && !B.transitioning && B.bifrost.scene.windows.filter(w => w.kind === "travel").every(w => w.picture.owned)', 15000);
   if (!pictured) throw new Error("Bifrost previews did not finish before the destination failure fixture");
   await b.evaluate(`(() => {
-    const probe = window.__bifrostDsb = { load: BL.deferred.load, calls: 0 };
-    BL.deferred.load = group => {
-      if (group !== "dsb") return probe.load(group);
+    // The source page already carries DSB. Fail the actual preparation the director awaits on a cold download.
+    const probe = window.__bifrostDsb = { prepare: BL.scenes.dsb.prepare, calls: 0 };
+    BL.scenes.dsb.prepare = function (...args) {
       if (++probe.calls === 1) return Promise.reject(new Error("503"));
-      return probe.load(group);
+      return probe.prepare.apply(this, args);
     };
   })()`);
   try {
@@ -31088,12 +31104,14 @@ const bifrostDsb = { name: "bifrost dsb round trip", why: "playthrough: the same
         x: p?.x ?? null, z: p?.z ?? null, inside: !!p && !!w && p.x * w.sn + p.z * w.c - BL.bifrostModels.HALL.r <= BL.bifrostModels.WINDOW.plane };
     })()`);
     await walkToward(b, outKey[0], outKey[1], 1.5);
-    const there = await b.evaluate(`(() => { const B = window.__ooga; for (let i = 0; i < 240 && (B.transitioning || B.scene !== "dsb"); i++) B.advance(1 / 30, 1 / 30); return { scene: B.scene, ooga: B.dsb ? B.dsb.avatar.traits.name : null, loads: window.__bifrostDsb.calls }; })()`);
+    // Geometry and uploads run in separate tasks. Fixed steps alone can leave the director between scenes.
+    const arrived = await untilPage(b, 'B.scene === "dsb" && !B.transitioning', 15000);
+    const there = await b.evaluate(`(() => { const B = window.__ooga; return { scene: B.scene, ooga: B.dsb ? B.dsb.avatar.traits.name : null, loads: window.__bifrostDsb.calls }; })()`);
     record("bifrost dsb destination: a refused download returns control to the same Ooga without another attempt in the field, and walking back then crossing retries once",
       recovered && refused.scene === "bifrost" && !refused.transitioning && refused.loads === 1 && refused.ooga === "portlandhodl"
       && moved.scene === "bifrost" && moved.loads === 1 && moved.ooga === "portlandhodl" && moved.inside
       && refused.at && Math.hypot(moved.x - refused.at.x, moved.z - refused.at.z) > 0.3
-      && there.scene === "dsb" && there.ooga === "portlandhodl" && there.loads === 2, JSON.stringify({ refused, moved, there }));
+      && arrived && there.scene === "dsb" && there.ooga === "portlandhodl" && there.loads === 2, JSON.stringify({ refused, moved, arrived, there }));
     if (there.scene === "dsb") {
       await b.evaluate(`(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "w" })); BL.scenes.dsb.update(__ooga.audio.duration + 1, 1); window.dispatchEvent(new KeyboardEvent("keyup", { key: "w" })); document.querySelector('[data-action="dsb-skip"]').click(); })()`);
       await dsbExit(b, "bifrost");
@@ -31101,7 +31119,7 @@ const bifrostDsb = { name: "bifrost dsb round trip", why: "playthrough: the same
     const back = await b.evaluate(`(() => { const B = window.__ooga, d = B.scene === "bifrost" && B.bifrost, a = d && d.avatar, w = d && d.scene.windows.find((w) => w.row.scene === "dsb"), p = a && a.root.position; return { scene: B.scene, ooga: a ? a.traits.name : null, along: p ? +(p.x * w.sn + p.z * w.c - window.BL.bifrostModels.HALL.r).toFixed(2) : null, across: p ? +(p.x * w.c - p.z * w.sn).toFixed(2) : null }; })()`);
     record("bifrost dsb round trip: walking through the DSB window takes the same Ooga into DSB Land, and DSB's gate home brings it back into the chamber, standing before the DSB window", there.scene === "dsb" && there.ooga === "portlandhodl" && back.scene === "bifrost" && back.ooga === "portlandhodl" && back.along > -3.5 && back.along < -2 && Math.abs(back.across) < 0.5, JSON.stringify({ there, back }));
   } finally {
-    await b.evaluate(`(() => { const probe = window.__bifrostDsb; if (probe) { BL.deferred.load = probe.load; delete window.__bifrostDsb; } })()`);
+    await b.evaluate(`(() => { const probe = window.__bifrostDsb; if (probe) { BL.scenes.dsb.prepare = probe.prepare; delete window.__bifrostDsb; } })()`);
   }
 } };
 // The poker room's window: from the chamber straight into the room, without the fade, as the room's mirror back does,
@@ -31131,12 +31149,22 @@ const bifrostPoker = { name: "bifrost poker round trip", why: "playthrough: the 
         B.advance(1 / 60, 1 / 60);
         if (started < 0 && B.transitioning) started = i;
         fade = Math.max(fade, B.fade);
-        if (building) { await building; building = null; }
+        if (building) {
+          await building;
+          building = null;
+          // Let runCrossingBuild forward the result and the director settle it before the next fixed step.
+          await new Promise(resolve => queueMicrotask(resolve));
+        }
         if (B.scene === "poker") arrived = i;
       }
     } finally { tasks.run = run; key(false); }
     return { scene: B.scene, ooga: B.crew && B.crew.player ? B.crew.player.traits.name : null, steps: arrived - started, started, fade }; })()`);
   if (there.scene === "poker") {
+    // The portrait painters survive the crossing. A painter closing over the visit kept its input and audio alive.
+    await b.evaluate(`(() => {
+      const room = BL.scenes.poker;
+      window.__denVisit = [new WeakRef(room.input), new WeakRef(room.debug.poker.audio)];
+    })()`);
     // The poker scene's debug handle carries no camera, so the key that walks toward its mirror (+z) on screen is read
     // from the scene's own.
     const out = await b.evaluate(`(() => { const B = window.__ooga; B.pilot.navigate({ position: { x: 0, y: 0, z: 31 }, target: { x: 0, y: 1, z: 35 }, yaw: Math.PI, pitch: 0.15, dist: 4 }); B.advance(0.5, 1 / 60);
@@ -31149,6 +31177,15 @@ const bifrostPoker = { name: "bifrost poker round trip", why: "playthrough: the 
   }
   const back = await b.evaluate(`(() => { const B = window.__ooga; for (let i = 0; i < 60 && (B.transitioning || B.scene !== "bifrost"); i++) B.advance(1 / 30, 1 / 30); const d = B.scene === "bifrost" && B.bifrost, a = d && d.avatar, w = d && d.scene.windows.find((w) => w.row.scene === "poker"), p = a && a.root.position; return { scene: B.scene, ooga: a ? a.traits.name : null, along: p ? +(p.x * w.sn + p.z * w.c - window.BL.bifrostModels.HALL.r).toFixed(2) : null, across: p ? +(p.x * w.c - p.z * w.sn).toFixed(2) : null }; })()`);
   record("bifrost poker round trip: walking through the poker window takes the same Ooga straight into the poker room, without the fade, and the room's mirror brings it back into the chamber, standing before that window", there.scene === "poker" && there.ooga === "portlandhodl" && there.started >= 0 && there.steps >= 0 && there.steps <= 2 && there.fade === 0 && back.scene === "bifrost" && back.ooga === "portlandhodl" && back.along > -3.5 && back.along < -2 && Math.abs(back.across) < 0.5, JSON.stringify({ there, back }));
+  if (there.scene === "poker" && back.scene === "bifrost") {
+    await b.send("HeapProfiler.collectGarbage");
+    const retained = await b.evaluate(`(() => {
+      const [input, audio] = window.__denVisit;
+      delete window.__denVisit;
+      return { input: !!input.deref(), audio: !!audio.deref() };
+    })()`);
+    record("bifrost poker round trip: the departed room releases its input and audio", !retained.input && !retained.audio, JSON.stringify(retained));
+  }
 } };
 // ₿IFRÖST's secret way, the ring under the islet's back (bifrost-isle.js `secret`): an Ooga jetting up into it on a
 // locked save is told once that Cold Storage is sealed and falls on; the address's place alone never opens it; once the
