@@ -6,15 +6,12 @@
   const rear=-G.END_Z, west=G.WEST_X, outerWest=west-1800, outerRear=rear-150, outerEast=G.SIDE_X+3*(82-G.SIDE_X);
   const {outer:rim,extents:vault}=BL.pokerTreasuryLayout.outline;
   const crossing=BL.pokerCrossing,stationBank=BL.pokerRailway.stationBank;
-  // Keep the step back to the offshore falls a full basin width past the
-  // bank, outside the view through the garden arches.
+  // Keep the reef a full basin width past the bank.
   const south=80, shoulder=crossing.BANK.z0-south;
-  // Extend only the volcanic bay. The chapel, coastal breach and weirs
-  // keep their original positions on the two sides of the headland.
+  // Extend only the volcanic bay beyond the headland.
   const summitZ=108,farBank=summitZ+72,volcanoWest=-60;
-  // Extend the southern shore past the chapel so the basin surrounds the whole island.
-  // The east and south arms join the existing water around the dry casino. The old
-  // falls still meet the feeding sites beyond the two shoulders of the new cove.
+  // The basin surrounds the chapel. Its western edges meet open water,
+  // so only the bar and rear feeding sites send waves over a weir.
   const outline=[[48,rear],[outerEast,rear],[outerEast,outerRear],[outerWest,outerRear],
     [outerWest,G.END_Z],[shoulder,G.END_Z],[shoulder,south],[volcanoWest,south],[volcanoWest,farBank],[48,farBank]];
   const shore=[[west,G.END_Z],[G.SIDE_X,G.END_Z],[G.SIDE_X,rear],[vault.x1,rear],
@@ -563,7 +560,7 @@
       const w=BL.pokerBlueWhale.build(root,x < -200?g.offshoreWhale:g.whale,sizes[i%3]);
       // Keep the offshore pods the same distance from the extended waterfront.
       w.offsetX=x ? x-BL.pokerFloor.WEST_EXTENSION : 0;w.offsetZ=x===0?-10:z<40?z-60:z;
-      w.spillZ=x===0?rear:z<40?outerRear:w.offsetX+spillX<shoulder?G.END_Z:south;
+      w.spillZ=x===0?rear:z<40?outerRear:null;
       // The bar weir stops at the first corner of the basin.
       w.spillSpan=x===0?Math.min(spillWidth,spillX-outline[0][0]):spillWidth;
       w.lane=i%3-1;w.side=i%2?-1:1;
@@ -615,7 +612,7 @@
       }
       const w=residents[active];
       impactAge=w?since-10-w.contact:Infinity;
-      breach.update(since-10,w,calm,x,z,w?w.spillZ-w.offsetZ:rear);
+      breach.update(since-10,w,calm,x,z);
     };
     return {residents,breach,update,get impactAge(){return impactAge;}};
   };
