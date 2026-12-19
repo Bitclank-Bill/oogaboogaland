@@ -457,7 +457,7 @@
     const signature = (entry, rec) => {
       const cave = entry.cave, flags = rec.signature | 0, count = flags >> 1 & 63;
       if (cave.traits.power) cave.powered = !!(flags & 1);
-      else if (cave.tint) BL.crew.wearTint(cave, flags & 1);
+      else if (cave.tint && !BL.crew.stretches(cave)) BL.crew.wearTint(cave, flags & 1);
       if (count === entry.puffs) return;
       if (entry.puffs >= 0 && cave.traits.gasMask && cave.root.visible) cave.maskBreath?.cue();
       entry.puffs = count;
@@ -768,7 +768,14 @@
           if (arriving.delete(rec.id)) entry.beamIn = BEAM_S;
         }
         if (!entry.gorilla && BL.characterLive?.outdated(entry.cave)) renew(entry);
-        if (!entry.gorilla) BL.equipment?.applyRemote(entry.cave, rec.id);
+        if (!entry.gorilla) {
+          const cave = entry.cave;
+          BL.equipment?.applyRemote(cave, rec.id);
+          if (BL.crew.stretches(cave)) {
+            BL.appleLegs.set(cave, !!(rec.signature & 1));
+            cave.parts.legR.seatHeight = rec.visualBody && rec.visual?.[22] ? rec.visual[22] * .015 : undefined;
+          }
+        }
         // A copy this page drove when the body arrived (another tab's takeover) becomes its ghost once let go.
         if (ghost && crew && !entry.gorilla && !entry.ghosted) {
           const cave = crew.cavemen.get(entry.name);

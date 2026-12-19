@@ -55204,6 +55204,34 @@ const frameV2Checks = BL => {
     record("Body Frame V2: a live revision keeps the thigh joined to the new knee through walking, sitting and running " + traits.name,
       swapped && lap && joined() && other.parts.legR.skins.stand === standing);
   }
+  {
+    // Rule: extending the apple moves the hip by exactly the extra leg length. A turn mid-growth,
+    // a seat and a return to the original length must leave another copy of that build untouched.
+    const small = { ...BL.characters.traitsFor("frame-check-legs"), frame: 2, height: .74 };
+    const actor = BL.models.caveman(small), copy = BL.models.caveman(small), p = actor.parts;
+    const original = p.legR.skins, hip = actor.hip, knee = p.shinR.position.y;
+    actor.baseY = hip;
+    actor.camp = { seat: null };
+    BL.appleLegs.start(actor, true);
+    BL.appleLegs.step(actor, .4);
+    const half = actor.hip;
+    BL.appleLegs.start(actor, false);
+    BL.appleLegs.step(actor, .15);
+    const reversing = hip < actor.hip && actor.hip < half;
+    BL.appleLegs.start(actor, true);
+    BL.appleLegs.step(actor, 1);
+    let sole = Infinity;
+    const v = p.legR.geometry.verts;
+    for (let i = 1; i < v.length; i += 3) sole = Math.min(sole, v[i] + actor.root.position.y);
+    p.legR.seatHeight = .44;
+    BL.bodyFrameV2.poseSeatedLegs(p, "seated");
+    const bent = p.shinR.visible && p.shinR.rotation.x > 0 && p.kneeR.every(b => b.visible);
+    BL.bodyFrameV2.poseSeatedLegs(p, "stand");
+    BL.appleLegs.set(actor, false);
+    record("Body Frame V2: reverse extension, keep the soles down, bend for a chair and recover the original joints",
+      reversing && Math.abs(sole) < 1e-5 && bent && actor.hip === hip && Math.abs(actor.root.position.y - hip) < 1e-6 &&
+      p.legR.skins === original && copy.parts.legR.skins.stand === original.stand && p.shinR.position.y === knee && !p.shinR.visible);
+  }
   // Simulate a prior release with a stale shared mesh, then a character-authored replacement.
   const name = "frame-check-bake", traits = BL.characters.traitsFor(name);
   const template = BL.models.templateFor(traits), standard = template.skins.gun.default;

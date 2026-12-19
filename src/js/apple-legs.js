@@ -1,0 +1,112 @@
+// The articulated apple's signature. Templates share a bounded set of lengths. Only the copy wearing them
+// moves its joints. The root follows the hips on foot, while a chair keeps its own hip position.
+(() => {
+  "use strict";
+  const BL = window.BL, forms = new WeakMap();
+  // Match pilot.appleEye. A six-foot adult's eyes sit about twelve centimetres below the crown.
+  const EYE = 1.71, STEPS = 24, DURATION = .8, SIDES = ["L", "R"];
+  const eyeOffset = cave => cave.parts.head.position.y + 3.335 * cave.traits.height / 16;
+  const between = (x, a, b) => Math.max(0, Math.min(1, (x - a) / (b - a)));
+  const stretch = (source, upper, lower, knee, ankle) => {
+    const verts = (source.verts || BL.compactGeometry.storageOf(source).verts).slice();
+    // Leave the rings either side of the knee, the cuffs and the whole shoe rigid.
+    for (let i = 1; i < verts.length; i += 3) {
+      const d = -verts[i];
+      verts[i] -= upper * between(d, 0, knee * .85) + lower * between(d, knee + ankle * .15, knee + ankle * .49);
+    }
+    return { ...source, verts };
+  };
+  const build = (template, lift, full) => {
+    const p = template.parts;
+    const form = { lift, high: {}, normal: {} };
+    for (const side of SIDES) {
+      const leg = p["leg" + side].skins, shin = p["shin" + side], foot = p["foot" + side];
+      const knee = -shin.position.y, ankle = -foot.position.y;
+      form.normal[side] = { leg, shin: shin.skins, knee: -knee, ankle: -ankle };
+      // At a high counter or on a booster, put more of the extension below the knee so it clears the rail.
+      for (const rig of full ? [form, form.high] : [form]) {
+        const upper = rig === form ? lift * .48 : Math.min(lift * .48, .15), lower = lift - upper;
+        const thigh = stretch(leg.thigh, upper, 0, knee, ankle);
+        rig[side] = {
+          leg: { stand: stretch(leg.stand, upper, lower, knee, ankle), thigh, seated: { ...thigh }, ground: { ...thigh } },
+          shin: { calf: stretch(shin.skins.calf, 0, lower, 0, ankle) },
+          knee: -knee - upper, ankle: -ankle - lower
+        };
+      }
+    }
+    return form;
+  };
+  // Build the in-between lengths once, at the key press. Other pages and newly possessed copies
+  // only need the end pose. Keep every joint and the shoes at the right height even mid-stride.
+  const lengths = (t, animate) => {
+    let list = forms.get(t);
+    if (!list) {
+      list = [null];
+      list[STEPS] = build(t, Math.max(0, EYE - t.hip - eyeOffset(t)), true);
+      forms.set(t, list);
+    }
+    if (animate && !list[1]) {
+      for (let i = 1; i < STEPS; i++) {
+        const x = i / STEPS;
+        list[i] = build(t, list[STEPS].lift * x * x * (3 - 2 * x), false);
+      }
+    }
+    return list;
+  };
+  const fitLeg = (leg, shin, foot, bands, rig) => {
+    const pose = leg.geometry === leg.skins.thigh ? "thigh" : leg.geometry === leg.skins.seated ? "seated"
+      : leg.geometry === leg.skins.ground ? "ground" : "stand";
+    leg.skins = rig.leg;
+    shin.skins = rig.shin;
+    leg.geometry = leg.skins[pose];
+    shin.geometry = shin.skins.calf;
+    shin.position.y = rig.knee;
+    foot.position.y = rig.ankle;
+    for (let i = 0; i < bands.length; i++) bands[i].position.y = rig.knee;
+  };
+  const fit = (p, rig) => {
+    fitLeg(p.legR, p.shinR, p.footR, p.kneeR, rig.R);
+    fitLeg(p.legL, p.shinL, p.footL, p.kneeL, rig.L);
+  };
+  const seat = (p, high) => {
+    const form = p.legR.long;
+    if (form && high !== p.legR.highSeat) {
+      p.legR.highSeat = high;
+      fit(p, high ? form.high : form);
+    }
+  };
+  const apply = (cave, form) => {
+    if ((cave.legForm || null) === form) return;
+    const t = cave.template, p = cave.parts, on = !!form;
+    const delta = (form?.lift || 0) - (cave.legForm?.lift || 0);
+    p.legR.long = form;
+    p.legR.highSeat = false;
+    fit(p, on ? form : cave.legForm.normal);
+    if (!on) p.legR.rotation.y = p.legL.rotation.y = 0;
+    cave.legForm = form;
+    if (!cave.camp?.seat && cave.baseY !== undefined) cave.root.position.y += delta;
+    if (cave.baseY !== undefined) cave.baseY = t.root.position.y + (on ? form.lift : 0);
+    cave.hip = t.hip + (on ? form.lift : 0);
+    cave.headOffset = t.headOffset + (on ? form.lift : 0);
+    if (cave.bodyHeight !== undefined) cave.bodyHeight += delta;
+    if (cave.pet) cave.pet.lift -= delta;
+    cave.seatBuild = null;
+    cave.seatFwd = undefined;
+  };
+  const set = (cave, on) => {
+    cave.legTime = on ? 1 : 0;
+    cave.legDirection = 0;
+    apply(cave, on ? lengths(cave.template, false)[STEPS] : null);
+  };
+  const start = (cave, on) => {
+    if (cave.camp.seat) return set(cave, on);
+    lengths(cave.template, true);
+    cave.legDirection = on ? 1 : -1;
+  };
+  const step = (cave, dt) => {
+    const t = cave.legTime = Math.max(0, Math.min(1, (cave.legTime || 0) + cave.legDirection * dt / DURATION));
+    if (t === 0 || t === 1) cave.legDirection = 0;
+    apply(cave, forms.get(cave.template)[Math.round(t * STEPS)]);
+  };
+  BL.appleLegs = { set, seat, start, step };
+})();
