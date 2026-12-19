@@ -171,9 +171,15 @@ writeFileSync(join(out, "llms.txt"), `# ${name}
 
 > A floating island in the browser where cavemen, the Oogas, stand for the contributors of OogaBoogaX, with caves of projects and an arcade of games. Its source is ${repo}.
 
+## Getting started
+
+Before setup, check the [current agent instructions](${repo}/blob/rock/AGENTS.md) and the relevant guides on rock. For character requests use the current [GitHub guide](${repo}/blob/rock/docs/make-your-ooga.md) if the site copy is older. Handle the checks yourself.
+
+For a first conversation about making an Ooga or contributing to the game, match the player's experience. If unclear, ask once whether they've coded or built anything with an AI helper before. Default to everyday language, one short question at a time. Handle the technical work yourself. For a first contribution, follow [Helping someone get started](${repo}/blob/rock/AGENTS.md#helping-someone-get-started).
+
 ## Make a character
 
-For "make me a character in ooga booga land" or a similar request, read the [official character guide](${site}/${guide}) and follow it from section 1. Ask short questions, offer an optional pet and show actual studio previews. Wait for approval before committing, publishing or submitting.
+For "make me a character in ooga booga land" or a similar request, read the [official character guide](${site}/${guide}) and follow it from section 1. If you cannot verify the current guide on rock, say so and help plan the look in chat only. Ask one short question at a time, offer an optional pet and show actual studio previews when available. Wait for approval before creating, committing, publishing or submitting.
 
 Keep design rounds local. With permission, publish the finished design to the player's own ooga-characters repository. For a new or empty repository, push the first commit to rock and verify that rock is the default branch. If it already has commits, follow its default branch. Then they sign in at ${site} with GitHub: any GitHub account has an Ooga at once, named by its login in lower case, and the island wears the one in their repository within about a minute. The guide's section 1 checks first whether joining is open.
 

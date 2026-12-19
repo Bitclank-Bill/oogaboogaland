@@ -20620,23 +20620,91 @@ const highscoreClientChecks = async () => {
 };
 // A page that has heard no donation yet still names where to resume from: a tip paid while its socket is down is replayed.
 const donationResumeCheck = async () => {
-  const sockets = [], timers = [];
-  const context = { window: { setTimeout: fn => { const t = { fn }; timers.push(t); return t; }, clearTimeout: () => {} }, location: { protocol: "https:", origin: "https://site.test" },
+  const sockets = [], timers = new Set(), played = [], seen = [], document = new EventTarget();
+  const window = Object.assign(new EventTarget(), {
+    setTimeout(fn, ms) { const t = { fn, ms }; timers.add(t); return t; },
+    clearTimeout(t) { timers.delete(t); }
+  });
+  const fire = () => { const [t] = timers; timers.delete(t); t.fn(); };
+  const context = { window, document, location: { protocol: "https:", origin: "https://site.test" },
+    fetch: async path => ({ ok: true, json: async () => path === "/donations/onchain" ? { address: "syntheticAddress", sats: 1000 }
+      : { request: "request", invoice: { id: "tip", expires: Date.now() / 1000 + 600, bolt11: "lnbc-test" } } }),
     WebSocket: class { constructor(url) { this.url = url; sockets.push(this); } close() { this.closed = true; } } };
   runInNewContext(await readFile(new URL("../src/js/donations.js", import.meta.url), "utf8"), context);
   const D = context.window.BL.donations;
   D.useOrigin();
-  const stop = D.subscribe(() => {});
+  const stop = D.subscribe(d => { played.push(d.id); D.receivedOwnInvoice(d.id); }, { onSeen: (id, sats, due, left) => seen.push([id, sats, due, left]) });
   const first = sockets.at(-1), row = (id, seq) => ({ id, sats: 1000, handle: "a", message: "", at: Date.now(), bananas: 0.25, seq });
   first.onmessage({ data: JSON.stringify({ type: "recent", entries: [row("older", 8), row("newest", 9)] }) });
   first.onclose();
-  timers.at(-1).fn();
+  fire();
   record("donation socket: a page that has played no donation resumes from the newest row of its snapshot", sockets.at(-1) !== first && sockets.at(-1).url.endsWith("?after=newest"), sockets.at(-1).url);
+  // Regression: a wallet switch or a silent connection could leave the last tally labelled live indefinitely.
+  const message = data => sockets.at(-1).onmessage({ data: JSON.stringify(data) });
+  const tally = count => message({ type: "tally", count, sats: count * 1000, bananas: count * 0.25, last: 1000, hours: [] });
+  const second = sockets.at(-1);
+  second.onopen(); tally(9);
+  const quiet = [...timers][0].ms;
+  const quote = await D.invoice({ sats: 1000 });
+  const paying = timers.size === 1 && [...timers][0].ms < quiet;
+  fire();
+  const third = sockets.at(-1);
+  const recovering = !second.closed && third !== second && third.url.endsWith("?after=newest")
+    && !D.state.synced && D.state.tally.count === 9;
+  third.onopen(); tally(9);
+  const recovered = recovering && second.closed && !second.onmessage && [...timers][0].ms < quiet;
+  // Back can return to the same Lightning QR both before an address arrives and after it is shown.
+  const kioskContext = { window: { BL: { jumbotronFont: { GLYPH_W: 5, GLYPH_H: 7, TRACKING: 1 }, qr: { encode: () => ({ size: 1, modules: [1] }) }, donations: D } },
+    document: { createElement: () => ({ getContext: () => ({}) }) } };
+  for (const name of ["factory-kiosk-core", "factory-kiosk"]) runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), kioskContext);
+  let address;
+  const kiosk = kioskContext.window.BL.factoryKiosk.create({ real: true, open: () => true, link: () => "/lightning", testNetwork: () => "signet",
+    bananasFor: () => 1, invoice: async () => quote, onchain: request => (address = D.onchain(request)), waitFor: D.waitFor });
+  const press = key => kiosk.key({ key });
+  kiosk.start();
+  for (const k of ["Enter", "1", "0", "0", "0", "Enter"]) press(k);
+  await Promise.resolve();
+  press("O"); press("Escape"); press("Enter");
+  await address;
+  const late = kiosk.state === "invoice" && kiosk.invoice.id === "tip" && [...timers][0].ms < quiet;
+  press("Escape"); press("O"); await address;
+  const shown = kiosk.state === "chain";
+  press("Escape"); press("Enter");
+  const switched = late && shown && kiosk.state === "invoice" && kiosk.invoice.id === "tip" && timers.size === 1 && [...timers][0].ms < quiet;
+  kiosk.stop();
+  document.hidden = true; document.dispatchEvent(new Event("visibilitychange"));
+  const listening = !third.closed;
+  document.hidden = false; document.dispatchEvent(new Event("visibilitychange"));
+  // A failed replacement must leave the original listener in place. A partial payment seen
+  // before the next tally isn't replayed, and the previous socket's tally can't finish the switch.
+  const failed = sockets.at(-1);
+  failed.onclose();
+  fire();
+  const fourth = sockets.at(-1);
+  fourth.onopen();
+  third.onmessage({ data: JSON.stringify({ type: "tally", count: 9, sats: 9000, bananas: 2.25, last: 1000, hours: [] }) });
+  third.onmessage({ data: JSON.stringify({ type: "seen", id: "tip", sats: 400, due: 1000, left: 600 }) });
+  const during = failed !== third && !third.closed && !D.state.synced && seen.length === 1 && seen[0].join() === "tip,400,1000,600";
+  tally(10);
+  const returned = during && third.closed && !third.onmessage && fourth.url.endsWith("?after=newest");
+  const tip = row("tip", 10);
+  message({ type: "recent", entries: [tip, row("newest", 9)] });
+  const replay = { type: "donation", donation: tip, bananas: { exact: 0.25, rounded: 0 }, seq: 10 };
+  message(replay); message(replay);
+  const caughtUp = D.state.synced && D.state.tally.count === 10 && D.state.recent.map(r => r.id).join() === "tip,newest"
+    && played.join() === "tip" && timers.size === 1 && [...timers][0].ms === quiet;
+  window.dispatchEvent(new Event("online"));
+  const online = !fourth.closed && sockets.at(-1).url.endsWith("?after=tip") && !D.state.synced;
   stop();
+  const count = sockets.length;
+  window.dispatchEvent(new Event("online")); document.dispatchEvent(new Event("visibilitychange"));
+  record("donation socket: Back preserves the Lightning wait, wallet return and network recovery preserve on-chain notices, catch up once and release both sockets on stop",
+    paying && recovered && switched && listening && returned && caughtUp && online && sockets.length === count && fourth.closed && sockets.at(-1).closed && !timers.size,
+    JSON.stringify({ paying, recovered, switched, listening, returned, caughtUp, online, played, seen, timers: timers.size }));
 };
 const donationClientChecks = async () => {
   const sockets = [], timers = [], received = [], seen = [], requests = [];
-  const context = { window: { setTimeout: fn => { const t = { fn }; timers.push(t); return t; }, clearTimeout: () => {} },
+  const context = { document: new EventTarget(), window: Object.assign(new EventTarget(), { setTimeout: fn => { const t = { fn }; timers.push(t); return t; }, clearTimeout: () => {} }),
     location: { protocol: "https:", origin: "https://site.test" },
     fetch: async (path, options) => { requests.push({ path, body: JSON.parse(options.body) }); return { status: 200, ok: true,
       json: async () => ({ request: "request", invoice: { id: "invoice", expires: 1 }, bananas: null, rate: null, lightning: "unavailable" }) }; },
@@ -22423,6 +22491,69 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       pets.update(cave, dt);
     }
     const resumed = pet.x < beforeWalk - 5 && rig.phase > phase && pet.speed > walk - 0.1;
+    const saddle = make("w-s-bitcoin", false, "crocodile"), owner = saddle.cave, mount = saddle.pet;
+    BL.crew.preparePresentation(owner);
+    owner.bodyRadius = BL.crew.bodyRadiusOf(owner); owner.bodyHeight = BL.crew.bodyHeightOf(owner);
+    const driver = BL.petControl.create(BL.scene.createCamera()), orbitCentre = {}, axes = { yaw: 0, pitch: 0, x: 0, y: 0 };
+    const tick = (yaw = 0) => {
+      driver.input(owner, axes, dt, yaw);
+      BL.crew.poseGait(owner, BL.crew.GAIT.stand);
+      saddle.step();
+      driver.view(owner, orbitCentre);
+      BL.scene.updateWorld(owner.root);
+    };
+    const homeX = owner.root.position.x, homeZ = owner.root.position.z;
+    driver.start(owner, true, true);
+    for (let i = 0; i < 23; i++) tick();
+    const interrupted = owner.root.poseOffset?.y > 0 && driver.dismount();
+    for (let i = 0; i < 25; i++) tick();
+    const reversed = interrupted && !driver.active && !owner.root.poseOffset
+      && Math.hypot(owner.root.position.x - homeX, owner.root.position.z - homeZ) < .001;
+    const mounted = driver.start(owner, true, true);
+    let jump = 0, last = owner.baseY;
+    for (let i = 0; i < 60; i++) {
+      tick();
+      const y = owner.root.world[13];
+      jump = Math.max(jump, Math.abs(y - last)); last = y;
+    }
+    const seated = driver.mounted && !mount.node.cameraHidden && last > owner.baseY && jump < .1
+      && owner.parts.legR.rotation.y < 0 && owner.parts.legL.rotation.y > 0;
+    const z0 = mount.z, beat0 = mount.reptile.phase;
+    axes.y = 1;
+    for (let i = 0; i < 30; i++) tick();
+    const together = mount.z > z0 + 1 && mount.reptile.phase > beat0
+      && Math.hypot(owner.root.position.x - mount.x, owner.root.position.z - mount.z) < .001;
+    // Swing the camera a quarter turn. W now travels along +X and D along +Z.
+    // Watch the actual joints through each change of direction, including the reversals.
+    let directions = true, spread = true;
+    for (const [x, y] of [[0, 1], [-1, 0], [0, -1], [1, 0]]) {
+      const startX = mount.x, startZ = mount.z;
+      axes.x = x; axes.y = y;
+      for (let i = 0; i < 30; i++) {
+        tick(Math.PI / 2);
+        BL.scene.updateWorld(mount.node);
+        for (const leg of mount.reptile.legs) {
+          for (const part of [leg.knee, leg.foot]) {
+            const dx = part.world[12] - leg.hip.world[12], dz = part.world[14] - leg.hip.world[14];
+            spread &&= (dx * leg.girdle.world[0] + dz * leg.girdle.world[2]) * Math.sign(leg.hip.position.x) > .05;
+          }
+        }
+      }
+      directions &&= Math.abs(mount.x - startX - y * walk / 2) < .001 && Math.abs(mount.z - startZ - x * walk / 2) < .001;
+    }
+    axes.x = 0;
+    axes.y = 0;
+    if (driver.mounted) driver.dismount();
+    for (let i = 0; i < 52; i++) tick();
+    const landed = !driver.active && !owner.root.poseOffset && !mount.drive && !owner.parts.legL.rotation.y
+      && Math.hypot(owner.root.position.x - mount.x, owner.root.position.z - mount.z) > owner.bodyRadius;
+    const parkedZ = owner.root.position.z, beforeSolo = mount.z;
+    driver.start(owner); axes.y = 1;
+    for (let i = 0; i < 20; i++) tick();
+    const solo = owner.root.position.z === parkedZ && mount.z > beforeSolo && mount.node.cameraHidden;
+    driver.stop();
+    const riding = { reversed, mounted, seated, together, directions, spread, landed, solo, restored: !mount.node.cameraHidden,
+      small: !BL.petControl.rideable(dragon.pet) };
     const low = BL.reptilePets.create("crocodile", cave);
     delete low.petSize; low.scale.y = 0.2;
     const broad = BL.reptileGait.sizeOf(low, cave.traits) === "large";
@@ -22459,9 +22590,11 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       }
       remoteWalk = !pet.running && pet.runMix < 0.05;
     } finally { BL.net.remotes.delete(id); observer.dispose(); }
-    return { gait, circled, resumed, maxStep, flies, fitted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
+    return { riding, gait, circled, resumed, maxStep, flies, fitted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
       snappedSafely, relocated, smallUnchanged: !small.pet.running, leglessUnchanged: !legless.pet.running, remoteSprint, remoteWalk, remoteGap };
   })()`);
+  record("hub large pet run: mount smoothly, travel with the crocodile, land beside it and drive it alone",
+    Object.values(out.riding).every(Boolean), JSON.stringify(out.riding));
   record("hub large pet run: a crocodile walks round on stationary turns, settles and follows the next step",
     out.circled && out.resumed, JSON.stringify(out));
   record("hub large pet run: a published crocodile flies on its own pack and a miniature dragon still perches", out.flies && out.rides && out.broad, JSON.stringify(out));
@@ -38937,6 +39070,38 @@ const studioPlaces = { name: "studio places", why: "playthrough: the studio is w
     B.studio.place("stand"); B.advance(1, 1 / 60);
     return { asleep, kept, standing: !B.crew.sleeping && C.weapon.equipped && C.parts.gun.visible }; })()`);
   record("studio places: reloading an Ooga in bed preserves its rifle selection and waking restores the held rifle", reloaded.asleep && reloaded.kept && reloaded.standing, JSON.stringify(reloaded));
+  // Regression: the pet's input capture used to swallow the rider's mode, weapon and jump keys.
+  await b.evaluate(`(() => {
+    const pet = document.getElementById("studio-slot-pet");
+    pet.value = pet.querySelector('option[data-value="crocodile"]').value;
+    pet.dispatchEvent(new Event("change", { bubbles: true }));
+    document.activeElement.blur(); __ooga.advance(1, 1 / 60);
+  })()`);
+  await tapKey(b, "p");
+  await b.evaluate("__ooga.advance(1.1, 1 / 60)");
+  await tapKey(b, "1");
+  await tapKey(b, "x");
+  const combat = await b.evaluate(`(() => {
+    const B = __ooga, c = B.studio.cave;
+    B.advance(.8, 1 / 60);
+    return c.pet.mount?.t === 1 && c.weapon.primaryEquipped && c.weapon.aiming && B.pilot.view === "shoulder";
+  })()`);
+  await tapKey(b, "2");
+  await tapKey(b, " ");
+  const airborne = await b.evaluate(`(() => {
+    const B = __ooga, c = B.studio.cave, pet = c.pet, y = pet.node.position.y;
+    B.advance(.3, 1 / 60);
+    return c.weapon.equipped && c.hop > .3 && pet.node.position.y > y + .2 && pet.drive?.[1] > pet.feet + .3;
+  })()`);
+  await tapKey(b, "p");
+  const landed = await b.evaluate(`(() => {
+    const B = __ooga, c = B.studio.cave;
+    B.advance(1, 1 / 60);
+    document.querySelector('[data-action="studio-combat"]').click();
+    B.advance(.8, 1 / 60);
+    return c.pet.mount?.t === 1 && !c.hop && c.pet.drive[1] === c.pet.feet && !c.weapon.aiming && B.pilot.view === "orbit";
+  })()`);
+  record("studio places: a rider changes weapons and view, jumps with the pet and stays seated through landing", combat && airborne && landed, JSON.stringify({ combat, airborne, landed }));
 } };
 scene("studio", { query: `character=${STUDIO_OOGA}`, steps: [studioPlaces, trip("studio")] });
 // Valhodl (scene-keep.js, scene-keep-halls.js), a `wip` land behind ₿IFRÖST's west window.
@@ -56878,6 +57043,10 @@ const sheetRailChecks = async () => {
   record("side panel rails: Ooga Chat's cloud tab is last in the classic rail after The Commons and above the Ember Den in the new layout's menu, older saved tabs keep their names, the cloud shows only where the room speaks the audience protocol, and The Commons stays signed-in only",
     NAMES.join() === "bananas,roster,players,chat,cloud,poker" && rail.join() === "bananas,roster,players,chat,poker,cloud" && gates.join("|") === "false,false|true,false|true,true|false,true",
     JSON.stringify({ NAMES, rail, gates }));
+  // rule: the top bar's camera-viewpoint buttons were retired (a land's views are reached through the Map), so no
+  // scene's nav brings one back and the HUD keeps no hook for them.
+  const presetButtons = readFileSync(join(root, "src/index.html"), "utf8").match(/data-preset=/g)?.length || 0, presetHook = /\bonPreset\b/.test(readFileSync(join(root, "src/js/hud.js"), "utf8"));
+  record("top bar: no land shows a camera-viewpoint button and the HUD has no preset hook", presetButtons === 0 && !presetHook, JSON.stringify({ presetButtons, presetHook }));
 };
 const playersTabChecks = async BL => {
   const context = { window: { BL: {} } };
@@ -62680,11 +62849,20 @@ const pokerAquariumChecks = BL => {
     // The island's local z is world x, and its local x is negative world z.
     const stormBounds=[cloud,...arcs].map(n=>BL.scene.boundsOf(n.geometry));
     const coast=tank.coast, second=coast.breach, sky=second.cloud.position;
-    const coastalStrikes=new Set();
+    const coastalStrikes=new Set(), openWaterSites=new Set();
+    let openWaterWake=true;
     let separated=Infinity, coastalClear=true, alternate=true, coastalMeals=0;
     let rolling=true,feeding=true,fallSpeed=0,approach=0;
     const landing=(track,whale,age)=>{
-      const {foam,spray}=track.breach;
+      const {foam,spray,crest,spill}=track.breach;
+      // The four southern main sites and all three coast sites face open sea.
+      // Follow each entire breach, including the former waterfall interval.
+      if(whale.offsetZ>0){
+        openWaterSites.add(whale);
+        openWaterWake &&= whale.spillZ===null && !spill.visible;
+        if(age===18.75)openWaterWake &&= crest.visible && crest.position.z>-50;
+        if(age===22)openWaterWake &&= !crest.visible;
+      }
       if(age===10){
         const angle=-whale.jaw.rotation.z*180/Math.PI;
         feeding &&= angle>=77 && angle<=80 && whale.pouch.visible && whale.pouch.scale.y>3;
@@ -62735,7 +62913,7 @@ const pokerAquariumChecks = BL => {
         if(coastAge===11.25 && second.school.visible && second.school.children.every(n=>!n.visible))coastalMeals++;
         if(coastAge===13)alternate &&= whale.body.position.y>top+3.2 && !second.school.visible;
         if(coastAge===16)alternate &&= second.crown.visible && second.crest.visible && second.spray.visible && second.ring.visible;
-        if(coastAge===22)alternate &&= second.spill.visible && Math.abs(second.spill.position.z+whale.offsetZ-whale.spillZ)<.11;
+        if(coastAge===22)alternate &&= !second.spill.visible && !second.crest.visible;
       }
       // More clearance than the maximum movement between quarter-second samples.
       for(const {min,max} of stormBounds){
@@ -62777,8 +62955,9 @@ const pokerAquariumChecks = BL => {
         if(since===18)splash &&= !crown.visible && !tank.breach.spray.visible && ring.visible;
         if(spill.visible && !whale.offsetX)splash &&= spill.position.x-spill.scale.x>=48;
         if (since === 16) sequence &&= crown.visible && crown.scale.y > 7 && crest.visible && !spill.visible;
-        if (since === 18.75) sequence &&= crest.visible && crest.scale.y > 4 && spill.visible;
-        if (since === 22) sequence &&= !crest.visible && spill.visible && spill.scale.y > 30 &&
+        if (since === 18.75) sequence &&= crest.visible && crest.scale.y > 4 && spill.visible===(whale.offsetZ<0);
+        if (since === 22 && whale.offsetZ<0) sequence &&= !crest.visible && spill.visible && spill.scale.y > 30 &&
+          whale.spillZ===(whale.offsetX?rear-150:rear) &&
           Math.abs(spill.position.z+whale.offsetZ-whale.spillZ-Math.sign(whale.spillZ+50-whale.offsetZ)*.10)<.01;
         if (since === 29) sequence &&= !school.visible && !crown.visible && !spill.visible;
       }
@@ -62833,10 +63012,12 @@ const pokerAquariumChecks = BL => {
     record("Whale Watch: the flank hits before the spray peaks and the wake outlasts the spray ("+(lite?"lite":"full")+")",splash);
     record("Whale Watch: the coastal storm stays clear of the original cloud, island and hall ("+(lite?"lite":"full")+")",
       coastalClear && separated>48 && coastalStrikes.size===3,JSON.stringify({separated,coastalClear,sites:coastalStrikes.size}));
-    record("Whale Watch: a second strike, orange school, breach, spray and spill on every half minute ("+(lite?"lite":"full")+")",
+    record("Whale Watch: all seven open-water breaches send a wave past the impact without a waterfall ("+(lite?"lite":"full")+")",
+      openWaterWake && openWaterSites.size===7,JSON.stringify({openWaterWake,sites:openWaterSites.size}));
+    record("Whale Watch: a second strike, orange school, breach and spray on every half minute ("+(lite?"lite":"full")+")",
       alternate && coastalMeals===residents.length+1 && second.cloud.geometry===cloud.geometry &&
       second.school.children[0].geometry===school.children[0].geometry,JSON.stringify({alternate,coastalMeals}));
-    record("Whale Watch: one continuous storm track brings each resident a feeding, breach and spill on its minute (" +
+    record("Whale Watch: each resident feeds and breaches on its minute and only the bar and rear weirs spill (" +
       (lite ? "lite" : "full") + ")", residents.length === 12 && sequence && Math.min(...strikes)<westWall-500 && strikes.size>=9 && fed === (residents.length+1)*school.children.length);
   }
 };

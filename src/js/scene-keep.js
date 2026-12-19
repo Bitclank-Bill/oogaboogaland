@@ -10625,7 +10625,6 @@
       hud.setDetachedView(name, true);
       return true;
     };
-    hud.onPreset(presetView);
     hud.onAction((action, value) => {
       if (action === "leave") hud.toast("Walk through the portal to return to ₿IFRÖST.");
       else if (action === "reset-view") pilot.resetCamera();
