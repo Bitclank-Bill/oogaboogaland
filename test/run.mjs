@@ -21234,6 +21234,36 @@ const donationClientChecks = async () => {
     record("router: the address follows the visitor's zone in place, a place keeping its own address within its zone and the last one over the land between",
       kept && moved && between && home, JSON.stringify({ kept, moved, between, home, url: routeHistory.url }));
   }
+  // Editing a hash can fire popstate and hashchange for the same unstamped history entry.
+  for (const served of [true, false]) {
+    const listeners = new Map(), trips = [], reloads = [];
+    const location = new URL(served ? "https://example.org/emberden" : "file:///island.html#/emberden");
+    const history = { state: null, replaceState(state, title, url) { this.state = state; location.href = new URL(url, location).href; } };
+    const window = { BL: {}, addEventListener: (type, fn) => listeners.set(type, fn), removeEventListener: type => listeners.delete(type) };
+    const context = { window, location, history, document: {}, URLSearchParams };
+    for (const file of ["routes", "router"]) runInNewContext(await readFile(new URL(`../src/js/${file}.js`, import.meta.url), "utf8"), context);
+    const router = window.BL.router.create({ hub: {}, poker: {}, dsb: {} }, window.BL.routes, scene => trips.push(scene));
+    location.reload = () => reloads.push(router.current()?.path || "");
+    const edit = hash => {
+      location.hash = hash;
+      history.state = null;
+      listeners.get("popstate")({ state: null });
+      listeners.get("hashchange")();
+    };
+    router.arrive("poker", null, true);
+    edit("#/emberden-aquarium");
+    const gallery = router.current()?.place === "galleries";
+    edit("#/emberden");
+    edit(served ? "#/" : "");
+    const home = !location.hash && (!served || location.pathname === "/");
+    edit("#/dsb-studio");
+    const studio = router.current()?.place === "dsb-studio";
+    if (served) edit("#suite=1-2");
+    router.dispose();
+    record(`router: edited ${served ? "hosted" : "portable"} addresses enter each zone once and clearing Ember Den goes home`,
+      gallery && home && studio && !trips.length && !listeners.size && reloads.join(",") === "emberden-aquarium,emberden,,dsb-studio",
+      JSON.stringify({ gallery, home, studio, trips, reloads }));
+  }
   // Back pressed while a trip is still building: the director refuses the second trip, so the router queues it and
   // takes it once that trip settles, never dropping it.
   {
@@ -64266,10 +64296,10 @@ const pokerRoomChecks = async (BL) => {
     const source = readFileSync(join(root, "src/js/visit-spot.js"), "utf8");
     let saved = null, writes = 0, timer = 0;
     const pending = new Map(), storage = { getItem: () => saved, setItem(key, value) { saved = value; writes++; } };
-    const open = () => {
-      const window = { localStorage: storage, addEventListener() {},
+    const open = (state = null, wasDiscarded = false) => {
+      const window = { history: { state }, localStorage: storage, addEventListener() {},
         setTimeout(fn) { pending.set(++timer, fn); return timer; }, clearTimeout(id) { pending.delete(id); } };
-      runInNewContext(source, { window, document: { addEventListener() {} }, location: { search: "" }, URLSearchParams });
+      runInNewContext(source, { window, document: { wasDiscarded, addEventListener() {} }, location: { search: "" }, URLSearchParams });
       return window.BL.visitSpot;
     };
     const visit = open(), rootNode = { position: { x: 3.8, y: 1, z: 31.9 }, rotation: { y: 1.2 } };
@@ -64281,7 +64311,10 @@ const pokerRoomChecks = async (BL) => {
     cave.camp.seat = {}; rootNode.position.z = 18;
     visit.note("poker", "", cave);
     for (const save of [...pending.values()]) save();
-    const spot = open().take("poker");
+    const spot = open(null, true).take("poker");
+    const fresh = open(), reload = open({ scene: "poker", place: null });
+    record("visit spot: a fresh address ignores the old casino position and a reload restores it once",
+      !fresh.restoring && !fresh.resume() && !fresh.take("poker") && reload.take("poker")?.z === 22 && !reload.take("poker"));
     cave.camp.seat = null; rootNode.position.z = 22;
     visit.note("poker", "", cave);
     const idle = pending.size === 0;
