@@ -2695,7 +2695,13 @@
   // drawn, its board watched and its things moved only while it is in view. The turtle's walk is read from the clock,
   // so he is where he should be whenever he is seen again, and the small things on the desk and in the tank are drawn
   // only from in or just outside the room.
-  const DEN_FINE = 9;
+  // Metres. Keep the room and its working props at every tier. Only small
+  // decoration and printed fabric change with the director's current tier.
+  const HQ_DETAIL = {
+    high: { bedding: 18, fine: 9 },
+    medium: { bedding: 15, fine: 8 },
+    low: { bedding: 12, fine: 7 }
+  };
   const updateDen = (dt) => {
     const player = clankerPlay?.player || pilot?.player, p = player ? player.root.position : camera.target, feet = player ? player.baseY : 0;
     for (const site of headquarters.denSites) {
@@ -2738,7 +2744,7 @@
   };
   const animateDen = (site, den, dt) => {
     const room = site.room, D = BL.headquartersDen;
-    den.fine.visible = Math.hypot(camera.position.x - room.x, camera.position.y - room.floor, camera.position.z - room.z) < DEN_FINE;
+    den.fine.visible = Math.hypot(camera.position.x - room.x, camera.position.y - room.floor, camera.position.z - room.z) < HQ_DETAIL[renderer.quality].fine;
     const pose = D.turtleAt((BL.net && BL.net.serverNow ? BL.net.serverNow() : Date.now()) / 1000, den.pose), turtle = den.turtle;
     turtle.position.x = pose.x;
     turtle.position.z = pose.z;
@@ -2896,11 +2902,12 @@
         -0.45, dimensions.surface, dimensions.pillowZ - 0.25, 0.45, dimensions.pillowTop, dimensions.pillowZ + 0.25]),
         walkAt: { x: node.position.x + cx * side, y: cave.floor, z: node.position.z + sx * side }
       });
-      if (LAZY_BEDDING) lazyBeds.push({ bed: mattresses[mattresses.length - 1], ready: false, failed: false });
+      const lower = mattresses[mattresses.length - 1];
+      if (LAZY_BEDDING) lazyBeds.push({ bed: lower, top: null, geometry: null, near: false, failed: false });
       // Every bedroom but a claimed one sleeps two: a bunk whose top bed carries the same LifeHash as the bottom one,
       // reached from the same spot beside it. A claimed room keeps the single mattress (`single`).
       if (claim) continue;
-      const bunk = headquartersModels.BUNK, lower = mattresses[mattresses.length - 1];
+      const bunk = headquartersModels.BUNK;
       const frame = createNode({ position: { x: node.position.x, y: cave.floor, z: node.position.z }, rotation: { x: 0, y: -angle, z: 0 }, geometry: headquartersModels.bunkFrame() });
       const top = createNode({ position: { x: node.position.x, y: cave.floor + bunk.upper, z: node.position.z }, rotation: { x: 0, y: -angle, z: 0 }, geometry });
       addChild(root, frame, top);
@@ -2915,7 +2922,7 @@
         weaponsY: cave.floor, weaponsX: bunk.weaponsX });
       // Under the top bed no Ooga stands on the lower one, so it is taken and left from the spot beside it (`standAt`).
       lower.standAt = lower.walkAt;
-      if (LAZY_BEDDING) lazyBeds.push({ bed: mattresses[mattresses.length - 1], ready: false, failed: false });
+      if (LAZY_BEDDING) lazyBeds[lazyBeds.length - 1].top = mattresses[mattresses.length - 1];
     }
     const denSites = DEN_ROOMS.map((spec) => createDenSite(spec.basement ? basement : island.headquarters, spec));
     const denSite = denSites[0];
@@ -3039,7 +3046,7 @@
       landings.push({ at: ramp.entrance, y: floor, label: "Basement", icon: "down" });
       landings.push({ at: foot(ramp), y: basement.balconyFloor, label: "Up to HQ", icon: "up" });
     }
-    return { node: room, lounge, disc, discSeats, denSite, denSites, entrances, mattresses, ladders, roomSigns, hangingSigns, rampMarkers, landings, lazyBeds, benches, seats, fireHazards, lights, sources, hearth, firepit, rooms: island.headquarters.rooms, windows: island.headquarters.windows, ramps: island.headquarters.ramps, openFloor: island.headquarters.room, basement, sleepMarksVisible };
+    return { node: room, lounge, disc, discSeats, denSite, denSites, entrances, mattresses, ladders, roomSigns, hangingSigns, rampMarkers, landings, lazyBeds, beddingActive: false, benches, seats, fireHazards, lights, sources, hearth, firepit, rooms: island.headquarters.rooms, windows: island.headquarters.windows, ramps: island.headquarters.ramps, openFloor: island.headquarters.room, basement, sleepMarksVisible };
   };
   // A poked animal cries out from the shared bubble pool and startles: its own brain decides what that means
   // (the jaguar bolts, the monkey makes for a tree, the toucan takes off, a sleeper wakes).
@@ -9032,17 +9039,35 @@
       job.handle = 0;
     }
   };
+  // A bunk shares one print and one idle job. Both beds keep their room
+  // metadata while the renderer switches back to the plain mesh at distance.
+  const showBedding = (item) => {
+    const geometry = item.near ? item.geometry : headquartersModels.plainMattress();
+    item.bed.node.geometry = geometry;
+    if (item.top) item.top.node.geometry = geometry;
+  };
   const updateLazyBedding = () => {
-    if (!LAZY_BEDDING || lazyBedJob || !headquarters) return;
-    const p = pilot.player ? pilot.player.root.position : camera.position;
-    if (p.y > -0.5 && camera.position.y > -0.5) return;
-    let selected = null, distance = 18 * 18;
-    for (const item of headquarters.lazyBeds) {
-      if (item.ready || item.failed) continue;
-      const bed = item.bed, dx = p.x - bed.x, dy = p.y - bed.y, dz = p.z - bed.z, d = dx * dx + dy * dy + dz * dz;
-      if (d < distance) { selected = item; distance = d; }
+    if (!LAZY_BEDDING || !headquarters) return;
+    const eye = camera.position, p = pilot.player ? pilot.player.root.position : eye;
+    const underground = p.y < -0.5 || eye.y < -0.5;
+    if (!underground && !headquarters.beddingActive) return;
+    headquarters.beddingActive = underground;
+    const reach = HQ_DETAIL[renderer.quality].bedding, beds = headquarters.lazyBeds;
+    let selected = null, distance = Infinity;
+    for (let i = 0; i < beds.length; i++) {
+      const item = beds[i], bed = item.bed;
+      const d = Math.min((p.x - bed.x) ** 2 + (p.y - bed.y) ** 2 + (p.z - bed.z) ** 2,
+        (eye.x - bed.x) ** 2 + (eye.y - bed.y) ** 2 + (eye.z - bed.z) ** 2);
+      // Two metres of hysteresis keep a doorway or tier change from flickering.
+      const limit = reach + (item.near ? 2 : 0), near = underground && d < limit * limit;
+      if (item.near !== near) {
+        item.near = near;
+        if (item.geometry) showBedding(item);
+      }
+      if (near && !item.geometry && !item.failed && d < distance) { selected = item; distance = d; }
     }
-    if (!selected) return;
+    if (lazyBedJob && !lazyBedJob.item.near) stopLazyBedding();
+    if (lazyBedJob || !selected) return;
     const job = lazyBedJob = { item: selected, controller: new AbortController(), owner: headquarters, handle: 0, idle: typeof requestIdleCallback === "function" };
     const start = () => {
       job.handle = 0;
@@ -9050,10 +9075,10 @@
       const steps = headquartersModels.mattressSteps(selected.bed.room, { until: 0, budget: 8, work: 0 });
       BL.buildTasks.run(steps, "hub", job.controller.signal).then(geometry => {
         if (lazyBedJob !== job || job.controller.signal.aborted || headquarters !== job.owner) return;
-        const bed = selected.bed;
-        bed.node.geometry = geometry;
-        Object.assign(bed, geometry.mattress);
-        selected.ready = true;
+        selected.geometry = geometry;
+        Object.assign(selected.bed, geometry.mattress);
+        if (selected.top) Object.assign(selected.top, geometry.mattress);
+        if (selected.near) showBedding(selected);
       }).catch(() => { if (!job.controller.signal.aborted) selected.failed = true; }).finally(() => {
         if (lazyBedJob === job) lazyBedJob = null;
       });
