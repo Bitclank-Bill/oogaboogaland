@@ -3000,13 +3000,18 @@
       placed.push(node);
     };
     for (const level of [island.headquarters, basement]) for (const [i, ramp] of level.ramps.entries()) {
-      const { from, axis } = ramp, deck = level.balconies[i], side = deck.side;
+      const deck = level.balconies[i], side = deck.side;
       if (level === basement) {
         const a = ramp.angle - side * 0.164, r = island.headquarters.room.radius - 0.25;
         board("Basement", side, r * Math.sin(a), floor, -r * Math.cos(a), -a, 0.78);
       } else {
-        board("HQ", -side, from.x - axis.x * 0.58 - side * axis.z * 2.95, 0,
-          from.z - axis.z * 0.58 + side * axis.x * 2.95, Math.atan2(-axis.x, -axis.z), 0.52);
+        // The surface entrances turn away from the meadow behind the rock spur.
+        // Mount the sign on the meadow side, before that turn.
+        const angle = ramp.angle - side * 0.045;
+        let r = island.radius - 16;
+        while (r < island.radius && island.clearAt(r * Math.sin(angle), 2.05, -r * Math.cos(angle), 0, 0.1)) r += 0.05;
+        r -= 0.2;
+        board("HQ", side, r * Math.sin(angle), 0, -r * Math.cos(angle), -angle, 0.78);
       }
       const a = side > 0 ? deck.endAngle : deck.startAngle;
       const foot = ramp.samples.find(p => p.s >= ramp.descentLength);
@@ -3020,9 +3025,9 @@
         // The east and west walls face the shaft just south of each B1 hallway.
         board("HQ", -side, side * level.room.radius, deck.floor, 0, -side * Math.PI / 2, 0.7);
       } else {
-        const r = radius - 3.65;
-        board("Surface", -side, r * Math.sin(a) - side * 0.23 * Math.cos(a),
-          deck.floor, -r * Math.cos(a) - side * 0.23 * Math.sin(a), yaw, 0.7);
+        // Face the hearth from the wall just south of the upper landing.
+        const angle = a + side * 0.07, r = level.room.radius - 0.2;
+        board("Surface", -side, r * Math.sin(angle), deck.floor, -r * Math.cos(angle), -angle, 0.7);
       }
     }
     // Map destinations remain at the ramp mouths.
