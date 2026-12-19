@@ -217,22 +217,64 @@
     }
   };
   const inks = (...hex) => hex.map(BL.math.hexToRgb);
+  // Bake weathering once, in the same plane as the walking surface. Pores
+  // have a pale broken lip, and damp streaks collect moss near both rims.
+  const raiSurface = (radius, innerRadius) => {
+    const size = 512, canvas = document.createElement("canvas");
+    canvas.width = canvas.height = size;
+    const ctx = canvas.getContext("2d"), pixels = ctx.createImageData(size, size);
+    const rand = BL.math.mulberry32(1566), noise = BL.terrain.valueNoise(rand);
+    for (let y = 0, i = 0; y < size; y++) for (let x = 0; x < size; x++, i += 4) {
+      const r = Math.hypot(x - size / 2, y - size / 2) * (2 * radius / size);
+      const rim = Math.max(0, 1 - Math.min(radius - r, r - innerRadius) / 4);
+      const vein = noise(x / 67, y / 59), fleck = noise(x / 9, y / 12), grit = rand();
+      const moss = BL.math.clamp((noise(x / 45 + 16, y / 38) + 0.22 * rim + 0.25 * fleck + grit * 0.16 - 0.91) * 8, 0, 1);
+      const c = 138 + (vein - 0.5) * 180 + (fleck - 0.5) * 89 + (grit - 0.5) * 65 - rim * 46;
+      pixels.data[i] = c * (1 - 0.5 * moss);
+      pixels.data[i + 1] = (c - 4) * (1 - 0.35 * moss);
+      pixels.data[i + 2] = (c - 15) * (1 - 0.73 * moss);
+      pixels.data[i + 3] = 255;
+    }
+    ctx.putImageData(pixels, 0, 0);
+    for (let i = 0; i < 4200; i++) {
+      const x = rand() * size, y = rand() * size, w = 1 + 3 * rand() ** 5, h = w * (0.6 + rand());
+      ctx.fillStyle = "#f8edc95c"; ctx.fillRect(x, y + 1, w, h);
+      ctx.fillStyle = "#211d18a8"; ctx.fillRect(x, y, w, h);
+    }
+    for (let i = 0; i < 17; i++) {
+      const a = rand() * Math.PI * 2, start = i % 3 ? size / 2 : size * innerRadius / (2 * radius);
+      const length = 35 + rand() * 76;
+      let x = size / 2 + start * Math.sin(a), y = size / 2 + start * Math.cos(a);
+      for (let j = 0; j < length; j += 3) {
+        const dir = a + (rand() - 0.5) * 2.2, step = i % 3 ? -3 : 3;
+        ctx.beginPath(); ctx.moveTo(x, y);
+        x += step * Math.sin(dir); y += step * Math.cos(dir);
+        ctx.lineTo(x, y); ctx.lineWidth = 2.7 * (1 - j / length);
+        ctx.strokeStyle = "#211e19bd"; ctx.stroke();
+      }
+    }
+    return { canvas, version: 1, rect: [-radius, -radius, 2 * radius, 2 * radius], smooth: true };
+  };
   // A single hand-shaped rai. Keep the walking face level under both ends of
   // every bench. The two bevels, bored centre and underside are solid too.
   const disc = ({ radius, innerRadius }) => {
     const geo = BL.models.geometry(), rand = BL.math.mulberry32(1541);
-    const count = 112, steps = 15, rings = steps + 8;
+    const top = BL.models.geometry(), count = 112, rings = 9;
+    top.imageSurface = raiSurface(radius, innerRadius);
     for (let i = 0; i < count; i++) {
       const a = i * 2 * Math.PI / count;
       const rim = radius - 0.35 + 0.16 * Math.sin(3 * a) + 0.09 * Math.cos(7 * a) + 0.07 * Math.sin(13 * a) - 0.24 * rand();
       const worn = 0.3 + rand() * 0.36, bore = innerRadius + 0.32 + 0.21 * rand() + 0.1 * Math.cos(5 * a);
       const bottom = -2.35 + 0.16 * Math.sin(5 * a) + rand() * 0.12;
-      const point = (r, y, angle = a) => geo.verts.push(r * Math.cos(angle), y, r * Math.sin(angle));
+      const point = (r, y) => geo.verts.push(r * Math.cos(a), y, r * Math.sin(a));
       point(rim, -0.34 - 0.39 * rand());
-      for (let j = 0; j <= steps; j++) {
-        const flat = rim - worn, t = (j + (j && j < steps ? (rand() - 0.5) * 0.46 : 0)) / steps;
-        point(flat + (bore - flat) * t, 0, a + (rand() - 0.5) * 1.9 / count);
+      // Canvas coordinates are XY. The child rotates this same edge into XZ.
+      for (const r of [rim - worn, bore]) {
+        point(r, 0);
+        top.verts.push(r * Math.cos(a), -r * Math.sin(a), 0);
       }
+      const n = 2 * i, next = (n + 2) % (count * 2);
+      BL.models.face(top, [n, n + 1, next + 1, next], [255, 255, 255], { emissive: 0.09 });
       point(innerRadius + 0.08 * rand(), -0.45 - 0.23 * rand());
       point(innerRadius, -1.18);
       point(innerRadius + 0.12 * rand(), bottom + 0.53);
@@ -240,19 +282,20 @@
       point(rim - 0.81, bottom);
       point(rim - 0.13, bottom + 0.42 + 0.3 * rand());
     }
-    // Mineral seams cross the whole face. Small changes of tone at each
-    // facet break up the edge and the dark weathering inside the bore.
+    // Vary the chipped bevels and darken the inside of the bore.
     const v = geo.verts;
     const facet = (i, j, k, shade) => {
       const x = (v[3 * i] + v[3 * j] + v[3 * k]) / 3, z = (v[3 * i + 2] + v[3 * j + 2] + v[3 * k + 2]) / 3;
       const vein = Math.sin(x * 0.76 + z * 0.42 + Math.sin(z * 0.74) + 0.32 * Math.sin(2.1 * x - z));
       const stain = Math.sin(z * 0.51 - x * 0.33) * Math.cos(x * 0.35 + z * 0.11);
-      const tone = 169 + 16 * vein + 21 * stain + 23 * (rand() - 0.5) + (vein > 0.96 ? 21 : 0);
-      BL.models.face(geo, [i, j, k], [tone * shade, (tone - 15) * shade, (tone - 36 + 8 * stain) * shade], { emissive: 0.09 });
+      const tone = (126 + 24 * vein + 32 * stain + 47 * (rand() - 0.5)) * shade;
+      const moss = stain + 0.4 * rand() > 0.56;
+      BL.models.face(geo, [i, j, k], moss ? [tone * 0.52, tone * 0.65, tone * 0.28] : [tone, tone - 5, tone - 17], { emissive: 0.09 });
     };
     for (let i = 0; i < count; i++) for (let j = 0; j < rings; j++) {
       const a = i * rings, b = (i + 1) % count * rings, next = (j + 1) % rings;
-      const shade = j === 0 ? 0.83 : j <= steps ? 1 : j === steps + 1 ? 0.78 : 0.64;
+      if (j === 1) continue; // The textured face spans the two bevels.
+      const shade = j === 0 ? 0.9 : j === 2 ? 0.78 : 0.7;
       if (rand() < 0.5) {
         facet(a + j, a + next, b + next, shade);
         facet(a + j, b + next, b + j, shade);
@@ -261,7 +304,7 @@
         facet(a + next, b + next, b + j, shade);
       }
     }
-    return merge(geo, benchGeometry(discBenches));
+    return { stone: merge(geo, benchGeometry(discBenches)), top };
   };
   // Distances in metres. Every finish has the same 10 cm kerb and ribbon
   // followed by 30 cm of dark stone, whatever the width of the walk.

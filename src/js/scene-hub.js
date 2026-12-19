@@ -2784,7 +2784,9 @@
   };
   const buildHeadquarters = () => {
     const floor = island.headquarters.floor, basement = island.headquarters.basement;
-    const disc = createNode({ position: { x: 0, y: island.disc.floor, z: 0 }, geometry: headquartersModels.disc(island.disc) });
+    const rai = headquartersModels.disc(island.disc);
+    const disc = createNode({ position: { x: 0, y: island.disc.floor, z: 0 }, geometry: rai.stone });
+    addChild(disc, createNode({ rotation: { x: -Math.PI / 2, y: 0, z: 0 }, geometry: rai.top }));
     addChild(root, disc);
     placed.push(disc);
     solids.add(disc);
