@@ -5300,6 +5300,20 @@
       salons.showStaff(false);
     }
     stepRoof(0,0,salon<0 && avatar.root.position.y-avatar.baseY< -2.3);
+    // The first culling pass needs bounds even for meshes outside the camera. Cache the
+    // large ones in the crossing's slices, after applying the mirror arrival visibility.
+    if (entranceView && seatTable < 0 && salon < 0 && renderer.kind === "webgl2") {
+      const stack = [root];
+      while (stack.length) {
+        const node = stack.pop();
+        if (!node.visible) continue;
+        for (const child of node.children) stack.push(child);
+        const g = node.geometry;
+        if (!g || g.verts.length < 3000) continue;
+        S.boundsOf(g);
+        yield* BL.buildTasks.pause(slice);
+      }
+    }
     scene.root = root; scene.camera = camera; scene.input = input;
     scene.debug = { camera, pilot, hud, crew: people, cavemen: people.cavemen, controls: pilot.controls, poker: { slotGuests, glacier:treasury.glacier, floorMemory, get viewGroups(){return viewGroups;}, receiveRollers, useCashier, session, room, salons, terrace, journey, blackjack, accountChanged, get completed() { return completed; }, get played() { return played; }, get salon() { return salon; }, get tubeRise() { return tubeRise; },
       // Where the visitor's Ooga stands on the crossing: its zone (poker-crossing.js `ZONE`) and how far along the bridge.
