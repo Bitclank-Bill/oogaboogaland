@@ -721,7 +721,7 @@
  ];
  // Map the shared aisles into the counter frame once. Walk out on one curve
  // and retrace it after both empties are on the tray.
- const loungeTrip=(bay,index)=>{
+ const loungeTrip=function* (bay,index){
    const {west,east,back,gap,behind}=BL.rollerMotion.aisles;
    const inward=Math.sin(bay.yaw),face=-bay.yaw;
    const stop=bay.x-bar.x+inward*(coffee.z-coffee.d-.51),mid=bay.z-bar.z;
@@ -741,6 +741,7 @@
    if(index)path.push([-gap-1.6,back],[-gap,-65],[1.6-gap,behind],[gap-1.6,behind],[gap,-65],[gap+1.6,back],[east,back],[east,bay.z-4]);
    else path.push([west,back],[west,bay.z-4]);
    path.push([stop+bar.x,bay.z-4],[stop+bar.x,right+bar.z]);
+   yield* BL.buildTasks.pause(slice);
    walk(path,face);
    const arrival=t;
    add(1.82,stop,right,face);
@@ -754,14 +755,16 @@
    add(1.82,stop,centre,face);
    add(.95,stop,right,face);
    add(1.82,stop,right,face);
+   yield* BL.buildTasks.pause(slice);
    walk(path.reverse(),pi);
    add(.98,pickup,collectZ,pi);
    add(.5,pickup,collectZ,pi);
    return {route,ready:t,guests:[regulars[index*3+1],regulars[index*3+2]],
      take:[arrival+2.87,arrival+.1],give:[collect+.1,collect+2.87]};
  };
- const trips=[{route:barRoute,ready:keeper.ready,guests:[patrons[0],patrons[1]],take:[6.4,2.4],give:[14.6,18.6]},
-   ...lounges.map(loungeTrip)];
+ const trips=[{route:barRoute,ready:keeper.ready,guests:[patrons[0],patrons[1]],take:[6.4,2.4],give:[14.6,18.6]}];
+ for(let i=0;i<lounges.length;i++)trips.push(yield* loungeTrip(lounges[i],i));
+ yield* BL.buildTasks.pause(slice);
  let cycle=0;
  for(const trip of trips){
    trip.duration=trip.ready+keeper.exchange;

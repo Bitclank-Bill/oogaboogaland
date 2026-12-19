@@ -494,10 +494,29 @@
     // The rear shaft wall supplies the rest of the sill, right up to the car floor.
     const rearZ=liftZ-half;
     box(liftX,-.06,(rearZ+bounds.z1)/2,4.5,.12,rearZ-bounds.z1,"#86b5c8");
-    add(deck,BL.pokerMarble.staticMesh(M.merge(...parts)));
+    const floor=add(deck,BL.pokerMarble.staticMesh(M.merge(...parts)));
     // The tables stay live while the dealer models and concert staff are away.
     const tables=pokerTables.concat(blackjack);
+    // Queue the static set before adding the shift. The deck itself stays
+    // in the ordinary draw so a fast flyer always has a floor to land on.
+    let renderer=null;
+    const waiting=new Set();
+    const queueDeck=target=>{
+      if(lite)return;
+      renderer=target;
+      const gather=node=>{
+        if(node.geometry && !renderer.geometryReady(node.geometry))waiting.add(node.geometry);
+        for(const child of node.children)gather(child);
+      };
+      gather(deck);
+      waiting.delete(floor.geometry);
+    };
     function* buildStaff(slice){
+      for(const geometry of waiting){
+        yield* renderer.prepareGeometrySteps(geometry,slice);
+        waiting.delete(geometry);
+        yield* BL.buildTasks.pause(slice);
+      }
       const surfaces=new Set();
       const arrivals=[];
       const collect=node=>{
@@ -520,7 +539,8 @@
       }
       yield* concert.setup(slice,collect);
       for(const geometry of surfaces){
-        prepare(geometry);
+        if(renderer)yield* renderer.prepareGeometrySteps(geometry,slice);
+        else prepare(geometry);
         yield* BL.buildTasks.pause(slice);
       }
       for(const node of arrivals)node.visible=true;
@@ -553,7 +573,7 @@
         staff.step(slice?Math.max(0,slice.until-performance.now()):Infinity);
       }
     };
-    return {deck,bear,concert,seats,solids,poker:pokerTables,blackjack,dealers,lights:Float32Array.from(lights),showDeck,finishArrival,get staffed(){return staff.ready;},dispose};
+    return {deck,bear,concert,seats,solids,poker:pokerTables,blackjack,dealers,lights:Float32Array.from(lights),queueDeck,waiting,showDeck,finishArrival,get staffed(){return staff.ready;},dispose};
   };
   // Front and rear faces run between the two rounded sides of the lift.
   const shaftSlab=(half,height,thickness,color,door)=>{

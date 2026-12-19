@@ -4853,8 +4853,12 @@ void main() {
       } else if (sphereInFrustum(w[12], w[13], w[14], group.radius)) return;
       for (const node of group.nodes) if (node.visible) { node.visible = false; skippedNodes.push(node); }
     };
+    // A scene streaming a large room owns these first uploads. Drawing an
+    // early view must not bypass its slices. Already resident copies stay live.
+    let streaming = null;
     const collect = (node) => {
       if (!node.geometry || !rigMode && node.geometry.meshRig || hiddenFromCutaway(node) || cutawayFade === 1 && node.geometry.cutawayHide) return;
+      if (streaming && streaming.has(node.geometry) && !records.has(node.geometry)) return;
       if (collectingCapture && viewNodes.get(node) === shadowFrame) return;
       if (scopedView && !collectingCapture) viewNodes.set(node, shadowFrame);
       if (!collectingCapture && (node.mirror || node.mirrorPortal)) {
@@ -7171,6 +7175,7 @@ void main() {
       trimPassInstances = opts.trimPassInstances === true;
       fogCull = opts.fogCull === true && fog && fogFar > fogNear && !projection ? fogFar : Infinity;
       fogEye[0] = camera.position.x; fogEye[1] = camera.position.y; fogEye[2] = camera.position.z;
+      streaming = opts.streaming;
       scopedView = !!opts.viewRoots;
       if (scopedView) {
         for (const node of opts.viewRoots) {
@@ -7187,6 +7192,7 @@ void main() {
         for (let i = 0; i < skippedNodes.length; i++) skippedNodes[i].visible = true;
         skippedNodes.length = 0;
       } else { updateWorld(root, null); traverseVisible(root, collectForRender); }
+      streaming = null;
       for (let i = 0; i < activeCount; i++) activeRecords[i].viewCount = activeRecords[i].count;
       // Decide the one capture before collecting observer graphs. Every other camera keeps its texture
       // without walking, transforming or uploading its source world this frame.
@@ -8059,6 +8065,7 @@ void main() {
       releaseUnused,
       // Read-only, on demand: inspecting resident identities never materializes a GPU record.
       geometryRecords: () => records.keys(),
+      geometryReady: geometry => records.has(geometry),
       dispose,
       get quality() {
         return qualityName;

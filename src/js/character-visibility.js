@@ -327,6 +327,7 @@
       const geometry = node.geometry;
       return geometry && geometry.faces && geometry.faces.length && !geometry.matrixGlyph && !geometry.surfaceOverlay
         && !geometry.mirrorRippleOnly && !node.mirrorRippleOnly && !node.mirrorPortal
+        && !(renderOpts?.streaming?.has(geometry) && !renderer.geometryReady(geometry))
         && !(node.smokeOpacity < 1) && !(renderOpts?.birdsEyeCutaway && geometry.cutawayHide);
     };
     // A near speaker cannot be hidden by scenery behind its farthest

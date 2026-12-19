@@ -1042,6 +1042,8 @@
     // Explicit relocations/previews stay immediate; physical crossings walk
     // from the glass to the same safe landing used by those relocations.
     const travel = (inside, preserveView = true, walkOut = false) => {
+      // An explicit exit can supersede an address arrival still warming the room.
+      preview = false;
       endArrival();
       const actor = pilot.player, crossing = preserveView && actor && inside !== active;
       if (seat.sitter) crew.standPlayer(seat.sitter);
@@ -1096,7 +1098,7 @@
       const actor = pilot.player;
       if (!actor) { if (active) travel(false); return; }
       if (preview && !prepare(4)) return;
-      if (preview) { preview = false; travel(true, false); }
+      if (preview) travel(true, false);
       const p = actor.root.position, feet = p.y - actor.baseY;
       // This volume overlaps the outdoor abyss. Only travel (or the explicit debug
       // preview above) admits a visitor; falling through these coordinates never does.
@@ -1156,7 +1158,7 @@
       arrival.cameraX = p.x - x; arrival.cameraY = p.y - y; arrival.cameraZ = p.z - z;
       camera.target.x += arrival.cameraX; camera.target.y += arrival.cameraY; camera.target.z += arrival.cameraZ;
     };
-    // A visitor who opened the Observatory's address (scene-hub.js `navigate`): taken in on the next frame with an Ooga.
+    // A visitor who opened the Observatory's address (scene-hub.js `navigate`): taken in with an Ooga once the chamber is ready.
     const admit = () => { preview = true; };
     return { prepare, update, travel, admit, clampCamera, feeds, renderFeeds: cameras.renderFeeds, viewRoots, panels, group, cameras, seat, sit, toggleView, enhanceAt, hoverAt, supportAt, segmentClear: chairClear,
       contains(x, y, z, actor = pilot.player) { return active && actor === visitor && contains(x, y, z); },
@@ -1178,7 +1180,7 @@
         context.save(); context.globalAlpha = veil / 0.45; context.fillStyle = "#000000";
         context.fillRect(0, 0, context.canvas.clientWidth, context.canvas.clientHeight); context.restore();
       },
-      suspend() { endArrival(); if (active) travel(false); audio?.setActive(false); },
+      suspend() { preview = false; endArrival(); if (active) travel(false); audio?.setActive(false); },
       liveGeometry(set) { for (const mesh of meshes) set.add(mesh); for (const mesh of focusMeshes) set.add(mesh); cameras.liveGeometry(set); },
       dispose() { building?.return(); building = null; endArrival(); clearHover(); if (seat.sitter) crew.standPlayer(seat.sitter); active = false; parkEquipment(null); removePen(); audio?.dispose(); audio = null; for (const mesh of focusMeshes) renderer.releaseGeometry(mesh); focusMeshes.clear(); screenTargets.length = 0; cameras.dispose(); removeChild(root, group); meshes.length = panels.length = viewRoots.length = 0; tiles.fill(null); }
     };

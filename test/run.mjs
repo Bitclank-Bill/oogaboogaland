@@ -45985,16 +45985,17 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
   const skipped = await b.evaluate(`(() => {
     const P = BL.scenes.poker.debug.poker, floor = P.terrace.root.children.find(n => n.quantum), roof = P.salons.high;
     roof.showDeck(true,true,0);
-    const playable = roof.deck.visible && !roof.staffed;
+    const playable = roof.deck.visible && !roof.staffed && roof.waiting.size>0;
     floor.prepare(true,false,true,true);
-    const staged = !floor.waterReady && !floor.suiteDoors.length;
+    const staged = !floor.waterReady && !floor.suiteDoors.length && floor.waiting.size>0;
     for (let i=0;i<600 && (!roof.staffed || floor.pendingUploads);i++) {
       roof.showDeck(true,true,i/60);
       floor.prepare(true,false,true,true);
     }
+    const complete = roof.staffed && !roof.waiting.size && roof.dealers.length===4 && roof.concert.players===4;
     roof.showDeck(false,false,45);
-    return { playable, staged, released: !roof.dealers.length && !roof.concert.players,
-      ready: floor.waterReady && !!floor.ocean.life && !floor.pendingUploads && floor.suiteDoors.length===BL.pokerBasement.suites.length };
+    return { playable, staged, complete, released: !roof.dealers.length && !roof.concert.players,
+      ready: floor.waterReady && !!floor.ocean.life && !floor.waiting.size && !floor.pendingUploads && floor.suiteDoors.length===BL.pokerBasement.suites.length };
   })()`);
   record("regression: a fast roof arrival and skipped lift keep construction sliced and release the returning shift",
     Object.values(skipped).every(Boolean), JSON.stringify(skipped));
