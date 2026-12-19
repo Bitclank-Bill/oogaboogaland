@@ -28,10 +28,10 @@
   const scope = typeof window === "undefined" ? globalThis : window;
   const BL = scope.BL = scope.BL || {};
   const STEPS = 20;
-  const WORLD = ["outside", "between", "rainforest", "rainforest-under", "sphere", "bifrost", "repos", "hq", "hq-basement"];
+  const WORLD = ["outside", "between", "rainforest", "rainforest-under", "sphere", "bifrost", "repos", "hq", "hq-basement", "disc"];
   const SURFACE = "outside";
   // The levels below the world's surface, each with the level over it.
-  const ABOVE = Object.freeze({ hq: SURFACE, "hq-basement": "hq", "rainforest-under": SURFACE });
+  const ABOVE = Object.freeze({ hq: SURFACE, "hq-basement": "hq", disc: "hq-basement", "rainforest-under": SURFACE });
   // Places outside the world whose voices blend across the crossing between them, in one scene's coordinates.
   const PAIRS = [["arcade", "ghost-arena"], ["arcade", "block-frenzy"]];
   const GROUPED = ["arcade", "ghost-arena", "block-frenzy"];

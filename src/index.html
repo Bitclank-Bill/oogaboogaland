@@ -2418,7 +2418,7 @@
       <p class="destination-map-mode" id="destination-map-mode"></p>
       <div class="destination-map-tools">
         <div class="destination-map-tabs" role="group" aria-label="Map display"><button type="button" id="destination-show-map" aria-pressed="true">Map</button><button type="button" id="destination-show-list" aria-pressed="false">List</button></div>
-        <div id="destination-map-layers" role="group" aria-label="Destination floor"><button type="button" data-map-layer="all" aria-pressed="true">All</button><button type="button" data-map-layer="surface" aria-pressed="false">Surface</button><button type="button" data-map-layer="hq" aria-pressed="false">HQ</button><button type="button" data-map-layer="basement" aria-pressed="false">Basement</button></div>
+        <div id="destination-map-layers" role="group" aria-label="Destination floor"><button type="button" data-map-layer="all" aria-pressed="true">All</button><button type="button" data-map-layer="surface" aria-pressed="false">Surface</button><button type="button" data-map-layer="hq" aria-pressed="false">HQ</button><button type="button" data-map-layer="basement" aria-pressed="false">B1</button><button type="button" data-map-layer="disc" aria-pressed="false">Disc</button></div>
       </div>
       <div class="destination-map-layout">
         <section class="destination-map-survey" aria-label="World map">
@@ -2436,7 +2436,7 @@
       </div>
       <div class="destination-map-preview">
         <div><p class="destination-map-eyebrow" id="destination-map-phase">SELECT A ZONE</p><h3 id="destination-map-selection">Where next?</h3><p id="destination-map-detail">Choose a numbered place on the map or in the list.</p></div>
-        <div class="destination-map-actions"><a id="destination-map-source" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" hidden>Source ↗</a><button type="button" id="destination-map-guide" disabled>Guide me there</button><button type="button" id="destination-map-go" disabled>Choose a zone</button><a id="destination-map-visit" rel="noopener noreferrer" referrerpolicy="no-referrer" hidden></a></div>
+        <div class="destination-map-actions"><a id="destination-map-source" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" hidden>Source ↗</a><button type="button" id="destination-map-guide" disabled>Guide me there</button><button type="button" id="destination-map-travel" hidden>Travel</button><button type="button" id="destination-map-go" disabled>Choose a zone</button><a id="destination-map-visit" rel="noopener noreferrer" referrerpolicy="no-referrer" hidden></a></div>
       </div>
       <p class="help" id="destination-map-status" role="status" aria-live="polite" aria-atomic="true"></p>
     </dialog>
@@ -2466,7 +2466,7 @@
           <h3 id="minimap-card-title"></h3><p id="minimap-card-text"></p>
           <div class="actions"><button type="button" class="minimap-card-go" id="minimap-card-a"></button><button type="button" id="minimap-card-b"></button><a id="minimap-card-source" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" hidden>Source ↗</a></div>
         </section>
-        <div class="minimap-layers" id="minimap-layers" role="group" aria-label="Floor" hidden><button type="button" data-map-layer="all" aria-pressed="true">All floors</button><button type="button" data-map-layer="surface" aria-pressed="false">Surface</button><button type="button" data-map-layer="hq" aria-pressed="false">HQ</button><button type="button" data-map-layer="basement" aria-pressed="false">Basement</button></div>
+        <div class="minimap-layers" id="minimap-layers" role="group" aria-label="Floor" hidden><button type="button" data-map-layer="all" aria-pressed="true">All floors</button><button type="button" data-map-layer="surface" aria-pressed="false">Surface</button><button type="button" data-map-layer="hq" aria-pressed="false">HQ</button><button type="button" data-map-layer="basement" aria-pressed="false">B1</button><button type="button" data-map-layer="disc" aria-pressed="false">Disc</button></div>
         <div class="minimap-list" id="minimap-places" role="tabpanel" aria-labelledby="minimap-tab-places"></div>
         <div class="minimap-list" id="minimap-players" role="tabpanel" aria-labelledby="minimap-tab-players" hidden></div>
         <section class="minimap-settings" aria-label="Corner minimap">

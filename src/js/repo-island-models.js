@@ -287,8 +287,8 @@
   // ---- where it stands -----------------------------------------------------------------------------------------
   // The south rim straight out from the stairs, the terrace's height there, and the island's middle in the world.
   const spot = (island) => {
-    let rim = 24;
-    while (rim < 36 && island.surfaceAt(0, rim + 0.1) > 0.5) rim += 0.1;
+    let rim = island.radius - 3;
+    while (rim < island.radius + 1 && island.surfaceAt(0, rim + 0.1) > 0.5) rim += 0.1;
     const y = island.surfaceAt(0, rim - 0.3), z = rim + BRIDGE.span + ISLE.R;
     // The other islets stay well clear: the Mempool island where its spot puts it, and the Timechain Sphere anywhere
     // out along its bearing, as ₿IFRÖST's islet checks them.

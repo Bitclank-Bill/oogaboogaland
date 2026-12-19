@@ -14,7 +14,7 @@
   };
   const STONE = ["#7d6f61", "#5e5449", "#877869"];
   const MOSS = ["#6f7d3e", "#7b8945", "#65733a"];
-  const ROOM_RADIUS = 14;
+  const ROOM_RADIUS = 24.5;
   const MATTRESS = { width: 1.45, depth: 2.45, height: 0.345, wallInset: 0.65, surface: 0.245, pillowTop: 0.345, pillowZ: -0.82 };
   // Static geometry is reused across visits without retaining a departed room or scene.
   const mattressCache = BL.models.scopedMap();
@@ -202,6 +202,21 @@
     return { x: 4.2 * sx, z: -4.2 * cz, sx, cz, yaw: -angle };
   });
   const seatHeight = 0.58;
+  // Each band shares its boundary vertices with the adjacent stonework.
+  // Keep the top flush all the way to both unguarded edges.
+  const disc = ({ radius, innerRadius }) => {
+    const rings = [], segments = 128;
+    const band = (profile, color) => rings.push(BL.models.lathe({ profile, segments, color }));
+    band([[radius, -0.65], [radius, -0.15], [radius - 0.15, 0], [radius - 0.45, 0]], STONE[1]);
+    band([[radius - 0.45, 0], [radius - 0.55, 0]], "#cc9851");
+    for (let i = 0; i < 8; i++) {
+      const step = (radius - innerRadius - 1.1) / 8, outer = radius - 0.55 - i * step;
+      band([[outer, 0], [outer - step, 0]], i % 2 ? "#948371" : "#897968");
+    }
+    band([[innerRadius + 0.55, 0], [innerRadius + 0.45, 0]], "#cc9851");
+    band([[innerRadius + 0.45, 0], [innerRadius, 0], [innerRadius, -0.65], [radius, -0.65]], STONE[1]);
+    return merge(...rings);
+  };
   const room = cached(() => {
     const { bevelBox, turnedY, moved } = BL.models;
     const parts = [];
@@ -316,5 +331,5 @@
     geo.bunk = { ...BUNK, ladder: { x: ladderX, z: ladderZ } };
     return geo;
   });
-  BL.headquartersModels = { room, hearth, benches, seatHeight, entranceRamp, roomEntrance, rampEntrance, mattress, mattressSteps, mattressPlaceholder, roomSign, rampMarkerLabel, rampMarkerArrow, bunkFrame, BUNK, MATTRESS, ROOM_RADIUS };
+  BL.headquartersModels = { disc, room, hearth, benches, seatHeight, entranceRamp, roomEntrance, rampEntrance, mattress, mattressSteps, mattressPlaceholder, roomSign, rampMarkerLabel, rampMarkerArrow, bunkFrame, BUNK, MATTRESS, ROOM_RADIUS };
 })();

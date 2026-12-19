@@ -889,7 +889,8 @@
       if (info.storey !== undefined) return info.status;
       if (!under || mapScene.id !== "hub" || localPlaces?.includes(info)) return "";
       if (info.layer === "hq") return "HQ level";
-      if (info.layer === "basement") return "Lower floor";
+      if (info.layer === "basement") return "B1";
+      if (info.layer === "disc") return "Disc";
       return "Surface";
     };
     const showCard = () => {

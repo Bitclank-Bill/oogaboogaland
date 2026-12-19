@@ -768,7 +768,7 @@
       el.act.textContent = label;
     };
     let actionHandler = null;
-    const DETACHED_NAMES = { pile: "Pile", lab: "Lab", mirror: "Mirror", underground: "HQ", basement: "Basement", mempool: "Mempool", factory: "LN Factory", arcade: "Ooga Arcade", bca: "B.C.A.", gate: "North gate", bifrost: "₿IFRÖST", timechain: "TC Sphere", repos: "Merge Rock" };
+    const DETACHED_NAMES = { pile: "Pile", lab: "Lab", mirror: "Mirror", underground: "HQ", "hq-balcony": "HQ balcony", basement: "B1", "b1-balcony": "B1 balcony", disc: "Disc", mempool: "Mempool", factory: "LN Factory", arcade: "Ooga Arcade", bca: "B.C.A.", gate: "North gate", bifrost: "₿IFRÖST", timechain: "TC Sphere", repos: "Merge Rock" };
     let destinationLabels = DETACHED_NAMES, mapViews = null;
     let destinationNames = [];
     let detachedPreset = "pile", detachedNameShown = false, detachedSelectionShown = false, areaLabel = "";
@@ -1135,8 +1135,8 @@
         el.jetpack.disabled = blocked;
         el.jetpack.dataset.equipped = String(equipped);
         el.jetpack.setAttribute("aria-pressed", String(equipped));
-        el.jetpack.setAttribute("aria-label", blocked ? "Jetpack unavailable underground" : equipped ? "Take off jetpack" : "Put on jetpack");
-        el.jetpack.title = blocked ? "Jetpack unavailable underground" : "";
+        el.jetpack.setAttribute("aria-label", blocked ? "Jetpack unavailable here" : equipped ? "Take off jetpack" : "Put on jetpack");
+        el.jetpack.title = blocked ? "Jetpack unavailable here" : "";
       }
       if (!owned) return;
       const percent = Math.ceil(fuel * 100);
