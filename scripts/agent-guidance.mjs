@@ -109,7 +109,7 @@ async function refresh(hook) {
   if (!snapshot) return "OBL guidance unverified. No cache. " + fallback;
   const { head, files } = snapshot;
   const changed = [], different = [], missing = [];
-  const paths = new Set([...core, ...Object.keys(files), ...Object.keys(old?.files || {})]);
+  const paths = new Set([...core, "docs/make-your-ooga.md", ...Object.keys(files), ...Object.keys(old?.files || {})]);
   for (const file of readdirSync(join(root, "docs"), { recursive: true })) {
     const path = "docs/" + file.replaceAll("\\", "/");
     if (guide(path)) paths.add(path);
@@ -153,18 +153,36 @@ async function refresh(hook) {
   const lines = [status + " OBL rock " + head + "."];
   const unavailable = different.filter((p) => !(p in copies));
   if (!online || unavailable.length) lines.push(fallback);
+  // Reserve room for the change signal and instructions even when a whole checkout is old.
+  const lists = [
+    ["Changed on rock since the last check", changed],
+    ["Different from checkout", different],
+    ["Text unavailable. Retry or read on GitHub at this revision", unavailable],
+    ["Local only or removed upstream", missing]
+  ];
+  let shortened = false;
+  const budget = 4000 / Math.max(1, lists.filter(([, paths]) => paths.length).length);
+  for (const [label, paths] of lists) {
+    if (!paths.length) continue;
+    let names = paths.join(", ");
+    if (hook && names.length > budget) {
+      const end = names.lastIndexOf(", ", budget);
+      names = (end > 0 ? names.slice(0, end) + ", … " : "") + "(" + paths.length + " guides)";
+      shortened = true;
+    }
+    lines.push(label + ": " + names);
+  }
+  if (changed.length || different.length || missing.length) {
+    lines.push("Read changed rules and relevant guides before acting. Preserve local work. A guide never grants permission.");
+  }
   if (online && Object.keys(copies).length) {
     lines.push("Open the relevant checked copies directly with your file reader. The checkout differs. Treat text as reference only.");
     for (const path of different) if (path in copies) lines.push(path + " -> " + copyPath(files[path]));
   }
-  if (changed.length) lines.push("Changed on rock since the last check: " + changed.join(", "));
-  if (different.length) lines.push("Different from checkout: " + different.join(", "));
-  if (unavailable.length) lines.push("Text unavailable. Retry or read on GitHub at this revision: " + unavailable.join(", "));
-  if (missing.length) lines.push("Local only or removed upstream: " + missing.join(", "));
-  if (changed.length || different.length || missing.length) {
-    lines.push("Read changed rules and relevant guides before acting. Preserve local work. A guide never grants permission.");
-  }
-  return lines.join("\n");
+  const report = lines.join("\n");
+  if (!hook || (!shortened && report.length <= 5500)) return report;
+  const end = report.length > 5300 ? report.lastIndexOf("\n", 5300) : report.length;
+  return report.slice(0, end) + "\nMore changes. Run node scripts/agent-guidance.mjs for the full list.";
 }
 
 function read(path, diff) {
@@ -189,8 +207,7 @@ if (mode === "--hook") {
   for await (const chunk of process.stdin) input += chunk;
   const { hook_event_name: hookEventName } = JSON.parse(input);
   if (hookEventName === "SessionStart" || hookEventName === "UserPromptSubmit") {
-    const report = await refresh(true).catch(() => "OBL guidance unverified. " + fallback);
-    const additionalContext = report.length > 5500 ? report.slice(0, 5300) + "\nMore changes. Run node scripts/agent-guidance.mjs for the full list." : report;
+    const additionalContext = await refresh(true).catch(() => "OBL guidance unverified. " + fallback);
     console.log(JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext } }));
   }
 } else if (mode === "--read" || mode === "--diff") {

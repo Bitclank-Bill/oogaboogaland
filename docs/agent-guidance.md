@@ -36,8 +36,10 @@ Read the changed rules and choose guides by task. For a pet, check the
 character guide and contributor build rules. For a renderer change, check
 architecture and testing. Revisit the list if the task changes. When a
 changed guide already matches the checkout, reread the relevant section.
-Otherwise the report pairs each changed guide with its checked Markdown
-file. Open that file directly with the client's file reader. This avoids
+Otherwise the report lists the changes first, then the checked Markdown
+paths. A long hook report points to the full list from
+`node scripts/agent-guidance.mjs`. Open the relevant files directly with
+the client's file reader. This avoids
 another command that may need permission. When commands are available
 the same text can also be read with the helper.
 

@@ -25,14 +25,14 @@ for (const config of [".codex/hooks.json", ".claude/settings.json"]) {
     write("docs/private.md", "private text");
     const fixture = join(dir, "github.mjs");
     const env = { ...process.env, CLAUDE_PROJECT_DIR: dir, NODE_OPTIONS: "--import=" + pathToFileURL(fixture).href };
-    function publish(version, guide) {
+    function publish(version, guide, extra = {}) {
       const head = version.repeat(40), tree = [];
       const api = "https://api.github.com/repos/OogaBoogaX/oogaboogaland";
       const responses = {
         [api + "/commits?sha=rock&per_page=1"]: [{ sha: head, commit: { tree: { sha: head } } }],
         [api + "/git/trees/" + head + "?recursive=1"]: { sha: head, tree }
       };
-      for (const [path, text] of Object.entries({ "AGENTS.md": "upstream\n", "CONTRIBUTING.md": "same\n", "docs/guide.md": guide })) {
+      for (const [path, text] of Object.entries({ "AGENTS.md": "upstream\n", "CONTRIBUTING.md": "same\n", "docs/guide.md": guide, ...extra })) {
         const sha = createHash("sha1").update("blob " + Buffer.byteLength(text) + "\0" + text).digest("hex");
         tree.push({ path, type: "blob", sha });
         responses["https://raw.githubusercontent.com/OogaBoogaX/oogaboogaland/" + head + "/" + path] = text;
@@ -83,5 +83,19 @@ for (const config of [".codex/hooks.json", ".claude/settings.json"]) {
     publish("c", "old\n");
     hook("UserPromptSubmit");
     assert.ok(!existsSync(join(dir, copy)));
+    // Regression: copy paths crowded out the per-turn changes and the last path was cut in half.
+    const extra = {};
+    for (let i = 0; i < 70; i++) extra["docs/reference-" + i + ".md"] = "reference " + i;
+    publish("d", "new\n", extra);
+    const long = hook("UserPromptSubmit");
+    assert.ok(long.length <= 5500);
+    assert.match(long, /Changed on rock since the last check: docs\/guide.md/);
+    assert.match(long, /Different from checkout: AGENTS.md, docs\/guide.md/);
+    assert.match(long, /Read changed rules/);
+    assert.match(long, /More changes/);
+    assert.ok(long.includes(copy));
+    for (const line of long.split("\n").filter((line) => line.includes(" -> "))) {
+      assert.ok(existsSync(join(dir, line.split(" -> ")[1])));
+    }
   });
 }
