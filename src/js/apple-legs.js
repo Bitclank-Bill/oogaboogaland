@@ -3,7 +3,9 @@
 (() => {
   "use strict";
   const BL = window.BL, forms = new WeakMap();
-  // Match pilot.appleEye. A six-foot adult's eyes sit about twelve centimetres below the crown.
+  const calm = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)");
+  // A six-foot adult's eyes sit about twelve centimetres below the crown. The midpoint
+  // of the apple's eye openings is 3.335 model units above the head pivot.
   const EYE = 1.71, STEPS = 24, DURATION = .8, SIDES = ["L", "R"];
   const eyeOffset = cave => cave.parts.head.position.y + 3.335 * cave.traits.height / 16;
   const between = (x, a, b) => Math.max(0, Math.min(1, (x - a) / (b - a)));
@@ -99,7 +101,7 @@
     apply(cave, on ? lengths(cave.template, false)[STEPS] : null);
   };
   const start = (cave, on) => {
-    if (cave.camp.seat) return set(cave, on);
+    if (cave.camp?.seat || calm.matches) return set(cave, on);
     lengths(cave.template, true);
     cave.legDirection = on ? 1 : -1;
   };
@@ -108,5 +110,53 @@
     if (t === 0 || t === 1) cave.legDirection = 0;
     apply(cave, forms.get(cave.template)[Math.round(t * STEPS)]);
   };
-  BL.appleLegs = { set, seat, start, step };
+  // The apple wears bigger shoes than the standard V2 foot. Walk the lower outline
+  // from heel to toe once per mesh. Only these corners can touch the floor as it rolls.
+  const soles = new WeakMap();
+  const outline = mesh => {
+    const v = mesh.verts || BL.compactGeometry.storageOf(mesh).verts, points = [];
+    let at = 0;
+    for (let i = 3; i < v.length; i += 3) {
+      if (v[i + 2] < v[at + 2] || v[i + 2] === v[at + 2] && v[i + 1] < v[at + 1]) at = i;
+    }
+    while (at >= 0) {
+      const y = v[at + 1], z = v[at + 2];
+      points.push(y, z);
+      at = -1;
+      let slope = Infinity;
+      for (let i = 0; i < v.length; i += 3) {
+        const dz = v[i + 2] - z;
+        if (dz <= 0) continue;
+        const next = (v[i + 1] - y) / dz;
+        if (next < slope) { at = i; slope = next; }
+      }
+    }
+    soles.set(mesh, points);
+    return points;
+  };
+  const bottom = (mesh, c, s) => {
+    const points = soles.get(mesh) || outline(mesh);
+    let low = Infinity;
+    for (let i = 0; i < points.length; i += 2) low = Math.min(low, points[i] * c + points[i + 1] * s);
+    return low;
+  };
+  // Keep the hip socket fixed. During support, solve the two rigid bones to the rolling
+  // shoe, shortening its forward reach if necessary. Leave the airborne swing alone.
+  const stride = (leg, knee, shin, foot, toes, hip, bend, pitch, support, clearance) => {
+    const a = -shin.position.y, b = -foot.position.y, toe = pitch - toes.rotation.x;
+    const c = Math.cos(pitch), s = Math.sin(pitch);
+    const sole = Math.min(bottom(foot.geometry, c, s),
+      toes.position.y * c + toes.position.z * s + bottom(toes.geometry, Math.cos(toe), Math.sin(toe)));
+    const floor = a + b - toes.position.y + sole;
+    const swing = a * Math.cos(hip) + b * Math.cos(hip - bend);
+    const down = Math.min(floor, a + b - .00001, swing + (floor - swing) * support - clearance * (1 - support));
+    const limit = Math.sqrt(Math.max(0, (a + b) ** 2 - down * down)) * .995;
+    const reach = BL.math.clamp(a * Math.sin(hip) + b * Math.sin(hip - bend), -limit, limit);
+    const flex = Math.acos(BL.math.clamp((down * down + reach * reach - a * a - b * b) / (2 * a * b), -1, 1));
+    const angle = Math.atan2(reach, down) + Math.atan2(b * Math.sin(flex), a + b * Math.cos(flex));
+    leg.rotation.x = -angle;
+    BL.bodyFrameV2.bendKnee(knee, shin, flex);
+    foot.rotation.x = angle - flex - pitch;
+  };
+  BL.appleLegs = { set, seat, start, step, eyeOffset, stride };
 })();

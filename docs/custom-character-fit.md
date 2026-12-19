@@ -184,6 +184,10 @@ changes. Try a normal approach, action and exit as well as any direct preview.
 
 **Try both lengths on the articulated apple.** Press C in the studio, hub or
 lab. The standing eye reaches 1.71 m, about 12 cm below a six-foot crown.
+Walk, sprint and reverse the growth in first person. The view should follow
+the eyes through the change and stay at chair height if you toggle while
+seated. Check the hip joints from the side and watch the shoes roll from
+heel to toe. Reduced motion switches lengths immediately.
 Press again to shorten the legs. The choice lasts for the page. A bed,
 chaise or hammock folds the legs away until the Ooga gets up.
 

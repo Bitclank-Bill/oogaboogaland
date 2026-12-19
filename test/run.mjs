@@ -55212,14 +55212,38 @@ const frameV2Checks = BL => {
     const original = p.legR.skins, hip = actor.hip, knee = p.shinR.position.y;
     actor.baseY = hip;
     actor.camp = { seat: null };
+    const socket = p.legR.position.y;
+    // Regression: long strides pulled the hip out of the body by up to 26 cm.
+    const attached = () => {
+      for (const mix of [0, .5, 1]) for (let i = 0; i < 48; i++) {
+        poseGait(actor, GAIT.walk, i * Math.PI / 24, mix);
+        BL.scene.updateWorld(actor.root);
+        for (const side of ["R", "L"]) {
+          const leg = p["leg" + side], shin = p["shin" + side], v = leg.geometry.verts;
+          let seam = Infinity;
+          for (let j = 1; j < v.length; j += 3) seam = Math.min(seam, v[j]);
+          if (leg.position.y !== socket || Math.abs(seam - shin.position.y) > 1e-6) return false;
+          for (const shoe of [p["foot" + side], p["toes" + side]]) {
+            const m = shoe.world, verts = shoe.geometry.verts;
+            for (let j = 0; j < verts.length; j += 3) {
+              if (!(m[1] * verts[j] + m[5] * verts[j + 1] + m[9] * verts[j + 2] + m[13] >= -1e-5)) return false;
+            }
+          }
+        }
+      }
+      poseGait(actor, GAIT.stand);
+      return true;
+    };
     BL.appleLegs.start(actor, true);
     BL.appleLegs.step(actor, .4);
-    const half = actor.hip;
+    const half = actor.hip, growing = attached();
     BL.appleLegs.start(actor, false);
     BL.appleLegs.step(actor, .15);
     const reversing = hip < actor.hip && actor.hip < half;
     BL.appleLegs.start(actor, true);
     BL.appleLegs.step(actor, 1);
+    record("Body Frame V2: changing length keeps both hips and knees joined and walking and running shoes above ground",
+      growing && attached() && Math.abs(actor.root.position.y + BL.appleLegs.eyeOffset(actor) - 1.71) < 1e-6);
     let sole = Infinity;
     const v = p.legR.geometry.verts;
     for (let i = 1; i < v.length; i += 3) sole = Math.min(sole, v[i] + actor.root.position.y);

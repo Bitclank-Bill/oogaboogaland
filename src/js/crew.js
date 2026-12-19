@@ -3207,15 +3207,12 @@
     const r = lerp(c[j], c[j + 3], run), s = lerp(d[j], d[j + 3], run);
     return q + (r - q) * t * t * (3 - 2 * t) + 0.5 * t * (1 - t) * ((1 - t) * (r - p) - t * (s - q));
   };
-  const strideLeg = (leg, knee, shin, foot, toes, step, run) => {
+  const strideLeg = (leg, knee, shin, foot, toes, step, run, anchored) => {
     const i = Math.floor(step), t = step - i;
     const hip = strideAngle(i, t, 0, run), bend = strideAngle(i, t, 1, run), pitch = strideAngle(i, t, 2, run);
     leg.geometry = leg.skins.thigh;
     shin.geometry = shin.skins.calf;
     shin.visible = true;
-    leg.rotation.x = -hip;
-    BL.bodyFrameV2.bendKnee(knee, shin, bend);
-    foot.rotation.x = hip - bend - pitch;
     // Roll from heel to the ball and then the long toe. The sprint has a shorter contact
     // window and an airborne phase. Move at the hip without stretching the shin or foot.
     const roll = easeInOut(step - 3) * easeInOut((lerp(8, 7, run) - step) / 2);
@@ -3224,13 +3221,17 @@
     const walk = easeInOut(7 - step) + easeInOut(step - 11);
     const sprint = easeInOut(step / 1.5) * easeInOut(5.5 - step);
     const support = lerp(walk, sprint, run), s = Math.sin(pitch), c = Math.cos(pitch);
+    const unit = -toes.position.y / 1.02;
+    const clearance = 0.24 * unit * easeInOut(step - 6) * easeInOut(11 - step);
+    if (anchored) return BL.appleLegs.stride(leg, knee, shin, foot, toes, hip, bend, pitch, support, clearance);
+    leg.rotation.x = -hip;
+    BL.bodyFrameV2.bendKnee(knee, shin, bend);
+    foot.rotation.x = hip - bend - pitch;
     // Heights below the ankle, in model units. The longest toe reaches 0.9021 past the ball.
     const tip = Math.max(0, -0.02 * Math.cos(toePitch) - 0.9021 * Math.sin(toePitch));
     const sole = 1.02 * c + Math.max(1.4973 * s, tip - 2.1669 * s);
     // Read both segment lengths from the rig. Earlier V2 bakes have shorter bones but the same feet.
-    const unit = -toes.position.y / 1.02;
     const depth = -shin.position.y * (Math.cos(hip) - 1) - foot.position.y * (Math.cos(hip - bend) - 1) + (sole - 1.02) * unit;
-    const clearance = 0.24 * unit * easeInOut(step - 6) * easeInOut(11 - step);
     BL.bodyFrameV2.setStrideLift(leg, lerp(Math.max(0, depth + clearance), depth, support));
   };
   const poseGait = (cave, gait, phase = 0, mix = gait === GAIT.ladder ? 1 : 0) => {
@@ -3247,8 +3248,9 @@
       const swing = Math.sin(phase);
       if (parts.shinR) {
         const n = STRIDE.length, step = ((phase / TAU - 0.25) % 1 + 1) % 1 * n;
-        strideLeg(parts.legL, parts.kneeL, parts.shinL, parts.footL, parts.toesL, step, mix);
-        strideLeg(parts.legR, parts.kneeR, parts.shinR, parts.footR, parts.toesR, (step + n / 2) % n, mix);
+        const anchored = !!cave.legForm || stretches(cave);
+        strideLeg(parts.legL, parts.kneeL, parts.shinL, parts.footL, parts.toesL, step, mix, anchored);
+        strideLeg(parts.legR, parts.kneeR, parts.shinR, parts.footR, parts.toesR, (step + n / 2) % n, mix, anchored);
       } else {
         parts.legR.rotation.x = swing * 0.55;
         parts.legL.rotation.x = -swing * 0.55;
