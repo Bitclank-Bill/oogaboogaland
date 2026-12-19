@@ -819,6 +819,16 @@ test("normal archive builds allow one-file character edits; explicit authoring r
     assert.deepEqual(fresh.published.map((row) => row.id), ["newowner-hat"]);
     assert.equal(sourceDefinitions(folder).at(-1).creator, "NewOwner");
     checkHatUpdate(folder, next.items, definitions);
+    const valid = readFileSync(extra, "utf8");
+    rmSync(extra);
+    assert.throws(() => checkHatUpdate(folder, next.items, definitions), /Missing or already registered/);
+    writeFileSync(extra, 'BL.characters.add({handle:"NewOwner",joined:1,lastCommit:2,dress:{/*hat(k,v){}*/ extras(){}}});');
+    assert.throws(() => checkHatUpdate(folder, next.items, definitions), /Missing declared hat hook/);
+    writeFileSync(extra, valid.replace("NewOwner", "OtherOwner"));
+    assert.throws(() => checkHatUpdate(folder, next.items, definitions), /filename/);
+    writeFileSync(extra, valid + "\n");
+    assert.throws(() => checkHatUpdate(folder, next.items, definitions), /source on rock/);
+    writeFileSync(extra, valid);
     const changedSources = JSON.parse(readFileSync(registry, "utf8"));
     changedSources.items[0].label = "Rewritten";
     writeFileSync(registry, JSON.stringify(changedSources));

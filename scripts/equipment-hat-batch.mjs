@@ -1,10 +1,10 @@
 // Only the read-only author job calls proposeHats. Fit one candidate at a time
 // against the real generated registry so a bad hat cannot hold up its neighbours.
 import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkHandle, declaredIdentity } from "./character-identity.mjs";
-import { authorEquipmentHats, checkEquipmentHatSources, sourceDefinitions, writeEquipmentHats } from "./equipment-hats.mjs";
+import { authorEquipmentHats, checkEquipmentHatSources, hatHash, sourceDefinitions, writeEquipmentHats } from "./equipment-hats.mjs";
 
 const read = (path) => readFileSync(path, "utf8");
 const { formerOf } = globalThis.BL.contributorIdentities;
@@ -12,12 +12,19 @@ const handles = (row) => row.source.kind === "character" ? [row.source.handle, f
 const newHat = (owner, profile) => ({ id: owner.toLowerCase() + "-hat", label: owner + "'s hat", creator: owner,
   profile, parent: null, source: { kind: "character", handle: owner } });
 
+const ownerOfHat = (text, handle) => {
+  const identity = declaredIdentity(text, { requireHat: true });
+  checkHandle(identity);
+  if (identity.handle !== handle) throw new Error("Hat source does not match its filename");
+  return identity.github && identity.github.toLowerCase() !== handle.toLowerCase() ? identity.github : handle;
+};
+
 const fitHat = (base) => {
   // Keep the physical bounds in one place. Refuse an empty run if a test is renamed.
   const result = execFileSync(process.execPath, ["--test", "--test-reporter=tap",
-    "--test-name-pattern=^(apple fittings |closed apple hats |normal and slim recipients |unreviewed custom heads )",
+    "--test-name-pattern=^(apple fittings |closed apple hats |normal and slim recipients |unreviewed custom heads |hat sizing )",
     "worker/test/equipment-hats.test.mjs"], { cwd: base, timeout: 60000, encoding: "utf8", stdio: "pipe" });
-  if (!/^# pass 4$/m.test(result)) throw new Error("Incomplete hat fitting run");
+  if (!/^# pass 5$/m.test(result)) throw new Error("Incomplete hat fitting run");
 };
 
 const attempt = (base, id, registration, fit) => {
@@ -67,10 +74,8 @@ export const proposeHats = (base, fit = fitHat) => {
     const text = read(join(directory, file));
     if (!/\b(hat|hatNodes)\s*(\(|:)/.test(text)) continue;
     try {
-      const identity = declaredIdentity(text);
-      checkHandle(identity);
-      const owner = identity.github && identity.github.toLowerCase() !== handle.toLowerCase() ? identity.github : handle;
-      if (identity.handle !== handle || listed.has(owner.toLowerCase())) throw new Error("Ambiguous hat owner");
+      const owner = ownerOfHat(text, handle);
+      if (listed.has(owner.toLowerCase())) throw new Error("Ambiguous hat owner");
       const id = newHat(owner, "standard").id;
       if (JSON.parse(read(join(base, "src/equipment/hats/catalog.json"))).items.some((row) => row.id === id))
         throw new Error("Hat ID already published");
@@ -89,16 +94,24 @@ export const proposeHats = (base, fit = fitHat) => {
   return { published, failed, brokenHats };
 };
 
-// The writer reads JSON only. Preserve every prior registration and published
+// The writer checks the JSON against rock without executing a character file. Preserve every prior registration and published
 // revision, including items that no longer have an active source.
 export const checkHatUpdate = (base, previous, definitions) => {
   const next = sourceDefinitions(base), catalog = JSON.parse(read(join(base, "src/equipment/hats/catalog.json")));
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   if (!same(next.slice(0, definitions.length), definitions)) throw new Error("Existing hat definitions must not change");
+  const listed = new Set(definitions.flatMap(handles).map((name) => name.toLowerCase()));
   for (const row of next.slice(definitions.length)) {
     if (!["closed-cap", "standard"].includes(row.profile) || !same(row, newHat(row.creator, row.profile))
       || previous.some((old) => old.id === row.id) || !catalog.items.some((item) => item.id === row.id))
       throw new Error("Unexpected new hat registration");
+    const names = handles(row), path = (name) => join(base, "src/characters", name + ".js");
+    const handle = names.find((name) => existsSync(path(name)));
+    if (!handle || names.some((name) => listed.has(name.toLowerCase()))) throw new Error("Missing or already registered hat owner");
+    const text = read(path(handle));
+    if (ownerOfHat(text, handle) !== row.creator || catalog.sources[row.id] !== hatHash(text))
+      throw new Error("Hat registration does not match its source on rock");
+    for (const name of names) listed.add(name.toLowerCase());
   }
   for (const old of previous) {
     const row = catalog.items.find((item) => item.id === old.id);

@@ -271,7 +271,7 @@ profile and ancestry. A new character hat hook with an unambiguous owner can sta
 new item named `<lowercase-login>-hat`. The job tries the closed cap and standard
 profiles in that order. A special fit or a fork needs an explicit definition in
 `src/equipment/hats/sources.json`. Before including a hat, the job checks the generated
-wearable on normal, slim, custom and apple heads using the existing tests in
+wearable and its sizing on normal, slim, custom and apple heads using the tests in
 `worker/test/equipment-hats.test.mjs`.
 
 When a hat fails to build or fit, the job keeps the previous version and lists the
@@ -281,7 +281,8 @@ no hats need attention. The job never fetches or runs a player's personal reposi
 
 A separate job updates the issue even if a broken source later stops wardrobe extraction.
 The PR writer applies only JSON from the authoring job. It checks retained archives
-and registrations and regenerates the browser and Worker files without executing
+and verifies each new owner, hat hook and source hash against the checkout of `rock`.
+It regenerates the browser and Worker files without executing
 character code. With no changes to publish, the workflow closes the PR.
 
 The maintainer's local Watchtower job reviews nonempty equipment batches from
