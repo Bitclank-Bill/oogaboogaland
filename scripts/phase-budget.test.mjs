@@ -126,6 +126,8 @@ test("rule: a prepaid series checks earlier holds even if its final price fits t
   assert.equal(pair.operator, initial.rows[0].budget.operator);
   assert.equal(pair.operator, 18340);
   assert.equal(pair.pulses, 20800);
+  assert.equal(pair.monitors, 510);
+  assert.equal(pair.polls, 4800);
   assert.equal(pair.maximum.workerRequests, 23140);
   assert.equal(pair.bounds.ms, 1200000);
   assert.ok(pair.maximum.rpc > initial.rows[0].budget.maximum.rpc);

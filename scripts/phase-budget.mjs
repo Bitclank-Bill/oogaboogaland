@@ -217,6 +217,9 @@ export function phaseReserve(spec, limits) {
       machines !== Math.ceil(players / 16) || receivers > 16 || receivers < 4)
     fail("Incomplete case limits");
   const span = seconds + 180, windows = Math.ceil(span / 2);
+  // Only the signed live interval can dispatch observations. Charge two
+  // extra rotations for opening and draining, plus full tail polls below.
+  const monitors = Math.ceil(seconds / 2);
   const sessions = receivers + 2, tracks = (receivers - 1) * 2;
   // Active ticks stop at the signed deadline. Include another 20 seconds
   // per machine for the ten-second individual drain and timer jitter.
@@ -250,15 +253,15 @@ export function phaseReserve(spec, limits) {
   // Separate indexed membership/seat renewals, registry rotation,
   // durable batch reservations and worst-case retries at teardown.
   calls.rowsWritten = inputs + Math.ceil((inputs + selections) / 128) +
-    3 * membership + 2 * sockets + 24 * moves + 3 * sessions * windows +
-    12 * leases + 32 * windows + calls.alarms + 64 * players + 4000;
+    3 * membership + 2 * sockets + 24 * moves + (3 * sessions + 32) * (monitors + 2) +
+    12 * leases + calls.alarms + 64 * players + 4000;
   calls.byteMonths = 40000000;
   calls.workerRequests = operator + polls;
   calls.otherMicros = 1000;
   const bounds = { ms: span * 1000, objects: 177 + machines, tracks, wireKbps: 256,
     machines: 0, hourlyMicros: 0, cpuLimitMs: 30 };
   const maximum = boundWindow({ ...bounds, calls });
-  return { bounds, maximum, frames, operator, pulses, polls, inputs, selections, membership, sockets, leases };
+  return { bounds, maximum, frames, operator, pulses, monitors, polls, inputs, selections, membership, sockets, leases };
 }
 
 // Aggregate raw units before rounding. Never add 19 independently rounded

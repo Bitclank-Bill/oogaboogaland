@@ -416,3 +416,8 @@ per machine for drain and timer jitter. A group consumes one call per
 machine before dispatch. The separate ingress ceiling includes 1,000 extra
 calls and four polls per second through the full three-minute cleanup tail.
 Keep the entire tail for provider, alarm, control and object costs.
+The two-second observations have a separate counter. Reserve 510 observations
+for a 15-minute case and 960 for the crossing, including the two startup
+minutes. Charge before dispatch even if the reply is lost. Reserve two
+additional sets of registry and controller writes for opening and draining.
+The remaining cleanup reads poll the guards without rotating subscriptions.
