@@ -421,7 +421,15 @@
           if (!wing && j > lip - 3 && j <= lip) col = lip - 2;
           if (start >= 0 && j > start && j <= start + 3) col = start + 1;
           if (stop >= 0 && j > stop - 3 && j <= stop) col = stop;
-          pave(geo, n, stride, deep, edge, row, col, true);
+          // Mitre the two turns into each basement ramp. The hall side
+          // stays amber and the downhill side starts teal on the diagonal.
+          if (ramp && margin === 1 && j === lip - 1) {
+            const a = n - stride - 1, b = n - 1, d = n - stride;
+            BL.models.face(geo, left === 1 ? [a, b, d] : [a, b, n], amber, { emissive: 0.7 });
+            BL.models.face(geo, left === 1 ? [b, n, d] : [a, n, d], teal, { emissive: 0.7 });
+          } else {
+            pave(geo, n, stride, deep || (ramp && j === lip), edge, row, col, true);
+          }
         }
         if (i && (plain || i >= 3 && i <= cols - 3 || i === cols)) row++;
       }
