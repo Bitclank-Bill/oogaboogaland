@@ -2469,7 +2469,12 @@
         <div class="minimap-layers" id="minimap-layers" role="group" aria-label="Floor" hidden><button type="button" data-map-layer="all" aria-pressed="true">All floors</button><button type="button" data-map-layer="surface" aria-pressed="false">Surface</button><button type="button" data-map-layer="hq" aria-pressed="false">HQ</button><button type="button" data-map-layer="basement" aria-pressed="false">B1</button><button type="button" data-map-layer="disc" aria-pressed="false">Disc</button></div>
         <div class="minimap-list" id="minimap-places" role="tabpanel" aria-labelledby="minimap-tab-places"></div>
         <div class="minimap-list" id="minimap-players" role="tabpanel" aria-labelledby="minimap-tab-players" hidden></div>
-        <section class="minimap-settings" aria-label="Corner minimap">
+        <section class="minimap-settings" aria-label="Map display">
+          <div class="minimap-icons" role="group" aria-label="Show map icons">
+            <b>Map icons</b>
+            <label><input type="checkbox" id="minimap-show-places" checked>Places</label>
+            <label><input type="checkbox" id="minimap-show-players" checked>Players</label>
+          </div>
           <div class="minimap-switch-row">
             <span><b>Corner minimap</b><small>The radar in the corner while you walk</small></span>
             <button type="button" role="switch" id="minimap-switch" aria-checked="false" aria-label="Corner minimap"><span aria-hidden="true"></span></button>
@@ -2477,7 +2482,13 @@
         </section>
       </aside>
     </dialog>
-    <aside id="destination-waypoint" aria-label="Walking directions" hidden><span id="destination-waypoint-arrow" aria-hidden="true">↑</span><span id="destination-waypoint-text"></span><button type="button" id="destination-waypoint-stop" aria-label="Stop walking directions">×</button></aside>
+    <aside id="destination-waypoint" aria-label="Walking directions" hidden>
+      <button type="button" id="destination-waypoint-stop" aria-label="Stop walking directions" aria-describedby="destination-waypoint-text destination-waypoint-distance">
+        <canvas id="destination-waypoint-arrow" width="288" height="252" aria-hidden="true"></canvas>
+        <span class="waypoint-tag"><span id="destination-waypoint-text"></span><strong id="destination-waypoint-distance"></strong></span>
+        <span class="waypoint-hint" aria-hidden="true">click to remove</span>
+      </button>
+    </aside>
     <dialog class="modal pad-settings" id="pad-settings" aria-labelledby="pad-settings-title">
       <div class="panel-head">
         <h2 id="pad-settings-title">Controller settings</h2>

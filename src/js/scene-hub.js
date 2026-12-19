@@ -12313,7 +12313,7 @@
     heldDebug = null;
     hud.renew(ctx.signal);
     hud.restoreBoards(jumbotronBoard);
-    hud.setDestinations(["pile", "lab", "mirror", "underground", "hq-balcony", "basement", "b1-balcony", "disc", "mempool", "factory", "arcade", "bca", "gate", "bifrost", "timechain", "repos"]);
+    hud.setDestinations(["pile", "lab", "mirror", "underground", "hq-balcony", "basement", "b1-balcony", "disc", "mempool", "factory", "arcade", "bca", "bifrost", "timechain", "repos"]);
     input.resume(); pilot.resume(); clankerPlay.resume(); chalkboard.resume();
     islandGuide.resume();
     startIslandWorld();
@@ -13432,7 +13432,7 @@
     entering = false;
     now = 0;
     hud.setDetachedView("pile");
-    hud.setDestinations(["pile", "lab", "mirror", "underground", "hq-balcony", "basement", "b1-balcony", "disc", "mempool", "factory", "arcade", "bca", "gate", "bifrost", "timechain", "repos"]);
+    hud.setDestinations(["pile", "lab", "mirror", "underground", "hq-balcony", "basement", "b1-balcony", "disc", "mempool", "factory", "arcade", "bca", "bifrost", "timechain", "repos"]);
     hud.onAction((action, value) => {
       if (cloudHopper?.active) {
         if (cloudHopper.held) return false;
@@ -14206,7 +14206,7 @@
     if (T) include(T.place.x, T.place.z, BL.timechainModels.SITE.radius);
     if (B) include(B.site.cloud.x, B.site.cloud.z, B.site.cloud.r);
     if (R) include(R.spot.x, R.spot.z, BL.repoIslandModels.ISLE.R);
-    const points = [{ name: "pile", x: 0, z: 0 }, { name: "gate", x: island.gate.x, z: island.gate.z },
+    const points = [{ name: "pile", x: 0, z: 0 },
       { name: "underground", layer: "hq", x: 0, z: 7, level: "HQ · hearth" },
       { name: "hq-balcony", layer: "hq", x: 0, z: 22.75, level: "HQ · balcony" },
       { name: "basement", layer: "basement", x: 0, z: 8, level: "B1 · floor" },

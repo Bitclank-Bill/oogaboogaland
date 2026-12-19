@@ -14,7 +14,6 @@
     "b1-balcony": ["Explore", "The upper B1 rooms and ramps to HQ."],
     disc: ["Explore", "Open air beneath the island. Use the Map to return."],
     mirror: ["Explore", "The mirror cave."],
-    gate: ["Explore", "The north pass and its arch."],
     bifrost: ["Explore", "Walk through the gateway to other worlds."],
     mempool: ["Learn", "See how many Bitcoin transactions are waiting for a block."],
     factory: ["Learn", "A Lightning node at work · enter through its shield."],
@@ -116,6 +115,46 @@
     const slot = BL.caves.slots.find(s => s.place === name || s.scene === name || s.status === "mirror" && name === "mirror");
     return slot && (slot.repo || slot.link) || "";
   };
+  // A ridged arrow above the HUD. Turn the solid around its vertical axis
+  // before projecting it, so the bronze sides stay below the gold facets.
+  const makeArrow = canvas => {
+    const g = canvas.getContext("2d"), x = new Float32Array(4), y = new Float32Array(4);
+    const across = [0, 32, 0, -32], along = [-44, 29, 13, 29];
+    let previous = NaN;
+    g.scale(3, 3);
+    g.lineJoin = "round";
+    return angle => {
+      if (angle === previous) return;
+      previous = angle;
+      const c = Math.cos(angle), s = Math.sin(angle);
+      g.clearRect(0, 0, 96, 84);
+      for (let i = 0; i < 4; i++) {
+        x[i] = 48 + across[i] * c - along[i] * s;
+        y[i] = 38 + (along[i] * c + across[i] * s) * 0.76;
+      }
+      g.lineWidth = 2; g.strokeStyle = "#43230b";
+      for (let i = 0; i < 4; i++) {
+        const j = (i + 1) % 4;
+        if (x[i] <= x[j]) continue;
+        g.beginPath(); g.moveTo(x[i], y[i]); g.lineTo(x[j], y[j]);
+        g.lineTo(x[j], y[j] + 8); g.lineTo(x[i], y[i] + 8); g.closePath();
+        g.fillStyle = y[j] < y[i] ? "#a54b10" : "#d8730e";
+        g.fill(); g.stroke();
+      }
+      // The raised spine splits the two long faces and the cut at the tail.
+      for (let i = 0; i < 4; i++) {
+        const j = (i + 1) % 4;
+        g.beginPath(); g.moveTo(x[i], y[i]); g.lineTo(x[j], y[j]); g.lineTo(48, 30); g.closePath();
+        g.fillStyle = i === 0 ? "#ffb21e" : i === 3 ? "#ffe47c" : i === 1 ? "#e58012" : "#ffca3a";
+        g.fill(); g.strokeStyle = g.fillStyle; g.lineWidth = 1; g.stroke();
+      }
+      g.beginPath(); g.moveTo(x[0], y[0]);
+      for (let i = 1; i < 4; i++) g.lineTo(x[i], y[i]);
+      g.closePath(); g.strokeStyle = "#63360e"; g.lineWidth = 3; g.stroke();
+      g.strokeStyle = "#ffefad"; g.lineWidth = 1.4; g.stroke();
+      g.beginPath(); g.moveTo(x[0], y[0]); g.lineTo(48, 30); g.stroke();
+    };
+  };
   // A first visit to the island pulses the controls button (issue 755): an amber ring three times, no text.
   const HINT_MS = 600 + 3 * 1400;
   const create = ({ current, ready }) => {
@@ -125,6 +164,7 @@
     const controls = $("controls-help-button"), controlsDialog = $("controls-help");
     const mode = $("destination-map-mode"), go = $("destination-map-go"), selection = $("destination-map-selection"), detail = $("destination-map-detail");
     const guide = $("destination-map-guide"), returnButton = $("destination-return"), waypoint = $("destination-waypoint"), waypointText = $("destination-waypoint-text"), waypointArrow = $("destination-waypoint-arrow"), waypointStop = $("destination-waypoint-stop");
+    const waypointDistance = $("destination-waypoint-distance"), drawArrow = makeArrow(waypointArrow);
     const mapTab = $("destination-show-map"), listTab = $("destination-show-list"), layers = $("destination-map-layers");
     const travel = $("destination-map-travel"), source = $("destination-map-source"), visit = $("destination-map-visit");
     const showSource = repo => { source.hidden = !repo; if (repo) source.href = `https://github.com/${repo}`; };
@@ -479,10 +519,13 @@
               const p = provider.position(), camera = scene.camera, dx = waypointPoint.x - p.x, dz = waypointPoint.z - p.z, distance = Math.hypot(dx, dz);
               const arrived = distance < 2.5 && Math.abs(p.y - waypointPoint.y) < 3;
               const facing = camera ? Math.atan2(camera.target.x - camera.position.x, camera.target.z - camera.position.z) : 0;
-              waypointArrow.style.transform = `rotate(${(facing - Math.atan2(dx, dz)) * 180 / Math.PI}deg)`;
               waypointArrow.hidden = arrived;
-              const text = onReach && waypointPoint.vineBridge ? (arrived ? "Cross the vine bridge" : "Vine bridge · " + Math.round(distance) + " m") :
-                `${provider.label(waypointName)} · ${arrived ? waypointPoint.note || "Entrance reached · use the on-screen action" : Math.round(distance) + " m to next entrance · follow paths"}`;
+              if (!arrived) drawArrow(facing - Math.atan2(dx, dz));
+              const bridge = onReach && waypointPoint.vineBridge;
+              const text = arrived ? (bridge ? "Cross the vine bridge" : waypointPoint.note || "Entrance reached · use the on-screen action")
+                : bridge ? "Vine bridge" : provider.label(waypointName);
+              const metres = Math.round(distance) + " m";
+              if (waypointDistance.textContent !== metres) waypointDistance.textContent = metres;
               if (waypointText.textContent !== text) waypointText.textContent = text;
               waypoint.hidden = dialog.open;
             }

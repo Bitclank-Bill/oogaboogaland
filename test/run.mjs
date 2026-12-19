@@ -25559,7 +25559,7 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
   await b.send("Accessibility.enable");
   await b.evaluate(`__ooga.pilot.endLook(); __ooga.hud.setDetachedView("pile", true); document.getElementById("destination-hud").click()`);
   const tree = await b.send("Accessibility.getFullAXTree");
-  const names = ["Pile", "EntropyLab", "Ooga Booga Land", "HQ", "HQ balcony", "B1", "B1 balcony", "Disc", "Mempool", "LN Factory", "Ooga Arcade", "B.C.A.", "North gate", "₿IFRÖST", "Timechain Sphere", "Merge Rock"];
+  const names = ["Pile", "EntropyLab", "Ooga Booga Land", "HQ", "HQ balcony", "B1", "B1 balcony", "Disc", "Mempool Rainforest", "LN Factory", "Ooga Arcade", "B.C.A.", "₿IFRÖST", "Timechain Sphere", "Merge Rock"];
   const opened = await b.evaluate(`(() => {
     const full = document.getElementById("minimap-full"), map = document.getElementById("destination-hud");
     return { open: full.open, oldClosed: !document.getElementById("destination-map").open, count: full.querySelectorAll("#minimap-places [data-place]").length,
@@ -25574,7 +25574,7 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
     const view = document.getElementById("minimap-card-b");
     return { stayed: (!actor || Math.hypot(actor.root.position.x - at.x, actor.root.position.z - at.z) < 1e-6) && Math.hypot(__ooga.camera.position.x - camera.x, __ooga.camera.position.z - camera.z) < 1e-6,
       open: document.getElementById("minimap-full").open, selected: row.getAttribute("aria-pressed") === "true",
-      confirmation: document.getElementById("minimap-card-title").textContent === "Mempool" && view.textContent === "View" && !view.hidden && !view.disabled,
+      confirmation: document.getElementById("minimap-card-title").textContent === "Mempool Rainforest" && view.textContent === "View" && !view.hidden && !view.disabled,
       underground: document.getElementById("minimap-card-text").textContent.includes("beneath the lake"),
       layers: hq.layer === "hq" && basement.layer === "basement" && hq.level !== basement.level && hq.landing && basement.landing };
   })()`);
@@ -25586,7 +25586,7 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
     layers.querySelector('[data-map-layer="hq"]').click();const hq=rows().join()==="underground,hq-balcony";
     layers.querySelector('[data-map-layer="basement"]').click();const basement=rows().join()==="basement,b1-balcony";
     layers.querySelector('[data-map-layer="disc"]').click();const disc=rows().join()==="disc";
-    layers.querySelector('[data-map-layer="surface"]').click();const surface=!rows().includes("underground")&&!rows().includes("basement")&&rows().length===11;
+    layers.querySelector('[data-map-layer="surface"]').click();const surface=!rows().includes("underground")&&!rows().includes("basement")&&rows().length===10 && !rows().includes("gate") && !H.navigationMap().points.some(p=>p.name==="gate");
     layers.querySelector('[data-map-layer="all"]').click();
     P.possess(__ooga.cavemen.get("portlandhodl")); if(__ooga.crew.sleeping)__ooga.crew.wakePlayer(); P.endLook();
     const p=P.player?.root.position, before=p&&JSON.stringify(p), point={};
@@ -25624,7 +25624,7 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
     BL.destinationMap.close(); return r;
   })()`);
   record("destinations: I opens and closes the map without moving the focus to Map, and Map pressed as Controls closes opens the merged map", Object.values(keyed).concat(Object.values(afterModal)).every(Boolean), JSON.stringify({ keyed, afterModal }));
-  record("destinations: Map lists all sixteen named places, opens without travelling and Escape restores its focus",
+  record("destinations: Map lists all fifteen named places, opens without travelling and Escape restores its focus",
     opened.open && opened.oldClosed && opened.count === names.length && opened.stayed && opened.current === "pile" && opened.focus && opened.expanded === "true" && closed && buttonClosed
       && names.every(name => tree.result.nodes.some(node => node.role?.value === "button" && node.name?.value.startsWith(name))), JSON.stringify({ opened, closed, buttonClosed }));
   await b.evaluate(`document.getElementById("destination-hud").click(); window.__mapElapsed = BL.scenes.hub.elapsed`);
@@ -25719,6 +25719,13 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
       await b.evaluate(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
       const misses=[];
       const tap=async selector=>{const r=await tapMapControl(selector);if(r!==true)misses.push(r);};
+      const places = ".minimap-icons label:first-of-type", players = ".minimap-icons label:last-of-type";
+      await tap(places);
+      const independent = await b.evaluate('!document.getElementById("minimap-show-places").checked && document.getElementById("minimap-show-players").checked');
+      await tap(players);
+      const quietMap = await b.evaluate('!document.getElementById("minimap-show-places").checked && !document.getElementById("minimap-show-players").checked');
+      await tap(places);
+      await tap(players);
       await tap('#minimap-places [data-place="basement"]');
       const selected=await b.evaluate(`document.querySelector('#minimap-places [data-place="basement"]').getAttribute("aria-pressed")==="true"&&document.getElementById("minimap-card-title").textContent==="B1"`);
       await tap("#minimap-card-a");
@@ -25730,7 +25737,7 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
       const viewed=await b.evaluate(`(BL.destinationMap.update(),__ooga.pilot.looking&&!document.getElementById("destination-return").hidden)`);
       await tap("#destination-return");
       const returned=await b.evaluate(`!__ooga.pilot.looking&&document.documentElement.scrollWidth<=innerWidth`);
-      phoneRows.push({width,targets:!misses.length,selected,guided,viewed,returned,misses:JSON.stringify(misses)});
+      phoneRows.push({width,targets:!misses.length,independent,quietMap,selected,guided,viewed,returned,misses:JSON.stringify(misses)});
     }
   } finally {await b.send("Emulation.setDeviceMetricsOverride",viewport);await b.evaluate(`BL.destinationMap.close()`);}
   record("destination phones: 320px and 390px touch targets choose a place, start and stop guidance, and return from a Merge Rock view",phoneRows.every(r=>Object.entries(r).every(([k,v])=>k==="width"||k==="misses"||v===true)),JSON.stringify(phoneRows));
@@ -34196,7 +34203,7 @@ scene("hub", { label: "first expedition", query: "pos=0&character=hotpixelgroup&
       pulse.sample(pulse.epoch + 31000, true);
       return {offered, canChoose, opening, landed, goal, play, quiet, ordinary, seen, done:pulse.power === 0 && $("block-occasion").hidden};
     })()`);
-    record("hub arrival: flyover is opt-in; Skip restores the card and its guide", r.offered && r.canChoose && r.opening && r.landed && r.play && r.goal === "Mempool", JSON.stringify(r));
+    record("hub arrival: flyover is opt-in; Skip restores the card and its guide", r.offered && r.canChoose && r.opening && r.landed && r.play && r.goal === "Mempool Rainforest", JSON.stringify(r));
     record("hub sky: silent baseline, light without a banner, one halving, then the ordinary sky", r.quiet && r.ordinary && r.seen && r.done, JSON.stringify(r));
   }
 }] });

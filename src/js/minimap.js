@@ -74,6 +74,7 @@
     const cardTitle = $("minimap-card-title"), cardText = $("minimap-card-text"), cardA = $("minimap-card-a"), cardB = $("minimap-card-b"), cardTravel = $("minimap-card-travel");
     const cardKicker = $("minimap-card-kicker"), cardSource = $("minimap-card-source");
     const tabPlaces = $("minimap-tab-places"), tabPlayers = $("minimap-tab-players"), placesList = $("minimap-places"), playersList = $("minimap-players");
+    const showPlaces = $("minimap-show-places"), showPeople = $("minimap-show-players");
     const layersBar = $("minimap-layers"), radarSwitch = $("minimap-switch");
     const groupInk = new Map();
     const icons = new Map();
@@ -710,6 +711,7 @@
     const showLabels = v => !v.round && v.scale >= 2.4 * v.k;
     const drawLandmarks = v => {
       if (mode === "floor") current()?.floorGuide?.(v, project);
+      if (!showPlaces.checked) return;
       const points = landmarks();
       const g = v.g, k = v.k, labels = showLabels(v), size = v.round ? radarIconScale() : 1, r0 = (v.round ? 7 * size : 13) * k;
       if (labels) project(v, at.x, at.z, 1e9);
@@ -738,6 +740,7 @@
       }
     };
     const drawPlayers = (v, t, sweepAngle) => {
+      if (!showPeople.checked) return;
       const g = v.g, k = v.k, r = (v.round ? 6 * radarIconScale() : 15) * k, rim = v.round ? v.mx - 4 * k - r : -r;
       for (let i = 0; i < playerCount; i++) {
         const p = players[i], face = faceOf(p.body), chosen = selected.kind === "player" && selected.id === p.id, follows = tracked === p.id;
@@ -1163,19 +1166,19 @@
     const tapAt = (px, py) => {
       const v = wide, reach = TAP_PX * v.dpr;
       let best = reach, kind = "", id = "";
-      for (let i = 0; i < playerCount; i++) {
+      for (let i = 0; showPeople.checked && i < playerCount; i++) {
         project(v, players[i].x, players[i].z, 0);
         const d = Math.hypot(out.x - px, out.y - py);
         if (d < best) { best = d; kind = "player"; id = players[i].id; }
       }
       if (pin.on) { project(v, pin.x, pin.z, 0); const d = Math.hypot(out.x - px, out.y - py); if (d < best) { best = d; kind = "pin"; id = ""; } }
-      for (const p of landmarks()) {
+      for (const p of showPlaces.checked ? landmarks() : empty) {
         if (!Number.isFinite(p.x) || !onLayer(p)) continue;
         project(v, p.x, p.z, 0);
         const d = Math.hypot(out.x - px, out.y - py);
         if (d < best) { best = d; kind = "poi"; id = p.name; }
       }
-      if (mode === "floor" && current().floorName) for (const p of places) {
+      if (showPlaces.checked && mode === "floor" && current().floorName) for (const p of places) {
         if (!p.marker) continue;
         project(v, p.x, p.z, 0);
         const d = Math.hypot(out.x - px, out.y - py);
