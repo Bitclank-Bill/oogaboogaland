@@ -696,10 +696,17 @@
         g.beginPath(); g.arc(x, y, r0, 0, TAU);
         g.fillStyle = INK.poi; g.fill();
         const ink = GROUP_INK[p.group] || groupInk.get(p.name);
-        g.lineWidth = (chosen ? 3 : ink ? 2 : 1) * k * size; g.strokeStyle = chosen ? INK.select : ink || INK.rim; g.stroke();
+        const width = (chosen ? 3 : ink ? 2 : 1) * k * size, rim = chosen ? INK.select : ink || INK.rim;
+        g.lineWidth = width; g.strokeStyle = rim; g.stroke();
         const icon = icons.get(p.icon || iconName(p.name, p.group)) || pinIcon, s = r0 * (1.3 + 0.5 * (1 - size)) / 24;
-        g.save(); g.translate(x - 12 * s, y - 12 * s); g.scale(s, s);
-        g.lineWidth = Math.max(2.2, 0.8 * k / s); g.strokeStyle = INK.poiInk; g.lineJoin = "round"; g.lineCap = "round"; g.stroke(icon); g.restore();
+        // Both maps draw in device pixels. Restore just the icon's transform
+        // and stroke instead of saving a copy of the clipped canvas state.
+        // Read the join here because a preceding label may have changed it.
+        const join = g.lineJoin, cap = g.lineCap;
+        g.translate(x - 12 * s, y - 12 * s); g.scale(s, s);
+        g.lineWidth = Math.max(2.2, 0.8 * k / s); g.strokeStyle = INK.poiInk; g.lineJoin = "round"; g.lineCap = "round"; g.stroke(icon);
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.lineWidth = width; g.strokeStyle = rim; g.lineJoin = join; g.lineCap = cap;
         if (labels) {
           const name = p.mapLabel || p.label || BL.destinationMap.label(p.name);
           if (name && (chosen || roomForLabel(v, points, i, x, y, name))) {
