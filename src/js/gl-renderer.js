@@ -3236,35 +3236,23 @@ void main() {
     // scene.js's three ancestor-flag walks, memoised per render: the flags they read are set by scene updates and
     // stay frozen while a frame renders. Walking up to a cached ancestor serves every descendant of that chain. The
     // memo lives on the node, stamped with the render it belongs to, so a render starts with one increment.
+    // Bits 0-2 hold the nearest native/living/cloud mode (or partial emission
+    // when none overrides it). Camera and cutaway hides propagate independently.
     let memoFrame = 0;
-    const matrixModeOf = (node) => {
-      if (node.modeFrame === memoFrame) return node.modeMemo;
-      let mode;
+    const memoOf = (node) => {
+      if (node.renderMemo === memoFrame) return node.renderFlags;
+      const parent = node.parent ? memoOf(node.parent) : 0;
+      let mode = parent & 7;
       if (node.matrixNative) mode = 5;
       else if (node.matrixLiving) mode = 2;
       else if (node.matrixCloud) mode = 4;
-      else {
-        const ancestor = node.parent ? matrixModeOf(node.parent) : 0;
-        mode = ancestor === 5 || ancestor === 2 || ancestor === 4 ? ancestor : node.matrixEmissiveLiving || node.matrixSignLiving ? 3 : ancestor;
-      }
-      node.modeFrame = memoFrame;
-      node.modeMemo = mode;
-      return mode;
+      else if (!mode && (node.matrixEmissiveLiving || node.matrixSignLiving)) mode = 3;
+      node.renderMemo = memoFrame;
+      return node.renderFlags = mode | (parent & 24) | (node.cameraHidden ? 8 : 0) | (node.cutawayWholeHidden ? 16 : 0);
     };
-    const hiddenFromCamera = (node) => {
-      if (node.cameraFrame === memoFrame) return node.cameraMemo;
-      const hidden = !!(node.cameraHidden || node.parent && hiddenFromCamera(node.parent));
-      node.cameraFrame = memoFrame;
-      node.cameraMemo = hidden;
-      return hidden;
-    };
-    const hiddenFromCutaway = (node) => {
-      if (node.cutawayFrame === memoFrame) return node.cutawayMemo;
-      const hidden = !!(node.cutawayWholeHidden || node.parent && hiddenFromCutaway(node.parent));
-      node.cutawayFrame = memoFrame;
-      node.cutawayMemo = hidden;
-      return hidden;
-    };
+    const matrixModeOf = node => memoOf(node) & 7;
+    const hiddenFromCamera = node => !!(memoOf(node) & 8);
+    const hiddenFromCutaway = node => !!(memoOf(node) & 16);
     let dsbGPU=null;
     // PROTOTYPE: a scene at sea level can switch off the hub's dropped haze horizon (`hazeDrop: 0`).
     let skyHaze=1;
@@ -3945,7 +3933,8 @@ void main() {
         const offset = rec.streamFirst * INSTANCE_FLOATS;
         // Borrow batch storage only during this copy; no alias survives a frame or overwrites the caller's array.
         // Copy only live floats without allocating a subarray view for every record.
-        for (let k = 0; k < count; k++) stream.data[offset + k] = source[k];
+        if (count === source.length) stream.data.set(source, offset);
+        else for (let k = 0; k < count; k++) stream.data[offset + k] = source[k];
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, stream.buffer);
       // bufferData with a live source span replaces storage in one call. A second pose
@@ -4050,13 +4039,14 @@ void main() {
     // that reaches this geometry meanwhile can build its record normally.
     const meshSteps = function* (geometry, ibo, dataOnly, slice) {
       const { verts, faces } = geometry;
-      const cursor = geometry.compactGeometry ? BL.compactGeometry.createCursor(geometry) : null;
+      const packed = geometry.compactGeometry && BL.compactGeometry.storageOf(geometry);
+      const cursor = packed ? BL.compactGeometry.createCursor(geometry) : null;
       const readFace = index => cursor ? BL.compactGeometry.readFace(geometry, index, cursor) : faces[index];
       let triCount = 0, corners = 0;
       for (let index = 0; index < faces.length; index++) {
         if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
-        const f = readFace(index);
-        if (f.i.length > 2) { triCount += f.i.length - 2; corners += f.i.length; }
+        const size = packed ? packed.offsets[index + 1] - packed.offsets[index] : faces[index].i.length;
+        if (size > 2) { triCount += size - 2; corners += size; }
       }
       if (!triCount) return null;
       const source = geometry.mirrorSource, stride = source ? MESH_WORDS + 3 : MESH_WORDS;
@@ -4073,7 +4063,7 @@ void main() {
       let gridded = 0;
       // A face's corners are written once and its triangles fan out of them through the indices.
       const out = new ArrayBuffer(corners * stride * 4), words = new Uint32Array(out), floats = new Float32Array(out), bytes = new Uint8ClampedArray(out);
-      const indices = indexArray(corners, triCount * 3);
+      let indices = indexArray(corners, triCount * 3);
       let n = 0;
       // A `smooth` geometry shades with vertex normals: each face's area-weighted Newell normal summed into the
       // vertices it uses, once at upload (cartoon foliage reads as soft round clumps, not facets).
@@ -4102,44 +4092,63 @@ void main() {
       // Optional per-corner colour data shares the existing RGB slot.
       const pigment = geometry.vertexPigment;
       const glossFaces = geometry.glossFaces || 0;
+      // A smooth vertex has one shading normal, but can meet several colours and materials.
+      // Remember its last written corner (plus one). Sharing only within the same source
+      // index also keeps coincident points free to separate on a later dynamic revision.
+      const last = smooth && !glossFaces && corners > verts.length / 3 ? new Uint32Array(verts.length / 3) : null;
       let wax = false;
       const put = (idx, nx, ny, nz, c, e) => {
         const b = idx * 3;
-        if (cornerOf) cornerOf[o / stride] = idx;
-        floats[o] = verts[b];
-        floats[o + 1] = verts[b + 1];
-        floats[o + 2] = verts[b + 2];
-        if (given && (given[b] || given[b + 1] || given[b + 2])) {
-          nx = given[b]; ny = given[b + 1]; nz = given[b + 2];
-        } else if (smooth) {
-          const l = Math.hypot(smooth[b], smooth[b + 1], smooth[b + 2]) || 1;
-          nx = smooth[b] / l; ny = smooth[b + 1] / l; nz = smooth[b + 2] / l;
-        }
-        const length = Math.hypot(nx, ny, nz), unit = length ? 511 / length : 0;
-        words[o + 3] = (Math.round(nx * unit) & 1023) | (Math.round(ny * unit) & 1023) << 10 | (Math.round(nz * unit) & 1023) << 20;
+        const prior = last ? last[idx] - 1 : -1;
         const at = (o + 4) * 4;
         bytes[at] = pigment ? pigment[b] : c[0];
         bytes[at + 1] = pigment ? pigment[b+1] : c[1];
         bytes[at + 2] = pigment ? pigment[b+2] : c[2];
-        bytes[at + 3] = wax ? 48 : length * 32;
         floats[o + 5] = e;
+        if (prior >= 0) {
+          const prev = prior * stride;
+          bytes[at + 3] = bytes[(prev + 4) * 4 + 3];
+          if (words[prev + 4] === words[o + 4] && words[prev + 5] === words[o + 5]) return prior;
+          words[o + 3] = words[prev + 3];
+        }
+        if (cornerOf) cornerOf[o / stride] = idx;
+        floats[o] = verts[b];
+        floats[o + 1] = verts[b + 1];
+        floats[o + 2] = verts[b + 2];
+        if (prior < 0) {
+          if (given && (given[b] || given[b + 1] || given[b + 2])) {
+            nx = given[b]; ny = given[b + 1]; nz = given[b + 2];
+          } else if (smooth) {
+            const l = Math.hypot(smooth[b], smooth[b + 1], smooth[b + 2]) || 1;
+            nx = smooth[b] / l; ny = smooth[b + 1] / l; nz = smooth[b + 2] / l;
+          }
+          const length = Math.hypot(nx, ny, nz), unit = length ? 511 / length : 0;
+          words[o + 3] = (Math.round(nx * unit) & 1023) | (Math.round(ny * unit) & 1023) << 10 | (Math.round(nz * unit) & 1023) << 20;
+          bytes[at + 3] = wax ? 48 : length * 32;
+        }
         if (source) { floats[o + 6] = source[b]; floats[o + 7] = source[b + 1]; floats[o + 8] = source[b + 2]; }
         o += stride;
+        if (last) last[idx] = o / stride;
+        return o / stride - 1;
       };
       const writeFace = (f, index) => {
         wax = index < glossFaces;
         // Newell's method, stable when leading vertices coincide.
         let nx = 0, ny = 0, nz = 0;
-        for (let k = 0, m = f.i.length; k < m; k++) {
-          const a = f.i[k] * 3, b = f.i[(k + 1) % m] * 3;
-          nx += (verts[a + 1] - verts[b + 1]) * (verts[a + 2] + verts[b + 2]);
-          ny += (verts[a + 2] - verts[b + 2]) * (verts[a] + verts[b]);
-          nz += (verts[a] - verts[b]) * (verts[a + 1] + verts[b + 1]);
+        // Smooth normals above already include this face. Surface and voxel flags
+        // still run below, as gridded faces determine the part's voxel uniform.
+        if (!smooth) {
+          for (let k = 0, m = f.i.length; k < m; k++) {
+            const a = f.i[k] * 3, b = f.i[(k + 1) % m] * 3;
+            nx += (verts[a + 1] - verts[b + 1]) * (verts[a + 2] + verts[b + 2]);
+            ny += (verts[a + 2] - verts[b + 2]) * (verts[a] + verts[b]);
+            nz += (verts[a] - verts[b]) * (verts[a + 1] + verts[b + 1]);
+          }
+          const len = Math.hypot(nx, ny, nz) || 1;
+          nx /= len;
+          ny /= len;
+          nz /= len;
         }
-        const len = Math.hypot(nx, ny, nz) || 1;
-        nx /= len;
-        ny /= len;
-        nz /= len;
         // Water, lava, roads and transparent lake water: three, four, five and six times over.
         // The two molten surfaces flank ordinary lava at 120, 128 and 136 in the packed length byte.
         const surface = f.water === "basalt" ? 211/32 : f.water === "magma" ? 3.75 : f.water === "magmaFall" ? 4.25 :
@@ -4171,11 +4180,20 @@ void main() {
             words[o + 3] = words[start + 3]; words[o + 4] = words[start + 4]; words[o + 5] = words[start + 5];
             o += stride;
           }
-        } else for (const idx of f.i) put(idx, nx, ny, nz, f.color, material);
-        for (let k = 1; k < f.i.length - 1; k++) {
-          indices[n++] = first;
-          indices[n++] = first + k;
-          indices[n++] = first + k + 1;
+          for (let k = 1; k < f.i.length - 1; k++) {
+            indices[n++] = first;
+            indices[n++] = first + k;
+            indices[n++] = first + k + 1;
+          }
+        } else {
+          const a = put(f.i[0], nx, ny, nz, f.color, material);
+          let b = put(f.i[1], nx, ny, nz, f.color, material);
+          for (let k = 2; k < f.i.length; k++) {
+            indices[n++] = a;
+            indices[n++] = b;
+            b = put(f.i[k], nx, ny, nz, f.color, material);
+            indices[n++] = b;
+          }
         }
       };
       // Faces the plain shader variant can draw (no special water, no Matrix cave or glyph tags) lead, so a camera
@@ -4188,34 +4206,57 @@ void main() {
           const f = readFace(index); if (plainGlass && special(f)) plainGlass = false; writeFace(f, index);
         }
       } else {
+        let firstSpecial = faces.length;
         for (let index = 0; index < faces.length; index++) {
           if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
           const f = readFace(index);
           if (f.road) road = true;
           if (!special(f)) writeFace(f, index);
+          else if (firstSpecial === faces.length) firstSpecial = index;
         }
         plainCount = n;
-        for (let index = 0; index < faces.length; index++) {
+        for (let index = firstSpecial; index < faces.length; index++) {
           if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
           const f = readFace(index); if (special(f)) writeFace(f, index);
         }
       }
-      if (dataOnly) return { data: words, indices, voxel: gridded ? voxel : null };
+      corners = o / stride;
+      const used = o === words.length ? words : words.subarray(0, o);
+      if (corners <= 65535 && indices.BYTES_PER_ELEMENT === 4) indices = new Uint16Array(indices);
+      if (dataOnly) return { data: used, indices, voxel: gridded ? voxel : null };
+      // A large baked mesh can straddle the whole view. Bound consecutive runs
+      // of complete triangles in upload order, before a shared page rebases them.
+      // No extra GPU storage, triangle sorting or second copy of the geometry.
+      const span = 3072;
+      const boxes = n >= 4 * span && !dynamic && !source && !geometry.characterPart && !geometry.imageSurface
+        ? new Float32Array(Math.ceil(n / span) * 6) : null;
+      if (boxes) for (let begin = 0, at = 0; begin < n; begin += span, at += 6) {
+        if (slice) yield* BL.buildTasks.pause(slice);
+        const end = Math.min(n, begin + span);
+        let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+        for (let i = begin; i < end; i++) {
+          const v = indices[i] * stride, x = floats[v], y = floats[v + 1], z = floats[v + 2];
+          x0 = Math.min(x0, x); y0 = Math.min(y0, y); z0 = Math.min(z0, z);
+          x1 = Math.max(x1, x); y1 = Math.max(y1, y); z1 = Math.max(z1, z);
+        }
+        boxes[at] = x0; boxes[at + 1] = y0; boxes[at + 2] = z0;
+        boxes[at + 3] = x1; boxes[at + 4] = y1; boxes[at + 5] = z1;
+      }
       const upload = (buffer) => {
         const ordinary = crowdEnabled && !dynamic && !source && !road && n === plainCount && !geometry.lines.length;
         const far = ordinary && geometry.characterPart && n >= 3000 && !geometry.imageSurface &&
           !geometry.glassOpacity && !geometry.glass && !geometry.meshRig && !geometry.projective && !geometry.depthOffset
-          ? distantCostume(geometry, floats, indices) : null;
+          ? distantCostume(geometry, floats.subarray(0, o), indices) : null;
         const page = ordinary && !far && !voxel && (geometry.characterPart || geometry.compactGeometry) &&
           Object.keys(geometry).every(crowdField) ? crowdStorage(corners, indices.length) : null;
         // A near chair can still be tiny in the floor. Append the authored low mesh
         // once so either pass can draw the same instance stream with no extra VAO.
         const lod = geometry.smallDetail;
-        let vertices = out, elements = far || indices;
+        let vertices = used, elements = far || indices;
         if (ordinary && !page && !far && lod?.owner === geometry && lod.floorPixels) {
           const low = buildMeshPart(lod.small, null, true);
-          const combined = new Uint32Array(words.length + low.data.length);
-          combined.set(words); combined.set(low.data, words.length);
+          const combined = new Uint32Array(used.length + low.data.length);
+          combined.set(used); combined.set(low.data, used.length);
           vertices = combined.buffer;
           elements = indexArray(combined.length / stride, n + low.indices.length);
           elements.set(indices);
@@ -4224,14 +4265,36 @@ void main() {
         const part = makePart(vertices, stride * 4, meshLayout(source ? [9, 3] : null), buffer, elements, page);
         if (elements !== indices) { part.farCount = elements.length - n; part.count = n; }
         part.voxel = gridded ? voxel : null;
+        part.boxes = boxes;
+        part.span = span;
         part.plainCount = plainCount;
         part.road = road;
         // Glass with no such face: the plain variant can shade it too, whole and in its own order (`drawGlass`).
         part.plainGlass = plainGlass;
-        if (dynamic) part.dynamic = { floats, words, cornerOf, smooth, stride, revision: geometry.revision };
+        if (dynamic) {
+          // A clanker's sleeve has four private points per quad. Prove both
+          // ownership and upload order once, using the spent normal scratch.
+          let privateQuads = corners === faces.length * 4 && !packed;
+          smooth.fill(0);
+          for (let i = 0; privateQuads && i < faces.length; i++) {
+            const ids = faces[i].i;
+            if (ids.length !== 4) { privateQuads = false; break; }
+            for (let k = 0; k < 4; k++) {
+              const id = ids[k];
+              if (smooth[id] || cornerOf[i * 4 + k] !== id) { privateQuads = false; break; }
+              smooth[id] = 1;
+            }
+          }
+          part.dynamic = { floats: floats.subarray(0, o), words: used, cornerOf: cornerOf.subarray(0, corners),
+            smooth: privateQuads ? null : smooth, stride, revision: geometry.revision };
+        }
         return part;
       };
       return slice ? upload : upload(ibo);
+    };
+    const packDynamic = (x, y, z) => {
+      const unit = 511 / (Math.hypot(x, y, z) || 1);
+      return (Math.round(x * unit) & 1023) | (Math.round(y * unit) & 1023) << 10 | (Math.round(z * unit) & 1023) << 20;
     };
     // A dynamic geometry whose `revision` moved: its positions and vertex normals rewritten into its buffer, nothing allocated.
     const refreshDynamic = (rec) => {
@@ -4239,7 +4302,7 @@ void main() {
       if (!dyn || dyn.revision === geometry.revision) return;
       dyn.revision = geometry.revision;
       const verts = geometry.verts, faces = geometry.faces, smooth = dyn.smooth, floats = dyn.floats, words = dyn.words, cornerOf = dyn.cornerOf, stride = dyn.stride;
-      smooth.fill(0);
+      if (smooth) smooth.fill(0);
       for (let index = 0; index < faces.length; index++) {
         const f = faces[index].i;
         let nx = 0, ny = 0, nz = 0;
@@ -4249,13 +4312,20 @@ void main() {
           ny += (verts[a + 2] - verts[b + 2]) * (verts[a] + verts[b]);
           nz += (verts[a] - verts[b]) * (verts[a + 1] + verts[b + 1]);
         }
-        for (let k = 0; k < f.length; k++) { const idx = f[k] * 3; smooth[idx] += nx; smooth[idx + 1] += ny; smooth[idx + 2] += nz; }
+        if (!smooth) {
+          // Match the Float32 accumulator before normalizing, even at a fold.
+          const normal = packDynamic(Math.fround(nx), Math.fround(ny), Math.fround(nz));
+          for (let k = 0, o = index * 4 * stride; k < 4; k++, o += stride) {
+            const b = f[k] * 3;
+            floats[o] = verts[b]; floats[o + 1] = verts[b + 1]; floats[o + 2] = verts[b + 2];
+            words[o + 3] = normal;
+          }
+        } else for (let k = 0; k < f.length; k++) { const idx = f[k] * 3; smooth[idx] += nx; smooth[idx + 1] += ny; smooth[idx + 2] += nz; }
       }
-      for (let c = 0, o = 0; c < cornerOf.length; c++, o += stride) {
+      if (smooth) for (let c = 0, o = 0; c < cornerOf.length; c++, o += stride) {
         const b = cornerOf[c] * 3;
         floats[o] = verts[b]; floats[o + 1] = verts[b + 1]; floats[o + 2] = verts[b + 2];
-        const l = Math.hypot(smooth[b], smooth[b + 1], smooth[b + 2]) || 1, unit = 511 / l;
-        words[o + 3] = (Math.round(smooth[b] * unit) & 1023) | (Math.round(smooth[b + 1] * unit) & 1023) << 10 | (Math.round(smooth[b + 2] * unit) & 1023) << 20;
+        words[o + 3] = packDynamic(smooth[b], smooth[b + 1], smooth[b + 2]);
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, part.vbo);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, floats);
@@ -5881,6 +5951,35 @@ void main() {
       gl.uniform4i(program.u.uEnds, 0, 0, 0, 0);
       return draws;
     };
+    // Pull the camera planes back through the exact uploaded pose. A range
+    // is outside only if even its furthest corner misses a plane. Keep the
+    // renderer's world-space margin for rounding, and join adjacent survivors.
+    const localPlanes = new Float64Array(24);
+    const drawRanges = (part, first, count, w, planes) => {
+      const p = localPlanes, boxes = part.boxes, span = part.span;
+      for (let i = 0; i < 24; i += 4) {
+        const x = planes[i], y = planes[i + 1], z = planes[i + 2];
+        p[i] = x*w[0] + y*w[1] + z*w[2];
+        p[i + 1] = x*w[4] + y*w[5] + z*w[6];
+        p[i + 2] = x*w[8] + y*w[9] + z*w[10];
+        p[i + 3] = x*w[12] + y*w[13] + z*w[14] + planes[i + 3] + CULL_MARGIN;
+      }
+      const end = first + count;
+      let start = first;
+      for (let block = Math.floor(first / span); block * span < end; block++) {
+        const at = block * 6;
+        for (let i = 0; i < 24; i += 4) {
+          const x = p[i], y = p[i + 1], z = p[i + 2];
+          if (x * boxes[at + (x > 0 ? 3 : 0)] + y * boxes[at + (y > 0 ? 4 : 1)] +
+              z * boxes[at + (z > 0 ? 5 : 2)] + p[i + 3] < 0) {
+            if (start < block * span) drawPart(part, start, block * span - start, 1);
+            start = (block + 1) * span;
+            break;
+          }
+        }
+      }
+      if (start < end) drawPart(part, start, end - start, 1);
+    };
     // A batch supplies its own instance modes. Fades, road corners, portal
     // apertures and cutaways all need the fragment shader's coverage test.
     const roomOpaque = (rec, g, part) => !rec.batch && !rec.instanceClip && !part.road && rec !== mirror.record &&
@@ -6219,7 +6318,13 @@ void main() {
           continue;
         }
         gl.bindVertexArray(part.vao);
-        drawPart(part, first, count, n);
+        // Rigid, single-pose meshes only. Shadow bakes, multi-pose runs and
+        // every vertex displacement path keep their original ranges.
+        if (part.boxes && n === 1 && meshPass && !rec.batch && !part.farCount && !g.projective &&
+            !g.sway && !g.swing && !g.portalSurface && !g.lakeWaves && !g.lakeBody && !g.lakeChargeRise &&
+            !g.frostPlane && !rec.instanceClip && !cameraFeedCapture) {
+          drawRanges(part, first, count, rec.data, cull ? FRUSTUM : MIRROR_FRUSTUM);
+        } else drawPart(part, first, count, n);
         if (offset) gl.disable(gl.POLYGON_OFFSET_FILL);
       }
       if (program !== initial) gl.useProgram(initial.prog);
