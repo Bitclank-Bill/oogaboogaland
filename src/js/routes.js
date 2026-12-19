@@ -84,7 +84,7 @@
         description: "Ooga Booga Land's headquarters under the island, where the Oogas sleep between contributions." },
       { path: "basement", scene: "hub", place: "basement", zone: "hq-basement", title: "B1",
         description: "The hall beneath HQ with two tiers of bedrooms around an open shaft." },
-      { path: "disc", scene: "hub", place: "disc", zone: "disc", title: "Disc", image: "hq",
+      { path: "disc", scene: "hub", place: "disc", zone: "disc", title: "Disc",
         description: "A floating stone ring beneath Ooga Booga Land." },
       { path: "observatory", scene: "hub", place: "observatory", zone: "mirror", title: "The Observatory",
         description: "Through the mirror, a round chamber deep under the island whose walls of screens watch every corner of Ooga Booga Land." },

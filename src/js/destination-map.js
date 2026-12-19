@@ -415,6 +415,7 @@
             about: info?.[1] || point?.about || (scene.id === "arcade" ? `Walk up to the ${label} cabinet to play.` : ""),
             level: point?.level || "", layer: point?.layer || "", x: point ? point.x : NaN, z: point ? point.z : NaN,
             storey: scene.id === "keephalls" ? point.y : undefined,
+            landing: !!point?.landing && !directions && provider.controlled(),
             view: !marker && !directions, guide: !!scene.navigationWaypoint?.(name, probe),
             refusal: scene.navigationStatus?.(name) || "", repo: hub ? repoOf(name) : "", selected: !marker && name === last
           };
@@ -447,6 +448,12 @@
         mergedOpen = false; button.setAttribute("aria-expanded", "false");
         if (mergedFromButton && !chosen) focusInvoker();
         mergedFromButton = false;
+      },
+      moveTo(name) {
+        if (!canOpen() || !provider.controlled() || provider.directionsOnly() || !provider.names().includes(name)) return false;
+        const result = current().navigationTravel?.(name);
+        if (result === true) stopGuidance();
+        return result;
       },
       travel(name) {
         if (!canOpen() || provider.directionsOnly() || !provider.names().includes(name)) return "That view is unavailable right now.";

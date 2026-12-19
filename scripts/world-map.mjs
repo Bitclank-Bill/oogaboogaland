@@ -173,7 +173,10 @@ export const buildTree = (BL = load()) => {
         blurb: "A rainforest round a lake as deep as the transaction backlog.",
         children: [node("rainforest-under", route("mempool").title, { land: "rainforest", via: "tunnel", zones: ["rainforest-under"], ...at("mempool") })] }),
       node("hq", hq.name, { land: "hq", via: "ramps", where: `${clock(hq.clock)} and ${clock(slot("c5").clock)}`, zones: ["hq"], ...href("hq"), blurb: "Under the island, where the Oogas sleep.",
-        children: [node("hq-basement", zoneMap.landOf("hq-basement"), { land: "hq", via: "stairs", zones: ["hq-basement"], ...href("basement"), blurb: "The rooms beneath headquarters." })] }),
+        children: [
+          node("hq-basement", zoneMap.landOf("hq-basement"), { land: "hq", via: "ramps", zones: ["hq-basement"], ...href("basement"), blurb: "The rooms beneath headquarters." }),
+          node("disc", zoneMap.landOf("disc"), { land: "hq", via: "Map", zones: ["disc"], ...href("disc"), blurb: "An open stone ring below B1." })
+        ] }),
       node("repos", zoneMap.landOf("repos"), { land: "repos", via: "stone bridge", where: "off the south stairs", zones: ["repos"], ...at("repos") }),
       node("sphere", route("sphere").title, { land: "sphere", via: "bridge", where: "off the southwest rim", zones: ["sphere"], ...at("sphere"), children: rooms }),
       node("bca", bca.name, { land: "bca", via: "veil", where: clock(bca.clock), zones: ["bca"], ...at("bca") }),

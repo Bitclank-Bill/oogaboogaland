@@ -23524,7 +23524,12 @@ const hubHearth = { name: "hq hearth", why: "playthrough: visitors can sit facin
     }
     const trips = [];
     for (const place of ["underground", "hq-balcony", "basement", "b1-balcony", "disc", "pile"]) {
-      const arrived = BL.scenes.hub.navigationTravel(place);
+      BL.destinationMap.open();
+      document.querySelector('#minimap-layers [data-map-layer="all"]').click();
+      document.querySelector('[data-place="' + place + '"]').click();
+      const travel = document.getElementById("minimap-card-travel");
+      const arrived = !travel.hidden && !travel.disabled && travel.getBoundingClientRect().width > 0;
+      travel.click();
       B.advance(0.15, 1 / 60);
       const player = B.crew.player;
       trips.push([place, arrived, player.root.position.y - player.baseY]);
@@ -25395,7 +25400,7 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
   await b.send("Accessibility.enable");
   await b.evaluate(`__ooga.pilot.endLook(); __ooga.hud.setDetachedView("pile", true); document.getElementById("destination-hud").click()`);
   const tree = await b.send("Accessibility.getFullAXTree");
-  const names = ["Pile", "Lab", "Mirror", "HQ", "Basement", "Mempool", "LN Factory", "Ooga Arcade", "B.C.A.", "North gate", "₿IFRÖST", "TC Sphere", "Merge Rock"];
+  const names = ["Pile", "Lab", "Mirror", "HQ", "HQ balcony", "B1", "B1 balcony", "Disc", "Mempool", "LN Factory", "Ooga Arcade", "B.C.A.", "North gate", "₿IFRÖST", "TC Sphere", "Merge Rock"];
   const opened = await b.evaluate(`(() => {
     const full = document.getElementById("minimap-full"), map = document.getElementById("destination-hud");
     return { open: full.open, oldClosed: !document.getElementById("destination-map").open, count: full.querySelectorAll("#minimap-places [data-place]").length,
@@ -25412,20 +25417,21 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
       open: document.getElementById("minimap-full").open, selected: row.getAttribute("aria-pressed") === "true",
       confirmation: document.getElementById("minimap-card-title").textContent === "Mempool" && view.textContent === "View" && !view.hidden && !view.disabled,
       underground: document.getElementById("minimap-card-text").textContent.includes("beneath the lake"),
-      layers: hq.x === basement.x && hq.z === basement.z && hq.level !== basement.level };
+      layers: hq.layer === "hq" && basement.layer === "basement" && hq.level !== basement.level && hq.landing && basement.landing };
   })()`);
   record("destinations: a place previews without moving camera or actor, requires confirmation, and distinguishes underground floors", Object.values(preview).every(Boolean), JSON.stringify(preview));
   const usability = await b.evaluate(`(() => {
     const D=BL.destinationMap,H=BL.scenes.hub,P=__ooga.pilot,full=document.getElementById("minimap-full"),layers=document.getElementById("minimap-layers");
     const rows=()=>[...document.querySelectorAll("#minimap-places [data-place]")].filter(r=>!r.hidden).map(r=>r.dataset.place);
     const place=name=>document.querySelector('#minimap-places [data-place="'+name+'"]');
-    layers.querySelector('[data-map-layer="hq"]').click();const hq=rows().join()==="underground";
-    layers.querySelector('[data-map-layer="basement"]').click();const basement=rows().join()==="basement";
+    layers.querySelector('[data-map-layer="hq"]').click();const hq=rows().join()==="underground,hq-balcony";
+    layers.querySelector('[data-map-layer="basement"]').click();const basement=rows().join()==="basement,b1-balcony";
+    layers.querySelector('[data-map-layer="disc"]').click();const disc=rows().join()==="disc";
     layers.querySelector('[data-map-layer="surface"]').click();const surface=!rows().includes("underground")&&!rows().includes("basement")&&rows().length===11;
     layers.querySelector('[data-map-layer="all"]').click();
     P.possess(__ooga.cavemen.get("portlandhodl")); if(__ooga.crew.sleeping)__ooga.crew.wakePlayer(); P.endLook();
     const p=P.player?.root.position, before=p&&JSON.stringify(p), point={};
-    const doors=!!p&&["pile","lab","underground","basement","factory","arcade","bca","mirror","mempool","timechain","bifrost","gate","repos"].every(n=>H.navigationWaypoint(n,point)&&[point.x,point.y,point.z].every(Number.isFinite));
+    const doors=!!p&&["pile","lab","underground","hq-balcony","basement","b1-balcony","factory","arcade","bca","mirror","mempool","timechain","bifrost","gate","repos"].every(n=>H.navigationWaypoint(n,point)&&[point.x,point.y,point.z].every(Number.isFinite));
     place("lab").click();document.getElementById("minimap-card-a").click();D.update();
     const guided=!full.open&&!document.getElementById("destination-waypoint").hidden&&JSON.stringify(p)===before&&!P.looking;
     document.getElementById("destination-waypoint-stop").click();const stopped=document.getElementById("destination-waypoint").hidden;
@@ -25436,7 +25442,7 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
     const status=H.navigationStatus;H.navigationStatus=()=>"Finish carrying first.";
     D.close();document.getElementById("destination-hud").click();place("lab").click();
     const refusal=document.getElementById("minimap-card-b").disabled&&document.getElementById("minimap-card-text").textContent.includes("Finish carrying first.");H.navigationStatus=status;
-    return {hq,basement,surface,doors,guided,stopped,returnShown,returned,refusal};
+    return {hq,basement,disc,surface,doors,guided,stopped,returnShown,returned,refusal};
   })()`);
   record("destinations: floor filters, entrance bearings, touch return and early refusals preserve the actor",Object.values(usability).every(Boolean),JSON.stringify(usability));
   await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape" });
@@ -25459,8 +25465,8 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
     BL.destinationMap.close(); return r;
   })()`);
   record("destinations: I opens and closes the map without moving the focus to Map, and Map pressed as Controls closes opens the merged map", Object.values(keyed).concat(Object.values(afterModal)).every(Boolean), JSON.stringify({ keyed, afterModal }));
-  record("destinations: Map lists all thirteen named places, opens without travelling and Escape restores its focus",
-    opened.open && opened.oldClosed && opened.count === 13 && opened.stayed && opened.current === "pile" && opened.focus && opened.expanded === "true" && closed && buttonClosed
+  record("destinations: Map lists all sixteen named places, opens without travelling and Escape restores its focus",
+    opened.open && opened.oldClosed && opened.count === names.length && opened.stayed && opened.current === "pile" && opened.focus && opened.expanded === "true" && closed && buttonClosed
       && names.every(name => tree.result.nodes.some(node => node.role?.value === "button" && node.name?.value.startsWith(name))), JSON.stringify({ opened, closed, buttonClosed }));
   await b.evaluate(`document.getElementById("destination-hud").click(); window.__mapElapsed = BL.scenes.hub.elapsed`);
   await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "w", code: "KeyW" });
@@ -25555,7 +25561,7 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
       const misses=[];
       const tap=async selector=>{const r=await tapMapControl(selector);if(r!==true)misses.push(r);};
       await tap('#minimap-places [data-place="basement"]');
-      const selected=await b.evaluate(`document.querySelector('#minimap-places [data-place="basement"]').getAttribute("aria-pressed")==="true"&&document.getElementById("minimap-card-title").textContent==="Basement"`);
+      const selected=await b.evaluate(`document.querySelector('#minimap-places [data-place="basement"]').getAttribute("aria-pressed")==="true"&&document.getElementById("minimap-card-title").textContent==="B1"`);
       await tap("#minimap-card-a");
       const guided=await b.evaluate(`(BL.destinationMap.update(),!document.getElementById("minimap-full").open&&!document.getElementById("destination-waypoint").hidden&&!__ooga.pilot.looking)`);
       await tap("#destination-waypoint-stop");
@@ -37201,7 +37207,7 @@ const hubVoiceLevels = { name: "voice levels", why: "rule: in the main world the
     JSON.stringify(away));
 } };
 // Sessions that need portlandhodl awake on the surface pin it (ooga=): by itself his state comes from the real activity snapshot, and once
-// it has aged he boots asleep in the headquarters, where jetpacks are refused and his gorilla is in bed.
+// it has aged he boots asleep in headquarters with his gorilla in bed.
 scene("hub", { label: "player stacking", query: "ooga=portlandhodl:clank:lab,obl,lf&solo=1&character=portlandhodl&pos=0", steps: [hubPlayerStacking, hubChalkboardReach, hubChalkboardEraser, hubVoiceLevels] });
 // A fresh page, as the phone run has: after the steps above, the peer tooltip this check measures can read as hidden.
 scene("hub", { label: "live nameplates", query: "ooga=portlandhodl:clank:lab,obl,lf&solo=1&character=portlandhodl&pos=0", steps: [hubNameplates] });
@@ -57141,12 +57147,12 @@ const playersTabChecks = async BL => {
     ["factory", "factory.hangar", "factory.hall"], ["factory.hangar", "outside", "factory.hall"], ["factory.hangar", "arcade.hall", "factory.hall"], ["lab", "rainforest", "outside"],
     ["bifrost.chamber", "emberden", "emberden"], ["emberden", "dsb-maxis", "bifrost.chamber"], ["dsb-maxis", "dsb-studio", "dsb-outside"], ["sphere-4", "sphere-7", "sphere"],
     ["between", "factory.hall", "factory"], ["between", "rainforest", "rainforest"], ["factory.hall", "between", "factory"], ["outside", "none", null], ["none", "outside", null], ["scene-transition", "lab", null], ["lab", "lab", null], ["outside", "made-up", null], ["outside", "constructor", null], ["constructor", "lab", null],
-    ["outside", "ghost-arena", "arcade"], ["arcade.hall", "arcade-hunt", "arcade.haunt"], ["arcade.haunt", "ghost-arena", "ghost-arena.haunt"], ["ghost-arena", "arcade.hall", "ghost-arena.haunt"], ["arcade-hunt", "outside", "ghost-arena"], ["outside", "hq-basement", "hq"], ["outside", "rainforest-under", "rainforest"], ["hq-basement", "lab.hall", "outside"], ["rainforest-under", "factory.hall", "outside"]];
+    ["outside", "ghost-arena", "arcade"], ["arcade.hall", "arcade-hunt", "arcade.haunt"], ["arcade.haunt", "ghost-arena", "ghost-arena.haunt"], ["ghost-arena", "arcade.hall", "ghost-arena.haunt"], ["arcade-hunt", "outside", "ghost-arena"], ["outside", "hq-basement", "hq"], ["outside", "disc", "hq"], ["outside", "rainforest-under", "rainforest"], ["hq-basement", "lab.hall", "outside"], ["rainforest-under", "factory.hall", "outside"]];
   const routed = steps.map(([from, to, want]) => ({ from, to, want, got: Z.next(from, to) })).filter(r => r.got !== r.want);
   record("players tab routes: the first step between zones goes down toward the target or up toward the island (Factory before the hangar, ₿IFRÖST before the Ember Den and DSB Land, the Arcade before its games), and nowhere has no route",
     routed.length === 0, JSON.stringify(routed));
   const lands = { outside: "The Island", "factory.hall": "Lightning Factory", "factory.hangar": "Lightning Jet Hangar", "arcade.hall": "Ooga Arcade", "bifrost.chamber": "\u20bfIFR\u00d6ST chamber",
-    sphere: "Timechain Exterior", "sphere-3": "TCS \u00b7 Room 3", rainforest: "Mempool Rainforest", "rainforest-under": "Mempool Cave", hq: "HQ", "hq-basement": "Basement", "dsb-maxis": "DSB Land", none: "Between lands", between: "Between lands", "emberden": "Ember Den",
+    sphere: "Timechain Exterior", "sphere-3": "TCS \u00b7 Room 3", rainforest: "Mempool Rainforest", "rainforest-under": "Mempool Cave", hq: "HQ", "hq-basement": "B1", disc: "Disc", "dsb-maxis": "DSB Land", none: "Between lands", between: "Between lands", "emberden": "Ember Den",
     "arcade.haunt": "Ooga Arcade", "ghost-arena.haunt": "Ghost Hunter's Arena", "ghost-arena": "Ghost Hunter's Arena", "arcade-hunt": "Ghost Hunter's Arena" };
   const headings = { outside: "The Island", lab: "The Island", bca: "The Island", factory: "The Island", arcade: "The Island", mirror: "The Island", "cave-c9": "The Island", "factory.hall": "Lightning Factory", "arcade.hall": "Ooga Arcade",
     "arcade.haunt": "Ooga Arcade", "ghost-arena.haunt": "Ghost Hunter's Arena", "ghost-arena": "Ghost Hunter's Arena", "arcade-hunt": "Ghost Hunter's Arena",
@@ -57156,7 +57162,7 @@ const playersTabChecks = async BL => {
     !landMiss.length && !headMiss.length && Z.heading("constructor") === "constructor" && Z.groupOf("scene-skee") === Z.groupOf("arcade.hall") && Z.groupOf("scene-race") === Z.groupOf("arcade.hall") && Z.groupOf("scene-transition") === "none" && Z.groupOf("between") === "none"
       && Z.groupOf("arcade.haunt") === Z.groupOf("arcade.hall") && Z.groupOf("ghost-arena.haunt") === Z.groupOf("ghost-arena") && Z.groupOf("arcade-hunt") === Z.groupOf("ghost-arena") && Z.groupOf("ghost-arena") !== Z.groupOf("arcade.hall"),
     JSON.stringify({ landMiss, headMiss }));
-  const bannerLines = { outside: "The Island of Caves", none: "The Island of Caves", factory: "The Island of Caves", between: "Between lands", rainforest: "Mempool Rainforest", "rainforest-under": "Mempool Cave", "hq-basement": "Basement", sphere: "Timechain Exterior", "dsb-studio": "DSB \u00b7 DSB Studio", "arcade.hall": "Ooga Arcade", "ghost-arena": "Ghost Hunter's Arena" };
+  const bannerLines = { outside: "The Island of Caves", none: "The Island of Caves", factory: "The Island of Caves", between: "Between lands", rainforest: "Mempool Rainforest", "rainforest-under": "Mempool Cave", "hq-basement": "B1", disc: "Disc", sphere: "Timechain Exterior", "dsb-studio": "DSB \u00b7 DSB Studio", "arcade.hall": "Ooga Arcade", "ghost-arena": "Ghost Hunter's Arena" };
   const lineMiss = Object.entries(bannerLines).filter(([zone, want]) => Z.line(zone) !== want);
   record("banner line: the main island keeps its own line, also while no zone has been reported, and every other place reads as the tab names it", lineMiss.length === 0, JSON.stringify(lineMiss));
   const row = (id, name, zone, self = false) => ({ id, name, group: Z.groupOf(zone), self });
@@ -61303,7 +61309,7 @@ const outdoorScopeChecks = () => {
   const policy = {
     outdoors: ["outside", "between", "sphere", "rainforest", "bifrost", "repos"].every((zone) => hub(zone) === "outdoor"),
     entrances: ["outside", "sphere", "rainforest", "bifrost"].every((zone) => hub(zone, true) === "interior"),
-    under: ["rainforest-under", "hq", "hq-basement"].every((zone) => hub(zone) === "descending") && hub("outside", false, true) === "descending"
+    under: ["rainforest-under", "hq", "hq-basement", "disc"].every((zone) => hub(zone) === "descending") && hub("outside", false, true) === "descending"
       && hub("sphere", false, true) === "descending" && hub("between", false, true) === "descending" && hub("outside", true, true) === "interior",
     // Grouped with the island by the panels (zone-map.js), but never public by that.
     grouped: ["lab", "bca", "factory", "arcade", "mirror", "cave-3"].every((zone) => Z.zoneMap.groupOf(zone) === "outside" && hub(zone) === "unknown"),

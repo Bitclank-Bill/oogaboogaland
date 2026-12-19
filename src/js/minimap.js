@@ -71,7 +71,7 @@
     const fullBar = document.querySelector(".minimap-full-bar"), full = $("minimap-full"), fullTitle = $("minimap-full-title"), fullScale = $("minimap-full-scale");
     const fullClose = $("minimap-full-close"), fullCenter = $("minimap-full-center"), fullOrient = $("minimap-full-orient");
     const fullIn = $("minimap-full-in"), fullOut = $("minimap-full-out"), card = $("minimap-card");
-    const cardTitle = $("minimap-card-title"), cardText = $("minimap-card-text"), cardA = $("minimap-card-a"), cardB = $("minimap-card-b");
+    const cardTitle = $("minimap-card-title"), cardText = $("minimap-card-text"), cardA = $("minimap-card-a"), cardB = $("minimap-card-b"), cardTravel = $("minimap-card-travel");
     const cardKicker = $("minimap-card-kicker"), cardSource = $("minimap-card-source");
     const tabPlaces = $("minimap-tab-places"), tabPlayers = $("minimap-tab-players"), placesList = $("minimap-places"), playersList = $("minimap-players");
     const layersBar = $("minimap-layers"), radarSwitch = $("minimap-switch");
@@ -897,6 +897,7 @@
       const kind = selected.kind;
       card.hidden = !kind || !fullOpen;
       if (card.hidden) return;
+      cardTravel.hidden = true;
       cardA.hidden = cardB.hidden = false; cardA.disabled = cardB.disabled = false;
       cardKicker.textContent = ""; cardKicker.style.color = ""; cardSource.hidden = true;
       if (kind === "player") {
@@ -916,6 +917,8 @@
         cardA.textContent = info.marker ? "Mark this spot" : "Guide me there"; cardB.textContent = "View";
         cardA.hidden = !info.marker && !info.guide; cardB.hidden = !info.view;
         cardB.disabled = !!info.refusal;
+        cardTravel.hidden = !info.landing;
+        cardTravel.disabled = !!info.refusal;
         if (info.repo) { cardSource.hidden = false; cardSource.href = `https://github.com/${info.repo}`; }
       } else if (kind === "land") {
         const land = landInfo.get(selected.id);
@@ -968,6 +971,12 @@
       } else if (kind === "pin") turnTo(pin.x, at.y + 1, pin.z);
       else { fit = false; follow = true; select("", "", 0, 0); }
     };
+    const onTravel = () => {
+      if (selected.kind !== "poi" || !placeInfo.get(selected.id)?.landing) return;
+      const result = BL.destinationMap.moveTo(selected.id);
+      if (result === true) closeFull(true);
+      else cardText.textContent = typeof result === "string" ? result : "That landing is unavailable right now.";
+    };
     const onCardB = () => {
       const kind = selected.kind;
       if (kind === "player") { tracked = tracked === selected.id ? "" : selected.id; showCard(); }
@@ -1002,7 +1011,7 @@
       const home = localPlaces?.[0]?.layer;
       const stops = !localPlaces && current().floorPlaces?.();
       places = localPlaces || stops || BL.destinationMap.places();
-      if (home) places = places.concat(BL.destinationMap.places().filter(p => p.layer !== home));
+      if (home) places = places.concat(BL.destinationMap.places().filter(p => p.landing || p.layer !== home));
       lands = localPlaces ? empty : BL.destinationMap.lands();
       placesList.scrollTop = 0;
       const groups = new Map();
@@ -1425,7 +1434,7 @@
       [wide.canvas, "pointercancel", onCancel], [wide.canvas, "lostpointercapture", onCancel], [wide.canvas, "wheel", onFullWheel, { passive: false }],
       [full, "keydown", onFullKey], [full, "cancel", onFullCancel], [full, "close", onFullClose],
       [fullClose, "click", onCloseButton], [fullCenter, "click", onCenter], [fullOrient, "click", onOrient],
-      [fullIn, "click", onFullIn], [fullOut, "click", onFullOut], [cardA, "click", onCardA], [cardB, "click", onCardB],
+      [fullIn, "click", onFullIn], [fullOut, "click", onFullOut], [cardA, "click", onCardA], [cardB, "click", onCardB], [cardTravel, "click", onTravel],
       [radarSwitch, "click", onSwitch], [tabPlaces, "click", onTabPlaces], [tabPlayers, "click", onTabPlayers], [layersBar, "click", onLayers]
     ];
     for (const [node, type, fn, opts] of listeners) node?.addEventListener(type, fn, opts);
