@@ -5306,7 +5306,7 @@
       // build tasks. Finish the same cast before handing over the controls.
       yield* crowd.buildSteps();
       yield* basement.prepareArrival(slice);
-      yield* blackjack.prepareFigures(slice);
+      blackjack.startBelow();
       yield* slotGuests.prepareTransfer(slice);
       basement.visible=basement.exterior.visible=true;
       room.hall.root.visible=treasury.root.visible=false;
@@ -5723,7 +5723,7 @@
     // Which remote each chair is honoured for, before the pool poses them by it.
     presenceInput.zone = BL.net.state.zone; presenceInput.live = !!session.live; presenceInput.heroId = HERO; presenceInput.followed = session.live ? session.live.table : -1;
     BL.pokerPresence.resolve(presenceInput, owner);
-    headDt = dt; rideTime=liftNow; remotes.update(dt); terraceLanding(); blackjack.figures();showRollers(dt,liftNow);
+    headDt = dt; rideTime=liftNow; remotes.update(dt); terraceLanding(); showRollers(dt,liftNow);
     // A remote the pool draws no body for (its cap, the visitor's own Ooga, any other it hides) holds no chair: that
     // seat keeps its stand-in and face. `posed` never hides a chair's owner, so this settles the same way every frame.
     for (let k = 0; k < owner.length; k++) { const r = owner[k]; if (r) { const b = remotes.body(r.id); if (!b || !b.root.visible) owner[k] = null; } }
@@ -5924,6 +5924,7 @@
       pilot.player === avatar && camera.position.y < -2.3;
     const wasVisible = room.building.visible;
     stepVeil(elapsed, below); biasWalker();
+    blackjack.figures(below, below && (galleryLifts.inside || galleryLifts.moving || galleryLifts.inShaft));
     // The passenger carriages are siblings of the terrace. External
     // brake shots and disembarkation bring the terrace back this frame.
     const cabin = journey.insideCoach;
