@@ -309,18 +309,19 @@
 
   const VIEWS = { recent: renderRecent, totals: renderTotals, repo: renderRepo, leaderboard: renderLeaderboard };
   const SW = 20 / 9, SH = 1, BORDER = 0.16, DEPTH = 0.14, FRAME_D = 0.3;
-  // Wide thick frame: lit pixels meet the rails and sit back of them, so edge-on views show wood.
-  const RAIL = (SH + 2 * BORDER) / 7.5;
-  // TOP reaches the cap. The hub supplies the drop from the cabinet's middle to the ground in model units.
-  const CAP = 0.12, TOP = (SH + 2 * BORDER) / 2 + CAP;
-  const DROP = (SH + 2 * BORDER) / 2 + 0.336, POST_BURY = 0.25;
-  const OPEN_X = (SW + 2 * BORDER) / 2 - RAIL, OPEN_Y = (SH + 2 * BORDER) / 2 - RAIL;
+  // Enlarge the visible opening on both faces. The rails, cap, controls,
+  // fasteners and legs keep their original dimensions in cabinet space.
+  const RAIL = (SH + 2 * BORDER) / 7.5, SCREEN_SCALE = 1.5;
+  const OPEN_X = (SW / 2 + BORDER - RAIL) * SCREEN_SCALE, OPEN_Y = (SH / 2 + BORDER - RAIL) * SCREEN_SCALE;
+  const OUTER_W = 2 * (OPEN_X + RAIL), OUTER_H = 2 * (OPEN_Y + RAIL);
   const FX = 2 * OPEN_X / SW, FY = 2 * OPEN_Y / SH;
-  const CURVE_HALF = (SW + 2 * BORDER + 0.2) / 2, CURVE_SAG = 0.07, CURVE_STEP = CURVE_HALF / 6;
+  const CAP = 0.12, TOP = OUTER_H / 2 + CAP;
+  const DROP = OUTER_H / 2 + 0.336, POST_BURY = 0.25;
+  const CURVE_HALF = (OUTER_W + 0.2) / 2, CURVE_SAG = 0.07, CURVE_STEP = CURVE_HALF / 6;
   const curveOffset = (x, curved) => curved ? CURVE_SAG * (x / CURVE_HALF) ** 2 : 0;
   const FRAME_Z = 0.02 + DEPTH / 2 - FRAME_D / 2;
   const cabinetGeometry = (drop) => {
-    const outerW = SW + 2 * BORDER, outerH = SH + 2 * BORDER;
+    const outerW = OUTER_W, outerH = OUTER_H;
     const t = RAIL;
     // Rails sit forward of the backing, never flush: coplanar faces make the board sparkle from either side.
     // The rails' faces stay where the chrome and the tap plane expect them (z = 0.02 + DEPTH / 2); the timber
@@ -426,7 +427,6 @@
   // the popup's dark stone and orange selection colours. Small clearance above the wood avoids coplanar flicker.
   const CHROME_WHITE = [243, 239, 228];
   const DOT_DARK = [38, 33, 28], DOT_ORANGE = [255, 179, 79];
-  const OUTER_W = SW + 2 * BORDER, OUTER_H = SH + 2 * BORDER;
   const CHROME_CELL = 0.031, CHROME_PIXEL = 0.03;
   const ARROW_Z = 0.074, DOT_Z = 0.1;
   const RAIL_X = OUTER_W / 2 - RAIL / 2, RAIL_Y = OUTER_H / 2 - RAIL / 2;

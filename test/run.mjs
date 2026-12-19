@@ -1938,7 +1938,20 @@ const { npcPathWalkingProbe, npcCenterlineProbe, npcLowerTurnsProbe, npcStairPas
           rows.push({ line, direction, initialShoulder, pathLength, connected, arrived: !cave.walk && distance < 1e-6, onPath: onPath / frames, error, laneError, laneSamples, rightSamples, frames, deviation, distance });
         }
       }
-      return { rows, lines: path.centerlines.length, nodes: nav.nodes, capacity: nav.capacity };
+      // At this pile size the first point outside the ring is the fork itself.
+      // It has several outbound edges and still needs a link back to the ring.
+      const platform = B.altar.platformRadius;
+      path.setRadius(10.125);
+      const forks = [];
+      for (const line of path.centerlines) {
+        const mouth = line.at(-1);
+        if (Math.abs(Math.hypot(mouth.x, mouth.z) - B.island.meadowRadius) > 0.01) continue;
+        const end = line.find(p => Math.hypot(p.x, p.z) >= 27);
+        const ring = { x: 0, z: -path.debug.ringTrafficRadius };
+        forks.push(nav.route(ring, end).length, nav.route(end, ring).length);
+      }
+      path.setRadius(platform);
+      return { rows, forks, lines: path.centerlines.length, nodes: nav.nodes, capacity: nav.capacity };
     } finally {
       for (const state of clankerStates) { state.entry.active = state.active; state.entry.root.visible = state.visible; }
       scene.update = update;
@@ -9660,7 +9673,7 @@ const workCaveTrips = async (b) => {
     rejoin.arrived && rejoin.blocked === 0 && rejoin.backwards === 0 && rejoin.maximumStep <= 2.8 / 20 + 1e-6, JSON.stringify(rejoin));
   const all = await b.evaluate(`(${npcCenterlineProbe.toString()})()`);
   record("work movement cave trips: every surface trail connects to the ring and completes in both directions, including LF and Mine above buried HQ ramps",
-    all.rows.length === all.lines * 2 && all.rows.some(row => row.line === 4 && row.pathLength > 12) && all.rows.some(row => row.line === 1 && row.pathLength > 12)
+    all.forks.length === 24 && all.forks.every(n => n > 2) && all.rows.length === all.lines * 2 && all.rows.some(row => row.line === 4 && row.pathLength > 12) && all.rows.some(row => row.line === 1 && row.pathLength > 12)
       && all.rows.every(row => row.connected && row.arrived && row.onPath > 0.95 && row.error < 0.45), JSON.stringify(all));
 };
 // The visitor's driven body for a roster Ooga, spliced into page code: in the hub it is a separate body standing for
@@ -22268,9 +22281,9 @@ const hubHammock = { name: "hub hammock", why: "rule: one face-up Ooga rests off
     }
     const placed = { pivot: [p.x, p.z], side: p.side, palms: H.anchors.map((o) => [o.x, o.z]), walkAt: [s.walkAt.x, s.walkAt.z], cap: BL.hubHammock.SWAY_MAX, swingSway: p.swing.sway, low: p.y + p.swing.lo - p.ground, lands };
     const beds = BL.scenes.hub.debug.hammocks, fires = B.lamps.filter(l => l.camp);
-    const camps = beds.length === 3 && fires.length === 3 && beds.every((bed, i) => {
+    const camps = beds.length === 3 && fires.length === 2 && beds.every((bed, i) => {
       const plan = bed.plan, fire = fires[i];
-      if (bed.seats.length !== 1 || bed.anchors.length !== 2 || Math.hypot(plan.x - fire.x, plan.z - fire.z) > 5) return false;
+      if (bed.seats.length !== 1 || bed.anchors.length !== 2 || (fire && Math.hypot(plan.x - fire.x, plan.z - fire.z) > 5)) return false;
       for (let k = 0; k <= 100; k++) {
         if (B.island.isPath(plan.ax + (plan.bx - plan.ax) * k / 100, plan.az + (plan.bz - plan.az) * k / 100)) return false;
       }
@@ -22278,7 +22291,7 @@ const hubHammock = { name: "hub hammock", why: "rule: one face-up Ooga rests off
     });
     return { hammock: true, camps, crossings, seats: H.seats.length, act: document.getElementById("act").textContent, placed };
   })()`);
-  record("hub hammock: all three fires have paired palms clear of the paths and one REST place each", setup.hammock && setup.camps && setup.crossings === 0 && setup.seats === 1 && setup.act === "REST", JSON.stringify(setup));
+  record("hub hammock: two fires and the southern clearing have three hammocks with one REST place each off the paths", setup.hammock && setup.camps && setup.crossings === 0 && setup.seats === 1 && setup.act === "REST", JSON.stringify(setup));
   // The original camp now faces its fire from the outer side, beside the Arcade.
   // Its whole swing (SWAY_MAX) keeps the lowest cloth 0.3 m over the ground, and every landing spot a tipped Ooga may be rolled to is level
   // and clear of both palms. A path may run there: the plan keeps paths off the anchor span, the swing and the stand-up spot, and a tip lands on
@@ -28511,8 +28524,9 @@ const hubJumbotron = { name: "hub jumbotron", why: "rule: the island rotation st
     const stableOrder = order(tied) === expected && order(tied.reverse()) === expected;
     const atRim = j.node.position.x === 0 && j.node.position.z === B.island.radius - 1.5
       && B.island.surfaceAt(0, j.node.position.z) === 2.5
-      && j.node.scale.y === 3.9 && j.node.scale.x === 1.25 * j.node.scale.y
-      && Math.abs(j.node.position.y + BL.jumbotron.TOP * j.node.scale.y - BL.scenes.hub.debug.copy.treetop) < 1e-5;
+      && j.node.scale.y === 2.6 && j.node.scale.x === 1.25 * j.node.scale.y
+      && Math.abs(j.boardToWorld(120, 0).y - j.boardToWorld(120, 108).y - 3.7752) < 1e-5
+      && Math.abs(j.node.position.y + BL.jumbotron.TOP * j.node.scale.y - 2.5 - 1.3 * (BL.scenes.hub.debug.copy.treetop - 2.5)) < 1e-5;
     return { atRim, count: j.count, captions, wrapped, differs: plain !== drafted, stableOrder,
       filtered, ownerOnly, restoredOwner, bufferCreates, bufferDeletes, cycleStable, rewarm,
       stable: !!surfaceGeometry && surfaceNode.geometry === surfaceGeometry && surfaceGeometry.imageSurface.canvas === surfaceCanvas
@@ -33403,7 +33417,7 @@ scene("hub", { label: "Merge Rock footing", query: "pos=0&repospin=0", steps: [{
       if (site.iceAt(eye, H.camera.near)) failures.push({ quartzBelow: eye.y });
       const board = H.jumbotron.node, bounds = BL.scene.boundsOf(board.geometry);
       const cap = board.position.y + bounds.max[1] * board.scale.y, feet = board.position.y + bounds.min[1] * board.scale.y;
-      if (Math.abs(cap - H.copy.treetop) > 1e-5 || feet >= site.spot.y) failures.push({ cap, feet, treetop: H.copy.treetop });
+      if (Math.abs(cap - site.spot.y - 1.3 * (H.copy.treetop - site.spot.y)) > 1e-5 || feet >= site.spot.y) failures.push({ cap, feet, treetop: H.copy.treetop });
       // Between the parapets, a hair off either one, the whole way from the terrace onto the island.
       const hug = walls.inner - 0.31, begin = start;
       for (const across of [-hug, -0.7, 0, 0.7, hug]) for (const reverse of [false, true]) {
@@ -33488,7 +33502,7 @@ scene("hub", { label: "Merge Rock footing", query: "pos=0&repospin=0", steps: [{
       site.afterCamera(H.camera, false);
       return { paths, failures, wall, coplanar, groundThrough, airBlocked, insideFree, landing, fadedLanding, standing, canWalkOff, offFloor, floor: site.spot.y, apex: t.L.apex };
     })()`);
-    record("Merge Rock footing: quartz fills the middle, the Oogatron reaches the treetops, bridge crossings stay supported between parapets that stop walkers, carry them on top and close both ends, ground movement passes totems, and airborne collision/landing survives fading and standing without trapping",
+    record("Merge Rock footing: quartz fills the middle, the Oogatron stands 30% taller than the original treetop height, bridge crossings stay supported between parapets that stop walkers, carry them on top and close both ends, ground movement passes totems, and airborne collision/landing survives fading and standing without trapping",
       r.paths.every(p => p.reached) && !r.failures.length && r.wall.reach > r.wall.inner - 0.45 && r.wall.reach < r.wall.inner - 0.29 && Math.abs(r.wall.wallTop - r.wall.top) < 1e-6 && r.wall.wallOff && r.wall.drop > 0.5
         && !r.wall.gaps && r.wall.lanterns === 10 && r.wall.heights === 1 && !r.coplanar && r.insideFree && r.groundThrough && r.airBlocked && r.landing > r.floor + r.apex / 2 && r.fadedLanding === r.landing && r.standing === r.landing && r.canWalkOff && r.offFloor < r.landing - 1,
       JSON.stringify(r));

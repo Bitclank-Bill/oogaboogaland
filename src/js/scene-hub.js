@@ -161,13 +161,14 @@
     tier: "high", selectedIds: new Array(LIGHT_CAPACITY).fill(null), approximatedIds: new Array(LIGHT_CAPACITY).fill(null)
   };
   const LAMP_STAGGER = 0.12, LAMP_RAMP = 0.4, LAMP_OFF = 0.12;
-  // On each clearing's outer side, the hammock faces back toward its fire.
+  // The east and west hammocks face their fires. The southern clearing has palms only.
   const CAMPS = [
     { bearing: 125, radius: 13.5, ax: 15.56, az: 4.14, bx: 15.56, bz: 11.34 },
     { bearing: 229, radius: 22, ax: -17.24, az: 20.16, bx: -22.33, bz: 15.07 },
-    { bearing: 158, radius: 22, ax: 12.88, az: 23.81, bx: 5.93, bz: 25.68 }
+    { ax: 12.88, az: 23.81, bx: 5.93, bz: 25.68 }
   ];
-  const FIRE_SEATS = 6, INNER_SEATS = FIRE_SEATS * CAMPS.length, FIRE_SEAT_RADIUS = 1.8;
+  const FIRE_CAMPS = CAMPS.filter(camp => camp.bearing !== undefined);
+  const FIRE_SEATS = 6, INNER_SEATS = FIRE_SEATS * FIRE_CAMPS.length, FIRE_SEAT_RADIUS = 1.8;
   const FIRE_CONTACT_RADIUS = 0.65, FIRE_AVOID_RADIUS = 1.25, FIRE_BOTTOM = 0.12, FIRE_TOP = 0.85;
   const NIGHT = 0.5, FIRE_SEAT_CHANCE = 0.5;
   // Clock-face degrees to a meadow point: 0 is -z (far), 90 is +x (right).
@@ -1514,8 +1515,8 @@
     return p;
   };
   const buildCamps = () => {
-    const fires = CAMPS.map(buildFire);
-    // Fill all three inner rings first, then add spare rings for larger groups.
+    const fires = FIRE_CAMPS.map(buildFire);
+    // Fill both inner rings first, then add spare rings for larger groups.
     for (let ring = 1; fireSeats.length < Math.max(INNER_SEATS, CAST_SIZE * 3); ring++) {
       const count = FIRE_SEATS * ring, radius = FIRE_SEAT_RADIUS * ring;
       for (const p of fires) for (let i = 0; i < count; i++) {
@@ -12844,13 +12845,14 @@
     reflowScenery();
     buildSpots();
     buildClouds();
-    // Keep the cap at the cloud treetop datum. The larger cabinet grows down and out.
+    // Raise the old terrace-to-cap height by 30%. Only the screen grows wider.
     {
-      const jScale = 3.9, jy = cloudTreetop - BL.jumbotron.TOP * jScale;
+      const jScale = 2.6, ground = island.surfaceAt(jx, jz);
+      const jy = ground + (cloudTreetop - ground) * 1.3 - BL.jumbotron.TOP * jScale;
       jumbotron = BL.jumbotron.create({
         data: BL.jumbotronData,
         position: { x: jx, y: jy, z: jz },
-        drop: (jy - island.surfaceAt(jx, jz)) / jScale,
+        drop: (jy - ground) / jScale,
         ry: Math.atan2(-jx, -jz),
         scale: jScale,
         width: 1.25, // Keep the posts outside the full bridge deck plus a walking body's radius.
