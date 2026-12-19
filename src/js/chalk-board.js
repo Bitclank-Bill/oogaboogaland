@@ -26,7 +26,7 @@
   // Where the board stands on the island, its foot's middle and the way its face looks, and how near an Ooga's
   // feet must be to write: within REACH in front, within RISE of its foot. The hub places the board from the lab's
   // mouth and checks it matches this; the room checks the last pose a writer sent against it.
-  const AT = Object.freeze({ x: -8.92275, y: 0, z: -29.93854, frontX: 0.207089, frontZ: 0.978322 });
+  const AT = Object.freeze({ x: -11.485398, y: 6.5, z: -34.118699, frontX: 0.319039, frontZ: 0.947742 });
   const REACH = 2.4, RISE = 1.2;
   const near = (x, feet, z) => {
     const dx = x - AT.x, dz = z - AT.z;

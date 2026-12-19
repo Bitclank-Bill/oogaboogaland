@@ -55,7 +55,7 @@ export const PREFIXES = Object.freeze([["scene-", "arcade-hall"], ["cave-", "isl
 export const load = () => {
   const plain = { window: { BL: {} }, URL };
   plain.globalThis = plain.window;
-  for (const name of ["zone-map", "routes", "caves", "timechain-rooms", "voice-blend", "cave-directory", "arcade-cabinets", "cleanroom-lessons"]) runInNewContext(source(name), plain);
+  for (const name of ["zone-map", "routes", "math", "terrain", "caves", "timechain-rooms", "voice-blend", "cave-directory", "arcade-cabinets", "cleanroom-lessons"]) runInNewContext(source(name), plain);
   const BL = plain.window.BL;
   if (!BL.arcadeCabinets) BL.arcadeCabinets = plain.BL ? plain.BL.arcadeCabinets : null;
   const stub = () => {
@@ -90,7 +90,7 @@ export const buildTree = (BL = load()) => {
     return s;
   };
   const clock = (hours) => {
-    const h = Math.floor(hours), m = Math.round((hours - h) * 60);
+    const minutes = Math.round(hours * 60), h = Math.floor(minutes / 60) % 12 || 12, m = minutes % 60;
     return m ? `${h}:${String(m).padStart(2, "0")} o'clock` : `${h} o'clock`;
   };
 

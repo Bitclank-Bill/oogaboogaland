@@ -165,7 +165,7 @@
   const CAMPS = [
     { bearing: 125, radius: 13.5, ax: 15.56, az: 4.14, bx: 15.56, bz: 11.34 },
     { bearing: 229, radius: 22, ax: -17.24, az: 20.16, bx: -22.33, bz: 15.07 },
-    { ax: 2, az: -31, bx: 9.2, bz: -31 }
+    { ax: 1.4, az: -20.4, bx: 6.1, bz: -19.1, trunkClear: 1.7, swingClear: 0.55 }
   ];
   const FIRE_CAMPS = CAMPS.filter(camp => camp.bearing !== undefined);
   const FIRE_SEATS = 6, INNER_SEATS = FIRE_SEATS * FIRE_CAMPS.length, FIRE_SEAT_RADIUS = 1.8;
@@ -1709,19 +1709,14 @@
     if (c.needle) c.needle.rotation.z = Math.PI / 2 - dial * Math.PI;
     c.level = level;
   };
-  // The board stands beside the lab's right lamp, where the terminal stood, and turns its face to the pile.
-  // Keep the west end of the 40-cell chalk tray fixed as the easel grows towards the north pass.
-  const CHALKBOARD_YAW = -0.315, CHALKBOARD_SCALE = 2.1;
-  const CHALKBOARD_SHIFT = (CHALKBOARD_SCALE - 1.4) * 20 / 16;
-  const CHALKBOARD_X = 6.41 + Math.cos(CHALKBOARD_YAW) * CHALKBOARD_SHIFT;
-  const CHALKBOARD_Z = 2.34 - Math.sin(CHALKBOARD_YAW) * CHALKBOARD_SHIFT;
+  // The lab faces the pile. Set the board three metres back from the lip
+  // so there is standing room in front and the braces rest on the roof.
+  const CHALKBOARD_Z = -3, CHALKBOARD_SCALE = 2.1;
   let chalkboardDressing = null, chalkboardClearance = null;
   const placeChalkboard = (m, group) => {
     const sr = Math.sin(m.ry), cr = Math.cos(m.ry);
-    const wx = m.x + cr * CHALKBOARD_X + sr * CHALKBOARD_Z;
-    const wz = m.z - sr * CHALKBOARD_X + cr * CHALKBOARD_Z;
-    const y = island.surfaceAt(wx, wz) - m.floorY;
-    if (Math.abs(y) > 0.9) return;
+    const wx = m.x + sr * CHALKBOARD_Z, wz = m.z + cr * CHALKBOARD_Z;
+    const roof = island.surfaceAt(wx, wz);
     if (!chalkboardDressing) {
       const set = BL.dressing.set();
       set.put("chalkboard", 0, 0, 0);
@@ -1730,18 +1725,14 @@
       for (let i = 0; i < chalkboardDressing.picks.length; i += 6)
         for (let j = 2; j < 6; j++) chalkboardDressing.picks[i + j] *= CHALKBOARD_SCALE;
     }
-    const boardGroup = createNode({ position: { x: CHALKBOARD_X, y, z: CHALKBOARD_Z }, rotation: { x: 0, y: CHALKBOARD_YAW, z: 0 },
+    const boardGroup = createNode({ position: { x: 0, y: roof - m.floorY, z: CHALKBOARD_Z },
       scale: { x: CHALKBOARD_SCALE, y: CHALKBOARD_SCALE, z: CHALKBOARD_SCALE } });
     addChild(group, boardGroup);
-    const facing = m.ry + CHALKBOARD_YAW;
-    chalkboardClearance = { x: wx, y: m.floorY + y, z: wz, rightX: Math.cos(facing), rightZ: -Math.sin(facing), frontX: Math.sin(facing), frontZ: Math.cos(facing) };
-    addDressing(chalkboardDressing, boardGroup, wx, m.floorY + y, wz, `${m.id}:chalkboard`, false);
-    const sa = Math.sin(CHALKBOARD_YAW), ca = Math.cos(CHALKBOARD_YAW);
-    addPieceTargets(chalkboardDressing.picks, (px, py, pz) => {
-      const lx = CHALKBOARD_X + ca * px + sa * pz;
-      const lz = CHALKBOARD_Z - sa * px + ca * pz;
-      return { x: m.x + cr * lx + sr * lz, y: m.floorY + y + py, z: m.z - sr * lx + cr * lz };
-    }, true);
+    chalkboardClearance = { x: wx, y: roof, z: wz, rightX: cr, rightZ: -sr, frontX: sr, frontZ: cr };
+    addDressing(chalkboardDressing, boardGroup, wx, roof, wz, `${m.id}:chalkboard`, false);
+    addPieceTargets(chalkboardDressing.picks, (px, py, pz) => ({
+      x: wx + cr * px + sr * pz, y: roof + py, z: wz - sr * px + cr * pz
+    }), true);
     chalkboard.attach(boardGroup, 0, 0, 0);
     claim(wx, wz, 1.2 * CHALKBOARD_SCALE);
   };
@@ -1972,7 +1963,7 @@
   // crown. The meadow's keep out of every open cave's doorway, off every gorilla's run between caves (the straight
   // line one walks from a work cave's doorway to another's apron), off the foot of the Mempool island's stair, where
   // every bedtime walk ends, and out of the south, where the Oogatron faces the pile; the north pass has
-  // the chalkboard palm to the west and the hammock to the east. A trunk stands PALM_PATH off every path; one the pile's ring path
+  // one palm to the west and the hammock to the east. A trunk stands PALM_PATH off every path; one the pile's ring path
   // grows to is removed.
   const PALM_COUNT = meadowCount(8), PALM_CANDIDATES = 400, PALM_GAP = 5, PALM_INNER = 6, PALM_OUTER = MEADOW_OUTER - 2.5;
   const PALM_RUN_CLEAR = 3, PALM_STAIR_CLEAR = 6, PALM_SOUTH = 45 * DEG, PALM_PATH = 0.9;
@@ -2028,11 +2019,11 @@
     const runs = [];
     for (let i = 0; i < ends.length; i++) for (let j = i + 1; j < ends.length; j++)
       for (const a of ends[i]) for (const b of ends[j]) runs.push(a, b);
-    const offRuns = (x, z) => {
+    const offRuns = (x, z, clearance = PALM_RUN_CLEAR) => {
       for (let i = 0; i < runs.length; i += 2) {
         const a = runs[i], dx = runs[i + 1].x - a.x, dz = runs[i + 1].z - a.z;
         const t = clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz), 0, 1);
-        if (Math.hypot(a.x + dx * t - x, a.z + dz * t - z) < PALM_RUN_CLEAR) return false;
+        if (Math.hypot(a.x + dx * t - x, a.z + dz * t - z) < clearance) return false;
       }
       return true;
     };
@@ -2040,21 +2031,10 @@
     // Oogatron's board.
     const meadowFits = (x, z) => island.surfaceAt(x, z) === 0 && !nearMouth(x, z, 6) && entranceClear(x, z, 1.2) && offRuns(x, z)
       && Math.hypot(x - footX, z - footZ) >= PALM_STAIR_CLEAR && Math.atan2(Math.abs(x), z) >= PALM_SOUTH && stands(x, z);
-    // The west edge of the pass when the chalkboard is absent.
-    const westPalm = () => {
-      for (let deg = 14; deg >= 6; deg--) for (let r = MEADOW_OUTER; r >= MEADOW_OUTER - 1.5; r -= 0.25) {
-        const p = polar(-deg, r);
-        if (meadowFits(p.x, p.z)) { meadowPalms.push(plant(p.x, p.z)); return; }
-      }
-    };
     for (const camp of CAMPS) plantHammock(camp, offRuns, stands, plant);
-    // Carry the west palm along with the east end of the chalk tray, preserving its offset from the corner.
-    const board = chalkboardClearance;
-    if (board) {
-      const along = 20 / 16 * CHALKBOARD_SCALE + 1.09643, front = 0.64244;
-      const palm = plant(board.x + board.rightX * along + board.frontX * front, board.z + board.rightZ * along + board.frontZ * front);
-      if (palm) meadowPalms.push(palm);
-    } else westPalm();
+    // Keep the palm west of the pass in the meadow below the board.
+    const westPalm = plant(-2.81, -27.69);
+    if (westPalm) meadowPalms.push(westPalm);
     // Skip the former east palm’s variant and yaw so the remaining palms keep their seeded layout.
     n++; rand();
     // Best candidate: of PALM_CANDIDATES seeded spots each time, the fitting one farthest from the palms already
@@ -2104,11 +2084,13 @@
     const H = BL.hubHammock, variant = 2, trunk = BL.dressing.palmTrunk(variant, H.TIE);
     const yaw = Math.atan2(camp.az - camp.bz, camp.bx - camp.ax);
     const a = { x: camp.ax, z: camp.az, yaw }, b = { x: camp.bx, z: camp.bz, yaw };
-    const fits = ({ x, z }) => stands(x, z) && entranceClear(x, z, 1.2) && offRuns(x, z) && !nearMouth(x, z, 6);
+    // The north pair runs across the strip between two work routes.
+    // Reserve more room for the solid trunks than for the swinging cloth.
+    const fits = ({ x, z }) => stands(x, z) && entranceClear(x, z, 1.2) && offRuns(x, z, camp.trunkClear) && !nearMouth(x, z, 6);
     if (!fits(a) || !fits(b)) return;
     const tie = ({ x, z, yaw }) => ({ x: x + Math.cos(yaw) * trunk.x, z: z - Math.sin(yaw) * trunk.x, ground: island.surfaceAt(x, z) });
     const pathClear = (x, z, r) => !nearPath(x, z, r) && entranceClear(x, z, r) && !island.overlapsStairs(x, z, r);
-    const clear = (x, z, r) => pathClear(x, z, r) && !nearMouth(x, z, 4) && offRuns(x, z) && free(x, z, r);
+    const clear = (x, z, r) => pathClear(x, z, r) && !nearMouth(x, z, 4) && offRuns(x, z, camp.swingClear) && free(x, z, r);
     const plan = H.plan({ a: tie(a), b: tie(b), clear, surfaceAt: island.surfaceAt, pathClear });
     if (!plan) return;
     const first = plant(a.x, a.z, a.yaw, variant), second = plant(b.x, b.z, b.yaw, variant);

@@ -84,7 +84,7 @@ The HUB banner's text and buttons shrink smoothly as the window narrows. Visible
 
 Roster colours show activity across every OogaBoogaX repo: yellow worked in the last hour, orange in the last day, gray asleep. The panel follows the minute-by-minute contribution feed in every scene, including the Sphere; activity ages keep updating while you stay there. Working Oogas load bananas at the pile and shoot them into their project's cave, where their gorilla companions build. The mainland has two windowed routes to HQ’s balcony. Drop to the hearth and take either outer ramp to B1’s balcony. Both halls have a continuous upper walk and an open centre. Fly up with **J** and **Space**, or choose **Travel** in Map to reach either floor, either balcony, Disc or the pile. Disc floats below B1. The two aligned holes open to the abyss.
 
-Around the rim: **EntropyLab** (11 o'clock), **B.C.A.** (10), Banana Certified Accounting, where suited gorillas count bananas on abacuses, the **Lightning Factory** (2), **Ooga Arcade** (3), where a cabinet opens each game and the back door opens Ooga Raid, the **Mempool island** (4) and the **Timechain Sphere** (southwest). Every game opens on a title card; **Enter** starts, **Escape** leaves.
+Five caves line each side of the meadow. Facing north, look left for **EntropyLab** and **B.C.A.** (Banana Certified Accounting), where suited gorillas count bananas on abacuses. On the right are **Ooga Booga Land**, the **Lightning Factory** and **Ooga Arcade**, where a cabinet opens each game and the back door opens Ooga Raid. The southeast bridge leads to **Mempool Rainforest** and the southwest bridge to the **Timechain Sphere**. Every game opens on a title card; **Enter** starts, **Escape** leaves.
 
 ## Playing together
 

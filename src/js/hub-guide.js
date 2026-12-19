@@ -93,16 +93,20 @@
   };
   // The island tour, one stop a landmark: where the view looks from (`eye`) and at (`look`), and the lines she says
   // there. She hovers between the view and the landmark, off to its right, and her beam lands on `look`.
+  const caveView = (id, distance = 23.75, height = 9.5, aim = 4.5) => {
+    const angle = BL.terrain.caveClocks[id] * Math.PI / 6, x = Math.sin(angle), z = -Math.cos(angle);
+    return { eye: [x * distance, height, z * distance], look: [x * BL.terrain.MEADOW, aim, z * BL.terrain.MEADOW] };
+  };
   const STOPS = [
     { id: "pile", title: "The pile", eye: [6, 8, 11], look: [0, 1.2, 0], lines: ["pile", "crew"] },
     { id: "jumbotron", title: "Jumbotron", eye: [7, 8, 22], look: [0, 9, 43.5], lines: ["jumbotron"] },
     { id: "repos", title: "Merge Rock", eye: [7, 12, 41], look: [0, 3, 77], lines: ["repos", "reposLit"] },
     { id: "timechain", title: "Timechain Sphere", eye: [-29, 16, 10], look: [-56, 5, 23], lines: ["timechain", "timechainWalls", "timechainBoards", "timechainShare"] },
-    { id: "bca", title: "B.C.A.", eye: [-20.5, 9.5, -12], look: [-28.58, 4.5, -16.5], lines: ["bca", "bcaInside", "bcaMotto"] },
-    { id: "lab", title: "EntropyLab", eye: [-12, 9.5, -20.5], look: [-16.5, 4.5, -28.58], lines: ["lab", "labInside", "labCrew"] },
+    { id: "bca", title: "B.C.A.", ...caveView("c10"), lines: ["bca", "bcaInside", "bcaMotto"] },
+    { id: "lab", title: "EntropyLab", ...caveView("c11"), lines: ["lab", "labInside", "labCrew"] },
     { id: "bifrost", title: "₿IFRÖST", eye: [3, 11, -23], look: [0, 9, -49], lines: ["bifrost"] },
-    { id: "factory", title: "Lightning Factory", eye: [20.5, 9.5, -12], look: [28.58, 4.5, -16.5], lines: ["factory", "factoryLines", "factoryForge"] },
-    { id: "arcade", title: "Ooga Arcade", eye: [21, 7, 3], look: [33, 4, 0], lines: ["arcade"] },
+    { id: "factory", title: "Lightning Factory", ...caveView("c2"), lines: ["factory", "factoryLines", "factoryForge"] },
+    { id: "arcade", title: "Ooga Arcade", ...caveView("c3", 21, 7, 4), lines: ["arcade"] },
     { id: "mempool", title: "Mempool island", eye: [38, 14, 9], look: [60, 6, 21], lines: ["mempool", "mempoolWeather", "mempoolLake", "mempoolBlock", "mempoolChamber"] }
   ];
   // What is new on the island, newest first: the day it shipped, the stop it is shown at (none for what is everywhere)

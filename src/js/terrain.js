@@ -354,10 +354,22 @@
     const reach = -floor - UNDER_SPHERE_CENTER;
     return Math.sqrt(Math.max(0, UNDER_SPHERE_RADIUS * UNDER_SPHERE_RADIUS - reach * reach));
   };
-  // CLOCKS entries are [slot, ring clock, tunnel clock].
-  const CLOCKS = [["c11", 11], ["c10", 10], ["c9", 9], ["c730", 7.25, 10.25], ["c1", 1], ["c2", 2], ["c3", 3], ["c5", 4.75, 1.75],
-    // Append the empty slots so existing cave numbers keep their meaning in the mesh and camera.
-    ["c930", 9.5], ["c1030", 10.5], ["c130", 1.5], ["c230", 2.5]];
+  // At the meadow rim the five mouths share six clear arcs between the
+  // north pass and the side stairs. Measure all three widths on that rim.
+  const passHalf = Math.asin(PASS_HALF / MEADOW), stairHalf = Math.asin(TIMECHAIN.halfWidth / MEADOW);
+  const mouthHalf = Math.asin(MOUTH.w / (2 * MEADOW));
+  const caveGap = (POOL_APPROACH.bearing - passHalf - stairHalf - 10 * mouthHalf) / 6;
+  // Keep the slot order, original trail clocks and both HQ tunnel axes.
+  // The signed index counts regular caves from the pass on each side.
+  const CLOCKS = [["c11", 11, -1], ["c10", 10, -3], ["c9", 9, -5], ["c730", 7.25, 0, 10.25],
+    ["c1", 1, 1], ["c2", 2, 3], ["c3", 3, 5], ["c5", 4.75, 0, 1.75],
+    ["c930", 9.5, -4], ["c1030", 10.5, -2], ["c130", 1.5, 2], ["c230", 2.5, 4]];
+  const caveClocks = {};
+  for (const [id, clock, index] of CLOCKS) {
+    const angle = passHalf - mouthHalf + Math.abs(index) * (2 * mouthHalf + caveGap);
+    const hours = angle * 6 / Math.PI;
+    caveClocks[id] = !index ? clock : index < 0 ? 12 - hours : hours;
+  }
   const HEADQUARTERS_CAVE = CLOCKS.length + 1;
   const HEADQUARTERS_FLOOR = -12.5;
   const HEADQUARTERS_CEILING = -2.75;
@@ -847,7 +859,10 @@
       const reach = MEADOW + (lean ? SIDE_OUT : 0);
       return { angle, axis, ox, oz, lean, x: Math.sin(angle) * reach, z: -Math.cos(angle) * reach, e: UNIT / 2 * (Math.abs(ox) + Math.abs(oz)) - 1e-6, wobble: (lean ? -Math.sign(lean) : sign) * amp };
     };
-    const frames = CLOCKS.map(([id, clock, axis = clock]) => ({ id, clock, ...spoke(clock / 12 * Math.PI * 2, axis / 12 * Math.PI * 2) }));
+    const frames = CLOCKS.map(([id, trail, index, axis = caveClocks[id]]) => {
+      const clock = caveClocks[id];
+      return { id, clock, wide: Math.abs(index) === 5, trail: trail / 12 * Math.PI * 2, ...spoke(clock / 12 * Math.PI * 2, axis / 12 * Math.PI * 2) };
+    });
     const pass = spoke(0);
     const spokes = [...frames.filter((frame) => frame.id !== "c730" && frame.id !== "c5"), pass, spoke(Math.PI)];
     const south = spokes[spokes.length - 1], stairStraight = RADIUS - 2;
@@ -911,12 +926,17 @@
       const i = gx * SZ + gz;
       const r = Math.hypot(wx, wz);
       if (r >= RADIUS) return;
-      let bluff = 0, apron = false;
+      let bluff = 0, apron = false, labRoof = false;
       for (const f of frames) {
         const dx = wx - f.x, dz = wz - f.z;
         const along = dx * f.ox + dz * f.oz, across = Math.abs(dz * f.ox - dx * f.oz);
+        // A level ledge for the chalkboard, its rear braces and the writer.
+        if (f.id === WHITE_FLOOR_CAVE && along > -f.e && along < 5 && across < 3) labRoof = true;
         // Use the recessed edge of diagonal cliff cells for the wall plane; the half-metre entrance rim projects from it.
-        if (along > -f.e && across < 5) bluff = Math.max(bluff, (1 - smooth((across - 3) / 2)) * (1 - smooth((along - BLUFF_LEN) / 2)));
+        // The two wider chambers by the stairs need one extra cell of
+        // shoulder to retain their full walls after turning off the grid.
+        const shoulder = f.wide ? UNIT : 0;
+        if (along > -f.e - shoulder / 2 && across < 5 + shoulder) bluff = Math.max(bluff, (1 - smooth((across - 3 - shoulder) / 2)) * (1 - smooth((along - BLUFF_LEN) / 2)));
         else if (f.lean && along > -APRON && across < 3.5) {
           apron = true;
           // The old cave apron and its extended frontage are one corridor; keep that union's identity through meshing.
@@ -957,7 +977,7 @@
           surface = grassAt(wx, wz);
         }
         const step = coarse && !(Math.abs(wx) < PASS_HALF && wz < 0) ? 0.5 : UNIT;
-        top = clamp(Math.round(h / step) * step, 0, MAX_HEIGHT);
+        top = labRoof ? BLUFF + 0.5 : clamp(Math.round(h / step) * step, 0, MAX_HEIGHT);
       }
       // Reflect the whole cut, including the blend into the ridge. The voxels also support the walker.
       if (along >= side.from - 1 && across < side.halfWidth + side.blend) {
@@ -1039,7 +1059,7 @@
         columns.push({ along, across, top: tops[gx * SZ + gz], wallTop, skin: RADIUS - Math.hypot(Math.abs(x) + UNIT / 2, Math.abs(z) + UNIT / 2) });
       }
       let area = 0;
-      for (let w = 6; w <= 7.25; w += UNIT) for (let from = 0.5; from <= 2.5; from += UNIT) for (let to = 6.5; to <= roomEnd; to += UNIT) {
+      for (let w = 6; w <= 7; w += UNIT) for (let from = 0.5; from <= 2.5; from += UNIT) for (let to = 6.5; to <= roomEnd; to += UNIT) {
         const candidateArea = w * (to - from);
         if (candidateArea <= area) continue;
         let safe = true;
@@ -1855,8 +1875,10 @@
     const bearingAt = (s, r, wave, t) => {
       if (s.id === "c1") wave *= 1 - smooth((t - 0.5) / 0.35);
       const angle = s.angle + (-s.lean * TRAIL_LEAN + s.wobble * (s.lean ? Math.abs(wave) : wave)) / r;
-      if (!s.parent || r >= 29) return angle;
-      const trunk = s.parent.angle + s.parent.wobble * wave / r;
+      if (!s.id || r >= 29) return angle;
+      // Follow the original spoke at the pile and ease to the new mouth after the fork.
+      const start = s.parent || s;
+      const trunk = start.trail + start.wobble * wave / r;
       return trunk + (angle - trunk) * smooth((r - 12) / 17);
     };
     // Master spokes are banana-independent; ring changes only clip this fixed mask.
@@ -2608,5 +2630,5 @@
     return rememberIsland(cacheKey, BL.terrainSnapshot.create(snapshot));
   };
   const island = (options) => finishBuild(islandSteps(options, null));
-  BL.terrain = { RADIUS, MEADOW, SNAPSHOT, valueNoise, makeGrid, gridGeometry, gridGeometrySteps, compactVertices, compactVerticesSteps, island, islandSteps, islandSnapshotSteps, finishIsland, hasIsland, restoreIslandSnapshot, segmentBoxClear, segmentBoxQueryClear, cutawaySourceFromVox, PALETTE, MAX_HEIGHT, TIMECHAIN, POOL_APPROACH };
+  BL.terrain = { RADIUS, MEADOW, caveClocks, SNAPSHOT, valueNoise, makeGrid, gridGeometry, gridGeometrySteps, compactVertices, compactVerticesSteps, island, islandSteps, islandSnapshotSteps, finishIsland, hasIsland, restoreIslandSnapshot, segmentBoxClear, segmentBoxQueryClear, cutawaySourceFromVox, PALETTE, MAX_HEIGHT, TIMECHAIN, POOL_APPROACH };
 })();

@@ -48,7 +48,10 @@ three. A frame for 60 Oogas is about 750 bytes.
 
 ## Known approximations
 
-- **The pile's size.** The ring, reload fan and starting spots depend on the pile's platform radius. The server
+- **The pile's size.** The ring, reload fan and starting spots depend on the pile's platform radius.
+  On a resize, a returning worker keeps its bearing and walks to the new loading radius. A small adjustment
+  keeps the planned fork. The planner rebuilds the route once the ring moves more than 0.375 m from the last plan.
+  The server
   reads the pile from bananapayserver (its `pile` message, `{ bananas, at, eatPerHour }`) through the `DONATIONS`
   binding when the world starts and every 5 minutes while it runs, and sizes it from a table baked from the hub
   (`island-layout.js` `pile`). Between donations the pile only shrinks at its stated rate, so a reading is exact

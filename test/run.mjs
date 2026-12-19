@@ -26711,19 +26711,26 @@ const hubChalkboardReach = { name: "chalkboard reach", why: "rule: only an Ooga 
   // The room checks a writer's pose against chalk-board.js AT: it must be where the hub stands the board.
   const spot = await b.evaluate(`(() => { const c = BL.scenes.hub.debug.chalkboardAt, A = BL.chalkBoard.AT; return { at: [c.x, c.y, c.z, c.frontX, c.frontZ].map(v => +v.toFixed(3)), off: Math.hypot(c.x - A.x, c.z - A.z), rise: Math.abs(c.y - A.y), turn: Math.hypot(c.frontX - A.frontX, c.frontZ - A.frontZ) }; })()`);
   const placed = spot.off < 0.05 && spot.rise < 0.05 && spot.turn < 0.01;
-  const look = () => b.evaluate(`(() => ({ open: document.getElementById("chalk-modal").open, toast: ({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}}).textContent, act: document.getElementById("act").textContent.trim() }))()`);
+  const look = () => b.evaluate(`(() => ({
+    open: document.getElementById("chalk-modal").open,
+    toast: Array.from(document.querySelectorAll("#message-log .message-line:not([data-gone]) > span")).at(-1)?.textContent || "",
+    act: document.getElementById("act").textContent.trim()
+  }))()`);
   const tapAt = async (point) => { await b.click(point.x, point.y); await b.sleep(50); return look(); };
-  const farTap = await tapAt(await stand(5));
+  // Test just beyond writing reach on the roof. Five metres out is now
+  // down on the meadow, with the lip hiding the board from the camera.
+  const outside = 2.7;
+  const farTap = await tapAt(await stand(outside));
   await stand(1.3);
   const nearAct = await look();
   await b.key(" ");
   const spaced = await look();
   // Carried off while writing: the board closes on the next frame.
-  await stand(5);
+  await stand(outside);
   const carried = await look();
   const nearTap = await tapAt(await stand(1.3));
   await b.evaluate(`document.getElementById("chalk-close").click()`);
-  const point = await stand(5);
+  const point = await stand(outside);
   await b.evaluate(`(() => { __ooga.pilot.release(true); __ooga.advance(0.3, 1 / 60); })()`);
   const loose = await tapAt(point);
   record("chalkboard reach: a tap from afar or with no Ooga is refused with why, while at the board Space and a tap open it and being moved off closes it; the room's spot for the board is where the hub stands it",
@@ -60768,6 +60775,13 @@ const fixedRoutineProof = async () => {
   const stamped = state.version !== island.path.version;
   const plans = state.plans; state.version = island.path.version; fixed.target(cave, 30, 1);
   const replansGraphLane = state.plans === plans + 1;
+  // A return ending on the ring used to snap sideways for the last few
+  // centimetres. The final step should still be heading inwards.
+  const finish = P.create({ island }).createState();
+  fixed.target({ pathing: finish, root: { position: { x: 0, z: 20 } } }, 0.03, Math.sqrt(25 - 0.03 ** 2));
+  const last = finish.count - 1;
+  const smoothArrival = last > 0 && finish.laneX[last] === 0.03
+    && finish.laneZ[last - 1] - finish.laneZ[last] > Math.abs(finish.laneX[last - 1] - finish.laneX[last]);
   // Regression: a passive Ooga between two spoke samples (a return leg begun at its cave's first route point, or a
   // replan mid-spoke when its slot or the ring changed) aimed first at the nearer sample behind it and turned round,
   // and a goal between two samples was overshot and walked back to. Inbound to the pile, outbound to a cave and along
@@ -61005,7 +61019,7 @@ const fixedRoutineProof = async () => {
   const drivenWaits = pc.claim(driven) === false && pc.portals[0] === holder && caveScans > 0;
   const passivePortal = passedHeld && droppedStale && drivenWaits;
   island.path.centerlines = [];
-  return { outside, ring, arrives, stamped, replansGraphLane, noTurnBack, fixedReturnKeepsSlot, midOutboundChill, returningChill, slotlessChill, restsAtPile,
+  return { outside, ring, arrives, stamped, replansGraphLane, smoothArrival, noTurnBack, fixedReturnKeepsSlot, midOutboundChill, returningChill, slotlessChill, restsAtPile,
     slotWalkRetargets, authoredRouteKept, slotWalks: [ownLeg, authoredLeg], gorillaOverPile, gorillaDirect, gorillaClimbsWalls, gorillaReplans, passivePortal,
     gorillaToPile, gorillaWall, gorillaFromMeadow, gorillaFromCave, gorillaReset, gorillaWorkWall, pileConsumed, pileInterrupted,
     portal: { passedHeld, droppedStale, drivenWaits, caveScans },
@@ -61506,7 +61520,7 @@ const terrainCacheChecks = async () => {
 // must keep its golden digest, and the snapshot's queries, rehydrated after a structured clone (the Worker's and
 // IndexedDB's codec), must answer exactly as the direct build does on a seeded sample of every query.
 // Exact Float64 mesh bytes from the expanded island on Apple silicon and the Linux CI runner.
-const TERRAIN_GOLDEN = process.platform === "darwin" && process.arch === "arm64" ? "3e373bcdb260cf51" : "455b64bfdfccf4e1";
+const TERRAIN_GOLDEN = process.platform === "darwin" && process.arch === "arm64" ? "2fed56d94d414d70" : "719ca52ebf4158d7";
 const terrainParityChecks = (BL, island) => {
   const islandDigest = (built) => {
     const h = createHash("sha256"), g = built.geometry, faces = g.faces;
@@ -63197,7 +63211,7 @@ const islandWorldProof = async () => {
   const rows = (sim) => { const f = BLx.gameWire.frame(); sim.motion(f, 0); return Array.from(f.rows.subarray(0, f.count * 8)).join(","); };
   const a = world(5), b = world(5);
   const visited = new Map(), shotFrom = [], reloadAt = [];
-  let idleClear = true, spotsDistinct = true, hiddenOk = true;
+  let idleClear = true, spotsDistinct = true, hiddenOk = true, resized = false;
   for (let step = 0; step < 20 * 600; step++) {
     a.step(S.STEP); b.step(S.STEP);
     const keys = new Set();
@@ -63209,6 +63223,12 @@ const islandWorldProof = async () => {
         if (seen.at(-1) !== o.site) seen.push(o.site);
         const place = L.sites[o.site].places.find((p) => Math.hypot(p[1] - o.p.x, p[2] - o.p.z) < 1e-6);
         shotFrom.push(!!place);
+      }
+      // Grow the pile on the first return from a job. A stale target
+      // used to leave that worker reloading inside the new loading lane.
+      if (!resized && o.state === 0 && o.act === ACT.WALK && visited.has(o.name)) {
+        a.setPile(a.platform + 0.125); b.setPile(b.platform + 0.125);
+        resized = true;
       }
       if (o.state === 0 && o.act === ACT.RELOAD) reloadAt.push(Math.abs(Math.hypot(o.p.x, o.p.z) - a.ring.loading) < 1e-6);
       if (o.state === 1 && o.mode === 1) {
@@ -63311,7 +63331,7 @@ const islandWorldProof = async () => {
     roundRobin: rounds.length > 0 && rounds.every((r) => r.every((site) => site === 0 || site === 2)),
     bothCaves: rounds.some((r) => r.length >= 3),
     shotFromFan: shotFrom.length > 0 && shotFrom.every(Boolean),
-    reloadOnRing: reloadAt.length > 0 && reloadAt.every(Boolean),
+    reloadOnRing: resized && reloadAt.length > 0 && reloadAt.every(Boolean),
     idleClear, spotsDistinct, hiddenOk,
     windows: ages.every((age) => S.STATES[S.stateAt(age < 0 ? 0 : at - age, at)] === panel.stateAt(age < 0 ? 0 : at - age, at)),
     caves: S.sitesFor(sites, new Map([["oogaboogax/entropylab", at - 60e3]]), false, at) === 1 << lab
