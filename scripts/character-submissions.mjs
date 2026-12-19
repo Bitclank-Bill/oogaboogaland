@@ -75,8 +75,21 @@ export const inspectSubmission = async (gh, submission, rock) => {
       if (!["ahead", "identical"].includes(ancestry.status)) throw new Error("Source PR history was replaced; requeue its current version");
     }
     const revision = await gh.api(`commits/${item.sha}?per_page=100`);
-    if (!revision.files || revision.files.length >= 100) throw new Error("Commit file list may be truncated; review manually");
-    const files = revision.files.filter(touchesCharacters);
+    let parent = revision.parents?.[0]?.sha, changes = revision.files;
+    // Update branch reports everything brought in from rock against the
+    // player's first parent. Only trust a second parent already on rock.
+    // Comparing from that parent still checks any manual conflict edits.
+    if (submission.standalone && revision.parents?.length === 2) {
+      const side = revision.parents[1].sha;
+      if (side === rock || ["ahead", "identical"].includes((await gh.api(`compare/${side}...${rock}?per_page=1`)).status)) {
+        const delta = await gh.api(`compare/${side}...${item.sha}`);
+        if (delta.merge_base_commit?.sha !== side) throw new Error("Cannot establish the branch update base");
+        parent = side;
+        changes = delta.files;
+      }
+    }
+    if (!Array.isArray(changes) || changes.length >= 100) throw new Error("Commit file list may be truncated; review manually");
+    const files = changes.filter(touchesCharacters);
     if (!files.length) continue;
     const committer = revision.author?.login;
     if (!committer || committer.toLowerCase() !== author.toLowerCase() && !await isMaintainer(gh, committer)) reject("A character-changing commit is attributed to another GitHub user or an unresolved author.");
@@ -85,7 +98,7 @@ export const inspectSubmission = async (gh, submission, rock) => {
       const blob = await gh.file(item.sha, file.filename);
       if (!blob) reject("Character revision is missing.");
       const scanned = scanCharacter(blob.source);
-      const previous = revision.parents?.[0] ? await gh.file(revision.parents[0].sha, file.filename) : null;
+      const previous = parent ? await gh.file(parent, file.filename) : null;
       checkOwner(scanned.row, previous ? declaredIdentity(previous.source) : null, author, maintainer);
       if (!operator || !previous || !isGitHubDisplayRename(previous.source, blob.source)) notRename.add(file.filename);
       if (scanned.lane === "manual") lanes.set(file.filename, "manual");

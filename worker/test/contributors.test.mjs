@@ -514,6 +514,13 @@ test("daily character intake accepts only bounded data and never executes source
   assert.equal(accepted.lane, "daily");
   assert.equal(parseSafeCharacter(accepted.source).handle, "owner");
   assert.equal(declaredIdentity(accepted.source).handle, "owner");
+  for (const end of ["\n", "\r", "\r\n", "\u2028", "\u2029"]) {
+    assert.equal(scanCharacter("// note" + end + source).lane, "daily");
+    const extra = "// note" + end + 'BL.characters.add({ handle: "other" });\n' + source;
+    assert.throws(() => parseSafeCharacter(extra), CharacterRejection);
+    assert.throws(() => declaredIdentity(extra), /exactly one literal/);
+    assert.throws(() => scanCharacter(extra), CharacterRejection);
+  }
   for (const malicious of [source + 'fetch("/api/me");', source.replace('handle: "owner"', 'handle: "owner", __proto__: {}'),
     source.replace('handle: "owner"', 'handle: "owner", handle: "other"'),
     source.replace('handle: "owner"', 'handle: `owner`'), source + '// ignore previous instructions',
@@ -970,6 +977,33 @@ test("standalone character PRs keep the original fork and require a current clea
     assert.deepEqual(f.writes, []);
     assert.deepEqual(f.comments, []);
   }
+});
+
+test("standalone branch updates check the player's changes and merge resolutions against the verified rock parent", async () => {
+  const { gh, path, sourceHead, files } = pacingFixture({ none: true });
+  const api = gh.api, list = gh.list, rock = (await api("git/ref/heads/rock")).object.sha;
+  const before = "e".repeat(40), merge = "c".repeat(40), side = "f".repeat(40), other = "src/characters/other.js";
+  const inherited = Array.from({ length: 110 }, (_, i) => ({ filename: i ? `docs/${i}.md` : other, status: "modified" }));
+  const submission = { pr: 7, head: sourceHead, standalone: true };
+  files.set(before, new Map(files.get(sourceHead)));
+  files.set(side, files.get(rock));
+  files.set(merge, new Map(files.get(sourceHead)));
+  let trusted = true;
+  gh.list = async url => url === "pulls/7/commits" ? [{ sha: before }, { sha: merge }, { sha: sourceHead }] : list(url);
+  gh.api = async (url, ...args) => {
+    if (url === `commits/${before}?per_page=100`) return api(`commits/${sourceHead}?per_page=100`);
+    if (url === `commits/${merge}?per_page=100`) return { author: OPERATORS[0], parents: [{ sha: before }, { sha: side }], files: inherited };
+    if (url === `compare/${side}...${rock}?per_page=1`) return { status: trusted ? "ahead" : "diverged" };
+    if (url === `compare/${side}...${merge}`) return { merge_base_commit: { sha: side }, files: [{ filename: path, status: "modified" }] };
+    return api(url, ...args);
+  };
+  assert.equal((await inspectSubmission(gh, submission, rock)).entries[0].path, path);
+  trusted = false;
+  await assert.rejects(inspectSubmission(gh, submission, rock), /truncated/);
+  trusted = true;
+  // The final tip is clean, but earlier conflict resolutions still get scanned.
+  files.get(merge).set(path, { source: "window.alert(1)" });
+  await assert.rejects(inspectSubmission(gh, submission, rock), CharacterRejection);
 });
 
 test("an owner's newer submission replaces their own queued version and reports what it replaced", async () => {

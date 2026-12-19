@@ -52,14 +52,17 @@ export const validateCharacterData = (row, now = Date.now()) => {
 };
 
 // Parse the entire file, including the fixed wrapper. A valid declaration hidden
-// beside malicious code cannot pass. All output is regenerated from parsed data.
+// beside malicious code cannot pass. Standalone PRs keep the original bytes.
 export const parseSafeCharacter = (source, now = Date.now()) => {
   if (typeof source !== "string" || Buffer.byteLength(source) > 32768) reject("Character source exceeds 32 KiB.");
   if (instruction.test(source) || /[\u0000\u202a-\u202e\u2066-\u2069]/.test(source)) reject("Suspicious instruction text or invisible direction controls found.");
   const tokens = [];
   for (let i = 0; i < source.length;) {
     if (/\s/.test(source[i])) { i++; continue; }
-    if (source.startsWith("//", i)) { const end = source.indexOf("\n", i); i = end < 0 ? source.length : end; continue; }
+    if (source.startsWith("//", i)) {
+      while (i < source.length && !/[\r\n\u2028\u2029]/.test(source[i])) i++;
+      continue;
+    }
     if (source.startsWith("/*", i)) { const end = source.indexOf("*/", i + 2); if (end < 0) reject("Unclosed comment."); i = end + 2; continue; }
     if (source[i] === '"' || source[i] === "'") {
       const quote = source[i++]; let value = "", closed = false;
