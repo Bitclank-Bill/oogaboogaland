@@ -1,7 +1,7 @@
 // Cached geometry for the underground HQ and its basement: `room`, `entranceRamp`, `roomEntrance`,
 // `rampEntrance`, `mattress` (blanket plus a pillow carrying the same LifeHash a quarter turn round),
-// `roomSign` (the first eight hex of that hash), `MATTRESS` and `ROOM_RADIUS`. Eleven HQ and eight basement
-// slots reuse their geometry across visits.
+// `roomSign` (the first eight hex of that hash), `MATTRESS` and `ROOM_RADIUS`. Signs and beds reuse geometry
+// by the stable room key, independent of the tier and the order of doors.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -16,7 +16,6 @@
   const MOSS = ["#6f7d3e", "#7b8945", "#65733a"];
   const ROOM_RADIUS = 14;
   const MATTRESS = { width: 1.45, depth: 2.45, height: 0.345, wallInset: 0.65, surface: 0.245, pillowTop: 0.345, pillowZ: -0.82 };
-  // 19 room slots: eleven HQ plus eight basement.
   // Static geometry is reused across visits without retaining a departed room or scene.
   const mattressCache = BL.models.scopedMap();
   const roomSignCache = BL.models.scopedMap();
@@ -64,10 +63,11 @@
     } }
     return geo;
   };
+  // Only the studio practice bed has no island room. Keep its coordinate seed.
+  const keyOf = room => room.roomKey ?? [room.x, room.floor, room.z].map(n => Number(n.toFixed(6))).join(",");
   const mattressSteps = function* (room, slice = null) {
-    const roomKey = [room.x, room.floor, room.z].map((n) => Number(n.toFixed(6))).join(",");
-    const slot = room.index + (room.basement ? 11 : 0), cached = mattressCache.get(slot);
-    if (cached && cached.mattress.roomKey === roomKey) return cached;
+    const roomKey = keyOf(room), cached = mattressCache.get(roomKey);
+    if (cached) return cached;
     const sheet = { seed: `room:${roomKey}:sheet` };
     sheet.pattern = BL.lifehash.make(sheet.seed);
     // The pillow carries the same LifeHash rotated a quarter turn, following the bedding's long axis.
@@ -86,7 +86,7 @@
       (yield* fabricSteps(pillow.pattern, 0.9, 0.5, MATTRESS.pillowTop, MATTRESS.surface, MATTRESS.pillowZ, "pillow", slice))
     );
     geo.mattress = { roomKey, width: MATTRESS.width, depth: MATTRESS.depth, height: MATTRESS.height, sheet, pillow };
-    mattressCache.set(slot, geo);
+    mattressCache.set(roomKey, geo);
     return geo;
   };
   const finishSteps = (steps) => { let next; do { next = steps.next(); } while (!next.done); return next.value; };
@@ -94,7 +94,7 @@
   const mattress = (room) => finishSteps(mattressSteps(room));
   // A plain sheet and pillow have exactly the finished bed's support and silhouette. Only the LifeHash ink waits.
   const mattressPlaceholder = (room) => {
-    const roomKey = [room.x, room.floor, room.z].map(n => Number(n.toFixed(6))).join(",");
+    const roomKey = keyOf(room);
     const seed = `room:${roomKey}:sheet`, pattern = { width: 1, height: 1, colors: new Uint8Array([198, 185, 151]), hash: BL.lifehash.hash(seed) };
     const sheet = { seed, pattern }, pillow = { seed, pattern };
     const base = box({ w: MATTRESS.width - 0.02, h: 0.035, d: MATTRESS.depth - 0.02, color: "#c6b997", offset: { y: 0.0175 } });
@@ -105,10 +105,10 @@
     return geo;
   };
   const roomSign = (room, lightweight = false) => {
-    const roomKey = [room.x, room.floor, room.z].map(n => Number(n.toFixed(6))).join(",");
-    const bedding = lightweight ? { roomKey, sheet: { pattern: { hash: BL.lifehash.hash(`room:${roomKey}:sheet`) } } } : mattress(room).mattress, slot = room.index + (room.basement ? 11 : 0), cached = roomSignCache.get(slot);
-    if (cached && cached.roomLifehashSign.roomKey === bedding.roomKey) return cached;
-    const hash = bedding.sheet.pattern.hash, text = hash.slice(0, 8).toUpperCase(), width = 2.12, height = 0.72, cell = 0.055, pixel = 0.047;
+    const roomKey = keyOf(room), cached = roomSignCache.get(roomKey);
+    if (cached) return cached;
+    const hash = lightweight ? BL.lifehash.hash(`room:${roomKey}:sheet`) : mattress(room).mattress.sheet.pattern.hash;
+    const text = hash.slice(0, 8).toUpperCase(), width = 2.12, height = 0.72, cell = 0.055, pixel = 0.047;
     const geo = merge(
       box({ w: width, h: height, d: 0.08, color: "#4a3319" }),
       box({ w: width - 0.08, h: 0.345, d: 0.025, color: "#8f6538", offset: { y: 0.1775, z: 0.04 } }),
@@ -137,9 +137,9 @@
       geo.verts[i + 1] = (geo.verts[i + 1] - 0.63) * size;
       geo.verts[i + 2] = (geo.verts[i + 2] + 0.08) * size;
     }
-    geo.roomLifehashSign = { roomKey: bedding.roomKey, hash, lines: [text], width: width * size, height: height * size,
+    geo.roomLifehashSign = { roomKey, hash, lines: [text], width: width * size, height: height * size,
       board: new Float64Array([-width * size / 2, (-height / 2 - 0.63) * size, 0.04 * size, width * size / 2, (height / 2 - 0.63) * size, 0.1455 * size]) };
-    roomSignCache.set(slot, geo);
+    roomSignCache.set(roomKey, geo);
     return geo;
   };
   const RAMP_MARKER_GLYPHS = {
