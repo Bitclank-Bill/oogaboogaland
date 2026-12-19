@@ -1,4 +1,4 @@
-// Cached geometry for the one dressed sleeping room, basement room 6 (door sign 3D3C7381), in the room's own frame:
+// Cached geometry for the one dressed sleeping room, basement room 6 (LifeHash 3D3C7381), in the room's own frame:
 // origin on the floor at the room's centre, +z toward the window, +x toward the bed's wall (the left as you walk
 // in), so the scene turns it by `PI - room.angle`. `fit(room)` comes first: it reads the room's dimensions,
 // so the set stands against the walls of the room and the curtain fills its corridor. `SWAP` -1 puts the
@@ -1034,7 +1034,9 @@
     FIT.depth = room.depth;
     const mattress = BL.headquartersModels.MATTRESS;
     AT.plushZ = room.depth / 2 - mattress.wallInset - mattress.depth + 0.22;
-    AT.curtain.z = -room.depth / 2 - 1.4;
+    // The shortened corridor ends at the hall. Hang the rod inside the opening,
+    // below the fixed nameplate, so neither flags nor beads cover the name.
+    AT.curtain.z = -Math.hypot(room.entrance.x - room.x, room.entrance.z - room.z) - 0.08;
     FIT.corridor = room.corridorWidth ?? room.width - 1.3;
     const strands = Math.floor((FIT.corridor - 0.5) / 0.3) + 1;
     for (let i = 0; i < strands; i++) AT.curtain.xs.push(-(strands - 1) * 0.15 + i * 0.3);

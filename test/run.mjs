@@ -23452,7 +23452,7 @@ if (!ONLY || onlyMatches(signedInArrival.name)) tasks.push({ name: "hub signed-i
       [[signedInRouted.name, signedInRouted.run]], { initScript: `(${overflowCast.toString()})();(${signedInArrivalWire.toString()})("sleeping", false)` });
   } finally { await new Promise(resolve => server.close(resolve)); }
 } });
-// The dressed HQ room (#801, basement room 6, door 3D3C7381): readied as its visitor nears it, drawn, moved and
+// The dressed HQ room (#801, basement room 6, LifeHash 3D3C7381): readied as its visitor nears it, drawn, moved and
 // watched only while in view, over the room's own unchanged bed, collision and sleep routes. `__den` reads the page:
 // `stand(x, z, inward)` puts portlandhodl at (x, z) in the room's frame (z toward its window) facing in or out.
 const DEN_PAGE = `(() => {
@@ -23466,6 +23466,13 @@ const DEN_PAGE = `(() => {
     // Everything the room is that a body meets: its bed, collision and support across its floor, corridor and door,
     // and the crew's route to its bed and back out.
     structure: () => {
+      // The prop support probe reaches the moving Disc below B1. Sample it at
+      // the same phase before and after the room loads, retaining every cell.
+      const clock = BL.net.serverNow;
+      try {
+        BL.net.serverNow = () => 0;
+        B.advance(1 / 60);
+      } finally { BL.net.serverNow = clock; }
       const bed = H.mattresses.find((m) => m.basement === !!room.basement && m.roomIndex === room.index), S = H.solids, cells = [];
       for (let z = -10; z <= 2.5; z += 0.5) for (let x = -3; x <= 3; x += 0.5) {
         const p = at(x, z), q = at(x + 0.5, z + 0.5);
@@ -23483,7 +23490,7 @@ const DEN_AWAY = [0, -16];
 const hubDenReady = { name: "hq den readied on approach", why: "rule: the dressed room is readied in slices as its visitor nears it, so walking in builds nothing, and the bed, collision and crew routes it stands over do not change", run: async (b) => {
   await b.evaluate(DEN_PAGE);
   const before = await b.evaluate(`({ state: __den.state(), structure: __den.structure() })`);
-  // An Ooga walking at 7.75 m/s from DEN_NEAR (30 m) reaches the room's curtain (3.9 m from its middle) in 200 frames at
+  // An Ooga walking at 7.75 m/s from DEN_NEAR (30 m) reaches the room's curtain (4.83 m from its middle) in about 195 frames at
   // 60 fps, building only DEN_SLICE ms a frame on the way: the room must be up and uploaded by then.
   // On a hosted page its code is fetched first, while the visitor is still out here.
   await b.evaluate(`__den.stand(${DEN_AWAY}, false)`);
@@ -23553,16 +23560,24 @@ const hubHostedDen = { name: "hub hosted den", label: "den", refuse: "/js/hq-den
       && walked.z > -2.5 && walked.z < 2.5 && Math.abs(walked.feet) < 0.1 && !walked.built && walked.asked === 2 && dressed.loaded && dressed.shown && dressed.asked === 3,
     JSON.stringify({ cold, refused, walked, dressed, fetched: site.fetched }));
 } };
-// Basement room 8 (door 9F6320F3): the HQ's own single mattress, dressed as a mid-century office only once the visitor
+// Basement room 8 (LifeHash 9F6320F3): the HQ's own single mattress, dressed as a mid-century office only once the visitor
 // is near, and still only while that room is in view. Room 6 stays the den.
 const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one LifeHash mattress with no bunk, dresses it on approach without new solids, and its lamp and phone are poked where they stand and move only while the room is in view", run: async (b) => {
   const r = await b.evaluate(`(() => {
-    const H = __ooga.headquarters, signOf = (room) => H.roomSigns.find((g) => g.room === room).node.geometry.roomLifehashSign.lines[0];
-    const doors = H.roomSigns.map(({ room }) => {
-      const sign = signOf(room), beds = H.mattresses.filter((bed) => bed.room === room);
-      return { sign, count: beds.length, match: !!room.roomKey && beds.every((bed) => bed.roomKey === room.roomKey && bed.sheet.pattern.hash.slice(0, 8).toUpperCase() === sign) };
+    const H = __ooga.headquarters;
+    const doors = H.roomSigns.map((door) => {
+      const { room, node } = door;
+      const meta = node.geometry.roomLifehashSign, code = meta.hash.slice(0, 8).toUpperCase();
+      const beds = H.mattresses.filter((bed) => bed.room === room);
+      const hanging = H.hangingSigns.includes(door);
+      const mounted = beds.length === 1 ? !hanging && node.position.y === room.floor + 4 : hanging && meta.lines[0] === code;
+      return { code, sign: meta.lines[0], count: beds.length, mounted,
+        match: !!room.roomKey && beds.every((bed) => bed.roomKey === room.roomKey && bed.sheet.pattern.hash === meta.hash) };
     });
-    const rooms = H.denSites.map((s) => ({ kind: s.kind, index: s.room.index, sign: signOf(s.room) }));
+    const rooms = H.denSites.map((s) => {
+      const meta = H.roomSigns.find((g) => g.room === s.room).node.geometry.roomLifehashSign;
+      return { kind: s.kind, index: s.room.index, sign: meta.lines[0], code: meta.hash.slice(0, 8).toUpperCase() };
+    });
     const beds = (index) => H.mattresses.filter((m) => m.basement && m.roomIndex === index);
     const bunkRooms = new Set(H.mattresses.filter((m) => m.basement && m.bunk).map((m) => m.roomIndex));
     const office = H.denSites.find((s) => s.kind === "office"), den = H.denSites.find((s) => s.kind === "den");
@@ -23622,12 +23637,14 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
   // Existing signs must follow their beds across moves and reordering. The two fitted rooms are singles.
   const original = ["9EA934A5", "B0678865", "45431C0C", "3C857AB8", "AA6A034D", "DEA95991", "449256EA",
     "4B5C768F", "E850EE95", "77296A74", "DD63F472", "462A54F1", "D31899CE", "3D3C7381", "B126710A", "9F6320F3", "45BAAB50"];
-  const doors = new Map(r.doors.map((d) => [d.sign, d]));
+  const doors = new Map(r.doors.map((d) => [d.code, d]));
   record("hq office: original doors retain their LifeHash and sleeping places on every tier",
-    doors.size === 50 && doors.size === r.doors.length && r.doors.reduce((n, d) => n + d.count, 0) === 98 && r.doors.every((d) => d.match) && original.every((key) => doors.get(key)?.count === (key === "3D3C7381" || key === "9F6320F3" ? 1 : 2)),
+    doors.size === 50 && doors.size === r.doors.length && r.doors.reduce((n, d) => n + d.count, 0) === 98 && r.doors.every((d) => d.match && d.mounted) && original.every((key) => doors.get(key)?.count === (key === "3D3C7381" || key === "9F6320F3" ? 1 : 2)),
     JSON.stringify(r.doors));
-  record("hq office: basement room 8 is door 9F6320F3 and room 6 stays the den at 3D3C7381, each with one mattress and no bunk while other basement rooms keep bunks",
-    office && office.index === 8 && office.sign === "9F6320F3" && den && den.index === 6 && den.sign === "3D3C7381" && r.bed8 === 1 && r.bed6 === 1 && !r.bunk && r.standAt === null && r.bunks > 0,
+  record("hq office: the office and den show their owners and retain their original LifeHashes and single beds",
+    office && office.index === 8 && office.code === "9F6320F3" && office.sign === "DickWhitmanBTC" &&
+    den && den.index === 6 && den.code === "3D3C7381" && den.sign === "Bitclank-Bill" &&
+    r.bed8 === 1 && r.bed6 === 1 && !r.bunk && r.standAt === null && r.bunks > 0,
     JSON.stringify({ rooms: r.rooms, bed8: r.bed8, bed6: r.bed6, bunks: r.bunks, standAt: r.standAt }));
   const placed = r.picks.length === 2 && r.picks.every((pick) => !pick.parent && pick.err < 0.02);
   record("hq office: the lamp and phone pick spheres stand on the desk in the room, not transformed twice by the room group",

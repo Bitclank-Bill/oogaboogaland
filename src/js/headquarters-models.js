@@ -1,7 +1,7 @@
 // Geometry for the underground HQ and its basement. Hall and passage finishes follow the terrain profile.
 // Cached pieces include `room`, `loungeChair`, `roomEntrance`,
 // `rampEntrance`, `mattress` (blanket plus a pillow carrying the same LifeHash a quarter turn round),
-// `roomSign` (the first eight hex of that hash), `MATTRESS` and `ROOM_RADIUS`. Signs and beds reuse geometry
+// `roomSign` (the owner’s handle or the first eight hex of that hash), `MATTRESS` and `ROOM_RADIUS`. Signs and beds reuse geometry
 // by the stable room key, independent of the tier and the order of doors.
 (() => {
   "use strict";
@@ -105,42 +105,63 @@
     geo.mattress = { roomKey, width: MATTRESS.width, depth: MATTRESS.depth, height: MATTRESS.height, sheet, pillow };
     return geo;
   };
-  const roomSign = (room, lightweight = false) => {
-    const roomKey = keyOf(room), cached = roomSignCache.get(roomKey);
+  const roomSign = (room, lightweight = false, owner = "") => {
+    const roomKey = keyOf(room), key = roomKey + ":" + owner, cached = roomSignCache.get(key);
     if (cached) return cached;
     const hash = lightweight ? BL.lifehash.hash(`room:${roomKey}:sheet`) : mattress(room).mattress.sheet.pattern.hash;
-    const text = hash.slice(0, 8).toUpperCase(), width = 2.12, height = 0.72, cell = 0.055, pixel = 0.047;
+    const text = owner || hash.slice(0, 8).toUpperCase(), height = 0.72, size = 0.56;
+    // Measure the carved strokes themselves. Narrow letters, wide M/W and descenders
+    // all change the ink bounds. Leave the same amount of wood on all four sides.
+    const strokes = [];
+    let cursor = 0, left = Infinity, right = 0, top = Infinity, bottom = 0;
+    for (const ch of text) {
+      const glyph = BL.hubModels.SIGN_GLYPHS[ch];
+      for (let row = 0; row < glyph.length; row++) for (let col = 0; col < glyph[row].length;) {
+        if (glyph[row][col] !== "1") { col++; continue; }
+        const start = col++;
+        while (glyph[row][col] === "1") col++;
+        strokes.push(cursor + start, cursor + col, row);
+        left = Math.min(left, cursor + start);
+        right = Math.max(right, cursor + col);
+        top = Math.min(top, row);
+        bottom = Math.max(bottom, row + 1);
+      }
+      cursor += glyph[0].length + 1;
+    }
+    // Fit even the longest handle between the jambs without truncating it.
+    const extra = right - left - (bottom - top);
+    const cell = Math.min(0.055, (room.corridorWidth / size - height) / Math.max(1, extra));
+    const width = height + extra * cell, inset = cell * (0.004 / 0.055);
+    const cord = width * 0.34, nail = width / 2 - 0.06;
+    // A solid back seats the fixed plaque against the uneven stone and clears the moss.
+    const hardware = owner
+      ? [box({ w: width - 0.08, h: height - 0.08, d: 0.22, color: "#4a3319", offset: { z: -0.15 } })]
+      : [-cord, cord].map((x) => box({ w: 0.035, h: 0.30, d: 0.035, color: "#63472f", offset: { x, y: 0.48, z: -0.08 } }));
     const geo = merge(
       box({ w: width, h: height, d: 0.08, color: "#4a3319" }),
       box({ w: width - 0.08, h: 0.345, d: 0.025, color: "#8f6538", offset: { y: 0.1775, z: 0.04 } }),
       box({ w: width - 0.08, h: 0.345, d: 0.025, color: "#9c7040", offset: { y: -0.1775, z: 0.04 } }),
-      ...[-0.72, 0.72].map((x) => box({ w: 0.035, h: 0.30, d: 0.035, color: "#63472f", offset: { x, y: 0.48, z: -0.08 } })),
-      ...[-1, 1].flatMap((x) => [-0.27, 0.27].map((y) => box({ w: 0.035, h: 0.035, d: 0.015, color: "#3a2a18", offset: { x, y, z: 0.058 } })))
+      ...hardware,
+      ...[-nail, nail].flatMap((x) => [-0.27, 0.27].map((y) => box({ w: 0.035, h: 0.035, d: 0.015, color: "#3a2a18", offset: { x, y, z: 0.058 } })))
     );
-    for (let ch = 0; ch < text.length; ch++) {
-      const glyph = BL.hubModels.SIGN_GLYPHS[text[ch]];
-      for (let row = 0; row < glyph.length; row++) for (let col = 0; col < 3;) {
-        if (glyph[row][col] !== "1") { col++; continue; }
-        const start = col++;
-        while (col < 3 && glyph[row][col] === "1") col++;
-        // Merge each horizontal ink stroke into one face; the inscription is static geometry shared across visits.
-        const x0 = -(text.length * 4 - 1) * cell / 2 + (ch * 4 + start) * cell + (cell - pixel) / 2;
-        const x1 = x0 + (col - start - 1) * cell + pixel, y = (2 - row) * cell;
-        const at = geo.verts.length / 3;
-        geo.verts.push(x0, y - pixel / 2, 0.054, x1, y - pixel / 2, 0.054, x1, y + pixel / 2, 0.054, x0, y + pixel / 2, 0.054);
-        geo.faces.push({ i: [at, at + 1, at + 2, at + 3], color: [211, 193, 155], emissive: 0.2, roomSignInk: true });
-      }
+    for (let i = 0; i < strokes.length; i += 3) {
+      const x0 = (strokes[i] - (left + right) / 2) * cell + inset;
+      const x1 = (strokes[i + 1] - (left + right) / 2) * cell - inset;
+      const y1 = ((top + bottom) / 2 - strokes[i + 2]) * cell - inset, y0 = y1 - cell + 2 * inset;
+      const at = geo.verts.length / 3;
+      geo.verts.push(x0, y0, 0.054, x1, y0, 0.054, x1, y1, 0.054, x0, y1, 0.054);
+      geo.faces.push({ i: [at, at + 1, at + 2, at + 3], color: [211, 193, 155], emissive: 0.2, roomSignInk: true });
     }
-    // The hanging point is the origin, so impacts rotate the sign about its cords, not the board's middle.
-    const size = 0.56;
+    // Only a hanging sign pivots about the tops of its cords.
+    const pivot = owner ? 0 : 0.63;
     for (let i = 0; i < geo.verts.length; i += 3) {
       geo.verts[i] *= size;
-      geo.verts[i + 1] = (geo.verts[i + 1] - 0.63) * size;
+      geo.verts[i + 1] = (geo.verts[i + 1] - pivot) * size;
       geo.verts[i + 2] = (geo.verts[i + 2] + 0.08) * size;
     }
-    geo.roomLifehashSign = { roomKey, hash, lines: [text], width: width * size, height: height * size,
-      board: new Float64Array([-width * size / 2, (-height / 2 - 0.63) * size, 0.04 * size, width * size / 2, (height / 2 - 0.63) * size, 0.1455 * size]) };
-    roomSignCache.set(roomKey, geo);
+    geo.roomLifehashSign = { roomKey, hash, owner, lines: [text], width: width * size, height: height * size,
+      board: new Float64Array([-width * size / 2, (-height / 2 - pivot) * size, 0.04 * size, width * size / 2, (height / 2 - pivot) * size, 0.1455 * size]) };
+    roomSignCache.set(key, geo);
     return geo;
   };
   const RAMP_MARKER_GLYPHS = {

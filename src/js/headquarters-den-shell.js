@@ -427,7 +427,7 @@
     // The doors, folded back flat to the corridor's walls just past the jambs: warm planks, a square grid of
     // battens and a round boss where they cross.
     for (const s of [-1, 1]) {
-      const face = s * (half - 0.03), back = face + s * 0.06, z0 = -FRONT - 1.35, z1 = -FRONT - 0.4, top = ARCH[0][1] - 0.02;
+      const face = s * (half - 0.03), back = face + s * 0.06, z0 = D.AT.curtain.z - 0.18, z1 = -FRONT - 0.4, top = ARCH[0][1] - 0.02;
       room(Math.min(face, back), 0.02, z0, Math.max(face, back), top, z1, WOOD);
       const proud = (depth) => [Math.min(face, face - s * depth), Math.max(face, face - s * depth)];
       const [bx0, bx1] = proud(0.018), cols = [z0 + 0.06, (z0 + z1) / 2, z1 - 0.06], rows = 7;

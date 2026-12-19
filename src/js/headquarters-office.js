@@ -1,4 +1,4 @@
-// Basement room 8 (door sign 9F6320F3), dressed as a 1960s mid-century office in the room's own frame:
+// Basement room 8 (LifeHash 9F6320F3), dressed as a 1960s mid-century office in the room's own frame:
 // origin on the floor at the room's centre, +z toward the window, +x toward the bed's wall, the same frame as
 // `headquarters-den.js`, so the scene turns it by `PI - room.angle`. `fit(room)` comes first and reads the room's
 // width, depth and corridor. The HQ's own LifeHash mattress stays the bed, rear-left; this file only dresses a

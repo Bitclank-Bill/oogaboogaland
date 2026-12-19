@@ -2474,7 +2474,7 @@
     }
     return rim;
   };
-  // Basement room 6 (door sign 3D3C7381), dressed from `headquarters-den.js` in the room's own frame, fitted to its
+  // Basement room 6 (LifeHash 3D3C7381), dressed from `headquarters-den.js` in the room's own frame, fitted to its
   // walls and corridor and turned so its +z faces the window: a desk of screens, an empty turtle tank with the turtle
   // out walking, a skeleton painting, a plush on the bed, a marigold curtain in the doorway and a poster over a
   // view-only tunnel where a tiny miner hashes. Only the curtain's strands, the poster, the turtle and the miner's
@@ -2490,13 +2490,12 @@
   // so it is ready before anyone reaches the door. Stepping into the room or its corridor asks for real (a retry after
   // a failure) and builds DEN_HURRY ms a frame, or twice the share. Until it is ready, or if its code never arrives,
   // the room is the plain one it was, and stays usable throughout.
-  // Claimed bedrooms, each its own deferred group so neither loads the other's code. `single` keeps the HQ's one
-  // LifeHash mattress: no bunk. Room 6 is the den; room 8 (door 9F6320F3) is the mid-century office.
+  // Each claim names its door and keeps a single LifeHash mattress. The sign is ready before
+  // the room's furnishings load, even when the player sees it from across the hall.
   const DEN_ROOMS = [
-    { basement: true, index: 6, code: "hq-den", kind: "den", name: "The Den" },
-    { basement: true, index: 8, code: "hq-office", kind: "office", name: "The Office" }
+    { basement: true, index: 6, code: "hq-den", kind: "den", name: "The Den", owner: "Bitclank-Bill" },
+    { basement: true, index: 8, code: "hq-office", kind: "office", name: "The Office", owner: "DickWhitmanBTC" }
   ];
-  const claimedRoom = (basement, index) => DEN_ROOMS.some((room) => room.basement === basement && room.index === index);
   const DEN_NEAR = 30, DEN_FAR = 36, DEN_SLICE = 3, DEN_HURRY = 12, DEN_SHARE = 0.15;
   const createDenSite = (level, spec) => {
     const room = level.rooms.find(room => room.index === spec.index);
@@ -2846,7 +2845,7 @@
     }));
     const seats = benches.concat(discSeats);
     const lounge = BL.outlookLounge.create(root, placed, solids, seats, () => { BL.net.poseNow(); shareDrivenPose(); });
-    const entrances = [], lights = [], mattresses = [], ladders = [], roomSigns = [], rampMarkers = [], lazyBeds = [];
+    const entrances = [], lights = [], mattresses = [], ladders = [], roomSigns = [], hangingSigns = [], rampMarkers = [], lazyBeds = [];
     const addEntrance = (node, roomIndex, lower, ramp = false) => {
       node.sightSolid = true;
       addChild(root, node);
@@ -2871,12 +2870,20 @@
       const sx = Math.sin(angle), cx = Math.cos(angle), geometry = LAZY_BEDDING ? headquartersModels.mattressPlaceholder(cave) : headquartersModels.mattress(cave);
       const jamb = 2.25 * entrance.scale.x;
       torchAt(cave.entrance.x + cx * jamb - sx * 0.36, cave.floor + 0.8, cave.entrance.z + sx * jamb + cx * 0.36, level === basement);
-      const sign = createNode({ position: { x: cave.entrance.x - sx * 0.28, y: cave.floor + 3.78, z: cave.entrance.z + cx * 0.28 }, rotation: { x: 0, y: -angle, z: 0 }, geometry: headquartersModels.roomSign(cave, LAZY_BEDDING), matrixSignLiving: true });
+      const claim = DEN_ROOMS.find((spec) => spec.basement === cave.basement && spec.index === i);
+      // Claimed rooms have a fixed nameplate centred on the lintel. Only the
+      // hanging hash boards register for taps, weapon hits and head contact.
+      const front = claim ? 0.32 : 0.28;
+      const sign = createNode({ position: { x: cave.entrance.x - sx * front, y: cave.floor + (claim ? 4 : 3.78), z: cave.entrance.z + cx * front },
+        rotation: { x: 0, y: -angle, z: 0 }, geometry: headquartersModels.roomSign(cave, LAZY_BEDDING, claim?.owner), matrixSignLiving: true });
       addChild(root, sign);
       placed.push(sign);
-      const hanging = { roomIndex: i, basement: level === basement, room: cave, node: sign, sr: -sx, cr: cx, velocity: 0, hits: 0, contacts: 0 };
-      roomSigns.push(hanging);
-      addTarget(sign, { kind: "room-sign", roomSign: hanging });
+      const plaque = { roomIndex: i, basement: level === basement, room: cave, node: sign, sr: -sx, cr: cx, velocity: 0, hits: 0, contacts: 0 };
+      roomSigns.push(plaque);
+      if (!claim) {
+        hangingSigns.push(plaque);
+        addTarget(sign, { kind: "room-sign", roomSign: plaque });
+      }
       const node = createNode({ position: { x: cave.x + cx * across + sx * along, y: cave.floor, z: cave.z + sx * across - cx * along }, rotation: { x: 0, y: -angle, z: 0 }, geometry });
       addChild(root, node);
       placed.push(node);
@@ -2891,7 +2898,7 @@
       if (LAZY_BEDDING) lazyBeds.push({ bed: mattresses[mattresses.length - 1], ready: false, failed: false });
       // Every bedroom but a claimed one sleeps two: a bunk whose top bed carries the same LifeHash as the bottom one,
       // reached from the same spot beside it. A claimed room keeps the single mattress (`single`).
-      if (level === basement && claimedRoom(true, i)) continue;
+      if (claim) continue;
       const bunk = headquartersModels.BUNK, lower = mattresses[mattresses.length - 1];
       const frame = createNode({ position: { x: node.position.x, y: cave.floor, z: node.position.z }, rotation: { x: 0, y: -angle, z: 0 }, geometry: headquartersModels.bunkFrame() });
       const top = createNode({ position: { x: node.position.x, y: cave.floor + bunk.upper, z: node.position.z }, rotation: { x: 0, y: -angle, z: 0 }, geometry });
@@ -3026,7 +3033,7 @@
       landings.push({ at: ramp.entrance, y: floor, label: "Basement", icon: "down" });
       landings.push({ at: foot(ramp), y: basement.balconyFloor, label: "Up to HQ", icon: "up" });
     }
-    return { node: room, lounge, disc, discSeats, denSite, denSites, entrances, mattresses, ladders, roomSigns, rampMarkers, landings, lazyBeds, benches, seats, fireHazards, lights, sources, hearth, firepit, rooms: island.headquarters.rooms, windows: island.headquarters.windows, ramps: island.headquarters.ramps, openFloor: island.headquarters.room, basement, sleepMarksVisible };
+    return { node: room, lounge, disc, discSeats, denSite, denSites, entrances, mattresses, ladders, roomSigns, hangingSigns, rampMarkers, landings, lazyBeds, benches, seats, fireHazards, lights, sources, hearth, firepit, rooms: island.headquarters.rooms, windows: island.headquarters.windows, ramps: island.headquarters.ramps, openFloor: island.headquarters.room, basement, sleepMarksVisible };
   };
   // A poked animal cries out from the shared bubble pool and startles: its own brain decides what that means
   // (the jaguar bolts, the monkey makes for a tree, the toucan takes off, a sleeper wakes).
@@ -5503,7 +5510,7 @@
   const moveRoomSigns = (cave, x, y, z, dt) => {
     const p = cave.root.position, dx = p.x - x, dy = p.y - y, dz = p.z - z, bit = 1 << cave.index;
     const continuous = Math.hypot(dx, dz) <= (JET_SPEED + pilotMod.WALK.speed) * dt + 1e-5 && Math.abs(dy) <= Math.abs(cave.hopV) * dt + STEP_MAX + 1e-5;
-    for (const sign of headquarters.roomSigns) {
+    for (const sign of headquarters.hangingSigns) {
       const ox = x - sign.node.position.x, oz = z - sign.node.position.z;
       const lx = ox * sign.cr - oz * sign.sr, lz = ox * sign.sr + oz * sign.cr;
       const ly = y - cave.baseY + cave.bodyHeight + cave.viewLift - ROOM_SIGN_HEAD_RADIUS - sign.node.position.y;
@@ -5526,7 +5533,7 @@
     }
   };
   const updateRoomSigns = (dt) => {
-    for (const sign of headquarters.roomSigns) {
+    for (const sign of headquarters.hangingSigns) {
       if (!sign.velocity && !sign.node.rotation.x) continue;
       let remaining = Math.min(dt, 0.1);
       while (remaining > 1e-7) {
@@ -14121,7 +14128,7 @@
         if (!phase.paused && (phase.ripples.active || phase.body.contacts || phase.body.active)) return true;
       }
       if (bcaMouth && !bcaMouth.phase.paused && (bcaMouth.phase.ripples.active || bcaMouth.phase.body.contacts || bcaMouth.phase.body.active)) return true;
-      for (const sign of headquarters.roomSigns) if (sign.velocity || sign.node.rotation.x) return true;
+      for (const sign of headquarters.hangingSigns) if (sign.velocity || sign.node.rotation.x) return true;
       return false;
     }
   };
