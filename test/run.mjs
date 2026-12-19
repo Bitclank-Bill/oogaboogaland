@@ -31060,11 +31060,11 @@ const bifrostDsb = { name: "bifrost dsb round trip", why: "playthrough: the same
   const pictured = await untilPage(b, 'B.scene === "bifrost" && !B.transitioning && B.bifrost.scene.windows.filter(w => w.kind === "travel").every(w => w.picture.owned)', 15000);
   if (!pictured) throw new Error("Bifrost previews did not finish before the destination failure fixture");
   await b.evaluate(`(() => {
-    const probe = window.__bifrostDsb = { load: BL.deferred.load, calls: 0 };
-    BL.deferred.load = group => {
-      if (group !== "dsb") return probe.load(group);
+    // The source page already carries DSB. Fail the actual preparation the director awaits on a cold download.
+    const probe = window.__bifrostDsb = { prepare: BL.scenes.dsb.prepare, calls: 0 };
+    BL.scenes.dsb.prepare = function (...args) {
       if (++probe.calls === 1) return Promise.reject(new Error("503"));
-      return probe.load(group);
+      return probe.prepare.apply(this, args);
     };
   })()`);
   try {
@@ -31088,12 +31088,14 @@ const bifrostDsb = { name: "bifrost dsb round trip", why: "playthrough: the same
         x: p?.x ?? null, z: p?.z ?? null, inside: !!p && !!w && p.x * w.sn + p.z * w.c - BL.bifrostModels.HALL.r <= BL.bifrostModels.WINDOW.plane };
     })()`);
     await walkToward(b, outKey[0], outKey[1], 1.5);
-    const there = await b.evaluate(`(() => { const B = window.__ooga; for (let i = 0; i < 240 && (B.transitioning || B.scene !== "dsb"); i++) B.advance(1 / 30, 1 / 30); return { scene: B.scene, ooga: B.dsb ? B.dsb.avatar.traits.name : null, loads: window.__bifrostDsb.calls }; })()`);
+    // Geometry and uploads run in separate tasks. Fixed steps alone can leave the director between scenes.
+    const arrived = await untilPage(b, 'B.scene === "dsb" && !B.transitioning', 15000);
+    const there = await b.evaluate(`(() => { const B = window.__ooga; return { scene: B.scene, ooga: B.dsb ? B.dsb.avatar.traits.name : null, loads: window.__bifrostDsb.calls }; })()`);
     record("bifrost dsb destination: a refused download returns control to the same Ooga without another attempt in the field, and walking back then crossing retries once",
       recovered && refused.scene === "bifrost" && !refused.transitioning && refused.loads === 1 && refused.ooga === "portlandhodl"
       && moved.scene === "bifrost" && moved.loads === 1 && moved.ooga === "portlandhodl" && moved.inside
       && refused.at && Math.hypot(moved.x - refused.at.x, moved.z - refused.at.z) > 0.3
-      && there.scene === "dsb" && there.ooga === "portlandhodl" && there.loads === 2, JSON.stringify({ refused, moved, there }));
+      && arrived && there.scene === "dsb" && there.ooga === "portlandhodl" && there.loads === 2, JSON.stringify({ refused, moved, arrived, there }));
     if (there.scene === "dsb") {
       await b.evaluate(`(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "w" })); BL.scenes.dsb.update(__ooga.audio.duration + 1, 1); window.dispatchEvent(new KeyboardEvent("keyup", { key: "w" })); document.querySelector('[data-action="dsb-skip"]').click(); })()`);
       await dsbExit(b, "bifrost");
@@ -31101,7 +31103,7 @@ const bifrostDsb = { name: "bifrost dsb round trip", why: "playthrough: the same
     const back = await b.evaluate(`(() => { const B = window.__ooga, d = B.scene === "bifrost" && B.bifrost, a = d && d.avatar, w = d && d.scene.windows.find((w) => w.row.scene === "dsb"), p = a && a.root.position; return { scene: B.scene, ooga: a ? a.traits.name : null, along: p ? +(p.x * w.sn + p.z * w.c - window.BL.bifrostModels.HALL.r).toFixed(2) : null, across: p ? +(p.x * w.c - p.z * w.sn).toFixed(2) : null }; })()`);
     record("bifrost dsb round trip: walking through the DSB window takes the same Ooga into DSB Land, and DSB's gate home brings it back into the chamber, standing before the DSB window", there.scene === "dsb" && there.ooga === "portlandhodl" && back.scene === "bifrost" && back.ooga === "portlandhodl" && back.along > -3.5 && back.along < -2 && Math.abs(back.across) < 0.5, JSON.stringify({ there, back }));
   } finally {
-    await b.evaluate(`(() => { const probe = window.__bifrostDsb; if (probe) { BL.deferred.load = probe.load; delete window.__bifrostDsb; } })()`);
+    await b.evaluate(`(() => { const probe = window.__bifrostDsb; if (probe) { BL.scenes.dsb.prepare = probe.prepare; delete window.__bifrostDsb; } })()`);
   }
 } };
 // The poker room's window: from the chamber straight into the room, without the fade, as the room's mirror back does,
