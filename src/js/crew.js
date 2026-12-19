@@ -2631,7 +2631,7 @@
     const primaryCarry = !slungClub && carryingAxe(cave, controlled);
     // A pack takes the centre of the back, and the nunchaku rides the hip either way.
     const sideSling = slungClub && (cave.traits.nunchaku || heldAsAxe(cave) && backPack(cave) && !cave.modelled);
-    const twirling = !slungClub && !primaryReady && cave.traits.nunchaku && meleePresented(cave, controlled, elapsed);
+    const twirling = !cave.pullingChair && !slungClub && !primaryReady && cave.traits.nunchaku && meleePresented(cave, controlled, elapsed);
     const clubParent = slungClub ? cave.root : twirling && cave.twirlHand ? parts.armL : parts.armR;
     if (parts.club.parent !== clubParent) {
       removeChild(parts.club.parent, parts.club);
@@ -2917,13 +2917,13 @@
       if (!w.reloading) parts.snack.visible = false;
       // Keep the loading hand free while workers carry their rifle for
       // the whole trip, including an empty magazine and each banana load.
-      const lowCarry = !w.reloading && !celebrating && (controlled ? !w.aiming : working
+      const lowCarry = !cave.pullingChair && !w.reloading && !celebrating && (controlled ? !w.aiming : working
         && (cave.work.phase !== "shoot" || hooks && hooks.workBodyTarget && !cave.work.targetReady) && !cave.build)
         && !w.burstRemaining && w.recoil <= 0;
       leftSupportsGun = lowCarry;
       // Facing +Z, the character's right hand is armR (-X), and their
       // left hand is armL (+X). Keep the left hand high and the right low.
-      const gripRight = w.reloading || !lowCarry && (controlled || working);
+      const gripRight = cave.pullingChair || w.reloading || !lowCarry && (controlled || working);
       const arm = gripRight ? parts.armR : parts.armL;
       const steadyAim = controlled && w.aiming && !w.reloading && !w.reloadHandoff;
       if (!gripRight) leftSupportsGun = true;

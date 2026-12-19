@@ -376,3 +376,44 @@ test("rule: a host's crew frames reach only the pages that asked for its crew", 
   r.webSocketMessage(pages[0], new ArrayBuffer(1000));
   assert.deepEqual([r.crewFollowers, got(1)], [1, 1]);
 });
+
+test("outlook chairs keep a single grip, heading and position across handoff, arrival and wake", async () => {
+  const h = host(), r = h.room();
+  await h.restored();
+  const a = await h.join(r, 1, "a"), b = await h.join(r, 2, "b");
+  const say = (ws, msg) => r.webSocketMessage(ws, JSON.stringify(msg));
+  const grab = { t: "outlook", i: 0, mode: "drag" };
+  const s = a.sent.find(m => m.t === "welcome").outlook[0];
+  const start = { t: "pose", x: s.x, y: -7, z: s.z + 1.2, yaw: 0 };
+  for (const [ws, name] of [[a, "a"], [b, "b"]]) {
+    say(ws, { t: "body", name });
+    say(ws, { t: "hub", on: true });
+    say(ws, grab);
+    assert.equal(ws.sent.at(-1).refused, 0, "too far away");
+    say(ws, start);
+    say(ws, grab);
+  }
+  assert.equal(b.sent.at(-1).refused, 0, "the first player has the grip");
+  say(b, { ...grab, mode: "drop" });
+  say(a, { ...start, x: s.x + 0.75, z: s.z + 1.55 });
+  const turned = b.sent.at(-1).seat;
+  assert.equal(turned.owner, 1);
+  assert.notEqual(turned.ry, s.ry);
+  assert.notEqual(turned.x, s.x);
+  assert.deepEqual(a.sent.at(-1).seat, turned);
+  say(a, { ...grab, mode: "drop" });
+  say(b, { ...grab, mode: "sit" });
+  h.advance(300);
+  say(a, grab);
+  assert.equal(a.sent.at(-1).refused, 0, "the chair is occupied");
+  r.drop(r.players.get(1), "closed");
+  a.close(1000);
+  r.savePoses();
+  const awake = h.room();
+  await h.restored();
+  const again = await h.join(awake, 1, "a");
+  const current = again.sent.find(m => m.t === "welcome").outlook[0];
+  assert.deepEqual([current.x, current.z, current.ry, current.owner], [turned.x, turned.z, turned.ry, 2]);
+  awake.drop(awake.players.get(2), "closed");
+  assert.equal(again.sent.filter(m => m.t === "outlook").at(-1).seat.owner, 0);
+});

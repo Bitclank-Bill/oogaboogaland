@@ -380,6 +380,12 @@ HALLOWEEN: the arcade's ghost hunt runs on the server, hosted by the Worker in a
 
 The banana pile level, donations, crates and what shots do to the world (the mirror, breakables) stay each page's own; the loose props are shared (The loose props in step, below). The gorillas' own motion runs on each page from the same plans and hits, so it stays close rather than exact.
 
+## Outlook chairs
+
+The island room includes the ten chairs in `welcome.outlook`. A nearby player sends `{ t: "outlook", i, mode }` to sit, drag or drop. Each chair has one user at a time. The room derives motion from accepted player poses and broadcasts the changed chair, including its heading. The pulling player predicts between updates. The room decides the final placement.
+
+The layout travels with one live socket through hibernation, passing to another on departure. Leaving releases the chair. There is no database save. Solo play uses the same movement rules locally.
+
 ## The loose props in step
 
 Signed-in players on the island see the same dice, abacuses and other loose pieces (`physics.js`) tumble and come to rest in the same places (`src/js/prop-sync.js`), on the room's elected host page. The server's island world does not run them.

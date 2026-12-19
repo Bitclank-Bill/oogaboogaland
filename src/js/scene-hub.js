@@ -2845,24 +2845,7 @@
       sitter: null, walkAt: { x: x - 0.9 * sx, z: z + 0.9 * cz }
     }));
     const seats = benches.concat(discSeats);
-    // Leave the centre of every view and the full width of narrow bays
-    // clear. The north gallery has room for a seat either side of centre.
-    for (const view of island.headquarters.windows) {
-      if (view.kind !== "panorama" || view.width < 14) continue;
-      const radius = view.radius - 2.1;
-      const offsets = view.angle === 0 ? [-2.15, 2.15] : [-2.45 * Math.sign(view.angle)];
-      for (const offset of offsets) {
-        const a = view.angle + offset / radius, sx = Math.sin(a), sz = -Math.cos(a);
-        const x = radius * sx, z = radius * sz, ry = Math.atan2(sx, sz);
-        const node = createNode({ position: { x, y: view.floor, z }, rotation: { x: 0, y: ry, z: 0 },
-          geometry: headquartersModels.loungeChair(view.basement ? 1 : 0) });
-        addChild(root, node);
-        placed.push(node);
-        solids.add(node);
-        seats.push({ kind: "chair", x, y: view.floor + headquartersModels.seatHeight, z, floor: view.floor, ry,
-          seatFront: 0.41, frontClearance: 0.16, sitter: null, walkAt: { x: x + sx * 1.1, z: z + sz * 1.1 } });
-      }
-    }
+    const lounge = BL.outlookLounge.create(root, placed, solids, seats, () => { BL.net.poseNow(); shareDrivenPose(); });
     const entrances = [], lights = [], mattresses = [], ladders = [], roomSigns = [], rampMarkers = [], lazyBeds = [];
     const addEntrance = (node, roomIndex, lower, ramp = false) => {
       node.sightSolid = true;
@@ -3043,7 +3026,7 @@
       landings.push({ at: ramp.entrance, y: floor, label: "Basement", icon: "down" });
       landings.push({ at: foot(ramp), y: basement.balconyFloor, label: "Up to HQ", icon: "up" });
     }
-    return { node: room, disc, discSeats, denSite, denSites, entrances, mattresses, ladders, roomSigns, rampMarkers, landings, lazyBeds, benches, seats, fireHazards, lights, sources, hearth, firepit, rooms: island.headquarters.rooms, windows: island.headquarters.windows, ramps: island.headquarters.ramps, openFloor: island.headquarters.room, basement, sleepMarksVisible };
+    return { node: room, lounge, disc, discSeats, denSite, denSites, entrances, mattresses, ladders, roomSigns, rampMarkers, landings, lazyBeds, benches, seats, fireHazards, lights, sources, hearth, firepit, rooms: island.headquarters.rooms, windows: island.headquarters.windows, ramps: island.headquarters.ramps, openFloor: island.headquarters.room, basement, sleepMarksVisible };
   };
   // A poked animal cries out from the shared bubble pool and startles: its own brain decides what that means
   // (the jaguar bolts, the monkey makes for a tree, the toucan takes off, a sleeper wakes).
@@ -7103,6 +7086,7 @@
     if (!o.active) return;
     reactProp(o, p);
   };
+  const DROP_CHAIR = { kind: "drop-chair" };
   const WAKE_ACTION = { kind: "wake" }, ROLL_ACTION = { kind: "roll" }, STAND_ACTION = { kind: "stand" };
   const CHALK_ACTION = { kind: "chalkboard" };
   // Whether a body 1.1 m over feet at (x, z) stands where it may write on the chalkboard: in front, within reach.
@@ -7136,6 +7120,7 @@
     if (player && player.camp.burning) return ROLL_ACTION;
     if (player && player.camp.seat) return STAND_ACTION;
     if (player && crew.sleeping) return WAKE_ACTION;
+    if (headquarters?.lounge.dragging) return DROP_CHAIR;
     if (player && pilot.moving) return null;
     if (player && architectCave?.active && player.hop < 0.03 && player.hopV <= 0)
       return architectCave.nearbySeat(x, player.root.position.y - player.baseY, z, reach);
@@ -7156,7 +7141,7 @@
       let nearest = null, distance = Math.min(reach, 1.5) ** 2;
       for (const seat of headquarters.seats) {
         const d = (x - seat.x) ** 2 + (z - seat.z) ** 2;
-        if (!seat.sitter && d < distance && Math.abs(y - 1.1 - seat.floor) < 0.7) { nearest = seat; distance = d; }
+        if (!seat.busy && !seat.sitter && d < distance && Math.abs(y - 1.1 - seat.floor) < 0.7) { nearest = seat; distance = d; }
       }
       if (nearest) return nearest;
     }
@@ -7179,7 +7164,9 @@
     else if (action === ROLL_ACTION) crew.dropRoll();
     else if (action === STAND_ACTION) crew.standPlayer(pilot.player, true);
     else if (action.kind === "architect-chair") architectCave.sit();
-    else if (action.kind === "bench" || action.kind === "chair" || action.kind === "hollow") crew.sitPlayer(action);
+    else if (action === DROP_CHAIR) headquarters.lounge.drop();
+    else if (action.kind === "chair") headquarters.lounge.request(action, pilot.player, "sit", crew);
+    else if (action.kind === "bench" || action.kind === "hollow") crew.sitPlayer(action);
     else if (action === HAMMOCK_FULL) hud.toast("The hammock is occupied: one Ooga at a time");
     else if (action.kind === "hammock") restInHammock(action);
     else if (action.sleep) crew.sleepPlayer(action);
@@ -7966,8 +7953,11 @@
       } else if (action.kind === "hollow") {
         hud.hint(COARSE ? "Tap SIT to rest in the hollow" : "Press Space to rest in the hollow");
         hud.setAct("SIT");
+      } else if (action === DROP_CHAIR) {
+        hud.hint("Walk to pull and turn · G to let go");
+        hud.setAct("RELEASE");
       } else if (action.kind === "chair") {
-        hud.hint(COARSE ? "Tap SIT to enjoy the view" : "Press Space to enjoy the view");
+        hud.hint(COARSE ? "Tap SIT to enjoy the view" : "Space · Sit   G · Drag chair");
         hud.setAct("SIT");
       } else if (action.kind === "bench") {
         hud.hint(COARSE ? "Tap SIT to sit facing the fire" : "Press Space to sit facing the fire");
@@ -9183,6 +9173,7 @@
       rig.update(dt, rig.time);
     }
     liftDisc();
+    headquarters.lounge.update(dt, pilot.player, crew, remotes);
     // Merge Rock's geometry, riders and warm lights all follow this frame's turn before lamp selection and solid sync.
     if (repoIsland && !cloudPlaying() && !copyOn) {
       if (repoIsland.turn()) carryRepoIsland();
@@ -9437,6 +9428,7 @@
       factoryMouth.roofWindow.update(dt, camera, RENDER_OPTS, factoryMouth.roofEffectsActive);
     }
     if (bifrostIsle && !copyOn) updateBifrostWindow(dt);
+    headquarters.lounge.pose();
     updateMatrixControl(dt, player);
     if (!copyOn) mirrorCave.body.update(dt);
     entropyLab.phase.body.update(dt);
@@ -12187,6 +12179,11 @@
     if (clankerPlay.active) return;
     if (BL.controls.matches(e, "view") && !e.repeat && pilot.modeAction("mode-toggle")) return;
     if (BL.controls.matches(e, "weapon") && pilot.weaponMode(Number(e.key))) return;
+    if (BL.controls.matches(e, "grab") && !e.metaKey && !e.ctrlKey && !e.altKey &&
+        headquarters.lounge.grab(pilot.player, e.repeat)) {
+      e.preventDefault();
+      return true;
+    }
     // The driven Ooga can choose its own signature key.
     if (BL.crew.signatureMatch(e, crew.player)) { if (!e.repeat) crew.signature(); return; }
     // J mirrors the carried jetpack button without changing its fuel.
@@ -13814,6 +13811,7 @@
     factoryWarm.clear();
     if (pokerReady) pokerReady.reset();
     secretWay.cave = null; secretWay.wait = 0; secretWay.sealed = false;
+    headquarters?.lounge.drop();
     if (reuseHub && !destroy) return suspendHub();
     // A dressed room half built goes with the visit; its finished meshes are the builders' caches, released with the hub's.
     if (headquarters?.denSites) for (const site of headquarters.denSites) site.ready.reset();
@@ -14143,6 +14141,7 @@
       if (cave && (!drivesOoga(cave) || clankers.list.some(entry => entry.owner === cave && entry.active && entry.root.visible))) help.rows.push(H.row(BL.controls.shortcutKeys("actor"), "Switch between your Ooga and gorilla"));
       const player = pilot.player;
       if (!gorilla && player) {
+        help.rows.push(H.row(BL.controls.shortcutKeys("grab"), "Grab or release a nearby outlook chair"));
         if (!architectCave?.active && !pilot.birdsEye && player.traits.nunchaku && player.state !== "sleeping" && !player.camp.burning && !player.camp.rolling) help.rows.push(H.row(BL.controls.shortcutKeys("twirl"), "Twirl nunchaku"));
         if (BL.crew.signatureOf(player)) help.rows.push(H.row([BL.crew.signatureKey(player)], BL.crew.SIGNATURES[BL.crew.signatureOf(player)]));
       }

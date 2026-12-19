@@ -23610,6 +23610,24 @@ const hubHearth = { name: "hq hearth", why: "playthrough: visitors can use both 
       const up = B.crew.standPlayer(), at = player.root.position;
       if (!held || !up || seat.sitter || Math.hypot(at.x - p.x, at.z - p.z) > 0.01) failed.push({ p, held, up, facing });
     }
+    const chair = seats.find(s => s.kind === "chair"), player = B.crew.player, at = player.root.position;
+    const key = () => {
+      for (const type of ["keydown", "keyup"]) window.dispatchEvent(new KeyboardEvent(type, { key: "g", code: "KeyG", bubbles: true, cancelable: true }));
+      B.advance(0.1);
+    };
+    const x = chair.x, z = chair.z, yaw = chair.ry;
+    B.pilot.navigate({ position: { x: x - Math.sin(yaw) * 1.2, y: chair.floor, z: z - Math.cos(yaw) * 1.2 }, yaw, pitch: 0.25, dist: 4 });
+    B.advance(0.2);
+    key();
+    for (let n = 0; n < 15; n++) {
+      at.x += 0.06; at.z += 0.05;
+      B.advance(1 / 60);
+    }
+    const held = chair.actor === player && chair.handle.visible && Math.cos(Math.atan2(at.x - chair.x, at.z - chair.z) - chair.ry) < -0.99;
+    const moved = Math.hypot(chair.x - x, chair.z - z) > 0.4 && Math.cos(chair.ry - yaw) < 0.95;
+    key();
+    if (!held || !moved || chair.actor || chair.handle.visible || !B.crew.sitPlayer(chair) || !B.crew.standPlayer())
+      failed.push({ held, moved, x: chair.x, z: chair.z, yaw: chair.ry });
     const trips = [];
     for (const place of ["underground", "hq-balcony", "basement", "b1-balcony", "disc", "pile"]) {
       BL.destinationMap.open();
@@ -23660,7 +23678,7 @@ const hubHearth = { name: "hq hearth", why: "playthrough: visitors can use both 
     result.trips.every(([place, arrived, feet, deck, support], i) => arrived === true && Math.abs(feet - [-12.5, -7, -23.5, -18, support, 0][i]) < 0.01
       && (place !== "disc" || Math.abs(deck + 37.5) <= 1.05 && Math.abs(support - deck) < 0.15)), JSON.stringify(result.trips));
   record("HQ logs and Disc hollows face in, outlook chairs face out and all have a clear exit",
-    result.hq === 12 && result.disc === 24 && result.chairs === 6 && !result.failed.length, JSON.stringify(result));
+    result.hq === 12 && result.disc === 24 && result.chairs === 10 && !result.failed.length, JSON.stringify(result));
 } };
 scene("hub", { label: "hq office", query: "pos=0&net=0&islandworld=0&fps=30", opts: { readyMs: 70000 }, steps: [hubOffice, hubHearth, hubBunkLadders] });
 scene("hub", { label: "hq office phone", query: "pos=0&net=0&islandworld=0&fps=30", opts: { w: 390, h: 844, mobile: true, readyMs: 70000 }, steps: [hubOffice, hubHearth] });
