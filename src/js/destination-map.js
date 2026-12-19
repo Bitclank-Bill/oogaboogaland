@@ -155,19 +155,27 @@
     let lastX = Infinity, lastY = 0, lastZ = 0;
     g.scale(3, 3);
     g.lineJoin = "round"; g.lineWidth = 0.45;
-    return (camera, p, target) => {
-      const dx = target.x - p.x, dy = target.y - p.y, dz = target.z - p.z;
-      const distance = Math.hypot(dx, dy, dz);
-      if (distance < 0.001) return;
-      BL.math.mat4.lookAt(view, camera.position, camera.target, camera.up || up);
-      // Use the rendered view, including its up vector in overhead modes.
-      // Positive depth here points into the screen.
-      const fx = (dx * view[0] + dy * view[4] + dz * view[8]) / distance;
-      const fy = (dx * view[1] + dy * view[5] + dz * view[9]) / distance;
-      const fz = -(dx * view[2] + dy * view[6] + dz * view[10]) / distance;
-      if (Math.abs(fx - lastX) + Math.abs(fy - lastY) + Math.abs(fz - lastZ) < 0.003) return;
+    return (camera, p, target, anchorX, anchorY) => {
+      const eye = camera.position, dx = target.x - eye.x, dy = target.y - eye.y, dz = target.z - eye.z;
+      BL.math.mat4.lookAt(view, eye, camera.target, camera.up || up);
+      // At the waypoint's depth, subtract the HUD centre projected onto
+      // that plane. The shaft then lines up with the visible doorway even
+      // when the camera is pitched or pulled back behind the player.
+      const depth = -(dx * view[2] + dy * view[6] + dz * view[10]);
+      const plane = BL.math.mat4.projectionDepth(depth, camera.fov, camera.orthoMix, camera.orthoHeight);
+      const halfHeight = Math.max(0, plane) * Math.tan(camera.fov / 2);
+      const right = dx * view[0] + dy * view[4] + dz * view[8] - anchorX * halfHeight;
+      const rise = dx * view[1] + dy * view[5] + dz * view[9] - anchorY * halfHeight;
+      // Ahead or behind is relative to the player, even in third person.
+      const forward = -((target.x - p.x) * view[2] + (target.y - p.y) * view[6] + (target.z - p.z) * view[10]);
+      const length = Math.hypot(right, rise, forward);
+      if (length < 0.001) return;
+      const fx = right / length, fy = rise / length, fz = forward / length;
+      if (Math.abs(fx - lastX) + Math.abs(fy - lastY) + Math.abs(fz - lastZ) < 0.001) return;
       lastX = fx; lastY = fy; lastZ = fz;
-      const yaw = Math.atan2(dx, dz), c = Math.cos(yaw), s = Math.sin(yaw);
+      // Recover world yaw from the corrected axis to keep the flint upright.
+      const yaw = Math.atan2(fx * view[0] + fy * view[1] - fz * view[2], fx * view[8] + fy * view[9] - fz * view[10]);
+      const c = Math.cos(yaw), s = Math.sin(yaw);
       const ax = s * view[8] - c * view[0], ay = s * view[9] - c * view[1], az = c * view[2] - s * view[10];
       const bx = fy * az - fz * ay, by = fz * ax - fx * az, bz = fx * ay - fy * ax;
       for (let j = 0; j < x.length; j++) {
@@ -214,6 +222,7 @@
     const showSource = repo => { source.hidden = !repo; if (repo) source.href = `https://github.com/${repo}`; };
     let layer = "all", waypointName = "", waypointOwner = null, waypointAt = 0, merged = null, mergedOpen = false, mergedFromButton = false;
     const waypointPoint = { x: 0, y: 0, z: 0, note: "" }, probe = { x: 0, y: 0, z: 0, note: "" };
+    let anchorX = 0, anchorY = 0;
     let onReach = null;
     // Keep just the chosen map key. The scene resolves a fresh waypoint
     // once both the hub and the controlled actor are available again.
@@ -592,10 +601,17 @@
               if (waypointDistance.textContent !== metres) waypointDistance.textContent = metres;
               if (waypointText.textContent !== text) waypointText.textContent = text;
               waypoint.hidden = dialog.open;
+              if (!waypoint.hidden && !arrived) {
+                // Sample the floating arrow with the route, in units of
+                // half the viewport height, including any banner offset.
+                const rect = waypointArrow.getBoundingClientRect();
+                anchorX = (2 * rect.left + rect.width - innerWidth) / innerHeight;
+                anchorY = (innerHeight - 2 * rect.top - rect.height) / innerHeight;
+              }
             }
           }
           // Keep camera motion smooth between the slower route queries.
-          if (!waypoint.hidden && !waypointArrow.hidden) drawArrow(scene.camera, p, waypointPoint);
+          if (!waypoint.hidden && !waypointArrow.hidden) drawArrow(scene.camera, p, waypointPoint, anchorX, anchorY);
         }
         if (dialog.open && (!ready() || current() !== owner)) close();
         if (hinting) { if (controlsDialog.open) { remember(); endHint(); } return; }

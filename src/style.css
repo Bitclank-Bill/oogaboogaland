@@ -16919,10 +16919,10 @@ body:has(#block-occasion:not([hidden])) #destination-waypoint { top: calc(11% + 
 #destination-waypoint-stop {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   min-height: 44px; max-width: 100%; margin: 0 auto; padding: 0; border: 0; border-radius: 14px;
-  background: none; box-shadow: none; color: #fff8e8; font: 650 14px/1.3 var(--ui-font, system-ui);
+  background: none; box-shadow: none; color: var(--fg); font: 600 13px/1.2 var(--mono); text-shadow: none;
   text-transform: none; letter-spacing: normal; pointer-events: auto; cursor: pointer;
 }
-#destination-waypoint-stop:focus-visible { outline: 2px solid #ffdf94; outline-offset: 4px; }
+#destination-waypoint-stop:focus-visible { outline: 2px solid var(--ui-gold-bright, var(--accent-text)); outline-offset: 4px; }
 #destination-waypoint-arrow {
   display: block; width: clamp(80px, 13vh, 112px); height: auto; margin-bottom: 5px; opacity: 0.72;
   filter: drop-shadow(0 1px 1px #160f09) drop-shadow(0 2px 5px #ff990044);
@@ -16933,11 +16933,11 @@ body:has(#block-occasion:not([hidden])) #destination-waypoint { top: calc(11% + 
 }
 .waypoint-tag, .waypoint-hint {
   display: flex; align-items: center; gap: 9px; padding: 6px 12px;
-  border: 1px solid #ffffff38; border-radius: 16px; background: #101714e8; box-shadow: 0 3px 10px #0004;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--stone-dk);
 }
 #destination-waypoint-distance {
-  color: #ffcd70; font-size: 16px; font-variant-numeric: tabular-nums; white-space: nowrap;
-  border-left: 1px solid #ffffff40; padding-left: 9px;
+  color: var(--ui-gold-bright, var(--accent-text)); font: inherit; font-variant-numeric: tabular-nums; white-space: nowrap;
+  border-left: 1px solid var(--ui-edge, var(--border)); padding-left: 9px;
 }
 .waypoint-hint {
   visibility: hidden; position: absolute; top: calc(100% + 5px); padding: 5px 10px;
@@ -16946,7 +16946,7 @@ body:has(#block-occasion:not([hidden])) #destination-waypoint { top: calc(11% + 
 #destination-waypoint-stop:focus-visible .waypoint-hint { visibility: visible; }
 @media (hover: hover) {
   #destination-waypoint-stop:hover .waypoint-hint { visibility: visible; }
-  #destination-waypoint-stop:hover .waypoint-tag { border-color: #ffcd70; }
+  #destination-waypoint-stop:hover .waypoint-tag { border-color: var(--ui-gold-bright, var(--accent-text)); }
 }
 #destination-return[hidden], #destination-waypoint[hidden], #destination-waypoint-arrow[hidden] { display: none; }
 .destination-map-preview > div { min-width: 0; }
@@ -18581,8 +18581,9 @@ dialog.poker-chips > p:empty { display:none; }
   outline-offset: 2px;
 }
 
-/* The radar and its full map share the rail's glass, button states and spacing. */
-body[data-ui="next"] :is(.minimap, .minimap-full) {
+/* The radar, full map and walking guide share the rail’s glass, button states and spacing. */
+body[data-ui="next"] :is(.minimap, .minimap-full),
+body[data-ui="next"] #destination-waypoint-stop {
   color: var(--ui-text);
   font: 500 13px/1.4 var(--ui-font);
 }
@@ -18592,7 +18593,7 @@ body[data-ui="next"] .minimap {
 }
 body[data-ui="next"] .minimap-canvas { background: var(--ui-glass); box-shadow: 0 0 0 1px var(--ui-edge), 0 6px 18px #0006; }
 body[data-ui="next"] .minimap-canvas:hover { box-shadow: 0 0 0 1px var(--ui-gold-bright), 0 6px 18px #0006; }
-body[data-ui="next"] :is(.minimap-zoom, .minimap-caption, .minimap-card) {
+body[data-ui="next"] :is(.minimap-zoom, .minimap-caption, .minimap-card, .waypoint-tag, .waypoint-hint) {
   background: var(--ui-glass);
   border: 1px solid var(--ui-edge);
   border-radius: var(--ui-r);
