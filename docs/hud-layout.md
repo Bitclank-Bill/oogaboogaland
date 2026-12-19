@@ -24,7 +24,7 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
   Timed hints and dropout notices share this space with gameplay and Commons messages. If a new entry
   needs more room, the oldest entries leave first. Reload and character setup prompts stay separate.
 - **Top right**, the rail, left to right:
-  - Sign in, a gold button as tall as the others, shown only while signed out where the page has a backend;
+  - Sign in, a primary button as tall as the others, shown only while signed out where the page has a backend;
     on a phone (720px or narrower) its icon alone
   - a live player's microphone: grey before voice, where a press joins it, then green while open, filling with their
     voice, and red and crossed while muted, where a press mutes or unmutes it. A desktop without touch also has the mic
@@ -92,7 +92,7 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
 ## The look
 
 It follows the Ember Den's den pages (the poker tab): dark glass with a hairline edge, system lettering, quiet
-translucent buttons, green for what is switched on and gold for the one thing to press. The classic wood and stone come
+translucent buttons and green for what is switched on. The classic wood and stone come
 from tokens (`--planks`, `--wood`, `--stone`, `--ink` and their kin in `src/native.css`), and the new layout sets those
 tokens to glass on `body[data-ui="next"]`, so every panel follows. The rest of its rules in `src/style.css` take off
 what glass has no use for (nail heads, drop shadows) and place the rail, the menu, the drawer and the equipment row.
@@ -100,10 +100,11 @@ The panels keep the classic look's own type: their carved titles, the classic fo
 Feed the Oogas as the classic amber button in carved lettering (`.feed-open` and `.panel-primary` keep the classic
 `--ink`, `--wood-edge` and `--nail`, and their carved signs).
 
-On the mainland, the controls and controller guides, chalkboard, Tess's choices, map, donation and setup dialogs,
+On the mainland, the controls and controller guides, Tess's choices, map, donation and setup dialogs,
 voice picker and interaction prompts use the same glass, text and button states as the rail. Green identifies a
-selected tool or setting. Gold marks the primary action and outlines keyboard focus. The donation screen, board
-art and character portraits keep their own artwork.
+selected tool or setting. Primary buttons use the orange gradient from Feed the Oogas. The Ember Den keeps
+gold for its primary buttons. The chalkboard keeps its wooden frame, tool ledge and lettering. The donation
+screen, board art and character portraits keep their own artwork.
 
 On small screens the chalkboard reserves room for tools before fitting its 8 by 5 canvas. In phone landscape
 the tools sit beside it. The controller editor scrolls between its header and footer. Selecting a map destination

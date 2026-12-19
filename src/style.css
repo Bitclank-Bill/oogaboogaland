@@ -18808,7 +18808,7 @@ body[data-ui="next"] .minimap-card .actions button:enabled:hover { border-color:
 
 /* Mainland windows and prompts share the rail's glass. The floating boards and sheets own their resize edges. */
 body[data-ui="next"][data-active-scene="hub"] :is(
-  .controls-help, .pad-settings, .chalk-modal, #recipe, #donation-popup, .microphone-dialog,
+  .controls-help, .pad-settings, #recipe, #donation-popup, .microphone-dialog,
   .board-modal:not(.board-floating), #arrival-route, #block-occasion:not([data-tier="3"]),
   .equipment-update, .greeter-menu, .duel-target, .duel-invite, .duel-hud, .destination-map-receipt, #destination-return
 ) {
@@ -18843,7 +18843,7 @@ body[data-ui="next"][data-active-scene="hub"] .greeter-ask input {
 /* One primary action per prompt. Selected tabs and tools keep the same green as an enabled menu setting. */
 body[data-ui="next"][data-active-scene="hub"] :is(
   .greeter-choice, .greeter-stop, .greeter-chip, .equipment-update button, .duel-button, .recipe-actions button,
-  .microphone-dialog .foot-button, .chalk-tool, .chalk-actions button, .controls-modes button,
+  .microphone-dialog .foot-button, .controls-modes button,
   .pad-settings button:not(.modal-close), .pad-prompt button
 ) {
   border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-btn); background: var(--ui-face);
@@ -18855,14 +18855,14 @@ body[data-ui="next"][data-active-scene="hub"] :is(#arrival-route button, #stage 
 }
 body[data-ui="next"][data-active-scene="hub"] .greeter-chip { border-radius: var(--ui-r-pill); font-size: 12px; }
 body[data-ui="next"][data-active-scene="hub"] :is(.greeter-menu, .equipment-update, .duel-invite, #arrival-route,
-  .chalk-modal, #recipe, .controls-help, .pad-settings) button:enabled:not(.modal-close, .chalk-close):hover {
+  #recipe, .controls-help, .pad-settings) button:enabled:not(.modal-close):hover {
   border-color: var(--ui-gold-bright);
 }
 body[data-ui="next"][data-active-scene="hub"] :is(.greeter-menu, .equipment-update, .duel-stack, #arrival-route,
   .chalk-modal, #recipe, .controls-help, .pad-settings) :focus-visible {
   outline: 2px solid var(--ui-gold-bright); outline-offset: 1px;
 }
-body[data-ui="next"][data-active-scene="hub"] :is(.controls-help, .pad-settings, .chalk-modal, .minimap-layers)
+body[data-ui="next"][data-active-scene="hub"] :is(.controls-help, .pad-settings, .minimap-layers)
   button:is([aria-pressed="true"], [aria-selected="true"]),
 body[data-ui="next"][data-active-scene="hub"] .controls-keys kbd[data-pressed="true"] {
   color: var(--ui-on-text); background: var(--ui-on-face); border-color: var(--ui-on); box-shadow: var(--ui-on-ring);
@@ -18870,12 +18870,18 @@ body[data-ui="next"][data-active-scene="hub"] .controls-keys kbd[data-pressed="t
 body[data-ui="next"][data-active-scene="hub"] .controls-keys kbd:not([data-pressed="true"]) {
   border-color: var(--ui-face-edge); border-bottom-width: 2px; background: var(--ui-face); color: var(--ui-text);
 }
+/* Match Feed the Oogas on the island. Keep the Den's gold and the shared focus rings independent. */
+body[data-ui="next"][data-active-scene="hub"] button:is(:hover, .virtual-hover, :focus-visible) {
+  --action-top: #f0b05a; --action-bottom: #e2a04a;
+}
 body[data-ui="next"][data-active-scene="hub"] :is(
   #equipment-accept, .microphone-dialog .foot-primary, #arrival-route #arrival-guide, .greeter-row .greeter-choice:first-child,
-  [data-duel="accept"], [data-action="recipe-copy"], #pad-done, .pad-prompt button:not(.plain)
-) {
-  background: linear-gradient(120deg, var(--ui-gold-bright), var(--ui-gold)); color: var(--ui-gold-ink);
-  border-color: transparent;
+  [data-duel="accept"], [data-action="recipe-copy"], #pad-done, .pad-prompt button:not(.plain),
+  .minimap-card-go, .minimap-card-go[hidden] + button, .board-filter-done, .profile-dialog .panel-primary,
+  .notifications-signin-go, .rail .account-top[data-signed="false"], .game-menu-account button[data-primary="true"]
+):enabled {
+  background: linear-gradient(var(--action-top, #e2a04a), var(--action-bottom, var(--accent)));
+  color: var(--accent-ink); border-color: transparent;
 }
 
 /* Keep each line inside the existing ten-row / half-screen message budget. */
@@ -18892,18 +18898,11 @@ body[data-ui="next"][data-active-scene="hub"] .bottom-hud > .act {
   font-family: var(--ui-font); border-width: 1px; border-radius: var(--ui-r-btn); letter-spacing: normal;
 }
 
-/* Reserve room for the heading and tools before sizing the 8:5 drawing surface. */
+/* Keep the wooden frame and tool ledge. Reserve their height before sizing the 8:5 drawing surface. */
 body[data-ui="next"][data-active-scene="hub"] .chalk-modal {
-  width: min(1040px, 100vw - 24px, max(300px, (100dvh - var(--chalk-tools, 190px)) * 1.6));
+  width: min(1040px, 100vw - 24px, max(300px, (100dvh - var(--chalk-tools, 210px)) * 1.6));
   max-height: calc(100dvh - 24px); padding: 12px; overscroll-behavior: contain;
 }
-body[data-ui="next"][data-active-scene="hub"] .chalk-frame {
-  border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-in); box-shadow: none;
-}
-body[data-ui="next"][data-active-scene="hub"] .chalk-ledge {
-  min-height: 0; margin-top: 10px; padding: 0; border: 0; background: none; box-shadow: none;
-}
-body[data-ui="next"][data-active-scene="hub"] .chalk-hint { color: var(--ui-text); line-height: 1.35; }
 body[data-ui="next"][data-active-scene="hub"] .chalk-modal button:not(.chalk-close) { min-height: var(--chalk-target, 36px); }
 body[data-ui="next"][data-active-scene="hub"] .minimap-full-scale { white-space: nowrap; }
 body[data-ui="next"][data-active-scene="hub"] .minimap-panel {
@@ -18917,7 +18916,7 @@ body[data-ui="next"][data-active-scene="hub"] .minimap-panel {
   body[data-ui="next"][data-active-scene="hub"] #minimap-switch::before { content: ""; position: absolute; inset: -8px 0; }
 }
 @media (pointer: coarse) {
-  body[data-ui="next"][data-active-scene="hub"] .chalk-modal { --chalk-target: 44px; --chalk-tools: 220px; }
+  body[data-ui="next"][data-active-scene="hub"] .chalk-modal { --chalk-target: 44px; --chalk-tools: 238px; }
   body[data-ui="next"][data-active-scene="hub"] :is(.pad-settings, .greeter-menu, .duel-invite) button {
     min-height: 44px;
   }
@@ -18962,13 +18961,13 @@ body[data-ui="next"][data-active-scene="hub"] .minimap-panel {
     width: min(320px, 44vw); max-height: calc(100dvh - 84px); overflow-y: auto;
   }
   body[data-ui="next"][data-active-scene="hub"] .chalk-modal[open] {
-    display: grid; grid-template-columns: minmax(0, 1fr) 170px; gap: 8px 12px;
-    width: min(100vw - 24px, (100dvh - 110px) * 1.6 + 210px);
+    display: grid; grid-template-columns: minmax(0, 1fr) 202px; gap: 8px 12px;
+    width: min(100vw - 24px, (100dvh - 134px) * 1.6 + 266px);
   }
   body[data-ui="next"][data-active-scene="hub"] .chalk-head { grid-column: 1 / -1; margin: 0; }
   body[data-ui="next"][data-active-scene="hub"] .chalk-frame { grid-row: 2 / 4; align-self: center; }
   body[data-ui="next"][data-active-scene="hub"] .chalk-ledge {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 0;
+    display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 6px; border-top: 2px solid #4c3020;
   }
   body[data-ui="next"][data-active-scene="hub"] .chalk-tool { min-width: 0; padding: 2px; gap: 4px; font-size: 12px; }
   body[data-ui="next"][data-active-scene="hub"] .chalk-hint { grid-area: 1 / 1 / 2 / 3; font-size: 12px; }
