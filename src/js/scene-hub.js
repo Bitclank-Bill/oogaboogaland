@@ -161,11 +161,11 @@
     tier: "high", selectedIds: new Array(LIGHT_CAPACITY).fill(null), approximatedIds: new Array(LIGHT_CAPACITY).fill(null)
   };
   const LAMP_STAGGER = 0.12, LAMP_RAMP = 0.4, LAMP_OFF = 0.12;
-  // The east and west hammocks face their fires. The southern clearing has palms only.
+  // The east and west hammocks face their fires. The third spans the grass between Bifröst and the mirror.
   const CAMPS = [
     { bearing: 125, radius: 13.5, ax: 15.56, az: 4.14, bx: 15.56, bz: 11.34 },
     { bearing: 229, radius: 22, ax: -17.24, az: 20.16, bx: -22.33, bz: 15.07 },
-    { ax: 12.88, az: 23.81, bx: 5.93, bz: 25.68 }
+    { ax: 2, az: -31, bx: 9.2, bz: -31 }
   ];
   const FIRE_CAMPS = CAMPS.filter(camp => camp.bearing !== undefined);
   const FIRE_SEATS = 6, INNER_SEATS = FIRE_SEATS * FIRE_CAMPS.length, FIRE_SEAT_RADIUS = 1.8;
@@ -1968,8 +1968,8 @@
   // every crown on its own phase for three draws; each claims its own slot, so nothing else stands in its trunk or
   // crown. The meadow's keep out of every open cave's doorway, off every gorilla's run between caves (the straight
   // line one walks from a work cave's doorway to another's apron), off the foot of the Mempool island's stair, where
-  // every bedtime walk ends, and out of the south, where the Oogatron faces the pile; two frame
-  // the north pass, one each side where it fits. A trunk stands PALM_PATH off every path; one the pile's ring path
+  // every bedtime walk ends, and out of the south, where the Oogatron faces the pile; the north pass has
+  // the chalkboard palm to the west and the hammock to the east. A trunk stands PALM_PATH off every path; one the pile's ring path
   // grows to is removed.
   const PALM_COUNT = meadowCount(8), PALM_CANDIDATES = 400, PALM_GAP = 5, PALM_INNER = 6, PALM_OUTER = MEADOW_OUTER - 2.5;
   const PALM_RUN_CLEAR = 3, PALM_STAIR_CLEAR = 6, PALM_SOUTH = 45 * DEG, PALM_PATH = 0.9;
@@ -2037,10 +2037,10 @@
     // Oogatron's board.
     const meadowFits = (x, z) => island.surfaceAt(x, z) === 0 && !nearMouth(x, z, 6) && entranceClear(x, z, 1.2) && offRuns(x, z)
       && Math.hypot(x - footX, z - footZ) >= PALM_STAIR_CLEAR && Math.atan2(Math.abs(x), z) >= PALM_SOUTH && stands(x, z);
-    // The north end: a palm either side of the pass, from the meadow's edge, the only ground there beyond the runs.
-    const northPalm = (side) => {
+    // The west edge of the pass when the chalkboard is absent.
+    const westPalm = () => {
       for (let deg = 14; deg >= 6; deg--) for (let r = MEADOW_OUTER; r >= MEADOW_OUTER - 1.5; r -= 0.25) {
-        const p = polar(side * deg, r);
+        const p = polar(-deg, r);
         if (meadowFits(p.x, p.z)) { meadowPalms.push(plant(p.x, p.z)); return; }
       }
     };
@@ -2051,12 +2051,13 @@
       const along = 20 / 16 * CHALKBOARD_SCALE + 1.09643, front = 0.64244;
       const palm = plant(board.x + board.rightX * along + board.frontX * front, board.z + board.rightZ * along + board.frontZ * front);
       if (palm) meadowPalms.push(palm);
-    } else northPalm(-1);
-    northPalm(1);
+    } else westPalm();
+    // Skip the former east palm’s variant and yaw so the remaining palms keep their seeded layout.
+    n++; rand();
     // Best candidate: of PALM_CANDIDATES seeded spots each time, the fitting one farthest from the palms already
     // standing, so they spread evenly at every distance from the pile, none nearer another than PALM_GAP. The radius
     // is drawn uniformly, not by area, so the inner meadow holds its share.
-    for (let k = meadowPalms.length; k < PALM_COUNT; k++) {
+    for (let k = n; k < PALM_COUNT; k++) {
       let x = 0, z = 0, best = PALM_GAP;
       for (let c = 0; c < PALM_CANDIDATES; c++) {
         const p = polar(rand() * 360, lerp(PALM_INNER, PALM_OUTER, rand()));

@@ -22288,6 +22288,7 @@ const hubHammock = { name: "hub hammock", why: "rule: one face-up Ooga rests off
     const camps = beds.length === 3 && fires.length === 2 && beds.every((bed, i) => {
       const plan = bed.plan, fire = fires[i];
       if (bed.seats.length !== 1 || bed.anchors.length !== 2 || (fire && Math.hypot(plan.x - fire.x, plan.z - fire.z) > 5)) return false;
+      if (!fire && !bed.anchors.every(o => o.x > 0 && o.x < 10 && o.z < -29)) return false;
       for (let k = 0; k <= 100; k++) {
         if (B.island.isPath(plan.ax + (plan.bx - plan.ax) * k / 100, plan.az + (plan.bz - plan.az) * k / 100)) return false;
       }
@@ -22295,7 +22296,7 @@ const hubHammock = { name: "hub hammock", why: "rule: one face-up Ooga rests off
     });
     return { hammock: true, camps, crossings, seats: H.seats.length, act: document.getElementById("act").textContent, placed };
   })()`);
-  record("hub hammock: two fires and the southern clearing have three hammocks with one REST place each off the paths", setup.hammock && setup.camps && setup.crossings === 0 && setup.seats === 1 && setup.act === "REST", JSON.stringify(setup));
+  record("hub hammock: two fires and the north pass have three hammocks with one REST place each off the paths", setup.hammock && setup.camps && setup.crossings === 0 && setup.seats === 1 && setup.act === "REST", JSON.stringify(setup));
   // The original camp now faces its fire from the outer side, beside the Arcade.
   // Its whole swing (SWAY_MAX) keeps the lowest cloth 0.3 m over the ground, and every landing spot a tipped Ooga may be rolled to is level
   // and clear of both palms. A path may run there: the plan keeps paths off the anchor span, the swing and the stand-up spot, and a tip lands on
