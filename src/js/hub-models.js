@@ -128,8 +128,8 @@
   // cached version leaves small gaps between square letter cells for close views. `lit` makes the name and the
   // badge glow outright, as the island's cave mouths hang them. The front face sits at SIGN_FRONT and nothing reaches behind
   // z = -0.07, so it hangs where the old board did.
-  const caveSign = (text = "EntropyLab", iconName = null, pixels = false, lit = false, endPad = 0, minWidth = CAVE_SIGN_WIDTH) => {
-    const key = `${text}|${iconName || ""}|${minWidth}|${pixels ? "pixels" : "solid"}${lit ? "|lit" : ""}${endPad ? `|pad:${endPad}` : ""}`;
+  const caveSign = (text = "EntropyLab", iconName = null, pixels = false, lit = false, endPad = 0, fitted = false) => {
+    const key = `${text}|${iconName || ""}|${fitted ? "fit" : "wide"}|${pixels ? "pixels" : "solid"}${lit ? "|lit" : ""}${endPad ? `|pad:${endPad}` : ""}`;
     const hit = SIGN_CACHE.get(key);
     if (hit) return hit;
     let cells = -1;
@@ -141,7 +141,11 @@
     }
     const textW = cells * SIGN_CELL;
     const iconW = iconName ? BADGE_CELL * BADGE_CELLS : 0;
-    const width = Math.max(minWidth, textW + SIGN_PAD + (iconName ? iconW + BADGE_GAP : 0)) + endPad * 2;
+    // Ramp boards give the five-row lettering and its dark panel the same clearance on every side.
+    const panelH = 0.52 + 2 * SIGN_CELL;
+    const panelW = fitted ? textW + (panelH - 5 * SIGN_CELL) : textW + (iconName ? iconW + BADGE_GAP : 0) + 0.14 + endPad;
+    const width = fitted ? panelW + (CAVE_SIGN_HEIGHT - panelH)
+      : Math.max(CAVE_SIGN_WIDTH, textW + SIGN_PAD + (iconName ? iconW + BADGE_GAP : 0)) + endPad * 2;
     // The badge leads the name; the pair is centred together, so the name moves right by half the badge and its gap.
     const shift = iconName ? (iconW + BADGE_GAP) * 0.5 : 0;
     const half = CAVE_SIGN_HEIGHT * 0.5, plankH = (CAVE_SIGN_HEIGHT - 0.04) / 3, depth = 0.3, mid = SIGN_FRONT - depth / 2;
@@ -149,10 +153,10 @@
     // Posts first, so the planks cover them and only their ends show.
     for (const side of [-1, 1]) geos.push(bevelBox({ w: 0.2, h: CAVE_SIGN_HEIGHT + 0.44, d: 0.2, color: "#6b4524", offset: { x: side * (width * 0.5 - 0.42), y: 0.02, z: 0.03 } }));
     [[0.07, 0.03], [-0.05, -0.04], [0.11, 0.02]].forEach(([grow, shift], k) => {
-      geos.push(bevelBox({ w: width + grow, h: plankH, d: depth, color: SIGN_PLANKS[k], bevel: 0.05, offset: { x: shift, y: half - plankH * (k + 0.5) - 0.02 * k, z: mid } }));
+      geos.push(bevelBox({ w: fitted ? width : width + grow, h: plankH, d: depth, color: SIGN_PLANKS[k], bevel: 0.05, offset: { x: fitted ? 0 : shift, y: half - plankH * (k + 0.5) - 0.02 * k, z: mid } }));
     });
     // One continuous dark panel backs the badge and name, with a glyph cell added above and below for descenders.
-    geos.push(bevelBox({ w: textW + (iconName ? iconW + BADGE_GAP : 0) + 0.14 + endPad, h: 0.52 + 2 * SIGN_CELL, d: 0.035,
+    geos.push(bevelBox({ w: panelW, h: panelH, d: 0.035,
       color: "#3f2513", bevel: 0.012, offset: { x: endPad / 2, y: 0, z: SIGN_FRONT + 0.0125 } }));
     // Letters as solid horizontal runs of whole cells, touching row to row, so a glyph is one clean shape.
     const run = (x0, y, n) => geos.push(box({ w: SIGN_CELL * n, h: SIGN_CELL, d: 0.07, color: SIGN_INK, emissive: ink, offset: { x: x0 + SIGN_CELL * (n - 1) * 0.5, y, z: SIGN_FRONT + 0.03 } }));
@@ -200,11 +204,12 @@
         }
       }
     }
-    // Iron plates on the four corners, each held by two rivets.
+    // Keep the corner plates and their rivets inside the exposed wood on fitted signs.
+    const plate = fitted ? 0.6 : 1;
     for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
-      const x = sx * (width * 0.5 - 0.17), y = sy * (half - 0.15);
-      geos.push(bevelBox({ w: 0.24, h: 0.22, d: 0.05, color: SIGN_IRON, bevel: 0.015, offset: { x, y, z: SIGN_FRONT + 0.02 } }));
-      for (const dx of [-0.06, 0.06]) geos.push(box({ w: 0.045, h: 0.045, d: 0.03, color: SIGN_RIVET, offset: { x: x + dx, y: y + sy * -0.03, z: SIGN_FRONT + 0.055 } }));
+      const x = sx * (width * 0.5 - 0.17 * plate), y = sy * (half - 0.15);
+      geos.push(bevelBox({ w: 0.24 * plate, h: 0.22 * plate, d: 0.05, color: SIGN_IRON, bevel: 0.015, offset: { x, y, z: SIGN_FRONT + 0.02 } }));
+      for (const dx of [-0.06, 0.06]) geos.push(box({ w: 0.045 * plate, h: 0.045 * plate, d: 0.03, color: SIGN_RIVET, offset: { x: x + dx * plate, y: y + sy * -0.03 * plate, z: SIGN_FRONT + 0.055 } }));
     }
     const geo = merge(...geos);
     geo.signWidth = width;
