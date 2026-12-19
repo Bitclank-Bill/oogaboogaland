@@ -4050,16 +4050,13 @@ void main() {
     // that reaches this geometry meanwhile can build its record normally.
     const meshSteps = function* (geometry, ibo, dataOnly, slice) {
       const { verts, faces } = geometry;
-      // Packed corners already form contiguous spans. Walk them directly, leaving the cursor for face materials.
-      const packed = geometry.compactGeometry && BL.compactGeometry.storageOf(geometry);
-      const cursor = packed ? BL.compactGeometry.createCursor(geometry) : null;
+      const cursor = geometry.compactGeometry ? BL.compactGeometry.createCursor(geometry) : null;
       const readFace = index => cursor ? BL.compactGeometry.readFace(geometry, index, cursor) : faces[index];
-      const faceCount = faces.length;
       let triCount = 0, corners = 0;
-      for (let index = 0; index < faceCount; index++) {
+      for (let index = 0; index < faces.length; index++) {
         if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
-        const count = packed ? packed.offsets[index + 1] - packed.offsets[index] : faces[index].i.length;
-        if (count > 2) { triCount += count - 2; corners += count; }
+        const f = readFace(index);
+        if (f.i.length > 2) { triCount += f.i.length - 2; corners += f.i.length; }
       }
       if (!triCount) return null;
       const source = geometry.mirrorSource, stride = source ? MESH_WORDS + 3 : MESH_WORDS;
@@ -4084,18 +4081,17 @@ void main() {
       // `normals` (one per vertex, all zeros for "not set") wins over both: foliage cards light as one soft mass by
       // taking the direction out of their canopy instead of their own facing.
       const given = geometry.normals || null;
-      if (smooth) for (let index = 0; index < faceCount; index++) {
+      if (smooth) for (let index = 0; index < faces.length; index++) {
         if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
-        const ids = packed ? packed.indices : faces[index].i;
-        const begin = packed ? packed.offsets[index] : 0, end = packed ? packed.offsets[index + 1] : ids.length;
+        const f = readFace(index);
         let nx = 0, ny = 0, nz = 0;
-        for (let k = begin; k < end; k++) {
-          const a = ids[k] * 3, b = ids[k + 1 === end ? begin : k + 1] * 3;
+        for (let k = 0, m = f.i.length; k < m; k++) {
+          const a = f.i[k] * 3, b = f.i[(k + 1) % m] * 3;
           nx += (verts[a + 1] - verts[b + 1]) * (verts[a + 2] + verts[b + 2]);
           ny += (verts[a + 2] - verts[b + 2]) * (verts[a] + verts[b]);
           nz += (verts[a] - verts[b]) * (verts[a + 1] + verts[b + 1]);
         }
-        for (let k = begin; k < end; k++) { const idx = ids[k]; smooth[idx * 3] += nx; smooth[idx * 3 + 1] += ny; smooth[idx * 3 + 2] += nz; }
+        for (let k = 0; k < f.i.length; k++) { const idx = f.i[k]; smooth[idx * 3] += nx; smooth[idx * 3 + 1] += ny; smooth[idx * 3 + 2] += nz; }
       }
       let o = 0;
       // A `dynamic` geometry (smooth, plain faces) rewrites its vertices in place, bumping `revision`: each corner's vertex
@@ -4107,7 +4103,7 @@ void main() {
       const pigment = geometry.vertexPigment;
       const glossFaces = geometry.glossFaces || 0;
       let wax = false;
-      const put = (idx, nx, ny, nz, c, offset, e) => {
+      const put = (idx, nx, ny, nz, c, e) => {
         const b = idx * 3;
         if (cornerOf) cornerOf[o / stride] = idx;
         floats[o] = verts[b];
@@ -4122,33 +4118,28 @@ void main() {
         const length = Math.hypot(nx, ny, nz), unit = length ? 511 / length : 0;
         words[o + 3] = (Math.round(nx * unit) & 1023) | (Math.round(ny * unit) & 1023) << 10 | (Math.round(nz * unit) & 1023) << 20;
         const at = (o + 4) * 4;
-        bytes[at] = pigment ? pigment[b] : c[offset];
-        bytes[at + 1] = pigment ? pigment[b+1] : c[offset + 1];
-        bytes[at + 2] = pigment ? pigment[b+2] : c[offset + 2];
+        bytes[at] = pigment ? pigment[b] : c[0];
+        bytes[at + 1] = pigment ? pigment[b+1] : c[1];
+        bytes[at + 2] = pigment ? pigment[b+2] : c[2];
         bytes[at + 3] = wax ? 48 : length * 32;
         floats[o + 5] = e;
         if (source) { floats[o + 6] = source[b]; floats[o + 7] = source[b + 1]; floats[o + 8] = source[b + 2]; }
         o += stride;
       };
       const writeFace = (f, index) => {
-        const ids = packed ? packed.indices : f.i;
-        const begin = packed ? packed.offsets[index] : 0, end = begin + f.i.length;
-        const color = packed ? f.color.data : f.color, offset = packed ? f.color.start : 0;
         wax = index < glossFaces;
+        // Newell's method, stable when leading vertices coincide.
         let nx = 0, ny = 0, nz = 0;
-        // Smooth vertices always take the supplied or accumulated normal in put. Flat faces need Newell's normal.
-        if (!smooth) {
-          for (let k = begin; k < end; k++) {
-            const a = ids[k] * 3, b = ids[k + 1 === end ? begin : k + 1] * 3;
-            nx += (verts[a + 1] - verts[b + 1]) * (verts[a + 2] + verts[b + 2]);
-            ny += (verts[a + 2] - verts[b + 2]) * (verts[a] + verts[b]);
-            nz += (verts[a] - verts[b]) * (verts[a + 1] + verts[b + 1]);
-          }
-          const len = Math.hypot(nx, ny, nz) || 1;
-          nx /= len;
-          ny /= len;
-          nz /= len;
+        for (let k = 0, m = f.i.length; k < m; k++) {
+          const a = f.i[k] * 3, b = f.i[(k + 1) % m] * 3;
+          nx += (verts[a + 1] - verts[b + 1]) * (verts[a + 2] + verts[b + 2]);
+          ny += (verts[a + 2] - verts[b + 2]) * (verts[a] + verts[b]);
+          nz += (verts[a] - verts[b]) * (verts[a + 1] + verts[b + 1]);
         }
+        const len = Math.hypot(nx, ny, nz) || 1;
+        nx /= len;
+        ny /= len;
+        nz /= len;
         // Water, lava, roads and transparent lake water: three, four, five and six times over.
         // The two molten surfaces flank ordinary lava at 120, 128 and 136 in the packed length byte.
         const surface = f.water === "basalt" ? 211/32 : f.water === "magma" ? 3.75 : f.water === "magmaFall" ? 4.25 :
@@ -4173,14 +4164,14 @@ void main() {
         if (!smooth && !given && !source && !pigment) {
           // Flat corners share the exact packed normal, color and material. Quantize just once per face.
           const start = o;
-          put(ids[begin], nx, ny, nz, color, offset, material);
-          for (let k = begin + 1; k < end; k++) {
-            const b = ids[k] * 3;
+          put(f.i[0], nx, ny, nz, f.color, material);
+          for (let k = 1; k < f.i.length; k++) {
+            const b = f.i[k] * 3;
             floats[o] = verts[b]; floats[o + 1] = verts[b + 1]; floats[o + 2] = verts[b + 2];
             words[o + 3] = words[start + 3]; words[o + 4] = words[start + 4]; words[o + 5] = words[start + 5];
             o += stride;
           }
-        } else for (let k = begin; k < end; k++) put(ids[k], nx, ny, nz, color, offset, material);
+        } else for (const idx of f.i) put(idx, nx, ny, nz, f.color, material);
         for (let k = 1; k < f.i.length - 1; k++) {
           indices[n++] = first;
           indices[n++] = first + k;
@@ -4192,21 +4183,19 @@ void main() {
       const special = (f) => f.water || f.lake || f.matrixCave || f.matrixLocalGlyphSurface || f.matrixWorldGlyphSurface || f.matrixPermanentFallback;
       let road = false, plainCount = 0, plainGlass = !!geometry.glass;
       if (dataOnly || geometry.glass || geometry.glassOpacity || geometry.matrixGlyph || geometry.matrixRevealBacking) {
-        for (let index = 0; index < faceCount; index++) {
+        for (let index = 0; index < faces.length; index++) {
           if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
           const f = readFace(index); if (plainGlass && special(f)) plainGlass = false; writeFace(f, index);
         }
       } else {
-        let firstSpecial = -1;
-        for (let index = 0; index < faceCount; index++) {
+        for (let index = 0; index < faces.length; index++) {
           if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
           const f = readFace(index);
           if (f.road) road = true;
-          if (special(f)) { if (firstSpecial < 0) firstSpecial = index; }
-          else writeFace(f, index);
+          if (!special(f)) writeFace(f, index);
         }
         plainCount = n;
-        if (firstSpecial >= 0) for (let index = firstSpecial; index < faceCount; index++) {
+        for (let index = 0; index < faces.length; index++) {
           if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
           const f = readFace(index); if (special(f)) writeFace(f, index);
         }
