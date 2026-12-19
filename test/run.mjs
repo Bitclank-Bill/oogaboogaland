@@ -23547,7 +23547,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
     r.hidden.built && !r.hidden.shown && r.hidden.frames < 600 && r.boxes && r.solids && r.shown && r.poked.lampOn && r.poked.glow > 1 && r.poked.ringing && r.poked.moved && !after.paused.shown && after.paused.held && after.again < 5 && r.denKind === "den",
     JSON.stringify({ hidden: r.hidden, boxes: r.boxes, solids: r.solids, shown: r.shown, poked: r.poked, after }));
 } };
-const hubHearth = { name: "hq hearth", why: "playthrough: visitors can sit facing the fire at either end of each log and get back onto clear ground", run: async (b) => {
+const hubHearth = { name: "hq hearth", why: "playthrough: visitors can sit at either end of every HQ and Disc log and get back onto clear ground", run: async (b) => {
   const result = await b.evaluate(`(() => {
     const B = __ooga, seats = B.headquarters.benches, failed = [];
     B.pilot.possess(B.cavemen.get("w-s-bitcoin"));
@@ -23574,11 +23574,11 @@ const hubHearth = { name: "hq hearth", why: "playthrough: visitors can sit facin
       const player = B.crew.player;
       trips.push([place, arrived, player.root.position.y - player.baseY]);
     }
-    return { count: seats.length, failed, trips };
+    return { hq: seats.filter(s => s.floor === -12.5).length, disc: seats.filter(s => s.floor === -37.5).length, failed, trips };
   })()`);
   record("HQ travel: Map reaches both tiers of each hall and Disc, then returns to the meadow",
     result.trips.every(([, arrived, feet], i) => arrived === true && Math.abs(feet - [-12.5, -7, -23.5, -18, -37.5, 0][i]) < 0.01), JSON.stringify(result.trips));
-  record("HQ hearth: both seats on each log face the basin and have a clear exit", result.count === 12 && !result.failed.length, JSON.stringify(result));
+  record("HQ and Disc: both seats on each log face the centre and have a clear exit", result.hq === 12 && result.disc === 24 && !result.failed.length, JSON.stringify(result));
 } };
 scene("hub", { label: "hq office", query: "pos=0&net=0&islandworld=0&fps=30", opts: { readyMs: 70000 }, steps: [hubOffice, hubHearth] });
 scene("hub", { label: "hq office phone", query: "pos=0&net=0&islandworld=0&fps=30", opts: { w: 390, h: 844, mobile: true, readyMs: 70000 }, steps: [hubOffice, hubHearth] });
@@ -61165,7 +61165,7 @@ const terrainCacheChecks = async () => {
 // must keep its golden digest, and the snapshot's queries, rehydrated after a structured clone (the Worker's and
 // IndexedDB's codec), must answer exactly as the direct build does on a seeded sample of every query.
 // Exact Float64 mesh bytes from the expanded island on Apple silicon and the Linux CI runner.
-const TERRAIN_GOLDEN = process.platform === "darwin" && process.arch === "arm64" ? "55ab8ca7bc7c6cb5" : "3c7ac6a17d1bb2e3";
+const TERRAIN_GOLDEN = process.platform === "darwin" && process.arch === "arm64" ? "5c071bba1f19c016" : "3c7ac6a17d1bb2e3";
 const terrainParityChecks = (BL, island) => {
   const islandDigest = (built) => {
     const h = createHash("sha256"), g = built.geometry, faces = g.faces;
@@ -66104,7 +66104,7 @@ const unitChecks = async () => {
   {
     const basement = headquartersBasementProbe();
     record("headquarters: B1 has a double-height centre and a solid slab under HQ", basement.height === 9.75 && basement.radius === 16 && basement.floor === -23.5 && basement.balcony === -18 && basement.upperFloor === -12.5 && basement.upperSupport === -12.5 && basement.separation === 1.25 && basement.ceiling <= basement.requiredCeiling + 1e-7 && Math.abs(basement.requiredCeiling - basement.ceiling - basement.unit) < 1e-7 && basement.rockCover >= 0.75, JSON.stringify(basement));
-    record("headquarters: both tiers of B1 bedrooms have flat floors, clear connected corridors, exterior windows and solid separating rock", basement.rooms.length === 18 && basement.rooms.filter(r => r.floor === basement.balcony).length === 10 && basement.rooms.every((room, i) => room.index === i && room.basement && (room.floor === basement.floor || room.floor === basement.balcony) && room.ceiling === room.floor + 4.25 && room.radius === (room.floor === basement.floor ? 21.25 : 28.75) && room.width === 5.75 && room.depth === 6 && room.floorSamples === 420 && room.corridorSamples === (room.floor === basement.floor ? 34 : 71) && room.walls.every(Boolean) && room.windowFloor === room.floor && room.resident === null) && basement.commonSamples > 500 && basement.rockSamples > 10000 && basement.failures.length === 0, JSON.stringify({ rooms: basement.rooms, commonSamples: basement.commonSamples, rockSamples: basement.rockSamples, failures: basement.failures }));
+    record("headquarters: both tiers of B1 bedrooms have flat floors, clear connected corridors, exterior windows and solid separating rock", basement.rooms.length === 18 && basement.rooms.filter(r => r.floor === basement.balcony).length === 10 && basement.rooms.every((room, i) => room.index === i && room.basement && (room.floor === basement.floor || room.floor === basement.balcony) && room.ceiling === room.floor + 4.25 && room.radius === (room.floor === basement.floor ? 21.25 : 28.75) && room.width === 6 && room.depth === 8 && room.floorSamples === 609 && room.corridorSamples === (room.floor === basement.floor ? 34 : 71) && room.walls.every(Boolean) && room.windowFloor === room.floor && room.resident === null) && basement.commonSamples > 500 && basement.rockSamples > 10000 && basement.failures.length === 0, JSON.stringify({ rooms: basement.rooms, commonSamples: basement.commonSamples, rockSamples: basement.rockSamples, failures: basement.failures }));
     record("headquarters: every rendered basement floor retains rock to the natural underside and every stacked ramp column preserves its ceiling cover", basement.floorCells > 5000 && basement.renderCells > 500 && basement.footingSamples === basement.floorCells * 3 && basement.footingRock > 1000 && basement.footingAir > 0 && basement.footingRock + basement.footingAir === basement.footingSamples && basement.stackedCells > 1000 && basement.failures.length === 0, JSON.stringify({ floorCells: basement.floorCells, renderCells: basement.renderCells, footingSamples: basement.footingSamples, footingRock: basement.footingRock, footingAir: basement.footingAir, stackedCells: basement.stackedCells, failures: basement.failures }));
     record("headquarters: the two former second-nearest entrances descend gently into the same basement circulation area", basement.ramps.map((ramp) => ramp.index).join("|") === "7|1" && basement.ramps.every((ramp) => ramp.first === -12.5 && ramp.last === basement.balcony && ramp.width === 3.7 && Math.abs(ramp.endRadius - basement.radius) < 1e-6 && ramp.maxSlope < 0.3 && ramp.maxStep < 0.3 && ramp.smoothSamples > 20 && ramp.samples > 50), JSON.stringify(basement.ramps));
   }

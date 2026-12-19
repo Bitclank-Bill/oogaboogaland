@@ -197,11 +197,13 @@
     geometry.rampMarker = { kind: "arrow", direction: "+z" };
     return geometry;
   });
-  // Local +z faces the fire. Both the timber and the seats use this frame.
-  const benches = Array.from({ length: 6 }, (_, i) => {
-    const angle = i * Math.PI / 3, sx = Math.sin(angle), cz = Math.cos(angle);
-    return { x: 4.2 * sx, z: -4.2 * cz, sx, cz, yaw: -angle };
+  // Local +z faces the centre. Both the timber and the seats use this frame.
+  const benchRing = (length, radius, offset) => Array.from({ length }, (_, i) => {
+    const angle = (i + offset) * 2 * Math.PI / length, sx = Math.sin(angle), cz = Math.cos(angle);
+    return { x: radius * sx, z: -radius * cz, sx, cz, yaw: -angle };
   });
+  // Half a step keeps the four cardinal approaches to the Disc open.
+  const benches = benchRing(6, 4.2, 0), discBenches = benchRing(12, 13, 0.5);
   const seatHeight = 0.58;
   // A course goes round the axis like a lathe, but the stones can change colour at each joint.
   // Share the seam and omit the buried faces between courses.
@@ -226,7 +228,7 @@
     course(geo, innerRadius, 0, innerRadius, -0.72, 144, band, 0.09);
     course(geo, innerRadius, -0.72, radius, -0.72, 144, i => i % 2 ? dark : light, 0.09);
     course(geo, radius, -0.72, radius, 0, 144, band, 0.09);
-    return geo;
+    return merge(geo, benchGeometry(discBenches));
   };
   // The walk stays bare above the drop. The lip, coloured stripe and studs all face into the hall
   // below the balcony floor. Inlays sit just above the solid voxel floor, clear of the shaft bevel.
@@ -309,10 +311,10 @@
     }
     return merge(...parts);
   };
-  const room = cached(() => {
+  const benchGeometry = logs => {
     const { bevelBox, turnedY, moved } = BL.models;
     const parts = [];
-    for (const log of benches) {
+    for (const log of logs) {
       const add = piece => parts.push(moved(turnedY(piece, log.yaw), log.x, 0, log.z));
       for (const x of [-0.8, 0.8]) {
         add(bevelBox({ w: 0.45, h: 0.38, d: 0.58, bevel: 0.045, color: STONE[1], offset: { x, y: 0.19 } }));
@@ -324,7 +326,8 @@
       }
     }
     return merge(...parts);
-  });
+  };
+  const room = cached(() => benchGeometry(benches));
   // Cold Storj's dry surround (scene-keep-halls.js), without loading the deferred
   // halls. The same bevelled mesh supplies the collision shell, including the coping.
   const hearth = cached(() => {
@@ -433,5 +436,5 @@
     geo.bunk = { ...BUNK, ladder: { x: ladderX, z: ladderZ } };
     return geo;
   });
-  BL.headquartersModels = { hall, passage, windowFrame, disc, room, hearth, benches, seatHeight, entranceRamp, roomEntrance, rampEntrance, mattress, mattressSteps, mattressPlaceholder, roomSign, rampMarkerLabel, rampMarkerArrow, bunkFrame, BUNK, MATTRESS, ROOM_RADIUS };
+  BL.headquartersModels = { hall, passage, windowFrame, disc, room, hearth, benches, discBenches, seatHeight, entranceRamp, roomEntrance, rampEntrance, mattress, mattressSteps, mattressPlaceholder, roomSign, rampMarkerLabel, rampMarkerArrow, bunkFrame, BUNK, MATTRESS, ROOM_RADIUS };
 })();

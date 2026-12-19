@@ -142,7 +142,7 @@
   };
 
   const build = BL.models.cachedSteps(function* (slice = null) {
-    const dw = FIT.dw, side = 2.375 + dw, back = 2.4, front = 2.395;
+    const dw = FIT.dw, side = 2.375 + dw, back = FIT.depth / 2 - 0.1, front = back - 0.005;
     const bed = bedBox();
     const wood = [], turned = [];
     const slab = (x0, y0, z0, x1, y1, z1, color) => wood.push(box({
@@ -259,7 +259,7 @@
     glass.glass = 0.28;
     yield* pause(slice);
 
-    const wallW = 2 * (dw + 2.4), spanZ = 2.36, wallD = spanZ * 2;
+    const wallW = 2 * (dw + 2.4), spanZ = back, wallD = spanZ * 2;
     const grain = boards(wallD, HEIGHT, false), windowBoards = boards(wallW, HEIGHT, true), doorBoards = boards(wallW, HEIGHT, false);
     const sideGeo = () => {
       const verts = [], faces = [];
@@ -278,12 +278,12 @@
     const doorGeo = pictured(doorBoards, doorVerts, doorFaces, [-wallW / 2, 0, wallW, HEIGHT], 0.04);
     yield* pause(slice);
 
-    const ceil = ceilingPaint(2 * (dw + 2.4), 4.8);
-    const cVerts = [-(dw + 2.4), -2.4, -(HEIGHT - 0.01), dw + 2.4, -2.4, -(HEIGHT - 0.01), dw + 2.4, 2.4, -(HEIGHT - 0.01), -(dw + 2.4), 2.4, -(HEIGHT - 0.01)];
-    const ceiling = pictured(ceil, cVerts, [{ i: [0, 1, 2, 3], color: [255, 255, 255], emissive: 0.72 }], [-(dw + 2.4), -2.4, 2 * (dw + 2.4), 4.8], 0.72);
-    const floorCanvas = floorPaint(2 * (dw + 2.4), 4.8);
-    const fVerts = [-(dw + 2.4), -2.4, 0.01, dw + 2.4, -2.4, 0.01, dw + 2.4, 2.4, 0.01, -(dw + 2.4), 2.4, 0.01];
-    const floor = pictured(floorCanvas, fVerts, [{ i: [0, 1, 2, 3], color: [255, 255, 255], emissive: 0.06 }], [-(dw + 2.4), -2.4, 2 * (dw + 2.4), 4.8], 0.06);
+    const ceil = ceilingPaint(wallW, wallD);
+    const cVerts = [-(dw + 2.4), -back, -(HEIGHT - 0.01), dw + 2.4, -back, -(HEIGHT - 0.01), dw + 2.4, back, -(HEIGHT - 0.01), -(dw + 2.4), back, -(HEIGHT - 0.01)];
+    const ceiling = pictured(ceil, cVerts, [{ i: [0, 1, 2, 3], color: [255, 255, 255], emissive: 0.72 }], [-(dw + 2.4), -back, wallW, wallD], 0.72);
+    const floorCanvas = floorPaint(wallW, wallD);
+    const fVerts = [-(dw + 2.4), -back, 0.01, dw + 2.4, -back, 0.01, dw + 2.4, back, 0.01, -(dw + 2.4), back, 0.01];
+    const floor = pictured(floorCanvas, fVerts, [{ i: [0, 1, 2, 3], color: [255, 255, 255], emissive: 0.06 }], [-(dw + 2.4), -back, wallW, wallD], 0.06);
     const artCanvas = artPaint();
     const artGeo = pictured(artCanvas, [-0.48, -0.34, 0, 0.48, -0.34, 0, 0.48, 0.34, 0, -0.48, 0.34, 0], [{ i: [0, 1, 2, 3], color: [255, 255, 255], emissive: 0.08 }], [-0.48, -0.34, 0.96, 0.68], 0.08);
     yield* pause(slice);

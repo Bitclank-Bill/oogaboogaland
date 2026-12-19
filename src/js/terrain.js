@@ -1173,6 +1173,7 @@
     // The old coordinate keys are permanent contributor identities. Keep the
     // original indices first, including B1's furnished Den (6) and Office (8).
     const bedrooms = (deep, legacy, tiers) => {
+      const width = 6, depth = 8;
       const rooms = [], walk = deep ? basement.room.radius : HEADQUARTERS_ROOM.radius;
       let next = deep ? 10 : 11;
       for (const [floor, radius, pitch, slots] of tiers) {
@@ -1181,8 +1182,8 @@
           const old = legacy[rooms.length], index = old ? old[0] : next++;
           rooms.push({ index, roomKey: old ? old[1] : (deep ? "B1-" : "HQ-") + index, legacy: !!old,
             basement: deep, balcony: floor === (deep ? basement.balconyFloor : -7), angle, radius, ...at(radius),
-            width: 5.75, depth: 6, corridorWidth: 2.6, height: HEADQUARTERS_HEIGHT, window: true, floor,
-            ceiling: floor + HEADQUARTERS_HEIGHT, approach: at(walk - 1.25), entrance: at(walk + 0.25), back: at(radius + 2.8) });
+            width, depth, corridorWidth: 2.6, height: HEADQUARTERS_HEIGHT, window: true, floor,
+            ceiling: floor + HEADQUARTERS_HEIGHT, approach: at(walk - 1.25), entrance: at(walk + 0.25), back: at(radius + depth / 2 - 0.2) });
         }
       }
       return rooms;

@@ -2809,11 +2809,15 @@
     placed.push(room);
     solids.add(room);
     const benches = [];
-    for (const log of headquartersModels.benches) for (const along of [-0.55, 0.55]) {
-      const x = log.x + along * log.cz, z = log.z + along * log.sx;
-      benches.push({ kind: "bench", x, y: floor + headquartersModels.seatHeight, z, floor, ry: Math.atan2(-x, -z), sitter: null,
-        walkAt: { x: x - 0.85 * log.sx, z: z + 0.85 * log.cz } });
-    }
+    const addSeats = (logs, floor) => {
+      for (const log of logs) for (const along of [-0.55, 0.55]) {
+        const x = log.x + along * log.cz, z = log.z + along * log.sx;
+        benches.push({ kind: "bench", x, y: floor + headquartersModels.seatHeight, z, floor, ry: Math.atan2(-x, -z), sitter: null,
+          walkAt: { x: x - 0.85 * log.sx, z: z + 0.85 * log.cz } });
+      }
+    };
+    addSeats(headquartersModels.benches, floor);
+    addSeats(headquartersModels.discBenches, island.disc.floor);
     const entrances = [], lights = [], mattresses = [], roomSigns = [], rampMarkers = [], lazyBeds = [];
     const addEntrance = (node, roomIndex, lower, ramp = false) => {
       node.sightSolid = true;

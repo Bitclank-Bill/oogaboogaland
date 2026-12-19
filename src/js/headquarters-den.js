@@ -1,7 +1,7 @@
 // Cached geometry for the one dressed sleeping room, basement room 6 (door sign 3D3C7381), in the room's own frame:
 // origin on the floor at the room's centre, +z toward the window, +x toward the bed's wall (the left as you walk
-// in), so the scene turns it by `PI - room.angle`. `fit(room)` comes first: it reads the room's width and corridor,
-// so the set stands against the walls of any 5 or 5.5 m room and the curtain fills its corridor. `SWAP` -1 puts the
+// in), so the scene turns it by `PI - room.angle`. `fit(room)` comes first: it reads the room's dimensions,
+// so the set stands against the walls of the room and the curtain fills its corridor. `SWAP` -1 puts the
 // poster, its tunnel and miner on the bed's wall and the tank and skeleton painting on the right (+1 the reverse);
 // the desk keeps its side, since the bed is always rear-left. Round things are turned on a
 // lathe or drawn along a path and shaded smooth (`turned`, `ball`, the shared `tube` and `torus`); flat ones keep
@@ -26,7 +26,7 @@
   const SWAP = -1;
   // Authored for a 5 m room; `out` moves anything more than 0.9 m off the centre line out by the room's extra
   // half-width, and `swap` mirrors the poster's and the tank's pieces to their side before that.
-  const FIT = { dw: 0, corridor: 3.7, room: null };
+  const FIT = { dw: 0, depth: 5, corridor: 3.7, room: null };
   const out = (x) => x + (x > 0.9 ? FIT.dw : x < -0.9 ? -FIT.dw : 0);
   const AT = {
     poster: { x: 0, y: 2.3, z: -1 },
@@ -1030,6 +1030,8 @@
     if (FIT.room) { if (FIT.room !== room.index + (room.basement ? 11 : 0)) throw new Error("The den is fitted to one room per page"); return; }
     FIT.room = room.index + (room.basement ? 11 : 0);
     FIT.dw = room.width / 2 - 2.5;
+    FIT.depth = room.depth;
+    AT.curtain.z = -room.depth / 2 - 1.4;
     FIT.corridor = room.corridorWidth ?? room.width - 1.3;
     const strands = Math.floor((FIT.corridor - 0.5) / 0.3) + 1;
     for (let i = 0; i < strands; i++) AT.curtain.xs.push(-(strands - 1) * 0.15 + i * 0.3);
