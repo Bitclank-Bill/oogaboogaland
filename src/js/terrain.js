@@ -77,6 +77,13 @@
     }
     return { data, sx, sy, sz, unit, origin: { x: origin.x + min[0] * unit, y: origin.y + min[1] * unit, z: origin.z + min[2] * unit }, palette: [null, ...palette.map((c) => typeof c === "string" ? hexToRgb(c) : c)] };
   };
+  // Only the entrances and their chambers need ownership labels. Allocate short
+  // runs of the same flat grid on first write instead of duplicating the whole cap.
+  const caveLabel = (pages, index) => pages[index >>> 9]?.[index & 511] || 0;
+  const markCave = (pages, index, cave) => {
+    const page = pages[index >>> 9] ||= new Uint8Array(512);
+    page[index & 511] = cave;
+  };
   // Exposed grid faces, greedy-meshed one slice at a time.
   const DIR_BIT = 0x100, FLOOR_DETAIL_BIT = 0x4000;
   const gridGeometrySteps = function* (grid, { unit, palette, origin = { x: 0, y: 0, z: 0 }, matrixCaves = null, floorRooms = [], cutawayPathKeys = null, cutawayPathBottoms = null, cutawayWindowMask = null, cutawayWindowTops = null, cutawayWindowCeilings = null }, slice = null) {
@@ -152,7 +159,7 @@
               windowColumnMask[n] = key ? column + 1 : 0;
             }
           }
-          const cave = matrixCaves && (a && !b && k < nd ? matrixCaves[base] : !a && b && k > 0 ? matrixCaves[base - sd] : 0);
+          const cave = matrixCaves && (a && !b && k < nd ? caveLabel(matrixCaves, base) : !a && b && k > 0 ? caveLabel(matrixCaves, base - sd) : 0);
           mask[n] = a && !b ? a | DIR_BIT | (cave << 9) : b | (cave << 9);
           if (i < i0) i0 = i;
           if (i > i1) i1 = i;
@@ -261,7 +268,7 @@
       for (let dx = 0; dx < sx; dx++) { yield* pause(slice); for (let dy = 0; dy < sy; dy++) {
         const source = ((x + dx) * grid.sy + y + dy) * grid.sz + z, target = (dx * sy + dy) * sz;
         for (let dz = 0; dz < sz; dz++) {
-          const label = labels[source + dz];
+          const label = caveLabel(labels, source + dz);
           if (label > 0 && label <= 8) data[target + dz] = label;
         }
       } }
@@ -317,7 +324,8 @@
   const PATH_HALF = 0.75;
   const RING_HALF = PATH_HALF * 1.5;
   const PATH_UNIT = UNIT / 2;
-  const PATH_CAPACITY = 32768;
+  // At constant path width the spokes and the largest loading ring grow with radius.
+  const PATH_CAPACITY = Math.ceil(32768 * RADIUS / 30);
   const PATH_LIFT = 0.006;
   const MASTER_PATH_CENTER = 2;
   const GATE_Z = -(RADIUS - 2), PASS_HALF = 2.5, PASS_TOP = 5, TRAIL_HALF = 1;
@@ -868,7 +876,7 @@
     const grid = makeGrid(SX, SY, SZ);
     // Ownership follows carved empty cells so merged exterior faces cannot inherit a cave's Matrix layer from a
     // shared bounding box.
-    let matrixCaves = new Uint8Array(grid.data.length);
+    let matrixCaves = new Array(Math.ceil(grid.data.length / 512)).fill(null);
     // Surface cave floor/ceiling in quarter-unit cells, six bits each spanning -8..7.5; ceiling 63 is open sky.
     const cavities = new Uint16Array(SX * SZ);
     const lowerCavities = new Uint16Array(SX * SZ);
@@ -1072,7 +1080,7 @@
           for (let gy = SURFACE; gy <= gyTop; gy++) {
             grid.set(gx, gy, gz, 0);
             // The opening lies at local z=.5; the exterior rim stays in global coordinates.
-            if (along > e - 0.48) matrixCaves[grid.index(gx, gy, gz)] = caveIndex;
+            if (along > e - 0.48) markCave(matrixCaves, grid.index(gx, gy, gz), caveIndex);
           }
           if (grid.has(gx, SURFACE - 1, gz)) {
             const ceiling = grid.has(gx, gyTop + 1, gz) ? Math.round((gyTop + 1 - SURFACE) * UNIT) : 0;
@@ -1247,7 +1255,7 @@
           if (along > frame.e - 0.48 && along < ROOM.to && across < ROOM.w / 2) {
             const index = frames.indexOf(frame) + 1;
             for (let gy = SURFACE + Math.floor(floor / UNIT) - 1; gy < SURFACE + Math.ceil((floor + 3.5) / UNIT); gy++) {
-              if (!grid.has(gx, gy, gz)) matrixCaves[grid.index(gx, gy, gz)] = index;
+              if (!grid.has(gx, gy, gz)) markCave(matrixCaves, grid.index(gx, gy, gz), index);
             }
           }
         }
@@ -1667,7 +1675,11 @@
         if (remaining.length) {
           const cuts = prior ? prior.cuts : [];
           cuts.push(planes);
-          windowCuts.set(id, { color, fragments: remaining, cuts, gx, gz, minX: x, minY: y, minZ: z, matrixCave: prior ? prior.matrixCave : matrixCaves[id] || matrixCaves[id + SZ] || matrixCaves[id - SZ] || matrixCaves[id + 1] || matrixCaves[id - 1] || matrixCaves[id + SY * SZ] || matrixCaves[id - SY * SZ] || 0 });
+          const matrixCave = prior ? prior.matrixCave : caveLabel(matrixCaves, id)
+            || caveLabel(matrixCaves, id + SZ) || caveLabel(matrixCaves, id - SZ)
+            || caveLabel(matrixCaves, id + 1) || caveLabel(matrixCaves, id - 1)
+            || caveLabel(matrixCaves, id + SY * SZ) || caveLabel(matrixCaves, id - SY * SZ);
+          windowCuts.set(id, { color, fragments: remaining, cuts, gx, gz, minX: x, minY: y, minZ: z, matrixCave });
         }
         else windowCuts.delete(id);
       }
