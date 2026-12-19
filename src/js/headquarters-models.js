@@ -196,17 +196,48 @@
     geometry.rampMarker = { kind: "arrow", direction: "+z" };
     return geometry;
   });
+  // Local +z faces the fire. Both the timber and the seats use this frame.
+  const benches = Array.from({ length: 6 }, (_, i) => {
+    const angle = i * Math.PI / 3, sx = Math.sin(angle), cz = Math.cos(angle);
+    return { x: 4.2 * sx, z: -4.2 * cz, sx, cz, yaw: -angle };
+  });
+  const seatHeight = 0.58;
   const room = cached(() => {
-    const parts = [box({ w: 1.3, h: 0.04, d: 1.3, color: "#39352d", offset: { y: 0.025 } })];
-    for (let i = 0; i < 10; i++) {
-      const angle = i * Math.PI / 5;
-      parts.push(box({ w: 0.48, h: 0.22 + i % 3 * 0.045, d: 0.44, color: STONE[i % STONE.length], offset: { x: Math.sin(angle) * 0.95, y: 0.11, z: Math.cos(angle) * 0.95 } }));
+    const { bevelBox, turnedY, moved } = BL.models;
+    const parts = [];
+    for (const log of benches) {
+      const add = piece => parts.push(moved(turnedY(piece, log.yaw), log.x, 0, log.z));
+      for (const x of [-0.8, 0.8]) {
+        add(bevelBox({ w: 0.45, h: 0.38, d: 0.58, bevel: 0.045, color: STONE[1], offset: { x, y: 0.19 } }));
+      }
+      // Bark under the split face, with a lighter heartwood stripe along the grain.
+      add(bevelBox({ w: 2.15, h: 0.16, d: 0.52, bevel: 0.045, color: "#5c3826", offset: { y: seatHeight - 0.12 } }));
+      for (const [z, d, color] of [[-0.18, 0.11, "#af7543"], [-0.085, 0.08, "#c38c55"], [0.095, 0.28, "#af7543"]]) {
+        add(box({ w: 2.15, h: 0.04, d, color, offset: { y: seatHeight - 0.02, z } }));
+      }
     }
-    for (const x of [-2.6, 2.6]) {
-      parts.push(box({ w: 0.52, h: 0.2, d: 2.15, color: "#735338", offset: { x, y: 0.48 } }));
-      for (const z of [-0.8, 0.8]) parts.push(box({ w: 0.58, h: 0.38, d: 0.45, color: STONE[1], offset: { x, y: 0.19, z } }));
+    return merge(...parts);
+  });
+  // Cold Storj's dry surround (scene-keep-halls.js), without loading the deferred
+  // halls. The same bevelled mesh supplies the collision shell, including the coping.
+  const hearth = cached(() => {
+    const { bevelBox, turnedY, moved } = BL.models;
+    const parts = [], stone = ["#17181b", "#1d1e22", "#121316"];
+    const r = 1.5, rim = 0.6, count = 16, ch = (0.45 - 0.12) / 2;
+    const width = 2 * (r + rim) * Math.sin(Math.PI / count) - 0.02;
+    for (let row = 0; row < 3; row++) for (let i = 0; i < count; i++) {
+      const angle = (i + (row === 1 ? 0.5 : 0)) * Math.PI * 2 / count;
+      const block = row < 2
+        ? bevelBox({ w: width, h: ch + 0.01, d: rim, color: stone[(i + row) % stone.length], bevel: 0.06 })
+        : bevelBox({ w: width + 0.04, h: 0.12, d: rim + 0.12, color: "#2c2d32", bevel: 0.04 });
+      parts.push(turnedY(moved(block, 0, row < 2 ? (row + 0.5) * ch : 2 * ch + 0.06, r + rim / 2), angle));
     }
-    parts.push(box({ w: 0.85, h: 0.17, d: 0.18, color: "#51402d", offset: { y: 0.1, z: -0.15 } }), box({ w: 0.18, h: 0.14, d: 0.92, color: "#63472f", offset: { x: 0.15, y: 0.23 } }));
+    parts.push(BL.models.lathe({ profile: [[r, 0], [r, 0.08], [0, 0.08]], segments: count, color: "#30221e" }));
+    for (let i = 0; i < 8; i++) {
+      const angle = i * Math.PI / 4;
+      parts.push(turnedY(bevelBox({ w: 1.3, h: 0.22, d: 0.24, bevel: 0.045, color: i % 2 ? "#5a3929" : "#40291c",
+        offset: { x: 0.54, y: 0.19 + i % 2 * 0.16, z: 0.32 } }), angle));
+    }
     return merge(...parts);
   });
   // Rough cairns sit outside the clear entrance at x = +/-2.3; the slope begins between them.
@@ -285,5 +316,5 @@
     geo.bunk = { ...BUNK, ladder: { x: ladderX, z: ladderZ } };
     return geo;
   });
-  BL.headquartersModels = { room, entranceRamp, roomEntrance, rampEntrance, mattress, mattressSteps, mattressPlaceholder, roomSign, rampMarkerLabel, rampMarkerArrow, bunkFrame, BUNK, MATTRESS, ROOM_RADIUS };
+  BL.headquartersModels = { room, hearth, benches, seatHeight, entranceRamp, roomEntrance, rampEntrance, mattress, mattressSteps, mattressPlaceholder, roomSign, rampMarkerLabel, rampMarkerArrow, bunkFrame, BUNK, MATTRESS, ROOM_RADIUS };
 })();

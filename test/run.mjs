@@ -23498,8 +23498,27 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
     r.hidden.built && !r.hidden.shown && r.hidden.frames < 600 && r.boxes && r.solids && r.shown && r.poked.lampOn && r.poked.glow > 1 && r.poked.ringing && r.poked.moved && !after.paused.shown && after.paused.held && after.again < 5 && r.denKind === "den",
     JSON.stringify({ hidden: r.hidden, boxes: r.boxes, solids: r.solids, shown: r.shown, poked: r.poked, after }));
 } };
-scene("hub", { label: "hq office", query: "pos=0&net=0&islandworld=0&fps=30", opts: { readyMs: 70000 }, steps: [hubOffice] });
-scene("hub", { label: "hq office phone", query: "pos=0&net=0&islandworld=0&fps=30", opts: { w: 390, h: 844, mobile: true, readyMs: 70000 }, steps: [hubOffice] });
+const hubHearth = { name: "hq hearth", why: "playthrough: visitors can sit facing the fire at either end of each log and get back onto clear ground", run: async (b) => {
+  const result = await b.evaluate(`(() => {
+    const B = __ooga, seats = B.headquarters.benches, failed = [];
+    B.pilot.possess(B.cavemen.get("w-s-bitcoin"));
+    for (const seat of seats) {
+      const p = { x: seat.walkAt.x, y: seat.floor, z: seat.walkAt.z };
+      B.pilot.navigate({ position: p, yaw: seat.ry + Math.PI, pitch: 0.25, dist: 4 });
+      B.advance(0.1);
+      const sat = B.crew.sitPlayer(seat), player = B.crew.player;
+      B.advance(0.1);
+      const facing = Math.cos(player.root.rotation.y - Math.atan2(-seat.x, -seat.z));
+      const held = sat && seat.sitter === player && player.camp.seat === seat && facing > 0.99 && !player.camp.burning;
+      const up = B.crew.standPlayer(), at = player.root.position;
+      if (!held || !up || seat.sitter || Math.hypot(at.x - p.x, at.z - p.z) > 0.01) failed.push({ p, held, up, facing });
+    }
+    return { count: seats.length, failed };
+  })()`);
+  record("HQ hearth: both seats on each log face the basin and have a clear exit", result.count === 12 && !result.failed.length, JSON.stringify(result));
+} };
+scene("hub", { label: "hq office", query: "pos=0&net=0&islandworld=0&fps=30", opts: { readyMs: 70000 }, steps: [hubOffice, hubHearth] });
+scene("hub", { label: "hq office phone", query: "pos=0&net=0&islandworld=0&fps=30", opts: { w: 390, h: 844, mobile: true, readyMs: 70000 }, steps: [hubOffice, hubHearth] });
 // The hosted page as `npm run build:site` stages it: each `data-defer` group leaves the built page for its own same-origin
 // file, served here behind a switch (`refused`, path prefixes) that answers 503, as a deploy mid-flight can, and the page's
 // own script, jumbotron snapshot and stylesheet follow (`--page-assets`). The source and portable pages keep every group

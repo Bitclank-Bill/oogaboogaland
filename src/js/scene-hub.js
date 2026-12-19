@@ -1501,7 +1501,7 @@
     rig.root.lampRig = rig;
     fireRigs.push(rig);
     firePitRig = rig;
-    fireHazards.push({ node: rig.root, boxes: rig.boxes, pit, x: p.x, y: pit.position.y, z: p.z, avoidRadius: FIRE_AVOID_RADIUS });
+    fireHazards.push({ node: rig.root, boxes: rig.boxes, pit, x: p.x, y: pit.position.y, z: p.z, scale: 1, avoidRadius: FIRE_AVOID_RADIUS });
     claim(p.x, p.z, 1.4);
     // Spare concentric rings let the whole chilling roster arrive together.
     // Keep the original six seats first; ordinary strolls still use that ring.
@@ -2952,7 +2952,11 @@
     placed.push(room);
     solids.add(room);
     const benches = [];
-    for (const x of [-2.6, 2.6]) for (const z of [-0.55, 0.55]) benches.push({ kind: "bench", x, y: floor + 0.58, z, floor, ry: Math.atan2(-x, -z), sitter: null, walkAt: { x: x - Math.sign(x) * 0.85, z } });
+    for (const log of headquartersModels.benches) for (const along of [-0.55, 0.55]) {
+      const x = log.x + along * log.cz, z = log.z + along * log.sx;
+      benches.push({ kind: "bench", x, y: floor + headquartersModels.seatHeight, z, floor, ry: Math.atan2(-x, -z), sitter: null,
+        walkAt: { x: x - 0.85 * log.sx, z: z + 0.85 * log.cz } });
+    }
     const entrances = [], lights = [], mattresses = [], roomSigns = [], rampMarkers = [], lazyBeds = [];
     const addEntrance = (node, roomIndex, lower, ramp = false) => {
       node.sightSolid = true;
@@ -3054,16 +3058,17 @@
       const p = ramp.samples[30], angle = Math.atan2(p.x, -p.z), radius = Math.hypot(p.x, p.z) - 1.6;
       torchAt(Math.sin(angle) * radius, p.y + 0.6, -Math.cos(angle) * radius);
     }
-    const firepit = createNode({ position: { x: 0, y: floor, z: 0 }, geometry: hubModels.firepit() });
+    const firepit = createNode({ position: { x: 0, y: floor, z: 0 }, geometry: headquartersModels.hearth() });
     solids.add(firepit);
     // The island's voxel flame burns in the HQ hearth too; its embers are the hub's critter batch at the hearth.
-    const rig = BL.blaze.createVoxelRig({ scale: 1, sightHidden: true });
+    const scale = 2, rig = BL.blaze.createVoxelRig({ scale, sightHidden: true });
     addChild(firepit, rig.root);
     fireRigs.push(rig);
-    fireHazards.push({ node: rig.root, boxes: rig.boxes, pit: firepit, x: 0, y: floor, z: 0, avoidRadius: FIRE_AVOID_RADIUS });
+    // The shared rig stores its ignition boxes in unscaled local coordinates.
+    fireHazards.push({ node: rig.root, boxes: rig.boxes.map(n => n * scale), pit: firepit, x: 0, y: floor, z: 0, scale, avoidRadius: FIRE_AVOID_RADIUS * scale });
     addChild(root, firepit);
     placed.push(firepit);
-    const hearth = { id: "headquarters:hearth", node: rig.root, rig, x: 0, y: floor + 0.6, z: 0, phase: 23 };
+    const hearth = { id: "headquarters:hearth", node: rig.root, rig, x: 0, y: floor + 0.6 * scale, z: 0, phase: 23 };
     lights.push(hearth);
     // The hearth is the only shared HQ point light.
     // Windows and ramp torches stay physical/emissive; no camera-proximity light spills into an unclaimed room.
@@ -5633,8 +5638,8 @@
       if (!hazard.node.visible) continue;
       const t = distance ? clamp(((hazard.x - x) * dx + (hazard.z - z) * dz) / distance, 0, 1) : 0;
       const feet = y + (p.y - y) * t - cave.baseY;
-      if (feet < hazard.y + FIRE_TOP && feet + cave.bodyHeight > hazard.y + FIRE_BOTTOM
-        && (x + dx * t - hazard.x) ** 2 + (z + dz * t - hazard.z) ** 2 < FIRE_CONTACT_RADIUS ** 2) { crew.ignite(cave); break; }
+      if (feet < hazard.y + FIRE_TOP * hazard.scale && feet + cave.bodyHeight > hazard.y + FIRE_BOTTOM * hazard.scale
+        && (x + dx * t - hazard.x) ** 2 + (z + dz * t - hazard.z) ** 2 < (FIRE_CONTACT_RADIUS * hazard.scale) ** 2) { crew.ignite(cave); break; }
     }
   };
   // Flames are traversable by the visitor, but voluntary NPC steps keep a
@@ -5645,7 +5650,7 @@
     const dx = toX - x, dy = toY - y, dz = toZ - z, length = dx * dx + dz * dz;
     for (const hazard of fireHazards) {
       if (!hazard.pit.visible) continue;
-      const low = hazard.y + FIRE_BOTTOM - height, high = hazard.y + FIRE_TOP;
+      const low = hazard.y + FIRE_BOTTOM * hazard.scale - height, high = hazard.y + FIRE_TOP * hazard.scale;
       let enter = 0, exit = 1;
       if (dy) {
         const a = (low - y) / dy, b = (high - y) / dy;
@@ -10443,8 +10448,8 @@
     const dx = toX - x, dz = toZ - z;
     const turn = Math.atan2(Math.sin(toHeading - fromHeading), Math.cos(toHeading - fromHeading));
     for (const hazard of fireHazards) {
-      if (!hazard.pit.visible || Math.max(y, toY) + entry.height <= hazard.y + FIRE_BOTTOM
-        || Math.min(y, toY) >= hazard.y + FIRE_TOP) continue;
+      if (!hazard.pit.visible || Math.max(y, toY) + entry.height <= hazard.y + FIRE_BOTTOM * hazard.scale
+        || Math.min(y, toY) >= hazard.y + FIRE_TOP * hazard.scale) continue;
       const reach = hazard.avoidRadius + Math.max(Math.abs(forward) + halfForward, halfSide);
       const hx = x - hazard.x, hz = z - hazard.z;
       const t = dx * dx + dz * dz ? clamp(-(hx * dx + hz * dz) / (dx * dx + dz * dz), 0, 1) : 0;
@@ -10962,7 +10967,7 @@
       const hazard = fireHazards[i];
       if (!hazard.node.visible) continue;
       const boxes = hazard.boxes;
-      const reach = entry.gorilla.bodyRadius + 0.5;
+      const reach = entry.gorilla.bodyRadius + 0.5 * hazard.scale;
       for (let s = 0; s <= samples; s++) {
         const k = s / samples, x = lerp(fromX, p.x, k), y = lerp(fromY, p.y, k), z = lerp(fromZ, p.z, k);
         if (Math.hypot(x - hazard.x, z - hazard.z) > reach) continue;
