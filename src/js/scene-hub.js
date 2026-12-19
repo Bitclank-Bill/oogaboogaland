@@ -3008,9 +3008,14 @@
       const height = deck.ceiling - deck.floor;
       frameRamp(ramp, radius * Math.sin(a), deck.floor, -radius * Math.cos(a), yaw, level === basement,
         level === basement ? height - 0.5 : 3.5 - island.unit, height + island.unit);
-      const r = radius - 3.65;
-      board(level === basement ? "HQ" : "Surface", -side, r * Math.sin(a) - side * 0.23 * Math.cos(a),
-        deck.floor, -r * Math.cos(a) - side * 0.23 * Math.sin(a), yaw, 0.7);
+      if (level === basement) {
+        // The east and west walls face the shaft just south of each B1 hallway.
+        board("HQ", -side, side * level.room.radius, deck.floor, 0, -side * Math.PI / 2, 0.7);
+      } else {
+        const r = radius - 3.65;
+        board("Surface", -side, r * Math.sin(a) - side * 0.23 * Math.cos(a),
+          deck.floor, -r * Math.cos(a) - side * 0.23 * Math.sin(a), yaw, 0.7);
+      }
     }
     // Map destinations remain at the ramp mouths.
     // The sampled routes run on across the flat floor after the slope ends.
