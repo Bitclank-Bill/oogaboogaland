@@ -28631,9 +28631,10 @@ const hubJumbotron = { name: "hub jumbotron", why: "rule: the island rotation st
     const expected = types.flatMap(type => [type + "/a", type + "/b"]).join(",");
     const stableOrder = order(tied) === expected && order(tied.reverse()) === expected;
     const atRim = j.node.position.x === 0 && j.node.position.z === B.island.radius - 1.5
+      && Math.abs(j.boardToWorld(j.canvas.width / 2, 54).x) < 1e-5
       && B.island.surfaceAt(0, j.node.position.z) === 2.5
       && j.node.scale.y === 2.6 && j.node.scale.x === 1.25 * j.node.scale.y
-      && Math.abs(j.boardToWorld(120, 0).y - j.boardToWorld(120, 108).y - 3.7752) < 1e-5
+      && Math.abs(j.boardToWorld(j.canvas.width / 2, 0).y - j.boardToWorld(j.canvas.width / 2, 108).y - 3.7752) < 1e-5
       && Math.abs(j.node.position.y + BL.jumbotron.TOP * j.node.scale.y - 2.5 - 1.04 * (BL.scenes.hub.debug.copy.treetop - 2.5)) < 1e-5;
     return { atRim, count: j.count, captions, wrapped, differs: plain !== drafted, stableOrder,
       filtered, ownerOnly, restoredOwner, bufferCreates, bufferDeletes, cycleStable, rewarm,
@@ -28641,7 +28642,7 @@ const hubJumbotron = { name: "hub jumbotron", why: "rule: the island rotation st
         && surfaceGeometry.imageSurface.version > initialRevision };
   })()`);
   const orgBoards = ["commits", "prs", "reviews", "comments", "issues"].map((t) => "org · " + t);
-  record("hub jumbotron: the south rim board rotates org activity, readers filter repositories, and attributed users appear once with saved alias selections restored", r.atRim && r.count === 7 && r.captions[0] === "Recent activity" && r.captions[1] === "Org totals" && orgBoards.every((c, i) => r.captions[2 + i] === c) && r.wrapped === "Recent activity" && r.filtered && r.ownerOnly && r.restoredOwner, JSON.stringify(r));
+  record("hub jumbotron: the south rim board rotates org activity, readers filter repositories, and attributed users appear once with saved alias selections restored", r.atRim && r.count === 7 && r.captions[0] === "Recent" && r.captions[1] === "Org totals" && orgBoards.every((c, i) => r.captions[2 + i] === c) && r.wrapped === "Recent" && r.filtered && r.ownerOnly && r.restoredOwner, JSON.stringify(r));
   record("hub jumbotron: equal-time recent events use merge, PR, commit, review, issue, comment priority and stable event keys", r.stableOrder, JSON.stringify({ stableOrder: r.stableOrder }));
   record("hub jumbotron: a draft PR changes the stable canvas ticker and exact chrome cycles without GPU buffer churn, including after records are pruned", r.differs && r.stable && r.bufferCreates === 0 && r.bufferDeletes === 0 && r.cycleStable && r.rewarm, JSON.stringify({ differs: r.differs, stable: r.stable, bufferCreates: r.bufferCreates, bufferDeletes: r.bufferDeletes, cycleStable: r.cycleStable, rewarm: r.rewarm }));
 } };
@@ -28735,7 +28736,7 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
   await press(second, ".board-nav [data-action='board-next']");
   await move(second, mobile ? 0 : 760, mobile ? 400 : 80);
   for (let pass = 0; pass < 2; pass++) {
-    const expected = { "Recent activity": pass === 0, "Org totals": pass === 1 };
+    const expected = { "Recent": pass === 0, "Org totals": pass === 1 };
     if (pass) for (const row of await read()) await press(row.id, ".board-screen");
     const before = await read();
     const saved = await untilPage(b, `(() => {
@@ -28754,7 +28755,7 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
     if (process.env.OOGATRON_SHOTS) await b.screenshot(join(process.env.OOGATRON_SHOTS, `oogatron-${mode}-${pass + 1}.png`));
   }
   if (!mobile) {
-    const row = (await read()).find(row => row.caption === "Recent activity");
+    const row = (await read()).find(row => row.caption === "Recent");
     await b.evaluate(`document.getElementById(${JSON.stringify(row.id)}).querySelector('.board-screen').focus()`);
     await b.key("Enter");
     const hidden = (await read()).find(entry => entry.id === row.id);
@@ -28762,7 +28763,7 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
     const shown = (await read()).find(entry => entry.id === row.id);
     record("Oogatron desktop: Enter and Space toggle the focused screen", !hidden.head && !hidden.foot && shown.head && shown.foot, JSON.stringify({ hidden, shown }));
   }
-  const neighbours = await read(), moving = neighbours.find(row => row.caption === "Recent activity"), fixed = neighbours.find(row => row.caption === "Org totals");
+  const neighbours = await read(), moving = neighbours.find(row => row.caption === "Recent"), fixed = neighbours.find(row => row.caption === "Org totals");
   const viewport = await b.evaluate("({ width: innerWidth, height: innerHeight })");
   const stopped = await move(moving.id, mobile ? moving.x : viewport.width - moving.width, mobile ? viewport.height : moving.y, true);
   const separate = stopped.screenX + stopped.screenWidth <= fixed.screenX + 0.02 || fixed.screenX + fixed.screenWidth <= stopped.screenX + 0.02
@@ -28793,7 +28794,7 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
         && Math.abs(smaller.x + smaller.width - wider.x - wider.width) < 1
         && Math.abs(smaller.y + smaller.height - wider.y - wider.height) < 1, JSON.stringify({ wider, smaller }));
   }
-  const edge = (await read()).find(row => row.caption === "Recent activity"), viewportHeight = await b.evaluate("innerHeight");
+  const edge = (await read()).find(row => row.caption === "Recent"), viewportHeight = await b.evaluate("innerHeight");
   await move(edge.id, edge.x, viewportHeight - (edge.screenY - edge.y + edge.screenHeight));
   await press(edge.id, ".board-screen");
   const docked = (await read()).find(row => row.caption === edge.caption);

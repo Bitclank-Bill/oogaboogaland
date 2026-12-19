@@ -306,14 +306,14 @@
     // Center the heading over a three-character slot. Shorter ages end on the same edge as 10M.
     const ageRight = width - 6, ageWidth = 16;
     if (reader) {
-      header(ctx, "Recent activity", "", PALETTE.accent, width);
+      header(ctx, "Recent", "", PALETTE.accent, width);
       drawText(ctx, "Age", ageRight - ageWidth / 2, 3, PALETTE.dim, 1, "center");
       if (repo) rightText(ctx, shortLabel(repo, 59 + extra), typeX - 5, 3, PALETTE.dim);
       else drawText(ctx, params?.multi ? "Multi repo" : "Repository", repoX, 3, PALETTE.dim);
       drawText(ctx, "Action", typeX, 3, PALETTE.dim);
     } else {
-      header(ctx, "RECENT ACTIVITY", "AGE", PALETTE.accent, width);
-      rightText(ctx, "REPOSITORY", typeX - 5, 3, PALETTE.dim);
+      header(ctx, "RECENT", "AGE", PALETTE.accent, width);
+      drawText(ctx, "REPOSITORY", repoX, 3, PALETTE.dim);
       drawText(ctx, "ACTION", typeX, 3, PALETTE.dim);
     }
     const rows = params?.rows || model.recent;
@@ -735,7 +735,7 @@
     let lastSwitchAt = 0;
     let resetRotation = false;
     let dirty = true;
-    // All canvases use one minute-aligned age sample, even when painted at different times or paused on Recent Activity.
+    // All canvases use one minute-aligned age sample, even when painted at different times or paused on Recent.
     let recentNow = Math.floor(Date.now() / 60000) * 60000;
     // World->local for board taps, cached: the cabinet never moves once placed.
     const tapInverse = new Float32Array(16);
@@ -882,8 +882,8 @@
 
     // The slide's name for a caption: the view and, for a repository or a leaderboard, whose.
     const captionOf = (v) => {
-      if (v.name === "recent") return v.params?.repo ? `${v.params.repo} · recent activity`
-        : v.params?.scope === "multi" ? "Multi · recent activity" : "Recent activity";
+      if (v.name === "recent") return v.params?.repo ? `${v.params.repo} · recent`
+        : v.params?.scope === "multi" ? "Multi · recent" : "Recent";
       if (v.name === "totals") return v.params?.scope === "multi" ? "Multi totals" : "Org totals";
       if (v.name === "repo") return `${v.params.name} totals`;
       return `${v.params.repo || (v.params.scope === "multi" ? "multi" : "org")} · ${v.params.type}`;
