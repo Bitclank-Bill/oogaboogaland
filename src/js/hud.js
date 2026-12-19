@@ -1162,6 +1162,10 @@
         el.boardScreen.tabIndex = 0;
         el.boardScreen.setAttribute("role", "button");
         el.boardScreen.setAttribute("aria-label", "Toggle Oogatron header and footer");
+        el.boardFilter.title = "Filter activity";
+        el.boardPrev.title = "Previous page";
+        el.boardNext.title = "Next page";
+        el.boardResize.title = "Drag to resize";
       }
       el.boardFilter.setAttribute("aria-controls", el.boardFilterMenu.id);
       el.boardFilterRepos.setAttribute("aria-controls", el.boardFilterList.id);
@@ -1198,6 +1202,7 @@
         const row = (value, text, checked, all = false) => {
           const label = document.createElement("label"), input = document.createElement("input"), caption = document.createElement("span");
           input.type = "checkbox"; input.checked = checked; input.value = value;
+          if (all) input.indeterminate = !checked && selected.length > 0;
           input.dataset.filterChoice = all ? "all" : "one";
           caption.textContent = text;
           label.append(input, caption); rows.push(label);
@@ -1221,18 +1226,14 @@
           tab.setAttribute("aria-selected", String(active)); tab.tabIndex = active ? 0 : -1;
         }
       };
-      const positionFilters = () => {
-        const screen = el.boardScreen, play = el.boardPause, menu = el.boardFilterMenu;
-        // Match the screen's edges and stop at the play button's bottom.
-        menu.style.left = `${screen.offsetLeft}px`;
-        menu.style.top = `${screen.offsetTop}px`;
-        menu.style.width = `${screen.offsetWidth}px`;
-        menu.style.height = `${play.offsetTop + play.offsetHeight - screen.offsetTop}px`;
-      };
       const showFilters = (open) => {
         el.boardFilterMenu.hidden = !open;
+        if (floatingId) el.boardScreen.inert = open;
         el.boardFilter.setAttribute("aria-expanded", String(open));
-        if (open) { paintFilters(); positionFilters(); }
+        if (open) {
+          paintFilters();
+          filterTabs.find(tab => tab.dataset.filterTab === filterTab).focus({ preventScroll: true });
+        }
       };
       // Geometry and pointer state belong to this window for this visit.
       const boardRatio = 550 / 368;
@@ -1261,7 +1262,7 @@
       const paintBoardControls = () => {
         el.board.classList.toggle("board-controls-hidden", controlsHidden);
         el.boardScreen.setAttribute("aria-expanded", String(!controlsHidden));
-        el.boardScreen.title = controlsHidden ? "Show header and footer" : "Hide header and footer";
+        el.boardScreen.title = controlsHidden ? "Drag to move · Click to show controls" : "Drag to move · Click to hide controls";
       };
       const toggleBoardControls = () => {
         if (!board?.floating) return;
@@ -1334,7 +1335,7 @@
         e.preventDefault(); e.stopPropagation();
         if (!e.repeat) toggleBoardControls();
       });
-      let boardPointer = -1, boardHandle = null, boardResizing = false;
+      let boardPointer = -1, boardHandle = null, boardResizing = false, boardDragging = false, suppressBoardClick = false;
       let boardStartX = 0, boardStartY = 0, boardStartLeft = 0, boardStartTop = 0, boardStartWidth = 0;
       const layoutBoard = () => {
         const w = window.innerWidth, h = window.innerHeight, b = boardWindow;
@@ -1351,7 +1352,6 @@
         b.y = Math.max(0, Math.min(h - screenBottom, b.y));
         el.board.style.top = `${b.y}px`;
         readBoardBounds();
-        if (!el.boardFilterMenu.hidden) positionFilters();
       };
       const moveBoard = (x, y) => {
         const b = boardWindow, left = b.x, top = b.y;
@@ -1431,56 +1431,77 @@
         layoutBoard();
       };
       const finishBoardPointer = () => {
+        if (boardPointer < 0) return;
         const id = boardPointer, handle = boardHandle;
         boardPointer = -1;
         boardHandle = null;
-        if (handle && handle.hasPointerCapture(id)) handle.releasePointerCapture(id);
-        if (id >= 0) scheduleBoardSave();
+        if (boardDragging) el.board.classList.remove("board-dragging");
+        boardDragging = false;
+        if (handle.hasPointerCapture(id)) handle.releasePointerCapture(id);
+        scheduleBoardSave();
       };
-      const startBoardPointer = (e, resizing) => {
-        if (!board?.floating || boardPointer >= 0 || e.button !== 0 || !e.isPrimary) return;
-        if (!resizing && e.target.closest("button")) return;
+      // Capture on the pressed control so a tap still goes to it. A drag consumes the ensuing
+      // click before the screen, a checkbox label or any of the buttons can act on it.
+      on(el.board, "click", e => {
+        if (!suppressBoardClick || !e.detail && !e.pointerType) return;
+        e.preventDefault(); e.stopImmediatePropagation();
+      }, true);
+      on(el.board, "pointerdown", e => {
+        if (!board?.floating || e.button !== 0) return;
+        if (boardPointer >= 0 || !e.isPrimary) {
+          finishBoardPointer();
+          suppressBoardClick = true;
+          e.preventDefault();
+          return;
+        }
+        suppressBoardClick = false;
         interactBoard();
-        e.preventDefault();
+        // Let the browser scroll a long list by touch or its scrollbar.
+        if (el.boardFilterList.contains(e.target) && (e.pointerType === "touch"
+          || e.target === el.boardFilterList && e.offsetX >= el.boardFilterList.clientWidth)) return;
+        if (!e.target.closest("button, input, label")) e.preventDefault();
         e.stopPropagation();
-        document.activeElement?.blur();
         boardPointer = e.pointerId;
-        boardHandle = resizing ? el.boardResize : el.boardHead;
-        boardResizing = resizing;
+        boardHandle = e.target;
+        boardResizing = boardHandle === el.boardResize;
         boardStartX = e.clientX; boardStartY = e.clientY;
         boardStartLeft = boardWindow.x; boardStartTop = boardWindow.y;
         boardStartWidth = boardWindow.width;
         // The locked virtual cursor already captures its synthetic pointer itself.
         if (e.isTrusted) boardHandle.setPointerCapture(e.pointerId);
-      };
-      on(el.boardHead, "pointerdown", (e) => startBoardPointer(e, false));
-      on(el.boardResize, "pointerdown", (e) => startBoardPointer(e, true));
-      on(el.board, "pointerdown", (e) => {
-        if (board?.floating) {
-          interactBoard();
-          if (!e.target.closest("button, input, label")) e.preventDefault();
-        }
       });
-      on(el.board, "pointermove", (e) => {
+      on(el.board, "pointermove", e => {
         if (e.pointerId !== boardPointer) return;
+        const dx = e.clientX - boardStartX, dy = e.clientY - boardStartY;
+        if (!boardDragging) {
+          if (dx * dx + dy * dy < 25) return;
+          boardDragging = suppressBoardClick = true;
+          if (!boardResizing) el.board.classList.add("board-dragging");
+          document.activeElement?.blur();
+        }
         e.preventDefault(); e.stopPropagation();
         if (boardResizing) {
           // Project the pointer's motion onto the fixed-ratio corner diagonal.
-          const dx = e.clientX - boardStartX, dy = e.clientY - boardStartY;
           resizeBoard(boardStartWidth + (dx + dy / boardRatio) / (1 + 1 / (boardRatio * boardRatio)));
-        } else {
-          moveBoard(boardStartLeft + e.clientX - boardStartX, boardStartTop + e.clientY - boardStartY);
-        }
+        } else moveBoard(boardStartLeft + dx, boardStartTop + dy);
       });
-      const endBoardPointer = (e) => {
+      const endBoardPointer = e => {
         if (e.pointerId !== boardPointer) return;
-        e.preventDefault(); e.stopPropagation();
+        if (e.type === "lostpointercapture" && e.target !== boardHandle && e.target !== document) return;
+        if (e.type !== "pointerup") suppressBoardClick = true;
+        if (boardDragging) { e.preventDefault(); e.stopPropagation(); }
         finishBoardPointer();
       };
       on(el.board, "pointerup", endBoardPointer);
       on(el.board, "pointercancel", endBoardPointer);
-      on(el.board, "lostpointercapture", endBoardPointer);
-      on(window, "blur", finishBoardPointer);
+      // A refreshed filter can remove the pressed row. Capture loss then targets the document.
+      on(document, "lostpointercapture", endBoardPointer);
+      const cancelBoardPointer = () => {
+        if (boardPointer >= 0) suppressBoardClick = true;
+        finishBoardPointer();
+      };
+      on(window, "blur", cancelBoardPointer);
+      on(document, "visibilitychange", () => { if (document.hidden) cancelBoardPointer(); });
       on(window, "resize", () => {
         if (board?.floating && !panelsHidden) { layoutBoard(); placeBoard(); scheduleBoardSave(); }
       });
@@ -1495,7 +1516,9 @@
         scheduleBoardSave();
       });
       const paintBoardPause = () => {
-        el.boardPause.setAttribute("aria-label", board.paused ? "Resume screen cycling" : "Pause screen cycling");
+        const label = board.paused ? "Resume screen cycling" : "Pause screen cycling";
+        el.boardPause.setAttribute("aria-label", label);
+        if (floatingId) el.boardPause.title = label;
         el.boardPause.setAttribute("aria-pressed", String(board.paused));
       };
       const paintBoard = () => {
@@ -1548,8 +1571,15 @@
           el.boardDots.hidden = el.boardPrev.hidden = el.boardNext.hidden = !board.floating && board.count < 2;
           el.boardPrev.disabled = el.boardNext.disabled = board.count < 2;
         }
-        for (const dot of el.boardDots.children) dot.setAttribute("aria-current", String(+dot.dataset.page === board.index));
-        if (!el.boardFilterMenu.hidden) positionFilters();
+        for (const dot of el.boardDots.children) {
+          const page = +dot.dataset.page;
+          dot.setAttribute("aria-current", String(page === board.index));
+          if (floatingId) {
+            dot.title = board.pageCaption(page);
+            dot.setAttribute("aria-label", dot.title);
+          }
+        }
+        if (floatingId) el.boardCaption.title = el.boardCaption.textContent;
         if (floatingId) scheduleBoardSave();
       };
       const openBoard = (next) => {
@@ -1576,8 +1606,9 @@
         el.boardScreen.classList.toggle("board-pickable", !!board.pick && board.pickable);
         if (board.floating) {
           paintBoardControls();
-          boardCenter.prepend(el.boardCaption);
-          el.boardHead.insertBefore(el.boardDots, el.boardHead.lastElementChild);
+          el.boardHead.insertBefore(el.boardCaption, el.boardHead.lastElementChild);
+          boardNav.prepend(el.boardPause);
+          boardCenter.prepend(el.boardDots);
         } else if (board.carousel) {
           el.boardScreen.before(el.boardCaption);
           boardCenter.prepend(el.boardPause);
@@ -1589,7 +1620,7 @@
           boardCenter.prepend(el.boardCaption);
           boardNav.after(el.boardDots);
         }
-        el.boardCaption.hidden = !!board.floating || !!board.hideCaption;
+        el.boardCaption.hidden = !!board.hideCaption;
         el.boardPause.hidden = !board.floating && !board.carousel;
         el.boardResize.hidden = !board.floating;
         el.boardFilter.hidden = !board.floating;
@@ -1683,6 +1714,7 @@
         const next = e.key === "Home" ? 0 : e.key === "End" ? filterTabs.length - 1
           : (current + (e.key === "ArrowRight" ? 1 : filterTabs.length - 1)) % filterTabs.length;
         filterTab = filterTabs[next].dataset.filterTab;
+        el.boardFilterList.scrollTop = 0;
         paintFilters();
         filterTabs[next].focus();
       });
@@ -1726,7 +1758,7 @@
         else if (button.dataset.action === "board-prev") pageBoard(-1);
         else if (button.dataset.action === "board-next") pageBoard(1);
         else if (button.dataset.action === "board-filter") showFilters(el.boardFilterMenu.hidden);
-        else if (button.dataset.action === "board-filter-done") showFilters(false);
+        else if (button.dataset.action === "board-filter-done") { showFilters(false); el.boardFilter.focus({ preventScroll: true }); }
         else if (button.dataset.action === "board-pause" && (board?.floating || board?.carousel)) {
           board.setPaused(!board.paused);
           paintBoardPause();

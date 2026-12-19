@@ -894,6 +894,7 @@
           get index() { return index; },
           get view() { return selected; },
           get caption() { return captionOf(selected); },
+          pageCaption(i) { return captionOf(pages[i]); },
           get version() { return version; },
           get paused() { return paused; },
           get filters() { return filters; },
