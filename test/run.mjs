@@ -20620,23 +20620,61 @@ const highscoreClientChecks = async () => {
 };
 // A page that has heard no donation yet still names where to resume from: a tip paid while its socket is down is replayed.
 const donationResumeCheck = async () => {
-  const sockets = [], timers = [];
-  const context = { window: { setTimeout: fn => { const t = { fn }; timers.push(t); return t; }, clearTimeout: () => {} }, location: { protocol: "https:", origin: "https://site.test" },
+  const sockets = [], timers = new Set(), played = [], document = new EventTarget();
+  const window = Object.assign(new EventTarget(), {
+    setTimeout(fn, ms) { const t = { fn, ms }; timers.add(t); return t; },
+    clearTimeout(t) { timers.delete(t); }
+  });
+  const fire = () => { const [t] = timers; timers.delete(t); t.fn(); };
+  const context = { window, document, location: { protocol: "https:", origin: "https://site.test" },
+    fetch: async () => ({ ok: true, json: async () => ({ request: "request", invoice: { id: "tip", expires: Date.now() / 1000 + 600, bolt11: "lnbc-test" } }) }),
     WebSocket: class { constructor(url) { this.url = url; sockets.push(this); } close() { this.closed = true; } } };
   runInNewContext(await readFile(new URL("../src/js/donations.js", import.meta.url), "utf8"), context);
   const D = context.window.BL.donations;
   D.useOrigin();
-  const stop = D.subscribe(() => {});
+  const stop = D.subscribe(d => { played.push(d.id); D.receivedOwnInvoice(d.id); });
   const first = sockets.at(-1), row = (id, seq) => ({ id, sats: 1000, handle: "a", message: "", at: Date.now(), bananas: 0.25, seq });
   first.onmessage({ data: JSON.stringify({ type: "recent", entries: [row("older", 8), row("newest", 9)] }) });
   first.onclose();
-  timers.at(-1).fn();
+  fire();
   record("donation socket: a page that has played no donation resumes from the newest row of its snapshot", sockets.at(-1) !== first && sockets.at(-1).url.endsWith("?after=newest"), sockets.at(-1).url);
+  // Regression: a wallet switch or a silent connection could leave the last tally labelled live indefinitely.
+  const message = data => sockets.at(-1).onmessage({ data: JSON.stringify(data) });
+  const tally = count => message({ type: "tally", count, sats: count * 1000, bananas: count * 0.25, last: 1000, hours: [] });
+  const second = sockets.at(-1);
+  second.onopen(); tally(9);
+  const quiet = [...timers][0].ms;
+  await D.invoice({ sats: 1000 });
+  const paying = timers.size === 1 && [...timers][0].ms < quiet;
+  fire();
+  const third = sockets.at(-1);
+  const recovered = second.closed && !second.onmessage && third !== second && third.url.endsWith("?after=newest")
+    && !D.state.synced && D.state.tally.count === 9;
+  third.onopen(); tally(9);
+  document.hidden = true; document.dispatchEvent(new Event("visibilitychange"));
+  const listening = !third.closed;
+  document.hidden = false; document.dispatchEvent(new Event("visibilitychange"));
+  const fourth = sockets.at(-1);
+  const returned = third.closed && fourth !== third && fourth.url.endsWith("?after=newest");
+  fourth.onopen(); tally(10);
+  const tip = row("tip", 10);
+  message({ type: "recent", entries: [tip, row("newest", 9)] });
+  const replay = { type: "donation", donation: tip, bananas: { exact: 0.25, rounded: 0 }, seq: 10 };
+  message(replay); message(replay);
+  const caughtUp = D.state.synced && D.state.tally.count === 10 && D.state.recent.map(r => r.id).join() === "tip,newest"
+    && played.join() === "tip" && timers.size === 1 && [...timers][0].ms === quiet;
+  window.dispatchEvent(new Event("online"));
+  const online = fourth.closed && sockets.at(-1).url.endsWith("?after=tip") && !D.state.synced;
   stop();
+  const count = sockets.length;
+  window.dispatchEvent(new Event("online")); document.dispatchEvent(new Event("visibilitychange"));
+  record("donation socket: a silent Lightning wait, returning from a wallet and coming online catch up once and release the feed on stop",
+    paying && recovered && listening && returned && caughtUp && online && sockets.length === count && sockets.at(-1).closed && !timers.size,
+    JSON.stringify({ paying, recovered, listening, returned, caughtUp, online, played, timers: timers.size }));
 };
 const donationClientChecks = async () => {
   const sockets = [], timers = [], received = [], seen = [], requests = [];
-  const context = { window: { setTimeout: fn => { const t = { fn }; timers.push(t); return t; }, clearTimeout: () => {} },
+  const context = { document: new EventTarget(), window: Object.assign(new EventTarget(), { setTimeout: fn => { const t = { fn }; timers.push(t); return t; }, clearTimeout: () => {} }),
     location: { protocol: "https:", origin: "https://site.test" },
     fetch: async (path, options) => { requests.push({ path, body: JSON.parse(options.body) }); return { status: 200, ok: true,
       json: async () => ({ request: "request", invoice: { id: "invoice", expires: 1 }, bananas: null, rate: null, lightning: "unavailable" }) }; },
