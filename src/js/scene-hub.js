@@ -2324,16 +2324,19 @@
       boxes, minX, minY, minZ, maxX, maxY, maxZ
     });
   };
+  // The surface cut reaches 3.75 m. Embed the cap one voxel into the roof.
+  const surfaceFrame = ramp => headquartersModels.rampEntrance(ramp.width, 3, 3.75 + island.unit, PORTAL_Z);
   const buildMouth = (slot, m) => {
     const ax = Math.sin(m.ry), az = Math.cos(m.ry);
     const caveIndex = island.mouths.indexOf(m) + 1;
     const group = createNode({ position: { x: m.x, y: m.floorY, z: m.z }, rotation: { x: 0, y: m.ry, z: 0 } });
-    const rim = createNode({ position: { x: 0, y: slot.status === "headquarters" ? 0 : -RIM_SEAM_DROP, z: PORTAL_Z }, geometry: hubModels.caveMouthRim(slot.status === "headquarters" ? 1 : 0), sightSolid: true });
+    const ramp = CAMERA_OPENINGS[caveIndex - 1].ramp, frame = ramp && surfaceFrame(ramp);
+    const rim = createNode({ position: { x: 0, y: frame ? 0 : -RIM_SEAM_DROP, z: PORTAL_Z }, geometry: frame ? frame.jambs : hubModels.caveMouthRim(), sightSolid: true });
     addChild(group, rim);
     solids.add(rim);
     registerClimbMasonry(rim, m);
-    if (slot.status === "headquarters") {
-      const lintel = createNode({ position: { x: 0, y: -RIM_SEAM_DROP, z: PORTAL_Z }, geometry: hubModels.caveMouthRim(2), sightSolid: true });
+    if (frame) {
+      const lintel = createNode({ position: { x: 0, y: 0, z: PORTAL_Z }, geometry: frame.lintel, sightSolid: true });
       addChild(group, lintel);
       solids.add(lintel);
       registerClimbMasonry(lintel, m);
@@ -2355,9 +2358,7 @@
       const bounds = BL.scene.boundsOf(geometry);
       matrixGates.push({ kind: "matrix-gate", caveIndex, mouth: m, node: bars, sr: ax, cr: az, open: false, localOpen: false, locked: false, raising: false, held: false, floor: opening.floorY, ceiling: opening.ceilingY, bottom: bounds.min[1], top: bounds.max[1], minX: bounds.min[0], maxX: bounds.max[0], minZ: bars.position.z + bounds.min[2], maxZ: bars.position.z + bounds.max[2] });
     }
-    if (slot.status === "headquarters") {
-      addChild(group, createNode({ position: { x: 0, y: 0, z: 0 }, geometry: headquartersModels.entranceRamp(), depthBias: 0.25 }));
-    } else if (slot.status === "open" && slot.scene === "arcade") {
+    if (slot.status === "open" && slot.scene === "arcade") {
       // Ooga Arcade's cave: its doors at the back and the most played cabinets recessed down its walls (arcade-entrance.js).
       const entrance = BL.arcadeEntrance.build({ group, mouth: m, solids, addTarget, removeTarget, reachable: actionReachable, sightClear: (x, y, z, toX, toY, toZ) => island.sightClearAt(x, y, z, toX, toY, toZ) });
       arcadeMouth = { slot, x: m.x + ax * BL.arcadeEntrance.DOOR_Z, y: m.floorY + 1.1, z: m.z + az * BL.arcadeEntrance.DOOR_Z, entrance };
@@ -2879,11 +2880,20 @@
     }
     const denSites = DEN_ROOMS.map((spec) => createDenSite(spec.basement ? basement : island.headquarters, spec));
     const denSite = denSites[0];
+    const frameRamp = (ramp, x, y, z, yaw, lower, clearance, top) => {
+      const projection = island.unit;
+      const frame = headquartersModels.rampEntrance(ramp.width, clearance, top, projection);
+      for (const geometry of [frame.jambs, frame.lintel]) {
+        const node = createNode({ position: { x: x + projection * Math.sin(yaw), y, z: z + projection * Math.cos(yaw) },
+          rotation: { x: 0, y: yaw, z: 0 }, geometry });
+        addEntrance(node, ramp.index, lower, true);
+        if (geometry === frame.lintel) headquartersRimLintels.push(node);
+      }
+    };
     for (const ramp of basement.ramps) {
       const p = ramp.entrance;
-      // Scale so the model's inner opening, including the voxel edge, clears the tunnel.
-      const entrance = createNode({ position: { x: p.x, y: p.y, z: p.z }, rotation: { x: 0, y: -ramp.angle, z: 0 }, scale: { x: (ramp.width + island.unit * Math.SQRT2) / 3.86, y: 1, z: 1 }, geometry: headquartersModels.rampEntrance(ramp.index) });
-      addEntrance(entrance, ramp.index, false, true);
+      // Sloped cells add a voxel of headroom. Seat the cap one voxel beyond it.
+      frameRamp(ramp, p.x, p.y, p.z, -ramp.angle, false, basement.height - 0.5, basement.height + 2 * island.unit);
     }
     const addRampMarker = (ramp, label, floor, channel) => {
       const first = ramp.samples[0], ahead = ramp.samples[Math.min(3, ramp.samples.length - 1)];
@@ -2962,9 +2972,15 @@
       }
       const a = side > 0 ? deck.endAngle : deck.startAngle;
       const foot = ramp.samples.find(p => p.s >= ramp.descentLength);
-      const r = Math.hypot(foot.x, foot.z) - 3.65;
+      const radius = Math.hypot(foot.x, foot.z), yaw = -a - side * Math.PI / 2;
+      // The 3.5 m HQ tunnel opens onto a taller landing. Close the step
+      // above the doorway all the way to the landing ceiling.
+      const height = deck.ceiling - deck.floor;
+      frameRamp(ramp, radius * Math.sin(a), deck.floor, -radius * Math.cos(a), yaw, level === basement,
+        level === basement ? height - 0.5 : 3.5 - island.unit, height + island.unit);
+      const r = radius - 3.65;
       board(level === basement ? "HQ" : "Surface", -side, r * Math.sin(a) - side * 0.23 * Math.cos(a),
-        deck.floor, -r * Math.cos(a) - side * 0.23 * Math.sin(a), -a - side * Math.PI / 2, 0.7);
+        deck.floor, -r * Math.cos(a) - side * 0.23 * Math.sin(a), yaw, 0.7);
     }
     // Map destinations remain at the ramp mouths.
     // The sampled routes run on across the flat floor after the slope ends.
@@ -7970,13 +7986,12 @@
     // A window can continue below an upper ramp after its room metadata ends.
     // A solid roof between the eye and that ramp makes it a different volume.
     if (opening.headquarters && y < CAMERA_COLUMN.floor && island.ceilingAt(x, y, z) <= CAMERA_COLUMN.floor) return false;
-    // Ordinary cave frames have a soffit even where the carved voxel column
-    // is open sky. HQ ramp mouths deliberately keep only their side jambs.
+    // The stone cap extends beyond the carved ceiling over the open apron.
     const rim = opening.rim;
     if (along >= rim.minZ + PORTAL_Z && along <= rim.maxZ + PORTAL_Z && (!opening.headquarters || CAMERA_COLUMN.ceiling > opening.mouth.floorY)) {
       if (across < rim.minX || across > rim.maxX) return false;
       if (!opening.headquarters || along >= opening.planeZ) CAMERA_COLUMN.floor = Math.max(CAMERA_COLUMN.floor, opening.mouth.floorY + rim.floorY);
-      if (!opening.headquarters) CAMERA_COLUMN.ceiling = Math.min(CAMERA_COLUMN.ceiling, opening.mouth.floorY + rim.ceilingY);
+      CAMERA_COLUMN.ceiling = Math.min(CAMERA_COLUMN.ceiling, opening.mouth.floorY + rim.ceilingY);
     }
     CAMERA_COLUMN.caveIndex = opening.caveIndex;
     return true;
@@ -12455,7 +12470,11 @@
       const m = island.mouths[i], sr = Math.sin(m.ry), cr = Math.cos(m.ry);
       const slot = caves.slots.find((candidate) => candidate.id === m.id);
       const blocked = slot.status === "dark";
-      CAMERA_OPENINGS.push({ id: m.id, caveIndex: i + 1, mouth: m, sr, cr, minX: PORTAL_MIN_X, maxX: PORTAL_MAX_X, minY: PORTAL_MIN_Y, maxY: PORTAL_MAX_Y, planeZ: PORTAL_Z, blocked, headquarters: slot.status === "headquarters", ramp: slot.status === "headquarters" ? island.headquarters.ramps.find((entry) => entry.id === m.id) : null, stopZ: blocked ? 0.53 + hubModels.sealedCaveFace(sealedCaveVariant(slot.id)).frontZ : PORTAL_Z, rim: hubModels.caveMouthRim().openingBounds });
+      const ramp = slot.status === "headquarters" ? island.headquarters.ramps.find((entry) => entry.id === m.id) : null;
+      const rim = (ramp ? surfaceFrame(ramp).jambs : hubModels.caveMouthRim()).openingBounds;
+      CAMERA_OPENINGS.push({ id: m.id, caveIndex: i + 1, mouth: m, sr, cr, minX: rim.minX + 0.02, maxX: rim.maxX - 0.02,
+        minY: PORTAL_MIN_Y, maxY: PORTAL_MAX_Y, planeZ: PORTAL_Z, blocked, headquarters: !!ramp, ramp,
+        stopZ: blocked ? 0.53 + hubModels.sealedCaveFace(sealedCaveVariant(slot.id)).frontZ : PORTAL_Z, rim });
     }
     mark("island");
     hud = hudMod.create({ signal: ctx.signal, roster: contributors.activeRoster });

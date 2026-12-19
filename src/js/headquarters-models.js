@@ -1,5 +1,5 @@
 // Geometry for the underground HQ and its basement. Hall and passage finishes follow the terrain profile.
-// Cached pieces include `room`, `entranceRamp`, `roomEntrance`,
+// Cached pieces include `room`, `roomEntrance`,
 // `rampEntrance`, `mattress` (blanket plus a pillow carrying the same LifeHash a quarter turn round),
 // `roomSign` (the first eight hex of that hash), `MATTRESS` and `ROOM_RADIUS`. Signs and beds reuse geometry
 // by the stable room key, independent of the tier and the order of doors.
@@ -569,35 +569,7 @@
     geo.collisionGeometry = surround;
     return geo;
   });
-  // Rough cairns sit outside the clear entrance at x = +/-2.3; the slope begins between them.
-  const entranceRamp = cached(() => {
-    const parts = [];
-    for (const x of [-2.3, 2.3]) {
-      parts.push(box({ w: 0.45, h: 0.3, d: 0.46, color: STONE[1], offset: { x, y: 0.15, z: 0.1 } }), box({ w: 0.34, h: 0.24, d: 0.3, color: STONE[0], offset: { x: x + 0.03, y: 0.42, z: 0.09 } }), box({ w: 0.24, h: 0.025, d: 0.22, color: MOSS[0], offset: { x: x + 0.02, y: 0.553, z: 0.09 } }));
-    }
-    const geo = merge(...parts);
-    geo.headquartersRamp = true;
-    return geo;
-  });
-  const buildRoomEntrance = (i, lightLintel, openTop = false) => {
-    const rand = BL.math.mulberry32(827 + i * 311), parts = [];
-    for (const side of [-1, 1]) for (let row = 0; row < 8; row++) {
-      const x = side * (2.25 + (row + i) % 3 * 0.07), y = 0.25 + row * 0.5, depth = 0.52 + rand() * 0.18;
-      parts.push(box({ w: 0.64, h: 0.5, d: depth, color: STONE[(row + i + (side > 0 ? 1 : 0)) % STONE.length], offset: { x, y, z: -0.06 } }));
-      if ((row + i + (side > 0 ? 2 : 0)) % 4 === 0) {
-        parts.push(box({ w: 0.245, h: 0.245, d: 0.025, color: MOSS[(row + i) % MOSS.length], offset: { x: x + side * 0.08, y: y + 0.12, z: depth * 0.5 - 0.045 } }));
-      }
-    }
-    for (let col = 0; !openTop && col < 8; col++) {
-      const x = -2.1 + col * 0.6, y = 3.96 + (col + i) % 3 * 0.04, depth = 0.58 + rand() * 0.15;
-      const lintel = box({ w: 0.62, h: 0.52, d: depth, color: lightLintel ? STONE[2] : STONE[(col + i) % STONE.length], offset: { x, y, z: -0.06 } });
-      for (const face of lintel.faces) face.headquartersEntranceLintel = true;
-      parts.push(lintel);
-      if ((col + i * 3) % 5 < 2) {
-        parts.push(box({ w: 0.245, h: 0.245, d: 0.025, color: MOSS[(col + i) % MOSS.length], offset: { x, y: y + 0.12, z: depth * 0.5 - 0.045 } }));
-        if ((col + i) % 2) parts.push(box({ w: 0.245, h: 0.245, d: 0.025, color: MOSS[(col + i + 1) % MOSS.length], offset: { x: x + 0.24, y: y - 0.12, z: depth * 0.5 - 0.045 } }));
-      }
-    }
+  const entranceGeometry = (parts) => {
     const geometry = merge(...parts);
     geometry.collisionBoxes = new Float64Array(parts.length * 6);
     for (let j = 0; j < parts.length; j++) {
@@ -607,11 +579,51 @@
     }
     return geometry;
   };
-  const roomEntrance = variants((i) => buildRoomEntrance(i, false));
-  // The basement ramps are read from above. Side jambs frame their entrances,
-  // but a lintel would cover the B1 floor mark and recreate a roof across the
-  // opening that the terrain cutaway has already exposed.
-  const rampEntrance = variants((i) => buildRoomEntrance(i, true, true));
+  // Keep the inner faces on the cut lines. The blocks extend half a metre
+  // behind the wall so the stepped voxels meet the frame even at a diagonal.
+  // Separate the cap so the overhead cutaway can expose the ramp below.
+  const rampFrames = BL.models.scopedMap();
+  const rampEntrance = (width, clearance, top, projection) => {
+    const key = [width, clearance, top, projection].join("/");
+    if (rampFrames.has(key)) return rampFrames.get(key);
+    const stones = [], thickness = 0.5 + projection, rows = Math.round(clearance / 0.5);
+    const height = clearance / rows, span = width + 2 * thickness;
+    for (const side of [-1, 1]) for (let row = 0; row < rows; row++) {
+      const x = side * (width + thickness) / 2, y = (row + 0.5) * height;
+      stones.push(box({ w: thickness, h: height, d: thickness, color: STONE[(row + (side > 0 ? 1 : 0)) % STONE.length],
+        offset: { x, y, z: -thickness / 2 } }));
+    }
+    const jambs = entranceGeometry(stones);
+    jambs.openingBounds = { minX: -width / 2, maxX: width / 2, floorY: 0, ceilingY: clearance, minZ: -thickness, maxZ: 0 };
+    const lintel = entranceGeometry([box({ w: span, h: top - clearance, d: thickness, color: STONE[2],
+      offset: { x: 0, y: (clearance + top) / 2, z: -thickness / 2 } })]);
+    jambs.climbBoxes = jambs.collisionBoxes;
+    lintel.climbBoxes = lintel.collisionBoxes;
+    const frame = { jambs, lintel };
+    rampFrames.set(key, frame);
+    return frame;
+  };
+  const roomEntrance = variants((i) => {
+    const rand = BL.math.mulberry32(827 + i * 311), parts = [];
+    for (const side of [-1, 1]) for (let row = 0; row < 8; row++) {
+      const x = side * (2.25 + (row + i) % 3 * 0.07), y = 0.25 + row * 0.5, depth = 0.52 + rand() * 0.18;
+      parts.push(box({ w: 0.64, h: 0.5, d: depth, color: STONE[(row + i + (side > 0 ? 1 : 0)) % STONE.length], offset: { x, y, z: -0.06 } }));
+      if ((row + i + (side > 0 ? 2 : 0)) % 4 === 0) {
+        parts.push(box({ w: 0.245, h: 0.245, d: 0.025, color: MOSS[(row + i) % MOSS.length], offset: { x: x + side * 0.08, y: y + 0.12, z: depth * 0.5 - 0.045 } }));
+      }
+    }
+    for (let col = 0; col < 8; col++) {
+      const x = -2.1 + col * 0.6, y = 3.96 + (col + i) % 3 * 0.04, depth = 0.58 + rand() * 0.15;
+      const lintel = box({ w: 0.62, h: 0.52, d: depth, color: STONE[(col + i) % STONE.length], offset: { x, y, z: -0.06 } });
+      for (const face of lintel.faces) face.headquartersEntranceLintel = true;
+      parts.push(lintel);
+      if ((col + i * 3) % 5 < 2) {
+        parts.push(box({ w: 0.245, h: 0.245, d: 0.025, color: MOSS[(col + i) % MOSS.length], offset: { x, y: y + 0.12, z: depth * 0.5 - 0.045 } }));
+        if ((col + i) % 2) parts.push(box({ w: 0.245, h: 0.245, d: 0.025, color: MOSS[(col + i + 1) % MOSS.length], offset: { x: x + 0.24, y: y - 0.12, z: depth * 0.5 - 0.045 } }));
+      }
+    }
+    return entranceGeometry(parts);
+  });
   // The bunk every bedroom but the dressed one stands its bed in: rough timber round the floor mattress, a slatted deck
   // carrying a second mattress at `upper` (the room's same LifeHash geometry, so both bunks are one draw), head and foot
   // boards, a guard rail along the open side and a ladder at its foot. In the mattress's frame (the pillow toward -z,
@@ -645,5 +657,5 @@
     geo.bunk = { ...BUNK, ladder: { x: ladderX, z: ladderZ } };
     return geo;
   });
-  BL.headquartersModels = { hall, passage, windowFrame, disc, room, hearth, benches, discBenches, seatHeight, entranceRamp, roomEntrance, rampEntrance, mattress, mattressSteps, mattressPlaceholder, roomSign, rampMarkerLabel, rampMarkerArrow, bunkFrame, BUNK, MATTRESS, ROOM_RADIUS };
+  BL.headquartersModels = { hall, passage, windowFrame, disc, room, hearth, benches, discBenches, seatHeight, roomEntrance, rampEntrance, mattress, mattressSteps, mattressPlaceholder, roomSign, rampMarkerLabel, rampMarkerArrow, bunkFrame, BUNK, MATTRESS, ROOM_RADIUS };
 })();
