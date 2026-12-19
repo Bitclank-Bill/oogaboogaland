@@ -183,8 +183,9 @@
         if (!entry || !Number.isFinite(entry.x) || entry.x < 0 || !Number.isFinite(entry.y) || entry.y < 0
           || !Number.isFinite(entry.width) || entry.width <= 0 || typeof entry.paused !== "boolean") continue;
         const screen = entry.screen;
-        if (!screen || !["recent", "totals", "repo", "leaderboard"].includes(screen.name)) continue;
+        if (!screen || !["recent", "totals", "repo", "leaderboard", "merge"].includes(screen.name)) continue;
         const params = {};
+        if (screen.name === "merge" && Number.isInteger(screen.params?.page)) params.page = screen.params.page;
         let valid = true;
         for (const key of ["name", "repo", "type"]) {
           const value = screen.params?.[key];
@@ -1232,14 +1233,19 @@
         el.boardFilter.title = "Filter activity";
         el.boardPrev.title = "Previous page";
         el.boardNext.title = "Next page";
-        el.boardResize.title = "Drag to resize · Arrow keys resize";
-        for (const side of ["left", "right"]) {
-          const handle = document.createElement("button");
+        for (const edge of ["n", "s", "w", "e", "nw", "ne", "sw", "se"]) {
+          const handle = edge === "se" ? el.boardResize : document.createElement("button");
+          const kind = edge.length === 1 ? "sheet-edge" : "sheet-corner";
           handle.type = "button";
-          handle.className = "board-side";
-          handle.dataset.side = side;
-          handle.setAttribute("aria-label", `Resize Oogatron from ${side} with left or right arrow`);
-          handle.title = "Drag to change column space · Arrow keys resize";
+          handle.classList.add(kind, kind + "-" + edge);
+          handle.dataset.edge = edge;
+          const side = (edge.includes("n") ? "top" : edge.includes("s") ? "bottom" : "")
+            + (edge.length === 2 ? " " : "") + (edge.includes("w") ? "left" : edge.includes("e") ? "right" : "");
+          if (edge === "w" || edge === "e") {
+            handle.classList.add("board-side");
+            handle.dataset.side = side;
+          }
+          handle.setAttribute("aria-label", "Resize Oogatron from " + side + " with arrow keys");
           node.append(handle);
         }
       }
@@ -1305,6 +1311,7 @@
       const showFilters = (open) => {
         el.boardFilterMenu.hidden = !open;
         if (floatingId) el.boardScreen.inert = open;
+        el.boardScreen.style.visibility = open ? "hidden" : "";
         el.boardFilter.setAttribute("aria-expanded", String(open));
         if (open) {
           paintFilters();
@@ -1426,7 +1433,7 @@
         el.board.style.height = `${b.height}px`;
         el.board.style.left = `${b.x}px`;
         el.board.style.setProperty("--board-scale", String(Math.min(b.height * BOARD_RATIO, 550) / 440));
-        // The footer may sit below the viewport; keep the black display itself in view.
+        // The footer may sit below the viewport; keep the display itself in view.
         const screenBottom = el.boardScreen.getBoundingClientRect().bottom - el.board.getBoundingClientRect().top;
         b.y = Math.max(0, Math.min(h - screenBottom, b.y));
         el.board.style.top = `${b.y}px`;
@@ -1472,12 +1479,24 @@
         el.board.style.left = `${b.x}px`; el.board.style.top = `${b.y}px`;
         readBoardBounds();
       };
-      const resizeBoard = (width, height, left) => {
+      const resizeBoard = (edge, dx, dy, width, height) => {
+        const left = edge.includes("w"), top = edge.includes("n");
+        if (left || edge.includes("e")) width += left ? -dx : dx;
+        if (top || edge.includes("s")) height += top ? -dy : dy;
+        // A vertical edge can grow the reader beyond its initial size. Keep the rows in proportion
+        // by widening only when the column grid reaches its narrowest setting.
         const before = { ...boardWindow }, bounds = { ...boardBounds };
+        const bottom = before.y + before.height;
+        height = Math.min(top ? bottom : Math.max(before.height, window.innerHeight - before.y), height);
+        if (edge === "n" || edge === "s") width = Math.max(width, height * BOARD_RATIO);
         const right = before.x + before.width;
         const maxWidth = Math.min(left ? right : window.innerWidth - before.x, window.innerHeight * BOARD_RATIO * 3);
         boardWindow.width = Math.min(maxWidth, Math.max(260, width));
         boardWindow.height = height;
+        if (top) {
+          boardWindow.height = BL.math.clamp(boardWindow.height, Math.max(260, boardWindow.width / 3) / BOARD_RATIO, boardWindow.width / BOARD_RATIO);
+          boardWindow.y = bottom - boardWindow.height;
+        }
         if (left) boardWindow.x = right - boardWindow.width;
         layoutBoard();
         for (const popup of floatingBoards) {
@@ -1546,7 +1565,7 @@
         e.stopPropagation();
         boardPointer = e.pointerId;
         boardHandle = e.target;
-        boardResizing = boardHandle === el.boardResize || boardHandle.classList.contains("board-side");
+        boardResizing = !!boardHandle.dataset.edge;
         boardStartX = e.clientX; boardStartY = e.clientY;
         boardStartLeft = boardWindow.x; boardStartTop = boardWindow.y;
         boardStartWidth = boardWindow.width; boardStartHeight = boardWindow.height;
@@ -1564,8 +1583,7 @@
         }
         e.preventDefault(); e.stopPropagation();
         if (boardResizing) {
-          const left = boardHandle.dataset.side === "left";
-          resizeBoard(boardStartWidth + (left ? -dx : dx), boardStartHeight + (boardHandle === el.boardResize ? dy : 0), left);
+          resizeBoard(boardHandle.dataset.edge, dx, dy, boardStartWidth, boardStartHeight);
         } else moveBoard(boardStartLeft + dx, boardStartTop + dy);
       });
       const endBoardPointer = e => {
@@ -1591,15 +1609,13 @@
       const resizeByKey = e => {
         const dx = e.key === "ArrowLeft" ? -20 : e.key === "ArrowRight" ? 20 : 0;
         const dy = e.key === "ArrowUp" ? -20 : e.key === "ArrowDown" ? 20 : 0;
-        if (!dx && (!dy || e.target !== el.boardResize)) return;
+        if (!dx && !dy) return;
         e.preventDefault(); e.stopPropagation();
         interactBoard();
-        const left = e.target.dataset.side === "left";
-        resizeBoard(boardWindow.width + (left ? -dx : dx), boardWindow.height + dy, left);
+        resizeBoard(e.target.dataset.edge, dx, dy, boardWindow.width, boardWindow.height);
         scheduleBoardSave();
       };
-      on(el.boardResize, "keydown", resizeByKey);
-      for (const handle of node.querySelectorAll(".board-side")) on(handle, "keydown", resizeByKey);
+      for (const handle of node.querySelectorAll("[data-edge]")) on(handle, "keydown", resizeByKey);
       const paintBoardPause = () => {
         const label = board.paused ? "Resume screen cycling" : "Pause screen cycling";
         el.boardPause.setAttribute("aria-label", label);
@@ -1615,7 +1631,9 @@
           if (screen.height !== src.height) screen.height = src.height;
           screen.style.setProperty("--board-ratio", String(src.width / src.height));
         }
-        screen.getContext("2d").drawImage(src, 0, 0);
+        const context = screen.getContext("2d");
+        if (floatingId) context.clearRect(0, 0, screen.width, screen.height);
+        context.drawImage(src, 0, 0);
         el.boardCaption.textContent = board.caption;
         el.boardNote.textContent = board.note || "";
         el.boardNote.hidden = !!board.floating || !board.note;
@@ -1636,7 +1654,7 @@
           if (i < links.length) { a.href = links[i].href; a.textContent = links[i].label; }
         }
         if (board.floating || board.carousel) paintBoardPause();
-        if (board.floating) {
+        if (board.floating && board.filters) {
           el.boardRollup.checked = board.rollup;
           el.boardFilter.dataset.active = String(board.rollup || board.filters.repos !== null || board.filters.users !== null || board.filters.types !== null);
           if (!el.boardFilterMenu.hidden && filterShown !== board.filterVersion) paintFilters();
@@ -1691,7 +1709,7 @@
         el.boardScreen.classList.toggle("board-pickable", !!board.pick && board.pickable);
         if (board.floating) {
           paintBoardControls();
-          el.boardHead.insertBefore(el.boardCaption, el.boardHead.lastElementChild);
+          boardCenter.prepend(el.boardCaption);
           boardNav.prepend(el.boardPause);
           boardCenter.prepend(el.boardDots);
         } else if (board.carousel) {
@@ -1708,7 +1726,7 @@
         el.boardCaption.hidden = !!board.hideCaption;
         el.boardPause.hidden = !board.floating && !board.carousel;
         el.boardResize.hidden = !board.floating;
-        el.boardFilter.hidden = !board.floating;
+        el.boardFilter.hidden = !board.floating || !board.filters;
         showFilters(false);
         el.boardHelp.hidden = !!board.floating || !board.help;
         el.boardHelp.textContent = board.help;

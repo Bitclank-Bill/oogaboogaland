@@ -16,7 +16,7 @@
 // owns its canvas and adjusts its column widths independently of the cabinet and other readers.
 // `refreshData` accepts a live payload; a stable curved surface samples the repainted canvas, so refreshes
 // change one texture revision without rebuilding meshes. Hosted pages can fill the baked recent list from a separate file.
-// The bridge side has its own clock and rail controls. Its close-up reads the same canvas,
+// The bridge side has its own clock and rail controls. Its readers use the same counts and paint routine,
 // following Merge Rock's existing feed without touching the front readers or their filters.
 //
 // Its 5x7 alphabet is jumbotron-font.js's, exported again under `text`.
@@ -48,7 +48,27 @@
 
   const BOARD_W = 240, BOARD_H = 108;
 
-  const { GLYPH_H, measureText, drawText, fitText } = BL.jumbotronFont;
+  const { GLYPH_H, measureText, fitText } = BL.jumbotronFont;
+  // Only the in-world displays use the pixel alphabet. Readers keep the same column grid but
+  // paint text at higher resolution on a clear canvas so the window supplies a single layer of glass.
+  const readerFonts = new WeakMap();
+  const readerContext = canvas => {
+    const ctx = canvas.getContext("2d");
+    readerFonts.set(ctx, getComputedStyle(document.body).getPropertyValue("--ui-font").trim() || "system-ui");
+    return ctx;
+  };
+  const drawText = (ctx, text, x, y, color, scale = 1, right = false) => {
+    const font = readerFonts.get(ctx);
+    if (!font) {
+      BL.jumbotronFont.drawText(ctx, text, right ? x - measureText(text, scale) : x, y, color, scale);
+      return;
+    }
+    ctx.font = (y === 3 ? "650 " : "500 ") + 7 * scale + "px " + font;
+    ctx.fillStyle = color;
+    ctx.textBaseline = "middle";
+    ctx.textAlign = right ? "right" : "left";
+    ctx.fillText(text, x, y + GLYPH_H * scale / 2, measureText(text, scale));
+  };
 
   const normalizeCounts = (counts) => ({
     commits: (counts && counts.commits || 0) | 0, prs: (counts && counts.prs || 0) | 0,
@@ -114,9 +134,15 @@
   };
 
   const clearBoard = (ctx, resolution = 1, width = BOARD_W) => {
+    const reader = readerFonts.has(ctx);
+    if (reader) resolution = 4;
     if (ctx.canvas.width !== width * resolution) ctx.canvas.width = width * resolution;
     if (ctx.canvas.height !== BOARD_H * resolution) ctx.canvas.height = BOARD_H * resolution;
     ctx.setTransform(resolution, 0, 0, resolution, 0, 0);
+    if (reader) {
+      ctx.clearRect(0, 0, width, BOARD_H);
+      return;
+    }
     ctx.fillStyle = PALETTE.screenBg;
     ctx.fillRect(0, 0, width, BOARD_H);
   };
@@ -127,10 +153,10 @@
   };
   const countText = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   const rightText = (ctx, text, x, y, color, scale = 1) =>
-    drawText(ctx, text, x - measureText(text, scale), y, color, scale);
+    drawText(ctx, text, x, y, color, scale, true);
   const emptyBoard = (ctx, text, width = BOARD_W) => drawText(ctx, text, Math.round((width - measureText(text)) / 2), 50, PALETTE.dim);
   const header = (ctx, title, right, color = PALETTE.accent, width = BOARD_W) => {
-    ctx.fillStyle = PALETTE.grid;
+    ctx.fillStyle = readerFonts.has(ctx) ? "#ffffff0c" : PALETTE.grid;
     ctx.fillRect(0, 0, width, 13);
     ctx.fillStyle = color;
     ctx.fillRect(0, 0, 2, 13);
@@ -167,7 +193,7 @@
     if (spark.length > 0) {
       const peak = Math.max(...spark.map(w => w.total), 1), latest = countText(spark[spark.length - 1].total);
       const x = 165 + shift, span = width - x - 8, step = (span + 3) / 10;
-      ctx.fillStyle = PALETTE.grid;
+      ctx.fillStyle = readerFonts.has(ctx) ? "#ffffff0c" : PALETTE.grid;
       ctx.fillRect(x - 5, 17, span + 10, 87);
       drawText(ctx, "WEEKLY", x, 22, PALETTE.dim);
       drawText(ctx, "ACTIVITY", x, 32, PALETTE.dim);
@@ -212,7 +238,8 @@
     const barX = 119 + Math.round((width - BOARD_W) / 2), barMax = width - barX - 10 - Math.max(29, measureText(countText(maxV)));
     top.forEach((e, i) => {
       const c = model.byLogin.get(e.login), y = 18 + i * 13;
-      const label = shortLabel(displayLabel(c || e).toUpperCase(), barX - 22);
+      const name = displayLabel(c || e);
+      const label = shortLabel(readerFonts.has(ctx) ? name : name.toUpperCase(), barX - 22);
       ctx.fillStyle = i === 0 ? color : PALETTE.grid;
       ctx.fillRect(3, y - 2, 11, 11);
       drawText(ctx, String(i + 1), 6, y, i === 0 ? PALETTE.screenBg : PALETTE.dim);
@@ -273,12 +300,18 @@
   const renderRecent = (ctx, model, params, nowMs, width = BOARD_W) => {
     clearBoard(ctx, 1, width);
     // In a single-repo reader, name the project once and give that column to the handles.
-    const extra = width - BOARD_W, repo = params?.repo;
+    const extra = width - BOARD_W, repo = params?.repo, reader = readerFonts.has(ctx);
     const repoX = 79 + Math.round(extra / 2), typeX = 163 + extra;
-    header(ctx, "RECENT ACTIVITY", "AGE", PALETTE.accent, width);
-    // Right-align the scope above the repository column to leave the full title clear.
-    rightText(ctx, repo ? shortLabel(repo.toUpperCase(), 59 + extra) : params?.multi ? "MULTI REPO" : "REPOSITORY", typeX - 5, 3, PALETTE.dim);
-    drawText(ctx, "ACTION", typeX, 3, PALETTE.dim);
+    if (reader) {
+      header(ctx, "Recent activity", "Age", PALETTE.accent, width);
+      if (repo) rightText(ctx, shortLabel(repo, 59 + extra), typeX - 5, 3, PALETTE.dim);
+      else drawText(ctx, params?.multi ? "Multi repo" : "Repository", repoX, 3, PALETTE.dim);
+      drawText(ctx, "Action", typeX, 3, PALETTE.dim);
+    } else {
+      header(ctx, "RECENT ACTIVITY", "AGE", PALETTE.accent, width);
+      rightText(ctx, "REPOSITORY", typeX - 5, 3, PALETTE.dim);
+      drawText(ctx, "ACTION", typeX, 3, PALETTE.dim);
+    }
     const rows = params?.rows || model.recent;
     if (!rows.length) {
       emptyBoard(ctx, "NO ACTIVITY", width);
@@ -292,17 +325,19 @@
       const draft = e.type === "pr" && e.draft && !(e.rolledCount > 1);
       const color = draft ? PALETTE.dim : PALETTE[TYPE_COLOR[e.type]] || PALETTE.accent;
       if (i % 2) {
-        ctx.fillStyle = PALETTE.grid;
+        ctx.fillStyle = readerFonts.has(ctx) ? "#ffffff0c" : PALETTE.grid;
         ctx.fillRect(0, y - 1, width, 9);
       }
-      drawText(ctx, shortLabel(displayLabel(e).toUpperCase(), repo ? typeX - 12 : repoX - 7), 6, y, PALETTE.text);
-      if (!repo) drawText(ctx, shortLabel(e.repo.toUpperCase(), typeX - repoX - 7), repoX, y, PALETTE.dim);
+      const name = displayLabel(e);
+      drawText(ctx, shortLabel(reader ? name : name.toUpperCase(), repo ? typeX - 12 : repoX - 7), 6, y, PALETTE.text);
+      if (!repo) drawText(ctx, shortLabel(reader ? e.repo : e.repo.toUpperCase(), typeX - repoX - 7), repoX, y, PALETTE.dim);
       const age = recentAge(Date.parse(e.occurredAt), nowMs);
       const ageX = width - 4 - measureText(age, 1);
       const label = draft ? "DRAFT PR" : e.type.toUpperCase() + (e.rolledCount > 1 ? "+" : "");
       const scale = Math.min(1, (ageX - typeX - 3) / measureText(label));
       drawText(ctx, label, typeX, y + (GLYPH_H * (1 - scale)) / 2, color, scale);
-      drawText(ctx, age, ageX, y, PALETTE.dim, 1);
+      if (reader) rightText(ctx, age.toLowerCase(), width - 4, y, PALETTE.dim);
+      else drawText(ctx, age, ageX, y, PALETTE.dim, 1);
     }
     return false;
   };
@@ -540,7 +575,7 @@
     const chrome = mountChrome(root, curved, true);
     const limit = 7, pages = Math.ceil(sections.length / limit), latest = new Array(limit);
     const cool = PALETTE.prs, warm = PALETTE.accent;
-    let lit = 0, active = 0, newest = 0, minute = -1, boundary = Infinity, version = -1, status = "", last = 0, switched = 0;
+    let lit = 0, active = 0, newest = 0, minute = -1, boundary = Infinity, version = -1, status = "", last = 0, switched = 0, interval = 0;
     const tally = now => {
       lit = active = newest = 0;
       boundary = Infinity;
@@ -562,39 +597,39 @@
         if (newest < limit) newest++;
       }
     };
-    const metric = (label, x, count, total, color) => {
+    const metric = (ctx, label, x, count, total, color, span) => {
       drawText(ctx, label, x, 20, PALETTE.dim);
       drawText(ctx, (state.read ? count : "--") + "/" + total, x, 34, color, 2.5);
       ctx.fillStyle = PALETTE.track;
-      ctx.fillRect(x, 59, 108, 4);
+      ctx.fillRect(x, 59, span, 4);
       ctx.fillStyle = color;
-      if (count) ctx.fillRect(x, 59, Math.max(1, Math.round(108 * count / total)), 4);
+      if (count) ctx.fillRect(x, 59, Math.max(1, Math.round(span * count / total)), 4);
     };
-    const paint = () => {
-      const page = board.index;
-      clearBoard(ctx, resolution);
-      header(ctx, page === 0 ? "MERGE ROCK" : page === 1 ? "LATEST MERGES" : "LIT BY SECTION " + (page - 1) + "/" + pages,
-        status || "LAST 24H", warm);
+    const pageTitle = page => page === 0 ? "MERGE ROCK" : page === 1 ? "LATEST MERGES" : "LIT BY SECTION " + (page - 1) + "/" + pages;
+    const drawPage = (ctx, page, width) => {
+      const extra = width - BOARD_W, half = Math.round(extra / 2);
+      clearBoard(ctx, resolution, width);
+      header(ctx, pageTitle(page), status || "LAST 24H", warm, width);
       const unavailable = status === "LOADING" ? "WAITING FOR MERGE DATA" : "MERGE DATA UNAVAILABLE";
       if (!page) {
-        metric("LIT REPOS", 6, lit, projects.length, PALETTE.commits);
-        metric("ACTIVE SECTIONS", 126, active, sections.length, cool);
+        metric(ctx, "LIT REPOS", 6, lit, projects.length, PALETTE.commits, 108 + half);
+        metric(ctx, "ACTIVE SECTIONS", 126 + half, active, sections.length, cool, 108 + half);
         if (!state.read) drawText(ctx, unavailable, 6, 83, PALETTE.dim);
         else if (newest) {
           drawText(ctx, "LATEST MERGE", 6, 73, PALETTE.dim);
-          drawText(ctx, shortLabel(latest[0].name, 128), 6, 87, PALETTE.text, 1.5);
-          rightText(ctx, recentAge(latest[0].entry.changedAt, minute), 234, 87, warm, 1.5);
+          drawText(ctx, shortLabel(latest[0].name, 128 + extra), 6, 87, PALETTE.text, 1.5);
+          rightText(ctx, recentAge(latest[0].entry.changedAt, minute), width - 6, 87, warm, 1.5);
         } else drawText(ctx, "NO MERGES IN THE LAST 24H", 6, 83, PALETTE.dim);
       } else if (page === 1) {
-        if (!newest) emptyBoard(ctx, state.read ? "NO MERGES IN THE LAST 24H" : unavailable);
+        if (!newest) emptyBoard(ctx, state.read ? "NO MERGES IN THE LAST 24H" : unavailable, width);
         for (let i = 0; i < newest; i++) {
           const { name, section, entry } = latest[i], y = 18 + i * 13;
           const pr = "PR " + entry.number;
           ctx.fillStyle = section.color;
           ctx.fillRect(4, y - 1, 4, 9);
-          drawText(ctx, shortLabel(name, 190 - measureText(pr)), 12, y, PALETTE.text);
-          rightText(ctx, pr, 207, y, cool);
-          rightText(ctx, recentAge(entry.changedAt, minute), 236, y, warm);
+          drawText(ctx, shortLabel(name, 190 + extra - measureText(pr)), 12, y, PALETTE.text);
+          rightText(ctx, pr, width - 33, y, cool);
+          rightText(ctx, recentAge(entry.changedAt, minute), width - 4, y, warm);
         }
       } else {
         const start = (page - 2) * limit;
@@ -604,25 +639,51 @@
           ctx.fillRect(4, y - 1, 4, 9);
           drawText(ctx, s.name, 12, y, s.lit ? PALETTE.text : PALETTE.dim);
           ctx.fillStyle = PALETTE.track;
-          ctx.fillRect(125, y + 1, 74, 5);
+          ctx.fillRect(125 + half, y + 1, 74 + half, 5);
           ctx.fillStyle = cool;
-          ctx.fillRect(125, y + 1, Math.round(74 * s.lit / s.total), 5);
-          rightText(ctx, (state.read ? s.lit : "--") + "/" + s.total, 236, y, s.lit ? warm : PALETTE.dim);
+          ctx.fillRect(125 + half, y + 1, Math.round((74 + half) * s.lit / s.total), 5);
+          rightText(ctx, (state.read ? s.lit : "--") + "/" + s.total, width - 4, y, s.lit ? warm : PALETTE.dim);
         }
       }
+    };
+    const paint = () => {
+      drawPage(ctx, board.index, BOARD_W);
       board.version = ++geometry.imageSurface.version;
     };
     const board = {
-      title: "Merge Rock", carousel: true, canvas, count: 2 + pages, index: 0, version: 0, paused: false,
-      get caption() {
-        if (!state.read) return status === "LOADING" ? "Checking for merges" : "Merge feed unavailable";
-        return board.index === 0 ? "A totem stays lit for 24 hours after a merge" :
-          board.index === 1 ? "Most recent merge per repository" : "Lit repositories / tracked repositories";
+      floating: true, canvas, count: 2 + pages, index: 0, version: 0, paused: false,
+      createReader(saved) {
+        const canvas = document.createElement("canvas"), context = readerContext(canvas);
+        const page = saved?.screen.params.page ?? board.index;
+        let width = BOARD_W, seen = -1, at = last;
+        const view = { name: "merge", params: { page: Math.max(0, Math.min(page, board.count - 1)) } };
+        return {
+          title: "Oogatron", floating: true, canvas, count: board.count, view, version: 0, paused: saved?.paused ?? false,
+          get index() { return view.params.page; },
+          get caption() { return pageTitle(this.index); },
+          pageCaption: pageTitle,
+          setPaused(value) { this.paused = value; at = last; },
+          go(i) { view.params.page = i; seen = -1; at = last; },
+          setAspect(factor) {
+            const next = Math.round(BOARD_W * factor);
+            if (width === next) return false;
+            width = next; seen = -1;
+            return true;
+          },
+          update() {
+            if (state.read && !this.paused && interval > 0 && last - at >= interval) this.go((this.index + 1) % board.count);
+            if (seen === board.version) return;
+            drawPage(context, this.index, width);
+            seen = board.version;
+            this.version++;
+          },
+          dispose() { canvas.width = canvas.height = 0; }
+        };
       },
       setPaused(value) { board.paused = value; switched = last; },
       go(i) { board.index = i; switched = last; paint(); },
       tick(renderer, elapsed, cycle, now, minuteAt) {
-        last = elapsed;
+        last = elapsed; interval = cycle;
         const offline = !state.enabled || !state.supported || state.lastError;
         const label = state.read ? offline ? "LAST KNOWN" : "" : offline ? "OFFLINE" : "LOADING";
         const recount = state.version !== version || now >= boundary || minuteAt < minute;
@@ -874,9 +935,10 @@
       // Popup readers share the parsed feed, but own only a small bitmap and
       // their page/cycling state. They never build another cabinet or GPU mesh.
       createReader(state = null) {
+        if (state?.screen?.name === "merge") return rear.createReader(state);
         const canvas = document.createElement("canvas");
         canvas.width = BOARD_W; canvas.height = BOARD_H;
-        const context = canvas.getContext("2d", { alpha: false, willReadFrequently: true });
+        const context = readerContext(canvas);
         let filters = { repos: repoFilters(state?.filters?.repos ?? null), users: userFilters(state?.filters?.users ?? null), types: state?.filters?.types ?? null };
         let rollup = state?.rollup === true;
         let source = filteredModel(model, filters), pages = buildCycle(source, source !== model, filters.repos);

@@ -7605,12 +7605,15 @@ body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none;
   margin: 0;
   max-width: none;
   max-height: none;
-  --board-button: min(42px, 42px * var(--board-scale));
+  --board-button: min(28px, 42px * var(--board-scale));
   --board-gap: calc(6px * var(--board-scale));
   padding: 0;
   border: 0;
-  background: var(--tablet);
-  box-shadow: 0 0 0 1px #ffffff26, 0 8px 24px #0008;
+  border-radius: var(--ui-r, var(--radius));
+  background: var(--ui-glass, var(--tablet));
+  box-shadow: 0 0 0 1px var(--ui-edge, var(--wood-edge)), 0 6px 18px #0006;
+  color: var(--ui-text, var(--paper));
+  font: 500 13px/1.4 var(--ui-font, var(--mono));
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   /* A 550 × 368 window starts with a 20:9 picture. Widening keeps its row height. */
@@ -7618,7 +7621,7 @@ body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none;
   cursor: grab;
   touch-action: none;
   user-select: none;
-  overflow: hidden;
+  overflow: visible;
   pointer-events: auto;
   z-index: 20;
 }
@@ -7628,23 +7631,30 @@ body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none;
   display: grid;
   align-items: center;
   gap: var(--board-gap);
-  padding-inline: var(--board-gap);
-  background: linear-gradient(#ffffff0d, transparent);
+  padding-inline: max(6px, var(--board-gap));
 }
 
 .board-floating .panel-head {
   grid-template-columns: var(--board-button) minmax(0, 1fr) var(--board-button);
 }
 
-.board-floating .panel-head h2 { display: none; }
+.board-floating .panel-head h2 {
+  grid-column: 2;
+  margin: 0;
+  text-align: center;
+  font-size: clamp(12px, 14px * var(--board-scale), 16px);
+  line-height: 1;
+}
+.board-floating .panel-head [data-action="board-close"] { grid-column: 3; justify-self: end; }
 .board-floating .board-caption {
-  font: 650 clamp(12px, 13px * var(--board-scale), 16px)/1.2 var(--ui-font, var(--mono));
-  color: var(--paper);
-  letter-spacing: .015em;
-  text-transform: none;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  position: absolute;
+  width: 1px;
+  height: 1px;
   overflow: hidden;
+  clip-path: inset(50%);
+}
+@media (pointer: coarse) {
+  .board-modal.board-floating[open] { --board-button: min(44px, 42px * var(--board-scale)); }
 }
 
 .board-filter[hidden], .board-filter-menu[hidden] { display: none; }
@@ -7660,8 +7670,7 @@ body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none;
   grid-template-rows: auto minmax(0, 1fr) auto;
   gap: var(--board-gap);
   padding: var(--board-gap);
-  background: var(--tablet);
-  font: 500 clamp(11px, 12px * var(--board-scale), 15px)/1.25 var(--ui-font, var(--mono));
+  font-size: clamp(11px, 13px * var(--board-scale), 13px);
 }
 .board-filter-tabs { grid-area: 1 / 1 / 2 / -1; display: flex; gap: var(--board-gap); }
 .board-filter-list {
@@ -7688,7 +7697,7 @@ body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none;
   width: clamp(14px, 16px * var(--board-scale), 20px);
   height: clamp(14px, 16px * var(--board-scale), 20px);
   margin: 0;
-  accent-color: var(--accent);
+  accent-color: var(--ui-on, var(--accent));
   cursor: pointer;
 }
 .board-filter-tabs button { flex: 1 1 auto; padding: 0 4px; }
@@ -7696,10 +7705,10 @@ body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none;
 .board-floating .modal-close, .board-floating .board-page {
   height: var(--board-button);
   margin: 0;
-  border: 1px solid #ffffff24;
-  border-radius: 6px;
-  background: #ffffff0e;
-  color: var(--paper);
+  border: 1px solid var(--ui-face-edge, #ffffff24);
+  border-radius: var(--ui-r-in, 6px);
+  background: var(--ui-face, #ffffff0e);
+  color: inherit;
   font: inherit;
   cursor: pointer;
 }
@@ -7712,18 +7721,19 @@ body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none;
 }
 .board-floating button:disabled { opacity: .4; pointer-events: none; }
 .board-floating :is(.board-page, .modal-close, .board-filter-menu button):is(:hover, .virtual-hover, :focus-visible) {
-  background: #ffffff20;
-  border-color: #ffffff55;
+  background: var(--ui-face-hover, #ffffff20);
 }
 .board-floating :is(.board-filter[data-active="true"], .board-filter[aria-expanded="true"], .board-pause[aria-pressed="true"], .board-filter-tabs [aria-selected="true"]) {
-  color: var(--accent-text);
-  background: #ffb34f1c;
-  border-color: var(--accent);
+  color: var(--ui-on-text, var(--accent-text));
+  background: var(--ui-on-face, #ffb34f1c);
+  border-color: var(--ui-on, var(--accent));
 }
-.board-floating .board-filter-menu .board-filter-done { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
-.board-floating .board-filter-menu .board-filter-done:is(:hover, .virtual-hover, :focus-visible) { background: #ffc578; }
+.board-floating .board-filter-menu .board-filter-done { background: var(--ui-gold, var(--accent)); color: var(--ui-gold-ink, var(--accent-ink)); font-weight: 700; }
+.board-floating .board-filter-menu .board-filter-done:is(:hover, .virtual-hover, :focus-visible) { background: var(--ui-gold-bright, #ffc578); }
 .board-floating .board-screen {
   height: 100%;
+  background: transparent;
+  image-rendering: auto;
   min-width: 0;
   min-height: 0;
   margin: 0;
@@ -7743,12 +7753,12 @@ body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none;
 
 .board-floating.board-controls-hidden .panel-head,
 .board-floating.board-controls-hidden .board-nav,
-.board-floating.board-controls-hidden .board-side,
-.board-floating.board-controls-hidden .board-resize {
+.board-floating.board-controls-hidden [data-edge] {
   visibility: hidden;
 }
 
 .board-floating.board-controls-hidden .board-screen {
+  background: var(--ui-glass, var(--tablet));
   pointer-events: auto;
 }
 
@@ -7779,53 +7789,8 @@ body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none;
   border-radius: 8px;
 }
 .board-floating .board-dot:is(:hover, .virtual-hover, :focus-visible)::before { background: var(--paper); }
-.board-floating .board-dot[aria-current="true"]::before { width: 75%; background: var(--accent); }
+.board-floating .board-dot[aria-current="true"]::before { width: 75%; background: var(--ui-gold, var(--accent)); }
 .board-floating .help[hidden] { display: none; }
-
-.board-side {
-  position: absolute;
-  top: 22%;
-  bottom: 22%;
-  width: 10px;
-  border: 0;
-  padding: 0;
-  background: transparent;
-  cursor: ew-resize;
-  touch-action: none;
-}
-.board-side[data-side="left"] { left: 0; }
-.board-side[data-side="right"] { right: 0; }
-.board-side::before {
-  content: "";
-  display: block;
-  width: 2px;
-  height: 28px;
-  margin: auto;
-  border-radius: 2px;
-  background: #ffffff50;
-}
-.board-side:is(:hover, .virtual-hover, :focus-visible, :active)::before { background: var(--accent); }
-
-.board-resize {
-  position: absolute;
-  bottom: 0;
-  right: 0;
-  width: var(--board-button);
-  height: var(--board-button);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #ffffff80;
-  cursor: nwse-resize;
-  touch-action: none;
-}
-.board-resize::before {
-  content: "";
-  position: absolute;
-  inset: 20%;
-  background: linear-gradient(135deg, transparent 0 52%, currentColor 52% 59%, transparent 59% 69%, currentColor 69% 76%, transparent 76%);
-}
-.board-resize:is(:hover, .virtual-hover, :focus-visible) { color: var(--paper); }
 
 .board-dots {
   display: flex;
@@ -18932,12 +18897,12 @@ body[data-ui="next"] .sheet-body { border-width: 1px; border-radius: var(--ui-r)
    (a corner's only 5px inside, clear of the title's ×), an edge's along its whole length, and a green
    line lights along it while pointed at, dragged or focused, a corner's following its rounded corner, until let go. A
    phone's drawer keeps its width and foot, so only its top edge resizes, a wider grip under a small bar that says so. */
-body[data-ui="next"] .sheet :is(.sheet-edge, .sheet-corner) { outline: none; }
+body[data-ui="next"] :is(.sheet, .board-floating) :is(.sheet-edge, .sheet-corner) { outline: none; }
 /* Over a panel's ×, the × alone answers the pointer: a grip over it lets the pointer through (sheet.js `closeUnder`),
    the grips' glows are only drawn, the move strip is the keyboard's alone (the title row moves a window under the
    pointer), and the ×'s rounded corners count as the button. */
 body[data-ui="next"] .sheet :is(.sheet-edge, .sheet-corner)[data-yield] { pointer-events: none; }
-body[data-ui="next"] .sheet :is(.sheet-edge, .sheet-corner)::after { pointer-events: none; }
+body[data-ui="next"] :is(.sheet, .board-floating) :is(.sheet-edge, .sheet-corner)::after { pointer-events: none; }
 body[data-ui="next"] .sheet .sheet-drag { pointer-events: none; }
 body[data-ui="next"] .people-close::before { content: ""; position: absolute; inset: -1px; }
 /* Its panel's title row moves it (sheet.js `titleBar`) to stand anywhere ("free"), and a free window fades out in place
@@ -18946,31 +18911,31 @@ body[data-ui="next"] .sheet .sheet-content > .panel > .panel-title { cursor: gra
 body[data-ui="next"] .sheet.sheet-moving .sheet-content > .panel > .panel-title { cursor: grabbing; }
 body[data-ui="next"] .sheet[data-dock="free"] { transition: transform 0.28s ease, opacity 0.28s ease; }
 body[data-ui="next"] .sheet[data-dock="free"][data-open="false"] { transform: none; opacity: 0; }
-body[data-ui="next"] .sheet .sheet-corner { width: 12px; height: 12px; }
-body[data-ui="next"] .sheet .sheet-corner-nw { left: -7px; top: -7px; }
-body[data-ui="next"] .sheet .sheet-corner-ne { right: -7px; top: -7px; }
-body[data-ui="next"] .sheet .sheet-corner-sw { left: -7px; bottom: -7px; }
-body[data-ui="next"] .sheet .sheet-corner-se { right: -7px; bottom: -7px; }
-body[data-ui="next"] .sheet .sheet-corner::after { inset: auto; width: 22px; height: 22px; border-color: var(--ui-on); opacity: 0; transition: opacity 0.12s; }
-body[data-ui="next"] .sheet .sheet-corner-nw::after { left: 6px; top: 6px; border-top-left-radius: var(--ui-r-glow); }
-body[data-ui="next"] .sheet .sheet-corner-ne::after { right: 6px; top: 6px; border-top-right-radius: var(--ui-r-glow); }
-body[data-ui="next"] .sheet .sheet-corner-sw::after { left: 6px; bottom: 6px; border-bottom-left-radius: var(--ui-r-glow); }
-body[data-ui="next"] .sheet .sheet-corner-se::after { right: 6px; bottom: 6px; border-bottom-right-radius: var(--ui-r-glow); }
-@media (hover: hover) { body[data-ui="next"] .sheet .sheet-corner:not([data-let-go]):hover::after { opacity: 0.6; } }
-body[data-ui="next"] .sheet .sheet-corner:is(:active, :focus-visible)::after { opacity: 1; }
-body[data-ui="next"] .sheet :is(.sheet-edge-n, .sheet-edge-s) { left: 0; right: 0; height: 10px; }
-body[data-ui="next"] .sheet .sheet-edge-n { top: -5px; }
-body[data-ui="next"] .sheet .sheet-edge-s { bottom: -5px; }
-body[data-ui="next"] .sheet :is(.sheet-edge-w, .sheet-edge-e) { top: 0; bottom: 0; width: 10px; }
-body[data-ui="next"] .sheet .sheet-edge-w { left: -5px; }
-body[data-ui="next"] .sheet .sheet-edge-e { right: -5px; }
-body[data-ui="next"] .sheet .sheet-edge::after {
+body[data-ui="next"] :is(.sheet, .board-floating) .sheet-corner { width: 12px; height: 12px; }
+body[data-ui="next"] :is(.sheet, .board-floating) .sheet-corner-nw { left: -7px; top: -7px; }
+body[data-ui="next"] :is(.sheet, .board-floating) .sheet-corner-ne { right: -7px; top: -7px; }
+body[data-ui="next"] :is(.sheet, .board-floating) .sheet-corner-sw { left: -7px; bottom: -7px; }
+body[data-ui="next"] :is(.sheet, .board-floating) .sheet-corner-se { right: -7px; bottom: -7px; }
+body[data-ui="next"] :is(.sheet, .board-floating) .sheet-corner::after { inset: auto; width: 22px; height: 22px; border-color: var(--ui-on); opacity: 0; transition: opacity 0.12s; }
+body[data-ui="next"] :is(.sheet, .board-floating) .sheet-corner-nw::after { left: 6px; top: 6px; border-top-left-radius: var(--ui-r-glow); }
+body[data-ui="next"] :is(.sheet, .board-floating) .sheet-corner-ne::after { right: 6px; top: 6px; border-top-right-radius: var(--ui-r-glow); }
+body[data-ui="next"] :is(.sheet, .board-floating) .sheet-corner-sw::after { left: 6px; bottom: 6px; border-bottom-left-radius: var(--ui-r-glow); }
+body[data-ui="next"] :is(.sheet, .board-floating) .sheet-corner-se::after { right: 6px; bottom: 6px; border-bottom-right-radius: var(--ui-r-glow); }
+@media (hover: hover) { body[data-ui="next"] :is(.sheet, .board-floating) .sheet-corner:not([data-let-go]):hover::after { opacity: 0.6; } }
+body[data-ui="next"] :is(.sheet, .board-floating) .sheet-corner:is(:active, :focus-visible)::after { opacity: 1; }
+body[data-ui="next"] :is(.sheet, .board-floating) :is(.sheet-edge-n, .sheet-edge-s) { left: 0; right: 0; height: 10px; }
+body[data-ui="next"] :is(.sheet, .board-floating) .sheet-edge-n { top: -5px; }
+body[data-ui="next"] :is(.sheet, .board-floating) .sheet-edge-s { bottom: -5px; }
+body[data-ui="next"] :is(.sheet, .board-floating) :is(.sheet-edge-w, .sheet-edge-e) { top: 0; bottom: 0; width: 10px; }
+body[data-ui="next"] :is(.sheet, .board-floating) .sheet-edge-w { left: -5px; }
+body[data-ui="next"] :is(.sheet, .board-floating) .sheet-edge-e { right: -5px; }
+body[data-ui="next"] :is(.sheet, .board-floating) .sheet-edge::after {
   content: ""; position: absolute; border-radius: var(--ui-r-line); background: var(--ui-on); opacity: 0; transition: opacity 0.12s;
 }
-body[data-ui="next"] .sheet :is(.sheet-edge-n, .sheet-edge-s)::after { left: var(--ui-r); right: var(--ui-r); top: calc(50% - 1px); height: 2px; }
-body[data-ui="next"] .sheet :is(.sheet-edge-w, .sheet-edge-e)::after { top: var(--ui-r); bottom: var(--ui-r); left: calc(50% - 1px); width: 2px; }
-@media (hover: hover) { body[data-ui="next"] .sheet .sheet-edge:not([data-let-go]):hover::after { opacity: 0.6; } }
-body[data-ui="next"] .sheet .sheet-edge:is(:active, :focus-visible)::after { opacity: 1; }
+body[data-ui="next"] :is(.sheet, .board-floating) :is(.sheet-edge-n, .sheet-edge-s)::after { left: var(--ui-r); right: var(--ui-r); top: calc(50% - 1px); height: 2px; }
+body[data-ui="next"] :is(.sheet, .board-floating) :is(.sheet-edge-w, .sheet-edge-e)::after { top: var(--ui-r); bottom: var(--ui-r); left: calc(50% - 1px); width: 2px; }
+@media (hover: hover) { body[data-ui="next"] :is(.sheet, .board-floating) .sheet-edge:not([data-let-go]):hover::after { opacity: 0.6; } }
+body[data-ui="next"] :is(.sheet, .board-floating) .sheet-edge:is(:active, :focus-visible)::after { opacity: 1; }
 @media (pointer: coarse) and (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
   body[data-ui="next"] .sheet :is(.sheet-edge-s, .sheet-edge-w, .sheet-edge-e, .sheet-corner) { display: none; }
   body[data-ui="next"] .sheet .sheet-edge-n { top: -14px; height: 22px; }
