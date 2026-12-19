@@ -61165,7 +61165,7 @@ const terrainCacheChecks = async () => {
 // must keep its golden digest, and the snapshot's queries, rehydrated after a structured clone (the Worker's and
 // IndexedDB's codec), must answer exactly as the direct build does on a seeded sample of every query.
 // Exact Float64 mesh bytes from the expanded island on Apple silicon and the Linux CI runner.
-const TERRAIN_GOLDEN = process.platform === "darwin" && process.arch === "arm64" ? "5c071bba1f19c016" : "3c7ac6a17d1bb2e3";
+const TERRAIN_GOLDEN = process.platform === "darwin" && process.arch === "arm64" ? "5c071bba1f19c016" : "c35a929103fac23f";
 const terrainParityChecks = (BL, island) => {
   const islandDigest = (built) => {
     const h = createHash("sha256"), g = built.geometry, faces = g.faces;

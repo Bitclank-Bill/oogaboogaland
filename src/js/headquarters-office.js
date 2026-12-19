@@ -208,17 +208,17 @@
     yield* pause(slice);
 
     // Credenza under the window, coat rack by the door, plant in the near corner.
-    const cx = out(-1.45), cz = 1.85;
+    const cx = out(-1.45), cz = back - 0.55;
     chunk(1.35, 0.62, 0.42, cx, 0.31, cz, WALNUT, 0.015);
     slab(cx - 0.62, 0.62, cz - 0.16, cx + 0.62, 0.66, cz + 0.16, WALNUT_LT);
     for (const x of [-0.5, 0.5]) slab(cx + x - 0.02, 0.08, cz + 0.2, cx + x + 0.02, 0.58, cz + 0.215, BRASS);
-    const rackX = out(1.55), rackZ = -2.02;
+    const rackX = out(1.55), rackZ = 0.375 - front;
     slab(rackX - 0.04, 0, rackZ - 0.04, rackX + 0.04, 1.55, rackZ + 0.04, WALNUT);
     for (const a of [-0.7, 0, 0.7]) {
       const x = rackX + Math.sin(a) * 0.22, z = rackZ + Math.cos(a) * 0.08;
       slab(rackX, 1.42, rackZ, x, 1.46, z, WALNUT_LT);
     }
-    const plantX = out(2.02), plantZ = -1.85;
+    const plantX = out(2.02), plantZ = 0.545 - front;
     turned.push(lathe({ profile: [[0.1, 0], [0.16, 0.04], [0.18, 0.22], [0.14, 0.32], [0.16, 0.34]], segments: 8, color: "#d8c7a4" }));
     wood.push(moved(merge(...turned.splice(0)), plantX, 0, plantZ));
     for (const [x, y, z, s] of [[0, 0.7, 0, 0.22], [-0.12, 0.55, 0.06, 0.14], [0.14, 0.6, -0.05, 0.16], [0.02, 0.85, 0.08, 0.12]]) {

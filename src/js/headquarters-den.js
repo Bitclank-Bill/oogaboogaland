@@ -33,7 +33,8 @@
     fan: { x: 0, y: 0.971, z: -1.05 },
     led: { x: 0, y: 0.943, z: -1.11 },
     screen: { x: 0, y: 0.97, z: -0.91 },
-    curtain: { z: -3.9, top: 3.58, xs: [] },
+    plushZ: 0,
+    curtain: { z: 0, top: 3.58, xs: [] },
     bump: 0
   };
   const POSTER = { width: 1, height: 1.5, open: 1.9 };
@@ -705,7 +706,7 @@
   // The wrestling buddy: a soft, muscly Ooga toy sat at the foot of the bed facing the door, bald, bearded, in a
   // purple singlet with a teal belt and boots. Every part of it is a stuffed ball.
   const plush = (G) => {
-    const cx = 1.66, cz = -0.38, y = 0.25, S = "#d9a47a", SUIT = "#7b3fbf", TRIM = "#1fbfae";
+    const cx = 1.66, cz = AT.plushZ, y = 0.25, S = "#d9a47a", SUIT = "#7b3fbf", TRIM = "#1fbfae";
     const puff = (r, color, dx, dy, dz, sx = 1, sy = 1, sz = 1) => G.deco.round.push(set(stretched(ball(r, color, r > 0.06 ? 12 : 8, r > 0.06 ? 6 : 4), sx, sy, sz), cx + dx, y + dy, cz + dz));
     puff(0.1, SUIT, 0, 0.14, 0, 1, 1.15, 0.8);
     G.deco.round.push(set(stretched(torus(0.093, 0.013, TRIM, 0, 12, 4), 1, 1, 0.82), cx, y + 0.085, cz));
@@ -1031,6 +1032,8 @@
     FIT.room = room.index + (room.basement ? 11 : 0);
     FIT.dw = room.width / 2 - 2.5;
     FIT.depth = room.depth;
+    const mattress = BL.headquartersModels.MATTRESS;
+    AT.plushZ = room.depth / 2 - mattress.wallInset - mattress.depth + 0.22;
     AT.curtain.z = -room.depth / 2 - 1.4;
     FIT.corridor = room.corridorWidth ?? room.width - 1.3;
     const strands = Math.floor((FIT.corridor - 0.5) / 0.3) + 1;
@@ -1045,12 +1048,15 @@
       "denCandy", 0, out(-1.86), 0.86, 0.2, 0.16,
       "denTank", 0, out(SWAP * (TANK.x0 + TANK.x1) / 2), TANK.stand + 0.22, (TANK.z0 + TANK.z1) / 2, 0.45,
       "denSkull", 0, out(SWAP * (WALL_LEFT - 0.05)), 1.95, -1.3, 0.5,
-      "denPlush", 0, out(1.66), 0.45, -0.38, 0.25,
+      "denPlush", 0, out(1.66), 0.45, AT.plushZ, 0.25,
       "denMiner", 0, out(SWAP * -2.15), 0.97, -1.0, 0.18,
       "denGuitar", 0, out(-WALL_LEFT + 0.08), 1.5, GUITAR.z, 0.4,
       "denCurtain", 0, 0, 2.2, AT.curtain.z, 0.9
     );
     const route = ROUTES[SWAP].map(([x, z, hide]) => [out(x), z, hide]);
+    // The final turn and hiding spot follow the gap behind the bed.
+    route[route.length - 2][1] += room.depth / 2 - 2.5;
+    route[route.length - 1][1] += room.depth / 2 - 2.5;
     for (let i = 0; i < route.length; i++) {
       const [x, z, hide] = route[i];
       if (hide) { legs.push({ x0: x, z0: z, x1: x, z1: z, t: STOP, hide: true }); lap += STOP; }
