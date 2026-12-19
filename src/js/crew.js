@@ -613,7 +613,7 @@
         // A hold that says `walk` (the Ember Den lift's seats) is walked to and back from instead, and is snapped to only
         // when the way there stays blocked.
         hold: null, held: null, ridePath, mount: null, solo: null, rider: { x: 0, y: 0, z: 0 },
-        // Its Ooga's facing, eased: an Ooga at work snaps its aim about, and the spot a step behind it would swing with it.
+        // Ease the heel's heading so it need not chase every turn of its owner's rifle.
         yaw: NaN, realign: false, course: 0, reach: 0.3, halfWidth: 0, keeping: false, keepX: 0, keepZ: 0, keepYaw: 0,
         // The ship it is aboard and how she lay last frame (`carryPet`), and the place on her deck it keeps beside a
         // standing Ooga (`berth`), chosen for the spot asked for then (`ask`).
@@ -842,7 +842,7 @@
         pet.flame.scale.y = 0.7 + Math.sin(pet.phase * 10) * 0.3;
         node.position.x = pet.x; node.position.z = pet.z; node.position.y = cave.baseY + pet.feet + pet.lift;
         node.rotation.y = pet.heading; node.rotation.z = 0;
-        if (pet.flame.visible && ctx.fx && (pet.puff -= dt) <= 0) {
+        if (pet.flame.visible && !cave.ghostTrack && ctx.fx && (pet.puff -= dt) <= 0) {
           pet.puff = PET_PUFF;
           const k = node.scale.y, back = pet.pack.position.z * k - 0.12;
           ctx.fx.burst(node.position.x + Math.sin(pet.heading) * back, node.position.y + pet.pack.position.y * k, node.position.z + Math.cos(pet.heading) * back, 1, JET_SPARKS, 0.8, cave);
@@ -1334,10 +1334,13 @@
   let longLegs = false;
   const stretches = cave => appleRig(cave) && !!cave.parts.shinR && !cave.traits.power;
   const SIGNATURES = Object.freeze({ legs: "Grow or shorten legs", power: "Power up or down", puff: "Puff a ₿ from your mask", tint: "Change colourway", twirl: "Twirl nunchaku" });
-  // Its key is C unless the character's `look.signatureKey` names another of the letters nothing else takes on foot
-  // (the character schema allows the same ones).
-  const SIGNATURE_KEYS = Object.freeze(["c", "b", "k", "o", "u", "z"]);
-  const signatureKey = (cave) => SIGNATURE_KEYS.includes(cave?.traits.signatureKey) ? cave.traits.signatureKey : "c";
+  // A character's look.signatureKey wins. 2140data chose C while it was the default, so its file omits the key.
+  const SIGNATURE_KEYS = Object.freeze(["b", "c", "k", "o", "u", "z"]);
+  const signatureKey = (cave) => {
+    const traits = cave?.traits;
+    if (SIGNATURE_KEYS.includes(traits?.signatureKey)) return traits.signatureKey;
+    return traits?.name === "2140data" ? "c" : "b";
+  };
   const signatureMatch = (e, cave) => !e.metaKey && !e.ctrlKey && !e.altKey && !!signatureOf(cave) && e.key.toLowerCase() === signatureKey(cave);
   const signatureOf = (cave) => !cave ? null : stretches(cave) ? "legs" : cave.traits.power ? "power" : cave.traits.gasMask ? "puff" : cave.tint ? "tint" : cave.traits.nunchaku ? "twirl" : null;
   // A sleeper is never powered up: its head would not fit the bed.
@@ -3683,7 +3686,8 @@
         meleePoints: meleeExtremes(cave.parts.club.geometry),
         clubSlingProfile: clubSlingProfile(cave.parts.club.geometry),
         clubTorsoBounds: BL.scene.boundsOf(cave.parts.torso.geometry),
-        work: { phase: "", site: 0, plannedSite: -1, targetReady: false, aimReady: false, aimSample: i, index: 0, place: -1, blocked: false, blockedTime: 0, gait: 0, timer: i * 0.137, emptyTime: 0, rest: 0, reloadSlot: false, reservedAt: Infinity, direct: false, position: { x: 0, y: 0, z: 0 }, target: { x: 0, y: 0, z: 0 } },
+        work: { phase: "", site: 0, plannedSite: -1, targetReady: false, aimReady: false, aimSample: i, index: 0, place: -1, blocked: false, blockedTime: 0, gait: 0, timer: i * 0.137, emptyTime: 0, rest: 0, reloadSlot: false, reservedAt: Infinity, direct: false, position: { x: 0, y: 0, z: 0 }, target: { x: 0, y: 0, z: 0 },
+          sight: { x: 0, y: 0, z: 0 }, sightSite: -1, drawnTarget: null },
         slot: null,
         pileApproach: false,
         index: i,
@@ -5322,8 +5326,7 @@
       cave.twirlUntil = elapsed + seconds;
       return true;
     };
-    // B puffs the Bitcoin mark from a gas mask now (bitcoin-smoke.js `cue`) rather than at its next turn, unless one
-    // is already in the air. Only this page sees it: every bit of the pose's visual flags is taken (64 is the poker peek).
+    // Cue the mask's Bitcoin mark between regular breaths unless one is already in the air.
     const puff = (cave = player) => !!cave && !!cave.traits.gasMask && cave.state !== "sleeping" && !!cave.maskBreath?.cue();
     // The signature key plays the driven Ooga's signature (`signatureOf`); a puff is counted so other pages play it too.
     const signature = (cave = player) => {
@@ -5348,7 +5351,7 @@
       return kind === "tint" ? toggleTint(cave) : kind === "twirl" ? twirl(cave) : false;
     };
     const poseWorkAim = (cave) => {
-      const arm = cave.parts.armR, gun = cave.parts.gun, p = cave.root.position, target = cave.work.target, h = cave.traits.height;
+      const arm = cave.parts.armR, gun = cave.parts.gun, p = cave.root.position, target = cave.work.drawnTarget, h = cave.traits.height;
       const turn = cave.root.rotation.y + arm.poseYaw, sr = Math.sin(turn), cr = Math.cos(turn);
       const wx = target.x - p.x, wz = target.z - p.z;
       const dx = cr * wx - sr * wz - arm.position.x, dy = target.y - p.y - arm.position.y, dz = sr * wx + cr * wz - arm.position.z;
@@ -7760,6 +7763,25 @@
       p.y = groundY(cave);
       return Math.hypot(target.x - p.x, target.z - p.z) < 0.12;
     };
+    const faceWork = (cave, target) => {
+      const p = cave.root.position, dx = target.x - p.x, dz = target.z - p.z, distance = Math.hypot(dx, dz);
+      cave.work.drawnTarget = target;
+      cave.root.rotation.y = Math.atan2(dx, dz);
+      cave.weapon.aimPitch = -Math.atan2(target.y - p.y - cave.traits.height * 0.45, distance);
+      if (workBodyTarget) {
+        cave.parts.head.rotation.x = -Math.atan2(target.y - p.y - cave.parts.head.position.y, distance);
+        cave.parts.head.rotation.y = 0;
+      }
+    };
+    // A burst samples a different point every round. Solve shots and clearance at those exact points,
+    // then advance the displayed body, head and rifle together just once per frame, even on a catch-up burst.
+    const trackWork = (cave, dt) => {
+      const work = cave.work, target = work.target, sight = work.sight;
+      const k = work.sightSite === work.site ? 1 - Math.exp(-10 * dt) : 1;
+      work.sightSite = work.site;
+      setVec(sight, lerp(sight.x, target.x, k), lerp(sight.y, target.y, k), lerp(sight.z, target.z, k));
+      faceWork(cave, sight);
+    };
     const aimWork = (cave, site) => {
       const work = cave.work, p = cave.root.position;
       work.targetReady = work.aimReady = false;
@@ -7776,12 +7798,7 @@
         }
       } else if (site.target) site.target(cave, work.target);
       else setVec(work.target, work.position.x + Math.sin(elapsed + cave.phase) * 2, p.y + 0.8, work.position.z - 3);
-      cave.root.rotation.y = Math.atan2(work.target.x - p.x, work.target.z - p.z);
-      cave.weapon.aimPitch = -Math.atan2(work.target.y - p.y - cave.traits.height * 0.45, Math.hypot(work.target.x - p.x, work.target.z - p.z));
-      if (workBodyTarget) {
-        cave.parts.head.rotation.x = -Math.atan2(work.target.y - p.y - cave.parts.head.position.y, Math.hypot(work.target.x - p.x, work.target.z - p.z));
-        cave.parts.head.rotation.y = 0;
-      }
+      faceWork(cave, work.target);
       work.aimReady = !workBodyTarget || work.targetReady;
       return !workBodyTarget || work.targetReady;
     };
@@ -7964,8 +7981,8 @@
         const site = workSites && workSites[f.site];
         work.phase = "shoot"; a.kind = "work"; w.equipped = true;
         if (site && site.target) {
-          site.target(cave, work.target);
-          w.aimPitch = -Math.atan2(work.target.y - p.y - cave.traits.height * 0.45, Math.hypot(work.target.x - p.x, work.target.z - p.z));
+          // Keep following the next shot between bursts instead of returning to the mouth's centre.
+          aimWork(cave, site);
           if (f.act === FOLLOW_FIRE && canFire(cave)) fireWeapon(cave, work.target);
         }
         return;
@@ -9549,6 +9566,8 @@
       } else if (w.loadCast && w.meleeTime <= 0) { w.loadCast = false; cave.clubSwing = "combo"; w.comboAge = w.spellAge = COMBO_WINDOW; }
       if (!runCamp(cave, dt)) updateCaveman(cave, dt);
       else if (!cave.camp.seat?.allowWeapons) stopReload(cave);
+      if (workBodyTarget && cave !== player && cave.work.phase === "shoot" && cave.act.kind === "work" && cave.cheer <= 0) trackWork(cave, dt);
+      else cave.work.sightSite = -1;
       watchWalker(cave, dt, x, z);
       if (cave.modelled && cave.elbow.walk !== undefined) {
         const bend = cave.gait === GAIT.walk ? lerp(cave.elbow.walk, cave.elbow.run ?? cave.elbow.walk, cave.gaitMix) : cave.elbow.rest;

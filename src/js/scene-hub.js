@@ -693,8 +693,8 @@
   let stateTimer = 0, now = 0, hour = 12, unsubscribeActivity = null, unsubscribeAccount = null, ownOogaClaimed = false, claimView = false, claimArrival = false;
   // Where the visitor last stood on the island in this browser (localStorage SPOT_KEY): the feet and heading of the Ooga
   // they drive, noted each frame while it stands free (`noteSpot`) and written when the page hides or closes, as pilot.js
-  // keeps the view. An arrival on the island's own view comes back there (signing in is a full page load); with nothing
-  // saved, or nowhere to stand there now, it arrives at random round the pile. Debug pages neither read nor write it, so
+  // keeps the view. A reload can come back there. A fresh visit, or a reload with nowhere to stand there now,
+  // arrives at random round the pile. Debug pages neither read nor write it, so
   // fixtures and the suite start at the pile. A reload of this tab comes back to where this tab's own Ooga stood
   // (visit-spot.js, noted under `spotPlace`, the routed place this visit arrived at), at a routed place's address too:
   // out of a Timechain room the address is the Sphere's doors, and a reload after walking on is not a trip back to them.
@@ -705,7 +705,7 @@
   const spotPlaceOf = (place) => place && place !== "donate" && BL.routes.list.some((e) => e.scene === "hub" && e.place === place) ? place : "";
   if (!DEBUG) {
     let v = null;
-    try { v = JSON.parse(localStorage.getItem(SPOT_KEY)); } catch { /* Storage may be unavailable. */ }
+    if (BL.visitSpot.restoring) try { v = JSON.parse(localStorage.getItem(SPOT_KEY)); } catch { /* Storage may be unavailable. */ }
     if (v && [v.x, v.y, v.z, v.yaw].every(Number.isFinite) && Math.max(Math.abs(v.x), Math.abs(v.y), Math.abs(v.z)) < SPOT_MAX) {
       SPOT.x = v.x; SPOT.y = v.y; SPOT.z = v.z; SPOT.yaw = v.yaw; spotKnown = true;
     }
@@ -12188,7 +12188,6 @@
     if (BL.crew.signatureMatch(e, crew.player)) { if (!e.repeat) crew.signature(); return; }
     // J mirrors the carried jetpack button without changing its fuel.
     if (BL.controls.matches(e, "jetpack") && !e.repeat) toggleJetpack();
-    // N spins a driven Ooga's nunchaku, C changes the colourway of one built with two.
     if (BL.controls.matches(e, "twirl") && !e.repeat && crew.twirl()) return;
     if (BL.controls.matches(e, "swapWeapon")) pilot.weaponAction("weapon-toggle");
     if (BL.controls.matches(e, "attack")) pilot.weaponAction("weapon-fire");
@@ -12457,7 +12456,9 @@
   const takePreparedCharacter = (name) => {
     const cave = preparedCharacters.get(name);
     preparedCharacters.delete(name);
-    return cave || models.caveman(contributors.traitsFor(name));
+    // Preparation yields between characters, before the crew subscribes to publications.
+    if (cave && cave.traits.baked === BL.characters.get(name)?.baked) return cave;
+    return models.caveman(contributors.traitsFor(name));
   };
   // Half the construction slice: an enter's steps are coarser than a builder's, and a slice runs to its next pause.
   const ENTER_SLICE_MS = 20;

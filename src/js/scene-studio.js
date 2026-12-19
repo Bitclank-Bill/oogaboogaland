@@ -729,7 +729,10 @@
     // The Ooga's own colours choose from swatches over the list: its own colour first, then the palette. Their colours
     // are the pieces' own, so they are painted once the pieces' chunk is here (equipment.js `loadWardrobe`).
     const TONES = { skin: "skin", hairColor: "hair", eyeColor: "eyeColor" }, OWN_EYES = "#f4f0e6";
-    const ownTone = (id) => (cave.template?.traits || cave.traits)[TONES[id]] || (id === "eyeColor" ? OWN_EYES : "#888888");
+    const ownTone = (id) => {
+      const traits = cave.template?.traits || cave.traits;
+      return traits[TONES[id]] || (id === "eyeColor" ? traits.iris || OWN_EYES : "#888888");
+    };
     const toneOf = (row, entry) => entry === row.options[0] ? ownTone(row.slot.id) : entry === row.custom ? view.worn?.[row.slot.id]?.color || row.mixed || null
       : W.content(entry.item?.version)?.color || null;
     const swatched = rows.filter((row) => TONES[row.slot.id]);
@@ -1361,8 +1364,6 @@
     if (BL.controls.matches(e, "weapon") && pilot.weaponMode(Number(e.key))) return;
     if (BL.controls.matches(e, "escape")) { pilot.escape(); return; }
     if (BL.controls.matches(e, "twirl") && !e.repeat && crew.twirl()) return;
-    // The driven Ooga's signature key (C, or its own) plays its signature (crew.js `signatureMatch`); the director
-    // passes B on for one that chose it (`ownKey`).
     if (BL.crew.signatureMatch(e, crew.player)) { if (!e.repeat) crew.signature(); return; }
     if (BL.controls.matches(e, "jetpack") && !e.repeat) { toggle("jetpack"); return; }
     if (BL.controls.matches(e, "swapWeapon")) pilot.weaponAction("weapon-toggle");

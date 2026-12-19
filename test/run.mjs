@@ -5569,6 +5569,12 @@ const characterChecks = async () => {
   for (const form of ["ape", "code"]) {
     const M = BL.clankerModel, rig = M.rig(M.sets.B, form);
     collect(rig.root);
+    // The first weld's back can be repainted. Static face data in subsequent
+    // poses is shared, but their contours and lighting must move independently.
+    const first = M.weld(rig, 0), low = M.weld(rig, 1), high = M.weld(rig, rig.weldGeos.length - 1);
+    record("clanker " + form + ": welds share static faces and keep the moving surface separate",
+      low.faces === high.faces && first.faces !== low.faces && first.faces[0].color !== low.faces[0].color &&
+      low.verts !== high.verts && low.normals !== high.normals && low.verts.some((v, i) => v !== high.verts[i]));
     if (rig.rainHosts) for (let f = 0; f < 60; f++) {
       rig.rain((f + 0.5) / 12);
       for (const [, layer] of rig.rainHosts) if (layer.geometry) { rainFrames.add(layer.geometry); mirrorGeometries.add(layer.geometry); }
@@ -8635,6 +8641,9 @@ const environmentSoundChecks = async () => {
     walk.update(body);
   }
   const stepContext = contexts.at(-1), curves = stepContext.curves;
+  record("footsteps: schedule cached dense curves without typed-array conversion at each plant",
+    curves.length === 36 && curves.every(curve => Array.isArray(curve) && curve.length === 14881 &&
+      curve.every(value => Number.isFinite(value) && Math.fround(value) === value)));
   const peaks = curves.map(curve => curve.reduce((p, v) => Math.max(p, Math.abs(v)), 0) * stepContext.gains[0].gain.value);
   walk.dispose();
   record("footsteps: sample at foot height once per plant and reuse eight quiet barefoot takes per floor on two voices",
@@ -21222,9 +21231,9 @@ const donationClientChecks = async () => {
   record("donation popup: signed-out visitors can quote a payment, edits on the details screen save automatically on the same invoice, Tab goes between its fields, a failed save keeps the screen with its error until it is tried again or given up on for the details the invoice holds, and a saved one goes back to the quote with the keys on the popup's screen, Lightning returns to its quote without replacing the invoice, unrelated donations keep its invoice open, its settlement reveals the scene immediately, an on-chain payment can be left waiting, and disposal cancels frames, timers, listeners and late replies",
     anonymous && signedIn && edited && detailsDone && keptSaved && invoiceEdited && lightningBack && sameLightning && other && settled && popupSeen && leftWaiting && disposed, JSON.stringify({ anonymous, signedIn, edited, detailsDone, keptSaved, invoiceEdited, lightningBack, sameLightning, other, settled, popupSeen, leftWaiting, disposed }));
 
-  const routeLocation = { protocol: "https:", pathname: "/donate", search: "", hash: "" }, routeDocument = { title: "" };
+  const routeLocation = new URL("https://example.org/donate"), routeDocument = { title: "" };
   const routeHistory = { state: null, url: "", replaceState(state, _title, url) {
-    this.state = state; this.url = url; routeLocation.pathname = url;
+    this.state = state; this.url = url; routeLocation.href = new URL(url, routeLocation).href;
   }, pushState() {} };
   const routeContext = { window: { BL: {}, addEventListener() {}, removeEventListener() {} }, location: routeLocation,
     document: routeDocument, history: routeHistory, URLSearchParams };
@@ -21252,6 +21261,36 @@ const donationClientChecks = async () => {
     record("router: the address follows the visitor's zone in place, a place keeping its own address within its zone and the last one over the land between",
       kept && moved && between && home, JSON.stringify({ kept, moved, between, home, url: routeHistory.url }));
   }
+  // Editing a hash can fire popstate and hashchange for the same unstamped history entry.
+  for (const served of [true, false]) {
+    const listeners = new Map(), trips = [], reloads = [];
+    const location = new URL(served ? "https://example.org/emberden" : "file:///island.html#/emberden");
+    const history = { state: null, replaceState(state, title, url) { this.state = state; location.href = new URL(url, location).href; } };
+    const window = { BL: {}, addEventListener: (type, fn) => listeners.set(type, fn), removeEventListener: type => listeners.delete(type) };
+    const context = { window, location, history, document: {}, URLSearchParams };
+    for (const file of ["routes", "router"]) runInNewContext(await readFile(new URL(`../src/js/${file}.js`, import.meta.url), "utf8"), context);
+    const router = window.BL.router.create({ hub: {}, poker: {}, dsb: {} }, window.BL.routes, scene => trips.push(scene));
+    location.reload = () => reloads.push(router.current()?.path || "");
+    const edit = hash => {
+      location.hash = hash;
+      history.state = null;
+      listeners.get("popstate")({ state: null });
+      listeners.get("hashchange")();
+    };
+    router.arrive("poker", null, true);
+    edit("#/emberden-aquarium");
+    const gallery = router.current()?.place === "galleries";
+    edit("#/emberden");
+    edit(served ? "#/" : "");
+    const home = !location.hash && (!served || location.pathname === "/");
+    edit("#/dsb-studio");
+    const studio = router.current()?.place === "dsb-studio";
+    if (served) edit("#suite=1-2");
+    router.dispose();
+    record(`router: edited ${served ? "hosted" : "portable"} addresses enter each zone once and clearing Ember Den goes home`,
+      gallery && home && studio && !trips.length && !listeners.size && reloads.join(",") === "emberden-aquarium,emberden,,dsb-studio",
+      JSON.stringify({ gallery, home, studio, trips, reloads }));
+  }
   // Back pressed while a trip is still building: the director refuses the second trip, so the router queues it and
   // takes it once that trip settles, never dropping it.
   {
@@ -21270,6 +21309,23 @@ const donationClientChecks = async () => {
     const taken = trips.length === 3 && trips[2].scene === "lab" && !trips[2].busy;
     popRouter.settled();
     record("router: Back or Forward pressed while a trip builds is queued and taken once the director settles, once", refused && early && taken && trips.length === 3, JSON.stringify(trips));
+    popRouter.dispose();
+    let pushes = 0;
+    routeHistory.pushState = () => { pushes++; };
+    const steps = [];
+    const historyRouter = popContext.window.BL.router.create({ hub: {}, lab: {} }, routes, scene => { steps.push(scene); return true; });
+    historyRouter.arrive("hub", null, true);
+    const home = routeHistory.state;
+    listeners.get("popstate")({ state: routeHistory.state = { scene: "lab", place: null } });
+    listeners.get("popstate")({ state: routeHistory.state = home });
+    const waiting = steps.length === 1;
+    historyRouter.arrive("lab", null, false);
+    historyRouter.settled();
+    historyRouter.arrive("hub", null, false);
+    historyRouter.settled();
+    record("router: Forward during a Back arrival returns home without pushing the unfinished destination over it",
+      waiting && steps.join(",") === "lab,hub" && !pushes && routeHistory.state === home, JSON.stringify({ steps, pushes }));
+    historyRouter.dispose();
   }
 };
 const wallPerformance = async (b) => {
@@ -21618,6 +21674,26 @@ const hubRetentionProof = async () => {
   return { cases, failures };
 };
 const adaptiveQualityChecks = async () => {
+  const source = await readFile(join(root, "src/js/director.js"), "utf8");
+  const clock = source.slice(source.indexOf("  const frameDue ="), source.indexOf("  let renderedFrames ="));
+  const cadence = (period, cap, count) => {
+    const due = runInNewContext("let capAt = 0;\n" + clock + "\nframeDue");
+    let draws = 0, last = -1, longest = 0;
+    for (let i = 0; i < count; i++) {
+      const now = 1000 + Math.round(i * period * 10) / 10;
+      if (!due(now, cap ? 1000 / cap : 0)) continue;
+      longest = Math.max(longest, i - last);
+      last = i; draws++;
+    }
+    return { draws, longest };
+  };
+  const focused = cadence(16.666, 60, 18000), battery = cadence(16.666, 30, 18000);
+  const doubled = cadence(8.333, 60, 36000), fast = cadence(1000 / 144, 60, 43200);
+  record("frame cap: five minutes of rounded refresh ticks lose no beats at 60, 30 or double refresh",
+    focused.draws === 18000 && battery.draws === 9000 && battery.longest === 2 &&
+    doubled.draws === 18000 && doubled.longest === 2, JSON.stringify({ focused, battery, doubled }));
+  record("frame cap: fractional refresh keeps its remainder, an uncapped display accepts every tick",
+    fast.draws === 18000 && fast.longest === 3 && cadence(1000 / 144, 0, 1440).draws === 1440, JSON.stringify(fast));
   const r = autoQualityProbe();
   record("memory policy: devices below 8 GiB release the hub, 8 GiB retains it, unknown memory retains it with a fine pointer and releases it with a coarse one, and the explicit policy overrides either; the island cache's second build follows the same rule unless `terrainworker` forces it", r.hubMemory && r.cacheMemory, JSON.stringify(r));
   record("adaptive quality: a GPU-bound machine is seen through delivered frames and loses a tier within two seconds", r.healthy && r.gpuBound && r.reactsFast, JSON.stringify(r));
@@ -22398,7 +22474,21 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     };
     const npc = plain[0], selected = B.pilot.possess(npc); B.advance(0.5, 1 / 60);
     const me = crew.player, root = me.root, torso = me.parts.torso, npcTorso = npc.parts.torso, hits = me.hitNodes.slice(), x = me.root.position.x, z = me.root.position.z;
+    // The echo already in flight must change on the same publication without starting its crossing again.
+    const hall = BL.scene.createNode(), echo = BL.bifrostEcho.create({
+      root: hall, avatar: me, camera: BL.scene.createCamera(), pilot: B.pilot, glyph: {}, hall: { r: 10 },
+      windows: [{ sn: 0, c: 1, near: 0 }], fx: { spawnParticle() {} }, cue() {}, prepare() {}, mine: () => 0, nearness: () => 0
+    });
+    echo.trigger(); echo.update(1); echo.update(4);
+    const oldEcho = hall.children[0];
     await publish(me.traits.name, "b".repeat(64)); B.advance(0.5, 1 / 60);
+    echo.update(0);
+    const double = hall.children[0], meshes = new Set();
+    echo.liveGeometry(meshes);
+    const renewedEcho = hall.children.length === 1 && !oldEcho.parent && echo.time === 5 && double.smokeOpacity === oldEcho.smokeOpacity
+      && double.position.x === oldEcho.position.x && double.position.z === oldEcho.position.z
+      && [...meshes].some(g => g.verts === me.headOpen.verts) && ![...meshes].some(g => g.verts === me.parts.dog.geometry.verts);
+    echo.dispose();
     const shown = (c) => c.traits.baked === BL.characters.get(c.traits.name).baked && !!c.pet && !!c.pet.node.parent;
     const driven = { selected, still: crew.player === me, sameRoot: me.root === root, rebuilt: me.parts.torso !== torso && npc.parts.torso !== npcTorso, shown: shown(me) && shown(npc),
       hits: me.hitNodes.length > 0 && !hits.some((n) => me.hitNodes.includes(n)) && me.modelNodes.every((n) => n.parent === root || n === me.parts.dog), stood: Math.hypot(me.root.position.x - x, me.root.position.z - z) < 1 };
@@ -22426,7 +22516,10 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
         samePet: c.pet === pet && c.parts.dog === pet.node && pet.node.parent === parent && pet.pack === pack && pack.parent === pet.node,
         newGeometry: mesh !== (geometry.restyled || geometry) && mesh === c.template.parts.dog.geometry
           && mesh.faces[0].color.join(",") === "5,211,245",
-        styled: !!rendered.restyled === !!c.ghostTrack, ghost: !!c.ghostTrack,
+        petHidden: !rendered.restyled && (!c.ghostTrack || !pet.node.visible), ghost: !!c.ghostTrack,
+        head: (c.parts.head.geometry.restyled || c.parts.head.geometry) === c.headOpen ||
+          (c.parts.head.geometry.restyled || c.parts.head.geometry) === c.headClosed,
+        styled: !!c.parts.head.geometry.restyled === !!c.ghostTrack,
         newSide: Math.abs(pet.side - side - 0.025) < 0.000001,
         authoredAxes: pet.node.rotation.x === 0.11 && pet.node.legs[0].rotation.y === 0.18 && pet.node.legs[0].rotation.z === 0.09
           && pet.node.tail.rotation.z === -0.24,
@@ -22436,16 +22529,17 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     const sameRemote = BL.remotePlayers.body(rec.id) === after;
     BL.net.remotes.delete(rec.id); B.advance(0.2, 1 / 60);
     window.fetch = real; window.removeEventListener("error", heard);
-    return { driven, remote, bed, edited, sameRemote, gone: !after.root.parent && !after.pet.node.parent, errors };
+    return { driven, remote, bed, edited, sameRemote, renewedEcho, gone: !after.root.parent && !after.pet.node.parent, errors };
   })()`);
   const d = out.driven, r = out.remote, s = out.bed;
+  record("hub live rebuild: the flying ₿IFRÖST echo takes the new head without the pet and continues its crossing", out.renewedEcho, JSON.stringify(out));
   record("hub live rebuild: a published character with a pet its old build lacks rebuilds the driven Ooga and its NPC copy in place, on the same root and spot, with fresh hit targets, and another player's copy where it stands, which leaves with its pet",
     d.selected && d.still && d.sameRoot && d.rebuilt && d.shown && d.hits && d.stood && r.rebuilt && r.shown && r.stood && out.gone && !out.errors.length, JSON.stringify(out));
   record("hub live rebuild: an Ooga asleep in a bed is rebuilt with its new club and gun standing at the bed in place of the old pair",
     !!s && s.rebuilt && s.atBed && s.oldGone && s.count, JSON.stringify(s));
-  record("hub live rebuild: changing an existing pet updates its mesh, follower offset and authored angles without replacing the owner, NPC or remote pet or its pack",
+  record("hub live rebuild: changing an existing pet updates its mesh, follower offset and authored angles, while only the NPC's Ooga is drawn as a ghost",
     out.sameRemote && out.edited.length === 3 && out.edited[1].ghost &&
-    out.edited.every((p) => p.samePet && p.newGeometry && p.styled && p.newSide && p.authoredAxes && p.shown) && !out.errors.length, JSON.stringify(out.edited));
+    out.edited.every((p) => p.samePet && p.newGeometry && p.petHidden && p.head && p.styled && p.newSide && p.authoredAxes && p.shown) && !out.errors.length, JSON.stringify(out.edited));
 } };
 const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pets run with their Ooga or catch up before using safe relocation", run: async (b) => {
   const out = await b.evaluate(`(() => {
@@ -30101,11 +30195,17 @@ const sharedCameraRendering = { name: "shared camera rendering", why: "rule: gam
       const landmark = BL.bifrostGate.landmark(), arch = S.createNode({ geometry: landmark.stone }); S.addChild(root, arch);
       const small = BL.models.box({ w: 0.3, h: 0.3, d: 0.3, color: "#ffffff" }), speaker = S.createNode({ sightHidden: true }), mouth = S.createNode({ geometry: small });
       S.addChild(speaker, mouth); S.addChild(root, speaker); actor.visible = false;
+      const near = S.createNode({ geometry: small }); S.addChild(root, near);
       const archRows = [];
       for (const [name, x, y, shown] of [["lintel", 0.75, 5.5, false], ["tower", landmark.opening.half + 0.6, 2, false], ["opening", 0, landmark.opening.spring / 2, true], ["opening off centre", 0.75, landmark.opening.spring / 2, true]]) {
         Object.assign(camera.position, { x, y, z: 8 }); Object.assign(camera.target, { x, y, z: -3 }); Object.assign(speaker.position, { x, y, z: -3 });
+        Object.assign(near.position, { x: x + 0.45, y, z: 5 });
         B.renderer.render(root, camera, opts); visibility.begin();
-        archRows.push({ name, shown, visible: visibility.anchor({ root: speaker, parts: { head: mouth } }, {}) });
+        const front = visibility.anchor({ root: near, parts: { head: near } }, {});
+        const behind = { root: speaker, parts: { head: mouth } };
+        const second = visibility.anchor(behind, {});
+        visibility.begin();
+        archRows.push({ name, shown, front, second, visible: visibility.anchor(behind, {}) });
       }
       B.renderer.releaseGeometry(small);
       return { rows, archRows };
@@ -30115,7 +30215,7 @@ const sharedCameraRendering = { name: "shared camera rendering", why: "rule: gam
     const expected = r.name !== "covered";
     return r.visible === expected && (!expected || r.error < 0.002);
   }), JSON.stringify(anchors.rows));
-  record("speech anchors: the ₿IFRÖST arch's offset stone hides a speaker behind its lintel and towers, and one seen through the opening stays visible", anchors.archRows.length === 4 && anchors.archRows.every(r => r.visible === r.shown), JSON.stringify(anchors.archRows));
+  record("speech anchors: the ₿IFRÖST arch's offset stone hides a speaker behind its lintel and towers, and one seen through the opening stays visible", anchors.archRows.length === 4 && anchors.archRows.every(r => r.front && r.second === r.shown && r.visible === r.shown), JSON.stringify(anchors.archRows));
 } };
 
 const hubShoulderReplay = { name: "shoulder replay", why: "contract: supported shoulder replay links preserve camera, actor and equipment state", run: async (b) => {
@@ -44133,7 +44233,13 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
     Math.abs(restored.x-34.15)<.02 && Math.abs(restored.y+14.4)<.02 && Math.abs(restored.z+37)<.02,JSON.stringify(restored));
   const water=await b.evaluate(`(()=>{
     const poker=BL.scenes.poker.debug.poker,tank=poker.room.hall.aquarium.root;
-    const surface=tank.children.find(n=>n.geometry?.glass===.53 && n.geometry.verts[0]<-100 && Math.abs(n.geometry.verts[1]-BL.pokerFloor.TOP)<1e-5);
+    // The offshore slope now starts at pool height too. Only the basin
+    // stays at that height across the entire width of the landings.
+    const surface=tank.children.find(n=>{
+      if(n.geometry?.glass!==.53)return false;
+      const {min,max}=BL.scene.boundsOf(n.geometry),top=BL.pokerFloor.TOP;
+      return min[0]<-100 && Math.abs(min[1]-top)<1e-5 && Math.abs(max[1]-top)<1e-5;
+    });
     const lid=poker.terrace.root.children.find(n=>n.ocean).reef.lid;
     const dry=BL.pokerGalleryLifts.shells,wet=dry[0].x0-1,sampleZ=-30;
     const inspect=node=>{
@@ -44231,9 +44337,42 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
   const walkAway=await trip('go("s","z",-27)');
   record("Ember Den: cancelling the floor picker releases movement on the same deck",cancel.ok && walkAway.ok,JSON.stringify({cancel,walkAway}));
 }}]});
+// The director finishes construction before it uploads the scene root. A direct
+// gallery boot must upload the alternate waiter rig within that same upload phase.
+scene("poker", {label:"gallery boot uploads",opts:{motion:true,initScript:pokerSavedSpot({x:34.15,y:-14.4,z:-37})+`;
+  document.addEventListener("DOMContentLoaded",()=>{
+    const renderer=__ooga.renderer,prepare=renderer.prepareSteps,uploads=window.__galleryUploads=[];
+    renderer.prepareSteps=function*(root,...args){
+      uploads.push({root,visible:root.visible});
+      yield* prepare.call(this,root,...args);
+    };
+  });`},steps:[{name:"Gallery waiter upload",why:"regression: the alternate waiter rig upload counted towards the opening quality tier",run:async b=>{
+  const state=await b.evaluate(`(()=>{
+    const scene=BL.scenes.poker,rigs=scene.debug.poker.slotGuests.server.body.rigs;
+    const room=__galleryUploads.findIndex(u=>u.root===scene.root);
+    const waiter=__galleryUploads.filter(u=>rigs.includes(u.root));
+    return {room,at:__galleryUploads.indexOf(waiter[0]),count:waiter.length,visible:waiter[0]?.visible};
+  })()`);
+  record("Ember Den: the alternate waiter rig uploads once, visible, after scene construction",
+    state.room>=0 && state.at>state.room && state.count===1 && state.visible,JSON.stringify(state));
+}}]});
 // The gallery checks start from a fresh save. None may depend on a particular
 // car being parked, or on a previous passenger having opened a floor picker.
 scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSavedSpot({x:34.15,y:-14.4,z:-37})},steps:[{name:"Visit the underwater galleries",why:"playthrough: both floors support a visit from the lift through the suites to the volcano windows",run:async b=>{
+  // Regression: the minute sweep painted every unused belly pose in the room.
+  // Keep the steps a second wearer has shown even when the first is standing.
+  const retained=await b.evaluate(`(()=>{
+    const server=BL.scenes.poker.debug.poker.slotGuests.server,rig=server.body.rig;
+    const peer=BL.clankerDress.look(rig.look,()=>{}), live=new Set();
+    const k=peer.weldGeos.findIndex(g=>!g), mesh=BL.clankerModel.weld(peer,k<0?0:k);
+    const count=()=>rig.weldGeos.filter(Boolean).length;
+    const before=count();
+    server.liveGeometry(live);
+    return {before,after:count(),total:rig.weldGeos.length,kept:live.has(mesh),
+      owned:rig.weldGeos.every(g=>!g || live.has(g)),separate:peer.sleeveNode.geometry!==rig.sleeveNode.geometry};
+  })()`);
+  record("Ember Den: cleanup retains used waiter poses without painting the rest or sharing moving sleeves",
+    retained.before<retained.total && retained.after===retained.before && retained.kept && retained.owned && retained.separate,JSON.stringify(retained));
   const thresholds=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,rows=[];
     for(const x of [-34.1,22.1])for(const y of [-14.4,-27.6])for(const z of [-34.55,-33.85]){
@@ -44466,8 +44605,17 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
             (rims.length!==4 || rims[0]!==rims[2] || rims[1]!==rims[3]))outside.push([game.id,rims]);
       }
     }
-    return {checked,stages,legacy,outside};
+    // Cabinets are stretched to their individual height before packing.
+    // The lever and seat move by their nodes, leaving the stored mesh intact.
+    const C=BL.compactGeometry;
+    const cabinets=slots.every(({frame,seat,lever,deck,bulbs})=>[frame,seat.node,lever,deck,...bulbs].every(n=>{
+      if(!n)return true;
+      const g=n.geometry,data=C.storageOf(g);
+      return C.enabled?data?.positions instanceof Float64Array && data.count>0 && data.positions.every(Number.isFinite):!data;
+    }));
+    return {checked,stages,legacy,outside,cabinets};
   })()`);
+  record("Ember Den: all cabinet parts retain full precision after fitting",stops.cabinets,JSON.stringify(stops));
   record("Ember Den: all 18 boards describe wins and misses from older reel spins",stops.legacy===18,JSON.stringify(stops));
   record("Ember Den: bonus artwork, moving markers and result outlines stay on the glass",
     stops.checked>0 && stops.stages===60 && !stops.outside.length,JSON.stringify(stops));
@@ -54962,7 +55110,14 @@ const pokerAudioChecks = (BL) => {
     t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
     return ((t ^ t >>> 14) >>> 0) / 4294967296;
   } });
-  const context = { window, document, navigator: { userActivation: activation }, AudioContext: Ctx, Math: seeded, Float32Array,
+  let primed = 0, revoked = 0, played = 0;
+  class Audio {
+    play() { played++; }
+    removeAttribute() {}
+    load() {}
+  }
+  window.URL = { createObjectURL() { primed++; return "blob:local"; }, revokeObjectURL() { revoked++; } };
+  const context = { window, document, Audio, Blob, URL: window.URL, navigator: { userActivation: activation }, AudioContext: Ctx, Math: seeded, Float32Array,
     setTimeout: (fn) => { timers.set(++timerId, fn); return timerId; }, clearTimeout: id => { timers.delete(id); } };
   const tick = () => { const [id, fn] = [...timers][0]; timers.delete(id); fn(); };
   runInNewContext(readFileSync(join(root, "src/js/math.js"), "utf8"), context);
@@ -54972,7 +55127,7 @@ const pokerAudioChecks = (BL) => {
   const before = snap();
   mute(true); activation.hasBeenActive = true;
   fire("window", "pointerdown"); A.update(1 / 60, ear);
-  const mutedFirst = snap();
+  const mutedFirst = snap(), cancelled = revoked;
   mute(false); A.update(1 / 60, ear);
   const after = snap(), nodesAfterInit = nodes, ctx = ctxs[0], panel = realSound.channels().map(c => c.id).join();
   for (let i = 0; i < 3600; i++) { if (ctx) ctx.currentTime += 1 / 60; A.update(1 / 60, ear); }
@@ -55003,11 +55158,12 @@ const pokerAudioChecks = (BL) => {
   const mutedAtCreate = ctxs.length - 1;
   M.dispose(); sound.muted = false;
   record("poker audio: no context before a gesture or while muted, one after, none after dispose; the music on the shared Music channel, so the place lists only Room hum",
+    primed === 1 && !played && cancelled === 1 && revoked === 1 &&
     before.contexts === 0 && mutedFirst.contexts === 0 && after.contexts === 1 && after.open &&
     after.tones === 10 && after.noises === 5 && closed === 1 && held.join() === "music,room,music,room" && released === 4 &&
     panel === "room" && panelAfter === 0 &&
     leftListening === 0 && mutedAtCreate === 0 && entries.length === 0 && toDestination === 0,
-    JSON.stringify({ before, mutedFirst, after, closed, held, released, panel, panelAfter, leftListening, mutedAtCreate, toDestination, open: A.stats.open, tones: window.BL.pokerAudio.TONES, noises: window.BL.pokerAudio.NOISES }));
+    JSON.stringify({ primed, played, revoked, cancelled, before, mutedFirst, after, closed, held, released, panel, panelAfter, leftListening, mutedAtCreate, toDestination, open: A.stats.open, tones: window.BL.pokerAudio.TONES, noises: window.BL.pokerAudio.NOISES }));
   const E = window.BL.pokerAudio.create(), entered = E.stats.open;
   E.dispose();
   record("poker audio: entering after a gesture opens the sound without a second gesture", entered);
@@ -59453,6 +59609,12 @@ const tileGpuChecks = async () => {
   const stripped = materials.filter(key => solid({ [key]: 1 }));
   record("opaque lighting: specialize ordinary faces but keep painted, icy, reflective and transparent materials",
     solid({}) && solid({ clipPlane: [1,0,0,0], sway: 1 }) && !stripped.length, JSON.stringify({ stripped }));
+  const coverage = new Function("mirror","cutawayCount","cutawayMaxY",`${guard} return solidCoverage;`)(surface,0,1e6);
+  record("ordered depth: only rigid opaque spans with unconditional coverage skip fragment clipping",
+    coverage({}, {}, whole) && !coverage(surface.record, {}, whole) && !coverage({ instanceClip: true }, {}, whole) &&
+    !coverage({ batch: {} }, {}, whole) && !coverage({}, {}, { ...whole, road: true }) &&
+    !coverage({ living: true }, {}, whole) && !coverage({}, {}, { ...whole, plainCount: 3 }) &&
+    [...special, ...materials, "meshRig", "sway", "swing", "clipMinY", "clipMaxY"].every(key => !coverage({}, { [key]: 1 }, whole)));
   const crowd = source.slice(source.indexOf("    const crowdEnds ="), source.indexOf("    const roomOpaque ="));
   const slots = [], draws = [];
   const gl = { uniform4iv() {}, uniform4i() {}, bindVertexArray() {},
@@ -59495,7 +59657,11 @@ const meshIndexChecks = () => {
   runInNewContext(readFileSync(join(root, "src/js/build-tasks.js"), "utf8"), context);
   const writerContext = {
     BL: context.window.BL, crowdEnabled: false, meshLayout: () => [],
-    makePart: (data, _stride, _layout, _ibo, indices) => ({ data: new Uint8Array(data), indices, count: indices.length })
+    // Like bufferData, capture exactly the bytes in each view before staging is reused.
+    makePart: (data, _stride, _layout, _ibo, indices) => ({
+      data: new Uint8Array(data.buffer || data, data.byteOffset || 0, data.byteLength).slice(),
+      indices: indices.slice(), count: indices.length
+    })
   };
   const writers = runInNewContext(`${source.match(/const MESH_WORDS = \d+;/)[0]}
 ${extract("indexArray", "    const meshLayout =")}
@@ -59539,7 +59705,19 @@ ${extract("buildRigPart", "    const LINE_CORNERS =")}
     triangle, { ...triangle, i: [0,2,3] }, { ...triangle, color: [80,90,100] },
     { ...triangle, color: [80,90,100], emissive: .5 }
   ] };
+  // A geometry can be encountered by a draw while another scene has
+  // suspended a build, including after its last yield and before upload.
+  const held = writers.meshSteps(fan, null, false, { until: 0, budget: 0 });
+  const other = geometry(513);
+  let pending = held.next();
+  while (!pending.done) { writers.buildMeshPart(other, null); pending = held.next(); }
+  writers.buildMeshPart(other, null);
+  const resume = pending.value(null);
   const shared = writers.buildMeshPart(fan, null, true);
+  const expectedBytes = new Uint8Array(shared.data.buffer, shared.data.byteOffset, shared.data.byteLength);
+  record("mesh staging: interrupted smooth upload retains every vertex byte and index",
+    resume.data.length === expectedBytes.length && resume.data.every((v, i) => v === expectedBytes[i]) &&
+    resume.indices.length === shared.indices.length && resume.indices.every((v, i) => v === shared.indices[i]));
   const colors = new Uint8Array(shared.data.buffer), values = new Float32Array(shared.data.buffer);
   record("smooth mesh: only matching colours and emissive values share corners across a seam",
     shared.indices.join() === "0,1,2,0,2,3,4,5,6,7,8,9" && colors[16] === 255 && colors[4*24+16] === 80 &&
@@ -59666,7 +59844,10 @@ const raceRigChecks = async () => {
   ];
   // Pin the tagged shaders too. Removing just the new body tag and fill must
   // recover every previous byte, including the opt-in material paths below.
-  const [vertex, fragment] = context.window.__ordinaryRigProof;
+  // Glass on smooth heads, packed normal length 1.25, is opt-in. The whole fragment is pinned below with it (was
+  // 44c7dcdd); removing just its block must recover every previous byte.
+  const [vertex, glassFragment] = context.window.__ordinaryRigProof;
+  const fragment = glassFragment.replace(/  \/\/ Glass, packed normal length 1\.25\.[^\n]*\n  \/\/ Even a glowing lens[^\n]*\n  if \(nl > 1\.15 && nl < 1\.65 && uDirectStrength > 0\.26\) \{\n[\s\S]*?\n  \}\n/, "");
   const untagged = vertex.replace("aParams.w != 2.0 && ", "");
   // The vertex shader, re-baselined on purpose: it places its corners from the eye (gl-renderer.js FROM_EYE_GLSL; was
   // f5b794a0). Placing them from the world's origin again must recover every previous byte.
@@ -59682,7 +59863,7 @@ const raceRigChecks = async () => {
     .replace(/  if \(uQuartzSkin\) \{\n[\s\S]*?\n  \}\n/, "");
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path",
     ordinaryHashes[0] === "daff0d80a55044dd14aadae59b070c2a79b277acf56516c5f630fd17469bd4cb" &&
-    ordinaryHashes[1] === "44c7dcddd21a005837605c87b333a098cb5a5afdaf05a2d0131b3c389b5f0e92" &&
+    ordinaryHashes[1] === "85f07aeb7ef9894c8b6ee8897366b58b9ccf14fbba15af3380b868cfb975f96a" &&
     ordinaryHashes[2] === expectedOrdinaryHashes[2] &&
     createHash("sha256").update(fromOrigin).digest("hex") === expectedOrdinaryHashes[0] &&
     createHash("sha256").update(withoutFill).digest("hex") === expectedOrdinaryHashes[1] &&
@@ -63457,6 +63638,11 @@ const pokerChipChecks = (BL) => {
   // the low values lie at the bottom and the high ones on top. Past one stack of 10Ks, plaques pile on their own.
   {
     const { chips } = make(), tb = chips.tables[0], bad = [];
+    const pool = tb.holder.children, transforms = pool[0].world.buffer;
+    record("poker chips: every slot has independent world and local matrices before the first deal",
+      pool.length === tb.cap && pool.every((n, i) => n.world.buffer === transforms && n.local.buffer === transforms &&
+        n.world.byteOffset === i * 128 && n.local.byteOffset === i * 128 + 64 &&
+        n.world.length === 16 && n.local.length === 16 && n.world.every((v, k) => v === n.local[k] && v === +(k % 5 === 0))));
     let plaques = 0, shared = 0, varied = 0, worst = 0;
     for (const blinds of [[5, 10], [10, 20], [50, 100]]) for (let style = 0; style < R.STYLES; style++) for (const stack of [5, 7, 10, 12, 45, 50, 95, 100, 130, 250, 640, 1000, 1995, 2735, 9950, 9999, 10000, 12340, 23455, 99999, 190000, 345675, 999995]) {
       const least = R.chipOf(blinds[0]), chosen = R.STYLE_STACKS[style];
@@ -64402,10 +64588,10 @@ const pokerRoomChecks = async (BL) => {
     const source = readFileSync(join(root, "src/js/visit-spot.js"), "utf8");
     let saved = null, writes = 0, timer = 0;
     const pending = new Map(), storage = { getItem: () => saved, setItem(key, value) { saved = value; writes++; } };
-    const open = () => {
-      const window = { localStorage: storage, addEventListener() {},
+    const open = (state = null, wasDiscarded = false) => {
+      const window = { history: { state }, localStorage: storage, addEventListener() {},
         setTimeout(fn) { pending.set(++timer, fn); return timer; }, clearTimeout(id) { pending.delete(id); } };
-      runInNewContext(source, { window, document: { addEventListener() {} }, location: { search: "" }, URLSearchParams });
+      runInNewContext(source, { window, document: { wasDiscarded, addEventListener() {} }, location: { search: "" }, URLSearchParams });
       return window.BL.visitSpot;
     };
     const visit = open(), rootNode = { position: { x: 3.8, y: 1, z: 31.9 }, rotation: { y: 1.2 } };
@@ -64417,7 +64603,10 @@ const pokerRoomChecks = async (BL) => {
     cave.camp.seat = {}; rootNode.position.z = 18;
     visit.note("poker", "", cave);
     for (const save of [...pending.values()]) save();
-    const spot = open().take("poker");
+    const spot = open(null, true).take("poker");
+    const fresh = open(), reload = open({ scene: "poker", place: null });
+    record("visit spot: a fresh address ignores the old casino position and a reload restores it once",
+      !fresh.restoring && !fresh.resume() && !fresh.take("poker") && reload.take("poker")?.z === 22 && !reload.take("poker"));
     cave.camp.seat = null; rootNode.position.z = 22;
     visit.note("poker", "", cave);
     const idle = pending.size === 0;
@@ -64966,6 +65155,15 @@ const unitChecks = async () => {
   maxisChecks(BL);
   hammockSidewaysChecks(BL);
   if(ARGS.includes("maxis-unit"))return;
+  // Regression: the old C default left B silent for Oogas without a signatureKey.
+  {
+    const { signatureMatch } = BL.crew, B = { key: "B" }, C = { key: "c" };
+    const mask = { traits: { gasMask: true } }, tint = { traits: { name: "2140data" }, tint: true };
+    const custom = { traits: { power: 2, signatureKey: "k" } };
+    record("Signature keys default to B, preserve 2140data's C and respect a character's choice",
+      signatureMatch(B, mask) && !signatureMatch(C, mask) && signatureMatch(C, tint) && !signatureMatch(B, tint)
+      && signatureMatch({ key: "k" }, custom) && !signatureMatch(B, custom) && !signatureMatch(B, { traits: {} }));
+  }
   frameV2Checks(BL);
   petChecks(BL);
   rulersChecks(BL);
@@ -65418,7 +65616,10 @@ const unitChecks = async () => {
     let retries = 0, refuse = false, unchanged = false, searching = false;
     const site = { repo: "oogaboogax/entropylab", route: [{ x: 0, z: 6 }], approachDistance: 2.5,
       position: (c, out, retry) => { if (retry) retries++; if (retry && searching && retries === 1) return false; if (retry && unchanged) return; Object.assign(out, { x: retry ? 2.2 : -2.2, y: 0, z: 5.504 }); if (retry && refuse) { out.x = NaN; c.work.place = 99; return false; } return true; } };
-    const crew = BL.crew.create({ root, world: { level: 0 }, npcPaths, workSites: [site],
+    let offset = 0;
+    const target = (c, out) => Object.assign(out, { x: c.root.position.x + offset, y: 1.5, z: c.root.position.z + 5 });
+    site.target = target;
+    const crew = BL.crew.create({ root, world: { level: 0 }, npcPaths, workSites: [site], workTarget: target,
       input: { add: noop, remove: noop }, hud: { setRosterRow: noop }, game: { state: {} },
       pile: { footprintEdge: 1, pileEdge: () => 1 }, viewYaw: 0, buildSpots: [], walkIn: { x: 0, z: 3 },
       groundAt: () => 0, walkable: () => true, bedrolls: [],
@@ -65458,6 +65659,25 @@ const unitChecks = async () => {
           && [rows[0], rows[2]].every(r => r.phase === "shoot" && r.frames < 160 && r.retries === (r.scenario === "searching" ? 2 : 1) && r.targetX === 2.2 && !r.navigation)
           && rows[1].phase === "shoot" && !rows[1].retries && rows[1].targetX === -2.2
           && [rows[3], rows[4]].every(r => r.phase === "station" && r.retries > 0 && r.targetX === -2.2 && r.place === 0), JSON.stringify(rows));
+      // Change the aim point while the worker holds a station. Both the local and world-followed
+      // shooter should turn over several frames, even when the world keeps sending the same heading.
+      blocker.root.visible = false;
+      const turns = [false, true].map(follow => {
+        Object.assign(c.work, { phase: "shoot", timer: 10, blocked: false, blockedTime: 0 });
+        Object.assign(c.work.position, c.root.position);
+        c.weapon.ammo = 30;
+        c.follow = follow ? { ...c.root.position, heading: 0, site: 0, act: BL.islandSim.ACT.AIM } : null;
+        offset = 0;
+        for (let i = 0; i < 60; i++) crew.update(1 / 60, 10 + i / 60);
+        const start = c.root.rotation.y;
+        offset = 2;
+        crew.update(1 / 60, 11);
+        const first = c.root.rotation.y;
+        for (let i = 1; i <= 30; i++) crew.update(1 / 60, 11 + i / 60);
+        return { start, first, end: c.root.rotation.y };
+      });
+      record("NPC station: the shooter turns partway on the first frame and settles on the new aim point in both island modes",
+        turns.every(t => Math.abs(t.start) < .01 && t.first > 0 && t.first < t.end / 2 && t.end > .3), JSON.stringify(turns));
     } finally { crew.dispose(); roster.splice(0, roster.length, ...savedRoster); }
   }
   {
