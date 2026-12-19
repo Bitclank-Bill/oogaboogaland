@@ -313,6 +313,8 @@
     const petCamera = () => petView?.active && !(petView.mounted && armed());
     // A third-person pet drive keeps this pilot's orbit: the same angle and zoom, centred on the pet, so the view
     // the Ooga gets back is the one left. `petLast` carries the pet's own step into the centre without lag.
+    const petMax = ctx.petMaxDistance ?? DIST_MAX;
+    let petZoom = 0, petZoomWanted = 0;
     const petAnchor = { x: 0, y: 0, z: 0 }, petLast = { x: 0, y: 0, z: 0 };
     let petFollowing = false;
     // The pet branch takes every pointer before interact.js sees it, so it reads a two-finger pinch itself;
@@ -1667,17 +1669,18 @@
         if (petView.active) { stopPet(); return; }
         const ride = !e.shiftKey && !firstOnly && !ctx.combatOnly?.() && BL.petControl.rideable(player().pet);
         if (!crew.sleeping && petView.start(player(), !closeWanted, ride)) {
+          petZoom = petZoomWanted = 0;
           if (petCamera() && petView.third) petOrbitFromView();
           petFingerA.id = petFingerB.id = -1; petPinchDist = 0;
           controls.reset(); releaseTriggerButton(); handoff.cancel(); restoreHead();
           crew.stopBurst(player()); crew.releaseSwing(player(), true);
           crew.steer(0, 0); crew.thrust(false); crew.holdRocketJump(false);
-          hud.toast(ride ? "Riding pet · Space jumps · P to get off" : "Driving pet · P to return");
+          hud.toast(ride ? "Riding pet · Space jumps · P to get off" : "Driving pet · Space jumps · P to return");
         } else hud.toast(ride ? "Stand beside your pet on clear ground · Shift+P to drive alone" : "Stand on the ground beside your pet first");
         return;
       }
       if (petView?.active) {
-        const riderKey = petView.mounted && (e.key === " " || BL.controls.matches(e, "view") || BL.controls.matches(e, "weapon")
+        const riderKey = e.key === " " || petView.mounted && (BL.controls.matches(e, "view") || BL.controls.matches(e, "weapon")
           || BL.controls.matches(e, "swapWeapon") || BL.controls.matches(e, "attack"));
         if (!riderKey && e.key.length === 1 && !"wasdqerf".includes(e.key.toLowerCase())) {
           e.preventDefault(); e.stopImmediatePropagation();
@@ -2060,7 +2063,7 @@
     };
     const showAct = () => {
       const cave = player();
-      if (cave) hud.setAct(petView?.mounted ? ACT_DO : cave.camp.burning ? "DROP & ROLL!" : cave.camp.seat ? "STAND UP!" : crew.sleeping ? "WAKE UP!" : cave.jet && !cave.jetRecovering ? ACT_FLY : ACT_DO);
+      if (cave) hud.setAct(petView?.active ? ACT_DO : cave.camp.burning ? "DROP & ROLL!" : cave.camp.seat ? "STAND UP!" : crew.sleeping ? "WAKE UP!" : cave.jet && !cave.jetRecovering ? ACT_FLY : ACT_DO);
       syncModeHud();
       syncJetpackHud();
     };
@@ -2639,7 +2642,7 @@
     const action = () => {
       if (menuOpen) return true;
       if (petView?.active) {
-        if (petView.mounted && active && !externalControl) crew.jumpPlayer();
+        if (active && !externalControl) crew.jumpPlayer();
         return true;
       }
       // A press during a look goes back to the Ooga first, then acts as the Ooga's own.
@@ -2726,7 +2729,7 @@
           const third = petView.third;
           if (!third) { if (factor > 1 && petView.setThird(true)) petOrbitFromView(); }
           else if (factor < 1 && orbit.tDist <= DIST_MIN + 1e-3) petView.setThird(false);
-          else orbit.tDist = clamp(orbit.tDist * factor, DIST_MIN, DIST_MAX);
+          else orbit.tDist = clamp(orbit.tDist * factor, DIST_MIN, petMax);
           if (petView.third !== third) petZoomSpent = gesture;
           return;
         }
@@ -2754,6 +2757,14 @@
           return;
         }
         if (aimView()) {
+          // A mounted shoulder can pull back without dropping the reticle.
+          // Inward zoom returns to the shoulder before entering the eyes.
+          if (petView?.mounted && shoulderView && (factor > 1 || petZoomWanted > 0)) {
+            const near = shoulderDistance(cave, orbit.pitch) * cave.traits.height;
+            petZoomWanted = clamp((near + petZoomWanted) * factor - near, 0, Math.max(0, petMax - near));
+            if (!petZoomWanted) zoomStopped = true;
+            return;
+          }
           // Entering shoulder consumes this gesture. A fresh outward
           // gesture can keep zooming through orbit or overhead distance.
           if (factor < 1) {
@@ -3134,7 +3145,11 @@
       const eyeY = p.y - cave.baseY + eyeClearance;
       // Aiming down the sights narrows the view only: the eye holds its place,
       // so the zoom spreads the actor out from the crosshair rather than in.
-      const distance = shoulderDistance(cave, orbit.pitch) * h * (1 - closeMix), side = shoulderSide * h * (1 - closeMix);
+      if (petView?.mounted) {
+        if (closeWanted) petZoomWanted = 0;
+        petZoom = damp(petZoom, petZoomWanted, 12, dt);
+      } else petZoom = petZoomWanted = 0;
+      const distance = (shoulderDistance(cave, orbit.pitch) * h + petZoom) * (1 - closeMix), side = shoulderSide * h * (1 - closeMix);
       const eyeForward = 0.16 * h * closeMix;
       // Ordinary aim stays above the head. Only a steep upward look lowers
       // the boom; distance supplies the room needed to keep the feet in view.
@@ -3284,7 +3299,7 @@
       const horizontal = Math.hypot(dx, dz);
       stopTurn();
       orbit.tx = t.x; orbit.ty = t.y; orbit.tz = t.z;
-      orbit.dist = orbit.tDist = clamp(Math.hypot(dx, dy, dz), DIST_MIN, DIST_MAX);
+      orbit.dist = orbit.tDist = clamp(Math.hypot(dx, dy, dz), DIST_MIN, petMax);
       if (horizontal > 1e-5) orbit.yaw = orbit.tYaw = Math.atan2(dx, dz);
       orbit.pitch = orbit.tPitch = clamp(Math.atan2(dy, horizontal), TRAILING_PITCH[0], TRAILING_PITCH[1]);
       distanceVelocity = 0;

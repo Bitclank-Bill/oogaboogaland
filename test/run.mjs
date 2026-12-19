@@ -39118,13 +39118,48 @@ const studioPlaces = { name: "studio places", why: "playthrough: the studio is w
     const fire = w.shotsFired > count && w.burstPlayerAim;
     zoom(2);
     const back = P.view === "shoulder" && !pet.node.cameraHidden;
-    zoom(.8);
+    const distance = () => Math.hypot(B.camera.position.x - pet.x, B.camera.position.z - pet.z);
+    const near = distance();
+    zoom(10);
+    const wide = distance() > near * 2 && !document.getElementById("weapon-reticle").hidden;
+    zoom(.01); zoom(.8);
     const again = P.view === "first-person" && pet.node.cameraHidden;
     P.modeAction("mode-toggle"); B.advance(.5, 1 / 60); zoom(2);
-    return { carry, aim, fire, back, again, orbit: P.view === "orbit" && !pet.node.cameraHidden };
+    zoom(20);
+    return { carry, aim, fire, back, wide, again, orbit: P.view === "orbit" && !pet.node.cameraHidden && distance() > 14 };
   })()`);
   record("studio places: zoom between the pet's eyes and the rider, keeping the crosshair and firing from above", Object.values(petEyes).every(Boolean), JSON.stringify(petEyes));
   record("studio places: a rider changes weapons and view, jumps with the pet and stays seated through landing", combat && airborne && landed, JSON.stringify({ combat, airborne, landed }));
+  // Regression: a 45 cm ground check stopped the croc at the 55 cm rim even at the top of a jump.
+  const crossing = await b.evaluate(`(() => {
+    const B = __ooga, P = B.pilot, c = B.studio.cave, pet = c.pet;
+    const key = (type, key, code, shiftKey = false) => document.body.dispatchEvent(new KeyboardEvent(type, { key, code, shiftKey, bubbles: true, cancelable: true }));
+    const tap = (k, code, shift) => { key("keydown", k, code, shift); key("keyup", k, code, shift); };
+    const walk = (x, z, jump) => {
+      pet.drive[0] = pet.x = c.root.position.x = x;
+      pet.drive[2] = pet.z = c.root.position.z = z;
+      P.orbit.yaw = P.orbit.tYaw = Math.PI;
+      B.advance(.1, 1 / 60);
+      key("keydown", "w", "KeyW");
+      if (jump) tap(" ", "Space");
+      B.advance(.7, 1 / 60);
+      key("keyup", "w", "KeyW");
+      B.advance(1, 1 / 60);
+      return pet.z;
+    };
+    const pond = walk(8, 4, false), stop = walk(3.3, .5, false), fire = walk(3.3, .5, true);
+    tap("p", "KeyP"); B.advance(1.2, 1 / 60);
+    tap("p", "KeyP", true); B.advance(.3, 1 / 60);
+    const y = c.root.position.y;
+    tap(" ", "Space"); B.advance(.4, 1 / 60);
+    const first = pet.drive?.[1];
+    tap(" ", "Space"); B.advance(.4, 1 / 60);
+    const second = pet.drive?.[1], parked = c.root.position.y === y;
+    B.advance(1.2, 1 / 60);
+    return { pond, stop, fire, first, second, parked, landed: pet.drive?.[1] === pet.feet };
+  })()`);
+  record("studio places: ride into the pond, clear the fire only by jumping and double jump solo with the Ooga parked",
+    crossing.pond > 7 && crossing.stop < 3 && crossing.fire > 5 && crossing.first > .5 && crossing.second > crossing.first && crossing.parked && crossing.landed, JSON.stringify(crossing));
 } };
 scene("studio", { query: `character=${STUDIO_OOGA}`, steps: [studioPlaces, trip("studio")] });
 // Valhodl (scene-keep.js, scene-keep-halls.js), a `wip` land behind ₿IFRÖST's west window.
