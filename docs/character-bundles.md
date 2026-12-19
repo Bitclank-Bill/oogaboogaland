@@ -22,6 +22,9 @@ The cast through [#1175](https://github.com/OogaBoogaX/oogaboogaland/pull/1175),
 Nobyar (Raybon), can keep using the lanes above. `HOSTED_CAST` pins that tree. Later
 automatic contributor defaults do not expand it. This limit also applies to maintainers,
 overrides and revalidation of queued revisions. Deletion remains available.
+A [verified account rename](account-rename-operator-path.md) carries the exception
+to the same owner under their new login. The operator records the first handle in
+`FORMER` before the file moves. A new holder of the old login gains no exception.
 
 Publish every new custom Ooga from [your own repository](make-your-ooga.md#10-your-own-character-repository).
 This covers plain data, custom code and baked JSON. With `CHARACTER_OPEN_JOINING=true`,

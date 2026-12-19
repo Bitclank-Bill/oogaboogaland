@@ -8,7 +8,7 @@ import { missingCharacters, characterSource, retiredCharacters, queuedDefaults }
 import { checkCharacterIdentities, identityAdvice } from "../../scripts/contributor-pr.mjs";
 import { declaredIdentity, mayAuthorIdentity } from "../../scripts/character-identity.mjs";
 import { CharacterRejection, parseSafeCharacter, scanCharacter, screenFinding, safeCharacterSource, checkOwner, isGitHubDisplayRename } from "../../scripts/character-safety.mjs";
-import { HOSTED_CAST, LANES, MAINTAINER_UPDATES, digest, due, inspectSubmission, manifestPath, readManifest, queuedCharacters, reviewDecision, trustedHead } from "../../scripts/character-submissions.mjs";
+import { HOSTED_CAST, LANES, MAINTAINER_UPDATES, checkHosting, digest, due, inspectSubmission, manifestPath, readManifest, queuedCharacters, reviewDecision, trustedHead } from "../../scripts/character-submissions.mjs";
 import { createCoordinator, runAccountRenameChecks } from "../../scripts/character-bundles.mjs";
 import { BOT, OPERATORS, isOperator } from "../../scripts/character-operators.mjs";
 import { inspectAccountRename, onlyAccountLoginChanged } from "../../scripts/character-account-rename.mjs";
@@ -464,7 +464,7 @@ test("GitHub lists read a full last page to its end and refuse only rows past th
   assert.deepEqual(sweep.pages, [1, 2]);
 });
 
-test("rule: an Ooga is named by its owner's GitHub login, and the rename command writes one that is", async () => {
+test("rule: an Ooga is named by its owner's GitHub login, and the rename command writes one that is", async (t) => {
   const { checkHandle } = await import("../../scripts/character-identity.mjs"), { renameSource: named, renameSql } = await import("../../scripts/character-rename.mjs");
   for (const row of [{ handle: "owner" }, { handle: "Owner", github: "owner" }, { handle: "bc1gui", github: "ottoz0r" }]) assert.doesNotThrow(() => checkHandle(row));
   for (const row of [{ handle: "cave-name", github: "owner" }, { handle: "bc1gui", github: "owner" }]) assert.throws(() => checkHandle(row), /must be named by its owner's GitHub login/);
@@ -473,6 +473,19 @@ test("rule: an Ooga is named by its owner's GitHub login, and the rename command
   // The five renamed at once: what the migration does is what the command writes.
   const five = [["Bitcoin-Bill", "Bitclank-Bill"], ["joecarlasare", "jcarlasare2186"], ["itsLiran", "LiranCohen"], ["NickDaGreek", "nickdagreek1"], ["bc1gui", "ottoz0r"]];
   assert.ok(readFileSync(new URL("../migrations/0029_match_ooga_names.sql", import.meta.url), "utf8").includes(renameSql(five)));
+  // The same eligibility check runs on the rename override and later edits.
+  const identities = globalThis.BL.contributorIdentities;
+  const cast = new Map([...five.map(([, name]) => name), "Nobyar"].map((name) => [`src/characters/${name}.js`, {}]));
+  const gh = { tree: async (ref) => { assert.equal(ref, HOSTED_CAST); return cast; } };
+  const FORMER = Object.fromEntries(five.map(([first, name]) => [name.toLowerCase(), first]));
+  t.after(() => { globalThis.BL.contributorIdentities = identities; });
+  globalThis.BL.contributorIdentities = { ...identities, FORMER, formerOf: (login) => FORMER[login.toLowerCase()] || null };
+  for (const [, handle] of five) await checkHosting(gh, { handle });
+  delete FORMER["bitclank-bill"];
+  Object.assign(FORMER, { renamed: "Nobyar", again: "Bitcoin-Bill", newcomer: "outside" });
+  for (const handle of ["Renamed", "Again"]) await checkHosting(gh, { handle });
+  for (const handle of ["Nobyar", "Bitcoin-Bill", "Bitclank-Bill", "newcomer"])
+    await assert.rejects(checkHosting(gh, { handle }), /ooga-characters/);
 });
 
 test("verified account rename refuses competing queued work and another character's login", async () => {

@@ -17,9 +17,20 @@ const reject = (reason) => { throw new CharacterRejection(reason); };
 // The cast through #1175, including Nobyar. The tree is cached by the GitHub client.
 // Later onboarding creates default files on rock, never new permission to host a design.
 export const HOSTED_CAST = "8d1ee3e1c97ffc552ddeb073b0cd0f8d529b2937";
+// FORMER keeps the first handle across successive account renames. These five
+// already had a different filename at the cutoff (migration 0029).
+const atCutoff = new Map([
+  ["Bitcoin-Bill", "Bitclank-Bill"], ["joecarlasare", "jcarlasare2186"], ["itsLiran", "LiranCohen"],
+  ["NickDaGreek", "nickdagreek1"], ["bc1gui", "ottoz0r"]
+]);
+const hostedName = (first) => atCutoff.get(first) || first;
 export const checkHosting = async (gh, row) => {
+  const { FORMER, formerOf } = globalThis.BL.contributorIdentities;
+  const login = (row.github || row.handle).toLowerCase(), first = formerOf(login);
+  // A login vacated by a rename cannot confer the same exception a second time.
+  const vacated = !first && Object.values(FORMER).some((name) => hostedName(name).toLowerCase() === login);
   const cast = await gh.tree(HOSTED_CAST);
-  if (!cast.has(`src/characters/${row.handle}.js`) || (row.github || row.handle).toLowerCase() !== row.handle.toLowerCase())
+  if (vacated || login !== row.handle.toLowerCase() || !cast.has(`src/characters/${first ? hostedName(first) : row.handle}.js`))
     reject("New custom Oogas must be published from your own <login>/ooga-characters repository. See docs/make-your-ooga.md, section 10.");
 };
 
