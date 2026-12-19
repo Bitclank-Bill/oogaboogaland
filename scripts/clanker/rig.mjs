@@ -1306,7 +1306,24 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
   // and a sleeve between their open ends, each point running on a cubic curve that leaves each end along its own spine,
   // so the surface turns the bend in one piece. pose() shows it while t <= MERGET and the separate pieces otherwise.
   // Weld zero owns the colours every later weld uses; keep them together for the page.
-  const MERGED = new Map();
+  const MERGED = new Map(), chestProfiles = new Map();
+  const lightBelly = (bellyG) => {
+    // b122: the stomach's upper front lit as its front: where it curves in under the pecs its faces tilt up toward the
+    // sky and read as two light patches either side. Over its top UPLITSPAN, on the front half, each face's lighting
+    // normal has its upward part cut by up to UPLITK (the shape and colours unchanged; the renderers take normals over
+    // a face's own), eased in toward the top
+    if (${process.env.UPLIT !== "0"}) { const V = bellyG.verts, N = new Array(V.length).fill(0); let y0 = 1e9, y1 = -1e9, zc = 0;
+      for (let i = 0; i < V.length; i += 3) { y0 = Math.min(y0, V[i + 1]); y1 = Math.max(y1, V[i + 1]); zc += V[i + 2]; } zc /= V.length / 3;
+      const span = (y1 - y0) * ${+(process.env.UPLITSPAN || 0.45)}, K = ${+(process.env.UPLITK || 0.85)};
+      for (const f of bellyG.faces) { let cy = 0, cz = 0, nx = 0, ny = 0, nz = 0; for (let k = 0; k < f.i.length; k++) { const a = f.i[k] * 3, c = f.i[(k + 1) % f.i.length] * 3; cy += V[a + 1]; cz += V[a + 2];
+          nx += (V[a + 1] - V[c + 1]) * (V[a + 2] + V[c + 2]); ny += (V[a + 2] - V[c + 2]) * (V[a] + V[c]); nz += (V[a] - V[c]) * (V[a + 1] + V[c + 1]); }
+        cy /= f.i.length; cz /= f.i.length; const l = Math.hypot(nx, ny, nz); if (!l || ny <= 0 || cz < zc) continue;
+        const x = Math.max(0, Math.min(1, (cy - (y1 - span)) / (span * 0.5))), w = K * x * x * (3 - 2 * x); if (!w) continue;
+        const m = [nx / l, ny / l * (1 - w), nz / l], ml = Math.hypot(...m) || 1; for (const i of f.i) { N[3 * i] = m[0] / ml; N[3 * i + 1] = m[1] / ml; N[3 * i + 2] = m[2] / ml; } }
+      bellyG.normals = N; }
+    return bellyG;
+  };
+
   const buildMergedSteps = function* (r, form, tk, slice = null) {
     // b110 (WELDSTEADY, on): every weld of the stand-up the same back and stomach: one belly shape (the all-fours one,
     // FOURTOP), one seam (the all-fours FRONTSN and ease), so the welds differ only by the pose; and their colours are
@@ -1333,7 +1350,12 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
     // b110: on the front the belly stops where it goes into the chest (searching up its column, in this pose), not at its
     // own top: standing, the all-fours belly's fuller top came out through the pecs. Every face is kept (keepAll), the
     // ones past a cut drawn flat on it, so each weld has the same faces and can take the first one's colours
-    if (steady) { const pr = yield* posed(torsoShellSteps(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", top, { probe: true, sag: jb.sag, full: jb.full, peak: jb.peak, tuck: jb.tuck, shift: jb.shift, shiftK: jb.shiftK }, slice)), cr = yield* posed(torsoShellSteps(OUT.chest, form, pal, OUT.chest.origin || [0, 0, 0], "chest", undefined, { probe: true }, slice));
+    // For steady welds the chest cut is fixed in chest space. Keep its rows
+    // for the intersection search and its edge for the belly colour blend.
+    const chest = steady && tk !== 0 && chestProfiles.get(form);
+    let chestRows;
+    if (steady) { const pr = yield* posed(torsoShellSteps(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", top, { probe: true, sag: jb.sag, full: jb.full, peak: jb.peak, tuck: jb.tuck, shift: jb.shift, shiftK: jb.shiftK }, slice)), cr = chest ? chest.rows : yield* posed(torsoShellSteps(OUT.chest, form, pal, OUT.chest.origin || [0, 0, 0], "chest", undefined, { probe: true }, slice));
+      chestRows = cr;
       const ob = OUT.abdomen.origin || [0, 0, 0], oc = OUT.chest.origin || [0, 0, 0], iC = M.invert(new Float32Array(16), Mc), C = CELL;
       const radAt = (rr, th) => { const u = (((th / (Math.PI * 2)) * TSIDES - 0.5) % TSIDES + TSIDES) % TSIDES, a = Math.floor(u), f = u - a; return rr.rad[a % TSIDES] * (1 - f) + rr.rad[(a + 1) % TSIDES] * f; };
       const inChest = (p) => { const q = tf(iC, tf(Mb, p)), y = q[1] / C - oc[1]; if (y < cr[0].y + 0.5 || y > cr[cr.length - 1].y + 0.5) return false;
@@ -1349,9 +1371,21 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
       jc.cutHs = Array.from({ length: TSIDES }, (_, a) => { const w = wF(Math.sin(((a + 0.5) / TSIDES) * Math.PI * 2)); return G + (endC - G) * w; });
       jb.keepAll = jc.keepAll = true; }
     const split = ${process.env.WELDSPLIT === "1"}, bt = split ? torsoShell(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", ${+(process.env.BELLYTOP || 0.7)}, "rows") : null;
-    const gc = yield* posed(torsoShellSteps(OUT.chest, form, pal, OUT.chest.origin || [0, 0, 0], "chest", undefined, jc, slice)); yield* posed(PAUSE(slice));
-    jb.toward = jc.edge;
+    const gc = chest ? null : yield* posed(torsoShellSteps(OUT.chest, form, pal, OUT.chest.origin || [0, 0, 0], "chest", undefined, jc, slice)); yield* posed(PAUSE(slice));
+    jb.toward = chest ? chest.edge : jc.edge;
     const gb = yield* posed(torsoShellSteps(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", top, jb, slice)); yield* posed(PAUSE(slice));
+    // The rig takes the chest and the live sleeve from weld zero. Later
+    // poses need only the local belly and its cut edge. Only sleeve faces
+    // can change winding in the join below. Keep each belly independently
+    // paintable (the code form widens its pigments on first use).
+    if (chest) {
+      const ref = MERGED.get(form + ":colors");
+      if (gb.faces.length !== chest.count) throw new Error("weld belly face count changed");
+      for (let i = 0; i < gb.faces.length; i++) {
+        const f = gb.faces[i]; f.color = ref[i][0].slice(); f.emissive = ref[i][1];
+      }
+      return { belly: lightBelly(characterGeometry(gb)), live: { a: jb.edge.pts } };
+    }
     // (b107: the front as the pieces are shown apart: the belly and the chest whole, built as build() builds them)
     const fb = split ? torsoShell(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", top, null) : null;
     const fc = split ? torsoShell(OUT.chest, form, pal, OUT.chest.origin || [0, 0, 0], "chest", undefined, ${process.env.EDGEBELLY !== "0"} ? { belly: bt[bt.length - 1] } : null) : null;
@@ -1457,20 +1491,8 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
         faces: sf.map((f) => { const P = f.i.map((i) => { const j = (i - vb - vc) * 3; return [wv[j], wv[j + 1], wv[j + 2]]; }); let nx = 0, ny = 0, nz = 0;
           for (let k = 0; k < P.length; k++) { const a = P[k], c = P[(k + 1) % P.length]; nx += (a[1] - c[1]) * (a[2] + c[2]); ny += (a[2] - c[2]) * (a[0] + c[0]); nz += (a[0] - c[0]) * (a[1] + c[1]); }
           return { color: f.color.slice(), emissive: f.emissive, n: [nx, ny, nz] }; }) };
-      // b122: the stomach's upper front lit as its front: where it curves in under the pecs its faces tilt up toward the
-      // sky and read as two light patches either side. Over its top UPLITSPAN, on the front half, each face's lighting
-      // normal has its upward part cut by up to UPLITK (the shape and colours unchanged; the renderers take normals over
-      // a face's own), eased in toward the top
-      const bellyG = piece(gbL, 0, nb, 0);
-      if (${process.env.UPLIT !== "0"}) { const V = bellyG.verts, N = new Array(V.length).fill(0); let y0 = 1e9, y1 = -1e9, zc = 0;
-        for (let i = 0; i < V.length; i += 3) { y0 = Math.min(y0, V[i + 1]); y1 = Math.max(y1, V[i + 1]); zc += V[i + 2]; } zc /= V.length / 3;
-        const span = (y1 - y0) * ${+(process.env.UPLITSPAN || 0.45)}, K = ${+(process.env.UPLITK || 0.85)};
-        for (const f of bellyG.faces) { let cy = 0, cz = 0, nx = 0, ny = 0, nz = 0; for (let k = 0; k < f.i.length; k++) { const a = f.i[k] * 3, c = f.i[(k + 1) % f.i.length] * 3; cy += V[a + 1]; cz += V[a + 2];
-            nx += (V[a + 1] - V[c + 1]) * (V[a + 2] + V[c + 2]); ny += (V[a + 2] - V[c + 2]) * (V[a] + V[c]); nz += (V[a] - V[c]) * (V[a + 1] + V[c + 1]); }
-          cy /= f.i.length; cz /= f.i.length; const l = Math.hypot(nx, ny, nz); if (!l || ny <= 0 || cz < zc) continue;
-          const x = Math.max(0, Math.min(1, (cy - (y1 - span)) / (span * 0.5))), w = K * x * x * (3 - 2 * x); if (!w) continue;
-          const m = [nx / l, ny / l * (1 - w), nz / l], ml = Math.hypot(...m) || 1; for (const i of f.i) { N[3 * i] = m[0] / ml; N[3 * i + 1] = m[1] / ml; N[3 * i + 2] = m[2] / ml; } }
-        bellyG.normals = N; }
+      const bellyG = lightBelly(piece(gbL, 0, nb, 0));
+      if (tk === 0) chestProfiles.set(form, { rows: chestRows, edge: jc.edge, count: nb });
       return { belly: bellyG, chest: piece(gcL, nb, nb + nc, vb), sleeve: piece(weld.verts, nb + nc, all.faces.length, vb + vc), live }; }
     return characterGeometry(${process.env.WELDSPLIT === "1"} ? merge(pick(all, (f) => f.sleeve || facetSn(f.ang ?? 0) < FRONTSN), pick(merge(fb, fc), (f) => facetSn(f.ang ?? 0) >= FRONTSN)) : all);
   };
@@ -2250,7 +2272,7 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
   const BUILDERS = {};
   const weldAt = (r, k) => { let g = r.weldGeos[k]; if (g) return g; const key = r.form + ":" + k;
     if (!MERGED.has(key)) MERGED.set(key, buildMerged(BUILDERS[r.form] || (BUILDERS[r.form] = bare(sets.B, r.form)), r.form, k / (WELDS - 1)));
-    const W = MERGED.get(key); g = W.sleeve ? W.belly : W; if (r.onWeld) g = r.onWeld(g, k); r.weldGeos[k] = g; if (W.sleeve) r.weldEdges[k] = W.live.a; return g; };
+    const W = MERGED.get(key); g = W.belly || W; if (r.onWeld) g = r.onWeld(g, k); r.weldGeos[k] = g; if (W.belly) r.weldEdges[k] = W.live.a; return g; };
   // A pose asked for inside a frame (poseSoon: the bodies' sampled poses) never builds a weld there: a weld not made yet
   // is queued (once, in a queue of fixed size) and built a slice a task (BL.buildTasks) on the form's builder, and the
   // pose shows the nearest step made meanwhile; r.weldShort is the step it wanted (-1 when it shows it). The welds are

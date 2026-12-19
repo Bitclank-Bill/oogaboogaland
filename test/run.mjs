@@ -21591,6 +21591,26 @@ const hubRetentionProof = async () => {
   return { cases, failures };
 };
 const adaptiveQualityChecks = async () => {
+  const source = await readFile(join(root, "src/js/director.js"), "utf8");
+  const clock = source.slice(source.indexOf("  const frameDue ="), source.indexOf("  let renderedFrames ="));
+  const cadence = (period, cap, count) => {
+    const due = runInNewContext("let capAt = 0;\n" + clock + "\nframeDue");
+    let draws = 0, last = -1, longest = 0;
+    for (let i = 0; i < count; i++) {
+      const now = 1000 + Math.round(i * period * 10) / 10;
+      if (!due(now, cap ? 1000 / cap : 0)) continue;
+      longest = Math.max(longest, i - last);
+      last = i; draws++;
+    }
+    return { draws, longest };
+  };
+  const focused = cadence(16.666, 60, 18000), battery = cadence(16.666, 30, 18000);
+  const doubled = cadence(8.333, 60, 36000), fast = cadence(1000 / 144, 60, 43200);
+  record("frame cap: five minutes of rounded refresh ticks lose no beats at 60, 30 or double refresh",
+    focused.draws === 18000 && battery.draws === 9000 && battery.longest === 2 &&
+    doubled.draws === 18000 && doubled.longest === 2, JSON.stringify({ focused, battery, doubled }));
+  record("frame cap: fractional refresh keeps its remainder, an uncapped display accepts every tick",
+    fast.draws === 18000 && fast.longest === 3 && cadence(1000 / 144, 0, 1440).draws === 1440, JSON.stringify(fast));
   const r = autoQualityProbe();
   record("memory policy: devices below 8 GiB release the hub, 8 GiB retains it, unknown memory retains it with a fine pointer and releases it with a coarse one, and the explicit policy overrides either; the island cache's second build follows the same rule unless `terrainworker` forces it", r.hubMemory && r.cacheMemory, JSON.stringify(r));
   record("adaptive quality: a GPU-bound machine is seen through delivered frames and loses a tier within two seconds", r.healthy && r.gpuBound && r.reactsFast, JSON.stringify(r));
