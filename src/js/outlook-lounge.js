@@ -12,36 +12,44 @@
     seat.walkAt.z = z + 1.1 * Math.cos(ry);
   };
 
-  // The grip bearing stays in chair space throughout a turn. Lift the near
-  // feet, leaving the opposite pair on the floor. Taller shoulders lift more.
+  // The 13 cm posts have a 2.6 cm bevel. Pivot on the outer edge of the
+  // flat sole, so both feet under the held armrest skim the ground.
+  const sole = 0.56 + 0.065 - 0.026;
+  const ground = seat => {
+    const n = seat.node, roll = n.rotation.z;
+    const offset = Math.sign(-roll) * sole * (1 - Math.cos(roll));
+    n.position.x = seat.x + offset * Math.cos(n.rotation.y);
+    n.position.z = seat.z - offset * Math.sin(n.rotation.y);
+    n.position.y = seat.floor + sole * Math.abs(Math.sin(roll));
+  };
   const frame = quat.create(), turn = quat.create(), wrist = quat.create();
   const target = new Float64Array(3);
   const pull = (seat, cave) => {
     const { armL, forearmL, fingersL } = cave.parts, root = cave.root;
     const { node, grip } = seat, shoulder = armL.position;
-    const sx = Math.sin(grip), sz = Math.cos(grip), side = Math.abs(sx) > Math.abs(sz);
-    const rail = Math.sign(Math.abs(sx) < 0.25 ? sz : sx);
-    const ax = rail * 0.56;
-    const az = side ? BL.math.clamp(0.56 * sz / Math.abs(sx) - rail * 0.26, -0.31, 0.34) : sz > 0 ? 0.44 : -0.72;
-    const tilt = seat.lift * BL.math.clamp(0.05 + (cave.baseY + shoulder.y - 0.73) * 0.36, 0.04, 0.27);
-    const r = node.rotation;
-    r.x = side ? 0 : -Math.sign(sz) * tilt;
-    r.z = side ? rail * tilt : 0;
-    node.position.y = seat.floor + (side ? 0.625 : sz > 0 ? 0.46 : 0.39) * Math.sin(tilt);
-    quat.fromEuler(turn, r.x, seat.ry, r.z);
-    quat.rotateVec(target, turn, ax, 0.855 + 0.35 * cave.fist.palm, az);
+    const rail = Math.sign(grip), r = node.rotation;
+    const tilt = BL.math.clamp(0.19 + (cave.baseY + shoulder.y - 0.73) * 0.26, 0.18, 0.35);
+    r.y = seat.ry + seat.swing * (1 - seat.lift);
+    r.z = -rail * seat.lift * tilt;
+    ground(seat);
+    quat.fromEuler(turn, 0, r.y, r.z);
+    // The off hand closes across the side rail, clear of the back and both ends.
+    quat.rotateVec(target, turn, rail * 0.56, 0.855 + 0.35 * cave.fist.palm, -rail * 0.2);
 
     // Measure from the posed shoulder, including the walk's lean. Slide the
     // raised chair just far enough to keep the elbow bent within its reach.
     updateLocal(armL);
     const m = armL.local, c = Math.cos(root.rotation.y), s = Math.sin(root.rotation.y);
-    const dx = seat.x - root.position.x + target[0] - c * m[12] - s * m[14];
+    const dx = node.position.x - root.position.x + target[0] - c * m[12] - s * m[14];
     const dy = node.position.y - root.position.y + target[1] - m[13];
-    const dz = seat.z - root.position.z + target[2] + s * m[12] - c * m[14];
+    const dz = node.position.z - root.position.z + target[2] + s * m[12] - c * m[14];
     const reach = (Math.hypot(cave.elbow.y, cave.elbow.z) + cave.elbow.length) * cave.armScale * 0.96;
     const k = Math.min(1, Math.sqrt(Math.max(0, reach * reach - dy * dy)) / Math.max(0.001, Math.hypot(dx, dz)));
-    node.position.x = seat.x + (k - 1) * dx;
-    node.position.z = seat.z + (k - 1) * dz;
+    // Reach out while the chair swings into line. Pulling it under the player
+    // before the rail arrives would put the backrest under their feet.
+    const slack = (k - 1) * (1 - Math.abs(Math.sin(r.y - seat.ry)));
+    node.position.x += slack * dx;
+    node.position.z += slack * dz;
 
     // Undo the body pose for the arm solver, then undo the solved forearm
     // rotation for the hand. Local +Z is the palm and faces down into the oak.
@@ -71,7 +79,7 @@
       placed.push(node);
       solids.add(node);
       const seat = { i, kind: "chair", node, y: floor + BL.headquartersModels.seatHeight, floor, sitter: null,
-        seatFront: 0.41, frontClearance: 0.16, walkAt: {}, lift: 0, actor: null };
+        seatFront: 0.41, frontClearance: 0.16, walkAt: {}, lift: 0, swing: 0, actor: null };
       place(seat, x, z, ry);
       seats.push(seat);
       return seat;
@@ -93,7 +101,7 @@
         net.chairAction(seat.i, mode);
         pending = seat;
       } else {
-        if (!chairs.take(solo[seat.i], 1, mode, p.x, p.y - player.baseY, p.z)) return;
+        if (!chairs.take(solo[seat.i], 1, mode, p.x, p.y - player.baseY, p.z, solo)) return;
         mine = seat;
         if (mode === "sit" && !crew.sitPlayer(seat)) { drop(); return; }
       }
@@ -140,6 +148,10 @@
             if (live) target = predicted;
           } else if (!live) drop();
         }
+        if (state.mode === "drag" && !seat.actor) {
+          const a = seat.ry - target.ry;
+          seat.swing = Math.atan2(Math.sin(a), Math.cos(a));
+        }
         if (seat.x !== target.x || seat.z !== target.z || seat.ry !== target.ry) {
           if (live && state.mode === "drag" && state.owner !== self && seat.actor) {
             const k = 1 - Math.exp(-30 * dt), a = target.ry - seat.ry;
@@ -168,15 +180,17 @@
         const seat = list[i], body = seat.actor;
         const held = !!body && body.modelled && body.root.visible;
         if (held) {
-          seat.lift = Math.min(1, seat.lift + dt * 7);
+          seat.lift = Math.min(1, seat.lift + dt * 5);
           pull(seat, body);
         } else if (seat.lift) {
           const k = Math.min(1, dt * 12 / seat.lift), n = seat.node;
           seat.lift = Math.max(0, seat.lift - dt * 12);
-          n.rotation.x *= 1 - k; n.rotation.z *= 1 - k;
-          n.position.x += (seat.x - n.position.x) * k;
-          n.position.y += (seat.floor - n.position.y) * k;
-          n.position.z += (seat.z - n.position.z) * k;
+          const x = n.position.x, z = n.position.z;
+          n.rotation.y = seat.ry;
+          n.rotation.z *= 1 - k;
+          ground(seat);
+          n.position.x += (x - n.position.x) * (1 - k);
+          n.position.z += (z - n.position.z) * (1 - k);
         }
       }
     };

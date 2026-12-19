@@ -18,14 +18,26 @@
   for (const side of [-1, 1]) pair(-23.5, side * 128.5, 16, 24.5, 25.5, -side, 4.6);
 
   const create = () => homes.map(({ x, z, ry }, i) => ({ i, x, z, ry, owner: 0, mode: "", grip: 0, length: 0 }));
-  const take = (s, owner, mode, x, y, z) => {
+  const take = (s, owner, mode, x, y, z, all) => {
     const d = Math.hypot(x - s.x, z - s.z);
     if (s.owner || Math.abs(y - homes[s.i].floor) > 0.15 || d > 1.55) return false;
+    if (mode === "drag") {
+      // Present the nearer armrest and keep that side facing the puller through turns.
+      // From an end, either side can work if the first turn would block the exit.
+      const bearing = Math.atan2(x - s.x, z - s.z) - s.ry;
+      const side = Math.sin(bearing);
+      s.grip = (Math.abs(side) < 0.1 ? Math.cos(bearing) : side) < 0 ? -Math.PI / 2 : Math.PI / 2;
+      s.length = Math.max(1.24, d);
+      if (!tow(s, all, x, y, z)) {
+        s.grip = -s.grip;
+        if (Math.abs(side) > 0.4 || !tow(s, all, x, y, z)) {
+          s.grip = s.length = 0;
+          return false;
+        }
+      }
+    }
     s.owner = owner;
     s.mode = mode;
-    // Keep the exact bearing of the hand in the chair's frame, even at a corner.
-    s.grip = Math.atan2(x - s.x, z - s.z) - s.ry;
-    s.length = Math.max(1.12, d);
     return true;
   };
   const release = s => { s.owner = 0; s.mode = ""; s.grip = s.length = 0; };

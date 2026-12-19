@@ -58,7 +58,7 @@ export function command(room, p, msg) {
   }
   if (p.cabinet || !p.inHub || !p.visible || !p.body || p.body.startsWith("gorilla:") || p.ko ||
       p.chair || p.seenAt < p.chairAfter ||
-      !chairs.take(s, p.id, msg.mode, p.x, p.y, p.z)) {
+      !chairs.take(s, p.id, msg.mode, p.x, p.y, p.z, room.chairs)) {
     room.send(p.ws, { t: "outlook", refused: msg.i });
     return;
   }
