@@ -153,10 +153,23 @@
     return true;
   };
   const levels = (c, shapes) => {
-    const level = new Array(shapes.length);
+    // Most pairs of traced strokes are far apart. Reject disjoint boxes
+    // before projecting both polygons onto every candidate separating axis.
+    const level = new Array(shapes.length), bounds = new Float64Array(4 * shapes.length);
     for (let i = 0; i < shapes.length; i++) {
+      const shape = shapes[i];
+      let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+      for (const p of shape.points) {
+        left = Math.min(left, p[0]); right = Math.max(right, p[0]);
+        top = Math.min(top, p[1]); bottom = Math.max(bottom, p[1]);
+      }
+      bounds[4*i] = left; bounds[4*i+1] = top; bounds[4*i+2] = right; bounds[4*i+3] = bottom;
       let l = 1;
-      for (let j = 0; j < i; j++) if (level[j] + 1 > l && overlaps(shapes[i].points, shapes[j].points)) l = Math.max(l, level[j] + (shapes[j].color === shapes[i].color ? 0 : 1));
+      for (let j = 0; j < i; j++) {
+        if (level[j] < l || bounds[4*j] > right || bounds[4*j+2] < left || bounds[4*j+1] > bottom || bounds[4*j+3] < top) continue;
+        const next = level[j] + (shapes[j].color === shape.color ? 0 : 1);
+        if (next > l && overlaps(shape.points, shapes[j].points)) l = next;
+      }
       if (l > LEVELS) throw new Error("poker card " + c + " needs print layer " + l + ", over LEVELS");
       level[i] = l;
     }
@@ -359,7 +372,10 @@
     const at = inks;
     let next = -1;
     const step = deadline => {
-      while (next < 52 && at === inks && (!deadline || deadline.timeRemaining() > 2)) {
+      // A batch of SVG decodes can land together with the first input.
+      // Spread speculative decodes out, leaving room for the next frame.
+      const until = deadline ? performance.now() + 1 : Infinity;
+      while (next < 52 && at === inks && (!deadline || deadline.timeRemaining() > 3 && performance.now() < until)) {
         const img = new Image(); img.src = art(next < 0 ? null : next, fontRanks); img.decode().catch(() => {}); next++;
       }
       if (next < 52 && at === inks) idle(step);

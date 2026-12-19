@@ -5302,6 +5302,9 @@
     const start=avatar.root.position, feetY=start.y-avatar.baseY;
     const lowerStart=salon<0 && feetY< -2.3;
     if(lowerStart && renderer.kind==="webgl2"){
+      // Direct gallery starts have no approach walk to absorb the crowd's
+      // build tasks. Finish the same cast before handing over the controls.
+      yield* crowd.buildSteps();
       yield* basement.prepareArrival(slice);
       yield* blackjack.prepareFigures(slice);
       yield* slotGuests.prepareTransfer(slice);
@@ -6480,7 +6483,17 @@
     return out;
   };
   // Voice zone: the Ember Den, a portal of its own off the Bifrost chamber.
-  const scene = BL.deferred.scene("poker", { id: "poker", padContext: "poker", voiceZone: "emberden", micKey: true, repeatKey: e => e.key.length === 1 && "-_=+".includes(e.key), ownKey: () => !!blackjack?.active, buildSteps, enter, enterSteps, update, stay, overlay: dt => { photo.afterDraw(); fx.drawOverlay(dt, extra); }, onKey, leave, liveGeometry, stats, renderOpts, wayOut, menuItems,
+  // Direct lower-floor entry has no ride to populate instance streams,
+  // reflected targets and painted textures. Prime this camera once behind
+  // the curtain, without advancing the room clock or consuming any input.
+  const prepareEntryGeometrySteps = function* (slice) {
+    if (renderer.kind !== "webgl2" || salon >= 0 || avatar.root.position.y - avatar.baseY >= -2.3) return;
+    remotes.measurePlate();
+    yield* BL.buildTasks.pause(slice);
+    BL.pilot.settle(camera);
+    renderer.render(root, camera, { ...renderOpts, orderedDepth: true, trimPassInstances: true });
+  };
+  const scene = BL.deferred.scene("poker", { id: "poker", prepareEntryGeometrySteps, padContext: "poker", voiceZone: "emberden", micKey: true, repeatKey: e => e.key.length === 1 && "-_=+".includes(e.key), ownKey: () => !!blackjack?.active, buildSteps, enter, enterSteps, update, stay, overlay: dt => { photo.afterDraw(); fx.drawOverlay(dt, extra); }, onKey, leave, liveGeometry, stats, renderOpts, wayOut, menuItems,
     get floorName() { return journey?.floorName; },
     floorPlaces() { return journey?.floorPlaces(); },
     floorBase(g) { journey?.floorBase(g); },

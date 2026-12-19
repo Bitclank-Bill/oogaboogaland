@@ -29707,11 +29707,17 @@ const sharedCameraRendering = { name: "shared camera rendering", why: "rule: gam
       const landmark = BL.bifrostGate.landmark(), arch = S.createNode({ geometry: landmark.stone }); S.addChild(root, arch);
       const small = BL.models.box({ w: 0.3, h: 0.3, d: 0.3, color: "#ffffff" }), speaker = S.createNode({ sightHidden: true }), mouth = S.createNode({ geometry: small });
       S.addChild(speaker, mouth); S.addChild(root, speaker); actor.visible = false;
+      const near = S.createNode({ geometry: small }); S.addChild(root, near);
       const archRows = [];
       for (const [name, x, y, shown] of [["lintel", 0.75, 5.5, false], ["tower", landmark.opening.half + 0.6, 2, false], ["opening", 0, landmark.opening.spring / 2, true], ["opening off centre", 0.75, landmark.opening.spring / 2, true]]) {
         Object.assign(camera.position, { x, y, z: 8 }); Object.assign(camera.target, { x, y, z: -3 }); Object.assign(speaker.position, { x, y, z: -3 });
+        Object.assign(near.position, { x: x + 0.45, y, z: 5 });
         B.renderer.render(root, camera, opts); visibility.begin();
-        archRows.push({ name, shown, visible: visibility.anchor({ root: speaker, parts: { head: mouth } }, {}) });
+        const front = visibility.anchor({ root: near, parts: { head: near } }, {});
+        const behind = { root: speaker, parts: { head: mouth } };
+        const second = visibility.anchor(behind, {});
+        visibility.begin();
+        archRows.push({ name, shown, front, second, visible: visibility.anchor(behind, {}) });
       }
       B.renderer.releaseGeometry(small);
       return { rows, archRows };
@@ -29721,7 +29727,7 @@ const sharedCameraRendering = { name: "shared camera rendering", why: "rule: gam
     const expected = r.name !== "covered";
     return r.visible === expected && (!expected || r.error < 0.002);
   }), JSON.stringify(anchors.rows));
-  record("speech anchors: the ₿IFRÖST arch's offset stone hides a speaker behind its lintel and towers, and one seen through the opening stays visible", anchors.archRows.length === 4 && anchors.archRows.every(r => r.visible === r.shown), JSON.stringify(anchors.archRows));
+  record("speech anchors: the ₿IFRÖST arch's offset stone hides a speaker behind its lintel and towers, and one seen through the opening stays visible", anchors.archRows.length === 4 && anchors.archRows.every(r => r.front && r.second === r.shown && r.visible === r.shown), JSON.stringify(anchors.archRows));
 } };
 
 const hubShoulderReplay = { name: "shoulder replay", why: "contract: supported shoulder replay links preserve camera, actor and equipment state", run: async (b) => {
@@ -54461,7 +54467,14 @@ const pokerAudioChecks = (BL) => {
     t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
     return ((t ^ t >>> 14) >>> 0) / 4294967296;
   } });
-  const context = { window, document, navigator: { userActivation: activation }, AudioContext: Ctx, Math: seeded, Float32Array,
+  let primed = 0, revoked = 0, played = 0;
+  class Audio {
+    play() { played++; }
+    removeAttribute() {}
+    load() {}
+  }
+  window.URL = { createObjectURL() { primed++; return "blob:local"; }, revokeObjectURL() { revoked++; } };
+  const context = { window, document, Audio, Blob, URL: window.URL, navigator: { userActivation: activation }, AudioContext: Ctx, Math: seeded, Float32Array,
     setTimeout: (fn) => { timers.set(++timerId, fn); return timerId; }, clearTimeout: id => { timers.delete(id); } };
   const tick = () => { const [id, fn] = [...timers][0]; timers.delete(id); fn(); };
   runInNewContext(readFileSync(join(root, "src/js/math.js"), "utf8"), context);
@@ -54471,7 +54484,7 @@ const pokerAudioChecks = (BL) => {
   const before = snap();
   mute(true); activation.hasBeenActive = true;
   fire("window", "pointerdown"); A.update(1 / 60, ear);
-  const mutedFirst = snap();
+  const mutedFirst = snap(), cancelled = revoked;
   mute(false); A.update(1 / 60, ear);
   const after = snap(), nodesAfterInit = nodes, ctx = ctxs[0], panel = realSound.channels().map(c => c.id).join();
   for (let i = 0; i < 3600; i++) { if (ctx) ctx.currentTime += 1 / 60; A.update(1 / 60, ear); }
@@ -54502,11 +54515,12 @@ const pokerAudioChecks = (BL) => {
   const mutedAtCreate = ctxs.length - 1;
   M.dispose(); sound.muted = false;
   record("poker audio: no context before a gesture or while muted, one after, none after dispose; the music on the shared Music channel, so the place lists only Room hum",
+    primed === 1 && !played && cancelled === 1 && revoked === 1 &&
     before.contexts === 0 && mutedFirst.contexts === 0 && after.contexts === 1 && after.open &&
     after.tones === 10 && after.noises === 5 && closed === 1 && held.join() === "music,room,music,room" && released === 4 &&
     panel === "room" && panelAfter === 0 &&
     leftListening === 0 && mutedAtCreate === 0 && entries.length === 0 && toDestination === 0,
-    JSON.stringify({ before, mutedFirst, after, closed, held, released, panel, panelAfter, leftListening, mutedAtCreate, toDestination, open: A.stats.open, tones: window.BL.pokerAudio.TONES, noises: window.BL.pokerAudio.NOISES }));
+    JSON.stringify({ primed, played, revoked, cancelled, before, mutedFirst, after, closed, held, released, panel, panelAfter, leftListening, mutedAtCreate, toDestination, open: A.stats.open, tones: window.BL.pokerAudio.TONES, noises: window.BL.pokerAudio.NOISES }));
   const E = window.BL.pokerAudio.create(), entered = E.stats.open;
   E.dispose();
   record("poker audio: entering after a gesture opens the sound without a second gesture", entered);

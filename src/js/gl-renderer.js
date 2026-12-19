@@ -5744,16 +5744,13 @@ void main() {
       uploadCanvas(rec, surface, canvas, version);
       gl.activeTexture(gl.TEXTURE0);
     };
-    // The black hole is procedural at eyepiece resolution. Compile its program
-    // only in a renderer that actually sees it and release it with that GL context.
+    // Start linking during sliced entry uploads. Only a renderer that
+    // draws this surface needs to wait for the link or query its uniforms.
+    const accretionProgram = surface => res.programs.accretion || (res.programs.accretion =
+      compile(surface.vertex, surface.accretion, ["uViewProj", "uRadius", "uTime", "uEye", "uDetail", "uFlare"]));
     const drawAccretion = (rec, count, cameraPass, resume) => {
-      const surface = rec.geometry.imageSurface;
-      if (!res.programs.accretion) {
-        const p = compile(surface.vertex, surface.accretion, ["uViewProj", "uRadius", "uTime", "uEye", "uDetail", "uFlare"]);
-        finishProgram(p);
-        res.programs.accretion = p;
-      }
-      const p = res.programs.accretion;
+      const surface = rec.geometry.imageSurface, p = accretionProgram(surface);
+      if (p.shaders.length) finishProgram(p);
       gl.useProgram(p.prog);
       applyView(p, cameraPass ? eyeViewProj : mirrorEyeViewProj, cameraPass ? pictureEye : mirrorEye);
       gl.uniform1f(p.u.uRadius, surface.radius);
@@ -7902,7 +7899,10 @@ void main() {
       destroyFbo();
       destroyShadow();
       if (res.matrixTexture) gl.deleteTexture(res.matrixTexture);
-      for (const p of Object.values(res.programs)) gl.deleteProgram(p.prog);
+      for (const p of Object.values(res.programs)) {
+        for (const shader of p.shaders) gl.deleteShader(shader);
+        gl.deleteProgram(p.prog);
+      }
       if (rigPrograms) {
         for (const p of [rigPrograms.mesh, rigPrograms.shadow, rigPrograms.solid]) {
           // A canceled entry can leave these lazy variants linking. Release
@@ -7953,6 +7953,7 @@ void main() {
     };
     const prepareGeometrySteps = function* (geometry, slice, crowd = crowdEnabled) {
       if (lost || !pollPrograms() || records.has(geometry)) return;
+      if (geometry.imageSurface?.accretion) accretionProgram(geometry.imageSurface);
       let upload = null;
       if (slice && !geometry.dynamic && !geometry.meshRig && geometry.faces.length >= 1024) {
         upload = yield* meshSteps(geometry, null, false, slice);
