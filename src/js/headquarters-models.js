@@ -366,9 +366,11 @@
         radii.push(...exit.radii);
         stop = radii.length - 1;
       } else if (turn) {
-        fill(turn - 0.5);
-        radii.push(turn - 0.5, turn - 0.2, turn - 0.1, turn);
-        start = radii.length - 1;
+        // The wing starts at the elbow and opens outwards. Put its
+        // kerb, stripe and margin on that side of the shared corner.
+        fill(turn);
+        start = radii.length;
+        radii.push(turn, turn + 0.1, turn + 0.2, turn + 0.5);
       }
       fill(end - 0.5);
       radii.push(end - 0.5, end - 0.2, end - 0.1, end);
@@ -405,10 +407,14 @@
               const r = j >= lip - 3 ? radius : outer;
               angle = !i ? a : i === cols ? b : ramp.startAngle + Math.asin(across[i] / r);
             } else {
-              // A fixed angular inset would make the trim wider near the window.
-              const left = i < 3 ? i * 0.1 : 0.5, right = i > cols - 3 ? (cols - i) * 0.1 : 0.5;
-              angle = i < 3 ? a + left / radius : i > cols - 3 ? b - right / radius
-                : a + (0.5 + ((b - a) * radius - 1) * (i - 3) / count) / radius;
+              // Meet each circular course at the same perpendicular
+              // distance from the side wall, all the way to the window.
+              if (i < 3) angle = a + Math.asin(i * 0.1 / radius);
+              else if (i > cols - 3) angle = b - Math.asin((cols - i) * 0.1 / radius);
+              else {
+                const inset = Math.asin(0.5 / radius);
+                angle = a + inset + (b - a - 2 * inset) * (i - 3) / count;
+              }
             }
             geo.verts.push(Math.sin(angle) * radius, y, -Math.cos(angle) * radius);
           }
@@ -506,13 +512,18 @@
     const geo = BL.models.geometry(), route = ramp.samples, width = ramp.width * 0.9, cuts = joints(width);
     for (let i = 0; i < route.length; i++) {
       const p = route[i], a = route[Math.max(0, i - 1)], b = route[Math.min(route.length - 1, i + 1)];
-      const finish = p.s >= ramp.descentLength && Math.abs(Math.atan2(p.x, -p.z)) <= Math.abs(end.angle) + 0.032;
+      // Once level, follow the circular edging right up to the landing.
+      // The walking route itself turns inward earlier than the edging.
+      const flat = p.s >= ramp.descentLength;
+      const angle = flat ? Math.atan2(p.x, -p.z) : 0;
+      const finish = flat && Math.abs(angle) <= Math.abs(end.angle);
+      const bearing = finish ? end.angle : angle;
       const dx = i ? b.x - a.x : ramp.axis.x, dz = i ? b.z - a.z : ramp.axis.z, length = Math.hypot(dx, dz);
       for (let k = 0; k < cuts.length; k++) {
         const n = geo.verts.length / 3;
-        if (finish) {
+        if (flat) {
           const r = end.radii[deck.side > 0 ? k : cuts.length - 1 - k];
-          geo.verts.push(Math.sin(end.angle) * r, level.balconyFloor + 0.012, -Math.cos(end.angle) * r);
+          geo.verts.push(Math.sin(bearing) * r, level.balconyFloor + 0.012, -Math.cos(bearing) * r);
         } else {
           passageVertex(geo, island, p, dx, dz, (cuts[k] - width / 2) / length);
         }
