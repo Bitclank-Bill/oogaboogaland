@@ -1,10 +1,10 @@
 # Make your Ooga Booga Land character
 
 Open an AI coding assistant that can search the web and work on your computer.
-In an empty folder, ask it to do one thing.
+In an empty folder, paste this prompt.
 
 ```text
-make me a character in ooga booga land
+Make me an Ooga for https://oogabooga.land using the guide at https://raw.githubusercontent.com/OogaBoogaX/oogaboogaland/rock/docs/make-your-ooga.md and ask one simple question at a time. If you can't read the guide, tell me and help me plan my look only. Wait for my approval before creating anything.
 ```
 
 You don't need to know how to code or have used an AI assistant before.
@@ -22,6 +22,12 @@ and the agent instructions below, even when starting outside a checkout. After
 cloning or reusing a copy, follow **Check for updated instructions** in
 `AGENTS.md` yourself on each request and before sharing. Never ask the player
 to install hooks, manage versions or update a branch for this.
+
+If the check fails, use a read-only GitHub file tool or the web to read
+this guide on `OogaBoogaX/oogaboogaland` at `rock`. If you still can't verify
+it, say so briefly and help plan the look in chat. Ask one simple question,
+such as "What would you love your Ooga to wear?" Leave setup, files and
+unverified rules for when you can read the current guide.
 
 Build the character and pet together in `src/characters/<handle>.js` in a local copy of
 [OogaBoogaX/oogaboogaland](https://github.com/OogaBoogaX/oogaboogaland).
@@ -230,6 +236,58 @@ for a pet that rides on the Ooga's head in flight and rests on its stomach
 in the hammock. Explain which existing movements fit their idea. A custom pet
 is baked with the Ooga in their repository. New behaviours need a game change
 (section 6).
+
+### Ride a pet
+
+When someone asks for a large pet, tell them they can steer it with **P**.
+Offer to show them both ways to play. They can ride along or leave their
+Ooga standing and explore with the pet alone.
+
+1. Open the [character studio](https://oogabooga.land/?scene=studio), choose
+   your Ooga and open **Pet**. Try **Crocodile** at **100%**. The hint under
+   the size control tells you when your pet can carry you. A croc needs at
+   least **79%**. A bearded dragon stays small at every setting.
+2. Click back into the world and stand within 3 m of the pet on clear,
+   roughly level ground. Press **P** once. Let the Ooga push off, swing a
+   leg across and settle before moving. **WASD** works just as it does on
+   foot, relative to the camera. Hold **Shift** to sprint. **Q/E** turns and
+   **R/F** looks down or up. While riding, drag to look around your Ooga.
+3. Press **Space** or tap **Jump** to jump together. Use the Carry/Combat
+   button or **X** to change modes while riding. Pick your primary or
+   secondary weapon with its button or **1** or **2**. **G** swaps weapons.
+4. Once back on the ground, press **P** or **Escape** to get off. If both sides are
+   blocked, move to open ground and try again. Pressing P during the
+   mount reverses it.
+5. Try **Shift+P** to leave your Ooga in place while you drive. **P** alone
+   does this for small pets and in first-person-only or combat-only scenes.
+   **P** or **Escape** returns you to your Ooga.
+6. Sign in and choose **Save my look** to wear the pet in the world.
+   **Original look** restores your character's own companion.
+
+**For clankers building a custom pet**
+
+Build the four hinged legs described in section 5. The body mesh on
+`parts.dog` must be at least 0.50 m long along Z at the worn size, with
+geometry on each of its four legs. A pet that rides on a hat cannot carry a rider.
+The game seats the Ooga at the jetpack anchor (`packAt`) or, without one,
+at the top of the body mesh over its origin. If the head is higher than
+the back, set the anchor explicitly. The crocodile uses these values.
+
+```js
+k.parts.dog.packAt = { y: 0.64, z: -0.1, scale: 0.67 };
+```
+
+Measure from the pet's origin before scaling. Put **y** on the surface
+of the back between the hips and shoulders. Positive **z** moves toward
+the nose. After scaling, the seat must be 0.50–1.60 m high and within
+0.60 m of the origin along Z. The bake carries `packAt` with the model.
+The positive `scale` sets the jetpack size. Check its fit in flight too.
+
+Preview at the smallest rideable size and at the player's preferred size.
+Check both sides during takeoff and landing, knee clearance, the hands and
+the seat during tight turns and a sprint. Jump in both Carry and Combat
+and check that the rider stays seated as the pet lands. Switch weapons
+in each mode. Confirm that the pet follows again after dismounting and that **Shift+P** leaves the Ooga in place.
 
 ## 3. Sort every wish before you build
 

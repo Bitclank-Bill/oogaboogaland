@@ -22511,6 +22511,69 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       pets.update(cave, dt);
     }
     const resumed = pet.x < beforeWalk - 5 && rig.phase > phase && pet.speed > walk - 0.1;
+    const saddle = make("w-s-bitcoin", false, "crocodile"), owner = saddle.cave, mount = saddle.pet;
+    BL.crew.preparePresentation(owner);
+    owner.bodyRadius = BL.crew.bodyRadiusOf(owner); owner.bodyHeight = BL.crew.bodyHeightOf(owner);
+    const driver = BL.petControl.create(BL.scene.createCamera()), orbitCentre = {}, axes = { yaw: 0, pitch: 0, x: 0, y: 0 };
+    const tick = (yaw = 0) => {
+      driver.input(owner, axes, dt, yaw);
+      BL.crew.poseGait(owner, BL.crew.GAIT.stand);
+      saddle.step();
+      driver.view(owner, orbitCentre);
+      BL.scene.updateWorld(owner.root);
+    };
+    const homeX = owner.root.position.x, homeZ = owner.root.position.z;
+    driver.start(owner, true, true);
+    for (let i = 0; i < 23; i++) tick();
+    const interrupted = owner.root.poseOffset?.y > 0 && driver.dismount();
+    for (let i = 0; i < 25; i++) tick();
+    const reversed = interrupted && !driver.active && !owner.root.poseOffset
+      && Math.hypot(owner.root.position.x - homeX, owner.root.position.z - homeZ) < .001;
+    const mounted = driver.start(owner, true, true);
+    let jump = 0, last = owner.baseY;
+    for (let i = 0; i < 60; i++) {
+      tick();
+      const y = owner.root.world[13];
+      jump = Math.max(jump, Math.abs(y - last)); last = y;
+    }
+    const seated = driver.mounted && !mount.node.cameraHidden && last > owner.baseY && jump < .1
+      && owner.parts.legR.rotation.y < 0 && owner.parts.legL.rotation.y > 0;
+    const z0 = mount.z, beat0 = mount.reptile.phase;
+    axes.y = 1;
+    for (let i = 0; i < 30; i++) tick();
+    const together = mount.z > z0 + 1 && mount.reptile.phase > beat0
+      && Math.hypot(owner.root.position.x - mount.x, owner.root.position.z - mount.z) < .001;
+    // Swing the camera a quarter turn. W now travels along +X and D along +Z.
+    // Watch the actual joints through each change of direction, including the reversals.
+    let directions = true, spread = true;
+    for (const [x, y] of [[0, 1], [-1, 0], [0, -1], [1, 0]]) {
+      const startX = mount.x, startZ = mount.z;
+      axes.x = x; axes.y = y;
+      for (let i = 0; i < 30; i++) {
+        tick(Math.PI / 2);
+        BL.scene.updateWorld(mount.node);
+        for (const leg of mount.reptile.legs) {
+          for (const part of [leg.knee, leg.foot]) {
+            const dx = part.world[12] - leg.hip.world[12], dz = part.world[14] - leg.hip.world[14];
+            spread &&= (dx * leg.girdle.world[0] + dz * leg.girdle.world[2]) * Math.sign(leg.hip.position.x) > .05;
+          }
+        }
+      }
+      directions &&= Math.abs(mount.x - startX - y * walk / 2) < .001 && Math.abs(mount.z - startZ - x * walk / 2) < .001;
+    }
+    axes.x = 0;
+    axes.y = 0;
+    if (driver.mounted) driver.dismount();
+    for (let i = 0; i < 52; i++) tick();
+    const landed = !driver.active && !owner.root.poseOffset && !mount.drive && !owner.parts.legL.rotation.y
+      && Math.hypot(owner.root.position.x - mount.x, owner.root.position.z - mount.z) > owner.bodyRadius;
+    const parkedZ = owner.root.position.z, beforeSolo = mount.z;
+    driver.start(owner); axes.y = 1;
+    for (let i = 0; i < 20; i++) tick();
+    const solo = owner.root.position.z === parkedZ && mount.z > beforeSolo && mount.node.cameraHidden;
+    driver.stop();
+    const riding = { reversed, mounted, seated, together, directions, spread, landed, solo, restored: !mount.node.cameraHidden,
+      small: !BL.petControl.rideable(dragon.pet) };
     const low = BL.reptilePets.create("crocodile", cave);
     delete low.petSize; low.scale.y = 0.2;
     const broad = BL.reptileGait.sizeOf(low, cave.traits) === "large";
@@ -22547,9 +22610,11 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       }
       remoteWalk = !pet.running && pet.runMix < 0.05;
     } finally { BL.net.remotes.delete(id); observer.dispose(); }
-    return { gait, circled, resumed, maxStep, flies, fitted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
+    return { riding, gait, circled, resumed, maxStep, flies, fitted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
       snappedSafely, relocated, smallUnchanged: !small.pet.running, leglessUnchanged: !legless.pet.running, remoteSprint, remoteWalk, remoteGap };
   })()`);
+  record("hub large pet run: mount smoothly, travel with the crocodile, land beside it and drive it alone",
+    Object.values(out.riding).every(Boolean), JSON.stringify(out.riding));
   record("hub large pet run: a crocodile walks round on stationary turns, settles and follows the next step",
     out.circled && out.resumed, JSON.stringify(out));
   record("hub large pet run: a published crocodile flies on its own pack and a miniature dragon still perches", out.flies && out.rides && out.broad, JSON.stringify(out));
@@ -39031,6 +39096,38 @@ const studioPlaces = { name: "studio places", why: "playthrough: the studio is w
     B.studio.place("stand"); B.advance(1, 1 / 60);
     return { asleep, kept, standing: !B.crew.sleeping && C.weapon.equipped && C.parts.gun.visible }; })()`);
   record("studio places: reloading an Ooga in bed preserves its rifle selection and waking restores the held rifle", reloaded.asleep && reloaded.kept && reloaded.standing, JSON.stringify(reloaded));
+  // Regression: the pet's input capture used to swallow the rider's mode, weapon and jump keys.
+  await b.evaluate(`(() => {
+    const pet = document.getElementById("studio-slot-pet");
+    pet.value = pet.querySelector('option[data-value="crocodile"]').value;
+    pet.dispatchEvent(new Event("change", { bubbles: true }));
+    document.activeElement.blur(); __ooga.advance(1, 1 / 60);
+  })()`);
+  await tapKey(b, "p");
+  await b.evaluate("__ooga.advance(1.1, 1 / 60)");
+  await tapKey(b, "1");
+  await tapKey(b, "x");
+  const combat = await b.evaluate(`(() => {
+    const B = __ooga, c = B.studio.cave;
+    B.advance(.8, 1 / 60);
+    return c.pet.mount?.t === 1 && c.weapon.primaryEquipped && c.weapon.aiming && B.pilot.view === "shoulder";
+  })()`);
+  await tapKey(b, "2");
+  await tapKey(b, " ");
+  const airborne = await b.evaluate(`(() => {
+    const B = __ooga, c = B.studio.cave, pet = c.pet, y = pet.node.position.y;
+    B.advance(.3, 1 / 60);
+    return c.weapon.equipped && c.hop > .3 && pet.node.position.y > y + .2 && pet.drive?.[1] > pet.feet + .3;
+  })()`);
+  await tapKey(b, "p");
+  const landed = await b.evaluate(`(() => {
+    const B = __ooga, c = B.studio.cave;
+    B.advance(1, 1 / 60);
+    document.querySelector('[data-action="studio-combat"]').click();
+    B.advance(.8, 1 / 60);
+    return c.pet.mount?.t === 1 && !c.hop && c.pet.drive[1] === c.pet.feet && !c.weapon.aiming && B.pilot.view === "orbit";
+  })()`);
+  record("studio places: a rider changes weapons and view, jumps with the pet and stays seated through landing", combat && airborne && landed, JSON.stringify({ combat, airborne, landed }));
 } };
 scene("studio", { query: `character=${STUDIO_OOGA}`, steps: [studioPlaces, trip("studio")] });
 // Valhodl (scene-keep.js, scene-keep-halls.js), a `wip` land behind ₿IFRÖST's west window.
@@ -55311,6 +55408,112 @@ const frameV2Checks = BL => {
     poseGait(cave, GAIT.walk, 3.2, 1);
     record("Body Frame V2: a live revision keeps the thigh joined to the new knee through walking, sitting and running " + traits.name,
       swapped && lap && joined() && other.parts.legR.skins.stand === standing);
+  }
+  {
+    // Rule: extending the apple moves the hip by exactly the extra leg length. A turn mid-growth,
+    // a seat and a return to the original length must leave another copy of that build untouched.
+    const small = { ...BL.characters.traitsFor("frame-check-legs"), frame: 2, height: .74 };
+    const actor = BL.models.caveman(small), copy = BL.models.caveman(small), p = actor.parts;
+    const original = p.legR.skins, hip = actor.hip, knee = p.shinR.position.y;
+    actor.baseY = hip;
+    actor.camp = { seat: null };
+    const socket = p.legR.position.y;
+    // Regression: long strides pulled the hip out of the body by up to 26 cm.
+    const ankles = { L: [], R: [] };
+    const clearSole = side => {
+      for (const shoe of [p["foot" + side], p["toes" + side]]) {
+        const m = shoe.world, verts = shoe.geometry.verts;
+        for (let j = 0; j < verts.length; j += 3) {
+          if (!(m[1] * verts[j] + m[5] * verts[j + 1] + m[9] * verts[j + 2] + m[13] >= -1e-5)) return false;
+        }
+      }
+      return true;
+    };
+    const attached = (track = false) => {
+      for (const mix of [0, .5, 1]) for (let i = 0; i < 48; i++) {
+        poseGait(actor, GAIT.walk, i * Math.PI / 24, mix);
+        BL.scene.updateWorld(actor.root);
+        for (const side of ["R", "L"]) {
+          const leg = p["leg" + side], shin = p["shin" + side], v = leg.geometry.verts;
+          if (track && !mix) ankles[side].push(p["foot" + side].world[14] - leg.world[14]);
+          let seam = Infinity;
+          for (let j = 1; j < v.length; j += 3) seam = Math.min(seam, v[j]);
+          if (leg.position.y !== socket || Math.abs(seam - shin.position.y) > 1e-6) return false;
+          if (!clearSole(side)) return false;
+        }
+      }
+      poseGait(actor, GAIT.stand);
+      return true;
+    };
+    BL.appleLegs.start(actor, true);
+    BL.appleLegs.step(actor, .4);
+    const half = actor.hip, growing = attached();
+    BL.appleLegs.start(actor, false);
+    BL.appleLegs.step(actor, .15);
+    const reversing = hip < actor.hip && actor.hip < half;
+    BL.appleLegs.start(actor, true);
+    BL.appleLegs.step(actor, 1);
+    const extendedStride = attached(true);
+    record("Body Frame V2: changing length keeps both hips and knees joined and walking and running shoes above ground",
+      growing && extendedStride && Math.abs(actor.root.position.y + BL.appleLegs.eyeOffset(actor) - 1.71) < 1e-6);
+    // Regression: the extended shoes went through the ground beside the crocodile.
+    actor.pet = { node: BL.scene.createNode(), lift: -actor.baseY };
+    actor.root.poseOffset = { x: 0, y: .65 - actor.baseY, z: 0 };
+    BL.crew.poseRider(actor, 1, 1, 1, 0, 0, 0);
+    BL.scene.updateWorld(actor.root);
+    record("Body Frame V2: both extended shoes clear the floor beside a low saddle", clearSole("L") && clearSole("R"));
+    actor.root.poseOffset = actor.pet = null;
+    poseGait(actor, GAIT.stand);
+    // Regression: at toe-off a long shoe snapped backwards by a fifth of its whole
+    // travel in one of 48 samples. Include the wrap from the last pose to the first.
+    const smoothStep = path => {
+      const span = Math.max(...path) - Math.min(...path);
+      const steps = path.map((z, i) => z - path[(i + path.length - 1) % path.length]);
+      const turns = steps.filter((dz, i) => dz * steps[(i + steps.length - 1) % steps.length] < 0);
+      return turns.length === 2 && steps.every(dz => Math.abs(dz) < span / 8);
+    };
+    record("Body Frame V2: each extended walking shoe sweeps back and forward once without flicking at toe-off",
+      smoothStep(ankles.L) && smoothStep(ankles.R), JSON.stringify(ankles));
+    let sole = Infinity;
+    const v = p.legR.geometry.verts;
+    for (let i = 1; i < v.length; i += 3) sole = Math.min(sole, v[i] + actor.root.position.y);
+    p.legR.seatHeight = .44;
+    BL.bodyFrameV2.poseSeatedLegs(p, "seated");
+    const bent = p.shinR.visible && p.shinR.rotation.x > 0 && p.kneeR.every(b => b.visible);
+    BL.bodyFrameV2.poseSeatedLegs(p, "stand");
+    // Regression: the lounge kept the table booster and bent the shins below the floor.
+    const poker = BL.pokerModels;
+    poker.sitPose(actor, true);
+    const lounge = p.legR.seatHeight, angle = p.shinR.rotation.x;
+    poker.standPose(actor);
+    poker.sitPose(actor);
+    const raised = p.legR.seatHeight > lounge;
+    poker.standPose(actor);
+    poker.sitPose(actor, true);
+    record("Body Frame V2: leaving a boosted poker table restores the lounge knee bend",
+      raised && p.legR.seatHeight === lounge && p.shinR.rotation.x === angle);
+    poker.standPose(actor);
+    BL.appleLegs.set(actor, false);
+    record("Body Frame V2: reverse extension, keep the soles down, bend for a chair and recover the original joints",
+      reversing && Math.abs(sole) < 1e-5 && bent && actor.hip === hip && Math.abs(actor.root.position.y - hip) < 1e-6 &&
+      p.legR.skins === original && copy.parts.legR.skins.stand === original.stand && p.shinR.position.y === knee && !p.shinR.visible);
+    // Contract: arrival takes the current form, a later change can reverse before it lands,
+    // and a hit test never changes the drawing or follows the lifted body.
+    copy.baseY = copy.hip;
+    const rootPick = Object.create(copy.root), legPick = Object.create(copy.parts.legR), L = BL.appleLegs;
+    const unchanged = () => {
+      const at = copy.root.position.y;
+      L.pickPart(copy, copy.root, rootPick);
+      L.pickPart(copy, copy.parts.legR, legPick);
+      return Math.abs(rootPick.position.y - hip) < 1e-6 && at === copy.root.position.y && legPick.geometry === original.stand;
+    };
+    L.remote(copy, true, false, .01);
+    const arrived = !copy.legDirection && copy.hip > half && unchanged();
+    L.remote(copy, false, false, .4);
+    const returning = !L.extended(copy) && Math.abs(copy.hip - half) < 1e-6 && unchanged();
+    L.remote(copy, true, false, .1);
+    record("Body Frame V2: remote legs arrive settled, reverse on cue and keep ordinary combat contacts",
+      arrived && returning && L.extended(copy) && copy.hip > half && unchanged());
   }
   // Simulate a prior release with a stale shared mesh, then a character-authored replacement.
   const name = "frame-check-bake", traits = BL.characters.traitsFor(name);
