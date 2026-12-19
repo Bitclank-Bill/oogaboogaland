@@ -43740,7 +43740,13 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
     Math.abs(restored.x-34.15)<.02 && Math.abs(restored.y+14.4)<.02 && Math.abs(restored.z+37)<.02,JSON.stringify(restored));
   const water=await b.evaluate(`(()=>{
     const poker=BL.scenes.poker.debug.poker,tank=poker.room.hall.aquarium.root;
-    const surface=tank.children.find(n=>n.geometry?.glass===.53 && n.geometry.verts[0]<-100 && Math.abs(n.geometry.verts[1]-BL.pokerFloor.TOP)<1e-5);
+    // The offshore slope now starts at pool height too. Only the basin
+    // stays at that height across the entire width of the landings.
+    const surface=tank.children.find(n=>{
+      if(n.geometry?.glass!==.53)return false;
+      const {min,max}=BL.scene.boundsOf(n.geometry),top=BL.pokerFloor.TOP;
+      return min[0]<-100 && Math.abs(min[1]-top)<1e-5 && Math.abs(max[1]-top)<1e-5;
+    });
     const lid=poker.terrace.root.children.find(n=>n.ocean).reef.lid;
     const dry=BL.pokerGalleryLifts.shells,wet=dry[0].x0-1,sampleZ=-30;
     const inspect=node=>{
