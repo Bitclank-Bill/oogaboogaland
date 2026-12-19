@@ -4548,7 +4548,7 @@ const DEFER_SCENES = [
   [/^hangar-scene$/, ["hangar"]], [/^keep-scene$/, ["keep", "keephalls", "bifrost"]], [/^bifrost-scene$/, ["bifrost", "hub"]], [/^cloud-hopper$/, ["arcade", "hub"]], [/^halloween/, ["arcade"]],
   [/^deep-scene$/, ["deep"]], [/^cleanroom-scene$/, ["cleanroom"]], [/^arcade$/, ["arcade", ...CARNIVAL, ...RETRO]], [/^arcade-scene$/, ["arcade"]], [/^carnival-scene$/, [...CARNIVAL, ...RETRO]],
   [/^factory-scene$/, ["factory", "hangar"]], [/^race/, ["race"]], [/^orbit/, ["orbit"]], [/^mine/, ["mine"]], [/^drop/, ["drop"]], [/^block-(scene|viewer)$/, ["block"]],
-  [/^terrain-cache$|^hq-den$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]]
+  [/^terrain-cache$|^hq-den$|^hq-office$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]]
 ];
 // The eager scripts that belong to some scenes, from docs/testing.md's table; a file matching several takes them all.
 const SCENE_FILES = [
@@ -23262,6 +23262,75 @@ const hubHostedDen = { name: "hub hosted den", label: "den", refuse: "/js/hq-den
       && walked.z > -2.5 && walked.z < 2.5 && Math.abs(walked.feet) < 0.1 && !walked.built && walked.asked === 2 && dressed.loaded && dressed.shown && dressed.asked === 3,
     JSON.stringify({ cold, refused, walked, dressed, fetched: site.fetched }));
 } };
+// Basement room 8 (door 9F6320F3): the HQ's own single mattress, dressed as a mid-century office only once the visitor
+// is near, and still only while that room is in view. Room 6 stays the den.
+const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one LifeHash mattress with no bunk, dresses it on approach without new solids, and moves its lamp and phone only while the room is in view", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const H = __ooga.headquarters, signOf = (room) => H.roomSigns.find((g) => g.room === room).node.geometry.roomLifehashSign.lines[0];
+    const rooms = H.denSites.map((s) => ({ kind: s.kind, index: s.room.index, sign: signOf(s.room) }));
+    const beds = (index) => H.mattresses.filter((m) => m.basement && m.roomIndex === index);
+    const bunkRooms = new Set(H.mattresses.filter((m) => m.basement && m.bunk).map((m) => m.roomIndex));
+    const office = H.denSites.find((s) => s.kind === "office"), den = H.denSites.find((s) => s.kind === "den");
+    const yaw = Math.PI - office.room.angle, s = Math.sin(yaw), c = Math.cos(yaw), floor = office.room.floor;
+    const at = (x, z) => ({ x: office.room.x + c * x + s * z, z: office.room.z - s * x + c * z });
+    const stand = (x, z, inward) => {
+      const a = __ooga.cavemen.get("portlandhodl"), p = at(x, z);
+      if (__ooga.crew.player !== a) __ooga.pilot.possess(a);
+      __ooga.pilot.navigate({ position: { x: p.x, y: floor, z: p.z }, yaw: inward ? yaw + Math.PI : yaw, pitch: 0.15, dist: 3.4 });
+      __ooga.advance(0.1, 1 / 60);
+    };
+    const bed = beds(8)[0], before = [...bed.collisionBoxes], solids = H.solids.props.stats.nodes, standAt = bed.standAt || null;
+    stand(0, -16, false);
+    const t0 = performance.now();
+    let frames = 0;
+    while (!office.den && frames < 80) { __ooga.advance(1 / 60, 1 / 60); frames++; }
+    const builtMs = performance.now() - t0;
+    const hidden = { built: !!office.den, shown: !!(office.den && office.den.shown), frames };
+    stand(0, 0.4, true);
+    let showFrames = 0;
+    while (office.den && !office.den.shown && showFrames < 40) { __ooga.advance(1 / 60, 1 / 60); showFrames++; }
+    const t1 = performance.now();
+    for (let i = 0; i < 6; i++) __ooga.advance(1 / 60, 1 / 60);
+    const shownMs = (performance.now() - t1) / 6;
+    office.den.lampOn = true;
+    office.den.ringUntil = 1e9;
+    const dial0 = office.den.dial.rotation.y;
+    __ooga.advance(0.25, 1 / 60);
+    const live = { glow: office.den.shades[0].glow, dial: office.den.dial.rotation.y, shown: office.den.shown, moved: office.den.dial.rotation.y !== dial0 };
+    stand(0, -16, false);
+    const dialAway = office.den.dial.rotation.y;
+    const tOut = performance.now();
+    for (let i = 0; i < 6; i++) __ooga.advance(1 / 60, 1 / 60);
+    const outsideMs = (performance.now() - tOut) / 6;
+    const paused = { shown: office.den.shown, held: office.den.dial.rotation.y === dialAway };
+    const t2 = performance.now();
+    stand(0, 0.4, true);
+    let again = 0;
+    while (!office.den.shown && again < 40) { __ooga.advance(1 / 60, 1 / 60); again++; }
+    const repeatMs = performance.now() - t2;
+    const geos = new Set(); let faces = 0;
+    const stack = [office.den.group];
+    while (stack.length) {
+      const n = stack.pop();
+      if (n.geometry && !geos.has(n.geometry)) { geos.add(n.geometry); faces += (n.geometry.faces || []).length; }
+      for (const child of n.children) stack.push(child);
+    }
+    const info = __ooga.renderer.stats.info || {};
+    return { rooms, bed8: beds(8).length, bed6: beds(6).length, bunks: bunkRooms.size, denSign: signOf(den.room), boxes: before.join() === [...beds(8)[0].collisionBoxes].join(), standAt, bunk: !!beds(8)[0].bunk, solids: solids === H.solids.props.stats.nodes, hidden, live, paused, builtMs, shownMs, outsideMs, repeatMs, again, faces, draws: geos.size, calls: info.calls, triangles: info.triangles, denKind: den.kind };
+  })()`);
+  const office = r.rooms.find((room) => room.kind === "office"), den = r.rooms.find((room) => room.kind === "den");
+  record("hq office: basement room 8 is door 9F6320F3 and room 6 stays the den at 3D3C7381, each with one mattress and no bunk while other basement rooms keep bunks",
+    office && office.index === 8 && office.sign === "9F6320F3" && den && den.index === 6 && den.sign === "3D3C7381" && r.bed8 === 1 && r.bed6 === 1 && !r.bunk && r.standAt === null && r.bunks > 0,
+    JSON.stringify({ rooms: r.rooms, bed8: r.bed8, bed6: r.bed6, bunks: r.bunks, standAt: r.standAt }));
+  record("hq office: nearing the room builds it hidden, without moving the mattress collision or adding a solid, and the lamp and phone move only while it is in view",
+    r.hidden.built && !r.hidden.shown && r.hidden.frames < 80 && r.boxes && r.solids && r.live.shown && r.live.glow > 1 && r.live.moved && !r.paused.shown && r.paused.held && r.again < 5 && r.denKind === "den",
+    JSON.stringify(r));
+  const width = await b.evaluate(`innerWidth`);
+  mkdirSync("/opt/cursor/artifacts", { recursive: true });
+  writeFileSync(`/opt/cursor/artifacts/hq-office-measure-${width < 500 ? "phone" : "desktop"}.json`, JSON.stringify({ ...r, width }, null, 2));
+} };
+scene("hub", { label: "hq office", query: "pos=0&net=0&islandworld=0&fps=30", opts: { readyMs: 70000 }, steps: [hubOffice] });
+scene("hub", { label: "hq office phone", query: "pos=0&net=0&islandworld=0&fps=30", opts: { w: 390, h: 844, mobile: true, readyMs: 70000 }, steps: [hubOffice] });
 // The hosted page as `npm run build:site` stages it: each `data-defer` group leaves the built page for its own same-origin
 // file, served here behind a switch (`refused`, path prefixes) that answers 503, as a deploy mid-flight can, and the page's
 // own script, jumbotron snapshot and stylesheet follow (`--page-assets`). The source and portable pages keep every group
