@@ -2944,8 +2944,9 @@
     const sources = [lights.filter(l => !l.lower), lights.filter(l => l.lower)];
     // Attach the same carved boards as the meadow caves to the wall beside
     // each opening. Face the arriving player, clear of the walking line.
-    const board = (name, x, y, z, yaw, size) => {
-      const node = createNode({ geometry: hubModels.caveSign(name, null, false, true), sightHidden: true,
+    const board = (name, direction, x, y, z, yaw, size) => {
+      const text = direction > 0 ? name + " →" : "← " + name;
+      const node = createNode({ geometry: hubModels.caveSign(text, null, false, true), sightHidden: true,
         position: { x, y: y + 2.05, z }, rotation: { x: 0, y: yaw, z: 0 }, scale: { x: size, y: size, z: size } });
       addChild(root, node);
       placed.push(node);
@@ -2954,15 +2955,15 @@
       const { from, axis } = ramp, deck = level.balconies[i], side = deck.side;
       if (level === basement) {
         const a = ramp.angle - side * 0.164, r = island.headquarters.room.radius - 0.25;
-        board("Basement", r * Math.sin(a), floor, -r * Math.cos(a), -a, 0.78);
+        board("Basement", side, r * Math.sin(a), floor, -r * Math.cos(a), -a, 0.78);
       } else {
-        board("HQ", from.x - axis.x * 0.58 - side * axis.z * 2.95, 0,
+        board("HQ", -side, from.x - axis.x * 0.58 - side * axis.z * 2.95, 0,
           from.z - axis.z * 0.58 + side * axis.x * 2.95, Math.atan2(-axis.x, -axis.z), 0.52);
       }
       const a = side > 0 ? deck.endAngle : deck.startAngle;
       const foot = ramp.samples.find(p => p.s >= ramp.descentLength);
       const r = Math.hypot(foot.x, foot.z) - 3.65;
-      board(level === basement ? "HQ" : "Mainland", r * Math.sin(a) - side * 0.23 * Math.cos(a),
+      board(level === basement ? "HQ" : "Surface", -side, r * Math.sin(a) - side * 0.23 * Math.cos(a),
         deck.floor, -r * Math.cos(a) - side * 0.23 * Math.sin(a), -a - side * Math.PI / 2, 0.7);
     }
     // Map destinations remain at the ramp mouths.
