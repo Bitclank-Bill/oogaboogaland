@@ -58837,8 +58837,9 @@ const tileGpuChecks = async () => {
   const coverage = new Function("mirror","cutawayCount","cutawayMaxY",`${guard} return solidCoverage;`)(surface,0,1e6);
   record("ordered depth: only rigid opaque spans with unconditional coverage skip fragment clipping",
     coverage({}, {}, whole) && !coverage(surface.record, {}, whole) && !coverage({ instanceClip: true }, {}, whole) &&
-    !coverage({ batch: {} }, {}, whole) && !coverage({}, {}, { road: true }) &&
-    [...special, ...materials, "sway", "swing", "clipMinY", "clipMaxY"].every(key => !coverage({}, { [key]: 1 }, whole)));
+    !coverage({ batch: {} }, {}, whole) && !coverage({}, {}, { ...whole, road: true }) &&
+    !coverage({ living: true }, {}, whole) && !coverage({}, {}, { ...whole, plainCount: 3 }) &&
+    [...special, ...materials, "meshRig", "sway", "swing", "clipMinY", "clipMaxY"].every(key => !coverage({}, { [key]: 1 }, whole)));
   const crowd = source.slice(source.indexOf("    const crowdEnds ="), source.indexOf("    const roomOpaque ="));
   const slots = [], draws = [];
   const gl = { uniform4iv() {}, uniform4i() {}, bindVertexArray() {},

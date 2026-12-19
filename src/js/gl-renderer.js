@@ -3461,11 +3461,22 @@ void main() {
       const matrixSampling = gl.getExtension("OES_shader_multisample_interpolation");
       const meshFragment = matrixSampling ? ORDINARY_MESH_FS.replace("#version 300 es", "#version 300 es\n#extension GL_OES_shader_multisample_interpolation : require\n#define MATRIX_SAMPLE_INTERPOLATION") : ORDINARY_MESH_FS;
       const plainFragment = meshFragment.replace("#version 300 es", "#version 300 es\n#define PLAIN");
+      // The ordered gallery passes agree on both position and coverage. These
+      // instances have no vertex displacement, facing clip or fragment cuts.
+      const rigidVS = derive(ORDINARY_MESH_VS,
+        ["uniform float uCanvasSurface;", "const float uCanvasSurface = 0.0;"],
+        ["uLakeBodyShape.z > 0.0", "false"],
+        ["uLakeWaveCount > 0 || uLakeSurface.z > 0.0", "false"],
+        ["uLakeChargeRise > 0.0", "false"],
+        ["uSway > 0.0", "false"], ["uSwing > 0.0", "false"],
+        [/aParams.z > 5.5/g, "false"], ["aParams.w != 0.0", "false"]);
+      const rigidFS = derive(solidFragment(plainFragment), ["if (clipped()) discard;", "vWorld = vWorldH.xyz;"]);
       res.programs = {
         image: compile(IMAGE_VS, IMAGE_FS, ["uViewProj", "uEye", "uRect", "uImage", "uPixelScale", "uReady", "uCutout", "uSoft", "uFeatherEdge", "uMistHeight", "uBlend", "uBright", "uDim", "uClipMaxY", "uPictureFog", "uPictureFogRange", "uPictureEye"]),
         mesh: compile(ORDINARY_MESH_VS, meshFragment, MESH_UNIFORMS),
         depth: compile(ORDINARY_MESH_VS, DEPTH_MESH_FS, MESH_UNIFORMS),
-        solidDepth: compile(ORDINARY_MESH_VS, "#version 300 es\nvoid main() {}", MESH_UNIFORMS),
+        rigid: compile(rigidVS, rigidFS, MESH_UNIFORMS),
+        solidDepth: compile(rigidVS, "#version 300 es\nvoid main() {}", MESH_UNIFORMS),
         plain: compile(ORDINARY_MESH_VS, plainFragment, MESH_UNIFORMS),
         solid: compile(ORDINARY_MESH_VS, solidFragment(plainFragment), MESH_UNIFORMS),
         foliageShadow: compile(FOLIAGE_SHADOW_VS, FOLIAGE_SHADOW_FS, MESH_UNIFORMS),
@@ -4294,8 +4305,10 @@ void main() {
       // A large baked mesh can straddle the whole view. Bound consecutive runs
       // of complete triangles in upload order, before a shared page rebases them.
       // No extra GPU storage, triangle sorting or second copy of the geometry.
-      const span = 3072;
-      const boxes = n >= 4 * span && !dynamic && !source && !geometry.characterPart && !geometry.imageSurface
+      // Tighter ranges pay on large packed scenery and painted walls. Paint
+      // changes coverage, never the bounds of an undisplaced triangle.
+      const span = geometry.compactGeometry || geometry.imageSurface ? 768 : 3072;
+      const boxes = n >= 12288 && !dynamic && !source && !geometry.characterPart
         ? new Float32Array(Math.ceil(n / span) * 6) : null;
       if (boxes) for (let begin = 0, at = 0; begin < n; begin += span, at += 6) {
         if (slice) yield* BL.buildTasks.pause(slice);
@@ -6065,13 +6078,13 @@ void main() {
     // own pass, with the original blending order and shader.
     const solidMaterial = g => !g.imageSurface && !g.frostSkin && !g.frostZ && !g.carvedIce && !g.polishedStone &&
       !g.quartzSkin && !g.chrome && !g.polishedMetal && !g.tintedMetal && !g.glass && !g.glassOpacity && !g.lightBeam;
-    const solidCoverage = (rec, g, part) => roomOpaque(rec, g, part) && solidMaterial(g) && !g.sway && !g.swing;
+    const solidCoverage = (rec, g, part) => roomOpaque(rec, g, part) && solidMaterial(g) && !g.sway && !g.swing &&
+      ordinaryRecord(rec, g, part);
     const ordinaryRecord = (rec, g, part) => !g.meshRig && !g.portalSurface && !g.lakeBody && !g.matrixCave &&
       (!rec.living || rec.livingClear) && part.plainCount === part.count;
-    const drawParts = (kind, useProgram, excludeMirror = false, cull = false, matrixStage = 0, records = null, floorCapture = false) => {
+    const drawParts = (kind, useProgram, excludeMirror = false, cull = false, matrixStage = 0, records = null, floorCapture = false, rigidProgram = null) => {
       // The depth pre-pass's and the plain variant's programs take every per-draw setting the mesh program does.
       const depthPlain = useProgram === "plainDepth";
-      const solidDepth = useProgram === "depth" && res.stencil;
       const meshPass = useProgram === "mesh" || useProgram === "depth" || useProgram === "plain" || depthPlain;
       const drawRecords = records || cameraFeedSource?.captureRecords || (kind === "line" ? lineRecords : stageRecords[matrixStage]
         || (glassPass ? glassRecords : blendPass ? blendRecords : activeRecords));
@@ -6127,11 +6140,18 @@ void main() {
         if (stage !== matrixStage) continue;
         // Switch in place to preserve equal-depth ordering, including in
         // the reflection where a mixed record is drawn as one complete mesh.
-        if (solidDepth) {
-          // Coverage is unconditional on a rigid opaque span. The same invariant
-          // vertex shader writes its depth without running any fragment discard.
-          const next = solidCoverage(rec, g, part) ? programs.solidDepth : initial;
+        if (rigidProgram && !opaque) {
+          // Unsplit depth and reflection passes fall back to the full shader
+          // for every span whose coverage can vary.
+          const next = solidCoverage(rec, g, part) ? rigidProgram : initial;
           if (program !== next) { program = next; gl.useProgram(program.prog); }
+          if (next === programs.solidDepth && !g.depthOffset && !part.farCount) {
+            // No material uniforms, offsets or alternate silhouettes in this path.
+            gl.bindVertexArray(part.vao);
+            if (part.boxes && n === 1) drawRanges(part, first, count, rec.data, FRUSTUM);
+            else drawPart(part, first, count, n);
+            continue;
+          }
         } else if (paint) {
           // Keep painted surfaces in their original draw order. Unlike the
           // room variant, ordinary plain retains canvas sampling and cutouts.
@@ -6143,6 +6163,7 @@ void main() {
           const simple = !room || (!floorCapture || part.plainCount === part.count) && roomOpaque(rec, g, part);
           let next = initial;
           if (!simple) next = depthPlain ? programs.depth : programs.mesh;
+          else if (rigidProgram && solidCoverage(rec, g, part)) next = rigidProgram;
           else if ((opaque || scenery && ordinaryRecord(rec, g, part)) && solidMaterial(g)) next = programs.solid;
           else if (floorCapture) next = programs.plain;
           if (program !== next) { program = next; gl.useProgram(program.prog); }
@@ -6484,8 +6505,11 @@ void main() {
       const captureLights = lightsInView(lights, lightCount, MIRROR_FRUSTUM);
       if (tiledLighting && captureLights > 8) packLights(mirrorViewProj, captureLights);
       const floorCapture = tiledLighting && target.record?.geometry.gloss && !matrix && !rigMode;
-      for (let k = floorCapture ? 0 : 1; k < 2; k++) {
-        const mp = k ? pg.mesh : pg.plain;
+      // A whole, ordinary record also needs no clipping in the reflection.
+      // Preserve the unsplit order here, including mixed meshes and glass.
+      const rigidMirror = res.stencil && !matrix && !cube && !cameraFeedCapture && pg === res.programs;
+      for (let k = floorCapture || rigidMirror ? 0 : 1; k < 2; k++) {
+        const mp = k ? pg.mesh : rigidMirror ? pg.rigid : pg.plain;
         gl.useProgram(mp.prog);
         applyView(mp, mirrorEyeViewProj, mirrorEye);
         gl.uniformMatrix4fv(mp.u.uLightViewProj, false, lightViewProj);
@@ -6538,7 +6562,7 @@ void main() {
       const previousReducedCapture = reducedCapture;
       reducedCapture = cameraFeedCapture || cube || qualityName !== "high";
       try {
-      drawParts("mesh", "mesh", true, false, 0, null, floorCapture);
+      drawParts("mesh", "mesh", true, false, 0, null, floorCapture, rigidMirror ? pg.rigid : null);
       if (skyOn) drawSky(mirrorInvViewProj, mirrorEye.y);
       if (reflectedFrost.length && !cameraFeedCapture) {
         // The virtual eye can see slabs outside the main view. Composite their ice grain
@@ -7574,9 +7598,10 @@ void main() {
       // Keep mixed records and joint poses on the rig program. Whole ordinary
       // track meshes can use the same solid pass without reordering any draws.
       const rigScenery = rigMode && pg === rigPrograms;
-      for (let k = plainFrame || rigScenery ? -1 : 1; k < 2; k++) {
+      const rigidPass = orderedDepth && plainFrame;
+      for (let k = rigidPass ? -2 : plainFrame || rigScenery ? -1 : 1; k < 2; k++) {
         if (k === 0 && rigScenery) continue;
-        const mp = k < 0 ? pg.solid : k ? pg.mesh : pg.plain;
+        const mp = k === -2 ? pg.rigid : k < 0 ? pg.solid : k ? pg.mesh : pg.plain;
         gl.useProgram(mp.prog);
         if (k < 0) gl.uniform1f(mp.u.uWindTime, windTime);
         applyView(mp, eyeViewProj, camera.position);
@@ -7649,9 +7674,11 @@ void main() {
         // Mark only samples that actually passed LESS. A fragment exactly
         // on the far plane must not match the cleared depth during colour.
         if (orderedDepth) {
-          gl.useProgram(pg.solidDepth.prog);
-          applyView(pg.solidDepth, eyeViewProj, camera.position);
-          gl.useProgram(pg.depth.prog);
+          if (rigidPass) {
+            gl.useProgram(pg.solidDepth.prog);
+            applyView(pg.solidDepth, eyeViewProj, camera.position);
+            gl.useProgram(pg.depth.prog);
+          }
           gl.enable(gl.STENCIL_TEST);
           gl.stencilFunc(gl.ALWAYS, 1, 1);
           gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
@@ -7670,7 +7697,7 @@ void main() {
           plainFilter = -1;
           drawParts("mesh", "depth", true, true);
           plainFilter = 0;
-        } else drawParts("mesh", "depth", true, true);
+        } else drawParts("mesh", "depth", true, true, 0, null, false, rigidPass ? pg.solidDepth : null);
         gl.colorMask(true, true, true, true);
         gl.depthFunc(roomDepth ? gl.LEQUAL : gl.EQUAL);
         gl.depthMask(roomDepth);
@@ -7686,7 +7713,7 @@ void main() {
       if (plainFrame) {
         gl.useProgram(pg.plain.prog);
         plainFilter = 1;
-        drawParts("mesh", "plain", true, true);
+        drawParts("mesh", "plain", true, true, 0, null, false, rigidPass ? pg.rigid : null);
         gl.useProgram(pg.mesh.prog);
         plainFilter = -1;
       }
