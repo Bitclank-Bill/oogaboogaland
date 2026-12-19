@@ -435,11 +435,12 @@
       BL.crew.rideBoard(cave, dt, riding, Math.hypot(entry.dx, entry.dz), air);
     };
 
-    // A player's signature as their page plays it (crew.js `signatureFlags`): the colourway they wear, and a mask
-    // puff each time their count moves; the count first seen is only noted, so arriving never replays an old one.
+    // A player's signature as their page plays it (crew.js `signatureFlags`): the colourway they wear or
+    // the form they are in, and a mask puff each time their count moves; the count first seen is only noted, so arriving never replays an old one.
     const signature = (entry, rec) => {
       const cave = entry.cave, flags = rec.signature | 0, count = flags >> 1 & 63;
-      if (cave.tint) BL.crew.wearTint(cave, flags & 1);
+      if (cave.traits.power) cave.powered = !!(flags & 1);
+      else if (cave.tint) BL.crew.wearTint(cave, flags & 1);
       if (count === entry.puffs) return;
       if (entry.puffs >= 0 && cave.traits.gasMask && cave.root.visible) cave.maskBreath?.cue();
       entry.puffs = count;
@@ -797,6 +798,7 @@
             BL.bitcoinSmoke.breathe(entry.cave, root, fx, jetClock, !entry.cloud && !entry.beamIn);
           }
           if (entry.cave.parts.torch || entry.cave.parts.sigil || entry.cave.traits.pixieDust) BL.characterAura.update(entry.cave, fx, dt, jetClock, !entry.cloud && !entry.beamIn, (rec.jet >> 1) > 0);
+          if (entry.cave.traits.power || entry.cave.power) BL.characterPower.update(entry.cave, !!entry.cave.powered, dt);
           if (entry.cave.pet) {
             const p = entry.cave.root.position, riding = entry.cave.riding;
             riding.x = p.x; riding.y = p.y; riding.z = p.z;
