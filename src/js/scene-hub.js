@@ -2797,7 +2797,7 @@
       placed.push(node);
     };
     for (const level of [island.headquarters, basement]) {
-      dress(headquartersModels.hall(level));
+      dress(headquartersModels.hall(island, level));
       for (const ramp of level.ramps) dress(headquartersModels.passage(island, ramp));
       let frame;
       for (const opening of island.headquarters.windows) {
