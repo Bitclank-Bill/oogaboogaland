@@ -1,9 +1,10 @@
 // Characters published from their owners' own repositories (docs/character-repos.md), on a page whose Worker reads them
-// (`/api/me`'s `characterRepos`). Once a page life it reads the published list, and the island room tells it of each
-// change after (`net.subscribeCharacters`). A revision the page lacks is fetched once by its digest, checked with the
-// same validator the Worker runs, and takes its character's place in the registry; a withdrawn one gives the page's own
-// back. A character this page has the code of keeps it, with the revision worn over it (characters.js `publish`), so one
-// made from that code can be dressed again on this page. Bodies already shown follow on their next equipment pass
+// (`/api/me`'s `characterRepos`). The page reads the cast list at startup and listens for changes from the island
+// room (`net.subscribeCharacters`). It fetches missing revisions by digest. If a list or revision read fails,
+// the page retries after each delay in RETRY_MS. A newer revision or withdrawal stops retries for the old file.
+// The page runs the same validator as the Worker and never retries a failed character check. A valid revision
+// replaces the registry entry until withdrawn. The page keeps its own code under the look (characters.js `publish`),
+// so a character made from that code can be dressed again here. Bodies already shown follow on their next equipment pass
 // (equipment.js calls `refresh` for the visitor's own Ooga and every other player's, the crew for its own): rebuilt in
 // place where the two builds have the same shape, else built anew where they stand (`outdated`), with a brief sparkle.
 (() => {
