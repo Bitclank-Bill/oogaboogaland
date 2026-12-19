@@ -147,7 +147,7 @@
     const week = spark.length ? shortLabel(spark[spark.length - 1].week, 72) : "";
     header(ctx, `${shortLabel(scope, BOARD_W - 58 - measureText(week))} TOTALS`, week);
     const rows = [
-      ["CONTRIBUTORS", totals.contributors, PALETTE.accent],
+      ["PARTICIPANTS", totals.contributors, PALETTE.accent],
       ["COMMITS", totals.commits, PALETTE.commits],
       ["PULL REQUESTS", totals.prs, PALETTE.prs],
       ["REVIEWS", totals.reviews, PALETTE.reviews],
@@ -273,8 +273,9 @@
     clearBoard(ctx);
     // In a single-repo reader, name the project once and give that column to the handles.
     const repoX = 79, typeX = 163, repo = params?.repo;
-    header(ctx, repo ? "RECENT / " + shortLabel(repo.toUpperCase(), 97) : params?.multi ? "MULTI RECENT" : "RECENT", "AGE");
-    if (!repo) drawText(ctx, "REPOSITORY", repoX, 3, PALETTE.dim);
+    header(ctx, "RECENT ACTIVITY", "AGE");
+    // Right-align the scope above the repository column to leave the full title clear.
+    rightText(ctx, repo ? shortLabel(repo.toUpperCase(), 59) : params?.multi ? "MULTI REPO" : "REPOSITORY", typeX - 5, 3, PALETTE.dim);
     drawText(ctx, "ACTION", typeX, 3, PALETTE.dim);
     const rows = params?.rows || model.recent;
     if (!rows.length) {
@@ -666,7 +667,7 @@
     let lastSwitchAt = 0;
     let resetRotation = false;
     let dirty = true;
-    // All canvases use one minute-aligned age sample, even when painted at different times or paused on RECENT.
+    // All canvases use one minute-aligned age sample, even when painted at different times or paused on Recent Activity.
     let recentNow = Math.floor(Date.now() / 60000) * 60000;
     // World->local for board taps, cached: the cabinet never moves once placed.
     const tapInverse = new Float32Array(16);
@@ -766,6 +767,8 @@
     });
     // Drawn at board size then scaled in to clear the rails; z is left alone.
     const screenNode = createNode({ geometry: screenGeometryFrom(worldContext, curved), scale: { x: FX, y: FY, z: 1 } });
+    // The renderer can upload the screen before its first repaint.
+    screenNode.geometry.imageSurface.pixelScale = worldCanvas.width / canvas.width;
     addChild(node, screenNode);
     const frontChrome = mountChrome(node, curved, false);
     const rear = mergeRockBoard(node, curved);
@@ -773,8 +776,9 @@
     let version = 0;
     const refresh = () => {
       renderBoard(ctx);
-      // Copy at whole pixel multiples, keeping the same opaque texture through every slide.
+      // Keep one texture through every slide. Tell WebGL how many texels make one source pixel.
       worldContext.drawImage(canvas, 0, 0, worldCanvas.width, worldCanvas.height);
+      screenNode.geometry.imageSurface.pixelScale = worldCanvas.width / canvas.width;
       screenNode.geometry.imageSurface.version++;
       dirty = false;
       version++;
@@ -810,8 +814,8 @@
 
     // The slide's name for a caption: the view and, for a repository or a leaderboard, whose.
     const captionOf = (v) => {
-      if (v.name === "recent") return v.params?.repo ? `${v.params.repo} · recent`
-        : v.params?.scope === "multi" ? "Multi recent" : "Recent activity";
+      if (v.name === "recent") return v.params?.repo ? `${v.params.repo} · recent activity`
+        : v.params?.scope === "multi" ? "Multi · recent activity" : "Recent activity";
       if (v.name === "totals") return v.params?.scope === "multi" ? "Multi totals" : "Org totals";
       if (v.name === "repo") return `${v.params.name} totals`;
       return `${v.params.repo || (v.params.scope === "multi" ? "multi" : "org")} · ${v.params.type}`;

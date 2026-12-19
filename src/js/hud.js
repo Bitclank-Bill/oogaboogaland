@@ -1202,7 +1202,7 @@
           caption.textContent = text;
           label.append(input, caption); rows.push(label);
         };
-        row("", filterTab === "repos" ? "All repos" : filterTab === "users" ? "All contributors" : "All types", selected === null, true);
+        row("", filterTab === "repos" ? "All repos" : filterTab === "users" ? "All participants" : "All types", selected === null, true);
         for (const entry of filterOptions()) {
           const key = filterKey(entry);
           const label = filterTab === "repos" ? key
