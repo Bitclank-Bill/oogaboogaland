@@ -2638,7 +2638,7 @@
   // from one fixed name, and its stone from a fixed identity that names no account.
   const GREEN_OOGA_SKIN = "#5c9a3e";
   const greenOogaBody = () => {
-    const traits = { ...BL.characters.traitsFor("valhodl-green-ooga", "Green Ooga", true), skin: GREEN_OOGA_SKIN, slim: false, stoneIdentity: "keep:green-ooga" };
+    const traits = { ...BL.characters.traitsFor("valhodl-green-ooga", "Green Ooga", true), skin: GREEN_OOGA_SKIN, slim: false, stoneIdentity: "obl:keep/green-ooga" };
     const cave = BL.models.caveman(traits);
     BL.crew.preparePresentation(cave);
     for (const key of ["snack", "gun", "jetpack", "jetFlame"]) if (cave.parts[key]) cave.parts[key].visible = false;
