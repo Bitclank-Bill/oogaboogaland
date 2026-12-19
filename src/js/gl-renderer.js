@@ -1621,7 +1621,7 @@ void main() {
   // Mode 5 keeps its own palette in the Matrix; clouds are mode 4.
   float nativeMode = step(4.5, vParams.z);
   float cloud = step(3.5, vParams.z) * (1.0 - nativeMode);
-#if defined(PLAIN) || defined(CHAPEL)
+#ifdef PLAIN
   // No Matrix this frame and no special faces in the mesh: the plain variant compiles all of it away.
   float fog = smoothstep(uFogRange.x, uFogRange.y, distance(vWorld, uEye)) * (1.0 - uFogPierce);
   const float front = 0.0;
@@ -1798,7 +1798,6 @@ void main() {
 #else
   bool lake = nl > 30.0 && nl < 42.0;
   if (offshore) col = moonlitWater(surfaceBright);
-#ifndef CHAPEL
   else if (nl > 55.0 && nl < 58.0) col = codefall(col, n, step(56.7,nl), surfaceBright, fallAlpha);
   else if (nl > 45.0 && nl < 55.0) col = dsbWaterShade(surfaceBright);
   else if (nl > 42.0 && nl < 45.0) col = basaltShade(surfaceBright);
@@ -1807,7 +1806,6 @@ void main() {
     if (nl < 15.0 || nl > 17.0) col = magmaShade(nl > 17.0, surfaceBright);
     else col = lavaShade(surfaceBright);
   }
-#endif
   else if (nl > 6.0 && nl < 12.0) col = waterShade(col, n, surfaceBright);
 #endif
   if (uFrostSkin.x > 0.) {
@@ -5595,7 +5593,10 @@ uniform float uDiffuseFloor;`)
           ["uniform bool uCarvedIce;", "const bool uCarvedIce = false;"],
           ["uniform bool uQuartzSkin;", "const bool uQuartzSkin = false;"]) : source;
         const painted = projected ? derive(chapel(fs),
-          ["#version 300 es", "#version 300 es\n#define CHAPEL"],
+          // Keep offshore and ordinary water, skip the hub Matrix, lake,
+          // gallery lava and DSB materials only in this projected variant.
+          ["#ifdef PLAIN\n  // No Matrix", "#if 1\n  // No Matrix"],
+          [/  else if \(nl > 55\.0[\s\S]*?(?=  else if \(nl > 6\.0)/, ""],
           ["uniform vec4 uFrostSkin;", "const vec4 uFrostSkin = vec4(0.0);"],
           ["uniform vec4 uFrostZ;", "const vec4 uFrostZ = vec4(0.0);"]) : fs;
         const uniforms=MESH_UNIFORMS.concat(["uLightTiles","uLightGrid","uCharacterProjection","uReceiveProjection","uProjectionOrigin","uProjectionShape","uProjectionHearth","uProjectionVault","uProjectionDirection"]);
