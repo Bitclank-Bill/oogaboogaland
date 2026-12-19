@@ -57,7 +57,7 @@
       if (m) channel(id, label, local(m, 0.8, 2.8, -1), local(m, 0, 1, -depth), 18, 68);
     }
     channel("hq", "HEADQUARTERS", { x: 4, y: places.hq.floor + 2.5, z: 8 }, { x: 0, y: places.hq.floor + 1, z: 0 }, 32, 68);
-    channel("hq-basement", "HQ BASEMENT", { x: 4, y: places.hq.basement.floor + 2.5, z: 8 }, { x: 0, y: places.hq.basement.floor + 1, z: 0 }, 30, 68);
+    channel("hq-basement", "B1", { x: 4, y: places.hq.basement.floor + 2.5, z: 8 }, { x: 0, y: places.hq.basement.floor + 1, z: 0 }, 30, 68);
     const poolFloor = BL.poolLayout.FLOOR;
     // From the chamber rim, look up beneath the bowl and across the mined cube's drop through the shaft.
     channel("rainforest-under", "MEMPOOL CHAMBER", local(places.pool, 0, poolFloor + 2, 9.5),

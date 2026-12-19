@@ -2,12 +2,10 @@
 // The main world is every zone the island scene reports (`WORLD`: the island with its cave entrances, the land between,
 // that is its bridges and the air round it, the Mempool rainforest and its cave, the Timechain Sphere's outside, the
 // ₿IFRÖST isle, and HQ, B1 and Disc), all in that scene's coordinates and all shown to each other. Its voice goes
-// by height, not by zone: everything on or over the island's plane is one place, the surface (`outside`), and below it lie its levels, HQ (`hq`) and HQ's
-// basement (`hq-basement`) and Disc (`disc`) under the island, and the rainforest's tunnels and chamber (`rainforest-under`) under its own
-// top. Each level hangs from the one over it (`ABOVE`), so a player in the world reports only the level below it is
-// heading toward (`to`) and how far down (`t`): between the surface and HQ, or HQ and its basement, wherever they stand,
-// over the island or off its edge on a jetpack, and between the rainforest's top and its chamber inside its rock. Their
-// zone says only where they are for the panels; it never changes what they hear.
+// by height. The island surface (`outside`) is above HQ (`hq`), B1 (`hq-basement`) and Disc (`disc`). The rainforest
+// has its own tunnels and chamber (`rainforest-under`). Each level hangs from the one over it (`ABOVE`). A player
+// crossing between two levels reports the lower one (`to`) and how far down they are (`t`). Each hall includes its
+// balcony. The ramps blend the halls and the space below the shaft blends B1 and Disc.
 // Elsewhere a crossing joins two places of one scene (`PAIRS`): Ooga Arcade and Ghost Hunter's Arena (#422), joined by the
 // haunted hallway, each a group of zones in the arcade scene's coordinates (the hall and the hallway's near half,
 // `arcade.hall` and `arcade.haunt`; the arena and the hallway's far half, `ghost-arena` and `ghost-arena.haunt`), so
