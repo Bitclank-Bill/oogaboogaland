@@ -64,10 +64,11 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
   then, or until Escape closes the window in front. A closed window keeps its place and size, and its panel opens there
   again; the windows are remembered in this browser. A window moves by its title row, anywhere on the screen but never
   past its edge or over the buttons at the top, and resizes from its edges and, diagonally, its corners, with no marks
-  on any: each lights green while pointed at or dragged. Over an ×, only the × answers the pointer, a grip of the
-  window over it included. On a phone the panels share one bottom drawer, resized only from its top edge, which
-  carries a small pull bar. A window or the drawer goes up no further than leaves the same gap under the buttons as
-  above them, to the screen's top. The classic layout keeps its one drawer, with its tabs.
+  on any. Each lights orange on the mainland and green elsewhere when focused, pointed at or dragged.
+  Only the × answers the pointer where a resize handle overlaps it. On a phone the panels share one bottom
+  drawer, resized only from its top edge, which carries a small pull bar. A window or the drawer goes up no
+  further than leaves the same gap under the buttons as above them, to the screen's top.
+  The classic layout keeps its one drawer, with its tabs.
 - **The poker seat's panel** (the players, the board and, on the visitor's turn, the betting panel under them) is a
   window too wherever the two stand as one (wider than 560px and taller than 520px, outside the Table view): its
   Players heading (or a watched table's name) or its bare glass moves both together, kept on the screen and under the
@@ -102,9 +103,10 @@ Feed the Oogas as the classic amber button in carved lettering (`.feed-open` and
 
 On the mainland, the controls and controller guides, Tess's choices, map, donation and setup dialogs,
 voice picker and interaction prompts use the same glass, text and button states as the rail. Green identifies a
-selected tool or setting. Primary buttons use the orange gradient from Feed the Oogas. The Ember Den keeps
-gold for its primary buttons. The chalkboard keeps its wooden frame, tool ledge and lettering. The donation
-screen, board art and character portraits keep their own artwork.
+selected tool or setting. Primary buttons use the orange gradient from Feed the Oogas. Highlighted borders
+and focus rings use its deeper orange. The Ember Den keeps gold for its primary buttons and focus rings.
+The chalkboard keeps its wooden frame, tool ledge and lettering. The donation screen, board art and character
+portraits keep their own artwork.
 
 On small screens the chalkboard reserves room for tools before fitting its 8 by 5 canvas. In phone landscape
 the tools sit beside it. The controller editor scrolls between its header and footer. Selecting a map destination

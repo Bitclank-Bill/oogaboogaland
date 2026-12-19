@@ -225,7 +225,7 @@ body[data-landfall] #stage > :not(#scene,#island-arrival,#curtain,.vignette,.sca
 #arrival-route p { margin:0 0 13px; font:600 clamp(17px,3vw,23px)/1.2 Georgia,serif; }
 #arrival-route div { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; }
 #arrival-route #arrival-guide { background:linear-gradient(#ffe1a3,#e4ac51); color:#1c2622; }
-#stage :is(#arrival-skip,#arrival-route button):is(:focus-visible,:hover) { outline:2px solid #ffefbb; outline-offset:2px; }
+#stage :is(#arrival-skip,#arrival-route button):is(:focus-visible,:hover) { outline:2px solid var(--ui-highlight, #ffefbb); outline-offset:2px; }
 #block-occasion { top:max(11%,calc(64px + env(safe-area-inset-top))); padding:10px 18px; font:bold 14px/1.3 var(--ui-font,system-ui); pointer-events:none; width:max-content; max-width:85vw; }
 #block-occasion[data-tier="3"] { border-color:#ffe19b; box-shadow:0 0 28px #ffba5277; }
 @media (max-width:640px),(max-height:490px) {
@@ -1080,7 +1080,7 @@ body[data-active-scene="block"] .view-hud {
   outline: none;
 }
 
-.chat-send:focus-visible { box-shadow: 0 3px 0 var(--nail), 0 0 0 2px var(--accent-text); }
+.chat-send:focus-visible { box-shadow: 0 3px 0 var(--nail), 0 0 0 2px var(--ui-highlight, var(--accent-text)); }
 
 .chat-send:disabled {
   opacity: 0.5;
@@ -16622,7 +16622,7 @@ body[data-ui="next"] #rail-menu[data-hint="pulse"]::after { border-radius: var(-
 #pad-diagram .ctl { cursor: pointer; }
 #pad-diagram text { font-family: system-ui, sans-serif; font-weight: 600; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
 #pad-diagram .ctl.unused .cap { stroke: #aaaeb6; stroke-width: 1.5; stroke-dasharray: 3 3; }
-#pad-diagram .ctl:is(:hover, .sel, .on, .target) .cap { stroke: #ffd84a; stroke-width: 3; stroke-dasharray: none; }
+#pad-diagram .ctl:is(:hover, .sel, .on, .target) .cap { stroke: var(--ui-highlight, #ffd84a); stroke-width: 3; stroke-dasharray: none; }
 #pad-diagram .ctl.on .cap { fill: #ffd84a; }
 #pad-diagram .ctl.on text { fill: #171308; }
 #pad-diagram .ctl.target .cap { animation: pad-pulse 1s ease-in-out infinite; }
@@ -16946,7 +16946,7 @@ body:has(#block-occasion:not([hidden])) #destination-waypoint { top: calc(11% + 
 #destination-waypoint-stop:focus-visible .waypoint-hint { visibility: visible; }
 @media (hover: hover) {
   #destination-waypoint-stop:hover .waypoint-hint { visibility: visible; }
-  #destination-waypoint-stop:hover .waypoint-tag { border-color: var(--ui-gold-bright, var(--accent-text)); }
+  #destination-waypoint-stop:hover .waypoint-tag { border-color: var(--ui-highlight, var(--ui-gold-bright, var(--accent-text))); }
 }
 #destination-return[hidden], #destination-waypoint[hidden], #destination-waypoint-arrow[hidden] { display: none; }
 .destination-map-preview > div { min-width: 0; }
@@ -18592,7 +18592,7 @@ body[data-ui="next"] .minimap {
   bottom: calc(var(--safe-bottom) + var(--ui-gap));
 }
 body[data-ui="next"] .minimap-canvas { background: var(--ui-glass); box-shadow: 0 0 0 1px var(--ui-edge), 0 6px 18px #0006; }
-body[data-ui="next"] .minimap-canvas:hover { box-shadow: 0 0 0 1px var(--ui-gold-bright), 0 6px 18px #0006; }
+body[data-ui="next"] .minimap-canvas:hover { box-shadow: 0 0 0 1px var(--ui-highlight, var(--ui-gold-bright)), 0 6px 18px #0006; }
 body[data-ui="next"] :is(.minimap-zoom, .minimap-caption, .minimap-card, .waypoint-tag, .waypoint-hint) {
   background: var(--ui-glass);
   border: 1px solid var(--ui-edge);
@@ -18653,7 +18653,7 @@ body[data-ui="next"] .minimap-card .actions :is(.minimap-card-go, .minimap-card-
   color: var(--ui-gold-ink);
   box-shadow: none;
 }
-body[data-ui="next"] .minimap-card .actions button:enabled:hover { border-color: var(--ui-gold-bright); }
+body[data-ui="next"] .minimap-card .actions button:enabled:hover { border-color: var(--ui-highlight, var(--ui-gold-bright)); }
 @media (pointer: coarse) {
   body[data-ui="next"] .minimap {
     top: var(--banner-controls-bottom, calc(64px + var(--safe-top)));
@@ -18840,6 +18840,21 @@ body[data-ui="next"][data-active-scene="hub"] .greeter-ask input {
   font-family: var(--ui-font); color: var(--ui-text);
 }
 
+/* Only interaction cues take the mainland button accent. Text, selected states and other scenes keep their palettes. */
+body[data-ui="next"][data-active-scene="hub"] { --ui-highlight: var(--accent); }
+body[data-ui="next"][data-active-scene="hub"] :is(
+  .sheet, .game-menu, .notifications, .notification-pop, .sound-mixer, .microphone-dialog, .destination-map,
+  .minimap, .minimap-full, .controls-help-buttons
+) :focus-visible,
+body[data-ui="next"][data-active-scene="hub"] :is(#minimap-switch:focus-visible, #destination-waypoint-stop:focus-visible,
+  .minimap-icons label:focus-within, .pad-focus) { outline-color: var(--ui-highlight); }
+body[data-ui="next"][data-active-scene="hub"] :is(.sheet, .board-floating) :is(.sheet-edge, .sheet-corner) {
+  --ui-on: var(--ui-highlight);
+}
+body[data-ui="next"][data-active-scene="hub"] .board-floating button:not(.sheet-edge, .sheet-corner):focus-visible {
+  outline: 2px solid var(--ui-highlight); outline-offset: -2px;
+}
+
 /* One primary action per prompt. Selected tabs and tools keep the same green as an enabled menu setting. */
 body[data-ui="next"][data-active-scene="hub"] :is(
   .greeter-choice, .greeter-stop, .greeter-chip, .equipment-update button, .duel-button, .recipe-actions button,
@@ -18856,11 +18871,11 @@ body[data-ui="next"][data-active-scene="hub"] :is(#arrival-route button, #stage 
 body[data-ui="next"][data-active-scene="hub"] .greeter-chip { border-radius: var(--ui-r-pill); font-size: 12px; }
 body[data-ui="next"][data-active-scene="hub"] :is(.greeter-menu, .equipment-update, .duel-invite, #arrival-route,
   #recipe, .controls-help, .pad-settings) button:enabled:not(.modal-close):hover {
-  border-color: var(--ui-gold-bright);
+  border-color: var(--ui-highlight);
 }
 body[data-ui="next"][data-active-scene="hub"] :is(.greeter-menu, .equipment-update, .duel-stack, #arrival-route,
   .chalk-modal, #recipe, .controls-help, .pad-settings) :focus-visible {
-  outline: 2px solid var(--ui-gold-bright); outline-offset: 1px;
+  outline: 2px solid var(--ui-highlight); outline-offset: 1px;
 }
 body[data-ui="next"][data-active-scene="hub"] :is(.controls-help, .pad-settings, .minimap-layers)
   button:is([aria-pressed="true"], [aria-selected="true"]),
@@ -18870,7 +18885,7 @@ body[data-ui="next"][data-active-scene="hub"] .controls-keys kbd[data-pressed="t
 body[data-ui="next"][data-active-scene="hub"] .controls-keys kbd:not([data-pressed="true"]) {
   border-color: var(--ui-face-edge); border-bottom-width: 2px; background: var(--ui-face); color: var(--ui-text);
 }
-/* Match Feed the Oogas on the island. Keep the Den's gold and the shared focus rings independent. */
+/* Match Feed the Oogas on the island. */
 body[data-ui="next"][data-active-scene="hub"] button:is(:hover, .virtual-hover, :focus-visible) {
   --action-top: #f0b05a; --action-bottom: #e2a04a;
 }
@@ -19038,12 +19053,12 @@ body[data-ui="next"] .rail > :is(.rail-button, .notification-bell, .account-top)
 body[data-ui="next"] .rail > [hidden] { display: none !important; }
 /* The Ember Den's chips, left of the bell: the icon and the count on one line, as tall as the rail's buttons. */
 body[data-ui="next"] .rail > .chips-hud { flex-direction: row; gap: 7px; width: auto; height: 44px; padding: 0 12px 0 10px; color: var(--ui-text); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
-body[data-ui="next"] .rail > .chips-hud:hover { background: #1a1f1d; border-color: #ffffff4d; }
+body[data-ui="next"] .rail > .chips-hud:hover { background: #1a1f1d; border-color: var(--ui-highlight, #ffffff4d); }
 body[data-ui="next"] .rail > .chips-hud .chips-icon { width: 26px; height: 18px; }
 body[data-ui="next"] .rail > .chips-hud .chips-tip { left: auto; right: 0; transform: none; }
 body[data-ui="next"] .rail > * > svg { width: 22px; height: 22px; filter: none; }
-body[data-ui="next"] .rail > :is(.rail-button, .notification-bell, .account-top):hover { background: #1a1f1d; border-color: #ffffff4d; }
-body[data-ui="next"] .rail > :is(.rail-button, .notification-bell, .account-top):focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: 2px; }
+body[data-ui="next"] .rail > :is(.rail-button, .notification-bell, .account-top):hover { background: #1a1f1d; border-color: var(--ui-highlight, #ffffff4d); }
+body[data-ui="next"] .rail > :is(.rail-button, .notification-bell, .account-top):focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 2px; }
 body[data-ui="next"] .rail > :is([aria-pressed="true"], [aria-expanded="true"]) { color: var(--ui-on-text); background: #13241c; border-color: var(--ui-on); box-shadow: var(--ui-on-ring), 0 6px 18px #0006; }
 body[data-ui="next"] .rail .banner-label { display: none; }
 body[data-ui="next"] .rail .notification-count { top: -6px; right: -6px; }
@@ -19114,7 +19129,7 @@ body[data-ui="next"].dsb-entry #dsb-start-audio { margin: -4px 0; vertical-align
     animation: notification-pop-in 0.22s ease; transition: opacity 0.3s ease;
   }
   body[data-ui="next"] .notification-pops .notification-move {
-    font-family: var(--ui-font); padding: 12px 14px 14px; border: 1px solid var(--ui-gold-bright); border-radius: var(--ui-r); background: var(--ui-glass);
+    font-family: var(--ui-font); padding: 12px 14px 14px; border: 1px solid var(--ui-highlight, var(--ui-gold-bright)); border-radius: var(--ui-r); background: var(--ui-glass);
     box-shadow: 0 10px 28px #0008; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
   }
   body[data-ui="next"] .notification-pop + .notification-pop { border-top: 1px solid var(--ui-edge); }
@@ -19359,7 +19374,7 @@ body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .n
 body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .notifications-close, .game-menu-close, .people-close, .duel-close,
   .hangar-keypad-close, .mine-card-close, .genesis-portal .gp-x, .wp-reader .wpr-close, .chalk-close,
   #poker .poker-seated .poker-watch-head button:last-child, #poker dialog:is(.poker-leave, .poker-sheet) > header > button):is(:hover, :focus-visible, .virtual-hover) {
-  background: var(--ui-face-hover); border-color: var(--ui-face-edge); color: var(--ui-text);
+  background: var(--ui-face-hover); border-color: var(--ui-highlight, var(--ui-face-edge)); color: var(--ui-text);
 }
 @media (pointer: coarse) {
   body[data-ui="next"] :is(.modal-close:not(.board-filter), .sound-mixer-close, .notifications-close, .game-menu-close, .people-close, .duel-close,
