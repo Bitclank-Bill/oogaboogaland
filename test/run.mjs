@@ -23623,10 +23623,16 @@ const hubHearth = { name: "hq hearth", why: "playthrough: visitors can use both 
       at.x += 0.06; at.z += 0.05;
       B.advance(1 / 60);
     }
-    const held = chair.actor === player && chair.handle.visible && Math.cos(Math.atan2(at.x - chair.x, at.z - chair.z) - chair.ry) < -0.99;
+    BL.scene.updateWorld(BL.scenes.hub.root);
+    const w = chair.node.world, hand = player.parts.fingersL.world;
+    const contact = axis => (hand[12] - w[12]) * w[axis] + (hand[13] - w[13]) * w[axis + 1] + (hand[14] - w[14]) * w[axis + 2];
+    const palm = (hand[8] * w[4] + hand[9] * w[5] + hand[10] * w[6]) / Math.hypot(hand[8], hand[9], hand[10]);
+    const held = chair.actor === player && chair.node.rotation.x > 0 && palm < -0.99
+      && Math.abs(Math.abs(contact(0)) - 0.56) < 0.04 && contact(4) > 0.84 && contact(4) < 0.96 && contact(8) < -0.6
+      && Math.cos(Math.atan2(at.x - chair.x, at.z - chair.z) - chair.ry) < -0.99;
     const moved = Math.hypot(chair.x - x, chair.z - z) > 0.4 && Math.cos(chair.ry - yaw) < 0.95;
     key();
-    if (!held || !moved || chair.actor || chair.handle.visible || !B.crew.sitPlayer(chair) || !B.crew.standPlayer())
+    if (!held || !moved || chair.actor || chair.node.rotation.x || chair.node.position.y !== chair.floor || !B.crew.sitPlayer(chair) || !B.crew.standPlayer())
       failed.push({ held, moved, x: chair.x, z: chair.z, yaw: chair.ry });
     const trips = [];
     for (const place of ["underground", "hq-balcony", "basement", "b1-balcony", "disc", "pile"]) {

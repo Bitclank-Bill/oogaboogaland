@@ -737,7 +737,7 @@
         parts.push(bevelBox({ w: 0.13, h: 0.79, d: 0.14, color: bark, offset: { x, y: 0.395, z } }));
         for (const y of [0.63, 0.68]) parts.push(box({ w: 0.145, h: 0.034, d: 0.155, color: honey, offset: { x, y, z } }));
       }
-      parts.push(bevelBox({ w: 0.19, h: 0.11, d: 1.08, color: honey, offset: { x, y: 0.8, z: -0.04 } }));
+      parts.push(bevelBox({ w: 0.19, h: 0.11, d: 1.42, color: honey, offset: { x, y: 0.8, z: -0.14 } }));
       back(bevelBox({ w: 0.12, h: 1.15, d: 0.13, color: oak, offset: { x, y: 0.54 } }));
     }
     parts.push(bevelBox({ w: 1.12, h: 0.14, d: 0.93, color: oak, offset: { y: 0.35, z: -0.04 } }));

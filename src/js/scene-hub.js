@@ -9428,7 +9428,7 @@
       factoryMouth.roofWindow.update(dt, camera, RENDER_OPTS, factoryMouth.roofEffectsActive);
     }
     if (bifrostIsle && !copyOn) updateBifrostWindow(dt);
-    headquarters.lounge.pose();
+    headquarters.lounge.pose(dt);
     updateMatrixControl(dt, player);
     if (!copyOn) mirrorCave.body.update(dt);
     entropyLab.phase.body.update(dt);

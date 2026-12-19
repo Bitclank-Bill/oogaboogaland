@@ -3,7 +3,7 @@
 (() => {
   "use strict";
   const BL = window.BL, { createNode, addChild, updateLocal } = BL.scene;
-  const { mat4, quat } = BL.math, chairs = BL.outlookChairs;
+  const { quat } = BL.math, chairs = BL.outlookChairs;
   const place = (seat, x, z, ry) => {
     seat.node.position.x = seat.x = x;
     seat.node.position.z = seat.z = z;
@@ -12,53 +12,58 @@
     seat.walkAt.z = z + 1.1 * Math.cos(ry);
   };
 
-  // A short leather loop from the grabbed rail to a wooden grip. Fit it to the
-  // actual closed fist, so small Oogas never have to stretch a limb to reach.
-  const beam = (node, x, y, z, u, v, w) => {
-    node.position.x = (x + u) / 2; node.position.y = (y + v) / 2; node.position.z = (z + w) / 2;
-    const dx = u - x, dy = v - y, dz = w - z;
-    node.scale.z = Math.hypot(dx, dy, dz);
-    node.rotation.x = -Math.atan2(dy, Math.hypot(dx, dz));
-    node.rotation.y = Math.atan2(dx, dz);
-  };
-  const hand = mat4.create();
-  const pull = (seat, cave, grip) => {
+  // The grip bearing stays in chair space throughout a turn. Lift the near
+  // feet, leaving the opposite pair on the floor. Taller shoulders lift more.
+  const frame = quat.create(), turn = quat.create(), wrist = quat.create();
+  const target = new Float64Array(3);
+  const pull = (seat, cave) => {
     const { armL, forearmL, fingersL } = cave.parts, root = cave.root;
-    const sx = Math.sin(grip), sz = Math.cos(grip);
-    const side = Math.abs(sx) > Math.abs(sz);
-    const ax = side ? Math.sign(sx) * 0.56 : sx * 0.5;
-    const az = side ? sz * 0.42 : sz > 0 ? 0.39 : -0.59;
-    const cs = Math.cos(seat.ry), sn = Math.sin(seat.ry);
-    const x = seat.x + ax * cs + az * sn, y = seat.floor + (side ? 0.8 : sz > 0 ? 0.43 : 0.92);
-    const z = seat.z + az * cs - ax * sn;
-    const dx = x - root.position.x, dz = z - root.position.z, c = Math.cos(root.rotation.y), s = Math.sin(root.rotation.y);
-    const shoulder = armL.position, reach = (Math.hypot(cave.elbow.y, cave.elbow.z) + cave.elbow.length) * cave.armScale;
-    const tx = Math.max(0, dx * c - dz * s - shoulder.x) + 0.06;
-    const ty = Math.min(-0.18, y - root.position.y - shoulder.y), tz = dx * s + dz * c - shoulder.z;
-    const k = 0.9 * reach / Math.hypot(tx, ty, tz);
-    BL.crew.reachArm(cave, armL, forearmL, cave.reachL, shoulder.x + k * tx, shoulder.y + k * ty, shoulder.z + k * tz, 1, -0.6, -0.3);
+    const { node, grip } = seat, shoulder = armL.position;
+    const sx = Math.sin(grip), sz = Math.cos(grip), side = Math.abs(sx) > Math.abs(sz);
+    const rail = Math.sign(Math.abs(sx) < 0.25 ? sz : sx);
+    const ax = rail * 0.56;
+    const az = side ? BL.math.clamp(0.56 * sz / Math.abs(sx) - rail * 0.26, -0.31, 0.34) : sz > 0 ? 0.44 : -0.72;
+    const tilt = seat.lift * BL.math.clamp(0.05 + (cave.baseY + shoulder.y - 0.73) * 0.36, 0.04, 0.27);
+    const r = node.rotation;
+    r.x = side ? 0 : -Math.sign(sz) * tilt;
+    r.z = side ? rail * tilt : 0;
+    node.position.y = seat.floor + (side ? 0.625 : sz > 0 ? 0.46 : 0.39) * Math.sin(tilt);
+    quat.fromEuler(turn, r.x, seat.ry, r.z);
+    quat.rotateVec(target, turn, ax, 0.855 + 0.35 * cave.fist.palm, az);
+
+    // Measure from the posed shoulder, including the walk's lean. Slide the
+    // raised chair just far enough to keep the elbow bent within its reach.
+    updateLocal(armL);
+    const m = armL.local, c = Math.cos(root.rotation.y), s = Math.sin(root.rotation.y);
+    const dx = seat.x - root.position.x + target[0] - c * m[12] - s * m[14];
+    const dy = node.position.y - root.position.y + target[1] - m[13];
+    const dz = seat.z - root.position.z + target[2] + s * m[12] - c * m[14];
+    const reach = (Math.hypot(cave.elbow.y, cave.elbow.z) + cave.elbow.length) * cave.armScale * 0.96;
+    const k = Math.min(1, Math.sqrt(Math.max(0, reach * reach - dy * dy)) / Math.max(0.001, Math.hypot(dx, dz)));
+    node.position.x = seat.x + (k - 1) * dx;
+    node.position.z = seat.z + (k - 1) * dz;
+
+    // Undo the body pose for the arm solver, then undo the solved forearm
+    // rotation for the hand. Local +Z is the palm and faces down into the oak.
+    quat.fromEuler(frame, armL.poseTip, root.rotation.y, armL.poseLean);
+    quat.fromEuler(wrist, 0, armL.poseYaw, 0);
+    quat.multiply(frame, frame, wrist);
+    quat.fromEuler(wrist, Math.PI / 2, grip, 0);
+    quat.multiply(wrist, turn, wrist);
+    frame[0] *= -1; frame[1] *= -1; frame[2] *= -1;
+    quat.rotateVec(target, frame, dx * k, dy, dz * k);
+    BL.crew.reachArm(cave, armL, forearmL, cave.reachL,
+      shoulder.x + target[0], shoulder.y + target[1], shoulder.z + target[2], 1, 0.6, -0.3);
+    quat.multiply(wrist, frame, wrist);
+    quat.fromEuler(turn, forearmL.rotation.x, 0, 0);
+    quat.multiply(turn, armL.quaternion, turn);
+    turn[0] *= -1; turn[1] *= -1; turn[2] *= -1;
+    quat.multiply(fingersL.quaternion, turn, wrist);
     if (fingersL.skins) fingersL.geometry = fingersL.skins.closed || fingersL.skins.fist;
-    quat.fromEuler(fingersL.quaternion, 0, 0, 0);
-    updateLocal(root); updateLocal(armL); updateLocal(forearmL); updateLocal(fingersL);
-    mat4.multiply(hand, root.local, armL.local);
-    mat4.multiply(hand, hand, forearmL.local);
-    mat4.multiply(hand, hand, fingersL.local);
-    const hx = hand[12], hy = hand[13], hz = hand[14];
-    const u = 0.16 * hand[0], v = 0.16 * hand[1], w = 0.16 * hand[2];
-    beam(seat.handle, hx - u, hy - v, hz - w, hx + u, hy + v, hz + w);
-    beam(seat.left, hx - u, hy - v, hz - w, x, y, z);
-    beam(seat.right, hx + u, hy + v, hz + w, x, y, z);
   };
 
   const create = (root, placed, solids, seats, flushPose) => {
     const solo = chairs.create(), net = BL.net;
-    const wood = BL.models.box({ w: 0.055, h: 0.055, d: 1, color: "#cd8946" });
-    const leather = BL.models.box({ w: 0.033, h: 0.033, d: 1, color: "#813e1c" });
-    const part = geometry => {
-      const n = createNode({ geometry, visible: false, sightHidden: true });
-      addChild(root, n);
-      return n;
-    };
     const list = chairs.homes.map(({ x, z, ry, floor }, i) => {
       const node = createNode({ geometry: BL.headquartersModels.loungeChair(floor === -23.5 ? 1 : 0) });
       node.position.y = floor;
@@ -66,7 +71,7 @@
       placed.push(node);
       solids.add(node);
       const seat = { i, kind: "chair", node, y: floor + BL.headquartersModels.seatHeight, floor, sitter: null,
-        seatFront: 0.41, frontClearance: 0.16, walkAt: {}, handle: part(wood), left: part(leather), right: part(leather), actor: null };
+        seatFront: 0.41, frontClearance: 0.16, walkAt: {}, lift: 0, actor: null };
       place(seat, x, z, ry);
       seats.push(seat);
       return seat;
@@ -158,12 +163,21 @@
         seat.grip = state.grip;
       }
     };
-    const pose = () => {
+    const pose = dt => {
       for (let i = 0; i < list.length; i++) {
         const seat = list[i], body = seat.actor;
         const held = !!body && body.modelled && body.root.visible;
-        seat.handle.visible = seat.left.visible = seat.right.visible = held;
-        if (held) pull(seat, body, seat.grip);
+        if (held) {
+          seat.lift = Math.min(1, seat.lift + dt * 7);
+          pull(seat, body);
+        } else if (seat.lift) {
+          const k = Math.min(1, dt * 12 / seat.lift), n = seat.node;
+          seat.lift = Math.max(0, seat.lift - dt * 12);
+          n.rotation.x *= 1 - k; n.rotation.z *= 1 - k;
+          n.position.x += (seat.x - n.position.x) * k;
+          n.position.y += (seat.floor - n.position.y) * k;
+          n.position.z += (seat.z - n.position.z) * k;
+        }
       }
     };
     return { grab, request, drop, update, pose, get dragging() { return mine && !mine.sitter; } };
