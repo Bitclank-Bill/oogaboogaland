@@ -2968,7 +2968,6 @@
         torchAt(p.x - (next.z - p.z) * d, p.y + 0.83, p.z + (next.x - p.x) * d, level === basement, true);
       }
     }
-    for (const side of [-1, 1]) torchAt(side * 4.85, basement.floor, 0, true);
     const firepit = createNode({ position: { x: 0, y: floor, z: 0 }, geometry: headquartersModels.hearth() });
     solids.add(firepit);
     const rig = lightPit(firepit, 2.5);
