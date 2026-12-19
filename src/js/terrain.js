@@ -499,7 +499,6 @@
       const gx = Math.floor(px), gz = Math.floor(pz), tx = px - gx, tz = pz - gz, i = gx * (SZ + 1) + gz;
       const ramp = headquartersRamps[rampCells[gx * SZ + gz] - 1], along = (x - ramp.from.x) * ramp.axis.x + (z - ramp.from.z) * ramp.axis.z;
       if (along <= 0) return 0;
-      if (along < 0.75) return -along * ramp.slope;
       const a = rampHeights[i], b = rampHeights[i + 1], c = rampHeights[i + SZ + 2], d = rampHeights[i + SZ + 1];
       return tz >= tx ? a * (1 - tz) + b * (tz - tx) + c * tx : a * (1 - tx) + c * tz + d * (tx - tz);
     };
@@ -1174,6 +1173,9 @@
     const basement = { floor: -23.5, ceiling: -13.75, balconyFloor: -18, innerRadius: 12.5, height: HEADQUARTERS_HEIGHT,
       rockCover: HEADQUARTERS_ROCK, room: { x: 0, z: 0, radius: 16 }, balconies: platforms(69.5, 83.5, -18),
       ramps: headquartersFrames.map((f, i) => passage(f, i, true)) };
+    basement.outlooks = [-1, 1].map(side => ({
+      startAngle: (side < 0 ? -78.75 : 56.25) * degree, endAngle: (side < 0 ? -56.25 : 78.75) * degree, radius: 24.5
+    }));
     const basementHole = basement.hole = { x: 0, z: 0, radius: 4, mouthRadius: 4.5, rimDepth: 0.5, floor: basement.floor, bottom: -Math.ceil(undersideDepthAt(0) / UNIT) * UNIT };
     // The old coordinate keys are permanent contributor identities. Keep the
     // original indices first, including B1's furnished Den (6) and Office (8).
@@ -1285,8 +1287,9 @@
       if ((x - room.x) * (x - room.x) + (z - room.z) * (z - room.z) > axes.reach2) return false;
       const sx = axes.sx, sz = axes.sz;
       const dx = x - room.x, dz = z - room.z, along = dx * sx + dz * sz, across = Math.abs(dx * -sz + dz * sx);
-      const depth = Math.abs(along), approach = (room.approach.x - room.x) * sx + (room.approach.z - room.z) * sz;
-      return across < room.width / 2 && depth < room.depth / 2 && across + depth < (room.width + room.depth) / 2 - 0.55 || along > approach && along < -room.depth / 2 + 1.15 && across < (room.corridorWidth ?? room.width - 1.3) / 2;
+      const lateral = dx * -sz + dz * sx, depth = Math.abs(along), approach = (room.approach.x - room.x) * sx + (room.approach.z - room.z) * sz;
+      // Break exact half-cell ties the same way at both cardinal walls.
+      return lateral >= -room.width / 2 - 1e-8 && lateral < room.width / 2 - 1e-8 && depth < room.depth / 2 && across + depth < (room.width + room.depth) / 2 - 0.25 || along > approach && along < -room.depth / 2 + 1.15 && across < (room.corridorWidth ?? room.width - 1.3) / 2;
     };
     // Stone tunnel walls keep their voxels; their walking surfaces are continuous slopes.
     for (let ri = 0; ri < headquartersRamps.length; ri++) {
@@ -1340,7 +1343,10 @@
           const angle = Math.atan2(x, -z);
           let low = radius < outer, high = low || !deep && radius < headquartersGallery.radius && Math.abs(angle) < headquartersGallery.endAngle;
           for (const deck of decks) if (radius < deck.radius && insideBalcony(deck, radius, angle)) high = true;
-          if (!low) for (const room of rooms) {
+          if (deep) for (const outlook of basement.outlooks) {
+            if (radius < outlook.radius && angle > outlook.startAngle && angle < outlook.endAngle) low = true;
+          }
+          if (radius >= outer) for (const room of rooms) {
             if (!insideRoom(room, x, z)) continue;
             if (room.balcony) high = true;
             else low = true;
@@ -1519,14 +1525,18 @@
       const sill = room.floor + 1, height = 2, at = room.windowAt || room.back;
       headquartersWindows.push({ kind: "room", roomIndex: room.index, basement: !!room.basement, x: at.x, z: at.z, floor: room.floor, y: sill + height / 2, sill, angle: room.windowAngle ?? room.angle, width: 3.5, height });
     }
-    const panoramaStart = headquartersGallery.startAngle + Math.PI / 90, panoramaEnd = headquartersGallery.endAngle - Math.PI / 90;
-    const panoramaAngle = (panoramaStart + panoramaEnd) / 2, panoramaRadius = headquartersGallery.radius - UNIT;
-    headquartersWindows.push({ kind: "panorama", x: Math.sin(panoramaAngle) * panoramaRadius, z: -Math.cos(panoramaAngle) * panoramaRadius, floor: -7, y: -4.875, sill: -6, angle: panoramaAngle, startAngle: panoramaStart, endAngle: panoramaEnd, radius: panoramaRadius, width: panoramaRadius * (panoramaEnd - panoramaStart), height: 2.25 });
+    for (const gallery of [headquartersGallery, ...basement.outlooks]) {
+      const deep = gallery !== headquartersGallery, floor = deep ? basement.floor : -7;
+      const startAngle = gallery.startAngle + 2 * degree, endAngle = gallery.endAngle - 2 * degree;
+      const angle = (startAngle + endAngle) / 2, radius = gallery.radius - UNIT;
+      headquartersWindows.push({ kind: "panorama", basement: deep, x: Math.sin(angle) * radius, z: -Math.cos(angle) * radius,
+        floor, y: floor + 2.125, sill: floor + 1, angle, startAngle, endAngle, radius, width: radius * (endAngle - startAngle), height: 2.25 });
+    }
     const windowCuts = new Map(), windowColumns = new Array(SX * SZ), windowGeometry = { verts: [], faces: [], lines: [] };
     let windowCutawayChannels = new Uint8Array(SX * SZ), windowCutawayStations = new Float32Array(SX * SZ), windowCutawayBottoms = new Float32Array(SX * SZ);
     const birdseyeWindowMask = new Uint8Array(SX * SZ), birdseyeWindowTops = new Float32Array(SX * SZ * 4).fill(-Infinity);
     const windowSightIds = new Map(), windowSightExact = new Map(), windowSightValues = [], windowSightIndices = [];
-    const windowFlareWidth = 0.8, windowFlareHeight = 0.5;
+    const windowFlareWidth = 1.1, windowFlareHeight = 0.75;
     for (const [index, window] of headquartersWindows.entries()) {
       const sx = Math.sin(window.angle), sz = -Math.cos(window.angle), start = Math.hypot(window.x, window.z);
       window.index = index;
@@ -2118,7 +2128,7 @@
   // The builder already has ground queries because it needed them to cut the roof.
   const finishIsland = (state, ground = islandQueries(state)) => {
     const { PALETTE, PATH_TILE, HEADQUARTERS_ROOM } = state.constants;
-    const { gridData: data, cavities, lowerCavities, basementCavities, basementCollision, rampCells, rampCollision,
+    const { gridData: data, cavities, lowerCavities, hqFloors, b1Floors, basementCavities, basementCollision, rampCells, rampCollision,
       surface, land, meadow, windowColumns, windowSightPlanes, windowSightRefs, headquartersRamps, headquartersRooms,
       headquartersWindows, headquartersGallery, headquartersBalconies, headquartersFronts, cutawayPaths, birdseyeWindowMask,
       birdseyeWindowTops, birdseyeWindowCeilings, geometry, roofOpening, rampFaceOffset, rockCaves, rampSight, sightColumnWork,
@@ -2563,7 +2573,7 @@
       cavityAt,
       rampColumnAt,
       frontageColumnAt,
-      cavityBytes: cavities.byteLength + lowerCavities.byteLength + basementCavities.byteLength,
+      cavityBytes: cavities.byteLength + lowerCavities.byteLength + hqFloors.byteLength + basementCavities.byteLength + b1Floors.byteLength,
       solidAt,
       rockMaterialAt,
       rockCaveAt,

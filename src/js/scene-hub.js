@@ -535,7 +535,7 @@
   let cutawayX = 0, cutawayZ = 0, cutawayHeadY = 0, cutawayHill = false, cutawayPool = 0;
   let cutawayProgress = NaN, cutawayLevel = 0, cutawayHillMix = 0;
   let cutawayTravelRamp = null, cutawayTravelChannel = -1, cutawayTravelStation = 0;
-  const CUTAWAY_PATH_STATE = { lo: new Uint16Array(4), hi: new Uint16Array(4), mix: new Float32Array(4), windowMix: new Float32Array(2), active: 0, version: 1 };
+  const CUTAWAY_PATH_STATE = { lo: new Uint16Array(4), hi: new Uint16Array(4), mix: new Float32Array(4), windowMix: new Float32Array(4), active: 0, version: 1 };
   const cutawayHiddenNodes = [];
   let cutawayPathBounds = null;
   const addTerrainSection = (source, parent, worldY = 0, region = null, sections = region ? caveSections : terrainSections) => {
@@ -2662,7 +2662,8 @@
   const claimedRoom = (basement, index) => DEN_ROOMS.some((room) => room.basement === basement && room.index === index);
   const DEN_NEAR = 30, DEN_FAR = 36, DEN_SLICE = 3, DEN_HURRY = 12, DEN_SHARE = 0.15;
   const createDenSite = (level, spec) => {
-    const site = { spec, kind: spec.kind, room: level.rooms.find((room) => room.index === spec.index), ceiling: level.rooms.find(room => room.index === spec.index).ceiling, ready: null, den: null, near: false, inside: false, warming: false, foundUntil: 0 };
+    const room = level.rooms.find(room => room.index === spec.index);
+    const site = { spec, kind: spec.kind, room, ceiling: room.ceiling, ready: null, den: null, near: false, inside: false, warming: false, foundUntil: 0 };
     if (!site.room) throw new Error(`No HQ room ${spec.index}`);
     site.ready = BL.doorReady.create({ code: spec.code, scope: "hub", steps: (slice) => spec.kind === "office" ? officeSteps(site, slice) : denSteps(site, slice) });
     return site;
@@ -5850,8 +5851,8 @@
     const terrainMix = 1 - cutawayBlend(cutawayHillMix, 0, 1);
     let changed = CUTAWAY_PATH_STATE.active !== 1;
     CUTAWAY_PATH_STATE.active = 1;
-    CUTAWAY_PATH_STATE.windowMix[0] = rockMix * terrainMix * cutawayBlend(cutawayProgress, CUTAWAY_RAMP_START, CUTAWAY_RAMP_END);
-    CUTAWAY_PATH_STATE.windowMix[1] = rockMix * terrainMix * cutawayBlend(cutawayProgress - 1, CUTAWAY_RAMP_START, CUTAWAY_RAMP_END);
+    CUTAWAY_PATH_STATE.windowMix[0] = CUTAWAY_PATH_STATE.windowMix[1] = rockMix * terrainMix * cutawayBlend(cutawayProgress, CUTAWAY_RAMP_START, CUTAWAY_RAMP_END);
+    CUTAWAY_PATH_STATE.windowMix[2] = CUTAWAY_PATH_STATE.windowMix[3] = rockMix * terrainMix * cutawayBlend(cutawayProgress - 1, CUTAWAY_RAMP_START, CUTAWAY_RAMP_END);
     for (let channel = 0; channel < 4; channel++) {
       let lo = 1;
       if (slicing) for (let station = 1; station <= 255; station++) {
