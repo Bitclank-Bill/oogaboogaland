@@ -548,48 +548,72 @@
     }
     sector({ a: cursor, b: Math.PI, radii: ring }, true);
   };
-  // Two mirrored sweeps of pigment around the hearth or shaft. Repeat the
-  // same arc twelve times, scaling its depth to leave room for B1's rim.
+  // Twelve repeats around the hearth or shaft. Mirror each half of the
+  // painted border and scale its depth to leave room for B1's smaller rim.
   const paintedRings = (geo, floor, radius, deep) => {
-    const [paint, faded, ochre, clay] = inks(
-      ...(deep ? ["#4c9489", "#437e77"] : ["#ae5332", "#994c30"]),
-      "#c48b4e", "#96643e");
+    const [paint, faded, shadow, ochre, clay, chalk] = inks(
+      ...(deep ? ["#4c9489", "#437e77", "#305e5b"] : ["#ae5332", "#994c30", "#783c28"]),
+      "#c48b4e", "#96643e", "#e1b577");
     const inner = 4.78, outer = radius - 0.8, mid = (inner + outer) / 2;
     const reach = (outer - inner) * 0.27, width = deep ? 0.34 : 0.52;
-    const count = 240, repeat = count / 12;
-    const band = (r, w, ink) => course(geo, r + w / 2, floor + 0.019, r - w / 2, floor + 0.019, count, () => ink, 0.17);
-    // Keep the two edges of each stroke together, including at the wrap.
-    const stroke = (r, w, ink, wave) => {
-      const first = geo.verts.length / 3;
-      for (let i = 0; i < count; i++) {
-        const a = i * 2 * Math.PI / count, x = Math.cos(a), z = Math.sin(a);
-        const phase = (i % repeat) * 2 * Math.PI / repeat;
-        const d = r + wave * Math.cos(phase);
-        const lo = d - w / 2, hi = d + w / 2;
-        geo.verts.push(x * lo, floor + 0.019, z * lo, x * hi, floor + 0.019, z * hi);
-        const k = first + i * 2, next = first + (i + 1) % count * 2;
-        BL.models.face(geo, [k + 1, k, next, next + 1], ink, { emissive: 0.17 });
-      }
-    };
+    const y = floor + 0.019, turn = Math.PI / 6, finish = { emissive: 0.17 };
+    const band = (r, w, ink) => course(geo, r + w / 2, y, r - w / 2, y, 240, () => ink, finish.emissive);
+    // Straight runs with clipped corners. The two halves of the coloured
+    // stripe share a seam, with a narrow ochre line beyond the bare stone.
+    const profile = [[0, 0.94], [0.1, 0.94], [0.17, 0.86], [0.36, 0.38], [0.42, 0.32], [0.5, 0.32]];
+    const half = profile.length - 1, repeat = 2 * half;
+    const offsets = [-0.5, 0, 0.5, 0.86, 1.08], stride = offsets.length;
+    const count = 12 * repeat, stripes = [[0, paint], [1, shadow], [3, ochre]];
     for (const side of [-1, 1]) {
       const rim = side < 0 ? inner : outer;
       band(rim, 0.09, ochre);
       band(rim - side * 0.33, 0.33, faded);
       band(rim - side * 0.66, 0.08, clay);
-      const swing = reach * 0.39;
-      stroke(mid + side * (reach - swing), width, paint, side * swing);
-      stroke(mid + side * (reach - swing + width * 0.97), 0.1, ochre, side * swing);
-    }
-    // Three ochre daubs sit in the wide part of each repeat.
-    for (let i = 0; i < 12; i++) for (let j = -1; j <= 1; j++) {
-      const a = i * Math.PI / 6 + j * 0.088, size = width * (j ? 0.31 : 0.62);
-      const x = Math.cos(a) * mid, z = Math.sin(a) * mid, indices = [];
-      for (let k = 0; k < 8; k++) {
-        const t = a - k * Math.PI / 4;
-        indices.push(geo.verts.length / 3);
-        geo.verts.push(x + size * Math.cos(t), floor + 0.019, z + size * Math.sin(t));
+      const first = geo.verts.length / 3;
+      for (let i = 0; i < count; i++) {
+        const j = i % repeat, [t, depth] = profile[Math.min(j, repeat - j)];
+        const a = (Math.floor(i / repeat) + (j <= half ? t : 1 - t)) * turn;
+        for (const offset of offsets) {
+          const r = mid + side * (reach * depth + width * offset);
+          geo.verts.push(r * Math.cos(a), y, r * Math.sin(a));
+        }
+        const k = first + i * stride, next = first + (i + 1) % count * stride;
+        for (const [c, ink] of stripes) {
+          const lo = c + (side < 0 ? 1 : 0), hi = lo + side;
+          BL.models.face(geo, [k + hi, k + lo, next + lo, next + hi], ink, finish);
+        }
       }
-      BL.models.face(geo, indices, j ? clay : ochre, { emissive: 0.17 });
+    }
+    // Eight cut petals around a chalk centre, with bare stone between
+    // them. The three smaller daubs mark the narrow neck of each repeat.
+    const octagon = (a, size, ink) => {
+      const x = mid * Math.cos(a), z = mid * Math.sin(a), indices = [];
+      for (let j = 0; j < 8; j++) {
+        const t = a - (j + 0.5) * Math.PI / 4;
+        indices.push(geo.verts.length / 3);
+        geo.verts.push(x + size * Math.cos(t), y, z + size * Math.sin(t));
+      }
+      BL.models.face(geo, indices, ink, finish);
+    };
+    for (let i = 0; i < 12; i++) {
+      const a = i * turn, x = Math.cos(a) * mid, z = Math.sin(a) * mid;
+      const point = (t, scale) => geo.verts.push(x + width * scale * Math.cos(t), y, z + width * scale * Math.sin(t));
+      const first = geo.verts.length / 3;
+      for (let j = 0; j < 8; j++) {
+        const t = a - j * Math.PI / 4;
+        point(t, 0.62);
+        point(t + 0.32, 1.24);
+        point(t, 1.76);
+        point(t - 0.32, 1.24);
+        point(t - Math.PI / 8, 2.1);
+        point(t - Math.PI / 8, 2.33);
+        const k = first + j * 6, next = first + (j + 1) % 8 * 6;
+        BL.models.face(geo, [k, k + 1, k + 3], paint, finish);
+        BL.models.face(geo, [k + 1, k + 2, k + 3], faded, finish);
+        BL.models.face(geo, [k + 4, k + 5, next + 5, next + 4], j % 2 ? clay : ochre, finish);
+      }
+      octagon(a, width * 0.43, chalk);
+      for (let j = -1; j <= 1; j++) octagon(a + turn / 2 + j * 0.066, width * (j ? 0.22 : 0.37), j ? clay : ochre);
     }
   };
   // The walk stays bare above the drop. The lip, coloured stripe and studs all face into the hall
