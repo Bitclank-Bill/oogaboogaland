@@ -2867,7 +2867,7 @@
       const entrance = createNode({ position: { x: cave.entrance.x, y: cave.floor, z: cave.entrance.z }, rotation: { x: 0, y: -angle, z: 0 }, scale: { x: (cave.corridorWidth ?? cave.width - 1.3) / 3.86, y: 1, z: 1 }, geometry: headquartersModels.roomEntrance(i) });
       addEntrance(entrance, i, level === basement);
       const dimensions = headquartersModels.MATTRESS, across = -(cave.width / 2 - dimensions.wallInset - dimensions.width / 2), along = cave.depth / 2 - dimensions.wallInset - dimensions.depth / 2;
-      const sx = Math.sin(angle), cx = Math.cos(angle), geometry = LAZY_BEDDING ? headquartersModels.mattressPlaceholder(cave) : headquartersModels.mattress(cave);
+      const sx = Math.sin(angle), cx = Math.cos(angle), geometry = LAZY_BEDDING ? headquartersModels.plainMattress() : headquartersModels.mattress(cave);
       const jamb = 2.25 * entrance.scale.x;
       torchAt(cave.entrance.x + cx * jamb - sx * 0.36, cave.floor + 0.8, cave.entrance.z + sx * jamb + cx * 0.36, level === basement);
       const claim = DEN_ROOMS.find((spec) => spec.basement === cave.basement && spec.index === i);
@@ -2888,8 +2888,9 @@
       addChild(root, node);
       placed.push(node);
       const side = dimensions.width / 2 + 0.5;
+      const bedding = LAZY_BEDDING ? headquartersModels.mattressPlaceholder(cave, sign.geometry.roomLifehashSign.hash) : geometry.mattress;
       mattresses.push({
-        roomIndex: i, basement: level === basement, corner: "rear-left", room: cave, node, ...geometry.mattress,
+        roomIndex: i, basement: level === basement, corner: "rear-left", room: cave, node, ...bedding,
         x: node.position.x, y: cave.floor, z: node.position.z, sr: -sx, cr: cx, sleeper: null, sleep: dimensions,
         collisionBoxes: new Float64Array([-dimensions.width / 2, 0, -dimensions.depth / 2, dimensions.width / 2, dimensions.surface, dimensions.depth / 2,
         -0.45, dimensions.surface, dimensions.pillowZ - 0.25, 0.45, dimensions.pillowTop, dimensions.pillowZ + 0.25]),
@@ -9049,12 +9050,11 @@
       const steps = headquartersModels.mattressSteps(selected.bed.room, { until: 0, budget: 8, work: 0 });
       BL.buildTasks.run(steps, "hub", job.controller.signal).then(geometry => {
         if (lazyBedJob !== job || job.controller.signal.aborted || headquarters !== job.owner) return;
-        const bed = selected.bed, old = bed.node.geometry;
+        const bed = selected.bed;
         bed.node.geometry = geometry;
         Object.assign(bed, geometry.mattress);
         selected.ready = true;
-        try { refreshObjectGuides(); }
-        finally { renderer.releaseGeometry(old); }
+        refreshObjectGuides();
       }).catch(() => { if (!job.controller.signal.aborted) selected.failed = true; }).finally(() => {
         if (lazyBedJob === job) lazyBedJob = null;
       });

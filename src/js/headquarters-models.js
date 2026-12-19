@@ -94,16 +94,20 @@
   const fabric = (...args) => finishSteps(fabricSteps(...args));
   const mattress = (room) => finishSteps(mattressSteps(room));
   // A plain sheet and pillow have exactly the finished bed's support and silhouette. Only the LifeHash ink waits.
-  const mattressPlaceholder = (room) => {
-    const roomKey = keyOf(room);
-    const seed = `room:${roomKey}:sheet`, pattern = { width: 1, height: 1, colors: new Uint8Array([198, 185, 151]), hash: BL.lifehash.hash(seed) };
-    const sheet = { seed, pattern }, pillow = { seed, pattern };
+  // The unprinted mesh instances across all rooms. Keep the room's identity
+  // on its bed records so a shared mesh never carries a neighbour's hash.
+  const plainMattress = cached(() => {
+    const pattern = { width: 1, height: 1, colors: new Uint8Array([198, 185, 151]) };
     const base = box({ w: MATTRESS.width - 0.02, h: 0.035, d: MATTRESS.depth - 0.02, color: "#c6b997", offset: { y: 0.0175 } });
     base.faces.splice(4, 1);
-    const geo = merge(base, fabric(pattern, MATTRESS.width, MATTRESS.depth, MATTRESS.surface, 0.035, 0, "sheet"),
+    return merge(base, fabric(pattern, MATTRESS.width, MATTRESS.depth, MATTRESS.surface, 0.035, 0, "sheet"),
       fabric(pattern, 0.9, 0.5, MATTRESS.pillowTop, MATTRESS.surface, MATTRESS.pillowZ, "pillow"));
-    geo.mattress = { roomKey, width: MATTRESS.width, depth: MATTRESS.depth, height: MATTRESS.height, sheet, pillow };
-    return geo;
+  });
+  const mattressPlaceholder = (room, hash) => {
+    const roomKey = keyOf(room), seed = `room:${roomKey}:sheet`;
+    const pattern = { width: 1, height: 1, colors: new Uint8Array([198, 185, 151]), hash };
+    return { roomKey, width: MATTRESS.width, depth: MATTRESS.depth, height: MATTRESS.height,
+      sheet: { seed, pattern }, pillow: { seed, pattern } };
   };
   const roomSign = (room, lightweight = false, owner = "") => {
     const roomKey = keyOf(room), key = roomKey + ":" + owner, cached = roomSignCache.get(key);
@@ -897,5 +901,5 @@
     geo.bunk = { ...BUNK, ladder: { x: ladderX, z: ladderZ, width: ladderWidth } };
     return geo;
   });
-  BL.headquartersModels = { hall, passage, disc, room, hearth, benches, loungeChair, discHollows, seatHeight, roomEntrance, rampEntrance, mattress, mattressSteps, mattressPlaceholder, roomSign, rampMarkerLabel, rampMarkerArrow, bunkFrame, BUNK, MATTRESS, ROOM_RADIUS };
+  BL.headquartersModels = { hall, passage, disc, room, hearth, benches, loungeChair, discHollows, seatHeight, roomEntrance, rampEntrance, mattress, mattressSteps, plainMattress, mattressPlaceholder, roomSign, rampMarkerLabel, rampMarkerArrow, bunkFrame, BUNK, MATTRESS, ROOM_RADIUS };
 })();
