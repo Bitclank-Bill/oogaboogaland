@@ -229,6 +229,12 @@ export function phaseReserve(spec, limits) {
   const operator = 10 * seconds + 14 * Math.ceil(seconds / 2) + 1000;
   const inputs = homes * batches, selections = homes * picks;
   const membership = players * (Math.ceil(seconds / 3) + 1);
+  // Combined checkout with #1485. Keep the full three-second control
+  // allowance, including one pressure write per member. A 45-second
+  // assignment cannot extend again for 15 seconds. Budget the directory
+  // row, its expiry index, the owner row and a spare write per extension.
+  // New generations from transfers are counted separately below.
+  const extensions = players * (Math.ceil(seconds / 15) + 1);
   const sockets = players * (Math.ceil(seconds / 18) + 1);
   // Seed 1482 assigns five of the 100 crossing players to the lab.
   const moves = spec.layout === "cross" ? 5 * (Math.ceil(seconds / 12) + 1) : 0;
@@ -253,7 +259,7 @@ export function phaseReserve(spec, limits) {
   // Separate indexed membership/seat renewals, registry rotation,
   // durable batch reservations and worst-case retries at teardown.
   calls.rowsWritten = inputs + Math.ceil((inputs + selections) / 128) +
-    3 * membership + 2 * sockets + 24 * moves + (3 * sessions + 32) * (monitors + 2) +
+    membership + 4 * extensions + 2 * sockets + 24 * moves + (3 * sessions + 32) * (monitors + 2) +
     12 * leases + calls.alarms + 64 * players + 4000;
   calls.byteMonths = 40000000;
   calls.workerRequests = operator + polls;
@@ -261,7 +267,7 @@ export function phaseReserve(spec, limits) {
   const bounds = { ms: span * 1000, objects: 177 + machines, tracks, wireKbps: 256,
     machines: 0, hourlyMicros: 0, cpuLimitMs: 30 };
   const maximum = boundWindow({ ...bounds, calls });
-  return { bounds, maximum, frames, operator, pulses, monitors, polls, inputs, selections, membership, sockets, leases };
+  return { bounds, maximum, frames, operator, pulses, monitors, polls, inputs, selections, membership, extensions, sockets, leases };
 }
 
 // Aggregate raw units before rounding. Never add 19 independently rounded
