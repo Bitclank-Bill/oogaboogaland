@@ -46,7 +46,7 @@
     woodJoint: "#42301a"
   };
 
-  const BOARD_W = 240, BOARD_H = 108;
+  const BASE_W = 240, BOARD_W = BASE_W + 8, BOARD_H = 108;
 
   const { GLYPH_H, measureText, fitText } = BL.jumbotronFont;
   // Only the in-world displays use the pixel alphabet. Readers keep the same column grid but
@@ -180,7 +180,7 @@
       ["COMMENTS", totals.comments, PALETTE.comments]
     ];
     // Use the whole width when a contributor filter rules out a weekly series.
-    const extra = width - BOARD_W, shift = Math.round(extra / 2);
+    const extra = width - BASE_W, shift = Math.round(extra / 2);
     const edge = spark.length ? 153 + shift : width - 6;
     for (let i = 0; i < rows.length; i++) {
       const [label, value, color] = rows[i], y = 18 + 15 * i, v = countText(value);
@@ -231,11 +231,11 @@
     const color = PALETTE[type] || PALETTE.accent;
     clearBoard(ctx, 1, width);
     const scope = repo ? repo.name : params?.scope === "multi" ? "MULTI" : model.filtered ? "FILTERED" : model.org;
-    header(ctx, `TOP ${type.toUpperCase()}`, shortLabel(scope.toUpperCase(), 128 + width - BOARD_W), color, width);
+    header(ctx, `TOP ${type.toUpperCase()}`, shortLabel(scope.toUpperCase(), 128 + width - BASE_W), color, width);
     const top = board.slice(0, 7);
     if (!top.length) emptyBoard(ctx, "NO ACTIVITY", width);
     const maxV = Math.max(...top.map((e) => e.count), 1);
-    const barX = 119 + Math.round((width - BOARD_W) / 2), barMax = width - barX - 10 - Math.max(29, measureText(countText(maxV)));
+    const barX = 119 + Math.round((width - BASE_W) / 2), barMax = width - barX - 10 - Math.max(29, measureText(countText(maxV)));
     top.forEach((e, i) => {
       const c = model.byLogin.get(e.login), y = 18 + i * 13;
       const name = displayLabel(c || e);
@@ -301,7 +301,8 @@
     clearBoard(ctx, 1, width);
     // In a single-repo reader, name the project once and give that column to the handles.
     const extra = width - BOARD_W, repo = params?.repo, reader = readerFonts.has(ctx);
-    const repoX = 79 + Math.round(extra / 2), typeX = 163 + extra;
+    // Reserve the extra eight columns for 13-character handles on the fixed display.
+    const repoX = 87 + Math.round(extra / 2), typeX = 171 + extra;
     // Center the heading over a three-character slot. Shorter ages end on the same edge as 10M.
     const ageRight = width - 6, ageWidth = 16;
     if (reader) {
@@ -350,7 +351,7 @@
   // Enlarge the visible opening on both faces. The rails, cap, controls,
   // fasteners and legs keep their original dimensions in cabinet space.
   const RAIL = (SH + 2 * BORDER) / 7.5, SCREEN_SCALE = 1.5;
-  const OPEN_X = (SW / 2 + BORDER - RAIL) * SCREEN_SCALE, OPEN_Y = (SH / 2 + BORDER - RAIL) * SCREEN_SCALE;
+  const OPEN_X = (SW / 2 + BORDER - RAIL) * SCREEN_SCALE * BOARD_W / BASE_W, OPEN_Y = (SH / 2 + BORDER - RAIL) * SCREEN_SCALE;
   const OUTER_W = 2 * (OPEN_X + RAIL), OUTER_H = 2 * (OPEN_Y + RAIL);
   const FX = 2 * OPEN_X / SW, FY = 2 * OPEN_Y / SH;
   const CAP = 0.12, TOP = OUTER_H / 2 + CAP;
@@ -610,7 +611,7 @@
     };
     const pageTitle = page => page === 0 ? "MERGE ROCK" : page === 1 ? "LATEST MERGES" : "LIT BY SECTION " + (page - 1) + "/" + pages;
     const drawPage = (ctx, page, width) => {
-      const extra = width - BOARD_W, half = Math.round(extra / 2);
+      const extra = width - BASE_W, half = Math.round(extra / 2);
       clearBoard(ctx, resolution, width);
       header(ctx, pageTitle(page), status || "LAST 24H", warm, width);
       const unavailable = status === "LOADING" ? "WAITING FOR MERGE DATA" : "MERGE DATA UNAVAILABLE";
