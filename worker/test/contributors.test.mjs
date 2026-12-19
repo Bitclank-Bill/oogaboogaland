@@ -919,13 +919,55 @@ const pacingFixture = ({ author = "owner", versions = { day: "2026-10-04", count
   const coordinator = createCoordinator(gh, bot, () => new Date(clock.now));
   const bundle = () => prs.find((row) => row.head.ref.startsWith(`automation/characters-${lane}-`));
   const manual = bundle();
-  return { coordinator, manual, bundle, sourcePr, sourceHead, path, v2, files, writes, statuses, comments, clock,
+  return { gh, coordinator, manual, bundle, sourcePr, sourceHead, path, v2, files, writes, statuses, comments, clock,
     entries: () => JSON.parse(files.get(bundle().head.sha).get(manifestPath(lane)).source).entries,
     intake: () => coordinator.intake({ pr: 7, head: sourceHead }),
     review: (on) => { reviews = on ? [{ user: { ...OPERATORS[0], type: "User" }, state: "APPROVED", commit_id: manual.head.sha }] : []; },
     gate: () => statuses.get(`${manual.head.sha}:Character bundle safety`),
     intakeStatus: () => statuses.get(`${sourceHead}:Character intake`) };
 };
+
+test("standalone character PRs keep the original fork and require a current clean Watchtower review", async () => {
+  for (const lane of ["daily", "manual"]) {
+    const f = pacingFixture({ none: true, lane }), { gh, sourcePr, sourceHead: head } = f;
+    const reviews = [], list = gh.list;
+    gh.list = async url => {
+      if (url.endsWith("/reviews")) return reviews;
+      if (url.endsWith("/files")) return [{ filename: f.path, status: "modified" }];
+      if (url.endsWith("/statuses")) return [];
+      if (url.startsWith("pulls?state=open")) return [sourcePr];
+      return list(url);
+    };
+    const send = event => f.coordinator.standaloneEvent(event);
+    const gate = () => f.statuses.get(head + ":Character bundle safety").state;
+    await send({ workflow_run: { event: "push", head_branch: "ooga" } });
+    assert.equal(f.statuses.size, 0);
+    await send({ pull_request: sourcePr });
+    assert.equal(f.intakeStatus().state, "success");
+    assert.equal(gate(), "pending");
+    const report = { user: { ...OPERATORS[0], type: "User" }, commit_id: head, state: "COMMENTED",
+      body: "**Verdict:** `No required fixes`\n**Security:** `Nothing suspicious`\n<!-- watchtower:reviewed=" + head + " -->" };
+    for (const change of [{ user: { ...report.user, id: 1 } }, { commit_id: "old" }, { state: "DISMISSED" },
+      { body: report.body.replace("Nothing suspicious", "Suspicious") }, { body: report.body.replace("No required fixes", "1 required fix") }, {}]) {
+      reviews.splice(0, reviews.length, { ...report, ...change });
+      await send({ workflow_run: { event: "pull_request_review", pull_requests: [{ number: 7 }] } });
+      assert.equal(gate(), Object.keys(change).length ? "pending" : "success");
+    }
+    reviews.push({ user: { ...OPERATORS[1], type: "User" }, state: "CHANGES_REQUESTED" });
+    await send({ workflow_run: { event: "pull_request_review", pull_requests: [] } });
+    assert.equal(gate(), "pending");
+    f.files.get(head).set("src/js/crew.js", { source: "unrelated" });
+    await send({ pull_request: sourcePr });
+    assert.equal(f.intakeStatus().state, "failure");
+    f.files.get(head).delete("src/js/crew.js");
+    f.files.get(head).get(f.path).source = "window.alert(1)";
+    await send({ pull_request: sourcePr });
+    assert.equal(f.intakeStatus().state, "failure");
+    assert.equal(sourcePr.state, "open");
+    assert.deepEqual(f.writes, []);
+    assert.deepEqual(f.comments, []);
+  }
+});
 
 test("an owner's newer submission replaces their own queued version and reports what it replaced", async () => {
   const f = pacingFixture();

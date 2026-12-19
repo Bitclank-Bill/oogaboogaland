@@ -1,4 +1,44 @@
-# Character submission bundles
+# Standalone character updates
+
+Eligible changes to island character files go through the original PR against
+`rock`, including PRs from forks. Start in draft, change only
+`src/characters/<login>.js` files and mark the PR ready when it is finished.
+Plain data, display names and custom code all follow this path. The checker
+reads every revision as text and leaves the PR open even on failure. A push
+without a PR submits nothing. If the change includes unrelated files, split it.
+For a rejected earlier revision, start a fresh branch with just the corrected file.
+
+- **Character intake** checks the author, history, source, hosting eligibility
+  and registry. The exact reviewed files land, so include the owning GitHub
+  login explicitly whenever the handle differs. Identity checks run separately.
+- **Character bundle safety** keeps its existing branch protection name.
+  It waits for Watchtower's clean verdict and security report for the current
+  commit from the pinned maintainer account. A new commit needs its own review.
+  A request for changes from an operator blocks queueing.
+- The maintainer's Watchtower job rechecks the PR, App statuses, review and CI
+  before adding the original PR to the merge queue. Use the `hold` label to
+  pause it. If the queue needs a branch update, update from `rock` and wait
+  for fresh checks. Merging and deploying remain separate.
+- [Maintainer overrides](#maintainer-override-prs) and verified account
+  migrations keep their separate rules. Equipment publishing is unchanged.
+
+## Switching the coordinator
+
+After the workflow lands, confirm all three legacy manifests are empty.
+If any still holds work, reconcile it first. Set the repository variable
+`CHARACTER_STANDALONE_PRS=true` before turning `CHARACTER_BUNDLES_ENABLED`
+off. The standalone setting takes precedence. Keep the existing App and
+required checks in place. Watchtower needs its standalone character queue
+rule on the maintainer machine. Review signals and scheduled checks recover
+missed events, including fork reviews. They never create batches, rewrite
+source branches or close submissions. To roll back, enable the bundle
+coordinator first and disable standalone mode only after reconciling open
+submissions.
+
+## Legacy batch mode
+
+The batch procedures below apply only when standalone mode is off. The
+hosting limits, source checks and operator identities apply in both modes.
 
 GitHub Actions keeps three PRs open against `rock`, each title saying how many characters wait in it:
 
@@ -32,6 +72,8 @@ join by signing in. Otherwise a new player can send only a joining file named fo
 login containing `handle`, `joined` and `lastCommit`.
 
 ## Intake and ownership
+
+The following describes legacy batch intake. See [standalone character updates](#standalone-character-updates) for current submissions.
 
 Open human- and AI-authored source PRs as **drafts** once the work has its first
 commit, and keep them draft while implementation is in progress, committing and

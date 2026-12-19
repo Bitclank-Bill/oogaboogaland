@@ -149,8 +149,9 @@ or likeness without their permission.
   finds without being asked, until the PR merges.
   [docs/pull-requests.md](docs/pull-requests.md) is the whole path, from issue
   to production.
-- **Maintainers decide and merge.** A maintainer plays every change before it
-  merges, so custom work can take days and rounds of notes. Automated reviews
+- **Maintainers decide and merge.** Eligible character-only PRs can queue after a
+  clean Watchtower review and passing checks. For other community PRs,
+  a maintainer plays the change before it merges. Automated reviews
   (they sign themselves Watchtower) point things out; they are not approval,
   and neither is another contributor's.
 - **A no is about the idea, not about you.** Do not answer it by building the
@@ -173,7 +174,7 @@ Publish a new custom Ooga and its updates in your own public `ooga-characters`
 repository. With open joining, sign in with GitHub to play, even without a
 custom look. Where joining is closed, only a small joining file goes in a PR.
 Characters already in the cast through [#1175](https://github.com/OogaBoogaX/oogaboogaland/pull/1175)
-can keep using [character bundles](docs/character-bundles.md).
+can keep using [standalone character PRs](docs/character-bundles.md).
 
 ## When a PR is closed
 

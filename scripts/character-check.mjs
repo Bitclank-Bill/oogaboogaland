@@ -28,10 +28,10 @@ export const describe = (file) => {
     const who = row.github && row.github.toLowerCase() !== row.handle.toLowerCase() ? `${row.handle}, owned by ${row.github}` : row.handle;
     if (scanned.lane === "daily") {
       return { refused: false, brief: `${name}: plain data · ${full}% of the size limit`,
-        lines: [`${name}: plain data for ${who}. Publish new designs in your own ooga-characters repository. Eligible cast edits use the automatic lane. ${size}.`], ...data, lane: "daily", why: "" };
+        lines: [`${name}: plain data for ${who}. Publish new designs in your own ooga-characters repository. Send eligible cast edits in a standalone PR for Watchtower review. ${size}.`], ...data, lane: "daily", why: "" };
     }
     return { refused: false, brief: `${name}: custom code · ${full}% of the size limit`,
-      lines: [`${name}: custom code for ${who}. Bake new designs into your own ooga-characters repository. Eligible cast edits require manual review. ${size}.`, `  Not plain data because: ${scanned.why}`], ...data, lane: "manual", why: scanned.why };
+      lines: [`${name}: custom code for ${who}. Bake new designs into your own ooga-characters repository. Send eligible cast edits in a standalone PR for Watchtower review. ${size}.`, `  Not plain data because: ${scanned.why}`], ...data, lane: "manual", why: scanned.why };
   } catch (error) {
     if (!(error instanceof CharacterRejection)) throw error;
     const hit = screenFinding(source), lines = [`${name}: refused. ${error.message} ${size}.`];

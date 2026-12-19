@@ -103,8 +103,9 @@ export const inspectSubmission = async (gh, submission, rock) => {
       ? "rename" : lanes.get(file.filename) || scanned.lane;
     // Manual code must already declare its alias; never rewrite unparsed code.
     const literal = declaredIdentity(original.source);
-    if (lane !== "daily" && (scanned.row.github || scanned.row.handle).toLowerCase() !== (literal.github || literal.handle).toLowerCase()) reject("Custom character code must explicitly declare its owning github login.");
-    const source = lane === "daily" ? safeCharacterSource(scanned.row) : original.source;
+    if ((submission.standalone || lane !== "daily") && (scanned.row.github || scanned.row.handle).toLowerCase() !== (literal.github || literal.handle).toLowerCase()) reject("Custom character code must explicitly declare its owning github login.");
+    // A standalone PR lands exactly the reviewed bytes, including comments.
+    const source = lane === "daily" && !submission.standalone ? safeCharacterSource(scanned.row) : original.source;
     // A previously merged identical contribution is a no-op, not a new bundle item.
     if (current?.source === source) continue;
     if ((current?.sha || null) !== (base?.sha || null)) throw new Error("Character changed on rock since this submission; rebase before extraction");
@@ -233,7 +234,7 @@ export const reviewDecision = async (gh, pr, lane) => {
   const latest = new Map();
   let report;
   for (const review of await gh.list(`pulls/${pr.number}/reviews`)) {
-    if (lane === "rename" && review.user.login === "w-s-bitcoin" && isOperator(review.user)
+    if ((lane === "rename" || lane === "standalone") && review.user.login === "w-s-bitcoin" && isOperator(review.user)
       && review.body?.includes("watchtower:reviewed=")) report = review;
     if (["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(review.state)) latest.set(review.user.login, review);
   }
@@ -245,6 +246,7 @@ export const reviewDecision = async (gh, pr, lane) => {
   const watchtower = !changesRequested && report?.state === "COMMENTED" && report.commit_id === pr.head.sha
     && report.body.split(/\r?\n/).includes(`<!-- watchtower:reviewed=${pr.head.sha} -->`)
     && report.body.match(/^\*\*Verdict:\*\*.*$/gm)?.join("\n").trim() === "**Verdict:** `No required fixes`"
+    && (lane !== "standalone" || report.body.match(/^\*\*Security:\*\*.*$/gm)?.join("\n").trim() === "**Security:** `Nothing suspicious`")
     && await isMaintainer(gh, report.user.login);
   return { approved: approved && !changesRequested, changesRequested, watchtower };
 };

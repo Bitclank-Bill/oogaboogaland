@@ -328,6 +328,72 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     }
     if (failures.length) throw new Error(failures.join("\n"));
   };
+  // Standalone intake owns statuses only. Even rejected or superseded
+  // revisions stay on the original PR, with their review history intact.
+  const standalone = async (number, refresh = false) => {
+    const pr = await gh.api(`pulls/${number}`);
+    if (pr.state !== "open" || pr.base.ref !== "rock") return;
+    const head = pr.head.sha, rock = await ref("rock");
+    if (refresh && (pr.draft || isBundle(pr, bot) || isOverride(pr))) return;
+    if (isOverride(pr)) return checkOverride(pr, rock);
+    if (isBundle(pr, bot) || pr.draft) {
+      for (const context of [STATUS, BUNDLE_STATUS]) await status(head, context, "pending",
+        pr.draft ? "Draft waiting for review" : "Batch intake paused. Keep the original character PRs open.");
+      return;
+    }
+    // Review signals may omit the PR (especially forks). Never rewrite
+    // unrelated checks during recovery, or exhaust GitHub's per-SHA cap.
+    if (refresh && !(await gh.list(`pulls/${number}/files`, 30)).some(touchesCharacters)) return;
+    const previous = new Map();
+    if (refresh) for (const row of await gh.list(`commits/${head}/statuses`)) {
+      if (!previous.has(row.context)) previous.set(row.context, row);
+    }
+    const publish = async (context, state, description) => {
+      const old = previous.get(context);
+      if (old?.creator?.login === bot && old.state === state && old.description === description) return;
+      await status(head, context, state, description);
+    };
+    try {
+      if (await checkAccountRename(pr, rock)) return;
+      const result = await inspectSubmission(gh, { pr: number, head, standalone: true }, rock);
+      if (!result.hasCharacters) {
+        if (!refresh) await needsWriter(number);
+        return;
+      }
+      if (result.mixed) throw new CharacterRejection("Separate character changes from other work in their own PR.");
+      if (!result.entries.length) throw new CharacterRejection("These characters are already on rock.");
+      if ((await queuedCharacters(gh, bot, rock)).length) throw new CharacterRejection("Reconcile pending character batches before standalone updates.");
+      await checkRegistry(gh, rock, result.entries);
+      const review = await reviewDecision(gh, pr, "standalone");
+      const latest = await gh.api(`pulls/${number}`);
+      if (latest.state !== "open" || latest.draft || latest.base.ref !== "rock" || latest.head.sha !== head
+        || latest.user.id !== pr.user.id || await ref("rock") !== rock) throw new Error("Character PR or rock changed during inspection");
+      await publish(STATUS, "success", `Standalone character PR #${number}: ownership and source verified`);
+      await publish(BUNDLE_STATUS, review.watchtower ? "success" : "pending", review.watchtower
+        ? `Standalone character PR #${number}: clean Watchtower review` : "Waiting for a clean Watchtower review of this commit");
+    } catch (error) {
+      await publish(STATUS, "failure", error instanceof CharacterRejection ? error.message : "Character inspection unavailable or conflicted. Retry on current rock.");
+      await publish(BUNDLE_STATUS, "failure", "Standalone character validation failed");
+      if (!(error instanceof CharacterRejection)) throw error;
+    }
+  };
+  const standaloneEvent = async (event) => {
+    if (event.pull_request) return standalone(event.pull_request.number);
+    const run = event.workflow_run;
+    if (run?.event === "push") {
+      if (run.head_branch === "rock") await auditRock(run.head_sha);
+      return;
+    }
+    if (run && run.event !== "pull_request_review") return;
+    const prs = run?.pull_requests?.length ? run.pull_requests : await gh.list("pulls?state=open&base=rock");
+    const errors = [];
+    for (const pr of prs) {
+      if (pr.draft || pr.user && isBundle(pr, bot) || isOverride(pr)) continue;
+      try { await standalone(pr.number, true); }
+      catch (error) { errors.push(`#${pr.number}: ${error.message}`); }
+    }
+    if (errors.length) throw new Error(errors.join("\n"));
+  };
   const intake = async (submission) => {
     const rock = await ref("rock");
     const pr = submission.pr ? await gh.api(`pulls/${submission.pr}`) : null;
@@ -637,11 +703,19 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     const settled = checker.filter((check) => check.conclusion !== "cancelled");
     const identity = passed(IDENTITY_STATUS) || settled.length > 0 && settled.every((check) => check.conclusion === "success");
     if (!passed(STATUS) || !passed(BUNDLE_STATUS) || !identity) return refuse(`PR #${number}'s head has not passed the character checks`);
+    // Statuses are commit-wide. A second PR at the same SHA cannot
+    // borrow a review, and a later dismissal or hold still stops the queue.
+    if (latest.get(STATUS).description?.startsWith("Standalone character PR ") &&
+      (latest.get(STATUS).description !== `Standalone character PR #${number}: ownership and source verified`
+        || latest.get(BUNDLE_STATUS).description !== `Standalone character PR #${number}: clean Watchtower review`
+        || pr.draft || pr.state !== "open" || pr.labels?.some(label => label.name === "hold")
+        || !(await reviewDecision(gh, pr, "standalone")).watchtower))
+      return refuse("Standalone character PR needs its own current clean Watchtower review and no hold");
     if (!["ahead", "identical"].includes((await gh.api(`compare/${commit.parents[0].sha}...${pr.head.sha}?per_page=1`)).status)
       && (await gh.list(`pulls/${number}/files`, 30)).some(touchesCharacters)) return refuse("Character changes are checked against rock as it is: Update branch, then queue again");
     for (const context of [STATUS, BUNDLE_STATUS, IDENTITY_STATUS]) await status(sha, context, "success", `Carried from PR #${number} at ${pr.head.sha.slice(0, 7)}`);
   };
-  return { ensure, intake, mergeDaily, settleDaily, refreshReviews, sweep, auditRock, deployMerged, accountRename, refreshAccountRenames, reconcileOverride, needsWriter, holdForWriter, forwardMergeGroup };
+  return { standaloneEvent, ensure, intake, mergeDaily, settleDaily, refreshReviews, sweep, auditRock, deployMerged, accountRename, refreshAccountRenames, reconcileOverride, needsWriter, holdForWriter, forwardMergeGroup };
 };
 
 export const runAccountRenameChecks = async (coordinator, event) => {
@@ -652,6 +726,7 @@ export const runAccountRenameChecks = async (coordinator, event) => {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const gh = createGitHub(process.env.GITHUB_REPOSITORY, process.env.CHARACTER_TOKEN);
   const coordinator = createCoordinator(gh, process.env.CHARACTER_BOT_LOGIN);
+  const standalone = process.env.CHARACTER_STANDALONE_PRS === "true";
   const expectedBot = process.env.CHARACTER_APP_SLUG ? `${process.env.CHARACTER_APP_SLUG}[bot]` : BOT;
   if (process.env.CHARACTER_BOT_LOGIN !== expectedBot) throw new Error("Configured bot does not match the workflow's token identity");
   const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
@@ -661,6 +736,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     // Statuses only: a queued commit never needs the writer.
     await coordinator.forwardMergeGroup(event.workflow_run, createGitHub(process.env.GITHUB_REPOSITORY, process.env.ACTIONS_TOKEN));
     appendFileSync(process.env.GITHUB_OUTPUT, "write=false\n");
+  } else if (standalone && process.argv.includes("--inspect")) {
+    // The read-only inspector handles routine checks and review signals.
+    // Only an override's audit comment needs the privileged writer.
+    const pr = event.pull_request;
+    const write = !!pr && event.action !== "closed" && isOverride(pr);
+    if (!write && (!pr || event.action !== "closed" && await coordinator.needsWriter(pr.number)))
+      await coordinator.standaloneEvent(event);
+    appendFileSync(process.env.GITHUB_OUTPUT, `write=${write}\n`);
+  } else if (standalone) {
+    await coordinator.standaloneEvent(event);
   } else if (process.argv.includes("--inspect")) {
     const write = process.env.CHARACTER_ACCOUNT_RENAMES_ONLY === "true" || !event.pull_request
       || await coordinator.needsWriter(event.pull_request.number);

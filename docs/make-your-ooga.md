@@ -319,8 +319,7 @@ one into the player's own repository (section 10).
 
 ## 4. Plain data
 
-The automatic lane takes exactly this wrapper and nothing beside it: no code, no
-comments you need kept (the bundle rewrites the file from its data).
+The plain data screen expects this wrapper with just the character data.
 
 ```js
 (() => {
@@ -620,8 +619,8 @@ node --check src/characters/<handle>.js
 npm run test:unit
 ```
 
-The character check reports size and screens the source. Its lane describes how the
-bundles handle existing island files. A new design goes through the bake in section 10.
+The character check reports size and screens the source. It distinguishes plain
+data from custom code. A new design goes through the bake in section 10.
 The unit tests build every Ooga and check its
 stowed gear. Fix problems and repeat affected checks. Report any gaps. The
 unit tests must pass before submission. If they name the player's handle
@@ -706,18 +705,13 @@ The check must say plain data. Mark it ready at once: the bot never reads a draf
 nothing happens to it, however long the player waits.
 
 - Commit as the player (section 1). Do not force-push over commits the bot has read.
-- The bot takes at most three versions of one character a day (UTC), and a newer PR from the
-  same account replaces their version still waiting. With the look in the repository there
-  should be no second one.
-- The bot reads the joining file as text, copies it into the automatic data bundle and
-  closes the source PR with a link to the bundle.
-- A refusal is a policy finding, with the reason in the bot's comment. Fix it and reopen,
-  or, when an earlier commit is what was refused, open a new PR from a fresh branch that
-  adds only the file.
+- Keep the joining file in its own PR. The checker reads each revision as text.
+  The PR stays open for fixes. If the problem was an earlier commit, start a fresh
+  branch from `rock` with just the corrected file.
 - Only the GitHub owner of a character, or a maintainer, can change it.
 
 **Existing island characters.** Characters in the cast through [#1175](https://github.com/OogaBoogaX/oogaboogaland/pull/1175)
-can keep using [character bundles](character-bundles.md) for edits or move to their own
+can keep using [standalone character PRs](character-bundles.md) for edits or move to their own
 repositories. A default added later for a new contributor does not qualify. Publish all
 new designs from the player's repository, including simple colour or voice changes.
 
@@ -730,10 +724,9 @@ Where joining is open (section 8), tell them to sign in at
 Give the player the PR link. Explain what happens next and verify the live
 site before saying their Ooga is playable.
 
-- **It is sent, not live.** The bot's comment on the PR says which bundle took it. The
-  joining file is eligible to merge after the next full hour UTC once its checks pass.
-  `gh pr view <number> --repo OogaBoogaX/oogaboogaland --comments` shows the bot's answer,
-  so read it before you say it went through.
+- **Follow the original PR.** Watchtower can queue it once the latest commit has a
+  clean review and passing checks. Check the PR for any requested fixes and verify
+  that it has merged before describing it as accepted.
 - **Then the island has to deploy.** The maintainers deploy
   [oogabooga.land](https://oogabooga.land) by hand, so a merged Ooga can take a while
   longer to appear. The player can visit signed out meanwhile and look for their name in

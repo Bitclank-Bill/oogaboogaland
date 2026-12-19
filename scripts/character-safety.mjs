@@ -164,8 +164,8 @@ export const screenFinding = (source) => {
 
 export const scanCharacter = (source) => {
   if (typeof source !== "string" || Buffer.byteLength(source) > SOURCE_LIMIT) reject("Character source exceeds 32 KiB.");
-  // This screen is deliberately conservative. Passing it does NOT make custom
-  // code safe: it goes exclusively to a human-reviewed bundle, never auto-merge.
+  // Passing this screen alone never authorizes a merge. Standalone
+  // submissions also need a clean Watchtower review of the exact head.
   if (instruction.test(source) || /[\u0000\u202a-\u202e\u2066-\u2069]/.test(source)) reject("Suspicious instructions or invisible direction controls found.");
   if (AMBIENT.test(source)) reject("Network, dynamic execution, ambient access, encoded code or prototype access requires a separate security review.");
   if (WINDOW.test(source)) reject("Custom code may not access window outside BL.");
