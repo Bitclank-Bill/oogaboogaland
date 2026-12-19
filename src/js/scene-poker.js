@@ -5333,6 +5333,7 @@
       if(!privateFloor && !hallHidden)yield* journey.prepareExterior(slice);
     }
     stepRoof(0,0,lowerStart);
+    yield* salons.high.finishArrival(slice);
     // Cache large bounds in entry slices after applying the arrival visibility.
     if ((lowerStart || entranceView && seatTable < 0 && salon < 0) && renderer.kind === "webgl2") {
       const stack = [root];
@@ -5500,7 +5501,7 @@
     const visible=allowed && (elevated || north && eye.z< -34);
     const near=allowed && (north || eye.y>ceiling-3 || (p.x-lift.x)**2+(p.z-lift.z)**2<144);
     salons.high.showDeck(visible,near,elapsed);
-    if(salons.high.deck.visible){
+    if(salons.high.deck.visible && salons.high.staffed){
       salons.high.concert.play(audio.quartetTime ?? elapsed,calm,camera.position,audio.quartetScore);
       salons.high.concert.serve(dt,BL.net.serverNow()*.001,calm,avatar.camp.seat?.place,visitorSeatTaken);
     }
@@ -5975,7 +5976,7 @@
     const nearLift=salon<0 && (galleryLifts.moving || pos.z<lifts.front+12 &&
       (pos.x>lifts.edge-12 || pos.x< -lifts.edge));
     basement.prepare(inLowerCore,vaultView,nearLift,salon<0 && pos.z<BL.pokerTreasury.bounds.z1+14);
-    basement.exterior.visible=inLowerCore || vaultView;
+    basement.exterior.visible=(inLowerCore || vaultView) && basement.waterReady;
     treasury.glacier.shell.visible=vaultView;
     galleryLifts.root.visible=!vaultView;
     // On a phone, leave out the ice under the hall and the lava lake beyond it while the hall hides them: only an eye
@@ -6007,7 +6008,7 @@
     renderOpts.viewGroups=viewGroups?.groups;
     if(floorMemory){
       const nearVault=salon<0 && !inLowerCore && pos.z<BL.pokerTreasury.bounds.z1+14;
-      floorMemory.update("ocean",dt,basement.exterior.visible,nearLift || nearVault);
+      floorMemory.update("ocean",dt,basement.exterior.visible,inLowerCore || vaultView || nearLift || nearVault);
       floorMemory.update("rooms",dt,inLowerCore,nearLift);
       floorMemory.update("casino",dt,!inLowerCore,nearLift);
     }
@@ -6087,7 +6088,7 @@
       // The gallery currents can use the hall's fixed lamp slots. Keep the two banks separate.
       galleryLights.set(lamps);
       renderOpts.lights=galleryLights;
-      renderOpts.lightCount=basement.air(camera,elapsed,calm,galleryLights,lamps.length)/8;
+      renderOpts.lightCount=(basement.air?basement.air(camera,elapsed,calm,galleryLights,lamps.length):lamps.length)/8;
       const dim=basement.ocean.dim;
       for(let i=0;i<lamps.length;i+=8){
         galleryLights[i+4]*=dim;galleryLights[i+5]*=dim;galleryLights[i+6]*=dim;

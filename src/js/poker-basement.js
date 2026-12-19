@@ -928,7 +928,9 @@
         const chairs=BL.pokerSuiteArt.seats.map(seat=>place(art.chair,x+seat.x,y,seat.z,seat.yaw));
         root.suiteDoors.push({portal,iceWall,room,leaves,signs,travel:0,table,halo,chairs,chair:art.chair});
       }
+      yield* BL.buildTasks.pause(slice);
       add(framework(M.merge(...frames)));
+      yield* BL.buildTasks.pause(slice);
       add(BL.pokerMarble.staticMesh(M.merge(...parts)));
       const embers=airCurrent(root,false,lite),iceDust=airCurrent(root,true,lite);
       root.air=(camera,elapsed,calm,lights,offset)=>{
@@ -958,8 +960,7 @@
       }
     }
     // Separate the vault's sight line from the lift route. Each iterator belongs
-    // to this visit and advances only on approach. The normal draw uploads any
-    // remaining meshes on a direct arrival or a skipped ride.
+    // to this visit and advances on approach or while its view is open.
     const queue=(node,pending)=>{
       if(lite)return;
       const meshes=new Set();
@@ -1001,29 +1002,20 @@
       while(rooms && !M.withScope("poker",advance,rooms))if(slice)yield* BL.buildTasks.pause(slice);
       water=rooms=seaUpload=roomUpload=root.pendingUploads=null;
       seaMeshes.length=0;
+      root.waterReady=true;
     };
-    root.prepare=(lowerView,vaultView,nearLift,nearVault)=>{
-      if(!water && !rooms && !seaUpload && !roomUpload && nextScreen===root.slots.length)return;
-      if(lowerView){
-        root.prepareArrival().next();
-        return;
-      }
+    // A skipped ride still has a live frame to draw. Keep the glass covered
+    // until the sea is resident and continue the dry rooms independently.
+    const step=nearLift=>{
       if(nearLift && nextScreen<root.slots.length)paintNext();
-      if(!water && !rooms && !seaUpload && !roomUpload)return;
-      if(vaultView && (water || seaUpload)){
-        while(water && !M.withScope("poker",advance,water)){}
-        water=seaUpload=null;
-        seaMeshes.length=0;
-      }
-      if(!nearLift && !nearVault)return;
-      // Finish the room itself before spending spare time on uploads. A rider can
-      // skip the trip, while the renderer can already draw an unprepared mesh.
       if(water){
         if(M.withScope("poker",advance,water)){
           water=null;
           queue(root.exterior,seaMeshes);
           seaUpload=uploads(seaMeshes);
         }
+      }else if(seaUpload){
+        if(M.withScope("poker",advance,seaUpload))seaUpload=null;
       }else if(nearLift && rooms){
         if(M.withScope("poker",advance,rooms)){
           rooms=null;
@@ -1032,11 +1024,20 @@
           queue(root.iceDeck,root.pendingUploads);
           roomUpload=uploads(root.pendingUploads);
         }
-      }else if(seaUpload){
-        if(M.withScope("poker",advance,seaUpload))seaUpload=null;
       }else if(nearLift && roomUpload && M.withScope("poker",advance,roomUpload)){
         roomUpload=root.pendingUploads=null;
       }
+    };
+    root.waterReady=false;
+    root.prepare=(lowerView,vaultView,nearLift,nearVault)=>{
+      if(!lowerView && !vaultView && !nearLift && !nearVault)return;
+      const lift=lowerView || nearLift;
+      if(root.waterReady && (!lift || !root.pendingUploads && nextScreen===root.slots.length))return;
+      const until=performance.now()+(lowerView || vaultView?4:0);
+      do{
+        step(lift);
+        root.waterReady=!water && !seaUpload;
+      }while((!root.waterReady || lift && (root.pendingUploads || nextScreen<root.slots.length)) && performance.now()<until);
     };
     return root;
   };

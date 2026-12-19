@@ -27341,6 +27341,7 @@ const hubMirror = { name: "hub mirror", why: "rule: rifle shots and melee ripple
     const paused = room.feeds.every((f, i) => f.channel.id === beforePause[i]);
     cameras.setActive(true);
     const rotatingSource = room.feeds.find(f => f.channel.id === "bifrost.chamber").source;
+    const staged = room.feeds.some(f => f.preparing && !f.source && !cameras.ready(f));
     for (let i = 0; i < cameras.channels.length; i++) {
       const before = room.feeds.map(f => f.channel.id);
       cameras.update(BL.observatoryCameras.SWITCH_SECONDS + 0.1);
@@ -27354,7 +27355,7 @@ const hubMirror = { name: "hub mirror", why: "rule: rifle shots and melee ripple
     let privateRefused = false;
     try { BL.observatoryTimechain.create(B.renderer, 0); } catch { privateRefused = true; }
     B.advance(0.25, 1 / 60);
-    return { isolated, sharedFactory, sharedArcade, sharedHangar, livePose, staleHidden, stable, gradual, pending, paused, released, privateRefused,
+    return { isolated, staged, sharedFactory, sharedArcade, sharedHangar, livePose, staleHidden, stable, gradual, pending, paused, released, privateRefused,
       rotatedSourceReleased: rotatingSource.meshes.size === 0,
       publicOnly: !cameras.channels.some(c => c.id === "sphere-0"),
       all: cameras.channels.every(c => seen.has(c.id)), mounted: slots.every(g => assigned.has(g)) };
@@ -45981,6 +45982,22 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
   })()`);
   record("regression: a phone entering the casino leaves hidden gallery uploads for the lift", gallery.hidden && gallery.waiting, JSON.stringify(gallery));
   record("regression: the ocean listens for blocks before the gallery scenery is built", gallery.deferred && gallery.listening, JSON.stringify(gallery));
+  const skipped = await b.evaluate(`(() => {
+    const P = BL.scenes.poker.debug.poker, floor = P.terrace.root.children.find(n => n.quantum), roof = P.salons.high;
+    roof.showDeck(true,true,0);
+    const playable = roof.deck.visible && !roof.staffed;
+    floor.prepare(true,false,true,true);
+    const staged = !floor.waterReady && !floor.suiteDoors.length;
+    for (let i=0;i<600 && (!roof.staffed || floor.pendingUploads);i++) {
+      roof.showDeck(true,true,i/60);
+      floor.prepare(true,false,true,true);
+    }
+    roof.showDeck(false,false,45);
+    return { playable, staged, released: !roof.dealers.length && !roof.concert.players,
+      ready: floor.waterReady && !!floor.ocean.life && !floor.pendingUploads && floor.suiteDoors.length===BL.pokerBasement.suites.length };
+  })()`);
+  record("regression: a fast roof arrival and skipped lift keep construction sliced and release the returning shift",
+    Object.values(skipped).every(Boolean), JSON.stringify(skipped));
   await b.evaluate(`localStorage.setItem("ooga-poker-seat-view", "2d")`);
   for (const [width,height] of [[844,390],[390,844]]) {
     await b.send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:true});

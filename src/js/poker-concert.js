@@ -690,6 +690,7 @@
  // pouring tools in one frame, with the waiter's feet back on the deck.
  const rise=.33,lip=.73;
  work=put(counter,null,0,rise,0);
+ work.visible=false;
  const server=BL.agent.create({groundAt:()=>0,x:0,z:0,managed:true,form:"ape",scale:1});
  server.poseManaged(1,0,-rise,0,pi,0,false,true);
  const waiter={agent:server,root:server.root,parts:server.parts,type:"waiter"};
@@ -1038,13 +1039,16 @@
  const footShade=M.merge(pool,oval(0,0,0,1.41,.003,.82,"#58142a",.4),oval(0,.002,0,1.12,.003,.60,"#46112a",.37));
  for(let i=0;i<4;i++){
  const cello=i===3, x=[-3.37,-1.19,1.15,3.36][i],dz=[.05,-.51,-.51,.05][i],turn=[.49,.16,-.18,-.5][i];
+ yield* BL.buildTasks.pause(slice);
  const seat=put(band,null,x,.448,dz,turn);
  stands.push(seat);
+ seat.visible=false;
  // Ground the players on the velvet without a live shadow pass.
  put(seat,footShade,0,0,.09);
  const rig=BL.pokerCrowdModels.houseAgent(seat,0,0,0,false,"quartet");
  if(cello)rig.poseManaged(1,0,.58,0,0,0,false,false,"sit",{stool:true});
  players.push(rig);
+ yield* BL.buildTasks.pause(slice);
  // Use the house clanker's own stance and waist joint. Only the sleeves
  // and hands need bespoke articulation. Neither foot follows the sway.
  sc.updateWorld(rig.root);

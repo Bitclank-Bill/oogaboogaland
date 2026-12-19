@@ -7280,7 +7280,7 @@ void main() {
           let warmFeed = null;
           for (let attempt = 0; attempt < cameraFeeds.length; attempt++) {
             const index = (cameraFeedTurn + attempt) % cameraFeeds.length, feed = cameraFeeds[index];
-            if (feed.forceCapture && !feed.priority) { warmFeed = feed; cameraFeedTurn = (index + 1) % cameraFeeds.length; break; }
+            if (!feed.preparing && feed.forceCapture && !feed.priority) { warmFeed = feed; cameraFeedTurn = (index + 1) % cameraFeeds.length; break; }
           }
           if (warmFeed && cameraFeedLastPriority) captureFeed = warmFeed;
           for (let i = 0; !captureFeed && i < cameraFeeds.length; i++) {
@@ -7292,18 +7292,18 @@ void main() {
           // its two-slot interval leaves time for both of those to progress.
           for (let i = 0; !captureFeed && i < cameraFeeds.length; i++) {
             const feed = cameraFeeds[i];
-            if (feed.enhanced && feed.visible && stamp - feed.last >= feed.refreshMs) { captureFeed = feed; break; }
+            if (!feed.preparing && feed.enhanced && feed.visible && stamp - feed.last >= feed.refreshMs) { captureFeed = feed; break; }
           }
           if (!captureFeed) captureFeed = warmFeed;
           // Hover warming gets one early capture when it was admitted above the
           // ordinary detail ceiling; it does not acquire the 15 Hz focus cadence.
           for (let i = 0; !captureFeed && i < cameraFeeds.length; i++) {
             const feed = cameraFeeds[i];
-            if (feed.prewarm && feed.visible && feed.detail > cameraFeedLevel && feed.captureWidth < cameraFeedWidth(feed)) { captureFeed = feed; break; }
+            if (!feed.preparing && feed.prewarm && feed.visible && feed.detail > cameraFeedLevel && feed.captureWidth < cameraFeedWidth(feed)) { captureFeed = feed; break; }
           }
           for (let attempt = 0; !captureFeed && attempt < cameraFeeds.length; attempt++) {
             const index = (cameraFeedTurn + attempt) % cameraFeeds.length, feed = cameraFeeds[index];
-            if (!feed.visible || stamp - feed.last < feed.refreshMs) continue;
+            if (feed.preparing || !feed.visible || stamp - feed.last < feed.refreshMs) continue;
             captureFeed = feed; cameraFeedTurn = (index + 1) % cameraFeeds.length;
           }
         }
