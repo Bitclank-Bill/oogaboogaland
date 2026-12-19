@@ -14091,6 +14091,14 @@
         add("hearth", "Hearth", headquarters.hearth, "Landmarks", "forge", "The fire and benches in the middle of HQ.");
         add("gallery", "Window gallery", { x: 0, z: -(hq.room.radius + hq.gallery.radius) / 2 }, "Landmarks", "lookout", "The curved windows between the two ramps to the surface.");
       }
+      for (const bay of level.outlooks) {
+        if (bay === hq.gallery) continue;
+        const angle = (bay.startAngle + bay.endAngle) / 2, radius = bay.radius - 1.5;
+        const side = (Math.cos(angle) > 0 ? "North" : "South") + (angle > 0 ? "east" : "west");
+        const tier = bay.floor === level.floor ? "Lower" : "Upper";
+        add("lookout-" + tier + "-" + side, tier + " " + side.toLowerCase() + " outlook",
+          { x: Math.sin(angle) * radius, z: -Math.cos(angle) * radius }, "Landmarks", "lookout", "Panoramic window on the " + tier.toLowerCase() + " level.");
+      }
       for (const sign of headquarters.roomSigns) {
         if (sign.basement !== lower) continue;
         const code = sign.node.geometry.roomLifehashSign.lines[0];

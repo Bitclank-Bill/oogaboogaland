@@ -217,17 +217,50 @@
     }
   };
   const inks = (...hex) => hex.map(BL.math.hexToRgb);
+  // A single hand-shaped rai. Keep the walking face level under both ends of
+  // every bench. The two bevels, bored centre and underside are solid too.
   const disc = ({ radius, innerRadius }) => {
     const geo = BL.models.geometry(), rand = BL.math.mulberry32(1541);
-    const tiles = inks("#ab9276", "#9e836a", "#8a715c", "#ae946f"), [brass, dark, light] = inks("#be8950", "#635547", "#786858");
-    const stone = () => tiles[Math.floor(rand() * tiles.length)], band = () => brass;
-    for (let i = 0; i < 12; i++) {
-      const r = innerRadius + i;
-      course(geo, i === 11 ? radius : r + 1, 0, r, 0, 144, i === 0 || i === 6 || i === 11 ? band : stone, 0.09);
+    const count = 112, steps = 15, rings = steps + 8;
+    for (let i = 0; i < count; i++) {
+      const a = i * 2 * Math.PI / count;
+      const rim = radius - 0.35 + 0.16 * Math.sin(3 * a) + 0.09 * Math.cos(7 * a) + 0.07 * Math.sin(13 * a) - 0.24 * rand();
+      const worn = 0.3 + rand() * 0.36, bore = innerRadius + 0.32 + 0.21 * rand() + 0.1 * Math.cos(5 * a);
+      const bottom = -2.35 + 0.16 * Math.sin(5 * a) + rand() * 0.12;
+      const point = (r, y, angle = a) => geo.verts.push(r * Math.cos(angle), y, r * Math.sin(angle));
+      point(rim, -0.34 - 0.39 * rand());
+      for (let j = 0; j <= steps; j++) {
+        const flat = rim - worn, t = (j + (j && j < steps ? (rand() - 0.5) * 0.46 : 0)) / steps;
+        point(flat + (bore - flat) * t, 0, a + (rand() - 0.5) * 1.9 / count);
+      }
+      point(innerRadius + 0.08 * rand(), -0.45 - 0.23 * rand());
+      point(innerRadius, -1.18);
+      point(innerRadius + 0.12 * rand(), bottom + 0.53);
+      point(bore, bottom);
+      point(rim - 0.81, bottom);
+      point(rim - 0.13, bottom + 0.42 + 0.3 * rand());
     }
-    course(geo, innerRadius, 0, innerRadius, -0.72, 144, band, 0.09);
-    course(geo, innerRadius, -0.72, radius, -0.72, 144, i => i % 2 ? dark : light, 0.09);
-    course(geo, radius, -0.72, radius, 0, 144, band, 0.09);
+    // Mineral seams cross the whole face. Small changes of tone at each
+    // facet break up the edge and the dark weathering inside the bore.
+    const v = geo.verts;
+    const facet = (i, j, k, shade) => {
+      const x = (v[3 * i] + v[3 * j] + v[3 * k]) / 3, z = (v[3 * i + 2] + v[3 * j + 2] + v[3 * k + 2]) / 3;
+      const vein = Math.sin(x * 0.76 + z * 0.42 + Math.sin(z * 0.74) + 0.32 * Math.sin(2.1 * x - z));
+      const stain = Math.sin(z * 0.51 - x * 0.33) * Math.cos(x * 0.35 + z * 0.11);
+      const tone = 169 + 16 * vein + 21 * stain + 23 * (rand() - 0.5) + (vein > 0.96 ? 21 : 0);
+      BL.models.face(geo, [i, j, k], [tone * shade, (tone - 15) * shade, (tone - 36 + 8 * stain) * shade], { emissive: 0.09 });
+    };
+    for (let i = 0; i < count; i++) for (let j = 0; j < rings; j++) {
+      const a = i * rings, b = (i + 1) % count * rings, next = (j + 1) % rings;
+      const shade = j === 0 ? 0.83 : j <= steps ? 1 : j === steps + 1 ? 0.78 : 0.64;
+      if (rand() < 0.5) {
+        facet(a + j, a + next, b + next, shade);
+        facet(a + j, b + next, b + j, shade);
+      } else {
+        facet(a + j, a + next, b + j, shade);
+        facet(a + next, b + next, b + j, shade);
+      }
+    }
     return merge(geo, benchGeometry(discBenches));
   };
   // The walk stays bare above the drop. The lip, coloured stripe and studs all face into the hall

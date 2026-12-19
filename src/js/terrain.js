@@ -305,7 +305,7 @@
   // Leave a metre on the rim and below the cap, keeping the existing 30 m working depth on smaller islands.
   const SURFACE = Math.max(30 / UNIT, Math.ceil((DEPTH + 1) / UNIT));
   const SX = 2 * Math.ceil((RADIUS + 1) / UNIT), SY = SURFACE + 9 / UNIT, SZ = SX;
-  const SNAPSHOT = Object.freeze({ version: 4, SX, SY, SZ, UNIT, SURFACE });
+  const SNAPSHOT = Object.freeze({ version: 5, SX, SY, SZ, UNIT, SURFACE });
   // Paths use a grid twice as fine as the voxels, so their edges step at half a voxel.
   const PX = SX * 2, PZ = SZ * 2;
   const ORIGIN = { x: -SX / 2 * UNIT, y: -SURFACE * UNIT, z: -SZ / 2 * UNIT };
@@ -1161,24 +1161,29 @@
       radius: undersideRadiusAt(floor), openingRadius: undersideRadiusAt(floor + HEADQUARTERS_HEIGHT),
       floor, ceiling: floor + HEADQUARTERS_HEIGHT
     }));
-    const headquartersGallery = { startAngle: -16.875 * degree, endAngle: 16.875 * degree, radius: 39 };
+    // Angles run clockwise from north. The lower HQ bays widen past the B1 ramp bends.
+    const outlooks = (floor, start, end, radius, throat = start, turn = 0) => [-1, 1].map(side => ({
+      floor, radius, turn, throat: throat * degree,
+      startAngle: (side < 0 ? -end : start) * degree, endAngle: (side < 0 ? -start : end) * degree
+    }));
+    const headquartersGallery = { floor: -7, startAngle: -16.875 * degree, endAngle: 16.875 * degree, radius: 39 };
+    const headquartersOutlooks = [headquartersGallery, ...outlooks(-7, 146, 155.5, 41), ...outlooks(HEADQUARTERS_FLOOR, 126, 153, 37.5, 145.5, 33)];
     const headquartersBalconies = platforms(75, 88, -7);
     const basement = { floor: -23.5, ceiling: -13.75, balconyFloor: -18, innerRadius: 12.5, height: HEADQUARTERS_HEIGHT,
       rockCover: HEADQUARTERS_ROCK, room: { x: 0, z: 0, radius: 16 }, balconies: platforms(69.5, 83.5, -18),
       ramps: headquartersFrames.map((f, i) => passage(f, i, true)) };
-    basement.outlooks = [-1, 1].map(side => ({
-      startAngle: (side < 0 ? -78.75 : 56.25) * degree, endAngle: (side < 0 ? -56.25 : 78.75) * degree, radius: 24.5
-    }));
+    basement.outlooks = [...outlooks(basement.floor, 56.25, 78.75, 24.5),
+      ...outlooks(basement.floor, 103, 154, 24.5), ...outlooks(basement.balconyFloor, 146, 162, 32.5)];
     const basementHole = basement.hole = { x: 0, z: 0, radius: 4, mouthRadius: 4.5, rimDepth: 0.5, floor: basement.floor, bottom: -Math.ceil(undersideDepthAt(0) / UNIT) * UNIT };
     // The old coordinate keys are permanent contributor identities. Keep the
     // original indices first, including B1's furnished Den (6) and Office (8).
     const bedrooms = (deep, legacy, tiers) => {
-      const width = 6, depth = 8;
+      const width = 6, depth = 9;
       const rooms = [], walk = deep ? basement.room.radius : HEADQUARTERS_ROOM.radius;
       let next = deep ? 10 : 11;
-      for (const [floor, radius, pitch, slots] of tiers) {
-        for (const slot of slots) {
-          const angle = slot * Math.PI * 2 / pitch, at = r => ({ x: r * Math.sin(angle), z: -r * Math.cos(angle) });
+      for (const [floor, radius, bearings] of tiers) {
+        for (const bearing of bearings) {
+          const angle = bearing * degree, at = r => ({ x: r * Math.sin(angle), z: -r * Math.cos(angle) });
           const old = legacy[rooms.length], index = old ? old[0] : next++;
           rooms.push({ index, roomKey: old ? old[1] : (deep ? "B1-" : "HQ-") + index, legacy: !!old,
             basement: deep, balcony: floor === (deep ? basement.balconyFloor : -7), angle, radius, ...at(radius),
@@ -1197,8 +1202,8 @@
       [9, "-16.371673,-7,-14.043533"],
       [10, "16.371673,-7,-14.043533"]
     ], [
-      [-12.5, 33.5, 28, [7, 12.5, 13.5, -13.5, -12.5, -3, 3, -7, 1, -1, 2, -2, 4, -4, 5, -5, 6, -6]],
-      [-7, 37.5, 32, [2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 14.5, -14.5, 15.5, -15.5]]
+      [-12.5, 33, [91, 160, 173.5, -173.5, -160, -37, 37, -91, 10, -10, 23.5, -23.5, 50.5, -50.5, 64, -64, 77.5, -77.5]],
+      [-7, 37, [22.75, -22.75, 34.25, -34.25, 45.75, -45.75, 57.25, -57.25, 68.75, -68.75, 162, -162, 174, -174]]
     ]);
     basement.rooms = bedrooms(true, [
       [0, "-13.7888,-12.5,-11.570177"],
@@ -1212,9 +1217,9 @@
       [8, "-3.434562,-12.5,17.669289"],
       [9, "-10.065472,-12.5,14.922676"]
     ], [
-      [-18, 28.75, 24, [-3, -2, -1, 1, 2, 3]],
-      [-23.5, 21.25, 16, [7.5, 4, -7.5, -4, 1, -1, 2, -2]],
-      [-18, 28.75, 24, [4, -4, 11.5, -11.5]]
+      [-18, 28.25, [-43, -27, -11, 11, 27, 43]],
+      [-23.5, 21, [167.5, 90, -167.5, -90, 19, -19, 43, -43]],
+      [-18, 28.25, [59, -59, 172, -172]]
     ]);
     const carveHeadquartersColumn = (gx, gz, floor, ceiling, deep = false, ceilingMaterial = P.inner) => {
       const floorGy = SURFACE - 1 + Math.round(floor / UNIT);
@@ -1328,6 +1333,7 @@
       const floor = deep ? basement.floor : HEADQUARTERS_FLOOR, balcony = floor + 5.5;
       const inner = deep ? basement.innerRadius : 21, outer = deep ? basement.room.radius : HEADQUARTERS_ROOM.radius;
       const rooms = deep ? basement.rooms : headquartersRooms, decks = deep ? basement.balconies : headquartersBalconies;
+      const galleries = deep ? basement.outlooks : headquartersOutlooks;
       const bottom = deep ? b1Floors : hqFloors, upper = deep ? basementCavities : lowerCavities;
       for (let gx = 0; gx < SX; gx++) { yield* pause(slice);
         const x = (gx + 0.5) * UNIT + ORIGIN.x;
@@ -1335,10 +1341,13 @@
           const i = gx * SZ + gz, z = (gz + 0.5) * UNIT + ORIGIN.z, radius = Math.hypot(x, z);
           if (tops[i] === NONE || radius > decks[0].radius + UNIT) continue;
           const angle = Math.atan2(x, -z);
-          let low = radius < outer, high = low || !deep && radius < headquartersGallery.radius && Math.abs(angle) < headquartersGallery.endAngle;
+          let low = radius < outer, high = low;
           for (const deck of decks) if (radius < deck.radius && insideBalcony(deck, radius, angle)) high = true;
-          if (deep) for (const outlook of basement.outlooks) {
-            if (radius < outlook.radius && angle > outlook.startAngle && angle < outlook.endAngle) low = true;
+          if (radius >= outer) for (const bay of galleries) {
+            if (radius >= bay.radius || angle <= bay.startAngle || angle >= bay.endAngle) continue;
+            if (radius < bay.turn && Math.abs(angle) < bay.throat) continue;
+            if (bay.floor === balcony) high = true;
+            else low = true;
           }
           if (radius >= outer) for (const room of rooms) {
             if (!insideRoom(room, x, z)) continue;
@@ -1519,9 +1528,11 @@
       const sill = room.floor + 1, height = 2, at = room.windowAt || room.back;
       headquartersWindows.push({ kind: "room", roomIndex: room.index, basement: !!room.basement, x: at.x, z: at.z, floor: room.floor, y: sill + height / 2, sill, angle: room.windowAngle ?? room.angle, width: 3.5, height });
     }
-    for (const gallery of [headquartersGallery, ...basement.outlooks]) {
-      const deep = gallery !== headquartersGallery, floor = deep ? basement.floor : -7;
-      const startAngle = gallery.startAngle + 2 * degree, endAngle = gallery.endAngle - 2 * degree;
+    for (const deep of [false, true]) for (const gallery of deep ? basement.outlooks : headquartersOutlooks) {
+      const floor = gallery.floor;
+      // Give the narrowest bays a half-metre jamb on either side.
+      const jamb = gallery.endAngle - gallery.startAngle < 12 * degree ? 0.8 * degree : 2 * degree;
+      const startAngle = gallery.startAngle + jamb, endAngle = gallery.endAngle - jamb;
       const angle = (startAngle + endAngle) / 2, radius = gallery.radius - UNIT;
       headquartersWindows.push({ kind: "panorama", basement: deep, x: Math.sin(angle) * radius, z: -Math.cos(angle) * radius,
         floor, y: floor + 2.125, sill: floor + 1, angle, startAngle, endAngle, radius, width: radius * (endAngle - startAngle), height: 2.25 });
@@ -1677,6 +1688,22 @@
     };
     let windowFragmentCount = 0;
     // Reveal mesh and fragment pool are arguments so no surviving closure retains them.
+    // Clipped cells often have identical triangle lists even when no two vertices
+    // coincide. Intern the local indices exactly, retaining full precision positions.
+    const triangleLayouts = new Map();
+    const sharedTriangles = indices => {
+      let hash = 0;
+      for (const i of indices) hash = (Math.imul(hash, 31) + i) | 0;
+      search: while (triangleLayouts.has(hash)) {
+        const layout = triangleLayouts.get(hash++);
+        if (layout.length !== indices.length) continue;
+        for (let i = 0; i < indices.length; i++) if (layout[i] !== indices[i]) continue search;
+        return layout;
+      }
+      const layout = new Uint16Array(indices);
+      triangleLayouts.set(hash, layout);
+      return layout;
+    };
     const addFragment = (cut, polygons, column, windowGeometry, pool) => {
       const points = [], triangles = [], exposed = [];
       for (const polygon of polygons) {
@@ -1716,9 +1743,8 @@
         volume += ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
       }
       if (Math.abs(volume) < 1e-11) return;
-      const vertexStart = pool.vertices.length, triangleStart = pool.triangles.length;
+      const vertexStart = pool.vertices.length;
       for (let n = 0; n < points.length; n++) { const p = points[n]; pool.vertices.push(p[0], p[1], p[2]); }
-      for (let n = 0; n < triangles.length; n++) pool.triangles.push(triangles[n]);
       const planeIds = [];
       for (const polygon of polygons) {
         const a = polygon.points[0];
@@ -1761,24 +1787,24 @@
       }
       const sightOffset = windowSightIndices.length;
       for (const id of planeIds) windowSightIndices.push(id);
-      const piece = { vertices: null, triangles: { i: null }, sightOffset, sightCount: planeIds.length, cuts: cut.cuts, color: PALETTE[cut.color], matrixCave: cut.matrixCave, minX: cut.minX, minY: cut.minY, minZ: cut.minZ, maxX: cut.minX + UNIT, maxY: cut.minY + UNIT, maxZ: cut.minZ + UNIT  };
+      const piece = { vertices: null, triangles: { i: sharedTriangles(triangles) }, sightOffset, sightCount: planeIds.length, cuts: cut.cuts, color: PALETTE[cut.color], matrixCave: cut.matrixCave, minX: cut.minX, minY: cut.minY, minZ: cut.minZ, maxX: cut.minX + UNIT, maxY: cut.minY + UNIT, maxZ: cut.minZ + UNIT  };
       windowColumns[column].push(piece);
-      pool.pieces.push(piece, vertexStart, pool.vertices.length, triangleStart, pool.triangles.length);
+      pool.pieces.push(piece, vertexStart, pool.vertices.length);
       windowFragmentCount++;
     };
-    const fragmentPool = { vertices: [], triangles: [], pieces: [] };
+    const fragmentPool = { vertices: [], pieces: [] };
     for (const cut of windowCuts.values()) {
       const column = cut.gx * SZ + cut.gz;
       if (!windowColumns[column]) windowColumns[column] = [];
       for (const polygons of cut.fragments) { yield* pause(slice); addFragment(cut, polygons, column, windowGeometry, fragmentPool); }
     }
-    // Pieces view one shared vertex and index buffer instead of each owning two small allocations.
-    const vertexPool = new Float64Array(fragmentPool.vertices), trianglePool = new Uint16Array(fragmentPool.triangles), pieces = fragmentPool.pieces;
-    for (let n = 0; n < pieces.length; n += 5) { if (due(slice, 63)) yield* pause(slice);
+    // Fragment vertices still share one contiguous buffer.
+    const vertexPool = new Float64Array(fragmentPool.vertices), pieces = fragmentPool.pieces;
+    for (let n = 0; n < pieces.length; n += 3) { if (due(slice, 63)) yield* pause(slice);
       pieces[n].vertices = vertexPool.subarray(pieces[n + 1], pieces[n + 2]);
-      pieces[n].triangles.i = trianglePool.subarray(pieces[n + 3], pieces[n + 4]);
     }
-    fragmentPool.vertices.length = fragmentPool.triangles.length = fragmentPool.pieces.length = 0;
+    fragmentPool.vertices.length = fragmentPool.pieces.length = 0;
+    triangleLayouts.clear();
     roomAxes.clear();
     windowCuts.clear();
     const windowSightPlanes = new Float64Array(windowSightValues), windowSightRefs = new Uint32Array(windowSightIndices);
@@ -2064,7 +2090,7 @@
     // needs to assemble the live paths or queries it would immediately discard.
     const state = { version: SNAPSHOT.version, options: { seed, roofHole }, gridData: data,
       constants: { UNIT, SX, SY, SZ, PX, PZ, SURFACE, ORIGIN, RADIUS, MEADOW, DEPTH, RING_HALF, PATH_UNIT, PATH_CAPACITY, PATH_LIFT, GATE_Z, PASS_HALF, STAIR_TERRACE, TIMECHAIN, TIMECHAIN_X, TIMECHAIN_Z, POOL_APPROACH, POOL_X, POOL_Z, P, PALETTE, PATH_TILE, UNDER_SPHERE_CENTER, UNDER_SPHERE_RADIUS, HEADQUARTERS_CAVE, HEADQUARTERS_FLOOR, HEADQUARTERS_CEILING, HEADQUARTERS_HEIGHT, HEADQUARTERS_ROCK, HEADQUARTERS_ROOM },
-      cavities, lowerCavities, hqFloors, b1Floors, basementCavities, basementCells, basementHeights, basementCollision, rampCells, rampHeights, rampCollision, frontageCells, height, surface, land, meadow, windowColumns, windowSightPlanes, windowSightRefs, headquartersRamps, headquartersRooms, headquartersWindows, headquartersGallery, headquartersBalconies, headquartersFronts, cutawayPaths, birdseyeWindowMask, birdseyeWindowTops, birdseyeWindowCeilings, geometry, roofOpening, rampFaceOffset, rockCaves, rampSight, sightColumnWork, masterList, masterPathCount, masterPathHash, centerlines, mouths, windowFragmentCount,
+      cavities, lowerCavities, hqFloors, b1Floors, basementCavities, basementCells, basementHeights, basementCollision, rampCells, rampHeights, rampCollision, frontageCells, height, surface, land, meadow, windowColumns, windowSightPlanes, windowSightRefs, headquartersRamps, headquartersRooms, headquartersWindows, headquartersOutlooks, headquartersBalconies, headquartersFronts, cutawayPaths, birdseyeWindowMask, birdseyeWindowTops, birdseyeWindowCeilings, geometry, roofOpening, rampFaceOffset, rockCaves, rampSight, sightColumnWork, masterList, masterPathCount, masterPathHash, centerlines, mouths, windowFragmentCount,
       basement, windowFaceCount: windowGeometry.faces.length };
     if (snapshotOnly) return state;
     return rememberIsland(cacheKey, finishIsland(state, ground));
@@ -2082,7 +2108,7 @@
     const { PALETTE, PATH_TILE, HEADQUARTERS_ROOM } = state.constants;
     const { gridData: data, cavities, lowerCavities, hqFloors, b1Floors, basementCavities, basementCollision, rampCells, rampCollision,
       surface, land, meadow, windowColumns, windowSightPlanes, windowSightRefs, headquartersRamps, headquartersRooms,
-      headquartersWindows, headquartersGallery, headquartersBalconies, headquartersFronts, cutawayPaths, birdseyeWindowMask,
+      headquartersWindows, headquartersOutlooks, headquartersBalconies, headquartersFronts, cutawayPaths, birdseyeWindowMask,
       birdseyeWindowTops, birdseyeWindowCeilings, geometry, roofOpening, rampFaceOffset, rockCaves, rampSight, sightColumnWork,
       masterList, masterPathCount, masterPathHash, centerlines, mouths, windowFragmentCount } = state;
     const grid = makeGrid(SX, SY, SZ, data);
@@ -2539,7 +2565,7 @@
       onLand,
       mouths,
       disc: { floor: -37.5, radius: 16.16, innerRadius: basement.hole.radius },
-      headquarters: { balconyFloor: -7, innerRadius: 21, caveIndex: HEADQUARTERS_CAVE, floor: HEADQUARTERS_FLOOR, ceiling: HEADQUARTERS_CEILING, rockCover: HEADQUARTERS_ROCK, room: HEADQUARTERS_ROOM, rooms: headquartersRooms, windows: headquartersWindows, windowFragments: windowFragmentCount, windowFaces: state.windowFaceCount, gallery: headquartersGallery, balconies: headquartersBalconies, ramps: headquartersRamps, fronts: headquartersFronts, basement },
+      headquarters: { balconyFloor: -7, innerRadius: 21, caveIndex: HEADQUARTERS_CAVE, floor: HEADQUARTERS_FLOOR, ceiling: HEADQUARTERS_CEILING, rockCover: HEADQUARTERS_ROCK, room: HEADQUARTERS_ROOM, rooms: headquartersRooms, windows: headquartersWindows, windowFragments: windowFragmentCount, windowFaces: state.windowFaceCount, gallery: headquartersOutlooks[0], outlooks: headquartersOutlooks, balconies: headquartersBalconies, ramps: headquartersRamps, fronts: headquartersFronts, basement },
       gate: { x: 0, z: GATE_Z, ry: 0 },
       radius: RADIUS,
       undersideDepth: DEPTH,
