@@ -23589,7 +23589,7 @@ const hubBunkLadders = { name: "bunk ladders", why: "regression: walking into a 
   })()`);
   record("Bunk ladders reach each upper mattress and allow a pause and immediate return", r.matched && r.mounted && r.held && r.landed && r.up && r.descending && r.down, JSON.stringify(r));
 } };
-const hubHearth = { name: "hq hearth", why: "playthrough: visitors can sit at either end of every HQ and Disc log and get back onto clear ground", run: async (b) => {
+const hubHearth = { name: "hq hearth", why: "playthrough: visitors can sit at either end of every HQ and Disc bench and get back onto clear ground", run: async (b) => {
   const result = await b.evaluate(`(() => {
     const B = __ooga, seats = B.headquarters.benches, failed = [];
     B.pilot.possess(B.cavemen.get("w-s-bitcoin"));
@@ -23613,14 +23613,46 @@ const hubHearth = { name: "hq hearth", why: "playthrough: visitors can sit at ei
       const arrived = !travel.hidden && !travel.disabled && travel.getBoundingClientRect().width > 0;
       travel.click();
       B.advance(0.15, 1 / 60);
-      const player = B.crew.player;
-      trips.push([place, arrived, player.root.position.y - player.baseY]);
+      const player = B.crew.player, p = player.root.position, feet = p.y - player.baseY;
+      const deck = B.headquarters.disc.position.y;
+      const support = place === "disc" ? B.headquarters.solids.supportAt(p.x, p.z, deck + 0.15) : null;
+      trips.push([place, arrived, feet, deck, support]);
     }
-    return { hq: seats.filter(s => s.floor === -12.5).length, disc: seats.filter(s => s.floor === -37.5).length, failed, trips };
+    // Sample the room clock over a full cycle in each pose. A rider's
+    // height relative to the bench must survive even a skipped frame.
+    const H = B.headquarters, seat = H.discSeats[0], clock = BL.net.serverNow;
+    let stamp = 0, drift = 0, low = Infinity, high = -Infinity;
+    const ride = () => {
+      const p = B.crew.player.root.position, offset = p.y - seat.y;
+      for (let i = 0; i < 60; i++) {
+        stamp += 6000;
+        B.advance(1 / 60);
+        const y = H.disc.position.y;
+        low = Math.min(low, y); high = Math.max(high, y);
+        drift = Math.max(drift, Math.abs(p.y - seat.y - offset), Math.abs(seat.floor - y));
+      }
+    };
+    try {
+      BL.net.serverNow = () => stamp;
+      B.advance(1 / 60);
+      B.pilot.navigate({ position: { x: seat.walkAt.x, y: seat.floor, z: seat.walkAt.z }, yaw: seat.ry, pitch: 0.25, dist: 4 });
+      B.advance(0.1);
+      ride();
+      if (!B.crew.sitPlayer(seat)) failed.push("Disc seat unavailable after standing ride");
+      ride();
+      if (!B.crew.standPlayer()) failed.push("Disc exit blocked after seated ride");
+    } finally {
+      BL.net.serverNow = clock;
+      B.advance(1 / 60);
+    }
+    return { drift, low, high, hq: seats.filter(s => s.floor === -12.5).length, disc: seats.filter(s => s.floor === B.headquarters.disc.position.y).length, failed, trips };
   })()`);
+  record("Disc carries standing and seated players through its full rise and fall",
+    result.drift < 0.001 && result.low === -40 && result.high === -35, JSON.stringify(result));
   record("HQ travel: Map reaches both tiers of each hall and Disc, then returns to the meadow",
-    result.trips.every(([, arrived, feet], i) => arrived === true && Math.abs(feet - [-12.5, -7, -23.5, -18, -37.5, 0][i]) < 0.01), JSON.stringify(result.trips));
-  record("HQ and Disc: both seats on each log face the centre and have a clear exit", result.hq === 12 && result.disc === 24 && !result.failed.length, JSON.stringify(result));
+    result.trips.every(([place, arrived, feet, deck, support], i) => arrived === true && Math.abs(feet - [-12.5, -7, -23.5, -18, support, 0][i]) < 0.01
+      && (place !== "disc" || Math.abs(deck + 37.5) <= 2.5 && Math.abs(support - deck) < 0.15)), JSON.stringify(result.trips));
+  record("HQ and Disc: both seats on each bench face the centre and have a clear exit", result.hq === 12 && result.disc === 24 && !result.failed.length, JSON.stringify(result));
 } };
 scene("hub", { label: "hq office", query: "pos=0&net=0&islandworld=0&fps=30", opts: { readyMs: 70000 }, steps: [hubOffice, hubHearth, hubBunkLadders] });
 scene("hub", { label: "hq office phone", query: "pos=0&net=0&islandworld=0&fps=30", opts: { w: 390, h: 844, mobile: true, readyMs: 70000 }, steps: [hubOffice, hubHearth] });

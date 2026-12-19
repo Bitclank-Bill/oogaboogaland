@@ -2783,29 +2783,52 @@
       if (Math.abs(strand.velocity) < 0.001 && Math.abs(r.x) < 0.001) strand.velocity = r.x = 0;
     }
   };
+  // One gentle heave every six minutes, in phase for visitors in the same room.
+  const discY = () => {
+    const now = BL.net?.serverNow ? BL.net.serverNow() : Date.now();
+    return Math.fround(island.disc.floor + 2.5 * Math.sin((now % 360000) * (Math.PI * 2 / 360000)));
+  };
+  const liftDisc = () => {
+    const { disc, discSeats } = headquarters;
+    const y = discY(), before = disc.position.y, dy = y - before;
+    if (!dy) return;
+    // Carry feet resting on the previous solid before the crew measures
+    // airborne height. A descending platform must not turn into a fall.
+    const player = pilot.player;
+    if (player && !player.camp.seat && !player.hop && !player.hopV && !player.jet?.thrust) {
+      const p = player.root.position, feet = p.y - player.baseY;
+      if (Math.abs(feet - before) < 0.8 && Math.abs(feet - solids.supportAt(p.x, p.z, feet, 0.001, PLAYER_RADIUS)) < 0.001) p.y += dy;
+    }
+    const gorilla = clankerPlay.player;
+    if (gorilla && !gorilla.drive.airborne) {
+      const p = gorilla.root.position;
+      if (Math.abs(p.y - before) < 0.8 && Math.abs(p.y - clankerSupportAt(gorilla, p.x, p.z, p.y, 0.001)) < 0.001) p.y += dy;
+    }
+    disc.position.y = y;
+    for (const seat of discSeats) {
+      seat.floor = y;
+      seat.y = y + headquartersModels.seatHeight;
+      if (seat.sitter) seat.sitter.root.position.y += dy;
+    }
+  };
   const buildHeadquarters = () => {
     const floor = island.headquarters.floor, basement = island.headquarters.basement;
     const rai = headquartersModels.disc(island.disc);
-    const disc = createNode({ position: { x: 0, y: island.disc.floor, z: 0 }, geometry: rai.stone });
-    addChild(disc, createNode({ rotation: { x: -Math.PI / 2, y: 0, z: 0 }, geometry: rai.top }));
+    const disc = createNode({ position: { x: 0, y: discY(), z: 0 }, geometry: rai.stone });
+    for (const geometry of [rai.top, rai.base]) addChild(disc, createNode({ rotation: { x: -Math.PI / 2, y: 0, z: 0 }, geometry }));
+    addChild(disc, createNode({ geometry: rai.sides[0] }));
+    addChild(disc, createNode({ rotation: { x: 0, y: Math.PI / 2, z: 0 }, geometry: rai.sides[1] }));
     addChild(root, disc);
     placed.push(disc);
     solids.add(disc);
-    const dress = (geometry, x = 0, y = 0, z = 0, yaw = 0) => {
-      const node = createNode({ geometry, position: { x, y, z }, rotation: { x: 0, y: yaw, z: 0 }, sightHidden: true });
+    const dress = geometry => {
+      const node = createNode({ geometry, sightHidden: true });
       addChild(root, node);
       placed.push(node);
     };
     for (const level of [island.headquarters, basement]) {
       dress(headquartersModels.hall(island, level));
       for (const ramp of level.ramps) dress(headquartersModels.passage(island, ramp));
-      let frame;
-      for (const opening of island.headquarters.windows) {
-        if (opening.kind !== "ramp" || !!opening.basement !== (level === basement)) continue;
-        frame ||= headquartersModels.windowFrame(opening);
-        const radius = Math.hypot(opening.x, opening.z) + level.ramps[0].width / 2 - 0.24;
-        dress(frame, Math.sin(opening.angle) * radius, opening.sill, -Math.cos(opening.angle) * radius, -opening.angle);
-      }
     }
     const room = createNode({ position: { x: 0, y: floor, z: 0 }, geometry: headquartersModels.room() });
     addChild(root, room);
@@ -2820,7 +2843,9 @@
       }
     };
     addSeats(headquartersModels.benches, floor);
-    addSeats(headquartersModels.discBenches, island.disc.floor);
+    const firstDiscSeat = benches.length;
+    addSeats(headquartersModels.discBenches, disc.position.y);
+    const discSeats = benches.slice(firstDiscSeat);
     const entrances = [], lights = [], mattresses = [], ladders = [], roomSigns = [], rampMarkers = [], lazyBeds = [];
     const addEntrance = (node, roomIndex, lower, ramp = false) => {
       node.sightSolid = true;
@@ -2996,7 +3021,7 @@
       landings.push({ at: ramp.entrance, y: floor, label: "Basement", icon: "down" });
       landings.push({ at: foot(ramp), y: basement.balconyFloor, label: "Up to HQ", icon: "up" });
     }
-    return { node: room, denSite, denSites, entrances, mattresses, ladders, roomSigns, rampMarkers, landings, lazyBeds, benches, fireHazards, lights, sources, hearth, firepit, rooms: island.headquarters.rooms, windows: island.headquarters.windows, ramps: island.headquarters.ramps, openFloor: island.headquarters.room, basement, sleepMarksVisible };
+    return { node: room, disc, discSeats, denSite, denSites, entrances, mattresses, ladders, roomSigns, rampMarkers, landings, lazyBeds, benches, fireHazards, lights, sources, hearth, firepit, rooms: island.headquarters.rooms, windows: island.headquarters.windows, ramps: island.headquarters.ramps, openFloor: island.headquarters.room, basement, sleepMarksVisible };
   };
   // A poked animal cries out from the shared bubble pool and startles: its own brain decides what that means
   // (the jaguar bolts, the monkey makes for a tree, the toucan takes off, a sleeper wakes).
@@ -8133,7 +8158,7 @@
     const close = !viewing && (gorilla ? clankerPlay.firstPerson : pilot.closeWanted), basement = name === "basement" || name === "b1-balcony";
     const balcony = name === "hq-balcony" || name === "b1-balcony", disc = name === "disc";
     const underground = name === "underground" || basement || balcony || disc, hall = basement ? island.headquarters.basement : island.headquarters;
-    const landingY = disc ? island.disc.floor : balcony ? hall.balconyFloor : hall.floor;
+    const landingY = disc ? headquarters.disc.position.y : balcony ? hall.balconyFloor : hall.floor;
     if (travel) {
       const refusal = controller.travelRefusal();
       if (refusal) { hud.toast(refusal); return refusal; }
@@ -9129,6 +9154,7 @@
       rig.time = (rig.time || 0) + dt;
       rig.update(dt, rig.time);
     }
+    liftDisc();
     // Merge Rock's geometry, riders and warm lights all follow this frame's turn before lamp selection and solid sync.
     if (repoIsland && !cloudPlaying() && !copyOn) {
       if (repoIsland.turn()) carryRepoIsland();
@@ -9867,7 +9893,7 @@
     if (feet >= -SURFACE_DIP) return false;
     const H = island.headquarters;
     if (feet < H.basement.hole.bottom) {
-      out.to = "disc"; out.t = clamp((H.basement.hole.bottom - feet) / (H.basement.hole.bottom - island.disc.floor), 0, 1);
+      out.to = "disc"; out.t = clamp((H.basement.hole.bottom - feet) / (H.basement.hole.bottom - headquarters.disc.position.y), 0, 1);
       return true;
     }
     if (feet > H.floor) {

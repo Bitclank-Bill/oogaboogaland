@@ -197,7 +197,7 @@
     geometry.rampMarker = { kind: "arrow", direction: "+z" };
     return geometry;
   });
-  // Local +z faces the centre. Both the timber and the seats use this frame.
+  // Local +z faces the centre. Both the benches and the seats use this frame.
   const benchRing = (length, radius, offset) => Array.from({ length }, (_, i) => {
     const angle = (i + offset) * 2 * Math.PI / length, sx = Math.sin(angle), cz = Math.cos(angle);
     return { x: radius * sx, z: -radius * cz, sx, cz, yaw: -angle };
@@ -255,56 +255,76 @@
     }
     return { canvas, version: 1, rect: [-radius, -radius, 2 * radius, 2 * radius], smooth: true };
   };
-  // A single hand-shaped rai. Keep the walking face level under both ends of
-  // every bench. The two bevels, bored centre and underside are solid too.
+  // Shallow undulations taper away under the seats and their walk-up spots.
+  // Each ring uses the same height for the visible mesh and solid queries.
+  const relief = (x, z, r) => {
+    const free = BL.math.clamp((Math.abs(r - 12.65) - 0.95) / 1.1, 0, 1);
+    return free * (0.058 * Math.sin(x * 0.84 + z * 0.6) + 0.034 * Math.cos(z * 1.39 - x * 0.67)
+      + 0.018 * Math.sin(x * 1.91 + Math.cos(z * 2.26)));
+  };
+  // The image material projects in local XY. Lay both faces of the stone
+  // flat in that plane and split the steep walls by their dominant axis.
   const disc = ({ radius, innerRadius }) => {
-    const geo = BL.models.geometry(), rand = BL.math.mulberry32(1541);
-    const top = BL.models.geometry(), count = 112, rings = 9;
-    top.imageSurface = raiSurface(radius, innerRadius);
+    const rand = BL.math.mulberry32(1541), count = 112, rows = 12;
+    const top = BL.models.geometry(), base = BL.models.geometry(), sides = [BL.models.geometry(), BL.models.geometry()];
+    const surface = top.imageSurface = raiSurface(radius, innerRadius);
+    const size = surface.canvas.width, canvas = document.createElement("canvas");
+    canvas.width = canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(surface.canvas, 0, 0);
+    ctx.fillStyle = "#19171150";
+    ctx.fillRect(0, 0, size, size);
+    base.imageSurface = { ...surface, canvas, sharedAtlas: true };
+    // Both pairs of walls sample the weathered slab at the same pixel density.
+    for (const side of sides) side.imageSurface = { ...base.imageSurface, rect: [-radius, -radius * 0.63, 2 * radius, 2 * radius] };
+    const profile = [], white = [255, 255, 255], finish = { emissive: 0.09 };
+    const strip = (geo, row, stride) => {
+      for (let i = 0; i < count; i++) {
+        const n = i * stride + row, next = (i + 1) % count * stride + row;
+        BL.models.face(geo, [n, n + 1, next + 1, next], white, finish);
+      }
+    };
     for (let i = 0; i < count; i++) {
-      const a = i * 2 * Math.PI / count;
+      const a = i * 2 * Math.PI / count, x = Math.cos(a), z = Math.sin(a);
       const rim = radius - 0.35 + 0.16 * Math.sin(3 * a) + 0.09 * Math.cos(7 * a) + 0.07 * Math.sin(13 * a) - 0.24 * rand();
       const worn = 0.3 + rand() * 0.36, bore = innerRadius + 0.32 + 0.21 * rand() + 0.1 * Math.cos(5 * a);
       const bottom = -2.35 + 0.16 * Math.sin(5 * a) + rand() * 0.12;
-      const point = (r, y) => geo.verts.push(r * Math.cos(a), y, r * Math.sin(a));
+      const point = (r, y) => profile.push([r * x, y, r * z]);
       point(rim, -0.34 - 0.39 * rand());
-      // Canvas coordinates are XY. The child rotates this same edge into XZ.
-      for (const r of [rim - worn, bore]) {
-        point(r, 0);
-        top.verts.push(r * Math.cos(a), -r * Math.sin(a), 0);
+      for (let j = 0; j <= rows; j++) {
+        // Fix the two edges of the bench course even where the rim is chipped.
+        const r = j <= 2 ? BL.math.lerp(rim - worn, 13.6, j / 2)
+          : BL.math.lerp(11.7, bore, (j - 3) / (rows - 3));
+        const y = relief(x * r, z * r, r);
+        top.verts.push(x * r, -z * r, y);
+        if (j === 0 || j === rows) point(r, y);
       }
-      const n = 2 * i, next = (n + 2) % (count * 2);
-      BL.models.face(top, [n, n + 1, next + 1, next], [255, 255, 255], { emissive: 0.09 });
       point(innerRadius + 0.08 * rand(), -0.45 - 0.23 * rand());
       point(innerRadius, -1.18);
       point(innerRadius + 0.12 * rand(), bottom + 0.53);
       point(bore, bottom);
       point(rim - 0.81, bottom);
       point(rim - 0.13, bottom + 0.42 + 0.3 * rand());
+      for (const r of [bore, rim - 0.81]) base.verts.push(x * r, -z * r, bottom);
     }
-    // Vary the chipped bevels and darken the inside of the bore.
-    const v = geo.verts;
-    const facet = (i, j, k, shade) => {
-      const x = (v[3 * i] + v[3 * j] + v[3 * k]) / 3, z = (v[3 * i + 2] + v[3 * j + 2] + v[3 * k + 2]) / 3;
-      const vein = Math.sin(x * 0.76 + z * 0.42 + Math.sin(z * 0.74) + 0.32 * Math.sin(2.1 * x - z));
-      const stain = Math.sin(z * 0.51 - x * 0.33) * Math.cos(x * 0.35 + z * 0.11);
-      const tone = (126 + 24 * vein + 32 * stain + 47 * (rand() - 0.5)) * shade;
-      const moss = stain + 0.4 * rand() > 0.56;
-      BL.models.face(geo, [i, j, k], moss ? [tone * 0.52, tone * 0.65, tone * 0.28] : [tone, tone - 5, tone - 17], { emissive: 0.09 });
-    };
-    for (let i = 0; i < count; i++) for (let j = 0; j < rings; j++) {
-      const a = i * rings, b = (i + 1) % count * rings, next = (j + 1) % rings;
-      if (j === 1) continue; // The textured face spans the two bevels.
-      const shade = j === 0 ? 0.9 : j === 2 ? 0.78 : 0.7;
-      if (rand() < 0.5) {
-        facet(a + j, a + next, b + next, shade);
-        facet(a + j, b + next, b + j, shade);
-      } else {
-        facet(a + j, a + next, b + j, shade);
-        facet(a + next, b + next, b + j, shade);
+    for (let j = 0; j < rows; j++) strip(top, j, rows + 1);
+    strip(base, 0, 2);
+    for (let i = 0; i < count; i++) {
+      const angle = (i + 0.5) * 2 * Math.PI / count, turn = Math.abs(Math.cos(angle)) > Math.abs(Math.sin(angle));
+      const side = sides[turn ? 1 : 0], a = i * 9, b = (i + 1) % count * 9;
+      const n = side.verts.length / 3;
+      for (const edge of [a, b]) for (let j = 0; j < 9; j++) {
+        const [x, y, z] = profile[edge + j];
+        if (turn) side.verts.push(-z, y, x);
+        else side.verts.push(x, y, z);
+      }
+      for (let j = 0; j < 9; j++) {
+        if (j === 1 || j === 6) continue;
+        const p = n + j, q = n + (j + 1) % 9;
+        BL.models.face(side, [p, q, q + 9, p + 9], white, finish);
       }
     }
-    return { stone: merge(geo, benchGeometry(discBenches)), top };
+    return { stone: raiBenches(), top, base, sides };
   };
   // Distances in metres. Every finish has the same 10 cm kerb and ribbon
   // followed by 30 cm of dark stone, whatever the width of the walk.
@@ -459,6 +479,50 @@
     }
     sector({ a: cursor, b: Math.PI, radii: ring }, true);
   };
+  // A twelve-point stone sun around the hearth or the bore. Keep the border
+  // widths in metres and shorten the points to fit B1's smaller field.
+  const sunInlay = (geo, floor, radius, deep) => {
+    const [slate, brass, amber, clay, light, dark, enamel, stud] = inks("#30282a", "#bd8547", "#edb863", "#805032",
+      ...(deep ? ["#469b92", "#235a60", "#267979", "#82ebd1"] : ["#bc5734", "#743326", "#9a4029", "#ffcb69"]));
+    const band = (r, width, color, glow = 0.18) =>
+      course(geo, r + width, floor + 0.019, r, floor + 0.019, 240, () => color, glow);
+    const tile = (angle, color, glow, ...points) => {
+      const n = geo.verts.length / 3, indices = [];
+      for (const [r, offset] of points) {
+        geo.verts.push(r * Math.cos(angle + offset), floor + (color === slate ? 0.026 : 0.034), r * Math.sin(angle + offset));
+        indices.push(n + indices.length);
+      }
+      BL.models.face(geo, indices, color, { emissive: glow });
+    };
+    const inner = 5.65, outer = radius - 1.6, span = outer - inner;
+    for (const rim of [inner - 0.92, outer + 0.12]) {
+      band(rim, 0.1, brass);
+      band(rim + 0.1, 0.08, slate);
+      band(rim + 0.18, 0.44, enamel, 0.28);
+      band(rim + 0.62, 0.08, slate);
+      band(rim + 0.7, 0.1, brass);
+      const count = rim < inner ? 36 : 72, w = 0.26 / rim;
+      for (let i = 0; i < count; i++) {
+        const r = rim + 0.4;
+        tile(i * Math.PI * 2 / count, i % 3 ? brass : stud, i % 3 ? 0.2 : 0.64,
+          [r + 0.18, 0], [r, -w], [r - 0.18, 0], [r, w]);
+      }
+    }
+    for (let i = 0; i < 24; i++) {
+      const a = i * Math.PI / 12, short = i % 2, tip = inner + span * (short ? 0.62 : 0.97);
+      const width = short ? 0.056 : 0.174, shoulder = inner + span * (short ? 0.1 : 0.19);
+      tile(a, slate, 0.12, [tip + 0.12, 0], [shoulder, -width - 0.015], [inner, 0], [shoulder, width + 0.015]);
+      // Two facets meet on a gold spine. The facets and spine share edges.
+      const high = [tip, 0], low = [inner + 0.1, 0], left = [shoulder, -0.014], right = [shoulder, 0.014];
+      tile(a, short ? brass : light, 0.22, [shoulder, -width], low, left, high);
+      tile(a, short ? clay : dark, 0.18, right, low, [shoulder, width], high);
+      tile(a, amber, 0.35, high, left, low, right);
+      if (short) {
+        const r = inner + span * 0.79;
+        tile(a, brass, 0.22, [r + 0.1 * span, 0], [r, -0.035], [r - 0.1 * span, 0], [r, 0.035]);
+      }
+    }
+  };
   // The walk stays bare above the drop. The lip, coloured stripe and studs all face into the hall
   // below the balcony floor. Inlays sit just above the solid voxel floor, clear of the shaft bevel.
   const hall = (island, level) => {
@@ -466,8 +530,8 @@
     const geo = BL.models.geometry(), rand = BL.math.mulberry32(1904);
     ringPath(geo, island, level, true);
     ringPath(geo, island, level, false);
-    const [oak, wood, lip, gold, tone, ray, bronze, umber] = inks("#765133", "#7e583b", "#dca65c", "#ecad4e",
-      hole ? "#267979" : "#a6452a", "#966339", "#a77b4d", "#916a42");
+    const [oak, wood, lip, gold, tone, bronze, umber] = inks("#765133", "#7e583b", "#dca65c", "#ecad4e",
+      hole ? "#267979" : "#a6452a", "#a77b4d", "#916a42");
     const tiles = inks("#493932", "#514037", "#483830", "#4d3b32", "#54433a");
     const edge = (a, b, depth, color, glow) => course(geo, r - depth, top - a, r - depth, top - b, 360, color, glow);
     course(geo, r + 0.25, top + 0.009, r - 0.18, top + 0.009, 360, () => lip, 0.3);
@@ -489,11 +553,7 @@
     for (let d = start; d < r; d++) {
       course(geo, Math.min(r, d + 1), floor + 0.006, d, floor + 0.006, 120, () => tiles[Math.floor(rand() * tiles.length)], 0.075);
     }
-    for (let i = 0; i < 40; i++) {
-      const a = i * Math.PI / 20;
-      arc(a, a + 0.014, 4.55, r - 0.2, floor + 0.014, 0, ray, 0.14);
-    }
-    for (const d of [5.05, r - 0.65]) course(geo, d + 0.15, floor + 0.022, d, floor + 0.022, 200, () => tone, 0.38);
+    sunInlay(geo, floor, r, !!hole);
     if (hole) {
       const rim = i => i % 4 ? bronze : umber;
       course(geo, hole.mouthRadius + 0.12, floor + 0.025, hole.mouthRadius - 0.18, floor + 0.025, 120, rim, 0.23);
@@ -534,17 +594,25 @@
     geo.castShadow = false;
     return geo;
   };
-  const windowFrame = (opening) => {
-    const parts = [], half = opening.width / 2, height = opening.height;
-    const bar = (x, y, z, endX, endY, size, color, light = 0) => parts.push(BL.models.beam(x, y, z, endX, endY, z, size, color, light));
-    for (const side of [-1, 1]) {
-      const x = side * (half + 0.06);
-      bar(x, -0.16, 0, x, height + 0.19, 0.21, "#583521");
-      for (const y of [0.08, height - 0.07]) bar(x, y - 0.08, 0.03, x, y + 0.08, 0.26, "#a86d35", 0.15);
-    }
-    for (const y of [-0.075, height + 0.08]) {
-      bar(-half - 0.32, y, 0, half + 0.32, y, 0.22, "#704727");
-      bar(-half - 0.26, y - 0.02, 0.128, half + 0.26, y - 0.02, 0.055, opening.basement ? "#40cdbb" : "#efaf52", 0.72);
+  // Rough limestone slabs on a pair of squat stones. Leave the two worn
+  // sitting spots level and break up the exposed edges with lichen.
+  const raiBenches = () => {
+    const { bevelBox, moved, turnedY } = BL.models;
+    const parts = [], rand = BL.math.mulberry32(179), stone = ["#918975", "#827d6b", "#9a907a"];
+    for (const log of discBenches) {
+      const add = (piece) => parts.push(moved(turnedY(piece, log.yaw), log.x, 0, log.z));
+      for (const x of [-0.72, 0.72]) {
+        add(bevelBox({ w: 0.54, h: 0.4, d: 0.59, bevel: 0.08, color: "#5d5d4a", offset: { x, y: 0.18 } }));
+      }
+      add(bevelBox({ w: 2.23, h: 0.26, d: 0.72, bevel: 0.075, color: stone[Math.floor(rand() * 3)], offset: { y: seatHeight - 0.13 } }));
+      for (const side of [-1, 1]) {
+        const start = (rand() - 0.5) * 1.68;
+        for (let i = 0; i < 9; i++) {
+          const x = start + (rand() - 0.5) * 0.4, y = 0.42 + rand() * 0.07;
+          add(box({ w: 0.04 + rand() * 0.095, h: 0.04 + rand() * 0.05, d: 0.024,
+            color: i % 3 ? "#65672e" : "#818041", offset: { x, y, z: side * (0.357 + 0.001 * i) } }));
+        }
+      }
     }
     return merge(...parts);
   };
@@ -685,5 +753,5 @@
     geo.bunk = { ...BUNK, ladder: { x: ladderX, z: ladderZ, width: ladderWidth } };
     return geo;
   });
-  BL.headquartersModels = { hall, passage, windowFrame, disc, room, hearth, benches, discBenches, seatHeight, roomEntrance, rampEntrance, mattress, mattressSteps, mattressPlaceholder, roomSign, rampMarkerLabel, rampMarkerArrow, bunkFrame, BUNK, MATTRESS, ROOM_RADIUS };
+  BL.headquartersModels = { hall, passage, disc, room, hearth, benches, discBenches, seatHeight, roomEntrance, rampEntrance, mattress, mattressSteps, mattressPlaceholder, roomSign, rampMarkerLabel, rampMarkerArrow, bunkFrame, BUNK, MATTRESS, ROOM_RADIUS };
 })();
