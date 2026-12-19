@@ -2821,7 +2821,7 @@
     };
     addSeats(headquartersModels.benches, floor);
     addSeats(headquartersModels.discBenches, island.disc.floor);
-    const entrances = [], lights = [], mattresses = [], roomSigns = [], rampMarkers = [], lazyBeds = [];
+    const entrances = [], lights = [], mattresses = [], ladders = [], roomSigns = [], rampMarkers = [], lazyBeds = [];
     const addEntrance = (node, roomIndex, lower, ramp = false) => {
       node.sightSolid = true;
       addChild(root, node);
@@ -2872,6 +2872,12 @@
       const top = createNode({ position: { x: node.position.x, y: cave.floor + bunk.upper, z: node.position.z }, rotation: { x: 0, y: -angle, z: 0 }, geometry });
       addChild(root, frame, top);
       placed.push(frame, top);
+      // The open side of the rotated bed is local +x. Keep the climb
+      // outside the mattress collision box until the feet clear its top.
+      const ladder = frame.geometry.bunk.ladder, lip = ladder.x - dimensions.width / 2;
+      ladders.push({ x: lower.x + cx * ladder.x - sx * ladder.z, z: lower.z + sx * ladder.x + cx * ladder.z,
+        nx: cx, nz: sx, bottom: lower.y, top: top.position.y + dimensions.surface, bunk: frame,
+        width: ladder.width, gap: PLAYER_RADIUS - lip + 0.04, inset: lip + PLAYER_RADIUS });
       mattresses.push({ ...lower, corner: "rear-left-upper", node: top, y: cave.floor + bunk.upper, sleeper: null, bunk: frame,
         weaponsY: cave.floor, weaponsX: bunk.weaponsX });
       // Under the top bed no Ooga stands on the lower one, so it is taken and left from the spot beside it (`standAt`).
@@ -2990,7 +2996,7 @@
       landings.push({ at: ramp.entrance, y: floor, label: "Basement", icon: "down" });
       landings.push({ at: foot(ramp), y: basement.balconyFloor, label: "Up to HQ", icon: "up" });
     }
-    return { node: room, denSite, denSites, entrances, mattresses, roomSigns, rampMarkers, landings, lazyBeds, benches, fireHazards, lights, sources, hearth, firepit, rooms: island.headquarters.rooms, windows: island.headquarters.windows, ramps: island.headquarters.ramps, openFloor: island.headquarters.room, basement, sleepMarksVisible };
+    return { node: room, denSite, denSites, entrances, mattresses, ladders, roomSigns, rampMarkers, landings, lazyBeds, benches, fireHazards, lights, sources, hearth, firepit, rooms: island.headquarters.rooms, windows: island.headquarters.windows, ramps: island.headquarters.ramps, openFloor: island.headquarters.room, basement, sleepMarksVisible };
   };
   // A poked animal cries out from the shared bubble pool and startles: its own brain decides what that means
   // (the jaguar bolts, the monkey makes for a tree, the toucan takes off, a sleeper wakes).
@@ -12722,6 +12728,7 @@
     cloudRememberNodes(cloudNodeStart);
     mark("props");
     const shared = { root, input, hooks, hud, game, world, renderer, camera, overlay: ctx.overlay, overlayVisible: matrixOverlayVisible, zzzVisible: sleepMarksVisible, tickerAt: TICKER_AT, buildSpots: buildSpotsList, walkIn: WALK_IN, clampDrag, viewYaw: PILE_VIEW.yaw, bedrolls, pileScale: PILE_SCALE, pileY: ALTAR_HEIGHT + 0.02, matrixLivingPile: true, onLayout: layoutPile, crateRadius: () => Math.max(4.4, altar.platformRadius + 0.8), groundAt: playerSupportAt, petLanding, ceilingAt, wanderSpot, walkable, flyable, glideJetCeiling, useNear, abyssAt, abyssRespawnY: ABYSS_RESPAWN_Y, seaY: SEA_Y, jetpackAllowed, reticleTarget, phase: () => phase };
+    shared.ladders = headquarters.ladders;
     shared.weaponsEnabled = true;
     shared.jetpackRefills = cave => !(cloudHopper?.active && cave === cloudHopper.actor);
     shared.jetpackLiftOnly = cave => !!cloudHopper?.active && cave === cloudHopper.actor;

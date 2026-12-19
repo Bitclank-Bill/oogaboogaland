@@ -23562,6 +23562,33 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
     r.hidden.built && !r.hidden.shown && r.hidden.frames < 600 && r.boxes && r.solids && r.shown && r.poked.lampOn && r.poked.glow > 1 && r.poked.ringing && r.poked.moved && !after.paused.shown && after.paused.held && after.again < 5 && r.denKind === "den",
     JSON.stringify({ hidden: r.hidden, boxes: r.boxes, solids: r.solids, shown: r.shown, poked: r.poked, after }));
 } };
+const hubBunkLadders = { name: "bunk ladders", why: "regression: walking into a bunk ladder must clear the lower mattress even on a long step, hold on release and land on the upper bed", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const B = __ooga, H = B.headquarters;
+    B.pilot.possess(B.cavemen.get("w-s-bitcoin"));
+    const a = B.crew.player;
+    const key = (k, down) => window.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { key: k, code: "Key" + k.toUpperCase(), bubbles: true }));
+    const feet = () => a.root.position.y - a.baseY;
+    const beds = H.mattresses.filter(m => m.bunk);
+    const matched = beds.every(m => H.ladders.some(l => l.bunk === m.bunk && l.top === m.y + m.sleep.surface));
+    const l = H.ladders[0], yaw = Math.atan2(l.nx, l.nz);
+    B.pilot.navigate({ position: { x: l.x + 1.12 * l.nx, y: l.bottom, z: l.z + 1.12 * l.nz }, yaw, pitch: 0.2, dist: 4 });
+    const walk = (k, t) => { key(k, true); B.advance(t, 1 / 30); key(k, false); };
+    B.advance(0.1);
+    walk("w", 0.4);
+    const mid = feet(), mounted = a.ladder.plane === l;
+    B.advance(0.2);
+    const held = feet() === mid;
+    walk("w", 0.8);
+    const top = feet(), landed = !a.ladder.plane && !a.hop;
+    walk("s", 0.5);
+    const descending = a.ladder.plane === l && feet() < top;
+    walk("s", 0.7);
+    return { matched: matched && beds.length === H.ladders.length, mounted, held, mid, landed, top, descending,
+      up: Math.abs(top - l.top) < 1e-6 && mid > l.bottom && mid < top, down: !a.ladder.plane && Math.abs(feet() - l.bottom) < 1e-6 };
+  })()`);
+  record("Bunk ladders reach each upper mattress and allow a pause and immediate return", r.matched && r.mounted && r.held && r.landed && r.up && r.descending && r.down, JSON.stringify(r));
+} };
 const hubHearth = { name: "hq hearth", why: "playthrough: visitors can sit at either end of every HQ and Disc log and get back onto clear ground", run: async (b) => {
   const result = await b.evaluate(`(() => {
     const B = __ooga, seats = B.headquarters.benches, failed = [];
@@ -23595,7 +23622,7 @@ const hubHearth = { name: "hq hearth", why: "playthrough: visitors can sit at ei
     result.trips.every(([, arrived, feet], i) => arrived === true && Math.abs(feet - [-12.5, -7, -23.5, -18, -37.5, 0][i]) < 0.01), JSON.stringify(result.trips));
   record("HQ and Disc: both seats on each log face the centre and have a clear exit", result.hq === 12 && result.disc === 24 && !result.failed.length, JSON.stringify(result));
 } };
-scene("hub", { label: "hq office", query: "pos=0&net=0&islandworld=0&fps=30", opts: { readyMs: 70000 }, steps: [hubOffice, hubHearth] });
+scene("hub", { label: "hq office", query: "pos=0&net=0&islandworld=0&fps=30", opts: { readyMs: 70000 }, steps: [hubOffice, hubHearth, hubBunkLadders] });
 scene("hub", { label: "hq office phone", query: "pos=0&net=0&islandworld=0&fps=30", opts: { w: 390, h: 844, mobile: true, readyMs: 70000 }, steps: [hubOffice, hubHearth] });
 // The hosted page as `npm run build:site` stages it: each `data-defer` group leaves the built page for its own same-origin
 // file, served here behind a switch (`refused`, path prefixes) that answers 503, as a deploy mid-flight can, and the page's

@@ -677,12 +677,12 @@
     parts.push(box({ w: 0.06, h: 0.1, d: guard, color: RAIL, offset: { x: W, y: U + 0.42, z: -D + guard / 2 } }));
     parts.push(box({ w: 0.06, h: 0.42, d: 0.07, color: POST, offset: { x: W, y: U + 0.21, z: -D + guard } }));
     // The ladder stands against the open side at the foot, its stiles clear of the mattress and rising past the deck.
-    const ladderX = W + 0.08, ladderTop = U + 0.6;
-    for (const dz of [-0.2, 0.2]) parts.push(box({ w: 0.06, h: ladderTop, d: 0.06, color: POST, offset: { x: ladderX, y: ladderTop / 2, z: ladderZ + dz } }));
-    for (let i = 1; i <= 5; i++) parts.push(box({ w: 0.05, h: 0.05, d: 0.4, color: RUNG, offset: { x: ladderX, y: i * U / 5 - 0.05, z: ladderZ } }));
+    const ladderX = W + 0.08, ladderTop = U + 0.6, ladderWidth = 0.4;
+    for (const dz of [-ladderWidth / 2, ladderWidth / 2]) parts.push(box({ w: 0.06, h: ladderTop, d: 0.06, color: POST, offset: { x: ladderX, y: ladderTop / 2, z: ladderZ + dz } }));
+    for (let i = 1; i <= 5; i++) parts.push(box({ w: 0.05, h: 0.05, d: ladderWidth, color: RUNG, offset: { x: ladderX, y: i * U / 5 - 0.05, z: ladderZ } }));
     const geo = merge(...parts);
     geo.castShadow = false;
-    geo.bunk = { ...BUNK, ladder: { x: ladderX, z: ladderZ } };
+    geo.bunk = { ...BUNK, ladder: { x: ladderX, z: ladderZ, width: ladderWidth } };
     return geo;
   });
   BL.headquartersModels = { hall, passage, windowFrame, disc, room, hearth, benches, discBenches, seatHeight, roomEntrance, rampEntrance, mattress, mattressSteps, mattressPlaceholder, roomSign, rampMarkerLabel, rampMarkerArrow, bunkFrame, BUNK, MATTRESS, ROOM_RADIUS };
