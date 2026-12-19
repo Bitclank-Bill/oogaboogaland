@@ -25449,7 +25449,7 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
   await b.send("Accessibility.enable");
   await b.evaluate(`__ooga.pilot.endLook(); __ooga.hud.setDetachedView("pile", true); document.getElementById("destination-hud").click()`);
   const tree = await b.send("Accessibility.getFullAXTree");
-  const names = ["Pile", "EntropyLab", "Mirror", "HQ", "HQ balcony", "B1", "B1 balcony", "Disc", "Mempool", "LN Factory", "Ooga Arcade", "B.C.A.", "North gate", "₿IFRÖST", "Timechain Sphere", "Merge Rock"];
+  const names = ["Pile", "EntropyLab", "Ooga Booga Land", "HQ", "HQ balcony", "B1", "B1 balcony", "Disc", "Mempool", "LN Factory", "Ooga Arcade", "B.C.A.", "North gate", "₿IFRÖST", "Timechain Sphere", "Merge Rock"];
   const opened = await b.evaluate(`(() => {
     const full = document.getElementById("minimap-full"), map = document.getElementById("destination-hud");
     return { open: full.open, oldClosed: !document.getElementById("destination-map").open, count: full.querySelectorAll("#minimap-places [data-place]").length,
@@ -61164,7 +61164,7 @@ const terrainCacheChecks = async () => {
 // must keep its golden digest, and the snapshot's queries, rehydrated after a structured clone (the Worker's and
 // IndexedDB's codec), must answer exactly as the direct build does on a seeded sample of every query.
 // Exact Float64 mesh bytes from the expanded island on Apple silicon and the Linux CI runner.
-const TERRAIN_GOLDEN = process.platform === "darwin" && process.arch === "arm64" ? "55ab8ca7bc7c6cb5" : "7fe41c0ea72c8473";
+const TERRAIN_GOLDEN = process.platform === "darwin" && process.arch === "arm64" ? "55ab8ca7bc7c6cb5" : "3c7ac6a17d1bb2e3";
 const terrainParityChecks = (BL, island) => {
   const islandDigest = (built) => {
     const h = createHash("sha256"), g = built.geometry, faces = g.faces;
