@@ -330,13 +330,12 @@
   const MASTER_PATH_CENTER = 2;
   const GATE_Z = -(RADIUS - 2), PASS_HALF = 2.5, PASS_TOP = 5, TRAIL_HALF = 1;
   const STAIR_TERRACE = { from: MEADOW, top: 2.5, halfWidth: 1.8, blend: 1.5 };
-  // The final terrace is as wide as the Sphere's six-metre portal and bridge deck.
-  const TIMECHAIN = { bearing: 8.25 / 12 * Math.PI * 2, ...STAIR_TERRACE, halfWidth: 3 };
+  // Both bridge heads sit at the Sphere's original landing, reflected across the north-south axis.
+  // The stairs share a ten-metre run and a level last 60 cm. Keep quarter-metre risers for both heights.
+  const TIMECHAIN = { ...STAIR_TERRACE, bearing: 8.25 / 12 * Math.PI * 2, halfWidth: 3, crest: RADIUS - 2, to: RADIUS - 1.4 };
+  const POOL_APPROACH = { ...TIMECHAIN, bearing: 2 * Math.PI - TIMECHAIN.bearing, top: 6.25 };
   const TIMECHAIN_X = Math.sin(TIMECHAIN.bearing), TIMECHAIN_Z = -Math.cos(TIMECHAIN.bearing);
-  // Deeper treads keep the diagonal voxel risers within an Ooga's step clearance. Reach the full height
-  // half a metre before the bridge so its underside cannot block the final rise onto the deck.
-  const POOL_APPROACH = { bearing: 3.625 / 12 * Math.PI * 2, from: MEADOW - 3, to: RADIUS - 0.5, top: 6.25, tread: 0.4, halfWidth: 2.6, blend: 1.5 };
-  const POOL_X = Math.sin(POOL_APPROACH.bearing), POOL_Z = -Math.cos(POOL_APPROACH.bearing);
+  const POOL_X = -TIMECHAIN_X, POOL_Z = TIMECHAIN_Z;
   const BLUFF_LEN = 8, SIDE_OUT = 2.5, APRON = 3, TRAIL_LEAN = 1.2;
   const P = { grass: 1, grassLight: 2, grassDark: 3, path: 4, stone: 5, stoneDark: 6, inner: 7, dirt: 8, floor: 9, whiteFloor: 10 };
   const PALETTE = [null, "#6f7d3e", "#7b8945", "#65733a", "#a3874f", "#877869", "#5e5449", "#2f2824", "#6a4e39", "#3a302a", "#f4f4f0"].map((hex) => hex && hexToRgb(hex));
@@ -927,11 +926,10 @@
       }
       const theta = Math.atan2(wx, -wz);
       const rim = bluff > 0 ? r : r + (noise(wx / 6 + 40, wz / 6 + 40) - 0.5) * 2 + (around(theta, 3, 120) - 0.5) * 4;
-      // The jagged shoreline can recede behind the bridge anchor. Carry the full deck, including
-      // the diagonal edge cells, out to the last tread before sampling its height for the rainforest.
-      const poolAlong = wx * POOL_X + wz * POOL_Z, poolAcross = Math.abs(wx * POOL_Z - wz * POOL_X);
-      if (rim >= RADIUS && !(poolAlong >= POOL_APPROACH.from && poolAlong <= POOL_APPROACH.to + UNIT
-        && poolAcross <= POOL_APPROACH.halfWidth + UNIT)) return;
+      // Carry both decks across the jagged shoreline, including their diagonal edge cells.
+      const side = wx < 0 ? TIMECHAIN : POOL_APPROACH;
+      const along = Math.abs(wx) * POOL_X + wz * POOL_Z, across = Math.abs(Math.abs(wx) * POOL_Z - wz * POOL_X);
+      if (rim >= RADIUS && !(along >= side.from && along <= side.to + UNIT && across <= side.halfWidth + UNIT)) return;
       let near = 0;
       for (const f of frames) near = Math.max(near, 1 - smooth((Math.hypot(wx - f.x, wz - f.z) - 5) / 5));
       const edge = MEADOW + (around(theta, 2.2, 30) - 0.5) * 7 * (1 - near);
@@ -961,12 +959,11 @@
         const step = coarse && !(Math.abs(wx) < PASS_HALF && wz < 0) ? 0.5 : UNIT;
         top = clamp(Math.round(h / step) * step, 0, MAX_HEIGHT);
       }
-      // A grass terrace cut into the ridge; the same voxels render and support it.
-      const timechainAlong = wx * TIMECHAIN_X + wz * TIMECHAIN_Z;
-      const timechainAcross = Math.abs(wx * TIMECHAIN_Z - wz * TIMECHAIN_X);
-      if (timechainAlong >= TIMECHAIN.from - 1 && timechainAcross < TIMECHAIN.halfWidth + TIMECHAIN.blend) {
-        const tread = Math.min(TIMECHAIN.top, Math.max(0, Math.floor((timechainAlong - TIMECHAIN.from) / 0.5) * UNIT));
-        const mix = smooth((timechainAcross - TIMECHAIN.halfWidth) / TIMECHAIN.blend);
+      // Reflect the whole cut, including the blend into the ridge. The voxels also support the walker.
+      if (along >= side.from - 1 && across < side.halfWidth + side.blend) {
+        const rise = clamp((along - side.from) / (side.crest - side.from), 0, 1) * side.top;
+        const tread = Math.floor(rise / UNIT) * UNIT;
+        const mix = smooth((across - side.halfWidth) / side.blend);
         top = Math.round((tread + (top - tread) * mix) / UNIT) * UNIT;
         surface = grassAt(wx, wz);
         meadow[i] = top === 0 ? 1 : 0;
@@ -975,14 +972,6 @@
       if (wz >= STAIR_TERRACE.from - 1 && Math.abs(wx) < STAIR_TERRACE.halfWidth + STAIR_TERRACE.blend) {
         const tread = Math.min(STAIR_TERRACE.top, Math.max(0, Math.floor((wz - STAIR_TERRACE.from) / 0.5) * UNIT));
         const mix = smooth((Math.abs(wx) - STAIR_TERRACE.halfWidth) / STAIR_TERRACE.blend);
-        top = Math.round((tread + (top - tread) * mix) / UNIT) * UNIT;
-        surface = grassAt(wx, wz);
-        meadow[i] = top === 0 ? 1 : 0;
-      }
-      // The rainforest crossing gets the same grass-topped, terrain-solid stair terrace, without a trail.
-      if (poolAlong >= POOL_APPROACH.from - 1 && poolAlong <= POOL_APPROACH.to + 0.5 && poolAcross < POOL_APPROACH.halfWidth + POOL_APPROACH.blend) {
-        const tread = Math.min(POOL_APPROACH.top, Math.max(0, Math.floor((poolAlong - POOL_APPROACH.from) / POOL_APPROACH.tread) * UNIT));
-        const mix = smooth((poolAcross - POOL_APPROACH.halfWidth) / POOL_APPROACH.blend);
         top = Math.round((tread + (top - tread) * mix) / UNIT) * UNIT;
         surface = grassAt(wx, wz);
         meadow[i] = top === 0 ? 1 : 0;
@@ -2198,14 +2187,14 @@
       return false;
     };
     // The rainforest approach has no painted path, but all three terrace cuts must stay clear of scenery.
+    const onSideTerrace = (x, z, radius) => {
+      const along = Math.abs(x) * POOL_X + z * POOL_Z;
+      return along + radius >= TIMECHAIN.from - 1 && along - radius <= RADIUS
+        && Math.abs(Math.abs(x) * POOL_Z - z * POOL_X) <= TIMECHAIN.halfWidth + TIMECHAIN.blend + radius;
+    };
     const overlapsStairs = (x, z, radius) => {
       if (z + radius >= STAIR_TERRACE.from - 1 && Math.abs(x) <= STAIR_TERRACE.halfWidth + STAIR_TERRACE.blend + radius) return true;
-      const timechainAlong = x * TIMECHAIN_X + z * TIMECHAIN_Z;
-      if (timechainAlong + radius >= TIMECHAIN.from - 1
-        && Math.abs(x * TIMECHAIN_Z - z * TIMECHAIN_X) <= TIMECHAIN.halfWidth + TIMECHAIN.blend + radius) return true;
-      const poolAlong = x * POOL_X + z * POOL_Z;
-      return poolAlong + radius >= POOL_APPROACH.from - 1 && poolAlong - radius <= POOL_APPROACH.to + 0.5
-        && Math.abs(x * POOL_Z - z * POOL_X) <= POOL_APPROACH.halfWidth + POOL_APPROACH.blend + radius;
+      return onSideTerrace(x, z, radius);
     };
     const stairAt = (x, y, z) => {
       const i = column(x, z);
@@ -2215,12 +2204,7 @@
       if (Math.abs(x) < PASS_HALF && z < -MEADOW && z > -RADIUS) return true;
       if (z >= STAIR_TERRACE.from - 1 && z <= STAIR_TERRACE.from + STAIR_TERRACE.top * 2 + 1
         && Math.abs(x) < STAIR_TERRACE.halfWidth + STAIR_TERRACE.blend) return true;
-      const timechainAlong = x * TIMECHAIN_X + z * TIMECHAIN_Z;
-      if (timechainAlong >= TIMECHAIN.from - 1 && timechainAlong <= TIMECHAIN.from + TIMECHAIN.top * 2 + 1
-        && Math.abs(x * TIMECHAIN_Z - z * TIMECHAIN_X) < TIMECHAIN.halfWidth + TIMECHAIN.blend) return true;
-      const poolAlong = x * POOL_X + z * POOL_Z;
-      return poolAlong >= POOL_APPROACH.from - 1 && poolAlong <= POOL_APPROACH.to + 0.5
-        && Math.abs(x * POOL_Z - z * POOL_X) < POOL_APPROACH.halfWidth + POOL_APPROACH.blend;
+      return onSideTerrace(x, z, 0);
     };
     const path = {
       geometry: PATH_TILE,

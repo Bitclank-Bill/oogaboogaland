@@ -195,7 +195,7 @@
   // bridges' angles on the clouds' circle (from +x toward +z): ₿IFRÖST's to the north, the Mempool island's, Repo
   // Island's to the south and the Timechain Sphere's.
   const CLOUDS_PER_TRACK = 9;
-  const CLOUD_CROSSINGS = [3.625 / 12 * Math.PI * 2 - Math.PI / 2, Math.PI / 2, 8.25 / 12 * Math.PI * 2 - Math.PI / 2, Math.PI * 1.5];
+  const CLOUD_CROSSINGS = [terrain.POOL_APPROACH.bearing - Math.PI / 2, Math.PI / 2, terrain.TIMECHAIN.bearing - Math.PI / 2, Math.PI * 1.5];
   // The longest stretch between two crossings, the one swing that goes the whole way.
   const CLOUD_SWING = CLOUD_CROSSINGS.reduce((most, a, i) => Math.max(most, ((CLOUD_CROSSINGS[(i + 1) % CLOUD_CROSSINGS.length] - a) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2)), 0);
   const CLOUD_TRACKS = [

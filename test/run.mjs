@@ -25449,7 +25449,7 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
   await b.send("Accessibility.enable");
   await b.evaluate(`__ooga.pilot.endLook(); __ooga.hud.setDetachedView("pile", true); document.getElementById("destination-hud").click()`);
   const tree = await b.send("Accessibility.getFullAXTree");
-  const names = ["Pile", "Lab", "Mirror", "HQ", "HQ balcony", "B1", "B1 balcony", "Disc", "Mempool", "LN Factory", "Ooga Arcade", "B.C.A.", "North gate", "₿IFRÖST", "TC Sphere", "Merge Rock"];
+  const names = ["Pile", "EntropyLab", "Mirror", "HQ", "HQ balcony", "B1", "B1 balcony", "Disc", "Mempool", "LN Factory", "Ooga Arcade", "B.C.A.", "North gate", "₿IFRÖST", "Timechain Sphere", "Merge Rock"];
   const opened = await b.evaluate(`(() => {
     const full = document.getElementById("minimap-full"), map = document.getElementById("destination-hud");
     return { open: full.open, oldClosed: !document.getElementById("destination-map").open, count: full.querySelectorAll("#minimap-places [data-place]").length,
@@ -26109,7 +26109,7 @@ const hubMapNavigation = { name: "hub map navigation", why: "rule: a destination
         choose("lab");
         const after = snapshot();
         // The view goes to the place; the Ooga stays where it stands, still the visitor's.
-        const looked = P.looking && label.textContent === "Lab" && after.player && error(after.actor, before.actor) < 1e-6;
+        const looked = P.looking && label.textContent === "EntropyLab" && after.player && error(after.actor, before.actor) < 1e-6;
         // A movement ends the look in the frame it starts: the Ooga's own camera, mode and carry or combat come back, and
         // the movement goes on to the Ooga.
         hold("keydown", "w"); B.advance(1 / 60, 1 / 60);
@@ -26132,7 +26132,7 @@ const hubMapNavigation = { name: "hub map navigation", why: "rule: a destination
     if (P.aiming) P.modeAction("mode-toggle"); B.advance(1, 1 / 60);
     // Frames go by while the look holds (camera input would end it, pilot.js \`look\`), and the label stays the place's.
     H.setDetachedView("pile"); choose("lab"); B.advance(0.5, 1 / 60);
-    const looking = P.looking && label.textContent === "Lab" && label.classList.contains("show");
+    const looking = P.looking && label.textContent === "EntropyLab" && label.classList.contains("show");
     const lab = B.mouths.find(mouth => mouth.id === "c11");
     P.orbit.yaw = P.orbit.tYaw = lab.ry;
     const start = { ...at() };
@@ -26166,11 +26166,11 @@ const hubRainforestSteps = { name: "rainforest bridge steps", why: "regression: 
         // The walker is the driven body (a separate one in the hub), not the roster NPC left on its own track.
         const a = drivenOf(B, npc);
         if (B.pilot.aiming !== replay) B.pilot.modeAction("mode-toggle");
-        // Keep the original combat replay on its tread when the foot of the stairs moves.
-        const shift = P.SITE.approachFrom - 19, start = P.SITE.approachFrom - 0.5;
-        const x = replay ? 25.38348 + D.x * shift : D.x * start + D.z * across;
-        const z = replay ? 8.36988 + D.z * shift : D.z * start - D.x * across;
-        B.pilot.navigate({ position: { x, y: replay ? 4.58241 - a.baseY : B.island.surfaceAt(x, z), z }, yaw: replay ? 13.77019 - Math.PI : Math.atan2(D.x, D.z) + Math.PI, pitch: replay ? 0.105 : 0.25, dist: 8 });
+        // Rotate the original combat replay with the crossing and preserve its offset from the first tread.
+        const turn = P.SITE.bearing - 3.625 / 12 * Math.PI * 2, shift = P.SITE.approachFrom - 19, start = P.SITE.approachFrom - 0.5;
+        const x = replay ? 25.38348 * Math.cos(turn) - 8.36988 * Math.sin(turn) + D.x * shift : D.x * start + D.z * across;
+        const z = replay ? 25.38348 * Math.sin(turn) + 8.36988 * Math.cos(turn) + D.z * shift : D.z * start - D.x * across;
+        B.pilot.navigate({ position: { x, y: replay ? 4.58241 - a.baseY : B.island.surfaceAt(x, z), z }, yaw: replay ? 13.77019 - Math.PI - turn : Math.atan2(D.x, D.z) + Math.PI, pitch: replay ? 0.105 : 0.25, dist: 8 });
         B.advance(0.2, 1 / 60);
         let stalled = 0, longest = 0, airborne = false;
         key("keydown", "w");
@@ -26203,10 +26203,13 @@ const hubRainforestSteps = { name: "rainforest bridge steps", why: "regression: 
     for (let x = -P.SITE.width / 2; x <= P.SITE.width / 2 + 1e-6; x += 0.1) {
       deck.push(B.island.surfaceAt(landing.bridgeX + D.z * x, landing.bridgeZ - D.x * x));
     }
-    return { rows, tails, deck };
+    const sphere = BL.scenes.hub.debug.timechainIsland.place, west = BL.timechainModels.DIR;
+    const mirrored = Math.hypot(landing.bridgeX + west.x * sphere.rim, landing.bridgeZ - west.z * sphere.rim) < 1e-6
+      && P.SITE.approachFrom === sphere.approachFrom;
+    return { rows, tails, deck, mirrored };
   })()`);
   record("rainforest approach: Oogas walk onto the bridge and back without stopping or jumping, including the reported W-S Bitcoin combat position", r.rows.every(row => row.top > 47 && row.bottom < 31 && row.feet > 5 && row.longest < 4 && !row.airborne), JSON.stringify(r.rows));
-  record("rainforest bridge: the full deck meets the stair terrace and hanging vines end at the gateways", r.tails === 0 && r.deck.every(y => y === 6.25), JSON.stringify({ tails: r.tails, deck: r.deck }));
+  record("rainforest bridge: the full deck meets the terrace mirrored from the Sphere and hanging vines end at the gateways", r.mirrored && r.tails === 0 && r.deck.every(y => y === 6.25), JSON.stringify(r));
 } };
 // The island opens Ooga Arcade with Space at its mouth; the Mempool is walked into.
 // A scene's construction slices run as real tasks while the fade holds black, so each step gives them one, as tourGo does.
@@ -61161,7 +61164,7 @@ const terrainCacheChecks = async () => {
 // must keep its golden digest, and the snapshot's queries, rehydrated after a structured clone (the Worker's and
 // IndexedDB's codec), must answer exactly as the direct build does on a seeded sample of every query.
 // Exact Float64 mesh bytes from the expanded island on Apple silicon and the Linux CI runner.
-const TERRAIN_GOLDEN = process.platform === "darwin" && process.arch === "arm64" ? "d5208237642783cb" : "7fe41c0ea72c8473";
+const TERRAIN_GOLDEN = process.platform === "darwin" && process.arch === "arm64" ? "55ab8ca7bc7c6cb5" : "7fe41c0ea72c8473";
 const terrainParityChecks = (BL, island) => {
   const islandDigest = (built) => {
     const h = createHash("sha256"), g = built.geometry, faces = g.faces;
