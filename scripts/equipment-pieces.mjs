@@ -1,4 +1,4 @@
-// Equipment batches from rock. --author <dir> extracts wardrobe pieces and fits hats in the read-only job.
+// Equipment batches from rock (.github/workflows/equipment-pieces.yml). --author <dir> extracts wardrobe pieces and fits hats in the read-only job.
 // --labels <base> <branch> preserves names edited on the open PR. --apply <equipment dir> takes only JSON
 // from that job, validates it and regenerates the browser and Worker files without running character code.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -36,6 +36,15 @@ export const wardrobeChanges = (previous, after) => {
 
 const author = (out) => {
   const before = catalogOf(wardrobe), { published, failed, brokenHats } = proposeHats(root);
+  // Save failures even if a whole character file later prevents wardrobe extraction.
+  const hatLines = [];
+  if (failed.length) {
+    hatLines.push("**Hats held for manual review**", "");
+    for (const { id, reason } of failed) hatLines.push(`- ${id} — ${reason}. Check the character hook and its fitting profile before publishing.`);
+    hatLines.push("");
+  }
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, "hats.md"), hatLines.length ? ["## Hats waiting on a maintainer", "", ...hatLines.slice(2)].join("\n") + "\n" : "");
   authorWardrobe(root, brokenHats);
   const changes = wardrobeChanges(before, catalogOf(wardrobe)), { added, retired, renamed, credited } = changes;
   const report = { ...changes, waiting: changes.waiting + published.length, hats: { published, failed } };
@@ -66,18 +75,10 @@ const author = (out) => {
     for (const { id, previous, version } of published) lines.push(`- ${id} (${previous ? "update" : "new"}) — ${version}`);
     lines.push("");
   }
-  const hatLines = [];
-  if (failed.length) {
-    hatLines.push("**Hats held for manual review**", "");
-    for (const { id, reason } of failed) hatLines.push(`- ${id} — ${reason}. Check the character hook and its fitting profile before publishing.`);
-    hatLines.push("");
-  }
   lines.push(...hatLines);
   if (lines.length === 2) lines.push("Nothing new: every piece the characters make is published.");
-  mkdirSync(out, { recursive: true });
   writeFileSync(join(out, "report.json"), JSON.stringify(report, null, 2) + "\n");
   writeFileSync(join(out, "report.md"), lines.join("\n") + "\n");
-  writeFileSync(join(out, "hats.md"), hatLines.length ? ["## Hats waiting on a maintainer", "", ...hatLines.slice(2)].join("\n") + "\n" : "");
   return report;
 };
 

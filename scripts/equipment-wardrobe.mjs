@@ -1,5 +1,5 @@
-// The wardrobe's pieces (src/js/equipment-wardrobe.js), read from the characters' own designs. Maintainer authoring
-// only (`--author`): it runs the character files in a sandbox, as the hat's script does, and writes each piece as
+// The wardrobe's pieces (src/js/equipment-wardrobe.js), read from the characters' own designs. Explicit authoring
+// (`--author`) runs the character files in a sandbox, as the hat's script does, and writes each piece as
 // immutable data under src/equipment/wardrobe, named by its hash, with the catalog that lists them. Every other run
 // (the build) only checks the committed pieces against their hashes and writes the generated files the page and the
 // Worker load; it never runs a character's code. A piece no character makes any more stays in the catalog, retired,

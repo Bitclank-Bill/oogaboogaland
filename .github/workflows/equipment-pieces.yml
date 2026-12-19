@@ -29,6 +29,8 @@ concurrency:
 jobs:
   # Runs every character file in the authoring sandbox, so it holds no write token and no secret.
   author:
+    outputs:
+      report: ${{ steps.hats.outputs.artifact-id }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -61,12 +63,48 @@ jobs:
           node scripts/equipment-pieces.mjs --author untracked/equipment-pieces
           cat untracked/equipment-pieces/report.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v6
+        id: hats
+        if: ${{ !cancelled() && hashFiles('untracked/equipment-pieces/hats.md') != '' }}
+        with:
+          name: hat-report
+          path: untracked/equipment-pieces/hats.md
+      - uses: actions/upload-artifact@v6
         with:
           name: equipment-pieces
           path: |
             src/equipment/wardrobe/
             src/equipment/hats/
             untracked/equipment-pieces/
+
+  # Report a failed hat even when its character file also stopped the wardrobe.
+  report:
+    needs: [author]
+    if: ${{ !cancelled() && needs.author.outputs.report != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: hat-report
+          path: ${{ runner.temp }}/hat-report
+      # Keep failed hats in one issue until they build and fit again.
+      - name: Report the hats waiting on a maintainer
+        run: |
+          title="Equipment: hats waiting on a maintainer"
+          hats="$RUNNER_TEMP/hat-report/hats.md"
+          issue="$(gh issue list --state open --limit 200 --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -n1)"
+          if [ -s "$hats" ]; then
+            printf '\nFrom `%s` by the Propose equipment pieces workflow (docs/character-equipment.md, The equipment pipeline). It closes by itself once no hat is waiting.\n' "$GITHUB_SHA" >> "$hats"
+            if [ -n "$issue" ]; then gh issue edit "$issue" --body-file "$hats"; else gh issue create --title "$title" --body-file "$hats"; fi
+          elif [ -n "$issue" ] && [ "$AUTHOR_RESULT" = success ]; then
+            gh issue close "$issue" --comment "No hat is waiting at $GITHUB_SHA."
+          fi
+        env:
+          AUTHOR_RESULT: ${{ needs.author.result }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
 
   # Takes the authored data only, checks it as every build does (no character code runs) and opens the PR.
   propose:
@@ -76,7 +114,6 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      issues: write
     steps:
       - name: Repository-scoped token
         if: vars.CHARACTER_APP_CLIENT_ID != ''
@@ -101,20 +138,6 @@ jobs:
           path: ${{ runner.temp }}/authored
       - name: Apply and check the authored pieces
         run: node scripts/equipment-pieces.mjs --apply "$RUNNER_TEMP/authored/src/equipment"
-      # Keep failed hats in one issue until they build and fit again.
-      - name: Report the hats waiting on a maintainer
-        run: |
-          title="Equipment: hats waiting on a maintainer"
-          hats="$RUNNER_TEMP/authored/untracked/equipment-pieces/hats.md"
-          issue="$(gh issue list --state open --limit 200 --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -n1)"
-          if [ -s "$hats" ]; then
-            printf '\nFrom `%s` by the Propose equipment pieces workflow (docs/character-equipment.md, The equipment pipeline). It closes by itself once no hat is waiting.\n' "$GITHUB_SHA" >> "$hats"
-            if [ -n "$issue" ]; then gh issue edit "$issue" --body-file "$hats"; else gh issue create --title "$title" --body-file "$hats"; fi
-          elif [ -n "$issue" ]; then
-            gh issue close "$issue" --comment "No hat is waiting at $GITHUB_SHA."
-          fi
-        env:
-          GH_TOKEN: ${{ github.token }}
       - name: Open or refresh the PR
         run: |
           branch=automation/equipment-pieces

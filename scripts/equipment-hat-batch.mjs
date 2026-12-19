@@ -69,7 +69,7 @@ export const proposeHats = (base, fit = fitHat) => {
     try {
       const identity = declaredIdentity(text);
       checkHandle(identity);
-      const owner = identity.github || identity.handle;
+      const owner = identity.github && identity.github.toLowerCase() !== handle.toLowerCase() ? identity.github : handle;
       if (identity.handle !== handle || listed.has(owner.toLowerCase())) throw new Error("Ambiguous hat owner");
       const id = newHat(owner, "standard").id;
       if (JSON.parse(read(join(base, "src/equipment/hats/catalog.json"))).items.some((row) => row.id === id))
@@ -111,6 +111,9 @@ export const checkHatUpdate = (base, previous, definitions) => {
     const source = next.find((item) => item.id === row.id);
     if (!source || source.creator !== row.creator || source.label !== row.label || !same(row.parent, source.parent)
       || !same(row.versions, [...new Set([...(old?.versions || []), row.current])])) throw new Error("Unexpected hat catalog change");
+    if (!/^[a-f0-9]{64}$/.test(row.current)) throw new Error("Invalid current hat revision");
+    const revision = JSON.parse(read(join(base, "src/equipment/hats", row.current + ".json")));
+    if (revision.format !== 2 || revision.profile !== source.profile) throw new Error("Hat fitting profile does not match registration");
   }
   return writeEquipmentHats(base);
 };
