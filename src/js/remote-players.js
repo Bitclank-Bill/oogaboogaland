@@ -219,15 +219,32 @@
     // keeps no old part alive and never shrinks or reallocates once it has grown to the most meshes the bodies have shown.
     const pickTargets = [], picker = BL.weaponTargets.create(pickTargets);
     let pickCount = 0;
-    const gatherPicks = (node, owner) => {
+    // Power changes only the drawing. Give the picker its own matrices down from the head, inheriting the live
+    // pose, geometry and visibility (including gear put on later) but always using the head's authored scale.
+    const headPicks = new WeakMap();
+    const gatherPicks = (node, owner, parentPick = null) => {
       if (!node.visible) return;
+      const head = owner.cave.power && node === owner.cave.parts.head;
+      if (head || parentPick) {
+        let pick = headPicks.get(node);
+        if (!pick) {
+          pick = Object.create(node);
+          pick.pickSource = node;
+          pick.local = BL.math.mat4.create();
+          pick.world = BL.math.mat4.create();
+          headPicks.set(node, pick);
+        }
+        pick.parent = parentPick || node.parent;
+        pick.scale = head ? owner.cave.template.parts.head.scale : node.scale;
+        node = parentPick = pick;
+      }
       // Instanced batches (breath puffs) are effects, not the body.
       if (node.geometry && !node.instanceData) {
         if (pickCount === pickTargets.length) pickTargets.push({ node, owner, radius: 0 });
         else { const slot = pickTargets[pickCount]; slot.node = node; slot.owner = owner; }
         pickCount++;
       }
-      for (const child of node.children) gatherPicks(child, owner);
+      for (const child of node.children) gatherPicks(child, owner, parentPick);
     };
     const idlePicks = (from) => {
       for (let i = from; i < pickTargets.length; i++) { const slot = pickTargets[i]; slot.node = IDLE_PICK; slot.owner = IDLE_OWNER; }
@@ -892,6 +909,7 @@
     const pick = (out, ox, oy, oz, dx, dy, dz, maxDistance, clear = null) => {
       syncPicks();
       if (!pickCount || !picker.ray(out, ox, oy, oz, dx, dy, dz, maxDistance, null, null, true)) return missed(out);
+      if (out.node.pickSource) out.node = out.node.pickSource;
       if (clear) {
         const near = Math.max(0, out.distance - PICK_MARGIN) / Math.hypot(dx, dy, dz);
         if (!clear(ox, oy, oz, ox + dx * near, oy + dy * near, oz + dz * near)) return missed(out);
