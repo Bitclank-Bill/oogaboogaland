@@ -38,7 +38,7 @@
     }
     return form;
   };
-  // Build the in-between lengths once, at the key press. Other pages and newly possessed copies
+  // Build the in-between lengths once, on the first transition. Newly arrived or possessed copies
   // only need the end pose. Keep every joint and the shoes at the right height even mid-stride.
   const lengths = (t, animate) => {
     let list = forms.get(t);
@@ -149,6 +149,7 @@
       toes.position.y * c + toes.position.z * s + bottom(toes.geometry, Math.cos(toe), Math.sin(toe)));
     const floor = a + b - toes.position.y + sole;
     const swing = a * Math.cos(hip) + b * Math.cos(hip - bend);
+    // Stop just shy of a locked knee so the three seam strips retain a nonzero thickness.
     const down = Math.min(floor, a + b - .00001, swing + (floor - swing) * support - clearance * (1 - support));
     const limit = Math.sqrt(Math.max(0, (a + b) ** 2 - down * down)) * .995;
     const reach = BL.math.clamp(a * Math.sin(hip) + b * Math.sin(hip - bend), -limit, limit);
@@ -158,5 +159,45 @@
     BL.bodyFrameV2.bendKnee(knee, shin, flex);
     foot.rotation.x = angle - flex - pitch;
   };
-  BL.appleLegs = { set, seat, start, step, eyeOffset, stride };
+  // Send the destination even on the first frame of a reversal. A late arrival
+  // sees the settled pose. Subsequent changes animate once per copy.
+  const extended = cave => cave.legDirection ? cave.legDirection > 0 : !!cave.legForm;
+  const remote = (cave, on, seated, dt) => {
+    if (cave.legTime === undefined || seated || !cave.root.visible) {
+      if (cave.legTime === undefined || cave.legDirection || on !== !!cave.legForm) set(cave, on);
+      return;
+    }
+    if (on !== extended(cave)) start(cave, on);
+    if (cave.legDirection) step(cave, dt);
+  };
+  // Only the picker's copy goes back to ordinary hip height and bone lengths.
+  // A seated hip already rests on the chair and the short seated mesh includes the shoe.
+  const pickPart = (cave, node, pick) => {
+    const p = cave.parts, t = cave.template.parts, leg = p.legR;
+    const seated = leg.geometry === leg.skins.seated || leg.geometry === leg.skins.ground;
+    if (node === cave.root) {
+      if (pick.position === node.position) pick.position = { x: 0, y: 0, z: 0 };
+      const pos = node.position;
+      pick.position.x = pos.x; pick.position.z = pos.z;
+      pick.position.y = pos.y - (seated ? 0 : cave.legForm.lift);
+    } else if (node === leg || node === p.legL) {
+      const skin = node === leg ? t.legR.skins : t.legL.skins;
+      pick.geometry = seated ? (node.geometry === node.skins.ground ? skin.ground : skin.seated)
+        : node.geometry === node.skins.thigh ? skin.thigh : skin.stand;
+      if (seated) {
+        if (pick.rotation === node.rotation) pick.rotation = { x: 0, y: 0, z: 0 };
+        pick.rotation.x = -Math.PI / 2;
+      } else pick.rotation = node.rotation;
+    } else if (node.parent === leg || node.parent === p.legL) {
+      const shin = node === p.shinR || node === p.shinL;
+      if (shin || node.skins?.band) {
+        if (seated) return false;
+        const joint = node.parent === leg ? t.shinR : t.shinL;
+        pick.position = joint.position;
+        if (shin) pick.geometry = joint.skins.calf;
+      }
+    } else if (node === p.footR || node === p.footL) pick.position = node === p.footR ? t.footR.position : t.footL.position;
+    return true;
+  };
+  BL.appleLegs = { set, seat, start, step, eyeOffset, stride, extended, remote, pickPart };
 })();

@@ -55255,6 +55255,23 @@ const frameV2Checks = BL => {
     record("Body Frame V2: reverse extension, keep the soles down, bend for a chair and recover the original joints",
       reversing && Math.abs(sole) < 1e-5 && bent && actor.hip === hip && Math.abs(actor.root.position.y - hip) < 1e-6 &&
       p.legR.skins === original && copy.parts.legR.skins.stand === original.stand && p.shinR.position.y === knee && !p.shinR.visible);
+    // Contract: arrival takes the current form, a later change can reverse before it lands,
+    // and a hit test never changes the drawing or follows the lifted body.
+    copy.baseY = copy.hip;
+    const rootPick = Object.create(copy.root), legPick = Object.create(copy.parts.legR), L = BL.appleLegs;
+    const unchanged = () => {
+      const at = copy.root.position.y;
+      L.pickPart(copy, copy.root, rootPick);
+      L.pickPart(copy, copy.parts.legR, legPick);
+      return Math.abs(rootPick.position.y - hip) < 1e-6 && at === copy.root.position.y && legPick.geometry === original.stand;
+    };
+    L.remote(copy, true, false, .01);
+    const arrived = !copy.legDirection && copy.hip > half && unchanged();
+    L.remote(copy, false, false, .4);
+    const returning = !L.extended(copy) && Math.abs(copy.hip - half) < 1e-6 && unchanged();
+    L.remote(copy, true, false, .1);
+    record("Body Frame V2: remote legs arrive settled, reverse on cue and keep ordinary combat contacts",
+      arrived && returning && L.extended(copy) && copy.hip > half && unchanged());
   }
   // Simulate a prior release with a stale shared mesh, then a character-authored replacement.
   const name = "frame-check-bake", traits = BL.characters.traitsFor(name);

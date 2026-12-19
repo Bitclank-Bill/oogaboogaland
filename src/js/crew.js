@@ -1309,7 +1309,7 @@
   const signatureOf = (cave) => !cave ? null : stretches(cave) ? "legs" : cave.traits.power ? "power" : cave.traits.gasMask ? "puff" : cave.tint ? "tint" : cave.traits.nunchaku ? "twirl" : null;
   // A sleeper is never powered up: its head would not fit the bed.
   const poweredUp = (cave) => cave.powered && cave.state !== "sleeping";
-  const signatureFlags = (cave) => !cave ? 0 : (cave.legForm ? 1 : cave.traits.power ? poweredUp(cave) : cave.tintState & 1) | (cave.signatureCount & 63) << 1 | (cave.rocketJumpTime > 0 ? 128 : 0);
+  const signatureFlags = (cave) => !cave ? 0 : (stretches(cave) ? +BL.appleLegs.extended(cave) : cave.traits.power ? poweredUp(cave) : cave.tintState & 1) | (cave.signatureCount & 63) << 1 | (cave.rocketJumpTime > 0 ? 128 : 0);
   // Every voxel part is paired with its twin both ways, so one pass over the body changes the colourway and a
   // second pass changes it back. `wearTint` puts on the one asked for, on a crew's body or another page's copy.
   const swapTint = (cave) => {
@@ -3217,16 +3217,16 @@
     // window and an airborne phase. Move at the hip without stretching the shin or foot.
     const roll = easeInOut(step - 3) * easeInOut((lerp(8, 7, run) - step) / 2);
     toes.rotation.x = clamp(pitch, -0.72, 0) * roll;
-    const toePitch = pitch - toes.rotation.x;
     const walk = easeInOut(7 - step) + easeInOut(step - 11);
     const sprint = easeInOut(step / 1.5) * easeInOut(5.5 - step);
-    const support = lerp(walk, sprint, run), s = Math.sin(pitch), c = Math.cos(pitch);
+    const support = lerp(walk, sprint, run);
     const unit = -toes.position.y / 1.02;
     const clearance = 0.24 * unit * easeInOut(step - 6) * easeInOut(11 - step);
     if (anchored) return BL.appleLegs.stride(leg, knee, shin, foot, toes, hip, bend, pitch, support, clearance);
     leg.rotation.x = -hip;
     BL.bodyFrameV2.bendKnee(knee, shin, bend);
     foot.rotation.x = hip - bend - pitch;
+    const toePitch = pitch - toes.rotation.x, s = Math.sin(pitch), c = Math.cos(pitch);
     // Heights below the ankle, in model units. The longest toe reaches 0.9021 past the ball.
     const tip = Math.max(0, -0.02 * Math.cos(toePitch) - 0.9021 * Math.sin(toePitch));
     const sole = 1.02 * c + Math.max(1.4973 * s, tip - 2.1669 * s);

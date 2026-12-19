@@ -219,23 +219,24 @@
     // keeps no old part alive and never shrinks or reallocates once it has grown to the most meshes the bodies have shown.
     const pickTargets = [], picker = BL.weaponTargets.create(pickTargets);
     let pickCount = 0;
-    // Power changes only the drawing. Give the picker its own matrices down from the head, inheriting the live
-    // pose, geometry and visibility (including gear put on later) but always using the head's authored scale.
-    const headPicks = new WeakMap();
+    // Keep ordinary combat contacts for both signatures. The picker owns the matrices below a
+    // powered head or extended body, inheriting the live pose, visibility and newly attached gear.
+    const formPicks = new WeakMap();
     const gatherPicks = (node, owner, parentPick = null) => {
       if (!node.visible) return;
-      const head = owner.cave.power && node === owner.cave.parts.head;
-      if (head || parentPick) {
-        let pick = headPicks.get(node);
+      const cave = owner.cave, head = cave.power && node === cave.parts.head;
+      if (head || parentPick || cave.legForm) {
+        let pick = formPicks.get(node);
         if (!pick) {
           pick = Object.create(node);
           pick.pickSource = node;
           pick.local = BL.math.mat4.create();
           pick.world = BL.math.mat4.create();
-          headPicks.set(node, pick);
+          formPicks.set(node, pick);
         }
         pick.parent = parentPick || node.parent;
-        pick.scale = head ? owner.cave.template.parts.head.scale : node.scale;
+        pick.scale = head ? cave.template.parts.head.scale : node.scale;
+        if (cave.legForm && !BL.appleLegs.pickPart(cave, node, pick)) return;
         node = parentPick = pick;
       }
       // Instanced batches (breath puffs) are effects, not the body.
@@ -772,11 +773,14 @@
           const cave = entry.cave;
           BL.equipment?.applyRemote(cave, rec.id);
           if (BL.crew.stretches(cave)) {
-            const long = !!(rec.signature & 1);
-            if (!!cave.legForm !== long) BL.appleLegs.set(cave, long);
-            const v = rec.visual, gait = v && rec.visualBody ? v[17] : 0;
-            cave.parts.legR.seatHeight = long && (gait === 1002 || gait === 1003 || gait >= 1100 && gait <= 1199)
-              ? v[22] * .015 : undefined;
+            const long = !!(rec.signature & 1), v = rec.visual, gait = v && rec.visualBody ? v[17] : 0;
+            const seated = gait === 1002 || gait === 1003 || gait >= 1100 && gait <= 1199;
+            const before = cave.baseY;
+            BL.appleLegs.remote(cave, long, seated, dt);
+            // The wire position is hip minus baseY. Keep the chair fixed while that offset changes.
+            if (seated && entry.legSeated) entry.y += before - cave.baseY;
+            entry.legSeated = seated;
+            cave.parts.legR.seatHeight = long && seated ? v[22] * .015 : undefined;
           }
         }
         // A copy this page drove when the body arrived (another tab's takeover) becomes its ghost once let go.
