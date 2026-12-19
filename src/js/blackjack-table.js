@@ -995,6 +995,18 @@
     };
     // At most one new seated figure built a frame across the tables (a build is a whole caveman), the rest on later frames.
     const build = { left: 0 };
+    // A gallery visitor cannot see these chairs. Assemble their initial
+    // occupants in entry slices so a later lift ride has the full cast.
+    const prepareFigures = function* (slice) {
+      for (let i=0;i<places.length;i++) {
+        for (let seat=0;seat<R.SEATS;seat++) {
+          build.left = 1;
+          models[i].figures(table === i ? mine : -1, masks[i], build);
+          if (build.left) break;
+          yield* BL.buildTasks.pause(slice);
+        }
+      }
+    };
     const figures = () => {
       build.left = 1;
       for (let i=0;i<places.length;i++) models[i].figures(table === i ? mine : -1, masks[i], build);
@@ -1015,7 +1027,7 @@
       if (link && live) { models[table].sync(live.game, true); paint(); }
       if (railAt >= 0 && railView) models[railAt].sync(railView, true);
     };
-    return { floor(high) { if(roofDirectory!==high){roofDirectory=high; lastPoll=0; directory.floor(high);} }, open, close, observe, step, skipped, pose, remotePose, figures, view, approach, inPlay, key,
+    return { floor(high) { if(roofDirectory!==high){roofDirectory=high; lastPoll=0; directory.floor(high);} }, open, close, observe, step, skipped, pose, remotePose, figures, prepareFigures, view, approach, inPlay, key,
       get rest() { return link ? live?.rest ?? -1 : practiceRest; }, get afar() { return live?.afar || 0; }, get given() { return live?.given ?? -1; }, get active() { return table >= 0; }, get table() { return table; }, get seat() { return mine; }, people, get nearby() { return nearby; },
       accountChanged() { if (directoryAccount !== presence()) waitingInvite = null; if (table >= 0 && account !== presence()) close(); if (directoryAccount !== presence()) {
         stopRail(); directoryAccount = presence(); lobby.length = 0; summaries.length = 0; lastPoll = 0;

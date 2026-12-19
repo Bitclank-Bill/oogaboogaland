@@ -969,7 +969,18 @@
         }
       }
     };
-    return {update,server,guests,liveGeometry:skating.liveGeometry,dispose:skating.dispose};
+    // A missed lift turns the waiter into code mid-flight. The idle builder
+    // normally has that form ready, except on arrival during or just before
+    // a transfer. Only the first weld is needed to create the rig.
+    const prepareTransfer=function* (slice){
+      if(!server.body || !beam || beam.still)return;
+      const time=BL.net.serverNow()*.001%trip;
+      if(time<transfer || time>trip-transfer || Math.abs(time-up)<transfer){
+        yield* BL.clankerModel.prepareSteps("code",slice,true);
+        yield* BL.clankerDress.outfitSteps("waiter",slice,"code");
+      }
+    };
+    return {update,server,guests,prepareTransfer,liveGeometry:skating.liveGeometry,dispose:skating.dispose};
   };
   BL.pokerSlotGuests={create};
 })();

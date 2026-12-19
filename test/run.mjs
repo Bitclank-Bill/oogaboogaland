@@ -58834,6 +58834,11 @@ const tileGpuChecks = async () => {
   const stripped = materials.filter(key => solid({ [key]: 1 }));
   record("opaque lighting: specialize ordinary faces but keep painted, icy, reflective and transparent materials",
     solid({}) && solid({ clipPlane: [1,0,0,0], sway: 1 }) && !stripped.length, JSON.stringify({ stripped }));
+  const coverage = new Function("mirror","cutawayCount","cutawayMaxY",`${guard} return solidCoverage;`)(surface,0,1e6);
+  record("ordered depth: only rigid opaque spans with unconditional coverage skip fragment clipping",
+    coverage({}, {}, whole) && !coverage(surface.record, {}, whole) && !coverage({ instanceClip: true }, {}, whole) &&
+    !coverage({ batch: {} }, {}, whole) && !coverage({}, {}, { road: true }) &&
+    [...special, ...materials, "sway", "swing", "clipMinY", "clipMaxY"].every(key => !coverage({}, { [key]: 1 }, whole)));
   const crowd = source.slice(source.indexOf("    const crowdEnds ="), source.indexOf("    const roomOpaque ="));
   const slots = [], draws = [];
   const gl = { uniform4iv() {}, uniform4i() {}, bindVertexArray() {},

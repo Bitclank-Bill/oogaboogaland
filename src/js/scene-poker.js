@@ -5299,10 +5299,25 @@
       treasury.furnishings.visible = treasury.glacier.vista.visible = false;
       salons.showStaff(false);
     }
-    stepRoof(0,0,salon<0 && avatar.root.position.y-avatar.baseY< -2.3);
-    // The first culling pass needs bounds even for meshes outside the camera. Cache the
-    // large ones in the crossing's slices, after applying the mirror arrival visibility.
-    if (entranceView && seatTable < 0 && salon < 0 && renderer.kind === "webgl2") {
+    const start=avatar.root.position, feetY=start.y-avatar.baseY;
+    const lowerStart=salon<0 && feetY< -2.3;
+    if(lowerStart && renderer.kind==="webgl2"){
+      yield* basement.prepareArrival(slice);
+      yield* blackjack.prepareFigures(slice);
+      yield* slotGuests.prepareTransfer(slice);
+      basement.visible=basement.exterior.visible=true;
+      room.hall.root.visible=treasury.root.visible=false;
+      treasury.glacier.underside.visible=treasury.glacier.vista.visible=true;
+      room.hall.aquarium.setDeep(true);
+      salons.showStaff(false);
+      suiteVisit.drawDoors(start.x,start.z,0,false);
+      const privateFloor=BL.pokerBasement.floorAt(start.x,start.z,feetY)!==-Infinity;
+      if(privateFloor || landingHeight(start.x,start.z,feetY)!==-Infinity)tableViewAt(false,true,false);
+      if(!privateFloor && !hallHidden)yield* journey.prepareExterior(slice);
+    }
+    stepRoof(0,0,lowerStart);
+    // Cache large bounds in entry slices after applying the arrival visibility.
+    if ((lowerStart || entranceView && seatTable < 0 && salon < 0) && renderer.kind === "webgl2") {
       const stack = [root];
       while (stack.length) {
         const node = stack.pop();
@@ -5314,6 +5329,7 @@
         yield* BL.buildTasks.pause(slice);
       }
     }
+    if(lowerStart && renderer.kind==="webgl2")fx.warmVisibility(people);
     scene.root = root; scene.camera = camera; scene.input = input;
     scene.debug = { camera, pilot, hud, crew: people, cavemen: people.cavemen, controls: pilot.controls, poker: { slotGuests, glacier:treasury.glacier, floorMemory, get viewGroups(){return viewGroups;}, receiveRollers, useCashier, session, room, salons, terrace, journey, blackjack, accountChanged, get completed() { return completed; }, get played() { return played; }, get salon() { return salon; }, get tubeRise() { return tubeRise; },
       // Where the visitor's Ooga stands on the crossing: its zone (poker-crossing.js `ZONE`) and how far along the bridge.
@@ -5919,7 +5935,7 @@
     const railwayView = salon<0 && pilot.player===avatar && (cabin || avatar.root.position.x>BL.pokerRailway.edge-9);
     renderOpts.tiledLighting = interiorView || railwayView;
     renderOpts.roomDepth = renderOpts.tiledLighting && salon<0;
-    renderOpts.trimPassInstances = railwayView;
+    renderOpts.trimPassInstances = railwayView || inLowerCore;
     // Cover the length of the waiting room. The casino beyond it still
     // writes depth in colour, without submitting its entire vault twice.
     renderOpts.depthReach = railwayView && !cabin ? 40 : 0;

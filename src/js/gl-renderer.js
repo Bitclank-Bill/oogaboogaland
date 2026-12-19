@@ -3465,6 +3465,7 @@ void main() {
         image: compile(IMAGE_VS, IMAGE_FS, ["uViewProj", "uEye", "uRect", "uImage", "uPixelScale", "uReady", "uCutout", "uSoft", "uFeatherEdge", "uMistHeight", "uBlend", "uBright", "uDim", "uClipMaxY", "uPictureFog", "uPictureFogRange", "uPictureEye"]),
         mesh: compile(ORDINARY_MESH_VS, meshFragment, MESH_UNIFORMS),
         depth: compile(ORDINARY_MESH_VS, DEPTH_MESH_FS, MESH_UNIFORMS),
+        solidDepth: compile(ORDINARY_MESH_VS, "#version 300 es\nvoid main() {}", MESH_UNIFORMS),
         plain: compile(ORDINARY_MESH_VS, plainFragment, MESH_UNIFORMS),
         solid: compile(ORDINARY_MESH_VS, solidFragment(plainFragment), MESH_UNIFORMS),
         foliageShadow: compile(FOLIAGE_SHADOW_VS, FOLIAGE_SHADOW_FS, MESH_UNIFORMS),
@@ -4567,6 +4568,7 @@ void main() {
     // The node in slot i takes the next slot of the draw region, its sphere with it.
     const drawSlot = (rec, i) => {
       const j = rec.drawCount++, nodes = rec.nodes, s = rec.spheres, node = nodes[i];
+      if (i === j) return;
       nodes[i] = nodes[j];
       nodes[j] = node;
       for (let k = 0; k < 4; k++) {
@@ -6063,11 +6065,13 @@ void main() {
     // own pass, with the original blending order and shader.
     const solidMaterial = g => !g.imageSurface && !g.frostSkin && !g.frostZ && !g.carvedIce && !g.polishedStone &&
       !g.quartzSkin && !g.chrome && !g.polishedMetal && !g.tintedMetal && !g.glass && !g.glassOpacity && !g.lightBeam;
+    const solidCoverage = (rec, g, part) => roomOpaque(rec, g, part) && solidMaterial(g) && !g.sway && !g.swing;
     const ordinaryRecord = (rec, g, part) => !g.meshRig && !g.portalSurface && !g.lakeBody && !g.matrixCave &&
       (!rec.living || rec.livingClear) && part.plainCount === part.count;
     const drawParts = (kind, useProgram, excludeMirror = false, cull = false, matrixStage = 0, records = null, floorCapture = false) => {
       // The depth pre-pass's and the plain variant's programs take every per-draw setting the mesh program does.
       const depthPlain = useProgram === "plainDepth";
+      const solidDepth = useProgram === "depth" && res.stencil;
       const meshPass = useProgram === "mesh" || useProgram === "depth" || useProgram === "plain" || depthPlain;
       const drawRecords = records || cameraFeedSource?.captureRecords || (kind === "line" ? lineRecords : stageRecords[matrixStage]
         || (glassPass ? glassRecords : blendPass ? blendRecords : activeRecords));
@@ -6123,7 +6127,12 @@ void main() {
         if (stage !== matrixStage) continue;
         // Switch in place to preserve equal-depth ordering, including in
         // the reflection where a mixed record is drawn as one complete mesh.
-        if (paint) {
+        if (solidDepth) {
+          // Coverage is unconditional on a rigid opaque span. The same invariant
+          // vertex shader writes its depth without running any fragment discard.
+          const next = solidCoverage(rec, g, part) ? programs.solidDepth : initial;
+          if (program !== next) { program = next; gl.useProgram(program.prog); }
+        } else if (paint) {
           // Keep painted surfaces in their original draw order. Unlike the
           // room variant, ordinary plain retains canvas sampling and cutouts.
           const next = g.imageSurface && ordinaryRecord(rec, g, part) ? programs.plain : initial;
@@ -7640,6 +7649,9 @@ void main() {
         // Mark only samples that actually passed LESS. A fragment exactly
         // on the far plane must not match the cleared depth during colour.
         if (orderedDepth) {
+          gl.useProgram(pg.solidDepth.prog);
+          applyView(pg.solidDepth, eyeViewProj, camera.position);
+          gl.useProgram(pg.depth.prog);
           gl.enable(gl.STENCIL_TEST);
           gl.stencilFunc(gl.ALWAYS, 1, 1);
           gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
