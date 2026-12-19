@@ -8614,6 +8614,9 @@ const environmentSoundChecks = async () => {
     walk.update(body);
   }
   const stepContext = contexts.at(-1), curves = stepContext.curves;
+  record("footsteps: schedule cached dense curves without typed-array conversion at each plant",
+    curves.length === 36 && curves.every(curve => Array.isArray(curve) && curve.length === 14881 &&
+      curve.every(value => Number.isFinite(value) && Math.fround(value) === value)));
   const peaks = curves.map(curve => curve.reduce((p, v) => Math.max(p, Math.abs(v)), 0) * stepContext.gains[0].gain.value);
   walk.dispose();
   record("footsteps: sample at foot height once per plant and reuse eight quiet barefoot takes per floor on two voices",
@@ -44268,8 +44271,17 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
             (rims.length!==4 || rims[0]!==rims[2] || rims[1]!==rims[3]))outside.push([game.id,rims]);
       }
     }
-    return {checked,stages,legacy,outside};
+    // Cabinets are stretched to their individual height before packing.
+    // The lever and seat move by their nodes, leaving the stored mesh intact.
+    const C=BL.compactGeometry;
+    const cabinets=slots.every(({frame,seat,lever,deck,bulbs})=>[frame,seat.node,lever,deck,...bulbs].every(n=>{
+      if(!n)return true;
+      const g=n.geometry,data=C.storageOf(g);
+      return C.enabled?data?.positions instanceof Float64Array && data.count>0 && data.positions.every(Number.isFinite):!data;
+    }));
+    return {checked,stages,legacy,outside,cabinets};
   })()`);
+  record("Ember Den: all cabinet parts retain full precision after fitting",stops.cabinets,JSON.stringify(stops));
   record("Ember Den: all 18 boards describe wins and misses from older reel spins",stops.legacy===18,JSON.stringify(stops));
   record("Ember Den: bonus artwork, moving markers and result outlines stay on the glass",
     stops.checked>0 && stops.stages===60 && !stops.outside.length,JSON.stringify(stops));

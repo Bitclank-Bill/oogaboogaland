@@ -477,7 +477,12 @@
     // sky and read as two light patches either side. Over its top UPLITSPAN, on the front half, each face's lighting
     // normal has its upward part cut by up to UPLITK (the shape and colours unchanged; the renderers take normals over
     // a face's own), eased in toward the top
-    if (true) { const V = bellyG.verts, N = new Array(V.length).fill(0); let y0 = 1e9, y1 = -1e9, zc = 0;
+    // The completed poses keep double precision. Store each pair of
+    // positions and normals together once the topology stops changing.
+    if (true) {
+      const size = bellyG.verts.length, store = new Float64Array(size * 2);
+      const V = store.subarray(0, size), N = store.subarray(size);
+      V.set(bellyG.verts); bellyG.verts = V; let y0 = 1e9, y1 = -1e9, zc = 0;
       for (let i = 0; i < V.length; i += 3) { y0 = Math.min(y0, V[i + 1]); y1 = Math.max(y1, V[i + 1]); zc += V[i + 2]; } zc /= V.length / 3;
       const span = (y1 - y0) * 0.45, K = 0.85;
       for (const f of bellyG.faces) { let cy = 0, cz = 0, nx = 0, ny = 0, nz = 0; for (let k = 0; k < f.i.length; k++) { const a = f.i[k] * 3, c = f.i[(k + 1) % f.i.length] * 3; cy += V[a + 1]; cz += V[a + 2];

@@ -336,7 +336,7 @@
         y[i] = radius * (riffle ? 1 - Math.cos(a) : Math.cos(a) - Math.cos(angle));
         z[i] = riffle ? .42 - radius * Math.sin(a) : .42 + radius * (Math.sin(a) - Math.sin(angle));
       }
-      const v = flat.verts.slice();
+      const v = Float64Array.from(flat.verts);
       for (let j = 0; j < v.length; j += 3) {
         const f = (.42 - v[j + 2]) * n / .84, i = Math.min(n - 1, f | 0), u = f - i;
         v[j + 1] += y[i] + (y[i + 1] - y[i]) * u;

@@ -291,9 +291,14 @@
     for (const f of geo.faces) for (let k = 1; k + 1 < f.i.length; k++) split(f, f.i[0], f.i[k], f.i[k + 1], 0);
     return { ...geo, verts: V, faces, mark }; };
   // Normals again after the verts moved: each vertex the mean of the faces using it.
-  const renormal = (geo) => { const V = geo.verts, N = new Array(V.length).fill(0);
-    for (const f of geo.faces) { const [a, b, c] = f.i, e1 = [0, 1, 2].map((m) => V[b * 3 + m] - V[a * 3 + m]), e2 = [0, 1, 2].map((m) => V[c * 3 + m] - V[a * 3 + m]), n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
-      for (const i of f.i) for (let m = 0; m < 3; m++) N[i * 3 + m] += n[m]; }
+  const renormal = (geo) => { const V = geo.verts, N = new Float64Array(V.length);
+    for (const f of geo.faces) {
+      const a = f.i[0] * 3, b = f.i[1] * 3, c = f.i[2] * 3;
+      const ux = V[b] - V[a], uy = V[b + 1] - V[a + 1], uz = V[b + 2] - V[a + 2];
+      const vx = V[c] - V[a], vy = V[c + 1] - V[a + 1], vz = V[c + 2] - V[a + 2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      for (const i of f.i) { N[i * 3] += nx; N[i * 3 + 1] += ny; N[i * 3 + 2] += nz; }
+    }
     for (let i = 0; i < N.length; i += 3) { const l = Math.hypot(N[i], N[i + 1], N[i + 2]) || 1; N[i] /= l; N[i + 1] /= l; N[i + 2] /= l; } geo.normals = N; return geo; };
   // The old gorilla's torso as the vests were modelled on it: its box half-width by height, its depth, its top and where
   // its arms hang from (its legs hang from y 0).
@@ -324,7 +329,7 @@
       geometry = { ...geometry, faces: geometry.faces.filter((f) => !all(f, opts.drop) || (opts.rigid && all(f, opts.rigid))) }; }
     const mark0 = []; if (opts.rigid) for (const f of geometry.faces) { const G = geometry.verts, g0 = opts.rigid(G[f.i[0] * 3], G[f.i[0] * 3 + 1], G[f.i[0] * 3 + 2]);
       if (g0 && f.i.every((k) => opts.rigid(G[k * 3], G[k * 3 + 1], G[k * 3 + 2]) === g0)) for (const k of f.i) mark0[k] = g0; }
-    const g = pattern(geometry, opts, opts.rigid ? mark0 : null), V = g.verts, out = new Array(V.length), onArm = new Set(), rigid = [];
+    const g = pattern(geometry, opts, opts.rigid ? mark0 : null), V = g.verts, out = new Float64Array(V.length), onArm = new Set(), rigid = [];
     const under = opts.under; let z0 = 0; if (under) { z0 = Infinity; const G = geometry.verts; for (let n = 0; n < G.length; n += 3) if (under(G[n], G[n + 1], G[n + 2])) z0 = Math.min(z0, G[n + 2]); }
     const P = opts.panels, oldX = (y) => P && y > P.y0 && y < P.y1 ? P.side : opts.oldHx || OLD.hx(y), oldZ = (y, z) => P && z < 0 && y > P.y0 && y < P.y1 ? P.back : OLD.hz;
     const place = (x, y, z) => { const hx = oldX(y), hz = oldZ(y, z), sideOut = Math.max(Math.abs(x) - hx, Math.abs(z) - hz), topOut = y - OLD.top;
@@ -334,7 +339,7 @@
       if (ny < 0.3 && opts.drape !== false && (y < 0.22 || z < -0.38 || (under && under(x, y, z)))) for (let h = ny + 0.03; h < Math.min(0.3, ny + 0.45); h += 0.03) { const up = W.side(h, s.cz, dx, dz); if (up && (!hit || Math.hypot(up.p[0], up.p[2] - s.cz) > Math.hypot(hit.p[0], hit.p[2] - s.cz))) hit = { ...up, p: [up.p[0], ny, up.p[2]] }; }
       if (!hit) return { p: [x, ny, z], n: [0, 0, z < 0 ? -1 : 1] };
       const d = under && under(x, y, z) ? 0.004 + (z - z0) * hug : gap + Math.max(0, sideOut) * hug; return { p: [hit.p[0] + hit.n[0] * d, ny, hit.p[2] + hit.n[2] * d], n: hit.n }; };
-    const along = opts.surfaceNormals ? new Array(V.length).fill(0) : null;
+    const along = opts.surfaceNormals ? new Float64Array(V.length) : null;
     for (let i = 0; i < V.length; i += 3) { if (g.mark && g.mark[i / 3]) { rigid.push(i); continue; } const q = place(V[i], V[i + 1], V[i + 2]);
       if (q.arm) onArm.add(i / 3); out[i] = q.p[0]; out[i + 1] = q.p[1]; out[i + 2] = q.p[2]; if (along) { along[i] = q.n[0]; along[i + 1] = q.n[1]; along[i + 2] = q.n[2]; } }
     const groups = new Map(); for (const i of rigid) { const k = g.mark[i / 3]; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(i); }
