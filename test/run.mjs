@@ -20645,7 +20645,7 @@ const donationResumeCheck = async () => {
   const second = sockets.at(-1);
   second.onopen(); tally(9);
   const quiet = [...timers][0].ms;
-  await D.invoice({ sats: 1000 });
+  const quote = await D.invoice({ sats: 1000 });
   const paying = timers.size === 1 && [...timers][0].ms < quiet;
   fire();
   const third = sockets.at(-1);
@@ -20653,8 +20653,25 @@ const donationResumeCheck = async () => {
     && !D.state.synced && D.state.tally.count === 9;
   third.onopen(); tally(9);
   const recovered = recovering && second.closed && !second.onmessage && [...timers][0].ms < quiet;
-  await D.onchain("request");
-  const switched = timers.size === 1 && [...timers][0].ms === quiet;
+  // Back can return to the same Lightning QR both before an address arrives and after it is shown.
+  const kioskContext = { window: { BL: { jumbotronFont: { GLYPH_W: 5, GLYPH_H: 7, TRACKING: 1 }, qr: { encode: () => ({ size: 1, modules: [1] }) }, donations: D } },
+    document: { createElement: () => ({ getContext: () => ({}) }) } };
+  for (const name of ["factory-kiosk-core", "factory-kiosk"]) runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), kioskContext);
+  let address;
+  const kiosk = kioskContext.window.BL.factoryKiosk.create({ real: true, open: () => true, link: () => "/lightning", testNetwork: () => "signet",
+    bananasFor: () => 1, invoice: async () => quote, onchain: request => (address = D.onchain(request)), waitFor: D.waitFor });
+  const press = key => kiosk.key({ key });
+  kiosk.start();
+  for (const k of ["Enter", "1", "0", "0", "0", "Enter"]) press(k);
+  await Promise.resolve();
+  press("O"); press("Escape"); press("Enter");
+  await address;
+  const late = kiosk.state === "invoice" && kiosk.invoice.id === "tip" && [...timers][0].ms < quiet;
+  press("Escape"); press("O"); await address;
+  const shown = kiosk.state === "chain";
+  press("Escape"); press("Enter");
+  const switched = late && shown && kiosk.state === "invoice" && kiosk.invoice.id === "tip" && timers.size === 1 && [...timers][0].ms < quiet;
+  kiosk.stop();
   document.hidden = true; document.dispatchEvent(new Event("visibilitychange"));
   const listening = !third.closed;
   document.hidden = false; document.dispatchEvent(new Event("visibilitychange"));
@@ -20681,7 +20698,7 @@ const donationResumeCheck = async () => {
   stop();
   const count = sockets.length;
   window.dispatchEvent(new Event("online")); document.dispatchEvent(new Event("visibilitychange"));
-  record("donation socket: a silent Lightning wait, wallet return and network recovery preserve on-chain notices, catch up once and release both sockets on stop",
+  record("donation socket: Back preserves the Lightning wait, wallet return and network recovery preserve on-chain notices, catch up once and release both sockets on stop",
     paying && recovered && switched && listening && returned && caughtUp && online && sockets.length === count && fourth.closed && sockets.at(-1).closed && !timers.size,
     JSON.stringify({ paying, recovered, switched, listening, returned, caughtUp, online, played, seen, timers: timers.size }));
 };

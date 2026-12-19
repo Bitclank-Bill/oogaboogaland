@@ -127,18 +127,13 @@
     if (handle !== undefined) body.handle = sanitize(handle, HANDLE_MAX).replace(/^@+/, "").trim() || "anon";
     return call("/donations/note", body);
   };
+  // Asking for an address leaves Lightning payable on Back, so its shorter socket wait lasts until payment or expiry.
   // Switches a request's invoice to on-chain as well: `{ address, sats }`, the address and what to send there (more than
   // the invoice when the store adds a network fee), checked, or `{ error }` (`expired` once the invoice has).
   const onchain = async (request) => {
     const r = await call("/donations/onchain", { request });
     if (r.error) return r;
     if (typeof r.address !== "string" || !/^[0-9A-Za-z]{14,100}$/.test(r.address) || !Number.isInteger(r.sats) || r.sats <= 0) return { error: "invalid" };
-    for (const own of ownInvoices.values()) {
-      if (own.request !== request) continue;
-      own.lightningUntil = 0;
-      if (state.synced) watchSocket();
-      break;
-    }
     return { address: r.address, sats: r.sats };
   };
   // The invoices the kiosk let the visitor go from with an on-chain address shown and nothing received, kept for the
