@@ -5542,6 +5542,12 @@ const characterChecks = async () => {
   for (const form of ["ape", "code"]) {
     const M = BL.clankerModel, rig = M.rig(M.sets.B, form);
     collect(rig.root);
+    // The first weld's back can be repainted. Static face data in subsequent
+    // poses is shared, but their contours and lighting must move independently.
+    const first = M.weld(rig, 0), low = M.weld(rig, 1), high = M.weld(rig, rig.weldGeos.length - 1);
+    record("clanker " + form + ": welds share static faces and keep the moving surface separate",
+      low.faces === high.faces && first.faces !== low.faces && first.faces[0].color !== low.faces[0].color &&
+      low.verts !== high.verts && low.normals !== high.normals && low.verts.some((v, i) => v !== high.verts[i]));
     if (rig.rainHosts) for (let f = 0; f < 60; f++) {
       rig.rain((f + 0.5) / 12);
       for (const [, layer] of rig.rainHosts) if (layer.geometry) { rainFrames.add(layer.geometry); mirrorGeometries.add(layer.geometry); }

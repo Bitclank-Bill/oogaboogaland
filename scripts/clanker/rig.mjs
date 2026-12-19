@@ -1376,14 +1376,24 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
     const gb = yield* posed(torsoShellSteps(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", top, jb, slice)); yield* posed(PAUSE(slice));
     // The rig takes the chest and the live sleeve from weld zero. Later
     // poses need only the local belly and its cut edge. Only sleeve faces
-    // can change winding in the join below. Keep each belly independently
-    // paintable (the code form widens its pigments on first use).
+    // can change winding in the join below. Weld zero owns the mutable
+    // paint. Later welds share a face table while topology and pigments
+    // match. Widening the code form replaces the affected colour entries.
     if (chest) {
-      const ref = MERGED.get(form + ":colors");
+      const ref = MERGED.get(form + ":colors"), faces = chest.faces;
       if (gb.faces.length !== chest.count) throw new Error("weld belly face count changed");
+      let reuse = !!faces;
       for (let i = 0; i < gb.faces.length; i++) {
-        const f = gb.faces[i]; f.color = ref[i][0].slice(); f.emissive = ref[i][1];
+        const f = gb.faces[i];
+        f.color = ref[i][0]; f.emissive = ref[i][1];
+        if (!reuse) continue;
+        const prev = faces[i];
+        if (prev.color !== f.color || prev.emissive !== f.emissive || prev.ang !== f.ang ||
+            prev.dash !== f.dash || prev.rain !== f.rain || prev.rainK !== f.rainK || prev.i.length !== f.i.length) reuse = false;
+        else for (let j = 0; j < f.i.length; j++) if (prev.i[j] !== f.i[j]) { reuse = false; break; }
       }
+      if (reuse) gb.faces = faces;
+      else chest.faces = gb.faces;
       return { belly: lightBelly(characterGeometry(gb)), live: { a: jb.edge.pts } };
     }
     // (b107: the front as the pieces are shown apart: the belly and the chest whole, built as build() builds them)
