@@ -2845,6 +2845,24 @@
       sitter: null, walkAt: { x: x - 0.9 * sx, z: z + 0.9 * cz }
     }));
     const seats = benches.concat(discSeats);
+    // Leave the centre of every view and the full width of narrow bays
+    // clear. The north gallery has room for a seat either side of centre.
+    for (const view of island.headquarters.windows) {
+      if (view.kind !== "panorama" || view.width < 14) continue;
+      const radius = view.radius - 2.1;
+      const offsets = view.angle === 0 ? [-2.15, 2.15] : [-2.45 * Math.sign(view.angle)];
+      for (const offset of offsets) {
+        const a = view.angle + offset / radius, sx = Math.sin(a), sz = -Math.cos(a);
+        const x = radius * sx, z = radius * sz, ry = Math.atan2(sx, sz);
+        const node = createNode({ position: { x, y: view.floor, z }, rotation: { x: 0, y: ry, z: 0 },
+          geometry: headquartersModels.loungeChair(view.basement ? 1 : 0) });
+        addChild(root, node);
+        placed.push(node);
+        solids.add(node);
+        seats.push({ kind: "chair", x, y: view.floor + headquartersModels.seatHeight, z, floor: view.floor, ry,
+          seatFront: 0.41, frontClearance: 0.16, sitter: null, walkAt: { x: x + sx * 1.1, z: z + sz * 1.1 } });
+      }
+    }
     const entrances = [], lights = [], mattresses = [], ladders = [], roomSigns = [], rampMarkers = [], lazyBeds = [];
     const addEntrance = (node, roomIndex, lower, ramp = false) => {
       node.sightSolid = true;
@@ -7161,7 +7179,7 @@
     else if (action === ROLL_ACTION) crew.dropRoll();
     else if (action === STAND_ACTION) crew.standPlayer(pilot.player, true);
     else if (action.kind === "architect-chair") architectCave.sit();
-    else if (action.kind === "bench" || action.kind === "hollow") crew.sitPlayer(action);
+    else if (action.kind === "bench" || action.kind === "chair" || action.kind === "hollow") crew.sitPlayer(action);
     else if (action === HAMMOCK_FULL) hud.toast("The hammock is occupied: one Ooga at a time");
     else if (action.kind === "hammock") restInHammock(action);
     else if (action.sleep) crew.sleepPlayer(action);
@@ -7947,6 +7965,9 @@
         hud.setAct("SIT");
       } else if (action.kind === "hollow") {
         hud.hint(COARSE ? "Tap SIT to rest in the hollow" : "Press Space to rest in the hollow");
+        hud.setAct("SIT");
+      } else if (action.kind === "chair") {
+        hud.hint(COARSE ? "Tap SIT to enjoy the view" : "Press Space to enjoy the view");
         hud.setAct("SIT");
       } else if (action.kind === "bench") {
         hud.hint(COARSE ? "Tap SIT to sit facing the fire" : "Press Space to sit facing the fire");

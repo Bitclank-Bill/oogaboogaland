@@ -23589,7 +23589,7 @@ const hubBunkLadders = { name: "bunk ladders", why: "regression: walking into a 
   })()`);
   record("Bunk ladders reach each upper mattress and allow a pause and immediate return", r.matched && r.mounted && r.held && r.landed && r.up && r.descending && r.down, JSON.stringify(r));
 } };
-const hubHearth = { name: "hq hearth", why: "playthrough: visitors can use both ends of every HQ log and each worn hollow on the moving Disc, then stand on clear ground", run: async (b) => {
+const hubHearth = { name: "hq hearth", why: "playthrough: visitors can use both ends of every HQ log, every outlook chair and each worn hollow on the moving Disc, then stand on clear ground", run: async (b) => {
   const result = await b.evaluate(`(() => {
     const B = __ooga, H = B.headquarters, seats = H.seats, failed = [];
     B.pilot.possess(B.cavemen.get("w-s-bitcoin"));
@@ -23604,7 +23604,8 @@ const hubHearth = { name: "hq hearth", why: "playthrough: visitors can use both 
       B.advance(0.1);
       const sat = B.crew.sitPlayer(seat), player = B.crew.player;
       B.advance(0.1);
-      const facing = Math.cos(player.root.rotation.y - Math.atan2(-seat.x, -seat.z));
+      const target = seat.kind === "chair" ? Math.atan2(seat.x, seat.z) : Math.atan2(-seat.x, -seat.z);
+      const facing = Math.cos(player.root.rotation.y - target);
       const held = sat && seat.sitter === player && player.camp.seat === seat && facing > 0.99 && !player.camp.burning;
       const up = B.crew.standPlayer(), at = player.root.position;
       if (!held || !up || seat.sitter || Math.hypot(at.x - p.x, at.z - p.z) > 0.01) failed.push({ p, held, up, facing });
@@ -23651,14 +23652,15 @@ const hubHearth = { name: "hq hearth", why: "playthrough: visitors can use both 
       BL.net.serverNow = clock;
       B.advance(1 / 60);
     }
-    return { drift, low, high, hq: seats.filter(s => s.floor === -12.5).length, disc: seats.filter(s => s.floor === B.headquarters.disc.position.y).length, failed, trips };
+    return { drift, low, high, hq: seats.filter(s => s.kind === "bench" && s.floor === -12.5).length, chairs: seats.filter(s => s.kind === "chair").length, disc: seats.filter(s => s.floor === B.headquarters.disc.position.y).length, failed, trips };
   })()`);
   record("Disc carries standing and seated players through its full rise and fall",
     result.drift < 0.001 && result.low === Math.fround(-38.55) && result.high === Math.fround(-36.45), JSON.stringify(result));
   record("HQ travel: Map reaches both tiers of each hall and Disc, then returns to the meadow",
     result.trips.every(([place, arrived, feet, deck, support], i) => arrived === true && Math.abs(feet - [-12.5, -7, -23.5, -18, support, 0][i]) < 0.01
       && (place !== "disc" || Math.abs(deck + 37.5) <= 1.05 && Math.abs(support - deck) < 0.15)), JSON.stringify(result.trips));
-  record("HQ log seats and worn Disc hollows face the centre and have a clear exit", result.hq === 12 && result.disc === 24 && !result.failed.length, JSON.stringify(result));
+  record("HQ logs and Disc hollows face in, outlook chairs face out and all have a clear exit",
+    result.hq === 12 && result.disc === 24 && result.chairs === 6 && !result.failed.length, JSON.stringify(result));
 } };
 scene("hub", { label: "hq office", query: "pos=0&net=0&islandworld=0&fps=30", opts: { readyMs: 70000 }, steps: [hubOffice, hubHearth, hubBunkLadders] });
 scene("hub", { label: "hq office phone", query: "pos=0&net=0&islandworld=0&fps=30", opts: { w: 390, h: 844, mobile: true, readyMs: 70000 }, steps: [hubOffice, hubHearth] });

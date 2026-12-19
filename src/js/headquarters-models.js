@@ -1,5 +1,5 @@
 // Geometry for the underground HQ and its basement. Hall and passage finishes follow the terrain profile.
-// Cached pieces include `room`, `roomEntrance`,
+// Cached pieces include `room`, `loungeChair`, `roomEntrance`,
 // `rampEntrance`, `mattress` (blanket plus a pillow carrying the same LifeHash a quarter turn round),
 // `roomSign` (the first eight hex of that hash), `MATTRESS` and `ROOM_RADIUS`. Signs and beds reuse geometry
 // by the stable room key, independent of the tier and the order of doors.
@@ -725,6 +725,36 @@
     return merge(...parts);
   };
   const room = cached(() => benchGeometry(benches));
+  // Low timber arms and a slatted back, leaning away from local +z.
+  // The two upholstery colours share the same seat height as the logs.
+  const loungeChair = BL.models.variants(deep => {
+    const { bevelBox, moved, turnedX, turnedZ } = BL.models;
+    const parts = [], oak = "#92542d", bark = "#5a3422", honey = "#bd8046", flax = "#e6b972";
+    const cloth = deep ? "#367774" : "#a34b30", seam = deep ? "#244e4e" : "#743424";
+    const back = piece => parts.push(moved(turnedX(piece, -0.29), 0, 0.44, -0.43));
+    for (const x of [-0.56, 0.56]) {
+      for (const z of [-0.39, 0.32]) {
+        parts.push(bevelBox({ w: 0.13, h: 0.79, d: 0.14, color: bark, offset: { x, y: 0.395, z } }));
+        for (const y of [0.63, 0.68]) parts.push(box({ w: 0.145, h: 0.034, d: 0.155, color: honey, offset: { x, y, z } }));
+      }
+      parts.push(bevelBox({ w: 0.19, h: 0.11, d: 1.08, color: honey, offset: { x, y: 0.8, z: -0.04 } }));
+      back(bevelBox({ w: 0.12, h: 1.15, d: 0.13, color: oak, offset: { x, y: 0.54 } }));
+    }
+    parts.push(bevelBox({ w: 1.12, h: 0.14, d: 0.93, color: oak, offset: { y: 0.35, z: -0.04 } }));
+    parts.push(bevelBox({ w: 0.98, h: 0.17, d: 0.86, color: cloth, offset: { y: seatHeight - 0.085, z: -0.02 } }));
+    for (let i = 0; i < 5; i++) back(bevelBox({ w: 1.06, h: 0.19, d: 0.1, color: i % 2 ? oak : honey, offset: { y: 0.12 + i * 0.21 } }));
+    back(bevelBox({ w: 0.97, h: 0.9, d: 0.14, color: cloth, offset: { y: 0.55, z: 0.11 } }));
+    back(bevelBox({ w: 1.21, h: 0.12, d: 0.17, color: bark, offset: { y: 1.07 } }));
+    // The same three diamonds show on the cushion and on the approach.
+    for (const z of [0.19, -0.06]) {
+      back(box({ w: 0.93, h: 0.18, d: 0.018, color: seam, offset: { y: 0.79, z } }));
+      for (const x of [-0.17, 0, 0.17]) {
+        const w = x ? 0.065 : 0.105;
+        back(moved(turnedZ(box({ w, h: w, d: 0.022, color: flax }), Math.PI / 4), x, 0.79, z + Math.sign(z) * 0.01));
+      }
+    }
+    return merge(...parts);
+  });
   // Cold Storj's dry surround (scene-keep-halls.js), without loading the deferred
   // halls. The same bevelled mesh supplies the collision shell, including the coping.
   const hearth = cached(() => {
@@ -845,5 +875,5 @@
     geo.bunk = { ...BUNK, ladder: { x: ladderX, z: ladderZ, width: ladderWidth } };
     return geo;
   });
-  BL.headquartersModels = { hall, passage, disc, room, hearth, benches, discHollows, seatHeight, roomEntrance, rampEntrance, mattress, mattressSteps, mattressPlaceholder, roomSign, rampMarkerLabel, rampMarkerArrow, bunkFrame, BUNK, MATTRESS, ROOM_RADIUS };
+  BL.headquartersModels = { hall, passage, disc, room, hearth, benches, loungeChair, discHollows, seatHeight, roomEntrance, rampEntrance, mattress, mattressSteps, mattressPlaceholder, roomSign, rampMarkerLabel, rampMarkerArrow, bunkFrame, BUNK, MATTRESS, ROOM_RADIUS };
 })();
