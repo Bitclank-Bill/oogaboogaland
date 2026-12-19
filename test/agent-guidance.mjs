@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -54,6 +54,9 @@ for (const config of [".codex/hooks.json", ".claude/settings.json"]) {
       assert.doesNotMatch(hookSpecificOutput.additionalContext, /private prompt|private text|local draft|upstream\n/);
       return hookSpecificOutput.additionalContext;
     }
+    const offline = () => write("github.mjs", "globalThis.fetch = async () => { throw new Error('offline'); };");
+    offline();
+    assert.match(hook("SessionStart"), /unverified.*GitHub.*withhold unverified facts/);
     publish("a", "old\n");
     const first = hook("SessionStart");
     assert.match(first, /Different from checkout: AGENTS.md/);
@@ -62,12 +65,23 @@ for (const config of [".codex/hooks.json", ".claude/settings.json"]) {
     const next = hook("UserPromptSubmit");
     assert.match(next, /Changed on rock since the last check: docs\/guide.md/);
     assert.match(next, /Different from checkout: AGENTS.md, docs\/guide.md/);
-    write("github.mjs", "globalThis.fetch = async () => { throw new Error('offline'); };");
-    assert.match(hook("UserPromptSubmit"), /Unverified.*bbbbbbbb/);
+    const copy = next.match(/docs\/guide\.md -> (untracked\/agent-guide-[a-f0-9]{40}\.md)/)[1];
+    assert.equal(readFileSync(join(dir, copy), "utf8"), "new\n");
+    assert.doesNotMatch(next, /new\n|docs\/private\.md ->/);
+    write(copy, "corrupt");
+    hook("UserPromptSubmit");
+    assert.equal(readFileSync(join(dir, copy), "utf8"), "new\n");
+    offline();
+    const stale = hook("UserPromptSubmit");
+    assert.match(stale, /Unverified.*bbbbbbbb/);
+    assert.doesNotMatch(stale, / -> untracked/);
     const show = (mode) => execFileSync(process.execPath, ["scripts/agent-guidance.mjs", mode, "docs/guide.md"], { cwd: dir, env, encoding: "utf8" });
     assert.match(show("--read"), /new\n/);
     assert.match(show("--diff"), /-old\n\+new/);
     assert.equal(readFileSync(join(dir, "AGENTS.md"), "utf8"), "local draft\n");
     assert.doesNotMatch(readFileSync(join(dir, "untracked/agent-guidance.json"), "utf8"), /private|local draft/);
+    publish("c", "old\n");
+    hook("UserPromptSubmit");
+    assert.ok(!existsSync(join(dir, copy)));
   });
 }
