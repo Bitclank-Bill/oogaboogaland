@@ -43967,6 +43967,20 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
 // The gallery checks start from a fresh save. None may depend on a particular
 // car being parked, or on a previous passenger having opened a floor picker.
 scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSavedSpot({x:34.15,y:-14.4,z:-37})},steps:[{name:"Visit the underwater galleries",why:"playthrough: both floors support a visit from the lift through the suites to the volcano windows",run:async b=>{
+  // Regression: the minute sweep painted every unused belly pose in the room.
+  // Keep the steps a second wearer has shown even when the first is standing.
+  const retained=await b.evaluate(`(()=>{
+    const server=BL.scenes.poker.debug.poker.slotGuests.server,rig=server.body.rig;
+    const peer=BL.clankerDress.look(rig.look,()=>{}), live=new Set();
+    const k=peer.weldGeos.findIndex(g=>!g), mesh=BL.clankerModel.weld(peer,k<0?0:k);
+    const count=()=>rig.weldGeos.filter(Boolean).length;
+    const before=count();
+    server.liveGeometry(live);
+    return {before,after:count(),total:rig.weldGeos.length,kept:live.has(mesh),
+      owned:rig.weldGeos.every(g=>!g || live.has(g)),separate:peer.sleeveNode.geometry!==rig.sleeveNode.geometry};
+  })()`);
+  record("Ember Den: cleanup retains used waiter poses without painting the rest or sharing moving sleeves",
+    retained.before<retained.total && retained.after===retained.before && retained.kept && retained.owned && retained.separate,JSON.stringify(retained));
   const thresholds=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,rows=[];
     for(const x of [-34.1,22.1])for(const y of [-14.4,-27.6])for(const z of [-34.55,-33.85]){
