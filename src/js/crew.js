@@ -503,6 +503,7 @@
         const probe = air ? feet : driving ? y : y + PET_STEP;
         const floor = groundAt(bx, bz, probe, probe, cave), bottom = air ? feet : floor;
         if (!Number.isFinite(floor) || (air ? floor > feet : floor - y > step || !driving && y - floor > step)
+          || driving && ctx.abyssAt && ctx.abyssAt(bx, bz, floor, cave)
           || keptOff(cave.pet, bx, bz, floor)
           || !clear(ax, az, bx, bz, air ? feet : y, clearance, cave)
           || !air && !walkable(bx, bz, bx, bz, floor, clearance, cave)

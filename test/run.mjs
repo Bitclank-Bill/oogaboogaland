@@ -22400,11 +22400,15 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
 const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pets run with their Ooga or catch up before using safe relocation", run: async (b) => {
   const out = await b.evaluate(`(() => {
     const { createNode, addChild } = BL.scene, dt = 1 / 60, walk = BL.pilot.WALK.speed, sprint = walk * BL.pilot.WALK.run;
+    let rim = Infinity;
     const make = (name, blocked = false, species = null) => {
       const root = createNode(), cave = BL.models.caveman(BL.contributors.traitsFor(name));
       addChild(root, cave.root);
       cave.baseY = cave.root.position.y; cave.root.visible = true;
-      const pets = BL.crew.createPets({ groundAt: () => 0, walkable: (x, z, nx, nz) => !blocked || x === nx && z === nz }, root);
+      const pets = BL.crew.createPets({
+        groundAt: (x, z) => z > rim ? -120 : 0, abyssAt: (x, z, y) => y === -120,
+        walkable: (x, z, nx, nz) => !blocked || x === nx && z === nz
+      }, root);
       if (species) {
         // A published rig has no wardrobe size tag and can still have its previous pet's hat flag.
         BL.scene.removeChild(cave.root, cave.parts.dog);
@@ -22523,6 +22527,15 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     for (let i = 0; i < 30; i++) tick();
     const together = mount.z > z0 + 1 && mount.reptile.phase > beat0
       && Math.hypot(owner.root.position.x - mount.x, owner.root.position.z - mount.z) < .001;
+    // Keep walking toward the Hub's unseen abyss floor, with and without a rider.
+    const stopsAtRim = () => {
+      const z = mount.z;
+      rim = z + .01;
+      tick();
+      rim = Infinity;
+      return mount.z === z && mount.feet === 0;
+    };
+    const mountedRim = stopsAtRim();
     // Swing the camera a quarter turn. W now travels along +X and D along +Z.
     // Watch the actual joints through each change of direction, including the reversals.
     let directions = true, spread = true;
@@ -22551,8 +22564,9 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     driver.start(owner); axes.y = 1;
     for (let i = 0; i < 20; i++) tick();
     const solo = owner.root.position.z === parkedZ && mount.z > beforeSolo && mount.node.cameraHidden;
+    const soloRim = stopsAtRim();
     driver.stop();
-    const riding = { reversed, mounted, seated, together, directions, spread, landed, solo, restored: !mount.node.cameraHidden,
+    const riding = { reversed, mounted, seated, together, mountedRim, directions, spread, landed, solo, soloRim, restored: !mount.node.cameraHidden,
       small: !BL.petControl.rideable(dragon.pet) };
     const low = BL.reptilePets.create("crocodile", cave);
     delete low.petSize; low.scale.y = 0.2;
