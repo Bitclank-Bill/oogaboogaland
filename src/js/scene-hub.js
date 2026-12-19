@@ -1705,10 +1705,11 @@
     c.level = level;
   };
   // The board stands beside the lab's right lamp, where the terminal stood, and turns its face to the pile.
-  const CHALKBOARD_X = 6.41, CHALKBOARD_Z = 2.34, CHALKBOARD_YAW = -0.315, CHALKBOARD_SCALE = 1.4;
-  // Writing on the chalkboard takes an Ooga standing in front of it, within the reach the Sphere's keypad allows
-  // (timechain-models.js KEYPAD_REACH), its feet about level with the board's foot.
-  const CHALKBOARD_REACH = 2.4, CHALKBOARD_RISE = 1.2;
+  // Keep the west end of the 40-cell chalk tray fixed as the easel grows towards the north pass.
+  const CHALKBOARD_YAW = -0.315, CHALKBOARD_SCALE = 2.1;
+  const CHALKBOARD_SHIFT = (CHALKBOARD_SCALE - 1.4) * 20 / 16;
+  const CHALKBOARD_X = 6.41 + Math.cos(CHALKBOARD_YAW) * CHALKBOARD_SHIFT;
+  const CHALKBOARD_Z = 2.34 - Math.sin(CHALKBOARD_YAW) * CHALKBOARD_SHIFT;
   let chalkboardDressing = null, chalkboardClearance = null;
   const placeChalkboard = (m, group) => {
     const sr = Math.sin(m.ry), cr = Math.cos(m.ry);
@@ -2044,7 +2045,13 @@
       }
     };
     for (const camp of CAMPS) plantHammock(camp, offRuns, stands, plant);
-    northPalm(-1);
+    // Carry the west palm along with the east end of the chalk tray, preserving its offset from the corner.
+    const board = chalkboardClearance;
+    if (board) {
+      const along = 20 / 16 * CHALKBOARD_SCALE + 1.09643, front = 0.64244;
+      const palm = plant(board.x + board.rightX * along + board.frontX * front, board.z + board.rightZ * along + board.frontZ * front);
+      if (palm) meadowPalms.push(palm);
+    } else northPalm(-1);
     northPalm(1);
     // Best candidate: of PALM_CANDIDATES seeded spots each time, the fitting one farthest from the palms already
     // standing, so they spread evenly at every distance from the pile, none nearer another than PALM_GAP. The radius
@@ -7002,13 +7009,7 @@
   const CHALK_ACTION = { kind: "chalkboard" };
   // Whether a body 1.1 m over feet at (x, z) stands where it may write on the chalkboard: in front, within reach.
   // A chat's copy has no chalkboard.
-  const nearChalkboard = (x, y, z) => {
-    const b = chalkboardClearance;
-    if (!b || copyOn) return false;
-    const dx = x - b.x, dz = z - b.z;
-    return dx * dx + dz * dz < CHALKBOARD_REACH * CHALKBOARD_REACH && dx * b.frontX + dz * b.frontZ > 0
-      && Math.abs(y - 1.1 - b.y) < CHALKBOARD_RISE;
-  };
+  const nearChalkboard = (x, y, z) => !copyOn && !!chalkboardClearance && BL.chalkBoard.near(x, y - 1.1, z);
   // The driven Ooga, if it may write on the board now; else why not, for a toast.
   const chalkboardRefusal = () => {
     const player = pilot.player, at = player && player.root.position;
