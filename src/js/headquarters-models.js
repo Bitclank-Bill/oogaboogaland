@@ -406,21 +406,12 @@
   // playable support mesh for the height at each joint, including the tighter inside bends.
   const passage = (island, ramp) => {
     const geo = BL.models.geometry(), route = ramp.samples, w = ramp.width;
-    // The first half metre of level support is cut on a quarter-metre
-    // grid. Carry a flared sill past its furthest corner onto the dirt.
-    if (!ramp.basement) {
-      const { from, axis } = ramp;
-      for (const band of bands) {
-        const d = band * 5;
-        geo.verts.push(from.x - 0.8 * axis.x - d * axis.z, from.y + 0.012, from.z - 0.8 * axis.z + d * axis.x);
-      }
-    }
     for (let i = 0; i < route.length; i++) {
       const p = route[i], a = route[Math.max(0, i - 1)], b = route[Math.min(route.length - 1, i + 1)];
-      const dx = b.x - a.x, dz = b.z - a.z, unit = w / Math.hypot(dx, dz);
+      // Square the first row to the doorway, before the curve starts.
+      const dx = i ? b.x - a.x : ramp.axis.x, dz = i ? b.z - a.z : ramp.axis.z, unit = w / Math.hypot(dx, dz);
       for (let k = 0; k < bands.length; k++) {
-        const sill = !ramp.basement && i === 0 && (k === 0 || k === bands.length - 1);
-        const d = bands[k] * unit * (sill ? 1.25 : 1), x = p.x - d * dz, z = p.z + d * dx;
+        const d = bands[k] * unit, x = p.x - d * dz, z = p.z + d * dx;
         const y = island.supportAt(x, z, p.y, 0.3);
         geo.verts.push(x, (Math.abs(y - p.y) < 0.2 ? y : p.y) + 0.012, z);
       }

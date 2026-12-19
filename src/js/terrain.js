@@ -1379,16 +1379,29 @@
     for (let gx = 0; gx < SX; gx++) {
       for (let gz = 0; gz < SZ; gz++) { if (due(slice, 63)) yield* pause(slice);
         if (!rampCells[gx * SZ + gz]) continue;
-        const wx = gx * UNIT + ORIGIN.x, wz = gz * UNIT + ORIGIN.z, v = rampGeometry.verts.length / 3, i = gx * (SZ + 1) + gz;
+        const wx = gx * UNIT + ORIGIN.x, wz = gz * UNIT + ORIGIN.z, i = gx * (SZ + 1) + gz;
         const ramp = headquartersRamps[rampCells[gx * SZ + gz] - 1];
-        const corners = [[wx, rampHeights[i], wz], [wx, rampHeights[i + 1], wz + UNIT], [wx + UNIT, rampHeights[i + SZ + 2], wz + UNIT], [wx + UNIT, rampHeights[i + SZ + 1], wz]], clipped = [];
+        const corners = [[wx, rampHeights[i], wz], [wx, rampHeights[i + 1], wz + UNIT], [wx + UNIT, rampHeights[i + SZ + 2], wz + UNIT], [wx + UNIT, rampHeights[i + SZ + 1], wz]], clipped = [], apron = [];
         for (let n = 0; n < 4; n++) {
           const a = corners[n], b = corners[(n + 1) % 4];
           const da = (a[0] - ramp.from.x) * ramp.axis.x + (a[2] - ramp.from.z) * ramp.axis.z, db = (b[0] - ramp.from.x) * ramp.axis.x + (b[2] - ramp.from.z) * ramp.axis.z;
           if (da >= 0) clipped.push(a);
-          if ((da < 0) !== (db < 0)) { const t = da / (da - db); clipped.push([a[0] + (b[0] - a[0]) * t, 0, a[2] + (b[2] - a[2]) * t]); }
+          else apron.push(a);
+          if ((da < 0) !== (db < 0)) {
+            const t = da / (da - db), join = [a[0] + (b[0] - a[0]) * t, 0, a[2] + (b[2] - a[2]) * t];
+            clipped.push(join);
+            apron.push(join);
+          }
+        }
+        // The carve crosses the doorway by half a metre. Keep its meadow
+        // half at the same level as rampFloorAt, up to the exact cut line.
+        if (apron.length >= 3) {
+          const base = rampGeometry.verts.length / 3;
+          for (const p of apron) rampGeometry.verts.push(p[0], 0, p[2]);
+          for (let n = 1; n < apron.length - 1; n++) rampGeometry.faces.push({ i: [base, base + n, base + n + 1], color: PALETTE[P.path], emissive: 0 });
         }
         if (clipped.length < 3) continue;
+        const v = rampGeometry.verts.length / 3;
         for (const p of clipped) { rampGeometry.verts.push(...p); }
         const frame = headquartersFrames[rampCells[gx * SZ + gz] - 1], dx = wx + UNIT / 2 - frame.x, dz = wz + UNIT / 2 - frame.z;
         const along = dx * frame.ox + dz * frame.oz, across = Math.abs(dz * frame.ox - dx * frame.oz);
@@ -2590,5 +2603,5 @@
     return rememberIsland(cacheKey, BL.terrainSnapshot.create(snapshot));
   };
   const island = (options) => finishBuild(islandSteps(options, null));
-  BL.terrain = { RADIUS, MEADOW, SNAPSHOT, makeGrid, gridGeometry, gridGeometrySteps, compactVertices, compactVerticesSteps, island, islandSteps, islandSnapshotSteps, finishIsland, hasIsland, restoreIslandSnapshot, segmentBoxClear, segmentBoxQueryClear, cutawaySourceFromVox, PALETTE, MAX_HEIGHT, TIMECHAIN, POOL_APPROACH };
+  BL.terrain = { RADIUS, MEADOW, SNAPSHOT, valueNoise, makeGrid, gridGeometry, gridGeometrySteps, compactVertices, compactVerticesSteps, island, islandSteps, islandSnapshotSteps, finishIsland, hasIsland, restoreIslandSnapshot, segmentBoxClear, segmentBoxQueryClear, cutawaySourceFromVox, PALETTE, MAX_HEIGHT, TIMECHAIN, POOL_APPROACH };
 })();
