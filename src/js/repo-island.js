@@ -44,7 +44,7 @@
   const params = new URLSearchParams(location.search), DEBUG_GLOW = params.get("debug") === "1" && params.get("totemglow") === "1";
   const STILL = params.get("debug") === "1" && params.get("repospin") === "0";
   // A turn every TURN seconds; a frame turning further than MAX_TURN (the page was away) carries nobody.
-  const TURN = 480, MAX_TURN = 0.05;
+  const TURN = 10 * 60, MAX_TURN = 0.05;
   // A chunk shows its near carving within NEAR of the view and its far within FAR (each let go a little further out),
   // and readies them earlier, from NEAR_PREP and FAR_PREP, so a visitor walking in finds them built and uploaded.
   const NEAR = 12, NEAR_OUT = 15, FAR = 30, FAR_OUT = 35, NEAR_PREP = 22, FAR_PREP = 36, PREP_OUT = 6;

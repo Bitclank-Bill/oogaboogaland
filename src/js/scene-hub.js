@@ -2783,10 +2783,11 @@
       if (Math.abs(strand.velocity) < 0.001 && Math.abs(r.x) < 0.001) strand.velocity = r.x = 0;
     }
   };
-  // One gentle heave every six minutes, in phase for visitors in the same room.
+  // Use the room clock so everyone rides the same 2.1 m rise and fall.
+  const DISC_PERIOD_MS = 10 * 60 * 1000;
   const discY = () => {
     const now = BL.net?.serverNow ? BL.net.serverNow() : Date.now();
-    return Math.fround(island.disc.floor + 2.5 * Math.sin((now % 360000) * (Math.PI * 2 / 360000)));
+    return Math.fround(island.disc.floor + 1.05 * Math.sin((now % DISC_PERIOD_MS) * (Math.PI * 2 / DISC_PERIOD_MS)));
   };
   const liftDisc = () => {
     const { disc, discSeats } = headquarters;
@@ -2807,16 +2808,15 @@
     disc.position.y = y;
     for (const seat of discSeats) {
       seat.floor = y;
-      seat.y = y + headquartersModels.seatHeight;
+      seat.y = y - seat.depth;
       if (seat.sitter) seat.sitter.root.position.y += dy;
     }
   };
   const buildHeadquarters = () => {
     const floor = island.headquarters.floor, basement = island.headquarters.basement;
     const rai = headquartersModels.disc(island.disc);
-    const disc = createNode({ position: { x: 0, y: discY(), z: 0 }, geometry: rai.stone });
+    const disc = createNode({ position: { x: 0, y: discY(), z: 0 }, geometry: rai.sides[0] });
     for (const geometry of [rai.top, rai.base]) addChild(disc, createNode({ rotation: { x: -Math.PI / 2, y: 0, z: 0 }, geometry }));
-    addChild(disc, createNode({ geometry: rai.sides[0] }));
     addChild(disc, createNode({ rotation: { x: 0, y: Math.PI / 2, z: 0 }, geometry: rai.sides[1] }));
     addChild(root, disc);
     placed.push(disc);
@@ -2835,17 +2835,16 @@
     placed.push(room);
     solids.add(room);
     const benches = [];
-    const addSeats = (logs, floor) => {
-      for (const log of logs) for (const along of [-0.55, 0.55]) {
-        const x = log.x + along * log.cz, z = log.z + along * log.sx;
-        benches.push({ kind: "bench", x, y: floor + headquartersModels.seatHeight, z, floor, ry: Math.atan2(-x, -z), sitter: null,
-          walkAt: { x: x - 0.85 * log.sx, z: z + 0.85 * log.cz } });
-      }
-    };
-    addSeats(headquartersModels.benches, floor);
-    const firstDiscSeat = benches.length;
-    addSeats(headquartersModels.discBenches, disc.position.y);
-    const discSeats = benches.slice(firstDiscSeat);
+    for (const log of headquartersModels.benches) for (const along of [-0.55, 0.55]) {
+      const x = log.x + along * log.cz, z = log.z + along * log.sx;
+      benches.push({ kind: "bench", x, y: floor + headquartersModels.seatHeight, z, floor, ry: Math.atan2(-x, -z), sitter: null,
+        walkAt: { x: x - 0.85 * log.sx, z: z + 0.85 * log.cz } });
+    }
+    const discSeats = headquartersModels.discHollows.map(({ x, z, sx, cz, yaw, depth }) => ({
+      kind: "hollow", ground: true, depth, x, y: disc.position.y - depth, z, floor: disc.position.y, ry: yaw,
+      sitter: null, walkAt: { x: x - 0.9 * sx, z: z + 0.9 * cz }
+    }));
+    const seats = benches.concat(discSeats);
     const entrances = [], lights = [], mattresses = [], ladders = [], roomSigns = [], rampMarkers = [], lazyBeds = [];
     const addEntrance = (node, roomIndex, lower, ramp = false) => {
       node.sightSolid = true;
@@ -3021,7 +3020,7 @@
       landings.push({ at: ramp.entrance, y: floor, label: "Basement", icon: "down" });
       landings.push({ at: foot(ramp), y: basement.balconyFloor, label: "Up to HQ", icon: "up" });
     }
-    return { node: room, disc, discSeats, denSite, denSites, entrances, mattresses, ladders, roomSigns, rampMarkers, landings, lazyBeds, benches, fireHazards, lights, sources, hearth, firepit, rooms: island.headquarters.rooms, windows: island.headquarters.windows, ramps: island.headquarters.ramps, openFloor: island.headquarters.room, basement, sleepMarksVisible };
+    return { node: room, disc, discSeats, denSite, denSites, entrances, mattresses, ladders, roomSigns, rampMarkers, landings, lazyBeds, benches, seats, fireHazards, lights, sources, hearth, firepit, rooms: island.headquarters.rooms, windows: island.headquarters.windows, ramps: island.headquarters.ramps, openFloor: island.headquarters.room, basement, sleepMarksVisible };
   };
   // A poked animal cries out from the shared bubble pool and startles: its own brain decides what that means
   // (the jaguar bolts, the monkey makes for a tree, the toucan takes off, a sleeper wakes).
@@ -7132,7 +7131,7 @@
     }
     if (player && player.hop < 0.03 && player.hopV <= 0 && headquarters) {
       let nearest = null, distance = Math.min(reach, 1.5) ** 2;
-      for (const seat of headquarters.benches) {
+      for (const seat of headquarters.seats) {
         const d = (x - seat.x) ** 2 + (z - seat.z) ** 2;
         if (!seat.sitter && d < distance && Math.abs(y - 1.1 - seat.floor) < 0.7) { nearest = seat; distance = d; }
       }
@@ -7157,7 +7156,7 @@
     else if (action === ROLL_ACTION) crew.dropRoll();
     else if (action === STAND_ACTION) crew.standPlayer(pilot.player, true);
     else if (action.kind === "architect-chair") architectCave.sit();
-    else if (action.kind === "bench") crew.sitPlayer(action);
+    else if (action.kind === "bench" || action.kind === "hollow") crew.sitPlayer(action);
     else if (action === HAMMOCK_FULL) hud.toast("The hammock is occupied: one Ooga at a time");
     else if (action.kind === "hammock") restInHammock(action);
     else if (action.sleep) crew.sleepPlayer(action);
@@ -7940,6 +7939,9 @@
         hud.setAct("STAND UP!");
       } else if (action.kind === "architect-chair") {
         hud.hint(COARSE ? "Tap SIT to use the swivel chair" : "Space · Sit in the swivel chair · Move + Space to jump onto it");
+        hud.setAct("SIT");
+      } else if (action.kind === "hollow") {
+        hud.hint(COARSE ? "Tap SIT to rest in the hollow" : "Press Space to rest in the hollow");
         hud.setAct("SIT");
       } else if (action.kind === "bench") {
         hud.hint(COARSE ? "Tap SIT to sit facing the fire" : "Press Space to sit facing the fire");

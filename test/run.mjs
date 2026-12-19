@@ -23589,11 +23589,16 @@ const hubBunkLadders = { name: "bunk ladders", why: "regression: walking into a 
   })()`);
   record("Bunk ladders reach each upper mattress and allow a pause and immediate return", r.matched && r.mounted && r.held && r.landed && r.up && r.descending && r.down, JSON.stringify(r));
 } };
-const hubHearth = { name: "hq hearth", why: "playthrough: visitors can sit at either end of every HQ and Disc bench and get back onto clear ground", run: async (b) => {
+const hubHearth = { name: "hq hearth", why: "playthrough: visitors can use both ends of every HQ log and each worn hollow on the moving Disc, then stand on clear ground", run: async (b) => {
   const result = await b.evaluate(`(() => {
-    const B = __ooga, seats = B.headquarters.benches, failed = [];
+    const B = __ooga, H = B.headquarters, seats = H.seats, failed = [];
     B.pilot.possess(B.cavemen.get("w-s-bitcoin"));
     for (const seat of seats) {
+      if (H.discSeats.includes(seat)) {
+        const support = H.solids.props.supportAt(seat.x, seat.z, seat.y, 0.01);
+        const crowded = H.discSeats.some(other => other !== seat && Math.hypot(seat.x - other.x, seat.z - other.z) < 1.5);
+        if (seat.kind !== "hollow" || !seat.ground || support >= seat.floor || crowded || Math.abs(support - seat.y) > 0.001) failed.push({ support, crowded, x: seat.x, z: seat.z });
+      }
       const p = { x: seat.walkAt.x, y: seat.floor, z: seat.walkAt.z };
       B.pilot.navigate({ position: p, yaw: seat.ry + Math.PI, pitch: 0.25, dist: 4 });
       B.advance(0.1);
@@ -23619,16 +23624,17 @@ const hubHearth = { name: "hq hearth", why: "playthrough: visitors can sit at ei
       trips.push([place, arrived, feet, deck, support]);
     }
     // Sample the room clock over a full cycle in each pose. A rider's
-    // height relative to the bench must survive even a skipped frame.
-    const H = B.headquarters, seat = H.discSeats[0], clock = BL.net.serverNow;
+    // height relative to the hollow must survive even a skipped frame.
+    const seat = H.discSeats[0], clock = BL.net.serverNow;
     let stamp = 0, drift = 0, low = Infinity, high = -Infinity;
     const ride = () => {
       const p = B.crew.player.root.position, offset = p.y - seat.y;
       for (let i = 0; i < 60; i++) {
-        stamp += 6000;
+        stamp += 10000;
         B.advance(1 / 60);
         const y = H.disc.position.y;
         low = Math.min(low, y); high = Math.max(high, y);
+        if (i === 14 && y !== Math.fround(-36.45) || i === 44 && y !== Math.fround(-38.55)) failed.push({ stamp, y });
         drift = Math.max(drift, Math.abs(p.y - seat.y - offset), Math.abs(seat.floor - y));
       }
     };
@@ -23648,11 +23654,11 @@ const hubHearth = { name: "hq hearth", why: "playthrough: visitors can sit at ei
     return { drift, low, high, hq: seats.filter(s => s.floor === -12.5).length, disc: seats.filter(s => s.floor === B.headquarters.disc.position.y).length, failed, trips };
   })()`);
   record("Disc carries standing and seated players through its full rise and fall",
-    result.drift < 0.001 && result.low === -40 && result.high === -35, JSON.stringify(result));
+    result.drift < 0.001 && result.low === Math.fround(-38.55) && result.high === Math.fround(-36.45), JSON.stringify(result));
   record("HQ travel: Map reaches both tiers of each hall and Disc, then returns to the meadow",
     result.trips.every(([place, arrived, feet, deck, support], i) => arrived === true && Math.abs(feet - [-12.5, -7, -23.5, -18, support, 0][i]) < 0.01
-      && (place !== "disc" || Math.abs(deck + 37.5) <= 2.5 && Math.abs(support - deck) < 0.15)), JSON.stringify(result.trips));
-  record("HQ and Disc: both seats on each bench face the centre and have a clear exit", result.hq === 12 && result.disc === 24 && !result.failed.length, JSON.stringify(result));
+      && (place !== "disc" || Math.abs(deck + 37.5) <= 1.05 && Math.abs(support - deck) < 0.15)), JSON.stringify(result.trips));
+  record("HQ log seats and worn Disc hollows face the centre and have a clear exit", result.hq === 12 && result.disc === 24 && !result.failed.length, JSON.stringify(result));
 } };
 scene("hub", { label: "hq office", query: "pos=0&net=0&islandworld=0&fps=30", opts: { readyMs: 70000 }, steps: [hubOffice, hubHearth, hubBunkLadders] });
 scene("hub", { label: "hq office phone", query: "pos=0&net=0&islandworld=0&fps=30", opts: { w: 390, h: 844, mobile: true, readyMs: 70000 }, steps: [hubOffice, hubHearth] });
@@ -33750,10 +33756,10 @@ scene("hub", { label: "Merge Rock", query: "hour=0&pos=0", steps: [{
       const clock = BL.net.serverNow;
       let followed = false, matrices = false;
       try {
-        BL.net.serverNow = () => 120000;
+        BL.net.serverNow = () => 150000;
         site.turn(); site.update(1 / 60, 2, h.camera);
         const angle = site.stats().angle, c = Math.cos(angle), sn = Math.sin(angle);
-        followed = lamps.every(l => {
+        followed = Math.abs(angle - Math.PI / 2) < 1e-6 && lamps.every(l => {
           const t = P.totems.find(t => 'repo-totem:' + t.index === l.id);
           return Math.abs(l.x - site.spot.x - t.x * c - t.z * sn) < 1e-6 && Math.abs(l.z - site.spot.z + t.x * sn - t.z * c) < 1e-6 && l.kind.radius > 0 && l.kind.r > l.kind.g && l.kind.g > l.kind.b;
         });

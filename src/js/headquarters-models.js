@@ -197,13 +197,16 @@
     geometry.rampMarker = { kind: "arrow", direction: "+z" };
     return geometry;
   });
-  // Local +z faces the centre. Both the benches and the seats use this frame.
-  const benchRing = (length, radius, offset) => Array.from({ length }, (_, i) => {
+  // Local +z faces the centre. The geometry and sitting positions share this frame.
+  const seatRing = (length, radius, offset) => Array.from({ length }, (_, i) => {
     const angle = (i + offset) * 2 * Math.PI / length, sx = Math.sin(angle), cz = Math.cos(angle);
     return { x: radius * sx, z: -radius * cz, sx, cz, yaw: -angle };
   });
   // Half a step keeps the four cardinal approaches to the Disc open.
-  const benches = benchRing(6, 4.2, 0), discBenches = benchRing(12, 13, 0.5);
+  const benches = seatRing(6, 4.2, 0), wear = BL.math.mulberry32(389);
+  const discHollows = seatRing(24, 13, 0.5).map(spot => ({
+    ...spot, depth: 0.095 + 0.035 * wear(), width: 0.68 + 0.1 * wear()
+  }));
   const seatHeight = 0.58;
   // A course goes round the axis like a lathe, but the stones can change colour at each joint.
   // Share the seam and omit the buried faces between courses.
@@ -255,6 +258,58 @@
     }
     return { canvas, version: 1, rect: [-radius, -radius, 2 * radius, 2 * radius], smooth: true };
   };
+  // Smooth the moss and pits only on the upper face. The shallower,
+  // longer slope toward the centre is where feet slide out of each hollow.
+  const reach = forward => forward > 0 ? 0.74 : 0.51;
+  const polishHollows = (canvas, radius) => {
+    const ctx = canvas.getContext("2d"), size = canvas.width, scale = size / (2 * radius);
+    const pixels = ctx.getImageData(0, 0, size, size), data = pixels.data;
+    for (const seat of discHollows) {
+      const cx = (radius + seat.x) * scale, cy = (radius + seat.z) * scale;
+      for (let y = Math.floor(cy - scale); y < cy + scale; y++) for (let x = Math.floor(cx - scale); x < cx + scale; x++) {
+        const dx = (x + 0.5 - cx) / scale, dz = (y + 0.5 - cy) / scale;
+        const u = (dx * seat.cz + dz * seat.sx) / seat.width, forward = dz * seat.cz - dx * seat.sx;
+        const v = forward / reach(forward), d = Math.hypot(u, v);
+        if (d >= 1) continue;
+        const slope = Math.max(0, 1 - Math.abs(d - 0.7) * 4);
+        const tone = 145 + slope * (v * 99 - u * 35 - 24), mix = Math.min(0.8, (1 - d) * 3.5);
+        const i = (y * size + x) * 4;
+        data[i] += mix * (tone - data[i]);
+        data[i + 1] += mix * (tone - 5 - data[i + 1]);
+        data[i + 2] += mix * (tone - 17 - data[i + 2]);
+      }
+    }
+    ctx.putImageData(pixels, 0, 0);
+  };
+  // Replace one strip of the slab with shallow bowls. Their outer edges
+  // reuse the slab vertices, so each hollow is part of the walkable mesh.
+  const hollowStrip = (top, count, stride, white, finish) => {
+    const n = discHollows.length;
+    for (let i = 0; i < n; i++) {
+      // The slab starts at +X and the seats at -Z.
+      const seat = discHollows[(i + n / 4) % n];
+      const first = Math.round(i * count / n), last = Math.round((i + 1) * count / n);
+      let border = [];
+      for (let j = first; j <= last; j++) border.push(j % count * stride + 3);
+      for (let j = last; j >= first; j--) border.push(j % count * stride + 2);
+      const m = border.length;
+      for (const [size, drop] of [[1, 0], [0.74, 0.48], [0.45, 1]]) {
+        const ring = [];
+        for (let k = 0; k < m; k++) {
+          const a = Math.PI - (k + 0.5) * 2 * Math.PI / m, forward = Math.sin(a);
+          const dx = seat.width * size * Math.cos(a), dz = reach(forward) * size * forward;
+          ring.push(top.verts.length / 3);
+          top.verts.push(seat.x + seat.cz * dx - seat.sx * dz, -(seat.z + seat.sx * dx + seat.cz * dz), -drop * seat.depth);
+        }
+        for (let k = 0; k < m; k++) {
+          const next = (k + 1) % m;
+          BL.models.face(top, [border[k], border[next], ring[next], ring[k]], white, finish);
+        }
+        border = ring;
+      }
+      for (let k = 1; k < m - 1; k++) BL.models.face(top, [border[0], border[k], border[k + 1]], white, finish);
+    }
+  };
   // Shallow undulations taper away under the seats and their walk-up spots.
   // Each ring uses the same height for the visible mesh and solid queries.
   const relief = (x, z, r) => {
@@ -275,6 +330,7 @@
     ctx.fillStyle = "#19171150";
     ctx.fillRect(0, 0, size, size);
     base.imageSurface = { ...surface, canvas, sharedAtlas: true };
+    polishHollows(surface.canvas, radius);
     // Both pairs of walls sample the weathered slab at the same pixel density.
     for (const side of sides) side.imageSurface = { ...base.imageSurface, rect: [-radius, -radius * 0.63, 2 * radius, 2 * radius] };
     const profile = [], white = [255, 255, 255], finish = { emissive: 0.09 };
@@ -292,7 +348,7 @@
       const point = (r, y) => profile.push([r * x, y, r * z]);
       point(rim, -0.34 - 0.39 * rand());
       for (let j = 0; j <= rows; j++) {
-        // Fix the two edges of the bench course even where the rim is chipped.
+        // Fix the two edges of the seating area even where the rim is chipped.
         const r = j <= 2 ? BL.math.lerp(rim - worn, 13.6, j / 2)
           : BL.math.lerp(11.7, bore, (j - 3) / (rows - 3));
         const y = relief(x * r, z * r, r);
@@ -307,7 +363,8 @@
       point(rim - 0.13, bottom + 0.42 + 0.3 * rand());
       for (const r of [bore, rim - 0.81]) base.verts.push(x * r, -z * r, bottom);
     }
-    for (let j = 0; j < rows; j++) strip(top, j, rows + 1);
+    for (let j = 0; j < rows; j++) if (j !== 2) strip(top, j, rows + 1);
+    hollowStrip(top, count, rows + 1, white, finish);
     strip(base, 0, 2);
     for (let i = 0; i < count; i++) {
       const angle = (i + 0.5) * 2 * Math.PI / count, turn = Math.abs(Math.cos(angle)) > Math.abs(Math.sin(angle));
@@ -324,7 +381,7 @@
         BL.models.face(side, [p, q, q + 9, p + 9], white, finish);
       }
     }
-    return { stone: raiBenches(), top, base, sides };
+    return { top, base, sides };
   };
   // Distances in metres. Every finish has the same 10 cm kerb and ribbon
   // followed by 30 cm of dark stone, whatever the width of the walk.
@@ -594,28 +651,6 @@
     geo.castShadow = false;
     return geo;
   };
-  // Rough limestone slabs on a pair of squat stones. Leave the two worn
-  // sitting spots level and break up the exposed edges with lichen.
-  const raiBenches = () => {
-    const { bevelBox, moved, turnedY } = BL.models;
-    const parts = [], rand = BL.math.mulberry32(179), stone = ["#918975", "#827d6b", "#9a907a"];
-    for (const log of discBenches) {
-      const add = (piece) => parts.push(moved(turnedY(piece, log.yaw), log.x, 0, log.z));
-      for (const x of [-0.72, 0.72]) {
-        add(bevelBox({ w: 0.54, h: 0.4, d: 0.59, bevel: 0.08, color: "#5d5d4a", offset: { x, y: 0.18 } }));
-      }
-      add(bevelBox({ w: 2.23, h: 0.26, d: 0.72, bevel: 0.075, color: stone[Math.floor(rand() * 3)], offset: { y: seatHeight - 0.13 } }));
-      for (const side of [-1, 1]) {
-        const start = (rand() - 0.5) * 1.68;
-        for (let i = 0; i < 9; i++) {
-          const x = start + (rand() - 0.5) * 0.4, y = 0.42 + rand() * 0.07;
-          add(box({ w: 0.04 + rand() * 0.095, h: 0.04 + rand() * 0.05, d: 0.024,
-            color: i % 3 ? "#65672e" : "#818041", offset: { x, y, z: side * (0.357 + 0.001 * i) } }));
-        }
-      }
-    }
-    return merge(...parts);
-  };
   const benchGeometry = logs => {
     const { bevelBox, turnedY, moved } = BL.models;
     const parts = [];
@@ -753,5 +788,5 @@
     geo.bunk = { ...BUNK, ladder: { x: ladderX, z: ladderZ, width: ladderWidth } };
     return geo;
   });
-  BL.headquartersModels = { hall, passage, disc, room, hearth, benches, discBenches, seatHeight, roomEntrance, rampEntrance, mattress, mattressSteps, mattressPlaceholder, roomSign, rampMarkerLabel, rampMarkerArrow, bunkFrame, BUNK, MATTRESS, ROOM_RADIUS };
+  BL.headquartersModels = { hall, passage, disc, room, hearth, benches, discHollows, seatHeight, roomEntrance, rampEntrance, mattress, mattressSteps, mattressPlaceholder, roomSign, rampMarkerLabel, rampMarkerArrow, bunkFrame, BUNK, MATTRESS, ROOM_RADIUS };
 })();
