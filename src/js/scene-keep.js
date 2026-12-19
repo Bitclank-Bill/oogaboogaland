@@ -7958,13 +7958,19 @@
     return true;
   };
   // A crewmate on another page mended a point of this visitor's own ship (`mend`): taken here, whose word her hull is,
-  // off the ring they mended at (`i`) when it has the points (`mendKeep` takes any other off the most hurt).
+  // off the ring they mended at (`i`: the i-th ring still to mend, in the order `mendTold` sends them, which is how the
+  // crewmate's page has them; `mendKeep` takes any other off the most hurt).
   const crewMended = (s, id, m) => {
     const w = s && s.mine;
     if (!w || m.o !== meId() || shipClass(w) !== m.k || w.sail.sink >= 0 || w.sail.hp >= w.at.hull) return;
     w.sail.hp = Math.min(w.at.hull, w.sail.hp + m.n);
-    const q = Number.isInteger(m.i) ? w.sail.mend[m.i] : null;
-    if (q) q.pts = Math.max(0, q.pts - m.n);
+    if (Number.isInteger(m.i)) {
+      for (let j = 0, n = 0; j < w.sail.mend.length; j++) {
+        const q = w.sail.mend[j];
+        if (q.pts <= 0) continue;
+        if (n++ === m.i) { q.pts = Math.max(0, q.pts - m.n); break; }
+      }
+    }
     keepMine(s);
     hud.toast(`A crewmate mends your ship: hull ${w.sail.hp} of ${w.at.hull}`);
   };
@@ -9976,11 +9982,14 @@
     const left = Math.ceil(REPAIR.each - R.t);
     if (left !== R.told) { R.told = left; hud.hint(`Mending the hull: ${left} s to the next point (${w.sail.hp} of ${w.at.hull})`, 1500); }
     if (R.t < REPAIR.each) return;
+    // Which of her rings still to mend this is, counted as `mendTold` sends them (her owner's page counts the same way).
+    let rank = 0;
+    for (let j = 0; j < at; j++) if (w.sail.mend[j].pts > 0) rank++;
     R.t = 0; w.sail.hp = Math.min(w.at.hull, w.sail.hp + 1); w.sail.mend[at].pts = Math.max(0, w.sail.mend[at].pts - 1);
     // Another player's ship: the point told to the land and to her owner's page, whose word her hull is, with the ring
-    // it was mended at (`i`).
+    // it was mended at (`i`, its `rank`).
     if (w.sw) BL.keepLink.send("swmend", { s: w.sw.s, n: 1 });
-    else if (w.sail.remote && w.inst) { const k = shipClass(w); BL.keepLink.send("mend", { o: w.inst.owner, k, n: 1, i: at }); BL.keepLink.mended(w.inst.owner + ":" + k, 1); }
+    else if (w.sail.remote && w.inst) { const k = shipClass(w); BL.keepLink.send("mend", { o: w.inst.owner, k, n: 1, i: rank }); BL.keepLink.mended(w.inst.owner + ":" + k, 1); }
     else if (scene) keepMine(scene);
     if (w.sail.hp >= w.at.hull) { R.w = null; hud.toast("The hull is whole again."); }
     else if (!ringAt(w, p.x, p.z, p.y - cave.baseY)) { R.w = null; hud.toast(`Hull mended here: ${w.sail.hp} of ${w.at.hull}. Mend at the next ring.`); }
