@@ -21282,6 +21282,23 @@ const donationClientChecks = async () => {
     const taken = trips.length === 3 && trips[2].scene === "lab" && !trips[2].busy;
     popRouter.settled();
     record("router: Back or Forward pressed while a trip builds is queued and taken once the director settles, once", refused && early && taken && trips.length === 3, JSON.stringify(trips));
+    popRouter.dispose();
+    let pushes = 0;
+    routeHistory.pushState = () => { pushes++; };
+    const steps = [];
+    const historyRouter = popContext.window.BL.router.create({ hub: {}, lab: {} }, routes, scene => { steps.push(scene); return true; });
+    historyRouter.arrive("hub", null, true);
+    const home = routeHistory.state;
+    listeners.get("popstate")({ state: routeHistory.state = { scene: "lab", place: null } });
+    listeners.get("popstate")({ state: routeHistory.state = home });
+    const waiting = steps.length === 1;
+    historyRouter.arrive("lab", null, false);
+    historyRouter.settled();
+    historyRouter.arrive("hub", null, false);
+    historyRouter.settled();
+    record("router: Forward during a Back arrival returns home without pushing the unfinished destination over it",
+      waiting && steps.join(",") === "lab,hub" && !pushes && routeHistory.state === home, JSON.stringify({ steps, pushes }));
+    historyRouter.dispose();
   }
 };
 const wallPerformance = async (b) => {
