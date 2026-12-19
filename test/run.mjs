@@ -33697,7 +33697,7 @@ scene("hub", { label: "walk-through totems", query: "pos=0&totemglow=1&repospin=
 }] });
 scene("hub", { label: "Merge Rock footing", query: "pos=0&repospin=0", steps: [{
   name: "Merge Rock footing: the bridge deck crosses both ways between solid parapets, and airborne totems remain solid through camera fading without holding a body that touches them",
-  why: "regression: quartz went hollow below the island and the low Oogatron crowded the approach; bridge posts snagged walkers and its collision slab stopped short of the curved landing; its flags shared the terrace's plane and flickered; walk-through totems also lost their landing surfaces, and held a body perched or risen inside one",
+  why: "regression: the camera saw through the deck and quartz went hollow below the island and the low Oogatron crowded the approach; bridge posts snagged walkers and its collision slab stopped short of the curved landing; its flags shared the terrace's plane and flickered; walk-through totems also lost their landing surfaces, and held a body perched or risen inside one",
   run: async (b) => {
     const ready = await untilPage(b, "(() => { const s = BL.scenes.hub.debug.repoIsland?.stats(); return s && s.built === s.chunks; })()", 60000);
     if (!ready) throw new Error("Totem chunks did not finish building");
@@ -33707,6 +33707,18 @@ scene("hub", { label: "Merge Rock footing", query: "pos=0&repospin=0", steps: [{
       B.pilot.navigate({ position: { x: 0, y: site.spot.y, z: site.spot.z + M.bridge().from }, yaw: Math.PI, pitch: 0.3, dist: 4 });
       B.advance(0.1, 1 / 60);
       const bridge = M.bridge(), walls = bridge.walls, failures = [], paths = [], start = site.spot.z + bridge.from - 0.2, end = site.spot.z - M.PLAN.edge + 0.3;
+      // Cross the deck looking level. Only the buried portion of the
+      // lens should fill with stone, leaving the quartz view clear below.
+      const cam = B.camera, position = { ...cam.position }, target = { ...cam.target };
+      for (const [x, height, expected] of [[2, 0.5, 0], [2, 0, "partial"], [2, -0.26, 1], [2, -1, 1],
+        [M.PLAN.sign, -0.75, 1], [15, -1.7, 1], [15, -1.85, "partial"], [15, -2.05, 0], [M.ISLE.R + 1, -0.75, 0], [2, -M.ISLE.soil - 0.5, 0]]) {
+        Object.assign(cam.position, { x: site.spot.x + x, y: site.spot.y + height, z: site.spot.z });
+        Object.assign(cam.target, cam.position, { z: site.spot.z - 1 });
+        BL.scenes.hub.overlay(0);
+        const cover = H.headquarters.cameraCover;
+        if (expected === "partial" ? !cover.partialRock : cover.rockCoverage !== expected) failures.push({ x, height, expected, coverage: cover.rockCoverage });
+      }
+      Object.assign(cam.position, position); Object.assign(cam.target, target);
       // A flight through the old cavity stays in quartz until it clears the underside.
       const eye = { ...site.spot, y: site.spot.y - 3 };
       for (let dx = -8; dx <= 8; dx += 0.25) {

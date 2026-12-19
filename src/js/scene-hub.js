@@ -12085,21 +12085,22 @@
     const bananaActor = bananaCover.prepare(camera, player, player ? player.root.position.y - (gorilla ? 0 : player.baseY) : 0, gorilla ? player.gorilla.bodyHeight : player?.bodyHeight);
     uiGuideObjects = null; uiGuidesReady = true;
     try { fx.drawOverlay(dt, drawExtra); } finally { uiGuidesReady = false; }
-    let touchesRock = false, occluded = false, guides = null, exteriorRamp = false, cap = null;
-    if (closeMix < 1) {
-      const eye = camera.position, tangent = Math.tan(camera.fov / 2), aspect = renderer.size.width / Math.max(1, renderer.size.height);
-      const radius = camera.near * Math.sqrt(1 + tangent * tangent * (1 + aspect * aspect));
-      // A cheap enclosing-volume check avoids sampling an entirely clear view.
-      // The cover then caps only solid rock intersecting the actual near plane.
-      touchesRock = island.solidAt(eye.x, eye.y, eye.z)
+    let occluded = false, guides = null, exteriorRamp = false, cap = null;
+    const eye = camera.position, tangent = Math.tan(camera.fov / 2), aspect = renderer.size.width / Math.max(1, renderer.size.height);
+    const radius = camera.near * Math.sqrt(1 + tangent * tangent * (1 + aspect * aspect));
+    // Merge Rock is clear of the other islands. Select its spinning slab
+    // once per view, keeping the other terrain queries out of its cap.
+    const slab = !copyOn && repoIsland.slabAt(eye.x, eye.y, eye.z, radius);
+    const solidAt = slab ? repoIsland.slabAt : cameraRockAt;
+    const materialAt = slab ? repoIsland.slabMaterialAt : cameraRockMaterialAt;
+    const touchesRock = slab || closeMix < 1 && (island.solidAt(eye.x, eye.y, eye.z)
         || eye.y + radius >= 0 && eye.y - radius <= ALTAR_HEIGHT && Math.hypot(eye.x, eye.z) <= altar.platformRadius + radius
         || !island.clearAt(eye.x, eye.y - radius, eye.z, radius, radius * 2)
         || !entranceSegmentClear(eye.x, eye.y, eye.z, eye.x, eye.y, eye.z, radius)
         || cameraPoolNear(eye.x, eye.z)
-        && !mempoolIsland.boxClear(eye.x - radius, eye.y - radius, eye.z - radius, eye.x + radius, eye.y + radius, eye.z + radius);
-    }
+        && !mempoolIsland.boxClear(eye.x - radius, eye.y - radius, eye.z - radius, eye.x + radius, eye.y + radius, eye.z + radius));
     if (player) {
-      const p = player.root.position, aspect = renderer.size.width / Math.max(1, renderer.size.height);
+      const p = player.root.position;
       exteriorRamp = !closeWanted && closeMix < 1 && exteriorRampGuides(player);
       const viewEligible = !closeWanted && closeMix < 1;
       const bananaEnabled = bananaCover.state.cameraInPile;
@@ -12124,7 +12125,7 @@
       occluded = cutawayPool ? viewEligible && !actorVisible : objectsEnabled;
       const contourUpdates = sightGuides.state.updates;
       // The cap is the overlay's current path until cameraCover.draw consumes it. No painting between them.
-      if (rockSection) cap = cameraCover.prepareRock(camera, cameraRockAt);
+      if (rockSection) cap = cameraCover.prepareRock(camera, solidAt);
       guides = sightGuides.update(player, null, objects, camera, aspect, dt, objectsEnabled, rockSection, SIGHT_RECOMPUTE_HZ, cap);
       // Keep a separate cap pass so split objects stay legible in fruit.
       // It must not change the visibility rules in the clear part of the view.
@@ -12149,7 +12150,7 @@
       GUIDE_ACTOR_FORWARD[0] = (t.x - p.x) / length; GUIDE_ACTOR_FORWARD[1] = (t.y - p.y) / length; GUIDE_ACTOR_FORWARD[2] = (t.z - p.z) / length;
     }
     cameraCover.state.opacity = 0.22 * (1 - closeMix);
-    cameraCover.draw(camera, bananaActor ? null : player?.root, touchesRock, occluded, cameraRockAt, cameraRockMaterialAt, cutawayPool && player ? null : guides, dt, 0, null, exteriorRamp ? guideActorVisibleAt : null, false, cap);
+    cameraCover.draw(camera, bananaActor ? null : player?.root, touchesRock, occluded, solidAt, materialAt, cutawayPool && player ? null : guides, dt, 0, null, exteriorRamp ? guideActorVisibleAt : null, false, cap);
     bananaCover.draw(camera, player, dt, guideActorVisibleAt, bananaGuides.state, null);
     drawFirstPersonFire(crew.player);
   };

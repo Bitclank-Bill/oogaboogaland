@@ -615,6 +615,17 @@
       }
     };
 
+    // The slab runs down to the quartz roots. Expand by the lens radius
+    // for the broad check, then sample the actual plane with no padding.
+    const slabAt = (x, y, z, pad = 0) => {
+      const dx = x - spot.x, dz = z - spot.z;
+      return group.visible && rock.slabAt(dx * cos - dz * sin, y - spot.y, dx * sin + dz * cos, pad);
+    };
+    const slabMaterialAt = (x, y, z) => {
+      const dx = x - spot.x, dz = z - spot.z;
+      return rock.slabMaterialAt(dx * cos - dz * sin, y - spot.y, dx * sin + dz * cos);
+    };
+
     // The renderer asks about the final lens, including free flight and third-person views.
     // Work in the spinning rock's frame. In an overlap keep the cut containing the most depth.
     const quartz = { eye: new Float32Array(3), planes: null, strength: 1, reach: 0, cos: 1, sin: 0, hue: 0 };
@@ -750,7 +761,7 @@
       ringDraws: ringBatches.filter((b) => b.node.visible).length, embers: embers.node?.instanceCount || 0, beams: beams.node?.instanceCount || 0, lights: totems.filter((o) => o.lamp?.always).length,
       crystalGlow: gemBands.map(n => n?.visible ? n.glow : 0), sparkles: sparks?.instanceCount || 0,
       active, targets: targets.length, angle });
-    return { spot, group, solids: [soil, stone], lamps, glass, claims, arrival, view, start, pause, turn, carry, update, afterCamera, iceAt, liveGeometry, tip, open, onIsland, onBridge, dispose, stats,
+    return { spot, group, solids: [soil, stone], lamps, glass, claims, arrival, view, start, pause, turn, carry, update, afterCamera, slabAt, slabMaterialAt, iceAt, liveGeometry, tip, open, onIsland, onBridge, dispose, stats,
       bridgeEnds: { from: world(0, 0, bridge.from + 0.6), to: world(0, 0, bridge.to - 0.9) } };
   };
   BL.repoIsland = { create };
