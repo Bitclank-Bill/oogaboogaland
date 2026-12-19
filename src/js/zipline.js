@@ -241,6 +241,9 @@
     };
     // Another page's Ooga on this line, by its ordinary pose: hanging from the bar where the room puts it.
     const poseRemote = (cave, feetY) => {
+      // Remote riders have no land() callback. Release the previous
+      // frame's lean before checking whether the bar still holds them.
+      if (cave.parts.loin?.studyWrap && cave.root.rotation.x === -LEAN) cave.root.rotation.x = 0;
       const p = cave.root.position, dx = p.x - l.ax, dz = p.z - l.az;
       remote.d = dx * l.ux + dz * l.uz;
       if (remote.d < plan.grabS - 0.3 || remote.d > R.endS + 0.3 || Math.abs(dx * l.uz - dz * l.ux) > 0.45) return false;
