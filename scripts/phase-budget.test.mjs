@@ -121,6 +121,9 @@ test("rule: a prepaid series checks earlier holds even if its final price fits t
   assert.equal(phaseQuote(cases, held, "reviewed60-two-blocks").firstBlocked, null);
   const secondBlock = { ...held, otherMicros: 54000000 - initial.rows[0].peak };
   assert.equal(phaseQuote(cases, secondBlock, "reviewed60-two-blocks").firstBlocked, "second");
+  assert.equal(phaseQuote(cases, secondBlock, "prepaid200").firstBlocked, null);
+  const atCeiling = { ...setup, otherMicros: 200000000 - initial.rows[0].peak };
+  assert.equal(phaseQuote(cases, atCeiling, "prepaid200").firstBlocked, "first");
   const larger = { ...spec, players: 32, machines: 2 };
   const pair = phaseQuote([{ spec: larger, limits }], zeroUsage()).rows[0].budget;
   assert.equal(pair.operator, initial.rows[0].budget.operator);

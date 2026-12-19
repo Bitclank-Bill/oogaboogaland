@@ -13,7 +13,11 @@ export const limits = Object.freeze({ warn: 18000000, hold: 20000000, drain: 220
 const expanded = Object.freeze({ warn: 32000000, hold: 40000000, drain: 44000000, stop: 48000000 });
 const extended = Object.freeze({ ...expanded, drain: 56000000, stop: 60000000 });
 const twoBlocks = Object.freeze({ ...extended, hold: 54000000 });
+// Only for fully reserved private cases under a separately reviewed
+// campaign ceiling. Each peak already includes the entire cleanup tail.
+const prepaid200 = Object.freeze({ warn: 32000000, hold: 200000000, drain: 200000000, stop: 200000000 });
 export function campaignLimits(policy) {
+  if (policy === "prepaid200") return prepaid200;
   if (policy === undefined) return limits;
   if (policy === "reviewed48") return expanded;
   if (policy === "reviewed60") return extended;
@@ -101,7 +105,7 @@ export function reserveJob(file, run, maximum, policy) {
   maximum = { ...check(maximum) };
   if (!exposure(maximum)) fail("Empty job reservation");
   const peak = exposure(add(prior, maximum));
-  if (before >= limits.hold || peak > limits.stop) fail("Insufficient campaign budget");
+  if (before >= limits.hold || peak > limits.stop || policy === "prepaid200" && peak >= limits.stop) fail("Insufficient campaign budget");
   // A competing process with the same ledger length cannot reserve again,
   // even if it resumes after this process has already settled.
   save(lock + "." + records.length, { run }, true);
