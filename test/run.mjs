@@ -58632,6 +58632,12 @@ const tileGpuChecks = async () => {
     !accepts({}, { clipMaxY: 0 }, {}) && !makeGuard(surface,1,1e6)({},{},{}) && !makeGuard(surface,0,0)({},{},{}) &&
     !missed.length, JSON.stringify({ missed }));
   const solid = new Function(`${guard} return solidMaterial;`)();
+  const ordinary = new Function(`${guard} return ordinaryRecord;`)();
+  const whole = { plainCount: 6, count: 6 }, painted = { imageSurface: {} };
+  record("paint and track lighting: keep mixed faces, joints, portals, water and Matrix occupants on the full shader",
+    ordinary({}, painted, whole) && ordinary({ living: true, livingClear: true }, {}, whole) &&
+    !ordinary({ living: true }, painted, whole) && !ordinary({}, painted, { ...whole, plainCount: 3 }) &&
+    ["meshRig","portalSurface","lakeBody","matrixCave"].every(key => !ordinary({}, { [key]: true }, whole)));
   const materials = ["imageSurface","frostSkin","frostZ","carvedIce","polishedStone","quartzSkin","chrome",
     "polishedMetal","tintedMetal","glass","glassOpacity","lightBeam"];
   const stripped = materials.filter(key => solid({ [key]: 1 }));
@@ -59382,14 +59388,15 @@ const raceRigDisposalProof = async () => {
   const disposeSource = source.slice(start, source.indexOf("    // Drop unreferenced buffers", start));
   const outcomes = [];
   for (const pending of [true, false]) {
-    const shaders = new Set(pending ? Array.from({ length: 4 }, () => ({})) : []);
-    const programs = new Set(Array.from({ length: 9 }, () => ({})));
+    const shaders = new Set(pending ? Array.from({ length: 6 }, () => ({})) : []);
+    const programs = new Set(Array.from({ length: 10 }, () => ({})));
     const handles = [...programs], shaderHandles = [...shaders], base = {};
     for (let i = 0; i < 7; i++) base["program" + i] = { prog: handles[i], shaders: [] };
     const mesh = { prog: handles[7], shaders: shaderHandles.slice(0, 2) };
-    const shadow = { prog: handles[8], shaders: shaderHandles.slice(2) };
+    const shadow = { prog: handles[8], shaders: shaderHandles.slice(2, 4) };
+    const solid = { prog: handles[9], shaders: shaderHandles.slice(4) };
     // Shared ordinary entries must be deleted once, not again via the rig map.
-    const rig = { ...base, mesh, shadow };
+    const rig = { ...base, mesh, shadow, solid };
     let duplicateDeletes = 0;
     const context = {
       dsbGPU: null,
@@ -59408,7 +59415,7 @@ const raceRigDisposalProof = async () => {
     };
     runInNewContext(disposeSource + "\ndispose(); dispose();", context);
     outcomes.push({ pending, programs: programs.size, shaders: shaders.size, duplicateDeletes,
-      arraysCleared: !mesh.shaders.length && !shadow.shaders.length,
+      arraysCleared: !mesh.shaders.length && !shadow.shaders.length && !solid.shaders.length,
       aliasesReleased: context.rigPrograms === null && context.programs === context.res.programs && !context.rigMode });
   }
   return outcomes;
@@ -59476,13 +59483,14 @@ const rigFailureIsolationProof = async () => {
   const poll = source.slice(source.indexOf("    const pollRigPrograms = () => {"), source.indexOf("    const createRendererRig ="));
   const gate = source.slice(source.indexOf("      rigMode = !!meshRigs"), source.indexOf("      cutawayMaxY ="));
   const outcomes = [];
-  for (const linkFails of [true, false]) {
+  for (const failAt of [1, 2, 3, 0]) {
+    const linkFails = failAt !== 0;
     let linkAttempts = 0;
     const context = {
       failure: null, rigFailure: null, rigProgramsReady: false, rigMode: false, parallel: null,
-      finishProgram() { linkAttempts++; if (linkFails) throw new Error("Program link failed: uniform pressure"); },
+      finishProgram() { linkAttempts++; if (linkAttempts === failAt) throw new Error("Program link failed: uniform pressure"); },
       gl: { getProgramParameter: () => true, activeTexture() {}, bindTexture() {} },
-      rigPrograms: { mesh: {}, shadow: {} }, res: { programs: "ordinary", matrixTexture: {} }, programs: null,
+      rigPrograms: { mesh: {}, shadow: {}, solid: {} }, res: { programs: "ordinary", matrixTexture: {} }, programs: null,
       collect: "cpu", collectRig: "rig", writeCullSphere: "cpu-cull", writeRigCullSphere: "rig-cull",
       uploadInstances: "cpu-upload", uploadRigInstances: "rig-upload",
       meshRigs: true, collectForRender: null, cullForRender: null, uploadForRender: null,
@@ -59492,7 +59500,7 @@ const renderGate = () => {${gate}};
 this.frame1 = renderGate(); this.frame2 = renderGate(); this.rigFailure = rigFailure; this.failure = failure;
 this.rigProgramsReady = rigProgramsReady; this.collectForRender = collectForRender; this.programs = programs; this.rigMode = rigMode;`, context);
     outcomes.push({
-      linkFails,
+      linkFails, failAt,
       failureClean: context.failure === null,
       rigFailureSet: context.rigFailure instanceof Error,
       framesContinued: context.frame1 === undefined && context.frame2 === undefined,
@@ -59506,8 +59514,8 @@ this.rigProgramsReady = rigProgramsReady; this.collectForRender = collectForRend
   }
   return {
     cases: outcomes.length * 6, failures: outcomes.filter(o =>
-      o.linkFails ? !(o.failureClean && o.rigFailureSet && o.framesContinued && o.cpuPath && o.linkAttempts === 1 && o.latched && o.rigMode === false)
-        : !(o.failureClean && !o.rigFailureSet && o.rigProgramsReady && o.path === "rig" && o.rigMode === true)).length,
+      o.linkFails ? !(o.failureClean && o.rigFailureSet && o.framesContinued && o.cpuPath && o.linkAttempts === o.failAt && o.latched && o.rigMode === false)
+        : !(o.failureClean && !o.rigFailureSet && o.linkAttempts === 3 && o.rigProgramsReady && o.path === "rig" && o.rigMode === true)).length,
   };
 };
 
@@ -63879,7 +63887,7 @@ const sourceChecks = async () => {
   record("renderer readiness: selected race programs must link after restoration, while unused rigs do not block ordinary scenes", readiness.cases === 6 && readiness.failures === 0, JSON.stringify(readiness));
 
   const rigIsolation = await rigFailureIsolationProof();
-  record("rig program link failure: an optional rig failure disables only rig mode, leaves the renderer-wide failure state clean and draws the frame through the ordinary path", rigIsolation.cases === 12 && rigIsolation.failures === 0, JSON.stringify(rigIsolation));
+  record("rig program link failure: an optional rig failure disables only rig mode, leaves the renderer-wide failure state clean and draws the frame through the ordinary path", rigIsolation.cases === 24 && rigIsolation.failures === 0, JSON.stringify(rigIsolation));
   const shaderDerivation = await shaderDerivationProof();
   record("shader derivation: ordinary shader rewrites assert every pattern matched, throw naming the failed pattern on drift, and keep the derived markers exact", shaderDerivation.cases === 3 && !!(shaderDerivation.markers && shaderDerivation.threw && shaderDerivation.helper), JSON.stringify(shaderDerivation));
 

@@ -3448,17 +3448,21 @@ void main() {
       const fragment = matrixSampling ? MESH_FS.replace("#version 300 es", "#version 300 es\n#extension GL_OES_shader_multisample_interpolation : require\n#define MATRIX_SAMPLE_INTERPOLATION") : MESH_FS;
       rigPrograms = { ...res.programs,
         mesh: compile(MESH_VS, fragment, res.programs.mesh.sourceUniforms),
+        // Preserve the rig vertex interface and the full Matrix and surface
+        // calculations. Only unused material branches drop out of the track.
+        solid: compile(MESH_VS, solidFragment(fragment), MESH_UNIFORMS),
         shadow: compile(SHADOW_VS, SHADOW_FS, res.programs.shadow.sourceUniforms) };
     };
     const pollRigPrograms = () => {
       if (rigProgramsReady) return true;
       if (!rigPrograms || failure || rigFailure) return false;
-      const mesh = rigPrograms.mesh, shadow = rigPrograms.shadow;
+      const mesh = rigPrograms.mesh, shadow = rigPrograms.shadow, solid = rigPrograms.solid;
       if (parallel && (!gl.getProgramParameter(mesh.prog, parallel.COMPLETION_STATUS_KHR)
+        || !gl.getProgramParameter(solid.prog, parallel.COMPLETION_STATUS_KHR)
         || !gl.getProgramParameter(shadow.prog, parallel.COMPLETION_STATUS_KHR))) return false;
       // An optional rig link failure (GPU uniform pressure) costs only rig mode: the
       // renderer-wide failure state stays clean and the CPU path draws the same geometry.
-      try { finishProgram(mesh); finishProgram(shadow); rigProgramsReady = true; }
+      try { finishProgram(mesh); finishProgram(shadow); finishProgram(solid); rigProgramsReady = true; }
       catch (err) { rigFailure = err; }
       return rigProgramsReady;
     };
@@ -6008,6 +6012,8 @@ void main() {
     // own pass, with the original blending order and shader.
     const solidMaterial = g => !g.imageSurface && !g.frostSkin && !g.frostZ && !g.carvedIce && !g.polishedStone &&
       !g.quartzSkin && !g.chrome && !g.polishedMetal && !g.tintedMetal && !g.glass && !g.glassOpacity && !g.lightBeam;
+    const ordinaryRecord = (rec, g, part) => !g.meshRig && !g.portalSurface && !g.lakeBody && !g.matrixCave &&
+      (!rec.living || rec.livingClear) && part.plainCount === part.count;
     const drawParts = (kind, useProgram, excludeMirror = false, cull = false, matrixStage = 0, records = null, floorCapture = false) => {
       // The depth pre-pass's and the plain variant's programs take every per-draw setting the mesh program does.
       const depthPlain = useProgram === "plainDepth";
@@ -6015,6 +6021,8 @@ void main() {
       const drawRecords = records || cameraFeedSource?.captureRecords || (kind === "line" ? lineRecords : stageRecords[matrixStage]
         || (glassPass ? glassRecords : blendPass ? blendRecords : activeRecords));
       const room = floorCapture || (useProgram === "plain" || depthPlain) && programs.projectionReady;
+      const scenery = rigMode && programs === rigPrograms && useProgram === "mesh" && cull && !glassPass && !blendPass && matrixStage === 0;
+      const paint = useProgram === "mesh" && plainFilter < 0 && programs === res.programs;
       const opaque = useProgram === "plain" && !glassPass && cull && !floorCapture;
       const initial = programs[useProgram];
       let program = initial;
@@ -6064,13 +6072,18 @@ void main() {
         if (stage !== matrixStage) continue;
         // Switch in place to preserve equal-depth ordering, including in
         // the reflection where a mixed record is drawn as one complete mesh.
-        if (opaque || room) {
+        if (paint) {
+          // Keep painted surfaces in their original draw order. Unlike the
+          // room variant, ordinary plain retains canvas sampling and cutouts.
+          const next = g.imageSurface && ordinaryRecord(rec, g, part) ? programs.plain : initial;
+          if (program !== next) { program = next; gl.useProgram(program.prog); }
+        } else if (opaque || room || scenery) {
           // Room depth and colour must select the same vertex shader. The
           // reflection and transparent passes keep their original programs.
           const simple = !room || (!floorCapture || part.plainCount === part.count) && roomOpaque(rec, g, part);
           let next = initial;
           if (!simple) next = depthPlain ? programs.depth : programs.mesh;
-          else if (opaque && solidMaterial(g)) next = programs.solid;
+          else if ((opaque || scenery && ordinaryRecord(rec, g, part)) && solidMaterial(g)) next = programs.solid;
           else if (floorCapture) next = programs.plain;
           if (program !== next) { program = next; gl.useProgram(program.prog); }
         }
@@ -7487,7 +7500,11 @@ void main() {
       const tiled = tiledLighting && mainLights > 8;
       if (tiled) packLights(viewProj, mainLights);
       const plainFrame = !rigMode && !(matrix && matrix.active > 0);
-      for (let k = plainFrame ? -1 : 1; k < 2; k++) {
+      // Keep mixed records and joint poses on the rig program. Whole ordinary
+      // track meshes can use the same solid pass without reordering any draws.
+      const rigScenery = rigMode && pg === rigPrograms;
+      for (let k = plainFrame || rigScenery ? -1 : 1; k < 2; k++) {
+        if (k === 0 && rigScenery) continue;
         const mp = k < 0 ? pg.solid : k ? pg.mesh : pg.plain;
         gl.useProgram(mp.prog);
         if (k < 0) gl.uniform1f(mp.u.uWindTime, windTime);
@@ -7774,7 +7791,7 @@ void main() {
       if (res.matrixTexture) gl.deleteTexture(res.matrixTexture);
       for (const p of Object.values(res.programs)) gl.deleteProgram(p.prog);
       if (rigPrograms) {
-        for (const p of [rigPrograms.mesh, rigPrograms.shadow]) {
+        for (const p of [rigPrograms.mesh, rigPrograms.shadow, rigPrograms.solid]) {
           // A canceled entry can leave these lazy variants linking. Release
           // their shaders even when context loss is unavailable.
           for (const shader of p.shaders) gl.deleteShader(shader);
