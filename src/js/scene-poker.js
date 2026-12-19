@@ -5304,9 +5304,10 @@
       // Direct gallery starts have no approach walk to absorb the crowd's
       // build tasks. Finish the same cast before handing over the controls.
       yield* crowd.buildSteps();
+      if(BL.clankerBody?.on)yield* BL.clankerDress.leanRangeSteps("poker",BL.pokerDeal.LEAN,slice);
       yield* basement.prepareArrival(slice);
       blackjack.startBelow();
-      yield* slotGuests.prepareTransfer(slice);
+      yield* slotGuests.prepareTransfer(slice,renderer);
       basement.visible=basement.exterior.visible=true;
       room.hall.root.visible=treasury.root.visible=false;
       treasury.glacier.underside.visible=treasury.glacier.vista.visible=true;

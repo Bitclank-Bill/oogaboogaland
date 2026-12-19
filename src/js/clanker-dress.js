@@ -358,9 +358,19 @@
       for (let c = 0; c <= S.cols; c++) { const a = g + (Math.PI * 2 - 2 * g) * c / S.cols, lift = g < 0 ? 0.006 * Math.max(0, 1 - (a - g) / (3 * S.lap)) : 0, t = reach(a, y) + off + lift;
         row.push({ o: [Math.sin(a) * t, y, cz + Math.cos(a) * t], i: [Math.sin(a) * (t - 0.008), y, cz + Math.cos(a) * (t - 0.008)] }); }
       grid.push(row); }
+    let tuck = null;
+    if (lean !== 1) { const fade = Math.min(1, lean / TUCK_FADE), a = TUCK * fade * (plumb(form, lean) - plumb(form, 1)), c = Math.cos(a), sn = Math.sin(a);
+      tuck = (verts, i) => { const y = verts[i + 1] - S.top, z = verts[i + 2] - cz; verts[i + 1] = S.top + y * c - z * sn; verts[i + 2] = cz + y * sn + z * c;
+        // (and never into the body it swung toward: pushed back out to stand just off it)
+        const x = verts[i], dz = verts[i + 2] - cz, r = Math.hypot(x, dz), least = out(Math.atan2(x, dz), verts[i + 1] + 0.01, verts[i + 1] - 0.01) + S.off[0];
+        if (r > 1e-6 && r < least) { verts[i] = x / r * least; verts[i + 2] = cz + dz / r * least; } };
+      // Fit each shared corner once before splitting it for the separate face normals.
+      for (const row of grid) for (const point of row) { tuck(point.o, 0); tuck(point.i, 0); }
+    }
     const rows = grid.length - 1;
     for (let j = 0; j < rows; j++) for (let c = 0; c < S.cols; c++) { const A = grid[j][c], B = grid[j][c + 1], C2 = grid[j + 1][c + 1], D = grid[j + 1][c];
       faces.push({ i: [push(A.o), push(D.o), push(C2.o), push(B.o)], color: shell }, { i: [push(A.i), push(B.i), push(C2.i), push(D.i)], color: edge }); }
+    const detailStart = verts.length;
     // the centre back seam, from under the collar down the back to the skirt, then on down the skirt to the vent: a
     // flap lapped over from the right, its edge proud, from the hem up a third of the way
     const seam = (y0, y1, out, w, col, dx = 0) => { const n = Math.max(2, Math.round((y0 - y1) / 0.03)); let prev = null;
@@ -378,14 +388,10 @@
     for (const by of k === "quartet" ? S.buttons.slice(0, 1) : S.buttons) { const B = M().prism(Array.from({ length: 10 }, (_, a) => [Math.cos(a / 10 * Math.PI * 2) * 0.02, by + Math.sin(a / 10 * Math.PI * 2) * 0.02]), 0.01, P[1]), bz = cz + skirtOut(0, by) + 0.004, base = verts.length / 3;
       for (let i = 0; i < B.verts.length; i += 3) verts.push(B.verts[i], B.verts[i + 1], B.verts[i + 2] + bz);
       for (const f of B.faces) faces.push({ ...f, i: f.i.map((n) => n + base) }); }
+    if (tuck) for (let i = detailStart; i < verts.length; i += 3) tuck(verts, i);
     // the hem and the two front edges, closing the cloth's thickness
     for (let c = 0; c < S.cols; c++) { const A = grid[rows][c], B = grid[rows][c + 1]; faces.push({ i: [push(A.o), push(A.i), push(B.i), push(B.o)], color: edge }); }
     for (let j = 0; j < rows; j++) for (const c of [0, S.cols]) { const A = grid[j][c], D = grid[j + 1][c], q = [push(A.o), push(D.o), push(D.i), push(A.i)]; faces.push({ i: c === 0 ? q : q.reverse(), color: edge }); }
-    if (lean !== 1) { const fade = Math.min(1, lean / TUCK_FADE), a = TUCK * fade * (plumb(form, lean) - plumb(form, 1)), c = Math.cos(a), sn = Math.sin(a);
-      for (let i = 0; i < verts.length; i += 3) { const y = verts[i + 1] - S.top, z = verts[i + 2] - cz; verts[i + 1] = S.top + y * c - z * sn; verts[i + 2] = cz + y * sn + z * c;
-        // (and never into the body it swung toward: pushed back out to stand just off it)
-        const x = verts[i], dz = verts[i + 2] - cz, r = Math.hypot(x, dz), least = out(Math.atan2(x, dz), verts[i + 1] + 0.01, verts[i + 1] - 0.01) + S.off[0];
-        if (r > 1e-6 && r < least) { verts[i] = x / r * least; verts[i + 2] = cz + dz / r * least; } } }
     const made = renormal({ verts, faces, lines: [] }); made.outline = NO_OUTLINE; made.characterPart = true; skirts.set(key, made); return made; };
   // A suit's trouser legs, each in its bone's own frame: the thigh's from above the knee tapering to the shin's width, and
   // the shin's one straight tube from the knee to a hem just over the foot, so the cloth falls straight past the knee's
@@ -645,6 +651,15 @@
   const prepareLean = (outfit, pitch, form = "ape") => { for (const _ of leanSteps(outfit, pitch, null, form)); };
   const leanSteps = function* (outfit, pitch, slice, form = "ape") { if (!LEAN_PIECES[outfit] || !BL.clankerBody) return; const t = leanOf(BL.clankerBody.stance(pitch));
     if (t !== 1 && !leanReady.has(leanKey(form, outfit, t))) yield* fitLean(form, outfit, t, slice); };
+  // On a continuous move the dresser can ask for every fit from standing to the deepest lean.
+  const leanRangeSteps = function* (outfit, pitch, slice, form = "ape") {
+    if (!LEAN_PIECES[outfit] || !BL.clankerBody) return;
+    const limit = leanOf(BL.clankerBody.stance(pitch));
+    for (const t of LEANS) {
+      if (t < limit) break;
+      if (t !== 1 && !leanReady.has(leanKey(form, outfit, t))) yield* fitLean(form, outfit, t, slice);
+    }
+  };
   const ready = (r, t) => { if (t === 1) return true; const { form, outfit } = parse(r.look), key = leanKey(form, outfit, t); if (leanReady.has(key)) return true;
     if (!BL.buildTasks || typeof setTimeout === "undefined") { for (const _ of fitLean(form, outfit, t, null)); return true; }
     if (!leanAsked.has(key)) { leanAsked.add(key); BL.buildTasks.run(fitLean(form, outfit, t, { until: 0, budget: 8, work: 0 }), null).catch(() => leanAsked.delete(key)); }
@@ -840,5 +855,5 @@
   const box = (form, bone) => boundsOf(ref(form)[bone].geometry);
   // An unclipped look's rig with its pieces on, off any body (the suite's reflection check).
   const look = (key, outlines) => { const r = rig(key, outlines, () => null); dressUp(r, () => null); return r; };
-  BL.clankerDress = { attach, look, print, prepareNow, prepareSteps, prepareLean, leanSteps, outfitSteps, FACE, OUTFITS, SUITS, jacketColor: (name) => JACKETS[name][0], FIST, painted, clipped, wrap, belt, tie, front, labKit, zipper, visor, hatFit, surface, ref, box, formOf };
+  BL.clankerDress = { attach, look, print, prepareNow, prepareSteps, prepareLean, leanSteps, leanRangeSteps, outfitSteps, FACE, OUTFITS, SUITS, jacketColor: (name) => JACKETS[name][0], FIST, painted, clipped, wrap, belt, tie, front, labKit, zipper, visor, hatFit, surface, ref, box, formOf };
 })();
