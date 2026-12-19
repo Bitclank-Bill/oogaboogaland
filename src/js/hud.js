@@ -180,7 +180,7 @@
       if (!state || state.version !== 1 || !Array.isArray(state.windows)) return null;
       const windows = [];
       for (const entry of state.windows.slice(0, MAX_FLOATING_BOARDS)) {
-        if (!entry || !Number.isFinite(entry.x) || entry.x < 0 || !Number.isFinite(entry.y) || entry.y < 0
+        if (!entry || !Number.isFinite(entry.x) || entry.x < 0 || !Number.isFinite(entry.y) || entry.y < 0 && entry.controlsHidden !== true
           || !Number.isFinite(entry.width) || entry.width <= 0 || typeof entry.paused !== "boolean") continue;
         const screen = entry.screen;
         if (!screen || !["recent", "totals", "repo", "leaderboard", "merge"].includes(screen.name)) continue;
@@ -467,6 +467,9 @@
     // Fit each environment's controls between the title and clock when their actual visible widths allow it.
     // Observers only schedule a pass after layout or equipment changes; ammo and animation never poll it.
     const bannerScene = document.body.dataset.activeScene;
+    const setBanner = (foot, corner, edge) => {
+      if (sheet.setBanner(foot, corner, edge)) for (const popup of floatingBoards) popup.fit();
+    };
     {
       const presets = el.topbar.querySelector(`.presets[data-scene="${bannerScene}"]`);
       let bannerFrame = 0;
@@ -558,7 +561,7 @@
         // (under the rail alone, as far as the rail stands).
         const foot = Math.round(controlsBottom + rowTop);
         bannerStyle(document.body, "--banner-foot", `${foot}px`);
-        sheet.setBanner(foot, Math.round(rail.bottom + rail.top), controlsRight);
+        setBanner(foot, Math.round(rail.bottom + rail.top), controlsRight);
       };
       const fitBanner = () => {
         bannerFrame = 0;
@@ -647,7 +650,7 @@
         // As high as a panel may reach: as far under the banner's buttons as they stand under the screen's top.
         const foot = Math.round(Math.max(bottomEdge, controlsBottom) + (below ? 4 : top));
         bannerStyle(document.body, "--banner-foot", `${foot}px`);
-        sheet.setBanner(foot, below ? foot : Math.round(Math.max(clock.bottom, block.bottom, top + side + top)), controlsRight);
+        setBanner(foot, below ? foot : Math.round(Math.max(clock.bottom, block.bottom, top + side + top)), controlsRight);
       };
       const scheduleBanner = () => {
         if (!bannerFrame) bannerFrame = window.requestAnimationFrame(fitBanner);
@@ -1352,6 +1355,7 @@
         controlsHidden = !controlsHidden;
         showFilters(false);
         paintBoardControls();
+        if (!controlsHidden && boardWindow.y < sheet.windowTop(boardWindow.x)) fitBoard();
         scheduleBoardSave();
       };
       let screenPointer = -1, suppressScreenPick = false;
@@ -1422,20 +1426,25 @@
       const syncBoardAspect = () => {
         if (board.setAspect(boardWindow.width / (boardWindow.height * BOARD_RATIO))) updateBoard();
       };
+      // Only the visible part stops under the banner. A hidden heading can slide behind it.
+      let displayInset = 0;
+      const boardTop = x => sheet.windowTop(x) - (controlsHidden ? displayInset : 0);
       const layoutBoard = () => {
         const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight), b = boardWindow;
         // Widen columns at the same glyph height. Bound each reader's
         // bitmap to three times its normal width, including when restoring old saves.
-        b.width = Math.min(w, h * BOARD_RATIO * 3, Math.max(260, b.width));
-        b.height = Math.min(h, b.width / BOARD_RATIO, Math.max(260 / BOARD_RATIO, b.width / (3 * BOARD_RATIO), b.height));
+        const available = Math.max(1, h - sheet.windowTop(0));
+        b.width = Math.min(w, available * BOARD_RATIO * 3, Math.max(260, b.width));
+        b.height = Math.min(available, b.width / BOARD_RATIO, Math.max(260 / BOARD_RATIO, b.width / (3 * BOARD_RATIO), b.height));
         b.x = Math.max(0, Math.min(w - b.width, b.x));
         el.board.style.width = `${b.width}px`;
         el.board.style.height = `${b.height}px`;
         el.board.style.left = `${b.x}px`;
         el.board.style.setProperty("--board-scale", String(Math.min(b.height * BOARD_RATIO, 550) / 440));
         // The footer may sit below the viewport; keep the display itself in view.
-        const screenBottom = el.boardScreen.getBoundingClientRect().bottom - el.board.getBoundingClientRect().top;
-        b.y = Math.max(0, Math.min(h - screenBottom, b.y));
+        const screen = el.boardScreen.getBoundingClientRect(), top = el.board.getBoundingClientRect().top;
+        displayInset = screen.top - top;
+        b.y = Math.max(boardTop(b.x), Math.min(h - (screen.bottom - top), b.y));
         el.board.style.top = `${b.y}px`;
         readBoardBounds();
       };
@@ -1445,7 +1454,7 @@
         b.x = x; b.y = y;
         layoutBoard();
         let dx = b.x - left, dy = b.y - top, movedX = 0, movedY = 0;
-        // Sweep the black display, then slide along contact. A fast pointer must
+        // Sweep the display, then slide along contact. A fast pointer must
         // not jump through a neighbour, and transparent controls are not walls.
         for (let pass = 0; pass < 3 && (dx || dy); pass++) {
           let time = 1, stopX = false, stopY = false;
@@ -1475,7 +1484,7 @@
           dx = stopX ? 0 : dx * (1 - time);
           dy = stopY ? 0 : dy * (1 - time);
         }
-        b.x = left + movedX; b.y = top + movedY;
+        b.x = left + movedX; b.y = Math.max(boardTop(b.x), top + movedY);
         el.board.style.left = `${b.x}px`; el.board.style.top = `${b.y}px`;
         readBoardBounds();
       };
@@ -1487,7 +1496,7 @@
         // by widening only when the column grid reaches its narrowest setting.
         const before = { ...boardWindow }, bounds = { ...boardBounds };
         const bottom = before.y + before.height;
-        height = Math.min(top ? bottom : Math.max(before.height, window.innerHeight - before.y), height);
+        height = Math.min(top ? bottom - boardTop(before.x) : Math.max(before.height, window.innerHeight - before.y), height);
         if (edge === "n" || edge === "s") width = Math.max(width, height * BOARD_RATIO);
         const right = before.x + before.width;
         const maxWidth = Math.min(left ? right : window.innerWidth - before.x, window.innerHeight * BOARD_RATIO * 3);
@@ -1512,7 +1521,7 @@
         const b = boardWindow, width = boardBounds.right - boardBounds.left, height = boardBounds.bottom - boardBounds.top;
         const offsetX = boardBounds.left - b.x, offsetY = boardBounds.top - b.y;
         const maxX = window.innerWidth - b.width, maxY = window.innerHeight - offsetY - height;
-        const xs = [b.x, 0, maxX], ys = [b.y, 0, maxY];
+        const xs = [b.x, 0, maxX], ys = [b.y, boardTop(0), boardTop(maxX), maxY];
         for (const popup of floatingBoards) {
           if (popup === controller) continue;
           xs.push(popup.bounds.left - width - offsetX - 0.02, popup.bounds.right - offsetX + 0.02);
@@ -1521,7 +1530,7 @@
         const candidate = { left: 0, top: 0, right: 0, bottom: 0 };
         let best = Infinity, bestX = b.x, bestY = b.y;
         for (const x of xs) for (const y of ys) {
-          if (x < 0 || x > maxX || y < 0 || y > maxY) continue;
+          if (x < 0 || x > maxX || y < boardTop(x) || y > maxY) continue;
           const distance = (x - b.x) ** 2 + (y - b.y) ** 2;
           if (distance >= best) continue;
           candidate.left = x + offsetX; candidate.top = y + offsetY;
@@ -1603,9 +1612,10 @@
       };
       on(window, "blur", cancelBoardPointer);
       on(document, "visibilitychange", () => { if (document.hidden) cancelBoardPointer(); });
-      on(window, "resize", () => {
+      const fitBoard = () => {
         if (board?.floating && !panelsHidden) { layoutBoard(); placeBoard(); syncBoardAspect(); scheduleBoardSave(); }
-      });
+      };
+      on(window, "resize", fitBoard);
       const resizeByKey = e => {
         const dx = e.key === "ArrowLeft" ? -20 : e.key === "ArrowRight" ? 20 : 0;
         const dy = e.key === "ArrowUp" ? -20 : e.key === "ArrowDown" ? 20 : 0;
@@ -1869,7 +1879,7 @@
         }
       });
       const controller = {
-        open: openBoard, close: closeBoard, update: updateBoard,
+        open: openBoard, close: closeBoard, update: updateBoard, fit: fitBoard,
         setHidden(on) {
           if (el.board.hidden === on) return;
           finishScreenPointer(true); finishBoardPointer();

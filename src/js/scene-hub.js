@@ -8898,7 +8898,7 @@
   };
   // The jumbotron's close-up in the shared board dialog, read straight off the board as it pages and repaints.
   const jumbotronBoard = {
-    title: "Oogatron", help: "OogaBoogaX on the big screen. Arrow keys flip the boards.", note: "", floating: true,
+    title: "Team Ooga Booga", help: "OogaBoogaX on the big screen. Arrow keys flip the boards.", note: "", floating: true,
     get canvas() { return jumbotron.canvas; }, get count() { return jumbotron.count; }, get index() { return jumbotron.index; },
     get caption() { return jumbotron.caption; }, get version() { return jumbotron.version; },
     get paused() { return jumbotron.paused; }, setPaused: (paused) => jumbotron.setPaused(paused),

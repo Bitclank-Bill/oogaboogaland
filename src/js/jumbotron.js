@@ -57,16 +57,16 @@
     readerFonts.set(ctx, getComputedStyle(document.body).getPropertyValue("--ui-font").trim() || "system-ui");
     return ctx;
   };
-  const drawText = (ctx, text, x, y, color, scale = 1, right = false) => {
+  const drawText = (ctx, text, x, y, color, scale = 1, align = "left") => {
     const font = readerFonts.get(ctx);
     if (!font) {
-      BL.jumbotronFont.drawText(ctx, text, right ? x - measureText(text, scale) : x, y, color, scale);
+      BL.jumbotronFont.drawText(ctx, text, align === "right" ? x - measureText(text, scale) : x, y, color, scale);
       return;
     }
     ctx.font = (y === 3 ? "650 " : "500 ") + 7 * scale + "px " + font;
     ctx.fillStyle = color;
     ctx.textBaseline = "middle";
-    ctx.textAlign = right ? "right" : "left";
+    ctx.textAlign = align;
     ctx.fillText(text, x, y + GLYPH_H * scale / 2, measureText(text, scale));
   };
 
@@ -153,7 +153,7 @@
   };
   const countText = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   const rightText = (ctx, text, x, y, color, scale = 1) =>
-    drawText(ctx, text, x, y, color, scale, true);
+    drawText(ctx, text, x, y, color, scale, "right");
   const emptyBoard = (ctx, text, width = BOARD_W) => drawText(ctx, text, Math.round((width - measureText(text)) / 2), 50, PALETTE.dim);
   const header = (ctx, title, right, color = PALETTE.accent, width = BOARD_W) => {
     ctx.fillStyle = readerFonts.has(ctx) ? "#ffffff0c" : PALETTE.grid;
@@ -161,7 +161,7 @@
     ctx.fillStyle = color;
     ctx.fillRect(0, 0, 2, 13);
     drawText(ctx, title, 6, 3, color);
-    rightText(ctx, right, width - 4, 3, PALETTE.dim);
+    if (right) rightText(ctx, right, width - 4, 3, PALETTE.dim);
   };
 
   // Shared body for the org (Live Wire) and per-repo totals boards:
@@ -302,8 +302,11 @@
     // In a single-repo reader, name the project once and give that column to the handles.
     const extra = width - BOARD_W, repo = params?.repo, reader = readerFonts.has(ctx);
     const repoX = 79 + Math.round(extra / 2), typeX = 163 + extra;
+    // Center the heading over a three-character slot. Shorter ages end on the same edge as 10M.
+    const ageRight = width - 6, ageWidth = 16;
     if (reader) {
-      header(ctx, "Recent activity", "Age", PALETTE.accent, width);
+      header(ctx, "Recent activity", "", PALETTE.accent, width);
+      drawText(ctx, "Age", ageRight - ageWidth / 2, 3, PALETTE.dim, 1, "center");
       if (repo) rightText(ctx, shortLabel(repo, 59 + extra), typeX - 5, 3, PALETTE.dim);
       else drawText(ctx, params?.multi ? "Multi repo" : "Repository", repoX, 3, PALETTE.dim);
       drawText(ctx, "Action", typeX, 3, PALETTE.dim);
@@ -332,11 +335,11 @@
       drawText(ctx, shortLabel(reader ? name : name.toUpperCase(), repo ? typeX - 12 : repoX - 7), 6, y, PALETTE.text);
       if (!repo) drawText(ctx, shortLabel(reader ? e.repo : e.repo.toUpperCase(), typeX - repoX - 7), repoX, y, PALETTE.dim);
       const age = recentAge(Date.parse(e.occurredAt), nowMs);
-      const ageX = width - 4 - measureText(age, 1);
+      const ageX = reader ? ageRight - Math.max(ageWidth, measureText(age)) : width - 4 - measureText(age);
       const label = draft ? "DRAFT PR" : e.type.toUpperCase() + (e.rolledCount > 1 ? "+" : "");
       const scale = Math.min(1, (ageX - typeX - 3) / measureText(label));
       drawText(ctx, label, typeX, y + (GLYPH_H * (1 - scale)) / 2, color, scale);
-      if (reader) rightText(ctx, age.toLowerCase(), width - 4, y, PALETTE.dim);
+      if (reader) rightText(ctx, age, ageRight, y, PALETTE.dim);
       else drawText(ctx, age, ageX, y, PALETTE.dim, 1);
     }
     return false;
@@ -658,7 +661,7 @@
         let width = BOARD_W, seen = -1, at = last;
         const view = { name: "merge", params: { page: Math.max(0, Math.min(page, board.count - 1)) } };
         return {
-          title: "Oogatron", floating: true, canvas, count: board.count, view, version: 0, paused: saved?.paused ?? false,
+          title: "Team Bitcoin", floating: true, canvas, count: board.count, view, version: 0, paused: saved?.paused ?? false,
           get index() { return view.params.page; },
           get caption() { return pageTitle(this.index); },
           pageCaption: pageTitle,
@@ -954,7 +957,7 @@
         let paused = state?.paused ?? false, dirty = true, version = 0, switchAt = lastElapsed;
         let shownRecentNow = -1, readerWidth = BOARD_W;
         const reader = {
-          title: "Oogatron", floating: true, help: "", note: "", canvas,
+          title: "Team Ooga Booga", floating: true, help: "", note: "", canvas,
           get count() { return pages.length; },
           get index() { return index; },
           get view() { return selected; },

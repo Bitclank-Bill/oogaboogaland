@@ -28544,7 +28544,7 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
     const visible = selector => { const e = node.querySelector(selector); return e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden'; };
     const sign = node.querySelector('.panel-head h2 [data-sign]'), title = sign.querySelector('.sign').getBoundingClientRect();
     return { id: node.id, caption: node.querySelector('.board-caption').textContent,
-      titled: sign.getAttribute('aria-label') === 'Oogatron' && title.width > 0 && Math.abs(title.x + title.width / 2 - r.x - r.width / 2) < 1,
+      team: sign.getAttribute('aria-label'), titled: title.width > 0 && title.width <= sign.parentElement.clientWidth && Math.abs(title.x + title.width / 2 - r.x - r.width / 2) < 1,
       head: visible('.panel-head'), foot: visible('.board-nav'), resize: visible('.board-resize'),
       paused: node.querySelector('.board-pause').getAttribute('aria-pressed') === 'true',
       canvasWidth: screen.width, canvasHeight: screen.height,
@@ -28596,13 +28596,22 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
   };
   const stateIs = (rows, expected) => rows.length === 2 && new Set(rows.map(row => row.caption)).size === 2 && rows.every(row => {
     const hidden = expected[row.caption];
-    return typeof hidden === "boolean" && row.titled && row.head === !hidden && row.foot === !hidden && row.resize === !hidden
+    return typeof hidden === "boolean" && row.team === "Team Ooga Booga" && row.titled && row.head === !hidden && row.foot === !hidden && row.resize === !hidden
       && row.expanded === String(!hidden) && row.fits && (!hidden || row.transparent && row.through);
   });
   const first = await open();
-  await move(first, mobile ? 0 : 40, 80);
+  const banner = await b.evaluate("parseFloat(getComputedStyle(document.body).getPropertyValue('--banner-foot'))");
+  const home = await move(first, mobile ? 0 : 40, Math.max(80, banner));
   await press(first, ".board-screen", 0.03, 0.03);
   const hidden = (await read())[0];
+  const under = await move(first, hidden.x, -40, true, ".board-screen");
+  await press(first, ".board-screen");
+  const framed = (await read())[0];
+  record(`Oogatron ${mode}: both the bare display and the restored title stop below the equipment row`,
+    !under.head && Math.abs(under.screenY - banner) < 1 && framed.head && Math.abs(framed.y - banner) < 1,
+    JSON.stringify({ banner, under, framed }));
+  await move(first, home.x, home.y);
+  await press(first, ".board-screen");
   await move(first, hidden.x, hidden.y + 24, false, ".board-screen");
   await move(first, hidden.x, hidden.y, false, ".board-screen");
   await press(first, ".board-screen", 0.97, 0.97);
@@ -28692,6 +28701,13 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
     await press(row.id, "[data-action='board-close']");
   }
   record(`Oogatron ${mode}: restored windows still close normally`, (await read()).length === 0);
+  await b.evaluate("BL.scenes.hub.debug.hud.openBoard(BL.scenes.hub.debug.jumbotron.rear)");
+  const [bridge] = await read();
+  await press(bridge.id, "[data-action='board-next']");
+  const [next] = await read();
+  record(`Oogatron ${mode}: the bridge reader keeps its team name when paging`,
+    bridge.team === "Team Bitcoin" && next.team === bridge.team && next.caption !== bridge.caption && bridge.titled && next.titled, JSON.stringify({ bridge, next }));
+  await press(bridge.id, "[data-action='board-close']");
 } };
 // A stationary mesh with the real Ooga damage path keeps weapon regressions
 // independent of the hub's decoration. Its object classification preserves
