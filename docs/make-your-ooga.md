@@ -258,9 +258,9 @@ Ooga standing and explore with the pet alone.
    Use the Carry/Combat button or **X** to change modes while riding. Pick your primary or
    secondary weapon with its button or **1** or **2**. **G** swaps weapons.
    Scroll or pinch all the way in to see through your pet's eyes. Zoom
-   back out for a wide view. In Combat you can pull back past the
-   shoulder. The crosshair stays on
-   screen. Shots start at your weapon above the pet, so watch for cover
+   out for a wide view in Carry. Combat uses the same shoulder limit as
+   on foot. The crosshair stays on screen even in the pet's view.
+   Shots start at your weapon above the pet, so watch for cover
    between the barrel and the target.
 4. Once back on the ground, press **P** or **Escape** to get off. If both sides are
    blocked, move to open ground and try again. Pressing P during the

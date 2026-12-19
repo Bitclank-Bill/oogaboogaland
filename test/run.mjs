@@ -39121,12 +39121,12 @@ const studioPlaces = { name: "studio places", why: "playthrough: the studio is w
     const distance = () => Math.hypot(B.camera.position.x - pet.x, B.camera.position.z - pet.z);
     const near = distance();
     zoom(10);
-    const wide = distance() > near * 2 && !document.getElementById("weapon-reticle").hidden;
-    zoom(.01); zoom(.8);
+    const shoulder = P.view === "shoulder" && Math.abs(distance() - near) < .05 && !document.getElementById("weapon-reticle").hidden;
+    zoom(.8);
     const again = P.view === "first-person" && pet.node.cameraHidden;
     P.modeAction("mode-toggle"); B.advance(.5, 1 / 60); zoom(2);
     zoom(20);
-    return { carry, aim, fire, back, wide, again, orbit: P.view === "orbit" && !pet.node.cameraHidden && distance() > 14 };
+    return { carry, aim, fire, back, shoulder, again, orbit: P.view === "orbit" && !pet.node.cameraHidden && distance() > 14 };
   })()`);
   record("studio places: zoom between the pet's eyes and the rider, keeping the crosshair and firing from above", Object.values(petEyes).every(Boolean), JSON.stringify(petEyes));
   record("studio places: a rider changes weapons and view, jumps with the pet and stays seated through landing", combat && airborne && landed, JSON.stringify({ combat, airborne, landed }));
