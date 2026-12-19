@@ -3127,6 +3127,8 @@ void main() {
       return false;
     }
   };
+  // A second renderer may visit the same tree with its own frame count.
+  let traversal = 0;
   const createRenderer = (canvas, { quality = "high" } = {}) => {
     const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" });
     if (!gl) throw new Error("WebGL2 unavailable");
@@ -3333,6 +3335,20 @@ void main() {
     let ready = false, cutawayMaxY = 1e6, cutawayCount = 0, cutawayFade = 0, cutawayFrame = 0, cutawayCloudY = 0, cutawayCloudMix = 0;
     const cutawayRegions = new Float32Array(32), cutawayBounds = new Float32Array(32);
     let failure = null;
+    // Strip expensive material branches only from plain, opaque faces. Keep
+    // clipping, the lighting math and the matching vertex shader intact.
+    const unpainted = fs => derive(fs,
+      ["uniform float uCanvasSurface;", "const float uCanvasSurface = 0.0;"],
+      ["uniform vec4 uFrostSkin;", "const vec4 uFrostSkin = vec4(0.0);"],
+      ["uniform vec4 uFrostZ;", "const vec4 uFrostZ = vec4(0.0);"]);
+    const solidFragment = fs => derive(unpainted(fs),
+      ["uniform bool uCarvedIce;", "const bool uCarvedIce = false;"],
+      ["uniform bool uPolishedStone;", "const bool uPolishedStone = false;"],
+      ["uniform bool uQuartzSkin;", "const bool uQuartzSkin = false;"],
+      ["uniform float uChrome;", "const float uChrome = 0.0;"],
+      ["uniform float uGlassOpacity;", "const float uGlassOpacity = 0.0;"],
+      ["uniform float uGlass;", "const float uGlass = 1.0;"],
+      ["uniform vec2 uLightBeam;", "const vec2 uLightBeam = vec2(0.0);"]);
     const compile = (vs, fs, uniforms) => {
       const make = (type, src) => {
         const sh = gl.createShader(type);
@@ -3405,11 +3421,13 @@ void main() {
       failure = null;
       const matrixSampling = gl.getExtension("OES_shader_multisample_interpolation");
       const meshFragment = matrixSampling ? ORDINARY_MESH_FS.replace("#version 300 es", "#version 300 es\n#extension GL_OES_shader_multisample_interpolation : require\n#define MATRIX_SAMPLE_INTERPOLATION") : ORDINARY_MESH_FS;
+      const plainFragment = meshFragment.replace("#version 300 es", "#version 300 es\n#define PLAIN");
       res.programs = {
         image: compile(IMAGE_VS, IMAGE_FS, ["uViewProj", "uRect", "uImage", "uReady", "uCutout", "uSoft", "uFeatherEdge", "uMistHeight", "uBlend", "uBright", "uDim", "uClipMaxY", "uPictureFog", "uPictureFogRange", "uPictureEye"]),
         mesh: compile(ORDINARY_MESH_VS, meshFragment, MESH_UNIFORMS),
         depth: compile(ORDINARY_MESH_VS, DEPTH_MESH_FS, MESH_UNIFORMS),
-        plain: compile(ORDINARY_MESH_VS, meshFragment.replace("#version 300 es", "#version 300 es\n#define PLAIN"), MESH_UNIFORMS),
+        plain: compile(ORDINARY_MESH_VS, plainFragment, MESH_UNIFORMS),
+        solid: compile(ORDINARY_MESH_VS, solidFragment(plainFragment), MESH_UNIFORMS),
         foliageShadow: compile(FOLIAGE_SHADOW_VS, FOLIAGE_SHADOW_FS, MESH_UNIFORMS),
         shadow: compile(ORDINARY_SHADOW_VS, SHADOW_FS, ["uRigCount", "uRigPass", "uRigMatrices", "uRigVisibility", "uLightViewProj", "uClipMinY", "uClipMaxY", "uObjectClip"]),
         line: compile(LINE_VS, LINE_FS, ["uViewProj", "uViewport", "uWidth", "uClipMaxY", "uObjectClip"]),
@@ -5480,9 +5498,6 @@ uniform float uDiffuseFloor;`)
           ["uLakeWaveCount > 0 || uLakeSurface.z > 0.0", "false"],
           ["uLakeChargeRise > 0.0", "false"]);
         const roomFS = derive(fs,
-          ["uniform float uCanvasSurface;", "const float uCanvasSurface = 0.0;"],
-          ["uniform vec4 uFrostSkin;", "const vec4 uFrostSkin = vec4(0.0);"],
-          ["uniform vec4 uFrostZ;", "const vec4 uFrostZ = vec4(0.0);"],
           ["if (clipped()) discard;", "vWorld = vWorldH.xyz;"]);
         // A joined draw has at most four consecutive parts, one pose each.
         // The shared index buffer addresses the whole page. Select the pose
@@ -5508,11 +5523,14 @@ void main() {
 #define aParams pose
 `]);
         const plainUniforms=joined ? uniforms.concat(["uEnds","uCrowd"]) : uniforms;
-        const plain=compile(plainVS,roomFS.replace("#version 300 es","#version 300 es\n#define PLAIN"),plainUniforms);
+        const fragment = roomFS.replace("#version 300 es","#version 300 es\n#define PLAIN");
+        const plain = compile(plainVS, unpainted(fragment), plainUniforms);
         // The depth pre-pass draws plain faces through plainVS too: the ordinary depth program's vertex shader is not
         // this one, and two different shaders need not agree on a depth to the last bit. Rigs draw no pre-pass.
         const own=rig ? [] : [compile(plainVS,DEPTH_MESH_FS,plainUniforms)];
-        sets.set(key,{...parent,mesh,plain,plainDepth:own[0],own:[mesh,plain,...own]});
+        const solid = rig ? null : compile(plainVS, solidFragment(fragment), plainUniforms);
+        if (solid) own.push(solid);
+        sets.set(key,{...parent,mesh,plain,solid,plainDepth:own[0],own:[mesh,plain,...own]});
       }
       const set=sets.get(key);
       if(!set.projectionReady){
@@ -5986,6 +6004,10 @@ void main() {
       !cutawayCount && cutawayMaxY === 1e6 && !g.cutawayHide && !g.clipPlane && !g.clipSlab && !g.clipSlab2 &&
       g.clipMinY === undefined && g.clipMaxY === undefined && !g.projective && !g.imageSurface && !g.frostSkin && !g.frostZ &&
       !g.matrixCave && !g.portalSurface && !g.lakeBody && !g.lakeOcclude && !g.lakeWaves && !g.lakeChargeRise;
+    // Matches the material constants in solidFragment. Glass also has its
+    // own pass, with the original blending order and shader.
+    const solidMaterial = g => !g.imageSurface && !g.frostSkin && !g.frostZ && !g.carvedIce && !g.polishedStone &&
+      !g.quartzSkin && !g.chrome && !g.polishedMetal && !g.tintedMetal && !g.glass && !g.glassOpacity && !g.lightBeam;
     const drawParts = (kind, useProgram, excludeMirror = false, cull = false, matrixStage = 0, records = null, floorCapture = false) => {
       // The depth pre-pass's and the plain variant's programs take every per-draw setting the mesh program does.
       const depthPlain = useProgram === "plainDepth";
@@ -5993,6 +6015,7 @@ void main() {
       const drawRecords = records || cameraFeedSource?.captureRecords || (kind === "line" ? lineRecords : stageRecords[matrixStage]
         || (glassPass ? glassRecords : blendPass ? blendRecords : activeRecords));
       const room = floorCapture || (useProgram === "plain" || depthPlain) && programs.projectionReady;
+      const opaque = useProgram === "plain" && !glassPass && cull && !floorCapture;
       const initial = programs[useProgram];
       let program = initial;
       for (let i = 0; i < drawRecords.length; i++) {
@@ -6041,10 +6064,14 @@ void main() {
         if (stage !== matrixStage) continue;
         // Switch in place to preserve equal-depth ordering, including in
         // the reflection where a mixed record is drawn as one complete mesh.
-        if (room) {
-          const simple = (!floorCapture || part.plainCount === part.count) && roomOpaque(rec, g, part);
-          // The pre-pass makes the same choice, so each face draws through the same vertex shader in both passes.
-          const next = depthPlain ? simple ? programs.plainDepth : programs.depth : simple ? programs.plain : programs.mesh;
+        if (opaque || room) {
+          // Room depth and colour must select the same vertex shader. The
+          // reflection and transparent passes keep their original programs.
+          const simple = !room || (!floorCapture || part.plainCount === part.count) && roomOpaque(rec, g, part);
+          let next = initial;
+          if (!simple) next = depthPlain ? programs.depth : programs.mesh;
+          else if (opaque && solidMaterial(g)) next = programs.solid;
+          else if (floorCapture) next = programs.plain;
           if (program !== next) { program = next; gl.useProgram(program.prog); }
         }
         applyCutaway(program, g);
@@ -6825,7 +6852,7 @@ void main() {
       pictureTime = Number.isFinite(opts.windTime) ? opts.windTime : performance.now() * .001;
       pictureDim = opts.pictureDim === undefined ? 1 : opts.pictureDim;
       // The scene's ancestor flags (matrix modes, camera/cutaway hides) were settled by the scene's update.
-      memoFrame++;
+      memoFrame = ++traversal;
       rigMode = !!meshRigs && !!rigPrograms && !rigFailure;
       if (rigMode && !pollRigPrograms()) { if (rigFailure) rigMode = false; else return false; }
       programs = rigMode ? rigPrograms : res.programs;
@@ -7460,9 +7487,10 @@ void main() {
       const tiled = tiledLighting && mainLights > 8;
       if (tiled) packLights(viewProj, mainLights);
       const plainFrame = !rigMode && !(matrix && matrix.active > 0);
-      for (let k = plainFrame ? 0 : 1; k < 2; k++) {
-        const mp = k ? pg.mesh : pg.plain;
+      for (let k = plainFrame ? -1 : 1; k < 2; k++) {
+        const mp = k < 0 ? pg.solid : k ? pg.mesh : pg.plain;
         gl.useProgram(mp.prog);
+        if (k < 0) gl.uniform1f(mp.u.uWindTime, windTime);
         gl.uniformMatrix4fv(mp.u.uViewProj, false, viewProj);
         gl.uniformMatrix4fv(mp.u.uLightViewProj, false, lightViewProj);
         gl.uniform3f(mp.u.uEye, camera.position.x, camera.position.y, camera.position.z);

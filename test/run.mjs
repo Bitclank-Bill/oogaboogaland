@@ -58631,6 +58631,12 @@ const tileGpuChecks = async () => {
     !accepts({ batch: {} },{}, {}) && !accepts({},{},{ road: true }) && !accepts({}, { clipMinY: 0 }, {}) &&
     !accepts({}, { clipMaxY: 0 }, {}) && !makeGuard(surface,1,1e6)({},{},{}) && !makeGuard(surface,0,0)({},{},{}) &&
     !missed.length, JSON.stringify({ missed }));
+  const solid = new Function(`${guard} return solidMaterial;`)();
+  const materials = ["imageSurface","frostSkin","frostZ","carvedIce","polishedStone","quartzSkin","chrome",
+    "polishedMetal","tintedMetal","glass","glassOpacity","lightBeam"];
+  const stripped = materials.filter(key => solid({ [key]: 1 }));
+  record("opaque lighting: specialize ordinary faces but keep painted, icy, reflective and transparent materials",
+    solid({}) && solid({ clipPlane: [1,0,0,0], sway: 1 }) && !stripped.length, JSON.stringify({ stripped }));
   const crowd = source.slice(source.indexOf("    const crowdEnds ="), source.indexOf("    const roomOpaque ="));
   const slots = [], draws = [];
   const gl = { uniform4iv() {}, uniform4i() {}, bindVertexArray() {},
@@ -58711,6 +58717,17 @@ ${extract("buildRigPart", "    const LINE_CORNERS =")}
       }
     }
   }
+  // Equal positions alone are insufficient. The last two triangles reuse
+  // the same source vertices with a new colour, then a new light level.
+  const fan = { smooth: true, verts: [0,0,0, 1,0,0, 1,1,0, 0,1,0], faces: [
+    triangle, { ...triangle, i: [0,2,3] }, { ...triangle, color: [80,90,100] },
+    { ...triangle, color: [80,90,100], emissive: .5 }
+  ] };
+  const shared = writers.buildMeshPart(fan, null, true);
+  const colors = new Uint8Array(shared.data.buffer), values = new Float32Array(shared.data.buffer);
+  record("smooth mesh: only matching colours and emissive values share corners across a seam",
+    shared.indices.join() === "0,1,2,0,2,3,4,5,6,7,8,9" && colors[16] === 255 && colors[4*24+16] === 80 &&
+    values[4*6+5] === 0 && values[7*6+5] === .5, shared.indices.join());
   // The small floor mesh shares the near mesh's vertex buffer. Its first
   // vertex can push the combined index range past the 16-bit restart value.
   writerContext.crowdEnabled = true;
