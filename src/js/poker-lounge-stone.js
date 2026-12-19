@@ -246,17 +246,20 @@
     const garden=BL.pokerLoungeFamily;
     solid(garden.gardenX,garden.gardenZ(seatZ(r)),.88,.88);
   };
-  const firesideTable=(room,r)=>{
+  const firesideTable=function* (room,r,slice){
     // Forward of the book cabinet, on the exposed outer edge of the right chaise.
     const corner=S.createNode({position:{x:modules*seatWidth/2,y:0,z:seatZ(r)-1.25},
       rotation:{x:0,y:Math.PI/2,z:0}});
     const blanket=S.createNode({geometry:desertThrow(),rotation:{x:-Math.PI/4,y:0,z:0}});
     S.addChild(corner,blanket);
     S.addChild(room,corner);
+    yield* BL.buildTasks.pause(slice);
     const mat=S.createNode({geometry:rug(),position:{x:0,y:.036,z:rugZ(r)},rotation:{x:-Math.PI/2,y:0,z:0}});
     S.addChild(room,mat);
+    yield* BL.buildTasks.pause(slice);
     const table=S.createNode({geometry:coffeeTable(),position:{x:0,y:.036,z:tableZ(r)}});
     S.addChild(room,table);
+    yield* BL.buildTasks.pause(slice);
     const toys=S.createNode({geometry:playCorner(),position:{x:toyX,y:.036,z:toyZ(r)}});
     const tent=S.createNode({geometry:catTeepee(),position:{x:tentX,y:.036,z:tentZ(r)},rotation:{x:0,y:.42,z:0}});
     S.addChild(room,toys,tent);return {table,toys,tent,blanket};
@@ -322,7 +325,7 @@
     g.castShadow=false;g.twoSided=true;
     g.imageSurface={rect:[-.5,-.5,1,1],blend:"add",soft:true,cutout:true,fallback:()=>canvas};return g;
   });
-  const outfit=(room,r,lite,windowLight)=>{
+  const outfit=function* (room,r,lite,windowLight,slice){
     const add=(geometry,x=0,y=0,z=0,parent=room)=>{
       const n=S.createNode({geometry,position:{x,y,z}});S.addChild(parent,n);return n;
     };
@@ -339,6 +342,7 @@
     for(const side of [-1,1])for(let j=0;j<=bayCount;j++){
       const pos=BL.pokerCathedral.pier(r,side,j);const n=add(pier,pos.x,0,pos.z);n.scale.x=n.scale.z=2;
     }
+    yield* BL.buildTasks.pause(slice);
     const ray=vaultRay();
     const archRib=(side,endX,startZ,endZ,width)=>{
       const dx=endX-side*a,dz=endZ-startZ;
@@ -379,6 +383,7 @@
       bar(-half,sill,half,sill,.28,rib);
     }
     const bay=finish(M.merge(...vault),[-a,spring,-b],[a,r.h,b]);
+    yield* BL.buildTasks.pause(slice);
     const flame=archFlame(),windows=[];
     const logoX=r.w/2-.152,logoY=sill+10.02,logoScale=.45;
     for(let j=0;j<bayCount;j++){

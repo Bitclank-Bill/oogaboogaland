@@ -169,7 +169,7 @@
     // The chapel is a whole second scene. Build it in slices on approach or during a room spawn.
     const lighting=new AbortController();
     const buildLounge=function* (slice){
-      BL.pokerTimelineGlass.prime();
+      yield* BL.pokerTimelineGlass.prime(slice);
       yield* BL.buildTasks.pause(slice);
       const r=ROOMS[0],entrance=rooms[0],g=interior(0,lite);
       entry=BL.pokerLoungeDoor.build(entrance,r,DOORS[0][3]-r.z-r.d/2);
@@ -181,7 +181,7 @@
       if(!g.lawn)g.lawn=yield* BL.pokerLoungeGrass.buildSteps(r,lite,g.solids,slice);
       const meadow=BL.pokerLoungeGrass.install(room,r,g.lawn,lite);
       yield* BL.buildTasks.pause(slice);
-      const {windows,rect}=BL.pokerLoungeStone.outfit(room,r,lite,windowLight);
+      const {windows,rect}=yield* BL.pokerLoungeStone.outfit(room,r,lite,windowLight,slice);
       glasswork.windows=windows;
       yield* BL.buildTasks.pause(slice);
       wind=(time,calm,tier)=>{
@@ -232,7 +232,7 @@
       yield* BL.buildTasks.pause(slice);
       hearth=fireplace(room,r,lite);
       yield* BL.buildTasks.pause(slice);
-      const {table,toys,tent,blanket}=BL.pokerLoungeStone.firesideTable(room,r);
+      const {table,toys,tent,blanket}=yield* BL.pokerLoungeStone.firesideTable(room,r,slice);
       yield* BL.buildTasks.pause(slice);
       heirlooms=yield* BL.pokerLoungeHeirlooms.createSteps(room,r,lite,g.solids,blanket,slice,windowLight);
       gardens=S.createNode({position:{x:r.x,y:r.y,z:r.z}});

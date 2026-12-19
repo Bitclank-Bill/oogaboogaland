@@ -33,20 +33,30 @@
   };
   const readImage=src=>new Promise(resolve=>{
     const image=new Image();
-    // A load event alone can leave the entire atlas to decode in the first pane.
+    // Warm the portrait before painting the entrance.
     image.onload=()=>{
       if(image.decode)image.decode().then(()=>resolve(image),()=>resolve(image));
       else resolve(image);
     };
     image.onerror=()=>resolve(null);image.src=src;
   });
+  // The glass sheets otherwise decode on the first draw
+  // into a smaller canvas, even after the image reports a successful load.
+  const readSheet=src=>typeof createImageBitmap==="function"?
+    BL.pokerCathedral.webpBitmap(src).catch(()=>readImage(src)):readImage(src);
   const wallImages=new Map();
   const wallTile=art=>{
-    if(!wallImages.has(art))wallImages.set(art,readImage(art).then(image=>{
-      if(!image)return null;
-      const tile=canvas(image.naturalWidth,image.naturalHeight,true);
-      tile.getContext("2d").drawImage(image,0,0);return tile;
-    }));
+    if(!wallImages.has(art)){
+      // The entrance portrait has its own image load and failure gate.
+      const load=art===BL.satoshiGlassArt?readImage(art):readSheet(art);
+      wallImages.set(art,load.then(image=>{
+        if(!image){if(art===BL.vaultGlassArt)wallImages.delete(art);return null;}
+        const tile=canvas(image.width,image.height,true);
+        tile.getContext("2d").drawImage(image,0,0);
+        image.close?.();
+        return tile;
+      }));
+    }
     return wallImages.get(art);
   };
   // The inset glass follows the vault above and the ice-framed terrace opening below.
@@ -191,11 +201,6 @@
     const node=S.createNode({geometry:glass,rotation:{x:-Math.PI/2,y:0,z:0}});
     node.visible=false;S.addChild(room,node);
     surfaces.vault=glass;
-    if(!vaultImage)vaultImage=readImage(BL.vaultGlassArt).then(image=>{
-      if(!image){vaultImage=null;return null;}
-      const tile=canvas(image.naturalWidth,image.naturalHeight,true);
-      tile.getContext("2d").drawImage(image,0,0);return tile;
-    });
     // The saddle bars follow the underside of the vault. Each stays within its
     // own bay and meets the existing tracery at its ends.
     const braces=[];
@@ -208,7 +213,7 @@
       }
     }
     S.addChild(room,S.createNode({geometry:M.merge(...braces)}));
-    return vaultImage.then(async tile=>{
+    return wallTile(BL.vaultGlassArt).then(async tile=>{
       if(!tile)return null;
       glass.imageSurface={canvas:tile,rect:[-width/2,-depth/2,width,depth],smooth:true,tessellated:true,version:1};
       await fitGlass(glass.imageSurface,"roof",signal);
@@ -514,7 +519,7 @@
       S.addChild(group,n);return n;
     });
   };
-  let atlas,vaultImage;
+  let atlas;
   const layouts=new WeakMap();
   // Store only the sunward lancets in increasing world z. Black leading and
   // the pointed aperture are already in the same transmission masks used by bake().
@@ -537,19 +542,23 @@
       shape:new Float32Array([rect[2],rect[3],Math.sign(p.x),1/source.x]),
       direction:new Float32Array([source.x,source.y,source.z])};
   };
-  // Begin decoding while the geometry is built. Reuse the same promises at installation.
-  const prime=()=>{
+  const timeline=()=>{
+    if(!atlas)atlas=readSheet(BL.pokerTimelineArt).then(image=>{if(!image)atlas=null;return image;});
+    return atlas;
+  };
+  // Start the decodes separately. Parsing all the inline images together
+  // could already spend a frame before any of the chapel was built.
+  const prime=function* (slice){
     if(typeof Image==="undefined")return;
-    if(!atlas){
-      const src=BL.pokerTimelineArt;
-      const load=typeof createImageBitmap==="function"?BL.pokerCathedral.webpBitmap(src).catch(()=>readImage(src)):readImage(src);
-      atlas=load.then(image=>{if(!image)atlas=null;return image;});
+    timeline();
+    for(const art of [BL.satoshiGlassArt,BL.hearthGlassArt,BL.pokerFamilyGlassArt,BL.vaultGlassArt]){
+      if(!art || wallImages.has(art))continue;
+      if(slice)yield;
+      wallTile(art);
     }
-    for(const art of [BL.satoshiGlassArt,BL.hearthGlassArt,BL.pokerFamilyGlassArt])if(art)wallTile(art);
   };
   const install=(room,r,group,windows,rect,occluders,lite,groundMesh,signal,surfaces={})=>{
     if(typeof Image==="undefined")return [];
-    prime();
     const entrance=wallGlass(group,r,true,surfaces,signal,lite),hearth=wallGlass(group,r,false,surfaces,signal,lite),vault=ceilingGlass(group,r,surfaces,signal,lite);
     const width=r.w-.36,depth=r.d-.36,front=depth/2,height=r.h-.20,floorY=BL.pokerFloor.Y;
     const slice={budget:5,until:0,work:0};
@@ -594,7 +603,7 @@
       if(!lite)group.dust=dust(group,windows,rect);
       group.projector=maps.projector;
     };
-    Promise.all([atlas,entrance,hearth,vault,wallTile(BL.pokerFamilyGlassArt)]).then(images=>{
+    Promise.all([timeline(),entrance,hearth,vault,wallTile(BL.pokerFamilyGlassArt)]).then(images=>{
       if(!signal.aborted)return BL.buildTasks.run(illuminate(images),"poker",signal);
     }).catch(error=>{if(!signal.aborted)throw error;});
     // The grove can overlap the lower glass from a chaise. Inspect the same
