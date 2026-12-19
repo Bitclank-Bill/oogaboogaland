@@ -12,7 +12,7 @@
   let driven = null;
   const sample = visual => driven && driven.visualData === visual ? driven.pet?.drive : null;
   const available = c => c?.pet?.warm && c.pet.node.visible && !c.pet.mode && !c.pet.wrapping
-    && !c.hop && !c.hopV && !c.camp?.seat && !c.grabbedBy && !c.ladder?.plane && !c.health?.stunned && !c.health?.ko;
+    && (c.pet.mount || !c.hop && !c.hopV) && !c.camp?.seat && !c.grabbedBy && !c.ladder?.plane && !c.health?.stunned && !c.health?.ko;
   // The baked seat is measured from the pet's foot plane in model units. Check the worn size too.
   const rideable = (pet, scale = 1) => {
     const n = pet.node, seat = pet.saddle, sy = n.scale.y * scale, sz = n.scale.z * scale;
@@ -89,18 +89,21 @@
     const valid = c => owner === c && pet === c.pet && available(c)
       && (!pet.mount || rideable(pet) && pet.mount.scale === pet.node.scale.y && !pet.hold && !(pet.mount.off && pet.mount.t === 0));
     // `facing` is the third-person camera's forward yaw; first person walks along the pet's own heading.
-    const input = (c, axes, dt, facing) => {
+    const input = (c, axes, dt, facing, aiming = false, x = axes.x, y = axes.y) => {
       if (!pet) return false;
       if (!valid(c)) { stop(); return false; }
       if (pet.mount && (pet.mount.t < 1 || pet.mount.off)) return true;
       if (!third) turn(axes.yaw * 2.7 * dt, -axes.pitch * 1.9 * dt);
       const p = pet.drive, f = third ? facing : p[3], s = Math.sin(f), co = Math.cos(f);
       const walk = BL.pilot.WALK;
-      const step = walk.speed * (axes.sprint ? walk.run : 1) * dt / Math.max(1, Math.hypot(axes.x, axes.y));
-      const dx = step * (axes.y * s - axes.x * co), dz = step * (axes.y * co + axes.x * s);
+      const step = walk.speed * (axes.sprint ? walk.run : 1) * dt / Math.max(1, Math.hypot(x, y));
+      const dx = step * (y * s - x * co), dz = step * (y * co + x * s);
       p[0] = pet.x + dx;
       p[2] = pet.z + dz;
-      if (third && (dx || dz)) p[3] = angle(p[3] + angle(Math.atan2(dx, dz) - p[3]) * (1 - Math.exp(-12 * dt)));
+      if (third && (aiming || dx || dz)) {
+        const target = aiming ? facing : Math.atan2(dx, dz);
+        p[3] = angle(p[3] + angle(target - p[3]) * (1 - Math.exp(-12 * dt)));
+      }
       return true;
     };
     // First person places the camera; third person writes the orbit's centre, the pet at eye height, into `out`.
@@ -168,7 +171,7 @@
     m.t = clamp(m.t + dt * (m.off ? -1 / .78 : 1 / .92), 0, 1);
     const k = smooth((m.t - .08) / .8);
     p.x = lerp(m.x, pet.x, k); p.z = lerp(m.z, pet.z, k);
-    p.y = c.baseY + lerp(m.y, pet.feet, k);
+    p.y = c.baseY + lerp(m.y, pet.feet, k) + (c.hop || 0);
     root.rotation.y = m.yaw + angle(pet.heading - m.yaw) * smooth(m.t / .72);
     rider(c, m.t, m.side);
     pet.ownX = p.x; pet.ownY = p.y; pet.ownZ = p.z;
@@ -192,7 +195,7 @@
     if (p.drive) {
       // The room's bounds on a position, taken from the middle of the area its Ooga is in (net.js `sendPose`).
       const o = BL.zoneMap.offsetOf(BL.net.state.zone);
-      const floor = !distance ? p.feet : p.mount ? p.ridePath(cave, p.x, p.z, p.feet, a[0], a[2], p.mount.clearance)
+      const floor = !distance ? p.feet : p.mount ? p.ridePath(cave, p.x, p.z, p.feet, a[0], a[2], p.mount.clearance + (cave.hop || 0))
         : groundAt(a[0], a[2], p.feet + .45, p.feet + .45, cave);
       if (distance && Number.isFinite(floor) && Math.abs(floor - p.feet) <= .45
         && Math.abs(a[0] - o.x) <= 360 && Math.abs(a[2] - o.z) <= 360 && floor >= -130 && floor <= 100
@@ -226,7 +229,14 @@
       p.wag += dt;
       BL.crew.poseQuadruped(node, 0, 0, Math.sin(p.step) * gait.swing * Math.min(1, p.speed / gait.pace), .2 * Math.sin(p.wag * 7), 0);
     }
-    if (p.mount) carry(cave, dt);
+    if (p.mount) {
+      // Keep the support height for the next ground query. Other players see
+      // the airborne feet through the existing pet position in the room pose.
+      const rise = cave.hop || 0;
+      node.position.y += rise;
+      a[1] += rise;
+      carry(cave, dt);
+    }
     else if (p.remoteRide) rider(cave, p.remoteMount, p.remoteSide);
   };
   BL.petControl = { create, update, sample, rideable, gait, remoteRider };

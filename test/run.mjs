@@ -39070,6 +39070,38 @@ const studioPlaces = { name: "studio places", why: "playthrough: the studio is w
     B.studio.place("stand"); B.advance(1, 1 / 60);
     return { asleep, kept, standing: !B.crew.sleeping && C.weapon.equipped && C.parts.gun.visible }; })()`);
   record("studio places: reloading an Ooga in bed preserves its rifle selection and waking restores the held rifle", reloaded.asleep && reloaded.kept && reloaded.standing, JSON.stringify(reloaded));
+  // Regression: the pet's input capture used to swallow the rider's mode, weapon and jump keys.
+  await b.evaluate(`(() => {
+    const pet = document.getElementById("studio-slot-pet");
+    pet.value = pet.querySelector('option[data-value="crocodile"]').value;
+    pet.dispatchEvent(new Event("change", { bubbles: true }));
+    document.activeElement.blur(); __ooga.advance(1, 1 / 60);
+  })()`);
+  await tapKey(b, "p");
+  await b.evaluate("__ooga.advance(1.1, 1 / 60)");
+  await tapKey(b, "1");
+  await tapKey(b, "x");
+  const combat = await b.evaluate(`(() => {
+    const B = __ooga, c = B.studio.cave;
+    B.advance(.8, 1 / 60);
+    return c.pet.mount?.t === 1 && c.weapon.primaryEquipped && c.weapon.aiming && B.pilot.view === "shoulder";
+  })()`);
+  await tapKey(b, "2");
+  await tapKey(b, " ");
+  const airborne = await b.evaluate(`(() => {
+    const B = __ooga, c = B.studio.cave, pet = c.pet, y = pet.node.position.y;
+    B.advance(.3, 1 / 60);
+    return c.weapon.equipped && c.hop > .3 && pet.node.position.y > y + .2 && pet.drive?.[1] > pet.feet + .3;
+  })()`);
+  await tapKey(b, "p");
+  const landed = await b.evaluate(`(() => {
+    const B = __ooga, c = B.studio.cave;
+    B.advance(1, 1 / 60);
+    document.querySelector('[data-action="studio-combat"]').click();
+    B.advance(.8, 1 / 60);
+    return c.pet.mount?.t === 1 && !c.hop && c.pet.drive[1] === c.pet.feet && !c.weapon.aiming && B.pilot.view === "orbit";
+  })()`);
+  record("studio places: a rider changes weapons and view, jumps with the pet and stays seated through landing", combat && airborne && landed, JSON.stringify({ combat, airborne, landed }));
 } };
 scene("studio", { query: `character=${STUDIO_OOGA}`, steps: [studioPlaces, trip("studio")] });
 // Valhodl (scene-keep.js, scene-keep-halls.js), a `wip` land behind ₿IFRÖST's west window.

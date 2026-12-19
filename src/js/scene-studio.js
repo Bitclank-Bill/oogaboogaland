@@ -718,7 +718,7 @@
     petRow.note.setAttribute("aria-live", "polite");
     const petHint = (pet, size) => {
       const canRide = BL.petControl.rideable;
-      if (canRide(pet)) return "Press P to ride and steer your pet. Press P again to dismount. Shift+P lets you drive it while your Ooga stays put.";
+      if (canRide(pet)) return "Press P to ride and steer your pet. Space jumps, X switches Carry and Combat, and 1/2 choose your weapon. Press P again to get off. Shift+P drives the pet alone.";
       for (let v = W.PET.min; v <= W.PET.max; v++) {
         if (canRide(pet, v / size)) return "Press P to drive your pet. Set its size to " + v + "% to ride it with P.";
       }

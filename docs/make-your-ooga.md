@@ -246,13 +246,16 @@ Ooga standing and explore with the pet alone.
    leg across and settle before moving. **WASD** works just as it does on
    foot, relative to the camera. Hold **Shift** to sprint. **Q/E** turns and
    **R/F** looks down or up. While riding, drag to look around your Ooga.
-3. Press **P** or **Escape** to land beside the pet. If both sides are
+3. Press **Space** or tap **Jump** to jump together. Use the Carry/Combat
+   button or **X** to change modes while riding. Pick your primary or
+   secondary weapon with its button or **1** or **2**. **G** swaps weapons.
+4. Once back on the ground, press **P** or **Escape** to get off. If both sides are
    blocked, move to open ground and try again. Pressing P during the
    mount reverses it.
-4. Try **Shift+P** to leave your Ooga in place while you drive. **P** alone
+5. Try **Shift+P** to leave your Ooga in place while you drive. **P** alone
    does this for small pets and in first-person-only or combat-only scenes.
    **P** or **Escape** returns you to your Ooga.
-5. Sign in and choose **Save my look** to wear the pet in the world.
+6. Sign in and choose **Save my look** to wear the pet in the world.
    **Original look** restores your character's own companion.
 
 **For clankers building a custom pet**
@@ -276,8 +279,9 @@ The positive `scale` sets the jetpack size. Check its fit in flight too.
 
 Preview at the smallest rideable size and at the player's preferred size.
 Check both sides during takeoff and landing, knee clearance, the hands and
-the seat during tight turns and a sprint. Confirm that the pet follows
-again after landing and that **Shift+P** leaves the Ooga in place.
+the seat during tight turns and a sprint. Jump in both Carry and Combat
+and check that the rider stays seated as the pet lands. Switch weapons
+in each mode. Confirm that the pet follows again after dismounting and that **Shift+P** leaves the Ooga in place.
 
 ## 3. Sort every wish before you build
 

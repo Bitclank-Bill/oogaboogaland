@@ -3277,6 +3277,7 @@
     if (p.shinR) BL.bodyFrameV2.drape(p, -p.legR.rotation.x, -p.legL.rotation.x, 0);
     p.torso.rotation.x = .16 * cross + .26 * load + .14 * swing;
     p.torso.rotation.z = -.13 * side * swing + .045 * sway * sit;
+    if (cave.weapon?.equipped || cave.weapon?.meleeTime || cave.weapon?.meleeHeld) return;
     const brace = .65 * cross + .35 * swing + .28 * load;
     if (!p.armL.quaternion) p.armL.rotation.x = -.2 - brace;
     if (!p.armR.quaternion) p.armR.rotation.x = -.2 - brace;
@@ -8068,7 +8069,7 @@
     const clampPlayerCeiling = (cave, ground, feet = cave.root.position.y - cave.baseY) => {
       if (!ctx.ceilingAt) return;
       const p = cave.root.position, ceiling = ctx.ceilingAt(p.x, p.z, feet, cave);
-      const height = cave.bodyHeight + Math.max(0, cave.viewLift);
+      const height = cave.pet?.mount?.clearance ?? cave.bodyHeight + Math.max(0, cave.viewLift);
       const limit = Math.max(0, ceiling - (ground - cave.baseY) - height);
       // Held thrust keeps contact instead of integrating a gravity drop between impulses; a higher roof releases it.
       const held = cave.jet && cave.jet.thrust && feet + height >= ceiling - 1e-7;
@@ -9284,6 +9285,16 @@
         leaveLadder(player);
         player.hopV = JUMP_SPEED; player.jumps = 1;
         player.leap.vx = plane.nx * WALK.ledgeSpeed; player.leap.vz = plane.nz * WALK.ledgeSpeed;
+        ctx.onJump?.(player);
+        return true;
+      }
+      // One shared takeoff, even with a stowed jetpack. The rider's usual
+      // gravity, ceiling and landing also govern the companion beneath it.
+      const mount = player.pet?.mount;
+      if (mount) {
+        if (mount.t < 1 || mount.off || !grounded(player)) return false;
+        elevatePlayer(0);
+        player.jumps = 1; player.hopV = JUMP_SPEED;
         ctx.onJump?.(player);
         return true;
       }
