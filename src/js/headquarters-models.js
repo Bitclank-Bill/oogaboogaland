@@ -261,6 +261,13 @@
   // Smooth the moss and pits only on the upper face. The shallower,
   // longer slope toward the centre is where feet slide out of each hollow.
   const reach = forward => forward > 0 ? 0.74 : 0.51;
+  // A little unworn stone behind the sitter and under each arm. Leave
+  // the front open and fade back into the slab inside the existing rim.
+  const hollowLip = forward => {
+    const back = BL.math.clamp((-forward - 0.5) / 0.45, 0, 1);
+    const side = BL.math.clamp((0.58 - Math.abs(forward)) / 0.28, 0, 1);
+    return 0.065 * back + 0.035 * side;
+  };
   const polishHollows = (canvas, radius) => {
     const ctx = canvas.getContext("2d"), size = canvas.width, scale = size / (2 * radius);
     const pixels = ctx.getImageData(0, 0, size, size), data = pixels.data;
@@ -271,8 +278,11 @@
         const u = (dx * seat.cz + dz * seat.sx) / seat.width, forward = dz * seat.cz - dx * seat.sx;
         const v = forward / reach(forward), d = Math.hypot(u, v);
         if (d >= 1) continue;
+        const lip = d > 0.45 ? hollowLip(v / d) : 0;
+        const crest = Math.max(0, 1 - Math.abs(d - 0.81) / 0.18);
         const slope = Math.max(0, 1 - Math.abs(d - 0.7) * 4);
-        const tone = 145 + slope * (v * 99 - u * 35 - 24), mix = Math.min(0.8, (1 - d) * 3.5);
+        const tone = 145 + slope * (v * 99 - u * 35 - 24) + lip * (1100 * crest - 390 * slope);
+        const mix = Math.min(0.8, (1 - d) * 3.5);
         const i = (y * size + x) * 4;
         data[i] += mix * (tone - data[i]);
         data[i + 1] += mix * (tone - 5 - data[i + 1]);
@@ -293,13 +303,15 @@
       for (let j = first; j <= last; j++) border.push(j % count * stride + 3);
       for (let j = last; j >= first; j--) border.push(j % count * stride + 2);
       const m = border.length;
-      for (const [size, drop] of [[1, 0], [0.74, 0.48], [0.45, 1]]) {
+      for (const [size, drop, lift] of [[1, 0, 0], [0.81, 0.3, 1], [0.64, 0.73, 0.4], [0.45, 1, 0]]) {
         const ring = [];
         for (let k = 0; k < m; k++) {
           const a = Math.PI - (k + 0.5) * 2 * Math.PI / m, forward = Math.sin(a);
           const dx = seat.width * size * Math.cos(a), dz = reach(forward) * size * forward;
+          const lip = hollowLip(forward);
+          const y = lift * lip - drop * seat.depth * (1 - lift * Math.min(1, lip / 0.035));
           ring.push(top.verts.length / 3);
-          top.verts.push(seat.x + seat.cz * dx - seat.sx * dz, -(seat.z + seat.sx * dx + seat.cz * dz), -drop * seat.depth);
+          top.verts.push(seat.x + seat.cz * dx - seat.sx * dz, -(seat.z + seat.sx * dx + seat.cz * dz), y);
         }
         for (let k = 0; k < m; k++) {
           const next = (k + 1) % m;
