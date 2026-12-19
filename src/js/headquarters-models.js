@@ -263,10 +263,58 @@
     }
     return merge(geo, benchGeometry(discBenches));
   };
+  // From one dark kerb to the other. Inlay and paving meet at shared vertices
+  // so even the tightest turn has no floating strips or coincident faces.
+  const bands = [-0.45, -0.425, -0.398, -0.315, -0.105, 0.105, 0.315, 0.398, 0.425, 0.45];
+  const paving = inks("#967964", "#856950", "#a48768", "#947558", "#8f755d", "#a08468", "#806752");
+  const [kerb, border, amber, teal, honey, mint] = inks("#48362d", "#624b3d", "#efa841", "#34cabc", "#ffdf84", "#8df6de");
+  const pave = (geo, deep, row, crossing = -1) => {
+    const stride = bands.length, start = geo.verts.length / 3 - 2 * stride;
+    if (start < 0) return;
+    for (let k = 0; k < stride - 1; k++) {
+      // At a landing the ramp's two edging strips turn into the outer guide.
+      const band = k < 2 && crossing >= 0 ? crossing : k;
+      const guide = band === 1 || band === 7, key = row % 5 === 0;
+      let color = paving[(row + k * 3 + Math.floor(row / 3)) % paving.length];
+      if (guide) color = deep ? (key ? mint : teal) : (key ? honey : amber);
+      else if (band === 0 || band === 8) color = kerb;
+      else if (band === 2 || band === 6) color = border;
+      const j = start + k;
+      BL.models.face(geo, [j, j + 1, j + 1 + stride, j + stride], color, { emissive: guide ? 0.7 : 0.11 });
+    }
+  };
+  // The arc meets each straight ramp end at all ten of its actual tile joints.
+  // Between landings the outer edge draws back slightly from the voxel wall.
+  const balconyPath = (geo, ramps, inner, outer, y) => {
+    const width = (outer - inner - 0.45) / 0.9, deep = ramps[0].basement;
+    let row = 0;
+    const section = (angle, edge, crossing) => {
+      const sx = Math.sin(angle), cz = Math.cos(angle);
+      for (let i = 0; i < bands.length; i++) {
+        const radius = i === 0 ? edge : inner + 0.25 + (0.45 - bands[i]) * width;
+        geo.verts.push(sx * radius, y + 0.012, -cz * radius);
+      }
+      pave(geo, deep, row++, crossing);
+    };
+    for (let i = 0; i < ramps.length; i++) {
+      const ramp = ramps[i], next = ramps[(i + 1) % ramps.length];
+      for (let k = 0; k < bands.length; k++) {
+        const across = bands[k] * ramp.width;
+        section(ramp.endAngle + Math.atan2(across, outer), Math.hypot(outer, across), k - 1);
+      }
+      const start = ramp.endAngle + Math.atan2(0.45 * ramp.width, outer);
+      const end = next.endAngle - Math.atan2(0.45 * next.width, outer);
+      const span = (end - start + 2 * Math.PI) % (2 * Math.PI), count = Math.ceil(outer * span / 0.8);
+      for (let j = 1; j < count; j++) section(start + span * j / count, outer - 0.2, -1);
+    }
+    for (let i = 0; i < bands.length * 3; i++) geo.verts.push(geo.verts[i]);
+    pave(geo, deep, row);
+  };
   // The walk stays bare above the drop. The lip, coloured stripe and studs all face into the hall
   // below the balcony floor. Inlays sit just above the solid voxel floor, clear of the shaft bevel.
-  const hall = ({ innerRadius: r, floor, balconyFloor: top, hole }) => {
+  const hall = ({ innerRadius: r, floor, balconyFloor: top, hole, room, ramps }) => {
     const geo = BL.models.geometry(), rand = BL.math.mulberry32(1904);
+    balconyPath(geo, ramps, r, room.radius, top);
     const [oak, wood, lip, gold, tone, ray, bronze, umber] = inks("#765133", "#7e583b", "#dca65c", "#ecad4e",
       hole ? "#267979" : "#a6452a", "#966339", "#a77b4d", "#916a42");
     const tiles = inks("#493932", "#514037", "#483830", "#4d3b32", "#54433a");
@@ -305,27 +353,19 @@
     return geo;
   };
 
-  // Lay the preview's five courses and two guide strips across the actual curved route. Use the
+  // Continue the balcony paving along the curved route. Use the
   // playable support mesh for the height at each joint, including the tighter inside bends.
   const passage = (island, ramp) => {
     const geo = BL.models.geometry(), route = ramp.samples, w = ramp.width;
-    const tiles = inks("#907564", "#836755", "#96775c", "#8e6d52", "#88725c");
-    const tint = BL.math.hexToRgb(ramp.basement ? "#35daca" : "#ecad4e");
-    const offsets = [-0.45, -0.3, -0.1, 0.1, 0.3, 0.45, -0.435, -0.416, 0.416, 0.435];
-    const stride = offsets.length;
     for (let i = 0; i < route.length; i++) {
       const p = route[i], a = route[Math.max(0, i - 1)], b = route[Math.min(route.length - 1, i + 1)];
       const dx = b.x - a.x, dz = b.z - a.z, unit = w / Math.hypot(dx, dz);
-      for (let k = 0; k < stride; k++) {
-        const d = offsets[k] * unit, x = p.x - d * dz, z = p.z + d * dx;
+      for (let k = 0; k < bands.length; k++) {
+        const d = bands[k] * unit, x = p.x - d * dz, z = p.z + d * dx;
         const y = island.supportAt(x, z, p.y, 0.3);
-        geo.verts.push(x, (Math.abs(y - p.y) < 0.2 ? y : p.y) + (k < 6 ? 0.012 : 0.026), z);
+        geo.verts.push(x, (Math.abs(y - p.y) < 0.2 ? y : p.y) + 0.012, z);
       }
-      if (!i) continue;
-      for (const k of [0, 1, 2, 3, 4, 6, 8]) {
-        const j = (i - 1) * stride + k, tile = tiles[(k * 3 + Math.floor(p.s * 1.25)) % 5];
-        BL.models.face(geo, [j, j + 1, j + 1 + stride, j + stride], k < 5 ? tile : tint, { emissive: k < 5 ? 0.08 : 0.65 });
-      }
+      pave(geo, ramp.basement, Math.floor(p.s * 1.25));
     }
     geo.castShadow = false;
     return geo;
