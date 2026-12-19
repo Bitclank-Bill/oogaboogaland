@@ -31131,12 +31131,22 @@ const bifrostPoker = { name: "bifrost poker round trip", why: "playthrough: the 
         B.advance(1 / 60, 1 / 60);
         if (started < 0 && B.transitioning) started = i;
         fade = Math.max(fade, B.fade);
-        if (building) { await building; building = null; }
+        if (building) {
+          await building;
+          building = null;
+          // Let runCrossingBuild forward the result and the director settle it before the next fixed step.
+          await new Promise(resolve => queueMicrotask(resolve));
+        }
         if (B.scene === "poker") arrived = i;
       }
     } finally { tasks.run = run; key(false); }
     return { scene: B.scene, ooga: B.crew && B.crew.player ? B.crew.player.traits.name : null, steps: arrived - started, started, fade }; })()`);
   if (there.scene === "poker") {
+    // The portrait painters survive the crossing. A painter closing over the visit kept its input and audio alive.
+    await b.evaluate(`(() => {
+      const room = BL.scenes.poker;
+      window.__denVisit = [new WeakRef(room.input), new WeakRef(room.debug.poker.audio)];
+    })()`);
     // The poker scene's debug handle carries no camera, so the key that walks toward its mirror (+z) on screen is read
     // from the scene's own.
     const out = await b.evaluate(`(() => { const B = window.__ooga; B.pilot.navigate({ position: { x: 0, y: 0, z: 31 }, target: { x: 0, y: 1, z: 35 }, yaw: Math.PI, pitch: 0.15, dist: 4 }); B.advance(0.5, 1 / 60);
@@ -31149,6 +31159,15 @@ const bifrostPoker = { name: "bifrost poker round trip", why: "playthrough: the 
   }
   const back = await b.evaluate(`(() => { const B = window.__ooga; for (let i = 0; i < 60 && (B.transitioning || B.scene !== "bifrost"); i++) B.advance(1 / 30, 1 / 30); const d = B.scene === "bifrost" && B.bifrost, a = d && d.avatar, w = d && d.scene.windows.find((w) => w.row.scene === "poker"), p = a && a.root.position; return { scene: B.scene, ooga: a ? a.traits.name : null, along: p ? +(p.x * w.sn + p.z * w.c - window.BL.bifrostModels.HALL.r).toFixed(2) : null, across: p ? +(p.x * w.c - p.z * w.sn).toFixed(2) : null }; })()`);
   record("bifrost poker round trip: walking through the poker window takes the same Ooga straight into the poker room, without the fade, and the room's mirror brings it back into the chamber, standing before that window", there.scene === "poker" && there.ooga === "portlandhodl" && there.started >= 0 && there.steps >= 0 && there.steps <= 2 && there.fade === 0 && back.scene === "bifrost" && back.ooga === "portlandhodl" && back.along > -3.5 && back.along < -2 && Math.abs(back.across) < 0.5, JSON.stringify({ there, back }));
+  if (there.scene === "poker" && back.scene === "bifrost") {
+    await b.send("HeapProfiler.collectGarbage");
+    const retained = await b.evaluate(`(() => {
+      const [input, audio] = window.__denVisit;
+      delete window.__denVisit;
+      return { input: !!input.deref(), audio: !!audio.deref() };
+    })()`);
+    record("bifrost poker round trip: the departed room releases its input and audio", !retained.input && !retained.audio, JSON.stringify(retained));
+  }
 } };
 // ₿IFRÖST's secret way, the ring under the islet's back (bifrost-isle.js `secret`): an Ooga jetting up into it on a
 // locked save is told once that Cold Storage is sealed and falls on; the address's place alone never opens it; once the
