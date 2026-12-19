@@ -131,7 +131,8 @@
     // Fit even the longest handle between the jambs without truncating it.
     const extra = right - left - (bottom - top);
     const cell = Math.min(0.055, (room.corridorWidth / size - height) / Math.max(1, extra));
-    const width = height + extra * cell, inset = cell * (0.004 / 0.055);
+    // Keep username strokes continuous when each row is only a pixel tall across the hall.
+    const width = height + extra * cell, inset = owner ? 0 : cell * (0.004 / 0.055);
     const cord = width * 0.34, nail = width / 2 - 0.06;
     // A solid back seats the fixed plaque against the uneven stone and clears the moss.
     const hardware = owner
@@ -150,7 +151,7 @@
       const y1 = ((top + bottom) / 2 - strokes[i + 2]) * cell - inset, y0 = y1 - cell + 2 * inset;
       const at = geo.verts.length / 3;
       geo.verts.push(x0, y0, 0.054, x1, y0, 0.054, x1, y1, 0.054, x0, y1, 0.054);
-      geo.faces.push({ i: [at, at + 1, at + 2, at + 3], color: [211, 193, 155], emissive: 0.2, roomSignInk: true });
+      geo.faces.push({ i: [at, at + 1, at + 2, at + 3], color: [211, 193, 155], emissive: owner ? 0.7 : 0.2, roomSignInk: true });
     }
     // Only a hanging sign pivots about the tops of its cords.
     const pivot = owner ? 0 : 0.63;
