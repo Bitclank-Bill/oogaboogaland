@@ -48581,7 +48581,7 @@ const pokerMarbleHallChecks = (BL) => {
         // (its points within 6 cm of the farthest from the shoulder).
         const figures = BL.characters.all().map(c => {
           const tr = BL.contributors.traitsFor(c.github || c.handle), cave = BL.models.caveman(tr), fwd = P.seatFwd(cave);
-          P.sitPose(cave); cave.root.position.x = cave.root.position.z = 0; cave.root.rotation.y = 0; cave.root.position.y = P.sitY(tr.height); S.updateWorld(cave.root, null);
+          P.sitPose(cave); cave.root.position.x = cave.root.position.z = 0; cave.root.rotation.y = 0; cave.root.position.y = P.tableSitY(cave); S.updateWorld(cave.root, null);
           const arms = ["L", "R"].map(k => {
             const shoulder = cave.parts["arm" + k].world, pts = [];
             // The forearm and the hand's own fingers, not what the hand holds (a cigarette, a snack).
@@ -48750,7 +48750,7 @@ const pokerMarbleHallChecks = (BL) => {
         record("regression: Banana Club's tables are Ooga-sized in plan: chairs 1.2 to 2.5 m apart with no presence circles overlapping, cards and chips sized for an Ooga's hands",
           pitch.every(d => d >= 1.2 && d <= 2.5) && pitch.every(d => d > 2 * BL.pokerPresence.RADIUS) && ratio.card >= 0.15 && ratio.card <= 0.3 && ratio.chip >= 0.05 && ratio.chip <= 0.12,
           JSON.stringify({ pitch: pitch.map(d => +d.toFixed(3)), card: cardSize.map(v => +v.toFixed(3)), chip: chipSize.map(v => +v.toFixed(3)), cardRatio: +ratio.card.toFixed(3), chipRatio: +ratio.chip.toFixed(3) }));
-        // Rule (#958, part 7): every roster Ooga, seated at every seat as the room seats it (`sitPose`, its root at `sitY`
+        // Rule (#958, part 7): every roster Ooga, seated at every seat as the room seats it (`sitPose`, its root at `tableSitY`
         // on the hip its own `seatFwd` ahead of its chair at CHAIR_SEATED, facing the table), keeps its shins clear of
         // the seat's front and clears the table with its legs and body: nothing within a centimetre of the inside of the rail's padded tube (its section read from the rim's
         // geometry), of the stone top between its underside (read from the stone's lathe) and the felt, or of the
@@ -48786,7 +48786,7 @@ const pokerMarbleHallChecks = (BL) => {
           const rows = [];
           for (const c of BL.characters.all()) {
             const tr = BL.contributors.traitsFor(c.github || c.handle), cave = BL.models.caveman(tr), fwd = P.seatFwd(cave);
-            P.sitPose(cave); cave.root.position.y = P.sitY(tr.height); S.updateWorld(cave.root, null);
+            P.sitPose(cave); cave.root.position.y = P.tableSitY(cave); S.updateWorld(cave.root, null);
             const legs = new Set([cave.parts.legL, cave.parts.legR]), arms = new Set([cave.parts.armL, cave.parts.armR]), pts = [];
             let x0 = Infinity, x1 = -Infinity;
             S.traverseVisible(cave.root, n => {
@@ -48810,7 +48810,7 @@ const pokerMarbleHallChecks = (BL) => {
               }
               if (!reachIn) reaches = false;
             }
-            rows.push({ handle: c.handle, height: tr.height, width: x1 - x0, fwd, hit, under: reaches });
+            rows.push({ handle: c.handle, height: cave.traits.height, width: x1 - x0, fwd, hit, under: reaches });
           }
           const failing = rows.filter(r => r.hit || !r.under), by = k => rows.reduce((a, b) => b[k] > a[k] ? b : a);
           const shortest = rows.reduce((a, b) => b.height < a.height ? b : a);
@@ -48979,11 +48979,13 @@ const pokerMarbleHallChecks = (BL) => {
         }
 
         // Rule: the seating rule (poker-presence.js) still reads every roster Ooga seated as the room seats it, and only
-        // there: its root at sitY(height), its transmitted soles above the floor on its own chair's spot.
+        // there: its transmitted soles use the standard seated hip and the same standing hip as scene-poker.
         const Pr = BL.pokerPresence, roster = BL.contributors.activeRoster;
         let soles = [Infinity, -Infinity], readAsChair = true;
         for (const c of roster) {
-          const traits = BL.contributors.traitsFor(c.name), rig = BL.models.caveman(traits), base = rig.root.position.y, sole = P.sitY(traits.height) - base;
+          const rig = BL.models.caveman(BL.contributors.traitsFor(c.name));
+          rig.baseY = rig.root.position.y;
+          const sole = P.sitY(rig.traits.height) - P.wireHip(rig);
           soles = [Math.min(soles[0], sole), Math.max(soles[1], sole)];
           if (Pr.seatAt(P.TABLES, P.SEATS, P.TABLES[3].x + P.SEATS[5].x, sole, P.TABLES[3].z + P.SEATS[5].z) !== 3 * 9 + 5) readAsChair = false;
         }
@@ -58681,11 +58683,15 @@ const integrationChecks = async BL => {
   const expired=!body.weapon.reloading&&!body.parts.snack.visible&&body.weapon.ammo===rounds;
   peerVisual[3]=7;peerRecord.visualAt=remoteNow;peerRecord.weapon=1;pool.update(.1);
   const restored=body.parts.gun.visible&&body.parts.club.visible&&body.parts.club.parent===body.parts.armR;
-  peerVisual[3]=31|2048;peerVisual[5]=300;peerVisual[15]=13;peerVisual[16]=8;peerRecord.weapon=2|30<<3;peerRecord.visualAt=remoteNow;pool.update(.1);
+  peerVisual[15]=13;peerVisual[16]=8;peerRecord.weapon=2|30<<3;peerRecord.visualAt=remoteNow;pool.update(.1);
+  // The apple carries the spare outside the fruit, attached to its root. Record the fitted hip before the swap.
+  const atHip=body.magazineModels[1].node,hipParent=atHip.parent,hipPosition={...atHip.position};
+  peerVisual[3]=31|2048;peerVisual[5]=300;peerRecord.visualAt=remoteNow;pool.update(.1);
   const spare=body.magazineModels[1],spareLoading=!!spare&&spare.node.parent===body.parts.armR&&body.parts.gun.visible&&body.weapon.ammo===30;
   peerVisual[3]=7|4096;peerVisual[7]=220;peerRecord.visualAt=remoteNow;pool.update(.1);
   const swappingSpare=spare.node.parent===body.root&&!!body.parts.armL.quaternion&&body.weapon.spareAmmo.join()==="12,7";
-  peerVisual[7]=0;peerRecord.visualAt=remoteNow;pool.update(.1);const spareReturned=spare.node.parent===body.parts.torso;
+  peerVisual[7]=0;peerRecord.visualAt=remoteNow;pool.update(.1);const spareReturned=spare.node===atHip&&spare.node.parent===hipParent
+    &&hipParent===(BL.crew.appleRig(body)?body.root:body.parts.torso)&&isDeepStrictEqual(spare.node.position,hipPosition)&&body.weapon.spareAmmo.join()==="12,7";
   record("integration presentation: the actual indexed spare is held while loading, follows the connected left hand during a magazine swap and returns to its hip without changing either ammunition count",spareLoading&&swappingSpare&&spareReturned,JSON.stringify({spareLoading,swappingSpare,spareReturned}));
   if(swingHeard)swingHeard(72);pool.update(.1);remoteNow+=400;pool.update(.4);
   peerRecord.visual=null;pool.update(.1);const strikeExpired=body.weapon.meleeTime===0;
