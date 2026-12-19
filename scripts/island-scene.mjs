@@ -6,8 +6,8 @@
 // pile, `trees` and `trees-medium` the trees and bushes with foliage detail at their whole and medium meshes, `grass` the
 // lawn's tufts (the hub's one instanced batch, each tuft a place), `props` everything else a metre and more across,
 // `details` the rest, and `sky` the copy's clouds (no places: their meshes, plain and benched, each benched shape's seat
-// glows, and the deal, which the view moves by the clock). The paths' tiles (25,000-odd instances the renderer cuts to
-// their outline by each tile's neighbours) are baked into `base` as one road mesh already cut the same way (marching
+// glows, and the deal, which the view moves by the clock). The paths' tiles (cut to their
+// outline by each tile's neighbours) are baked into `base` as one road mesh already cut the same way (marching
 // squares at the half line), full tiles merged along their rows. Any other instanced batch that holds still over a
 // second and a half (the altar's rings) is a place an instance. Pictures, glass, clipped and projected surfaces, lines,
 // anything that moves (a fire's flame is kept as where it burns), anything out at sea (FAR) and anything buried (HQ, its
@@ -170,8 +170,13 @@ try {
         const o = i * 20, x = data[o + 12], y = data[o + 13], z = data[o + 14], mask = Math.round(data[o + 16]) - 1, b = (k) => (mask >> k) & 1;
         const c00 = (1 + b(1) + b(3) + b(7)) / 4, c10 = (1 + b(0) + b(3) + b(6)) / 4, c01 = (1 + b(1) + b(2) + b(5)) / 4, c11 = (1 + b(0) + b(2) + b(4)) / 4;
         if (c00 >= 0.5 && c10 >= 0.5 && c01 >= 0.5 && c11 >= 0.5) {
-          const row = keyOf(z) + ":" + Math.round(y * 1000);
-          (cell.get(row) || cell.set(row, { z, y, xs: [] }).get(row)).xs.push(x);
+          // The live path packs along z. Feed its cells into the bake's x rows.
+          const length = data[o + 10];
+          for (let j = 0; j < length; j++) {
+            const center = z + (j - (length - 1) / 2) * unit;
+            const row = keyOf(center) + ":" + Math.round(y * 1000);
+            (cell.get(row) || cell.set(row, { z: center, y, xs: [] }).get(row)).xs.push(x);
+          }
           continue;
         }
         // Round the tile from its -x -z corner: each corner kept, and the crossing of the half line on each edge.

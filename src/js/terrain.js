@@ -2135,31 +2135,13 @@
     let pathCount = 0, pathVersion = 0, pathReflows = 0, ringPathCount = 0, visibleSpokeCount = 0;
     let requestedInner = 0, ringInner = 0, ringCenter = 0, ringOuter = 0, pathVisible = false;
     const tileInnerRadius = (x, z) => Math.hypot(Math.max(0, Math.abs(x) - PATH_UNIT / 2), Math.max(0, Math.abs(z) - PATH_UNIT / 2));
-    const writePathTile = (i, x, z) => {
+    // Stage cell indices in the future x slots. The packed output never overtakes the input.
+    const markPathTile = (i) => {
       if (pathCount >= PATH_CAPACITY) throw new Error("Dynamic path instance capacity exceeded");
       paths[i] = 1;
-      const o = pathCount++ * 20;
-      pathData[o] = 1;
-      pathData[o + 1] = 0;
-      pathData[o + 2] = 0;
-      pathData[o + 3] = 0;
-      pathData[o + 4] = 0;
-      pathData[o + 5] = 1;
-      pathData[o + 6] = 0;
-      pathData[o + 7] = 0;
-      pathData[o + 8] = 0;
-      pathData[o + 9] = 0;
-      pathData[o + 10] = 1;
-      pathData[o + 11] = 0;
-      pathData[o + 12] = x;
-      pathData[o + 13] = surfaceAt(x, z) + PATH_LIFT;
-      pathData[o + 14] = z;
-      pathData[o + 15] = 1;
-      pathData[o + 16] = 1;
-      pathData[o + 17] = 0;
-      pathData[o + 18] = 0;
-      pathData[o + 19] = 0;
+      pathData[pathCount++ * 20 + 12] = i;
     };
+    const at = (x, z) => x >= 0 && z >= 0 && x < PX && z < PZ && paths[x * PZ + z] === 1;
     // The ring scans only its own square of cells; the spokes only their master list.
     const setPathRadius = (platformRadius) => {
       requestedInner = platformRadius + PATH_UNIT;
@@ -2184,7 +2166,7 @@
             const wz = (gz + 0.5) * PATH_UNIT + ORIGIN.z;
             const innerRadius = tileInnerRadius(wx, wz);
             if (innerRadius < ringInner || innerRadius >= ringOuter) continue;
-            writePathTile(i, wx, wz);
+            markPathTile(i);
             ringPathCount++;
           }
         }
@@ -2193,18 +2175,38 @@
         const i = masterList[n], gx = Math.floor(i / PZ), gz = i % PZ;
         const wx = (gx + 0.5) * PATH_UNIT + ORIGIN.x, wz = (gz + 0.5) * PATH_UNIT + ORIGIN.z;
         if (tileInnerRadius(wx, wz) < ringOuter) continue;
-        writePathTile(i, wx, wz);
+        markPathTile(i);
         visibleSpokeCount++;
       }
       // Each tile carries which of its eight neighbours are road (1 +x, 2 -x, 4 +z, 8 -z, then 16 +x+z, 32 -x+z,
       // 64 +x-z, 128 -x-z) in its first parameter, stored as 1 + mask (road tiles are never emissive, so the slot is
       // free); the road shader cuts each tile along the marching-squares half line of those neighbours, which turns
       // the tile staircase into straight diagonals and curves.
-      for (let t = 0; t < pathCount; t++) {
-        const o = t * 20, gx = Math.floor((pathData[o + 12] - ORIGIN.x) / PATH_UNIT), gz = Math.floor((pathData[o + 14] - ORIGIN.z) / PATH_UNIT);
-        const at = (x, z) => x >= 0 && z >= 0 && x < PX && z < PZ && paths[x * PZ + z] === 1;
-        pathData[o + 16] = 1 + (at(gx + 1, gz) ? 1 : 0) + (at(gx - 1, gz) ? 2 : 0) + (at(gx, gz + 1) ? 4 : 0) + (at(gx, gz - 1) ? 8 : 0)
+      // Dirt is shaded in world space. Only fully surrounded, level cells
+      // can share a quad. Keep the local coordinates of every cut edge.
+      const cells = pathCount;
+      pathCount = 0;
+      let last = -2, lastHeight = 0;
+      for (let t = 0; t < cells; t++) {
+        const i = pathData[t * 20 + 12], gx = Math.floor(i / PZ), gz = i % PZ;
+        const x = (gx + 0.5) * PATH_UNIT + ORIGIN.x, z = (gz + 0.5) * PATH_UNIT + ORIGIN.z;
+        const y = surfaceAt(x, z) + PATH_LIFT;
+        const mask = (at(gx + 1, gz) ? 1 : 0) + (at(gx - 1, gz) ? 2 : 0) + (at(gx, gz + 1) ? 4 : 0) + (at(gx, gz - 1) ? 8 : 0)
           + (at(gx + 1, gz + 1) ? 16 : 0) + (at(gx - 1, gz + 1) ? 32 : 0) + (at(gx + 1, gz - 1) ? 64 : 0) + (at(gx - 1, gz - 1) ? 128 : 0);
+        const o = pathCount * 20;
+        if (mask === 255 && i === last + 1 && y === lastHeight) {
+          pathData[o - 20 + 10]++;
+          pathData[o - 20 + 14] += PATH_UNIT / 2;
+        } else {
+          pathData[o] = pathData[o + 5] = pathData[o + 10] = pathData[o + 15] = 1;
+          pathData[o + 12] = x;
+          pathData[o + 13] = y;
+          pathData[o + 14] = z;
+          pathData[o + 16] = 1 + mask;
+          pathCount++;
+        }
+        last = mask === 255 ? i : -2;
+        lastHeight = y;
       }
       pathVersion++;
       pathReflows++;
