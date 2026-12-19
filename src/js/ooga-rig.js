@@ -295,7 +295,7 @@
     const weights=new Float32Array(base);
     for(let i=0;i<base;i++)weights[i]=smooth((upper.verts[i*3+1]/pattern.unit+2.95)/4.25);
     fore.studyElbow={pattern,geo,base:base*3,upper:upper.verts,weights,turn:new Float32Array(4),grasp:new Float32Array(4),seated:false,
-      x:NaN,z:NaN,dx:0,dy:0,dz:0,top:NaN,span:0,edge:0,bend:0,pitch:0};
+      x:NaN,z:NaN,dx:0,dy:0,dz:0,top:NaN,span:0,edge:0,yaw:0,bend:0,pitch:0};
     // A scene can bend the elbow after the crew (cards, rides, tools). The welded skin must
     // follow the final joints even on a figure without a crew. The unchanged pose costs two reads.
     fore.beforeWorld=()=>{
@@ -766,7 +766,7 @@
     normal:[1.482,1.391,1.694,1.978,1.334,1.192,1.568,1.755],
     big:[1.159,1.159,1.552,1.860,1.030,1.030,1.435,1.828]
   };
-  function supportArm(cave,side,top,span=0,edge=.3){
+  function supportArm(cave,side,top,span=0,edge=.3,yaw=-.24){
     const p=cave.parts,right=side<0,arm=right?p.armR:p.armL,fore=right?p.forearmR:p.forearmL;
     const hand=right?p.fingersR:p.fingersL,joint=fore.studyElbow;
     const slim=p.loin.studyWrap.pattern.slim,rot=arm.rotation,BL=scope.BL;
@@ -787,9 +787,9 @@
       const spread=(span-Math.abs(arm.position.x))/cave.traits.height;
       const flare=broad?(slim?.265:.144):.01;
       rot.z=side*(span?BL.math.clamp(spread/.35,flare,.65):.08);
-      rot.y=side*(span?.025+.55*spread-(broad&&!slim?.10:0):-.24);
-      if(joint.top!==top||joint.span!==span||joint.edge!==edge){
-        joint.top=top;joint.span=span;joint.edge=edge;
+      rot.y=side*(span?.025+.55*spread-(broad&&!slim?.10:0):yaw);
+      if(joint.top!==top||joint.span!==span||joint.edge!==edge||joint.yaw!==yaw){
+        joint.top=top;joint.span=span;joint.edge=edge;joint.yaw=yaw;
         // Lower from above until the skin just touches. A counter lifts
         // the whole arm, an armrest supports a bent elbow.
         let lo=0,hi=span?2.35:1.87,clearance=Infinity;

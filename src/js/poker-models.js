@@ -1509,8 +1509,11 @@
     if (p.armL) p.armL.rotation.x = angle; if (p.armR) p.armR.rotation.x = angle;
     if (p.loin?.studyWrap) {
       const top = lounge ? undefined : RAIL_TOP - tableSitY(cave);
-      if (!p.armL.quaternion) BL.oogaRig.supportArm(cave, 1, top);
-      if (!p.armR.quaternion) BL.oogaRig.supportArm(cave, -1, top);
+      // Reach straight across the rail on either side of the cards.
+      // The distance to its outer edge depends on the sitter's legs.
+      const edge = lounge ? 0 : CHAIR_SEATED - seatFwd(cave);
+      if (!p.armL.quaternion) BL.oogaRig.supportArm(cave, 1, top, 0, edge, 0);
+      if (!p.armR.quaternion) BL.oogaRig.supportArm(cave, -1, top, 0, edge, 0);
     }
   };
   const standPose = cave => {
