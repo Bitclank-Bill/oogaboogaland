@@ -1644,15 +1644,20 @@
         if (!player()?.pet && !petView.active) return;
         e.preventDefault(); e.stopImmediatePropagation();
         if (e.repeat) return;
-        if (petView.active) stopPet();
-        else if (!crew.sleeping && petView.start(player(), !closeWanted)) {
+        if (petView.mounted) {
+          if (!petView.dismount()) hud.toast("No room to get off · Move to open ground");
+          return;
+        }
+        if (petView.active) { stopPet(); return; }
+        const ride = !e.shiftKey && !firstOnly && !ctx.combatOnly?.() && BL.petControl.rideable(player().pet);
+        if (!crew.sleeping && petView.start(player(), !closeWanted, ride)) {
           if (petView.third) petOrbitFromView();
           petFingerA.id = petFingerB.id = -1; petPinchDist = 0;
           controls.reset(); releaseTriggerButton(); handoff.cancel(); restoreHead();
           crew.stopBurst(player()); crew.releaseSwing(player(), true);
           crew.steer(0, 0); crew.thrust(false); crew.holdRocketJump(false);
-          hud.toast("Driving pet · P to return");
-        } else hud.toast("Stand on the ground beside your pet first");
+          hud.toast(ride ? "Riding pet · P to get off" : "Driving pet · P to return");
+        } else hud.toast(ride ? "Stand beside your pet on clear ground · Shift+P to drive alone" : "Stand on the ground beside your pet first");
         return;
       }
       if (petView?.active) {
@@ -4239,7 +4244,8 @@
     // Read only when help opens, using this pilot's real capabilities and HUD.
     const controlsHelp = (touch, shortcuts = []) => {
       const H = BL.controlsHelp, rows = [], cave = player();
-      if (cave?.pet && !touch) rows.push(H.row(BL.controls.shortcutKeys("pet"), "Drive pet / return · Q/E turn · R/F look"));
+      if (cave?.pet && !touch) rows.push(H.row(BL.controls.shortcutKeys("pet"), !firstOnly && !ctx.combatOnly?.() && BL.petControl.rideable(cave.pet)
+        ? "Ride / get off · Shift+P drive pet alone · Q/E turn · R/F look" : "Drive pet / return · Q/E turn · R/F look"));
       const add = (action, text, gesture) => rows.push(H.row(touch ? [] : BL.controls.shortcutKeys(action), text, touch ? gesture : ""));
       if (touch) {
         rows.push(H.row([], "Walk", "Left stick"), H.row([], "Look around", "Drag"), H.row([], "Change camera distance", "Pinch"));
