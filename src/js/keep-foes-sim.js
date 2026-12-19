@@ -1,7 +1,7 @@
 // Valhodl's land enemies as the server runs them (worker/src/games/keep.js), so every player in the land sees the same
 // ones: Shards' skeletons, trolls, blue and green skeletons and its two
 // roaming goblin sorcerers, the ember and ice wraiths of Outpost Island's courtyard and the green Oogas of Citadel
-// Island's yard, in `posts()`'s order, each one's
+// Island's yard and its two giants, in `posts()`'s order, each one's
 // index there the `f` every message names (the islet's skeletons and the keep's halls stay each page's own). Pure and loadable in Node
 // (keep-layout.js's queries), seeded (`mulberry32`) and stepped in fixed `STEP`s.
 //
@@ -76,6 +76,10 @@
     return arc ? { swing, at: after / swing, arc } : { swing, at: after / swing, all: true };
   });
   AI.greenooga = { ...at(3, { ...AI.wraith, walk: 2.6, run: 7.75, near: 2.6, accel: 20, r: 0.45, tall: 2.2, combo: { cuts: OUR_CUTS } }), blow: LEVELS[2].blow };
+  // The giant green Ooga: the green Ooga `scale` times the size, as hard to bring down, hitting as hard and running
+  // as fast; where it stops, what it stands in and what its sword reaches are that many times as far.
+  const GIANT = 3;
+  AI.greengiant = { ...AI.greenooga, scale: GIANT, near: AI.greenooga.near * GIANT, far: AI.greenooga.far * GIANT, r: AI.greenooga.r * GIANT, reach: AI.greenooga.reach * GIANT, tall: AI.greenooga.tall * GIANT };
   // FUD Island's (src/js/keep-fud.js gives each its level's hit points and blow, `tough` times and `hard` more): the
   // banker, a skeleton's rules in a suit; the bank chairman, half again a banker's size, slower and heavier; and the
   // gravedigger, a skeleton with a shovel that also throws dirt (`toss`: its first throw `first` s after it takes
@@ -97,8 +101,10 @@
     // Outpost Island's courtyard's: its ember wraiths, then its ice wraiths.
     L.OUTPOST.foes.wraiths.forEach((post) => put("wraith", "outpost", true, post));
     L.OUTPOST.foes.iceWraiths.forEach((post) => put("icewraith", "outpost", true, post));
-    // Citadel Island's yard's two green Oogas, last, so every enemy before them keeps its index.
+    // Citadel Island's yard's two green Oogas and then its two giants, each added last, so every enemy before them
+    // keeps its index.
     L.YARD.foes.oogas.forEach((post) => put("greenooga", "yard", true, post));
+    L.YARD.foes.giants.forEach((post) => put("greengiant", "yard", true, post));
     postList = out;
     return out;
   };

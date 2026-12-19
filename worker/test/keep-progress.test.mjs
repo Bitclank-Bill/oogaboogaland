@@ -308,10 +308,10 @@ test("rule: the Keep runs the land's enemies for whoever stands near them, and n
   game.message(a, keep.parse({ t: "pos", off: 1 }));
 });
 
-test("rule: Citadel Island's green Oogas come after whoever walks its yard and cut in a level 2 sword's chain of three, and leave alone whoever stays outside", () => {
+test("rule: Citadel Island's green Oogas and its giants come after whoever walks its yard and cut in a level 2 sword's chain of three, and leave alone whoever stays outside", () => {
   const F = globalThis.BL.keepFoesSim, L = globalThis.BL.keepLayout, f = F.posts().findIndex((p) => p.kind === "greenooga"), q = F.posts()[f].post;
   assert.ok(f >= 0 && F.posts()[f].chase === "yard", "the yard keeps them, after every other enemy");
-  const run = (x, z) => {
+  const run = (x, z, f) => {
     const game = keep.create(), a = { id: 1 };
     game.join(a);
     game.message(a, keep.parse({ t: "pos", x, y: 0, z }));
@@ -325,12 +325,17 @@ test("rule: Citadel Island's green Oogas come after whoever walks its yard and c
     game.message(a, keep.parse({ t: "pos", off: 1 }));
     return { row, cuts };
   };
-  const inside = run(q.x, q.z - 6);
+  const inside = run(q.x, q.z - 6, f);
   assert.ok(L.inYard(q.x, q.z - 6, 0), "that stand is in the yard");
   assert.equal(inside.row[10], 1, "it hunts the player in the yard at once");
   assert.deepEqual(inside.cuts.slice(0, 3), [0, 1, 2], "its cuts come as a chain: slash, sweep, spin");
-  const outside = run(0, L.GATE.front + 4);
+  const outside = run(0, L.GATE.front + 4, f);
   assert.ok(!outside.row || outside.row[10] === 0, "one outside the gate is left alone");
+  // A giant, three times the size: from where a green Ooga's sword would not reach, the same chain.
+  const g = F.posts().findIndex((p) => p.kind === "greengiant"), far = F.AI.greenooga.reach + 2, giant = run(F.posts()[g].post.x, F.posts()[g].post.z + far, g);
+  assert.ok(g > f && F.posts()[g].chase === "yard" && L.inYard(F.posts()[g].post.x, F.posts()[g].post.z + far, 0), "the yard keeps the giants too, after the green Oogas");
+  assert.deepEqual(giant.cuts.slice(0, 3), [0, 1, 2], "a giant cuts in the same chain from further off");
+  assert.ok(!run(0, L.GATE.front + 4, g).row?.[10], "and leaves alone one outside the gate");
 });
 test("rule: a saved copy keeps the sailing weapons bought and refuses one it does not know", () => {
   const P = globalThis.BL.keepProgress;

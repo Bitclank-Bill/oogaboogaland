@@ -2635,12 +2635,15 @@
   // own cuts. It keeps Citadel Island's yard (keep-layout.js `YARD.foes`), the ember wraith's rules at level 3 with a
   // level 2 enemy's blow, running as fast as a player walks; its cuts are the Keep object's (keep-foes-sim.js
   // `greenooga`), a level 2 sword's three, each with the wraith's swoosh. Every copy looks alike: its look is hashed
-  // from one fixed name, and its stone from a fixed identity that names no account.
+  // from one fixed name, and its stone from a fixed identity that names no account. It carries no rifle.
   const GREEN_OOGA_SKIN = "#5c9a3e";
   const greenOogaBody = () => {
     const traits = { ...BL.characters.traitsFor("valhodl-green-ooga", "Green Ooga", true), skin: GREEN_OOGA_SKIN, slim: false, stoneIdentity: "obl:keep/green-ooga" };
     const cave = BL.models.caveman(traits);
     BL.crew.preparePresentation(cave);
+    // Its elbows are its own: its free arm's bend follows its stride (`oogaPose`).
+    cave.elbow = { ...cave.elbow };
+    cave.weapon.secondaryOwned = false;
     for (const key of ["snack", "gun", "jetpack", "jetFlame"]) if (cave.parts[key]) cave.parts[key].visible = false;
     cave.root.sightHidden = true;
     return cave;
@@ -2648,12 +2651,16 @@
   const GREEN_OOGA = { ...leveled(3, { ...WRAITH, kind: "keep-ooga-green", name: "The green Ooga", tip: "A green Ooga · a level 2 sword, three cuts in a row, the last one all round", ooga: true, model: greenOogaBody, dims: null,
     walk: 2.6, run: BL.pilot.WALK.speed, near: 2.6, accel: 20, r: 0.45, tall: 2.2, pick: 1.2, chase: "yard",
     combo: { cuts: BL.keepFoesSim.AI.greenooga.combo.cuts.map((c, i) => ({ ...WRAITH.combo.cuts[i], ...c })) } }), blow: FOE_LEVELS[2].blow };
+  // The giant green Ooga: the green Ooga stood `scale` times its size (keep-foes-sim.js `greengiant`), as hard to
+  // bring down and hitting as hard with the same sword and cuts; where it stops, what it stands in and what its sword
+  // reaches are that many times as far.
+  const GIANT_OOGA = (({ scale, near, far, r, reach, tall }) => ({ ...GREEN_OOGA, kind: "keep-ooga-giant", name: "The giant green Ooga", tip: "A giant green Ooga · three times the size, a level 2 sword, three cuts in a row, the last one all round", scale, near, far, r, reach, tall, pick: GREEN_OOGA.pick * scale }))(BL.keepFoesSim.AI.greengiant);
   // Every kind of enemy by its `kind`, and what its tooltip says: its line and its level.
-  const FOE_KINDS = new Map([SKEL, BLUE_SKEL, GREEN_SKEL, FROST_SKEL, WOLF, YELLOW_OGRE, GOBLIN, WRAITH, ICE_WRAITH, GREEN_OOGA, OGRE, TROLL].map((S) => [S.kind, S]));
+  const FOE_KINDS = new Map([SKEL, BLUE_SKEL, GREEN_SKEL, FROST_SKEL, WOLF, YELLOW_OGRE, GOBLIN, WRAITH, ICE_WRAITH, GREEN_OOGA, GIANT_OOGA, OGRE, TROLL].map((S) => [S.kind, S]));
   // The enemies the Keep object runs (keep-foes-sim.js), by the kind its `posts` names, and the rules each takes from
   // it: a page whose numbers differ from the server's would draw them moving and striking otherwise than they do.
   const FOES_SIM = BL.keepFoesSim;
-  const SHARED_SPEC = { skeleton: SHARDS_SKEL, blue: BLUE_SKEL, green: GREEN_SKEL, frost: FROST_SKEL, yellow: YELLOW_OGRE, wolf: WOLF, troll: TROLL, goblin: GOBLIN, wraith: WRAITH, icewraith: ICE_WRAITH, greenooga: GREEN_OOGA };
+  const SHARED_SPEC = { skeleton: SHARDS_SKEL, blue: BLUE_SKEL, green: GREEN_SKEL, frost: FROST_SKEL, yellow: YELLOW_OGRE, wolf: WOLF, troll: TROLL, goblin: GOBLIN, wraith: WRAITH, icewraith: ICE_WRAITH, greenooga: GREEN_OOGA, greengiant: GIANT_OOGA };
   {
     const same = (a, b) => typeof a === "number" ? typeof b === "number" && Math.abs(a - b) < 1e-9 : a === b;
     const KEYS = ["level", "hp", "respawn", "walk", "run", "near", "far", "accel", "turn", "r", "swing", "reach", "arc", "at", "grace", "tall"];
@@ -2718,13 +2725,24 @@
   };
   // An Ooga's measures as the enemies' code reads them, from its body as built.
   const oogaDims = (cave) => { const h = BL.crew.bodyHeightOf(cave); return { hip: h * 0.5, neck: h * 0.85, height: h }; };
+  // An Ooga's run (`oogaPose`). Its stride turns `stride` radians a metre it covers at its own size (four footfalls a
+  // second at a full run), and its body rises `bounce` of its height between footfalls. Its upper arms hang `back` and
+  // swing `swing` either way against its legs, the one with the sword `sword` of that, and its free arm's elbow folds
+  // to `fold`, `pump` more as the arm comes forward and less as it goes back, easing there at `ease` a second.
+  const OOGA_RUN = { stride: 1.6, bounce: 0.045, back: 0.25, swing: 0.75, sword: 0.6, fold: 1.3, pump: 0.2, ease: 16 };
   const add = (S) => {
     const P = S.model(), D = S.ooga ? oogaDims(P) : S.dims(), node = (geometry, x, y, z) => createNode({ geometry, position: { x, y, z } });
     const k = { frozen: 0, held: 0, S, D, root: createNode({ position: { x: S.post.x, y: 0, z: S.post.z } }), x: S.post.x, z: S.post.z, y: 0, yaw: S.post.yaw, v: 0, phase: 0, swing: -1, next: 1, struck: false, stuck: 0, grace: S.grace, hp: S.hp, dead: -1, flash: 0, stagger: 0, leapT: -1, leapNext: 2, lift: 0, liftV: 0, lx0: 0, lz0: 0, ly0: 0, lx1: 0, lz1: 0, ly1: 0, shove: 0, shoveX: 0, shoveZ: 0, legs: [], knees: [], cape: null };
     k.y = env.ground(k.x, k.z, S.post.y === undefined ? 4 : S.post.y + 0.5); k.root.position.y = k.y; k.root.rotation.y = k.yaw;
     if (S.ooga) {
-      // An Ooga's body under the root as built (its hip its own height over the feet), armed once the crew is there.
-      k.cave = P; k.armed = false; k.body = P.parts.torso; k.cut = 0; k.hop = 0; k.fxCave = P;
+      // An Ooga's body under the root as built (its hip its own height over the feet), armed once the crew is there,
+      // and stood `scale` times its size as a scaled wolf is: it is posed in its own metres under a scaled root, and
+      // what the rest reads of its size (`k.D`) is scaled with it. Its cuts' swooshes read the root, where it stands.
+      const big = S.scale || 1;
+      k.cave = P; k.armed = false; k.body = P.parts.torso; k.cut = 0; k.hop = 0; k.big = big; k.baseY = P.root.position.y; k.bounce = D.height * OOGA_RUN.bounce; k.hang = k.fold = P.elbow.relaxed;
+      k.root.scale.x = k.root.scale.y = k.root.scale.z = big;
+      k.D = { hip: D.hip * big, neck: D.neck * big, height: D.height * big };
+      k.fxCave = { root: k.root, traits: { height: k.D.hip * 4 }, comboSpin: 0, comboStroke: 0 };
       if (!P.shoulder) P.shoulder = { yaw: 0 };
       addChild(k.root, P.root);
       addChild(env.root, k.root);
@@ -5206,27 +5224,41 @@
     bipedPose(k, dt, elapsed, here, p, air);
   };
   // An Ooga's pose (`S.ooga`), as another player's Ooga is posed (remote-players.js `pose`, `remoteArms`): the crew's
-  // walk at the pace it goes, and in a cut the crew's own swing of that step of a level 2 sword, played from how far the
-  // cut has got; the body's twist and the spin turn its parts as the crew turns them. Its sword is put in its hand the
-  // first time the crew is there to do it.
-  const OOGA_STAND = 0.3, OOGA_STRIDE = 5;
+  // stride at the pace it goes, a walk's at its walk and a sprint's at its run, a step as long as its body is large,
+  // and its sword carried in its hand; in a cut the crew's own swing of that step of a level 2 sword, played from how
+  // far the cut has got, the body's twist and the spin turning its parts as the crew turns them. At a run it runs as
+  // a person does (`OOGA_RUN`): its arms pump against its legs with the free elbow folded, and its body rises
+  // between footfalls, both feet off the ground, and is down again as each foot takes its weight. Its sword is put in
+  // its hand the first time the crew is there to do it.
+  const OOGA_STAND = 0.3;
   const oogaPose = (k, dt, elapsed) => {
-    const cave = k.cave, w = cave.weapon, people = env.crew(), r = k.root;
+    const cave = k.cave, w = cave.weapon, parts = cave.parts, people = env.crew(), r = k.root, S = k.S, R = OOGA_RUN;
     if (!k.armed && people) { people.setClub(cave, armSpec("sword", 2, cave.traits.height)); cave.keepArm = "sword:2"; cave.keepSkin = skinAt("sword", 2); cave.keepLevel = 2; k.armed = true; }
     r.position.x = k.x; r.position.z = k.z; r.position.y += (k.y + k.lift + (k.swing >= 0 && k.hop || 0) - r.position.y) * Math.min(1, dt * 14); r.rotation.y = k.yaw;
-    if (k.v > OOGA_STAND) { k.phase += k.v * dt * OOGA_STRIDE; BL.crew.poseGait(cave, BL.crew.GAIT.walk, k.phase); }
+    const moving = k.v > OOGA_STAND, run = moving ? clamp((k.v - S.walk) / (S.run - S.walk), 0, 1) : 0;
+    if (moving) { k.phase += k.v / k.big * dt * R.stride; BL.crew.poseGait(cave, BL.crew.GAIT.walk, k.phase, run); }
     else { k.phase = 0; BL.crew.poseGait(cave, BL.crew.GAIT.stand); }
-    if (k.swing >= 0 && k.armed) {
-      const C = k.S.combo.cuts[k.cut];
-      cave.clubSwing = "combo"; w.primaryEquipped = true; w.comboStep = k.cut;
-      w.meleeHeld = false; w.meleeHeldTime = 0; w.meleeCharge = 0; w.meleeStrikeTime = C.swing - OOGA_RECOVER; w.meleeTime = Math.max(1e-4, C.swing * (1 - k.swing));
+    const step = Math.sin(k.phase);
+    if (moving) {
+      // Both feet are off the ground about each footfall (crew.js `strideLeg`'s sprint), a quarter of a stride either side.
+      const air = Math.max(0, -Math.cos(2 * k.phase)), centre = -0.2 + (R.back + 0.2) * run, arc = step * (0.3 + (R.swing - 0.3) * run);
+      cave.root.position.y = k.baseY + k.bounce * run * air * air;
+      parts.armR.rotation.x = centre - arc * (1 + (R.sword - 1) * run); parts.armL.rotation.x = centre + arc;
+    } else cave.root.position.y = k.baseY;
+    // The free arm's bend, which the crew gives an empty hand's arm as it poses what the Ooga holds.
+    k.fold += ((moving ? k.hang + (R.fold - k.hang) * run : k.hang) - k.fold) * Math.min(1, dt * R.ease);
+    cave.elbow.relaxed = k.fold - R.pump * run * step;
+    if (k.armed) {
+      const C = k.swing >= 0 ? S.combo.cuts[k.cut] : null;
+      w.primaryEquipped = true; w.meleeHeld = false; w.meleeHeldTime = 0; w.meleeCharge = 0;
+      if (C) { cave.clubSwing = "combo"; w.comboStep = k.cut; w.meleeStrikeTime = C.swing - OOGA_RECOVER; w.meleeTime = Math.max(1e-4, C.swing * (1 - k.swing)); }
+      // Between cuts it carries its sword as a player's Ooga does after a chain, the body square again.
+      else if (w.meleeTime) { w.meleeTime = 0; cave.clubSwing = cave.placeClub.swing; }
       BL.crew.poseEquipment(cave, true, elapsed);
-    } else if (k.armed && cave.clubSwing === "combo" && w.meleeTime) {
-      // Between cuts it stands as a player's Ooga does after a chain: its weapon back at rest, the body square again.
-      w.meleeTime = 0; cave.clubSwing = cave.placeClub.swing; cave.comboTwist = cave.comboSpin = cave.comboStroke = 0;
+      if (parts.loin && parts.loin.studyWrap) BL.oogaRig.drape(cave, dt);
     }
     const twist = cave.comboTwist || 0, turn = twist + (cave.comboSpin || 0);
-    for (let i = 0; i < cave.root.children.length; i++) { const part = cave.root.children[i]; part.poseYaw = part === cave.parts.head ? twist * 1.25 : turn; }
+    for (let i = 0; i < cave.root.children.length; i++) { const part = cave.root.children[i]; part.poseYaw = part === parts.head ? twist * 1.25 : turn; }
   };
   // A two-legged enemy's pose, from where it stands, what it does and whom it follows (`here`, at `p`).
   const bipedPose = (k, dt, elapsed, here, p, air) => {
@@ -5317,7 +5349,7 @@
   };
   /** A FUD Island enemy of `kind` at `level`, the object's index for it `share`, standing at `post`. */
   const fudSpec = (kind, level, share, post) => { const S = FUD_SPECS[kind], L7 = FOE_LEVELS[level]; return { ...S, level, hp: L7.hp * (S.tough || 1), blow: L7.blow + (S.hard || 0), bounty: Math.round(L7.bounty * (S.tough ? 2 : 0.5)), share, post }; };
-  BL.keepFoes = { LIGHTNING, create: foeWorld, fudSpec, LEVELS: FOE_LEVELS, KINDS: FOE_KINDS, tip: foeTip, OGRE, YELLOW_OGRE, SKEL, BLUE_SKEL, GREEN_SKEL, TROLL, WOLF, GOBLIN, WRAITH, ICE_WRAITH, GREEN_OOGA };
+  BL.keepFoes = { LIGHTNING, create: foeWorld, fudSpec, LEVELS: FOE_LEVELS, KINDS: FOE_KINDS, tip: foeTip, OGRE, YELLOW_OGRE, SKEL, BLUE_SKEL, GREEN_SKEL, TROLL, WOLF, GOBLIN, WRAITH, ICE_WRAITH, GREEN_OOGA, GIANT_OOGA };
 
   // The lanterns under the keep's balconies, three times a lantern's size on their chains, each hung from a pivot
   // under the deck's edge and swinging slowly about it (`swing`); `light(x, y, z, glass)` lights each where it hangs.
