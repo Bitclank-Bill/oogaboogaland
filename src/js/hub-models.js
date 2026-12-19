@@ -245,10 +245,16 @@
     const stone = pick(rand, 0, 1, 0.3);
     const light = pick(rand, 2, 0, 0.5);
     if (part !== 2) {
-      fill(-6, -6, 0, 5, 0, 0, stone);
-      fill(5, 5, 0, 5, 0, 0, stone);
+      const back = part === 1 ? -1 : 0;
+      fill(-6, -6, 0, 5, back, 0, stone);
+      fill(5, 5, 0, 5, back, 0, stone);
     }
-    if (part !== 1) fill(-5, 4, 6, 6, 0, 0, light);
+    // The ramp cut reaches 3.75 m and steps back from the face. Seat the
+    // cap on both jambs and key the second course into the rock behind it.
+    if (part === 2) {
+      fill(-6, 5, 6, 6, -2, 0, light);
+      fill(-6, 5, 7, 7, -2, -1, stone);
+    } else if (part === 0) fill(-5, 4, 6, 6, 0, 0, light);
     const geo = voxGeo(v, { unit: VOX, palette: CLIFF, origin: { x: 0, y: 0, z: -VOX } });
     // The grippable stone uses the same occupied slabs as the rendered voxels.
     // Keeping this small table avoids triangle queries in every wall probe.

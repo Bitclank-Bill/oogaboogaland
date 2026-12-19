@@ -719,6 +719,7 @@
         const caption = labels && captions.get(p.name);
         if (caption) caption.bottom = 0;
         if (!Number.isFinite(p.x) || !onLayer(p)) continue;
+        if (v.round && p.icon === "bunk") continue;
         project(v, p.x, p.z, v.round ? v.mx - 4 * k - r0 : -r0);
         if (!out.in) continue;
         const x = out.x, y = out.y, chosen = selected.kind === "poi" && selected.id === p.name;
