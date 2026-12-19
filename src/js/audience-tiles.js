@@ -210,5 +210,9 @@
     };
     return { draw, repaint, levels, prune, pop, clear, dispose, get count() { return tiles.size; } };
   };
-  BL.audienceTiles = { create };
+  // A listener has no world body. Only the matching GitHub login can
+  // stand in for the apple, never a display name or an X namesake.
+  const applePortrait = (p) => p.character ? typeof p.character === "string" && p.character.toLowerCase() === "w-s-bitcoin"
+    : p.id.startsWith("gh:") && p.login.toLowerCase() === "w-s-bitcoin";
+  BL.audienceTiles = { create, applePortrait };
 })();

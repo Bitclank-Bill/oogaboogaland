@@ -279,6 +279,7 @@
     if (!identity.participant || list.some((p) => p.id === identity.participant)) return list;
     const me = { id: identity.participant, role: "listener", source: "app", login: identity.login, display: identity.display || identity.login, face: identity.avatar,
       muted: false, hand: "" };
+    me.face = BL.oogaChatPortraits.participantImage(me) || me.face;
     const at = list.findIndex((p) => p.role === "listener");
     return at < 0 ? [...list, me] : [...list.slice(0, at), me, ...list.slice(at)];
   };
