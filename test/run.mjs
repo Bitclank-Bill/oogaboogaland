@@ -22270,14 +22270,14 @@ const hubHammock = { name: "hub hammock", why: "rule: one face-up Ooga rests off
     return { hammock: true, crossings, seats: H.seats.length, act: document.getElementById("act").textContent, placed };
   })()`);
   record("hub hammock: both palms share a grass patch with no path crossing and one REST place", setup.hammock && setup.crossings === 0 && setup.seats === 1 && setup.act === "REST", JSON.stringify(setup));
-  // The rocking hammock (#499) hangs exactly where upstream rock hung it before #499, the same two palms and pivot. Its seats face the side
-  // away from the path, clear since the fire pit stopped standing there (79de69d7), which sets the side and the stand-up spot;
-  // its whole swing (SWAY_MAX) keeps the lowest cloth 0.3 m over the ground, and every landing spot a tipped Ooga may be rolled to is level
+  // Keep the original palms (#499). The expanded Arcade path clips the old swing at (9.32, 2.17), so the
+  // planner hangs the bed 1.4 m toward the near palm. It still faces away from the path.
+  // Its whole swing (SWAY_MAX) keeps the lowest cloth 0.3 m over the ground, and every landing spot a tipped Ooga may be rolled to is level
   // and clear of both palms. A path may run there: the plan keeps paths off the anchor span, the swing and the stand-up spot, and a tip lands on
   // any level walkable ground (scene-hub.js tipOutOfHammock), which a path is; the meadow's later paths cross one landing spot.
   const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= 0.01, placed = setup.placed;
-  record("hub hammock: it hangs where it always has (pivot, palms, side and stand-up spot within 1 cm), its whole swing clears the ground, and every landing spot is level, clear of the palms",
-    !!placed && near(placed.pivot, [9.3683, 3.0253]) && placed.side === 1 && near(placed.palms[0], [5.2365, 3.2842]) && near(placed.palms[1], [13.5, 2.75]) && near(placed.walkAt, [9.4536, 4.479])
+  record("hub hammock: it hangs clear of the expanded path (pivot, palms, side and stand-up spot within 1 cm), its whole swing clears the ground, and every landing spot is level, clear of the palms",
+    !!placed && near(placed.pivot, [7.9707, 3.1072]) && placed.side === 1 && near(placed.palms[0], [5.2365, 3.2842]) && near(placed.palms[1], [13.5, 2.75]) && near(placed.walkAt, [8.0560, 4.5624])
       && placed.swingSway === placed.cap && placed.low >= 0.3 && placed.lands.every((l) => l.level < 0.25 && l.palm > 1.5),
     JSON.stringify(placed));
   if (!setup.hammock) return;
@@ -26164,10 +26164,14 @@ const hubRainforestSteps = { name: "rainforest bridge steps", why: "regression: 
     let tails = 0;
     for (let i = 0; i < v.length; i += 3) if (v[i + 1] < -0.8 && (v[i + 2] < -0.1 || v[i + 2] > P.SITE.span + 0.1)) tails++;
     B.pilot.release(true); B.pilot.goPreset("pile");
-    return { rows, tails };
+    const landing = P.spot(B.island), deck = [];
+    for (let x = -P.SITE.width / 2; x <= P.SITE.width / 2 + 1e-6; x += 0.1) {
+      deck.push(B.island.surfaceAt(landing.bridgeX + D.z * x, landing.bridgeZ - D.x * x));
+    }
+    return { rows, tails, deck };
   })()`);
   record("rainforest approach: Oogas walk onto the bridge and back without stopping or jumping, including the reported W-S Bitcoin combat position", r.rows.every(row => row.top > 47 && row.bottom < 31 && row.feet > 5 && row.longest < 4 && !row.airborne), JSON.stringify(r.rows));
-  record("rainforest bridge: hanging vines end at the gateways instead of extending through the stair rock", r.tails === 0, JSON.stringify({ tails: r.tails }));
+  record("rainforest bridge: the full deck meets the stair terrace and hanging vines end at the gateways", r.tails === 0 && r.deck.every(y => y === 6.25), JSON.stringify({ tails: r.tails, deck: r.deck }));
 } };
 // The island opens Ooga Arcade with Space at its mouth; the Mempool is walked into.
 // A scene's construction slices run as real tasks while the fade holds black, so each step gives them one, as tourGo does.
@@ -28487,13 +28491,15 @@ const hubJumbotron = { name: "hub jumbotron", why: "rule: the island rotation st
     const order = rows => BL.jumbotron.parseStats({ ...data, recent: rows }).recent.map(row => row.eventKey).join(",");
     const expected = types.flatMap(type => [type + "/a", type + "/b"]).join(",");
     const stableOrder = order(tied) === expected && order(tied.reverse()) === expected;
-    return { count: j.count, captions, wrapped, differs: plain !== drafted, stableOrder,
+    const atRim = j.node.position.x === 0 && j.node.position.z === B.island.radius - 1.5
+      && B.island.surfaceAt(0, j.node.position.z) === 2.5;
+    return { atRim, count: j.count, captions, wrapped, differs: plain !== drafted, stableOrder,
       filtered, ownerOnly, restoredOwner, bufferCreates, bufferDeletes, cycleStable, rewarm,
       stable: !!surfaceGeometry && surfaceNode.geometry === surfaceGeometry && surfaceGeometry.imageSurface.canvas === surfaceCanvas
         && surfaceGeometry.imageSurface.version > initialRevision };
   })()`);
   const orgBoards = ["commits", "prs", "reviews", "comments", "issues"].map((t) => "org · " + t);
-  record("hub jumbotron: the island rotates org activity, readers filter repositories, and attributed users appear once with saved alias selections restored", r.count === 7 && r.captions[0] === "Recent activity" && r.captions[1] === "Org totals" && orgBoards.every((c, i) => r.captions[2 + i] === c) && r.wrapped === "Recent activity" && r.filtered && r.ownerOnly && r.restoredOwner, JSON.stringify(r));
+  record("hub jumbotron: the south rim board rotates org activity, readers filter repositories, and attributed users appear once with saved alias selections restored", r.atRim && r.count === 7 && r.captions[0] === "Recent activity" && r.captions[1] === "Org totals" && orgBoards.every((c, i) => r.captions[2 + i] === c) && r.wrapped === "Recent activity" && r.filtered && r.ownerOnly && r.restoredOwner, JSON.stringify(r));
   record("hub jumbotron: equal-time recent events use merge, PR, commit, review, issue, comment priority and stable event keys", r.stableOrder, JSON.stringify({ stableOrder: r.stableOrder }));
   record("hub jumbotron: a draft PR changes the stable canvas ticker and exact chrome cycles without GPU buffer churn, including after records are pruned", r.differs && r.stable && r.bufferCreates === 0 && r.bufferDeletes === 0 && r.cycleStable && r.rewarm, JSON.stringify({ differs: r.differs, stable: r.stable, bufferCreates: r.bufferCreates, bufferDeletes: r.bufferDeletes, cycleStable: r.cycleStable, rewarm: r.rewarm }));
 } };

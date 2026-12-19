@@ -2088,7 +2088,7 @@
   // every crown on its own phase for three draws; each claims its own slot, so nothing else stands in its trunk or
   // crown. The meadow's keep out of every open cave's doorway, off every gorilla's run between caves (the straight
   // line one walks from a work cave's doorway to another's apron), off the foot of the Mempool island's stair, where
-  // every bedtime walk ends, and out of the south, where the Oogatron faces the pile; the first frame
+  // every bedtime walk ends, and out of the south, where the Oogatron faces the pile; two frame
   // the north pass, one each side where it fits. A trunk stands PALM_PATH off every path; one the pile's ring path
   // grows to is removed.
   const PALM_COUNT = meadowCount(8), PALM_CANDIDATES = 400, PALM_GAP = 5, PALM_INNER = 6, PALM_OUTER = MEADOW_OUTER - 2.5;
@@ -2107,10 +2107,10 @@
       for (let i = 0; i < 4; i++) if (Math.abs(island.surfaceAt(x + Math.cos(i * 1.571) * 0.6, z + Math.sin(i * 1.571) * 0.6) - y) > 0.26) return false;
       return true;
     };
-    const plant = (x, z, yaw = null) => {
+    const plant = (x, z, yaw = null, variant = n % 3) => {
       if (!stands(x, z)) return null;
       const y = island.surfaceAt(x, z);
-      const variant = n++ % 3;
+      n++;
       const node = createNode({ geometry: BL.dressing.palm(variant), position: { x, y, z }, rotation: { x: 0, y: yaw ?? rand() * Math.PI * 2, z: 0 }, sightHidden: true });
       addChild(root, node);
       placed.push(node);
@@ -2164,6 +2164,7 @@
         if (meadowFits(p.x, p.z)) { meadowPalms.push(plant(p.x, p.z)); return; }
       }
     };
+    plantHammock(offRuns, stands, plant);
     northPalm(-1);
     northPalm(1);
     // Best candidate: of PALM_CANDIDATES seeded spots each time, the fitting one farthest from the palms already
@@ -2193,7 +2194,6 @@
       owner.x = x; owner.z = z;
       reservation.x = x; reservation.z = z;
     }
-    plantHammock(offRuns, { plant, fits: meadowFits, stands, variant: () => n % 3 });
     // Along the cliff tops, where they break the skyline.
     const cliffTop = (x, z) => island.surfaceAt(x, z) > 2.5 && !nearMouth(x, z, 5);
     for (let deg = 11, placedTop = 0; deg < 360 && placedTop < ridgeCount(16); deg += 34 * 30 / RADIUS) {
@@ -2221,98 +2221,26 @@
     }
     if (removed && clankers) clankers.supportRemoved();
   };
-  // One resting hammock beside Ooga Arcade. Prefer existing palms in one patch; a sparse
-  // meadow may receive one companion palm only after its full span and rest/exit area fit.
-  const ARCADE_PALM_REACH = 8, ARCADE_PALM_ALONG = 0.15;
+  // Keep the Arcade hammock on its original palms, within reach of the growing pile.
+  // Reserve the swing and exit before scattering the rest of the meadow.
   let hammock = null;
   const hammockClaims = [];
-  const plantHammock = (offRuns, planting) => {
+  const plantHammock = (offRuns, stands, plant) => {
     if (!arcadeMouth) return;
-    const H = BL.hubHammock, lines = island.path.centerlines;
-    let spoke = null, best = Infinity;
-    for (const line of lines) {
-      const end = line[line.length - 1], d = Math.hypot(end.x - arcadeMouth.x, end.z - arcadeMouth.z);
-      if (d < best) { best = d; spoke = line; }
-    }
-    // Each palm's side of the spoke, its distance from it and how far along it lies.
-    const sides = [];
-    for (const { owner } of meadowPalms) {
-      if (!owner) continue;
-      let distance = Infinity, side = 0, along = 0;
-      for (let i = 0; i + 1 < spoke.length; i++) {
-        const a = spoke[i], b = spoke[i + 1], dx = b.x - a.x, dz = b.z - a.z, len2 = dx * dx + dz * dz;
-        const t = clamp(((owner.x - a.x) * dx + (owner.z - a.z) * dz) / len2, 0, 1), px = a.x + dx * t - owner.x, pz = a.z + dz * t - owner.z;
-        const d = Math.hypot(px, pz);
-        if (d < distance) { distance = d; side = Math.sign(dx * (owner.z - a.z) - dz * (owner.x - a.x)); along = (i + t) / (spoke.length - 1); }
-      }
-      if (distance < ARCADE_PALM_REACH && along > ARCADE_PALM_ALONG && side) sides.push({ owner, side });
-    }
-    // A trunk at the rope attachment: its middle at TIE over its foot, turned by the palm's yaw.
-    const tie = (owner) => {
-      const node = owner.node, trunk = BL.dressing.palmTrunk(owner.variant, H.TIE), ry = node.rotation.y;
-      return { x: node.position.x + Math.cos(ry) * trunk.x, z: node.position.z - Math.sin(ry) * trunk.x, ground: node.position.y, r: trunk.r };
-    };
-    let chosen = null, nearest = Infinity;
-    const consider = (a, b, extra = false) => {
-      const ta = tie(a.owner), tb = tie(b.owner), mid = Math.hypot((ta.x + tb.x) / 2 - arcadeMouth.x, (ta.z + tb.z) / 2 - arcadeMouth.z);
-      if (mid >= nearest) return;
-      const skipA = meadowPalms.find((entry) => entry.owner === a.owner)?.reservation;
-      const skipB = meadowPalms.find((entry) => entry.owner === b.owner)?.reservation;
-      const pathClear = (x, z, r) => !nearPath(x, z, r) && entranceClear(x, z, r) && !island.overlapsStairs(x, z, r);
-      const clear = (x, z, r) => {
-        if (!pathClear(x, z, r) || nearMouth(x, z, 4) || !offRuns(x, z)) return false;
-        for (const c of claimed) if (c !== skipA && c !== skipB && Math.hypot(c.x - x, c.z - z) < c.r + r) return false;
-        return true;
-      };
-      const plan = H.plan({ a: ta, b: tb, clear, surfaceAt: island.surfaceAt, pathClear });
-      if (plan) { chosen = { plan, a, b, ta, tb, extra }; nearest = mid; }
-    };
-    for (let i = 0; i < sides.length; i++) for (let j = i + 1; j < sides.length; j++) {
-      if (sides[i].side === sides[j].side) consider(sides[i], sides[j]);
-    }
-    // If the sparse meadow has no pair, plant one companion palm in the same clear grass
-    // patch. The full span must fit before it becomes a prop, collision or reservation.
-    if (!chosen) for (const a of sides) for (const radius of [5, 5.75, 6.5]) for (let k = 0; k < 24; k++) {
-      const x = a.owner.x + Math.cos(k * Math.PI / 12) * radius, z = a.owner.z + Math.sin(k * Math.PI / 12) * radius;
-      if (!planting.fits(x, z)) continue;
-      const owner = { x, z, variant: planting.variant(), node: { position: { x, y: island.surfaceAt(x, z), z }, rotation: { y: 0 } } };
-      consider(a, { owner }, true);
-    }
-    if (!chosen) return;
-    // Step the near palm NEAR_NORTH metres north of its meadow spot and move its companion toward the Arcade, beside the berry bush.
-    // These authored spots use actual trunk, path and stair clearance instead of the
-    // random meadow planting's broad exclusion around the clankers' bed approach.
-    const NEAR_NORTH = 1, companionX = 13.5, companionZ = 2.75;
-    if (chosen.extra && planting.stands(companionX, companionZ)
-      && entranceClear(companionX, companionZ, 1.2) && offRuns(companionX, companionZ) && !nearMouth(companionX, companionZ, 6)) {
-      const x = companionX, z = companionZ;
-      const owner = { x, z, variant: planting.variant(), node: { position: { x, y: island.surfaceAt(x, z), z }, rotation: { y: 0 } } };
-      const near = chosen.a.owner, reservation = meadowPalms.find((entry) => entry.owner === near).reservation;
-      const nearZ = near.z - NEAR_NORTH, fallback = chosen, fallbackMid = nearest;
-      drop(claimed, reservation);
-      const nearFits = planting.stands(near.x, nearZ) && entranceClear(near.x, nearZ, 1.2) && offRuns(near.x, nearZ);
-      claimed.push(reservation);
-      if (nearFits) {
-        const fromZ = near.z;
-        near.z = reservation.z = near.node.position.z = nearZ;
-        near.node.position.y = island.surfaceAt(near.x, nearZ);
-        chosen = null; nearest = Infinity;
-        consider(fallback.a, { owner }, true);
-        if (!chosen) {
-          near.z = reservation.z = near.node.position.z = fromZ;
-          near.node.position.y = island.surfaceAt(near.x, fromZ);
-          chosen = fallback; nearest = fallbackMid;
-        }
-      }
-    }
-    if (chosen.extra) {
-      const entry = planting.plant(chosen.b.owner.x, chosen.b.owner.z, 0);
-      if (!entry) return;
-      meadowPalms.push(entry); chosen.b.owner = entry.owner;
-    }
-    const { plan } = chosen;
-    hammock = H.create({ plan, root, solids, ra: chosen.ta.r, rb: chosen.tb.r, seed: fnv1a("hammock"), anchors: [chosen.a.owner, chosen.b.owner], bumpSlots: HAMMOCK_SLOTS });
-    hammock.anchors = [chosen.a.owner, chosen.b.owner];
+    const H = BL.hubHammock, variant = 2, trunk = BL.dressing.palmTrunk(variant, H.TIE);
+    const a = { x: 5.236455, z: 3.284186, yaw: 3.17068 }, b = { x: 13.5, z: 2.75, yaw: 0 };
+    const fits = ({ x, z }) => stands(x, z) && entranceClear(x, z, 1.2) && offRuns(x, z) && !nearMouth(x, z, 6);
+    if (!fits(a) || !fits(b)) return;
+    const tie = ({ x, z, yaw }) => ({ x: x + Math.cos(yaw) * trunk.x, z: z - Math.sin(yaw) * trunk.x, ground: island.surfaceAt(x, z) });
+    const pathClear = (x, z, r) => !nearPath(x, z, r) && entranceClear(x, z, r) && !island.overlapsStairs(x, z, r);
+    const clear = (x, z, r) => pathClear(x, z, r) && !nearMouth(x, z, 4) && offRuns(x, z) && free(x, z, r);
+    const plan = H.plan({ a: tie(a), b: tie(b), clear, surfaceAt: island.surfaceAt, pathClear });
+    if (!plan) return;
+    const first = plant(a.x, a.z, a.yaw, variant), second = plant(b.x, b.z, b.yaw, variant);
+    meadowPalms.push(first, second);
+    const anchors = [first.owner, second.owner];
+    hammock = H.create({ plan, root, solids, ra: trunk.r, rb: trunk.r, seed: fnv1a("hammock"), anchors, bumpSlots: HAMMOCK_SLOTS });
+    hammock.anchors = anchors;
     // Three circles along the bed's swing (its `envelope`), each covering a third of its length and its whole width.
     const { half, across } = plan.envelope, cover = Math.hypot(half / 3, across);
     for (const k of [-1, 0, 1]) hammockClaims.push(claim(plan.x + plan.ux * k * half * 2 / 3, plan.z + plan.uz * k * half * 2 / 3, cover));

@@ -503,7 +503,7 @@ As built (`src/js/island-view.js`, drawn by the shared views, chat-hosts.js, in 
   already.
 - **The map.** `scripts/island-view.mjs` (after `npm run build`) bakes it in the suite's Chrome: the built hub at midday
   on day 80 in a chat's copy mode (Main Island alone), its Oogas, gorillas, Tess and clouds left out, straight down
-  through an orthographic camera: the inner 512 x 384 frames 96 metres across (the island about four fifths of its
+  through an orthographic camera: the inner 512 x 384 frames 144 metres across (the island about four fifths of its
   height), and round it the picture carries 448 more pixels of the same sea each side and 128 above and below (1408 x
   640, `pad`), so a strip of any usual shape shows the ocean itself out to its edges rather than its edges blurred. It
   writes `src/ooga-chat/art/island-view-main.webp` (Ooga Chat's lazy art),
@@ -551,10 +551,10 @@ As built (`src/js/island-view.js`, drawn by the shared views, chat-hosts.js, in 
   scenery from the built hub in copy mode: every node still drawn but pictures, glass, clipped and projected surfaces,
   lines, birds, boats, characters, a fire's flame (kept as where it burns) and the faces of a once-used model buried
   in rock (HQ, its basement, the caves' insides: a face is left out only where rock stands both over and under the air
-  beside it, so the island's underside and outer walls stay whole), sorted into layers (`base`: the ground, the pile and the paths, their 25,000-odd tiles baked as one
+  beside it, so the island's underside and outer walls stay whole), sorted into layers (`base`: the ground, the pile and the paths, their tiles baked as one
   road mesh already cut to their outline as the renderer cuts each tile, full tiles merged along their rows; `sky`: the
   copy's clouds plain and benched, each bench's seats and the glow under each, and the deal, with no places; `props`;
-  `grass`, the lawn's 300 tufts; `trees` and `trees-medium`, the trees whole and at their medium detail; `details`, what
+  `grass`, the lawn's 675 tufts; `trees` and `trees-medium`, the trees whole and at their medium detail; `details`, what
   is under a metre across; any instanced batch that holds still over a second and a half, the altar's rings, a place an
   instance). Each layer keeps the hub's own models, each once with its normals, smooth shading, block detail, shadow
   casting and wind (sway and swing), and every place one stands, so the renderer draws them as the island does (a
@@ -563,9 +563,9 @@ As built (`src/js/island-view.js`, drawn by the shared views, chat-hosts.js, in 
   256, every neighbour set), the fires and the clouds' deal; gzipped into `src/ooga-chat/art/island-scene-<layer>.bin.gz`. Ooga Chat stages them
   under `scene/<hash>/` (scripts/ooga-chat.mjs, cached immutable, never in the service worker's shell). A viewer fetches
   the base layer first, and its speed with the device's memory sets the tier (`tierFor`): `full` (8 Mb/s and 8 GB: every
-  layer, trees whole, about 2.65 MB in all, drawn at the renderer's High tier), `lite` (2 Mb/s and 4 GB: props, the lawn
-  and the medium trees, about 2.59 MB, Medium tier) or `base` (the ground, the pile, the paths and the clouds alone,
-  about 1.33 MB, Low tier, with no lamps or fire).
+  layer, trees whole, about 4.29 MiB in all, drawn at the renderer's High tier), `lite` (2 Mb/s and 4 GB: props, the lawn
+  and the medium trees, about 4.23 MiB, Medium tier) or `base` (the ground, the pile, the paths and the clouds alone,
+  about 3.55 MiB, Low tier, with no lamps or fire).
   It draws only while the strip shows and can be seen: on the full tier every frame (its sky, clouds, wind and fire
   alive), on lite thirty times a second, on base every five seconds and whenever something changed (the camera, a
   walker, the size), each as often as the device keeps up (a sixtieth of a second at best, a sixth at worst, from how
