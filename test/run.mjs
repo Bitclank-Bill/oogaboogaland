@@ -4580,7 +4580,7 @@ const DEFER_SCENES = [
   [/^hangar-scene$/, ["hangar"]], [/^keep-scene$/, ["keep", "keephalls", "bifrost"]], [/^bifrost-scene$/, ["bifrost", "hub"]], [/^cloud-hopper$/, ["arcade", "hub"]], [/^halloween/, ["arcade"]],
   [/^deep-scene$/, ["deep"]], [/^cleanroom-scene$/, ["cleanroom"]], [/^arcade$/, ["arcade", ...CARNIVAL, ...RETRO]], [/^arcade-scene$/, ["arcade"]], [/^carnival-scene$/, [...CARNIVAL, ...RETRO]],
   [/^factory-scene$/, ["factory", "hangar"]], [/^race/, ["race"]], [/^orbit/, ["orbit"]], [/^mine/, ["mine"]], [/^drop/, ["drop"]], [/^block-(scene|viewer)$/, ["block"]],
-  [/^terrain-cache$|^hq-den$|^hq-office$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]]
+  [/^terrain-cache$|^hq-den$|^hq-office$|^hq-bedroom$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]]
 ];
 // The eager scripts that belong to some scenes, from docs/testing.md's table; a file matching several takes them all.
 const SCENE_FILES = [
@@ -23603,9 +23603,9 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
     const saved = window.fetch, me = net.me, enabled = net.characterRepos, door = H.hangingSigns[0];
     const room = door.room, key = room.roomKey, sign = door.node, solids = H.solids.props.stats.nodes;
     const card = document.querySelector(".hq-claim"), main = card.querySelector("nav button");
-    const all = keys.length === H.hangingSigns.length - 1 && H.hangingSigns.every(d =>
-      d.node.geometry.roomLifehashSign.stone &&
-      keys.includes(d.room.roomKey) === (d.node.geometry.roomLifehashSign.lines[0] !== "45431C0C"));
+    // HQ 4 (45431C0C) is MrHodlX's fitted bedroom: a nameplate, not a hanging board, so every board is claimable.
+    const all = keys.length === H.hangingSigns.length && H.hangingSigns.every(d =>
+      d.node.geometry.roomLifehashSign.stone && keys.includes(d.room.roomKey));
     const [lower, upper] = H.mattresses.filter(bed => bed.room === room);
     const previous = [lower.sleeper, upper.sleeper].filter(Boolean);
     const owner = "tester", now = Math.floor(Date.now() / 1000);
@@ -23740,12 +23740,12 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
     return { rooms, doors, bed8: beds(8).length, bed6: beds(6).length, bunks: bunkRooms.size, boxes: before.join() === [...beds(8)[0].collisionBoxes].join(), standAt, bunk: !!beds(8)[0].bunk, solids: solids === H.solids.props.stats.nodes, hidden, picks, lampHit, phoneHit, poked, denKind: den.kind, shown: office.den.shown };
   })()`);
   const office = r.rooms.find((room) => room.kind === "office"), den = r.rooms.find((room) => room.kind === "den");
-  // Existing signs must follow their beds across moves and reordering. The two fitted rooms are singles.
+  // Existing signs must follow their beds across moves and reordering. The three fitted rooms are singles.
   const original = ["9EA934A5", "B0678865", "45431C0C", "3C857AB8", "AA6A034D", "DEA95991", "449256EA",
     "4B5C768F", "E850EE95", "77296A74", "DD63F472", "462A54F1", "D31899CE", "3D3C7381", "B126710A", "9F6320F3", "45BAAB50"];
-  const doors = new Map(r.doors.map((d) => [d.code, d]));
+  const singles = ["45431C0C", "3D3C7381", "9F6320F3"], doors = new Map(r.doors.map((d) => [d.code, d]));
   record("hq office: original doors retain their LifeHash and sleeping places on every tier",
-    doors.size === 50 && doors.size === r.doors.length && r.doors.reduce((n, d) => n + d.count, 0) === 98 && r.doors.every((d) => d.match && d.mounted) && original.every((key) => doors.get(key)?.count === (key === "3D3C7381" || key === "9F6320F3" ? 1 : 2)),
+    doors.size === 50 && doors.size === r.doors.length && r.doors.reduce((n, d) => n + d.count, 0) === 97 && r.doors.every((d) => d.match && d.mounted) && original.every((key) => doors.get(key)?.count === (singles.includes(key) ? 1 : 2)),
     JSON.stringify(r.doors));
   record("hq office: the office and den show their owners and retain their original LifeHashes and single beds",
     office && office.index === 8 && office.code === "9F6320F3" && office.sign === "DickWhitmanBTC" &&
@@ -23778,6 +23778,103 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
   record("hq office: nearing the room builds it hidden, without moving the mattress collision or adding a solid, a poke turns the lamp on and rings the phone, and both rest while the room is out of view",
     r.hidden.built && !r.hidden.shown && r.hidden.frames < 600 && r.boxes && r.solids && r.shown && r.poked.lampOn && r.poked.glow > 1 && r.poked.ringing && r.poked.moved && !after.paused.shown && after.paused.held && after.again < 5 && r.denKind === "den",
     JSON.stringify({ hidden: r.hidden, boxes: r.boxes, solids: r.solids, shown: r.shown, poked: r.poked, after }));
+} };
+// HQ room 4 (door 45431C0C): MrHodlX's bedroom on the HQ's own single mattress, dressed only once the visitor is near.
+// Its wardrobe and portrait open and close on a poke, and its split-flap board shows the block height, NEW BLOCK for a
+// block, and changes only while the room is in view.
+const hubBedroom = { name: "hq bedroom", why: "rule: HQ room 4 keeps one LifeHash mattress with no bunk, dresses it on approach without new solids, opens its wardrobe and portrait on a poke and turns its board only while the room is in view", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const H = __ooga.headquarters, site = H.denSites.find((s) => s.kind === "bedroom"), room = site.room;
+    const meta = H.roomSigns.find((g) => g.room === room).node.geometry.roomLifehashSign;
+    const beds = H.mattresses.filter((m) => m.room === room), M = BL.mempool.state, height = M.height;
+    const yaw = Math.PI - room.angle, s = Math.sin(yaw), c = Math.cos(yaw), floor = room.floor;
+    const at = (x, z) => ({ x: room.x + c * x + s * z, z: room.z - s * x + c * z });
+    const a = __ooga.cavemen.get("portlandhodl");
+    // Stand at (x, z) in the room's frame facing (tx, tz): the driven Ooga looks along -z of its own turn.
+    const stand = (x, z, tx, tz) => {
+      if (__ooga.crew.player !== a) __ooga.pilot.possess(a);
+      const p = at(x, z), q = at(tx, tz);
+      __ooga.pilot.navigate({ position: { x: p.x, y: floor, z: p.z }, yaw: Math.atan2(p.x - q.x, p.z - q.z), pitch: 0.05, dist: 2.2 });
+      __ooga.advance(0.1, 1 / 60);
+    };
+    const before = [...beds[0].collisionBoxes], solids = H.solids.props.stats.nodes;
+    // The page's tip before the visitor arrives, so the board has turned to it by the time it is read.
+    M.height = 930000;
+    stand(0, -16, 0, -30);
+    let built = 0;
+    while (!site.den && built < 600) { __ooga.advance(1 / 60, 1 / 60); built++; }
+    const hidden = { built: !!site.den, shown: !!(site.den && site.den.shown), frames: built };
+    const den = site.den;
+    const picks = den.picks.map((pick) => {
+      const want = { x: room.x + c * pick.local.x + s * pick.local.z, y: floor + pick.local.y, z: room.z - s * pick.local.x + c * pick.local.z };
+      return { piece: pick.piece, parent: !!pick.node.parent, err: Math.hypot(pick.node.world[12] - want.x, pick.node.world[13] - want.y, pick.node.world[14] - want.z) };
+    });
+    const tap = (screen) => {
+      const canvas = document.getElementById("scene"), box = canvas.getBoundingClientRect();
+      const x = box.left + screen.x * box.width / __ooga.renderer.size.width, y = box.top + screen.y * box.height / __ooga.renderer.size.height;
+      const opts = { clientX: x, clientY: y, button: 0, pointerId: 1, pointerType: "mouse", bubbles: true };
+      canvas.dispatchEvent(new PointerEvent("pointerdown", opts));
+      canvas.dispatchEvent(new PointerEvent("pointerup", opts));
+    };
+    // Into first person once, inside the door; then poke each piece from the walkway, facing it, so the driven
+    // Ooga is not on the ray.
+    stand(0, -2.5, 0, 4);
+    __ooga.pilot.enterClose();
+    __ooga.advance(0.4, 1 / 60);
+    const poke = (piece) => {
+      const pick = den.picks.find((item) => item.piece === piece);
+      stand(0, pick.local.z, pick.local.x, pick.local.z);
+      __ooga.pilot.enterClose();
+      __ooga.advance(0.2, 1 / 60);
+      const screen = __ooga.renderer.project(pick.node.world[12], pick.node.world[13], pick.node.world[14], {});
+      const hit = screen && __ooga.input.pick(screen.x, screen.y);
+      if (hit && hit.owner && hit.owner.piece === piece) tap(screen);
+      return hit && hit.owner && hit.owner.piece || null;
+    };
+    const wardrobeHit = poke("hodlWardrobe"), portraitHit = poke("hodlPortrait");
+    __ooga.advance(0.5, 1 / 60);
+    const shown = den.shown, opened = { wardrobe: den.wardrobeOpen, slid: den.wardrobeAmount, portrait: den.portraitOpen, turned: den.portraitAmount };
+    const tip = den.flapText;
+    // A block: NEW BLOCK at once, and the new tip when the notice ends. A second poke closes the wardrobe where it slid to.
+    M.height = 930001;
+    BL.mempool.emit({ type: "block", height: 930001, txCount: 1 });
+    __ooga.advance(0.1, 1 / 60);
+    const news = den.flapText, notice = site.foundUntil;
+    site.foundUntil = 0;
+    const againHit = poke("hodlWardrobe");
+    __ooga.advance(0.6, 1 / 60);
+    const after = den.flapText, closed = { wardrobe: den.wardrobeOpen, slid: den.wardrobeAmount };
+    // Out of view nothing moves or repaints; back in view the board catches up at once.
+    stand(0, -16, 0, -30);
+    const amount = den.portraitAmount;
+    den.portraitOpen = false;
+    M.height = 930002;
+    __ooga.advance(0.7, 1 / 60);
+    const away = { shown: den.shown, flap: den.flapText, portrait: den.portraitAmount === amount };
+    stand(0, 0.4, 0, 4);
+    let again = 0;
+    while (!den.shown && again < 40) { __ooga.advance(1 / 60, 1 / 60); again++; }
+    __ooga.advance(0.7, 1 / 60);
+    const back = { flap: den.flapText, portrait: den.portraitAmount };
+    M.height = height;
+    return { index: room.index, basement: room.basement, sign: meta.lines[0], code: meta.hash.slice(0, 8).toUpperCase(), beds: beds.length, bunk: !!beds[0].bunk, standAt: beds[0].standAt || null,
+      boxes: before.join() === [...beds[0].collisionBoxes].join(), solids: solids === H.solids.props.stats.nodes, hidden, shown, picks,
+      tip, news, notice: notice > 0, after, wardrobeHit, portraitHit, opened, againHit, closed, away, again, back };
+  })()`);
+  record("hq bedroom: HQ room 4 is door 45431C0C, shows MrHodlX and keeps one mattress with no bunk",
+    r.index === 4 && !r.basement && r.code === "45431C0C" && r.sign === "MrHodlX" && r.beds === 1 && !r.bunk && r.standAt === null,
+    JSON.stringify({ index: r.index, basement: r.basement, code: r.code, sign: r.sign, beds: r.beds, bunk: r.bunk, standAt: r.standAt }));
+  record("hq bedroom: nearing the room builds it hidden without moving the mattress collision or adding a solid, and its picks stand where their pieces do",
+    r.hidden.built && !r.hidden.shown && r.hidden.frames < 600 && r.boxes && r.solids && r.shown && r.picks.length >= 2 && r.picks.every((p) => !p.parent && p.err < 0.02),
+    JSON.stringify({ hidden: r.hidden, boxes: r.boxes, solids: r.solids, shown: r.shown, picks: r.picks }));
+  record("hq bedroom: the board shows the tip, NEW BLOCK for a block, then the new tip",
+    r.tip === "930000" && r.news === "NEW BLOCK" && r.notice && r.after === "930001", JSON.stringify({ tip: r.tip, news: r.news, notice: r.notice, after: r.after }));
+  record("hq bedroom: a poke slides the wardrobe open and swings the portrait aside, and a second poke closes the wardrobe",
+    r.wardrobeHit === "hodlWardrobe" && r.portraitHit === "hodlPortrait" && r.opened.wardrobe && r.opened.slid > 0.95 && r.opened.portrait && r.opened.turned > 0.95 && r.againHit === "hodlWardrobe" && !r.closed.wardrobe && r.closed.slid < 0.05,
+    JSON.stringify({ wardrobeHit: r.wardrobeHit, portraitHit: r.portraitHit, opened: r.opened, againHit: r.againHit, closed: r.closed }));
+  record("hq bedroom: out of view the board and the portrait hold, and back in view the board shows the current tip",
+    !r.away.shown && r.away.flap === "930001" && r.away.portrait && r.again < 5 && r.back.flap === "930002" && r.back.portrait < 0.05,
+    JSON.stringify({ away: r.away, again: r.again, back: r.back }));
 } };
 const hubBunkLadders = { name: "bunk ladders", why: "regression: walking into a bunk ladder must clear the lower mattress even on a long step, hold on release and land on the upper bed", run: async (b) => {
   const r = await b.evaluate(`(() => {
@@ -23932,6 +24029,7 @@ const hubHearth = { name: "hq hearth", why: "playthrough: visitors can use both 
 } };
 scene("hub", { label: "hq office", query: "pos=0&net=0&islandworld=0&fps=30", opts: { readyMs: 70000 }, steps: [hubOffice, hubHearth, hubBunkLadders] });
 scene("hub", { label: "hq office phone", query: "pos=0&net=0&islandworld=0&fps=30", opts: { w: 390, h: 844, mobile: true, readyMs: 70000 }, steps: [hubOffice, hubHearth] });
+scene("hub", { label: "hq bedroom", query: "pos=0&net=0&islandworld=0&fps=30", opts: { readyMs: 70000 }, steps: [hubBedroom] });
 // The hosted page as `npm run build:site` stages it: each `data-defer` group leaves the built page for its own same-origin
 // file, served here behind a switch (`refused`, path prefixes) that answers 503, as a deploy mid-flight can, and the page's
 // own script, jumbotron snapshot and stylesheet follow (`--page-assets`). The source and portable pages keep every group
