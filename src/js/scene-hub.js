@@ -9054,7 +9054,6 @@
         bed.node.geometry = geometry;
         Object.assign(bed, geometry.mattress);
         selected.ready = true;
-        refreshObjectGuides();
       }).catch(() => { if (!job.controller.signal.aborted) selected.failed = true; }).finally(() => {
         if (lazyBedJob === job) lazyBedJob = null;
       });
@@ -11894,7 +11893,7 @@
   const refreshObjectGuides = () => {
     // Model changes also happen during scene construction, before the cache.
     if (objectGuides) {
-      // Between frames (a lazy bed's swap lands from a promise) the NPC ghost tracks wear their painted copies; the
+      // Between frames the NPC ghost tracks wear their painted copies. The
       // registry holds the real models, or it keeps descriptors for copies npc-ghosts.js releases a moment later.
       const painted = !!npcGhosts && npcGhosts.stats().painted > 0;
       if (painted) npcGhosts.restore();

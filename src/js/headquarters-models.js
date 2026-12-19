@@ -86,6 +86,9 @@
       (yield* fabricSteps(sheet.pattern, MATTRESS.width, MATTRESS.depth, MATTRESS.surface, 0.035, 0, "sheet", slice)),
       (yield* fabricSteps(pillow.pattern, 0.9, 0.5, MATTRESS.pillowTop, MATTRESS.surface, MATTRESS.pillowZ, "pillow", slice))
     );
+    // Printing the fabric changes no surface. Keep the same sight and
+    // camera triangles through every detail change.
+    geo.outline = plainMattress();
     geo.mattress = { roomKey, width: MATTRESS.width, depth: MATTRESS.depth, height: MATTRESS.height, sheet, pillow };
     mattressCache.set(roomKey, geo);
     return geo;
