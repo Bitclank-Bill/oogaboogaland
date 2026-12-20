@@ -20,10 +20,14 @@
   });
   const create = (chats, list, make, button, island, signal) => {
     const watch = button("foot-button foot-primary", "Watch gameplay"), expand = button("foot-button", "Fullscreen");
-    const stop = button("foot-button", "Stop gameplay"), sound = button("foot-button hc-sound", "Soundscape");
+    const stop = button("foot-button", "Stop gameplay"), sound = button("hc-sound", "");
+    const soundState = make("span", "cloud-role"), portrait = make("span", "cloud-portrait");
+    portrait.setAttribute("aria-hidden", "true");
+    portrait.append(BL.chatHosts.mainIsland());
+    sound.append(portrait, make("span", "cloud-name", "Soundscape"), soundState);
     const volume = make("input", "hc-sound-level"), status = make("span", "help"), screen = make("div", "hc-screen");
-    const row = make("div", "hc-live-controls", watch, expand, sound, volume, stop);
-    const box = make("section", "hc-gameplay", screen, status, row);
+    const row = make("div", "hc-live-controls", watch, expand, volume, stop);
+    const box = make("section", "hc-gameplay", screen, status, row, sound);
     box.hidden = screen.hidden = true;
     box.setAttribute("aria-label", "Gameplay");
     status.setAttribute("role", "status");
@@ -31,14 +35,14 @@
     volume.setAttribute("aria-label", "Soundscape volume");
     list.before(box);
     let room = null, host = false, peer = null, startId = "", localMute = false, globalMute = false;
-    let waiting = "", retry = 0, attempts = 0, poor = false, paused = false, connection = "";
+    let waiting = "", retry = 0, attempts = 0, poor = false, paused = false, full = false, connection = "";
     const control = (action, fields) => chats.media(room.id).call("gameplay", { connection, action, ...fields });
     const paint = () => {
       box.hidden = !room;
       if (!room) return;
       const game = room.chat?.gameplay, phase = game?.phase || "paused";
       const viewing = !!peer?.video, blocked = !host && !viewing && (reason() || (poor ? "Connection too weak for gameplay." :
-        game?.full ? "All 25 places are taken. Voice and chat are still available." : ""));
+        full || game?.full ? "All 25 places are taken. Voice and chat are still available." : ""));
       const muted = globalMute || !host && localMute;
       const live = phase === "live";
       status.textContent = blocked || waiting || (paused || phase === "paused" ? "Gameplay paused" :
@@ -51,9 +55,12 @@
       expand.hidden = !viewing || !peer.ready || !document.fullscreenEnabled && !peer.video.webkitEnterFullscreen;
       sound.hidden = !host && !viewing;
       sound.disabled = !host && globalMute;
-      sound.textContent = muted ? "Soundscape · muted" : "Soundscape · on";
+      soundState.textContent = muted ? "Muted" : "On";
+      sound.title = (muted ? "Unmute" : "Mute") + " game sounds " + (host ? "for everyone" : "for me");
+      sound.setAttribute("aria-label", "Soundscape · " + (sound.disabled ? "Muted by host" : sound.title));
       sound.setAttribute("aria-pressed", String(!muted));
       volume.hidden = !viewing;
+      volume.disabled = globalMute;
       if (viewing) { peer.video.muted = muted; if (peer.video.volume !== Number(volume.value)) peer.video.volume = Number(volume.value); }
     };
     const cancel = (notify = true) => {
@@ -214,7 +221,8 @@
         if (peer !== p) return;
         if (error.code === "viewers_full" || error.name === "NotAllowedError" || error.name === "NotSupportedError") {
           cancel();
-          waiting = error.code === "viewers_full" ? "All 25 places are taken." : "Playback unavailable. Try again.";
+          full = error.code === "viewers_full";
+          waiting = full ? "" : "Playback unavailable. Try again.";
           paint();
         } else lost(p);
       }
@@ -264,6 +272,7 @@
         globalMute = !!room?.chat?.gameplay?.muted;
       }
       if (!host) {
+        full = !!room?.chat?.gameplay?.full;
         globalMute = !!room?.chat?.gameplay?.muted;
         if (room?.chat?.gameplay?.phase !== "live") { cancel(); waiting = ""; }
       }

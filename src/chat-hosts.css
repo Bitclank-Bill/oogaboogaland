@@ -484,7 +484,21 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
 .hc-gameplay [hidden], .hc-gameplay[hidden], .panel[data-space="list"] .hc-gameplay { display: none; }
 .hc-live-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .hc-live-controls .foot-button { min-height: 44px; margin: 0; }
-.hc-sound[aria-pressed="true"] { border-color: var(--lagoon, #5cbab6); }
+/* A game-sound tile shares the stage portrait size but has no participant, mic or moderation menu. */
+.hc-gameplay:has(.hc-sound:not([hidden])) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.hc-gameplay .hc-screen { grid-column: 1 / -1; }
+.hc-sound {
+  --face: 40px; grid-column: 2; grid-row: 2 / 4; display: grid; justify-items: center; gap: 3px;
+  min-width: 82px; padding: 6px; color: var(--paper); cursor: pointer; font: 600 11px var(--ui-font);
+  background: transparent; border: 0; border-radius: var(--ui-r-btn);
+}
+.hc-sound .cloud-portrait { margin-bottom: 3px; }
+.hc-sound[aria-pressed="true"] .cloud-portrait { box-shadow: 0 0 0 2px var(--lagoon, #5cbab6); }
+.hc-sound[aria-pressed="false"] .cloud-portrait { filter: grayscale(1); }
+.hc-sound:disabled { cursor: default; }
+.hc-gameplay .foot-primary:disabled { background: var(--stone-dk, #222); color: var(--paper, #fff); opacity: 0.7; }
+.hc-gameplay:has(.hc-sound:not([hidden])) > :is(.help, .hc-live-controls) { grid-column: 1; }
+.hc-gameplay:has(.hc-screen[hidden]) .hc-sound { grid-row: 1 / 3; }
 .hc-sound-level { width: min(108px, 30%); min-height: 44px; accent-color: var(--lagoon, #5cbab6); }
 .hc-screen { display: grid; width: 100%; height: min(28dvh, 260px); background: #080d10; border-radius: 10px; overflow: hidden; }
 .hc-picture { display: block; width: 100%; height: 100%; min-height: 0; min-width: 0; object-fit: contain; background: #080d10; }
@@ -502,19 +516,25 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
 }
 :is(.oc, #cloud-panel) :is(.hc-start, .hc-gameplay) button:focus-visible { outline: 2px solid var(--accent, #d8892b); }
 .hc-gameplay .help { font: 500 13px var(--ui-font); margin: 0; }
+/* The composer, stage and moderation actions must remain reachable even in a short floating panel. */
+:is(#cloud-panel, .oc-chat)[data-space="on"]:has(.hc-gameplay:not([hidden])) { overflow-y: auto; }
+#cloud-panel:has(.hc-picture) .panel-foot { position: sticky; bottom: 0; z-index: 1; background: var(--ui-surface, #131412); }
+.hc-gameplay .hc-sound:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* An open picture needs more than the default thumb drawer. Restore its saved size on close. */
 @media (pointer: coarse) and (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
   .sheet[data-open="true"][data-dock="bottom"]:has(#cloud-panel:not([hidden])[data-space="on"] .hc-gameplay:not([hidden])) {
     top: auto !important; bottom: 0 !important; height: min(76dvh, var(--chat-viewport, 100dvh)) !important; max-height: none !important;
   }
-  #cloud-panel:has(.hc-gameplay:not([hidden])) { overflow-y: auto; }
   /* The enlarged bottom sheet covers the touch controls' normal positions. */
   body[data-thumbs]:has(.sheet[data-open="true"][data-dock="bottom"]:not([hidden]) #cloud-panel:not([hidden])[data-space="on"] .hc-gameplay:not([hidden]))
     :is(#act, #attack-hud, .joysticks) { visibility: hidden; }
   .hc-gameplay .hc-screen { height: min(22dvh, 205px); }
 }
 @media (pointer: coarse) and (max-height: 500px) {
-  .hc-gameplay:has(.hc-picture) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .hc-gameplay:has(.hc-picture):has(.hc-sound:not([hidden])) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+  .hc-gameplay:has(.hc-picture):has(.hc-sound:not([hidden])) .hc-screen { grid-column: 1; }
+  .hc-gameplay:has(.hc-picture):has(.hc-sound:not([hidden])) > :is(.help, .hc-live-controls) { grid-column: 2; }
+  .hc-gameplay:has(.hc-picture):has(.hc-sound:not([hidden])) .hc-sound { grid-column: 3; grid-row: 1 / 3; }
   .hc-gameplay .hc-screen { grid-row: span 2; height: 35dvh; }
 }
 .oc-chat .hc-open-island { flex: none; min-height: 44px; margin: 4px 12px; border-radius: var(--ui-r-btn); font: 650 13px var(--ui-font); text-transform: none; }

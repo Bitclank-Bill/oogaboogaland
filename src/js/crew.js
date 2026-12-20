@@ -205,7 +205,7 @@
   // (`flyCompanion`'s gain), and turns up beside it once `far` behind or held up `held` seconds with no way on.
   const COMPANION_FOLLOW = Object.freeze({ back: 0.95, run: 6.9, ease: 2.6, accel: 6, turn: 7, stuck: 0.4, behind: 2.5, moved: 3, side: 1.2, up: 0.4, far: 30, held: 1.5 });
   const wrapAngle = (a) => a - Math.round(a / TAU) * TAU;
-  // The four-legged gait and its pose (models.js, where Ooga Chat's island view reads them too), kept here by name.
+  // The four-legged gait and its pose (models.js), kept here by name.
   const { QUAD_GAIT, poseQuadruped } = models;
   // Shared dog flight steering, extracted from rescue-dogs.js. Both the authored
   // companion and DSB's adopted dog use this exact clearance/floor/speed path.

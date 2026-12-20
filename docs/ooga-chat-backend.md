@@ -729,6 +729,7 @@ Names only; values live in Workers secrets and the owner's password manager (`wo
 | `X_CLIENT_ID` | var | edge | the X app's OAuth 2.0 client id (confidential web app) |
 | `X_CLIENT_SECRET` | secret | edge | that app's secret |
 | `AUDIENCE_LISTENERS`, `AUDIENCE_SPEAKERS`, `AUDIENCE_FANOUT` | var | island | the audience's caps a zone and its reaction fan-out budget (`docs/ooga-chat-operations.md`) |
+| `CHAT_MEMBERS_TOKEN` | secret | island only | Read OogaBoogaX organization membership, including private members. Required for new starts without a recent verified snapshot. No change to visitor OAuth scopes. |
 | `REALTIME_APP_ID`, `REALTIME_SECRET` | var, secret | island only | the environment's one SFU app, shared with Ooga Chat through the bridge; never on the edge |
 
 CI deploys with the repository's account-owned `CLOUDFLARE_API_TOKEN` (Workers Scripts and D1 edit). Frontend

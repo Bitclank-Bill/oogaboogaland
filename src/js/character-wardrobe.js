@@ -374,7 +374,7 @@
     if (state.key !== r.key) {
       target = state.base;
       if (r.key !== state.baseKey) {
-        // The roster's, or the cast's where a page has no roster (Ooga Chat's island view).
+        // The roster's, or the cast's where a page has no roster.
         const fresh = (BL.contributors || BL.characters).traitsFor(cave.traits.name);
         // (A baked base was drawn wearing its repository's look, and is made again from the same code.)
         if (!state.base.baked && (fresh.height !== state.base.traits.height || !!fresh.slim !== !!state.base.traits.slim)) return false;
