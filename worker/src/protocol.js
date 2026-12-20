@@ -1,5 +1,7 @@
 import { tessQueue } from "./tess-queue.js";
 export { tessQueue };
+import * as outlook from "./outlook.js";
+export { outlook };
 import * as pokerSuites from "./poker-suites.js";
 export {pokerSuites};
 import * as rollers from "./high-rollers.js";
@@ -58,6 +60,7 @@ import "../../src/js/reaction-policy.js";
 //                 { t: "hub", on, props?, crew? } this page shows the island and is visible (host candidates); `props`: it reads prop
 //                                                frames; `crew`: it follows the host's crew (`?islandworld=0`), and gets the NPC frames
 //                 { t: "here" }                  this page means to stay, though it may have nothing else to say (IDLE_MS)
+//                 { t: "outlook", i, mode }     claim a lounge chair to sit or drag, or drop the claim
 //                 { t: "prop", k, a }            a follower's round, blow or poke at a loose prop, for the host
 //                 { t: "visible", on }           this page is visible (Block Frenzy's host candidates, block.js)
 //                 { t: "mute", on }              this page muted its own microphone, for everyone's roster
@@ -108,6 +111,7 @@ import "../../src/js/reaction-policy.js";
 //                 state.gxs                      the same for gx in [id, ...gx] runs; welcome/join carry gx too
 //                 state.js                       [id, j] pairs for every player with a jetpack; anyone else in ps has
 //                                                none; welcome/join carry j too
+//                 outlook { seat } or { refused }  chair update for everyone or refused index for the requester
 //                 state.ws                       [id, w] pairs for every player holding a weapon, the same way
 //                 shot { id, a }, swing { id }   another player's shot or strike, to the players in their zone
 //                 duel { op, ... }           duels (duel.js): to everyone start { id, a, b, x, z, at, hp, now }, hp { id, hp, by,
@@ -408,7 +412,7 @@ export const validVisual = (v) => Array.isArray(v) && (v.length === VISUAL_LIMIT
 // signed quaternion xyz at 1/1000; nonnegative w is reconstructed by the renderer.
 // Seat 0 is the hammock. Seats 1 to BEDS_MAX are the headquarters beds: phase lying down or at rest, then the side
 // lain on (0 left, 1 stomach, 2 back, 3 right) and three zeros.
-export const BEDS_MAX = 64;
+export const BEDS_MAX = 98;
 export const validRest = r => r === 0 || Array.isArray(r) && r.length === 6 && r.every(Number.isInteger) && (r[0] === 0 ? validHammock(r)
   : r[0] >= 1 && r[0] <= BEDS_MAX && (r[1] === 1 || r[1] === 2) && r[2] >= 0 && r[2] <= 3 && r[3] === 0 && r[4] === 0 && r[5] === 0);
 const validHammock = r => r[1] >= 1 && r[1] <= 3 && r[2] >= 0 && r[2] <= 255
@@ -445,6 +449,7 @@ export const parseClientMessage = (text) => {
   if (msg.t === "outdoor") return audienceRoom.parseOutdoor(msg);
   if (msg.t === "hockey") return HOCKEY.parse(msg);
   if (msg.t === "bf") return BLOCK.parse(msg);
+  if (msg.t === "outlook") return outlook.parse(msg);
   if (msg.t === "chair-invite") {
     const { to, table, seat, friend, min } = msg;
     if (!Number.isSafeInteger(to) || to <= 0 || !Number.isInteger(table) || table < 0 || table >= 9 ||

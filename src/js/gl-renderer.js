@@ -4892,7 +4892,10 @@ void main() {
         rec.count = node.instanceCount;
         rec.drawCount = collectingCapture ? 0 : node.drawInstanceCount === undefined ? rec.count : Math.max(0, Math.min(rec.count, node.drawInstanceCount));
         suppressed += rec.count - rec.drawCount;
-        rec.offscreen = !!node.cullSphere && !sphereInFrustum(node.cullSphere[0], node.cullSphere[1], node.cullSphere[2], node.cullSphere[3] + CULL_MARGIN);
+        // A batch of upward faces above this world height is entirely back-facing
+        // from below. Only the main perspective pass shares this eye.
+        rec.offscreen = rec.geometry.frontAboveY !== undefined && proj[15] === 0 && pictureEye.y < rec.geometry.frontAboveY
+          || !!node.cullSphere && !sphereInFrustum(node.cullSphere[0], node.cullSphere[1], node.cullSphere[2], node.cullSphere[3] + CULL_MARGIN);
         if (!rec.offscreen && !screenVisible(node,null,0,rec.drawCount)) {
           rec.offscreen = true;
           smallCulled += rec.drawCount;
