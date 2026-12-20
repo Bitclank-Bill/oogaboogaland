@@ -528,7 +528,7 @@
       bx: new Float32Array(BULLETS), by: new Float32Array(BULLETS), bvx: new Float32Array(BULLETS), bvy: new Float32Array(BULLETS),
       blx: new Float32Array(BULLETS), bly: new Float32Array(BULLETS), bAge: new Float32Array(BULLETS),   // line point, seconds flown
       pFireGap: new Float32Array(PLAYERS),   // recovery until the next automatic or Rapid repeat
-      pAutoBuffer: new Uint8Array(PLAYERS),   // steps left for one early trigger tap during recovery
+      pAutoBuffer: new Uint8Array(PLAYERS),   // one early tap: 4 bits of recovery, 3 of aim and the facing bit
       pTapDebt: new Uint8Array(PLAYERS),   // steps to recover the full manual burst
       eFanReady: new Float64Array(ENEMY_SLOTS * PLAYERS),   // next fan hit, per boss part and shooter
       eType: new Uint8Array(ENEMY_SLOTS), eRoutine: new Uint8Array(ENEMY_SLOTS), eHp: new Uint8Array(ENEMY_SLOTS),
@@ -742,19 +742,25 @@
     // The last successful trigger per player, including shots spent before the next frame. Only the
     // view reads this, so a point-blank hit still sounds and flashes once for the whole volley.
     const volley = { count: new Uint32Array(PLAYERS), weapon: new Uint8Array(PLAYERS), at: new Float32Array(3 * PLAYERS) };
+    // Keep the tap in one byte so expiry, death and weapon changes clear it all at once.
+    // The low four bits count steps (at most six), then the eight aims and a left-facing bit.
+    const bankTap = (p, steps) => {
+      s.pAutoBuffer[p] = steps | (s.pAim[p] << 4) | (s.pFace[p] < 0 ? 128 : 0);
+    };
     // A shot of player p's weapon from the muzzle along its aim, whole or not at all: from MUZZLE's point for the pose and
     // the aim (mirrored facing left). The corkscrew flies at its own CORK_V (CORK_RAPID_V with rapid fire).
-    const fire = (p, wait = 0) => {
+    const fire = (p, wait = 0, tap = 0) => {
       const w = s.pWeapon[p], n = w === WEAPON.FAN ? RULES.FAN_PER_SHOT : w === WEAPON.BEAM ? RULES.BEAM_SEGMENTS : 1;
       let mine = 0, free = 0;
       for (let b = 0; b < BULLETS; b++) if (!s.bLive[b]) free++; else if (s.bOwner[b] === p) mine++;
       if (mine + n > RULES.CAPS[w] || free < n) return false;
       // Only an otherwise legal tap just before recovery can wait. Never queue a full-pool shot.
       if (wait > 0) {
-        if (wait <= TUNE.TAP_BUFFER) s.pAutoBuffer[p] = wait;
+        if (wait <= TUNE.TAP_BUFFER) bankTap(p, wait);
         return false;
       }
-      const aim = s.pAim[p], face = s.pFace[p], table = TUNE.MUZZLE[s.pPose[p]], dx = AIM_X[aim], dy = AIM_Y[aim];
+      const aim = tap ? (tap >> 4) & 7 : s.pAim[p], face = tap ? (tap & 128 ? -1 : 1) : s.pFace[p];
+      const table = TUNE.MUZZLE[s.pPose[p]], dx = AIM_X[aim], dy = AIM_Y[aim];
       // Record the muzzle here. Passing its coordinates to a helper boxes them on long climbs.
       const v = shotSpeed(w, s.pRapid[p]), depth = rooms && dy > 0;
       const muzzle = table[depth ? 0 : face > 0 ? aim : (12 - aim) & 7];
@@ -830,7 +836,8 @@
         // Only bosses and their parts absorb overlapping fan pellets. Ordinary guns take every pellet.
         // Each Ooga can land a fresh hit independently, and a closed plate never counts.
         if (s.bKind[b] === WEAPON.FAN && !(s.eFlags[i] & FLAG.SHUT) &&
-            (BOSS_MAIN[t] || SCALED[t] || MAIN_OF[t] || t === ENEMY.TETHER || t === ENEMY.VAULT_GUN)) {
+            (BOSS_MAIN[t] || SCALED[t] || MAIN_OF[t] || t === ENEMY.TETHER || t === ENEMY.VAULT_GUN ||
+              t === ENEMY.PRESS_DIE || t === ENEMY.PRINT_HEAD)) {
           const k = i * PLAYERS + s.bOwner[b];
           if (s.time + EPS < s.eFanReady[k]) return true;
           s.eFanReady[k] = s.time + TUNE.FAN_ARMOR;
@@ -1517,10 +1524,15 @@
       // counting only successful volleys. Each player recovers even while moving or ducking.
       if (s.pTapDebt[p]) s.pTapDebt[p]--;
       if (s.pState[p] !== PSTATE.NORMAL) return;
+      // Releasing a direction keeps the tap's aim. A fresh direction replaces it
+      // even if released before recovery ends. A fresh trigger takes the current aim.
+      if (s.pDuck[p]) s.pAutoBuffer[p] = 0;
+      else if (s.pAutoBuffer[p] && (pressed & (IN.LEFT | IN.RIGHT | IN.UP | IN.DOWN))) bankTap(p, s.pAutoBuffer[p] & 15);
+      const tap = pressed & IN.FIRE ? 0 : s.pAutoBuffer[p];
       if (s.pWeapon[p] !== WEAPON.AUTO) {
         s.pAutoRun[p] = 0;
         if (s.pFireGap[p] > 0) s.pFireGap[p] = Math.max(0, s.pFireGap[p] - dt);
-        if (s.pDuck[p]) { s.pAutoBuffer[p] = 0; return; }
+        if (s.pDuck[p]) return;
         const wait = s.pTapDebt[p] - (TUNE.TAP_BURST - 1) * TUNE.TAP_REFILL;
         const repeat = s.pRapid[p] && (bits & IN.FIRE) && s.pFireGap[p] <= EPS * FIXED;
         if (wait > 0) {
@@ -1529,7 +1541,7 @@
         }
         const trigger = (pressed & IN.FIRE) || repeat || s.pAutoBuffer[p];
         s.pAutoBuffer[p] = 0;
-        if (trigger && fire(p)) {
+        if (trigger && fire(p, 0, tap)) {
           s.pTapDebt[p] += TUNE.TAP_REFILL;
           if (s.pRapid[p]) s.pFireGap[p] = TUNE.RAPID_REPEAT;
         }
@@ -1543,15 +1555,15 @@
       const ready = s.pAutoRun[p] === TUNE.AUTO_RUN ? 0 : TUNE.AUTO_BREAK - TUNE.AUTO_GAP;
       // Keep a tap made in the last 50 ms of recovery. It gets one attempt at the normal cadence.
       // Submerging cancels it. A full bullet pool never banks a shot for later.
-      if (s.pDuck[p]) { s.pAutoBuffer[p] = 0; return; }
+      if (s.pDuck[p]) return;
       if (s.pFireGap[p] > ready + EPS * FIXED) {
-        if (pressed & IN.FIRE) s.pAutoBuffer[p] = TUNE.AUTO_BUFFER;
-        else if (s.pAutoBuffer[p]) s.pAutoBuffer[p]--;
+        if (pressed & IN.FIRE) bankTap(p, TUNE.AUTO_BUFFER);
+        else if (tap) s.pAutoBuffer[p] = (tap & 15) === 1 ? 0 : tap - 1;
         return;
       }
       const trigger = (bits & IN.FIRE) || s.pAutoBuffer[p];
       s.pAutoBuffer[p] = 0;
-      if (trigger && fire(p)) {
+      if (trigger && fire(p, 0, tap)) {
         s.pAutoRun[p]++;
         s.pFireGap[p] = TUNE.AUTO_BREAK;
       }

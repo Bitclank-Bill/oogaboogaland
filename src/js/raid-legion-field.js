@@ -144,7 +144,6 @@
     const s = ctx.state, front = -ctx.RULES.SHOT_BOX[ctx.RULES.TIER.ARMOUR][0];
     if (front !== TUNE.TRUCK_NOSE) throw new Error(`raid legion field: TRUCK_NOSE ${TUNE.TRUCK_NOSE} is not the armour box's front, ${front}`);
     s.evx[i] = -TUNE.TRUCK_V; s.eTimer[i] = 0; s.eBurst[i] = TUNE.TRUCK_TROOPS;
-    s.eFlags[i] |= FLAG.SHUT;
     next(s, i);
   };
   // The truck's clock on by dt, and a runner out behind it at each TRUCK_DROP it passes, while it holds one and `attack`.
@@ -201,7 +200,7 @@
     hp: 1, tier: 0, points: 200, origin: 0.5, belted: true
   });
   register(ENEMY.REPO_TRUCK, {
-    routines: [truckInit, truckDrive, truckParked, dieStart, dieFade, release], destroyed: 3, flags: FLAG.MACHINE,
+    routines: [truckInit, truckDrive, truckParked, dieStart, dieFade, release], destroyed: 3, flags: FLAG.MACHINE | FLAG.SHUT,
     hp: 12, tier: 2, points: 2000, origin: 1
   });
   register(ENEMY.SPARK, {

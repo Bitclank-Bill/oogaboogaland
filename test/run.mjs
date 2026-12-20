@@ -12333,7 +12333,7 @@ const RAID_SOURCES = ["math", "raid-stages", "raid-enemies", ...RAID_LEGIONS, "r
 // main's base), points, box origin, the flags it starts with, and whether it is a boss main and scaled.
 const RAID_W6 = Object.freeze({
   AUDITOR: [0, 1, 300, 0.5, ["SHIELD"], false, false], TAX_COLLECTOR: [0, 1, 200, 0.5, [], false, false],
-  REPO_TRUCK: [2, 12, 2000, 1, ["MACHINE"], false, false], ARC_PYLON: [1, 6, 1000, 0.35, ["MACHINE", "SHUT"], false, false],
+  REPO_TRUCK: [2, 12, 2000, 1, ["MACHINE", "SHUT"], false, false], ARC_PYLON: [1, 6, 1000, 0.35, ["MACHINE", "SHUT"], false, false],
   FEE_EEL: [0, 1, 300, 0.25, ["SHUT", "GHOST"], false, false], SHARD_THROWER: [0, 1, 300, 0.5, [], false, false],
   SPARK: [4, 0, 0, 0.15, [], false, false], ICICLE: [0, 1, 100, 0, [], false, false],
   RAM: [2, 1, 0, 0, ["SHUT", "MACHINE"], false, false], CAPACITOR: [1, 8, 1000, 0, ["MACHINE", "SHUT"], false, false],
@@ -12778,6 +12778,24 @@ const raidChecks = async () => {
     record("raid weapons: fan pellets striking one boss part share recovery for each shooter independently",
       sim.volley.count[0] === 3 && sim.volley.count[1] === 1 && hits.slice(0, 12).every((n) => n === 2) && hits[12] === 3, JSON.stringify(hits));
   }
+  {
+    // Land overlapping pellets on the open machinery at the back of each boss room.
+    const damage = [M.ENEMY.PRESS_DIE, M.ENEMY.PRINT_HEAD].map((part, n) => {
+      const stage = S.STAGES[n ? 3 : 1], room = stage.rooms[stage.rooms.length - 1];
+      const sim = M.create({ stage: { ...stage, rooms: [room] }, seed: 11 }), s = sim.state;
+      settle(sim);
+      const k = s.eType.indexOf(part), hp = s.eHp[k];
+      if (k < 0) return -1;
+      s.eFlags[k] &= ~M.FLAG.SHUT;
+      for (let b = 0; b < R.FAN_PER_SHOT; b++) {
+        s.bLive[b] = 1; s.bKind[b] = M.WEAPON.FAN;
+        s.blx[b] = s.ex[k]; s.bly[b] = s.ey[k]; s.bz[b] = s.ez[k];
+      }
+      sim.simulate(M.FIXED);
+      return hp - s.eHp[k];
+    });
+    record("raid weapons: overlapping fan pellets take one hit from an open press die or print head", damage.every(n => n === 1), JSON.stringify(damage));
+  }
   const dieInPit = (sim, bits = M.IN.RIGHT) => { sim.setInput(bits); until(sim, () => sim.state.pState[0] === PS.DEAD, 30); sim.setInput(0); };
   {
     const s = M.create({ seed: 7, stage: testStage }).state;
@@ -12887,6 +12905,27 @@ const raidChecks = async () => {
     return sim;
   };
   const press = (sim, bits) => { sim.setInput(bits); sim.simulate(M.FIXED); sim.setInput(bits & ~M.IN.FIRE); sim.simulate(M.FIXED); };
+  {
+    // Tap up from a left-facing stance. The up muzzle stays left of centre even after release.
+    const queued = (weapon, turn) => {
+      const sim = armed(weapon), s = sim.state, I = M.IN;
+      s.pFace[0] = -1;
+      if (weapon === W.AUTO) {
+        sim.setInput(I.FIRE); sim.simulate(M.FIXED);
+        sim.setInput(0); sim.simulate(9 * M.FIXED);
+      } else s.pTapDebt[0] = (M.TUNE.TAP_BURST - 1) * M.TUNE.TAP_REFILL + 3;
+      const before = sim.volley.count[0];
+      sim.setInput(I.UP | I.FIRE); sim.simulate(M.FIXED);
+      const held = sim.volley.count[0] === before;
+      sim.setInput(turn ? I.RIGHT : 0); sim.simulate(M.FIXED);
+      sim.setInput(0); sim.simulate((weapon === W.AUTO ? 5 : 1) * M.FIXED);
+      const b = s.bLive.lastIndexOf(1);
+      return held && sim.volley.count[0] === before + 1 && !s.pAutoBuffer[0] && b >= 0 &&
+        (turn ? s.bvx[b] > 0 && s.bvy[b] === 0 : s.bvx[b] === 0 && s.bvy[b] > 0 && sim.volley.at[0] < s.px[0]);
+    };
+    const taps = [queued(W.AUTO, false), queued(W.AUTO, true), queued(W.RIFLE, false), queued(W.RIFLE, true)];
+    record("raid weapons: auto and manual taps retain aim on release and accept a fresh direction during recovery", taps.every(Boolean), JSON.stringify(taps));
+  }
   const angleOf = (s, b) => (Math.atan2(s.bvy[b], s.bvx[b]) * 180 / Math.PI + 360) % 360;
   {
     // A bullet spent in its first step used to leave no shot for the frame's sound and flash.
@@ -17514,6 +17553,12 @@ const raidChecks = async () => {
         for (let n = 0; n < 2 / FX && bullet >= 0 && ds.bLive[bullet]; n++) door.simulate(FX);
         return { hit: bullet >= 0 && !ds.bLive[bullet], hp: ds.eHp[truck], phase: ds.eRoutine[truck] };
       };
+      const shutOnSpawn = !!(ds.eFlags[truck] & M.FLAG.SHUT);
+      // A round in flight reaches the door before the truck's first routine runs.
+      ds.bLive[0] = 1; ds.bKind[0] = M.WEAPON.RIFLE;
+      ds.blx[0] = ds.ex[truck] - 0.5; ds.bly[0] = ds.ey[truck] + 1; ds.bvx[0] = M.TUNE.SHOT_V;
+      door.simulate(FX);
+      const firstBlocked = !ds.bLive[0] && ds.eHp[truck] === M.HP_OF[E.REPO_TRUCK];
       const driving = shoot();
       door.simulate(3);
       const parked = shoot();
@@ -17524,11 +17569,11 @@ const raidChecks = async () => {
           flat.runners.every((r, n) => Math.abs(r.t - (n + 1) * FU.TRUCK_DROP) <= 3 * FX && Math.abs(r.behind - FU.TRUCK_TROOP_X) < 1e-3) &&
           FU.TRUCK_NOSE === -R.SHOT_BOX[R.TIER.ARMOUR][0] && front(short, 4) && short.looks.join() === wantLooks && front(walled, 3) && walled.looks.join() === wantLooks &&
           held.park !== null && held.runners.length === 0 &&
-          driving.hit && driving.phase === FL.REPO_TRUCK.drive && driving.hp === M.HP_OF[E.REPO_TRUCK] &&
+          shutOnSpawn && firstBlocked && driving.hit && driving.phase === FL.REPO_TRUCK.drive && driving.hp === M.HP_OF[E.REPO_TRUCK] &&
           parked.hit && parked.phase === FL.REPO_TRUCK.parked && parked.hp === driving.hp - 1 &&
           backed.x === 6.5 && backed.routine === FL.REPO_TRUCK.parked && backed.runners === 0 && backed.held === FU.TRUCK_TROOPS &&
           leaps.every((l) => l.died && l.pose === M.POSE.JUMP && l.rise <= apex + 1e-3 && l.furthest < l.truck && l.routine === FL.REPO_TRUCK.parked),
-        detail: JSON.stringify({ nose: FU.TRUCK_NOSE, flat, short: short.park, walled: walled.park, held: { park: held.park, runners: held.runners.length }, backed, leaps, driving, parked })
+        detail: JSON.stringify({ nose: FU.TRUCK_NOSE, shutOnSpawn, firstBlocked, flat, short: short.park, walled: walled.park, held: { park: held.park, runners: held.runners.length }, backed, leaps, driving, parked })
       };
     });
 
