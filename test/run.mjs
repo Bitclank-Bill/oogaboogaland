@@ -23624,7 +23624,8 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       await M.refresh();
       // The live pilot can take a frame elsewhere while a response body resolves.
       M.step(-1, room.entrance, room.floor);
-      const held = M.sites.get(room), above = held.plate.position.y > sign.position.y && !held.group &&
+      const held = M.sites.get(room), y = held.plate.position.y, top = sign.position.y + sign.geometry.roomLifehashSign.board[4];
+      const above = y > sign.position.y && Math.abs((room.ceiling - y) - (y - top)) < 1e-6 && !held.group &&
         held.plate.geometry.roomLifehashSign.owner === owner && held.plate.children.length === 5;
       const bedding = () => lower.sheet.pattern.hash === sign.geometry.roomLifehashSign.hash &&
         lower.pillow.pattern.hash === lower.sheet.pattern.hash && lower.node.visible;

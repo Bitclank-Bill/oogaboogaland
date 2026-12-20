@@ -146,11 +146,14 @@
     digits.set(ch, geo);
     return geo;
   };
-  const nameplate = (room, row) => {
+  const nameplate = (door, row) => {
+    const { room, node } = door;
+    const boardTop = node.position.y + node.geometry.roomLifehashSign.board[4];
+    const y = row.expiresAt || row.daysAway ? (boardTop + room.ceiling) / 2 : room.floor + 4;
     const label = row.owner + (row.daysAway ? " " + row.daysAway + "d away" : "");
     const geometry = BL.headquartersModels.roomSign(room, true, label, true, !!row.expiresAt);
     const plate = createNode({
-      position: { x: room.entrance.x - Math.sin(room.angle) * 0.32, y: room.floor + 4,
+      position: { x: room.entrance.x - Math.sin(room.angle) * 0.32, y,
         z: room.entrance.z + Math.cos(room.angle) * 0.32 },
       rotation: { x: 0, y: -room.angle, z: 0 }, geometry, matrixSignLiving: true, sightHidden: true
     });
@@ -313,10 +316,10 @@
         const fresh = new Map();
         let timed = false;
         for (const row of rooms) {
-          const room = doors.get(row.key)?.room;
+          const door = doors.get(row.key), room = door?.room;
           if (!room) continue;
           const signature = JSON.stringify(row), old = sites.get(room);
-          const site = old?.signature === signature ? old : { ...row, signature, room, plate: nameplate(room, row),
+          const site = old?.signature === signature ? old : { ...row, signature, room, plate: nameplate(door, row),
             group: row.layout?.palette ? dress(room, row) : null };
           if (row.expiresAt) timed = true;
           fresh.set(room, site);
