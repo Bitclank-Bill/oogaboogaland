@@ -4418,14 +4418,14 @@
     foeDie(k, ash);
   };
   // Brought down: it falls where it stands (a skeleton comes apart, the rest topple back and sink away, one burnt to
-  // ash crumbles), heard.
+  // ash crumbles), an ogre with its roar (keep-audio.js `ogreDie`) and a wolf with its yelp; the rest fall silent.
   const foeDie = (k, ash) => {
     const S = k.S;
     k.dead = 0; k.hp = 0; k.landed = false; k.ash = ash; k.grabT = -1;
     if (ash) { k.flash = 0; redden(k.root, 0); k.crumbled = false; return; }
     if (S.silent) { /* the goblin falls without a sound */ }
     else if (S.quad) env.audio().yelp(k.x, k.y + k.D.hip, k.z);
-    else if (!k.bones) env.audio().ogreDie(k.x, k.y + k.D.neck, k.z);
+    else if (S.kind.startsWith("keep-ogre")) env.audio().ogreDie(k.x, k.y + k.D.neck, k.z);
     if (k.bones) breakApart(k);
   };
   // Killed by the wand's fourth-step fire: frozen where it stands mid-stride, charred to ash black over `char` s, its glow
