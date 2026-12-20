@@ -107,12 +107,12 @@
     },
     lookAt: (out, eye, target, up) => {
       let zx = eye.x - target.x, zy = eye.y - target.y, zz = eye.z - target.z;
-      let len = Math.sqrt(zx * zx + zy * zy + zz * zz) || 1;
+      let len = Math.hypot(zx, zy, zz) || 1;
       zx /= len;
       zy /= len;
       zz /= len;
       let xx = up.y * zz - up.z * zy, xy = up.z * zx - up.x * zz, xz = up.x * zy - up.y * zx;
-      len = Math.sqrt(xx * xx + xy * xy + xz * xz) || 1;
+      len = Math.hypot(xx, xy, xz) || 1;
       xx /= len;
       xy /= len;
       xz /= len;
