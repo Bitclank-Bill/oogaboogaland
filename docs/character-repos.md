@@ -151,6 +151,7 @@ character/<handle>/
   character.json               the baked character
   src/                         optional: whatever the contributor builds it from
 wardrobe/outfits.json          optional named outfits for standard 2
+main-room/room.json            optional bedroom claim and decor for standard 2
 .github/workflows/ooga.yml     optional: our template that bakes and checks on push
 ```
 
@@ -175,12 +176,81 @@ wardrobe/outfits.json          optional named outfits for standard 2
   `character/<handle>/character.json`. To switch layouts, move the directory and bump
   the manifest in the same commit after the new reader is deployed. Keep the baked
   character format itself unchanged. The optional wardrobe is described below.
-  Other folders, including `main-room/`, are ignored.
+  Players can also [claim a room](#main-room) with or without a custom character. Undeclared folders are ignored.
 - **One character.** An account publishes exactly one character, its own Ooga, under the
   handle the island's cast keys to its login (Body versions and lands, rule 1).
   An empty `characters` list takes it off the island at the next read; naming it again brings it back.
 - **Public and pinned.** The island reads the repository at an exact commit SHA. A
   published revision is that commit's `character.json`, stored by its digest.
+
+## Main room
+
+Walk up to an open bedroom in HQ or B1. The map updates open doors and owners while you stay on the same floor. With a
+custom Ooga, choose **Reserve for 1 hour** to get exclusive time to publish.
+Your GitHub login and the time remaining appear above the original sign.
+With a default Ooga you can claim directly through GitHub without reserving.
+
+Choose **Copy clanker prompt** at the door and paste it into your assistant.
+Publish to your linked public repository’s default branch and select **Check
+now** before time runs out, especially for a new repository. The first valid
+publication OBL processes for an open door wins. During a hold only its owner
+can win. The first valid competing file waits privately. If the holder never
+publishes, that backup takes the room at expiry. Without a backup anyone
+eligible can reserve again, including the previous holder. Repeat clicks
+never reset the clock. Each player can have one room, hold or backup.
+
+Keep your existing character and wardrobe. Add `"mainRoom": true` to the
+standard 2 manifest. For a room alone use
+`{"standard":2,"characters":[],"mainRoom":true}`. Use your door’s exact
+`room` key from the prompt in `main-room/room.json`. A claim needs only
+`format` and `room`, leaving the interior empty with one bed. The blanket and
+pillow keep the room’s LifeHash pattern. To decorate later, use your own
+door key in place of the placeholder and add all the settings together.
+
+```json
+{
+  "format": 1,
+  "room": "YOUR_DOOR_KEY",
+  "palette": "lagoon",
+  "lighting": "amber",
+  "furniture": "writing-desk",
+  "art": "orchard",
+  "rug": "diamond",
+  "shelf": ["books", "apple", "plant"],
+  "welcome": "Welcome home"
+}
+```
+
+Choose cedar, lagoon or midnight for the palette and amber, ice or off for
+decorative glow. Furniture accepts writing-desk or console, art accepts orchard
+or mountains, and the rug accepts diamond or stripe. Each of those three can
+also be none. Fill the three shelf positions with books, apple, plant or none.
+The greeting takes 1–32 ASCII letters, digits, spaces, periods, hyphens, straight
+apostrophes or exclamation marks. No leading or trailing spaces. Maximum 2 KiB.
+
+The Worker checks this file at the same commit as the character and wardrobe.
+Bad decor keeps the last good publication and reports the file in repository
+status. Remove the flag to withdraw decor or a waiting backup. This keeps an existing permanent claim.
+Losing a repository detaches its ID and clears decor. The same numeric
+player keeps the door and can publish it from a newly verified replacement.
+If the inactivity rule later opens a detached door, it appears without the former owner's name.
+The room remains usable without a publication. Active reads can catch a missed
+push while the owner is away. The active hub reads
+`/api/characters/published?rooms=1` every 20 seconds underground. It places a
+nameplate above the door. Reservations keep the swinging hash board and
+show a countdown. Claims hide the board. Both switch the bunk to a single bed
+for the owner's sleeping Ooga. Other sleepers beam to free beds with their
+gear, using the existing outdoor overflow when needed. An unused reservation
+on an open door restores the bunk and ladder.
+
+Only when every eligible bedroom has a permanent claim can an inactive room
+reopen. More than 30 days must have passed since both the last signed-in visit
+and the latest activity across OogaBoogaX projects. OBL checks a fresh
+Oogatron snapshot before granting access. If it cannot verify activity it
+keeps the door closed. An eligible door shows the hash under the current
+owner's name and whole days away. A new reservation protects the next hour.
+The existing decor stays until a replacement claim succeeds. Without a
+successful claim or backup, the incumbent keeps the room.
 
 ## Personal wardrobe
 

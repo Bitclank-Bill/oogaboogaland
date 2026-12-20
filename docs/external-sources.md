@@ -32,7 +32,7 @@ Plain links (citations, shop and project pages) open only when a visitor follows
 
 The island Worker also uses GitHub on behalf of players who opt into a
 [personal wardrobe](character-repos.md#personal-wardrobe). It reads the
-public outfit file at a specific commit. On an explicit Studio save the
+public outfit file and any declared [main room](character-repos.md#main-room) at a specific commit. Only the verified owner of the repository can submit a room. At capacity the room service checks team activity through Oogatron before reopening an inactive claim. On an explicit Studio save the
 GitHub App writes the outfit name, equipment choices and no-reply commit
 author to that repository. The browser talks only to the island for this.
 

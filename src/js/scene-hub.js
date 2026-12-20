@@ -648,6 +648,7 @@
     }
     for (let i = 0; i < headquarters.roomSigns.length; i++) hideNodeIfCut(headquarters.roomSigns[i].node);
     hideNodeIfCut(headquarters.firepit);
+    headquarters.mainRooms.cut(hideNodeIfCut);
     if (headquarters.denSites) for (const site of headquarters.denSites) {
       const den = site.den;
       if (den && den.shown) for (let i = 0; i < den.nodes.length; i++) hideNodeIfCut(den.nodes[i]);
@@ -2684,6 +2685,7 @@
   };
   const updateDen = (dt) => {
     const player = clankerPlay?.player || pilot?.player, p = player ? player.root.position : camera.target, feet = player ? player.baseY : 0;
+    headquarters.mainRooms.step(now, p, p.y - feet);
     for (const site of headquarters.denSites) {
       const room = site.room;
       site.warming = false;
@@ -2883,9 +2885,10 @@
         walkAt: { x: node.position.x + cx * side, y: cave.floor, z: node.position.z + sx * side }
       });
       const lower = mattresses[mattresses.length - 1];
-      if (LAZY_BEDDING) lazyBeds.push({ bed: lower, top: null, geometry: null, near: false, failed: false });
-      // Every bedroom but a claimed one sleeps two: a bunk whose top bed carries the same LifeHash as the bottom one,
-      // reached from the same spot beside it. A claimed room keeps the single mattress (`single`).
+      if (LAZY_BEDDING) lazyBeds.push({ bed: lower, top: null, geometry: null, near: false, failed: false, sign: claim ? null : sign, stone: null });
+      else if (!claim) headquartersModels.roomStone(sign, lower.sheet.pattern);
+      // Personal rooms fold the top away at runtime. Its seat number
+      // stays in the network table even when the bunk is put away.
       if (claim) continue;
       const bunk = headquartersModels.BUNK;
       const frame = createNode({ position: { x: node.position.x, y: cave.floor, z: node.position.z }, rotation: { x: 0, y: -angle, z: 0 }, geometry: headquartersModels.bunkFrame() });
@@ -5459,7 +5462,7 @@
     if (!headquarters) return true;
     const dx = toX - x, dy = toY - y, dz = toZ - z;
     for (const bed of headquarters.mattresses) {
-      if (Math.min(y, toY) >= bed.y + bed.sleep.pillowTop - 1e-7 || Math.max(y, toY) + height <= bed.y
+      if (bed.privateRoom && bed.bunk || Math.min(y, toY) >= bed.y + bed.sleep.pillowTop - 1e-7 || Math.max(y, toY) + height <= bed.y
         || !all && (!bed.node.visible || bed.node.parent !== root)) continue;
       const lx = (x - bed.x) * bed.cr - (z - bed.z) * bed.sr, lz = (x - bed.x) * bed.sr + (z - bed.z) * bed.cr;
       const vx = dx * bed.cr - dz * bed.sr, vz = dx * bed.sr + dz * bed.cr, boxes = bed.collisionBoxes;
@@ -5567,8 +5570,10 @@
     const meta = sign.node.geometry.roomLifehashSign;
     const dx = camera.position.x - sign.node.position.x, dz = camera.position.z - sign.node.position.z;
     const localZ = dx * sign.sr + dz * sign.cr;
-    const direction = Math.abs(localZ) > 1e-6 ? -Math.sign(localZ) : sign.hits & 1 ? -1 : 1;
-    swingRoomSign(sign, direction, 3.5, true);
+    // Positive rotation takes the lower edge toward local -Z. A click
+    // also reverses a returning board, even after a stronger weapon hit.
+    const direction = localZ >= 0 ? 1 : -1;
+    swingRoomSign(sign, direction, Math.min(7, 3.5 + Math.max(0, sign.velocity * direction)));
     const copied = () => { if (hud) hud.toast(`Room hash ${meta.lines[0]} copied to clipboard`); };
     const fallback = () => legacyCopy(meta.lines[0]) ? copied() : hud && hud.toast("Could not copy the room hash");
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(meta.lines[0]).then(copied, fallback);
@@ -7130,12 +7135,12 @@
       const feet = player.root.position.y - player.baseY;
       const floor = bedSupportAt(x, z, feet + 0.04, 0, PLAYER_RADIUS);
       if (Math.abs(feet - floor) < 0.08) for (const bed of headquarters.mattresses) {
-        if (bed.sleeper && bed.sleeper !== player || !bed.node.visible || bed.node.parent !== root) continue;
+        if (bed.privateRoom || bed.sleeper && bed.sleeper !== player || !bed.node.visible || bed.node.parent !== root) continue;
         const dx = x - bed.x, dz = z - bed.z, lx = dx * bed.cr - dz * bed.sr, lz = dx * bed.sr + dz * bed.cr;
         if (Math.abs(lx) < bed.width / 2 && Math.abs(lz) < bed.depth / 2 && Math.abs(floor - bed.y - bed.sleep.surface) < bed.sleep.pillowTop) return bed;
       }
       for (const bed of headquarters.mattresses) {
-        if (!bed.standAt || bed.sleeper && bed.sleeper !== player || !bed.node.visible || bed.node.parent !== root) continue;
+        if (bed.privateRoom || !bed.standAt || bed.sleeper && bed.sleeper !== player || !bed.node.visible || bed.node.parent !== root) continue;
         if (Math.abs(feet - bed.y) < 0.08 && (x - bed.standAt.x) ** 2 + (z - bed.standAt.z) ** 2 < 1) return bed;
       }
     }
@@ -9034,6 +9039,7 @@
     const geometry = item.near ? item.geometry : headquartersModels.plainMattress();
     item.bed.node.geometry = geometry;
     if (item.top) item.top.node.geometry = geometry;
+    if (item.stone) item.stone.visible = item.near;
   };
   const updateLazyBedding = () => {
     if (!LAZY_BEDDING || !headquarters) return;
@@ -9045,8 +9051,10 @@
     let selected = null, distance = Infinity;
     for (let i = 0; i < beds.length; i++) {
       const item = beds[i], bed = item.bed;
+      const door = item.sign?.position;
       const d = Math.min((p.x - bed.x) ** 2 + (p.y - bed.y) ** 2 + (p.z - bed.z) ** 2,
-        (eye.x - bed.x) ** 2 + (eye.y - bed.y) ** 2 + (eye.z - bed.z) ** 2);
+        (eye.x - bed.x) ** 2 + (eye.y - bed.y) ** 2 + (eye.z - bed.z) ** 2,
+        door ? (eye.x - door.x) ** 2 + (eye.y - door.y) ** 2 + (eye.z - door.z) ** 2 : Infinity);
       // Two metres of hysteresis keep a doorway or tier change from flickering.
       const limit = reach + (item.near ? 2 : 0), near = underground && d < limit * limit;
       if (item.near !== near) {
@@ -9064,10 +9072,11 @@
       const steps = headquartersModels.mattressSteps(selected.bed.room, { until: 0, budget: 8, work: 0 });
       BL.buildTasks.run(steps, "hub", job.controller.signal).then(geometry => {
         if (lazyBedJob !== job || job.controller.signal.aborted || headquarters !== job.owner) return;
+        if (selected.sign) selected.stone = headquartersModels.roomStone(selected.sign, geometry.mattress.sheet.pattern);
         selected.geometry = geometry;
         Object.assign(selected.bed, geometry.mattress);
         if (selected.top) Object.assign(selected.top, geometry.mattress);
-        if (selected.near) showBedding(selected);
+        showBedding(selected);
       }).catch(() => { if (!job.controller.signal.aborted) selected.failed = true; }).finally(() => {
         if (lazyBedJob === job) lazyBedJob = null;
       });
@@ -12346,6 +12355,7 @@
     hud.renew(ctx.signal);
     hud.restoreBoards(jumbotronBoard);
     hud.setDestinations(["pile", "lab", "mirror", "underground", "hq-balcony", "basement", "b1-balcony", "disc", "mempool", "factory", "arcade", "bca", "bifrost", "timechain", "repos"]);
+    headquarters.mainRooms = BL.mainRoom.create(root, headquarters, denViewed, denHolds, sites => crew.assignRooms(sites));
     input.resume(); pilot.resume(); clankerPlay.resume(); chalkboard.resume();
     islandGuide.resume();
     startIslandWorld();
@@ -12692,6 +12702,7 @@
     yield* pause(slice);
     let cloudNodeStart = root.children.length;
     headquarters = buildHeadquarters();
+    headquarters.mainRooms = BL.mainRoom.create(root, headquarters, denViewed, denHolds, sites => crew.assignRooms(sites));
     cloudRememberNodes(cloudNodeStart);
     yield* pause(slice);
     const bedrolls = headquarters.mattresses;
@@ -13217,11 +13228,11 @@
         const p = cave.root.position, height = cave.bodyHeight || 1.4;
         floatPose(cave, feet, height, 0, now);
         const bed = rec.rest && rec.rest[0] > 0 ? headquarters.mattresses[rec.rest[0] - 1] : null;
-        if (!bed) crew.wakeSleeper(cave);
+        if (!bed || bed.privateRoom) crew.wakeSleeper(cave);
         const h = hammockAt(rec.x, rec.z);
         if (cave.restBed && cave.restBed !== h) cave.restBed.upright(cave);
         if (h) h.poseRemote(cave, feet, rec, remoteShown(rec) && cave.root.visible);
-        if (bed) poseRemoteBed(cave, rec, bed, dt);
+        if (bed && !bed.privateRoom) poseRemoteBed(cave, rec, bed, dt);
         if (poolEffectsActive) mempoolIsland.wake(cave.root, p.x, feet, p.z, height, 0.35);
       }
     });
@@ -13846,6 +13857,7 @@
     factoryWarm.clear();
     if (pokerReady) pokerReady.reset();
     secretWay.cave = null; secretWay.wait = 0; secretWay.sealed = false;
+    headquarters?.mainRooms?.dispose();
     headquarters?.lounge.drop();
     if (reuseHub && !destroy) return suspendHub();
     // A dressed room half built goes with the visit; its finished meshes are the builders' caches, released with the hub's.
@@ -14185,6 +14197,7 @@
   };
   // Floor plans share the actual doors, signs and ramp landings with the rooms they show.
   hubScene.navigationLevel = zone => zone === "hq" || zone === "hq-basement" || zone === "rainforest-under" || zone === "mirror" ? zone : null;
+  hubScene.navigationFloorRevision = zone => zone === "hq" || zone === "hq-basement" ? headquarters.mainRooms.revision : 0;
   hubScene.navigationFloor = zone => {
     const points = [];
     const add = (name, label, p, group, icon, about) => {
@@ -14225,7 +14238,11 @@
         const code = sign.node.geometry.roomLifehashSign.lines[0];
         const claimed = headquarters.denSites.find((site) => site.room === sign.room);
         if (claimed) add(claimed.kind, claimed.spec.name, sign.room, "Landmarks", "underground", "Door sign " + code);
-        else add("bunk-" + code, code, sign.room, "Bunk rooms", "bunk", "Look for " + code + " on the sign above the doorway.");
+        else {
+          const site = headquarters.mainRooms.sites.get(sign.room);
+          const label = site ? site.owner + (site.expiresAt ? " (reserved)" : site.daysAway ? " (open)" : "") : headquarters.mainRooms.open(sign.room) ? "Open" : "";
+          add("bunk-" + code, label ? label + " · " + code : code, sign.room, "Bunk rooms", "bunk", "Look for " + (site && !site.expiresAt && !site.daysAway ? site.owner : code) + " on the sign above the doorway.");
+        }
       }
       for (const p of points) p.layer = lower ? "basement" : "hq";
     }

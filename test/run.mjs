@@ -21839,7 +21839,7 @@ const hubWorkingArrival = { name: "hub working arrival", why: "regression: worki
   record("working arrival: every Ooga starts upright beside the pile with no HQ or basement bed held", state.rows.length > 0 && state.rows.every(c => c.state === "working" && c.visible && c.surface === 0 && Math.abs(c.feet - c.surface) < 1e-6 && !c.bed && !c.quaternion && c.radius <= 11)
     && state.gap >= -1e-6 && !state.occupiedBeds, JSON.stringify(state));
 } };
-// Even when the published cast is smaller than the new 98-bed hall,
+// Even when the published cast is smaller than the HQ beds,
 // exercise the real indoor queue, rainforest overflow and reuse path.
 const overflowCast = () => {
   const BL = window.BL = window.BL || {};
@@ -23597,6 +23597,78 @@ const hubHostedDen = { name: "hub hosted den", label: "den", refuse: "/js/hq-den
 // Basement room 8 (LifeHash 9F6320F3): the HQ's own single mattress, dressed as a mid-century office only once the visitor
 // is near, and still only while that room is in view. Room 6 stays the den.
 const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one LifeHash mattress with no bunk, dresses it on approach without new solids, and its lamp and phone are poked where they stand and move only while the room is in view", run: async (b) => {
+  const { roomKeys } = await import("../worker/src/main-room.js");
+  const personal = await b.evaluate(`(async () => {
+    const keys = ${JSON.stringify(roomKeys)}, H = __ooga.headquarters, M = H.mainRooms, net = BL.net.state;
+    const saved = window.fetch, me = net.me, enabled = net.characterRepos, door = H.hangingSigns[0];
+    const room = door.room, key = room.roomKey, sign = door.node, solids = H.solids.props.stats.nodes;
+    const card = document.querySelector(".hq-claim"), main = card.querySelector("nav button");
+    const all = keys.length === H.hangingSigns.length - 1 && H.hangingSigns.every(d =>
+      d.node.geometry.roomLifehashSign.stone &&
+      keys.includes(d.room.roomKey) === (d.node.geometry.roomLifehashSign.lines[0] !== "45431C0C"));
+    const [lower, upper] = H.mattresses.filter(bed => bed.room === room);
+    const previous = [lower.sleeper, upper.sleeper].filter(Boolean);
+    const owner = "tester", now = Math.floor(Date.now() / 1000);
+    let rooms = [], custom = false;
+    window.fetch = async (path, options) => path === "/api/characters/published?rooms=1" ? Response.json({ keys, now, rooms })
+      : path === "/api/characters/repo/room" ? Response.json({ custom }) : saved(path, options);
+    try {
+      net.me = { login: owner }; net.characterRepos = true;
+      await M.refresh();
+      M.step(-1, room.entrance, room.floor);
+      const level = room.basement ? "hq-basement" : "hq", hub = BL.scenes.hub;
+      const revision = hub.navigationFloorRevision(level);
+      const defaults = !card.hidden && main.dataset.action === "copy";
+      custom = true;
+      await M.refresh();
+      M.step(-1, room.entrance, room.floor);
+      const reserve = main.dataset.action === "reserve" && card.getBoundingClientRect().width <= innerWidth;
+      rooms = [{ key, owner, expiresAt: now + 3600 }];
+      await M.refresh();
+      // The live pilot can take a frame elsewhere while a response body resolves.
+      M.step(-1, room.entrance, room.floor);
+      const mapped = hub.navigationFloorRevision(level) !== revision &&
+        hub.navigationFloor(level).some(place => place.label.startsWith(owner + " (reserved)"));
+      const held = M.sites.get(room), y = held.plate.position.y, top = sign.position.y + sign.geometry.roomLifehashSign.board[4];
+      const above = y > sign.position.y && Math.abs((room.ceiling - y) - (y - top)) < 1e-6 && !held.group &&
+        held.plate.geometry.roomLifehashSign.owner === owner && held.plate.children.length === 5;
+      const bedding = () => lower.sheet.pattern.hash === sign.geometry.roomLifehashSign.hash &&
+        lower.pillow.pattern.hash === lower.sheet.pattern.hash && lower.node.visible;
+      const single = bedding() && lower.privateRoom && !lower.standAt && !upper.node.visible &&
+        !upper.bunk.visible && !upper.sleeper && !lower.sleeper && previous.every(c => c.bedroll?.room !== room &&
+          c.parts.club.parent === c.sleepWeapons && c.sleepWeapons.position.x === c.bedroll.x);
+      const copy = main.dataset.action === "copy", countdown = card.querySelector("time").textContent === "60:00";
+      card.querySelector(".modal-close").click();
+      const folded = card.hidden;
+      document.querySelector(".hq-reopen").click();
+      const reopenedCard = folded && !card.hidden && card.getAttribute("role") === "dialog";
+      const layout = { format: 1, room: key, palette: "lagoon", lighting: "amber", furniture: "writing-desk",
+        art: "orchard", rug: "diamond", shelf: ["books", "apple", "plant"], welcome: "Welcome" };
+      rooms = [{ key, owner, layout }];
+      await M.refresh();
+      const site = M.sites.get(room);
+      await M.refresh();
+      const stable = bedding() && site.plate.geometry.roomLifehashSign.owner === owner && reopenedCard &&
+        site === M.sites.get(room) && !!site.group.parent && !held.plate.parent && door.node === sign && !sign.visible;
+      rooms = [{ key, owner: "away", layout, daysAway: 32 }];
+      await M.refresh(); M.step(-1, room.entrance, room.floor);
+      const reopened = sign.visible && M.open(room) && main.dataset.action === "reserve" && card.textContent.includes("32 days");
+      const sleeper = __ooga.crew.list.find(c => c.bedroll && c.state === "sleeping" && !c.puppet);
+      if (sleeper) {
+        rooms = [{ key, owner: BL.characters.ownerOf(sleeper.traits.name), expiresAt: now + 3600 }];
+        await M.refresh();
+      }
+      const home = !sleeper || lower.sleeper === sleeper && sleeper.bedroll === lower && sleeper.sleepWeapons.position.x === lower.x;
+      rooms = []; await M.refresh();
+      return { all, mapped, single, home, restored: upper.node.visible && upper.bunk.visible && !lower.privateRoom && !!lower.standAt, defaults, reserve, above, copy, countdown, stable, reopened, cleared: !site.group.parent && !site.plate.parent &&
+        M.open(room) && H.solids.props.stats.nodes === solids };
+    } finally {
+      window.fetch = saved; net.me = me; net.characterRepos = enabled;
+      M.step(-1, room, 0);
+    }
+  })()`);
+  record("hq office: verified doors expose the right claim actions and keep their swinging signs, beds and solids",
+    Object.values(personal).every(Boolean), JSON.stringify(personal));
   const r = await b.evaluate(`(() => {
     const H = __ooga.headquarters;
     const doors = H.roomSigns.map((door) => {
@@ -34578,7 +34650,22 @@ scene("hub", { label: "room sign", query: "pos=0", steps: [{ name: "room sign co
   await b.click(point.x, point.y);
   for (let i = 0; i < 20 && !(await b.evaluate(`!!window.__roomHash`)); i++) await b.sleep(10);
   const state = await b.evaluate(`(() => { const B = __ooga, sign = B.headquarters.roomSigns[0], meta = sign.node.geometry.roomLifehashSign; B.advance(0.08, 1 / 60); return { expected: meta.lines[0], copied: window.__roomHash || "", angle: sign.node.rotation.x, velocity: sign.velocity, hits: sign.hits, before: window.__roomSignBefore, toast: ({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}}).textContent, code: meta.lines[0] }; })()`);
-  record("room sign: a pointer tap drives the hanging spring, copies its displayed eight-character code, and confirms it in the toast", state.copied === state.expected && state.expected.length === 8 && state.hits === state.before + 1 && Math.abs(state.angle) > 0.01 && Math.abs(state.velocity) > 0.01 && state.toast === `Room hash ${state.code} copied to clipboard`, JSON.stringify(state));
+  const back = await b.evaluate(`(() => {
+    const B = __ooga, n = B.headquarters.roomSigns[0].node, p = n.position;
+    B.pilot.navigate({ position: p, target: { x: p.x, y: p.y - 0.35, z: p.z }, yaw: n.rotation.y + Math.PI, pitch: 0, dist: 2 });
+    B.advance(3, 1 / 60);
+    return B.project(p.x, p.y - 0.35, p.z, {});
+  })()`);
+  await b.click(back.x, back.y);
+  const reverse = await b.evaluate(`(() => {
+    const B = __ooga, n = B.headquarters.roomSigns[0].node;
+    B.advance(0.08, 1 / 60);
+    return n.rotation.x;
+  })()`);
+  record("room sign: taps push the board away from either side and copy just the eight-character code with a toast",
+    state.copied === state.expected && state.expected.length === 8 && state.hits === state.before + 1 &&
+    state.angle > 0.01 && reverse < -0.01 && Math.abs(state.velocity) > 0.01 &&
+    state.toast === `Room hash ${state.code} copied to clipboard`, JSON.stringify({ state, reverse }));
 } }] });
 // Contract fixtures cover all six public API shapes without live network dependencies.
 const TIMECHAIN_FIXTURES = [

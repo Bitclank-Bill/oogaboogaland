@@ -39,6 +39,7 @@ const setup = (t) => {
     }
     if (u.host === "raw.githubusercontent.com") {
       const [, , , sha, ...rest] = u.pathname.split("/"), path = rest.join("/");
+      if (path === "main-room/room.json" && gh.room) return new Response(gh.room);
       if (path === "wardrobe/outfits.json" && gh.outfits) return new Response(gh.outfits);
       if (path === "ooga.json" && gh.manifest) return new Response(gh.manifest);
       if (path === `${gh.folder}/w-s-bitcoin/character.json` && gh.files[sha]) return new Response(gh.files[sha]);
@@ -469,6 +470,110 @@ test("contract: new ooga repositories opt in with a manifest and Studio reads an
   assert.equal(gh.writes.length, 1);
 });
 
+test("rule: a default Ooga can publish a room alone, and the first valid backup wins an unused hour", async t => {
+  const { DB, env, gh, me } = setup(t);
+  const { reserveRoom, publishRoom, roomRows } = await import("../src/main-room.js");
+  const layout = { format: 1, room: "HQ-13", palette: "cedar", lighting: "off", furniture: "none",
+    art: "none", rug: "none", shelf: ["books", "apple", "plant"], welcome: "Hello" };
+  Object.assign(gh, { name: "ooga", manifest: JSON.stringify({ standard: 2, characters: [], mainRoom: true }), room: JSON.stringify(layout) });
+  const sync = () => syncRepository(env, me, { force: true });
+  const reserve = (id, key = layout.room) => reserveRoom(DB, id, key, true);
+  const expire = () => DB.raw.exec("UPDATE main_room_holds SET expires_at = unixepoch()");
+  assert.equal(await reserve(200), true);
+  const deadline = (await roomRows(DB))[0].expires_at;
+  assert.ok(Math.abs(deadline - Date.now() / 1000 - 3600) < 3);
+  assert.equal(await reserve(100), false);
+  assert.equal(await reserve(200, "HQ-12"), false);
+  assert.equal(await reserve(200), false);
+  assert.equal((await roomRows(DB))[0].expires_at, deadline);
+  expire();
+  assert.equal(await reserve(200), true, "the same player can start again after an empty hour");
+  gh.room = "{}";
+  assert.match((await sync()).error, /eligible room/);
+  assert.equal((await roomRows(DB))[0].waiting, 0);
+  gh.room = JSON.stringify(layout);
+  assert.equal((await sync()).error, null);
+  assert.equal((await roomRows(DB))[0].waiting, 1);
+  assert.equal((await roomRows(DB))[0].id, 200);
+  assert.equal((await roomRows(DB))[0].layout, null);
+  DB.raw.exec("INSERT INTO players (id,login,created_at,last_login_at) VALUES (300,'later',0,0); INSERT INTO character_repos (player_id,repo_id,checked_at) VALUES (300,888,0),(200,777,0)");
+  await DB.batch(publishRoom(DB, 300, 888, layout));
+  assert.equal(await reserve(100, "HQ-12"), false);
+  expire();
+  assert.equal(await reserve(200), false, "a new reservation cannot jump ahead of a completed submission");
+  const [won] = await roomRows(DB);
+  assert.equal(won.id, 100);
+  assert.deepEqual(JSON.parse(won.layout), layout);
+  assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM character_published").get().n, 0);
+  assert.equal(await reserve(200, "HQ-12"), true);
+  const next = { ...layout, room: "HQ-12" };
+  await DB.batch(publishRoom(DB, 300, 888, next));
+  await DB.batch(publishRoom(DB, 200, 777, next));
+  assert.equal((await roomRows(DB)).find(row => row.room_key === "HQ-12").id, 200);
+  assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM main_room_backups").get().n, 0);
+  await DB.batch(publishRoom(DB, 300, 888, { ...layout, room: "HQ-11" }));
+  assert.equal((await roomRows(DB)).find(row => row.id === 300).room_key, "HQ-11");
+});
+
+test("contract: only the assigned public repository dresses a door, through bad edits, withdrawal and handoff", async (t) => {
+  const { DB, env, gh, me } = setup(t);
+  const layout = { format: 1, room: "HQ-13", palette: "lagoon", lighting: "amber", furniture: "writing-desk",
+    art: "orchard", rug: "diamond", shelf: ["books", "apple", "plant"], welcome: "Welcome home" };
+  const manifest = { standard: 2, characters: [me.login], mainRoom: true };
+  Object.assign(gh, { name: "ooga", folder: "character", manifest: JSON.stringify(manifest), room: JSON.stringify(layout) });
+  const sync = () => syncRepository(env, me, { force: true });
+  const url = new URL("https://site.test/api/characters/published?rooms=1");
+  const rooms = async ctx => (await (await handleCharacterRepos(new Request(url), env, url, ctx)).json()).rooms;
+  gh.room = JSON.stringify({ ...layout, room: "0,-7,23.25" });
+  assert.match((await sync()).error, /eligible room/);
+  assert.deepEqual(await rooms(), []);
+  gh.room = JSON.stringify(layout);
+  const assign = DB.raw.prepare("INSERT INTO main_room_claims (room_key,player_id,repo_id) VALUES ('HQ-13',?,?)");
+  assert.equal((await sync()).error, null);
+  const shown = [{ key: "HQ-13", owner: me.login, layout }];
+  assert.deepEqual(await rooms(), shown);
+  assert.ok(gh.calls.some(url => url.endsWith("/" + SHA(1) + "/main-room/room.json")));
+  for (const bad of [{ x: 0 }, { art: "https://example.org" }, { welcome: "<script>" }, { shelf: ["plant"] }, { furniture: "wall" }]) {
+    gh.room = JSON.stringify({ ...layout, ...bad });
+    assert.match((await sync()).error, /main-room\/room.json/);
+    assert.deepEqual(await rooms(), shown);
+  }
+  gh.room = JSON.stringify({ ...layout, lighting: "ice" });
+  gh.head = SHA(2); gh.files[gh.head] = CANONICAL;
+  DB.raw.prepare("UPDATE character_repos SET checked_at=0").run();
+  const jobs = [];
+  await rooms({ waitUntil: job => jobs.push(job) }); await Promise.all(jobs);
+  assert.equal((await rooms())[0].layout.lighting, "ice");
+  gh.manifest = JSON.stringify({ standard: 2, characters: [me.login] });
+  await sync();
+  assert.deepEqual(await rooms(), [{ key: "HQ-13", owner: me.login, layout: null }]);
+  gh.manifest = JSON.stringify(manifest);
+  await sync();
+  assert.equal((await rooms()).length, 1);
+  DB.raw.prepare("DELETE FROM main_room_claims").run();
+  DB.raw.prepare("INSERT INTO character_repos (player_id,repo_id,checked_at) VALUES (200,777,0)").run();
+  assign.run(200, 777);
+  assert.match((await sync()).error, /door is taken/);
+  assert.deepEqual(await rooms(), [{ key: "HQ-13", owner: "someone", layout: null }]);
+  DB.raw.prepare("DELETE FROM main_room_claims").run();
+  assign.run(100, 555);
+  await sync();
+  gh.owner = 200;
+  await sync();
+  assert.deepEqual(await rooms(), []);
+  const claim = () => DB.raw.prepare("SELECT layout, repo_id FROM main_room_claims WHERE player_id = 100").get();
+  assert.equal(claim().layout, null);
+  assert.equal(claim().repo_id, null);
+  // The old id is now free, while the player can rebind only their own door.
+  DB.raw.exec("UPDATE character_repos SET repo_id=555 WHERE player_id=200");
+  const { publishRoom } = await import("../src/main-room.js");
+  await DB.batch(publishRoom(DB, 200, 555, { format: 1, room: "HQ-14" }));
+  await DB.batch([DB.prepare("UPDATE character_repos SET repo_id=666 WHERE player_id=100"), ...publishRoom(DB, 100, 666, layout)]);
+  assert.equal(claim().repo_id, 666);
+  assert.deepEqual(JSON.parse(claim().layout), layout);
+  assert.equal((await rooms()).length, 2);
+});
+
 test("contract: a named outfit follows the repository, preserves the last good set and never equips itself", async (t) => {
   const s = setup(t), { DB, env, gh, me, told } = s;
   withApp(t, s);
@@ -684,4 +789,55 @@ test("regression: a page loaded after the message was copied looks for the repos
   saved.set("oogaboogaland.move-asked.7", String(Date.now() - 3600000));
   assert.deepEqual(await load(), [false, "GET", "POST"]);
   assert.equal(saved.size, 0, "and forgotten once it has moved");
+});
+
+test("rule: only a full HQ reopens stale rooms, protecting recent visits, team work and incumbent decor", async t => {
+  const { DB, env } = setup(t);
+  const { roomKeys, inactiveRooms, reserveRoom, publishRoom, roomRows, parseMainRoom } = await import("../src/main-room.js");
+  const now = Math.floor(Date.now() / 1000), ago = days => now - 86400 * days;
+  const iso = days => new Date(ago(days) * 1000).toISOString();
+  const key = roomKeys[0], layout = parseMainRoom(JSON.stringify({ format: 1, room: key }));
+  const fill = i => {
+    DB.raw.prepare("INSERT INTO players (id, login, created_at, last_login_at) VALUES (?, ?, ?, ?)").run(500 + i, "owner" + i, ago(90), ago(36));
+    DB.raw.prepare("INSERT INTO character_repos (player_id,repo_id,checked_at) VALUES (?,?,?)").run(500 + i, 1000 + i, now);
+    DB.raw.prepare("INSERT INTO main_room_claims VALUES (?,?,?,?)").run(roomKeys[i], 500 + i, 1000 + i, JSON.stringify({ ...layout, room: roomKeys[i] }));
+  };
+  const snapshot = { meta: { schema_version: 3, org: "OogaBoogaX", generated_at: iso(0) },
+    contributors: [{ login: "owner1", counts: { commits: 3 }, first_seen_at: iso(40), last_seen_at: iso(3) }],
+    repos: [{ name: "OtherProject", contributors: [{ login: "owner2", last_seen_at: iso(10) }] }] };
+  env.OOGATRON = { fetch: async () => Response.json(snapshot) };
+  for (let i = 0; i < roomKeys.length - 1; i++) fill(i);
+  assert.equal((await inactiveRooms(env)).size, 0);
+  fill(roomKeys.length - 1);
+  DB.raw.exec("UPDATE players SET last_seen_at=unixepoch()-100 WHERE id=503; UPDATE players SET last_login_at=unixepoch()-100 WHERE id=504");
+  assert.equal((await inactiveRooms({ DB })).size, 0);
+  const empty = { DB, OOGATRON: { fetch: async () => Response.json({ ...snapshot, contributors: [] }) } };
+  assert.equal((await inactiveRooms(empty)).size, 0);
+  assert.equal((await inactiveRooms(empty, key, 100)).size, 0);
+  const open = await inactiveRooms(env);
+  assert.equal(open.get(key).days, 36);
+  DB.raw.exec("UPDATE character_repos SET repo_id=NULL WHERE player_id IN (501,505)");
+  const url = new URL("https://site.test/api/characters/published?rooms=1");
+  const feed = await (await handleCharacterRepos(new Request(url), env, url)).json();
+  assert.ok(!feed.keys.includes(roomKeys[1]) && feed.keys.includes(roomKeys[5]));
+  assert.ok(!feed.rooms.some(row => row.owner === "owner5"));
+  for (let i = 1; i <= 4; i++) assert.equal(open.has(roomKeys[i]), false);
+  DB.raw.exec("UPDATE players SET last_seen_at=unixepoch() WHERE id=500");
+  assert.equal(await reserveRoom(DB, 100, key, true, 500), false, "a visit during validation wins");
+  DB.raw.exec("UPDATE players SET last_seen_at=NULL WHERE id=500");
+  assert.equal(await reserveRoom(DB, 100, key, true, 500), true);
+  const read = async () => (await roomRows(DB)).find(row => row.room_key === key);
+  assert.equal((await read()).occupant, "owner0");
+  assert.deepEqual(JSON.parse((await read()).layout), layout);
+  DB.raw.exec("UPDATE main_room_holds SET expires_at=unixepoch()");
+  assert.equal((await read()).id, 500, "an unused hold preserves the old claim");
+  assert.equal(await reserveRoom(DB, 100, key, true, 500), true);
+  DB.raw.exec("INSERT INTO character_repos (player_id,repo_id,checked_at) VALUES (200,888,0),(100,777,0)");
+  await DB.batch(publishRoom(DB, 200, 888, layout));
+  assert.equal((await read()).id, 100);
+  DB.raw.exec("UPDATE main_room_holds SET expires_at=unixepoch()");
+  assert.equal((await read()).id, 200, "the first backup succeeds at expiry");
+  const other = roomKeys[6];
+  await DB.batch(publishRoom(DB, 100, 777, { ...layout, room: other }, open.get(other).id));
+  assert.equal((await roomRows(DB)).find(row => row.room_key === other).id, 100, "direct GitHub claim");
 });

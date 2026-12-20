@@ -3,7 +3,7 @@
 // screen and off on a phone (`SMALL`), kept in localStorage `ooga-minimap` with
 // its zoom in `ooga-minimap-zoom`. It reads only what Map already reads: the scene's `navigationMap()` (its bounds,
 // landmarks and `surfaceAt`/`isPath` samplers), local rooms and exits from `navigationFloor` when `navigationLevel`
-// changes, the driven actor's place and Guide me's waypoint (`BL.destinationMap`),
+// or its place labels change, the driven actor's place and Guide me's waypoint (`BL.destinationMap`),
 // and the room's other players (`net.remotes`), each drawn with their Ooga's face.
 // The terrain is surveyed once a map, a few rows a frame inside `BAKE_MS`, with a scan line sweeping down the
 // map as it fills in.
@@ -475,7 +475,7 @@
     // The panel: its tab, the floor its list and the map show, and the places and lands read as the map opened.
     let tab = "places", layer = "all", places = [], lands = [];
     const empty = [];
-    let floorPlaces = null, localPlaces = null, level = null;
+    let floorPlaces = null, localPlaces = null, level = null, floorRevision = 0;
     const landmarks = () => mode === "terrain" ? map.points : localPlaces || (map ? empty : fullOpen ? places : floorPlaces || empty);
     const placeInfo = new Map(), landInfo = new Map();
     // The Keep's rooms stack at the same coordinates. Only mark the room on the visitor's floor.
@@ -1428,9 +1428,11 @@
         const top = map ? map.surfaceAt(at.x, at.z) : NaN;
         const here = scene.navigationLevel?.(zone) || null;
         under = !!map && (!!here || !!scene.floorName || Number.isFinite(top) && at.y < top - UNDER);
-        if (level !== here) {
-          clearSurvey();
+        const revision = here && scene.navigationFloorRevision?.(here) || 0;
+        if (level !== here || floorRevision !== revision) {
+          if (level !== here) clearSurvey();
           level = here;
+          floorRevision = revision;
           localPlaces = here ? scene.navigationFloor(here) : null;
           if (fullOpen) { selected.kind = ""; buildPlaces(); showCard(); }
         }
