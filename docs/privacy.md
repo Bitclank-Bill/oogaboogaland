@@ -2,11 +2,10 @@
 
 <!-- Moved out of AGENTS.md word for word so agents load it only when they need it. Each file's own header comment is the first source; this is the map. -->
 
-Starting a chat checks the signed-in GitHub login against OogaBoogaX membership on GitHub and matches the returned numeric ID.
-The island Worker needs a separate CHAT_MEMBERS_TOKEN with read-only organization Members access. The directory privately keeps
-up to 256 verified member IDs and timestamps for outages, usable for at most 24 hours and pruned on subsequent checks.
-A negative answer removes the entry. Membership changes affect new starts only.
-To limit GitHub requests, the directory keeps at most 60 recent lookup attempts (numeric account ID and time), including refusals. It drops entries aged a minute or more at the next attempted lookup.
+For each new chat, the island checks the signed-in GitHub account's numeric ID against its private D1 hosting
+allowlist. D1 keeps the ID, grant or revocation, change reference and time indefinitely to audit decisions.
+The initial grants come from public team member cards. The apps expose no list. Changes affect new starts only.
+To limit database reads, the directory keeps at most 60 recent lookup attempts (numeric account ID and time), including refusals. It drops entries aged a minute or more at the next attempted lookup.
 On upgrade, the island discards retired travel reservations. Each old chat discards its saved appearances and travel state and asks its obsolete isolated Room to clear its own storage. A failed cleanup retains the chat code for retry.
 
 In a hosted Ooga Chat, Room chat sends the message, time, message id, room id and sender's roster id to people
