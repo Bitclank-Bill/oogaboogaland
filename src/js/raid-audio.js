@@ -341,9 +341,15 @@
       last[id] = now;
       return true;
     };
+    // A completed voice has no future pitch or gain events to cancel. A zero deadline
+    // can also mean quiet() released it early with automation still queued.
+    const cancelPending = (v, frequency, at) => {
+      if (v.until && v.until <= at) return;
+      frequency.cancelScheduledValues(at);
+      v.gain.gain.cancelScheduledValues(at);
+    };
     // A gain envelope on `g` from `at`: up to `peak` over `attack`, down to silence by `at + seconds`, then shut.
     const envelope = (g, peak, attack, seconds, at) => {
-      g.cancelScheduledValues(at);
       g.setValueAtTime(0.0001, at);
       g.exponentialRampToValueAtTime(Math.max(0.0002, peak), at + attack);
       g.exponentialRampToValueAtTime(0.0001, at + seconds);
@@ -360,7 +366,7 @@
         v.shape = shape;
       }
       const f = v.osc.frequency;
-      f.cancelScheduledValues(at);
+      cancelPending(v, f, at);
       f.setValueAtTime(f0, at);
       if (f1 !== f0) f.exponentialRampToValueAtTime(Math.max(20, f1), at + seconds);
       // A plain note only needs to reset depth when stealing an active or queued vibrato.
@@ -384,7 +390,7 @@
       if (type !== n.type) { n.filter.type = type; n.type = type; }
       n.filter.Q.setValueAtTime(q, at);
       const f = n.filter.frequency;
-      f.cancelScheduledValues(at);
+      cancelPending(n, f, at);
       f.setValueAtTime(f0, at);
       if (f1 !== f0) f.exponentialRampToValueAtTime(Math.max(30, f1), at + seconds);
       envelope(n.gain.gain, peak, attack, seconds, at);

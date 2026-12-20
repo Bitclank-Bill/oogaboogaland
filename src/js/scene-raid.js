@@ -103,7 +103,7 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const { models, raidSim, raidStages, raidCampaign, raidEnemies, raidModels, raidCrew, raidHud: raidHudMod, raidAudio, contributors, interact: interactMod, fx: fxMod, hud: hudMod, controls: controlsMod } = BL;
-  const { hexToRgb } = BL.math;
+  const { hexToRgb, TransformVector } = BL.math;
   const { createNode, addChild, removeChild, createCamera, tweenCount, traverseVisible } = BL.scene;
   const { FIXED, IN, PSTATE, PHASE, ENEMY, FLAG, RULES, TUNE, PLAYERS, BULLETS, ENEMY_SLOTS, ROOM, ROOM_PHASE, WIRE, CRUMBLE, GUST, TIDE, projectX, projectY, wireState, liftTop, gustPhase, gustDir, tidePhase, tideLevel } = raidSim;
   const BOSS = RULES.TIER.BOSS;
@@ -1414,6 +1414,16 @@
   // One effect or pose per frame from stage entry. The renderer still handles an early
   // first appearance or a lost context through the normal draw path.
   let variantAt = 0;
+  // Keep the animated triples numeric across stage changes. Quaternion parts use
+  // a separate matrix path and retain their original vectors.
+  const prepareTransforms = (node) => {
+    if (!node.quaternion && !(node.position instanceof TransformVector)) {
+      node.position = new TransformVector(node.position);
+      node.rotation = new TransformVector(node.rotation);
+      node.scale = new TransformVector(node.scale);
+    }
+    for (const child of node.children) prepareTransforms(child);
+  };
   // The current sim's stage placed: its sectors and the moving pieces of a side stage or climb, or a room's shell (placed
   // as each room starts); the backdrop off in a room, which covers the screen, and the shadows off there (the flat shell
   // stands metres behind what casts); the stage's fog; every pooled node back to the plane.
@@ -1496,6 +1506,7 @@
     const i = STAGES.indexOf(stage);
     if (i > furthest) furthest = i;
     sizeTerrain();
+    prepareTransforms(root);
     bossSlot = -1;
     const s = sim.state;
     Object.assign(walkView, { pState: s.pState, pPose: s.pPose, pAim: s.pAim, pFace: s.pFace, pDuck: s.pDuck, pInvincible: s.pInvincible, pTimer: s.pTimer, px: s.px, py: s.py });

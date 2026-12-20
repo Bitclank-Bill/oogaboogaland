@@ -1428,25 +1428,16 @@
       y += vy * dt - 0.5 * gravity * dt * dt;
       vy -= gravity * dt;
       let ground = KIND.EMPTY;
-      if (vy > 0) {
+      const rising = vy > 0, fell = y;
+      if (rising) {
         // A solid cell stops the head, and on a climb so does the screen's top while the screen can still scroll up, so an
         // Ooga ahead waits under it; at the lock nothing waits on the screen, and a jump goes its full height.
         const head = y + RULES.BOX[POSE.JUMP][1];
         if (cell(Math.floor(x / CELL), Math.floor(head / CELL)) === KIND.SOLID) { y = Math.floor(head / CELL) * CELL - RULES.BOX[POSE.JUMP][1]; vy = 0; }
         else if (climb && s.camY < s.lockY && head > BOUNDS[3]) { y = BOUNDS[3] - RULES.BOX[POSE.JUMP][1]; vy = 0; }
-        // A solid enemy's underside stops a head rising into it from below, the body over it.
-        if (!rooms) {
-          for (let i = ENEMY_SLOTS - 1; i >= 0; i--) {
-            const t = s.eType[i];
-            if (SOLID[t] === 0 || s.eRoutine[i] >= DESTROYED[t]) continue;
-            const k = t * 4, bottom = s.ey[i] + SOLID_AT[k + 2];
-            if (from + RULES.BOX[POSE.JUMP][1] > bottom + EPS || y + RULES.BOX[POSE.JUMP][1] <= bottom || x + half <= s.ex[i] + SOLID_AT[k] + EPS || x - half >= s.ex[i] + SOLID_AT[k + 1] - EPS) continue;
-            y = bottom - RULES.BOX[POSE.JUMP][1]; vy = 0;
-          }
-        }
       } else {
         // The highest cell top crossed on the way down that is not empty holds the feet, or a lift's top over it.
-        const col = Math.floor(x / CELL), fell = y;
+        const col = Math.floor(x / CELL);
         for (let k = Math.floor(from / CELL + EPS); k * CELL > y; k--) {
           const kind = cell(col, k - 1);
           if (kind === KIND.EMPTY) continue;
@@ -1458,15 +1449,22 @@
           const k = liftUnder(col);
           if (k >= 0 && (ground === KIND.EMPTY || LY1[k] > y)) { y = LY1[k]; vy = 0; ground = KIND.LEDGE; }
         }
-        // A solid enemy's top crossed on the way down holds up a body over it (the standing half width, as walls meet it),
-        // as solid ground does, unless higher ground already has: so an Ooga lands on a printer, stands and walks on it
-        // and walks off its edge once its body is clear, and falls once it is destroyed. Down and jump drop through nothing.
-        if (!rooms) {
-          for (let i = ENEMY_SLOTS - 1; i >= 0; i--) {
-            const t = s.eType[i];
-            if (SOLID[t] === 0 || s.eRoutine[i] >= DESTROYED[t]) continue;
-            const k = t * 4, top = s.ey[i] + SOLID_AT[k + 3];
-            if (from < top - EPS || fell >= top || (ground !== KIND.EMPTY && top <= y) || x + half <= s.ex[i] + SOLID_AT[k] + EPS || x - half >= s.ex[i] + SOLID_AT[k + 1] - EPS) continue;
+      }
+      // Check a solid enemy's underside on the rise and its top on the way down.
+      // Use the original direction even when a cell or lift has already stopped the body.
+      if (!rooms) {
+        for (let i = ENEMY_SLOTS - 1; i >= 0; i--) {
+          const t = s.eType[i];
+          if (SOLID[t] === 0 || s.eRoutine[i] >= DESTROYED[t]) continue;
+          const k = t * 4;
+          if (x + half <= s.ex[i] + SOLID_AT[k] + EPS || x - half >= s.ex[i] + SOLID_AT[k + 1] - EPS) continue;
+          if (rising) {
+            const bottom = s.ey[i] + SOLID_AT[k + 2];
+            if (from + RULES.BOX[POSE.JUMP][1] > bottom + EPS || y + RULES.BOX[POSE.JUMP][1] <= bottom) continue;
+            y = bottom - RULES.BOX[POSE.JUMP][1]; vy = 0;
+          } else {
+            const top = s.ey[i] + SOLID_AT[k + 3];
+            if (from < top - EPS || fell >= top || (ground !== KIND.EMPTY && top <= y)) continue;
             y = top; vy = 0; ground = KIND.SOLID;
           }
         }
