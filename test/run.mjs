@@ -23647,6 +23647,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
     const saved = window.fetch, me = net.me, enabled = net.characterRepos, door = H.hangingSigns[0];
     const room = door.room, key = room.roomKey, sign = door.node, solids = H.solids.props.stats.nodes;
     const card = document.querySelector(".hq-claim"), main = card.querySelector("nav button");
+    const release = card.querySelector('[data-action="release"]');
     const all = keys.length === H.hangingSigns.length - 1 && H.hangingSigns.every(d =>
       d.node.geometry.roomLifehashSign.stone &&
       keys.includes(d.room.roomKey) === (d.node.geometry.roomLifehashSign.lines[0] !== "45431C0C"));
@@ -23654,8 +23655,15 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
     const previous = [lower.sleeper, upper.sleeper].filter(Boolean);
     const owner = "tester", now = Math.floor(Date.now() / 1000);
     let rooms = [], custom = false;
-    window.fetch = async (path, options) => path === "/api/characters/published?rooms=1" ? Response.json({ keys, now, rooms })
-      : path === "/api/characters/repo/room" ? Response.json({ custom }) : saved(path, options);
+    window.fetch = async (path, options) => {
+      if (path === "/api/characters/published?rooms=1") return Response.json({ keys, now, rooms });
+      if (path !== "/api/characters/repo/room") return saved(path, options);
+      if (!options?.body) return Response.json({ custom });
+      const data = JSON.parse(options.body);
+      if (data.room === key && options.method === "DELETE" && data.expiresAt === rooms[0]?.expiresAt) rooms = [];
+      if (data.room === key && options.method === "POST" && !rooms.length) rooms = [{ key, owner, expiresAt: now + 3600 }];
+      return Response.json({});
+    };
     try {
       net.me = { login: owner }; net.characterRepos = true;
       await M.refresh();
@@ -23666,7 +23674,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       custom = true;
       await M.refresh();
       M.step(-1, room.entrance, room.floor);
-      const reserve = main.dataset.action === "reserve" && card.getBoundingClientRect().width <= innerWidth;
+      const reserve = main.dataset.action === "reserve" && release.hidden && card.getBoundingClientRect().width <= innerWidth;
       rooms = [{ key, owner, expiresAt: now + 3600 }];
       await M.refresh();
       // The live pilot can take a frame elsewhere while a response body resolves.
@@ -23686,6 +23694,19 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       const folded = card.hidden;
       document.querySelector(".hq-reopen").click();
       const reopenedCard = folded && !card.hidden && card.getAttribute("role") === "dialog";
+      rooms = [{ key, owner, expiresAt: now + 600 }];
+      await M.refresh(); M.step(-1, room, room.floor);
+      document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      const persistent = !card.hidden && !release.hidden && card.querySelector("time").textContent === "10:00";
+      release.click(); await new Promise(resolve => setTimeout(resolve, 0));
+      M.step(-1, room, room.floor);
+      const free = !card.hidden && release.hidden && M.open(room) && main.dataset.action === "reserve" && !lower.privateRoom;
+      main.click(); await new Promise(resolve => setTimeout(resolve, 0));
+      M.step(-1, room, room.floor);
+      const restarted = !release.hidden && card.querySelector("time").textContent === "60:00" && lower.privateRoom;
+      rooms = [{ key, owner: "other", expiresAt: now + 3600 }];
+      await M.refresh(); M.step(-1, room, room.floor);
+      const protectedHold = release.hidden && !card.hidden;
       const layout = { format: 1, room: key, palette: "lagoon", lighting: "amber", furniture: "writing-desk",
         art: "orchard", rug: "diamond", shelf: ["books", "apple", "plant"], welcome: "Welcome" };
       rooms = [{ key, owner, layout }];
@@ -23704,14 +23725,15 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       }
       const home = !sleeper || lower.sleeper === sleeper && sleeper.bedroll === lower && sleeper.sleepWeapons.position.x === lower.x;
       rooms = []; await M.refresh();
-      return { all, mapped, single, home, restored: upper.node.visible && upper.bunk.visible && !lower.privateRoom && !!lower.standAt, defaults, reserve, above, copy, countdown, stable, reopened, cleared: !site.group.parent && !site.plate.parent &&
+      return { all, mapped, single, home, persistent, free, restarted, protectedHold,
+        restored: upper.node.visible && upper.bunk.visible && !lower.privateRoom && !!lower.standAt, defaults, reserve, above, copy, countdown, stable, reopened, cleared: !site.group.parent && !site.plate.parent &&
         M.open(room) && H.solids.props.stats.nodes === solids };
     } finally {
       window.fetch = saved; net.me = me; net.characterRepos = enabled;
       M.step(-1, room, 0);
     }
   })()`);
-  record("hq office: verified doors expose the right claim actions and keep their swinging signs, beds and solids",
+  record("hq office: room actions stay visible, only the holder can give up and restart the hour, and doors keep their signs, beds and solids",
     Object.values(personal).every(Boolean), JSON.stringify(personal));
   const r = await b.evaluate(`(() => {
     const H = __ooga.headquarters;
@@ -42802,7 +42824,22 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       // Start inside the casino looking through the terrace doorway, then
       // cross the threshold and return without approaching the boarding gate.
       p.x=15.5;p.y=a.baseY;p.z=0;d.pilot.resetCamera();d.pilot.turnToward(R.edge,1.4,0);
-      advance(6);
+      // On the first visible frame, the large meshes must already be
+      // resident. Small moving parts can change with the train's pose.
+      const renderer=__ooga.renderer,render=renderer.render;
+      let packed=null;
+      renderer.render=function(){
+        if(packed===null && j.profile.exterior){
+          const ready=new Set(renderer.geometryRecords());
+          packed=true;
+          BL.scene.traverseVisible(j.valley,node=>{
+            const g=node.geometry;
+            if(g && !g.dynamic && g.faces.length>=1024 && !ready.has(g))packed=false;
+          });
+        }
+        return render.apply(this,arguments);
+      };
+      try{advance(6);}finally{renderer.render=render;}
       const doorway=j.profile.exterior && !j.profile.cabins;
       // Sweep the longest train through both portals with the brake on.
       // Visible cars must form one chain, even on the first red-car frame.
@@ -43104,7 +43141,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
           peer.x=R.cab;j.step(.2,at+6000,false,true,false);
         }
       }finally{peers.delete("rail-observer");}
-      return {clearPanorama,bodyVisible,unarmedNotch,saloon,shared,waits,doorway,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,timing,priceRisk,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
+      return {clearPanorama,bodyVisible,unarmedNotch,saloon,shared,waits,doorway,packed,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,timing,priceRisk,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
     })()`);
     record("Station 21: price renewals, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }
@@ -43690,6 +43727,54 @@ scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: {
   const parts = ["rock", "chapel", "roots", "nodules"];
   record("poker crossing: from the west door no island, chapel or root is drawn, and with the fog lifted 25 m short of the landing the island, the chapel and its roots are all drawn in view",
     result.roots === 2 && parts.every(k => result.bar[k] === "hidden" || result.bar[k] === "off screen") && parts.every(k => result.lifted[k] === "drawn"), JSON.stringify(result));
+} }, { name: "First walk into the nave", why: "regression: compiling the projected lamps and uploading the city survey at the doors froze the first walk inside", run: async b => {
+  const result = await b.evaluate(`(async () => {
+    const D = BL.scenes.poker.debug, P = D.poker, C = BL.pokerCrossing, feet = D.pilot.player.root.position;
+    const gl = document.getElementById("scene").getContext("webgl2");
+    D.pilot.navigate({framed:true, position:{x:C.FRONT_Z+14,y:C.DECK_Y,z:-C.X}, yaw:Math.PI/2, pitch:.17, dist:3});
+    const deadline = performance.now()+30000;
+    while (!P.salons.windowLights.at(-5) && performance.now()<deadline) {
+      __ooga.advance(1/30,1/30);
+      await new Promise(resolve=>setTimeout(resolve,16));
+    }
+    __ooga.advance(.3,1/30);
+    const link = gl.linkProgram, upload = gl.texImage2D;
+    let links = 0, pixels = 0;
+    gl.linkProgram = function () { links++; return link.apply(gl, arguments); };
+    gl.texImage2D = function () {
+      if (arguments.length === 6) pixels = Math.max(pixels, arguments[5].width * arguments[5].height);
+      return upload.apply(gl, arguments);
+    };
+    try {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key:"w", code:"KeyW" }));
+      for (let i=0; i<180 && feet.x>C.FRONT_Z-3; i++) __ooga.advance(1/30,1/30);
+    } finally {
+      window.dispatchEvent(new KeyboardEvent("keyup", { key:"w", code:"KeyW" }));
+      delete gl.linkProgram; delete gl.texImage2D;
+    }
+    return { inside:P.salon===0 && feet.x<=C.FRONT_Z-3, lit:!!BL.scenes.poker.renderOpts.characterProjection, links, pixels };
+  })()`);
+  record("the first walk through the doors has projected glass without linking shaders or uploading the large floor survey",
+    result.inside && result.lit && !result.links && result.pixels < 4096*3072, JSON.stringify(result));
+} }, { name: "Hosted chapel art", why: "regression: the staged survey path was decoded as base64 and fell back to a synchronous first draw", run: async b => {
+  const decoded = await b.evaluate(`(async () => {
+    const canvas = document.createElement("canvas"), path = "/art/poker-minneapolis-art-test.webp";
+    canvas.width = 8; canvas.height = 6;
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp"));
+    const original = window.fetch;
+    let request, pending;
+    window.fetch = (src, opts) => {
+      request = src === path && opts.mode === "same-origin";
+      return Promise.resolve(new Response(blob));
+    };
+    try { pending = BL.pokerCathedral.webpBitmap(path, { resizeWidth: 4 }); }
+    finally { window.fetch = original; }
+    const bitmap = await pending;
+    const ok = request && bitmap.width === 4 && bitmap.height === 3;
+    bitmap.close();
+    return ok;
+  })()`);
+  record("the hosted survey decodes from same-origin bytes with its resize limit", decoded);
 } }] });
 // A reload's saved spot (visit-spot.js, which debug pages neither read nor write) handed to the first arrival in the
 // Ember Den. By default the Ooga stands in the middle of the chapel forecourt, facing its door.
@@ -44572,19 +44657,39 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
 scene("poker", {label:"gallery boot uploads",opts:{motion:true,initScript:pokerSavedSpot({x:34.15,y:-14.4,z:-37})+`;
   document.addEventListener("DOMContentLoaded",()=>{
     const renderer=__ooga.renderer,prepare=renderer.prepareSteps,uploads=window.__galleryUploads=[];
+    const projection=renderer.prepareProjection;
+    renderer.prepareProjection=function(draw){
+      if(draw)uploads.push({projection:true});
+      return projection.call(this,draw);
+    };
     renderer.prepareSteps=function*(root,...args){
-      uploads.push({root,visible:root.visible});
+      const entry={root,visible:root.visible};
+      uploads.push(entry);
       yield* prepare.call(this,root,...args);
+      const scene=BL.scenes.poker;
+      if(root===scene.root && scene.debug.poker.journey.valley){
+        entry.large=entry.missing=0;
+        BL.scene.traverseVisible(scene.debug.poker.journey.valley,node=>{
+          const g=node.geometry;
+          if(!g || g.dynamic || g.faces.length<1024)return;
+          entry.large++;
+          if(!renderer.geometryReady(g))entry.missing++;
+        });
+      }
     };
   });`},steps:[{name:"Gallery waiter upload",why:"regression: the alternate waiter rig upload counted towards the opening quality tier",run:async b=>{
   const state=await b.evaluate(`(()=>{
     const scene=BL.scenes.poker,rigs=scene.debug.poker.slotGuests.server.body.rigs;
     const room=__galleryUploads.findIndex(u=>u.root===scene.root);
     const waiter=__galleryUploads.filter(u=>rigs.includes(u.root));
-    return {room,at:__galleryUploads.indexOf(waiter[0]),count:waiter.length,visible:waiter[0]?.visible};
+    const projection=__galleryUploads.findIndex(u=>u.projection);
+    return {room,projection,large:__galleryUploads[room]?.large,missing:__galleryUploads[room]?.missing,
+      at:__galleryUploads.indexOf(waiter[0]),count:waiter.length,visible:waiter[0]?.visible};
   })()`);
   record("Ember Den: the alternate waiter rig uploads once, visible, after scene construction",
     state.room>=0 && state.at>state.room && state.count===1 && state.visible,JSON.stringify(state));
+  record("Ember Den: gallery boot prepares the railway with the room and warms projection outside the quality measurement",
+    state.room===0 && state.projection>state.room && state.large>0 && state.missing===0,JSON.stringify(state));
 }}]});
 // The gallery checks start from a fresh save. None may depend on a particular
 // car being parked, or on a previous passenger having opened a floor picker.
@@ -59031,6 +59136,13 @@ const chatNetChecks = async BL => {
   lateMessage({ data: JSON.stringify({ t: "highscore", board: { game: "darts", revision: 3 } }) });
   record("highscores wire: the existing room dispatches board updates and removes listeners on unsubscribe and disposal", once && scoreEvents.length === 1);
 };
+const mattressFixture = BL => {
+  const d = BL.headquartersModels.MATTRESS;
+  return { x: 40, y: 0, z: 40, sr: 0, cr: 1, node: { rotation: { y: 0 } }, sleep: d, walkAt: { x: 40 + d.width / 2 + 0.5, y: 0, z: 40 },
+    collisionBoxes: new Float64Array([-d.width / 2, 0, -d.depth / 2, d.width / 2, d.surface, d.depth / 2,
+      -0.45, d.surface, d.pillowZ - 0.25, 0.45, d.pillowTop, d.pillowZ + 0.25]) };
+};
+
 const integrationChecks = async BL => {
   const savedAccount = BL.net.state.me;
   try {
@@ -59234,6 +59346,58 @@ const integrationChecks = async BL => {
   const resumedRest=poses().at(-1).r?.join()===rest.join();
   g.advance(101);g.net.sendPose(0,0,0,0,null,0,1,visual,0);const stoodRest=poses().at(-1).r===0;
   record("integration hammock: bounded phase and current quaternion ride the existing pose; unchanged rest is quiet, joins/snapshots reuse state, explicit stand overrides inference, legacy omission remains compatible and reconnect restores the current phase",boundedRest&&restingQuiet&&restReused&&explicitStand&&legacyRest&&resumedRest&&stoodRest,JSON.stringify({boundedRest,restingQuiet,restReused,explicitStand,legacyRest,resumedRest,stoodRest}));
+  // Join during the descent, then again halfway through a roll. Compare the rigs, not the wire encoding.
+  {
+    const noop = () => {}, bed = mattressFixture(BL), remoteBed = mattressFixture(BL), saved = BL.net;
+    const local = BL.crew.create({ root: BL.scene.createNode(), world: { level: 0 }, playerName: BILL,
+      input: { add: noop, remove: noop }, hud: { setRosterRow: noop }, game: { state: { assignments: {}, inventory: [] } },
+      viewYaw: 0, groundAt: () => 0, walkable: () => true, fx: { say: noop, zzzAt: noop, burst: noop, puff: noop, spawnParticle: noop, damageNumber: noop } });
+    const a = local.cavemen.get(BILL), rows = [];
+    a.override = "chilling"; local.refreshStates(true); local.control(a); local.relocatePlayer(bed.walkAt, 0.7);
+    BL.net = g.net;
+    const observer = BL.remotePlayers.create({ root: BL.scene.createNode(), visible: () => true, posed(other, feet, rec, dt) {
+      if (rec.rest) local.poseSleeper(other, remoteBed, rec, dt);
+      else local.wakeSleeper(other);
+    } });
+    try {
+      const entered = local.sleepPlayer(bed), travel = a.bedTravel;
+      let time = 0;
+      const sample = () => {
+        const p = a.root.position, lying = travel.mode === "lie";
+        const rest = local.sleeping ? [1, lying ? 1 : 2, BL.crew.SLEEP_POSES.indexOf(travel.pose), 0, 0, 0] : 0;
+        g.advance(101);
+        g.net.sendPose(p.x, p.y - a.baseY, p.z, lying ? travel.fromYaw : a.root.rotation.y, null, 0, BL.crew.weaponFlags(a), BL.crew.visualState(a), rest);
+        return poses().at(-1);
+      };
+      const observe = (msg, join) => {
+        if (join) gm({ t: "join", p: { ...msg, id: 76, login: "sleeper", body: BILL, zone: "outside", va: Date.now() } });
+        else gm({ t: "state", ps: [76, msg.x, msg.y, msg.z, msg.yaw], vs: [[76, Date.now(), ...msg.v]], rs: [msg.r ? [76, ...msg.r] : [76, 0]] });
+        observer.update(0);
+        return observer.body(76);
+      };
+      for (const [forward, side, frames] of [[0, 0, 20], [0, 0, 40], [1, 0, 16], [1, 0, 44], [0, -1, 60], [-1, 0, 60]]) {
+        local.steer(0, 0, 0, forward, side);
+        for (let i = 0; i < frames; i++) local.update(1 / 60, time += 1 / 60);
+        if (rows.length === 2) { gm({ t: "leave", id: 76 }); observer.update(0); }
+        const other = observe(sample(), !observer.body(76)), q = a.root.quaternion, r = other.root.quaternion;
+        rows.push({ pose: travel.pose, roll: travel.roll, matches: !!r && Math.abs(q.reduce((sum, x, i) => sum + x * r[i], 0)) > .999
+          && Math.abs(a.root.position.y - other.root.position.y) < .025
+          && other.parts.head.geometry === (travel.mode === "rest" ? other.headClosed : other.headOpen)
+          && Math.abs(a.parts.armR.rotation.z - other.parts.armR.rotation.z) < .02 });
+      }
+      const before = poses().length, last = sample(), quiet = poses().length === before;
+      gm({ t: "kick", reason: "replaced" }); g.net.rejoin(); gw = g.sockets.at(-1);
+      gm({ t: "welcome", you: { id: 71 }, players: [{ ...last, id: 76, login: "sleeper", body: BILL, zone: "outside", va: Date.now() }], now: Date.now() });
+      const restored = poses().at(-1);
+      const resumed = poses().length === before + 1 && restored.r?.join() === last.r.join() && restored.v?.slice(17).join() === last.v.slice(17).join();
+      const woke = local.wakePlayer(), awake = observe(sample(), false);
+      record("regression: live beds match a late join during descent and a roll, all four sides, quiet rest, reconnect and wake",
+        entered && rows.every(row => row.matches) && rows.some(row => row.roll > 0 && row.roll < 1)
+          && new Set(rows.map(row => row.pose)).size === 4 && quiet && resumed && woke
+          && !awake.root.quaternion && awake.parts.head.geometry === awake.headOpen && !remoteBed.sleeper,
+        JSON.stringify({ entered, rows, quiet, resumed, woke }));
+    } finally { observer.dispose(); BL.net = saved; local.dispose(); }
+  }
   g.net.dispose();
   const oldNet=BL.net,sceneRoot=BL.scene.createNode(),records=new Map(),cavemen=new Map();
   const replayed=[],crew={cavemen,player:null,refreshStates(){},showShot:(...a)=>replayed.push(a)};
@@ -66048,10 +66212,7 @@ const unitChecks = async () => {
     const S = BL.scene, root = S.createNode(), noop = () => {}, C = BL.contributors, now = Date.now();
     const saved = C.roster.map(c => ({ lastCommitAt: c.lastCommitAt, lastContributionAt: c.lastContributionAt, maintainer: c.maintainer }));
     C.roster.forEach((c, i) => { c.lastCommitAt = c.lastContributionAt = now - 48 * 3600000 - (C.roster.length - i) * 60000; c.maintainer = false; });
-    const d = BL.headquartersModels.MATTRESS;
-    const bed = { x: 40, y: 0, z: 40, sr: 0, cr: 1, node: { rotation: { y: 0 } }, sleep: d, walkAt: { x: 40 + d.width / 2 + 0.5, y: 0, z: 40 },
-      collisionBoxes: new Float64Array([-d.width / 2, 0, -d.depth / 2, d.width / 2, d.surface, d.depth / 2,
-        -0.45, d.surface, d.pillowZ - 0.25, 0.45, d.pillowTop, d.pillowZ + 0.25]) };
+    const bed = mattressFixture(BL);
     const outdoors = C.roster.map((c, i) => ({ x: 10 + i * 4, y: 8, z: 10, outdoor: true, node: { rotation: { y: 0 } } }));
     let crew;
     try {

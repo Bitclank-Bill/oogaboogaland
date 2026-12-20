@@ -95,6 +95,15 @@ const mayReplace = (id) => `(${full} AND EXISTS (SELECT 1 FROM players p
   WHERE p.id = ${id} AND p.banned_at IS NULL AND ${latest} < unixepoch() - ${inactive}))`;
 const expire = db => db.prepare("DELETE FROM main_room_holds WHERE expires_at <= unixepoch()");
 
+// The same delete trigger as expiry settles the first valid backup atomically. Match the
+// deadline shown on the card so an old tab cannot release a later hour at the same door.
+export const releaseRoom = async (db, id, key, expiresAt) => {
+  const result = await db.prepare(`DELETE FROM main_room_holds
+    WHERE room_key = ? AND player_id = ? AND expires_at = ? AND expires_at > unixepoch()`)
+    .bind(key, id, expiresAt).run();
+  return !!result.meta.changes;
+};
+
 // One transaction settles expired holds before anyone can reuse either
 // unique key. Repeated clicks never extend an existing deadline.
 export const reserveRoom = async (db, id, key, custom, replaces = null) => {

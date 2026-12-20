@@ -3554,7 +3554,7 @@
   // The visual state: 17 numbers, then (from pages that send them) the body's own pose: its gait (0 standing, the
   // walk's step phase in centiradians plus 1, 1000 flying, 1001 falling, 1002 seated, 1003 on the ground, 2000 plus a ladder's phase), the peek's
   // lean, a close walk's step sideways and back, the shoulder's turn round an obstacle, and how far onto a ladder.
-  const VISUAL_SIZE = 23, VISUAL_BODY = 17;
+  const VISUAL_SIZE = 23, VISUAL_BODY = 17, BED_GAIT = 1004;
   const visualMillis = (value, max) => Math.round(clamp(value || 0, 0, max) * 1000);
   // A deep body's cushion on its seat (models.deepBody), `lift` metres of it under the hip, hidden at 0, the root
   // standing SEAT_PAD_HIP over its top. Its own page sets it in `fitDeep`; other pages from its pose's seated gait,
@@ -3622,6 +3622,13 @@
     // No stride mix while sitting. Send the hip-to-floor distance for the same knee bend on other pages.
     v[22] = cave.legForm && (v[17] === 1002 || v[17] === 1003 || v[17] >= 1100 && v[17] <= 1199)
       ? Math.floor(clamp(cave.parts.legR.seatHeight ?? .55, 0, 1.5) * 100 / 1.5) : Math.round(clamp(cave.gaitMix || 0, 0, 1) * 100);
+    // In bed the gait names the side a roll started on. Its mix is progress lying down or turning,
+    // so a page joining mid-motion can fit the same pose without restarting the animation.
+    const travel = cave.bedTravel;
+    if (travel?.manual && cave.state === "sleeping") {
+      v[17] = BED_GAIT + SLEEP_POSES.indexOf(travel.roll < 1 ? travel.fromPose : travel.pose);
+      v[22] = Math.floor((travel.mode === "lie" ? travel.phase : travel.roll) * 100);
+    }
     // Not a visual number: the signature flags ride along as their own pose field (net.js `sg`).
     v.signature = signatureFlags(cave);
     v.jetFuel = cave.jetFuel;
@@ -7646,12 +7653,14 @@
       moveSleeper(cave, dt);
     };
     // A body in its bed: lying down, at rest, or turning over.
-    const moveSleeper = (cave, dt) => {
+    const moveSleeper = (cave, dt, progress = 0) => {
       const travel = cave.bedTravel, p = cave.root.position, bed = cave.bedroll;
       if (travel.mode === "lie") {
-        travel.phase = Math.min(1, travel.phase + dt / 0.85);
+        travel.phase = Math.max(progress, Math.min(1, travel.phase + dt / 0.85));
         const k = ease.inOutQuad(travel.phase), angle = bed.node.rotation.y;
-        setVec(p, lerp(travel.fromX, bed.x + Math.sin(angle) * travel.restZ, k), lerp(travel.fromY, bed.y + travel.restY, k), lerp(travel.fromZ, bed.z + Math.cos(angle) * travel.restZ, k));
+        // A late arrival starts at the position already reached, with only the remaining distance to go.
+        const move = travel.lieStart ? (k - travel.lieStart) / (1 - travel.lieStart) : k;
+        setVec(p, lerp(travel.fromX, bed.x + Math.sin(angle) * travel.restZ, move), lerp(travel.fromY, bed.y + travel.restY, move), lerp(travel.fromZ, bed.z + Math.cos(angle) * travel.restZ, move));
         math.quat.copy(cave.sleepRotation, cave.sleepFromRotation);
         math.quat.slerpTo(cave.sleepRotation, cave.sleepTargetRotation, k);
         sleepParts(cave, k);
@@ -7665,7 +7674,7 @@
           else if (Math.abs(steer.strafe) > 0.05) turnSleep(cave, steer.strafe < 0 ? "right" : "left");
         }
         if (travel.roll < 1) {
-          travel.roll = Math.min(1, travel.roll + dt / 0.55);
+          travel.roll = Math.max(progress, Math.min(1, travel.roll + dt / 0.55));
           const k = ease.inOutQuad(travel.roll);
           math.quat.copy(cave.sleepRotation, cave.sleepFromRotation);
           math.quat.slerpTo(cave.sleepRotation, cave.sleepTargetRotation, k);
@@ -7700,11 +7709,13 @@
         if (cave.zzzTimer <= 0) { cave.zzzTimer = 1.6; ctx.fx.zzzAt(cave.sleepHead.x, cave.sleepHead.y + 0.35, cave.sleepHead.z, cave); }
       }
     };
-    // Another player's Ooga in a bed (remote-players.js bodies, by net.js `rest`): lying on the side its own page has
-    // it on, over the pose the pool gave it this frame. One first seen `settled` is there at once; otherwise it lies
-    // down from where it stands. It holds the bed against everyone here until `wakeSleeper`.
-    const poseSleeper = (cave, bed, pose, settled, dt) => {
-      const travel = cave.bedTravel, r = cave.root;
+    // Rest names the bed and target side. The gait, when present, lets a viewer arrive partway through
+    // lying down or rolling over. The body holds the bed here until `wakeSleeper`.
+    const poseSleeper = (cave, bed, rec, dt) => {
+      const travel = cave.bedTravel, r = cave.root, pose = SLEEP_POSES[rec.rest[2]], settled = rec.rest[1] === 2;
+      const gait = rec.visualBody && rec.visual ? rec.visual[17] : 0;
+      const timed = gait >= BED_GAIT && gait < BED_GAIT + SLEEP_POSES.length;
+      const progress = timed ? rec.visual[22] / 100 : 0;
       if (cave.bedroll !== bed) {
         wakeSleeper(cave);
         cave.sleepRotation ||= math.quat.create(); cave.sleepFromRotation ||= math.quat.create(); cave.sleepTargetRotation ||= math.quat.create();
@@ -7717,11 +7728,12 @@
         cave.restEquipment = SLEEPER_GEAR;
         parkSleeperGear(cave);
         travel.fromX = r.position.x; travel.fromY = r.position.y; travel.fromZ = r.position.z;
-        math.quat.fromEuler(cave.sleepFromRotation, 0, r.rotation.y, 0);
+        math.quat.fromEuler(cave.sleepFromRotation, 0, timed ? rec.yaw : r.rotation.y, 0);
         math.quat.copy(cave.sleepRotation, cave.sleepFromRotation);
-        fitSleepPose(cave, pose);
+        fitSleepPose(cave, settled && timed && progress < 1 ? SLEEP_POSES[gait - BED_GAIT] : pose);
         travel.mode = settled ? "rest" : "lie";
-        travel.phase = settled ? 1 : 0;
+        travel.phase = settled ? 1 : Math.min(progress, 0.99);
+        travel.lieStart = settled ? 0 : ease.inOutQuad(travel.phase);
         travel.roll = 1;
         if (settled) cave.parts.head.geometry = cave.headClosed;
       }
@@ -7730,19 +7742,27 @@
       if (builtInJetpack(cave)) cave.parts.jetpack.visible = false;
       cave.sleepWeapons.visible = r.visible;
       r.quaternion = cave.sleepRotation;
-      holdSleeper(cave, 0);
-      if (travel.mode === "rest" && travel.pose !== pose) turnSleep(cave, pose);
-      holdSleeper(cave, dt);
+      // Advance smoothly between samples, catching up on a late one without rewinding on repeats.
+      if (timed && settled && travel.mode === "lie") {
+        travel.mode = "rest";
+        cave.parts.head.geometry = cave.headClosed;
+      }
+      if (travel.mode === "rest" && travel.pose !== pose) {
+        holdSleeper(cave, 0);
+        turnSleep(cave, pose);
+      }
+      holdSleeper(cave, dt, progress);
     };
     // The pool stands the body up every frame, so the whole pose is laid again, then moved on by `dt`.
-    const holdSleeper = (cave, dt) => {
+    const holdSleeper = (cave, dt, progress) => {
       const travel = cave.bedTravel, bed = cave.bedroll, angle = bed.node.rotation.y;
       if (travel.mode === "rest") {
         sleepParts(cave, 1);
+        if (appleRig(cave) && travel.roll === 1) appleRest(cave.parts, +(travel.pose === "left"), +(travel.pose === "right"), +(travel.pose === "back"));
         setVec(cave.root.position, bed.x + Math.sin(angle) * travel.restZ, bed.y + travel.restY, bed.z + Math.cos(angle) * travel.restZ);
         math.quat.copy(cave.sleepRotation, cave.sleepTargetRotation);
       }
-      moveSleeper(cave, dt);
+      moveSleeper(cave, dt, progress);
       if (cave.parts.loin?.studyWrap) BL.oogaRig.restPose(cave);
     };
     // Its weapons and pack stand at the bed as a sleeper's do; the pool's pack goes back on as it was worn.

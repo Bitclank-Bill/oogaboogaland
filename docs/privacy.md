@@ -12,13 +12,15 @@ No analytics, no personal data in the page, and no external requests beyond the 
 
 For a [main room](character-repos.md#main-room), OBL records the permanent
 room key, numeric player and repository IDs and the last accepted decoration.
-Reserving shows the login and deadline above the original sign for one hour
-or until a claim succeeds. The public list contains eligible room keys, the
-public login and either the deadline and whether a backup exists, or the
+Reserving shows the login and deadline above the original sign for up to one
+hour, ending early if a claim succeeds or the holder gives up the reservation.
+The public list contains eligible room keys, the public login and either
+the deadline and whether a backup exists, or the
 accepted decor and greeting. OBL stores the first validated backup's player
-and repository IDs and layout privately. On the first room read or claim
-after expiry the backup becomes the owner or the door reopens. Settling a
-hold deletes its temporary records. Removing the flag clears decor or a backup.
+and repository IDs and layout privately. The backup becomes the owner or
+the door reopens immediately on release, or on the first room read or claim
+after expiry. Settling a hold deletes its temporary records. Removing the
+flag clears decor or a backup.
 A lost repository clears its ID and decor. The player keeps the claim,
 which follows their next verified link. Revoking the assignment or deleting
 the account removes the claim and its data.

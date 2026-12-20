@@ -2780,6 +2780,7 @@
       setScale: () => { },
       releaseGeometry: () => { },
       prepareScene: () => { },
+      prepareProjection: () => { },
       prepareGeometry: () => true,
       prepareGeometrySteps: function* () {},
       prepareSteps: function* () { },
