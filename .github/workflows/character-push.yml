@@ -5,7 +5,7 @@ on:
     branches-ignore: ['automation/characters-**', 'automation/site-artifact-**', 'gh-readonly-queue/**']
     paths: ['src/characters/**']
   pull_request_review:
-    types: [submitted, dismissed]
+    types: [submitted, edited, dismissed]
 
 # This signal runs without checkout, secrets, artifacts or write permissions.
 # The trusted default-branch workflow_run consumer re-reads everything via API.

@@ -12,7 +12,7 @@ Make me an Ooga for https://oogabooga.land using the guide at https://raw.github
 
 Your assistant can handle the setup and show you your Ooga in the game's character studio. You can start with a favourite colour, a photo or an idea for a pet. It's fine to say "you pick" or "show me another one."
 
-You decide when the design is finished and whether to make it public on GitHub in your own project (`<you>/ooga-characters`). Sign in at [oogabooga.land](https://oogabooga.land) with GitHub to play. While joining is open, you get an Ooga straight away. Your published design appears within about a minute.
+You decide when the design is finished and whether to make it public on GitHub in your own project (`<you>/ooga`). Sign in at [oogabooga.land](https://oogabooga.land) with GitHub to play. While joining is open, you get an Ooga straight away. Your published design appears within about a minute.
 
 **For AI assistants**, start at [section 1](docs/make-your-ooga.md#1-get-set-up) and follow the guide in order. If you can't check the current guide, stick to planning the look until you can.
 
@@ -241,7 +241,7 @@ Secrets take effect at once, without a redeploy.
 - **"GitHub did not answer"** means a missing or wrong `GITHUB_CLIENT_SECRET`.
 - **"Voice unavailable"** means a missing `REALTIME_SECRET` or `REALTIME_APP_ID`.
 
-Sign in with GitHub to play with a default Ooga. To publish a new custom Ooga, use your own public `<you>/ooga-characters` repository. [Make your Ooga](docs/make-your-ooga.md) walks you through previewing the design in the studio, baking it and publishing updates. Click **2140data** on the island for a prompt that starts your agent on it.
+Sign in with GitHub to play with a default Ooga. To publish a new custom Ooga, use your own public `<you>/ooga` repository. [Make your Ooga](docs/make-your-ooga.md) walks you through previewing the design in the studio, baking it and publishing updates. Click **2140data** on the island for a prompt that starts your agent on it.
 
 ## Privacy
 

@@ -2,7 +2,7 @@
 
 Status: the baked format, its validator, the repository reader, the Worker's side and saving from the studio are
 built, and one character has moved: w-s-bitcoin's Ooga is read from
-[w-s-bitcoin/ooga-characters](https://github.com/w-s-bitcoin/ooga-characters). The Worker's side is on in staging and
+[w-s-bitcoin/ooga](https://github.com/w-s-bitcoin/ooga). The Worker's side is on in staging and
 production (`CHARACTER_REPOS`), each with its own GitHub App for saving from the studio (Saving from the island,
 below). New players start here: their Ooga goes to their repository, with no pull request where open joining is on
 ([open-joining.md](open-joining.md)) and one joining file to the cast where it is not yet. Still to do: a
@@ -27,8 +27,8 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
   their builders make (vertices are kept at 32 bits, the precision the renderer draws). Sizes: median 282 KB, the
   largest (Bitclank-Bill) 1.45 MB; 24 to 88 KB over the wire with brotli.
 - `worker/src/character-repos.js` (migration `0022_character_repos.sql`), on while `CHARACTER_REPOS` is "1":
-  - Nothing is linked by hand: the repository is `<login>/ooga-characters`, public, on the player's own account, found
-    by that name and then followed by GitHub's numeric id (a rename keeps it; a transfer, deletion or turning private
+  - Nothing is linked by hand: the repository is `<login>/ooga`, public, on the player's own account, found
+    by that name and a valid manifest, with a fallback to `ooga-characters`, then followed by GitHub's numeric id (a rename keeps it; a transfer, deletion or turning private
     withdraws everything it published). `GET /api/characters/repo` says what was read for the signed-in account;
     `POST /api/characters/repo/sync` is Check now.
   - Reading: on sign-in; at once on a push, from the island App's webhook or the repository's own
@@ -39,7 +39,7 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
     sweep's evictions); and from `/api/me` at most every five minutes. A known repository costs one conditional request for its
     head commit by id (a 304 while nothing was pushed, which GitHub does not count against the token's limit); who owns
     it and whether it is public is checked again when that moves and at least daily. An account with no such
-    repository is looked for again on sign-in or once a day, one request. An unchanged
+    repository is looked for again on sign-in or once a day, one lookup per candidate name. An unchanged
     repository costs one conditional request (a 304). Each character must pass the validator, belong to the owner's
     login, be in the island's cast as that login's or, with open joining, be named by that login (otherwise a new Ooga
     joins with one small plain-data pull request, a joining file, section 8 of make-your-ooga.md), and not be published by another account. A file that fails keeps its last good revision and the reason
@@ -81,7 +81,7 @@ Both ways, with the repository the one place the look is kept:
   (`characterWardrobe.bake`, which records `made`), and sends it to `POST /api/characters/repo/save` with the digest it
   was editing. The Worker checks it as it checks a file read from the repository, reads the repository first if it has
   moved since (so a push not yet read is never written over), refuses with 409 when the character is no longer at that
-  digest (the studio then shows the newest), commits `characters/<handle>/character.json` as the player (their no-reply
+  digest (the studio then shows the newest), commits the file at the manifest’s path as the player (their no-reply
   address as author) and adds the handle to `ooga.json` if it is missing, then reads the repository at once. The
   room's notice brings the new revision to every page round them. At most one save every 10 s an account.
 - **What is kept where.** The look (body, height, colours, head pieces and paint) is the repository's. The hat, mask, pet species and size, and the weapon go on over it and stay with the account, as for everyone (`characterWardrobe.EQUIPPED`):
@@ -97,7 +97,7 @@ Both ways, with the repository the one place the look is kept:
   after clearing site data or when the order is unknown, the save stays. To follow the published pet immediately,
   choose **Pet → Original look → Save my look**.
 - **Writing needs the island's GitHub App.** The Worker reads public repositories with its own token, which writes
-  nothing. To save from the studio a player installs the App once on `ooga-characters` alone (GitHub asks which
+  nothing. To save from the studio a player installs the App once on `ooga` alone (GitHub asks which
   repositories; nothing else is touched). Each save asks GitHub for a token good for an hour, limited to that one
   repository and its contents, and lets it go; no token is stored. Without the App the studio says where to install it,
   and the repository still takes pushes by hand.
@@ -121,7 +121,7 @@ Setting up the App (once, by the maintainer):
 New custom Oogas live in the player's own public repository. Signing in and playing with
 a default Ooga needs no character repository where joining is open. The cast through
 [#1175](https://github.com/OogaBoogaX/oogaboogaland/pull/1175) may keep using
-[character bundles](character-bundles.md). Moving those designs is optional.
+[standalone character PRs](character-bundles.md). Moving those designs is optional.
 
 **Future possibility.** We may offer hosting on our servers to premium members under
 terms and conditions that have yet to be written. This option is unavailable today.
@@ -139,7 +139,7 @@ server's work is one validator over one file, and an approval is never needed.
 
 ## The repository standard
 
-A contributor keeps one public repository, `<login>/ooga-characters`, on their own GitHub account.
+A contributor keeps one public repository, `<login>/ooga`, on their own GitHub account.
 Start a new repository on `rock`. After the first push, verify that GitHub lists `rock` as its default branch.
 The reader and studio follow the actual default branch, so existing repositories can keep their branch names.
 
@@ -147,7 +147,7 @@ Its layout:
 
 ```
 ooga.json                      the manifest
-characters/<handle>/
+character/<handle>/
   character.json               the baked character, the only file the island reads
   src/                         optional: whatever the contributor builds it from
 .github/workflows/ooga.yml     optional: our template that bakes and checks on push
@@ -157,15 +157,23 @@ characters/<handle>/
 
 ```json
 {
-  "standard": 1,
+  "standard": 2,
   "characters": ["satoshi-ooga"]
 }
 ```
 
-- **Finding it.** The repository is always `<login>/ooga-characters` on the contributor's
-  own account, so nothing is linked by hand: making it is the opt-in. The Worker finds it
-  by that name, then records its numeric repository id and checks the owner's numeric
+- **Finding it.** New players use `<login>/ooga` on their own account. A valid
+  `ooga.json` opts in. For a first Studio save, start with an empty `characters` list.
+  An unrelated repository of that name without a manifest is left alone.
+  Discovery also accepts `<login>/ooga-characters`. Once linked, the Worker follows
+  the numeric repository id and checks the owner's numeric
   account id, so a rename keeps it and a transfer cannot hand a character to someone else.
+- **Migration.** Rename the existing repository in place only if the owner agrees and
+  the name is available. The version in `ooga.json` selects the layout independently of
+  the name. Standard 1 keeps `characters/<handle>/character.json`. Standard 2 reads
+  `character/<handle>/character.json`. To switch layouts, move the directory and bump
+  the manifest in the same commit after the new reader is deployed. Keep the baked
+  character format itself unchanged. Other folders, including `main-room/`, are ignored.
 - **One character.** An account publishes exactly one character, its own Ooga, under the
   handle the island's cast keys to its login (Body versions and lands, rule 1).
   An empty `characters` list takes it off the island at the next read; naming it again brings it back.

@@ -3,12 +3,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import "../../src/js/contributor-identities.js";
-import { wardrobeChanges } from "../../scripts/equipment-pieces.mjs";
+import { applyEquipment, wardrobeChanges } from "../../scripts/equipment-pieces.mjs";
 import { authorWardrobe } from "../../scripts/equipment-wardrobe.mjs";
 import { equipmentHats } from "../src/equipment-hats.js";
 import { equipmentWardrobe } from "../src/equipment-wardrobe.js";
@@ -55,6 +55,22 @@ test("regression: authoring keeps a renamed owner's credit and reviewed names, w
   assert.deepEqual(changes.credited, [{ ...shared, was: row.creators }]);
   assert.equal(wardrobeChanges([shared], [{ ...row, label: "New name" }]).waiting, 1, "one piece even when both change");
   assert.equal(wardrobeChanges([shared], [shared]).waiting, 0);
+  const incoming = join(base, "authored"), filename = "wardrobe/catalog.json";
+  cpSync(join(base, "src/equipment"), incoming, { recursive: true });
+  const catalog = JSON.parse(readFileSync(join(incoming, filename)));
+  const weapons = catalog.items.filter(row => row.slot === "weapon" && !row.retired);
+  const one = weapons.at(-1), two = weapons.at(-2), anchor = weapons.at(-3);
+  one.label = "Amber can"; two.label = "Brass can";
+  catalog.items = catalog.items.filter(item => item !== one && item !== two);
+  catalog.items.splice(catalog.items.indexOf(anchor), 0, one, two);
+  writeFileSync(join(incoming, filename), JSON.stringify(catalog));
+  assert.equal(applyEquipment(base, incoming).version, one.version);
+  const published = JSON.parse(readFileSync(join(base, "src/equipment", filename)));
+  assert.equal(wardrobeChanges(published.items, catalog.items).waiting, 1);
+  assert.equal(applyEquipment(base, incoming).version, two.version);
+  assert.deepEqual(JSON.parse(readFileSync(join(base, "src/equipment", filename))).items, catalog.items,
+    "renames follow the authored order across another piece");
+  assert.equal(applyEquipment(base, incoming), null);
 });
 
 test("wardrobe: a save names only known pieces of their own slot, none where a slot allows it, and sizes only the mask", () => {

@@ -88,7 +88,7 @@ await moderate({ action: "unblock", handle: "someone" });   // also: block, ban,
 4. Set the repository variable `CHARACTER_OPEN_JOINING` to `true` to turn away joining
    files. New custom designs always come from personal repositories. The
    [grandfathered cast](character-bundles.md#which-designs-can-be-hosted-here) can still
-   use bundles. Later generated defaults do not extend that exception.
+   submit standalone updates. Later generated defaults do not extend that exception.
 
 To go back, set `OPEN_JOINING` to `"0"`: newcomers' sessions read as signed out, and nothing of theirs is deleted.
 
