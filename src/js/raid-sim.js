@@ -614,11 +614,14 @@
     const screenLeft = () => s.camX, screenRight = () => s.camX + SCREEN_X, screenBottom = () => s.camY;
     const screenTop = climb || rooms ? () => s.camY + SCREEN_Y : () => st.rows * CELL;
     // The same four edges, [left, right, bottom, top], as numbers the step reads without a call: `bounds` writes them at
-    // the step's start and again once the camera has moved, and nothing else in the step moves it. The step's loops, and
+    // entry or a change of camera position, including a restored checkpoint. The step's loops, and
     // the routines through `ctx.bounds`, read these, because a number returned from (or passed to) a call the compiler leaves
     // out of line is boxed, an allocation each time.
-    const BOUNDS = new Float64Array(4);
-    const bounds = () => { BOUNDS[0] = s.camX; BOUNDS[1] = s.camX + SCREEN_X; BOUNDS[2] = s.camY; BOUNDS[3] = climb || rooms ? s.camY + SCREEN_Y : st.rows * CELL; };
+    const BOUNDS = Float64Array.of(s.camX, s.camX + SCREEN_X, s.camY, screenTop());
+    const bounds = () => {
+      if (s.camX !== BOUNDS[0]) { BOUNDS[0] = s.camX; BOUNDS[1] = s.camX + SCREEN_X; }
+      if (s.camY !== BOUNDS[2]) { BOUNDS[2] = s.camY; BOUNDS[3] = climb || rooms ? s.camY + SCREEN_Y : st.rows * CELL; }
+    };
     const colOf = (x) => Math.floor(x / CELL);
     // A solid cell in column col from row lo to row hi; in the column at x anywhere from the feet to the head. The step's
     // walkers ask `solidRows` with the rows worked out in place, so no number is passed to a call (see BOUNDS).
@@ -1002,6 +1005,9 @@
       if (NBASIN && s.evy[i] <= 0) { TIDEQ[0] = s.ey[i]; if (tideLift(Math.floor(s.ex[i] / CELL))) { s.ey[i] = TIDEQ[0]; s.evy[i] = 0; } }
       if (NBELT && BELTED[s.eType[i]] && s.evy[i] <= 0) ride(i, dt);
       const was = s.ey[i], col = Math.floor(s.ex[i] / CELL);
+      // A walker still resting on a tile would land back on that same edge. Check its new column
+      // after horizontal motion, and leave moving support to the lift sweep below.
+      if (!NLIFT && s.evy[i] === 0 && was % CELL === 0 && cell(col, was / CELL - 1) !== KIND.EMPTY) return;
       let from = was;
       if (NLIFT && s.evy[i] <= 0) { LIFTQ[0] = was; const k = liftStood(col); if (k >= 0) from = was + LY1[k] - LY0[k]; }
       let y = from + s.evy[i] * dt - 0.5 * TUNE.GRAVITY * dt * dt, vy = s.evy[i] - TUNE.GRAVITY * dt, landed = false;
@@ -1382,8 +1388,13 @@
       const vx = ducked || dropped ? 0 : (airborne ? s.pDrift[p] : lr) * TUNE.RUN, move = vx + push * TUNE.GUST_V + belt, half = RULES.BOX[POSE.STAND][0], height = RULES.BOX[wasPose][1];
       x += move * dt;
       const lo = Math.floor((y + EPS) / CELL), hi = Math.floor((y + height - EPS) / CELL);   // wallAt's rows
-      if (move > 0 && solidRows(Math.floor((x + half) / CELL), lo, hi)) x = Math.floor((x + half) / CELL) * CELL - half;
-      else if (move < 0 && solidRows(Math.floor((x - half) / CELL), lo, hi)) x = (Math.floor((x - half) / CELL) + 1) * CELL + half;
+      if (move > 0) {
+        const col = Math.floor((x + half) / CELL), edge = col * CELL - half;
+        if (solidRows(col, lo, hi)) x = edge;
+      } else if (move < 0) {
+        const col = Math.floor((x - half) / CELL), edge = (col + 1) * CELL + half;
+        if (solidRows(col, lo, hi)) x = edge;
+      }
       // A solid enemy's side stops the body as a wall does: met from outside, it stands at the side; already inside (one
       // came up round it), a step takes it no further in.
       if (!rooms && move !== 0) {
@@ -1544,7 +1555,7 @@
     };
 
     const step = (dt) => {
-      bounds();
+      if (s.camX !== BOUNDS[0] || s.camY !== BOUNDS[2]) bounds();
       if (NLIFT) placeLifts(dt);
       if (NBASIN) stepTide();
       if (GUSTS.length) { blowing = blows(); gustTurn = turn(); }
@@ -1603,9 +1614,10 @@
           if (want > s.camX) s.camX = Math.min(want, s.lockX);
         }
       }
-      bounds();
+      const moved = s.camX !== cam || s.camY !== camY;
+      if (moved) bounds();
       // The screen moved past an idle Ooga's trailing TRAIL: it is carried along (never in a room, whose screen stands).
-      if (idled && !rooms && (s.camX !== cam || s.camY !== camY)) {
+      if (idled && !rooms && moved) {
         for (let p = 0; p < PLAYERS; p++) {
           const ps = s.pState[p];
           if ((ps === PSTATE.NORMAL || ps === PSTATE.DROP) && idleBy(p) && (climb ? s.py[p] < s.camY + TUNE.TRAIL : s.px[p] < s.camX + TUNE.TRAIL)) carryIn(p);
@@ -1614,7 +1626,7 @@
       if (rooms) stepRoom(dt);
       else {
         spawnPlaced();
-        stepSpawner(dt, s.camX !== cam || s.camY !== camY);
+        stepSpawner(dt, moved);
       }
       stepBullets(dt);
       stepEnemies(dt);

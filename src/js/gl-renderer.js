@@ -5877,6 +5877,8 @@ void main() {
       gl.uniform3fv(program.u.uProjectionDirection,projection.direction);
     };
     let imageTextures = 0, rippleBodyTextures = 0;
+    // The main mesh programs share these frame constants. Upload their Float32 values directly.
+    const windUniform = new Float32Array(1), fogRange = new Float32Array(2), lightingUniform = new Float32Array(3);
     const eyeUniform = new Float32Array(3), directionUniform = new Float32Array(4), lightUniform = new Float32Array(3);
     const applyView = (program, matrix, eye) => {
       gl.uniformMatrix4fv(program.u.uViewProj, false, matrix);
@@ -7371,11 +7373,11 @@ void main() {
         !rigMode && !opts.viewRoots && !(matrix && matrix.active > 0));
       if (projection || useTiles) programs = projectedPrograms(programs, rigMode, projection);
       // `windTime` holds the sway where it stands (seconds; a scene's GAME MODE); otherwise the wind runs on the clock.
-      const windTime = fixedWind ? pictureTime : pictureTime % 3600;
+      windUniform[0] = fixedWind ? pictureTime : pictureTime % 3600;
       gl.useProgram(programs.plain.prog);
-      gl.uniform1f(programs.plain.u.uWindTime, windTime);
+      gl.uniform1fv(programs.plain.u.uWindTime, windUniform);
       gl.useProgram(programs.mesh.prog);
-      gl.uniform1f(programs.mesh.u.uWindTime, windTime);
+      gl.uniform1fv(programs.mesh.u.uWindTime, windUniform);
       const f = res.fbo, sh = res.shadow, pg = programs;
       const skyAvailable = !!(horizon && zenith), skyOn = skyAvailable && !opts.viewRoots;
       const nLights = lights ? Math.min(lightCount, settings.lights) : 0;
@@ -7929,12 +7931,14 @@ void main() {
       // track meshes can use the same solid pass without reordering any draws.
       const rigScenery = rigMode && pg === rigPrograms;
       const rigidPass = orderedDepth && plainFrame;
+      fogRange[0] = fogA; fogRange[1] = fogB;
+      lightingUniform[0] = ambientFloor; lightingUniform[1] = shadowBias; lightingUniform[2] = 1 / sh.size;
       lightUniform[0] = lx; lightUniform[1] = ly; lightUniform[2] = lz;
       for (let k = rigidPass ? -2 : plainFrame || rigScenery ? -1 : 1; k < 2; k++) {
         if (k === 0 && rigScenery) continue;
         const mp = k === -2 ? pg.rigid : k < 0 ? pg.solid : k ? pg.mesh : pg.plain;
         gl.useProgram(mp.prog);
-        if (k < 0) gl.uniform1f(mp.u.uWindTime, windTime);
+        if (k < 0) gl.uniform1fv(mp.u.uWindTime, windUniform);
         applyView(mp, eyeViewProj, camera.position);
         gl.uniformMatrix4fv(mp.u.uLightViewProj, false, lightViewProj);
         applyViewDirection(mp, proj, view);
@@ -7943,14 +7947,14 @@ void main() {
         gl.uniform3fv(mp.u.uGround, ground);
         gl.uniform3fv(mp.u.uSun, direct);
         gl.uniform1f(mp.u.uDirectStrength, directStrength);
-        gl.uniform1f(mp.u.uAmbientFloor, ambientFloor);
+        gl.uniform1fv(mp.u.uAmbientFloor, lightingUniform, 0, 1);
         gl.uniform1f(mp.u.uRelit, relitGain); gl.uniform1i(mp.u.uRelitCount, relitCount);
         if (relitCount) { gl.uniform4fv(mp.u.uRelitA, relitA); gl.uniform1fv(mp.u.uRelitTop, relitTop); }
         gl.uniform1f(mp.u.uDiffuseFloor, diffuseFloor);
         gl.uniform1f(mp.u.uShadowStrength, shadowStrength);
         gl.uniform1f(mp.u.uShadowFloor, shadowFloor);
-        gl.uniform1f(mp.u.uShadowBias, shadowBias);
-        gl.uniform1f(mp.u.uShadowTexel, 1 / sh.size);
+        gl.uniform1fv(mp.u.uShadowBias, lightingUniform, 1, 1);
+        gl.uniform1fv(mp.u.uShadowTexel, lightingUniform, 2, 1);
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, sh.tex);
         gl.uniform1i(mp.u.uShadow, 0);
@@ -7964,7 +7968,7 @@ void main() {
         } else if (mp.u.uLightGrid) gl.uniform2f(mp.u.uLightGrid, 0, 0);
         gl.uniform4fv(mp.u.uSpotLight, spotUniform(spotLight));
         gl.uniform3fv(mp.u.uFog, fogColor);
-        gl.uniform2f(mp.u.uFogRange, fogA, fogB);
+        gl.uniform2fv(mp.u.uFogRange, fogRange);
         mp.firelight = opts.firelight || 0;
         mp.skipFirelight = false;
         gl.uniform1f(mp.u.uFirelight, mp.firelight);
@@ -8000,7 +8004,7 @@ void main() {
           gl.useProgram(dp.prog);
           applyView(dp, eyeViewProj, camera.position);
           applyViewDirection(dp, proj, view);
-          gl.uniform1f(dp.u.uWindTime, windTime);
+          gl.uniform1fv(dp.u.uWindTime, windUniform);
         }
         // Mark only samples that actually passed LESS. A fragment exactly
         // on the far plane must not match the cleared depth during colour.

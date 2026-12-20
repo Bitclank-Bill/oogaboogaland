@@ -3,7 +3,7 @@
 // cue picks, sine, triangle, square, sawtooth or one of two thin pulses, with its own vibrato that rests at zero
 // depth) and noise voices (a looped noise buffer through a filter whose type a cue picks). The pools run into one
 // master gain, the page-wide mute, through a compressor that keeps a busy firefight from clipping. A cue only
-// schedules automation on pooled voices: nothing is allocated per cue and nothing is ever restarted. A cue played
+// schedules automation on pooled voices. No nodes are created or restarted per cue. A cue played
 // again within `GAP` seconds of itself is dropped, so a frame that pops ten clerks sounds one pop and a burst can
 // never pile more voices than the pools hold. Every sound is the game's own. It shares the rally's mute key.
 //
@@ -13,7 +13,7 @@
 // (`carnivalAudio.tune`, read into typed arrays at load): a loop for each stage, the boss's, and three that play once,
 // the stage clear's jingle, game over's sting and the ending. `setMusic(id)` starts one from its top (null for none, the
 // same id again leaves it playing), `pause` halts it where it is and carries on from there, and `tick`, once a frame,
-// schedules its next steps a moment ahead, allocation-free. The notes are this game's own.
+// schedules its next steps a moment ahead. The notes are this game's own.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -294,7 +294,7 @@
         depth.connect(osc.frequency);
         run(osc);
         run(lfo);
-        tones.push({ osc, gain, lfo, depth, shape: SQUARE, until: 0 });
+        tones.push({ osc, gain, lfo, depth, shape: SQUARE, until: 0, vibratoUntil: -1 });
       }
       const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * NOISE_SECONDS), ctx.sampleRate), data = buffer.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
@@ -329,11 +329,15 @@
       }
       return next % pool.length;
     };
+    // Every layer of an accepted cue starts from the same audio sample, including delayed notes.
+    // Keep the index into the repeat gate's clock so a burst only reads currentTime once.
+    let cueId = 0;
     // A cue's repeat gate: false when the same cue played under GAP seconds ago.
     const fresh = (id) => {
       if (!ready) return false;
       const now = ctx.currentTime;
       if (now - last[id] < GAP) return false;
+      cueId = id;
       last[id] = now;
       return true;
     };
@@ -348,7 +352,7 @@
     // A tone `delay` seconds from now: its pitch sliding from f0 to f1 over `seconds` under the envelope, with a
     // vibrato of `vib` hertz deep at `rate` hertz (none when `vib` is 0).
     const tone = (shape, f0, f1, attack, seconds, peak, delay, rate, vib) => {
-      const at = ctx.currentTime + delay, i = pick(tones, toneNext, at), v = tones[i];
+      const at = last[cueId] + delay, i = pick(tones, toneNext, at), v = tones[i];
       toneNext = (i + 1) % TONES;
       if (shape !== v.shape) {
         if (shape >= P12) v.osc.setPeriodicWave(waves[shape - P12]);
@@ -359,19 +363,23 @@
       f.cancelScheduledValues(at);
       f.setValueAtTime(f0, at);
       if (f1 !== f0) f.exponentialRampToValueAtTime(Math.max(20, f1), at + seconds);
-      const d = v.depth.gain;
-      d.cancelScheduledValues(at);
-      d.setValueAtTime(vib, at);
-      if (vib) {
-        v.lfo.frequency.setValueAtTime(rate, at);
-        d.setValueAtTime(0, at + seconds);
+      // A plain note only needs to reset depth when stealing an active or queued vibrato.
+      if (vib || at < v.vibratoUntil) {
+        const d = v.depth.gain;
+        d.cancelScheduledValues(at);
+        d.setValueAtTime(vib, at);
+        v.vibratoUntil = vib ? at + seconds : at;
+        if (vib) {
+          v.lfo.frequency.setValueAtTime(rate, at);
+          d.setValueAtTime(0, v.vibratoUntil);
+        }
       }
       envelope(v.gain.gain, peak, attack, seconds, at);
       v.until = at + seconds + 0.01;
     };
     // A burst of noise `delay` seconds from now through a `type` filter swept from f0 to f1 with resonance `q`.
     const noise = (type, f0, f1, q, attack, seconds, peak, delay) => {
-      const at = ctx.currentTime + delay, i = pick(noises, noiseNext, at), n = noises[i];
+      const at = last[cueId] + delay, i = pick(noises, noiseNext, at), n = noises[i];
       noiseNext = (i + 1) % NOISES;
       if (type !== n.type) { n.filter.type = type; n.type = type; }
       n.filter.Q.setValueAtTime(q, at);
@@ -391,8 +399,8 @@
     // The music under a big cue for `seconds`, then back (`duckEnd` when it starts back); `unduck` brings it straight
     // back, for a new loop. A tune that plays once (the clear's jingle, game over's sting) starts under a duck still
     // running, so it comes in under the boss's break or the death and swells back with the duck's own return.
-    const duck = (seconds) => {
-      const now = ctx.currentTime, g = music.gain;
+    const duck = (seconds, now = last[cueId]) => {
+      const g = music.gain;
       g.cancelScheduledValues(now);
       g.setTargetAtTime(musicLevel * DUCK, now, 0.02);
       g.setTargetAtTime(musicLevel, now + seconds, 0.2);
@@ -405,7 +413,7 @@
     };
     // Every step of the tune due before SONG_AHEAD from now: the lead on the first pulse at the tune's duty, the bass on
     // the triangle, the drums on the noise; a tune that fell behind (a pause, a hidden tab) carries on from now, and a
-    // jingle stops after its last step. Allocation-free.
+    // jingle stops after its last step.
     const play = () => {
       const now = ctx.currentTime, end = now + SONG_AHEAD, T = M.tune, lead = chips[0];
       if (M.step >= T.n) return;
@@ -444,8 +452,9 @@
       M.at = 0;
       M.paused = false;
       if (!ready) return;
-      hush(ctx.currentTime);
-      if (!M.tune || !M.tune.once) unduck(ctx.currentTime);
+      const now = ctx.currentTime;
+      hush(now);
+      if (!M.tune || !M.tune.once) unduck(now);
     };
     // Halts the tune where it is, back to the first step not yet heard, or lets it carry on from there.
     const pause = (on) => {
@@ -710,7 +719,7 @@
       musicLevel = MUSIC_LEVEL * musicChannel.level;
       if (!ready) return;
       const now = ctx.currentTime;
-      if (now < duckEnd) duck(duckEnd - now);
+      if (now < duckEnd) duck(duckEnd - now, now);
       else unduck(now);
     });
     const dispose = () => {

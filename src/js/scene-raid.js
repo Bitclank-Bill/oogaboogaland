@@ -362,7 +362,7 @@
     let table = lookTables.get(art);
     if (table) return table;
     const L = raidModels.looks(), ART = BL.raidArt || { types: {} }, skins = art && art.skins || {}, neck = art && art.boss && art.boss.neck || null;
-    table = { open: [], shut: [], turned: [], turnedShut: [], keyed: [], pick: [], swell: [], opening: [], turnedOpening: [], winding: [], turnedWinding: [], heat: [], turnedHeat: [], winds: [], lob: [], screw: [], zBy: [], neck: [], all: new Set() };
+    table = { open: [], shut: [], turned: [], turnedShut: [], keyed: [], pick: [], swell: [], opening: [], turnedOpening: [], winding: [], turnedWinding: [], heat: [], turnedHeat: [], winds: [], lob: [], screw: [], zBy: [], neck: [], common: new Set(), all: new Set() };
     for (const name of Object.keys(ENEMY)) {
       const t = ENEMY[name], src = skins[name] || ART.types[name];
       if (t === ENEMY.FREE || t === ENEMY.ITEM) continue;
@@ -411,7 +411,8 @@
         if (L.wind[t]) table.winds[t] = { build: L.wind[t], turned: L.turnedWind[t] || null };
       }
     }
-    for (const list of [table.open, table.shut, table.turned, table.turnedShut, table.heat, table.turnedHeat, table.lob, L.items, L.bullets, L.smoke, [L.bill, L.turnedBill], Object.values(L.tells), Object.values(L.aimTells), Object.values(L.bigTells)]) for (const geo of list) if (geo) table.all.add(geo);
+    for (const list of [L.items, L.bullets, L.smoke, [L.bill, L.turnedBill], Object.values(L.tells), Object.values(L.aimTells), Object.values(L.bigTells)]) for (const geo of list) if (geo) table.common.add(geo);
+    for (const list of [table.common, table.open, table.shut, table.turned, table.turnedShut, table.heat, table.turnedHeat, table.lob]) for (const geo of list) if (geo) table.all.add(geo);
     for (const map of table.winds) if (map) for (const key of Object.keys(map)) if (map[key]) table.all.add(map[key]);
     for (const map of [...table.keyed, ...table.neck]) if (map) for (const key of Object.keys(map)) table.all.add(map[key]);
     for (const list of [...table.swell, ...table.opening, ...table.turnedOpening, ...table.winding, ...table.turnedWinding]) if (list) for (const geo of list) table.all.add(geo);
@@ -440,8 +441,12 @@
     const art = artFor(stage), geos = new Set(), climb = stage.kind === "climb", isRooms = stage.kind === "rooms";
     const add = (geo) => geos.add(geo);
     // Every type the stage can hold wears a look, or the stage throws as it starts, naming the type.
-    const looks = looksFor(art);
+    const looks = looksFor(art), variants = new Set(looks.common);
+    // Warm the small shared effects and reverse poses. Leave the larger boss and stage sets
+    // to the renderer as they appear, rather than uploading the whole cast at entry.
     for (const t of stageTypes(stage)) {
+      if (looks.turned[t]) variants.add(looks.turned[t]);
+      if (looks.turnedShut[t]) variants.add(looks.turnedShut[t]);
       if (t !== ENEMY.LOB && t !== ENEMY.ITEM && !looks.open[t]) throw new Error(`raid scene: ${stage.id} places or releases ${ENEMY_NAMES[t]}, which has no look in BL.raidArt or raid-models`);
     }
     const sectors = [];
@@ -489,7 +494,7 @@
     if (dress) [dress.tower, dress.blaze].forEach(add);
     for (const geo of looks.all) add(geo);
     const fog = art && art.fog ? new Float32Array(rgb01(art.fog)) : HORIZON_RGB;
-    p = { art, sectors, back, shells, lifts, planks, gale, boss, belts, water, weather, storm, cylinders, dress, fog, looks, geos };
+    p = { art, sectors, back, shells, lifts, planks, gale, boss, belts, water, weather, storm, cylinders, dress, fog, looks, geos, variants: Array.from(variants) };
     prepared.set(stage, p);
     return p;
   };
@@ -1406,6 +1411,9 @@
   // Animated brightness needs its own layout. Otherwise the first fractional glow, even a
   // late aurora flare, changes how V8 stores the brightness of every ordinary scene node.
   const glowingSlot = (geometry = null, visible = false) => ({ glow: 1, ...createNode({ geometry, visible }) });
+  // One effect or pose per frame from stage entry. The renderer still handles an early
+  // first appearance or a lost context through the normal draw path.
+  let variantAt = 0;
   // The current sim's stage placed: its sectors and the moving pieces of a side stage or climb, or a room's shell (placed
   // as each room starts); the backdrop off in a room, which covers the screen, and the shadows off there (the flat shell
   // stands metres behind what casts); the stage's fog; every pooled node back to the plane.
@@ -1413,6 +1421,7 @@
     const stage = sim.stage, p = prepare(stage);
     simWas = 0;
     shown = p;
+    variantAt = renderer.prepareGeometry ? 0 : p.variants.length;
     for (const node of stageNodes) removeChild(root, node);
     stageNodes.length = liftNodes.length = plankNodes.length = flagNodes.length = flagWays.length = 0;
     beltNodes.length = bodyNodes.length = surfaceNodes.length = raftNodes.length = raftBasins.length = stirNodes.length = blizzardNodes.length = cylinderNodes.length = 0;
@@ -2173,6 +2182,7 @@
       sync();
       return;
     }
+    if (variantAt < shown.variants.length && renderer.prepareGeometry(shown.variants[variantAt])) variantAt++;
     padCards();
     // The title card holds the run: the campaign waits, the sound rests, and whatever was held as it closes is let go.
     // The Oogas drop in as it closes.
