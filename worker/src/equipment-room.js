@@ -48,21 +48,21 @@ const queue = (room, step) => {
   return operation.finally(() => { room.equipmentPending--; });
 };
 const row = p => ({ id: p.id, revision: p.equipment.revision, selection: p.equipment.selection, size: p.equipment.size, wardrobe: p.equipment.wardrobe || null, ...(p.equipment.trip ? { trip: p.equipment.trip } : {}) });
-const own = (room, p) => { if (p.equipment) room.send(p.ws, { t: "equipment", ...row(p), equipment: p.equipment }); };
-const publish = (room, p) => {
+const own = (room, p, move = 0) => { if (p.equipment) room.send(p.ws, { t: "equipment", ...row(p), equipment: p.equipment, ...(move ? { move } : {}) }); };
+const publish = (room, p, move = 0) => {
   if (!p.equipment || !p.equipmentReady) return;
-  const message = { t: "equipment", ...row(p) };
+  const message = { t: "equipment", ...row(p), ...(move ? { move } : {}) };
   for (const other of room.players.values()) if (other !== p && room.equipmentVisible(other.zone, p.zone)) room.send(other.ws, message);
-  own(room, p);
+  own(room, p, move);
 };
-const apply = (room, p, record, tell = true) => {
+const apply = (room, p, record, tell = true, move = 0) => {
   if (room.players.get(p.id) !== p || !record || (p.equipment && record.revision < p.equipment.revision)) return;
   const changed = JSON.stringify(p.equipment) !== JSON.stringify(record);
   p.equipment = record;
   if (record.trip > 0) p.pet = undefined;
   if (changed) {
     p.ws.serializeAttachment(room.attachment(p));
-    if (tell) publish(room, p);
+    if (tell) publish(room, p, move);
   }
   return changed;
 };
@@ -105,7 +105,7 @@ export const equipmentRoom = {
         // original session survived account deletion before applying the recreated account's row.
         if (p.equipmentSession !== tokenHash) await equipmentRoom.refresh(room, p);
         else {
-          const changed = apply(room, p, answer.equipment);
+          const changed = apply(room, p, answer.equipment, true, command?.away !== undefined && answer.status === 200 ? answer.equipment.trip : 0);
           if (!changed && p.equipmentReady) own(room, p);
         }
       }

@@ -23607,7 +23607,11 @@ const hubHostedDen = { name: "hub hosted den", label: "den", refuse: "/js/hq-den
 // Basement room 8 (LifeHash 9F6320F3): the HQ's own single mattress, dressed as a mid-century office only once the visitor
 // is near, and still only while that room is in view. Room 6 stays the den.
 const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one LifeHash mattress with no bunk, dresses it on approach without new solids, and its lamp and phone are poked where they stand and move only while the room is in view", run: async (b) => {
-  const { roomKeys } = await import("../worker/src/main-room.js");
+  const { roomKeys, insideBedroom } = await import("../worker/src/main-room.js");
+  const rooms = await b.evaluate(`__ooga.headquarters.hangingSigns.map(({ room: r }) =>
+    ({ key: r.roomKey, zone: r.basement ? "hq-basement" : "hq", x: r.x, y: r.floor, z: r.z }))`);
+  record("hq office: each eligible bedroom admits the pet view at its own center and no other door",
+    roomKeys.every(key => rooms.some(r => r.key === key) && rooms.every(r => insideBedroom(key, r) === (r.key === key))));
   const personal = await b.evaluate(`(async () => {
     const keys = ${JSON.stringify(roomKeys)}, H = __ooga.headquarters, M = H.mainRooms, net = BL.net.state;
     const saved = window.fetch, me = net.me, enabled = net.characterRepos, door = H.hangingSigns[0];
@@ -39623,6 +39627,36 @@ const studioPlaces = { name: "studio places", why: "playthrough: the studio is w
   })()`);
   record("studio places: ride into the pond, clear the fire only by jumping and double jump solo with the Ooga parked",
     crossing.pond > 7 && crossing.stop < 3 && crossing.fire > 5 && crossing.first > .5 && crossing.second > crossing.first && crossing.parked && crossing.landed, JSON.stringify(crossing));
+  const shared = await b.evaluate(`(() => {
+    const B = __ooga, c = B.studio.cave, note = document.getElementById("pet-note");
+    const step = t => B.advance(t, 1 / 60);
+    const key = (key, down = true) => document.body.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup",
+      { key, code: key === " " ? "Space" : "Key" + key.toUpperCase(), bubbles: true, cancelable: true }));
+    const tap = k => { key(k); key(k, false); };
+    note.click(); B.studio.place("stand");
+    const select = document.getElementById("studio-slot-pet");
+    select.value = select.querySelector('option[data-value="bearded-dragon"]').value;
+    select.dispatchEvent(new Event("change", { bubbles: true })); document.activeElement.blur();
+    step(1); tap("j"); step(.4); key(" "); step(.7);
+    const p = c.pet, y = c.root.position.y, fuel = c.jetFuel;
+    tap("p"); key("w"); step(.5); key("w", false);
+    const parked = !!p.solo?.flight && p.drive[1] > c.hop && c.hop > 1 && c.root.position.y === y
+      && c.jetFuel < fuel && p.flame.visible && c.jet.flame.visible;
+    key(" ", false); step(.3);
+    const idle = c.jetFuel;
+    step(.2);
+    const hover = c.jetFuel < idle && c.root.position.y === y && !p.flame.visible;
+    tap("p"); step(.1); tap("p"); step(.1);
+    const resumed = !!p.solo?.flight && c.jetFuel < idle;
+    c.jetFuel = .01; step(.5);
+    const falling = !c.jetFuel && !p.flame.visible && !c.jet.flame.visible && c.hopV < 0;
+    step(3);
+    const held = !c.hop && p.solo?.hop === 0 && !c.jetFuel && !note.hidden && note.textContent.includes("Return to Ooga");
+    note.click(); step(.2);
+    return { parked, hover, resumed, falling, held, returned: !p.drive && note.hidden };
+  })()`);
+  record("studio places: a small pet shares hover fuel, falls with the pilot at empty and keeps control until return",
+    Object.values(shared).every(Boolean), JSON.stringify(shared));
 } };
 scene("studio", { query: `character=${STUDIO_OOGA}`, steps: [studioPlaces, trip("studio")] });
 // Valhodl (scene-keep.js, scene-keep-halls.js), a `wip` land behind ₿IFRÖST's west window.

@@ -3340,6 +3340,8 @@
     const updateCamera = (dt) => {
       if (petCamera() && petView.view(player(), petAnchor)) {
         syncJetpackHud();
+        const c = player();
+        hud.setAct((petView.mounted || c.pet.solo?.flight) && c.jet && !c.jetRecovering && c.jetFuel > 0 ? ACT_FLY : ACT_DO);
         if (petView.mounted) { syncModeHud(); syncWeaponHud(); }
         if (petView.third) updatePetOrbit(dt);
         return;

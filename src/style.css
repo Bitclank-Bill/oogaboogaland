@@ -15955,6 +15955,13 @@ body[data-active-scene] #environment-sound { display: flex; align-items: center;
   align-items: stretch;
   gap: 5px;
 }
+@media (max-width: 600px) {
+  body:has(.mic-note:not([hidden]):is([data-look="held"], [data-look="failed"])) .studio-side {
+    margin-top: 86px;
+    max-height: calc(100dvh - var(--banner-controls-bottom, 80px) - 250px);
+    overflow-y: auto;
+  }
+}
 .studio-side button { flex: 0 0 auto; padding: 0 10px; }
 .studio-wardrobe { display: grid; gap: 7px; margin: 12px 0; }
 /* The wardrobe follows the pop-ups' text standard (AGENTS.md, A pop-up or menu): its words stand on stone, never on the

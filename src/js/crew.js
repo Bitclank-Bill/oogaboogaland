@@ -768,12 +768,14 @@
     };
     const updatePet = (cave, dt, resting = undefined) => {
       const pet = cave.pet;
+      if (cave.petAway) { pet.node.visible = pet.warm = false; return; }
       if (ctx.deckAt) carryPet(cave);
       if ((pet.drive || pet.remote) && cave.root.visible) {
         pet.node.visible = true;
         BL.petControl.update(cave, dt, ctx.ceilingAt);
       } else followPet(cave, dt, resting);
       if (pet.python) pet.python.update(dt);
+      if (pet.arriving) BL.petPresence.arrive(pet);
       if (ctx.deckAt) boardPet(cave);
     };
     const followPet = (cave, dt, resting) => {
