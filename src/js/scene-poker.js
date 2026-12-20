@@ -5078,8 +5078,7 @@
     yield* BL.buildTasks.pause(slice);
     people = shared.crew = BL.crew.create(shared);
     for (const cave of people.cavemen.values()) {
-      cave.weapon.primaryOwned = cave.weapon.secondaryOwned = false;
-      people.selectWeapon(0, cave);
+      people.parkWeapons(cave);
       cave.parts.club.visible = cave.parts.gun.visible = false;
     }
     pilot.bind(shared); avatar = people.cavemen.get(name);
@@ -5178,7 +5177,8 @@
         (Math.abs(rec.x-BL.pokerRailway.cab)<5 && rec.z>=-BL.pokerRailway.pitch/2 && rec.z<=BL.pokerRailway.tailZ+BL.pokerRailway.pitch/2)===!!journey?.aboard,
       posed: (cave, feetY, rec, dt) => {
       if(cave.slotPress)slots.release(cave);
-      cave.parts.club.visible = cave.parts.gun.visible = false;
+      if (!cave.parts.club.geometry.keptInHand) cave.parts.club.visible = false;
+      cave.parts.gun.visible = false;
       const trip=rollerState?.trip;
       if(trip)for(const rider of trip.riders)if(rider.id===rec.id){
         peerRide(cave,rec,rider,trip,dt,rideTime);
