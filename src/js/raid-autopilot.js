@@ -1159,6 +1159,52 @@
     const dy = s.ey[threat] + ORIGIN_OF[s.eType[threat]] - muzzle;
     return dy > 0.5 && Math.abs(s.ex[threat] - x) < dy ? AIM_HIGH : AIM_LEVEL;
   };
+  const pursueTarget = (sim, plan, node, tgt, up, fire) => {
+    const s = sim.state, st = sim.stage, memo = sim.pilot, x = s.px[0], y = s.py[0];
+    // The fight: the spot worked out again when the target is new, has moved, or the pilot stands on another node; a
+    // target no spot reaches, or one unhurt for GIVE_UP seconds at its spot, is passed by for a while.
+    let fight = true;
+    if (memo[SIDE.TGT] !== tgt) {
+      memo[SIDE.TGT] = tgt; memo[SIDE.SINCE] = s.time; memo[SIDE.ARRIVED] = -1; memo[SIDE.HP] = s.eHp[tgt]; memo[SIDE.TX] = s.ex[tgt]; memo[SIDE.TY] = s.ey[tgt];
+      const same = memo[SIDE.SOLVED] === tgt && s.ex[tgt] === memo[SIDE.SOLVED_X] && s.ey[tgt] === memo[SIDE.SOLVED_Y] && memo[SIDE.SPOT_NODE] >= 0 && plan.kind[memo[SIDE.SPOT_NODE]] === K_RUN;
+      if (same) memo[SIDE.FROM] = -1;   // the spot it worked out for this target before: only the way there again
+      else memo[SIDE.SPOT_NODE] = -1;
+    }
+    if (s.eHp[tgt] < memo[SIDE.HP]) { memo[SIDE.HP] = s.eHp[tgt]; memo[SIDE.SINCE] = s.time; }
+    // Unhurt GIVE_UP seconds at the spot (from the later of its arrival and its last hit), or GIVE_UP_WALK on the way.
+    const at = memo[SIDE.ARRIVED] >= 0, since = at && memo[SIDE.ARRIVED] > memo[SIDE.SINCE] ? memo[SIDE.ARRIVED] : memo[SIDE.SINCE];
+    if (s.time - since > (at ? GIVE_UP : GIVE_UP_WALK)) { memo[SIDE.IGNORE + tgt] = s.time + IGNORE_FOR; fight = false; cacheDrop(sim, plan, tgt); }
+    const moved = Math.abs(s.ex[tgt] - memo[SIDE.TX]) > 1e-5 || Math.abs(s.ey[tgt] - memo[SIDE.TY]) > 1e-5;
+    // On another node with the target where it was and a spot on a run, only the way there is found again.
+    const spot = memo[SIDE.SPOT_NODE], rerouted = fight && spot >= 0 && !moved && memo[SIDE.FROM] !== node && plan.kind[spot] === K_RUN && routeTo(plan, memo, s, node);
+    if (fight && !rerouted && (spot < 0 || moved || memo[SIDE.FROM] !== node) && !solveFight(sim, plan, tgt, node)) {
+      memo[SIDE.IGNORE + tgt] = -(node + 2); fight = false;
+    }
+    let bits = -1;
+    if (fight) {
+      if (memo[SIDE.SPOT_NODE] !== node) {
+        const e = memo[SIDE.EDGE];
+        MV[0] = plan.eTo[e]; MV[1] = plan.eMove[e]; MV[2] = plan.eTx0[e]; MV[3] = plan.eTx1[e]; MV[4] = plan.eAx[e]; MV[5] = e;
+        memo[SIDE.ARRIVED] = -1;
+        // Aimed on the way too, its answer unused, which changes no button (as `fightAt`'s every step): the aim's
+        // helpers stay in the optimizing tier however few steps the pilot spends at its spots.
+        FS[0] = x; FS[1] = y; aimed(s, st, memo, tgt, memo[SIDE.KIND], memo[SIDE.FACE]);
+        bits = make(s, plan, memo, node, up | fire);
+      } else if (Math.abs(x - memo[SIDE.SPOT_X]) > (memo[SIDE.KIND] === SHOT.UP || memo[SIDE.KIND] === SHOT.DIAG_UP || memo[SIDE.KIND] === SHOT.DIAG_DOWN ? SPOT_NEAR : AT_SPOT) ||
+        (backTurn(memo[SIDE.KIND]) && s.pFace[0] !== memo[SIDE.FACE] && memo[SIDE.FACE] * (x - memo[SIDE.SPOT_X]) > -AT_SPOT / 2)) {
+        // Walking back to the spot from the target's side, facing away, it goes on to half AT_SPOT past the spot, so the
+        // step that turns it to the target (and a belt carrying it that way) leaves it at the spot still.
+        memo[SIDE.ARRIVED] = -1;
+        FS[0] = x; FS[1] = y; aimed(s, st, memo, tgt, memo[SIDE.KIND], memo[SIDE.FACE]);
+        TO[0] = memo[SIDE.SPOT_X] - (s.pFace[0] !== memo[SIDE.FACE] ? memo[SIDE.FACE] * AT_SPOT / 2 : 0); bits = towards(s, 0) | up | fire;   // firing on the way, as the route does
+      } else {
+        if (memo[SIDE.ARRIVED] < 0) memo[SIDE.ARRIVED] = s.time;
+        bits = fightAt(s, st, memo, tgt, fire);
+      }
+    }
+    memo[SIDE.TX] = s.ex[tgt]; memo[SIDE.TY] = s.ey[tgt];
+    return bits;
+  };
   const sidePilot = (sim) => {
     const s = sim.state, st = sim.stage, memo = sim.pilot;
     if (memo[MEMO.PLAN] < 0) memo[MEMO.PLAN] = planIndex(st);
@@ -1189,51 +1235,10 @@
     }
     memo[MEMO.NODE] = -1; memo[MEMO.AIM] = -1;
     if (tgt >= 0 && node >= 0) {
-      // The fight: the spot worked out again when the target is new, has moved, or the pilot stands on another node; a
-      // target no spot reaches, or one unhurt for GIVE_UP seconds at its spot, is passed by for a while.
-      let fight = true;
-      if (memo[SIDE.TGT] !== tgt) {
-        memo[SIDE.TGT] = tgt; memo[SIDE.SINCE] = s.time; memo[SIDE.ARRIVED] = -1; memo[SIDE.HP] = s.eHp[tgt]; memo[SIDE.TX] = s.ex[tgt]; memo[SIDE.TY] = s.ey[tgt];
-        const same = memo[SIDE.SOLVED] === tgt && s.ex[tgt] === memo[SIDE.SOLVED_X] && s.ey[tgt] === memo[SIDE.SOLVED_Y] && memo[SIDE.SPOT_NODE] >= 0 && plan.kind[memo[SIDE.SPOT_NODE]] === K_RUN;
-        if (same) memo[SIDE.FROM] = -1;   // the spot it worked out for this target before: only the way there again
-        else memo[SIDE.SPOT_NODE] = -1;
-      }
-      if (s.eHp[tgt] < memo[SIDE.HP]) { memo[SIDE.HP] = s.eHp[tgt]; memo[SIDE.SINCE] = s.time; }
-      // Unhurt GIVE_UP seconds at the spot (from the later of its arrival and its last hit), or GIVE_UP_WALK on the way.
-      const at = memo[SIDE.ARRIVED] >= 0, since = at && memo[SIDE.ARRIVED] > memo[SIDE.SINCE] ? memo[SIDE.ARRIVED] : memo[SIDE.SINCE];
-      if (s.time - since > (at ? GIVE_UP : GIVE_UP_WALK)) { memo[SIDE.IGNORE + tgt] = s.time + IGNORE_FOR; fight = false; cacheDrop(sim, plan, tgt); }
-      const moved = Math.abs(s.ex[tgt] - memo[SIDE.TX]) > 1e-5 || Math.abs(s.ey[tgt] - memo[SIDE.TY]) > 1e-5;
-      // On another node with the target where it was and a spot on a run, only the way there is found again.
-      const spot = memo[SIDE.SPOT_NODE], rerouted = fight && spot >= 0 && !moved && memo[SIDE.FROM] !== node && plan.kind[spot] === K_RUN && routeTo(plan, memo, s, node);
-      if (fight && !rerouted && (spot < 0 || moved || memo[SIDE.FROM] !== node) && !solveFight(sim, plan, tgt, node)) {
-        memo[SIDE.IGNORE + tgt] = -(node + 2); fight = false;
-      }
-      let bits = -1;
-      if (fight) {
-        if (memo[SIDE.SPOT_NODE] !== node) {
-          const e = memo[SIDE.EDGE];
-          MV[0] = plan.eTo[e]; MV[1] = plan.eMove[e]; MV[2] = plan.eTx0[e]; MV[3] = plan.eTx1[e]; MV[4] = plan.eAx[e]; MV[5] = e;
-          memo[SIDE.ARRIVED] = -1;
-          // Aimed on the way too, its answer unused, which changes no button (as `fightAt`'s every step): the aim's
-          // helpers stay in the optimizing tier however few steps the pilot spends at its spots.
-          FS[0] = x; FS[1] = y; aimed(s, st, memo, tgt, memo[SIDE.KIND], memo[SIDE.FACE]);
-          bits = make(s, plan, memo, node, up | fire);
-        } else if (Math.abs(x - memo[SIDE.SPOT_X]) > (memo[SIDE.KIND] === SHOT.UP || memo[SIDE.KIND] === SHOT.DIAG_UP || memo[SIDE.KIND] === SHOT.DIAG_DOWN ? SPOT_NEAR : AT_SPOT) ||
-          (backTurn(memo[SIDE.KIND]) && s.pFace[0] !== memo[SIDE.FACE] && memo[SIDE.FACE] * (x - memo[SIDE.SPOT_X]) > -AT_SPOT / 2)) {
-          // Walking back to the spot from the target's side, facing away, it goes on to half AT_SPOT past the spot, so the
-          // step that turns it to the target (and a belt carrying it that way) leaves it at the spot still.
-          memo[SIDE.ARRIVED] = -1;
-          FS[0] = x; FS[1] = y; aimed(s, st, memo, tgt, memo[SIDE.KIND], memo[SIDE.FACE]);
-          TO[0] = memo[SIDE.SPOT_X] - (s.pFace[0] !== memo[SIDE.FACE] ? memo[SIDE.FACE] * AT_SPOT / 2 : 0); bits = towards(s, 0) | up | fire;   // firing on the way, as the route does
-        } else {
-          if (memo[SIDE.ARRIVED] < 0) memo[SIDE.ARRIVED] = s.time;
-          bits = fightAt(s, st, memo, tgt, fire);
-        }
-      }
-      memo[SIDE.TX] = s.ex[tgt]; memo[SIDE.TY] = s.ey[tgt];
+      const bits = pursueTarget(sim, plan, node, tgt, up, fire);
       if (bits >= 0) return bits;
-      memo[SIDE.TGT] = -1;
-    } else memo[SIDE.TGT] = -1;
+    }
+    memo[SIDE.TGT] = -1;
     if (HELD[0] === 1 && node >= 0) {
       // The boss's parts on the screen all shut: it holds where it stands (against a belt, too).
       if (memo[SIDE.HOLD_NODE] !== node) { memo[SIDE.HOLD_NODE] = node; memo[SIDE.HOLD_X] = x; }

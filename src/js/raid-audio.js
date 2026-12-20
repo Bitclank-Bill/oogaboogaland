@@ -307,7 +307,7 @@
         filter.connect(gain);
         gain.connect(master);
         run(src);
-        noises.push({ filter, gain, type: "", until: 0 });
+        noises.push({ filter, gain, type: "", until: 0, q: 0, qAt: -1 });
       }
       music = ctx.createGain();
       music.gain.value = musicLevel;
@@ -388,7 +388,12 @@
       const at = last[cueId] + delay, i = pick(noises, noiseNext, at), n = noises[i];
       noiseNext = (i + 1) % NOISES;
       if (type !== n.type) { n.filter.type = type; n.type = type; }
-      n.filter.Q.setValueAtTime(q, at);
+      // An immediate burst can keep the filter's last resonance. A delayed burst
+      // still needs its own event in case another cue takes the voice before then.
+      if (delay || n.qAt < 0 || at < n.qAt || q !== n.q) {
+        n.filter.Q.setValueAtTime(q, at);
+        if (at >= n.qAt) { n.q = q; n.qAt = at; }
+      }
       const f = n.filter.frequency;
       cancelPending(n, f, at);
       f.setValueAtTime(f0, at);

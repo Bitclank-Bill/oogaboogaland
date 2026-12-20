@@ -133,9 +133,9 @@
   // MAX_PIXELS caps the pixel ratio to bound buffer memory.
   const MAX_PIXELS = 2.6e6;
   const DEFAULT_LIGHT = { x: 0.45, y: 0.85, z: 0.3 };
-  const DEFAULT_SKY = [0.50, 0.52, 0.58];
-  const DEFAULT_GROUND = [0.22, 0.20, 0.19];
-  const DEFAULT_SUN = [0.80, 0.74, 0.66];
+  const DEFAULT_SKY = new Float32Array([0.50, 0.52, 0.58]);
+  const DEFAULT_GROUND = new Float32Array([0.22, 0.20, 0.19]);
+  const DEFAULT_SUN = new Float32Array([0.80, 0.74, 0.66]);
   const DEFAULT_CLEAR = [0.035, 0.035, 0.04];
   const DEFAULT_SHADOW_CENTER = { x: 0, y: 1.5, z: 0 };
   const DEFAULT_MOON = { x: 0, y: -1, z: 0 };
@@ -7295,6 +7295,7 @@ void main() {
       mat4.multiply(lightViewProj, lightProj, lightView);
       return llen;
     };
+    const projectCamera = (camera) => BL.scene.cameraProjection(proj, camera, width / height);
     let collectForRender = collect, cullForRender = writeCullSphere, uploadForRender = uploadInstances;
     // Rig mode is per-call opt-in: the director passes the scene's choice
     // explicitly every frame, so snapshot callers never inherit a live rig.
@@ -7424,7 +7425,7 @@ void main() {
       const skyAvailable = !!(horizon && zenith), skyOn = skyAvailable && !opts.viewRoots;
       const nLights = lights ? Math.min(lightCount, settings.lights) : 0;
       followView(viewBasis, view, camera.position, camera.target, camera.up || UP);
-      BL.scene.cameraProjection(proj, camera, width / height);
+      projectCamera(camera);
       mat4.multiply(viewProj, proj, view);
       viewFromEye(eyeViewProj, proj, view, camera.position);
       extractFrustum(viewProj);

@@ -1768,8 +1768,8 @@
   };
 
   // `sim.state` out to the nodes. Allocation-free.
-  const draw = () => {
-    const s = sim.state, mid = s.camX + SCREEN_X / 2;
+  const drawStage = (s) => {
+    const mid = s.camX + SCREEN_X / 2;
     camera.position.x = camera.target.x = mid;
     camera.position.y = camera.target.y = targetY + s.camY;
     camera.position.z = EYE_Z;
@@ -1801,8 +1801,8 @@
       roomView.position.y = VP_Y * (1 - grow);
       if (roomArt) roomPieces(s);
     } else sidePieces(s);
-    const blinkOff = ((s.time * 12) | 0) & 1;
-    const L = raidModels.looks(), K = shown.looks;
+  };
+  const drawBullets = (s, L) => {
     for (let i = 0; i < BULLETS; i++) {
       const node = bulletNodes[i];
       node.visible = s.bLive[i] !== 0;
@@ -1820,6 +1820,13 @@
       }
       if (peels) node.rotation.z = s.bAge[i] * PEEL_SPIN;   // a peel spins as it flies
     }
+  };
+  const draw = () => {
+    const s = sim.state;
+    drawStage(s);
+    const blinkOff = ((s.time * 12) | 0) & 1;
+    const L = raidModels.looks(), K = shown.looks;
+    drawBullets(s, L);
     // A shut enemy wears its shut look, an item its own, a destroyed enemy blinks while it lies dying, and a look faces
     // the other way by its mirrored twin (FACES); a look with `pick` wears the one it names (and once fallen keeps the
     // last), a bill-bat flaps, a dark searchlight wears its dark look, a swelling look takes the size for the hits it has

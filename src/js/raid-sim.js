@@ -1000,17 +1000,8 @@
       const lead = v > 0 ? x + half : x - half;
       if (!solidRows(Math.floor(lead / CELL), Math.floor((y + EPS) / CELL), Math.floor((y + height - EPS) / CELL))) s.ex[i] = x;
     };
-    const fall = (i, dt) => {
-      // A rising tide sets a walker not rising whose feet stand in water it made on top of it; a belt carries a belted one.
-      if (NBASIN && s.evy[i] <= 0) { TIDEQ[0] = s.ey[i]; if (tideLift(Math.floor(s.ex[i] / CELL))) { s.ey[i] = TIDEQ[0]; s.evy[i] = 0; } }
-      if (NBELT && BELTED[s.eType[i]] && s.evy[i] <= 0) ride(i, dt);
-      const was = s.ey[i], col = Math.floor(s.ex[i] / CELL);
-      // A walker still resting on a tile would land back on that same edge. Check its new column
-      // after horizontal motion, and leave moving support to the lift sweep below.
-      if (!NLIFT && s.evy[i] === 0) {
-        const row = Math.floor(was / CELL);
-        if (row * CELL === was && cell(col, row - 1) !== KIND.EMPTY) return;
-      }
+    const fallThrough = (i, dt, col) => {
+      const was = s.ey[i];
       let from = was;
       if (NLIFT && s.evy[i] <= 0) { LIFTQ[0] = was; const k = liftStood(col); if (k >= 0) from = was + LY1[k] - LY0[k]; }
       let y = from + s.evy[i] * dt - 0.5 * TUNE.GRAVITY * dt * dt, vy = s.evy[i] - TUNE.GRAVITY * dt, landed = false;
@@ -1026,6 +1017,19 @@
         if (k >= 0 && (!landed || LY1[k] > y)) { y = LY1[k]; vy = 0; }
       }
       s.ey[i] = y; s.evy[i] = vy;
+    };
+    const fall = (i, dt) => {
+      // A rising tide sets a walker not rising whose feet stand in water it made on top of it; a belt carries a belted one.
+      if (NBASIN && s.evy[i] <= 0) { TIDEQ[0] = s.ey[i]; if (tideLift(Math.floor(s.ex[i] / CELL))) { s.ey[i] = TIDEQ[0]; s.evy[i] = 0; } }
+      if (NBELT && BELTED[s.eType[i]] && s.evy[i] <= 0) ride(i, dt);
+      const was = s.ey[i], col = Math.floor(s.ex[i] / CELL);
+      // A walker still resting on a tile would land back on that same edge. Check its new column
+      // after horizontal motion, and leave moving support to the lift sweep below.
+      if (!NLIFT && s.evy[i] === 0) {
+        const row = Math.floor(was / CELL);
+        if (row * CELL === was && cell(col, row - 1) !== KIND.EMPTY) return;
+      }
+      fallThrough(i, dt, col);
     };
     // A walker in slot i moving at its evx for dt runs its standing body into a solid cell (wallAt at its x after the move
     // and its leading half width, its feet to its head), asked of the slot so no number is passed. The leading edge is
