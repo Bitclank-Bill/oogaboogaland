@@ -530,10 +530,11 @@
     d[o + 16] = 1; d[o + 17] = 0; d[o + 18] = -1 - opacity; d[o + 19] = 0;
   };
   // `tier` is the renderer's quality ("high", "medium" or "low"); `lite` Canvas 2D. `update(elapsed, eye, sheets,
-  // beams, calm, back)` runs each frame the bank is shown: `elapsed` the scene's clock (s), `eye` the camera's position,
+  // beams, calm, back, density, above)` runs while the bank is shown: `elapsed` the scene's clock (s), `eye` the camera's position,
   // `sheets` and `beams` the strengths 0 to 1 (`pokerCrossing.veil`'s), `calm` reduced motion, which holds the drift,
   // `back` 0 to 1 the front layers (the sheets facing the hall within `BACK` of the front face, every Canvas 2D shape)
   // held at least that strong once the hall is hidden behind them, so from the island the bridge runs back into fog.
+  // `density` attenuates distant lights in fog and `above` fades the projected mark as the eye clears the bank.
   const bank = (tier, lite, phase = 0) => {
     const root = S.createNode({ sightHidden: true }), count = lite ? 0 : COUNTS[tier] || COUNTS.low;
     root.rotation.y=Math.PI/2;
