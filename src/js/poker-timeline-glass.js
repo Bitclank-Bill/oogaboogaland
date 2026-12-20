@@ -190,7 +190,7 @@
   };
   // Local x/y unwrap onto the ceiling plan. The luminous ribs and the glazing
   // follow the same groin vault, with the glass set just above the rib crowns.
-  const ceilingGlass=(room,r,surfaces,signal,lite)=>{
+  const ceilingGlass=(room,r,surfaces,signal,lite,prepare)=>{
     const width=r.w-.24,depth=r.d-.24;
     const glass=M.panel({w:width,h:depth,tilesX:lite?20:32,tilesY:lite?32:48,color:"#ffffff",emissive:.72});
     for(let i=0;i<glass.verts.length;i+=3){
@@ -218,6 +218,8 @@
       const surface={canvas:tile,rect:[-width/2,-depth/2,width,depth],smooth:true,tessellated:true,version:1};
       await fitGlass(surface,"roof",signal);
       glass.imageSurface=surface;
+      // The nave has its own mesh, even when the outside already drew the vault painting.
+      if(!signal.aborted)prepare?.(glass,true);
       node.visible=true;return tile;
     });
   };
@@ -564,7 +566,7 @@
   const install=(room,r,group,windows,rect,occluders,lite,groundMesh,signal,surfaces={},prepare)=>{
     if(typeof Image==="undefined")return [];
     const entrance=wallGlass(group,r,true,surfaces,signal,lite,prepare);
-    const hearth=wallGlass(group,r,false,surfaces,signal,lite,prepare),vault=ceilingGlass(group,r,surfaces,signal,lite);
+    const hearth=wallGlass(group,r,false,surfaces,signal,lite,prepare),vault=ceilingGlass(group,r,surfaces,signal,lite,prepare);
     const width=r.w-.36,depth=r.d-.36,front=depth/2,height=r.h-.20,floorY=BL.pokerFloor.Y;
     const slice={budget:2,until:0,work:0};
     const illuminate=function* ([img,portrait,transfer,ceiling,landscape]){
