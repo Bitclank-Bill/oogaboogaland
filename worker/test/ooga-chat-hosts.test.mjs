@@ -24,7 +24,7 @@ const socket = () => ({
 globalThis.WebSocketPair = class { constructor() { const client = socket(), server = socket(); const close = server.close; server.close = (code, reason) => { close.call(server, code, reason); client.close(code, reason); }; this[0] = client; this[1] = server; } };
 globalThis.WebSocketRequestResponsePair = class {};
 
-const { Audience, CHAT_PROTOCOL, QUIET_MS, SILENT_MS, SWEEP_MS, LATE_MS, CLOSE, HANDOFF_MS, chatName } = await import("../src/audience.js");
+const { Audience, CHAT_PROTOCOL, QUIET_MS, SILENT_MS, SWEEP_MS, LATE_MS, CLOSE, chatName } = await import("../src/audience.js");
 const { ChatDirectory, startChat, chatTitle, CHATS_MAX, START_GAP_MS } = await import("../src/chat-directory.js");
 const { HOST_HOLD_MS, INVITE_MS, STAGE_HOLD_MS } = await import("../src/chat-roles.js");
 const { bridgeFetch } = await import("../src/chat-bridge.js");
@@ -220,32 +220,6 @@ const speakerOn = async (w, chat, p) => {
   await p.a.flush();
 };
 
-test("Go there's ticket: only a speaker on the stage gets one, and only another connection of the same account hands it back, once, in time, saying whether the microphone was open", async () => {
-  now += START_GAP_MS;
-  const w = await world();
-  const { chat } = await startChat(w.env, host(1), { title: "Handoff", zone: "none" });
-  const amy = await connect(w, chat.id, 1), bea = await connect(w, chat.id, 2), dot = await connect(w, chat.id, 4);
-  assert.equal((await ask(amy, { type: "handoff" })).error.code, "not_speaking", "not on the stage yet");
-  await ask(amy, { type: "setRole", role: "speaker" });
-  await speakerOn(w, chat, amy);
-  assert.equal((await ask(dot, { type: "handoff" })).error.code, "not_speaking", "a listener gets none");
-  const first = (await ask(amy, { type: "handoff" })).ticket;
-  assert.match(first, /^[A-Za-z0-9_-]{22}$/);
-  assert.equal((await ask(bea, { type: "redeem", ticket: first })).error.code, "handoff_invalid", "another account's page gets nothing");
-  const island = await connect(w, chat.id, 1);
-  assert.equal((await ask(island, { type: "redeem", ticket: first })).error.code, "handoff_invalid", "a ticket tried by anyone else is gone");
-  const ticket = (await ask(amy, { type: "handoff" })).ticket;
-  const again = (await ask(amy, { type: "handoff" })).ticket;
-  assert.equal((await ask(island, { type: "redeem", ticket })).error.code, "handoff_invalid", "a fresh ticket replaces the account's last");
-  const good = await ask(island, { type: "redeem", ticket: again });
-  assert.deepEqual([good.ok, good.mic], [true, true], "the island's page of the same account: the microphone was open");
-  assert.equal((await ask(island, { type: "redeem", ticket: again })).error.code, "handoff_invalid", "once");
-  const late = (await ask(amy, { type: "handoff" })).ticket;
-  now += HANDOFF_MS;
-  assert.equal((await ask(island, { type: "redeem", ticket: late })).error.code, "handoff_invalid", "too late");
-  assert.equal((await ask(island, { type: "redeem", ticket: "nope" })).error.code, "malformed");
-});
-
 test("a host mutes a speaker: muted for everyone and not pulled until they unmute themselves; a co-host never touches the host", async () => {
   now += START_GAP_MS;
   const w = await world();
@@ -401,7 +375,7 @@ test("a drop the runtime reports late counts from the last ping too; one reporte
   assert.equal(you(cyd).rank, "cohost", "a close reported at once holds the full minute");
 });
 
-test("Go there from Ooga Chat: the same account taking its own voice to the island's page keeps a co-host's rank and the stage", async () => {
+test("Switch here: the same account taking its own voice to the island's page keeps a co-host's rank and the stage", async () => {
   now += START_GAP_MS;
   const w = await world();
   const { chat } = await startChat(w.env, host(1), { title: "Handoff", zone: "none" });
@@ -1173,7 +1147,7 @@ test("gameplay reserves the last seat once, releases failed peers and pauses wit
   await a.gameplay.restore();
   assert.equal(a.gameplay.info().full, true);
   assert.ok((await call(viewers[0], "close")).ok);
-  assert.ok((await call(viewers[25], "watch")).ok);
+  assert.ok((await call(viewers[25], "watch", { mbps: null })).ok);
   a.gameplay.sweep(now + 31000);
   assert.equal(a.gameplay.info().full, false);
   assert.equal(uploads, 1);

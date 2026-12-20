@@ -280,13 +280,13 @@
       let hearing = 0;
       for (const v of voices.values()) if (v.el) hearing++;
       const asleep = !!HearContext && !!hearAudio && hearAudio.state !== "running";
-      const next = { role: speaker ? "speaker" : "listener", muted: speaker ? muted : true, phase, busy: BUSY.has(phase), notice, blocked: (blocked || asleep) && hearing > 0, hearing,
+      const next = { playbackHeld, role: speaker ? "speaker" : "listener", muted: speaker ? muted : true, phase, busy: BUSY.has(phase), notice, blocked: (blocked || asleep) && hearing > 0, hearing,
         speaking: speaker && !muted && speaking, talking, localVersion, muteDuels,
         // Where the account's voice is while it is not here ("island" or "app"): the page asks before taking it. Not
         // while it means to speak again by itself: the lease still read elsewhere is then its own, from before the loss.
         elsewhere: !again && !speaker && !BUSY.has(phase) && you && (you.elsewhere === "island" || you.elsewhere === "app") ? you.elsewhere : "" };
       const s = state;
-      if (s.role === next.role && s.muted === next.muted && s.phase === next.phase && s.notice === next.notice && s.blocked === next.blocked && s.hearing === next.hearing
+      if (s.playbackHeld === next.playbackHeld && s.role === next.role && s.muted === next.muted && s.phase === next.phase && s.notice === next.notice && s.blocked === next.blocked && s.hearing === next.hearing
         && s.speaking === next.speaking && s.talking === next.talking && s.elsewhere === next.elsewhere && s.localVersion === next.localVersion) return;
       state = Object.freeze(next);
       onChange(state);
@@ -343,8 +343,29 @@
     // --- hearing ---
     // As on the island: a muted element keeps the stream alive; its source feeds the meter and a gain/peak limiter.
     // Only the gain path reaches the speakers. Without Web Audio the element plays, capped at ordinary volume.
+    let playbackHeld = false;
+    const playbackReady = () => !!sub && phase === "listening" && !sub.syncing &&
+      (!voices.size || sub.pc.connectionState === "connected" && state.hearing === voices.size);
+    const holdPlayback = (on) => {
+      playbackHeld = on;
+      for (const v of voices.values()) if (v.el) setLevel(v, true);
+      emit();
+    };
+    // Called inside Move audio here. Never request a microphone or take over a speaker lease.
+    const preparePlayback = async () => {
+      if (!playbackHeld || !playbackReady()) throw Error("Audio not ready");
+      const active = sub, playing = [];
+      if (hearAudio) playing.push(hearAudio.resume());
+      for (const v of voices.values()) {
+        if (!v.el || v.el.error) throw Error("Missing track");
+        playing.push(v.el.play());
+      }
+      await Promise.all(playing);
+      if (active !== sub || !playbackHeld || !playbackReady() || hearAudio && hearAudio.state !== "running" ||
+        voices.size && sub.pc.connectionState !== "connected") throw Error("Audio unavailable");
+    };
     const setLevel = (v, immediate = false) => {
-      const muted = mutedLocally(v.participant) || mutedByDuel(v.participant), volume = Math.min(VOLUME_MAX, volumeOf(v.participant) * everyone);
+      const muted = playbackHeld || mutedLocally(v.participant) || mutedByDuel(v.participant), volume = Math.min(VOLUME_MAX, volumeOf(v.participant) * everyone);
       if (!HearContext) { v.el.volume = volume; v.el.muted = muted; }
       else if (v.gain) {
         const param = v.gain.gain, value = muted ? 0 : volume;
@@ -455,7 +476,7 @@
       if (!v) return;
       silence(v);
       const el = R.audio();
-      el.muted = !!HearContext || mutedLocally(v.participant) || mutedByDuel(v.participant);
+      el.muted = playbackHeld || !!HearContext || mutedLocally(v.participant) || mutedByDuel(v.participant);
       el.autoplay = true;
       el.srcObject = R.stream(event.track);
       v.el = el;
@@ -491,7 +512,10 @@
       if (!sub || sub.pc !== pc) return;
       timers.clear(dropTimer);
       dropTimer = 0;
-      if (pc.connectionState === "connected") sub.cameUp = true;
+      if (pc.connectionState === "connected") {
+        sub.cameUp = true;
+        if (playbackHeld) onChange(state);
+      }
       if (pc.connectionState === "failed") {
         if (!sub.cameUp) unreached(sub.bare);
         receiveFailed(failure("connection_failed", true));
@@ -568,6 +592,7 @@
         if (live()) receiveFailed(err);
       } finally {
         mine.syncing = false;
+        if (playbackHeld && live()) onChange(state);
       }
     };
 
@@ -781,7 +806,7 @@
       if (typeof was.connection === "string" && was.connection) stales.push(was.connection);
     };
     const join = async ({ resumed = false, takeover = false } = {}) => {
-      if (disposed || speaker || BUSY.has(phase) || !connection || !available() || !you) return;
+      if (playbackHeld || disposed || speaker || BUSY.has(phase) || !connection || !available() || !you) return;
       // Voice held on another device (`you.elsewhere`) is taken only on the visitor's word.
       if (you.speak !== "eligible" && !(takeover && you.elsewhere)) return;
       const ticket = ++joinTicket, live = () => ticket === joinTicket && !disposed;
@@ -986,7 +1011,7 @@
         you = msg.you && typeof msg.you.speak === "string" ? msg.you : null;
         if (you && typeof you.id === "string") who = you.id;
         syncPreferences();
-        recall();
+        if (!playbackHeld) recall();
         tries = 0;
         if (was && !again) notice = NOTICE.reconnected;
         phase = "connecting";
@@ -1065,7 +1090,7 @@
     };
     const supported = () => typeof R.PeerConnection === "function" && typeof R.getUserMedia === "function";
     const available = () => supported() && !!allowed();
-    return { heard, status, zone: zoneTo, join, leave, mute, microphone, devices, selectDevice, level, ownLevel, subscribeLevels, muteLocal, mutedLocally, setVolume, volumeOf, VOLUME_MAX, setEveryone, everyone: () => everyone, duel, setMuteDuels, mutedByDuel, identify, release, stop, retry, remember, dispose,
+    return { holdPlayback, playbackReady, preparePlayback, heard, status, zone: zoneTo, join, leave, mute, microphone, devices, selectDevice, level, ownLevel, subscribeLevels, muteLocal, mutedLocally, setVolume, volumeOf, VOLUME_MAX, setEveryone, everyone: () => everyone, duel, setMuteDuels, mutedByDuel, identify, release, stop, retry, remember, dispose,
       get available() { return available(); }, get why() { return supported() ? "" : NOTICE.unsupported; },
       get state() { return state; }, get stats() { return { ...stats, voices: voices.size, receiving: !!sub, publishing: !!pub, capturing: !!mic, connection, lease, relay: !!(ice && ice.relay), bare }; } };
   };

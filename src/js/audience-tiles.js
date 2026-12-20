@@ -1,8 +1,7 @@
 // Ooga Chat's roster as circles, the island's (cloud-panel.js) and Ooga Chat's alike (#656): everyone in an outdoor zone,
 // as many to a row as fit at 76 px or more a column, in the order the caller hands them (speakers first), the whole list scrolling in its slab. A tile is a
 // portrait (a picture, or the native Ooga face when there is none or it fails, asked for once) carrying a speaker's
-// source ring (green from the island, purple from Ooga Chat; in a hosted chat green while the speaker walks the chat's
-// island with their Ooga, `walking`, else purple) and, over its centre, a raised hand or a reaction; then
+// source ring (green from the island, purple from Ooga Chat) and a raised hand or reaction, then
 // the name on one line, cut short with its whole self in the title; then
 // the role, a speaker's voice mark first. Reads nothing at load but window.BL, so Ooga Chat shares it.
 // `create(list, { mic(id), menu(id, tile), lower() })` takes the <ul>, what a press on a voice mark does and, optionally,

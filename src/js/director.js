@@ -1260,7 +1260,10 @@
   // EntropyLab currently lives in its island cave; retain the isolated scene for debug checks only.
   // The character studio also opens directly for same-origin wardrobe saves.
   // The address chooses the destination, including home. Only the arriving scene may restore a spot.
-  const routed = router.current();
+  // A chat tab requests the visitor's last valid place. The destination scene validates the actual feet.
+  const returning = BL.visitSpot.fromChat ? BL.visitSpot.resume() : null;
+  const routed = router.current() || (returning && BL.routes.list.find((entry) =>
+    Object.hasOwn(scenes, entry.scene) && entry.scene === returning.scene && (entry.place || "") === returning.place));
   const requestedScene = (routed && routed.scene) || params.get("scene") || (WIP !== "1" ? WIP : null);
   const sceneId = requestedScene === "race" && !RALLY_TEST ? "arcade" : requestedScene === "lab" && !DEBUG ? null : requestedScene;
   // Building the first scene holds the main thread with nothing painted yet.

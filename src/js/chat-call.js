@@ -12,16 +12,7 @@
 // notices, request answers, reactions and room messages), `subscribe(fn)` (anything changed), `list()`, `start(body)`, `preview(id)`, `identity()` (the visitor as
 // the views know them), and `state` in Ooga Chat's shape for the shared views: `room` (the chat, with the server's
 // `you`), `voice` (the controller's state), `audience` (`status`, `list`, `version`). `media` is the controller, for the
-// panel's footer and tiles. No timer but the open chat socket's ping and reconnect, and one wait on a Go there ticket's
-// answer (REDEEM_MS); nothing per frame.
-// Go there from Ooga Chat (docs/ooga-chat-hosts.md): a page opened, in Ooga Chat's own tab, as
-// `?chat=<id>&mic=<0|1>#handoff=<ticket>` (ooga-chat-hosts.js) takes the address's parts out at once and keeps the wish
-// in sessionStorage (`ooga-chat-arrive`, ARRIVE_MS), so a sign-in on the way keeps it; once signed in and the room is
-// live it opens that chat, listening. Old handoff links still verify the ticket. Ordinary links ask
-// first (voice-handoff.js's card, "Speak from here?"), and only Switch here, a press on this page, takes the voice
-// (inside the press), unmuting when the address said the microphone was open there (the card says so). Not now leaves the voice where it is and the visitor
-// listening. A host is still the host: roles belong to the account. A chat no longer listed says so; one the visitor may
-// only listen in is listened to. `arrival` says where it stands.
+// panel’s footer and tiles. Old island links open the chat as a listener only.
 // Under `?debug=1&chats=fixture` it runs on Ooga Chat's fixture adapter (ooga-chat-fixtures.js, a deferred group the
 // page fetches then): sample chats, a contributor's account and fake WebRTC, nothing sent anywhere, for review.
 (() => {
@@ -238,40 +229,19 @@
     account = me;
     if (available() !== gate) { gate = available(); emit(); }
   });
-  // --- Go there from Ooga Chat ---
-  // `arrival`: `{ id, mic, ticket, at, step }`, step "open" (find the chat and open it), "ask" (the ticket handed back,
-  // else the card, until it is answered), "redeem" (waiting on the chat's word on the ticket),
-  // "voice" takes the voice after confirmation. "mic" opens the microphone if requested.
-  // REDEEM_MS: how long the chat's word on a ticket is waited for before the card asks instead.
-  const ARRIVE_KEY = "ooga-chat-arrive", ARRIVE_MS = 5 * 60 * 1000, JOIN_TRIES = 3, REDEEM_MS = 6000;
-  let arrival = null, arriving = false, joinTries = 0, signInSaid = false, card = null;
-  // The card, made the first time it is wanted, in voice-handoff.js's look with this arrival's words.
-  const askVoice = () => {
-    if (!card) {
-      card = BL.voiceHandoff.build({ onSwitch: () => {
-        if (!arrival || arrival.step !== "ask" || !room || room.id !== arrival.id) return;
-        arrival.step = "voice";
-        joinTries = 1;
-        // Inside the press: the gesture a microphone needs.
-        controller().join({ takeover: !!(room.you && room.you.elsewhere) });
-      }, onDismiss: () => arrived() });
-      document.body.append(card.node);
-    }
-    card.node.querySelector(".voice-handoff-title").textContent = "Speak from here?";
-    card.node.querySelector(".voice-handoff-body").textContent = `Your voice in ${room.title} is in Ooga Chat. Switch it here?`
-      + (arrival.mic ? " Your microphone will be on, as it was there." : " You'll stay muted.") + " Ooga Chat stops speaking.";
-    card.open();
-  };
+  // Old public links may name a room. Ignore any former microphone or ticket parameters.
+  const ARRIVE_KEY = "ooga-chat-arrive", ARRIVE_MS = 5 * 60 * 1000;
+  let arrival = null, arriving = false, signInSaid = false;
   {
-    const id = params.get("chat"), hashed = /^#handoff=([A-Za-z0-9_-]{22})$/.exec(location.hash);
+    const id = params.get("chat");
     if (id && /^[A-Za-z0-9_-]{16}$/.test(id)) {
-      arrival = { id, mic: params.get("mic") === "1", ticket: hashed ? hashed[1] : "", at: Date.now(), step: "open" };
+      arrival = { id, at: Date.now() };
       try { sessionStorage.setItem(ARRIVE_KEY, JSON.stringify(arrival)); } catch { /* kept for this page alone */ }
     } else {
       try {
         const kept = JSON.parse(sessionStorage.getItem(ARRIVE_KEY) || "null");
         if (kept && /^[A-Za-z0-9_-]{16}$/.test(kept.id) && Number.isFinite(kept.at) && Date.now() - kept.at < ARRIVE_MS)
-          arrival = { id: kept.id, mic: kept.mic === true, ticket: typeof kept.ticket === "string" && /^[A-Za-z0-9_-]{22}$/.test(kept.ticket) ? kept.ticket : "", at: kept.at, step: "open" };
+          arrival = { id: kept.id, at: kept.at };
       } catch { /* none */ }
     }
     if (params.has("chat") || params.has("mic") || location.hash.startsWith("#handoff=")) {
@@ -283,7 +253,6 @@
   }
   const arrived = (words = "") => {
     arrival = null;
-    card?.close();
     try { sessionStorage.removeItem(ARRIVE_KEY); } catch { /* none kept */ }
     if (words && BL.hud) BL.hud.toast(words);
   };
@@ -296,84 +265,26 @@
       return;
     }
     if (!available()) return;
-    if (arrival.step === "open") {
-      if (room && room.id === arrival.id) { arrival.step = "ask"; return arrive(); }
-      arriving = true;
-      list().then((answer) => {
-        arriving = false;
-        if (!arrival || arrival.step !== "open") return;
-        const entry = (BL.chatHosts.parseList(answer.chats) || []).find((c) => c.id === arrival.id);
-        if (!answer.chats) return arrived("The chat couldn't be reached from here");
-        if (!entry) return arrived("That chat has ended");
-        open(entry);
-        if (BL.cloudPanel) BL.cloudPanel.preview(entry.id);
-        arrival.step = "ask";
-        arrive();
-      });
-      return;
-    }
-    if (!room || room.id !== arrival.id) return arrived();
-    const m = controller(), v = m.state, you = room.you;
-    if (arrival.step === "ask") {
-      // Until the chat's voice is connected here, Switch here could not start.
-      if (!you || v.busy || v.phase === "off" || v.phase === "connecting") return;
-      // Not on the stage there: listening here is all there is.
-      if (you.speak !== "eligible" && !you.elsewhere) return arrived();
-      // The ticket: the chat's word that this account sent itself here, so the voice comes straight over.
-      if (arrival.ticket) {
-        const asked = request("redeem", { ticket: arrival.ticket });
-        arrival.ticket = "";
-        if (asked) {
-          arrival.step = "redeem"; arrival.asked = asked; arrival.redeemAt = Date.now(); arrival.over = status;
-          // The one bounded wait: no answer in time (a socket that dropped took it, and the ticket is spent), the card.
-          setTimeout(arrive, REDEEM_MS + 50);
-          return;
-        }
-      }
-      if (!card || !card.shown) askVoice();
-      return;
-    }
-    // Waiting on the chat's word: a socket that dropped or reconnected meanwhile, or no answer in time, falls back to
-    // the card, since the ticket is spent either way.
-    if (arrival.step === "redeem") {
-      if (status === arrival.over && Date.now() - arrival.redeemAt < REDEEM_MS) return;
-      arrival.step = "ask"; arrival.asked = 0;
-      return arrive();
-    }
-    if (arrival.step === "voice") {
-      if (!you) return;
-      if (v.role === "speaker" && !v.busy) { arrival.step = "mic"; return arrive(); }
-      if (v.busy || v.phase === "off" || v.phase === "connecting") return;
-      // A join that could not start (the press's first try is counted already) is tried again a few times.
-      if (you.speak !== "eligible" && !you.elsewhere) return arrived();
-      if (++joinTries > JOIN_TRIES) return arrived(v.notice || "");
-      m.join({ takeover: !!you.elsewhere });
-      return;
-    }
-    if (arrival.step === "mic") {
-      if (v.busy) return;
-      // The step moves on first: unmuting tells every subscriber, this one included, at once.
-      arrival.step = "go";
-      if (arrival.mic && v.role === "speaker" && v.muted) m.mute();
-      if (!arrival || arrival.step !== "go") return;
-    }
-    if (arrival.step === "go") {
-      const id = arrival.id;
+    if (room) return arrived();
+    arriving = true;
+    list().then((answer) => {
+      arriving = false;
+      if (!arrival || room || !available()) return arrived();
+      const entry = BL.chatHosts.parseList(answer.chats)?.find((c) => c.id === arrival.id);
+      if (!entry) return arrived(answer.chats ? "That chat has ended" : "The chat couldn’t be reached from here");
       arrived();
-    }
+      open(entry);
+      BL.cloudPanel.preview(entry.id);
+    });
   };
-  // The chat's word on the ticket: good, the voice comes over as it was there (the step after Switch here's); refused, the card.
-  heard.add((msg) => {
-    if (msg.type !== "result" || !arrival || arrival.step !== "redeem" || msg.requestId !== arrival.asked) return;
-    if (msg.ok) {
-      arrival.mic = msg.mic === true;
-      arrival.step = "voice";
-      joinTries = 1;
-      controller().join({ takeover: true });
-    } else arrival.step = "ask";
-    arrive();
-  });
   subs.add(arrive);
+  // Only an explicit listener handoff has an opener. Ordinary room links never open OBL.
+  const chatOrigin = location.origin === "https://oogabooga.land" ? "https://ooga.chat"
+    : location.origin === "https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev" ? "https://ooga-chat-staging.wickedsmartbitcoin.workers.dev" : null;
+  if (params.get("listenChat") === "1" && window.opener && chatOrigin) {
+    arrived();
+    addEventListener("DOMContentLoaded", () => BL.chatTransfer.destination(BL.chatCall, chatOrigin, window.opener), { once: true });
+  }
   net.subscribe(arrive);
   // deferred.js loads after this file: the fixture is fetched once the page's scripts have all run.
   if (fixture) addEventListener("DOMContentLoaded", () => fixtureAdapter().catch(() => {}), { once: true });
@@ -393,6 +304,6 @@
       return { room, voice: media ? media.state : BL.oogaChatMedia.IDLE, audience: { status, list: shown.list, version: listed } };
     },
     get arrival() { return arrival ? { ...arrival } : null; },
-    get stats() { return { open: !!room, status, rows: roster.size, resumeVoice, version, fixture, arrival: arrival ? arrival.step : "" }; }
+    get stats() { return { open: !!room, status, rows: roster.size, resumeVoice, version, fixture, arrival: arrival ? "open" : "" }; }
   };
 })();

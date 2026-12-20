@@ -1217,8 +1217,7 @@
       if (inspectOn) ended = { why, code, clean, at: Date.now() };
       ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
       if (ws.readyState <= WebSocket.OPEN) {
-        // Closed only to open again at once: the room holds this page's record for the next socket. A move to or from a
-        // chat's copy closes clean.
+        // Closed only to open again at once: the room holds this page's record for the next socket except on a room change.
         const code = room === "connecting" && !travelling ? CLOSE_RECONNECT : 1000;
         if (inspectOn) ws.close(code, why);
         else ws.close(code);

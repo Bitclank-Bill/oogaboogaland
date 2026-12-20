@@ -71,13 +71,7 @@ export const rosterZone = () => "main";
 const CHAT_CLOUD_SPEAKERS = false;
 export const CHAT_OPS = new Set(["ask", "cancel", "invite", "answer", "decline", "mute", "demote", "cohost", "cohostAnswer", "handover", "remove", "allow", "open", "end"]);
 const TARGETED = new Set(["invite", "answer", "mute", "demote", "cohost", "handover", "remove", "allow"]);
-export const AUDIENCE_FEATURES = ["roles-v1", "reactions-v1", "hand-emoji-v1", "handoff-v1"];
-// Go there (docs/ooga-chat-hosts.md): a speaker's page asks for a ticket (`handoff`), one a speaker at a time, kept in
-// storage HANDOFF_MS with whether their microphone was open; the island's page, opened in the same tab, hands it back
-// (`redeem`) on a connection of the same account, once, and so takes the voice straight over with no card. A link
-// without one only listens: nobody else can mint one for that account.
-export const HANDOFF_MS = 60 * 1000;
-const TICKET = /^[A-Za-z0-9_-]{22}$/;
+export const AUDIENCE_FEATURES = ["roles-v1", "reactions-v1", "hand-emoji-v1"];
 // A transient reaction's life on every client (players.js shows the island's for the same time), and the limits on
 // sending them: per identity across its tabs (as the island's room has it) and per zone, which bounds any zone's fanout.
 export const REACTION_MS = 2600;
@@ -603,7 +597,7 @@ export class Audience extends DurableObject {
     const c = this.model.conns.get(connId);
     // Gone to another chat's stage (`moved`) is the speaker's own word too: their place here goes.
     if (!this.roles || !lease || !c) return;
-    // The same account taking its own voice to another of its connections in this chat (`handoff`: Switch here, Go there
+    // The same account taking its own voice to another of its connections in this chat (`handoff`: Switch here
     // from Ooga Chat): its place, and a co-host's rank, stay with it; the place is held as for a drop until the new
     // lease, granted at once, takes it. Its island and directory words are the new lease's to say.
     if (reason === "handoff") { if (this.roles.leaseEnded(c.id, false, Date.now()).changed) this.background(this.rolesChanged()); return; }
@@ -750,7 +744,7 @@ export class Audience extends DurableObject {
     // A client that saw a revision gap asks again: counted, the one sign of a gap the server can see.
     if (msg.type === "resync") { if (c.zone && msg.zone === c.zone) { this.inspect.count("resync"); this.sendSnapshot(ws, c); } return; }
     if (msg.type === "setRole" || msg.type === "setMic" || msg.type === "reaction" || msg.type === "hand" || this.roles && CHAT_OPS.has(msg.type)
-      || this.chat && (msg.type === "handoff" || msg.type === "redeem" || msg.type === "roomText")) return this.onRequest(c, msg);
+      || this.chat && msg.type === "roomText") return this.onRequest(c, msg);
   }
 
   async onJoin(c, msg) {
@@ -807,8 +801,6 @@ export class Audience extends DurableObject {
     } else if (this.roles && CHAT_OPS.has(msg.type)) outcome = await this.chatOp(c, msg);
     else if (msg.type === "reaction") outcome = typeof msg.emoji === "string" && msg.emoji.length <= 32 ? this.react(c, msg.emoji) : { ok: false, code: "malformed" };
     else if (msg.type === "hand") outcome = this.hand(c, msg);
-    else if (msg.type === "handoff") outcome = await this.mintHandoff(c);
-    else if (msg.type === "redeem") outcome = await this.redeemHandoff(c, msg);
     else if (msg.role === "listener") { const lease = this.model.endLease(c.connId); if (lease) this.leaseEnded(c.connId, lease, "listener"); outcome = { ok: true }; }
     else if (msg.role === "speaker") { outcome = await this.requestSpeaker(c, msg); this.inspect.count(outcome.ok ? "speakerGranted" : "speakerRefused"); }
     else outcome = { ok: false, code: "malformed" };
@@ -817,29 +809,6 @@ export class Audience extends DurableObject {
     await this.flush();
     this.result(c.connId, msg.requestId, outcome);
     await this.scheduleAlarm();
-  }
-
-  /** Go there's ticket for a speaker on the stage: a fresh one replaces any the account held, and stale ones are dropped. */
-  async mintHandoff(c) {
-    if (!c.lease || c.lease.state !== "active") return { ok: false, code: "not_speaking" };
-    const now = Date.now(), bytes = crypto.getRandomValues(new Uint8Array(16));
-    const ticket = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-    const all = (await this.ctx.storage.get("handoffs")) || {};
-    for (const [t, h] of Object.entries(all)) if (h.until <= now || h.id === c.id) delete all[t];
-    all[ticket] = { id: c.id, mic: c.mic === "on", until: now + HANDOFF_MS };
-    await this.ctx.storage.put("handoffs", all);
-    return { ok: true, reply: { ticket } };
-  }
-
-  /** A ticket handed back, once, by the same account within its time: whether the microphone was open. */
-  async redeemHandoff(c, msg) {
-    if (typeof msg.ticket !== "string" || !TICKET.test(msg.ticket)) return { ok: false, code: "malformed" };
-    const all = (await this.ctx.storage.get("handoffs")) || {}, h = all[msg.ticket];
-    if (!h) return { ok: false, code: "handoff_invalid" };
-    delete all[msg.ticket];
-    await this.ctx.storage.put("handoffs", all);
-    if (h.id !== c.id || h.until <= Date.now()) return { ok: false, code: "handoff_invalid" };
-    return { ok: true, reply: { mic: h.mic } };
   }
 
   /** The island decides afresh, now, whatever the edge's cached answer said; the connection must still be the same. */

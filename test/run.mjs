@@ -19447,7 +19447,8 @@ const oogaChatAppChecks = async () => {
       response.writeHead(relay === "closed" ? 503 : 200, { "content-type": "application/json" });
       return response.end(JSON.stringify(reply));
     }
-    const path = decodeURIComponent(new URL(request.url, "http://localhost").pathname).slice(1) || "index.html", file = join(staged, path);
+    const name = decodeURIComponent(new URL(request.url, "http://localhost").pathname).slice(1);
+    const path = name === "fixtureChatOak01" ? "fixture.html" : name || "index.html", file = join(staged, path);
     let body = null;
     if (file.startsWith(staged + sep)) try { body = readFileSync(file); } catch { body = null; }
     response.writeHead(body ? 200 : 404, { "content-type": TYPES[extname(path)] || "application/octet-stream" });
@@ -19461,11 +19462,11 @@ const oogaChatAppChecks = async () => {
       window.setInterval = function (...a) { const id = si.apply(this, a); __oc.intervals.add(id); return id; };
       window.clearInterval = function (id) { __oc.intervals.delete(id); return ci.call(this, id); };
       HTMLCanvasElement.prototype.getContext = function (type, ...rest) { if (/webgl/i.test(type)) __oc.gl++; return gc.call(this, type, ...rest); }; }`;
-  const page = async (w, query, before = "") => {
+  const page = async (w, query, before = "", url = base) => {
     const b = await launch({ w, h: 860, mobile: w < 600 });
     await b.send("Page.addScriptToEvaluateOnNewDocument", { source: WATCH });
     if (before) await b.send("Page.addScriptToEvaluateOnNewDocument", { source: before });
-    await b.open(`${base}?${query}`);
+    await b.open(`${url}?${query}`);
     for (let i = 0; i < 80 && !await b.evaluate("document.querySelectorAll('.oc-tab:not([hidden])').length > 0 && document.querySelector('#ooga-chat').dataset.mode !== 'loading'").catch(() => false); i++) await b.sleep(50);
     await b.sleep(600);
     return b;
@@ -19779,6 +19780,24 @@ const oogaChatAppChecks = async () => {
     const hostedRuns = {};
     for (const w of [1024, 390]) {
       const run = hostedRuns[w] = {};
+      // A copied Go Live address previews on this origin. Only an explicit handoff opens the island.
+      b = await page(w, "state=listener&roster=mixed&chats=on", "window.open = (...args) => { window.opened = args; return null; };",
+        new URL("/fixtureChatOak01", base).href);
+      try {
+        const shared = await waitFor(b, (s) => !!s.preview);
+        run.standalone = shared.preview?.title === "Sample Oak's chat" && await b.evaluate("location.pathname === '/' && !window.opened && !document.querySelector('.hc-picture')");
+        await b.screenshot(join(shots, `shared-preview-${w}.png`));
+        await pressText(b, "dialog.hc-preview button", "Join as listener");
+        await showStage(b);
+        await b.screenshot(join(shots, `shared-move-${w}.png`));
+        run.handoff = await b.evaluate(`(() => {
+          const button = document.querySelector(".hc-open-island");
+          if (!button?.offsetWidth || window.opened) return false;
+          button.click();
+          return window.opened?.[0] === "https://oogabooga.land/?listenChat=1" && window.opened[1] === "_blank" &&
+            document.querySelector(".oc-chat").dataset.space === "on" && !document.querySelector(".hc-picture");
+        })()`);
+      } finally { await b.close(); }
       b = await page(w, "state=listener&roster=mixed&chats=on");
       try {
         await open(b, "chat", 1200);
@@ -20002,7 +20021,7 @@ const oogaChatAppChecks = async () => {
       browse: r.browsing.space === "list" && /hc-chat-here/.test(r.browsing.first) && r.browsing.line === "You're in this chat · hosting" && r.browsing.others >= 1
         && r.browseSwitch.line === "You host sample-contributor's chat. End it first, or add a co-host to hand it to." && r.browseSwitch.buttons === "End chat and join,Stay"
         && r.browseBack.space === "on" && r.browseBack.title === "sample-contributor's chat",
-      links: r.liveLink === "https://ooga.chat/fixtureChatOak01" && r.voiceLink === "https://ooga.chat/fixtureStarted01",
+      links: r.standalone && r.handoff && r.liveLink === "https://ooga.chat/fixtureChatOak01" && r.voiceLink === "https://ooga.chat/fixtureStarted01",
       hostRules: r.hosting.leaveShown === 0 && r.hosting.backShown === 1 && !r.hosting.foot.includes("Leave voice") && r.full.leaveShown === 1
         && r.hostLeave.length >= 2 && r.hostLeave.slice(0, -1).every((t) => /^Make .+ host and leave$/.test(t)) && r.hostLeave.at(-1) === "Cancel"
         && /reconnecting/.test(r.leaveDropped.head) && r.leaveDropped.off === "Make sample-pebble host and leave" && r.leaveDropped.why === "Reconnecting…" && r.leaveDropped.amber === 0

@@ -508,9 +508,14 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
     top: auto !important; bottom: 0 !important; height: min(76dvh, var(--chat-viewport, 100dvh)) !important; max-height: none !important;
   }
   #cloud-panel:has(.hc-gameplay:not([hidden])) { overflow-y: auto; }
+  /* The enlarged bottom sheet covers the touch controls' normal positions. */
+  body[data-thumbs]:has(.sheet[data-open="true"][data-dock="bottom"]:not([hidden]) #cloud-panel:not([hidden])[data-space="on"] .hc-gameplay:not([hidden]))
+    :is(#act, #attack-hud, .joysticks) { visibility: hidden; }
   .hc-gameplay .hc-screen { height: min(22dvh, 205px); }
 }
 @media (pointer: coarse) and (max-height: 500px) {
   .hc-gameplay:has(.hc-picture) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .hc-gameplay .hc-screen { grid-row: span 2; height: 35dvh; }
 }
+.oc-chat .hc-open-island { flex: none; min-height: 44px; margin: 4px 12px; border-radius: var(--ui-r-btn); font: 650 13px var(--ui-font); text-transform: none; }
+.oc-chat .hc-open-island[hidden] { display: none; }

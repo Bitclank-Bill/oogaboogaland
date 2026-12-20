@@ -27,9 +27,7 @@
 // microphone the visitor opens there is muted by the host 2.5 s later; on the open stage of Building DSB Land its host
 // offers the visitor co-hosting 2.5 s after they first take it. A chat the visitor starts is theirs: two samples join and
 // ask to speak, a third listens, a sample invited takes the stage a second later, a co-host offer is accepted by Sample
-// Pebble, turned down by Sample Otter and left open by the rest, and End chat ends it. Two of Sample Oak's
-// speakers walk the chat's island, so its island view shows: asked for (`view`), their places come twice a second. Off (the default), the
-// fixture offers no chats and behaves as before.
+// Pebble, turned down by Sample Otter and left open by the rest, and End chat ends it.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -38,7 +36,7 @@
     "demo-payment", "real-payment", "unavailable"];
   const protocols = Object.fromEntries(Object.entries(PROTOCOLS).map(([name, version]) => [name, [version]]));
   const answer = (feed, x, speak, chats) => ({ version: BOOTSTRAP_VERSION, protocols: chats ? { ...protocols, audience: [...protocols.audience, 2] } : protocols,
-    features: { github: true, x, voice: true, speak, feed, commons: true, chats },
+    island: "https://oogabooga.land", features: { github: true, x, voice: true, speak, feed, commons: true, chats },
     paths: { session: "/fixture/session", logout: "/fixture/logout", audience: "/fixture/audience", login: { github: "/fixture/login/github", x: "/fixture/login/x" }, ...(chats ? { chats: "/fixture/chats" } : {}) } });
   const github = (n, login, state, capabilities = {}) => ({ identity: { principal: `fixture:github:${n}`, participant: `gh:${n}`, provider: "github", providerUserId: String(n), login, display: login },
     capabilities, eligibility: { state }, ...(state === "eligible" ? { character: { handle: login } } : {}) });
@@ -649,9 +647,6 @@
               });
               return message({ type: "result", requestId, ok: true, you: you() });
             }
-            // The island view asked for or let go: no answer, as the server gives none.
-            // Go there's ticket: a sample one, for a speaker on the stage, as the server mints it.
-            if (type === "handoff") return message({ type: "result", requestId, ...(active ? { ok: true, ticket: "fixtureHandoffTicket00" } : { ok: false, error: { code: "not_speaking", retryable: false } }), you: you() });
             if (r && !["setRole", "setMic", "reaction", "hand"].includes(type)) return message({ type: "result", requestId, ...chatOp(type, fields), you: you() });
             if (type === "reaction" && me) {
               const at = now();

@@ -1787,7 +1787,6 @@ export class Room extends DurableObject {
     if (commonsRoom.closed(this, ws)) return;
     const p = this.byWs(ws);
     if (!p) return;
-    // Gone to a chat's copy, however the socket closed: no hold, its seat kept instead.
     if (code === CLOSE_RECONNECT || wasClean === false) this.hold(p, { code, said: reason, clean: wasClean });
     else this.drop(p, "closed", { code, said: reason, clean: wasClean });
   }
@@ -1876,7 +1875,6 @@ export class Room extends DurableObject {
       if (held) held.passes.set(p.id, Date.now() + PIN_PASS_MS);
       this.freeEmptyRoom(lockedIn);
     });
-    // Gone to a chat's copy: other pages beam that Ooga out and keep its NPC hidden.
     step("leave", () => { this.broadcast({ t: "leave", id: p.id, reason }); chatMembersRoom.players(this); });
     step("host", () => this.electHost());
     step("voices", () => this.updateVoice());
@@ -1962,7 +1960,6 @@ export class Room extends DurableObject {
     for (const r of all) if (TIERED_GROUPS.has(BLEND.group(r.zone))) { tiered = true; break; }
     if (!tiered) this.broadcast(this.stateOf(all));
     else this.tieredSnapshot(all);
-    // The chat's island view hears where its walkers stand and, when it changes, how they look (room-copy.js).
   }
 
   // With anyone in a tiered group (`poseTier`, #1025), a snapshot of its own for each of them: everyone near, the ones
@@ -2538,7 +2535,6 @@ export class Room extends DurableObject {
    */
   async chatVoice(id, chat, on) {
     if (!Number.isSafeInteger(id) || typeof chat !== "string" || !callOn(this.env)) return { ok: false };
-    // Off that chat's stage: a seat kept while it walked the chat's copy goes.
     if (on) this.chatVoices.set(id, chat);
     else if (this.chatVoices.get(id) === chat) this.chatVoices.delete(id);
     else return { ok: true };

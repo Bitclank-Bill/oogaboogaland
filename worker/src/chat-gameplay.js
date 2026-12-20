@@ -82,7 +82,7 @@ export const createGameplay = (aud, sfu = sfuClient(aud.env, (...args) => aud.sf
             body.mids[0] === body.mids[1] || !body.mids.every((m) => typeof m === "string" && /^\d{1,6}$/.test(m))) return fail("malformed", 400);
         } else {
           if (!source || phase !== "live") return fail("not_live");
-          if (body.playable !== true || !Number.isFinite(body.mbps) || body.mbps < 0.6) return fail("connection_weak");
+          if (body.playable !== true || body.mbps !== null && (!Number.isFinite(body.mbps) || body.mbps < 0.6)) return fail("connection_weak");
           if (peers.size > MAX) return fail("viewers_full");
         }
         // Reserve before the first await so two requests cannot both win the last place.

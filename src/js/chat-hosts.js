@@ -263,7 +263,7 @@
 
     // --- the one live region ---
     const notice = make("p", "help hc-chat-notice");
-    // Where it floats: over the top of the roster (`noticeHost`, taking no room), or over the island view while there is one.
+    // Where it floats: over the top of the roster (`noticeHost`, taking no room).
     const noticeHost = make("div", "hc-notice-host", notice);
     // Never hidden, so what is written into it is announced; empty, it takes no room (chat-hosts.css). Where the page
     // has a toast that is announced already (the island's `hud.toast`), the words go there instead, said once.
@@ -273,7 +273,6 @@
       said.set(text, Date.now());
       if (toast) return toast(text);
       notice.textContent = text;
-      // Over the island view it fades in and out again with each line (chat-hosts.css `hc-flash`): started afresh.
       notice.classList.remove("hc-flash");
       void notice.offsetWidth;
       notice.classList.add("hc-flash");
@@ -281,7 +280,7 @@
       shownTimer = setTimeout(() => { notice.textContent = ""; }, SHOWN_MS);
     };
     // What voice last said (ooga-chat-media.js `notice`: "Voice reconnected. Your microphone is on."), said once a change
-    // here where it would otherwise hold a line over the roster: in a chat with the island view, without a page toast.
+    // here where it would otherwise hold a line over the roster: in a Go Live chat without a page toast.
     let voiceSaid = "";
     const flushAsked = () => {
       askedTimer = 0;
@@ -358,6 +357,13 @@
     };
     document.addEventListener("visibilitychange", watch, { signal });
     const observer = new MutationObserver(watch);
+    const move = button("foot-button hc-open-island", "Open Ooga Booga Land");
+    const transfer = openIsland && BL.chatTransfer.source(chats.island(), () => state, () => { gameplay.close(); chats.leave(); }, say);
+    if (transfer) {
+      move.hidden = true;
+      move.addEventListener("click", transfer.open, { signal });
+      space.parts.list.before(move);
+    }
     const gameplay = BL.chatGameplay.create(chats, space.parts.list, make, button, !openIsland, signal);
     const starter = startDialog({ openIsland, submit: async (body) => {
       if (body.zone === "live" && openIsland) return openIsland();
@@ -1013,10 +1019,14 @@
       if (!was && room) { readAt = -Infinity; }
       me = next.session?.identity.participant || null;
       rank = room?.you?.rank || "";
-      gameplay.update(room, rank);
+      gameplay.update(next.voice.playbackHeld ? null : room, rank);
+      if (transfer) {
+        move.hidden = !room || browsing || next.voice.role !== "listener" || rank === "host";
+        if (was !== room || next.voice.role !== "listener") transfer.cancel();
+      }
       people = next.audience.list;
       // Rejoined the chat it was speaking in within the hold: voice comes back by itself, as it was.
-      if (room && room !== was && !returning) {
+      if (room && room !== was && !returning && !next.voice.playbackHeld) {
         const k = keptBack();
         if (k && k.chat === room.id && k.who === me && Date.now() - k.at < BACK_MS) returning = { step: "join", live: !k.muted, chat: room.id };
       }
@@ -1100,6 +1110,7 @@
     node.append(pop);
     const dispose = () => {
       if (state?.room && state.voice?.role === "speaker") stamp();
+      if (transfer) { transfer.cancel(); move.remove(); }
       listeners.abort();
       observer.disconnect();
       clearInterval(timer);

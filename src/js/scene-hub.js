@@ -1413,7 +1413,7 @@
     const theme = THEMES[slot.theme];
     const sr = Math.sin(m.ry), cr = Math.cos(m.ry);
     // Everything that stands outside the cave, the banners, lantern posts, strings of lamps and the theme's own
-    // pieces, is a set of its own (`lit`), so a chat's copy can take it down with its lights (`dressMouth`); the rim's
+    // pieces, is a set of its own (`lit`). The rim's
     // vines, a dark mouth's boards and what stands inside stay with the mouth.
     const set = BL.dressing.set(), flags = BL.dressing.set(), ground = [], rig = {};
     // Floor props stay on the apron; banners stand on the raised rock shoulders behind the lamps.
@@ -6109,13 +6109,10 @@
       treetop = Math.max(treetop, node.position.y + BL.scene.boundsOf(node.geometry).max[1] * node.scale.y);
     }
     for (const track of CLOUD_TRACKS) for (let i = 0; i < CLOUDS_PER_TRACK; i++) {
-      // Every one of the island's own clouds is plain: Ooga Chat's speakers sit on benches only in a hosted chat's copy of
-      // the island (`layoutClouds`), which deals them again above the rooftop trees (`cloudTreetop`).
       const shape = Math.min(2, clouds.length % 4);
       const node = createNode({ geometry: hubModels.cloud(shape), matrixCloud: true, sightHidden: true });
       const cloud = { node, speed: track.speed, phase: track.phase + i * Math.PI * 2 / CLOUDS_PER_TRACK, angle: 0,
         radius: track.radius, baseY: track.baseY, waveY: track.waveY };
-      // The island's own layout, which a chat's copy deals again (`layoutClouds`) and gives back.
       cloud.shape = shape;
       cloud.home = { geometry: node.geometry, speed: cloud.speed, phase: cloud.phase, radius: cloud.radius, baseY: cloud.baseY, waveY: cloud.waveY };
       cloud.angle = cloudAngle(cloud, cloudNow());
@@ -6127,12 +6124,12 @@
     cloudTreetop = treetop;
     if (CHAT_CLOUD_SPEAKERS) layoutClouds(true);
   };
-  // Ooga Chat speakers on clouds (#659), in a hosted chat's copy of the island alone: three to a bench cloud (main-cloud-1
+  // Ooga Chat speakers on clouds (#659), retained behind CHAT_CLOUD_SPEAKERS: three to a bench cloud (main-cloud-1
   // to 3 on the first, 4 to 6 on the second, and so on), each sitting on its own third of it along the cloud's long axis, the
   // first of the three in the middle third and the other two each in the middle of its side third (SEAT_ORDER, the
   // thirds' order along the axis), centred front to back on the cloud's top there (a cloud's +z faces the island), facing
   // the banana pile; none while the clouds are put away (game mode, Cloud Hopper), and the purple glow under each one
-  // seated. The island view's 3D bake reads the seats in this same order (scripts/island-scene.mjs).
+  // seated.
   // A seat's place on a cloud's mesh is measured once a mesh, from its upward faces (a merged face's corners can lie
   // far from a seat): along the long axis as above, midway between the top's front and back edges there, on the highest
   // upward face over that point.
@@ -6169,11 +6166,9 @@
   };
   const cloudSeat = (rec, out) => {
     if (rec.zone !== "main") return false;
-    // Seats are a hosted chat's copy's alone: the island's own clouds carry none since the public conversation went.
     if (!CHAT_CLOUD_SPEAKERS || !cloudsCopied) return false;
     const n = Number(rec.seat.slice(rec.seat.lastIndexOf("-") + 1)) - 1, cloud = copyBenches[Math.floor(n / 3)];
     if (!cloud || !cloud.node.visible) return false;
-    // In a chat's copy a bench stands only on a cloud someone sits on.
     cloud.node.geometry = cloud.bench;
     const node = cloud.node, seat = thirdsOf(node.geometry)[n % 3], c = Math.cos(node.rotation.y), s = Math.sin(node.rotation.y);
     let glow = seatGlows[n];
@@ -6192,7 +6187,7 @@
   // The glow under each seat (hub-models.js `cloudSeatGlow`), hung on its cloud's node the first time the seat is
   // taken, all hidden before the speakers are seated each frame and shown again under each one seated.
   const seatGlows = [];
-  // A chat's copy seats all its speakers not walking it (cloud-seats-v2, main-cloud-1 to 32): the clouds are dealt
+  // The optional layout seats up to 32 speakers (cloud-seats-v2, main-cloud-1 to 32): the clouds are dealt
   // again, COPY_BENCHES of them on the high track with today's three-seat bench at the speaker clouds' height (so none
   // flies under the meadow), seats 1 to 3 on the first, 4 to 6 on the next, and the rest on the low track; a bench shows
   // only while someone sits on it (`copyBenchesPlain` each frame, then `cloudSeat`). Leaving gives every cloud back its

@@ -1,5 +1,5 @@
 // What an Ooga wears besides its hat (equipment-wardrobe.js), put on one body: the visitor's driven Ooga or another
-// player's, here or in a chat's island view (island-view-live.js). Its character is built again with the worn pieces
+// player's. Its character is built again with the worn pieces
 // as data (models.js `templateFor`, keyed by what is worn; the character's own hooks run as ever, and nobody else's),
 // and each of the body's nodes takes the geometry of the same node in that build, so its nodes, poses, gear, controls
 // and companions keep their identities. A mask is a node of its own on the head, as a hat is (character-equipment.js),

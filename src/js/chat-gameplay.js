@@ -190,7 +190,7 @@
             stream.addTrack(event.track);
             event.track.onended = () => lost(p);
           };
-          const response = await call("watch", { playable: true, mbps: rate() ?? 1 });
+          const response = await call("watch", { playable: true, mbps: rate() });
           if (peer !== p) return;
           await pc.setRemoteDescription(response.sessionDescription);
           await pc.setLocalDescription(await pc.createAnswer());
@@ -271,7 +271,7 @@
       if (host && connection && startId === room.id) { startId = ""; connect(); }
     };
     signal.addEventListener("abort", () => { cancel(); box.remove(); }, { once: true });
-    return { update, start(id) { startId = id; } };
+    return { update, close: cancel, start(id) { startId = id; } };
   };
   BL.chatGameplay = { create, reason };
 })();

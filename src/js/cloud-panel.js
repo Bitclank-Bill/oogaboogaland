@@ -24,8 +24,7 @@
 // `?debug=1&chats=fixture` for review) the tab lists the live chats in place of Main Island's roster and asks the room
 // for no view: Ooga Chat's own views (chat-hosts.js) over this panel (`data-space`: "list", then "on" in a chat), the
 // chat's roster in the same circles with its ranks and requests, Stage and Room chat sharing participant actions, and the
-// footer working the chat's voice (chat-call.js) instead of the island's. Start a chat chooses the zone the visitor's
-// Ooga stands in first. A request to speak while the panel is not attended counts on the tab and the banner's bell (`sheet.setBadge`); every
+// footer working the chat's voice (chat-call.js) instead of the island's. Start a chat defaults to Voice Only. A request to speak while the panel is not attended counts on the tab and the banner's bell (`sheet.setBadge`); every
 // notice is said once, as a toast (`hud.toast`). In a chat the island room's emoji bar gives way to the chat's own
 // (`#cloud-chat-reactions`, reaction-bar.js over the chat's socket, as Ooga Chat's footer has it): a tap sends a
 // reaction to everyone in the chat, the right slot raises the visitor's hand (a speaker's alone), and every reaction the
