@@ -7,7 +7,7 @@
 //
 // `AI` is how each kind moves and fights, scene-keep.js's specs' numbers (the page checks its own against these at
 // load and throws on a difference); the page keeps how each looks. Each enemy comes after the nearest player its rules
-// allow (`chase`: Shards' near it, Outpost's courtyard near it, Cold Storj's inside its wall near it, Citadel's round the castle near it), walking or running, turns to them,
+// allow (`chase`: Shards' near it, Outpost's courtyard near it, Cold Storj's inside its wall near it, Outpost's outside its courtyard near it), walking or running, turns to them,
 // and within reach swings, chains its cuts, leaps (an ogre), takes them in its jaws (a wolf) or fires (a troll, a
 // goblin); what lands on a player is each page's to work out from what it shows (a blow as the swing comes down, a
 // leap's landing, a shot's flight), but for a wolf's grab, which names whom it took (`grab`). A shot is an event
@@ -82,6 +82,9 @@
   // banker, a skeleton's rules in a suit; the bank chairman, half again a banker's size, slower and heavier; and the
   // gravedigger, a skeleton with a shovel that also throws dirt (`toss`: its first throw `first` s after it takes
   // after someone, then every `every`, standing `wind` s to throw).
+  // Outpost Island's skeletons, outside its courtyard: the white skeleton under a kind of its own, for the page to
+  // dress (scene-keep.js `OUTWARD_SKEL`, heard struck as the other enemies are).
+  AI.outskeleton = SKEL;
   AI.banker = { ...SKEL, ready: false, grace: 1.5, reach: 2.4 };
   AI.chairman = { ...SKEL, ready: false, grace: 1.5, walk: 2, run: 4.4, near: SKEL.near * G, far: SKEL.far * G, accel: 6, turn: 4, r: SKEL.r * G, swing: 1.2, every: [0.9, 1.6], reach: SKEL.reach * G, tall: SKEL.tall * G, sprint: false, tough: 4, hard: 1 };
   AI.gravedigger = { ...SKEL, grace: 1.5, reach: 2.6, toss: { from: 4, to: 12, first: 0.4, every: [3, 5], wind: 0.6 } };
@@ -102,8 +105,8 @@
     // Cold Storj's blue Oogas, each on patrol round its own stretch inside the wall (its post's `patrol`), added last,
     // so every enemy before them keeps its index.
     L.STORJ.foes.oogas.forEach((post) => put("blueooga", "storj", false, post));
-    // Citadel's skeletons, each on patrol round its own stretch of the ring outside the moat, after them.
-    L.MOAT.foes.skeletons.forEach((post) => put("skeleton", "citadel", false, post));
+    // Outpost Island's skeletons outside its courtyard, each standing at its spot, after them.
+    L.OUTPOST.foes.skeletons.forEach((post) => put("outskeleton", "outward", true, post));
     postList = out;
     return out;
   };
@@ -156,11 +159,11 @@
       }
       // Cold Storj's: whoever walks inside its wall within the post's `aggro`, until they are its `leash` from the post
       // or leave it.
-      // Citadel's: whoever walks the island's ground round the castle within the post's `aggro`, until they are its
-      // `leash` from the post or leave that ground.
-      if (S.chase === "citadel") {
+      // Outpost's outside its courtyard: whoever walks there within the post's `aggro`, until they are its `leash` from
+      // the post or go into the courtyard or off the island.
+      if (S.chase === "outward") {
         const W = S.post;
-        return L.byCastle(p.x, p.z) && Math.abs(p.y - k.y) < 4 && Math.hypot(p.x - W.x, p.z - W.z) < W.leash && (mine || Math.hypot(p.x - k.x, p.z - k.z) < W.aggro);
+        return L.outsideCourtyard(p.x, p.z) && Math.abs(p.y - k.y) < 4 && Math.hypot(p.x - W.x, p.z - W.z) < W.leash && (mine || Math.hypot(p.x - k.x, p.z - k.z) < W.aggro);
       }
       if (S.chase === "storj") {
         const W = S.post;

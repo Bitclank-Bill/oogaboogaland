@@ -98,7 +98,7 @@ A zone with no route of its own (a passage such as the land between, `none`, a g
 
 | Enemy | Level | Spec | Model | Attack |
 |---|---|---|---|---|
-| White skeleton | 1 | `SKEL` (`SHARDS_SKEL` on Shards and round Citadel's castle) | `KM.skeleton()` | sword swing |
+| White skeleton | 1 | `SKEL` (`SHARDS_SKEL` on Shards; `OUTWARD_SKEL` outside Outpost Island's courtyard, heard struck as the other enemies are) | `KM.skeleton()` | sword swing |
 | Light blue skeleton | 2 | `BLUE_SKEL` | `KM.skeleton("blue")` | sword swing |
 | Green skeleton | 3 | `GREEN_SKEL` | `KM.skeleton(true)` | sword swing, a green ring on the ground |
 | Frost skeleton | 6 | `FROST_SKEL` | `KM.skeleton("frost")` | sword swing; walks a post's `patrol` back and forth (no island keeps one now) |

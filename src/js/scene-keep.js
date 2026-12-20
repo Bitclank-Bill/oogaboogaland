@@ -581,9 +581,9 @@
         if (k.S.chase === "outpost") return L.inCourtyard(p.x, p.z) && Math.abs(feet - k.y) < 4 && (k.hunting || Math.hypot(p.x - k.x, p.z - k.z) < k.S.post.aggro);
         // Cold Storj's: whoever walks inside its wall within the post's `aggro`, until they are its `leash` from the
         // post or leave it.
-        // Citadel's: whoever walks the island's ground round the castle (`byCastle`) within the post's `aggro`, until
-        // they are its `leash` from the post or leave that ground.
-        if (k.S.chase === "citadel") { const W = k.S.post; return L.byCastle(p.x, p.z) && Math.abs(feet - k.y) < 4 && Math.hypot(p.x - W.x, p.z - W.z) < W.leash && (k.hunting || Math.hypot(p.x - k.x, p.z - k.z) < W.aggro); }
+        // Outpost's outside its courtyard (`outsideCourtyard`): whoever walks there within the post's `aggro`, until
+        // they are its `leash` from it or go into the courtyard or off the island.
+        if (k.S.chase === "outward") { const W = k.S.post; return L.outsideCourtyard(p.x, p.z) && Math.abs(feet - k.y) < 4 && Math.hypot(p.x - W.x, p.z - W.z) < W.leash && (k.hunting || Math.hypot(p.x - k.x, p.z - k.z) < W.aggro); }
         if (k.S.chase === "storj") { const W = k.S.post; return L.inStorjWall(p.x, p.z) && Math.abs(feet - k.y) < 4 && Math.hypot(p.x - W.x, p.z - W.z) < W.leash && (k.hunting || Math.hypot(p.x - k.x, p.z - k.z) < W.aggro); }
         // One stood by the debug page's `spawn`: whoever comes within 30 m of it.
         if (k.S.chase === "near") return Math.hypot(p.x - k.x, p.z - k.z) < 30 && Math.abs(feet - k.y) < 6;
@@ -2598,7 +2598,10 @@
   // Shards' ten (keep-layout.js `SHARDS.skeletons`), spread over the island for a new player to earn bananas from: the
   // islet's skeleton, each coming after the visitor once they come within `aggro` of it on Shards and following until
   // they are `leash` from its post or off the island (`SHARDS_CHASE`), back at its post 20 s after it falls.
-  const SHARDS_SKEL = { ...SKEL, chase: "shards", lazy: true, tip: "A skeleton · keep clear of its sword" };
+  const SHARDS_SKEL = { ...SKEL, chase: "shards", lazy: true, tip: "A skeleton of Shards · keep clear of its sword" };
+  // Outpost Island's thirty outside its courtyard (keep-layout.js `OUTPOST.foes.skeletons`): the white skeleton standing
+  // at its spot, heard struck as the other enemies are (`voiced`, keep-audio.js `struck`) rather than as bone.
+  const OUTWARD_SKEL = { ...SKEL, chase: "outward", lazy: true, voiced: true, tip: "A skeleton of Outpost Island · keep clear of its sword" };
   const SHARDS_CHASE = { aggro: 12, leash: 26 };
   // The white wolf (keep-models.js `wolf`), a rig on four legs (`quad`, posed by `quadPose`), (no island keeps one now: Cold Storj's
   // are gone, and Citadel Island's before them). Left alone it prowls (`prowl`): it walks to places within
@@ -2667,7 +2670,7 @@
   // The enemies the Keep object runs (keep-foes-sim.js), by the kind its `posts` names, and the rules each takes from
   // it: a page whose numbers differ from the server's would draw them moving and striking otherwise than they do.
   const FOES_SIM = BL.keepFoesSim;
-  const SHARED_SPEC = { skeleton: SHARDS_SKEL, blue: BLUE_SKEL, green: GREEN_SKEL, frost: FROST_SKEL, yellow: YELLOW_OGRE, wolf: WOLF, troll: TROLL, goblin: GOBLIN, wraith: WRAITH, icewraith: ICE_WRAITH, blueooga: BLUE_OOGA };
+  const SHARED_SPEC = { skeleton: SHARDS_SKEL, blue: BLUE_SKEL, green: GREEN_SKEL, frost: FROST_SKEL, yellow: YELLOW_OGRE, wolf: WOLF, troll: TROLL, goblin: GOBLIN, wraith: WRAITH, icewraith: ICE_WRAITH, blueooga: BLUE_OOGA, outskeleton: OUTWARD_SKEL };
   {
     const same = (a, b) => typeof a === "number" ? typeof b === "number" && Math.abs(a - b) < 1e-9 : a === b;
     const KEYS = ["level", "hp", "respawn", "walk", "run", "near", "far", "accel", "turn", "r", "swing", "reach", "arc", "at", "grace", "tall"];
@@ -2806,8 +2809,9 @@
     env.targets.push(k.body);
     // A tame one (the courtyard's goblin) is nobody's target and stands apart from the enemies.
     if (S.tame) { st.tame.push(k); return; }
-    // One on patrol (Citadel's skeletons, Shards' goblins) stood at its post as one coming back is, so it starts walking.
-    if (S.post.patrol) foeHome(k);
+    // One on patrol (Shards' goblins) or `eager` (Outpost's) stood at its post as one coming back is, so it starts
+    // walking, or comes after whoever is near with no grace, as the Keep object's do.
+    if (S.post.patrol || S.post.eager) foeHome(k);
     st.foes.push(k);
   };
   const foeHome = (k) => {
@@ -4403,7 +4407,7 @@
   // an ogre (`boneCut`) is heard as the steel's `cut`; any other as one of the recorded strikes, at random (keep-audio.js
   // `struck`).
   const KNOCK = { far: 1.5, reel: 0.4, lean: 0.34 };
-  const boneCut = (S) => S.kind.startsWith("keep-skeleton") || S.kind.startsWith("keep-ogre");
+  const boneCut = (S) => !S.voiced && (S.kind.startsWith("keep-skeleton") || S.kind.startsWith("keep-ogre"));
   const foeHurt = (k, damage, dx, dz, hard = 1, quiet = false, ash = false) => {
     // Struck, it is pushed back along the blow: `KNOCK.far` m for a plain cut (`hard` times that), less the bigger it
     // is, slid there over a moment (`shoved`) as it reels, stopped by whatever stands behind it.

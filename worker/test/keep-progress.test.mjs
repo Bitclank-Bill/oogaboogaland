@@ -338,31 +338,29 @@ test("rule: Cold Storj's blue Oogas patrol inside its wall of dice, come after w
   assert.ok(outside.moved > 5 && outside.cuts.length === 0, "and it walks its patrol meanwhile");
 });
 
-test("rule: Citadel's skeletons patrol the ground round the castle outside its moat, come after whoever walks near one there, and leave alone whoever is inside the walls", () => {
-  const F = globalThis.BL.keepFoesSim, L = globalThis.BL.keepLayout, f = F.posts().findIndex((p) => p.chase === "citadel"), q = F.posts()[f].post;
-  assert.ok(f >= 0 && F.posts().slice(f).every((p) => p.kind === "skeleton" && p.chase === "citadel" && p.post.patrol.length > 2), "the ring keeps them on patrol, after every other enemy");
+test("rule: Outpost Island's skeletons stand about outside its courtyard, come after whoever walks near one there, and leave alone whoever is in the courtyard", () => {
+  const F = globalThis.BL.keepFoesSim, L = globalThis.BL.keepLayout, O = L.OUTPOST, f = F.posts().findIndex((p) => p.kind === "outskeleton"), q = F.posts()[f].post;
+  assert.ok(f >= 0 && F.posts().slice(f).every((p) => p.kind === "outskeleton" && p.chase === "outward" && L.outsideCourtyard(p.post.x, p.post.z)), "thirty outside the courtyard, after every other enemy");
   const run = (x, z, steps) => {
     const game = keep.create(), a = { id: 1 };
     game.join(a);
     game.message(a, keep.parse({ t: "pos", x, y: 0, z }));
-    let now = 1e6, row = null, moved = 0, swung = false;
+    let now = 1e6, row = null, swung = false;
     for (let i = 0; i < steps; i++) {
       game.step(now += 100);
       const r = game.state().land.rows.find((r) => r[0] === f);
-      if (r && row) moved += Math.hypot(r[1] - row[1], r[2] - row[2]);
       row = r || row;
       if (row && row[6] >= 0) swung = true;
     }
-    return { row, moved, swung };
+    return { row, swung };
   };
-  // A few metres out from its post, away from the moat, on the island's ground.
-  const out = Math.hypot(q.x, q.z - L.CASTLE.z), ox = q.x + q.x / out * 6, oz = q.z + (q.z - L.CASTLE.z) / out * 6, near = run(ox, oz, 60);
-  assert.ok(L.byCastle(ox, oz), "that stand is round the castle");
+  // A few metres from it toward the keep, still outside the courtyard.
+  const d = Math.hypot(q.x - O.x, q.z - O.z), nx = q.x - (q.x - O.x) / d * 1.5, nz = q.z - (q.z - O.z) / d * 1.5, near = run(nx, nz, 40);
+  assert.ok(L.outsideCourtyard(nx, nz), "that stand is outside the courtyard");
   assert.ok(near.row[10] === 1 && near.swung, "it hunts the player near it at once and swings at them");
-  // Inside the walls, across the moat from it, it walks its stretch and takes no one.
-  const ix = q.x - q.x / out * 20, iz = q.z - (q.z - L.CASTLE.z) / out * 20, inside = run(ix, iz, 120);
-  assert.ok(!L.byCastle(ix, iz) && inside.row[10] === 0, "one inside the walls is left alone");
-  assert.ok(inside.moved > 5 && !inside.swung, "and it walks its patrol meanwhile");
+  // In the courtyard by the keep, it stays at its spot and takes no one.
+  const inside = run(O.x + (q.x - O.x) / d * 20, O.z + (q.z - O.z) / d * 20, 60);
+  assert.ok(L.inCourtyard(O.x + (q.x - O.x) / d * 20, O.z + (q.z - O.z) / d * 20) && (!inside.row || inside.row[10] === 0) && !inside.swung, "one in the courtyard is left alone");
 });
 
 test("regression: a skeleton that ran a player down stood a moment within reach before it swung; it swings on arriving", () => {
