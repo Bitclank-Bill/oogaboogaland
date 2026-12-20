@@ -53,6 +53,8 @@ export const handleChats = async (request, env, url) => {
   if (!id) {
     if (request.method === "GET") return json({ chats: await listChats(env) });
     if (request.method !== "POST") return text("Method not allowed", 405);
+    if (!(await allowed(env.ROOM_LIMITER, `start-chat:${found.player.id}`)))
+      return json({ error: { code: "rate_limited", retryable: true, retryAfter: 60 } }, 429);
     const raw = await readBody(request, BODY_MAX);
     if (raw === null) return text("Too large", 413);
     let body;

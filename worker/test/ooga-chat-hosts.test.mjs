@@ -117,18 +117,26 @@ test("both entry points require an active organization ID at start and retain on
   const { checkMembership, MEMBER_TTL } = await import("../src/chat-host-membership.js");
   const w = await world(), h = host(1), body = { title: "Private member", zone: "none" };
   w.env.CHAT_MEMBERS_TOKEN = "test";
-  let reply = { state: "active", user: { id: 1 } };
+  let reply = { state: "active", user: { id: 1 } }, calls = 0, redirect;
   w.directory.checkMembership = (env, login, id) => checkMembership(env, login, id,
-    async () => typeof reply === "number" ? new Response(null, { status: reply }) : Response.json(reply));
+    async (url, init) => {
+      calls++;
+      redirect = init.redirect;
+      return typeof reply === "number" ? new Response(null, { status: reply }) : Response.json(reply);
+    });
   const start = () => startChat(w.env, h, body);
   assert.equal((await startChat(w.env, host(9), body)).code, "capability_required");
   const live = (await start()).chat;
   assert.ok(live);
+  assert.equal(redirect, "manual");
   reply = { state: "pending", user: { id: 1 } };
-  assert.equal((await start()).code, "capability_required");
+  assert.equal((await start()).code, "already_hosting");
   assert.equal(w.directory.has(live.id), true);
   await w.directory.end(live.id);
+  assert.equal((await start()).code, "rate_limited");
+  assert.equal(calls, 1, "cheap refusals spend no GitHub quota");
   now += START_GAP_MS;
+  assert.equal((await start()).code, "capability_required");
   reply = 503;
   assert.equal((await start()).code, "membership_unavailable");
   reply = { state: "active", user: { id: 2 } };
@@ -138,10 +146,34 @@ test("both entry points require an active organization ID at start and retain on
   reply = 503;
   now += MEMBER_TTL;
   await w.directory.end((await start()).chat.id);
-  now++;
+  now += START_GAP_MS;
   assert.equal((await start()).code, "membership_unavailable");
   reply = 404;
   assert.equal((await start()).code, "capability_required");
+});
+
+test("refused membership lookups spend the same bounded budget across both surfaces and a directory wake", async () => {
+  const w = await world(), body = { title: "Budget", zone: "none" };
+  let calls = 0;
+  const deny = async () => { calls++; return false; };
+  w.directory.checkMembership = deny;
+  const start = (n, island) => startChat(w.env, host(n), body, island);
+  for (let i = 0; i < 4; i++) assert.equal((await start(1, i % 2 === 0)).code, "capability_required");
+  const ctx = w.directory.ctx, again = new ChatDirectory(ctx, w.env);
+  await ctx.ready;
+  again.checkMembership = deny;
+  w.env.CHATS.getByName = () => again;
+  assert.equal((await start(1, true)).code, "rate_limited");
+  assert.equal(calls, 4);
+  for (let i = 0; i < 56; i++) {
+    const h = { ...host(2), id: "gh:" + (100 + i) };
+    assert.equal((await startChat(w.env, h, body)).code, "capability_required");
+  }
+  assert.equal((await start(3, false)).code, "rate_limited");
+  assert.equal(calls, 60);
+  now += 60000;
+  assert.equal((await start(1, false)).code, "capability_required");
+  assert.equal(calls, 61);
 });
 
 test("the directory: one chat a host, a start every five minutes, at most twenty, listed busiest first", async () => {
@@ -724,6 +756,38 @@ test("legacy land starts and standalone broadcasts are refused, two live session
   assert.ok((await start(3, "none", false)).ok);
   await w.directory.end(replies[0].chat.id);
   assert.ok((await start(4, "live")).ok);
+});
+
+test("legacy chat wakes as Voice Only, discards travel data and retries isolated Room retirement even after ending", async () => {
+  now += START_GAP_MS;
+  const w = await world();
+  const { chat } = await startChat(w.env, host(1), { title: "Before upgrade", zone: "none" });
+  const { ctx } = w.objects.get(chatName(chat.id));
+  await w.settle();
+  await ctx.storage.put({ chat: { ...await ctx.storage.get("chat"), zone: "main" }, copy: { opened: true, walkers: ["gh:1"] }, looks: "old" });
+  let tries = 0;
+  w.env.ROOM = { getByName: (name) => name === "island" ? { chatMembers: async () => ({ ok: true }) } : {
+    async copyEnd() {
+      if (name !== chatName(chat.id)) throw Error("wrong target");
+      if (!tries++) throw Error("unreachable");
+      return { ok: true };
+    }
+  } };
+  const a = new Audience(ctx, w.env);
+  await ctx.ready;
+  assert.equal(a.chat.zone, "none");
+  assert.equal(a.roles.host, "gh:1");
+  assert.equal((await ctx.storage.get("chat")).zone, "none");
+  for (const key of ["copy", "looks"]) assert.equal(await ctx.storage.get(key), undefined);
+  await a.alarm();
+  assert.equal(await ctx.storage.get("copyGone"), chat.id);
+  await a.endChat("ended");
+  const after = new Audience(ctx, w.env);
+  await ctx.ready;
+  await after.alarm();
+  assert.equal(tries, 2);
+  assert.equal(await ctx.storage.get("copyGone"), undefined);
+  assert.equal(await ctx.storage.get("chat"), undefined);
 });
 
 test("a rename reaches a held host: their tile changes for everyone, and a wake keeps the new name", async () => {

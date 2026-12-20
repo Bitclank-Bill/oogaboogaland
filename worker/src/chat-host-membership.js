@@ -6,7 +6,7 @@ export const checkMembership = async (env, login, id, ask = fetch) => {
   try {
     const res = await ask("https://api.github.com/orgs/OogaBoogaX/memberships/" + encodeURIComponent(login), {
       headers: { Authorization: "Bearer " + env.CHAT_MEMBERS_TOKEN, Accept: "application/vnd.github+json",
-        "User-Agent": "OogaBoogaLand-Chat" }, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(4500),
+        "User-Agent": "OogaBoogaLand-Chat" }, redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(4500),
     });
     if (res.status === 404) return false;
     if (!res.ok) return null;

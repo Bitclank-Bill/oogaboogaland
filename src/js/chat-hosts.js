@@ -68,7 +68,11 @@
   const clean = (text, max) => typeof text === "string" ? text.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, "").trim().slice(0, max) : "";
   const ZONES = ["none", "live"];
   const ZONE_NAMES = { none: "Voice Only", live: "Go Live" };
-  const shareUrl = (id) => "https://ooga.chat/" + id;
+  const STAGING_CHAT = "https://ooga-chat-staging.wickedsmartbitcoin.workers.dev";
+  const shareUrl = (id, origin = window.location.origin) => {
+    const staging = origin === STAGING_CHAT || origin === "https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev";
+    return (staging ? STAGING_CHAT : "https://ooga.chat") + "/" + id;
+  };
   const rosterZone = () => "main";
   // A chat's land as its tag says it, short (the Chats list's rows, the preview, the chat's own title), its whole name the tag's title.
   const ZONE_TAGS = { none: "Voice", live: "Live" };
