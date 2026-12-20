@@ -21,6 +21,7 @@
   const EAT_RATE = 1 / 20;
   const CHEW_PERIOD = 3.2;
   const AMMO_MAX = 30, AMMO_PER_BANANA = 3, RELOAD_PERIOD = 1.2, BURST_ROUNDS = 3, BURST_STEP = 0.09, SHOT_PERIOD = 0.44;
+  const AIM_LAP = SHOT_PERIOD * AMMO_MAX / BURST_ROUNDS;
   const FOCUSED_AUTO_HOLD = 0.12;
   // A push into the hammock (hub-hammock.js `bump`), k from 0 to 1 over PUSH_TIME: how far both arms are taken from whatever the walk
   // or stand pose has them doing to PUSH_REACH (just past level, as pushing someone on a swing). They ease out with the bed's own shove
@@ -3718,7 +3719,8 @@
         clubSlingProfile: clubSlingProfile(cave.parts.club.geometry),
         clubTorsoBounds: BL.scene.boundsOf(cave.parts.torso.geometry),
         work: { phase: "", site: 0, plannedSite: -1, targetReady: false, aimReady: false, aimSample: i, index: 0, place: -1, blocked: false, blockedTime: 0, gait: 0, timer: i * 0.137, emptyTime: 0, rest: 0, reloadSlot: false, reservedAt: Infinity, direct: false, position: { x: 0, y: 0, z: 0 }, target: { x: 0, y: 0, z: 0 },
-          sight: { x: 0, y: 0, z: 0 }, sightSite: -1, drawnTarget: null },
+          sight: { x: 0, y: 0, z: 0 }, sightSite: -1, drawnTarget: null,
+          aimSeed: math.fnv1a(contributor.name), aimAt: -1, loop: 0, offset: 0, direction: 1 },
         slot: null,
         pileApproach: false,
         index: i,
@@ -4844,12 +4846,12 @@
       if (node.geometry.straight) setVec(node.rotation, Math.atan2(-dy, Math.hypot(dx, dz)), Math.atan2(dx, dz), 0);
       else setVec(node.rotation, 0, Math.atan2(dx, dz), 0.6);
     };
-    // Passive NPCs generate no projectiles; their work routine keeps its poses. A ghost track's round (npc-ghosts.js,
-    // while a player drives that Ooga elsewhere) is shown and sent to the room's followers as the replay is: flight
-    // only, no hits, no reach, no reactions.
+    // Doorway sweeps and ghost tracks show only the flight. The host records it for followers like any
+    // other visual replay, with no hits, reach or reactions.
+    const visibleWorkShot = (cave) => cave.ghostTrack || cave.work.phase === "shoot" && workSites?.[cave.work.site]?.aimLoops;
     const fireBullet = (cave, spot) => {
       if (cave.nonInteractive) {
-        if (!cave.ghostTrack) return;
+        if (!visibleWorkShot(cave)) return;
         BL.scene.updateWorld(cave.root);
         const h = cave.traits.height;
         math.mat4.transformPoint(MUZZLE, cave.parts.gun.world, 0, GUN_MUZZLE_Y * h, GUN_MUZZLE_Z * h);
@@ -4912,7 +4914,7 @@
     // A shot replayed from the NPC host: the same flight, with no hits, no mirror crossing and no gorilla
     // impact (the host's events carry those).
     const showShot = (cave, fx, fy, fz, tx, ty, tz) => {
-      if (cave?.nonInteractive && !cave.ghostTrack) return;
+      if (cave?.nonInteractive && !visibleWorkShot(cave)) return;
       const bullet = bulletPool[bulletIdx++ % bulletPool.length], node = bullet.node;
       node.geometry = models.bananaGeometry(); setVec(node.scale, models.BANANA_AMMO_SCALE, models.BANANA_AMMO_SCALE, models.BANANA_AMMO_SCALE);
       if (ctx.shotGeometry?.(cave)) { node.geometry = ctx.shotGeometry(cave); setVec(node.scale, 1, 1, 1); } // HALLOWEEN: the hunt's rocks
@@ -5445,10 +5447,10 @@
       poseWeapon(cave);
       return true;
     };
-    const emitWeaponShot = (cave) => {
+    const emitWeaponShot = (cave, late = 0) => {
       const w = cave.weapon, p = cave.root.position, spot = w.burstTarget;
       if (w.burstWork && workBodyTarget) {
-        if (!aimWork(cave, workSites[cave.work.site])) return false;
+        if (!aimWork(cave, workSites[cave.work.site], late)) return false;
         setVec(spot, cave.work.target.x, cave.work.target.y, cave.work.target.z);
       }
       const spread = w.burstPlayerAim && cave === player && w.aiming;
@@ -5628,7 +5630,7 @@
       // Keep the normal magazine-sized catch-up bound in unlimited debug mode.
       let shots = 0;
       while ((w.burstRemaining || w.triggerHeld) && (w.unlimited || w.ammo > 0) && w.burstTimer <= 1e-9 && shots++ < AMMO_MAX) {
-        if (!emitWeaponShot(cave)) { stopBurst(cave); break; }
+        if (!emitWeaponShot(cave, -w.burstTimer)) { stopBurst(cave); break; }
         if (w.burstRemaining) w.burstRemaining--;
         w.burstTimer += BURST_STEP;
         if (w.triggerHeld) w.cooldown = Math.max(0, w.burstTimer);
@@ -7803,20 +7805,40 @@
         cave.parts.head.rotation.y = 0;
       }
     };
-    // A burst samples a different point every round. Solve shots and clearance at those exact points,
-    // then advance the displayed body, head and rifle together just once per frame, even on a catch-up burst.
+    // Mix the handle with the station arrival time once per visit. The island's clock is shared by pages
+    // following the same trip. Use separate bits for the loop, direction and starting fraction.
+    const startAim = (cave, site) => {
+      if (!site.aimLoops) return;
+      const work = cave.work;
+      work.aimAt = cave.follow ? cave.follow.aimAt : elapsed * 1000;
+      let seed = work.aimSeed ^ Math.round(work.aimAt);
+      seed = Math.imul(seed ^ seed >>> 16, 0x7feb352d);
+      seed = Math.imul(seed ^ seed >>> 15, 0x846ca68b);
+      seed ^= seed >>> 16;
+      work.loop = (seed & 255) % site.aimLoops;
+      work.direction = seed & 256 ? 1 : -1;
+      work.offset = (seed >>> 9) / 0x800000;
+    };
+    // Ease between body parts once per frame. A doorway already moves continuously, so following its
+    // current point directly keeps the displayed rifle on the same path as the shots.
     const trackWork = (cave, dt) => {
       const work = cave.work, target = work.target, sight = work.sight;
-      const k = work.sightSite === work.site ? 1 - Math.exp(-10 * dt) : 1;
+      const sweep = work.targetReady && workSites[work.site]?.aimLoops;
+      const k = !sweep && work.sightSite === work.site ? 1 - Math.exp(-10 * dt) : 1;
       work.sightSite = work.site;
       setVec(sight, lerp(sight.x, target.x, k), lerp(sight.y, target.y, k), lerp(sight.z, target.z, k));
       faceWork(cave, sight);
     };
-    const aimWork = (cave, site) => {
+    const aimWork = (cave, site, late = 0) => {
       const work = cave.work, p = cave.root.position;
       work.targetReady = work.aimReady = false;
       if (workBodyTarget) {
-        work.aimSample = cave.weapon.shotsFired + cave.index;
+        if (site.aimLoops) {
+          // Every bullet keeps the loop and fraction from its own shot, including two rounds in one frame.
+          const age = (cave.follow ? cave.follow.clock : elapsed) - work.aimAt / 1000 - late;
+          const phase = work.offset + work.direction * age / AIM_LAP;
+          work.aimSample = work.loop + (phase - Math.floor(phase));
+        } else work.aimSample = cave.weapon.shotsFired + cave.index;
         work.targetReady = !!workBodyTarget(cave, work.target, work.aimSample);
         if (!work.targetReady) {
           // Carry the rifle while watching the approaching companion. This
@@ -7889,6 +7911,7 @@
         }
         if (walkWorkTo(cave, work.position, dt, !site.approachDistance)) {
           work.phase = "shoot"; work.direct = false; work.timer = 0.2 + cave.index * 0.07; work.emptyTime = work.blockedTime = 0;
+          startAim(cave, site);
           aimWork(cave, site);
         }
       } else if (work.phase === "shoot") {
@@ -8011,7 +8034,7 @@
         const site = workSites && workSites[f.site];
         work.phase = "shoot"; a.kind = "work"; w.equipped = true;
         if (site && site.target) {
-          // Keep following the next shot between bursts instead of returning to the mouth's centre.
+          if (site.aimLoops && work.aimAt !== f.aimAt) startAim(cave, site);
           aimWork(cave, site);
           if (f.act === FOLLOW_FIRE && canFire(cave)) fireWeapon(cave, work.target);
         }

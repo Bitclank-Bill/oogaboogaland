@@ -60,6 +60,30 @@
   const LAB_ENTRY_GOAL = -1;
   const LAB_ROUTE_START = -2.5;
   const LAB_TURN_SPEED = 6;
+  // Sample equal distances round each closed doorway path once. Interpolating between these points keeps
+  // the rifle moving through the turns and lets an in-flight round recover its own exact launch target.
+  const AIM_STEPS = 256;
+  const aimLoop = (across, height) => {
+    const length = new Float64Array(AIM_STEPS + 1), points = new Float32Array(2 * (AIM_STEPS + 1));
+    for (let i = 1; i <= AIM_STEPS; i++) {
+      const a = TAU * (i - 1) / AIM_STEPS, b = TAU * i / AIM_STEPS;
+      length[i] = length[i - 1] + Math.hypot(across(b) - across(a), height(b) - height(a));
+    }
+    for (let i = 0, j = 1; i < AIM_STEPS; i++) {
+      const d = length[AIM_STEPS] * i / AIM_STEPS;
+      while (length[j] < d) j++;
+      const a = TAU * (j - 1 + (d - length[j - 1]) / (length[j] - length[j - 1])) / AIM_STEPS;
+      points[2 * i] = across(a); points[2 * i + 1] = height(a);
+    }
+    points[2 * AIM_STEPS] = points[0]; points[2 * AIM_STEPS + 1] = points[1];
+    return points;
+  };
+  const AIM_LOOPS = [
+    aimLoop(a => -1.8 * Math.cos(a), a => 0.5 * Math.sin(2 * a)), // figure eight
+    aimLoop(a => 1.8 * Math.sin(a), a => 0.5 * Math.cos(a)), // oval
+    aimLoop(a => 1.8 * Math.sin(a), a => 0.72 * Math.sin(a) ** 2 - 0.27 * Math.cos(a) - 0.23), // banana
+    aimLoop(a => -1.8 * Math.cos(a), a => 0.5 * Math.sin(3 * a)) // triple loop
+  ];
   // B.C.A.: how many points a walk in the office takes, its pace, the time to sit or stand, one abacus stroke, and
   // each part of the desk routine's span in seconds, [least, most].
   const OFFICE_POINTS = 6, OFFICE_SPEED = 1.1, OFFICE_SIT = 1, OFFICE_SWIVEL = 0.8, OFFICE_STROKE = 1.1;
@@ -99,6 +123,7 @@
       if (index >= 0) officeOf[index] = { ...office, site: index, desks: new Array(office.stations.length).fill(null), waiting: new Array(office.waits.length).fill(null) };
     }
     const suitClip = offices.length ? BL.agent.suitClip(offices[0].mouth) : null;
+    for (let i = 0; i < sites.length; i++) sites[i].aimLoops = i === labSite || officeOf[i] ? AIM_LOOPS.length : 0;
     const labNodes = new Float64Array(16 * 3), labHeadings = new Float64Array(16), labCosts = new Float64Array(16), labTimes = new Float64Array(16), labWaits = new Float64Array(16), labFixed = new Uint8Array(16), labPrevious = new Int8Array(16), labQueue = new Uint8Array(16);
     const labEdges = new Uint8Array(16 * 16 * 2), labEdgeWaits = new Float64Array(16 * 16 * 2), labEdgeTimes = new Float64Array(16 * 16 * 2);
     const labPenalties = new Float64Array(16 * 16);
@@ -7988,11 +8013,13 @@
         || e.phase !== "work" && !(e.phase === "travel" && e.route === "enter")) return false;
       const p = e.root.position;
       if (e.site === labSite ? !insideLab(p.x, p.y, p.z) : caveAt(p.x, p.y, p.z) !== cave.work.site) return false;
-      if (e.site === labSite || officeOf[e.site]) {
+      if (sites[e.site].aimLoops) {
         // The entrance transforms incoming bananas; desk workers are never
         // projectile targets behind equipment or another scientist.
-        sitePoint(sites[e.site], Math.sin((sample + e.index) * 2.39996323) * 1.8, 0.5, out);
-        out.y += 1.3 + (Math.sin(sample * 1.7 + e.index) * 0.5 + 0.5);
+        const loop = Math.floor(sample), path = AIM_LOOPS[loop], step = (sample - loop) * AIM_STEPS;
+        const i = Math.floor(step), k = step - i, j = 2 * i;
+        sitePoint(sites[e.site], BL.math.lerp(path[j], path[j + 2], k), 0.5, out);
+        out.y += 1.8 + BL.math.lerp(path[j + 1], path[j + 3], k);
         return true;
       }
       e.gorilla.bodyTarget(out, sample);
