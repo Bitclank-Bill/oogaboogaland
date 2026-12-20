@@ -349,7 +349,7 @@
   // Use the authored pack anchor or sit on top of the rendered mesh.
   const fitPetPack = (node, pack, flame) => {
     const at = node.packAt, authored = at ? at.scale : 0.25;
-    const jets = at && node.reptile && node.petSize === "large" ? BL.hubModels.crocJets() : null;
+    const jets = at && node.reptile && node.petSize === "large" ? BL.reptilePets.crocJets() : null;
     pack.geometry = jets ? jets.pack : BL.hubModels.jetpack();
     flame.geometry = jets ? jets.flame : BL.hubModels.jetFlame();
     // Scale all four plumes together about the nozzle plane, straight down.
