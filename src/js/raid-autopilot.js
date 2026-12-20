@@ -1137,7 +1137,9 @@
   const backTurn = (kind) => kind === SHOT.STAND || kind === SHOT.PRONE || kind === SHOT.JUMP;
   // Keep the enemy scan independent of changes in the pilot's route and fight plan.
   // A truck can override the whole input. Otherwise keep following the route.
-  const AIM_LEVEL = -1, AIM_HIGH = -2;
+  // Read the button once so the first high target does not change the
+  // input lookups in the pilot's movement loop.
+  const AIM_LEVEL = -1, AIM_HIGH = -2, UP_BUTTON = IN.UP;
   const roadThreat = (s, st, air, fire) => {
     const x = s.px[0], y = s.py[0], muzzle = y + FORWARD;
     // The threat it fires at on its way: the nearest live enemy on the screen, up when it is above (as the climb's).
@@ -1213,7 +1215,7 @@
     const fire = s.prevInput & IN.FIRE ? 0 : IN.FIRE, x = s.px[0], y = s.py[0], air = s.pPose[0] === POSE.JUMP;
     const threat = roadThreat(s, st, air, fire);
     if (threat >= 0) return threat;
-    const up = threat === AIM_HIGH ? IN.UP : 0, boss = s.phase === PHASE.BOSS;
+    const up = threat === AIM_HIGH ? UP_BUTTON : 0, boss = s.phase === PHASE.BOSS;
     const node = air ? -1 : nodeNow(s, st, plan), tgt = pickTarget(s, memo, boss, node);
     if (air) {
       const n = memo[MEMO.NODE];

@@ -3991,6 +3991,12 @@ void main() {
       rec.instanceBuffer = buffer;
       rec.instanceFirst = first;
     };
+    // Keep this copy independent of stream growth and records settling on
+    // the GPU. Only the live prefix belongs to the current frame.
+    const copyInstances = (dst, offset, src, count) => {
+      if (count === src.length) dst.set(src, offset);
+      else for (let k = 0; k < count; k++) dst[offset + k] = src[k];
+    };
     const flushInstanceStream = () => {
       const stream = instanceStream, minimum = INSTANCE_FLOATS * 256;
       let need = 0, total = 0, extra = 0;
@@ -4040,8 +4046,7 @@ void main() {
         const offset = rec.streamFirst * INSTANCE_FLOATS;
         // Borrow batch storage only during this copy; no alias survives a frame or overwrites the caller's array.
         // Copy only live floats without allocating a subarray view for every record.
-        if (count === source.length) stream.data.set(source, offset);
-        else for (let k = 0; k < count; k++) stream.data[offset + k] = source[k];
+        copyInstances(stream.data, offset, source, count);
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, stream.buffer);
       // bufferData with a live source span replaces storage in one call. A second pose

@@ -739,21 +739,9 @@
         FAN_X[i] = k === mid ? AIM_X[aim] : Math.cos(a); FAN_Y[i] = k === mid ? AIM_Y[aim] : Math.sin(a);
       }
     }
-    // One bullet into a free slot, which `fire` has made sure of, from SHOT: at x, y and, in a room, depth z, along dx, dy
-    // and dz into it (z and dz 0 along the front line and on other stages), at speed v. `fire` fills SHOT in place, so
-    // no number is passed to a call (see BOUNDS).
-    const SHOT = new Float64Array(7);   // x, y, z, dx, dy, dz, v
     // The last successful trigger per player, including shots spent before the next frame. Only the
     // view reads this, so a point-blank hit still sounds and flashes once for the whole volley.
     const volley = { count: new Uint32Array(PLAYERS), weapon: new Uint8Array(PLAYERS), at: new Float32Array(3 * PLAYERS) };
-    const shoot = (p, kind) => {
-      let b = 0;
-      while (s.bLive[b]) b++;
-      const v = SHOT[6];
-      s.bLive[b] = 1; s.bOwner[b] = p; s.bKind[b] = kind; s.bAge[b] = 0;
-      s.blx[b] = s.bx[b] = SHOT[0]; s.bly[b] = s.by[b] = SHOT[1]; s.bz[b] = SHOT[2];
-      s.bvx[b] = SHOT[3] * v; s.bvy[b] = SHOT[4] * v; s.bvz[b] = SHOT[5] * v / TUNE.ROOM_DEPTH;
-    };
     // A shot of player p's weapon from the muzzle along its aim, whole or not at all: from MUZZLE's point for the pose and
     // the aim (mirrored facing left). The corkscrew flies at its own CORK_V (CORK_RAPID_V with rapid fire).
     const fire = (p, wait = 0) => {
@@ -773,27 +761,19 @@
       const x = s.px[p] + muzzle[0] * (depth ? dx : face), y = s.py[p] + muzzle[1], z = depth ? muzzle[0] * dy / TUNE.ROOM_DEPTH : 0;
       volley.count[p]++; volley.weapon[p] = w;
       volley.at[3 * p] = x; volley.at[3 * p + 1] = y; volley.at[3 * p + 2] = z;
-      if (depth) {
-        // Up and up-forward fly into a room: the aim's rise is depth, and the shot flies level at the height of the pose's
-        // forward point, starting that point's forward reach along the aim.
-        SHOT[1] = y; SHOT[4] = 0; SHOT[6] = v * TUNE.ROOM_SHOT_SCALE;
-        if (w === WEAPON.FAN) {
-          SHOT[0] = x; SHOT[2] = z;
-          for (let k = 0, i = aim * n; k < n; k++, i++) { SHOT[3] = FAN_X[i]; SHOT[5] = FAN_Y[i]; shoot(p, w); }
-        } else if (w === WEAPON.BEAM) {
-          SHOT[3] = dx; SHOT[5] = dy;
-          for (let k = 0; k < n; k++) { SHOT[0] = x + k * TUNE.BEAM_GAP * dx; SHOT[2] = z + k * TUNE.BEAM_GAP * dy / TUNE.ROOM_DEPTH; shoot(p, w); }
-        } else { SHOT[0] = x; SHOT[2] = z; SHOT[3] = dx; SHOT[5] = dy; shoot(p, w); }
-        return true;
+      // The whole volley fits. Walk the free slots once in order, writing
+      // directly into the pool. In a room an upward shot rises into depth.
+      const speed = depth ? v * TUNE.ROOM_SHOT_SCALE : v, beam = w === WEAPON.BEAM;
+      for (let k = 0, b = 0; k < n; k++, b++) {
+        while (s.bLive[b]) b++;
+        const i = aim * n + k, vx = w === WEAPON.FAN ? FAN_X[i] : dx, vy = w === WEAPON.FAN ? FAN_Y[i] : dy;
+        const gap = k * TUNE.BEAM_GAP;
+        s.bLive[b] = 1; s.bOwner[b] = p; s.bKind[b] = w; s.bAge[b] = 0;
+        s.blx[b] = s.bx[b] = beam ? x + gap * dx : x;
+        s.bly[b] = s.by[b] = beam && !depth ? y + gap * dy : y;
+        s.bz[b] = beam && depth ? z + gap * dy / TUNE.ROOM_DEPTH : z;
+        s.bvx[b] = vx * speed; s.bvy[b] = depth ? 0 : vy * speed; s.bvz[b] = depth ? vy * speed / TUNE.ROOM_DEPTH : 0;
       }
-      SHOT[2] = 0; SHOT[5] = 0; SHOT[6] = v;
-      if (w === WEAPON.FAN) {
-        SHOT[0] = x; SHOT[1] = y;
-        for (let k = 0, i = aim * n; k < n; k++, i++) { SHOT[3] = FAN_X[i]; SHOT[4] = FAN_Y[i]; shoot(p, w); }
-      } else if (w === WEAPON.BEAM) {
-        SHOT[3] = dx; SHOT[4] = dy;
-        for (let k = 0; k < n; k++) { SHOT[0] = x + k * TUNE.BEAM_GAP * dx; SHOT[1] = y + k * TUNE.BEAM_GAP * dy; shoot(p, w); }
-      } else { SHOT[0] = x; SHOT[1] = y; SHOT[3] = dx; SHOT[4] = dy; shoot(p, w); }
       return true;
     };
     // An enemy slot takes one bullet's damage from player `owner`, none while shut. True when that hit destroyed it: the
@@ -1023,7 +1003,21 @@
       }
       s.ey[i] = y; s.evy[i] = vy;
     };
+    // Items are centred on their slot. Test their feet before committing
+    // the offset to the float buffer, so a settled pickup needs no stores.
     const fall = (i, dt) => {
+      const item = s.eType[i] === ENEMY.ITEM;
+      if (item) {
+        if (!NLIFT && !NBASIN && s.evy[i] === 0) {
+          const foot = s.ey[i] - TUNE.ITEM_HALF, row = Math.floor(foot / CELL);
+          if (row * CELL === foot && cell(Math.floor(s.ex[i] / CELL), row - 1) !== KIND.EMPTY) return;
+        }
+        s.ey[i] -= TUNE.ITEM_HALF;
+      }
+      fallFeet(i, dt);
+      if (item) s.ey[i] += TUNE.ITEM_HALF;
+    };
+    const fallFeet = (i, dt) => {
       // A rising tide sets a walker not rising whose feet stand in water it made on top of it; a belt carries a belted one.
       if (NBASIN && s.evy[i] <= 0) { TIDEQ[0] = s.ey[i]; if (tideLift(Math.floor(s.ex[i] / CELL))) { s.ey[i] = TIDEQ[0]; s.evy[i] = 0; } }
       if (NBELT && BELTED[s.eType[i]] && s.evy[i] <= 0) ride(i, dt);

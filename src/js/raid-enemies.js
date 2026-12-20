@@ -72,7 +72,7 @@
 //   cellAt(col, row), colOf(x), wallAt(x, y, h)    the stage grid (a room's floor and side walls), and a solid cell in
 //                                                  x's column from y to y + h
 //   walled(slot, dt)                               a walker at its evx for dt runs its standing body into a solid cell
-//   fall(slot, dt)                                 a walker's feet under gravity, held up as the Ooga's are
+//   fall(slot, dt)                                 gravity and support for a walker's feet or an item's centre
 //   liftq, liftUnder(col), liftTops                a lift a body in column col crossed down onto this step: write its
 //                                                  height at the step's start and end into liftq[0] and [1]; the
 //                                                  highest such lift's index, or -1; liftTops[k] its top at the end
@@ -263,15 +263,17 @@
   };
   // RUNNER: sets off toward the nearest Ooga and keeps going, off any ledge it runs out of, turning back at a wall; at
   // RUNNER_V running left and RUNNER_RIGHT_V running right, as the reference's soldier.
+  const setRun = (ctx, i, left) => {
+    ctx.state.evx[i] = left ? -ctx.TUNE.RUNNER_V : ctx.TUNE.RUNNER_RIGHT_V;
+  };
   const runnerInit = (ctx, i) => {
-    const s = ctx.state, p = ctx.nearest(i);
-    s.evx[i] = p >= 0 && ctx.side[0] === 1 ? -ctx.TUNE.RUNNER_V : ctx.TUNE.RUNNER_RIGHT_V;
-    next(s, i);
+    setRun(ctx, i, ctx.nearest(i) >= 0 && ctx.side[0] === 1);
+    next(ctx.state, i);
   };
   const runnerRun = (ctx, i, dt) => {
-    const s = ctx.state;
-    if (ctx.walled(i, dt)) s.evx[i] = s.evx[i] > 0 ? -ctx.TUNE.RUNNER_V : ctx.TUNE.RUNNER_RIGHT_V;
-    else s.ex[i] = s.ex[i] + s.evx[i] * dt;
+    const s = ctx.state, vx = s.evx[i];
+    if (ctx.walled(i, dt)) setRun(ctx, i, vx > 0);
+    else s.ex[i] += vx * dt;
     ctx.fall(i, dt);
     if (ctx.offScreen(i)) ctx.free(i);
   };
@@ -468,7 +470,7 @@
   // In a room it comes forward from its depth to the front line at ITEM_DRIFT as it falls, and rests there at depth 0.
   const itemRest = (ctx, i, dt) => {
     const s = ctx.state, T = ctx.TUNE;
-    s.ey[i] -= T.ITEM_HALF; ctx.fall(i, dt); s.ey[i] += T.ITEM_HALF;
+    ctx.fall(i, dt);
     if (s.ez[i] > 0) { const z = s.ez[i] - T.ITEM_DRIFT / T.ROOM_DEPTH * dt; s.ez[i] = z > 0 ? z : 0; }
     if (ctx.offScreen(i)) ctx.free(i);
   };

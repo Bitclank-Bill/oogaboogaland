@@ -1415,10 +1415,10 @@
   // One effect or pose per frame from stage entry. The renderer still handles an early
   // first appearance or a lost context through the normal draw path.
   let variantAt = 0;
-  // Keep the animated triples numeric across stage changes. Quaternion parts use
-  // a separate matrix path and retain their original vectors.
+  // Quaternion parts also animate their translation and scale (the rifle
+  // and its arm). Keep all of a stage's triples on the same numeric shape.
   const prepareTransforms = (node) => {
-    if (!node.quaternion && !(node.position instanceof TransformVector)) {
+    if (!(node.position instanceof TransformVector)) {
       node.position = new TransformVector(node.position);
       node.rotation = new TransformVector(node.rotation);
       node.scale = new TransformVector(node.scale);
