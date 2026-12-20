@@ -141,7 +141,7 @@
   const DEFAULT_MOON = { x: 0, y: -1, z: 0 };
   const DEFAULT_STAR_MATRIX = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
   const CULL_MARGIN = 1;
-  // Frames a shadow caster must hold still before it bakes into the static shadow map; each demotion doubles a
+  // Normal settling time after the initial stable-room bake. Each demotion doubles a
   // record's wait up to 32 times this, so fidgeting crew parts stop costing a rebake every few seconds.
   const SHADOW_SETTLE = 30;
   const MIRROR_EPSILON = 1e-7;
@@ -3258,7 +3258,7 @@ void main() {
     };
     // Static casters live in a cached depth map (res.shadow.staticFb) baked under shadowBaked; the working map
     // starts each frame as a copy of it and takes only the moving casters.
-    let shadowFrame = 0, shadowBake = 0, shadowBakedCount = 0, shadowStaticValid = false, shadowSubset = 0, shadowDraws = 0, shadowStaticRebuilds = 0;
+    let shadowFrame = 0, shadowBake = 0, shadowBakedFrame = -1, shadowBakedCount = 0, shadowStaticValid = false, shadowSubset = 0, shadowDraws = 0, shadowStaticRebuilds = 0;
     const shadowPrev = new Float32Array(16), shadowBaked = new Float32Array(16);
     const mirrorEye = { x: 0, y: 0, z: 0 };
     const mirrorTarget = { x: 0, y: 0, z: 0 };
@@ -4656,6 +4656,10 @@ void main() {
     const casterPoses = new WeakMap();
     let stableCasters=false;
     const markShadowStatic = (promote) => {
+      // The first steady sample records the casters but bakes an empty map.
+      // Fill it on the next sample from unchanged poses, without waiting for
+      // the periodic promotion. Later arrivals keep the normal settling time.
+      const first = stableCasters && shadowStaticValid && shadowBakedCount === 0;
       let baked = 0, changed = false;
       for (let i = 0; i < activeRecords.length; i++) {
         const rec = activeRecords[i];
@@ -4667,10 +4671,12 @@ void main() {
           rec.shadowChanged = shadowFrame;
         }
         const was = rec.shadowBake === shadowBake;
-        if(stableCasters && known && rec.shadowChanged===shadowFrame)rec.shadowMobile=true;
+        const unchanged = rec.shadowChanged <= shadowBakedFrame;
+        if(stableCasters && known && (rec.shadowChanged===shadowFrame || was && !unchanged))rec.shadowMobile=true;
         // Promote settled scenery together. A moved, clipped or removed caster still invalidates immediately.
-        const eligible=!stableCasters || (!rec.shadowMobile && (was || !shadowStaticValid || promote));
-        rec.shadowStatic = eligible && shadowFrame - rec.shadowChanged >= rec.shadowSettle && n > 0 && !!rec.mesh && rec.lightVisible && rec.geometry.castShadow !== false && !rec.geometry.mirrorRippleOnly;
+        const early = stableCasters && (first || was) && unchanged;
+        const eligible = !stableCasters || !rec.shadowMobile && (early || !shadowStaticValid || promote);
+        rec.shadowStatic = eligible && (early || shadowFrame - rec.shadowChanged >= rec.shadowSettle) && n > 0 && !!rec.mesh && rec.lightVisible && rec.geometry.castShadow !== false && !rec.geometry.mirrorRippleOnly;
         if (was) baked++;
         if (was !== rec.shadowStatic) changed = true;
       }
@@ -5663,9 +5669,12 @@ void main() {
     // even after KHR_parallel_shader_compile reports a completed link.
     const prepareProjection = (drawNow = false) => {
       if (lost || failure) return;
-      const set = projectedPrograms(res.programs, false, true, drawNow);
-      if (!drawNow || set.primed) return;
-      set.primed = true;
+      // The arrival mirror can face away from the tiled hall. Link both
+      // paths here so walking west cannot trigger a first link or draw.
+      const chapel = projectedPrograms(res.programs, false, true, drawNow);
+      const hall = projectedPrograms(res.programs, false, false, drawNow);
+      if (!drawNow || chapel.primed && hall.primed) return;
+      chapel.primed = hall.primed = true;
       gl.bindFramebuffer(gl.FRAMEBUFFER, res.fbo.scene);
       // One degenerate triangle with the real mesh and instance layouts.
       // Zero-filled vertices issue a draw without changing any scene pixels.
@@ -5680,11 +5689,11 @@ void main() {
       }
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, res.shadow.tex);
-      const draw = () => {
+      const draw = set => {
         for (const program of set.own) {
           gl.useProgram(program.prog);
           bindMatrixTexture(program);
-          gl.uniform1i(program.u.uCharacterProjection, 3);
+          if (program.u.uCharacterProjection) gl.uniform1i(program.u.uCharacterProjection, 3);
           if (program === set.plainDepth) gl.colorMask(false, false, false, false);
           gl.drawElementsInstanced(gl.TRIANGLES, 3, gl.UNSIGNED_SHORT, 0, 1);
           if (program === set.plainDepth) gl.colorMask(true, true, true, true);
@@ -5696,7 +5705,7 @@ void main() {
           }
         }
       };
-      draw();
+      draw(chapel); draw(hall);
       // Automatic quality can drop MSAA and bloom before the crossing.
       if (res.fbo.bright) {
         const fb = gl.createFramebuffer(), color = createRenderbuffer(1, 1, gl.RGBA8, 0);
@@ -5704,7 +5713,7 @@ void main() {
         gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
         gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color);
         gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
-        draw();
+        draw(chapel); draw(hall);
         gl.deleteFramebuffer(fb);
         gl.deleteRenderbuffer(color); gl.deleteRenderbuffer(depth);
       }
@@ -7540,6 +7549,7 @@ void main() {
             } else if (rec.shadowBake === shadowBake) rec.shadowSettle = Math.min(rec.shadowSettle * 2, SHADOW_SETTLE * 32);
           }
           shadowBake++;
+          shadowBakedFrame = shadowFrame;
           shadowBaked.set(lightViewProj);
           shadowStaticValid = true;
           shadowStaticRebuilds++;
