@@ -330,14 +330,14 @@
       return next % pool.length;
     };
     // Every layer of an accepted cue starts from the same audio sample, including delayed notes.
-    // Keep the index into the repeat gate's clock so a burst only reads currentTime once.
-    let cueId = 0;
+    // Share the clock sample across the layers without reloading it from the repeat gate.
+    let cueAt = 0;
     // A cue's repeat gate: false when the same cue played under GAP seconds ago.
     const fresh = (id) => {
       if (!ready) return false;
       const now = ctx.currentTime;
       if (now - last[id] < GAP) return false;
-      cueId = id;
+      cueAt = now;
       last[id] = now;
       return true;
     };
@@ -348,17 +348,19 @@
       frequency.cancelScheduledValues(at);
       v.gain.gain.cancelScheduledValues(at);
     };
-    // A gain envelope on `g` from `at`: up to `peak` over `attack`, down to silence by `at + seconds`, then shut.
-    const envelope = (g, peak, attack, seconds, at) => {
+    // Share the pitch ramp's end time with the gain envelope. Keep the
+    // original peak and pitch when in range to avoid boxing them again.
+    // Gain rises to peak over attack, falls to silence by end, then shuts.
+    const envelope = (g, peak, attack, end, at) => {
       g.setValueAtTime(0.0001, at);
-      g.exponentialRampToValueAtTime(Math.max(0.0002, peak), at + attack);
-      g.exponentialRampToValueAtTime(0.0001, at + seconds);
-      g.setValueAtTime(0, at + seconds + 0.005);
+      g.exponentialRampToValueAtTime(peak < 0.0002 ? 0.0002 : peak, at + attack);
+      g.exponentialRampToValueAtTime(0.0001, end);
+      g.setValueAtTime(0, end + 0.005);
     };
     // A tone `delay` seconds from now: its pitch sliding from f0 to f1 over `seconds` under the envelope, with a
     // vibrato of `vib` hertz deep at `rate` hertz (none when `vib` is 0).
     const tone = (shape, f0, f1, attack, seconds, peak, delay, rate, vib) => {
-      const at = last[cueId] + delay, i = pick(tones, toneNext, at), v = tones[i];
+      const at = delay ? cueAt + delay : cueAt, end = at + seconds, i = pick(tones, toneNext, at), v = tones[i];
       toneNext = (i + 1) % TONES;
       if (shape !== v.shape) {
         if (shape >= P12) v.osc.setPeriodicWave(waves[shape - P12]);
@@ -368,24 +370,24 @@
       const f = v.osc.frequency;
       cancelPending(v, f, at);
       f.setValueAtTime(f0, at);
-      if (f1 !== f0) f.exponentialRampToValueAtTime(Math.max(20, f1), at + seconds);
+      if (f1 !== f0) f.exponentialRampToValueAtTime(f1 < 20 ? 20 : f1, end);
       // A plain note only needs to reset depth when stealing an active or queued vibrato.
       if (vib || at < v.vibratoUntil) {
         const d = v.depth.gain;
         d.cancelScheduledValues(at);
         d.setValueAtTime(vib, at);
-        v.vibratoUntil = vib ? at + seconds : at;
+        v.vibratoUntil = vib ? end : at;
         if (vib) {
           v.lfo.frequency.setValueAtTime(rate, at);
-          d.setValueAtTime(0, v.vibratoUntil);
+          d.setValueAtTime(0, end);
         }
       }
-      envelope(v.gain.gain, peak, attack, seconds, at);
-      v.until = at + seconds + 0.01;
+      envelope(v.gain.gain, peak, attack, end, at);
+      v.until = end + 0.01;
     };
     // A burst of noise `delay` seconds from now through a `type` filter swept from f0 to f1 with resonance `q`.
     const noise = (type, f0, f1, q, attack, seconds, peak, delay) => {
-      const at = last[cueId] + delay, i = pick(noises, noiseNext, at), n = noises[i];
+      const at = delay ? cueAt + delay : cueAt, end = at + seconds, i = pick(noises, noiseNext, at), n = noises[i];
       noiseNext = (i + 1) % NOISES;
       if (type !== n.type) { n.filter.type = type; n.type = type; }
       // An immediate burst can keep the filter's last resonance. A delayed burst
@@ -397,9 +399,9 @@
       const f = n.filter.frequency;
       cancelPending(n, f, at);
       f.setValueAtTime(f0, at);
-      if (f1 !== f0) f.exponentialRampToValueAtTime(Math.max(30, f1), at + seconds);
-      envelope(n.gain.gain, peak, attack, seconds, at);
-      n.until = at + seconds + 0.01;
+      if (f1 !== f0) f.exponentialRampToValueAtTime(f1 < 30 ? 30 : f1, end);
+      envelope(n.gain.gain, peak, attack, end, at);
+      n.until = end + 0.01;
     };
     // One note of a jingle, `at` seconds in, lasting `beats` beats of `beat` seconds; 0 rests.
     const note = (shape, midi, beats, beat, peak, at) => {
@@ -410,7 +412,7 @@
     // The music under a big cue for `seconds`, then back (`duckEnd` when it starts back); `unduck` brings it straight
     // back, for a new loop. A tune that plays once (the clear's jingle, game over's sting) starts under a duck still
     // running, so it comes in under the boss's break or the death and swells back with the duck's own return.
-    const duck = (seconds, now = last[cueId]) => {
+    const duck = (seconds, now = cueAt) => {
       const g = music.gain;
       g.cancelScheduledValues(now);
       g.setTargetAtTime(musicLevel * DUCK, now, 0.02);
