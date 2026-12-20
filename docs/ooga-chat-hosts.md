@@ -8,6 +8,24 @@ code; this file is the design both PRs build to. Roles follow X Spaces and Clubh
 
 A hosted chat stays with its participants while they play in their existing worlds. The two creation modes are **Voice Only** and **Go Live**. Neither creates a world or moves a character. Restored rooms with older mode tags keep their voice and text as Voice Only. Unknown creation modes are refused.
 
+## Host access
+
+The island's `DB` binding holds the decision history for Voice Only and Go Live. Migration 0038 seeds the ten
+[public Team Ooga Booga cards](https://oogabooga.rocks/#tribe) marked **org member** on 2026-12-20.
+Each numeric avatar ID matched the corresponding public GitHub user. Contributor cards confer no access.
+The seed is a snapshot. Sign-in still uses normal GitHub OAuth. Starts need no organization API call or extra secret.
+
+For an approved change, append a row through a reviewed island D1 migration. Use the verified numeric GitHub ID,
+`allowed` 0 to revoke or 1 to grant, and a unique change reference for the decision, such as the approved PR number.
+Reuse the same reference for retries. Keep past decisions. The highest decision number wins, even within one second.
+The next start sees the change. Existing hosts, listeners and speakers stay connected.
+
+```sql
+INSERT INTO chat_host_access (github_id, allowed, change_ref) VALUES (?1, ?2, ?3)
+ON CONFLICT (github_id, change_ref) DO NOTHING;
+SELECT decision, allowed, change_ref, decided_at FROM chat_host_access WHERE github_id = ?1 ORDER BY decision DESC;
+```
+
 ## Roles
 
 | Role | Who | May |
@@ -28,7 +46,7 @@ A hosted chat stays with its participants while they play in their existing worl
   the stage's hold gets the same if still in the chat, and frees the slot if gone. The host may withdraw an offer, or
   make a co-host a plain speaker who stays on stage. Leaving the chat frees an offer's slot. A row with an offer has
   `request: "cohost"`.
-- Signed-in active OogaBoogaX organization members can host one chat each. The island checks the numeric GitHub identity at every start, including private membership. See [privacy](privacy.md) for outage handling. Joining and requesting to speak are unchanged.
+- Approved GitHub accounts can host one chat each. The island checks its D1 allowlist at every start. See [host access](#host-access). Joining and requesting to speak are unchanged.
 - **Speakers** count the host and co-hosts: at most 32 a chat (`CHAT_SPEAKERS`, a setting that may lower it, never raise it: a copy holds 32 Oogas; every listener
   receives one voice per speaker, about 32 kb/s each while they talk, much less while muted, and the media server sends
   speakers × listeners streams, about 16,000 at 32 to 500), at most 500 listeners
@@ -262,7 +280,7 @@ toast and the region.
 Both need a session. A list entry is `{ id, title, zone, host: { login, display, character }, startedAt, speakers,
 listeners, open }`, never an account id, busiest first then newest; a preview is `{ chat, stage, listeners, requests }`,
 `stage` the host, co-hosts and speakers as rows (no request or `self`); the island's is read through a 2 s edge cache. Starting
-one requires active organization membership. Possible refusals include
+one requires an allowed GitHub ID. An unreadable list returns `unavailable` (503). Possible refusals include
 `bad_title` (the island's chat policy, at most 60 characters), `zone_unavailable`, `already_hosting` (409),
 `rate_limited` and `chats_full` (with `retryAfter`), `capability_required` (403). A chat id is 16 characters of
 base64url. A socket or media call for a chat the directory doesn't list never reaches an object: the edge closes the
