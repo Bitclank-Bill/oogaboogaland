@@ -61163,9 +61163,11 @@ const reviewCrowdAndFallbackProof = async () => {
   body.nonInteractive=false;near.nonInteractive=true;const passivePeer=!c.occupied(body,0,0,0);
   near.nonInteractive=false;const driven=c.occupied(body,0,0,0);
   const renderer=await readFile(join(root,"src/js/gl-renderer.js"),"utf8");
+  const flags=renderer.slice(renderer.indexOf("    const FLOOR_HIDDEN ="),renderer.indexOf("    let dsbGPU"));
   const collect=renderer.slice(renderer.indexOf("    const collect ="),renderer.indexOf("    const updateRig ="));
-  const seen=[],r={rigMode:false,collectingCapture:false,scopedView:false,streaming:null,records:new Map(),hiddenFromCutaway:()=>false,cutawayFade:0,detailGeometry:n=>n.geometry,screenVisible:()=>true,recordFor:g=>{seen.push(g);return {active:true,geometry:g};},suppressed:0,CULL_MARGIN:0,sphereInFrustum:()=>true};
-  runInNewContext(collect+"this.collect=collect;this.collectRig=collectRig;",r);
+  const mirrors=renderer.slice(renderer.indexOf("    const markMirrorVisible ="),renderer.indexOf("    // Only explicitly marked props"));
+  const seen=[],r={rigMode:false,collectingCapture:false,scopedView:false,streaming:null,records:new Map(),cutawayFade:0,detailGeometry:n=>n.geometry,screenVisible:()=>true,recordFor:g=>{seen.push(g);return {active:true,geometry:g};},suppressed:0,CULL_MARGIN:0,sphereInFrustum:()=>true};
+  runInNewContext(flags+collect+mirrors+"this.collect=collect;this.collectRig=collectRig;this.reflect=markMirrorVisible;",r);
   const geo={meshRig:{}},original={faces:[{}]},aggregate={geometry:geo,instanceData:[],instanceCount:1},part={geometry:original,meshRigSource:geo.meshRig,instanceData:[],instanceCount:1};
   r.collect(aggregate);r.collect(part);const cpu=seen.length===1&&seen[0]===original;
   seen.length=0;r.rigMode=true;r.collectRig(aggregate);r.collectRig(part);const gpu=seen.length===1&&seen[0]===geo;
@@ -61175,7 +61177,21 @@ const reviewCrowdAndFallbackProof = async () => {
   const deferred=seen.length===0;
   r.records.set(geo,{});r.collectRig(aggregate);
   const resident=seen.length===1&&seen[0]===geo;
-  return {clear,filtered,blocked,hidden,above,passiveSelf,passivePeer,driven,cpu,gpu,deferred,resident,fetches,gaps};
+  // Only the floor capture drops the marked subtree, even when another prop shares its mesh.
+  const vault={floorReflectionHidden:true},shared={lines:[]},batch={},slots={geometry:shared,nodes:[],spheres:new Float64Array(8)};
+  Object.assign(r,{activeRecords:[],activeCount:0,cameraFeedSource:null,cameraFeedCapture:false,FRUSTUM:[],MIRROR_FRUSTUM:[],
+    recordFor:g=>g===shared?slots:batch,cullForRender:()=>{},pastFog:()=>false,slotInFrustum:()=>true,
+    tightStaticBounds:false,drawSlot:rec=>rec.drawCount++,boxInView:()=>true});
+  batch.geometry=original;
+  r.collect({geometry:original,parent:vault,instanceData:[],instanceCount:3});
+  r.collect({geometry:shared,parent:vault});
+  r.collect({geometry:shared});
+  for(const rec of r.activeRecords)rec.viewCount=rec.count;
+  r.reflect(false,false,true);
+  const floorOnly=!batch.mirrorVisible&&slots.mirrorVisible&&slots.trimMirror&&!slots.mirrorMask[0]&&slots.mirrorMask[1]===1;
+  r.reflect(false,false,false);
+  const otherViews=batch.drawCount===3&&slots.drawCount===2&&batch.mirrorVisible&&batch.mirrorCount===3&&slots.mirrorCount===2&&!slots.trimMirror;
+  return {clear,filtered,blocked,hidden,above,passiveSelf,passivePeer,driven,cpu,gpu,deferred,resident,fetches,gaps,floorOnly,otherViews};
 };
 // The Hub's real support query: a passive NPC Clanker never holds a player up
 // while scenery under it still does, and a driven gorilla still holds one.
@@ -65434,6 +65450,8 @@ const sourceChecks = async () => {
   record("review crowd: recovery fetches outside actors once per edge and tests only nearby bodies; one station helper handles height and visibility, and passive NPCs skip it either way; CPU fallback draws original joints only",["clear","filtered","blocked","hidden","above","passiveSelf","passivePeer","driven","cpu","gpu"].every(k=>reviewCrowd[k]),JSON.stringify(reviewCrowd));
   record("regression: an early view waits for queued meshes and still draws resident copies",
     reviewCrowd.deferred && reviewCrowd.resident, JSON.stringify(reviewCrowd));
+  record("regression: the casino floor excludes Vault batches and shared mesh slots while the camera and other mirrors keep them",
+    reviewCrowd.floorOnly && reviewCrowd.otherViews, JSON.stringify(reviewCrowd));
   const passiveSupport = await passiveClankerSupportProof();
   record("passive clanker support: a player is never held up by an NPC gorilla while the scenery beneath still holds them, a driven gorilla still does, and a passive NPC rides neither; a passive gorilla's pound builds no cave prop while a driven one's still does",
     Object.values(passiveSupport).every(Boolean), JSON.stringify(passiveSupport));
