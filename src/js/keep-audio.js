@@ -12,8 +12,8 @@
 //
 // `BL.keepAudio.music` is the places' music, one for the page and apart from either scene's sounds, so it plays on
 // through the keep's door: `play(name)`, once a frame from the yard and the halls, the music of where the visitor is
-// (`land`, the land's playlist of keep-music-data.js `yard`, `northern`, `daudir`, `shipyard`, `dark`, `gates` and `pulse` in a random
-// order, anywhere on foot; null for none),
+// (`land`, the land's playlist of keep-music-data.js `yard`, `northern`, `daudir`, `shipyard` and `dark` in a random order,
+// anywhere on foot; null for none),
 // on the music channel, each from its beginning faded in as they come there, looping while they stay and faded out as
 // they leave; `handoff()` as one Keep scene goes to the other, so the music carries on across the switch; `leave()`
 // in each scene's `leave`, which fades it out and closes it unless a handoff is under way.
@@ -44,7 +44,7 @@
   const PLACE = { land: 0.375 }, PLACES = Object.keys(PLACE), PLACE_IN = 4, PLACE_OUT = 2.5, HANDOFF_S = 30;
   // A place with more than one song plays them in a random order, each to its end and then the next, shuffled again
   // after the last (the land's: every song but the sailing ones); any other place loops its one song.
-  const PLAYLIST = { land: ["yard", "northern", "daudir", "shipyard", "dark", "gates", "pulse"] };
+  const PLAYLIST = { land: ["yard", "northern", "daudir", "shipyard", "dark"] };
   // A list in a random order, never starting with `avoid` (the song just played) while it has another.
   const shuffle = (list, avoid) => {
     const a = list.slice();
