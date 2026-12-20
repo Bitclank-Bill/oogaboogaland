@@ -487,12 +487,10 @@ const watchInstallation = async (env, jwt, id, installation) => {
     if (previous) await stopWatching(env, id);
     return;
   }
-  if (!row?.last_login_at) {
-    const decision = await accountDecision(env, owner);
-    if (!decision.character || decision.joined && await paused(env, "joining")) {
-      if (previous && decision.fresh && !decision.character) await stopWatching(env, id);
-      return;
-    }
+  const decision = await accountDecision(env, owner);
+  if (!decision.character || decision.joined && !row?.last_login_at && await paused(env, "joining")) {
+    if (previous && decision.fresh && !decision.character) await stopWatching(env, id);
+    return;
   }
   const { body } = found;
   // Old installations predate deletion tracking. Only an existing island

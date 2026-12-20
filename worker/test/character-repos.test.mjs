@@ -907,6 +907,11 @@ test("rule: App discovery respects reserved logins, paused joining and deletion 
   installation.account.login = "Bitclank-Bill";
   await scanInstallations(env);
   absent();
+  DB.raw.exec("INSERT INTO players (id, login, created_at, last_login_at) VALUES (100, 'prior-name', 1, 2)");
+  await scanInstallations(env);
+  assert.equal(DB.raw.prepare("SELECT login FROM players WHERE id=100").get().login, "prior-name");
+  assert.equal(DB.raw.prepare("SELECT count(*) n FROM character_installations").get().n, 0);
+  DB.raw.exec("UPDATE players SET last_login_at=0 WHERE id=100; DELETE FROM players WHERE id=100");
   installation.account.login = "new-ooga-100";
   DB.raw.exec("INSERT INTO island_pauses VALUES ('joining', 200, unixepoch())");
   await scanInstallations(env);
