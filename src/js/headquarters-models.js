@@ -112,10 +112,41 @@
     return { roomKey, width: MATTRESS.width, depth: MATTRESS.depth, height: MATTRESS.height,
       sheet: { seed, pattern }, pillow: { seed, pattern } };
   };
+  // The Ooga pendant's eight cuts, sampled at sign scale. Recess its
+  // edge into the planks and set the facets in a fine burnished gold rim.
+  const inlay = (geo, pattern, x, radius) => {
+    const { hash, colors } = pattern, edge = [], gold = [[255, 222, 138], [199, 124, 39], [255, 245, 181], [136, 73, 19]];
+    for (let i = 0; i < 8; i++) {
+      const cut = 0.94 + parseInt(hash.slice(i * 2, i * 2 + 2), 16) / 2050;
+      edge.push(Math.cos(i * Math.PI / 4) * cut, Math.sin(i * Math.PI / 4) * cut);
+    }
+    const height = edge[5] - edge[13], mid = (edge[5] + edge[13]) / 2;
+    const start = geo.verts.length / 3;
+    for (const [r, z] of [[1, 0.053], [0.92, 0.064], [0.8, 0.056], [0.58, 0.064]]) for (let i = 0; i < 16; i += 2)
+      geo.verts.push(x + 2 * radius * r * edge[i] / height, 2 * radius * (r * edge[i + 1] - mid) / height, z);
+    geo.verts.push(x, 0, 0.065);
+    for (let i = 0; i < 8; i++) {
+      const a = start + i, b = start + (i + 1) % 8;
+      for (let j = 0; j < 2; j++) {
+        const base = j * 8;
+        geo.faces.push({ i: [a + base, b + base, b + base + 8, a + base + 8], color: gold[(i + j + 1) % 4], emissive: 0.72 });
+      }
+      // Sample both sides of each cut from the room's own bedding print.
+      for (let j = 0; j < 2; j++) {
+        const r = j ? 5 : 12, angle = (i + 0.5) * Math.PI / 4;
+        const p = (Math.floor(16 - r * Math.sin(angle)) * 32 + Math.floor(16 + r * Math.cos(angle))) * 3;
+        const light = i === 2 || i === 3 ? 55 : 0;
+        const color = [colors[p], colors[p + 1], colors[p + 2]].map(c => Math.min(255, c + light));
+        geo.faces.push({ i: j ? [a + 24, b + 24, start + 32] : [a + 16, b + 16, b + 24, a + 24], color, emissive: 0.86 });
+      }
+    }
+  };
   const roomSign = (room, lightweight = false, owner = "", live = false, timer = false) => {
     const roomKey = keyOf(room), key = roomKey + ":" + owner, cached = !live && roomSignCache.get(key);
     if (cached) return cached;
-    const hash = lightweight ? BL.lifehash.hash(`room:${roomKey}:sheet`) : mattress(room).mattress.sheet.pattern.hash;
+    const seed = `room:${roomKey}:sheet`;
+    const pattern = !lightweight ? mattress(room).mattress.sheet.pattern : owner ? null : BL.lifehash.make(seed);
+    const hash = pattern ? pattern.hash : BL.lifehash.hash(seed);
     const text = owner || hash.slice(0, 8).toUpperCase(), height = 0.72, size = 0.56;
     // Measure the carved strokes themselves. Narrow letters, wide M/W and descenders
     // all change the ink bounds. Leave the same amount of wood on all four sides.
@@ -139,6 +170,7 @@
     // Fit even the longest handle between the jambs without truncating it.
     // Reserve five fixed-width glyphs beside the name. Only the digits change.
     if (timer) { right = cursor + 3 + 19; top = 0; bottom = Math.max(bottom, 5); }
+    if (!owner) left -= 7;
     const extra = right - left - (bottom - top);
     const cell = Math.min(0.055, (room.corridorWidth / size - height) / Math.max(1, extra));
     // Keep username strokes continuous when each row is only a pixel tall across the hall.
@@ -163,6 +195,7 @@
       geo.verts.push(x0, y0, 0.054, x1, y0, 0.054, x1, y1, 0.054, x0, y1, 0.054);
       geo.faces.push({ i: [at, at + 1, at + 2, at + 3], color: [211, 193, 155], emissive: owner ? 0.7 : 0.2, roomSignInk: true });
     }
+    if (!owner) inlay(geo, pattern, (left + 2.5 - (left + right) / 2) * cell, 2.5 * cell - inset);
     // Only a hanging sign pivots about the tops of its cords.
     const pivot = owner ? 0 : 0.63;
     for (let i = 0; i < geo.verts.length; i += 3) {
