@@ -62152,7 +62152,7 @@ const artifactUnitProof = () => {
     }
     node() { return 0; }
     sleep() { PUSH_EXIT="$RETRY_EXIT"; }
-    npm() { printf 'npm|%s\\n' "$*"; return "$UNIT_EXIT"; }
+    npm() { printf 'npm|%s|%s\\n' "$GH_TOKEN$GITHUB_TOKEN$UNIT_STATUS_TOKEN" "$*"; return "$UNIT_EXIT"; }
     gh() {
       case "$*" in *"/compare/merged-sha...rock "*) printf '%s\\n' "$COMPARE"; return 0;; esac
       printf 'gh|%s|%s\\n' "$GH_TOKEN" "$*"
@@ -62170,10 +62170,10 @@ const artifactUnitProof = () => {
       ["diverged", 1, 0, "none", 1, "diverged 2"], ["superseded", 1, 0, "none", 1, "ahead 1"],
       ["late status", 1, 0, "none", 1, "identical 0", 0]]) {
       const result = spawnSync("bash", ["-e", "-c", doubles + script], { cwd: dir, encoding: "utf8", timeout: 5000,
-        env: { ...process.env, GH_TOKEN: "character-app", UNIT_STATUS_TOKEN: "actions-job", GITHUB_REPOSITORY: "fixture/repo",
+        env: { ...process.env, GH_TOKEN: "character-app", GITHUB_TOKEN: "character-app", UNIT_STATUS_TOKEN: "actions-job", GITHUB_REPOSITORY: "fixture/repo",
           GITHUB_SERVER_URL: "https://github.com", GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "1", GITHUB_SHA: "merged-sha", RUNNER_TEMP: dir, COMPARE: compare,
           CHANGED: String(changed), UNIT_EXIT: String(unit), STATUS_FAIL: status, PUSH_EXIT: String(push), RETRY_EXIT: String(retry) } });
-      const lines = result.stdout.split("\n"), ran = lines.findIndex(l => l.startsWith("npm|") && l.endsWith(" run test:unit")), pushed = lines.indexOf("git|push origin HEAD:rock");
+      const lines = result.stdout.split("\n"), ran = lines.findIndex(l => l.startsWith("npm||") && l.endsWith(" run test:unit")), pushed = lines.indexOf("git|push origin HEAD:rock");
       const pending = lines.findIndex(l => l.includes("state=pending")), success = lines.findIndex(l => l.includes("state=success") && l.includes("context=Unit ·"));
       const failure = lines.findIndex(l => l.includes("state=failure")), cleaned = lines.at(-2) === "git|push origin --delete automation/site-artifact-123-1";
       const superseded = lines.some(l => l.startsWith("::notice::rock moved past merged-sha"));

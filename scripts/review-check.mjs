@@ -10,7 +10,7 @@ import { OPERATORS } from "./character-operators.mjs";
 export const CONTEXT = "Watchtower review";
 // Watchtower runs on one laptop. A ready PR it has not reviewed after this long stops waiting for it.
 export const EXPIRES_HOURS = 4;
-const WAITING = "Waiting for Watchtower", EXPIRED = `Expired: no Watchtower review in ${EXPIRES_HOURS} hours`;
+const waiting = (pr) => `Waiting for Watchtower on #${pr.number}: `, expired = (pr) => `Expired on #${pr.number}: no Watchtower review in ${EXPIRES_HOURS} hours`;
 
 const PROTECTED = [
   /^\.github\//,
@@ -19,15 +19,27 @@ const PROTECTED = [
   /(^|\/)_headers$/,
   /^worker\/(chat\/)?(src|migrations)\//,
   /^src\/js\/(donations|donation-popup|factory-kiosk[^/]*|qr)\.js$/,
-  // What the workflows run with a write token or a deploy secret.
-  /^scripts\/(review-check|character-(bundles|catalog[^/]*|github|operators|safety|submissions)|ci-priority|contributor-[^/]+|equipment-[^/]+|sync-characters)\.mjs$/,
+  // What the workflows run with a write token or a deploy secret, and all it imports (the test follows the imports).
+  /^scripts\/(review-check|characters?(-[^/]+)?|ci-priority|contributor-[^/]+|equipment-[^/]+|sync-characters|jumbotron-data)\.mjs$/,
+  /^src\/js\/(contributor-identities|character-catalog-schema)\.js$/,
+  /^test\/browser\.mjs$/,
+  // What writes the page's content policy into the built site.
+  /^scripts\/(build|site|distribution-minify|offline-lounge)\.mjs$/,
 ];
 // Generated data, with no code in it.
 const GENERATED = [/^\.github\/character-bundles\/[^/]+\.json$/, /^worker\/src\/[^/]+\.gen\.json$/];
 const ROUTES = "worker/src/rescue-routes.js";
 const ROUTE_DATA = /^(export const RESCUE_ROUTE_(SOURCE|REVISION) = '[0-9a-f]{64}';|export const RESCUE_ROUTE_LIMITED = Object\.freeze\(\[[\d,]*\]\);|[\s[\]\d,-]*)$/;
 
+const PAGE = "src/index.html";
+
 const changedLines = (file) => (file.patch || "").split("\n").filter((line) => /^[+-]/.test(line));
+// The page from its first byte to the end of its one policy element, so nothing can be slipped in ahead of it either.
+// Null when there is not exactly one.
+export const policyOf = (html) => {
+  const at = [...html.matchAll(/<meta\b[^>]*\bhttp-equiv\s*=\s*["']?Content-Security-Policy\b[^>]*>/gi)];
+  return at.length === 1 ? html.slice(0, at[0].index + at[0][0].length) : null;
+};
 
 // The first protected file a PR changes, or null. A rename counts by both its names.
 export const protectedFile = (files) => {
@@ -36,68 +48,88 @@ export const protectedFile = (files) => {
     if (file.filename === ROUTES && file.status === "modified" && lines.length && lines.every((line) => ROUTE_DATA.test(line.slice(1)))) continue;
     for (const path of [file.filename, file.previous_filename])
       if (path && PROTECTED.some((rule) => rule.test(path)) && !GENERATED.some((rule) => rule.test(path))) return path;
-    // The page's content policy. GitHub leaves out a patch too large to show, which cannot be ruled out.
-    if (file.filename === "src/index.html" && (!file.patch || lines.some((line) => line.includes("Content-Security-Policy")))) return file.filename;
   }
   return null;
 };
 
-// What a head changes against rock, without the context around it: the same before and after rock is merged in, or the
-// branch is rebased, with nothing else done. Null when GitHub does not show all of it.
+// Whether the page's policy differs between the PR and the rock it left. One that cannot be read counts as different.
+const policyChanged = async (gh, files, sha) => {
+  if (!files.some((file) => file.filename === PAGE || file.previous_filename === PAGE)) return false;
+  const read = async (ref) => {
+    const page = await gh.api(`contents/${PAGE}?ref=${ref}`, "GET", undefined, true);
+    return page?.encoding === "base64" ? policyOf(Buffer.from(page.content, "base64").toString("utf8")) : null;
+  };
+  const was = await read((await gh.api(`compare/rock...${sha}?per_page=1`)).merge_base_commit.sha);
+  return was === null || was !== await read(sha);
+};
+
+// What a head changes against rock, with the lines around each change but not their numbers: the same before and after
+// rock is merged in, or the branch is rebased, unless rock changed something right beside it. Null when GitHub does
+// not show all of it.
 const ownChange = async (gh, sha) => {
   const { files } = await gh.api(`compare/rock...${sha}`);
   if (!files || files.length >= 300) return null;
-  return JSON.stringify(files.map((file) => [file.filename, file.previous_filename || "", file.status, file.patch ? changedLines(file) : file.sha]).sort());
+  return JSON.stringify(files.map((file) => [file.filename, file.previous_filename || "", file.status, file.patch?.replace(/^@@ -[\d,]+ \+[\d,]+ @@/gm, "@@") ?? file.sha]).sort());
 };
 
 const overrideMark = (head) => `<!-- review-check:override=${head} -->`;
 
-// The status a PR's head should carry. `statuses` are that head's, newest first.
-export const decide = async (gh, pr, bot, statuses, now = Date.now()) => {
-  const path = protectedFile(await gh.list(`pulls/${pr.number}/files`, 30));
+// The status a PR's head should carry. `statuses` are that head's, newest first. `restart` begins the wait again.
+export const decide = async (gh, pr, bot, statuses, now = Date.now(), restart = false) => {
+  const files = await gh.list(`pulls/${pr.number}/files`, 30);
+  const path = protectedFile(files) || (await policyChanged(gh, files, pr.head.sha) ? PAGE : null);
   if (!path) return { state: "success", description: "Not needed: no protected files changed" };
   const head = pr.head.sha;
   const override = (await gh.list(`issues/${pr.number}/comments`)).find((row) => row.user?.login === bot && row.body?.startsWith(overrideMark(head)));
   if (override) return { state: "success", description: "Review requirement overridden by an admin; see the PR's comments" };
 
   const [watchtower] = OPERATORS;
-  const report = (await gh.list(`pulls/${pr.number}/reviews`)).filter((review) => review.user?.id === watchtower.id && review.state === "COMMENTED"
-    && review.body?.split(/\r?\n/).includes(`<!-- watchtower:reviewed=${review.commit_id} -->`)).at(-1);
-  if (report) {
-    const verdict = (report.body.match(/^\*\*Verdict:\*\*.*$/gm) || []).map((line) => line.slice(12).replace(/`/g, "").trim()).join("; ");
-    const fixes = /^\d+ required fix(es)?$/.test(verdict), clean = verdict === "No required fixes";
-    // A warning of malicious code, or a verdict that cannot be read, holds through later pushes and never expires.
-    if (!clean && !fixes) return { state: "failure", description: "Watchtower's last verdict needs a maintainer" };
-    let covered = report.commit_id === head;
-    if (!covered) {
-      const was = await ownChange(gh, report.commit_id);
-      covered = was !== null && was === await ownChange(gh, head);
+  const reports = (await gh.list(`pulls/${pr.number}/reviews`)).filter((review) => review.user?.id === watchtower.id && review.state === "COMMENTED"
+    && review.body?.split(/\r?\n/).includes(`<!-- watchtower:reviewed=${review.commit_id} -->`)).reverse().map((review) => {
+    const verdict = (review.body.match(/^\*\*Verdict:\*\*.*$/gm) || []).map((line) => line.slice(12).replace(/`/g, "").trim()).join("; ");
+    return { commit: review.commit_id, verdict, clean: verdict === "No required fixes", fixes: /^\d+ required fix(es)?$/.test(verdict) };
+  });
+  // A warning of malicious code, or a verdict that cannot be read, holds through later pushes and never expires.
+  if (reports.length && !reports[0].clean && !reports[0].fixes) return { state: "failure", description: "Watchtower's last verdict needs a maintainer" };
+  // The newest review of this change speaks for it, even after reviews of others: a push can put an earlier change back.
+  let change, asked = false;
+  const compared = new Map();
+  for (const report of reports) {
+    let covers = report.commit === head;
+    if (!covers) {
+      if (change === undefined) change = await ownChange(gh, head);
+      if (change !== null && !compared.has(report.commit)) compared.set(report.commit, change === await ownChange(gh, report.commit));
+      covers = compared.get(report.commit) || false;
     }
-    if (covered) return clean ? { state: "success", description: `Clean review of ${report.commit_id.slice(0, 7)}` }
-      : { state: "failure", description: `Watchtower asked for ${verdict.replace("required ", "").replace(/^1 fixes$/, "1 fix")}` };
+    if (covers && report.fixes) return { state: "failure", description: `Watchtower asked for ${report.verdict.replace("required ", "").replace(/^1 fixes$/, "1 fix")}` };
+    // Fixes asked of a later change may be about what this one has too, so that one needs a new look.
+    if (covers && !asked) return { state: "success", description: `Clean review of ${report.commit.slice(0, 7)}` };
+    if (covers) break;
+    asked ||= !report.clean;
   }
-  if (pr.draft) return { state: "pending", description: "Draft: Watchtower reviews it once it is ready" };
+  if (pr.draft) return { state: "pending", description: `Draft on #${pr.number}: Watchtower reviews it once it is ready` };
 
-  // The wait is timed by this App's own statuses on this head, which a commit's date cannot change.
-  const own = statuses.filter((row) => row.context === CONTEXT && row.creator?.login === bot);
-  if (own[0]?.state === "success" && own[0].description === EXPIRED) return { state: "success", description: EXPIRED };
-  let since = now;
-  for (const row of own) {
-    if (!row.description?.startsWith(WAITING)) break;
-    since = Date.parse(row.created_at);
-  }
-  if (now - since >= EXPIRES_HOURS * 3600000) return { state: "success", description: EXPIRED };
-  return { state: "pending", description: `${WAITING}: ${path}`.slice(0, 140) };
+  // The wait is timed by this App's own status, which a commit's date cannot change: the last one it posted on this head
+  // for this PR. A push, or becoming ready, posts a new one even on a commit that has waited or expired before.
+  const last = restart ? null : statuses.find((row) => row.context === CONTEXT && row.creator?.login === bot && row.description?.includes(` on #${pr.number}: `));
+  if (last?.description === expired(pr) || last?.description.startsWith(waiting(pr)) && now - Date.parse(last.created_at) >= EXPIRES_HOURS * 3600000)
+    return { state: "success", description: expired(pr) };
+  return { state: "pending", description: (waiting(pr) + path).slice(0, 140) };
 };
 
 export const createCheck = (gh, bot, clock = Date.now) => {
   const post = (sha, result) => gh.api(`statuses/${sha}`, "POST", { context: CONTEXT, ...result });
   const statusesOf = (sha) => gh.list(`commits/${sha}/statuses`);
-  const inspect = async (pr) => {
+  const inspect = async (pr, restart = false) => {
     if (pr.state !== "open" || pr.base.ref !== "rock") return null;
-    const statuses = await statusesOf(pr.head.sha), result = await decide(gh, pr, bot, statuses, clock());
+    const statuses = await statusesOf(pr.head.sha), result = await decide(gh, pr, bot, statuses, clock(), restart);
     const last = statuses.find((row) => row.context === CONTEXT && row.creator?.login === bot);
-    if (last?.state !== result.state || last.description !== result.description) await post(pr.head.sha, result);
+    if (restart && result.state === "pending" || last?.state !== result.state || last.description !== result.description) await post(pr.head.sha, result);
+    // The queue may be testing this PR on a commit that passed before this review: that commit has to fail too.
+    if (result.state !== "success") {
+      const sha = (await gh.queue("rock"))?.find((row) => row.pullRequest.number === pr.number && row.pullRequest.headRefOid === pr.head.sha)?.headCommit?.oid;
+      if (sha) await post(sha, { ...result, state: "failure" });
+    }
     return result;
   };
   // Every open PR still waiting, or not looked at yet. GitHub runs few of a workflow's scheduled events, so each event
@@ -127,7 +159,8 @@ export const createCheck = (gh, bot, clock = Date.now) => {
     return post(sha, { ...result, state: result.state === "success" ? "success" : "failure" });
   };
   // An admin lets one head through. The comment is the record, and what decide reads: a later push needs its own.
-  const override = async (number, reason, actors) => {
+  // The admin names that head: one pushed while the run waited its turn is not the one they looked at.
+  const override = async (number, head, reason, actors) => {
     for (const login of actors) {
       const access = await gh.api(`collaborators/${encodeURIComponent(login)}/permission`, "GET", undefined, true);
       if (access?.permission !== "admin") throw new Error("Only an admin may override the review requirement");
@@ -136,6 +169,7 @@ export const createCheck = (gh, bot, clock = Date.now) => {
     if (!why) throw new Error("An override needs a reason");
     const pr = await gh.api(`pulls/${number}`);
     if (pr.state !== "open" || pr.base.ref !== "rock") throw new Error("Not an open PR on rock");
+    if (head !== pr.head.sha) throw new Error(`PR #${number} is now at ${pr.head.sha}, not ${head || "a named commit"}: look again, and give that full SHA`);
     await gh.api(`issues/${number}/comments`, "POST", { body: `${overrideMark(pr.head.sha)}\n**Watchtower review overridden** by ${actors[0]} for ${pr.head.sha.slice(0, 7)}: ${why}` });
     return inspect(pr);
   };
@@ -145,14 +179,14 @@ export const createCheck = (gh, bot, clock = Date.now) => {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { env } = process, event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8"));
   const gh = createGitHub(env.GITHUB_REPOSITORY, env.REVIEW_CHECK_TOKEN), check = createCheck(gh, `${env.REVIEW_CHECK_APP}[bot]`);
-  const run = event.workflow_run, { pr, reason } = event.inputs || {};
+  const run = event.workflow_run, { pr, head, reason } = event.inputs || {};
   if (pr && !/^[1-9][0-9]{0,8}$/.test(pr)) throw new Error("pr must be a PR number");
   if (run?.event === "merge_group") await check.queued(run);
   else if (reason && !pr) throw new Error("An override needs a PR number");
-  else if (reason) await check.override(Number(pr), reason, [env.GITHUB_ACTOR, env.GITHUB_TRIGGERING_ACTOR]);
+  else if (reason) await check.override(Number(pr), head, reason, [env.GITHUB_ACTOR, env.GITHUB_TRIGGERING_ACTOR]);
   else if (pr) await check.inspect(await gh.api(`pulls/${pr}`));
   else {
-    if (event.pull_request) await check.inspect(await gh.api(`pulls/${event.pull_request.number}`));
+    if (event.pull_request) await check.inspect(await gh.api(`pulls/${event.pull_request.number}`), true);
     await check.sweep(run?.head_sha);
   }
 }

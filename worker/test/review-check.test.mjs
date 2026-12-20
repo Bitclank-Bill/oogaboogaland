@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
-import { CONTEXT, EXPIRES_HOURS, createCheck, protectedFile } from "../../scripts/review-check.mjs";
+import { CONTEXT, EXPIRES_HOURS, createCheck, policyOf, protectedFile } from "../../scripts/review-check.mjs";
 import { OPERATORS } from "../../scripts/character-operators.mjs";
 
 const BOT = "private-app[bot]", HEAD = "a".repeat(40), OLD = "b".repeat(40), BASE = "c".repeat(40), QUEUED = "d".repeat(40);
@@ -10,7 +11,7 @@ const review = (verdict, commit = HEAD, more = {}) => ({ user: { id: OPERATORS[0
 
 // One PR in a fake repository. `time` is its clock, in hours.
 const world = (files = [file("worker/src/auth.js")]) => {
-  const f = { files, reviews: [], comments: [], rows: [], time: 0, permission: { boss: "admin", helper: "maintain" }, changes: {},
+  const f = { files, reviews: [], comments: [], rows: [], time: 0, permission: { boss: "admin", helper: "maintain" }, changes: {}, pages: {},
     pr: { number: 7, state: "open", draft: false, base: { ref: "rock" }, head: { sha: HEAD } },
     entries: [{ headCommit: { oid: QUEUED }, pullRequest: { number: 7, headRefOid: HEAD } }], parents: [BASE, HEAD] };
   const gh = { repo: "example/land", queue: async () => f.entries,
@@ -26,13 +27,15 @@ const world = (files = [file("worker/src/auth.js")]) => {
       if (url === "pulls/7") return f.pr;
       if (url === "issues/7/comments") return f.comments.push({ user: { login: BOT }, body: data.body });
       if (url === `commits/${QUEUED}?per_page=1`) return { parents: f.parents.map((sha) => ({ sha })) };
-      if (url.startsWith("compare/rock...")) return { files: f.changes[url.slice(15)] ?? f.files };
+      if (url.startsWith("compare/rock...")) return { files: f.changes[url.slice(15).split("?")[0]] ?? f.files, merge_base_commit: { sha: BASE } };
+      if (url.startsWith("contents/src/index.html?ref=")) { const page = f.pages[url.slice(28)]; return page === undefined ? null : { encoding: "base64", content: Buffer.from(page).toString("base64") }; }
       if (url.startsWith("collaborators/")) return { permission: f.permission[url.split("/")[1]] || "read" };
       if (url.startsWith("statuses/") && method === "POST") return f.rows.push({ sha: url.slice(9), creator: { login: BOT }, created_at: new Date(f.time * 3600000).toISOString(), ...data });
       return assert.fail(url);
     } };
   f.check = createCheck(gh, BOT, () => f.time * 3600000);
-  f.look = async (time = f.time) => { f.time = time; return (await f.check.inspect(f.pr)).state; };
+  f.look = async (time = f.time, restart = false) => { f.time = time; return (await f.check.inspect(f.pr, restart)).state; };
+  f.push = (sha, files, time = f.time) => { f.pr.head.sha = sha; f.files = files; return f.look(time, true); };
   return f;
 };
 
@@ -45,9 +48,37 @@ test("only protected files need a review", () => {
   const routes = (...lines) => needs(file("worker/src/rescue-routes.js", lines));
   assert.equal(routes(`-export const RESCUE_ROUTE_SOURCE = '${"1".repeat(64)}';`, `+export const RESCUE_ROUTE_SOURCE = '${"2".repeat(64)}';`, "+  [[-108,397,5431],[-236,388,5469]],"), null, "regenerated data");
   assert.equal(routes("+fetch('https://example.com');"), "worker/src/rescue-routes.js", "code in the generated file");
-  assert.equal(needs(file("src/index.html", ["+<script src=\"js/new.js\"></script>"])), null);
-  assert.equal(needs(file("src/index.html", ["+<meta http-equiv=\"Content-Security-Policy\">"])), "src/index.html");
-  assert.equal(needs(file("src/index.html", [], { patch: undefined })), "src/index.html", "a patch GitHub does not show");
+});
+
+const root = new URL("../../", import.meta.url), text = (path) => readFileSync(new URL(path, root), "utf8");
+
+test("everything that runs with the App's key is protected, through its imports", () => {
+  const seen = new Set();
+  const follow = (path) => {
+    if (seen.has(path) || !existsSync(new URL(path, root))) return;
+    seen.add(path);
+    for (const [, from] of text(path).matchAll(/(?:from\s*|import\s*\(?\s*)["'](\.[^"']+)["']/g)) follow(new URL(from, new URL(path, root)).pathname.slice(root.pathname.length));
+  };
+  for (const name of readdirSync(new URL(".github/workflows/", root))) {
+    const workflow = text(`.github/workflows/${name}`);
+    if (workflow.includes("CHARACTER_APP_PRIVATE_KEY")) for (const [path] of workflow.matchAll(/scripts\/[\w-]+\.mjs/g)) follow(path);
+  }
+  assert.ok(seen.has("src/js/contributor-identities.js") && seen.has("scripts/character-account-rename.mjs"));
+  assert.deepEqual([...seen].filter((path) => !protectedFile([file(path)])), []);
+});
+
+test("a change to the page's content policy needs a review, however it is made", async () => {
+  const page = text("src/index.html"), needs = async (html) => {
+    const f = world([file("src/index.html")]);
+    Object.assign(f.pages, { [BASE]: page, [HEAD]: html });
+    return await f.look() === "pending";
+  };
+  assert.match(policyOf(page), /script-src 'self'.*>$/s, "the page's own two-line element");
+  assert.equal(await needs(page.replace("</head>", "<script src=\"js/new.js\"></script></head>")), false, "the rest of the page");
+  assert.equal(await needs(page.replace("script-src 'self'", "script-src 'self' 'unsafe-eval'")), true, "its directives alone");
+  assert.equal(await needs(page.replace('<meta charset="utf-8">', '<meta charset="utf-8"><!--')), true, "commented out from the line above");
+  assert.equal(await needs(page.replace("Content-Security-Policy", "Nothing")), true);
+  assert.equal(await needs(undefined), true, "a page that cannot be read");
 });
 
 test("a protected PR passes on Watchtower's clean review of its change, and on nothing else", async () => {
@@ -72,8 +103,10 @@ test("a protected PR passes on Watchtower's clean review of its change, and on n
 test("a clean review still covers the PR when only rock was merged in", async () => {
   const f = world();
   f.reviews = [review("No required fixes", OLD)];
-  f.changes[OLD] = [file("worker/src/auth.js", ["+x"], { patch: "@@ -9 +9 @@\n other context\n+x" })];
-  assert.equal(await f.look(), "success");
+  f.changes[OLD] = [file("worker/src/auth.js", ["+x"], { patch: "@@ -9,2 +9,3 @@\n context\n+x" })];
+  assert.equal(await f.look(), "success", "the same lines further down the file");
+  f.changes[OLD][0].patch = "@@ -1 +1 @@\n another function\n+x";
+  assert.equal(await f.look(), "pending", "the same line put somewhere else");
   f.files = [file("worker/src/auth.js", ["+y"])];
   assert.equal(await f.look(), "pending", "a change of its own since the review");
   f.files = f.changes[OLD] = Array.from({ length: 300 }, (_, i) => file(`worker/src/${i}.js`));
@@ -87,7 +120,7 @@ test("with Watchtower offline the requirement expires, by the App's own clock", 
   f.pr.draft = false;
   assert.equal(await f.look(50), "pending", "time spent as a draft does not count");
   assert.equal(await f.look(50 + EXPIRES_HOURS - 0.1), "pending");
-  f.rows.unshift({ sha: HEAD, context: CONTEXT, state: "pending", description: "Waiting for Watchtower", creator: { login: "someone" }, created_at: new Date(0).toISOString() });
+  f.rows.push({ sha: HEAD, context: CONTEXT, state: "pending", description: "Waiting for Watchtower on #7: x", creator: { login: "someone" }, created_at: new Date(0).toISOString() });
   assert.equal(await f.look(), "pending", "another account's status does not start the clock");
   f.time = 50 + EXPIRES_HOURS;
   await f.check.sweep();
@@ -103,12 +136,31 @@ test("with Watchtower offline the requirement expires, by the App's own clock", 
   assert.equal(await f.look(1900), "failure", "nor does a warning of malicious code, whatever is pushed after it");
 });
 
+test("each push waits again, and an earlier change keeps the fixes asked of it", async () => {
+  const f = world(), a = [file("worker/src/auth.js", ["+a"])], b = [file("worker/src/auth.js", ["+b"])];
+  f.changes = { [HEAD]: a, [OLD]: b };
+  assert.equal(await f.push(HEAD, a, 0), "pending");
+  assert.equal(await f.look(EXPIRES_HOURS), "success");
+  assert.equal(await f.push(OLD, b, 5), "pending");
+  assert.equal(await f.push(HEAD, a, 6), "pending", "pushed back to a commit that had expired");
+  assert.equal(await f.look(6 + EXPIRES_HOURS - 0.1), "pending");
+  assert.equal(await f.look(6 + EXPIRES_HOURS), "success");
+  f.reviews = [review("2 required fixes", HEAD), review("No required fixes", OLD)];
+  assert.equal(await f.look(900), "failure", "a clean review of another change does not clear this one's fixes");
+  f.reviews = [review("No required fixes", HEAD), review("1 required fix", OLD)];
+  assert.equal(await f.push(HEAD, a, 901), "pending", "a later review found something, so the earlier clean one is not enough");
+});
+
 test("a queued commit is decided again, and only for the PR the queue holds", async () => {
   const f = world(), run = { head_branch: `gh-readonly-queue/rock/pr-7-${BASE}`, head_sha: QUEUED, head_repository: { full_name: "example/land" } };
   const queued = async () => { await f.check.queued(run); return f.rows.filter((row) => row.sha === QUEUED).at(-1)?.state; };
   assert.equal(await queued(), "failure", "still waiting");
   f.reviews = [review("No required fixes")];
   assert.equal(await queued(), "success");
+  f.reviews.push(review("1 required fix"));
+  await f.check.sweep(HEAD);
+  assert.equal(f.rows.filter((row) => row.sha === QUEUED).at(-1).state, "failure", "a review asking for fixes while the queue is testing");
+  f.reviews.pop();
   f.parents = [BASE, OLD];
   assert.equal(await queued(), "failure", "a commit that merges something else");
   f.entries = [];
@@ -120,10 +172,11 @@ test("a queued commit is decided again, and only for the PR the queue holds", as
 
 test("an admin's override is recorded on the PR and covers one head", async () => {
   const f = world();
-  await assert.rejects(f.check.override(7, "urgent", ["helper", "helper"]), /Only an admin/);
-  await assert.rejects(f.check.override(7, "urgent", ["boss", "helper"]), /Only an admin/, "a re-run by someone else");
-  await assert.rejects(f.check.override(7, " <> ", ["boss", "boss"]), /needs a reason/);
-  assert.equal((await f.check.override(7, "Site is down @everyone", ["boss", "boss"])).state, "success");
+  await assert.rejects(f.check.override(7, HEAD, "urgent", ["helper", "helper"]), /Only an admin/);
+  await assert.rejects(f.check.override(7, HEAD, "urgent", ["boss", "helper"]), /Only an admin/, "a re-run by someone else");
+  await assert.rejects(f.check.override(7, HEAD, " <> ", ["boss", "boss"]), /needs a reason/);
+  for (const other of [OLD, "", undefined, HEAD.slice(0, 7)]) await assert.rejects(f.check.override(7, other, "urgent", ["boss", "boss"]), /look again/, "any commit but the PR's own head");
+  assert.equal((await f.check.override(7, HEAD, "Site is down @everyone", ["boss", "boss"])).state, "success");
   assert.match(f.comments[0].body, /overridden\*\* by boss for aaaaaaa: Site is down everyone$/);
   f.pr.head.sha = OLD;
   assert.equal(await f.look(), "pending", "a later push needs its own");

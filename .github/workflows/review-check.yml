@@ -18,8 +18,12 @@ on:
         description: 'PR number; empty checks every waiting PR'
         type: string
         required: false
+      head:
+        description: 'For an override: the full SHA of the commit to let through'
+        type: string
+        required: false
       reason:
-        description: 'Admins only: let this PR through without a review, and why. Posted on the PR'
+        description: 'Admins only: let that commit through without a review, and why. Posted on the PR'
         type: string
         required: false
 
@@ -27,8 +31,8 @@ permissions:
   contents: read
 
 concurrency:
-  # One at a time, so an older look at a PR never posts over a newer one. A queued commit is its own and does not wait.
-  group: review-check-${{ github.event.workflow_run.event == 'merge_group' && github.event.workflow_run.head_sha || 'prs' }}
+  # One at a time, queued commits too, so an older look at a PR never posts over a newer one.
+  group: review-check
   cancel-in-progress: false
   queue: max
 

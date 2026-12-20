@@ -135,7 +135,8 @@ jobs:
           unit_pids=()
           for part in "${unit_parts[@]}"; do
             git worktree add --quiet --detach "$RUNNER_TEMP/unit-$part" "$artifact_sha"
-            UNIT_PART="$part" npm --prefix "$RUNNER_TEMP/unit-$part" run test:unit &
+            # The tests need none of this job's tokens.
+            (unset GH_TOKEN GITHUB_TOKEN UNIT_STATUS_TOKEN; UNIT_PART="$part" npm --prefix "$RUNNER_TEMP/unit-$part" run test:unit) &
             unit_pids+=("$!")
           done
           unit_state=success

@@ -9,8 +9,9 @@ cannot change the check that judges it. The character App posts the status.
 ## Protected files
 
 `PROTECTED` in the script is the list: the Workers' source and migrations, the payment files, `.github/`, the Wrangler,
-header and package files, the scripts that workflows run with a write token or deploy secret, and any change to the
-page's content policy in `src/index.html`. Generated data is left out (`GENERATED`, and the coordinates and
+header and package files, the scripts that workflows run with a write token or deploy secret and what those import, the
+scripts that build the site, and any change to the page's content policy or what comes before it in `src/index.html`.
+Generated data is left out (`GENERATED`, and the coordinates and
 fingerprints in `worker/src/rescue-routes.js`).
 
 ## What it says
@@ -22,13 +23,18 @@ fingerprints in `worker/src/rescue-routes.js`).
 | Fails | Watchtower asked for fixes, warned of malicious code, or gave a verdict the check cannot read |
 
 - **It reads reviews from Watchtower's account only**, whoever wrote the PR, that account's owner included.
-- **Merging `rock` in keeps the review**, as long as the PR's own changes come out the same.
-- **The merge queue's commit is decided again**, so a review that asks for fixes after the PR was queued stops it.
+- **Merging `rock` in keeps the review**, as long as the PR's own changes and the lines around them come out the same. If
+  `rock` changed something right beside them and Watchtower has nothing new to post, the wait below or an admin settles it.
+- **Putting an earlier change back** brings back the fixes asked of it. A clean review of it counts only if no later
+  review asked for fixes.
+- **The merge queue's commit is decided again**, when it is queued and whenever a review changes the answer, so a review
+  that asks for fixes while the queue is still testing stops the merge.
 
 ## When the reviewer is offline
 
 Watchtower runs on one laptop. A ready PR that has waited `EXPIRES_HOURS` with no review of its change stops needing
-one, and the status says it expired. Each push starts the wait again, and time as a draft does not count. The wait is
+one, and the status says it expired. Each push starts the wait again, even one that puts back a commit that had already
+expired, and time as a draft does not count. The wait is
 timed by the App's own statuses, not by commit dates.
 
 It is the wait that is measured, not the laptop: a reviewer that is paused or out of usage counts as offline too.
@@ -45,11 +51,11 @@ gh workflow run review-check.yml
 
 ## Letting a PR through
 
-An admin can override the check for a PR's current commit. The App posts who did it and why on the PR, and a later push
-needs its own.
+An admin can override the check for one commit, named by its full SHA, so a push in the meantime is not let through in
+its place. The App posts who did it and why on the PR, and a later push needs its own.
 
 ```sh
-gh workflow run review-check.yml -f pr=1234 -f reason="Sign-in is down; this restores it"
+gh workflow run review-check.yml -f pr=1234 -f head=<full SHA> -f reason="Sign-in is down; this restores it"
 ```
 
 ## Making it required
