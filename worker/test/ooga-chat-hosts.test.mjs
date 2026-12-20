@@ -24,7 +24,7 @@ const socket = () => ({
 globalThis.WebSocketPair = class { constructor() { const client = socket(), server = socket(); const close = server.close; server.close = (code, reason) => { close.call(server, code, reason); client.close(code, reason); }; this[0] = client; this[1] = server; } };
 globalThis.WebSocketRequestResponsePair = class {};
 
-const { Audience, CHAT_PROTOCOL, QUIET_MS, SILENT_MS, SWEEP_MS, LATE_MS, CLOSE, HANDOFF_MS, chatName } = await import("../src/audience.js");
+const { Audience, CHAT_PROTOCOL, QUIET_MS, SILENT_MS, SWEEP_MS, LATE_MS, CLOSE, chatName } = await import("../src/audience.js");
 const { ChatDirectory, startChat, chatTitle, CHATS_MAX, START_GAP_MS } = await import("../src/chat-directory.js");
 const { HOST_HOLD_MS, INVITE_MS, STAGE_HOLD_MS } = await import("../src/chat-roles.js");
 const { bridgeFetch } = await import("../src/chat-bridge.js");
@@ -60,6 +60,7 @@ const world = async () => {
   const dirCtx = fakeCtx();
   const directory = new ChatDirectory(dirCtx, env);
   await dirCtx.ready;
+  directory.checkMembership = async () => true;
   env.CHATS = { getByName: () => directory };
   env.AUDIENCE = { getByName: (name) => {
     if (!objects.has(name)) {
@@ -112,20 +113,83 @@ test("a title through the island's chat policy, at most 60 characters", () => {
   assert.equal(chatTitle(42), null);
 });
 
+test("both entry points require an active organization ID at start and retain only a 24h outage fallback", async () => {
+  const { checkMembership, MEMBER_TTL } = await import("../src/chat-host-membership.js");
+  const w = await world(), h = host(1), body = { title: "Private member", zone: "none" };
+  w.env.CHAT_MEMBERS_TOKEN = "test";
+  let reply = { state: "active", user: { id: 1 } }, calls = 0, redirect;
+  w.directory.checkMembership = (env, login, id) => checkMembership(env, login, id,
+    async (url, init) => {
+      calls++;
+      redirect = init.redirect;
+      return typeof reply === "number" ? new Response(null, { status: reply }) : Response.json(reply);
+    });
+  const start = () => startChat(w.env, h, body);
+  assert.equal((await startChat(w.env, host(9), body)).code, "capability_required");
+  const live = (await start()).chat;
+  assert.ok(live);
+  assert.equal(redirect, "manual");
+  reply = { state: "pending", user: { id: 1 } };
+  assert.equal((await start()).code, "already_hosting");
+  assert.equal(w.directory.has(live.id), true);
+  await w.directory.end(live.id);
+  assert.equal((await start()).code, "rate_limited");
+  assert.equal(calls, 1, "cheap refusals spend no GitHub quota");
+  now += START_GAP_MS;
+  assert.equal((await start()).code, "capability_required");
+  reply = 503;
+  assert.equal((await start()).code, "membership_unavailable");
+  reply = { state: "active", user: { id: 2 } };
+  assert.equal((await start()).code, "capability_required");
+  reply.user.id = 1;
+  await w.directory.end((await start()).chat.id);
+  reply = 503;
+  now += MEMBER_TTL;
+  await w.directory.end((await start()).chat.id);
+  now += START_GAP_MS;
+  assert.equal((await start()).code, "membership_unavailable");
+  reply = 404;
+  assert.equal((await start()).code, "capability_required");
+});
+
+test("refused membership lookups spend the same bounded budget across both surfaces and a directory wake", async () => {
+  const w = await world(), body = { title: "Budget", zone: "none" };
+  let calls = 0;
+  const deny = async () => { calls++; return false; };
+  w.directory.checkMembership = deny;
+  const start = (n, island) => startChat(w.env, host(n), body, island);
+  for (let i = 0; i < 4; i++) assert.equal((await start(1, i % 2 === 0)).code, "capability_required");
+  const ctx = w.directory.ctx, again = new ChatDirectory(ctx, w.env);
+  await ctx.ready;
+  again.checkMembership = deny;
+  w.env.CHATS.getByName = () => again;
+  assert.equal((await start(1, true)).code, "rate_limited");
+  assert.equal(calls, 4);
+  for (let i = 0; i < 56; i++) {
+    const h = { ...host(2), id: "gh:" + (100 + i) };
+    assert.equal((await startChat(w.env, h, body)).code, "capability_required");
+  }
+  assert.equal((await start(3, false)).code, "rate_limited");
+  assert.equal(calls, 60);
+  now += 60000;
+  assert.equal((await start(1, false)).code, "capability_required");
+  assert.equal(calls, 61);
+});
+
 test("the directory: one chat a host, a start every five minutes, at most twenty, listed busiest first", async () => {
   const w = await world();
-  const first = await startChat(w.env, host(1), { title: "Amy's", zone: "main" });
+  const first = await startChat(w.env, host(1), { title: "Amy's", zone: "none" });
   assert.equal(first.ok, true);
-  assert.equal((await startChat(w.env, host(1), { title: "Again", zone: "dsb" })).code, "already_hosting");
-  assert.equal((await startChat(w.env, host(2), { title: "", zone: "main" })).code, "bad_title");
+  assert.equal((await startChat(w.env, host(1), { title: "Again", zone: "none" })).code, "already_hosting");
+  assert.equal((await startChat(w.env, host(2), { title: "", zone: "none" })).code, "bad_title");
   assert.equal((await startChat(w.env, host(2), { title: "Ok", zone: "moon" })).code, "zone_unavailable");
   await w.directory.end(first.chat.id);
-  const soon = await startChat(w.env, host(1), { title: "Again", zone: "dsb" });
+  const soon = await startChat(w.env, host(1), { title: "Again", zone: "none" });
   assert.equal(soon.code, "rate_limited");
   assert.ok(soon.retryAfter > 0 && soon.retryAfter <= START_GAP_MS / 1000);
   now += START_GAP_MS;
-  for (let i = 0; i < CHATS_MAX; i++) assert.equal((await startChat(w.env, host(100 + i), { title: `Chat ${i}`, zone: "main" })).ok, true);
-  assert.equal((await startChat(w.env, host(1), { title: "One more", zone: "main" })).code, "chats_full");
+  for (let i = 0; i < CHATS_MAX; i++) assert.equal((await startChat(w.env, { ...host(100 + i), id: "gh:" + (100 + i) }, { title: `Chat ${i}`, zone: "none" })).ok, true);
+  assert.equal((await startChat(w.env, host(1), { title: "One more", zone: "none" })).code, "chats_full");
   const list = w.directory.list();
   assert.equal(list.length, CHATS_MAX);
   assert.ok(list.every((c) => !("hostId" in c) && !("host" in c && "id" in c.host)), "no account ids in the list");
@@ -133,8 +197,8 @@ test("the directory: one chat a host, a start every five minutes, at most twenty
 
 test("contract: room text reaches only the joined chat, once per sender and retry id", async () => {
   const w = await world();
-  const { chat } = await startChat(w.env, host(1), { title: "Dev call", zone: "main" });
-  const { chat: other } = await startChat(w.env, host(2), { title: "Other", zone: "main" });
+  const { chat } = await startChat(w.env, host(1), { title: "Dev call", zone: "none" });
+  const { chat: other } = await startChat(w.env, host(2), { title: "Other", zone: "none" });
   const amy = await connect(w, chat.id, 1), listener = await connect(w, chat.id, 9), bea = await connect(w, other.id, 2);
   const lines = (p) => p.ws.sent.filter((m) => m.type === "roomText");
   const post = { type: "roomText", chatId: chat.id, clientId: "first", text: "  Hi 🍌  ", participantId: "gh:1" };
@@ -154,7 +218,7 @@ test("contract: room text reaches only the joined chat, once per sender and retr
 test("a chat: the host may speak, a listener asks, the host approves, the invite is taken up, and the queue empties", async () => {
   now += START_GAP_MS;
   const w = await world();
-  const { chat } = await startChat(w.env, host(1), { title: "Dev call", zone: "main" });
+  const { chat } = await startChat(w.env, host(1), { title: "Dev call", zone: "none" });
   const amy = await connect(w, chat.id, 1);
   const snap = amy.ws.sent.find((m) => m.type === "snapshot");
   assert.deepEqual({ id: snap.chat.id, title: snap.chat.title, zone: snap.zone, host: snap.chat.host }, { id: chat.id, title: "Dev call", zone: "main", host: "gh:1" });
@@ -188,36 +252,10 @@ const speakerOn = async (w, chat, p) => {
   await p.a.flush();
 };
 
-test("Go there's ticket: only a speaker on the stage gets one, and only another connection of the same account hands it back, once, in time, saying whether the microphone was open", async () => {
-  now += START_GAP_MS;
-  const w = await world();
-  const { chat } = await startChat(w.env, host(1), { title: "Handoff", zone: "main" });
-  const amy = await connect(w, chat.id, 1), bea = await connect(w, chat.id, 2), dot = await connect(w, chat.id, 4);
-  assert.equal((await ask(amy, { type: "handoff" })).error.code, "not_speaking", "not on the stage yet");
-  await ask(amy, { type: "setRole", role: "speaker" });
-  await speakerOn(w, chat, amy);
-  assert.equal((await ask(dot, { type: "handoff" })).error.code, "not_speaking", "a listener gets none");
-  const first = (await ask(amy, { type: "handoff" })).ticket;
-  assert.match(first, /^[A-Za-z0-9_-]{22}$/);
-  assert.equal((await ask(bea, { type: "redeem", ticket: first })).error.code, "handoff_invalid", "another account's page gets nothing");
-  const island = await connect(w, chat.id, 1);
-  assert.equal((await ask(island, { type: "redeem", ticket: first })).error.code, "handoff_invalid", "a ticket tried by anyone else is gone");
-  const ticket = (await ask(amy, { type: "handoff" })).ticket;
-  const again = (await ask(amy, { type: "handoff" })).ticket;
-  assert.equal((await ask(island, { type: "redeem", ticket })).error.code, "handoff_invalid", "a fresh ticket replaces the account's last");
-  const good = await ask(island, { type: "redeem", ticket: again });
-  assert.deepEqual([good.ok, good.mic], [true, true], "the island's page of the same account: the microphone was open");
-  assert.equal((await ask(island, { type: "redeem", ticket: again })).error.code, "handoff_invalid", "once");
-  const late = (await ask(amy, { type: "handoff" })).ticket;
-  now += HANDOFF_MS;
-  assert.equal((await ask(island, { type: "redeem", ticket: late })).error.code, "handoff_invalid", "too late");
-  assert.equal((await ask(island, { type: "redeem", ticket: "nope" })).error.code, "malformed");
-});
-
 test("a host mutes a speaker: muted for everyone and not pulled until they unmute themselves; a co-host never touches the host", async () => {
   now += START_GAP_MS;
   const w = await world();
-  const { chat } = await startChat(w.env, host(1), { title: "Mute", zone: "main" });
+  const { chat } = await startChat(w.env, host(1), { title: "Mute", zone: "none" });
   const amy = await connect(w, chat.id, 1), bea = await connect(w, chat.id, 2), dot = await connect(w, chat.id, 4);
   assert.equal((await ask(amy, { type: "mute", id: "gh:2" })).error.code, "not_speaking");
   assert.equal((await ask(amy, { type: "cohost", id: "gh:2", on: true })).ok, true);
@@ -248,7 +286,7 @@ test("a host mutes a speaker: muted for everyone and not pulled until they unmut
 test("removed from a chat: their sockets close, and they stay out until it ends", async () => {
   now += START_GAP_MS;
   const w = await world();
-  const { chat } = await startChat(w.env, host(1), { title: "Remove", zone: "main" });
+  const { chat } = await startChat(w.env, host(1), { title: "Remove", zone: "none" });
   const amy = await connect(w, chat.id, 1), zed = await connect(w, chat.id, 9);
   assert.equal(you(zed).speak, "none");
   assert.equal((await ask(amy, { type: "remove", id: "x:9" })).ok, true);
@@ -263,7 +301,7 @@ test("removed from a chat: their sockets close, and they stay out until it ends"
 test("the host's hold: a minute, then a co-host takes over; with none the chat ends for everyone and leaves the list", async () => {
   now += START_GAP_MS;
   const w = await world();
-  const { chat } = await startChat(w.env, host(1), { title: "Hold", zone: "main" });
+  const { chat } = await startChat(w.env, host(1), { title: "Hold", zone: "none" });
   const amy = await connect(w, chat.id, 1), bea = await connect(w, chat.id, 2);
   await ask(amy, { type: "cohost", id: "gh:2", on: true });
   await ask(bea, { type: "cohostAnswer", accept: true });
@@ -298,7 +336,7 @@ test("the host's hold: a minute, then a co-host takes over; with none the chat e
 test("a host gone silent (airplane mode: no close, no pings): found by the alarm's sweep, and the hold counts from the last ping", async () => {
   now += START_GAP_MS;
   const w = await world();
-  const { chat } = await startChat(w.env, host(1), { title: "Silent", zone: "main" });
+  const { chat } = await startChat(w.env, host(1), { title: "Silent", zone: "none" });
   const amy = await connect(w, chat.id, 1), bea = await connect(w, chat.id, 2);
   await ask(amy, { type: "cohost", id: "gh:2", on: true });
   await ask(bea, { type: "cohostAnswer", accept: true });
@@ -337,7 +375,7 @@ test("a host gone silent (airplane mode: no close, no pings): found by the alarm
 test("a drop the runtime reports late counts from the last ping too; one reported at once counts from then", async () => {
   now += START_GAP_MS;
   const w = await world();
-  const { chat } = await startChat(w.env, host(1), { title: "Late", zone: "main" });
+  const { chat } = await startChat(w.env, host(1), { title: "Late", zone: "none" });
   const amy = await connect(w, chat.id, 1), bea = await connect(w, chat.id, 2);
   await ask(amy, { type: "cohost", id: "gh:2", on: true });
   await ask(bea, { type: "cohostAnswer", accept: true });
@@ -369,10 +407,10 @@ test("a drop the runtime reports late counts from the last ping too; one reporte
   assert.equal(you(cyd).rank, "cohost", "a close reported at once holds the full minute");
 });
 
-test("Go there from Ooga Chat: the same account taking its own voice to the island's page keeps a co-host's rank and the stage", async () => {
+test("Switch here: the same account taking its own voice to the island's page keeps a co-host's rank and the stage", async () => {
   now += START_GAP_MS;
   const w = await world();
-  const { chat } = await startChat(w.env, host(1), { title: "Handoff", zone: "main" });
+  const { chat } = await startChat(w.env, host(1), { title: "Handoff", zone: "none" });
   const amy = await connect(w, chat.id, 1), bea = await connect(w, chat.id, 2);
   const a = w.objects.get(chatName(chat.id)).a;
   await ask(amy, { type: "cohost", id: "gh:2", on: true });
@@ -394,7 +432,7 @@ test("Go there from Ooga Chat: the same account taking its own voice to the isla
 test("a speaker found silent holds their place on the stage from the last ping, not from when the sweep found them", async () => {
   now += START_GAP_MS;
   const w = await world();
-  const { chat } = await startChat(w.env, host(1), { title: "Held", zone: "main" });
+  const { chat } = await startChat(w.env, host(1), { title: "Held", zone: "none" });
   const amy = await connect(w, chat.id, 1), bea = await connect(w, chat.id, 2);
   const { a, ctx } = w.objects.get(chatName(chat.id));
   await ask(amy, { type: "invite", id: "gh:2" });
@@ -414,9 +452,9 @@ test("a speaker found silent holds their place on the stage from the last ping, 
 test("End chat: everyone hears it, every socket closes, and the list forgets it", async () => {
   now += START_GAP_MS;
   const w = await world();
-  const { chat } = await startChat(w.env, host(1), { title: "End", zone: "dsb" });
+  const { chat } = await startChat(w.env, host(1), { title: "End", zone: "none" });
   const amy = await connect(w, chat.id, 1), cyd = await connect(w, chat.id, 3);
-  assert.equal(cyd.ws.sent.find((m) => m.type === "snapshot").zone, "dsb", "a chat's zone is its own");
+  assert.equal(cyd.ws.sent.find((m) => m.type === "snapshot").zone, "main", "hosted voice uses the main roster");
   await ask(amy, { type: "end" });
   assert.equal(notices(cyd, "ended").length, 1);
   assert.equal(cyd.ws.closed.code, 4404);
@@ -428,8 +466,8 @@ test("End chat: everyone hears it, every socket closes, and the list forgets it"
 test("one voice an account: taking the stage in a second chat ends the lease in the first", async () => {
   now += START_GAP_MS;
   const w = await world();
-  const one = (await startChat(w.env, host(1), { title: "One", zone: "main" })).chat;
-  const two = (await startChat(w.env, host(2), { title: "Two", zone: "main" })).chat;
+  const one = (await startChat(w.env, host(1), { title: "One", zone: "none" })).chat;
+  const two = (await startChat(w.env, host(2), { title: "Two", zone: "none" })).chat;
   const amy = await connect(w, one.id, 1);
   await ask(amy, { type: "setRole", role: "speaker" });
   await w.settle();
@@ -449,7 +487,7 @@ test("one voice an account: taking the stage in a second chat ends the lease in 
 test("the bridge reaches a chat only while the directory lists it", async () => {
   now += START_GAP_MS;
   const w = await world();
-  const { chat } = await startChat(w.env, host(1), { title: "Bridge", zone: "main" });
+  const { chat } = await startChat(w.env, host(1), { title: "Bridge", zone: "none" });
   const p = who(1);
   const assertion = JSON.stringify({ v: BRIDGE_VERSION, env: "staging", principal: { id: p.principal, provider: "github", providerUserId: "1", login: "amy", display: "Amy" },
     eligible: true, sessionExpiresAt: now + 3600000 });
@@ -473,7 +511,7 @@ test("the island's call mark: a page says it is in a chat's voice, only as a boo
 test("a chat seats thirty-two speakers by default, none of whom needs one of the zone's eight cloud seats", async () => {
   now += START_GAP_MS;
   const w = await world();
-  const { chat } = await startChat(w.env, host(1), { title: "Big stage", zone: "main" });
+  const { chat } = await startChat(w.env, host(1), { title: "Big stage", zone: "live" }, true);
   const amy = await connect(w, chat.id, 1);
   assert.equal(amy.ws.sent.find((m) => m.type === "snapshot").limits.chatSpeakers, 32);
   const people = [amy];
@@ -488,13 +526,15 @@ test("a chat seats thirty-two speakers by default, none of whom needs one of the
     const c = p.a.model.conns.get(p.connId);
     assert.equal(p.a.model.activate(p.connId, c.lease.generation).ok, true, "a ninth speaker and beyond still speaks");
     assert.equal(c.lease.seat, null, "no cloud seat over the real island");
+    assert.deepEqual(await p.a.clouds(), [], "a chat-only speaker never appears on a Mainland cloud");
+    assert.equal(p.a.model.people.has(c.id), true, "stage and audio lease remain");
   }
 });
 
 test("allow back: the removed list reaches hosts and co-hosts alone, and an allowed account joins again as a listener", async () => {
   now += START_GAP_MS;
   const w = await world();
-  const { chat } = await startChat(w.env, host(1), { title: "Allow", zone: "main" });
+  const { chat } = await startChat(w.env, host(1), { title: "Allow", zone: "none" });
   const amy = await connect(w, chat.id, 1), cyd = await connect(w, chat.id, 3), zed = await connect(w, chat.id, 9);
   await ask(amy, { type: "remove", id: "x:9" });
   const list = amy.ws.sent.filter((m) => m.type === "removed").at(-1).list;
@@ -515,7 +555,7 @@ test("allow back: the removed list reaches hosts and co-hosts alone, and an allo
 test("rows say how long each has held their place and which app they came from, so a roster can put the longest first", async () => {
   now += START_GAP_MS;
   const w = await world();
-  const { chat } = await startChat(w.env, host(1), { title: "Order", zone: "main" });
+  const { chat } = await startChat(w.env, host(1), { title: "Order", zone: "none" });
   const amy = await connect(w, chat.id, 1);
   now += 1000;
   const cyd = await connect(w, chat.id, 3);
@@ -547,7 +587,7 @@ test("one voice an account with the island: a chat tells the island room when a 
   const w = await world();
   const told = [];
   w.env.ROOM = { getByName: name => ({ chatVoice: async (id, chat, on) => { told.push([name, id, chat, on]); return { ok: true }; } }) };
-  const { chat } = await startChat(w.env, host(1), { title: "Island", zone: "main" });
+  const { chat } = await startChat(w.env, host(1), { title: "Island", zone: "none" });
   const amy = await connect(w, chat.id, 1), zed = await connect(w, chat.id, 9);
   await ask(amy, { type: "setRole", role: "speaker" });
   await w.settle();
@@ -621,7 +661,7 @@ test("the island room: an account on a chat's stage leaves island voice, shows i
 test("the preview: a chat's stage and counts, before joining; an open stage invites an asker at once and everyone hears it opened", async () => {
   now += START_GAP_MS;
   const w = await world();
-  const { chat } = await startChat(w.env, host(1), { title: "Preview", zone: "main" });
+  const { chat } = await startChat(w.env, host(1), { title: "Preview", zone: "none" });
   const amy = await connect(w, chat.id, 1), cyd = await connect(w, chat.id, 3);
   await connect(w, chat.id, 4);
   await ask(cyd, { type: "ask" });
@@ -650,7 +690,7 @@ test("leave is asked again after the waits; a ban that can't be read refuses; Le
   now += START_GAP_MS;
   const w = await world();
   Object.assign(w.env, { REALTIME_APP_ID: "app", REALTIME_SECRET: "secret" });
-  const { chat } = await startChat(w.env, host(1), { title: "Fixes", zone: "main" });
+  const { chat } = await startChat(w.env, host(1), { title: "Fixes", zone: "none" });
   const amy = await connect(w, chat.id, 1), cyd = await connect(w, chat.id, 3), dot = await connect(w, chat.id, 4);
   const a = w.objects.get(chatName(chat.id)).a;
   // An invite that lapses while the island is asked about the account is no lease.
@@ -689,7 +729,7 @@ test("a word the island room missed is kept and sent again from the alarm", asyn
   let up = false;
   const told = [];
   w.env.ROOM = { getByName: () => ({ chatVoice: async (id, chat, on) => { if (!up) throw new Error("room away"); told.push([id, on]); return { ok: true }; } }) };
-  const { chat } = await startChat(w.env, host(1), { title: "Retry", zone: "main" });
+  const { chat } = await startChat(w.env, host(1), { title: "Retry", zone: "none" });
   const amy = await connect(w, chat.id, 1);
   await ask(amy, { type: "setRole", role: "speaker" });
   await w.settle();
@@ -704,146 +744,56 @@ test("a word the island room missed is kept and sent again from the alarm", asyn
 
 
 
-test("a chat's copy: speakers alone may walk it, walkers' rows say so, the clouds seat the rest, and leaving the stage, removal and the end reach the copy", async () => {
+test("legacy land starts and standalone broadcasts are refused, two live sessions leave voice available", async () => {
   now += START_GAP_MS;
   const w = await world();
-  const calls = [];
-  let copyUp = true;
-  const copy = { copyRevoke: async (id, reason) => calls.push(["revoke", id, reason]), copyEnd: async () => { if (!copyUp) throw new Error("copy away"); calls.push(["end"]); },
-    copyClouds: async (list) => calls.push(["clouds", list.map((c) => [c.id, c.seat, c.character])]) };
-  w.env.ROOM = { getByName: (name) => name.startsWith("chat:") ? copy : { chatVoice: async () => ({ ok: true }) } };
-  const { chat } = await startChat(w.env, host(1), { title: "Copy", zone: "main" });
-  const amy = await connect(w, chat.id, 1), bea = await connect(w, chat.id, 2), zed = await connect(w, chat.id, 9);
-  const a = w.objects.get(chatName(chat.id)).a;
-  assert.deepEqual(await a.copyMember("gh:1"), { ok: false, reason: "not-speaker" }, "the host walks only once on stage");
-  await ask(amy, { type: "setRole", role: "speaker" });
-  await ask(amy, { type: "invite", id: "gh:2" }); await ask(bea, { type: "setRole", role: "speaker" });
-  await ask(amy, { type: "invite", id: "x:9" }); await ask(zed, { type: "setRole", role: "speaker" });
-  for (const p of [amy, bea, zed]) { const c = a.model.conns.get(p.connId); a.model.activate(p.connId, c.lease.generation); }
-  await a.flush();
-  const member = await a.copyMember("gh:1");
-  assert.equal(member.ok, true);
-  assert.deepEqual(member.clouds.map((c) => [c.id, c.seat]), [["gh:1", "main-cloud-1"], ["gh:2", "main-cloud-2"], ["x:9", "main-cloud-3"]], "every speaker on a cloud, a seat each");
-  assert.equal(member.clouds[2].character, "guest/x-p9", "an X account sits there as a default Ooga no login can be");
-  assert.equal(member.clouds[0].seatRevision, "cloud-seats-v2");
-  await a.walking(["gh:1"]);
-  await w.settle();
-  assert.equal(rowOf(bea, "gh:1").walking, true, "a walker's row says so");
-  assert.deepEqual(calls.at(-1), ["clouds", [["gh:2", "main-cloud-2", "bea"], ["x:9", "main-cloud-3", "guest/x-p9"]]], "a walker's cloud stands empty; the copy hears the rest");
-  assert.deepEqual(a.copyCheck(["gh:1", "gh:4"]), ["gh:4"], "the sweep's check names who may no longer walk");
-  await a.walking(["gh:1", "gh:2"]);
-  await ask(amy, { type: "demote", id: "gh:2" });
-  await w.settle();
-  assert.ok(calls.some((c) => c[0] === "revoke" && c[1] === 2 && c[2] === "stage"), "moved to listening, sent home");
-  await ask(amy, { type: "setRole", role: "listener" });
-  await w.settle();
-  assert.ok(calls.some((c) => c[0] === "revoke" && c[1] === 1), "leaving the stage on one's own word sends one home too");
-  // The end, with the copy away: owed, kept, and said again from the alarm until the copy takes it.
-  copyUp = false;
-  await ask(amy, { type: "end" });
-  await w.settle();
+  const start = (n, zone, island = true) => startChat(w.env, host(n), { title: "Pilot", zone }, island);
+  for (const zone of ["dsb", "main"]) assert.equal((await start(1, zone)).code, "zone_unavailable");
+  assert.equal((await start(1, "live", false)).code, "zone_unavailable");
+  const replies = await Promise.all([1, 2, 3].map((n) => start(n, "live")));
+  assert.equal(replies.filter((r) => r.ok).length, 2);
+  assert.equal(replies[2].code, "streams_full");
+  assert.ok((await start(3, "none", false)).ok);
+  await w.directory.end(replies[0].chat.id);
+  assert.ok((await start(4, "live")).ok);
+});
+
+test("legacy chat wakes as Voice Only, discards travel data and retries isolated Room retirement even after ending", async () => {
+  now += START_GAP_MS;
+  const w = await world();
+  const { chat } = await startChat(w.env, host(1), { title: "Before upgrade", zone: "none" });
   const { ctx } = w.objects.get(chatName(chat.id));
-  assert.equal(await ctx.storage.get("copyGone"), chat.id, "kept across a nap");
-  assert.ok(ctx.alarm && ctx.alarm <= now + 30000, "and the alarm will try again");
-  copyUp = true;
-  await ctx.storage.setAlarm(null);
-  await a.alarm();
-  assert.deepEqual(calls.at(-1), ["end"], "the end sends everyone home and the copy forgets itself");
-  assert.equal(await ctx.storage.get("copyGone"), undefined);
-});
-
-test("a DSB Land chat has no copy yet", async () => {
-  now += START_GAP_MS;
-  const w = await world();
-  const { chat } = await startChat(w.env, host(1), { title: "DSB", zone: "dsb" });
-  const amy = await connect(w, chat.id, 1);
-  await ask(amy, { type: "setRole", role: "speaker" });
-  assert.deepEqual(await w.objects.get(chatName(chat.id)).a.copyMember("gh:1"), { ok: false, reason: "zone" });
-});
-
-
-
-test("the island view's feed: walkers' positions to those who asked, twice a second unless they ask for more, nobody else's and nothing out of bounds", async () => {
-  now += START_GAP_MS;
-  const w = await world();
-  const { chat } = await startChat(w.env, host(1), { title: "View", zone: "main" });
-  const amy = await connect(w, chat.id, 1), bea = await connect(w, chat.id, 2), cyd = await connect(w, chat.id, 3);
-  const a = w.objects.get(chatName(chat.id)).a;
-  await a.walking(["gh:1"]);
-  assert.deepEqual(a.walk(1, [1], [1, 2, 3, 0.5]), { ok: true, sent: false, ms: 500 }, "nobody asked: nothing sent");
-  await bea.a.webSocketMessage(bea.ws, JSON.stringify({ type: "view", on: true }));
-  await cyd.a.webSocketMessage(cyd.ws, JSON.stringify({ type: "view", on: true }));
-  now += 1000;
-  assert.deepEqual(a.walk(2, [1], [1.234, 2, -3.06, 0.512]), { ok: true, sent: true, ms: 500 }, "the copy told to report twice a second");
-  const frame = bea.ws.sent.filter((m) => m.type === "walk").at(-1);
-  assert.deepEqual(frame, { type: "walk", seq: 2, p: ["gh:1", 1.2, 2, -3.1, 0.51] });
-  assert.equal(amy.ws.sent.some((m) => m.type === "walk"), false, "only those who asked");
-  assert.equal(a.walk(3, [1], [1, 2, 3, 0]).sent, false, "half a second at the soonest");
-  now += 600;
-  assert.equal(a.walk(2, [1], [1, 2, 3, 0]).ok, false, "an older frame is dropped");
-  assert.equal(a.walk(4, [2], [1, 2, 3, 0]).ok, false, "a walker the chat does not know drops the frame");
-  assert.equal(a.walk(5, [1], [1e6, 2, 3, 0]).ok, false, "as does a value out of bounds");
-  await cyd.a.webSocketMessage(cyd.ws, JSON.stringify({ type: "view", on: false }));
-  now += 600;
-  const before = cyd.ws.sent.length;
-  assert.equal(a.walk(6, [1], [1, 2, 3, 0]).sent, true);
-  assert.equal(cyd.ws.sent.length, before, "turned off, none come");
-  // Both ask for six a second: Bea, a contributor (the 3D view's), gets them; Cyd, who is not, is held to two. Each is
-  // sent at their own rate, and the copy is told to report six times.
-  await bea.a.webSocketMessage(bea.ws, JSON.stringify({ type: "view", on: true, hz: 6 }));
-  await cyd.a.webSocketMessage(cyd.ws, JSON.stringify({ type: "view", on: true, hz: 6 }));
-  const got = (p) => p.ws.sent.filter((m) => m.type === "walk").length, [b0, c0] = [got(bea), got(cyd)];
-  let seq = 10, ms = 0;
-  for (let k = 0; k < 6; k++) { now += 167; ms = a.walk(seq++, [1], [1, 2, 3, 0]).ms; }
-  assert.equal(ms, 167, "the copy reports as often as the fastest viewer is sent to");
-  assert.deepEqual([got(bea) - b0, got(cyd) - c0], [6, 2], "a second: six frames to Bea, two to Cyd, who is no contributor");
-  await bea.a.webSocketMessage(bea.ws, JSON.stringify({ type: "view", on: true, hz: 60 }));
-  now += 167;
-  assert.equal(a.walk(seq++, [1], [1, 2, 3, 0]).ms, 500, "a rate it does not offer is two a second");
-});
-
-test("the island view's looks: to viewers alone, on change, the last to a viewer starting, kept across a nap, and nothing malformed", async () => {
-  now += START_GAP_MS;
-  const w = await world();
-  const { chat } = await startChat(w.env, host(1), { title: "Looks", zone: "main" });
-  const amy = await connect(w, chat.id, 1), bea = await connect(w, chat.id, 2), cyd = await connect(w, chat.id, 3);
-  const a = w.objects.get(chatName(chat.id)).a, looksOf = (p) => p.ws.sent.filter((m) => m.type === "looks");
-  await a.walking(["gh:1"]);
-  await bea.a.webSocketMessage(bea.ws, JSON.stringify({ type: "view", on: true }));
-  assert.equal(looksOf(bea).length, 0, "nothing said yet: nothing to start with");
-  const hat = { item: "bc1gui-green-beanie", version: "5fdd8f47b975be5461f88b2bb9464ad08a106a50064e2d783751ef96101aa86c" };
-  const look = { "gh:1": { e: { selection: hat, size: 110, wardrobe: { pet: { item: "custom", version: null, size: 120 } } }, w: 2, j: 1 } };
-  const reptile = { item: "custom", version: null, size: 100, species: "bearded-dragon" };
-  look["gh:2"] = { e: { wardrobe: { pet: reptile } } };
-  look["gh:3"] = { e: { wardrobe: { pet: { ...reptile, species: "crocodile" } } } };
-  assert.deepEqual(await a.looks(5, look), { ok: true });
-  assert.deepEqual(looksOf(bea).at(-1), { type: "looks", looks: look }, "a viewer hears them");
-  assert.equal(looksOf(amy).length + looksOf(cyd).length, 0, "only those viewing");
-  assert.deepEqual(await a.looks(6, look), { ok: true });
-  assert.equal(looksOf(bea).length, 1, "unchanged: nothing sent");
-  assert.equal((await a.looks(6, { "gh:1": {} })).ok, false, "an older call is dropped");
-  for (const bad of [{ "gh:2": { e: { wardrobe: { pet: { ...reptile, species: "unknown" } } } } },
-    { "gh:2": { e: { wardrobe: { shirt: reptile } } } }, { "gh:2": { e: { selection: reptile } } },
-    { "gh:1": { w: 3 } }, { "gh:1": { e: { selection: { item: "Bad Hat", version: null } } } }, { "gh:1": { e: { size: 200 } } }, { "x:1": {} },
-    { "gh:1": { e: { wardrobe: { shirt: { item: "shirt-1", version: "nothex" } } } } }, { "gh:1": { owner: 1 } }, { "gh:1": { e: { wardrobe: { shirt: { item: "x".repeat(5000) } } } } }])
-    assert.equal((await a.looks(7, bad)).ok, false, `malformed: ${JSON.stringify(bad).slice(0, 60)}`);
-  assert.equal(looksOf(bea).length, 1, "and none relayed");
-  await cyd.a.webSocketMessage(cyd.ws, JSON.stringify({ type: "view", on: true }));
-  assert.deepEqual(looksOf(cyd), [{ type: "looks", looks: look }], "a viewer starting hears the last");
-  await cyd.a.webSocketMessage(cyd.ws, JSON.stringify({ type: "view", on: true, hz: 4 }));
-  assert.equal(looksOf(cyd).length, 1, "a rate change is no new start");
-  assert.deepEqual(await a.looks(8, {}), { ok: true });
-  assert.deepEqual(looksOf(bea).at(-1), { type: "looks", looks: {} }, "nobody walking: nobody to dress");
-  await a.looks(9, look);
-  const { ctx } = w.objects.get(chatName(chat.id)), again = new Audience(ctx, w.env);
+  await w.settle();
+  await ctx.storage.put({ chat: { ...await ctx.storage.get("chat"), zone: "main" }, copy: { opened: true, walkers: ["gh:1"] }, looks: "old" });
+  let tries = 0;
+  w.env.ROOM = { getByName: (name) => name === "island" ? { chatMembers: async () => ({ ok: true }) } : {
+    async copyEnd() {
+      if (name !== chatName(chat.id)) throw Error("wrong target");
+      if (!tries++) throw Error("unreachable");
+      return { ok: true };
+    }
+  } };
+  const a = new Audience(ctx, w.env);
   await ctx.ready;
-  assert.equal(again.looksText, JSON.stringify(look), "kept across a nap");
+  assert.equal(a.chat.zone, "none");
+  assert.equal(a.roles.host, "gh:1");
+  assert.equal((await ctx.storage.get("chat")).zone, "none");
+  for (const key of ["copy", "looks"]) assert.equal(await ctx.storage.get(key), undefined);
+  await a.alarm();
+  assert.equal(await ctx.storage.get("copyGone"), chat.id);
+  await a.endChat("ended");
+  const after = new Audience(ctx, w.env);
+  await ctx.ready;
+  await after.alarm();
+  assert.equal(tries, 2);
+  assert.equal(await ctx.storage.get("copyGone"), undefined);
+  assert.equal(await ctx.storage.get("chat"), undefined);
 });
 
 test("a rename reaches a held host: their tile changes for everyone, and a wake keeps the new name", async () => {
   now += START_GAP_MS;
   const w = await world();
-  const { chat } = await startChat(w.env, host(1), { title: "Renamed", zone: "main" });
+  const { chat } = await startChat(w.env, host(1), { title: "Renamed", zone: "none" });
   const amy = await connect(w, chat.id, 1), bea = await connect(w, chat.id, 2);
   const { a, ctx } = w.objects.get(chatName(chat.id));
   await a.webSocketClose(amy.ws);
@@ -854,33 +804,6 @@ test("a rename reaches a held host: their tile changes for everyone, and a wake 
   const again = new Audience(ctx, w.env);
   await ctx.ready;
   assert.equal(again.model.people.get("gh:1").info.display, "Amy Bold", "a wake brings back the new name, not the old");
-});
-
-test("the island view's clouds: who sits where to viewers alone, on change, whether or not anyone walks, with the server's clock, and to a viewer starting", async () => {
-  now += START_GAP_MS;
-  const w = await world();
-  const { chat } = await startChat(w.env, host(1), { title: "Clouds", zone: "main" });
-  const amy = await connect(w, chat.id, 1), bea = await connect(w, chat.id, 2), cyd = await connect(w, chat.id, 3);
-  const a = w.objects.get(chatName(chat.id)).a, cloudsOf = (p) => p.ws.sent.filter((m) => m.type === "clouds");
-  await bea.a.webSocketMessage(bea.ws, JSON.stringify({ type: "view", on: true }));
-  assert.deepEqual(cloudsOf(bea), [{ type: "clouds", at: now, clouds: [] }], "a viewer starting hears who sits there now: nobody yet");
-  await ask(amy, { type: "setRole", role: "speaker" });
-  a.model.activate(amy.connId, a.model.conns.get(amy.connId).lease.generation);
-  await a.flush();
-  assert.deepEqual(cloudsOf(bea).at(-1).clouds, [{ id: "gh:1", character: "amy", seat: "main-cloud-1" }], "a speaker on the stage sits on a cloud, with nobody walking");
-  assert.equal(cloudsOf(amy).length + cloudsOf(cyd).length, 0, "only those viewing");
-  const told = cloudsOf(bea).length;
-  await ask(amy, { type: "setMic", muted: false });
-  await a.flush();
-  assert.equal(cloudsOf(bea).length, told, "a microphone changes nothing the view draws: nothing sent");
-  await a.walking(["gh:1"]);
-  assert.deepEqual(cloudsOf(bea).at(-1).clouds, [], "walking the copy, off the cloud");
-  await cyd.a.webSocketMessage(cyd.ws, JSON.stringify({ type: "view", on: true }));
-  assert.deepEqual(cloudsOf(cyd), [{ type: "clouds", at: now, clouds: [] }], "a viewer starting hears the list as it stands");
-  await cyd.a.webSocketMessage(cyd.ws, JSON.stringify({ type: "view", on: true, hz: 4 }));
-  assert.equal(cloudsOf(cyd).length, 1, "a rate change is no new start");
-  await a.walking([]);
-  assert.equal(cloudsOf(cyd).at(-1).clouds[0].seat, "main-cloud-1", "back from the copy, the same seat");
 });
 
 test("a chat with no land: Ooga Chat voice alone, its roster in the main zone's frames, its land none in the list and the chat", async () => {
@@ -903,7 +826,7 @@ test("a co-host offer through the chat: the person hears it, accepting puts them
   now += START_GAP_MS;
   const w = await world();
   Object.assign(w.env, { REALTIME_APP_ID: "app", REALTIME_SECRET: "secret" });
-  const { chat } = await startChat(w.env, host(1), { title: "Offer", zone: "main" });
+  const { chat } = await startChat(w.env, host(1), { title: "Offer", zone: "none" });
   const amy = await connect(w, chat.id, 1), cyd = await connect(w, chat.id, 3);
   const a = w.objects.get(chatName(chat.id)).a;
   await ask(amy, { type: "cohost", id: "gh:3", on: true });
@@ -928,7 +851,7 @@ test.after(() => { Date.now = realNow; });
 test("a short drop shows nobody anything: the speaker's tile stands, their place is kept for the cap, and back on stage they keep their place in the order", async () => {
   now += START_GAP_MS;
   const w = await world();
-  const { chat } = await startChat(w.env, host(1), { title: "Quiet", zone: "main" });
+  const { chat } = await startChat(w.env, host(1), { title: "Quiet", zone: "none" });
   const amy = await connect(w, chat.id, 1), bea = await connect(w, chat.id, 2);
   const { a, ctx } = w.objects.get(chatName(chat.id));
   await ask(amy, { type: "invite", id: "gh:2" });
@@ -989,7 +912,7 @@ test("a microphone publishing again keeps a co-host's rank and tile; Leave voice
   now += START_GAP_MS;
   const w = await world();
   Object.assign(w.env, { REALTIME_APP_ID: "app", REALTIME_SECRET: "secret" });
-  const { chat } = await startChat(w.env, host(1), { title: "Recover", zone: "main" });
+  const { chat } = await startChat(w.env, host(1), { title: "Recover", zone: "none" });
   const amy = await connect(w, chat.id, 1), bea = await connect(w, chat.id, 2);
   const a = w.objects.get(chatName(chat.id)).a;
   await ask(amy, { type: "cohost", id: "gh:2", on: true });
@@ -1020,7 +943,7 @@ test("a microphone publishing again keeps a co-host's rank and tile; Leave voice
 test("a host signed out everywhere starts the hold, and the alarm is set for it", async () => {
   now += START_GAP_MS;
   const w = await world();
-  const { chat } = await startChat(w.env, host(1), { title: "Signed out", zone: "main" });
+  const { chat } = await startChat(w.env, host(1), { title: "Signed out", zone: "none" });
   await connect(w, chat.id, 1);
   const { a, ctx } = w.objects.get(chatName(chat.id));
   await ctx.storage.setAlarm(null);
@@ -1034,7 +957,7 @@ test("a chat ending while the island room is away still frees its speakers' isla
   let up = false;
   const told = [];
   w.env.ROOM = { getByName: () => ({ chatVoice: async (id, chat, on) => { if (!up) throw new Error("room away"); told.push([id, chat, on]); return { ok: true }; } }) };
-  const { chat } = await startChat(w.env, host(1), { title: "Away", zone: "main" });
+  const { chat } = await startChat(w.env, host(1), { title: "Away", zone: "none" });
   const amy = await connect(w, chat.id, 1);
   await ask(amy, { type: "setRole", role: "speaker" });
   await speakerOn(w, chat.id, amy);
@@ -1059,7 +982,7 @@ test("the island's Online Oogas: a chat reports its title and counts (speaking, 
   const reports = [];
   w.env.ROOM = { getByName: () => ({ chatVoice: async () => ({ ok: true }),
     chatMembers: async (...args) => { if (!up) throw new Error("room away"); const [chat, title, speakers, listeners, ids, people] = args; reports.push({ chat, title, speakers, listeners, app: Array.isArray(ids) ? ids.length : -1, args: args.length }); lastIds = ids; lastPeople = people; return { ok: true }; } }) };
-  const { chat } = await startChat(w.env, host(1), { title: "Members", zone: "main" });
+  const { chat } = await startChat(w.env, host(1), { title: "Members", zone: "none" });
   const amy = await connect(w, chat.id, 1);
   await w.settle();
   const { a, ctx } = w.objects.get(chatName(chat.id));
@@ -1244,4 +1167,62 @@ test("the bridge's /catalog: only Ooga Chat's edge of the same environment, answ
   const off = await bridgeFetch(env, new Request("https://chat-bridge.invalid/catalog", { headers: { "x-ooga-chat-environment": "staging" } }));
   assert.equal(off.status, 404, "no catalog bound: the island's own catalog_disabled");
   assert.equal((await off.json()).error, "catalog_disabled");
+});
+
+test("gameplay reserves the last seat once, releases failed peers and pauses without ending stage voice", async () => {
+  now += START_GAP_MS;
+  const w = await world(), { chat } = await startChat(w.env, host(1), { title: "Watch", zone: "live" }, true);
+  const island = await connect(w, chat.id, 1, { principal: "ob_1" }), a = w.objects.get(chatName(chat.id)).a;
+  const app = await connect(w, chat.id, 1), viewers = [];
+  for (let n = 10; n < 36; n++) viewers.push(await connect(w, chat.id, n));
+  const { createGameplay } = await import("../src/chat-gameplay.js");
+  let sessions = 0, uploads = 0, refuse = false;
+  const sdp = "v=0\r\n", sfu = {
+    async newSession() { return { sessionId: String(++sessions) }; },
+    async newTracks(session, { tracks }) {
+      if (refuse) throw Error("SFU unavailable");
+      const upload = tracks[0].location === "local";
+      if (upload) uploads++;
+      else assert.ok(tracks.every((t) => t.sessionId === "1"));
+      return { tracks: tracks.map((t, i) => ({ ...t, mid: String(i) })), sessionDescription: { type: upload ? "answer" : "offer", sdp } };
+    },
+    async renegotiate() {},
+  };
+  a.gameplay = createGameplay(a, sfu);
+  const call = (p, action, extra = {}) => a.gameplay.request(a.model.conns.get(p.connId),
+    { action, token: "token123", sdp, mids: ["0", "1"], playable: true, mbps: 2, ...extra });
+  assert.equal((await call(app, "publish")).status, 403);
+  assert.equal((await call(island, "publish")).status, 200);
+  await call(island, "ready");
+  assert.equal((await call(viewers[0], "watch", { mbps: 0.1 })).status, 409);
+  assert.equal((await call(viewers[0], "watch", { playable: false })).status, 409);
+  assert.equal(sessions, 1);
+  refuse = true;
+  assert.equal((await call(viewers[0], "watch")).status, 503);
+  refuse = false;
+  const answers = await Promise.all(viewers.map((p) => call(p, "watch")));
+  assert.equal(answers.filter((r) => r.ok).length, 25);
+  assert.equal((await answers[25].json()).error.code, "viewers_full");
+  for (const p of viewers.slice(0, 25)) {
+    assert.ok((await call(p, "answer")).ok);
+    assert.ok((await call(p, "ready")).ok);
+  }
+  a.gameplay = createGameplay(a, sfu);
+  await a.gameplay.restore();
+  assert.equal(a.gameplay.info().full, true);
+  assert.ok((await call(viewers[0], "close")).ok);
+  assert.ok((await call(viewers[25], "watch", { mbps: null })).ok);
+  a.gameplay.sweep(now + 31000);
+  assert.equal(a.gameplay.info().full, false);
+  assert.equal(uploads, 1);
+  await ask(island, { type: "setRole", role: "speaker" });
+  const lease = a.model.conns.get(island.connId).lease;
+  assert.ok(lease);
+  await call(island, "pause");
+  assert.equal(a.chatInfo().gameplay.phase, "paused");
+  assert.equal((await call(viewers[1], "watch")).status, 409);
+  await call(island, "stop");
+  assert.equal(a.chatInfo().zone, "none");
+  assert.equal(a.model.conns.get(island.connId).lease, lease);
+  assert.equal(a.roles.ended, false);
 });

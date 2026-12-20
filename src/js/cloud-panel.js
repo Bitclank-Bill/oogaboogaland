@@ -24,8 +24,7 @@
 // `?debug=1&chats=fixture` for review) the tab lists the live chats in place of Main Island's roster and asks the room
 // for no view: Ooga Chat's own views (chat-hosts.js) over this panel (`data-space`: "list", then "on" in a chat), the
 // chat's roster in the same circles with its ranks and requests, Stage and Room chat sharing participant actions, and the
-// footer working the chat's voice (chat-call.js) instead of the island's. Start a chat chooses the zone the visitor's
-// Ooga stands in first. A request to speak while the panel is not attended counts on the tab and the banner's bell (`sheet.setBadge`); every
+// footer working the chat's voice (chat-call.js) instead of the island's. Start a chat defaults to Voice Only. A request to speak while the panel is not attended counts on the tab and the banner's bell (`sheet.setBadge`); every
 // notice is said once, as a toast (`hud.toast`). In a chat the island room's emoji bar gives way to the chat's own
 // (`#cloud-chat-reactions`, reaction-bar.js over the chat's socket, as Ooga Chat's footer has it): a tap sends a
 // reaction to everyone in the chat, the right slot raises the visitor's hand (a speaker's alone), and every reaction the
@@ -109,7 +108,7 @@
     t.face = chatFace(p);
     t.look = look; t.hand = p.hand || ""; t.lower = own; t.micPressed = blocked; t.micDisabled = self && !own;
     t.micWords = speaker ? `${p.display}: ${BL.hud.voiceWords(look, self, blocked, p.login)}` : "";
-    t.rank = p.rank || ""; t.request = p.request || ""; t.chat = true; t.walking = speaker && !!p.walking; t.reconnecting = !!p.reconnecting;
+    t.rank = p.rank || ""; t.request = p.request || ""; t.chat = true; t.reconnecting = !!p.reconnecting;
   };
   let menu = null;
   const lower = () => { const link = inChat() ? chatLink : net; return link.setHand(false, link.state.handTone); };
@@ -311,7 +310,7 @@
     }, moderated);
     BL.chat.fitInput(stream.input);
     pane.append(scope, ...stream.nodes);
-    panel.querySelector(".hc-room-strip").before(views);
+    list.before(views);
     list.after(pane);
     const react = BL.audienceTiles.smileButton("oc-reaction-toggle", "Reactions");
     react.setAttribute("aria-controls", chatBarHost.id);
@@ -332,8 +331,8 @@
       attr(text, "aria-pressed", String(reading));
       stream.show(active);
     };
-    stage.addEventListener("click", () => { reading = false; show(); hosts.syncView(); });
-    text.addEventListener("click", () => { reading = true; show(); hosts.syncView(); });
+    stage.addEventListener("click", () => { reading = false; show() });
+    text.addEventListener("click", () => { reading = true; show() });
     const off = calls.hear((msg) => {
       if (!room || room !== calls.room) return;
       if (msg.type === "roomText") {
@@ -393,23 +392,18 @@
   let hosts = null, chatMode = false, chatDrawn = -1, unread = 0;
   const STATUS_CHAT = { connecting: "Joining the chat…", reconnecting: "Reconnecting… this list may be out of date.", full: "This chat is full right now. Trying again soon.",
     stale: "This page is older than the chat. Reload to keep listening." };
-  // The zone the visitor's Ooga stands in, for Start a chat: DSB Land's places, else Main Island.
-  const startZone = () => BL.zoneMap.landOf(net.state.zone || "outside") === "DSB Land" ? "dsb" : "main";
   const paintChat = () => {
     const on = chatsOn();
     if (on !== chatMode) {
       chatMode = on;
       tiles.clear();
       chatDrawn = drawnVersion = -1;
-      if (on) hosts = BL.chatHosts.create({ node: panel, head: panel.querySelector(".panel-title"), space: spaceOf(), chats: { list: calls.list, start: calls.start, preview: calls.preview, open: (entry) => openChat(entry), leave: () => calls.leave(), request: calls.request, hear: calls.hear },
-        joinVoice: () => calls.media.join(), faceOf: (c) => BL.characters.get(c) ? faceUrl(c) : "", startZone, toast: (text) => BL.hud.toast(text), shown: () => showing,
+      if (on) hosts = BL.chatHosts.create({ node: panel, head: panel.querySelector(".panel-title"), space: spaceOf(), chats: { media: calls.gameplay, list: calls.list, start: calls.start, preview: calls.preview, open: (entry) => openChat(entry), leave: () => calls.leave(), request: calls.request, hear: calls.hear },
+        joinVoice: () => calls.media.join(), faceOf: (c) => BL.characters.get(c) ? faceUrl(c) : "", toast: (text) => BL.hud.toast(text), shown: () => showing,
         // A preview's portraits as this panel draws a chat's: the Ooga, else the GitHub picture, never Ooga Chat's paths.
         rowFace: chatFace,
         speakNow: true,
-        // Go there: the speaker's own Ooga onto the chat's island (chat-copy.js), the island's page alone.
-        goThere: { state: (room) => BL.chatCopy.button(room), press: () => BL.chatCopy.toggle(), subscribe: BL.chatCopy.subscribe },
-        // The island view: the page's own copy of the map. The island page is the island already, so it keeps the flat view.
-        islandView: { picture: BL.islandViewArt.main, onStage: (current) => messages?.onStage(current) }, pageVoice: true, mute: () => calls.media.mute() });
+        pageVoice: true, mute: () => calls.media.mute() });
       else {
         messages?.dispose(); messages = null;
         hosts?.dispose(); hosts = null;
@@ -428,6 +422,13 @@
     hosts.update({ session: me ? { identity: me } : null, room, voice: v, device: { online: navigator.onLine !== false }, audience: s.audience });
     if (room && !messages) messages = roomMessages();
     messages?.update(s, me);
+    if (calls.ready && !room && me && params.get("goLive") === "1") {
+      params.delete("goLive");
+      const url = new URL(location.href);
+      url.searchParams.delete("goLive");
+      history.replaceState(history.state, "", url);
+      queueMicrotask(() => { showPanel(); hosts?.setupLive(); });
+    }
     if (menuLevel?.node.isConnected) menuLevel.refresh();
     // The status line: the chat's socket, then what voice last said, then an empty chat.
     const words = !room ? "" : STATUS_CHAT[s.audience.status] || (s.audience.status === "live" && !s.audience.list.length ? "Nobody is here yet." : v.notice || "");

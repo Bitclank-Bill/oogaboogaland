@@ -411,7 +411,7 @@ export const createMediaBroker = (aud) => {
   };
 
   return {
-    request, restore, retirePublication, releaseAll, prune, announce, settle, chatSources, authorizedFor, runCleanup,
+    request, restore, queueClose, retirePublication, releaseAll, prune, announce, settle, chatSources, authorizedFor, runCleanup,
     /** The cleanup queue as the owner sees it: how many jobs and the oldest one's age. */
     backlog: (now = Date.now()) => ({ jobs: cleanup.length, oldestMs: cleanup.reduce((age, job) => Math.max(age, now - job.at), 0) }),
     get cleanup() { return cleanup; }, get states() { return states; }, get configured() { return !!sfu; },

@@ -8,13 +8,15 @@
 // START_GAP_MS), then the chat's own object opened. A chat that cannot open is taken back out of the list.
 
 import { DurableObject } from "cloudflare:workers";
-import { CHAT_ID, CHAT_TITLE_MAX, chatName, DIRECTORY_NAME, isChatLand } from "./audience.js";
+import { CHAT_ID, CHAT_TITLE_MAX, chatName, DIRECTORY_NAME, isChatLand, restoredMode } from "./audience.js";
+import { checkMembership, MEMBER_TTL } from "./chat-host-membership.js";
 import { ID } from "./audience-model.js";
 import "../../src/js/chat-policy.js";
 
 export const CHATS_MAX = 20;
 export const START_GAP_MS = 5 * 60 * 1000;
 const STARTS_KEPT = 256;
+const WINDOW_MS = 60000, PER_ACCOUNT = 4, LOOKUPS = 60;
 
 const refuse = (code, extra = {}) => ({ ok: false, code, ...extra });
 const count = (n) => Number.isSafeInteger(n) && n >= 0 ? n : 0;
@@ -36,11 +38,16 @@ export const newChatId = () => btoa(String.fromCharCode(...crypto.getRandomValue
 export class ChatDirectory extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
+    this.checkMembership = checkMembership;
+    this.checking = new Set();
     this.chats = new Map();
     this.starts = new Map();
     this.voices = new Map();
     ctx.blockConcurrencyWhile(async () => {
       this.chats = new Map((await ctx.storage.get("chats")) || []);
+      for (const chat of this.chats.values()) chat.zone = restoredMode(chat.zone);
+      this.attempts = (await ctx.storage.get("attempts")) || [];
+      this.members = new Map((await ctx.storage.get("members")) || []);
       this.starts = new Map((await ctx.storage.get("starts")) || []);
       this.voices = new Map((await ctx.storage.get("voices")) || []);
     });
@@ -50,15 +57,50 @@ export class ChatDirectory extends DurableObject {
     await this.ctx.storage.put({ chats: [...this.chats], starts: [...this.starts], voices: [...this.voices] });
   }
 
+  // Serialize each identity's checks so a late success cannot reinstate a revoked member.
+  // Keep only successful timestamps, bounded by the number of recent eligible hosts.
+  async authorize(host, login) {
+    const id = Number(host.slice(3));
+    if (!Number.isSafeInteger(id) || id <= 0 || host !== "gh:" + id) return refuse("capability_required");
+    if (this.checking.has(id) || this.checking.size >= 32) return refuse("rate_limited", { retryable: true });
+    // Both entry points spend the same GitHub quota. Charge failures too, including across wakes.
+    const at = Date.now();
+    this.attempts = this.attempts.filter(([, when]) => at - when < WINDOW_MS);
+    if (this.attempts.length >= LOOKUPS || this.attempts.filter(([who]) => who === id).length >= PER_ACCOUNT)
+      return refuse("rate_limited", { retryable: true, retryAfter: WINDOW_MS / 1000 });
+    this.attempts.push([id, at]);
+    this.checking.add(id);
+    try {
+      await this.ctx.storage.put("attempts", this.attempts);
+      const active = await this.checkMembership(this.env, login, id);
+      const now = Date.now();
+      if (active !== null) {
+        this.members.delete(id);
+        if (active) this.members.set(id, now);
+        for (const [key, verified] of this.members) if (now - verified > MEMBER_TTL || this.members.size > STARTS_KEPT) this.members.delete(key);
+        await this.ctx.storage.put("members", [...this.members]);
+        return active ? null : refuse("capability_required");
+      }
+      const age = now - this.members.get(id);
+      return age >= 0 && age <= MEMBER_TTL ? null : refuse("membership_unavailable", { retryable: true });
+    } finally { this.checking.delete(id); }
+  }
+
   /** Room for a new chat: `{ id, title, zone, host, hostInfo }`, already checked by `startChat`. */
   async start(entry, now = Date.now()) {
     if (!entry || !CHAT_ID.test(entry.id) || !isChatLand(entry.zone) || !ID.test(entry.host) || typeof entry.title !== "string") return refuse("malformed");
     const info = hostInfo(entry.hostInfo);
     if (!info) return refuse("malformed");
-    for (const c of this.chats.values()) if (c.host === entry.host) return refuse("already_hosting");
-    if (this.chats.size >= CHATS_MAX) return refuse("chats_full", { retryable: true });
-    const last = this.starts.get(entry.host) || 0;
-    if (now - last < START_GAP_MS) return refuse("rate_limited", { retryable: true, retryAfter: Math.ceil((last + START_GAP_MS - now) / 1000) });
+    // Check again after GitHub answers. Another account may have claimed the last stream meanwhile.
+    const unavailable = () => {
+      for (const c of this.chats.values()) if (c.host === entry.host) return refuse("already_hosting");
+      if (entry.zone === "live" && [...this.chats.values()].filter((c) => c.zone === "live").length >= 2) return refuse("streams_full");
+      if (this.chats.size >= CHATS_MAX) return refuse("chats_full", { retryable: true });
+      const last = this.starts.get(entry.host) || 0;
+      if (now - last < START_GAP_MS) return refuse("rate_limited", { retryable: true, retryAfter: Math.ceil((last + START_GAP_MS - now) / 1000) });
+    };
+    const denied = unavailable() || await this.authorize(entry.host, info.login) || unavailable();
+    if (denied) return denied;
     this.starts.set(entry.host, now);
     for (const [id, at] of this.starts) if (now - at >= START_GAP_MS || this.starts.size > STARTS_KEPT) this.starts.delete(id);
     this.chats.set(entry.id, { id: entry.id, title: entry.title, zone: entry.zone, host: entry.host, hostInfo: info, startedAt: now, speakers: 0, listeners: 0 });
@@ -70,6 +112,7 @@ export class ChatDirectory extends DurableObject {
   async update(id, entry) {
     const c = this.chats.get(id);
     if (!c || !entry) return { ok: false };
+    if (entry.zone === "none") c.zone = "none";
     c.speakers = count(entry.speakers);
     c.listeners = count(entry.listeners);
     const info = hostInfo(entry.host);
@@ -119,12 +162,12 @@ export class ChatDirectory extends DurableObject {
  * Start a chat for `host` (`{ id, login, display, character }`, an account the caller found eligible): the title and
  * zone checked, a place in the directory, then the chat's own object opened. `{ ok, chat }` or `{ ok: false, code }`.
  */
-export const startChat = async (env, host, body) => {
+export const startChat = async (env, host, body, island = false) => {
   if (!env.CHATS || !env.AUDIENCE) return refuse("unavailable", { retryable: true });
   const title = body && chatTitle(body.title);
   if (!title) return refuse("bad_title");
   // `none`: a chat with no land, Ooga Chat voice alone.
-  if (!body || !isChatLand(body.zone)) return refuse("zone_unavailable");
+  if (!body || !isChatLand(body.zone) || body.zone === "live" && !island) return refuse("zone_unavailable");
   const id = newChatId();
   const info = { login: host.login, display: host.display || host.login, character: host.character || null };
   const directory = env.CHATS.getByName(DIRECTORY_NAME);

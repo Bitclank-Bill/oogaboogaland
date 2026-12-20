@@ -40,7 +40,7 @@ release (#669).
 |---|---|---|
 | Edge Worker | `ooga-chat-staging` | `ooga-chat-production` |
 | Origin (`SITE_ORIGIN`) | `https://ooga-chat-staging.wickedsmartbitcoin.workers.dev` | `https://ooga.chat` (custom domain; no workers.dev copy) |
-| Island (`ISLAND_ORIGIN`, the bootstrap's `island`, for a chat's Go there) | `https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev` | `https://oogabooga.land` |
+| Island (`ISLAND_ORIGIN`, the bootstrap's `island`, for explicit island actions) | `https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev` | `https://oogabooga.land` |
 | Config | `wrangler.ooga-chat.staging.jsonc` | `wrangler.ooga-chat.production.jsonc` |
 | D1 | `ooga-chat-staging` (`109e1799-…`, ENAM) | `ooga-chat-production` (`c4a02871-…`, ENAM) |
 | Bridge (`OBL`) | `oogaboogaland-staging#ChatBridge` | `oogaboogaland-production#ChatBridge` |
@@ -400,11 +400,7 @@ bridge reaches a chat only while the directory lists it (`x-chat-id`, else 404).
 the contributor rule below for speaking: anyone signed in, X included, may be invited; a GitHub account is still refused
 while banned or while another account holds its login.
 
-A Main Island chat also has its own copy of the zone, where its speakers walk their Oogas: the island's `Room` class
-run as `chat:<id>` (`worker/src/room-copy.js`), reached by the island page through `GET /api/chats/<id>/world` behind
-the island's `copies` switch, with the chat deciding who walks it. Clouds seat the chat's other speakers there, and the
-chat relays the walkers' places to connections that asked for the island view (`walk-v1`). Nothing from a copy reaches
-the real island; Ooga Chat's clients never connect to one.
+Hosted chats use the shared world. See [hosted chats](ooga-chat-hosts.md) for modes and authorization.
 
 ## Media (#666)
 
@@ -725,7 +721,7 @@ Names only; values live in Workers secrets and the owner's password manager (`wo
 |---|---|---|---|
 | `ENVIRONMENT` | var | edge and island | `staging` or `production`; must match across the bridge |
 | `SITE_ORIGIN` | var | edge | the app's origin, for redirects, cookies, callbacks and the Origin check |
-| `ISLAND_ORIGIN` | var | edge | the island's https origin, which a Main Island chat's Go there opens (the bootstrap's `island`); unset, Go there stays off |
+| `ISLAND_ORIGIN` | var | edge | HTTPS origin for Go Live setup and Open Ooga Booga Land |
 | `FEATURES` | var | edge | the edge's flags, above |
 | `OOGA_CHAT_FEATURES` | var | island | the bridge's flags, above |
 | `GITHUB_CLIENT_ID` | var | edge | Ooga Chat's own GitHub OAuth App in this environment (not the island's) |
@@ -733,6 +729,7 @@ Names only; values live in Workers secrets and the owner's password manager (`wo
 | `X_CLIENT_ID` | var | edge | the X app's OAuth 2.0 client id (confidential web app) |
 | `X_CLIENT_SECRET` | secret | edge | that app's secret |
 | `AUDIENCE_LISTENERS`, `AUDIENCE_SPEAKERS`, `AUDIENCE_FANOUT` | var | island | the audience's caps a zone and its reaction fan-out budget (`docs/ooga-chat-operations.md`) |
+| `CHAT_MEMBERS_TOKEN` | secret | island only | Read OogaBoogaX organization membership, including private members. Required for new starts without a recent verified snapshot. No change to visitor OAuth scopes. |
 | `REALTIME_APP_ID`, `REALTIME_SECRET` | var, secret | island only | the environment's one SFU app, shared with Ooga Chat through the bridge; never on the edge |
 
 CI deploys with the repository's account-owned `CLOUDFLARE_API_TOKEN` (Workers Scripts and D1 edit). Frontend

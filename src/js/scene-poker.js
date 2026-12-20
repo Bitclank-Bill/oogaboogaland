@@ -6605,6 +6605,11 @@
     floorGuide(view,project) { journey?.floorGuide(view,project); },
     // Hold a linked suite address while a guest uses its public lock.
     get routeZone() { return suiteVisit?.arrival?.zone; },
+    // Never publish a private hand, a pending room admission or a suite with unknown lock state.
+    get gameplayPublic() {
+      return !!suiteVisit && !leaving && !seated && seatTable < 0 && !blackjack?.active &&
+        suiteVisit.gameplayPublic;
+    },
     onDonation(donation, counted = null) {
       game.recordDonation(donation, counted && counted.exact);
       world.level = Math.min(BL.pile.MAX_BANANAS, world.level + (counted ? counted.exact : BL.game.bananasFor(donation.sats)));

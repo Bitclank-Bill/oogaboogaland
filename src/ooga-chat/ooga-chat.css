@@ -428,8 +428,7 @@ body { background: radial-gradient(ellipse at 50% 0, #1e2924, transparent 70%), 
    with no gap. */
 .oc .oc-panel { gap: 6px; padding: 6px 8px; }
 .oc .oc-panel > .panel-foot { gap: 6px 12px; }
-.oc .oc-panel.oc-panel > :is(.hc-room-strip, .cloud-roster) { margin-right: -8px; margin-left: -8px; border-right-width: 0; border-left-width: 0; border-radius: 0; }
-.oc .oc-panel > .hc-room-strip .iv-stage { border-right-width: 0; border-left-width: 0; border-radius: 0; }
+.oc .oc-panel.oc-panel > .cloud-roster { margin-right: -8px; margin-left: -8px; border-right-width: 0; border-left-width: 0; border-radius: 0; }
 /* On a phone the app also runs edge to edge: no page margin or side borders. */
 @media (max-width: 480px) {
   .oc { padding: calc(4px + var(--safe-top)) var(--safe-right) var(--safe-bottom) var(--safe-left); }
@@ -524,10 +523,8 @@ body { background: radial-gradient(ellipse at 50% 0, #1e2924, transparent 70%), 
 .oc .hc-start-title { font: 16px var(--ui-font); }
 /* Start speaking and Not now already answer the invitation. Keep the ordinary controls while browsing. */
 .oc-chat[data-space="on"] > .hc-invite:not(.hc-offer, [hidden]) ~ .oc-chat-foot :is(.cloud-mute, .cloud-voice) { display: none; }
-.oc:not(.oc-wide) .panel[data-space="on"] > .panel-title > :is(.hc-requests, .hc-share, .iv-fold) { width: 40px; height: 40px; }
+.oc:not(.oc-wide) .panel[data-space="on"] > .panel-title > :is(.hc-requests, .hc-share) { width: 40px; height: 40px; }
 .oc:not(.oc-wide) .hc-room-bar .hc-room-back { min-width: 40px; }
-.oc:not(.oc-wide) .iv-stage .iv-full-button { width: 40px; height: 40px; }
-.oc:not(.oc-wide) .iv-stage .iv-full-button:not([hidden]) ~ .iv-land-tag { right: 52px; }
 @media (max-width: 479px) {
   .oc .hc-chat-row { padding: 12px; column-gap: 11px; grid-template-columns: 40px minmax(0, 1fr) auto; }
   .oc .hc-chat-row-title { font-size: 16px; }
@@ -651,7 +648,7 @@ body { background: radial-gradient(ellipse at 50% 0, #1e2924, transparent 70%), 
 }
 @container panel-foot (max-width: 475px) {
   /* The menu also offers device selection, except in full screen where the menu is hidden. */
-  html:not(.iv-full) .oc .cloud-foot .microphone-picker { display: none; }
+  .oc .cloud-foot .microphone-picker { display: none; }
   .oc:not(.oc-wide) .oc-chat[data-space="on"] .cloud-foot .cloud-mute { flex: 0 0 44px; }
   .oc .cloud-mute .mic-icon { width: 21px; height: 21px; }
   .oc .cloud-mute .mic-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -773,7 +770,6 @@ body { background: radial-gradient(ellipse at 50% 0, #1e2924, transparent 70%), 
   .oc .hc-chats-head .section-head { font-size: 24px; }
   .oc-island { display: none; }
   .oc .oc-chat[data-space="on"] > .cloud-roster { min-height: 54px; padding-block: 6px; }
-  .oc .hc-room-strip, .oc .hc-room-strip .iv-stage { min-height: 58px; max-height: 22dvh; }
   .oc .oc-chat[data-space="on"] .oc-chat-foot { padding-block: 3px; }
   .oc .oc-chat:has(> .hc-invite:not([hidden])) > .cloud-roster { min-height: 32px; }
   .oc .hc-invite { min-height: 0; gap: 4px; padding: 6px 10px; }
@@ -802,55 +798,3 @@ body { background: radial-gradient(ellipse at 50% 0, #1e2924, transparent 70%), 
   .oc-wide .hc-chats-head .section-head { font-size: 30px; }
   .oc-wide .oc-chat > .cloud-roster { padding-block: 14px; row-gap: 10px; }
 }
-
-/* The island view full screen (island-view.js, chat-hosts.css `.iv-full-host`): the app's column at the right edge,
-   the view filling the rest; on a screen taller than it is wide, under the view. */
-html.iv-full .oc { position: fixed; z-index: 41; top: 0; right: 0; bottom: 0; width: var(--iv-side, min(420px, 42vw)); max-width: none; height: 100dvh; min-height: 0; margin: 0; }
-@media (max-aspect-ratio: 1 / 1) { html.iv-full .oc { top: var(--iv-split, 55dvh); left: 0; width: auto; height: calc(100dvh - var(--iv-split, 55dvh)); } }
-/* Full screen keeps the chat alone in that column, with no tabs over it. */
-html.iv-full .oc-bar, html.iv-full .oc-tabs, html.iv-full .oc-fixture-note, html.iv-full .oc-device { display: none !important; }
-/* In a chat, full screen gives its title line a solid bar of its own across the view's top (Back, the chat's title over
-   its counts, a host's Requests and Share), safe from the status bar, the land's tag and the fold button left out; the
-   view starts under it and the chat's panel at its roster right under the view. A host's Requests panel drops from the
-   bar over the top of the view, never pushing the roster. */
-html.iv-full .oc-chat[data-space="on"] > .panel-title {
-  position: fixed; z-index: 44; top: 0; left: 0; right: 0; box-sizing: border-box; display: flex; align-items: center; gap: 6px;
-  height: calc(var(--iv-bar) + var(--safe-top)); max-width: none; margin: 0; padding: var(--safe-top) calc(8px + var(--safe-right)) 0 calc(4px + var(--safe-left));
-  border: 0; border-bottom: 1px solid rgba(243, 239, 228, 0.08); border-radius: 0; background: #0c0b0a; text-shadow: none;
-}
-html.iv-full .oc-chat[data-space="on"] > .panel-title > :is(.panel-chip:not(.hc-requests), .iv-fold) { display: none; }
-html.iv-full .oc-chat[data-space="on"] .hc-dock:not(:empty) {
-  position: fixed; z-index: 43; margin: 0; top: calc(var(--iv-bar) + var(--safe-top)); left: 0; right: 0; max-height: calc(var(--iv-split, 55dvh) - var(--iv-bar) - var(--safe-top));
-  padding: 0 var(--safe-right) 0 var(--safe-left); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
-}
-html.iv-full .oc-chat[data-space="on"] .hc-dock > .hc-pop.hc-docked { margin: 0; border-width: 0 0 1px; border-radius: 0; }
-@media (min-aspect-ratio: 1 / 1) {
-  html.iv-full .oc-chat[data-space="on"] > .panel-title, html.iv-full .oc-chat[data-space="on"] .hc-dock:not(:empty) { right: var(--iv-side, min(420px, 42vw)); }
-  html.iv-full .oc-chat[data-space="on"] .hc-dock:not(:empty) { max-height: calc(100dvh - var(--iv-bar) - var(--safe-top)); }
-}
-/* The view under the bar, beside or over the chat's column. */
-html.iv-full { --iv-bar: 52px; }
-html.iv-full:has(.oc-chat[data-space="on"]) .iv-full-host { top: calc(var(--iv-bar) + var(--safe-top)); }
-@media (max-aspect-ratio: 1 / 1) { html.iv-full:has(.oc-chat[data-space="on"]) .iv-full-host { height: calc(var(--iv-split, 55dvh) - var(--iv-bar) - var(--safe-top)); } }
-/* Full screen's own button inside the view's corner, the same square as Share in the bar over it, their right edges lined up. */
-html.iv-full .iv-full-button {
-  top: 8px; right: calc(8px + var(--safe-right)); width: 32px; height: 32px; border-radius: 6px;
-  background: rgba(36, 32, 28, 0.72); box-shadow: inset 0 0 0 1px rgba(243, 239, 228, 0.12); color: rgba(243, 239, 228, 0.9);
-}
-html.iv-full .iv-full-button svg { width: 17px; height: 17px; }
-/* The land's tag beside it, the same height. */
-html.iv-full .iv-land-tag { top: 8px; height: 32px; padding: 0 10px; border-radius: 6px; font-size: 11px; }
-html.iv-full .iv-full-button:not([hidden]) ~ .iv-land-tag { right: calc(8px + 32px + 6px + var(--safe-right)); }
-/* No margin between the view and the chat's panel, beside it or under it: the page's inset, the frame's edges, the
-   panel's top padding and the gaps its empty rows leave go, and the roster of faces runs the panel's whole width from
-   its top, square, so the two meet edge to edge and stand as tall as each other side by side. */
-html.iv-full .oc { padding: var(--safe-top) var(--safe-right) var(--safe-bottom) 0; }
-@media (max-aspect-ratio: 1 / 1) { html.iv-full .oc { padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left); } }
-html.iv-full .oc > .oc-frame { border-width: 0; border-radius: 0; box-shadow: none; }
-html.iv-full .oc .oc-panel[data-space="on"] { gap: 0; padding: 0 8px 6px; }
-html.iv-full .oc .oc-panel[data-space="on"] > .hc-notice-host { margin-top: 0; }
-html.iv-full .oc .oc-panel[data-space="on"] > .cloud-roster { margin: 0 -8px; border-width: 0 0 2px; border-radius: 0; }
-html.iv-full .oc .oc-panel[data-space="on"] > .cloud-roster ~ :not(.hc-start, .hc-preview, .hc-pop) { margin-top: 6px; }
-html.iv-full .oc .oc-panel[data-space="on"] > .cloud-roster + .hc-alone { margin: 0 -8px; }
-html.iv-full .iv-reset { top: 8px; }
-html.iv-full .iv-stage > .hc-chat-notice { top: 8px; }

@@ -1,6 +1,6 @@
 // A Character Profile's preview (character-profile.js): one Ooga alone on its own canvas, built as the island builds it
 // (models.js `caveman` over characters.js `traitsFor`) and dressed in the outfit its owner wears now (the hat and
-// wardrobe put on by the island's own modules, as island-view-live.js dresses a walker), drawn by the game's own
+// wardrobe put on by the island's own modules), drawn by the game's own
 // renderer under a fixed noon light. A drag or swipe turns the Ooga round, all the way and on, and tips the view over
 // its top or under its feet; the wheel or a pinch moves the view in and out; the arrow keys turn and tip it and + and -
 // zoom while the canvas has focus. Once let go, the view eases back to the Ooga face on at its own distance. A character
@@ -10,7 +10,7 @@
 // `create(canvas, changed)` returns `{ show(handle, display, equipment, again), setView(i), views, view, resize(), dispose() }`,
 // where `views` is how many ways the Ooga shown can be seen (1 without a pet) and `VIEWS` names them; `changed`, if
 // given, hears every reframing (a new Ooga, a view, a look put on late that may bring a wardrobe pet). Needs gl-renderer.js, scene.js,
-// models.js, characters.js and island-view-live.js loaded (Ooga Chat's `live` chunk).
+// models.js, characters.js and portrait-outfit.js loaded (Ooga Chat's `live` chunk).
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -26,7 +26,7 @@
 
   const create = (canvas, changed) => {
     const { createNode, addChild, removeChild, createCamera } = BL.scene;
-    const live = BL.islandViewLive;
+    const live = BL.portraitOutfit;
     const renderer = BL.glRenderer.createRenderer(canvas, { quality: "high" });
     const root = createNode(), turn = createNode(), centre = createNode();
     addChild(root, turn);
@@ -158,7 +158,7 @@
       view = next;
       reframe();
     };
-    // Dresses the Ooga as island-view-live.js dresses a walker; what the page does not have yet is fetched, and the
+    // Dresses the Ooga from the saved appearance; what the page does not have yet is fetched, and the
     // look is put on again once it is here. Empty-handed but for its own primary weapon, no jetpack.
     const dress = (built, outfit, ask) => {
       if (!outfit || !live) return;
