@@ -403,6 +403,7 @@
   };
   // A worn wardrobe (character-wardrobe.js) gave this body new geometry: what was measured from the old is measured again.
   const refreshBody = (cave) => {
+    if (cave.root.drawPose) cave.root.drawPose = null;
     if (cave.clubSlingProfile) cave.clubSlingProfile = clubSlingProfile(cave.parts.club.geometry);
     if (cave.meleePoints) cave.meleePoints = meleeExtremes(cave.parts.club.geometry);
     if (cave.clubTorsoBounds) cave.clubTorsoBounds = BL.scene.boundsOf(cave.parts.torso.geometry);
@@ -2478,7 +2479,7 @@
     const rise = y * c + z * s, depth = z * c - y * s;
     math.quat.fromEuler(fingers.quaternion, 0, Math.atan2(-depth, x), Math.atan2(rise, Math.hypot(x, depth)));
   };
-  const poseHands = (cave, leftSupportsGun = false) => {
+  const poseHands = (cave, leftSupportsGun = false, elapsed) => {
     const parts = cave.parts, drawn = cave.weapon.carry === "hands";
     const rightHeld = parts.club.visible && parts.club.parent === parts.armR || drawn || (cave.weapon.reloadSpare && cave.weapon.spareAmmo.length > 0);
     const leftHeld = parts.snack.visible || cave.traits.cigarette || leftSupportsGun
@@ -2486,10 +2487,27 @@
       || parts.club.visible && parts.club.parent === parts.armL;
     // A modelled body with a relaxed bend of its own lets an empty hand hang by it, down at its side, wherever
     // nothing else has placed that arm.
-    if (cave.modelled && cave.elbow.relaxed !== undefined && !cave.weapon.reloading && !cave.weapon.reloadHandoff && !cave.weapon.swapTime) {
-      const rest = -cave.elbow.rest;
-      if (!rightHeld && !parts.armR.quaternion && parts.forearmR.rotation.x === rest) looseArm(cave, parts.armR, parts.forearmR, 1);
-      if (!leftHeld && !parts.armL.quaternion && parts.forearmL.rotation.x === rest) looseArm(cave, parts.armL, parts.forearmL, -1);
+    const relaxed = cave.modelled && cave.elbow.relaxed !== undefined;
+    if ((relaxed || cave.traits.baked) && !cave.weapon.reloading && !cave.weapon.reloadHandoff && !cave.weapon.swapTime) {
+      const rest = -cave.elbow.rest, w = cave.weapon;
+      const freeR = !rightHeld && !parts.armR.quaternion && parts.forearmR.rotation.x === rest;
+      const freeL = !leftHeld && !parts.armL.quaternion && parts.forearmL.rotation.x === rest;
+      const motion = elapsed !== undefined && cave.traits.baked && (cave.gait === GAIT.walk || cave.gait === GAIT.stand)
+        && !cave.camp.seat && !cave.bedTravel.mode && !cave.restLower && !(cave.cheer > 0) && !cave.build
+        && !(cave.catchT > 0 || cave.yawn > 0 || cave.hop > 0) && !cave.camp.burning && !cave.camp.rolling
+        && !cave.shownLean && !w.aiming && !w.meleeTime && !w.meleeReadyTime && !w.bashTime && !leftSupportsGun
+        && !cave.remoteSeated && !w.burstRemaining && !(w.recoil > 0) && cave.work.phase !== "shoot"
+        && cave.state !== "sleeping" && !cave.skate && !cave.pet?.mount && !cave.pet?.remoteRide && !cave.pushT && !cave.camp.panic.active
+        && !parts.snack.visible && !w.meleeHeld && BL.characterLive?.movements?.(cave.traits.baked);
+      if (motion) {
+        const pose = cave.personalPose || (cave.personalPose = makeDrawPose(cave));
+        pose.motion = motion; pose.elapsed = elapsed;
+        pose.right = freeR && parts.armR.rotation.x === cave.freeArmR;
+        pose.left = freeL && parts.armL.rotation.x === cave.freeArmL;
+        cave.root.drawPose = pose;
+      }
+      if (relaxed && freeR) looseArm(cave, parts.armR, parts.forearmR, 1);
+      if (relaxed && freeL) looseArm(cave, parts.armL, parts.forearmL, -1);
     }
     const grip = cave.camp.seat?.grip;
     const controls = grip && appleRig(cave) && !leftHeld && !rightHeld;
@@ -2609,6 +2627,7 @@
   };
   const reloadHandoffBlend = (w) => ease.inOutQuad(1 - Math.abs(1 - 2 * Math.min(RELOAD_HANDOFF_TIME, w.reloadHandoffTime) / RELOAD_HANDOFF_TIME));
   const poseEquipment = (cave, controlled, elapsed, hooks = null, sightCamera = null, sightMix = 0) => {
+    if (cave.root.drawPose) cave.root.drawPose = null;
     poseHeld(cave, controlled, elapsed, hooks, sightCamera, sightMix);
     // First-person aim places the weapon again. Always fit the fingers last,
     // without advancing the cloth or the sleep transition a second time.
@@ -2965,7 +2984,7 @@
     if (!ready) {
       if (hooks && controlled) hooks.posePeek(cave, 0);
       else if (cave.shownLean !== undefined) leanBody(cave, cave.shownLean);
-      poseHands(cave, leftSupportsGun);
+      poseHands(cave, leftSupportsGun, elapsed);
       return;
     }
     if (drawn) {
@@ -3269,7 +3288,7 @@
       parts.armL.position.z += lunge;
       w.bashOffset = lunge;
     }
-    poseHands(cave, leftSupportsGun);
+    poseHands(cave, leftSupportsGun, elapsed);
   };
 
   // Compact semantic presentation, sampled on the existing pose channel. Angles are centiradians and
@@ -3301,9 +3320,10 @@
     shin.geometry = shin.skins.calf;
     shin.visible = true;
   };
-  const strideLeg = (leg, knee, shin, foot, toes, step, run, anchored, longWalk) => {
+  const strideStep = phase => ((phase / TAU - 0.25) % 1 + 1) % 1 * STRIDE.length;
+  const strideLeg = (leg, knee, shin, foot, toes, step, run, anchored, longWalk, thigh = 0, flex = 0, ankle = 0) => {
     const i = Math.floor(step), t = step - i;
-    const hip = strideAngle(i, t, 0, run), bend = strideAngle(i, t, 1, run), pitch = strideAngle(i, t, 2, run);
+    const hip = strideAngle(i, t, 0, run) + thigh, bend = strideAngle(i, t, 1, run) + flex, pitch = strideAngle(i, t, 2, run) + ankle;
     showStride(leg, shin);
     // Roll from heel to the ball and then the long toe. The sprint has a shorter contact
     // window and an airborne phase. Move at the hip without stretching the shin or foot.
@@ -3356,6 +3376,7 @@
   };
   const poseGait = (cave, gait, phase = 0, mix = gait === GAIT.ladder ? 1 : 0) => {
     const parts = cave.parts, stepped = gait === GAIT.walk || gait === GAIT.ladder;
+    if (cave.root.drawPose) cave.root.drawPose = null;
     cave.gait = gait; cave.gaitPhase = stepped ? phase : 0; cave.gaitMix = stepped ? mix : 0;
     cave.closeSide = 0; cave.closeBack = false;
     if (parts.legR.highSeat) BL.appleLegs.seat(parts, false);
@@ -3368,7 +3389,7 @@
     if (gait === GAIT.walk) {
       const swing = Math.sin(phase);
       if (parts.shinR) {
-        const n = STRIDE.length, step = ((phase / TAU - 0.25) % 1 + 1) % 1 * n;
+        const n = STRIDE.length, step = strideStep(phase);
         const anchored = !!cave.legForm || stretches(cave);
         const longWalk = (cave.legForm?.fraction || 0) * (1 - mix);
         strideLeg(parts.legL, parts.kneeL, parts.shinL, parts.footL, parts.toesL, step, mix, anchored, longWalk);
@@ -3396,10 +3417,94 @@
       parts.legL.rotation.x = -0.3;
       parts.armR.rotation.x = parts.armL.rotation.x = gait === GAIT.fall ? -2.1 : -1.1;
     }
-    if (parts.shinR && gait !== GAIT.stand) {
-      const r = parts.legR.rotation.x, l = parts.legL.rotation.x;
-      BL.bodyFrameV2.drape(parts, Math.max(0, -r * 0.98), Math.max(0, -l * 0.98), Math.max(0, r, l) * 0.82);
-    }
+    // Only an arm still at this frame's gait angle can take a custom loop.
+    cave.freeArmR = parts.armR.rotation.x; cave.freeArmL = parts.armL.rotation.x;
+    if (parts.shinR && gait !== GAIT.stand) drapeStride(parts);
+  };
+  const drapeStride = parts => {
+    const r = parts.legR.rotation.x, l = parts.legL.rotation.x;
+    BL.bodyFrameV2.drape(parts, Math.max(0, -r * 0.98), Math.max(0, -l * 0.98), Math.max(0, r, l) * 0.82);
+  };
+  // A render pass can visit an actor several times (mirrors, portals). Keep
+  // one reversible pose per body, never an incremental edit to the next step.
+  const makeDrawPose = cave => {
+    const root = cave.root, angles = new Float64Array(16);
+    // Torso, head, both arms, two tools, pack and two spare magazines.
+    const upper = new Array(9), turns = new Float64Array(27);
+    let count = 0;
+    let hip, knee, shin, foot, toes, legY, lift, thigh, flex, ankle, toe;
+    let armR, armL, foreR, foreL, pitch, yaw, roll, front, right, left, back;
+    const carry = node => {
+      if (!node || node.parent !== root) return;
+      const i = count * 3;
+      upper[count++] = node;
+      turns[i] = node.poseTip; turns[i + 1] = node.poseYaw; turns[i + 2] = node.poseLean;
+      node.poseTip += angles[4];
+      node.poseYaw += angles[5];
+      node.poseLean += angles[6];
+    };
+    const pose = { root, active: false, next: null, motion: null, elapsed: 0, right: false, left: false,
+      apply() {
+        const p = cave.parts, motion = pose.motion, sample = BL.characterMovements.sample;
+        const walk = cave.gait === GAIT.walk, cycle = walk ? cave.gaitPhase / TAU : pose.elapsed / motion.idleSeconds;
+        for (let i = 0; i < motion.idle[0].length; i++) {
+          angles[i] = walk ? lerp(sample(motion.walk, cycle, i), sample(motion.run, cycle, i), cave.gaitMix)
+            : sample(motion.idle, cycle, i);
+        }
+        armR = p.armR.rotation.x; foreR = p.forearmR.rotation.x;
+        armL = p.armL.rotation.x; foreL = p.forearmL.rotation.x;
+        if (pose.right) { p.armR.rotation.x += angles[0]; p.forearmR.rotation.x -= angles[1]; }
+        if (pose.left) { p.armL.rotation.x += angles[2]; p.forearmL.rotation.x -= angles[3]; }
+        if (motion.format === 1) return;
+        // Turn about the hips as one piece, including any tool carried in a
+        // hand. A child already inherits its parent's transform.
+        carry(p.torso); carry(p.head); carry(p.armR); carry(p.armL);
+        carry(p.gun); carry(p.club); carry(cave.jet?.node);
+        for (let i = 0; i < cave.magazineModels.length; i++) carry(cave.magazineModels[i]?.node);
+        const head = p.head.rotation;
+        pitch = head.x; yaw = head.y; roll = head.z;
+        head.x += angles[7]; head.y += angles[8]; head.z += angles[9];
+        if (!walk) return;
+        // Only one foot can be in recovery. Never offset the planted leg.
+        const n = STRIDE.length, l = strideStep(cave.gaitPhase), r = (l + n / 2) % n;
+        const step = Math.max(l, r), weight = easeInOut(step - lerp(7, 6, cave.gaitMix)) * easeInOut(11 - step);
+        if (!weight) return;
+        const isRight = r > l, i = isRight ? 10 : 13;
+        hip = isRight ? p.legR : p.legL;
+        thigh = hip.rotation.x;
+        // An older, one-piece leg can swing at the hip only.
+        if (!p.shinR) { hip.rotation.x -= angles[i] * weight; return; }
+        knee = isRight ? p.kneeR : p.kneeL;
+        shin = isRight ? p.shinR : p.shinL; foot = isRight ? p.footR : p.footL; toes = isRight ? p.toesR : p.toesL;
+        legY = hip.position.y; lift = hip.strideLift;
+        flex = shin.rotation.x; ankle = foot.rotation.x; toe = toes.rotation.x;
+        front = p.loin.rotation.x; right = p.fringeR.rotation.x; left = p.fringeL.rotation.x; back = p.fringeBack.rotation.x;
+        strideLeg(hip, knee, shin, foot, toes, step, cave.gaitMix, !!cave.legForm || stretches(cave),
+          (cave.legForm?.fraction || 0) * (1 - cave.gaitMix), angles[i] * weight, angles[i + 1] * weight, angles[i + 2] * weight);
+        drapeStride(p);
+      },
+      restore() {
+        const p = cave.parts;
+        p.armR.rotation.x = armR; p.forearmR.rotation.x = foreR;
+        p.armL.rotation.x = armL; p.forearmL.rotation.x = foreL;
+        if (pose.motion.format === 1) return;
+        while (count) {
+          const node = upper[--count], i = count * 3;
+          node.poseTip = turns[i]; node.poseYaw = turns[i + 1]; node.poseLean = turns[i + 2];
+          upper[count] = null;
+        }
+        setVec(p.head.rotation, pitch, yaw, roll);
+        if (!hip) return;
+        hip.rotation.x = thigh;
+        if (!shin) { hip = null; return; }
+        hip.position.y = legY; hip.strideLift = lift;
+        BL.bodyFrameV2.bendKnee(knee, shin, flex);
+        foot.rotation.x = ankle; toes.rotation.x = toe;
+        p.loin.rotation.x = front; p.fringeR.rotation.x = right; p.fringeL.rotation.x = left; p.fringeBack.rotation.x = back;
+        hip = knee = shin = foot = toes = null;
+      }
+    };
+    return pose;
   };
   // A walk seen close up keeps a step sideways (`side`, -1 to 1) or back readable in a mirror without turning the body.
   const poseCloseWalk = (cave, side, back) => {

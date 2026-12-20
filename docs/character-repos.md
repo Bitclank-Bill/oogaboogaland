@@ -151,6 +151,7 @@ character/<handle>/
   character.json               the baked character
   src/                         optional: whatever the contributor builds it from
 wardrobe/outfits.json          optional named outfits for standard 2
+movements/<handle>.json        optional personal movements for standard 2
 main-room/room.json            optional bedroom claim and decor for standard 2
 .github/workflows/ooga.yml     optional: our template that bakes and checks on push
 ```
@@ -182,6 +183,79 @@ main-room/room.json            optional bedroom claim and decor for standard 2
   An empty `characters` list takes it off the island at the next read; naming it again brings it back.
 - **Public and pinned.** The island reads the repository at an exact commit SHA. A
   published revision is that commit's `character.json`, stored by its digest.
+
+## Personal movements
+
+Add `"movements": true` to the standard 2 manifest and commit one
+`movements/<handle>.json` per listed character. Use the same spelling as
+the manifest. For example, `movements/satoshi-ooga.json` could contain
+
+```json
+{
+  "format": 2,
+  "idleSeconds": 5,
+  "idle": [
+    [0,2,0,2, 1,0,1, -1,0,-1, 0,0,0, 0,0,0],
+    [-2,4,2,1, 2,2,0, -1,2,0, 0,0,0, 0,0,0],
+    [0,2,0,2, 1,0,-1, -1,0,1, 0,0,0, 0,0,0],
+    [2,1,-2,4, 0,-2,0, 0,-2,0, 0,0,0, 0,0,0]
+  ],
+  "walk": [
+    [0,4,0,4, 3,0,2, -2,0,-1, 4,6,0, 4,6,0],
+    [-4,8,4,1, 2,4,0, -1,-3,0, 5,8,2, 3,4,-2],
+    [0,4,0,4, 3,0,-2, -2,0,1, 4,6,0, 4,6,0],
+    [4,1,-4,8, 2,-4,0, -1,3,0, 3,4,-2, 5,8,2]
+  ],
+  "run": [
+    [0,6,0,6, 6,0,3, -4,0,-2, 6,9,0, 6,9,0],
+    [4,9,-4,4, 5,6,0, -3,-4,0, 7,10,3, 4,7,-3],
+    [0,6,0,6, 6,0,-3, -4,0,2, 6,9,0, 6,9,0],
+    [-4,4,4,9, 5,-6,0, -3,4,0, 4,7,-3, 7,10,3]
+  ]
+}
+```
+
+Each key gives whole degrees relative to the normal pose, in this order.
+
+| Positions | Joint controls | Range in degrees |
+| --- | --- | --- |
+| 1–2, 3–4 | Right arm, then left. Shoulder pitch and extra elbow bend | ±10, 0 to 16 |
+| 5–7 | Torso pitch, yaw and roll about the hips | ±8, ±10, ±6 |
+| 8–10 | Head pitch, yaw and roll relative to the torso | ±8, ±10, ±6 |
+| 11–13, 14–16 | Right leg, then left. Thigh lift, knee flexion and foot pitch | ±10, ±14, ±10 |
+
+Negative shoulder angles swing forward. Format 1 still takes only the
+first four values per key. Each loop contains 4–12
+equally spaced keys. The last eases back to the first. Each angle may
+change by at most 64 divided by the key count per interval, including the
+wrap. Idle lasts 3–12 seconds. Walk and run follow the actual stride and
+blend at intermediate speeds. Each file can use up to 2 KiB. Only the
+fields above are accepted.
+
+Write the keys directly or keep a generator beside them in your repo.
+Run the generator yourself and commit the JSON. OBL only reads the data.
+On an articulated Ooga, the torso turns with the shoulders and carried
+gear. An axe leaves the other arm free. Two-handed grips, aiming, climbing,
+seats and sleep take priority. Leg curves affect only the swinging leg
+during a stride. Both feet stay planted at rest. The game fits the knee,
+shoe and cloth to the stride. Extended legs can limit that range. Older
+one-piece legs swing at the hip and ignore knee and foot angles.
+
+These offsets apply only during drawing. The game keeps its normal
+movement speed, collision, aim, weapon contacts and network pose. A
+player cannot move the root or change action timing through this file.
+
+A push uses the same verified commit and publishing limits as your character.
+A missing or invalid loop keeps the previous valid publication and reports
+the problem in the repository status. Removing the flag restores the usual
+poses even when another file in the same push is invalid. When Studio
+saves under a renamed handle, it checks for the new movement filename
+before writing. Keep the old file until the manifest uses the new name.
+A movement-only change leaves the baked digest, wardrobe and character
+receipt unchanged. Pages ask for `?movements=1` on the public character
+list, validate each loop again and refresh a handle on room notices even
+when its digest stays the same. The same baked revision shares its movement
+across the player, other viewers and the ghost.
 
 ## Main room
 

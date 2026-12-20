@@ -22472,8 +22472,67 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     const donor = BL.models.caveman(BL.contributors.traitsFor("reardencode"));
     if (donor.parts.dog?.legs?.length !== 4 || !donor.parts.dog.tail) throw new Error("live-pet revision donor needs four legs and a tail");
     const plain = [...crew.cavemen.values()].filter((c) => !c.parts.dog && BL.characters.get(c.traits.name)?.source);
-    const datas = new Map(), real = window.fetch;
-    window.fetch = async (u, o) => { u = String(u); if (u.endsWith("/api/characters/published")) return new Response(JSON.stringify({ characters: [] })); const d = datas.get(u.slice(-64)); return d ? new Response(JSON.stringify(d)) : real(u, o); };
+    // An axe uses the shared "hands" carry state but leaves the other arm free.
+    const moves = BL.characterLive.movements, api = BL.crew, frames = [];
+    const keys = [[-3, 8, 3, 8], [0, 4, 0, 4], [3, 8, -3, 8], [0, 4, 0, 4]];
+    const whole = keys.map(row => [...row, 4, 6, 2, -3, -4, -1, 3, 8, -2, 3, 8, -2]);
+    const loops = { format: 2, idleSeconds: 5, idle: whole, walk: whole, run: whole };
+    let restored = true;
+    try {
+      for (const custom of [false, true]) {
+        const actor = BL.models.caveman(BL.contributors.traitsFor("w-s-bitcoin"));
+        api.preparePresentation(actor);
+        BL.characterLive.movements = () => custom ? loops : undefined;
+        const p = actor.parts;
+        frames.push(["idle", "walk", "run", "rifle", "ladder", "ground", "bed", "remote seat", "burst", "recoil", "work"].map(mode => {
+          actor.remoteSeated = mode === "remote seat";
+          actor.weapon.equipped = mode === "rifle" || mode === "burst" || mode === "recoil" || mode === "work";
+          actor.weapon.burstRemaining = mode === "burst" ? 2 : 0;
+          actor.weapon.recoil = mode === "recoil" ? 0.1 : 0;
+          actor.work.phase = mode === "work" ? "shoot" : "";
+          actor.bedTravel.mode = mode === "bed" ? "rest" : "";
+          actor.camp.seat = mode === "ground" ? { ground: true } : null;
+          const gait = mode === "ladder" ? api.GAIT.ladder : mode === "walk" || mode === "run" ? api.GAIT.walk : api.GAIT.stand;
+          api.poseGait(actor, gait, 0, mode === "run" ? 1 : 0);
+          api.poseEquipment(actor, true, 0);
+          const root = actor.root, nodes = [root, p.torso, p.head, p.armL, p.forearmL, p.armR, p.club,
+            p.legR, p.shinR, p.footR, p.legL, p.shinL, p.footL, p.loin];
+          const state = () => JSON.stringify([[...api.visualState(actor)], nodes.map(n => [...n.world])]);
+          BL.scene.updateWorld(root);
+          const before = state();
+          const draw = BL.scene.withDrawPoses(() => {
+            BL.scene.updateWorld(root);
+            const first = state();
+            BL.scene.updateWorld(root);
+            restored &&= first === state();
+            return [p.armL.rotation.x, p.forearmL.rotation.x, p.armR.rotation.x, p.forearmR.rotation.x,
+              p.torso.poseYaw, p.head.rotation.x, p.legL.rotation.x, p.shinL.rotation.x, p.footL.rotation.x,
+              ...root.world, ...p.footR.world];
+          });
+          const visible = draw();
+          restored &&= before === state();
+          return visible;
+        }));
+      }
+    } finally { BL.characterLive.movements = moves; }
+    const freeMotion = restored && frames[0].every((pose, i) => pose.every((angle, part) => {
+      const moved = i < 3 && (part < 2 || part === 4 || part === 5 || i > 0 && part >= 6 && part <= 8);
+      return Number.isFinite(angle) && Number.isFinite(frames[1][i][part]) && moved === (angle !== frames[1][i][part]);
+    }));
+    const datas = new Map(), published = new Map(), real = window.fetch;
+    let finish;
+    const refreshed = new Promise(resolve => { finish = resolve; });
+    window.fetch = async (u, o) => {
+      u = String(u);
+      if (u.startsWith("/api/characters/published?")) {
+        const handles = new URL(u, location.href).searchParams.get("handles");
+        const characters = handles ? handles.split(",").map(h => published.get(h)).filter(Boolean) : [];
+        if (characters.some(row => row.digest === "f".repeat(64))) finish();
+        return Response.json({ characters });
+      }
+      const d = datas.get(u.slice(-64));
+      return d ? Response.json(d) : real(u, o);
+    };
     BL.characterLive.start();
     const publish = async (handle, digest, editPet = false) => {
       const A = BL.characters.get(handle), data = BL.characterWardrobe.bake(donor, {});
@@ -22487,6 +22546,7 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
         data.nodes[pet.legs[0]].rotation[2] = 0.09;
         data.nodes[pet.tail].rotation[2] = -0.24;
       }
+      published.set(A.handle.toLowerCase(), { handle: A.handle, digest, movements: null });
       datas.set(digest, data); await BL.characterLive.want(A.handle, digest);
     };
     const npc = plain[0], selected = B.pilot.possess(npc); B.advance(0.5, 1 / 60);
@@ -22545,10 +22605,12 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     });
     const sameRemote = BL.remotePlayers.body(rec.id) === after;
     BL.net.remotes.delete(rec.id); B.advance(0.2, 1 / 60);
+    await refreshed;
     window.fetch = real; window.removeEventListener("error", heard);
-    return { driven, remote, bed, edited, sameRemote, renewedEcho, gone: !after.root.parent && !after.pet.node.parent, errors };
+    return { freeMotion, frames, driven, remote, bed, edited, sameRemote, renewedEcho, gone: !after.root.parent && !after.pet.node.parent, errors };
   })()`);
   const d = out.driven, r = out.remote, s = out.bed;
+  record("hub live rebuild: personal loops pose the whole body during draw, preserve the stance foot and yield to gear and rest", out.freeMotion, JSON.stringify(out.frames));
   record("hub live rebuild: the flying ₿IFRÖST echo takes the new head without the pet and continues its crossing", out.renewedEcho, JSON.stringify(out));
   record("hub live rebuild: a published character with a pet its old build lacks rebuilds the driven Ooga and its NPC copy in place, on the same root and spot, with fresh hit targets, and another player's copy where it stands, which leaves with its pet",
     d.selected && d.still && d.sameRoot && d.rebuilt && d.shown && d.hits && d.stood && r.rebuilt && r.shown && r.stood && out.gone && !out.errors.length, JSON.stringify(out));
@@ -68205,7 +68267,7 @@ const equipmentAppChecks = async () => {
     const path = new URL(req.url, "http://localhost").pathname;
     const json = (status, value) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(value)); };
     if (personal && path === "/api/characters/repo") return json(200, personal);
-    if (path === "/api/characters/published") return json(200, { characters: [], worn: personal ? [{ handle: account.login, selection: helmet, size: 110, wardrobe: null }] : [] });
+    if (path === "/api/characters/published") return json(200, { characters: personal?.characters.filter(row => row.digest) || [], worn: personal ? [{ handle: account.login, selection: helmet, size: 110, wardrobe: null }] : [] });
     if (personal && path === "/api/characters/repo/save") {
       let raw = ""; for await (const chunk of req) raw += chunk;
       const body = JSON.parse(raw);

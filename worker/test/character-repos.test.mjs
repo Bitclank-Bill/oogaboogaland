@@ -39,6 +39,7 @@ const setup = (t) => {
     }
     if (u.host === "raw.githubusercontent.com") {
       const [, , , sha, ...rest] = u.pathname.split("/"), path = rest.join("/");
+      if (path === "movements/w-s-bitcoin.json" && gh.moves) return new Response(gh.moves);
       if (path === "main-room/room.json" && gh.room) return new Response(gh.room);
       if (path === "wardrobe/outfits.json" && gh.outfits) return new Response(gh.outfits);
       if (path === "ooga.json" && gh.manifest) return new Response(gh.manifest);
@@ -227,7 +228,7 @@ test("character repos: only the owner's own characters, from a repository that i
 });
 
 test("character repos: an owner's repository that still names their Ooga's former handle publishes it under the new one", async (t) => {
-  const { DB, env, gh, told, me } = setup(t), data = JSON.parse(BAKED);
+  const s = setup(t), { DB, env, gh, told, me } = s, data = JSON.parse(BAKED);
   const text = JSON.stringify({ ...data, character: { ...data.character, handle: "Bitcoin-Bill", github: "Bitclank-Bill" } });
   let served = text;
   DB.raw.prepare("UPDATE players SET login = 'Bitclank-Bill' WHERE id = 100").run();
@@ -240,6 +241,18 @@ test("character repos: an owner's repository that still names their Ooga's forme
   const cast = JSON.parse(readFileSync(new URL("../src/characters.gen.json", import.meta.url), "utf8")), bill = cast.find((c) => c.github_login === "Bitclank-Bill").handle;
   assert.equal(DB.raw.prepare("SELECT handle FROM character_published").get().handle, bill);
   assert.equal(told[0].changes[0].handle, bill);
+  // A save would rename the manifest, so the new movement path must exist first.
+  withApp(t, s);
+  const prior = gh.manifest;
+  gh.manifest = '{"standard":2,"characters":["Bitcoin-Bill"],"movements":true}';
+  const next = JSON.parse(text);
+  next.character.handle = bill;
+  const base = DB.raw.prepare("SELECT digest FROM character_published").get().digest;
+  const response = await saving(env, me, { handle: bill, base, character: next });
+  assert.equal(response.status, 409);
+  assert.ok((await response.json()).error.includes("movements/" + bill + ".json"));
+  assert.equal(gh.writes.length, 0);
+  gh.manifest = prior;
   // A file from before the owner's account was renamed, with no `github` line or the login they had then.
   for (const github of [undefined, "Bitcoin-Bill"]) {
     const { github: _, ...character } = JSON.parse(text).character;
@@ -579,6 +592,70 @@ test("contract: only the assigned public repository dresses a door, through bad 
   assert.equal(claim().repo_id, 666);
   assert.deepEqual(JSON.parse(claim().layout), layout);
   assert.equal((await rooms()).length, 2);
+});
+
+test("contract: movements follow the verified body through live edits, invalid loops and withdrawal", async t => {
+  const { DB, env, gh, me } = setup(t);
+  const keys = [[0,1,0,2], [4,8,-4,0], [0,2,0,1], [-4,0,4,8]];
+  const moves = { format: 1, idleSeconds: 5, idle: keys, walk: keys, run: keys };
+  const manifest = { standard: 2, characters: [me.login], movements: true };
+  Object.assign(gh, { name: "ooga", folder: "character", manifest: JSON.stringify(manifest), moves: JSON.stringify(moves) });
+  const sync = () => syncRepository(env, me, { force: true });
+  const list = async suffix => {
+    const url = new URL("https://site.test/api/characters/published" + suffix);
+    return (await (await handleCharacterRepos(new Request(url), env, url)).json()).characters;
+  };
+  const read = async () => (await list("?handles=w-s-bitcoin&movements=1"))[0];
+  assert.equal((await sync()).error, null);
+  assert.deepEqual(JSON.parse((await list("?movements=1"))[0].movements), moves);
+  assert.equal((await list(""))[0].movements, undefined);
+  assert.ok(gh.calls.some(path => path.endsWith("/" + gh.head + "/movements/w-s-bitcoin.json")));
+  const snapshot = () => DB.raw.prepare("SELECT digest, commit_sha, published_at FROM character_published").get();
+  const initial = snapshot();
+  gh.head = SHA(2); gh.files[gh.head] = CANONICAL;
+  const whole = keys.map(row => [...row, 4, 6, 2, -3, -4, -1, 3, 8, -2, 3, 8, -2]);
+  const body = { format: 2, idleSeconds: 7, idle: whole, walk: whole, run: whole };
+  gh.moves = JSON.stringify(body);
+  assert.deepEqual((await sync()).changes, [{ handle: me.login, digest: DIGEST }]);
+  assert.deepEqual(snapshot(), initial);
+  assert.deepEqual(JSON.parse((await read()).movements), body);
+  assert.equal(DB.raw.prepare("SELECT publish_count FROM character_repos").get().publish_count, 2);
+  assert.equal(DB.raw.prepare("SELECT count(*) n FROM character_update_notices").get().n, 1);
+  for (const bad of ["{", " ".repeat(2049), JSON.stringify({ ...moves, speed: 2 }),
+    JSON.stringify({ ...body, walk: keys }), JSON.stringify({ ...body, root: [0,1,2] }),
+    JSON.stringify({ ...body, run: whole.map(row => [...row.slice(0, 15), 11]) }),
+    JSON.stringify({ ...body, idle: whole.map(row => row.map((x, i) => i === 6 ? -7 : x)) }),
+    JSON.stringify({ ...moves, idle: [...keys, [{ toString: null },0,0,0]] }),
+    JSON.stringify({ ...moves, walk: [[0,0,0,0], ...keys, [11,0,0,0]] }),
+    JSON.stringify({ ...moves, run: [[10,0,0,0], ...keys, [-10,0,0,0]] })]) {
+    gh.moves = bad;
+    assert.match((await sync()).error, /movements\/w-s-bitcoin/);
+    assert.equal(JSON.parse((await read()).movements).idleSeconds, 7);
+  }
+  gh.manifest = JSON.stringify({ standard: 2, characters: [me.login] });
+  assert.deepEqual((await sync()).changes, [{ handle: me.login, digest: DIGEST }]);
+  assert.equal((await read()).movements, null);
+  assert.deepEqual(snapshot(), initial);
+
+  gh.manifest = JSON.stringify(manifest);
+  gh.moves = JSON.stringify(moves);
+  assert.equal((await sync()).error, null);
+  gh.manifest = JSON.stringify({ standard: 2, characters: [me.login], wardrobe: true });
+  gh.outfits = "{";
+  const withdrawn = await sync();
+  assert.ok(withdrawn.error);
+  assert.deepEqual(withdrawn.changes, [{ handle: me.login, digest: DIGEST }]);
+  assert.equal((await read()).movements, null);
+  assert.deepEqual(snapshot(), initial);
+
+  gh.manifest = JSON.stringify(manifest);
+  gh.moves = JSON.stringify(moves);
+  assert.equal((await sync()).error, null);
+  DB.raw.exec("INSERT INTO island_pauses VALUES ('publishing', 200, unixepoch())");
+  gh.manifest = JSON.stringify({ standard: 2, characters: [me.login] });
+  assert.deepEqual((await sync()).changes, [{ handle: me.login, digest: DIGEST }]);
+  assert.equal((await read()).movements, null);
+  assert.deepEqual(snapshot(), initial);
 });
 
 test("contract: a named outfit follows the repository, preserves the last good set and never equips itself", async (t) => {

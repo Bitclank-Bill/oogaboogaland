@@ -16,6 +16,7 @@ import "../../src/js/highscore-rules.js";
 import "../../src/js/arcade-cabinets.js";
 import "../../src/js/cloud-hopper-replay-codec.js";
 import "../../src/js/character-baked.js";
+import "../../src/js/character-movements.js";
 import { GAME_KINDS, gameName } from "../src/games.js";
 import * as inspectReport from "../src/inspect-report.js";
 import * as cpuModel from "../src/cpu-model.js";
