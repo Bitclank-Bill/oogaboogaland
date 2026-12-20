@@ -428,7 +428,7 @@ your character file. Normal builds use the committed wearable archives; changes
 to your voice, body or hat do not require you to edit the shared catalog. Your
 authored Ooga changes with the reviewed character release. For characters hosted
 on the island, the equipment workflow proposes shared hats that pass fitting and
-sizing checks. Watchtower reviews and queues the batch. Broken hats and special
+sizing checks. Watchtower reviews and queues each item separately. Broken hats and special
 fits that need a definition go to a maintainer issue. Players can keep older
 versions. See [Live character hats](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/character-equipment.md).
 
