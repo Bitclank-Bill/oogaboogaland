@@ -678,7 +678,8 @@ const status = async (env, playerId) => {
 // and sends `{ handle, base, character }`, `base` the digest it was editing (null: none published yet). The Worker checks
 // the file as it checks one read from the repository, reads the repository first if it has moved since (so a push the
 // island has not read yet is never written over), refuses with 409 when the character is no longer at `base`, and
-// commits it through the island's GitHub App, as the player, with the manifest naming it. Then it reads the repository
+// commits it through the island's GitHub App. A collection edit also pins the branch head
+// and can be saved on its own without baking or replacing the body. Then it reads the repository
 // at once, so the new revision is published and every page around shows it without waiting for the webhook.
 export const saveCharacter = async (request, env, player) => {
   if (!appConfigured(env)) return json({ error: "Saving to repositories is not set up here" }, 503);
@@ -728,7 +729,7 @@ export const saveCharacter = async (request, env, player) => {
     // A push the island has not read yet is read first, so what the page was editing is compared with the newest.
     const head = (await headOf(env, link.repo_id, null)).sha;
     if (head !== link.head) await syncRepository(env, player, { force: true });
-    const current = await env.DB.prepare("SELECT digest FROM character_published WHERE handle = ? AND player_id = ?").bind(handle, player.id).first();
+    const current = await env.DB.prepare("SELECT digest, pets FROM character_published WHERE handle = ? AND player_id = ?").bind(handle, player.id).first();
     if (petEdit && (!current || head !== body.head)) return json({ error: "Your repository changed. Reload your pets before saving." }, 409);
     if (preset && (!current || head !== body.base)) return json({ error: "Your repository changed. Refresh the outfits and try again." }, 409);
     if (!preset && (current?.digest ?? null) !== body.base) return json({ error: "Your repository changed since you opened this; its newest look is shown now", digest: current?.digest ?? null }, 409);
@@ -792,7 +793,7 @@ export const saveCharacter = async (request, env, player) => {
       catch (e) { if (e.refusal) return json({ error: e.message }, 409); throw e; }
     }
     if (petEdit) {
-      if (!book || !handles.some(h => castName(h, player.login) === handle) || (checked && !handles.includes(handle)))
+      if (!book || current.pets !== equipmentWardrobe.encode(book) || !handles.some(h => castName(h, player.login) === handle) || (checked && !handles.includes(handle)))
         return json({ error: "Check the published character and pets in ooga.json before saving." }, 409);
       // Keep the other companions exactly as the owner left them. The
       // client chooses only the active companion and that companion's size.

@@ -319,7 +319,7 @@
     if (net.characterRepos) start();
     if (connected && net.room !== "live") observed = null;
     if (started && !connected && net.room === "live") {
-      // A motion-only edit can leave the character digest unchanged.
+      // A motion or companion edit can leave the character digest unchanged.
       for (const [name, digest] of wanted) if (digest) ask(name);
       // What a newcomer published while the room was out of reach was told to nobody.
       const own = BL.net.ownCharacter();

@@ -81,7 +81,7 @@ Both ways, with the repository the one place the look is kept:
   (`characterWardrobe.bake`, which records `made`), and sends it to `POST /api/characters/repo/save` with the digest it
   was editing. The Worker checks it as it checks a file read from the repository, reads the repository first if it has
   moved since (so a push not yet read is never written over), refuses with 409 when the character is no longer at that
-  digest (the studio then shows the newest), commits the file at the manifest’s path as the player (their no-reply
+  digest (the studio then shows the newest). For a body-only save it commits at the manifest’s path as the player (their no-reply
   address as author) and adds the handle to `ooga.json` if it is missing, then reads the repository at once. The
   room's notice brings the new revision to every page round them. At most one save every 10 s an account.
 - **What is kept where.** The look (body, height, colours, head pieces and paint) is the repository's. The hat, mask and weapon stay with the account. The account pet applies unless the repository declares [personal pets](#personal-pets) (`characterWardrobe.EQUIPPED`):
@@ -90,7 +90,7 @@ Both ways, with the repository the one place the look is kept:
   adds a pet or changes its meshes, it saves **Original look** over an older species selection. The room shares
   that equipment change as usual. A size-only adjustment stays, as do all other slots. The save uses the equipment
   revision at the time of the notice so a newer wardrobe choice wins.
-- **Catching up after time offline.** While a species is selected, the owner's browser remembers one publication
+- **Catching up after time offline.** Without a collection, while a species is selected, the owner's browser remembers one publication
   in `ooga-pet-publication` (the publication time and digest, a pet fingerprint and a hash of the account, character,
   equipment revision and pet choice). On reload or reconnect it checks the owner's uncached repository status.
   Only a newer publication with a changed pet and the same saved choice can clear that choice. On another device,

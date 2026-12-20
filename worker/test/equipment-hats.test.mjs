@@ -537,7 +537,7 @@ test("the straw hat seats on the recipient crown while its original taller-haire
 });
 
 test("Bill's hat-riding pet follows no hat, immutable replacements and size changes without stale brim paths", () => {
-  const f = fixture({ pets: true }), render = f.BL.characterEquipment, S = f.BL.scene, M = f.BL.math.mat4;
+  const f = fixture({ pets: true, wardrobe: true }), render = f.BL.characterEquipment, S = f.BL.scene, M = f.BL.math.mat4;
   const rootNode = S.createNode(), pets = f.BL.crew.createPets({ groundAt: () => 0, walkable: () => true }, rootNode);
   const attach = (cave) => {
     S.addChild(rootNode, cave.root); cave.baseY = 0; cave.jet = { power: 0, thrust: false }; cave.jetFuel = 1;
@@ -608,6 +608,16 @@ test("Bill's hat-riding pet follows no hat, immutable replacements and size chan
   } finally { Object.defineProperty(geometry, "verts", { configurable: true, writable: true, value: vertices }); M.create = createMatrix; }
   assert.equal(reads, 0, "steady frames never rescan hat geometry"); assert.equal(allocations, 0, "steady posing allocates no matrices");
   assert.equal(ride.seat, fittedSeat); assert.equal(ride.q, quaternion);
+  // A repository choice detaches only the companion, even for a ghost with an account pet.
+  const wardrobe = f.BL.characterWardrobe, original = cave.pet, owner = cave.root;
+  const saved = { pet: { item: "custom", version: null, species: "crocodile", size: 110 } };
+  cave.ghostTrack = true;
+  assert.ok(wardrobe.apply(cave, wardrobe.compose(cave, saved, { item: "none", version: null })));
+  assert.equal(cave.pet, null); assert.equal(dog.parent, null);
+  assert.equal(cave.root, owner); assert.equal(owner.parent, rootNode); assert.ok(owner.visible);
+  assert.ok(wardrobe.apply(cave, wardrobe.compose(cave, saved, { item: "custom", version: null, size: 100 })));
+  assert.equal(cave.pet, original); assert.equal(cave.parts.dog, dog); assert.equal(dog.parent, rootNode);
+  assert.equal(rootNode.children.filter(node => node === dog).length, 1);
 });
 
 test("new versions load in old tabs with digest, schema and item verification; older worn geometry stays available", async () => {
