@@ -135,6 +135,9 @@
     }
     // Reflection captures skip atlas surfaces below high quality.
     const g = M.merge(stone, marble, ...rails, ...cages);
+    // Rails and lanterns are already laid out by span. Reuse that order
+    // for sight tests instead of sorting the deck on the first speech bubble.
+    g.visibilityOrdered = true;
     g.castShadow = false;
     let ice = null;
     if (supports.length) {
@@ -271,6 +274,8 @@
     const runs = !lite && quality === "high" && !K.compact() ? [] : null;
     for (const inside of [false, true]) {
       const { stone, ice, windows, runs: spans } = body(lite, inside), parent = inside ? far : root;
+      // The first chat line on the approach can already cross the near deck.
+      if (!inside && !lite && stone.compactGeometry) BL.characterVisibility.meshOf(stone);
       if (runs) runs.push(...spans);
       for (const geometry of [stone, ice]) {
         if (!geometry) continue;

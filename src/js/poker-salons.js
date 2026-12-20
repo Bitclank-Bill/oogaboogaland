@@ -168,16 +168,22 @@
     const root = S.createNode(), solids = [], targets = [], rooms = [];
     // The chapel is a whole second scene. Build it in slices on approach or during a room spawn.
     const lighting=new AbortController();
+    let priming=true,approachFrame=0;
     const buildLounge=function* (slice){
       yield* BL.pokerTimelineGlass.prime(slice);
+      priming=false;
+      yield* BL.buildTasks.pause(slice);
+      yield* BL.pokerLoungeStone.prepareSeats(slice);
       yield* BL.buildTasks.pause(slice);
       const r=ROOMS[0],entrance=rooms[0],g=interior(0,lite);
+      yield* BL.buildTasks.pause(slice);
       entry=BL.pokerLoungeDoor.build(entrance,r,DOORS[0][3]-r.z-r.d/2);
       // The shut front leaves occlude the whole nave from the bridge and the forecourt. Keep the
       // doorway and its moving leaves drawable while Canvas skips the room behind them.
       const room=lite ? add(entrance,null) : entrance;
       room.geometry=g.geometry;solids[0]=g.solids;
       S.addChild(room,windowLight);
+      yield* BL.buildTasks.pause(slice);
       if(!g.lawn)g.lawn=yield* BL.pokerLoungeGrass.buildSteps(r,lite,g.solids,slice);
       const meadow=BL.pokerLoungeGrass.install(room,r,g.lawn,lite);
       yield* BL.buildTasks.pause(slice);
@@ -238,7 +244,7 @@
       gardens=S.createNode({position:{x:r.x,y:r.y,z:r.z}});
       gardenLife=yield* BL.pokerLoungeExterior.gardenSteps(gardens,r,lite,slice);
       const occluders=chairs.concat(table,toys,tent,heirlooms.treeOccluders,heirlooms.items.filter(prop=>prop.footprint).map(prop=>prop.node));
-      landscapes=BL.pokerTimelineGlass.install(room,r,windowLight,windows,rect,occluders,lite,g.lawn.ground,lighting.signal,glasswork);
+      landscapes=BL.pokerTimelineGlass.install(room,r,windowLight,windows,rect,occluders,lite,g.lawn.ground,lighting.signal,glasswork,prepare);
       // The chapel's outside and its island stand in the world with the nave, seen from the hall and the bridge.
       // Built after the glass install: it hangs copies of the finished glasswork (windows, end murals, vault) and the entry's leaves.
       if(exterior)S.removeChild(root,exterior);
@@ -306,15 +312,21 @@
       rooms[0].visible=id===0;rooms[1].visible=id<0;
       for (let i = 0; i < targets.length; i++) targets[i].visible = i===2 || i===5 ? id===-1 || id===2 : i !== 1 && i !== 4 && i !== 0 && i !== 3 && DOORS[i][0] === id && (i !== 6 || !den.pass);
     };
-    // Build in slices even if a flying visitor reaches the far end before the chapel is ready.
+    // The first spans share their frame with the hall, its reflections and the
+    // railway build. Space out the decodes here, even for a stationary visitor.
     const approach=(position,id)=>{
       if(lounge.ready || id!==-1 || BL.offlineLoungePack)return;
       const C=BL.pokerCrossing,out=C.worldZone(position.x,position.z)!==C.ZONE.HALL;
-      if(out){lounge.step(4);return;}
-      if(Math.abs(position.y)>=6)return;
-      const d2=(position.x-C.HEAD_Z)**2+(position.z+C.X)**2;
-      if(d2<64)lounge.step(4);
-      else if(d2<196 && Math.abs(position.z+C.X)<4)lounge.step(1);
+      if(!out){
+        if(Math.abs(position.y)>=6)return;
+        const d2=(position.x-C.HEAD_Z)**2+(position.z+C.X)**2;
+        if(d2>=64){
+          if(d2<196 && Math.abs(position.z+C.X)<4)lounge.step(1);
+          return;
+        }
+      }
+      if(priming && position.x>C.HEAD_Z-2*C.SPAN && approachFrame++%3)return;
+      lounge.step(position.x<C.LOOKOUT.z?4:2);
     };
     // A saved crossing or nave has no approach walk. Borrow the director's entry
     // budget and return control between slices, before testing the saved feet.
