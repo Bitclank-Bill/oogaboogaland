@@ -119,10 +119,11 @@
     else voice.setMuted(!voice.stats.muted);
   };
   window.addEventListener("keydown", onVoiceMuteKey, true);
+  let cachingHub = false;
   let renderer = null;
   if (!params.has("canvas2d")) {
     try {
-      renderer = glRenderer.createRenderer(sceneCanvas, { quality: INITIAL_QUALITY });
+      renderer = glRenderer.createRenderer(sceneCanvas, { quality: INITIAL_QUALITY, cacheUploads: () => cachingHub });
     } catch (err) {
       console.warn("WebGL2 renderer failed, using Canvas 2D fallback", err);
       // A canvas that has held a WebGL context can never return a 2D one: replace the element.
@@ -308,8 +309,8 @@
   };
   let cabinetView = null;
   const deepCrossingStatus = $("deep-crossing-status"), deepCrossingText = $("deep-crossing-text");
-  // A released Deep return blocks travel, so Safari must not wait for the idle
-  // timeout between slices. Keep this scheduler local to that crossing; the
+  // A released Deep return or a parked island blocks travel. Safari must not
+  // wait for idle time between slices. Keep this scheduler local to crossings; the
   // regular builder is also a source for the offline DSB route bake.
   const runCrossingBuild = async (steps, scope, signal, foreground) => {
     const tasks = BL.buildTasks;
@@ -357,6 +358,11 @@
     if (next.prepare) {
       try { settle(transition, models.withScope(next.id, () => next.prepare(place, { ...ctx, signal: transition.controller.signal }, next.id))); }
       catch (error) { transition.failed = error; }
+    }
+    // A direct return usually needs no deferred load. Restore the private
+    // island meshes while the previous scene is still fading out.
+    if (next === scenes.hub && parked.size && transition.ready && !transition.failed && !transition.redirect) {
+      settle(transition, runCrossingBuild(restoreHub(), next.id, transition.controller.signal, true));
     }
     return true;
   };
@@ -419,6 +425,7 @@
   const arcadeScenes = new Set([...window.BL.arcadeCabinets.entries.map(c => c.id), "race", "raid", "skee", "hoops", "shy", "claw", "hockey", "billiards", "darts", "pinball", "ride"]);
   const arriving = (next, place) => {
     const retainedTime = next.retained ? next.elapsed : 0;
+    cachingHub = KEEP_HUB && next === scenes.hub;
     ctx.from = active ? active.id : null;
     ctx.place = place;
     positionDebug.removeEventListener("click", copyPositionDebug);
@@ -446,7 +453,8 @@
   const arrived = (next, place, retainedTime) => {
     delete document.body.dataset.entering;
     activeMeshRigs = next.renderOpts?.meshRigs === true;
-    if (next === scenes.hub || !awaySince) awaySince = next === scenes.hub ? 0 : performance.now();
+    if (next === scenes.hub) awaySince = 0;
+    else if (!awaySince) awaySince = performance.now();
     active = next;
     gamepad.setContext(next.padContext || "foot");
     cabinetView.arrived(next);
@@ -782,7 +790,7 @@
 
   // While another world is settled, drop large static uploads owned only by
   // the sleeping hub. Keep the graph and all shared, animated and painted parts.
-  const parked = new Set();
+  const parked = new Map();
   let awaySince = 0;
   const housekeep = () => {
     if (!active || transition) return;
@@ -791,10 +799,7 @@
     scenes.hub.cachedGeometry(held);
     models.addLods(held);
     for (const g of renderer.geometryRecords()) {
-      if (!held.has(g) || shown.has(g) || g.dynamic || g.meshRig || g.imageSurface || g.reflector ||
-        g.foliageLods || g.smallDetail || g.projective || !(g.faces?.length >= 1024)) continue;
-      parked.add(g);
-      renderer.releaseGeometry(g);
+      if (held.has(g) && !shown.has(g)) renderer.releaseGeometry(g, parked);
     }
     for (const g of held) shown.add(g);
     renderer.releaseUnused(shown);
@@ -802,10 +807,11 @@
   // Landing runs under the fade and honours cancellation between slices.
   // Keep an interrupted upload on the list for the next return.
   const restoreHub = function* (steps) {
-    yield* steps;
-    const budget = BL.buildTasks.SLICE_MS, slice = { until: performance.now() + budget, budget, work: 0 };
-    for (const g of parked) {
-      yield* renderer.prepareGeometrySteps(g, slice, scenes.hub.renderOpts?.crowdBatches);
+    if (steps) yield* steps;
+    // Leave room for the outgoing view and its fade on the next frame.
+    const budget = 14, slice = { until: performance.now() + budget, budget, work: 0 };
+    for (const [g, upload] of parked) {
+      yield* renderer.prepareGeometrySteps(g, slice, scenes.hub.renderOpts?.crowdBatches, upload);
       parked.delete(g);
       yield* BL.buildTasks.pause(slice);
     }
