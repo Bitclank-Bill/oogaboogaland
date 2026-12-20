@@ -319,7 +319,9 @@ Discovery uses the island's sign-in eligibility rules, including reserved
 logins and the joining pause. For an owner with no island login record,
 an installation from before automatic discovery began needs a fresh install
 or a first sign-in. An older grant alone cannot tell a first visit from a
-deleted account. Deletion also blocks a grant the scanner has yet to reach.
+deleted account. Deletion also blocks a grant the scanner has yet to reach, even if the
+account still has a link to an older installation. Every publication checks
+its authority again at write time.
 Reinstalling keeps the current day's publishing count.
 
 On sign-in, on a push (its webhook), about once a minute while the contributor is on the island, and on a "Check now" press, the Worker makes one conditional

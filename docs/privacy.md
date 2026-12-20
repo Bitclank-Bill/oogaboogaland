@@ -80,7 +80,7 @@ until relink or the first scheduled cleanup after midnight UTC. A first island
 sign-in converts the record to an ordinary island account. Account deletion
 clears the link and publications. The installation number and check time
 remain until uninstall to prevent that grant from silently restoring an
-erased account. When deletion precedes discovery, a temporary numeric
+erased account. For every island account deletion, a temporary numeric
 account ID, deletion time and retry time prevent restoration until a scheduled
 GitHub check replaces them with the prior installation number or clears
 them if there was none. No prior sign-in record and a grant predating

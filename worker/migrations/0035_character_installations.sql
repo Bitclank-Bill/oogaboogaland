@@ -26,7 +26,7 @@ CREATE TABLE character_pending_erasure (
   checked_at INTEGER NOT NULL DEFAULT 0
 );
 CREATE TRIGGER character_before_erasure BEFORE DELETE ON players
-WHEN OLD.last_login_at > 0 AND NOT EXISTS (SELECT 1 FROM character_installations WHERE player_id = OLD.id)
+WHEN OLD.last_login_at > 0
 BEGIN
   INSERT OR REPLACE INTO character_pending_erasure (player_id, erased_at) VALUES (OLD.id, unixepoch());
 END;

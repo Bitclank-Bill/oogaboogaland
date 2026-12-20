@@ -33,7 +33,7 @@ Plain links (citations, shop and project pages) open only when a visitor follows
 The island Worker asks `api.github.com` for its authenticated App installations
 and checks selection for a matching public Ooga repository, including before
 the owner's first visit. Installation IDs, public repository names and IDs
-go to GitHub. If account deletion precedes discovery, the Worker resolves
+go to GitHub. On island account deletion, the Worker resolves
 the numeric user ID and asks GitHub for that login's installation to prevent
 automatic restoration. No private contents or unrelated repository lists are fetched.
 

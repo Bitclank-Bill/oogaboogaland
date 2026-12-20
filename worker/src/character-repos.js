@@ -231,12 +231,18 @@ const discover = async (env, player) => {
 export const syncRepository = async (env, player, { force = false, tell = tellRoom, notify = pushNoticeToRoom, selected = null } = {}) => {
   const playerId = player.id, now = Math.floor(Date.now() / 1000);
   const link = await env.DB.prepare(`SELECT r.repo_id, r.repo, r.head, r.verified_at, r.error, m.room_key, w.installation_id, p.last_login_at
-    FROM character_repos r JOIN players p ON p.id = r.player_id
-    LEFT JOIN character_installations w ON w.player_id = r.player_id
-    LEFT JOIN main_room_claims m ON m.player_id = r.player_id
-    WHERE r.player_id = ?`).bind(playerId).first() || {};
+    FROM players p LEFT JOIN character_repos r ON r.player_id = p.id
+    LEFT JOIN character_installations w ON w.player_id = p.id
+    LEFT JOIN main_room_claims m ON m.player_id = p.id
+    WHERE p.id = ?`).bind(playerId).first() || {};
   if (selected && (link.installation_id !== selected.installation || link.repo_id && link.repo_id !== selected.body.id)) return;
-  if (!selected && link.installation_id && !link.last_login_at) return;
+  if (!selected && !link.last_login_at) return;
+  // A file read can outlive the grant. Each publication transaction must
+  // still have the exact installation, or its independent signed-in path.
+  const grant = selected?.installation ?? null;
+  const authority = (player, installation) => `EXISTS (SELECT 1 FROM players p WHERE p.id = ${player} AND
+    ((${installation} IS NULL AND p.last_login_at > 0) OR EXISTS
+      (SELECT 1 FROM character_installations WHERE player_id = p.id AND installation_id = ${installation})))`;
   let error = link.error ?? null, head = link.head ?? null, repo = link.repo ?? null, repoId = link.repo_id ?? null, verified = link.verified_at ?? 0;
   // undefined keeps the previous snapshot, null withdraws it.
   let outfits, decoration;
@@ -312,16 +318,17 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
                     AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?1)`)
                   .bind(playerId, now, handle, sha, digest, url),
                 env.DB.prepare(`INSERT INTO character_published (handle, player_id, digest, body, commit_sha, data, published_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
-                  WHERE EXISTS (SELECT 1 FROM players WHERE id = ?2) AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?2)
+                  WHERE ${authority("?2", "?8")} AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?2)
                   ON CONFLICT(handle) DO UPDATE SET digest = excluded.digest, body = excluded.body, commit_sha = excluded.commit_sha, data = excluded.data, published_at = excluded.published_at
                   WHERE character_published.player_id = excluded.player_id AND character_published.digest <> excluded.digest`)
-                  .bind(handle, playerId, digest, body, sha, env.CHARACTERS ? EMPTY : packed, now),
+                  .bind(handle, playerId, digest, body, sha, env.CHARACTERS ? EMPTY : packed, now, grant),
+                env.DB.prepare(`INSERT INTO character_repos (player_id, publish_day, publish_count)
+                  SELECT ?1, ?2, 1 WHERE changes() > 0 ON CONFLICT(player_id) DO UPDATE
+                  SET publish_count = CASE WHEN publish_day = ?2 THEN publish_count + 1 ELSE 1 END, publish_day = ?2`).bind(playerId, today()),
                 ...retainNoticeStatements(env.DB, playerId, now),
               ]).catch(async (e) => { await dropUnnamed(env, digest).catch(() => {}); throw e; });
               if (result[1].meta.changes) {
                 changes.push({ handle, digest });
-                await env.DB.prepare(`INSERT INTO character_repos (player_id, publish_day, publish_count) VALUES (?1, ?2, 1) ON CONFLICT(player_id) DO UPDATE
-                  SET publish_count = CASE WHEN publish_day = ?2 THEN publish_count + 1 ELSE 1 END, publish_day = ?2`).bind(playerId, today()).run();
                 if (old) await dropFiles(env, [old.digest]);
               } else {
                 await dropUnnamed(env, digest);
@@ -357,13 +364,14 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
   } catch (e) {
     error = e.refusal ? e.message.slice(0, 500) : "GitHub could not be read just now; trying again later";
   }
-  const update = env.DB.prepare(`INSERT INTO character_repos (player_id, repo_id, repo, head, verified_at, checked_at, error, outfits) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  const update = env.DB.prepare(`INSERT INTO character_repos (player_id, repo_id, repo, head, verified_at, checked_at, error, outfits)
+    SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE ${authority("?1", "?9")}
     ON CONFLICT(player_id) DO UPDATE SET repo_id = excluded.repo_id, repo = excluded.repo,
     head = CASE WHEN EXISTS (SELECT 1 FROM character_blocks b WHERE b.player_id = excluded.player_id) THEN NULL ELSE excluded.head END, verified_at = excluded.verified_at,
     checked_at = excluded.checked_at, error = excluded.error,
     outfits = CASE WHEN EXISTS (SELECT 1 FROM character_blocks b WHERE b.player_id = excluded.player_id) THEN NULL
       WHEN ? THEN excluded.outfits ELSE character_repos.outfits END`)
-    .bind(playerId, repoId, repo, head, verified, now, error, outfits ?? null, outfits === undefined ? 0 : 1);
+    .bind(playerId, repoId, repo, head, verified, now, error, outfits ?? null, grant, outfits === undefined ? 0 : 1);
   if (decoration !== undefined && repoId) {
     const key = decoration?.room;
     const replacing = key && !link.room_key ? (await inactiveRooms(env, key, playerId)).get(key) : null;
@@ -547,9 +555,11 @@ export const scanInstallations = async env => {
   const pending = await db.prepare("SELECT player_id, erased_at FROM character_pending_erasure ORDER BY checked_at LIMIT 1").first();
   const jobs = list.map(item => watchInstallation(env, jwt, item.id, item));
   if (pending) jobs.push(settleErasure(env, jwt, pending));
-  if (stale && !list.some(item => item.id === stale.installation_id)) {
+  // Rotate even when this page already checks the oldest grant. A paused
+  // account or a failed lookup must not starve missed uninstalls behind it.
+  if (stale) {
     await db.prepare("UPDATE character_installations SET checked_at = unixepoch() WHERE installation_id = ?").bind(stale.installation_id).run();
-    jobs.push(watchInstallation(env, jwt, stale.installation_id));
+    if (!list.some(item => item.id === stale.installation_id)) jobs.push(watchInstallation(env, jwt, stale.installation_id));
   }
   const results = await Promise.allSettled(jobs);
   await db.prepare("UPDATE character_app_scan SET page = ?, scanned_at = unixepoch() WHERE page = ?")
@@ -583,7 +593,7 @@ const handlePush = async (request, env, ctx) => {
     try { body = JSON.parse(await readBody(request, PUSH_BYTES) || "null"); } catch { /* Ignore malformed hints. */ }
     if (event === "push") row = await known(body?.repository?.id);
   }
-  if (row && (row.last_login_at || !row.installation_id)) {
+  if (row?.last_login_at) {
     const now = Math.floor(Date.now() / 1000);
     if (await claim(env, row.id, now, now - NUDGE_GAP_S)) ctx?.waitUntil(syncRepository(env, row).catch(() => {}));
   } else if (ctx) ctx.waitUntil(nudgeInstallation(env, row?.installation_id || body?.installation?.id).catch(() => {}));
