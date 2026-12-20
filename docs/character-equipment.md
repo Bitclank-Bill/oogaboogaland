@@ -21,9 +21,9 @@ version. The authored appearance and no hat are separate choices.
 
 An explicit registry extracts only hats from the existing designs. Hair,
 glasses, facial features, weapons and character ownership do not transfer.
-Attachment adapters preserve the recipient's head and animation. Contributor
-NPCs keep their authored appearance; saved equipment belongs to the player's
-driven body.
+Attachment adapters preserve the recipient's head and animation. On the hub, a contributor's ghost mirrors the live outfit. With a
+[personal wardrobe](character-repos.md#personal-wardrobe), the same track
+also wears the saved equipment when the owner is away.
 
 The first registry contains the straw hat, spiked helmet, green Bitcoin beanie,
 flame crown, Taproot cap, gold space helmet, ruby crown, top hat and gold crown.
@@ -389,6 +389,11 @@ fetch a newer immutable version when accepting an offer without replacing its
 character catalog or executing downloaded JavaScript.
 
 ## Studio and live state
+
+A player can keep [named outfits](character-repos.md#personal-wardrobe)
+in their public repository and preview them in **My outfits**. Adding a
+preset writes only that repository. **Save my look** is still the action
+that equips the hat, mask, weapon and pet and publishes any body change.
 
 The local `character:studio` command stays an offline preview. A hosted studio
 uses same-origin account APIs to save equipment without taking over an island

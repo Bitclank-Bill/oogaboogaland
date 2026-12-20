@@ -9,7 +9,8 @@ export const parseManifest = (text) => {
   let manifest;
   try { manifest = JSON.parse(text); } catch { manifest = null; }
   if (!manifest || ![1, 2].includes(manifest.standard) || !Array.isArray(manifest.characters)
-    || manifest.characters.length > CHARACTERS_PER_REPO || Object.keys(manifest).some((k) => k !== "standard" && k !== "characters")
+    || manifest.characters.length > CHARACTERS_PER_REPO || Object.keys(manifest).some((k) => k !== "standard" && k !== "characters"
+      && !(k === "wardrobe" && manifest.standard === 2 && manifest.wardrobe === true))
     || !manifest.characters.every((h) => typeof h === "string" && NAME.test(h))
     || new Set(manifest.characters.map((h) => h.toLowerCase())).size !== manifest.characters.length)
     throw Object.assign(new Error(`ooga.json must be standard 1 or 2 with a characters list of up to ${CHARACTERS_PER_REPO} handles`), { refusal: true });

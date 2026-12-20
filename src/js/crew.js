@@ -3904,6 +3904,7 @@
       if (placeClub) setClub(cave, placeClub);
       if (atBed && cave.bedroll) putBedWeapons(cave);
     };
+    const stopRoster = separateBodies && BL.equipment?.watchRoster?.();
     // Characters the page shows anew while the crew runs (character-live.js `subscribe`), whose bodies are renewed at
     // the top of the next update: the roster's and any separate body of the same character.
     const renewed = new Set();
@@ -9831,6 +9832,7 @@
       for (let caveIndex = 0; caveIndex < members.length; caveIndex++) {
         const cave = members[caveIndex];
         if (npcPaused && cave !== player) continue;
+        if (stopRoster && !cave.avatar && caveIndex < crewList.length) BL.equipment.applyRoster(cave);
         const s = cave.shoulder, riding = cave.riding, p = cave.root.position;
         riding.support = riding.outside = null; riding.updated = riding.continuous = false;
         riding.x = p.x; riding.y = p.y; riding.z = p.z;
@@ -9934,6 +9936,7 @@
     const dispose = () => {
       pause();
       if (stopRenewing) stopRenewing();
+      if (stopRoster) stopRoster();
       sleepTracing = false; sleepHistory.length = 0;
       planQueue.length = 0;
       player = null;

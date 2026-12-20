@@ -67917,6 +67917,7 @@ const equipmentAppChecks = async () => {
   writeFileSync(mainPath, main.replace(registry, augment + registry));
   let current = item.current, saved = { selection: null, size: 100, revision: 0, declined: null, update: null, wardrobe: null };
   let heldArchive = null, archiveGate = null, releaseArchive = null;
+  let personal = null;
   const account = { id: 71, login: "equipment-preview", display: "Equipment preview" }, at = Math.floor(Date.now() / 1000) - 3600;
   const answer = () => {
     const latest = saved.selection?.item === item.id ? current : fixtureCurrent.get(saved.selection?.item);
@@ -67927,7 +67928,16 @@ const equipmentAppChecks = async () => {
   const server = createServer(async (req, res) => {
     const path = new URL(req.url, "http://localhost").pathname;
     const json = (status, value) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(value)); };
-    if (path === "/api/me") { network.accounts++; return json(200, { player: account, equipment: true, donations: false, tess: false,
+    if (personal && path === "/api/characters/repo") return json(200, personal);
+    if (path === "/api/characters/published") return json(200, { characters: [], worn: personal ? [{ handle: account.login, selection: helmet, size: 110, wardrobe: null }] : [] });
+    if (personal && path === "/api/characters/repo/save") {
+      let raw = ""; for await (const chunk of req) raw += chunk;
+      const body = JSON.parse(raw);
+      if (body.base !== personal.head || body.handle !== account.login || !body.outfit || body.character) return json(409, {});
+      personal.outfits.push(body.outfit);
+      return json(200, personal);
+    }
+    if (path === "/api/me") { network.accounts++; return json(200, { player: account, characterRepos: !!personal, equipment: true, donations: false, tess: false,
       character: { handle: account.login, joined: at, lastCommit: at } }); }
     if (path === "/api/equipment") {
       if (req.method === "GET") { network.equipment++; return json(200, { equipment: answer() }); }
@@ -67977,7 +67987,7 @@ const equipmentAppChecks = async () => {
             return Promise.reject(new TypeError('Fixture connection temporarily unavailable'));
           }
         }
-        if (url.origin === location.origin && (!url.pathname.startsWith("/api/") || url.pathname === "/api/me" || url.pathname.startsWith("/api/equipment"))) return actual(input, options);
+        if (url.origin === location.origin && (!url.pathname.startsWith("/api/") || url.pathname === "/api/me" || url.pathname.startsWith("/api/equipment") || url.pathname.startsWith("/api/characters/"))) return actual(input, options);
         return Promise.resolve(Response.json({}));
       };
       window.WebSocket = class extends EventTarget {
@@ -68393,6 +68403,55 @@ const equipmentAppChecks = async () => {
       E.clear(p.own);E.clear(p.peer);E.clear(p.cancelled);return ok;
     })()`));
     record("equipment studio: safe-minimum acceptance has a clean console", b.logs.length === 0, b.logs.join("\n"));
+    // A repository preset previews in the actual phone panel. Saving another
+    // name must not write the equipped record or replace the published model.
+    const straw = { item: item.id, version: item.current }, pet = { item: "custom", version: null, species: "crocodile", size: 100 };
+    const beforeOutfits = writes.length;
+    personal = { repository: account.login + "/ooga", head: "a".repeat(40), characters: [{ handle: account.login }], outfitLimit: 12,
+      outfits: [{ name: "Straw hat", selection: straw, size: 100, wardrobe: { pet } }] };
+    await b.open(appleAddress.href); await untilReady(b, 30000);
+    await wait("document.getElementById('studio-outfit')?.options.length===2", "Repository outfits did not load");
+    await b.evaluate(`(() => { const pick=document.getElementById("studio-outfit"); pick.selectedIndex=1;pick.dispatchEvent(new Event("change")); })()`);
+    await wait(wearing(straw) + " && !!__ooga.studio.cave.pet", "Personal preview did not dress the Ooga");
+    await b.screenshot(join(shots, "personal-outfit.png"));
+    await b.evaluate(`(() => { const panel=document.querySelector(".studio-outfits"); panel.querySelector("details").open=true;
+      panel.querySelector("input").value="Second"; panel.querySelector("button").click(); })()`);
+    await wait("document.getElementById('studio-outfit').options.length===3", "New outfit did not return");
+    const tracks = await b.evaluate(`(async()=>{
+      const E=BL.equipment, track=BL.models.caveman(BL.contributors.traitsFor("w-s-bitcoin")), stop=E.watchRoster();
+      try {
+        for(let n=0;n<100;n++){ E.applyRoster(track); if(BL.characterEquipment.size(track)===110)break; await new Promise(done=>setTimeout(done,30)); }
+        const offline=BL.characterEquipment.size(track)===110 && BL.characterEquipment.selection(track)?.item===${JSON.stringify(helmet.item)};
+        track.ghostTrack=true;track.localBody=true;E.applyRoster(track);
+        const local=BL.characterEquipment.size(track)===100 && BL.characterEquipment.selection(track)?.item===${JSON.stringify(helmet.item)};
+        track.localBody=false;
+        const peer=BL.models.caveman(BL.contributors.traitsFor("w-s-bitcoin"));
+        E.receive({t:"equipment",kind:"snapshot",rows:[{id:72,revision:2,selection:${JSON.stringify(straw)},size:115}]});
+        E.applyRemote(peer,72,track);E.applyRoster(track);
+        const remote=BL.characterEquipment.size(track)===115 && BL.characterEquipment.selection(track)?.item===${JSON.stringify(item.id)};
+        E.receive({t:"equipment",kind:"remove",ids:[72]});E.applyRoster(track);
+        const away=BL.characterEquipment.size(track)===110 && BL.characterEquipment.selection(track)?.item===${JSON.stringify(helmet.item)};
+        E.clear(peer);
+        return {offline,local,remote,away};
+      } finally {stop();E.clear(track);}
+    })()`);
+    record("contract: a named outfit saves separately and the roster follows public, local and remote equipment",
+      writes.length === beforeOutfits && personal.outfits[1].name === "Second" && isDeepStrictEqual(personal.outfits[1].selection, straw)
+      && isDeepStrictEqual(personal.outfits[1].wardrobe?.pet, pet) && Object.values(tracks).every(Boolean), JSON.stringify({tracks,personal}));
+    // Studio has no room connection. Even on the same repo head, a new
+    // publication must load into the clean view after discarding a preview.
+    personal.characters[0].digest = "b".repeat(64);
+    await b.evaluate(`(() => {
+      const real = window.fetch, data = BL.characterWardrobe.bake(__ooga.studio.cave, {});
+      data.character.display = "Updated on GitHub";
+      window.fetch = (url, init) => url === "/api/characters/published/json/" + "b".repeat(64)
+        ? Promise.resolve(Response.json(data)) : real(url, init);
+      document.getElementById("studio-discard").click();
+    })()`);
+    await wait('BL.characters.get("w-s-bitcoin").digest==="b".repeat(64)', "Studio missed the competing revision");
+    record("regression: Studio refreshes the preview after a competing publication on the same repository head",
+      await b.evaluate('BL.characters.get("w-s-bitcoin").baked.character.display==="Updated on GitHub"') && writes.length === beforeOutfits);
+    personal = null;
     // A separately authored identical hat keeps its own update stream when represented by the shared row.
     account.login = "equipment-preview"; account.display = "Equipment preview";
     saved = { selection: duplicate, size: 115, revision: saved.revision + 1, declined: null, update: null };

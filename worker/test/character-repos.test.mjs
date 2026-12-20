@@ -39,6 +39,7 @@ const setup = (t) => {
     }
     if (u.host === "raw.githubusercontent.com") {
       const [, , , sha, ...rest] = u.pathname.split("/"), path = rest.join("/");
+      if (path === "wardrobe/outfits.json" && gh.outfits) return new Response(gh.outfits);
       if (path === "ooga.json" && gh.manifest) return new Response(gh.manifest);
       if (path === `${gh.folder}/w-s-bitcoin/character.json` && gh.files[sha]) return new Response(gh.files[sha]);
     }
@@ -412,10 +413,14 @@ const withApp = (t, setupResult) => {
       if (init.method === "PUT") {
         const body = JSON.parse(init.body), text = Buffer.from(body.content, "base64").toString();
         gh.writes.push({ path, sha: body.sha || null, author: body.author, message: body.message });
-        if (path === "ooga.json") gh.manifest = text;
+        if (path === "wardrobe/outfits.json") {
+          if (body.sha !== "w1") return new Response("{}", { status: 409 });
+          gh.outfits = text; gh.head = SHA(7); gh.files[gh.head] = CANONICAL;
+        } else if (path === "ooga.json") gh.manifest = text;
         else { if ((body.sha || null) !== gh.blob) return new Response("{}", { status: 409 }); gh.head = SHA(gh.writes.length + 6); gh.files[gh.head] = text; gh.blob = "b" + gh.writes.length; }
         return Response.json({ commit: { sha: gh.head } });
       }
+      if (path === "wardrobe/outfits.json") return Response.json({ type: "file", sha: "w1", encoding: "base64", content: Buffer.from(gh.outfits).toString("base64") });
       if (!(path === "ooga.json" ? gh.manifest : gh.blob)) return new Response("{}", { status: 404 });
       if (path === "ooga.json") return Response.json({ type: "file", sha: "m1", encoding: "base64", content: Buffer.from(gh.manifest).toString("base64") });
       return Response.json({ type: "file", sha: gh.blob, encoding: "base64", content: "" });
@@ -464,6 +469,61 @@ test("contract: new ooga repositories opt in with a manifest and Studio reads an
   assert.equal(gh.writes.length, 1);
 });
 
+test("contract: a named outfit follows the repository, preserves the last good set and never equips itself", async (t) => {
+  const s = setup(t), { DB, env, gh, me, told } = s;
+  withApp(t, s);
+  const pet = { item: "custom", version: null, size: 100, species: "crocodile" };
+  const original = { name: "Everyday", selection: null, size: 100, wardrobe: { pet } };
+  const manifest = { standard: 2, characters: [me.login], wardrobe: true };
+  Object.assign(gh, { name: "ooga", folder: "character", manifest: JSON.stringify(manifest), outfits: JSON.stringify({ format: 1, outfits: [original] }) });
+  const read = () => DB.raw.prepare("SELECT outfits FROM character_repos WHERE player_id=100").get().outfits;
+  const save = outfit => {
+    DB.raw.prepare("UPDATE character_repos SET saved_at = 0").run();
+    return saving(env, me, { handle: me.login, base: SHA(1), outfit });
+  };
+  assert.equal((await syncRepository(env, me)).error, null);
+  assert.deepEqual(JSON.parse(read()), [original]);
+  assert.ok(gh.calls.some(url => url.endsWith("/" + SHA(1) + "/wardrobe/outfits.json")));
+  const second = { ...original, name: "Outing", selection: { item: "none", version: null } };
+  for (const bad of [{ ...second, size: 121 }, { ...second, name: "everyday" }, { ...second, script: "no" },
+    { ...second, selection: { item: "unknown", version: "a".repeat(64) } }, { ...second, wardrobe: { shirt: pet } }])
+    assert.equal((await save(bad)).status, 422);
+  const saved = await save(second);
+  assert.equal(saved.status, 200);
+  assert.deepEqual((await saved.json()).outfits, [original, second]);
+  assert.equal((await save({ ...original, name: "Old head" })).status, 409);
+  assert.deepEqual(gh.writes.map(w => [w.path, w.sha]), [["wardrobe/outfits.json", "w1"]]);
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM player_equipment").get().n, 0);
+  assert.deepEqual(told, bothRooms(DIGEST));
+  env.EQUIPMENT_ENABLED = "1";
+  const url = new URL("https://site.test/api/characters/published?worn=1");
+  const worn = async () => (await (await handleCharacterRepos(new Request(url), env, url)).json()).worn;
+  DB.raw.prepare("INSERT INTO player_equipment(player_id,revision,updated_at,wardrobe) VALUES (100,1,1,?)").run(JSON.stringify({ pet }));
+  assert.deepEqual(await worn(), [{ handle: me.login, selection: null, size: 100, wardrobe: { pet } }]);
+  gh.head = SHA(8); gh.files[gh.head] = CANONICAL;
+  const prior = gh.outfits;
+  gh.outfits = '{"format":1,"outfits":[{}]}';
+  assert.match((await syncRepository(env, me)).error, /wardrobe\/outfits.json/);
+  assert.deepEqual(JSON.parse(read()), [original, second]);
+  DB.raw.prepare("UPDATE character_repos SET saved_at = 0").run();
+  const refused = await saving(env, me, { handle: me.login, base: DIGEST, character: JSON.parse(CANONICAL) });
+  assert.equal(refused.status, 409);
+  assert.match((await refused.json()).error, /wardrobe\/outfits.json/);
+  assert.equal(gh.writes.length, 1);
+  gh.outfits = prior;
+  gh.manifest = JSON.stringify({ standard: 2, characters: [me.login] });
+  assert.equal((await syncRepository(env, me, { force: true })).error, null);
+  assert.equal(read(), null);
+  assert.deepEqual(await worn(), []);
+  gh.manifest = JSON.stringify(manifest);
+  await syncRepository(env, me, { force: true });
+  assert.deepEqual(JSON.parse(read()), [original, second]);
+  gh.owner = 200;
+  await syncRepository(env, me, { force: true });
+  assert.equal(read(), null);
+  assert.deepEqual(await worn(), []);
+});
+
 test("character repos: the studio's Save commits through the island's App, as the player, and publishes it at once", async (t) => {
   const s = setup(t), { DB, env, gh, told, me } = s;
   withApp(t, s);
@@ -485,6 +545,17 @@ test("character repos: the studio's Save commits through the island's App, as th
   assert.deepEqual(gh.tokens, [{ repository_ids: [555], permissions: { contents: "write" } }]);
   // Too soon for another save.
   assert.equal((await saving(env, me, { handle: "w-s-bitcoin", base: digest, character: next })).status, 429);
+  // A committed change can take time to reach GitHub's raw host. The
+  // publication warning must not stop the account equipment save.
+  DB.raw.prepare("UPDATE character_repos SET saved_at = 0").run();
+  const fetchNow = globalThis.fetch;
+  globalThis.fetch = (url, init) => String(url).includes("/" + SHA(8) + "/") ? new Response("", { status: 503 }) : fetchNow(url, init);
+  const delayed = await saving(env, me, { handle: me.login, base: digest, character: JSON.parse(CANONICAL) });
+  assert.equal(delayed.status, 200);
+  const pending = await delayed.json();
+  assert.equal(pending.saved, DIGEST);
+  assert.ok(pending.error);
+  assert.equal(gh.writes.length, 2);
 });
 
 test("regression: a repository naming an Ooga by its former handle and its own publishes its own, and Save drops the former one", async (t) => {
