@@ -112,53 +112,34 @@
     return { roomKey, width: MATTRESS.width, depth: MATTRESS.depth, height: MATTRESS.height,
       sheet: { seed, pattern }, pillow: { seed, pattern } };
   };
-  // The Ooga pendant's eight cuts, sampled at sign scale. Recess its
-  // edge directly into the planks, leaving only the stone exposed.
-  const inlay = (geo, pattern, x, radius) => {
-    const { hash, colors } = pattern, edge = [];
-    for (let i = 0; i < 8; i++) {
-      const cut = 0.94 + parseInt(hash.slice(i * 2, i * 2 + 2), 16) / 2050;
-      edge.push(Math.cos(i * Math.PI / 4) * cut, Math.sin(i * Math.PI / 4) * cut);
+  // Share the bedding print and the Ooga's full 32 x 32 cut on both faces.
+  // The two grids straddle the wood. One child follows the board's hinge.
+  const roomStone = (sign, pattern) => {
+    const { x, y, z, radius } = sign.geometry.roomLifehashSign.stone;
+    const geometry = BL.oogaSculpt.cutStone(pattern, false, { base: 0, slope: 0, through: 0.053 * 0.56 / radius });
+    const v = geometry.verts;
+    let low = Infinity, high = -Infinity;
+    for (let i = 1; i < v.length; i += 3) { low = Math.min(low, v[i]); high = Math.max(high, v[i]); }
+    const scale = 2 * radius / (high - low);
+    for (let i = 0; i < v.length; i += 3) {
+      v[i] *= scale;
+      v[i + 1] = (v[i + 1] - (high + low) / 2) * scale;
+      v[i + 2] *= radius;
     }
-    const height = edge[5] - edge[13], mid = (edge[5] + edge[13]) / 2;
-    // A deep bevel, a twisted crown and an off-centre table. Keep the
-    // glass triangles first so the renderer reflects light only on the gem.
-    const start = geo.verts.length / 3, facets = [];
-    for (const [r, z, twist] of [[1, 0.053, 0], [0.78, 0.104, 0.38], [0.43, 0.128, 0]]) {
-      for (let i = 0; i < 16; i += 2) {
-        const j = (i + 2) % 16;
-        const u = edge[i] + twist * (edge[j] - edge[i]), v = edge[i + 1] + twist * (edge[j + 1] - edge[i + 1]);
-        geo.verts.push(x + 2 * radius * (r * u - 0.14 * (1 - r)) / height,
-          2 * radius * (r * v + 0.18 * (1 - r) - mid) / height, z);
-      }
-    }
-    geo.verts.push(x - 0.14 * radius, 0.18 * radius, 0.136);
-    for (let i = 0; i < 8; i++) {
-      const a = start + i, b = start + (i + 1) % 8;
-      const facet = (indices, r, turn, gain, shine) => {
-        const angle = (i + turn) * Math.PI / 4;
-        const p = (Math.floor(16 - r * Math.sin(angle)) * 32 + Math.floor(16 + r * Math.cos(angle))) * 3;
-        const color = [colors[p], colors[p + 1], colors[p + 2]].map(c => Math.min(255, Math.round(c * gain + shine)));
-        facets.push({ i: indices, color, emissive: 0.62 });
-      };
-      // Alternate dark and bright cuts so the facets stay legible even
-      // under the stone ceiling and on the lowest lighting tier.
-      const lit = i === 2 || i === 3;
-      facet([a, b, a + 8], 14, 0.5, 0.85, lit ? 90 : 5);
-      facet([b, b + 8, a + 8], 11, 0.9, 1.3, i === 2 ? 200 : 18);
-      facet([a + 8, b + 8, b + 16], 9, 0.8, 0.7, i === 6 ? 98 : 4);
-      facet([a + 8, b + 16, a + 16], 7, 0.4, 1.5, i === 3 ? 135 : 28);
-      facet([a + 16, b + 16, start + 24], 4, 0.5, 1.1, lit ? 100 : 26);
-    }
-    geo.glassFaces = facets.length;
-    geo.faces.unshift(...facets);
+    // Let reflections move across the bevel even underground, away from
+    // direct sunlight. The pattern supplies every cell's actual colour.
+    geometry.glassFaces = geometry.faces.length;
+    geometry.glassGrazing = 0.9;
+    geometry.tintedMetal = 0.56;
+    if (BL.compactGeometry?.enabled) BL.compactGeometry.pack(geometry, { immutable: true, renderOnly: true });
+    const stone = BL.scene.createNode({ position: { x, y, z }, geometry, sightHidden: true });
+    BL.scene.addChild(sign, stone);
+    return stone;
   };
   const roomSign = (room, lightweight = false, owner = "", live = false, timer = false) => {
     const roomKey = keyOf(room), key = roomKey + ":" + owner, cached = !live && roomSignCache.get(key);
     if (cached) return cached;
-    const seed = `room:${roomKey}:sheet`;
-    const pattern = !lightweight ? mattress(room).mattress.sheet.pattern : owner ? null : BL.lifehash.make(seed);
-    const hash = pattern ? pattern.hash : BL.lifehash.hash(seed);
+    const hash = lightweight ? BL.lifehash.hash(`room:${roomKey}:sheet`) : mattress(room).mattress.sheet.pattern.hash;
     const text = owner || hash.slice(0, 8).toUpperCase(), height = 0.72, size = 0.56;
     // Measure the carved strokes themselves. Narrow letters, wide M/W and descenders
     // all change the ink bounds. Leave the same amount of wood on all four sides.
@@ -207,7 +188,6 @@
       geo.verts.push(x0, y0, 0.054, x1, y0, 0.054, x1, y1, 0.054, x0, y1, 0.054);
       geo.faces.push({ i: [at, at + 1, at + 2, at + 3], color: [211, 193, 155], emissive: owner ? 0.7 : 0.2, roomSignInk: true });
     }
-    if (!owner) inlay(geo, pattern, (left + 3.75 - (left + right) / 2) * cell, 1.5 * (2.5 * cell - inset));
     // Only a hanging sign pivots about the tops of its cords.
     const pivot = owner ? 0 : 0.63;
     for (let i = 0; i < geo.verts.length; i += 3) {
@@ -216,7 +196,13 @@
       geo.verts[i + 2] = (geo.verts[i + 2] + 0.08) * size;
     }
     geo.roomLifehashSign = { roomKey, hash, owner, lines: [text], width: width * size, height: height * size,
-      board: new Float64Array([-width * size / 2, (-height / 2 - pivot) * size, 0.04 * size, width * size / 2, (height / 2 - pivot) * size, (owner ? 0.1455 : 0.216) * size]) };
+      board: new Float64Array([-width * size / 2, (-height / 2 - pivot) * size, 0.04 * size, width * size / 2, (height / 2 - pivot) * size, 0.1455 * size]) };
+    if (!owner) {
+      const radius = 1.5 * (2.5 * cell - inset) * size, z = 0.08 * size;
+      geo.roomLifehashSign.stone = { x: (left + 3.75 - (left + right) / 2) * cell * size, y: -pivot * size, z, radius };
+      geo.roomLifehashSign.board[2] = z - 0.053 * size - 0.43 * radius;
+      geo.roomLifehashSign.board[5] = z + 0.053 * size + 0.27 * radius;
+    }
     if (timer) geo.roomLifehashSign.timer = { cell: cell * size, x: ((right - left) / 2 - 19) * cell * size, z: 0.134 * size };
     // Live owners change without leaving the scene. Keep only the static plaques in the cache.
     if (!live) roomSignCache.set(key, geo);
@@ -954,5 +940,5 @@
     geo.bunk = { ...BUNK, ladder: { x: ladderX, z: ladderZ, width: ladderWidth } };
     return geo;
   });
-  BL.headquartersModels = { hall, passage, disc, room, hearth, benches, loungeChair, discHollows, seatHeight, roomEntrance, rampEntrance, mattress, mattressSteps, plainMattress, mattressPlaceholder, roomSign, rampMarkerLabel, rampMarkerArrow, bunkFrame, BUNK, MATTRESS, ROOM_RADIUS };
+  BL.headquartersModels = { hall, passage, disc, room, hearth, benches, loungeChair, discHollows, seatHeight, roomEntrance, rampEntrance, mattress, mattressSteps, plainMattress, mattressPlaceholder, roomSign, roomStone, rampMarkerLabel, rampMarkerArrow, bunkFrame, BUNK, MATTRESS, ROOM_RADIUS };
 })();

@@ -1242,7 +1242,12 @@
   // same outer edge so the pattern continues over the bevel without a seam.
   make.stone=(identity,f,seat)=>{
     if(typeof identity!=="string"||!/^(?:(?:gh|x|sample):[1-9][0-9]{0,19}|(?:obl|character):[^\s]+)$/.test(identity))throw Error("Expected a namespaced Ooga identity");
-    const {colors:rgb,hash}=scope.BL.lifehash.make("obl/stone/v1/"+identity);
+    return make.cutStone(scope.BL.lifehash.make("obl/stone/v1/"+identity),f,seat);
+  };
+  // The same full-resolution stone on a wooden door sign. Its girdle
+  // passes through the wood with the two bevels proud of opposite faces.
+  make.cutStone=({colors:rgb,hash},f,seat)=>{
+    const through=seat.through||0;
     const P=f?13.08:13.14,{base:Z,slope,vertical=1}=seat;
     const verts=[],faces=[];
     const cut=Array.from({length:8},(_,i)=>.94+parseInt(hash.slice(2*i,2*i+2),16)/2050);
@@ -1260,7 +1265,8 @@
     // per face, preserving the full LifeHash resolution at the bevels.
     for(const side of [1,-1])for(let y=0;y<=32;y++)for(let x=0;x<=32;x++){
       const [px,py,pz]=point(x,y,side);
-      verts.push(px,py-(f?7:7.9),pz);
+      if(through)verts.push(px,py-P,side*(through+abs(pz)));
+      else verts.push(px,py-(f?7:7.9),pz);
     }
     for(let y=0;y<32;y++)for(let x=0;x<32;x++){
       const p=(32*y+x)*3,color=[rgb[p],rgb[p+1],rgb[p+2]];
@@ -1269,6 +1275,13 @@
         const [i,j,k,l]=x===y?[b,c,d,a]:[a,b,c,d];
         faces.push({i:side?[i,k,j]:[i,j,k],color,emissive:.72},
           {i:side?[i,l,k]:[i,k,l],color,emissive:.72});
+      }
+    }
+    if(through){
+      const join=(a,b)=>faces.push({i:[a,b,b+1089,a+1089],color:faces[0].color,emissive:.3});
+      for(let i=0;i<32;i++){
+        join(i,i+1);join(32+i*33,65+i*33);
+        join(1088-i,1087-i);join(1056-i*33,1023-i*33);
       }
     }
     return {verts,faces,lines:[],glassOpacity:.82,glassGrazing:.45,castShadow:false};
