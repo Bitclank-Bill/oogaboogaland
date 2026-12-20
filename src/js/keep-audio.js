@@ -22,6 +22,8 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const SWORDS = ["sword1", "sword2", "sword3"];
+  // The three recorded blows landing (keep-audio-data.js `strike1` to `strike3`): a light snap, a body punch, a heavy thump.
+  const STRIKES = ["strike1", "strike2", "strike3"];
   // The land's music is not in the page: keep-music-data.js names each track's file and the Worker serves it from its
   // R2 bucket (worker/src/lecture-audio.js `handleKeepMusic`). A track that cannot be had (the page opened from disk,
   // a checkout without the files) is asked for again no sooner than TRACK_RETRY ms later, and the land is silent.
@@ -85,7 +87,7 @@
       }
       wakeGain = ctx.createGain(); wakeGain.gain.value = 0; wakeGain.connect(master);
       rowGain = ctx.createGain(); rowGain.gain.value = 0; rowGain.connect(musicChannel.node(ctx));
-      for (const name of ["wake", "cannonShot", "cannonFire", "cannonHit", "questStart", "questItem", "sword1", "sword2", "sword3", "maulSwing", "slam", "skeletonDie", "wolfGrab", "wolfHowl", "ogreDie", "ogreFall", "spellHold", "spellCharge", "wandFire", "swordRaise", "swordBolt", "lightningHit", "runeCall", "pulseBoom", "wandRain", "wandStart"]) decode(name);
+      for (const name of ["wake", "cannonShot", "cannonFire", "cannonHit", "questStart", "questItem", "sword1", "sword2", "sword3", "strike1", "strike2", "strike3", "maulSwing", "slam", "skeletonDie", "wolfGrab", "wolfHowl", "ogreDie", "ogreFall", "spellHold", "spellCharge", "wandFire", "swordRaise", "swordBolt", "lightningHit", "runeCall", "pulseBoom", "wandRain", "wandStart"]) decode(name);
     };
     const decode = (name, from = BL.keepAudioData) => {
       if (recorded.has(name) || !from || !from[name]) return;
@@ -305,6 +307,16 @@
       if (!live()) return;
       playAt(SWORDS[swordNext], x, y, z, 0.8, 0.5);
       swordNext = (swordNext + 1) % SWORDS.length;
+    };
+    // A blow landing on the visitor or on any enemy but a skeleton or an ogre (scene-keep.js `foeHit`, `foeHurt`): the
+    // recorded strike for its `step` in a chain (the third for any past it), else the three in turn; the synthesized
+    // `cut` until they are decoded.
+    let strikeNext = 0;
+    const struck = (x, y, z, step = -1) => {
+      if (!live()) return;
+      const name = step >= 0 ? STRIKES[Math.min(step, STRIKES.length - 1)] : STRIKES[strikeNext];
+      if (step < 0) strikeNext = (strikeNext + 1) % STRIKES.length;
+      if (!playAt(name, x, y, z, 1, 0.5)) cut(x, y, z);
     };
     // The maul swung: its hammer's whoosh at every strike, the sword's swings until it is decoded.
     const maul = (x, y, z) => {
@@ -562,7 +574,7 @@
       wakeLevel = 0;
       tones.length = noises.length = 0;
     };
-    return { maul, wandRain, wandRainStop, pulseBoom, runeCall, swordRaise, lightningHit, crash, ram, quest, item, wash, wake, rowing, loose, flight, strike, swish, cut, growl, yelp, howl, smash, bones, pling, click, sword, slam, ogreDie, ogreFall, cannon, plunge, blast, rumble, erupt, hull, hammer, fireCast, fireball, spellHold, spellHoldStop, spellCharge, fireHit, burn, listen, setMuted, dispose, get open() { return !!ctx; }, get song() { return rowSrc ? rowOrder[rowTurn] : null; } };
+    return { maul, wandRain, wandRainStop, pulseBoom, runeCall, swordRaise, lightningHit, crash, ram, quest, item, wash, wake, rowing, loose, flight, strike, swish, cut, struck, growl, yelp, howl, smash, bones, pling, click, sword, slam, ogreDie, ogreFall, cannon, plunge, blast, rumble, erupt, hull, hammer, fireCast, fireball, spellHold, spellHoldStop, spellCharge, fireHit, burn, listen, setMuted, dispose, get open() { return !!ctx; }, get song() { return rowSrc ? rowOrder[rowTurn] : null; } };
   };
 
   // ---------- the places' music ----------
