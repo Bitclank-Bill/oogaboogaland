@@ -354,7 +354,11 @@
   // What a body of a published character wears: its repository's look under the account's equipment.
   const compose = (cave, value, pet = BL.characterLive?.pet?.(cave.traits.baked)) => {
     const look = bakedWorn(cave), worn = look ? { ...look, ...split(value, true) } : value;
-    return pet ? { ...worn, pet } : worn;
+    if (!pet) return worn;
+    const next = { ...worn };
+    if (pet.item === "custom" && !pet.species && pet.size === 100) delete next.pet;
+    else next.pet = pet;
+    return Object.keys(next).length ? next : null;
   };
   // Dresses the body in a saved wardrobe (null: its own look). False while a piece is not on this page yet, or when the
   // body cannot be built again the same way (a likeness made otherwise), which leaves it as it was.

@@ -228,9 +228,11 @@ reads its hip and height from the body. A pet keeps the size its file built it a
 whatever height its Ooga is worn at: the swap leaves the pet's node alone and keeps it
 on the ground (the crew's `pet.lift` follows the hip).
 
+A [personal pet collection](character-repos.md#personal-pets) overrides the account pet. **No pet** puts away even an Ooga's built-in companion. **Save my look** writes the collection through the GitHub App. Outfits then leave the active pet alone.
+
 The Pet section offers Crocodile and Bearded dragon to every Ooga. Original look
 restores the character's own companion, or clears the slot for a character with
-no pet. The size slider runs from 50 to 150 percent. The account stores a shared
+no pet. The size slider runs from 50 to 150 percent. Without a collection, the account stores a shared
 choice as `{ item: "custom", version: null, species: "bearded-dragon", size: 100 }`.
 The crocodile uses `"crocodile"`. Existing size-only choices still size the native pet.
 
@@ -393,7 +395,7 @@ character catalog or executing downloaded JavaScript.
 A player can keep [named outfits](character-repos.md#personal-wardrobe)
 in their public repository and preview them in **My outfits**. Adding a
 preset writes only that repository. **Save my look** is still the action
-that equips the hat, mask, weapon and pet and publishes any body change.
+that equips the hat, mask, weapon and pet and publishes any body change. A repository pet is saved alongside the body.
 
 The local `character:studio` command stays an offline preview. A hosted studio
 uses same-origin account APIs to save equipment without taking over an island

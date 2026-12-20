@@ -28,7 +28,7 @@ import CAST_ROWS from "./characters.gen.json" with { type: "json" };
 import { allowed, clientIp, fromSite, getSessionFromRequest, json, readBody } from "./http.js";
 import { accountDecision, openJoining, paused, publishingBlocked } from "./open-joining.js";
 import { excludedContributor } from "./contributor-policy.js";
-import { appConfigured, appJwt, appRead, branchOf, installUrl, readFile, repositoryToken, writeFile } from "./character-app.js";
+import { appConfigured, appJwt, appRead, branchOf, installUrl, readFile, repositoryToken, writeFile, writeLook } from "./character-app.js";
 
 const baked = globalThis.BL.characterBaked;
 const NAME = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/, SHA = /^[a-f0-9]{40}$/, DIGEST = /^[a-f0-9]{64}$/;
@@ -690,15 +690,18 @@ export const saveCharacter = async (request, env, player) => {
   if (!claimed.meta?.changes) return json({ error: "Saved a moment ago; try again shortly" }, 429, { "retry-after": String(SAVE_EVERY_S) });
   let body;
   try { body = JSON.parse(await readBody(request, baked.LIMITS.bytes + 4096) || "null"); } catch { body = null; }
-  const preset = !!body && Object.hasOwn(body, "outfit");
+  const preset = !!body && Object.hasOwn(body, "outfit"), petEdit = !!body && Object.hasOwn(body, "pet");
+  if (petEdit && (preset || typeof body.head !== "string" || !SHA.test(body.head)
+    || typeof body.base !== "string" || !DIGEST.test(body.base)))
+    return json({ error: "Refresh your pet collection before saving" }, 400);
   if (!body || typeof body.handle !== "string" || !NAME.test(body.handle)
     || (preset ? typeof body.base !== "string" || !SHA.test(body.base) || Object.keys(body).length !== 3
-      : !(body.base === null || DIGEST.test(body.base || "")) || !body.character))
+      : !(body.base === null || DIGEST.test(body.base || "")) || (!body.character && !petEdit)))
     return json({ error: "Send a handle, base and either a character or an outfit" }, 400);
   let checked;
   try {
     checked = preset ? parseOutfits(JSON.stringify({ format: 1, outfits: [body.outfit] }))[0]
-      : checkCharacter(JSON.stringify(body.character), body.handle, player.login, openJoining(env));
+      : body.character ? checkCharacter(JSON.stringify(body.character), body.handle, player.login, openJoining(env)) : null;
   }
   catch (e) { if (e.refusal) return json({ error: e.message }, 422); throw e; }
   const handle = body.handle, held = await heldBack(env, player.id);
@@ -726,6 +729,7 @@ export const saveCharacter = async (request, env, player) => {
     const head = (await headOf(env, link.repo_id, null)).sha;
     if (head !== link.head) await syncRepository(env, player, { force: true });
     const current = await env.DB.prepare("SELECT digest FROM character_published WHERE handle = ? AND player_id = ?").bind(handle, player.id).first();
+    if (petEdit && (!current || head !== body.head)) return json({ error: "Your repository changed. Reload your pets before saving." }, 409);
     if (preset && (!current || head !== body.base)) return json({ error: "Your repository changed. Refresh the outfits and try again." }, 409);
     if (!preset && (current?.digest ?? null) !== body.base) return json({ error: "Your repository changed since you opened this; its newest look is shown now", digest: current?.digest ?? null }, 409);
     // Choose the path from this commit before writing either file. Never
@@ -742,14 +746,15 @@ export const saveCharacter = async (request, env, player) => {
     if (layout.movements) {
       // A body save names the current handle in the manifest. Validate
       // exactly the paths the next sync will read, including a renamed Ooga.
-      const names = preset ? handles : [...others, handle];
+      const names = preset || !checked ? handles : [...others, handle];
       try { for (const named of names) await readMovements(full, head, named); }
       catch (e) { if (e.refusal) return json({ error: e.message }, 409); throw e; }
       if (!handles.some(h => castName(h, player.login) === handle))
         return json({ error: "Add movements for the new character in your repository before saving" }, 409);
     }
+    let book;
     if (layout.pets) {
-      try { await readPets(full, head); }
+      try { book = JSON.parse(await readPets(full, head)); }
       catch (e) { if (e.refusal) return json({ error: e.message }, 409); throw e; }
     }
     if (layout.mainRoom) {
@@ -785,6 +790,31 @@ export const saveCharacter = async (request, env, player) => {
     if (layout.wardrobe) {
       try { parseOutfits(await file(full, head, OUTFITS_PATH, OUTFITS_BYTES)); }
       catch (e) { if (e.refusal) return json({ error: e.message }, 409); throw e; }
+    }
+    if (petEdit) {
+      if (!book || !handles.some(h => castName(h, player.login) === handle) || (checked && !handles.includes(handle)))
+        return json({ error: "Check the published character and pets in ooga.json before saving." }, 409);
+      // Keep the other companions exactly as the owner left them. The
+      // client chooses only the active companion and that companion's size.
+      try {
+        if (body.pet === null) book.active = null;
+        else {
+          const pet = equipmentWardrobe.choice("pet", body.pet);
+          book.active = pet.species || "original";
+          book.sizes[book.active] = pet.size;
+        }
+        equipmentWardrobe.repositoryPet(book);
+      } catch { return json({ error: "Invalid pet choice" }, 422); }
+      const files = [{ path: PETS_PATH, text: JSON.stringify(book, null, 2) + "\n" }];
+      if (checked) files.push({ path: characterPath(standard, handle), text: checked.text });
+      const commit = await writeLook(token, full, branch, head, files, `Update ${handle}'s companion in Ooga Booga Land`);
+      if (!commit) return json({ error: "GitHub declined the update. Refresh your look and check the branch before trying again." }, 409);
+      const result = await syncRepository(env, player, { force: true });
+      const latest = await status(env, player.id), saved = checked ? await digestOf(checked.text) : current.digest;
+      const shown = latest.characters.find(row => row.handle === handle);
+      if (result.error || shown?.digest !== saved || !shown.pets || equipmentWardrobe.encode(shown.pets) !== equipmentWardrobe.encode(book))
+        return json({ ...latest, error: "Saved on GitHub. Reload to check the latest published look." }, 409);
+      return json({ ...latest, saved });
     }
     if (others.length >= CHARACTERS_PER_REPO) return json({ error: `ooga.json already names ${CHARACTERS_PER_REPO} characters` }, 409);
     const path = characterPath(standard, handle);

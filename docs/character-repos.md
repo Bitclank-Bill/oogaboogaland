@@ -212,6 +212,17 @@ file leaves the last good publication in place. Remove the `pets` flag to
 return control to the account. A pet change counts towards the publication
 limit and reaches other players even when the character file is unchanged.
 
+In Studio, **Pet → No pet → Save my look** puts every companion away.
+**Original look** restores the character's own pet at its original size.
+Choosing a shared pet brings back its saved size. Studio writes only your
+choice and size to the collection. Other sizes stay available. While the
+collection controls pets, outfit previews leave the pet alone and new outfits
+omit it. Without the GitHub App, edit the file directly.
+
+A pet save checks the repository head you previewed. The GitHub App commits
+the collection and any simultaneous body change together. A newer push
+requires a refresh. An account-only change such as a hat stays separate.
+
 ## Personal movements
 
 Add `"movements": true` to the standard 2 manifest and commit one

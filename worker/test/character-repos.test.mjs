@@ -422,6 +422,21 @@ const withApp = (t, setupResult) => {
       return gh.installed ? Response.json({ id: 9 }) : new Response("{}", { status: 404 });
     }
     if (u.host === "api.github.com" && u.pathname === "/app/installations/9/access_tokens") { gh.tokens.push(JSON.parse(init.body)); return Response.json({ token: "t1" }); }
+    if (u.host === "api.github.com" && u.pathname === "/graphql") {
+      assert.equal(auth, "Bearer t1");
+      const { input } = JSON.parse(init.body).variables;
+      assert.deepEqual(input.branch, { repositoryNameWithOwner: "w-s-bitcoin/ooga", branchName: "main" });
+      if (input.expectedHeadOid !== gh.head || gh.conflict) return Response.json({ errors: [{ message: "head moved" }] });
+      let character = gh.files[gh.head];
+      for (const { path, contents } of input.fileChanges.additions) {
+        const text = Buffer.from(contents, "base64").toString();
+        if (path === "pets/pets.json") gh.pets = text;
+        else { assert.equal(path, "character/w-s-bitcoin/character.json"); character = text; }
+      }
+      gh.writes.push(input);
+      gh.head = SHA(gh.writes.length + 1); gh.files[gh.head] = character;
+      return Response.json({ data: { createCommitOnBranch: { commit: { oid: gh.head } } } });
+    }
     if (u.host === "api.github.com" && u.pathname.startsWith(`/repos/w-s-bitcoin/${gh.name}/contents/`)) {
       assert.equal(auth, "Bearer t1");
       const path = u.pathname.slice(`/repos/w-s-bitcoin/${gh.name}/contents/`.length);
@@ -593,6 +608,33 @@ test("contract: only the assigned public repository dresses a door, through bad 
   assert.equal(claim().repo_id, 666);
   assert.deepEqual(JSON.parse(claim().layout), layout);
   assert.equal((await rooms()).length, 2);
+});
+
+test("contract: Studio saves pets against the displayed commit, including a simultaneous body edit", async t => {
+  const s = setup(t), { DB, env, gh, me } = s;
+  withApp(t, s);
+  const manifest = { standard: 2, characters: [me.login], pets: true };
+  const sizes = { original: 100, crocodile: 120 };
+  Object.assign(gh, { name: "ooga", folder: "character", manifest: JSON.stringify(manifest),
+    pets: JSON.stringify({ format: 1, active: "crocodile", sizes }) });
+  assert.equal((await syncRepository(env, me)).error, null);
+  const save = (change = {}) => {
+    DB.raw.prepare("UPDATE character_repos SET saved_at = 0").run();
+    return saving(env, me, { handle: me.login, base: DIGEST, head: gh.head, pet: null, ...change });
+  };
+  assert.equal((await save({ pet: { item: "custom", version: null, size: 151 } })).status, 422);
+  gh.conflict = true;
+  assert.equal((await save()).status, 409);
+  gh.conflict = false;
+  const hidden = await save();
+  assert.equal(hidden.status, 200);
+  assert.deepEqual((await hidden.json()).characters[0].pets, { format: 1, active: null, sizes });
+  assert.equal((await save({ head: SHA(1) })).status, 409);
+  const character = JSON.parse(CANONICAL); character.character.display = "Dressed";
+  const restored = await save({ character, pet: { item: "custom", version: null, species: "crocodile", size: 125 } });
+  assert.equal(restored.status, 200);
+  assert.deepEqual((await restored.json()).characters[0].pets, { format: 1, active: "crocodile", sizes: { ...sizes, crocodile: 125 } });
+  assert.deepEqual(gh.writes.map(input => input.fileChanges.additions.length), [1, 2]);
 });
 
 test("contract: pet-only edits reach both rooms without changing the character or its saved account pet", async t => {
