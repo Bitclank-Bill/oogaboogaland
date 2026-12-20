@@ -648,6 +648,7 @@
     }
     for (let i = 0; i < headquarters.roomSigns.length; i++) hideNodeIfCut(headquarters.roomSigns[i].node);
     hideNodeIfCut(headquarters.firepit);
+    headquarters.mainRooms.cut(hideNodeIfCut);
     if (headquarters.denSites) for (const site of headquarters.denSites) {
       const den = site.den;
       if (den && den.shown) for (let i = 0; i < den.nodes.length; i++) hideNodeIfCut(den.nodes[i]);
@@ -2684,6 +2685,7 @@
   };
   const updateDen = (dt) => {
     const player = clankerPlay?.player || pilot?.player, p = player ? player.root.position : camera.target, feet = player ? player.baseY : 0;
+    headquarters.mainRooms.step(now, p.y - feet);
     for (const site of headquarters.denSites) {
       const room = site.room;
       site.warming = false;
@@ -12346,6 +12348,7 @@
     hud.renew(ctx.signal);
     hud.restoreBoards(jumbotronBoard);
     hud.setDestinations(["pile", "lab", "mirror", "underground", "hq-balcony", "basement", "b1-balcony", "disc", "mempool", "factory", "arcade", "bca", "bifrost", "timechain", "repos"]);
+    headquarters.mainRooms = BL.mainRoom.create(root, headquarters, denViewed);
     input.resume(); pilot.resume(); clankerPlay.resume(); chalkboard.resume();
     islandGuide.resume();
     startIslandWorld();
@@ -12692,6 +12695,7 @@
     yield* pause(slice);
     let cloudNodeStart = root.children.length;
     headquarters = buildHeadquarters();
+    headquarters.mainRooms = BL.mainRoom.create(root, headquarters, denViewed);
     cloudRememberNodes(cloudNodeStart);
     yield* pause(slice);
     const bedrolls = headquarters.mattresses;
@@ -13846,6 +13850,7 @@
     factoryWarm.clear();
     if (pokerReady) pokerReady.reset();
     secretWay.cave = null; secretWay.wait = 0; secretWay.sealed = false;
+    headquarters?.mainRooms?.dispose();
     headquarters?.lounge.drop();
     if (reuseHub && !destroy) return suspendHub();
     // A dressed room half built goes with the visit; its finished meshes are the builders' caches, released with the hub's.
@@ -14225,7 +14230,10 @@
         const code = sign.node.geometry.roomLifehashSign.lines[0];
         const claimed = headquarters.denSites.find((site) => site.room === sign.room);
         if (claimed) add(claimed.kind, claimed.spec.name, sign.room, "Landmarks", "underground", "Door sign " + code);
-        else add("bunk-" + code, code, sign.room, "Bunk rooms", "bunk", "Look for " + code + " on the sign above the doorway.");
+        else {
+          const owner = headquarters.mainRooms.sites.get(sign.room)?.owner;
+          add("bunk-" + code, owner ? owner + " · " + code : code, sign.room, "Bunk rooms", "bunk", "Look for " + code + " on the sign above the doorway.");
+        }
       }
       for (const p of points) p.layer = lower ? "basement" : "hq";
     }

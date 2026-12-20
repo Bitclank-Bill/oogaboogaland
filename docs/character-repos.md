@@ -217,7 +217,10 @@ The Worker checks this file at the same commit as the character and wardrobe.
 Bad decor keeps the last good publication and reports the file in repository
 status. Remove the flag or empty the character list to withdraw the decoration.
 The room remains usable without a publication. Active reads can catch a missed
-push while the owner is away. The island keeps all door, collision and sleep rules.
+push while the owner is away. The active hub reads
+`/api/characters/published?rooms=1` every 20 seconds underground. It places a
+nameplate inside the corridor and keeps the original hash board, collision,
+bunks and sleep routes. The pilot is w-s-bitcoin’s HQ room 2 (9EA934A5).
 
 ## Personal wardrobe
 
