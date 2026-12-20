@@ -393,6 +393,7 @@
   // A published revision changes the pet's authored fit, not its position, gait or ride state in this scene.
   const refreshPet = (cave, source) => {
     const pet = cave.pet, node = pet.node;
+    pet.stopControl?.();
     pet.pitch = source.rotation.x;
     if (pet.reptile) BL.reptileGait.measure(pet.reptile);
     pet.side = source.position.x;
@@ -3992,7 +3993,7 @@
       const old = cave.parts, root = cave.root, flash = old.gunFlash, lift = fresh.root.position.y - cave.template.root.position.y;
       for (const node of cave.hitNodes) input.remove(node);
       const oldPet = cave.pet;
-      if (oldPet) { removeChild(oldPet.node.parent, oldPet.node); cave.pet = null; }
+      if (oldPet) { oldPet.stopControl?.(); removeChild(oldPet.node.parent, oldPet.node); cave.pet = null; }
       if (cave.jet && cave.jet.node === old.jetpack) cave.jet = null;
       removeChild(flash.parent, flash);
       for (const node of cave.modelNodes) removeChild(root, node);
@@ -9442,6 +9443,7 @@
       return true;
     };
     const release = () => {
+      player?.pet?.stopControl?.();
       if (player?.grabbedBy && ctx.releaseGrabbed) ctx.releaseGrabbed(player);
       if (player) clearHeadLook(player);
       if (!player) return;
@@ -9550,6 +9552,7 @@
     const relocatePlayer = (position, heading) => {
       const cave = player;
       if (!cave) return;
+      cave.pet?.stopControl?.();
       if (cave.grabbedBy && ctx.releaseGrabbed) ctx.releaseGrabbed(cave);
       if (cave.ladder) { cave.ladder.plane = null; cave.ladder.mix = 0; cave.ladder.cooldown = 0; }
       stopReload(cave);

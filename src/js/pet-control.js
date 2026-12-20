@@ -62,7 +62,8 @@
       if (pet.solo?.hop) {
         pet.feet += pet.solo.hop; pet.fall = Math.min(0, pet.solo.hopV); pet.mode = 2;
       }
-      pet.solo = pet.drive = null;
+      if (pet.solo) owner.parts.head.rotation.x = 0;
+      pet.stopControl = pet.solo = pet.drive = null;
       pet.node.rotation.x = pet.restPitch;
       camera.near = near; camera.up = up; camera.orthoMix = ortho;
       if (driven === owner) driven = null;
@@ -75,8 +76,9 @@
       owner = driven = c;
       pet = c.pet;
       near = camera.near; up = camera.up; ortho = camera.orthoMix;
+      pet.stopControl = stop;
       pet.mount = m;
-      pet.solo = m ? null : { hop: 0, hopV: 0, jumps: 0, clearance: Math.max(.5, pet.lift + pet.eye.y * pet.node.scale.y) };
+      pet.solo = m ? null : { pitch: c.parts.head.rotation.x, hop: 0, hopV: 0, jumps: 0, clearance: Math.max(.5, pet.lift + pet.eye.y * pet.node.scale.y) };
       third = ride || !!thirdPerson;
       if (!third) BL.scene.hideFromCamera(pet.node, camera, true);
       pet.drive = new Float64Array([pet.x, pet.feet, pet.z, angle(pet.heading), 0]);
@@ -193,6 +195,19 @@
     pet.remoteSide = code >= 1600 ? 1 : -1;
   };
 
+  // Body yaw and head pitch already travel with the owner. Hold yaw inside
+  // the overhead cone, where a tiny horizontal step can reverse the bearing.
+  const watchPet = (c, pet, dt) => {
+    const root = c.root, head = c.parts.head, at = pet.node.position, p = root.position;
+    const dx = at.x - p.x, dz = at.z - p.z, distance = Math.hypot(dx, dz);
+    const dy = at.y + pet.eye.y * pet.node.scale.y - (p.y - c.baseY + c.headOffset * .95 + (c.viewLift || 0));
+    const turn = smooth((distance - .12) / .32);
+    root.rotation.y += angle(Math.atan2(dx, dz) - root.rotation.y) * turn * (1 - Math.exp(-7 * dt));
+    const pitch = clamp(-Math.atan2(dy, Math.max(.12, distance)), -.8, .65);
+    head.rotation.x = pet.solo.pitch = lerp(pet.solo.pitch, pitch, 1 - Math.exp(-10 * dt));
+    head.rotation.y = 0;
+  };
+
   // Both copies walk through the same posing code. Only the driver's inputs
   // are checked against terrain; peers interpolate the accepted coordinates.
   const update = (cave, dt, ceilingAt) => {
@@ -256,6 +271,7 @@
       node.position.y += rise;
       a[1] += rise;
       if (p.mount) carry(cave, dt);
+      else watchPet(cave, p, dt);
     } else if (p.remoteRide) rider(cave, p.remoteMount, p.remoteSide);
   };
   BL.petControl = { create, update, sample, rideable, gait, remoteRider };
