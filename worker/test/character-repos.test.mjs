@@ -431,6 +431,7 @@ const withApp = (t, setupResult) => {
       for (const { path, contents } of input.fileChanges.additions) {
         const text = Buffer.from(contents, "base64").toString();
         if (path === "pets/pets.json") gh.pets = text;
+        else if (path === "ooga.json") gh.manifest = text;
         else { assert.equal(path, "character/w-s-bitcoin/character.json"); character = text; }
       }
       gh.writes.push(input);
@@ -829,7 +830,7 @@ test("regression: a repository naming an Ooga by its former handle and its own p
   withApp(t, s);
   const before = JSON.stringify({ ...JSON.parse(CANONICAL), character: { ...JSON.parse(CANONICAL).character, handle: "old-name", display: "Before" } });
   const inner = globalThis.fetch;
-  globalThis.fetch = async (url, init) => String(url).endsWith("/characters/old-name/character.json") ? new Response(before) : inner(url, init);
+  globalThis.fetch = async (url, init) => String(url).endsWith("/" + gh.folder + "/old-name/character.json") ? new Response(before) : inner(url, init);
   t.after(() => { globalThis.fetch = inner; });
   for (const order of [["w-s-bitcoin", "old-name"], ["old-name", "w-s-bitcoin"]]) {
     gh.manifest = JSON.stringify({ standard: 1, characters: order });
@@ -842,6 +843,27 @@ test("regression: a repository naming an Ooga by its former handle and its own p
   assert.equal(reply.status, 200, body.error);
   assert.deepEqual(JSON.parse(gh.manifest), { standard: 1, characters: ["w-s-bitcoin"] });
   assert.deepEqual(body.characters.map((c) => c.digest), [body.saved]);
+
+  // When only the former handle is named, a combined save must also
+  // switch the manifest in the same commit, without clobbering a stray file.
+  const manifest = { standard: 2, characters: ["old-name"], pets: true };
+  Object.assign(gh, { name: "ooga", folder: "character", head: SHA(9), manifest: JSON.stringify(manifest),
+    pets: JSON.stringify({ format: 1, active: "crocodile", sizes: { crocodile: 120 } }) });
+  assert.equal((await syncRepository(env, me, { force: true })).error, null);
+  const base = DB.raw.prepare("SELECT digest FROM character_published").get().digest;
+  const save = () => {
+    DB.raw.prepare("UPDATE character_repos SET saved_at = 0").run();
+    return saving(env, me, { handle: me.login, head: gh.head, base, character: next, pet: null });
+  };
+  assert.match((await (await save()).json()).error, /outside the manifest/);
+  gh.blob = null;
+  const combined = await save();
+  assert.equal(combined.status, 200);
+  assert.equal(gh.writes.at(-1).fileChanges.additions.length, 3);
+  assert.deepEqual(JSON.parse(gh.manifest), { ...manifest, characters: [me.login] });
+  const published = (await combined.json()).characters[0];
+  assert.equal(published.digest, body.saved);
+  assert.equal(published.pets.active, null);
 });
 
 test("rule: a look baked from a character's file before it was renamed can still be made again from it, until the file changes", () => {

@@ -84,7 +84,7 @@ export const readFile = async (token, full, path, branch) => {
 };
 
 // A pet edit may also change the body. Compare the branch head, including
-// the manifest, and write both files in a single GitHub App commit.
+// the manifest, and write all changed files in a single GitHub App commit.
 export const writeLook = async (token, full, branch, head, files, headline) => {
   const query = "mutation SaveLook($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }";
   const input = {

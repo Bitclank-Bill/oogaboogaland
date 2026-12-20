@@ -224,7 +224,9 @@ the first reply so an account pet cannot replace a hidden companion. A pet-only
 save leaves a character under its former handle in place.
 
 A pet save checks the repository head you previewed. The GitHub App commits
-the collection and any simultaneous body change together. A newer push
+the collection and any simultaneous body change together. If the body still
+uses a former handle, that same commit updates `ooga.json` to name the new
+path. An existing file outside the manifest stays protected. A newer push
 requires a refresh. An account-only change such as a hat stays separate.
 
 ## Personal movements

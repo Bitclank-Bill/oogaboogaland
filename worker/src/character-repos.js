@@ -792,8 +792,22 @@ export const saveCharacter = async (request, env, player) => {
       try { parseOutfits(await file(full, head, OUTFITS_PATH, OUTFITS_BYTES)); }
       catch (e) { if (e.refusal) return json({ error: e.message }, 409); throw e; }
     }
+    // Both kinds of body save must protect files outside the manifest and
+    // name the new path when an owner still publishes under a former handle.
+    let path, old, naming;
+    if (checked) {
+      if (others.length >= CHARACTERS_PER_REPO) return json({ error: `ooga.json already names ${CHARACTERS_PER_REPO} characters` }, 409);
+      path = characterPath(standard, handle);
+      if (!petEdit || !handles.includes(handle)) {
+        old = await readFile(token, full, path, head);
+        if (old?.directory) return json({ error: `${path} is a folder in your repository` }, 409);
+        if (old && !handles.includes(handle)) return json({ error: `${path} exists outside the manifest. Check it before saving.` }, 409);
+      }
+      if (others.length !== handles.length - 1 || !handles.includes(handle))
+        naming = JSON.stringify({ ...layout, characters: [...others, handle] }) + "\n";
+    }
     if (petEdit) {
-      if (!book || current.pets !== equipmentWardrobe.encode(book) || !handles.some(h => castName(h, player.login) === handle) || (checked && !handles.includes(handle)))
+      if (!book || current.pets !== equipmentWardrobe.encode(book) || !handles.some(h => castName(h, player.login) === handle))
         return json({ error: "Check the published character and pets in ooga.json before saving." }, 409);
       // Keep the other companions exactly as the owner left them. The
       // client chooses only the active companion and that companion's size.
@@ -807,7 +821,8 @@ export const saveCharacter = async (request, env, player) => {
         equipmentWardrobe.repositoryPet(book);
       } catch { return json({ error: "Invalid pet choice" }, 422); }
       const files = [{ path: PETS_PATH, text: JSON.stringify(book, null, 2) + "\n" }];
-      if (checked) files.push({ path: characterPath(standard, handle), text: checked.text });
+      if (checked) files.push({ path, text: checked.text });
+      if (naming) files.push({ path: "ooga.json", text: naming });
       const commit = await writeLook(token, full, branch, head, files, `Update ${handle}'s companion in Ooga Booga Land`);
       if (!commit) return json({ error: "GitHub declined the update. Refresh your look and check the branch before trying again." }, 409);
       const result = await syncRepository(env, player, { force: true });
@@ -817,16 +832,10 @@ export const saveCharacter = async (request, env, player) => {
         return json({ ...latest, error: "Saved on GitHub. Reload to check the latest published look." }, 409);
       return json({ ...latest, saved });
     }
-    if (others.length >= CHARACTERS_PER_REPO) return json({ error: `ooga.json already names ${CHARACTERS_PER_REPO} characters` }, 409);
-    const path = characterPath(standard, handle);
-    const old = await readFile(token, full, path, head);
-    if (old?.directory) return json({ error: `${path} is a folder in your repository` }, 409);
-    if (old && !handles.includes(handle)) return json({ error: `${path} exists outside the manifest. Check it before saving.` }, 409);
     const wrote = await writeFile(token, full, path, branch, checked.text, old?.sha || null, `Dress ${handle} in the Ooga Booga Land studio`, author);
     if (wrote.conflict) return json({ error: "Your repository changed while saving; try again", digest: current?.digest ?? null }, 409);
-    if (others.length !== handles.length - 1 || !handles.includes(handle)) {
-      const text = JSON.stringify({ ...layout, characters: [...others, handle] }) + "\n";
-      const named = await writeFile(token, full, "ooga.json", branch, text, manifest?.sha || null, `Name ${handle} in ooga.json`, author);
+    if (naming) {
+      const named = await writeFile(token, full, "ooga.json", branch, naming, manifest?.sha || null, `Name ${handle} in ooga.json`, author);
       if (named.conflict) return json({ error: "Your manifest changed during saving. Check ooga.json before retrying." }, 409);
     }
   } catch (e) {
