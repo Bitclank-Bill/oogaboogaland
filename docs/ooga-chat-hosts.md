@@ -175,7 +175,7 @@ mute in sessionStorage (`ooga-chat-voice-back`), stamped as the page signs out o
 chat, being moved to listener or removed, or the chat ending forget it.
 
 **Who the island sees in chats.** Each chat tells the island room its title and counts as they change (the Room's RPC
-`chatMembers(chat, title, speakers, listeners, ids, people)`, from `reportMembers` in `audience.js`, `summaryOf`): how many of
+`chatMembers(chat, title, speakers, listeners, ids, people, publisher?)`, from `reportMembers` in `audience.js`, `summaryOf`): how many of
 its rows, a quiet hold's included, speak (its host and co-hosts always, on the stage or not, as its preview and the
 Chats list count them; `tally`) and how many listen, and which accounts are there through Ooga Chat's app by id
 (`ids`, every one the chat's limits let in: a row whose connections are none of them the island page's own `ob_` principal, `via` "app"),
@@ -183,7 +183,7 @@ and by name (`people`: `{ id, login, display, speaking }`, speakers first, at mo
 can list them (the maintainer's ask, 2026-11-25, in place of the earlier rule that no page gets a name). A report goes at most every 2 s a chat, one in flight, a one-shot timer sending a burst's last change and nothing
 while the counts are what the room was told; a report that fails goes again with the next change. As the chat ends it
 sends zeros, kept in its storage (`membersGone`) and sent again from its alarm until the room takes them. The room
-(`room-chat-members.js`) keeps each chat's title, counts, app ids and their names, and nothing else, in memory and in storage (`chatMembers`,
+(`room-chat-members.js`) keeps each chat's title, counts, app ids and their names, plus the active gameplay publisher id for pose authorization, in memory and in storage (`chatMembers`,
 so a hibernation wake keeps them; an entry stored with names by an earlier version keeps only its counts), replaces
 them on each report and drops the chat when nobody is in it, and at the sweep it already runs while players are
 connected drops any chat the directory no longer lists, adding no timer. Pages hear it only where the welcome lists
@@ -370,6 +370,14 @@ Everything audience protocol 1 has (docs/ooga-chat-app.md), with these differenc
 - **Limits.** Control actions share the socket's existing bucket (10 a second, burst 20); a request at most once every
   10 s an identity, 60 s after a decline; one chat started an account every 5 minutes; a title through the island's
   `chat-policy.js`.
+
+### Broadcast camera
+
+The island host starts in **My View**. In the public Mainland and DSB exteriors, choose **Placed Camera** to try a private shot. Tap toward open space or fly with WASD and Q/E, drag or use arrows to aim and use +/− for zoom. On a controller use the sticks, bumpers for height and triggers for zoom. A commits and B exits. The dashed crop guides are for composition only. **Preview fit** shows the entire frame in the chosen screen shape. All watchers receive the same frame.
+
+**Use camera** locks a Fixed Shot. While Start is pending the dialog keeps that choice and blocks dismissal. If the selected shot becomes unsafe before the room connects, gameplay stays paused until an explicit resume. During a broadcast **Preview a new shot** keeps the old view on air until confirmation. **Control camera live** moves the published lens immediately. **Lock camera** holds the view and **Return to My View** releases the player while the shot catches up. The mount never moves the lens. Flight slows outward at 45 m and stops at 55 m from the player's feet, measured in three dimensions. Losing clearance, moving out of range or leaving public space pauses picture and game sound. Resume explicitly from a safe place. Soundscape always stays with the player.
+
+During live publication other players see a blinking tally on the camera. In first person a hovering drone stands behind the host while the feed stays at the host’s eyes. During Manual Flight the planted Ooga turns to watch the drone while holding the twin-stick remote. Directly overhead the head tilts up and the body keeps its last heading. Other players in the same public scene see the pose and tally even if they join mid-flight without opening the stream. Locking or returning clears the remote and gaze immediately. The private candidate and its controls are never reported in the avatar pose.
 
 ### Gameplay signaling
 

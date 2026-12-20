@@ -553,3 +553,52 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
 }
 .oc-chat .hc-open-island { flex: none; min-height: 44px; margin: 4px 12px; border-radius: var(--ui-r-btn); font: 650 13px var(--ui-font); text-transform: none; }
 .oc-chat .hc-open-island[hidden] { display: none; }
+
+/* Island broadcast camera. Only the centre canvas contains game pixels. */
+.bc-editor {
+  inset: 0; margin: 0; padding: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none;
+  background: #080d10; color: var(--paper); border: 0; font: inherit; overflow: hidden;
+}
+.bc-editor[open], .bc-frame { display: grid; place-items: center; }
+.bc-frame { position: absolute; background: #000; outline: 2px solid #d5d9ce88; overflow: hidden; }
+.bc-picture { width: 100%; height: 100%; position: absolute; object-fit: contain; touch-action: none; cursor: crosshair; }
+.bc-guide { position: absolute; border: 2px dashed #fff9dc; box-shadow: 0 0 0 100vmax #0006; pointer-events: none; }
+.bc-line, .bc-hint, .bc-pad, .bc-tools {
+  position: absolute; display: flex; gap: 6px; align-items: center; justify-content: center; flex-wrap: wrap;
+  max-width: calc(100% - 16px); padding: 7px; background: #101518eb; border: 1px solid #ffffff30;
+  font-size: 12px; font-weight: 700; border-radius: 10px; text-align: center;
+}
+.bc-line { top: max(8px,env(safe-area-inset-top)); }
+.bc-badge { color: #87e5db; }
+.bc-air { color: #ff8e80; }
+.bc-warn { color: #ffd384; }
+.bc-hint { top: max(54px,calc(env(safe-area-inset-top) + 48px)); pointer-events: none; font-weight: 400; }
+.bc-tools { bottom: max(8px,env(safe-area-inset-bottom)); background: var(--planks); }
+.bc-pad { bottom: max(74px,calc(env(safe-area-inset-bottom) + 66px)); touch-action: none; user-select: none; }
+.bc-select { background: var(--stone); color: var(--paper); font: inherit; border: 1px solid var(--stone-dk); border-radius: 6px; padding: 6px; }
+.bc-editor :is(button,select) { min-height: 40px; min-width: 42px; font-size: 12px; }
+.bc-fit .bc-pad, .bc-editor button[hidden], .bc-menu[hidden], .bc-guide[hidden] { display: none; }
+.bc-pad button:active, .bc-editor button[aria-pressed=true] { color: #142320; background: #87e5db; }
+.bc-menu { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+.bc-menu .foot-button { flex: 1 1 auto; min-height: 36px; }
+@media (max-width: 720px) {
+  .bc-pad { bottom: calc(121px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(4,1fr); }
+  .bc-editor :is(button,select) { padding: 5px; min-height: 42px; font-size: 11px; }
+  .bc-tools { width: min(370px,calc(100% - 12px)); gap: 4px; }
+  .bc-tools :is(button,select) { flex: 1 1 auto; }
+  .bc-hint { max-width: 90%; }
+}
+@media (max-height: 480px) {
+  .bc-editor:not(.bc-framing) .bc-hint { display: none; }
+  .bc-tools { width: calc(100% - 12px); gap: 3px; }
+  .bc-editor :is(button,select) { padding: 4px; font-size: 11px; }
+  .bc-pad { bottom: calc(72px + env(safe-area-inset-bottom)); display: flex; }
+}
+.bc-live {
+  position: fixed; z-index: 71; top: max(10px,env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  background: #201816ed; color: #ff9987; border: 1px solid #b85845; border-radius: 8px;
+  padding: 9px 12px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+@media (max-width: 650px) {
+  .bc-live { top: calc(70px + env(safe-area-inset-top)); font-size: 11px; }
+}

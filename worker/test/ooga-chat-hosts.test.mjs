@@ -1219,7 +1219,9 @@ test("gameplay reserves the last seat once, releases failed peers and pauses wit
     { action, token: "token123", sdp, mids: ["0", "1"], playable: true, mbps: 2, ...extra });
   assert.equal((await call(app, "publish")).status, 403);
   assert.equal((await call(island, "publish")).status, 200);
+  assert.equal(a.summaryOf().publisher, undefined);
   await call(island, "ready");
+  assert.equal(a.summaryOf().publisher, host(1).id);
   assert.equal((await call(viewers[0], "watch", { mbps: 0.1 })).status, 409);
   assert.equal((await call(viewers[0], "watch", { playable: false })).status, 409);
   assert.equal(sessions, 1);
@@ -1246,6 +1248,7 @@ test("gameplay reserves the last seat once, releases failed peers and pauses wit
   assert.ok(lease);
   await call(island, "pause");
   assert.equal(a.chatInfo().gameplay.phase, "paused");
+  assert.equal(a.summaryOf().publisher, undefined);
   assert.equal((await call(viewers[1], "watch")).status, 409);
   await call(island, "stop");
   assert.equal(a.chatInfo().zone, "none");
