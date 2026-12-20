@@ -12,7 +12,7 @@
   const release=()=>{
     if (editing) editor.hide();
     editing=manual=false;
-    BL.broadcastGear?.release();
+    BL.broadcastGear.release();
   };
   const reset=()=>{
     release();
@@ -20,7 +20,7 @@
     update();
   };
   const stop=()=>{
-    live=false; reset(); scene=null; available=false;
+    live=false; reset(); BL.broadcastGear.stop(); scene=null; available=false; reason="";
     if (editor) { editor.dispose(); editor=null; }
     update();
   };
@@ -66,6 +66,10 @@
     prepared=false;
   };
   const begin=onAir=>{
+    if (!editing && available) {
+      const player=scene.debug.pilot.player;
+      Object.assign(host,player.root.position); host.y-=player.baseY;
+    }
     if (editing || returning || !available || onAir && !live) return;
     const flight=onAir ? shot : draft, c=flight.camera;
     if (fixed) F.read(c,shot.camera);
@@ -113,6 +117,7 @@
     if (scene && scene!==active && (editing || fixed)) return false;
     scene=active;
     const player=scene.debug?.pilot?.player;
+    if (live) BL.broadcastGear.track(scene);
     const ok=!!scene.broadcast?.ready() && !!player && renderer.kind!=="canvas2d" && source.width/source.height<5;
     if (ok!==available) { available=ok; reason=ok?"":"Placed Camera needs a public outdoor Ooga view."; update(); }
     if (!fixed && !editing) { fade=Math.max(0,fade-elapsed/F.FADE); return true; }
@@ -133,7 +138,7 @@
         const c=flight.camera;
         candidate.kind=editor.status(F.distance(host,c.position),support(c,candidate),blocked?"Blocked · choose open space":"");
         prepared=!blocked;
-        if (manual) BL.broadcastGear?.pose(player,editor.axes);
+        if (manual) BL.broadcastGear.pose(player,editor.axes);
       }
     }
     if (returning) {
@@ -175,7 +180,7 @@
   };
   BL.broadcastCamera={step,stop,menu,reset,home,
     publish(){ live=true; update(); },
-    get controlling(){return editing;}, get detached(){return fixed;}, get fade(){return fade;},
+    get available(){return available;}, get controlling(){return editing;}, get detached(){return fixed;}, get fade(){return fade;},
     get active(){return live;}, get lens(){return fixed?shot.camera:null;},
     get mount(){return manual||returning?null:mount;}, get actions(){return manual?editor.axes:null;}
   };

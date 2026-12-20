@@ -475,3 +475,29 @@ test("outlook chairs keep a single grip, heading and position across handoff, ar
   const seat = returning.sent.find(m => m.t === "welcome").outlook[0];
   assert.deepEqual([seat.x, seat.z, seat.ry, seat.owner, seat.returnAt], [s.x, s.z, s.ry, 0, 0]);
 });
+
+test("only a live publisher's bounded camera rides poses and stale controls expire", async () => {
+  const h = host(), r = h.room();
+  await h.restored();
+  const a = await h.join(r, 1, "a"), p = r.players.get(1);
+  r.webSocketMessage(a, JSON.stringify({ t: "body", name: "a" }));
+  const sample = [0,170,500,30,-10,0,0,-100,25,0,50,-70,100];
+  const pose = bc => {
+    h.advance(100);
+    r.webSocketMessage(a, JSON.stringify({ t: "pose", x:0, y:0, z:0, yaw:0, bc }));
+    return r.stateOf([p]).cameras?.[0][2];
+  };
+  r.chatRosters.set("fixtureStarted01", { publisher:"gh:2" });
+  assert.equal(pose(sample), undefined);
+  r.chatRosters.set("fixtureStarted01", { publisher:"gh:1" });
+  assert.deepEqual(Array.from(pose(sample)), sample);
+  assert.equal(pose([...sample.slice(0,-1),101]), undefined);
+  assert.equal(pose([0,5511,0,0,0,0,0]), undefined);
+  assert.deepEqual(Array.from(pose(sample)), sample);
+  h.advance(810);
+  assert.equal(r.stateOf([p]).cameras, undefined);
+  assert.deepEqual(Array.from(pose(sample)), sample);
+  r.chatRosters.clear();
+  assert.equal(r.stateOf([p]).cameras, undefined);
+  assert.equal(a.closed,null);
+});

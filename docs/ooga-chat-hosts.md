@@ -359,6 +359,8 @@ The island host starts in **My View**. In the public Mainland and DSB exteriors,
 
 **Use camera** locks a Fixed Shot. During a broadcast **Preview a new shot** keeps the old view on air until confirmation. **Control camera live** moves the published lens immediately. **Lock camera** holds the view and **Return to My View** releases the player while the shot catches up. The mount never moves the lens. Flight slows outward at 45 m and stops at 55 m from the player's feet, measured in three dimensions. Losing clearance, moving out of range or leaving public space pauses picture and game sound. Resume explicitly from a safe place. Soundscape always stays with the player.
 
+During live publication other players see a blinking tally on the camera. In first person a hovering drone stands behind the host while the feed stays at the host’s eyes. Manual Flight borrows the Ooga’s arms for a twin-stick remote. Locking or returning gives the arms back immediately. The private candidate and its controls are never reported in the avatar pose.
+
 ### Gameplay signaling
 
 The authenticated media route accepts `gameplay` only inside a Go Live room. The island host publishes one picture and one game-audio track. Each viewer negotiates a separate receive session after Watch gameplay. The server binds each negotiation to the current socket. The room reserves at most 25 seats including in-flight negotiations, expires incomplete negotiations after 30 seconds and releases them on close. A paused or stopped publication drains all of its viewers. The stage, voice leases and room text continue. Stop gameplay converts the chat to Voice Only and releases the directory reservation.

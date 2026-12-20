@@ -793,11 +793,17 @@
         }
         rec.x = ps[i + 1]; rec.y = ps[i + 2]; rec.z = ps[i + 3]; rec.yaw = ps[i + 4];
         // `js` lists every jetpack and `ws` every weapon; anyone in the snapshot left out has none.
+        rec.camera = null;
         rec.jet = rec.weapon = rec.signature = 0;
         rec.jetFuel = 1; rec.pet = null;
         rec.visual = null;
         rec.rest = undefined;
         rec.dance = -1;
+      }
+      if (Array.isArray(msg.cameras)) for (const row of msg.cameras) {
+        if (!Array.isArray(row) || !Number.isFinite(row[1]) || !BL.broadcastWire.valid(row[2])) continue;
+        const rec = remotes.get(row[0]);
+        if (rec && row[1] <= msg.now) { rec.camera = row[2]; rec.cameraAt = row[1]; rec.cameraZone = rec.zone; }
       }
       const pets = msg.pets;
       if (Array.isArray(pets)) for (let i = 0; i + 5 < pets.length; i += 6) {
@@ -886,6 +892,7 @@
       for (const fn of duelSubscribers) fn({ op: "lost" });
       state.doorway = Array.isArray(msg.features) && msg.features.includes("door");
       state.roomLocks = Array.isArray(msg.features) && msg.features.includes("room-lock-v1");
+      state.broadcast = Array.isArray(msg.features) && msg.features.includes("broadcast-v1");
       state.dance = Array.isArray(msg.features) && msg.features.includes(DANCE_FEATURE);
       setLockedRooms(msg.locks);
       state.chatUnicode = Array.isArray(msg.features) && msg.features.includes(BL.chatPolicy.FEATURE);
@@ -1235,6 +1242,7 @@
     // Any request for the doorway went with the socket.
     if (state.doorway) doorHeard({ t: "door", op: "lost" });
     state.roomLocks = false;
+    state.broadcast = false;
     state.dance = false;
     forgetRoomPin();
     if (setLockedRooms(null)) doorHeard({ t: "door", op: "locks" });
@@ -1810,6 +1818,7 @@
   // Throttled to POSE_MS and skipped while nothing moved; a changed gorilla pose, jetpack or weapon also earns a report.
   // `dance` is the driven Ooga's dance number (0 to DANCE_MAX, the Block Party's), sent where the room takes it.
   // The next pose goes out without waiting its turn: a body that has just been put somewhere else (sat down in a chair).
+  let cameraSent = false;
   const poseNow = () => { poseAt = -Infinity; };
   const sendPose = (x, y, z, yaw, g = null, jet = 0, weapon = 0, visual = null, rest = 0, dance = 0, gx = null) => {
     if (cabinetAnchor) {
@@ -1847,7 +1856,8 @@
       petNow.set(pet); petNow[0] -= o.x; petNow[2] -= o.z;
       pet = petNow;
     }
-    let changed = !!pet !== petActive || fuel !== fuelSent || !!g && !gKnown || jet !== jetSent || weapon !== weaponSent || signature !== signatureSent || !!visual !== visualKnown || dance !== danceSent
+    const camera = state.broadcast && BL.broadcastCamera.active && BL.broadcastGear.sample();
+    let changed = cameraSent || !!camera || !!pet !== petActive || fuel !== fuelSent || !!g && !gKnown || jet !== jetSent || weapon !== weaponSent || signature !== signatureSent || !!visual !== visualKnown || dance !== danceSent
       || state.bodyKind !== "gorilla" && (!restKnown || !!rest !== restActive);
     if (pet && !changed) for (let i = 0; i < 5; i++) if (Math.abs(pet[i] - petSent[i]) >= .001) { changed = true; break; }
     if (rest && !changed) for (let i = 0; i < 6; i++) if (rest[i] !== restSent[i]) { changed = true; break; }
@@ -1895,7 +1905,12 @@
       // Driving a pet already implies being out of bed. Save six bytes in the bounded pose.
       else if (!pet) extra += ',"r":0';
     }
-    if (state.room === "live") send(`{"t":"pose","x":${x.toFixed(3)},"y":${y.toFixed(3)},"z":${z.toFixed(3)},"yaw":${yaw.toFixed(3)}${extra}}`);
+    cameraSent = !!camera;
+    if (state.room === "live") {
+      const pose = `{"t":"pose","x":${x.toFixed(3)},"y":${y.toFixed(3)},"z":${z.toFixed(3)},"yaw":${yaw.toFixed(3)}${extra}`;
+      const withCamera = camera && pose + ',"bc":[' + camera.join(",") + ']}';
+      send(withCamera && withCamera.length <= 256 ? withCamera : pose + "}");
+    }
     moved();
   };
   // The driven Ooga's own banana leaving its muzzle and its strike: only an Ooga's, only to a live room, which

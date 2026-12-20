@@ -911,6 +911,7 @@ export class Audience extends DurableObject {
 
   /** The chat's own word changed (its host, co-hosts, an open stage): everyone in it hears `{ type: "chat", chat }`. */
   sendChatInfo() {
+    this.reportMembers();
     const text = JSON.stringify({ type: "chat", chat: this.chatInfo() });
     for (const c of this.model.conns.values()) { const ws = this.sockets.get(c.connId); if (ws && c.zone) this.send(ws, text); }
   }
@@ -1022,7 +1023,8 @@ export class Audience extends DurableObject {
       people.push({ id: r.id, login: r.login, display: r.display, speaking: !!(r.rank || r.role === "speaker") });
     }
     people.sort((a, b) => b.speaking - a.speaking);
-    return { title: this.chat.title, speakers, listeners, ids, people: people.slice(0, PEOPLE_MAX) };
+    const publisher = this.chat.zone === "live" && this.gameplay.info().phase === "live" ? this.roles.host : null;
+    return { ...(publisher ? { publisher } : {}), title: this.chat.title, speakers, listeners, ids, people: people.slice(0, PEOPLE_MAX) };
   }
 
   /**
@@ -1051,7 +1053,7 @@ export class Audience extends DurableObject {
     const report = this.summaryOf(), sig = JSON.stringify(report), id = this.chat.id;
     if (sig === M.sent) { M.failed = false; return; }
     M.at = Date.now(); M.busy = true;
-    M.queue = M.queue.then(() => this.env.ROOM.getByName("island").chatMembers(id, report.title, report.speakers, report.listeners, report.ids, report.people))
+    M.queue = M.queue.then(() => this.env.ROOM.getByName("island").chatMembers(id, report.title, report.speakers, report.listeners, report.ids, report.people, ...(report.publisher ? [report.publisher] : [])))
       .then(() => { M.sent = sig; M.failed = false; }, () => { M.failed = true; })
       .then(() => { M.busy = false; if (M.due) this.reportMembers(); });
     this.background(M.queue);

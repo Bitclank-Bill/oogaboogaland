@@ -1280,7 +1280,7 @@ export class Room extends DurableObject {
     this.send(server, { t: "welcome", you: this.view(p), players: others, connectionToken: p.connectionToken, resume: p.resumeKey, ...(resumed ? { resumed: true } : {}), tickHz: TICK_HZ, now: Date.now(), loopEpoch: this.loopEpoch, host: this.hostId, followers: this.followers, crew: this.crewFollowers, locks: this.lockedRooms(),
       ...(this.chairs ? { outlook: this.chairs } : {}),
       ...(this.aquarium ? { features: [DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), PM_FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...shared] }
-        : { features: [PROP_FEATURE, tessQueue.FEATURE, CABINETS.FEATURE, CABINETS.OUTDOOR_FEATURE, "door", ROOM_LOCK_FEATURE, DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), ...chatMembersRoom.features(this), PM_FEATURE, CHALK_FEATURE, "hockey-v4", BLOCK.FEATURE, duel.FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...audienceRoom.features(this), ...shared] }),
+        : { features: ["broadcast-v1", PROP_FEATURE, tessQueue.FEATURE, CABINETS.FEATURE, CABINETS.OUTDOOR_FEATURE, "door", ROOM_LOCK_FEATURE, DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), ...chatMembersRoom.features(this), PM_FEATURE, CHALK_FEATURE, "hockey-v4", BLOCK.FEATURE, duel.FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...audienceRoom.features(this), ...shared] }),
       // The account speaks from Ooga Chat on another device: this page's own voice waits for the visitor's word.
       ...(audienceRoom.elsewhere(this, p.id) || this.onChatStage(p.id) && !p.call ? { voiceElsewhere: true } : {}), ...(catalog ? { catalog } : {}),
       ...chatMembersRoom.welcome(this) });
@@ -1533,6 +1533,16 @@ export class Room extends DurableObject {
       p.pet = ooga && !msg.r ? msg.pet : undefined;
       p.w = ooga && msg.w ? msg.w : 0;
       p.sg = ooga && msg.sg ? msg.sg : 0;
+      p.camera = null;
+      if (msg.bc && p.body && !p.suite && !p.suiteEntry && this.chatRosters) {
+        for (const chat of this.chatRosters.values()) if (chat.publisher === "gh:" + p.id) {
+          const a = msg.bc;
+          if (a[5] === 4 || Math.hypot(a[0]/100-p.x,a[1]/100-p.y,a[2]/100-p.z) <= 55.02) {
+            p.camera = a; p.cameraAt = p.seenAt; p.cameraZone = p.zone; p.cameraChat = chat;
+          }
+          break;
+        }
+      }
       p.v = ooga && msg.v ? msg.v : null; p.va = p.v ? p.seenAt : 0;
       p.r = p.pet ? 0 : ooga ? msg.r : undefined;
       p.d = ooga ? msg.d : undefined;
@@ -2003,6 +2013,7 @@ export class Room extends DurableObject {
 
   // The `state` frame for these players: each one's pose and what it carries (see the wire format in protocol.js).
   stateOf(players) {
+    let cameras;
     const ps = [], gs = [], gxs = [], js = [], fuel = [], pets = [], weapons = [], signatures = [], visuals = [], rests = [], dances = [];
     for (const p of players) {
       ps.push(p.id, p.x, p.y, p.z, p.yaw);
@@ -2013,6 +2024,13 @@ export class Room extends DurableObject {
       if (p.pet) pets.push(p.id, ...p.pet);
       if (p.w) weapons.push(p.id, p.w);
       if (p.sg) signatures.push(p.id, p.sg);
+      if (p.camera && p.body && p.zone === p.cameraZone && Date.now()-p.cameraAt < 800 &&
+          !p.suite && !p.suiteEntry && this.chatRosters) {
+        for (const chat of this.chatRosters.values()) if (chat === p.cameraChat) {
+          (cameras ||= []).push([p.id,p.cameraAt,p.camera]);
+          break;
+        }
+      }
       if (p.v) visuals.push([p.id, p.va, ...p.v]);
       if (p.r !== undefined) rests.push(p.r === 0 ? [p.id, 0] : [p.id, ...p.r]);
       if (p.d !== undefined) dances.push(p.id, p.d);
@@ -2024,6 +2042,7 @@ export class Room extends DurableObject {
     if (fuel.length) state.fuel = fuel;
     if (pets.length) state.pets = pets;
     if (weapons.length) state.ws = weapons;
+    if (cameras) state.cameras = cameras;
     if (signatures.length) state.sgs = signatures;
     if (visuals.length) state.vs = visuals;
     if (rests.length) state.rs = rests;
@@ -2557,7 +2576,7 @@ export class Room extends DurableObject {
 
 
   // A hosted chat's members now (audience.js `reportMembers`), an empty list as it ends: every page's Online Oogas hears.
-  chatMembers(chat, title, speakers, listeners, ids, people) { return chatMembersRoom.update(this, chat, title, speakers, listeners, ids, people); }
+  chatMembers(chat, title, speakers, listeners, ids, people, publisher) { return chatMembersRoom.update(this, chat, title, speakers, listeners, ids, people, publisher); }
 
   // Ooga Chat's audience (audience.js) sends each change of a zone a panel here watches, and its speakers' publications.
   audienceDelta(delta) { audienceRoom.delta(this, delta); }

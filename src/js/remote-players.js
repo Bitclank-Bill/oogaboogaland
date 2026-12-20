@@ -327,6 +327,7 @@
     };
 
     const drop = (entry) => {
+      if (entry.broadcast) entry.broadcast.dispose();
       // Its slots let go of its parts now, not at the next pick.
       idlePicks(0);
       pickCount = 0;
@@ -707,6 +708,7 @@
           if (bodies.size >= MAX) continue;
           entry = build(rec);
         }
+        if (entry.broadcast) entry.broadcast.release();
         if (!entry.gorilla && BL.characterLive?.outdated(entry.cave)) renew(entry);
         if (!entry.gorilla) {
           const cave = entry.cave;
@@ -786,6 +788,10 @@
             if (rec.pet || pet.remoteRide) BL.petControl.remoteRider(entry.cave, rec.visualBody && rec.visual?.[17], t);
             pets.update(entry.cave, dt, !!entry.cave.hammockRest && (!rec.rest || rec.rest[1] === 2));
           } else entry.cave.root.poseOffset = null;
+        }
+        if (rec.camera || entry.broadcast) {
+          const rig = entry.broadcast ||= BL.broadcastGear.observer(root);
+          rig.update(entry.cave,rec,dt);
         }
         // The top's move carries a player standing on it; a snap carries nobody.
         const height = entry.gorilla ? entry.cave.bodyHeight : entry.height, top = entry.y + height;

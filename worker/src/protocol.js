@@ -15,6 +15,7 @@ import "../../src/js/poker-slot-floor.js";
 export const pokerSlotFloor=globalThis.BL.pokerSlotFloor;
 import "../../src/js/poker-treasury-layout.js";
 export const TREASURY=globalThis.BL.pokerTreasuryLayout;
+import "../../src/js/broadcast-wire.js";
 import "../../src/js/hockey-wire.js";
 export const HOCKEY = globalThis.BL.hockeyWire;
 export { block } from "./block.js";
@@ -509,6 +510,7 @@ export const parseClientMessage = (text) => {
       if (!Number.isInteger(msg.sg) || msg.sg < 0 || msg.sg > 255) return null;
       if (msg.sg) pose.sg = msg.sg;
     }
+    if (globalThis.BL.broadcastWire.valid(msg.bc)) pose.bc = msg.bc;
     return pose;
   }
   if (msg.t === "body") {

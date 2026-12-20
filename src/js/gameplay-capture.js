@@ -27,7 +27,7 @@
       (scene.id === "hub" && scope === "main" || scene.id === "dsb" && scope === "dsb" ||
        scene.id === "poker" && scene.gameplayPublic === true);
     if (!safe) {
-      if (current || camera.controlling || camera.detached) pause();
+      if (current || camera.controlling || camera.detached || camera.available) pause();
       return;
     }
     try {

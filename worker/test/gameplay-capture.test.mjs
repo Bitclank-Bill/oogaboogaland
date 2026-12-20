@@ -15,12 +15,17 @@ test("locking a suite with the publisher inside stops picture and sound before a
     pokerBasement: { suites: Array.from({ length: 6 }, () => ({ x0: -40, x1: 32, y: -14, px: -22, pz: 0, dx: 1, dz: 0 })) },
     pokerGalleryLifts: { top: -2 }, pokerSuiteArt: { width: 3 } };
   let now = 100;
-  const scope = { window: { BL }, document: { getElementById: () => dialog, createElement: () => canvas }, location: { hash: "" }, performance: { now: () => now } };
-  for (const file of ["gameplay-capture", "poker-suites"])
+  const scope = { window: { BL }, BL, document: { getElementById: () => dialog, createElement: () => canvas }, location: { hash: "" }, performance: { now: () => now } };
+  for (const file of ["math","scene","broadcast-flight","broadcast-camera","gameplay-capture", "poker-suites"])
     runInNewContext(readFileSync(new URL("../../src/js/" + file + ".js", import.meta.url), "utf8"), scope);
+  BL.broadcastGear = {release() {},stop() {}};
   const visit = BL.pokerSuites.create({ suiteDoors: [{}] }, {}, () => assert.fail("unexpected ejection"));
   const scene = { id: "poker", get gameplayPublic() { return visit.gameplayPublic; } };
-  const capture = BL.gameplayCapture, frame = () => capture.frame(scene, { width: 900, height: 1600 }, true);
+  const capture = BL.gameplayCapture, frame = () => {
+    const view = { width:900, height:1600 };
+    capture.prepare(scene,view,{},false,.016);
+    capture.frame(scene,view,true);
+  };
   heard({ index: 0, revision: 1, admitted: true, locked: false });
   visit.update(-22, -14, 0);
   assert.equal(visit.index, 0);
