@@ -115,8 +115,8 @@
   // Share the bedding print and the Ooga's full 32 x 32 cut on both faces.
   // The two grids straddle the wood. One child follows the board's hinge.
   const roomStone = (sign, pattern) => {
-    const { x, y, z, radius } = sign.geometry.roomLifehashSign.stone;
-    const geometry = BL.oogaSculpt.cutStone(pattern, false, { base: 0, slope: 0, through: 0.053 * 0.56 / radius });
+    const { x, y, z, radius, halfDepth } = sign.geometry.roomLifehashSign.stone;
+    const geometry = BL.oogaSculpt.cutStone(pattern, false, { base: 0, slope: 0, through: halfDepth / radius });
     const v = geometry.verts;
     let low = Infinity, high = -Infinity;
     for (let i = 1; i < v.length; i += 3) { low = Math.min(low, v[i]); high = Math.max(high, v[i]); }
@@ -198,10 +198,14 @@
     geo.roomLifehashSign = { roomKey, hash, owner, lines: [text], width: width * size, height: height * size,
       board: new Float64Array([-width * size / 2, (-height / 2 - pivot) * size, 0.04 * size, width * size / 2, (height / 2 - pivot) * size, 0.1455 * size]) };
     if (!owner) {
-      const radius = 1.5 * (2.5 * cell - inset) * size, z = 0.08 * size;
-      geo.roomLifehashSign.stone = { x: (left + 3.75 - (left + right) / 2) * cell * size, y: -pivot * size, z, radius };
-      geo.roomLifehashSign.board[2] = z - 0.053 * size - 0.43 * radius;
-      geo.roomLifehashSign.board[5] = z + 0.053 * size + 0.27 * radius;
+      const radius = 1.2 * (2.5 * cell - inset) * size;
+      // The front planks stand proud of the back. Sink the rim 1.5 mm
+      // into each face, leaving both bevels clear of the wood.
+      const back = (0.08 - 0.04) * size, front = (0.08 + 0.04 + 0.025 / 2) * size;
+      const z = (front + back) / 2, halfDepth = (front - back) / 2 - 0.0015;
+      geo.roomLifehashSign.stone = { x: (left + 3.75 - (left + right) / 2) * cell * size, y: -pivot * size, z, radius, halfDepth };
+      geo.roomLifehashSign.board[2] = z - halfDepth - 0.43 * radius;
+      geo.roomLifehashSign.board[5] = z + halfDepth + 0.27 * radius;
     }
     if (timer) geo.roomLifehashSign.timer = { cell: cell * size, x: ((right - left) / 2 - 19) * cell * size, z: 0.134 * size };
     // Live owners change without leaving the scene. Keep only the static plaques in the cache.
