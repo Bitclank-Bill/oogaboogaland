@@ -95,7 +95,7 @@ An ordinary transition fades to black for 0.25 s, then in one frame (or, for a s
 
 For a retained WebGL hub, private static meshes with at least 64 faces can keep a palette of the exact packed shading words, corner reuse and draw order. Positions and face fans stay in the hub graph. This costs some CPU memory while the hub is active. After a minute away, the next settled housekeeping pass drops the private uploads that have this data, plus eligible meshes of at least 1,024 faces without it. Shared pages, active geometry, rigs, dynamic meshes and image surfaces stay resident. Short trips keep their uploads.
 
-On a direct return, the director starts restoring buffers in slices as the outgoing view fades. A deferred or redirected return finishes outstanding work during landing. The renderer replays the original vertices and indices, falling back to the normal builder when needed. Only completed work leaves the pending list. Devices that release the whole hub skip the palette cache.
+On a direct return, the director starts restoring buffers in slices as the outgoing view fades. Arcade, clean room and factory exits have no fade. Once the scripted walk out starts, each frame can spend a 6 ms slice on the same iterator the handoff will finish. A deferred or redirected return finishes outstanding work during landing. The renderer replays the original vertices and indices, falling back to the normal builder when needed. Only completed work leaves the pending list. Devices that release the whole hub skip the palette cache.
 
 ## Sound exceptions
 

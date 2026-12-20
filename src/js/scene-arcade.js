@@ -2621,6 +2621,7 @@
     // The address followed the visitor between the hall and the arena (router.js `follow`).
     routed(place) { spotPlace = place === ARENA_PLACE ? ARENA_PLACE : ""; },
     root: null, camera: null, input: null, debug: null, agent: null, agentView: null, agentControls: null, agentHandoff: null,
+    get walkingToHub() { return doorWalk?.phase === "opening" || doorWalk?.phase === "walking"; },
     get inMotion() {
       return !!(ghosts && ghosts.inMotion);
     }

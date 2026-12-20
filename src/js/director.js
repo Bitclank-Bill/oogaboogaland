@@ -362,8 +362,11 @@
     // A direct return usually needs no deferred load. Restore the private
     // island meshes while the previous scene is still fading out.
     if (next === scenes.hub && parked.size && transition.ready && !transition.failed && !transition.redirect) {
-      settle(transition, runCrossingBuild(restoreHub(), next.id, transition.controller.signal, true));
+      const steps = walkRestore || restoreHub();
+      walkRestore = null;
+      settle(transition, runCrossingBuild(steps, next.id, transition.controller.signal, true));
     }
+    stopWalkRestore();
     return true;
   };
   const router = routerMod.create(scenes, window.BL.routes, go);
@@ -793,7 +796,7 @@
   const parked = new Map();
   let awaySince = 0;
   const housekeep = () => {
-    if (!active || transition) return;
+    if (!active || transition || active.walkingToHub) return;
     if (!scenes.hub.retained || renderer.kind !== "webgl2" || performance.now() - awaySince < 60000) { renderer.releaseUnused(liveGeometry()); return; }
     const shown = liveGeometry(false), held = new Set();
     scenes.hub.cachedGeometry(held);
@@ -806,15 +809,28 @@
   };
   // Landing runs under the fade and honours cancellation between slices.
   // Keep an interrupted upload on the list for the next return.
-  const restoreHub = function* (steps) {
+  const restoreHub = function* (steps, budget = 14) {
     if (steps) yield* steps;
-    // Leave room for the outgoing view and its fade on the next frame.
-    const budget = 14, slice = { until: performance.now() + budget, budget, work: 0 };
+    const slice = { until: performance.now() + budget, budget, work: 0 };
     for (const [g, upload] of parked) {
       yield* renderer.prepareGeometrySteps(g, slice, scenes.hub.renderOpts?.crowdBatches, upload);
       parked.delete(g);
       yield* BL.buildTasks.pause(slice);
     }
+  };
+
+  // The arcade, clean room and factory hand over the view without a fade.
+  // Only a committed walk starts warming. Give it a few ms per frame and
+  // pass the same iterator to go() if the eyes reach the exit first.
+  let walkRestore = null;
+  const stopWalkRestore = () => {
+    if (walkRestore) walkRestore.return();
+    walkRestore = null;
+  };
+  const warmWalk = () => {
+    if (!active.walkingToHub || !parked.size) return stopWalkRestore();
+    if (!walkRestore) walkRestore = restoreHub(null, 6);
+    if (walkRestore.next().done) walkRestore = null;
   };
 
   let elapsed = 0;
@@ -844,6 +860,7 @@
     // eaten since it arrived, in whole bananas.
     if (pileFeed.at) world.level = Math.min(pileMod.MAX_BANANAS, Math.max(0, Math.floor(pileFeed.bananas - pileFeed.eatPerHour * (performance.now() - pileFeed.at) / 36e5)));
     if (!panelHolds) active.update(sceneDt, sceneTime);
+    if (!transition && (walkRestore || parked.size)) warmWalk();
     // The island and DSB Land report their own outdoor scope; any other scene is out of it, unless a cave cabinet's
     // seat holds the body on the island's surface for its game.
     if (active.id !== "hub" && active.id !== "dsb") {
@@ -1499,6 +1516,7 @@
     terrainController?.abort();
     window.cancelAnimationFrame(raf);
     window.clearInterval(housekeepTimer);
+    stopWalkRestore();
     parked.clear();
     overlayObserver.disconnect();
     if (unsubscribeDonations) unsubscribeDonations();

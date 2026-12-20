@@ -678,6 +678,7 @@
     controlsHelpHold: (on) => { pilot.controls.reset(); pilot.setMenuOpen(on, false); },
     id: "cleanroom", buildSteps, enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, stay, leave, stats, liveGeometry,
     root: null, camera: null, input: null, debug: null,
+    get walkingToHub() { return doorWalk?.phase === "opening" || doorWalk?.phase === "walking"; },
     get inMotion() { return !!fx && fx.inMotion; }
   });
 })();
