@@ -12,8 +12,8 @@
 //
 // `BL.keepAudio.music` is the places' music, one for the page and apart from either scene's sounds, so it plays on
 // through the keep's door: `play(name)`, once a frame from the yard and the halls, the music of where the visitor is
-// (`land`, the land's playlist of keep-music-data.js `yard`, `northern`, `daudir`, `shipyard` and `dark` in a random order,
-// anywhere on foot; null for none),
+// (`land`, the land's playlist of keep-music-data.js `yard`, `northern`, `daudir`, `shipyard`, `dark`, `gates` and `pulse` in a random
+// order, anywhere on foot; null for none),
 // on the music channel, each from its beginning faded in as they come there, looping while they stay and faded out as
 // they leave; `handoff()` as one Keep scene goes to the other, so the music carries on across the switch; `leave()`
 // in each scene's `leave`, which fades it out and closes it unless a handoff is under way.
@@ -22,8 +22,8 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const SWORDS = ["sword1", "sword2", "sword3"];
-  // The three recorded blows landing (keep-audio-data.js `strike1` to `strike3`): a light snap, a body punch, a heavy thump.
-  const STRIKES = ["strike1", "strike2", "strike3"];
+  // The nine recorded blows landing (keep-audio-data.js `strike1` to `strike9`), snaps, punches and thumps.
+  const STRIKES = ["strike1", "strike2", "strike3", "strike4", "strike5", "strike6", "strike7", "strike8", "strike9"];
   // The land's music is not in the page: keep-music-data.js names each track's file and the Worker serves it from its
   // R2 bucket (worker/src/lecture-audio.js `handleKeepMusic`). A track that cannot be had (the page opened from disk,
   // a checkout without the files) is asked for again no sooner than TRACK_RETRY ms later, and the land is silent.
@@ -44,7 +44,7 @@
   const PLACE = { land: 0.375 }, PLACES = Object.keys(PLACE), PLACE_IN = 4, PLACE_OUT = 2.5, HANDOFF_S = 30;
   // A place with more than one song plays them in a random order, each to its end and then the next, shuffled again
   // after the last (the land's: every song but the sailing ones); any other place loops its one song.
-  const PLAYLIST = { land: ["yard", "northern", "daudir", "shipyard", "dark"] };
+  const PLAYLIST = { land: ["yard", "northern", "daudir", "shipyard", "dark", "gates", "pulse"] };
   // A list in a random order, never starting with `avoid` (the song just played) while it has another.
   const shuffle = (list, avoid) => {
     const a = list.slice();
@@ -87,7 +87,7 @@
       }
       wakeGain = ctx.createGain(); wakeGain.gain.value = 0; wakeGain.connect(master);
       rowGain = ctx.createGain(); rowGain.gain.value = 0; rowGain.connect(musicChannel.node(ctx));
-      for (const name of ["wake", "cannonShot", "cannonFire", "cannonHit", "questStart", "questItem", "sword1", "sword2", "sword3", "strike1", "strike2", "strike3", "maulSwing", "slam", "skeletonDie", "wolfGrab", "wolfHowl", "ogreDie", "ogreFall", "spellHold", "spellCharge", "wandFire", "swordRaise", "swordBolt", "lightningHit", "runeCall", "pulseBoom", "wandRain", "wandStart"]) decode(name);
+      for (const name of ["wake", "cannonShot", "cannonFire", "cannonHit", "questStart", "questItem", "sword1", "sword2", "sword3", ...STRIKES, "maulSwing", "slam", "skeletonDie", "wolfGrab", "wolfHowl", "ogreDie", "ogreFall", "spellHold", "spellCharge", "wandFire", "swordRaise", "swordBolt", "lightningHit", "runeCall", "pulseBoom", "wandRain", "wandStart"]) decode(name);
     };
     const decode = (name, from = BL.keepAudioData) => {
       if (recorded.has(name) || !from || !from[name]) return;
@@ -308,15 +308,15 @@
       playAt(SWORDS[swordNext], x, y, z, 0.8, 0.5);
       swordNext = (swordNext + 1) % SWORDS.length;
     };
-    // A blow landing on the visitor or on any enemy but a skeleton or an ogre (scene-keep.js `foeHit`, `foeHurt`): the
-    // recorded strike for its `step` in a chain (the third for any past it), else the three in turn; the synthesized
-    // `cut` until they are decoded.
-    let strikeNext = 0;
-    const struck = (x, y, z, step = -1) => {
+    // A blow landing on the visitor or on any enemy but a skeleton or an ogre (scene-keep.js `foeHit`, `foeHurt`): one of
+    // the nine recorded strikes at random, never the one just heard; the synthesized `cut` until they are decoded.
+    let strikeLast = -1;
+    const struck = (x, y, z) => {
       if (!live()) return;
-      const name = step >= 0 ? STRIKES[Math.min(step, STRIKES.length - 1)] : STRIKES[strikeNext];
-      if (step < 0) strikeNext = (strikeNext + 1) % STRIKES.length;
-      if (!playAt(name, x, y, z, 1, 0.5)) cut(x, y, z);
+      let n = Math.floor(Math.random() * (STRIKES.length - 1));
+      if (n >= strikeLast) n++;
+      strikeLast = n;
+      if (!playAt(STRIKES[n], x, y, z, 1, 0.5)) cut(x, y, z);
     };
     // The maul swung: its hammer's whoosh at every strike, the sword's swings until it is decoded.
     const maul = (x, y, z) => {

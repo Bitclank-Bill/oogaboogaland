@@ -2828,8 +2828,8 @@
     // Warded (the wand's rune): no blow lands.
     if (health.warded) return;
     const p = cave.root.position;
-    // Heard as one of the three recorded strikes, a chain's in its order (keep-audio.js `struck`).
-    env.audio().struck(p.x, p.y, p.z, k.S.combo && k.swing >= 0 ? k.cut : -1);
+    // Heard as one of the recorded strikes, at random (keep-audio.js `struck`).
+    env.audio().struck(p.x, p.y, p.z);
     st.hurt = FLASH; st.hurtOn = cave;
     // `hit` answers true when the blow strikes them down.
     if (!health.hit(damage)) {
@@ -3025,7 +3025,7 @@
       const dx = k.x - p.x, dz = k.z - p.z, d = Math.hypot(dx, dz);
       if (d - k.S.r > SLAM.reach || feet < k.y - 1 || feet > k.y + k.S.tall) continue;
       const ux = d > 1e-3 ? dx / d : Math.sin(yaw), uz = d > 1e-3 ? dz / d : Math.cos(yaw);
-      foeHurt(k, blowOn(k, b.cut.hard * (1 + b.charge)), ux, uz, 0, false, false, CUTS.indexOf(b.cut));
+      foeHurt(k, blowOn(k, b.cut.hard * (1 + b.charge)), ux, uz, 0);
       // Thrown back fast along the ground, stopped by whatever it meets (`foeUpdate`), standing or fallen; a skeleton
       // the blow broke apart has its bones flung out that way instead.
       k.shove = SLAM.throw; k.shoveX = ux; k.shoveZ = uz; k.stagger = Math.max(k.stagger, 0.8);
@@ -4389,21 +4389,21 @@
       const dx = k.x - p.x, dz = k.z - p.z, d = Math.hypot(dx, dz) - k.S.r;
       let off = Math.atan2(dx, dz) - yaw; off = Math.atan2(Math.sin(off), Math.cos(off));
       if (d < reach && (Math.abs(off) < cut.arc || d < 0.4) && feet > k.y - 1 && feet < k.y + k.S.tall) {
-        foeHurt(k, blowOn(k, cut.hard * (1 + b.charge)), dx, dz, cut.push, false, false, CUTS.indexOf(cut));
+        foeHurt(k, blowOn(k, cut.hard * (1 + b.charge)), dx, dz, cut.push);
       }
     }
   };
   // An enemy struck: the hit heard and glowing red on it, knocked back a little and its own swing cut short; at no
   // health left it falls, pays its bounty into the land's bananas and is back at its post a while later. A skeleton or
-  // an ogre (`boneCut`) is heard as the steel's `cut`; any other as one of the three recorded strikes, `step` the
-  // cut's place in our chain (keep-audio.js `struck`), -1 for a blow outside one.
+  // an ogre (`boneCut`) is heard as the steel's `cut`; any other as one of the recorded strikes, at random (keep-audio.js
+  // `struck`).
   const KNOCK = { far: 1.5, reel: 0.4, lean: 0.34 };
   const boneCut = (S) => S.kind.startsWith("keep-skeleton") || S.kind.startsWith("keep-ogre");
-  const foeHurt = (k, damage, dx, dz, hard = 1, quiet = false, ash = false, step = -1) => {
+  const foeHurt = (k, damage, dx, dz, hard = 1, quiet = false, ash = false) => {
     // Struck, it is pushed back along the blow: `KNOCK.far` m for a plain cut (`hard` times that), less the bigger it
     // is, slid there over a moment (`shoved`) as it reels, stopped by whatever stands behind it.
     const S = k.S, d = Math.hypot(dx, dz) || 1, push = KNOCK.far * hard * Math.sqrt(KM.SKELETON.hip / k.D.hip);
-    if (!quiet) { if (boneCut(S)) env.audio().cut(k.x, k.y + k.D.hip, k.z); else env.audio().struck(k.x, k.y + k.D.hip, k.z, step); }
+    if (!quiet) { if (boneCut(S)) env.audio().cut(k.x, k.y + k.D.hip, k.z); else env.audio().struck(k.x, k.y + k.D.hip, k.z); }
     k.hp -= damage; k.flash = FLASH; k.swing = -1; k.struck = false; k.stagger = Math.max(k.stagger, KNOCK.reel); k.v = 0;
     if (k.cut !== undefined) k.cut = 0;
     if (push > k.shove) { k.shove = push; k.shoveX = dx / d; k.shoveZ = dz / d; }
