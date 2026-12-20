@@ -20,15 +20,15 @@ const bothRooms = digest => ["island", "emberden-aquarium"].map(name => ({ name,
 const setup = (t) => {
   const DB = memoryD1(new URL("../migrations/", import.meta.url)), told = [];
   DB.raw.prepare("INSERT INTO players (id, login, created_at, last_login_at) VALUES (100, 'w-s-bitcoin', 0, 0), (200, 'someone', 0, 0)").run();
-  const gh = { exists: true, owner: 100, login: "w-s-bitcoin", head: SHA(1), manifest: '{"standard":1,"characters":["w-s-bitcoin"]}', files: { [SHA(1)]: CANONICAL }, calls: [] };
+  const gh = { name: "ooga-characters", folder: "characters", exists: true, owner: 100, login: "w-s-bitcoin", head: SHA(1), manifest: '{"standard":1,"characters":["w-s-bitcoin"]}', files: { [SHA(1)]: CANONICAL }, calls: [] };
   const saved = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
     gh.calls.push(String(url));
     const u = new URL(url), headers = init.headers || {};
     if (u.host === "api.github.com") {
-      if ((u.pathname === "/repositories/555" || u.pathname === "/repos/w-s-bitcoin/ooga-characters") && !gh.exists) return new Response("{}", { status: 404 });
-      if (u.pathname === "/repositories/555" || u.pathname === "/repos/w-s-bitcoin/ooga-characters")
-        return Response.json({ id: 555, full_name: "w-s-bitcoin/ooga-characters", private: false, visibility: "public", default_branch: "main",
+      if ((u.pathname === "/repositories/555" || u.pathname === `/repos/w-s-bitcoin/${gh.name}`) && !gh.exists) return new Response("{}", { status: 404 });
+      if (u.pathname === "/repositories/555" || u.pathname === `/repos/w-s-bitcoin/${gh.name}`)
+        return Response.json({ id: 555, full_name: `w-s-bitcoin/${gh.name}`, private: false, visibility: "public", default_branch: "main",
           owner: { type: "User", id: gh.owner, login: gh.login } });
       if (u.pathname === "/repositories/555/commits/HEAD") {
         if (!gh.exists) return new Response("{}", { status: 404 });
@@ -40,7 +40,7 @@ const setup = (t) => {
     if (u.host === "raw.githubusercontent.com") {
       const [, , , sha, ...rest] = u.pathname.split("/"), path = rest.join("/");
       if (path === "ooga.json" && gh.manifest) return new Response(gh.manifest);
-      if (path === "characters/w-s-bitcoin/character.json" && gh.files[sha]) return new Response(gh.files[sha]);
+      if (path === `${gh.folder}/w-s-bitcoin/character.json` && gh.files[sha]) return new Response(gh.files[sha]);
     }
     return new Response("missing", { status: 404 });
   };
@@ -275,14 +275,14 @@ test("character repos: a character the manifest stops naming is withdrawn", asyn
   assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM character_repos").get().n, 0);
 });
 
-test("character repos: no repository costs one look a day, and one that goes away withdraws what it published", async (t) => {
+test("character repos: an account without a repository checks both names once a day, and one that goes away withdraws what it published", async (t) => {
   const { DB, env, gh, told, me } = setup(t);
   gh.exists = false;
   await syncOnVisit(env, me);
-  assert.deepEqual(gh.calls, ["https://api.github.com/repos/w-s-bitcoin/ooga-characters"]);
+  assert.deepEqual(gh.calls, ["https://api.github.com/repos/w-s-bitcoin/ooga", "https://api.github.com/repos/w-s-bitcoin/ooga-characters"]);
   assert.deepEqual({ ...DB.raw.prepare("SELECT repo_id, error FROM character_repos").get() }, { repo_id: null, error: null });
   await syncOnVisit(env, me);
-  assert.equal(gh.calls.length, 1, "looked for again only after a day");
+  assert.equal(gh.calls.length, 2, "neither name looked for again until the next day");
   // Made since: found the next day.
   gh.exists = true;
   DB.raw.prepare("UPDATE character_repos SET checked_at = checked_at - 86400").run();
@@ -401,14 +401,14 @@ const withApp = (t, setupResult) => {
   Object.assign(env, { CHARACTER_APP_ID: "7", CHARACTER_APP_KEY: KEY.privateKey, CHARACTER_APP_SLUG: "ooga-booga-land", SITE_ORIGIN: "https://site.test" });
   globalThis.fetch = async (url, init = {}) => {
     const u = new URL(url), auth = init.headers?.authorization || "";
-    if (u.host === "api.github.com" && u.pathname === "/repos/w-s-bitcoin/ooga-characters/installation") {
+    if (u.host === "api.github.com" && u.pathname === `/repos/w-s-bitcoin/${gh.name}/installation`) {
       gh.jwts.push(auth.slice(7));
       return gh.installed ? Response.json({ id: 9 }) : new Response("{}", { status: 404 });
     }
     if (u.host === "api.github.com" && u.pathname === "/app/installations/9/access_tokens") { gh.tokens.push(JSON.parse(init.body)); return Response.json({ token: "t1" }); }
-    if (u.host === "api.github.com" && u.pathname.startsWith("/repos/w-s-bitcoin/ooga-characters/contents/")) {
+    if (u.host === "api.github.com" && u.pathname.startsWith(`/repos/w-s-bitcoin/${gh.name}/contents/`)) {
       assert.equal(auth, "Bearer t1");
-      const path = u.pathname.slice("/repos/w-s-bitcoin/ooga-characters/contents/".length);
+      const path = u.pathname.slice(`/repos/w-s-bitcoin/${gh.name}/contents/`.length);
       if (init.method === "PUT") {
         const body = JSON.parse(init.body), text = Buffer.from(body.content, "base64").toString();
         gh.writes.push({ path, sha: body.sha || null, author: body.author, message: body.message });
@@ -425,6 +425,44 @@ const withApp = (t, setupResult) => {
   t.after(() => { globalThis.fetch = inner; });
 };
 const saving = (env, me, body) => saveCharacter(new Request("https://site.test/api/characters/repo/save", { method: "POST", body: JSON.stringify(body) }), env, me);
+
+test("regression: a repository rename preserves the published look and v1 path until its owner changes the manifest", async (t) => {
+  const s = setup(t), { DB, env, gh, me, told } = s;
+  withApp(t, s);
+  await syncRepository(env, me);
+  gh.name = "ooga";
+  told.length = 0;
+  const same = await syncRepository(env, me, { force: true });
+  assert.equal(same.repo, "w-s-bitcoin/ooga");
+  assert.equal(same.error, null);
+  assert.deepEqual(told, []);
+  DB.raw.prepare("UPDATE character_repos SET repo = 'w-s-bitcoin/ooga-characters'").run();
+  assert.equal((await saving(env, me, { handle: me.login, base: DIGEST, character: JSON.parse(CANONICAL) })).status, 200);
+  assert.deepEqual(gh.writes.map(w => w.path), ["characters/w-s-bitcoin/character.json"]);
+  assert.equal(DB.raw.prepare("SELECT digest FROM character_published").get().digest, DIGEST);
+  assert.equal(DB.raw.prepare("SELECT repo_id FROM character_repos").get().repo_id, 555);
+});
+
+test("contract: new ooga repositories opt in with a manifest and Studio reads and saves the singular character folder", async (t) => {
+  const s = setup(t), { DB, env, gh, me, told } = s;
+  withApp(t, s);
+  Object.assign(gh, { name: "ooga", folder: "character", manifest: null });
+  await syncRepository(env, me);
+  assert.equal(DB.raw.prepare("SELECT repo_id FROM character_repos").get().repo_id, null);
+  gh.manifest = '{"standard":2,"characters":["w-s-bitcoin"]}';
+  assert.equal((await syncRepository(env, me, { force: true })).error, null);
+  assert.deepEqual(told, bothRooms(DIGEST));
+  const next = JSON.parse(CANONICAL); next.character.display = "Dressed";
+  const reply = await saving(env, me, { handle: me.login, base: DIGEST, character: next });
+  assert.equal(reply.status, 200);
+  assert.deepEqual(gh.writes.map(w => w.path), ["character/w-s-bitcoin/character.json"]);
+  assert.equal((await reply.json()).characters[0].digest, createHash("sha256").update(JSON.stringify(next)).digest("hex"));
+  gh.manifest = '{"standard":3,"characters":[]}';
+  DB.raw.prepare("UPDATE character_repos SET saved_at = 0").run();
+  const digest = DB.raw.prepare("SELECT digest FROM character_published").get().digest;
+  assert.equal((await saving(env, me, { handle: me.login, base: digest, character: next })).status, 409);
+  assert.equal(gh.writes.length, 1);
+});
 
 test("character repos: the studio's Save commits through the island's App, as the player, and publishes it at once", async (t) => {
   const s = setup(t), { DB, env, gh, told, me } = s;
@@ -531,7 +569,7 @@ test("playthrough: moving an Ooga to a repository just made: empty it is refused
 test("rule: the move notice is asked of an Ooga not yet published where the island can save, and says what is missing", async () => {
   globalThis.window = { BL: {} };
   await import("../../src/js/character-move.js");
-  const { read, blocked, promptOf } = globalThis.window.BL.characterMove;
+  const { read, blocked, promptOf, renamePrompt } = globalThis.window.BL.characterMove;
   delete globalThis.window;
   const save = { available: true, install: "https://github.com/apps/obl-characters/installations/new" };
   const of = (more) => read({ repository: null, error: null, characters: [], save, ...more }, "Ooga");
@@ -545,14 +583,20 @@ test("rule: the move notice is asked of an Ooga not yet published where the isla
   assert.equal(blocked(of({ repository: "ooga/ooga-characters", error: "ooga.json is missing" }), "ooga"), "", "the first Save writes it");
   // The manifest the message dictates is one the reader takes, and its path the one the reader reads.
   const message = promptOf("Ooga", "ooga"), manifest = message.split("\n").find((line) => line.startsWith("{"));
-  assert.deepEqual(JSON.parse(manifest), { standard: 1, characters: ["Ooga"] });
-  assert.ok(message.includes("characters/Ooga/character.json") && message.includes("ooga/ooga-characters"));
+  assert.deepEqual(JSON.parse(manifest), { standard: 2, characters: ["Ooga"] });
+  assert.ok(message.includes("character/Ooga/character.json") && message.includes("ooga/ooga "));
+  const published = { characters: [{ handle: "Ooga" }], repository: "me/ooga-characters" };
+  assert.equal(read(published, "Ooga", false).rename, true);
+  assert.equal(read({ ...published, repository: "me/ooga" }, "Ooga", false).needed, false);
+  assert.equal(read({ characters: [] }, "Ooga", false).needed, false);
+  assert.match(renamePrompt("me"), /me\/ooga-characters to me\/ooga/);
+  assert.match(renamePrompt("me", 555), /Only rename repository ID 555/);
 });
 
 test("regression: a page loaded after the message was copied looks for the repository itself; any other asks for nothing", async (t) => {
   const saved = new Map(), stored = { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v), removeItem: (k) => saved.delete(k) };
   const node = () => ({ dataset: {}, append() {}, setAttribute() {}, addEventListener() {} });
-  const published = { repository: "me/ooga-characters", error: null, characters: [{ handle: "Ooga" }] }, missing = { repository: null, error: null, characters: [] };
+  const published = { repository: "me/ooga", error: null, characters: [{ handle: "Ooga" }] }, missing = { repository: null, error: null, characters: [] };
   const was = Object.fromEntries(["window", "document", "localStorage", "fetch"].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
   t.after(() => { for (const [k, d] of Object.entries(was)) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; });
   const set = (k, value) => Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });

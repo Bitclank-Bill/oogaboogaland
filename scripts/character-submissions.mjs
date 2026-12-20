@@ -31,7 +31,7 @@ export const checkHosting = async (gh, row) => {
   const vacated = !first && Object.values(FORMER).some((name) => hostedName(name).toLowerCase() === login);
   const cast = await gh.tree(HOSTED_CAST);
   if (vacated || login !== row.handle.toLowerCase() || !cast.has(`src/characters/${first ? hostedName(first) : row.handle}.js`))
-    reject("New custom Oogas must be published from your own <login>/ooga-characters repository. See docs/make-your-ooga.md, section 10.");
+    reject("New custom Oogas must be published from your own <login>/ooga repository (existing ooga-characters repos still work). See docs/make-your-ooga.md, section 10.");
 };
 
 export const isMaintainer = async (gh, login) => {
@@ -128,7 +128,7 @@ export const inspectSubmission = async (gh, submission, rock) => {
       const joining = !current && lane === "daily" && Object.keys(scanned.row).every((key) => ["handle", "joined", "lastCommit"].includes(key))
         && file.filename === `src/characters/${scanned.row.handle}.js`;
       if (joining && process.env.CHARACTER_OPEN_JOINING === "true")
-        reject("You don't need a pull request to join. Sign in at https://oogabooga.land and publish your look in your own ooga-characters repository (docs/make-your-ooga.md, section 10).");
+        reject("You don't need a pull request to join. Sign in at https://oogabooga.land and publish your look in your own ooga repository (existing ooga-characters repos still work) (docs/make-your-ooga.md, section 10).");
       if (!joining) await checkHosting(gh, scanned.row);
     }
     entries.push({ pr: pr?.number || null, head: submission.head, author, path: file.filename,

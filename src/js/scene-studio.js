@@ -1250,7 +1250,7 @@
   const showSize = (r, hooked) => {
     if (!r || r.file !== true || !Number.isFinite(r.bytes)) {
       panel.size.textContent = "No file yet";
-      panel.note.textContent = "This is your default Ooga. Publish new designs in your own ooga-characters repository.";
+      panel.note.textContent = "This is your default Ooga. Publish new designs in your own ooga repository.";
       return;
     }
     const limit = Number.isFinite(r.limit) && r.limit > 0 ? r.limit : LIMIT;
@@ -1260,7 +1260,7 @@
     // Without hooks, explain which field kept a file out of the plain-data format.
     const why = typeof r.why === "string" ? r.why : "", at = r.finding && Number.isInteger(r.finding.line) ? ` (line ${r.finding.line}: "${r.finding.text}")` : "";
     panel.note.textContent = r.refused ? `The intake would refuse it: ${why}${at}` : r.lane === "manual" && !hooked ? why
-      : "Publish new designs in your own ooga-characters repository.";
+      : "Publish new designs in your own ooga repository.";
     panel.note.hidden = !panel.note.textContent;
     if (r.refused) panel.note.dataset.state = "bad"; else delete panel.note.dataset.state;
     if (hooked) panel.parts.replaceChildren(item("Appearance & equipment code", undefined, bytes(hooked)), item("Settings, dialog, & other code", undefined, bytes(Math.max(0, r.bytes - hooked))));

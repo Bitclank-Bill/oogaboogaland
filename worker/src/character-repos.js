@@ -1,5 +1,5 @@
 // Characters read from contributors' own repositories (docs/character-repos.md), on while CHARACTER_REPOS is "1".
-// The repository is found by the standard's name alone: `<login>/ooga-characters`, public, on the player's own account.
+// New players publish in <login>/ooga. Existing ooga-characters repositories keep working.
 // Nothing is linked by hand. Once found it is followed by GitHub's numeric id, so a rename keeps it and a transfer drops
 // it. The Worker reads it at its default branch's head commit from a signed-in page's look at /api/me (a found one at
 // most every READ_EVERY_S, one conditional request when nothing was pushed; an account with none looked for again at
@@ -14,6 +14,7 @@
 // names (the players it meets: the whole list would grow with them), GET /api/characters/published/<digest> serves one
 // (immutable), and the island room tells every live page of a change, which swaps that Ooga in place (character-live.js).
 
+import { MANIFEST_BYTES, CHARACTERS_PER_REPO, parseManifest, characterPath } from "./ooga-manifest.js";
 import { characterNotice, pushNoticeToRoom, retainNoticeStatements } from "./review-notices.js";
 import "../../src/js/character-baked.js";
 import CAST_ROWS from "./characters.gen.json" with { type: "json" };
@@ -23,7 +24,8 @@ import { appConfigured, branchOf, installUrl, readFile, repositoryToken, writeFi
 
 const baked = globalThis.BL.characterBaked;
 const NAME = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/, SHA = /^[a-f0-9]{40}$/, DIGEST = /^[a-f0-9]{64}$/;
-export const REPO_NAME = "ooga-characters", MANIFEST_BYTES = 4096, CHARACTERS_PER_REPO = 4, READ_EVERY_S = 300, LOOK_EVERY_S = 86400, CHECK_EVERY_S = 15,
+export { MANIFEST_BYTES, CHARACTERS_PER_REPO, parseManifest } from "./ooga-manifest.js";
+export const REPO_NAME = "ooga", READ_EVERY_S = 300, LOOK_EVERY_S = 86400, CHECK_EVERY_S = 15,
   SWEEP_EVERY_S = 55, SWEEP_MAX = 4, SWEEP_BUDGET_MS = 20000, NUDGE_GAP_S = 10, VERIFY_EVERY_S = 86400, PUSH_BYTES = 1024 * 1024, FETCH_MS = 8000, SAVE_EVERY_S = 10,
   PUBLISH_PER_DAY = 20, ASK_MAX = 40;
 const LIST_KEY = "https://characters.invalid/published", LIST_S = 30;
@@ -87,18 +89,6 @@ const file = async (full, sha, path, limit) => {
 const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
 export const digestOf = async (text) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
 const gzip = async (text) => new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
-
-// The handles `ooga.json` names. None is how an owner takes their only character off the island.
-export const parseManifest = (text) => {
-  let manifest;
-  try { manifest = JSON.parse(text); } catch { manifest = null; }
-  if (!manifest || manifest.standard !== 1 || !Array.isArray(manifest.characters)
-    || manifest.characters.length > CHARACTERS_PER_REPO || Object.keys(manifest).some((k) => k !== "standard" && k !== "characters")
-    || !manifest.characters.every((h) => typeof h === "string" && NAME.test(h))
-    || new Set(manifest.characters.map((h) => h.toLowerCase())).size !== manifest.characters.length)
-    throw refusal(`ooga.json must be { "standard": 1, "characters": [up to ${CHARACTERS_PER_REPO} handles] }`);
-  return manifest.characters;
-};
 
 // The handle the cast has for a name in an account's repository: the name itself, or the owner's Ooga where it is the
 // handle that Ooga had before (contributor-identities.js `FORMER`), so a rename never waits on the repository.
@@ -206,7 +196,27 @@ const headOf = async (env, repoId, head) => {
   return { sha };
 };
 
-// Reads an account's repository, finding it first by the standard's name (`<login>/ooga-characters`) when none is known.
+// A repository called ooga might be unrelated. Require a valid manifest
+// before linking it. A linked repository is always followed by id instead.
+const discover = async (env, player) => {
+  const found = await github(env, `repos/${player.login}/${REPO_NAME}`);
+  const info = found.body;
+  if (info && !info.private && info.visibility === "public" && info.owner?.type === "User" && info.owner.id === player.id) {
+    try {
+      const { sha } = await headOf(env, info.id, null);
+      const manifest = parseManifest(await file(info.full_name, sha, "ooga.json", MANIFEST_BYTES));
+      return { body: info, sha, manifest };
+    } catch (e) {
+      if (!e.refusal) throw e;
+      const legacy = await github(env, `repos/${player.login}/ooga-characters`);
+      if (!legacy.missing) return legacy;
+      throw e;
+    }
+  }
+  return github(env, `repos/${player.login}/ooga-characters`);
+};
+
+// Reads an account's repository, finding it by name when none is known.
 // A known one costs one conditional request for its head commit; who owns it and whether it is public is checked again
 // when that moves, and at least every VERIFY_EVERY_S. `force` reads everything (Check now). `tell` hears what changed
 // (the island room passes its own broadcast). Never throws for GitHub's sake: what went wrong is kept in `error`.
@@ -226,7 +236,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
     }
     if (missing) { await forget(); error = null; }
     else if (!settled) {
-      const found = repoId ? await github(env, `repositories/${repoId}`) : await github(env, `repos/${player.login}/${REPO_NAME}`);
+      const found = repoId ? await github(env, `repositories/${repoId}`) : await discover(env, player);
       const info = found.body;
       if (found.missing) { await forget(); error = null; }
       else if (info.private || info.visibility !== "public" || info.owner?.type !== "User" || info.owner.id !== playerId) {
@@ -237,13 +247,13 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
         if (taken) throw refusal(`${info.full_name} is already read for another account`);
         if (info.id !== repoId) head = null;
         repoId = info.id; repo = info.full_name; verified = now;
-        if (!sha) sha = (await headOf(env, info.id, null)).sha;
+        if (!sha) sha = found.sha || (await headOf(env, info.id, null)).sha;
         if (!sha) throw refusal("The repository has no commits yet");
         if (force || sha !== head) {
           // Held back, nothing new is published and the old head is kept, so the same commit is read once it may be. What
           // its owner took out of the manifest still goes: a limit on publishing never keeps a character up.
           let held = await heldBack(env, playerId);
-          const handles = parseManifest(await file(info.full_name, sha, "ooga.json", MANIFEST_BYTES));
+          const { standard, characters: handles } = found.manifest || parseManifest(await file(info.full_name, sha, "ooga.json", MANIFEST_BYTES));
           const problems = [], kept = new Set();
           for (const named of handles) {
             const handle = castName(named, info.owner.login);
@@ -251,7 +261,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
             if (handle !== named && handles.some((h) => h.toLowerCase() === handle.toLowerCase())) continue;
             if (held) { kept.add(handle.toLowerCase()); continue; }
             try {
-              const { text, body } = checkCharacter(await file(info.full_name, sha, `characters/${named}/character.json`, baked.LIMITS.bytes), named, info.owner.login, openJoining(env));
+              const { text, body } = checkCharacter(await file(info.full_name, sha, characterPath(standard, named), baked.LIMITS.bytes), named, info.owner.login, openJoining(env));
               const digest = await digestOf(text);
               const old = await env.DB.prepare("SELECT player_id, digest FROM character_published WHERE handle = ?").bind(handle).first();
               if (old && old.player_id !== playerId) throw refusal(`${handle}: published by another account`);
@@ -393,9 +403,9 @@ export const syncOnVisit = async (env, player) => {
 };
 
 const status = async (env, playerId) => {
-  const link = await env.DB.prepare("SELECT repo, head, checked_at, error FROM character_repos WHERE player_id = ?").bind(playerId).first();
+  const link = await env.DB.prepare("SELECT repo_id, repo, head, checked_at, error FROM character_repos WHERE player_id = ?").bind(playerId).first();
   const { results } = await env.DB.prepare("SELECT handle, digest, commit_sha, published_at FROM character_published WHERE player_id = ? ORDER BY handle").bind(playerId).all();
-  return { repository: link?.repo || null, head: link?.head || null, checkedAt: link?.checked_at || null, error: link?.error || null,
+  return { repository: link?.repo || null, repositoryId: link?.repo_id || null, head: link?.head || null, checkedAt: link?.checked_at || null, error: link?.error || null,
     characters: results.map((r) => ({ handle: r.handle, digest: r.digest, commit: r.commit_sha, publishedAt: r.published_at })),
     save: { available: appConfigured(env), install: installUrl(env) } };
 };
@@ -429,32 +439,47 @@ export const saveCharacter = async (request, env, player) => {
   if (!link?.repo_id) { await syncRepository(env, player, { force: true }); link = await env.DB.prepare("SELECT repo_id, repo, head FROM character_repos WHERE player_id = ?").bind(player.id).first(); }
   if (!link?.repo_id) return json({ error: `Make ${player.login}/${REPO_NAME} first (public, on your own account)`, repository: null }, 409);
   let token;
-  try { token = await repositoryToken(env, link.repo, link.repo_id); }
+  try {
+    // A name-only change can leave the cached name stale until verification.
+    // Resolve the installation by the current name of the linked repository.
+    const { body: info } = await github(env, `repositories/${link.repo_id}`);
+    if (!info || info.private || info.visibility !== "public" || info.owner?.type !== "User" || info.owner.id !== player.id)
+      return json({ error: "Your repository must still be public and belong to your account" }, 409);
+    link.repo = info.full_name;
+    token = await repositoryToken(env, link.repo, link.repo_id);
+  }
   catch { return json({ error: "GitHub could not be reached; try again" }, 502); }
   if (!token) return json({ error: `Install the island's GitHub App on ${link.repo} to save from here`, install: installUrl(env) }, 403);
   try {
-    const { branch, full } = await branchOf(token, link.repo_id);
+    const { branch, full, owner, visible } = await branchOf(token, link.repo_id);
+    if (!visible || owner !== player.id) return json({ error: "Your repository must still be public and belong to your account" }, 409);
     // A push the island has not read yet is read first, so what the page was editing is compared with the newest.
     const head = (await headOf(env, link.repo_id, null)).sha;
     if (head !== link.head) await syncRepository(env, player, { force: true });
     const current = await env.DB.prepare("SELECT digest FROM character_published WHERE handle = ? AND player_id = ?").bind(handle, player.id).first();
     if ((current?.digest ?? null) !== body.base) return json({ error: "Your repository changed since you opened this; its newest look is shown now", digest: current?.digest ?? null }, 409);
-    const path = `characters/${handle}/character.json`, author = { name: player.login, email: `${player.id}+${player.login}@users.noreply.github.com` };
-    const old = await readFile(token, full, path, branch);
+    // Choose the path from this commit before writing either file. Never
+    // repair a malformed or newer manifest by replacing the player's work.
+    const manifest = await readFile(token, full, "ooga.json", head);
+    let layout;
+    if (manifest) {
+      try { layout = parseManifest(manifest.text); }
+      catch { return json({ error: "Check ooga.json before saving. No files changed." }, 409); }
+    } else if (full.toLowerCase().endsWith("/ooga-characters")) layout = { standard: 1, characters: [] };
+    else return json({ error: "Create ooga.json before saving to this repository" }, 409);
+    const { standard, characters: handles } = layout;
+    const others = handles.filter((h) => h.toLowerCase() !== handle.toLowerCase() && castName(h, player.login) !== handle);
+    if (others.length >= CHARACTERS_PER_REPO) return json({ error: `ooga.json already names ${CHARACTERS_PER_REPO} characters` }, 409);
+    const path = characterPath(standard, handle), author = { name: player.login, email: `${player.id}+${player.login}@users.noreply.github.com` };
+    const old = await readFile(token, full, path, head);
     if (old?.directory) return json({ error: `${path} is a folder in your repository` }, 409);
+    if (old && !handles.includes(handle)) return json({ error: `${path} exists outside the manifest. Check it before saving.` }, 409);
     const wrote = await writeFile(token, full, path, branch, checked.text, old?.sha || null, `Dress ${handle} in the Ooga Booga Land studio`, author);
     if (wrote.conflict) return json({ error: "Your repository changed while saving; try again", digest: current?.digest ?? null }, 409);
-    // The manifest names it after its file is there, so no commit names a file that is missing.
-    const manifest = await readFile(token, full, "ooga.json", branch);
-    let handles = [];
-    if (manifest?.text) { try { handles = parseManifest(manifest.text); } catch { handles = null; } }
-    // The name it had before gives way to the new one.
-    const others = handles?.filter((h) => h.toLowerCase() !== handle.toLowerCase() && castName(h, player.login) !== handle);
-    if (handles && (others.length < handles.length - 1 || !handles.some((h) => h.toLowerCase() === handle.toLowerCase()))) {
-      handles = others;
-      if (handles.length >= CHARACTERS_PER_REPO) return json({ error: `ooga.json already names ${CHARACTERS_PER_REPO} characters` }, 409);
-      const text = JSON.stringify({ standard: 1, characters: [...handles, handle] }) + "\n";
-      await writeFile(token, full, "ooga.json", branch, text, manifest?.sha || null, `Name ${handle} in ooga.json`, author);
+    if (others.length !== handles.length - 1 || !handles.includes(handle)) {
+      const text = JSON.stringify({ standard, characters: [...others, handle] }) + "\n";
+      const named = await writeFile(token, full, "ooga.json", branch, text, manifest?.sha || null, `Name ${handle} in ooga.json`, author);
+      if (named.conflict) return json({ error: "Your manifest changed during saving. Check ooga.json before retrying." }, 409);
     }
   } catch (e) {
     // An empty repository has no branch to write to.
