@@ -93,7 +93,7 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
 ## The look
 
 It follows the Ember Den's den pages (the poker tab): dark glass with a hairline edge, system lettering, quiet
-translucent buttons and green for what is switched on. The classic wood and stone come
+translucent buttons and a distinct color for what is switched on. The classic wood and stone come
 from tokens (`--planks`, `--wood`, `--stone`, `--ink` and their kin in `src/native.css`), and the new layout sets those
 tokens to glass on `body[data-ui="next"]`, so every panel follows. The rest of its rules in `src/style.css` take off
 what glass has no use for (nail heads, drop shadows) and place the rail, the menu, the drawer and the equipment row.
@@ -102,9 +102,10 @@ Feed the Oogas as the classic amber button in carved lettering (`.feed-open` and
 `--ink`, `--wood-edge` and `--nail`, and their carved signs).
 
 On the mainland, the controls and controller guides, Tess's choices, map, donation and setup dialogs,
-voice picker and interaction prompts use the same glass, text and button states as the rail. Green identifies a
-selected tool or setting. Primary buttons use the orange gradient from Feed the Oogas. Highlighted borders
-and focus rings use its deeper orange. The Ember Den keeps gold for its primary buttons and focus rings.
+voice picker and interaction prompts use the same glass, text and button states as the rail. Lagoon teal identifies
+selected tools, tabs, enabled settings and slider levels. Green still signals presence, a live microphone
+or success. Primary buttons use the orange gradient from Feed the Oogas. Highlighted borders and focus rings
+use its deeper orange. The Ember Den keeps gold for primary buttons and focus rings and green for selections.
 The chalkboard keeps its wooden frame, tool ledge and lettering. The donation screen, board art and character
 portraits keep their own artwork.
 

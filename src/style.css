@@ -18840,11 +18840,26 @@ body[data-ui="next"][data-active-scene="hub"] .greeter-ask input {
   font-family: var(--ui-font); color: var(--ui-text);
 }
 
-/* Only interaction cues take the mainland button accent. Text, selected states and other scenes keep their palettes. */
-body[data-ui="next"][data-active-scene="hub"] { --ui-highlight: var(--accent); }
+/* Mainland actions and focus use orange. Lagoon teal marks a selection, leaving green for live and success states. */
+body[data-ui="next"][data-active-scene="hub"] {
+  --ui-highlight: var(--accent);
+  --ui-on: #5cbab6; --ui-on-text: #c5f1ee; --ui-on-face: #287c7a33; --ui-on-ring: inset 0 0 0 1px #5cbab655;
+  --ui-on-track: #3c7976; --ui-on-solid: #132526;
+}
+body[data-ui="next"][data-active-scene="hub"] .minimap-tabs button[aria-selected="true"] { border-bottom-color: var(--ui-on); }
+body[data-ui="next"][data-active-scene="hub"] .minimap-icons label:has(:checked) {
+  color: var(--ui-on-text); border-color: var(--ui-on); background: var(--ui-on-face);
+}
+body[data-ui="next"][data-active-scene="hub"] .minimap-icons label:hover { border-color: var(--ui-highlight); }
+body[data-ui="next"][data-active-scene="hub"] :is(.minimap-icons, .sheet, .pad-settings, .profile-dialog)
+  :is(input[type="checkbox"], input[type="radio"], input[type="range"]) { accent-color: var(--ui-on); }
+body[data-ui="next"][data-active-scene="hub"] #minimap-switch[aria-checked="true"] {
+  background: var(--ui-on-track); border-color: var(--ui-on);
+}
+body[data-ui="next"][data-active-scene="hub"] .minimap-panel .minimap-card .actions a { color: var(--ui-on-text); }
 body[data-ui="next"][data-active-scene="hub"] :is(
   .sheet, .game-menu, .notifications, .notification-pop, .sound-mixer, .microphone-dialog, .destination-map,
-  .minimap, .minimap-full, .controls-help-buttons
+  .minimap, .minimap-full, .controls-help-buttons, .board-floating
 ) :focus-visible,
 body[data-ui="next"][data-active-scene="hub"] :is(#minimap-switch:focus-visible, #destination-waypoint-stop:focus-visible,
   .minimap-icons label:focus-within, .pad-focus) { outline-color: var(--ui-highlight); }
@@ -18855,7 +18870,7 @@ body[data-ui="next"][data-active-scene="hub"] .board-floating button:not(.sheet-
   outline: 2px solid var(--ui-highlight); outline-offset: -2px;
 }
 
-/* One primary action per prompt. Selected tabs and tools keep the same green as an enabled menu setting. */
+/* One primary action per prompt. Selected tabs and tools match enabled menu settings. */
 body[data-ui="next"][data-active-scene="hub"] :is(
   .greeter-choice, .greeter-stop, .greeter-chip, .equipment-update button, .duel-button, .recipe-actions button,
   .microphone-dialog .foot-button, .controls-modes button,
@@ -18877,13 +18892,43 @@ body[data-ui="next"][data-active-scene="hub"] :is(.greeter-menu, .equipment-upda
   .chalk-modal, #recipe, .controls-help, .pad-settings) :focus-visible {
   outline: 2px solid var(--ui-highlight); outline-offset: 1px;
 }
-body[data-ui="next"][data-active-scene="hub"] :is(.controls-help, .pad-settings, .minimap-layers)
+body[data-ui="next"][data-active-scene="hub"] :is(.controls-help, .pad-settings, .minimap-layers, .banana-units, .destination-map-tools)
   button:is([aria-pressed="true"], [aria-selected="true"]),
+body[data-ui="next"][data-active-scene="hub"] :is(.sound-mixer-toggle, .pm-switch-button, .reaction-hand)[aria-pressed="true"],
+body[data-ui="next"][data-active-scene="hub"] #chat-panel .chat-tool[aria-pressed="true"],
+body[data-ui="next"][data-active-scene="hub"] :is(.commons-emoji[aria-expanded="true"], .reaction-colour[aria-checked="true"]),
 body[data-ui="next"][data-active-scene="hub"] .controls-keys kbd[data-pressed="true"] {
   color: var(--ui-on-text); background: var(--ui-on-face); border-color: var(--ui-on); box-shadow: var(--ui-on-ring);
 }
 body[data-ui="next"][data-active-scene="hub"] .controls-keys kbd:not([data-pressed="true"]) {
   border-color: var(--ui-face-edge); border-bottom-width: 2px; background: var(--ui-face); color: var(--ui-text);
+}
+body[data-ui="next"][data-active-scene="hub"] .commons-emoji[aria-expanded="true"] .poker-emote-line { color: var(--ui-on); }
+body[data-ui="next"][data-active-scene="hub"] .pad-row:is(.lit, .capture),
+body[data-ui="next"][data-active-scene="hub"] .minimap-list button[aria-pressed="true"],
+body[data-ui="next"][data-active-scene="hub"] #destination-map-list button[aria-pressed="true"] {
+  background: var(--ui-on-face); border-color: var(--ui-on); box-shadow: inset 3px 0 var(--ui-on);
+}
+body[data-ui="next"][data-active-scene="hub"] .destination-atlas-marker[aria-pressed="true"],
+body[data-ui="next"][data-active-scene="hub"] .destination-atlas-marker[aria-pressed="true"] svg { background: var(--ui-on); }
+body[data-ui="next"][data-active-scene="hub"] .banana-units button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--ui-on); }
+body[data-ui="next"][data-active-scene="hub"] .board-floating .board-filter-tabs button[aria-selected="true"] { background: var(--ui-on-face); }
+body[data-ui="next"][data-active-scene="hub"] .board-floating .board-filter-tabs button:focus-visible { outline-offset: 2px; }
+body[data-ui="next"][data-active-scene="hub"] .board-floating .board-dot[aria-current="true"]::before { background: var(--ui-on); }
+body[data-ui="next"][data-active-scene="hub"] .sound-mixer input[type="range"] { --accent: var(--ui-on); }
+body[data-ui="next"][data-active-scene="hub"] .sound-mixer-toggle[aria-pressed="true"]:hover { border-color: var(--ui-highlight); }
+body[data-ui="next"][data-active-scene="hub"] :is(.sound-mixer-row output, .pad-field output, .controls-row:has([data-pressed="true"])) {
+  color: var(--ui-on-text);
+}
+body[data-ui="next"][data-active-scene="hub"] #pad-diagram .ctl.on .cap { fill: var(--ui-on); }
+body[data-ui="next"][data-active-scene="hub"] #pad-diagram .ctl:is(.sel, .on, .target):not(:hover) .cap,
+body[data-ui="next"][data-active-scene="hub"] #pad-diagram .dead { stroke: var(--ui-on); }
+/* Keep the chalkboard's wood behind the tools opaque. */
+body[data-ui="next"][data-active-scene="hub"] .chalk-modal button[aria-pressed="true"] {
+  color: var(--ui-on-text); border-color: var(--ui-on); background: var(--ui-on-solid);
+}
+body[data-ui="next"][data-active-scene="hub"] :is(.chalk-tool, .chalk-actions button):enabled:hover {
+  border-color: var(--ui-highlight);
 }
 /* Match Feed the Oogas on the island. */
 body[data-ui="next"][data-active-scene="hub"] button:is(:hover, .virtual-hover, :focus-visible) {
@@ -19059,7 +19104,7 @@ body[data-ui="next"] .rail > .chips-hud .chips-tip { left: auto; right: 0; trans
 body[data-ui="next"] .rail > * > svg { width: 22px; height: 22px; filter: none; }
 body[data-ui="next"] .rail > :is(.rail-button, .notification-bell, .account-top):hover { background: #1a1f1d; border-color: var(--ui-highlight, #ffffff4d); }
 body[data-ui="next"] .rail > :is(.rail-button, .notification-bell, .account-top):focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: 2px; }
-body[data-ui="next"] .rail > :is([aria-pressed="true"], [aria-expanded="true"]) { color: var(--ui-on-text); background: #13241c; border-color: var(--ui-on); box-shadow: var(--ui-on-ring), 0 6px 18px #0006; }
+body[data-ui="next"] .rail > :is([aria-pressed="true"], [aria-expanded="true"]) { color: var(--ui-on-text); background: var(--ui-on-solid, #13241c); border-color: var(--ui-on); box-shadow: var(--ui-on-ring), 0 6px 18px #0006; }
 body[data-ui="next"] .rail .banner-label { display: none; }
 body[data-ui="next"] .rail .notification-count { top: -6px; right: -6px; }
 /* Signed out, Sign in stands first in the rail as its one gold button; signed in, Sign out is in the menu. */
