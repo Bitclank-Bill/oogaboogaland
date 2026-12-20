@@ -81,7 +81,7 @@
   const AIM_LOOPS = [
     aimLoop(a => -1.8 * Math.cos(a), a => 0.5 * Math.sin(2 * a)), // figure eight
     aimLoop(a => 1.8 * Math.sin(a), a => 0.5 * Math.cos(a)), // oval
-    aimLoop(a => 1.8 * Math.sin(a), a => 0.72 * Math.sin(a) ** 2 - 0.27 * Math.cos(a) - 0.23), // banana
+    aimLoop(a => 1.8 * Math.sin(a), a => 0.7 * Math.sin(a) ** 2 - 0.27 * Math.cos(a) - 0.23), // banana
     aimLoop(a => -1.8 * Math.cos(a), a => 0.5 * Math.sin(3 * a)) // triple loop
   ];
   // B.C.A.: how many points a walk in the office takes, its pace, the time to sit or stand, one abacus stroke, and
