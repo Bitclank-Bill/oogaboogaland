@@ -427,7 +427,8 @@ const withApp = (t, setupResult) => {
 const saving = (env, me, body) => saveCharacter(new Request("https://site.test/api/characters/repo/save", { method: "POST", body: JSON.stringify(body) }), env, me);
 
 test("regression: a repository rename preserves the published look and v1 path until its owner changes the manifest", async (t) => {
-  const { DB, env, gh, me, told } = setup(t);
+  const s = setup(t), { DB, env, gh, me, told } = s;
+  withApp(t, s);
   await syncRepository(env, me);
   gh.name = "ooga";
   told.length = 0;
@@ -435,6 +436,9 @@ test("regression: a repository rename preserves the published look and v1 path u
   assert.equal(same.repo, "w-s-bitcoin/ooga");
   assert.equal(same.error, null);
   assert.deepEqual(told, []);
+  DB.raw.prepare("UPDATE character_repos SET repo = 'w-s-bitcoin/ooga-characters'").run();
+  assert.equal((await saving(env, me, { handle: me.login, base: DIGEST, character: JSON.parse(CANONICAL) })).status, 200);
+  assert.deepEqual(gh.writes.map(w => w.path), ["characters/w-s-bitcoin/character.json"]);
   assert.equal(DB.raw.prepare("SELECT digest FROM character_published").get().digest, DIGEST);
   assert.equal(DB.raw.prepare("SELECT repo_id FROM character_repos").get().repo_id, 555);
 });
@@ -586,6 +590,7 @@ test("rule: the move notice is asked of an Ooga not yet published where the isla
   assert.equal(read({ ...published, repository: "me/ooga" }, "Ooga", false).needed, false);
   assert.equal(read({ characters: [] }, "Ooga", false).needed, false);
   assert.match(renamePrompt("me"), /me\/ooga-characters to me\/ooga/);
+  assert.match(renamePrompt("me", 555), /Only rename repository ID 555/);
 });
 
 test("regression: a page loaded after the message was copied looks for the repository itself; any other asks for nothing", async (t) => {

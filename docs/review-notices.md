@@ -25,6 +25,7 @@ For an Ooga published from `ooga-characters`, the bell instead offers **Rename y
 **Copy message for my clanker** asks the agent to check ownership and availability, rename the
 existing repository in place, and verify its ID and default branch head. No files change. The same
 sync loop clears the notice when the island sees the new name, even without a new commit.
+**Already renamed? Check now** refreshes the link by ID for players who did it themselves.
 
 **Copy message for my clanker** is the whole of it. It copies a message that asks the player's own agent to do the job
 (`promptOf`), and downloads `<handle>-ooga.json`: their Ooga baked in the page from the cast's own code, in the look

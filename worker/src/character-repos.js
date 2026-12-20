@@ -403,9 +403,9 @@ export const syncOnVisit = async (env, player) => {
 };
 
 const status = async (env, playerId) => {
-  const link = await env.DB.prepare("SELECT repo, head, checked_at, error FROM character_repos WHERE player_id = ?").bind(playerId).first();
+  const link = await env.DB.prepare("SELECT repo_id, repo, head, checked_at, error FROM character_repos WHERE player_id = ?").bind(playerId).first();
   const { results } = await env.DB.prepare("SELECT handle, digest, commit_sha, published_at FROM character_published WHERE player_id = ? ORDER BY handle").bind(playerId).all();
-  return { repository: link?.repo || null, head: link?.head || null, checkedAt: link?.checked_at || null, error: link?.error || null,
+  return { repository: link?.repo || null, repositoryId: link?.repo_id || null, head: link?.head || null, checkedAt: link?.checked_at || null, error: link?.error || null,
     characters: results.map((r) => ({ handle: r.handle, digest: r.digest, commit: r.commit_sha, publishedAt: r.published_at })),
     save: { available: appConfigured(env), install: installUrl(env) } };
 };
@@ -439,7 +439,15 @@ export const saveCharacter = async (request, env, player) => {
   if (!link?.repo_id) { await syncRepository(env, player, { force: true }); link = await env.DB.prepare("SELECT repo_id, repo, head FROM character_repos WHERE player_id = ?").bind(player.id).first(); }
   if (!link?.repo_id) return json({ error: `Make ${player.login}/${REPO_NAME} first (public, on your own account)`, repository: null }, 409);
   let token;
-  try { token = await repositoryToken(env, link.repo, link.repo_id); }
+  try {
+    // A name-only change can leave the cached name stale until verification.
+    // Resolve the installation by the current name of the linked repository.
+    const { body: info } = await github(env, `repositories/${link.repo_id}`);
+    if (!info || info.private || info.visibility !== "public" || info.owner?.type !== "User" || info.owner.id !== player.id)
+      return json({ error: "Your repository must still be public and belong to your account" }, 409);
+    link.repo = info.full_name;
+    token = await repositoryToken(env, link.repo, link.repo_id);
+  }
   catch { return json({ error: "GitHub could not be reached; try again" }, 502); }
   if (!token) return json({ error: `Install the island's GitHub App on ${link.repo} to save from here`, install: installUrl(env) }, 403);
   try {

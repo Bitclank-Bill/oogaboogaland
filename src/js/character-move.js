@@ -19,7 +19,7 @@
     const install = data && data.save && data.save.available === true && INSTALL.test(data.save.install) ? data.save.install : "";
     const published = at?.some((c) => c && typeof c.handle === "string" && c.handle.toLowerCase() === handle.toLowerCase());
     const rename = !!published && /^[a-z0-9-]+\/ooga-characters$/i.test(data.repository);
-    return { rename, needed: rename || !!at && canBake && !published,
+    return { rename, repositoryId: Number.isSafeInteger(data?.repositoryId) ? data.repositoryId : null, needed: rename || !!at && canBake && !published,
       install, repository: data && typeof data.repository === "string" ? data.repository : "", error: data && typeof data.error === "string" ? data.error : "" };
   };
   // How often, and for how long, the page looks for what the agent pushed (the Worker checks at most every 15 s).
@@ -31,7 +31,7 @@
   const remember = (id, on) => { try { if (on) localStorage.setItem(askedKey(id), String(Date.now())); else localStorage.removeItem(askedKey(id)); } catch { /* This visit still looks. */ } };
   const WAITING = "Now paste it to your clanker. Your Ooga's file is in your downloads, and this goes away once it has moved.";
   const RENAMING = "Paste it to your clanker. This notice disappears when the island sees the new name.";
-  const renamePrompt = login => `Please rename my GitHub repository ${login}/ooga-characters to ${login}/ooga. You have my permission to rename it. Verify you are signed in as ${login} and own it. If ooga is taken or you are unsure, stop and tell me. Rename the existing repository in place, keeping its ID, history, settings, branches and every file unchanged. No rebaking or pushing. Verify the same repository ID and default branch commit after renaming. Update any local remote pointing to the old repository and tell me when it is done.`;
+  const renamePrompt = (login, repositoryId) => `Please rename my GitHub repository ${login}/ooga-characters to ${login}/ooga. You have my permission to rename it. Verify you are signed in as ${login} and own it.${repositoryId ? ` Only rename repository ID ${repositoryId}. If it is already named ooga, just confirm that.` : ""} If ooga is taken or you are unsure, stop and tell me. Rename the existing repository in place, keeping its ID, history, settings, branches and every file unchanged. No rebaking or pushing. Verify the same repository ID and default branch commit after renaming. Update any local remote pointing to the old repository and tell me when it is done.`;
   const fileOf = (handle) => `${handle}-ooga.json`;
   // The whole job, for an agent that knows nothing of the island. It pushes plain data and runs none of our code.
   const promptOf = (handle, login) => `Please move my Ooga Booga Land character into a GitHub repository of my own. Do every step for me. You have my OK to create this public repository and push to it.
@@ -90,8 +90,11 @@ When it's pushed, tell me to go back to the island. It picks up the change by it
       if (found.rename) {
         node.append(element("b", "notification-move-title", "Rename your Ooga repo"),
           element("p", "", "Your Ooga is safe. Copy this message to your clanker to rename ooga-characters to ooga. No files need to move."), ask, text, status);
-        first = go = null;
-        node.append(away);
+        first = null;
+        go = element("button", "notification-move-go", "Already renamed? Check now");
+        go.type = "button";
+        go.addEventListener("click", move);
+        node.append(go, away);
         return;
       }
       node.append(element("b", "notification-move-title", "Move your Ooga to your own GitHub"),
@@ -150,18 +153,18 @@ When it's pushed, tell me to go back to the island. It picks up the change by it
           const next = read(reply.data, who.handle, !!who.source);
           const renaming = found.rename;
           settle(next);
-          if (!next.needed) { BL.hud?.toast?.(renaming ? "Your Ooga repo has been renamed." : "Your Ooga now lives in your own GitHub.", "move"); return; }
+          if (!next.needed) { BL.hud?.toast?.(renaming && next.repository?.toLowerCase().endsWith("/ooga") ? "Your Ooga repo has been renamed." : "Your Ooga now lives in your own GitHub.", "move"); return; }
           status.textContent = next.repository && next.error ? `Found your repository, but it isn't right yet. Tell your clanker: “${next.error}”` : next.rename ? RENAMING : WAITING;
         }
       } catch { /* Asked again below. */ }
       lookAgain();
     };
     async function handOver() {
-      const who = own(), id = account;
+      const who = own(), id = account, currentCard = node;
       if (!who) return;
       const login = fixture ? "your-login" : net.state.me.login;
       if (found.rename) {
-        const message = renamePrompt(login), card = node;
+        const message = renamePrompt(login, found.repositoryId), card = node;
         let copied = false;
         try { await navigator.clipboard.writeText(message); copied = true; } catch { /* Select the text below. */ }
         if (disposed || account !== id || card !== node) return;
@@ -180,7 +183,7 @@ When it's pushed, tell me to go back to the island. It picks up the change by it
       ask.disabled = true; status.textContent = "Getting your Ooga ready…";
       let baked = "";
       try { await copying; baked = fixture ? "{}" : await bakeOwn(who.handle); } catch { /* Said below. */ }
-      if (disposed || id !== account || !node) return;
+      if (disposed || id !== account || currentCard !== node) return;
       ask.disabled = false;
       if (!baked) { status.textContent = found.install ? "Your Ooga's file could not be made here. Use the steps below instead." : "Your Ooga's file could not be made here. Reload and try again."; return; }
       const link = document.createElement("a"), url = URL.createObjectURL(new Blob([baked], { type: "application/json" }));
@@ -212,11 +215,13 @@ When it's pushed, tell me to go back to the island. It picks up the change by it
         else if (reply.status === 200) {
           const next = read(reply.data, who.handle, !!who.source);
           words = next.needed ? blocked(next, net.state.me.login) : "";
-          if (!words && next.needed) { status.textContent = "Found it. Opening the studio…"; location.assign(`/?scene=studio&character=${encodeURIComponent(who.handle)}`); return; }
+          if (found.rename || next.rename) {
+            words = next.rename ? "Still seeing ooga-characters. Try again in a moment." : "";
+          } else if (!words && next.needed) { status.textContent = "Found it. Opening the studio…"; location.assign(`/?scene=studio&character=${encodeURIComponent(who.handle)}`); return; }
           settle(next);
         }
       } catch { /* `words` says so. */ }
-      if (node) { status.textContent = words; go.disabled = false; if (looking) { looks = LOOKS; lookAgain(); } }
+      if (node) { status.textContent = words; if (go) go.disabled = false; if (looking) { looks = LOOKS; lookAgain(); } }
     }
     const onNet = () => {
       const me = net.state.me, id = me ? me.id : 0;
