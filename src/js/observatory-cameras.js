@@ -83,21 +83,47 @@
       feed.channel = choice; feed.camera = choice.camera; feed.source = null; feed.last = -Infinity;
       feed.pending = true; feed.heaviest = null; feed.geometry.imageSurface.version++;
     };
+    // One observer at a time, shared by all its channels. Hold the old
+    // picture until every mesh of its replacement is ready for capture.
+    const slice = { budget: 2, until: 0, work: 0 };
+    let uploading = null, work = null, pending = false;
+    const upload = function* (source) {
+      for (const geometry of source.meshes) {
+        yield* BL.buildTasks.pause(slice);
+        yield* renderer.prepareGeometrySteps(geometry, slice);
+      }
+    };
     const syncSources = () => {
       for (const [id, source] of sources) {
-        if (!active || !feeds.some(f => f.channel.sourceId === id)) { source.dispose(); sources.delete(id); }
+        if (active && feeds.some(f => f.channel.sourceId === id)) continue;
+        if (source === uploading) { work.return(); work = uploading = null; }
+        source.dispose(); sources.delete(id);
       }
+      pending = false;
       for (const feed of feeds) {
-        feed.source = null;
-        if (!active || !feed.channel.build || renderer.kind !== "webgl2") continue;
-        let source = sources.get(feed.channel.sourceId);
-        if (!source) {
-          source = feed.channel.build(); sources.set(feed.channel.sourceId, source);
-          BL.observatoryDetail.attach(source, feed.channel.sourceId, renderer);
-          renderer.prepareScene(source.meshes);
-          for (const geometry of source.meshes) renderer.prepareGeometry(geometry);
-        }
-        feed.source = source;
+        const needed = active && renderer.kind === "webgl2" && !!feed.channel.build;
+        feed.source = needed ? sources.get(feed.channel.sourceId) || null : null;
+        feed.preparing = needed && (!feed.source || feed.source === uploading);
+        if (feed.preparing) pending = true;
+      }
+    };
+    const stepSources = () => {
+      if (!pending) return;
+      slice.until = performance.now() + slice.budget;
+      if (!work) {
+        const feed = feeds.find(f => f.preparing);
+        if (!feed) { pending = false; return; }
+        const { sourceId } = feed.channel;
+        uploading = feed.channel.build();
+        sources.set(sourceId, uploading);
+        BL.observatoryDetail.attach(uploading, sourceId, renderer);
+        renderer.prepareScene(uploading.meshes);
+        for (const f of feeds) if (f.channel.sourceId === sourceId) f.source = uploading;
+        work = upload(uploading);
+      }
+      if (work.next().done) {
+        for (const feed of feeds) if (feed.source === uploading) feed.preparing = false;
+        work = uploading = null;
       }
     };
     const makeFeed = choice => {
@@ -145,6 +171,7 @@
       if (!on) for (const feed of renderFeeds) feed.forceCapture = false;
       if (on) prepare();
       syncSources();
+      stepSources();
     };
     const update = (dt) => {
       if (!active || document.hidden) return;
@@ -162,9 +189,10 @@
           select(feed, choice); syncSources();
         }
       }
+      stepSources();
       // Observer poses update only when the renderer actually captures that source.
     };
-    const ready = feed => renderer.kind !== "webgl2" || renderer.cameraFeedReady(feed);
+    const ready = feed => renderer.kind !== "webgl2" || !feed.preparing && renderer.cameraFeedReady(feed);
     const warm = () => {
       let complete = true;
       for (const feed of feeds) if (!ready(feed)) { feed.forceCapture = true; complete = false; }
