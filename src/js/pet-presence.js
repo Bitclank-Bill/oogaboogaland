@@ -26,8 +26,8 @@
       } else pool.show(i, s.x, s.y, s.z, s.yaw, s.time / .55, s.incoming, null);
     }
   };
-  const apply = (cave, value, prior) => {
-    const pet = cave.pet, away = value?.trip > 0;
+  const apply = (cave, value, prior, away = value?.trip > 0) => {
+    const pet = cave.pet;
     const live = prior && value?.move && value.move === value.trip && prior.trip !== value.trip
       && !cave.ghostTrack && !cave.nonInteractive;
     cave.petAway = away;

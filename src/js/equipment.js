@@ -52,7 +52,7 @@
     scheduleRetry();
     return true;
   };
-  const roster = new Map(), remoteTracks = new WeakMap();
+  const roster = new Map(), remoteTracks = new WeakMap(), away = new Set();
   const wanted = (s) => {
     if (!state.supported) return false;
     const same = (other) => other && other.item === s.item && other.version === s.version;
@@ -175,6 +175,12 @@
   const receive = (msg) => {
     if (!state.supported || !msg || msg.t !== "equipment") return;
     if (msg.kind === "home") { BL.petPresence.receive(msg); return; }
+    if (msg.kind === "roster") {
+      if (!Array.isArray(msg.away) || msg.away.length > 256 || msg.away.some(name => typeof name !== "string")) return;
+      away.clear();
+      for (const name of msg.away) away.add(BL.characters.get(name)?.handle || name);
+      return;
+    }
     if (msg.kind === "snapshot") {
       if (!Array.isArray(msg.rows) || msg.rows.length > 32) return;
       const next = new Map();
@@ -203,7 +209,7 @@
     scheduleRetry();
     emit();
   };
-  const apply = (cave, value) => {
+  const apply = (cave, value, absent = value?.trip > 0) => {
     if (!cave || !BL.characterEquipment) return;
     // A character published anew from its owner's repository rebuilds this body first (character-live.js), and then
     // everything it wears goes back on.
@@ -212,25 +218,25 @@
     const pet = BL.characterLive?.pet?.(cave.traits.baked);
     const old = applied.get(cave);
     // A body still waiting on the wardrobe's chunk asks again once its retry step has passed (`loadWardrobe` keeps it).
-    if (!renewed && old && old.value === value && old.pet === pet && old.geometryEpoch === geometryEpoch) { if (old.wardrobe) loadWardrobe(); return; }
-    BL.petPresence?.apply(cave, value, old?.value);
+    if (!renewed && old && old.value === value && old.absent === absent && old.pet === pet && old.geometryEpoch === geometryEpoch) { if (old.wardrobe) loadWardrobe(); return; }
+    BL.petPresence?.apply(cave, value, old?.value, absent);
     // A character published from its owner's repository wears the look kept there, the account's equipment over it.
     const s = value ? value.selection : null, saved = value ? value.wardrobe || null : null;
     const wardrobe = BL.characterWardrobe ? BL.characterWardrobe.compose(cave, saved, pet) : saved;
     if (!wardrobeReady(wardrobe)) {
-      applied.set(cave, { value, pet, geometryEpoch, pending: true, wardrobe: true });
+      applied.set(cave, { value, pet, absent, geometryEpoch, pending: true, wardrobe: true });
       loadWardrobe(); return;
     }
     if (s && s.item !== "none" && !BL.equipmentHats.loaded(s.item, s.version)) {
       // A pending choice waits on the shared retry timer. Only installed geometry advances
       // the epoch and lets this same wearer try again; failed reads never wake the frame loop.
-      applied.set(cave, { value, pet, geometryEpoch, pending: true });
+      applied.set(cave, { value, pet, absent, geometryEpoch, pending: true });
       ensure(s); return;
     }
     BL.characterWardrobe?.apply(cave, wardrobe);
     BL.characterEquipment.apply(cave, s, value ? value.size : 100);
     if (cave.petAway && cave.pet) cave.pet.node.visible = false;
-    applied.set(cave, { value, pet, geometryEpoch, pending: false });
+    applied.set(cave, { value, pet, absent, geometryEpoch, pending: false });
   };
   const applyLocal = (cave) => apply(cave, account && state.supported ? state.record : EMPTY);
   const applyRemote = (cave, id, track) => {
@@ -245,8 +251,8 @@
     const live = cave.localBody && account && state.supported ? state.record
       : cave.ghostTrack && remotes.get(remoteTracks.get(cave));
     const value = live || saved;
-    if (value) apply(cave, value);
-    else if (applied.has(cave) || BL.characterLive?.pet?.(cave.traits.baked)) apply(cave, EMPTY);
+    const absent = live ? live.trip > 0 : away.has(cave.traits.name);
+    if (value || absent || applied.has(cave) || BL.characterLive?.pet?.(cave.traits.baked)) apply(cave, value || EMPTY, absent);
     if (!cave.ghostTrack && remoteTracks.has(cave)) remoteTracks.delete(cave);
   };
   // Only the hub with separate bodies needs offline appearances. The poll
@@ -310,7 +316,7 @@
       account = id; epoch++; intent++; reading = null;
       BL.petPresence?.reset(); state.loaded = false;
       state.supported = supported; state.record = EMPTY; savedWardrobe = null; state.busy = false; state.error = "";
-      remotes.clear(); loading.clear(); clearTimeout(retryTimer); retryTimer = 0; emit();
+      away.clear(); remotes.clear(); loading.clear(); clearTimeout(retryTimer); retryTimer = 0; emit();
       if (account && supported) refresh();
     }
   });

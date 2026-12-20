@@ -12,16 +12,26 @@ const showHome = (room, p, move = null) => {
     for (const home of room.petHomes || []) if (insideBedroom(home.key, p)) { next = home; break; }
   }
   const old = p.petHome;
-  if (old === next || !old && !next || old && next && old.key === next.key && old.id === next.id
+  // An attachment remembers a valid pose, never the previous room's private
+  // payload. After wake explicitly settle even an empty bedroom on that socket.
+  if (old === next || old === undefined && !p.bedroomPose && !next
+    || old && next && old.key === next.key && old.id === next.id
     && old.revision === next.revision && old.character === next.character) return;
   p.petHome = next;
-  const animate = move && (next || old).id === move.id && (next ? move.trip === next.trip : move.trip < 0);
+  const animate = move && (next || old)?.id === move.id && (next ? move.trip === next.trip : move.trip < 0);
   room.send(p.ws, { t: "equipment", kind: "home", move: animate ? move.trip : 0,
     home: next && { owner: next.owner, character: next.character, trip: next.trip, revision: next.revision, pet: next.pet } });
 };
 const refreshHomes = async (room, move = null) => {
   if (room.aquarium || room.env.CHARACTER_REPOS !== "1") return;
   const ticket = room.petRead = (room.petRead || 0) + 1;
+  // A roster Ooga has no socket after logout. Keep only its visible follower
+  // choice, independent of whether the owner shares a wardrobe or claims a room.
+  const roster = await room.env.DB.prepare(`SELECT p.login, p.id FROM players p
+    JOIN player_equipment e ON e.player_id = p.id
+    WHERE e.pet_trip > 0 AND p.banned_at IS NULL
+      AND lower(p.login) IN (SELECT value FROM json_each(?1)) ORDER BY p.id LIMIT 256`)
+    .bind(room.equipmentRoster()).all();
   const { results } = await room.env.DB.prepare(`SELECT m.room_key, p.login, p.id, e.revision, e.pet_trip, e.wardrobe
     FROM main_room_claims m JOIN character_repos r USING (player_id, repo_id)
     JOIN players p ON p.id = m.player_id JOIN player_equipment e USING (player_id)
@@ -35,6 +45,12 @@ const refreshHomes = async (room, move = null) => {
     const character = room.equipmentCharacter(row.login, row.id);
     if (character) homes.push({ key: row.room_key, id: row.id, owner: row.login, character,
       trip: row.pet_trip, revision: row.revision, pet: JSON.parse(row.wardrobe)?.pet || null });
+  }
+  const away = roster.results.map(row => room.equipmentCharacter(row.login, row.id)).filter(Boolean);
+  if (!room.petRoster || room.petRoster.length !== away.length || away.some((name, i) => room.petRoster[i] !== name)) {
+    room.petRoster = away;
+    for (const p of room.players.values()) if (p.equipmentReady)
+      room.send(p.ws, { t: "equipment", kind: "roster", away });
   }
   room.petHomes = homes;
   for (const p of room.players.values()) showHome(room, p, move);
@@ -54,7 +70,7 @@ const publish = (room, p, move = 0) => {
   const message = { t: "equipment", ...row(p) };
   // Appearance spans linked floors, but the owner's glyph belongs only at the owner's end.
   const local = move ? { ...message, move } : message;
-  for (const other of room.players.values()) if (other !== p && room.equipmentVisible(other.zone, p.zone))
+  for (const other of room.players.values()) if (other !== p && room.equipmentVisible(other, p))
     room.send(other.ws, other.zone === p.zone ? local : message);
   own(room, p, move);
 };
@@ -106,9 +122,10 @@ export const equipmentRoom = {
       if (p && answer.equipment) {
         // A hosted Studio can use a different session from the game. Check that the game's
         // original session survived account deletion before applying the recreated account's row.
-        if (p.equipmentSession !== tokenHash) await equipmentRoom.refresh(room, p);
+        const move = command?.away !== undefined && answer.status === 200 ? answer.equipment.trip : 0;
+        if (p.equipmentSession !== tokenHash) await equipmentRoom.refresh(room, p, true, move);
         else {
-          const changed = apply(room, p, answer.equipment, true, command?.away !== undefined && answer.status === 200 ? answer.equipment.trip : 0);
+          const changed = apply(room, p, answer.equipment, true, move);
           if (!changed && p.equipmentReady) own(room, p);
         }
       }
@@ -125,7 +142,7 @@ export const equipmentRoom = {
       return answer;
     });
   },
-  async refresh(room, p, tell = true) {
+  async refresh(room, p, tell = true, trip = 0) {
     if (!equipmentEnabled(room.env)) return;
     const session = p.equipmentSession;
     const record = typeof session === "string" && /^[a-f0-9]{64}$/.test(session)
@@ -134,7 +151,10 @@ export const equipmentRoom = {
       if (room.players.get(p.id) === p) room.evict(p, "revoked");
       return false;
     }
-    apply(room, p, record, tell);
+    // A trip may be the call that woke a hibernating aquarium. Its sweep
+    // can read the new row before the notification reaches the socket.
+    const moved = record.trip && p.equipment && record.trip !== p.equipment.trip;
+    apply(room, p, record, tell, moved && (trip === record.trip || room.aquarium) ? record.trip : 0);
     return true;
   },
   async refreshAll(room, notify = false) {
@@ -159,23 +179,27 @@ export const equipmentRoom = {
     if (!equipmentEnabled(room.env)) return;
     showHome(room, p);
     const rows = [];
-    for (const other of room.players.values()) if (other !== p && other.equipment && room.equipmentVisible(other.zone, p.zone)) rows.push(row(other));
+    for (const other of room.players.values()) if (other !== p && other.equipment && room.equipmentVisible(other, p)) rows.push(row(other));
+    if (room.petRoster) room.send(p.ws, { t: "equipment", kind: "roster", away: room.petRoster });
     room.send(p.ws, { t: "equipment", kind: "snapshot", rows });
     own(room, p);
+  },
+  peer(room, viewer, subject, together) {
+    if (!together) room.send(viewer.ws, { t: "equipment", kind: "remove", ids: [subject.id] });
+    else if (subject.equipment) room.send(viewer.ws, { t: "equipment", ...row(subject) });
   },
   moved(room, p, from) {
     if (!equipmentEnabled(room.env)) return;
     for (const other of room.players.values()) if (other !== p) {
-      const before = room.equipmentVisible(other.zone, from), after = room.equipmentVisible(other.zone, p.zone);
-      if (before && !after) room.send(other.ws, { t: "equipment", kind: "remove", ids: [p.id] });
-      else if (!before && after && p.equipment) room.send(other.ws, { t: "equipment", ...row(p) });
+      const before = room.equipmentVisible(other, p, from), after = room.equipmentVisible(other, p);
+      if (before !== after) equipmentRoom.peer(room, other, p, after);
     }
     equipmentRoom.snapshot(room, p);
   },
   changed(room, p) { if (equipmentEnabled(room.env)) { showHome(room, p); publish(room, p); } },
   left(room, p) {
     if (!equipmentEnabled(room.env)) return;
-    for (const other of room.players.values()) if (other !== p && room.equipmentVisible(other.zone, p.zone))
+    for (const other of room.players.values()) if (other !== p && room.equipmentVisible(other, p))
       room.send(other.ws, { t: "equipment", kind: "remove", ids: [p.id] });
   },
 };

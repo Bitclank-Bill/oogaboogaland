@@ -68684,10 +68684,16 @@ const equipmentAppChecks = async () => {
         E.receive({t:"equipment",kind:"snapshot",rows:[{id:72,revision:2,selection:${JSON.stringify(straw)},size:115}]});
         E.applyRemote(peer,72,track);E.applyRoster(track);
         const remote=BL.characterEquipment.size(track)===115 && BL.characterEquipment.selection(track)?.item===${JSON.stringify(item.id)};
+        E.receive({t:"equipment",kind:"roster",away:["w-s-bitcoin","getfoxy"]});
         E.receive({t:"equipment",kind:"remove",ids:[72]});E.applyRoster(track);
         const away=BL.characterEquipment.size(track)===110 && BL.characterEquipment.selection(track)?.item===${JSON.stringify(helmet.item)};
-        E.clear(peer);
-        return {offline,local,remote,away};
+        const native=BL.models.caveman(BL.contributors.traitsFor("getfoxy"));
+        E.applyRoster(native);
+        const absent=track.petAway && native.petAway;
+        E.receive({t:"equipment",kind:"roster",away:[]});E.applyRoster(track);E.applyRoster(native);
+        const recalled=!track.petAway && !native.petAway;
+        E.clear(peer);E.clear(native);
+        return {offline,local,remote,away,absent,recalled};
       } finally {stop();E.clear(track);}
     })()`);
     record("contract: a named outfit saves separately and the roster follows public, local and remote equipment",
