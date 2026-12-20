@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 import { CONTEXT, EXPIRES_HOURS, createCheck, policyOf, protectedFile } from "../../scripts/review-check.mjs";
 import { OPERATORS } from "../../scripts/character-operators.mjs";
@@ -52,19 +52,15 @@ test("only protected files need a review", () => {
 
 const root = new URL("../../", import.meta.url), text = (path) => readFileSync(new URL(path, root), "utf8");
 
-test("everything that runs with the App's key is protected, through its imports", () => {
-  const seen = new Set();
-  const follow = (path) => {
-    if (seen.has(path) || !existsSync(new URL(path, root))) return;
-    seen.add(path);
-    for (const [, from] of text(path).matchAll(/(?:from\s*|import\s*\(?\s*)["'](\.[^"']+)["']/g)) follow(new URL(from, new URL(path, root)).pathname.slice(root.pathname.length));
-  };
-  for (const name of readdirSync(new URL(".github/workflows/", root))) {
-    const workflow = text(`.github/workflows/${name}`);
-    if (workflow.includes("CHARACTER_APP_PRIVATE_KEY")) for (const [path] of workflow.matchAll(/scripts\/[\w-]+\.mjs/g)) follow(path);
-  }
-  assert.ok(seen.has("src/js/contributor-identities.js") && seen.has("scripts/character-account-rename.mjs"));
-  assert.deepEqual([...seen].filter((path) => !protectedFile([file(path)])), []);
+test("what runs with a secret or builds the site is protected, through its imports", () => {
+  const open = (paths) => paths.filter((path) => !protectedFile([file(path)]));
+  const named = readdirSync(new URL(".github/workflows/", root)).flatMap((name) => [...text(`.github/workflows/${name}`).matchAll(/\bnode (?:tooling\/)?([\w./-]+\.mjs)/g)].map(([, path]) => path));
+  assert.ok(named.length > 20);
+  assert.deepEqual(open(named), [], "every script a workflow runs");
+  assert.deepEqual(open(["scripts/character-identity.mjs", "scripts/character-account-rename.mjs", "src/js/contributor-identities.js", "src/js/profile-policy.js",
+    "scripts/distribution-modules.mjs", "scripts/distribution-audio.mjs", "scripts/ooga-chat.mjs"]), [], "what they and the Workers import");
+  assert.deepEqual(open(["src/js/equipment-hats.js", "src/js/equipment-wardrobe.js"]), [], "run by name");
+  assert.equal(open(["src/js/hud.js", "src/style.css", "scripts/serve.mjs", "test/run.mjs"]).length, 4, "and nothing else");
 });
 
 test("a change to the page's content policy needs a review, however it is made", async () => {
@@ -147,8 +143,25 @@ test("each push waits again, and an earlier change keeps the fixes asked of it",
   assert.equal(await f.look(6 + EXPIRES_HOURS), "success");
   f.reviews = [review("2 required fixes", HEAD), review("No required fixes", OLD)];
   assert.equal(await f.look(900), "failure", "a clean review of another change does not clear this one's fixes");
+  for (const warned of ["Possible malicious code: do not merge", "Something new"]) {
+    f.reviews = [review(warned, HEAD), review("No required fixes", OLD)];
+    assert.equal(await f.look(), "failure", "nor a warning of malicious code, or a verdict nobody can read");
+  }
   f.reviews = [review("No required fixes", HEAD), review("1 required fix", OLD)];
   assert.equal(await f.push(HEAD, a, 901), "pending", "a later review found something, so the earlier clean one is not enough");
+});
+
+test("fixes asked of a PR too large to compare do not expire", async () => {
+  const big = Array.from({ length: 300 }, (_, i) => file(`worker/src/${i}.js`)), f = world(big);
+  f.changes[OLD] = big;
+  f.reviews = [review("2 required fixes", OLD)];
+  assert.equal(await f.push(HEAD, big, 0), "pending");
+  assert.equal(await f.look(900), "pending");
+  f.reviews = [review("No required fixes", OLD)];
+  assert.equal(await f.push(HEAD, big, 901), "pending");
+  assert.equal(await f.look(901 + EXPIRES_HOURS), "success", "nothing was asked of it");
+  f.reviews.push(review("No required fixes"));
+  assert.equal(await f.push(HEAD, big, 910), "success", "its own review");
 });
 
 test("a queued commit is decided again, and only for the PR the queue holds", async () => {

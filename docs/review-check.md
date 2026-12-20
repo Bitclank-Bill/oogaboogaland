@@ -8,11 +8,14 @@ cannot change the check that judges it. The character App posts the status.
 
 ## Protected files
 
-`PROTECTED` in the script is the list: the Workers' source and migrations, the payment files, `.github/`, the Wrangler,
-header and package files, the scripts that workflows run with a write token or deploy secret and what those import, the
-scripts that build the site, and any change to the page's content policy or what comes before it in `src/index.html`.
-Generated data is left out (`GENERATED`, and the coordinates and
-fingerprints in `worker/src/rescue-routes.js`).
+- **By name** (`PROTECTED` in the script): the Workers' source and migrations, the payment files, `.github/`, the
+  Wrangler, header and package files, and the few `src/js` files a privileged script runs by name.
+- **By what uses it** (`reachable`): every script a workflow runs, the scripts that build the site, and all that those
+  and the Workers import, `src/js` included. It is followed afresh on each run, so nothing has to be added by hand.
+- **The page's content policy**, and anything before it in `src/index.html`.
+
+Generated data is left out (`GENERATED`, and the coordinates and fingerprints in `worker/src/rescue-routes.js`). So is
+the rest of the page's own code, and the tests: `site-artifact.yml` runs those in a job that can only read.
 
 ## What it says
 
@@ -26,7 +29,9 @@ fingerprints in `worker/src/rescue-routes.js`).
 - **Merging `rock` in keeps the review**, as long as the PR's own changes and the lines around them come out the same. If
   `rock` changed something right beside them and Watchtower has nothing new to post, the wait below or an admin settles it.
 - **Putting an earlier change back** brings back the fixes asked of it. A clean review of it counts only if no later
-  review asked for fixes.
+  review asked for fixes, and a malicious code warning on it stays until a maintainer settles it.
+- **A PR of 300 files or more** cannot be compared with its last review, since GitHub does not list them all. If fixes
+  were still asked of it, it waits for a new review, with no expiry.
 - **The merge queue's commit is decided again**, when it is queued and whenever a review changes the answer, so a review
   that asks for fixes while the queue is still testing stops the merge.
 
@@ -61,7 +66,7 @@ gh workflow run review-check.yml -f pr=1234 -f head=<full SHA> -f reason="Sign-i
 ## Making it required
 
 The status is only information until `rock`'s branch protection requires it. To require it, add **Watchtower review** to
-the required checks, bound to the character App, once open PRs carry the status. `pages.yml` already posts it on the
+the required checks, bound to the character App, once open PRs carry the status. `site-artifact.yml` already posts it on the
 generated commits it pushes to `rock`. To stop requiring it, take it off that list.
 
 It stops accidents, not a maintainer set on getting round it: an admin can change the rule, and anyone who can push a

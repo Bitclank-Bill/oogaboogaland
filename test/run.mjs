@@ -62171,25 +62171,28 @@ const repoIslandChecks = (BL, island) => {
 // A part missing from CI's matrix would drop its checks without a failure anywhere.
 const unitWorkflowChecks = () => {
   const parts = (file, list) => (readFileSync(join(root, ".github/workflows", file), "utf8").match(list)?.[1] || "").split(/[, +]+/).sort().join();
-  const run = parts("tests.yml", /^ +part: \[([^\]]+)\]$/m), commit = parts("pages.yml", /^ +unit_parts=\(([^)]+)\)$/m), all = [...UNIT_PART_NAMES].sort().join();
+  const run = parts("tests.yml", /^ +part: \[([^\]]+)\]$/m), commit = parts("site-artifact.yml", /^ +part: \[([^\]]+)\]$/m), all = [...UNIT_PART_NAMES].sort().join();
   record("unit tier: CI's matrix and the generated commit each run every part once", run === all && commit === all, JSON.stringify({ run, commit, all }));
 };
 const artifactUnitProof = () => {
-  const workflow = readFileSync(join(root, ".github/workflows/pages.yml"), "utf8");
-  const script = workflow.split("      - name: Commit contributors and the activity snapshot\n        run: |\n")[1]?.split("        env:\n")[0]?.replace(/^          /gm, "");
-  if (!script) return { parsed: false };
+  const workflow = readFileSync(join(root, ".github/workflows/site-artifact.yml"), "utf8");
+  const shell = (step) => workflow.split(`      - name: ${step}\n`)[1]?.split("        run: |\n")[1]?.split("        env:\n")[0]?.replace(/^          /gm, "");
+  const commit = shell("Commit contributors and the activity snapshot"), finish = shell("Fast-forward rock to the tested commit");
+  const unit = workflow.split("\n  unit:\n")[1]?.split("\n  finish:\n")[0];
+  if (!commit || !finish || !unit) return { parsed: false };
+  // The tests' own job can only read: no write permission, secret or kept credential.
+  const readOnly = unit.includes("npm run test:unit") && unit.includes("persist-credentials: false") && !/: write|secrets\.|\btoken:|github\.token/.test(unit);
   // Execute the workflow's actual shell with local command doubles. No Git
-  // state, credentials or network is touched, and npm never recurses into us.
+  // state, credentials or network is touched.
   const doubles = `
     git() {
       if [ "$1" = diff ]; then return "$CHANGED"; fi
       if [ "$1" = rev-parse ]; then printf '%s\\n' generated-sha; return; fi
       printf 'git|%s\\n' "$*"
-      if [ "$1" = push ] && [ "$3" = HEAD:rock ]; then return "$PUSH_EXIT"; fi
+      if [ "$1" = push ] && [ "$3" = generated-sha:rock ]; then return "$PUSH_EXIT"; fi
     }
     node() { return 0; }
     sleep() { PUSH_EXIT="$RETRY_EXIT"; }
-    npm() { printf 'npm|%s|%s\\n' "$GH_TOKEN$GITHUB_TOKEN$UNIT_STATUS_TOKEN" "$*"; return "$UNIT_EXIT"; }
     gh() {
       case "$*" in *"/compare/merged-sha...rock "*) printf '%s\\n' "$COMPARE"; return 0;; esac
       printf 'gh|%s|%s\\n' "$GH_TOKEN" "$*"
@@ -62200,31 +62203,37 @@ const artifactUnitProof = () => {
       return 0
     }
   `;
-  const dir = mkdtempSync(join(tmpdir(), "ooga-artifact-unit-")), rows = [];
+  const branch = "automation/site-artifact-123-1", dir = mkdtempSync(join(tmpdir(), "ooga-artifact-unit-")), rows = [{ name: "read-only tests", ok: readOnly }];
+  const run = (script, env) => {
+    const output = join(dir, "output");
+    writeFileSync(output, "");
+    const result = spawnSync("bash", ["-e", "-c", doubles + script], { cwd: dir, encoding: "utf8", timeout: 5000,
+      env: { ...process.env, GH_TOKEN: "character-app", GITHUB_TOKEN: "character-app", UNIT_STATUS_TOKEN: "actions-job", GITHUB_REPOSITORY: "fixture/repo", GITHUB_OUTPUT: output,
+        GITHUB_SERVER_URL: "https://github.com", GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "1", GITHUB_SHA: "merged-sha", STATUS_FAIL: "none", ...env } });
+    const lines = result.stdout.split("\n"), statuses = lines.filter(l => l.startsWith("gh|") && l.includes("context=Unit ·"));
+    const identity = !result.error && statuses.every(l => l.startsWith("gh|actions-job|api repos/fixture/repo/statuses/generated-sha ")
+      && l.includes("target_url=https://github.com/fixture/repo/actions/runs/123"));
+    return { status: result.status, lines, statuses, identity, output: readFileSync(output, "utf8"), all: result.stdout + result.stderr,
+      cleaned: lines.at(-2) === `git|push origin --delete ${branch}` };
+  };
   try {
-    for (const [name, changed, unit, status, push, compare = "", retry = push] of [["pass", 1, 0, "none", 0], ["fail", 1, 1, "none", 0],
-      ["status", 1, 0, "success", 0], ["pending", 1, 0, "pending", 0], ["unchanged", 0, 0, "none", 0], ["concurrent", 1, 0, "none", 1, "ahead 0"],
-      ["diverged", 1, 0, "none", 1, "diverged 2"], ["superseded", 1, 0, "none", 1, "ahead 1"],
-      ["late status", 1, 0, "none", 1, "identical 0", 0]]) {
-      const result = spawnSync("bash", ["-e", "-c", doubles + script], { cwd: dir, encoding: "utf8", timeout: 5000,
-        env: { ...process.env, GH_TOKEN: "character-app", GITHUB_TOKEN: "character-app", UNIT_STATUS_TOKEN: "actions-job", GITHUB_REPOSITORY: "fixture/repo",
-          GITHUB_SERVER_URL: "https://github.com", GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "1", GITHUB_SHA: "merged-sha", RUNNER_TEMP: dir, COMPARE: compare,
-          CHANGED: String(changed), UNIT_EXIT: String(unit), STATUS_FAIL: status, PUSH_EXIT: String(push), RETRY_EXIT: String(retry) } });
-      const lines = result.stdout.split("\n"), ran = lines.findIndex(l => l.startsWith("npm||") && l.endsWith(" run test:unit")), pushed = lines.indexOf("git|push origin HEAD:rock");
-      const pending = lines.findIndex(l => l.includes("state=pending")), success = lines.findIndex(l => l.includes("state=success") && l.includes("context=Unit ·"));
-      const failure = lines.findIndex(l => l.includes("state=failure")), cleaned = lines.at(-2) === "git|push origin --delete automation/site-artifact-123-1";
-      const superseded = lines.some(l => l.startsWith("::notice::rock moved past merged-sha"));
-      const statuses = lines.filter(l => l.startsWith("gh|") && l.includes("context=Unit ·"));
-      const identity = statuses.every(l => l.startsWith("gh|actions-job|api repos/fixture/repo/statuses/generated-sha ")
-        && l.includes("target_url=https://github.com/fixture/repo/actions/runs/123"));
-      const ok = !result.error && identity && (name === "unchanged" ? result.status === 0 && ran < 0 && pushed < 0 && !statuses.length && !cleaned
-        : !cleaned ? false
-        : name === "pass" || name === "late status" ? result.status === 0 && pending < ran && ran < success && success < pushed && !superseded
-        : name === "superseded" ? result.status === 0 && success > ran && pushed > success && superseded
-        : name === "concurrent" || name === "diverged" ? result.status !== 0 && success > ran && pushed > success && !superseded
-        : result.status !== 0 && pushed < 0 && (name === "fail" ? failure > ran && ran > pending && success < 0
-          : name === "status" ? success > ran && ran > pending : ran < 0 && pending >= 0));
-      rows.push({ name, ok, status: result.status, output: ok ? "" : result.stdout + result.stderr });
+    const handed = `sha=generated-sha\nbranch=${branch}\n`;
+    for (const [name, changed, fail] of [["commit", 1, "none"], ["unchanged", 0, "none"], ["pending", 1, "pending"]]) {
+      const r = run(commit, { CHANGED: String(changed), STATUS_FAIL: fail }), staged = r.lines.includes(`git|push origin HEAD:refs/heads/${branch}`);
+      const ok = r.identity && !r.lines.some(l => l.includes(":rock")) && (name === "unchanged" ? r.status === 0 && !staged && !r.output && !r.statuses.length && !r.cleaned
+        : staged && r.statuses.length === 1 && r.statuses[0].includes("state=pending") && (name === "commit" ? r.status === 0 && r.output === handed && !r.cleaned : r.status !== 0 && !r.output && r.cleaned));
+      rows.push({ name, ok, status: r.status, output: ok ? "" : r.all });
+    }
+    for (const [name, unitResult, status, push, compare = "", retry = push] of [["pass", "success", "none", 0], ["fail", "failure", "none", 0], ["cancelled", "cancelled", "none", 0],
+      ["status", "success", "success", 0], ["concurrent", "success", "none", 1, "ahead 0"], ["diverged", "success", "none", 1, "diverged 2"],
+      ["superseded", "success", "none", 1, "ahead 1"], ["late status", "success", "none", 1, "identical 0", 0]]) {
+      const r = run(finish, { ARTIFACT_SHA: "generated-sha", ARTIFACT_BRANCH: branch, UNIT_RESULT: unitResult, COMPARE: compare, STATUS_FAIL: status, PUSH_EXIT: String(push), RETRY_EXIT: String(retry) });
+      const pushed = r.lines.indexOf("git|push origin generated-sha:rock"), success = r.lines.findIndex(l => l.includes("state=success") && l.includes("context=Unit ·"));
+      const superseded = r.lines.some(l => l.startsWith("::notice::rock moved past merged-sha"));
+      const ok = r.identity && r.cleaned && r.statuses.length === 1 && (name === "fail" || name === "cancelled" ? r.status !== 0 && pushed < 0 && success < 0 && r.statuses[0].includes("state=failure")
+        : name === "status" ? r.status !== 0 && pushed < 0 && success >= 0
+        : pushed > success && success >= 0 && superseded === (name === "superseded") && (r.status === 0) === (name !== "concurrent" && name !== "diverged"));
+      rows.push({ name, ok, status: r.status, output: ok ? "" : r.all });
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
   return { parsed: true, rows };

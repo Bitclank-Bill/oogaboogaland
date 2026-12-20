@@ -2,7 +2,7 @@
 // workflows, production config) needs a clean Watchtower review of the change it merges. Every other PR passes at
 // once. Run from rock alone by .github/workflows/review-check.yml with the character App's token; PR files are read
 // as text through the API and never executed. See docs/review-check.md.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createGitHub } from "./character-github.mjs";
 import { OPERATORS } from "./character-operators.mjs";
@@ -12,6 +12,8 @@ export const CONTEXT = "Watchtower review";
 export const EXPIRES_HOURS = 4;
 const waiting = (pr) => `Waiting for Watchtower on #${pr.number}: `, expired = (pr) => `Expired on #${pr.number}: no Watchtower review in ${EXPIRES_HOURS} hours`;
 
+const NEEDS_MAINTAINER = "Watchtower's verdict on this change needs a maintainer";
+
 const PROTECTED = [
   /^\.github\//,
   /^(worker\/)?package(-lock)?\.json$/,
@@ -19,12 +21,9 @@ const PROTECTED = [
   /(^|\/)_headers$/,
   /^worker\/(chat\/)?(src|migrations)\//,
   /^src\/js\/(donations|donation-popup|factory-kiosk[^/]*|qr)\.js$/,
-  // What the workflows run with a write token or a deploy secret, and all it imports (the test follows the imports).
-  /^scripts\/(review-check|characters?(-[^/]+)?|ci-priority|contributor-[^/]+|equipment-[^/]+|sync-characters|jumbotron-data)\.mjs$/,
-  /^src\/js\/(contributor-identities|character-catalog-schema)\.js$/,
-  /^test\/browser\.mjs$/,
-  // What writes the page's content policy into the built site.
-  /^scripts\/(build|site|distribution-minify|offline-lounge)\.mjs$/,
+  /^(worker\/chat\/stage|test\/browser)\.mjs$/,
+  // Run by equipment-pieces.yml and the deploys through `vm`, which no import shows.
+  /^src\/js\/(equipment-(hats|wardrobe)|activity-repos)\.js$/,
 ];
 // Generated data, with no code in it.
 const GENERATED = [/^\.github\/character-bundles\/[^/]+\.json$/, /^worker\/src\/[^/]+\.gen\.json$/];
@@ -32,6 +31,25 @@ const ROUTES = "worker/src/rescue-routes.js";
 const ROUTE_DATA = /^(export const RESCUE_ROUTE_(SOURCE|REVISION) = '[0-9a-f]{64}';|export const RESCUE_ROUTE_LIMITED = Object\.freeze\(\[[\d,]*\]\);|[\s[\]\d,-]*)$/;
 
 const PAGE = "src/index.html";
+
+// The code that runs with a Worker's secrets or a workflow's token, or builds the site and its content policy, followed
+// through its imports. Read from this checkout, which is rock's: a PR that adds an import changes a file already here.
+const root = new URL("../", import.meta.url);
+let reached = null;
+export const reachable = () => {
+  if (reached) return reached;
+  reached = new Set();
+  const text = (path) => readFileSync(new URL(path, root), "utf8");
+  const follow = (path) => {
+    if (reached.has(path) || !existsSync(new URL(path, root))) return;
+    reached.add(path);
+    if (/\.m?js$/.test(path)) for (const [, from] of text(path).matchAll(/(?:\bfrom|\bimport)\s*\(?\s*["'](\.[^"']+)["']/g)) follow(new URL(from, new URL(path, root)).pathname.slice(root.pathname.length));
+  };
+  for (const dir of ["worker/src/", "worker/chat/src/"]) for (const name of readdirSync(new URL(dir, root), { recursive: true })) if (/\.m?js$/.test(name)) follow(dir + name);
+  for (const name of readdirSync(new URL(".github/workflows/", root))) for (const [path] of text(`.github/workflows/${name}`).matchAll(/scripts\/[\w-]+\.mjs/g)) follow(path);
+  for (const [name, command] of Object.entries(JSON.parse(text("package.json")).scripts)) if (/^build(:|$)/.test(name)) for (const [path] of command.matchAll(/scripts\/[\w-]+\.mjs/g)) follow(path);
+  return reached;
+};
 
 const changedLines = (file) => (file.patch || "").split("\n").filter((line) => /^[+-]/.test(line));
 // The page from its first byte to the end of its one policy element, so nothing can be slipped in ahead of it either.
@@ -47,7 +65,7 @@ export const protectedFile = (files) => {
     const lines = changedLines(file);
     if (file.filename === ROUTES && file.status === "modified" && lines.length && lines.every((line) => ROUTE_DATA.test(line.slice(1)))) continue;
     for (const path of [file.filename, file.previous_filename])
-      if (path && PROTECTED.some((rule) => rule.test(path)) && !GENERATED.some((rule) => rule.test(path))) return path;
+      if (path && (reachable().has(path) || PROTECTED.some((rule) => rule.test(path))) && !GENERATED.some((rule) => rule.test(path))) return path;
   }
   return null;
 };
@@ -90,24 +108,29 @@ export const decide = async (gh, pr, bot, statuses, now = Date.now(), restart = 
     return { commit: review.commit_id, verdict, clean: verdict === "No required fixes", fixes: /^\d+ required fix(es)?$/.test(verdict) };
   });
   // A warning of malicious code, or a verdict that cannot be read, holds through later pushes and never expires.
-  if (reports.length && !reports[0].clean && !reports[0].fixes) return { state: "failure", description: "Watchtower's last verdict needs a maintainer" };
+  if (reports.length && !reports[0].clean && !reports[0].fixes) return { state: "failure", description: NEEDS_MAINTAINER };
   // The newest review of this change speaks for it, even after reviews of others: a push can put an earlier change back.
-  let change, asked = false;
+  let change, asked = false, unknown = false;
   const compared = new Map();
   for (const report of reports) {
     let covers = report.commit === head;
     if (!covers) {
       if (change === undefined) change = await ownChange(gh, head);
-      if (change !== null && !compared.has(report.commit)) compared.set(report.commit, change === await ownChange(gh, report.commit));
-      covers = compared.get(report.commit) || false;
+      if (change !== null && !compared.has(report.commit)) compared.set(report.commit, await ownChange(gh, report.commit));
+      const reviewed = change === null ? null : compared.get(report.commit);
+      covers = reviewed !== null && reviewed === change;
+      unknown ||= reviewed === null && !report.clean;
     }
     if (covers && report.fixes) return { state: "failure", description: `Watchtower asked for ${report.verdict.replace("required ", "").replace(/^1 fixes$/, "1 fix")}` };
+    if (covers && !report.clean) return { state: "failure", description: NEEDS_MAINTAINER };
     // Fixes asked of a later change may be about what this one has too, so that one needs a new look.
     if (covers && !asked) return { state: "success", description: `Clean review of ${report.commit.slice(0, 7)}` };
     if (covers) break;
     asked ||= !report.clean;
   }
   if (pr.draft) return { state: "pending", description: `Draft on #${pr.number}: Watchtower reviews it once it is ready` };
+  // Too large to compare with a change that still had something asked of it, so it may be the same one: no expiry.
+  if (unknown) return { state: "pending", description: `Needs a new review on #${pr.number}: too many files to compare with the last` };
 
   // The wait is timed by this App's own status, which a commit's date cannot change: the last one it posted on this head
   // for this PR. A push, or becoming ready, posts a new one even on a commit that has waited or expired before.
@@ -181,7 +204,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const gh = createGitHub(env.GITHUB_REPOSITORY, env.REVIEW_CHECK_TOKEN), check = createCheck(gh, `${env.REVIEW_CHECK_APP}[bot]`);
   const run = event.workflow_run, { pr, head, reason } = event.inputs || {};
   if (pr && !/^[1-9][0-9]{0,8}$/.test(pr)) throw new Error("pr must be a PR number");
-  if (run?.event === "merge_group") await check.queued(run);
+  if (run?.event === "merge_group") {
+    await check.queued(run);
+    await check.sweep();
+  }
   else if (reason && !pr) throw new Error("An override needs a PR number");
   else if (reason) await check.override(Number(pr), head, reason, [env.GITHUB_ACTOR, env.GITHUB_TRIGGERING_ACTOR]);
   else if (pr) await check.inspect(await gh.api(`pulls/${pr}`));
