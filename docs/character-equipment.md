@@ -271,7 +271,7 @@ first time a body on the page wears one, in the studio the first one previewed).
 ### The equipment pipeline
 
 After character or equipment changes reach `rock`, `.github/workflows/equipment-pieces.yml`
-opens or refreshes one PR from `automation/equipment-pieces`. The read-only job runs
+proposes one item on a new `automation/equipment-item-<run>-<attempt>` branch. The read-only job runs
 `node scripts/equipment-pieces.mjs --author untracked/equipment-pieces` without secrets.
 It counts each wardrobe
 piece once, including new, restored, retired and renamed pieces and changes to creator
@@ -296,16 +296,18 @@ and verifies each new owner, hat hook and source hash against the checkout of `r
 It regenerates the browser and Worker files without executing
 character code. With no changes to publish, the workflow closes the PR.
 
-The maintainer's local Watchtower job reviews nonempty equipment batches from
+The maintainer's local Watchtower job reviews individual equipment PRs from
 `obl-character-bundles[bot]` targeting `rock`. Each new revision needs a clean review,
 a complete equipment-only diff and passing checks, including the Worker tests, before
 Watchtower sends it to the merge queue.
 
-To preview a piece in the studio (`npm run character:studio -- <handle>`) or give a
-generic name ("X's shirt") a better one, add the `hold` label before Watchtower queues
-the PR. Edit names in `labels.json` on that branch. The next run keeps names added,
-changed or taken away on the branch and takes every other name from `rock` (`--labels`).
-Remove `hold` when the batch can proceed.
+Each PR updates one hat or one wardrobe version, with its credits, archive and
+generated files. The catalogs share generated files, so an open equipment PR
+finishes first. Merging it triggers a fresh extraction from `rock` for the next item.
+The workflow leaves existing PRs and their branches alone. To pause for a Studio
+preview, add `hold` before the PR queues. For a reviewed name, edit `labels.json`
+on `rock` through a PR. The next extraction picks it up. After manually closing
+an item, correct the source and rerun **Propose equipment pieces** if needed.
 
 The wardrobe is kept in `player_equipment.wardrobe` (migration
 `0014_player_wardrobe.sql`), checked JSON under the hat's revision, so a save of
@@ -370,7 +372,7 @@ records under `src/equipment/hats/`. Identical content reuses its existing hash;
 a no-op authoring pass leaves the current version unchanged. A changed hat advances
 only that item's current version in `catalog.json`. The stable item ID
 does not change. All previous archives and their index entries stay committed.
-The equipment batch or a separate reviewed PR carries the updated catalog and archives. A source edit alone never advances a wearable version.
+The individual equipment proposal or a separate reviewed PR carries the updated catalog and archives. A source edit alone never advances a wearable version.
 
 These initial hats come from custom JavaScript, so creator changes still require
 an approved manual code release and character-catalog baseline handoff. The

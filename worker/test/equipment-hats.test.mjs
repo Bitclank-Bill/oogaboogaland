@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { authorEquipmentHats, checkEquipmentHatSources, extractHat, hatHash, HAT_SOURCES, sourceDefinitions, writeEquipmentHats } from "../../scripts/equipment-hats.mjs";
+import { applyEquipment } from "../../scripts/equipment-pieces.mjs";
 import { checkHatUpdate, proposeHats } from "../../scripts/equipment-hat-batch.mjs";
 import { renameSource } from "../../scripts/character-rename.mjs";
 import { equipmentHats as hatContract } from "../src/equipment-hats.js";
@@ -804,6 +805,9 @@ test("normal archive builds allow one-file character edits; explicit authoring r
     const extra = join(folder, "src/characters/NewOwner.js");
     const newSource = (hook) => `BL.characters.add({handle:"NewOwner",joined:1,lastCommit:2,dress:{hat(k,v){${hook}}}});`;
     writeFileSync(extra, newSource("throw new Error('broken');"));
+    const writer = join(folder, "writer");
+    cpSync(join(folder, "src"), join(writer, "src"), { recursive: true });
+    mkdirSync(join(writer, "worker/src"), { recursive: true });
     const proposed = proposeHats(folder, () => {});
     assert.deepEqual(proposed.failed.map((row) => row.id), ["NewOwner"]);
     assert.deepEqual(proposed.published.map((row) => row.id), [first.id]);
@@ -819,6 +823,15 @@ test("normal archive builds allow one-file character edits; explicit authoring r
     assert.deepEqual(fresh.published.map((row) => row.id), ["newowner-hat"]);
     assert.equal(sourceDefinitions(folder).at(-1).creator, "NewOwner");
     checkHatUpdate(folder, next.items, definitions);
+    // Two fitted changes must land in separate proposals, with the second
+    // registration and its archives kept out of the first.
+    cpSync(extra, join(writer, "src/characters/NewOwner.js"));
+    const authored = join(folder, "src/equipment");
+    assert.equal(applyEquipment(writer, authored).id, first.id);
+    assert.deepEqual(sourceDefinitions(writer), definitions);
+    assert.deepEqual(JSON.parse(readFileSync(join(writer, "src/equipment/hats/catalog.json"))), next);
+    assert.equal(applyEquipment(writer, authored).id, "newowner-hat");
+    assert.deepEqual(sourceDefinitions(writer), sourceDefinitions(folder));
     const valid = readFileSync(extra, "utf8");
     rmSync(extra);
     assert.throws(() => checkHatUpdate(folder, next.items, definitions), /Missing or already registered/);
