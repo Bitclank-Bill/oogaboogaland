@@ -319,7 +319,10 @@
       const img=art[k]=new Image();
       img.onload=()=>{
         if(k==="tokens" || k==="icons" || k==="north")art[k]=cutouts(img,k==="north");
-        loaded();
+        // Unlike the cutouts, the portraits have not yet been read. A
+        // deferred decode would block the first cabinet texture upload.
+        if(k==="cast" && img.decode)img.decode().then(loaded,loaded);
+        else loaded();
       };
       img.onerror=loaded;img.src=BL.pokerSlotArt[k];
     }

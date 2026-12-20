@@ -134,6 +134,7 @@
     const near=(x,y,z)=>{
       if(Math.abs(rooms[0].y-y)>.5)return -1;
       if(inside>=0){
+        if(!basement.suiteDoors[inside])return -1;
         const at=basement.suiteDoors[inside].table.position;
         return Math.hypot(at.x-x,at.z-z)<4.8 && (!net.state.me || closed())?inside:-1;
       }
@@ -157,6 +158,7 @@
         if(inside>=0 && q.sign===rooms[inside].sign && i!==inside && b<.6 && b<a)return false;
         if(inside===i && a>0 && b<=0 && feet>q.y+1)return false;
         if(a>0 || b<=0)continue;
+        if(!basement.suiteDoors[i])return false;
         if(net.state.room!=="live")return !net.state.me;
         const v=views[i];
         return feet<=q.y+1 && !!v.admitted;
@@ -202,6 +204,7 @@
       const pair=z<=-12?0:z>=12?4:2;
       for(let i=0;i<rooms.length;i++){
         const v=views[i],d=basement.suiteDoors[i];
+        if(!d)continue;
         const shown=inside>=0 && i%2===inside%2?inside===i:i===pair+i%2;
         if(shown && !d.room.visible)basement.suiteLight(rooms[i]);
         d.room.visible=shown;
@@ -222,7 +225,7 @@
     return {get index(){return inside;},
       // The room the visitor is in by the server's word, whose table they may follow and play, or -1. The server must have
       // heard them cross the sill before it lets them follow, so it counts a moment after the step in.
-      get admitted(){return inside>=0 && performance.now()>=settled && net.state.room==="live" && views[inside].admitted?inside:-1;},
+      get admitted(){return inside>=0 && basement.suiteDoors[inside] && performance.now()>=settled && net.state.room==="live" && views[inside].admitted?inside:-1;},
       // That room as the server tells it: whether its table has or had a game this session (`table`), and whether this
       // visitor may open one (`mayHost`).
       get view(){return inside>=0?views[inside]:NOWHERE;},

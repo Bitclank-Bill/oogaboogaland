@@ -20,15 +20,15 @@ const bothRooms = digest => ["island", "emberden-aquarium"].map(name => ({ name,
 const setup = (t) => {
   const DB = memoryD1(new URL("../migrations/", import.meta.url)), told = [];
   DB.raw.prepare("INSERT INTO players (id, login, created_at, last_login_at) VALUES (100, 'w-s-bitcoin', 0, 0), (200, 'someone', 0, 0)").run();
-  const gh = { exists: true, owner: 100, login: "w-s-bitcoin", head: SHA(1), manifest: '{"standard":1,"characters":["w-s-bitcoin"]}', files: { [SHA(1)]: CANONICAL }, calls: [] };
+  const gh = { name: "ooga-characters", folder: "characters", exists: true, owner: 100, login: "w-s-bitcoin", head: SHA(1), manifest: '{"standard":1,"characters":["w-s-bitcoin"]}', files: { [SHA(1)]: CANONICAL }, calls: [] };
   const saved = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
     gh.calls.push(String(url));
     const u = new URL(url), headers = init.headers || {};
     if (u.host === "api.github.com") {
-      if ((u.pathname === "/repositories/555" || u.pathname === "/repos/w-s-bitcoin/ooga-characters") && !gh.exists) return new Response("{}", { status: 404 });
-      if (u.pathname === "/repositories/555" || u.pathname === "/repos/w-s-bitcoin/ooga-characters")
-        return Response.json({ id: 555, full_name: "w-s-bitcoin/ooga-characters", private: false, visibility: "public", default_branch: "main",
+      if ((u.pathname === "/repositories/555" || u.pathname === `/repos/w-s-bitcoin/${gh.name}`) && !gh.exists) return new Response("{}", { status: 404 });
+      if (u.pathname === "/repositories/555" || u.pathname === `/repos/w-s-bitcoin/${gh.name}`)
+        return Response.json({ id: 555, full_name: `w-s-bitcoin/${gh.name}`, private: false, visibility: "public", default_branch: "main",
           owner: { type: "User", id: gh.owner, login: gh.login } });
       if (u.pathname === "/repositories/555/commits/HEAD") {
         if (!gh.exists) return new Response("{}", { status: 404 });
@@ -39,8 +39,10 @@ const setup = (t) => {
     }
     if (u.host === "raw.githubusercontent.com") {
       const [, , , sha, ...rest] = u.pathname.split("/"), path = rest.join("/");
+      if (path === "main-room/room.json" && gh.room) return new Response(gh.room);
+      if (path === "wardrobe/outfits.json" && gh.outfits) return new Response(gh.outfits);
       if (path === "ooga.json" && gh.manifest) return new Response(gh.manifest);
-      if (path === "characters/w-s-bitcoin/character.json" && gh.files[sha]) return new Response(gh.files[sha]);
+      if (path === `${gh.folder}/w-s-bitcoin/character.json` && gh.files[sha]) return new Response(gh.files[sha]);
     }
     return new Response("missing", { status: 404 });
   };
@@ -275,14 +277,14 @@ test("character repos: a character the manifest stops naming is withdrawn", asyn
   assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM character_repos").get().n, 0);
 });
 
-test("character repos: no repository costs one look a day, and one that goes away withdraws what it published", async (t) => {
+test("character repos: an account without a repository checks both names once a day, and one that goes away withdraws what it published", async (t) => {
   const { DB, env, gh, told, me } = setup(t);
   gh.exists = false;
   await syncOnVisit(env, me);
-  assert.deepEqual(gh.calls, ["https://api.github.com/repos/w-s-bitcoin/ooga-characters"]);
+  assert.deepEqual(gh.calls, ["https://api.github.com/repos/w-s-bitcoin/ooga", "https://api.github.com/repos/w-s-bitcoin/ooga-characters"]);
   assert.deepEqual({ ...DB.raw.prepare("SELECT repo_id, error FROM character_repos").get() }, { repo_id: null, error: null });
   await syncOnVisit(env, me);
-  assert.equal(gh.calls.length, 1, "looked for again only after a day");
+  assert.equal(gh.calls.length, 2, "neither name looked for again until the next day");
   // Made since: found the next day.
   gh.exists = true;
   DB.raw.prepare("UPDATE character_repos SET checked_at = checked_at - 86400").run();
@@ -401,21 +403,25 @@ const withApp = (t, setupResult) => {
   Object.assign(env, { CHARACTER_APP_ID: "7", CHARACTER_APP_KEY: KEY.privateKey, CHARACTER_APP_SLUG: "ooga-booga-land", SITE_ORIGIN: "https://site.test" });
   globalThis.fetch = async (url, init = {}) => {
     const u = new URL(url), auth = init.headers?.authorization || "";
-    if (u.host === "api.github.com" && u.pathname === "/repos/w-s-bitcoin/ooga-characters/installation") {
+    if (u.host === "api.github.com" && u.pathname === `/repos/w-s-bitcoin/${gh.name}/installation`) {
       gh.jwts.push(auth.slice(7));
       return gh.installed ? Response.json({ id: 9 }) : new Response("{}", { status: 404 });
     }
     if (u.host === "api.github.com" && u.pathname === "/app/installations/9/access_tokens") { gh.tokens.push(JSON.parse(init.body)); return Response.json({ token: "t1" }); }
-    if (u.host === "api.github.com" && u.pathname.startsWith("/repos/w-s-bitcoin/ooga-characters/contents/")) {
+    if (u.host === "api.github.com" && u.pathname.startsWith(`/repos/w-s-bitcoin/${gh.name}/contents/`)) {
       assert.equal(auth, "Bearer t1");
-      const path = u.pathname.slice("/repos/w-s-bitcoin/ooga-characters/contents/".length);
+      const path = u.pathname.slice(`/repos/w-s-bitcoin/${gh.name}/contents/`.length);
       if (init.method === "PUT") {
         const body = JSON.parse(init.body), text = Buffer.from(body.content, "base64").toString();
         gh.writes.push({ path, sha: body.sha || null, author: body.author, message: body.message });
-        if (path === "ooga.json") gh.manifest = text;
+        if (path === "wardrobe/outfits.json") {
+          if (body.sha !== "w1") return new Response("{}", { status: 409 });
+          gh.outfits = text; gh.head = SHA(7); gh.files[gh.head] = CANONICAL;
+        } else if (path === "ooga.json") gh.manifest = text;
         else { if ((body.sha || null) !== gh.blob) return new Response("{}", { status: 409 }); gh.head = SHA(gh.writes.length + 6); gh.files[gh.head] = text; gh.blob = "b" + gh.writes.length; }
         return Response.json({ commit: { sha: gh.head } });
       }
+      if (path === "wardrobe/outfits.json") return Response.json({ type: "file", sha: "w1", encoding: "base64", content: Buffer.from(gh.outfits).toString("base64") });
       if (!(path === "ooga.json" ? gh.manifest : gh.blob)) return new Response("{}", { status: 404 });
       if (path === "ooga.json") return Response.json({ type: "file", sha: "m1", encoding: "base64", content: Buffer.from(gh.manifest).toString("base64") });
       return Response.json({ type: "file", sha: gh.blob, encoding: "base64", content: "" });
@@ -425,6 +431,203 @@ const withApp = (t, setupResult) => {
   t.after(() => { globalThis.fetch = inner; });
 };
 const saving = (env, me, body) => saveCharacter(new Request("https://site.test/api/characters/repo/save", { method: "POST", body: JSON.stringify(body) }), env, me);
+
+test("regression: a repository rename preserves the published look and v1 path until its owner changes the manifest", async (t) => {
+  const s = setup(t), { DB, env, gh, me, told } = s;
+  withApp(t, s);
+  await syncRepository(env, me);
+  gh.name = "ooga";
+  told.length = 0;
+  const same = await syncRepository(env, me, { force: true });
+  assert.equal(same.repo, "w-s-bitcoin/ooga");
+  assert.equal(same.error, null);
+  assert.deepEqual(told, []);
+  DB.raw.prepare("UPDATE character_repos SET repo = 'w-s-bitcoin/ooga-characters'").run();
+  assert.equal((await saving(env, me, { handle: me.login, base: DIGEST, character: JSON.parse(CANONICAL) })).status, 200);
+  assert.deepEqual(gh.writes.map(w => w.path), ["characters/w-s-bitcoin/character.json"]);
+  assert.equal(DB.raw.prepare("SELECT digest FROM character_published").get().digest, DIGEST);
+  assert.equal(DB.raw.prepare("SELECT repo_id FROM character_repos").get().repo_id, 555);
+});
+
+test("contract: new ooga repositories opt in with a manifest and Studio reads and saves the singular character folder", async (t) => {
+  const s = setup(t), { DB, env, gh, me, told } = s;
+  withApp(t, s);
+  Object.assign(gh, { name: "ooga", folder: "character", manifest: null });
+  await syncRepository(env, me);
+  assert.equal(DB.raw.prepare("SELECT repo_id FROM character_repos").get().repo_id, null);
+  gh.manifest = '{"standard":2,"characters":["w-s-bitcoin"]}';
+  assert.equal((await syncRepository(env, me, { force: true })).error, null);
+  assert.deepEqual(told, bothRooms(DIGEST));
+  const next = JSON.parse(CANONICAL); next.character.display = "Dressed";
+  const reply = await saving(env, me, { handle: me.login, base: DIGEST, character: next });
+  assert.equal(reply.status, 200);
+  assert.deepEqual(gh.writes.map(w => w.path), ["character/w-s-bitcoin/character.json"]);
+  assert.equal((await reply.json()).characters[0].digest, createHash("sha256").update(JSON.stringify(next)).digest("hex"));
+  gh.manifest = '{"standard":3,"characters":[]}';
+  DB.raw.prepare("UPDATE character_repos SET saved_at = 0").run();
+  const digest = DB.raw.prepare("SELECT digest FROM character_published").get().digest;
+  assert.equal((await saving(env, me, { handle: me.login, base: digest, character: next })).status, 409);
+  assert.equal(gh.writes.length, 1);
+});
+
+test("rule: a default Ooga can publish a room alone, and the first valid backup wins an unused hour", async t => {
+  const { DB, env, gh, me } = setup(t);
+  const { reserveRoom, publishRoom, roomRows } = await import("../src/main-room.js");
+  const layout = { format: 1, room: "HQ-13", palette: "cedar", lighting: "off", furniture: "none",
+    art: "none", rug: "none", shelf: ["books", "apple", "plant"], welcome: "Hello" };
+  Object.assign(gh, { name: "ooga", manifest: JSON.stringify({ standard: 2, characters: [], mainRoom: true }), room: JSON.stringify(layout) });
+  const sync = () => syncRepository(env, me, { force: true });
+  const reserve = (id, key = layout.room) => reserveRoom(DB, id, key, true);
+  const expire = () => DB.raw.exec("UPDATE main_room_holds SET expires_at = unixepoch()");
+  assert.equal(await reserve(200), true);
+  const deadline = (await roomRows(DB))[0].expires_at;
+  assert.ok(Math.abs(deadline - Date.now() / 1000 - 3600) < 3);
+  assert.equal(await reserve(100), false);
+  assert.equal(await reserve(200, "HQ-12"), false);
+  assert.equal(await reserve(200), false);
+  assert.equal((await roomRows(DB))[0].expires_at, deadline);
+  expire();
+  assert.equal(await reserve(200), true, "the same player can start again after an empty hour");
+  gh.room = "{}";
+  assert.match((await sync()).error, /eligible room/);
+  assert.equal((await roomRows(DB))[0].waiting, 0);
+  gh.room = JSON.stringify(layout);
+  assert.equal((await sync()).error, null);
+  assert.equal((await roomRows(DB))[0].waiting, 1);
+  assert.equal((await roomRows(DB))[0].id, 200);
+  assert.equal((await roomRows(DB))[0].layout, null);
+  DB.raw.exec("INSERT INTO players (id,login,created_at,last_login_at) VALUES (300,'later',0,0); INSERT INTO character_repos (player_id,repo_id,checked_at) VALUES (300,888,0),(200,777,0)");
+  await DB.batch(publishRoom(DB, 300, 888, layout));
+  assert.equal(await reserve(100, "HQ-12"), false);
+  expire();
+  assert.equal(await reserve(200), false, "a new reservation cannot jump ahead of a completed submission");
+  const [won] = await roomRows(DB);
+  assert.equal(won.id, 100);
+  assert.deepEqual(JSON.parse(won.layout), layout);
+  assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM character_published").get().n, 0);
+  assert.equal(await reserve(200, "HQ-12"), true);
+  const next = { ...layout, room: "HQ-12" };
+  await DB.batch(publishRoom(DB, 300, 888, next));
+  await DB.batch(publishRoom(DB, 200, 777, next));
+  assert.equal((await roomRows(DB)).find(row => row.room_key === "HQ-12").id, 200);
+  assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM main_room_backups").get().n, 0);
+  await DB.batch(publishRoom(DB, 300, 888, { ...layout, room: "HQ-11" }));
+  assert.equal((await roomRows(DB)).find(row => row.id === 300).room_key, "HQ-11");
+});
+
+test("contract: only the assigned public repository dresses a door, through bad edits, withdrawal and handoff", async (t) => {
+  const { DB, env, gh, me } = setup(t);
+  const layout = { format: 1, room: "HQ-13", palette: "lagoon", lighting: "amber", furniture: "writing-desk",
+    art: "orchard", rug: "diamond", shelf: ["books", "apple", "plant"], welcome: "Welcome home" };
+  const manifest = { standard: 2, characters: [me.login], mainRoom: true };
+  Object.assign(gh, { name: "ooga", folder: "character", manifest: JSON.stringify(manifest), room: JSON.stringify(layout) });
+  const sync = () => syncRepository(env, me, { force: true });
+  const url = new URL("https://site.test/api/characters/published?rooms=1");
+  const rooms = async ctx => (await (await handleCharacterRepos(new Request(url), env, url, ctx)).json()).rooms;
+  gh.room = JSON.stringify({ ...layout, room: "0,-7,23.25" });
+  assert.match((await sync()).error, /eligible room/);
+  assert.deepEqual(await rooms(), []);
+  gh.room = JSON.stringify(layout);
+  const assign = DB.raw.prepare("INSERT INTO main_room_claims (room_key,player_id,repo_id) VALUES ('HQ-13',?,?)");
+  assert.equal((await sync()).error, null);
+  const shown = [{ key: "HQ-13", owner: me.login, layout }];
+  assert.deepEqual(await rooms(), shown);
+  assert.ok(gh.calls.some(url => url.endsWith("/" + SHA(1) + "/main-room/room.json")));
+  for (const bad of [{ x: 0 }, { art: "https://example.org" }, { welcome: "<script>" }, { shelf: ["plant"] }, { furniture: "wall" }]) {
+    gh.room = JSON.stringify({ ...layout, ...bad });
+    assert.match((await sync()).error, /main-room\/room.json/);
+    assert.deepEqual(await rooms(), shown);
+  }
+  gh.room = JSON.stringify({ ...layout, lighting: "ice" });
+  gh.head = SHA(2); gh.files[gh.head] = CANONICAL;
+  DB.raw.prepare("UPDATE character_repos SET checked_at=0").run();
+  const jobs = [];
+  await rooms({ waitUntil: job => jobs.push(job) }); await Promise.all(jobs);
+  assert.equal((await rooms())[0].layout.lighting, "ice");
+  gh.manifest = JSON.stringify({ standard: 2, characters: [me.login] });
+  await sync();
+  assert.deepEqual(await rooms(), [{ key: "HQ-13", owner: me.login, layout: null }]);
+  gh.manifest = JSON.stringify(manifest);
+  await sync();
+  assert.equal((await rooms()).length, 1);
+  DB.raw.prepare("DELETE FROM main_room_claims").run();
+  DB.raw.prepare("INSERT INTO character_repos (player_id,repo_id,checked_at) VALUES (200,777,0)").run();
+  assign.run(200, 777);
+  assert.match((await sync()).error, /door is taken/);
+  assert.deepEqual(await rooms(), [{ key: "HQ-13", owner: "someone", layout: null }]);
+  DB.raw.prepare("DELETE FROM main_room_claims").run();
+  assign.run(100, 555);
+  await sync();
+  gh.owner = 200;
+  await sync();
+  assert.deepEqual(await rooms(), []);
+  const claim = () => DB.raw.prepare("SELECT layout, repo_id FROM main_room_claims WHERE player_id = 100").get();
+  assert.equal(claim().layout, null);
+  assert.equal(claim().repo_id, null);
+  // The old id is now free, while the player can rebind only their own door.
+  DB.raw.exec("UPDATE character_repos SET repo_id=555 WHERE player_id=200");
+  const { publishRoom } = await import("../src/main-room.js");
+  await DB.batch(publishRoom(DB, 200, 555, { format: 1, room: "HQ-14" }));
+  await DB.batch([DB.prepare("UPDATE character_repos SET repo_id=666 WHERE player_id=100"), ...publishRoom(DB, 100, 666, layout)]);
+  assert.equal(claim().repo_id, 666);
+  assert.deepEqual(JSON.parse(claim().layout), layout);
+  assert.equal((await rooms()).length, 2);
+});
+
+test("contract: a named outfit follows the repository, preserves the last good set and never equips itself", async (t) => {
+  const s = setup(t), { DB, env, gh, me, told } = s;
+  withApp(t, s);
+  const pet = { item: "custom", version: null, size: 100, species: "crocodile" };
+  const original = { name: "Everyday", selection: null, size: 100, wardrobe: { pet } };
+  const manifest = { standard: 2, characters: [me.login], wardrobe: true };
+  Object.assign(gh, { name: "ooga", folder: "character", manifest: JSON.stringify(manifest), outfits: JSON.stringify({ format: 1, outfits: [original] }) });
+  const read = () => DB.raw.prepare("SELECT outfits FROM character_repos WHERE player_id=100").get().outfits;
+  const save = outfit => {
+    DB.raw.prepare("UPDATE character_repos SET saved_at = 0").run();
+    return saving(env, me, { handle: me.login, base: SHA(1), outfit });
+  };
+  assert.equal((await syncRepository(env, me)).error, null);
+  assert.deepEqual(JSON.parse(read()), [original]);
+  assert.ok(gh.calls.some(url => url.endsWith("/" + SHA(1) + "/wardrobe/outfits.json")));
+  const second = { ...original, name: "Outing", selection: { item: "none", version: null } };
+  for (const bad of [{ ...second, size: 121 }, { ...second, name: "everyday" }, { ...second, script: "no" },
+    { ...second, selection: { item: "unknown", version: "a".repeat(64) } }, { ...second, wardrobe: { shirt: pet } }])
+    assert.equal((await save(bad)).status, 422);
+  const saved = await save(second);
+  assert.equal(saved.status, 200);
+  assert.deepEqual((await saved.json()).outfits, [original, second]);
+  assert.equal((await save({ ...original, name: "Old head" })).status, 409);
+  assert.deepEqual(gh.writes.map(w => [w.path, w.sha]), [["wardrobe/outfits.json", "w1"]]);
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM player_equipment").get().n, 0);
+  assert.deepEqual(told, bothRooms(DIGEST));
+  env.EQUIPMENT_ENABLED = "1";
+  const url = new URL("https://site.test/api/characters/published?worn=1");
+  const worn = async () => (await (await handleCharacterRepos(new Request(url), env, url)).json()).worn;
+  DB.raw.prepare("INSERT INTO player_equipment(player_id,revision,updated_at,wardrobe) VALUES (100,1,1,?)").run(JSON.stringify({ pet }));
+  assert.deepEqual(await worn(), [{ handle: me.login, selection: null, size: 100, wardrobe: { pet } }]);
+  gh.head = SHA(8); gh.files[gh.head] = CANONICAL;
+  const prior = gh.outfits;
+  gh.outfits = '{"format":1,"outfits":[{}]}';
+  assert.match((await syncRepository(env, me)).error, /wardrobe\/outfits.json/);
+  assert.deepEqual(JSON.parse(read()), [original, second]);
+  DB.raw.prepare("UPDATE character_repos SET saved_at = 0").run();
+  const refused = await saving(env, me, { handle: me.login, base: DIGEST, character: JSON.parse(CANONICAL) });
+  assert.equal(refused.status, 409);
+  assert.match((await refused.json()).error, /wardrobe\/outfits.json/);
+  assert.equal(gh.writes.length, 1);
+  gh.outfits = prior;
+  gh.manifest = JSON.stringify({ standard: 2, characters: [me.login] });
+  assert.equal((await syncRepository(env, me, { force: true })).error, null);
+  assert.equal(read(), null);
+  assert.deepEqual(await worn(), []);
+  gh.manifest = JSON.stringify(manifest);
+  await syncRepository(env, me, { force: true });
+  assert.deepEqual(JSON.parse(read()), [original, second]);
+  gh.owner = 200;
+  await syncRepository(env, me, { force: true });
+  assert.equal(read(), null);
+  assert.deepEqual(await worn(), []);
+});
 
 test("character repos: the studio's Save commits through the island's App, as the player, and publishes it at once", async (t) => {
   const s = setup(t), { DB, env, gh, told, me } = s;
@@ -447,6 +650,17 @@ test("character repos: the studio's Save commits through the island's App, as th
   assert.deepEqual(gh.tokens, [{ repository_ids: [555], permissions: { contents: "write" } }]);
   // Too soon for another save.
   assert.equal((await saving(env, me, { handle: "w-s-bitcoin", base: digest, character: next })).status, 429);
+  // A committed change can take time to reach GitHub's raw host. The
+  // publication warning must not stop the account equipment save.
+  DB.raw.prepare("UPDATE character_repos SET saved_at = 0").run();
+  const fetchNow = globalThis.fetch;
+  globalThis.fetch = (url, init) => String(url).includes("/" + SHA(8) + "/") ? new Response("", { status: 503 }) : fetchNow(url, init);
+  const delayed = await saving(env, me, { handle: me.login, base: digest, character: JSON.parse(CANONICAL) });
+  assert.equal(delayed.status, 200);
+  const pending = await delayed.json();
+  assert.equal(pending.saved, DIGEST);
+  assert.ok(pending.error);
+  assert.equal(gh.writes.length, 2);
 });
 
 test("regression: a repository naming an Ooga by its former handle and its own publishes its own, and Save drops the former one", async (t) => {
@@ -531,7 +745,7 @@ test("playthrough: moving an Ooga to a repository just made: empty it is refused
 test("rule: the move notice is asked of an Ooga not yet published where the island can save, and says what is missing", async () => {
   globalThis.window = { BL: {} };
   await import("../../src/js/character-move.js");
-  const { read, blocked, promptOf } = globalThis.window.BL.characterMove;
+  const { read, blocked, promptOf, renamePrompt } = globalThis.window.BL.characterMove;
   delete globalThis.window;
   const save = { available: true, install: "https://github.com/apps/obl-characters/installations/new" };
   const of = (more) => read({ repository: null, error: null, characters: [], save, ...more }, "Ooga");
@@ -545,14 +759,20 @@ test("rule: the move notice is asked of an Ooga not yet published where the isla
   assert.equal(blocked(of({ repository: "ooga/ooga-characters", error: "ooga.json is missing" }), "ooga"), "", "the first Save writes it");
   // The manifest the message dictates is one the reader takes, and its path the one the reader reads.
   const message = promptOf("Ooga", "ooga"), manifest = message.split("\n").find((line) => line.startsWith("{"));
-  assert.deepEqual(JSON.parse(manifest), { standard: 1, characters: ["Ooga"] });
-  assert.ok(message.includes("characters/Ooga/character.json") && message.includes("ooga/ooga-characters"));
+  assert.deepEqual(JSON.parse(manifest), { standard: 2, characters: ["Ooga"] });
+  assert.ok(message.includes("character/Ooga/character.json") && message.includes("ooga/ooga "));
+  const published = { characters: [{ handle: "Ooga" }], repository: "me/ooga-characters" };
+  assert.equal(read(published, "Ooga", false).rename, true);
+  assert.equal(read({ ...published, repository: "me/ooga" }, "Ooga", false).needed, false);
+  assert.equal(read({ characters: [] }, "Ooga", false).needed, false);
+  assert.match(renamePrompt("me"), /me\/ooga-characters to me\/ooga/);
+  assert.match(renamePrompt("me", 555), /Only rename repository ID 555/);
 });
 
 test("regression: a page loaded after the message was copied looks for the repository itself; any other asks for nothing", async (t) => {
   const saved = new Map(), stored = { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v), removeItem: (k) => saved.delete(k) };
   const node = () => ({ dataset: {}, append() {}, setAttribute() {}, addEventListener() {} });
-  const published = { repository: "me/ooga-characters", error: null, characters: [{ handle: "Ooga" }] }, missing = { repository: null, error: null, characters: [] };
+  const published = { repository: "me/ooga", error: null, characters: [{ handle: "Ooga" }] }, missing = { repository: null, error: null, characters: [] };
   const was = Object.fromEntries(["window", "document", "localStorage", "fetch"].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
   t.after(() => { for (const [k, d] of Object.entries(was)) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; });
   const set = (k, value) => Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
@@ -569,4 +789,55 @@ test("regression: a page loaded after the message was copied looks for the repos
   saved.set("oogaboogaland.move-asked.7", String(Date.now() - 3600000));
   assert.deepEqual(await load(), [false, "GET", "POST"]);
   assert.equal(saved.size, 0, "and forgotten once it has moved");
+});
+
+test("rule: only a full HQ reopens stale rooms, protecting recent visits, team work and incumbent decor", async t => {
+  const { DB, env } = setup(t);
+  const { roomKeys, inactiveRooms, reserveRoom, publishRoom, roomRows, parseMainRoom } = await import("../src/main-room.js");
+  const now = Math.floor(Date.now() / 1000), ago = days => now - 86400 * days;
+  const iso = days => new Date(ago(days) * 1000).toISOString();
+  const key = roomKeys[0], layout = parseMainRoom(JSON.stringify({ format: 1, room: key }));
+  const fill = i => {
+    DB.raw.prepare("INSERT INTO players (id, login, created_at, last_login_at) VALUES (?, ?, ?, ?)").run(500 + i, "owner" + i, ago(90), ago(36));
+    DB.raw.prepare("INSERT INTO character_repos (player_id,repo_id,checked_at) VALUES (?,?,?)").run(500 + i, 1000 + i, now);
+    DB.raw.prepare("INSERT INTO main_room_claims VALUES (?,?,?,?)").run(roomKeys[i], 500 + i, 1000 + i, JSON.stringify({ ...layout, room: roomKeys[i] }));
+  };
+  const snapshot = { meta: { schema_version: 3, org: "OogaBoogaX", generated_at: iso(0) },
+    contributors: [{ login: "owner1", counts: { commits: 3 }, first_seen_at: iso(40), last_seen_at: iso(3) }],
+    repos: [{ name: "OtherProject", contributors: [{ login: "owner2", last_seen_at: iso(10) }] }] };
+  env.OOGATRON = { fetch: async () => Response.json(snapshot) };
+  for (let i = 0; i < roomKeys.length - 1; i++) fill(i);
+  assert.equal((await inactiveRooms(env)).size, 0);
+  fill(roomKeys.length - 1);
+  DB.raw.exec("UPDATE players SET last_seen_at=unixepoch()-100 WHERE id=503; UPDATE players SET last_login_at=unixepoch()-100 WHERE id=504");
+  assert.equal((await inactiveRooms({ DB })).size, 0);
+  const empty = { DB, OOGATRON: { fetch: async () => Response.json({ ...snapshot, contributors: [] }) } };
+  assert.equal((await inactiveRooms(empty)).size, 0);
+  assert.equal((await inactiveRooms(empty, key, 100)).size, 0);
+  const open = await inactiveRooms(env);
+  assert.equal(open.get(key).days, 36);
+  DB.raw.exec("UPDATE character_repos SET repo_id=NULL WHERE player_id IN (501,505)");
+  const url = new URL("https://site.test/api/characters/published?rooms=1");
+  const feed = await (await handleCharacterRepos(new Request(url), env, url)).json();
+  assert.ok(!feed.keys.includes(roomKeys[1]) && feed.keys.includes(roomKeys[5]));
+  assert.ok(!feed.rooms.some(row => row.owner === "owner5"));
+  for (let i = 1; i <= 4; i++) assert.equal(open.has(roomKeys[i]), false);
+  DB.raw.exec("UPDATE players SET last_seen_at=unixepoch() WHERE id=500");
+  assert.equal(await reserveRoom(DB, 100, key, true, 500), false, "a visit during validation wins");
+  DB.raw.exec("UPDATE players SET last_seen_at=NULL WHERE id=500");
+  assert.equal(await reserveRoom(DB, 100, key, true, 500), true);
+  const read = async () => (await roomRows(DB)).find(row => row.room_key === key);
+  assert.equal((await read()).occupant, "owner0");
+  assert.deepEqual(JSON.parse((await read()).layout), layout);
+  DB.raw.exec("UPDATE main_room_holds SET expires_at=unixepoch()");
+  assert.equal((await read()).id, 500, "an unused hold preserves the old claim");
+  assert.equal(await reserveRoom(DB, 100, key, true, 500), true);
+  DB.raw.exec("INSERT INTO character_repos (player_id,repo_id,checked_at) VALUES (200,888,0),(100,777,0)");
+  await DB.batch(publishRoom(DB, 200, 888, layout));
+  assert.equal((await read()).id, 100);
+  DB.raw.exec("UPDATE main_room_holds SET expires_at=unixepoch()");
+  assert.equal((await read()).id, 200, "the first backup succeeds at expiry");
+  const other = roomKeys[6];
+  await DB.batch(publishRoom(DB, 100, 777, { ...layout, room: other }, open.get(other).id));
+  assert.equal((await roomRows(DB)).find(row => row.room_key === other).id, 100, "direct GitHub claim");
 });

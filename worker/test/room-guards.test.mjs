@@ -376,3 +376,102 @@ test("rule: a host's crew frames reach only the pages that asked for its crew", 
   r.webSocketMessage(pages[0], new ArrayBuffer(1000));
   assert.deepEqual([r.crewFollowers, got(1)], [1, 1]);
 });
+
+test("outlook chairs keep a single grip, heading and position across handoff, arrival and wake", async () => {
+  const h = host(), r = h.room();
+  await h.restored();
+  const a = await h.join(r, 1, "a"), b = await h.join(r, 2, "b");
+  const say = (ws, msg) => r.webSocketMessage(ws, JSON.stringify(msg));
+  const grab = { t: "outlook", i: 0, mode: "drag" };
+  const s = a.sent.find(m => m.t === "welcome").outlook[0];
+  const start = { t: "pose", x: s.x, y: -7, z: s.z + 1.2, yaw: 0 };
+  for (const [ws, name] of [[a, "a"], [b, "b"]]) {
+    say(ws, { t: "body", name });
+    say(ws, { t: "hub", on: true });
+    say(ws, grab);
+    assert.equal(ws.sent.at(-1).refused, 0, "too far away");
+    say(ws, start);
+    say(ws, grab);
+  }
+  assert.equal(b.sent.at(-1).refused, 0, "the first player has the grip");
+  say(b, { ...grab, mode: "drop" });
+  const pivot = r.chairs[0], original = { ...pivot };
+  h.advance(100);
+  say(a, { ...start, x: original.x, z: original.z, yaw: Math.PI });
+  const reversed = b.sent.at(-1).seat;
+  assert.equal(reversed.owner, 1);
+  assert.equal(reversed.grip, original.grip);
+  assert.ok(Math.abs(reversed.z - start.z) < 0.001 && Math.cos(reversed.ry - original.ry) < -0.99);
+  h.advance(100);
+  say(a, start);
+  assert.ok(Math.abs(pivot.z - original.z) < 0.001);
+  say(a, { ...start, x: s.x + 0.75, z: s.z + 1.55 });
+  const turned = b.sent.at(-1).seat;
+  assert.equal(turned.owner, 1);
+  assert.notEqual(turned.ry, s.ry);
+  assert.notEqual(turned.x, s.x);
+  assert.deepEqual(a.sent.at(-1).seat, turned);
+  say(a, { ...grab, mode: "drop" });
+  say(b, { ...grab, mode: "sit" });
+  h.advance(300);
+  say(a, grab);
+  assert.equal(a.sent.at(-1).refused, 0, "the chair is occupied");
+  r.drop(r.players.get(1), "closed");
+  a.close(1000);
+  r.savePoses();
+  const awake = h.room();
+  await h.restored();
+  const again = await h.join(awake, 1, "a");
+  const current = again.sent.find(m => m.t === "welcome").outlook[0];
+  assert.deepEqual([current.x, current.z, current.ry, current.owner], [turned.x, turned.z, turned.ry, 2]);
+  awake.drop(awake.players.get(2), "closed");
+  assert.equal(again.sent.filter(m => m.t === "outlook").at(-1).seat.owner, 0);
+
+  b.close(1000);
+  const send = msg => awake.webSocketMessage(again, JSON.stringify(msg));
+  // A jump and a blocked tow must not release the armrest. After an explicit
+  // drop the room, including a fresh socket attachment after sleep, owns the timer.
+  h.advance(500);
+  send({ t: "body", name: "a" });
+  send({ t: "hub", on: true });
+  const approach = { ...start, x: current.x, z: current.z + 1.2 };
+  send(approach);
+  send(grab);
+  assert.equal(awake.chairs[0].owner, 1);
+  for (let n = 1; n <= 16; n++) {
+    h.advance(100);
+    send({ ...approach, y: n === 2 ? -5.9 : -7, z: approach.z + n * 0.75 });
+    assert.equal(awake.chairs[0].owner, 1);
+  }
+  const moved = awake.chairs[0].z;
+  assert.ok(moved > s.z + 2 && moved < approach.z + 10);
+  send({ ...grab, mode: "drop" });
+  assert.equal(awake.chairs[0].returnAt, h.now() + 60000);
+  awake.savePoses();
+  const resumed = h.room();
+  await h.restored();
+  h.advance(59999);
+  await resumed.alarm();
+  assert.equal(resumed.chairs[0].z, moved);
+  assert.equal(resumed.nextAlarm(), h.now() + 1);
+  h.advance(1);
+  await resumed.alarm();
+  const home = again.sent.filter(m => m.t === "outlook").at(-1).seat;
+  assert.deepEqual([home.x, home.z, home.ry, home.owner], [s.x, s.z, s.ry, 0]);
+
+  // An empty room can stay awake between two visits. No old layout should
+  // survive without a socket to carry it or a deadline to bring it home.
+  const move = msg => resumed.webSocketMessage(again, JSON.stringify(msg));
+  move(start);
+  move(grab);
+  for (let n = 1; n <= 8; n++) {
+    h.advance(100);
+    move({ ...start, z: start.z + n * 0.75 });
+  }
+  assert.ok(resumed.chairs[0].z > s.z + 2);
+  resumed.drop(resumed.players.get(1), "closed");
+  again.close(1000);
+  const returning = await h.join(resumed, 1, "a");
+  const seat = returning.sent.find(m => m.t === "welcome").outlook[0];
+  assert.deepEqual([seat.x, seat.z, seat.ry, seat.owner, seat.returnAt], [s.x, s.z, s.ry, 0, 0]);
+});

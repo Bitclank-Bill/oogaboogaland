@@ -44,7 +44,7 @@
   const params = new URLSearchParams(location.search), DEBUG_GLOW = params.get("debug") === "1" && params.get("totemglow") === "1";
   const STILL = params.get("debug") === "1" && params.get("repospin") === "0";
   // A turn every TURN seconds; a frame turning further than MAX_TURN (the page was away) carries nobody.
-  const TURN = 480, MAX_TURN = 0.05;
+  const TURN = 10 * 60, MAX_TURN = 0.05;
   // A chunk shows its near carving within NEAR of the view and its far within FAR (each let go a little further out),
   // and readies them earlier, from NEAR_PREP and FAR_PREP, so a visitor walking in finds them built and uploaded.
   const NEAR = 12, NEAR_OUT = 15, FAR = 30, FAR_OUT = 35, NEAR_PREP = 22, FAR_PREP = 36, PREP_OUT = 6;
@@ -615,6 +615,17 @@
       }
     };
 
+    // The slab runs down to the quartz roots. Expand by the lens radius
+    // for the broad check, then sample the actual plane with no padding.
+    const slabAt = (x, y, z, pad = 0) => {
+      const dx = x - spot.x, dz = z - spot.z;
+      return group.visible && rock.slabAt(dx * cos - dz * sin, y - spot.y, dx * sin + dz * cos, pad);
+    };
+    const slabMaterialAt = (x, y, z) => {
+      const dx = x - spot.x, dz = z - spot.z;
+      return rock.slabMaterialAt(dx * cos - dz * sin, y - spot.y, dx * sin + dz * cos);
+    };
+
     // The renderer asks about the final lens, including free flight and third-person views.
     // Work in the spinning rock's frame. In an overlap keep the cut containing the most depth.
     const quartz = { eye: new Float32Array(3), planes: null, strength: 1, reach: 0, cos: 1, sin: 0, hue: 0 };
@@ -750,7 +761,7 @@
       ringDraws: ringBatches.filter((b) => b.node.visible).length, embers: embers.node?.instanceCount || 0, beams: beams.node?.instanceCount || 0, lights: totems.filter((o) => o.lamp?.always).length,
       crystalGlow: gemBands.map(n => n?.visible ? n.glow : 0), sparkles: sparks?.instanceCount || 0,
       active, targets: targets.length, angle });
-    return { spot, group, solids: [soil, stone], lamps, glass, claims, arrival, view, start, pause, turn, carry, update, afterCamera, iceAt, liveGeometry, tip, open, onIsland, onBridge, dispose, stats,
+    return { spot, group, solids: [soil, stone], lamps, glass, claims, arrival, view, start, pause, turn, carry, update, afterCamera, slabAt, slabMaterialAt, iceAt, liveGeometry, tip, open, onIsland, onBridge, dispose, stats,
       bridgeEnds: { from: world(0, 0, bridge.from + 0.6), to: world(0, 0, bridge.to - 0.9) } };
   };
   BL.repoIsland = { create };

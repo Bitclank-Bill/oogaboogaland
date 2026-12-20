@@ -4806,7 +4806,7 @@
       return true;
     };
     hud.onAction((a, v) => { if(a==="act" && liftAction())return; if (a === "chips-total" && blackjack?.active) return tellChips(); if (blackjack?.active) return; if(liftRide || tubeRise>0 || bolt>=0 || htlcHud.shown)return; if (a === "jetpack-toggle") toggleTerracePack(); else if (a === "chips-total") tellChips(); else if (a === "leave") exitHint(); else if (a === "reset-view") pilot.resetCamera(); else if (a === "act") { if (carry.phase === HOLD) throwNow(); else if (blackjack?.approach(true)) return; else if (facedChair() >= 0) action("sit-chair"); else if (!scripted()) pilot.action(); } else if (a === "mode-preset") return presetView(v); else if (a.startsWith("mode-")) modeAction(a); });
-    fx = BL.fx.create({ root, particleReserve: 10, input, hooks, hud, game: ctx.game, world, renderer: ctx.renderer, camera, overlay: ctx.overlay, tickerAt: { x: 0, y: 5, z: -34 } });
+    fx = BL.fx.create({ root, renderOpts, particleReserve: 10, input, hooks, hud, game: ctx.game, world, renderer: ctx.renderer, camera, overlay: ctx.overlay, tickerAt: { x: 0, y: 5, z: -34 } });
     // Canvas 2D paints every face on the CPU, so it gets a lighter set of the same fittings.
     BL.pokerModels.setLite(ctx.renderer.kind === "canvas2d");
     yield* BL.buildTasks.pause(slice);
@@ -5236,6 +5236,8 @@
       ()=>session.live?.refreshBank?.(),showChipTotal);
     slotGuests=BL.pokerSlotGuests.create(basement,galleryLifts,seat=>slots.reserved(seat.slot) || visitorSeatTaken(seat),rollerBeam,terrace.barService.aquarium);
     S.addChild(galleryLifts.root,basement.iceDeck);
+    basement.queueCore(treasury.glacier);
+    salons.high.queueDeck(renderer);
     floorMemory=renderer.kind==="webgl2" && BL.pokerMarble.compact()?BL.pokerFloorMemory.create(renderer,root,
       {ocean:[basement.exterior],rooms:[basement,basement.iceDeck]},"casino"):null;
     viewGroups=floorMemory && BL.pokerViewGroups.create({hall:room.root,guests:room.occupants,tables:room.tables.map(t=>t.root),
@@ -5337,6 +5339,7 @@
       if(!privateFloor && !hallHidden)yield* journey.prepareExterior(slice);
     }
     stepRoof(0,0,lowerStart);
+    yield* salons.high.finishArrival(slice);
     // Cache large bounds in entry slices after applying the arrival visibility.
     if ((lowerStart || entranceView && seatTable < 0 && salon < 0) && renderer.kind === "webgl2") {
       const stack = [root];
@@ -5504,7 +5507,7 @@
     const visible=allowed && (elevated || north && eye.z< -34);
     const near=allowed && (north || eye.y>ceiling-3 || (p.x-lift.x)**2+(p.z-lift.z)**2<144);
     salons.high.showDeck(visible,near,elapsed);
-    if(salons.high.deck.visible){
+    if(salons.high.deck.visible && salons.high.staffed){
       salons.high.concert.play(audio.quartetTime ?? elapsed,calm,camera.position,audio.quartetScore);
       salons.high.concert.serve(dt,BL.net.serverNow()*.001,calm,avatar.camp.seat?.place,visitorSeatTaken);
     }
@@ -5980,7 +5983,7 @@
     const nearLift=salon<0 && (galleryLifts.moving || pos.z<lifts.front+12 &&
       (pos.x>lifts.edge-12 || pos.x< -lifts.edge));
     basement.prepare(inLowerCore,vaultView,nearLift,salon<0 && pos.z<BL.pokerTreasury.bounds.z1+14);
-    basement.exterior.visible=inLowerCore || vaultView;
+    basement.exterior.visible=(inLowerCore || vaultView) && basement.waterReady;
     treasury.glacier.shell.visible=vaultView;
     galleryLifts.root.visible=!vaultView;
     // On a phone, leave out the ice under the hall and the lava lake beyond it while the hall hides them: only an eye
@@ -6012,7 +6015,7 @@
     renderOpts.viewGroups=viewGroups?.groups;
     if(floorMemory){
       const nearVault=salon<0 && !inLowerCore && pos.z<BL.pokerTreasury.bounds.z1+14;
-      floorMemory.update("ocean",dt,basement.exterior.visible,nearLift || nearVault);
+      floorMemory.update("ocean",dt,basement.exterior.visible,inLowerCore || vaultView || nearLift || nearVault);
       floorMemory.update("rooms",dt,inLowerCore,nearLift);
       floorMemory.update("casino",dt,!inLowerCore,nearLift);
     }
@@ -6021,6 +6024,8 @@
     salons.showStaff(!hallHidden && !inLowerCore && salon!==1 &&
       (camera.position.z< -6 || !!rollerState?.trip));
     stepRoof(dt,elapsed,inLowerCore);
+    const pending=inLowerCore?basement.waiting:salons.high.deck.visible?salons.high.waiting:null;
+    renderOpts.streaming=pending?.size?pending:null;
     for(const guard of salons.guards)guard.root.visible=salons.high.deck.visible;
     if (room.floor.gloss) room.floor.gloss.visible = salon < 0 && room.root.visible && room.building.visible && !farTables?.visible || salon === 2;
     // (and from the chapel while its doors stand open, out over the water)
@@ -6092,7 +6097,7 @@
       // The gallery currents can use the hall's fixed lamp slots. Keep the two banks separate.
       galleryLights.set(lamps);
       renderOpts.lights=galleryLights;
-      renderOpts.lightCount=basement.air(camera,elapsed,calm,galleryLights,lamps.length)/8;
+      renderOpts.lightCount=(basement.air?basement.air(camera,elapsed,calm,galleryLights,lamps.length):lamps.length)/8;
       const dim=basement.ocean.dim;
       for(let i=0;i<lamps.length;i+=8){
         galleryLights[i+4]*=dim;galleryLights[i+5]*=dim;galleryLights[i+6]*=dim;
@@ -6468,6 +6473,7 @@
     const count = input.targetCount; input.dispose();
     document.body.removeAttribute("data-poker-seated");
     document.body.removeAttribute("data-poker-table-view");
+    renderOpts.streaming=null;
     renderOpts.lights=hallLights;renderOpts.heavyOverdraw=renderOpts.orderedDepth=false;
     renderOpts.tiledLighting=renderOpts.roomDepth=renderOpts.trimPassInstances=false;
     renderOpts.characterProjection=null;

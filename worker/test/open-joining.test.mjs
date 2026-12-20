@@ -53,6 +53,10 @@ test("rule: pausing joining stops new accounts and nobody who has joined", async
 });
 
 const BAKED = JSON.parse(readFileSync(new URL("../../src/characters-baked/w-s-bitcoin.json", import.meta.url), "utf8"));
+// Use the cast rig with small stand-ins for its detailed head and pet meshes.
+// The newcomer budget is smaller than the one for the original cast file.
+const small = BAKED.geometries[BAKED.nodes[BAKED.parts.snack].geometry];
+for (const id of [BAKED.build.headOpen, BAKED.build.headClosed, BAKED.nodes[BAKED.parts.dog].geometry]) BAKED.geometries[id] = small;
 const character = (handle, poke = "hi") => {
   const data = structuredClone(BAKED);
   data.character = { ...data.character, handle, voice: { ...data.character.voice, poke } };
@@ -103,10 +107,11 @@ test("rule: a newcomer publishes only under their own login, with no display nam
   assert.match(refused(character("Newcomer"), "Newcomer", "Newcomer"), /lower case/);
   const named = JSON.parse(character("newcomer")); named.character.display = "w-s-bitcoin";
   assert.match(refused(JSON.stringify(named), "newcomer", "newcomer"), /display/);
-  const heavy = JSON.parse(character("newcomer")), g = heavy.geometries[0];
+  const heavy = JSON.parse(character("newcomer")), g = heavy.geometries.reduce((a, b) => a.verts.length > b.verts.length ? a : b);
   while (heavy.geometries.length < 90) heavy.geometries.push(g);
   const verts = heavy.geometries.reduce((n, x) => n + Buffer.from(x.verts, "base64").length / 12, 0);
-  if (verts > 40000) assert.match(refused(JSON.stringify(heavy), "newcomer", "newcomer"), /too detailed|larger/);
+  assert.ok(verts > 40000);
+  assert.match(refused(JSON.stringify(heavy), "newcomer", "newcomer"), /too detailed|larger/);
   assert.throws(() => checkCharacter(character("newcomer"), "newcomer", "newcomer"), /not in the island's cast/);
 });
 
@@ -350,4 +355,23 @@ test("a published character whose first read fails is read again, and one withdr
   context.BL.characterLive.want(own.handle, null);
   waits.shift().go(); await settle();
   assert.equal(asked.length, before, "withdrawn: no longer wanted");
+});
+
+test("rule: only a signed-in custom Ooga can reserve an eligible room from the island", async () => {
+  const env = environment(), who = await signIn(env, "Brand-New", 501);
+  env.CHARACTER_REPOS = "1";
+  const path = "/api/characters/repo/room";
+  const reserve = room => call(who, env, path, "POST", { room, custom: true });
+  assert.equal((await call(who, env, path)).body.custom, false);
+  assert.equal((await reserve("HQ-13")).status, 409);
+  env.DB.raw.exec("INSERT INTO character_published VALUES ('brand-new',501,'digest','hero-1','head',X'00',1)");
+  assert.equal((await call(who, env, path)).body.custom, true);
+  for (const key of ["0,-7,23.25", "10.065472,-12.5,14.922676", "-3.434562,-12.5,14.922676", "HQ-99"])
+    assert.equal((await reserve(key)).status, 400);
+  assert.equal((await reserve("HQ-13")).status, 200);
+  assert.equal((await reserve("HQ-14")).status, 409);
+  const feed = (await call(who, env, "/api/characters/published?rooms=1")).body;
+  assert.equal(feed.rooms[0].owner, "Brand-New");
+  assert.ok(feed.rooms[0].expiresAt > feed.now);
+  assert.equal(feed.rooms[0].player_id, undefined);
 });

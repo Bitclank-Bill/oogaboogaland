@@ -771,7 +771,7 @@
         if (!entry.gorilla && BL.characterLive?.outdated(entry.cave)) renew(entry);
         if (!entry.gorilla) {
           const cave = entry.cave;
-          BL.equipment?.applyRemote(cave, rec.id);
+          BL.equipment?.applyRemote(cave, rec.id, entry.ghosted);
           if (BL.crew.stretches(cave)) {
             const long = !!(rec.signature & 1), v = rec.visual, gait = v && rec.visualBody ? v[17] : 0;
             const seated = gait === 1002 || gait === 1003 || gait >= 1100 && gait <= 1199;

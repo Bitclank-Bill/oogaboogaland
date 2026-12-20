@@ -53,8 +53,8 @@
   const EDGE_A = RAIL_A + 0.11, EDGE_B = RAIL_B + 0.11;
   const CHAIR_TUCK = 0.22, CHAIR_SEATED = 0.52, CHAIR_OUT = 0.7, HIP_FWD = 0.1;
   // A seated Ooga sits back on the cushion, its hip as near the chair's back as lets its shins hang clear of the seat's
-  // front (SEAT_FRONT ahead of the chair's centre, SEAT_HALF either side), with 1 cm to spare: the short-legged sit
-  // forward, the long-legged back. A belly that would come within a centimetre of the stone top (its underside
+  // front (SEAT_FRONT ahead of the chair's centre, SEAT_HALF either side) and its legs reach under the rail, with
+  // 1 cm to spare. A belly that would come within a centimetre of the stone top (its underside
   // STONE_UNDER, by the lathe's radius) at any seat takes that spare back a millimetre at a time. Measured once a
   // figure, sitting, from its own legs and body.
   const SEAT_FRONT = 0.27, SEAT_HALF = 0.39, STONE_UNDER = [[0, 0.52], [0.8, 0.52], [0.9, 0.7], [1, 0.7]];
@@ -111,10 +111,10 @@
     // Measured in the sitting pose at the origin, whatever the figure is doing, and put back as it was.
     const r = cave.root, p = cave.parts, x = r.position.x, y = r.position.y, z = r.position.z, yaw = r.rotation.y, q = r.quaternion;
     const legs = [p.legL, p.legR].filter(Boolean), limbs = [p.legL, p.legR, p.armL, p.armR].filter(Boolean), held = limbs.map(l => [l.geometry, l.rotation.x]);
-    sitPose(cave);
+    sitLegs(cave, false);
     r.position.x = r.position.z = 0; r.position.y = tableSitY(cave); r.rotation.y = 0; r.quaternion = null;
     S.updateWorld(r, null);
-    let back = Infinity;
+    let back = Infinity, reach = -Infinity;
     const body = [], skip = new Set(limbs);
     S.traverseVisible(r, n => {
       const v = n.geometry && (n.geometry.verts || BL.compactGeometry?.storageOf(n.geometry)?.verts);
@@ -129,13 +129,15 @@
       const m = n.world;
       for (let i = 0; i < v.length; i += 3) {
         const lx = m[0] * v[i] + m[4] * v[i + 1] + m[8] * v[i + 2] + m[12], ly = m[1] * v[i] + m[5] * v[i + 1] + m[9] * v[i + 2] + m[13];
-        if (ly < cushion - 1e-3 && Math.abs(lx) <= SEAT_HALF) back = Math.min(back, m[2] * v[i] + m[6] * v[i + 1] + m[10] * v[i + 2] + m[14]);
+        const lz = m[2] * v[i] + m[6] * v[i + 1] + m[10] * v[i + 2] + m[14];
+        if (ly < cushion - 1e-3 && Math.abs(lx) <= SEAT_HALF) back = Math.min(back, lz);
+        reach = Math.max(reach, lz);
       }
     });
     r.position.x = x; r.position.y = y; r.position.z = z; r.rotation.y = yaw; r.quaternion = q;
     limbs.forEach((l, k) => { l.geometry = held[k][0]; l.rotation.x = held[k][1]; });
     S.updateWorld(r, null);
-    const least = SEAT_FRONT - back;
+    const least = Math.max(SEAT_FRONT - back, CHAIR_SEATED - reach);
     let fwd = Math.min(0.2, Math.max(0.02, least + 0.01));
     while (fwd - 0.001 >= least && bellyHits(body, fwd)) fwd -= 0.001;
     return cave.seatFwd = fwd;
@@ -1493,7 +1495,7 @@
     if (p.legL) p.legL.rotation.x = angle;
     if (p.legR) p.legR.rotation.x = angle;
   };
-  const sitPose = (cave, lounge = false) => {
+  const sitLegs = (cave, lounge) => {
     const p = cave.parts;
     if (cave.legForm && !cave.camp?.seat) {
       if (!lounge) p.legR.seatHeight = tableSitY(cave);
@@ -1501,12 +1503,25 @@
       else if (cave.camp || p.legR.seatHeight === undefined) p.legR.seatHeight = SEAT_TOP + .08 * cave.traits.height;
     }
     spectatorLegs(p, true);
+  };
+  const sitPose = (cave, lounge = false) => {
+    const p = cave.parts;
+    sitLegs(cave, lounge);
     const angle = lounge && p.shinR ? BL.bodyFrameV2.restArm : SIT_ARMS;
     if (p.armL) p.armL.rotation.x = angle; if (p.armR) p.armR.rotation.x = angle;
+    if (p.loin?.studyWrap) {
+      const top = lounge ? undefined : RAIL_TOP - tableSitY(cave);
+      // Reach straight across the rail on either side of the cards.
+      // The distance to its outer edge depends on the sitter's legs.
+      const edge = lounge ? 0 : CHAIR_SEATED - seatFwd(cave);
+      if (!p.armL.quaternion) BL.oogaRig.supportArm(cave, 1, top, 0, edge, 0);
+      if (!p.armR.quaternion) BL.oogaRig.supportArm(cave, -1, top, 0, edge, 0);
+    }
   };
   const standPose = cave => {
     const p = cave.parts;
     spectatorLegs(p, false);
+    if (p.loin?.studyWrap) BL.oogaRig.releaseSupport(cave);
     if (p.armL) p.armL.rotation.x = STAND_ARMS; if (p.armR) p.armR.rotation.x = STAND_ARMS;
   };
   // The point lights the hall changes every frame: one a table, the selected table's first, then the three chandeliers'

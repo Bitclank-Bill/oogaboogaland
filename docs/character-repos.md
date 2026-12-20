@@ -1,8 +1,8 @@
 # Characters from contributors' own repositories
 
 Status: the baked format, its validator, the repository reader, the Worker's side and saving from the studio are
-built, and one character has moved: w-s-bitcoin's Ooga is read from
-[w-s-bitcoin/ooga-characters](https://github.com/w-s-bitcoin/ooga-characters). The Worker's side is on in staging and
+built. For example, w-s-bitcoin's Ooga is read from
+[w-s-bitcoin/ooga](https://github.com/w-s-bitcoin/ooga). The Worker's side is on in staging and
 production (`CHARACTER_REPOS`), each with its own GitHub App for saving from the studio (Saving from the island,
 below). New players start here: their Ooga goes to their repository, with no pull request where open joining is on
 ([open-joining.md](open-joining.md)) and one joining file to the cast where it is not yet. Still to do: a
@@ -27,8 +27,8 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
   their builders make (vertices are kept at 32 bits, the precision the renderer draws). Sizes: median 282 KB, the
   largest (Bitclank-Bill) 1.45 MB; 24 to 88 KB over the wire with brotli.
 - `worker/src/character-repos.js` (migration `0022_character_repos.sql`), on while `CHARACTER_REPOS` is "1":
-  - Nothing is linked by hand: the repository is `<login>/ooga-characters`, public, on the player's own account, found
-    by that name and then followed by GitHub's numeric id (a rename keeps it; a transfer, deletion or turning private
+  - Nothing is linked by hand: the repository is `<login>/ooga`, public, on the player's own account, found
+    by that name and a valid manifest, with a fallback to `ooga-characters`, then followed by GitHub's numeric id (a rename keeps it; a transfer, deletion or turning private
     withdraws everything it published). `GET /api/characters/repo` says what was read for the signed-in account;
     `POST /api/characters/repo/sync` is Check now.
   - Reading: on sign-in; at once on a push, from the island App's webhook or the repository's own
@@ -39,7 +39,7 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
     sweep's evictions); and from `/api/me` at most every five minutes. A known repository costs one conditional request for its
     head commit by id (a 304 while nothing was pushed, which GitHub does not count against the token's limit); who owns
     it and whether it is public is checked again when that moves and at least daily. An account with no such
-    repository is looked for again on sign-in or once a day, one request. An unchanged
+    repository is looked for again on sign-in or once a day, one lookup per candidate name. An unchanged
     repository costs one conditional request (a 304). Each character must pass the validator, belong to the owner's
     login, be in the island's cast as that login's or, with open joining, be named by that login (otherwise a new Ooga
     joins with one small plain-data pull request, a joining file, section 8 of make-your-ooga.md), and not be published by another account. A file that fails keeps its last good revision and the reason
@@ -81,7 +81,7 @@ Both ways, with the repository the one place the look is kept:
   (`characterWardrobe.bake`, which records `made`), and sends it to `POST /api/characters/repo/save` with the digest it
   was editing. The Worker checks it as it checks a file read from the repository, reads the repository first if it has
   moved since (so a push not yet read is never written over), refuses with 409 when the character is no longer at that
-  digest (the studio then shows the newest), commits `characters/<handle>/character.json` as the player (their no-reply
+  digest (the studio then shows the newest), commits the file at the manifest’s path as the player (their no-reply
   address as author) and adds the handle to `ooga.json` if it is missing, then reads the repository at once. The
   room's notice brings the new revision to every page round them. At most one save every 10 s an account.
 - **What is kept where.** The look (body, height, colours, head pieces and paint) is the repository's. The hat, mask, pet species and size, and the weapon go on over it and stay with the account, as for everyone (`characterWardrobe.EQUIPPED`):
@@ -97,7 +97,7 @@ Both ways, with the repository the one place the look is kept:
   after clearing site data or when the order is unknown, the save stays. To follow the published pet immediately,
   choose **Pet → Original look → Save my look**.
 - **Writing needs the island's GitHub App.** The Worker reads public repositories with its own token, which writes
-  nothing. To save from the studio a player installs the App once on `ooga-characters` alone (GitHub asks which
+  nothing. To save from the studio a player installs the App once on `ooga` alone (GitHub asks which
   repositories; nothing else is touched). Each save asks GitHub for a token good for an hour, limited to that one
   repository and its contents, and lets it go; no token is stored. Without the App the studio says where to install it,
   and the repository still takes pushes by hand.
@@ -121,25 +121,25 @@ Setting up the App (once, by the maintainer):
 New custom Oogas live in the player's own public repository. Signing in and playing with
 a default Ooga needs no character repository where joining is open. The cast through
 [#1175](https://github.com/OogaBoogaX/oogaboogaland/pull/1175) may keep using
-[character bundles](character-bundles.md). Moving those designs is optional.
+[standalone character PRs](character-bundles.md). Moving those designs is optional.
 
 **Future possibility.** We may offer hosting on our servers to premium members under
 terms and conditions that have yet to be written. This option is unavailable today.
 
 ## The one idea that makes it safe
 
-**The island never runs code from a player’s repository.** It accepts only *baked* characters:
+**The island never runs code from a player’s repository.** It accepts *baked* characters and choices from the equipment catalog,
 plain data that the game's own code draws and animates. A contributor may write as
 much code as they like to make their Ooga, in their own repository, with our kit,
 on their own machine or in their own GitHub Actions. What reaches us is the output:
 meshes, colours, look fields, voice lines and switches from a fixed list.
 
 Data can be checked completely, quickly and deterministically. Code cannot. So the
-server's work is one validator over one file, and an approval is never needed.
+Worker checks each declared file before using it.
 
 ## The repository standard
 
-A contributor keeps one public repository, `<login>/ooga-characters`, on their own GitHub account.
+A contributor keeps one public repository, `<login>/ooga`, on their own GitHub account.
 Start a new repository on `rock`. After the first push, verify that GitHub lists `rock` as its default branch.
 The reader and studio follow the actual default branch, so existing repositories can keep their branch names.
 
@@ -147,9 +147,11 @@ Its layout:
 
 ```
 ooga.json                      the manifest
-characters/<handle>/
-  character.json               the baked character, the only file the island reads
+character/<handle>/
+  character.json               the baked character
   src/                         optional: whatever the contributor builds it from
+wardrobe/outfits.json          optional named outfits for standard 2
+main-room/room.json            optional bedroom claim and decor for standard 2
 .github/workflows/ooga.yml     optional: our template that bakes and checks on push
 ```
 
@@ -157,20 +159,142 @@ characters/<handle>/
 
 ```json
 {
-  "standard": 1,
+  "standard": 2,
   "characters": ["satoshi-ooga"]
 }
 ```
 
-- **Finding it.** The repository is always `<login>/ooga-characters` on the contributor's
-  own account, so nothing is linked by hand: making it is the opt-in. The Worker finds it
-  by that name, then records its numeric repository id and checks the owner's numeric
+- **Finding it.** New players use `<login>/ooga` on their own account. A valid
+  `ooga.json` opts in. For a first Studio save, start with an empty `characters` list.
+  An unrelated repository of that name without a manifest is left alone.
+  Discovery also accepts `<login>/ooga-characters`. Once linked, the Worker follows
+  the numeric repository id and checks the owner's numeric
   account id, so a rename keeps it and a transfer cannot hand a character to someone else.
+- **Migration.** Rename the existing repository in place only if the owner agrees and
+  the name is available. The version in `ooga.json` selects the layout independently of
+  the name. Standard 1 keeps `characters/<handle>/character.json`. Standard 2 reads
+  `character/<handle>/character.json`. To switch layouts, move the directory and bump
+  the manifest in the same commit after the new reader is deployed. Keep the baked
+  character format itself unchanged. The optional wardrobe is described below.
+  Players can also [claim a room](#main-room) with or without a custom character. Undeclared folders are ignored.
 - **One character.** An account publishes exactly one character, its own Ooga, under the
   handle the island's cast keys to its login (Body versions and lands, rule 1).
   An empty `characters` list takes it off the island at the next read; naming it again brings it back.
 - **Public and pinned.** The island reads the repository at an exact commit SHA. A
   published revision is that commit's `character.json`, stored by its digest.
+
+## Main room
+
+Walk up to an open bedroom in HQ or B1. The map updates open doors and owners while you stay on the same floor. With a
+custom Ooga, choose **Reserve for 1 hour** to get exclusive time to publish.
+Your GitHub login and the time remaining appear above the original sign.
+With a default Ooga you can claim directly through GitHub without reserving.
+
+Choose **Copy clanker prompt** at the door and paste it into your assistant.
+Publish to your linked public repository’s default branch and select **Check
+now** before time runs out, especially for a new repository. The first valid
+publication OBL processes for an open door wins. During a hold only its owner
+can win. The first valid competing file waits privately. If the holder never
+publishes, that backup takes the room at expiry. Without a backup anyone
+eligible can reserve again, including the previous holder. Repeat clicks
+never reset the clock. Each player can have one room, hold or backup.
+
+Keep your existing character and wardrobe. Add `"mainRoom": true` to the
+standard 2 manifest. For a room alone use
+`{"standard":2,"characters":[],"mainRoom":true}`. Use your door’s exact
+`room` key from the prompt in `main-room/room.json`. A claim needs only
+`format` and `room`, leaving the interior empty with one bed. The blanket and
+pillow keep the room’s LifeHash pattern. To decorate later, use your own
+door key in place of the placeholder and add all the settings together.
+
+```json
+{
+  "format": 1,
+  "room": "YOUR_DOOR_KEY",
+  "palette": "lagoon",
+  "lighting": "amber",
+  "furniture": "writing-desk",
+  "art": "orchard",
+  "rug": "diamond",
+  "shelf": ["books", "apple", "plant"],
+  "welcome": "Welcome home"
+}
+```
+
+Choose cedar, lagoon or midnight for the palette and amber, ice or off for
+decorative glow. Furniture accepts writing-desk or console, art accepts orchard
+or mountains, and the rug accepts diamond or stripe. Each of those three can
+also be none. Fill the three shelf positions with books, apple, plant or none.
+The greeting takes 1–32 ASCII letters, digits, spaces, periods, hyphens, straight
+apostrophes or exclamation marks. No leading or trailing spaces. Maximum 2 KiB.
+
+The Worker checks this file at the same commit as the character and wardrobe.
+Bad decor keeps the last good publication and reports the file in repository
+status. Remove the flag to withdraw decor or a waiting backup. This keeps an existing permanent claim.
+Losing a repository detaches its ID and clears decor. The same numeric
+player keeps the door and can publish it from a newly verified replacement.
+If the inactivity rule later opens a detached door, it appears without the former owner's name.
+The room remains usable without a publication. Active reads can catch a missed
+push while the owner is away. The active hub reads
+`/api/characters/published?rooms=1` every 20 seconds underground. It places a
+nameplate above the door. Reservations keep the swinging hash board and
+show a countdown. Claims hide the board. Both switch the bunk to a single bed
+for the owner's sleeping Ooga. Other sleepers beam to free beds with their
+gear, using the existing outdoor overflow when needed. An unused reservation
+on an open door restores the bunk and ladder.
+
+Only when every eligible bedroom has a permanent claim can an inactive room
+reopen. More than 30 days must have passed since both the last signed-in visit
+and the latest activity across OogaBoogaX projects. OBL checks a fresh
+Oogatron snapshot before granting access. If it cannot verify activity it
+keeps the door closed. An eligible door shows the hash under the current
+owner's name and whole days away. A new reservation protects the next hour.
+The existing decor stays until a replacement claim succeeds. Without a
+successful claim or backup, the incumbent keeps the room.
+
+## Personal wardrobe
+
+For a standard 2 repository, add `"wardrobe": true` beside `"characters"` in
+`ooga.json`. Commit it together with `wardrobe/outfits.json` on the default
+branch. This opts in to public presets and shows the currently worn equipment
+on your island ghost even while you are away. Start with an empty list or try
+
+```json
+{
+  "format": 1,
+  "outfits": [
+    { "name": "Original", "selection": null, "size": 100, "wardrobe": null },
+    { "name": "No hat", "selection": { "item": "none", "version": null }, "size": 100, "wardrobe": null }
+  ]
+}
+```
+
+In the [hosted Studio](https://oogabooga.land/?scene=studio), **My outfits**
+previews a preset. **Save my look** wears the preview. **Save as a new outfit**
+adds a named copy to the public repository through the GitHub App. This writes
+only the wardrobe file and leaves the equipped look alone. Rename or remove
+outfits on GitHub. Remove the manifest flag to stop using the wardrobe.
+Removing a preset leaves the equipped choices intact.
+
+Use up to 12 unique names, each 1–32 characters, starting with a letter or
+number. Spaces, periods, hyphens and straight apostrophes are allowed inside.
+The file can be up to 48 KiB. Each outfit contains a name and the
+[existing equipment choices](character-equipment.md#studio-and-live-state).
+`selection` is the original hat (null), no hat, or an item and its exact
+version. `size` is 80–120 percent, subject to the safe fit for that head.
+`wardrobe` is null or a map of supported slots to pinned items or allowed
+custom values such as a colour or pet. Existing character fitting rules apply.
+A custom baked body without matching editable code has fewer changeable slots.
+
+The Worker checks the default branch at the same commit as the character,
+and keeps the last good set on a bad edit. The open Studio checks for updates
+every 20 seconds while visible. A save sends the head it was based on and
+uses the existing file's blob SHA. Studio loads a new character when there
+is no unsaved preview. A preview keeps the revision it showed, so a competing
+character edit will conflict and load the newer look. If a character commit
+succeeds but publication is delayed, Studio still saves the equipment.
+Deleting a file still listed in the manifest is an error. Removing the flag,
+withdrawing the character or losing ownership removes the cached outfits.
 
 ## When the island reads it
 
@@ -192,12 +316,10 @@ once. It carries no secret and is never believed: it only says which repository 
   (a few KB to a few tens of KB, cached by digest, immutable), then swaps the Ooga on
   its next frame, as the wardrobe already does. Nearby players might see the old look
   for a moment.
-- **Everyone else, and offline Oogas.** The roster's NPCs need every character
-  without anyone being online. Each deploy bakes the current published set into the
-  page, as `characters.gen.js` does today. Between deploys, the page reads one small
-  list of digests that changed since its build (`/api/characters?since=<build>`),
-  served through the edge cache. This is the catalog of #831, fed by repositories
-  instead of the bundle PRs.
+- **Everyone else, and offline Oogas.** The ghost keeps the player's saved look
+  while the player is away. The page reads `/api/characters/published` on
+  startup and follows the room's updates. The hub also reads the worn equipment
+  for public wardrobes. See [ghost tracks](auth-and-presence.md).
 - **UX.** First load is the same as today. A change arrives within a sign-in or a
   push, not at the next midnight bundle or approval.
 
