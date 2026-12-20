@@ -367,6 +367,8 @@ test("equipment Room: one pet trip survives wake and only a visitor inside a cla
   await h.save(1, { revision: 3, away: true });
   assert.equal(home(b).length, 1);
   assert.equal(home(b)[0].move, 4);
+  assert.ok(!frames(b).some(m => m.id === 1 && m.move), "the bedroom never replays a surface glyph");
+  assert.equal(frames(c).filter(m => m.id === 1 && m.move === 4).length, 1);
   assert.deepEqual(home(b)[0].home.pet, pet);
   assert.equal(home(a).length + home(c).length, 0);
   assert.ok(!JSON.stringify(frames(c)).includes("B1-10"));

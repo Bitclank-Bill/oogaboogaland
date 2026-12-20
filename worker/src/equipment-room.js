@@ -51,8 +51,11 @@ const row = p => ({ id: p.id, revision: p.equipment.revision, selection: p.equip
 const own = (room, p, move = 0) => { if (p.equipment) room.send(p.ws, { t: "equipment", ...row(p), equipment: p.equipment, ...(move ? { move } : {}) }); };
 const publish = (room, p, move = 0) => {
   if (!p.equipment || !p.equipmentReady) return;
-  const message = { t: "equipment", ...row(p), ...(move ? { move } : {}) };
-  for (const other of room.players.values()) if (other !== p && room.equipmentVisible(other.zone, p.zone)) room.send(other.ws, message);
+  const message = { t: "equipment", ...row(p) };
+  // Appearance spans linked floors, but the owner's glyph belongs only at the owner's end.
+  const local = move ? { ...message, move } : message;
+  for (const other of room.players.values()) if (other !== p && room.equipmentVisible(other.zone, p.zone))
+    room.send(other.ws, other.zone === p.zone ? local : message);
   own(room, p, move);
 };
 const apply = (room, p, record, tell = true, move = 0) => {
