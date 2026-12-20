@@ -12,8 +12,13 @@ No analytics, no personal data in the page, and no external requests beyond the 
 
 For a [main room](character-repos.md#main-room), OBL records the permanent
 room key, numeric player and repository IDs and the last accepted decoration.
-The public room list contains only the room key, owner's public login and
-decoration, including the greeting. Removing the flag clears the decoration.
+Reserving shows the login and deadline above the original sign for one hour
+or until a claim succeeds. The public list contains eligible room keys, the
+public login and either the deadline and whether a backup exists, or the
+accepted decor and greeting. OBL stores the first validated backup's player
+and repository IDs and layout privately. On the first room read or claim
+after expiry the backup becomes the owner or the door reopens. Settling a
+hold deletes its temporary records. Removing the flag clears decor or a backup.
 Revoking the assignment or deleting the account removes the claim and its data.
 
 The [personal wardrobe](character-repos.md#personal-wardrobe) is opt-in. Outfit names and catalog choices are public in the player's GitHub repository. The Worker caches the last valid set in `character_repos.outfits` until replaced, withdrawn or deleted with the account. Studio returns the presets only to their owner. The public hub feed shows the contributor handle and worn choices for opted-in characters, cached for 15 seconds. It omits account IDs, declined upgrades and preset names. Removing the manifest flag stops the feed entry after sync and cache expiry. Deleting an island account leaves the player's GitHub files alone.

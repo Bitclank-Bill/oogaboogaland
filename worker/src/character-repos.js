@@ -581,7 +581,7 @@ const handleRepo = async (request, env, url) => {
     return json(await status(env, player.id));
   }
   const room = url.pathname === "/api/characters/repo/room";
-  const custom = CAST.get(castHandleOf(player.login)?.toLowerCase())?.custom_character === true;
+  const custom = room && CAST.get(castHandleOf(player.login)?.toLowerCase())?.custom_character === true;
   if (room && request.method === "GET") {
     const published = await env.DB.prepare("SELECT 1 FROM character_published WHERE player_id = ?").bind(player.id).first();
     const backup = await env.DB.prepare("SELECT room_key FROM main_room_backups WHERE player_id = ?").bind(player.id).first();
@@ -616,7 +616,7 @@ const handleRepo = async (request, env, url) => {
 const ROOM_CHECK_S = 300;
 const roomList = async (env, ctx) => {
   const results = await roomRows(env.DB);
-  const now = Math.floor(Date.now() / 1000), first = results.find(row => row.checked_at !== null);
+  const now = Math.floor(Date.now() / 1000), first = results.find(row => row.login && row.checked_at !== null);
   if (ctx && first && first.checked_at <= now - ROOM_CHECK_S) {
     const refresh = async () => {
       if (await claim(env, first.id, now, now - ROOM_CHECK_S)) await syncRepository(env, first);
@@ -624,10 +624,11 @@ const roomList = async (env, ctx) => {
     ctx.waitUntil(refresh().catch(() => {}));
   }
   const rooms = [];
-  for (const row of results) rooms.push(row.expires_at
+  for (const row of results) if (row.login) rooms.push(row.expires_at
     ? { key: row.room_key, owner: row.login, expiresAt: row.expires_at, waiting: !!row.waiting }
     : { key: row.room_key, owner: row.login, layout: JSON.parse(row.layout) });
-  return json({ rooms, now, keys: roomKeys }, 200, { "cache-control": "no-store" });
+  const keys = roomKeys.filter(key => !results.some(row => row.room_key === key && !row.login));
+  return json({ rooms, now, keys }, 200, { "cache-control": "no-store" });
 };
 
 // Public: what is published, at the edge for LIST_S, and one published file by its digest, for good.

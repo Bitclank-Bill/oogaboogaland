@@ -2685,7 +2685,7 @@
   };
   const updateDen = (dt) => {
     const player = clankerPlay?.player || pilot?.player, p = player ? player.root.position : camera.target, feet = player ? player.baseY : 0;
-    headquarters.mainRooms.step(now, p.y - feet);
+    headquarters.mainRooms.step(now, p, p.y - feet);
     for (const site of headquarters.denSites) {
       const room = site.room;
       site.warming = false;
@@ -12348,7 +12348,7 @@
     hud.renew(ctx.signal);
     hud.restoreBoards(jumbotronBoard);
     hud.setDestinations(["pile", "lab", "mirror", "underground", "hq-balcony", "basement", "b1-balcony", "disc", "mempool", "factory", "arcade", "bca", "bifrost", "timechain", "repos"]);
-    headquarters.mainRooms = BL.mainRoom.create(root, headquarters, denViewed);
+    headquarters.mainRooms = BL.mainRoom.create(root, headquarters, denViewed, denHolds);
     input.resume(); pilot.resume(); clankerPlay.resume(); chalkboard.resume();
     islandGuide.resume();
     startIslandWorld();
@@ -12695,7 +12695,7 @@
     yield* pause(slice);
     let cloudNodeStart = root.children.length;
     headquarters = buildHeadquarters();
-    headquarters.mainRooms = BL.mainRoom.create(root, headquarters, denViewed);
+    headquarters.mainRooms = BL.mainRoom.create(root, headquarters, denViewed, denHolds);
     cloudRememberNodes(cloudNodeStart);
     yield* pause(slice);
     const bedrolls = headquarters.mattresses;
@@ -14231,8 +14231,9 @@
         const claimed = headquarters.denSites.find((site) => site.room === sign.room);
         if (claimed) add(claimed.kind, claimed.spec.name, sign.room, "Landmarks", "underground", "Door sign " + code);
         else {
-          const owner = headquarters.mainRooms.sites.get(sign.room)?.owner;
-          add("bunk-" + code, owner ? owner + " · " + code : code, sign.room, "Bunk rooms", "bunk", "Look for " + code + " on the sign above the doorway.");
+          const site = headquarters.mainRooms.sites.get(sign.room);
+          const label = site ? site.owner + (site.expiresAt ? " (reserved)" : "") : headquarters.mainRooms.open(sign.room) ? "Open" : "";
+          add("bunk-" + code, label ? label + " · " + code : code, sign.room, "Bunk rooms", "bunk", "Look for " + code + " on the sign above the doorway.");
         }
       }
       for (const p of points) p.layer = lower ? "basement" : "hq";

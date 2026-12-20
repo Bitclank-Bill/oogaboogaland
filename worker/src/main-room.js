@@ -29,7 +29,7 @@ export const parseMainRoom = text => {
 export const roomKeys = [
   "10.915214,-7,20.528532", "5.624684,-7,22.559376", "-5.624684,-7,22.559376",
   "-10.915214,-7,20.528532", "-16.371673,-7,-14.043533", "16.371673,-7,-14.043533",
-  ...Array.from({ length: 23 }, (_, i) => "HQ-" + (11 + i)),
+  ...Array.from({ length: 25 }, (_, i) => "HQ-" + (11 + i)),
   "-13.7888,-12.5,-11.570177", "-9,-12.5,-15.588457", "-3.125667,-12.5,-17.72654",
   "3.125667,-12.5,-17.72654", "9,-12.5,-15.588457", "13.7888,-12.5,-11.570177",
   "3.434562,-12.5,17.669289", "-10.065472,-12.5,14.922676",
@@ -53,7 +53,7 @@ export const reserveRoom = async (db, id, key, custom) => {
 // Called in the transaction writing the verified repository link. A file
 // supplies only a target door. It never supplies the player or repository.
 export const publishRoom = (db, id, repo, layout) => {
-  if (layout === null) return [db.prepare("DELETE FROM main_room_backups WHERE player_id = ?").bind(id),
+  if (layout === null) return [expire(db), db.prepare("DELETE FROM main_room_backups WHERE player_id = ?").bind(id),
     db.prepare("UPDATE main_room_claims SET layout = NULL WHERE player_id = ? AND repo_id = ?").bind(id, repo)];
   const key = layout.room, data = JSON.stringify(layout);
   const eligible = `EXISTS (SELECT 1 FROM character_repos WHERE player_id = ?2 AND repo_id = ?3)
@@ -82,8 +82,8 @@ export const publishRoom = (db, id, repo, layout) => {
 // before the first valid backup has received it.
 export const roomRows = async db => {
   const query = db.prepare(`SELECT m.room_key, m.layout, p.login, r.player_id AS id, r.checked_at, NULL AS expires_at, 0 AS waiting
-    FROM main_room_claims m JOIN character_repos r USING(player_id, repo_id)
-    JOIN players p ON p.id = r.player_id WHERE p.banned_at IS NULL
+    FROM main_room_claims m LEFT JOIN character_repos r USING(player_id, repo_id)
+    LEFT JOIN players p ON p.id = r.player_id AND p.banned_at IS NULL
     AND NOT EXISTS (SELECT 1 FROM character_blocks b WHERE b.player_id = r.player_id)
     UNION ALL SELECT h.room_key, NULL, p.login, h.player_id, r.checked_at, h.expires_at, b.player_id IS NOT NULL
     FROM main_room_holds h JOIN players p ON p.id = h.player_id LEFT JOIN character_repos r USING(player_id)

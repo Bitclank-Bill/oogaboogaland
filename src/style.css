@@ -1211,6 +1211,35 @@ body[data-active-scene="block"] .view-hud {
    reason (Reconnecting voice). */
 .cloud-mute, .cloud-voice, .account-mute, .account-voice, .account-leave, .account-end { min-width: 100px; padding: 0 8px; }
 .cloud-foot-actions [hidden] { display: none; }
+/* Room actions sit above movement controls and fold to a single line. */
+.hq-claim {
+  position: fixed; z-index: 12; left: 50%; transform: translateX(-50%); bottom: max(88px, 13vh);
+  width: min(356px, 94vw); box-sizing: border-box; padding: 10px 14px; border-radius: 15px;
+  color: #fff2d4; background: #131817f5; border: 1px solid #e8c588; box-shadow: 0 5px 24px #0007;
+  font: 500 14px/1.4 system-ui, sans-serif; text-align: left; pointer-events: auto;
+}
+.hq-claim[hidden], .hq-claim [hidden] { display: none; }
+.hq-claim header, .hq-claim nav { display: flex; align-items: center; gap: 9px; }
+.hq-claim strong { font-size: 16px; overflow-wrap: anywhere; flex: 1; }
+.hq-claim time { font-variant-numeric: tabular-nums; color: #ffca74; font-weight: 750; }
+.hq-claim p { margin: 4px 0 12px; color: #e2ded5; overflow-wrap: anywhere; }
+.hq-claim button {
+  border-radius: 9px; padding: 8px 11px; color: #ffe3b0; background: #302a21; border: 1px solid #ac854f;
+  box-shadow: none; font: 700 14px system-ui; cursor: pointer; min-height: 40px; text-transform: none;
+}
+.hq-claim header button { min-height: 32px; padding: 2px 8px; color: #d9d3c9; border-color: transparent; background: transparent; }
+.hq-claim nav button:first-child { flex: 1; background: #f3ad4a; color: #23160b; }
+.hq-claim button:hover { filter: brightness(1.18); }
+.hq-claim textarea { width: 98%; height: 66px; user-select: text; }
+@media (min-width: 920px) and (pointer: fine) {
+  .hq-claim { left: auto; right: 22px; transform: none; }
+}
+@media (pointer: coarse) {
+  .hq-claim { top: calc(72px + env(safe-area-inset-top, 0px)); bottom: auto; }
+}
+@media (max-height: 480px) {
+  .hq-claim { top: 58px; bottom: auto; max-height: calc(100dvh - 74px); overflow: auto; }
+}
 /* The voice switch prompt (voice-handoff.js), the island's and Ooga Chat's alike: a planked card floating under the
    banner, over the panels, that takes no focus by itself; Not now beside the amber Switch here. */
 .voice-handoff {

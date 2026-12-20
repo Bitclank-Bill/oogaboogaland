@@ -23597,6 +23597,50 @@ const hubHostedDen = { name: "hub hosted den", label: "den", refuse: "/js/hq-den
 // Basement room 8 (LifeHash 9F6320F3): the HQ's own single mattress, dressed as a mid-century office only once the visitor
 // is near, and still only while that room is in view. Room 6 stays the den.
 const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one LifeHash mattress with no bunk, dresses it on approach without new solids, and its lamp and phone are poked where they stand and move only while the room is in view", run: async (b) => {
+  const { roomKeys } = await import("../worker/src/main-room.js");
+  const personal = await b.evaluate(`(async () => {
+    const keys = ${JSON.stringify(roomKeys)}, H = __ooga.headquarters, M = H.mainRooms, net = BL.net.state;
+    const saved = window.fetch, me = net.me, enabled = net.characterRepos, door = H.hangingSigns[0];
+    const room = door.room, key = room.roomKey, sign = door.node, solids = H.solids.props.stats.nodes;
+    const card = document.querySelector(".hq-claim"), main = card.querySelector("nav button");
+    const all = keys.length === H.hangingSigns.length - 1 && H.hangingSigns.every(d =>
+      keys.includes(d.room.roomKey) === (d.node.geometry.roomLifehashSign.lines[0] !== "45431C0C"));
+    const owner = "tester", now = Math.floor(Date.now() / 1000);
+    let rooms = [], custom = false;
+    window.fetch = async (path, options) => path === "/api/characters/published?rooms=1" ? Response.json({ keys, now, rooms })
+      : path === "/api/characters/repo/room" ? Response.json({ custom }) : saved(path, options);
+    try {
+      net.me = { login: owner }; net.characterRepos = true;
+      await M.refresh();
+      M.step(-1, room.entrance, room.floor);
+      const defaults = !card.hidden && main.dataset.action === "copy";
+      custom = true;
+      await M.refresh();
+      M.step(-1, room.entrance, room.floor);
+      const reserve = main.dataset.action === "reserve" && card.getBoundingClientRect().width <= innerWidth;
+      rooms = [{ key, owner, expiresAt: now + 3600 }];
+      await M.refresh();
+      // The live pilot can take a frame elsewhere while a response body resolves.
+      M.step(-1, room.entrance, room.floor);
+      const held = M.sites.get(room), above = held.plate.position.y > sign.position.y && !held.group;
+      const copy = main.dataset.action === "copy", countdown = card.querySelector("time").textContent === "60:00";
+      const layout = { format: 1, room: key, palette: "lagoon", lighting: "amber", furniture: "writing-desk",
+        art: "orchard", rug: "diamond", shelf: ["books", "apple", "plant"], welcome: "Welcome" };
+      rooms = [{ key, owner, layout }];
+      await M.refresh();
+      const site = M.sites.get(room);
+      await M.refresh();
+      const stable = site === M.sites.get(room) && !!site.group.parent && !held.plate.parent && door.node === sign;
+      rooms = []; await M.refresh();
+      return { all, defaults, reserve, above, copy, countdown, stable, cleared: !site.group.parent && !site.plate.parent &&
+        M.open(room) && H.solids.props.stats.nodes === solids };
+    } finally {
+      window.fetch = saved; net.me = me; net.characterRepos = enabled;
+      M.step(-1, room, 0);
+    }
+  })()`);
+  record("hq office: verified doors expose the right claim actions and keep their swinging signs, beds and solids",
+    Object.values(personal).every(Boolean), JSON.stringify(personal));
   const r = await b.evaluate(`(() => {
     const H = __ooga.headquarters;
     const doors = H.roomSigns.map((door) => {

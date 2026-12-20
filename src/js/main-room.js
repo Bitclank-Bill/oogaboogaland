@@ -11,7 +11,7 @@
     lagoon: ["#192c33", "#975633", "#137877", "#f3b463"],
     midnight: ["#191b39", "#604460", "#463d83", "#ef9b79"]
   };
-  // A bounded canvas per surface, rebuilt only when a published layout changes.
+  // A bounded canvas per surface. Only a running clock needs repainting.
   const panel = (w, h, px, py, paint) => {
     const canvas = document.createElement("canvas");
     canvas.width = px; canvas.height = py;
@@ -32,15 +32,6 @@
       parts.push(box({ w, h, d, color, emissive, offset: { x, y, z } }));
     const picture = (geometry, x, y, z, yaw, pitch = 0) =>
       addChild(group, createNode({ geometry, position: { x, y, z }, rotation: { x: pitch, y: yaw, z: 0 }, sightHidden: true }));
-    // Keep the swinging LifeHash board in place. Set the owner's plate
-    // just inside the passage, facing the hall and clear of the visitor.
-    const entry = (room.entrance.x - room.x) * Math.sin(room.angle) - (room.entrance.z - room.z) * Math.cos(room.angle);
-    picture(panel(2.08, 0.38, 512, 96, (g, w, h) => {
-      g.fillStyle = dark; g.fillRect(0, 0, w, h);
-      g.strokeStyle = trim; g.lineWidth = 5; g.strokeRect(4, 4, w - 8, h - 8);
-      g.fillStyle = "#fff4cc"; g.font = "bold 56px monospace"; g.textAlign = "center";
-      g.fillText(row.owner, w / 2, 66, w - 36);
-    }), 0, 3.06, entry + 0.75, Math.PI);
     // Two lanterns frame the view, above the headboard and the work surface.
     for (const s of [-1, 1]) {
       slab(s * 1.6, 2.91, back, 0.38, 0.75, 0.12, dark);
@@ -140,56 +131,212 @@
     return group;
   };
 
-  // Poll only from an active hub below the island. An unchanged response
-  // keeps the same meshes. A failed read never tears down a furnished room.
-  const create = (root, hq, viewed) => {
-    const eligible = new Map(), sites = new Map(), visible = [];
-    for (const door of hq.hangingSigns) eligible.set(door.room.roomKey, door.room);
-    let active = true, pending = false, next = 0;
-    const refresh = async () => {
-      if (pending || !active) return;
-      pending = true;
+  const clock = seconds => Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+  // A fixed strip on the lintel, clear of the separate swinging hash board.
+  const nameplate = room => createNode({
+    position: { x: room.entrance.x - Math.sin(room.angle) * 0.45, y: room.floor + 3.98,
+      z: room.entrance.z + Math.cos(room.angle) * 0.45 },
+    rotation: { x: 0, y: -room.angle, z: 0 },
+    geometry: panel(2.5, 0.36, 720, 104, () => {}), sightHidden: true
+  });
+  const paint = (site, remaining) => {
+    const surface = site.plate.geometry.imageSurface, g = surface.canvas.getContext("2d");
+    g.fillStyle = "#23190e"; g.fillRect(0, 0, 720, 104);
+    g.strokeStyle = "#efbe76"; g.lineWidth = 5; g.strokeRect(4, 4, 712, 96);
+    g.fillStyle = "#fff4cc"; g.font = "bold 58px sans-serif"; g.textAlign = "center";
+    g.fillText(site.owner, remaining ? 247 : 360, 72, remaining ? 452 : 676);
+    if (remaining) {
+      g.fillStyle = "#ffbf52"; g.font = "bold 58px monospace";
+      g.fillText(clock(remaining), 594, 72);
+    }
+    surface.version++;
+  };
+  const promptFor = (login, room) => "Help me claim my Ooga Booga Land room in my public GitHub repo " + login +
+    "/ooga. Read https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/character-repos.md#main-room first. " +
+    "Use my existing linked repo if renamed. Preserve my character, wardrobe and other files. " +
+    "Use standard 2 in ooga.json with mainRoom true. If I have no character files use characters: []. " +
+    "Create main-room/room.json using the example with room set to exactly " + JSON.stringify(room.roomKey) +
+    ". Help me publish it on the default branch now so OBL can check my claim. Then help me decorate it.";
+
+  const create = (root, hq, viewed, holds) => {
+    const doors = new Map(), sites = new Map(), visible = [], eligible = new Set();
+    for (const door of hq.hangingSigns) doors.set(door.room.roomKey, door);
+    let active = true, next = 0, request = 0, offset = 0, near = null, own = null;
+    let login = null, custom = false, backup = null, busy = false, folded = false, ready = false;
+    const card = document.createElement("aside");
+    card.className = "hq-claim"; card.hidden = true;
+    card.setAttribute("aria-label", "HQ room");
+    card.innerHTML = '<header><strong></strong><time></time><button type="button"></button></header>' +
+      '<section><p role="status"></p><textarea readonly hidden aria-label="Room prompt"></textarea>' +
+      '<nav><button type="button"></button><button type="button">Check now</button></nav></section>';
+    const [title, timer, fold, details, note, fallback, primary, check] =
+      card.querySelectorAll("strong,time,button,section,p,textarea");
+    for (const type of ["pointerdown", "mousedown", "touchstart", "keydown"]) card.addEventListener(type, e => e.stopPropagation());
+    document.body.appendChild(card);
+    const open = room => eligible.has(room) && !sites.has(room);
+    const left = site => Math.max(0, Math.ceil((site.expiresAt * 1000 - (Date.now() + offset)) / 1000));
+    const render = () => {
+      const site = sites.get(near), mine = site && site === own, held = site?.expiresAt;
+      card.hidden = !near || !!site && !held && !mine;
+      if (card.hidden) return;
+      const waiting = backup === near.roomKey, unavailable = own && !mine || backup && !waiting;
+      const reserve = custom && !site && !unavailable;
+      const label = (near.basement ? "B1 " : "HQ ") + near.index;
+      title.textContent = label + " · " + (mine ? held ? "Reserved for you" : "Your room" : held ? "Reserved" : "Open");
+      timer.textContent = held ? clock(left(site)) : "";
+      fold.textContent = folded ? "Show" : "Hide";
+      fold.setAttribute("aria-expanded", String(!folded));
+      details.hidden = folded; fallback.hidden = true;
+      note.textContent = !login ? "Sign in with GitHub to claim a room." :
+        !ready ? "Couldn’t check your account. Try again shortly." :
+        unavailable ? "You already have a room, reservation or backup claim." :
+        mine && !held ? "Claimed. Publish changes in main-room/room.json to redecorate." :
+        mine ? "Paste the prompt into your clanker. Publish before time runs out, then check here." :
+        waiting ? "You’re first in line. If the reservation expires unused, this room is yours." :
+        held ? site.owner + (site.waiting ? " has this hour. Someone is already first in line." :
+          " has this hour. Publish a valid room first to get it if their reservation expires unused.") :
+        reserve ? "Get an hour to publish your room. Your username and timer will appear above the door." :
+        "Default Oogas can claim through GitHub. Paste the prompt into your clanker, publish, then check here.";
+      primary.hidden = !!login && !!(!ready || mine && !held || unavailable || waiting || held && !mine && site.waiting);
+      primary.textContent = !login ? "Sign in with GitHub" : reserve ? "Reserve for 1 hour" : "Copy clanker prompt";
+      primary.dataset.action = !login ? "login" : reserve ? "reserve" : "copy";
+      check.hidden = primary.hidden || !login || reserve;
+      primary.disabled = check.disabled = busy || !!held && !left(site);
+    };
+    fold.onclick = () => { folded = !folded; render(); };
+    const act = async action => {
+      const room = near, user = login;
+      if (busy || !room || user !== BL.net.state.me?.login) return;
+      if (action === "copy") {
+        const text = promptFor(user, room);
+        try {
+          await navigator.clipboard.writeText(text);
+          if (near === room) note.textContent = "Copied. Paste into your clanker, then check here once it’s published.";
+        } catch {
+          if (near === room) { fallback.value = text; fallback.hidden = false; fallback.select(); }
+        }
+        return;
+      }
+      busy = true; render();
+      note.textContent = action === "reserve" ? "Reserving…" : "Checking GitHub…";
       try {
-        const reply = await fetch("/api/characters/published?rooms=1", { cache: "no-store", signal: AbortSignal.timeout(10000) });
-        if (!reply.ok) return;
-        const { rooms } = await reply.json();
-        if (!active || !Array.isArray(rooms) || rooms.length > eligible.size) return;
+        const reply = await fetch("/api/characters/repo/" + (action === "reserve" ? "room" : "sync"), {
+          method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(30000),
+          body: JSON.stringify({ room: room.roomKey })
+        });
+        const result = await reply.json();
+        if (!active) return;
+        await refresh();
+        if (near === room && login === user) {
+          if (result.error) note.textContent = result.error;
+          else if (action === "check" && !own?.layout && !backup) note.textContent = "No claim found yet. Check that your room is on the default branch.";
+        }
+      } catch { if (near === room) note.textContent = "Couldn’t reach the island. Try again."; }
+      finally {
+        busy = false;
+        const current = sites.get(near);
+        primary.disabled = check.disabled = !!current?.expiresAt && !left(current);
+      }
+    };
+    primary.onclick = () => {
+      if (primary.dataset.action === "login") location.assign("/auth/login?next=%2Fhq");
+      else act(primary.dataset.action);
+    };
+    check.onclick = () => act("check");
+    const remove = site => {
+      if (site.group) removeChild(root, site.group);
+      removeChild(root, site.plate);
+    };
+    // Update countdown canvases once a second, independent of the frame rate.
+    let interval = 0, retryAt = 0;
+    const tick = () => {
+      let expired = false;
+      for (const site of visible) if (site.expiresAt) {
+        const seconds = left(site);
+        site.plate.visible = seconds > 0;
+        if (seconds) paint(site, seconds);
+        else expired = true;
+        if (site.room === near) {
+          timer.textContent = clock(seconds);
+          if (!seconds) primary.disabled = check.disabled = true;
+        }
+      }
+      if (expired && Date.now() >= retryAt) { retryAt = Date.now() + 10000; next = 0; }
+    };
+    const read = async path => {
+      const response = await fetch(path, { cache: "no-store", signal: AbortSignal.timeout(10000) });
+      if (!response.ok) throw new Error("Room list unavailable");
+      return response.json();
+    };
+    const refresh = async () => {
+      if (!active) return;
+      const generation = ++request, user = BL.net.state.me?.login;
+      try {
+        const [feed, account] = await Promise.all([read("/api/characters/published?rooms=1"),
+          user ? read("/api/characters/repo/room").catch(() => null) : null]);
+        const { rooms, keys, now } = feed;
+        if (!active || generation !== request || user !== BL.net.state.me?.login ||
+          !Array.isArray(rooms) || rooms.length > doors.size) return;
+        offset = Number.isFinite(now) ? now * 1000 - Date.now() : 0;
         const fresh = new Map();
+        let timed = false;
         for (const row of rooms) {
-          const room = eligible.get(row.key);
-          if (!room || row.layout?.format !== 1) continue;
-          const signature = JSON.stringify(row), previous = sites.get(room);
-          const site = previous?.signature === signature ? previous : { signature, room, owner: row.owner, group: dress(room, row) };
+          const room = doors.get(row.key)?.room;
+          if (!room) continue;
+          const signature = JSON.stringify(row), old = sites.get(room);
+          const site = old?.signature === signature ? old : { ...row, signature, room, plate: nameplate(room),
+            group: row.layout ? dress(room, row) : null };
+          if (row.expiresAt) timed = true;
+          else if (site !== old) paint(site, 0);
           fresh.set(room, site);
         }
-        for (const [room, old] of sites) if (fresh.get(room) !== old) removeChild(root, old.group);
+        for (const [room, old] of sites) if (fresh.get(room) !== old) remove(old);
+        eligible.clear();
+        for (const key of keys || []) if (doors.has(key)) eligible.add(doors.get(key).room);
         sites.clear(); visible.length = 0;
+        login = user; ready = !!account; custom = !!account?.custom; backup = account?.backup; own = null;
         for (const [room, site] of fresh) {
-          if (!site.group.parent) addChild(root, site.group);
+          if (site.group && !site.group.parent) addChild(root, site.group);
+          if (!site.plate.parent) addChild(root, site.plate);
+          if (site.owner === login) own = site;
           sites.set(room, site); visible.push(site);
         }
-      } catch { /* The next poll retries. */ }
-      finally { pending = false; }
+        clearInterval(interval);
+        if (timed) { interval = setInterval(tick, 1000); tick(); }
+        render();
+      } catch { /* Preserve the last good view through a failed poll. */ }
     };
-    const step = (now, feet) => {
-      if (feet < -4 && now >= next && !document.hidden && BL.net.state.characterRepos) {
+    const step = (now, p, feet) => {
+      const underground = feet < -4 && BL.net.state.characterRepos;
+      if (underground && now >= next && !document.hidden && !busy) {
         next = now + 20;
         refresh();
       }
-      for (let i = 0; i < visible.length; i++) visible[i].group.visible = viewed(visible[i].room);
+      let closest = null;
+      if (underground) for (let i = 0; i < hq.hangingSigns.length; i++) {
+        const room = hq.hangingSigns[i].room;
+        if (eligible.has(room) && holds(room, p.x, feet, p.z, 1)) { closest = room; break; }
+      }
+      if (closest !== near) { near = closest; folded = !!own && !own.expiresAt && own.room === near; render(); }
+      for (let i = 0; i < visible.length; i++) {
+        const site = visible[i];
+        if (site.group) site.group.visible = viewed(site.room);
+      }
     };
     const cut = hide => {
       for (let i = 0; i < visible.length; i++) {
-        const group = visible[i].group;
-        if (group.visible) for (let j = 0; j < group.children.length; j++) hide(group.children[j]);
+        const { group, plate } = visible[i];
+        hide(plate);
+        if (group?.visible) for (let j = 0; j < group.children.length; j++) hide(group.children[j]);
       }
     };
     const dispose = () => {
       active = false;
-      for (const site of sites.values()) removeChild(root, site.group);
+      clearInterval(interval); card.remove();
+      for (const site of sites.values()) remove(site);
       sites.clear(); visible.length = 0;
     };
-    return { step, cut, dispose, refresh, sites };
+    return { step, cut, dispose, refresh, sites, open };
   };
   BL.mainRoom = { create };
 })();

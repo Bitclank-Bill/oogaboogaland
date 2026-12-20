@@ -151,6 +151,7 @@ character/<handle>/
   character.json               the baked character
   src/                         optional: whatever the contributor builds it from
 wardrobe/outfits.json          optional named outfits for standard 2
+main-room/room.json            optional bedroom claim and decor for standard 2
 .github/workflows/ooga.yml     optional: our template that bakes and checks on push
 ```
 
@@ -175,7 +176,7 @@ wardrobe/outfits.json          optional named outfits for standard 2
   `character/<handle>/character.json`. To switch layouts, move the directory and bump
   the manifest in the same commit after the new reader is deployed. Keep the baked
   character format itself unchanged. The optional wardrobe is described below.
-  A verified room owner can also enable [main-room decor](#main-room). Undeclared folders are ignored.
+  Players can also [claim a room](#main-room) with or without a custom character. Undeclared folders are ignored.
 - **One character.** An account publishes exactly one character, its own Ooga, under the
   handle the island's cast keys to its login (Body versions and lands, rule 1).
   An empty `characters` list takes it off the island at the next read; naming it again brings it back.
@@ -184,18 +185,29 @@ wardrobe/outfits.json          optional named outfits for standard 2
 
 ## Main room
 
-A maintainer assigns one permanent room key to an existing numeric GitHub account
-and linked public repository in OBL's `main_room_claims` table. The owner cannot
-choose another door in a file. Exclude already furnished or reserved rooms.
-To transfer a claim, delete the old assignment and insert the new one without a
-layout. Check the new owner's repository again. Never copy over the old layout.
+Walk up to an open bedroom in HQ or B1. The map marks open doors. With a
+custom Ooga, choose **Reserve for 1 hour** to get exclusive time to publish.
+Your GitHub login and the time remaining appear above the original sign.
+With a default Ooga you can claim directly through GitHub without reserving.
 
-On an assigned standard 2 repository, add `"mainRoom": true` to `ooga.json` and
-commit `main-room/room.json` alongside it. Use this complete set of fields.
+Choose **Copy clanker prompt** at the door and paste it into your assistant.
+Publish to your linked public repository’s default branch and select **Check
+now** before time runs out, especially for a new repository. The first valid
+publication OBL processes for an open door wins. During a hold only its owner
+can win. The first valid competing file waits privately. If the holder never
+publishes, that backup takes the room at expiry. Without a backup anyone
+eligible can reserve again, including the previous holder. Repeat clicks
+never reset the clock. Each player can have one room, hold or backup.
+
+Keep your existing character and wardrobe. Add `"mainRoom": true` to the
+standard 2 manifest. For a room alone use
+`{"standard":2,"characters":[],"mainRoom":true}`. Use your door’s exact
+`room` key from the prompt in `main-room/room.json`. This example is HQ 2.
 
 ```json
 {
   "format": 1,
+  "room": "10.915214,-7,20.528532",
   "palette": "lagoon",
   "lighting": "amber",
   "furniture": "writing-desk",
@@ -215,11 +227,11 @@ apostrophes or exclamation marks. No leading or trailing spaces. Maximum 2 KiB.
 
 The Worker checks this file at the same commit as the character and wardrobe.
 Bad decor keeps the last good publication and reports the file in repository
-status. Remove the flag or empty the character list to withdraw the decoration.
+status. Remove the flag to withdraw decor or a waiting backup. This keeps an existing permanent claim.
 The room remains usable without a publication. Active reads can catch a missed
 push while the owner is away. The active hub reads
 `/api/characters/published?rooms=1` every 20 seconds underground. It places a
-nameplate inside the corridor and keeps the original hash board, collision,
+nameplate above the door and keeps the original hash board, collision,
 bunks and sleep routes. The pilot is w-s-bitcoin’s HQ room 2 (9EA934A5).
 
 ## Personal wardrobe
