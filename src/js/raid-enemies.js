@@ -118,7 +118,7 @@
   // spends a player bullet that meets its box flying against its facing (`eAim` 0 right, AIMS / 2 left) flatter than 45
   // degrees, for no damage (the sim's `strike`; the barrier and the clear-screen still destroy it); GHOST is there to see
   // and no more: no bullet meets it (each flies on through), it touches no Ooga, the clear-screen and the autopilot pass it
-  // by. WIND marks a slot winding up to attack and BIG a boss's big attack coming (see `tell`): the step never reads them.
+  // by. WIND marks a slot winding up to attack (clerks and guards hold their aim then) and BIG a boss's big attack coming.
   const FLAG = Object.freeze({ SHUT: 1, MACHINE: 2, CORE: 4, SHIELD: 8, GHOST: 16, WIND: 32, BIG: 64 });
   // How long before each attack a `tells` type holds FLAG.WIND at the least, and before a boss's big one with FLAG.BIG.
   const TELL_FOR = 0.4, TELL_FOR_BIG = 0.6, TOLD = FLAG.WIND | FLAG.BIG;
@@ -275,26 +275,64 @@
     ctx.fall(i, dt);
     if (ctx.offScreen(i)) ctx.free(i);
   };
-  // CLERK: stands, turns to face the nearest Ooga, and fires an aimed shot each time its timer runs out, told for the last
-  // TELL_FOR of each wait.
+  // A level rifle shot clears a prone Ooga but still hits one standing up. Keep the
+  // original pivot for angled fire so the warned diagonal still passes through its target.
+  const rifleShot = (ctx, i) => {
+    const aim = ctx.state.eAim[i];
+    if (aim === 0 || aim === ctx.AIMS / 2) shotAlong(ctx, i, 0, ctx.TUNE.MUZZLE[ctx.POSE.STAND][0][1], aim);
+    else ctx.shootFrom(i);
+  };
+  // CLERK: track the nearest Ooga until the warning starts. Lookouts (attr 1) cover a crossing early.
   const clerkInit = (ctx, i) => {
     const s = ctx.state, p = ctx.nearest(i);
     if (p >= 0) s.eAim[i] = ctx.aimAt(i, p);
-    s.eTimer[i] = ctx.TUNE.CLERK_FIRST;
+    s.eTimer[i] = s.eAttr[i] === 1 ? TELL_FOR + 0.15 : ctx.TUNE.CLERK_FIRST;
     next(s, i);
   };
-  const clerkStand = (ctx, i, dt) => {
-    const s = ctx.state;
-    ctx.fall(i, dt);
-    const p = ctx.nearest(i);
-    if (p >= 0) s.eAim[i] = ctx.aimAt(i, p);
+  // Placement brings a column in by its leading edge. Wait for the shooter itself to enter
+  // before spending any part of its warning, even when the scroll pauses on that column.
+  const canWarn = (ctx, i) => {
+    const s = ctx.state, e = ctx.bounds, x = s.ex[i], y = s.ey[i] + ctx.origin[s.eType[i]];
+    return x >= e[0] && x <= e[1] - 0.2 && y >= e[2] && y <= e[3] - 0.2;
+  };
+  // A disappearing target must not leave a live countdown aimed at a respawn point.
+  // Keep the rest between shots, then require a new full warning for a new target.
+  const rifleWait = (ctx, i, dt) => {
+    const s = ctx.state, p = ctx.nearest(i);
+    if (p < 0 || !s.attack || (s.eType[i] === ENEMY.CLERK && !canWarn(ctx, i))) {
+      s.eTimer[i] = Math.max(TELL_FOR + dt, s.eTimer[i] - dt);
+      tell(s, i, false, false);
+      return;
+    }
     s.eTimer[i] -= dt;
+    if (!(s.eFlags[i] & FLAG.WIND)) {
+      // Lookouts and guards watch the crossing ahead. A reversal during the warning still dodges it.
+      const lead = s.eType[i] !== ENEMY.CLERK || s.eAttr[i] !== 0;
+      s.eAim[i] = ctx.aimAt(i, p, lead);
+      // Space the start of nearby rifle warnings. Never delay a shot that is already advertised.
+      if (s.eTimer[i] <= TELL_FOR) {
+        for (let j = 0; j < ctx.ENEMY_SLOTS; j++) {
+          if (!(s.eFlags[j] & FLAG.WIND) || s.eTimer[j] <= TELL_FOR * 0.5) continue;
+          const t = s.eType[j];
+          if (t !== ENEMY.CLERK && t !== ENEMY.GUARD && t !== ENEMY.DROP_GUARD) continue;
+          // Crossfire from opposite edges of the same platform also needs a dodge window.
+          if (Math.abs(s.ey[j] - s.ey[i]) > 2) continue;
+          // Three or more rifles can overlap. Respect the newest warning regardless of slot order.
+          s.eTimer[i] = Math.max(s.eTimer[i], TELL_FOR * 0.5 + s.eTimer[j] + dt);
+        }
+      }
+    }
     if (s.eTimer[i] <= 0) {
       ctx.roll();
-      s.eTimer[i] = ctx.TUNE.CLERK_GAP * (0.75 + 0.5 * ctx.dice[0]);
-      if (p >= 0 && s.attack) ctx.shootFrom(i);
+      const gap = s.eType[i] === ENEMY.CLERK ? ctx.TUNE.CLERK_GAP : ctx.TUNE.GUARD_GAP;
+      s.eTimer[i] = gap * (0.75 + 0.5 * ctx.dice[0]);
+      rifleShot(ctx, i);
     }
     tell(s, i, s.eTimer[i] <= TELL_FOR, false);
+  };
+  const clerkStand = (ctx, i, dt) => {
+    ctx.fall(i, dt);
+    rifleWait(ctx, i, dt);
     if (ctx.offScreen(i)) ctx.free(i);
   };
   // PRINTER: a fixed machine turret, the reference's rotating gun, an emplacement (see `emplaceWait`), and `solid`: an Ooga
@@ -304,8 +342,8 @@
   // three (any other attr one) PRINTER_BURST_GAP apart, each along its aim at PRINTER_SHOT_V, then PRINTER_REST[k] before
   // it looks again. Every attack is told: it winds up (routine PRINTER_WIND, with FLAG.WIND, which the view spins up,
   // shakes, heats, smokes and sounds) for the last TUNE.PRINTER_WINDUP of the wait before it, from the step its aim is on the nearest Ooga and
-  // the enemies may fire, and fires at the look only if the Ooga is still on that aim (one that has left it is looked for
-  // again, so the wind-up is a warning to move); it stays wound up through a burst.
+  // the enemies may fire. A single-shot printer checks again at release. A burst sweeps the warned lane even if the
+  // Ooga dodged, so it must stay clear until the last bill passes.
   // A wait that comes onto its Ooga with less than PRINTER_WINDUP left (the first look at the strongest weapons, a look
   // after a turn at the two strongest, an Ooga stepping into the aim late) stretches to PRINTER_WINDUP, so the wind-up
   // always shows in full; a wait that reaches it in time keeps its length, so every duel's cadence stands.
@@ -328,20 +366,20 @@
     const s = ctx.state, T = ctx.TUNE, AIMS = ctx.AIMS, was = s.eTimer[i];
     s.eTimer[i] = was - dt;
     if (s.eTimer[i] <= T.PRINTER_WINDUP + dt / 2) {
-      const p = ctx.nearest(i);
-      if (p >= 0 && s.attack && ctx.aimAt(i, p) === s.eAim[i]) {
+      const p = ctx.nearest(i), aim = p < 0 ? s.eAim[i] : ctx.aimAt(i, p);
+      if (p >= 0 && s.attack && aim === s.eAim[i]) {
         if (was <= T.PRINTER_WINDUP + dt / 2) s.eTimer[i] = T.PRINTER_WINDUP;
         s.eRoutine[i] = PRINTER_WIND;
         tell(s, i, true, false);
       } else if (s.eTimer[i] <= 0) {
-        const turn = p < 0 ? 0 : (ctx.aimAt(i, p) - s.eAim[i] + AIMS) % AIMS;
+        const turn = (aim - s.eAim[i] + AIMS) % AIMS;
         s.eTimer[i] = T.PRINTER_TURN[strength(ctx)];
         if (turn !== 0) s.eAim[i] = (s.eAim[i] + (turn <= AIMS / 2 ? 1 : AIMS - 1)) % AIMS;
       }
     }
     emplaceLeave(ctx, i);
   };
-  // Wound up (routine PRINTER_WIND): at the look, still on its Ooga, it attacks along its aim, the burst's later shots
+  // Wound up (routine PRINTER_WIND): fire down the warned line, the burst's later shots
   // PRINTER_BURST_GAP apart, then rests PRINTER_REST[k] waiting; an Ooga that has left its aim meanwhile (the wind-up
   // warned it) is looked for again as a wait's look does, its aim stepping toward it PRINTER_TURN[k] before the next.
   const printerFire = (ctx, i, dt) => {
@@ -355,9 +393,9 @@
         s.eTimer[i] = s.eBurst[i] > 0 ? T.PRINTER_BURST_GAP : T.PRINTER_REST[strength(ctx)];
       } else {
         const turn = p < 0 ? 0 : (ctx.aimAt(i, p) - s.eAim[i] + AIMS) % AIMS;
-        if (turn === 0 && p >= 0 && s.attack) {
+        const shots = s.eAttr[i] === 2 || s.eAttr[i] === 3 ? s.eAttr[i] : 1;
+        if ((turn === 0 || shots > 1) && p >= 0 && s.attack) {
           printerShot(ctx, i);
-          const shots = s.eAttr[i] === 2 || s.eAttr[i] === 3 ? s.eAttr[i] : 1;
           s.eBurst[i] = shots - 1; s.eTimer[i] = shots > 1 ? T.PRINTER_BURST_GAP : T.PRINTER_REST[strength(ctx)];
         } else {
           s.eTimer[i] = T.PRINTER_TURN[strength(ctx)];
@@ -518,7 +556,12 @@
   // LEDGER_CORE: a machine and a core that only stands there; the room's barrier opens when every core in it is destroyed.
   // WALL_TELLER: a hatch shut for TELLER_SHUT and open for TELLER_OPEN, round again, firing at the nearest Ooga as it opens,
   // told for the last TELL_FOR it stands shut.
-  const tellerInit = (ctx, i) => { const s = ctx.state; s.eTimer[i] = ctx.TUNE.TELLER_SHUT; next(s, i); };
+  // Offset one hatch in a pair on entry only. Keep the full warning and open interval every cycle.
+  const tellerInit = (ctx, i) => {
+    const s = ctx.state;
+    s.eTimer[i] = ctx.TUNE.TELLER_SHUT * (s.eAttr[i] === 1 ? 0.5 : 1);
+    next(s, i);
+  };
   const tellerCycle = (ctx, i, dt) => {
     const s = ctx.state;
     s.eTimer[i] -= dt;
@@ -526,10 +569,17 @@
       s.eFlags[i] ^= FLAG.SHUT;
       const shut = s.eFlags[i] & FLAG.SHUT;
       s.eTimer[i] += shut ? ctx.TUNE.TELLER_SHUT : ctx.TUNE.TELLER_OPEN;
-      const p = ctx.nearest(i);
-      if (!shut && p >= 0 && s.attack) aimShot(ctx, i, p);
+      if (!shut && s.attack && s.evy[i] > 0 && ctx.nearest(i) >= 0) aimShotAt(ctx, i, s.evx[i], s.evy[i]);
     }
-    tell(s, i, (s.eFlags[i] & FLAG.SHUT) !== 0 && s.eTimer[i] <= TELL_FOR, false);
+    // A stationary teller stores its sight on the front line in evx/evy. Commit when
+    // the hatch flashes. The round clears a low stance even as it leaves the front line.
+    const warning = (s.eFlags[i] & FLAG.SHUT) !== 0 && s.eTimer[i] <= TELL_FOR;
+    if (warning && !(s.eFlags[i] & FLAG.WIND)) {
+      const p = ctx.nearest(i);
+      s.evx[i] = p < 0 ? 0 : s.px[p];
+      s.evy[i] = p < 0 ? 0 : s.py[p] + ctx.TUNE.TELLER_AIM;
+    }
+    tell(s, i, warning, false);
   };
   // COIN_BARREL: rolls along its lane from the back wall to the front line at BARREL_V and on out past it.
   const barrelRoll = (ctx, i, dt) => {
@@ -539,7 +589,7 @@
   };
   // GUARD: runs from its door to the front line at GUARD_V, then stands there facing the nearest Ooga and fires along the
   // front line, its first shot GUARD_FIRST after it arrives and then every GUARD_GAP, dealt as a clerk's, each told for the
-  // last TELL_FOR of its wait.
+  // last TELL_FOR of its wait. Both door and drop guards commit to that shot as the warning starts.
   const guardInit = (ctx, i) => { const s = ctx.state; s.eTimer[i] = ctx.TUNE.GUARD_FIRST; next(s, i); };
   const guardRun = (ctx, i, dt) => {
     const s = ctx.state;
@@ -548,17 +598,7 @@
     s.ez[i] = 0;
     next(s, i);
   };
-  const guardStand = (ctx, i, dt) => {
-    const s = ctx.state, p = ctx.nearest(i);
-    if (p >= 0) s.eAim[i] = ctx.aimAt(i, p);
-    s.eTimer[i] -= dt;
-    if (s.eTimer[i] <= 0) {
-      ctx.roll();
-      s.eTimer[i] = ctx.TUNE.GUARD_GAP * (0.75 + 0.5 * ctx.dice[0]);
-      if (p >= 0 && s.attack) ctx.shootFrom(i);
-    }
-    tell(s, i, s.eTimer[i] <= TELL_FOR, false);
-  };
+  const guardStand = rifleWait;
 
   // Every type ends its routines start dying, lie dying, free the slot (a shot's and an item's only free it, and a
   // carrier's and a sensor's turn it into an item), and goes to the first of those at 0 hit points.
@@ -581,5 +621,5 @@
 
   // The types any stage may hold whatever it places (see `releases`).
   const COMMON = Object.freeze(["SHOT", "ITEM", "LOB", "RUNNER"]);
-  BL.raidEnemies = { FLAG, TYPES, COMMON, PRINTER_WIND, TELL_FOR, TELL_FOR_BIG, tell, register, close, emplaceWait, emplaceOpen, emplaceLeave, emplaceShut, aimShot, aimShotAt, aimShotOff, shotAlong, lobAt, mount, bossBreak, dieStart, dieFade, release, guardStand };
+  BL.raidEnemies = { FLAG, TYPES, COMMON, PRINTER_WIND, TELL_FOR, TELL_FOR_BIG, tell, canWarn, register, close, emplaceWait, emplaceOpen, emplaceLeave, emplaceShut, aimShot, aimShotAt, aimShotOff, shotAlong, lobAt, mount, bossBreak, dieStart, dieFade, release, guardStand };
 })();

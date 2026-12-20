@@ -80,11 +80,17 @@
     memo[MEMO.ROOM_TIME] = now;
     // A shot's flight into the room, from the muzzle (standing or now in the air: the pose's forward point's reach, which a
     // shot straight up into the room starts at) to where it meets the back wall's depth.
-    const pose = air ? POSE.JUMP : POSE.STAND, speed = s.pWeapon[0] === WEAPON.BEAM ? TUNE.BEAM_V : s.pRapid[0] ? TUNE.RAPID_V : TUNE.SHOT_V;
+    const pose = air ? POSE.JUMP : POSE.STAND, speed = BL.raidSim.shotSpeed(s.pWeapon[0], s.pRapid[0]) * TUNE.ROOM_SHOT_SCALE;
     const flight = ((1 - ROOM.HIT_DEPTH) * TUNE.ROOM_DEPTH - TUNE.MUZZLE[pose][0][0]) / speed;
     let item = -1, guard = -1, goal = -1, near = 0, best = 0;   // each distance counts once its slot is set
     for (let i = 0; i < ENEMY_SLOTS; i++) {
       const t = s.eType[i];
+      // Duck under incoming high shots on the front line. Keep the jump available
+      // for rolling barrels, and stand back up to fire into the room once clear.
+      if (t === ENEMY.SHOT && !air && s.phase !== PHASE.BOSS && s.ez[i] < 0.24 && s.ey[i] > s.py[0] + 0.55) {
+        const dx = x - s.ex[i];
+        if (Math.abs(dx) < 0.38 || (Math.abs(dx) < 1 && dx * s.evx[i] > 0)) return IN.DOWN;
+      }
       if (t === ENEMY.ITEM || HP_OF[t] === 0 || s.eRoutine[i] >= DESTROYED[t] || s.eFlags[i] & FLAG.GHOST) {
         memo[MEMO.SLOTS + 2 * i] = -1; memo[MEMO.SLOTS + 2 * i + 1] = -1;   // a slot freed or dead forgets what it saw
         if (t === ENEMY.ITEM && (item < 0 || Math.abs(s.ex[i] - x) < Math.abs(s.ex[item] - x))) item = i;
@@ -768,7 +774,11 @@
       let lo = 0 * LN[4], hi = LN[4];   // 0 as a fraction would be, so lo is never an integer and a fraction by turns
       if (LN[2] === 0) { if (LN[0] < ox + b[0] || LN[0] >= ox + b[1]) continue; }
       else { const p = (ox + b[0] - LN[0]) / LN[2], q = (ox + b[1] - LN[0]) / LN[2], near = p < q ? p : q, far = p < q ? q : p; if (near > lo) lo = near; if (far < hi) hi = far; }
-      if (LN[3] === 0) { if (LN[1] <= oy + b[2] || LN[1] > oy + b[3]) continue; }
+      if (LN[3] === 0) {
+        // A level Cork shot needs room to spiral past armour on its way to a mounted target.
+        const margin = s.pWeapon[0] === WEAPON.CORK && (s.eFlags[j] & FLAG.SHUT) ? TUNE.CORK_R : 0;
+        if (LN[1] <= oy + b[2] - margin || LN[1] > oy + b[3] + margin) continue;
+      }
       else { const p = (oy + b[2] - LN[1]) / LN[3], q = (oy + b[3] - LN[1]) / LN[3], near = p < q ? p : q, far = p < q ? q : p; if (near > lo) lo = near; if (far < hi) hi = far; }
       if (lo < hi) return false;
     }
@@ -1132,6 +1142,13 @@
     let threat = -1, far = 0;
     for (let i = 0; i < ENEMY_SLOTS; i++) {
       const t = s.eType[i];
+      // Give a rolling truck room. Back up on level ground as the cab approaches, never over a ledge.
+      // The normal fight planner takes over when the vault door opens.
+      if (!air && t === ENEMY.REPO_TRUCK && s.eFlags[i] & FLAG.SHUT && s.ex[i] > x && s.ex[i] <= s.camX + SCREEN_X) {
+        const gap = s.ex[i] + RULES.BOXES[TIER_OF[t]][POSE.STAND][0] - x;
+        if (gap < 1 && cellAt(st, Math.floor((x - CELL) / CELL), Math.round(y / CELL) - 1) !== KIND.EMPTY) return IN.LEFT;
+        return s.pFace[0] > 0 ? fire : 0;
+      }
       if (HP_OF[t] === 0 || s.eRoutine[i] >= DESTROYED[t] || s.eFlags[i] & (FLAG.SHUT | FLAG.GHOST) || s.ex[i] < s.camX || s.ex[i] > s.camX + SCREEN_X) continue;
       const d = Math.abs(s.ex[i] - x) + Math.abs(s.ey[i] + ORIGIN_OF[t] - muzzle);
       if (threat < 0 || d < far) { threat = i; far = d; }
@@ -1220,7 +1237,8 @@
   // the feet guessed from the pose it stands in, and TUNE.MUZZLE), meets a shut enemy's bullet box before any other
   // live one's: wasted (an emplacement not yet open or shut for good, a boss's shut hull), so the pilot holds that shot.
   // Walked LINE_STEP at a time to the screen's edge or a solid cell, unled; the fan's spread and the corkscrew's circle
-  // are taken as their line. Looked at only while a shut enemy stands on the screen.
+  // are taken as their line. At a camera edge, hold outward fire too: even an open
+  // target cannot be hit if the muzzle starts beyond the bounds.
   const UNIT_X = [1, Math.SQRT1_2, 0, -Math.SQRT1_2, -1, -Math.SQRT1_2, 0, Math.SQRT1_2], UNIT_Y = [0, Math.SQRT1_2, 1, Math.SQRT1_2, 0, -Math.SQRT1_2, -1, -Math.SQRT1_2];
   const shotWasted = (s, st, bits) => {
     const left = s.camX, right = s.camX + SCREEN_X, bottom = s.camY, top = st.kind === "climb" ? s.camY + SCREEN_Y : st.rows * CELL;
@@ -1229,12 +1247,14 @@
       const t = s.eType[j];
       if (HP_OF[t] > 0 && s.eRoutine[j] < DESTROYED[t] && s.eFlags[j] & FLAG.SHUT && s.ex[j] >= left - 1 && s.ex[j] <= right + 1) any = true;
     }
-    if (!any) return false;
+    if (!any && s.px[0] >= left + CELL && s.px[0] < right - CELL) return false;
     const lr = (bits & IN.RIGHT ? 1 : 0) - (bits & IN.LEFT ? 1 : 0), ud = (bits & IN.UP ? 1 : 0) - (bits & IN.DOWN ? 1 : 0);
     const was = s.pPose[0], face = lr !== 0 ? lr : s.pFace[0], right1 = face > 0;
     if (was === POSE.WATER && ud < 0) return false;   // ducked: nothing fires
     const pose = poseOf(was === POSE.JUMP ? KIND.EMPTY : was === POSE.WATER ? KIND.WATER : KIND.LEDGE, lr, ud, false), aim = aimOf(right1, lr, ud, pose);
     const m = TUNE.MUZZLE[pose][right1 ? aim : (12 - aim) & 7], x0 = s.px[0] + face * m[0], y0 = s.py[0] + m[1], ux = UNIT_X[aim], uy = UNIT_Y[aim];
+    if (ux < 0 && x0 < left || ux > 0 && x0 >= right) return true;
+    if (!any) return false;
     for (let k = 0; k < 400; k++) {
       const x = x0 + ux * k * LINE_STEP, y = y0 + uy * k * LINE_STEP;
       if (x < left || x >= right || y < bottom || y >= top || cellRun(s, st, Math.floor(x / CELL), Math.floor(y / CELL)) === KIND.SOLID) return false;

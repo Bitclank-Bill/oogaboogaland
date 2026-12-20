@@ -22,7 +22,8 @@
 //   REPO_TRUCK     armour and a machine: a tow truck that drives left at TRUCK_V, falling as a walker, and parks as a
 //                  gate after TRUCK_RUN, or sooner where TRUCK_LOOK ahead of its front (TRUCK_NOSE ahead of its x, the
 //                  front of its box) is a pit or a solid cell at its feet, so its cab never stands in a wall or over a
-//                  pit.
+//                  pit. The moving truck's vault door blocks shots. When it parks, the door swings open and
+//                  the truck takes damage. Both states are drawn by raid-art-field.js.
 //                  Driving or parked, every TRUCK_DROP it lets a RUNNER out at TRUCK_TROOP_X behind it while it has any
 //                  of its TRUCK_TROOPS left and `attack` holds (a drop skipped, for no attack, no free slot or a spawn
 //                  point inside solid ground, a wall close behind it, keeps its runner for the next). `eTimer` is the seconds since it appeared: driving at a fixed speed, that is
@@ -143,6 +144,7 @@
     const s = ctx.state, front = -ctx.RULES.SHOT_BOX[ctx.RULES.TIER.ARMOUR][0];
     if (front !== TUNE.TRUCK_NOSE) throw new Error(`raid legion field: TRUCK_NOSE ${TUNE.TRUCK_NOSE} is not the armour box's front, ${front}`);
     s.evx[i] = -TUNE.TRUCK_V; s.eTimer[i] = 0; s.eBurst[i] = TUNE.TRUCK_TROOPS;
+    s.eFlags[i] |= FLAG.SHUT;
     next(s, i);
   };
   // The truck's clock on by dt, and a runner out behind it at each TRUCK_DROP it passes, while it holds one and `attack`.
@@ -155,7 +157,7 @@
     if (ctx.wallAt(x, s.ey[i], ctx.RULES.BOX[ctx.POSE.STAND][1])) return;
     if (ctx.spawn(ENEMY.RUNNER, x, s.ey[i], 0) >= 0) s.eBurst[i]--;
   };
-  const truckPark = (s, i) => { s.evx[i] = 0; s.eRoutine[i] = PARKED; };
+  const truckPark = (s, i) => { s.evx[i] = 0; s.eRoutine[i] = PARKED; s.eFlags[i] &= ~FLAG.SHUT; };
   const truckDrive = (ctx, i, dt) => {
     const s = ctx.state;
     let parked = false;

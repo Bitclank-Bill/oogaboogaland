@@ -259,6 +259,7 @@
   // from it (SHARD_LIFE s under SHARD_G), each from a fixed pool, the
   // oldest reused when all are in flight. Both glow, so they read on either renderer and at any hour.
   const FLASHES = 8, FLASH_LIFE = 0.12, FLASH_GROW = 0.6, FLASH_KILL = 2.2, KILL_LIFE = 0.22, SHARDS = 48, SHARDS_PER = 12, SHARD_LIFE = 0.5, SHARD_G = 9, SHARD_V = 2.6;
+  const MUZZLE_LIFE = Math.fround(0.05);   // also identifies the quick fading flash in the Float32 pool
   // A printer winding up (raid-enemies.js's PRINTER_WIND, `wind` 0 to 1 over TUNE.PRINTER_WINDUP, 1 through a burst): its
   // spin frames run SPIN_FROM a second rising to SPIN_FROM + SPIN_UP by the square of `wind`, it shakes SHAKE m at full,
   // its heat glows from HEAT_FROM to full, and soot puffs and embers rise from its top, SMOKE_FROM a second rising to
@@ -410,7 +411,7 @@
         if (L.wind[t]) table.winds[t] = { build: L.wind[t], turned: L.turnedWind[t] || null };
       }
     }
-    for (const list of [table.open, table.shut, table.turned, table.turnedShut, table.heat, table.turnedHeat, table.lob, L.items, L.bullets, L.smoke, [L.bill, L.turnedBill], Object.values(L.tells), Object.values(L.bigTells)]) for (const geo of list) if (geo) table.all.add(geo);
+    for (const list of [table.open, table.shut, table.turned, table.turnedShut, table.heat, table.turnedHeat, table.lob, L.items, L.bullets, L.smoke, [L.bill, L.turnedBill], Object.values(L.tells), Object.values(L.aimTells), Object.values(L.bigTells)]) for (const geo of list) if (geo) table.all.add(geo);
     for (const map of table.winds) if (map) for (const key of Object.keys(map)) if (map[key]) table.all.add(map[key]);
     for (const map of [...table.keyed, ...table.neck]) if (map) for (const key of Object.keys(map)) table.all.add(map[key]);
     for (const list of [...table.swell, ...table.opening, ...table.turnedOpening, ...table.winding, ...table.turnedWinding]) if (list) for (const geo of list) table.all.add(geo);
@@ -458,7 +459,7 @@
         if (r.wires.length > WIRES || r.lamps.length > LAMPS) throw new Error(`raid scene: ${stage.id} room ${i} holds more wires or lamps than the scene's pools`);
         shells.push(r);
         [r.shell, r.front, r.barrier, r.door].forEach(add);
-        for (const w of r.wires) add(w.geometry);
+        for (const w of r.wires) { add(w.geometry); add(w.warning); }
         for (const l of r.lamps) add(l.geometry);
         if (r.needle) add(r.needle.geometry);
       }
@@ -523,6 +524,23 @@
   // `latched`, `latched2`: every button each player held over a hitstop's frames, handed to the first frame that steps,
   // so a key or pad tap made and let go inside the hold still reaches the sim (touch taps latch on their own).
   let latched = 0, latched2 = 0;
+  // Keep a press and the direction it was made with until a step consumes it. A newer direction wins per axis.
+  let taps = 0, taps2 = 0;
+  const withTaps = (bits, pending) => {
+    if (bits & (IN.LEFT | IN.RIGHT)) pending &= ~(IN.LEFT | IN.RIGHT);
+    if (bits & (IN.UP | IN.DOWN)) pending &= ~(IN.UP | IN.DOWN);
+    return bits | pending;
+  };
+  const press = (pending, down, heldBits) => {
+    if (down & (IN.JUMP | IN.FIRE)) down |= heldBits & (IN.LEFT | IN.RIGHT | IN.UP | IN.DOWN);
+    return withTaps(down, pending);
+  };
+  const stickBits = () => {
+    if (!COARSE) return 0;
+    const a = controls.read();
+    return (a.x > STICK ? IN.RIGHT : a.x < -STICK ? IN.LEFT : 0) |
+      (a.y > STICK ? IN.UP : a.y < -STICK ? IN.DOWN : 0);
+  };
   let hitstop = 0, shakeAmp = 0, shakeAge = 0, shakeLife = 0, shakeT = 0, cardSim = null, cardTitle = "", cards = 0, callText = "", callCount = 0;
   const crews = [], bulletNodes = [], enemyNodes = [], layerNodes = [], layerRates = [], layerYs = [], stageNodes = [], doorNodes = [];
   // The hit and kill pools: each flash's x, y, depth, age, life and size (age past its life is free), each shard's x,
@@ -607,11 +625,10 @@
   const releaseAll = () => {
     for (const key in held) held[key] = false;
     keyMask = keyMask2 = 0;
-    latched = latched2 = 0;
+    latched = latched2 = taps = taps2 = 0;
     pointerFire = false;
     padBlock.fill(ALL_BITS);
     if (fire) fire.id = jump.id = -1;
-    if (fire) fire.tap = jump.tap = false;
     if (controls) controls.reset();
   };
   const onVisibility = () => {
@@ -624,7 +641,9 @@
     remask();
   };
   const onPointerDown = (e) => {
-    if (e.button === 0) pointerFire = true;
+    if (e.button !== 0 || campaign.state.paused || campaign.state.phase !== CPHASE.PLAY) return;
+    pointerFire = true;
+    taps = press(taps, IN.FIRE, keyMask | stickBits());
   };
   const onPointerUp = () => {
     pointerFire = false;
@@ -838,18 +857,18 @@
   };
   // The pads' bits for player p this frame, past what is held through a card: alone, every pad drives player 1; with
   // two, the first pad drives player 1 and the second player 2, or a lone one player 2.
-  const padFor = (p) => {
+  const padFor = (p, sample = padNow) => {
     if (padsOn === 0) return 0;
     let bits = 0, first = -1, second = -1;
     for (let k = 0; k < PADS; k++) {
       if (padOrder[k] < 0) continue;
-      if (players === 1) bits |= padNow[k] & ~padBlock[k];
+      if (players === 1) bits |= sample[k] & ~padBlock[k];
       else if (first < 0) first = k;
       else if (second < 0) second = k;
     }
     if (players === 1) return p === 0 ? bits & SIM_BITS : 0;
     const k = second < 0 ? (p === 1 ? first : -1) : p === 0 ? first : second;
-    return k < 0 ? 0 : padNow[k] & ~padBlock[k] & SIM_BITS;
+    return k < 0 ? 0 : sample[k] & ~padBlock[k] & SIM_BITS;
   };
   // The players the pads mark on the title card, shown on its buttons while a pad is connected.
   const markPlayers = (n) => {
@@ -913,9 +932,9 @@
 
   // Last frame's state, compared with this frame's for the cues.
   const makePrev = () => ({
-    pState: new Uint8Array(PLAYERS), lives: new Uint8Array(PLAYERS), volley: new Int8Array(PLAYERS),
+    pState: new Uint8Array(PLAYERS), lives: new Uint8Array(PLAYERS), volley: new Uint32Array(PLAYERS),
     weapon: new Uint8Array(PLAYERS), rapid: new Uint8Array(PLAYERS), barrier: new Float32Array(PLAYERS),
-    bLive: new Uint8Array(BULLETS), bAge: new Float32Array(BULLETS),
+    bLive: new Uint8Array(BULLETS),
     eType: new Uint8Array(ENEMY_SLOTS), eHp: new Uint8Array(ENEMY_SLOTS), eFlags: new Uint8Array(ENEMY_SLOTS), eRoutine: new Uint8Array(ENEMY_SLOTS),
     ex: new Float32Array(ENEMY_SLOTS), ey: new Float32Array(ENEMY_SLOTS), phase: PHASE.PLAY, roomPhase: ROOM_PHASE.FIGHT,
     // The terrain's, sized to each stage as it is placed: each lift moving (1), each span's CRUMBLE phase, and the
@@ -946,7 +965,7 @@
     const s = sim.state;
     prev.pState.set(s.pState); prev.lives.set(s.pLives);
     prev.weapon.set(s.pWeapon); prev.rapid.set(s.pRapid); prev.barrier.set(s.pBarrier);
-    prev.bLive.set(s.bLive); prev.bAge.set(s.bAge);
+    prev.bLive.set(s.bLive); prev.volley.set(sim.volley.count);
     prev.eType.set(s.eType); prev.eHp.set(s.eHp); prev.eFlags.set(s.eFlags); prev.eRoutine.set(s.eRoutine); prev.ex.set(s.ex); prev.ey.set(s.ey);
     prev.phase = s.phase;
     prev.roomPhase = s.roomPhase;
@@ -1000,10 +1019,11 @@
       node.visible = age < life;
       if (!node.visible) continue;
       setAt(node, k, flashAt);
-      const grow = flashAt[k + 5] * ((1 - FLASH_GROW) + FLASH_GROW * Math.sin(age / life * Math.PI));
+      const muzzle = life === MUZZLE_LIFE;
+      const grow = flashAt[k + 5] * (muzzle ? 1 - age / life : (1 - FLASH_GROW) + FLASH_GROW * Math.sin(age / life * Math.PI));
       node.scale.x *= grow; node.scale.y *= grow;
       node.rotation.z = age * 9;
-      node.position.z += 0.2;
+      node.position.z += muzzle && !rooms ? 1 : 0.2;
       flashAt[k + 3] = age + dt;
     }
     for (let n = 0; n < SHARDS; n++) {
@@ -1141,12 +1161,18 @@
       }
       if (s.pLives[p] > prev.lives[p]) c.oneUp();
     }
-    prev.volley.fill(-1);
+    // Show the direction even during the jump tuck, when the rifle itself is hidden.
+    const volley = sim.volley;
+    for (let p = 0; p < PLAYERS; p++) {
+      if (prev.volley[p] === volley.count[p]) continue;
+      c.shot(volley.weapon[p]);
+      const k = flashSlot(), at = 3 * p;
+      flashAt[k] = volley.at[at]; flashAt[k + 1] = volley.at[at + 1]; flashAt[k + 2] = volley.at[at + 2];
+      flashAt[k + 3] = 0; flashAt[k + 4] = MUZZLE_LIFE; flashAt[k + 5] = 0.55;
+    }
     let clank = false;
     for (let b = 0; b < BULLETS; b++) {
-      if (s.bLive[b]) {
-        if (!prev.bLive[b] || s.bAge[b] < prev.bAge[b]) prev.volley[s.bOwner[b]] = s.bKind[b];
-      } else if (prev.bLive[b] && !clank) {
+      if (!s.bLive[b] && prev.bLive[b] && !clank) {
         // Spent this frame where it was last drawn: inside a shut enemy's bullet box (at its depth, in a room), it struck
         // and did nothing.
         for (let i = 0; i < ENEMY_SLOTS; i++) {
@@ -1156,7 +1182,6 @@
         }
       }
     }
-    for (let p = 0; p < PLAYERS; p++) if (prev.volley[p] >= 0) c.shot(prev.volley[p]);
     if (clank) c.shut();
     let shots = false, hit = false, pop = false, boom = false, taken = false, open = false, part = false, bossDown = false, bossStood = false, big = false;
     // A wind-up starting (FLAG.WIND rising on a slot that stays its type): a printer's motor, a boss's big one, or a tick
@@ -1383,6 +1408,7 @@
   // stands metres behind what casts); the stage's fog; every pooled node back to the plane.
   const showStage = () => {
     const stage = sim.stage, p = prepare(stage);
+    simWas = 0;
     shown = p;
     for (const node of stageNodes) removeChild(root, node);
     stageNodes.length = liftNodes.length = plankNodes.length = flagNodes.length = flagWays.length = 0;
@@ -1537,17 +1563,15 @@
     proceed();
     return true;
   };
-  // A touch button held down sends its bit while a pointer holds it. `seen` notes a step sent it, so the click that
-  // follows the hold does not press again; a tap too quick for any step still presses once, through its click.
+  // Register the edge on pointerdown, including a second press before a step sees the release.
+  // The following click belongs to that press. A click without a pointer still works on its own.
   const holdButton = (el, bit) => {
-    const h = { el, bit, id: -1, seen: false, tap: false, down: null, up: null };
+    const h = { el, bit, id: -1, seen: false, down: null, up: null };
     h.down = (e) => {
       if (h.id !== -1) return;
-      h.seen = false;
-      if (onTouchPress()) {
-        h.seen = true;
-        return;
-      }
+      h.seen = true;
+      if (onTouchPress() || campaign.state.paused || campaign.state.phase !== CPHASE.PLAY) return;
+      taps = press(taps, bit, keyMask | stickBits());
       h.id = e.pointerId;
       el.setPointerCapture(e.pointerId);
     };
@@ -1567,7 +1591,9 @@
     h.el.removeEventListener("lostpointercapture", h.up);
   };
   const clicked = (h) => {
-    if (!h.seen && campaign.state.phase !== CPHASE.OVER) h.tap = true;
+    if (!h.seen && !campaign.state.paused && campaign.state.phase === CPHASE.PLAY) {
+      taps = press(taps, h.bit, keyMask | stickBits());
+    }
     h.seen = false;
   };
   // The DOM's sections: Jump! shows on touch with Fire, and the move stick, only in play, never over the title or
@@ -1802,6 +1828,14 @@
       } else if (faces === FACE_FLY) {
         if (s.evx[i] < -0.01) eTurned[i] = 1;
         else if (s.evx[i] > 0.01) eTurned[i] = 0;
+      } else if ((type === ENEMY.CLERK || type === ENEMY.GUARD || type === ENEMY.DROP_GUARD || type === ENEMY.LOBBYIST || type === ENEMY.SHARD_THROWER) &&
+        (told || (prev.eType[i] === type && (prev.eFlags[i] & FLAG.WIND)))) {
+        // During the warning face the committed shot. Keep that facing on the release frame even if the
+        // next sim step has already picked a new target. Vertical shots keep the last horizontal facing.
+        if (told) {
+          const a = s.eAim[i];
+          if (a !== AIMS / 4 && a !== 3 * AIMS / 4) eTurned[i] = a < AIMS / 4 || a > 3 * AIMS / 4 ? 1 : 0;
+        }
       } else if (faces === FACE_NEAREST) {
         const p = nearest(s, s.ex[i]);
         if (p >= 0) eTurned[i] = s.px[p] > s.ex[i] ? 1 : 0;
@@ -1893,7 +1927,7 @@
         heat.glow = HEAT_FROM + (1 - HEAT_FROM) * w * (0.85 + 0.15 * Math.sin(s.time * 37 + i));
       }
       if (told) {
-        // Its tell: the ring closing on its box's middle as the wind-up runs (see TELL_OUT), a big one's spiked and turning.
+        // Its tell: the ring closing on its box's middle as the wind-up runs (see TELL_OUT), a big one spins unless it marks a locked aim.
         const big = (s.eFlags[i] & FLAG.BIG) !== 0, ring = tellNodes[i];
         if (eTellAt[i] < 0 || eTellAt[i] > s.time) eTellAt[i] = s.time;
         // Where the attack leaves: the box's middle, but a Warden's tower top (a big one, or its aimed shot due, `evy`
@@ -1902,12 +1936,38 @@
         if (type === ENEMY.GRID_WARDEN) {
           const top = big || s.evy[i] <= TELL_FOR, at = top ? TELL_WARDEN_TOP : TELL_WARDEN_SPARK;
           atX = at[0]; atY = top ? at[1] : at[1] + ORIGIN_OF[ENEMY.SPARK]; radius = TELL_MUZZLE_R;
+        } else if (type === ENEMY.MECH) {
+          // Keep the big warning on the hull, clear of the pods and floor. A small one marks the gun
+          // while armoured and the crate hatch once open (the open gun fires a big spread).
+          radius = TELL_MUZZLE_R;
+          if (!big) {
+            const pass = BL.raidLegionPass.TUNE, at = s.eFlags[i] & FLAG.SHUT ? pass.MECH_MUZZLE : pass.MECH_HATCH;
+            atX = at[0]; atY = at[1];
+          }
         } else if (type === ENEMY.CHAIRMAN_ENGINE && !big) {
           atX = TELL_ENGINE_TOP[0]; atY = TELL_ENGINE_TOP[1]; radius = TELL_MUZZLE_R;
         }
-        const k = Math.min(1, (s.time - eTellAt[i]) / (big ? TELL_FOR_BIG : TELL_FOR)), r = radius * (TELL_OUT + (TELL_IN - TELL_OUT) * k) * (big ? TELL_BIG : 1);
+        // Read the remaining time from the attack itself, including a second shot or a longer charge.
+        let angle = 0, duration = TELL_FOR;
+        if (type === ENEMY.CHAIRMAN_ENGINE && big) { angle = s.eAim[i] * (2 * Math.PI / AIMS); duration = TELL_FOR_BIG; }
+        else if (type === ENEMY.ARC_PYLON) { angle = s.eAim[i] ? Math.PI : 0; duration = BL.raidLegionFactory.TUNE.PYLON_CHARGE; }
+        else if (type === ENEMY.VENT) angle = Math.PI / 2;
+        else if (type === ENEMY.ICICLE) { angle = -Math.PI / 2; duration = BL.raidLegionPass.TUNE.ICICLE_SHIVER; }
+        else if (type === ENEMY.RAM) { angle = -Math.PI / 2; duration = BL.raidLegionReserve.TUNE.RAM_WARN; }
+        else if (type === ENEMY.FEE_EEL) angle = Math.atan2(1, s.evz[i] - s.ex[i]);
+        else if (type === ENEMY.COIN_DRONE) angle = Math.atan2(s.evz[i] - s.ey[i], s.evy[i] - s.ex[i]);
+        else if (type === ENEMY.SHARD_THROWER || type === ENEMY.BOND_MORTAR) {
+          const flight = type === ENEMY.SHARD_THROWER ? BL.raidLegionPass.TUNE.SHARD_FLIGHT : BL.raidLegionTower.TUNE.SHELL_FLIGHT;
+          const reach = TUNE.LOB_VX_MAX * flight;
+          angle = Math.atan2(s.evz[i] - s.ey[i] - ORIGIN_OF[type] + TUNE.LOB_G * flight * flight / 2,
+            Math.max(-reach, Math.min(reach, s.evx[i] - s.ex[i])));
+        }
+        else if (type === ENEMY.CLERK || type === ENEMY.GUARD || type === ENEMY.DROP_GUARD || type === ENEMY.LOBBYIST) angle = s.eAim[i] * (2 * Math.PI / AIMS);
+        else duration = 0;
+        const k = duration ? Math.min(1, Math.max(0, 1 - s.eTimer[i] / duration)) : Math.min(1, (s.time - eTellAt[i]) / (big ? TELL_FOR_BIG : TELL_FOR));
+        const r = radius * (TELL_OUT + (TELL_IN - TELL_OUT) * k) * (big ? TELL_BIG : 1);
         ring.visible = true;
-        ring.geometry = big ? L.bigTells[TELL_FAMILY[type]] : L.tells[TELL_FAMILY[type]];
+        ring.geometry = (duration ? L.aimTells : big ? L.bigTells : L.tells)[TELL_FAMILY[type]];
         if (rooms) {
           place(ring, s.ex[i], s.ey[i] + ORIGIN_OF[type], s.ez[i]);
           ring.position.z += TELL_Z;
@@ -1919,7 +1979,7 @@
         }
         ring.scale.x *= r;
         ring.scale.y *= r;
-        ring.rotation.z = big ? s.time * TELL_SPIN : 0;
+        ring.rotation.z = big && !duration ? s.time * TELL_SPIN : angle;
         ring.glow = 0.45 + 0.55 * k * (0.8 + 0.2 * Math.sin(s.time * TELL_PULSE + i));
         ringCount++;
       }
@@ -1942,15 +2002,16 @@
     if (shown.boss) bossLines(s);
     if (cylinderNodes.length || blazeNode) bossPieces(s);
   };
-  // A room's own pieces this frame: each tripwire shown while live (blinking through its warning; none through the
+  // A room's own pieces this frame: each tripwire shown while live (dashed through its warning; none through the
   // advance), a hatch's lamp blinking while a drop guard waits in its warning over that hatch's door (`lampWarn` marks
   // the lamps warning, whatever the blink), the gauge's needle toward the open twin, and each searchlight's pool on the
   // front line (red while locked, none while dark) and its beam from the lamp.
   const roomPieces = (s) => {
     const room = sim.stage.rooms[s.room], blink = ((s.time * 8) | 0) & 1, advance = s.roomPhase === ROOM_PHASE.ADVANCE;
     for (let k = 0; k < roomArt.wires.length; k++) {
-      const state = wireState(room, k, s.roomTime);
-      wireNodes[k].visible = !advance && (state === WIRE.LIVE || state === WIRE.WARN && blink === 1);
+      const state = wireState(room, k, s.roomTime), wire = roomArt.wires[k];
+      wireNodes[k].visible = !advance && state !== WIRE.DARK;
+      wireNodes[k].geometry = state === WIRE.WARN ? wire.warning : wire.geometry;
     }
     lampWarn.fill(0);
     if (roomArt.lamps.length) for (let i = 0; i < ENEMY_SLOTS; i++) {
@@ -2080,8 +2141,8 @@
     draw();
     shakeView(dt);
     const s = sim.state, posed = rooms && s.roomPhase === ROOM_PHASE.ADVANCE ? walkView : s;
-    for (let p = 0; p < crews.length; p++) crews[p].pose(dt, posed, p, s, rooms);
-    drawHits(dt);
+    for (let p = 0; p < crews.length; p++) crews[p].pose(simDt, posed, p, s, rooms);
+    if (!campaign.state.paused) drawHits(dt);
     drawSmoke();
     refreshHud();
   };
@@ -2128,28 +2189,27 @@
     }
     // Paused: the campaign holds and nothing is sent; the view stands.
     if (campaign.state.paused) {
-      view(dt);
+      view(0);
       sync();
       return;
     }
     // Buttons reach the sim only while a stage plays: none under the stage card or the ending.
     let bits = 0, bits2 = 0;
     if (campaign.state.phase === CPHASE.PLAY) {
+      const pad = padFor(0), pad2 = padFor(1);
       if (debugRaid.autopilot) bits = raidSim.autopilot(sim);
       else {
-        bits = keyMask | debugBits | padFor(0);
+        bits = keyMask | debugBits | pad;
         if (pointerFire) bits |= IN.FIRE;
-        if (fire.id !== -1 || fire.tap) bits |= fire.bit;
-        if (jump.id !== -1 || jump.tap) bits |= jump.bit;
-        if (COARSE) {
-          const a = controls.read();
-          if (a.x > STICK) bits |= IN.RIGHT;
-          else if (a.x < -STICK) bits |= IN.LEFT;
-          if (a.y > STICK) bits |= IN.UP;
-          else if (a.y < -STICK) bits |= IN.DOWN;
-        }
+        if (fire.id !== -1) bits |= fire.bit;
+        if (jump.id !== -1) bits |= jump.bit;
+        bits |= stickBits();
+        // A controller tap on a display frame with no fixed step still carries its direction to takeoff or fire.
+        if (pad) taps = press(taps, pad & ~padFor(0, padWas) & (IN.JUMP | IN.FIRE), bits);
       }
-      bits2 = keyMask2 | debugBits2 | padFor(1);
+      if (!debugRaid.autopilot) bits = withTaps(bits, taps);
+      if (pad2) taps2 = press(taps2, pad2 & ~padFor(1, padWas) & (IN.JUMP | IN.FIRE), keyMask2 | pad2);
+      bits2 = withTaps(keyMask2 | debugBits2 | pad2, taps2);
       // Mirror mode: the picture is flipped, so the way a player pushes on screen is the other way in the sim.
       if (mirror) {
         if (!debugRaid.autopilot) bits = swapLR(bits);
@@ -2160,24 +2220,21 @@
     // with every button held meanwhile (`latched`) pressed on its first step.
     const holding = hitstop > 0;
     if (holding) {
-      latched |= bits;
-      latched2 |= bits2;
+      latched = withTaps(bits, latched);
+      latched2 = withTaps(bits2, latched2);
     } else {
       if (campaign.state.phase === CPHASE.PLAY) {
-        bits |= latched;
-        bits2 |= latched2;
+        bits = withTaps(bits, latched);
+        bits2 = withTaps(bits2, latched2);
       }
-      latched = latched2 = 0;
     }
-    campaign.setInput(bits, 0);
-    if (players === 2) campaign.setInput(bits2, 1);
+    campaign.setInput(bits, 0, debugRaid.autopilot ? 0 : taps);
+    if (players === 2) campaign.setInput(bits2, 1, taps2);
     let stepped = 0;
     if (holding) hitstop = Math.max(0, hitstop - dt);
     else stepped = campaign.tick(dt);
     if (stepped > 0) {
-      fire.tap = jump.tap = false;
-      if (fire.id !== -1) fire.seen = true;
-      if (jump.id !== -1) jump.seen = true;
+      latched = latched2 = taps = taps2 = 0;
     }
     if (campaign.sim !== sim) stageStarted();
     else {
@@ -2225,8 +2282,14 @@
     }
     if (!(key in KEY_BITS)) return;
     e.preventDefault();
+    if (held[key] || e.repeat) return;
+    const one = keyMask, two = keyMask2;
     held[key] = true;
     remask();
+    if (campaign.state.phase === CPHASE.PLAY) {
+      taps = press(taps, keyMask & ~one, keyMask);
+      taps2 = press(taps2, keyMask2 & ~two, keyMask2);
+    }
   };
   // A donation is taken as everywhere (recorded, and its bananas onto the shared pile) and thanked in a toast; it does
   // not touch the run.
@@ -2473,7 +2536,7 @@
           if (s.eFlags[i] & FLAG.BIG && s.eFlags[i] & FLAG.WIND) big++;
           const ring = tellNodes[i];
           if (!ring.visible) continue;
-          for (const f of Object.keys(L.tells)) if (ring.geometry === L.tells[f] || ring.geometry === L.bigTells[f]) families.push(ring.geometry === L.bigTells[f] ? `${f} big` : f);
+          for (const f of Object.keys(L.tells)) if (ring.geometry === L.tells[f] || ring.geometry === L.aimTells[f] || ring.geometry === L.bigTells[f]) families.push(ring.geometry === L.bigTells[f] ? `${f} big` : f);
         }
         return { winding: tellCount, big, winds: windCount, rings: ringCount, families, cues: { ...tellCues } };
       },
