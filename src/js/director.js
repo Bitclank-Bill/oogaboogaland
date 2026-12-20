@@ -572,6 +572,7 @@
     wakeAudio();
     agentPlay.stop(true);
     let left;
+    BL.petPresence.leave();
     try { left = leaving.leave(); }
     finally { visitController.abort(); }
     // Where the Ooga stood belongs to the scene just left (visit-spot.js); the next one notes its own.
@@ -869,7 +870,9 @@
       const reason = window.BL.outdoorScope.seatReason("scene");
       window.BL.outdoorScope.report(reason === "outdoor" ? "main" : null, reason);
     }
-    if (active.id !== "studio") BL.equipment.applyLocal(active.debug?.pilot?.player || active.debug?.crew?.player);
+    const wearer = active.id !== "studio" ? active.debug?.pilot?.player || active.debug?.crew?.player : null;
+    if (wearer) BL.equipment.applyLocal(wearer);
+    BL.petPresence.step(active.root, sceneDt, wearer);
     showZoneLine();
     if (!transition) followZone();
     cabinetView.update(dt, active, !!openIntro() || !!active.cabinetMenu, !!transition);
@@ -1566,6 +1569,7 @@
     window.removeEventListener("online", checkVersion);
     positionDebug.removeEventListener("click", copyPositionDebug);
     try {
+      BL.petPresence.leave();
       if (active) active.leave(true);
       if (scenes.hub.retained) scenes.hub.leave(true);
     }

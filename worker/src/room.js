@@ -363,7 +363,7 @@ export class Room extends DurableObject {
   }
 
   attachment(p) {
-    const equipment = this.env?.EQUIPMENT_ENABLED === "1" ? { equipment: p.equipment || null, equipmentSession: p.equipmentSession || null } : {};
+    const equipment = this.env?.EQUIPMENT_ENABLED === "1" ? { equipment: p.equipment || null, equipmentSession: p.equipmentSession || null, bedroomPose: !!p.bedroomPose } : {};
     return { ...(p.outlook ? { outlook: p.outlook } : {}), ...(p.suiteEntry ? {suiteEntry:p.suiteEntry} : {}), ...(p.suite ? {suite:p.suite, suiteResumed:!!p.suiteResumed} : {}), ...(p.exhibit ? {exhibit:p.exhibit} : {}), cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, crew: !!p.crew, hereAt: p.hereAt, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...equipment, ...duel.saved(p) };
   }
 
@@ -821,6 +821,10 @@ export class Room extends DurableObject {
       if(!together && !pokerSuites.together(before,q))continue;
       this.send(q.ws,{t:"body",id:p.id,name:together?p.body:null,status:together?status:undefined});
       this.send(p.ws,{t:"body",id:q.id,name:together?q.body:null,status:together?this.playerStatus(q):undefined});
+      if (this.env.EQUIPMENT_ENABLED === "1" && together !== pokerSuites.together(before, q)) {
+        equipmentRoom.peer(this, p, q, together);
+        equipmentRoom.peer(this, q, p, together);
+      }
     }
     this.world.changed();
     // Revoke existing SFU subscriptions as well as changing future pulls.
@@ -1148,7 +1152,18 @@ export class Room extends DurableObject {
     if (!cast) throw Object.assign(new Error("Equipment character authority unavailable"), { code: "catalog_unavailable" });
     return ownedBody(cast, login, true, id);
   }
-  equipmentVisible(a, b) { return seenTogether(a, b); }
+  // The island owns the write. The aquarium checks the session of its own socket
+  // and reads the committed revision without accepting a second command.
+  async petTrip(id, trip) {
+    const p = this.players.get(id);
+    if (this.aquarium && p && this.env.EQUIPMENT_ENABLED === "1") await equipmentRoom.refresh(this, p, true, trip);
+  }
+  equipmentVisible(a, b, from = b.zone) {
+    return seenTogether(a.zone, from) && (!this.aquarium || pokerSuites.together(a, b));
+  }
+  equipmentRoster() {
+    return this.rosterAccounts ||= JSON.stringify(CAST_ROWS.map(row => (row.github_login || row.handle).toLowerCase()));
+  }
   async forgetEquipment(id) {
     // Deletion committed first. Even if the account was immediately recreated, its old socket
     // must not keep the deleted choice. A newer socket caught by delayed cleanup reconnects.
@@ -1555,7 +1570,7 @@ export class Room extends DurableObject {
       const ooga = !!p.body && !p.body.startsWith("gorilla:");
       p.j = ooga && msg.j ? msg.j : 0;
       p.f = p.j ? msg.f : undefined;
-      p.pet = ooga && !msg.r ? msg.pet : undefined;
+      p.pet = ooga && !msg.r && !(p.equipment?.trip > 0) ? msg.pet : undefined;
       p.w = ooga && msg.w ? msg.w : 0;
       p.sg = ooga && msg.sg ? msg.sg : 0;
       p.camera = null;
@@ -1571,6 +1586,8 @@ export class Room extends DurableObject {
       p.v = ooga && msg.v ? msg.v : null; p.va = p.v ? p.seenAt : 0;
       p.r = p.pet ? 0 : ooga ? msg.r : undefined;
       p.d = ooga ? msg.d : undefined;
+      p.bedroomPose = !!p.body && (p.zone === "hq" || p.zone === "hq-basement");
+      if (this.petHomes) equipmentRoom.pose(this, p);
       if (p.duelRec) duel.pose(this, p);
       outlook.pose(this, p);
       p.poseSeq = (p.poseSeq || 0) + 1;
@@ -1608,6 +1625,7 @@ export class Room extends DurableObject {
       // A page hidden in a Block Frenzy match hands its hosting on; shown again, it comes back a guest (block.js).
       if (msg.on === p.visible) return;
       p.visible = msg.on;
+      if (this.petHomes) equipmentRoom.pose(this, p);
       if (!msg.on) outlook.leave(this, p);
       tessQueue.presence(this, p);
       this.inspect.event("visible", p, { visible: msg.on });
@@ -1624,6 +1642,7 @@ export class Room extends DurableObject {
       this.finishExhibit(p);
       this.releaseSuite(p,"leave");this.exitRollers(p,false);
       p.pet = undefined;
+      p.bedroomPose = false;
       p.camera = null;
       p.zone = msg.name;
       this.showExhibits(p);
@@ -1771,6 +1790,7 @@ export class Room extends DurableObject {
       }
       if (!p.body) { this.cancelDoor(p); this.clearPasses(p); }
       this.chalkLetGo(p);
+      p.bedroomPose = false;
       p.camera = null;
       // Another body, or none: its normalized health is reported afresh.
       p.hp = 100;
