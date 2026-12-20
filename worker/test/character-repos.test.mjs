@@ -561,7 +561,17 @@ test("contract: only the assigned public repository dresses a door, through bad 
   gh.owner = 200;
   await sync();
   assert.deepEqual(await rooms(), []);
-  assert.equal(DB.raw.prepare("SELECT layout FROM main_room_claims").get().layout, null);
+  const claim = () => DB.raw.prepare("SELECT layout, repo_id FROM main_room_claims WHERE player_id = 100").get();
+  assert.equal(claim().layout, null);
+  assert.equal(claim().repo_id, null);
+  // The old id is now free, while the player can rebind only their own door.
+  DB.raw.exec("UPDATE character_repos SET repo_id=555 WHERE player_id=200");
+  const { publishRoom } = await import("../src/main-room.js");
+  await DB.batch(publishRoom(DB, 200, 555, { format: 1, room: "HQ-14" }));
+  await DB.batch([DB.prepare("UPDATE character_repos SET repo_id=666 WHERE player_id=100"), ...publishRoom(DB, 100, 666, layout)]);
+  assert.equal(claim().repo_id, 666);
+  assert.deepEqual(JSON.parse(claim().layout), layout);
+  assert.equal((await rooms()).length, 2);
 });
 
 test("contract: a named outfit follows the repository, preserves the last good set and never equips itself", async (t) => {
@@ -801,8 +811,16 @@ test("rule: only a full HQ reopens stale rooms, protecting recent visits, team w
   fill(roomKeys.length - 1);
   DB.raw.exec("UPDATE players SET last_seen_at=unixepoch()-100 WHERE id=503; UPDATE players SET last_login_at=unixepoch()-100 WHERE id=504");
   assert.equal((await inactiveRooms({ DB })).size, 0);
+  const empty = { DB, OOGATRON: { fetch: async () => Response.json({ ...snapshot, contributors: [] }) } };
+  assert.equal((await inactiveRooms(empty)).size, 0);
+  assert.equal((await inactiveRooms(empty, key, 100)).size, 0);
   const open = await inactiveRooms(env);
   assert.equal(open.get(key).days, 36);
+  DB.raw.exec("UPDATE character_repos SET repo_id=NULL WHERE player_id IN (501,505)");
+  const url = new URL("https://site.test/api/characters/published?rooms=1");
+  const feed = await (await handleCharacterRepos(new Request(url), env, url)).json();
+  assert.ok(!feed.keys.includes(roomKeys[1]) && feed.keys.includes(roomKeys[5]));
+  assert.ok(!feed.rooms.some(row => row.owner === "owner5"));
   for (let i = 1; i <= 4; i++) assert.equal(open.has(roomKeys[i]), false);
   DB.raw.exec("UPDATE players SET last_seen_at=unixepoch() WHERE id=500");
   assert.equal(await reserveRoom(DB, 100, key, true, 500), false, "a visit during validation wins");

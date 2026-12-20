@@ -14197,6 +14197,7 @@
   };
   // Floor plans share the actual doors, signs and ramp landings with the rooms they show.
   hubScene.navigationLevel = zone => zone === "hq" || zone === "hq-basement" || zone === "rainforest-under" || zone === "mirror" ? zone : null;
+  hubScene.navigationFloorRevision = zone => zone === "hq" || zone === "hq-basement" ? headquarters.mainRooms.revision : 0;
   hubScene.navigationFloor = zone => {
     const points = [];
     const add = (name, label, p, group, icon, about) => {

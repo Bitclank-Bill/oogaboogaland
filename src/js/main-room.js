@@ -175,6 +175,7 @@
     const doors = new Map(), sites = new Map(), visible = [], eligible = new Set();
     for (const door of hq.hangingSigns) doors.set(door.room.roomKey, door);
     let active = true, next = 0, request = 0, offset = 0, near = null, own = null;
+    let revision = 0;
     let login = null, custom = false, backup = null, busy = false, folded = false, ready = false;
     const card = document.createElement("aside");
     card.className = "hq-claim"; card.hidden = true;
@@ -324,7 +325,9 @@
           if (row.expiresAt) timed = true;
           fresh.set(room, site);
         }
-        for (const [room, old] of sites) if (fresh.get(room) !== old) remove(old);
+        let changed = sites.size !== fresh.size || eligible.size !== keys?.length;
+        for (const [room, old] of sites) if (fresh.get(room) !== old) { changed = true; remove(old); }
+        if (changed || keys?.some(key => !eligible.has(doors.get(key)?.room))) revision++;
         eligible.clear();
         for (const key of keys || []) if (doors.has(key)) eligible.add(doors.get(key).room);
         sites.clear(); visible.length = 0;
@@ -374,7 +377,7 @@
       for (const site of sites.values()) remove(site);
       sites.clear(); visible.length = 0;
     };
-    return { step, cut, dispose, refresh, sites, open };
+    return { step, cut, dispose, refresh, sites, open, get revision() { return revision; } };
   };
   BL.mainRoom = { create };
 })();

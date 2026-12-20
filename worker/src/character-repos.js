@@ -233,7 +233,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
   const link = await env.DB.prepare(`SELECT r.repo_id, r.repo, r.head, r.verified_at, r.error, m.room_key, w.installation_id, p.last_login_at
     FROM character_repos r JOIN players p ON p.id = r.player_id
     LEFT JOIN character_installations w ON w.player_id = r.player_id
-    LEFT JOIN main_room_claims m ON m.player_id = r.player_id AND m.repo_id = r.repo_id
+    LEFT JOIN main_room_claims m ON m.player_id = r.player_id
     WHERE r.player_id = ?`).bind(playerId).first() || {};
   if (selected && (link.installation_id !== selected.installation || link.repo_id && link.repo_id !== selected.body.id)) return;
   if (!selected && link.installation_id && !link.last_login_at) return;
@@ -759,7 +759,7 @@ const roomList = async (env, ctx) => {
     else if (vacant?.id === row.id) entry.daysAway = vacant.days;
     rooms.push(entry);
   }
-  const keys = roomKeys.filter(key => !results.some(row => row.room_key === key && !row.login));
+  const keys = roomKeys.filter(key => available?.has(key) || !results.some(row => row.room_key === key && !row.login));
   return json({ rooms, now, keys }, 200, { "cache-control": "no-store" });
 };
 

@@ -19,7 +19,9 @@ accepted decor and greeting. OBL stores the first validated backup's player
 and repository IDs and layout privately. On the first room read or claim
 after expiry the backup becomes the owner or the door reopens. Settling a
 hold deletes its temporary records. Removing the flag clears decor or a backup.
-Revoking the assignment or deleting the account removes the claim and its data.
+A lost repository clears its ID and decor. The player keeps the claim,
+which follows their next verified link. Revoking the assignment or deleting
+the account removes the claim and its data.
 Only when all claimable bedrooms are claimed does the room service compare
 existing sign-in and session activity with Oogatron's team activity. An
 available inactive room shows whole days away after 30 days. Neither the

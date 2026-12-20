@@ -23616,6 +23616,8 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       net.me = { login: owner }; net.characterRepos = true;
       await M.refresh();
       M.step(-1, room.entrance, room.floor);
+      const level = room.basement ? "hq-basement" : "hq", hub = BL.scenes.hub;
+      const revision = hub.navigationFloorRevision(level);
       const defaults = !card.hidden && main.dataset.action === "copy";
       custom = true;
       await M.refresh();
@@ -23625,6 +23627,8 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       await M.refresh();
       // The live pilot can take a frame elsewhere while a response body resolves.
       M.step(-1, room.entrance, room.floor);
+      const mapped = hub.navigationFloorRevision(level) !== revision &&
+        hub.navigationFloor(level).some(place => place.label.startsWith(owner + " (reserved)"));
       const held = M.sites.get(room), y = held.plate.position.y, top = sign.position.y + sign.geometry.roomLifehashSign.board[4];
       const above = y > sign.position.y && Math.abs((room.ceiling - y) - (y - top)) < 1e-6 && !held.group &&
         held.plate.geometry.roomLifehashSign.owner === owner && held.plate.children.length === 5;
@@ -23656,7 +23660,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       }
       const home = !sleeper || lower.sleeper === sleeper && sleeper.bedroll === lower && sleeper.sleepWeapons.position.x === lower.x;
       rooms = []; await M.refresh();
-      return { all, single, home, restored: upper.node.visible && upper.bunk.visible && !lower.privateRoom && !!lower.standAt, defaults, reserve, above, copy, countdown, stable, reopened, cleared: !site.group.parent && !site.plate.parent &&
+      return { all, mapped, single, home, restored: upper.node.visible && upper.bunk.visible && !lower.privateRoom && !!lower.standAt, defaults, reserve, above, copy, countdown, stable, reopened, cleared: !site.group.parent && !site.plate.parent &&
         M.open(room) && H.solids.props.stats.nodes === solids };
     } finally {
       window.fetch = saved; net.me = me; net.characterRepos = enabled;

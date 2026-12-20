@@ -56,7 +56,7 @@ const activity = async (env, writing) => {
   try {
     const snapshot = await readContributorSnapshot(via);
     const rows = contributorRows(snapshot);
-    if (!rows.length || Date.now() - Date.parse(snapshot.meta.generated_at) > 3600000) return null;
+    if (!snapshot.contributors.length || !rows.length || Date.now() - Date.parse(snapshot.meta.generated_at) > 3600000) return null;
     const seen = new Map(rows.map(row => [row.handle, row.lastCommit]));
     const normalized = globalThis.BL.contributorIdentities.normalizeStats(snapshot);
     for (const scope of [normalized, ...(normalized.repos || [])]) for (const row of scope.contributors || []) {
@@ -127,7 +127,7 @@ export const publishRoom = (db, id, repo, layout, replaces = null) => {
         AND NOT EXISTS (SELECT 1 FROM main_room_holds WHERE room_key = ?1 AND player_id <> ?2)
         AND NOT EXISTS (SELECT 1 FROM main_room_claims WHERE player_id = ?2 AND room_key <> ?1)
       ON CONFLICT(room_key) DO UPDATE SET layout = excluded.layout, player_id = excluded.player_id, repo_id = excluded.repo_id
-        WHERE (player_id = excluded.player_id AND repo_id = excluded.repo_id)
+        WHERE player_id = excluded.player_id
           OR (player_id = ?5 AND ${mayReplace("?5")})
           OR EXISTS (SELECT 1 FROM main_room_holds h WHERE h.room_key = ?1 AND h.player_id = ?2
             AND h.replaces = main_room_claims.player_id)`).bind(key, id, repo, data, replaces),
@@ -156,7 +156,7 @@ export const roomRows = async db => {
     FROM main_room_holds h JOIN players p ON p.id = h.player_id LEFT JOIN character_repos r USING(player_id)
     LEFT JOIN main_room_backups b ON b.room_key = h.room_key
     LEFT JOIN main_room_claims m ON m.room_key = h.room_key AND m.player_id = h.replaces
-    LEFT JOIN players old ON old.id = m.player_id AND old.banned_at IS NULL
+    LEFT JOIN players old ON old.id = m.player_id AND m.repo_id IS NOT NULL AND old.banned_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = old.id)
     ORDER BY checked_at LIMIT 50`);
   const { results } = await query.all();
