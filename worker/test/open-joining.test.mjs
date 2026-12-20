@@ -374,4 +374,17 @@ test("rule: only a signed-in custom Ooga can reserve an eligible room from the i
   assert.equal(feed.rooms[0].owner, "Brand-New");
   assert.ok(feed.rooms[0].expiresAt > feed.now);
   assert.equal(feed.rooms[0].player_id, undefined);
+  // Advance the first hold into its hour. Only the owner may end that exact hold.
+  env.DB.raw.exec("UPDATE main_room_holds SET expires_at = expires_at - 600");
+  const expiresAt = feed.rooms[0].expiresAt - 600;
+  const release = (user, room = "HQ-13") => call(user, env, path, "DELETE", { room, expiresAt });
+  const visitor = await signIn(env, "Visitor-Other", 502);
+  assert.equal((await release(visitor)).status, 409);
+  assert.equal((await release(who, "HQ-14")).status, 409);
+  assert.equal((await call(who, env, path, "DELETE", { room: "HQ-13" })).status, 400);
+  assert.equal((await release(who)).body.released, true);
+  assert.equal((await reserve("HQ-13")).status, 200);
+  assert.equal((await release(who)).status, 409, "a stale card cannot give up the new hour");
+  const fresh = (await call(who, env, "/api/characters/published?rooms=1")).body;
+  assert.ok(fresh.rooms[0].expiresAt > expiresAt && Math.abs(fresh.rooms[0].expiresAt - fresh.now - 3600) < 3);
 });

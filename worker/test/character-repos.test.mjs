@@ -472,7 +472,7 @@ test("contract: new ooga repositories opt in with a manifest and Studio reads an
 
 test("rule: a default Ooga can publish a room alone, and the first valid backup wins an unused hour", async t => {
   const { DB, env, gh, me } = setup(t);
-  const { reserveRoom, publishRoom, roomRows } = await import("../src/main-room.js");
+  const { reserveRoom, releaseRoom, publishRoom, roomRows } = await import("../src/main-room.js");
   const layout = { format: 1, room: "HQ-13", palette: "cedar", lighting: "off", furniture: "none",
     art: "none", rug: "none", shelf: ["books", "apple", "plant"], welcome: "Hello" };
   Object.assign(gh, { name: "ooga", manifest: JSON.stringify({ standard: 2, characters: [], mainRoom: true }), room: JSON.stringify(layout) });
@@ -513,6 +513,13 @@ test("rule: a default Ooga can publish a room alone, and the first valid backup 
   assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM main_room_backups").get().n, 0);
   await DB.batch(publishRoom(DB, 300, 888, { ...layout, room: "HQ-11" }));
   assert.equal((await roomRows(DB)).find(row => row.id === 300).room_key, "HQ-11");
+  DB.raw.exec("INSERT INTO players (id,login,created_at,last_login_at) VALUES (400,'holder',0,0),(500,'backup',0,0); INSERT INTO character_repos (player_id,repo_id,checked_at) VALUES (500,999,0)");
+  assert.equal(await reserve(400, "B1-10"), true);
+  await DB.batch(publishRoom(DB, 500, 999, { ...layout, room: "B1-10" }));
+  const hold = (await roomRows(DB)).find(row => row.room_key === "B1-10");
+  assert.equal(await releaseRoom(DB, 400, "B1-10", hold.expires_at), true);
+  assert.equal((await roomRows(DB)).find(row => row.room_key === "B1-10").id, 500, "giving up settles the backup immediately");
+  assert.equal(await reserve(400, "B1-10"), false);
 });
 
 test("contract: only the assigned public repository dresses a door, through bad edits, withdrawal and handoff", async (t) => {

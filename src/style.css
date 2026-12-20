@@ -1213,10 +1213,11 @@ body[data-active-scene="block"] .view-hud {
 .cloud-foot-actions [hidden] { display: none; }
 /* Room actions share the mixer frame. The folded button leaves the pad free to walk. */
 .hq-claim, .hq-reopen {
-  position: fixed; z-index: 12; left: 50%; transform: translateX(-50%); bottom: max(88px, 13vh);
+  position: fixed; z-index: 12; left: 50%; transform: translateX(-50%); top: calc(58px + var(--safe-top));
   pointer-events: auto; text-align: left;
 }
 .hq-claim[hidden], .hq-claim [hidden], .hq-reopen[hidden] { display: none; }
+.hq-claim .sound-mixer-head h2 { white-space: normal; }
 .hq-claim time { font: 700 13px var(--mono); color: var(--accent-text); }
 .hq-claim section { min-height: 0; overflow: auto; padding: 10px 12px; }
 .hq-claim p { margin: 0; color: rgba(243, 239, 228, 0.88); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
@@ -1228,17 +1229,11 @@ body[data-active-scene="block"] .view-hud {
 }
 .hq-claim nav button:hover, .hq-reopen:hover { background: var(--stone-lt); }
 .hq-claim nav button.primary { flex: 1; background: linear-gradient(#e2a04a, var(--accent)); color: var(--accent-ink); }
+.hq-claim nav button[data-action="release"] { flex-basis: 100%; }
 .hq-claim button:disabled { opacity: 0.55; cursor: default; }
 .hq-claim :focus-visible, .hq-reopen:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
-@media (min-width: 920px) and (pointer: fine) {
-  .hq-claim, .hq-reopen { left: auto; right: 22px; transform: none; }
-}
 @media (pointer: coarse) {
-  .hq-claim, .hq-reopen { bottom: calc(var(--stick-size) + max(60px, var(--stick-inset) + 12px) + var(--safe-bottom)); }
   .hq-claim nav button, .hq-reopen { min-height: 44px; }
-}
-@media (max-height: 480px) {
-  .hq-claim, .hq-reopen { top: calc(58px + var(--safe-top)); bottom: auto; }
 }
 /* The voice switch prompt (voice-handoff.js), the island's and Ooga Chat's alike: a planked card floating under the
    banner, over the panels, that takes no focus by itself; Not now beside the amber Switch here. */
@@ -10443,6 +10438,7 @@ body[data-active-scene] :is(.world-clock, .world-block) {
   pointer-events: auto;
   outline: none;
 }
+.hq-claim { max-height: calc(100dvh - 70px - var(--safe-top) - var(--safe-bottom)); overflow: auto; }
 .sound-mixer[hidden] { display: none; }
 .sound-mixer-head { flex: none; display: flex; align-items: center; gap: 8px; min-height: 28px; }
 .sound-mixer-head h2 { margin: 0 auto 0 0; font-size: 14px; font-weight: 700; line-height: 1; letter-spacing: 0.06em; white-space: nowrap; color: var(--paper); filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.6)); }
