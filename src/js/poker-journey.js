@@ -1092,18 +1092,20 @@
     const scenery=[],exteriorSlice={budget:4,until:0,work:0};
     // Keep the railway hidden until its meshes are packed too. Revealing
     // the entire valley at once used to charge the first draw for every car.
-    const buildExterior=function* (){
+    const buildExterior=function* (boot){
       const next=yield* R.build(parent,lite,vapour);
-      if(renderer?.kind==="webgl2"){
+      // At boot the director uploads the visible valley with the room,
+      // after measuring construction for the opening quality tier.
+      if(!boot && renderer?.kind==="webgl2"){
         for(const child of next.root.children)yield* renderer.prepareSteps(child,false,exteriorSlice,true,exteriorSlice.budget);
       }
       return next;
     };
     let pending=null,slices=0,peak=0,total=0;
-    const prepare=()=>{
+    const prepare=(boot=false)=>{
       const start=performance.now(),budget=valley?(transfer>=0?3:2):exteriorSlice.budget;
       exteriorSlice.until=start+budget;
-      if(!pending)pending=valley?BL.pokerCarriages.build(interior,lite,t.seals,vapour,renderer?.prepareGeometry,scenery):buildExterior();
+      if(!pending)pending=valley?BL.pokerCarriages.build(interior,lite,t.seals,vapour,renderer?.prepareGeometry,scenery):buildExterior(boot);
       do{
         const part=pending.next();
         if(part.done){
@@ -1607,9 +1609,9 @@
     };
     // At the gallery landing the first view already looks out through glass.
     // Prepare the exterior there without opening or building the carriages.
-    const prepareExterior=function* (slice){
+    const prepareExterior=function* (slice,boot){
       while(!valley){
-        prepare();
+        prepare(boot);
         yield* BL.buildTasks.pause(slice);
       }
       valley.root.visible=true;

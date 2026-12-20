@@ -367,6 +367,12 @@
   const webpBitmap=async (src,options={})=>{
     // Give the decoder compressed bytes directly. Copying a decoded <img>
     // into WebGL can synchronously decode this 12-megapixel WebP again.
+    // The staged site moves embedded art to hashed files on the same origin.
+    if(!src.startsWith("data:")){
+      const response=await fetch(src,{mode:"same-origin"});
+      if(!response.ok)throw new Error("Chapel image unavailable");
+      return createImageBitmap(await response.blob(),options);
+    }
     const data=src.slice(src.indexOf(",")+1);
     let bytes;
     if(Uint8Array.fromBase64)bytes=Uint8Array.fromBase64(data);

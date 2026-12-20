@@ -4638,7 +4638,7 @@
   const enter = (ctx) => { const steps = enterSteps(ctx); while (!steps.next().done); };
   const enterSteps = function* (ctx, boot = false) {
     const slice = { until: performance.now() + 20, budget: 20, work: 0 };
-    ctx.renderer.prepareProjection(true);
+    if(!boot)ctx.renderer.prepareProjection(true);
     renderOpts.blockSky=ctx.pulse;
     pulseSerial=0;
     hallCount=BL.pokerRules.TABLES;
@@ -5336,7 +5336,7 @@
       suiteVisit.drawDoors(start.x,start.z,0,false);
       const privateFloor=BL.pokerBasement.floorAt(start.x,start.z,feetY)!==-Infinity;
       if(privateFloor || landingHeight(start.x,start.z,feetY)!==-Infinity)tableViewAt(false,true,false);
-      if(!privateFloor && !hallHidden)yield* journey.prepareExterior(slice);
+      if(!privateFloor && !hallHidden)yield* journey.prepareExterior(slice,boot);
     }
     stepRoof(0,0,lowerStart);
     yield* salons.high.finishArrival(slice);
@@ -6518,7 +6518,10 @@
   // reflected targets and painted textures. Prime this camera once behind
   // the curtain, without advancing the room clock or consuming any input.
   const prepareEntryGeometrySteps = function* (slice) {
-    if (renderer.kind !== "webgl2" || salon >= 0 || avatar.root.position.y - avatar.baseY >= -2.3) return;
+    if (renderer.kind !== "webgl2") return;
+    // The director excludes this phase from its opening quality estimate.
+    renderer.prepareProjection(true);
+    if (salon >= 0 || avatar.root.position.y - avatar.baseY >= -2.3) return;
     yield* slotGuests.uploadTransfer(slice, renderer);
     remotes.measurePlate();
     yield* BL.buildTasks.pause(slice);

@@ -43690,6 +43690,25 @@ scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: {
   })()`);
   record("the first walk through the doors has projected glass without linking shaders or uploading the large floor survey",
     result.inside && result.lit && !result.links && result.pixels < 4096*3072, JSON.stringify(result));
+} }, { name: "Hosted chapel art", why: "regression: the staged survey path was decoded as base64 and fell back to a synchronous first draw", run: async b => {
+  const decoded = await b.evaluate(`(async () => {
+    const canvas = document.createElement("canvas"), path = "/art/poker-minneapolis-art-test.webp";
+    canvas.width = 8; canvas.height = 6;
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp"));
+    const original = window.fetch;
+    let request, pending;
+    window.fetch = (src, opts) => {
+      request = src === path && opts.mode === "same-origin";
+      return Promise.resolve(new Response(blob));
+    };
+    try { pending = BL.pokerCathedral.webpBitmap(path, { resizeWidth: 4 }); }
+    finally { window.fetch = original; }
+    const bitmap = await pending;
+    const ok = request && bitmap.width === 4 && bitmap.height === 3;
+    bitmap.close();
+    return ok;
+  })()`);
+  record("the hosted survey decodes from same-origin bytes with its resize limit", decoded);
 } }] });
 // A reload's saved spot (visit-spot.js, which debug pages neither read nor write) handed to the first arrival in the
 // Ember Den. By default the Ooga stands in the middle of the chapel forecourt, facing its door.
@@ -44572,19 +44591,39 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
 scene("poker", {label:"gallery boot uploads",opts:{motion:true,initScript:pokerSavedSpot({x:34.15,y:-14.4,z:-37})+`;
   document.addEventListener("DOMContentLoaded",()=>{
     const renderer=__ooga.renderer,prepare=renderer.prepareSteps,uploads=window.__galleryUploads=[];
+    const projection=renderer.prepareProjection;
+    renderer.prepareProjection=function(draw){
+      if(draw)uploads.push({projection:true});
+      return projection.call(this,draw);
+    };
     renderer.prepareSteps=function*(root,...args){
-      uploads.push({root,visible:root.visible});
+      const entry={root,visible:root.visible};
+      uploads.push(entry);
       yield* prepare.call(this,root,...args);
+      const scene=BL.scenes.poker;
+      if(root===scene.root && scene.debug.poker.journey.valley){
+        entry.large=entry.missing=0;
+        BL.scene.traverseVisible(scene.debug.poker.journey.valley,node=>{
+          const g=node.geometry;
+          if(!g || g.dynamic || g.faces.length<1024)return;
+          entry.large++;
+          if(!renderer.geometryReady(g))entry.missing++;
+        });
+      }
     };
   });`},steps:[{name:"Gallery waiter upload",why:"regression: the alternate waiter rig upload counted towards the opening quality tier",run:async b=>{
   const state=await b.evaluate(`(()=>{
     const scene=BL.scenes.poker,rigs=scene.debug.poker.slotGuests.server.body.rigs;
     const room=__galleryUploads.findIndex(u=>u.root===scene.root);
     const waiter=__galleryUploads.filter(u=>rigs.includes(u.root));
-    return {room,at:__galleryUploads.indexOf(waiter[0]),count:waiter.length,visible:waiter[0]?.visible};
+    const projection=__galleryUploads.findIndex(u=>u.projection);
+    return {room,projection,large:__galleryUploads[room]?.large,missing:__galleryUploads[room]?.missing,
+      at:__galleryUploads.indexOf(waiter[0]),count:waiter.length,visible:waiter[0]?.visible};
   })()`);
   record("Ember Den: the alternate waiter rig uploads once, visible, after scene construction",
     state.room>=0 && state.at>state.room && state.count===1 && state.visible,JSON.stringify(state));
+  record("Ember Den: gallery boot prepares the railway with the room and warms projection outside the quality measurement",
+    state.room===0 && state.projection>state.room && state.large>0 && state.missing===0,JSON.stringify(state));
 }}]});
 // The gallery checks start from a fresh save. None may depend on a particular
 // car being parked, or on a previous passenger having opened a floor picker.
