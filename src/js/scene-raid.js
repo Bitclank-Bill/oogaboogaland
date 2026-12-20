@@ -1403,23 +1403,9 @@
       addChild(root, node);
     }
   };
-  // Ordinary x/y/z records also hold non-numeric values elsewhere. On V8 that boxes each
-  // fraction written by a shot or limb. Give the whole Raid graph the same numeric layout
-  // so matrix composition reads one shape too. Reused slots only need this once.
-  class RaidVector {
-    constructor(v) {
-      this.x = this.y = this.z = 0.5;
-      this.x = v.x; this.y = v.y; this.z = v.z;
-    }
-  }
-  const prepareTransforms = (node) => {
-    if (!(node.position instanceof RaidVector)) {
-      node.position = new RaidVector(node.position);
-      node.rotation = new RaidVector(node.rotation);
-      node.scale = new RaidVector(node.scale);
-    }
-    for (const child of node.children) prepareTransforms(child);
-  };
+  // Animated brightness needs its own layout. Otherwise the first fractional glow, even a
+  // late aurora flare, changes how V8 stores the brightness of every ordinary scene node.
+  const glowingSlot = (geometry = null, visible = false) => ({ glow: 1, ...createNode({ geometry, visible }) });
   // The current sim's stage placed: its sectors and the moving pieces of a side stage or climb, or a room's shell (placed
   // as each room starts); the backdrop off in a room, which covers the screen, and the shadows off there (the flat shell
   // stands metres behind what casts); the stage's fog; every pooled node back to the plane.
@@ -1458,7 +1444,8 @@
       }
     }
     if (p.weather) {
-      auroraNode = put(p.weather.aurora.geometry);
+      auroraNode = glowingSlot(p.weather.aurora.geometry, true);
+      stageNodes.push(auroraNode);
       snowNode = put(p.weather.snow);
     }
     for (const zone of p.storm) {
@@ -1500,7 +1487,6 @@
     const i = STAGES.indexOf(stage);
     if (i > furthest) furthest = i;
     sizeTerrain();
-    prepareTransforms(root);
     bossSlot = -1;
     const s = sim.state;
     Object.assign(walkView, { pState: s.pState, pPose: s.pPose, pAim: s.pAim, pFace: s.pFace, pDuck: s.pDuck, pInvincible: s.pInvincible, pTimer: s.pTimer, px: s.px, py: s.py });
@@ -2397,9 +2383,6 @@
     for (let n = 0; n < SHARDS; n++) shardAt[n * 7 + 6] = SHARD_LIFE;
     flashNext = shardNext = 0;
     addChild(root, ...flashNodes, ...shardNodes);
-    // Only heat and warning rings animate their glow. Give these slots their own layout so the first
-    // fractional glow does not change how every ordinary scene node stores its constant brightness.
-    const glowingSlot = () => ({ glow: 1, ...createNode({ visible: false }) });
     // The printers' heat (one a slot) and the wind-up's smoke pool, idle until a printer winds up.
     for (let i = 0; i < ENEMY_SLOTS; i++) heatNodes.push(glowingSlot());
     for (let i = 0; i < SMOKES; i++) smokeNodes.push(createNode({ geometry: null, visible: false }));
