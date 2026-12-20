@@ -96,7 +96,7 @@
   const RIG = mat4.create(), AB = new Float64Array(6), P3 = new Float64Array(3), AT = new Float64Array(3), TIP = new Float64Array(3), GRIP = new Float64Array(3), W = new Float64Array(3), R3 = new Float64Array(3);
   // A fraction handed to or returned from a call that is not inlined is boxed into a new heap number, so `pose` hands
   // its numbers to its larger helpers (and to quat's `fromEulerIn` and `rotateVecIn`) through this array instead.
-  const IO = new Float64Array(4);
+  const IO = new Float64Array(6);
   const wrap = (a) => a - 2 * PI * Math.floor((a + PI) / (2 * PI));
   const toward = (current, target, k) => current + (target - current) * k;
   const stepTo = (current, target, max) => current + clamp(target - current, -max, max);
@@ -366,10 +366,32 @@
       a.head = toward(a.head, head, kL);
       a.stride = toward(a.stride, running ? (water ? STRIDE_WADE : STRIDE) : 0, kL);
       if (running) a.phase = (a.phase + dt * speed / h * STRIDE_RATE) % (2 * PI);
+      IO[4] = driftX; IO[5] = driftY;
+      applyPose(s, p, water, armed, !tuck && roll === 0);
+
+      // The rifle's tip on the sim's muzzle point for this pose and aim (`TUNE.MUZZLE`, mirrored facing left; in a room
+      // an up or up-forward shot starts at the forward point's height, its reach along the aim). Only the supporting limbs ease.
+      gun.visible = armed;
+      if (!armed) parts.armR.scale.y = armScale;
+      if (armed) {
+        if (!intoRoom) {
+          const at = (kind * 8 + (face > 0 ? aim : (12 - aim) & 7)) * 2;
+          AT[0] = s.px[p] + face * MZ[at]; AT[1] = s.py[p] + MZ[at + 1]; AT[2] = face;
+        }
+        a.gunE = gunE;
+        poseGun(intoRoom);
+      }
+      parts.head.geometry = closed || time % BLINK_EVERY < BLINK_FOR ? cave.headClosed : cave.headOpen;
+      node.visible = !s.pDuck[p] && !(s.pInvincible[p] > 0 && ((time * 12) | 0) & 1);
+    };
+
+    // Keep the rig transforms separate so the pose calculation optimizes early in play.
+    // IO[4..5] holds the drift from a hit while reach uses the first four entries.
+    const applyPose = (s, p, water, armed, plantFeet) => {
       const swing = Math.sin(a.phase) * a.stride, bob = water ? 0 : Math.abs(Math.sin(a.phase)) * a.stride * BOB * h;
       // Feet planted while upright and still (the run keeps its own bob).
       let plant = 0;
-      if (!tuck && roll === 0) {
+      if (plantFeet) {
         IO[0] = a.lean + a.legR + swing; IO[1] = a.legRz; IO[2] = a.lean + a.legL - swing; IO[3] = a.legLz;
         reach();
         plant = Math.max(0, 1 - a.stride / STRIDE) * u * IO[0];
@@ -378,8 +400,8 @@
       node.position.x = s.px[p];
       node.position.y = s.py[p];
       node.position.z = 0;
-      spin.position.x = a.lx + driftX;
-      spin.position.y = a.ly + a.lift + plant - a.sink + driftY + bob;
+      spin.position.x = a.lx + IO[4];
+      spin.position.y = a.ly + a.lift + plant - a.sink + IO[5] + bob;
       spin.rotation.z = a.roll;
       spin.scale.x = spin.scale.y = spin.scale.z = a.ball;
       body.position.x = -a.pivotX;
@@ -400,21 +422,6 @@
       quat.multiply(hand, FREE_Q, GRIP_Q);
       quat.fromEuler(parts.fingersR.quaternion, 0, armed ? 0 : HALF, 0);
       quat.fromEuler(parts.fingersL.quaternion, 0, armed ? 0 : -HALF, 0);
-
-      // The rifle's tip on the sim's muzzle point for this pose and aim (`TUNE.MUZZLE`, mirrored facing left; in a room
-      // an up or up-forward shot starts at the forward point's height, its reach along the aim). Only the supporting limbs ease.
-      gun.visible = armed;
-      if (!armed) parts.armR.scale.y = armScale;
-      if (armed) {
-        if (!intoRoom) {
-          const at = (kind * 8 + (face > 0 ? aim : (12 - aim) & 7)) * 2;
-          AT[0] = s.px[p] + face * MZ[at]; AT[1] = s.py[p] + MZ[at + 1]; AT[2] = face;
-        }
-        a.gunE = gunE;
-        poseGun(intoRoom);
-      }
-      parts.head.geometry = closed || time % BLINK_EVERY < BLINK_FOR ? cave.headClosed : cave.headOpen;
-      node.visible = !s.pDuck[p] && !(s.pInvincible[p] > 0 && ((time * 12) | 0) & 1);
     };
 
     // Both heads, so the blink's swap never uploads mid-run.
