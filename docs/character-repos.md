@@ -207,6 +207,11 @@ file. These choices never hide an NPC ghost. To withdraw your custom character
 and keep its files for later, set `characters` to `[]` in `ooga.json`. The
 island falls back to its own Ooga. Restore the handle to publish again.
 
+The Worker reads up to 512 bytes at the same commit as the character. A bad
+file leaves the last good publication in place. Remove the `pets` flag to
+return control to the account. A pet change counts towards the publication
+limit and reaches other players even when the character file is unchanged.
+
 ## Personal movements
 
 Add `"movements": true` to the standard 2 manifest and commit one

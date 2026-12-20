@@ -32,6 +32,8 @@ that door keeps the previous owner's ID until the hold is settled.
 
 The [personal wardrobe](character-repos.md#personal-wardrobe) is opt-in. Outfit names and catalog choices are public in the player's GitHub repository. The Worker caches the last valid set in `character_repos.outfits` until replaced, withdrawn or deleted with the account. Studio returns the presets only to their owner. The public hub feed shows the contributor handle and worn choices for opted-in characters, cached for 15 seconds. It omits account IDs, declined upgrades and preset names. Removing the manifest flag stops the feed entry after sync and cache expiry. Deleting an island account leaves the player's GitHub files alone.
 
+The optional [personal pet collection](character-repos.md#personal-pets) is public on GitHub. The Worker keeps the validated choice and sizes with the published character in D1 and serves them with the public movement list. Removing the flag, withdrawing the character or deleting the account clears this copy. The previous account pet remains available if the owner opts out.
+
 The optional [personal movement file](character-repos.md#personal-movements) contains public joint angles and timing. The island keeps the last validated loops with the published handle in `character_published`. The public character list includes them on request. Withdrawal, removing the flag or deleting the publication clears them. A player's generator stays in their own repository.
 
 ## Who is listed as a contributor

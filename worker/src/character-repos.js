@@ -11,13 +11,14 @@
 // PUBLISH_PER_DAY revisions a UTC day, and none while a moderator pauses publishing or blocks it (open-joining.js).
 // Main-room decorations follow the verified account and repository at a door assigned by OBL.
 // Optional named outfits are cached on the owner's link for Studio previews only.
-// Validated free-arm loops travel with the public handle and can change without replacing its baked body.
+// Validated pet collections and free-arm loops travel with the public handle and can change without replacing its baked body.
 // Nothing in a repository is run. A repository that goes away, turns private or changes hands withdraws everything it
 // published. GET /api/characters/published lists what the cast's Oogas published, with ?handles=a,b the ones a page
 // names (the players it meets: the whole list would grow with them), GET /api/characters/published/<digest> serves one
 // (immutable), and the island room tells every live page of a change, which swaps that Ooga in place (character-live.js).
 
 import { MAIN_ROOM_PATH, MAIN_ROOM_BYTES, parseMainRoom, publishRoom, reserveRoom, releaseRoom, inactiveRooms, roomKeys, roomRows } from "./main-room.js";
+import { equipmentWardrobe } from "./equipment-wardrobe.js";
 import { OUTFITS_PATH, OUTFITS_BYTES, OUTFITS_MAX, parseOutfits } from "./repository-outfits.js";
 import { MANIFEST_BYTES, CHARACTERS_PER_REPO, parseManifest, characterPath } from "./ooga-manifest.js";
 import { characterNotice, pushNoticeToRoom, retainNoticeStatements } from "./review-notices.js";
@@ -192,6 +193,16 @@ const heldBack = async (env, playerId) => {
   return null;
 };
 
+const PETS_PATH = "pets/pets.json";
+const readPets = async (repo, sha) => {
+  const text = await file(repo, sha, PETS_PATH, 512);
+  try {
+    const book = JSON.parse(text);
+    equipmentWardrobe.repositoryPet(book);
+    return equipmentWardrobe.encode(book);
+  } catch { throw refusal(`${PETS_PATH}: check format 1, active and the saved sizes`); }
+};
+
 const readMovements = async (repo, sha, handle) => {
   const path = `movements/${handle}.json`, text = await file(repo, sha, path, 2048);
   let data;
@@ -291,14 +302,20 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
           // Held back, nothing new is published and the old head is kept, so the same commit is read once it may be. What
           // its owner took out of the manifest still goes: a limit on publishing never keeps a character up.
           let held = await heldBack(env, playerId);
-          const { standard, characters: handles, wardrobe, mainRoom, movements } = found.manifest || parseManifest(await file(info.full_name, sha, "ooga.json", MANIFEST_BYTES));
+          const { standard, characters: handles, wardrobe, mainRoom, movements, pets } = found.manifest || parseManifest(await file(info.full_name, sha, "ooga.json", MANIFEST_BYTES));
           const problems = [], kept = new Set();
-          let presets, layout;
+          let presets, layout, collection = null;
           // Opting out is a withdrawal even while a publication limit is in force.
-          if (!movements) {
-            const cleared = await env.DB.prepare(`UPDATE character_published SET movements = NULL
-              WHERE player_id = ? AND movements IS NOT NULL RETURNING handle, digest`).bind(playerId).all();
+          if (!movements || !pets) {
+            const cleared = await env.DB.prepare(`UPDATE character_published SET
+              movements = CASE WHEN ?2 THEN movements END, pets = CASE WHEN ?3 THEN pets END
+              WHERE player_id = ?1 AND ((NOT ?2 AND movements IS NOT NULL) OR (NOT ?3 AND pets IS NOT NULL))
+              RETURNING handle, digest`).bind(playerId, movements ? 1 : 0, pets ? 1 : 0).all();
             for (const row of cleared.results) if (handles.some(name => castName(name, info.owner.login) === row.handle)) changes.push(row);
+          }
+          if (pets && handles.length && !held) {
+            try { collection = await readPets(info.full_name, sha); }
+            catch (e) { if (!e.refusal) throw e; problems.push(e.message); }
           }
           if (!mainRoom) decoration = null;
           else if (!held) {
@@ -315,26 +332,26 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
             const handle = castName(named, info.owner.login);
             // Named by its former handle and its own: its own is the one that counts.
             if (handle !== named && handles.some((h) => h.toLowerCase() === handle.toLowerCase())) continue;
-            if (held || wardrobe && !presets || mainRoom && !layout) { kept.add(handle.toLowerCase()); continue; }
+            if (held || pets && !collection || wardrobe && !presets || mainRoom && !layout) { kept.add(handle.toLowerCase()); continue; }
             try {
               const { text, body } = checkCharacter(await file(info.full_name, sha, characterPath(standard, named), baked.LIMITS.bytes), named, info.owner.login, openJoining(env));
               const digest = await digestOf(text);
-              const old = await env.DB.prepare("SELECT player_id, digest, movements FROM character_published WHERE handle = ?").bind(handle).first();
+              const old = await env.DB.prepare("SELECT player_id, digest, movements, pets FROM character_published WHERE handle = ?").bind(handle).first();
               if (old && old.player_id !== playerId) throw refusal(`${handle}: published by another account`);
               kept.add(handle.toLowerCase());
               const motion = movements ? await readMovements(info.full_name, sha, named) : null;
               if (old?.digest === digest) {
-                if (old.movements === motion) continue;
-                // A new loop leaves the immutable body, its receipt and its pet timestamp alone.
+                if (old.movements === motion && old.pets === collection) continue;
+                // Changing companions or loops leaves the immutable body, its receipt and its pet timestamp alone.
                 const [written] = await env.DB.batch([
-                  env.DB.prepare(`UPDATE character_published SET movements = ?1 WHERE player_id = ?2 AND handle = ?3
-                    AND digest = ?4 AND movements IS ?5 AND ${authority("?2", "?6")}
+                  env.DB.prepare(`UPDATE character_published SET movements = ?1, pets = ?7 WHERE player_id = ?2 AND handle = ?3
+                    AND digest = ?4 AND movements IS ?5 AND pets IS ?8 AND ${authority("?2", "?6")}
                     AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?2)`)
-                    .bind(motion, playerId, handle, digest, old.movements, grant),
+                    .bind(motion, playerId, handle, digest, old.movements, grant, collection, old.pets),
                   env.DB.prepare(`UPDATE character_repos SET publish_count = CASE WHEN publish_day = ?2 THEN publish_count + 1 ELSE 1 END,
                     publish_day = ?2 WHERE player_id = ?1 AND changes() > 0`).bind(playerId, today()),
                 ]);
-                if (written.meta.changes) changes.push({ handle, digest });
+                if (written.meta.changes && !changes.some(row => row.handle === handle)) changes.push({ handle, digest });
                 continue;
               }
               // Record a receipt in the same transaction as the actual publication, not for a webhook or an
@@ -350,11 +367,11 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
                     AND NOT EXISTS (SELECT 1 FROM character_published WHERE handle = ?3 AND (player_id <> ?1 OR digest = ?5))
                     AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?1)`)
                   .bind(playerId, now, handle, sha, digest, url),
-                env.DB.prepare(`INSERT INTO character_published (handle, player_id, digest, body, commit_sha, data, published_at, movements) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?9
+                env.DB.prepare(`INSERT INTO character_published (handle, player_id, digest, body, commit_sha, data, published_at, movements, pets) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?9, ?10
                   WHERE ${authority("?2", "?8")} AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?2)
-                  ON CONFLICT(handle) DO UPDATE SET digest = excluded.digest, body = excluded.body, commit_sha = excluded.commit_sha, data = excluded.data, published_at = excluded.published_at, movements = excluded.movements
+                  ON CONFLICT(handle) DO UPDATE SET digest = excluded.digest, body = excluded.body, commit_sha = excluded.commit_sha, data = excluded.data, published_at = excluded.published_at, movements = excluded.movements, pets = excluded.pets
                   WHERE character_published.player_id = excluded.player_id AND character_published.digest <> excluded.digest`)
-                  .bind(handle, playerId, digest, body, sha, env.CHARACTERS ? EMPTY : packed, now, grant, motion),
+                  .bind(handle, playerId, digest, body, sha, env.CHARACTERS ? EMPTY : packed, now, grant, motion, collection),
                 env.DB.prepare(`INSERT INTO character_repos (player_id, publish_day, publish_count)
                   SELECT ?1, ?2, 1 WHERE changes() > 0 ON CONFLICT(player_id) DO UPDATE
                   SET publish_count = CASE WHEN publish_day = ?2 THEN publish_count + 1 ELSE 1 END, publish_day = ?2`).bind(playerId, today()),
@@ -649,9 +666,9 @@ export const syncOnVisit = async (env, player) => {
 
 const status = async (env, playerId) => {
   const link = await env.DB.prepare("SELECT repo_id, repo, head, checked_at, error, outfits FROM character_repos WHERE player_id = ?").bind(playerId).first();
-  const { results } = await env.DB.prepare("SELECT handle, digest, commit_sha, published_at FROM character_published WHERE player_id = ? ORDER BY handle").bind(playerId).all();
+  const { results } = await env.DB.prepare("SELECT handle, digest, commit_sha, published_at, pets FROM character_published WHERE player_id = ? ORDER BY handle").bind(playerId).all();
   return { repository: link?.repo || null, repositoryId: link?.repo_id || null, head: link?.head || null, checkedAt: link?.checked_at || null, error: link?.error || null,
-    characters: results.map((r) => ({ handle: r.handle, digest: r.digest, commit: r.commit_sha, publishedAt: r.published_at })),
+    characters: results.map((r) => ({ handle: r.handle, digest: r.digest, commit: r.commit_sha, publishedAt: r.published_at, ...(r.pets ? { pets: JSON.parse(r.pets) } : null) })),
     outfits: link?.outfits && results.length ? JSON.parse(link.outfits) : null, outfitLimit: OUTFITS_MAX,
     save: { available: appConfigured(env), install: installUrl(env) } };
 };
@@ -730,6 +747,10 @@ export const saveCharacter = async (request, env, player) => {
       catch (e) { if (e.refusal) return json({ error: e.message }, 409); throw e; }
       if (!handles.some(h => castName(h, player.login) === handle))
         return json({ error: "Add movements for the new character in your repository before saving" }, 409);
+    }
+    if (layout.pets) {
+      try { await readPets(full, head); }
+      catch (e) { if (e.refusal) return json({ error: e.message }, 409); throw e; }
     }
     if (layout.mainRoom) {
       try { parseMainRoom(await file(full, head, MAIN_ROOM_PATH, MAIN_ROOM_BYTES)); }
@@ -895,9 +916,9 @@ const handlePublished = async (request, env, url, ctx) => {
     return reply;
   }
   // Older pages retain the small digest list. Opted-in pages can ask
-  // for motion with the same cast or bounded set of encountered players.
+  // for motion and companions with the same cast or bounded set of encountered players.
   const motion = url.searchParams.get("movements") === "1";
-  const columns = motion ? "handle, digest, body, movements" : "handle, digest, body";
+  const columns = motion ? "handle, digest, body, movements, pets" : "handle, digest, body";
   if (url.pathname === "/api/characters/published" && url.searchParams.has("handles")) {
     const handles = [...new Set(url.searchParams.get("handles").toLowerCase().split(","))];
     if (handles.length > ASK_MAX || !handles.every((h) => NAME.test(h))) return json({ error: "bad handles" }, 400);

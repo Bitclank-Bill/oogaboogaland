@@ -39,6 +39,7 @@ const setup = (t) => {
     }
     if (u.host === "raw.githubusercontent.com") {
       const [, , , sha, ...rest] = u.pathname.split("/"), path = rest.join("/");
+      if (path === "pets/pets.json" && gh.pets) return new Response(gh.pets);
       if (path === "movements/w-s-bitcoin.json" && gh.moves) return new Response(gh.moves);
       if (path === "main-room/room.json" && gh.room) return new Response(gh.room);
       if (path === "wardrobe/outfits.json" && gh.outfits) return new Response(gh.outfits);
@@ -592,6 +593,38 @@ test("contract: only the assigned public repository dresses a door, through bad 
   assert.equal(claim().repo_id, 666);
   assert.deepEqual(JSON.parse(claim().layout), layout);
   assert.equal((await rooms()).length, 2);
+});
+
+test("contract: pet-only edits reach both rooms without changing the character or its saved account pet", async t => {
+  const { DB, env, gh, me, told } = setup(t);
+  const manifest = { standard: 2, characters: [me.login], pets: true };
+  const book = { format: 1, active: "crocodile", sizes: { original: 100, crocodile: 120 } };
+  Object.assign(gh, { name: "ooga", folder: "character", manifest: JSON.stringify(manifest), pets: JSON.stringify(book) });
+  const sync = () => syncRepository(env, me, { force: true });
+  const read = async () => {
+    const url = new URL("https://site.test/api/characters/published?handles=w-s-bitcoin&movements=1");
+    return (await (await handleCharacterRepos(new Request(url), env, url)).json()).characters[0];
+  };
+  const saved = JSON.stringify({ pet: { item: "custom", version: null, species: "bearded-dragon", size: 95 } });
+  DB.raw.prepare("INSERT INTO player_equipment(player_id,revision,updated_at,wardrobe) VALUES (100,1,1,?)").run(saved);
+  assert.equal((await sync()).error, null);
+  assert.deepEqual(JSON.parse((await read()).pets), book);
+  told.length = 0;
+  gh.head = SHA(2); gh.files[gh.head] = CANONICAL;
+  gh.pets = JSON.stringify({ ...book, active: null });
+  assert.equal((await sync()).error, null);
+  assert.deepEqual(told, bothRooms(DIGEST));
+  assert.equal(JSON.parse((await read()).pets).active, null);
+  gh.pets = JSON.stringify({ ...book, hideGhost: true });
+  assert.match((await sync()).error, /pets\/pets.json/);
+  assert.equal(JSON.parse((await read()).pets).active, null);
+  gh.manifest = JSON.stringify({ standard: 2, characters: [me.login] });
+  await sync();
+  assert.equal((await read()).pets, null);
+  assert.equal(DB.raw.prepare("SELECT wardrobe FROM player_equipment").get().wardrobe, saved);
+  gh.manifest = JSON.stringify({ ...manifest, characters: [] });
+  await sync();
+  assert.equal(await read(), undefined);
 });
 
 test("contract: movements follow the verified body through live edits, invalid loops and withdrawal", async t => {
