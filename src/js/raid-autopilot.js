@@ -757,15 +757,19 @@
   // about its origin, and in BOX[4] the seconds its origin is led by), FS a spot (x, feet, a jump's rise over the feet, and
   // the span a spot is sought in, from and to), MV a move (next node, move, takeoff from and to, aim, edge).
   const LN = new Float64Array(5), BOX = new Float64Array(5), FS = new Float64Array(5), MV = new Float64Array(6), MEET = new Float64Array(1);
-  // The shot line LN, from its muzzle to where it enters BOX (slot i's), crosses no solid cell, stays on the screen and
-  // meets no other machine's or shut enemy's bullet box first (one that spends the shot: a boss's shut hull before its
-  // part); fodder in the way is left to die. Counted in whole steps, so no number is a phi of an integer and a fraction.
-  const lineClear = (s, st, i) => {
+  // Sample the shot from muzzle to target in whole steps. Stay on screen and clear of solid cells.
+  const terrainClear = (s, st) => {
     const left = s.camX, right = s.camX + SCREEN_X, bottom = s.camY, topY = st.kind === "climb" ? s.camY + SCREEN_Y : st.rows * CELL;
     for (let k = 0, n = Math.floor(LN[4] / LINE_STEP); k <= n; k++) {
       const x = LN[0] + LN[2] * k * LINE_STEP, y = LN[1] + LN[3] * k * LINE_STEP;
       if (x < left || x >= right || y < bottom || y >= topY || cellRun(s, st, Math.floor(x / CELL), Math.floor(y / CELL)) === KIND.SOLID) return false;
     }
+    return true;
+  };
+  // Keep the frequent terrain walk separate from the armour test. A machine or a shut
+  // enemy before slot i spends the shot, while fodder in the way is left to die.
+  const lineClear = (s, st, i) => {
+    if (!terrainClear(s, st)) return false;
     for (let j = 0; j < ENEMY_SLOTS; j++) {
       const t = s.eType[j];
       if (j === i || HP_OF[t] === 0 || s.eRoutine[j] >= DESTROYED[t] || s.eFlags[j] & FLAG.GHOST || !(s.eFlags[j] & (FLAG.SHUT | FLAG.MACHINE))) continue;
@@ -1131,13 +1135,11 @@
   };
   // The shots taken facing the target where they stand (the diagonals step to and fro instead).
   const backTurn = (kind) => kind === SHOT.STAND || kind === SHOT.PRONE || kind === SHOT.JUMP;
-  const sidePilot = (sim) => {
-    const s = sim.state, st = sim.stage, memo = sim.pilot;
-    if (memo[MEMO.PLAN] < 0) memo[MEMO.PLAN] = planIndex(st);
-    const plan = PLANS[memo[MEMO.PLAN]];
-    if (plan.NB) readLevels(s, st, plan);
-    const fire = s.prevInput & IN.FIRE ? 0 : IN.FIRE, x = s.px[0], y = s.py[0], air = s.pPose[0] === POSE.JUMP;
-    const muzzle = y + FORWARD, boss = s.phase === PHASE.BOSS;
+  // Keep the enemy scan independent of changes in the pilot's route and fight plan.
+  // A truck can override the whole input. Otherwise keep following the route.
+  const AIM_LEVEL = -1, AIM_HIGH = -2;
+  const roadThreat = (s, st, air, fire) => {
+    const x = s.px[0], y = s.py[0], muzzle = y + FORWARD;
     // The threat it fires at on its way: the nearest live enemy on the screen, up when it is above (as the climb's).
     let threat = -1, far = 0;
     for (let i = 0; i < ENEMY_SLOTS; i++) {
@@ -1153,8 +1155,19 @@
       const d = Math.abs(s.ex[i] - x) + Math.abs(s.ey[i] + ORIGIN_OF[t] - muzzle);
       if (threat < 0 || d < far) { threat = i; far = d; }
     }
-    let up = 0;
-    if (threat >= 0) { const dy = s.ey[threat] + ORIGIN_OF[s.eType[threat]] - muzzle; if (dy > 0.5 && Math.abs(s.ex[threat] - x) < dy) up = IN.UP; }
+    if (threat < 0) return AIM_LEVEL;
+    const dy = s.ey[threat] + ORIGIN_OF[s.eType[threat]] - muzzle;
+    return dy > 0.5 && Math.abs(s.ex[threat] - x) < dy ? AIM_HIGH : AIM_LEVEL;
+  };
+  const sidePilot = (sim) => {
+    const s = sim.state, st = sim.stage, memo = sim.pilot;
+    if (memo[MEMO.PLAN] < 0) memo[MEMO.PLAN] = planIndex(st);
+    const plan = PLANS[memo[MEMO.PLAN]];
+    if (plan.NB) readLevels(s, st, plan);
+    const fire = s.prevInput & IN.FIRE ? 0 : IN.FIRE, x = s.px[0], y = s.py[0], air = s.pPose[0] === POSE.JUMP;
+    const threat = roadThreat(s, st, air, fire);
+    if (threat >= 0) return threat;
+    const up = threat === AIM_HIGH ? IN.UP : 0, boss = s.phase === PHASE.BOSS;
     const node = air ? -1 : nodeNow(s, st, plan), tgt = pickTarget(s, memo, boss, node);
     if (air) {
       const n = memo[MEMO.NODE];

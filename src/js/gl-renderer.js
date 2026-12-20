@@ -6806,7 +6806,7 @@ void main() {
       gl.depthFunc(gl.LESS);
     };
     const fartherMirrorFrostFirst = (a, b) => b.mirrorFrostOrder - a.mirrorFrostOrder;
-    const renderMirrorCapture = (clear, sky, ground, direct, directStrength, ambientFloor, diffuseFloor, shadowStrength, shadowFloor, shadowBias, lx, ly, lz, sh, lights, lightCount, skyOn, fog, fogNear, fogFar, matrix, spotLight, blacklight, environmentFace = -1, target = mirror) => {
+    const renderMirrorCapture = (clear, sky, ground, direct, directStrength, ambientFloor, diffuseFloor, shadowStrength, shadowFloor, shadowBias, sh, lights, lightCount, skyOn, fog, fogNear, fogFar, matrix, spotLight, blacklight, environmentFace = -1, target = mirror) => {
       const cube = environmentFace >= 0;
       if (target !== mirror) ensureReflectorTarget(target);
       else if (!cube) ensureMirrorTarget();
@@ -6841,7 +6841,7 @@ void main() {
         applyView(mp, mirrorEyeViewProj, mirrorEye);
         gl.uniformMatrix4fv(mp.u.uLightViewProj, false, lightViewProj);
         applyViewDirection(mp, mirrorProj, mirrorView);
-        gl.uniform3f(mp.u.uLightDir, lx, ly, lz);
+        gl.uniform3fv(mp.u.uLightDir, lightUniform);
         gl.uniform3fv(mp.u.uSky, sky);
         gl.uniform3fv(mp.u.uGround, ground);
         gl.uniform3fv(mp.u.uSun, direct);
@@ -7253,6 +7253,48 @@ void main() {
       countDraw(3, 1);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
+    // A tracking camera and a following shadow can move without turning. Keep the
+    // unrounded basis so dot products use the same precision as a fresh lookAt.
+    const viewBasis = new Float64Array(22), lightBasis = new Float64Array(22);
+    const followView = (basis, out, eye, target, up) => {
+      const x = eye.x - target.x, y = eye.y - target.y, z = eye.z - target.z;
+      if (!basis[15] || !Object.is(x, basis[16]) || !Object.is(y, basis[17]) || !Object.is(z, basis[18]) ||
+          !Object.is(up.x, basis[19]) || !Object.is(up.y, basis[20]) || !Object.is(up.z, basis[21])) {
+        mat4.lookAt(basis, eye, target, up);
+        basis[16] = x; basis[17] = y; basis[18] = z;
+        basis[19] = up.x; basis[20] = up.y; basis[21] = up.z;
+      } else {
+        for (let i = 0; i < 3; i++) basis[12 + i] = -(basis[i] * eye.x + basis[4 + i] * eye.y + basis[8 + i] * eye.z);
+      }
+      for (let i = 0; i < 16; i++) out[i] = basis[i];
+    };
+    const shadowProjection = (sh, shadowCenter, shadowExtent, light) => {
+      const llen = Math.sqrt(light.x * light.x + light.y * light.y + light.z * light.z) || 1;
+      const lx = light.x / llen, ly = light.y / llen, lz = light.z / llen;
+      lightUniform[0] = lx; lightUniform[1] = ly; lightUniform[2] = lz;
+      // Set the light back far enough to bracket the shadowed volume.
+      const lightDist = shadowExtent * 1.8, lightDepth = shadowExtent * 1.5;
+      // The shadow matrix takes the light direction on a grid of 1/size per axis so the static map can hold: a turn
+      // of d radians moves a point at the shadow extent E by E*d in light space and a texel is 2E/size, so the grid's
+      // worst turn (sqrt(3)/2 of a step) shifts it under half a texel whatever the extent. Shading keeps the exact light.
+      let qx = Math.round(lx * sh.size) / sh.size, qy = Math.round(ly * sh.size) / sh.size, qz = Math.round(lz * sh.size) / sh.size;
+      const qlen = Math.sqrt(qx * qx + qy * qy + qz * qz);
+      qx /= qlen;
+      qy /= qlen;
+      qz /= qlen;
+      LIGHT_EYE.x = shadowCenter.x + qx * lightDist;
+      LIGHT_EYE.y = shadowCenter.y + qy * lightDist;
+      LIGHT_EYE.z = shadowCenter.z + qz * lightDist;
+      followView(lightBasis, lightView, LIGHT_EYE, shadowCenter, Math.abs(qy) > 0.96 ? NORTH_UP : UP);
+      mat4.ortho(lightProj, -shadowExtent, shadowExtent, -shadowExtent, shadowExtent, Math.max(0.5, lightDist - lightDepth), lightDist + lightDepth);
+      mat4.multiply(lightViewProj, lightProj, lightView);
+      mat4.transformPoint4(P4, lightViewProj, 0, 0, 0);
+      const shadowSnap = sh.size * 0.5;
+      lightProj[12] += (Math.round(P4[0] * shadowSnap) - P4[0] * shadowSnap) / shadowSnap;
+      lightProj[13] += (Math.round(P4[1] * shadowSnap) - P4[1] * shadowSnap) / shadowSnap;
+      mat4.multiply(lightViewProj, lightProj, lightView);
+      return llen;
+    };
     let collectForRender = collect, cullForRender = writeCullSphere, uploadForRender = uploadInstances;
     // Rig mode is per-call opt-in: the director passes the scene's choice
     // explicitly every frame, so snapshot callers never inherit a live rig.
@@ -7381,16 +7423,16 @@ void main() {
       const f = res.fbo, sh = res.shadow, pg = programs;
       const skyAvailable = !!(horizon && zenith), skyOn = skyAvailable && !opts.viewRoots;
       const nLights = lights ? Math.min(lightCount, settings.lights) : 0;
-      mat4.lookAt(view, camera.position, camera.target, camera.up || UP);
+      followView(viewBasis, view, camera.position, camera.target, camera.up || UP);
       BL.scene.cameraProjection(proj, camera, width / height);
       mat4.multiply(viewProj, proj, view);
       viewFromEye(eyeViewProj, proj, view, camera.position);
       extractFrustum(viewProj);
-      const llen = Math.sqrt(light.x * light.x + light.y * light.y + light.z * light.z) || 1;
-      const lx = light.x / llen, ly = light.y / llen, lz = light.z / llen;
-      const slen = sunDirection === light ? llen : Math.hypot(sunDirection.x, sunDirection.y, sunDirection.z) || 1;
-      const sx = sunDirection.x / slen, sy = sunDirection.y / slen, sz = sunDirection.z / slen;
+      const llen = shadowProjection(sh, shadowCenter, shadowExtent, light);
+      let sx = 0, sy = 0, sz = 0;
       if (skyAvailable) {
+        const slen = sunDirection === light ? llen : Math.hypot(sunDirection.x, sunDirection.y, sunDirection.z) || 1;
+        sx = sunDirection.x / slen; sy = sunDirection.y / slen; sz = sunDirection.z / slen;
         skyInverse(invViewProj, proj, view);
         gl.useProgram(pg.sky.prog);
         gl.uniform3fv(pg.sky.u.uHorizon, horizon);
@@ -7414,27 +7456,6 @@ void main() {
         gl.uniform3fv(pg.sky.u.uSeaFogColor, opts.seaFog && fog ? fog : NO_FOG);
         gl.uniform4f(pg.sky.u.uFogVeil, fogColor[0], fogColor[1], fogColor[2], fogVeil);
       }
-      // Set the light back far enough to bracket the shadowed volume.
-      const lightDist = shadowExtent * 1.8, lightDepth = shadowExtent * 1.5;
-      // The shadow matrix takes the light direction on a grid of 1/size per axis so the static map can hold: a turn
-      // of d radians moves a point at the shadow extent E by E*d in light space and a texel is 2E/size, so the grid's
-      // worst turn (sqrt(3)/2 of a step) shifts it under half a texel whatever the extent. Shading keeps the exact light.
-      let qx = Math.round(lx * sh.size) / sh.size, qy = Math.round(ly * sh.size) / sh.size, qz = Math.round(lz * sh.size) / sh.size;
-      const qlen = Math.sqrt(qx * qx + qy * qy + qz * qz);
-      qx /= qlen;
-      qy /= qlen;
-      qz /= qlen;
-      LIGHT_EYE.x = shadowCenter.x + qx * lightDist;
-      LIGHT_EYE.y = shadowCenter.y + qy * lightDist;
-      LIGHT_EYE.z = shadowCenter.z + qz * lightDist;
-      mat4.lookAt(lightView, LIGHT_EYE, shadowCenter, Math.abs(qy) > 0.96 ? NORTH_UP : UP);
-      mat4.ortho(lightProj, -shadowExtent, shadowExtent, -shadowExtent, shadowExtent, Math.max(0.5, lightDist - lightDepth), lightDist + lightDepth);
-      mat4.multiply(lightViewProj, lightProj, lightView);
-      mat4.transformPoint4(P4, lightViewProj, 0, 0, 0);
-      const shadowSnap = sh.size * 0.5;
-      lightProj[12] += (Math.round(P4[0] * shadowSnap) - P4[0] * shadowSnap) / shadowSnap;
-      lightProj[13] += (Math.round(P4[1] * shadowSnap) - P4[1] * shadowSnap) / shadowSnap;
-      mat4.multiply(lightViewProj, lightProj, lightView);
       // Indexed loops: render stays on the baseline compiler, where for-of boxes an iterator result every record.
       for (let i = 0; i < activeRecords.length; i++) {
         const rec = activeRecords[i];
@@ -7736,14 +7757,14 @@ void main() {
           else if (mirror.occluded && mirror.captureValid) skipMirrorPass("occluded");
           // Skipped frames reuse the last reflection, including when the pane is only a few pixels across.
           else if (mirror.captureValid && mirror.frame++ % mirror.cadence) skipMirrorPass("cadence");
-          else renderMirrorCapture(clear, sky, ground, direct, directStrength, ambientFloor, diffuseFloor, shadowStrength, shadowFloor, shadowBias, lx, ly, lz, sh, lights, nLights, skyOn, fogColor, fogA, fogB, matrix, spotLight, blacklight);
+          else renderMirrorCapture(clear, sky, ground, direct, directStrength, ambientFloor, diffuseFloor, shadowStrength, shadowFloor, shadowBias, sh, lights, nLights, skyOn, fogColor, fogA, fogB, matrix, spotLight, blacklight);
         }
         if (mirror.shards && environmentCaptureVisible() && ensureShardProgram()) {
           ensureEnvironment(clear);
           if (environment.valid !== 63 || environment.frame++ % settings.environmentCadence === 0) {
             const face = environment.next;
             prepareEnvironmentCamera(camera, face);
-            renderMirrorCapture(clear, sky, ground, direct, directStrength, ambientFloor, diffuseFloor, shadowStrength, shadowFloor, shadowBias, lx, ly, lz, sh, lights, nLights, skyOn, fogColor, fogA, fogB, matrix, spotLight, blacklight, face);
+            renderMirrorCapture(clear, sky, ground, direct, directStrength, ambientFloor, diffuseFloor, shadowStrength, shadowFloor, shadowBias, sh, lights, nLights, skyOn, fogColor, fogA, fogB, matrix, spotLight, blacklight, face);
             environment.next = (face + 1) % 6;
           }
         }
@@ -7824,7 +7845,7 @@ void main() {
           if (i < 0) continue;
           const node = reflectorNodes[i], t = reflectorTargets.get(node.geometry);
           if (!prepareMirrorCamera(camera, node, t)) continue;
-          renderMirrorCapture(clear, sky, ground, direct, directStrength, ambientFloor, diffuseFloor, shadowStrength, shadowFloor, shadowBias, lx, ly, lz, sh, lights, nLights, skyOn, fogColor, fogA, fogB, matrix, spotLight, blacklight, -1, t);
+          renderMirrorCapture(clear, sky, ground, direct, directStrength, ambientFloor, diffuseFloor, shadowStrength, shadowFloor, shadowBias, sh, lights, nLights, skyOn, fogColor, fogA, fogB, matrix, spotLight, blacklight, -1, t);
           if (t.stillView) {
             t.stillView.set(viewProj); t.stillAt = performance.now();
             t.stillX = camera.position.x; t.stillY = camera.position.y; t.stillZ = camera.position.z;
@@ -7865,7 +7886,7 @@ void main() {
           const outdoor = light === opts.cameraFeedWorldLight && !!light;
           renderMirrorCapture(light?.clear || clear, light?.sky || sky, light?.ground || ground, light?.direct || direct,
             light ? light.directStrength : directStrength, light ? light.ambientFloor : ambientFloor,
-            light ? light.diffuseFloor : diffuseFloor, 0, 1, shadowBias, lx, ly, lz, sh, lights, 0,
+            light ? light.diffuseFloor : diffuseFloor, 0, 1, shadowBias, sh, lights, 0,
             outdoor ? skyAvailable : !light && skyOn, light?.clear || fogColor, light ? FOG_OFF : fogA, light ? FOG_OFF + 1 : fogB, null, NO_SPOT_LIGHT, null, -1, target);
         } finally {
           cameraFeedCapture = cameraFeedRoom = false; cameraFeedSource = null;
@@ -7933,7 +7954,6 @@ void main() {
       const rigidPass = orderedDepth && plainFrame;
       fogRange[0] = fogA; fogRange[1] = fogB;
       lightingUniform[0] = ambientFloor; lightingUniform[1] = shadowBias; lightingUniform[2] = 1 / sh.size;
-      lightUniform[0] = lx; lightUniform[1] = ly; lightUniform[2] = lz;
       for (let k = rigidPass ? -2 : plainFrame || rigScenery ? -1 : 1; k < 2; k++) {
         if (k === 0 && rigScenery) continue;
         const mp = k === -2 ? pg.rigid : k < 0 ? pg.solid : k ? pg.mesh : pg.plain;

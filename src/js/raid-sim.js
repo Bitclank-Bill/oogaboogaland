@@ -1007,7 +1007,10 @@
       const was = s.ey[i], col = Math.floor(s.ex[i] / CELL);
       // A walker still resting on a tile would land back on that same edge. Check its new column
       // after horizontal motion, and leave moving support to the lift sweep below.
-      if (!NLIFT && s.evy[i] === 0 && was % CELL === 0 && cell(col, was / CELL - 1) !== KIND.EMPTY) return;
+      if (!NLIFT && s.evy[i] === 0) {
+        const row = Math.floor(was / CELL);
+        if (row * CELL === was && cell(col, row - 1) !== KIND.EMPTY) return;
+      }
       let from = was;
       if (NLIFT && s.evy[i] <= 0) { LIFTQ[0] = was; const k = liftStood(col); if (k >= 0) from = was + LY1[k] - LY0[k]; }
       let y = from + s.evy[i] * dt - 0.5 * TUNE.GRAVITY * dt * dt, vy = s.evy[i] - TUNE.GRAVITY * dt, landed = false;
