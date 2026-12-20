@@ -25,8 +25,8 @@
   const BL = window.BL;
   const SIM = BL.islandSim, W = BL.gameWire, TIMELINE = BL.gameTimeline;
   const { ACT, STATES } = SIM;
-  // A row in the timeline: the Ooga's id, x, z, its heading's cosine and sine, its gorilla's cave plus one, flags.
-  const WIDTH = 7, DEPTH = 24, LOCAL_DELAY_MS = 2 * SIM.STEP * 1000, ACTIVITY_S = 1, REFRESH_S = 0.5, SEED_S = 2;
+  // A row in the timeline: the Ooga's id, x, z, its heading's cosine and sine, its gorilla's cave plus one, aim start, flags.
+  const WIDTH = 8, DEPTH = 24, LOCAL_DELAY_MS = 2 * SIM.STEP * 1000, ACTIVITY_S = 1, REFRESH_S = 0.5, SEED_S = 2;
   // The server's play clock: the last `HEARD` frames' leads (their world time less when they came) and gaps; the delay
   // never under `DELAY_MIN_MS` or over `DELAY_MAX_MS`, `MARGIN_MS` over what they need, rising at once and easing back
   // at `EASE_MS_S` a second; a gap over `GAP_MAX_MS` is the world resting (a frame every 2 s while nothing moves), which
@@ -56,11 +56,16 @@
 
     // A frame's rows into the timeline at `t` (ms), in the slots the cast puts them.
     const take = (f, t) => {
-      table.fill(0);
+      table.fill(0, f.count * WIDTH);
       for (let i = 0; i < f.count && i < n; i++) {
         const r = f.rows, k = i * 8, o = i * WIDTH;
+        // Remember the first world frame at the station, including when a page joins mid-burst. The seed
+        // travels with the row through interpolation, independent of when this browser draws that frame.
+        const act = r[k + 7] & 7;
+        if (act !== ACT.AIM && act !== ACT.FIRE) table[o + 6] = -1;
+        else if (!live || !table[o + 7] || table[o + 6] < 0 || table[o] !== r[k + 2]) table[o + 6] = t;
         table[o] = r[k + 2]; table[o + 1] = r[k + 3]; table[o + 2] = r[k + 5];
-        table[o + 3] = Math.cos(r[k + 6]); table[o + 4] = Math.sin(r[k + 6]); table[o + 5] = r[k + 4]; table[o + 6] = r[k + 7] + 1;
+        table[o + 3] = Math.cos(r[k + 6]); table[o + 4] = Math.sin(r[k + 6]); table[o + 5] = r[k + 4]; table[o + 7] = r[k + 7] + 1;
       }
       timeline.push(t, table);
       stats.frames++;
@@ -201,8 +206,8 @@
       let followed = 0;
       for (let i = 0; i < n; i++) {
         const cave = slots[i], o = i * WIDTH;
-        if (!cave || !shown[o + 6] || sim && at < seededAt[i]) continue;
-        const flags = shown[o + 6] - 1, act = flags & 7, state = STATES[flags >> 3 & 3], site = (flags >> 5) - 1;
+        if (!cave || !shown[o + 7] || sim && at < seededAt[i]) continue;
+        const flags = shown[o + 7] - 1, act = flags & 7, state = STATES[flags >> 3 & 3], site = (flags >> 5) - 1;
         const plan = Math.round(shown[o + 5]) - 1;
         if (plan !== plans[i]) { plans[i] = plan; if (plan >= 0 && clankers) clankers.plan(cave, plan); }
         if (cave.worldState !== state) { cave.worldState = state; refresh = true; }
@@ -211,7 +216,8 @@
         // Out of bed, or another state, first: the crew beams it to its routine, then it is followed.
         if (!cave.follow && (cave.state !== state || cave.bedTravel.mode)) { refresh = true; continue; }
         if (cave.state !== state) { cave.state = state; crew.refreshRosterRow(cave); }
-        const f = cave.follow || (cave.follow = { x: 0, z: 0, heading: 0, act: 0, site: -1 });
+        const f = cave.follow || (cave.follow = { x: 0, z: 0, heading: 0, act: 0, site: -1, aimAt: -1, clock: 0 });
+        f.aimAt = shown[o + 6]; f.clock = at / 1000;
         f.x = shown[o + 1]; f.z = shown[o + 2]; f.heading = Math.atan2(shown[o + 4], shown[o + 3]); f.act = act; f.site = site;
         cave.root.visible = true;
         followed++;
