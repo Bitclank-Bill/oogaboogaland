@@ -219,6 +219,10 @@ choice and size to the collection. Other sizes stay available. While the
 collection controls pets, outfit previews leave the pet alone and new outfits
 omit it. Without the GitHub App, edit the file directly.
 
+You can preview clothes while Studio checks your repository. Saving waits for
+the first reply so an account pet cannot replace a hidden companion. A pet-only
+save leaves a character under its former handle in place.
+
 A pet save checks the repository head you previewed. The GitHub App commits
 the collection and any simultaneous body change together. A newer push
 requires a refresh. An account-only change such as a hat stays separate.
