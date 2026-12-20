@@ -22719,6 +22719,20 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     const low = BL.reptilePets.create("crocodile", cave);
     delete low.petSize; low.scale.y = 0.2;
     const broad = BL.reptileGait.sizeOf(low, cave.traits) === "large";
+    // A low hop without thrust must not start a flight, even with fuel in the pack.
+    cave.jet = { power: 0, thrust: false }; cave.jetFuel = 1;
+    cave.root.position.y = cave.baseY + 0.06; cave.hopV = 3; croc.step();
+    const stayedDown = pet.mode === 0 && !pet.flame.visible;
+    // Release Space just after takeoff. The pack should stay lit until the low hop turns downward.
+    cave.jet.power = 2; cave.jet.thrust = true;
+    cave.root.position.y += 0.05; croc.step();
+    const takeoff = pet.feet;
+    cave.jet.power = 0; cave.jet.thrust = false;
+    cave.root.position.y += 0.05; croc.step();
+    const climbed = takeoff > 0 && pet.flame.visible && pet.feet > takeoff;
+    cave.root.position.y -= 0.02; cave.hopV = -1; croc.step();
+    const descended = !pet.flame.visible && pet.mode === 2;
+    cave.root.position.y = cave.baseY;
     for (const f of [croc, dragon]) {
       f.cave.jet = { power: 1, thrust: true }; f.cave.jetFuel = 1;
       f.cave.root.position.y += 2; f.cave.hopV = 0;
@@ -22726,7 +22740,15 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     }
     const tanks = BL.scene.boundsOf(pet.pack.geometry), centre = (tanks.min[1] + tanks.max[1]) / 2;
     const anchor = pet.node.packAt, scale = pet.pack.scale;
-    const fitted = scale.x >= 2 * anchor.scale && scale.x === scale.y && scale.y === scale.z
+    // Each quadrant has its own plume below the nozzle plane. The flame axis stays vertical.
+    BL.scene.updateWorld(pet.node);
+    const plume = pet.flame.geometry.verts, frame = pet.flame.world;
+    let corners = 0;
+    for (let i = 0; i < plume.length; i += 3) {
+      if (plume[i + 1] < 0) corners |= 1 << ((plume[i] > 0 ? 1 : 0) + (plume[i + 2] > 0 ? 2 : 0));
+    }
+    const fitted = corners === 15 && frame[5] > 0 && Math.hypot(frame[4], frame[6]) < 1e-6
+      && scale.x >= 2 * anchor.scale && scale.x === scale.y && scale.y === scale.z
       && Math.abs(pet.pack.position.z + centre * scale.y - (anchor.z + centre * anchor.scale)) < 1e-6;
     const flies = !pet.ride && pet.pack.parent === pet.node && pet.pack.visible && pet.flame.visible && pet.mode === 1 && pet.feet > 1;
     const rides = !!dragon.pet.ride && dragon.pet.mode === 4 && !dragon.pet.pack.visible && !dragon.pet.flame.visible;
@@ -22752,15 +22774,16 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       }
       remoteWalk = !pet.running && pet.runMix < 0.05;
     } finally { BL.net.remotes.delete(id); observer.dispose(); }
-    return { riding, gait, circled, resumed, maxStep, flies, fitted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
+    return { riding, gait, circled, resumed, maxStep, stayedDown, climbed, descended, flies, fitted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
       snappedSafely, relocated, smallUnchanged: !small.pet.running, leglessUnchanged: !legless.pet.running, remoteSprint, remoteWalk, remoteGap };
   })()`);
   record("hub large pet run: mount smoothly, travel with the crocodile, land beside it and drive it alone",
     Object.values(out.riding).every(Boolean), JSON.stringify(out.riding));
   record("hub large pet run: a crocodile walks round on stationary turns, settles and follows the next step",
     out.circled && out.resumed, JSON.stringify(out));
-  record("hub large pet run: a published crocodile flies on its own pack and a miniature dragon still perches", out.flies && out.rides && out.broad, JSON.stringify(out));
-  record("hub large pet run: the crocodile's larger jetpack stays centred over its original mount", out.fitted, JSON.stringify(out));
+  record("hub large pet run: a published crocodile keeps flying while its owner rises after a tap and a miniature dragon still perches",
+    out.stayedDown && out.climbed && out.descended && out.flies && out.rides && out.broad, JSON.stringify(out));
+  record("hub large pet run: four downward jets stay centred over the crocodile's original mount", out.fitted, JSON.stringify(out));
   const g = out.gait;
   record("hub large pet run: a crocodile keeps pace, rounds a corner and settles with bounded turns, cadence and sway",
     g.follows && g.turn > 0 && g.turn < 0.08 && g.bend > 0 && g.bend < 0.07 && g.beat > 3 && g.beat < 5 && g.lateral < 0.02, JSON.stringify(g));
@@ -27609,6 +27632,7 @@ const hubMirror = { name: "hub mirror", why: "rule: rifle shots and melee ripple
     const paused = room.feeds.every((f, i) => f.channel.id === beforePause[i]);
     cameras.setActive(true);
     const rotatingSource = room.feeds.find(f => f.channel.id === "bifrost.chamber").source;
+    const staged = room.feeds.some(f => f.preparing && !f.source && !cameras.ready(f));
     for (let i = 0; i < cameras.channels.length; i++) {
       const before = room.feeds.map(f => f.channel.id);
       cameras.update(BL.observatoryCameras.SWITCH_SECONDS + 0.1);
@@ -27622,7 +27646,7 @@ const hubMirror = { name: "hub mirror", why: "rule: rifle shots and melee ripple
     let privateRefused = false;
     try { BL.observatoryTimechain.create(B.renderer, 0); } catch { privateRefused = true; }
     B.advance(0.25, 1 / 60);
-    return { isolated, sharedFactory, sharedArcade, sharedHangar, livePose, staleHidden, stable, gradual, pending, paused, released, privateRefused,
+    return { isolated, staged, sharedFactory, sharedArcade, sharedHangar, livePose, staleHidden, stable, gradual, pending, paused, released, privateRefused,
       rotatedSourceReleased: rotatingSource.meshes.size === 0,
       publicOnly: !cameras.channels.some(c => c.id === "sphere-0"),
       all: cameras.channels.every(c => seen.has(c.id)), mounted: slots.every(g => assigned.has(g)) };
@@ -46295,6 +46319,29 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
   })()`);
   record("regression: a phone entering the casino leaves hidden gallery uploads for the lift", gallery.hidden && gallery.waiting, JSON.stringify(gallery));
   record("regression: the ocean listens for blocks before the gallery scenery is built", gallery.deferred && gallery.listening, JSON.stringify(gallery));
+  const skipped = await b.evaluate(`(() => {
+    const P = BL.scenes.poker.debug.poker, floor = P.terrace.root.children.find(n => n.quantum), roof = P.salons.high;
+    roof.showDeck(true,true,0);
+    const playable = roof.deck.visible && !roof.staffed && roof.waiting.size>0;
+    // The chip racks fill after construction. Check the actual first draw
+    // inventory, including the owner behind each shared ice texture.
+    const scheduled = g => !g || __ooga.renderer.geometryReady(g) || roof.waiting.has(g);
+    const covered = node => scheduled(node.geometry?.imageSurface?.owner) &&
+      (scheduled(node.geometry) || node.geometry.faces.length < 1024) && node.children.every(covered);
+    const queued = covered(roof.deck);
+    floor.prepare(true,false,true,true);
+    const staged = !floor.waterReady && !floor.suiteDoors.length && floor.waiting.size>0;
+    for (let i=0;i<600 && (!roof.staffed || floor.pendingUploads);i++) {
+      roof.showDeck(true,true,i/60);
+      floor.prepare(true,false,true,true);
+    }
+    const complete = roof.staffed && !roof.waiting.size && roof.dealers.length===4 && roof.concert.players===4;
+    roof.showDeck(false,false,45);
+    return { playable, queued, staged, complete, released: !roof.dealers.length && !roof.concert.players,
+      ready: floor.waterReady && !!floor.ocean.life && !floor.waiting.size && !floor.pendingUploads && floor.suiteDoors.length===BL.pokerBasement.suites.length };
+  })()`);
+  record("regression: a fast roof arrival and skipped lift keep construction sliced and release the returning shift",
+    Object.values(skipped).every(Boolean), JSON.stringify(skipped));
   await b.evaluate(`localStorage.setItem("ooga-poker-seat-view", "2d")`);
   for (const [width,height] of [[844,390],[390,844]]) {
     await b.send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:true});
@@ -60090,7 +60137,7 @@ const visibilitySourceBakeProof = () => {
     // exact, enclosing subset and answer the same rays as a brute-force scan.
     const random = window.BL.math.mulberry32(731);
     let rays = 0, warmGeometry, warmExpected;
-    for (const shape of ["random", "sorted", "reverse", "equal", "clustered"]) {
+    for (const shape of ["random", "sorted", "reverse", "equal", "clustered", "gallery"]) {
       const geometry = { verts: [], faces: [] }, count = 1003;
       for (let i = 0; i < count; i++) {
         const x = shape === "equal" ? 0 : shape === "random" ? random() * 20 - 10 : shape === "clustered" ? i < 990 ? 0 : 20 : (shape === "sorted" ? i : count - i) / 50 - 10;
@@ -60098,11 +60145,17 @@ const visibilitySourceBakeProof = () => {
         geometry.verts.push(x - .4, y - .4, z, x + .4, y - .4, z, x, y + .4, z);
         geometry.faces.push({ i: [at, at + 1, at + 2], visibility: i % 19 ? true : false });
       }
+      if (shape === "gallery") {
+        // The lift walls keep neighbouring faces together in their packed order.
+        geometry.visibilityOrdered = true;
+        for (const f of geometry.faces) f.color = [20, 55, 88];
+        C.pack(geometry, {immutable:true,renderOnly:true,precision:64});
+      }
       const pending = startMesh(geometry); pending.slice.until = -1;
       check(!pending.steps.next().done && !meshes.has(geometry), "Idle bake failed to yield without publishing partial triangles");
       const mesh = meshOf(geometry), triangles = mesh.indices.length / 3, seen = new Uint8Array(triangles);
       check(!builds.has(geometry) && meshes.get(geometry) === mesh, "On-demand query did not finish and publish the pending bake");
-      warmGeometry = { ...geometry }; warmExpected = mesh;
+      if (shape !== "gallery") { warmGeometry = { ...geometry }; warmExpected = mesh; }
       check(triangles === geometry.faces.filter(f => f.visibility).length, "Partition dropped visible triangles");
       const nodes = Array.from(mesh.starts, (from, i) => ({
         from, to: from + mesh.counts[i], left: mesh.left[i], right: mesh.right[i], box: mesh.bounds.subarray(i * 6, i * 6 + 6)
@@ -60708,12 +60761,18 @@ const reviewCrowdAndFallbackProof = async () => {
   near.nonInteractive=false;const driven=c.occupied(body,0,0,0);
   const renderer=await readFile(join(root,"src/js/gl-renderer.js"),"utf8");
   const collect=renderer.slice(renderer.indexOf("    const collect ="),renderer.indexOf("    const updateRig ="));
-  const seen=[],r={rigMode:false,collectingCapture:false,scopedView:false,hiddenFromCutaway:()=>false,cutawayFade:0,detailGeometry:n=>n.geometry,screenVisible:()=>true,recordFor:g=>{seen.push(g);return {active:true,geometry:g};},suppressed:0,CULL_MARGIN:0,sphereInFrustum:()=>true};
+  const seen=[],r={rigMode:false,collectingCapture:false,scopedView:false,streaming:null,records:new Map(),hiddenFromCutaway:()=>false,cutawayFade:0,detailGeometry:n=>n.geometry,screenVisible:()=>true,recordFor:g=>{seen.push(g);return {active:true,geometry:g};},suppressed:0,CULL_MARGIN:0,sphereInFrustum:()=>true};
   runInNewContext(collect+"this.collect=collect;this.collectRig=collectRig;",r);
   const geo={meshRig:{}},original={faces:[{}]},aggregate={geometry:geo,instanceData:[],instanceCount:1},part={geometry:original,meshRigSource:geo.meshRig,instanceData:[],instanceCount:1};
   r.collect(aggregate);r.collect(part);const cpu=seen.length===1&&seen[0]===original;
   seen.length=0;r.rigMode=true;r.collectRig(aggregate);r.collectRig(part);const gpu=seen.length===1&&seen[0]===geo;
-  return {clear,filtered,blocked,hidden,above,passiveSelf,passivePeer,driven,cpu,gpu,fetches,gaps};
+  // A skipped ride must not force the renderer to upload a queued mesh.
+  // A shared copy already on the GPU can still draw during the same ride.
+  seen.length=0;r.streaming=new Set([geo]);r.collectRig(aggregate);
+  const deferred=seen.length===0;
+  r.records.set(geo,{});r.collectRig(aggregate);
+  const resident=seen.length===1&&seen[0]===geo;
+  return {clear,filtered,blocked,hidden,above,passiveSelf,passivePeer,driven,cpu,gpu,deferred,resident,fetches,gaps};
 };
 // The Hub's real support query: a passive NPC Clanker never holds a player up
 // while scenery under it still does, and a driven gorilla still holds one.
@@ -64955,6 +65014,8 @@ const sourceChecks = async () => {
   record("gorilla rage: distinct rolling hits, only agitating Oogas targeted, held capture through planning and swing, bounded throws, exact expiry, zero health and account/lifecycle cancellation", Object.values(rage).every(Boolean), JSON.stringify(rage));
   const reviewCrowd=await reviewCrowdAndFallbackProof();
   record("review crowd: recovery fetches outside actors once per edge and tests only nearby bodies; one station helper handles height and visibility, and passive NPCs skip it either way; CPU fallback draws original joints only",["clear","filtered","blocked","hidden","above","passiveSelf","passivePeer","driven","cpu","gpu"].every(k=>reviewCrowd[k]),JSON.stringify(reviewCrowd));
+  record("regression: an early view waits for queued meshes and still draws resident copies",
+    reviewCrowd.deferred && reviewCrowd.resident, JSON.stringify(reviewCrowd));
   const passiveSupport = await passiveClankerSupportProof();
   record("passive clanker support: a player is never held up by an NPC gorilla while the scenery beneath still holds them, a driven gorilla still does, and a passive NPC rides neither; a passive gorilla's pound builds no cave prop while a driven one's still does",
     Object.values(passiveSupport).every(Boolean), JSON.stringify(passiveSupport));

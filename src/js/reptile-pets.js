@@ -715,5 +715,38 @@
     node.scale.x = node.scale.y = node.scale.z = dragon ? .18 : 1;
     return node;
   };
-  BL.reptilePets = { create };
+  // Four short jets against the flanks, inside the fore and hind legs. Build upright from
+  // the nozzle plane, then seat the harness in the same frame as the pet's usual pack.
+  const crocJets = BL.models.cached(() => {
+    const { bevelBox, box, characterGeometry, lathe, merge, moved, turnedX } = BL.models;
+    const side = 0.316, along = 0.16, drop = 0.205, centre = 0.247;
+    const steel = "#aab4ba", dark = "#303944", red = "#cc5029";
+    const parts = [], flames = [];
+    for (const z of [-along, along]) {
+      // One continuous strap through the collars, higher over the scutes than under the belly.
+      const strap = lathe({ segments: 24, color: dark,
+        profile: [[0.269, -0.026], [0.296, -0.026], [0.296, 0.026], [0.269, 0.026], [0.269, -0.026]] });
+      for (let i = 2; i < strap.verts.length; i += 3) strap.verts[i] *= strap.verts[i] > 0 ? 0.66 : 0.58;
+      parts.push(moved(turnedX(strap, -Math.PI / 2), 0, 0.045, z));
+      for (const sign of [-1, 1]) {
+        const x = sign * side;
+        const tank = (w, h, y, color) => parts.push(bevelBox({ w, d: w, h, bevel: 0.009, color, offset: { x, y, z } }));
+        tank(0.134, 0.142, 0.126, red);
+        tank(0.144, 0.042, 0.193, steel);
+        tank(0.144, 0.039, 0.058, dark);
+        tank(0.104, 0.025, 0.218, dark);
+        for (const dz of [-0.022, 0, 0.022]) parts.push(box({ w: 0.062, h: 0.006, d: 0.01, color: steel, offset: { x, y: 0.231, z: z + dz } }));
+        parts.push(box({ w: 0.008, h: 0.077, d: 0.042, color: dark, offset: { x: x + sign * 0.068, y: 0.125, z } }),
+          box({ w: 0.006, h: 0.052, d: 0.019, color: "#ffbd39", emissive: 0.42, offset: { x: x + sign * 0.074, y: 0.125, z } }),
+          moved(lathe({ profile: [[0.032, 0.044], [0.05, 0], [0.064, 0], [0.054, 0.044]], color: t => t === 0 ? dark : steel }), x, 0, z));
+        flames.push(moved(lathe({ profile: [[0.002, -0.215], [0.035, -0.105], [0.048, -0.042], [0.039, 0.012]],
+          color: t => t === 0 ? "#ff7726" : t < 0.5 ? "#ffb336" : "#fff0b3", emissive: 1 }), x, 0, z));
+      }
+    }
+    const pack = characterGeometry(moved(turnedX(merge(...parts), -Math.PI / 2), 0, centre, drop));
+    const flame = characterGeometry(merge(...flames));
+    flame.castShadow = false;
+    return { pack, flame, side, along, centre, drop };
+  });
+  BL.reptilePets = { create, crocJets };
 })();
