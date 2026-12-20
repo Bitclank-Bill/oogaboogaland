@@ -391,7 +391,7 @@ shape later is welcome.
 
 ## Hosted chats
 
-Hosts, co-hosts, speakers and listeners in chats a contributor starts are their own design, in
+Hosts, co-hosts, speakers and listeners in chats an approved host starts are their own design, in
 [ooga-chat-hosts.md](ooga-chat-hosts.md): the roles and requests, the `ChatDirectory` object (migration `v6`), one
 `Audience` object a chat (`chat:<id>`) speaking audience protocol 2, the island's `/api/chats` routes and the edge's
 `/api/chat/chats`, and the `chats` switch on both sides (`OOGA_CHAT_FEATURES` on the island, `FEATURES` on the edge). A
@@ -729,7 +729,6 @@ Names only; values live in Workers secrets and the owner's password manager (`wo
 | `X_CLIENT_ID` | var | edge | the X app's OAuth 2.0 client id (confidential web app) |
 | `X_CLIENT_SECRET` | secret | edge | that app's secret |
 | `AUDIENCE_LISTENERS`, `AUDIENCE_SPEAKERS`, `AUDIENCE_FANOUT` | var | island | the audience's caps a zone and its reaction fan-out budget (`docs/ooga-chat-operations.md`) |
-| `CHAT_MEMBERS_TOKEN` | secret | island only | Read OogaBoogaX organization membership, including private members. Required for new starts without a recent verified snapshot. No change to visitor OAuth scopes. |
 | `REALTIME_APP_ID`, `REALTIME_SECRET` | var, secret | island only | the environment's one SFU app, shared with Ooga Chat through the bridge; never on the edge |
 
 CI deploys with the repository's account-owned `CLOUDFLARE_API_TOKEN` (Workers Scripts and D1 edit). Frontend
