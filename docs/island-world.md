@@ -91,7 +91,10 @@ Each Ooga is then handled according to its row:
   the crew's own code: `walkPose` for walking, the idle pose for standing and sitting (with its lines and the
   donation cheer), and for working, aiming into the cave, `fireWeapon`'s bursts there, and `startReload` at the
   pile. Its tint, nunchaku, pumpkin glow and weapon pose come from the crew's per-frame update as they always have.
-  There is one way of posing an Ooga, the crew's, so nothing has to be kept in step by hand.
+  At EntropyLab and B.C.A. each Ooga sweeps its rifle along a figure eight, oval, banana curve or triple loop.
+  Its name and the first world frame seen at the station choose the path, starting point and direction.
+  Pages that saw the same arrival follow the same path on the world clock. Joining mid-trip can give a
+  visitor a different path until the next arrival. The wire format and the server's routine stay the same.
 - **Sleeping or away.** The Ooga takes the row's state as `worldState`, which `stateOf` reads first. The page's own
   crew beds a sleeper and hides the away, as it always has. An Ooga leaving bed is beamed to its routine
   (`refreshStates`) before it is followed.
