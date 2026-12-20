@@ -17,7 +17,7 @@
         if (!Array.isArray(key) || key.length !== 4 || !Array.isArray(prior)) return false;
         for (let i = 0; i < 4; i++) {
           const angle = key[i];
-          if (!Number.isInteger(angle) || (i % 2 ? angle < 0 || angle > 16 : Math.abs(angle) > 10)
+          if (!Number.isInteger(angle) || !Number.isInteger(prior[i]) || (i % 2 ? angle < 0 || angle > 16 : Math.abs(angle) > 10)
             || Math.abs(angle - prior[i]) * keys.length > 64) return false;
         }
         prior = key;
@@ -27,7 +27,8 @@
   };
   // Smoothly close the loop without overshooting the authored keys.
   const sample = (keys, cycle, channel) => {
-    const time = (cycle - Math.floor(cycle)) * keys.length, i = Math.floor(time), t = time - i;
+    const time = (cycle - Math.floor(cycle)) * keys.length;
+    const i = Math.floor(time) % keys.length, t = time - Math.floor(time);
     const a = keys[i][channel], b = keys[(i + 1) % keys.length][channel];
     return (a + (b - a) * t * t * (3 - 2 * t)) * (Math.PI / 180);
   };

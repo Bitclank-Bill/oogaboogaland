@@ -22466,6 +22466,29 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     const donor = BL.models.caveman(BL.contributors.traitsFor("reardencode"));
     if (donor.parts.dog?.legs?.length !== 4 || !donor.parts.dog.tail) throw new Error("live-pet revision donor needs four legs and a tail");
     const plain = [...crew.cavemen.values()].filter((c) => !c.parts.dog && BL.characters.get(c.traits.name)?.source);
+    // An axe uses the shared "hands" carry state but leaves the other arm free.
+    const moves = BL.characterLive.movements, api = BL.crew, frames = [];
+    const keys = [[-3, 8, 3, 8], [0, 4, 0, 4], [3, 8, -3, 8], [0, 4, 0, 4]];
+    const loops = { format: 1, idleSeconds: 5, idle: keys, walk: keys, run: keys };
+    try {
+      for (const custom of [false, true]) {
+        const actor = BL.models.caveman(BL.contributors.traitsFor("w-s-bitcoin"));
+        api.preparePresentation(actor);
+        BL.characterLive.movements = () => custom ? loops : undefined;
+        const p = actor.parts;
+        frames.push(["idle", "walk", "run", "rifle", "ladder", "ground", "bed"].map(mode => {
+          actor.weapon.equipped = mode === "rifle";
+          actor.bedTravel.mode = mode === "bed" ? "rest" : "";
+          actor.camp.seat = mode === "ground" ? { ground: true } : null;
+          const gait = mode === "ladder" ? api.GAIT.ladder : mode === "walk" || mode === "run" ? api.GAIT.walk : api.GAIT.stand;
+          api.poseGait(actor, gait, 0, mode === "run" ? 1 : 0);
+          api.poseEquipment(actor, true, 0);
+          return [p.armL, p.forearmL, p.armR, p.forearmR, p.legR, p.legL].map(node => node.rotation.x);
+        }));
+      }
+    } finally { BL.characterLive.movements = moves; }
+    const freeMotion = frames[0].every((pose, i) => pose.every((angle, part) => Number.isFinite(angle) &&
+      (i < 3 && part < 2 ? angle !== frames[1][i][part] : angle === frames[1][i][part])));
     const datas = new Map(), real = window.fetch;
     window.fetch = async (u, o) => { u = String(u); if (u.endsWith("/api/characters/published?movements=1")) return new Response(JSON.stringify({ characters: [] })); const d = datas.get(u.slice(-64)); return d ? new Response(JSON.stringify(d)) : real(u, o); };
     BL.characterLive.start();
@@ -22540,9 +22563,10 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     const sameRemote = BL.remotePlayers.body(rec.id) === after;
     BL.net.remotes.delete(rec.id); B.advance(0.2, 1 / 60);
     window.fetch = real; window.removeEventListener("error", heard);
-    return { driven, remote, bed, edited, sameRemote, renewedEcho, gone: !after.root.parent && !after.pet.node.parent, errors };
+    return { freeMotion, frames, driven, remote, bed, edited, sameRemote, renewedEcho, gone: !after.root.parent && !after.pet.node.parent, errors };
   })()`);
   const d = out.driven, r = out.remote, s = out.bed;
+  record("hub live rebuild: personal loops move only the free arm and yield to the rifle, ladder and rest poses", out.freeMotion, JSON.stringify(out.frames));
   record("hub live rebuild: the flying ₿IFRÖST echo takes the new head without the pet and continues its crossing", out.renewedEcho, JSON.stringify(out));
   record("hub live rebuild: a published character with a pet its old build lacks rebuilds the driven Ooga and its NPC copy in place, on the same root and spot, with fresh hit targets, and another player's copy where it stands, which leaves with its pet",
     d.selected && d.still && d.sameRoot && d.rebuilt && d.shown && d.hits && d.stood && r.rebuilt && r.shown && r.stood && out.gone && !out.errors.length, JSON.stringify(out));

@@ -1,6 +1,7 @@
 // Characters published from their owners' own repositories (docs/character-repos.md), on a page whose Worker reads them
 // (`/api/me`'s `characterRepos`). The page reads the cast list at startup and listens for changes from the island
-// room (`net.subscribeCharacters`). It fetches missing revisions by digest. If a list or revision read fails,
+// room (`net.subscribeCharacters`). A notice refreshes the handle's optional motion even if the body digest stayed
+// the same. It fetches missing revisions by digest. If a list or revision read fails,
 // the page retries after each delay in RETRY_MS. A newer revision or withdrawal stops retries for the old file.
 // The page runs the same validator as the Worker and never retries a failed character check. A valid revision
 // replaces the registry entry until withdrawn. The page keeps its own code under the look (characters.js `publish`),
@@ -150,7 +151,8 @@
       // A room notice that came meanwhile is newer than this answer.
       handles.forEach((h, i) => {
         if (requested.get(h) !== before[i] || wanted.get(h) !== prior[i]) return;
-        if (rows.has(h)) applyRow(rows.get(h));
+        const row = rows.get(h);
+        if (row) applyRow(row);
         else want(h, null);
       });
     } catch { /* Their default Ooga stands; asked again when next met. */ }

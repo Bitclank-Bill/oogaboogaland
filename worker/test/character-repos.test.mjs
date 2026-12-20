@@ -601,12 +601,22 @@ test("contract: movements follow the verified body through live edits, invalid l
   assert.equal(DB.raw.prepare("SELECT publish_count FROM character_repos").get().publish_count, 2);
   assert.equal(DB.raw.prepare("SELECT count(*) n FROM character_update_notices").get().n, 1);
   for (const bad of ["{", " ".repeat(2049), JSON.stringify({ ...moves, speed: 2 }),
+    JSON.stringify({ ...moves, idle: [...keys, [{ toString: null },0,0,0]] }),
     JSON.stringify({ ...moves, walk: [[0,0,0,0], ...keys, [11,0,0,0]] }),
     JSON.stringify({ ...moves, run: [[10,0,0,0], ...keys, [-10,0,0,0]] })]) {
     gh.moves = bad;
     assert.match((await sync()).error, /movements\/w-s-bitcoin/);
     assert.equal(JSON.parse((await read()).movements).idleSeconds, 7);
   }
+  gh.manifest = JSON.stringify({ standard: 2, characters: [me.login] });
+  assert.deepEqual((await sync()).changes, [{ handle: me.login, digest: DIGEST }]);
+  assert.equal((await read()).movements, null);
+  assert.deepEqual(snapshot(), initial);
+
+  gh.manifest = JSON.stringify(manifest);
+  gh.moves = JSON.stringify(moves);
+  assert.equal((await sync()).error, null);
+  DB.raw.exec("INSERT INTO island_pauses VALUES ('publishing', 200, unixepoch())");
   gh.manifest = JSON.stringify({ standard: 2, characters: [me.login] });
   assert.deepEqual((await sync()).changes, [{ handle: me.login, digest: DIGEST }]);
   assert.equal((await read()).movements, null);

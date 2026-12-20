@@ -2504,7 +2504,7 @@
       const motion = elapsed !== undefined && (cave.gait === GAIT.walk || cave.gait === GAIT.stand)
         && !cave.camp.seat && !cave.bedTravel.mode && !cave.restLower && !(cave.cheer > 0) && !cave.build
         && !(cave.catchT > 0 || cave.yawn > 0 || cave.hop > 0) && !cave.camp.burning && !cave.camp.rolling
-        && !cave.shownLean && !w.aiming && !w.meleeTime && !w.meleeReadyTime && !w.bashTime && !drawn
+        && !cave.shownLean && !w.aiming && !w.meleeTime && !w.meleeReadyTime && !w.bashTime && !leftSupportsGun
         && cave.traits.baked && BL.characterLive?.movements?.(cave.traits.baked);
       if (!rightHeld && !parts.armR.quaternion && parts.forearmR.rotation.x === rest) looseArm(cave, parts.armR, parts.forearmR, 1, motion, elapsed);
       if (!leftHeld && !parts.armL.quaternion && parts.forearmL.rotation.x === rest) looseArm(cave, parts.armL, parts.forearmL, -1, motion, elapsed);

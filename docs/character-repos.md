@@ -151,6 +151,7 @@ character/<handle>/
   character.json               the baked character
   src/                         optional: whatever the contributor builds it from
 wardrobe/outfits.json          optional named outfits for standard 2
+movements/<handle>.json        optional personal arm movements for standard 2
 main-room/room.json            optional bedroom claim and decor for standard 2
 .github/workflows/ooga.yml     optional: our template that bakes and checks on push
 ```
@@ -182,6 +183,48 @@ main-room/room.json            optional bedroom claim and decor for standard 2
   An empty `characters` list takes it off the island at the next read; naming it again brings it back.
 - **Public and pinned.** The island reads the repository at an exact commit SHA. A
   published revision is that commit's `character.json`, stored by its digest.
+
+## Personal movements
+
+Add `"movements": true` to the standard 2 manifest and commit one
+`movements/<handle>.json` per listed character. Use the same spelling as
+the manifest. For example, `movements/satoshi-ooga.json` could contain
+
+```json
+{
+  "format": 1,
+  "idleSeconds": 5,
+  "idle": [[0,2,0,2],[-2,4,2,1],[0,2,0,2],[2,1,-2,4]],
+  "walk": [[0,4,0,4],[-4,8,4,1],[0,4,0,4],[4,1,-4,8]],
+  "run": [[0,6,0,6],[4,9,-4,4],[0,6,0,6],[-4,4,4,9]]
+}
+```
+
+Each key gives four whole degrees relative to the normal pose, in order
+**right shoulder pitch, extra right elbow bend, left shoulder pitch, extra
+left elbow bend**. Negative shoulder angles swing forward. Shoulder offsets
+range from −10 to 10, elbow bends from 0 to 16. Each loop contains 4–12
+equally spaced keys. The last eases back to the first. Each angle may
+change by at most 64 divided by the key count per interval, including the
+wrap. Idle lasts 3–12 seconds. Walk and run follow the actual stride and
+blend at intermediate speeds. Each file can use up to 2 KiB. Only the
+fields above are accepted.
+
+Write the keys directly or keep a generator beside them in your repo.
+Run the generator yourself and commit the JSON. OBL only reads the data.
+An articulated Ooga can move each free arm. An axe occupies one arm, a
+two-handed rifle takes priority over both, and sitting, climbing and sleep
+keep their own poses. The island still controls steps, speed, collision,
+signature actions, equipment and damage.
+
+A push uses the same verified commit and publishing limits as your character.
+A missing or invalid loop keeps the previous valid publication and reports
+the problem in the repository status. Removing the flag restores the usual
+poses. A movement-only change leaves the baked digest, wardrobe and character
+receipt unchanged. Pages ask for `?movements=1` on the public character
+list, validate each loop again and refresh a handle on room notices even
+when its digest stays the same. The same baked revision shares its movement
+across the player, other viewers and the ghost.
 
 ## Main room
 

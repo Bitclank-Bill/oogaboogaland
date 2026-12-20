@@ -11,6 +11,7 @@
 // PUBLISH_PER_DAY revisions a UTC day, and none while a moderator pauses publishing or blocks it (open-joining.js).
 // Main-room decorations follow the verified account and repository at a door assigned by OBL.
 // Optional named outfits are cached on the owner's link for Studio previews only.
+// Validated free-arm loops travel with the public handle and can change without replacing its baked body.
 // Nothing in a repository is run. A repository that goes away, turns private or changes hands withdraws everything it
 // published. GET /api/characters/published lists what the cast's Oogas published, with ?handles=a,b the ones a page
 // names (the players it meets: the whole list would grow with them), GET /api/characters/published/<digest> serves one
@@ -293,6 +294,12 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
           const { standard, characters: handles, wardrobe, mainRoom, movements } = found.manifest || parseManifest(await file(info.full_name, sha, "ooga.json", MANIFEST_BYTES));
           const problems = [], kept = new Set();
           let presets, layout;
+          // Opting out is a withdrawal even while a publication limit is in force.
+          if (!movements && held) {
+            const cleared = await env.DB.prepare(`UPDATE character_published SET movements = NULL
+              WHERE player_id = ? AND movements IS NOT NULL RETURNING handle, digest`).bind(playerId).all();
+            for (const row of cleared.results) if (handles.some(name => castName(name, info.owner.login) === row.handle)) changes.push(row);
+          }
           if (!mainRoom) decoration = null;
           else if (!held) {
             try {
