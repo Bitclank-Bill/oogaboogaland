@@ -22665,6 +22665,16 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     const low = BL.reptilePets.create("crocodile", cave);
     delete low.petSize; low.scale.y = 0.2;
     const broad = BL.reptileGait.sizeOf(low, cave.traits) === "large";
+    // Release Space just after takeoff. The pack should stay lit until the low hop turns downward.
+    cave.jet = { power: 2, thrust: true }; cave.jetFuel = 1;
+    cave.root.position.y = cave.baseY + 0.06; cave.hopV = 3; croc.step();
+    const takeoff = pet.feet;
+    cave.jet.power = 0; cave.jet.thrust = false;
+    cave.root.position.y += 0.05; croc.step();
+    const climbed = takeoff > 0 && pet.flame.visible && pet.feet > takeoff;
+    cave.root.position.y -= 0.02; cave.hopV = -1; croc.step();
+    const descended = !pet.flame.visible && pet.mode === 2;
+    cave.root.position.y = cave.baseY;
     for (const f of [croc, dragon]) {
       f.cave.jet = { power: 1, thrust: true }; f.cave.jetFuel = 1;
       f.cave.root.position.y += 2; f.cave.hopV = 0;
@@ -22698,14 +22708,15 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       }
       remoteWalk = !pet.running && pet.runMix < 0.05;
     } finally { BL.net.remotes.delete(id); observer.dispose(); }
-    return { riding, gait, circled, resumed, maxStep, flies, fitted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
+    return { riding, gait, circled, resumed, maxStep, climbed, descended, flies, fitted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
       snappedSafely, relocated, smallUnchanged: !small.pet.running, leglessUnchanged: !legless.pet.running, remoteSprint, remoteWalk, remoteGap };
   })()`);
   record("hub large pet run: mount smoothly, travel with the crocodile, land beside it and drive it alone",
     Object.values(out.riding).every(Boolean), JSON.stringify(out.riding));
   record("hub large pet run: a crocodile walks round on stationary turns, settles and follows the next step",
     out.circled && out.resumed, JSON.stringify(out));
-  record("hub large pet run: a published crocodile flies on its own pack and a miniature dragon still perches", out.flies && out.rides && out.broad, JSON.stringify(out));
+  record("hub large pet run: a published crocodile keeps flying while its owner rises after a tap and a miniature dragon still perches",
+    out.climbed && out.descended && out.flies && out.rides && out.broad, JSON.stringify(out));
   record("hub large pet run: the crocodile's larger jetpack stays centred over its original mount", out.fitted, JSON.stringify(out));
   const g = out.gait;
   record("hub large pet run: a crocodile keeps pace, rounds a corner and settles with bounded turns, cadence and sway",

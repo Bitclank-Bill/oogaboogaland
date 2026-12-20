@@ -741,6 +741,7 @@
       const aboard = !!pet.deck && !relocated && (!!seat || cave.gait === GAIT.stand);
       if (aboard) mx = mz = 0;
       pet.ownX = r.position.x; pet.ownY = r.position.y; pet.ownZ = r.position.z;
+      const longBody = pet.reptile && node.petSize === "large";
       // A fall sets the landing direction while the body rolls. The roll isn't a walk or a turn in place.
       if (relocated || seat?.fall || !pet.warm || !(pet.yaw === pet.yaw)) { pet.yaw = r.rotation.y; pet.realign = false; }
       else if (pet.python || (!pet.reptile && !cave.jet)) {
@@ -751,7 +752,7 @@
         // On a stationary turn the crocodile's wide offset would keep moving after it brakes.
         // Let the target turn at the same rate as its resting pose, keeping the gait's turn cap.
         // Beside a still Ooga it only follows a real turn, so small turns do not keep it shuffling.
-        const still = pet.reptile && node.petSize === "large" && Math.abs(mx) + Math.abs(mz) < 1e-7;
+        const still = longBody && Math.abs(mx) + Math.abs(mz) < 1e-7;
         const off = wrapAngle(r.rotation.y - pet.yaw);
         if (!still) pet.realign = false;
         else if (Math.abs(off) > PET_REALIGN) pet.realign = true;
@@ -788,7 +789,8 @@
       const apart = !!hold && hold.y !== undefined, level = apart ? hold.y : feet, spots = apart ? 1 : 10;
       const equipped = !!cave.jet, powered = equipped && !cave.jetRecovering && cave.jetFuel > 0 && (cave.jet.thrust || cave.jet.power > 0);
       const ownerFloor = groundAt(r.position.x, r.position.z, feet, feet, cave);
-      const airborne = equipped && feet > ownerFloor + (powered ? 0.02 : 1.2);
+      // A tap can end thrust well below 1.2 m. Keep the crocodile flying through the rest of the climb.
+      const airborne = equipped && feet > ownerFloor + (powered || (longBody && cave.hopV > 0) ? 0.02 : 1.2);
       // A pet riding the hat never wears its own little jetpack.
       pet.pack.visible = equipped && !pet.ride && !pet.python;
       if (pet.ride) {
@@ -863,7 +865,6 @@
       const dx = tx - pet.x, dz = tz - pet.z, d = Math.hypot(dx, dz);
       let moving = false, distance = 0, snap = d > PET_SNAP, along = 0;
       const large = !!pet.reptile || pet.runHeight * node.scale.y >= RUN.height && pet.runLength * node.scale.z >= RUN.length;
-      const longBody = pet.reptile && node.petSize === "large";
       // Pythons and hoppers share the dog's catch-up pace, but drive their own wave or hops from actual travel.
       const canRun = (large || !!pet.python || !!pet.hop) && !hold && !resting && !seat && !beside && !airborne;
       // Found standing where it is kept off (landed there, or the ground came to it), it turns up at its spot.
