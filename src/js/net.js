@@ -1398,7 +1398,9 @@
   // Sign-in is a full navigation through GitHub, then a fresh arrival beside the hub's pile.
   const login = () => {
     if (!state.backend) return;
-    location.assign("/auth/login?next=%2F");
+    const query = new URLSearchParams(location.search);
+    const next = query.get("goLive") === "1" ? "/?goLive=1" : query.get("listenChat") === "1" ? "/?listenChat=1" : "/";
+    location.assign("/auth/login?next=" + encodeURIComponent(next));
   };
 
   const logout = async () => {

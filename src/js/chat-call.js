@@ -281,15 +281,25 @@
   // Only an explicit listener handoff has an opener. Ordinary room links never open OBL.
   const chatOrigin = location.origin === "https://oogabooga.land" ? "https://ooga.chat"
     : location.origin === "https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev" ? "https://ooga-chat-staging.wickedsmartbitcoin.workers.dev" : null;
-  if (params.get("listenChat") === "1" && window.opener && chatOrigin) {
-    arrived();
-    addEventListener("DOMContentLoaded", () => BL.chatTransfer.destination(BL.chatCall, chatOrigin, window.opener), { once: true });
-  }
+  // A sheet belongs to a scene. Opening it during script load loses it when the scene takes over.
+  let ready = false;
+  if (BL.visitSpot.fromChat) arrived();
+  const playable = () => {
+    ready = true;
+    if (!fixture && !net.state.me) return BL.hud.toast("Sign in to continue to Ooga Chat.");
+    if (params.get("listenChat") === "1" && window.opener && chatOrigin) {
+      BL.chatTransfer.destination(BL.chatCall, chatOrigin, window.opener);
+      const url = new URL(location.href);
+      url.searchParams.delete("listenChat");
+      history.replaceState(history.state, "", url);
+    }
+    emit();
+  };
   net.subscribe(arrive);
   // deferred.js loads after this file: the fixture is fetched once the page's scripts have all run.
   if (fixture) addEventListener("DOMContentLoaded", () => fixtureAdapter().catch(() => {}), { once: true });
   BL.chatCall = {
-    open, leave, request, list, start, preview, identity, available, fixture,
+    open, leave, request, list, start, preview, identity, available, fixture, playable, get ready() { return ready; },
     gameplay: (id) => transport().media(boot(), id),
     hear(fn) { heard.add(fn); return () => heard.delete(fn); },
     subscribe(fn) { subs.add(fn); return () => subs.delete(fn); },

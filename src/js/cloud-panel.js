@@ -422,7 +422,7 @@
     hosts.update({ session: me ? { identity: me } : null, room, voice: v, device: { online: navigator.onLine !== false }, audience: s.audience });
     if (room && !messages) messages = roomMessages();
     messages?.update(s, me);
-    if (!room && me && params.get("goLive") === "1") {
+    if (calls.ready && !room && me && params.get("goLive") === "1") {
       params.delete("goLive");
       const url = new URL(location.href);
       url.searchParams.delete("goLive");

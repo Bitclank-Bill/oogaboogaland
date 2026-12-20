@@ -417,9 +417,9 @@
   if (coarse) for (const n of document.querySelectorAll("[data-intro] [data-coarse]")) n.textContent = n.dataset.coarse;
   const openIntro = () => { for (const el of intros) if (!el.hidden) return el; return null; };
   const showMic = () => {
-    const BL = window.BL, voice = BL.voice.stats, { me, room, copy } = BL.net.state, can = BL.voice.support();
-    // Whom voice can take: a live player, outside a hosted chat (which has a microphone of its own) and its island.
-    const live = !!me && room === "live" && !copy && !BL.chatCall?.room && can.secure && can.webrtc && can.mic;
+    const BL = window.BL, voice = BL.voice.stats, { me, room } = BL.net.state, can = BL.voice.support();
+    // Whom voice can take: a live player, outside a hosted chat (which has a microphone of its own).
+    const live = !!me && room === "live" && !BL.chatCall?.room && can.secure && can.webrtc && can.mic;
     BL.hud.showMic(voice, voice.enabled || voice.joining || voice.returning, live);
     BL.hud.showMicButton(voice, live);
     showSound();
@@ -890,6 +890,7 @@
     if (drawn && !firstPlayable && !curtain.isConnected && !inputHeld && !transition) {
       firstPlayable = true;
       mark("first-playable");
+      if (BL.visitSpot.fromChat) BL.chatCall.playable();
       if (rehearsal) pulse.rehearse(rehearsal, net.serverNow(), params.get("adjustment"));
     }
     if (drawn && !firstDraw) {
