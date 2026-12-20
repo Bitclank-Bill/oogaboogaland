@@ -8015,7 +8015,7 @@ void main() {
     return {
       kind: "webgl2",
       tileBased,
-      render,
+      render: BL.scene.withDrawPoses(render),
       resize,
       project,
       ray,

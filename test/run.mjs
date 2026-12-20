@@ -22469,7 +22469,9 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     // An axe uses the shared "hands" carry state but leaves the other arm free.
     const moves = BL.characterLive.movements, api = BL.crew, frames = [];
     const keys = [[-3, 8, 3, 8], [0, 4, 0, 4], [3, 8, -3, 8], [0, 4, 0, 4]];
-    const loops = { format: 1, idleSeconds: 5, idle: keys, walk: keys, run: keys };
+    const whole = keys.map(row => [...row, 4, 6, 2, -3, -4, -1, 3, 8, -2, 3, 8, -2]);
+    const loops = { format: 2, idleSeconds: 5, idle: whole, walk: whole, run: whole };
+    let restored = true;
     try {
       for (const custom of [false, true]) {
         const actor = BL.models.caveman(BL.contributors.traitsFor("w-s-bitcoin"));
@@ -22483,12 +22485,30 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
           const gait = mode === "ladder" ? api.GAIT.ladder : mode === "walk" || mode === "run" ? api.GAIT.walk : api.GAIT.stand;
           api.poseGait(actor, gait, 0, mode === "run" ? 1 : 0);
           api.poseEquipment(actor, true, 0);
-          return [p.armL, p.forearmL, p.armR, p.forearmR, p.legR, p.legL].map(node => node.rotation.x);
+          const root = actor.root, nodes = [root, p.torso, p.head, p.armL, p.forearmL, p.armR, p.club,
+            p.legR, p.shinR, p.footR, p.legL, p.shinL, p.footL, p.loin];
+          const state = () => JSON.stringify([[...api.visualState(actor)], nodes.map(n => [...n.world])]);
+          BL.scene.updateWorld(root);
+          const before = state();
+          const draw = BL.scene.withDrawPoses(() => {
+            BL.scene.updateWorld(root);
+            const first = state();
+            BL.scene.updateWorld(root);
+            restored &&= first === state();
+            return [p.armL.rotation.x, p.forearmL.rotation.x, p.armR.rotation.x, p.forearmR.rotation.x,
+              p.torso.poseYaw, p.head.rotation.x, p.legL.rotation.x, p.shinL.rotation.x, p.footL.rotation.x,
+              ...root.world, ...p.footR.world];
+          });
+          const visible = draw();
+          restored &&= before === state();
+          return visible;
         }));
       }
     } finally { BL.characterLive.movements = moves; }
-    const freeMotion = frames[0].every((pose, i) => pose.every((angle, part) => Number.isFinite(angle) &&
-      (i < 3 && part < 2 ? angle !== frames[1][i][part] : angle === frames[1][i][part])));
+    const freeMotion = restored && frames[0].every((pose, i) => pose.every((angle, part) => {
+      const moved = i < 3 && (part < 2 || part === 4 || part === 5 || i > 0 && part >= 6 && part <= 8);
+      return Number.isFinite(angle) && Number.isFinite(frames[1][i][part]) && moved === (angle !== frames[1][i][part]);
+    }));
     const datas = new Map(), real = window.fetch;
     window.fetch = async (u, o) => { u = String(u); if (u.endsWith("/api/characters/published?movements=1")) return new Response(JSON.stringify({ characters: [] })); const d = datas.get(u.slice(-64)); return d ? new Response(JSON.stringify(d)) : real(u, o); };
     BL.characterLive.start();
@@ -22566,7 +22586,7 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     return { freeMotion, frames, driven, remote, bed, edited, sameRemote, renewedEcho, gone: !after.root.parent && !after.pet.node.parent, errors };
   })()`);
   const d = out.driven, r = out.remote, s = out.bed;
-  record("hub live rebuild: personal loops move only the free arm and yield to the rifle, ladder and rest poses", out.freeMotion, JSON.stringify(out.frames));
+  record("hub live rebuild: personal loops pose the whole body during draw, preserve the stance foot and yield to gear and rest", out.freeMotion, JSON.stringify(out.frames));
   record("hub live rebuild: the flying ₿IFRÖST echo takes the new head without the pet and continues its crossing", out.renewedEcho, JSON.stringify(out));
   record("hub live rebuild: a published character with a pet its old build lacks rebuilds the driven Ooga and its NPC copy in place, on the same root and spot, with fresh hit targets, and another player's copy where it stands, which leaves with its pet",
     d.selected && d.still && d.sameRoot && d.rebuilt && d.shown && d.hits && d.stood && r.rebuilt && r.shown && r.stood && out.gone && !out.errors.length, JSON.stringify(out));

@@ -197,7 +197,7 @@ const readMovements = async (repo, sha, handle) => {
   let data;
   try { data = JSON.parse(text); } catch { throw refusal(`${path}: invalid JSON`); }
   if (!globalThis.BL.characterMovements.valid(data))
-    throw refusal(`${path}: check format 1, idleSeconds and the idle, walk and run arm keys`);
+    throw refusal(`${path}: check format 1 or 2, idleSeconds and the idle, walk and run keys`);
   return JSON.stringify(data);
 };
 

@@ -2772,7 +2772,7 @@
     }
     return {
       kind: "canvas2d",
-      render,
+      render: BL.scene.withDrawPoses(render),
       resize,
       project,
       ray,

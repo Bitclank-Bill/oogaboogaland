@@ -151,7 +151,7 @@ character/<handle>/
   character.json               the baked character
   src/                         optional: whatever the contributor builds it from
 wardrobe/outfits.json          optional named outfits for standard 2
-movements/<handle>.json        optional personal arm movements for standard 2
+movements/<handle>.json        optional personal movements for standard 2
 main-room/room.json            optional bedroom claim and decor for standard 2
 .github/workflows/ooga.yml     optional: our template that bakes and checks on push
 ```
@@ -192,18 +192,40 @@ the manifest. For example, `movements/satoshi-ooga.json` could contain
 
 ```json
 {
-  "format": 1,
+  "format": 2,
   "idleSeconds": 5,
-  "idle": [[0,2,0,2],[-2,4,2,1],[0,2,0,2],[2,1,-2,4]],
-  "walk": [[0,4,0,4],[-4,8,4,1],[0,4,0,4],[4,1,-4,8]],
-  "run": [[0,6,0,6],[4,9,-4,4],[0,6,0,6],[-4,4,4,9]]
+  "idle": [
+    [0,2,0,2, 1,0,1, -1,0,-1, 0,0,0, 0,0,0],
+    [-2,4,2,1, 2,2,0, -1,2,0, 0,0,0, 0,0,0],
+    [0,2,0,2, 1,0,-1, -1,0,1, 0,0,0, 0,0,0],
+    [2,1,-2,4, 0,-2,0, 0,-2,0, 0,0,0, 0,0,0]
+  ],
+  "walk": [
+    [0,4,0,4, 3,0,2, -2,0,-1, 4,6,0, 4,6,0],
+    [-4,8,4,1, 2,4,0, -1,-3,0, 5,8,2, 3,4,-2],
+    [0,4,0,4, 3,0,-2, -2,0,1, 4,6,0, 4,6,0],
+    [4,1,-4,8, 2,-4,0, -1,3,0, 3,4,-2, 5,8,2]
+  ],
+  "run": [
+    [0,6,0,6, 6,0,3, -4,0,-2, 6,9,0, 6,9,0],
+    [4,9,-4,4, 5,6,0, -3,-4,0, 7,10,3, 4,7,-3],
+    [0,6,0,6, 6,0,-3, -4,0,2, 6,9,0, 6,9,0],
+    [-4,4,4,9, 5,-6,0, -3,4,0, 4,7,-3, 7,10,3]
+  ]
 }
 ```
 
-Each key gives four whole degrees relative to the normal pose, in order
-**right shoulder pitch, extra right elbow bend, left shoulder pitch, extra
-left elbow bend**. Negative shoulder angles swing forward. Shoulder offsets
-range from −10 to 10, elbow bends from 0 to 16. Each loop contains 4–12
+Each key gives whole degrees relative to the normal pose, in this order.
+
+| Positions | Joint controls | Range in degrees |
+| --- | --- | --- |
+| 1–2, 3–4 | Right arm, then left. Shoulder pitch and extra elbow bend | ±10, 0 to 16 |
+| 5–7 | Torso pitch, yaw and roll about the hips | ±8, ±10, ±6 |
+| 8–10 | Head pitch, yaw and roll relative to the torso | ±8, ±10, ±6 |
+| 11–13, 14–16 | Right leg, then left. Thigh lift, knee flexion and foot pitch | ±10, ±14, ±10 |
+
+Negative shoulder angles swing forward. Format 1 still takes only the
+first four values per key. Each loop contains 4–12
 equally spaced keys. The last eases back to the first. Each angle may
 change by at most 64 divided by the key count per interval, including the
 wrap. Idle lasts 3–12 seconds. Walk and run follow the actual stride and
@@ -212,10 +234,16 @@ fields above are accepted.
 
 Write the keys directly or keep a generator beside them in your repo.
 Run the generator yourself and commit the JSON. OBL only reads the data.
-An articulated Ooga can move each free arm. An axe occupies one arm, a
-two-handed rifle takes priority over both, and sitting, climbing and sleep
-keep their own poses. The island still controls steps, speed, collision,
-signature actions, equipment and damage.
+On an articulated Ooga, the torso turns with the shoulders and carried
+gear. An axe leaves the other arm free. Two-handed grips, aiming, climbing,
+seats and sleep take priority. Leg curves affect only the swinging leg
+during a stride. Both feet stay planted at rest. The game fits the knee,
+shoe and cloth to the stride. Extended legs can limit that range. Older
+one-piece legs swing at the hip and ignore knee and foot angles.
+
+These offsets apply only during drawing. The game keeps its normal
+movement speed, collision, aim, weapon contacts and network pose. A
+player cannot move the root or change action timing through this file.
 
 A push uses the same verified commit and publishing limits as your character.
 A missing or invalid loop keeps the previous valid publication and reports

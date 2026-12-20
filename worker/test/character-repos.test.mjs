@@ -594,13 +594,18 @@ test("contract: movements follow the verified body through live edits, invalid l
   const snapshot = () => DB.raw.prepare("SELECT digest, commit_sha, published_at FROM character_published").get();
   const initial = snapshot();
   gh.head = SHA(2); gh.files[gh.head] = CANONICAL;
-  gh.moves = JSON.stringify({ ...moves, idleSeconds: 7 });
+  const whole = keys.map(row => [...row, 4, 6, 2, -3, -4, -1, 3, 8, -2, 3, 8, -2]);
+  const body = { format: 2, idleSeconds: 7, idle: whole, walk: whole, run: whole };
+  gh.moves = JSON.stringify(body);
   assert.deepEqual((await sync()).changes, [{ handle: me.login, digest: DIGEST }]);
   assert.deepEqual(snapshot(), initial);
-  assert.equal(JSON.parse((await read()).movements).idleSeconds, 7);
+  assert.deepEqual(JSON.parse((await read()).movements), body);
   assert.equal(DB.raw.prepare("SELECT publish_count FROM character_repos").get().publish_count, 2);
   assert.equal(DB.raw.prepare("SELECT count(*) n FROM character_update_notices").get().n, 1);
   for (const bad of ["{", " ".repeat(2049), JSON.stringify({ ...moves, speed: 2 }),
+    JSON.stringify({ ...body, walk: keys }), JSON.stringify({ ...body, root: [0,1,2] }),
+    JSON.stringify({ ...body, run: whole.map(row => [...row.slice(0, 15), 11]) }),
+    JSON.stringify({ ...body, idle: whole.map(row => row.map((x, i) => i === 6 ? -7 : x)) }),
     JSON.stringify({ ...moves, idle: [...keys, [{ toString: null },0,0,0]] }),
     JSON.stringify({ ...moves, walk: [[0,0,0,0], ...keys, [11,0,0,0]] }),
     JSON.stringify({ ...moves, run: [[10,0,0,0], ...keys, [-10,0,0,0]] })]) {
