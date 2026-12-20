@@ -2885,7 +2885,8 @@
         walkAt: { x: node.position.x + cx * side, y: cave.floor, z: node.position.z + sx * side }
       });
       const lower = mattresses[mattresses.length - 1];
-      if (LAZY_BEDDING) lazyBeds.push({ bed: lower, top: null, geometry: null, near: false, failed: false });
+      if (LAZY_BEDDING) lazyBeds.push({ bed: lower, top: null, geometry: null, near: false, failed: false, sign: claim ? null : sign, stone: null });
+      else if (!claim) headquartersModels.roomStone(sign, lower.sheet.pattern);
       // Personal rooms fold the top away at runtime. Its seat number
       // stays in the network table even when the bunk is put away.
       if (claim) continue;
@@ -5569,8 +5570,10 @@
     const meta = sign.node.geometry.roomLifehashSign;
     const dx = camera.position.x - sign.node.position.x, dz = camera.position.z - sign.node.position.z;
     const localZ = dx * sign.sr + dz * sign.cr;
-    const direction = Math.abs(localZ) > 1e-6 ? -Math.sign(localZ) : sign.hits & 1 ? -1 : 1;
-    swingRoomSign(sign, direction, 3.5, true);
+    // Positive rotation takes the lower edge toward local -Z. A click
+    // also reverses a returning board, even after a stronger weapon hit.
+    const direction = localZ >= 0 ? 1 : -1;
+    swingRoomSign(sign, direction, Math.min(7, 3.5 + Math.max(0, sign.velocity * direction)));
     const copied = () => { if (hud) hud.toast(`Room hash ${meta.lines[0]} copied to clipboard`); };
     const fallback = () => legacyCopy(meta.lines[0]) ? copied() : hud && hud.toast("Could not copy the room hash");
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(meta.lines[0]).then(copied, fallback);
@@ -9036,6 +9039,7 @@
     const geometry = item.near ? item.geometry : headquartersModels.plainMattress();
     item.bed.node.geometry = geometry;
     if (item.top) item.top.node.geometry = geometry;
+    if (item.stone) item.stone.visible = item.near;
   };
   const updateLazyBedding = () => {
     if (!LAZY_BEDDING || !headquarters) return;
@@ -9047,8 +9051,10 @@
     let selected = null, distance = Infinity;
     for (let i = 0; i < beds.length; i++) {
       const item = beds[i], bed = item.bed;
+      const door = item.sign?.position;
       const d = Math.min((p.x - bed.x) ** 2 + (p.y - bed.y) ** 2 + (p.z - bed.z) ** 2,
-        (eye.x - bed.x) ** 2 + (eye.y - bed.y) ** 2 + (eye.z - bed.z) ** 2);
+        (eye.x - bed.x) ** 2 + (eye.y - bed.y) ** 2 + (eye.z - bed.z) ** 2,
+        door ? (eye.x - door.x) ** 2 + (eye.y - door.y) ** 2 + (eye.z - door.z) ** 2 : Infinity);
       // Two metres of hysteresis keep a doorway or tier change from flickering.
       const limit = reach + (item.near ? 2 : 0), near = underground && d < limit * limit;
       if (item.near !== near) {
@@ -9066,10 +9072,11 @@
       const steps = headquartersModels.mattressSteps(selected.bed.room, { until: 0, budget: 8, work: 0 });
       BL.buildTasks.run(steps, "hub", job.controller.signal).then(geometry => {
         if (lazyBedJob !== job || job.controller.signal.aborted || headquarters !== job.owner) return;
+        if (selected.sign) selected.stone = headquartersModels.roomStone(selected.sign, geometry.mattress.sheet.pattern);
         selected.geometry = geometry;
         Object.assign(selected.bed, geometry.mattress);
         if (selected.top) Object.assign(selected.top, geometry.mattress);
-        if (selected.near) showBedding(selected);
+        showBedding(selected);
       }).catch(() => { if (!job.controller.signal.aborted) selected.failed = true; }).finally(() => {
         if (lazyBedJob === job) lazyBedJob = null;
       });

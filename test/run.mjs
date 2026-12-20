@@ -23604,7 +23604,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
     const room = door.room, key = room.roomKey, sign = door.node, solids = H.solids.props.stats.nodes;
     const card = document.querySelector(".hq-claim"), main = card.querySelector("nav button");
     const all = keys.length === H.hangingSigns.length - 1 && H.hangingSigns.every(d =>
-      d.node.geometry.glassFaces > 0 && d.node.geometry.glassFaces < d.node.geometry.faces.length &&
+      d.node.geometry.roomLifehashSign.stone &&
       keys.includes(d.room.roomKey) === (d.node.geometry.roomLifehashSign.lines[0] !== "45431C0C"));
     const [lower, upper] = H.mattresses.filter(bed => bed.room === room);
     const previous = [lower.sleeper, upper.sleeper].filter(Boolean);
@@ -34646,7 +34646,22 @@ scene("hub", { label: "room sign", query: "pos=0", steps: [{ name: "room sign co
   await b.click(point.x, point.y);
   for (let i = 0; i < 20 && !(await b.evaluate(`!!window.__roomHash`)); i++) await b.sleep(10);
   const state = await b.evaluate(`(() => { const B = __ooga, sign = B.headquarters.roomSigns[0], meta = sign.node.geometry.roomLifehashSign; B.advance(0.08, 1 / 60); return { expected: meta.lines[0], copied: window.__roomHash || "", angle: sign.node.rotation.x, velocity: sign.velocity, hits: sign.hits, before: window.__roomSignBefore, toast: ({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}}).textContent, code: meta.lines[0] }; })()`);
-  record("room sign: a pointer tap drives the hanging spring, copies its displayed eight-character code, and confirms it in the toast", state.copied === state.expected && state.expected.length === 8 && state.hits === state.before + 1 && Math.abs(state.angle) > 0.01 && Math.abs(state.velocity) > 0.01 && state.toast === `Room hash ${state.code} copied to clipboard`, JSON.stringify(state));
+  const back = await b.evaluate(`(() => {
+    const B = __ooga, n = B.headquarters.roomSigns[0].node, p = n.position;
+    B.pilot.navigate({ position: p, target: { x: p.x, y: p.y - 0.35, z: p.z }, yaw: n.rotation.y + Math.PI, pitch: 0, dist: 2 });
+    B.advance(3, 1 / 60);
+    return B.project(p.x, p.y - 0.35, p.z, {});
+  })()`);
+  await b.click(back.x, back.y);
+  const reverse = await b.evaluate(`(() => {
+    const B = __ooga, n = B.headquarters.roomSigns[0].node;
+    B.advance(0.08, 1 / 60);
+    return n.rotation.x;
+  })()`);
+  record("room sign: taps push the board away from either side and copy just the eight-character code with a toast",
+    state.copied === state.expected && state.expected.length === 8 && state.hits === state.before + 1 &&
+    state.angle > 0.01 && reverse < -0.01 && Math.abs(state.velocity) > 0.01 &&
+    state.toast === `Room hash ${state.code} copied to clipboard`, JSON.stringify({ state, reverse }));
 } }] });
 // Contract fixtures cover all six public API shapes without live network dependencies.
 const TIMECHAIN_FIXTURES = [
