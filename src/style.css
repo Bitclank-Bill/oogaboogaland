@@ -18,7 +18,10 @@ body {
 /* On a touch screen a held or doubled press is play, never a text selection: nothing on the page highlights, flashes
    under a tap or opens the phone's text menu, but the fields typed in and the few texts meant to be copied. */
 @media (pointer: coarse) {
-  html {
+  html,
+  body,
+  button,
+  [role="button"] {
     -webkit-tap-highlight-color: transparent;
     -webkit-touch-callout: none;
     -webkit-user-select: none;
