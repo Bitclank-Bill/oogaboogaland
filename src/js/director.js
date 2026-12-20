@@ -803,7 +803,7 @@
   // Keep an interrupted upload on the list for the next return.
   const restoreHub = function* (steps) {
     yield* steps;
-    const slice = { until: performance.now() + BL.buildTasks.SLICE_MS, work: 0 };
+    const budget = BL.buildTasks.SLICE_MS, slice = { until: performance.now() + budget, budget, work: 0 };
     for (const g of parked) {
       yield* renderer.prepareGeometrySteps(g, slice, scenes.hub.renderOpts?.crowdBatches);
       parked.delete(g);
