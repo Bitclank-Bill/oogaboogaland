@@ -1403,6 +1403,23 @@
       addChild(root, node);
     }
   };
+  // Ordinary x/y/z records also hold non-numeric values elsewhere. On V8 that boxes each
+  // fraction written by a shot or limb. Give the whole Raid graph the same numeric layout
+  // so matrix composition reads one shape too. Reused slots only need this once.
+  class RaidVector {
+    constructor(v) {
+      this.x = this.y = this.z = 0.5;
+      this.x = v.x; this.y = v.y; this.z = v.z;
+    }
+  }
+  const prepareTransforms = (node) => {
+    if (!(node.position instanceof RaidVector)) {
+      node.position = new RaidVector(node.position);
+      node.rotation = new RaidVector(node.rotation);
+      node.scale = new RaidVector(node.scale);
+    }
+    for (const child of node.children) prepareTransforms(child);
+  };
   // The current sim's stage placed: its sectors and the moving pieces of a side stage or climb, or a room's shell (placed
   // as each room starts); the backdrop off in a room, which covers the screen, and the shadows off there (the flat shell
   // stands metres behind what casts); the stage's fog; every pooled node back to the plane.
@@ -1483,6 +1500,7 @@
     const i = STAGES.indexOf(stage);
     if (i > furthest) furthest = i;
     sizeTerrain();
+    prepareTransforms(root);
     bossSlot = -1;
     const s = sim.state;
     Object.assign(walkView, { pState: s.pState, pPose: s.pPose, pAim: s.pAim, pFace: s.pFace, pDuck: s.pDuck, pInvincible: s.pInvincible, pTimer: s.pTimer, px: s.px, py: s.py });

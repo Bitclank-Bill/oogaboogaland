@@ -148,7 +148,7 @@
     const hand = parts.armR.quaternion = quat.create(), handL = parts.armL.quaternion = quat.create();
     const scale = node.scale.x, ballLift = AIR_UP / scale - TUCK_Y * h, squeeze = AIR_R / (TUCK_R * h * scale);
     gun.scale.x = gun.scale.y = gun.scale.z = GUN.SCALE;
-    const full = BODY * h + DUCK_EXTRA, middle = TUCK_X * h / Math.cos(YAW), u = h / 16;
+    const wade = BODY * h / 2, full = BODY * h + DUCK_EXTRA, middle = TUCK_X * h / Math.cos(YAW), u = h / 16;
     // Every damped value, as the pose last left it; `last` is the last pState seen, -1 before the first pose. The spin
     // turns about the body's point (pivotX, pivot), which sits at (lx, ly) from the feet; `unfold` counts down the
     // settle after a tuck.
@@ -316,7 +316,7 @@
         driftY = DEAD_HOP * h * Math.sin(Math.min(1, t / 0.5) * PI);
       }
       const submerged = s.pDuck[p];
-      if (water) sink = submerged ? full : BODY * h / 2;
+      if (water) sink = submerged ? full : wade;
 
       a.yaw = room && !grounded ? a.yaw + wrap(yaw - a.yaw) * kT : toward(a.yaw, yaw, kT);
       a.unfold = Math.max(0, a.unfold - dt);

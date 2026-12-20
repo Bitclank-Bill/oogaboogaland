@@ -191,7 +191,8 @@
     bootPending = false;
     while (bootDonations.length) { const pending = bootDonations.shift(); game.recordDonation(pending.donation, pending.bananas && pending.bananas.exact); }
   };
-  let sceneTime = 0;
+  // Keep fractional time on one numeric record. Plain captured variables box each write in V8.
+  const time = { elapsed: 0, scene: 0 };
   let transition = null;
   let fade = 0;
   const positionDebug = $("position-debug"), POSITION_DEBUG = DEBUG && params.get("pos") !== "0";
@@ -255,7 +256,7 @@
       minutes = total % 60;
     } else if (clockDaylen > 0) {
       const sceneDaylight = active && active.debug && active.debug.daylight;
-      const relative = sceneDaylight && Number.isFinite(sceneDaylight.hour) ? sceneDaylight.hour : clockBaseHour + elapsed * 24 / clockDaylen;
+      const relative = sceneDaylight && Number.isFinite(sceneDaylight.hour) ? sceneDaylight.hour : clockBaseHour + time.elapsed * 24 / clockDaylen;
       const total = Math.floor(((relative % 24 + 24) % 24) * 60) % 1440;
       hours = Math.floor(total / 60);
       minutes = total % 60;
@@ -471,7 +472,7 @@
     // Rasterize hidden render alternatives before the curtain lifts or the visitor can zoom out.
     renderer.prepareScene(liveGeometry());
     showMic();
-    sceneTime = retainedTime;
+    time.scene = retainedTime;
     router.arrive(next.id, place, ctx.from === null);
     if (POSITION_DEBUG && next.id !== "hub") {
       positionDebug.hidden = false;
@@ -795,7 +796,7 @@
   };
   const frameInterval = () => {
     const interval = fpsCap > 0 ? 1000 / fpsCap : 0;
-    return elapsed > WARMUP && !document.hasFocus() && !active?.inMotion ? Math.max(interval, UNFOCUSED_INTERVAL) : interval;
+    return time.elapsed > WARMUP && !document.hasFocus() && !active?.inMotion ? Math.max(interval, UNFOCUSED_INTERVAL) : interval;
   };
 
   // While another world is settled, drop large static uploads owned only by
@@ -840,7 +841,6 @@
     if (walkRestore.next().done) walkRestore = null;
   };
 
-  let elapsed = 0;
   let lastTime = performance.now();
   let raf = 0;
   // Shared by the display loop and the debug `advance`, so a stepped frame is exactly a displayed one.
@@ -848,7 +848,7 @@
     gamepad.poll();
     BL.destinationMap.update(now);
     minimap.update(now);
-    elapsed += dt;
+    time.elapsed += dt;
     if (transition) {
       if (arrival.active) arrival.stop();
       stepTransition(dt);
@@ -862,11 +862,11 @@
     if (panelHolds) dt = 0;
     if (!transition) holdInput(!!cabinetView.held);
     const sceneDt = cabinetView.held ? 0 : dt;
-    sceneTime += sceneDt;
+    time.scene += sceneDt;
     // In real mode the API owns the pile, so every browser shows the same one: its last count less what has been
     // eaten since it arrived, in whole bananas.
     if (pileFeed.at) world.level = Math.min(pileMod.MAX_BANANAS, Math.max(0, Math.floor(pileFeed.bananas - pileFeed.eatPerHour * (performance.now() - pileFeed.at) / 36e5)));
-    if (!panelHolds) active.update(sceneDt, sceneTime);
+    if (!panelHolds) active.update(sceneDt, time.scene);
     if (!transition && (walkRestore || parked.size)) warmWalk();
     // The island and DSB Land report their own outdoor scope; any other scene is out of it, unless a cave cabinet's
     // seat holds the body on the island's surface for its game.
@@ -949,8 +949,8 @@
     try {
       for (; left > 1e-4; left -= 0.1) {
         const dt = Math.min(0.1, left);
-        sceneTime += dt;
-        active.update(dt, sceneTime);
+        time.scene += dt;
+        active.update(dt, time.scene);
       }
       frameErrors = 0;
     } catch (error) { if (++frameErrors === 1) reportError(error); }

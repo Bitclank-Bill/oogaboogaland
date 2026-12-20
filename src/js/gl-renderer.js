@@ -3863,6 +3863,11 @@ void main() {
       // The wide bloom level at an eighth of the frame gives lamps the broad halo the quarter level cannot.
       f.wideW = Math.max(1, bw >> 1);
       f.wideH = Math.max(1, bh >> 1);
+      // Bloom offsets only depend on the target sizes, which stay fixed until the next resize.
+      if (settings.bloom) f.blurSteps = new Float32Array([
+        1.4 / bw, 0, 0, 1.4 / bh, 2.2 / bw, 0, 0, 2.2 / bh,
+        1.6 / f.wideW, 0, 0, 1.6 / f.wideH, 2.8 / f.wideW, 0, 0, 2.8 / f.wideH
+      ]);
       f.wide = settings.bloom ? [target(f.wideW, f.wideH, gl.RGBA8), target(f.wideW, f.wideH, gl.RGBA8)] : null;
       f.shaftW = Math.max(1, pw >> 1);
       f.shaftH = Math.max(1, ph >> 1);
@@ -5872,13 +5877,17 @@ void main() {
       gl.uniform3fv(program.u.uProjectionDirection,projection.direction);
     };
     let imageTextures = 0, rippleBodyTextures = 0;
+    const eyeUniform = new Float32Array(3), directionUniform = new Float32Array(4), lightUniform = new Float32Array(3);
     const applyView = (program, matrix, eye) => {
       gl.uniformMatrix4fv(program.u.uViewProj, false, matrix);
-      gl.uniform3f(program.u.uEye, eye.x, eye.y, eye.z);
+      eyeUniform[0] = eye.x; eyeUniform[1] = eye.y; eyeUniform[2] = eye.z;
+      gl.uniform3fv(program.u.uEye, eyeUniform);
     };
     const applyViewDirection = (program, projection, cameraView) => {
       const depth = projection[15];
-      gl.uniform4f(program.u.uViewDirection, depth * cameraView[2], depth * cameraView[6], depth * cameraView[10], -projection[11]);
+      directionUniform[0] = depth * cameraView[2]; directionUniform[1] = depth * cameraView[6];
+      directionUniform[2] = depth * cameraView[10]; directionUniform[3] = -projection[11];
+      gl.uniform4fv(program.u.uViewDirection, directionUniform);
     };
     const applyCutaway = (program, geometry) => {
       const count = geometry?.cutawayPreserve ? 0 : cutawayCount;
@@ -7269,7 +7278,8 @@ void main() {
       }
       collectNear = camera.near;
       pictureEye = camera.position;
-      pictureTime = Number.isFinite(opts.windTime) ? opts.windTime : performance.now() * .001;
+      const fixedWind = Number.isFinite(opts.windTime);
+      pictureTime = fixedWind ? opts.windTime : performance.now() * .001;
       pictureDim = opts.pictureDim === undefined ? 1 : opts.pictureDim;
       // The scene's ancestor flags (matrix modes, camera/cutaway hides) were settled by the scene's update.
       memoFrame = ++traversal;
@@ -7361,7 +7371,7 @@ void main() {
         !rigMode && !opts.viewRoots && !(matrix && matrix.active > 0));
       if (projection || useTiles) programs = projectedPrograms(programs, rigMode, projection);
       // `windTime` holds the sway where it stands (seconds; a scene's GAME MODE); otherwise the wind runs on the clock.
-      const windTime = Number.isFinite(opts.windTime) ? opts.windTime : performance.now() * 0.001 % 3600;
+      const windTime = fixedWind ? pictureTime : pictureTime % 3600;
       gl.useProgram(programs.plain.prog);
       gl.uniform1f(programs.plain.u.uWindTime, windTime);
       gl.useProgram(programs.mesh.prog);
@@ -7919,6 +7929,7 @@ void main() {
       // track meshes can use the same solid pass without reordering any draws.
       const rigScenery = rigMode && pg === rigPrograms;
       const rigidPass = orderedDepth && plainFrame;
+      lightUniform[0] = lx; lightUniform[1] = ly; lightUniform[2] = lz;
       for (let k = rigidPass ? -2 : plainFrame || rigScenery ? -1 : 1; k < 2; k++) {
         if (k === 0 && rigScenery) continue;
         const mp = k === -2 ? pg.rigid : k < 0 ? pg.solid : k ? pg.mesh : pg.plain;
@@ -7927,7 +7938,7 @@ void main() {
         applyView(mp, eyeViewProj, camera.position);
         gl.uniformMatrix4fv(mp.u.uLightViewProj, false, lightViewProj);
         applyViewDirection(mp, proj, view);
-        gl.uniform3f(mp.u.uLightDir, lx, ly, lz);
+        gl.uniform3fv(mp.u.uLightDir, lightUniform);
         gl.uniform3fv(mp.u.uSky, sky);
         gl.uniform3fv(mp.u.uGround, ground);
         gl.uniform3fv(mp.u.uSun, direct);
@@ -8074,29 +8085,29 @@ void main() {
         gl.useProgram(pg.blur.prog);
         gl.uniform1i(pg.blur.u.uTex, 0);
         gl.bindTexture(gl.TEXTURE_2D, f.bright);
-        gl.uniform2f(pg.blur.u.uDir, 1.4 / bw, 0);
+        gl.uniform2fv(pg.blur.u.uDir, f.blurSteps, 0, 2);
         fullscreen(pg.blur, f.ping[0].fb, bw, bh);
         gl.bindTexture(gl.TEXTURE_2D, f.ping[0].tex);
-        gl.uniform2f(pg.blur.u.uDir, 0, 1.4 / bh);
+        gl.uniform2fv(pg.blur.u.uDir, f.blurSteps, 2, 2);
         fullscreen(pg.blur, f.ping[1].fb, bw, bh);
         gl.bindTexture(gl.TEXTURE_2D, f.ping[1].tex);
-        gl.uniform2f(pg.blur.u.uDir, 2.2 / bw, 0);
+        gl.uniform2fv(pg.blur.u.uDir, f.blurSteps, 4, 2);
         fullscreen(pg.blur, f.ping[0].fb, bw, bh);
         gl.bindTexture(gl.TEXTURE_2D, f.ping[0].tex);
-        gl.uniform2f(pg.blur.u.uDir, 0, 2.2 / bh);
+        gl.uniform2fv(pg.blur.u.uDir, f.blurSteps, 6, 2);
         fullscreen(pg.blur, f.ping[1].fb, bw, bh);
         const ww = f.wideW, wh = f.wideH;
         gl.bindTexture(gl.TEXTURE_2D, f.ping[1].tex);
-        gl.uniform2f(pg.blur.u.uDir, 1.6 / ww, 0);
+        gl.uniform2fv(pg.blur.u.uDir, f.blurSteps, 8, 2);
         fullscreen(pg.blur, f.wide[0].fb, ww, wh);
         gl.bindTexture(gl.TEXTURE_2D, f.wide[0].tex);
-        gl.uniform2f(pg.blur.u.uDir, 0, 1.6 / wh);
+        gl.uniform2fv(pg.blur.u.uDir, f.blurSteps, 10, 2);
         fullscreen(pg.blur, f.wide[1].fb, ww, wh);
         gl.bindTexture(gl.TEXTURE_2D, f.wide[1].tex);
-        gl.uniform2f(pg.blur.u.uDir, 2.8 / ww, 0);
+        gl.uniform2fv(pg.blur.u.uDir, f.blurSteps, 12, 2);
         fullscreen(pg.blur, f.wide[0].fb, ww, wh);
         gl.bindTexture(gl.TEXTURE_2D, f.wide[0].tex);
-        gl.uniform2f(pg.blur.u.uDir, 0, 2.8 / wh);
+        gl.uniform2fv(pg.blur.u.uDir, f.blurSteps, 14, 2);
         fullscreen(pg.blur, f.wide[1].fb, ww, wh);
       }
       gl.useProgram(pg.composite.prog);
