@@ -34,12 +34,12 @@
   const renamePrompt = (login, repositoryId) => `Please rename my GitHub repository ${login}/ooga-characters to ${login}/ooga. You have my permission to rename it. Verify you are signed in as ${login} and own it.${repositoryId ? ` Only rename repository ID ${repositoryId}. If it is already named ooga, just confirm that.` : ""} If ooga is taken or you are unsure, stop and tell me. Rename the existing repository in place, keeping its ID, history, settings, branches and every file unchanged. No rebaking or pushing. Verify the same repository ID and default branch commit after renaming. Update any local remote pointing to the old repository and tell me when it is done.`;
   const fileOf = (handle) => `${handle}-ooga.json`;
   // The whole job, for an agent that knows nothing of the island. It pushes plain data and runs none of our code.
-  const promptOf = (handle, login) => `Please move my Ooga Booga Land character into a GitHub repository of my own. Do every step for me. You have my OK to create this public repository and push to it.
+  const promptOf = (handle, login, { repository, repositoryId } = {}) => `Please move my Ooga Booga Land character into a GitHub repository of my own. Do every step for me. You have my OK to ${repository ? "push to my linked repository" : "create this public repository and push to it"}.
 
 1. Find "${fileOf(handle)}", which I just downloaded. It should be the newest file of that name in my Downloads folder. It is game data: don't open or change it.
 2. Make sure the GitHub CLI (gh) is installed and signed in as ${login}. If it isn't, help me sign in.
-3. Create ${login}/${REPO} as a public personal repository on rock. If it exists, verify it is my Ooga repository and follow its default branch. Stop if unrelated. Preserve existing files and use the existing manifest format.
-4. For a new repository, copy the downloaded file to character/${handle}/character.json and create ooga.json at the top level:
+3. ${repository ? `Use my linked repository ${repository}${repositoryId ? ` (GitHub repository ID ${repositoryId})` : ""}. Verify the ID, public visibility and my ownership. Stop if any check fails. Do not create another repository.` : `Create ${login}/${REPO} as a public personal repository on rock. If it exists, verify it is my Ooga repository. Stop if unrelated.`} Follow its default branch and preserve existing files.
+4. If there is no ooga.json or existing character design, copy the downloaded file to character/${handle}/character.json and create ooga.json at the top level:
 { "standard": 2, "characters": ["${handle}"] }
 5. If ooga.json already exists, preserve other entries, add my handle if missing and use character/${handle}/character.json for standard 2 or characters/${handle}/character.json for standard 1. Stop before overwriting an existing design.
 6. Commit both files and push. For a first push, set rock as the default branch on GitHub. Verify that the default branch points to the commit you pushed.
@@ -102,8 +102,8 @@ When it's pushed, tell me to go back to the island. It picks up the change by it
       first = go = null;
       if (found.install) {
         const steps = element("ol", "notification-move-steps"), hand = element("details", "notification-move-hand");
-        first = step("Make your repository", MAKE, "Create the repo with a README, then add ooga.json containing {\"standard\":2,\"characters\":[]}.");
-        const second = step("Let the island save to it", found.install, `Choose “Only select repositories”, pick ${REPO}, then Install.`);
+        first = found.repository ? step("Your repository", `https://github.com/${found.repository}`, "Already linked.") : step("Make your repository", MAKE, "Create the repo with a README, then add ooga.json containing {\"standard\":2,\"characters\":[]}.");
+        const second = step("Let the island save to it", found.install, `Choose “Only select repositories”, pick ${found.repository || REPO}, then Install.`);
         const third = step("Move my Ooga", "", "Opens the studio. Press “Save my look” there and you're done.");
         go = third.act;
         go.addEventListener("click", move);
@@ -115,7 +115,7 @@ When it's pushed, tell me to go back to the island. It picks up the change by it
     };
     const paint = () => { if (!first) return; if (found.repository) first.li.dataset.done = "true"; else delete first.li.dataset.done; };
     const settle = (next) => {
-      const changed = needed && next.needed && found.rename !== next.rename;
+      const changed = needed && next.needed && (found.rename !== next.rename || found.repository !== next.repository);
       if (changed) { node.remove(); node = null; }
       found = next;
       const was = needed;
@@ -176,7 +176,7 @@ When it's pushed, tell me to go back to the island. It picks up the change by it
         looks = LOOKS; lookAgain();
         return;
       }
-      const message = promptOf(who.handle, login);
+      const message = promptOf(who.handle, login, found);
       // Copied before anything is waited on, while the press still allows it.
       let copied = false;
       const copying = Promise.resolve().then(() => navigator.clipboard.writeText(message)).then(() => { copied = true; }, () => {});
