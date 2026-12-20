@@ -28,7 +28,7 @@ const setup = (t) => {
     if (u.host === "api.github.com") {
       if ((u.pathname === "/repositories/555" || u.pathname === `/repos/w-s-bitcoin/${gh.name}`) && !gh.exists) return new Response("{}", { status: 404 });
       if (u.pathname === "/repositories/555" || u.pathname === `/repos/w-s-bitcoin/${gh.name}`)
-        return Response.json({ id: 555, full_name: `w-s-bitcoin/${gh.name}`, private: false, visibility: "public", default_branch: "main",
+        return Response.json({ id: 555, full_name: `w-s-bitcoin/${gh.name}`, private: !!gh.private, visibility: gh.private ? "private" : "public", default_branch: "main",
           owner: { type: "User", id: gh.owner, login: gh.login } });
       if (u.pathname === "/repositories/555/commits/HEAD") {
         if (!gh.exists) return new Response("{}", { status: 404 });
@@ -876,7 +876,11 @@ test("rule: consent, public ownership, a manifest and a fresh installation after
   gh.installed = false;
   await scanInstallations(env);
   assert.equal(player(), undefined);
-  gh.installed = true; gh.owner = 200;
+  gh.installed = true; gh.private = true;
+  await scanInstallations(env);
+  assert.equal(player(), undefined);
+  assert.equal(gh.calls.some(url => url.includes("raw.githubusercontent.com")), false);
+  gh.private = false; gh.owner = 200;
   await scanInstallations(env);
   assert.equal(player(), undefined);
   gh.owner = 100; const valid = gh.manifest;
@@ -893,4 +897,19 @@ test("rule: consent, public ownership, a manifest and a fresh installation after
   DB.raw.exec("DELETE FROM players WHERE id = 100");
   await scanInstallations(env);
   assert.equal(player(), undefined);
+});
+
+test("contract: losing App access ends the watch and preserves a signed-in owner's independent link", async t => {
+  const { DB, env, gh, me } = installationFixture(t);
+  const { scanInstallations } = await import("../src/character-repos.js");
+  const { upsertPlayerFromGitHub, deleteChatOnlyPlayer } = await import("../src/db.js");
+  await scanInstallations(env);
+  await deleteChatOnlyPlayer(DB, me.id);
+  assert.equal(DB.raw.prepare("SELECT player_id FROM main_room_claims").get().player_id, me.id);
+  await upsertPlayerFromGitHub(DB, me);
+  gh.installed = false;
+  await push(env, { "x-github-event": "installation_repositories" }, '{"installation":{"id":9}}');
+  assert.equal(DB.raw.prepare("SELECT count(*) n FROM character_installations").get().n, 0);
+  assert.equal(DB.raw.prepare("SELECT repo_id FROM character_repos").get().repo_id, 555);
+  assert.equal(DB.raw.prepare("SELECT player_id FROM main_room_claims").get().player_id, me.id);
 });

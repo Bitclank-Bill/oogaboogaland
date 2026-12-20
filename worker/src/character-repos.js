@@ -235,7 +235,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
     LEFT JOIN character_installations w ON w.player_id = r.player_id
     LEFT JOIN main_room_claims m ON m.player_id = r.player_id AND m.repo_id = r.repo_id
     WHERE r.player_id = ?`).bind(playerId).first() || {};
-  if (selected && (!link.installation_id || link.repo_id && link.repo_id !== selected.body.id)) return;
+  if (selected && (link.installation_id !== selected.installation || link.repo_id && link.repo_id !== selected.body.id)) return;
   if (!selected && link.installation_id && !link.last_login_at) return;
   let error = link.error ?? null, head = link.head ?? null, repo = link.repo ?? null, repoId = link.repo_id ?? null, verified = link.verified_at ?? 0;
   // undefined keeps the previous snapshot, null withdraws it.
@@ -417,12 +417,12 @@ const candidate = async (env, jwt, installation, repoId) => {
       !body.full_name.startsWith(body.owner.login + "/") || repoId && repoId !== body.id) continue;
     const selected = await appRead(jwt, "repos/" + body.full_name + "/installation");
     if (selected?.id !== installation.id || selected.suspended_at) continue;
-    if (repoId) return { body };
+    if (repoId) return { body, installation: installation.id };
     try {
       const { sha } = await headOf(env, body.id, null);
       if (!sha) continue;
       const manifest = parseManifest(await file(body.full_name, sha, "ooga.json", MANIFEST_BYTES));
-      return { body, sha, manifest };
+      return { body, sha, manifest, installation: installation.id };
     } catch (e) { if (!e.refusal) throw e; }
   }
   return null;
@@ -437,7 +437,7 @@ const stopWatching = async (env, id) => {
     db.prepare("SELECT handle, digest FROM character_published WHERE player_id IN (" + only + ")").bind(id),
     db.prepare("DELETE FROM character_published WHERE player_id IN (" + only + ")").bind(id),
     db.prepare("DELETE FROM character_repos WHERE player_id IN (" + only + ")").bind(id),
-    db.prepare("DELETE FROM players WHERE display IS NULL AND id IN (" + only + ")").bind(id),
+    db.prepare("DELETE FROM players WHERE banned_at IS NULL AND display IS NULL AND id IN (" + only + ")").bind(id),
     db.prepare("DELETE FROM character_installations WHERE installation_id = ?").bind(id),
   ]);
   if (gone.results.length) {
@@ -462,10 +462,13 @@ const watchInstallation = async (env, jwt, id, installation) => {
     await db.prepare("UPDATE character_installations SET checked_at = unixepoch() WHERE installation_id = ?").bind(id).run();
     return;
   }
-  const row = await db.prepare(`SELECT p.banned_at, r.repo_id FROM players p
+  const row = await db.prepare(`SELECT p.login, p.banned_at, r.repo_id FROM players p
     LEFT JOIN character_repos r ON r.player_id = p.id
     WHERE p.id = ?`).bind(owner.id).first();
-  if (row?.banned_at || await publishingBlocked(env, owner.id)) return;
+  if (row?.banned_at != null || await publishingBlocked(env, owner.id)) {
+    if (previous) await stopWatching(env, id);
+    return;
+  }
   const found = !installation.suspended_at && await candidate(env, jwt, installation, row?.repo_id);
   if (!found) {
     if (previous) await stopWatching(env, id);
@@ -483,11 +486,14 @@ const watchInstallation = async (env, jwt, id, installation) => {
       .bind(owner.id, owner.login, now, id, body.id),
     db.prepare(`INSERT INTO character_installations (installation_id, player_id, checked_at)
       SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM players WHERE id = ?2 AND banned_at IS NULL)
-      AND NOT EXISTS (SELECT 1 FROM character_repos WHERE player_id = ?2 AND repo_id <> ?4)
+      AND NOT EXISTS (SELECT 1 FROM character_repos WHERE player_id = ?2 AND repo_id <> ?4 OR repo_id = ?4 AND player_id <> ?2)
+      AND NOT EXISTS (SELECT 1 FROM character_installations WHERE installation_id = ?1 AND player_id IS NULL)
       ON CONFLICT(player_id) DO UPDATE SET installation_id = excluded.installation_id, checked_at = excluded.checked_at`)
       .bind(id, owner.id, now, body.id),
   ]);
-  if (result[1].meta.changes && await claim(env, owner.id, now, now - NUDGE_GAP_S))
+  if (!result[1].meta.changes) return;
+  if (row && row.login !== owner.login) await dropRenamed(env, owner);
+  if (await claim(env, owner.id, now, now - NUDGE_GAP_S))
     await syncRepository(env, owner, { selected: found });
 };
 

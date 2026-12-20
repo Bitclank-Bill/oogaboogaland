@@ -144,8 +144,10 @@ export const publishRoom = (db, id, repo, layout, replaces = null) => {
 // Avoid a write on every visitor poll. Never show an expired door as free
 // before the first valid backup has received it.
 export const roomRows = async db => {
-  const query = db.prepare(`SELECT m.room_key, m.layout, p.login, r.player_id AS id, r.checked_at, NULL AS expires_at, 0 AS waiting, NULL AS occupant
+  const query = db.prepare(`SELECT m.room_key, m.layout, p.login, r.player_id AS id,
+      CASE WHEN p.last_login_at = 0 AND w.installation_id IS NOT NULL THEN NULL ELSE r.checked_at END AS checked_at, NULL AS expires_at, 0 AS waiting, NULL AS occupant
     FROM main_room_claims m LEFT JOIN character_repos r USING(player_id, repo_id)
+    LEFT JOIN character_installations w ON w.player_id = r.player_id
     LEFT JOIN players p ON p.id = r.player_id AND p.banned_at IS NULL
     AND NOT EXISTS (SELECT 1 FROM character_blocks b WHERE b.player_id = r.player_id)
     WHERE NOT EXISTS (SELECT 1 FROM main_room_holds WHERE room_key = m.room_key)
