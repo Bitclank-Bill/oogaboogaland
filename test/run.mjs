@@ -45804,7 +45804,21 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
       if(!fell || !until(()=>!player.hop || __ooga.transitioning,2) || __ooga.transitioning ||
         D.poker.salon!==-1 || Math.abs(y()-G.TERRACE.top)>.01 || Math.hypot(p.x-x,p.z-z)>4)return false;
       const u=p.x,v=p.z;
-      return walk(away,()=>Math.hypot(p.x-u,p.z-v)>.5,.5) && !player.hop && Math.abs(y()-G.TERRACE.top)<.01;
+      const moved=walk(away,()=>Math.hypot(p.x-u,p.z-v)>.5,.5) && !player.hop && Math.abs(y()-G.TERRACE.top)<.01;
+      if(!moved || !ice && x!==0)return moved;
+      // Facing out used to put the eye inside the ice or behind the
+      // entrance mirror. Turn back over the same rail at full zoom too.
+      const orbit=D.pilot.orbit,eye=BL.scenes.poker.camera.position;
+      for(const turn of [0,Math.PI]){
+        orbit.yaw=orbit.tYaw=(ice?-Math.sign(x)*Math.PI/2:Math.PI)+turn;
+        orbit.dist=orbit.tDist=turn?7:4;
+        __ooga.advance(.5,1/30);
+        if(!(Math.hypot(eye.x-p.x,eye.y-y()-1,eye.z-p.z)>2.5))return false;
+        if(ice){
+          if((x<0?eye.x>=G.WEST_X:eye.x<=G.SIDE_X) || BL.scenes.poker.renderOpts.iceAt(eye))return false;
+        }else if(eye.z<=G.SILL.endInner || eye.z>=G.RAIL.z)return false;
+      }
+      return true;
     };
     const sideRails=railFall(G.WEST_X-.1,8,"a","d") && railFall(G.SIDE_X+.1,30,"d","a");
     const iceReturns=railFall(G.WEST_X+.07,-40.2,"a","a",true) && railFall(G.SIDE_X-.07,-40.2,"d","d",true);
