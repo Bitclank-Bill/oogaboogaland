@@ -705,6 +705,7 @@
     ground: (x,z) => land.heightAt(x,z),
     clear: (a,b) => Math.hypot(b.x,b.z) < 124 && b.y >= Math.max(BL.dsbCoast.LEVEL,land.heightAt(b.x,b.z))+.24 &&
       collision.solids.segmentClear(a.x,a.y-.22,a.z,b.x,b.y-.22,b.z,.22,.44),
+    surface: (x,y,z) => !collision.solids.clearAt(x,y-.04,z,.065,.08),
     tree: (x,y,z) => {
       for(let i=0;i<nature.placements.length;i++){
         const t=nature.placements[i];

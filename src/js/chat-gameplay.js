@@ -40,7 +40,7 @@
     let waiting = "", retry = 0, attempts = 0, poor = false, paused = false, full = false, connection = "";
     const control = (action, fields) => chats.media(room.id).call("gameplay", { connection, action, ...fields });
     const paint = () => {
-      camera?.show?.(!!room && host);
+      if (camera) camera.show(!!room && host);
       box.hidden = !room;
       if (!room) return;
       const game = room.chat?.gameplay, phase = game?.phase || "paused";
@@ -171,7 +171,8 @@
           try {
             await call("ready");
             if (peer !== p) return;
-            if (p.capture) BL.broadcastCamera.publish();
+            p.confirmed = true;
+            if (p.capture && room.chat?.gameplay?.phase === "live") BL.broadcastCamera.publish();
             clearTimeout(p.deadline);
             waiting = "";
             attempts = 0;
@@ -275,6 +276,8 @@
         poor = paused = localMute = false;
         globalMute = !!room?.chat?.gameplay?.muted;
       }
+      if (host && peer?.confirmed && room.chat?.gameplay?.phase === "live" && !BL.broadcastCamera.active) BL.broadcastCamera.publish();
+      if (host && peer?.capture && BL.broadcastCamera.active && room.chat?.gameplay?.phase !== "live") privacy();
       if (!host) {
         full = !!room?.chat?.gameplay?.full;
         globalMute = !!room?.chat?.gameplay?.muted;

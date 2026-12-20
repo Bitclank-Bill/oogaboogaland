@@ -174,7 +174,7 @@
     // powered head or extended body, inheriting the live pose, visibility and newly attached gear.
     const formPicks = new WeakMap();
     const gatherPicks = (node, owner, parentPick = null) => {
-      if (!node.visible) return;
+      if (!node.visible || node.broadcastProp) return;
       const cave = owner.cave, head = cave.power && node === cave.parts.head;
       if (head || parentPick || cave.legForm) {
         let pick = formPicks.get(node);

@@ -13953,6 +13953,7 @@
         physicalClearAt(b.x,b.y-.22,b.z,.22,.44) &&
         solids.segmentClear(a.x,a.y-.22,a.z,b.x,b.y-.22,b.z,.22,.44) &&
         !crossesSealedCave(a.x,a.z,b.x,b.z,b.y),
+      surface: (x,y,z) => island.onLand(x,z) && (island.solidAt(x,y,z) || !solids.clearAt(x,y-.04,z,.065,.08)),
       tree: (x,y,z) => {
         for (let i=0;i<props.length;i++) {
           const t = props[i];

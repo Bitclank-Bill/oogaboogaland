@@ -580,3 +580,11 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
   .bc-editor :is(button,select) { padding: 4px; font-size: 11px; }
   .bc-pad { bottom: calc(72px + env(safe-area-inset-bottom)); display: flex; }
 }
+.bc-live {
+  position: fixed; z-index: 71; top: max(10px,env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  background: #201816ed; color: #ff9987; border: 1px solid #b85845; border-radius: 8px;
+  padding: 9px 12px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+@media (max-width: 650px) {
+  .bc-live { top: calc(70px + env(safe-area-inset-top)); font-size: 11px; }
+}

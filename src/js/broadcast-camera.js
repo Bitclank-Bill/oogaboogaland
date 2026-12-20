@@ -8,7 +8,24 @@
   let scene=null, owner=null, editor=null, editing=false, manual=false, fixed=false, returning=false;
   let live=false, fade=0, blocked=0, notify=null, reason="", prepared=false, available=false;
   const mode=()=> returning ? "Returning to My View" : manual ? "Manual Flight" : fixed ? "Fixed Shot" : "My View";
-  const update=()=>notify?.(mode(),live,available,reason);
+  let badge=null;
+  const update=()=>{
+    if (live && !badge) {
+      badge=document.createElement("button");
+      badge.type="button"; badge.className="bc-live";
+      badge.title="Open Go Live controls";
+      badge.onclick=()=>BL.sheet.selectTab("cloud",true);
+      document.body.append(badge);
+    }
+    if (badge) {
+      if (!live) { badge.remove(); badge=null; }
+      else {
+        badge.hidden=editing;
+        badge.textContent="● LIVE · "+mode();
+      }
+    }
+    notify?.(mode(),live,available,reason);
+  };
   const release=()=>{
     if (editing) editor.hide();
     editing=manual=false;
@@ -26,14 +43,15 @@
   };
   const home=()=>{
     release();
-    if (live && fixed) { returning=true; shot.reset(); update(); }
+    if (live && fixed) { returning=true; shot.reset(); update(); BL.sheet.closePanel("cloud"); }
     else reset();
   };
   const lock=()=>{
     if (!editing || !prepared) return;
     if (!manual) F.read(shot.camera,draft.camera);
-    Object.assign(mount,candidate);
+    Object.assign(mount,candidate); mount.kind=editor.mount;
     fixed=true; returning=false; fade=0; shot.reset(); release(); update();
+    if (live) BL.sheet.closePanel("cloud");
   };
   const cancel=()=>{
     if (manual) return home();
@@ -45,6 +63,7 @@
   // the path from a player's shoulder to the initial preview.
   const clear=(a,b)=>{
     const space=scene.broadcast, n=Math.max(1,Math.ceil(F.distance(a,b)/.18));
+    if (!Number.isFinite(n) || n>650) return false;
     if (n===1) return space.clear(a,b);
     Object.assign(start,a);
     for(let i=1;i<=n;i++){
@@ -66,11 +85,9 @@
     prepared=false;
   };
   const begin=onAir=>{
-    if (!editing && available) {
-      const player=scene.debug.pilot.player;
-      Object.assign(host,player.root.position); host.y-=player.baseY;
-    }
     if (editing || returning || !available || onAir && !live) return;
+    const player=scene.debug.pilot.player;
+    Object.assign(host,player.root.position); host.y-=player.baseY;
     const flight=onAir ? shot : draft, c=flight.camera;
     if (fixed) F.read(c,shot.camera);
     else {
@@ -98,13 +115,9 @@
     const s=Math.sin(c.yaw), t=Math.cos(c.yaw);
     for(let i=3;i<=8;i++){
       const d=i*.1, x=p.x-d*s, z=p.z+d*t;
-      point.x=x; point.z=z; point.y=p.y;
-      if (space.clear(point,point)) continue;
-      point.y-=.18;
-      if (space.clear(point,point)) break;
-      point.y+=.36;
-      if (space.clear(point,point)) break;
-      out.length=d+.12;
+      if (!space.surface(x,p.y,z)) continue;
+      if (!space.surface(x,p.y-.12,z) || !space.surface(x,p.y+.12,z)) break;
+      out.length=d;
       return space.tree(x,p.y,z) ? 3 : 2;
     }
     return 0;
@@ -136,7 +149,7 @@
         }
         blocked=Math.max(0,blocked-dt);
         const c=flight.camera;
-        candidate.kind=editor.status(F.distance(host,c.position),support(c,candidate),blocked?"Blocked · choose open space":"");
+        editor.status(F.distance(host,c.position),support(c,candidate),blocked?"Blocked · choose open space":"");
         prepared=!blocked;
         if (manual) BL.broadcastGear.pose(player,editor.axes);
       }
@@ -163,7 +176,7 @@
     const back=button("foot-button","My View"), label=make("strong","bc-label");
     const box=make("div","bc-menu",label,back,choose,fly);
     const paint=(name,on,ok,note)=>{
-      label.textContent=note || (on?"● ON AIR · ":"Camera · ")+name;
+      label.textContent=(on?"● ON AIR · ":"Camera · ")+name+(note?" · "+note:"");
       label.classList.toggle("bc-air",on);
       back.textContent=setup?"My View":"Return to My View";
       back.disabled=!fixed || returning;

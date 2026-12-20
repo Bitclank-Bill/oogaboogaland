@@ -157,7 +157,7 @@ mute in sessionStorage (`ooga-chat-voice-back`), stamped as the page signs out o
 chat, being moved to listener or removed, or the chat ending forget it.
 
 **Who the island sees in chats.** Each chat tells the island room its title and counts as they change (the Room's RPC
-`chatMembers(chat, title, speakers, listeners, ids, people)`, from `reportMembers` in `audience.js`, `summaryOf`): how many of
+`chatMembers(chat, title, speakers, listeners, ids, people, publisher?)`, from `reportMembers` in `audience.js`, `summaryOf`): how many of
 its rows, a quiet hold's included, speak (its host and co-hosts always, on the stage or not, as its preview and the
 Chats list count them; `tally`) and how many listen, and which accounts are there through Ooga Chat's app by id
 (`ids`, every one the chat's limits let in: a row whose connections are none of them the island page's own `ob_` principal, `via` "app"),
@@ -165,7 +165,7 @@ and by name (`people`: `{ id, login, display, speaking }`, speakers first, at mo
 can list them (the maintainer's ask, 2026-11-25, in place of the earlier rule that no page gets a name). A report goes at most every 2 s a chat, one in flight, a one-shot timer sending a burst's last change and nothing
 while the counts are what the room was told; a report that fails goes again with the next change. As the chat ends it
 sends zeros, kept in its storage (`membersGone`) and sent again from its alarm until the room takes them. The room
-(`room-chat-members.js`) keeps each chat's title, counts, app ids and their names, and nothing else, in memory and in storage (`chatMembers`,
+(`room-chat-members.js`) keeps each chat's title, counts, app ids and their names, plus the active gameplay publisher id for pose authorization, in memory and in storage (`chatMembers`,
 so a hibernation wake keeps them; an entry stored with names by an earlier version keeps only its counts), replaces
 them on each report and drops the chat when nobody is in it, and at the sweep it already runs while players are
 connected drops any chat the directory no longer lists, adding no timer. Pages hear it only where the welcome lists

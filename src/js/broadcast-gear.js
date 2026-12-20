@@ -58,6 +58,7 @@
   };
   const remote=()=>{
     const root=group(), left=hand(root,1), right=hand(root,-1);
+    root.broadcastProp=true;
     part(root,0,0,0,.465,.13,.24,dark);
     part(root,0,.073,.018,.246,.032,.16,rubber);
     part(root,0,.093,.015,.21,.014,.127,cyan);
@@ -98,6 +99,8 @@
   const sample=()=>{
     const controller=BL.broadcastCamera;
     if(!controller.active || !scene || document.hidden) return null;
+    const scope=BL.outdoorScope.state.scope;
+    if(scene.id==="hub" ? scope!=="main" : scene.id==="dsb" ? scope!=="dsb" : !scene.gameplayPublic) return null;
     const camera=controller.lens || BL.broadcastFlight.read(view,scene.camera), p=camera.position;
     const pilot=scene.debug.pilot, mount=controller.mount, a=controller.actions;
     let x=p.x,y=p.y,z=p.z;
@@ -148,7 +151,11 @@
       const k=root.visible ? 1-Math.exp(-16*dt) : 1;
       root.visible=true;
       const p=root.position;
-      p.x+=(a[0]/100-p.x)*k; p.y+=(a[1]/100-p.y)*k; p.z+=(a[2]/100-p.z)*k;
+      // First person has a distinct visual destination. Approach it even
+      // after the on-air lens has settled at the eyes.
+      const dx=a[0]/100-p.x, dy=a[1]/100-p.y, dz=a[2]/100-p.z;
+      const travel=root.visible && k<1 ? Math.min(k,18*dt/(Math.hypot(dx,dy,dz)||1)) : 1;
+      p.x+=dx*travel; p.y+=dy*travel; p.z+=dz*travel;
       const turn=-a[3]/100-root.rotation.y;
       root.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*k;
       lens.rotation.x+=(a[4]/100-lens.rotation.x)*k;

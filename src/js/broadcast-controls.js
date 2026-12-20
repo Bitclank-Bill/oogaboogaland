@@ -29,7 +29,7 @@
     for (const label of ["Full feed","Phone portrait","Phone landscape","Desktop"]) device.add(new Option(label));
     const hint = node("span","bc-hint","Drag to aim · tap to move · WASD fly · Q/E height · arrows aim · +/− zoom");
     const aspect = [0,9/19.5,19.5/9,16/10];
-    let fitting = false, ratio = 1;
+    let fitting = false, ratio = 1, onAir = false;
     const layout = () => {
       const i = device.selectedIndex, sample = aspect[i] || ratio, box = fitting ? sample : ratio;
       const w = Math.min(innerWidth,innerHeight*box);
@@ -40,7 +40,7 @@
       fit.textContent = fitting ? "Show guides" : "Preview fit";
       fit.setAttribute("aria-pressed",String(fitting));
       hint.textContent = fitting ? "Viewer fit · full outgoing frame" : i ? "Crop guide only · sends full frame" :
-        "Drag to aim · tap to move · WASD fly · Q/E height · arrows aim · +/− zoom";
+        (onAir ? "Drag to aim" : "Drag to aim · tap to move") + " · WASD fly · Q/E height · arrows aim · +/− zoom";
     };
     device.onchange = layout;
     const pad = node("div","bc-pad"), held = new Map(), keys = new Set(), blocked = new Set(), axes = new Float32Array(6);
@@ -78,10 +78,10 @@
         if (e.type==="keyup" || e.repeat) { e.stopImmediatePropagation(); e.preventDefault(); return; }
       }
       if (!dialog.open || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.type==="keyup") keys.delete(e.code);
       if (e.key==="Escape") { if (e.type==="keydown") cancel(); }
-      else if (e.key==="Tab" || e.target.tagName==="SELECT" || e.key==="Enter" || e.code==="Space" && e.target.tagName==="BUTTON") return;
-      else if (e.type==="keyup") keys.delete(e.code);
-      else keys.add(e.code);
+      else if (e.key==="Tab" || e.key==="Enter" || e.target.tagName==="SELECT" && e.key.startsWith("Arrow")) return;
+      else if (e.type==="keydown") keys.add(e.code);
       e.stopImmediatePropagation(); e.preventDefault();
     };
     const clear = () => {
@@ -115,17 +115,18 @@
     const ctx = picture.getContext("2d",{alpha:false});
     let oldRange, oldMount, oldIssue;
     const show = (manual,live) => {
-      clear(); fitting=false; device.selectedIndex=0; mount.selectedIndex=0;
+      clear(); onAir=manual; fitting=false; device.selectedIndex=0; mount.selectedIndex=0;
       oldRange=oldMount=oldIssue=null;
       badge.textContent=manual ? "● ON AIR · Manual Flight" : live ? "Private preview · previous shot on air" : "Private setup";
       badge.classList.toggle("bc-air",manual);
       use.textContent=manual ? "Lock camera" : "Use camera";
       use.disabled=true; back.hidden=manual;
       lastPad=BL.gamepad.state.physical;
-      dialog.showModal(); layout(); window.addEventListener("resize",layout);
+      dialog.showModal(); dialog.focus(); layout(); window.addEventListener("resize",layout);
       window.addEventListener("blur",clear);
     };
     const hide = () => {
+      if (!dialog.open) return;
       clear(); dialog.close(); picture.width=picture.height=1;
       window.removeEventListener("resize",layout); window.removeEventListener("blur",clear);
     };
@@ -137,10 +138,10 @@
       ctx.drawImage(source,0,0);
     };
     const status = (r,available,issue) => {
-      const n=Math.floor(r), chosen=+mount.value;
+      const n=Math.round(r), chosen=+mount.value;
       if (chosen>0 && chosen!==available) mount.value="-1";
       const type=+mount.value<0 ? available : +mount.value;
-      if (n!==oldRange || available!==oldMount || issue!==oldIssue || type!==last) {
+      if ((!!issue || r>=45)!==info.classList.contains("bc-warn") || n!==oldRange || available!==oldMount || issue!==oldIssue || type!==last) {
         oldRange=n; oldMount=available; oldIssue=issue;
         for(let i=1;i<4;i++) mount.options[i+1].disabled=i!==available;
         info.textContent=issue || names[type]+" · "+n+" / 55 m"+(r>=45?" · Range limit":"");
@@ -150,8 +151,9 @@
       last=type;
       return type;
     };
+    mount.onchange=()=>{ if(!oldIssue) status(oldRange,oldMount,oldIssue); };
     let last=-1;
-    return { show,hide,draw,status,read,axes,dispose() {
+    return { show,hide,draw,status,read,axes,get mount(){return last;},dispose() {
       hide(); dialog.remove(); window.removeEventListener("keydown",key,true); window.removeEventListener("keyup",key,true);
     }};
   };
