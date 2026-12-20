@@ -127,13 +127,15 @@ test("rule: a prepaid series checks earlier holds even if its final price fits t
   const larger = { ...spec, players: 32, machines: 2 };
   const pair = phaseQuote([{ spec: larger, limits }], zeroUsage()).rows[0].budget;
   assert.equal(pair.operator, initial.rows[0].budget.operator);
-  assert.equal(pair.operator, 18340);
-  assert.equal(pair.pulses, 20800);
+  // A delayed group charges one more ingress and a pulse on every machine,
+  // at most once per hold minute, even if one reply never arrives.
+  assert.equal(pair.operator, 18340 + 15);
+  assert.equal(pair.pulses, 20800 + 2 * 15);
   assert.equal(pair.monitors, 510);
   assert.equal(pair.membership, 10912);
   assert.equal(pair.extensions, 2208);
   assert.equal(pair.polls, 4800);
-  assert.equal(pair.maximum.workerRequests, 23140);
+  assert.equal(pair.maximum.workerRequests, 23140 + 15);
   assert.equal(pair.bounds.ms, 1200000);
   assert.ok(pair.maximum.rpc > initial.rows[0].budget.maximum.rpc);
   assert.equal(proposed.total, exposure(proposed.cumulative));

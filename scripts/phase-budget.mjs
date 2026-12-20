@@ -227,10 +227,12 @@ export function phaseReserve(spec, limits) {
   const sessions = receivers + 2, tracks = (receivers - 1) * 2;
   // Active ticks stop at the signed deadline. Include another 20 seconds
   // per machine for the ten-second individual drain and timer jitter.
-  const pulses = (10 * seconds + 200) * machines;
+  // A slow group can use one extra ingress and one copy per machine.
+  // The host caps these at the number of minutes in the hold.
+  const pulses = (10 * seconds + 200 + minutes) * machines;
   const polls = 4 * span;
   // One private ingress per tick, still one DO call per generator.
-  const operator = 10 * seconds + 14 * Math.ceil(seconds / 2) + 1000;
+  const operator = 10 * seconds + 14 * Math.ceil(seconds / 2) + 1000 + minutes;
   const inputs = homes * batches, selections = homes * picks;
   const membership = players * (Math.ceil(seconds / 3) + 1);
   // Combined checkout with #1485. Keep the full three-second control
