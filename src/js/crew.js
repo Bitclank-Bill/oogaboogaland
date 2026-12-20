@@ -394,6 +394,8 @@
     const at = node.packAt, authored = at ? at.scale : 0.25;
     const jets = pet.jets = fitHarness(pet, pack);
     pack.geometry = jets ? jets.pack : BL.hubModels.jetpack();
+    if (!jets) addJetGauge(pack);
+    else showJetFuel(pack, 0);
     flame.geometry = jets ? jets.flame : BL.hubModels.jetFlame();
     // Scale the plumes together about the nozzle plane, straight down.
     flame.rotation.x = jets ? -Math.PI / 2 : 0;
@@ -774,6 +776,7 @@
         pet.node.visible = true;
         BL.petControl.update(cave, dt, ctx.ceilingAt);
       } else followPet(cave, dt, resting);
+      if (!pet.jets && pet.pack.visible) showJetFuel(pet.pack, cave.jetFuel);
       if (pet.python) pet.python.update(dt);
       if (pet.arriving) BL.petPresence.arrive(pet);
       if (ctx.deckAt) boardPet(cave);
@@ -1347,6 +1350,11 @@
       }
     });
   };
+  const addJetGauge = node => {
+    if (node.jetFuel) return;
+    node.jetFuel = createNode({ geometry: BL.hubModels.jetFuel(), position: { x: 0, y: 0.132, z: 0 }, visible: false });
+    addChild(node, node.jetFuel);
+  };
   const showJetFuel = (node, level) => {
     const fill = node?.jetFuel;
     if (!fill) return;
@@ -1364,10 +1372,7 @@
   // On a modelled body the pack sits on the back itself; `side` and `depth` on its `jet` are how far it reaches to
   // either side and behind, for what is slung beside it and over it. Shared with other players' copies.
   const seatJetpack = (cave, node, geometry, jet) => {
-    if (!node.jetFuel) {
-      node.jetFuel = createNode({ geometry: BL.hubModels.jetFuel(), position: { x: 0, y: 0.132, z: 0 } });
-      addChild(node, node.jetFuel);
-    }
+    addJetGauge(node);
     showJetFuel(node, cave.jetFuel ?? 1);
     if (!cave.modelled) return;
     // Align the cap with the unposed shoulder crown, independent of tank size.

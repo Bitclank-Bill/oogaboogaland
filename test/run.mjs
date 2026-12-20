@@ -39641,7 +39641,8 @@ const studioPlaces = { name: "studio places", why: "playthrough: the studio is w
     const p = c.pet, y = c.root.position.y, fuel = c.jetFuel;
     tap("p"); key("w"); step(.5); key("w", false);
     const parked = !!p.solo?.flight && p.drive[1] > c.hop && c.hop > 1 && c.root.position.y === y
-      && c.jetFuel < fuel && p.flame.visible && c.jet.flame.visible;
+      && c.jetFuel < fuel && p.flame.visible && c.jet.flame.visible
+      && p.pack.jetFuel.visible && p.pack.jetFuel.scale.y === c.jet.node.jetFuel.scale.y;
     key(" ", false); step(.3);
     const idle = c.jetFuel;
     step(.2);
@@ -39649,7 +39650,8 @@ const studioPlaces = { name: "studio places", why: "playthrough: the studio is w
     tap("p"); step(.1); tap("p"); step(.1);
     const resumed = !!p.solo?.flight && c.jetFuel < idle;
     c.jetFuel = .01; step(.5);
-    const falling = !c.jetFuel && !p.flame.visible && !c.jet.flame.visible && c.hopV < 0;
+    const falling = !c.jetFuel && !p.flame.visible && !c.jet.flame.visible && c.hopV < 0
+      && !p.pack.jetFuel.visible && !c.jet.node.jetFuel.visible;
     step(3);
     const held = !c.hop && p.solo?.hop === 0 && !c.jetFuel && !note.hidden && note.textContent.includes("Return to Ooga");
     note.click(); step(.2);

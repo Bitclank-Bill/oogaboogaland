@@ -371,6 +371,12 @@ test("equipment Room: one pet trip survives wake and only a visitor inside a cla
   assert.equal(home(a).length + home(c).length, 0);
   assert.ok(!JSON.stringify(frames(c)).includes("B1-10"));
   assert.equal(frames(c).at(-1).trip, 4, "the observer at the owner sees only the follower leave");
+  h.send(b, { t: "zone", name: "outside" });
+  assert.equal(home(b).at(-1).home, null);
+  h.send(b, { t: "zone", name: "hq-basement" });
+  assert.equal(home(b).at(-1).home, null, "the last zone’s position cannot admit a visitor");
+  visit(b, 2);
+  assert.equal(home(b).at(-1).move, 0);
   visit(a, 1);
   assert.equal(home(a).at(-1).move, 0, "entry is settled");
   await h.save(1, { revision: 4, selection: hat() });

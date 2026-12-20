@@ -14,7 +14,7 @@
   };
   const step = (root, dt, current) => {
     player = current;
-    if (guest?.pet && dt > 0) pets.update(guest, dt, false);
+    if (guest?.pet && dt > 0 && !guest.pet.node.sightHidden) pets.update(guest, dt, false);
     if (!count) return;
     if (!pool) pool = BL.sleepBeam.create({ root, capacity: slots.length });
     for (let i = count - 1; i >= 0; i--) {
@@ -71,11 +71,14 @@
   // Place a detached copy of the same rig in the open strip between the bunk and desk.
   // Only the pet enters the scene graph. A model revision rebuilds it without a second arrival.
   const visit = (root, site, visible) => {
-    if (!home || !site || site.expiresAt || site.owner !== home.owner) {
+    if (!home || !site || site.expiresAt || site.daysAway || site.owner !== home.owner) {
       if (guest) drop();
       return;
     }
-    if (guest?.pet) guest.pet.node.sightHidden = !visible;
+    if (guest?.pet) {
+      guest.pet.node.sightHidden = !visible;
+      guest.pet.node.visible = visible;
+    }
     const r = site.room;
     if (room !== r) {
       drop();
@@ -84,7 +87,7 @@
       const body = BL.models.caveman(BL.contributors.traitsFor(name));
       BL.crew.preparePresentation(body);
       body.baseY = body.root.position.y;
-      BL.characterWardrobe.apply(body, BL.characterWardrobe.compose(body, home.pet ? { pet: home.pet } : null));
+      BL.characterWardrobe.apply(body, BL.characterWardrobe.compose(body, home.pet ? { pet: home.pet } : null, BL.characterLive?.pet?.(body.traits.baked)));
       room = r; guest = body;
       if (!body.parts.dog) return;
       pets = BL.crew.createPets({ groundAt: () => r.floor }, root);
@@ -97,6 +100,7 @@
       pet.hold = { x: r.x, y: r.floor, z: r.z, yaw: -r.angle, sit: true };
       pets.update(body, 1 / 60, false);
       pet.node.sightHidden = !visible;
+      pet.node.visible = visible;
       if (changed) beam(pet, true);
       changed = false;
     }

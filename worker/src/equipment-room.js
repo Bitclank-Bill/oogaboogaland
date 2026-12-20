@@ -8,7 +8,7 @@ import { insideBedroom } from "./main-room.js";
 // The viewer gets at most one pet, scoped by its own accepted position inside a bedroom.
 const showHome = (room, p, move = null) => {
   let next = null;
-  if (p.body && !p.held && p.visible !== false && (p.zone === "hq" || p.zone === "hq-basement")) {
+  if (p.bedroomPose && p.body && !p.held && p.visible !== false) {
     for (const home of room.petHomes || []) if (insideBedroom(home.key, p)) { next = home; break; }
   }
   const old = p.petHome;
@@ -27,7 +27,7 @@ const refreshHomes = async (room, move = null) => {
     JOIN players p ON p.id = m.player_id JOIN player_equipment e USING (player_id)
     WHERE e.pet_trip > 0 AND p.banned_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM character_blocks b WHERE b.player_id = p.id)
-      AND NOT EXISTS (SELECT 1 FROM main_room_holds h WHERE h.room_key = m.room_key)
+      AND NOT EXISTS (SELECT 1 FROM main_room_holds h WHERE h.room_key = m.room_key AND h.expires_at > unixepoch())
     LIMIT 47`).all();
   if (room.petRead !== ticket) return;
   const homes = [];
@@ -111,7 +111,13 @@ export const equipmentRoom = {
       }
       if (command && answer.status === 200 && answer.equipment?.trip) {
         const trip = answer.equipment.trip;
-        await refreshHomes(room, Math.abs(trip) === answer.equipment.revision ? { id, trip } : null);
+        // The save has committed. Never report a failed save or keep a stale room copy
+        // if the secondary read fails. The normal sweep repopulates the view.
+        try { await refreshHomes(room, Math.abs(trip) === answer.equipment.revision ? { id, trip } : null); }
+        catch {
+          room.petHomes = null;
+          for (const viewer of room.players.values()) showHome(room, viewer);
+        }
       }
       return answer;
     });

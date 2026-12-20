@@ -1554,6 +1554,7 @@ export class Room extends DurableObject {
       p.v = ooga && msg.v ? msg.v : null; p.va = p.v ? p.seenAt : 0;
       p.r = p.pet ? 0 : ooga ? msg.r : undefined;
       p.d = ooga ? msg.d : undefined;
+      p.bedroomPose = !!p.body && (p.zone === "hq" || p.zone === "hq-basement");
       if (this.petHomes) equipmentRoom.pose(this, p);
       if (p.duelRec) duel.pose(this, p);
       outlook.pose(this, p);
@@ -1609,6 +1610,7 @@ export class Room extends DurableObject {
       this.finishExhibit(p);
       this.releaseSuite(p,"leave");this.exitRollers(p,false);
       p.pet = undefined;
+      p.bedroomPose = false;
       p.zone = msg.name;
       this.showExhibits(p);
       this.showSuites(p);this.showRollers(p);
@@ -1755,6 +1757,7 @@ export class Room extends DurableObject {
       }
       if (!p.body) { this.cancelDoor(p); this.clearPasses(p); }
       this.chalkLetGo(p);
+      p.bedroomPose = false;
       // Another body, or none: its normalized health is reported afresh.
       p.hp = 100;
       p.ko = false;
