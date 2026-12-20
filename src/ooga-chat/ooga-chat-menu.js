@@ -257,10 +257,14 @@
       if (!state) return;
       const live = state.mode === "live", session = live && state.session, feed = live ? state.boot?.features.feed : "off";
       const contributor = live && BL.oogaChatAuth.gates(state, Date.now()).contributor;
-      const room = session && state.room, messages = !!room || contributor;
+      const room = session && state.room, messages = !!room || contributor, split = desktop();
       if (room !== activeRoom) {
+        const leaving = activeRoom && !room;
         activeRoom = room;
-        if (room) pinned = true;
+        if (room) {
+          pinned = true;
+          if (!split) shell.select("commons");
+        } else if (leaving) shell.select("chat");
         const title = room ? "Messages" : "The Commons";
         commons.lastElementChild.textContent = title;
         for (const button of [commons, messagesTab]) {
@@ -268,7 +272,7 @@
           button.setAttribute("aria-label", title);
         }
       }
-      const split = desktop(), docked = split && messages && pinned;
+      const docked = split && messages && pinned;
       if (split && shell.selected === "commons") shell.select("chat");
       shell.beside(docked ? "commons" : null);
       root.classList.toggle("oc-wide", split);

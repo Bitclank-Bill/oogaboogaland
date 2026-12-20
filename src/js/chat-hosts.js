@@ -11,9 +11,10 @@
 // if it has one; `shown()` whether the panel can be seen now; `rowFace(row)` a preview tile's portrait; `speakNow`
 // whether Request to speak reads Speak now on an open stage; `goThere`, `{ state(room), press(), subscribe(fn) }`: Go
 // there on the island view (the island's: its Ooga onto the chat's island, Go back while there, chat-copy.js; Ooga
-// Chat's: the chat opened on the island, ooga-chat-hosts.js), `state` its `{ label, words, disabled, title }` or null for none; `islandView`, `{ picture, loadLive(), liveAllowed(), scenery, fullscreen }`, the island view's
+// Chat's: the chat opened on the island, ooga-chat-hosts.js), `state` its `{ label, words, disabled, title }` or null for none; `islandView`, `{ picture, loadLive(), liveAllowed(), scenery, fullscreen, onStage(room) }`, the island view's
 // map picture, how the page brings the 3D view's code (none: the flat view alone, as the island page has it), where its
-// baked scenery is served and whether it offers full screen (island-view.js); `pageVoice`, true where the page has a voice
+// baked scenery is served and whether it offers full screen (island-view.js). Optional onStage reports whether the room shows the map or text.
+// `pageVoice`, true where the page has a voice
 // of its own outside a chat (the island's), whose Unmute and Join voice the page paints in the footer until a chat is
 // chosen (cloud-panel.js); `mute()` the page's own mute toggle for the chat's microphone. `update(state)` takes the page's state in Ooga Chat's
 // shape: `session.identity` (`provider`, `display`, `login`, `participant`), `room` (the chat chosen, with its
@@ -1103,7 +1104,8 @@
     function syncView() {
       if (!state) return;
       // Every Main Island chat shows its island, standing still until someone walks it; only walkers' places are asked for.
-      const place = !!isle && !!room && !browsing && room.zone === "main", seen = place && shown() && !document.hidden && !isle.folded;
+      const place = !!isle && !!room && !browsing && room.zone === "main" && (!islandView.onStage || islandView.onStage(room));
+      const seen = place && shown() && !document.hidden && !isle.folded;
       const want = seen && people.some((p) => p.walking || p.role === "speaker");
       set(strip, "hidden", !place);
       set(landTag, "hidden", !place);
@@ -1195,7 +1197,7 @@
       confirm(at, cohostsOf().length ? "Sign out? You'll leave your chat, and a co-host takes it over in about a minute."
         : "Sign out? Your chat ends in about a minute unless you sign back in.", "Sign out", out, true);
     };
-    return { update: (next) => { attach(); update(next); }, redraw: () => drawList(), preview: (entry, from = null) => showPreview(entry, from), invitationsBefore, endFrom, leaveFrom, signOutFrom, dispose };
+    return { update: (next) => { attach(); update(next); }, redraw: () => drawList(), preview: (entry, from = null) => showPreview(entry, from), invitationsBefore, syncView, endFrom, leaveFrom, signOutFrom, dispose };
   };
   BL.chatHosts = { create, startDialog, mainIsland, ZONE_NAMES, ZONE_TAGS, JOIN_WORDS, joinWords, tagged, rosterZone, order, parseRemoved, parsePreview, parseEntry, parseList, canModerate, actionsFor, noticeText, joinNames, REFUSED, STARTS, LIST_MS, ASKED_MS, COHOST_SLOTS };
 })();

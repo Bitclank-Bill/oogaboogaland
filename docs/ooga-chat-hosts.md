@@ -163,8 +163,8 @@ going live while a chat holds the stage ends the lease there (`yieldVoice`), so 
 there** for a speaker: on the island it takes the visitor's Ooga into the chat's copy of its zone; in Ooga Chat it opens
 the same chat on the island (below).
 
-The island's Ooga Chat panel opens on **Stage**. **Room chat** shows the room's messages and an unread count
-while the visitor is away from that view. Both views keep the voice controls and the smiley that opens a single
+Joining on the island opens **Room chat**. Switch to **Stage** for the roster and map. The Room chat button
+counts unread messages while on Stage. While reading, the map stops drawing and asking for walkers' places. Both views keep the voice controls and the smiley that opens a single
 scrolling row of reactions with the hand at the right. The Commons remains a separate island panel with its own
 draft and private conversations. Leaving a hosted chat clears its messages and draft. A server without room text
 leaves the room composer disabled.

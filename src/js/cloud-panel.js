@@ -332,8 +332,8 @@
       attr(text, "aria-pressed", String(reading));
       stream.show(active);
     };
-    stage.addEventListener("click", () => { reading = false; show(); });
-    text.addEventListener("click", () => { reading = true; show(); });
+    stage.addEventListener("click", () => { reading = false; show(); hosts.syncView(); });
+    text.addEventListener("click", () => { reading = true; show(); hosts.syncView(); });
     const off = calls.hear((msg) => {
       if (!room || room !== calls.room) return;
       if (msg.type === "roomText") {
@@ -348,7 +348,7 @@
     const update = (state, me) => {
       if (state.room !== room) {
         room = state.room;
-        reading = false;
+        reading = !!room;
         count = request = 0;
         retry = connection = rank = "";
         version = -1;
@@ -382,7 +382,7 @@
       views.remove(); pane.remove(); react.remove();
       panel.classList.remove("cloud-reading");
     };
-    return { show, update, dispose };
+    return { show, update, dispose, onStage: (current) => room === current && !reading };
   };
 
   // --- hosted chats ---
@@ -409,7 +409,7 @@
         // Go there: the speaker's own Ooga onto the chat's island (chat-copy.js), the island's page alone.
         goThere: { state: (room) => BL.chatCopy.button(room), press: () => BL.chatCopy.toggle(), subscribe: BL.chatCopy.subscribe },
         // The island view: the page's own copy of the map. The island page is the island already, so it keeps the flat view.
-        islandView: { picture: BL.islandViewArt.main }, pageVoice: true, mute: () => calls.media.mute() });
+        islandView: { picture: BL.islandViewArt.main, onStage: (current) => messages?.onStage(current) }, pageVoice: true, mute: () => calls.media.mute() });
       else {
         messages?.dispose(); messages = null;
         hosts?.dispose(); hosts = null;

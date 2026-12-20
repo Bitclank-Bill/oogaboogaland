@@ -214,6 +214,7 @@
         if (lower() && !event.detail) hand.closest(".cloud-tile").focus({ preventScroll: true });
         return;
       }
+      if (event.target.closest(".oc-volume-toggle")) return;
       const face = menu && (event.target.closest(".cloud-face") || event.target.closest('[data-space="on"] .cloud-name'));
       if (face && list.contains(face)) menu(face.parentElement.dataset.id, face.parentElement);
     };

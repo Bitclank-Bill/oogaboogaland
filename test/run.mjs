@@ -19743,6 +19743,7 @@ const oogaChatAppChecks = async () => {
     const chatNow = (b) => b.evaluate(`(() => { const q = (s) => document.querySelector(s), shown = (s) => [...document.querySelectorAll(s)].filter((e) => !e.hidden && e.offsetParent);
       const pop = q(".hc-pop"), r = pop && !pop.hidden ? pop.getBoundingClientRect() : null;
       return { space: q(".oc-chat").dataset.space, rows: shown(".hc-chat-row").map((e) => e.querySelector(".hc-chat-row-title").textContent), start: shown(".hc-chats-head .foot-primary").length,
+        messages: shown('.oc-destinations [aria-pressed="true"]')[0]?.textContent,
         title: q(".hc-room-title")?.textContent || "", chip: shown(".hc-requests").map((e) => e.textContent).join(), foot: shown(".cloud-foot-actions > *").map((e) => e.textContent).join(),
         invite: shown(".hc-invite").length, focus: document.activeElement?.textContent || "", notice: q(".hc-chat-notice")?.textContent || "",
         ranks: [...document.querySelectorAll(".cloud-tile[data-rank]")].map((t) => t.dataset.rank).filter(Boolean).join(), asked: document.querySelectorAll('.cloud-tile[data-request="asked"]').length,
@@ -19770,6 +19771,11 @@ const oogaChatAppChecks = async () => {
     const pressText = (b, selector, words) => b.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.textContent === ${JSON.stringify(words)}).click()`);
     const row = (b, n) => b.evaluate(`document.querySelectorAll(".hc-chat-row")[${n}].click()`);
     const waitFor = async (b, test, ms = 8000) => { let at; for (let t = 0; t < ms && !test(at = await chatNow(b)); t += 200) await b.sleep(200); return at; };
+    const showStage = async (b) => {
+      const first = await waitFor(b, (s) => s.messages === "Room chat");
+      await click(b, ".oc-back");
+      return first.messages;
+    };
     const hostedRuns = {};
     for (const w of [1024, 390]) {
       const run = hostedRuns[w] = {};
@@ -19788,6 +19794,7 @@ const oogaChatAppChecks = async () => {
         await row(b, 0);
         await waitFor(b, (s) => !!s.preview);
         await pressText(b, "dialog.hc-preview button", "Join as listener");
+        run.first = await showStage(b);
         await b.sleep(1200);
         run.joined = await chatNow(b);
         await b.screenshot(join(shots, `chats-order-${w}.png`));
@@ -19797,6 +19804,7 @@ const oogaChatAppChecks = async () => {
         await row(b, 1);
         await waitFor(b, (s) => !!s.preview && s.preview.tag);
         await click(b, "dialog.hc-preview .hc-join-speaker");
+        await showStage(b);
         run.openSpeaking = await waitFor(b, (s) => s.foot.includes("Leave voice"));
         await b.screenshot(join(shots, `chats-open-tag-${w}.png`));
         // Its host offers co-hosting: the card, Accept (a co-host on stage), Leave voice (the card again), Accept again.
@@ -19815,6 +19823,7 @@ const oogaChatAppChecks = async () => {
         await row(b, 0);
         await waitFor(b, (s) => !!s.preview);
         await click(b, "dialog.hc-preview .hc-join-speaker");
+        await showStage(b);
         run.requested = await waitFor(b, (s) => s.foot.includes("Requested · Cancel"));
         run.invited = await waitFor(b, (s) => s.invite === 1);
         await b.screenshot(join(shots, `chats-invite-${w}.png`));
@@ -19846,6 +19855,7 @@ const oogaChatAppChecks = async () => {
         run.arrowed = await b.evaluate(`[...document.querySelectorAll(".hc-zone-card")].map((c) => c.dataset.zone + ":" + c.getAttribute("aria-checked")).join()`);
         await b.key("ArrowLeft");
         await click(b, '.hc-start button[type="submit"]');
+        await showStage(b);
         // The fixture's two samples join and ask about 2 and 3.2 s after the chat opens.
         for (let t = 0; t < 8000 && (await chatNow(b)).chip !== "Requests 2"; t += 200) await b.sleep(200);
         run.hosting = await chatNow(b);
@@ -19974,7 +19984,7 @@ const oogaChatAppChecks = async () => {
       accountVoice: r.contributorList.space === "list" && r.contributorList.accountVoice === 0 && r.hosting.accountVoice > 0 && r.hosting.accountLeave === 0,
       preview: r.preview.preview.title === "Sample Oak's chat" && r.preview.preview.stage === "sample-oak,sample-fern,sample-reed" && /^4 listening · 2 waiting to speak$/.test(r.preview.preview.count)
         && !r.preview.preview.tag && r.preview.preview.inside && !r.cancelled.preview && r.cancelled.focus.startsWith("Sample Oak's chat"),
-      joined: r.joined.space === "on" && r.joined.title === "Sample Oak's chat" && r.joined.foot.includes("Request to speak") && !r.joined.foot.includes("End chat") && r.joined.ranks === "host,cohost" && r.joined.asked === 2
+      joined: r.first === "Room chat" && r.joined.space === "on" && r.joined.title === "Sample Oak's chat" && r.joined.foot.includes("Request to speak") && !r.joined.foot.includes("End chat") && r.joined.ranks === "host,cohost" && r.joined.asked === 2
         && r.joined.names === "sample-oak,sample-fern,sample-reed,sample-wren,sample-kite,sample-lark,sample-heron,sample contributor" && r.joined.rings === "world,chat,world" && /sample-fern, co-host, speaking, reconnecting/.test(r.joined.tiles),
       openStage: r.openSpeaking.invite === 0 && r.openSpeaking.openTag === 1 && r.openSpeaking.captures === 1,
       offer: r.offer.offer === 1 && r.offer.offerHead === "The host invited you to co-host" && r.offer.focus === "Accept" && r.offer.offerInside
@@ -20054,6 +20064,7 @@ const oogaChatAppChecks = async () => {
       await row(b, 0);
       await waitFor(b, (s) => !!s.preview);
       await pressText(b, "dialog.hc-preview button", "Join as listener");
+      await showStage(b);
     };
     const islandRuns = {};
     for (const w of [1024, 390]) {
@@ -20146,6 +20157,7 @@ const oogaChatAppChecks = async () => {
       const listed = await b.evaluate(`(() => { const rows = [...document.querySelectorAll(".hc-chat-row")]; const start = document.querySelector(".hc-chats-head .foot-button");
         return { first: rows[0]?.classList.contains("hc-chat-mine"), host: rows[0]?.querySelector(".hc-chat-row-host")?.textContent, start: !!start && !start.hidden }; })()`);
       await click(b, ".hc-chat-mine");
+      await showStage(b);
       await b.sleep(2500);
       mine = { ...listed, preview: await b.evaluate(`!!document.querySelector("dialog.hc-preview[open]")`), end: await b.evaluate(`!!document.querySelector(".hc-end")?.offsetParent`),
         title: await b.evaluate(`document.querySelector(".hc-room-title")?.textContent || ""`) };
@@ -33528,7 +33540,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   const now = () => b.evaluate(`(() => { const q = (s) => document.querySelector(s), shown = (s) => [...document.querySelectorAll(s)].filter((e) => !e.hidden && e.offsetParent);
     const pop = q(".hc-pop"), r = pop && !pop.hidden ? pop.getBoundingClientRect() : null, d = q("dialog.hc-preview"), dr = d && d.open ? d.getBoundingClientRect() : null;
     return { space: q("#cloud-panel").dataset.space || "", rows: shown(".hc-chat-row").length, title: q(".hc-room-title")?.textContent || "", chip: shown(".hc-requests").map((e) => e.textContent).join(),
-      foot: shown("#cloud-panel .cloud-foot-actions > *").map((e) => e.textContent).join(), invite: shown(".hc-invite").length, focus: (document.activeElement?.textContent || "").trim().slice(0, 40),
+      reading: !!shown("#cloud-messages").length, foot: shown("#cloud-panel .cloud-foot-actions > *").map((e) => e.textContent).join(), invite: shown(".hc-invite").length, focus: (document.activeElement?.textContent || "").trim().slice(0, 40),
       menu: [...document.querySelectorAll('.hc-pop [role="menuitem"]:not(.hc-pop-cancel)')].map((e) => e.textContent).join(), cancel: !!document.querySelector(".hc-pop .hc-pop-cancel"), queue: [...document.querySelectorAll(".hc-queue-row button")].map((e) => e.getAttribute("aria-label")).join(),
       popInside: !r || r.left >= 0 && r.right <= innerWidth + 1 && r.top >= 0 && r.bottom <= innerHeight + 1, layer: !!(BL.padFocus && BL.padFocus.open()), call: BL.net.state.call,
       toast: q("#message-log li:last-child:not([data-gone]) span")?.textContent || "", tiles: [...document.querySelectorAll("#cloud-roster .cloud-tile")].map((t) => t.getAttribute("aria-label")).join(" | "), wide: document.documentElement.scrollWidth > innerWidth + 1,
@@ -33548,6 +33560,11 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   const press = (selector, words) => b.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.textContent === ${JSON.stringify(words)}).click()`);
   const row = (n) => b.evaluate(`document.querySelectorAll(".hc-chat-row")[${n}].click()`);
   const until = async (test, ms = 8000) => { let at; for (let t = 0; t < ms && !test(at = await now()); t += 200) await b.sleep(200); return at; };
+  const showStage = async () => {
+    const first = await until((s) => s.reading);
+    await press("#cloud-panel .cloud-views button", "Stage");
+    return first.reading;
+  };
   await b.evaluate(`document.getElementById("cloud-tab").click()`);
   const list = await until((s) => s.rows === 2);
   await b.screenshot(join(shots, `list-${w}.png`));
@@ -33557,6 +33574,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
     zones: [...document.querySelectorAll(".hc-zone-card")].map((c) => c.dataset.zone + ":" + c.getAttribute("aria-checked")).join() })`);
   await b.screenshot(join(shots, `start-${w}.png`));
   await click('.hc-start button[type="submit"]');
+  await showStage();
   const hosting = await until((s) => s.chip === "Requests 2");
   // The island's own Join voice leaves a chat for the island's voice, but a host steps down only by handing it over:
   // for them it keeps the chat and says so.
@@ -33633,6 +33651,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   await row(0);
   await until((s) => !!s.preview);
   await press("dialog.hc-preview button", "Join as listener");
+  const openedMessages = await showStage();
   const joined = await until((s) => s.space === "on" && s.tiles.length > 0);
   await b.screenshot(join(shots, `order-${w}.png`));
   await click(".hc-leave");
@@ -33641,6 +33660,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   await row(0);
   await until((s) => !!s.preview);
   await click("dialog.hc-preview .hc-join-speaker");
+  await showStage();
   const requested = await until((s) => s.foot.includes("Requested · Cancel"));
   const invited = await until((s) => s.invite === 1);
   await b.screenshot(join(shots, `invite-${w}.png`));
@@ -33652,6 +33672,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   await row(1);
   await until((s) => !!s.preview && s.preview.tag);
   await click("dialog.hc-preview .hc-join-speaker");
+  await showStage();
   const openSpeaking = await until((s) => s.foot.includes("Leave voice"));
   await b.screenshot(join(shots, `open-tag-${w}.png`));
   // Its host offers co-hosting: the card, Accept (a co-host on stage), Leave voice (the card again), Accept again.
@@ -33678,7 +33699,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
     ended: ended.space === "list" && !ended.call && ended.toast === "The chat ended",
     preview: preview.preview.title === "Sample Oak's chat" && preview.preview.stage === "sample-oak,sample-fern,sample-reed" && /4 listening · 2 waiting to speak/.test(preview.preview.count)
       && preview.preview.inside && !preview.preview.tag && preview.layer && !cancelled.preview && cancelled.focus.startsWith("Sample Oak's chat"),
-    joined: joined.title === "Sample Oak's chat" && joined.foot.includes("Request to speak") && /co-host/.test(joined.tiles)
+    joined: openedMessages && joined.title === "Sample Oak's chat" && joined.foot.includes("Request to speak") && /co-host/.test(joined.tiles)
       && joined.names === "sample-oak,sample-fern,sample-reed,sample-wren,sample-kite,sample-lark,sample-heron,sample-contributor" && /sample-wren, listening(,| \|)/.test(joined.tiles) && /sample-fern, co-host, speaking, reconnecting/.test(joined.tiles),
     requested: requested.space === "on" && requested.invite === 0, invited: invited.invite === 1 && invited.focus === "Start speaking", speaking: speaking.invite === 0 && speaking.call,
     openStage: openSpeaking.invite === 0 && openSpeaking.openTag === 1 && openSpeaking.foot.includes("Speak") === false,
@@ -33713,7 +33734,7 @@ const hostedIslandView = (phone) => ({ name: phone ? "hosted chats island view p
         faces.push({ off: Math.round(Math.hypot(f.x - x, f.y - y) * 10) / 10, green });
       }
     }
-    return { shown: !!strip && !strip.hidden, live: stage?.dataset.live || "", seq: v ? v.walks.seq : 0, count: v ? v.walks.count : 0, faces, gl: !!document.querySelector("#cloud-panel .iv-gl"),
+    return { reading: !!document.querySelector("#cloud-messages")?.offsetParent, drawing: !!v?.drawing, shown: !!strip && !strip.hidden, live: stage?.dataset.live || "", seq: v ? v.walks.seq : 0, count: v ? v.walks.count : 0, faces, gl: !!document.querySelector("#cloud-panel .iv-gl"),
       wide: document.documentElement.scrollWidth > innerWidth + 1, room: BL.chatCall.room ? BL.chatCall.room.title : "" }; })()`);
   const until = async (test, ms = 10000) => { let at; for (let t = 0; t < ms && !test(at = await now()); t += 200) await b.sleep(200); return at; };
   if (await b.evaluate(`!!BL.chatCall.room`)) { await b.evaluate(`BL.chatCall.leave()`); await b.sleep(300); }
@@ -33723,8 +33744,19 @@ const hostedIslandView = (phone) => ({ name: phone ? "hosted chats island view p
   await b.evaluate(`document.querySelectorAll(".hc-chat-row")[0].click()`);
   await b.sleep(600);
   await b.evaluate(`[...document.querySelectorAll("dialog.hc-preview button")].find((e) => e.textContent === "Join as listener").click()`);
+  const reading = await until((s) => s.room && s.reading);
+  const stage = () => b.evaluate(`document.querySelector("#cloud-panel .cloud-views button").click()`);
+  await stage();
   const map = await until((s) => s.shown && s.count === 2 && s.faces.length === 2 && s.faces.every((f) => f.green > 0));
   await b.screenshot(join(shots, `island-map-${w}.png`));
+  // Room chat hides the map too. Stop drawing and asking for walkers until Stage is visible again.
+  await b.evaluate(`document.querySelector("#cloud-panel .cloud-views button:last-child").click()`);
+  await b.sleep(400);
+  const text = await now();
+  await b.sleep(1500);
+  const idle = await now();
+  await stage();
+  const reopened = await until((s) => s.shown && s.seq > 0);
   // Another tab (Contributing Oogas, there signed in or out): the chat's places stop; back to Ooga Chat, they come again.
   await b.evaluate(`document.getElementById("sheet-toggle").click()`);
   await b.sleep(400);
@@ -33749,10 +33781,11 @@ const hostedIslandView = (phone) => ({ name: phone ? "hosted chats island view p
   await b.evaluate(`__ivLone.dispose()`);
   await b.sleep(300);
   const stopped = drewAlone && await b.evaluate(`!__ivLone.drawing && !window.__ivLast.drawing`);
-  const ok = { stopped, map: map.shown && map.live === "flat" && map.faces.every((f) => f.off < 1 && f.green > 0) && !map.gl && !map.wide,
+  const ok = { stopped, reading: reading.reading && !reading.shown && !reading.drawing,
+    text: text.reading && !text.shown && !idle.drawing && idle.seq === text.seq && reopened.seq > 0, map: map.shown && map.live === "flat" && map.faces.every((f) => f.off < 1 && f.green > 0) && !map.gl && !map.wide,
     paused: hidden === paused && paused > 0, resumed: resumed.seq > paused, flat: flat.mode === "flat" && !flat.toggle && !flat.full, left: !left.shown };
   record(`island hosted chats island view${phone ? " (390 px)" : ""}: a chat with speakers walking its island shows the map with each walker's face ringed where the baked matrix puts them, asks for their places only while it can be seen, keeps to the flat map (no 3D view or full screen on the island, which is the island already), and stops drawing once disposed`,
-    Object.values(ok).every(Boolean), JSON.stringify({ ok, map, paused: [hidden, paused], resumed: resumed.seq, flat }));
+    Object.values(ok).every(Boolean), JSON.stringify({ ok, reading, map, text, idle, paused: [hidden, paused], resumed: resumed.seq, flat }));
 } });
 // Rule (docs/ooga-chat-hosts.md, "Open for the second PR"; chat-copy.js): a speaker in a Main Island chat walks their
 // own Ooga to the chat's copy and back. The page is a file, which never connects by itself, so its own net.js is handed
@@ -33777,7 +33810,7 @@ const hostedChatCopy = (phone) => ({ name: phone ? "hosted chat copy phone" : "h
   })()`);
   const now = () => b.evaluate(`(() => { const g = document.querySelector(".hc-go"), H = BL.scenes.hub.debug, cave = __ooga.pilot.player, p = cave && cave.root.position;
     const others = __ooga.crew.list.filter((c) => c !== __ooga.crew.player);
-    return { go: g && !g.hidden ? { text: g.textContent, disabled: g.disabled, title: g.title } : null, phase: BL.chatCopy.phase, chat: BL.chatCall.room ? BL.chatCall.room.id : "",
+    return { reading: !!document.querySelector("#cloud-messages")?.offsetParent, go: g && !g.hidden ? { text: g.textContent, disabled: g.disabled, title: g.title } : null, phase: BL.chatCopy.phase, chat: BL.chatCall.room ? BL.chatCall.room.id : "",
       sockets: __copyFixture.sockets.map((s) => ({ url: s.url, closed: s.closeCode || 0, travel: s.sent.filter((m) => m === '{"t":"travel"}').length })),
       on: H.copy.on, seals: H.copy.seals, at: p ? [p.x, p.y - cave.baseY, p.z] : null, shown: !!cave && cave.root.visible, npcs: others.filter((c) => c.root.visible).length,
       gorillas: __ooga.clankers.list.filter((e) => e.root.visible).length, voice: !document.getElementById("account-voice").hidden, target: BL.net.state.target,
@@ -33789,6 +33822,8 @@ const hostedChatCopy = (phone) => ({ name: phone ? "hosted chat copy phone" : "h
   await click(".hc-chats-head .foot-primary");
   await b.sleep(300);
   await click('.hc-start button[type="submit"]');
+  await until((s) => s.reading);
+  await click("#cloud-panel .cloud-views button");
   const ready = await until((s) => !!s.go && !s.go.disabled);
   const fits = await b.evaluate(`(() => { const g = document.querySelector(".hc-go"); g.scrollIntoView({ block: "nearest" }); const r = g.getBoundingClientRect(), stage = g.closest(".iv-stage").getBoundingClientRect();
     // Go there stands on the island view, inside its stage; on a phone the footer's buttons (Unmute, the microphone

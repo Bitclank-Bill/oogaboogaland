@@ -129,7 +129,7 @@ The central panel keeps the voice controls and Reactions together. The menu hold
 Full-screen island view hides both sides until exit. Signed out, the two columns show the island and sign-in options.
 
 **Single column.** The same four filters sit under search. A filter stays selected when the layout changes.
-Messages opens the room conversation first on joining. Room chat and The Commons share the desktop layout
+In a single column, joining a chat opens Messages on Room chat. Room chat and The Commons share the desktop layout
 with larger touch targets. The back button and the menu return to Room or Chats, keeping the voice connection.
 When a host signs out from Messages the confirmation appears in the conversation. Cancel keeps the draft.
 Short landscape windows use a compact directory and place invitation actions beside the invitation when space allows.
