@@ -391,7 +391,10 @@ the renderer's sky pass adds its deep blue gradient and star field.
 On WebGL the polished stone mirrors the room, the orange runner included: the
 chandeliers, lamps, tables, chairs, people and the bottle wall show upside down
 in the floor, stronger at a glancing angle, while the carpets and rugs stay
-matte. The reflection is one gloss sheet over the stone, added only on WebGL and never on a touch device,
+matte. The hall floor omits the Genesis Vault, its sign and its door.
+The side terraces keep the Vault in the same capture. A plane through the
+reflected eye and the nearer edge of the marble clips only the Vault. The reflection
+is one gloss sheet over the stone, added only on WebGL and never on a touch device,
 sharing the frame's two reflection captures with the
 arrival mirror. The reflection now carries the roof too: the gold ribs as arcs
 across the runner, the stars as specks and the glow of the moon.

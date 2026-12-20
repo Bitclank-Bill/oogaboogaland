@@ -1136,8 +1136,16 @@
     const cashiers = CAGES.map(cage => BL.pokerCashier.create({ cage, dress: { jacket: geo.jacket, sleeve: geo.sleeve, cuff: geo.cuff }, scale: DEALER_SCALE, lite }));
     for (const cashier of cashiers) S.addChild(environment, cashier.root);
     const {signY} = geo;
-    for (const sheet of geo.vaultRime) S.addChild(environment, node(sheet, 0, 0, -BL.pokerGlazing.END_Z));
-    S.addChild(environment, node(geo.vaultSign, 0, signY, -35.83), node(geo.title.geometry, 0, signY, -35.83));
+    // The Genesis sign, wall frost and swinging door stand outside the treasury's own graph.
+    const frontage = (geometry, y, z) => {
+      const part = node(geometry, 0, y, z);
+      part.floorReflectionHidden = true;
+      S.addChild(environment, part);
+    };
+    hall.vaultDoor.floorReflectionHidden = true;
+    for (const sheet of geo.vaultRime) frontage(sheet, 0, -BL.pokerGlazing.END_Z);
+    frontage(geo.vaultSign, signY, -35.83);
+    frontage(geo.title.geometry, signY, -35.83);
     return { root, updateInstruments, tables, wallSeats, fixtures, sparkle, rays, hall, statues, floor, vault, glazing, games, blackjack, waterfrontSign, cashiers, westernTree };
   };
   // Banana Club's fittings as axis-aligned boxes (centre, half-extents) in room coordinates; the geometry is built from

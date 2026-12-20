@@ -3292,7 +3292,8 @@ void main() {
     // stay frozen while a frame renders. Walking up to a cached ancestor serves every descendant of that chain. The
     // memo lives on the node, stamped with the render it belongs to, so a render starts with one increment.
     // Bits 0-2 hold the nearest native/living/cloud mode (or partial emission
-    // when none overrides it). Camera and cutaway hides propagate independently.
+    // when none overrides it). Camera, cutaway and floor reflection hides propagate independently.
+    const FLOOR_HIDDEN = 32;
     let memoFrame = 0;
     const memoOf = (node) => {
       if (node.renderMemo === memoFrame) return node.renderFlags;
@@ -3303,7 +3304,8 @@ void main() {
       else if (node.matrixCloud) mode = 4;
       else if (!mode && (node.matrixEmissiveLiving || node.matrixSignLiving)) mode = 3;
       node.renderMemo = memoFrame;
-      return node.renderFlags = mode | (parent & 24) | (node.cameraHidden ? 8 : 0) | (node.cutawayWholeHidden ? 16 : 0);
+      return node.renderFlags = mode | (parent & (24 | FLOOR_HIDDEN)) | (node.cameraHidden ? 8 : 0) |
+        (node.cutawayWholeHidden ? 16 : 0) | (node.floorReflectionHidden ? FLOOR_HIDDEN : 0);
     };
     const matrixModeOf = node => memoOf(node) & 7;
     const hiddenFromCamera = node => !!(memoOf(node) & 8);
@@ -4802,7 +4804,7 @@ void main() {
     const boxInView = (rec, index, planes) => {
       let w, hx, hy, hz;
       const o = index * 4, x = rec.spheres[o], y = rec.spheres[o+1], z = rec.spheres[o+2];
-      for (let j = 0; j < 24; j += 4) {
+      for (let j = 0; j < planes.length; j += 4) {
         const a = planes[j], b = planes[j+1], c = planes[j+2];
         const d = a*x + b*y + c*z + planes[j+3];
         if (d >= 0) continue;
@@ -4821,11 +4823,36 @@ void main() {
       }
       return true;
     };
-    const markMirrorVisible = (trimInstances, floor) => {
+    // The same capture can serve a hall and its side terraces. A plane through
+    // the reflected eye and the nearer sill keeps the outside part of a prop
+    // even when it straddles the sill in the image. Box tests keep the positive
+    // half, while the shader's existing object clip keeps the negative half.
+    const terracePlane = new Float32Array(4), floorClip = new Float32Array(4);
+    const setFloorClip = edges => {
+      const west = mirrorEye.x < (edges[0] + edges[1]) * .5;
+      const edge = edges[west ? 0 : 1], y = REFLECTOR_CENTER[1];
+      const dx = mirrorEye.x - edge, dy = y - mirrorEye.y;
+      const scale = (west ? 1 : -1) / Math.hypot(dx, dy);
+      floorClip[0] = dy * scale;
+      floorClip[1] = dx * scale;
+      floorClip[3] = -(dy * edge + dx * y) * scale;
+      for (let i = 0; i < 4; i++) terracePlane[i] = -floorClip[i];
+    };
+    const markMirrorVisible = (trimInstances, floor, filterFloor, edges) => {
+      if (edges) setFloorClip(edges);
       const captureRecords = cameraFeedSource?.captureRecords || activeRecords;
       for (let i = 0; i < captureRecords.length; i++) {
         const rec = captureRecords[i];
         const count = cameraFeedCapture ? rec.count : rec.viewCount;
+        // A mesh can be shared by the excluded subtree and the rest of the room.
+        // Drop whole records cheaply, and use the normal slot mask for mixed ones.
+        const hidden = filterFloor ? rec.floorHiddenCount : 0;
+        rec.mirrorClip = !!edges && hidden === count && hidden > 0 && !rec.geometry.clipPlane;
+        if (hidden && hidden === count && !rec.mirrorClip) {
+          rec.mirrorCount = 0;
+          rec.mirrorVisible = false;
+          continue;
+        }
         const sphere = rec.batch && rec.batch.cullSphere;
         let visible = count > 0 && rec.batch ? !sphere || sphereInFrustum(sphere[0], sphere[1], sphere[2], sphere[3] + CULL_MARGIN, MIRROR_FRUSTUM) : false;
         const g = rec.geometry;
@@ -4833,13 +4860,17 @@ void main() {
         // A reduced floor capture already filters by radius. Do it here once,
         // before setting uniforms, and keep the same detail cutoff for props.
         rec.captureChecked = floor && !rec.batch && !g.meshRig && !g.projective;
-        rec.trimMirror = rec.captureChecked || trimInstances && !rec.batch && !g.meshRig && !g.projective && rec.mesh?.count >= 96;
+        rec.trimMirror = hidden > 0 && !rec.batch || rec.captureChecked || trimInstances && !rec.batch && !g.meshRig && !g.projective && rec.mesh?.count >= 96;
         if (rec.trimMirror) {
           if (!rec.mirrorMask || rec.mirrorMask.length < count) rec.mirrorMask = new Uint8Array(Math.max(8,count*2));
           const rigid = !g.sway && !g.swing && !g.lakeWaves && !g.lakeBody && !g.lakeChargeRise && !g.lines.length;
           end = 0;
           let kept = 0;
           for (let k = 0; k < count; k++) {
+            if (hidden && (rec.nodes[k].renderFlags & FLOOR_HIDDEN) && (!rec.mirrorClip || !boxInView(rec,k,terracePlane))) {
+              rec.mirrorMask[k] = 0;
+              continue;
+            }
             const box = rigid && !rec.nodes[k].matrixCloud;
             const keep = rec.captureChecked ? captureInstanceVisible(rec, k) && (!box || boxInView(rec,k,MIRROR_FRUSTUM))
               : box ? boxInView(rec,k,MIRROR_FRUSTUM) : slotInFrustum(rec.spheres,k*4,MIRROR_FRUSTUM);
@@ -4993,12 +5024,14 @@ void main() {
         rec.viewCount = 0;
         rec.drawCount = 0;
         rec.cameraHiddenCount = 0;
+        rec.floorHiddenCount = 0;
         activeRecords[activeCount++] = rec;
         if (rec.geometry.dynamic) refreshDynamic(rec);
       }
       if (node.instanceData) {
         rec.batch = node;
         rec.count = node.instanceCount;
+        if (!collectingCapture && (node.renderFlags & FLOOR_HIDDEN)) rec.floorHiddenCount = rec.count;
         rec.drawCount = collectingCapture ? 0 : node.drawInstanceCount === undefined ? rec.count : Math.max(0, Math.min(rec.count, node.drawInstanceCount));
         suppressed += rec.count - rec.drawCount;
         // A batch of upward faces above this world height is entirely back-facing
@@ -5025,6 +5058,7 @@ void main() {
       // enter its main, shadow or mirror draws, even when sharing a geometry.
       if (collectingCapture) return;
       if (pastFog(node.geometry, rec.spheres, idx * 4)) { rec.count--; culled++; return; }
+      if (node.renderFlags & FLOOR_HIDDEN) rec.floorHiddenCount++;
       if (node.smokeOpacity === 0 || hiddenFromCamera(node)) {
         rec.cameraHiddenCount++;
         suppressed++;
@@ -6261,7 +6295,7 @@ void main() {
     const crowdEnds = new Int32Array(4), crowdData = new Float32Array(4 * INSTANCE_FLOATS);
     const crowdSlot = (rec, reflect) => {
       if (!reflect) return !rec.offscreen && rec.drawCount === 1 ? 0 : -1;
-      if (!rec.mirrorVisible) return -1;
+      if (!rec.mirrorVisible || rec.mirrorClip) return -1;
       if (!rec.trimMirror) return rec.mirrorCount === 1 && (!reducedCapture || rec.captureChecked || captureInstanceVisible(rec, 0)) ? 0 : -1;
       const slot = rec.mirrorCount - 1;
       for (let k = 0; k < slot; k++) if (rec.mirrorMask[k]) return -1;
@@ -6418,10 +6452,11 @@ void main() {
         if (stage !== matrixStage) continue;
         // Switch in place to preserve equal-depth ordering, including in
         // the reflection where a mixed record is drawn as one complete mesh.
+        const clipFloor = excludeMirror && !cull && rec.mirrorClip;
         if (rigidProgram && !opaque) {
           // Unsplit depth and reflection passes fall back to the full shader
           // for every span whose coverage can vary.
-          const next = solidCoverage(rec, g, part) ? rigidProgram : initial;
+          const next = !clipFloor && solidCoverage(rec, g, part) ? rigidProgram : initial;
           if (program !== next) { program = next; gl.useProgram(program.prog); }
           if (next === programs.solidDepth && !g.depthOffset && !part.farCount) {
             // No material uniforms, offsets or alternate silhouettes in this path.
@@ -6475,8 +6510,8 @@ void main() {
             mesh.lightBeam = beam;
           }
         }
-        const objectClip = g.clipPlane || NO_OBJECT_CLIP;
-        if (objectClip !== program.objectClip) {
+        const objectClip = clipFloor ? floorClip : g.clipPlane || NO_OBJECT_CLIP;
+        if (clipFloor || objectClip !== program.objectClip) {
           gl.uniform4fv(program.u.uObjectClip, objectClip);
           program.objectClip = objectClip;
         }
@@ -6765,8 +6800,10 @@ void main() {
       else if (!cube) ensureMirrorTarget();
       viewFromEye(mirrorEyeViewProj, mirrorProj, mirrorView, mirrorEye);
       extractFrustum(mirrorViewProj, MIRROR_FRUSTUM);
+      const filterFloor = !cameraFeedCapture && target.record?.geometry.filterFloorReflection;
       markMirrorVisible(qualityName === "high" && (target.record?.geometry.trimReflectionInstances || trimPassInstances && target === mirror) && !cameraFeedCapture,
-        qualityName !== "high" && target.record?.geometry.trimReflectionInstances && !cameraFeedCapture);
+        qualityName !== "high" && target.record?.geometry.trimReflectionInstances && !cameraFeedCapture,
+        filterFloor, filterFloor && target.sharerCount && target.record.geometry.reflectionEdges);
       // Every reflector shows in a reflection as its plain glass, but the one being captured.
       reflectorPass = target.record;
       const pg = programs;
