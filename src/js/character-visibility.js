@@ -117,6 +117,11 @@
     }
     box[0] = x0; box[1] = y0; box[2] = z0; box[3] = x1; box[4] = y1; box[5] = z1;
   };
+  // Triangle corners store component offsets (three times the vertex ID).
+  // Node counts include the complete subtree, and child IDs need a signed -1.
+  const offsetsFor = length => length <= 65536 ? Uint16Array : Uint32Array;
+  const rangesFor = count => count <= 65535 ? Uint16Array : Uint32Array;
+  const childrenFor = size => size <= 32768 ? Int16Array : Int32Array;
   // The gallery walls already run in spatial order. Keep neighbouring
   // triangles together and union their bounds bottom up. A first speech
   // bubble then needs neither a median sort nor per-triangle scratch.
@@ -127,14 +132,15 @@
       if (!(f & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
       if (!(flags[f] & 1)) count += Math.max(0, offsets[f + 1] - offsets[f] - 2);
     }
-    const indices = new Uint32Array(count * 3), order = new Uint32Array(count);
+    const Offset = offsetsFor(vertices.length), Range = rangesFor(count);
+    const indices = new Offset(count * 3), order = new Range(count);
     // A complete tree stores each level contiguously. Split the original
     // range evenly across the leaves, retaining the usual twelve-triangle cap.
     let leaves = count ? 1 : 0;
     while (leaves * 12 < count) leaves *= 2;
     const size = Math.max(0, 2 * leaves - 1);
-    const bounds = new Float64Array(size * 6), left = new Int32Array(size), right = new Int32Array(size);
-    const starts = new Uint32Array(size), counts = new Uint32Array(size);
+    const Child = childrenFor(size), bounds = new Float64Array(size * 6), left = new Child(size), right = new Child(size);
+    const starts = new Range(size), counts = new Range(size);
     let n = 0;
     for (let f = 0; f < data.count; f++) {
       if (!(f & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
@@ -188,7 +194,8 @@
       const face = readFace(geometry, index);
       if (face.visibility !== false && face.i.length > 2) count += face.i.length - 2;
     }
-    const indices = new Uint32Array(count * 3), boxes = new Float64Array(count * 6), order = new Uint32Array(count);
+    const Offset = offsetsFor(vertices.length), Range = rangesFor(count);
+    const indices = new Offset(count * 3), boxes = new Float64Array(count * 6), order = new Range(count);
     const keys = new Float64Array(count * 3), split = { left: 0, right: 0 };
     let n = 0;
     for (let i = 0; i < geometry.faces.length;) {
@@ -248,7 +255,7 @@
     }
     // Keep one tree for both character visibility and object outlines. Only the builder needs node objects.
     const size = nodes.length, bounds = new Float64Array(size * 6);
-    const left = new Int32Array(size), right = new Int32Array(size), starts = new Uint32Array(size), counts = new Uint32Array(size);
+    const Child = childrenFor(size), left = new Child(size), right = new Child(size), starts = new Range(size), counts = new Range(size);
     for (let i = 0; i < size; i++) {
       if (!(i & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
       const node = nodes[i];
