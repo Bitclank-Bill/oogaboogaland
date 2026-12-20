@@ -51,9 +51,24 @@
     }
     land.castShadow = false; land.fogPierce = 1;
     if (!canvas && typeof Image === "function") {
-      const image = new Image();
-      image.onload = () => { land.imageSurface = { canvas: image, version: 1, rect: [0,0,1,1], lunar: true, smooth: true }; };
-      image.src = map.jpeg;
+      // The Moon Portraits relief and the sky use the same photograph.
+      // Decode it off the draw path and let both resolutions share one texture.
+      let atlas = cache.get("lunar-atlas");
+      if (!atlas) {
+        const image = new Image();
+        atlas = new Promise(resolve => {
+          image.onload = () => {
+            if (image.decode) image.decode().then(() => resolve(image), () => resolve(image));
+            else resolve(image);
+          };
+          image.onerror = () => resolve(null);
+        });
+        image.src = map.jpeg;
+        cache.set("lunar-atlas", atlas);
+      }
+      atlas.then(image => {
+        if (image) land.imageSurface = { canvas: image, version: 1, rect: [0,0,1,1], lunar: true, smooth: true, sharedAtlas: true };
+      });
     }
     BL.pokerMarble.staticMesh(land);
     cache.set(key, land); return land;

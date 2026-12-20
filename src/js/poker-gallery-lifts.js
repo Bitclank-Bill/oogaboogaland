@@ -86,6 +86,8 @@
   const bronze="#905834",ink="#211c1a";
   const mesh=(parts,glass=false)=>{
     const g=BL.pokerMarble.staticMesh(M.merge(...parts));g.castShadow=false;
+    // Panels and door trim are already grouped by fixture.
+    g.visibilityOrdered=true;
     if(glass){g.glassOpacity=.13;g.glassGrazing=.27;}
     return g;
   };
