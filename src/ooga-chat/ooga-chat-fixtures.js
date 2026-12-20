@@ -241,7 +241,7 @@
       return { id: r.id, title: r.title, zone: r.zone, startedAt: r.startedAt, host: { login: host.login, display: host.display || host.login, character: null }, speakers, listeners: r.cast.length + r.feeds.size - speakers, open: !!r.open };
     }).sort((a, b) => b.speakers + b.listeners - a.speakers - a.listeners || b.startedAt - a.startedAt);
     const chats = async () => ({ chats: listing() });
-    const chatInfo = (r) => ({ id: r.id, title: r.title, zone: r.zone, startedAt: r.startedAt, host: r.host, cohosts: [...r.cohosts.keys()], offers: [...r.offers.keys()], open: !!r.open });
+    const chatInfo = (r) => ({ id: r.id, title: r.title, zone: r.zone, startedAt: r.startedAt, ...(r.zone === "live" ? { gameplay: { phase: r.sample ? "live" : "paused" } } : {}), host: r.host, cohosts: [...r.cohosts.keys()], offers: [...r.offers.keys()], open: !!r.open });
     // How a sample answers a co-host offer, a moment after it is made: Sample Pebble accepts, Sample Otter says not now,
     // and everyone else leaves it open, so a host sees every state (docs/ooga-chat-hosts.md, Roles).
     const COHOST_ANSWERS = { "sample-pebble": true, "sample-otter": false };

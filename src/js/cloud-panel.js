@@ -109,7 +109,7 @@
     t.face = chatFace(p);
     t.look = look; t.hand = p.hand || ""; t.lower = own; t.micPressed = blocked; t.micDisabled = self && !own;
     t.micWords = speaker ? `${p.display}: ${BL.hud.voiceWords(look, self, blocked, p.login)}` : "";
-    t.rank = p.rank || ""; t.request = p.request || ""; t.chat = true; t.walking = speaker && !!p.walking; t.reconnecting = !!p.reconnecting;
+    t.rank = p.rank || ""; t.request = p.request || ""; t.chat = true; t.reconnecting = !!p.reconnecting;
   };
   let menu = null;
   const lower = () => { const link = inChat() ? chatLink : net; return link.setHand(false, link.state.handTone); };
@@ -399,7 +399,7 @@
       chatMode = on;
       tiles.clear();
       chatDrawn = drawnVersion = -1;
-      if (on) hosts = BL.chatHosts.create({ node: panel, head: panel.querySelector(".panel-title"), space: spaceOf(), chats: { list: calls.list, start: calls.start, preview: calls.preview, open: (entry) => openChat(entry), leave: () => calls.leave(), request: calls.request, hear: calls.hear },
+      if (on) hosts = BL.chatHosts.create({ node: panel, head: panel.querySelector(".panel-title"), space: spaceOf(), chats: { media: calls.gameplay, list: calls.list, start: calls.start, preview: calls.preview, open: (entry) => openChat(entry), leave: () => calls.leave(), request: calls.request, hear: calls.hear },
         joinVoice: () => calls.media.join(), faceOf: (c) => BL.characters.get(c) ? faceUrl(c) : "", toast: (text) => BL.hud.toast(text), shown: () => showing,
         // A preview's portraits as this panel draws a chat's: the Ooga, else the GitHub picture, never Ooga Chat's paths.
         rowFace: chatFace,
@@ -423,7 +423,8 @@
     hosts.update({ session: me ? { identity: me } : null, room, voice: v, device: { online: navigator.onLine !== false }, audience: s.audience });
     if (room && !messages) messages = roomMessages();
     messages?.update(s, me);
-    if (!room && me && new URLSearchParams(location.search).get("goLive") === "1") {
+    if (!room && me && params.get("goLive") === "1") {
+      params.delete("goLive");
       const url = new URL(location.href);
       url.searchParams.delete("goLive");
       history.replaceState(history.state, "", url);

@@ -9,7 +9,7 @@
 // on a portrait or Enter or Space on a focused tile (a hosted chat's tile menu) and on a raised hand whose tile says
 // `lower`, the visitor's own (it returns whether the hand comes down); any other hand's press is its portrait's. Returns:
 //   draw(items, describe)  one pass in the list's order: `describe(item, tile)` writes each item into one scratch tile
-//                          ({ id, display, role, source, walking, face, look, hand, lower, self, micDisabled, micPressed, micWords, and
+//                          ({ id, display, role, source, face, look, hand, lower, self, micDisabled, micPressed, micWords, and
 //                          and a hosted chat's `rank` and `request` as `data-` attributes, `chat` saying "speaking",
 //                          and `reconnecting`: a dropped one's tile dimmed in its place, Reconnecting… for its role).
 //                          A tile's nodes are kept by id, only changed fields are written, a tile moves only when out
@@ -43,7 +43,7 @@
   };
   const create = (list, { mic = () => {}, menu = null, lower = () => false } = {}) => {
     const tiles = new Map();
-    const tile = { id: "", display: "", role: "listener", source: "", walking: false, face: "", look: "", hand: "", lower: false, self: false, micDisabled: true, micPressed: false, micWords: "", rank: "", request: "", chat: false, reconnecting: false };
+    const tile = { id: "", display: "", role: "listener", source: "", face: "", look: "", hand: "", lower: false, self: false, micDisabled: true, micPressed: false, micWords: "", rank: "", request: "", chat: false, reconnecting: false };
     let mark = 0, current = null;
     const build = (id) => {
       const li = make("li", "cloud-tile"), face = make("span", "cloud-face"), portrait = make("span", "cloud-portrait");
@@ -96,7 +96,7 @@
       entry.portrait.replaceChildren(img);
     };
     const paint = (entry) => {
-      const t = tile, speaker = t.role === "speaker", source = speaker ? t.walking ? "world" : t.source : "";
+      const t = tile, speaker = t.role === "speaker", source = speaker ? t.source : "";
       if (entry.li.dataset.self !== String(t.self)) entry.li.dataset.self = String(t.self);
       if (entry.li.dataset.role !== t.role) entry.li.dataset.role = t.role;
       if (entry.li.dataset.source !== source) entry.li.dataset.source = source;
@@ -136,7 +136,7 @@
       const active = document.activeElement, held = active && active.parentElement === list ? active : null;
       let i = 0;
       for (const item of items) {
-        tile.walking = tile.lower = false;
+        tile.lower = false;
         describe(item, tile);
         let entry = tiles.get(tile.id);
         if (!entry) tiles.set(tile.id, entry = build(tile.id));
@@ -154,7 +154,7 @@
     };
     const repaint = (describe) => {
       for (const entry of tiles.values()) if (entry.li.dataset.role === "speaker") {
-        tile.walking = tile.lower = false;
+        tile.lower = false;
         describe(entry.item, tile);
         paint(entry);
       }

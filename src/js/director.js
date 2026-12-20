@@ -347,6 +347,7 @@
     if (transition) return false;
     // Leaving a scene leaves the public outdoor scope at once, before the fade, and stays out of it until the transition
     // settles, whatever the old scene's last frames report (outdoor-scope.js `hold`); the next scene reports after.
+    window.BL.gameplayCapture.pause();
     window.BL.outdoorScope.hold(true);
     controlsHelp.close();
     const deepReturn = active?.id === "deep" && id === "hub" && place === "timechain";
@@ -885,6 +886,7 @@
       active.input.update(); drawFade(); return;
     }
     const drawn = renderer.render(active.root, active.camera, active.renderOpts, activeMeshRigs);
+    if (!transition && firstPlayable) BL.gameplayCapture.frame(active, sceneCanvas, drawn);
     if (drawn && !firstPlayable && !curtain.isConnected && !inputHeld && !transition) {
       firstPlayable = true;
       mark("first-playable");

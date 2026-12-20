@@ -180,7 +180,7 @@
   display: grid; justify-items: center; gap: 6px; padding: 12px 8px; border: 2px solid var(--stone-dk); border-radius: 8px;
   background: rgba(0, 0, 0, 0.25); color: var(--paper); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
 }
-.hc-zone-card[aria-checked="true"] { border-color: var(--accent); background: rgba(216, 137, 43, 0.14); }
+.hc-zone-card[aria-checked="true"] { border-color: var(--lagoon, #5cbab6); background: rgba(92, 186, 182, 0.14); }
 .hc-zone-card:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .hc-zone-art svg { display: block; width: auto; height: 44px; shape-rendering: crispEdges; }
 .hc-start-why { margin: 0; color: #ffb4a6; font-size: 11px; }
@@ -477,4 +477,40 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
     }
     body:has(:is(#chat-panel, #cloud-messages) .commons-emoji[aria-expanded="true"]) .reaction-picker-grid { min-height: 0; }
   }
+}
+
+/* A stable viewing area as the publisher turns a phone. The source retains its own framing. */
+.hc-gameplay { display: grid; flex: 0 0 auto; gap: 6px; margin: 6px 12px; min-width: 0; }
+.hc-gameplay [hidden], .hc-gameplay[hidden], .panel[data-space="list"] .hc-gameplay { display: none; }
+.hc-live-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.hc-live-controls .foot-button { min-height: 44px; margin: 0; }
+.hc-sound[aria-pressed="true"] { border-color: var(--lagoon, #5cbab6); }
+.hc-sound-level { width: min(108px, 30%); min-height: 44px; accent-color: var(--lagoon, #5cbab6); }
+.hc-screen { display: grid; width: 100%; height: min(28dvh, 260px); background: #080d10; border-radius: 10px; overflow: hidden; }
+.hc-picture { display: block; width: 100%; height: 100%; min-height: 0; min-width: 0; object-fit: contain; background: #080d10; }
+@media (max-height: 520px) {
+  .hc-gameplay { max-height: 38dvh; overflow: auto; }
+  .hc-screen { height: 22dvh; }
+}
+.hc-start-label[hidden] { display: none; }
+:is(.oc, #cloud-panel) .hc-live-controls .foot-button {
+  border-radius: var(--ui-r-btn); font: 650 13px var(--ui-font); text-transform: none; letter-spacing: normal; padding: 0 10px;
+}
+:is(.oc, #cloud-panel) :is(.hc-start-go, .hc-chats-head, .hc-live-controls) .foot-primary:enabled {
+  background: linear-gradient(var(--action-top, #e2a04a), var(--action-bottom, #d8892b));
+  color: var(--accent-ink, #23180b); border-color: transparent;
+}
+:is(.oc, #cloud-panel) :is(.hc-start, .hc-gameplay) button:focus-visible { outline: 2px solid var(--accent, #d8892b); }
+.hc-gameplay .help { font: 500 13px var(--ui-font); margin: 0; }
+/* An open picture needs more than the default thumb drawer. Restore its saved size on close. */
+@media (pointer: coarse) and (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .sheet[data-open="true"][data-dock="bottom"]:has(#cloud-panel:not([hidden])[data-space="on"] .hc-gameplay:not([hidden])) {
+    top: auto !important; bottom: 0 !important; height: min(76dvh, var(--chat-viewport, 100dvh)) !important; max-height: none !important;
+  }
+  #cloud-panel:has(.hc-gameplay:not([hidden])) { overflow-y: auto; }
+  .hc-gameplay .hc-screen { height: min(22dvh, 205px); }
+}
+@media (pointer: coarse) and (max-height: 500px) {
+  .hc-gameplay:has(.hc-picture) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .hc-gameplay .hc-screen { grid-row: span 2; height: 35dvh; }
 }

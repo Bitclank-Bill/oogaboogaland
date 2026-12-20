@@ -157,7 +157,11 @@
     const m = controller();
     if (msg.you && typeof msg.you === "object") chat.you = msg.you;
     // The chat's own word (its host, co-hosts and open stage): on the snapshot, and again whenever it changes.
-    if (msg.chat && typeof msg.chat === "object") chat.chat = msg.chat;
+    if (msg.chat && typeof msg.chat === "object") {
+      chat.chat = msg.chat;
+      if (msg.chat.zone === "none") chat.zone = "none";
+    }
+    if (msg.type === "snapshot") chat.connection = msg.connection;
     if (msg.type === "roomText") {
       const line = BL.oogaChatRoster.roomLine(chat, msg, roster.get(msg.participantId));
       if (!line || chat.textIds.includes(line.id)) return;
@@ -375,6 +379,7 @@
   if (fixture) addEventListener("DOMContentLoaded", () => fixtureAdapter().catch(() => {}), { once: true });
   BL.chatCall = {
     open, leave, request, list, start, preview, identity, available, fixture,
+    gameplay: (id) => transport().media(boot(), id),
     hear(fn) { heard.add(fn); return () => heard.delete(fn); },
     subscribe(fn) { subs.add(fn); return () => subs.delete(fn); },
     get media() { return controller(); },

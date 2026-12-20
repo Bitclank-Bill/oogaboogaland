@@ -234,3 +234,13 @@ test("the configs keep staging and production apart, and the edge apart from the
   assert.equal(production.vars.SITE_ORIGIN, "https://ooga.chat");
   assert.equal(production.workers_dev, false, "one production origin for cookies and callbacks");
 });
+
+test("a canonical room path serves the app in place without disclosing the room or redirecting to the island", async () => {
+  const env = edge({ ASSETS: { fetch: async (request) => new Response(new URL(request.url).pathname) } });
+  for (const path of ["/abc1234567890_-Z", "/short", "/abcdefghijklmnop/other"]) {
+    const response = await route(new Request("https://ooga.chat" + path), env);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("location"), null);
+    assert.equal(await response.text(), path.length === 17 ? "/" : path);
+  }
+});

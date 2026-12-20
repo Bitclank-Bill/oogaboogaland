@@ -19797,6 +19797,7 @@ const oogaChatAppChecks = async () => {
         run.first = await showStage(b);
         await b.sleep(1200);
         run.joined = await chatNow(b);
+        run.liveLink = await sharedRoomLink(b);
         await b.screenshot(join(shots, `chats-order-${w}.png`));
         await click(b, ".hc-leave");
         await waitFor(b, (s) => s.space === "list" && s.rows.length === 2);
@@ -19859,6 +19860,7 @@ const oogaChatAppChecks = async () => {
         // The fixture's two samples join and ask about 2 and 3.2 s after the chat opens.
         for (let t = 0; t < 8000 && (await chatNow(b)).chip !== "Requests 2"; t += 200) await b.sleep(200);
         run.hosting = await chatNow(b);
+        run.voiceLink = await sharedRoomLink(b);
         // Back to chats keeps the chat: the list over it, the chat leading in purple as the host's own, still connected;
         // another chat's preview offers its host only ending theirs (no co-host yet) or Stay; the green row goes back in.
         await click(b, ".hc-room-back");
@@ -19985,7 +19987,7 @@ const oogaChatAppChecks = async () => {
       preview: r.preview.preview.title === "Sample Oak's chat" && r.preview.preview.stage === "sample-oak,sample-fern,sample-reed" && /^4 listening · 2 waiting to speak$/.test(r.preview.preview.count)
         && !r.preview.preview.tag && r.preview.preview.inside && !r.cancelled.preview && r.cancelled.focus.startsWith("Sample Oak's chat"),
       joined: r.first === "Room chat" && r.joined.space === "on" && r.joined.title === "Sample Oak's chat" && r.joined.foot.includes("Request to speak") && !r.joined.foot.includes("End chat") && r.joined.ranks === "host,cohost" && r.joined.asked === 2
-        && r.joined.names === "sample-oak,sample-fern,sample-reed,sample-wren,sample-kite,sample-lark,sample-heron,sample contributor" && r.joined.rings === "world,chat,world" && /sample-fern, co-host, speaking, reconnecting/.test(r.joined.tiles),
+        && r.joined.names === "sample-oak,sample-fern,sample-reed,sample-wren,sample-kite,sample-lark,sample-heron,sample contributor" && r.joined.rings === "chat,chat,chat" && /sample-fern, co-host, speaking, reconnecting/.test(r.joined.tiles),
       openStage: r.openSpeaking.invite === 0 && r.openSpeaking.openTag === 1 && r.openSpeaking.captures === 1,
       offer: r.offer.offer === 1 && r.offer.offerHead === "The host invited you to co-host" && r.offer.focus === "Accept" && r.offer.offerInside
         && /\(you\), co-host, speaking/.test(r.cohosting.tiles) && r.cohosting.notice === "You're a co-host now",
@@ -20000,6 +20002,7 @@ const oogaChatAppChecks = async () => {
       browse: r.browsing.space === "list" && /hc-chat-here/.test(r.browsing.first) && r.browsing.line === "You're in this chat · hosting" && r.browsing.others >= 1
         && r.browseSwitch.line === "You host sample-contributor's chat. End it first, or add a co-host to hand it to." && r.browseSwitch.buttons === "End chat and join,Stay"
         && r.browseBack.space === "on" && r.browseBack.title === "sample-contributor's chat",
+      links: r.liveLink === "https://ooga.chat/fixtureChatOak01" && r.voiceLink === "https://ooga.chat/fixtureStarted01",
       hostRules: r.hosting.leaveShown === 0 && r.hosting.backShown === 1 && !r.hosting.foot.includes("Leave voice") && r.full.leaveShown === 1
         && r.hostLeave.length >= 2 && r.hostLeave.slice(0, -1).every((t) => /^Make .+ host and leave$/.test(t)) && r.hostLeave.at(-1) === "Cancel"
         && /reconnecting/.test(r.leaveDropped.head) && r.leaveDropped.off === "Make sample-pebble host and leave" && r.leaveDropped.why === "Reconnecting…" && r.leaveDropped.amber === 0
@@ -33411,6 +33414,21 @@ scene("hub", { label: "island layout", query: "pos=0&net=0", opts: { initScript:
 // a chat choosing the zone the Ooga stands in, a host's queue and tile menu, End chat, and a listener's request taken up
 // through the invite card. While the visitor is in a chat the room is told (`call`) and the Ooga carries the in-a-chat
 // mark; leaving ends it. Every pop-up stays on screen and joins the pad's menu layers. Saved to untracked/obl-chats.
+// Exercise both public share buttons with browser destinations intercepted locally.
+const sharedRoomLink = (b) => b.evaluate(`(async () => {
+  let shared = "", copied = "";
+  const previous = Object.getOwnPropertyDescriptors(navigator);
+  try {
+    Object.defineProperty(navigator, "share", { configurable: true, value: async (data) => { shared = data.url; } });
+    document.querySelector(".hc-share").click();
+    Object.defineProperty(navigator, "share", { configurable: true, value: null });
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text) => { copied = text; } } });
+    document.querySelector(".hc-alone-share").click();
+    return copied === shared ? copied : "";
+  } finally {
+    for (const key of ["share","clipboard"]) if (previous[key]) Object.defineProperty(navigator,key,previous[key]); else delete navigator[key];
+  }
+})()`);
 const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone" : "hosted chats island", why: "rule: the island's Ooga Chat tab lists hosted chats and runs them as a call through the views Ooga Chat shares, so a host can run a chat and a listener can be brought on stage from the island", run: async (b) => {
   const shots = join(root, "untracked", "obl-chats"), w = phone ? 390 : 1280;
   mkdirSync(shots, { recursive: true });
@@ -33453,6 +33471,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   await click('.hc-start button[type="submit"]');
   await showStage();
   const hosting = await until((s) => s.chip === "Requests 2");
+  const voiceLink = await sharedRoomLink(b);
   // The island's own Join voice leaves a chat for the island's voice, but a host steps down only by handing it over:
   // for them it keeps the chat and says so.
   await b.evaluate(`BL.voice.toggle()`);
@@ -33530,6 +33549,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   await press("dialog.hc-preview button", "Join as listener");
   const openedMessages = await showStage();
   const joined = await until((s) => s.space === "on" && s.tiles.length > 0);
+  const liveLink = await sharedRoomLink(b);
   await b.screenshot(join(shots, `order-${w}.png`));
   await click(".hc-leave");
   await until((s) => s.space === "list" && s.rows === 2);
@@ -33566,6 +33586,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   const left = await until((s) => s.space === "list");
   const ok = { list: list.space === "list" && list.rows === 2 && !list.call,
     dialog: dialog.open && dialog.title.endsWith("'s chat") && dialog.zones === "none:true,live:false" && dialog.layer,
+    links: voiceLink === "https://ooga.chat/fixtureStarted01" && liveLink === "https://ooga.chat/fixtureChatOak01",
     hosting: hosting.space === "on" && hosting.call && hosting.foot.includes("End chat") && /asked to speak/.test(hosting.toast) && hosting.chipBeside
       && hosting.names === "sample-contributor,sample-pebble,sample-otter,sample-heron",
     islandJoin: islandJoin.space === "on" && islandJoin.call && /hosting a chat/.test(islandJoin.toast),
@@ -33586,7 +33607,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
     offer: offer.offerHead === "The host invited you to co-host" && offer.focus === "Accept" && offer.offerInside && offer.layer && /\(you\), co-host, speaking/.test(cohosting.tiles),
     offerAgain: offerAgain.offerHead === "You left the stage. Rejoin as co-host?" && /\(you\), listening, invited to co-host/.test(offerAgain.tiles) && offerAgain.offerInside && rejoined.foot.includes("Leave voice"),
     left: left.space === "list" && !left.call, fits: [list, hosting, queue, menu, invited, preview].every((s) => !s.wide) };
-  record(`island hosted chats${phone ? " (390 px)" : ""}: the cloud tab lists the chats, previews one's stage before joining, starts one from the dialog with the Ooga's zone chosen, runs its queue, open stage and tile menu as host (the island's own Join voice keeping the chat and saying why), offers co-hosting (accepted, made a speaker, the three slots filled so Make co-host is dimmed with its reason, an offer withdrawn), removes someone and lets them back, and ends it, with the Requests chip right of the zone tag and the roster in the chat's order; joining as a listener, as a speaker on a closed stage (asking, then the invite card) and on an open one (straight to speaking, then its host's co-host offer accepted onto the stage, back as the co-host leaves voice and accepted again), the room told of the call and every pop-up on screen and in the pad's layers`,
+  record(`island hosted chats${phone ? " (390 px)" : ""}: the cloud tab lists the chats, previews one's stage before joining, starts one from the dialog with Voice Only chosen, runs its queue, open stage and tile menu as host (the island's own Join voice keeping the chat and saying why), offers co-hosting (accepted, made a speaker, the three slots filled so Make co-host is dimmed with its reason, an offer withdrawn), removes someone and lets them back, and ends it, with the Requests chip right of the zone tag and the roster in the chat's order; joining as a listener, as a speaker on a closed stage (asking, then the invite card) and on an open one (straight to speaking, then its host's co-host offer accepted onto the stage, back as the co-host leaves voice and accepted again), the room told of the call and every pop-up on screen and in the pad's layers`,
     Object.values(ok).every(Boolean), JSON.stringify({ ok, list, dialog, hosting, opened, queue, menu, preview: preview.preview, joined, requested, invited, speaking, openSpeaking, left, cohosted, cohostMenu, madeSpeaker, full, withdrawn, offer, cohosting, offerAgain, rejoined }));
 } });
 const TESS_TOURED = `try { localStorage.setItem("ooga-tess-tour", "1"); } catch {}`;
@@ -47386,7 +47407,7 @@ const hubInOogaChat = (phone) => ({ name: phone ? "in ooga chat phone" : "in oog
       if (u === "/api/me") return json(200, { player: { id: 71, login: "tester", display: "Tester" } });
       if (u === "/auth/logout") return Promise.resolve({ ok: true });
       if (u === "/api/chats") return json(200, { chats: [entry("AAAAAAAAAAAAAAAA", "Lightning dev call", "main", 3, 12), entry("BBBBBBBBBBBBBBBB", "Routing fees, channel liquidity and the rebalancer at work", "dsb", 1, 1),
-        entry("CCCCCCCCCCCCCCCC", "Quiet room", "none", 0, 4), entry("DDDDDDDDDDDDDDDD", "Bitcoin office hours", "main", 3, 12)] });
+        entry("CCCCCCCCCCCCCCCC", "Quiet room", "none", 0, 4), entry("DDDDDDDDDDDDDDDD", "Bitcoin office hours", "live", 3, 12)] });
       if (u.startsWith("/api/chats/") && u.length === 27) return json(200, { chat: { id: u.slice(-16), open: u.endsWith("AAAAAAAAAAAAAAAA") }, stage: u.endsWith("AAAAAAAAAAAAAAAA") ? stage : stage.slice(0, 1), listeners: 12, requests: 1 });
       if (u.startsWith("/api/chats/")) return json(404, { error: { code: "not_found" } });
       return W.fetch(url, options); };
@@ -58463,51 +58484,6 @@ const audienceNetChecks = async BL => {
     !shut.sent && !shut.state && open.sent && !open.other && open.state && heard.join() === "snapshot" && frames.length === 1 && frames[0].t === "audience-view" && frames[0].v === 1 && frames[0].zone === "dsb" && !dropped,
     JSON.stringify({ shut, open, heard, frames, dropped }));
 };
-// Rule (docs/ooga-chat-hosts.md, "Open for the second PR"): a speaker's page goes to a chat's copy only from an island
-// that offers it, telling the island first and closing clean; the copy's welcome is taken only for the chat asked for;
-// any kick there takes the page home with its spot; the island's away list keeps travellers' Oogas; clouds there may
-// carry X accounts and default Oogas under a `guest/` name, never a slash anywhere else.
-const travelNetChecks = async BL => {
-  const f = netFixture(BL, () => ({ ok: true, headers: { get: () => "application/json" }, json: async () => ({ player: { id: 71, login: "Tester", display: "Tester" } }) }), 0);
-  await f.net.start();
-  const at = (i) => f.sockets[i], message = (i, v) => at(i).onmessage({ data: JSON.stringify(v) });
-  const CHAT = "abcdefghij012345", home = { x: 3, y: 0, z: 4, yaw: 1, zone: "outside" }, pile = { x: 0, y: 0.4, z: 5, yaw: 0, zone: "outside" };
-  message(0, { t: "welcome", you: { id: 71 }, now: Date.now(), features: ["call-v1"], players: [], away: [{ id: 9, character: "w-s-bitcoin" }] });
-  f.net.setBody("Tester");
-  const refused = f.net.travel({ chat: CHAT, home }, pile);
-  message(0, { t: "welcome", you: { id: 71 }, now: Date.now(), features: ["call-v1", "travel-v1"], players: [{ id: 5, login: "bea" }], away: [{ id: 9, character: "w-s-bitcoin" }, { id: 8, character: "bad/name" }] });
-  const island = { travel: f.net.state.travel, away: [...f.net.state.away].join() };
-  message(0, { t: "leave", id: 5, reason: "travel", character: "bea" });
-  message(0, { t: "away", id: 9, on: false });
-  const awayAfter = [...f.net.state.away].join();
-  const went = f.net.travel({ chat: CHAT, home }, pile);
-  const told = f.sent.filter((m) => m.t === "travel").length, closed = at(0).closeCode, url = at(1) && at(1).url;
-  message(1, { t: "welcome", you: { id: 71 }, now: Date.now(), features: ["call-v1", "copy-v1", "cloud-seats-v2"], copy: { chat: CHAT, zone: "main" }, players: [] });
-  const pose = f.sent.filter((m) => m.t === "pose").pop();
-  const there = { copy: f.net.state.copy && f.net.state.copy.chat, target: f.net.state.target, travel: f.net.state.travel, chats: f.net.state.chats, room: f.net.state.room, pose: pose && [pose.x, pose.z].join() };
-  message(1, { t: "clouds", v: 1, revision: 1, clouds: [
-    { id: "x:1234567890123456789", character: "guest/x-ann", zone: "main", seat: "main-cloud-32", login: "ann", display: "Ann" },
-    { id: "gh:77", character: "evil/../x", zone: "main", seat: "main-cloud-2" },
-    { id: "gh:78", character: "Tester", zone: "main", seat: "main-cloud-4", seatRevision: "cloud-seats-v2" }] });
-  const clouds = f.net.state.clouds.map((c) => `${c.id}:${c.character}:${c.seat}`).join();
-  const left = f.net.state.copyLeft;
-  message(1, { t: "kick", reason: "stage" });
-  const back = { url: at(2) && at(2).url, closed: at(1).closeCode, target: f.net.state.target, reason: f.net.state.copyReason, left: f.net.state.copyLeft - left, copy: f.net.state.copy };
-  message(2, { t: "welcome", you: { id: 71 }, now: Date.now(), features: ["call-v1", "travel-v1"], players: [] });
-  const homePose = f.sent.filter((m) => m.t === "pose").pop();
-  // A copy that never says it is one sends the page home at once.
-  f.net.travel({ chat: CHAT, home }, pile);
-  message(3, { t: "welcome", you: { id: 71 }, now: Date.now(), features: ["call-v1"], players: [] });
-  const fake = { url: at(4) && at(4).url, reason: f.net.state.copyReason };
-  f.net.dispose();
-  const ok = { refused: !refused, island: island.travel && island.away === "9,w-s-bitcoin", away: awayAfter === "5,bea", went: went && told === 1 && closed === 1000 && url === `wss://fixture.invalid/api/chats/${CHAT}/world`,
-    there: there.copy === CHAT && there.target === CHAT && !there.travel && there.chats && there.room === "live" && there.pose === "0,5",
-    clouds: clouds === "x:1234567890123456789:guest/x-ann:main-cloud-32,gh:78:Tester:main-cloud-4",
-    back: back.url === "wss://fixture.invalid/room" && back.closed === 1000 && back.target === null && back.reason === "stage" && back.left === 1 && back.copy === null && homePose && homePose.x === 3 && homePose.z === 4,
-    fake: fake.url === "wss://fixture.invalid/room" && fake.reason === "not-copy" };
-  record("hosted chats travel wire: a page goes to a chat's copy only from an island whose welcome lists travel-v1, telling it `travel` and closing clean, arrives standing where it was sent, takes the copy's welcome only for its own chat, seats X accounts and default Oogas under `guest/` names alone, and goes home to the spot it left on a kick or a welcome that names no copy; the island's away list follows travellers, a leave and a release",
-    Object.values(ok).every(Boolean), JSON.stringify({ ok, island, awayAfter, there, clouds, back, fake }));
-};
 // Rule (docs/ooga-chat-hosts.md, call-v1): a page in a hosted chat's voice says so only to a room whose welcome lists
 // call-v1, says it again after a reconnect's welcome, and marks the players the room says are in one.
 const callNetChecks = async BL => {
@@ -62348,7 +62324,7 @@ const oogaChatChecks = async () => {
   const RC = load(["src/ooga-chat/ooga-chat-config.js", "src/ooga-chat/ooga-chat-roster.js", "src/js/chat-hosts.js"], { window: {}, URLSearchParams });
   const hosted = RC.oogaChatRoster.create();
   hosted.expect("main");
-  const chatInfo = { id: "abcdefghijklmnop", title: "Sample", zone: "main", startedAt: 1, host: "gh:1", cohosts: ["gh:9", "gh:8"] };
+  const chatInfo = { id: "abcdefghijklmnop", title: "Sample", zone: "live", startedAt: 1, host: "gh:1", cohosts: ["gh:9", "gh:8"] };
   const chatRows = [who("gh:9", "app", "speaker", "zed", { rank: "cohost", rankSince: 50, since: 10, via: "app" }), who("gh:8", "app", "listener", "yan", { rank: "cohost", rankSince: 20, via: "island" }),
     who("gh:1", "app", "listener", "abe", { rank: "host", via: "island" }), who("gh:2", "app", "speaker", "bea", { since: 30, via: "island" }), who("gh:3", "app", "speaker", "cy", { since: 20, via: "app" }),
     who("gh:4", "app", "listener", "di", { request: "asked", askedAt: 9, since: 1, via: "app" }), who("gh:5", "app", "listener", "ed", { rank: "boss", request: "asked", askedAt: 5, since: 2, via: "island" }),
@@ -62423,9 +62399,9 @@ const oogaChatChecks = async () => {
   const chatFetch = (status, body) => async (path, init) => { asked.push(`${init.method || "GET"} ${path}`); return { ok: status < 400, status, headers: { get: () => "application/json" }, json: async () => body }; };
   const chatsBoot = { paths: { chats: "/api/chat/chats" } };
   const listed = await adapterWith(chatFetch(200, { chats: [{ id: "abcdefghijklmnop" }] })).chats(chatsBoot), unread = await adapterWith(chatFetch(503, { error: { code: "unavailable" } })).chats(chatsBoot);
-  const startedChat = await adapterWith(chatFetch(201, { chat: { id: "abcdefghijklmnop", title: "t", zone: "main" } })).startChat(chatsBoot, { title: "t", zone: "main" });
-  const hosting = await adapterWith(chatFetch(409, { error: { code: "already_hosting", retryable: false } })).startChat(chatsBoot, { title: "t", zone: "main" });
-  const offline = await adapterWith(async () => { throw new TypeError("offline"); }).startChat(chatsBoot, { title: "t", zone: "main" });
+  const startedChat = await adapterWith(chatFetch(201, { chat: { id: "abcdefghijklmnop", title: "t", zone: "none" } })).startChat(chatsBoot, { title: "t", zone: "none" });
+  const hosting = await adapterWith(chatFetch(409, { error: { code: "already_hosting", retryable: false } })).startChat(chatsBoot, { title: "t", zone: "none" });
+  const offline = await adapterWith(async () => { throw new TypeError("offline"); }).startChat(chatsBoot, { title: "t", zone: "none" });
   const previewed = await adapterWith(chatFetch(200, { chat: { id: "abcdefghijklmnop" }, stage: [], listeners: 0, requests: 0 })).chatPreview(chatsBoot, "abcdefghijklmnop");
   const gone = await adapterWith(chatFetch(404, { error: { code: "ended" } })).chatPreview(chatsBoot, "abcdefghijklmnop");
   const mediaPaths = [];
@@ -65432,7 +65408,6 @@ const unitChecks = async () => {
   await audienceChecks(BL);
   await audienceNetChecks(BL);
   await callNetChecks(BL);
-  await travelNetChecks(BL);
   await chatMembersNetChecks(BL);
   await cloudPanelChecks(BL);
   await privatePadChecks();

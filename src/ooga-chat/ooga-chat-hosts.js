@@ -24,7 +24,7 @@
     return url;
   };
   const create = (ctx, { node, head, space }) => {
-    const c = ctx.chats, chats = { list: () => c.call("chats"), start: (body) => c.call("startChat", body), preview: (id) => c.call("chatPreview", id),
+    const c = ctx.chats, chats = { media: (id) => c.call("media", id), list: () => c.call("chats"), start: (body) => c.call("startChat", body), preview: (id) => c.call("chatPreview", id),
       open: c.open, leave: c.leave, request: c.request, hear: c.hear };
     let last = null;
     const openIsland = () => {

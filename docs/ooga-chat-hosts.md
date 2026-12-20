@@ -356,3 +356,9 @@ Everything audience protocol 1 has (docs/ooga-chat-app.md), with these differenc
 ### Gameplay signaling
 
 The authenticated media route accepts `gameplay` only inside a Go Live room. The island host publishes one picture and one game-audio track. Each viewer negotiates a separate receive session after Watch gameplay. The server binds each negotiation to the current socket. The room reserves at most 25 seats including in-flight negotiations, expires incomplete negotiations after 30 seconds and releases them on close. A paused or stopped publication drains all of its viewers. The stage, voice leases and room text continue. Stop gameplay converts the chat to Voice Only and releases the directory reservation.
+
+### Share and Watch
+
+Both Share buttons and clipboard fallback use `https://ooga.chat/<chat-code>`. The edge serves the standalone app in place for a 16-character room code. The normal sign-in and room preview still apply. Opening the address never opens the island or subscribes to video.
+
+Watch gameplay creates a receive peer. Closing it discards the picture and Soundscape together. All stage audio remains independent. The pilot allows the public surface of the mainland and DSB, plus confirmed public Ember Den areas away from private hands. Other scenes and transitions pause. Only the host can resume, explicitly. A single game video track targets 720p at 30 fps, capped at source resolution, with a 360p fallback. Playback preserves the source shape across rotation.
