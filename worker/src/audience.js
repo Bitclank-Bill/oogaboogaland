@@ -186,6 +186,15 @@ export class Audience extends DurableObject {
         this.chat = { ...chat, zone: restoredMode(chat.zone) };
         this.roles = createRoles({ saved: await ctx.storage.get("roles") });
       }
+      // Retire pre-pilot attachments on wake. Persist the retry before forgetting the original room.
+      const pending = await ctx.storage.get("copyGone");
+      this.retiring = typeof pending === "string" && CHAT_ID.test(pending) ? pending : null;
+      if (chat && !isChatLand(chat.zone) && CHAT_ID.test(chat.id)) {
+        this.retiring = chat.id;
+        await ctx.storage.put({ chat: this.chat, copyGone: chat.id });
+      }
+      if (this.retiring || await ctx.storage.get("copy") !== undefined || await ctx.storage.get("looks") !== undefined)
+        await ctx.storage.delete(["copy", "looks"]);
       // An older save's words are a bare `on` for the chat it held.
       this.islandWords = new Map(((await ctx.storage.get("islandWords")) || []).map(([id, w]) => [id, typeof w === "boolean" ? { on: w, chat: chat && chat.id } : w])
         .filter(([, w]) => w && CHAT_ID.test(w.chat || "")));
@@ -243,6 +252,7 @@ export class Audience extends DurableObject {
       this.cloudsSig = (await ctx.storage.get("cloudsSig")) ?? "[]";
       this.cloudsChanged();
       this.inspect.woke(this.sockets.size);
+      if (this.retiring) await this.scheduleAlarm();
     });
   }
 
@@ -541,7 +551,7 @@ export class Audience extends DurableObject {
     if (this.roles) next = Math.min(next, this.roles.nextAt(), this.model.quietUntil());
     // Someone on the stage: look for a silent connection every SWEEP_MS (`sweepSilent`).
     if (this.chat && this.roles && !this.roles.ended && this.stageHeld()) next = Math.min(next, Date.now() + SWEEP_MS);
-    if (this.islandWords.size || this.members.gone) next = Math.min(next, Date.now() + ISLAND_RETRY_MS);
+    if (this.islandWords.size || this.members.gone || this.retiring) next = Math.min(next, Date.now() + ISLAND_RETRY_MS);
     if (next === Infinity) return;
     const current = await this.ctx.storage.getAlarm();
     if (!current || current > next) await this.ctx.storage.setAlarm(next);
@@ -555,6 +565,7 @@ export class Audience extends DurableObject {
     if (this.model.expire(now).length) await this.saveQuiet();
     for (const [id, w] of [...this.islandWords]) await this.sendIsland(id, w);
     await this.sendGone();
+    await this.retireWorld();
     for (const c of [...this.model.conns.values()]) {
       if (c.authUntil <= now) { this.close(c.connId, CLOSE.auth, "auth_required"); continue; }
       if (c.lease && c.lease.state === "pending" && c.lease.until <= now) {
@@ -1059,6 +1070,16 @@ export class Audience extends DurableObject {
     this.background(M.queue);
   }
 
+  // The former Room may still be on the prior version during rollout. Keep retrying until it confirms.
+  async retireWorld() {
+    if (!this.retiring || !this.env.ROOM) return;
+    try {
+      if (!(await this.env.ROOM.getByName(chatName(this.retiring)).copyEnd())?.ok) return;
+    } catch { return; }
+    await this.ctx.storage.delete("copyGone");
+    this.retiring = null;
+  }
+
   /** The chat ended: the island room drops it. Not taken, the word is kept and the alarm sends it again. */
   async sendGone() {
     const chat = this.members.gone;
@@ -1295,7 +1316,7 @@ export class Audience extends DurableObject {
     }
     // Nothing else of an ended chat is kept: its title, host and every account id its roles named go (media cleanup's own
     // bookkeeping stays until it drains). Woken again, the object has no chat and refuses every socket as ended.
-    await this.ctx.storage.delete(["chat", "roles", "meta", "world", "watch", "sourcesSig", "cloudsSig", "quiet", "handoffs", ...(this.islandWords.size ? [] : ["islandWords"])]);
+    await this.ctx.storage.delete(["chat", "roles", "meta", "world", "watch", "sourcesSig", "cloudsSig", "copy", "looks", "quiet", "handoffs", ...(this.islandWords.size ? [] : ["islandWords"])]);
     await this.scheduleAlarm();
   }
 

@@ -16,6 +16,7 @@ import "../../src/js/chat-policy.js";
 export const CHATS_MAX = 20;
 export const START_GAP_MS = 5 * 60 * 1000;
 const STARTS_KEPT = 256;
+const WINDOW_MS = 60000, PER_ACCOUNT = 4, LOOKUPS = 60;
 
 const refuse = (code, extra = {}) => ({ ok: false, code, ...extra });
 const count = (n) => Number.isSafeInteger(n) && n >= 0 ? n : 0;
@@ -45,6 +46,7 @@ export class ChatDirectory extends DurableObject {
     ctx.blockConcurrencyWhile(async () => {
       this.chats = new Map((await ctx.storage.get("chats")) || []);
       for (const chat of this.chats.values()) chat.zone = restoredMode(chat.zone);
+      this.attempts = (await ctx.storage.get("attempts")) || [];
       this.members = new Map((await ctx.storage.get("members")) || []);
       this.starts = new Map((await ctx.storage.get("starts")) || []);
       this.voices = new Map((await ctx.storage.get("voices")) || []);
@@ -61,14 +63,21 @@ export class ChatDirectory extends DurableObject {
     const id = Number(host.slice(3));
     if (!Number.isSafeInteger(id) || id <= 0 || host !== "gh:" + id) return refuse("capability_required");
     if (this.checking.has(id) || this.checking.size >= 32) return refuse("rate_limited", { retryable: true });
+    // Both entry points spend the same GitHub quota. Charge failures too, including across wakes.
+    const at = Date.now();
+    this.attempts = this.attempts.filter(([, when]) => at - when < WINDOW_MS);
+    if (this.attempts.length >= LOOKUPS || this.attempts.filter(([who]) => who === id).length >= PER_ACCOUNT)
+      return refuse("rate_limited", { retryable: true, retryAfter: WINDOW_MS / 1000 });
+    this.attempts.push([id, at]);
     this.checking.add(id);
     try {
+      await this.ctx.storage.put("attempts", this.attempts);
       const active = await this.checkMembership(this.env, login, id);
       const now = Date.now();
       if (active !== null) {
         this.members.delete(id);
         if (active) this.members.set(id, now);
-        for (const [key, at] of this.members) if (now - at > MEMBER_TTL || this.members.size > STARTS_KEPT) this.members.delete(key);
+        for (const [key, verified] of this.members) if (now - verified > MEMBER_TTL || this.members.size > STARTS_KEPT) this.members.delete(key);
         await this.ctx.storage.put("members", [...this.members]);
         return active ? null : refuse("capability_required");
       }
@@ -82,13 +91,16 @@ export class ChatDirectory extends DurableObject {
     if (!entry || !CHAT_ID.test(entry.id) || !isChatLand(entry.zone) || !ID.test(entry.host) || typeof entry.title !== "string") return refuse("malformed");
     const info = hostInfo(entry.hostInfo);
     if (!info) return refuse("malformed");
-    const denied = await this.authorize(entry.host, info.login);
+    // Check again after GitHub answers. Another account may have claimed the last stream meanwhile.
+    const unavailable = () => {
+      for (const c of this.chats.values()) if (c.host === entry.host) return refuse("already_hosting");
+      if (entry.zone === "live" && [...this.chats.values()].filter((c) => c.zone === "live").length >= 2) return refuse("streams_full");
+      if (this.chats.size >= CHATS_MAX) return refuse("chats_full", { retryable: true });
+      const last = this.starts.get(entry.host) || 0;
+      if (now - last < START_GAP_MS) return refuse("rate_limited", { retryable: true, retryAfter: Math.ceil((last + START_GAP_MS - now) / 1000) });
+    };
+    const denied = unavailable() || await this.authorize(entry.host, info.login) || unavailable();
     if (denied) return denied;
-    for (const c of this.chats.values()) if (c.host === entry.host) return refuse("already_hosting");
-    if (entry.zone === "live" && [...this.chats.values()].filter((c) => c.zone === "live").length >= 2) return refuse("streams_full");
-    if (this.chats.size >= CHATS_MAX) return refuse("chats_full", { retryable: true });
-    const last = this.starts.get(entry.host) || 0;
-    if (now - last < START_GAP_MS) return refuse("rate_limited", { retryable: true, retryAfter: Math.ceil((last + START_GAP_MS - now) / 1000) });
     this.starts.set(entry.host, now);
     for (const [id, at] of this.starts) if (now - at >= START_GAP_MS || this.starts.size > STARTS_KEPT) this.starts.delete(id);
     this.chats.set(entry.id, { id: entry.id, title: entry.title, zone: entry.zone, host: entry.host, hostInfo: info, startedAt: now, speakers: 0, listeners: 0 });

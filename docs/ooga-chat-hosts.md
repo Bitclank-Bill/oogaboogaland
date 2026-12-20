@@ -367,7 +367,7 @@ The authenticated media route accepts `gameplay` only inside a Go Live room. The
 
 ### Share and Watch
 
-Both Share buttons and clipboard fallback use `https://ooga.chat/<chat-code>`. The edge serves the standalone app in place for a 16-character room code. The normal sign-in and room preview still apply. Opening the address never opens the island or subscribes to video.
+Both production Share buttons and clipboard fallback use `https://ooga.chat/<chat-code>`. The two staging sites share links to the corresponding standalone staging app, whose room directory is separate. The edge serves the standalone app in place for a 16-character room code. The normal sign-in and room preview still apply. Opening the address never opens the island or subscribes to video.
 
 A listener can press **Open Ooga Booga Land**. A new tab restores that visitor’s own last valid position or uses the normal spawn. Both tabs must have the same signed-in GitHub identity. The new tab opens the room panel with playback held and the microphone off. **Move audio here** prepares audio under the click. Only when that succeeds does the original tab close any video receiver and leave before the destination plays. Cancel or a failed check leaves the original tab listening. Video needs another **Watch gameplay**. A mobile browser may suspend a background tab independently of the handoff.
 

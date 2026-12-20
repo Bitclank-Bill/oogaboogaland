@@ -98,3 +98,13 @@ test("a new island tab takes the visitor's own saved position once, ignoring inv
   }
   assert.equal(load(saved, "").resume(), null);
 });
+
+test("both production surfaces share standalone links, and both staging surfaces keep staging room codes there", () => {
+  const window = { BL: {} };
+  runInNewContext(script("chat-hosts"), { window });
+  const staging = "https://ooga-chat-staging.wickedsmartbitcoin.workers.dev";
+  for (const origin of ["https://ooga.chat", "https://oogabooga.land", "https://example.org"])
+    assert.equal(window.BL.chatHosts.shareUrl(room.id, origin), "https://ooga.chat/" + room.id);
+  for (const origin of [staging, "https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev"])
+    assert.equal(window.BL.chatHosts.shareUrl(room.id, origin), staging + "/" + room.id);
+});

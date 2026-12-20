@@ -76,6 +76,18 @@ const AQUARIUM_MESSAGES = new Set(["gallery-lift", "back", "body", "pose", "hp",
 export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
+    // Retire only the old per-chat namespace. Never restore its players as island visitors.
+    this.retiredChat = /^chat:[A-Za-z0-9_-]{16}$/.test(ctx?.id?.name);
+    if (this.retiredChat) {
+      ctx.blockConcurrencyWhile(async () => {
+        for (const ws of ctx.getWebSockets()) {
+          try { ws.close(4404, "chat-ended"); } catch { /* already closing */ }
+        }
+        await ctx.storage.deleteAlarm();
+        await ctx.storage.deleteAll();
+      });
+      return;
+    }
     this.aquarium = ctx?.id?.name === "emberden-aquarium";
     this.suiteViews=[];this.rollers=rollers.fresh();
     if (this.aquarium) this.galleryTrips = [null, null];
@@ -148,6 +160,7 @@ export class Room extends DurableObject {
     // Each stored key is restored on its own (`restoring`): a throw inside this block resets the object, and the same
     // stored value would then fail every wake and every connect after it.
     ctx.blockConcurrencyWhile(async () => {
+      if (ctx.id?.name === "island" && await ctx.storage.get("away") !== undefined) await ctx.storage.delete("away");
       if (this.catalog.enabled) {
         await this.restoring(roomCatalog.key, (saved) => this.catalog.restore(saved));
         await this.restoring(null, () => this.catalog.refresh(ctx.storage));
@@ -1146,7 +1159,11 @@ export class Room extends DurableObject {
     return true;
   }
 
+  // Compatibility acknowledgment only. The constructor has drained this obsolete Room before RPC.
+  copyEnd() { return { ok: this.retiredChat }; }
+
   async fetch(request) {
+    if (this.retiredChat) return new Response("Gone", { status: 410 });
     const path = new URL(request.url).pathname;
     const cleanup = ["/voice/leave", "/voice/unpublish", "/voice/close"].includes(path);
     if (this.catalog.enabled && !cleanup) { await this.catalog.refresh(this.ctx.storage); this.catalogChanged(); }
@@ -1410,6 +1427,7 @@ export class Room extends DurableObject {
   // A message whose handling throws, at once or in the promise it returns, ends the socket that sent it and nothing else:
   // uncaught, it would reach the runtime, which may reset the object and drop every player and Ooga Chat member with it.
   webSocketMessage(ws, message) {
+    if (this.retiredChat) return;
     let out;
     try { out = this.handleMessage(ws, message); } catch (error) { this.messageFailed(ws, message, error); return; }
     if (out && typeof out.then === "function") return out.catch((error) => this.messageFailed(ws, message, error));
@@ -1794,6 +1812,7 @@ export class Room extends DurableObject {
   // The prototype's note stands: on this compatibility date close handlers must not call ws.close().
   // A clean close is a leave; one without a close frame, or the page's own CLOSE_RECONNECT, is held for its page (`hold`).
   webSocketClose(ws, code, reason, wasClean) {
+    if (this.retiredChat) return;
     if (commonsRoom.closed(this, ws)) return;
     const p = this.byWs(ws);
     if (!p) return;
@@ -1802,6 +1821,7 @@ export class Room extends DurableObject {
   }
 
   webSocketError(ws, error) {
+    if (this.retiredChat) return;
     if (commonsRoom.closed(this, ws)) return;
     const p = this.byWs(ws);
     const detail = { error: String((error && error.message) || error || "") };
@@ -3304,6 +3324,7 @@ export class Room extends DurableObject {
 
   // Sockets silent past STALE_MS, auto-answered pings included, are evicted as stale.
   async alarm() {
+    if (this.retiredChat) return;
     this.alarmStarted = Date.now();
     hockey.sweep(this);
     block.sweep(this);

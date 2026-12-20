@@ -6,6 +6,8 @@ Starting a chat checks the signed-in GitHub login against OogaBoogaX membership 
 The island Worker needs a separate CHAT_MEMBERS_TOKEN with read-only organization Members access. The directory privately keeps
 up to 256 verified member IDs and timestamps for outages, usable for at most 24 hours and pruned on subsequent checks.
 A negative answer removes the entry. Membership changes affect new starts only.
+To limit GitHub requests, the directory keeps at most 60 recent lookup attempts (numeric account ID and time), including refusals. It drops entries aged a minute or more at the next attempted lookup.
+On upgrade, the island discards retired travel reservations. Each old chat discards its saved appearances and travel state and asks its obsolete isolated Room to clear its own storage. A failed cleanup retains the chat code for retry.
 
 In a hosted Ooga Chat, Room chat sends the message, time, message id, room id and sender's roster id to people
 connected to that room. The page shows the sender from the roster and holds up to 100 messages and a draft in

@@ -11,7 +11,7 @@ import { getPlayer } from "../src/db.js";
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-const host = ({ stored: seed = {}, unreadable = [], failReads = {}, unwritable = [] } = {}) => {
+const host = ({ name = "island", stored: seed = {}, unreadable = [], failReads = {}, unwritable = [] } = {}) => {
   let now = 100000;
   const accepted = [], logged = [], reports = [];
   const socket = () => ({
@@ -44,7 +44,7 @@ const host = ({ stored: seed = {}, unreadable = [], failReads = {}, unwritable =
   const stored = new Map(Object.entries(seed)), deleted = [], reads = [];
   let blocked = null;
   const ctx = {
-    id: { name: "island" }, waitUntil: () => {},
+    id: { name }, waitUntil: () => {},
     setWebSocketAutoResponse() {}, blockConcurrencyWhile: (fn) => { blocked = fn(); return blocked; }, acceptWebSocket: (ws) => accepted.push(ws),
     getWebSockets: () => accepted.filter((ws) => !ws.closed), getWebSocketAutoResponseTimestamp: () => null,
     storage: {
@@ -55,7 +55,7 @@ const host = ({ stored: seed = {}, unreadable = [], failReads = {}, unwritable =
         return Array.isArray(key) ? new Map(key.filter((k) => stored.has(k)).map((k) => [k, stored.get(k)])) : structuredClone(stored.get(key));
       },
       put: async (key, value) => { if (unwritable.includes(key)) throw new Error("write failed"); stored.set(key, structuredClone(value)); }, delete: async (key) => { deleted.push(key); stored.delete(key); },
-      getAlarm: async () => null, setAlarm: async () => {},
+      getAlarm: async () => null, setAlarm: async () => {}, deleteAlarm: async () => {}, deleteAll: async () => stored.clear(),
     },
   };
   const INSPECTOR = { getByName: () => ({ report: async (r) => { reports.push(structuredClone(r)); return { watchUntil: 0 }; } }) };
@@ -69,6 +69,20 @@ const host = ({ stored: seed = {}, unreadable = [], failReads = {}, unwritable =
   const events = () => reports.flatMap((r) => r.events);
   return { room, join, stored, deleted, reads, logged, counters, events, restored: () => blocked, now: () => now, advance: (ms) => { now += ms; } };
 };
+
+test("only obsolete chat Rooms retire their whole store, while the island forgets only travel reservations", async () => {
+  const stored = { away: [[1, {}]], keep: "shared" };
+  const h = host({ stored }), island = h.room();
+  await h.restored();
+  assert.equal(island.copyEnd().ok, false);
+  assert.equal(h.stored.has("away"), false);
+  assert.equal(h.stored.get("keep"), "shared");
+  const old = host({ name: "chat:fixtureChatOak01", stored: { copy: {}, looks: "old" } }), room = old.room();
+  await old.restored();
+  assert.equal(room.copyEnd().ok, true);
+  assert.equal(old.stored.size, 0);
+  assert.equal((await room.fetch({})).status, 410);
+});
 
 test("a handler that throws closes only the socket that sent it, counts it and logs it once", async () => {
   const h = host(), r = h.room();
