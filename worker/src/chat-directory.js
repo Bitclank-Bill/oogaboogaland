@@ -9,6 +9,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import { CHAT_ID, CHAT_TITLE_MAX, chatName, DIRECTORY_NAME, isChatLand } from "./audience.js";
+import { checkMembership, MEMBER_TTL } from "./chat-host-membership.js";
 import { ID } from "./audience-model.js";
 import "../../src/js/chat-policy.js";
 
@@ -36,11 +37,14 @@ export const newChatId = () => btoa(String.fromCharCode(...crypto.getRandomValue
 export class ChatDirectory extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
+    this.checkMembership = checkMembership;
+    this.checking = new Set();
     this.chats = new Map();
     this.starts = new Map();
     this.voices = new Map();
     ctx.blockConcurrencyWhile(async () => {
       this.chats = new Map((await ctx.storage.get("chats")) || []);
+      this.members = new Map((await ctx.storage.get("members")) || []);
       this.starts = new Map((await ctx.storage.get("starts")) || []);
       this.voices = new Map((await ctx.storage.get("voices")) || []);
     });
@@ -50,11 +54,35 @@ export class ChatDirectory extends DurableObject {
     await this.ctx.storage.put({ chats: [...this.chats], starts: [...this.starts], voices: [...this.voices] });
   }
 
+  // Serialize each identity's checks so a late success cannot reinstate a revoked member.
+  // Keep only successful timestamps, bounded by the number of recent eligible hosts.
+  async authorize(host, login) {
+    const id = Number(host.slice(3));
+    if (!Number.isSafeInteger(id) || id <= 0 || host !== "gh:" + id) return refuse("capability_required");
+    if (this.checking.has(id) || this.checking.size >= 32) return refuse("rate_limited", { retryable: true });
+    this.checking.add(id);
+    try {
+      const active = await this.checkMembership(this.env, login, id);
+      const now = Date.now();
+      if (active !== null) {
+        this.members.delete(id);
+        if (active) this.members.set(id, now);
+        for (const [key, at] of this.members) if (now - at > MEMBER_TTL || this.members.size > STARTS_KEPT) this.members.delete(key);
+        await this.ctx.storage.put("members", [...this.members]);
+        return active ? null : refuse("capability_required");
+      }
+      const age = now - this.members.get(id);
+      return age >= 0 && age <= MEMBER_TTL ? null : refuse("membership_unavailable", { retryable: true });
+    } finally { this.checking.delete(id); }
+  }
+
   /** Room for a new chat: `{ id, title, zone, host, hostInfo }`, already checked by `startChat`. */
   async start(entry, now = Date.now()) {
     if (!entry || !CHAT_ID.test(entry.id) || !isChatLand(entry.zone) || !ID.test(entry.host) || typeof entry.title !== "string") return refuse("malformed");
     const info = hostInfo(entry.hostInfo);
     if (!info) return refuse("malformed");
+    const denied = await this.authorize(entry.host, info.login);
+    if (denied) return denied;
     for (const c of this.chats.values()) if (c.host === entry.host) return refuse("already_hosting");
     if (this.chats.size >= CHATS_MAX) return refuse("chats_full", { retryable: true });
     const last = this.starts.get(entry.host) || 0;

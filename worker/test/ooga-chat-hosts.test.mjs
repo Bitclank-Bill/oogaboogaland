@@ -60,6 +60,7 @@ const world = async () => {
   const dirCtx = fakeCtx();
   const directory = new ChatDirectory(dirCtx, env);
   await dirCtx.ready;
+  directory.checkMembership = async () => true;
   env.CHATS = { getByName: () => directory };
   env.AUDIENCE = { getByName: (name) => {
     if (!objects.has(name)) {
@@ -112,6 +113,37 @@ test("a title through the island's chat policy, at most 60 characters", () => {
   assert.equal(chatTitle(42), null);
 });
 
+test("both entry points require an active organization ID at start and retain only a 24h outage fallback", async () => {
+  const { checkMembership, MEMBER_TTL } = await import("../src/chat-host-membership.js");
+  const w = await world(), h = host(1), body = { title: "Private member", zone: "none" };
+  w.env.CHAT_MEMBERS_TOKEN = "test";
+  let reply = { state: "active", user: { id: 1 } };
+  w.directory.checkMembership = (env, login, id) => checkMembership(env, login, id,
+    async () => typeof reply === "number" ? new Response(null, { status: reply }) : Response.json(reply));
+  const start = () => startChat(w.env, h, body);
+  assert.equal((await startChat(w.env, host(9), body)).code, "capability_required");
+  const live = (await start()).chat;
+  assert.ok(live);
+  reply = { state: "pending", user: { id: 1 } };
+  assert.equal((await start()).code, "capability_required");
+  assert.equal(w.directory.has(live.id), true);
+  await w.directory.end(live.id);
+  now += START_GAP_MS;
+  reply = 503;
+  assert.equal((await start()).code, "membership_unavailable");
+  reply = { state: "active", user: { id: 2 } };
+  assert.equal((await start()).code, "capability_required");
+  reply.user.id = 1;
+  await w.directory.end((await start()).chat.id);
+  reply = 503;
+  now += MEMBER_TTL;
+  await w.directory.end((await start()).chat.id);
+  now++;
+  assert.equal((await start()).code, "membership_unavailable");
+  reply = 404;
+  assert.equal((await start()).code, "capability_required");
+});
+
 test("the directory: one chat a host, a start every five minutes, at most twenty, listed busiest first", async () => {
   const w = await world();
   const first = await startChat(w.env, host(1), { title: "Amy's", zone: "main" });
@@ -124,7 +156,7 @@ test("the directory: one chat a host, a start every five minutes, at most twenty
   assert.equal(soon.code, "rate_limited");
   assert.ok(soon.retryAfter > 0 && soon.retryAfter <= START_GAP_MS / 1000);
   now += START_GAP_MS;
-  for (let i = 0; i < CHATS_MAX; i++) assert.equal((await startChat(w.env, host(100 + i), { title: `Chat ${i}`, zone: "main" })).ok, true);
+  for (let i = 0; i < CHATS_MAX; i++) assert.equal((await startChat(w.env, { ...host(100 + i), id: "gh:" + (100 + i) }, { title: `Chat ${i}`, zone: "main" })).ok, true);
   assert.equal((await startChat(w.env, host(1), { title: "One more", zone: "main" })).code, "chats_full");
   const list = w.directory.list();
   assert.equal(list.length, CHATS_MAX);

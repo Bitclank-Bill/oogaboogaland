@@ -189,7 +189,8 @@
     not_host: () => "Only a host can do that", not_allowed: () => "You can't do that here", not_removed: () => "They can join already" };
   const STARTS = { bad_title: () => "Give it a title of 1–60 characters.", zone_unavailable: () => "That place isn't open for chats.",
     already_hosting: () => "You're hosting a chat already.", rate_limited: (s) => `You started one a moment ago. Try again in ${s || 300} s.`,
-    chats_full: () => "Every chat spot is taken. Try again soon.", capability_required: () => "Starting a chat is for Team Ooga Booga contributors.",
+    chats_full: () => "Every chat spot is taken. Try again soon.", capability_required: () => "Only OogaBoogaX organization members can start chats.",
+    membership_unavailable: () => "Can’t verify GitHub membership right now. Try again soon.",
     auth_required: () => "Sign in again to start a chat." };
 
   // The Start a chat dialog: `open(name)` prefills the title, `close()`; `submit({ title, zone })` resolves to "" when the
@@ -343,7 +344,7 @@
         if (previewing && previewing.id === c.id && previewFrom && rows.contains(previewFrom)) previewFrom = pick;
         return make("li", "", pick);
       }));
-      set(listNote, "textContent", shownRows.length ? "" : !entries ? "" : github ? "Nobody is chatting right now. Start one and others can join." : "Nobody is chatting right now. A contributor can start one; you can join and ask to speak.");
+      set(listNote, "textContent", shownRows.length ? "" : !entries ? "" : github ? "Nobody is chatting right now. Start one and others can join." : "Nobody is chatting right now. An OogaBoogaX member can start one; you can join and ask to speak.");
     };
     const read = async (force = false) => {
       if (reading || !force && Date.now() - readAt < LIST_MS) return;

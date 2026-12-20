@@ -2,6 +2,11 @@
 
 <!-- Moved out of AGENTS.md word for word so agents load it only when they need it. Each file's own header comment is the first source; this is the map. -->
 
+Starting a chat checks the signed-in GitHub login against OogaBoogaX membership on GitHub and matches the returned numeric ID.
+The island Worker needs a separate CHAT_MEMBERS_TOKEN with read-only organization Members access. The directory privately keeps
+up to 256 verified member IDs and timestamps for outages, usable for at most 24 hours and pruned on subsequent checks.
+A negative answer removes the entry. Membership changes affect new starts only.
+
 In a hosted Ooga Chat, Room chat sends the message, time, message id, room id and sender's roster id to people
 connected to that room. The page shows the sender from the roster and holds up to 100 messages and a draft in
 memory until the visitor leaves. The room keeps the last 100 accepted texts with sender and retry ids in memory
