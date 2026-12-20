@@ -54,7 +54,7 @@ const root = new URL("../../", import.meta.url), text = (path) => readFileSync(n
 
 test("what runs with a secret or builds the site is protected, through its imports", () => {
   const open = (paths) => paths.filter((path) => !protectedFile([file(path)]));
-  const named = readdirSync(new URL(".github/workflows/", root)).flatMap((name) => [...text(`.github/workflows/${name}`).matchAll(/\bnode (?:tooling\/)?([\w./-]+\.mjs)/g)].map(([, path]) => path));
+  const named = readdirSync(new URL(".github/workflows/", root)).flatMap((name) => [...text(`.github/workflows/${name}`).matchAll(/\bnode (?:(?:tooling|workflow)\/)?([\w./-]+\.mjs)/g)].map(([, path]) => path));
   assert.ok(named.length > 20);
   assert.deepEqual(open(named), [], "every script a workflow runs");
   assert.deepEqual(open(["scripts/character-identity.mjs", "scripts/character-account-rename.mjs", "src/js/contributor-identities.js", "src/js/profile-policy.js",
@@ -160,6 +160,9 @@ test("fixes asked of a PR too large to compare do not expire", async () => {
   f.reviews = [review("No required fixes", OLD)];
   assert.equal(await f.push(HEAD, big, 901), "pending");
   assert.equal(await f.look(901 + EXPIRES_HOURS), "success", "nothing was asked of it");
+  f.reviews.unshift(review("2 required fixes", "e".repeat(40)), review("2 required fixes", OLD));
+  assert.equal(await f.push(HEAD, big, 906), "pending");
+  assert.equal(await f.look(906 + EXPIRES_HOURS), "success", "fixed since, and reviewed clean");
   f.reviews.push(review("No required fixes"));
   assert.equal(await f.push(HEAD, big, 910), "success", "its own review");
 });

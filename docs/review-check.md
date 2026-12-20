@@ -15,7 +15,9 @@ cannot change the check that judges it. The character App posts the status.
 - **The page's content policy**, and anything before it in `src/index.html`.
 
 Generated data is left out (`GENERATED`, and the coordinates and fingerprints in `worker/src/rescue-routes.js`). So is
-the rest of the page's own code, and the tests: `site-artifact.yml` runs those in a job that can only read.
+the rest of the page's own code, and the tests. Builds and tests run that code, so they run in jobs with no secret and a
+read-only token: `site-artifact.yml` tests the generated commit that way, and each deploy starts from a fresh checkout and
+takes only built files and data from the job that built them (`scripts/deploy-inputs.mjs`). Keep those apart.
 
 ## What it says
 
@@ -31,7 +33,7 @@ the rest of the page's own code, and the tests: `site-artifact.yml` runs those i
 - **Putting an earlier change back** brings back the fixes asked of it. A clean review of it counts only if no later
   review asked for fixes, and a malicious code warning on it stays until a maintainer settles it.
 - **A PR of 300 files or more** cannot be compared with its last review, since GitHub does not list them all. If fixes
-  were still asked of it, it waits for a new review, with no expiry.
+  were asked of it and no clean review has come since, it waits for a new review, with no expiry.
 - **The merge queue's commit is decided again**, when it is queued and whenever a review changes the answer, so a review
   that asks for fixes while the queue is still testing stops the merge.
 

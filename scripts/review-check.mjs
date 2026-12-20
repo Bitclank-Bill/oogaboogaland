@@ -22,8 +22,8 @@ const PROTECTED = [
   /^worker\/(chat\/)?(src|migrations)\//,
   /^src\/js\/(donations|donation-popup|factory-kiosk[^/]*|qr)\.js$/,
   /^(worker\/chat\/stage|test\/browser)\.mjs$/,
-  // Run by equipment-pieces.yml and the deploys through `vm`, which no import shows.
-  /^src\/js\/(equipment-(hats|wardrobe)|activity-repos)\.js$/,
+  // Run by equipment-pieces.yml through `vm`, which no import shows.
+  /^src\/js\/equipment-(hats|wardrobe)\.js$/,
 ];
 // Generated data, with no code in it.
 const GENERATED = [/^\.github\/character-bundles\/[^/]+\.json$/, /^worker\/src\/[^/]+\.gen\.json$/];
@@ -110,7 +110,7 @@ export const decide = async (gh, pr, bot, statuses, now = Date.now(), restart = 
   // A warning of malicious code, or a verdict that cannot be read, holds through later pushes and never expires.
   if (reports.length && !reports[0].clean && !reports[0].fixes) return { state: "failure", description: NEEDS_MAINTAINER };
   // The newest review of this change speaks for it, even after reviews of others: a push can put an earlier change back.
-  let change, asked = false, unknown = false;
+  let change, asked = false, unknown = false, cleared = false;
   const compared = new Map();
   for (const report of reports) {
     let covers = report.commit === head;
@@ -119,7 +119,8 @@ export const decide = async (gh, pr, bot, statuses, now = Date.now(), restart = 
       if (change !== null && !compared.has(report.commit)) compared.set(report.commit, await ownChange(gh, report.commit));
       const reviewed = change === null ? null : compared.get(report.commit);
       covers = reviewed !== null && reviewed === change;
-      unknown ||= reviewed === null && !report.clean;
+      // A clean review answers the ones before it.
+      unknown ||= reviewed === null && !report.clean && !cleared;
     }
     if (covers && report.fixes) return { state: "failure", description: `Watchtower asked for ${report.verdict.replace("required ", "").replace(/^1 fixes$/, "1 fix")}` };
     if (covers && !report.clean) return { state: "failure", description: NEEDS_MAINTAINER };
@@ -127,6 +128,7 @@ export const decide = async (gh, pr, bot, statuses, now = Date.now(), restart = 
     if (covers && !asked) return { state: "success", description: `Clean review of ${report.commit.slice(0, 7)}` };
     if (covers) break;
     asked ||= !report.clean;
+    cleared ||= report.clean;
   }
   if (pr.draft) return { state: "pending", description: `Draft on #${pr.number}: Watchtower reviews it once it is ready` };
   // Too large to compare with a change that still had something asked of it, so it may be the same one: no expiry.
