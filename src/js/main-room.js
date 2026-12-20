@@ -43,7 +43,7 @@
       g.fillStyle = dark; g.fillRect(0, 0, w, h);
       g.strokeStyle = trim; g.lineWidth = 5; g.strokeRect(9, 9, w - 18, h - 18);
       g.textAlign = "center"; g.fillStyle = trim; g.font = "bold 42px monospace";
-      g.fillText(row.owner, w / 2, 78, w - 60);
+      g.fillText(row.occupant || row.owner, w / 2, 78, w - 60);
       g.font = "bold 56px sans-serif"; g.fillStyle = "#fff4cc";
       g.fillText(l.welcome, w / 2, 155, w - 62);
     }), 0, 3.28, back - 0.075, Math.PI);
@@ -144,10 +144,13 @@
     g.fillStyle = "#23190e"; g.fillRect(0, 0, 720, 104);
     g.strokeStyle = "#efbe76"; g.lineWidth = 5; g.strokeRect(4, 4, 712, 96);
     g.fillStyle = "#fff4cc"; g.font = "bold 58px sans-serif"; g.textAlign = "center";
-    g.fillText(site.owner, remaining ? 247 : 360, 72, remaining ? 452 : 676);
+    g.fillText(site.owner, remaining || site.daysAway ? 247 : 360, 72, remaining || site.daysAway ? 452 : 676);
     if (remaining) {
       g.fillStyle = "#ffbf52"; g.font = "bold 58px monospace";
       g.fillText(clock(remaining), 594, 72);
+    } else if (site.daysAway) {
+      g.fillStyle = "#ffbf52"; g.font = "bold 40px sans-serif";
+      g.fillText(site.daysAway + "d away", 594, 68, 210);
     }
     surface.version++;
   };
@@ -155,10 +158,10 @@
     "/ooga. Read https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/character-repos.md#main-room first. " +
     "Use my existing linked repo if renamed. Preserve my character, wardrobe and other files. " +
     "Use standard 2 in ooga.json with mainRoom true. If I have no character files use characters: []. " +
-    "Create main-room/room.json using the example with room set to exactly " + JSON.stringify(room.roomKey) +
-    ". Help me publish it on the default branch now so OBL can check my claim. Then help me decorate it.";
+    "Create main-room/room.json with exactly " + JSON.stringify({ format: 1, room: room.roomKey }) +
+    ". Help me publish it on the default branch so OBL can check my claim. Leave the interior as is.";
 
-  const create = (root, hq, viewed, holds) => {
+  const create = (root, hq, viewed, holds, assignBeds) => {
     const doors = new Map(), sites = new Map(), visible = [], eligible = new Set();
     for (const door of hq.hangingSigns) doors.set(door.room.roomKey, door);
     let active = true, next = 0, request = 0, offset = 0, near = null, own = null;
@@ -173,14 +176,14 @@
       card.querySelectorAll("strong,time,button,section,p,textarea");
     for (const type of ["pointerdown", "mousedown", "touchstart", "keydown"]) card.addEventListener(type, e => e.stopPropagation());
     document.body.appendChild(card);
-    const open = room => eligible.has(room) && !sites.has(room);
+    const open = room => eligible.has(room) && (!sites.has(room) || !!sites.get(room).daysAway);
     const left = site => Math.max(0, Math.ceil((site.expiresAt * 1000 - (Date.now() + offset)) / 1000));
     const render = () => {
-      const site = sites.get(near), mine = site && site === own, held = site?.expiresAt;
-      card.hidden = !near || !!site && !held && !mine;
+      const site = sites.get(near), mine = site && site.owner === login, held = site?.expiresAt;
+      card.hidden = !near || !!site && !held && !mine && !site.daysAway;
       if (card.hidden) return;
       const waiting = backup === near.roomKey, unavailable = own && !mine || backup && !waiting;
-      const reserve = custom && !site && !unavailable;
+      const reserve = custom && open(near) && !unavailable && !mine;
       const label = (near.basement ? "B1 " : "HQ ") + near.index;
       title.textContent = label + " · " + (mine ? held ? "Reserved for you" : "Your room" : held ? "Reserved" : "Open");
       timer.textContent = held ? clock(left(site)) : "";
@@ -195,6 +198,8 @@
         waiting ? "You’re first in line. If the reservation expires unused, this room is yours." :
         held ? site.owner + (site.waiting ? " has this hour. Someone is already first in line." :
           " has this hour. Publish a valid room first to get it if their reservation expires unused.") :
+        site?.daysAway ? site.owner + " was last seen " + site.daysAway + " days ago. All rooms are claimed. " +
+          (reserve ? "Reserve this one to publish your room." : "You can claim this one through GitHub.") :
         reserve ? "Get an hour to publish your room. Your username and timer will appear above the door." :
         "Default Oogas can claim through GitHub. Paste the prompt into your clanker, publish, then check here.";
       primary.hidden = !!login && !!(!ready || mine && !held || unavailable || waiting || held && !mine && site.waiting);
@@ -246,6 +251,7 @@
     const remove = site => {
       if (site.group) removeChild(root, site.group);
       removeChild(root, site.plate);
+      doors.get(site.room.roomKey).node.visible = true;
     };
     // Update countdown canvases once a second, independent of the frame rate.
     let interval = 0, retryAt = 0;
@@ -285,7 +291,7 @@
           if (!room) continue;
           const signature = JSON.stringify(row), old = sites.get(room);
           const site = old?.signature === signature ? old : { ...row, signature, room, plate: nameplate(room),
-            group: row.layout ? dress(room, row) : null };
+            group: row.layout?.palette ? dress(room, row) : null };
           if (row.expiresAt) timed = true;
           else if (site !== old) paint(site, 0);
           fresh.set(room, site);
@@ -298,9 +304,11 @@
         for (const [room, site] of fresh) {
           if (site.group && !site.group.parent) addChild(root, site.group);
           if (!site.plate.parent) addChild(root, site.plate);
-          if (site.owner === login) own = site;
+          doors.get(room.roomKey).node.visible = !!(site.expiresAt || site.daysAway);
+          if (site.owner === login || site.occupant && site.occupant === login) own = site;
           sites.set(room, site); visible.push(site);
         }
+        assignBeds(sites);
         clearInterval(interval);
         if (timed) { interval = setInterval(tick, 1000); tick(); }
         render();
@@ -308,7 +316,7 @@
     };
     const step = (now, p, feet) => {
       const underground = feet < -4 && BL.net.state.characterRepos;
-      if (underground && now >= next && !document.hidden && !busy) {
+      if ((underground || BL.net.state.characterRepos && BL.net.state.hostId && BL.net.state.hostId === BL.net.state.selfId) && now >= next && !document.hidden && !busy) {
         next = now + 20;
         refresh();
       }

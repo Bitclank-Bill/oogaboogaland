@@ -2886,8 +2886,8 @@
       });
       const lower = mattresses[mattresses.length - 1];
       if (LAZY_BEDDING) lazyBeds.push({ bed: lower, top: null, geometry: null, near: false, failed: false });
-      // Every bedroom but a claimed one sleeps two: a bunk whose top bed carries the same LifeHash as the bottom one,
-      // reached from the same spot beside it. A claimed room keeps the single mattress (`single`).
+      // Personal rooms fold the top away at runtime. Its seat number
+      // stays in the network table even when the bunk is put away.
       if (claim) continue;
       const bunk = headquartersModels.BUNK;
       const frame = createNode({ position: { x: node.position.x, y: cave.floor, z: node.position.z }, rotation: { x: 0, y: -angle, z: 0 }, geometry: headquartersModels.bunkFrame() });
@@ -5461,7 +5461,7 @@
     if (!headquarters) return true;
     const dx = toX - x, dy = toY - y, dz = toZ - z;
     for (const bed of headquarters.mattresses) {
-      if (Math.min(y, toY) >= bed.y + bed.sleep.pillowTop - 1e-7 || Math.max(y, toY) + height <= bed.y
+      if (bed.privateRoom && bed.bunk || Math.min(y, toY) >= bed.y + bed.sleep.pillowTop - 1e-7 || Math.max(y, toY) + height <= bed.y
         || !all && (!bed.node.visible || bed.node.parent !== root)) continue;
       const lx = (x - bed.x) * bed.cr - (z - bed.z) * bed.sr, lz = (x - bed.x) * bed.sr + (z - bed.z) * bed.cr;
       const vx = dx * bed.cr - dz * bed.sr, vz = dx * bed.sr + dz * bed.cr, boxes = bed.collisionBoxes;
@@ -7132,12 +7132,12 @@
       const feet = player.root.position.y - player.baseY;
       const floor = bedSupportAt(x, z, feet + 0.04, 0, PLAYER_RADIUS);
       if (Math.abs(feet - floor) < 0.08) for (const bed of headquarters.mattresses) {
-        if (bed.sleeper && bed.sleeper !== player || !bed.node.visible || bed.node.parent !== root) continue;
+        if (bed.privateRoom || bed.sleeper && bed.sleeper !== player || !bed.node.visible || bed.node.parent !== root) continue;
         const dx = x - bed.x, dz = z - bed.z, lx = dx * bed.cr - dz * bed.sr, lz = dx * bed.sr + dz * bed.cr;
         if (Math.abs(lx) < bed.width / 2 && Math.abs(lz) < bed.depth / 2 && Math.abs(floor - bed.y - bed.sleep.surface) < bed.sleep.pillowTop) return bed;
       }
       for (const bed of headquarters.mattresses) {
-        if (!bed.standAt || bed.sleeper && bed.sleeper !== player || !bed.node.visible || bed.node.parent !== root) continue;
+        if (bed.privateRoom || !bed.standAt || bed.sleeper && bed.sleeper !== player || !bed.node.visible || bed.node.parent !== root) continue;
         if (Math.abs(feet - bed.y) < 0.08 && (x - bed.standAt.x) ** 2 + (z - bed.standAt.z) ** 2 < 1) return bed;
       }
     }
@@ -12348,7 +12348,7 @@
     hud.renew(ctx.signal);
     hud.restoreBoards(jumbotronBoard);
     hud.setDestinations(["pile", "lab", "mirror", "underground", "hq-balcony", "basement", "b1-balcony", "disc", "mempool", "factory", "arcade", "bca", "bifrost", "timechain", "repos"]);
-    headquarters.mainRooms = BL.mainRoom.create(root, headquarters, denViewed, denHolds);
+    headquarters.mainRooms = BL.mainRoom.create(root, headquarters, denViewed, denHolds, sites => crew.assignRooms(sites));
     input.resume(); pilot.resume(); clankerPlay.resume(); chalkboard.resume();
     islandGuide.resume();
     startIslandWorld();
@@ -12695,7 +12695,7 @@
     yield* pause(slice);
     let cloudNodeStart = root.children.length;
     headquarters = buildHeadquarters();
-    headquarters.mainRooms = BL.mainRoom.create(root, headquarters, denViewed, denHolds);
+    headquarters.mainRooms = BL.mainRoom.create(root, headquarters, denViewed, denHolds, sites => crew.assignRooms(sites));
     cloudRememberNodes(cloudNodeStart);
     yield* pause(slice);
     const bedrolls = headquarters.mattresses;
@@ -13221,11 +13221,11 @@
         const p = cave.root.position, height = cave.bodyHeight || 1.4;
         floatPose(cave, feet, height, 0, now);
         const bed = rec.rest && rec.rest[0] > 0 ? headquarters.mattresses[rec.rest[0] - 1] : null;
-        if (!bed) crew.wakeSleeper(cave);
+        if (!bed || bed.privateRoom) crew.wakeSleeper(cave);
         const h = hammockAt(rec.x, rec.z);
         if (cave.restBed && cave.restBed !== h) cave.restBed.upright(cave);
         if (h) h.poseRemote(cave, feet, rec, remoteShown(rec) && cave.root.visible);
-        if (bed) poseRemoteBed(cave, rec, bed, dt);
+        if (bed && !bed.privateRoom) poseRemoteBed(cave, rec, bed, dt);
         if (poolEffectsActive) mempoolIsland.wake(cave.root, p.x, feet, p.z, height, 0.35);
       }
     });
@@ -14232,8 +14232,8 @@
         if (claimed) add(claimed.kind, claimed.spec.name, sign.room, "Landmarks", "underground", "Door sign " + code);
         else {
           const site = headquarters.mainRooms.sites.get(sign.room);
-          const label = site ? site.owner + (site.expiresAt ? " (reserved)" : "") : headquarters.mainRooms.open(sign.room) ? "Open" : "";
-          add("bunk-" + code, label ? label + " · " + code : code, sign.room, "Bunk rooms", "bunk", "Look for " + code + " on the sign above the doorway.");
+          const label = site ? site.owner + (site.expiresAt ? " (reserved)" : site.daysAway ? " (open)" : "") : headquarters.mainRooms.open(sign.room) ? "Open" : "";
+          add("bunk-" + code, label ? label + " · " + code : code, sign.room, "Bunk rooms", "bunk", "Look for " + (site && !site.expiresAt && !site.daysAway ? site.owner : code) + " on the sign above the doorway.");
         }
       }
       for (const p of points) p.layer = lower ? "basement" : "hq";

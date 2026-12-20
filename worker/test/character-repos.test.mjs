@@ -780,3 +780,46 @@ test("regression: a page loaded after the message was copied looks for the repos
   assert.deepEqual(await load(), [false, "GET", "POST"]);
   assert.equal(saved.size, 0, "and forgotten once it has moved");
 });
+
+test("rule: only a full HQ reopens stale rooms, protecting recent visits, team work and incumbent decor", async t => {
+  const { DB, env } = setup(t);
+  const { roomKeys, inactiveRooms, reserveRoom, publishRoom, roomRows, parseMainRoom } = await import("../src/main-room.js");
+  const now = Math.floor(Date.now() / 1000), ago = days => now - 86400 * days;
+  const iso = days => new Date(ago(days) * 1000).toISOString();
+  const key = roomKeys[0], layout = parseMainRoom(JSON.stringify({ format: 1, room: key }));
+  const fill = i => {
+    DB.raw.prepare("INSERT INTO players (id, login, created_at, last_login_at) VALUES (?, ?, ?, ?)").run(500 + i, "owner" + i, ago(90), ago(36));
+    DB.raw.prepare("INSERT INTO character_repos (player_id,repo_id,checked_at) VALUES (?,?,?)").run(500 + i, 1000 + i, now);
+    DB.raw.prepare("INSERT INTO main_room_claims VALUES (?,?,?,?)").run(roomKeys[i], 500 + i, 1000 + i, JSON.stringify({ ...layout, room: roomKeys[i] }));
+  };
+  const snapshot = { meta: { schema_version: 3, org: "OogaBoogaX", generated_at: iso(0) },
+    contributors: [{ login: "owner1", counts: { commits: 3 }, first_seen_at: iso(40), last_seen_at: iso(3) }],
+    repos: [{ name: "OtherProject", contributors: [{ login: "owner2", last_seen_at: iso(10) }] }] };
+  env.OOGATRON = { fetch: async () => Response.json(snapshot) };
+  for (let i = 0; i < roomKeys.length - 1; i++) fill(i);
+  assert.equal((await inactiveRooms(env)).size, 0);
+  fill(roomKeys.length - 1);
+  DB.raw.exec("UPDATE players SET last_seen_at=unixepoch()-100 WHERE id=503; UPDATE players SET last_login_at=unixepoch()-100 WHERE id=504");
+  assert.equal((await inactiveRooms({ DB })).size, 0);
+  const open = await inactiveRooms(env);
+  assert.equal(open.get(key).days, 36);
+  for (let i = 1; i <= 4; i++) assert.equal(open.has(roomKeys[i]), false);
+  DB.raw.exec("UPDATE players SET last_seen_at=unixepoch() WHERE id=500");
+  assert.equal(await reserveRoom(DB, 100, key, true, 500), false, "a visit during validation wins");
+  DB.raw.exec("UPDATE players SET last_seen_at=NULL WHERE id=500");
+  assert.equal(await reserveRoom(DB, 100, key, true, 500), true);
+  const read = async () => (await roomRows(DB)).find(row => row.room_key === key);
+  assert.equal((await read()).occupant, "owner0");
+  assert.deepEqual(JSON.parse((await read()).layout), layout);
+  DB.raw.exec("UPDATE main_room_holds SET expires_at=unixepoch()");
+  assert.equal((await read()).id, 500, "an unused hold preserves the old claim");
+  assert.equal(await reserveRoom(DB, 100, key, true, 500), true);
+  DB.raw.exec("INSERT INTO character_repos (player_id,repo_id,checked_at) VALUES (200,888,0),(100,777,0)");
+  await DB.batch(publishRoom(DB, 200, 888, layout));
+  assert.equal((await read()).id, 100);
+  DB.raw.exec("UPDATE main_room_holds SET expires_at=unixepoch()");
+  assert.equal((await read()).id, 200, "the first backup succeeds at expiry");
+  const other = roomKeys[6];
+  await DB.batch(publishRoom(DB, 100, 777, { ...layout, room: other }, open.get(other).id));
+  assert.equal((await roomRows(DB)).find(row => row.room_key === other).id, 100, "direct GitHub claim");
+});

@@ -21839,7 +21839,7 @@ const hubWorkingArrival = { name: "hub working arrival", why: "regression: worki
   record("working arrival: every Ooga starts upright beside the pile with no HQ or basement bed held", state.rows.length > 0 && state.rows.every(c => c.state === "working" && c.visible && c.surface === 0 && Math.abs(c.feet - c.surface) < 1e-6 && !c.bed && !c.quaternion && c.radius <= 11)
     && state.gap >= -1e-6 && !state.occupiedBeds, JSON.stringify(state));
 } };
-// Even when the published cast is smaller than the new 98-bed hall,
+// Even when the published cast is smaller than the HQ beds,
 // exercise the real indoor queue, rainforest overflow and reuse path.
 const overflowCast = () => {
   const BL = window.BL = window.BL || {};
@@ -23605,6 +23605,8 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
     const card = document.querySelector(".hq-claim"), main = card.querySelector("nav button");
     const all = keys.length === H.hangingSigns.length - 1 && H.hangingSigns.every(d =>
       keys.includes(d.room.roomKey) === (d.node.geometry.roomLifehashSign.lines[0] !== "45431C0C"));
+    const [lower, upper] = H.mattresses.filter(bed => bed.room === room);
+    const previous = [lower.sleeper, upper.sleeper].filter(Boolean);
     const owner = "tester", now = Math.floor(Date.now() / 1000);
     let rooms = [], custom = false;
     window.fetch = async (path, options) => path === "/api/characters/published?rooms=1" ? Response.json({ keys, now, rooms })
@@ -23623,6 +23625,9 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       // The live pilot can take a frame elsewhere while a response body resolves.
       M.step(-1, room.entrance, room.floor);
       const held = M.sites.get(room), above = held.plate.position.y > sign.position.y && !held.group;
+      const single = lower.node.visible && lower.privateRoom && !lower.standAt && !upper.node.visible &&
+        !upper.bunk.visible && !upper.sleeper && !lower.sleeper && previous.every(c => c.bedroll?.room !== room &&
+          c.parts.club.parent === c.sleepWeapons && c.sleepWeapons.position.x === c.bedroll.x);
       const copy = main.dataset.action === "copy", countdown = card.querySelector("time").textContent === "60:00";
       const layout = { format: 1, room: key, palette: "lagoon", lighting: "amber", furniture: "writing-desk",
         art: "orchard", rug: "diamond", shelf: ["books", "apple", "plant"], welcome: "Welcome" };
@@ -23630,9 +23635,18 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       await M.refresh();
       const site = M.sites.get(room);
       await M.refresh();
-      const stable = site === M.sites.get(room) && !!site.group.parent && !held.plate.parent && door.node === sign;
+      const stable = site === M.sites.get(room) && !!site.group.parent && !held.plate.parent && door.node === sign && !sign.visible;
+      rooms = [{ key, owner: "away", layout, daysAway: 32 }];
+      await M.refresh(); M.step(-1, room.entrance, room.floor);
+      const reopened = sign.visible && M.open(room) && main.dataset.action === "reserve" && card.textContent.includes("32 days");
+      const sleeper = __ooga.crew.list.find(c => c.bedroll && c.state === "sleeping" && !c.puppet);
+      if (sleeper) {
+        rooms = [{ key, owner: BL.characters.ownerOf(sleeper.traits.name), expiresAt: now + 3600 }];
+        await M.refresh();
+      }
+      const home = !sleeper || lower.sleeper === sleeper && sleeper.bedroll === lower && sleeper.sleepWeapons.position.x === lower.x;
       rooms = []; await M.refresh();
-      return { all, defaults, reserve, above, copy, countdown, stable, cleared: !site.group.parent && !site.plate.parent &&
+      return { all, single, home, restored: upper.node.visible && upper.bunk.visible && !lower.privateRoom && !!lower.standAt, defaults, reserve, above, copy, countdown, stable, reopened, cleared: !site.group.parent && !site.plate.parent &&
         M.open(room) && H.solids.props.stats.nodes === solids };
     } finally {
       window.fetch = saved; net.me = me; net.characterRepos = enabled;

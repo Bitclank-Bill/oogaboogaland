@@ -3953,17 +3953,23 @@
       (a.contributor.lastContributionAt || a.contributor.lastCommitAt) || a.index - b.index;
     // Rooms are reserved only for this nap; the lab keeps its existing bedrolls.
     const claimBedroll = (cave) => {
+      if (cave.homeBed && (!cave.homeBed.sleeper || cave.homeBed.sleeper === cave)) {
+        releaseBedroll(cave);
+        cave.bedroll = cave.homeBed;
+        cave.bedroll.sleeper = cave;
+        return true;
+      }
       if (cave.bedroll && !cave.bedroll.outdoor) return true;
       if (ctx.bedRoute) {
         let available = 0;
-        for (const bed of bedrolls) if (!bed.sleeper) available++;
+        for (const bed of bedrolls) if (!bed.privateRoom && !bed.sleeper) available++;
         // Reserve vacancies for more recent sleepers even when their update
         // comes later in stable roster order. Never evict an occupied bed.
         if (available) for (const other of crewList) {
-          if (other !== cave && other !== player && (!other.bedroll || other.bedroll.outdoor) && !other.camp.burning && !other.camp.panic.active
+          if (other !== cave && other !== player && !other.homeBed && (!other.bedroll || other.bedroll.outdoor) && !other.camp.burning && !other.camp.panic.active
             && stateOf(other) === "sleeping" && sleepPriority(other, cave) < 0) available--;
         }
-        if (available > 0) for (const bed of bedrolls) if (!bed.sleeper) {
+        if (available > 0) for (const bed of bedrolls) if (!bed.privateRoom && !bed.sleeper) {
           releaseBedroll(cave); cave.bedroll = bed; bed.sleeper = cave; return true;
         }
         if (cave.bedroll) return true;
@@ -3982,6 +3988,44 @@
         cave.bedroll.sleeper = null;
       }
       cave.bedroll = null;
+    };
+    // Install every room change before assigning any vacated beds. This
+    // also handles two owners asleep in one another's rooms. A puppet's
+    // host moves it. The present player's separate body never owns a home.
+    const assignRooms = sites => {
+      const homes = new Map(), displaced = [];
+      for (const bed of bedrolls) {
+        const site = sites.get(bed.room);
+        if (!!bed.privateRoom !== !!site) {
+          bed.privateRoom = !!site;
+          if (bed.bunk) bed.node.visible = bed.bunk.visible = !site;
+          else bed.standAt = site ? null : bed.walkAt;
+        }
+        if (site && !bed.bunk) homes.set(site.owner.toLowerCase(), bed);
+      }
+      for (const cave of crewList) {
+        cave.homeBed = homes.get(BL.characters.ownerOf(cave.traits.name));
+        if (cave.puppet || cave.follow || cave === player || cave.state !== "sleeping") continue;
+        if (cave.homeBed ? cave.bedroll === cave.homeBed : !cave.bedroll?.privateRoom) continue;
+        standFromBed(cave);
+        releaseBedroll(cave);
+        displaced.push(cave);
+      }
+      if (player?.bedTravel.manual && player.bedroll?.privateRoom) {
+        const bed = bedrolls.find(b => !b.privateRoom && !b.sleeper);
+        if (!bed) wakePlayer();
+        else {
+          standFromBed(player);
+          releaseBedroll(player);
+          player.bedroll = player.bedTravel.bed = bed;
+          bed.sleeper = player;
+          player.bedTravel.manual = true;
+          lieDown(player);
+          player.bedTravel.phase = 1;
+          runBed(player, 0);
+        }
+      }
+      for (const cave of displaced) startSleep(cave, true);
     };
     const stateCounts = () => {
       const counts = { working: 0, chilling: 0, sleeping: 0, away: 0 };
@@ -8308,6 +8352,7 @@
         }
       }
       if (!l.plane) return false;
+      if (l.plane.bunk && !l.plane.bunk.visible) { leaveLadder(cave); return false; }
       const plane = l.plane, height = l.vertical.height;
       if (steer.forward <= 0.05) l.descentHeld = false;
       const gap = plane.gap ?? cave.bodyRadius * 0.5, inset = plane.inset;
@@ -9077,7 +9122,7 @@
 
     const sleepPlayer = (bed) => {
       const cave = player;
-      if (!cave || cave.grabbedBy || cave.camp.burning || cave.camp.seat || cave.state === "sleeping" || !bed || bed.sleeper && bed.sleeper !== cave) return false;
+      if (!cave || cave.grabbedBy || cave.camp.burning || cave.camp.seat || cave.state === "sleeping" || !bed || bed.privateRoom || bed.sleeper && bed.sleeper !== cave) return false;
       // Step smoothing may still be settling when SLEEP appears; admission uses planted feet, before clearing it.
       if (!grounded(cave)) return false;
       elevatePlayer(0);
@@ -9988,7 +10033,7 @@
       get combatEnabled() { return combatEnabled; },
       get weaponsEnabled() { return weaponsEnabled; },
       cavemen, list: crewList, fanSlots, stateOf, stateCounts, workingCavemen, refreshStates, resumeFromHost, sleepDiagnostics, refreshRosterRow, updateFan, rush, pokeCave, idleSay, drawDrops,
-      throwTomato, clearProjectiles, control, release, relocatePlayer, sleepPlayer, wakePlayer, poseSleeper, wakeSleeper, sitPlayer, standPlayer, clearHeadLook, prepareDragged, recoverDragged, ignite, soot, dropRoll, damage, stun, fillAmmo, setAmmo, fireView, steer: steerPlayer, look: lookPlayer, elevate: elevatePlayer, playerAction, jumpPlayer, poseWeapon, wearJetpack, removeJetpack, setJetpackOwnership, cutJet, thrust, holdRocketJump, update, pause, dispose, stats,
+      throwTomato, clearProjectiles, control, release, relocatePlayer, assignRooms, sleepPlayer, wakePlayer, poseSleeper, wakeSleeper, sitPlayer, standPlayer, clearHeadLook, prepareDragged, recoverDragged, ignite, soot, dropRoll, damage, stun, fillAmmo, setAmmo, fireView, steer: steerPlayer, look: lookPlayer, elevate: elevatePlayer, playerAction, jumpPlayer, poseWeapon, wearJetpack, removeJetpack, setJetpackOwnership, cutJet, thrust, holdRocketJump, update, pause, dispose, stats,
       actorClear, outsideSupportAt, builtInJetpack, toggleTint, twirl, puff, signature, pushPose, toggleWeapon, selectWeapon, configureWeapon, parkWeapons, unparkWeapons, setClub, swingWeapon, bashWeapon, releaseSwing, fireWeapon, setWeaponTrigger, aimTrigger, canFire, weaponOrigin, meleeReach, meleePower, nearReload, canReload, startReload, stopReload, stopBurst, canSwapMagazine, swapMagazine, collectMagazine, collectGroundMagazine, collectAmmo, removeMagazines, hasMagazine, magazineCount, magazineAmmo, totalAmmo, workSites,
       get sleeping() { return !!(player && player.bedTravel.manual && player.state === "sleeping"); },
       // The driven Ooga's steering as last set, the world direction in `x` and `z`; live, not a copy.

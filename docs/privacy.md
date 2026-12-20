@@ -20,6 +20,11 @@ and repository IDs and layout privately. On the first room read or claim
 after expiry the backup becomes the owner or the door reopens. Settling a
 hold deletes its temporary records. Removing the flag clears decor or a backup.
 Revoking the assignment or deleting the account removes the claim and its data.
+Only when all claimable bedrooms are claimed does the room service compare
+existing sign-in and session activity with Oogatron's team activity. An
+available inactive room shows whole days away after 30 days. Neither the
+exact times nor the activity source appear on the public list. A hold on
+that door keeps the previous owner's ID until the hold is settled.
 
 The [personal wardrobe](character-repos.md#personal-wardrobe) is opt-in. Outfit names and catalog choices are public in the player's GitHub repository. The Worker caches the last valid set in `character_repos.outfits` until replaced, withdrawn or deleted with the account. Studio returns the presets only to their owner. The public hub feed shows the contributor handle and worn choices for opted-in characters, cached for 15 seconds. It omits account IDs, declined upgrades and preset names. Removing the manifest flag stops the feed entry after sync and cache expiry. Deleting an island account leaves the player's GitHub files alone.
 

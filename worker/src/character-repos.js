@@ -16,7 +16,7 @@
 // names (the players it meets: the whole list would grow with them), GET /api/characters/published/<digest> serves one
 // (immutable), and the island room tells every live page of a change, which swaps that Ooga in place (character-live.js).
 
-import { MAIN_ROOM_PATH, MAIN_ROOM_BYTES, parseMainRoom, publishRoom, reserveRoom, roomKeys, roomRows } from "./main-room.js";
+import { MAIN_ROOM_PATH, MAIN_ROOM_BYTES, parseMainRoom, publishRoom, reserveRoom, inactiveRooms, roomKeys, roomRows } from "./main-room.js";
 import { OUTFITS_PATH, OUTFITS_BYTES, OUTFITS_MAX, parseOutfits } from "./repository-outfits.js";
 import { MANIFEST_BYTES, CHARACTERS_PER_REPO, parseManifest, characterPath } from "./ooga-manifest.js";
 import { characterNotice, pushNoticeToRoom, retainNoticeStatements } from "./review-notices.js";
@@ -357,7 +357,9 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
       WHEN ? THEN excluded.outfits ELSE character_repos.outfits END`)
     .bind(playerId, repoId, repo, head, verified, now, error, outfits ?? null, outfits === undefined ? 0 : 1);
   if (decoration !== undefined && repoId) {
-    const result = await env.DB.batch([update, ...publishRoom(env.DB, playerId, repoId, decoration)]);
+    const key = decoration?.room;
+    const replacing = key && !link.room_key ? (await inactiveRooms(env, key, playerId)).get(key) : null;
+    const result = await env.DB.batch([update, ...publishRoom(env.DB, playerId, repoId, decoration, replacing?.id)]);
     if (decoration && !result[2].meta.changes && !result[4].meta.changes) {
       error = "This door is taken or you already have a room or a pending claim.";
       await env.DB.prepare("UPDATE character_repos SET error = ? WHERE player_id = ? AND head = ?").bind(error, playerId, head).run();
@@ -597,7 +599,8 @@ const handleRepo = async (request, env, url) => {
     if (!roomKeys.includes(key)) return json({ error: "Choose an open bedroom." }, 400);
     const held = await heldBack(env, player.id);
     if (held) return json({ error: held }, 403);
-    if (!await reserveRoom(env.DB, player.id, key, custom))
+    const replacing = (await inactiveRooms(env, key, player.id)).get(key);
+    if (!await reserveRoom(env.DB, player.id, key, custom, replacing?.id))
       return json({ error: "Only a custom Ooga can reserve one open room at a time." }, 409);
     return json({ reserved: true });
   }
@@ -624,9 +627,14 @@ const roomList = async (env, ctx) => {
     ctx.waitUntil(refresh().catch(() => {}));
   }
   const rooms = [];
-  for (const row of results) if (row.login) rooms.push(row.expires_at
-    ? { key: row.room_key, owner: row.login, expiresAt: row.expires_at, waiting: !!row.waiting }
-    : { key: row.room_key, owner: row.login, layout: JSON.parse(row.layout) });
+  const available = results.length >= roomKeys.length ? await inactiveRooms(env) : null;
+  for (const row of results) if (row.login) {
+    const entry = { key: row.room_key, owner: row.login, layout: JSON.parse(row.layout) };
+    const vacant = available?.get(row.room_key);
+    if (row.expires_at) Object.assign(entry, { expiresAt: row.expires_at, waiting: !!row.waiting, occupant: row.occupant });
+    else if (vacant?.id === row.id) entry.daysAway = vacant.days;
+    rooms.push(entry);
+  }
   const keys = roomKeys.filter(key => !results.some(row => row.room_key === key && !row.login));
   return json({ rooms, now, keys }, 200, { "cache-control": "no-store" });
 };

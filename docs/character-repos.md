@@ -202,7 +202,10 @@ never reset the clock. Each player can have one room, hold or backup.
 Keep your existing character and wardrobe. Add `"mainRoom": true` to the
 standard 2 manifest. For a room alone use
 `{"standard":2,"characters":[],"mainRoom":true}`. Use your door’s exact
-`room` key from the prompt in `main-room/room.json`. This example is HQ 2.
+`room` key from the prompt in `main-room/room.json`. A claim needs only
+`format` and `room`, leaving the interior empty with one bed. For example,
+HQ 2 uses `{"format":1,"room":"10.915214,-7,20.528532"}`. To decorate later,
+add all the settings together as shown below.
 
 ```json
 {
@@ -231,8 +234,20 @@ status. Remove the flag to withdraw decor or a waiting backup. This keeps an exi
 The room remains usable without a publication. Active reads can catch a missed
 push while the owner is away. The active hub reads
 `/api/characters/published?rooms=1` every 20 seconds underground. It places a
-nameplate above the door and keeps the original hash board, collision,
-bunks and sleep routes. The pilot is w-s-bitcoin’s HQ room 2 (9EA934A5).
+nameplate above the door. Reservations keep the swinging hash board and
+show a countdown. Claims hide the board. Both switch the bunk to a single bed
+for the owner's sleeping Ooga. Other sleepers beam to free beds with their
+gear, using the existing outdoor overflow when needed. An unused reservation
+on an open door restores the bunk and ladder.
+
+Only when every eligible bedroom has a permanent claim can an inactive room
+reopen. More than 30 days must have passed since both the last signed-in visit
+and the latest activity across OogaBoogaX projects. OBL checks a fresh
+Oogatron snapshot before granting access. If it cannot verify activity it
+keeps the door closed. An eligible door shows the hash under the current
+owner's name and whole days away. A new reservation protects the next hour.
+The existing decor stays until a replacement claim succeeds. Without a
+successful claim or backup, the incumbent keeps the room.
 
 ## Personal wardrobe
 
