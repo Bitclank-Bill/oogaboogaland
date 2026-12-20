@@ -579,6 +579,12 @@
         if (k.S.chase === "islet") return L.isletDist(p.x, p.z) > -1.5 || (Math.abs(p.x) < 4.5 && p.z > DOCK.z0 - 1 && p.z < DOCK.z1 + 2);
         // Outpost's courtyard's: whoever walks it within the post's `aggro`, until they leave it.
         if (k.S.chase === "outpost") return L.inCourtyard(p.x, p.z) && Math.abs(feet - k.y) < 4 && (k.hunting || Math.hypot(p.x - k.x, p.z - k.z) < k.S.post.aggro);
+        // Cold Storj's: whoever walks inside its wall within the post's `aggro`, until they are its `leash` from the
+        // post or leave it.
+        // Outpost's outside its courtyard (`outsideCourtyard`): whoever walks there within the post's `aggro`, until
+        // they are its `leash` from it or go into the courtyard or off the island.
+        if (k.S.chase === "outward") { const W = k.S.post; return L.outsideCourtyard(p.x, p.z) && Math.abs(feet - k.y) < 4 && Math.hypot(p.x - W.x, p.z - W.z) < W.leash && (k.hunting || Math.hypot(p.x - k.x, p.z - k.z) < W.aggro); }
+        if (k.S.chase === "storj") { const W = k.S.post; return L.inStorjWall(p.x, p.z) && Math.abs(feet - k.y) < 4 && Math.hypot(p.x - W.x, p.z - W.z) < W.leash && (k.hunting || Math.hypot(p.x - k.x, p.z - k.z) < W.aggro); }
         // One stood by the debug page's `spawn`: whoever comes within 30 m of it.
         if (k.S.chase === "near") return Math.hypot(p.x - k.x, p.z - k.z) < 30 && Math.abs(feet - k.y) < 6;
         // The wolves': whoever walks the castle island's ground outside its walls and off its bridges.
@@ -626,7 +632,7 @@
     s.first = firstVisit();
     if (!s.first) SKEL_POSTS.forEach((post) => s.foes.add({ ...SKEL, post }));
     // Shards' skeletons, trolls and blue and green skeletons, 
-    // its goblin sorcerers, and Outpost's courtyard's wraiths: the enemies the Keep object runs for everyone (keep-foes-sim.js
+    // its goblin sorcerers, Outpost's courtyard's wraiths and Cold Storj's blue Oogas: the enemies the Keep object runs for everyone (keep-foes-sim.js
     // `posts`, the same order), each its index there (`share`), standing where that says.
     FOES_SIM.posts().forEach((q, i) => s.foes.add({ ...SHARED_SPEC[q.kind], chase: q.chase, lazy: q.lazy, post: q.post, share: i }));
     // And one in the courtyard, at practice.
@@ -1644,6 +1650,14 @@
   };
   /** The damage a blow of ware `w` does at the level it stands at. */
   const damageOf = (w) => w.damage * (w.levels ? LEVELS.power[purse.level(w.id) - 1] : 1);
+  // A blow of the visitor's on enemy `k`: a share of the full health of an enemy of its level, so plain blows bring it
+  // down in BLOWS_TO_KILL[1] while it matches or outlevels them and in BLOWS_TO_KILL[0] once they have outgrown it (an
+  // enemy of level t standing for player level `WORTH * t`, as its XP does), whatever the weapon. A boss, `tough` times
+  // the health, takes that many times the blows. `hard` is the cut's, charge's or spell's multiple of a plain blow. Rounded
+  // up to hundredths, as the Worker keeps a blow, so three thirds of 10 hp are 10.02 and not 9.99 (the epsilon keeps a
+  // share that is already whole hundredths from rounding up past them).
+  const BLOWS_TO_KILL = [2, 3];
+  const blowOn = (k, hard) => Math.ceil(FOE_LEVELS[k.S.level].hp * hard / BLOWS_TO_KILL[progress.level >= PROG.WORTH * k.S.level ? 0 : 1] * 100 - 1e-6) / 100;
   /** What raising ware `w` a level costs, or 0 when it has none or is at its top. */
   const upgradePrice = (w) => { const at = purse.top(w.id); return w.levels && at < LEVELS.max ? w.price * LEVELS.cost[at - 1] : 0; };
   /** Level `n` of ware `w`: its name, what it cost (the ware itself at level 1, its upgrade after) and its damage. */
@@ -2544,7 +2558,7 @@
     { hp: 32, blow: 4, bounty: 32 },
     { hp: 42, blow: 4, bounty: 42 }];
   const leveled = (level, spec) => ({ ...spec, level, ...FOE_LEVELS[level] });
-  const SKEL = leveled(1, { kind: "keep-skeleton", name: "The skeleton", tip: "The islet's skeleton · keep clear of its sword", model: () => KM.skeleton(), dims: () => KM.SKELETON, hp: 3, bounty: 3, respawn: 20, bones: true, sprint: true, chase: "islet",
+  const SKEL = leveled(1, { kind: "keep-skeleton", name: "The skeleton", tip: "The islet's skeleton · keep clear of its sword", model: () => KM.skeleton(), dims: () => KM.SKELETON, hp: 3, bounty: 3, respawn: 20, bones: true, ready: true, sprint: true, chase: "islet",
     walk: 2.3, run: 5.6, near: 1.7, far: 6, accel: 9, turn: 6, r: 0.38, stride: 3.1, swing: 0.9, every: [0.7, 1.3], reach: 2.3, arc: 0.9, at: 0.5, grace: 5, tall: 2, pick: 1.1,
     hold: [-0.2, -1.35, -0.08], raised: [0.95, -1.7, -0.85], struck: [-1.15, -0.1, 1.85], post: { x: 3.6, z: ARRIVE.z - 2, yaw: Math.PI } });
   const OGRE = leveled(4, { kind: "keep-ogre", name: "The ogre", tip: "The ogre of the keep's dungeon · keep clear of its axe", model: () => KM.ogre(), dims: () => KM.OGRE, hp: 10, bounty: 10, respawn: 30, chase: "dungeon",
@@ -2587,6 +2601,9 @@
   // islet's skeleton, each coming after the visitor once they come within `aggro` of it on Shards and following until
   // they are `leash` from its post or off the island (`SHARDS_CHASE`), back at its post 20 s after it falls.
   const SHARDS_SKEL = { ...SKEL, chase: "shards", lazy: true, tip: "A skeleton of Shards · keep clear of its sword" };
+  // Outpost Island's thirty outside its courtyard (keep-layout.js `OUTPOST.foes.skeletons`): the white skeleton standing
+  // at its spot, heard struck as the other enemies are (`voiced`, keep-audio.js `struck`) rather than as bone.
+  const OUTWARD_SKEL = { ...SKEL, chase: "outward", lazy: true, voiced: true, tip: "A skeleton of Outpost Island · keep clear of its sword" };
   const SHARDS_CHASE = { aggro: 12, leash: 26 };
   // The white wolf (keep-models.js `wolf`), a rig on four legs (`quad`, posed by `quadPose`), (no island keeps one now: Cold Storj's
   // are gone, and Citadel Island's before them). Left alone it prowls (`prowl`): it walks to places within
@@ -2628,12 +2645,34 @@
   // The ice wraith: the ember wraith in light blue and white (keep-models.js `wraith("ice")`), a level 3 enemy with
   // our level 3 sword, its own level's blow.
   const ICE_WRAITH = leveled(3, { ...WRAITH, kind: "keep-wraith-ice", name: "The ice wraith", tip: "An ice wraith · three cuts in a row, the last one all round", model: () => KM.wraith("ice") });
+  // The blue Ooga (`ooga`): the island's default Ooga (the sculpted regular build, ooga-rig.js) in blue skin with
+  // white hair, the beard the hair's colour, built and posed as another player's Ooga is (`oogaPose`), with our own
+  // level 2 sword (`armSpec`) swung through the crew's own cuts. Twenty patrol inside Cold Storj's wall of dice
+  // (keep-layout.js `STORJ.foes`), the ember wraith's rules at level 3 with a level 2 enemy's blow, running as fast as
+  // a player walks; its cuts are the Keep object's (keep-foes-sim.js `blueooga`), a level 2 sword's three, each with
+  // the wraith's swoosh. Every copy looks alike: its look is hashed from one fixed name, and its stone from a fixed
+  // identity that names no account. It carries no rifle.
+  const BLUE_OOGA_LOOK = { skin: "#4a78c8", hair: "#f0f0ec" };
+  const blueOogaBody = () => {
+    const traits = { ...BL.characters.traitsFor("valhodl-blue-ooga", "Blue Ooga", true), ...BLUE_OOGA_LOOK, slim: false, stoneIdentity: "obl:keep/blue-ooga" };
+    const cave = BL.models.caveman(traits);
+    BL.crew.preparePresentation(cave);
+    // Its elbows are its own: its free arm's bend follows its stride (`oogaPose`).
+    cave.elbow = { ...cave.elbow };
+    cave.weapon.secondaryOwned = false;
+    for (const key of ["snack", "gun", "jetpack", "jetFlame"]) if (cave.parts[key]) cave.parts[key].visible = false;
+    cave.root.sightHidden = true;
+    return cave;
+  };
+  const BLUE_OOGA = { ...leveled(3, { ...WRAITH, kind: "keep-ooga-blue", name: "The blue Ooga", tip: "A blue Ooga · a level 2 sword, three cuts in a row, the last one all round", ooga: true, model: blueOogaBody, dims: null,
+    walk: 2.6, run: BL.pilot.WALK.speed, near: 2.6, accel: 20, r: 0.45, tall: 2.2, pick: 1.2, chase: "storj",
+    combo: { cuts: BL.keepFoesSim.AI.blueooga.combo.cuts.map((c, i) => ({ ...WRAITH.combo.cuts[i], ...c })) } }), blow: FOE_LEVELS[2].blow };
   // Every kind of enemy by its `kind`, and what its tooltip says: its line and its level.
-  const FOE_KINDS = new Map([SKEL, BLUE_SKEL, GREEN_SKEL, FROST_SKEL, WOLF, YELLOW_OGRE, GOBLIN, WRAITH, ICE_WRAITH, OGRE, TROLL].map((S) => [S.kind, S]));
+  const FOE_KINDS = new Map([SKEL, BLUE_SKEL, GREEN_SKEL, FROST_SKEL, WOLF, YELLOW_OGRE, GOBLIN, WRAITH, ICE_WRAITH, BLUE_OOGA, OGRE, TROLL].map((S) => [S.kind, S]));
   // The enemies the Keep object runs (keep-foes-sim.js), by the kind its `posts` names, and the rules each takes from
   // it: a page whose numbers differ from the server's would draw them moving and striking otherwise than they do.
   const FOES_SIM = BL.keepFoesSim;
-  const SHARED_SPEC = { skeleton: SHARDS_SKEL, blue: BLUE_SKEL, green: GREEN_SKEL, frost: FROST_SKEL, yellow: YELLOW_OGRE, wolf: WOLF, troll: TROLL, goblin: GOBLIN, wraith: WRAITH, icewraith: ICE_WRAITH };
+  const SHARED_SPEC = { skeleton: SHARDS_SKEL, blue: BLUE_SKEL, green: GREEN_SKEL, frost: FROST_SKEL, yellow: YELLOW_OGRE, wolf: WOLF, troll: TROLL, goblin: GOBLIN, wraith: WRAITH, icewraith: ICE_WRAITH, blueooga: BLUE_OOGA, outskeleton: OUTWARD_SKEL };
   {
     const same = (a, b) => typeof a === "number" ? typeof b === "number" && Math.abs(a - b) < 1e-9 : a === b;
     const KEYS = ["level", "hp", "respawn", "walk", "run", "near", "far", "accel", "turn", "r", "swing", "reach", "arc", "at", "grace", "tall"];
@@ -2641,7 +2680,7 @@
     for (const [kind, S] of Object.entries(SHARED_SPEC)) {
       const A = FOES_SIM.AI[kind], fail = (what) => { throw new Error(`keep-foes-sim.js ${kind}.${what} differs from scene-keep.js`); };
       for (const key of KEYS) if (!same(S[key], A[key])) fail(key);
-      if (!S.sprint !== !A.sprint || String(S.every) !== String(A.every)) fail("sprint/every");
+      if (!S.sprint !== !A.sprint || !S.ready !== !A.ready || String(S.every) !== String(A.every)) fail("sprint/ready/every");
       for (const [part, keys] of Object.entries(PARTS)) {
         if (!S[part] !== !A[part]) fail(part);
         if (S[part]) for (const key of keys) if (String(S[part][key]) !== String(A[part][key])) fail(part + "." + key);
@@ -2696,10 +2735,33 @@
     k.grabT = -1; k.grabHits = 0; k.grabWait = 0; k.next = 0;
     k.quad = { neck, head, jaw, tail, tip, legs, gait: Math.random(), pause: 0.5 + Math.random() * 2, idle: 0, idleT: 0, goX: k.x, goZ: k.z, walkT: 0, neckX: 0, neckY: 0, headX: 0, jawX: 0, tailX: 0.8, low: 0 };
   };
+  // An Ooga's measures as the enemies' code reads them, from its body as built.
+  const oogaDims = (cave) => { const h = BL.crew.bodyHeightOf(cave); return { hip: h * 0.5, neck: h * 0.85, height: h }; };
+  // An Ooga's run (`oogaPose`). Its stride turns `stride` radians a metre it covers (four footfalls a second at a
+  // full run), and its body rises `bounce` of its height between footfalls. Its upper arms hang `back` and
+  // swing `swing` either way against its legs, the one with the sword `sword` of that, and its free arm's elbow folds
+  // to `fold`, `pump` more as the arm comes forward and less as it goes back, easing there at `ease` a second.
+  const OOGA_RUN = { stride: 1.6, bounce: 0.045, back: 0.25, swing: 0.75, sword: 0.6, fold: 1.3, pump: 0.2, ease: 16 };
   const add = (S) => {
-    const P = S.model(), D = S.dims(), node = (geometry, x, y, z) => createNode({ geometry, position: { x, y, z } });
+    const P = S.model(), D = S.ooga ? oogaDims(P) : S.dims(), node = (geometry, x, y, z) => createNode({ geometry, position: { x, y, z } });
     const k = { frozen: 0, held: 0, S, D, root: createNode({ position: { x: S.post.x, y: 0, z: S.post.z } }), x: S.post.x, z: S.post.z, y: 0, yaw: S.post.yaw, v: 0, phase: 0, swing: -1, next: 1, struck: false, stuck: 0, grace: S.grace, hp: S.hp, dead: -1, flash: 0, stagger: 0, leapT: -1, leapNext: 2, lift: 0, liftV: 0, lx0: 0, lz0: 0, ly0: 0, lx1: 0, lz1: 0, ly1: 0, shove: 0, shoveX: 0, shoveZ: 0, legs: [], knees: [], cape: null };
     k.y = env.ground(k.x, k.z, S.post.y === undefined ? 4 : S.post.y + 0.5); k.root.position.y = k.y; k.root.rotation.y = k.yaw;
+    if (S.ooga) {
+      // An Ooga's body under the root as built (its hip its own height over the feet), armed once the crew is there.
+      // Its cuts' swooshes read the root, where it stands.
+      k.cave = P; k.armed = false; k.body = P.parts.torso; k.cut = 0; k.hop = 0; k.baseY = P.root.position.y; k.bounce = D.height * OOGA_RUN.bounce; k.hang = k.fold = P.elbow.relaxed;
+      k.fxCave = { root: k.root, traits: { height: D.hip * 4 }, comboSpin: 0, comboStroke: 0 };
+      if (!P.shoulder) P.shoulder = { yaw: 0 };
+      addChild(k.root, P.root);
+      addChild(env.root, k.root);
+      env.input.add(k.body, { kind: S.kind }, { radius: S.pick });
+      env.targets.push(k.body);
+      // Stood at its post as one coming back is, so it starts on its patrol and, `eager`, with no grace, as the Keep
+      // object's do.
+      foeHome(k);
+      st.foes.push(k);
+      return;
+    }
     if (S.quad) {
       addQuad(k, P, D);
       // Stood `scale` times its model's size: the rig poses in its own metres under a scaled root, and what the rest
@@ -2749,6 +2811,9 @@
     env.targets.push(k.body);
     // A tame one (the courtyard's goblin) is nobody's target and stands apart from the enemies.
     if (S.tame) { st.tame.push(k); return; }
+    // One on patrol (Shards' goblins) or `eager` (Outpost's) stood at its post as one coming back is, so it starts
+    // walking, or comes after whoever is near with no grace, as the Keep object's do.
+    if (S.post.patrol || S.post.eager) foeHome(k);
     st.foes.push(k);
   };
   const foeHome = (k) => {
@@ -2774,7 +2839,8 @@
     // Warded (the wand's rune): no blow lands.
     if (health.warded) return;
     const p = cave.root.position;
-    env.audio().cut(p.x, p.y, p.z);
+    // Heard as one of the recorded strikes, at random (keep-audio.js `struck`).
+    env.audio().struck(p.x, p.y, p.z);
     st.hurt = FLASH; st.hurtOn = cave;
     // `hit` answers true when the blow strikes them down.
     if (!health.hit(damage)) {
@@ -2842,6 +2908,13 @@
     { after: 0.4, arc: 4, reach: 0.2, hard: 2, push: 2.2, tilt: 0, spin: Math.PI * 2, life: 1, lead: 0.16 },
     { after: 0.88, arc: 0, reach: 0, hard: 2, push: 0, tilt: Math.PI / 2, slam: true },
   ];
+  // The blue Ooga's cuts are a level 2 sword's (keep-foes-sim.js `blueooga`): each as long as the crew plays that
+  // step, landing when ours lands, over our arc (the spin all round). A crew change that moves them throws here.
+  const OOGA_RECOVER = (() => { const s = BL.crew.strikeOf(null, 0, "combo"); return s.total - s.strike; })();
+  BLUE_OOGA.combo.cuts.forEach((c, i) => {
+    const s = BL.crew.strikeOf(null, i, "combo"), u = CUTS[i];
+    if (Math.abs(c.swing - s.total) > 1e-9 || Math.abs(c.at * c.swing - u.after) > 1e-9 || (c.all ? u.arc < Math.PI : c.arc !== u.arc)) throw new Error(`keep-foes-sim.js blueooga cut ${i} differs from a level 2 sword's`);
+  });
   // The slam (the fourth cut) as the blade meets the ground: the view shaken, every enemy within SLAM.reach of the
   // Ooga struck and thrown SLAM.throw further out, rock and dust flung up and white rings rolling out over the ground
   // at once (as a ghost hunt's drop's do). Fixed pools.
@@ -2963,7 +3036,7 @@
       const dx = k.x - p.x, dz = k.z - p.z, d = Math.hypot(dx, dz);
       if (d - k.S.r > SLAM.reach || feet < k.y - 1 || feet > k.y + k.S.tall) continue;
       const ux = d > 1e-3 ? dx / d : Math.sin(yaw), uz = d > 1e-3 ? dz / d : Math.cos(yaw);
-      foeHurt(k, damageOf(w) * b.cut.hard * (1 + b.charge), ux, uz, 0);
+      foeHurt(k, blowOn(k, b.cut.hard * (1 + b.charge)), ux, uz, 0);
       // Thrown back fast along the ground, stopped by whatever it meets (`foeUpdate`), standing or fallen; a skeleton
       // the blow broke apart has its bones flung out that way instead.
       k.shove = SLAM.throw; k.shoveX = ux; k.shoveZ = uz; k.stagger = Math.max(k.stagger, 0.8);
@@ -3203,7 +3276,7 @@
       for (let i = 0; i < BOLT.pool; i++) {
         const n = createNode({ geometry: KM.fireball(), visible: false, sightHidden: true, scale: { x: BOLT.size, y: BOLT.size, z: BOLT.size } });
         addChild(env.root, n);
-        st.bolts.push({ n, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, g: 0, gone: 0, trail: 0, damage: 0, burst: 1, live: false, star: false });
+        st.bolts.push({ n, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, g: 0, gone: 0, trail: 0, hard: 0, burst: 1, live: false, star: false });
       }
     }
     return st.bolts;
@@ -3247,7 +3320,7 @@
     let b = list[0];
     for (let i = 0; i < list.length; i++) { if (!list[i].live) { b = list[i]; break; } if (list[i].gone > b.gone) b = list[i]; }
     b.live = true; b.x = x; b.y = y; b.z = z; b.vx = dx * BOLT.speed; b.vy = dy * BOLT.speed; b.vz = dz * BOLT.speed; b.gone = 0; b.trail = 0; b.sp = 0; b.g = 0;
-    b.damage = damageOf(w) * (1 + charge); b.star = false;
+    b.hard = 1 + charge; b.star = false;
     // One let go without being held drawn up bursts at `tap` of the size and loudness of one that was.
     b.burst = (own.heldLast >= DRAW_IN.heard ? 1 : BOLT.tap) * BOLT.level; own.heldLast = 0;
     b.struck = null; b.echo = false; b.n.geometry = KM.fireball();
@@ -3265,7 +3338,7 @@
         for (let i = 0; i < list.length; i++) { if (!list[i].live) { o = list[i]; break; } if (list[i].gone > o.gone) o = list[i]; }
         const c = Math.cos(s * BOLT.v), n = Math.sin(s * BOLT.v), vx = dx * c + dz * n, vz = dz * c - dx * n;
         o.live = true; o.x = x; o.y = y; o.z = z; o.vx = vx * BOLT.speed; o.vy = dy * BOLT.speed; o.vz = vz * BOLT.speed; o.gone = 0; o.trail = 0; o.sp = 0; o.g = 0;
-        o.damage = b.damage; o.burst = b.burst; o.star = false; o.green = false; o.struck = null; o.echo = false; o.n.geometry = b.n.geometry;
+        o.hard = b.hard; o.burst = b.burst; o.star = false; o.green = false; o.struck = null; o.echo = false; o.n.geometry = b.n.geometry;
         o.n.visible = true; o.n.scale.x = o.n.scale.y = o.n.scale.z = BOLT.size; o.n.position.x = x; o.n.position.y = y; o.n.position.z = z;
       }
     }
@@ -3283,7 +3356,7 @@
         if (e === b.struck || e.dead >= 0 || Math.abs(e.y - b.y) > 4) continue;
         const dx = e.x - b.x, dz = e.z - b.z;
         if (Math.hypot(dx, dz) - e.S.r > STAR.splash) continue;
-        foeHurt(e, b.damage, dx, dz, 0.5); thrown(e, dx, dz, BOLT.throw, BOLT.fling);
+        foeHurt(e, blowOn(e, b.hard), dx, dz, 0.5); thrown(e, dx, dz, BOLT.throw, BOLT.fling);
       }
     }
     // A clod of thrown dirt only scatters.
@@ -3454,7 +3527,7 @@
     for (let j = 0; j < list.length; j++) { if (!list[j].live) { b = list[j]; break; } if (list[j].gone > b.gone) b = list[j]; }
     const gy = ty > feet - 30 ? ty : feet, l = Math.hypot(tx - x, gy - y, tz - z);
     b.live = true; b.x = x; b.y = y; b.z = z; b.sp = STAR.speed; b.vx = (tx - x) / l * b.sp; b.vy = (gy - y) / l * b.sp; b.vz = (tz - z) / l * b.sp; b.gone = 0; b.trail = 0; b.g = 0;
-    b.damage = C.mine ? damageOf(w) * STAR.hard : 0; b.burst = STAR.burst; b.struck = null; b.star = C.mine; b.echo = !C.mine; b.green = false; b.n.geometry = KM.fireball();
+    b.hard = C.mine ? STAR.hard : 0; b.burst = STAR.burst; b.struck = null; b.star = C.mine; b.echo = !C.mine; b.green = false; b.n.geometry = KM.fireball();
     b.n.visible = true; b.n.position.x = x; b.n.position.y = y; b.n.position.z = z; b.n.scale.x = b.n.scale.y = b.n.scale.z = BOLT.size;
     env.audio().fireball(x, y, z, BOLT.level);
   };
@@ -3490,7 +3563,7 @@
           if (k.dead >= 0) continue;
           if (Math.hypot(k.x - b.x, k.z - b.z) < k.S.r + BOLT.hit && b.y > k.y - 0.2 && b.y < k.y + k.S.tall + 0.2) { hit = k; break; }
         }
-        if (hit) { if (!b.echo) { foeHurt(hit, b.damage, b.vx, b.vz, BOLT.push); thrown(hit, b.vx, b.vz, BOLT.throw, BOLT.fling); } b.struck = hit; boltBurst(b); break; }
+        if (hit) { if (!b.echo) { foeHurt(hit, blowOn(hit, b.hard), b.vx, b.vz, BOLT.push); thrown(hit, b.vx, b.vz, BOLT.throw, BOLT.fling); } b.struck = hit; boltBurst(b); break; }
         if (b.gone > BOLT.range || env.ground(b.x, b.z, b.y) > b.y || env.air && !env.air(ax, az, b.x, b.z, b.y)) { boltBurst(b); break; }
       }
       if (!b.live) continue;
@@ -3637,7 +3710,7 @@
       const dx = e.x - C.ripple.x, dz = e.z - C.ripple.z, along = dx * fx + dz * fz, across = Math.abs(dx * fz - dz * fx);
       if (along < -e.S.r || along - e.S.r > front || across - e.S.r > RIPPLE.waist + Math.max(0, along) * spread) continue;
       e.rippled = C.ripple.id;
-      foeHurt(e, damageOf(w) * RIPPLE.hard, fx, fz, 0, false, true);
+      foeHurt(e, blowOn(e, RIPPLE.hard), fx, fz, 0, false, true);
       // Thrown on along it at the front's touch, one it kills charring to ash as it goes (`ASH`).
       thrown(e, fx, fz, RIPPLE.throw, 0);
     }
@@ -3672,14 +3745,14 @@
         const w = C.mine ? arms.ware(arms.active) : null, dx = e.x - (env.crew().player ? env.crew().player.root.position.x : e.x), dz = e.z - (env.crew().player ? env.crew().player.root.position.z : e.z);
         if (w && e.dead < 0) {
           // Struck where it stands, not knocked back; one that lives through it stands frozen and white (`freeze`).
-          foeHurt(e, damageOf(w) * LIGHTNING.hard, dx, dz, 0, false, true);
+          foeHurt(e, blowOn(e, LIGHTNING.hard), dx, dz, 0, false, true);
           if (e.dead < 0) e.frozen = LIGHTNING.freeze;
         }
         // A bolt on the ground strikes every enemy near it so.
         if (w && e.point) for (let j = 0; j < st.foes.length; j++) {
           const k = st.foes[j];
           if (k.dead >= 0 || Math.abs(k.y - e.y) > 4 || Math.hypot(k.x - e.x, k.z - e.z) - k.S.r > STAR.splash) continue;
-          foeHurt(k, damageOf(w) * LIGHTNING.hard, k.x - e.x, k.z - e.z, 0, false, true);
+          foeHurt(k, blowOn(k, LIGHTNING.hard), k.x - e.x, k.z - e.z, 0, false, true);
           if (k.dead < 0) k.frozen = LIGHTNING.freeze;
         }
         if ((!e.point || e.heard) && heard(C, e)) env.audio().lightningHit(e.x, e.y + 1, e.z);
@@ -3735,7 +3808,7 @@
       if (e.dead >= 0 || Math.abs(e.y - C.rune.y) > 4) continue;
       const dx = e.x - C.rune.x, dz = e.z - C.rune.z;
       if (Math.hypot(dx, dz) - e.S.r > RUNE.r) continue;
-      foeHurt(e, damageOf(w) * hard, dx, dz, 0.4);
+      foeHurt(e, blowOn(e, hard), dx, dz, 0.4);
     }
   };
   const runeUpdate = (C, dt) => {
@@ -3844,7 +3917,7 @@
       const dx = e.x - C.pulse.x, dz = e.z - C.pulse.z;
       if (Math.hypot(dx, dz) - e.S.r > front) continue;
       e.pulsed = C.pulse.id;
-      if (w) foeHurt(e, damageOf(w) * PULSE.hard, dx, dz, 0.6);
+      if (w) foeHurt(e, blowOn(e, PULSE.hard), dx, dz, 0.6);
       thrown(e, dx, dz, PULSE.throw, PULSE.fling);
     }
   };
@@ -4254,7 +4327,7 @@
         let b = list[0];
         for (let i = 0; i < list.length; i++) { if (!list[i].live) { b = list[i]; break; } if (list[i].gone > b.gone) b = list[i]; }
         b.live = true; b.x = x; b.y = y; b.z = z; b.vx = dx * BOLT.speed; b.vy = m.dy * BOLT.speed; b.vz = dz * BOLT.speed; b.gone = 0; b.trail = 0; b.sp = 0; b.g = 0;
-        b.damage = 0; b.star = false; b.echo = true; b.burst = (m.held >= DRAW_IN.heard ? 1 : BOLT.tap) * BOLT.level; b.struck = null; b.green = false;
+        b.hard = 0; b.star = false; b.echo = true; b.burst = (m.held >= DRAW_IN.heard ? 1 : BOLT.tap) * BOLT.level; b.struck = null; b.green = false;
         b.n.geometry = KM.fireball();
         b.n.visible = true; b.n.position.x = x; b.n.position.y = y; b.n.position.z = z; b.n.scale.x = b.n.scale.y = b.n.scale.z = BOLT.size;
         return b;
@@ -4327,18 +4400,21 @@
       const dx = k.x - p.x, dz = k.z - p.z, d = Math.hypot(dx, dz) - k.S.r;
       let off = Math.atan2(dx, dz) - yaw; off = Math.atan2(Math.sin(off), Math.cos(off));
       if (d < reach && (Math.abs(off) < cut.arc || d < 0.4) && feet > k.y - 1 && feet < k.y + k.S.tall) {
-        foeHurt(k, damageOf(w) * cut.hard * (1 + b.charge), dx, dz, cut.push);
+        foeHurt(k, blowOn(k, cut.hard * (1 + b.charge)), dx, dz, cut.push);
       }
     }
   };
   // An enemy struck: the hit heard and glowing red on it, knocked back a little and its own swing cut short; at no
-  // health left it falls, pays its bounty into the land's bananas and is back at its post a while later.
+  // health left it falls, pays its bounty into the land's bananas and is back at its post a while later. A skeleton or
+  // an ogre (`boneCut`) is heard as the steel's `cut`; any other as one of the recorded strikes, at random (keep-audio.js
+  // `struck`).
   const KNOCK = { far: 1.5, reel: 0.4, lean: 0.34 };
+  const boneCut = (S) => !S.voiced && (S.kind.startsWith("keep-skeleton") || S.kind.startsWith("keep-ogre"));
   const foeHurt = (k, damage, dx, dz, hard = 1, quiet = false, ash = false) => {
     // Struck, it is pushed back along the blow: `KNOCK.far` m for a plain cut (`hard` times that), less the bigger it
     // is, slid there over a moment (`shoved`) as it reels, stopped by whatever stands behind it.
     const S = k.S, d = Math.hypot(dx, dz) || 1, push = KNOCK.far * hard * Math.sqrt(KM.SKELETON.hip / k.D.hip);
-    if (!quiet) env.audio().cut(k.x, k.y + k.D.hip, k.z);
+    if (!quiet) { if (boneCut(S)) env.audio().cut(k.x, k.y + k.D.hip, k.z); else env.audio().struck(k.x, k.y + k.D.hip, k.z); }
     k.hp -= damage; k.flash = FLASH; k.swing = -1; k.struck = false; k.stagger = Math.max(k.stagger, KNOCK.reel); k.v = 0;
     if (k.cut !== undefined) k.cut = 0;
     if (push > k.shove) { k.shove = push; k.shoveX = dx / d; k.shoveZ = dz / d; }
@@ -4359,14 +4435,14 @@
     foeDie(k, ash);
   };
   // Brought down: it falls where it stands (a skeleton comes apart, the rest topple back and sink away, one burnt to
-  // ash crumbles), heard.
+  // ash crumbles), an ogre with its roar (keep-audio.js `ogreDie`) and a wolf with its yelp; the rest fall silent.
   const foeDie = (k, ash) => {
     const S = k.S;
     k.dead = 0; k.hp = 0; k.landed = false; k.ash = ash; k.grabT = -1;
     if (ash) { k.flash = 0; redden(k.root, 0); k.crumbled = false; return; }
     if (S.silent) { /* the goblin falls without a sound */ }
     else if (S.quad) env.audio().yelp(k.x, k.y + k.D.hip, k.z);
-    else if (!k.bones) env.audio().ogreDie(k.x, k.y + k.D.neck, k.z);
+    else if (S.kind.startsWith("keep-ogre")) env.audio().ogreDie(k.x, k.y + k.D.neck, k.z);
     if (k.bones) breakApart(k);
   };
   // Killed by the wand's fourth-step fire: frozen where it stands mid-stride, charred to ash black over `char` s, its glow
@@ -5090,7 +5166,7 @@
     if (follow) {
       followSwing(k, dt, cave);
       const at = followPoint(k, cave);
-      if (S.quad) quadPose(k, dt, elapsed, k.hunting && !!at, at, k.leapT >= 0); else bipedPose(k, dt, elapsed, k.hunting && !!at, at, k.leapT >= 0);
+      if (S.quad) quadPose(k, dt, elapsed, k.hunting && !!at, at, k.leapT >= 0); else if (S.ooga) oogaPose(k, dt, elapsed); else bipedPose(k, dt, elapsed, k.hunting && !!at, at, k.leapT >= 0);
       return;
     }
 
@@ -5140,7 +5216,8 @@
       k.y = env.ground(k.x, k.z, k.y + 0.3 + lift);
     } else k.stuck = 0;
     k.phase += k.v * dt * S.stride;
-    // Within reach it swings, and the blow lands as the weapon comes forward if they are still there before it.
+    // Within reach it swings, and the blow lands as the weapon comes forward if they are still there before it. A
+    // skeleton (`ready`) counts its wait down as it runs after them too, so it swings as it reaches them.
     if (k.swing >= 0) {
       swingStep(k, dt, here, p, cave, dx, dz, d, false);
     } else if (S.grab && (k.next > 0 || !(here && d < S.reach - 0.3))) { k.next = Math.max(0, k.next - dt); k.grabWait = 0; }
@@ -5160,9 +5237,50 @@
           if (Math.abs(off) < S.arc) { k.blind = !sighted(k, cave); if (k.blind) k.next = 0.4; else k.swing = 0; }
         }
       }
-    } else if (S.shot) k.blind = false;
+    } else if (S.ready && here) k.next = Math.max(0, k.next - dt);
+    else if (S.shot) k.blind = false;
     if (S.quad) { quadPose(k, dt, elapsed, here, p, air); return; }
+    if (S.ooga) { oogaPose(k, dt, elapsed); return; }
     bipedPose(k, dt, elapsed, here, p, air);
+  };
+  // An Ooga's pose (`S.ooga`), as another player's Ooga is posed (remote-players.js `pose`, `remoteArms`): the crew's
+  // stride at the pace it goes, a walk's at its walk and a sprint's at its run, and its sword carried in its hand; in a cut the crew's own swing of that step of a level 2 sword, played from how
+  // far the cut has got, the body's twist and the spin turning its parts as the crew turns them. At a run it runs as
+  // a person does (`OOGA_RUN`): its arms pump against its legs with the free elbow folded, and its body rises
+  // between footfalls, both feet off the ground, and is down again as each foot takes its weight. Its sword is put in
+  // its hand the first time the crew is there to do it. Further than `OOGA_FAR` from the visitor (the Keep object's
+  // own reach, keep-foes-sim.js `AWAKE`) it keeps the pose it has, where it stands.
+  const OOGA_STAND = 0.3, OOGA_FAR = 160;
+  const oogaPose = (k, dt, elapsed) => {
+    const cave = k.cave, w = cave.weapon, parts = cave.parts, people = env.crew(), r = k.root, S = k.S, R = OOGA_RUN;
+    if (!k.armed && people) { people.setClub(cave, armSpec("sword", 2, cave.traits.height)); cave.keepArm = "sword:2"; cave.keepSkin = skinAt("sword", 2); cave.keepLevel = 2; k.armed = true; }
+    r.position.x = k.x; r.position.z = k.z; r.position.y += (k.y + k.lift + (k.swing >= 0 && k.hop || 0) - r.position.y) * Math.min(1, dt * 14); r.rotation.y = k.yaw;
+    const me = people && people.player && people.player.root.position;
+    if (k.armed && me && (Math.abs(me.x - k.x) > OOGA_FAR || Math.abs(me.z - k.z) > OOGA_FAR)) return;
+    const moving = k.v > OOGA_STAND, run = moving ? clamp((k.v - S.walk) / (S.run - S.walk), 0, 1) : 0;
+    if (moving) { k.phase += k.v * dt * R.stride; BL.crew.poseGait(cave, BL.crew.GAIT.walk, k.phase, run); }
+    else { k.phase = 0; BL.crew.poseGait(cave, BL.crew.GAIT.stand); }
+    const step = Math.sin(k.phase);
+    if (moving) {
+      // Both feet are off the ground about each footfall (crew.js `strideLeg`'s sprint), a quarter of a stride either side.
+      const air = Math.max(0, -Math.cos(2 * k.phase)), centre = -0.2 + (R.back + 0.2) * run, arc = step * (0.3 + (R.swing - 0.3) * run);
+      cave.root.position.y = k.baseY + k.bounce * run * air * air;
+      parts.armR.rotation.x = centre - arc * (1 + (R.sword - 1) * run); parts.armL.rotation.x = centre + arc;
+    } else cave.root.position.y = k.baseY;
+    // The free arm's bend, which the crew gives an empty hand's arm as it poses what the Ooga holds.
+    k.fold += ((moving ? k.hang + (R.fold - k.hang) * run : k.hang) - k.fold) * Math.min(1, dt * R.ease);
+    cave.elbow.relaxed = k.fold - R.pump * run * step;
+    if (k.armed) {
+      const C = k.swing >= 0 ? S.combo.cuts[k.cut] : null;
+      w.primaryEquipped = true; w.meleeHeld = false; w.meleeHeldTime = 0; w.meleeCharge = 0;
+      if (C) { cave.clubSwing = "combo"; w.comboStep = k.cut; w.meleeStrikeTime = C.swing - OOGA_RECOVER; w.meleeTime = Math.max(1e-4, C.swing * (1 - k.swing)); }
+      // Between cuts it carries its sword as a player's Ooga does after a chain, the body square again.
+      else if (w.meleeTime) { w.meleeTime = 0; cave.clubSwing = cave.placeClub.swing; }
+      BL.crew.poseEquipment(cave, true, elapsed);
+      if (parts.loin && parts.loin.studyWrap) BL.oogaRig.drape(cave, dt);
+    }
+    const twist = cave.comboTwist || 0, turn = twist + (cave.comboSpin || 0);
+    for (let i = 0; i < cave.root.children.length; i++) { const part = cave.root.children[i]; part.poseYaw = part === parts.head ? twist * 1.25 : turn; }
   };
   // A two-legged enemy's pose, from where it stands, what it does and whom it follows (`here`, at `p`).
   const bipedPose = (k, dt, elapsed, here, p, air) => {
@@ -5253,7 +5371,7 @@
   };
   /** A FUD Island enemy of `kind` at `level`, the object's index for it `share`, standing at `post`. */
   const fudSpec = (kind, level, share, post) => { const S = FUD_SPECS[kind], L7 = FOE_LEVELS[level]; return { ...S, level, hp: L7.hp * (S.tough || 1), blow: L7.blow + (S.hard || 0), bounty: Math.round(L7.bounty * (S.tough ? 2 : 0.5)), share, post }; };
-  BL.keepFoes = { LIGHTNING, create: foeWorld, fudSpec, LEVELS: FOE_LEVELS, KINDS: FOE_KINDS, tip: foeTip, OGRE, YELLOW_OGRE, SKEL, BLUE_SKEL, GREEN_SKEL, TROLL, WOLF, GOBLIN, WRAITH, ICE_WRAITH };
+  BL.keepFoes = { LIGHTNING, create: foeWorld, fudSpec, LEVELS: FOE_LEVELS, KINDS: FOE_KINDS, tip: foeTip, OGRE, YELLOW_OGRE, SKEL, BLUE_SKEL, GREEN_SKEL, TROLL, WOLF, GOBLIN, WRAITH, ICE_WRAITH, BLUE_OOGA };
 
   // The lanterns under the keep's balconies, three times a lantern's size on their chains, each hung from a pivot
   // under the deck's edge and swinging slowly about it (`swing`); `light(x, y, z, glass)` lights each where it hangs.

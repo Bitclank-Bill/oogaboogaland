@@ -667,7 +667,8 @@
   };
   // An outfit's chest cloth as fitted at a lean `t`: its front, its tie and a jacket's skirt, each a maker (LEAN_PIECES).
   const LEAN_PIECES = {};
-  const leanPieces = (k, jacket) => (form) => [(t) => fittedFront(form, k, t), ...(palette(k)[3] ? [(t) => wrap(form, tie(k), TIE_WRAP, t)] : []), ...(jacket ? [(t) => skirt(form, k, t)] : [])];
+  // The dresser hides the skirt at BENT and below. Those poses never need its fitting rays.
+  const leanPieces = (k, jacket) => (form) => [(t) => fittedFront(form, k, t), ...(palette(k)[3] ? [(t) => wrap(form, tie(k), TIE_WRAP, t)] : []), ...(jacket ? [(t) => t > BENT && skirt(form, k, t)] : [])];
   const suitBelt = (form, k, P) => belt(form, k === "quartet"
     ? { y: SUIT_BELT, color: P[6], h: 0.078, buckle: false }
     : { y: SUIT_BELT, color: P[6], brass: P[7], h: 0.04 });
