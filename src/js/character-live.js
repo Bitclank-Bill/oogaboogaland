@@ -12,6 +12,24 @@
   const BL = window.BL;
   const LIST = "/api/characters/published", DIGEST = /^[a-f0-9]{64}$/, LIMIT = 2 * 1024 * 1024;
   const original = new Map(), wanted = new Map(), bases = new WeakMap(), refused = new WeakMap();
+  // Keep motion independent of geometry. A loop belongs only to the exact
+  // body that passed validation with it, including every copy of that body.
+  const motions = new WeakMap(), requested = new Map();
+  const applyRow = row => {
+    if (typeof row?.handle !== "string" || !BL.characters.get(row.handle) || !DIGEST.test(row.digest)) return;
+    requested.set(row.handle.toLowerCase(), row);
+    want(row.handle, row.digest);
+  };
+  const bindMotion = (key, current) => {
+    const row = requested.get(key);
+    if (!current?.baked || !row || current.digest !== row.digest || !Object.hasOwn(row, "movements")) return;
+    if (row.movements == null) motions.delete(current.baked);
+    else {
+      let data;
+      try { data = JSON.parse(row.movements); } catch { return; }
+      if (BL.characterMovements.valid(data)) motions.set(current.baked, data);
+    }
+  };
   const listeners = new Set();
   // A read that failed (a slow start, a limit, a dropped connection) is tried again after each of these, then left.
   const RETRY_MS = [3000, 15000, 60000];
@@ -71,12 +89,19 @@
     const key = String(handle).toLowerCase(), current = BL.characters.get(key);
     if (!current || (digest !== null && !DIGEST.test(digest))) return;
     wanted.set(key, digest);
-    if (digest === null) { const own = original.get(key) || current; if (current.baked) show(current.handle, codeOf(own) || own); return; }
-    if (current.digest === digest) return;
+    if (digest === null) {
+      requested.delete(key);
+      if (current.baked) motions.delete(current.baked);
+      const own = original.get(key) || current;
+      if (current.baked) show(current.handle, codeOf(own) || own);
+      return;
+    }
+    if (current.digest === digest) return bindMotion(key, current);
     const own = original.get(key), follow = live && BL.equipment?.onPetPublication?.(current);
     const publish = (next) => {
       const reset = follow && changedPet(current, next.baked);
       show(current.handle, next);
+      if (BL.characters.get(key) === next) bindMotion(key, next);
       if (reset && BL.characters.get(key) === next) return follow();
     };
     if (own && own.digest === digest) return publish(own);
@@ -97,10 +122,10 @@
 
   const read = async (tries = 0) => {
     try {
-      const list = JSON.parse(await fetchText(LIST, 64 * 1024));
+      const list = JSON.parse(await fetchText(LIST + "?movements=1", 640 * 1024));
       // A late, cached startup list must not supersede a room notice received while it was in flight.
       if (list && Array.isArray(list.characters)) for (const row of list.characters.slice(0, 256)) {
-        if (row && typeof row.handle === "string" && !wanted.has(row.handle.toLowerCase())) want(row.handle, row.digest);
+        if (row && typeof row.handle === "string" && !wanted.has(row.handle.toLowerCase())) applyRow(row);
       }
     } catch {
       // The page keeps what it was built with meanwhile.
@@ -117,12 +142,17 @@
     const handles = [...asking].slice(0, ASK_MAX);
     for (const h of handles) asking.delete(h);
     if (asking.size) setTimeout(flush, ASK_MS);
-    const before = handles.map((h) => wanted.get(h));
+    const before = handles.map(h => requested.get(h));
+    const prior = handles.map(h => wanted.get(h));
     try {
-      const list = JSON.parse(await fetchText(`${LIST}?handles=${handles.map(encodeURIComponent).join(",")}`, 64 * 1024));
-      const rows = new Map(list.characters.map((row) => [row.handle.toLowerCase(), row.digest]));
+      const list = JSON.parse(await fetchText(`${LIST}?handles=${handles.map(encodeURIComponent).join(",")}&movements=1`, 128 * 1024));
+      const rows = new Map(list.characters.map((row) => [row.handle.toLowerCase(), row]));
       // A room notice that came meanwhile is newer than this answer.
-      handles.forEach((h, i) => { if (wanted.get(h) === before[i]) want(h, rows.get(h) || null); });
+      handles.forEach((h, i) => {
+        if (requested.get(h) !== before[i] || wanted.get(h) !== prior[i]) return;
+        if (rows.has(h)) applyRow(rows.get(h));
+        else want(h, null);
+      });
     } catch { /* Their default Ooga stands; asked again when next met. */ }
   };
   const ask = (handle) => {
@@ -141,7 +171,7 @@
     for (const gone of met) if (!here.has(gone)) {
       BL.models.forgetCharacter(BL.characters.get(gone).handle);
       BL.characters.unmeet(gone);
-      met.delete(gone); wanted.delete(gone); original.delete(gone);
+      met.delete(gone); requested.delete(gone); wanted.delete(gone); original.delete(gone);
     }
   };
 
@@ -235,7 +265,10 @@
     BL.net.subscribeCharacters((list) => {
       for (const row of list.slice(0, 8)) if (row && typeof row.handle === "string") {
         if (row.handle === BL.net.ownCharacter()?.handle) check++;
+        if (!BL.characters.get(row.handle)) continue;
+        requested.set(row.handle.toLowerCase(), row);
         want(row.handle, row.digest, true);
+        if (row.digest) ask(row.handle);
       }
     });
     if (BL.equipment) {
@@ -247,6 +280,8 @@
     if (net.characterRepos) start();
     if (connected && net.room !== "live") observed = null;
     if (started && !connected && net.room === "live") {
+      // A motion-only edit can leave the character digest unchanged.
+      for (const [name, digest] of wanted) if (digest) ask(name);
       // What a newcomer published while the room was out of reach was told to nobody.
       const own = BL.net.ownCharacter();
       if (own && own.temporary) ask(own.handle);
@@ -266,5 +301,5 @@
     // No publication notice yet: check the list, don't let a stale build's digest outrank it.
     if (!wanted.has(key)) return read();
   };
-  BL.characterLive = { start, meet, refresh, want, accepts, retryDeferred, outdated, sparkle, notify: (handle) => { for (const fn of listeners) fn(handle); }, forget: (cave) => { bases.delete(cave); refused.delete(cave); }, subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, get started() { return started; } };
+  BL.characterLive = { start, meet, movements: baked => motions.get(baked), refresh, want, accepts, retryDeferred, outdated, sparkle, notify: (handle) => { for (const fn of listeners) fn(handle); }, forget: (cave) => { bases.delete(cave); refused.delete(cave); }, subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, get started() { return started; } };
 })();

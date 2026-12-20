@@ -22467,7 +22467,7 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     if (donor.parts.dog?.legs?.length !== 4 || !donor.parts.dog.tail) throw new Error("live-pet revision donor needs four legs and a tail");
     const plain = [...crew.cavemen.values()].filter((c) => !c.parts.dog && BL.characters.get(c.traits.name)?.source);
     const datas = new Map(), real = window.fetch;
-    window.fetch = async (u, o) => { u = String(u); if (u.endsWith("/api/characters/published")) return new Response(JSON.stringify({ characters: [] })); const d = datas.get(u.slice(-64)); return d ? new Response(JSON.stringify(d)) : real(u, o); };
+    window.fetch = async (u, o) => { u = String(u); if (u.endsWith("/api/characters/published?movements=1")) return new Response(JSON.stringify({ characters: [] })); const d = datas.get(u.slice(-64)); return d ? new Response(JSON.stringify(d)) : real(u, o); };
     BL.characterLive.start();
     const publish = async (handle, digest, editPet = false) => {
       const A = BL.characters.get(handle), data = BL.characterWardrobe.bake(donor, {});

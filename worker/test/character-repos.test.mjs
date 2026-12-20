@@ -39,6 +39,7 @@ const setup = (t) => {
     }
     if (u.host === "raw.githubusercontent.com") {
       const [, , , sha, ...rest] = u.pathname.split("/"), path = rest.join("/");
+      if (path === "movements/w-s-bitcoin.json" && gh.moves) return new Response(gh.moves);
       if (path === "main-room/room.json" && gh.room) return new Response(gh.room);
       if (path === "wardrobe/outfits.json" && gh.outfits) return new Response(gh.outfits);
       if (path === "ooga.json" && gh.manifest) return new Response(gh.manifest);
@@ -572,6 +573,44 @@ test("contract: only the assigned public repository dresses a door, through bad 
   assert.equal(claim().repo_id, 666);
   assert.deepEqual(JSON.parse(claim().layout), layout);
   assert.equal((await rooms()).length, 2);
+});
+
+test("contract: movements follow the verified body through live edits, invalid loops and withdrawal", async t => {
+  const { DB, env, gh, me } = setup(t);
+  const keys = [[0,1,0,2], [4,8,-4,0], [0,2,0,1], [-4,0,4,8]];
+  const moves = { format: 1, idleSeconds: 5, idle: keys, walk: keys, run: keys };
+  const manifest = { standard: 2, characters: [me.login], movements: true };
+  Object.assign(gh, { name: "ooga", folder: "character", manifest: JSON.stringify(manifest), moves: JSON.stringify(moves) });
+  const sync = () => syncRepository(env, me, { force: true });
+  const list = async suffix => {
+    const url = new URL("https://site.test/api/characters/published" + suffix);
+    return (await (await handleCharacterRepos(new Request(url), env, url)).json()).characters;
+  };
+  const read = async () => (await list("?handles=w-s-bitcoin&movements=1"))[0];
+  assert.equal((await sync()).error, null);
+  assert.deepEqual(JSON.parse((await list("?movements=1"))[0].movements), moves);
+  assert.equal((await list(""))[0].movements, undefined);
+  assert.ok(gh.calls.some(path => path.endsWith("/" + gh.head + "/movements/w-s-bitcoin.json")));
+  const snapshot = () => DB.raw.prepare("SELECT digest, commit_sha, published_at FROM character_published").get();
+  const initial = snapshot();
+  gh.head = SHA(2); gh.files[gh.head] = CANONICAL;
+  gh.moves = JSON.stringify({ ...moves, idleSeconds: 7 });
+  assert.deepEqual((await sync()).changes, [{ handle: me.login, digest: DIGEST }]);
+  assert.deepEqual(snapshot(), initial);
+  assert.equal(JSON.parse((await read()).movements).idleSeconds, 7);
+  assert.equal(DB.raw.prepare("SELECT publish_count FROM character_repos").get().publish_count, 2);
+  assert.equal(DB.raw.prepare("SELECT count(*) n FROM character_update_notices").get().n, 1);
+  for (const bad of ["{", " ".repeat(2049), JSON.stringify({ ...moves, speed: 2 }),
+    JSON.stringify({ ...moves, walk: [[0,0,0,0], ...keys, [11,0,0,0]] }),
+    JSON.stringify({ ...moves, run: [[10,0,0,0], ...keys, [-10,0,0,0]] })]) {
+    gh.moves = bad;
+    assert.match((await sync()).error, /movements\/w-s-bitcoin/);
+    assert.equal(JSON.parse((await read()).movements).idleSeconds, 7);
+  }
+  gh.manifest = JSON.stringify({ standard: 2, characters: [me.login] });
+  assert.deepEqual((await sync()).changes, [{ handle: me.login, digest: DIGEST }]);
+  assert.equal((await read()).movements, null);
+  assert.deepEqual(snapshot(), initial);
 });
 
 test("contract: a named outfit follows the repository, preserves the last good set and never equips itself", async (t) => {

@@ -2445,7 +2445,8 @@
     return cave.elbow.relaxed;
   };
   const STAND_ARM = 0.31;
-  const looseArm = (cave, arm, fore, side) => {
+  const looseArm = (cave, arm, fore, side, motion, elapsed) => {
+    const untouched = arm.rotation.x === (side > 0 ? cave.freeArmR : cave.freeArmL);
     const bend = looseElbow(cave, side);
     fore.rotation.x = -bend;
     // Only lower a free apple arm still in its standing pose. The upper
@@ -2458,6 +2459,18 @@
       arm.rotation.x = lerp(STAND_ARM, -0.075 - 0.58 * lean, rest);
       arm.rotation.z = lerp(arm.rotation.z, -side * 0.053, rest);
       fore.rotation.x = -lerp(bend, 0.064 + 1.21 * lean, rest);
+    }
+    if (motion && untouched) {
+      const i = side > 0 ? 0 : 2, sample = BL.characterMovements.sample;
+      const step = cave.gaitPhase / TAU;
+      if (cave.gait === GAIT.walk) {
+        arm.rotation.x += lerp(sample(motion.walk, step, i), sample(motion.run, step, i), cave.gaitMix);
+        fore.rotation.x -= lerp(sample(motion.walk, step, i + 1), sample(motion.run, step, i + 1), cave.gaitMix);
+      } else {
+        const cycle = elapsed / motion.idleSeconds;
+        arm.rotation.x += sample(motion.idle, cycle, i);
+        fore.rotation.x -= sample(motion.idle, cycle, i + 1);
+      }
     }
   };
   // Align the channel through the fingers (local X) with the handle.
@@ -2478,7 +2491,7 @@
     const rise = y * c + z * s, depth = z * c - y * s;
     math.quat.fromEuler(fingers.quaternion, 0, Math.atan2(-depth, x), Math.atan2(rise, Math.hypot(x, depth)));
   };
-  const poseHands = (cave, leftSupportsGun = false) => {
+  const poseHands = (cave, leftSupportsGun = false, elapsed) => {
     const parts = cave.parts, drawn = cave.weapon.carry === "hands";
     const rightHeld = parts.club.visible && parts.club.parent === parts.armR || drawn || (cave.weapon.reloadSpare && cave.weapon.spareAmmo.length > 0);
     const leftHeld = parts.snack.visible || cave.traits.cigarette || leftSupportsGun
@@ -2487,9 +2500,14 @@
     // A modelled body with a relaxed bend of its own lets an empty hand hang by it, down at its side, wherever
     // nothing else has placed that arm.
     if (cave.modelled && cave.elbow.relaxed !== undefined && !cave.weapon.reloading && !cave.weapon.reloadHandoff && !cave.weapon.swapTime) {
-      const rest = -cave.elbow.rest;
-      if (!rightHeld && !parts.armR.quaternion && parts.forearmR.rotation.x === rest) looseArm(cave, parts.armR, parts.forearmR, 1);
-      if (!leftHeld && !parts.armL.quaternion && parts.forearmL.rotation.x === rest) looseArm(cave, parts.armL, parts.forearmL, -1);
+      const rest = -cave.elbow.rest, w = cave.weapon;
+      const motion = elapsed !== undefined && (cave.gait === GAIT.walk || cave.gait === GAIT.stand)
+        && !cave.camp.seat && !cave.bedTravel.mode && !cave.restLower && !(cave.cheer > 0) && !cave.build
+        && !(cave.catchT > 0 || cave.yawn > 0 || cave.hop > 0) && !cave.camp.burning && !cave.camp.rolling
+        && !cave.shownLean && !w.aiming && !w.meleeTime && !w.meleeReadyTime && !w.bashTime && !drawn
+        && cave.traits.baked && BL.characterLive?.movements?.(cave.traits.baked);
+      if (!rightHeld && !parts.armR.quaternion && parts.forearmR.rotation.x === rest) looseArm(cave, parts.armR, parts.forearmR, 1, motion, elapsed);
+      if (!leftHeld && !parts.armL.quaternion && parts.forearmL.rotation.x === rest) looseArm(cave, parts.armL, parts.forearmL, -1, motion, elapsed);
     }
     const grip = cave.camp.seat?.grip;
     const controls = grip && appleRig(cave) && !leftHeld && !rightHeld;
@@ -2965,7 +2983,7 @@
     if (!ready) {
       if (hooks && controlled) hooks.posePeek(cave, 0);
       else if (cave.shownLean !== undefined) leanBody(cave, cave.shownLean);
-      poseHands(cave, leftSupportsGun);
+      poseHands(cave, leftSupportsGun, elapsed);
       return;
     }
     if (drawn) {
@@ -3269,7 +3287,7 @@
       parts.armL.position.z += lunge;
       w.bashOffset = lunge;
     }
-    poseHands(cave, leftSupportsGun);
+    poseHands(cave, leftSupportsGun, elapsed);
   };
 
   // Compact semantic presentation, sampled on the existing pose channel. Angles are centiradians and
@@ -3396,6 +3414,8 @@
       parts.legL.rotation.x = -0.3;
       parts.armR.rotation.x = parts.armL.rotation.x = gait === GAIT.fall ? -2.1 : -1.1;
     }
+    // Only an arm still at this frame's gait angle can take a custom loop.
+    cave.freeArmR = parts.armR.rotation.x; cave.freeArmL = parts.armL.rotation.x;
     if (parts.shinR && gait !== GAIT.stand) {
       const r = parts.legR.rotation.x, l = parts.legL.rotation.x;
       BL.bodyFrameV2.drape(parts, Math.max(0, -r * 0.98), Math.max(0, -l * 0.98), Math.max(0, r, l) * 0.82);

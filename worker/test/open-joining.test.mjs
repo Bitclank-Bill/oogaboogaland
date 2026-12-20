@@ -291,16 +291,16 @@ test("rule: only the cast's sayings are read, whatever case their login is kept 
 
 test("rule: a newcomer's own character is asked for again when the room returns, and one that cannot be built is never shown", async () => {
   const asked = [], heard = [], subscribers = [];
-  let build = () => ({}), digest = "a".repeat(64), changes = null;
+  let build = () => ({}), digest = "a".repeat(64), changes = null, movements = null;
   const me = { handle: "newcomer" }, net = { characterRepos: true, room: "connecting" };
   const context = createContext({ window: {}, URLSearchParams, AbortSignal, setTimeout: (fn) => { queueMicrotask(fn); }, fetch: async (url) => {
     asked.push(url);
-    return new Response(url.includes("?handles=") ? JSON.stringify({ characters: [{ handle: "newcomer", digest }] }) : url.includes("/json/") ? character("newcomer") : '{"characters":[]}');
+    return new Response(url.includes("?handles=") ? JSON.stringify({ characters: [{ handle: "newcomer", digest, movements }] }) : url.includes("/json/") ? character("newcomer") : '{"characters":[]}');
   } });
   context.window = context;
   context.BL = { models: { templateFor: () => build(), forgetBaked() {}, forgetCharacter() {} }, net: { remotes: new Map(), ownCharacter: () => context.BL.characters.get(me.handle),
     subscribe: (fn) => subscribers.push(fn), subscribeCharacters: (fn) => { changes = fn; } } };
-  for (const name of ["math", "contributor-identities", "characters", "character-baked", "character-live"])
+  for (const name of ["math", "contributor-identities", "characters", "character-baked", "character-movements", "character-live"])
     runInContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), context);
   const { characters, characterLive } = context.BL, settle = () => new Promise((done) => setTimeout(done, 20));
   characters.meet("newcomer");
@@ -309,9 +309,18 @@ test("rule: a newcomer's own character is asked for again when the room returns,
   const times = () => asked.filter((url) => url.includes("?handles=")).length;
   await tell("live");
   assert.equal(characters.get("newcomer").digest, digest);
+  const baked = characters.get("newcomer").baked;
+  const loop = [[0,0,0,0], [2,3,1,4], [0,0,0,0], [-1,0,1,0]];
+  movements = JSON.stringify({ format: 1, idleSeconds: 6, idle: loop, walk: loop, run: loop });
+  changes([{ handle: "newcomer", digest }]);
+  await settle();
+  assert.equal(characterLive.movements(baked).idleSeconds, 6);
+  assert.equal(characters.get("newcomer").baked, baked, "motion updates leave the rig alone");
+  movements = null;
   const first = times();
   await tell("connecting"); await tell("live");
   assert.equal(times(), first + 1);
+  assert.equal(characterLive.movements(baked), undefined);
   build = () => { throw new Error("no"); };
   const shown = characters.get("newcomer"), before = heard.length;
   changes([{ handle: "newcomer", digest: "b".repeat(64) }]);
@@ -364,7 +373,7 @@ test("rule: only a signed-in custom Ooga can reserve an eligible room from the i
   const reserve = room => call(who, env, path, "POST", { room, custom: true });
   assert.equal((await call(who, env, path)).body.custom, false);
   assert.equal((await reserve("HQ-13")).status, 409);
-  env.DB.raw.exec("INSERT INTO character_published VALUES ('brand-new',501,'digest','hero-1','head',X'00',1)");
+  env.DB.raw.exec("INSERT INTO character_published (handle,player_id,digest,body,commit_sha,data,published_at) VALUES ('brand-new',501,'digest','hero-1','head',X'00',1)");
   assert.equal((await call(who, env, path)).body.custom, true);
   for (const key of ["0,-7,23.25", "10.065472,-12.5,14.922676", "-3.434562,-12.5,14.922676", "HQ-99"])
     assert.equal((await reserve(key)).status, 400);
