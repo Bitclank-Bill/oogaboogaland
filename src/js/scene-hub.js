@@ -9779,7 +9779,11 @@
     if (levelOf(p.x, feet, p.z, zone, LEVEL_AT)) BL.net.setBlend(LEVEL_AT.to, LEVEL_AT.t);
     else BL.net.setBlend(null, 0);
   };
+  // Placed cameras stay on the Mainland. The public voice scope also includes
+  // bridges and other islets, and the roster zone lags a crossing by ZONE_HOLD.
+  let mainlandBody = null;
   const shareDrivenActor = (dt) => {
+    mainlandBody = null;
     if (cloudHopper?.active) {
       const reason = BL.outdoorScope.seatReason("game");
       BL.outdoorScope.report(reason === "outdoor" ? "main" : null, reason);
@@ -9790,6 +9794,7 @@
     BL.net.setBody(gorilla ? gorilla.netBody : driven ? driven.traits.name : null);
     if (!driven) { BL.outdoorScope.report(null, "no-body"); BL.net.setBlend(null, 0); return; }
     const zone = zoneOf(driven, !!gorilla);
+    if (zone === "outside") mainlandBody = driven;
     // The outdoor scope follows this frame's zone, before any pose or voice state is published; the panels' zone waits.
     shareScope(driven, !!gorilla, zone);
     if (zone === BL.net.state.zone) zoneHeld = null;
@@ -13865,6 +13870,7 @@
     terrainRampRoof = pathNode = altar = lawn = life = hud = hooks = input = pilot = fx = cameraCover = bananaCover = solids = totemSolids = rockGuides = objectGuides = sightGuides = bananaGuides = pileGuides = platformGuides = mirrorGuides = pile = crew = critters = clock = presets = mirrorCave = matrixCave = matrixControl = fire = headquarters = positionDebug = overlayCanvas = null;
     beasts.clear();
     magazineState = weather = footsteps = petReactions = mempoolIsland = timechainIsland = clankers = clankerPlay = null;
+    mainlandBody = null;
     hubScene.input = hubScene.debug = null;
     doorIsland = doorZones = null;
     island = chalkboardDressing = chalkboardClearance = null;
@@ -13943,7 +13949,7 @@
     keeps: ["factory", "arcade"],
     root: null, camera: null, input: null, debug: null,
     broadcast: {
-      ready: () => !!pilot?.player && !playerCaveIndex && !cameraCaveIndex && !cloudPlaying() && !clankerPlay.active &&
+      ready: () => !!pilot?.player && pilot.player === mainlandBody && !playerCaveIndex && !cameraCaveIndex && !cloudPlaying() && !clankerPlay.active &&
         !RENDER_OPTS.cutawayFade && !RENDER_OPTS.birdsEyeCutaway && !deepCrossing && !factoryWalk.phase &&
         !architectCave?.crossing && !architectCave?.active && !timechainIsland.gate.busy,
       ground: (x,z) => island.onLand(x,z) ? island.surfaceAt(x,z) : NaN,

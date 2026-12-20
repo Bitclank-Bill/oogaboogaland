@@ -36,6 +36,13 @@ test("locking a suite with the publisher inside stops picture and sound before a
   capture.open(() => paused++);
   frame();
   assert.equal(frames, 1);
+  // A frame that started too early to draw a cover must not become eligible
+  // halfway through the overlay pass, even if the sampling deadline passes.
+  const source = { width:900, height:1600 };
+  capture.prepare(scene,source,{},false,.016);
+  now += 40;
+  capture.frame(scene,source,true);
+  assert.equal(frames, 1);
   heard({ index: 0, revision: 2, admitted: true, locked: true });
   assert.deepEqual([paused, video, audio], [1, 1, 1]);
   frame();

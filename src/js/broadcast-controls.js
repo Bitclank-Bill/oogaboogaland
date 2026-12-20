@@ -97,6 +97,7 @@
       BL.controls.resetAll(); BL.gamepad.requireNeutral();
     };
     const stick = v => Math.abs(v) < .16 ? 0 : v;
+    const addButton = i => { axes[i>>1] += i%2 ? 1 : -1; };
     const read = () => {
       const g = BL.gamepad.state, b = BL.gamepad.BUTTON, bits = g.physical, fresh = bits & ~lastPad;
       lastPad = bits;
@@ -108,7 +109,7 @@
       axes[5]=!!(bits&b.rt)-!!(bits&b.lt);
       dx=dy=0;
       for (let i=0;i<12;i++) if (keys.has(codes[i])) axes[i>>1] += i%2 ? 1 : -1;
-      for (const i of held.values()) axes[i>>1] += i%2 ? 1 : -1;
+      held.forEach(addButton);
       for (let i=0;i<6;i++) axes[i]=Math.min(1,Math.max(-1,axes[i]));
     };
     line.append(badge,info);
