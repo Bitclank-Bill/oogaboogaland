@@ -22665,6 +22665,20 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     const low = BL.reptilePets.create("crocodile", cave);
     delete low.petSize; low.scale.y = 0.2;
     const broad = BL.reptileGait.sizeOf(low, cave.traits) === "large";
+    // A low hop without thrust must not start a flight, even with fuel in the pack.
+    cave.jet = { power: 0, thrust: false }; cave.jetFuel = 1;
+    cave.root.position.y = cave.baseY + 0.06; cave.hopV = 3; croc.step();
+    const stayedDown = pet.mode === 0 && !pet.flame.visible;
+    // Release Space just after takeoff. The pack should stay lit until the low hop turns downward.
+    cave.jet.power = 2; cave.jet.thrust = true;
+    cave.root.position.y += 0.05; croc.step();
+    const takeoff = pet.feet;
+    cave.jet.power = 0; cave.jet.thrust = false;
+    cave.root.position.y += 0.05; croc.step();
+    const climbed = takeoff > 0 && pet.flame.visible && pet.feet > takeoff;
+    cave.root.position.y -= 0.02; cave.hopV = -1; croc.step();
+    const descended = !pet.flame.visible && pet.mode === 2;
+    cave.root.position.y = cave.baseY;
     for (const f of [croc, dragon]) {
       f.cave.jet = { power: 1, thrust: true }; f.cave.jetFuel = 1;
       f.cave.root.position.y += 2; f.cave.hopV = 0;
@@ -22672,7 +22686,15 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     }
     const tanks = BL.scene.boundsOf(pet.pack.geometry), centre = (tanks.min[1] + tanks.max[1]) / 2;
     const anchor = pet.node.packAt, scale = pet.pack.scale;
-    const fitted = scale.x >= 2 * anchor.scale && scale.x === scale.y && scale.y === scale.z
+    // Each quadrant has its own plume below the nozzle plane. The flame axis stays vertical.
+    BL.scene.updateWorld(pet.node);
+    const plume = pet.flame.geometry.verts, frame = pet.flame.world;
+    let corners = 0;
+    for (let i = 0; i < plume.length; i += 3) {
+      if (plume[i + 1] < 0) corners |= 1 << ((plume[i] > 0 ? 1 : 0) + (plume[i + 2] > 0 ? 2 : 0));
+    }
+    const fitted = corners === 15 && frame[5] > 0 && Math.hypot(frame[4], frame[6]) < 1e-6
+      && scale.x >= 2 * anchor.scale && scale.x === scale.y && scale.y === scale.z
       && Math.abs(pet.pack.position.z + centre * scale.y - (anchor.z + centre * anchor.scale)) < 1e-6;
     const flies = !pet.ride && pet.pack.parent === pet.node && pet.pack.visible && pet.flame.visible && pet.mode === 1 && pet.feet > 1;
     const rides = !!dragon.pet.ride && dragon.pet.mode === 4 && !dragon.pet.pack.visible && !dragon.pet.flame.visible;
@@ -22698,15 +22720,16 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       }
       remoteWalk = !pet.running && pet.runMix < 0.05;
     } finally { BL.net.remotes.delete(id); observer.dispose(); }
-    return { riding, gait, circled, resumed, maxStep, flies, fitted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
+    return { riding, gait, circled, resumed, maxStep, stayedDown, climbed, descended, flies, fitted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
       snappedSafely, relocated, smallUnchanged: !small.pet.running, leglessUnchanged: !legless.pet.running, remoteSprint, remoteWalk, remoteGap };
   })()`);
   record("hub large pet run: mount smoothly, travel with the crocodile, land beside it and drive it alone",
     Object.values(out.riding).every(Boolean), JSON.stringify(out.riding));
   record("hub large pet run: a crocodile walks round on stationary turns, settles and follows the next step",
     out.circled && out.resumed, JSON.stringify(out));
-  record("hub large pet run: a published crocodile flies on its own pack and a miniature dragon still perches", out.flies && out.rides && out.broad, JSON.stringify(out));
-  record("hub large pet run: the crocodile's larger jetpack stays centred over its original mount", out.fitted, JSON.stringify(out));
+  record("hub large pet run: a published crocodile keeps flying while its owner rises after a tap and a miniature dragon still perches",
+    out.stayedDown && out.climbed && out.descended && out.flies && out.rides && out.broad, JSON.stringify(out));
+  record("hub large pet run: four downward jets stay centred over the crocodile's original mount", out.fitted, JSON.stringify(out));
   const g = out.gait;
   record("hub large pet run: a crocodile keeps pace, rounds a corner and settles with bounded turns, cadence and sway",
     g.follows && g.turn > 0 && g.turn < 0.08 && g.bend > 0 && g.bend < 0.07 && g.beat > 3 && g.beat < 5 && g.lateral < 0.02, JSON.stringify(g));
