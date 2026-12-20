@@ -799,7 +799,8 @@
       const equipped = !!cave.jet, powered = equipped && !cave.jetRecovering && cave.jetFuel > 0 && (cave.jet.thrust || cave.jet.power > 0);
       const ownerFloor = groundAt(r.position.x, r.position.z, feet, feet, cave);
       // A tap can end thrust well below 1.2 m. Keep the crocodile flying through the rest of the climb.
-      const airborne = equipped && feet > ownerFloor + (powered || (longBody && cave.hopV > 0) ? 0.02 : 1.2);
+      const coasting = longBody && pet.mode === 1 && cave.hopV > 0;
+      const airborne = equipped && feet > ownerFloor + (powered || coasting ? 0.02 : 1.2);
       // A pet riding the hat never wears its own little jetpack.
       pet.pack.visible = equipped && !pet.ride && !pet.python;
       if (pet.ride) {
