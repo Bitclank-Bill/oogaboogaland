@@ -136,9 +136,10 @@ The app's own contract (`docs/ooga-chat-app.md`) is the source of truth for shap
 | `POST /api/chat/commons/name` | `{ display }` → `{ display }`: the member's name, saved as their island display name through the bridge's `display` and kept as the account's chosen name here (`chosen_display`), from the app's own page, for an eligible GitHub contributor while the Commons is on: 401 no session, 403 not eligible now, 429 too many saves (`CHAT_AUTH_LIMITER`), 400 a name the island refuses, 503 off or unanswered. The app then joins the Commons again, so the Room's welcome and every later line carry the new name. Every other live connection takes it at once (**Live renames**, below) |
 | any other `/api/*`, `/auth/*`, `/donations/*` | a JSON 404 (`{ error: { code: "not_found" } }`), never the app's HTML |
 
-Every other path is served from the staged app. Only `/api/*`, `/auth/*` and `/donations/*` run the Worker
-(`run_worker_first`); the app's `_headers` (its content policy, `frame-ancestors 'none'`, the microphone for its own
-origin only) apply to everything else. No route adds `unsafe-inline`, `unsafe-eval`, a non-`self` script or style
+Cloudflare serves the home page and static files directly. The Worker receives other paths first
+(`run_worker_first`), including the API routes and `/<chat-code>`. A room link serves the staged home page in
+place so the app can read the code before sign-in. Other unknown page paths keep the static 404. The app's
+`_headers` apply to staged pages, including room links (content policy, `frame-ancestors 'none'`, microphone for its own origin only). No route adds `unsafe-inline`, `unsafe-eval`, a non-`self` script or style
 origin, or credentialed CORS.
 
 ## Sign-in and accounts (#663)
