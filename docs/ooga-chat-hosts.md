@@ -80,13 +80,17 @@ voice: nothing said on it is heard in OC, and nothing said in a chat is heard on
   the top of the live view (never pushing the view or the roster, and scrolling itself past what the panel has room
   for), oldest first, each row with Approve and Decline, and under it everyone removed from the chat with Allow back. A tile's menu (press a tile, or Enter on the focused tile) offers what the viewer's role allows:
   Invite to speak (Approve request to speak and Decline request for someone who asked), Mute, Move to listener, Make co-host (dimmed with "All 3 co-host slots are taken" while every slot is
-  held), Withdraw co-host invitation, Make speaker (a co-host on stage; Make listener off it), Make host, Remove from chat.
+  held), Withdraw co-host invitation, Remove co-host privileges, Make host, Remove from chat.
+  Removing co-host privileges keeps a speaker on stage and a listener in the audience.
+  **Make host** asks for confirmation and names the co-host who will take over. Cancel gets focus first.
+  Confirming swaps the two roles and keeps both people in the chat.
   A tile holding an offer carries an outlined star on a purple badge and reads "invited to co-host" (one asking an amber microphone badge, one invited to speak a green one). The person offered gets a card, **The
   host invited you to co-host** (**You left the stage. Rejoin as co-host?** when it came back), with Accept and Not now.
 - **Approve, or invite** a listener directly: the listener gets an invite card, **A host invited you to speak**, with
   Start speaking and Not now. Start speaking asks for the microphone (inside the press, as Safari needs) and puts them
   on stage muted. Nobody is put on stage without their own press. An invite lapses after 60 s, and the person goes back
-  to listening with no request.
+  to listening with no request. On phones in OC, both the speaker and co-host invitations follow the visitor into
+  Messages and back to the stage. An invitation leaves the cursor in an active message field.
 - **Decline:** the request goes; the person may ask again after 60 s. Cancel takes a request back at any time.
 - One request an identity a chat; the queue holds at most 50 a chat (a full queue refuses, retryable).
 - **Open stage**: the host (alone) can switch it on at the top of the Requests pop-up ("Open stage: anyone who asks may
@@ -157,13 +161,20 @@ whose toast says Ooga Chat took it), marks its Ooga in a call on every page, and
 elsewhere (`voice-elsewhere`, unless that page is itself in the chat), whose Switch here takes it back: island voice
 going live while a chat holds the stage ends the lease there (`yieldVoice`), so one account has one voice either way. A Main Island chat's island view carries **Go
 there** for a speaker: on the island it takes the visitor's Ooga into the chat's copy of its zone; in Ooga Chat it opens
-the same chat on the island (below). In a chat the island's panel has the chat's own emoji bar
+the same chat on the island (below).
+
+Joining on the island opens **Room chat**. Switch to **Stage** for the roster and map. The Room chat button
+counts unread messages while on Stage. While reading, the map stops drawing and asking for walkers' places. Both views keep the voice controls and the smiley that opens a single
+scrolling row of reactions with the hand at the right. The Commons remains a separate island panel with its own
+draft and private conversations. Leaving a hosted chat clears its messages and draft. A server without room text
+leaves the room composer disabled.
+
+The hosted panel uses the chat's own emoji bar
 (`#cloud-chat-reactions`, reaction-bar.js over the chat's socket, as Ooga Chat's footer has it), in place of the room's;
 in the list of chats, before one is joined, it keeps the room's, over the visitor's Ooga as in every other tab, with
 the hand the island's (Ooga Chat's app shows none there, having nowhere to send outside a chat).
-Every island tab but Bananas keeps the voice footer, its buttons over a line with the visitor's name and Sign out (in a
-chat too, and in Ooga Chat's app alike), the name's dot the same in every panel: green on the island, purple in Ooga
-Chat's app: before a chat is chosen the Ooga Chat tab's buttons are the island's own voice
+The hosted panel leaves the visitor's name and Sign out in the account menu. Before a chat is chosen
+the Ooga Chat tab's buttons are the island's own voice
 (Unmute, Join voice or Leave voice), as every other tab's account row is (chat-hosts.js `pageVoice`, cloud-panel.js); in
 a chat every tab's buttons are the chat's (its microphone, Join voice or Leave voice on its stage, End chat for its host
 or Leave chat), so Unmute in any tab mutes the voice the visitor is in (hud.js `showAccount`). Sign out asks a host first,
@@ -242,12 +253,19 @@ toast and the region.
 
 ## Accessibility and phones
 
-- The Chats list is a list of buttons. The roster keeps its one tab stop and arrow keys; Enter or Space on a focused
-  tile opens its menu, the arrows move in it, Escape closes it and focus returns to the tile.
+- The Chats list is a list of buttons. The roster has one tab stop and supports arrow keys. Enter or Space on a
+  tile opens the same profile or moderation menu as a press on its portrait or name. Escape dismisses the menu
+  and returns focus to the tile or message author. On the island, the room panel stays open while Escape leaves
+  the message editor or dismisses a confirmation, the reaction tray or the emoji picker.
 - The queue is a list whose rows each have two named buttons ("Approve bea", "Decline bea").
 - The invite card takes focus when it opens (it is the one thing waiting on the person) and closes on Not now or
   Escape.
-- Under 400 px the tile menu and the queue open as sheets from the panel's foot, 44 px controls.
+- On both the island and in Ooga Chat, listeners open a participant's profile directly from the portrait or name. Other speakers have a
+  personal volume slider in their profile. Its arrow keys change the level. A host or co-host can open the same
+  moderation menu from a Room chat message as from the stage. The current roster and ranks determine the actions,
+  even on earlier messages. The Commons always opens the profile directly. Moderation controls and the volume
+  control for a speaker without a profile open beside the tile on desktop or in a bottom sheet at 680 px and below.
+  The Make host confirmation uses the same placement.
 - Every pop-up follows AGENTS.md's look (wood frame, words on slabs, one amber action) and joins `pad-focus.js`.
 
 ## Server
@@ -444,7 +462,7 @@ As built (`src/js/island-view.js`, drawn by the shared views, chat-hosts.js, in 
   bar is solid across the view's top, the view under it with its full-screen button lined up under Share, a host's
   Requests panel drops from the bar over the view with a ×, and the split's grabber shows a few seconds as it opens.
   End chat is red and asks first; while in a chat, every list tab's buttons are the chat's own in both apps (the
-  microphone, End chat for its host or Leave chat), the name and Sign out staying on their line under them.
+  microphone, End chat for its host or Leave chat). In Ooga Chat the account name and Sign out are in the menu.
   A speaker on the stage first asks the chat for a ticket (`{ type: "handoff" }`, answered `{ ticket }`): the Audience
   mints one for that account alone, keeps it a minute (`HANDOFF_MS`) with whether the microphone was open, and a fresh
   one replaces the last. The ticket rides in the fragment, which no server or log sees. The island page (`chat-call.js`)

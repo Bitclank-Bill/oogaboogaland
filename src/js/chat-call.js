@@ -162,6 +162,14 @@
     if (msg.you && typeof msg.you === "object") chat.you = msg.you;
     // The chat's own word (its host, co-hosts and open stage): on the snapshot, and again whenever it changes.
     if (msg.chat && typeof msg.chat === "object") chat.chat = msg.chat;
+    if (msg.type === "roomText") {
+      const line = BL.oogaChatRoster.roomLine(chat, msg, roster.get(msg.participantId));
+      if (!line || chat.textIds.includes(line.id)) return;
+      if (chat.textIds.length === 100) chat.textIds.shift();
+      chat.textIds.push(line.id);
+      for (const fn of heard) fn({ type: "roomText", line });
+      return;
+    }
     if (msg.type === "chat") return emit();
     if (msg.type === "notice") {
       if (msg.kind === "muted" && m.state.role === "speaker" && !m.state.muted) m.mute();
@@ -179,6 +187,7 @@
     const result = roster.apply(msg);
     if (result === "gap") feed.resync(BL.chatHosts.rosterZone(chat.zone));
     if (result === "applied") {
+      if (msg.type === "snapshot") chat.textReady = msg.roomText === true;
       listed++;
       setStatus("live");
       if (msg.type === "snapshot") m.heard(msg);
@@ -190,7 +199,7 @@
     if (room) leave();
     const m = controller();
     if (voice.stats.enabled || voice.stats.joining || voice.stats.returning) { resumeVoice = true; voice.stop(); }
-    const chat = room = { id: entry.id, title: entry.title, zone: entry.zone, you: null };
+    const chat = room = { id: entry.id, title: entry.title, zone: entry.zone, you: null, textReady: false, textIds: [] };
     roster.expect(BL.chatHosts.rosterZone(entry.zone));
     listed++;
     m.identify(identity()?.participant || null);

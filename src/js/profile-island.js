@@ -60,7 +60,17 @@
       try { const res = await askX("DELETE"); return res.ok ? (await res.json()).profile || null : null; } catch { return null; }
     }
   };
+  // Only the two chat panels pass a chat identity. Island proximity audio has its own controls.
+  const controls = BL.audienceTiles.profileControls();
+  let participant = "";
+  const updateChat = () => {
+    const call = BL.chatCall;
+    const audience = participant && call.room && call.state.audience;
+    const row = audience && audience.status === "live" && audience.list.find((p) => p.id === participant);
+    controls.update(call, row, row && call.identity()?.participant);
+  };
   const dialog = BL.characterProfile.create({
+    badge: controls.badge, volume: controls.volume, accountMarks: true,
     load,
     save: async (body) => {
       try {
@@ -190,6 +200,12 @@
   };
   V.subscribe(paintVoice); net.subscribe(paintVoice); net.subscribeRoster(paintVoice); net.subscribeDuel(paintVoice);
   BL.profileOpen = (handle, options) => {
+    participant = options?.participantId || "";
+    if (options?.commons && BL.chatCall.room) {
+      const login = handle.toLowerCase();
+      participant = BL.chatCall.state.audience.list.find((p) => p.id.startsWith("gh:") && p.login.toLowerCase() === login)?.id || "";
+    }
+    updateChat();
     const own = signedOutOwn(handle);
     const player = options && Number.isSafeInteger(options.player) && net.remotes.has(options.player) ? options.player : 0;
     if (player && !voice) buildVoice();
@@ -234,5 +250,5 @@
     show();
     if (lead && !shown && !net.state.resolved) stop = net.subscribe(show);
   };
-  BL.profileIsland = { dialog, readSayings, xReturned };
+  BL.profileIsland = { dialog, readSayings, xReturned, updateChat };
 })();
