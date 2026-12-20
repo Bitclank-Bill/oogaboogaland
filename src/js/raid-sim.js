@@ -219,6 +219,15 @@
     return right ? 0 : 4;
   };
 
+  // A tap can outlast the pose that aimed it. Only keep a direction the
+  // firing pose can take, even if no new direction was pressed on landing.
+  const canAim = (pose, aim) => {
+    if (pose === POSE.JUMP) return true;
+    if (pose === POSE.STAND) return aim !== 6;
+    if (pose === POSE.WATER) return aim <= 4;
+    return aim === 0 || aim === 4;
+  };
+
   // Hit boxes, read from the reference's collision tables (bank7's collision_box_codes, tables 00 to 04) at 16 px to a
   // half-metre cell. A row is [top, left, height, width] in px about the enemy's origin, screen y down; `box` turns it
   // into [x from, x to, y from, y to] in metres, y up, for the offset of the point tested from the enemy's origin
@@ -759,8 +768,9 @@
         if (wait <= TUNE.TAP_BUFFER) bankTap(p, wait);
         return false;
       }
-      const aim = tap ? (tap >> 4) & 7 : s.pAim[p], face = tap ? (tap & 128 ? -1 : 1) : s.pFace[p];
-      const table = TUNE.MUZZLE[s.pPose[p]], dx = AIM_X[aim], dy = AIM_Y[aim];
+      const pose = s.pPose[p], saved = (tap >> 4) & 7, keep = tap && canAim(pose, saved);
+      const aim = keep ? saved : s.pAim[p], face = keep ? (tap & 128 ? -1 : 1) : s.pFace[p];
+      const table = TUNE.MUZZLE[pose], dx = AIM_X[aim], dy = AIM_Y[aim];
       // Record the muzzle here. Passing its coordinates to a helper boxes them on long climbs.
       const v = shotSpeed(w, s.pRapid[p]), depth = rooms && dy > 0;
       const muzzle = table[depth ? 0 : face > 0 ? aim : (12 - aim) & 7];

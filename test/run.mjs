@@ -12926,6 +12926,28 @@ const raidChecks = async () => {
     const taps = [queued(W.AUTO, false), queued(W.AUTO, true), queued(W.RIFLE, false), queued(W.RIFLE, true)];
     record("raid weapons: auto and manual taps retain aim on release and accept a fresh direction during recovery", taps.every(Boolean), JSON.stringify(taps));
   }
+  {
+    // Queue a straight-down shot two steps above the floor. It must leave the
+    // landing pose's muzzle going forward, whether down is held or released.
+    const landingTap = (weapon, hold) => {
+      const sim = armed(weapon), s = sim.state, I = M.IN;
+      if (weapon === W.AUTO) {
+        sim.setInput(I.FIRE); sim.simulate(M.FIXED);
+        sim.setInput(0); sim.simulate(9 * M.FIXED);
+      } else s.pTapDebt[0] = (M.TUNE.TAP_BURST - 1) * M.TUNE.TAP_REFILL + 3;
+      const before = sim.volley.count[0], liveBefore = live(sim);
+      s.pPose[0] = M.POSE.JUMP; s.py[0] += 0.012; s.pvy[0] = -1;
+      sim.setInput(I.DOWN | I.FIRE); sim.simulate(M.FIXED);
+      const queued = s.pAim[0] === 6 && s.pAutoBuffer[0] !== 0 && sim.volley.count[0] === before;
+      sim.setInput(hold ? I.DOWN : 0); sim.simulate((weapon === W.AUTO ? 6 : 2) * M.FIXED);
+      const b = s.bLive.lastIndexOf(1);
+      return queued && s.pPose[0] !== M.POSE.JUMP && (!hold || s.pPose[0] === M.POSE.PRONE) &&
+        !s.pAutoBuffer[0] && sim.volley.count[0] === before + 1 && live(sim) === liveBefore + 1 &&
+        s.bvx[b] > 0 && s.bvy[b] === 0 && sim.volley.at[0] > s.px[0];
+    };
+    const shots = [landingTap(W.AUTO, true), landingTap(W.AUTO, false), landingTap(W.RIFLE, true), landingTap(W.RIFLE, false)];
+    record("raid weapons: a downward tap that recovers after landing fires forward from the ground", shots.every(Boolean), JSON.stringify(shots));
+  }
   const angleOf = (s, b) => (Math.atan2(s.bvy[b], s.bvx[b]) * 180 / Math.PI + 360) % 360;
   {
     // A bullet spent in its first step used to leave no shot for the frame's sound and flash.
