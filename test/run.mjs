@@ -3128,7 +3128,7 @@ const { canopyCertificateProbe, canopyPileProbe } = (() => {
       const before = objects.stats.cameraCertificates, hidden = objects.concealed(target, actor, clear);
       const row = { name, hidden, rays, certificates: objects.stats.cameraCertificates - before, triangleBytes: objects.stats.triangleBytes, triangles: objects.stats.triangles };
       rows.push(row);
-      if (hidden !== expected || row.triangleBytes !== row.triangles * 12 || efficient && (rays > 2 || row.certificates < 1)) failures.push(row);
+      if (hidden !== expected || row.triangleBytes !== row.triangles * 6 || efficient && (rays > 2 || row.certificates < 1)) failures.push(row);
     };
     try {
       sample("nearby solid canopy covers the full target", true, true);
