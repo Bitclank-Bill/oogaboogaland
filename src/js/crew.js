@@ -9781,7 +9781,7 @@
       for (let caveIndex = 0; caveIndex < members.length; caveIndex++) {
         const cave = members[caveIndex];
         if (npcPaused && cave !== player) continue;
-        if (stopRoster && caveIndex < crewList.length) BL.equipment.applyRoster(cave);
+        if (stopRoster && !cave.avatar && caveIndex < crewList.length) BL.equipment.applyRoster(cave);
         const s = cave.shoulder, riding = cave.riding, p = cave.root.position;
         riding.support = riding.outside = null; riding.updated = riding.continuous = false;
         riding.x = p.x; riding.y = p.y; riding.z = p.z;

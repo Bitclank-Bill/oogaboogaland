@@ -882,7 +882,8 @@
     const shelf = element("div", "studio-outfits studio-editor"), pickOutfit = element("select");
     const more = element("details"), name = element("input"), publish = element("button", "foot-button", "Add to public repo");
     const feedback = element("p", "studio-note");
-    let listed = null, reading = false, requestId = 0;
+    let listed = null, reading = false, requestId = 0, editBase = null;
+    const published = repo => repo?.characters?.find(c => c.handle.toLowerCase() === state.name.toLowerCase())?.digest || null;
     shelf.hidden = true;
     pickOutfit.id = "studio-outfit";
     pickOutfit.setAttribute("aria-label", "Preview an outfit from my Ooga repository");
@@ -918,10 +919,14 @@
         const reply = await fetch("/api/characters/repo", { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(6000) });
         const next = reply.ok && await reply.json();
         if (!next || ticket !== requestId || wardrobe !== view || !owns() || BL.net.state.me?.id !== account) return;
-        if (view.repo && next.head === view.repo.head && next.error === view.repo.error && next.repositoryId === view.repo.repositoryId) return;
-        // Refresh the shelf without advancing the character digest of an
-        // unsaved preview. A competing character edit must still conflict.
-        view.repo = view.dirty && view.repo ? { ...next, characters: view.repo.characters } : next;
+        // Studio has no room notifications. Follow a new publication when
+        // clean, but a poll never advances the base of an unsaved edit.
+        const digest = published(next), prior = published(view.repo);
+        if (!view.dirty && (digest || prior) && digest !== (BL.characters.get(state.name)?.digest || null))
+          BL.characterLive?.want(state.name, digest);
+        if (view.repo && next.head === view.repo.head && next.error === view.repo.error
+          && next.repositoryId === view.repo.repositoryId && digest === prior) return;
+        view.repo = next;
         feedback.textContent = "";
         changed();
       } catch { /* Keep the last wardrobe on a failed refresh. */ }
@@ -998,6 +1003,14 @@
         if (stale()) return;
         // A revision published since this Ooga was built goes on first (character-live.js).
         BL.characterLive?.refresh(cave);
+        // Anchor saves to the revision actually drawn, including after a
+        // conflict on the same repository head. Never trust a poll as proof
+        // that a replacement body loaded successfully.
+        if (!view.dirty) {
+          const shown = BL.characters.get(state.name);
+          if ((shown?.baked || null) === (cave.traits.baked || null))
+            editBase = view.repo && !published(view.repo) ? null : shown?.digest || null;
+        }
         const dressed = BL.characterWardrobe.apply(cave, worn);
         if (!BL.characterEquipment.apply(cave, chosen, size)) view.status.textContent = "This character needs a hat fitting before it can wear this selection.";
         else if (!dressed) view.status.textContent = "These pieces could not be put on this Ooga. Try again.";
@@ -1106,7 +1119,7 @@
           feedback.textContent = body.error || "Could not save this outfit.";
           return;
         }
-        view.repo = view.dirty ? { ...body, characters: view.repo.characters } : body;
+        view.repo = body;
         name.value = ""; more.open = false;
         feedback.textContent = `${outfit.name} added to ${body.repository}.`;
       } catch { feedback.textContent = "Could not confirm the save. Check GitHub before retrying."; }
@@ -1124,17 +1137,22 @@
         if (look && !equipment.wardrobeReady(look)) await equipment.loadWardrobe();
         const data = wardrobeApi.bake(cave, look);
         if (!data) throw new Error("These pieces could not be put on this Ooga. Try again.");
-        const handle = BL.characters.get(state.name).handle, base = view.repo.characters?.find((c) => c.handle.toLowerCase() === handle.toLowerCase())?.digest || null;
+        const handle = BL.characters.get(state.name).handle, base = editBase;
         const reply = await fetch("/api/characters/repo/save", { method: "POST", credentials: "same-origin", cache: "no-store", headers: { "content-type": "application/json" },
           body: JSON.stringify({ handle, base, character: data }), signal: AbortSignal.timeout(30000) });
         const body = await reply.json().catch(() => ({}));
         if (body.install) { view.install.href = body.install; view.install.hidden = false; }
         // Someone pushed meanwhile: show the newest and let the player choose again.
-        if (reply.status === 409 && body.digest !== undefined) { BL.characterLive?.want(handle, body.digest); readRepo(); view.dirty = false; }
+        if (reply.status === 409 && body.digest !== undefined) {
+          view.dirty = false;
+          await BL.characterLive?.want(handle, body.digest);
+          readRepo();
+        }
         if (!reply.ok) throw new Error(body.error || "Your look could not be saved to your repository. Try again.");
         view.repo = { ...body };
         // Shown at once rather than when the room's word comes round.
-        if (body.saved) await BL.characterLive?.want(handle, body.saved);
+        if (body.saved && published(body) === body.saved) await BL.characterLive?.want(handle, body.saved);
+        if (body.error) view.repoError = `Saved on GitHub. ${body.error}`;
         return true;
       } catch (e) {
         view.repoError = e.message || "Your look could not be saved to your repository. Try again.";
@@ -1156,7 +1174,7 @@
     signal.addEventListener("abort", () => unshown?.());
     view.own.addEventListener("click", () => { const own = BL.net.ownCharacter(); if (own) show(own.handle); }, { signal });
     // Reset leaves the previews and puts the saved look back on.
-    view.discard.addEventListener("click", () => { if (!view.dirty) return; feedback.textContent = ""; view.dirty = false; changed(); }, { signal });
+    view.discard.addEventListener("click", () => { if (!view.dirty) return; feedback.textContent = ""; view.dirty = false; changed(); readRepo(); }, { signal });
     const off = equipment.subscribe(changed);
     const timer = setInterval(() => {
       if (!document.hidden && !view.committing && owns() && BL.net.state.characterRepos) readRepo();

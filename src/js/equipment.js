@@ -238,7 +238,7 @@
       : cave.ghostTrack && remotes.get(remoteTracks.get(cave));
     const value = live || saved;
     if (value) apply(cave, value);
-    else if (applied.has(cave)) clear(cave);
+    else if (applied.has(cave)) apply(cave, EMPTY);
     if (!cave.ghostTrack && remoteTracks.has(cave)) remoteTracks.delete(cave);
   };
   // Only the hub with separate bodies needs offline appearances. The poll

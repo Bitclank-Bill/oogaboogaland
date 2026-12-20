@@ -540,7 +540,7 @@ export const saveCharacter = async (request, env, player) => {
     return json({ error: "GitHub could not be written to just now; try again" }, 502);
   }
   const result = await syncRepository(env, player, { force: true });
-  if (result.error) return json({ error: result.error }, 409);
+  // The App already committed. Report a publication delay separately so Studio can still save equipment.
   return json({ ...await status(env, player.id), saved: await digestOf(checked.text), error: result.error });
 };
 

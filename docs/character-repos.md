@@ -219,7 +219,10 @@ A custom baked body without matching editable code has fewer changeable slots.
 The Worker checks the default branch at the same commit as the character,
 and keeps the last good set on a bad edit. The open Studio checks for updates
 every 20 seconds while visible. A save sends the head it was based on and
-uses the existing file's blob SHA. A competing edit requires a refresh.
+uses the existing file's blob SHA. Studio loads a new character when there
+is no unsaved preview. A preview keeps the revision it showed, so a competing
+character edit will conflict and load the newer look. If a character commit
+succeeds but publication is delayed, Studio still saves the equipment.
 Deleting a file still listed in the manifest is an error. Removing the flag,
 withdrawing the character or losing ownership removes the cached outfits.
 

@@ -545,6 +545,17 @@ test("character repos: the studio's Save commits through the island's App, as th
   assert.deepEqual(gh.tokens, [{ repository_ids: [555], permissions: { contents: "write" } }]);
   // Too soon for another save.
   assert.equal((await saving(env, me, { handle: "w-s-bitcoin", base: digest, character: next })).status, 429);
+  // A committed change can take time to reach GitHub's raw host. The
+  // publication warning must not stop the account equipment save.
+  DB.raw.prepare("UPDATE character_repos SET saved_at = 0").run();
+  const fetchNow = globalThis.fetch;
+  globalThis.fetch = (url, init) => String(url).includes("/" + SHA(8) + "/") ? new Response("", { status: 503 }) : fetchNow(url, init);
+  const delayed = await saving(env, me, { handle: me.login, base: digest, character: JSON.parse(CANONICAL) });
+  assert.equal(delayed.status, 200);
+  const pending = await delayed.json();
+  assert.equal(pending.saved, DIGEST);
+  assert.ok(pending.error);
+  assert.equal(gh.writes.length, 2);
 });
 
 test("regression: a repository naming an Ooga by its former handle and its own publishes its own, and Save drops the former one", async (t) => {

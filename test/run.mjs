@@ -68034,6 +68034,19 @@ const equipmentAppChecks = async () => {
     record("contract: a named outfit saves separately and the roster follows public, local and remote equipment",
       writes.length === beforeOutfits && personal.outfits[1].name === "Second" && isDeepStrictEqual(personal.outfits[1].selection, straw)
       && isDeepStrictEqual(personal.outfits[1].wardrobe?.pet, pet) && Object.values(tracks).every(Boolean), JSON.stringify({tracks,personal}));
+    // Studio has no room connection. Even on the same repo head, a new
+    // publication must load into the clean view after discarding a preview.
+    personal.characters[0].digest = "b".repeat(64);
+    await b.evaluate(`(() => {
+      const real = window.fetch, data = BL.characterWardrobe.bake(__ooga.studio.cave, {});
+      data.character.display = "Updated on GitHub";
+      window.fetch = (url, init) => url === "/api/characters/published/json/" + "b".repeat(64)
+        ? Promise.resolve(Response.json(data)) : real(url, init);
+      document.getElementById("studio-discard").click();
+    })()`);
+    await wait('BL.characters.get("w-s-bitcoin").digest==="b".repeat(64)', "Studio missed the competing revision");
+    record("regression: Studio refreshes the preview after a competing publication on the same repository head",
+      await b.evaluate('BL.characters.get("w-s-bitcoin").baked.character.display==="Updated on GitHub"') && writes.length === beforeOutfits);
     personal = null;
     // A separately authored identical hat keeps its own update stream when represented by the shared row.
     account.login = "equipment-preview"; account.display = "Equipment preview";
