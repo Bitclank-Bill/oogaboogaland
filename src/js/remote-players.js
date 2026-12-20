@@ -785,7 +785,7 @@
               const at = pet.remote = entry.petAt || (entry.petAt = new Float64Array(5));
               at.set(rec.pet); at[0] += o.x; at[2] += o.z;
             }
-            if (rec.pet || pet.remoteRide) BL.petControl.remoteRider(entry.cave, rec.visualBody && rec.visual?.[17], t);
+            if (rec.pet || pet.remoteRide || pet.remoteFlight) BL.petControl.remoteRider(entry.cave, rec.visualBody && rec.visual?.[17], t);
             pets.update(entry.cave, dt, !!entry.cave.hammockRest && (!rec.rest || rec.rest[1] === 2));
           } else entry.cave.root.poseOffset = null;
         }

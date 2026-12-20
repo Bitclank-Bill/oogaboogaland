@@ -22773,7 +22773,7 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     const observer = BL.remotePlayers.create({ root: createNode(), visible: () => true });
     const id = 930005, rec = { id, login: "timechainb", body: "timechainb", display: "Lion", zone: "outside",
       x: 0, y: 0, z: 0, yaw: 0, jet: 0, weapon: 0 };
-    let remoteSprint = false, remoteWalk = false, remoteGap = Infinity;
+    let remoteSprint = false, remoteWalk = false, remoteGap = Infinity, remoteReturn = false;
     try {
       BL.net.remotes.set(id, rec);
       observer.update(dt);
@@ -22789,9 +22789,18 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
         observer.update(dt);
       }
       remoteWalk = !pet.running && pet.runMix < 0.05;
+      // Returning from solo flight omits the pet pose, even if the pilot still wears the pack.
+      rec.body = rec.login = "getfoxy"; rec.jet = 5; rec.jetFuel = .6;
+      rec.visual = new Int16Array(BL.crew.VISUAL_SIZE); rec.visualBody = true; rec.visualAt = BL.net.serverNow();
+      rec.visual[17] = 1300; rec.pet = [rec.x, 2, rec.z, 0, 0];
+      observer.update(dt);
+      const small = observer.body(id).pet, flying = small.remoteFlight && small.pack.visible && small.flame.visible;
+      rec.pet = null; rec.visual[17] = 0; rec.jet = 1;
+      observer.update(dt);
+      remoteReturn = flying && !small.remoteFlight && !small.remote && !small.flame.visible;
     } finally { BL.net.remotes.delete(id); observer.dispose(); }
     return { riding, gait, circled, resumed, maxStep, stayedDown, climbed, descended, flies, fitted, belted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
-      snappedSafely, relocated, smallUnchanged: !small.pet.running, leglessUnchanged: !legless.pet.running, remoteSprint, remoteWalk, remoteGap };
+      snappedSafely, relocated, smallUnchanged: !small.pet.running, leglessUnchanged: !legless.pet.running, remoteSprint, remoteWalk, remoteGap, remoteReturn };
   })()`);
   record("hub large pet run: mount smoothly, travel with the crocodile, land beside it and drive it alone",
     Object.values(out.riding).every(Boolean), JSON.stringify(out.riding));
@@ -22809,6 +22818,8 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     out.caughtByRunning && out.easedToWalk && out.graceBeforeSnap && out.gaveItTime && out.snappedSafely && out.relocated && out.smallUnchanged && out.leglessUnchanged, JSON.stringify(out));
   record("hub large pet run: an observer sees the run and return to walking from sampled remote poses alone",
     out.remoteSprint && out.remoteWalk && out.remoteGap < 3, JSON.stringify(out));
+  record("hub large pet run: ending solo flight clears the observer’s pet flight state and flame",
+    out.remoteReturn, JSON.stringify(out));
 } };
 const hubPetRides = { name: "hub pet rides", why: "regression: a dog leaving a body at rest hopped to the lying body's heel spot, landed on the cloth and stood stuck at its edge, on the owner's page and every other", run: async (b) => {
   const setup = `const B=__ooga,D=BL.scenes.hub.debug,H=D.hammock,s=H.seats[0],M=BL.math.mat4,bill=B.crew.player,pet=bill.pet,dog=pet.node;
