@@ -1522,7 +1522,9 @@
     }
     camera = createCamera({ fov: 42, near: 0.1, far: 120 });
     root = createNode();
-    addChild(root, createNode({ geometry: pad() }));
+    // Canvas sorts faces by their centres. Draw the metre-wide lawn rings
+    // behind the feet that touch their far edge, including a swinging shoe.
+    addChild(root, createNode({ geometry: pad(), depthBias: 1 }));
     hud = hudMod.create({ signal: ctx.signal, roster: [entry] });
     hud.setAreaLabel("Studio");
     // The studio stands alone: the title's link, which goes back to the island from every other place, stays here and
