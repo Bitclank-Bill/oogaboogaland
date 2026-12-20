@@ -151,6 +151,7 @@ character/<handle>/
   character.json               the baked character
   src/                         optional: whatever the contributor builds it from
 wardrobe/outfits.json          optional named outfits for standard 2
+pets/pets.json                optional companion choices for standard 2
 movements/<handle>.json        optional personal movements for standard 2
 main-room/room.json            optional bedroom claim and decor for standard 2
 .github/workflows/ooga.yml     optional: our template that bakes and checks on push
@@ -183,6 +184,28 @@ main-room/room.json            optional bedroom claim and decor for standard 2
   An empty `characters` list takes it off the island at the next read; naming it again brings it back.
 - **Public and pinned.** The island reads the repository at an exact commit SHA. A
   published revision is that commit's `character.json`, stored by its digest.
+
+## Personal pets
+
+To control the pet from your repository, add `"pets": true` to the standard 2
+manifest and commit `pets/pets.json` alongside it. For example, this keeps a
+crocodile ready to bring back and shows no pet.
+
+```json
+{
+  "format": 1,
+  "active": null,
+  "sizes": { "original": 100, "crocodile": 110, "bearded-dragon": 80 }
+}
+```
+
+Set `active` to a key in `sizes` to bring that companion back. Each size is a
+whole percentage from 50 to 150. Keep any subset of the three keys. The
+`original` key uses the custom pet built into your character, if it has one.
+Setting `active` to `null` hides even that pet. The inactive sizes stay in the
+file. These choices never hide an NPC ghost. To withdraw your custom character
+and keep its files for later, set `characters` to `[]` in `ooga.json`. The
+island falls back to its own Ooga. Restore the handle to publish again.
 
 ## Personal movements
 
