@@ -23,7 +23,7 @@
 // Hosted chats (docs/ooga-chat-hosts.md): where the room's welcome lists `call-v1` (chat-call.js `available`, or
 // `?debug=1&chats=fixture` for review) the tab lists the live chats in place of Main Island's roster and asks the room
 // for no view: Ooga Chat's own views (chat-hosts.js) over this panel (`data-space`: "list", then "on" in a chat), the
-// chat's roster in the same circles with its ranks and requests, a press on a portrait opening the tile's menu, and the
+// chat's roster in the same circles with its ranks and requests, Stage and Room chat sharing participant actions, and the
 // footer working the chat's voice (chat-call.js) instead of the island's. Start a chat chooses the zone the visitor's
 // Ooga stands in first. A request to speak while the panel is not attended counts on the tab and the banner's bell (`sheet.setBadge`); every
 // notice is said once, as a toast (`hud.toast`). In a chat the island room's emoji bar gives way to the chat's own
@@ -270,15 +270,125 @@
   // hosted chats, or chat-hosts.js inside a chat (`browse`, Back to chats and back).
   BL.reactions.mount($("cloud-reactions"), { handAllowed: () => panel.dataset.space === "list" || model.canHand() });
   const spaceWatch = new MutationObserver((records) => {
+    messages?.show();
     if (records.some((r) => r.oldValue !== (panel.getAttribute("data-space")))) BL.reactions.refresh();
   });
   spaceWatch.observe(panel, { attributes: true, attributeFilter: ["data-space"], attributeOldValue: true });
   subs.push(() => spaceWatch.disconnect());
 
+  // The island has one narrow call panel. Switching its view never leaves voice or sends to The Commons.
+  let messages = null, menuLevel = null;
+  const participant = (row, anchor) => {
+    const adjust = row.role === "speaker" && row.id !== myId();
+    if (adjust) menuLevel ||= BL.audienceTiles.volumeControl(calls, "Volume for you");
+    return BL.audienceTiles.participant(row, anchor, list, adjust ? menuLevel : null);
+  };
+  const roomMessages = () => {
+    const views = document.createElement("div"), stage = document.createElement("button"), text = document.createElement("button");
+    views.className = "cloud-views";
+    stage.type = text.type = "button";
+    stage.textContent = "Stage";
+    text.textContent = "Room chat";
+    stage.setAttribute("aria-controls", list.id);
+    views.append(stage, text);
+    const pane = document.createElement("div"), scope = document.createElement("p");
+    pane.id = "cloud-messages";
+    pane.className = "oc-commons";
+    text.setAttribute("aria-controls", pane.id);
+    scope.className = "cloud-scope";
+    scope.textContent = "Only people in this room can see messages.";
+    const moderated = new Set();
+    let room = null, reading = false, active = false, count = 0, request = 0, retry = "", connection = "", rank = "", version = -1;
+    const ctx = { reactions: { picker: BL.reactions }, profile: { open: BL.profileOpen }, actions: { roomMenu: (id, at) => menu(id, at) } };
+    const stream = BL.commonsLog.stream(ctx, "Room chat", "Message this room", {
+      paintFace: BL.chat.paintFace, unicode: () => true, escape: () => text.focus({ preventScroll: true }),
+      send: (value, clientId) => {
+        if (!active || !room?.textReady || room !== calls.room) return false;
+        retry = clientId;
+        request = calls.request("roomText", { chatId: room.id, text: value, clientId });
+        return !!request;
+      }
+    }, moderated);
+    BL.chat.fitInput(stream.input);
+    pane.append(scope, ...stream.nodes);
+    panel.querySelector(".hc-room-strip").before(views);
+    list.after(pane);
+    const react = BL.audienceTiles.smileButton("oc-reaction-toggle", "Reactions");
+    react.setAttribute("aria-controls", chatBarHost.id);
+    mute.before(react);
+    const lifetime = new AbortController(), { signal } = lifetime;
+    const fold = BL.audienceTiles.reactionToggle(react, chatBarHost, signal);
+    const badge = () => set(text, "textContent", count ? `Room chat · ${count > 99 ? "99+" : count}` : "Room chat");
+    const show = () => {
+      const inRoom = !!room && panel.dataset.space === "on";
+      active = inRoom && reading && showing;
+      if (!inRoom || !showing) fold(false);
+      if (active) count = 0;
+      badge();
+      set(views, "hidden", !inRoom);
+      set(pane, "hidden", !inRoom || !reading);
+      panel.classList.toggle("cloud-reading", inRoom && reading);
+      attr(stage, "aria-pressed", String(!reading));
+      attr(text, "aria-pressed", String(reading));
+      stream.show(active);
+    };
+    stage.addEventListener("click", () => { reading = false; show(); });
+    text.addEventListener("click", () => { reading = true; show(); });
+    const off = calls.hear((msg) => {
+      if (!room || room !== calls.room) return;
+      if (msg.type === "roomText") {
+        const line = msg.line;
+        stream.heard([{ ...line, face: chatFace({ id: line.participantId, login: line.login, character: line.character }) }], false);
+        if (!active && msg.line.participantId !== myId()) { count = Math.min(100, count + 1); badge(); }
+      } else if (request && msg.type === "result" && msg.requestId === request) {
+        request = 0;
+        stream.heard([], false, { clientId: retry, accepted: msg.ok === true, conflict: msg.error?.code === "conflict" });
+      }
+    });
+    const update = (state, me) => {
+      if (state.room !== room) {
+        room = state.room;
+        reading = false;
+        count = request = 0;
+        retry = connection = rank = "";
+        version = -1;
+        moderated.clear();
+        stream.clear();
+        fold(false);
+      }
+      const ready = !!room && !!me && state.audience.status === "live";
+      const next = !room ? "off" : !ready ? "waiting" : room.textReady ? "live" : "unavailable";
+      const current = ready ? room.you?.rank || "" : "";
+      if (rank !== current || (current && version !== state.audience.version)) {
+        rank = current;
+        version = state.audience.version;
+        moderated.clear();
+        if (rank) for (const p of state.audience.list) if (BL.chatHosts.canModerate(rank, me.participant, p)) moderated.add(p.id);
+        stream.refreshAuthors();
+      }
+      if (connection !== next) {
+        connection = next;
+        request = 0;
+        const live = next === "live";
+        stream.setLive({ live, me: me?.participant, words: live ? "" : ready ? "Room chat is unavailable on this server." : "Joining room chat…" });
+        stream.input.placeholder = "Message this room";
+      }
+      show();
+    };
+    const dispose = () => {
+      lifetime.abort();
+      off();
+      stream.clear();
+      views.remove(); pane.remove(); react.remove();
+      panel.classList.remove("cloud-reading");
+    };
+    return { show, update, dispose };
+  };
+
   // --- hosted chats ---
   const zoneChip = $("cloud-zone");
   // The panel as the shared views take it (chat-hosts.js `create`), found once hosted chats first come on.
-  const spaceOf = () => ({ parts: { list, footRow: panel.querySelector(".panel-foot"), foot: { join: voiceButton, mute, actions: panel.querySelector(".cloud-foot-actions") } },
+  const spaceOf = () => ({ parts: { list, participant, footRow: panel.querySelector(".panel-foot"), foot: { join: voiceButton, mute, actions: panel.querySelector(".cloud-foot-actions") } },
     setMenu(fn) { menu = fn; } });
   let hosts = null, chatMode = false, chatDrawn = -1, unread = 0;
   const STATUS_CHAT = { connecting: "Joining the chat…", reconnecting: "Reconnecting… this list may be out of date.", full: "This chat is full right now. Trying again soon.",
@@ -298,10 +408,10 @@
         speakNow: true,
         // Go there: the speaker's own Ooga onto the chat's island (chat-copy.js), the island's page alone.
         goThere: { state: (room) => BL.chatCopy.button(room), press: () => BL.chatCopy.toggle(), subscribe: BL.chatCopy.subscribe },
-        // The island view: the page's own copy of the map, Live view on the renderer the page has, over the island the hub built.
         // The island view: the page's own copy of the map. The island page is the island already, so it keeps the flat view.
         islandView: { picture: BL.islandViewArt.main }, pageVoice: true, mute: () => calls.media.mute() });
       else {
+        messages?.dispose(); messages = null;
         hosts?.dispose(); hosts = null;
         delete panel.dataset.space;
         for (const el of [voiceButton, mute]) el.hidden = false;
@@ -316,6 +426,9 @@
     if (!room && panel.dataset.space !== "list") panel.dataset.space = "list";
     if (room) BL.chatHosts.tagged(zoneChip, room.zone); else { set(zoneChip, "textContent", ""); zoneChip.title = ""; }
     hosts.update({ session: me ? { identity: me } : null, room, voice: v, device: { online: navigator.onLine !== false }, audience: s.audience });
+    if (room && !messages) messages = roomMessages();
+    messages?.update(s, me);
+    if (menuLevel?.node.isConnected) menuLevel.refresh();
     // The status line: the chat's socket, then what voice last said, then an empty chat.
     const words = !room ? "" : STATUS_CHAT[s.audience.status] || (s.audience.status === "live" && !s.audience.list.length ? "Nobody is here yet." : v.notice || "");
     set(statusText, "textContent", words);
@@ -365,7 +478,10 @@
     set(voiceButton, "disabled", !speaker && (v.busy || room?.you?.speak !== "eligible"));
     set(voiceButton, "title", "");
   };
-  subs.push(calls.subscribe(paintChat));
+  subs.push(calls.subscribe(() => {
+    paintChat();
+    if (BL.profileIsland.dialog.node?.open) BL.profileIsland.updateChat();
+  }));
   // A host signing out is asked first, in the panel pressed from; the banner's Sign out, in no panel, asks in this one.
   const signOutFrom = (at, go) => {
     if (!hosts || !calls.room) return go();
@@ -549,6 +665,7 @@
     subs.length = 0;
     watch.disconnect();
     document.removeEventListener("sheetchange", onSheet);
+    messages?.dispose();
     hosts?.dispose();
     if (switcher) { switcher.from = null; switcher.dialog.close(); switcher.dialog.remove(); switcher = null; }
     tiles.dispose();
@@ -557,6 +674,7 @@
   };
   BL.cloudPanel = {
     available,
+    faceUrl,
     dispose,
     listeners,
     inChats,

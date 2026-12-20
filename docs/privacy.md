@@ -2,6 +2,12 @@
 
 <!-- Moved out of AGENTS.md word for word so agents load it only when they need it. Each file's own header comment is the first source; this is the map. -->
 
+In a hosted Ooga Chat, Room chat sends the message, time, message id, room id and sender's roster id to people
+connected to that room. The page shows the sender from the roster and holds up to 100 messages and a draft in
+memory until the visitor leaves. The room keeps the last 100 accepted texts with sender and retry ids in memory
+to recognize retries, clearing them when the room ends. It never saves a transcript or replays messages to
+new arrivals. The Commons has a separate audience and draft.
+
 A signed-in player's Character Profile, whatever of it they chose to publish (display name, bio, sayings, Nostr npub, links and Bitcoin tip details: an LNURL or Lightning Address, an on-chain address, a Silent Payments address), is kept in D1 (`player_profiles`, by account id, with its Ooga's handle and a revision) and shown to anyone who opens that Ooga's profile, signed in or not, with the account's island display name (which elsewhere only signed-in players see). It is read through the account that owns the Ooga now, never by a handle it once held, so a GitHub login given up and taken by someone else shows nothing of the old owner's; it is removed with the account. Nothing in it is sent anywhere else, and no payment is ever made from it.
 
 A player who connects X to their profile signs in with X: the X account's id and username and when it was linked are kept in D1 (`player_x_links`, by account id), and the username is shown on the profile. The X token is used for that one read, revoked and never stored; the sign-in asks X for `tweet.read` and `users.read`, the two its account lookup needs, and only that lookup is made: no posts are read, and no email, posting or follow access is asked for. Disconnecting X removes the row at once, as does deleting the account, and the last player to sign in with an X account is the one who has it.

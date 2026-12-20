@@ -131,6 +131,26 @@ test("the directory: one chat a host, a start every five minutes, at most twenty
   assert.ok(list.every((c) => !("hostId" in c) && !("host" in c && "id" in c.host)), "no account ids in the list");
 });
 
+test("contract: room text reaches only the joined chat, once per sender and retry id", async () => {
+  const w = await world();
+  const { chat } = await startChat(w.env, host(1), { title: "Dev call", zone: "main" });
+  const { chat: other } = await startChat(w.env, host(2), { title: "Other", zone: "main" });
+  const amy = await connect(w, chat.id, 1), listener = await connect(w, chat.id, 9), bea = await connect(w, other.id, 2);
+  const lines = (p) => p.ws.sent.filter((m) => m.type === "roomText");
+  const post = { type: "roomText", chatId: chat.id, clientId: "first", text: "  Hi 🍌  ", participantId: "gh:1" };
+  assert.equal(listener.ws.sent.find((m) => m.type === "snapshot").roomText, true);
+  assert.equal((await ask(listener, post)).ok, true);
+  assert.equal((await ask(listener, post)).ok, true);
+  assert.equal((await ask(listener, { ...post, text: "changed" })).error.code, "conflict");
+  assert.equal((await ask(listener, { ...post, text: "bad\nline" })).error.code, "malformed");
+  assert.equal((await ask(bea, post)).error.code, "not_allowed");
+  assert.deepEqual(lines(amy).map((m) => [m.chatId, m.participantId, m.text]), [[chat.id, "x:9", "Hi 🍌"]]);
+  assert.equal((await ask(amy, { ...post, text: "Welcome" })).ok, true);
+  assert.deepEqual(lines(listener).map((m) => m.text), ["Hi 🍌", "Welcome"]);
+  assert.deepEqual(lines(bea), []);
+  assert.deepEqual(lines(await connect(w, chat.id, 3)), [], "no replay for a late arrival");
+});
+
 test("a chat: the host may speak, a listener asks, the host approves, the invite is taken up, and the queue empties", async () => {
   now += START_GAP_MS;
   const w = await world();

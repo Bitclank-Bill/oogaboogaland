@@ -108,5 +108,12 @@
     return { expect, apply, list: (self) => (chat && BL.chatHosts ? BL.chatHosts.order : order)(people.values(), self), get: (id) => people.get(id) || null,
       get zone() { return zone; }, get chat() { return chat; }, get epoch() { return epoch; }, get revision() { return revision; }, get size() { return people.size; }, get ready() { return epoch >= 0; } };
   };
-  BL.oogaChatRoster = { create, order, parseParticipant, SOURCES, ROLES };
+  // A room line carries only a participant id. Resolve identity from this room's roster on both pages.
+  const roomLine = (room, msg, p) => {
+    if (!room?.textReady || msg.chatId !== room.id || !p || !Number.isSafeInteger(msg.id) || !Number.isSafeInteger(msg.at)
+      || msg.at <= 0 || msg.at > 8640000000000000 || BL.chatPolicy.error(msg.text)) return null;
+    return { id: msg.id, at: msg.at, text: BL.chatPolicy.text(msg.text), participantId: p.id,
+      name: p.display, login: p.login, role: p.rank || p.role, face: p.face, character: p.character };
+  };
+  BL.oogaChatRoster = { create, order, parseParticipant, roomLine, SOURCES, ROLES };
 })();

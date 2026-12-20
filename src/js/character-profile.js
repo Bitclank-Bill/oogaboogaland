@@ -14,7 +14,7 @@
 // `create(host)` takes what only the page knows: `load(handle)` (a promise of the public profile, `{ handle, display,
 // revision, equipment, … }`), `save(body)` (a promise of `{ status, profile?, errors? }`), `mine()` (the handle the
 // visitor owns, or null), `lines(handle)` (its file's own sayings), `preview()` (a promise, true once the 3D code is
-// here), optional `saved(profile)`, optional `x()` (how X is connected from this page: `{ connect, disconnect }`,
+// here), optional `accountMarks` for GitHub and X, `badge` beside the name, `volume` for a chat speaker, optional `saved(profile)`, optional `x()` (how X is connected from this page: `{ connect, disconnect }`,
 // `connect(ready)` a promise of an error's words, or of nothing, the page leaving for X only if `ready()` still says so once X's address is here, and `disconnect` a promise of the
 // profile without it, or null; `{ href }`, the page where it is; or null, where it can't be) and optional `qr()` (a promise, settled once `BL.qr` is here, for a page that
 // fetches it later). `open`'s `aside`, a node the page builds, shows under the profile while it
@@ -67,6 +67,24 @@
     b.setAttribute("aria-label", `Show ${label} QR code`); b.title = "Show QR code";
     return b;
   };
+  const ACCOUNT_MARK = {
+    GitHub: "M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.3c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.8-1.3-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.3 1.8 1.3 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6a4.7 4.7 0 0 1 1.2-3.2c-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11 11 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 2.9.1 3.2a4.7 4.7 0 0 1 1.2 3.2c0 4.7-2.8 5.7-5.5 6 .5.4.9 1.1.9 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3Z",
+    X: "M2 2h6.4L14 9.5 20.5 2H23l-7.9 9L23 22h-6.4l-6-8L3.5 22H1l8.5-9.6ZM5.3 3.8l12.2 16.4h2.2L7.5 3.8Z"
+  };
+  const accountRow = (provider, href, words, marks) => {
+    const row = make("li", "", make("span", "profile-label", provider), outLink(href, words));
+    if (marks) {
+      const svg = document.createElementNS(SVG, "svg"), path = document.createElementNS(SVG, "path");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("aria-hidden", "true");
+      svg.setAttribute("class", "profile-provider");
+      path.setAttribute("d", ACCOUNT_MARK[provider]);
+      path.setAttribute("fill-rule", "evenodd");
+      svg.append(path);
+      row.prepend(svg);
+    }
+    return row;
+  };
   // The GitHub account behind an Ooga: its character's own login, else its handle, which is one. Shown, never edited.
   const LOGIN = /^[A-Za-z0-9-]{1,39}$/;
   const githubOf = (p) => { const login = p.github || BL.characters?.get(p.handle)?.github || p.handle; return LOGIN.test(login) ? login : null; };
@@ -110,7 +128,8 @@
       // A page's own words under the Ooga (`open`'s `note`): a returning visitor signed out, or a first one's way in.
       const note = make("div", "profile-note slab");
       note.hidden = true;
-      const body = make("div", "profile-body slab", name, handleLine, bio, sayingsBox, linksBox, tipsBox);
+      const identity = host.badge ? make("div", "profile-identity", name, host.badge) : name;
+      const body = make("div", "profile-body slab", identity, handleLine, host.volume || null, bio, sayingsBox, linksBox, tipsBox);
       // The editor, the owner's in place of the profile under the note.
       const form = make("form", "profile-form");
       form.noValidate = true; form.autocomplete = "off";
@@ -200,8 +219,8 @@
       ui.sayings.replaceChildren(...lines.map((line) => make("li", "", line)));
       ui.sayingsBox.hidden = !lines.length;
       const linkRows = [], login = githubOf(p);
-      if (login) linkRows.push(make("li", "", make("span", "profile-label", "GitHub"), outLink(`https://github.com/${login}`, login)));
-      if (p.x) linkRows.push(make("li", "", make("span", "profile-label", "X"), outLink(`https://x.com/${p.x}`, `@${p.x}`)));
+      if (login) linkRows.push(accountRow("GitHub", `https://github.com/${login}`, login, host.accountMarks));
+      if (p.x) linkRows.push(accountRow("X", `https://x.com/${p.x}`, `@${p.x}`, host.accountMarks));
       if (p.npub) linkRows.push(tipRow("Nostr", p.npub));
       for (const row of p.links || []) linkRows.push(make("li", "", make("span", "profile-label", "Link"), outLink(row.url, P.linkText(row))));
       ui.links.replaceChildren(...linkRows);

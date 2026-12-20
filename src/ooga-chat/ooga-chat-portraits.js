@@ -61,7 +61,7 @@
     }, { once: true });
     image.src = applePath;
   };
-  const canvas = (name) => {
+  const canvas = (name, fallback = true) => {
     wanted = true;
     refresh();
     const requested = String(name).toLowerCase();
@@ -71,6 +71,7 @@
     }
     if (!sheet) return null;
     const key = Object.hasOwn(painted.cells, requested) ? requested : " ";
+    if (!fallback && key === " ") return null;
     if (canvases.has(key)) return canvases.get(key);
     const i = painted.cells[key] ?? painted.fallback, size = painted.size, out = document.createElement("canvas");
     out.width = out.height = size;

@@ -19890,7 +19890,13 @@ const oogaChatAppChecks = async () => {
         run.cohosted = await waitFor(b, (s) => s.notice === "sample-pebble is co-host now" && /sample-pebble, co-host, speaking/.test(s.tiles));
         await tileMenu(b, "sample-pebble");
         run.cohostMenu = await chatNow(b);
-        await pick(b, "Make speaker");
+        // The first press names the new host. Cancelling leaves the host able to manage the same co-host.
+        await pick(b, "Make host");
+        run.handover = await chatNow(b);
+        run.handover.title = await b.evaluate(`document.querySelector(".hc-handover .hc-pop-head")?.textContent`);
+        await pressText(b, ".hc-pop button", "Cancel");
+        await tileMenu(b, "sample-pebble");
+        await pick(b, "Remove co-host privileges");
         run.madeSpeaker = await waitFor(b, (s) => /sample-pebble, speaking/.test(s.tiles));
         await tileMenu(b, "sample-pebble");
         await pick(b, "Make co-host");
@@ -19995,7 +20001,8 @@ const oogaChatAppChecks = async () => {
       approved: /sample-pebble, speaking/.test(r.approved.tiles) && r.approved.chip === "Requests 1",
       menu: r.menu.menu === "View profile,Mute,Move to listener,Make co-host,Remove from chat" && r.menu.cancel && r.menu.popInside,
       muted: /sample-pebble, speaking, muted/.test(r.muted.tiles),
-      cohosting: /sample-pebble, co-host, speaking/.test(r.cohosted.tiles) && r.cohostMenu.menu === "View profile,Move to listener,Make speaker,Make host,Remove from chat"
+      cohosting: /sample-pebble, co-host, speaking/.test(r.cohosted.tiles) && r.cohostMenu.menu === "View profile,Move to listener,Remove co-host privileges,Make host,Remove from chat"
+        && r.handover.title === "Make sample-pebble the host?" && r.handover.focus === "Cancel" && r.handover.popInside
         && /sample-pebble, speaking/.test(r.madeSpeaker.tiles) && !/sample-pebble, co-host/.test(r.madeSpeaker.tiles),
       slotsFull: r.full.disabled === "Make co-host" && r.full.why === "All 3 co-host slots are taken" && r.full.popInside
         && r.heronMenu.menu === "View profile,Withdraw co-host invitation,Remove from chat" && !/heron[^|]*co-host/.test(r.withdrawn.tiles) && r.declined.notice === "sample-otter said not now to co-hosting",
@@ -22140,7 +22147,11 @@ const hubSeparateBodies = { name: "hub separate bodies", why: "rule: a driven Oo
 // A real arrival adds the default local Ooga (contributors.js `addLocal`, through net.js `prepareLocalCharacter`) and a
 // server-vouched contributor outside the bundle (`addTemporary`, from /api/me) before the crew is built; a debug page adds
 // neither, so this session's page adds both at that moment, beside the bundled cast.
-const GUEST_LIKENESS_INIT = `window.BL={};let guestCast;Object.defineProperty(BL,"contributors",{configurable:true,get:()=>guestCast,set:value=>{guestCast=value;value.addLocal("Ooga");const at=Math.floor(Date.now()/1000)-7200;value.addTemporary({handle:"fixture-temp",joined:at,lastCommit:at},"fixture-temp");}});`;
+// Offline character timestamps age out of the active cast. Seed the same mix of workers, sitters and sleepers every run.
+const activeCastInit = (extra = "") => `window.BL={};let guestCast;Object.defineProperty(BL,"contributors",{
+  configurable:true,get:()=>guestCast,set:value=>{guestCast=value;value.seedDebugActivity();${extra}}
+});`;
+const GUEST_LIKENESS_INIT = activeCastInit(`value.addLocal("Ooga");const at=Math.floor(Date.now()/1000)-7200;value.addTemporary({handle:"fixture-temp",joined:at,lastCommit:at},"fixture-temp");`);
 // Through the real hub wiring: a guest's local likeness is the visitor's own avatar, one body with no NPC of it on the
 // island and so no ghost; a contributor's Ooga keeps its NPC as a ghost track while a separate body stands for it,
 // whoever drives it and whether or not they are signed in.
@@ -22901,8 +22912,9 @@ const hubPetRides = { name: "hub pet rides", why: "regression: a dog leaving a b
     const landed=down(bill),clearOfBed=H.plan.shell.low+H.plan.y-s.floor>pet.feet+0.3;
     B.pilot.navigate({position:{x:s.walkAt.x+3,y:s.floor,z:s.walkAt.z+3},yaw:s.ry,pitch:.5,dist:6});B.advance(3,1/60);const followed=down(bill);
     B.pilot.navigate({position:{x:s.walkAt.x,y:s.floor,z:s.walkAt.z},yaw:s.ry,pitch:.5,dist:6});B.advance(1,1/60);
-    lie(bill);const tipped=H.tip(bill,{x:s.walkAt.x,z:s.walkAt.z,y:s.floor+bill.baseY,floor:s.floor,ry:s.ry,side:H.plan.side},()=>B.crew.standPlayer(bill));
-    B.advance(4,1/60);const tipLanded=tipped&&down(bill);
+    // Let the hub choose a clear landing and release the seat, as it does when a push tips the bed.
+    lie(bill);H.kick(1);B.advance(.1,1/60);const tipped=!!s.fall;
+    B.advance(4,1/60);const tipLanded=tipped&&!bill.camp.seat&&follows(bill);
     return {hatAgain,entered,error,resting,backToHat,jetOff,bare,landed,clearOfBed,followed,tipLanded,feet:pet.feet,mode:pet.mode}; })()`);
   // Another page's Bill, through the real pool, bed and ground: and the yap's target, the nearest live body and never an NPC.
   const remote = await b.evaluate(`(() => { ${setup}
@@ -33435,7 +33447,7 @@ scene("hub", { label: "island layout guest cast", query: "pos=0&net=0", opts: { 
   }
 }] });
 // The server's island world runs on tables baked from the hub (scripts/island-layout.mjs): they must be the hub's own.
-scene("hub", { label: "island layout", query: "pos=0&net=0", steps: [{
+scene("hub", { label: "island layout", query: "pos=0&net=0", opts: { initScript: activeCastInit() }, steps: [{
   name: "island layout", why: "rule: the server's island world runs on the hub's own fire seats, spots, work places and paths, so its Oogas stand where a page's would", run: async (b) => {
     const same = await b.evaluate(`JSON.stringify(BL.scenes.hub.debug.routineLayout()) === JSON.stringify(BL.islandLayout)`);
     record("island layout: src/js/island-layout.js matches the hub it was baked from (run node scripts/island-layout.mjs when it does not)", same);
@@ -33574,7 +33586,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   const cohosted = await until((s) => s.toast === "sample-pebble is co-host now" && /sample-pebble, co-host, speaking/.test(s.tiles));
   await tileMenu("sample-pebble");
   const cohostMenu = await now();
-  await pick("Make speaker");
+  await pick("Remove co-host privileges");
   const madeSpeaker = await until((s) => /sample-pebble, speaking/.test(s.tiles));
   await tileMenu("sample-pebble");
   await pick("Make co-host");
@@ -33670,7 +33682,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
       && joined.names === "sample-oak,sample-fern,sample-reed,sample-wren,sample-kite,sample-lark,sample-heron,sample-contributor" && /sample-wren, listening(,| \|)/.test(joined.tiles) && /sample-fern, co-host, speaking, reconnecting/.test(joined.tiles),
     requested: requested.space === "on" && requested.invite === 0, invited: invited.invite === 1 && invited.focus === "Start speaking", speaking: speaking.invite === 0 && speaking.call,
     openStage: openSpeaking.invite === 0 && openSpeaking.openTag === 1 && openSpeaking.foot.includes("Speak") === false,
-    cohosting: /sample-pebble, co-host, speaking/.test(cohosted.tiles) && cohostMenu.menu === "View profile,Move to listener,Make speaker,Make host,Remove from chat"
+    cohosting: /sample-pebble, co-host, speaking/.test(cohosted.tiles) && cohostMenu.menu === "View profile,Move to listener,Remove co-host privileges,Make host,Remove from chat"
       && /sample-pebble, speaking/.test(madeSpeaker.tiles) && !/sample-pebble, co-host/.test(madeSpeaker.tiles),
     slotsFull: full.disabled === "Make co-host" && full.why === "All 3 co-host slots are taken" && full.popInside && !/heron[^|]*co-host/.test(withdrawn.tiles),
     offer: offer.offerHead === "The host invited you to co-host" && offer.focus === "Accept" && offer.offerInside && offer.layer && /\(you\), co-host, speaking/.test(cohosting.tiles),
@@ -50404,7 +50416,8 @@ const pokerFloorChecks = (BL) => {
       const hidden = dealer.shown(0)[1] === null;
       tick(.6);
       record("blackjack: six riffles and a cut precede alternating pitches, the dealer looks at the hole card under a ten, and it turns over on the felt",
-        dealer.riffles === 6 && held && firstPass && dealt && hidden && dealer.shown(0)[1] === 4 && dealer.cards === 7);
+        dealer.riffles === 6 && held && firstPass && dealt && hidden && dealer.shown(0)[1] === 4 && dealer.cards === 7,
+        JSON.stringify({ riffles: dealer.riffles, held, firstPass, peeked, dealt, hidden, shown: dealer.shown(0), cards: dealer.cards }));
       dealer.sync(round,true);
       const hit = {...round, signal:{seq:9,seat:0,action:"hit"},
         seats:round.seats.map((p,j)=>j===0 ? {hands:[{cards:[2,3,5]}]} : p)};
@@ -62709,9 +62722,9 @@ const oogaChatChecks = async () => {
       && H.actionsFor(cohost, { id: "gh:5", role: "listener", request: "asked", display: "x" }).map((a) => `${a.approve}/${a.label}`).slice(0, 2).join() === "true/Approve request to speak,false/Decline request",
     nobody: offers({ id: "gh:5", rank: "" }, { id: "gh:6", role: "listener" }) === "",
     // Co-hosting is offered: Make co-host while a slot is free, dimmed with its reason once co-hosts and offers hold all
-    // three; Withdraw for an open offer (no invite to speak over it); Make speaker for a co-host on stage, Make listener off it.
+    // three. Withdraw cancels an open offer. Removing co-host privileges has the same label on and off stage.
     offer: (({ full, free, held, cohostSpeaker, cohostListener }) => free.label === "Make co-host" && !free.disabled && full.disabled === true && full.reason === "All 3 co-host slots are taken"
-      && held === "cohost:false/Withdraw co-host invitation,remove/Remove from chat" && cohostSpeaker === "Make speaker" && cohostListener === "Make listener")({
+      && held === "cohost:false/Withdraw co-host invitation,remove/Remove from chat" && cohostSpeaker === "Remove co-host privileges" && cohostListener === "Remove co-host privileges")({
       free: H.actionsFor({ ...host, slots: 2 }, { id: "gh:5", role: "listener", display: "x" }).find((a) => a.type === "cohost"),
       full: H.actionsFor({ ...host, slots: 3 }, { id: "gh:5", role: "listener", display: "x" }).find((a) => a.type === "cohost"),
       held: H.actionsFor({ ...host, slots: 3 }, { id: "gh:5", role: "listener", request: "cohost", display: "x" }).map((a) => `${a.on === undefined ? a.type : `${a.type}:${a.on}`}/${a.label}`).join(),
@@ -65111,7 +65124,7 @@ const pokerDealChecks = (BL) => {
     const own = { window: { BL: {} } }, read = f => readFileSync(new URL("../src/js/" + f, import.meta.url), "utf8");
     runInNewContext(read("math.js"), own); runInNewContext(read("scene.js"), own);
     own.window.BL.pokerRules = { SEATS: R.SEATS, PLAY: R.PLAY, DEAL: R.DEAL }; own.window.BL.pokerCards = BL.pokerCards;
-    own.PM = {}; for (const k of ["ZONES", "SEATS", "CARD_K", "CARD_W", "CARD_L", "FELT_Y", "RAIL_TOP", "RAIL_B", "DEALER_Z"]) own.PM[k] = P[k];
+    own.PM = {}; for (const k of ["ZONES", "SEATS", "CARD_K", "CARD_W", "CARD_L", "CARD_LIFT", "FELT_Y", "RAIL_TOP", "RAIL_B", "DEALER_Z"]) own.PM[k] = P[k];
     runInNewContext(`(() => { const BL = window.BL, geo = () => ({ verts: [], faces: [], castShadow: true }), turn = { x: 0, y: 0, z: 0 };
       const stub = { scopedMap: () => new Map(), track: () => ({ use() {} }), dieRotationFor: () => turn, geometry: geo,
         pushVert: (g, x, y, z) => { g.verts.push(x, y, z); return g.verts.length / 3 - 1; }, face: (g, i, color) => g.faces.push({ i, color }), cached: f => { let v; return () => v || (v = f()); } };
