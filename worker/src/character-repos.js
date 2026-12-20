@@ -515,6 +515,12 @@ export const saveCharacter = async (request, env, player) => {
         return json({ error: "Committed on GitHub. Check your repository before trying again." }, 409);
       return json(latest);
     }
+    // A broken wardrobe would prevent publication of this character too.
+    // Refuse before writing over the owner's current file.
+    if (layout.wardrobe) {
+      try { parseOutfits(await file(full, head, OUTFITS_PATH, OUTFITS_BYTES)); }
+      catch (e) { if (e.refusal) return json({ error: e.message }, 409); throw e; }
+    }
     const others = handles.filter((h) => h.toLowerCase() !== handle.toLowerCase() && castName(h, player.login) !== handle);
     if (others.length >= CHARACTERS_PER_REPO) return json({ error: `ooga.json already names ${CHARACTERS_PER_REPO} characters` }, 409);
     const path = characterPath(standard, handle);

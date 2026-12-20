@@ -505,6 +505,11 @@ test("contract: a named outfit follows the repository, preserves the last good s
   gh.outfits = '{"format":1,"outfits":[{}]}';
   assert.match((await syncRepository(env, me)).error, /wardrobe\/outfits.json/);
   assert.deepEqual(JSON.parse(read()), [original, second]);
+  DB.raw.prepare("UPDATE character_repos SET saved_at = 0").run();
+  const refused = await saving(env, me, { handle: me.login, base: DIGEST, character: JSON.parse(CANONICAL) });
+  assert.equal(refused.status, 409);
+  assert.match((await refused.json()).error, /wardrobe\/outfits.json/);
+  assert.equal(gh.writes.length, 1);
   gh.outfits = prior;
   gh.manifest = JSON.stringify({ standard: 2, characters: [me.login] });
   assert.equal((await syncRepository(env, me, { force: true })).error, null);

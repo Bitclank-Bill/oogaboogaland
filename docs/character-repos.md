@@ -243,8 +243,8 @@ once. It carries no secret and is never believed: it only says which repository 
   (a few KB to a few tens of KB, cached by digest, immutable), then swaps the Ooga on
   its next frame, as the wardrobe already does. Nearby players might see the old look
   for a moment.
-- **Everyone else, and offline Oogas.** The roster's NPCs need every character
-  without anyone being online. The page reads `/api/characters/published` on
+- **Everyone else, and offline Oogas.** The ghost keeps the player's saved look
+  while the player is away. The page reads `/api/characters/published` on
   startup and follows the room's updates. The hub also reads the worn equipment
   for public wardrobes. See [ghost tracks](auth-and-presence.md).
 - **UX.** First load is the same as today. A change arrives within a sign-in or a

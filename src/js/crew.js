@@ -3902,9 +3902,9 @@
       if (placeClub) setClub(cave, placeClub);
       if (atBed && cave.bedroll) putBedWeapons(cave);
     };
+    const stopRoster = separateBodies && BL.equipment?.watchRoster?.();
     // Characters the page shows anew while the crew runs (character-live.js `subscribe`), whose bodies are renewed at
     // the top of the next update: the roster's and any separate body of the same character.
-    const stopRoster = separateBodies && BL.equipment?.watchRoster?.();
     const renewed = new Set();
     const stopRenewing = BL.characterLive ? BL.characterLive.subscribe((handle) => renewed.add(handle.toLowerCase())) : null;
     const renewNamed = () => {

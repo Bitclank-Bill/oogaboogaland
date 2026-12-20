@@ -68025,8 +68025,10 @@ const equipmentAppChecks = async () => {
         E.receive({t:"equipment",kind:"snapshot",rows:[{id:72,revision:2,selection:${JSON.stringify(straw)},size:115}]});
         E.applyRemote(peer,72,track);E.applyRoster(track);
         const remote=BL.characterEquipment.size(track)===115 && BL.characterEquipment.selection(track)?.item===${JSON.stringify(item.id)};
+        E.receive({t:"equipment",kind:"remove",ids:[72]});E.applyRoster(track);
+        const away=BL.characterEquipment.size(track)===110 && BL.characterEquipment.selection(track)?.item===${JSON.stringify(helmet.item)};
         E.clear(peer);
-        return {offline,local,remote};
+        return {offline,local,remote,away};
       } finally {stop();E.clear(track);}
     })()`);
     record("contract: a named outfit saves separately and the roster follows public, local and remote equipment",

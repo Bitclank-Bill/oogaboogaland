@@ -1045,7 +1045,7 @@
           else delete next[row.slot.id];
           view.worn = Object.keys(next).length ? next : null;
         }
-        view.dirty = true; changed(); draw();
+        feedback.textContent = ""; view.dirty = true; changed(); draw();
       }, { signal });
       if (!row.range) continue;
       const resize = (size) => {
@@ -1058,7 +1058,7 @@
           if (size === 100) delete next.size; else next.size = size;
           view.worn = { ...view.worn, [row.slot.id]: next };
         }
-        view.dirty = true; changed(); draw();
+        feedback.textContent = ""; view.dirty = true; changed(); draw();
       };
       row.range.addEventListener("input", () => resize(Number(row.range.value)), { signal });
       row.reset.addEventListener("click", () => resize(100), { signal });
@@ -1079,10 +1079,13 @@
       view.selection = outfit.selection;
       view.size = outfit.size;
       view.worn = worn;
-      view.dirty = true;
+      const saved = equipment.state.record;
+      view.dirty = hatKey(view.selection) !== hatKey(saved.selection) || W.key(worn) !== W.key(savedWorn())
+        || !!view.selection && view.selection.item !== "none" && view.size !== saved.size;
       view.repoError = "";
-      feedback.textContent = `Trying ${outfit.name}. Save my look to wear it.`;
-      changed(); draw();
+      feedback.textContent = view.dirty ? `Trying ${outfit.name}. Save my look to wear it.` : `Already wearing ${outfit.name}.`;
+      changed();
+      if (view.dirty) draw();
     }, { signal });
     publish.addEventListener("click", async () => {
       if (!owns() || !listed || view.committing || publish.disabled) return;

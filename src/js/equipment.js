@@ -227,18 +227,19 @@
   const applyLocal = (cave) => apply(cave, account && state.supported ? state.record : EMPTY);
   const applyRemote = (cave, id, track) => {
     const value = remotes.get(id);
-    if (track && value) remoteTracks.set(track, value);
+    if (track && remoteTracks.get(track) !== id) remoteTracks.set(track, id);
     apply(cave, value || EMPTY);
   };
   // The hub restores real geometry before the crew steps. Change the track
   // there, never while its translucent meshes are in place after a draw.
   const applyRoster = cave => {
     const saved = roster.get(cave.traits.name);
-    const live = cave.localBody && account && state.supported ? state.record : cave.ghostTrack && remoteTracks.get(cave);
+    const live = cave.localBody && account && state.supported ? state.record
+      : cave.ghostTrack && remotes.get(remoteTracks.get(cave));
     const value = live || saved;
     if (value) apply(cave, value);
     else if (applied.has(cave)) clear(cave);
-    if (!cave.ghostTrack) remoteTracks.delete(cave);
+    if (!cave.ghostTrack && remoteTracks.has(cave)) remoteTracks.delete(cave);
   };
   // Only the hub with separate bodies needs offline appearances. The poll
   // also catches a Studio save when there is no live body in this room.
@@ -251,7 +252,7 @@
         const reply = await fetch("/api/characters/published?worn=1", { signal: AbortSignal.timeout(10000) });
         if (!reply.ok) return;
         const { worn } = await reply.json();
-        if (stopped || !Array.isArray(worn) || worn.length > 256) return;
+        if (stopped || !enabled || !Array.isArray(worn) || worn.length > 256) return;
         const next = new Map();
         for (const row of worn) {
           if (!row || typeof row.handle !== "string" || !selection(row.selection) || sizeOf(row) === null) return;
