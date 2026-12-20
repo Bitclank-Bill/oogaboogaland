@@ -3382,7 +3382,7 @@ void main() {
       cameraPosition: new Float32Array(3), cameraTarget: new Float32Array(3), planeCenter: new Float32Array(3), planeNormal: new Float32Array(3), capturedViewProj: mirrorCapturedViewProj, shardsDrawn: 0, environmentPassCount: 0, environmentFaces: 0, environmentSize: 0, environmentResources: 0, skipReason: "none"
     };
     // Compiles without blocking; ready flips once linked.
-    let parallel = null;
+    let parallel = null, multiDraw = null;
     let programs = null, rigPrograms = null, rigProgramsReady = false, rigProgramsRequested = false, rigMode = false, rigFailure = null;
     let maxTextureSize = 0, maxSamples = 0; // Context capabilities; querying during a tier change can wait for outstanding GPU work.
     let ready = false, cutawayMaxY = 1e6, cutawayCount = 0, cutawayFade = 0, cutawayFrame = 0, cutawayCloudY = 0, cutawayCloudMix = 0;
@@ -5457,6 +5457,7 @@ void main() {
       maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
       maxSamples = gl.getParameter(gl.MAX_SAMPLES);
       parallel = gl.getExtension("KHR_parallel_shader_compile");
+      multiDraw = gl.getExtension("WEBGL_multi_draw");
       // Every flat varying is the same at a triangle's three corners, so the first corner draws the same pixels as
       // GL's default last. Under the default, ANGLE's Metal backend (Safari, Chrome on Apple) rewrites each flat
       // draw's vertices into index buffers it keeps: about 2.6 GB of GPU memory on the hub.
@@ -6175,6 +6176,13 @@ void main() {
     // is outside only if even its furthest corner misses a plane. Keep the
     // renderer's world-space margin for rounding, and join adjacent survivors.
     const localPlanes = new Float64Array(24);
+    // The visible runs of one rigid mesh have the same VAO, pose and uniforms.
+    // Batch only within that draw, in the original order, with bounded scratch.
+    const runCounts = new Int32Array(64), runOffsets = new Int32Array(64), runInstances = new Int32Array(64).fill(1);
+    const submitRuns = (part, runs, corners) => {
+      countDraw(corners, 1);
+      multiDraw.multiDrawElementsInstancedWEBGL(gl.TRIANGLES, runCounts, 0, part.index, runOffsets, 0, runInstances, 0, runs);
+    };
     const drawRanges = (part, first, count, w, planes) => {
       const p = localPlanes, boxes = part.boxes, span = part.span;
       for (let i = 0; i < 24; i += 4) {
@@ -6185,20 +6193,41 @@ void main() {
         p[i + 3] = x*w[12] + y*w[13] + z*w[14] + planes[i + 3] + CULL_MARGIN;
       }
       const end = first + count;
-      let start = first;
+      const batch = multiDraw && part.index;
+      let start = first, runs = 0, corners = 0;
       for (let block = Math.floor(first / span); block * span < end; block++) {
         const at = block * 6;
         for (let i = 0; i < 24; i += 4) {
           const x = p[i], y = p[i + 1], z = p[i + 2];
           if (x * boxes[at + (x > 0 ? 3 : 0)] + y * boxes[at + (y > 0 ? 4 : 1)] +
               z * boxes[at + (z > 0 ? 5 : 2)] + p[i + 3] < 0) {
-            if (start < block * span) drawPart(part, start, block * span - start, 1);
+            if (start < block * span) {
+              const length = block * span - start;
+              if (!batch) drawPart(part, start, length, 1);
+              else {
+                runCounts[runs] = length;
+                runOffsets[runs++] = (start + (part.firstIndex || 0)) * part.indexSize;
+                corners += length;
+                if (runs === runCounts.length) {
+                  submitRuns(part, runs, corners);
+                  runs = corners = 0;
+                }
+              }
+            }
             start = (block + 1) * span;
             break;
           }
         }
       }
-      if (start < end) drawPart(part, start, end - start, 1);
+      if (runs) {
+        if (start < end) {
+          runCounts[runs] = end - start;
+          runOffsets[runs++] = (start + (part.firstIndex || 0)) * part.indexSize;
+          corners += end - start;
+        }
+        if (runs > 1) submitRuns(part, runs, corners);
+        else drawPart(part, runOffsets[0] / part.indexSize - (part.firstIndex || 0), corners, 1);
+      } else if (start < end) drawPart(part, start, end - start, 1);
     };
     // A batch supplies its own instance modes. Fades, road corners, portal
     // apertures and cutaways all need the fragment shader's coverage test.
