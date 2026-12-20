@@ -2,11 +2,10 @@
 
 <!-- Moved out of AGENTS.md word for word so agents load it only when they need it. Each file's own header comment is the first source; this is the map. -->
 
-Starting a chat checks the signed-in GitHub login against OogaBoogaX membership on GitHub and matches the returned numeric ID.
-The island Worker needs a separate CHAT_MEMBERS_TOKEN with read-only organization Members access. The directory privately keeps
-up to 256 verified member IDs and timestamps for outages, usable for at most 24 hours and pruned on subsequent checks.
-A negative answer removes the entry. Membership changes affect new starts only.
-To limit GitHub requests, the directory keeps at most 60 recent lookup attempts (numeric account ID and time), including refusals. It drops entries aged a minute or more at the next attempted lookup.
+For each new chat, the island checks the signed-in GitHub account's numeric ID against its private D1 hosting
+allowlist. D1 keeps the ID, grant or revocation, change reference and time indefinitely to audit decisions.
+The initial grants come from public team member cards. The apps expose no list. Changes affect new starts only.
+To limit database reads, the directory keeps at most 60 recent lookup attempts (numeric account ID and time), including refusals. It drops entries aged a minute or more at the next attempted lookup.
 On upgrade, the island discards retired travel reservations. Each old chat discards its saved appearances and travel state and asks its obsolete isolated Room to clear its own storage. A failed cleanup retains the chat code for retry.
 
 In a hosted Ooga Chat, Room chat sends the message, time, message id, room id and sender's roster id to people
@@ -110,6 +109,6 @@ number, the rollout time and two global times.
 
 ### Go Live pilot
 
-Only after the host presses Start in the island panel can the browser publish the game picture and game audio through the existing Realtime SFU. Watching is opt-in. Stage voice stays on the existing voice path. Gameplay does not request a microphone, desktop, camera or system audio. The chat object keeps the active connections, negotiation identifiers and SFU session IDs for access control and cleanup. Failed negotiations expire after 30 seconds. On close the object drops the entry and retires its tracks through the existing media cleanup queue. No recording or playback archive is created.
+Camera setup and unconfirmed framing changes stay on the host device. During publication the chat includes the publisher account in its internal Room membership record until the next non-live report or removal. World poses carry a cosmetic camera location, direction, mount, operator facing and normalized controller actions for other players in the same public scene, including players who have not opened gameplay. These fields expire on silence and are not saved in socket attachments. No raw input is sent. Guides and controls never enter the picture. Only after the host presses Start in the island panel can the browser publish the game picture and game audio through the existing Realtime SFU. Watching is opt-in. Stage voice stays on the existing voice path. Gameplay does not request a microphone, desktop, camera or system audio. The chat object keeps the active connections, negotiation identifiers and SFU session IDs for access control and cleanup. Failed negotiations expire after 30 seconds. On close the object drops the entry and retires its tracks through the existing media cleanup queue. No recording or playback archive is created.
 
 For a listener who explicitly opens the island, the two tabs exchange the room code, participant ID and handoff status through origin-checked browser messages. Neither account credentials nor a position are shared between tabs. The island reads its existing saved visit locally. The original tab releases playback only after Move audio here and successful audio preparation. No gameplay subscription follows the listener.

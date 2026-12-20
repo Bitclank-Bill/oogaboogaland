@@ -840,6 +840,7 @@
   let raf = 0;
   // Shared by the display loop and the debug `advance`, so a stepped frame is exactly a displayed one.
   const step = (dt, now) => {
+    BL.broadcastGear.restore();
     gamepad.poll();
     BL.destinationMap.update(now);
     minimap.update(now);
@@ -882,6 +883,7 @@
     if (!helpHeld) agentPlay.update(sceneDt);
     updateWorldClock(now);
     // The view is final now: judge the driven heads from it, whatever moved it after the pilot did (pilot.js `settle`).
+    if (!transition && firstPlayable) BL.gameplayCapture.prepare(active, sceneCanvas, renderer, activeMeshRigs, dt);
     BL.pilot.settle(active.camera);
     // An opaque crossing still advances the old simulation and controls.
     // No 3D pass can contribute a pixel while a deferred route is loading.
@@ -889,7 +891,6 @@
       active.input.update(); drawFade(); return;
     }
     const drawn = renderer.render(active.root, active.camera, active.renderOpts, activeMeshRigs);
-    if (!transition && firstPlayable) BL.gameplayCapture.frame(active, sceneCanvas, drawn);
     if (drawn && !firstPlayable && !curtain.isConnected && !inputHeld && !transition) {
       firstPlayable = true;
       mark("first-playable");
@@ -921,6 +922,7 @@
     }
     active.input.update();
     active.overlay(sceneDt);
+    if (!transition && firstPlayable) BL.gameplayCapture.frame(active, sceneCanvas, drawn);
     cabinetView.afterDraw();
     if (fade > 0 || transition && transition.instant && !transition.ready) drawFade();
   };

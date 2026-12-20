@@ -1849,7 +1849,7 @@
     const setViewFrame = (m) => { viewFrame = m || null; };
     // Whether the camera's eye or near plane touches a head (the whole subtree under it, so hats and masks
     // count): the one test for hiding a driven body's head, the pilot's Ooga's and a driven gorilla's.
-    const headInView = (root, head) => {
+    const headInView = (root, head, camera) => {
       updateWorld(root, root.parent ? root.parent.world : undefined);
       mat4.invert(headInverse, head.world);
       if (viewFrame) mat4.multiply(headInverse, headInverse, viewFrame);
@@ -1881,7 +1881,7 @@
     // Past this the test is provably idle (see HEAD_HIDE_RANGE); a hidden head is always judged, so it always shows again.
     // Both sides where they are drawn: the body by its parent's world (a turned scene root moves it), the camera by
     // `viewFrame` when one is set.
-    const headInRange = (root) => {
+    const headInRange = (root, camera) => {
       const w = root.parent ? root.parent.world : null, p = root.position, c = camera.position, f = viewFrame;
       const bx = w ? w[0] * p.x + w[4] * p.y + w[8] * p.z + w[12] : p.x;
       const by = w ? w[1] * p.x + w[5] * p.y + w[9] * p.z + w[13] : p.y;
@@ -1892,11 +1892,11 @@
       const dx = cx - bx, dy = cy - by, dz = cz - bz;
       return dx * dx + dy * dy + dz * dz <= HEAD_HIDE_RANGE * HEAD_HIDE_RANGE;
     };
-    const syncHeadVisibility = (cave) => {
+    const syncHeadVisibility = (cave, shown = camera) => {
       if (solvingHandoff) return;
       if (!cave) { restoreHead(); return; }
-      if (!hiddenHead && !headInRange(cave.root)) return;
-      if (headInView(cave.root, cave.parts.head)) hideHead(cave); else restoreHead();
+      if (!hiddenHead && !headInRange(cave.root, shown)) return;
+      if (headInView(cave.root, cave.parts.head, shown)) hideHead(cave); else restoreHead();
     };
     // Judges every head from the camera exactly as it will be drawn: the director calls it (through `BL.pilot.settle`)
     // after the scene and everything else that moves the view this frame, so a view laid over the pilot's (a booth,
@@ -1910,7 +1910,7 @@
     };
     const onSettle = (fn) => { settlers.push(fn); };
     // For another body this pilot's camera shows from its eyes (a driven gorilla): true while its head should be hidden.
-    const judgeHead = (root, head, hidden) => (hidden || headInRange(root)) && headInView(root, head);
+    const judgeHead = (root, head, hidden) => (hidden || headInRange(root, camera)) && headInView(root, head, camera);
     livePilots.push(settle);
     const faceWith = (cave) => {
       closeCave = cave;
@@ -2937,6 +2937,12 @@
       crew.thrust(!!(pet?.mount || pet?.solo?.flight) && axes.up > 0);
     };
     const readInput = (dt) => {
+      if (BL.broadcastCamera?.controlling) {
+        crew.steer(0,0,0,0,0);
+        crew.thrust(false);
+        releaseTriggerButton();
+        return;
+      }
       if (petView?.active && (!active || externalControl || !player())) stopPet();
       if (!petView?.active || petView.mounted) readPad();
       if (petView?.active) {
