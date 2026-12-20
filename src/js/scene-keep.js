@@ -1653,9 +1653,11 @@
   // A blow of the visitor's on enemy `k`: a share of the full health of an enemy of its level, so plain blows bring it
   // down in BLOWS_TO_KILL[1] while it matches or outlevels them and in BLOWS_TO_KILL[0] once they have outgrown it (an
   // enemy of level t standing for player level `WORTH * t`, as its XP does), whatever the weapon. A boss, `tough` times
-  // the health, takes that many times the blows. `hard` is the cut's, charge's or spell's multiple of a plain blow.
+  // the health, takes that many times the blows. `hard` is the cut's, charge's or spell's multiple of a plain blow. Rounded
+  // up to hundredths, as the Worker keeps a blow, so three thirds of 10 hp are 10.02 and not 9.99 (the epsilon keeps a
+  // share that is already whole hundredths from rounding up past them).
   const BLOWS_TO_KILL = [2, 3];
-  const blowOn = (k, hard) => FOE_LEVELS[k.S.level].hp * hard / BLOWS_TO_KILL[progress.level >= PROG.WORTH * k.S.level ? 0 : 1];
+  const blowOn = (k, hard) => Math.ceil(FOE_LEVELS[k.S.level].hp * hard / BLOWS_TO_KILL[progress.level >= PROG.WORTH * k.S.level ? 0 : 1] * 100 - 1e-6) / 100;
   /** What raising ware `w` a level costs, or 0 when it has none or is at its top. */
   const upgradePrice = (w) => { const at = purse.top(w.id); return w.levels && at < LEVELS.max ? w.price * LEVELS.cost[at - 1] : 0; };
   /** Level `n` of ware `w`: its name, what it cost (the ware itself at level 1, its upgrade after) and its damage. */
