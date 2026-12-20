@@ -159,16 +159,11 @@ scrolling row of reactions with the hand at the right. The Commons remains a sep
 draft and private conversations. Leaving a hosted chat clears its messages and draft. A server without room text
 leaves the room composer disabled.
 
-The hosted panel uses the chat's own emoji bar
-(`#cloud-chat-reactions`, reaction-bar.js over the chat's socket, as Ooga Chat's footer has it), in place of the room's;
-in the list of chats, before one is joined, it keeps the room's, over the visitor's Ooga as in every other tab, with
-the hand the island's (Ooga Chat's app shows none there, having nowhere to send outside a chat).
-The hosted panel leaves the visitor's name and Sign out in the account menu. Before a chat is chosen
-the Ooga Chat tab's buttons are the island's own voice
-(Unmute, Join voice or Leave voice), as every other tab's account row is (chat-hosts.js `pageVoice`, cloud-panel.js); in
-a chat every tab's buttons are the chat's (its microphone, Join voice or Leave voice on its stage, End chat for its host
-or Leave chat), so Unmute in any tab mutes the voice the visitor is in (hud.js `showAccount`). Sign out asks a host first,
-in the panel pressed from (`signOutFrom`): a co-host takes the chat over in about a minute, or with none it ends then,
+The island shares one footer across the people lists and Ooga Chat. Its smile opens island reactions
+until a chat is joined. While in a chat, the smile uses that chat’s socket (`#cloud-chat-reactions`),
+and the voice and host actions follow the chat wherever the footer appears. Composers keep their own
+emoji buttons. The account lives in the top-right menu. Sign out asks a host first (`signOutFrom`).
+If they sign out, a co-host takes the chat over in about a minute, or with none it ends then,
 unless they sign back in. A speaker who signs out (or reloads) and rejoins the same chat as the same account within that
 minute speaks again by themselves, muted or live as they were: the tab keeps the chat, the account and the microphone's
 mute in sessionStorage (`ooga-chat-voice-back`), stamped as the page signs out or goes, and Leave voice, Leave chat, End

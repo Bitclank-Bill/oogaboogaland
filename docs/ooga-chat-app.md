@@ -555,8 +555,7 @@ and hand changes never reorder.
 
 **The island's panel.** The cloud tab is last, after The Commons. A Main Island tag in the title's corner (the panel
 shows that zone alone for now, wherever the visitor's Ooga stands), one
-scrolling roster of circles, speakers then listeners (`audience-tiles.js`, the app's own), the emoji bar, and a footer of the visitor's name, a fixed-width Mute or Unmute,
-Join or Leave voice and Sign out, all through the island's existing voice session. A speaker's portrait is ringed
+scrolling roster of circles, speakers then listeners (`audience-tiles.js`, the app's own), and the shared reactions and voice footer using the island’s existing voice session. A speaker's portrait is ringed
 green (`#22c55e`) from the island or purple (`#b18aff`) from Ooga Chat; listeners have no ring. Listeners appear only in this panel, never as characters in the world. Bridging the outdoor voice and the
 app speakers' playback is #661. Cloud speakers in the world (#659): with the island's and the edge's `cloud` on, the
 room sends every page the `clouds` list (`{ id, character, zone, seat, lease, mic, hand, login, display }`, net.js
@@ -566,7 +565,7 @@ front and back edges), centred front to back, facing the banana pile, sitting as
 with no weapon in hand, with a purple glow on the cloud round them, their NPC a ghost meanwhile, a nameplate with a purple dot,
 and their reactions and raised hand over them (remote-players.js); Online Oogas lists them with purple dots and a
 crosshair to their cloud (players.js), and Contributing Oogas gives their rows the same purple dot (roster-panel.js,
-`online(row)` answering `"cloud"`); the emoji bar sits under the list in both. `?debug=1&clouds=a,b,c` seats sample speakers for review. `?debug=1&audience=fixture` shows a generated
+`online(row)` answering `"cloud"`); both lists can host the shared footer. `?debug=1&clouds=a,b,c` seats sample speakers for review. `?debug=1&audience=fixture` shows a generated
 roster of named samples for review and sends nothing.
 
 ## Fixtures

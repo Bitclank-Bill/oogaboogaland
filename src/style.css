@@ -1916,10 +1916,6 @@ body[data-active-scene="block"] .view-hud {
 .players-link[hidden] { display: none; }
 /* In a hosted chat's voice (players.js `call`, call-v1): Ooga Chat's purple cloud where the voice mark would stand. */
 .call-mark { display: inline-flex; }
-/* The island's emoji bar is its room's: with hosted chats on it stands in the list of chats (cloud-panel.js `data-space`,
-   "list"), over the visitor's Ooga as in every other tab, and gives way to the chat's own bar in a chat. */
-#cloud-panel[data-space="on"] #cloud-reactions { display: none; }
-#cloud-panel:not([data-space="on"]) #cloud-chat-reactions { display: none; }
 .call-mark[hidden] { display: none; }
 .call-mark svg { width: 12px; height: 12px; shape-rendering: crispEdges; }
 .players-link svg { width: 11px; height: 11px; shape-rendering: crispEdges; }
@@ -2289,9 +2285,7 @@ button.players-hand:focus-visible { outline: 2px solid var(--accent); outline-of
 
 .reactions[hidden] { display: none; }
 
-/* The foot of every panel with the emoji bar, on the island and in Ooga Chat's app alike: the bar over the account row
-   (the name in a row with the buttons while they fit), or, once the foot is wide enough for both, the bar's one row
-   and the account row side by side, centred together. */
+/* Base shared with the standalone app. The island’s single row and reaction popover are in chat-hosts.css. */
 .panel-foot {
   container: panel-foot / inline-size;
   display: flex;
