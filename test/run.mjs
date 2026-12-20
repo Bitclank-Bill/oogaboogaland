@@ -22753,6 +22753,16 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     for (let i = 0; i < plume.length; i += 3) {
       if (plume[i + 1] < 0) corners |= 1 << ((plume[i] > 0 ? 1 : 0) + (plume[i + 2] > 0 ? 2 : 0));
     }
+    const pup = make("getfoxy").pet;
+    const original = pup.pack.geometry;
+    const belted = [1.45, 1.5, 1].every(size => {
+      pup.node.scale.x = pup.node.scale.y = pup.node.scale.z = size;
+      BL.crew.fitPetPack(pup);
+      if (size === 1) return !pup.jets && pup.pack.geometry === original;
+      const plume = BL.scene.boundsOf(pup.flame.geometry);
+      return pup.jets?.along === 0 && plume.min[0] < 0 && plume.max[0] > 0 && plume.max[2] < .06
+        && pup.pack.position.z > pup.node.legs[2].position.z && pup.pack.position.z < pup.node.legs[0].position.z;
+    });
     const fitted = corners === 15 && frame[5] > 0 && Math.hypot(frame[4], frame[6]) < 1e-6
       && scale.x >= 2 * anchor.scale && scale.x === scale.y && scale.y === scale.z
       && Math.abs(pet.pack.position.z + centre * scale.y - (anchor.z + centre * anchor.scale)) < 1e-6;
@@ -22780,7 +22790,7 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       }
       remoteWalk = !pet.running && pet.runMix < 0.05;
     } finally { BL.net.remotes.delete(id); observer.dispose(); }
-    return { riding, gait, circled, resumed, maxStep, stayedDown, climbed, descended, flies, fitted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
+    return { riding, gait, circled, resumed, maxStep, stayedDown, climbed, descended, flies, fitted, belted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
       snappedSafely, relocated, smallUnchanged: !small.pet.running, leglessUnchanged: !legless.pet.running, remoteSprint, remoteWalk, remoteGap };
   })()`);
   record("hub large pet run: mount smoothly, travel with the crocodile, land beside it and drive it alone",
@@ -22789,7 +22799,7 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     out.circled && out.resumed, JSON.stringify(out));
   record("hub large pet run: a published crocodile keeps flying while its owner rises after a tap and a miniature dragon still perches",
     out.stayedDown && out.climbed && out.descended && out.flies && out.rides && out.broad, JSON.stringify(out));
-  record("hub large pet run: four downward jets stay centred over the crocodile's original mount", out.fitted, JSON.stringify(out));
+  record("hub large pet run: two jets on a large pup and four centred on the crocodile", out.belted && out.fitted, JSON.stringify(out));
   const g = out.gait;
   record("hub large pet run: a crocodile keeps pace, rounds a corner and settles with bounded turns, cadence and sway",
     g.follows && g.turn > 0 && g.turn < 0.08 && g.bend > 0 && g.bend < 0.07 && g.beat > 3 && g.beat < 5 && g.lateral < 0.02, JSON.stringify(g));
@@ -39557,6 +39567,32 @@ const studioPlaces = { name: "studio places", why: "playthrough: the studio is w
   })()`);
   record("studio places: zoom between the pet's eyes and the rider, keeping the crosshair and firing from above", Object.values(petEyes).every(Boolean), JSON.stringify(petEyes));
   record("studio places: a rider changes weapons and view, jumps with the pet and stays seated through landing", combat && airborne && landed, JSON.stringify({ combat, airborne, landed }));
+  // Regression: P hid the pet pack and consumed held Space before it could reach the throttle.
+  const jets = await b.evaluate(`(() => {
+    const B = __ooga, c = B.studio.cave, p = c.pet, note = document.getElementById("pet-note");
+    const step = t => B.advance(t, 1 / 60);
+    const press = (key, down) => document.body.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup",
+      { key, code: key === " " ? "Space" : "Key" + key.toUpperCase(), bubbles: true, cancelable: true }));
+    const tap = k => { press(k, true); press(k, false); };
+    tap("j"); step(.1);
+    const equipped = !!c.jet && p.pack.visible && !note.hidden;
+    const x = c.root.position.x, z = c.root.position.z;
+    press(" ", true); step(.6);
+    const up = c.hop > 1 && p.flame.visible && c.jet.flame.visible && c.jetFuel < 1 && c.jetFuel > .9
+      && Math.abs(c.root.position.y - c.baseY - p.drive[1]) < .001;
+    note.click(); step(1.1);
+    const free = !p.drive && note.hidden && c.hopV > 0 && p.pack.visible;
+    const fuel = c.jetFuel;
+    tap("p"); step(1.1);
+    const joined = p.mount?.t === 1 && Math.hypot(x - c.root.position.x, z - c.root.position.z) < .01
+      && c.jetFuel < fuel && c.hopV > 0 && p.flame.visible;
+    press(" ", false); step(4);
+    const landed = !c.hop && !p.flame.visible && !c.jet.flame.visible && p.pack.visible;
+    tap("j"); step(.1);
+    return { equipped, up, free, joined, landed, off: !p.pack.visible && !c.jet };
+  })()`);
+  record("studio places: one jet burn through an airborne dismount and remount, then coast and land together",
+    Object.values(jets).every(Boolean), JSON.stringify(jets));
   // Regression: a 45 cm ground check stopped the croc at the 55 cm rim even at the top of a jump.
   const crossing = await b.evaluate(`(() => {
     const B = __ooga, P = B.pilot, c = B.studio.cave, pet = c.pet;
