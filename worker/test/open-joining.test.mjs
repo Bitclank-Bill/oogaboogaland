@@ -291,17 +291,17 @@ test("rule: only the cast's sayings are read, whatever case their login is kept 
 
 test("rule: a newcomer's own character is asked for again when the room returns, and one that cannot be built is never shown", async () => {
   const asked = [], heard = [], subscribers = [];
-  let build = () => ({}), digest = "a".repeat(64), changes = null, movements = null, delay = null;
+  let build = () => ({}), digest = "a".repeat(64), changes = null, movements = null, pets = null, delay = null;
   const me = { handle: "newcomer" }, net = { characterRepos: true, room: "connecting" };
   const context = createContext({ window: {}, URLSearchParams, AbortSignal, setTimeout: (fn) => { queueMicrotask(fn); }, fetch: async (url) => {
     asked.push(url);
     if (delay && url.includes("/json/")) await delay;
-    return new Response(url.includes("?handles=") ? JSON.stringify({ characters: [{ handle: "newcomer", digest, movements }] }) : url.includes("/json/") ? character("newcomer") : '{"characters":[]}');
+    return new Response(url.includes("?handles=") ? JSON.stringify({ characters: [{ handle: "newcomer", digest, movements, pets }] }) : url.includes("/json/") ? character("newcomer") : '{"characters":[]}');
   } });
   context.window = context;
   context.BL = { models: { templateFor: () => build(), forgetBaked() {}, forgetCharacter() {} }, net: { remotes: new Map(), ownCharacter: () => context.BL.characters.get(me.handle),
     subscribe: (fn) => subscribers.push(fn), subscribeCharacters: (fn) => { changes = fn; } } };
-  for (const name of ["math", "contributor-identities", "characters", "character-baked", "character-movements", "character-live"])
+  for (const name of ["math", "contributor-identities", "characters", "character-baked", "character-movements", "equipment-wardrobe", "character-live"])
     runInContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), context);
   const { characters, characterLive } = context.BL, settle = () => new Promise((done) => setTimeout(done, 20));
   characters.meet("newcomer");
@@ -312,10 +312,16 @@ test("rule: a newcomer's own character is asked for again when the room returns,
   assert.equal(characters.get("newcomer").digest, digest);
   const baked = characters.get("newcomer").baked;
   const loop = [[0,0,0,0], [2,3,1,4], [0,0,0,0], [-1,0,1,0]];
+  pets = JSON.stringify({ format: 1, active: "crocodile", sizes: { crocodile: 110 } });
   movements = JSON.stringify({ format: 1, idleSeconds: 6, idle: loop, walk: loop, run: loop });
   changes([{ handle: "newcomer", digest }]);
   await settle();
   assert.equal(characterLive.movements(baked).idleSeconds, 6);
+  assert.equal(characterLive.pet(baked).species, "crocodile");
+  pets = JSON.stringify({ format: 1, active: null, sizes: { crocodile: 110 } });
+  changes([{ handle: "newcomer", digest }]);
+  await settle();
+  assert.equal(characterLive.pet(baked).item, "none");
   assert.equal(characters.get("newcomer").baked, baked, "motion updates leave the rig alone");
   let release;
   delay = new Promise(resolve => { release = resolve; });
@@ -333,11 +339,13 @@ test("rule: a newcomer's own character is asked for again when the room returns,
   const saved = characters.get("newcomer").baked;
   assert.equal(characters.get("newcomer").digest, digest);
   assert.equal(characterLive.movements(saved).idleSeconds, 6);
-  movements = null;
+  assert.equal(characterLive.pet(saved).item, "none");
+  pets = movements = null;
   const first = times();
   await tell("connecting"); await tell("live");
   assert.equal(times(), first + 1);
   assert.equal(characterLive.movements(saved), undefined);
+  assert.equal(characterLive.pet(saved), undefined);
   build = () => { throw new Error("no"); };
   const shown = characters.get("newcomer"), before = heard.length;
   changes([{ handle: "newcomer", digest: "b".repeat(64) }]);

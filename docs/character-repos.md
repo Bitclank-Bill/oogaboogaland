@@ -84,9 +84,9 @@ Both ways, with the repository the one place the look is kept:
   digest (the studio then shows the newest), commits the file at the manifest’s path as the player (their no-reply
   address as author) and adds the handle to `ooga.json` if it is missing, then reads the repository at once. The
   room's notice brings the new revision to every page round them. At most one save every 10 s an account.
-- **What is kept where.** The look (body, height, colours, head pieces and paint) is the repository's. The hat, mask, pet species and size, and the weapon go on over it and stay with the account, as for everyone (`characterWardrobe.EQUIPPED`):
+- **What is kept where.** The look (body, height, colours, head pieces and paint) is the repository's. The hat, mask and weapon stay with the account. The account pet applies unless the repository declares [personal pets](#personal-pets) (`characterWardrobe.EQUIPPED`):
   a published Ooga's own look slots saved with the account are not worn.
-- **Publishing a pet while signed in.** When the owner's connected island page receives a live publication that
+- **Publishing a pet while signed in without a pet collection.** When the owner's connected island page receives a live publication that
   adds a pet or changes its meshes, it saves **Original look** over an older species selection. The room shares
   that equipment change as usual. A size-only adjustment stays, as do all other slots. The save uses the equipment
   revision at the time of the notice so a newer wardrobe choice wins.
