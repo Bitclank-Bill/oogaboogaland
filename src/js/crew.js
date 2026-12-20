@@ -21,6 +21,7 @@
   const EAT_RATE = 1 / 20;
   const CHEW_PERIOD = 3.2;
   const AMMO_MAX = 30, AMMO_PER_BANANA = 3, RELOAD_PERIOD = 1.2, BURST_ROUNDS = 3, BURST_STEP = 0.09, SHOT_PERIOD = 0.44;
+  const AIM_LAP = SHOT_PERIOD * AMMO_MAX / BURST_ROUNDS;
   const FOCUSED_AUTO_HOLD = 0.12;
   // A push into the hammock (hub-hammock.js `bump`), k from 0 to 1 over PUSH_TIME: how far both arms are taken from whatever the walk
   // or stand pose has them doing to PUSH_REACH (just past level, as pushing someone on a swing). They ease out with the bed's own shove
@@ -2685,7 +2686,7 @@
     const primaryCarry = !slungClub && carryingAxe(cave, controlled);
     // A pack takes the centre of the back, and the nunchaku rides the hip either way.
     const sideSling = slungClub && (cave.traits.nunchaku || heldAsAxe(cave) && backPack(cave) && !cave.modelled);
-    const twirling = !slungClub && !primaryReady && cave.traits.nunchaku && meleePresented(cave, controlled, elapsed);
+    const twirling = !cave.pullingChair && !slungClub && !primaryReady && cave.traits.nunchaku && meleePresented(cave, controlled, elapsed);
     const clubParent = slungClub ? cave.root : twirling && cave.twirlHand ? parts.armL : parts.armR;
     if (parts.club.parent !== clubParent) {
       removeChild(parts.club.parent, parts.club);
@@ -2971,13 +2972,13 @@
       if (!w.reloading) parts.snack.visible = false;
       // Keep the loading hand free while workers carry their rifle for
       // the whole trip, including an empty magazine and each banana load.
-      const lowCarry = !w.reloading && !celebrating && (controlled ? !w.aiming : working
+      const lowCarry = !cave.pullingChair && !w.reloading && !celebrating && (controlled ? !w.aiming : working
         && (cave.work.phase !== "shoot" || hooks && hooks.workBodyTarget && !cave.work.targetReady) && !cave.build)
         && !w.burstRemaining && w.recoil <= 0;
       leftSupportsGun = lowCarry;
       // Facing +Z, the character's right hand is armR (-X), and their
       // left hand is armL (+X). Keep the left hand high and the right low.
-      const gripRight = w.reloading || !lowCarry && (controlled || working);
+      const gripRight = cave.pullingChair || w.reloading || !lowCarry && (controlled || working);
       const arm = gripRight ? parts.armR : parts.armL;
       const steadyAim = controlled && w.aiming && !w.reloading && !w.reloadHandoff;
       if (!gripRight) leftSupportsGun = true;
@@ -3738,7 +3739,8 @@
         clubSlingProfile: clubSlingProfile(cave.parts.club.geometry),
         clubTorsoBounds: BL.scene.boundsOf(cave.parts.torso.geometry),
         work: { phase: "", site: 0, plannedSite: -1, targetReady: false, aimReady: false, aimSample: i, index: 0, place: -1, blocked: false, blockedTime: 0, gait: 0, timer: i * 0.137, emptyTime: 0, rest: 0, reloadSlot: false, reservedAt: Infinity, direct: false, position: { x: 0, y: 0, z: 0 }, target: { x: 0, y: 0, z: 0 },
-          sight: { x: 0, y: 0, z: 0 }, sightSite: -1, drawnTarget: null },
+          sight: { x: 0, y: 0, z: 0 }, sightSite: -1, drawnTarget: null,
+          aimSeed: math.fnv1a(contributor.name), aimAt: -1, loop: 0, offset: 0, direction: 1 },
         slot: null,
         pileApproach: false,
         index: i,
@@ -4865,12 +4867,12 @@
       if (node.geometry.straight) setVec(node.rotation, Math.atan2(-dy, Math.hypot(dx, dz)), Math.atan2(dx, dz), 0);
       else setVec(node.rotation, 0, Math.atan2(dx, dz), 0.6);
     };
-    // Passive NPCs generate no projectiles; their work routine keeps its poses. A ghost track's round (npc-ghosts.js,
-    // while a player drives that Ooga elsewhere) is shown and sent to the room's followers as the replay is: flight
-    // only, no hits, no reach, no reactions.
+    // Doorway sweeps and ghost tracks show only the flight. The host records it for followers like any
+    // other visual replay, with no hits, reach or reactions.
+    const visibleWorkShot = (cave) => cave.ghostTrack || cave.work.phase === "shoot" && workSites?.[cave.work.site]?.aimLoops;
     const fireBullet = (cave, spot) => {
       if (cave.nonInteractive) {
-        if (!cave.ghostTrack) return;
+        if (!visibleWorkShot(cave)) return;
         BL.scene.updateWorld(cave.root);
         const h = cave.traits.height;
         math.mat4.transformPoint(MUZZLE, cave.parts.gun.world, 0, GUN_MUZZLE_Y * h, GUN_MUZZLE_Z * h);
@@ -4933,7 +4935,7 @@
     // A shot replayed from the NPC host: the same flight, with no hits, no mirror crossing and no gorilla
     // impact (the host's events carry those).
     const showShot = (cave, fx, fy, fz, tx, ty, tz) => {
-      if (cave?.nonInteractive && !cave.ghostTrack) return;
+      if (cave?.nonInteractive && !visibleWorkShot(cave)) return;
       const bullet = bulletPool[bulletIdx++ % bulletPool.length], node = bullet.node;
       node.geometry = models.bananaGeometry(); setVec(node.scale, models.BANANA_AMMO_SCALE, models.BANANA_AMMO_SCALE, models.BANANA_AMMO_SCALE);
       if (ctx.shotGeometry?.(cave)) { node.geometry = ctx.shotGeometry(cave); setVec(node.scale, 1, 1, 1); } // HALLOWEEN: the hunt's rocks
@@ -5466,10 +5468,10 @@
       poseWeapon(cave);
       return true;
     };
-    const emitWeaponShot = (cave) => {
+    const emitWeaponShot = (cave, late = 0) => {
       const w = cave.weapon, p = cave.root.position, spot = w.burstTarget;
       if (w.burstWork && workBodyTarget) {
-        if (!aimWork(cave, workSites[cave.work.site])) return false;
+        if (!aimWork(cave, workSites[cave.work.site], late)) return false;
         setVec(spot, cave.work.target.x, cave.work.target.y, cave.work.target.z);
       }
       const spread = w.burstPlayerAim && cave === player && w.aiming;
@@ -5649,7 +5651,7 @@
       // Keep the normal magazine-sized catch-up bound in unlimited debug mode.
       let shots = 0;
       while ((w.burstRemaining || w.triggerHeld) && (w.unlimited || w.ammo > 0) && w.burstTimer <= 1e-9 && shots++ < AMMO_MAX) {
-        if (!emitWeaponShot(cave)) { stopBurst(cave); break; }
+        if (!emitWeaponShot(cave, -w.burstTimer)) { stopBurst(cave); break; }
         if (w.burstRemaining) w.burstRemaining--;
         w.burstTimer += BURST_STEP;
         if (w.triggerHeld) w.cooldown = Math.max(0, w.burstTimer);
@@ -7437,6 +7439,19 @@
         let remaining = dt * 2 * (inBananas(cave) ? 0.5 : 1), recoveryChecked = false;
         while (remaining > 1e-8 && travel.index < travel.route.length) {
           const target = travel.route[travel.index], dx = target.x - p.x, dz = target.z - p.z, distance = Math.hypot(dx, dz);
+          // HQ flight links are validated in both directions when the graph
+          // is built. Follow the vertical and horizontal legs without snapping
+          // to support under the open balcony.
+          if (target.flight || travel.route[travel.index - 1]?.flight) {
+            const dy = target.y + cave.baseY - p.y, length = Math.hypot(distance, dy);
+            const t = length > 1e-6 ? Math.min(1, remaining * 2 / length) : 1;
+            p.x += dx * t; p.y += dy * t; p.z += dz * t;
+            if (distance > 1e-6) cave.root.rotation.y = Math.atan2(dx, dz);
+            if (t === 1) travel.index++;
+            travel.blocked = 0;
+            standPose(cave);
+            return;
+          }
           if (distance < 1e-6) { travel.index++; continue; }
           if (travel.index + 1 < travel.route.length && ctx.npcRouteBlocked && ctx.npcRouteBlocked(cave, target.x, target.y, target.z)
             && ctx.bedRouteClear(cave, travel.route[travel.index + 1])) { travel.index++; continue; }
@@ -7824,20 +7839,40 @@
         cave.parts.head.rotation.y = 0;
       }
     };
-    // A burst samples a different point every round. Solve shots and clearance at those exact points,
-    // then advance the displayed body, head and rifle together just once per frame, even on a catch-up burst.
+    // Mix the handle with the station arrival time once per visit. The island's clock is shared by pages
+    // following the same trip. Use separate bits for the loop, direction and starting fraction.
+    const startAim = (cave, site) => {
+      if (!site.aimLoops) return;
+      const work = cave.work;
+      work.aimAt = cave.follow ? cave.follow.aimAt : elapsed * 1000;
+      let seed = work.aimSeed ^ Math.round(work.aimAt);
+      seed = Math.imul(seed ^ seed >>> 16, 0x7feb352d);
+      seed = Math.imul(seed ^ seed >>> 15, 0x846ca68b);
+      seed ^= seed >>> 16;
+      work.loop = (seed & 255) % site.aimLoops;
+      work.direction = seed & 256 ? 1 : -1;
+      work.offset = (seed >>> 9) / 0x800000;
+    };
+    // Ease between body parts once per frame. A doorway already moves continuously, so following its
+    // current point directly keeps the displayed rifle on the same path as the shots.
     const trackWork = (cave, dt) => {
       const work = cave.work, target = work.target, sight = work.sight;
-      const k = work.sightSite === work.site ? 1 - Math.exp(-10 * dt) : 1;
+      const sweep = work.targetReady && workSites[work.site]?.aimLoops;
+      const k = !sweep && work.sightSite === work.site ? 1 - Math.exp(-10 * dt) : 1;
       work.sightSite = work.site;
       setVec(sight, lerp(sight.x, target.x, k), lerp(sight.y, target.y, k), lerp(sight.z, target.z, k));
       faceWork(cave, sight);
     };
-    const aimWork = (cave, site) => {
+    const aimWork = (cave, site, late = 0) => {
       const work = cave.work, p = cave.root.position;
       work.targetReady = work.aimReady = false;
       if (workBodyTarget) {
-        work.aimSample = cave.weapon.shotsFired + cave.index;
+        if (site.aimLoops) {
+          // Every bullet keeps the loop and fraction from its own shot, including two rounds in one frame.
+          const age = (cave.follow ? cave.follow.clock : elapsed) - work.aimAt / 1000 - late;
+          const phase = work.offset + work.direction * age / AIM_LAP;
+          work.aimSample = work.loop + (phase - Math.floor(phase));
+        } else work.aimSample = cave.weapon.shotsFired + cave.index;
         work.targetReady = !!workBodyTarget(cave, work.target, work.aimSample);
         if (!work.targetReady) {
           // Carry the rifle while watching the approaching companion. This
@@ -7910,6 +7945,7 @@
         }
         if (walkWorkTo(cave, work.position, dt, !site.approachDistance)) {
           work.phase = "shoot"; work.direct = false; work.timer = 0.2 + cave.index * 0.07; work.emptyTime = work.blockedTime = 0;
+          startAim(cave, site);
           aimWork(cave, site);
         }
       } else if (work.phase === "shoot") {
@@ -8032,7 +8068,7 @@
         const site = workSites && workSites[f.site];
         work.phase = "shoot"; a.kind = "work"; w.equipped = true;
         if (site && site.target) {
-          // Keep following the next shot between bursts instead of returning to the mouth's centre.
+          if (site.aimLoops && work.aimAt !== f.aimAt) startAim(cave, site);
           aimWork(cave, site);
           if (f.act === FOLLOW_FIRE && canFire(cave)) fireWeapon(cave, work.target);
         }
@@ -8176,7 +8212,9 @@
       if (jet.power) jet.flame.scale.y = (0.7 + Math.sin(elapsed * 40 + cave.phase) * 0.3) * jet.power / 2;
     };
     // Flying is also blocked by rock standing above him.
-    const canStep = (cave, flying, fromX, fromZ, toX, toZ) => {
+    const canStep = (cave, flying, fromX, fromZ, toX, toZ) =>
+      (cave !== player || !ctx.lounge?.dragging || ctx.lounge.canTow(toX, toZ)) && clearStep(cave, flying, fromX, fromZ, toX, toZ);
+    const clearStep = (cave, flying, fromX, fromZ, toX, toZ) => {
       const y = cave.root.position.y - cave.baseY;
       const height = cave.bodyHeight + Math.max(0, cave.viewLift);
       // On foot, the scene's own walkers are bodies to walk round, not through.
@@ -8232,9 +8270,9 @@
       cave.parts.head.rotation.x = -0.1 * mix;
       cave.parts.snack.visible = false;
     };
-    const leaveLadder = (cave) => {
+    const leaveLadder = (cave, cooldown = 0.35) => {
       const l = cave.ladder;
-      l.plane = null; l.cooldown = 0.35; l.mix = 0; l.descentHeld = false;
+      l.plane = null; l.cooldown = cooldown; l.mix = 0; l.descentHeld = false;
       cave.hop = Math.max(0, cave.root.position.y - groundY(cave));
       cave.hopV = 0; cave.jumps = cave.hop > 0 ? 1 : 0;
       standPose(cave);
@@ -8244,17 +8282,21 @@
       if (!l) return false;
       const p = cave.root.position, feet = p.y - cave.baseY;
       l.cooldown = Math.max(0, l.cooldown - dt);
-      if (!l.plane && driving && l.cooldown === 0 && !(cave.jet && cave.jet.thrust)) {
+      if (!l.plane && driving && l.cooldown === 0 && (steer.x || steer.z) && !cave.jet?.thrust) {
         for (const plane of ctx.ladders) {
+          if (feet < plane.bottom - 0.1 || feet > plane.top + 0.15) continue;
+          if (plane.bunk && (!plane.bunk.visible || cave.leap.thrown || cave.hopV !== 0)) continue;
           const dx = p.x - plane.x, dz = p.z - plane.z, along = dx * plane.nx + dz * plane.nz;
           const across = dx * plane.nz - dz * plane.nx, outward = steer.x * plane.nx + steer.z * plane.nz;
-          const gap = cave.bodyRadius * 0.5, half = plane.width / 2;
+          const gap = plane.gap ?? cave.bodyRadius * 0.5, half = plane.width / 2;
           // At the top the outward walking command becomes descent until released, so a held W cannot
           // immediately reverse the mount and put the character back on the deck.
           const fromTop = Math.abs(feet - plane.top) < 0.15 && outward > 0.05;
-          const fromFace = feet >= plane.bottom - 0.1 && feet < plane.top - 0.15 && outward < -0.05;
-          if ((!fromTop && !fromFace) || Math.abs(across) > half - 0.1
-            || along < -cave.bodyRadius || along > gap + 0.08) continue;
+          const fromFace = feet < plane.top - 0.15 && outward < -0.05;
+          // Catch a stride crossing the rungs before a short Ooga can step onto the mattress underneath.
+          const reach = plane.bunk ? Math.max(0.08, -outward * PLAYER_SPEED * steer.speed * dt) : 0.08;
+          if ((!fromTop && !fromFace) || Math.abs(across) > (plane.bunk ? half : half - 0.1)
+            || along < -cave.bodyRadius || along > gap + reach) continue;
           l.plane = plane; l.across = across; l.along = along;
           l.descentHeld = fromTop && steer.forward > 0.05;
           l.flat.width = l.vertical.width = cave.bodyRadius * 2;
@@ -8268,18 +8310,26 @@
       if (!l.plane) return false;
       const plane = l.plane, height = l.vertical.height;
       if (steer.forward <= 0.05) l.descentHeld = false;
-      const axis = driving ? (l.descentHeld ? -steer.forward : steer.forward) : -1;
-      const side = driving ? steer.strafe : 0, length = Math.max(1, Math.hypot(axis, side));
-      const speed = LADDER_SPEED * (driving ? steer.speed : 1), step = speed * dt / length;
-      const nextFeet = clamp(feet + axis * step, plane.bottom, plane.top);
-      const across = clamp(l.across - side * step, -plane.width / 2 + 0.1, plane.width / 2 - 0.1);
-      // The exposed vertical fraction and the footprint's landing fraction are kept separate. Start moving
-      // over the lip at 25% exposure, with no flip animation or pause in the held movement.
+      const gap = plane.gap ?? cave.bodyRadius * 0.5, inset = plane.inset;
+      const speed = LADDER_SPEED * (driving ? steer.speed : 1);
+      // Narrow bunk ladders follow pressure into or away from the rungs even with the camera turned.
+      const inward = -(steer.x * plane.nx + steer.z * plane.nz);
+      const axis = !driving ? -1 : plane.bunk ? (Math.abs(inward) > 0.05 ? inward : 0)
+        : l.descentHeld ? -steer.forward : steer.forward;
+      const side = driving && !plane.bunk ? steer.strafe : 0, step = speed * dt / Math.max(1, Math.hypot(axis, side));
+      // Clear the solid mattress edge before moving vertically. On reaching its top, step across.
+      const landing = plane.bunk && feet >= plane.top - 1e-7 && axis > 0;
+      const align = plane.bunk && !landing && Math.abs(l.along - gap) > 1e-6;
+      const nextFeet = align ? feet : clamp(feet + axis * step, plane.bottom, plane.top);
+      const across = plane.bunk ? l.across - clamp(l.across, -Math.abs(axis) * step, Math.abs(axis) * step)
+        : clamp(l.across - side * step, -plane.width / 2 + 0.1, plane.width / 2 - 0.1);
+      // Open landings start blending onto the deck at 25% exposure.
       const exposed = clamp((nextFeet + height - plane.top) / height, 0, 1);
       const blend = clamp((exposed - 0.25) / 0.75, 0, 1);
-      const gap = cave.bodyRadius * 0.5, inset = plane.inset, landingTarget = lerp(gap, -inset, blend);
-      const target = axis < 0 ? Math.max(l.along, landingTarget) : axis > 0 ? Math.min(l.along, landingTarget) : l.along;
-      const along = l.along + clamp(target - l.along, -speed * dt, speed * dt);
+      const landingTarget = lerp(gap, -inset, blend);
+      const target = plane.bunk ? (landing ? -inset : gap)
+        : axis < 0 ? Math.max(l.along, landingTarget) : Math.min(l.along, landingTarget);
+      const along = axis === 0 ? l.along : l.along + clamp(target - l.along, -speed * dt, speed * dt);
       const nx = plane.x + plane.nz * across + plane.nx * along;
       const nz = plane.z - plane.nx * across + plane.nz * along;
       // Check scenery at the actual feet height; a ladder never grants passage through a machine or wall.
@@ -8289,11 +8339,11 @@
       cave.root.rotation.y = Math.atan2(-plane.nx, -plane.nz);
       l.vertical.overlap = 1 - exposed;
       l.flat.overlap = clamp((l.flat.depth / 2 - along) / l.flat.depth, 0, 1);
-      l.mix = 1 - blend;
+      l.mix = plane.bunk ? clamp((along + inset) / (gap + inset), 0, 1) : 1 - blend;
       cave.act.phase += Math.hypot(axis, side) * dt * 8;
       ladderPose(cave);
       if (axis > 0 && nextFeet >= plane.top && along <= -inset + 1e-6
-        || axis < 0 && nextFeet <= plane.bottom && along >= gap - 1e-6) leaveLadder(cave);
+        || axis < 0 && nextFeet <= plane.bottom && along >= gap - 1e-6) leaveLadder(cave, plane.bunk ? 0 : 0.35);
       return true;
     };
     const runPlayer = (cave, dt, driving = true) => {
@@ -8331,7 +8381,8 @@
         } else {
           const k = Math.min(1, len) * (flying ? JET_SPEED : PLAYER_SPEED * steer.speed) * dt;
           pushBlock = null;
-          movePlayer(cave, flying, steer.x / len * k, steer.z / len * k);
+          if (cave !== player || !ctx.lounge?.dragging || ctx.lounge.turnTow(flying, steer.x, steer.z, clearStep))
+            movePlayer(cave, flying, steer.x / len * k, steer.z / len * k);
           if (cave === player) pushOn(flying ? 0 : k, fromX, fromZ, dt);
         }
         const heading = Math.atan2(steer.x, steer.z);

@@ -49,7 +49,7 @@
   // posts, to `clear` off the lip's round edge, so neither end leaves a way off the deck's side.
   const ISLE = { R: 15.75, unit: 0.5, soil: 1.5 };
   const LIP = { width: 1.4, rise: 0.08, drop: 1.5, flags: 72 };
-  const BRIDGE = { span: 16, width: 4.6, slab: 0.6, parapet: 0.82, wall: 0.4, pillar: 0.66, pillarH: 1.3, pillarStep: 4, sill: 1.6, proud: 0.025, head: 1.1, clear: 0.1 };
+  const BRIDGE = { span: 16, width: 4.6, slab: 0.6, parapet: 0.82, wall: 0.4, pillar: 0.66, pillarH: 1.3, pillarStep: 4, sill: 3.2, proud: 0.025, head: 1.1, clear: 0.1 };
   // The plan's radii: the plaza, the Core ring the rest of Core's section stands on, the ring path, the spokes' half
   // width, the least gap between two totems' reaches, the edge of the top, where the lip begins, and the middle of the
   // lip's flags, where the section plaques lie.
@@ -288,8 +288,8 @@
   // ---- where it stands -----------------------------------------------------------------------------------------
   // The south rim straight out from the stairs, the terrace's height there, and the island's middle in the world.
   const spot = (island) => {
-    let rim = 24;
-    while (rim < 36 && island.surfaceAt(0, rim + 0.1) > 0.5) rim += 0.1;
+    let rim = island.radius - 3;
+    while (rim < island.radius + 1 && island.surfaceAt(0, rim + 0.1) > 0.5) rim += 0.1;
     const y = island.surfaceAt(0, rim - 0.3), z = rim + BRIDGE.span + ISLE.R;
     // The other islets stay well clear: the Mempool island where its spot puts it, and the Timechain Sphere anywhere
     // out along its bearing, as ₿IFRÖST's islet checks them.
@@ -371,12 +371,28 @@
   // of stone stand on a plinth, staggered over a grout backing. The skirt tucks under the island and the inner
   // wall hides the stepped edge of the lattice.
   const LIP_FLAGS = 96, WALL_STONE = 1.05;
+  const innerLip = [PLAN.edge, -0.1], foot = [ISLE.R - 0.9, -LIP.drop - 0.4], outerLip = [ISLE.R - 0.05, -LIP.drop - 0.12];
+  // The raised lip continues below the soil. Clip the lens to the very
+  // same two sloping faces as its stone bed, leaving air under the bevel.
+  const slabAt = (x, y, z, pad) => {
+    if (y < foot[1] - pad || y > LIP.rise + pad) return false;
+    const r2 = x * x + z * z;
+    if (r2 > (ISLE.R + pad) ** 2) return false;
+    if (y >= -ISLE.soil - pad) return y <= pad || r2 >= (PLAN.edge - pad) ** 2;
+    if (pad) return r2 >= (PLAN.edge - pad) ** 2;
+    // Distance to the current facet in units of its ring's vertex radius.
+    const step = TAU / LIP_FLAGS, a = Math.atan2(z, x);
+    const r = Math.sqrt(r2) * Math.cos(a - (Math.floor(a / step) + 0.5) * step) / Math.cos(step / 2);
+    const inner = math.lerp(foot[0], innerLip[0], (y - foot[1]) / (innerLip[1] - foot[1]));
+    const outer = math.lerp(foot[0], outerLip[0], (y - foot[1]) / (outerLip[1] - foot[1]));
+    return r >= inner && (y >= outerLip[1] || r <= outer);
+  };
   const lipGeometry = (inlays) => {
     const R = ISLE.R, Ri = PLAN.edge, top = LIP.rise, mid = PLAN.sign, rand = mulberry32(0x11b1);
     const flag = shades(rand, GROUND.lip), wall = shades(rand, GROUND.wall), plinth = hexToRgb(GROUND.plinth);
     const g = { verts: [], faces: [], lines: [] }, n = LIP_FLAGS;
-    const bed = merge(turn([[R - 0.05, top - 0.03], [Ri, top - 0.03]], n, GROUND.grout), turn([[Ri, top - 0.03], [Ri, -0.1], [R - 0.9, -LIP.drop - 0.4]], n, GROUND.grout),
-      turn([[R - 0.9, -LIP.drop - 0.4], [R - 0.05, -LIP.drop - 0.12]], n, GROUND.plinth), turn([[R - 0.05, -LIP.drop - 0.12], [R - 0.05, top - 0.03]], n, GROUND.grout));
+    const bed = merge(turn([[R - 0.05, top - 0.03], [Ri, top - 0.03]], n, GROUND.grout), turn([[Ri, top - 0.03], innerLip, foot], n, GROUND.grout),
+      turn([foot, outerLip], n, GROUND.plinth), turn([outerLip, [R - 0.05, top - 0.03]], n, GROUND.grout));
     [[Ri + 0.012, mid - 0.012], [mid + 0.012, R]].forEach(([r0, r1], row) => {
       for (let k = 0; k < n; k++) {
         const a0 = (k + row * 0.5) / n * TAU, a1 = a0 + TAU / n, gap = 0.012 / r1;
@@ -832,7 +848,7 @@
     const mass = yield* crystalSteps(slice);
     // The walking shell: the top as a flat disc at y 0 and the lip's ring a step over it, closed under the soil and
     // the lip's skirt. The crystals are never in anyone's way.
-    const shell = turn([[0, 0], [PLAN.edge, 0], [PLAN.edge, LIP.rise], [ISLE.R, LIP.rise], [ISLE.R, -LIP.drop], [ISLE.R - 0.9, -LIP.drop - 0.4], [0, -LIP.drop - 0.4]].reverse(), 48, "#000000");
+    const shell = turn([[0, 0], [PLAN.edge, 0], [PLAN.edge, LIP.rise], [ISLE.R, LIP.rise], [ISLE.R, -LIP.drop], foot, [0, foot[1]]].reverse(), 48, "#000000");
     soilGeo.collisionGeometry = shell;
     const inlays = [], lip = packed(lipGeometry(inlays));
     // Each diamond sits halfway along a pair of stones. Project each pole out to that arc.
@@ -841,7 +857,13 @@
       pavement.imageSurface = stoneSurface(P.totems);
       soilGeo.imageSurface = lip.imageSurface = { ...pavement.imageSurface, owner: pavement };
     }
-    return { soil: soilGeo, lip, inlays, pavement, crystals: mass.crystals, carpet: mass.carpet, crystalBase: packed(mass.base), crystalCells: mass.cells };
+    // Keep the small soil grid for the camera's cross section. The lip
+    // surrounds the stepped edge of the grid and has its own slate bed.
+    const slabMaterialAt = (x, y, z) => {
+      const cell = top.get(Math.floor((x + half) / u), Math.floor((y + ISLE.soil) / u), Math.floor((z + half) / u));
+      return cell ? PALETTE[cell] : SLATE;
+    };
+    return { soil: soilGeo, slabAt, slabMaterialAt, lip, inlays, pavement, crystals: mass.crystals, carpet: mass.carpet, crystalBase: packed(mass.base), crystalCells: mass.cells };
   });
 
   // ---- the bridge ----------------------------------------------------------------------------------------------
@@ -849,7 +871,8 @@
   const bridge = cached(() => {
     const parts = [], glass = [], frame = [], lamps = [];
     // The arch clears the turning wall's diamonds by a few millimetres. The deck reaches just under the paving stones.
-    const end = ISLE.R + 0.06, from = -(ISLE.R + BRIDGE.span) - 0.6, to = -end, W = BRIDGE.width, rand = mulberry32(0x6b1d);
+    // Two more rows reach full-width ground under the Oogatron at the scalloped rim.
+    const end = ISLE.R + 0.06, from = -(ISLE.R + BRIDGE.span) - 2.2, to = -end, W = BRIDGE.width, rand = mulberry32(0x6b1d);
     const edgeAt = (x, radius = end) => -Math.sqrt(radius * radius - x * x);
     // Keep the back of the last course straight. Short chords along the front follow the lip even across a
     // single flag. Split the top and bottom into strips so no triangle spans the hollow of the curve.

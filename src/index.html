@@ -2418,7 +2418,7 @@
       <p class="destination-map-mode" id="destination-map-mode"></p>
       <div class="destination-map-tools">
         <div class="destination-map-tabs" role="group" aria-label="Map display"><button type="button" id="destination-show-map" aria-pressed="true">Map</button><button type="button" id="destination-show-list" aria-pressed="false">List</button></div>
-        <div id="destination-map-layers" role="group" aria-label="Destination floor"><button type="button" data-map-layer="all" aria-pressed="true">All</button><button type="button" data-map-layer="surface" aria-pressed="false">Surface</button><button type="button" data-map-layer="hq" aria-pressed="false">HQ</button><button type="button" data-map-layer="basement" aria-pressed="false">Basement</button></div>
+        <div id="destination-map-layers" role="group" aria-label="Destination floor"><button type="button" data-map-layer="all" aria-pressed="true">All</button><button type="button" data-map-layer="surface" aria-pressed="false">Surface</button><button type="button" data-map-layer="hq" aria-pressed="false">HQ</button><button type="button" data-map-layer="basement" aria-pressed="false">B1</button><button type="button" data-map-layer="disc" aria-pressed="false">Disc</button></div>
       </div>
       <div class="destination-map-layout">
         <section class="destination-map-survey" aria-label="World map">
@@ -2436,7 +2436,7 @@
       </div>
       <div class="destination-map-preview">
         <div><p class="destination-map-eyebrow" id="destination-map-phase">SELECT A ZONE</p><h3 id="destination-map-selection">Where next?</h3><p id="destination-map-detail">Choose a numbered place on the map or in the list.</p></div>
-        <div class="destination-map-actions"><a id="destination-map-source" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" hidden>Source ↗</a><button type="button" id="destination-map-guide" disabled>Guide me there</button><button type="button" id="destination-map-go" disabled>Choose a zone</button><a id="destination-map-visit" rel="noopener noreferrer" referrerpolicy="no-referrer" hidden></a></div>
+        <div class="destination-map-actions"><a id="destination-map-source" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" hidden>Source ↗</a><button type="button" id="destination-map-guide" disabled>Guide me there</button><button type="button" id="destination-map-travel" hidden>Travel</button><button type="button" id="destination-map-go" disabled>Choose a zone</button><a id="destination-map-visit" rel="noopener noreferrer" referrerpolicy="no-referrer" hidden></a></div>
       </div>
       <p class="help" id="destination-map-status" role="status" aria-live="polite" aria-atomic="true"></p>
     </dialog>
@@ -2464,12 +2464,17 @@
         <section class="minimap-card" id="minimap-card" aria-live="polite" hidden>
           <p class="minimap-card-kicker" id="minimap-card-kicker"></p>
           <h3 id="minimap-card-title"></h3><p id="minimap-card-text"></p>
-          <div class="actions"><button type="button" class="minimap-card-go" id="minimap-card-a"></button><button type="button" id="minimap-card-b"></button><a id="minimap-card-source" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" hidden>Source ↗</a></div>
+          <div class="actions"><button type="button" class="minimap-card-go" id="minimap-card-a"></button><button type="button" id="minimap-card-b"></button><button type="button" id="minimap-card-travel" hidden>Travel</button><a id="minimap-card-source" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" hidden>Source ↗</a></div>
         </section>
-        <div class="minimap-layers" id="minimap-layers" role="group" aria-label="Floor" hidden><button type="button" data-map-layer="all" aria-pressed="true">All floors</button><button type="button" data-map-layer="surface" aria-pressed="false">Surface</button><button type="button" data-map-layer="hq" aria-pressed="false">HQ</button><button type="button" data-map-layer="basement" aria-pressed="false">Basement</button></div>
+        <div class="minimap-layers" id="minimap-layers" role="group" aria-label="Floor" hidden><button type="button" data-map-layer="all" aria-pressed="true">All floors</button><button type="button" data-map-layer="surface" aria-pressed="false">Surface</button><button type="button" data-map-layer="hq" aria-pressed="false">HQ</button><button type="button" data-map-layer="basement" aria-pressed="false">B1</button><button type="button" data-map-layer="disc" aria-pressed="false">Disc</button></div>
         <div class="minimap-list" id="minimap-places" role="tabpanel" aria-labelledby="minimap-tab-places"></div>
         <div class="minimap-list" id="minimap-players" role="tabpanel" aria-labelledby="minimap-tab-players" hidden></div>
-        <section class="minimap-settings" aria-label="Corner minimap">
+        <section class="minimap-settings" aria-label="Map display">
+          <div class="minimap-icons" role="group" aria-label="Show map icons">
+            <b>Map icons</b>
+            <label><input type="checkbox" id="minimap-show-places" checked>Places</label>
+            <label><input type="checkbox" id="minimap-show-players" checked>Players</label>
+          </div>
           <div class="minimap-switch-row">
             <span><b>Corner minimap</b><small>The radar in the corner while you walk</small></span>
             <button type="button" role="switch" id="minimap-switch" aria-checked="false" aria-label="Corner minimap"><span aria-hidden="true"></span></button>
@@ -2477,7 +2482,13 @@
         </section>
       </aside>
     </dialog>
-    <aside id="destination-waypoint" aria-label="Walking directions" hidden><span id="destination-waypoint-arrow" aria-hidden="true">↑</span><span id="destination-waypoint-text"></span><button type="button" id="destination-waypoint-stop" aria-label="Stop walking directions">×</button></aside>
+    <aside id="destination-waypoint" aria-label="Walking directions" hidden>
+      <button type="button" id="destination-waypoint-stop" aria-label="Stop walking directions" aria-describedby="destination-waypoint-text destination-waypoint-distance">
+        <canvas id="destination-waypoint-arrow" width="288" height="252" aria-hidden="true"></canvas>
+        <span class="waypoint-tag"><span id="destination-waypoint-text"></span><strong id="destination-waypoint-distance"></strong></span>
+        <span class="waypoint-hint" aria-hidden="true">click to remove</span>
+      </button>
+    </aside>
     <dialog class="modal pad-settings" id="pad-settings" aria-labelledby="pad-settings-title">
       <div class="panel-head">
         <h2 id="pad-settings-title">Controller settings</h2>
@@ -2791,11 +2802,12 @@
       <button type="button" class="act" id="act" data-action="act" hidden>JUMP!</button>
       <div class="message-stack" id="message-stack">
         <output class="toast" id="reload-notice" data-reload="true" hidden></output>
-        <output class="toast show" id="diagnostics-notice" data-diagnostics="true" role="status" aria-live="polite" hidden></output>
-        <div class="hint" id="hint" hidden></div>
+        <span class="hint" id="hint" hidden></span>
       </div>
     </div>
-    <ol class="message-log" id="message-log" role="log" aria-live="polite" aria-relevant="additions" aria-label="Messages"></ol>
+    <div class="message-feed" id="message-feed">
+      <ol class="message-log" id="message-log" role="log" aria-live="polite" aria-relevant="additions" aria-label="Messages"></ol>
+    </div>
     <button type="button" class="mic-note" id="mic-note" data-action="rail-mic" data-muted="false" aria-live="polite" disabled hidden></button>
     <!-- Duels on the island (duel.js shows and hides these; the hub alone creates it). -->
     <div class="duel-stack" id="duel-stack">
@@ -3189,7 +3201,9 @@
   <script src="js/jumbotron-data.js"></script>
   <script src="js/jumbotron-font.js"></script>
   <script src="js/jumbotron.js"></script>
+  <script src="js/outlook-chairs.js"></script>
   <script src="js/headquarters-models.js"></script>
+  <script src="js/outlook-lounge.js"></script>
   <script src="js/headquarters-sleep.js"></script>
   <script src="js/headquarters-den.js" data-defer="hq-den"></script>
   <script src="js/headquarters-den-shell.js" data-defer="hq-den"></script>
