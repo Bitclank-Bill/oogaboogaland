@@ -956,7 +956,12 @@
       if (restoredPose) {
         // Cached equipment/look survive reconnect; transient actions are reconciled by the next
         // live sample rather than replayed with a fresh room timestamp.
-        if (visualKnown) { visualSent[3] &= 7; for (let i = 4; i < 15; i++) visualSent[i] = 0; for (let i = VISUAL_BODY; i < VISUAL_SIZE; i++) visualSent[i] = 0; }
+        if (visualKnown) {
+          visualSent[3] &= 7;
+          visualSent.fill(0, 4, 15);
+          // In a bed the gait and mix locate the sleeper within the current turn.
+          if (!restActive || !restSent[0]) visualSent.fill(0, VISUAL_BODY);
+        }
         const extra = state.bodyKind === "gorilla" && poseHasG ? `,"g":[${gSent[0]},${gSent[1].toFixed(3)},${gSent[2].toFixed(3)},${gSent[3].toFixed(3)},${gSent[4].toFixed(3)},${gSent[5].toFixed(3)}]` + (gxHas ? extraText(gxSent) : "")
           : (jetSent ? `,"j":${jetSent}` : "") + (fuelSent < 100 ? `,"f":${fuelSent}` : "") + (weaponSent ? `,"w":${weaponSent}` : "") + (signatureSent ? `,"sg":${signatureSent}` : "") + (visualKnown ? `,"v":[${visualSent.join(",")}]` : "")
             + (state.dance && danceSent >= 0 ? `,"d":${danceSent}` : "")
@@ -1909,7 +1914,7 @@
       || state.bodyKind !== "gorilla" && (!restKnown || !!rest !== restActive);
     if (pet && !changed) for (let i = 0; i < 5; i++) if (Math.abs(pet[i] - petSent[i]) >= .001) { changed = true; break; }
     if (rest && !changed) for (let i = 0; i < 6; i++) if (rest[i] !== restSent[i]) { changed = true; break; }
-    if (visual && !changed) for (let i = 0; i < visual.length; i++) if (visual[i] !== visualSent[i]) { changed = true; break; }
+    if (visual && !changed) for (let i = 0; i < VISUAL_SIZE; i++) if ((visual[i] ?? 0) !== visualSent[i]) { changed = true; break; }
     // A held wind-up can outlast its last changing sample. A bounded heartbeat keeps it live, and
     // lets a silent/disconnected action expire without an extra timer or a new message type.
     if (visual && (visual[3] & 40 || visual[14] > 0) && now - poseAt >= 300) changed = true;
@@ -1943,7 +1948,10 @@
     if (dance >= 0) extra += `,"d":${dance}`;
     if (weapon) extra += `,"w":${weapon}`;
     visualKnown = !!visual;
-    if (visual) { visualSent.set(visual); extra += `,"v":[${visualSent.join(",")}]`; }
+    if (visual) {
+      if (visual.length === VISUAL_BODY) visualSent.fill(0, VISUAL_BODY);
+      visualSent.set(visual); extra += `,"v":[${visualSent.join(",")}]`;
+    }
     restKnown = state.bodyKind !== "gorilla"; restActive = !!rest;
     if (restKnown) {
       if (rest) { restSent.set(rest); extra += `,"r":[${restSent.join(",")}]`; }

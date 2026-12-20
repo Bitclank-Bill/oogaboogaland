@@ -58987,6 +58987,13 @@ const chatNetChecks = async BL => {
   lateMessage({ data: JSON.stringify({ t: "highscore", board: { game: "darts", revision: 3 } }) });
   record("highscores wire: the existing room dispatches board updates and removes listeners on unsubscribe and disposal", once && scoreEvents.length === 1);
 };
+const mattressFixture = BL => {
+  const d = BL.headquartersModels.MATTRESS;
+  return { x: 40, y: 0, z: 40, sr: 0, cr: 1, node: { rotation: { y: 0 } }, sleep: d, walkAt: { x: 40 + d.width / 2 + 0.5, y: 0, z: 40 },
+    collisionBoxes: new Float64Array([-d.width / 2, 0, -d.depth / 2, d.width / 2, d.surface, d.depth / 2,
+      -0.45, d.surface, d.pillowZ - 0.25, 0.45, d.pillowTop, d.pillowZ + 0.25]) };
+};
+
 const integrationChecks = async BL => {
   const savedAccount = BL.net.state.me;
   try {
@@ -59190,6 +59197,58 @@ const integrationChecks = async BL => {
   const resumedRest=poses().at(-1).r?.join()===rest.join();
   g.advance(101);g.net.sendPose(0,0,0,0,null,0,1,visual,0);const stoodRest=poses().at(-1).r===0;
   record("integration hammock: bounded phase and current quaternion ride the existing pose; unchanged rest is quiet, joins/snapshots reuse state, explicit stand overrides inference, legacy omission remains compatible and reconnect restores the current phase",boundedRest&&restingQuiet&&restReused&&explicitStand&&legacyRest&&resumedRest&&stoodRest,JSON.stringify({boundedRest,restingQuiet,restReused,explicitStand,legacyRest,resumedRest,stoodRest}));
+  // Join during the descent, then again halfway through a roll. Compare the rigs, not the wire encoding.
+  {
+    const noop = () => {}, bed = mattressFixture(BL), remoteBed = mattressFixture(BL), saved = BL.net;
+    const local = BL.crew.create({ root: BL.scene.createNode(), world: { level: 0 }, playerName: BILL,
+      input: { add: noop, remove: noop }, hud: { setRosterRow: noop }, game: { state: { assignments: {}, inventory: [] } },
+      viewYaw: 0, groundAt: () => 0, walkable: () => true, fx: { say: noop, zzzAt: noop, burst: noop, puff: noop, spawnParticle: noop, damageNumber: noop } });
+    const a = local.cavemen.get(BILL), rows = [];
+    a.override = "chilling"; local.refreshStates(true); local.control(a); local.relocatePlayer(bed.walkAt, 0.7);
+    BL.net = g.net;
+    const observer = BL.remotePlayers.create({ root: BL.scene.createNode(), visible: () => true, posed(other, feet, rec, dt) {
+      if (rec.rest) local.poseSleeper(other, remoteBed, rec, dt);
+      else local.wakeSleeper(other);
+    } });
+    try {
+      const entered = local.sleepPlayer(bed), travel = a.bedTravel;
+      let time = 0;
+      const sample = () => {
+        const p = a.root.position, lying = travel.mode === "lie";
+        const rest = local.sleeping ? [1, lying ? 1 : 2, BL.crew.SLEEP_POSES.indexOf(travel.pose), 0, 0, 0] : 0;
+        g.advance(101);
+        g.net.sendPose(p.x, p.y - a.baseY, p.z, lying ? travel.fromYaw : a.root.rotation.y, null, 0, BL.crew.weaponFlags(a), BL.crew.visualState(a), rest);
+        return poses().at(-1);
+      };
+      const observe = (msg, join) => {
+        if (join) gm({ t: "join", p: { ...msg, id: 76, login: "sleeper", body: BILL, zone: "outside", va: Date.now() } });
+        else gm({ t: "state", ps: [76, msg.x, msg.y, msg.z, msg.yaw], vs: [[76, Date.now(), ...msg.v]], rs: [msg.r ? [76, ...msg.r] : [76, 0]] });
+        observer.update(0);
+        return observer.body(76);
+      };
+      for (const [forward, side, frames] of [[0, 0, 20], [0, 0, 40], [1, 0, 16], [1, 0, 44], [0, -1, 60], [-1, 0, 60]]) {
+        local.steer(0, 0, 0, forward, side);
+        for (let i = 0; i < frames; i++) local.update(1 / 60, time += 1 / 60);
+        if (rows.length === 2) { gm({ t: "leave", id: 76 }); observer.update(0); }
+        const other = observe(sample(), !observer.body(76)), q = a.root.quaternion, r = other.root.quaternion;
+        rows.push({ pose: travel.pose, roll: travel.roll, matches: !!r && Math.abs(q.reduce((sum, x, i) => sum + x * r[i], 0)) > .999
+          && Math.abs(a.root.position.y - other.root.position.y) < .025
+          && other.parts.head.geometry === (travel.mode === "rest" ? other.headClosed : other.headOpen)
+          && Math.abs(a.parts.armR.rotation.z - other.parts.armR.rotation.z) < .02 });
+      }
+      const before = poses().length, last = sample(), quiet = poses().length === before;
+      gm({ t: "kick", reason: "replaced" }); g.net.rejoin(); gw = g.sockets.at(-1);
+      gm({ t: "welcome", you: { id: 71 }, players: [{ ...last, id: 76, login: "sleeper", body: BILL, zone: "outside", va: Date.now() }], now: Date.now() });
+      const restored = poses().at(-1);
+      const resumed = poses().length === before + 1 && restored.r?.join() === last.r.join() && restored.v?.slice(17).join() === last.v.slice(17).join();
+      const woke = local.wakePlayer(), awake = observe(sample(), false);
+      record("regression: live beds match a late join during descent and a roll, all four sides, quiet rest, reconnect and wake",
+        entered && rows.every(row => row.matches) && rows.some(row => row.roll > 0 && row.roll < 1)
+          && new Set(rows.map(row => row.pose)).size === 4 && quiet && resumed && woke
+          && !awake.root.quaternion && awake.parts.head.geometry === awake.headOpen && !remoteBed.sleeper,
+        JSON.stringify({ entered, rows, quiet, resumed, woke }));
+    } finally { observer.dispose(); BL.net = saved; local.dispose(); }
+  }
   g.net.dispose();
   const oldNet=BL.net,sceneRoot=BL.scene.createNode(),records=new Map(),cavemen=new Map();
   const replayed=[],crew={cavemen,player:null,refreshStates(){},showShot:(...a)=>replayed.push(a)};
@@ -66004,10 +66063,7 @@ const unitChecks = async () => {
     const S = BL.scene, root = S.createNode(), noop = () => {}, C = BL.contributors, now = Date.now();
     const saved = C.roster.map(c => ({ lastCommitAt: c.lastCommitAt, lastContributionAt: c.lastContributionAt, maintainer: c.maintainer }));
     C.roster.forEach((c, i) => { c.lastCommitAt = c.lastContributionAt = now - 48 * 3600000 - (C.roster.length - i) * 60000; c.maintainer = false; });
-    const d = BL.headquartersModels.MATTRESS;
-    const bed = { x: 40, y: 0, z: 40, sr: 0, cr: 1, node: { rotation: { y: 0 } }, sleep: d, walkAt: { x: 40 + d.width / 2 + 0.5, y: 0, z: 40 },
-      collisionBoxes: new Float64Array([-d.width / 2, 0, -d.depth / 2, d.width / 2, d.surface, d.depth / 2,
-        -0.45, d.surface, d.pillowZ - 0.25, 0.45, d.pillowTop, d.pillowZ + 0.25]) };
+    const bed = mattressFixture(BL);
     const outdoors = C.roster.map((c, i) => ({ x: 10 + i * 4, y: 8, z: 10, outdoor: true, node: { rotation: { y: 0 } } }));
     let crew;
     try {

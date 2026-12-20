@@ -10009,7 +10009,7 @@
   };
   // Another player's Ooga in the bed its pose names. Two who lay down in one bed at once: the lower id keeps it.
   const poseRemoteBed = (cave, rec, bed, dt) => {
-    crew.poseSleeper(cave, bed, BL.crew.SLEEP_POSES[rec.rest[2]], rec.rest[1] === 2, dt);
+    crew.poseSleeper(cave, bed, rec, dt);
     if (crew.sleeping && crew.player.bedroll === bed && rec.id < BL.net.state.selfId && crew.wakePlayer()) hud.toast("Someone got to that bed first");
   };
   // The pilot writes the rendered head look and weapon aim after the crew resets its stand pose.
@@ -10043,7 +10043,9 @@
         moving ? p.z : seat.restZ, seat.ry, null, BL.crew.jetFlags(driven), BL.crew.weaponFlags(driven), BL.crew.visualState(driven), rest);
       BL.net.setHealth(driven.health.value, driven.health.stunned);
     } else {
-      BL.net.sendPose(p.x, p.y - driven.baseY, p.z, driven.root.rotation.y, null, BL.crew.jetFlags(driven), BL.crew.weaponFlags(driven), BL.crew.visualState(driven), bedRest(driven));
+      // The bed fit has already turned the root. A viewer joining the descent needs its starting heading.
+      const yaw = driven.bedTravel.mode === "lie" ? driven.bedTravel.fromYaw : driven.root.rotation.y;
+      BL.net.sendPose(p.x, p.y - driven.baseY, p.z, yaw, null, BL.crew.jetFlags(driven), BL.crew.weaponFlags(driven), BL.crew.visualState(driven), bedRest(driven));
       BL.net.setHealth(driven.health.value, driven.health.stunned);
     }
   };
