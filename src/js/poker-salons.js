@@ -320,13 +320,10 @@
       if(!out){
         if(Math.abs(position.y)>=6)return;
         const d2=(position.x-C.HEAD_Z)**2+(position.z+C.X)**2;
-        if(d2>=64){
-          if(d2<196 && Math.abs(position.z+C.X)<4)lounge.step(1);
-          return;
-        }
+        if(d2>=196 || d2>=64 && Math.abs(position.z+C.X)>=4)return;
       }
       if(priming && position.x>C.HEAD_Z-2*C.SPAN && approachFrame++%3)return;
-      lounge.step(position.x<C.LOOKOUT.z?4:2);
+      lounge.step(position.x>C.HEAD_Z?1:position.x<C.LOOKOUT.z?4:2);
     };
     // A saved crossing or nave has no approach walk. Borrow the director's entry
     // budget and return control between slices, before testing the saved feet.
