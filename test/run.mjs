@@ -12333,7 +12333,7 @@ const RAID_SOURCES = ["math", "raid-stages", "raid-enemies", ...RAID_LEGIONS, "r
 // main's base), points, box origin, the flags it starts with, and whether it is a boss main and scaled.
 const RAID_W6 = Object.freeze({
   AUDITOR: [0, 1, 300, 0.5, ["SHIELD"], false, false], TAX_COLLECTOR: [0, 1, 200, 0.5, [], false, false],
-  REPO_TRUCK: [2, 12, 2000, 1, ["MACHINE"], false, false], ARC_PYLON: [1, 6, 1000, 0.35, ["MACHINE", "SHUT"], false, false],
+  REPO_TRUCK: [2, 12, 2000, 1, ["MACHINE", "SHUT"], false, false], ARC_PYLON: [1, 6, 1000, 0.35, ["MACHINE", "SHUT"], false, false],
   FEE_EEL: [0, 1, 300, 0.25, ["SHUT", "GHOST"], false, false], SHARD_THROWER: [0, 1, 300, 0.5, [], false, false],
   SPARK: [4, 0, 0, 0.15, [], false, false], ICICLE: [0, 1, 100, 0, [], false, false],
   RAM: [2, 1, 0, 0, ["SHUT", "MACHINE"], false, false], CAPACITOR: [1, 8, 1000, 0, ["MACHINE", "SHUT"], false, false],
@@ -12511,9 +12511,38 @@ const raidChecks = async () => {
     tap(sim, M.IN.JUMP);
     for (let i = 0; i < 180; i++) { sim.simulate(M.FIXED); top = Math.max(top, s.py[0]); }
     const apex = top - floor, want = M.TUNE.JUMP_V * M.TUNE.JUMP_V / (2 * M.TUNE.GRAVITY);
-    record("raid movement: a jump peaks at the jump height and lands",
-      landed === M.PSTATE.NORMAL && Math.abs(apex - want) < 0.05 && s.py[0] === floor && s.pvy[0] === 0 && s.pPose[0] === M.POSE.STAND,
-      JSON.stringify({ landed, apex, want, y: s.py[0], vy: s.pvy[0], pose: s.pPose[0] }));
+    // Down on the descent should land in cover sooner without stealing clearance from the climb.
+    const landing = (stage, fast, cut = false) => {
+      const run = M.create({ seed: 7, stage }), r = run.state;
+      until(run, () => r.pState[0] === M.PSTATE.NORMAL);
+      const y = r.py[0];
+      let height = 0, steps = 0;
+      do {
+        run.setInput(!steps ? M.IN.JUMP : cut && steps === 24 ? M.IN.DOWN | M.IN.JUMP : fast ? M.IN.DOWN : 0);
+        run.simulate(M.FIXED); steps++; height = Math.max(height, r.py[0] - y);
+      } while (steps < 180 && r.pPose[0] === M.POSE.JUMP);
+      return { steps, height, pose: r.pPose[0] };
+    };
+    const normal = landing(testStage, false), quick = landing(testStage, true), short = landing(testStage, true, true), room = landing(S.STAGES[1], false);
+    // Release down just above the floor. A late tap should catch the landing, then give way immediately to movement.
+    const cover = M.create({ seed: 7, stage: testStage }), cs = cover.state;
+    until(cover, () => cs.pState[0] === M.PSTATE.NORMAL);
+    const at = cs.py[0];
+    tap(cover, M.IN.JUMP);
+    until(cover, () => cs.pvy[0] < 0 && cs.py[0] < at + 0.3);
+    cover.setInput(M.IN.DOWN); cover.simulate(M.FIXED); cover.setInput(0);
+    until(cover, () => cs.pPose[0] !== M.POSE.JUMP);
+    const low = cs.pPose[0];
+    cover.simulate(6 * M.FIXED);
+    const heldLow = cs.pPose[0];
+    cover.setInput(M.IN.RIGHT); cover.simulate(M.FIXED);
+    record("raid movement: a jump peaks at the jump height and lands, a late down tap lands prone and running cancels cover",
+      landed === M.PSTATE.NORMAL && Math.abs(apex - want) < 0.05 && s.py[0] === floor && s.pvy[0] === 0 && s.pPose[0] === M.POSE.STAND &&
+        low === M.POSE.PRONE && heldLow === M.POSE.PRONE && cs.pPose[0] === M.POSE.STAND && cs.pvx[0] > 0 &&
+        short.steps < quick.steps && short.height < quick.height && short.pose === M.POSE.PRONE &&
+        quick.steps < room.steps && room.steps < normal.steps && quick.pose === M.POSE.PRONE && room.pose === M.POSE.STAND &&
+        [quick, room].every(r => Math.abs(r.height - normal.height) < 0.01),
+      JSON.stringify({ landed, apex, want, y: s.py[0], vy: s.pvy[0], pose: s.pPose[0], normal, quick, short, room, low, heldLow, exit: cs.pPose[0] }));
   }
   {
     // rule: the jump the maintainer asked for, 1.5 times as far as the 21.33 m/s² one (its running jump 0.75 s at RUN,
@@ -12619,6 +12648,24 @@ const raidChecks = async () => {
       r.c08 > 1 && r.c12 <= 0 && r.b08 && !r.b12 && r.down.onLedge, JSON.stringify(r));
   }
   {
+    // regression: down-diagonal fire used to swallow a running jump on solid ground or drop through a ledge.
+    const launch = (way, onLedge) => {
+      const sim = M.create({ seed: 7, stage: testStage }), s = sim.state;
+      sim.simulate(1);
+      if (onLedge) {
+        sim.setInput(M.IN.RIGHT); until(sim, () => s.px[0] >= 8);
+        tap(sim, M.IN.JUMP); sim.simulate(1);
+      }
+      const x = s.px[0], y = s.py[0];
+      sim.setInput(way | M.IN.DOWN | M.IN.JUMP | M.IN.FIRE); sim.simulate(M.FIXED);
+      const b = s.bLive.indexOf(1);
+      return { y, dx: s.px[0] - x, dy: s.py[0] - y, vx: s.bvx[b], vy: s.bvy[b] };
+    };
+    const left = launch(M.IN.LEFT, true), right = launch(M.IN.RIGHT, false);
+    record("raid movement: a low diagonal jumps and shoots down the run on a ledge and on solid ground",
+      left.y > right.y && left.dx < 0 && right.dx > 0 && left.vx < 0 && right.vx > 0 && [left, right].every(v => v.dy > 0 && v.vy < 0), JSON.stringify({ left, right }));
+  }
+  {
     const sim = M.create({ seed: 7, stage: testStage }), s = sim.state, ledge = 5 * S.CELL;   // the top of row 4
     const walkTo = (x) => { sim.setInput(M.IN.RIGHT); until(sim, () => s.px[0] >= x); sim.setInput(0); };
     sim.simulate(1);
@@ -12627,14 +12674,21 @@ const raidChecks = async () => {
     const up = s.py[0];
     tap(sim, M.IN.DOWN | M.IN.JUMP); sim.simulate(1);                // floor below: drops through
     const down = s.py[0];
+    // Dive after the ledge lock expires. Even a released tap should land low.
+    tap(sim, M.IN.JUMP); sim.simulate(1);
+    tap(sim, M.IN.DOWN | M.IN.JUMP);
+    until(sim, () => s.py[0] < floor + 0.2);
+    sim.setInput(M.IN.DOWN); sim.simulate(M.FIXED); sim.setInput(0);
+    until(sim, () => s.pPose[0] !== M.POSE.JUMP);
+    const dropPose = s.pPose[0];
     walkTo(10.25); tap(sim, M.IN.JUMP); sim.simulate(1);             // onto the second ledge over the floor
     walkTo(11.75);                                                   // out over the pit
     const over = s.py[0];
     tap(sim, M.IN.DOWN | M.IN.JUMP); sim.simulate(1);                // nothing below: stays
     const kept = s.py[0];
     record("raid movement: a ledge is jumped up through, stood on, and dropped from with down and jump only when there is ground below",
-      up === ledge && down === floor && over === ledge && kept === ledge && s.pvy[0] === 0 && s.pState[0] === M.PSTATE.NORMAL,
-      JSON.stringify({ ledge, floor, up, down, over, kept, x: s.px[0], state: s.pState[0] }));
+      up === ledge && down === floor && dropPose === M.POSE.PRONE && over === ledge && kept === ledge && s.pvy[0] === 0 && s.pState[0] === M.PSTATE.NORMAL,
+      JSON.stringify({ ledge, floor, up, down, dropPose, over, kept, x: s.px[0], state: s.pState[0] }));
   }
   {
     const sim = M.create({ seed: 7, stage: testStage }), s = sim.state;
@@ -12681,6 +12735,67 @@ const raidChecks = async () => {
       }), JSON.stringify(got));
   }
   const settle = (sim) => until(sim, () => sim.state.pState[0] === PS.NORMAL || sim.state.pState[0] === PS.OUT, 5);
+  {
+    // Start at the real entrance. A left turn in mid-air lands on the Tower's first ledge, on level ground elsewhere.
+    const I = M.IN, speed = M.TUNE.RUN;
+    const enter = (stage, override) => {
+      const sim = M.create({ stage, seed: 7 }), s = sim.state;
+      const step = (bits) => { sim.setInput(bits); sim.simulate(M.FIXED); };
+      settle(sim);
+      const x = s.px[0], y = s.py[0], landing = y + (stage.kind === "climb" ? 2 : 0);
+      step(I.RIGHT); const dx = s.px[0] - x;
+      step(0); const stop = s.pvx[0];
+      step(I.RIGHT | I.JUMP | I.UP | I.FIRE); const up = s.pAim[0];
+      step(0); const drift = s.pvx[0];
+      step(I.LEFT | I.DOWN | I.FIRE); const down = s.pAim[0], turn = s.pvx[0];
+      let high = s.py[0];
+      for (let n = 0; n < 180 && (s.pvy[0] > 0 || s.py[0] > landing + 0.12); n++) {
+        step(0); high = Math.max(high, s.py[0]);
+      }
+      step(I.RIGHT | I.JUMP);
+      for (let n = 0; n < 8 && s.pPose[0] === M.POSE.JUMP; n++) step(0);
+      const landed = s.pPose[0] === M.POSE.STAND && s.py[0] === landing;
+      step(override);
+      return { dx, stop, up, drift, down, turn, rise: high - y, shots: sim.volley.count[0], landed, vx: s.pvx[0], vy: s.pvy[0] };
+    };
+    const rows = S.STAGES.map((st) => ({ stage: st.id, ...enter(st, 0), reverse: enter(st, I.LEFT).vx, cancel: enter(st, I.DOWN).vy }));
+    record("raid controls: all eight entrances run and stop, fire both diagonals through an aerial reversal and carry a tapped direction into a buffered jump unless superseded or cancelled",
+      rows.length === 8 && rows.every((r) => Math.abs(r.dx - speed * M.FIXED) < 1e-5 && !r.stop && r.up === 1 && r.down === 5 &&
+        r.drift === speed && r.turn === -speed && r.shots === 2 && Math.abs(r.rise - 2.25) < 0.01 && r.landed &&
+        r.vx === speed && r.vy > 7 && r.reverse === -speed && r.cancel === 0), JSON.stringify(rows));
+  }
+  {
+    // Put both fans on the same winch. One hit apiece, no extra damage from the overlapping pellets or the
+    // next immediate tap, then another hit once the armour recovers.
+    const sim = M.create({ stage: 0, players: 2, seed: 7 }), s = sim.state;
+    until(sim, () => s.pState[0] === PS.NORMAL && s.pState[1] === PS.NORMAL, 5);
+    s.px[1] = s.px[0]; s.py[1] = s.py[0]; s.pWeapon.fill(M.WEAPON.FAN);
+    const k = sim.spawn(M.ENEMY.TETHER, s.px[0] + 0.65, s.py[0] + 0.2, 0), full = s.eHp[k], hits = [];
+    for (let n = 0; n <= 12; n++) {
+      sim.setInput(n === 0 || n === 2 || n === 12 ? M.IN.FIRE : 0);
+      sim.setInput(n === 0 ? M.IN.FIRE : 0, 1); sim.simulate(M.FIXED); hits.push(full - s.eHp[k]);
+    }
+    record("raid weapons: fan pellets striking one boss part share recovery for each shooter independently",
+      sim.volley.count[0] === 3 && sim.volley.count[1] === 1 && hits.slice(0, 12).every((n) => n === 2) && hits[12] === 3, JSON.stringify(hits));
+  }
+  {
+    // Land overlapping pellets on the open machinery at the back of each boss room.
+    const damage = [M.ENEMY.PRESS_DIE, M.ENEMY.PRINT_HEAD].map((part, n) => {
+      const stage = S.STAGES[n ? 3 : 1], room = stage.rooms[stage.rooms.length - 1];
+      const sim = M.create({ stage: { ...stage, rooms: [room] }, seed: 11 }), s = sim.state;
+      settle(sim);
+      const k = s.eType.indexOf(part), hp = s.eHp[k];
+      if (k < 0) return -1;
+      s.eFlags[k] &= ~M.FLAG.SHUT;
+      for (let b = 0; b < R.FAN_PER_SHOT; b++) {
+        s.bLive[b] = 1; s.bKind[b] = M.WEAPON.FAN;
+        s.blx[b] = s.ex[k]; s.bly[b] = s.ey[k]; s.bz[b] = s.ez[k];
+      }
+      sim.simulate(M.FIXED);
+      return hp - s.eHp[k];
+    });
+    record("raid weapons: overlapping fan pellets take one hit from an open press die or print head", damage.every(n => n === 1), JSON.stringify(damage));
+  }
   const dieInPit = (sim, bits = M.IN.RIGHT) => { sim.setInput(bits); until(sim, () => sim.state.pState[0] === PS.DEAD, 30); sim.setInput(0); };
   {
     const s = M.create({ seed: 7, stage: testStage }).state;
@@ -12790,7 +12905,64 @@ const raidChecks = async () => {
     return sim;
   };
   const press = (sim, bits) => { sim.setInput(bits); sim.simulate(M.FIXED); sim.setInput(bits & ~M.IN.FIRE); sim.simulate(M.FIXED); };
+  {
+    // Tap up from a left-facing stance. The up muzzle stays left of centre even after release.
+    const queued = (weapon, turn) => {
+      const sim = armed(weapon), s = sim.state, I = M.IN;
+      s.pFace[0] = -1;
+      if (weapon === W.AUTO) {
+        sim.setInput(I.FIRE); sim.simulate(M.FIXED);
+        sim.setInput(0); sim.simulate(9 * M.FIXED);
+      } else s.pTapDebt[0] = (M.TUNE.TAP_BURST - 1) * M.TUNE.TAP_REFILL + 3;
+      const before = sim.volley.count[0];
+      sim.setInput(I.UP | I.FIRE); sim.simulate(M.FIXED);
+      const held = sim.volley.count[0] === before;
+      sim.setInput(turn ? I.RIGHT : 0); sim.simulate(M.FIXED);
+      sim.setInput(0); sim.simulate((weapon === W.AUTO ? 5 : 1) * M.FIXED);
+      const b = s.bLive.lastIndexOf(1);
+      return held && sim.volley.count[0] === before + 1 && !s.pAutoBuffer[0] && b >= 0 &&
+        (turn ? s.bvx[b] > 0 && s.bvy[b] === 0 : s.bvx[b] === 0 && s.bvy[b] > 0 && sim.volley.at[0] < s.px[0]);
+    };
+    const taps = [queued(W.AUTO, false), queued(W.AUTO, true), queued(W.RIFLE, false), queued(W.RIFLE, true)];
+    record("raid weapons: auto and manual taps retain aim on release and accept a fresh direction during recovery", taps.every(Boolean), JSON.stringify(taps));
+  }
+  {
+    // Queue a straight-down shot two steps above the floor. It must leave the
+    // landing pose's muzzle going forward, whether down is held or released.
+    const landingTap = (weapon, hold) => {
+      const sim = armed(weapon), s = sim.state, I = M.IN;
+      if (weapon === W.AUTO) {
+        sim.setInput(I.FIRE); sim.simulate(M.FIXED);
+        sim.setInput(0); sim.simulate(9 * M.FIXED);
+      } else s.pTapDebt[0] = (M.TUNE.TAP_BURST - 1) * M.TUNE.TAP_REFILL + 3;
+      const before = sim.volley.count[0], liveBefore = live(sim);
+      s.pPose[0] = M.POSE.JUMP; s.py[0] += 0.012; s.pvy[0] = -1;
+      sim.setInput(I.DOWN | I.FIRE); sim.simulate(M.FIXED);
+      const queued = s.pAim[0] === 6 && s.pAutoBuffer[0] !== 0 && sim.volley.count[0] === before;
+      sim.setInput(hold ? I.DOWN : 0); sim.simulate((weapon === W.AUTO ? 6 : 2) * M.FIXED);
+      const b = s.bLive.lastIndexOf(1);
+      return queued && s.pPose[0] !== M.POSE.JUMP && (!hold || s.pPose[0] === M.POSE.PRONE) &&
+        !s.pAutoBuffer[0] && sim.volley.count[0] === before + 1 && live(sim) === liveBefore + 1 &&
+        s.bvx[b] > 0 && s.bvy[b] === 0 && sim.volley.at[0] > s.px[0];
+    };
+    const shots = [landingTap(W.AUTO, true), landingTap(W.AUTO, false), landingTap(W.RIFLE, true), landingTap(W.RIFLE, false)];
+    record("raid weapons: a downward tap that recovers after landing fires forward from the ground", shots.every(Boolean), JSON.stringify(shots));
+  }
   const angleOf = (s, b) => (Math.atan2(s.bvy[b], s.bvx[b]) * 180 / Math.PI + 360) % 360;
+  {
+    // A bullet spent in its first step used to leave no shot for the frame's sound and flash.
+    const sim = armed(W.RIFLE), s = sim.state, k = sim.spawn(M.ENEMY.CLERK, s.px[0] + 0.6, s.py[0]);
+    sim.setInput(M.IN.FIRE); sim.simulate(M.FIXED);
+    const spent = s.eHp[k] === 0 && live(sim) === 0 && sim.volley.count[0] === 1;
+    for (let i = 0; i <= R.CAPS[W.RIFLE]; i++) { sim.setInput(0); sim.simulate(M.FIXED); press(sim, M.IN.FIRE); }
+    // The muzzle overlaps the target but the first turn of the corkscrew is already beyond it.
+    const cork = armed(W.CORK), c = cork.state, target = cork.spawn(M.ENEMY.CLERK, c.px[0] + 0.35, c.py[0]);
+    cork.setInput(M.IN.FIRE); cork.simulate(M.FIXED);
+    const close = c.eHp[target] === 0 && live(cork) === 0 && cork.volley.count[0] === 1;
+    record("raid weapons: a point-blank hit cues once and a blocked trigger at the cap gives no phantom shot",
+      spent && close && live(sim) === R.CAPS[W.RIFLE] && sim.volley.count[0] === R.CAPS[W.RIFLE] + 1,
+      JSON.stringify({ spent, close, live: live(sim), fired: sim.volley.count[0] }));
+  }
   {
     const seen = WEAPONS.map((w) => {
       const sim = armed(w);
@@ -12810,6 +12982,7 @@ const raidChecks = async () => {
     const inLine = segments.every((b) => bs.by[b] === bs.by[segments[0]] && bs.bvx[b] === bs.bvx[segments[0]] && bs.bvy[b] === 0) &&
       new Set(segments.map((b) => bs.bx[b])).size === segments.length;
     record("raid weapons: the fan fires five at a time and the beam three segments",
+      fan.volley.count[0] === 1 && beam.volley.count[0] === 1 &&
       live(fan) === R.FAN_PER_SHOT && Math.abs(angles[0] + arc / 2) < 1e-3 && Math.abs(angles.at(-1) - arc / 2) < 1e-3 &&
       new Set(angles.map((a) => a.toFixed(3))).size === R.FAN_PER_SHOT && live(beam) === R.BEAM_SEGMENTS && inLine,
       JSON.stringify({ fan: live(fan), angles, beam: live(beam), inLine }));
@@ -12825,8 +12998,78 @@ const raidChecks = async () => {
       return fired;
     };
     const fired = Object.fromEntries(Object.keys(W).map((name) => [name, shots(W[name])]));
-    record("raid weapons: only the auto rifle repeats while the button is held",
-      Object.keys(W).every((name) => name === "AUTO" ? fired[name] > 1 : fired[name] === 1), JSON.stringify(fired));
+    // Rapid gives the other weapons a sustained trigger. Release must cancel it without a trailing volley.
+    const repeated = WEAPONS.filter(w => w !== W.AUTO).map(w => {
+      const sim = armed(w, 1);
+      sim.setInput(M.IN.UP | M.IN.FIRE); sim.simulate(2);
+      const held = sim.volley.count[0];
+      sim.setInput(0); sim.simulate(0.5);
+      return { w, held, released: sim.volley.count[0] };
+    });
+    // Release on every other step, or report another press between steps. Neither may skip the sixth shot's recovery.
+    const cadence = (tap, rearm) => {
+      const sim = armed(W.AUTO, 1), at = [];
+      for (let i = 0; i < 120; i++) {
+        const bits = tap && i % 2 ? 0 : M.IN.FIRE;
+        sim.setInput(M.IN.UP | bits, 0, rearm ? bits : 0);
+        sim.simulate(M.FIXED);
+        if (sim.volley.count[0] > at.length) at.push(i);
+      }
+      return at.join();
+    };
+    const runs = [cadence(false, false), cadence(true, false), cadence(false, true)];
+    // A tap inside the last 50 ms waits for recovery. Earlier taps expire without starting another burst.
+    const earlyTap = (at) => {
+      const sim = armed(W.AUTO), fired = [];
+      for (let i = 0; i < 40; i++) {
+        sim.setInput(i === 0 || i === at ? M.IN.FIRE : 0); sim.simulate(M.FIXED);
+        if (sim.volley.count[0] > fired.length) fired.push(i);
+      }
+      return fired.join();
+    };
+    const buffered = earlyTap(10), expired = earlyTap(9);
+    // Spend a bullet at the muzzle every time. Clearing a slot cannot instantly refill the manual burst.
+    const close = armed(W.RIFLE), cs = close.state, counts = [];
+    for (let i = 0; i < 7; i++) {
+      if (i !== 6) close.spawn(M.ENEMY.CLERK, cs.px[0] + 0.6, cs.py[0]);
+      press(close, M.IN.FIRE);
+      counts.push(close.volley.count[0]);
+    }
+    // Several bullets can be in flight together before they cross the edge. That must not bypass recovery.
+    const near = armed(W.RIFLE);
+    near.state.px[0] = near.state.camX + 1.25;
+    for (let n = 0; n < 120; n++) press(near, (n ? 0 : M.IN.LEFT) | M.IN.FIRE);
+    const crossing = near.volley.count[0];
+    // Shooting out of the left edge spends even a five-pellet fan at the muzzle.
+    const edge = [W.RIFLE, W.FAN].map(w => {
+      const sim = armed(w), out = [];
+      sim.setInput(M.IN.LEFT); sim.simulate(1);
+      for (let n = 0; n < 7; n++) { press(sim, M.IN.FIRE); out.push(sim.volley.count[0]); }
+      return out.join();
+    });
+    // A single late tap on the recovering rifle fires once after release, never a second time.
+    const late = armed(W.RIFLE);
+    late.setInput(M.IN.LEFT); late.simulate(1);
+    for (let n = 0; n < 6; n++) press(late, M.IN.LEFT | M.IN.FIRE);
+    const beforeRecovery = late.volley.count[0];
+    late.setInput(0); late.simulate(M.FIXED);
+    const recovered = late.volley.count[0];
+    late.simulate(0.25);
+    // The corkscrew takes several steps to cross the edge here. Recycling that slot
+    // used to permit almost a hundred successful taps in two seconds.
+    const cork = armed(W.CORK), c = cork.state;
+    c.px[0] = c.camX + 0.58;
+    press(cork, M.IN.LEFT | M.IN.FIRE);
+    const travelling = live(cork);
+    for (let n = 1; n < 120; n++) press(cork, M.IN.FIRE);
+    const launches = cork.volley.count[0];
+    record("raid weapons: Rapid adds held fire to manual weapons, only the auto repeats without it and its burst recovery survives re-presses between steps",
+      Object.keys(W).every((name) => name === "AUTO" ? fired[name] > 1 : fired[name] === 1) &&
+      repeated.every(r => r.held > 1 && r.held <= 9 && r.released === r.held) &&
+      buffered === "0,16" && expired === "0" && runs.every((r) => r === "0,16,32,48,64,80,110") && counts.join() === "1,2,3,4,5,5,6" &&
+        beforeRecovery === 5 && recovered === 6 && late.volley.count[0] === recovered &&
+        crossing >= 20 && crossing <= 24 && edge.every(r => r === counts.join()) && travelling === 1 && launches >= 20 && launches <= 25,
+      JSON.stringify({ fired, repeated, runs, buffered, expired, counts, beforeRecovery, recovered, crossing, edge, travelling, launches }));
   }
   {
     // Speed along each bullet's line of flight (the direction of its velocity), as the least-squares slope of its
@@ -13265,6 +13508,50 @@ const raidChecks = async () => {
         low.pose === M.POSE.PRONE && low.state === PS.DEAD &&
         holds(still) && holds(stillRunning) && forward.pose === M.POSE.WATER && forward.most > 0 && forward.bvx > 0 && forward.bvy === 0,
       JSON.stringify({ ducked, wading, prone, standing, low, still, stillRunning, forward }));
+  }
+  {
+    // rule: once the clerk warns, jumping takes the player off its line of fire.
+    const sim = M.create({ seed: 7, stage: testStage }), s = sim.state;
+    settle(sim); s.pInvincible[0] = 0;
+    const k = sim.spawn(E.CLERK, s.px[0] + 3, s.py[0], 0);
+    until(sim, () => s.eFlags[k] & M.FLAG.WIND, 2);
+    const warned = s.eFlags[k] & M.FLAG.WIND, aim = s.eAim[k], floor = s.py[0];
+    tap(sim, M.IN.JUMP); until(sim, () => s.eType.includes(E.SHOT), 1); sim.simulate(M.FIXED);
+    const b = s.eType.indexOf(E.SHOT);
+    const dodge = (bits) => {
+      const run = M.create({ seed: 7, stage: testStage }), r = run.state;
+      settle(run); r.pInvincible[0] = 0;
+      const slot = run.spawn(E.CLERK, r.px[0] + 3, r.py[0], 0);
+      until(run, () => r.eFlags[slot] & M.FLAG.WIND, 2);
+      run.setInput(bits); run.simulate(1.65);
+      return r.pState[0];
+    };
+    const prone = dodge(M.IN.DOWN), stood = dodge(0);
+    // The next column can spawn before its centre is in view. A stationary camera must not hide a shot.
+    const edge = M.create({ seed: 7, stage: testStage }), e = edge.state;
+    settle(edge); e.pInvincible[0] = 0;
+    const lookout = edge.spawn(E.CLERK, e.camX + 8.15, e.py[0], 1);
+    edge.simulate(1);
+    const quiet = edge.fired[lookout] === 0 && !(e.eFlags[lookout] & M.FLAG.WIND);
+    e.ex[lookout] = e.camX + 7.5;
+    edge.simulate(0.3);
+    const visible = edge.fired[lookout] === 0 && (e.eFlags[lookout] & M.FLAG.WIND);
+    edge.simulate(0.2);
+    // A stack that was about to puff when protection started must warn again after it ends.
+    const stack = M.create({ seed: 7, stage: testStage }), ss = stack.state;
+    settle(stack); ss.pInvincible[0] = 0;
+    const vent = stack.spawn(E.VENT, ss.px[0] + 2, ss.py[0]);
+    until(stack, () => ss.eFlags[vent] & M.FLAG.WIND);
+    ss.pInvincible[0] = 1;
+    stack.simulate(0.75);
+    const held = !stack.fired[vent] && !(ss.eFlags[vent] & M.FLAG.WIND);
+    ss.pInvincible[0] = 0;
+    stack.simulate(0.3);
+    const retold = held && !stack.fired[vent] && (ss.eFlags[vent] & M.FLAG.WIND);
+    stack.simulate(0.2);
+    record("raid enemies: clerks commit to a line and steam vents warn again after protection ends",
+      retold && stack.fired[vent] === 1 && quiet && visible && edge.fired[lookout] === 1 && warned && s.py[0] > floor + 1 && aim === R.AIM_STEPS / 2 && b >= 0 && s.evx[b] < 0 && s.evy[b] === 0 && prone === PS.NORMAL && stood === PS.DEAD,
+      JSON.stringify({ retold, puffs: stack.fired[vent], quiet, visible, fired: edge.fired[lookout], warned, aim, floor, y: s.py[0], prone, stood, b, vx: s.evx[b], vy: s.evy[b] }));
   }
   {
     // A clerk on the first ledge, above and ahead of an Ooga standing still on the floor, fires down and back at it.
@@ -13775,17 +14062,35 @@ const raidChecks = async () => {
   };
   const projected = (x, y, z) => ({ x: M.projectX(x, z), y: M.projectY(y, z) });
   {
+    // A guard at the front line used to track a jump all the way through its warning.
+    const guards = [E.GUARD, E.DROP_GUARD].map(type => {
+      const sim = roomSim(), s = sim.state;
+      s.waveCursor = 1e6; s.pInvincible[0] = 0;
+      const g = sim.spawn(type, s.px[0] + 2, 0);
+      until(sim, () => s.eFlags[g] & M.FLAG.WIND, 3);
+      const warned = s.eFlags[g] & M.FLAG.WIND, aim = s.eAim[g];
+      tap(sim, M.IN.JUMP);
+      until(sim, () => sim.fired[g] > 0, 1);
+      const shot = s.eType.findIndex((t, k) => t === E.SHOT && s.ez[k] === 0);
+      return { type, warned, aim, y: s.py[0], fired: sim.fired[g], line: shot >= 0 ? s.eAttr[shot] : -1 };
+    });
+    record("raid rooms: both door and drop guards fire along the warned line when the Ooga jumps",
+      guards.every(g => g.warned && g.y > 1 && g.fired === 1 && g.aim === R.AIM_STEPS / 2 && g.line === g.aim), JSON.stringify(guards));
+  }
+  {
     const sim = roomSim(), s = sim.state, core = coresOf(s)[0];
     walkTo(sim, s.ex[core]);
     const score = s.pScore[0], x = s.px[0];
-    let deepest = 0, straight = true, fired = 0;
+    let deepest = 0, straight = true, fired = 0, firstHit = 0;
+    const initialHp = s.eHp[core];
     for (let i = 0; i < 8 * 120 && s.eHp[core] > 0; i++) {
       sim.setInput(M.IN.UP | (i % 2 ? 0 : M.IN.FIRE)); sim.simulate(M.FIXED);
+      if (!firstHit && s.eHp[core] < initialHp) firstHit = i + 1;
       for (let b = 0; b < M.BULLETS; b++) if (s.bLive[b]) { fired++; deepest = Math.max(deepest, s.bz[b]); if (s.bx[b] !== x) straight = false; }
     }
     record("raid rooms: up fires straight into the room at the Ooga's x and destroys a core on the back wall",
-      s.ez[core] === 1 && s.eHp[core] === 0 && s.pScore[0] - score === TY[E.LEDGER_CORE].points && fired > 0 && straight && deepest > 0.5 && s.pAim[0] === 2,
-      JSON.stringify({ ez: s.ez[core], hp: s.eHp[core], scored: s.pScore[0] - score, straight, deepest, aim: s.pAim[0] }));
+      firstHit > 0 && firstHit * M.FIXED <= 0.6 && s.ez[core] === 1 && s.eHp[core] === 0 && s.pScore[0] - score === TY[E.LEDGER_CORE].points && fired > 0 && straight && deepest > 0.5 && s.pAim[0] === 2,
+      JSON.stringify({ firstHit, ez: s.ez[core], hp: s.eHp[core], scored: s.pScore[0] - score, straight, deepest, aim: s.pAim[0] }));
   }
   {
     // The first guard comes in at door 0 and runs to the front line; the Ooga stands between it and the core over that
@@ -17262,6 +17567,23 @@ const raidChecks = async () => {
         return { x0, died, pose, rise: round(rise), furthest: round(furthest), truck: round(s.ex[k]), routine: s.eRoutine[k] };
       };
       const leaps = [1.6, 1.9, 2.2, 2.5].map(leap);
+      // A shot into the moving truck meets its closed door. The same shot hurts it when parked.
+      const door = landed(road, { invincible: 1e9 }), ds = door.state, truck = door.spawn(E.REPO_TRUCK, 7.25, ds.py[0], 0);
+      const shoot = () => {
+        door.setInput(IN.FIRE); door.simulate(FX); door.setInput(0);
+        const bullet = ds.bLive.indexOf(1);
+        for (let n = 0; n < 2 / FX && bullet >= 0 && ds.bLive[bullet]; n++) door.simulate(FX);
+        return { hit: bullet >= 0 && !ds.bLive[bullet], hp: ds.eHp[truck], phase: ds.eRoutine[truck] };
+      };
+      const shutOnSpawn = !!(ds.eFlags[truck] & M.FLAG.SHUT);
+      // A round in flight reaches the door before the truck's first routine runs.
+      ds.bLive[0] = 1; ds.bKind[0] = M.WEAPON.RIFLE;
+      ds.blx[0] = ds.ex[truck] - 0.5; ds.bly[0] = ds.ey[truck] + 1; ds.bvx[0] = M.TUNE.SHOT_V;
+      door.simulate(FX);
+      const firstBlocked = !ds.bLive[0] && ds.eHp[truck] === M.HP_OF[E.REPO_TRUCK];
+      const driving = shoot();
+      door.simulate(3);
+      const parked = shoot();
       const apex = M.TUNE.JUMP_V * M.TUNE.JUMP_V / (2 * M.TUNE.GRAVITY);
       return {
         ok: flat.park !== null && Math.abs(flat.park.x - (7.25 - FU.TRUCK_RUN)) <= stepDrive && Math.abs(flat.park.t - FU.TRUCK_RUN / FU.TRUCK_V) <= 2 * FX &&
@@ -17269,9 +17591,11 @@ const raidChecks = async () => {
           flat.runners.every((r, n) => Math.abs(r.t - (n + 1) * FU.TRUCK_DROP) <= 3 * FX && Math.abs(r.behind - FU.TRUCK_TROOP_X) < 1e-3) &&
           FU.TRUCK_NOSE === -R.SHOT_BOX[R.TIER.ARMOUR][0] && front(short, 4) && short.looks.join() === wantLooks && front(walled, 3) && walled.looks.join() === wantLooks &&
           held.park !== null && held.runners.length === 0 &&
+          shutOnSpawn && firstBlocked && driving.hit && driving.phase === FL.REPO_TRUCK.drive && driving.hp === M.HP_OF[E.REPO_TRUCK] &&
+          parked.hit && parked.phase === FL.REPO_TRUCK.parked && parked.hp === driving.hp - 1 &&
           backed.x === 6.5 && backed.routine === FL.REPO_TRUCK.parked && backed.runners === 0 && backed.held === FU.TRUCK_TROOPS &&
           leaps.every((l) => l.died && l.pose === M.POSE.JUMP && l.rise <= apex + 1e-3 && l.furthest < l.truck && l.routine === FL.REPO_TRUCK.parked),
-        detail: JSON.stringify({ nose: FU.TRUCK_NOSE, flat, short: short.park, walled: walled.park, held: { park: held.park, runners: held.runners.length }, backed, leaps })
+        detail: JSON.stringify({ nose: FU.TRUCK_NOSE, shutOnSpawn, firstBlocked, flat, short: short.park, walled: walled.park, held: { park: held.park, runners: held.runners.length }, backed, leaps, driving, parked })
       };
     });
 
@@ -17398,11 +17722,11 @@ const raidChecks = async () => {
     // Ooga's side, which holds the pylon's height as it runs at 4 m/s and is gone as it passes the hatch's edge or the
     // deck's; the pylon charges again PYLON_GAP later.
     factory("raid factory: an arc pylon glows for PYLON_CHARGE, PYLON_FIRST after the screen opens it and every PYLON_GAP after its spark, then sends a spark from its feet toward the Ooga's side that runs along the surface it stands on and dies at the screen-4 hatch on the floor and at the machine deck's edge", () => {
-      const run = (col, row, oogaX, endX) => {
+      const run = (col, row, oogaX, endX, attr = 0) => {
         const sim = bare(2), s = sim.state;
         place(s, oogaX, 3 * CELL);
         s.pBarrier[0] = 1e9;
-        const k = sim.spawn(E.ARC_PYLON, (col + 0.5) * CELL, row * CELL, 0), px = s.ex[k], py = s.ey[k];
+        const k = sim.spawn(E.ARC_PYLON, (col + 0.5) * CELL, row * CELL, attr), px = s.ex[k], py = s.ey[k];
         let charges = [], sparks = [], spark = -1, path = [], i = 0, was = -1, opened = -1;
         for (; i < 6 * 120; i++) {
           const before = new Set(); for (let j = 0; j < M.ENEMY_SLOTS; j++) if (s.eType[j] === E.SPARK) before.add(j);
@@ -17428,7 +17752,11 @@ const raidChecks = async () => {
       const hatch = run(70, 3, 38.25, 74 * CELL), deck = run(87, 5, 40.25, 84 * CELL);
       const timed = (r) => r.opened > 0 && r.charges.length >= 2 && Math.abs(r.charges[0] - r.opened - M.FIXED - FT.PYLON_FIRST) <= 2 * M.FIXED && r.sparks.length >= 2 &&
         Math.abs(r.sparks[0].t - r.charges[0] - FT.PYLON_CHARGE) <= 2 * M.FIXED && Math.abs(r.charges[1] - r.sparks[0].t - FT.PYLON_GAP) <= 2 * M.FIXED;
-      return { ok: [hatch, deck].every((r) => timed(r) && r.from && r.held && r.died && r.alive), detail: JSON.stringify({ hatch, deck }) };
+      const pair = run(70, 3, 38.25, 74 * CELL, 1);
+      const warned = pair.sparks.length >= 3 && pair.sparks.every((p, i) => Math.abs(p.t - pair.charges[i] - FT.PYLON_CHARGE) <= 2 * M.FIXED);
+      const rests = Math.abs(pair.charges[1] - pair.sparks[0]?.t - FT.PYLON_PAIR) <= 2 * M.FIXED &&
+        Math.abs(pair.charges[2] - pair.sparks[1]?.t - FT.PYLON_GAP) <= 2 * M.FIXED;
+      return { ok: [hatch, deck].every((r) => timed(r) && r.from && r.held && r.died && r.alive) && warned && rests, detail: JSON.stringify({ hatch, deck, pair }) };
     });
 
     // The Grid Warden by the controls. `atBoss(seed)` sets the Ooga down on the run-up (only the Warden's record left to
@@ -17849,8 +18177,16 @@ const raidChecks = async () => {
         place(far, (c0 + 2) * C, wade, P.WATER);
         const j = eelAt(far, c0 + 9);
         let still = true;
-        for (let i = 0; i < 5 * 120; i++) { step(far, 0); still = still && lurking(fs, j); }
-        return { began, killed, inside, landed, toBank: { leapt, held, home }, still, farOff: +(fs.ex[j] - fs.px[0]).toFixed(2) };
+        for (let i = 0; i < 5 * 120; i++) { step(far, 0); still = still && lurking(fs, j) && !(fs.eFlags[j] & F.WIND); }
+        const farOff = +(fs.ex[j] - fs.px[0]).toFixed(2);
+        // Waiting on the bank cannot exhaust the warning before entering the eel's range.
+        place(far, fs.ex[j] - 2, fs.py[0], P.WATER);
+        let warned = 0;
+        for (let i = 0; i < 120 && lurking(fs, j); i++) {
+          step(far, 0);
+          if (fs.eFlags[j] & F.WIND) warned++;
+        }
+        return { began, killed, inside, landed, toBank: { leapt, held, home }, still, farOff, warned, jumped: fs.eRoutine[j] === LL.LOOK.FEE_EEL.leap };
       })();
       // A leaping eel is open: an Ooga on the bank 1.5 m off shoots it down with forward shots as it comes, for its points.
       const shot = (() => {
@@ -17867,6 +18203,7 @@ const raidChecks = async () => {
       const { fwd, down, touch, leap, shot } = eels;
       return {
         ok: !eels.error && fwd.through > 0 && fwd.kept && fwd.hp === 1 && fwd.score === 0 && down.through > 0 && down.kept && down.aimed > 0 && down.hp === 1 && down.score === 0 && down.alive &&
+          leap.jumped && leap.warned * M.FIXED >= context.window.BL.raidEnemies.TELL_FOR - M.FIXED / 2 &&
           touch.over && touch.alive && Math.abs(leap.began - T.EEL_WAIT) < 0.05 && leap.killed && leap.killed.leaping && leap.killed.open && leap.inside &&
           leap.landed && leap.landed.basin === 1 && leap.toBank.held && leap.toBank.home && leap.toBank.home.basin === 1 && leap.toBank.home.alive && leap.still && leap.farOff > T.EEL_RANGE && shot.down && shot.paid === M.POINTS_OF[E.FEE_EEL] && shot.alive,
         detail: JSON.stringify(eels)
@@ -18225,13 +18562,26 @@ const raidChecks = async () => {
       }
       for (let i = 0; i < 4; i++) step(sim, 0);
       const moving = burst && burst.length === 2 ? (() => { const out = []; for (let j = 0; j < M.ENEMY_SLOTS; j++) if (s.eType[j] === E.SHOT && Math.abs(s.ey[j] - 1.6) < 1e-4) out.push(+s.evx[j].toFixed(3), +s.evy[j].toFixed(3)); return out; })() : null;
+      // A short arch can hold three spikes. Walk under it, then stop. Each warning must get the lane
+      // to itself through impact, and the back of the group must still react while the Ooga is there.
+      const group = M.create({ seed: 7, stage: testStage }), g = group.state;
+      ready(group);
+      g.pInvincible[0] = 1e9;
+      const spikes = [0, 2, 1].map((attr, j) => group.spawn(E.ICICLE, 3.25 + j * CELL, 4, attr)), seen = new Set();
+      let overlap = 0;
+      for (let i = 0; i < 255; i++) {
+        step(group, g.px[0] < 3.25 ? IN.RIGHT : 0);
+        let active = 0;
+        for (const j of spikes) if (g.eType[j] === E.ICICLE && (g.eFlags[j] & F7.WIND)) { seen.add(j); active++; }
+        if (active > 1) overlap++;
+      }
       const step1 = M.TUNE.RUN * M.FIXED;
       return {
-        ok: Math.abs(hang - (9 * CELL - PT.ICICLE_HANG)) < 1e-4 && shiver && shiver.dx <= PT.ICICLE_TRIGGER && shiver.dx > PT.ICICLE_TRIGGER - 2 * step1 &&
+        ok: seen.size === 3 && !overlap && Math.abs(hang - (9 * CELL - PT.ICICLE_HANG)) < 1e-4 && shiver && shiver.dx <= PT.ICICLE_TRIGGER && shiver.dx > PT.ICICLE_TRIGGER - 2 * step1 &&
           Math.abs(fall - PT.ICICLE_SHIVER) <= M.FIXED + 1e-6 && burst && burst.length === 2 && burst.every((b) => Math.abs(b.x - x) < 1e-4 && Math.abs(b.y - (3 * CELL + PT.ICICLE_BURST)) < 1e-4) &&
           burst.map((b) => b.attr).sort((p, q) => p - q).join() === "0,6" && moving && moving.length === 4 && moving.filter((v, i) => i % 2 === 1).every((v) => v === 0) &&
           moving.filter((v, i) => i % 2 === 0).sort((p, q) => p - q).join() === [-M.TUNE.ENEMY_SHOT_V, M.TUNE.ENEMY_SHOT_V].join(),
-        detail: JSON.stringify({ x, hang, shiver, fall, burst, moving })
+        detail: JSON.stringify({ x, hang, shiver, fall, burst, moving, warned: seen.size, overlap })
       };
     });
 
@@ -40793,6 +41143,63 @@ const raidCharacterScale = { name: "raid character scale", why: "regression: a p
   record("raid character scale: a big head keeps its proportions and the unarmed pose restores the authored arm",
     factor > 1 && scales.every((v,i) => Math.abs(result.enlarged[i] - v * factor) < 1e-6 && result.restored[i] === v)
       && result.arm === .75, JSON.stringify(result));
+  // regression: the rifle lagged a turn by several frames and could stay hidden after landing.
+  const shots = await b.evaluate(`(() => {
+    const M = BL.raidSim, root = BL.scene.createNode(), tip = new Float64Array(3), rows = [];
+    for (const fps of [30, 60, 120]) {
+      const crew = BL.raidCrew.create({ root, name: "hotpixelgroup" }), sim = M.create({ seed: 7 }), s = sim.state;
+      s.spawnTimer = 1e9; s.listCursor = 1e6; sim.simulate(3);
+      const frame = bits => {
+        sim.setInput(bits); sim.simulate(1 / fps);
+        crew.pose(1 / fps, s, 0, s, false); BL.scene.updateWorld(root);
+      };
+      frame(0);
+      for (const direction of [M.IN.LEFT, M.IN.UP, M.IN.DOWN]) {
+        frame(direction | M.IN.FIRE);
+        const b = s.bLive.indexOf(1), end = crew.barrelTip(tip);
+        // Trace the actual shot back to its origin, allowing for one frame of running.
+        const gap = end && b >= 0 ? Math.hypot(tip[0] - s.bx[b] + s.bvx[b] * s.bAge[b], tip[1] - s.by[b] + s.bvy[b] * s.bAge[b]) : null;
+        rows.push({ fps, direction, gap, ok: gap !== null && gap < 0.001 + Math.abs(s.pvx[0]) / fps });
+        s.bLive.fill(0); frame(0);
+      }
+      frame(M.IN.JUMP);
+      const rose = s.pPose[0] === M.POSE.JUMP;
+      for (let i = 0; i < fps * 2 && s.pPose[0] === M.POSE.JUMP; i++) frame(0);
+      rows.push({ fps, landing: true, ok: rose && s.pPose[0] === M.POSE.STAND && !!crew.barrelTip(tip) });
+      const room = M.create({ stage: BL.raidStages.TEST.rooms, seed: 7 }), r = room.state;
+      room.simulate(1); r.pInvincible[0] = 0;
+      for (const direction of [M.IN.UP, M.IN.UP | M.IN.LEFT, M.IN.UP | M.IN.RIGHT]) {
+        room.setInput(direction | M.IN.FIRE); room.simulate(1 / fps);
+        crew.pose(1 / fps, r, 0, r, true); BL.scene.updateWorld(root);
+        const b = r.bLive.indexOf(1), end = crew.barrelTip(tip);
+        const z = r.bz[b] - r.bvz[b] * r.bAge[b];
+        const gap = end && b >= 0 ? Math.hypot(tip[0] - M.projectX(r.bx[b] - r.bvx[b] * r.bAge[b], z), tip[1] - M.projectY(r.by[b], z)) : null;
+        rows.push({ fps, direction, room: true, gap, ok: gap !== null && gap < 0.001 + Math.abs(r.pvx[0]) / fps });
+        r.bLive.fill(0); room.setInput(0); room.simulate(1 / fps);
+      }
+      crew.dispose();
+    }
+    return rows;
+  })()`);
+  record("raid pose: the drawn rifle meets the first shot after reversing, aiming up or going prone and is visible on the landing frame",
+    shots.length === 21 && shots.every(row => row.ok), JSON.stringify(shots));
+  const dives = await b.evaluate(`(() => {
+    const M = BL.raidSim, root = BL.scene.createNode(), tip = new Float64Array(3);
+    return [30, 60, 120].map(fps => {
+      const crew = BL.raidCrew.create({ root, name: "hotpixelgroup" }), s = M.create({ seed: 7 }).state;
+      s.pPose[0] = M.POSE.WATER; s.pState[0] = M.PSTATE.NORMAL; s.pInvincible[0] = 0;
+      const pose = duck => {
+        s.pDuck[0] = duck;
+        crew.pose(1 / fps, s, 0, s, false); BL.scene.updateWorld(root);
+        return { y: crew.node.children[0].position.y, visible: crew.node.visible, gun: !!crew.barrelTip(tip) };
+      };
+      const before = pose(0), under = pose(1), after = pose(0);
+      crew.dispose();
+      return { fps, before, under, after };
+    });
+  })()`);
+  record("raid pose: the Ooga and rifle disappear on the first underwater step and surface together at wading height",
+    dives.every(({ before, under, after }) => before.gun && !under.visible && !under.gun && after.gun && after.y === before.y), JSON.stringify(dives));
 } };
 const raidLooks = { name: "raid looks", why: "rule: a stage holding a type with no look must fail as it starts, naming the type, not minutes into play when one is first drawn; and a printer's wind-up and its dollar bills, and every attacker's wind-up, which warn a player of its shots, must show", run: async (b) => {
   const r = await b.evaluate(`(() => { const A = BL.raidArt, st = BL.raidStages.STAGES.find((x) => x.id === "bifrost"), icicle = A.types.ICICLE; let message = "";
@@ -40826,6 +41233,15 @@ const raidLooks = { name: "raid looks", why: "rule: a stage holding a type with 
     for (n = 0; n < 300 && !(s.eFlags[c] & F.WIND); n++) B.advance(1 / 60, 1 / 60);
     B.advance(1 / 60, 1 / 60);
     out.clerkTell = R.tells;
+    // Cross the line during the warning without scrolling the shared test scene. The clerk must still
+    // face the shot it committed to, including the frame on which the bullet appears.
+    const visible = geo => BL.scenes.raid.root.children.some(node => node.visible && node.geometry === geo);
+    s.ex[c] = s.px[0] - 1;
+    B.advance(1 / 60, 1 / 60);
+    out.warnLeft = visible(L.wind[E.CLERK]);
+    for (n = 0; n < 60 && !s.eType.includes(E.SHOT); n++) B.advance(1 / 60, 1 / 60);
+    const shot = s.eType.indexOf(E.SHOT);
+    out.shotLeft = shot >= 0 && s.evx[shot] < 0 && visible(L.enemies[E.CLERK]);
     s.eType[c] = E.FREE; for (let j = 0; j < s.eType.length; j++) if (s.eType[j] === E.SHOT) s.eType[j] = E.FREE;
     B.advance(1 / 60, 1 / 60);
     const y = R.sim.spawn(E.ARC_PYLON, s.px[0] + 3, s.py[0], 0);
@@ -40836,6 +41252,8 @@ const raidLooks = { name: "raid looks", why: "rule: a stage holding a type with 
     return out; })()`);
   await b.evaluate(RAID_RESUME);
   const pt = w.printerTell, ct = w.clerkTell, yt = w.pylonTell;
+  record("raid looks: a clerk keeps facing its warned shot even if the player crosses behind it",
+    w.warnLeft && w.shotLeft, JSON.stringify(w));
   record("raid looks: a printer winding up spins through its frames, glows its heat, puffs soot and embers from the smoke pool and closes a bill-green ring with its motor's cue, and its shot is drawn as a dollar bill; a clerk winding up wears its wind-up look under a coin-gold ring, silently; an arc pylon charging closes a spark ring with the tell's cue",
     w.wound && w.frames >= 2 && w.cue.winding === 1 && w.cue.heat === 1 && w.cue.smoke >= 2 && w.cue.embers >= 1 && w.shot.bills >= 1 && w.billAttr &&
       pt.rings === 1 && pt.families.join() === "BILL" && pt.cues.windUp >= 1 && ct.winding === 1 && ct.winds === 1 && ct.rings === 1 && ct.families.join() === "COIN" && ct.cues.tell === pt.cues.tell &&
@@ -40861,6 +41279,41 @@ const raidKeys = { name: "raid keys", why: "rule: steering keys came out mirrore
   // The J shot can still be in flight: emptied, so the W+J read counts only its own.
   await b.evaluate(`(() => { __ooga.raid.sim.state.bLive.fill(0); return true; })()`);
   rows.wj = await raidShot(b, ["w", "j"]);
+  // regression: press and release entirely between frames, then tap fire again without a sampled release.
+  const quick = await b.evaluate(`(() => {
+    const s = __ooga.raid.sim.state, start = s.px[0], floor = s.py[0];
+    s.bLive.fill(0);
+    const tap = key => {
+      for (const type of ["keydown", "keyup"]) window.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true }));
+    };
+    // Stop on the ground before jumping so air drift doesn't scroll the next gamepad check to mid-screen.
+    tap("d"); __ooga.advance(1 / 60, 1 / 60);
+    const moved = s.px[0] - start;
+    tap(" "); tap("j"); __ooga.advance(1 / 60, 1 / 60);
+    const first = s.bLive.reduce((n, v) => n + v, 0);
+    tap("j"); __ooga.advance(1 / 60, 1 / 60);
+    return { first, second: s.bLive.reduce((n, v) => n + v, 0), moved, drift: s.px[0] - start - moved, dy: s.py[0] - floor };
+  })()`);
+  record("raid keys: short run, jump and fire taps reach the next step and a second tap fires again",
+    quick.first === 1 && quick.second === 2 && quick.moved > 0 && quick.drift === 0 && quick.dy > 0, JSON.stringify(quick));
+  const held = await b.evaluate(`(() => {
+    const B = __ooga, R = B.raid, s = R.sim.state, roll = () => R.crews[0].node.children[0].rotation.z;
+    const key = (key, down) => window.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { key, bubbles: true }));
+    const tap = k => { key(k, true); key(k, false); };
+    const before = roll();
+    tap("p"); B.advance(0.25, 1 / 60);
+    const paused = R.paused, during = roll();
+    tap("p"); B.advance(1 / 60, 1 / 60);
+    const after = roll();
+    s.bLive.fill(0);
+    key("w", true); B.advance(1 / 60, 1 / 60);
+    tap("j"); key("w", false); B.advance(1 / 60, 1 / 60);
+    const i = s.bLive.indexOf(1);
+    return { before, during, after, paused, dx: s.bvx[i], dy: s.bvy[i] };
+  })()`);
+  record("raid keys: pausing mid-jump holds the spin, and releasing aim after a fire tap preserves the upward shot",
+    held.paused && held.before !== 0 && held.during === held.before && held.after !== held.before && held.dx === 0 && held.dy > 0, JSON.stringify(held));
+  await b.evaluate(`window.__ooga.advance(1.3, 1 / 60)`);
   await b.evaluate(RAID_RESUME);
   const right = (v) => v[0] > 20 && Math.abs(v[1]) < 8, left = (v) => v[0] < -20 && Math.abs(v[1]) < 8;
   record("raid keys: D and the right arrow move the Ooga right on screen, A and the left arrow left, Space lifts it up the screen, J fires a shot that flies on the way it faces (right) and W with J fires one up the screen",
