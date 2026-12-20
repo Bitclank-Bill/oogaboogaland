@@ -95,6 +95,8 @@
     };
     const lost = (p) => {
       if (p !== peer) return;
+      // A reconnect destroys the placed lens. Never silently put My View on air.
+      if (host && BL.broadcastCamera.detached) return privacy();
       cancel();
       waiting = "Gameplay reconnecting";
       if (++attempts <= 3 && !paused) retry = setTimeout(() => {

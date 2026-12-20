@@ -563,7 +563,7 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
 .bc-pad { bottom: max(74px,calc(env(safe-area-inset-bottom) + 66px)); touch-action: none; user-select: none; }
 .bc-select { background: var(--stone); color: var(--paper); font: inherit; border: 1px solid var(--stone-dk); border-radius: 6px; padding: 6px; }
 .bc-editor :is(button,select) { min-height: 40px; min-width: 42px; font-size: 12px; }
-.bc-editor button[hidden], .bc-menu[hidden], .bc-guide[hidden] { display: none; }
+.bc-fit .bc-pad, .bc-editor button[hidden], .bc-menu[hidden], .bc-guide[hidden] { display: none; }
 .bc-pad button:active, .bc-editor button[aria-pressed=true] { color: #142320; background: #87e5db; }
 .bc-menu { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
 .bc-menu .foot-button { flex: 1 1 auto; min-height: 36px; }
@@ -575,7 +575,7 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
   .bc-hint { max-width: 90%; }
 }
 @media (max-height: 480px) {
-  .bc-hint { display: none; }
+  .bc-editor:not(.bc-framing) .bc-hint { display: none; }
   .bc-tools { width: calc(100% - 12px); gap: 3px; }
   .bc-editor :is(button,select) { padding: 4px; font-size: 11px; }
   .bc-pad { bottom: calc(72px + env(safe-area-inset-bottom)); display: flex; }

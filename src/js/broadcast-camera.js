@@ -138,7 +138,7 @@
     Object.assign(host,player.root.position); host.y-=player.baseY;
     if (fixed && !shot.valid(host,clear)) return false;
     const dt=Math.min(.05,elapsed);
-    if (editing) editor.read();
+    if (editing) editor.read(); // A gamepad action can close the editor.
     if (editing) {
       const flight=manual ? shot : draft;
       if (!flight.valid(host,clear)) { if (manual) return false; cancel(); }
@@ -176,6 +176,7 @@
     const back=button("foot-button","My View"), label=make("strong","bc-label");
     const box=make("div","bc-menu",label,back,choose,fly);
     const paint=(name,on,ok,note)=>{
+      if (!ok && !note) note="Placed Camera needs a public outdoor Ooga view.";
       label.textContent=(on?"● ON AIR · ":"Camera · ")+name+(note?" · "+note:"");
       label.classList.toggle("bc-air",on);
       back.textContent=setup?"My View":"Return to My View";

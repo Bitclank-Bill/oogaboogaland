@@ -1553,10 +1553,10 @@ export class Room extends DurableObject {
       p.sg = ooga && msg.sg ? msg.sg : 0;
       p.camera = null;
       if (msg.bc && p.body && !p.suite && !p.suiteEntry && this.chatRosters) {
-        for (const chat of this.chatRosters.values()) if (chat.publisher === "gh:" + p.id) {
+        for (const [id, chat] of this.chatRosters) if (chat.publisher === "gh:" + p.id) {
           const a = msg.bc;
           if (a[5] === 4 || Math.hypot(a[0]/100-p.x,a[1]/100-p.y,a[2]/100-p.z) <= 55.02) {
-            p.camera = a; p.cameraAt = p.seenAt; p.cameraZone = p.zone; p.cameraChat = chat;
+            p.camera = a; p.cameraAt = p.seenAt; p.cameraZone = p.zone; p.cameraChat = id;
           }
           break;
         }
@@ -2045,11 +2045,8 @@ export class Room extends DurableObject {
       if (p.w) weapons.push(p.id, p.w);
       if (p.sg) signatures.push(p.id, p.sg);
       if (p.camera && p.body && p.zone === p.cameraZone && Date.now()-p.cameraAt < 800 &&
-          !p.suite && !p.suiteEntry && this.chatRosters) {
-        for (const chat of this.chatRosters.values()) if (chat === p.cameraChat) {
-          (cameras ||= []).push([p.id,p.cameraAt,p.camera]);
-          break;
-        }
+          !p.suite && !p.suiteEntry && this.chatRosters?.get(p.cameraChat)?.publisher === "gh:" + p.id) {
+        (cameras ||= []).push([p.id,p.cameraAt,p.camera]);
       }
       if (p.v) visuals.push([p.id, p.va, ...p.v]);
       if (p.r !== undefined) rests.push(p.r === 0 ? [p.id, 0] : [p.id, ...p.r]);

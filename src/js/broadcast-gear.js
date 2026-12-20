@@ -31,27 +31,32 @@
     part(pivot,0,.076,0,.066,.026,.061,rubber);
     // A padded thumb rides the stick, hinged at the inside of the grip.
     const thumb=group(parent);
-    thumb.position.x=side*.249; thumb.position.y=.055;
-    part(thumb,-side*.044,0,0,.114,.057,.067,steel);
-    part(thumb,-side*.085,0,0,.045,.062,.068,gold);
+    thumb.position.x=side*.259; thumb.position.y=.074;
+    part(thumb,-side*.5,0,0,1,.046,.054,steel);
+    part(pivot,0,.107,0,.052,.041,.056,gold);
     const trigger=part(parent,side*.225,.017,.11,.085,.052,.039,steel);
     let arm,fore,prior,bend;
-    const reach=(cave,sx,y,z,u,v,extra)=>{
+    const reach=(cave,sx,gripY,gripZ,u,v,extra)=>{
       const p=cave.parts;
       arm=side>0?p.armL:p.armR;
       fore=side>0?p.forearmL:p.forearmR;
       prior=arm.quaternion;
       if (fore) {
         bend=fore.rotation.x;
-        BL.crew.reachArm(cave,arm,fore,q,side*sx,y,z,side*.65,-1,-.2);
+        BL.crew.reachArm(cave,arm,fore,q,side*sx,gripY,gripZ,side*.65,-1,-.2);
       } else {
         // Rigid voxel arm. Rotate its hanging hand forward about the shoulder.
         Q.fromEuler(q,-1.16,0,-side*.22);
         arm.quaternion=q;
       }
       pivot.rotation.x=v*.54; pivot.rotation.z=u*.54;
-      thumb.rotation.z=-side*(.5+u*side*.25);
-      thumb.rotation.y=side*v*.51;
+      // Follow the actual YXZ stick tip, including diagonal deflections.
+      const rise=.107*Math.cos(pivot.rotation.z);
+      const x=-side*.084-.107*Math.sin(pivot.rotation.z);
+      const y=rise*Math.cos(pivot.rotation.x)-.009, z=rise*Math.sin(pivot.rotation.x);
+      thumb.scale.x=Math.hypot(x,y,z);
+      thumb.rotation.z=-side*Math.atan2(y,Math.hypot(x,z));
+      thumb.rotation.y=Math.atan2(side*z,-side*x);
       trigger.position.y=.017+extra*.028;
     };
     return {reach,restore(){arm.quaternion=prior; if(fore) fore.rotation.x=bend; arm=fore=prior=null;}};

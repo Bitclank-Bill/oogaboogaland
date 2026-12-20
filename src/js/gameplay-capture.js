@@ -8,10 +8,14 @@
   let layer = null, coverReady = false;
   const cover = overlay => {
     if (!current || camera.detached || !current.due()) return null;
-    layer ||= document.createElement("canvas").getContext("2d");
-    const c = layer.canvas;
-    if (c.width !== overlay.width || c.height !== overlay.height) { c.width=overlay.width; c.height=overlay.height; }
-    else { layer.resetTransform(); layer.clearRect(0,0,c.width,c.height); }
+    if (!layer || layer.canvas.width !== overlay.width || layer.canvas.height !== overlay.height) {
+      layer ||= document.createElement("canvas").getContext("2d");
+      layer.canvas.width = overlay.width;
+      layer.canvas.height = overlay.height;
+      layer.setTransform(overlay.getContext("2d").getTransform());
+    } else {
+      layer.save(); layer.resetTransform(); layer.clearRect(0,0,overlay.width,overlay.height); layer.restore();
+    }
     coverReady = true;
     return layer;
   };
@@ -30,6 +34,9 @@
       if (current || camera.controlling || camera.detached || camera.available) pause();
       return;
     }
+    // Decide once. Crossing the sampling deadline during the overlay pass
+    // must never publish a frame without its rock cover.
+    current?.beginFrame();
     try {
       if (!camera.step(scene,canvas,renderer,rigs,dt,current)) pause();
     } catch (error) { pause(); throw error; }
@@ -48,7 +55,7 @@
     try { sound = BL.sound.soundscape(); }
     catch (error) { picture.stop(); throw error; }
     stream.addTrack(sound.track);
-    let last = -Infinity, height = 720;
+    let last = -Infinity, height = 720, due = false;
     const close = () => {
       if (current !== capture) return;
       current = null; camera.stop(); layer = null;
@@ -61,7 +68,8 @@
       stream, close, pause() { close(); blocked(); },
       mute(on) { sound.track.enabled = !on; },
       lower() { height = 360; },
-      due() { return performance.now() - last >= 1000 / 30 - 1; },
+      beginFrame() { due = performance.now() - last >= 1000 / 30 - 1; },
+      due() { return due; },
       draw(source, fade, cover) {
         last = performance.now();
         const w = source.width, h = source.height;

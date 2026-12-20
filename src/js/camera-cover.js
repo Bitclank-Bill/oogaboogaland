@@ -75,10 +75,7 @@
     let ctx = screen;
     // Route just the world cover (including prepareRock's clip path) through
     // a transparent layer for My View. Never copy chat, names or HUD pixels.
-    const layer = target => {
-      ctx = target || screen;
-      if (target) ctx.setTransform(screen.getTransform());
-    };
+    const layer = target => { ctx = target || screen; };
     // The overlay's CSS size, read on resize rather than every frame: a per-frame read forces layout after the HUD writes.
     let cssW = overlay.clientWidth, cssH = overlay.clientHeight;
     const sizeObserver = new ResizeObserver(() => {

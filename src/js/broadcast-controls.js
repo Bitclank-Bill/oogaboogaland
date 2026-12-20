@@ -32,8 +32,8 @@
     let fitting = false, ratio = 1, onAir = false;
     const layout = () => {
       const i = device.selectedIndex, sample = aspect[i] || ratio, box = fitting ? sample : ratio;
-      const w = Math.min(innerWidth,innerHeight*box);
-      frame.style.width = w+"px"; frame.style.height = w/box+"px";
+      dialog.classList.toggle("bc-fit",fitting);
+      dialog.classList.toggle("bc-framing",fitting || !!i);
       guide.hidden = fitting || !i;
       guide.style.width = Math.min(100,100*sample/ratio)+"%";
       guide.style.height = Math.min(100,100*ratio/sample)+"%";
@@ -41,6 +41,12 @@
       fit.setAttribute("aria-pressed",String(fitting));
       hint.textContent = fitting ? "Viewer fit · full outgoing frame" : i ? "Crop guide only · sends full frame" :
         (onAir ? "Drag to aim" : "Drag to aim · tap to move") + " · WASD fly · Q/E height · arrows aim · +/− zoom";
+      // Fit the whole viewer frame between the bars, including safe-area insets.
+      const top = fitting ? hint.getBoundingClientRect().bottom + 8 : 0;
+      const bottom = fitting ? tools.getBoundingClientRect().top - 8 : innerHeight;
+      const h = Math.max(1,Math.min(bottom-top,innerWidth/box));
+      frame.style.width = h*box+"px"; frame.style.height = h+"px";
+      frame.style.top = (top+bottom-h)/2+"px";
     };
     device.onchange = layout;
     const pad = node("div","bc-pad"), held = new Map(), keys = new Set(), blocked = new Set(), axes = new Float32Array(6);
@@ -52,15 +58,16 @@
       b.onlostpointercapture = b.onpointercancel = b.onpointerup = e => held.delete(e.pointerId);
       pad.append(b);
     }
-    let id = null, x, y, dx = 0, dy = 0, dragged = false, lastPad = 0;
+    let id = null, x, y, travel, dx = 0, dy = 0, dragged = false, lastPad = 0;
     picture.onpointerdown = e => {
       if (id !== null || fitting) return;
-      picture.setPointerCapture(id=e.pointerId); x=e.clientX; y=e.clientY; dragged=false;
+      picture.setPointerCapture(id=e.pointerId); x=e.clientX; y=e.clientY; dragged=false; travel=0;
     };
     picture.onpointermove = e => {
       if (id !== e.pointerId) return;
       dx += e.clientX-x; dy += y-e.clientY;
-      if (Math.abs(dx)+Math.abs(dy)>2) dragged=true;
+      travel+=Math.hypot(e.clientX-x,e.clientY-y);
+      if (travel>3) dragged=true;
       x=e.clientX; y=e.clientY;
     };
     picture.onpointerup = e => {
