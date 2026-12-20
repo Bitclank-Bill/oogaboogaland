@@ -106,8 +106,8 @@
     if (paint.length) traits.paint = paint;
     if (weapon) traits.weapon = weapon;
     // The pet's size is its own, set on its node (`setPet`), so it builds nothing again.
-    const species = value?.pet?.species || "";
-    const pet = value?.pet && (species || cave.parts.dog) ? value.pet.size : 0;
+    const species = value?.pet?.item === "none" ? "none" : value?.pet?.species || "";
+    const pet = species === "none" ? -1 : value?.pet && (species || cave.template.parts.dog) ? value.pet.size : 0;
     return { key: keys.join(","), traits, body, axe, mask, maskKey: mask ? (mask.version || "none") + "@" + mask.size + "@" + h : "", pet, species };
   };
   // Each node of a build, by the node of the character's first build it was made beside: two builds of one character
@@ -288,12 +288,17 @@
       state.nativePet = cave.pet;
       state.nativeParent = cave.parts.dog?.parent;
     }
+    if (cave.pet?.remoteRide) {
+      cave.pet.remoteRide = false;
+      cave.root.poseOffset = null;
+    }
     const old = cave.parts.dog;
     if (old?.parent) removeChild(old.parent, old);
     state.petScale = null;
     state.species = species;
     if (species) {
       cave.pet = null;
+      if (species === "none") { delete cave.parts.dog; return; }
       const node = cave.parts.dog = BL.reptilePets.create(species,cave);
       addChild(cave.root,node);
       cave.attachCompanion?.(cave);
@@ -347,7 +352,14 @@
     return Object.keys(out).length ? out : null;
   };
   // What a body of a published character wears: its repository's look under the account's equipment.
-  const compose = (cave, value) => { const look = bakedWorn(cave); return look ? { ...look, ...split(value, true) } : value; };
+  const compose = (cave, value, pet = BL.characterLive?.pet?.(cave.traits.baked)) => {
+    const look = bakedWorn(cave), worn = look ? { ...look, ...split(value, true) } : value;
+    if (!pet) return worn;
+    const next = { ...worn };
+    if (pet.item === "custom" && !pet.species && pet.size === 100) delete next.pet;
+    else next.pet = pet;
+    return Object.keys(next).length ? next : null;
+  };
   // Dresses the body in a saved wardrobe (null: its own look). False while a piece is not on this page yet, or when the
   // body cannot be built again the same way (a likeness made otherwise), which leaves it as it was.
   const apply = (cave, value) => {

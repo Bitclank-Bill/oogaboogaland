@@ -204,25 +204,27 @@
     // A character published anew from its owner's repository rebuilds this body first (character-live.js), and then
     // everything it wears goes back on.
     const renewed = BL.characterLive?.refresh(cave);
+    // The repository can change just the pet, leaving the equipment and body untouched.
+    const pet = BL.characterLive?.pet?.(cave.traits.baked);
     const old = applied.get(cave);
     // A body still waiting on the wardrobe's chunk asks again once its retry step has passed (`loadWardrobe` keeps it).
-    if (!renewed && old && old.value === value && old.geometryEpoch === geometryEpoch) { if (old.wardrobe) loadWardrobe(); return; }
+    if (!renewed && old && old.value === value && old.pet === pet && old.geometryEpoch === geometryEpoch) { if (old.wardrobe) loadWardrobe(); return; }
     // A character published from its owner's repository wears the look kept there, the account's equipment over it.
     const s = value ? value.selection : null, saved = value ? value.wardrobe || null : null;
-    const wardrobe = BL.characterWardrobe ? BL.characterWardrobe.compose(cave, saved) : saved;
+    const wardrobe = BL.characterWardrobe ? BL.characterWardrobe.compose(cave, saved, pet) : saved;
     if (!wardrobeReady(wardrobe)) {
-      applied.set(cave, { value, geometryEpoch, pending: true, wardrobe: true });
+      applied.set(cave, { value, pet, geometryEpoch, pending: true, wardrobe: true });
       loadWardrobe(); return;
     }
     if (s && s.item !== "none" && !BL.equipmentHats.loaded(s.item, s.version)) {
       // A pending choice waits on the shared retry timer. Only installed geometry advances
       // the epoch and lets this same wearer try again; failed reads never wake the frame loop.
-      applied.set(cave, { value, geometryEpoch, pending: true });
+      applied.set(cave, { value, pet, geometryEpoch, pending: true });
       ensure(s); return;
     }
     BL.characterWardrobe?.apply(cave, wardrobe);
     BL.characterEquipment.apply(cave, s, value ? value.size : 100);
-    applied.set(cave, { value, geometryEpoch, pending: false });
+    applied.set(cave, { value, pet, geometryEpoch, pending: false });
   };
   const applyLocal = (cave) => apply(cave, account && state.supported ? state.record : EMPTY);
   const applyRemote = (cave, id, track) => {
@@ -238,7 +240,7 @@
       : cave.ghostTrack && remotes.get(remoteTracks.get(cave));
     const value = live || saved;
     if (value) apply(cave, value);
-    else if (applied.has(cave)) apply(cave, EMPTY);
+    else if (applied.has(cave) || BL.characterLive?.pet?.(cave.traits.baked)) apply(cave, EMPTY);
     if (!cave.ghostTrack && remoteTracks.has(cave)) remoteTracks.delete(cave);
   };
   // Only the hub with separate bodies needs offline appearances. The poll

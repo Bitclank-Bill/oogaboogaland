@@ -43,6 +43,8 @@ public outfit file and any declared [main room](character-repos.md#main-room) at
 GitHub App writes the outfit name, equipment choices and no-reply commit
 author to that repository. The browser talks only to the island for this.
 
+For [personal pets](character-repos.md#personal-pets) the Worker reads the public collection at the verified commit. On a Studio pet save it sends the collection, any simultaneous character edit and the expected branch head to the GitHub GraphQL API in one GitHub App commit.
+
 ## Not in use
 
 - The in-game DSB Spaces archive stays off. #261 approves restoring it after the integration and security review, as a published playlist and audio files played by our own code, with no third-party scripts on our origin. It gets its row here when it returns.

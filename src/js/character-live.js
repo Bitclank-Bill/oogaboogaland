@@ -1,6 +1,6 @@
 // Characters published from their owners' own repositories (docs/character-repos.md), on a page whose Worker reads them
 // (`/api/me`'s `characterRepos`). The page reads the cast list at startup and listens for changes from the island
-// room (`net.subscribeCharacters`). A notice refreshes the handle's optional motion even if the body digest stayed
+// room (`net.subscribeCharacters`). A notice refreshes the handle's optional motion and pets even if the body digest stayed
 // the same. It fetches missing revisions by digest. If a list or revision read fails,
 // the page retries after each delay in RETRY_MS. A newer revision or withdrawal stops retries for the old file.
 // The page runs the same validator as the Worker and never retries a failed character check. A valid revision
@@ -15,15 +15,25 @@
   const original = new Map(), wanted = new Map(), bases = new WeakMap(), refused = new WeakMap();
   // Keep motion independent of geometry. A loop belongs only to the exact
   // body that passed validation with it, including every copy of that body.
-  const motions = new WeakMap(), requested = new Map(), loading = new Map();
+  const motions = new WeakMap(), pets = new WeakMap(), requested = new Map(), loading = new Map();
   const applyRow = row => {
     if (typeof row?.handle !== "string" || !BL.characters.get(row.handle) || !DIGEST.test(row.digest)) return;
     requested.set(row.handle.toLowerCase(), row);
     want(row.handle, row.digest);
   };
-  const bindMotion = (key, current) => {
+  const bindExtras = (key, current) => {
     const row = requested.get(key);
-    if (!current?.baked || !row || current.digest !== row.digest || !Object.hasOwn(row, "movements")) return;
+    if (!current?.baked || !row || current.digest !== row.digest) return;
+    if (Object.hasOwn(row, "pets")) {
+      if (row.pets === null) pets.delete(current.baked);
+      else if (row.pets !== pets.get(current.baked)?.text) {
+        try {
+          const choice = BL.equipmentWardrobe.repositoryPet(JSON.parse(row.pets));
+          pets.set(current.baked, { text: row.pets, choice });
+        } catch { /* Keep the last validated companion. */ }
+      }
+    }
+    if (!Object.hasOwn(row, "movements")) return;
     if (row.movements == null) motions.delete(current.baked);
     else {
       let data;
@@ -93,12 +103,12 @@
     wanted.set(key, digest);
     if (digest === null) {
       requested.delete(key);
-      if (current.baked) motions.delete(current.baked);
+      if (current.baked) { motions.delete(current.baked); pets.delete(current.baked); }
       const own = original.get(key) || current;
       if (current.baked) show(current.handle, codeOf(own) || own);
       return;
     }
-    if (current.digest === digest) return bindMotion(key, current);
+    if (current.digest === digest) return bindExtras(key, current);
     // The handle list can arrive before a room notice's larger body file.
     // Share the load, including with a Studio save awaiting the same body.
     if (loading.has(key)) return loading.get(key);
@@ -115,8 +125,13 @@
       if (BL.characters.get(key) !== next) return;
       // Studio saves and polling can show a revision without a room notice.
       if (started && requested.get(key)?.digest !== digest) ask(key);
-      else bindMotion(key, next);
-      if (reset) return follow();
+      else bindExtras(key, next);
+      if (reset && !pets.has(next.baked)) {
+        // A room notice carries only a digest. Never erase the account fallback
+        // while the collection for a newly published body is still in flight.
+        if (requested.get(key)?.digest === digest) return followAccountPet(next, follow);
+        return follow();
+      }
     };
     if (own && own.digest === digest) return publish(own);
     let data;
@@ -133,6 +148,14 @@
     // the handle it had before, in a file not yet baked again (whose owner the Worker checked by their repository).
     if (wanted.get(key) !== digest || (c.handle === base.handle ? (c.github || c.handle).toLowerCase() !== (base.github || base.handle).toLowerCase() : c.handle !== BL.characters.seedOf(base.handle))) return;
     return publish(revision(own || current, data, digest));
+  };
+
+  const followAccountPet = async (next, follow) => {
+    try {
+      const status = JSON.parse(await fetchText("/api/characters/repo", 64 * 1024));
+      const row = status.characters.find(r => r.handle === next.handle);
+      if (row?.digest === next.digest && !row.pets && BL.net.ownCharacter() === next) return follow();
+    } catch { /* Unknown authority. Keep the account choice. */ }
   };
 
   const read = async (tries = 0) => {
@@ -252,7 +275,7 @@
       const status = JSON.parse(await fetchText("/api/characters/repo", 64 * 1024));
       if (ticket !== check || !Array.isArray(status.characters)) return;
       const row = status.characters.find((r) => r.handle === owner.handle);
-      if (!row || !DIGEST.test(row.digest) || !Number.isSafeInteger(row.publishedAt) || row.publishedAt <= 0) return;
+      if (!row || row.pets || !DIGEST.test(row.digest) || !Number.isSafeInteger(row.publishedAt) || row.publishedAt <= 0) return;
       await want(owner.handle, row.digest);
       const current = BL.net.ownCharacter();
       if (ticket !== check || current?.digest !== row.digest || !current.baked) return;
@@ -296,7 +319,7 @@
     if (net.characterRepos) start();
     if (connected && net.room !== "live") observed = null;
     if (started && !connected && net.room === "live") {
-      // A motion-only edit can leave the character digest unchanged.
+      // A motion or companion edit can leave the character digest unchanged.
       for (const [name, digest] of wanted) if (digest) ask(name);
       // What a newcomer published while the room was out of reach was told to nobody.
       const own = BL.net.ownCharacter();
@@ -317,5 +340,5 @@
     // No publication notice yet: check the list, don't let a stale build's digest outrank it.
     if (!wanted.has(key)) return read();
   };
-  BL.characterLive = { start, meet, movements: baked => motions.get(baked), refresh, want, accepts, retryDeferred, outdated, sparkle, notify: (handle) => { for (const fn of listeners) fn(handle); }, forget: (cave) => { bases.delete(cave); refused.delete(cave); }, subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, get started() { return started; } };
+  BL.characterLive = { start, meet, pet: baked => pets.get(baked)?.choice, movements: baked => motions.get(baked), refresh, want, accepts, retryDeferred, outdated, sparkle, notify: (handle) => { for (const fn of listeners) fn(handle); }, forget: (cave) => { bases.delete(cave); refused.delete(cave); }, subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, get started() { return started; } };
 })();
