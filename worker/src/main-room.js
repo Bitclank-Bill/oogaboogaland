@@ -41,7 +41,9 @@ export const roomKeys = [
 const day = 86400, inactive = 30 * day;
 const keys = JSON.stringify(roomKeys);
 const full = "(SELECT count(*) FROM main_room_claims WHERE room_key IN (SELECT value FROM json_each('" + keys + "'))) = " + roomKeys.length;
-const latest = "max(p.last_login_at, coalesce(p.last_seen_at, 0))";
+// A file-only owner may never sign in. Start their inactivity clock at
+// first publication until a visit or team contribution is more recent.
+const latest = "max(coalesce(nullif(p.last_login_at, 0), p.created_at), coalesce(p.last_seen_at, 0))";
 
 // Only at capacity. Use a fresh organization-wide snapshot, including
 // contributors who have no bundled Ooga. Unknown activity protects the room.

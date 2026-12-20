@@ -24,7 +24,8 @@ import "../../src/js/character-baked.js";
 import CAST_ROWS from "./characters.gen.json" with { type: "json" };
 import { allowed, clientIp, fromSite, getSessionFromRequest, json, readBody } from "./http.js";
 import { openJoining, paused, publishingBlocked } from "./open-joining.js";
-import { appConfigured, branchOf, installUrl, readFile, repositoryToken, writeFile } from "./character-app.js";
+import { excludedContributor } from "./contributor-policy.js";
+import { appConfigured, appJwt, appRead, branchOf, installUrl, readFile, repositoryToken, writeFile } from "./character-app.js";
 
 const baked = globalThis.BL.characterBaked;
 const NAME = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/, SHA = /^[a-f0-9]{40}$/, DIGEST = /^[a-f0-9]{64}$/;
@@ -227,11 +228,15 @@ const discover = async (env, player) => {
 // A known one costs one conditional request for its head commit; who owns it and whether it is public is checked again
 // when that moves, and at least every VERIFY_EVERY_S. `force` reads everything (Check now). `tell` hears what changed
 // (the island room passes its own broadcast). Never throws for GitHub's sake: what went wrong is kept in `error`.
-export const syncRepository = async (env, player, { force = false, tell = tellRoom, notify = pushNoticeToRoom } = {}) => {
+export const syncRepository = async (env, player, { force = false, tell = tellRoom, notify = pushNoticeToRoom, selected = null } = {}) => {
   const playerId = player.id, now = Math.floor(Date.now() / 1000);
-  const link = await env.DB.prepare(`SELECT r.repo_id, r.repo, r.head, r.verified_at, r.error, m.room_key
-    FROM character_repos r LEFT JOIN main_room_claims m ON m.player_id = r.player_id AND m.repo_id = r.repo_id
+  const link = await env.DB.prepare(`SELECT r.repo_id, r.repo, r.head, r.verified_at, r.error, m.room_key, w.installation_id, p.last_login_at
+    FROM character_repos r JOIN players p ON p.id = r.player_id
+    LEFT JOIN character_installations w ON w.player_id = r.player_id
+    LEFT JOIN main_room_claims m ON m.player_id = r.player_id AND m.repo_id = r.repo_id
     WHERE r.player_id = ?`).bind(playerId).first() || {};
+  if (selected && (!link.installation_id || link.repo_id && link.repo_id !== selected.body.id)) return;
+  if (!selected && link.installation_id && !link.last_login_at) return;
   let error = link.error ?? null, head = link.head ?? null, repo = link.repo ?? null, repoId = link.repo_id ?? null, verified = link.verified_at ?? 0;
   // undefined keeps the previous snapshot, null withdraws it.
   let outfits, decoration;
@@ -239,7 +244,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
   const forget = async () => { changes.push(...await withdrawAll(env, playerId)); repoId = repo = head = outfits = null; verified = 0; };
   try {
     let sha = null, missing = false, settled = false;
-    if (repoId && !force && now - verified < (link.room_key ? ROOM_CHECK_S : VERIFY_EVERY_S)) {
+    if (repoId && !force && !selected && now - verified < (link.room_key ? ROOM_CHECK_S : VERIFY_EVERY_S)) {
       const h = await headOf(env, repoId, head);
       if (h.missing) missing = true;
       else if (h.unchanged || h.sha === head) settled = true;
@@ -247,7 +252,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
     }
     if (missing) { await forget(); error = null; }
     else if (!settled) {
-      const found = repoId ? await github(env, `repositories/${repoId}`) : await discover(env, player);
+      const found = selected || (repoId ? await github(env, `repositories/${repoId}`) : await discover(env, player));
       const info = found.body;
       if (found.missing) { await forget(); error = null; }
       else if (info.private || info.visibility !== "public" || info.owner?.type !== "User" || info.owner.id !== playerId) {
@@ -258,7 +263,10 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
         if (taken) throw refusal(`${info.full_name} is already read for another account`);
         if (info.id !== repoId) head = null;
         repoId = info.id; repo = info.full_name; verified = now;
-        if (!sha) sha = found.sha || (await headOf(env, info.id, null)).sha;
+        if (!sha) {
+          const h = found.sha ? found : await headOf(env, info.id, selected && !force ? head : null);
+          sha = h.unchanged ? head : h.sha;
+        }
         if (!sha) throw refusal("The repository has no commits yet");
         if (force || sha !== head) {
           // Held back, nothing new is published and the old head is kept, so the same commit is read once it may be. What
@@ -395,10 +403,122 @@ export const sweepRepositories = async (env, ids, tell, notify) => {
 };
 
 // POST /api/characters/push: a repository webhook's or the island App's nudge (docs/make-your-ooga.md section 10).
-// Unsigned and never believed: it only names a repository the Worker already reads, by its id, and the Worker reads
-// it from GitHub as it always does (a conditional request, free while nothing was pushed), at most once every
-// NUDGE_GAP_S for an account. A repository the Worker has not found yet is found on sign-in, never from a nudge, so
-// nobody can spend the island's GitHub token by naming accounts.
+// Only a GitHub-confirmed installation can introduce a player before sign-in.
+// Never enumerate its repositories. Test only the personal names, or the
+// owner's one existing link by id, including after a repository rename.
+const positive = n => Number.isSafeInteger(n) && n > 0;
+const PAGE_SIZE = 5;
+const candidate = async (env, jwt, installation, repoId) => {
+  const owner = installation.account;
+  for (const path of repoId ? ["repositories/" + repoId] : ["repos/" + owner.login + "/ooga", "repos/" + owner.login + "/ooga-characters"]) {
+    const { body } = await github(env, path);
+    if (!positive(body?.id) || body.private !== false || body.visibility !== "public" || body.owner?.type !== "User" ||
+      body.owner.id !== owner.id || body.owner.login.toLowerCase() !== owner.login.toLowerCase() ||
+      !body.full_name.startsWith(body.owner.login + "/") || repoId && repoId !== body.id) continue;
+    const selected = await appRead(jwt, "repos/" + body.full_name + "/installation");
+    if (selected?.id !== installation.id || selected.suspended_at) continue;
+    if (repoId) return { body };
+    try {
+      const { sha } = await headOf(env, body.id, null);
+      if (!sha) continue;
+      const manifest = parseManifest(await file(body.full_name, sha, "ooga.json", MANIFEST_BYTES));
+      return { body, sha, manifest };
+    } catch (e) { if (!e.refusal) throw e; }
+  }
+  return null;
+};
+
+// A login establishes its own public link. Losing App access only removes
+// publications that depend on the App alone. Preserve any Commons name.
+const stopWatching = async (env, id) => {
+  const db = env.DB;
+  const only = "SELECT p.id FROM character_installations w JOIN players p ON p.id = w.player_id WHERE w.installation_id = ? AND p.last_login_at = 0";
+  const [gone] = await db.batch([
+    db.prepare("SELECT handle, digest FROM character_published WHERE player_id IN (" + only + ")").bind(id),
+    db.prepare("DELETE FROM character_published WHERE player_id IN (" + only + ")").bind(id),
+    db.prepare("DELETE FROM character_repos WHERE player_id IN (" + only + ")").bind(id),
+    db.prepare("DELETE FROM players WHERE display IS NULL AND id IN (" + only + ")").bind(id),
+    db.prepare("DELETE FROM character_installations WHERE installation_id = ?").bind(id),
+  ]);
+  if (gone.results.length) {
+    await dropFiles(env, gone.results.map(row => row.digest));
+    await announce(env, gone.results.map(row => ({ handle: row.handle, digest: null })));
+  }
+};
+
+const watchInstallation = async (env, jwt, id, installation) => {
+  if (!positive(id)) return;
+  const db = env.DB;
+  const previous = await db.prepare("SELECT player_id FROM character_installations WHERE installation_id = ?").bind(id).first();
+  if (installation === undefined) installation = await appRead(jwt, "app/installations/" + id);
+  if (!installation) {
+    if (previous) await stopWatching(env, id);
+    return;
+  }
+  const owner = installation.account;
+  if (installation.id !== id || !positive(owner?.id) || owner.type !== "User" || typeof owner.login !== "string" || !NAME.test(owner.login) ||
+      excludedContributor(owner.login, owner.id) || previous?.player_id && previous.player_id !== owner.id) return;
+  if (previous && !previous.player_id) {
+    await db.prepare("UPDATE character_installations SET checked_at = unixepoch() WHERE installation_id = ?").bind(id).run();
+    return;
+  }
+  const row = await db.prepare(`SELECT p.banned_at, r.repo_id FROM players p
+    LEFT JOIN character_repos r ON r.player_id = p.id
+    WHERE p.id = ?`).bind(owner.id).first();
+  if (row?.banned_at || await publishingBlocked(env, owner.id)) return;
+  const found = !installation.suspended_at && await candidate(env, jwt, installation, row?.repo_id);
+  if (!found) {
+    if (previous) await stopWatching(env, id);
+    return;
+  }
+  const { body } = found;
+  // Do not replace an existing link or recreate an erased player during
+  // discovery. First island login upgrades the same row in place.
+  const now = Math.floor(Date.now() / 1000);
+  const result = await db.batch([
+    db.prepare(`INSERT INTO players (id, login, created_at, last_login_at)
+      SELECT ?1, ?2, ?3, 0 WHERE NOT EXISTS (SELECT 1 FROM character_installations WHERE installation_id = ?4 AND player_id IS NULL)
+      AND NOT EXISTS (SELECT 1 FROM character_repos WHERE repo_id = ?5 AND player_id <> ?1)
+      ON CONFLICT(id) DO UPDATE SET login = excluded.login WHERE players.banned_at IS NULL AND players.login <> excluded.login`)
+      .bind(owner.id, owner.login, now, id, body.id),
+    db.prepare(`INSERT INTO character_installations (installation_id, player_id, checked_at)
+      SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM players WHERE id = ?2 AND banned_at IS NULL)
+      AND NOT EXISTS (SELECT 1 FROM character_repos WHERE player_id = ?2 AND repo_id <> ?4)
+      ON CONFLICT(player_id) DO UPDATE SET installation_id = excluded.installation_id, checked_at = excluded.checked_at`)
+      .bind(id, owner.id, now, body.id),
+  ]);
+  if (result[1].meta.changes && await claim(env, owner.id, now, now - NUDGE_GAP_S))
+    await syncRepository(env, owner, { selected: found });
+};
+
+// Bound the work even when a player has not visited in months. Recheck an
+// old link separately so missed uninstall events cannot leave it behind.
+export const scanInstallations = async env => {
+  if (!characterReposEnabled(env) || !appConfigured(env)) return;
+  const db = env.DB, jwt = await appJwt(env);
+  const { page } = await db.prepare("SELECT page FROM character_app_scan").first();
+  const list = await appRead(jwt, "app/installations?per_page=" + PAGE_SIZE + "&page=" + page);
+  if (!Array.isArray(list) || list.length > PAGE_SIZE) throw new Error("Invalid installation list");
+  const stale = await db.prepare("SELECT installation_id FROM character_installations WHERE checked_at < unixepoch() - 600 ORDER BY checked_at LIMIT 1").first();
+  const jobs = list.map(item => watchInstallation(env, jwt, item.id, item));
+  if (stale && !list.some(item => item.id === stale.installation_id)) {
+    await db.prepare("UPDATE character_installations SET checked_at = unixepoch() WHERE installation_id = ?").bind(stale.installation_id).run();
+    jobs.push(watchInstallation(env, jwt, stale.installation_id));
+  }
+  const results = await Promise.allSettled(jobs);
+  await db.prepare("UPDATE character_app_scan SET page = ?, scanned_at = unixepoch() WHERE page = ?")
+    .bind(list.length === PAGE_SIZE ? page + 1 : 1, page).run();
+  if (results.some(result => result.status === "rejected")) throw new Error("An installation check failed");
+};
+
+const nudgeInstallation = async (env, id) => {
+  if (!positive(id) || !appConfigured(env)) return;
+  const slot = await env.DB.prepare("UPDATE character_app_scan SET nudged_at = unixepoch() WHERE nudged_at <= unixepoch() - 10").run();
+  if (slot.meta.changes) await watchInstallation(env, await appJwt(env), id);
+};
+
+// An unsigned nudge can request a fresh read, never supply a login, a
+// repository path or a revision. Unknown App hints share one global limit.
 const handlePush = async (request, env, ctx) => {
   if (request.method !== "POST") return json({ error: "method not allowed" }, 405, { allow: "POST" });
   if (env.CHARACTER_PUSH_LIMITER) {
@@ -407,22 +527,20 @@ const handlePush = async (request, env, ctx) => {
   }
   const event = request.headers.get("x-github-event");
   if (event === "ping") return json({ ok: true });
-  if (event !== "push") return json({ ignored: true }, 202);
+  if (event !== "push" && event !== "installation" && event !== "installation_repositories") return json({ ignored: true }, 202);
   const target = Number(request.headers.get("x-github-hook-installation-target-id"));
-  let row = Number.isSafeInteger(target) && target > 0
-    ? await env.DB.prepare("SELECT p.id, p.login FROM character_repos r JOIN players p ON p.id = r.player_id WHERE r.repo_id = ?").bind(target).first() : null;
+  const known = id => positive(id) ? env.DB.prepare(`SELECT p.id, p.login, p.last_login_at, w.installation_id
+    FROM character_repos r JOIN players p ON p.id = r.player_id LEFT JOIN character_installations w ON w.player_id = p.id
+    WHERE r.repo_id = ?`).bind(id).first() : null;
+  let row = event === "push" && target !== Number(env.CHARACTER_APP_ID) && await known(target), body;
   if (!row) {
-    // The island's App's own webhook names the App, not the repository: the body names it, by its id.
-    let body = null;
-    try { body = JSON.parse(await readBody(request, PUSH_BYTES) || "null"); } catch { /* Not one. */ }
-    const r = body?.repository;
-    if (Number.isSafeInteger(r?.id) && r.id > 0)
-      row = await env.DB.prepare("SELECT p.id, p.login FROM character_repos c JOIN players p ON p.id = c.player_id WHERE c.repo_id = ?").bind(r.id).first();
+    try { body = JSON.parse(await readBody(request, PUSH_BYTES) || "null"); } catch { /* Ignore malformed hints. */ }
+    if (event === "push") row = await known(body?.repository?.id);
   }
-  if (row) {
+  if (row && (row.last_login_at || !row.installation_id)) {
     const now = Math.floor(Date.now() / 1000);
     if (await claim(env, row.id, now, now - NUDGE_GAP_S)) ctx?.waitUntil(syncRepository(env, row).catch(() => {}));
-  }
+  } else if (ctx) ctx.waitUntil(nudgeInstallation(env, row?.installation_id || body?.installation?.id).catch(() => {}));
   return json({ ok: true }, 202);
 };
 

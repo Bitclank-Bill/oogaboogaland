@@ -823,3 +823,74 @@ test("rule: only a full HQ reopens stale rooms, protecting recent visits, team w
   await DB.batch(publishRoom(DB, 100, 777, { ...layout, room: other }, open.get(other).id));
   assert.equal((await roomRows(DB)).find(row => row.room_key === other).id, 100, "direct GitHub claim");
 });
+
+const installationFixture = t => {
+  const s = setup(t), { DB, gh } = s;
+  DB.raw.exec("DELETE FROM players WHERE id = 100");
+  withApp(t, s);
+  const inner = globalThis.fetch;
+  const installation = { id: 9, account: { id: 100, type: "User", login: "w-s-bitcoin" } };
+  Object.assign(gh, { name: "ooga", folder: "character", manifest: '{"standard":2,"characters":[],"mainRoom":true}',
+    room: '{"format":1,"room":"HQ-13"}', installs: [installation], lookups: [] });
+  globalThis.fetch = async (url, init) => {
+    const u = new URL(url);
+    if (u.pathname === "/app/installations" || u.pathname === "/app/installations/9") {
+      assert.match(init.headers.authorization, /^Bearer ey/);
+      gh.lookups.push(u.pathname + u.search);
+      return u.search ? Response.json(gh.installs) : gh.installs.includes(installation) ? Response.json(installation) : new Response("", { status: 404 });
+    }
+    return inner(url, init);
+  };
+  return { ...s, installation };
+};
+
+test("contract: an App installation can publish a room without login, catch missed pushes and withdraw on removal", async t => {
+  const { DB, env, gh } = installationFixture(t);
+  const { scanInstallations } = await import("../src/character-repos.js");
+  const hint = JSON.stringify({ installation: { id: 9, account: { id: 200, login: "someone" } }, repository: { id: 888 } });
+  await push(env, { "x-github-event": "installation" }, hint);
+  assert.equal(DB.raw.prepare("SELECT last_login_at FROM players WHERE id = 100").get()?.last_login_at, 0);
+  assert.equal(DB.raw.prepare("SELECT player_id FROM main_room_claims").get()?.player_id, 100);
+  assert.equal(DB.raw.prepare("SELECT count(*) n FROM sessions").get().n, 0);
+  await push(env, { "x-github-event": "installation_repositories" }, hint);
+  assert.equal(gh.lookups.length, 1);
+  DB.raw.exec("UPDATE character_repos SET checked_at = 0");
+  gh.head = SHA(3); gh.files[gh.head] = CANONICAL;
+  gh.manifest = '{"standard":2,"characters":["w-s-bitcoin"],"mainRoom":true}';
+  await scanInstallations(env);
+  assert.equal(DB.raw.prepare("SELECT digest FROM character_published").get()?.digest, DIGEST);
+  assert.equal(DB.raw.prepare("SELECT count(*) n FROM character_update_notices").get().n, 0);
+  assert.equal(gh.tokens.length + gh.writes.length, 0);
+  gh.installs = [];
+  DB.raw.exec("UPDATE character_installations SET checked_at = 0");
+  await scanInstallations(env);
+  for (const table of ["character_installations", "character_published", "character_repos", "main_room_claims"])
+    assert.equal(DB.raw.prepare("SELECT count(*) n FROM " + table).get().n, 0, table);
+  assert.equal(DB.raw.prepare("SELECT id FROM players WHERE id = 100").get(), undefined);
+});
+
+test("rule: consent, public ownership, a manifest and a fresh installation after deletion are required", async t => {
+  const { DB, env, gh, installation } = installationFixture(t);
+  const { scanInstallations } = await import("../src/character-repos.js");
+  const player = () => DB.raw.prepare("SELECT id FROM players WHERE id = 100").get();
+  gh.installed = false;
+  await scanInstallations(env);
+  assert.equal(player(), undefined);
+  gh.installed = true; gh.owner = 200;
+  await scanInstallations(env);
+  assert.equal(player(), undefined);
+  gh.owner = 100; const valid = gh.manifest;
+  gh.manifest = "broken";
+  await scanInstallations(env);
+  assert.equal(player(), undefined);
+  gh.manifest = valid;
+  gh.installs = Array(5).fill({ id: 11, account: { id: 88, login: "org", type: "Organization" } });
+  await scanInstallations(env);
+  gh.installs = [installation];
+  await scanInstallations(env);
+  assert.match(gh.lookups.at(-1), /page=2$/);
+  assert.equal(player()?.id, 100);
+  DB.raw.exec("DELETE FROM players WHERE id = 100");
+  await scanInstallations(env);
+  assert.equal(player(), undefined);
+});

@@ -56,7 +56,12 @@ export const ensureChatPlayer = (db, { id, login }) =>
     .bind(id, login, nowSeconds()).run();
 
 export const deleteChatOnlyPlayer = (db, id) =>
-  db.prepare("DELETE FROM players WHERE id = ?1 AND last_login_at = 0").bind(id).run();
+  db.batch([
+    db.prepare(`DELETE FROM players WHERE id = ?1 AND last_login_at = 0
+      AND NOT EXISTS (SELECT 1 FROM character_installations WHERE player_id = ?1)`).bind(id),
+    // A player who also published through the App still owns their files.
+    db.prepare("UPDATE players SET display = NULL WHERE id = ?1 AND last_login_at = 0").bind(id),
+  ]);
 
 export const getPlayer = (db, id) => db.prepare("SELECT * FROM players WHERE id = ?1").bind(id).first();
 
