@@ -1592,6 +1592,9 @@
   // Whether the primary is held, planted and slung as an axe: the character's own is, by its `stoneAxe` trait; a place's
   // weapon in its stead (`setClub`) never is, and is carried as on any other Ooga.
   const heldAsAxe = (cave) => cave.traits.stoneAxe && !cave.ownClub;
+  // A character's own club whose geometry is `keptInHand` (YellowBrokeIt's can) is a thing carried, not only a weapon:
+  // a place with no weapons (`parkWeapons`) leaves it in the hand, with nothing to swing. A worn or place weapon never is.
+  const clubInHand = (cave) => cave.weapon.primaryOwned || !!cave.weapon.parked && !!cave.parts.club.geometry.keptInHand;
   const carryingAxe = (cave, controlled) => cave.weapon.primaryOwned && heldAsAxe(cave) && cave.root.visible && cave.state !== "sleeping"
     && (controlled ? !cave.weapon.equipped : cave.state === "chilling")
     && !cave.weapon.aiming && cave.weapon.meleeTime <= 0 && !cave.weapon.reloading && !cave.weapon.reloadHandoff
@@ -2849,7 +2852,7 @@
         (slungClub ? -0.3 : raisedPrimary ? 0.15 : 0.08) * h);
       setVec(parts.club.rotation, slungClub ? heldAsAxe(cave) ? 0 : CLUB_SLING_TILT : raisedPrimary ? 0 : cave.clubCarry.x,
         slungClub || raisedPrimary ? 0 : cave.clubCarry.y || 0, slungClub ? CLUB_SLING_ANGLE : raisedPrimary ? Math.PI / 2 : cave.clubCarry.z);
-      if (cave.modelled && !slungClub && !raisedPrimary && clubParent === parts.armR && (w.primaryOwned && !atControls || !parts.forearmR.studyElbow && cave.elbow.walk === undefined)) {
+      if (cave.modelled && !slungClub && !raisedPrimary && clubParent === parts.armR && (clubInHand(cave) && !atControls || !parts.forearmR.studyElbow && cave.elbow.walk === undefined)) {
         // A modelled arm bends at the elbow until the forearm is square to what the hand carries, and the grip goes
         // with the hand. A forearm that leans further than that at rest stays there, and what it carries leans
         // less to stay square to the fist.
@@ -2919,7 +2922,7 @@
         sideSling ? parts.club.position.z : clubRearContact(cave, parts.torso, cave.clubTorsoBounds));
       if (contact !== Infinity) parts.club.position.z = contact;
     }
-    parts.club.visible = w.primaryOwned && !atControls && (slungClub || !drawn);
+    parts.club.visible = clubInHand(cave) && !atControls && (slungClub || !drawn);
     if (!primaryReady) cave.comboTwist = cave.comboSpin = cave.comboStroke = 0;
     // A cast's pose is laid on afresh each frame it lasts (`swingArm`); its left arm handed back as it was.
     if (cave.castOn) {

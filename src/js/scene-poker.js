@@ -2422,6 +2422,38 @@
     }
     return p.x !== x || p.y !== y || p.z !== z;
   };
+  // Along the promenade the orbit can start on the far side of the mirror's
+  // marble back or inside the ice. Slide the eye up the outside, keeping the
+  // pilot's requested orbit intact for the turn away from the wall.
+  const promenadeView = () => {
+    const a=avatar.root.position, G=BL.pokerGlazing, L=BL.pokerGalleryLifts, B=BL.pokerTreasury.bounds;
+    const feet=a.y-avatar.baseY;
+    // Leave flights beyond the walkway and the galleries' through-ice views alone.
+    if(feet<0 || feet>=B.deck || Math.abs(a.z)>G.TERRACE.endOut || pilot.view!=="orbit" || pilot.looking || pilot.closeMix)return;
+    const p=camera.position,t=camera.target,x=p.x,z=p.z;
+    let weight,eyeX=x,eyeZ=z;
+    if(a.z>G.END_Z){
+      const M=BL.bifrostModels, arch=M.WINDOW.halfW+M.FRAME.band+M.FRAME.course;
+      weight=clamp((arch+pilot.orbit.dist+1-Math.abs(a.x))*.5,0,1);
+      eyeZ=clamp(z,G.SILL.endOuter,G.RAIL.z-.2);
+    }else if(a.z<B.z1+2 && (a.x>B.x1 || a.x<B.x0)){
+      // Both ice returns have a lantern at the corner. Hold the eye
+      // inside that corner until the player walks on towards the lifts.
+      const east=a.x>0,wing=BL.pokerFloor.WEST_EXTENSION,side=east?a.x:-a.x-wing;
+      weight=clamp((B.z1+2-a.z)*.5,0,1)*clamp((L.edge-side)*.5,0,1);
+      const inner=Math.min(G.SILL.outer,side),outer=Math.max(G.RAIL.x,side);
+      eyeX=east?clamp(x,inner,outer):-clamp(-x-wing,inner,outer)-wing;
+      eyeZ=Math.max(z,Math.min(a.z,L.rear));
+    }else return;
+    if(!weight || eyeX===x && eyeZ===z)return;
+    weight*=Math.min(1,(B.deck-feet)*.5);
+    p.x=x+(eyeX-x)*weight;p.z=z+(eyeZ-z)*weight;
+    // Keep the orbit radius even at minimum zoom. Look slightly ahead
+    // when the eye is above the player so a turn keeps its heading.
+    const lost=(x-t.x)**2+(z-t.z)**2-(p.x-t.x)**2-(p.z-t.z)**2;
+    if(lost>0)p.y=t.y+Math.sqrt((p.y-t.y)**2+lost);
+    t.x+=(p.x-x)*.08;t.z+=(p.z-z)*.08;
+  };
   const constrainOrbit = () => {
     const p = camera.position, x = p.x, y = p.y, z = p.z;
     if (!clampCamera(p) || islandView()) return;
@@ -5019,7 +5051,8 @@
     const playerWorld = { level: 0, weapons: new Map(), magazine: { owned: false, count: 0, ammo: 0, carrier: null } };
     const shared = { root, input, hud, game: ctx.game, world: playerWorld, playerName: name, weaponsEnabled: false, fx, viewYaw: 0, autoLedgeJump: () => !roofLevel() && !roofApproach() && !BL.pokerGalleryLifts.inWell(avatar.root.position.x,avatar.root.position.z), outsideActors, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: ground, walkable: floorWalk, petKeepOff: (x,z,feet,reach,out) => { if(!salons?.high.deck.visible || !BL.pokerSalons.onDeck(x,z) || feet<BL.pokerSalons.ROOMS[2].y-.5)return false; const bz=salons.high.bear.pedestal.position.z,dz=z-bz,d=Math.hypot(x,dz),edge=BL.pokerIceBear.radius+reach+.15; if(d>=edge)return false; const ux=d>1e-6?x/d:0,uz=d>1e-6?dz/d:1;out.x=ux*(edge+.01);out.z=bz+uz*(edge+.01);out.yaw=Math.atan2(-uz,ux);return true; }, ceilingAt: (x,z,feet,cave) => Math.min(liftLintel(x,z,feet,cave.bodyRadius),undergroundCeiling(x,z,feet,cave), cave===avatar && salon<=0 && !(salon<0 && onChapelRoof(x,z,feet)) ? chapelCeiling(x,z,cave.bodyRadius) : Infinity), jetpackAllowed:terracePackAllowed, useNear: () => { if(blackjack?.active || blackjack?.approach(true) || liftRide || tubeRise>0 || bolt>=0 || htlcHud.shown)return true; if (carry.phase === HOLD) { throwNow(); return true; } if (scripted()) return true; if(salons.heirlooms?.modal)return true; if(loungeChair){sitLounge(loungeChair.node);return true;} if (avatar.hop > .18 && (salon===0 || avatar.jet)) return false; if(salon<0 && !seated && seatTable<0 && galleryLifts?.use())return true; if(salon<0 && !seated && seatTable<0 && journey?.use())return true; if(salon===0 && useLoungeItem())return true; const feet=avatar.root.position; if(salon<0 && !seated && seatTable<0 && basement.quantum.use(pilot,feet.x,feet.y-avatar.baseY,feet.z))return true; if(salon<0 && !seated && seatTable<0 && suiteVisit.use(feet.x,feet.y-avatar.baseY,feet.z))return true; const chair=chairNear(); if(chair){sitLounge(chair);return true;} const spectatorSeat=nearbyVisitorSeat(); if(spectatorSeat && sitOnFurniture(spectatorSeat))return true; const boothSeat=nearbyBoothSeat(); if(boothSeat && sitAtBooth(boothSeat))return true; if (nearPhoto()) { usePhoto(); return true; } if (nearWesternTree()) { readGreeting(); return true; } if (nearScope()) { useScope(); return true; } if (nearCashier()) { useCashier(); return true; } const ice=nearIce(); if(ice){useIce(ice);return true;} const door = nearDoor(); if (door >= 0) { useDoor(door); return true; } if (nearPackControl()) { chooseLoungePack(); return true; } if (roofLevel() || salon===0 && avatar.jet) return false; if (salon >= 0) return true; const i = nearPlacard(); if (i >= 0) openPlacard(i); else if (nearMusic()) openCredits(); else if (nearGame()) hud.toast(BL.pokerGames.WATCH_ONLY); else return false; return true; }, residentPose: cave => {
       // Walking to a chair, lifting, winding up and throwing, the scene poses the visitor's Ooga itself.
-      if(cave===avatar && blackjack?.pose())return true;
+      // At a card table the hands are on the cards: a club kept in hand (crew.js `clubInHand`) is put by until he stands.
+      if(cave===avatar && blackjack?.pose()){avatar.parts.club.visible=false;return true;}
       if(cave===avatar && (liftRide && !liftRide.walking || tubeRise>0 || journey?.moving))return true;
       if(cave===avatar && bridgeTime){
         const u=Math.min(1,(1.24-bridgeTime)/.30,bridgeTime/.28);
@@ -5033,6 +5066,7 @@
       if(cave===avatar && loungeChair){BL.pokerModels.sitPose(avatar, true);return true;}
       if (cave === avatar && scripted()) return true;
       if (!seated || cave !== avatar) return false;
+      avatar.parts.club.visible = false;
       BL.pokerModels.sitPose(avatar);
       if (heroChair >= 0) { seatPose(avatar, heroChair, avatar); avatar.root.rotation.y = seatFacing(); }
       // A peek's reach over the sitting pose, settled once it lets go, before the shuffle's fist takes the arm back.
@@ -5046,8 +5080,7 @@
     yield* BL.buildTasks.pause(slice);
     people = shared.crew = BL.crew.create(shared);
     for (const cave of people.cavemen.values()) {
-      cave.weapon.primaryOwned = cave.weapon.secondaryOwned = false;
-      people.selectWeapon(0, cave);
+      people.parkWeapons(cave);
       cave.parts.club.visible = cave.parts.gun.visible = false;
     }
     pilot.bind(shared); avatar = people.cavemen.get(name);
@@ -5146,7 +5179,8 @@
         (Math.abs(rec.x-BL.pokerRailway.cab)<5 && rec.z>=-BL.pokerRailway.pitch/2 && rec.z<=BL.pokerRailway.tailZ+BL.pokerRailway.pitch/2)===!!journey?.aboard,
       posed: (cave, feetY, rec, dt) => {
       if(cave.slotPress)slots.release(cave);
-      cave.parts.club.visible = cave.parts.gun.visible = false;
+      if (!cave.parts.club.geometry.keptInHand) cave.parts.club.visible = false;
+      cave.parts.gun.visible = false;
       const trip=rollerState?.trip;
       if(trip)for(const rider of trip.riders)if(rider.id===rec.id){
         peerRide(cave,rec,rider,trip,dt,rideTime);
@@ -5188,10 +5222,11 @@
         return;
       }
       if (Math.abs(rec.y - (rec.y > BL.rollerMotion.height/2 ? BL.rollerMotion.height : 0) - (BL.pokerModels.sitY(cave.traits.height) - BL.pokerModels.wireHip(cave))) < .035 && rec.y >= .02 &&
-          blackjack?.remotePose(cave,rec,dt)) return;
+          blackjack?.remotePose(cave,rec,dt)) { cave.parts.club.visible = false; return; }
       if (cave.blackjackSign) { BL.pokerTells.settle(cave); cave.blackjackSign = false; }
       const k = BL.pokerPresence.seatAt(pokerPlaces, BL.pokerModels.SEATS, rec.x, rec.y, rec.z);
       if (k >= 0 && owner[k] === rec) {
+        cave.parts.club.visible = false;
         BL.pokerModels.sitPose(cave);
         const t=Math.floor(k/9), table=pokerPlaces[t], hip=BL.pokerModels.chairHip(k%9,gameTables[t].chairAt[k%9],BL.pokerModels.seatFwd(cave),HIP);
         // Square to its chair, whatever yaw its pose carried (a pose sent mid-walk to the chair faces the way it walked).
@@ -5730,6 +5765,7 @@
     } else if (photo.active) photo.pose(); else if (telescope.active) telescope.pose(); else if(journey.aboard || journey.moving || journey.watching)journey.view(camera);
     else if(!galleryLifts.moving){
       constrainOrbit();
+      if(pilot.player===avatar && (promenade || roofLevel()))promenadeView();
       if(salon<0 && pilot.player===avatar && !roofLevel())journey.concourse(camera);
     }
     // Inside the moving panorama, keep the full train in range but cull

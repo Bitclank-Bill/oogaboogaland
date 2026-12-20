@@ -41,6 +41,8 @@
   // A remote strike's arm swing, raised then brought down, in seconds; and the scratch the gun hold works in.
   const SWING_TIME = 0.35;
   const MAX = 32;
+  // What a copy's `weapon.parked` reads while it shows no primary: parked on their own page, nothing to hand back here.
+  const REMOTE_PARKED = Object.freeze({});
   const EASE = 10;
   const SNAP = 8;
   const WALK_SPEED = 0.35;
@@ -475,6 +477,8 @@
       entry.lastHeld = held; entry.lastMode = mode;
       const flags = v ? v[3] : 1 | (held === 2 ? 2 : 0);
       w.primaryOwned = !!(flags & 1); w.secondaryOwned = !!(flags & 2); cave.jetpackOwned = !!(flags & 4);
+      // No primary on their page is theirs parked (crew.js `parkWeapons`) or a place's own put away: a club kept in hand still shows.
+      w.parked = flags & 1 ? null : REMOTE_PARKED;
       w.equipped = held === 2; w.primaryEquipped = held === 1; w.aiming = !!mode;
       w.ammo = weapon >> 3;
       parts.head.quaternion = null;
@@ -756,7 +760,7 @@
           signature(entry, rec);
           if (unarmed) {
             const { club, gun } = entry.cave.parts;
-            if (club) club.visible = false;
+            if (club && !club.geometry.keptInHand) club.visible = false;
             if (gun) gun.visible = false;
           }
           if (posed) posed(entry.cave, entry.cave.root.position.y - entry.baseY, rec, dt);
