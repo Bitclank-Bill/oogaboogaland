@@ -1266,7 +1266,13 @@ const visibilityStorageProof = async ({ compact = false, deferred = false } = {}
     }
     const unchanged = geos.every((g, i) => g.verts.length === original[i].length && g.verts.every((value, j) => Object.is(value, original[i][j])));
     const bounded = guides.entryRecords().length === 3 && guides.stats.boundaryBuilds > 0 && guides.entryRecords().filter(entry => entry.visible).every(entry => entry.boundaryNodes.length >= entry.geometry.counts.length * 4);
-    const storage = ${compact} ? bytes === count * 12 && guides.stats.triangleBytes === bytes : true;
+    // The small fans above store three 16-bit component offsets per triangle.
+    // Index width must follow vertex storage independently of triangle count.
+    const wide = B.characterVisibility.meshOf({ verts: new Float64Array(65541), faces: [{ i: [0, 1, 21846] }] });
+    const many = B.characterVisibility.meshOf({ verts: precise.verts, faces: new Array(65536).fill(precise.faces[0]) });
+    const storage = ${compact} ? bytes === count * 6 && guides.stats.triangleBytes === bytes
+      && wide.indices instanceof Uint32Array && wide.indices[2] === 65538 && wide.order instanceof Uint16Array
+      && many.indices instanceof Uint16Array && many.counts[0] === 65536 && many.order instanceof Uint32Array : true;
     const demand = ${deferred} ? initiallyUnbaked && guides.stats.triangles > 0 : true;
     const coverGeometry = { verts: [0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0, 0, 2, 1, 0, 3, 1, 0, 3, 0, 0], faces: [
       { i: [0, 1, 2], color: [1, 1, 1] }, { i: [0, 1, 3], color: [1, 1, 1] }, { i: [3, 4, 5, 6], color: [1, 1, 1] }
@@ -3122,7 +3128,7 @@ const { canopyCertificateProbe, canopyPileProbe } = (() => {
       const before = objects.stats.cameraCertificates, hidden = objects.concealed(target, actor, clear);
       const row = { name, hidden, rays, certificates: objects.stats.cameraCertificates - before, triangleBytes: objects.stats.triangleBytes, triangles: objects.stats.triangles };
       rows.push(row);
-      if (hidden !== expected || row.triangleBytes !== row.triangles * 12 || efficient && (rays > 2 || row.certificates < 1)) failures.push(row);
+      if (hidden !== expected || row.triangleBytes !== row.triangles * 6 || efficient && (rays > 2 || row.certificates < 1)) failures.push(row);
     };
     try {
       sample("nearby solid canopy covers the full target", true, true);
