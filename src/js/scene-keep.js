@@ -579,8 +579,9 @@
         if (k.S.chase === "islet") return L.isletDist(p.x, p.z) > -1.5 || (Math.abs(p.x) < 4.5 && p.z > DOCK.z0 - 1 && p.z < DOCK.z1 + 2);
         // Outpost's courtyard's: whoever walks it within the post's `aggro`, until they leave it.
         if (k.S.chase === "outpost") return L.inCourtyard(p.x, p.z) && Math.abs(feet - k.y) < 4 && (k.hunting || Math.hypot(p.x - k.x, p.z - k.z) < k.S.post.aggro);
-        // Citadel Island's yard's: whoever walks it, until they leave it.
-        if (k.S.chase === "yard") return L.inYard(p.x, p.z, 0) && Math.abs(feet - k.y) < 4;
+        // Cold Storj's: whoever walks inside its wall within the post's `aggro`, until they are its `leash` from the
+        // post or leave it.
+        if (k.S.chase === "storj") { const W = k.S.post; return L.inStorjWall(p.x, p.z) && Math.abs(feet - k.y) < 4 && Math.hypot(p.x - W.x, p.z - W.z) < W.leash && (k.hunting || Math.hypot(p.x - k.x, p.z - k.z) < W.aggro); }
         // One stood by the debug page's `spawn`: whoever comes within 30 m of it.
         if (k.S.chase === "near") return Math.hypot(p.x - k.x, p.z - k.z) < 30 && Math.abs(feet - k.y) < 6;
         // The wolves': whoever walks the castle island's ground outside its walls and off its bridges.
@@ -628,7 +629,7 @@
     s.first = firstVisit();
     if (!s.first) SKEL_POSTS.forEach((post) => s.foes.add({ ...SKEL, post }));
     // Shards' skeletons, trolls and blue and green skeletons, 
-    // its goblin sorcerers, and Outpost's courtyard's wraiths: the enemies the Keep object runs for everyone (keep-foes-sim.js
+    // its goblin sorcerers, Outpost's courtyard's wraiths and Cold Storj's blue Oogas: the enemies the Keep object runs for everyone (keep-foes-sim.js
     // `posts`, the same order), each its index there (`share`), standing where that says.
     FOES_SIM.posts().forEach((q, i) => s.foes.add({ ...SHARED_SPEC[q.kind], chase: q.chase, lazy: q.lazy, post: q.post, share: i }));
     // And one in the courtyard, at practice.
@@ -2630,15 +2631,16 @@
   // The ice wraith: the ember wraith in light blue and white (keep-models.js `wraith("ice")`), a level 3 enemy with
   // our level 3 sword, its own level's blow.
   const ICE_WRAITH = leveled(3, { ...WRAITH, kind: "keep-wraith-ice", name: "The ice wraith", tip: "An ice wraith · three cuts in a row, the last one all round", model: () => KM.wraith("ice") });
-  // The green Ooga (`ooga`): the island's default Ooga (the sculpted regular build, ooga-rig.js) in green skin, built
-  // and posed as another player's Ooga is (`oogaPose`), with our own level 2 sword (`armSpec`) swung through the crew's
-  // own cuts. It keeps Citadel Island's yard (keep-layout.js `YARD.foes`), the ember wraith's rules at level 3 with a
-  // level 2 enemy's blow, running as fast as a player walks; its cuts are the Keep object's (keep-foes-sim.js
-  // `greenooga`), a level 2 sword's three, each with the wraith's swoosh. Every copy looks alike: its look is hashed
-  // from one fixed name, and its stone from a fixed identity that names no account. It carries no rifle.
-  const GREEN_OOGA_SKIN = "#5c9a3e";
-  const greenOogaBody = () => {
-    const traits = { ...BL.characters.traitsFor("valhodl-green-ooga", "Green Ooga", true), skin: GREEN_OOGA_SKIN, slim: false, stoneIdentity: "obl:keep/green-ooga" };
+  // The blue Ooga (`ooga`): the island's default Ooga (the sculpted regular build, ooga-rig.js) in blue skin with
+  // white hair, the beard the hair's colour, built and posed as another player's Ooga is (`oogaPose`), with our own
+  // level 2 sword (`armSpec`) swung through the crew's own cuts. Twenty patrol inside Cold Storj's wall of dice
+  // (keep-layout.js `STORJ.foes`), the ember wraith's rules at level 3 with a level 2 enemy's blow, running as fast as
+  // a player walks; its cuts are the Keep object's (keep-foes-sim.js `blueooga`), a level 2 sword's three, each with
+  // the wraith's swoosh. Every copy looks alike: its look is hashed from one fixed name, and its stone from a fixed
+  // identity that names no account. It carries no rifle.
+  const BLUE_OOGA_LOOK = { skin: "#4a78c8", hair: "#f0f0ec" };
+  const blueOogaBody = () => {
+    const traits = { ...BL.characters.traitsFor("valhodl-blue-ooga", "Blue Ooga", true), ...BLUE_OOGA_LOOK, slim: false, stoneIdentity: "obl:keep/blue-ooga" };
     const cave = BL.models.caveman(traits);
     BL.crew.preparePresentation(cave);
     // Its elbows are its own: its free arm's bend follows its stride (`oogaPose`).
@@ -2648,19 +2650,15 @@
     cave.root.sightHidden = true;
     return cave;
   };
-  const GREEN_OOGA = { ...leveled(3, { ...WRAITH, kind: "keep-ooga-green", name: "The green Ooga", tip: "A green Ooga · a level 2 sword, three cuts in a row, the last one all round", ooga: true, model: greenOogaBody, dims: null,
-    walk: 2.6, run: BL.pilot.WALK.speed, near: 2.6, accel: 20, r: 0.45, tall: 2.2, pick: 1.2, chase: "yard",
-    combo: { cuts: BL.keepFoesSim.AI.greenooga.combo.cuts.map((c, i) => ({ ...WRAITH.combo.cuts[i], ...c })) } }), blow: FOE_LEVELS[2].blow };
-  // The giant green Ooga: the green Ooga stood `scale` times its size (keep-foes-sim.js `greengiant`), as hard to
-  // bring down and hitting as hard with the same sword and cuts; where it stops, what it stands in and what its sword
-  // reaches are that many times as far.
-  const GIANT_OOGA = (({ scale, near, far, r, reach, tall }) => ({ ...GREEN_OOGA, kind: "keep-ooga-giant", name: "The giant green Ooga", tip: "A giant green Ooga · three times the size, a level 2 sword, three cuts in a row, the last one all round", scale, near, far, r, reach, tall, pick: GREEN_OOGA.pick * scale }))(BL.keepFoesSim.AI.greengiant);
+  const BLUE_OOGA = { ...leveled(3, { ...WRAITH, kind: "keep-ooga-blue", name: "The blue Ooga", tip: "A blue Ooga · a level 2 sword, three cuts in a row, the last one all round", ooga: true, model: blueOogaBody, dims: null,
+    walk: 2.6, run: BL.pilot.WALK.speed, near: 2.6, accel: 20, r: 0.45, tall: 2.2, pick: 1.2, chase: "storj",
+    combo: { cuts: BL.keepFoesSim.AI.blueooga.combo.cuts.map((c, i) => ({ ...WRAITH.combo.cuts[i], ...c })) } }), blow: FOE_LEVELS[2].blow };
   // Every kind of enemy by its `kind`, and what its tooltip says: its line and its level.
-  const FOE_KINDS = new Map([SKEL, BLUE_SKEL, GREEN_SKEL, FROST_SKEL, WOLF, YELLOW_OGRE, GOBLIN, WRAITH, ICE_WRAITH, GREEN_OOGA, GIANT_OOGA, OGRE, TROLL].map((S) => [S.kind, S]));
+  const FOE_KINDS = new Map([SKEL, BLUE_SKEL, GREEN_SKEL, FROST_SKEL, WOLF, YELLOW_OGRE, GOBLIN, WRAITH, ICE_WRAITH, BLUE_OOGA, OGRE, TROLL].map((S) => [S.kind, S]));
   // The enemies the Keep object runs (keep-foes-sim.js), by the kind its `posts` names, and the rules each takes from
   // it: a page whose numbers differ from the server's would draw them moving and striking otherwise than they do.
   const FOES_SIM = BL.keepFoesSim;
-  const SHARED_SPEC = { skeleton: SHARDS_SKEL, blue: BLUE_SKEL, green: GREEN_SKEL, frost: FROST_SKEL, yellow: YELLOW_OGRE, wolf: WOLF, troll: TROLL, goblin: GOBLIN, wraith: WRAITH, icewraith: ICE_WRAITH, greenooga: GREEN_OOGA, greengiant: GIANT_OOGA };
+  const SHARED_SPEC = { skeleton: SHARDS_SKEL, blue: BLUE_SKEL, green: GREEN_SKEL, frost: FROST_SKEL, yellow: YELLOW_OGRE, wolf: WOLF, troll: TROLL, goblin: GOBLIN, wraith: WRAITH, icewraith: ICE_WRAITH, blueooga: BLUE_OOGA };
   {
     const same = (a, b) => typeof a === "number" ? typeof b === "number" && Math.abs(a - b) < 1e-9 : a === b;
     const KEYS = ["level", "hp", "respawn", "walk", "run", "near", "far", "accel", "turn", "r", "swing", "reach", "arc", "at", "grace", "tall"];
@@ -2725,8 +2723,8 @@
   };
   // An Ooga's measures as the enemies' code reads them, from its body as built.
   const oogaDims = (cave) => { const h = BL.crew.bodyHeightOf(cave); return { hip: h * 0.5, neck: h * 0.85, height: h }; };
-  // An Ooga's run (`oogaPose`). Its stride turns `stride` radians a metre it covers at its own size (four footfalls a
-  // second at a full run), and its body rises `bounce` of its height between footfalls. Its upper arms hang `back` and
+  // An Ooga's run (`oogaPose`). Its stride turns `stride` radians a metre it covers (four footfalls a second at a
+  // full run), and its body rises `bounce` of its height between footfalls. Its upper arms hang `back` and
   // swing `swing` either way against its legs, the one with the sword `sword` of that, and its free arm's elbow folds
   // to `fold`, `pump` more as the arm comes forward and less as it goes back, easing there at `ease` a second.
   const OOGA_RUN = { stride: 1.6, bounce: 0.045, back: 0.25, swing: 0.75, sword: 0.6, fold: 1.3, pump: 0.2, ease: 16 };
@@ -2735,19 +2733,18 @@
     const k = { frozen: 0, held: 0, S, D, root: createNode({ position: { x: S.post.x, y: 0, z: S.post.z } }), x: S.post.x, z: S.post.z, y: 0, yaw: S.post.yaw, v: 0, phase: 0, swing: -1, next: 1, struck: false, stuck: 0, grace: S.grace, hp: S.hp, dead: -1, flash: 0, stagger: 0, leapT: -1, leapNext: 2, lift: 0, liftV: 0, lx0: 0, lz0: 0, ly0: 0, lx1: 0, lz1: 0, ly1: 0, shove: 0, shoveX: 0, shoveZ: 0, legs: [], knees: [], cape: null };
     k.y = env.ground(k.x, k.z, S.post.y === undefined ? 4 : S.post.y + 0.5); k.root.position.y = k.y; k.root.rotation.y = k.yaw;
     if (S.ooga) {
-      // An Ooga's body under the root as built (its hip its own height over the feet), armed once the crew is there,
-      // and stood `scale` times its size as a scaled wolf is: it is posed in its own metres under a scaled root, and
-      // what the rest reads of its size (`k.D`) is scaled with it. Its cuts' swooshes read the root, where it stands.
-      const big = S.scale || 1;
-      k.cave = P; k.armed = false; k.body = P.parts.torso; k.cut = 0; k.hop = 0; k.big = big; k.baseY = P.root.position.y; k.bounce = D.height * OOGA_RUN.bounce; k.hang = k.fold = P.elbow.relaxed;
-      k.root.scale.x = k.root.scale.y = k.root.scale.z = big;
-      k.D = { hip: D.hip * big, neck: D.neck * big, height: D.height * big };
-      k.fxCave = { root: k.root, traits: { height: k.D.hip * 4 }, comboSpin: 0, comboStroke: 0 };
+      // An Ooga's body under the root as built (its hip its own height over the feet), armed once the crew is there.
+      // Its cuts' swooshes read the root, where it stands.
+      k.cave = P; k.armed = false; k.body = P.parts.torso; k.cut = 0; k.hop = 0; k.baseY = P.root.position.y; k.bounce = D.height * OOGA_RUN.bounce; k.hang = k.fold = P.elbow.relaxed;
+      k.fxCave = { root: k.root, traits: { height: D.hip * 4 }, comboSpin: 0, comboStroke: 0 };
       if (!P.shoulder) P.shoulder = { yaw: 0 };
       addChild(k.root, P.root);
       addChild(env.root, k.root);
       env.input.add(k.body, { kind: S.kind }, { radius: S.pick });
       env.targets.push(k.body);
+      // Stood at its post as one coming back is, so it starts on its patrol and, `eager`, with no grace, as the Keep
+      // object's do.
+      foeHome(k);
       st.foes.push(k);
       return;
     }
@@ -2893,12 +2890,12 @@
     { after: 0.4, arc: 4, reach: 0.2, hard: 2, push: 2.2, tilt: 0, spin: Math.PI * 2, life: 1, lead: 0.16 },
     { after: 0.88, arc: 0, reach: 0, hard: 2, push: 0, tilt: Math.PI / 2, slam: true },
   ];
-  // The green Ooga's cuts are a level 2 sword's (keep-foes-sim.js `greenooga`): each as long as the crew plays that
+  // The blue Ooga's cuts are a level 2 sword's (keep-foes-sim.js `blueooga`): each as long as the crew plays that
   // step, landing when ours lands, over our arc (the spin all round). A crew change that moves them throws here.
   const OOGA_RECOVER = (() => { const s = BL.crew.strikeOf(null, 0, "combo"); return s.total - s.strike; })();
-  GREEN_OOGA.combo.cuts.forEach((c, i) => {
+  BLUE_OOGA.combo.cuts.forEach((c, i) => {
     const s = BL.crew.strikeOf(null, i, "combo"), u = CUTS[i];
-    if (Math.abs(c.swing - s.total) > 1e-9 || Math.abs(c.at * c.swing - u.after) > 1e-9 || (c.all ? u.arc < Math.PI : c.arc !== u.arc)) throw new Error(`keep-foes-sim.js greenooga cut ${i} differs from a level 2 sword's`);
+    if (Math.abs(c.swing - s.total) > 1e-9 || Math.abs(c.at * c.swing - u.after) > 1e-9 || (c.all ? u.arc < Math.PI : c.arc !== u.arc)) throw new Error(`keep-foes-sim.js blueooga cut ${i} differs from a level 2 sword's`);
   });
   // The slam (the fourth cut) as the blade meets the ground: the view shaken, every enemy within SLAM.reach of the
   // Ooga struck and thrown SLAM.throw further out, rock and dust flung up and white rings rolling out over the ground
@@ -5224,19 +5221,21 @@
     bipedPose(k, dt, elapsed, here, p, air);
   };
   // An Ooga's pose (`S.ooga`), as another player's Ooga is posed (remote-players.js `pose`, `remoteArms`): the crew's
-  // stride at the pace it goes, a walk's at its walk and a sprint's at its run, a step as long as its body is large,
-  // and its sword carried in its hand; in a cut the crew's own swing of that step of a level 2 sword, played from how
+  // stride at the pace it goes, a walk's at its walk and a sprint's at its run, and its sword carried in its hand; in a cut the crew's own swing of that step of a level 2 sword, played from how
   // far the cut has got, the body's twist and the spin turning its parts as the crew turns them. At a run it runs as
   // a person does (`OOGA_RUN`): its arms pump against its legs with the free elbow folded, and its body rises
   // between footfalls, both feet off the ground, and is down again as each foot takes its weight. Its sword is put in
-  // its hand the first time the crew is there to do it.
-  const OOGA_STAND = 0.3;
+  // its hand the first time the crew is there to do it. Further than `OOGA_FAR` from the visitor (the Keep object's
+  // own reach, keep-foes-sim.js `AWAKE`) it keeps the pose it has, where it stands.
+  const OOGA_STAND = 0.3, OOGA_FAR = 160;
   const oogaPose = (k, dt, elapsed) => {
     const cave = k.cave, w = cave.weapon, parts = cave.parts, people = env.crew(), r = k.root, S = k.S, R = OOGA_RUN;
     if (!k.armed && people) { people.setClub(cave, armSpec("sword", 2, cave.traits.height)); cave.keepArm = "sword:2"; cave.keepSkin = skinAt("sword", 2); cave.keepLevel = 2; k.armed = true; }
     r.position.x = k.x; r.position.z = k.z; r.position.y += (k.y + k.lift + (k.swing >= 0 && k.hop || 0) - r.position.y) * Math.min(1, dt * 14); r.rotation.y = k.yaw;
+    const me = people && people.player && people.player.root.position;
+    if (k.armed && me && (Math.abs(me.x - k.x) > OOGA_FAR || Math.abs(me.z - k.z) > OOGA_FAR)) return;
     const moving = k.v > OOGA_STAND, run = moving ? clamp((k.v - S.walk) / (S.run - S.walk), 0, 1) : 0;
-    if (moving) { k.phase += k.v / k.big * dt * R.stride; BL.crew.poseGait(cave, BL.crew.GAIT.walk, k.phase, run); }
+    if (moving) { k.phase += k.v * dt * R.stride; BL.crew.poseGait(cave, BL.crew.GAIT.walk, k.phase, run); }
     else { k.phase = 0; BL.crew.poseGait(cave, BL.crew.GAIT.stand); }
     const step = Math.sin(k.phase);
     if (moving) {
@@ -5349,7 +5348,7 @@
   };
   /** A FUD Island enemy of `kind` at `level`, the object's index for it `share`, standing at `post`. */
   const fudSpec = (kind, level, share, post) => { const S = FUD_SPECS[kind], L7 = FOE_LEVELS[level]; return { ...S, level, hp: L7.hp * (S.tough || 1), blow: L7.blow + (S.hard || 0), bounty: Math.round(L7.bounty * (S.tough ? 2 : 0.5)), share, post }; };
-  BL.keepFoes = { LIGHTNING, create: foeWorld, fudSpec, LEVELS: FOE_LEVELS, KINDS: FOE_KINDS, tip: foeTip, OGRE, YELLOW_OGRE, SKEL, BLUE_SKEL, GREEN_SKEL, TROLL, WOLF, GOBLIN, WRAITH, ICE_WRAITH, GREEN_OOGA, GIANT_OOGA };
+  BL.keepFoes = { LIGHTNING, create: foeWorld, fudSpec, LEVELS: FOE_LEVELS, KINDS: FOE_KINDS, tip: foeTip, OGRE, YELLOW_OGRE, SKEL, BLUE_SKEL, GREEN_SKEL, TROLL, WOLF, GOBLIN, WRAITH, ICE_WRAITH, BLUE_OOGA };
 
   // The lanterns under the keep's balconies, three times a lantern's size on their chains, each hung from a pivot
   // under the deck's edge and swinging slowly about it (`swing`); `light(x, y, z, glass)` lights each where it hangs.

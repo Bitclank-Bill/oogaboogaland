@@ -308,34 +308,34 @@ test("rule: the Keep runs the land's enemies for whoever stands near them, and n
   game.message(a, keep.parse({ t: "pos", off: 1 }));
 });
 
-test("rule: Citadel Island's green Oogas and its giants come after whoever walks its yard and cut in a level 2 sword's chain of three, and leave alone whoever stays outside", () => {
-  const F = globalThis.BL.keepFoesSim, L = globalThis.BL.keepLayout, f = F.posts().findIndex((p) => p.kind === "greenooga"), q = F.posts()[f].post;
-  assert.ok(f >= 0 && F.posts()[f].chase === "yard", "the yard keeps them, after every other enemy");
-  const run = (x, z, f) => {
+test("rule: Cold Storj's blue Oogas patrol inside its wall of dice, come after whoever walks near one there and cut in a level 2 sword's chain of three, and leave alone whoever stays outside the wall", () => {
+  const F = globalThis.BL.keepFoesSim, L = globalThis.BL.keepLayout, S = L.STORJ, f = F.posts().findIndex((p) => p.kind === "blueooga"), q = F.posts()[f].post;
+  assert.ok(f >= 0 && F.posts().slice(f).every((p) => p.kind === "blueooga" && p.chase === "storj" && p.post.patrol.length > 2), "the wall keeps them on patrol, after every other enemy");
+  const run = (x, z, steps = 60) => {
     const game = keep.create(), a = { id: 1 };
     game.join(a);
     game.message(a, keep.parse({ t: "pos", x, y: 0, z }));
     const cuts = [];
-    let now = 1e6, row = null;
-    for (let i = 0; i < 60; i++) {
+    let now = 1e6, row = null, moved = 0;
+    for (let i = 0; i < steps; i++) {
       game.step(now += 100);
-      row = game.state().land.rows.find((r) => r[0] === f) || row;
+      const r = game.state().land.rows.find((r) => r[0] === f);
+      if (r && row) moved += Math.hypot(r[1] - row[1], r[2] - row[2]);
+      row = r || row;
       if (row && row[6] >= 0 && cuts.at(-1) !== row[7]) cuts.push(row[7]);
     }
     game.message(a, keep.parse({ t: "pos", off: 1 }));
-    return { row, cuts };
+    return { row, cuts, moved };
   };
-  const inside = run(q.x, q.z - 6, f);
-  assert.ok(L.inYard(q.x, q.z - 6, 0), "that stand is in the yard");
-  assert.equal(inside.row[10], 1, "it hunts the player in the yard at once");
+  // A step in from its post toward the island's middle.
+  const ix = q.x + (S.x - q.x) * 0.08, iz = q.z + (S.z - q.z) * 0.08, inside = run(ix, iz);
+  assert.ok(L.inStorjWall(ix, iz), "that stand is inside the wall");
+  assert.equal(inside.row[10], 1, "it hunts the player near it at once");
   assert.deepEqual(inside.cuts.slice(0, 3), [0, 1, 2], "its cuts come as a chain: slash, sweep, spin");
-  const outside = run(0, L.GATE.front + 4, f);
-  assert.ok(!outside.row || outside.row[10] === 0, "one outside the gate is left alone");
-  // A giant, three times the size: from where a green Ooga's sword would not reach, the same chain.
-  const g = F.posts().findIndex((p) => p.kind === "greengiant"), far = F.AI.greenooga.reach + 2, giant = run(F.posts()[g].post.x, F.posts()[g].post.z + far, g);
-  assert.ok(g > f && F.posts()[g].chase === "yard" && L.inYard(F.posts()[g].post.x, F.posts()[g].post.z + far, 0), "the yard keeps the giants too, after the green Oogas");
-  assert.deepEqual(giant.cuts.slice(0, 3), [0, 1, 2], "a giant cuts in the same chain from further off");
-  assert.ok(!run(0, L.GATE.front + 4, g).row?.[10], "and leaves alone one outside the gate");
+  // Outside the wall, past the dice, it walks its stretch and takes no one.
+  const ox = q.x + (q.x - S.x) * 0.15, oz = q.z + (q.z - S.z) * 0.15, outside = run(ox, oz, 120);
+  assert.ok(!L.inStorjWall(ox, oz) && outside.row[10] === 0, "one outside the wall is left alone");
+  assert.ok(outside.moved > 5 && outside.cuts.length === 0, "and it walks its patrol meanwhile");
 });
 test("rule: a saved copy keeps the sailing weapons bought and refuses one it does not know", () => {
   const P = globalThis.BL.keepProgress;

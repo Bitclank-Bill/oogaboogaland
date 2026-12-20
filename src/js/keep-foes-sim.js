@@ -1,13 +1,13 @@
 // Valhodl's land enemies as the server runs them (worker/src/games/keep.js), so every player in the land sees the same
 // ones: Shards' skeletons, trolls, blue and green skeletons and its two
-// roaming goblin sorcerers, the ember and ice wraiths of Outpost Island's courtyard and the green Oogas of Citadel
-// Island's yard and its two giants, in `posts()`'s order, each one's
+// roaming goblin sorcerers, the ember and ice wraiths of Outpost Island's courtyard and the blue Oogas on patrol
+// inside Cold Storj's wall of dice, in `posts()`'s order, each one's
 // index there the `f` every message names (the islet's skeletons and the keep's halls stay each page's own). Pure and loadable in Node
 // (keep-layout.js's queries), seeded (`mulberry32`) and stepped in fixed `STEP`s.
 //
 // `AI` is how each kind moves and fights, scene-keep.js's specs' numbers (the page checks its own against these at
 // load and throws on a difference); the page keeps how each looks. Each enemy comes after the nearest player its rules
-// allow (`chase`: Shards' near it, Outpost's courtyard near it, Citadel's yard anywhere in it, Cold Storj's on that island), walking or running, turns to them,
+// allow (`chase`: Shards' near it, Outpost's courtyard near it, Cold Storj's inside its wall near it), walking or running, turns to them,
 // and within reach swings, chains its cuts, leaps (an ogre), takes them in its jaws (a wolf) or fires (a troll, a
 // goblin); what lands on a player is each page's to work out from what it shows (a blow as the swing comes down, a
 // leap's landing, a shot's flight), but for a wolf's grab, which names whom it took (`grab`). A shot is an event
@@ -66,8 +66,8 @@
   };
   // The ice wraith: the ember wraith in light blue and white at level 3, with a level 3 sword, its own level's blow.
   AI.icewraith = at(3, { ...AI.wraith });
-  // The green Ooga: the island's default Ooga in green with our own level 2 sword, at level 3 with a level 2 enemy's
-  // blow (as the ember wraith's sword is). It runs as fast as a player walks (pilot.js `WALK.speed`) and swings our
+  // The blue Ooga: the island's default Ooga in blue, white haired and bearded, with our own level 2 sword, at level 3
+  // with a level 2 enemy's blow (as the ember wraith's sword is). It runs as fast as a player walks (pilot.js `WALK.speed`) and swings our
   // sword's three cuts as a level 2 sword swings them: each as long as its strike and recovery (crew.js `COMBO`'s
   // `strike` with `MELEE_RECOVER`), landing when ours lands (scene-keep.js `CUTS`' `after`) over our arc, the spin
   // all round. scene-keep.js checks these against crew.js as it loads.
@@ -75,11 +75,7 @@
     const swing = strike + 0.112;
     return arc ? { swing, at: after / swing, arc } : { swing, at: after / swing, all: true };
   });
-  AI.greenooga = { ...at(3, { ...AI.wraith, walk: 2.6, run: 7.75, near: 2.6, accel: 20, r: 0.45, tall: 2.2, combo: { cuts: OUR_CUTS } }), blow: LEVELS[2].blow };
-  // The giant green Ooga: the green Ooga `scale` times the size, as hard to bring down, hitting as hard and running
-  // as fast; where it stops, what it stands in and what its sword reaches are that many times as far.
-  const GIANT = 3;
-  AI.greengiant = { ...AI.greenooga, scale: GIANT, near: AI.greenooga.near * GIANT, far: AI.greenooga.far * GIANT, r: AI.greenooga.r * GIANT, reach: AI.greenooga.reach * GIANT, tall: AI.greenooga.tall * GIANT };
+  AI.blueooga = { ...at(3, { ...AI.wraith, walk: 2.6, run: 7.75, near: 2.6, accel: 20, r: 0.45, tall: 2.2, combo: { cuts: OUR_CUTS } }), blow: LEVELS[2].blow };
   // FUD Island's (src/js/keep-fud.js gives each its level's hit points and blow, `tough` times and `hard` more): the
   // banker, a skeleton's rules in a suit; the bank chairman, half again a banker's size, slower and heavier; and the
   // gravedigger, a skeleton with a shovel that also throws dirt (`toss`: its first throw `first` s after it takes
@@ -101,10 +97,9 @@
     // Outpost Island's courtyard's: its ember wraiths, then its ice wraiths.
     L.OUTPOST.foes.wraiths.forEach((post) => put("wraith", "outpost", true, post));
     L.OUTPOST.foes.iceWraiths.forEach((post) => put("icewraith", "outpost", true, post));
-    // Citadel Island's yard's two green Oogas and then its two giants, each added last, so every enemy before them
-    // keeps its index.
-    L.YARD.foes.oogas.forEach((post) => put("greenooga", "yard", true, post));
-    L.YARD.foes.giants.forEach((post) => put("greengiant", "yard", true, post));
+    // Cold Storj's blue Oogas, each on patrol round its own stretch inside the wall (its post's `patrol`), added last,
+    // so every enemy before them keeps its index.
+    L.STORJ.foes.oogas.forEach((post) => put("blueooga", "storj", false, post));
     postList = out;
     return out;
   };
@@ -155,8 +150,12 @@
         if (L.shardsDist(p.x, p.z) < 0.5 || Math.abs(p.y - k.y) > 4 || Math.hypot(p.x - W.x, p.z - W.z) > (W.leash || SHARDS_CHASE.leash)) return false;
         return mine || Math.hypot(p.x - k.x, p.z - k.z) < (W.aggro || SHARDS_CHASE.aggro);
       }
-      // Citadel Island's yard's: whoever walks it, until they leave it.
-      if (S.chase === "yard") return L.inYard(p.x, p.z, 0) && Math.abs(p.y - k.y) < 4;
+      // Cold Storj's: whoever walks inside its wall within the post's `aggro`, until they are its `leash` from the post
+      // or leave it.
+      if (S.chase === "storj") {
+        const W = S.post;
+        return L.inStorjWall(p.x, p.z) && Math.abs(p.y - k.y) < 4 && Math.hypot(p.x - W.x, p.z - W.z) < W.leash && (mine || Math.hypot(p.x - k.x, p.z - k.z) < W.aggro);
+      }
       // Outpost's courtyard's: whoever walks it within the post's `aggro`, until they leave it.
       return L.inCourtyard(p.x, p.z) && Math.abs(p.y - k.y) < 4 && (mine || Math.hypot(p.x - k.x, p.z - k.z) < S.post.aggro);
     };
