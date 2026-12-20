@@ -97,8 +97,7 @@
     grid.setAttribute("aria-hidden", "true");
     const choices = [
       ["", "All chats", grid],
-      ["main", ZONE_NAMES.main, mainIsland()],
-      ["dsb", ZONE_NAMES.dsb, BL.nativeIcons.svg("dsb")],
+      ["live", ZONE_NAMES.live, mainIsland()],
       ["none", ZONE_NAMES.none, BL.nativeIcons.svg("cloud")]
     ];
     let query = "", land = "";
@@ -490,7 +489,7 @@
       const failed = now.status === "live" && state.voice.phase === "failed";
       const place = state.room ? "chat" : "zone";
       const words = HEARD[now.status]?.(zone, !!state.room) || (now.status !== "live" ? "" : state.voice.blocked ? `Tap anywhere to hear this ${place}.`
-        : failed ? `Can't hear this ${place} right now. ` : (state.room && state.room.zone === "main" ? "" : state.voice.notice) || (!now.list.length ? "Nobody is here yet." : ""));
+        : failed ? `Can't hear this ${place} right now. ` : (state.room && state.room.zone === "live" ? "" : state.voice.notice) || (!now.list.length ? "Nobody is here yet." : ""));
       set(statusText, "textContent", words);
       set(retryVoice, "hidden", !failed);
       set(heard, "hidden", !words);

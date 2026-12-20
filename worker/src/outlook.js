@@ -9,7 +9,7 @@ export const parse = ({ i, mode }) => Number.isInteger(i) && i >= 0 && i < chair
 // One socket carries the layout across hibernation. Transfer it before that
 // socket leaves. No database write, idle timer or copy per spectator.
 export function restore(room, now) {
-  if (room.copy || room.aquarium) return;
+  if (room.aquarium) return;
   for (const p of room.players.values()) if (p.outlook) {
     room.chairKeeper = p;
     room.chairs = p.outlook;

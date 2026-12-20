@@ -62,63 +62,21 @@ export const QUIET_MS = 5 * 1000;
 // then: a host's hold, a held place and the reconnecting mark run from the last ping, not from the moment it was seen.
 export const SILENT_MS = 45 * 1000, SWEEP_MS = 15 * 1000, LATE_MS = 20 * 1000;
 export const chatName = (id) => `chat:${id}`;
-// A chat's land: a zone it is held in (`main`, `dsb`), or `none`, Ooga Chat voice alone, with no copy, clouds or Go
-// there. A land-less chat's roster lives in the model's `main` zone, which is what its socket's frames name.
-export const CHAT_LANDS = ["main", "dsb", "none"];
-export const isChatLand = (land) => CHAT_LANDS.includes(land);
-export const rosterZone = (land) => (land === "dsb" ? "dsb" : "main");
+// Hosted chat modes share one roster namespace. Never revive a legacy land on restore.
+export const CHAT_LANDS = ["none", "live"];
+export const isChatLand = (mode) => CHAT_LANDS.includes(mode);
+export const restoredMode = (mode) => mode === "live" ? "live" : "none";
+export const rosterZone = () => "main";
+const CHAT_CLOUD_SPEAKERS = false;
 export const CHAT_OPS = new Set(["ask", "cancel", "invite", "answer", "decline", "mute", "demote", "cohost", "cohostAnswer", "handover", "remove", "allow", "open", "end"]);
 const TARGETED = new Set(["invite", "answer", "mute", "demote", "cohost", "handover", "remove", "allow"]);
-export const AUDIENCE_FEATURES = ["roles-v1", "reactions-v1", "hand-emoji-v1", "walk-v1", "handoff-v1"];
+export const AUDIENCE_FEATURES = ["roles-v1", "reactions-v1", "hand-emoji-v1", "handoff-v1"];
 // Go there (docs/ooga-chat-hosts.md): a speaker's page asks for a ticket (`handoff`), one a speaker at a time, kept in
 // storage HANDOFF_MS with whether their microphone was open; the island's page, opened in the same tab, hands it back
 // (`redeem`) on a connection of the same account, once, and so takes the voice straight over with no card. A link
 // without one only listens: nobody else can mint one for that account.
 export const HANDOFF_MS = 60 * 1000;
 const TICKET = /^[A-Za-z0-9_-]{22}$/;
-// The island view (docs/ooga-chat-hosts.md): walkers' positions relayed from the chat's copy to the connections that
-// asked for them (`{ type: "view", on }`), at most WALK_HZ a second, fewer as subscribers pass WALK_FANOUT frames a
-// second in all; a frame arriving sooner is dropped (the copy sends the next within half a second).
-export const WALK_HZ = 2;
-export const WALK_FANOUT = 2000;
-// A viewer whose connection and device can take more asks for up to WALK_HZ_MAX a second (`{ type: "view", on, hz }`,
-// one of WALK_RATES); each viewer is sent at its own rate, all of them scaled down together past WALK_FANOUT frames a
-// second, and the copy is told how often to report (`walk`'s `ms`) by the fastest viewer it has.
-// The faster rates are the 3D view's, which for now only a GitHub contributor is offered (`eligible`): anyone else is
-// held to WALK_HZ.
-export const WALK_RATES = Object.freeze([2, 4, 6]);
-export const WALK_HZ_MAX = 6;
-const BOUND_XZ = 400;
-// Who sits on the copy's clouds, for the island view (`{ type: "clouds", at, clouds: [{ id, character, seat }] }`): each
-// active speaker not walking it, the Ooga they sit as and their seat, with the server's clock (`at`, ms) the view moves
-// the clouds by, as the copy does; sent to every connection viewing whenever the list changes, whether or not anyone
-// walks, and to a viewer as it starts (`cloudsFrame`).
-const cloudsView = (list) => JSON.stringify(list.map((c) => ({ id: c.id, character: c.character, seat: c.seat })));
-// How the walkers look (`looks`): an entry each, at most LOOKS_MAX characters of them all.
-export const LOOKS_MAX = 64 * 1024;
-const lookPlain = (v) => !!v && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype;
-// A look's shape, bounded (the page checks each piece against its own catalog, equipment.js as ever): a hat's
-// selection, its size, a wardrobe of a choice a slot, and a hand and a jetpack.
-const LOOK_HASH = /^[a-f0-9]{64}$/, LOOK_ITEM = /^[a-z0-9][a-z0-9-]{0,79}$/, LOOK_COLOR = /^#[0-9a-f]{6}$/;
-const lookChoice = (v) => lookPlain(v) && Object.keys(v).length <= 3 && Object.entries(v).every(([k, x]) => k === "item" ? typeof x === "string" && (x === "none" || x === "custom" || LOOK_ITEM.test(x))
-  : k === "version" ? x === null || typeof x === "string" && LOOK_HASH.test(x) : k === "color" ? typeof x === "string" && LOOK_COLOR.test(x)
-  : (k === "size" || k === "height") && Number.isInteger(x) && x >= 0 && x <= 200);
-// Species choices have a fourth field. Validate those against the island's pet contract;
-// old size-only looks and other slots keep their existing wire shape.
-const lookSlot = (slot, choice) => {
-  if (slot === "pet" && lookPlain(choice) && Object.hasOwn(choice, "species")) {
-    try { globalThis.BL.equipmentWardrobe.choice(slot, choice); return true; }
-    catch { return false; }
-  }
-  return lookChoice(choice);
-};
-const lookEquipment = (e) => e === null || lookPlain(e) && Object.keys(e).every((k) => k === "selection" || k === "size" || k === "wardrobe")
-  && (e.selection === null || e.selection === undefined || lookChoice(e.selection))
-  && (e.size === undefined || Number.isInteger(e.size) && e.size >= 80 && e.size <= 120)
-  && (e.wardrobe === null || e.wardrobe === undefined || lookPlain(e.wardrobe) && Object.keys(e.wardrobe).length <= 32
-    && Object.entries(e.wardrobe).every(([k, x]) => /^[a-zA-Z]{1,16}$/.test(k) && lookSlot(k, x)));
-const validLook = (v) => lookPlain(v) && Object.keys(v).every((k) => k === "e" || k === "w" || k === "j")
-  && (v.e === undefined || lookEquipment(v.e)) && (v.w === undefined || v.w === 1 || v.w === 2) && (v.j === undefined || v.j === 1);
 // A transient reaction's life on every client (players.js shows the island's for the same time), and the limits on
 // sending them: per identity across its tabs (as the island's room has it) and per zone, which bounds any zone's fanout.
 export const REACTION_MS = 2600;
@@ -144,8 +102,6 @@ const positive = (value, fallback, max) => {
   const n = Number(value);
   return Number.isInteger(n) && n > 0 && n <= max ? n : fallback;
 };
-// A hosted chat's speakers are its own setting (`CHAT_SPEAKERS`, at most CHAT_SPEAKERS_DEFAULT, which a copy of a zone and its cloud seats are sized for): none needs one of the zone's
-// eight cloud seats, since a chat's clouds are its copy's (docs/ooga-chat-hosts.md).
 export const CHAT_SPEAKERS_DEFAULT = 32;
 export const limitsOf = (env, chat = false) => ({ ...DEFAULT_LIMITS,
   listeners: positive(env.AUDIENCE_LISTENERS, DEFAULT_LIMITS.listeners, 5000),
@@ -203,16 +159,7 @@ export class Audience extends DurableObject {
     // Words for the island room it has not yet taken (`tellIsland`), account -> { on, chat }: kept past the chat's end, so
     // a word lost as it ended still reaches the Room.
     this.islandWords = new Map();
-    // The chat's copy of its zone (room-copy.js): who walks it now, whether it was ever opened, and each speaker's cloud.
-    this.walkers = new Set();
-    this.copyOpened = false;
-    this.copySeats = new Map();
-    this.copyGone = null;
-    // How each walker looks, as the copy last said (`looks`), kept as the text sent to viewers.
-    this.looksText = "";
-    this.lookSeq = 0;
-    // Who sits on the copy's clouds, as viewers were last told (`clouds`); null: not worked out since a wake.
-    this.cloudsText = null;
+    if (CHAT_CLOUD_SPEAKERS) this.cloudSeats = new Map();
     // What the island room was last told of this chat's counts (`reportMembers`): its signature, when, the one-shot
     // timer for a burst's last change, the one report in flight, and the chat whose end it has not yet heard (`gone`,
     // stored, so the alarm says it again even after the chat is gone).
@@ -240,29 +187,19 @@ export class Audience extends DurableObject {
       if (!meta) { meta = { epoch: Date.now(), revs: null }; await ctx.storage.put("meta", meta); }
       const chat = await ctx.storage.get("chat");
       if (chat) {
-        this.chat = chat;
+        this.chat = { ...chat, zone: restoredMode(chat.zone) };
         this.roles = createRoles({ saved: await ctx.storage.get("roles") });
-        const copy = (await ctx.storage.get("copy")) || {};
-        this.walkers = new Set(copy.walkers || []);
-        this.copyOpened = copy.opened === true;
-        this.copySeats = new Map(copy.seats || []);
-        const looks = await ctx.storage.get("looks");
-        this.looksText = typeof looks === "string" ? looks : "";
       }
       // An older save's words are a bare `on` for the chat it held.
       this.islandWords = new Map(((await ctx.storage.get("islandWords")) || []).map(([id, w]) => [id, typeof w === "boolean" ? { on: w, chat: chat && chat.id } : w])
         .filter(([, w]) => w && CHAT_ID.test(w.chat || "")));
       const gone = await ctx.storage.get("membersGone");
       this.members.gone = typeof gone === "string" && CHAT_ID.test(gone) ? gone : null;
-      // A copy whose end it has not yet heard (`copyEnd`), retried from the alarm even after the chat is gone.
-      const copyGone = await ctx.storage.get("copyGone");
-      this.copyGone = typeof copyGone === "string" && CHAT_ID.test(copyGone) ? copyGone : null;
       // The model reads these limits as it goes: a chat opened later raises them to a chat's own (`open`).
       this.limits = limitsOf(env, !!chat);
       this.model = createAudience({ epoch: meta.epoch, limits: this.limits, revs: meta.revs,
         standing: (id) => this.standingOf(id), may: (c) => this.mayOf(c), seats: () => !this.chat,
         reserved: () => this.roles ? this.roles.held(Date.now()) : [] });
-      if (this.chat) this.model.setWalking([...this.walkers]);
       this.island = (await ctx.storage.get("world")) || this.island;
       if (!Array.isArray(this.island.linked)) this.island = { ...this.island, linked: [] };
       this.watching = new Set((await ctx.storage.get("watch")) || []);
@@ -362,7 +299,7 @@ export class Audience extends DurableObject {
     if (!ws || !c) return;
     const p = this.model.people.get(c.id);
     ws.serializeAttachment({ conn: { connId: c.connId, id: c.id, principal: c.principal, providerUserId: c.providerUserId, zone: c.zone, lease: c.lease,
-      mic: c.mic, hand: c.hand, eligible: c.eligible, authUntil: c.authUntil, forced: c.forced, joinedAt: c.joinedAt, viewing: !!c.viewing, viewHz: c.viewHz || WALK_HZ }, info: p.info });
+      mic: c.mic, hand: c.hand, eligible: c.eligible, authUntil: c.authUntil, forced: c.forced, joinedAt: c.joinedAt }, info: p.info });
   }
 
   /** Commit what changed, store the revisions, and send every zone's delta to its clients and to a watching Room. */
@@ -437,7 +374,7 @@ export class Audience extends DurableObject {
    * over it. Nothing while the island's `cloud` switch is off.
    */
   clouds() {
-    if (this.chat) return this.chatClouds();
+    if (this.chat) return CHAT_CLOUD_SPEAKERS ? this.chatClouds() : [];
     if (!bridgeFeatures(this.env).cloud) return [];
     const out = [];
     for (const c of this.model.conns.values()) {
@@ -450,18 +387,7 @@ export class Audience extends DurableObject {
   }
 
   cloudsChanged() {
-    if (this.chat) {
-      // A chat's clouds are its copy's: told only while someone walks it (an empty copy is never woken), and
-      // `copyMember`'s answer carries them to the first who arrives. Its island view's viewers hear them whenever they
-      // change, walked or not.
-      const list = this.chatClouds(), sig = JSON.stringify(list);
-      this.viewClouds(list);
-      if (!this.walkers.size) { this.cloudsSig = null; return; }
-      if (sig === this.cloudsSig) return;
-      this.cloudsSig = sig;
-      this.toCopy((copy) => copy.copyClouds(list));
-      return;
-    }
+    if (this.chat) return;
     const list = this.clouds(), sig = JSON.stringify(list);
     if (sig === this.cloudsSig || !this.env.ROOM) return;
     this.cloudsSig = sig;
@@ -477,48 +403,22 @@ export class Audience extends DurableObject {
     this.background(this.roomQueue);
   }
 
-  /** The `clouds` frame for the island view: the list (worked out now if it has not been since a wake) and the clock. */
-  cloudsFrame() {
-    if (this.cloudsText === null) this.cloudsText = cloudsView(this.chatClouds());
-    return `{"type":"clouds","at":${Date.now()},"clouds":${this.cloudsText}}`;
-  }
-
-  /** Who sits on the clouds to every connection viewing a Main Island chat's view, when that changed. */
-  viewClouds(list) {
-    if (this.chat.zone !== "main") return;
-    const text = cloudsView(list);
-    if (text === this.cloudsText) return;
-    this.cloudsText = text;
-    let frame = null;
-    for (const c of this.model.conns.values()) {
-      if (!c.viewing) continue;
-      const ws = this.sockets.get(c.connId);
-      if (ws) this.send(ws, frame ||= this.cloudsFrame());
-    }
-  }
-
-  /**
-   * A chat's clouds (docs/ooga-chat-hosts.md): every active speaker not walking the copy, a seat each of the copy's
-   * thirty-two, kept for the life of their lease (empty while they walk). An account with no Ooga of its own sits there
-   * as a default one hashed from its handle, under a name no login can have (`guest/<provider>-<login>`).
-   */
+  // Retain the speaker seating algorithm, disconnected from gameplay in the pilot.
   chatClouds() {
     const speakers = new Map();
     for (const c of this.model.conns.values()) if (c.lease && c.lease.state === "active") speakers.set(c.id, c);
-    let changed = false;
-    for (const id of [...this.copySeats.keys()]) if (!speakers.has(id)) { this.copySeats.delete(id); changed = true; }
-    const taken = new Set(this.copySeats.values());
+    for (const id of [...this.cloudSeats.keys()]) if (!speakers.has(id)) { this.cloudSeats.delete(id); }
+    const taken = new Set(this.cloudSeats.values());
     for (const id of speakers.keys()) {
-      if (this.copySeats.has(id)) continue;
+      if (this.cloudSeats.has(id)) continue;
       const seat = freeCopySeat(taken);
       if (!seat) continue;
-      this.copySeats.set(id, seat); taken.add(seat); changed = true;
+      this.cloudSeats.set(id, seat); taken.add(seat);
     }
-    if (changed) this.background(this.keepCopy());
     const out = [];
     for (const [id, c] of speakers) {
-      const seat = this.copySeats.get(id);
-      if (!seat || this.walkers.has(id)) continue;
+      const seat = this.cloudSeats.get(id);
+      if (!seat) continue;
       const p = this.model.people.get(id);
       out.push({ id, character: c.lease.character || p.info.character || `guest/${p.info.provider}-${p.info.login}`.toLowerCase(), zone: c.zone, seat,
         seatRevision: COPY_REVISION, lease: c.lease.generation, mic: c.mic, hand: c.hand || "", login: p.info.login, display: p.info.display || p.info.login });
@@ -644,7 +544,7 @@ export class Audience extends DurableObject {
     if (this.roles) next = Math.min(next, this.roles.nextAt(), this.model.quietUntil());
     // Someone on the stage: look for a silent connection every SWEEP_MS (`sweepSilent`).
     if (this.chat && this.roles && !this.roles.ended && this.stageHeld()) next = Math.min(next, Date.now() + SWEEP_MS);
-    if (this.islandWords.size || this.members.gone || this.copyGone) next = Math.min(next, Date.now() + ISLAND_RETRY_MS);
+    if (this.islandWords.size || this.members.gone) next = Math.min(next, Date.now() + ISLAND_RETRY_MS);
     if (next === Infinity) return;
     const current = await this.ctx.storage.getAlarm();
     if (!current || current > next) await this.ctx.storage.setAlarm(next);
@@ -657,7 +557,6 @@ export class Audience extends DurableObject {
     if (this.model.expire(now).length) await this.saveQuiet();
     for (const [id, w] of [...this.islandWords]) await this.sendIsland(id, w);
     await this.sendGone();
-    await this.sendCopyGone();
     for (const c of [...this.model.conns.values()]) {
       if (c.authUntil <= now) { this.close(c.connId, CLOSE.auth, "auth_required"); continue; }
       if (c.lease && c.lease.state === "pending" && c.lease.until <= now) {
@@ -845,18 +744,6 @@ export class Audience extends DurableObject {
     if (msg.type === "join") return this.onJoin(c, msg);
     // A client that saw a revision gap asks again: counted, the one sign of a gap the server can see.
     if (msg.type === "resync") { if (c.zone && msg.zone === c.zone) { this.inspect.count("resync"); this.sendSnapshot(ws, c); } return; }
-    // The island view shown (or not): only a connection that asked hears walkers' positions.
-    if (msg.type === "view" && this.chat) {
-      if (typeof msg.on !== "boolean") return;
-      const hz = msg.on && c.eligible && WALK_RATES.includes(msg.hz) ? msg.hz : WALK_HZ;
-      const began = msg.on && !c.viewing;
-      if (!!c.viewing !== msg.on || (c.viewHz || WALK_HZ) !== hz) { c.viewing = msg.on; c.viewHz = hz; this.save(c.connId); }
-      // A viewer starting hears how the walkers look now and who sits on the clouds; a change comes as it happens
-      // (`looks`, `clouds`).
-      if (began && this.looksText) this.send(ws, `{"type":"looks","looks":${this.looksText}}`);
-      if (began && this.chat.zone === "main") this.send(ws, this.cloudsFrame());
-      return;
-    }
     if (msg.type === "setRole" || msg.type === "setMic" || msg.type === "reaction" || msg.type === "hand" || this.roles && CHAT_OPS.has(msg.type)
       || this.chat && (msg.type === "handoff" || msg.type === "redeem" || msg.type === "roomText")) return this.onRequest(c, msg);
   }
@@ -1040,8 +927,7 @@ export class Audience extends DurableObject {
     const c = this.model.conns.get(connId);
     if (!this.roles || !c) return you;
     const now = Date.now(), invite = this.roles.inviteUntil(c.id, now);
-    return { ...you, rank: this.roles.rankOf(c.id), request: this.roles.requestOf(c.id, now), ...(invite ? { inviteUntil: invite } : {}),
-      ...(this.walkers.has(c.id) ? { walking: true } : {}) };
+    return { ...you, rank: this.roles.rankOf(c.id), request: this.roles.requestOf(c.id, now), ...(invite ? { inviteUntil: invite } : {}) };
   }
 
   chatInfo() {
@@ -1118,133 +1004,8 @@ export class Audience extends DurableObject {
     if (ended.reinstated) this.cohostReinstated(id);
     if (this.chat && this.env.CHATS) this.background(this.env.CHATS.getByName(DIRECTORY_NAME).release(id, this.chat.id).catch(() => {}));
     this.tellIsland(id, false);
-    this.copyLeft(id);
   }
 
-  /** An account that may no longer walk the chat's copy is sent home from it (the copy's `copyRevoke`). */
-  copyLeft(id, reason = "stage") {
-    if (!this.walkers.has(id) || this.walksNow(id)) return;
-    this.toCopy((copy) => copy.copyRevoke(Number(id.slice(3)), reason));
-  }
-
-  /** Whether an identity may walk the copy now: a lease held now, or its place on the stage (chat-roles.js `mayWalk`). */
-  walksNow(id) {
-    const p = this.model.people.get(id);
-    const leased = !!p && [...p.conns.values()].some((c) => !!c.lease);
-    return !!this.roles && this.roles.mayWalk(id, Date.now(), leased);
-  }
-
-  /** A call on the chat's copy, in order with the others, only once the copy has been opened. */
-  toCopy(call) {
-    if (!this.chat || !this.env.ROOM || !this.copyOpened) return;
-    const copy = this.env.ROOM.getByName(chatName(this.chat.id));
-    this.roomQueue = this.roomQueue.then(() => call(copy)).catch(() => {});
-    this.background(this.roomQueue);
-  }
-
-  /** The chat's copy hears the chat ended (`copyEnd`); any answer settles it, only an unreachable copy is tried again. */
-  async sendCopyGone() {
-    const chat = this.copyGone;
-    if (!chat || !this.env.ROOM) return;
-    try { await this.env.ROOM.getByName(chatName(chat)).copyEnd(); } catch { return; }
-    if (this.copyGone !== chat) return;
-    this.copyGone = null;
-    await this.ctx.storage.delete("copyGone");
-  }
-
-  async keepCopy() {
-    await this.ctx.storage.put("copy", { walkers: [...this.walkers], opened: this.copyOpened, seats: [...this.copySeats] });
-  }
-
-  // --- the copy's calls (RPC, room-copy.js) ---
-
-  /**
-   * May GitHub account `id` walk this chat's copy of its zone? Speakers alone, Main Island alone for now. The answer
-   * carries the chat's zone and title and the clouds the copy shows, so its first page needs no second call.
-   */
-  async copyMember(id) {
-    if (!this.chat || !this.roles || this.roles.ended) return { ok: false, reason: "ended" };
-    if (this.chat.zone !== "main") return { ok: false, reason: "zone" };
-    if (typeof id !== "string" || !ID.test(id) || !this.walksNow(id)) return { ok: false, reason: "not-speaker" };
-    if (!this.copyOpened) { this.copyOpened = true; await this.keepCopy(); }
-    return { ok: true, zone: this.chat.zone, title: this.chat.title, clouds: this.clouds() };
-  }
-
-  /**
-   * Walkers' positions from the copy (`seq` rising, `ids` GitHub ids, `p` x, y, z and heading for each, in order), for the
-   * island view: one frame, built once, to each connection that asked for it as often as it asked (`viewHz`), every
-   * rate scaled down together past the fan-out budget. A walker the chat does not know, or a value out of bounds, drops
-   * the frame. The answer's `ms` is how often the copy should report: as often as the fastest viewer is sent to.
-   */
-  walk(seq, ids, p) {
-    if (!this.chat || !Number.isSafeInteger(seq) || seq <= (this.walkSeq || 0) || !Array.isArray(ids) || !Array.isArray(p) || p.length !== ids.length * 4 || ids.length > 64) return { ok: false };
-    let asked = 0, fastest = 0;
-    for (const c of this.model.conns.values()) if (c.viewing) { const hz = c.viewHz || WALK_HZ; asked += hz; fastest = Math.max(fastest, hz); }
-    const now = Date.now(), scale = Math.min(1, WALK_FANOUT / Math.max(1, asked));
-    const ms = fastest ? Math.round(1000 / Math.max(0.2, fastest * scale)) : 1000 / WALK_HZ;
-    let due = false;
-    for (const c of this.model.conns.values()) if (c.viewing && now - (c.walkSent || 0) >= 1000 / Math.max(0.2, (c.viewHz || WALK_HZ) * scale) - 20) { due = true; break; }
-    if (!asked || !due) return { ok: true, sent: false, ms };
-    const out = [];
-    for (let i = 0; i < ids.length; i++) {
-      const id = `gh:${ids[i]}`, x = p[i * 4], y = p[i * 4 + 1], z = p[i * 4 + 2], yaw = p[i * 4 + 3];
-      if (!Number.isSafeInteger(ids[i]) || !this.walkers.has(id) || ![x, y, z, yaw].every(Number.isFinite) || Math.abs(x) > BOUND_XZ || Math.abs(z) > BOUND_XZ) return { ok: false };
-      out.push(id, Math.round(x * 10) / 10, Math.round(y * 10) / 10, Math.round(z * 10) / 10, Math.round(yaw * 100) / 100);
-    }
-    this.walkSeq = seq;
-    const text = JSON.stringify({ type: "walk", seq, p: out });
-    for (const c of this.model.conns.values()) {
-      if (!c.viewing || now - (c.walkSent || 0) < 1000 / Math.max(0.2, (c.viewHz || WALK_HZ) * scale) - 20) continue;
-      c.walkSent = now;
-      const ws = this.sockets.get(c.connId);
-      if (ws) this.send(ws, text);
-      this.inspect.count("walkFrames");
-    }
-    return { ok: true, sent: true, ms };
-  }
-
-  /**
-   * How each walker looks, from the copy, for the island view: `looks` an entry each (`gh:<id>`), their saved equipment's
-   * appearance (`e`: its hat and size and its wardrobe, as the island's room relays them) and what they have out (`w`
-   * 1 the primary, 2 the gun; `j` 1 a jetpack worn), sent whole whenever one changes (`seq` rising). Kept, and relayed to
-   * every connection viewing now; a viewer starting hears the last (`view`). Malformed, nothing changes.
-   */
-  async looks(seq, looks) {
-    if (!this.chat || !Number.isSafeInteger(seq) || seq <= this.lookSeq || !lookPlain(looks)) return { ok: false };
-    const ids = Object.keys(looks);
-    if (ids.length > 64 || !ids.every((id) => /^gh:[1-9][0-9]{0,19}$/.test(id) && validLook(looks[id]))) return { ok: false };
-    const text = JSON.stringify(looks);
-    if (text.length > LOOKS_MAX) return { ok: false };
-    this.lookSeq = seq;
-    if (text === this.looksText) return { ok: true };
-    this.looksText = text;
-    await this.ctx.storage.put("looks", text);
-    const frame = `{"type":"looks","looks":${text}}`;
-    for (const c of this.model.conns.values()) {
-      if (!c.viewing) continue;
-      const ws = this.sockets.get(c.connId);
-      if (ws) this.send(ws, frame);
-    }
-    return { ok: true };
-  }
-
-  /** Who walks the copy now (the copy's whole list, `gh:<id>`): their rows say so, and their clouds stand empty. */
-  async walking(ids) {
-    if (!this.chat || !Array.isArray(ids)) return { ok: false };
-    const next = ids.filter((id) => typeof id === "string" && /^gh:[1-9][0-9]{0,19}$/.test(id)).slice(0, 64);
-    this.walkers = new Set(next);
-    this.model.setWalking(next);
-    await this.keepCopy();
-    await this.flush();
-    this.cloudsChanged();
-    return { ok: true };
-  }
-
-  /** The copy's sweep: of those walking it, the ids that may no longer (a lapsed hold, a lost lease). */
-  copyCheck(ids) {
-    if (!Array.isArray(ids)) return [];
-    return ids.filter((id) => typeof id === "string" && !this.walksNow(id));
-  }
 
 
   /**
@@ -1473,7 +1234,6 @@ export class Audience extends DurableObject {
           this.unquiet(target);
           this.touchId(target);
           this.notify([target], { kind: "demoted", by: me });
-          this.copyLeft(target);
         }
         break;
       case "cohost":
@@ -1506,7 +1266,6 @@ export class Audience extends DurableObject {
         if (res.ok) {
           this.sendRemoved();
           this.notify([target], { kind: "removed", by: me });
-          this.copyLeft(target, "removed");
           for (const o of conns(target)) this.close(o.connId, CLOSE.removed, "removed");
           this.unquiet(target);
         }
@@ -1544,13 +1303,6 @@ export class Audience extends DurableObject {
     this.model.expire(Infinity);
     await this.flush();
     if (this.env.CHATS) await this.env.CHATS.getByName(DIRECTORY_NAME).end(this.chat.id).catch(() => {});
-    // Its copy sends everyone home and forgets itself: owed until it answers, kept and retried from the alarm.
-    await this.roomQueue;
-    if (this.copyOpened && this.env.ROOM) {
-      this.copyGone = this.chat.id;
-      await this.ctx.storage.put("copyGone", this.copyGone);
-      await this.sendCopyGone();
-    }
     // The speakers' last words to the island (their island voice free again) go now; any the Room did not take stay,
     // with the chat they name, and the alarm sends them again even after the chat is gone.
     for (const [id, w] of [...this.islandWords]) await this.sendIsland(id, w);
@@ -1565,7 +1317,7 @@ export class Audience extends DurableObject {
     }
     // Nothing else of an ended chat is kept: its title, host and every account id its roles named go (media cleanup's own
     // bookkeeping stays until it drains). Woken again, the object has no chat and refuses every socket as ended.
-    await this.ctx.storage.delete(["chat", "roles", "meta", "world", "watch", "sourcesSig", "cloudsSig", "copy", "quiet", "handoffs", "looks", ...(this.islandWords.size ? [] : ["islandWords"])]);
+    await this.ctx.storage.delete(["chat", "roles", "meta", "world", "watch", "sourcesSig", "cloudsSig", "quiet", "handoffs", ...(this.islandWords.size ? [] : ["islandWords"])]);
     await this.scheduleAlarm();
   }
 
@@ -1714,7 +1466,6 @@ export class Audience extends DurableObject {
       revoked++;
       if (reason === "eligibility") {
         c.eligible = false;
-        if (c.viewHz) c.viewHz = WALK_HZ;
         const lease = this.model.endLease(c.connId);
         if (lease) this.leaseEnded(c.connId, lease, "revoked");
         this.save(c.connId);

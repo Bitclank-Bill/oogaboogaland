@@ -6,29 +6,13 @@ code; this file is the design both PRs build to. Roles follow X Spaces and Clubh
 
 ## The model
 
-**A chat is started, not found.** Today's always-on public conversation (one roster for each outdoor zone, island
-players heard in OC by walking into a public zone, OC speakers on clouds over the real island) is replaced. A chat
-exists only while a host keeps it: a contributor starts one, picks its zone (Main Island or DSB Land) and gives it a
-title. Two hosts picking the same zone start two chats, each in its own parallel copy of that zone, with nothing shared
-between them.
-
-**Signing in joins nothing.** Signing in to OBL or OC puts nobody in a chat. A visitor is in one only after opening it
-from the list and joining it, as a listener, then speaker or co-host. The main island goes back to plain proximity
-voice: nothing said on it is heard in OC, and nothing said in a chat is heard on it.
-
-**Two pieces, two PRs.**
-
-1. **Chats and roles** (this design's first PR): the chat objects, the list, roles, requests and the host's tools, in
-   OC and in the island's Ooga Chat panel. An island visitor joins a chat by voice while their Ooga stays where it is.
-2. **The copies of zones** (the second PR): each chat's own instance of its zone, which an island player travels into
-   with their Ooga (the list's Go there), with the chat's OC speakers on its clouds. Out of scope here except where the
-   first PR must leave room for it.
+A hosted chat stays with its participants while they play in their existing worlds. The two creation modes are **Voice Only** and **Go Live**. Neither creates a world or moves a character. Restored rooms with older mode tags keep their voice and text as Voice Only. Unknown creation modes are refused.
 
 ## Roles
 
 | Role | Who | May |
 |---|---|---|
-| Host | the contributor who started the chat; one a chat | everything a co-host may, plus make and remove co-hosts, hand the chat over to a co-host, end the chat |
+| Host | the member who started the chat; one a chat | everything a co-host may, plus make and remove co-hosts, hand the chat over to a co-host, end the chat |
 | Co-host | up to 3, made by the host from the chat's speakers or listeners | approve and decline requests, invite a listener, mute a speaker, move a speaker to listening, remove a listener or speaker from the chat; never touch the host or another co-host, never end the chat |
 | Speaker | approved by a host or co-host, and remembered for the chat (below) | speak, mute and unmute themselves, raise the hand, go back to listening and return with Join voice |
 | Listener | anyone signed in who joined (GitHub or X) | listen, react, request to speak |
@@ -44,14 +28,11 @@ voice: nothing said on it is heard in OC, and nothing said in a chat is heard on
   the stage's hold gets the same if still in the chat, and frees the slot if gone. The host may withdraw an offer, or
   make a co-host a plain speaker who stays on stage. Leaving the chat frees an offer's slot. A row with an offer has
   `request: "cohost"`.
-- **Who may start a chat:** a GitHub account the island's contributor policy calls `eligible` (`chat-capability.js`,
-  the rule that let someone speak until now), checked again by the island when the chat starts. One live chat a host.
-- **Who may request:** anyone signed in, GitHub or X. Eligibility no longer decides speaking: a host does. An X
-  speaker, or any speaker without an Ooga, gets no cloud in the second PR's copy (clouds carry GitHub ids).
+- Signed-in active OogaBoogaX organization members can host one chat each. The island checks the numeric GitHub identity at every start, including private membership. See [privacy](privacy.md) for outage handling. Joining and requesting to speak are unchanged.
 - **Speakers** count the host and co-hosts: at most 32 a chat (`CHAT_SPEAKERS`, a setting that may lower it, never raise it: a copy holds 32 Oogas; every listener
   receives one voice per speaker, about 32 kb/s each while they talk, much less while muted, and the media server sends
   speakers × listeners streams, about 16,000 at 32 to 500), at most 500 listeners
-  (`AUDIENCE_LISTENERS`). No speaker needs a cloud seat: a chat's clouds are its copy's, a seat each, in the second PR. Roles are an identity's (`gh:<id>`, `x:<id>`), never a tab's: every tab of an account shows
+  (`AUDIENCE_LISTENERS`). Roles are an identity's (`gh:<id>`, `x:<id>`), never a tab's: every tab of an account shows
   the same role, and one account holds one voice lease across every chat (joining another chat's stage leaves the
   first's).
 - **Once approved, remembered.** Anyone a host or co-host let on the stage (an approved request, an invite, an open
@@ -120,15 +101,8 @@ at any time. When a chat ends, everyone in it sees **The chat ended**, its voice
 
 ## Where each control lives
 
-**OC** (`src/ooga-chat/`): the Ooga Chat tab opens on the **Chats** list (title, zone tag in the row's top right corner, short as every chat's land tag is: Main, DSB or Voice, its whole name its `title`, a title too long for the room left ending in "…", the host's portrait, how
-many speak and listen), with **Start a chat** for a contributor: one dialog with a title (prefilled "<name>'s chat",
-editable, at most 60 characters, checked by the island's chat policy) and three picture cards to choose the land: **Voice
-only** first (chosen first in Ooga Chat), Main Island and DSB Land. Voice only is a chat with no land (zone `none`: Ooga Chat voice alone, never a
-copy, clouds or Go there), then Start chat (the one amber action) or Cancel. The island's panel opens the
-same dialog with the zone the visitor's Ooga stands in chosen first. A chat opens the panel the app has today (`audience-tiles.js` roster, the emoji bar,
-the footer) with a Back to chats control, the Requests bell for a host or co-host (in the chat's bar, left of Share; the chat's land tag stands in the live
-view's top right corner beside its fold button), a role badge on host and co-host
-tiles, and the footer's Request to speak or, for a host, End chat beside Leave chat.
+**Start a chat** offers Voice Only first. Go Live in the standalone app opens the island panel in setup. Only explicit Start on the island creates a Go Live chat. The directory admits two simultaneous Go Live chats. Both modes keep the same roster, requests, moderation, Share, Leave and End chat controls.
+
 
 **Back to chats keeps the chat.** It shows the list over the chat, which goes on playing, its voice and the visitor's
 place in it untouched: the chat leads the list in Ooga Chat's purple, "You're in this chat · hosting / co-hosting / speaking /
@@ -159,11 +133,9 @@ The same holds across devices: a chat tells the island room when a GitHub accoun
 (`chatVoice`, kept in the room's storage as `chatVoices`). The room ends that account's island voice (`voice-moved`,
 whose toast says Ooga Chat took it), marks its Ooga in a call on every page, and tells its island page its voice is
 elsewhere (`voice-elsewhere`, unless that page is itself in the chat), whose Switch here takes it back: island voice
-going live while a chat holds the stage ends the lease there (`yieldVoice`), so one account has one voice either way. A Main Island chat's island view carries **Go
-there** for a speaker: on the island it takes the visitor's Ooga into the chat's copy of its zone; in Ooga Chat it opens
-the same chat on the island (below).
+going live while a chat holds the stage ends the lease there (`yieldVoice`), so one account has one voice either way.
 
-Joining on the island opens **Room chat**. Switch to **Stage** for the roster and map. The Room chat button
+Joining on the island opens **Room chat**. Switch to **Stage** for the roster. The Room chat button
 counts unread messages while on Stage. While reading, the map stops drawing and asking for walkers' places. Both views keep the voice controls and the smiley that opens a single
 scrolling row of reactions with the hand at the right. The Commons remains a separate island panel with its own
 draft and private conversations. Leaving a hosted chat clears its messages and draft. A server without room text
@@ -222,15 +194,7 @@ as host, with no preview; a co-host on its stage sees one button, **Rejoin as co
 changing nothing and giving the chat's row the focus back. Its host is told instead to hand the chat over with Leave
 chat, or end it, first, and offered only Stay.
 
-**Clouds belong to the copies.** OC speakers are never seen or heard over the real island any more: a chat's speakers
-sit on clouds only inside that chat's own copy of its zone (the second PR), one seat each, however many chats share a
-zone.
-
-**Switched off by the first PR, deleted later:** the outdoor voice bridge (`outdoor-voice.js`, the Room's
-`outdoor-voice-v1`, `outdoor-policy.js`, the island's overhearing) and the clouds over the real island
-(`cloud-seats-v1`) stay in the code with their switches off (the island's `outdoor`, `cloud` and `commons`-free
-`OOGA_CHAT_FEATURES`, the edge's `cloud`), and are removed in a follow-up once hosted chats are live. Clouds come back
-in the second PR inside each chat's copy.
+Chat-only speakers remain in the panel with normal stage audio. The cloud seating helpers are retained with spawning disabled in this pilot.
 
 ## Notifications
 
@@ -283,15 +247,13 @@ toast and the region.
   the island's own routes, and with `bridge` the bridge's. The edge's `FEATURES` names `chats` too
   (`effective(...).chats`, which also needs `listen`); its bootstrap then lists `features.chats`, `paths.chats`
   (`/api/chat/chats`) and audience protocol 2 in `protocols.audience`.
-  `copies`, with `chats`, turns on each Main Island chat's copy (`/api/chats/<id>/world`, `travel-v1`, Go there); it is
-  the island's alone, and both configs deploy it on with `chats`.
 
 ### Routes
 
 | | Ooga Chat (edge, `worker/chat/src/chats.js`) | The island (`worker/src/chats.js`) |
 |---|---|---|
 | live chats | `GET /api/chat/chats` → `{ chats }` | `GET /api/chats` → `{ chats }` |
-| (zones) | `main`, `dsb`, or `none` for a chat with no land | the same |
+| modes | `none` for Voice Only | `none` or `live` |
 | a chat's preview | `GET /api/chat/chats?chat=<id>` | `GET /api/chats/<id>` |
 | start one | `POST /api/chat/chats` `{ title, zone }` → `201 { chat }` | `POST /api/chats` `{ title, zone }` → `201 { chat }` |
 | a chat's socket | `GET /api/chat/audience?chat=<id>` | `GET /api/chats/<id>/live` |
@@ -300,7 +262,7 @@ toast and the region.
 Both need a session. A list entry is `{ id, title, zone, host: { login, display, character }, startedAt, speakers,
 listeners, open }`, never an account id, busiest first then newest; a preview is `{ chat, stage, listeners, requests }`,
 `stage` the host, co-hosts and speakers as rows (no request or `self`); the island's is read through a 2 s edge cache. Starting
-one needs a GitHub account the island's contributor rule calls eligible (every island account is); refusals are
+one requires active organization membership. Possible refusals include
 `bad_title` (the island's chat policy, at most 60 characters), `zone_unavailable`, `already_hosting` (409),
 `rate_limited` and `chats_full` (with `retryAfter`), `capability_required` (403). A chat id is 16 characters of
 base64url. A socket or media call for a chat the directory doesn't list never reaches an object: the edge closes the
@@ -325,9 +287,7 @@ Everything audience protocol 1 has (docs/ooga-chat-app.md), with these differenc
 - **Order** in a chat, in both apps: the host first, then co-hosts, the longest-serving first (`rankSince`), then
   speakers, the longest on stage first (`since`), then listeners with an open request, the longest-lived request first
   (`askedAt`; an invited listener at the head of the rest), then the other listeners, the longest here first (`since`);
-  ties by name, then id. A speaker's ring says where their Ooga is in the chat's world: green while it walks the chat's
-  copy of the zone (the second PR), purple while they sit on a cloud, whichever app they speak from. Until the copies
-  exist every chat speaker is purple. Listeners carry no mark. `via` stays in the rows for the server's own use. A host's or co-host's rank does not make them a
+  ties by name, then id. A host or co-host is a
   speaker: `role` is still `speaker` only under an active lease.
 - **You** adds `rank` (`host`, `cohost` or `""`), `request` (`asked`, `invited` or `""`) and, while invited,
   `inviteUntil` (ms). `speak` is `eligible` exactly when the visitor may take a lease now (a rank, a live invite, or a
@@ -392,217 +352,3 @@ Everything audience protocol 1 has (docs/ooga-chat-app.md), with these differenc
 - **Limits.** Control actions share the socket's existing bucket (10 a second, burst 20); a request at most once every
   10 s an identity, 60 s after a decline; one chat started an account every 5 minutes; a title through the island's
   `chat-policy.js`.
-
-## Open for the second PR
-
-Agreed 2026-11-23:
-
-- **What a copy carries:** the main island's open air as it is (scenery, the banana pile, the clouds), HQ and its
-  basement down its open ramps, and the chat's members' Oogas, nothing else: no NPC crew or gorillas, every other cave
-  mouth and door sealed in stone (the OBL cave's mirror, the signs over the sealed mouths, everything outside the caves
-  (banners, lanterns, lamp strings, the lab's dice and chalkboard and the like), ₿IFRÖST's arch, the Oogatron, the islets at sea and the gulls and sails taken down),
-  no games, and none of the other islands or their bridges (the Mempool island, Merge Rock, the Timechain Sphere's islet,
-  ₿IFRÖST's islet), so a walker off a bridgehead falls to the water and comes back beside the pile.
-- **Who goes:** speakers alone (the host, co-hosts and invited speakers) who are signed into the island with an Ooga.
-  Listeners stay where they are and listen.
-- **Getting there and back:** Go there in the chat beams the Ooga out of the main world in the island's green glyph
-  stream and into the copy beside the banana pile; Go back beams it back to exactly where it stood, as does leaving the
-  stage or the chat.
-- **Size:** up to 32 Oogas, the speaker cap, and the island room's own.
-- **Voice in a chat has no place in it.** Every speaker in a chat is heard at full by everyone in it, wherever their
-  Ooga stands in the copy: no level or crossing blending (voice-blend.js) and no hearing range, which stay the main
-  land's alone. A chat's voice is the chat's own media (Ooga Chat's controller, chat-call.js on the island), never the
-  island's voice.js; the copy carries no voice and ignores the island's `blend` frames.
-- **The copy's server** is the island's own `Room` class in a copy mode, one object a chat (`chat:<id>`), with
-  everything island-only off (NPCs, games, chalk, the World Map's report, island voice, the text chat) and a check
-  pinning what a copy offers. Only the chat's current speakers are admitted, and leaving the stage, removal or the end
-  sends them home.
-- **Main Island first:** Go there is off for DSB Land chats until DSB Land's copy (an arrival spot and clouds in its
-  sky) lands in a later PR; they work as voice chats meanwhile.
-- **The live island view** uses the game's own renderer and models, loaded only when someone turns Live view on.
-- **Ooga Chat's first-load limit** may rise to 256 KB gzipped.
-- **Cloud seats:** today's three-seat bench on 11 of the 18 clouds (33 seats for the 32 speakers), all on the high
-  track so none flies under the meadow, filled a bench at a time so a small chat looks like today's island, each bench's
-  middle seat first and then its sides, each side seat centred in its own third of the bench; a cloud with nobody on it
-  shows no bench.
-- **Clouds:** every speaker not walking the copy sits on a cloud in it, a seat each, 32 seats: Ooga Chat's, and the
-  island's whose Ooga is still on the main land. A speaker with no Ooga of their own (an X account, or a GitHub account
-  with no character) sits there as a default Ooga hashed from their handle, under a name no login can have (as
-  `kortik/factory` is), so it never borrows a real contributor's look; their ring is purple as every cloud speaker's is.
-
-**The island view** (agreed 2026-11-22, built in the second PR; shown always since 2026-11-25): at the top of every Main
-Island chat, for every OC speaker and listener tuned into it, a zoomed-out view of the chat's copy of its zone: the
-island standing still while nobody walks it, and each speaker walking the copy with their Ooga where they stand. By default a drawn map: a baked overhead picture of the zone with each such
-speaker's Ooga face where they stand, pulsing while they talk, from positions the chat relays a couple of times a second.
-Speakers alone are drawn, never listeners. An opt-in **Live view**, off by default and remembered per viewer, is a camera feed as
-the Observatory's screens are (`observatory-cameras.js`): a fixed camera far out over the copy, its feed rendered into a
-texture at a capped rate and shown as a screen, of a reduced graph of the zone (terrain and landmarks, no NPCs or
-interactions, as `observatory-bifrost.js` and its siblings build theirs) with the speakers' bodies stood from the poses
-the chat relays (`observatory-visitors.js`). It is drawn in the viewer's own browser: no player's page captures or
-uploads video. The first PR leaves room for it at the top of the chat panel.
-
-As built (`src/js/island-view.js`, drawn by the shared views, chat-hosts.js, in `.hc-room-strip` in both apps):
-
-- **The strip** shows in every Main Island chat (none in a Voice only or DSB Land chat, which have no picture yet). While
-  nobody walks the chat's island it is the island standing still, drawn once and again only when its size or picture
-  changes. A line for screen readers alone says who walks it and who sits on the clouds over it (every speaker not walking it: "Bea is
-  on a cloud over the island"), or that the chat waits for its speakers. In a short panel (the island's sheet) it gives
-  way first, down to a 96px stage, so a row of the roster, the emoji bar and the footer stay in sight.
-- **Go there**, in the stage's lower left corner in the view's own dark glass, worded by the chat's land
-  (`chatHosts.joinWords`: Join on island for Main Island, one entry a land), for a speaker (`goThere`): on the island
-  the Ooga onto the chat's island and back (chat-copy.js); in Ooga Chat, for a GitHub account, the same chat opened on
-  the island in the same tab (`ooga-chat-hosts.js`; the bootstrap's `island`, the edge's `ISLAND_ORIGIN`):
-  `/?chat=<id>&mic=<0|1>#handoff=<ticket>`.
-- **The chat's bar** (agreed 2026-11-26): dark in Ooga Chat whether or not the view is expanded; the title over a line of
-  how many speak and listen; Requests, a host's or co-host's bell with a badge counting who waits, whose pop-up lists
-  each request (face, name, a green ✓ and a red ✕) and then who was removed with Allow back; and Share for everyone (the
-  platform's own icon), which hands out the page's own `/?chat=<id>` through the system's share sheet or copies it (the
-  island opens such a link listening, as above; Ooga Chat keeps it in the tab through a sign-in and opens that chat's
-  preview); alone in a chat, the roster offers the same Share under "Just you so far". In Ooga Chat's full screen the
-  bar is solid across the view's top, the view under it with its full-screen button lined up under Share, a host's
-  Requests panel drops from the bar over the view with a ×, and the split's grabber shows a few seconds as it opens.
-  End chat is red and asks first; while in a chat, every list tab's buttons are the chat's own in both apps (the
-  microphone, End chat for its host or Leave chat). In Ooga Chat the account name and Sign out are in the menu.
-  A speaker on the stage first asks the chat for a ticket (`{ type: "handoff" }`, answered `{ ticket }`): the Audience
-  mints one for that account alone, keeps it a minute (`HANDOFF_MS`) with whether the microphone was open, and a fresh
-  one replaces the last. The ticket rides in the fragment, which no server or log sees. The island page (`chat-call.js`)
-  takes the address's parts out at once, keeps the wish in sessionStorage (`ooga-chat-arrive`, five minutes) through a
-  sign-in and opens the chat, listening; with a ticket it hands it back (`{ type: "redeem", ticket }`, answered
-  `{ mic }`) on a connection of the same account, once and in time, and then, with no card, takes the voice with
-  `join({ takeover })`, opens the microphone if it was open there (the chat's word, not the address's) and walks the Ooga
-  in once nothing stands in the way (chat-copy.js `goSoon`). A browser that holds sound until a tap plays the chat on the
-  first tap or key (ooga-chat-media.js `blocked`). A ticket whose answer does not come within six seconds, or whose
-  socket drops or reconnects meanwhile, is spent all the same, and the card asks instead (`REDEEM_MS`). Without a ticket (a listener, an older chat, no answer within 2.5 s)
-  or with one the chat refuses, the link is one anyone could post, so it never speaks by itself: a visitor who may speak
-  there is asked first (voice-handoff.js's card, "Speak from here?", saying whether the microphone will be on), and only
-  Switch here, a press on the island page, takes the voice (inside the press, the gesture a microphone needs), unmuting
-  when the address said it was open there. Not now leaves the visitor listening. The Audience takes the move as a
-  `handoff`: the account's place on the stage, and a co-host's rank, stay with it. The host is still the host: roles
-  belong to the account.
-- **Folding it away.** A button in the chat's title (a framed island, lit while the view is open) folds the view away,
-  the roster taking its place, and brings it back, this browser's choice (localStorage `ooga-island-view-folded`);
-  folded, nothing is drawn, the 3D view is not fetched and no places are asked for. Open, the view meets the roster with
-  no gap.
-- **Asking for places.** A chat member's socket asks with `{ type: "view", on: true, hz }` only while the chat has a
-  speaker (walking the copy, a row with `walking`, or sitting on its clouds), the strip shows, the panel is shown and the page is visible and the view is not folded, and says `on: false` as any of that
-  ends; a new connection asks again. `hz` is how many places a second the viewer can take (`WALK_RATES`: 2, or 4 and 6
-  for a 3D view whose scenery tier is `lite` or `full`, island-view.js `hz`; the Audience holds anyone but a GitHub
-  contributor, its `eligible`, to 2, as it does one whose standing is revoked). Only then does the Audience send `{ type:
-  "walk", seq, p: [id, x, y, z, yaw, …] }` (`walk-v1`), to each viewer at its own rate, every rate scaled down together
-  past the chat's fan-out budget (`WALK_FANOUT` frames a second); its answer to the copy's `walk` says how often to
-  report (`ms`, the fastest viewer's), which the copy keeps within 160 to 500 ms (room-copy.js `WALK_MS_MIN`, `WALK_MS`).
-  A frame is read whole or not at all (`parseWalk`); each walker is eased from where it was shown over the time between
-  frames, and one missing from a frame leaves. The copy relays places only after a snapshot, so a walker who has not
-  moved since a viewer asked shows once they next move.
-- **How they look.** The copy also tells the chat how each walker looks, only when that changes (an arrival or
-  departure, an equipment save, a pose that changes what is in hand or on the back), one call in flight
-  (room-copy.js `looked`): `looks(seq, looks)`, an entry a walker (`gh:<id>`) of their saved equipment's appearance
-  (`e`: the hat's `selection` and `size` and the `wardrobe`, what the island's room relays to other players, never the
-  record's revision, declined updates or anything else) and what they have out (`w`: 1 the primary in hand, 2 the gun,
-  from crew.js `weaponFlags`' hand alone, never the rounds or the aim; `j`: 1 a jetpack worn, never its flame). The
-  Audience checks its shape and size (`LOOKS_MAX`), keeps the last (stored, so a woken chat still has it) and sends
-  `{ type: "looks", looks }` whole to every connection viewing when it changes, and to a viewer as it starts viewing
-  (`view` on). A page checks each piece against its own catalogs as it puts it on; one it does not know is left off.
-- **Who sits on the clouds.** The Audience also sends `{ type: "clouds", at, clouds: [{ id, character, seat }, …] }` to
-  every connection viewing a Main Island chat whenever the list changes (a speaker joins or leaves the stage, starts or
-  stops walking), whether or not anyone walks the copy, and to a viewer as it starts (`cloudsFrame`, `viewClouds`): each
-  active speaker not walking, the Ooga they sit as (the copy's `chatClouds`: their character, or a default one hashed
-  from a name no login can have) and their seat (main-cloud-1 to 32, the copy's), with `at` its own clock in
-  milliseconds. A page reads it whole or not at all (`parseClouds`) and keeps the chat's clock less its own (the largest
-  guess, since time on the way only makes the chat look behind), which the 3D view moves the clouds by, so they stand
-  where the copy shows them on the island at that moment (both run on the Worker's clock: the copy's page through
-  net.js `serverNow`).
-- **One view, chosen by the device** (`BL.islandView.capable`, once a page, never toggled): the 3D view where the page
-  offers it (Ooga Chat) to a viewer it is offered to (`liveAllowed`: for now a signed-in GitHub contributor, the
-  server's word through `BL.oogaChatAuth.gates`, asked again on every update; another GitHub account or an X account
-  gets the map) and the device can carry it (WebGL2, `DecompressionStream`, no data saver or reduced data, and no
-  report of under 4 GB of memory or 4 cores), else the flat map. The island page keeps the flat map: it is the island
-  already.
-- **The map.** `scripts/island-view.mjs` (after `npm run build`) bakes it in the suite's Chrome: the built hub at midday
-  on day 80 in a chat's copy mode (Main Island alone), its Oogas, gorillas, Tess and clouds left out, straight down
-  through an orthographic camera: the inner 512 x 384 frames 144 metres across (the island about four fifths of its
-  height), and round it the picture carries 448 more pixels of the same sea each side and 128 above and below (1408 x
-  640, `pad`), so a strip of any usual shape shows the ocean itself out to its edges rather than its edges blurred. It
-  writes `src/ooga-chat/art/island-view-main.webp` (Ooga Chat's lazy art),
-  the same bytes as `src/js/island-view-art.js` (the island page's copy, served as a file under `art/` on a hosted page,
-  `PICTURE_MODULES`), and `src/js/island-view-data.js`, the capture camera's world-to-picture matrix (checked against the
-  renderer's own projection) and the hub's light at that hour. Faces are the roster's (`rowFace`), else the native Ooga
-  face; a talking walker's green ring pulses.
-- **The 3D view.** `src/js/island-view-live.js` makes one renderer (gl-renderer.js) on the strip's own canvas, drawing the
-  island as a chat's copy shows it from the baked scenery (`src/js/island-scene.js`), as it stands now under the
-  viewer's own sky: the hub's solar clock (daylight.js, the viewer's local hour and day, as the island's page reads them;
-  sun, moon, stars, the sea and the painted clouds of the copy's clear air, its haze), the hub's lamps and torches
-  flickering up over the dusk ramp in their order (each lamp's mode, glow and light baked with it) and the nearest to the
-  camera's target taking the tier's point lights at night (32 on High, 20 on Medium), the meadow's fire pit burning (the
-  island's voxel flame, blaze.js, in the `live` chunk), the trees, bushes and lawn in the wind. Its Oogas are the cast
-  as the island has it now: before the first is built, Ooga Chat asks its edge for the island's published character
-  catalog (`/api/chat/public/characters/catalog`, the island's `/api/characters/catalog` passed through the bridge's
-  `/catalog`), checks it as the island does and applies it to the bundled cast against the baseline its build bundled
-  (`BL.oogaChatCharacterBaseline`, ooga-chat-catalog.js); anything amiss keeps the bundled cast. An Ooga let go of or
-  dressed anew gives its meshes back to the GPU on the next frame. The copy's eighteen
-  clouds go round on their tracks as the copy deals them (eleven bench clouds on the high track, the rest low, swinging
-  between the bridges; `cloudAt` is the hub's `placeCloud`, which the bake checks to the hair at three moments), by the
-  chat's clock (`clouds` frames), and each speaker not walking sits on their seat, three to a bench cloud: their own Ooga
-  (characters.js `traitsFor` of the character the chat names) sitting as a cloud speaker sits on the island (legs out
-  before it, the fists down on the cloud, empty-handed, its pet away), facing the pile over the seat's purple glow, the
-  bench standing only while someone sits on it. Each walker as their own Ooga
-  (models.js `caveman` over characters.js `traitsFor`, as the island builds it), swinging its limbs as it walks, its
-  pet (a character's own `parts.dog`) beside it moving its legs in the companions' gait (models.js `poseQuadruped`),
-  under the baked light. Each is dressed from the chat's `looks` as other players see it: its hat and wardrobe (the pet's
-  size among it) put on by the island's own character-equipment.js and character-wardrobe.js, its primary in its hand or
-  the gun held before it with both arms raised to it, and a jetpack on its back (its own, or the island's from
-  hub-models.js). The live chunk carries the hat and wardrobe catalogs and those modules (about 32 KB gzipped); the hats'
-  geometry (`hats`, about 103 KB), the wardrobe's pieces (`wardrobe`, about 115 KB) and the island's props for a jetpack
-  (`gear`, about 36 KB) are chunks of their own, each fetched only once a walker first wears something that needs it
-  (`OPT_IN`, never prefetched). It does not pose a weapon as the island's crew does (no slung weapons, aiming, recoil
-  or reloads), walk the pet at its heel or fly it, or light the jetpack's flame; a walker's gait is its own simple swing
-  (the crew's `poseGait` needs crew.js), a seated speaker is not dressed (the chat's `looks` are the walkers'), and the
-  banana pile stands as baked (Ooga Chat does not follow the pile's level, and pile.js needs the island's terrain). Over each speaker's head, on the
-  2D canvas above it, stands their name as the island draws other players' (remote-players.js `drawNames`): bold mono
-  with a dark edge, a dot before it (green walking the chat's island, purple on a cloud) and the voice mark after it
-  (red muted, green speaking), a plate that would cover another moved above it. The plates follow the view's size, full
-  size from a view of about 600 by 600 pixels up and down to half that on the smallest strip, the dot and the voice mark
-  with the name; the flat map keeps their faces. While it loads the stage stays black with a turning ring in its middle (`data-wait`): nothing of
-  the map or a bare canvas shows first; the map shows only where the 3D view can't load. A drag turns the island, a two-finger, right or Shift drag pans it, the wheel or a pinch zooms, held to the
-  island and above the sea, and Reset view puts it back. `scripts/island-scene.mjs` (after `npm run build`) bakes the
-  scenery from the built hub in copy mode: every node still drawn but pictures, glass, clipped and projected surfaces,
-  lines, birds, boats, characters, a fire's flame (kept as where it burns) and the faces of a once-used model buried
-  in rock (HQ, its basement, the caves' insides: a face is left out only where rock stands both over and under the air
-  beside it, so the island's underside and outer walls stay whole), sorted into layers (`base`: the ground, the pile and the paths, their tiles baked as one
-  road mesh already cut to their outline as the renderer cuts each tile, full tiles merged along their rows; `sky`: the
-  copy's clouds plain and benched, each bench's seats and the glow under each, and the deal, with no places; `props`;
-  `grass`, the lawn's 675 tufts; `trees` and `trees-medium`, the trees whole and at their medium detail; `details`, what
-  is under a metre across; any instanced batch that holds still over a second and a half, the altar's rings, a place an
-  instance). Each layer keeps the hub's own models, each once with its normals, smooth shading, block detail, shadow
-  casting and wind (sway and swing), and every place one stands, so the renderer draws them as the island does (a
-  model's copies one instanced draw), and as its meta (JSON after the places) the hub's lamps whose glow stands in it
-  (in `props` too those that only light: a fire's, a dressing light's), any other place's glow that is not 1 (the road's
-  256, every neighbour set), the fires and the clouds' deal; gzipped into `src/ooga-chat/art/island-scene-<layer>.bin.gz`. Ooga Chat stages them
-  under `scene/<hash>/` (scripts/ooga-chat.mjs, cached immutable, never in the service worker's shell). A viewer fetches
-  the base layer first, and its speed with the device's memory sets the tier (`tierFor`): `full` (8 Mb/s and 8 GB: every
-  layer, trees whole, about 4.28 MiB in all, drawn at the renderer's High tier), `lite` (2 Mb/s and 4 GB: props, the lawn
-  and the medium trees, about 4.22 MiB, Medium tier) or `base` (the ground, the pile, the paths and the clouds alone,
-  about 3.54 MiB, Low tier, with no lamps or fire).
-  It draws only while the strip shows and can be seen: on the full tier every frame (its sky, clouds, wind and fire
-  alive), on lite thirty times a second, on base every five seconds and whenever something changed (the camera, a
-  walker, the size), each as often as the device keeps up (a sixtieth of a second at best, a sixth at worst, from how
-  long its frames take). `live.pin({ hour, day, time })` pins its clock for a check. Ooga Chat fetches it with the renderer as its own `live` chunk only for a device it is
-  chosen for (never prefetched and never in the service worker's shell, `OPT_IN`).
-- **Full screen** (Ooga Chat): a button on the view lays it over the page in a layer of its own with the app's column
-  beside it (under it on a window taller than it is wide), filling the tab's window while the browser's tabs and
-  toolbar stay visible. The button again, or Escape, puts it back in the strip. The view runs to the window's edges
-  with no border, and the chat's panel meets it with no gap: as tall as it side by side, its roster of faces across the
-  panel's whole width from the seam. The app's tabs are hidden, and the chat's title line (Back and the title, a host's
-  Requests) floats over the view's top left corner with no plate, where it stood before, the land's tag and the fold button left out. The seam is
-  the split: unmarked until a pointer is over it (the resize cursor and a thin purple line along it) or it has the
-  keyboard's focus, it is dragged, or moved a twentieth at a time with the arrows, to give the view more or less of the
-  screen (`--iv-split`, `--iv-side`; localStorage `ooga-island-view-split`).
-- **The view's controls** (Reset view, Full screen) are translucent over the island, Full screen a 24px square tight
-  round its icon at every width and in full screen; the fold button in the chat's
-  title is a borderless chip with a background of its own. At every width, in both apps, the chat's panel runs the view
-  and the roster out to its edges, square and meeting with no gap.
-- `?chats=on` (Ooga Chat's fixture) and `?debug=1&chats=fixture` (the island's) mark two of Sample Oak's chat's
-  speakers as walking and send their places twice a second while the view asks, and how they look as it starts: Sample
-  Oak in a top hat, a shirt and glasses with the gun out, Sample Reed as a character with a pet (a lion cub, grown a
-  size), its primary in hand and a jetpack on; and who sits on the clouds: Sample Fern, the speaker not walking, on
-  main-cloud-1.

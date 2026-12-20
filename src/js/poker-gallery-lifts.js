@@ -475,7 +475,7 @@
       inCar(car,p.x,p.z) && car.at===stop(p.y-avatar.baseY):
       p.z>=rear && floor===stop(p.y-avatar.baseY) && Math.abs(p.x-car.x)<6.5);
     const toast=text=>hud.toast(text,"gallery-lift");
-    const shared=()=>BL.net.state.room==="live" && !BL.net.state.copy;
+    const shared=()=>BL.net.state.room==="live";
     const light=(c,to)=>{
       for(let i=0;i<c.panel.length;i++)c.panel[i].geometry=c.digits[i][i===to?1:0];
     };
