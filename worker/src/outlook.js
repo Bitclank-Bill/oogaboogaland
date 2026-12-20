@@ -65,8 +65,11 @@ export function leave(room, p, disconnect = false, now = Date.now()) {
       next.outlook = room.chairs;
       room.chairKeeper = next;
       room.saveLater(next);
-      break;
+      return;
     }
+    // With no socket to own the return alarm, start the next visit at home,
+    // just as a fresh room would after hibernation.
+    room.chairs = chairs.create();
   }
 }
 export function command(room, p, msg) {

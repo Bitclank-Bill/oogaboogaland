@@ -192,15 +192,18 @@
     const update = (dt, player, crew, remotes) => {
       visitor = player;
       clock += dt * 1000;
-      if (live !== net.outlook) {
+      const changed = live !== net.outlook;
+      if (changed) {
         drop();
         live = net.outlook;
-        if (player?.camp.seat?.kind === "chair") crew.standPlayer();
       }
       const states = live ? live.seats : solo, self = live ? net.state.selfId : 1;
       if (pending && live.refused === pending.i) { pending = actor = null; dragging = false; }
       if (actor && (actor !== player || player.health.stunned || player.grabbedBy || player.camp.burning)) drop();
       if (mine && (states[mine.i].owner !== self || (states[mine.i].mode === "sit") !== (player.camp.seat === mine))) drop();
+      // A hidden tab can lose its claim without losing the socket. Stand at the
+      // old exit before applying another player's tow. Retry if the exit is blocked.
+      if (player?.camp.seat?.kind === "chair" && player.camp.seat !== mine && (live || changed)) crew.standPlayer();
       for (let i = 0; i < list.length; i++) {
         const seat = list[i], state = states[i];
         if (!live && state.returnAt && state.returnAt <= clock) chairs.settle(state, states, clock, blocked);

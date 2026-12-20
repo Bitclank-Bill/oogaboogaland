@@ -4500,6 +4500,13 @@ const orbitBooted = async (b) => {
 };
 
 const orbitFlow = async (b) => {
+  const launch = await b.evaluate(`(() => {
+    const { island, site } = BL.scenes.orbit.debug;
+    return { rim: island.onLand(0, site.bridgeZ), deck: island.onLand(0, site.bridgeZ + 0.25),
+      overlap: island.onLand(0, site.z - BL.rocketModels.SITE.isletR) };
+  })()`);
+  record("orbit flow: the launch bridge leaves the mainland rim and its islet clears the cliff",
+    launch.rim && !launch.deck && !launch.overlap, JSON.stringify(launch));
   // Space on the title card only closes it (it used to launch in the same press); the next Space launches.
   const card = await b.evaluate(`!document.querySelector('[data-intro="orbit"]').hidden`);
   await b.key(" ");
@@ -37560,11 +37567,14 @@ const hubVoiceLevels = { name: "voice levels", why: "rule: in the main world the
     const air = (feet) => { const o = { to: "", t: 0 }, descending = D.levelOf(53.7, feet, -31, "between", o); return descending ? { to: o.to, t: +o.t.toFixed(2), reason: BL.outdoorScope.hubReason("between", false, descending) } : null; };
     const near = (samples, y) => samples.reduce((best, p) => Math.abs(p.y - y) < Math.abs(best.y - y) ? p : best);
     const world = (lx, ly, lz) => [M.worldX(lx, lz), M.place.y + ly, M.worldZ(lx, lz)], down = L.rampPoint(50), room = H.basement.rooms.find(r => !r.balcony);
+    const bunk = H.basement.rooms.find(r => r.balcony), upper = {}, shaft = {};
+    D.levelOf(bunk.x, H.basement.balconyFloor + 1.75, bunk.z, "hq-basement", upper);
+    D.levelOf(0, H.basement.hole.bottom - 0.01, 0, "disc", shaft);
     const entrance = near(H.ramps[0].samples, H.balconyFloor / 2), stair = near(H.basement.ramps[0].samples, (H.floor + H.basement.balconyFloor) / 2);
     return {
       air: { over: air(10), dip: air(-0.5), half: air((-1 + H.balconyFloor) / 2), floor: air(H.floor), under: air(H.floor - 0.05), down: air((H.floor + H.basement.balconyFloor) / 2), deep: air(-40) },
       entrance: at(entrance.x, entrance.y, entrance.z), rampShare: (-1 - entrance.y) / (-1 - H.balconyFloor), floor: at(7, H.floor, H.room.z), stair: at(stair.x, stair.y, stair.z),
-      basement: at(room.x, H.basement.floor, room.z), backUp: at(7, H.floor, H.room.z),
+      upper, shaft, basement: at(room.x, H.basement.floor, room.z), backUp: at(7, H.floor, H.room.z),
       descent: at(...world(down.x, down.y, down.z)), chamber: at(...world(9, L.FLOOR, 0)), court: at(...world(0, 0, 20)), lake: at(...world(2, -2.5, 2)),
       depth: (-0.75 - down.y) / (-0.75 - L.FLOOR) };
   })()`);
@@ -37574,8 +37584,9 @@ const hubVoiceLevels = { name: "voice levels", why: "rule: in the main world the
       && a.down.to === "hq-basement" && Math.abs(a.down.t - 0.5) <= 0.01 && a.deep.to === "disc" && a.deep.t === 1, JSON.stringify(a));
   record("outdoor scope: air below the main island's surface level is excluded at every depth",
     [a.half, a.floor, a.under, a.down, a.deep].every((p) => p.reason === "descending"), JSON.stringify(a));
-  record("voice levels: down HQ's entrance ramps, its basement's and the rainforest's descent a player hears both levels by height, each level alone on it, its rooms HQ's whatever the height, never the lake over the chamber",
+  record("voice levels: down HQ's entrance ramps, its basement's and the rainforest's descent a player hears both levels by height, each level alone on it, bunks and shaft exit in B1, never the lake over the chamber",
     lv.entrance.to === "hq" && Math.abs(lv.entrance.t - lv.rampShare) <= 0.05 && lv.floor.to === "hq" && lv.floor.t === 1 && lv.floor.zone === "hq" && lv.stair.to === "hq-basement" && Math.abs(lv.stair.t - 0.5) <= 0.05 && lv.stair.zone === "hq-basement"
+      && lv.upper.to === "hq-basement" && lv.upper.t === 1 && lv.shaft.to === "hq-basement" && lv.shaft.t === 1
       && lv.basement.to === "hq-basement" && lv.basement.t === 1 && lv.basement.zone === "hq-basement" && lv.backUp.to === "hq" && lv.backUp.t === 1 && lv.backUp.zone === "hq"
       && lv.descent.to === "rainforest-under" && Math.abs(lv.descent.t - lv.depth) <= 0.05 && lv.descent.zone === "rainforest-under"
       && lv.chamber.to === "rainforest-under" && lv.chamber.t === 1 && lv.chamber.zone === "rainforest-under" && !lv.court.to && lv.court.zone === "rainforest" && !lv.lake.to,

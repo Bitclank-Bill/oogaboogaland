@@ -458,4 +458,20 @@ test("outlook chairs keep a single grip, heading and position across handoff, ar
   await resumed.alarm();
   const home = again.sent.filter(m => m.t === "outlook").at(-1).seat;
   assert.deepEqual([home.x, home.z, home.ry, home.owner], [s.x, s.z, s.ry, 0]);
+
+  // An empty room can stay awake between two visits. No old layout should
+  // survive without a socket to carry it or a deadline to bring it home.
+  const move = msg => resumed.webSocketMessage(again, JSON.stringify(msg));
+  move(start);
+  move(grab);
+  for (let n = 1; n <= 8; n++) {
+    h.advance(100);
+    move({ ...start, z: start.z + n * 0.75 });
+  }
+  assert.ok(resumed.chairs[0].z > s.z + 2);
+  resumed.drop(resumed.players.get(1), "closed");
+  again.close(1000);
+  const returning = await h.join(resumed, 1, "a");
+  const seat = returning.sent.find(m => m.t === "welcome").outlook[0];
+  assert.deepEqual([seat.x, seat.z, seat.ry, seat.owner, seat.returnAt], [s.x, s.z, s.ry, 0, 0]);
 });

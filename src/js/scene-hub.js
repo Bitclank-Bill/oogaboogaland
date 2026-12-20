@@ -9915,9 +9915,9 @@
   // Voice by height (#392, voice-blend.js): `out.to` is the level a body is heading down to and `out.t` how far, 0 at
   // the height of the level over it and 1 at its own; false on the surface. Anywhere in the world the surface reaches a
   // metre under the island's plane (`SURFACE_DIP`, for its lowest dips and the bridges' sag), HQ's level then fades in
-  // down to HQ's floor and the basement's down to its, over the island or off its edge on a jetpack alike. Inside HQ's
-  // rock (its zone) the height decides only on its ramps and under its floor: its rooms are HQ's level, furniture, jumps
-  // and all. Inside the rainforest's, under its lowest terrace (bar the lake's water over the chamber), its tunnels,
+  // down to HQ's balcony and the basement's down to its own, over the island or off its edge on a jetpack alike.
+  // Inside each hall only the ramps blend levels. Furniture and jumps stay in the hall. Below the shaft the blend
+  // reaches the moving Disc. Inside the rainforest, under its lowest terrace (bar the lake's water over the chamber), its tunnels,
   // ledge, galleries and chamber fade in down to the chamber's floor; its top is the surface. `zone` is where the body
   // is, as `zoneOf` has it.
   const LEVEL_AT = { to: "", t: 0 }, LEVEL_COLUMN = { floor: 0, ceiling: 0 };
@@ -9939,7 +9939,10 @@
     if (feet >= -SURFACE_DIP) return false;
     const H = island.headquarters;
     if (feet < H.basement.hole.bottom) {
-      out.to = "disc"; out.t = clamp((H.basement.hole.bottom - feet) / (H.basement.hole.bottom - headquarters.disc.position.y), 0, 1);
+      // A crossing rounded to zero would put the player back on the surface.
+      const down = clamp((H.basement.hole.bottom - feet) / (H.basement.hole.bottom - headquarters.disc.position.y), 0, 1);
+      const disc = down * BL.voiceBlend.STEPS >= 0.5;
+      out.to = disc ? "disc" : "hq-basement"; out.t = disc ? down : 1;
       return true;
     }
     if (feet > H.floor) {
@@ -9947,8 +9950,11 @@
       out.to = "hq"; out.t = room ? 1 : clamp((-SURFACE_DIP - feet) / (-SURFACE_DIP - H.balconyFloor), 0, 1);
       return true;
     }
-    // Under HQ's floor, by less than the half step a crossing starts at, is still HQ's level.
-    const down = clamp((H.floor - feet) / (H.floor - H.basement.balconyFloor), 0, 1), basement = down * BL.voiceBlend.STEPS >= 0.5;
+    // caveZone first asks as "hq" for either hall, then shareBlend uses the resolved zone.
+    const room = (zone === "hq" || zone === "hq-basement") && feet < H.basement.ceiling &&
+      !(island.rampColumnAt(x, z, true, LEVEL_COLUMN) && feet >= LEVEL_COLUMN.floor - 0.25 && feet < LEVEL_COLUMN.ceiling);
+    const down = room ? 1 : clamp((H.floor - feet) / (H.floor - H.basement.balconyFloor), 0, 1);
+    const basement = down * BL.voiceBlend.STEPS >= 0.5;
     out.to = basement ? "hq-basement" : "hq"; out.t = basement ? down : 1;
     return true;
   };
