@@ -151,7 +151,7 @@
         const c=flight.camera;
         editor.status(F.distance(host,c.position),support(c,candidate),blocked?"Blocked · choose open space":"");
         prepared=!blocked;
-        if (manual) BL.broadcastGear.pose(player,editor.axes);
+        if (manual) BL.broadcastGear.pose(player,editor.axes,c.position,dt);
       }
     }
     if (returning) {

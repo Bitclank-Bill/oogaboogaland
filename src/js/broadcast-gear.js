@@ -63,6 +63,7 @@
   };
   const remote=()=>{
     const root=group(), left=hand(root,1), right=hand(root,-1);
+    const gaze=BL.operatorGaze.create();
     root.broadcastProp=true;
     part(root,0,0,0,.465,.13,.24,dark);
     part(root,0,.073,.018,.246,.032,.16,rubber);
@@ -72,15 +73,18 @@
     part(root,0,.018,.159,.076,.018,.01,cyan);
     const hidden=["club","gun","snack"], saved=[];
     let parts=null;
-    const release=()=>{
+    const restore=()=>{
+      gaze.restore();
       if(!parts) return;
       left.restore(); right.restore();
       for(let i=0;i<hidden.length;i++) if(parts[hidden[i]]) parts[hidden[i]].visible=saved[i];
       parts=null; root.visible=false;
     };
+    const release=()=>{ restore(); gaze.clear(); };
     const dispose=()=>{ release(); if(root.parent) removeChild(root.parent,root); };
-    const pose=(cave,a)=>{
+    const pose=(cave,a,point,dt,sample)=>{
       if(root.parent!==cave.root) { dispose(); addChild(cave.root,root); }
+      gaze.pose(cave,point,dt,sample);
       parts=cave.parts;
       const l=parts.armL.position,r=parts.armR.position,e=cave.elbow;
       const reach=e ? (Math.hypot(e.y,e.z)+e.length)*cave.armScale : Math.abs(parts.fingersR.position.y);
@@ -97,10 +101,10 @@
         if(node) { saved[i]=node.visible; node.visible=false; }
       }
     };
-    return {pose,release,dispose};
+    return {pose,restore,release,dispose,gaze};
   };
   let local=null, scene=null;
-  const sampleData=new Array(13), view={position:{},target:{}};
+  const sampleData=new Array(15), view={position:{},target:{}};
   const sample=()=>{
     const controller=BL.broadcastCamera;
     if(!controller.active || !scene || document.hidden) return null;
@@ -115,12 +119,17 @@
       y=feet.y-pilot.player.baseY+2.1;
     }
     const out=sampleData;
-    out.length=a?13:7;
+    out.length=a?15:7;
     out[0]=Math.round(100*x); out[1]=Math.round(100*y); out[2]=Math.round(100*z);
     out[3]=Math.round(camera.yaw*100); out[4]=Math.round(camera.pitch*100);
     out[5]=controller.lens ? mount?.kind || 0 : 4;
     out[6]=controller.lens && mount ? Math.round(100*mount.length) : 0;
-    if(a) for(let i=0;i<6;i++) out[i+7]=Math.round(a[i]*100);
+    if(a) {
+      if(!local?.gaze.active) { out.length=7; return out; }
+      for(let i=0;i<6;i++) out[i+7]=Math.round(a[i]*100);
+      out[13]=Math.round(local.gaze.yaw*100);
+      out[14]=Math.round(BL.math.clamp(local.gaze.pitch,-1.2,1.2)*100);
+    }
     return out;
   };
   const observer=parent=>{
@@ -149,9 +158,9 @@
     part(bracket,0,0,.5,.08,.09,1,steel);
     const plate=part(bracket,0,0,1,.26,.32,.055,gold);
     const update=(cave,rec,dt)=>{
-      const a=rec.camera, age=BL.net.serverNow()-rec.cameraAt;
+      const now=BL.net.serverNow(), a=rec.camera, age=now-rec.cameraAt;
       if(!a || age>800 || age< -200 || rec.zone!==rec.cameraZone || !cave.root.visible) {
-        root.visible=false; actions.fill(0); return;
+        root.visible=false; arms.release(); actions.fill(0); return;
       }
       const k=root.visible ? 1-Math.exp(-16*dt) : 1;
       root.visible=true;
@@ -167,16 +176,17 @@
       air.visible=a[5]===0 || a[5]===4; legs.visible=a[5]===1; bracket.visible=a[5]===2 || a[5]===3;
       legs.scale.y=bracket.scale.z=Math.max(.01,a[6]/100);
       plate.scale.x=a[5]===3?.48:.26;
-      tally.visible=tail.visible=performance.now()%1000<650;
+      tally.visible=tail.visible=now%1000<650;
       for(let i=0;i<4;i++) rotors[i].rotation.y+=dt*(i%2?32:-32);
-      if(a.length===13 && cave.parts?.armL) {
+      if(a.length===15 && cave.parts?.armL) {
         for(let i=0;i<6;i++) actions[i]+=((age<320?a[7+i]/100:0)-actions[i])*k;
-        arms.pose(cave,actions);
-      } else actions.fill(0);
+        arms.pose(cave,actions,p,dt,a);
+      } else { arms.release(); actions.fill(0); }
     };
     root.visible=false;
-    return {update,release:arms.release,dispose(){arms.dispose(); removeChild(parent,root);}};
+    return {update,restore:arms.restore,dispose(){arms.dispose(); removeChild(parent,root);}};
   };
-  BL.broadcastGear={sample,observer,track(s){scene=s;},pose(cave,a){ (local ||= remote()).pose(cave,a); },
+  BL.broadcastGear={sample,observer,track(s){scene=s;},pose(cave,a,p,dt){ (local ||= remote()).pose(cave,a,p,dt); },
+    restore(){local?.restore();},
     release(){local?.release();}, stop(){local?.dispose(); local=null; scene=null;}};
 })();

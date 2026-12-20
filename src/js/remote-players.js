@@ -708,7 +708,7 @@
           if (bodies.size >= MAX) continue;
           entry = build(rec);
         }
-        if (entry.broadcast) entry.broadcast.release();
+        if (entry.broadcast) entry.broadcast.restore();
         if (!entry.gorilla && BL.characterLive?.outdated(entry.cave)) renew(entry);
         if (!entry.gorilla) {
           const cave = entry.cave;

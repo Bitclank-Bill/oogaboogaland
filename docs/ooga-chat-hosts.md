@@ -359,7 +359,7 @@ The island host starts in **My View**. In the public Mainland and DSB exteriors,
 
 **Use camera** locks a Fixed Shot. During a broadcast **Preview a new shot** keeps the old view on air until confirmation. **Control camera live** moves the published lens immediately. **Lock camera** holds the view and **Return to My View** releases the player while the shot catches up. The mount never moves the lens. Flight slows outward at 45 m and stops at 55 m from the player's feet, measured in three dimensions. Losing clearance, moving out of range or leaving public space pauses picture and game sound. Resume explicitly from a safe place. Soundscape always stays with the player.
 
-During live publication other players see a blinking tally on the camera. In first person a hovering drone stands behind the host while the feed stays at the host’s eyes. Manual Flight borrows the Ooga’s arms for a twin-stick remote. Locking or returning gives the arms back immediately. The private candidate and its controls are never reported in the avatar pose.
+During live publication other players see a blinking tally on the camera. In first person a hovering drone stands behind the host while the feed stays at the host’s eyes. During Manual Flight the planted Ooga turns to watch the drone while holding the twin-stick remote. Directly overhead the head tilts up and the body keeps its last heading. Other players in the same public scene see the pose and tally even if they join mid-flight without opening the stream. Locking or returning clears the remote and gaze immediately. The private candidate and its controls are never reported in the avatar pose.
 
 ### Gameplay signaling
 

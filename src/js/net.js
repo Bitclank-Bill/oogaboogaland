@@ -643,6 +643,11 @@
     readVisual(rec, p.v, p.va);
     readRest(rec, p.r);
     rec.zone = typeof p.zone === "string" ? p.zone : "outside";
+    rec.camera = null;
+    if (p.bc && Number.isFinite(p.cameraAt) && BL.broadcastWire.valid(p.bc) && BL.broadcastWire.scope(zone) &&
+        BL.broadcastWire.scope(rec.zone) === BL.broadcastWire.scope(zone)) {
+      rec.camera = p.bc; rec.cameraAt = p.cameraAt; rec.cameraZone = rec.zone;
+    }
     readStatus(rec, p);
     rec.x = +p.x || 0; rec.y = +p.y || 0; rec.z = +p.z || 0; rec.yaw = +p.yaw || 0;
     // A pose the room holds for someone driving is where they stand now; for anyone else it may be from a zone they
@@ -803,7 +808,9 @@
       if (Array.isArray(msg.cameras)) for (const row of msg.cameras) {
         if (!Array.isArray(row) || !Number.isFinite(row[1]) || !BL.broadcastWire.valid(row[2])) continue;
         const rec = remotes.get(row[0]);
-        if (rec && row[1] <= msg.now) { rec.camera = row[2]; rec.cameraAt = row[1]; rec.cameraZone = rec.zone; }
+        if (rec && row[1] <= msg.now && BL.broadcastWire.scope(zone) && BL.broadcastWire.scope(rec.zone) === BL.broadcastWire.scope(zone)) {
+          rec.camera = row[2]; rec.cameraAt = row[1]; rec.cameraZone = rec.poseZone = rec.zone;
+        }
       }
       const pets = msg.pets;
       if (Array.isArray(pets)) for (let i = 0; i + 5 < pets.length; i += 6) {
@@ -980,6 +987,7 @@
           rec.poseZone = null;
           readStatus(rec, {});
         }
+        rec.camera = null;
         rec.body = typeof msg.name === "string" ? msg.name : null;
         rec.bodyKind = bodyKind(rec.body);
         rec.bodyName = bodyName(rec.body);
@@ -1024,6 +1032,7 @@
           const across = !!rec.blendTo && BLEND.place(msg.name) === BLEND.place(rec.blendTo) && BLEND.STEPS - rec.blendK > 0;
           rec.blendTo = across ? BLEND.place(rec.zone) : null; rec.blendK = across ? BLEND.STEPS - rec.blendK : 0;
         }
+        if (rec.zone !== msg.name) rec.camera = null;
         if (rec.zone !== msg.name) rec.pet = null;
         rec.zone = msg.name;
       }
@@ -1504,6 +1513,9 @@
     }
     const wasBelow = aquariumZone(zone), below = aquariumZone(name);
     const transfer = below !== wasBelow;
+    if (state.broadcast && BL.broadcastWire.scope(zone) !== BL.broadcastWire.scope(name)) {
+      for (const rec of remotes.values()) rec.camera = null;
+    }
     zone = state.zone = name;
     pokerVoice = state.pokerVoice = pokerNear = null;
     poseAt = 0; px = NaN;
@@ -1908,8 +1920,7 @@
     cameraSent = !!camera;
     if (state.room === "live") {
       const pose = `{"t":"pose","x":${x.toFixed(3)},"y":${y.toFixed(3)},"z":${z.toFixed(3)},"yaw":${yaw.toFixed(3)}${extra}`;
-      const withCamera = camera && pose + ',"bc":[' + camera.join(",") + ']}';
-      send(withCamera && withCamera.length <= 256 ? withCamera : pose + "}");
+      send(camera && BL.broadcastWire.valid(camera) ? pose + ',"bc":[' + camera.join(",") + ']}' : pose + "}");
     }
     moved();
   };

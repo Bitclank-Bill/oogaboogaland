@@ -41,7 +41,7 @@ import {
   PM_FEATURE, PM_HZ, PM_BURST, PM_INVITE_HZ, PM_INVITE_BURST, PM_CONTROL_HZ, PM_CONTROL_BURST, PM_INVITES, PM_BLOCKS, PM_ACCOUNT_KEEP,
   callFeatures, callOn, LINK_FEATURE, LINK_HZ, LINK_BURST, LINK_WANTS, LINK_ACCOUNTS, voiceLinked, restoreLinks, storedLinks, linkView, inVoice,
   chatLog, flooding, floodList, IDLE_MS, castIndex, bodyName, ownedBody, electHost, npcFollowers, claimRefusal, fromRail, toRail, tableListeners, parseClientMessage, playerFromHeaders, spawnPoint, takeToken, voicePeers,
-  BLEND, BLEND_HZ, seenTogether, poseTier, TIERED_GROUPS, POSE_FULL, POSE_REDUCED, POSE_HELD, POSE_EVERY, inspectReporter, INSPECT_FEATURE, worldReporter, audienceRoom, commonsRoom, chatMembersRoom, roomCatalog, equipmentRoom, sessionGone, cleanupPass,
+  broadcastWire, BLEND, BLEND_HZ, seenTogether, poseTier, TIERED_GROUPS, POSE_FULL, POSE_REDUCED, POSE_HELD, POSE_EVERY, inspectReporter, INSPECT_FEATURE, worldReporter, audienceRoom, commonsRoom, chatMembersRoom, roomCatalog, equipmentRoom, sessionGone, cleanupPass,
 } from "./protocol.js";
 import { randomToken, sha256Hex } from "./crypto.js";
 import { getPlayer } from "./db.js";
@@ -372,8 +372,14 @@ export class Room extends DurableObject {
       ...(this.inCall(p) ? { call: true } : {}) };
   }
 
-  view(p) {
-    return { id: p.id, login: p.login, display: p.display, body: p.body, zone: pokerSuites.zoneOf(p), x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, ...this.playerStatus(p), blendTo: p.blendTo, blendK: p.blendK };
+  cameraVisible(p, scope) {
+    return !!(scope && p.camera && !p.held && p.body && p.zone === p.cameraZone &&
+      broadcastWire.scope(p.zone) === scope && Date.now()-p.cameraAt < 800 && !p.suite && !p.suiteEntry &&
+      this.chatRosters?.get(p.cameraChat)?.publisher === "gh:" + p.id);
+  }
+
+  view(p, scope = null) {
+    return { ...(this.cameraVisible(p, scope) ? { bc:p.camera, cameraAt:p.cameraAt } : {}), id: p.id, login: p.login, display: p.display, body: p.body, zone: pokerSuites.zoneOf(p), x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, f: p.f, pet: p.pet, w: p.w, sg: p.sg, v: p.v, va: p.va, r: p.r, d: p.d, ...this.playerStatus(p), blendTo: p.blendTo, blendK: p.blendK };
   }
 
   // Every message the room sends goes through here, players' and Ooga Chat members' alike, so the inspector's `out` and
@@ -1290,7 +1296,7 @@ export class Room extends DurableObject {
     const server = p.ws, others = [];
     const catalog = this.catalog.metadata();
     for (const o of this.players.values()) if (o !== p) {
-      others.push(pokerSuites.together(p,o)?this.view(o):
+      others.push(pokerSuites.together(p,o)?this.view(o,broadcastWire.scope(p.zone)):
         {id:o.id,login:o.login,display:o.display,zone:pokerSuites.zoneOf(o),body:null});
     }
     const shared = [...(this.env?.EQUIPMENT_ENABLED === "1" ? ["equipment-v1"] : []), ...(this.catalog.enabled ? ["character-catalog-v1"] : []), ...(this.inspect.on ? [INSPECT_FEATURE] : [])];
@@ -1332,6 +1338,7 @@ export class Room extends DurableObject {
     this.sockets.delete(p.ws);
     // A wake never rebuilds the player from the socket it lost (the constructor reads attachments).
     try { p.ws.serializeAttachment(null); } catch { /* already closed */ }
+    if (p.camera) { p.camera = null; this.dirty = true; this.scheduleFlush(); }
     p.ws = GONE;
     p.held = { at: Date.now(), detail, timer: setTimeout(() => this.expire(p), HOLD_MS) };
     if (this.inspect.on) step("inspect", () => this.inspect.event("hold", p, { ...detail, zone: p.zone, on: Date.now() - p.joinedAt, voice: inVoice(p) }));
@@ -1552,7 +1559,7 @@ export class Room extends DurableObject {
       p.w = ooga && msg.w ? msg.w : 0;
       p.sg = ooga && msg.sg ? msg.sg : 0;
       p.camera = null;
-      if (msg.bc && p.body && !p.suite && !p.suiteEntry && this.chatRosters) {
+      if (msg.bc && p.body && broadcastWire.scope(p.zone) && !p.suite && !p.suiteEntry && this.chatRosters) {
         for (const [id, chat] of this.chatRosters) if (chat.publisher === "gh:" + p.id) {
           const a = msg.bc;
           if (a[5] === 4 || Math.hypot(a[0]/100-p.x,a[1]/100-p.y,a[2]/100-p.z) <= 55.02) {
@@ -1617,6 +1624,7 @@ export class Room extends DurableObject {
       this.finishExhibit(p);
       this.releaseSuite(p,"leave");this.exitRollers(p,false);
       p.pet = undefined;
+      p.camera = null;
       p.zone = msg.name;
       this.showExhibits(p);
       this.showSuites(p);this.showRollers(p);
@@ -1763,6 +1771,7 @@ export class Room extends DurableObject {
       }
       if (!p.body) { this.cancelDoor(p); this.clearPasses(p); }
       this.chalkLetGo(p);
+      p.camera = null;
       // Another body, or none: its normalized health is reported afresh.
       p.hp = 100;
       p.ko = false;
@@ -1928,6 +1937,7 @@ export class Room extends DurableObject {
     this.clearPasses(p);
     this.send(p.ws, { t: "release", name: p.body, reason });
     p.body = null;
+    p.camera = null;
     p.g = p.gx = null;
     p.j = p.w = p.sg = 0; p.pet = p.f = undefined; p.v = null; p.va = 0; p.r = undefined; p.d = undefined;
     this.leaveStudio(p);
@@ -1988,8 +1998,20 @@ export class Room extends DurableObject {
     }
     let tiered = false;
     for (const r of all) if (TIERED_GROUPS.has(BLEND.group(r.zone))) { tiered = true; break; }
-    if (!tiered) this.broadcast(this.stateOf(all));
-    else this.tieredSnapshot(all);
+    // Ordinary poses keep their existing audience. A camera belongs only to
+    // its public scene, independently of joining or watching the chat.
+    const scoped = all.some(p => p.camera);
+    if (tiered) this.tieredSnapshot(all, scoped);
+    else if (!scoped) this.broadcast(this.stateOf(all));
+    else {
+      const frames = new Map();
+      for (const r of all) this.send(r.ws, this.sceneFrame(all, frames, broadcastWire.scope(r.zone)));
+    }
+  }
+
+  sceneFrame(players, frames, scope) {
+    if (!frames.has(scope)) frames.set(scope, JSON.stringify(this.stateOf(players,scope)));
+    return frames.get(scope);
   }
 
   // With anyone in a tiered group (`poseTier`, #1025), a snapshot of its own for each of them: everyone near, the ones
@@ -1998,13 +2020,13 @@ export class Room extends DurableObject {
   // the snapshots coming until it is) and nothing is sent again once everyone stands still. An entry carries the key of
   // the record it was for (`snapKey`, one a record, never the record itself), so a player's new record is never mistaken
   // for its old one; a player's leaving clears its own map and its entry in everyone else's.
-  tieredSnapshot(all) {
+  tieredSnapshot(all, scoped) {
     const tick = this.snapTick = (this.snapTick || 0) + 1, pick = [];
-    let full = null, owed = false;
+    const full = new Map();
+    let owed = false;
     for (const r of all) {
       if (!TIERED_GROUPS.has(BLEND.group(r.zone))) {
-        full ??= JSON.stringify(this.stateOf(all));
-        this.send(r.ws, full);
+        this.send(r.ws, this.sceneFrame(all,full,scoped ? broadcastWire.scope(r.zone) : null));
         continue;
       }
       const seen = r.seen ??= new Map();
@@ -2025,14 +2047,14 @@ export class Room extends DurableObject {
         pick.push(p);
         if (s) { s.seq = seq; s.x = p.x; s.y = p.y; s.z = p.z; } else seen.set(p.id, { key, seq, x: p.x, y: p.y, z: p.z });
       }
-      if (pick.length) this.send(r.ws, JSON.stringify(this.stateOf(pick)));
+      if (pick.length) this.send(r.ws, JSON.stringify(this.stateOf(pick,broadcastWire.scope(r.zone))));
     }
     this.inspect.count("tieredSnapshots");
     if (owed) { this.dirty = true; this.scheduleFlush(); }
   }
 
   // The `state` frame for these players: each one's pose and what it carries (see the wire format in protocol.js).
-  stateOf(players) {
+  stateOf(players, scope = null) {
     let cameras;
     const ps = [], gs = [], gxs = [], js = [], fuel = [], pets = [], weapons = [], signatures = [], visuals = [], rests = [], dances = [];
     for (const p of players) {
@@ -2044,8 +2066,7 @@ export class Room extends DurableObject {
       if (p.pet) pets.push(p.id, ...p.pet);
       if (p.w) weapons.push(p.id, p.w);
       if (p.sg) signatures.push(p.id, p.sg);
-      if (p.camera && p.body && p.zone === p.cameraZone && Date.now()-p.cameraAt < 800 &&
-          !p.suite && !p.suiteEntry && this.chatRosters?.get(p.cameraChat)?.publisher === "gh:" + p.id) {
+      if (p.camera && this.cameraVisible(p,scope)) {
         (cameras ||= []).push([p.id,p.cameraAt,p.camera]);
       }
       if (p.v) visuals.push([p.id, p.va, ...p.v]);

@@ -839,7 +839,7 @@
   let raf = 0;
   // Shared by the display loop and the debug `advance`, so a stepped frame is exactly a displayed one.
   const step = (dt, now) => {
-    BL.broadcastGear.release();
+    BL.broadcastGear.restore();
     gamepad.poll();
     BL.destinationMap.update(now);
     minimap.update(now);
