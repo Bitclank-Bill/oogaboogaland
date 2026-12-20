@@ -88,10 +88,12 @@ When it's pushed, tell me to go back to the island. It picks up the change by it
       status = element("p", "notification-move-status");
       status.setAttribute("role", "status");
       if (found.rename) {
+        node.classList.add("notification-rename");
         node.append(element("b", "notification-move-title", "Rename your Ooga repo"),
-          element("p", "", "Your Ooga is safe. Copy this message to your clanker to rename ooga-characters to ooga. No files need to move."), ask, text, status);
+          element("p", "", "Ask your clanker to rename ooga-characters to ooga. Your Ooga and files stay the same."), ask, text, status);
         first = null;
-        go = element("button", "notification-move-go", "Already renamed? Check now");
+        go = element("button", "notification-move-go notification-rename-check", "Already renamed? ");
+        go.append(element("strong", "", "Check now"));
         go.type = "button";
         go.addEventListener("click", move);
         node.append(go, away);
