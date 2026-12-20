@@ -84,8 +84,8 @@
         if (e.type==="keyup" || !e.repeat) blocked.delete(e.code);
         if (e.type==="keyup" || e.repeat) { e.stopImmediatePropagation(); e.preventDefault(); return; }
       }
-      if (!dialog.open || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.type==="keyup") keys.delete(e.code);
+      if (!dialog.open || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key==="Escape") { if (e.type==="keydown") cancel(); }
       else if (e.key==="Tab" || e.key==="Enter" || e.target.tagName==="SELECT" && e.key.startsWith("Arrow")) return;
       else if (e.type==="keydown") keys.add(e.code);
@@ -96,7 +96,7 @@
       keys.clear(); held.clear(); id=null; dx=dy=0; axes.fill(0);
       BL.controls.resetAll(); BL.gamepad.requireNeutral();
     };
-    const stick = v => Math.abs(v) < .16 ? 0 : v;
+    const stick = BL.gamepad.cameraStick;
     const addButton = i => { axes[i>>1] += i%2 ? 1 : -1; };
     const read = () => {
       const g = BL.gamepad.state, b = BL.gamepad.BUTTON, bits = g.physical, fresh = bits & ~lastPad;

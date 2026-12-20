@@ -791,7 +791,7 @@
         }
         if (rec.camera || entry.broadcast) {
           const rig = entry.broadcast ||= BL.broadcastGear.observer(root);
-          rig.update(entry.cave,rec,dt);
+          rig.update(entry.cave,rec,dt,entry.gorilla);
         }
         // The top's move carries a player standing on it; a snap carries nobody.
         const height = entry.gorilla ? entry.cave.bodyHeight : entry.height, top = entry.y + height;

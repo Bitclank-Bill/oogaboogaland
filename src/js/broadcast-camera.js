@@ -123,7 +123,9 @@
     return 0;
   };
   const draw=(camera,renderer,rigs)=>{
-    BL.pilot.settle(camera);
+    // Judge this detached eye independently. The director settles the local
+    // camera again before drawing the host’s own view.
+    scene.debug.pilot.syncHeadVisibility(owner,camera);
     return renderer.render(scene.root,camera,scene.renderOpts,rigs);
   };
   const step=(active,source,renderer,rigs,elapsed,capture)=>{

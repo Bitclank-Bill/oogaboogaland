@@ -504,6 +504,12 @@ test("only a live publisher's bounded camera rides poses and stale controls expi
   r.chatRosters.set("fixtureStarted01", { publisher:"gh:2" });
   assert.equal(pose(sample), undefined);
   r.chatRosters.set("fixtureStarted01", { publisher:"gh:1", ids:[], people:[] });
+  r.webSocketMessage(a, JSON.stringify({ t:"body", name:"gorilla:a" }));
+  assert.equal(p.body,"gorilla:a");
+  assert.equal(pose(sample),undefined);
+  const follow = [0,170,500,30,-10,4,0];
+  assert.deepEqual(Array.from(pose(follow)),follow);
+  r.webSocketMessage(a, JSON.stringify({ t:"body", name:"a" }));
   assert.deepEqual(Array.from(pose(sample)), sample);
   const b = await h.join(r, 2, "b");
   const joined = b.sent.find(m => m.t === "welcome").players.find(player => player.id === 1);

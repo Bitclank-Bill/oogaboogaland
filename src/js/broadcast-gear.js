@@ -157,7 +157,7 @@
     }
     part(bracket,0,0,.5,.08,.09,1,steel);
     const plate=part(bracket,0,0,1,.26,.32,.055,gold);
-    const update=(cave,rec,dt)=>{
+    const update=(cave,rec,dt,gorilla)=>{
       const now=BL.net.serverNow(), a=rec.camera, age=now-rec.cameraAt;
       if(!a || age>800 || age< -200 || rec.zone!==rec.cameraZone || !cave.root.visible) {
         root.visible=false; arms.release(); actions.fill(0); return;
@@ -178,7 +178,7 @@
       plate.scale.x=a[5]===3?.48:.26;
       tally.visible=tail.visible=now%1000<650;
       for(let i=0;i<4;i++) rotors[i].rotation.y+=dt*(i%2?32:-32);
-      if(a.length===15 && cave.parts?.armL) {
+      if(a.length===15 && !gorilla && cave.parts?.armL) {
         for(let i=0;i<6;i++) actions[i]+=((age<320?a[7+i]/100:0)-actions[i])*k;
         arms.pose(cave,actions,p,dt,a);
       } else { arms.release(); actions.fill(0); }

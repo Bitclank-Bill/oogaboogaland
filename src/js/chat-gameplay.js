@@ -36,7 +36,7 @@
     const camera = island && BL.broadcastCamera?.menu(make,button,false);
     if (camera) box.append(camera.box);
     list.before(box);
-    let room = null, host = false, peer = null, startId = "", localMute = false, globalMute = false;
+    let room = null, host = false, peer = null, startId = "", startPlaced = false, localMute = false, globalMute = false;
     let waiting = "", retry = 0, attempts = 0, poor = false, paused = false, full = false, connection = "";
     const control = (action, fields) => chats.media(room.id).call("gameplay", { connection, action, ...fields });
     const paint = () => {
@@ -286,10 +286,16 @@
         if (room?.chat?.gameplay?.phase !== "live") { cancel(); waiting = ""; }
       }
       paint();
-      if (host && connection && startId === room.id) { startId = ""; connect(); }
+      if (host && connection && startId === room.id) {
+        startId = "";
+        // A scene or safety change can remove the selected lens between
+        // Start and the first room snapshot. Require explicit resume then.
+        if (startPlaced && !BL.broadcastCamera.detached) { paused = true; paint(); }
+        else connect();
+      }
     };
     signal.addEventListener("abort", () => { if (camera) { camera.show(false); BL.broadcastCamera.stop(); } cancel(); box.remove(); }, { once: true });
-    return { update, close: cancel, start(id) { startId = id; } };
+    return { update, close: cancel, start(id, placed) { startId = id; startPlaced = placed; } };
   };
   BL.chatGameplay = { create, reason };
 })();

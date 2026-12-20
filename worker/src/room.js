@@ -1559,7 +1559,7 @@ export class Room extends DurableObject {
       p.w = ooga && msg.w ? msg.w : 0;
       p.sg = ooga && msg.sg ? msg.sg : 0;
       p.camera = null;
-      if (msg.bc && p.body && broadcastWire.scope(p.zone) && !p.suite && !p.suiteEntry && this.chatRosters) {
+      if (msg.bc && p.body && (ooga || msg.bc.length === 7) && broadcastWire.scope(p.zone) && !p.suite && !p.suiteEntry && this.chatRosters) {
         for (const [id, chat] of this.chatRosters) if (chat.publisher === "gh:" + p.id) {
           const a = msg.bc;
           if (a[5] === 4 || Math.hypot(a[0]/100-p.x,a[1]/100-p.y,a[2]/100-p.z) <= 55.02) {
