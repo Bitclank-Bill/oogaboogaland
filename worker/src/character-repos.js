@@ -230,7 +230,7 @@ const discover = async (env, player) => {
 export const syncRepository = async (env, player, { force = false, tell = tellRoom, notify = pushNoticeToRoom } = {}) => {
   const playerId = player.id, now = Math.floor(Date.now() / 1000);
   const link = await env.DB.prepare(`SELECT r.repo_id, r.repo, r.head, r.verified_at, r.error, m.room_key
-    FROM character_repos r LEFT JOIN main_room_claims m ON m.player_id = r.player_id AND m.repo_id = r.repo_id
+    FROM character_repos r LEFT JOIN main_room_claims m ON m.player_id = r.player_id
     WHERE r.player_id = ?`).bind(playerId).first() || {};
   let error = link.error ?? null, head = link.head ?? null, repo = link.repo ?? null, repoId = link.repo_id ?? null, verified = link.verified_at ?? 0;
   // undefined keeps the previous snapshot, null withdraws it.
@@ -635,7 +635,7 @@ const roomList = async (env, ctx) => {
     else if (vacant?.id === row.id) entry.daysAway = vacant.days;
     rooms.push(entry);
   }
-  const keys = roomKeys.filter(key => !results.some(row => row.room_key === key && !row.login));
+  const keys = roomKeys.filter(key => available?.has(key) || !results.some(row => row.room_key === key && !row.login));
   return json({ rooms, now, keys }, 200, { "cache-control": "no-store" });
 };
 

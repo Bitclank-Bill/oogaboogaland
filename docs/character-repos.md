@@ -185,7 +185,7 @@ main-room/room.json            optional bedroom claim and decor for standard 2
 
 ## Main room
 
-Walk up to an open bedroom in HQ or B1. The map marks open doors. With a
+Walk up to an open bedroom in HQ or B1. The map updates open doors and owners while you stay on the same floor. With a
 custom Ooga, choose **Reserve for 1 hour** to get exclusive time to publish.
 Your GitHub login and the time remaining appear above the original sign.
 With a default Ooga you can claim directly through GitHub without reserving.
@@ -231,6 +231,9 @@ apostrophes or exclamation marks. No leading or trailing spaces. Maximum 2 KiB.
 The Worker checks this file at the same commit as the character and wardrobe.
 Bad decor keeps the last good publication and reports the file in repository
 status. Remove the flag to withdraw decor or a waiting backup. This keeps an existing permanent claim.
+Losing a repository detaches its ID and clears decor. The same numeric
+player keeps the door and can publish it from a newly verified replacement.
+If the inactivity rule later opens a detached door, it appears without the former owner's name.
 The room remains usable without a publication. Active reads can catch a missed
 push while the owner is away. The active hub reads
 `/api/characters/published?rooms=1` every 20 seconds underground. It places a
