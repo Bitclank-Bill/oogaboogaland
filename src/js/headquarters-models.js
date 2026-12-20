@@ -112,8 +112,8 @@
     return { roomKey, width: MATTRESS.width, depth: MATTRESS.depth, height: MATTRESS.height,
       sheet: { seed, pattern }, pillow: { seed, pattern } };
   };
-  const roomSign = (room, lightweight = false, owner = "") => {
-    const roomKey = keyOf(room), key = roomKey + ":" + owner, cached = roomSignCache.get(key);
+  const roomSign = (room, lightweight = false, owner = "", live = false, timer = false) => {
+    const roomKey = keyOf(room), key = roomKey + ":" + owner, cached = !live && roomSignCache.get(key);
     if (cached) return cached;
     const hash = lightweight ? BL.lifehash.hash(`room:${roomKey}:sheet`) : mattress(room).mattress.sheet.pattern.hash;
     const text = owner || hash.slice(0, 8).toUpperCase(), height = 0.72, size = 0.56;
@@ -122,6 +122,7 @@
     const strokes = [];
     let cursor = 0, left = Infinity, right = 0, top = Infinity, bottom = 0;
     for (const ch of text) {
+      if (ch === " ") { cursor += 3; continue; }
       const glyph = BL.hubModels.SIGN_GLYPHS[ch];
       for (let row = 0; row < glyph.length; row++) for (let col = 0; col < glyph[row].length;) {
         if (glyph[row][col] !== "1") { col++; continue; }
@@ -136,6 +137,8 @@
       cursor += glyph[0].length + 1;
     }
     // Fit even the longest handle between the jambs without truncating it.
+    // Reserve five fixed-width glyphs beside the name. Only the digits change.
+    if (timer) { right = cursor + 3 + 19; top = 0; bottom = Math.max(bottom, 5); }
     const extra = right - left - (bottom - top);
     const cell = Math.min(0.055, (room.corridorWidth / size - height) / Math.max(1, extra));
     // Keep username strokes continuous when each row is only a pixel tall across the hall.
@@ -169,7 +172,9 @@
     }
     geo.roomLifehashSign = { roomKey, hash, owner, lines: [text], width: width * size, height: height * size,
       board: new Float64Array([-width * size / 2, (-height / 2 - pivot) * size, 0.04 * size, width * size / 2, (height / 2 - pivot) * size, 0.1455 * size]) };
-    roomSignCache.set(key, geo);
+    if (timer) geo.roomLifehashSign.timer = { cell: cell * size, x: ((right - left) / 2 - 19) * cell * size, z: 0.134 * size };
+    // Live owners change without leaving the scene. Keep only the static plaques in the cache.
+    if (!live) roomSignCache.set(key, geo);
     return geo;
   };
   const RAMP_MARKER_GLYPHS = {

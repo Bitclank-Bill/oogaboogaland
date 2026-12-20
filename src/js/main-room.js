@@ -11,7 +11,7 @@
     lagoon: ["#192c33", "#975633", "#137877", "#f3b463"],
     midnight: ["#191b39", "#604460", "#463d83", "#ef9b79"]
   };
-  // A bounded canvas per surface. Only a running clock needs repainting.
+  // A bounded canvas per decorative surface.
   const panel = (w, h, px, py, paint) => {
     const canvas = document.createElement("canvas");
     canvas.width = px; canvas.height = py;
@@ -132,27 +132,34 @@
   };
 
   const clock = seconds => Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
-  // A fixed strip on the lintel, clear of the separate swinging hash board.
-  const nameplate = room => createNode({
-    position: { x: room.entrance.x - Math.sin(room.angle) * 0.45, y: room.floor + 3.98,
-      z: room.entrance.z + Math.cos(room.angle) * 0.45 },
-    rotation: { x: 0, y: -room.angle, z: 0 },
-    geometry: panel(2.5, 0.36, 720, 104, () => {}), sightHidden: true
-  });
-  const paint = (site, remaining) => {
-    const surface = site.plate.geometry.imageSurface, g = surface.canvas.getContext("2d");
-    g.fillStyle = "#23190e"; g.fillRect(0, 0, 720, 104);
-    g.strokeStyle = "#efbe76"; g.lineWidth = 5; g.strokeRect(4, 4, 712, 96);
-    g.fillStyle = "#fff4cc"; g.font = "bold 58px sans-serif"; g.textAlign = "center";
-    g.fillText(site.owner, remaining || site.daysAway ? 247 : 360, 72, remaining || site.daysAway ? 452 : 676);
-    if (remaining) {
-      g.fillStyle = "#ffbf52"; g.font = "bold 58px monospace";
-      g.fillText(clock(remaining), 594, 72);
-    } else if (site.daysAway) {
-      g.fillStyle = "#ffbf52"; g.font = "bold 40px sans-serif";
-      g.fillText(site.daysAway + "d away", 594, 68, 210);
+  // The same carved lintel as the fixed rooms. The eleven possible clock
+  // glyphs share meshes across all doors and ticks.
+  const digits = new Map();
+  const digit = ch => {
+    if (digits.has(ch)) return digits.get(ch);
+    const rows = BL.hubModels.SIGN_GLYPHS[ch], geo = { verts: [], faces: [], lines: [], castShadow: false };
+    for (let y = 0; y < 5; y++) for (let x = 0; x < 3; x++) if (rows[y][x] === "1") {
+      const i = geo.verts.length / 3, t = 2.5 - y;
+      geo.verts.push(x, t - 1, 0, x + 1, t - 1, 0, x + 1, t, 0, x, t, 0);
+      geo.faces.push({ i: [i, i + 1, i + 2, i + 3], color: [255, 191, 82], emissive: 0.7 });
     }
-    surface.version++;
+    digits.set(ch, geo);
+    return geo;
+  };
+  const nameplate = (room, row) => {
+    const label = row.owner + (row.daysAway ? " " + row.daysAway + "d away" : "");
+    const geometry = BL.headquartersModels.roomSign(room, true, label, true, !!row.expiresAt);
+    const plate = createNode({
+      position: { x: room.entrance.x - Math.sin(room.angle) * 0.32, y: room.floor + 4,
+        z: room.entrance.z + Math.cos(room.angle) * 0.32 },
+      rotation: { x: 0, y: -room.angle, z: 0 }, geometry, matrixSignLiving: true, sightHidden: true
+    });
+    if (row.expiresAt) {
+      const { x, z, cell } = geometry.roomLifehashSign.timer;
+      for (let i = 0; i < 5; i++) addChild(plate, createNode({ position: { x: x + i * 4 * cell, y: 0, z },
+        scale: { x: cell, y: cell, z: 1 }, geometry: digit("0"), matrixSignLiving: true, sightHidden: true }));
+    }
+    return plate;
   };
   const promptFor = (login, room) => "Help me claim my Ooga Booga Land room in my public GitHub repo " + login +
     "/ooga. Read https://github.com/OogaBoogaX/oogaboogaland/blob/rock/docs/character-repos.md#main-room first. " +
@@ -168,28 +175,33 @@
     let login = null, custom = false, backup = null, busy = false, folded = false, ready = false;
     const card = document.createElement("aside");
     card.className = "hq-claim"; card.hidden = true;
+    card.setAttribute("role", "dialog");
     card.setAttribute("aria-label", "HQ room");
-    card.innerHTML = '<header><strong></strong><time></time><button type="button"></button></header>' +
-      '<section><p role="status"></p><textarea readonly hidden aria-label="Room prompt"></textarea>' +
-      '<nav><button type="button"></button><button type="button">Check now</button></nav></section>';
-    const [title, timer, fold, details, note, fallback, primary, check] =
-      card.querySelectorAll("strong,time,button,section,p,textarea");
-    for (const type of ["pointerdown", "mousedown", "touchstart", "keydown"]) card.addEventListener(type, e => e.stopPropagation());
-    document.body.appendChild(card);
+    card.innerHTML = '<header class="sound-mixer-head"><h2></h2><time></time>' +
+      '<button type="button" class="modal-close" aria-label="Close room details">×</button></header>' +
+      '<section class="slab"><p role="status"></p><textarea readonly hidden aria-label="Room prompt"></textarea></section>' +
+      '<nav><button type="button" class="primary"></button><button type="button">Check now</button></nav>';
+    const [title, timer, close, note, fallback, primary, check] = card.querySelectorAll("h2,time,button,p,textarea");
+    const reopen = document.createElement("button");
+    reopen.className = "hq-reopen"; reopen.type = "button"; reopen.hidden = true;
+    for (const type of ["pointerdown", "mousedown", "touchstart", "keydown"])
+      for (const node of [card, reopen]) node.addEventListener(type, e => e.stopPropagation());
+    document.body.append(card, reopen);
     const open = room => eligible.has(room) && (!sites.has(room) || !!sites.get(room).daysAway);
     const left = site => Math.max(0, Math.ceil((site.expiresAt * 1000 - (Date.now() + offset)) / 1000));
     const render = () => {
       const site = sites.get(near), mine = site && site.owner === login, held = site?.expiresAt;
-      card.hidden = !near || !!site && !held && !mine && !site.daysAway;
-      if (card.hidden) return;
+      const hidden = !near || !!site && !held && !mine && !site.daysAway;
+      card.hidden = hidden || folded;
+      reopen.hidden = hidden || !folded;
+      if (hidden) return;
       const waiting = backup === near.roomKey, unavailable = own && !mine || backup && !waiting;
       const reserve = custom && open(near) && !unavailable && !mine;
       const label = (near.basement ? "B1 " : "HQ ") + near.index;
       title.textContent = label + " · " + (mine ? held ? "Reserved for you" : "Your room" : held ? "Reserved" : "Open");
       timer.textContent = held ? clock(left(site)) : "";
-      fold.textContent = folded ? "Show" : "Hide";
-      fold.setAttribute("aria-expanded", String(!folded));
-      details.hidden = folded; fallback.hidden = true;
+      reopen.textContent = title.textContent + " ›";
+      fallback.hidden = true;
       note.textContent = !login ? "Sign in with GitHub to claim a room." :
         !ready ? "Couldn’t check your account. Try again shortly." :
         unavailable ? "You already have a room, reservation or backup claim." :
@@ -206,9 +218,21 @@
       primary.textContent = !login ? "Sign in with GitHub" : reserve ? "Reserve for 1 hour" : "Copy clanker prompt";
       primary.dataset.action = !login ? "login" : reserve ? "reserve" : "copy";
       check.hidden = primary.hidden || !login || reserve;
+      primary.parentNode.hidden = primary.hidden;
       primary.disabled = check.disabled = busy || !!held && !left(site);
     };
-    fold.onclick = () => { folded = !folded; render(); };
+    const dismiss = () => { folded = true; render(); };
+    close.onclick = dismiss;
+    reopen.onclick = () => { folded = false; render(); };
+    card.addEventListener("click", e => { if (e.target.tagName === "BUTTON") e.target.blur(); });
+    const outside = e => { if (!card.hidden && !card.contains(e.target)) dismiss(); };
+    const escape = e => {
+      if (!card.hidden && e.key === "Escape" && !document.querySelector("dialog:modal")) {
+        e.preventDefault(); e.stopPropagation(); dismiss();
+      }
+    };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("keydown", escape, true);
     const act = async action => {
       const room = near, user = login;
       if (busy || !room || user !== BL.net.state.me?.login) return;
@@ -253,15 +277,17 @@
       removeChild(root, site.plate);
       doors.get(site.room.roomKey).node.visible = true;
     };
-    // Update countdown canvases once a second, independent of the frame rate.
+    // Update countdown digits once a second, independent of the frame rate.
     let interval = 0, retryAt = 0;
     const tick = () => {
       let expired = false;
       for (const site of visible) if (site.expiresAt) {
         const seconds = left(site);
         site.plate.visible = seconds > 0;
-        if (seconds) paint(site, seconds);
-        else expired = true;
+        if (seconds) {
+          const text = clock(seconds).padStart(5, "0");
+          for (let i = 0; i < 5; i++) site.plate.children[i].geometry = digit(text[i]);
+        } else expired = true;
         if (site.room === near) {
           timer.textContent = clock(seconds);
           if (!seconds) primary.disabled = check.disabled = true;
@@ -290,10 +316,9 @@
           const room = doors.get(row.key)?.room;
           if (!room) continue;
           const signature = JSON.stringify(row), old = sites.get(room);
-          const site = old?.signature === signature ? old : { ...row, signature, room, plate: nameplate(room),
+          const site = old?.signature === signature ? old : { ...row, signature, room, plate: nameplate(room, row),
             group: row.layout?.palette ? dress(room, row) : null };
           if (row.expiresAt) timed = true;
-          else if (site !== old) paint(site, 0);
           fresh.set(room, site);
         }
         for (const [room, old] of sites) if (fresh.get(room) !== old) remove(old);
@@ -340,7 +365,9 @@
     };
     const dispose = () => {
       active = false;
-      clearInterval(interval); card.remove();
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("keydown", escape, true);
+      clearInterval(interval); card.remove(); reopen.remove();
       for (const site of sites.values()) remove(site);
       sites.clear(); visible.length = 0;
     };

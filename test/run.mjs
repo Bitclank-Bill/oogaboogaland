@@ -23624,18 +23624,24 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       await M.refresh();
       // The live pilot can take a frame elsewhere while a response body resolves.
       M.step(-1, room.entrance, room.floor);
-      const held = M.sites.get(room), above = held.plate.position.y > sign.position.y && !held.group;
+      const held = M.sites.get(room), above = held.plate.position.y > sign.position.y && !held.group &&
+        held.plate.geometry.roomLifehashSign.owner === owner && held.plate.children.length === 5;
       const single = lower.node.visible && lower.privateRoom && !lower.standAt && !upper.node.visible &&
         !upper.bunk.visible && !upper.sleeper && !lower.sleeper && previous.every(c => c.bedroll?.room !== room &&
           c.parts.club.parent === c.sleepWeapons && c.sleepWeapons.position.x === c.bedroll.x);
       const copy = main.dataset.action === "copy", countdown = card.querySelector("time").textContent === "60:00";
+      card.querySelector(".modal-close").click();
+      const folded = card.hidden;
+      document.querySelector(".hq-reopen").click();
+      const reopenedCard = folded && !card.hidden && card.getAttribute("role") === "dialog";
       const layout = { format: 1, room: key, palette: "lagoon", lighting: "amber", furniture: "writing-desk",
         art: "orchard", rug: "diamond", shelf: ["books", "apple", "plant"], welcome: "Welcome" };
       rooms = [{ key, owner, layout }];
       await M.refresh();
       const site = M.sites.get(room);
       await M.refresh();
-      const stable = site === M.sites.get(room) && !!site.group.parent && !held.plate.parent && door.node === sign && !sign.visible;
+      const stable = site.plate.geometry.roomLifehashSign.owner === owner && reopenedCard &&
+        site === M.sites.get(room) && !!site.group.parent && !held.plate.parent && door.node === sign && !sign.visible;
       rooms = [{ key, owner: "away", layout, daysAway: 32 }];
       await M.refresh(); M.step(-1, room.entrance, room.floor);
       const reopened = sign.visible && M.open(room) && main.dataset.action === "reserve" && card.textContent.includes("32 days");

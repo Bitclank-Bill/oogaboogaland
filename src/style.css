@@ -1211,34 +1211,34 @@ body[data-active-scene="block"] .view-hud {
    reason (Reconnecting voice). */
 .cloud-mute, .cloud-voice, .account-mute, .account-voice, .account-leave, .account-end { min-width: 100px; padding: 0 8px; }
 .cloud-foot-actions [hidden] { display: none; }
-/* Room actions sit above movement controls and fold to a single line. */
-.hq-claim {
+/* Room actions share the mixer frame. The folded button leaves the pad free to walk. */
+.hq-claim, .hq-reopen {
   position: fixed; z-index: 12; left: 50%; transform: translateX(-50%); bottom: max(88px, 13vh);
-  width: min(356px, 94vw); box-sizing: border-box; padding: 10px 14px; border-radius: 15px;
-  color: #fff2d4; background: #131817f5; border: 1px solid #e8c588; box-shadow: 0 5px 24px #0007;
-  font: 500 14px/1.4 system-ui, sans-serif; text-align: left; pointer-events: auto;
+  pointer-events: auto; text-align: left;
 }
-.hq-claim[hidden], .hq-claim [hidden] { display: none; }
-.hq-claim header, .hq-claim nav { display: flex; align-items: center; gap: 9px; }
-.hq-claim strong { font-size: 16px; overflow-wrap: anywhere; flex: 1; }
-.hq-claim time { font-variant-numeric: tabular-nums; color: #ffca74; font-weight: 750; }
-.hq-claim p { margin: 4px 0 12px; color: #e2ded5; overflow-wrap: anywhere; }
-.hq-claim button {
-  border-radius: 9px; padding: 8px 11px; color: #ffe3b0; background: #302a21; border: 1px solid #ac854f;
-  box-shadow: none; font: 700 14px system-ui; cursor: pointer; min-height: 40px; text-transform: none;
+.hq-claim[hidden], .hq-claim [hidden], .hq-reopen[hidden] { display: none; }
+.hq-claim time { font: 700 13px var(--mono); color: var(--accent-text); }
+.hq-claim section { min-height: 0; overflow: auto; padding: 10px 12px; }
+.hq-claim p { margin: 0; color: rgba(243, 239, 228, 0.88); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.hq-claim textarea { box-sizing: border-box; margin-top: 8px; width: 100%; height: 66px; user-select: text; }
+.hq-claim nav { display: flex; flex-wrap: wrap; gap: 9px; padding-bottom: 3px; }
+.hq-claim nav button, .hq-reopen {
+  border-radius: 6px; padding: 6px 12px; color: var(--paper); background: var(--stone); border: 2px solid var(--wood-edge);
+  box-shadow: 0 3px 0 var(--nail); font: inherit; font-weight: 700; cursor: pointer; min-height: 36px;
 }
-.hq-claim header button { min-height: 32px; padding: 2px 8px; color: #d9d3c9; border-color: transparent; background: transparent; }
-.hq-claim nav button:first-child { flex: 1; background: #f3ad4a; color: #23160b; }
-.hq-claim button:hover { filter: brightness(1.18); }
-.hq-claim textarea { width: 98%; height: 66px; user-select: text; }
+.hq-claim nav button:hover, .hq-reopen:hover { background: var(--stone-lt); }
+.hq-claim nav button.primary { flex: 1; background: linear-gradient(#e2a04a, var(--accent)); color: var(--accent-ink); }
+.hq-claim button:disabled { opacity: 0.55; cursor: default; }
+.hq-claim :focus-visible, .hq-reopen:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 @media (min-width: 920px) and (pointer: fine) {
-  .hq-claim { left: auto; right: 22px; transform: none; }
+  .hq-claim, .hq-reopen { left: auto; right: 22px; transform: none; }
 }
 @media (pointer: coarse) {
-  .hq-claim { top: calc(72px + env(safe-area-inset-top, 0px)); bottom: auto; }
+  .hq-claim, .hq-reopen { bottom: calc(var(--stick-size) + max(60px, var(--stick-inset) + 12px) + var(--safe-bottom)); }
+  .hq-claim nav button, .hq-reopen { min-height: 44px; }
 }
 @media (max-height: 480px) {
-  .hq-claim { top: 58px; bottom: auto; max-height: calc(100dvh - 74px); overflow: auto; }
+  .hq-claim, .hq-reopen { top: calc(58px + var(--safe-top)); bottom: auto; }
 }
 /* The voice switch prompt (voice-handoff.js), the island's and Ooga Chat's alike: a planked card floating under the
    banner, over the panels, that takes no focus by itself; Not now beside the amber Switch here. */
@@ -10426,6 +10426,8 @@ body[data-active-scene] :is(.world-clock, .world-block) {
   top: var(--sound-mixer-top, calc(58px + var(--safe-top)));
   right: max(8px, var(--sound-mixer-right, 16px));
   z-index: 95;
+}
+.sound-mixer, .hq-claim {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -18911,11 +18913,16 @@ body[data-ui="next"][data-active-scene="hub"] .board-floating button:not(.sheet-
   outline: 2px solid var(--ui-highlight); outline-offset: -2px;
 }
 
+body[data-ui="next"][data-active-scene="hub"] .hq-claim nav button.primary {
+  background: var(--accent); color: var(--accent-ink); border-color: var(--accent);
+}
+body[data-ui="next"][data-active-scene="hub"] .hq-claim p { color: var(--ui-text); font-size: 14px; }
+body[data-ui="next"][data-active-scene="hub"] :is(.hq-reopen, .hq-claim nav button):enabled:hover { border-color: var(--ui-highlight); }
 /* One primary action per prompt. Selected tabs and tools match enabled menu settings. */
 body[data-ui="next"][data-active-scene="hub"] :is(
   .greeter-choice, .greeter-stop, .greeter-chip, .equipment-update button, .duel-button, .recipe-actions button,
   .microphone-dialog .foot-button, .controls-modes button,
-  .pad-settings button:not(.modal-close), .pad-prompt button
+  .pad-settings button:not(.modal-close), .pad-prompt button, .hq-reopen, .hq-claim nav button
 ) {
   border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-btn); background: var(--ui-face);
   color: var(--ui-text); font: 600 13px/1.2 var(--ui-font); text-transform: none; letter-spacing: normal;
@@ -19413,7 +19420,7 @@ body[data-ui="next"] :is(.notifications-head h2, .sound-mixer-head h2, .panel-he
 }
 body[data-ui="next"] :is(.notifications-here, .sound-mixer-here) { font-family: var(--ui-font); filter: none; text-shadow: none; color: var(--ui-muted); letter-spacing: 0.1em; }
 body[data-ui="next"] .slab { border-width: 1px; border-radius: var(--ui-r-btn); }
-body[data-ui="next"] :is(.notifications, .sound-mixer) { border-width: 1px; border-radius: var(--ui-r); box-shadow: 0 14px 40px #0009; font-family: var(--ui-font); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+body[data-ui="next"] :is(.notifications, .sound-mixer, .hq-claim) { border-width: 1px; border-radius: var(--ui-r); box-shadow: 0 14px 40px #0009; font-family: var(--ui-font); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
 
 /* The menu: under its button, one column of rows, the account and the way out at its foot. */
 .game-menu { display: none; }
