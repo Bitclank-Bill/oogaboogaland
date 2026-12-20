@@ -2908,6 +2908,12 @@
       if (padActions.pressed & PAD.bash && armed() && cave.weapon.equipped) weaponAction("weapon-bash");
     };
     const readInput = (dt) => {
+      if (BL.broadcastCamera?.controlling) {
+        crew.steer(0,0,0,0,0);
+        crew.thrust(false);
+        releaseTriggerButton();
+        return;
+      }
       if (petView?.active && (!active || externalControl || !player())) stopPet();
       if (!petView?.active || petView.mounted) readPad();
       if (petView?.active) {

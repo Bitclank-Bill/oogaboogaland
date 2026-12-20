@@ -33,11 +33,14 @@
     status.setAttribute("role", "status");
     Object.assign(volume, { type: "range", min: "0", max: "1", step: "0.05", value: "1" });
     volume.setAttribute("aria-label", "Soundscape volume");
+    const camera = island && BL.broadcastCamera?.menu(make,button,false);
+    if (camera) box.append(camera.box);
     list.before(box);
     let room = null, host = false, peer = null, startId = "", localMute = false, globalMute = false;
     let waiting = "", retry = 0, attempts = 0, poor = false, paused = false, full = false, connection = "";
     const control = (action, fields) => chats.media(room.id).call("gameplay", { connection, action, ...fields });
     const paint = () => {
+      camera?.show?.(!!room && host);
       box.hidden = !room;
       if (!room) return;
       const game = room.chat?.gameplay, phase = game?.phase || "paused";
@@ -168,6 +171,7 @@
           try {
             await call("ready");
             if (peer !== p) return;
+            if (p.capture) BL.broadcastCamera.publish();
             clearTimeout(p.deadline);
             waiting = "";
             attempts = 0;
@@ -279,7 +283,7 @@
       paint();
       if (host && connection && startId === room.id) { startId = ""; connect(); }
     };
-    signal.addEventListener("abort", () => { cancel(); box.remove(); }, { once: true });
+    signal.addEventListener("abort", () => { if (camera) { camera.show(false); BL.broadcastCamera.stop(); } cancel(); box.remove(); }, { once: true });
     return { update, close: cancel, start(id) { startId = id; } };
   };
   BL.chatGameplay = { create, reason };

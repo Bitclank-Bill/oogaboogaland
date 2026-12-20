@@ -205,6 +205,10 @@
     let zone = first;
     const choose = (value, focus = false) => {
       zone = value;
+      if (camera) {
+        camera.show(value === "live");
+        if (value !== "live") BL.broadcastCamera.reset();
+      }
       label.hidden = !!openIsland && value === "live";
       title.disabled = label.hidden;
       go.textContent = label.hidden ? "Open Ooga Booga Land" : value === "live" ? "Start" : "Start chat";
@@ -227,6 +231,12 @@
     why.setAttribute("role", "alert");
     go.type = "submit";
     const form = make("form", "slab hc-start-slab", label, cards, why, make("div", "hc-start-go", cancel, go));
+    const camera = !openIsland && BL.broadcastCamera?.menu(make,button,true);
+    if (camera) {
+      cards.after(camera.box);
+      dialog.addEventListener("close", () => { camera.show(false); if (!started) BL.broadcastCamera.reset(); });
+    }
+    let started = false;
     dialog.append(heading, form);
     cancel.addEventListener("click", () => dialog.close());
     dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
@@ -240,9 +250,10 @@
       const words = await submit({ title: text, zone });
       go.disabled = false;
       if (words) why.textContent = words;
-      else dialog.close();
+      else { started = true; dialog.close(); }
     });
     const open = (name, zone = first) => {
+      started = false;
       title.value = `${name}'s chat`.slice(0, TITLE_MAX);
       why.textContent = "";
       choose(ZONES.includes(zone) ? zone : first);

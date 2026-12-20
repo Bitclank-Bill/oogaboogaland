@@ -353,6 +353,12 @@ Everything audience protocol 1 has (docs/ooga-chat-app.md), with these differenc
   10 s an identity, 60 s after a decline; one chat started an account every 5 minutes; a title through the island's
   `chat-policy.js`.
 
+### Broadcast camera
+
+The island host starts in **My View**. In the public Mainland and DSB exteriors, choose **Placed Camera** to try a private shot. Tap toward open space or fly with WASD and Q/E, drag or use arrows to aim and use +/− for zoom. On a controller use the sticks, bumpers for height and triggers for zoom. A commits and B exits. The dashed crop guides are for composition only. **Preview fit** shows the entire frame in the chosen screen shape. All watchers receive the same frame.
+
+**Use camera** locks a Fixed Shot. During a broadcast **Preview a new shot** keeps the old view on air until confirmation. **Control camera live** moves the published lens immediately. **Lock camera** holds the view and **Return to My View** releases the player while the shot catches up. The mount never moves the lens. Flight slows outward at 45 m and stops at 55 m from the player's feet, measured in three dimensions. Losing clearance, moving out of range or leaving public space pauses picture and game sound. Resume explicitly from a safe place. Soundscape always stays with the player.
+
 ### Gameplay signaling
 
 The authenticated media route accepts `gameplay` only inside a Go Live room. The island host publishes one picture and one game-audio track. Each viewer negotiates a separate receive session after Watch gameplay. The server binds each negotiation to the current socket. The room reserves at most 25 seats including in-flight negotiations, expires incomplete negotiations after 30 seconds and releases them on close. A paused or stopped publication drains all of its viewers. The stage, voice leases and room text continue. Stop gameplay converts the chat to Voice Only and releases the directory reservation.

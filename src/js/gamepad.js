@@ -527,6 +527,7 @@
     if (fresh) state.lastAt = typeof performance === "undefined" ? 0 : performance.now();
     // The controller screen listens to raw presses while it waits for one; nothing reaches play meanwhile.
     if (capture) { if (fresh) capture(fresh); blocked = held; if (state.held || state.lx || state.ly) neutral(); return; }
+    if (BL.broadcastCamera?.controlling) { blocked = held; neutral(); return; }
     // View and Menu together open the controller screen from anywhere.
     if (fresh & (BUTTON.view | BUTTON.menu) && (held & (BUTTON.view | BUTTON.menu)) === (BUTTON.view | BUTTON.menu)) {
       blocked = held;
