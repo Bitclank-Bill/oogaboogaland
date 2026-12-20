@@ -115,8 +115,8 @@
   // Share the bedding print and the Ooga's full 32 x 32 cut on both faces.
   // The two grids straddle the wood. One child follows the board's hinge.
   const roomStone = (sign, pattern) => {
-    const { x, y, z, radius, halfDepth } = sign.geometry.roomLifehashSign.stone;
-    const geometry = BL.oogaSculpt.cutStone(pattern, false, { base: 0, slope: 0, through: halfDepth / radius });
+    const { x, y, z, radius, halfDepth, relief } = sign.geometry.roomLifehashSign.stone;
+    const geometry = BL.oogaSculpt.cutStone(pattern, false, { base: 0, slope: 0, through: halfDepth / relief });
     const v = geometry.verts;
     let low = Infinity, high = -Infinity;
     for (let i = 1; i < v.length; i += 3) { low = Math.min(low, v[i]); high = Math.max(high, v[i]); }
@@ -124,7 +124,7 @@
     for (let i = 0; i < v.length; i += 3) {
       v[i] *= scale;
       v[i + 1] = (v[i + 1] - (high + low) / 2) * scale;
-      v[i + 2] *= radius;
+      v[i + 2] *= relief;
     }
     // Let reflections move across the bevel even underground, away from
     // direct sunlight. The pattern supplies every cell's actual colour.
@@ -199,13 +199,16 @@
       board: new Float64Array([-width * size / 2, (-height / 2 - pivot) * size, 0.04 * size, width * size / 2, (height / 2 - pivot) * size, 0.1455 * size]) };
     if (!owner) {
       const radius = 1.2 * (2.5 * cell - inset) * size;
-      // The front planks stand proud of the back. Sink the rim 1.5 mm
-      // into each face, leaving both bevels clear of the wood.
       const back = (0.08 - 0.04) * size, front = (0.08 + 0.04 + 0.025 / 2) * size;
-      const z = (front + back) / 2, halfDepth = (front - back) / 2 - 0.0015;
-      geo.roomLifehashSign.stone = { x: (left + 3.75 - (left + right) / 2) * cell * size, y: -pivot * size, z, radius, halfDepth };
-      geo.roomLifehashSign.board[2] = z - halfDepth - 0.43 * radius;
-      geo.roomLifehashSign.board[5] = z + halfDepth + 0.27 * radius;
+      const z = (front + back) / 2, wood = front - back;
+      // Reduce the entire stone's depth by a fifth. Scale each bevel and
+      // its buried rim about the plank face so the visible outline stays put.
+      const rim = 0.0015, exposed = (0.43 + 0.27) * radius - 2 * rim;
+      const flatten = (0.8 * (wood + exposed) - wood) / exposed;
+      const halfDepth = wood / 2 - rim * flatten, relief = radius * flatten;
+      geo.roomLifehashSign.stone = { x: (left + 3.75 - (left + right) / 2) * cell * size, y: -pivot * size, z, radius, halfDepth, relief };
+      geo.roomLifehashSign.board[2] = z - halfDepth - 0.43 * relief;
+      geo.roomLifehashSign.board[5] = z + halfDepth + 0.27 * relief;
     }
     if (timer) geo.roomLifehashSign.timer = { cell: cell * size, x: ((right - left) / 2 - 19) * cell * size, z: 0.134 * size };
     // Live owners change without leaving the scene. Keep only the static plaques in the cache.
