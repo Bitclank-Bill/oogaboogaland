@@ -203,14 +203,14 @@ Keep your existing character and wardrobe. Add `"mainRoom": true` to the
 standard 2 manifest. For a room alone use
 `{"standard":2,"characters":[],"mainRoom":true}`. Use your door’s exact
 `room` key from the prompt in `main-room/room.json`. A claim needs only
-`format` and `room`, leaving the interior empty with one bed. For example,
-HQ 2 uses `{"format":1,"room":"10.915214,-7,20.528532"}`. To decorate later,
-add all the settings together as shown below.
+`format` and `room`, leaving the interior empty with one bed. The blanket and
+pillow keep the room’s LifeHash pattern. To decorate later, use your own
+door key in place of the placeholder and add all the settings together.
 
 ```json
 {
   "format": 1,
-  "room": "10.915214,-7,20.528532",
+  "room": "YOUR_DOOR_KEY",
   "palette": "lagoon",
   "lighting": "amber",
   "furniture": "writing-desk",

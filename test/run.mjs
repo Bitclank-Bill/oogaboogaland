@@ -23626,7 +23626,9 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       M.step(-1, room.entrance, room.floor);
       const held = M.sites.get(room), above = held.plate.position.y > sign.position.y && !held.group &&
         held.plate.geometry.roomLifehashSign.owner === owner && held.plate.children.length === 5;
-      const single = lower.node.visible && lower.privateRoom && !lower.standAt && !upper.node.visible &&
+      const bedding = () => lower.sheet.pattern.hash === sign.geometry.roomLifehashSign.hash &&
+        lower.pillow.pattern.hash === lower.sheet.pattern.hash && lower.node.visible;
+      const single = bedding() && lower.privateRoom && !lower.standAt && !upper.node.visible &&
         !upper.bunk.visible && !upper.sleeper && !lower.sleeper && previous.every(c => c.bedroll?.room !== room &&
           c.parts.club.parent === c.sleepWeapons && c.sleepWeapons.position.x === c.bedroll.x);
       const copy = main.dataset.action === "copy", countdown = card.querySelector("time").textContent === "60:00";
@@ -23640,7 +23642,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       await M.refresh();
       const site = M.sites.get(room);
       await M.refresh();
-      const stable = site.plate.geometry.roomLifehashSign.owner === owner && reopenedCard &&
+      const stable = bedding() && site.plate.geometry.roomLifehashSign.owner === owner && reopenedCard &&
         site === M.sites.get(room) && !!site.group.parent && !held.plate.parent && door.node === sign && !sign.visible;
       rooms = [{ key, owner: "away", layout, daysAway: 32 }];
       await M.refresh(); M.step(-1, room.entrance, room.floor);
