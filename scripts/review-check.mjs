@@ -22,8 +22,7 @@ const PROTECTED = [
   /^worker\/(chat\/)?(src|migrations)\//,
   /^src\/js\/(donations|donation-popup|factory-kiosk[^/]*|qr)\.js$/,
   /^(worker\/chat\/stage|test\/browser)\.mjs$/,
-  // Run by equipment-pieces.yml through `vm`, which no import shows.
-  /^src\/js\/equipment-(hats|wardrobe)\.js$/,
+  /^src\/js\/native-icons\.js$/, // run by scripts/ooga-chat.mjs
 ];
 // Generated data, with no code in it.
 const GENERATED = [/^\.github\/character-bundles\/[^/]+\.json$/, /^worker\/src\/[^/]+\.gen\.json$/];
@@ -33,17 +32,24 @@ const ROUTE_DATA = /^(export const RESCUE_ROUTE_(SOURCE|REVISION) = '[0-9a-f]{64
 const PAGE = "src/index.html";
 
 // The code that runs with a Worker's secrets or a workflow's token, or builds the site and its content policy, followed
-// through its imports. Read from this checkout, which is rock's: a PR that adds an import changes a file already here.
+// through its imports and the page files its scripts run. Read from this checkout, which is rock's: a PR that adds an import changes a file already here.
 const root = new URL("../", import.meta.url);
 let reached = null;
 export const reachable = () => {
   if (reached) return reached;
   reached = new Set();
   const text = (path) => readFileSync(new URL(path, root), "utf8");
+  const page = new Set(readdirSync(new URL("src/js/", root)));
   const follow = (path) => {
     if (reached.has(path) || !existsSync(new URL(path, root))) return;
     reached.add(path);
-    if (/\.m?js$/.test(path)) for (const [, from] of text(path).matchAll(/(?:\bfrom|\bimport)\s*\(?\s*["'](\.[^"']+)["']/g)) follow(new URL(from, new URL(path, root)).pathname.slice(root.pathname.length));
+    if (!/\.m?js$/.test(path)) return;
+    const source = text(path);
+    // A script that runs the page's files through `vm` names them, and names more than it runs. Ooga Chat's build is
+    // the exception: it names the files it copies, and the one it runs is in PROTECTED.
+    if (path.startsWith("scripts/") && path !== "scripts/ooga-chat.mjs" && source.includes("node:vm"))
+      for (const [, name] of source.matchAll(/["'/]([\w.-]+?)(?:\.js)?["'`]/g)) if (page.has(`${name}.js`)) reached.add(`src/js/${name}.js`);
+    for (const [, from] of source.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*["'](\.[^"']+)["']/g)) follow(new URL(from, new URL(path, root)).pathname.slice(root.pathname.length));
   };
   for (const dir of ["worker/src/", "worker/chat/src/"]) for (const name of readdirSync(new URL(dir, root), { recursive: true })) if (/\.m?js$/.test(name)) follow(dir + name);
   for (const name of readdirSync(new URL(".github/workflows/", root))) for (const [path] of text(`.github/workflows/${name}`).matchAll(/scripts\/[\w-]+\.mjs/g)) follow(path);
@@ -119,8 +125,8 @@ export const decide = async (gh, pr, bot, statuses, now = Date.now(), restart = 
       if (change !== null && !compared.has(report.commit)) compared.set(report.commit, await ownChange(gh, report.commit));
       const reviewed = change === null ? null : compared.get(report.commit);
       covers = reviewed !== null && reviewed === change;
-      // A clean review answers the ones before it.
-      unknown ||= reviewed === null && !report.clean && !cleared;
+      // A clean review answers the fixes asked before it, but not a warning.
+      unknown ||= reviewed === null && !report.clean && !(report.fixes && cleared);
     }
     if (covers && report.fixes) return { state: "failure", description: `Watchtower asked for ${report.verdict.replace("required ", "").replace(/^1 fixes$/, "1 fix")}` };
     if (covers && !report.clean) return { state: "failure", description: NEEDS_MAINTAINER };

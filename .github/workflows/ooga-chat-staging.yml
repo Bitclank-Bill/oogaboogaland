@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Runs the page's own code and the Worker's tests, so it holds no secret: what it leaves behind never reaches the deploy.
+  # Holds no secret. All it runs is protected (docs/review-check.md), since the deploy takes the files it builds.
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -29,14 +29,8 @@ jobs:
       # a placeholder page, so the edge still deploys and answers its API (worker/chat/stage.mjs).
       - name: Build and stage the app
         run: node worker/chat/stage.mjs
-      # The Worker checks import the island's generated cast and Tess's fact sheet (gitignored), as the pull
-      # request checks do.
       - name: Write the Worker's data
         run: npm run build:worker-data
-      - name: Install Worker dependencies
-        run: npm ci --prefix worker --omit=dev
-      - name: Worker checks
-        run: node --test "worker/test/*.test.mjs"
       - uses: actions/upload-artifact@v6
         with:
           name: deploy-inputs
@@ -48,8 +42,28 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # The tests run whatever a PR put in them, so nothing this job leaves behind reaches the deploy.
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      # The generated cast and Tess's fact sheet (gitignored), which the checks import, as the pull request checks do.
+      - name: Write the Worker's data
+        run: npm run build:worker-data
+      - name: Install Worker dependencies
+        run: npm ci --prefix worker --omit=dev
+      - name: Worker checks
+        run: node --test "worker/test/*.test.mjs"
+
   deploy:
-    needs: build
+    needs: [build, check]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

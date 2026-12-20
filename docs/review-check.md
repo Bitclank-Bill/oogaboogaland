@@ -9,15 +9,20 @@ cannot change the check that judges it. The character App posts the status.
 ## Protected files
 
 - **By name** (`PROTECTED` in the script): the Workers' source and migrations, the payment files, `.github/`, the
-  Wrangler, header and package files, and the few `src/js` files a privileged script runs by name.
-- **By what uses it** (`reachable`): every script a workflow runs, the scripts that build the site, and all that those
-  and the Workers import, `src/js` included. It is followed afresh on each run, so nothing has to be added by hand.
+  Wrangler, header and package files.
+- **By what uses it** (`reachable`): every script a workflow runs, the scripts that build the site, all that those
+  and the Workers import, and the page files those scripts run or name. It is followed afresh on each run, so nothing has to be added by hand.
 - **The page's content policy**, and anything before it in `src/index.html`.
 
 Generated data is left out (`GENERATED`, and the coordinates and fingerprints in `worker/src/rescue-routes.js`). So is
-the rest of the page's own code, and the tests. Builds and tests run that code, so they run in jobs with no secret and a
-read-only token: `site-artifact.yml` tests the generated commit that way, and each deploy starts from a fresh checkout and
-takes only built files and data from the job that built them (`scripts/deploy-inputs.mjs`). Keep those apart.
+the rest of the page's own code, which reaches visitors' browsers without a required review, and the tests. Three things
+keep that code away from the Workers and from `rock`, so keep them:
+
+- **Tests run in jobs of their own**, with no secret, a read-only token and nothing passed on (`check` in the deploy
+  workflows, `unit` in `site-artifact.yml`).
+- **What is deployed is built by protected code only**, and the deploy job takes just the files and data from that build,
+  into a fresh checkout (`scripts/deploy-inputs.mjs`).
+- **Character files run with nothing of Node's** in reach (`scripts/characters.mjs`), so the build can read the cast.
 
 ## What it says
 

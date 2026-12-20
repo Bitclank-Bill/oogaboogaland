@@ -60,6 +60,8 @@ test("what runs with a secret or builds the site is protected, through its impor
   assert.deepEqual(open(["scripts/character-identity.mjs", "scripts/character-account-rename.mjs", "src/js/contributor-identities.js", "src/js/profile-policy.js",
     "scripts/distribution-modules.mjs", "scripts/distribution-audio.mjs", "scripts/ooga-chat.mjs"]), [], "what they and the Workers import");
   assert.deepEqual(open(["src/js/equipment-hats.js", "src/js/equipment-wardrobe.js"]), [], "run by name");
+  for (const name of readFileSync(new URL("scripts/distribution-keep.mjs", root), "utf8").match(/MODULES = \[(.*?)\]/s)[1].match(/[\w-]+\.js/g)) assert.ok(protectedFile([file(`src/js/${name}`)]), name);
+  assert.deepEqual(open(["cave-directory", "routes", "studio-catalogue", "terrain", "caves", "bifrost-models", "characters", "hub-guide", "native-icons"].map((name) => `src/js/${name}.js`)), [], "run by the build");
   assert.equal(open(["src/js/hud.js", "src/style.css", "scripts/serve.mjs", "test/run.mjs"]).length, 4, "and nothing else");
 });
 
@@ -163,6 +165,10 @@ test("fixes asked of a PR too large to compare do not expire", async () => {
   f.reviews.unshift(review("2 required fixes", "e".repeat(40)), review("2 required fixes", OLD));
   assert.equal(await f.push(HEAD, big, 906), "pending");
   assert.equal(await f.look(906 + EXPIRES_HOURS), "success", "fixed since, and reviewed clean");
+  f.reviews.unshift(review("Possible malicious code: do not merge", "f".repeat(40)));
+  assert.equal(await f.push(HEAD, big, 907), "pending");
+  assert.equal(await f.look(900 + 907), "pending", "but a warning is never answered by a review of something else");
+  f.reviews.shift();
   f.reviews.push(review("No required fixes"));
   assert.equal(await f.push(HEAD, big, 910), "success", "its own review");
 });

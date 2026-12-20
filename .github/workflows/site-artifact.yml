@@ -46,6 +46,13 @@ jobs:
         uses: actions/download-artifact@v7
         with:
           name: oogaboogaland-page
+          path: ${{ runner.temp }}/built
+      # Kept out of the checkout: the snapshot is code the Worker imports, so only the JSON inside it is taken.
+      - name: Take the activity snapshot and the contributor files
+        run: |
+          node scripts/deploy-inputs.mjs "$RUNNER_TEMP/built" --snapshot
+          mkdir -p untracked
+          if [ -d "$RUNNER_TEMP/built/untracked" ]; then cp -R "$RUNNER_TEMP/built/untracked/." untracked/; fi
       - name: Commit contributors and the activity snapshot
         id: commit
         run: |

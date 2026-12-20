@@ -17,14 +17,19 @@ test("staging and production move every Durable Object onto new code the moment 
 
 test("no job with a deploy secret or the App's key builds the site or runs tests", () => {
   const dir = new URL("../../.github/workflows/", import.meta.url);
-  let deploys = 0;
+  let deploys = 0, builds = 0;
   for (const name of readdirSync(dir)) {
     const jobs = readFileSync(new URL(name, dir), "utf8").split("\njobs:\n")[1].split(/^(?=  [\w-]+:$)/m);
+    for (const job of jobs.filter((text) => /name: deploy-inputs/.test(text) && text.includes("upload-artifact"))) {
+      assert.doesNotMatch(job, /node --test|npm test|secrets\./, `${name}: tests where the deployed files are built`);
+      builds++;
+    }
     for (const job of jobs.filter((text) => /secrets\.(CLOUDFLARE_API_TOKEN|CHARACTER_APP_PRIVATE_KEY)/.test(text) && !/^    uses:/m.test(text))) {
       assert.doesNotMatch(job, /npm run|npm test|node --test|(build|site|stage|jumbotron-data)\.mjs/, `${name}: ${job.split("\n")[0]}`);
       if (job.includes("CLOUDFLARE_API_TOKEN")) deploys++;
     }
   }
+  assert.equal(builds, 5);
   assert.equal(deploys, 5, "both Workers on staging and production, and the catalog release");
 });
 
