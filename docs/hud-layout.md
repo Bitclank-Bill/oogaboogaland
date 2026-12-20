@@ -57,6 +57,10 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
 
   Each item presses the control it stands for, so no scene's wiring changes. Escape, × or a press outside closes it.
   The menu names a game with no zone line of its own (Ooga Drop, Orbit, Mine, Block Frenzy) by its title card.
+- **Shared controls.** Online Oogas, Contributing Oogas and Ooga Chat share one footer. It follows the lowest
+  visible bottom edge among those windows, with the frontmost winning a tie. The smile opens reactions for the
+  active voice session. The Commons and Room chat keep their own composer buttons. In the classic layout, which
+  has no menu, the footer also offers sign-in or sign-out.
 - **The panels' windows** have no tabs. A row of the list opens its panel, as its tab did, and clears its count: in the
   drawer while the drawer is down, else in a window of its own a step down and left of the window in front, the same
   size, so several panels can be up at once; the menu opens the next. A row whose panel is

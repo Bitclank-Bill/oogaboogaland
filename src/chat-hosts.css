@@ -406,32 +406,63 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
 #cloud-panel[data-space="on"] [data-self="true"] .cloud-name { color: var(--ui-gold-bright); }
 #cloud-panel[data-space="on"] [data-self="true"] .cloud-role::after { content: "· You"; color: var(--ui-gold); }
 #cloud-panel[data-space="on"] #cloud-roster { gap: 8px 4px; padding: 10px 5px; }
-#cloud-panel[data-space="on"] .cloud-foot-who, #cloud-panel .oc-reaction-toggle { display: none; }
-/* The invitation already offers Start speaking and Not now. */
-#cloud-panel[data-space="on"] > .hc-invite:not(.hc-offer, [hidden]) ~ .panel-foot :is(.cloud-mute, .cloud-voice, .microphone-picker) { display: none; }
-#cloud-panel[data-space="on"] .panel-foot { position: relative; }
-#cloud-panel[data-space="on"] :is(.cloud-foot, .cloud-foot-actions) { gap: 5px; }
-@container panel-foot (max-width: 380px) {
-  #cloud-panel[data-space="on"] .cloud-foot :is(.foot-button, .hc-leave) { padding-inline: 5px; letter-spacing: normal; }
+/* The island has one footer. Its host may change while a call is in progress. */
+#account { --action-size: 38px; position: sticky; bottom: 0; z-index: 1; background: var(--ui-surface, var(--wood-dk)); }
+:is(#roster-panel, #players-panel):has(> #account) > .slab { min-height: 40px; }
+#cloud-panel.cloud-reading:has(> #account) { scroll-padding-bottom: 56px; }
+@media (pointer: coarse) {
+  :root:has(#sheet[data-dock="bottom"][data-sized="false"] #cloud-panel.cloud-reading:not([hidden])) {
+    --drawer-height: min(50dvh, calc(100dvh - var(--stick-size) - var(--drawer-clear) - 86px - var(--safe-top)));
+  }
 }
-#cloud-panel .cloud-foot :is(.foot-button, .hc-leave) { min-width: 0; min-height: 38px; padding: 0 8px; font-size: 12px; }
-#cloud-panel .cloud-foot .hc-leave { color: #ffb4a6; background: #ef6a5514; }
-#cloud-panel .cloud-foot .hc-leave:hover { background: #ef6a552b; }
-#cloud-panel[data-space="on"] .panel-foot:has(#cloud-chat-reactions:not([hidden])) .oc-reaction-toggle {
-  display: grid; place-items: center; flex: none; width: 38px; height: 38px; padding: 0; cursor: pointer;
-  border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-btn); background: var(--ui-face); color: var(--paper);
+#account .cloud-foot {
+  display: flex; align-items: center; justify-content: safe center; flex-wrap: nowrap; gap: 5px;
+  overflow-x: auto; scrollbar-width: thin;
 }
-#cloud-panel :is(.oc-reaction-toggle, .commons-emoji) svg {
+#account .cloud-foot-actions { display: contents; }
+#account .cloud-foot button:not(.panel-primary) {
+  box-sizing: border-box; flex: none; min-width: 0; height: var(--action-size); min-height: var(--action-size);
+  padding: 0 8px; margin: 0; order: 0; border-radius: var(--ui-r-btn); white-space: nowrap;
+  font: 700 12px var(--ui-font, system-ui); letter-spacing: normal; text-transform: none; cursor: pointer;
+}
+#account .foot-button:not(.hc-danger, .foot-primary) {
+  background: var(--ui-face, var(--plank)); border: 1px solid var(--ui-face-edge, var(--wood-edge)); box-shadow: none; text-shadow: none;
+}
+#account .foot-button[data-mic="live"]:enabled { border-color: #22c55e; }
+#account .foot-button[data-mic="muted"]:enabled { border-color: #ef4444; }
+#account .cloud-foot :is(.oc-reaction-toggle, .foot-button:not(.hc-danger, .foot-primary)):enabled:hover { background: var(--ui-face-hover); }
+#account .cloud-foot button:disabled { cursor: default; }
+#account .cloud-foot button:focus-visible { outline: 2px solid var(--ui-highlight, var(--ui-gold-bright)); outline-offset: -2px; }
+#account .hc-leave { color: #ffb4a6; background: #ef6a5514; }
+#account .hc-leave:hover { background: #ef6a552b; }
+#account .cloud-foot .oc-reaction-toggle {
+  display: grid; place-items: center; width: var(--action-size); padding: 0;
+  border: 1px solid var(--ui-face-edge); background: var(--ui-face); color: var(--paper);
+}
+#account .oc-reaction-toggle svg, #cloud-panel .commons-emoji svg {
   width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
 }
-#cloud-panel .panel-foot .cloud-foot .oc-reaction-toggle[aria-expanded="true"], #cloud-messages .commons-emoji[aria-expanded="true"] {
+#account .cloud-foot .oc-reaction-toggle[aria-expanded="true"], #cloud-messages .commons-emoji[aria-expanded="true"] {
   color: #6fe0a4; border-color: currentColor; background: #2e7d5b4d;
 }
-#cloud-panel[data-space="on"] #cloud-chat-reactions:not([hidden]) { display: contents; }
-#cloud-panel .panel-foot:not(:has(.oc-reaction-toggle[aria-expanded="true"])) #cloud-chat-reactions .reaction-bar { display: none; }
-#cloud-chat-reactions .reaction-bar {
-  position: absolute; bottom: calc(100% + 5px); left: 0; z-index: 3; width: 100%; padding: 8px;
+#account .reactions:not([hidden]) { display: contents; }
+#account[data-chat="true"] #cloud-reactions,
+#account:not([data-chat="true"]) #cloud-chat-reactions,
+#account:not([data-chat="true"]):has(#cloud-reactions[hidden]) .cloud-foot .oc-reaction-toggle,
+#account[data-chat="true"]:has(#cloud-chat-reactions[hidden]) .cloud-foot .oc-reaction-toggle,
+#account:not(:has(.oc-reaction-toggle[aria-expanded="true"])) .reaction-bar,
+#account:not(:has(.cloud-foot button:not([hidden], .oc-reaction-toggle), .reactions:not([hidden]))) { display: none; }
+/* The invitation already offers Start speaking and Not now. */
+#cloud-panel[data-space="on"] > .hc-invite:not(.hc-offer, [hidden]) ~ #account :is(.cloud-mute, .cloud-voice, .microphone-picker) { display: none; }
+#account .reaction-bar {
+  position: absolute; bottom: calc(100% + 5px); left: 0; z-index: 3; box-sizing: border-box; width: 100%; padding: 8px;
   border: 1px solid #dfbe774d; --slab-dark: #161816; border-radius: var(--ui-r); background: #161816fa; box-shadow: 0 8px 28px #0009;
+}
+@container panel-foot (max-width: 380px) {
+  #account .cloud-foot button:not(.panel-primary, .oc-reaction-toggle) { padding-inline: 5px; }
+  #account[data-chat="true"] .cloud-mute { width: var(--action-size); }
+  #account[data-chat="true"] .mic-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #account[data-chat="true"] .mic-icon { width: 21px; height: 21px; }
 }
 /* In a short drawer let the panel scroll, keeping the composer clear of the voice controls. */
 #cloud-messages:not([hidden]) { flex: 1 1 auto; min-height: min-content; display: flex; flex-direction: column; gap: 6px; }
@@ -468,8 +499,7 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
   :is(.oc, [data-panel="cloud"]) .panel[data-space="on"] > .panel-title > :is(.hc-share, .hc-requests),
   #cloud-panel[data-space="on"] > .panel-title > :is(.hc-share, .hc-requests),
   :is(.oc, [data-panel="cloud"]) :is(.hc-pop-close, .hc-pop .hc-queue-row .foot-button.hc-round) { width: 44px; height: 44px; }
-  #cloud-panel[data-space="on"] .cloud-foot .oc-reaction-toggle { min-width: 44px; }
-  #cloud-panel .cloud-foot :is(.foot-button, .hc-leave, .oc-reaction-toggle) { min-height: 44px; }
+  #account { --action-size: 44px; }
   :is(#chat-panel, #cloud-messages) > .chat-form input { font-size: 16px; }
 }
 
@@ -521,7 +551,7 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
   border-radius: var(--ui-r-btn); font: 650 13px var(--ui-font); text-transform: none; letter-spacing: normal; padding: 0 10px;
 }
 :is(.hc-transfer, .hc-start-go) .foot-primary:enabled:not(.hc-danger),
-:is(.oc, #cloud-panel) .cloud-foot .hc-ask:enabled,
+:is(.oc, #account) .cloud-foot .hc-ask:enabled,
 :is(.oc, #cloud-panel) :is(.hc-start-go, .hc-chats-head, .hc-live-controls, .hc-invite, .hc-alone, .hc-pop) .foot-primary:enabled:not(.hc-danger) {
   background: linear-gradient(var(--action-top, #e2a04a), var(--action-bottom, #d8892b));
   color: var(--accent-ink, #23180b); border-color: transparent; text-shadow: none; box-shadow: none;

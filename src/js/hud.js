@@ -2184,14 +2184,7 @@
       else if (b.dataset.action === "account-login") BL.net.login();
       else if (b.dataset.action === "account-logout") BL.cloudPanel?.signOutFrom ? BL.cloudPanel.signOutFrom(b, () => BL.net.logout()) : BL.net.logout();
       else if (b.dataset.action === "account-rejoin") BL.net.rejoin();
-      // In a hosted chat the row is the chat's footer (`showAccount`): its microphone, its stage and its way out.
-      else if (BL.chatCall?.room && b.dataset.action === "account-mute") BL.chatCall.media.mute();
-      else if (BL.chatCall?.room && b.dataset.action === "account-voice") BL.chatCall.media.join();
-      else if (BL.chatCall?.room && b.dataset.action === "account-voice-leave") BL.chatCall.media.leave();
-      else if (b.dataset.action === "account-chat-end") BL.cloudPanel?.endChat(b);
-      else if (b.dataset.action === "account-chat-leave") BL.cloudPanel?.leaveChat(b);
-      else if (b.dataset.action === "account-voice" || b.dataset.action === "account-mute" || b.dataset.action === "rail-mic") BL.voice.toggle();
-      else if (b.dataset.action === "account-voice-leave") BL.voice.leave();
+      else if (b.dataset.action === "rail-mic") BL.voice.toggle();
       else actionHandler && actionHandler(b.dataset.action);
     });
     // A game's side panels fold away and come back from a tab on the screen's edge: a `data-fold`
@@ -2446,7 +2439,7 @@
       },
       el, genesis, showGenesisPortal, openReader, closeReader, openFeed, openRecipe, closeRecipe, dismissOutside, openBoard, closeBoard, updateBoard, restoreBoards, setPanelsHidden, foldPanels, setRosterRow, setStats, setAct, setMode, setWeaponSkin, setDestinations, setMapViews, setGorilla, setGorillaSmashPower, setDetachedView, fadeDetachedName, setAreaLabel, setPrimary, setWeapon, setMagazine, setJetpack, setSubtitle, onAction, toast, toastShown, chat: chatLine, tooltip, hint, hideHint, letterSign, selectTab, setPileValueVisible, dispose };
   };
-  // Detached panels can be visible together. Each has a view of the same account and voice state.
+  // The menu and classic banner share the account actions. The sheet keeps one set of session controls.
   const ROOM_WORDS = { replaced: "open in another tab", full: "island full" };
   // What voice needs cannot change in a page's life: worked out once, so the button can name what this browser lacks
   // before the visitor is asked to join.
@@ -2458,29 +2451,11 @@
     }
     return voiceSupportReason;
   };
-  const accountPrefixes = [""];
-  for (const slot of document.querySelectorAll("[data-account-copy]")) {
-    const prefix = slot.dataset.accountCopy + "-";
-    const copy = $("account").cloneNode(true);
-    copy.id = prefix + copy.id;
-    for (const child of copy.querySelectorAll("[id]")) child.id = prefix + child.id;
-    slot.replaceWith(copy);
-    accountPrefixes.push(prefix);
-  }
-  let accountPickers = null;
-  const accountFields = new Map();
-  const fieldsFor = (id) => {
-    if (!accountFields.has(id)) accountFields.set(id, accountPrefixes.map((prefix) => $(prefix + id)));
-    return accountFields.get(id);
-  };
+  let accountPicker = null;
   const writeAccount = (id, key, value) => {
-    for (const el of fieldsFor(id)) {
-      if (el[key] !== value) el[key] = value;
-    }
+    const el = $(id);
+    if (el[key] !== value) el[key] = value;
   };
-  // The banner's own Sign in, which turns into Sign out, in sight without a panel open: its `data-action` is whichever of
-  // the account row's two applies, so a scene's HUD presses it as it presses the row's. Found when first asked for, as
-  // nothing here reads the document at load.
   let accountTopNode = null;
   const accountTop = () => accountTopNode || (accountTopNode = $("account-top"));
   let bellTopNode = null;
@@ -2499,12 +2474,11 @@
     if (!recipe.open) recipe.showModal();
   };
   const showAccount = (state) => {
-    if (!accountPickers) accountPickers = accountPrefixes.map((prefix) => {
-      const picker = BL.microphonePicker.create();
-      $(prefix + "account-mute").after(picker.button);
-      return picker;
-    });
-    // The name carries no count of who is online (the Online Oogas tab's title says it): only the room's own trouble.
+    const button = $("account-mute");
+    if (!accountPicker) {
+      accountPicker = BL.microphonePicker.create();
+      button.after(accountPicker.button);
+    }
     const { backend, me, room } = state;
     const live = !!me && room === "live", words = live ? "" : ROOM_WORDS[room] || "";
     const top = accountTop(), topTip = me ? `Signed in as ${me.display} · Sign out` : state.openJoining ? "Sign in with GitHub" : "Sign in with GitHub · needs your own Ooga";
@@ -2515,43 +2489,15 @@
       top.dataset.signed = String(!!me);
       top.dataset.action = me ? "account-logout" : "account-login";
     }
-    writeAccount("account", "hidden", !backend);
-    writeAccount("account-name", "textContent", me ? me.display : "");
-    writeAccount("account-name", "hidden", !me);
-    writeAccount("account-login", "hidden", !!me);
-    writeAccount("account-logout", "hidden", !me);
-    writeAccount("account-room", "textContent", words);
-    writeAccount("account-room", "hidden", !me || !words);
-    writeAccount("account-rejoin", "hidden", !me || !ROOM_WORDS[room]);
-    // In a hosted chat every tab's buttons are the chat's, as Ooga Chat's tabs have them (ooga-chat-panels.js): the
-    // chat's microphone, Join voice or Leave voice on its stage, then End chat for its host or Leave chat for anyone
-    // else; the name and Sign out stay under them.
-    const calls = BL.chatCall, chat = me && calls && calls.room || null;
-    for (const picker of accountPickers) picker.update(chat ? calls.media : BL.voice, !!me && (chat || live));
-    writeAccount("account-chat-end", "hidden", !chat || chat.you?.rank !== "host");
-    writeAccount("account-chat-leave", "hidden", !chat || chat.you?.rank === "host");
-    for (const row of fieldsFor("account")) if (row.dataset.chat !== String(!!chat)) row.dataset.chat = String(!!chat);
-    if (chat) {
-      const v = calls.state.voice, you = chat.you || {}, speaker = v.role === "speaker", host = you.rank === "host";
-      const may = speaker || v.busy || you.speak === "eligible" || !!v.elsewhere;
-      writeAccount("account-mute", "hidden", !may);
-      writeAccount("account-mute", "disabled", !speaker || v.busy);
-      writeAccount("account-mute", "title", "");
-      for (const el of fieldsFor("account-mute")) BL.nativeIcons.label(el, speaker && !v.muted ? "Mute" : "Unmute");
-      const mic = speaker && !v.busy ? v.muted ? "muted" : "live" : "", pressed = String(speaker && v.muted);
-      for (const button of fieldsFor("account-mute")) {
-        if (button.getAttribute("aria-pressed") !== pressed) button.setAttribute("aria-pressed", pressed);
-        if (button.dataset.mic !== mic) button.dataset.mic = mic;
-      }
-      writeAccount("account-voice", "hidden", speaker || !may);
-      writeAccount("account-voice", "textContent", v.busy ? "Joining…" : "Join voice");
-      writeAccount("account-voice", "disabled", v.busy);
-      writeAccount("account-voice", "title", "");
-      // A host stays on the stage while hosting (chat-hosts.js): Mute, never Leave voice.
-      writeAccount("account-voice-leave", "hidden", !speaker || host);
-      for (const row of fieldsFor("account")) if (row.dataset.live !== String(live)) row.dataset.live = String(live);
-      return;
-    }
+    const classic = document.body.dataset.ui === "classic";
+    writeAccount("account-login", "hidden", !classic || !backend || !!me);
+    writeAccount("account-logout", "hidden", !classic || !me);
+    writeAccount("account-rejoin", "hidden", !me || !words);
+    writeAccount("account-rejoin", "title", words);
+    const chat = BL.chatCall?.room;
+    accountPicker.update(chat ? BL.chatCall.media : BL.voice, !!chat || live);
+    // The hosted stage and the older audience relay have their own eligibility rules (cloud-panel.js).
+    if (chat || BL.cloudPanel?.relay()) return;
     const voice = BL.voice.stats;
     const iceBlocked = voice.error === BL.voice.ICE_BLOCKED;
     const voiceFailure = iceBlocked ? voice.error : voice.returning ? voice.micError : voice.enabled ? "" : voice.error || voice.micError;
@@ -2565,10 +2511,10 @@
     writeAccount("account-mute", "hidden", !live);
     writeAccount("account-mute", "disabled", !micOn);
     const muteWords = micOn && voice.reconnecting ? "Reconnecting voice" : failed ? `Voice: ${voiceFailure}` : asMic && !voice.muted ? "Mute" : "Unmute";
-    for (const el of fieldsFor("account-mute")) BL.nativeIcons.label(el, muteWords);
-    writeAccount("account-voice", "hidden", !live || inVoice);
-    writeAccount("account-voice", "textContent", reason ? reason : voice.joining ? "Joining…" : voiceFailure ? `Voice: ${voiceFailure}` : "Join voice");
-    writeAccount("account-voice", "disabled", !!reason);
+    BL.nativeIcons.label(button, muteWords);
+    writeAccount("account-voice", "hidden", !live);
+    writeAccount("account-voice", "textContent", inVoice ? "Leave voice" : reason ? reason : voice.joining ? "Joining…" : voiceFailure ? `Voice: ${voiceFailure}` : "Join voice");
+    writeAccount("account-voice", "disabled", !inVoice && !!reason);
     // A blocked WebRTC explains itself in a tooltip, and only while it is the reason: a VPN's leak protection is what
     // usually does it, by turning off non-proxied UDP (Brave's "WebRTC IP handling policy").
     const voiceTip = iceBlocked
@@ -2576,14 +2522,9 @@
       : "";
     writeAccount("account-voice", "title", inVoice ? "" : voiceTip);
     writeAccount("account-mute", "title", failed ? voiceTip : "");
-    writeAccount("account-voice-leave", "hidden", !live || !inVoice);
-    const pressed = String(asMic && voice.muted), onlineDot = String(live);
-    for (const row of fieldsFor("account")) if (row.dataset.live !== onlineDot) row.dataset.live = onlineDot;
-    const mic = asMic ? voice.muted ? "muted" : "live" : "";
-    for (const button of fieldsFor("account-mute")) {
-      if (button.getAttribute("aria-pressed") !== pressed) button.setAttribute("aria-pressed", pressed);
-      if (button.dataset.mic !== mic) button.dataset.mic = mic;
-    }
+    const pressed = String(asMic && voice.muted), mic = asMic ? voice.muted ? "muted" : "live" : "";
+    if (button.getAttribute("aria-pressed") !== pressed) button.setAttribute("aria-pressed", pressed);
+    if (button.dataset.mic !== mic) button.dataset.mic = mic;
   };
   // The microphone's note (#181), page-level as the account line is: muted in voice, it stays until unmuted;
   // alone in voice (nobody here to hear, so the microphone is held off), it says so until someone comes; held (Ooga Chat's

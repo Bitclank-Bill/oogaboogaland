@@ -25380,7 +25380,7 @@ const hubSheetPersistence = { name: "side panel persistence", why: "rule: the pa
   })()`);
   const { feet } = held; delete held.feet;
   record("side panel: temporary suppression and folding survive resize, reopening restores the saved layout, and donation/account actions stay with their own panels at the same button height", Object.values(held).every(Boolean) && held.count === 1, JSON.stringify(held));
-  record("side panel: Feed the Oogas, Contributor sign-in and the signed-in name, online and Join voice row leave as much room under them as above them, but for a button's shadow",
+  record("side panel: Feed the Oogas, classic sign-in and the shared voice row leave as much room under them as above them, but for a button's shadow",
     footMatches(feet.login) && footMatches(feet.signedIn) && footMatches(feet.feed), JSON.stringify(feet));
   if (!await settled()) throw Error("The restored panels did not finish opening");
   const fits = state => state.all.every(panel => panel.rect.x >= -0.01 && panel.rect.y >= -0.01 && panel.rect.x + panel.rect.width <= state.width + 0.01 && panel.rect.y + panel.rect.height <= state.height + 0.01
@@ -33664,6 +33664,120 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
     Object.values(ok).every(Boolean), JSON.stringify({ ok, list, dialog, hosting, opened, queue, menu, preview: preview.preview, joined, requested, invited, speaking, openSpeaking, left, cohosted, cohostMenu, madeSpeaker, full, withdrawn, offer, cohosting, offerAgain, rejoined }));
 } });
 const TESS_TOURED = `try { localStorage.setItem("ooga-tess-tour", "1"); } catch {}`;
+// Exercise the menu handoff with a local identity. Count calls at the network boundary without leaving the page.
+const sharedFooter = (phone) => ({ name: "shared footer", why: "rule: the lowest people window owns the only session controls, including after a move, tie and close", run: async b => {
+  const folder = join(root, "untracked", "footer");
+  if (process.env.FOOTER_SCREENSHOTS) mkdirSync(folder, { recursive: true });
+  const click = selector => b.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  const open = async name => {
+    await click("#rail-menu");
+    await click(`[data-panel-name="${name}"]`);
+    await b.sleep(350);
+  };
+  const read = async name => {
+    const state = await b.evaluate(`(() => {
+      const foot = document.getElementById("account"), buttons = [...foot.querySelectorAll(".cloud-foot button")].filter(b => b.getClientRects().length);
+      const r = foot.getBoundingClientRect();
+      return { owner: r.height ? foot.parentElement.dataset.panel : "", unique: document.querySelectorAll(".sheet .panel-foot").length === 1,
+        row: buttons.every(b => { const box = b.getBoundingClientRect(); return box.top === r.top && box.height === r.height && box.left >= r.left && box.right <= r.right; }),
+        actions: buttons.map(b => b.getAttribute("aria-label") || b.textContent).join(), focus: document.activeElement.id,
+        bottom: Object.fromEntries([...document.querySelectorAll(".panel:not([hidden])")].filter(p => BL.sheet.visible(p)).map(p => [p.dataset.panel, p.getBoundingClientRect().bottom])) };
+    })()`);
+    if (process.env.FOOTER_SCREENSHOTS) await b.screenshot(join(folder, (phone ? "phone-" : "desktop-") + name + ".png"));
+    return state;
+  };
+  await b.evaluate(`(() => {
+    window.__footerActions = [];
+    for (const action of ["login", "logout", "sendReaction"]) BL.net[action] = () => __footerActions.push(action);
+    BL.net.state.backend = true;
+    BL.hud.showAccount(BL.net.state);
+  })()`);
+  await open("roster");
+  const out = await read("signed-out");
+  await click("#rail-menu"); await click("#game-menu-account-button");
+  await b.evaluate(`(() => {
+    Object.assign(BL.net.state, { me: { id: 71, login: "w-s-bitcoin", display: "Test player" }, room: "live", reactions: true });
+    BL.hud.showAccount(BL.net.state); BL.reactions.refresh(); BL.chat.account(BL.net.state);
+    window.dispatchEvent(new Event("resize"));
+  })()`);
+  const roster = await read("roster");
+  await click("#account .oc-reaction-toggle");
+  await read("reactions");
+  const expanded = await b.evaluate('!!document.querySelector("#cloud-reactions .reaction-grid button").offsetWidth');
+  await b.key("Escape");
+  const escaped = await b.evaluate('document.activeElement.matches("#account .oc-reaction-toggle[aria-expanded=false]")');
+  await click("#account .oc-reaction-toggle"); await click("#cloud-reactions .reaction-grid button");
+  await click("#account .oc-reaction-toggle");
+  await click("#roster-panel .people-close");
+  await open("players");
+  const players = await read("players");
+  const rows = { roster, players };
+  if (!phone) {
+    await dragSheet(b, "#players-panel .panel-title", 260, 120);
+    await open("roster");
+    await dragSheet(b, "#roster-panel .panel-title", 780, 210);
+    const both = await read("both");
+    await dragSheet(b, "#roster-panel .panel-title", 780, 120);
+    const tie = await read("tie");
+    await dragSheet(b, "#players-panel .panel-title", 260, 235);
+    const moved = await read("moved");
+    await b.evaluate('document.getElementById("account-voice").focus(); window.dispatchEvent(new Event("resize"))');
+    const focused = await read("focus");
+    await click("#players-panel .people-close");
+    const closed = await read("closed");
+    record("shared footer: tie stays with the front window, dragging switches to the lower one and closing it returns the same controls",
+      both.owner === "roster" && both.bottom.roster > both.bottom.players && tie.bottom.players === tie.bottom.roster && tie.owner === "roster"
+      && moved.owner === "players" && moved.bottom.players > moved.bottom.roster && focused.focus === "account-voice" && closed.owner === "roster",
+      JSON.stringify({ both, tie, moved, focused, closed }));
+  }
+  await open("chat");
+  const commons = await read("commons");
+  await open("bananas");
+  const bananas = await read("bananas");
+  await open("cloud");
+  const cloud = await read("cloud");
+  await click(".hc-chats-head .foot-primary");
+  await click('.hc-start button[type="submit"]');
+  await untilPage(b, 'document.querySelector("#cloud-messages input:enabled") && BL.chatCall.state.voice.role === "speaker"');
+  if (phone) {
+    await b.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 720, deviceScaleFactor: 2, mobile: true });
+    await untilPage(b, 'innerWidth === 320');
+    const fits = await b.evaluate(`(() => {
+      const field = document.querySelector("#cloud-messages input");
+      field.focus();
+      Object.defineProperty(visualViewport, "height", { configurable: true, value: 440 });
+      for (const type of ["resize", "scroll"]) visualViewport.dispatchEvent(new Event(type));
+      const foot = document.getElementById("account").getBoundingClientRect(), input = field.getBoundingClientRect();
+      const end = document.querySelector("#account .hc-danger").getBoundingClientRect();
+      return document.activeElement === field && input.bottom <= foot.top && foot.bottom <= 440
+        && !!document.elementFromPoint(end.x + end.width / 2, end.y + end.height / 2)?.closest("#account .hc-danger");
+    })()`);
+    const narrow = await read("keyboard");
+    record("shared footer: a narrow Room chat keeps the focused input above its host controls with the keyboard up",
+      fits && narrow.row && narrow.owner === "cloud" && narrow.actions.includes("End chat"), JSON.stringify({ fits, narrow }));
+    await b.evaluate('document.activeElement.blur(); delete visualViewport.height; visualViewport.dispatchEvent(new Event("resize"))');
+  }
+  await click("#account .oc-reaction-toggle");
+  const hosted = await read("host");
+  const routed = await b.evaluate('!!document.querySelector("#cloud-chat-reactions .reaction-grid button").offsetWidth && !document.querySelector("#cloud-reactions .reaction-grid button").offsetWidth');
+  await click("#account .oc-reaction-toggle");
+  await click("#rail-menu"); await click("#game-menu-account-button");
+  const asked = await b.evaluate('!!document.querySelector(".hc-pop:not([hidden]) .hc-danger") && !__footerActions.includes("logout")');
+  await read("confirm");
+  await b.key("Escape");
+  record("shared footer: a host reacts in the call and can cancel Menu sign-out",
+    hosted.row && routed && asked && await b.evaluate('document.querySelector(".hc-pop").hidden && !!BL.chatCall.room'), JSON.stringify({ hosted, routed, asked }));
+  await b.evaluate("BL.chatCall.leave()");
+  await click("#rail-menu"); await click("#game-menu-account-button");
+  const actions = await b.evaluate('__footerActions.join()');
+  record("shared footer: account actions go through Menu, Escape returns to the smile and a reaction sends once without lending controls to The Commons or Bananas",
+    !out.owner && expanded && escaped && actions === "login,sendReaction,logout" && roster.owner === "roster" && players.owner === "players"
+    && [roster, players, cloud].every(s => s.unique && s.row && s.actions === "Reactions,Unmute,Join voice")
+    && ![commons, bananas].some(s => ["chat", "bananas"].includes(s.owner)) && (!phone || !commons.owner && !bananas.owner && cloud.owner === "cloud"),
+    JSON.stringify({ out, rows, commons, bananas, cloud, expanded, escaped, actions }));
+} });
+for (const phone of [false, true]) scene("hub", { label: "shared footer", query: "ui=next&chats=fixture&character=w-s-bitcoin&pos=0&tessnews=2099-01-01",
+  opts: { ...(phone ? PHONE_SIZE : { w: 1440, h: 960 }), initScript: TESS_TOURED }, steps: [sharedFooter(phone)] });
 scene("hub", { label: "hosted chats", query: "chats=fixture&character=w-s-bitcoin&pos=0", opts: { initScript: TESS_TOURED }, steps: [hostedChatsIsland(false)] });
 scene("hub", { label: "hosted chats phone", query: "chats=fixture&character=w-s-bitcoin&pos=0", opts: { ...PHONE_SIZE, initScript: TESS_TOURED }, steps: [hostedChatsIsland(true)] });
 scene("hub", { label: "outdoor travel", query: "islandworld=0", opts: { initScript: `window.BL={};let outdoorCrew;Object.defineProperty(BL,"crew",{configurable:true,get:()=>outdoorCrew,set:value=>{outdoorCrew=value;const create=value.create;value.create=ctx=>{window.__outdoorTravelContext=ctx;return create(ctx);};}});` }, steps: [hubOutdoorTravel] });
@@ -47682,7 +47796,8 @@ const hubTourTouch = { name: "hub tour touch", why: "regression: the touch stick
       && resized.layout.sticks === "true" && resized.layout.stick.bottom <= resized.layout.sheet.top && resized.layout.panel.bottom <= resized.layout.stick.top, JSON.stringify(rows));
 } };
 scene("hub", { label: "live nameplates phone", query: "ooga=portlandhodl:clank:lab,obl,lf&solo=1&character=portlandhodl&pos=0", opts: PHONE_SIZE, steps: [hubNameplates] });
-scene("hub", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("hub", { required: ["#joy-move", "#act", "#sheet-toggle", "#sheet-bananas"], sheet: true }), hubTourTouch, { name: "hub home screen", why: "rule: an iPhone home-screen web app is named OogaBoogaLand and carries its own icon", run: async (b) => {
+// Debug skips the local character assignment. Drive an Ooga so Jump is present for the drawer checks.
+scene("hub", { query: "pos=0&character=w-s-bitcoin", opts: PHONE_SIZE, steps: [phone("hub", { required: ["#joy-move", "#act", "#sheet-toggle", "#sheet-bananas"], sheet: true }), hubTourTouch, { name: "hub home screen", why: "rule: an iPhone home-screen web app is named OogaBoogaLand and carries its own icon", run: async (b) => {
   const meta = await b.evaluate(`(() => {
     const title = document.querySelector('meta[name="apple-mobile-web-app-title"]')?.content;
     const capable = document.querySelector('meta[name="apple-mobile-web-app-capable"]')?.content;
@@ -58679,6 +58794,7 @@ const cloudPanelChecks = async BL => {
     removeAttribute(k) { delete this.attrs[k]; if (k === "src") { this.src = undefined; this.cleared++; } },
     append(...xs) { for (const x of xs) { if (x.parent) x.remove(); x.parent = this; this.children.push(x); } },
     insertBefore(x, ref) { if (x.parent) x.remove(); x.parent = this; const at = ref ? this.children.indexOf(ref) : -1; this.children.splice(at < 0 ? this.children.length : at, 0, x); return x; },
+    before(node) { if (this.parent) this.parent.insertBefore(node, this); },
     after(node) { if (this.parent) this.parent.insertBefore(node, this.parent.children[this.parent.children.indexOf(this) + 1]); },
     focus() {},
     prepend(x) { x.parent = this; this.children.unshift(x); },
@@ -58689,7 +58805,7 @@ const cloudPanelChecks = async BL => {
     cloneNode() { return el(this.tag); }, toDataURL() { return "data:image/png;base64,"; }, blur() {}, get childElementCount() { return this.children.length; } }; };
   const nodes = new Map(), $ = id => { if (!nodes.has(id)) nodes.set(id, el()); return nodes.get(id); };
   const panel = $("cloud-panel"); panel.parent = top;
-  const list = $("cloud-roster"); panel.append(list);
+  const list = $("cloud-roster"); panel.append(list, $("account")); $("account").parentElement = panel;
   const unsubs = [], sent = [], refreshes = [];
   const state = { me: { id: 1, login: "tester", display: "Tester" }, room: "live", audience: true, zone: "dsb-transit", logoutEpoch: 0 };
   const subs = { net: [], audience: [], voice: [], reactions: [], chatMembers: [] }, sub = (k) => fn => { subs[k].push(fn); return () => unsubs.push(k); };
@@ -58708,8 +58824,9 @@ const cloudPanelChecks = async BL => {
     // Hosted chats off (no call-v1): the panel keeps Main Island's roster.
     chatCall: { available: () => false, room: null, subscribe: () => () => {}, hear: () => () => {}, identity: () => null },
     reactions: { mount: (host, options) => { gate = options.handAllowed; }, refresh: () => refreshes.push(gate()) } } };
-  const document = { getElementById: $, createElement: el, querySelector: () => el("svg"), addEventListener() {}, removeEventListener() {} };
-  runInNewContext(["src/js/microphone-picker.js", "src/js/audience-tiles.js", "src/js/cloud-panel.js"].map(file => readFileSync(join(root, file), "utf8")).join("\n"), { window, document, getComputedStyle: () => ({ gridTemplateColumns: "1fr 1fr 1fr 1fr" }), location: { search: "" }, URLSearchParams, MutationObserver: class { constructor(fn) { observers.push(fn); } observe() {} disconnect() {} } });
+  const document = { getElementById: $, createElement: el, createElementNS: (_, tag) => el(tag), querySelector: () => el("svg"), addEventListener() {}, removeEventListener() {} };
+  window.addEventListener = () => {};
+  runInNewContext(["src/js/microphone-picker.js", "src/js/audience-tiles.js", "src/js/cloud-panel.js"].map(file => readFileSync(join(root, file), "utf8")).join("\n"), { window, document, AbortController, getComputedStyle: () => ({ gridTemplateColumns: "1fr 1fr 1fr 1fr" }), location: { search: "" }, URLSearchParams, MutationObserver: class { constructor(fn) { observers.push(fn); } observe() {} disconnect() {} } });
   const P = window.BL.cloudPanel, hear = msg => { for (const fn of subs.audience) fn(msg); }, tick = () => { for (const fn of subs.net) fn(state); };
   const row = (id, role, extra = {}) => ({ id, login: id, provider: "github", role, ...(role === "speaker" ? { source: "world" } : {}), ...extra });
   const asked = sent.map(x => `${x.type}:${x.zone}`).join();
@@ -58718,18 +58835,18 @@ const cloudPanelChecks = async BL => {
   hear({ t: "audience", v: 1, kind: "snapshot", epoch: 1, rev: 1, zone: "main", rows: crowd, you: { speak: "pending" } });
   const part = (node, cls) => { for (const c of node.children) { if (c.className.split(" ").includes(cls)) return c; const found = part(c, cls); if (found) return found; } return null; };
   const drawn = { rows: list.children.length, cached: P.stats.cached, order: list.children.slice(0, 3).map(li => li.dataset.id).join() };
-  const pending = $("cloud-voice").disabled && $("cloud-voice").textContent === "Join voice" && $("cloud-mute").disabled && $("cloud-mute").textContent === "Unmute";
+  const pending = $("account-voice").disabled && $("account-voice").textContent === "Join voice" && $("account-mute").disabled && $("account-mute").textContent === "Unmute";
   const w1 = list.children[0], ring = w1.dataset.source, listenerMic = part(list.children[2], "cloud-mic").hidden;
   const madeBefore = made, replacedBefore = list.replaced;
   hear({ t: "audience", v: 1, kind: "delta", epoch: 1, rev: 2, base: 1, zone: "main", upsert: [row("w1", "speaker", { contributions: 9, mic: "muted" })], you: { speak: "eligible" } });
   const delta = list.children[0] === w1 && made === madeBefore && list.replaced === replacedBefore && part(w1, "cloud-mic").dataset.voice === "muted";
-  const eligible = !$("cloud-voice").disabled;
+  const eligible = !$("account-voice").disabled;
   list.handlers.click[0]({ target: part(w1, "cloud-mic") });
   const localMute = local.has("w1") && part(w1, "cloud-mic").getAttribute("aria-pressed") === "true";
   const c1img = part(list.children[1], "cloud-portrait").children[0];
   // The room names a chat speaker's picture by Ooga Chat's own path, which the island does not serve: no request for it.
   hear({ t: "audience", v: 1, kind: "delta", epoch: 1, rev: 3, base: 2, zone: "main", remove: ["c1"], upsert: [row("tester", "speaker", { source: "chat", self: true, avatar: "/api/chat/avatar/tester" })] });
-  const removed = c1img.tag === "img" && c1img.cleared === 1 && !list.children.some(li => li.dataset.id === "c1") && refreshes.at(-1) === true && $("cloud-foot-name").dataset.source === "island";
+  const removed = c1img.tag === "img" && c1img.cleared === 1 && !list.children.some(li => li.dataset.id === "c1") && refreshes.at(-1) === true && !nodes.has("cloud-foot-name") && !nodes.has("cloud-logout");
   const noPicture = part(list.children.find(li => li.dataset.id === "tester"), "cloud-portrait").children[0].tag === "svg";
   // The room drops and is live again: the panel asks for Main Island afresh and says it is joining.
   state.room = "connecting"; tick(); state.room = "live"; tick();
@@ -58862,6 +58979,7 @@ const persistentPanel = (BL, net, saved = new Map()) => {
     document: { createElement: make, getElementById: id => ids.get(id), body, addEventListener() {}, removeEventListener() {} },
     localStorage: { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) }, Event: class {} };
   runInNewContext(["src/js/reaction-bar.js", "src/js/reactions.js"].map(file => readFileSync(join(root, file), "utf8")).join("\n"), context);
+  for (const host of ids.values()) context.window.BL.reactions.mount(host);
   const bars = [...ids.values()].map(host => { const card = host.children[0]; return { card, buttons: [...card.children[0].children[0].children, card.children[2]] }; });
   const event = (slot, type, extra = {}, bar = 0) => {
     const e = { target: bars[bar].buttons[slot], button: 0, pointerId: 1, isPrimary: true, clientX: 0, clientY: 0, preventDefault() {}, ...extra };
@@ -61814,7 +61932,7 @@ const listenOnlyMicStatusProof = async () => {
   const accountStart=source.indexOf("  const ROOM_WORDS"),accountEnd=source.indexOf("\n  // The microphone's note",accountStart);
   const nodes=new Map(),makeElement=()=>({dataset:{},getAttribute(){return "";},setAttribute(){},addEventListener(){},after(node){this.picker=node;}}),element=id=>{if(!nodes.has(id))nodes.set(id,makeElement());return nodes.get(id);};
   const voice={stats:{returning:true,muted:true,enabled:false,joining:false,micError:"",error:"WebRTC blocked"},ICE_BLOCKED:"WebRTC blocked",support:()=>({secure:true,webrtc:true,mic:true})};
-  const account={BL:{voice,nativeIcons:{label:(button,text)=>{button.textContent=text;}}},document:{querySelectorAll:()=>[],createElement:makeElement},$:element};
+  const account={BL:{voice,nativeIcons:{label:(button,text)=>{button.textContent=text;}}},document:{body:{dataset:{ui:"next"}},querySelectorAll:()=>[],createElement:makeElement},$:element};
   runInNewContext(await readFile(join(root,"src/js/microphone-picker.js"),"utf8"),{window:{BL:account.BL},document:account.document});
   runInNewContext(source.slice(accountStart,accountEnd)+";globalThis.showAccount=showAccount;",account);
   const live={backend:true,me:{display:"Listener"},room:"live",online:1};account.showAccount(live);

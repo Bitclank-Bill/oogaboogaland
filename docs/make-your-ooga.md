@@ -734,11 +734,9 @@ site before saying their Ooga is playable.
   longer to appear. The player can visit signed out meanwhile and look for their name in
   the Contributing Oogas panel (under **Show away**, if some weeks have passed): once it
   is listed there, it is live, wearing the Ooga from their repository.
-- **Then they sign in.** The sign-in button at the top right of the island (an arrow
-  going in at a door, left of the controller) signs them in with GitHub, using the
-  account that opened the PR, and the island hands them their own Ooga
-  to drive, among the other players, with voice and chat. (**Contributor sign-in** in the
-  Contributing Oogas panel does the same.)
+- **Then they sign in.** Choose **Sign in with GitHub** from the top-right menu with the
+  account that opened the PR. The island hands them their own Ooga to drive, among the
+  other players, with voice and chat.
 - **Signing in earlier is refused.** The island signs in only an account whose Ooga it
   already has. A player who tries too soon lands back on the island signed out, with
   nothing lost, and can try again later.

@@ -605,22 +605,17 @@
       </section>
       <section class="panel" data-panel="roster" id="roster-panel" role="tabpanel" aria-labelledby="sheet-toggle">
         <!-- The title, Sorted by and the list (#roster) are built here by roster-panel.js, shared with Ooga Chat. -->
-        <div class="panel-foot">
-          <div class="reactions" id="roster-reactions" hidden></div>
-          <div class="account" id="account" hidden>
-            <button type="button" class="panel-primary" data-action="account-login" id="account-login" aria-label="Contributor sign-in with GitHub" title="Contributors can sign in with GitHub to control their own Ooga and gorilla."><span data-sign>Contributor sign-in</span></button>
-            <span class="account-actions">
-              <button type="button" class="foot-button foot-primary" data-action="account-rejoin" id="account-rejoin" hidden>Play here</button>
-              <button type="button" class="foot-button account-mute" data-action="account-mute" id="account-mute" aria-pressed="false" data-mic="" disabled hidden>Unmute</button>
-              <button type="button" class="foot-button account-voice" data-action="account-voice" id="account-voice" hidden>Join voice</button>
-              <button type="button" class="foot-button account-leave" data-action="account-voice-leave" id="account-voice-leave" hidden>Leave voice</button>
-              <button type="button" class="foot-button account-end hc-danger" data-action="account-chat-end" id="account-chat-end" hidden>End chat</button>
-              <button type="button" class="foot-button account-leave" data-action="account-chat-leave" id="account-chat-leave" hidden>Leave chat</button>
-            </span>
-            <span class="account-who">
-              <span class="account-name" id="account-name" hidden></span>
-              <span class="account-room" id="account-room" hidden></span>
-              <button type="button" class="link" data-action="account-logout" id="account-logout" hidden>Sign out</button>
+        <div class="panel-foot" id="account" hidden>
+          <div class="reactions" id="cloud-reactions" hidden></div>
+          <div class="reactions" id="cloud-chat-reactions" hidden></div>
+          <div class="cloud-foot">
+            <!-- Classic has no Menu and loses its banner account button on small screens. -->
+            <button type="button" class="panel-primary" data-action="account-login" id="account-login" hidden>Sign in with GitHub</button>
+            <button type="button" class="foot-button" data-action="account-logout" id="account-logout" hidden>Sign out</button>
+            <button type="button" class="foot-button foot-primary" data-action="account-rejoin" id="account-rejoin" hidden>Play here</button>
+            <span class="cloud-foot-actions" id="cloud-foot-actions">
+              <button type="button" class="foot-button cloud-mute" id="account-mute" aria-pressed="false" data-mic="" disabled hidden>Unmute</button>
+              <button type="button" class="foot-button cloud-voice" id="account-voice" disabled hidden>Join voice</button>
             </span>
           </div>
         </div>
@@ -655,10 +650,6 @@
         </details>
         <div class="players slab" id="players-list"></div>
         <p class="help players-status" id="players-status" hidden></p>
-        <div class="panel-foot">
-          <div class="reactions" id="players-reactions" hidden></div>
-          <div data-account-copy="players"></div>
-        </div>
       </section>
       <section class="panel" data-panel="bananas" id="bananas-panel" role="tabpanel" aria-labelledby="sheet-bananas" hidden></section>
       <section class="panel" data-panel="chat" id="chat-panel" role="tabpanel" aria-labelledby="chat-tab" hidden>
@@ -740,20 +731,7 @@
         </header>
         <p class="help cloud-status" id="cloud-status" role="status" aria-live="polite" hidden><span id="cloud-status-text"></span> <button type="button" class="link" id="cloud-retry" hidden>Retry</button></p>
         <ul class="cloud-roster slab" id="cloud-roster" aria-label="Speakers and listeners"></ul>
-        <div class="panel-foot">
-          <div class="reactions" id="cloud-reactions" hidden></div>
-          <div class="reactions" id="cloud-chat-reactions" hidden></div>
-          <div class="cloud-foot" id="cloud-foot">
-            <span class="cloud-foot-actions">
-              <button type="button" class="foot-button cloud-mute" id="cloud-mute" aria-pressed="false" data-mic="" disabled>Unmute</button>
-              <button type="button" class="foot-button cloud-voice" id="cloud-voice" disabled>Join voice</button>
-            </span>
-            <span class="cloud-foot-who">
-              <span class="cloud-foot-name" id="cloud-foot-name"></span>
-              <button type="button" class="link" id="cloud-logout">Sign out</button>
-            </span>
-          </div>
-        </div>
+        <span id="cloud-invitations-end" hidden></span>
       </section>
       </div>
       </div>
