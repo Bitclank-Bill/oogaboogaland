@@ -297,6 +297,24 @@
   let slots = null, slotGuests = null;
   let audio = null, cheers = false, gameCtx = null, unlistenBlock = null;
   let galleryLifts = null, journey = null, engineBlockAge = Infinity;
+  // The valley first comes into view through the landing glass as well as
+  // from the casino. Share the draw gate with whichever floor is in view.
+  const valleyMeshes=new Set();
+  let valleyUploads=null;
+  const pendingMeshes={floor:null,has(g){return valleyMeshes.has(g) || this.floor?.has(g);}};
+  function* uploadValley(node){
+    const gather=n=>{
+      if(n.geometry && !renderer.geometryReady(n.geometry))valleyMeshes.add(n.geometry);
+      for(const child of n.children)gather(child);
+    };
+    gather(node);
+    const slice={budget:3,until:performance.now()+3,work:0};
+    for(const g of valleyMeshes){
+      yield* renderer.prepareGeometrySteps(g,slice);
+      valleyMeshes.delete(g);
+      yield* BL.buildTasks.pause(slice);
+    }
+  }
   // The floor inlay travels once. The chandeliers hold their light on the same wall clock
   // so returning from a background tab cannot extend the show.
   let blockLightStart = -Infinity, pulseSerial = 0;
@@ -5598,7 +5616,10 @@
       (BL.pokerTerrace.promenadeClear(pos.x,pos.z,pos.x,pos.z,avatar.bodyRadius) || headGap(pos.x,pos.z,avatar.bodyRadius));
     if(riding || salon>0)crossing=C.ZONE.HALL;
     else crossing=inTreasury()?C.ZONE.HALL:onChapelRoof(pos.x,pos.z,pos.y-avatar.baseY)?C.ZONE.ISLAND:C.worldZone(pos.x,pos.z);
+    const priorValley=journey.valley;
     journey.step(dt,liftNow,calm,salon<0 && !privateFloor && !hallHidden,roofLevel() || riding,sky);
+    if(!priorValley && journey.valley && renderer.kind==="webgl2")valleyUploads=uploadValley(journey.valley);
+    if(valleyUploads && journey.valley.visible && valleyUploads.next().done)valleyUploads=null;
     if(riding)stepLift(liftNow);
     else if(pilot.player && (salon<0 || roofLevel())){
       const p=avatar.root.position, feet=p.y-avatar.baseY;
@@ -6020,7 +6041,8 @@
       (camera.position.z< -6 || !!rollerState?.trip));
     stepRoof(dt,elapsed,inLowerCore);
     const pending=inLowerCore?basement.waiting:salons.high.deck.visible?salons.high.waiting:null;
-    renderOpts.streaming=pending?.size?pending:null;
+    pendingMeshes.floor=pending?.size?pending:null;
+    renderOpts.streaming=valleyMeshes.size?pendingMeshes:pendingMeshes.floor;
     for(const guard of salons.guards)guard.root.visible=salons.high.deck.visible;
     if (room.floor.gloss) room.floor.gloss.visible = salon < 0 && room.root.visible && room.building.visible && !farTables?.visible || salon === 2;
     // (and from the chapel while its doors stand open, out over the water)
@@ -6468,7 +6490,8 @@
     const count = input.targetCount; input.dispose();
     document.body.removeAttribute("data-poker-seated");
     document.body.removeAttribute("data-poker-table-view");
-    renderOpts.streaming=null;
+    valleyUploads=pendingMeshes.floor=renderOpts.streaming=null;
+    valleyMeshes.clear();
     renderOpts.lights=hallLights;renderOpts.heavyOverdraw=renderOpts.orderedDepth=false;
     renderOpts.tiledLighting=renderOpts.roomDepth=renderOpts.trimPassInstances=false;
     renderOpts.depthReach=0;

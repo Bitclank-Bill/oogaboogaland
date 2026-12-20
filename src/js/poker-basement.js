@@ -998,7 +998,7 @@
     const advance=steps=>steps.next().done;
     // The ground floor has no view of the B2 displays. Paint one per frame at the lift
     // and continue downstairs on a skip. Direct entry paints them before play.
-    let nextScreen=0;
+    let nextScreen=0,started=false;
     const paintNext=()=>{
       const display=root.slots[nextScreen++].display;
       if(!display.surface.version)display.paint(null,0,false,false);
@@ -1049,6 +1049,13 @@
       const lift=lowerView || nearLift;
       if(root.waterReady && (!lift || !root.pendingUploads && nextScreen===root.slots.length))return;
       const until=performance.now()+(lowerView || vaultView?5:3);
+      // Give the landing and its visibility queries the first frame. The
+      // machines are a floor below and still queued behind the landing.
+      if(lift && !started){
+        started=true;
+        step(true);
+        return;
+      }
       if(lift && nextScreen<root.slots.length){
         paintNext();
         if(performance.now()>=until)return;

@@ -117,7 +117,68 @@
     }
     box[0] = x0; box[1] = y0; box[2] = z0; box[3] = x1; box[4] = y1; box[5] = z1;
   };
+  // The gallery walls already run in spatial order. Keep neighbouring
+  // triangles together and union their bounds bottom up. A first speech
+  // bubble then needs neither a median sort nor per-triangle scratch.
+  const orderedMesh = function* (vertices, data, slice) {
+    const { offsets, flags } = data;
+    let count = 0;
+    for (let f = 0; f < data.count; f++) {
+      if (!(f & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
+      if (!(flags[f] & 1)) count += Math.max(0, offsets[f + 1] - offsets[f] - 2);
+    }
+    const indices = new Uint32Array(count * 3), order = new Uint32Array(count);
+    // A complete tree stores each level contiguously. Split the original
+    // range evenly across the leaves, retaining the usual twelve-triangle cap.
+    let leaves = count ? 1 : 0;
+    while (leaves * 12 < count) leaves *= 2;
+    const size = Math.max(0, 2 * leaves - 1);
+    const bounds = new Float64Array(size * 6), left = new Int32Array(size), right = new Int32Array(size);
+    const starts = new Uint32Array(size), counts = new Uint32Array(size);
+    let n = 0;
+    for (let f = 0; f < data.count; f++) {
+      if (!(f & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
+      if (flags[f] & 1) continue;
+      const start = offsets[f];
+      for (let i = start + 2; i < offsets[f + 1]; i++) {
+        indices[3*n] = 3 * data.indices[start];
+        indices[3*n+1] = 3 * data.indices[i-1];
+        indices[3*n+2] = 3 * data.indices[i];
+        order[n] = n; n++;
+      }
+    }
+    for (let id = size - 1; id >= 0; id--) {
+      if (!(id & 63) && slice.until !== Infinity && performance.now() >= slice.until) yield;
+      const at = id * 6;
+      if (id >= leaves - 1) {
+        left[id] = right[id] = -1;
+        const leaf = id - leaves + 1;
+        const from = starts[id] = Math.floor(leaf * count / leaves);
+        const end = Math.floor((leaf + 1) * count / leaves);
+        counts[id] = end - from;
+        for (let axis = 0; axis < 3; axis++) {
+          let lo = Infinity, hi = -Infinity;
+          for (let j = from * 3; j < end * 3; j++) {
+            const v = vertices[indices[j] + axis];
+            lo = Math.min(lo, v); hi = Math.max(hi, v);
+          }
+          bounds[at + axis] = lo; bounds[at + axis + 3] = hi;
+        }
+      } else {
+        const a = left[id] = 2 * id + 1, b = right[id] = a + 1;
+        for (let axis = 0; axis < 3; axis++) {
+          bounds[at + axis] = Math.min(bounds[a*6 + axis], bounds[b*6 + axis]);
+          bounds[at + axis + 3] = Math.max(bounds[a*6 + axis + 3], bounds[b*6 + axis + 3]);
+        }
+        starts[id] = starts[a];
+        counts[id] = counts[a] + counts[b];
+      }
+    }
+    return { vertices, indices, order, bounds, left, right, starts, counts };
+  };
   const buildMesh = function* (geometry, slice) {
+    const orderedData = geometry.visibilityOrdered && BL.compactGeometry?.storageOf(geometry);
+    if (orderedData) return yield* orderedMesh(geometry.verts, orderedData, slice);
     const vertices = geometry.verts, nodes = [];
     // An immediate query drains the range. Idle work stops at 512-item boundaries.
     const chunkEnd = (i, end) => slice.until === Infinity ? end : Math.min(end, i + 512 - i % 512);

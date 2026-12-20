@@ -45986,6 +45986,12 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
     const P = BL.scenes.poker.debug.poker, floor = P.terrace.root.children.find(n => n.quantum), roof = P.salons.high;
     roof.showDeck(true,true,0);
     const playable = roof.deck.visible && !roof.staffed && roof.waiting.size>0;
+    // The chip racks fill after construction. Check the actual first draw
+    // inventory, including the owner behind each shared ice texture.
+    const scheduled = g => !g || __ooga.renderer.geometryReady(g) || roof.waiting.has(g);
+    const covered = node => scheduled(node.geometry?.imageSurface?.owner) &&
+      (scheduled(node.geometry) || node.geometry.faces.length < 1024) && node.children.every(covered);
+    const queued = covered(roof.deck);
     floor.prepare(true,false,true,true);
     const staged = !floor.waterReady && !floor.suiteDoors.length && floor.waiting.size>0;
     for (let i=0;i<600 && (!roof.staffed || floor.pendingUploads);i++) {
@@ -45994,7 +46000,7 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
     }
     const complete = roof.staffed && !roof.waiting.size && roof.dealers.length===4 && roof.concert.players===4;
     roof.showDeck(false,false,45);
-    return { playable, staged, complete, released: !roof.dealers.length && !roof.concert.players,
+    return { playable, queued, staged, complete, released: !roof.dealers.length && !roof.concert.players,
       ready: floor.waterReady && !!floor.ocean.life && !floor.waiting.size && !floor.pendingUploads && floor.suiteDoors.length===BL.pokerBasement.suites.length };
   })()`);
   record("regression: a fast roof arrival and skipped lift keep construction sliced and release the returning shift",
@@ -59772,7 +59778,7 @@ const visibilitySourceBakeProof = () => {
     // exact, enclosing subset and answer the same rays as a brute-force scan.
     const random = window.BL.math.mulberry32(731);
     let rays = 0, warmGeometry, warmExpected;
-    for (const shape of ["random", "sorted", "reverse", "equal", "clustered"]) {
+    for (const shape of ["random", "sorted", "reverse", "equal", "clustered", "gallery"]) {
       const geometry = { verts: [], faces: [] }, count = 1003;
       for (let i = 0; i < count; i++) {
         const x = shape === "equal" ? 0 : shape === "random" ? random() * 20 - 10 : shape === "clustered" ? i < 990 ? 0 : 20 : (shape === "sorted" ? i : count - i) / 50 - 10;
@@ -59780,11 +59786,17 @@ const visibilitySourceBakeProof = () => {
         geometry.verts.push(x - .4, y - .4, z, x + .4, y - .4, z, x, y + .4, z);
         geometry.faces.push({ i: [at, at + 1, at + 2], visibility: i % 19 ? true : false });
       }
+      if (shape === "gallery") {
+        // The lift walls keep neighbouring faces together in their packed order.
+        geometry.visibilityOrdered = true;
+        for (const f of geometry.faces) f.color = [20, 55, 88];
+        C.pack(geometry, {immutable:true,renderOnly:true,precision:64});
+      }
       const pending = startMesh(geometry); pending.slice.until = -1;
       check(!pending.steps.next().done && !meshes.has(geometry), "Idle bake failed to yield without publishing partial triangles");
       const mesh = meshOf(geometry), triangles = mesh.indices.length / 3, seen = new Uint8Array(triangles);
       check(!builds.has(geometry) && meshes.get(geometry) === mesh, "On-demand query did not finish and publish the pending bake");
-      warmGeometry = { ...geometry }; warmExpected = mesh;
+      if (shape !== "gallery") { warmGeometry = { ...geometry }; warmExpected = mesh; }
       check(triangles === geometry.faces.filter(f => f.visibility).length, "Partition dropped visible triangles");
       const nodes = Array.from(mesh.starts, (from, i) => ({
         from, to: from + mesh.counts[i], left: mesh.left[i], right: mesh.right[i], box: mesh.bounds.subarray(i * 6, i * 6 + 6)

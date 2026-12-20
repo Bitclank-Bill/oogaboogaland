@@ -504,14 +504,20 @@
     const queueDeck=target=>{
       if(lite)return;
       renderer=target;
-      const gather=node=>{
-        if(node.geometry && !renderer.geometryReady(node.geometry))waiting.add(node.geometry);
-        for(const child of node.children)gather(child);
-      };
-      gather(deck);
-      waiting.delete(floor.geometry);
     };
     function* buildStaff(slice){
+      // The first deal fills the chip racks after construction. Take the
+      // inventory when the approach starts, including shared texture owners
+      // which bindCanvasSurface would otherwise upload on their first use.
+      if(renderer){
+        const gather=node=>{
+          const g=node.geometry,owner=g?.imageSurface?.owner;
+          if(owner && !renderer.geometryReady(owner))waiting.add(owner);
+          if(g && g!==floor.geometry && !renderer.geometryReady(g))waiting.add(g);
+          for(const child of node.children)gather(child);
+        };
+        gather(deck);
+      }
       for(const geometry of waiting){
         yield* renderer.prepareGeometrySteps(geometry,slice);
         waiting.delete(geometry);
@@ -548,6 +554,7 @@
     const staff=BL.doorReady.create({code:"poker",scope:"poker",steps:buildStaff});
     const dispose=()=>{
       staff.reset();
+      waiting.clear();
       concert.dispose();
       for(const table of tables){
         if(!table.agent)continue;
