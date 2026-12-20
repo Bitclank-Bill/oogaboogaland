@@ -446,6 +446,7 @@
   const arrived = (next, place, retainedTime) => {
     delete document.body.dataset.entering;
     activeMeshRigs = next.renderOpts?.meshRigs === true;
+    if (next === scenes.hub || !awaySince) awaySince = next === scenes.hub ? 0 : performance.now();
     active = next;
     gamepad.setContext(next.padContext || "foot");
     cabinetView.arrived(next);
@@ -475,11 +476,11 @@
     if (node.geometry) live.add(node.geometry);
     for (const child of node.children) visit(child);
   };
-  const liveGeometry = () => {
+  const liveGeometry = (includeHub = true) => {
     live.clear();
     visit(active.root);
     active.liveGeometry(live);
-    if (scenes.hub.retained) scenes.hub.cachedGeometry(live);
+    if (includeHub && scenes.hub.retained) scenes.hub.cachedGeometry(live);
     return BL.models.addLods(live);
   };
   // The page's first AudioContext wakes the browser's audio, about 60 ms on the main thread; every later one costs well
@@ -628,6 +629,7 @@
     let steps;
     try { steps = models.withScope(next.id, () => next.buildSteps(buildCtx)); }
     catch (error) { t.failed = error; t.ready = true; t.building = false; return true; }
+    if (next === scenes.hub && parked.size) steps = restoreHub(steps);
     runCrossingBuild(steps, next.id, t.controller.signal, deepRebuild).then(() => {
       t.ready = true;
       t.building = false;
@@ -778,7 +780,36 @@
     return elapsed > WARMUP && !document.hasFocus() && !active?.inMotion ? Math.max(interval, UNFOCUSED_INTERVAL) : interval;
   };
 
-  const housekeep = () => { if (active) renderer.releaseUnused(liveGeometry()); };
+  // While another world is settled, drop large static uploads owned only by
+  // the sleeping hub. Keep the graph and all shared, animated and painted parts.
+  const parked = new Set();
+  let awaySince = 0;
+  const housekeep = () => {
+    if (!active || transition) return;
+    if (!scenes.hub.retained || renderer.kind !== "webgl2" || performance.now() - awaySince < 60000) { renderer.releaseUnused(liveGeometry()); return; }
+    const shown = liveGeometry(false), held = new Set();
+    scenes.hub.cachedGeometry(held);
+    models.addLods(held);
+    for (const g of renderer.geometryRecords()) {
+      if (!held.has(g) || shown.has(g) || g.dynamic || g.meshRig || g.imageSurface || g.reflector ||
+        g.foliageLods || g.smallDetail || g.projective || !(g.faces?.length >= 1024)) continue;
+      parked.add(g);
+      renderer.releaseGeometry(g);
+    }
+    for (const g of held) shown.add(g);
+    renderer.releaseUnused(shown);
+  };
+  // Landing runs under the fade and honours cancellation between slices.
+  // Keep an interrupted upload on the list for the next return.
+  const restoreHub = function* (steps) {
+    yield* steps;
+    const slice = { until: performance.now() + BL.buildTasks.SLICE_MS, work: 0 };
+    for (const g of parked) {
+      yield* renderer.prepareGeometrySteps(g, slice, scenes.hub.renderOpts?.crowdBatches);
+      parked.delete(g);
+      yield* BL.buildTasks.pause(slice);
+    }
+  };
 
   let elapsed = 0;
   let lastTime = performance.now();
@@ -1462,6 +1493,7 @@
     terrainController?.abort();
     window.cancelAnimationFrame(raf);
     window.clearInterval(housekeepTimer);
+    parked.clear();
     overlayObserver.disconnect();
     if (unsubscribeDonations) unsubscribeDonations();
     unsubscribeBlockFeed();
