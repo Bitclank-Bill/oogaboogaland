@@ -46,14 +46,15 @@
     const back = parseReturn(location.search);
     if (back) history.replaceState(history.state, "", `${location.pathname}${withoutReturn(location.search)}${location.hash}`);
     const query = new URLSearchParams(location.search);
-    // A shared chat's address (`?chat=<id>`, chat-hosts.js Share) leaves the address at once and is kept in this tab
+    // A standalone room link (or the old ?chat= form) leaves the address at once and is kept in this tab
     // through a sign-in; the hosts chunk opens that chat's preview once it is up (ooga-chat-hosts.js `OPEN_KEY`).
-    const shared = query.get("chat");
+    const pathCode = /^\/([\w-]{16})$/.exec(location.pathname);
+    const shared = pathCode ? pathCode[1] : query.get("chat");
     if (shared !== null) {
       if (/^[\w-]{16}$/.test(shared)) try { sessionStorage.setItem("ooga-chat-open", JSON.stringify({ id: shared, at: Date.now() })); } catch { /* not kept */ }
       const rest = new URLSearchParams(location.search);
       rest.delete("chat");
-      history.replaceState(history.state, "", `${location.pathname}${rest.size ? `?${rest}` : ""}${location.hash}`);
+      history.replaceState(history.state, "", `${pathCode ? "/" : location.pathname}${rest.size ? `?${rest}` : ""}${location.hash}`);
     }
     adapter = fixture ? BL.oogaChatFixtures.create({ state: query.get("state") || undefined, roster: query.get("roster") || undefined, voice: query.get("voice") || undefined })
       : BL.oogaChatHttp.create();
@@ -239,11 +240,14 @@
             return;
           }
           if (room && msg?.you && state.room === room) room.you = msg.you;
-          if (room && msg?.chat) room.chat = msg.chat;
-          if (room && /^(notice|result|removed|chat|walk|looks|clouds)$/.test(msg?.type)) {
+          if (room && msg?.chat) {
+            room.chat = msg.chat;
+            if (msg.chat.zone === "none") room.zone = "none";
+          }
+          if (room && msg?.type === "snapshot") room.connection = msg.connection;
+          if (room && /^(notice|result|removed|chat)$/.test(msg?.type)) {
             if (msg.kind === "muted" && state.voice.role === "speaker" && !state.voice.muted) media.mute();
             for (const fn of heardChat) fn(msg);
-            if (msg.type === "walk" || msg.type === "looks" || msg.type === "clouds") return;
             if (msg.type !== "result") return set({});
           }
           if (msg && msg.type === "result") {
@@ -432,7 +436,7 @@
         },
         mine: () => state.mode === "live" && state.session ? state.session.character : null,
         lines: (who) => BL.characters?.get(who)?.voice?.idle || null,
-        // The cast as published now (ooga-chat-catalog.js), as the island view builds from, not this build's bundled one.
+        // The cast as published now (ooga-chat-catalog.js), for character portraits.
         preview: async () => { await BL.oogaChatChunks.load("live"); if (BL.oogaChatCatalog) await BL.oogaChatCatalog.apply(); return !!BL.characterPreview; },
         // X is connected on the island alone (worker/src/x-link.js).
         x: () => state.boot && state.boot.island ? { href: state.boot.island } : null,
@@ -462,7 +466,7 @@
         } },
       contributors: () => adapter.contributors(),
       reactions: { bars, get picker() { return reactionBars; }, lower: () => link.setHand(false, link.state.handTone), onPop(fn) { pops.add(fn); return () => pops.delete(fn); } },
-      // The island a chat's Go there opens (the bootstrap's `island`), or null.
+      // The island for setup and listener transfer (the bootstrap's `island`), or null.
       island: () => state.mode === "live" && state.boot ? state.boot.island || null : null,
       chats: { call: (name, ...a) => adapter[name](state.boot, ...a), open: enterRoom, leave: (kind = null) => leaveRoom(kind),
         request: (type, fields) => feed && state.room ? feed.request(type, fields) : 0, hear(fn) { heardChat.add(fn); return () => heardChat.delete(fn); } } };

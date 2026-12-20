@@ -94,7 +94,7 @@ export const readinessOps = {
 };
 
 // Hosted chats (docs/ooga-chat-hosts.md): the list for any signed-in principal, and starting one for a GitHub account the
-// island's contributor rule calls eligible now, whatever the edge's cached answer said.
+// directory verifies as an active organization member. Keep ban and identity checks independent.
 export const chatOps = ({ contributorForEnv: lookup }) => ({
   chats: { run: async (env, envelope) => {
     if (!bridgeFeatures(env).chats || !env.CHATS) throw new BridgeRefusal("unavailable", true);
@@ -112,7 +112,7 @@ export const chatOps = ({ contributorForEnv: lookup }) => ({
   startChat: { run: async (env, envelope) => {
     if (!bridgeFeatures(env).chats || !env.CHATS) throw new BridgeRefusal("unavailable", true);
     const answer = await decideCapability(env, envelope.principal, lookup(env));
-    if (answer.state !== "eligible") throw new BridgeRefusal(answer.state === "unknown" ? "capability_unavailable" : "capability_required", answer.state === "unknown");
+    if (answer.state !== "eligible" && answer.reason !== "not-contributor" && answer.reason !== "unavailable") throw new BridgeRefusal(answer.state === "unknown" ? "capability_unavailable" : "capability_required", answer.state === "unknown");
     const p = envelope.principal, payload = envelope.payload || {};
     const res = await startChat(env, { id: `gh:${p.providerUserId}`, login: p.login, display: typeof payload.display === "string" ? payload.display.slice(0, 50) : p.login,
       character: answer.character }, payload);
@@ -130,7 +130,7 @@ const SOCKET_HEADERS = ["upgrade", "connection", "sec-websocket-key", "sec-webso
  * principal from its session) is checked, then handed to the Audience object as `x-audience-principal`, the only
  * identity it reads. Nothing a browser sent passes: the edge built this request, and only the WebSocket headers go on.
  */
-const MEDIA_OP = /^(ice|renegotiate|leave|receive\/(open|sync|close)|publish\/(open|offer|ready|close))$/;
+const MEDIA_OP = /^(gameplay|ice|renegotiate|leave|receive\/(open|sync|close)|publish\/(open|offer|ready|close))$/;
 /**
  * The Commons through the bridge (#670): only a GitHub principal the edge found eligible, and only with the island's
  * `commons` switch; handed to the island's Room as a community member (`x-community-member`), never a player.

@@ -355,8 +355,8 @@ test("the bridge's `display`: an eligible contributor's Commons name becomes the
     AUDIENCE: { getByName: (name) => ({ renamed: async (id, d) => { told.push([name, id, d]); } }) },
     CHATS: { getByName: () => ({ ids: async () => ["c1"] }) } };
   await run({ display: "Amy Live" }, principal(1, "amy"), announced);
-  assert.deepEqual(told.sort(), [["audience", "gh:1", "Amy Live"], ["chat:c1", "gh:1", "Amy Live"], ["room chat:c1", 1, "Amy Live"], ["room emberden-aquarium", 1, "Amy Live"], ["room island", 1, "Amy Live"]],
-    "the island's Room, each live chat's copy of the island, the public audience and each live chat");
+  assert.deepEqual(told.sort(), [["audience", "gh:1", "Amy Live"], ["chat:c1", "gh:1", "Amy Live"], ["room emberden-aquarium", 1, "Amy Live"], ["room island", 1, "Amy Live"]],
+    "the island's Room, the public audience and each live chat");
   // One that can't be reached leaves the save standing.
   const broken = { ...announced, ROOM: { getByName: () => ({ renamed: async () => { throw new Error("away"); } }) } };
   assert.deepEqual(await run({ display: "Amy Again" }, principal(1, "amy"), broken), { display: "Amy Again" });

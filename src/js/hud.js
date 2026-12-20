@@ -2527,7 +2527,7 @@
     // chat's microphone, Join voice or Leave voice on its stage, then End chat for its host or Leave chat for anyone
     // else; the name and Sign out stay under them.
     const calls = BL.chatCall, chat = me && calls && calls.room || null;
-    for (const picker of accountPickers) picker.update(chat ? calls.media : BL.voice, !!me && (chat || live && !state.copy));
+    for (const picker of accountPickers) picker.update(chat ? calls.media : BL.voice, !!me && (chat || live));
     writeAccount("account-chat-end", "hidden", !chat || chat.you?.rank !== "host");
     writeAccount("account-chat-leave", "hidden", !chat || chat.you?.rank === "host");
     for (const row of fieldsFor("account")) if (row.dataset.chat !== String(!!chat)) row.dataset.chat = String(!!chat);
@@ -2562,13 +2562,11 @@
     // returning visitor's voice failed rather than offering an unexplained Unmute.
     const inVoice = voice.enabled || voice.returning || voice.reconnecting, micOn = inVoice && !reason;
     const failed = micOn && !voice.reconnecting && voiceFailure, asMic = micOn && !voice.reconnecting && !voiceFailure;
-    // On a chat's island (chat-copy.js) the island's voice waits paused: its controls step aside for the chat's.
-    const copy = !!state.copy;
-    writeAccount("account-mute", "hidden", !live || copy);
+    writeAccount("account-mute", "hidden", !live);
     writeAccount("account-mute", "disabled", !micOn);
     const muteWords = micOn && voice.reconnecting ? "Reconnecting voice" : failed ? `Voice: ${voiceFailure}` : asMic && !voice.muted ? "Mute" : "Unmute";
     for (const el of fieldsFor("account-mute")) BL.nativeIcons.label(el, muteWords);
-    writeAccount("account-voice", "hidden", !live || inVoice || copy);
+    writeAccount("account-voice", "hidden", !live || inVoice);
     writeAccount("account-voice", "textContent", reason ? reason : voice.joining ? "Joining…" : voiceFailure ? `Voice: ${voiceFailure}` : "Join voice");
     writeAccount("account-voice", "disabled", !!reason);
     // A blocked WebRTC explains itself in a tooltip, and only while it is the reason: a VPN's leak protection is what
@@ -2578,7 +2576,7 @@
       : "";
     writeAccount("account-voice", "title", inVoice ? "" : voiceTip);
     writeAccount("account-mute", "title", failed ? voiceTip : "");
-    writeAccount("account-voice-leave", "hidden", !live || !inVoice || copy);
+    writeAccount("account-voice-leave", "hidden", !live || !inVoice);
     const pressed = String(asMic && voice.muted), onlineDot = String(live);
     for (const row of fieldsFor("account")) if (row.dataset.live !== onlineDot) row.dataset.live = onlineDot;
     const mic = asMic ? voice.muted ? "muted" : "live" : "";

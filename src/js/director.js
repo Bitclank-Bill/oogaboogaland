@@ -348,6 +348,7 @@
     if (transition) return false;
     // Leaving a scene leaves the public outdoor scope at once, before the fade, and stays out of it until the transition
     // settles, whatever the old scene's last frames report (outdoor-scope.js `hold`); the next scene reports after.
+    window.BL.gameplayCapture.pause();
     window.BL.outdoorScope.hold(true);
     controlsHelp.close();
     const deepReturn = active?.id === "deep" && id === "hub" && place === "timechain";
@@ -419,9 +420,9 @@
   let sceneIntro = null;
   const openIntro = () => sceneIntro && !sceneIntro.hidden ? sceneIntro : null;
   const showMic = () => {
-    const BL = window.BL, voice = BL.voice.stats, { me, room, copy } = BL.net.state, can = BL.voice.support();
-    // Whom voice can take: a live player, outside a hosted chat (which has a microphone of its own) and its island.
-    const live = !!me && room === "live" && !copy && !BL.chatCall?.room && can.secure && can.webrtc && can.mic;
+    const BL = window.BL, voice = BL.voice.stats, { me, room } = BL.net.state, can = BL.voice.support();
+    // Whom voice can take: a live player, outside a hosted chat (which has a microphone of its own).
+    const live = !!me && room === "live" && !BL.chatCall?.room && can.secure && can.webrtc && can.mic;
     BL.hud.showMic(voice, voice.enabled || voice.joining || voice.returning, live);
     BL.hud.showMicButton(voice, live);
     showSound();
@@ -892,9 +893,11 @@
       active.input.update(); drawFade(); return;
     }
     const drawn = renderer.render(active.root, active.camera, active.renderOpts, activeMeshRigs);
+    if (!transition && firstPlayable) BL.gameplayCapture.frame(active, sceneCanvas, drawn);
     if (drawn && !firstPlayable && !curtain.isConnected && !inputHeld && !transition) {
       firstPlayable = true;
       mark("first-playable");
+      if (BL.visitSpot.fromChat) BL.chatCall.playable();
       if (rehearsal) pulse.rehearse(rehearsal, net.serverNow(), params.get("adjustment"));
     }
     if (drawn && !firstDraw) {
@@ -1265,7 +1268,10 @@
   // EntropyLab currently lives in its island cave; retain the isolated scene for debug checks only.
   // The character studio also opens directly for same-origin wardrobe saves.
   // The address chooses the destination, including home. Only the arriving scene may restore a spot.
-  const routed = router.current();
+  // A chat tab requests the visitor's last valid place. The destination scene validates the actual feet.
+  const returning = BL.visitSpot.fromChat ? BL.visitSpot.resume() : null;
+  const routed = router.current() || (returning && BL.routes.list.find((entry) =>
+    Object.hasOwn(scenes, entry.scene) && entry.scene === returning.scene && (entry.place || "") === returning.place));
   const requestedScene = (routed && routed.scene) || params.get("scene") || (WIP !== "1" ? WIP : null);
   const sceneId = requestedScene === "race" && !RALLY_TEST ? "arcade" : requestedScene === "lab" && !DEBUG ? null : requestedScene;
   // Building the first scene holds the main thread with nothing painted yet.

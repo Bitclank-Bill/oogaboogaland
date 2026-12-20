@@ -108,8 +108,6 @@ export const chatMembersRoom = {
   },
   /** The island's players or a chat's word changed: every page hears the number in chats when it moves. */
   players(room) {
-    // A chat's copy of the island (room-copy.js) has no Online Oogas of chats: only the island works this out.
-    if (room.copy) return;
     // Who is counted moves the number for an Ooga Chat member whose own account comes or goes in it (`counted`), even
     // when the total stands, so the frame goes on a change of either; a page ignores a number it already has.
     const seen = inChats(room), n = seen.size, who = [...seen].sort().join();

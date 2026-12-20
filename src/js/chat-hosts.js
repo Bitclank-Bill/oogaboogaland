@@ -9,11 +9,6 @@
 // fields), hear(fn) }`; `joinVoice()` its Join voice, called inside Start speaking's press; `faceOf(character)` a
 // portrait's address; `startZone()` the zone Start a chat chooses first; `toast(text)` the page's own announced toast,
 // if it has one; `shown()` whether the panel can be seen now; `rowFace(row)` a preview tile's portrait; `speakNow`
-// whether Request to speak reads Speak now on an open stage; `goThere`, `{ state(room), press(), subscribe(fn) }`: Go
-// there on the island view (the island's: its Ooga onto the chat's island, Go back while there, chat-copy.js; Ooga
-// Chat's: the chat opened on the island, ooga-chat-hosts.js), `state` its `{ label, words, disabled, title }` or null for none; `islandView`, `{ picture, loadLive(), liveAllowed(), scenery, fullscreen, onStage(room) }`, the island view's
-// map picture, how the page brings the 3D view's code (none: the flat view alone, as the island page has it), where its
-// baked scenery is served and whether it offers full screen (island-view.js). Optional onStage reports whether the room shows the map or text.
 // `pageVoice`, true where the page has a voice
 // of its own outside a chat (the island's), whose Unmute and Join voice the page paints in the footer until a chat is
 // chosen (cloud-panel.js); `mute()` the page's own mute toggle for the chat's microphone. `update(state)` takes the page's state in Ooga Chat's
@@ -29,7 +24,7 @@
 //   listener (the amber one) or Ask to speak (Join as speaker on an open stage), which asks once the chat's snapshot is here: on an open stage the
 //   invite that answers it goes straight on to Join voice (the visitor's own press), the invite card showing only if that
 //   could not start; Start a chat for a GitHub account, one dialog (`startDialog`): a title
-//   prefilled "<name>'s chat", three picture cards for the land, Voice only first (`startZone()` chosen first), Start chat and Cancel, with
+//   prefilled "<name>'s chat", two chat modes, Voice only first (`startZone()` chosen first), Start chat and Cancel, with
 //   the server's refusal in words; from inside a chat (`browsing`), that chat leads the list in purple, "You're in this
 //   chat · <role>", and brings it back, and another chat's preview says what joining does there by the visitor's role
 //   (a host makes a co-host host or ends it first, `hostGo`) and leaves it as it joins (`moveTo`), Stay changing nothing;
@@ -45,12 +40,6 @@
 //   participant (`actionsFor`);
 // - one polite live region (`.hc-chat-notice`, or the page's toast) for every notice and refused request, in words
 //   (`noticeText`), a burst of requests joined into one line at most every ASKED_MS, nothing said twice.
-// - the island view (island-view.js) in `.hc-room-strip` over the roster, in every Main Island chat: the island standing
-//   still, and each speaker walking the chat's copy of it (a row's `walking`) where they stand, with Go there over it.
-//   The chat is asked for walkers' places (`{ type: "view", on: true }`) only while it has a speaker (walking it or on a
-//   cloud over it), the view is open, the panel is shown and the page is visible, and told `on: false` as that ends; a
-//   new connection asks again. Its `walk` frames come through `chats.hear`, and how the walkers look (`looks`) and who
-//   sits on the clouds (`clouds`), whenever either changes, the same way.
 // Pop-ups (a tile's menu, the queue, a confirmation) are one wood-framed box, a sheet at the screen's foot under 400px;
 // the look is chat-hosts.css. The pure parts (`parseList`, `actionsFor`, `noticeText`, `joinNames`) need no document.
 (() => {
@@ -77,19 +66,17 @@
   const attr = (el, key, value) => { if (el.getAttribute(key) !== value) el.setAttribute(key, value); };
   // Text a person chose, without control or direction-override characters, bounded (ooga-chat-config.js `clean`).
   const clean = (text, max) => typeof text === "string" ? text.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, "").trim().slice(0, max) : "";
-  // A chat's land: `none` is Ooga Chat voice alone, whose roster's frames name the `main` zone (`rosterZone`).
-  // Voice only first, as the maintainer asked: the card Start a chat lists first, and chosen first where the page has
-  // no land of its own to offer (Ooga Chat); the island chooses the land its Ooga stands in.
-  const ZONES = ["none", "main", "dsb"];
-  const ZONE_NAMES = { none: "Voice only", main: "Main Island", dsb: "DSB Land" };
+  const ZONES = ["none", "live"];
+  const ZONE_NAMES = { none: "Voice Only", live: "Go Live" };
+  const STAGING_CHAT = "https://ooga-chat-staging.wickedsmartbitcoin.workers.dev";
+  const shareUrl = (id, origin = window.location.origin) => {
+    const staging = origin === STAGING_CHAT || origin === "https://oogaboogaland-staging.wickedsmartbitcoin.workers.dev";
+    return (staging ? STAGING_CHAT : "https://ooga.chat") + "/" + id;
+  };
+  const rosterZone = () => "main";
   // A chat's land as its tag says it, short (the Chats list's rows, the preview, the chat's own title), its whole name the tag's title.
-  const ZONE_TAGS = { none: "Voice", main: "Main", dsb: "DSB" };
+  const ZONE_TAGS = { none: "Voice", live: "Live" };
   const tagged = (el, zone) => { el.textContent = ZONE_TAGS[zone] || ""; el.title = ZONE_NAMES[zone] || ""; return el; };
-  // The island view's way in (both pages' Go there), worded by where the chat is held, so a chat in another room or zone
-  // says its own: one entry here for each land a chat can be held in.
-  const JOIN_WORDS = { main: "Join on island", dsb: "Join in DSB Land" };
-  const joinWords = (zone) => JOIN_WORDS[zone] || "Join there";
-  const rosterZone = (land) => (land === "dsb" ? "dsb" : "main");
   // Main Island's mark for the zone cards, drawn as DSB Land's is (native-icons.js `dsb`): a floating isle on the sea,
   // its grass, a cave mouth, a palm and the banana pile. Kept here, in the deferred chunk, off the first load.
   const MAIN_ISLAND = [
@@ -118,10 +105,12 @@
   const count = (n) => Number.isSafeInteger(n) && n >= 0 ? n : 0;
   // One list entry as the server sends it (worker/src/chat-directory.js `list`), or null.
   const parseEntry = (raw) => {
+    // Cached directory rows from before the migration can still open their original chat for voice.
     const host = raw?.host;
-    if (!raw || typeof raw.id !== "string" || !/^[\w-]{16}$/.test(raw.id) || !ZONES.includes(raw.zone)) return null;
+    const zone = raw?.zone === "main" || raw?.zone === "dsb" ? "none" : raw?.zone;
+    if (!raw || typeof raw.id !== "string" || !/^[\w-]{16}$/.test(raw.id) || !ZONES.includes(zone)) return null;
     if (!host || typeof host.login !== "string" || !/^[\w.-]{1,39}$/.test(host.login)) return null;
-    return { id: raw.id, title: clean(raw.title, TITLE_MAX) || "Untitled chat", zone: raw.zone, startedAt: count(raw.startedAt),
+    return { id: raw.id, title: clean(raw.title, TITLE_MAX) || "Untitled chat", zone, startedAt: count(raw.startedAt),
       host: { login: host.login, display: clean(host.display, 50) || host.login, character: typeof host.character === "string" && /^[\w.-]{1,64}$/.test(host.character) ? host.character : null },
       speakers: count(raw.speakers), listeners: count(raw.listeners), open: raw.open === true };
   };
@@ -187,9 +176,10 @@
     queue_full: () => "Too many people are asking. Try again soon.", cohosts_full: () => SLOTS_FULL, not_offered: () => "That invitation has gone", not_asked: () => "That request is gone",
     not_speaking: () => "They aren't speaking now", already_allowed: () => "You may speak already: Join voice", ended: () => "The chat ended",
     not_host: () => "Only a host can do that", not_allowed: () => "You can't do that here", not_removed: () => "They can join already" };
-  const STARTS = { bad_title: () => "Give it a title of 1–60 characters.", zone_unavailable: () => "That place isn't open for chats.",
+  const STARTS = { streams_full: () => "Both gameplay streams are busy. Voice Only is still available.", bad_title: () => "Give it a title of 1–60 characters.", zone_unavailable: () => "Open the island to start gameplay.",
     already_hosting: () => "You're hosting a chat already.", rate_limited: (s) => `You started one a moment ago. Try again in ${s || 300} s.`,
-    chats_full: () => "Every chat spot is taken. Try again soon.", capability_required: () => "Starting a chat is for Team Ooga Booga contributors.",
+    chats_full: () => "Every chat spot is taken. Try again soon.", capability_required: () => "Only OogaBoogaX organization members can start chats.",
+    membership_unavailable: () => "Can’t verify GitHub membership right now. Try again soon.",
     auth_required: () => "Sign in again to start a chat." };
 
   // The Start a chat dialog: `open(name)` prefills the title, `close()`; `submit({ title, zone })` resolves to "" when the
@@ -200,7 +190,7 @@
     el.type = "button";
     return el;
   };
-  const startDialog = ({ zone: first = "none", submit }) => {
+  const startDialog = ({ zone: first = "none", openIsland, submit }) => {
     const dialog = make("dialog", "hc-start"), heading = make("h2", "", "Start a chat");
     heading.id = "hc-start-head";
     dialog.setAttribute("aria-labelledby", heading.id);
@@ -208,9 +198,9 @@
     Object.assign(title, { type: "text", maxLength: TITLE_MAX, autocomplete: "off", spellcheck: false });
     const cards = make("div", "hc-start-zones");
     cards.setAttribute("role", "radiogroup");
-    cards.setAttribute("aria-label", "Where");
+    cards.setAttribute("aria-label", "Chat mode");
     const zones = Object.entries(ZONE_NAMES).map(([value, words]) => {
-      const card = tap("hc-zone-card", make("span", "hc-zone-art", value === "main" ? mainIsland() : BL.nativeIcons.svg(value === "dsb" ? "dsb" : "cloud")), make("span", "hc-zone-name", words));
+      const card = tap("hc-zone-card", make("span", "hc-zone-art", value === "live" ? mainIsland() : BL.nativeIcons.svg("cloud")), make("span", "hc-zone-name", words));
       card.setAttribute("role", "radio");
       card.dataset.zone = value;
       cards.append(card);
@@ -219,6 +209,9 @@
     let zone = first;
     const choose = (value, focus = false) => {
       zone = value;
+      label.hidden = !!openIsland && value === "live";
+      title.disabled = label.hidden;
+      go.textContent = label.hidden ? "Open Ooga Booga Land" : value === "live" ? "Start" : "Start chat";
       for (const card of zones) {
         const on = card.dataset.zone === value;
         card.setAttribute("aria-checked", String(on));
@@ -243,7 +236,7 @@
     dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const text = title.value.trim();
+      const text = title.disabled ? "Live" : title.value.trim();
       if (!text || text.length > TITLE_MAX) { why.textContent = STARTS.bad_title(); title.focus(); return; }
       if (go.disabled) return;
       go.disabled = true;
@@ -265,7 +258,7 @@
   };
 
   const create = ({ node, head, space, chats, joinVoice, faceOf: portrait = () => "", startZone = () => "none", toast = null, shown = () => !node.closest("[hidden]"),
-    rowFace = (p) => p.face || (p.character ? portrait(p.character) : ""), speakNow = false, goThere = null, islandView = null, pageVoice = false, mute = null }) => {
+    rowFace = (p) => p.face || (p.character ? portrait(p.character) : ""), speakNow = false, openIsland = null, pageVoice = false, mute = null }) => {
     const listeners = new AbortController(), { signal } = listeners;
     let state = null, room = null, me = null, rank = "", people = [], timer = 0, shownTimer = 0, askedTimer = 0, askedAt = -Infinity;
     // `asked` the burst's ids, `askedNames` each one's name as it asked (they may have gone by the time it is said).
@@ -274,7 +267,7 @@
 
     // --- the one live region ---
     const notice = make("p", "help hc-chat-notice");
-    // Where it floats: over the top of the roster (`noticeHost`, taking no room), or over the island view while there is one.
+    // Where it floats: over the top of the roster (`noticeHost`, taking no room).
     const noticeHost = make("div", "hc-notice-host", notice);
     // Never hidden, so what is written into it is announced; empty, it takes no room (chat-hosts.css). Where the page
     // has a toast that is announced already (the island's `hud.toast`), the words go there instead, said once.
@@ -284,7 +277,6 @@
       said.set(text, Date.now());
       if (toast) return toast(text);
       notice.textContent = text;
-      // Over the island view it fades in and out again with each line (chat-hosts.css `hc-flash`): started afresh.
       notice.classList.remove("hc-flash");
       void notice.offsetWidth;
       notice.classList.add("hc-flash");
@@ -292,7 +284,7 @@
       shownTimer = setTimeout(() => { notice.textContent = ""; }, SHOWN_MS);
     };
     // What voice last said (ooga-chat-media.js `notice`: "Voice reconnected. Your microphone is on."), said once a change
-    // here where it would otherwise hold a line over the roster: in a chat with the island view, without a page toast.
+    // here where it would otherwise hold a line over the roster: in a Go Live chat without a page toast.
     let voiceSaid = "";
     const flushAsked = () => {
       askedTimer = 0;
@@ -343,7 +335,7 @@
         if (previewing && previewing.id === c.id && previewFrom && rows.contains(previewFrom)) previewFrom = pick;
         return make("li", "", pick);
       }));
-      set(listNote, "textContent", shownRows.length ? "" : !entries ? "" : github ? "Nobody is chatting right now. Start one and others can join." : "Nobody is chatting right now. A contributor can start one; you can join and ask to speak.");
+      set(listNote, "textContent", shownRows.length ? "" : !entries ? "" : github ? "Nobody is chatting right now. Start one and others can join." : "Nobody is chatting right now. An OogaBoogaX member can start one; you can join and ask to speak.");
     };
     const read = async (force = false) => {
       if (reading || !force && Date.now() - readAt < LIST_MS) return;
@@ -364,20 +356,28 @@
     // Read while the list shows, the panel is the visible tab and the page is visible; nothing runs otherwise.
     const watching = () => !document.hidden && !!state && (!room || browsing) && !!state.session && shown();
     const watch = () => {
-      syncView();
       if (!watching()) { clearInterval(timer); timer = 0; return; }
       if (!timer) { read(); timer = setInterval(() => read(), LIST_MS); }
     };
     document.addEventListener("visibilitychange", watch, { signal });
     const observer = new MutationObserver(watch);
-    const starter = startDialog({ submit: async (body) => {
+    const move = button("foot-button hc-open-island", "Open Ooga Booga Land");
+    const transfer = openIsland && BL.chatTransfer.source(chats.island(), () => state, () => { gameplay.close(); chats.leave(); }, say);
+    if (transfer) {
+      move.hidden = true;
+      move.addEventListener("click", transfer.open, { signal });
+      space.parts.list.before(move);
+    }
+    const gameplay = BL.chatGameplay.create(chats, space.parts.list, make, button, !openIsland, signal);
+    const starter = startDialog({ openIsland, submit: async (body) => {
+      if (body.zone === "live" && openIsland) return openIsland();
       const answer = await chats.start(body);
       if (listeners.signal.aborted) return "";
       if (!answer.chat) return (STARTS[answer.code] || (() => "The chat couldn't start. Try again."))(answer.retryAfter);
       const entry = parseEntry({ ...answer.chat, host: { login: state.session.identity.login } });
       // The host is on stage from the start, muted, as in X Spaces: once the snapshot is here they speak (`update`),
       // the microphone asked for on the strength of this Start chat press.
-      if (entry) { wantSpeak = entry.id; chats.open(entry); }
+      if (entry) { if (entry.zone === "live") gameplay.start(entry.id); wantSpeak = entry.id; chats.open(entry); }
       return "";
     } });
     startOpen.addEventListener("click", () => starter.open(state.session.identity.display, startZone()), { signal });
@@ -400,7 +400,7 @@
     const previewTiles = BL.audienceTiles.create(previewStage);
     const previewDescribe = (p, t) => {
       const speaker = p.role === "speaker", look = speaker ? p.muted ? "muted" : "on" : "";
-      t.id = p.id; t.display = p.display; t.role = p.role; t.source = "chat"; t.chat = true; t.self = p.id === me; t.walking = p.role === "speaker" && !!p.walking;
+      t.id = p.id; t.display = p.display; t.role = p.role; t.source = "chat"; t.chat = true; t.self = p.id === me;
       t.face = rowFace(p); t.hand = p.hand || ""; t.look = look; t.micPressed = false; t.micDisabled = true;
       t.micWords = speaker ? `${p.display}: ${p.muted ? "Muted their microphone" : "In voice"}` : ""; t.rank = p.rank || ""; t.request = ""; t.reconnecting = !!p.reconnecting;
     };
@@ -537,9 +537,7 @@
     // Under the title, how many speak and listen, so the roster needs no headings of its own.
     const roomCount = make("span", "hc-room-count"), titles = make("span", "hc-room-titles", roomTitle, roomCount);
     const bar = make("div", "hc-room-bar", back, titles, openTag);
-    // Share, for everyone in the chat: the page's own address opening this chat (`?chat=<id>`: the island opens it
-    // listening, chat-call.js; Ooga Chat its preview, ooga-chat-hosts.js), through the system's share sheet where there is
-    // one and copied otherwise. The same press from the alone note's Share link while nobody else has come.
+    // Both surfaces share a standalone room address, including the empty stage’s Share link.
     // Its icon is the platform's own, as the share sheet it opens is: the arrow over a wide, shallow tray on Apple's devices (iPadOS
     // says Macintosh), the three joined dots elsewhere.
     const share = button("hc-share", "");
@@ -550,9 +548,7 @@
     share.title = "Share this chat";
     const shareChat = () => {
       if (!room) return;
-      const url = new URL("/", location.origin);
-      url.searchParams.set("chat", room.id);
-      const link = url.href, copy = () => {
+      const link = shareUrl(room.id), copy = () => {
         if (!navigator.clipboard) return say(`Share this link: ${link}`);
         navigator.clipboard.writeText(link).then(() => say("Link copied"), () => say(`Share this link: ${link}`));
       };
@@ -639,12 +635,6 @@
       paint();
     }, { signal });
     leave.addEventListener("click", () => goOut(leave), { signal });
-    // Join on island (`joinWords`), on the island view: on the island's page the speaker's own Ooga onto the chat's island
-    // and back; in Ooga Chat the chat opened on the island, voice and all.
-    const goTo = button("foot-button hc-go", "Go there");
-    goTo.hidden = true;
-    if (goThere) goTo.addEventListener("click", (e) => { if (e.detail) goTo.blur(); goThere.press(); }, { signal });
-    const offGo = goThere ? goThere.subscribe(() => paint()) : () => {};
     foot.join.after(ask, end, leave);
 
     // --- pop-ups: a tile's menu, the queue, a confirmation ---
@@ -860,11 +850,8 @@
     requests.addEventListener("click", () => popKind === "queue" ? closePop() : openQueue(true), { signal });
     end.addEventListener("click", () => confirm(end, "End this chat for everyone?", "End chat", () => send("end"), true), { signal });
 
-    // What the chat says: notices, answers to this page's own requests, and the island view's walkers.
+    // What the chat says: notices, answers to this page's own requests, and changes of role.
     const off = chats.hear((msg) => {
-      if (msg.type === "walk") { isle?.walk(msg); return; }
-      if (msg.type === "looks") { isle?.looks(msg); return; }
-      if (msg.type === "clouds") { isle?.clouds(msg); return; }
       if (msg.type === "result") {
         if (!mine.has(msg.requestId)) return;
         const after = mine.get(msg.requestId);
@@ -919,14 +906,6 @@
       if (popKind === "leave" && (!hosting || stuck)) closePop(false);
       // The picker follows its co-hosts: one reconnecting, back or gone is offered or not as it stands now.
       else if (popKind === "leave" && cohostsOf().map((p) => p.id + (p.reconnecting ? "~" : "")).join() !== leaveAway) leaveAsHost(anchor, false);
-      const g = goThere && r ? goThere.state(r) : null;
-      goTo.hidden = !g;
-      if (g) {
-        set(goTo, "textContent", g.label);
-        set(goTo, "disabled", g.disabled);
-        set(goTo, "title", g.title);
-        attr(goTo, "aria-label", g.disabled && g.title ? `${g.words}: ${g.title}` : g.words);
-      }
       const manager = !!LEVEL[you.rank];
       requests.hidden = !r || !manager;
       if (manager) {
@@ -1024,7 +1003,7 @@
     const update = (next) => {
       const before = room;
       state = next;
-      const voiceNotice = !toast && next.room && next.room.zone === "main" && next.voice ? next.voice.notice || "" : "";
+      const voiceNotice = !toast && next.room && next.room.zone === "live" && next.voice ? next.voice.notice || "" : "";
       if (voiceNotice !== voiceSaid) { voiceSaid = voiceNotice; say(voiceNotice); }
       const was = room;
       room = next.room && next.session ? next.room : null;
@@ -1040,13 +1019,18 @@
         starter.close();
         if (preview.open) { previewFrom = null; preview.close(); }
       }
-      if (room !== was) { closePop(false); asked.length = 0; askedNames.clear(); clearTimeout(askedTimer); askedTimer = 0; mine.clear(); asking = 0; removed = []; autoSpeak = ""; autoFor = "invite"; offerAgain = false; offered = false; answering = 0; viewSent = null; }
+      if (room !== was) { closePop(false); asked.length = 0; askedNames.clear(); clearTimeout(askedTimer); askedTimer = 0; mine.clear(); asking = 0; removed = []; autoSpeak = ""; autoFor = "invite"; offerAgain = false; offered = false; answering = 0; }
       if (!was && room) { readAt = -Infinity; }
       me = next.session?.identity.participant || null;
       rank = room?.you?.rank || "";
+      gameplay.update(next.voice.playbackHeld ? null : room, rank);
+      if (transfer) {
+        move.hidden = !room || browsing || next.voice.role !== "listener" || rank === "host";
+        if (was !== room || next.voice.role !== "listener") transfer.cancel();
+      }
       people = next.audience.list;
       // Rejoined the chat it was speaking in within the hold: voice comes back by itself, as it was.
-      if (room && room !== was && !returning) {
+      if (room && room !== was && !returning && !next.voice.playbackHeld) {
         const k = keptBack();
         if (k && k.chat === room.id && k.who === me && Date.now() - k.at < BACK_MS) returning = { step: "join", live: !k.muted, chat: room.id };
       }
@@ -1095,34 +1079,6 @@
       if (!room || browsing) drawList();
       watch();
     };
-    // The island view: in every Main Island chat, the walkers' places and the clouds' sitters asked for only while it
-    // has a speaker and can be seen, at the rate the view says this viewer can take (`hz`). `viewSent` is what this connection was last told
-    // ("on:hz", "off", or null: nothing yet, or a new connection).
-    const isle = islandView && BL.islandView ? BL.islandView.create({ picture: islandView.picture, faceOf: rowFace, loadLive: islandView.loadLive || null,
-      liveAllowed: islandView.liveAllowed, scenery: islandView.scenery, fullscreen: !!islandView.fullscreen, level: islandView.level || null, onFold: () => syncView() }) : null;
-    let viewSent = null;
-    function syncView() {
-      if (!state) return;
-      // Every Main Island chat shows its island, standing still until someone walks it; only walkers' places are asked for.
-      const place = !!isle && !!room && !browsing && room.zone === "main" && (!islandView.onStage || islandView.onStage(room));
-      const seen = place && shown() && !document.hidden && !isle.folded;
-      const want = seen && people.some((p) => p.walking || p.role === "speaker");
-      set(strip, "hidden", !place);
-      set(landTag, "hidden", !place);
-      if (place && landTag.title !== ZONE_NAMES[room.zone]) tagged(landTag, room.zone);
-      node.classList.toggle("hc-land-in-view", place);
-      // The one live region floats over the island view while there is one, so a notice takes no room over the roster.
-      // Folded, the view is out of sight: the notice floats over the roster instead.
-      const over = place && !isle.folded;
-      if (isle && over && notice.parentNode !== isle.stage) isle.stage.append(notice);
-      else if (isle && !over && notice.parentNode === isle.stage) noticeHost.append(notice);
-      if (isle) set(isle.fold, "hidden", !place);
-      if (isle) isle.update({ place, rows: room ? people : [], talking: state.voice.talking || [], speaking: !!state.voice.speaking, self: me, active: seen });
-      if (!room || state.audience.status !== "live") { viewSent = null; return; }
-      const hz = isle ? isle.hz : 2, told = want ? `on:${hz}` : "off";
-      if (viewSent === told || viewSent === null && !want) return;
-      if (chats.request("view", { on: want, ...(want ? { hz } : {}) })) viewSent = told;
-    }
     let observing = false;
     const attach = () => {
       if (observing || !node.parentElement) return;
@@ -1136,17 +1092,6 @@
     // Share right of Requests, for everyone in the chat.
     share.hidden = true;
     requests.after(share);
-    // The island view's fold button stands after them, in every Main Island chat.
-    if (isle) { isle.fold.hidden = true; share.after(isle.fold); }
-    // The strip over the roster: the island view, in every Main Island chat.
-    const strip = make("div", "hc-room-strip");
-    strip.hidden = true;
-    // The chat's land, on its island view beside the full-screen button rather than in the bar (`hc-land-in-view`); a
-    // chat with no view keeps it in the title.
-    const landTag = make("span", "iv-land-tag");
-    landTag.hidden = true;
-    if (isle) { strip.append(isle.node); isle.stage.append(goTo, landTag); }
-    space.parts.list.before(strip);
     space.parts.list.after(alone);
     node.append(starter.node, preview);
     // Messages replaces the stage on phones. Move the same cards with their current timers and actions.
@@ -1169,6 +1114,7 @@
     node.append(pop);
     const dispose = () => {
       if (state?.room && state.voice?.role === "speaker") stamp();
+      if (transfer) { transfer.cancel(); move.remove(); }
       listeners.abort();
       observer.disconnect();
       clearInterval(timer);
@@ -1178,11 +1124,8 @@
       clearInterval(previewTimer);
       previewTiles.dispose();
       off();
-      offGo();
-      isle?.dispose();
       space.setMenu(null);
-      for (const el of [bar, dock, noticeHost, list, strip, invite, offer, pop, goTo, landTag, ask, end, leave, requests, share, alone, starter.node, preview]) el.remove();
-      node.classList.remove("hc-land-in-view");
+      for (const el of [bar, dock, noticeHost, list, invite, offer, pop, ask, end, leave, requests, share, alone, starter.node, preview]) el.remove();
     };
     // The footer's End chat and Leave chat for a page's other panels while the visitor is in a chat (Ooga Chat's list
     // tabs, ooga-chat-panels.js `accountRow`), asking from `at` as the chat's own buttons ask.
@@ -1197,7 +1140,7 @@
       confirm(at, cohostsOf().length ? "Sign out? You'll leave your chat, and a co-host takes it over in about a minute."
         : "Sign out? Your chat ends in about a minute unless you sign back in.", "Sign out", out, true);
     };
-    return { update: (next) => { attach(); update(next); }, redraw: () => drawList(), preview: (entry, from = null) => showPreview(entry, from), invitationsBefore, syncView, endFrom, leaveFrom, signOutFrom, dispose };
+    return { setupLive: () => starter.open(state.session.identity.display, "live"), update: (next) => { attach(); update(next); }, redraw: () => drawList(), preview: (entry, from = null) => showPreview(entry, from), invitationsBefore, endFrom, leaveFrom, signOutFrom, dispose };
   };
-  BL.chatHosts = { create, startDialog, mainIsland, ZONE_NAMES, ZONE_TAGS, JOIN_WORDS, joinWords, tagged, rosterZone, order, parseRemoved, parsePreview, parseEntry, parseList, canModerate, actionsFor, noticeText, joinNames, REFUSED, STARTS, LIST_MS, ASKED_MS, COHOST_SLOTS };
+  BL.chatHosts = { shareUrl, create, startDialog, mainIsland, ZONE_NAMES, ZONE_TAGS, tagged, rosterZone, order, parseRemoved, parsePreview, parseEntry, parseList, canModerate, actionsFor, noticeText, joinNames, REFUSED, STARTS, LIST_MS, ASKED_MS, COHOST_SLOTS };
 })();

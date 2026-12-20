@@ -10,7 +10,7 @@
     const rooms=BL.pokerBasement.suites,net=BL.net,dialog=document.getElementById("den-suite");
     const title=dialog.querySelector("h3"),named=dialog.querySelector("[data-suite-name]"),foot=dialog.querySelector(".poker-rules-foot"),body=dialog.querySelector("[data-suite-body]"),hosting=dialog.querySelector("[data-suite-host]"),status=dialog.querySelector("[role=status]");
     const NOWHERE=Object.freeze({table:false,mayHost:false});
-    const views=rooms.map(()=>({locked:false,revision:0,generation:0})),close=dialog.querySelector("[data-suite-close]");
+    const views=rooms.map(()=>({locked:null,revision:0,generation:0})),close=dialog.querySelector("[data-suite-close]");
     const linkPattern=/#suite=(\d+)-(\d+)-([A-Za-z0-9_-]{43})$/;
     let invitation=linkPattern.exec(location.hash);
     // A deep link selects the approach. Access still comes from the lock.
@@ -94,7 +94,7 @@
     };
     const open=i=>{active=i;if(!dialog.open)dialog.showModal();render();};
     const heard=msg=>{
-      if(!msg){stop();for(const v of views){v.admitted=v.host=v.guest=v.locked=false;}return;}
+      if(!msg){BL.gameplayCapture.pause();stop();for(const v of views){v.admitted=v.host=v.guest=false;v.locked=null;}return;}
       if(msg.index>=rooms.length)return;
       if(msg.error){
         // The door was asked as the visitor walked up, and is asked again while they stand there.
@@ -110,6 +110,7 @@
         if(msg.confirmed==="redeem"){invitation=null;if(active===msg.index)command("enter");}
         else status.textContent="Guest access updated.";
       }else if(Number.isInteger(msg.revision)){
+        if(msg.index===inside && (msg.locked!==false || !msg.admitted))BL.gameplayCapture.pause();
         const prev=views[msg.index];views[msg.index]=msg;
         if(inviteDue && msg.index===inside && msg.host && msg.locked){inviteDue=false;inviting=true;open(inside);}
         else if(msg.index===active){
@@ -229,6 +230,7 @@
       // That room as the server tells it: whether its table has or had a game this session (`table`), and whether this
       // visitor may open one (`mayHost`).
       get view(){return inside>=0?views[inside]:NOWHERE;},
+      get gameplayPublic(){return inside<0 || this.admitted>=0 && this.view.locked===false;},
       // The host's invitations: opened now, or once the door of the game just set up has locked.
       invite(){if(inside<0)return;if(views[inside].host && views[inside].locked){inviting=true;open(inside);}else hud.toast("Make the game private in Table rules to invite players.");},
       inviteNext(){inviteDue=true;},

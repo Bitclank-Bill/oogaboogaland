@@ -1,0 +1,286 @@
+// Shared Go Live controls. Nothing opens a video receiver until Watch gameplay. A socket change, room exit
+// or privacy pause destroys the old peer and video element, including the decoder's last painted frame.
+(() => {
+  "use strict";
+  const BL = window.BL;
+  const rate = () => navigator.connection?.downlink ?? null;
+  const reason = () => {
+    if (!window.RTCPeerConnection || !window.MediaStream || !("srcObject" in HTMLVideoElement.prototype) ||
+      window.RTCRtpReceiver?.getCapabilities && !RTCRtpReceiver.getCapabilities("video")?.codecs.some((c) => /^video\/(vp8|h264)$/i.test(c.mimeType)))
+      return "This device can’t play live gameplay.";
+    if (!navigator.onLine || rate() !== null && rate() < 0.6) return "Connection too weak for gameplay.";
+    return "";
+  };
+  const gather = (pc) => new Promise((resolve) => {
+    if (pc.iceGatheringState === "complete") return resolve();
+    const done = () => { clearTimeout(timer); pc.removeEventListener("icegatheringstatechange", change); resolve(); };
+    const change = () => { if (pc.iceGatheringState === "complete") done(); };
+    const timer = setTimeout(done, 1500);
+    pc.addEventListener("icegatheringstatechange", change);
+  });
+  const create = (chats, list, make, button, island, signal) => {
+    const watch = button("foot-button foot-primary", "Watch gameplay"), expand = button("foot-button", "Fullscreen");
+    const stop = button("foot-button", "Stop gameplay"), sound = button("hc-sound", "");
+    const soundState = make("span", "cloud-role"), portrait = make("span", "cloud-portrait");
+    portrait.setAttribute("aria-hidden", "true");
+    portrait.append(BL.chatHosts.mainIsland());
+    sound.append(portrait, make("span", "cloud-name", "Soundscape"), soundState);
+    const volume = make("input", "hc-sound-level"), status = make("span", "help"), screen = make("div", "hc-screen");
+    const row = make("div", "hc-live-controls", watch, expand, volume, stop);
+    const box = make("section", "hc-gameplay", screen, status, row, sound);
+    box.hidden = screen.hidden = true;
+    box.setAttribute("aria-label", "Gameplay");
+    status.setAttribute("role", "status");
+    Object.assign(volume, { type: "range", min: "0", max: "1", step: "0.05", value: "1" });
+    volume.setAttribute("aria-label", "Soundscape volume");
+    list.before(box);
+    let room = null, host = false, peer = null, startId = "", localMute = false, globalMute = false;
+    let waiting = "", retry = 0, attempts = 0, poor = false, paused = false, full = false, connection = "";
+    const control = (action, fields) => chats.media(room.id).call("gameplay", { connection, action, ...fields });
+    const paint = () => {
+      box.hidden = !room;
+      if (!room) return;
+      const game = room.chat?.gameplay, phase = game?.phase || "paused";
+      const viewing = !!peer?.video, blocked = !host && !viewing && (reason() || (poor ? "Connection too weak for gameplay." :
+        full || game?.full ? "All 25 places are taken. Voice and chat are still available." : ""));
+      const muted = globalMute || !host && localMute;
+      const live = phase === "live";
+      status.textContent = blocked || waiting || (paused || phase === "paused" ? "Gameplay paused" :
+        !live ? "Gameplay reconnecting" : host ? "On air" : viewing ? "Watching gameplay" : "Video off");
+      status.hidden = !status.textContent;
+      watch.hidden = host && !!peer || !!retry;
+      watch.disabled = !connection || !!blocked || !host && !viewing && !live;
+      watch.textContent = host ? "Resume gameplay" : viewing ? "Close gameplay" : "Watch gameplay";
+      stop.hidden = !host;
+      expand.hidden = !viewing || !peer.ready || !document.fullscreenEnabled && !peer.video.webkitEnterFullscreen;
+      sound.hidden = !host && !viewing;
+      sound.disabled = !host && globalMute;
+      soundState.textContent = muted ? "Muted" : "On";
+      sound.title = (muted ? "Unmute" : "Mute") + " game sounds " + (host ? "for everyone" : "for me");
+      sound.setAttribute("aria-label", "Soundscape · " + (sound.disabled ? "Muted by host" : sound.title));
+      sound.setAttribute("aria-pressed", String(!muted));
+      volume.hidden = !viewing;
+      volume.disabled = globalMute;
+      if (viewing) { peer.video.muted = muted; if (peer.video.volume !== Number(volume.value)) peer.video.volume = Number(volume.value); }
+    };
+    const cancel = (notify = true) => {
+      clearTimeout(retry);
+      retry = 0;
+      const old = peer;
+      if (!old) return;
+      peer = null;
+      clearTimeout(old.deadline);
+      clearInterval(old.monitor);
+      old.capture?.close();
+      if (old.video) {
+        old.video.muted = true;
+        old.video.pause();
+        old.video.srcObject = null;
+        old.video.remove();
+        screen.hidden = true;
+      }
+      old.pc?.close();
+      if (notify) old.call("close").catch(() => {});
+    };
+    const privacy = () => {
+      if (!host || !peer && !retry) return;
+      paused = true;
+      waiting = "";
+      cancel(false);
+      paint();
+      control("pause").catch(() => {});
+    };
+    const lost = (p) => {
+      if (p !== peer) return;
+      cancel();
+      waiting = "Gameplay reconnecting";
+      if (++attempts <= 3 && !paused) retry = setTimeout(() => {
+        retry = 0;
+        if (!host && room?.chat?.gameplay?.phase !== "live") { waiting = ""; paint(); return; }
+        connect();
+      }, attempts * 2000);
+      else waiting = "Gameplay interrupted. Try again.";
+      paint();
+    };
+    const monitor = (p) => {
+      let bad = 0, last = -1;
+      p.monitor = setInterval(async () => {
+        if (p !== peer || p.busy) return;
+        p.busy = true;
+        try {
+          const stats = await p.pc.getStats();
+          if (p !== peer) return;
+          let frames = -1, low = false;
+          stats.forEach((s) => {
+            if (s.type === "candidate-pair" && s.nominated && s.availableOutgoingBitrate > 0 && host)
+              low = s.availableOutgoingBitrate < (p.low ? 550000 : 1700000);
+            if (s.kind === "video" && s.type === (host ? "outbound-rtp" : "inbound-rtp"))
+              frames = (host ? s.framesEncoded : s.framesDecoded) ?? -1;
+          });
+          bad = low || frames >= 0 && frames === last || !host && reason() ? bad + 1 : 0;
+          last = frames;
+          if (bad < 2) return;
+          if (host && !p.low) {
+            p.low = true;
+            p.capture.lower();
+            const params = p.sender.getParameters();
+            params.encodings[0].maxBitrate = 550000;
+            await p.sender.setParameters(params);
+            bad = 0;
+          } else if (!host && reason()) {
+            cancel();
+            poor = true;
+            paint();
+          } else lost(p);
+        } catch { lost(p); }
+        finally { p.busy = false; }
+      }, 2000);
+    };
+    const connect = async () => {
+      if (peer || !room || !connection) return;
+      if (host && !BL.gameplayCapture?.safe) { paused = true; waiting = "Gameplay paused · return to a public area."; paint(); return; }
+      if (!host && (reason() || room.chat?.gameplay?.full)) return paint();
+      const broker = chats.media(room.id), key = connection, token = crypto.randomUUID();
+      const call = (action, fields) => broker.call("gameplay", { connection: key, token, action, ...fields });
+      const p = peer = { call, ready: false, low: attempts > 0 || rate() !== null && rate() < 2 };
+      paused = false;
+      waiting = attempts ? "Gameplay reconnecting" : "Connecting gameplay…";
+      p.deadline = setTimeout(() => lost(p), 22000);
+      try {
+        if (host) {
+          p.capture = BL.gameplayCapture.open(privacy);
+          p.capture.mute(globalMute);
+          if (p.low) p.capture.lower();
+        } else {
+          const video = p.video = make("video", "hc-picture");
+          video.playsInline = true;
+          video.disablePictureInPicture = true;
+          screen.append(video);
+          screen.hidden = false;
+        }
+        paint();
+        const ice = await broker.call("ice", { connection: key }).catch(() => ({}));
+        if (peer !== p) return;
+        const pc = p.pc = new RTCPeerConnection({ bundlePolicy: "max-bundle", iceServers: ice.iceServers || [] });
+        const ready = async () => {
+          if (peer !== p || p.ready || pc.connectionState !== "connected" || p.video && !p.playing) return;
+          p.ready = true;
+          try {
+            await call("ready");
+            if (peer !== p) return;
+            clearTimeout(p.deadline);
+            waiting = "";
+            attempts = 0;
+            monitor(p);
+            paint();
+          } catch { lost(p); }
+        };
+        pc.onconnectionstatechange = () => {
+          if (pc.connectionState === "failed" || pc.connectionState === "disconnected") lost(p);
+          else ready();
+        };
+        if (p.capture) {
+          const stream = p.capture.stream;
+          const pic = pc.addTransceiver(stream.getVideoTracks()[0], { direction: "sendonly", streams: [stream],
+            sendEncodings: [{ maxFramerate: 30, maxBitrate: p.low ? 550000 : 2000000 }] });
+          p.sender = pic.sender;
+          const audio = pc.addTransceiver(stream.getAudioTracks()[0], { direction: "sendonly", streams: [stream] });
+          await pc.setLocalDescription(await pc.createOffer());
+          await gather(pc);
+          if (peer !== p) return;
+          const response = await call("publish", { mids: [pic.mid, audio.mid], sdp: pc.localDescription.sdp });
+          if (peer === p) await pc.setRemoteDescription(response.sessionDescription);
+        } else {
+          const stream = new MediaStream();
+          pc.ontrack = (event) => {
+            if (peer !== p) return;
+            stream.addTrack(event.track);
+            event.track.onended = () => lost(p);
+          };
+          const response = await call("watch", { playable: true, mbps: rate() });
+          if (peer !== p) return;
+          await pc.setRemoteDescription(response.sessionDescription);
+          await pc.setLocalDescription(await pc.createAnswer());
+          await gather(pc);
+          if (peer !== p) return;
+          await call("answer", { sdp: pc.localDescription.sdp });
+          if (peer !== p) return;
+          p.video.srcObject = stream;
+          try { await p.video.play(); }
+          catch (error) {
+            if (peer !== p || error.name !== "NotAllowedError") throw error;
+            // Browsers may withhold audio after asynchronous negotiation. Video can still start muted.
+            localMute = true;
+            paint();
+            await p.video.play();
+          }
+          p.playing = true;
+          ready();
+        }
+      } catch (error) {
+        if (peer !== p) return;
+        if (error.code === "viewers_full" || error.name === "NotAllowedError" || error.name === "NotSupportedError") {
+          cancel();
+          full = error.code === "viewers_full";
+          waiting = full ? "" : "Playback unavailable. Try again.";
+          paint();
+        } else lost(p);
+      }
+    };
+    watch.onclick = () => {
+      if (peer) { cancel(); waiting = ""; paint(); }
+      else { attempts = 0; connect(); }
+    };
+    stop.onclick = async () => {
+      cancel(false);
+      stop.disabled = true;
+      try { await control("stop"); }
+      catch { waiting = "Couldn’t confirm stop. Try again."; }
+      finally { stop.disabled = false; paint(); }
+    };
+    sound.onclick = () => {
+      if (host) {
+        globalMute = !globalMute;
+        peer?.capture?.mute(globalMute);
+        control("mute", { muted: globalMute }).catch(privacy);
+      } else localMute = !localMute;
+      paint();
+    };
+    volume.oninput = paint;
+    expand.onclick = () => {
+      const video = peer?.video;
+      if (document.fullscreenEnabled) video?.requestFullscreen().catch(() => {});
+      else video?.webkitEnterFullscreen();
+    };
+    const network = () => { poor = false; paint(); };
+    navigator.connection?.addEventListener("change", network, { signal });
+    window.addEventListener("online", network, { signal });
+    window.addEventListener("offline", network, { signal });
+    document.addEventListener("visibilitychange", () => { if (document.hidden) privacy(); }, { signal });
+    window.addEventListener("pagehide", () => { privacy(); cancel(); }, { signal });
+    const update = (next, rank) => {
+      if (next?.zone !== "live") next = null;
+      const owner = !!next && island && rank === "host";
+      const key = next?.connection || "";
+      if (room !== next || owner !== host || connection !== key) {
+        cancel();
+        connection = key;
+        room = next;
+        host = owner;
+        waiting = "";
+        poor = paused = localMute = false;
+        globalMute = !!room?.chat?.gameplay?.muted;
+      }
+      if (!host) {
+        full = !!room?.chat?.gameplay?.full;
+        globalMute = !!room?.chat?.gameplay?.muted;
+        if (room?.chat?.gameplay?.phase !== "live") { cancel(); waiting = ""; }
+      }
+      paint();
+      if (host && connection && startId === room.id) { startId = ""; connect(); }
+    };
+    signal.addEventListener("abort", () => { cancel(); box.remove(); }, { once: true });
+    return { update, close: cancel, start(id) { startId = id; } };
+  };
+  BL.chatGameplay = { create, reason };
+})();

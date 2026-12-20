@@ -3,7 +3,7 @@
    has nowhere to send outside a chat; the island's sends over the visitor's Ooga, so it stays), then the chat's bar, invite card, badges,
    pop-ups and the Start a chat dialog. The island joins it after style.css; Ooga Chat stages it with its `hosts` chunk
    (scripts/ooga-chat.mjs). Under 400px the pop-ups are sheets at the foot of the screen with 44px controls. */
-.panel[data-space="list"] > :is(.cloud-status, .cloud-roster, .oc-volume, .hc-invite, .hc-room-strip),
+.panel[data-space="list"] > :is(.cloud-status, .cloud-roster, .oc-volume, .hc-invite),
 .oc-panel[data-space="list"] > .panel-foot > .reactions,
 .panel[data-space="list"] > .panel-title > .panel-chip,
 .hc-chats[hidden], .hc-room-bar[hidden], .hc-invite[hidden], .hc-pop[hidden] { display: none; }
@@ -62,12 +62,6 @@
   padding: 0 8px 0 4px; gap: 6px; border-bottom: 1px solid rgba(243, 239, 228, 0.08); border-radius: 0; background: #0c0b0a;
 }
 .panel[data-space="on"] > .panel-title > :is(.hc-requests, .hc-share) { width: 32px; height: 32px; }
-/* The island view's fold button the same square there, its edge amber while the view is open. */
-.panel[data-space="on"] > .panel-title > .iv-fold {
-  width: 32px; height: 32px; border-radius: 6px; background: rgba(36, 32, 28, 0.72); box-shadow: inset 0 0 0 1px rgba(243, 239, 228, 0.12); color: rgba(243, 239, 228, 0.9);
-}
-.panel[data-space="on"] > .panel-title > .iv-fold[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent); color: #ffd59a; }
-.panel[data-space="on"] > .panel-title > .iv-fold svg { width: 17px; height: 17px; }
 /* A host's Requests pop-up drops from the bar over the top of the view across the panel's width, never pushing the view
    or the roster, and scrolls itself past what the panel has room for under the bar (a phone's short island sheet
    included). Ooga Chat's full screen fixes it under its fixed bar instead (ooga-chat.css). */
@@ -133,12 +127,11 @@
    panel's gap taken back), or over the island view while there is one (chat-hosts.js moves it there), a dark plate
    between the view's corner buttons; each line fades in and out over the six seconds it stands (SHOWN_MS). */
 .hc-notice-host { position: relative; z-index: 3; flex: none; height: 0; margin-top: -6px; }
-:is(.hc-notice-host, .iv-stage) > .hc-chat-notice {
+.hc-notice-host > .hc-chat-notice {
   position: absolute; z-index: 3; top: 8px; left: 50%; box-sizing: border-box; width: max-content; max-width: calc(100% - 24px);
   transform: translateX(-50%); padding: 6px 10px; border-radius: 6px; background: rgba(20, 14, 8, 0.86); color: var(--paper);
   font-size: 12px; line-height: 1.35; text-align: center; overflow-wrap: anywhere; pointer-events: none;
 }
-.iv-stage > .hc-chat-notice { max-width: calc(100% - 176px); }
 .hc-chat-notice.hc-flash { animation: hc-flash 6s ease forwards; }
 @keyframes hc-flash { 0% { opacity: 0; } 5% { opacity: 1; } 88% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .hc-chat-notice.hc-flash { animation: none; } }
@@ -182,12 +175,12 @@
 .hc-start-title {
   padding: 8px; border: 2px solid var(--stone-dk); border-radius: 6px; background: rgba(0, 0, 0, 0.3); color: var(--paper); font: inherit; font-size: 16px;
 }
-.hc-start-zones { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.hc-start-zones { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .hc-zone-card {
   display: grid; justify-items: center; gap: 6px; padding: 12px 8px; border: 2px solid var(--stone-dk); border-radius: 8px;
   background: rgba(0, 0, 0, 0.25); color: var(--paper); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
 }
-.hc-zone-card[aria-checked="true"] { border-color: var(--accent); background: rgba(216, 137, 43, 0.14); }
+.hc-zone-card[aria-checked="true"] { border-color: var(--lagoon, #5cbab6); background: rgba(92, 186, 182, 0.14); }
 .hc-zone-card:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .hc-zone-art svg { display: block; width: auto; height: 44px; shape-rendering: crispEdges; }
 .hc-start-why { margin: 0; color: #ffb4a6; font-size: 11px; }
@@ -232,120 +225,7 @@
   .hc-preview .foot-button { min-height: 44px; }
   .hc-open-switch input { width: 22px; height: 22px; }
 }
-/* The island view (island-view.js) over a Main Island chat's roster: the flat map or the 3D view under the same faces,
-   Reset view and the full screen button (its usual icon) in its upper corners and Go there in its lower left.
-   In a short panel (the island's sheet) the view gives way first, down to a stage 96px tall, so one row of
-   the roster, the emoji bar and the footer stay in sight; the picture keeps its shape, letterboxed in the stage. */
-.hc-room-strip { flex: 0 1 auto; min-height: 96px; display: flex; flex-direction: column; }
-.hc-room-strip[hidden], .iv[hidden] { display: none; }
-.iv { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; gap: 4px; }
-/* The fold button in the chat's title, a framed island on a filled chip with no border (so the title's row stays
-   short), amber while the view is open: folded, the strip is gone and the
-   roster takes its place. The view meets the roster with no gap (the panel's own 10px is taken back) and no line between:
-   who walks there is said to screen readers alone. */
-.iv-fold {
-  flex: none; display: grid; place-items: center; width: 30px; height: 22px; padding: 0; border: 0;
-  border-radius: 6px; background: rgba(243, 239, 228, 0.14); color: rgba(243, 239, 228, 0.75); cursor: pointer;
-}
-.iv-fold[hidden] { display: none; }
-.iv-fold[aria-pressed="true"] { color: #ffd59a; background: rgba(216, 137, 43, 0.38); }
-.iv-fold svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
-.iv-fold:hover { background: rgba(243, 239, 228, 0.24); }
-.iv-fold[aria-pressed="true"]:hover { background: rgba(216, 137, 43, 0.52); }
-.iv-fold:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
-.iv-stage[hidden] { display: none; }
-.hc-room-strip:has(> .iv[data-folded="true"]) { display: none; }
-.hc-room-strip { margin-bottom: -6px; }
-.hc-room-strip .iv-stage { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
-.hc-room-strip:not([hidden]):not(:has(> .iv[data-folded="true"])) + .cloud-roster { border-top-left-radius: 0; border-top-right-radius: 0; }
-.iv-note { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-@media (pointer: coarse) { .iv-fold { width: 38px; height: 26px; } }
-.panel[data-space="on"] > .cloud-roster { min-height: 104px; }
-.iv-stage {
-  position: relative; flex: 0 1 auto; width: 100%; aspect-ratio: 4 / 3; min-height: 96px; max-height: 200px; overflow: hidden;
-  border: 2px solid var(--stone-dk); border-radius: 9px 7px 10px 8px; background: #1f6aa5; box-shadow: var(--tablet-shadow);
-}
-.iv-map, .iv-gl { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
-.iv-stage[data-live="on"] .iv-map { background: transparent; }
-/* Until the view has something to show (island-view.js `waiting`): dark, with a ring turning in its middle. */
-.iv-stage[data-wait] { background: #07080b; }
-.iv-stage[data-wait]::after {
-  content: ""; position: absolute; top: 50%; left: 50%; width: 28px; height: 28px; margin: -16px 0 0 -16px;
-  border: 3px solid rgba(243, 239, 228, 0.18); border-top-color: #b18aff; border-radius: 50%; animation: iv-wait 0.9s linear infinite;
-}
-@keyframes iv-wait { to { transform: rotate(1turn); } }
-@media (prefers-reduced-motion: reduce) { .iv-stage[data-wait]::after { animation-duration: 2.4s; } }
-/* The 3D view takes the drag, the pinch and the wheel itself. */
-.iv-stage[data-live="on"] { touch-action: none; cursor: grab; }
-.iv-stage[data-live="on"]:active { cursor: grabbing; }
-.iv-reset, .iv-full-button {
-  position: absolute; top: 6px; min-height: 28px; padding: 0 8px; border: 2px solid var(--wood-edge); border-radius: 6px;
-  background: var(--stone); color: var(--paper); font: inherit; font-size: 11px; font-weight: 700; cursor: pointer;
-}
-.iv-reset { left: 6px; }
-/* Full screen's button keeps tight round its icon, the same 24px square at every width, in the strip and in full screen. */
-.iv-full-button { right: 6px; display: grid; place-items: center; width: 24px; height: 24px; min-height: 0; padding: 0; border-width: 0; border-radius: 5px; }
-.iv-full-button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; }
-.iv-reset[hidden], .iv-full-button[hidden] { display: none; }
-/* Over the view they stay faint, a dark glass the view shows through, and firm up under the pointer or focus. */
-.iv-reset, .iv-full-button { border-color: transparent; background: rgba(12, 10, 8, 0.32); color: rgba(243, 239, 228, 0.82); backdrop-filter: blur(2px); }
-.iv-reset:hover, .iv-full-button:hover, .iv-reset:focus-visible, .iv-full-button:focus-visible { background: rgba(12, 10, 8, 0.62); color: var(--paper); }
-.iv-reset:focus-visible, .iv-full-button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
-/* The chat's land on its island view, in the view's glass, just left of the full-screen button (or in that corner where
-   the page offers no full screen); the title's own tag stands aside while it shows. */
-.iv-land-tag {
-  position: absolute; z-index: 2; top: 6px; right: 6px; display: grid; place-items: center; box-sizing: border-box; height: 24px; padding: 0 8px;
-  border-radius: 5px; background: rgba(12, 10, 8, 0.45); color: rgba(243, 239, 228, 0.9); font-size: 10px; font-weight: 700; letter-spacing: 0.12em;
-  line-height: 1; text-transform: uppercase; backdrop-filter: blur(2px);
-}
-.iv-land-tag[hidden] { display: none; }
-.iv-full-button:not([hidden]) ~ .iv-land-tag { right: 36px; }
-.panel.hc-land-in-view[data-space="on"] > .panel-title > .panel-chip:not(.hc-requests) { display: none; }
-/* Join on island over the island, in its lower left corner, in the same dark glass as the view's own buttons rather
-   than a wood slab over the scene. */
-.iv-stage > .hc-go { position: absolute; left: 6px; bottom: 6px; min-height: 28px; padding: 0 10px; font-size: 11px; }
-.iv-stage > .hc-go, .iv-stage > .hc-go:disabled {
-  border-color: rgba(243, 239, 228, 0.16); background: rgba(12, 10, 8, 0.45); color: rgba(243, 239, 228, 0.92);
-  box-shadow: none; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.6); backdrop-filter: blur(2px);
-}
-.iv-stage > .hc-go:is(:hover, :focus-visible):not(:disabled) { background: rgba(12, 10, 8, 0.68); color: var(--paper); }
-.iv-stage > .hc-go:disabled { color: rgba(243, 239, 228, 0.55); }
-.iv-stage > .hc-go[hidden] { display: none; }
-@media (max-width: 399px) { .iv-reset, .iv-stage > .hc-go { min-height: 44px; } .iv-stage { max-height: 180px; } }
-/* Full screen (island-view.js `fullscreen`): the view in a layer over the page, its panel's empty strip folded away, and
-   the page's own panel placed beside it by the page (Ooga Chat's ooga-chat.css). A screen taller than it is wide puts
-   the view over the panel. */
-.iv-full-host { position: fixed; z-index: 40; top: 0; bottom: 0; left: 0; right: var(--iv-side, min(420px, 42vw)); display: flex; background: var(--bg, #14100c); }
-.iv-full-host > .iv { flex: 1 1 auto; padding: 0; }
-/* The split's handle, an unmarked strip centred on the line between the view and the chat's panel, over both
-   (island-view.js): dragged, or moved with the arrows, to give the view more or less of the screen. Nothing shows until
-   a pointer is over it (its cursor changes and a thin purple line lies over the seam), it has the keyboard's focus or it is being dragged. */
-.iv-split { position: fixed; z-index: 42; top: 0; bottom: 0; right: calc(var(--iv-side, min(420px, 42vw)) - 7px); width: 14px; cursor: col-resize; touch-action: none; }
-.iv-split::after { content: ""; position: absolute; top: 0; bottom: 0; left: 6px; width: 2px; background: transparent; transition: background-color 120ms; }
-.iv-split:hover::after, .iv-split:focus-visible::after, .iv-split[data-drag]::after { background: #b18aff; }
-.iv-split:focus-visible { outline: none; }
-@media (max-aspect-ratio: 1 / 1) {
-  .iv-split { top: calc(var(--iv-split, 55dvh) - 11px); right: 0; bottom: auto; left: 0; width: auto; height: 22px; cursor: row-resize; }
-  .iv-split::after { top: 10px; right: 0; bottom: auto; left: 0; width: auto; height: 2px; }
-}
-/* Its grabber, a pill on the seam's middle (island-view.js `hint`): shown a few seconds as full screen opens, then fading,
-   and back while touched, dragged, hovered or focused. */
-.iv-split::before {
-  content: ""; position: absolute; top: 50%; left: 50%; width: 5px; height: 40px; margin: -20px 0 0 -2.5px; border-radius: 3px;
-  background: rgba(243, 239, 228, 0.6); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); opacity: 0; transition: opacity 400ms ease;
-}
-.iv-split:is([data-hint], [data-drag], :hover, :focus-visible)::before { opacity: 1; transition-duration: 150ms; }
-@media (max-aspect-ratio: 1 / 1) { .iv-split::before { width: 40px; height: 5px; margin: -2.5px 0 0 -20px; } }
-@media (prefers-reduced-motion: reduce) { .iv-split::after, .iv-split::before { transition: none; } }
-/* The view fills its side to the edges, square and with no border, meeting the panel beside or under it with no gap. */
-.iv-full-host .iv-stage { flex: 1 1 auto; aspect-ratio: auto; max-height: none; min-height: 0; border-width: 0; border-radius: 0; box-shadow: none; }
-html.iv-full .hc-room-strip { display: none; }
-/* On a screen taller than it is wide (a phone held upright) the view runs edge to edge across the top. */
-@media (max-aspect-ratio: 1 / 1) { .iv-full-host { right: 0; bottom: auto; height: var(--iv-split, 55dvh); } }
-/* In a chat the island view and the roster of faces run out to the panel's sides (its 8px padding taken back), square,
-   meeting with no gap, at every width, in both apps' panels. */
-.panel[data-space="on"] > :is(.hc-room-strip, .cloud-roster) { margin-right: -8px; margin-left: -8px; border-right-width: 0; border-left-width: 0; border-radius: 0; }
-.panel[data-space="on"] > .hc-room-strip .iv-stage { border-right-width: 0; border-left-width: 0; border-radius: 0; }
+.panel[data-space="on"] > .cloud-roster { margin-right: -8px; margin-left: -8px; border-right-width: 0; border-left-width: 0; border-radius: 0; }
 /* In a chat on a narrow screen the footer is one row: the buttons, each as wide as its words (Unmute, Join voice,
    Request to speak, End chat), then the links (Leave chat); any note a button carries goes under them. */
 @media (max-width: 479px) {
@@ -380,7 +260,6 @@ html.iv-full .hc-room-strip { display: none; }
 /* On a narrow screen a chat keeps one whole row of its roster, names and roles included, under a smaller island view. */
 @media (max-width: 479px) {
   .panel[data-space="on"] > .cloud-roster { min-height: 116px; }
-  .panel[data-space="on"] .iv-stage { max-height: 132px; }
 }
 /* The pop-ups' buttons by what they do, as every pop-up's are: the one amber action, red for what removes someone or
    ends the chat, stone for the rest (Cancel, Not now, Decline, a tile menu's other choices). The tile menu's Cancel
@@ -516,8 +395,7 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
 }
 .cloud-views button:hover { background: var(--ui-face-hover); color: var(--ui-text); }
 .cloud-views button[aria-pressed="true"] { background: #dfbe7725; color: var(--ui-gold-bright); }
-#cloud-panel.cloud-reading > :is(.hc-room-strip, #cloud-roster, .hc-alone), #cloud-panel.cloud-reading .iv-fold { display: none; }
-#cloud-panel[data-space="on"] .hc-room-strip .iv-stage { max-height: clamp(96px, 16dvh, 144px); }
+#cloud-panel.cloud-reading > :is(#cloud-roster, .hc-alone) { display: none; }
 #cloud-roster [data-role="speaker"] + [data-role="listener"] { grid-column-start: 1; }
 #cloud-panel[data-space="on"] [data-self="true"] .cloud-name { color: var(--ui-gold-bright); }
 #cloud-panel[data-space="on"] [data-self="true"] .cloud-role::after { content: "· You"; color: var(--ui-gold); }
@@ -580,7 +458,6 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
 :is(#chat-panel, #cloud-messages) > .chat-form .chat-send:disabled { opacity: 1; background: var(--ui-face); color: var(--ui-muted); border: 1px solid var(--ui-edge); }
 @media (pointer: coarse) {
   #cloud-panel .cloud-views button { min-height: 40px; }
-  #cloud-panel[data-space="on"] .hc-room-strip .iv-stage { max-height: 120px; }
   #cloud-panel[data-space="on"] .cloud-foot .oc-reaction-toggle { min-width: 44px; }
   #cloud-panel .cloud-foot :is(.foot-button, .hc-leave, .oc-reaction-toggle) { min-height: 44px; }
   :is(#chat-panel, #cloud-messages) > .chat-form input { font-size: 16px; }
@@ -601,3 +478,64 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
     body:has(:is(#chat-panel, #cloud-messages) .commons-emoji[aria-expanded="true"]) .reaction-picker-grid { min-height: 0; }
   }
 }
+
+/* A stable viewing area as the publisher turns a phone. The source retains its own framing. */
+.hc-gameplay { display: grid; flex: 0 0 auto; gap: 6px; margin: 6px 12px; min-width: 0; }
+.hc-gameplay [hidden], .hc-gameplay[hidden], .panel[data-space="list"] .hc-gameplay { display: none; }
+.hc-live-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.hc-live-controls .foot-button { min-height: 44px; margin: 0; }
+/* A game-sound tile shares the stage portrait size but has no participant, mic or moderation menu. */
+.hc-gameplay:has(.hc-sound:not([hidden])) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.hc-gameplay .hc-screen { grid-column: 1 / -1; }
+.hc-sound {
+  --face: 40px; grid-column: 2; grid-row: 2 / 4; display: grid; justify-items: center; gap: 3px;
+  min-width: 82px; padding: 6px; color: var(--paper); cursor: pointer; font: 600 11px var(--ui-font);
+  background: transparent; border: 0; border-radius: var(--ui-r-btn);
+}
+.hc-sound .cloud-portrait { margin-bottom: 3px; }
+.hc-sound[aria-pressed="true"] .cloud-portrait { box-shadow: 0 0 0 2px var(--lagoon, #5cbab6); }
+.hc-sound[aria-pressed="false"] .cloud-portrait { filter: grayscale(1); }
+.hc-sound:disabled { cursor: default; }
+.hc-gameplay .foot-primary:disabled { background: var(--stone-dk, #222); color: var(--paper, #fff); opacity: 0.7; }
+.hc-gameplay:has(.hc-sound:not([hidden])) > :is(.help, .hc-live-controls) { grid-column: 1; }
+.hc-gameplay:has(.hc-screen[hidden]) .hc-sound { grid-row: 1 / 3; }
+.hc-sound-level { width: min(108px, 30%); min-height: 44px; accent-color: var(--lagoon, #5cbab6); }
+.hc-screen { display: grid; width: 100%; height: min(28dvh, 260px); background: #080d10; border-radius: 10px; overflow: hidden; }
+.hc-picture { display: block; width: 100%; height: 100%; min-height: 0; min-width: 0; object-fit: contain; background: #080d10; }
+@media (max-height: 520px) {
+  .hc-gameplay { max-height: 38dvh; overflow: auto; }
+  .hc-screen { height: 22dvh; }
+}
+.hc-start-label[hidden] { display: none; }
+:is(.oc, #cloud-panel) .hc-live-controls .foot-button {
+  border-radius: var(--ui-r-btn); font: 650 13px var(--ui-font); text-transform: none; letter-spacing: normal; padding: 0 10px;
+}
+:is(.oc, #cloud-panel) :is(.hc-start-go, .hc-chats-head, .hc-live-controls) .foot-primary:enabled {
+  background: linear-gradient(var(--action-top, #e2a04a), var(--action-bottom, #d8892b));
+  color: var(--accent-ink, #23180b); border-color: transparent;
+}
+:is(.oc, #cloud-panel) :is(.hc-start, .hc-gameplay) button:focus-visible { outline: 2px solid var(--accent, #d8892b); }
+.hc-gameplay .help { font: 500 13px var(--ui-font); margin: 0; }
+/* The composer, stage and moderation actions must remain reachable even in a short floating panel. */
+:is(#cloud-panel, .oc-chat)[data-space="on"]:has(.hc-gameplay:not([hidden])) { overflow-y: auto; }
+#cloud-panel:has(.hc-picture) .panel-foot { position: sticky; bottom: 0; z-index: 1; background: var(--ui-surface, #131412); }
+.hc-gameplay .hc-sound:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* An open picture needs more than the default thumb drawer. Restore its saved size on close. */
+@media (pointer: coarse) and (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .sheet[data-open="true"][data-dock="bottom"]:has(#cloud-panel:not([hidden])[data-space="on"] .hc-gameplay:not([hidden])) {
+    top: auto !important; bottom: 0 !important; height: min(76dvh, var(--chat-viewport, 100dvh)) !important; max-height: none !important;
+  }
+  /* The enlarged bottom sheet covers the touch controls' normal positions. */
+  body[data-thumbs]:has(.sheet[data-open="true"][data-dock="bottom"]:not([hidden]) #cloud-panel:not([hidden])[data-space="on"] .hc-gameplay:not([hidden]))
+    :is(#act, #attack-hud, .joysticks) { visibility: hidden; }
+  .hc-gameplay .hc-screen { height: min(22dvh, 205px); }
+}
+@media (pointer: coarse) and (max-height: 500px) {
+  .hc-gameplay:has(.hc-picture):has(.hc-sound:not([hidden])) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+  .hc-gameplay:has(.hc-picture):has(.hc-sound:not([hidden])) .hc-screen { grid-column: 1; }
+  .hc-gameplay:has(.hc-picture):has(.hc-sound:not([hidden])) > :is(.help, .hc-live-controls) { grid-column: 2; }
+  .hc-gameplay:has(.hc-picture):has(.hc-sound:not([hidden])) .hc-sound { grid-column: 3; grid-row: 1 / 3; }
+  .hc-gameplay .hc-screen { grid-row: span 2; height: 35dvh; }
+}
+.oc-chat .hc-open-island { flex: none; min-height: 44px; margin: 4px 12px; border-radius: var(--ui-r-btn); font: 650 13px var(--ui-font); text-transform: none; }
+.oc-chat .hc-open-island[hidden] { display: none; }
