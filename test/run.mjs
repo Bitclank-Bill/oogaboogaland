@@ -45722,7 +45722,28 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
       return (p.x-edge)*side>.5 && y()<V.FOOT && player.hop>0 &&
         until(()=>player.hop===0,2) && Math.abs(y())<.1 && (p.x-edge)*side>.5 && Math.abs(p.z-z)<.1;
     });
-    return {climbed,crossed,landed,traversed,landedOnDeck,carryOff,furnished,bearFooting,bearIce,aisles,bridge,fixed,music,couches,seam,sills,unstuck,followsRail,lanterns,blocked,perched,corner,along,dismounted,leftRail,splash};
+    // Hold west through the fall. The walkway's splash margin used to stop
+    // the Ooga above the bridge head and send it back to the casino bull.
+    const crossing=BL.pokerCrossing;
+    D.pilot.navigate({position:{x:G.SIDE_X+.1,y:V.FOOT,z:0},yaw:0,pitch:.12,dist:3});
+    __ooga.advance(.1,1/30);
+    D.pilot.navigate({position:{x:G.WEST_X-.1,y:V.FOOT,z:0},yaw:0,pitch:.12,dist:3});
+    const overBridge=walk("a",()=>p.x<crossing.HEAD_Z-1,1) && player.hop>0 && player.hopV<0;
+    const ontoBridge=overBridge && until(()=>!player.hop,2) && Math.abs(y()-crossing.DECK_Y)<.01 &&
+      D.poker.crossing.zone===crossing.ZONE.BRIDGE && p.x<crossing.HEAD_Z-1 && Math.abs(p.z)<.1;
+    const backToWalk=ontoBridge && walk("d",()=>p.x>crossing.HEAD_Z+1,2) && Math.abs(y()-G.TERRACE.top)<.01;
+    // Start outside the rail's walking clearance but above the deck. The
+    // horizontal step must still carry the falling body well past the join.
+    const bridgeEdges=[-1,1].every(side=>{
+      const z=side*(crossing.HALF-player.bodyRadius/2);
+      D.pilot.navigate({position:{x:G.SIDE_X+.1,y:V.FOOT,z:0},yaw:0,pitch:.12,dist:3});
+      __ooga.advance(.1,1/30);
+      D.pilot.navigate({position:{x:G.WEST_X-.1,y:V.FOOT,z},yaw:0,pitch:.12,dist:3});
+      return walk("a",()=>p.x<crossing.HEAD_Z-4,1.5) && player.hop>0 && player.hopV<0 && Math.abs(p.z-z)<.1 &&
+        until(()=>!player.hop,2) && Math.abs(y()-crossing.DECK_Y)<.01 && D.poker.crossing.zone===crossing.ZONE.BRIDGE &&
+        Math.abs(p.z)<=crossing.HALF-player.bodyRadius && walk("d",()=>p.x>crossing.HEAD_Z+1,2);
+    });
+    return {climbed,crossed,landed,traversed,landedOnDeck,carryOff,overBridge,ontoBridge,backToWalk,bridgeEdges,furnished,bearFooting,bearIce,aisles,bridge,fixed,music,couches,seam,sills,unstuck,followsRail,lanterns,blocked,perched,corner,along,dismounted,leftRail,splash};
   })()`);
   record("poker rooftop: walk off the main roof onto the ice deck, traverse its rail and fall into the water; 50 gaming seats, 13 couch cushions and three clear deck aisles",
     Object.values(rooftop).every(Boolean),JSON.stringify(rooftop));
@@ -61142,9 +61163,11 @@ const reviewCrowdAndFallbackProof = async () => {
   body.nonInteractive=false;near.nonInteractive=true;const passivePeer=!c.occupied(body,0,0,0);
   near.nonInteractive=false;const driven=c.occupied(body,0,0,0);
   const renderer=await readFile(join(root,"src/js/gl-renderer.js"),"utf8");
+  const flags=renderer.slice(renderer.indexOf("    const FLOOR_HIDDEN ="),renderer.indexOf("    let dsbGPU"));
   const collect=renderer.slice(renderer.indexOf("    const collect ="),renderer.indexOf("    const updateRig ="));
-  const seen=[],r={rigMode:false,collectingCapture:false,scopedView:false,streaming:null,records:new Map(),hiddenFromCutaway:()=>false,cutawayFade:0,detailGeometry:n=>n.geometry,screenVisible:()=>true,recordFor:g=>{seen.push(g);return {active:true,geometry:g};},suppressed:0,CULL_MARGIN:0,sphereInFrustum:()=>true};
-  runInNewContext(collect+"this.collect=collect;this.collectRig=collectRig;",r);
+  const mirrors=renderer.slice(renderer.indexOf("    const markMirrorVisible ="),renderer.indexOf("    // Only explicitly marked props"));
+  const seen=[],r={rigMode:false,collectingCapture:false,scopedView:false,streaming:null,records:new Map(),cutawayFade:0,detailGeometry:n=>n.geometry,screenVisible:()=>true,recordFor:g=>{seen.push(g);return {active:true,geometry:g};},suppressed:0,CULL_MARGIN:0,sphereInFrustum:()=>true};
+  runInNewContext(flags+collect+mirrors+"this.collect=collect;this.collectRig=collectRig;this.reflect=markMirrorVisible;",r);
   const geo={meshRig:{}},original={faces:[{}]},aggregate={geometry:geo,instanceData:[],instanceCount:1},part={geometry:original,meshRigSource:geo.meshRig,instanceData:[],instanceCount:1};
   r.collect(aggregate);r.collect(part);const cpu=seen.length===1&&seen[0]===original;
   seen.length=0;r.rigMode=true;r.collectRig(aggregate);r.collectRig(part);const gpu=seen.length===1&&seen[0]===geo;
@@ -61154,7 +61177,21 @@ const reviewCrowdAndFallbackProof = async () => {
   const deferred=seen.length===0;
   r.records.set(geo,{});r.collectRig(aggregate);
   const resident=seen.length===1&&seen[0]===geo;
-  return {clear,filtered,blocked,hidden,above,passiveSelf,passivePeer,driven,cpu,gpu,deferred,resident,fetches,gaps};
+  // Only the floor capture drops the marked subtree, even when another prop shares its mesh.
+  const vault={floorReflectionHidden:true},shared={lines:[]},batch={},slots={geometry:shared,nodes:[],spheres:new Float64Array(8)};
+  Object.assign(r,{activeRecords:[],activeCount:0,cameraFeedSource:null,cameraFeedCapture:false,FRUSTUM:[],MIRROR_FRUSTUM:[],
+    recordFor:g=>g===shared?slots:batch,cullForRender:()=>{},pastFog:()=>false,slotInFrustum:()=>true,
+    tightStaticBounds:false,drawSlot:rec=>rec.drawCount++,boxInView:()=>true});
+  batch.geometry=original;
+  r.collect({geometry:original,parent:vault,instanceData:[],instanceCount:3});
+  r.collect({geometry:shared,parent:vault});
+  r.collect({geometry:shared});
+  for(const rec of r.activeRecords)rec.viewCount=rec.count;
+  r.reflect(false,false,true);
+  const floorOnly=!batch.mirrorVisible&&slots.mirrorVisible&&slots.trimMirror&&!slots.mirrorMask[0]&&slots.mirrorMask[1]===1;
+  r.reflect(false,false,false);
+  const otherViews=batch.drawCount===3&&slots.drawCount===2&&batch.mirrorVisible&&batch.mirrorCount===3&&slots.mirrorCount===2&&!slots.trimMirror;
+  return {clear,filtered,blocked,hidden,above,passiveSelf,passivePeer,driven,cpu,gpu,deferred,resident,fetches,gaps,floorOnly,otherViews};
 };
 // The Hub's real support query: a passive NPC Clanker never holds a player up
 // while scenery under it still does, and a driven gorilla still holds one.
@@ -65413,6 +65450,8 @@ const sourceChecks = async () => {
   record("review crowd: recovery fetches outside actors once per edge and tests only nearby bodies; one station helper handles height and visibility, and passive NPCs skip it either way; CPU fallback draws original joints only",["clear","filtered","blocked","hidden","above","passiveSelf","passivePeer","driven","cpu","gpu"].every(k=>reviewCrowd[k]),JSON.stringify(reviewCrowd));
   record("regression: an early view waits for queued meshes and still draws resident copies",
     reviewCrowd.deferred && reviewCrowd.resident, JSON.stringify(reviewCrowd));
+  record("regression: the casino floor excludes Vault batches and shared mesh slots while the camera and other mirrors keep them",
+    reviewCrowd.floorOnly && reviewCrowd.otherViews, JSON.stringify(reviewCrowd));
   const passiveSupport = await passiveClankerSupportProof();
   record("passive clanker support: a player is never held up by an NPC gorilla while the scenery beneath still holds them, a driven gorilla still does, and a passive NPC rides neither; a passive gorilla's pound builds no cave prop while a driven one's still does",
     Object.values(passiveSupport).every(Boolean), JSON.stringify(passiveSupport));

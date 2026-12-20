@@ -83,6 +83,20 @@ export const readFile = async (token, full, path, branch) => {
   return { sha: body.sha, text };
 };
 
+// A pet edit may also change the body. Compare the branch head, including
+// the manifest, and write all changed files in a single GitHub App commit.
+export const writeLook = async (token, full, branch, head, files, headline) => {
+  const query = "mutation SaveLook($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }";
+  const input = {
+    branch: { repositoryNameWithOwner: full, branchName: branch }, expectedHeadOid: head, message: { headline },
+    fileChanges: { additions: files.map(({ path, text }) => ({ path, contents: base64(text) })) }
+  };
+  const reply = await call("graphql", token, { method: "POST", body: JSON.stringify({ query, variables: { input } }) });
+  if (!reply.ok) throw new Error(`GitHub answered ${reply.status}`);
+  const result = await reply.json();
+  return result.data?.createCommitOnBranch?.commit?.oid || null;
+};
+
 // One file written as one commit, refused by GitHub (409) when the file is no longer at `sha` (null: there was none).
 export const writeFile = async (token, full, path, branch, text, sha, message, author) => {
   const reply = await call(`repos/${full}/contents/${path}`, token, { method: "PUT",

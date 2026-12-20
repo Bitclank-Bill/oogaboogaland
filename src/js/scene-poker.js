@@ -736,7 +736,14 @@
   const underVault=(x,z)=>BL.pokerTreasury.inside(x,z) || BL.pokerTreasury.throat(x,z);
   const walkwayBand = (x,z,grow) => { const G=BL.pokerGlazing;
     return x<=G.RAIL.x+grow && !BL.pokerTerrace.contains(x,z) && !inWalls(x,z) && Math.abs(z)<=G.RAIL.z+grow && x>=-G.RAIL.x-BL.pokerFloor.WEST_EXTENSION-grow && !underVault(x,z); };
+  // The chapel deck starts at the west rail, inside the walkway's splash
+  // margin. Use its actual outline for the whole descent, including the join.
+  const overChapelBridge = (x,z) => {
+    const C=BL.pokerCrossing;
+    return x<=C.HEAD_Z && C.worldZone(x,z)===C.ZONE.BRIDGE;
+  };
   const walkGround = (x,z) => {
+    if(overChapelBridge(x,z))return BL.pokerCrossing.DECK_Y;
     const r=avatar?avatar.bodyRadius:.4;
     return walkwayBand(x,z,.3) && !overSill(x,z,r)?BL.pokerGlazing.TERRACE.top:-Infinity;
   };
@@ -949,7 +956,7 @@
     if(BL.pokerGalleryLifts.onLanding(bx,bz))return true;
     if(overWater(bx,bz))return true;
     // Over the walkways a flyer above the rails passes; lower, the hall's walkway rules judge it (see the update).
-    if(nearGround(bx,bz))return y>railTop(bx,bz) || walkGround(ax,az)>-Infinity && walkGround(bx,bz)>-Infinity;
+    if(nearGround(bx,bz) || overChapelBridge(bx,bz))return y>railTop(bx,bz) || walkGround(ax,az)>-Infinity && walkGround(bx,bz)>-Infinity;
     // The exposed cornice is walkable right to its edge. Beyond it, support comes from the landing below.
     if(!inWalls(bx,bz) && !BL.pokerTerrace.contains(bx,bz))return false;
     if(bx>=BL.pokerTerrace.inner)return true;
@@ -1449,7 +1456,7 @@
     if(BL.pokerTerrace.contains(x,z))return 0;
     if(BL.pokerGalleryLifts.onLanding(x,z))return landingHeight(x,z,feet);
     if(overWater(x,z))return BL.pokerFloor.TOP;
-    if(nearGround(x,z)){const h=walkGround(x,z);return h>-Infinity?h:BL.pokerFloor.TOP;}
+    if(nearGround(x,z) || overChapelBridge(x,z)){const h=walkGround(x,z);return h>-Infinity?h:BL.pokerFloor.TOP;}
     return roofHeight(x,z);
   };
   // What another player's Ooga, or its pet, stands on. Its own feet choose the floor (the roof, the hall and its
@@ -5636,7 +5643,9 @@
       // the body clears the sill and the crew starts the fall.
       const onCornice=roofLevel() && feet>=BL.pokerVault.FOOT-.24 && overSill(p.x,p.z,avatar.bodyRadius);
       const upper=onCornice || !apron && (BL.pokerSalons.onDeck(p.x,p.z) || p.x<BL.pokerTerrace.inner || overWater(p.x,p.z) || nearGround(p.x,p.z)) && (feet>=BL.pokerVault.FOOT-.24 || roofLevel() && (overWater(p.x,p.z) ||
-        nearGround(p.x,p.z) && (feet>railTop(p.x,p.z) || walkGround(p.x,p.z)===-Infinity)) ||
+        // The deck's walking clearance is narrower than its footprint. Keep
+        // the airborne step until the feet reach the rails on either side.
+        (nearGround(p.x,p.z) || overChapelBridge(p.x,p.z)) && (feet>railTop(p.x,p.z) || walkGround(p.x,p.z)===-Infinity)) ||
         flownOut && feet>railTop(p.x,p.z) && walkGround(p.x,p.z)===-Infinity) && (roofLevel() || tookOffOutside || flownOut);
       if(upper!==roofLevel()){
         if(!upper && (apron || walkGround(p.x,p.z)>-Infinity))promenade=true;

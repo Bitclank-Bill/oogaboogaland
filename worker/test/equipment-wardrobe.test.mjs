@@ -109,6 +109,18 @@ test("wardrobe: the pet takes any whole per cent from 50 to 150 of the size its 
   assert.throws(() => equipmentCommand({ revision: 0, wardrobe: { height: size(100) } }));
 });
 
+test("rule: a repository can put all pets away and restore one without losing the other sizes", () => {
+  const sizes = { original: 50, crocodile: 150, "bearded-dragon": 90 };
+  const book = { format: 1, active: null, sizes };
+  const read = equipmentWardrobe.repositoryPet;
+  assert.deepEqual(read(book), NONE);
+  assert.deepEqual(read({ ...book, active: "original" }), { item: "custom", version: null, size: 50 });
+  assert.deepEqual(read({ ...book, active: "crocodile" }), { item: "custom", version: null, species: "crocodile", size: 150 });
+  for (const invalid of [{ active: "constructor" }, { active: ["original"] }, { active: "original", sizes: {} },
+    { sizes: { crocodile: 151 } }, { sizes: { unknown: 100 } }, { ghost: false }, { format: 2 }])
+    assert.throws(() => read({ ...book, ...invalid }));
+});
+
 test("wardrobe: both shared reptile choices survive an equipment save and reload", async (t) => {
   const { db, account } = await setup(t), token = account.session.token_hash;
   let revision = 0;
