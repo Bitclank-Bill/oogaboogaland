@@ -2496,6 +2496,7 @@
         && !cave.camp.seat && !cave.bedTravel.mode && !cave.restLower && !(cave.cheer > 0) && !cave.build
         && !(cave.catchT > 0 || cave.yawn > 0 || cave.hop > 0) && !cave.camp.burning && !cave.camp.rolling
         && !cave.shownLean && !w.aiming && !w.meleeTime && !w.meleeReadyTime && !w.bashTime && !leftSupportsGun
+        && !cave.remoteSeated && !w.burstRemaining && !(w.recoil > 0) && cave.work.phase !== "shoot"
         && cave.state !== "sleeping" && !cave.skate && !cave.pet?.mount && !cave.pet?.remoteRide && !cave.pushT && !cave.camp.panic.active
         && !parts.snack.visible && !w.meleeHeld && BL.characterLive?.movements?.(cave.traits.baked);
       if (motion) {

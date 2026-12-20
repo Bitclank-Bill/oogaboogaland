@@ -15,7 +15,7 @@
   const original = new Map(), wanted = new Map(), bases = new WeakMap(), refused = new WeakMap();
   // Keep motion independent of geometry. A loop belongs only to the exact
   // body that passed validation with it, including every copy of that body.
-  const motions = new WeakMap(), requested = new Map();
+  const motions = new WeakMap(), requested = new Map(), loading = new Map();
   const applyRow = row => {
     if (typeof row?.handle !== "string" || !BL.characters.get(row.handle) || !DIGEST.test(row.digest)) return;
     requested.set(row.handle.toLowerCase(), row);
@@ -89,6 +89,7 @@
   const want = async (handle, digest, live = false, tries = 0) => {
     const key = String(handle).toLowerCase(), current = BL.characters.get(key);
     if (!current || (digest !== null && !DIGEST.test(digest))) return;
+    if (wanted.get(key) !== digest) loading.delete(key);
     wanted.set(key, digest);
     if (digest === null) {
       requested.delete(key);
@@ -98,12 +99,24 @@
       return;
     }
     if (current.digest === digest) return bindMotion(key, current);
+    // The handle list can arrive before a room notice's larger body file.
+    // Share the load, including with a Studio save awaiting the same body.
+    if (loading.has(key)) return loading.get(key);
+    const task = load(key, current, handle, digest, live, tries);
+    loading.set(key, task);
+    try { return await task; }
+    finally { if (loading.get(key) === task) loading.delete(key); }
+  };
+  const load = async (key, current, handle, digest, live, tries) => {
     const own = original.get(key), follow = live && BL.equipment?.onPetPublication?.(current);
     const publish = (next) => {
       const reset = follow && changedPet(current, next.baked);
       show(current.handle, next);
-      if (BL.characters.get(key) === next) bindMotion(key, next);
-      if (reset && BL.characters.get(key) === next) return follow();
+      if (BL.characters.get(key) !== next) return;
+      // Studio saves and polling can show a revision without a room notice.
+      if (started && requested.get(key)?.digest !== digest) ask(key);
+      else bindMotion(key, next);
+      if (reset) return follow();
     };
     if (own && own.digest === digest) return publish(own);
     let data;
@@ -114,6 +127,7 @@
       return;
     }
     try { if (BL.characterBaked.validate(data)) return; } catch { return; }
+    if (BL.characters.get(key)?.digest === digest) return;
     const c = data.character, base = own || current;
     // Only the newest word for a handle is shown, and only as the character it replaces: the same handle and owner, or
     // the handle it had before, in a file not yet baked again (whose owner the Worker checked by their repository).
@@ -173,7 +187,7 @@
     for (const gone of met) if (!here.has(gone)) {
       BL.models.forgetCharacter(BL.characters.get(gone).handle);
       BL.characters.unmeet(gone);
-      met.delete(gone); requested.delete(gone); wanted.delete(gone); original.delete(gone);
+      met.delete(gone); loading.delete(gone); requested.delete(gone); wanted.delete(gone); original.delete(gone);
     }
   };
 

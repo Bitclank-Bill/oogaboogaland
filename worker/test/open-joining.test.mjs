@@ -291,10 +291,11 @@ test("rule: only the cast's sayings are read, whatever case their login is kept 
 
 test("rule: a newcomer's own character is asked for again when the room returns, and one that cannot be built is never shown", async () => {
   const asked = [], heard = [], subscribers = [];
-  let build = () => ({}), digest = "a".repeat(64), changes = null, movements = null;
+  let build = () => ({}), digest = "a".repeat(64), changes = null, movements = null, delay = null;
   const me = { handle: "newcomer" }, net = { characterRepos: true, room: "connecting" };
   const context = createContext({ window: {}, URLSearchParams, AbortSignal, setTimeout: (fn) => { queueMicrotask(fn); }, fetch: async (url) => {
     asked.push(url);
+    if (delay && url.includes("/json/")) await delay;
     return new Response(url.includes("?handles=") ? JSON.stringify({ characters: [{ handle: "newcomer", digest, movements }] }) : url.includes("/json/") ? character("newcomer") : '{"characters":[]}');
   } });
   context.window = context;
@@ -316,11 +317,27 @@ test("rule: a newcomer's own character is asked for again when the room returns,
   await settle();
   assert.equal(characterLive.movements(baked).idleSeconds, 6);
   assert.equal(characters.get("newcomer").baked, baked, "motion updates leave the rig alone");
+  let release;
+  delay = new Promise(resolve => { release = resolve; });
+  digest = "c".repeat(64);
+  changes([{ handle: "newcomer", digest }]);
+  await settle();
+  release();
+  await settle();
+  assert.equal(asked.filter(url => url.endsWith("/json/" + digest)).length, 1);
+  assert.equal(characterLive.movements(characters.get("newcomer").baked).idleSeconds, 6);
+  // A Studio save announces a body locally without a room notice.
+  digest = "d".repeat(64);
+  await characterLive.want(me.handle, digest);
+  await settle();
+  const saved = characters.get("newcomer").baked;
+  assert.equal(characters.get("newcomer").digest, digest);
+  assert.equal(characterLive.movements(saved).idleSeconds, 6);
   movements = null;
   const first = times();
   await tell("connecting"); await tell("live");
   assert.equal(times(), first + 1);
-  assert.equal(characterLive.movements(baked), undefined);
+  assert.equal(characterLive.movements(saved), undefined);
   build = () => { throw new Error("no"); };
   const shown = characters.get("newcomer"), before = heard.length;
   changes([{ handle: "newcomer", digest: "b".repeat(64) }]);

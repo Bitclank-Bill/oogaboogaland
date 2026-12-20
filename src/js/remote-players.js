@@ -772,9 +772,11 @@
         if (!entry.gorilla) {
           const cave = entry.cave;
           BL.equipment?.applyRemote(cave, rec.id, entry.ghosted);
+          const v = rec.visual, gait = v && rec.visualBody ? v[17] : 0;
+          const seated = gait === 1002 || gait === 1003 || gait >= 1100 && gait <= 1199;
+          cave.remoteSeated = seated;
           if (BL.crew.stretches(cave)) {
-            const long = !!(rec.signature & 1), v = rec.visual, gait = v && rec.visualBody ? v[17] : 0;
-            const seated = gait === 1002 || gait === 1003 || gait >= 1100 && gait <= 1199;
+            const long = !!(rec.signature & 1);
             const before = cave.baseY;
             // Rest has no seated gait. Fit the bed or hammock to short legs from its first frame.
             BL.appleLegs.remote(cave, long && !rec.rest, seated || !!rec.rest, dt);

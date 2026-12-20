@@ -295,7 +295,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
           const problems = [], kept = new Set();
           let presets, layout;
           // Opting out is a withdrawal even while a publication limit is in force.
-          if (!movements && held) {
+          if (!movements) {
             const cleared = await env.DB.prepare(`UPDATE character_published SET movements = NULL
               WHERE player_id = ? AND movements IS NOT NULL RETURNING handle, digest`).bind(playerId).all();
             for (const row of cleared.results) if (handles.some(name => castName(name, info.owner.login) === row.handle)) changes.push(row);
@@ -361,7 +361,10 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
                 ...retainNoticeStatements(env.DB, playerId, now),
               ]).catch(async (e) => { await dropUnnamed(env, digest).catch(() => {}); throw e; });
               if (result[1].meta.changes) {
-                changes.push({ handle, digest });
+                // A withdrawal and a replacement body in one push need one notice.
+                const pending = changes.find(row => row.handle === handle);
+                if (pending) pending.digest = digest;
+                else changes.push({ handle, digest });
                 if (old) await dropFiles(env, [old.digest]);
               } else {
                 await dropUnnamed(env, digest);
@@ -718,8 +721,12 @@ export const saveCharacter = async (request, env, player) => {
     } else if (full.toLowerCase().endsWith("/ooga-characters")) layout = { standard: 1, characters: [] };
     else return json({ error: "Create ooga.json before saving to this repository" }, 409);
     const { standard, characters: handles } = layout;
+    const others = handles.filter((h) => h.toLowerCase() !== handle.toLowerCase() && castName(h, player.login) !== handle);
     if (layout.movements) {
-      try { for (const named of handles) await readMovements(full, head, named); }
+      // A body save names the current handle in the manifest. Validate
+      // exactly the paths the next sync will read, including a renamed Ooga.
+      const names = preset ? handles : [...others, handle];
+      try { for (const named of names) await readMovements(full, head, named); }
       catch (e) { if (e.refusal) return json({ error: e.message }, 409); throw e; }
       if (!handles.some(h => castName(h, player.login) === handle))
         return json({ error: "Add movements for the new character in your repository before saving" }, 409);
@@ -758,7 +765,6 @@ export const saveCharacter = async (request, env, player) => {
       try { parseOutfits(await file(full, head, OUTFITS_PATH, OUTFITS_BYTES)); }
       catch (e) { if (e.refusal) return json({ error: e.message }, 409); throw e; }
     }
-    const others = handles.filter((h) => h.toLowerCase() !== handle.toLowerCase() && castName(h, player.login) !== handle);
     if (others.length >= CHARACTERS_PER_REPO) return json({ error: `ooga.json already names ${CHARACTERS_PER_REPO} characters` }, 409);
     const path = characterPath(standard, handle);
     const old = await readFile(token, full, path, head);

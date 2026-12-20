@@ -22478,8 +22478,12 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
         api.preparePresentation(actor);
         BL.characterLive.movements = () => custom ? loops : undefined;
         const p = actor.parts;
-        frames.push(["idle", "walk", "run", "rifle", "ladder", "ground", "bed"].map(mode => {
-          actor.weapon.equipped = mode === "rifle";
+        frames.push(["idle", "walk", "run", "rifle", "ladder", "ground", "bed", "remote seat", "burst", "recoil", "work"].map(mode => {
+          actor.remoteSeated = mode === "remote seat";
+          actor.weapon.equipped = mode === "rifle" || mode === "burst" || mode === "recoil" || mode === "work";
+          actor.weapon.burstRemaining = mode === "burst" ? 2 : 0;
+          actor.weapon.recoil = mode === "recoil" ? 0.1 : 0;
+          actor.work.phase = mode === "work" ? "shoot" : "";
           actor.bedTravel.mode = mode === "bed" ? "rest" : "";
           actor.camp.seat = mode === "ground" ? { ground: true } : null;
           const gait = mode === "ladder" ? api.GAIT.ladder : mode === "walk" || mode === "run" ? api.GAIT.walk : api.GAIT.stand;
@@ -22509,8 +22513,20 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
       const moved = i < 3 && (part < 2 || part === 4 || part === 5 || i > 0 && part >= 6 && part <= 8);
       return Number.isFinite(angle) && Number.isFinite(frames[1][i][part]) && moved === (angle !== frames[1][i][part]);
     }));
-    const datas = new Map(), real = window.fetch;
-    window.fetch = async (u, o) => { u = String(u); if (u.endsWith("/api/characters/published?movements=1")) return new Response(JSON.stringify({ characters: [] })); const d = datas.get(u.slice(-64)); return d ? new Response(JSON.stringify(d)) : real(u, o); };
+    const datas = new Map(), published = new Map(), real = window.fetch;
+    let finish;
+    const refreshed = new Promise(resolve => { finish = resolve; });
+    window.fetch = async (u, o) => {
+      u = String(u);
+      if (u.startsWith("/api/characters/published?")) {
+        const handles = new URL(u, location.href).searchParams.get("handles");
+        const characters = handles ? handles.split(",").map(h => published.get(h)).filter(Boolean) : [];
+        if (characters.some(row => row.digest === "f".repeat(64))) finish();
+        return Response.json({ characters });
+      }
+      const d = datas.get(u.slice(-64));
+      return d ? Response.json(d) : real(u, o);
+    };
     BL.characterLive.start();
     const publish = async (handle, digest, editPet = false) => {
       const A = BL.characters.get(handle), data = BL.characterWardrobe.bake(donor, {});
@@ -22524,6 +22540,7 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
         data.nodes[pet.legs[0]].rotation[2] = 0.09;
         data.nodes[pet.tail].rotation[2] = -0.24;
       }
+      published.set(A.handle.toLowerCase(), { handle: A.handle, digest, movements: null });
       datas.set(digest, data); await BL.characterLive.want(A.handle, digest);
     };
     const npc = plain[0], selected = B.pilot.possess(npc); B.advance(0.5, 1 / 60);
@@ -22582,6 +22599,7 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     });
     const sameRemote = BL.remotePlayers.body(rec.id) === after;
     BL.net.remotes.delete(rec.id); B.advance(0.2, 1 / 60);
+    await refreshed;
     window.fetch = real; window.removeEventListener("error", heard);
     return { freeMotion, frames, driven, remote, bed, edited, sameRemote, renewedEcho, gone: !after.root.parent && !after.pet.node.parent, errors };
   })()`);
@@ -68221,7 +68239,7 @@ const equipmentAppChecks = async () => {
     const path = new URL(req.url, "http://localhost").pathname;
     const json = (status, value) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(value)); };
     if (personal && path === "/api/characters/repo") return json(200, personal);
-    if (path === "/api/characters/published") return json(200, { characters: [], worn: personal ? [{ handle: account.login, selection: helmet, size: 110, wardrobe: null }] : [] });
+    if (path === "/api/characters/published") return json(200, { characters: personal?.characters.filter(row => row.digest) || [], worn: personal ? [{ handle: account.login, selection: helmet, size: 110, wardrobe: null }] : [] });
     if (personal && path === "/api/characters/repo/save") {
       let raw = ""; for await (const chunk of req) raw += chunk;
       const body = JSON.parse(raw);

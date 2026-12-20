@@ -248,7 +248,10 @@ player cannot move the root or change action timing through this file.
 A push uses the same verified commit and publishing limits as your character.
 A missing or invalid loop keeps the previous valid publication and reports
 the problem in the repository status. Removing the flag restores the usual
-poses. A movement-only change leaves the baked digest, wardrobe and character
+poses even when another file in the same push is invalid. When Studio
+saves under a renamed handle, it checks for the new movement filename
+before writing. Keep the old file until the manifest uses the new name.
+A movement-only change leaves the baked digest, wardrobe and character
 receipt unchanged. Pages ask for `?movements=1` on the public character
 list, validate each loop again and refresh a handle on room notices even
 when its digest stays the same. The same baked revision shares its movement
