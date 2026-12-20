@@ -1256,13 +1256,15 @@
   // island's line, rising from `x`, running `back` metres back into the mountain), and cut into it the `mouth` of the
   // tunnel down into its cave: an arch `half` either side of its middle, its floor at `y`, springing `spring` over it
   // and rising `rise` more to its crown, `deep` into the wall, fronted by a gate of the castle's stone (`gate`) whose lining carries the wall over it
-  // (keep-models.js `storjGate`, its curtain and inscription `storjMouth`); a walker past `ice` into it and within `go` of its middle goes underground. A stone
+  // (keep-models.js `storjGate`, its curtain and inscription `storjMouth`); a walker `ice` past the door's face (`STORJ.door`), just through its
+  // curtain, and within `go` of its middle goes underground at once, at the head of the cave's tunnel, so there is no
+  // passage to walk first: the dark behind the door is only deep enough to step into. A stone
   // `bridge` runs from the mouth to the quay. The rowboat moors at the middle of the quay's face (`FERRY.storj`).
   STORJ.dock = { y: SEA + 1.1, quay: { x0: STORJ.x + 90, x1: STORJ.x + 126, z0: STORJ.z - 14, z1: STORJ.z + 14 } };
   STORJ.east = STORJ.dock.quay.x1; STORJ.west = STORJ.x - STORJ.r - 20;
   STORJ.harbour = { x1: STORJ.east + 40, half: 16, fade: 8 };
   STORJ.wall = { x: STORJ.x + 21, half: 26, top: 48, back: 30 };
-  STORJ.mouth = { x: STORJ.x + 22, y: 0, z: STORJ.z, half: 5.5, spring: 4.5, rise: 8.5, deep: 18, ice: 10, go: 4.5 };
+  STORJ.mouth = { x: STORJ.x + 22, y: 0, z: STORJ.z, half: 5.5, spring: 4.5, rise: 8.5, deep: 3, ice: 1, go: 4.5 };
   // The mouth's gate, in the castle's own stone as its curtain's west and east gates are (keep-models.js `storjGate`):
   // a face `back` into the wall and `front` out of it, `wing` either side of the arch, `cap` over its crown to its
   // parapet (`merlon` high); and the passage lined `lining` thick back through the mouth's whole depth.
@@ -1351,7 +1353,7 @@
   const storjSlotTop = (x, z) => inStorjMouth(x, z) ? STORJ.wall.top : null;
   /** Which of Cold Storj's caves a walker at (x, z) has gone in under the mouth of far enough to go underground (its
    *  only one, 0), or -1. */
-  const storjCaveAt = (x, z) => { const M = STORJ.mouth; return x < M.x - M.ice && x > M.x - M.deep && Math.abs(z - M.z) < M.go ? 0 : -1; };
+  const storjCaveAt = (x, z) => { const M = STORJ.mouth; return x < STORJ.door.x - M.ice && x > M.x - M.deep && Math.abs(z - M.z) < M.go ? 0 : -1; };
   // The mountain's shoulders, made once below and found by the square of the grid `SPIKE_CELL` across they reach into.
   STORJ.spikes = [];
   const SPIKE_CELL = 40, spikeCells = new Map(), spikeKey = (cx, cz) => (cx + 128) * 512 + cz + 256;
