@@ -1647,6 +1647,12 @@
   };
   /** The damage a blow of ware `w` does at the level it stands at. */
   const damageOf = (w) => w.damage * (w.levels ? LEVELS.power[purse.level(w.id) - 1] : 1);
+  // A blow of the visitor's on enemy `k`: a share of the full health of an enemy of its level, so plain blows bring it
+  // down in BLOWS_TO_KILL[1] while it matches or outlevels them and in BLOWS_TO_KILL[0] once they have outgrown it (an
+  // enemy of level t standing for player level `WORTH * t`, as its XP does), whatever the weapon. A boss, `tough` times
+  // the health, takes that many times the blows. `hard` is the cut's, charge's or spell's multiple of a plain blow.
+  const BLOWS_TO_KILL = [2, 3];
+  const blowOn = (k, hard) => FOE_LEVELS[k.S.level].hp * hard / BLOWS_TO_KILL[progress.level >= PROG.WORTH * k.S.level ? 0 : 1];
   /** What raising ware `w` a level costs, or 0 when it has none or is at its top. */
   const upgradePrice = (w) => { const at = purse.top(w.id); return w.levels && at < LEVELS.max ? w.price * LEVELS.cost[at - 1] : 0; };
   /** Level `n` of ware `w`: its name, what it cost (the ware itself at level 1, its upgrade after) and its damage. */
@@ -3019,7 +3025,7 @@
       const dx = k.x - p.x, dz = k.z - p.z, d = Math.hypot(dx, dz);
       if (d - k.S.r > SLAM.reach || feet < k.y - 1 || feet > k.y + k.S.tall) continue;
       const ux = d > 1e-3 ? dx / d : Math.sin(yaw), uz = d > 1e-3 ? dz / d : Math.cos(yaw);
-      foeHurt(k, damageOf(w) * b.cut.hard * (1 + b.charge), ux, uz, 0, false, false, CUTS.indexOf(b.cut));
+      foeHurt(k, blowOn(k, b.cut.hard * (1 + b.charge)), ux, uz, 0, false, false, CUTS.indexOf(b.cut));
       // Thrown back fast along the ground, stopped by whatever it meets (`foeUpdate`), standing or fallen; a skeleton
       // the blow broke apart has its bones flung out that way instead.
       k.shove = SLAM.throw; k.shoveX = ux; k.shoveZ = uz; k.stagger = Math.max(k.stagger, 0.8);
@@ -3259,7 +3265,7 @@
       for (let i = 0; i < BOLT.pool; i++) {
         const n = createNode({ geometry: KM.fireball(), visible: false, sightHidden: true, scale: { x: BOLT.size, y: BOLT.size, z: BOLT.size } });
         addChild(env.root, n);
-        st.bolts.push({ n, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, g: 0, gone: 0, trail: 0, damage: 0, burst: 1, live: false, star: false });
+        st.bolts.push({ n, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, g: 0, gone: 0, trail: 0, hard: 0, burst: 1, live: false, star: false });
       }
     }
     return st.bolts;
@@ -3303,7 +3309,7 @@
     let b = list[0];
     for (let i = 0; i < list.length; i++) { if (!list[i].live) { b = list[i]; break; } if (list[i].gone > b.gone) b = list[i]; }
     b.live = true; b.x = x; b.y = y; b.z = z; b.vx = dx * BOLT.speed; b.vy = dy * BOLT.speed; b.vz = dz * BOLT.speed; b.gone = 0; b.trail = 0; b.sp = 0; b.g = 0;
-    b.damage = damageOf(w) * (1 + charge); b.star = false;
+    b.hard = 1 + charge; b.star = false;
     // One let go without being held drawn up bursts at `tap` of the size and loudness of one that was.
     b.burst = (own.heldLast >= DRAW_IN.heard ? 1 : BOLT.tap) * BOLT.level; own.heldLast = 0;
     b.struck = null; b.echo = false; b.n.geometry = KM.fireball();
@@ -3321,7 +3327,7 @@
         for (let i = 0; i < list.length; i++) { if (!list[i].live) { o = list[i]; break; } if (list[i].gone > o.gone) o = list[i]; }
         const c = Math.cos(s * BOLT.v), n = Math.sin(s * BOLT.v), vx = dx * c + dz * n, vz = dz * c - dx * n;
         o.live = true; o.x = x; o.y = y; o.z = z; o.vx = vx * BOLT.speed; o.vy = dy * BOLT.speed; o.vz = vz * BOLT.speed; o.gone = 0; o.trail = 0; o.sp = 0; o.g = 0;
-        o.damage = b.damage; o.burst = b.burst; o.star = false; o.green = false; o.struck = null; o.echo = false; o.n.geometry = b.n.geometry;
+        o.hard = b.hard; o.burst = b.burst; o.star = false; o.green = false; o.struck = null; o.echo = false; o.n.geometry = b.n.geometry;
         o.n.visible = true; o.n.scale.x = o.n.scale.y = o.n.scale.z = BOLT.size; o.n.position.x = x; o.n.position.y = y; o.n.position.z = z;
       }
     }
@@ -3339,7 +3345,7 @@
         if (e === b.struck || e.dead >= 0 || Math.abs(e.y - b.y) > 4) continue;
         const dx = e.x - b.x, dz = e.z - b.z;
         if (Math.hypot(dx, dz) - e.S.r > STAR.splash) continue;
-        foeHurt(e, b.damage, dx, dz, 0.5); thrown(e, dx, dz, BOLT.throw, BOLT.fling);
+        foeHurt(e, blowOn(e, b.hard), dx, dz, 0.5); thrown(e, dx, dz, BOLT.throw, BOLT.fling);
       }
     }
     // A clod of thrown dirt only scatters.
@@ -3510,7 +3516,7 @@
     for (let j = 0; j < list.length; j++) { if (!list[j].live) { b = list[j]; break; } if (list[j].gone > b.gone) b = list[j]; }
     const gy = ty > feet - 30 ? ty : feet, l = Math.hypot(tx - x, gy - y, tz - z);
     b.live = true; b.x = x; b.y = y; b.z = z; b.sp = STAR.speed; b.vx = (tx - x) / l * b.sp; b.vy = (gy - y) / l * b.sp; b.vz = (tz - z) / l * b.sp; b.gone = 0; b.trail = 0; b.g = 0;
-    b.damage = C.mine ? damageOf(w) * STAR.hard : 0; b.burst = STAR.burst; b.struck = null; b.star = C.mine; b.echo = !C.mine; b.green = false; b.n.geometry = KM.fireball();
+    b.hard = C.mine ? STAR.hard : 0; b.burst = STAR.burst; b.struck = null; b.star = C.mine; b.echo = !C.mine; b.green = false; b.n.geometry = KM.fireball();
     b.n.visible = true; b.n.position.x = x; b.n.position.y = y; b.n.position.z = z; b.n.scale.x = b.n.scale.y = b.n.scale.z = BOLT.size;
     env.audio().fireball(x, y, z, BOLT.level);
   };
@@ -3546,7 +3552,7 @@
           if (k.dead >= 0) continue;
           if (Math.hypot(k.x - b.x, k.z - b.z) < k.S.r + BOLT.hit && b.y > k.y - 0.2 && b.y < k.y + k.S.tall + 0.2) { hit = k; break; }
         }
-        if (hit) { if (!b.echo) { foeHurt(hit, b.damage, b.vx, b.vz, BOLT.push); thrown(hit, b.vx, b.vz, BOLT.throw, BOLT.fling); } b.struck = hit; boltBurst(b); break; }
+        if (hit) { if (!b.echo) { foeHurt(hit, blowOn(hit, b.hard), b.vx, b.vz, BOLT.push); thrown(hit, b.vx, b.vz, BOLT.throw, BOLT.fling); } b.struck = hit; boltBurst(b); break; }
         if (b.gone > BOLT.range || env.ground(b.x, b.z, b.y) > b.y || env.air && !env.air(ax, az, b.x, b.z, b.y)) { boltBurst(b); break; }
       }
       if (!b.live) continue;
@@ -3693,7 +3699,7 @@
       const dx = e.x - C.ripple.x, dz = e.z - C.ripple.z, along = dx * fx + dz * fz, across = Math.abs(dx * fz - dz * fx);
       if (along < -e.S.r || along - e.S.r > front || across - e.S.r > RIPPLE.waist + Math.max(0, along) * spread) continue;
       e.rippled = C.ripple.id;
-      foeHurt(e, damageOf(w) * RIPPLE.hard, fx, fz, 0, false, true);
+      foeHurt(e, blowOn(e, RIPPLE.hard), fx, fz, 0, false, true);
       // Thrown on along it at the front's touch, one it kills charring to ash as it goes (`ASH`).
       thrown(e, fx, fz, RIPPLE.throw, 0);
     }
@@ -3728,14 +3734,14 @@
         const w = C.mine ? arms.ware(arms.active) : null, dx = e.x - (env.crew().player ? env.crew().player.root.position.x : e.x), dz = e.z - (env.crew().player ? env.crew().player.root.position.z : e.z);
         if (w && e.dead < 0) {
           // Struck where it stands, not knocked back; one that lives through it stands frozen and white (`freeze`).
-          foeHurt(e, damageOf(w) * LIGHTNING.hard, dx, dz, 0, false, true);
+          foeHurt(e, blowOn(e, LIGHTNING.hard), dx, dz, 0, false, true);
           if (e.dead < 0) e.frozen = LIGHTNING.freeze;
         }
         // A bolt on the ground strikes every enemy near it so.
         if (w && e.point) for (let j = 0; j < st.foes.length; j++) {
           const k = st.foes[j];
           if (k.dead >= 0 || Math.abs(k.y - e.y) > 4 || Math.hypot(k.x - e.x, k.z - e.z) - k.S.r > STAR.splash) continue;
-          foeHurt(k, damageOf(w) * LIGHTNING.hard, k.x - e.x, k.z - e.z, 0, false, true);
+          foeHurt(k, blowOn(k, LIGHTNING.hard), k.x - e.x, k.z - e.z, 0, false, true);
           if (k.dead < 0) k.frozen = LIGHTNING.freeze;
         }
         if ((!e.point || e.heard) && heard(C, e)) env.audio().lightningHit(e.x, e.y + 1, e.z);
@@ -3791,7 +3797,7 @@
       if (e.dead >= 0 || Math.abs(e.y - C.rune.y) > 4) continue;
       const dx = e.x - C.rune.x, dz = e.z - C.rune.z;
       if (Math.hypot(dx, dz) - e.S.r > RUNE.r) continue;
-      foeHurt(e, damageOf(w) * hard, dx, dz, 0.4);
+      foeHurt(e, blowOn(e, hard), dx, dz, 0.4);
     }
   };
   const runeUpdate = (C, dt) => {
@@ -3900,7 +3906,7 @@
       const dx = e.x - C.pulse.x, dz = e.z - C.pulse.z;
       if (Math.hypot(dx, dz) - e.S.r > front) continue;
       e.pulsed = C.pulse.id;
-      if (w) foeHurt(e, damageOf(w) * PULSE.hard, dx, dz, 0.6);
+      if (w) foeHurt(e, blowOn(e, PULSE.hard), dx, dz, 0.6);
       thrown(e, dx, dz, PULSE.throw, PULSE.fling);
     }
   };
@@ -4310,7 +4316,7 @@
         let b = list[0];
         for (let i = 0; i < list.length; i++) { if (!list[i].live) { b = list[i]; break; } if (list[i].gone > b.gone) b = list[i]; }
         b.live = true; b.x = x; b.y = y; b.z = z; b.vx = dx * BOLT.speed; b.vy = m.dy * BOLT.speed; b.vz = dz * BOLT.speed; b.gone = 0; b.trail = 0; b.sp = 0; b.g = 0;
-        b.damage = 0; b.star = false; b.echo = true; b.burst = (m.held >= DRAW_IN.heard ? 1 : BOLT.tap) * BOLT.level; b.struck = null; b.green = false;
+        b.hard = 0; b.star = false; b.echo = true; b.burst = (m.held >= DRAW_IN.heard ? 1 : BOLT.tap) * BOLT.level; b.struck = null; b.green = false;
         b.n.geometry = KM.fireball();
         b.n.visible = true; b.n.position.x = x; b.n.position.y = y; b.n.position.z = z; b.n.scale.x = b.n.scale.y = b.n.scale.z = BOLT.size;
         return b;
@@ -4383,7 +4389,7 @@
       const dx = k.x - p.x, dz = k.z - p.z, d = Math.hypot(dx, dz) - k.S.r;
       let off = Math.atan2(dx, dz) - yaw; off = Math.atan2(Math.sin(off), Math.cos(off));
       if (d < reach && (Math.abs(off) < cut.arc || d < 0.4) && feet > k.y - 1 && feet < k.y + k.S.tall) {
-        foeHurt(k, damageOf(w) * cut.hard * (1 + b.charge), dx, dz, cut.push, false, false, CUTS.indexOf(cut));
+        foeHurt(k, blowOn(k, cut.hard * (1 + b.charge)), dx, dz, cut.push, false, false, CUTS.indexOf(cut));
       }
     }
   };
