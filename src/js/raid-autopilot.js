@@ -323,7 +323,10 @@
   // Right or left toward TO[0] from player 0's x, or neither within `near`: the x comes from the state and the aim through
   // TO, so no computed number is passed to a call (see LIFT_AT).
   const TO = new Float64Array(1);
-  const towards = (s, near) => TO[0] - s.px[0] > near ? IN.RIGHT : TO[0] - s.px[0] < -near ? IN.LEFT : 0;
+  const towards = (s, near) => {
+    const dx = TO[0] - s.px[0];
+    return dx > near ? IN.RIGHT : dx < -near ? IN.LEFT : 0;
+  };
   const climbPilot = (sim) => {
     const s = sim.state, st = sim.stage, memo = sim.pilot;
     if (memo[MEMO.PLAN] < 0) memo[MEMO.PLAN] = planIndex(st);
@@ -760,9 +763,24 @@
   // Sample the shot from muzzle to target in whole steps. Stay on screen and clear of solid cells.
   const terrainClear = (s, st) => {
     const left = s.camX, right = s.camX + SCREEN_X, bottom = s.camY, topY = st.kind === "climb" ? s.camY + SCREEN_Y : st.rows * CELL;
-    for (let k = 0, n = Math.floor(LN[4] / LINE_STEP); k <= n; k++) {
-      const x = LN[0] + LN[2] * k * LINE_STEP, y = LN[1] + LN[3] * k * LINE_STEP;
-      if (x < left || x >= right || y < bottom || y >= topY || cellRun(s, st, Math.floor(x / CELL), Math.floor(y / CELL)) === KIND.SOLID) return false;
+    const x = LN[0], y = LN[1], dx = LN[2], dy = LN[3], n = Math.floor(LN[4] / LINE_STEP);
+    const endX = x + dx * n * LINE_STEP, endY = y + dy * n * LINE_STEP;
+    // Screen bounds are convex. Check only the first and last samples.
+    if (x < left || x >= right || y < bottom || y >= topY ||
+        endX < left || endX >= right || endY < bottom || endY >= topY) return false;
+    // A level or vertical shot visits every cell between the two ends.
+    // Keep the exact sample points on diagonals, which can clip a corner.
+    if (!dy) {
+      const row = Math.floor(y / CELL), last = Math.floor((dx < 0 ? x : endX) / CELL);
+      for (let c = Math.floor((dx < 0 ? endX : x) / CELL); c <= last; c++) if (cellRun(s, st, c, row) === KIND.SOLID) return false;
+    } else if (!dx) {
+      const col = Math.floor(x / CELL), last = Math.floor((dy < 0 ? y : endY) / CELL);
+      for (let r = Math.floor((dy < 0 ? endY : y) / CELL); r <= last; r++) if (cellRun(s, st, col, r) === KIND.SOLID) return false;
+    } else {
+      for (let k = 0; k <= n; k++) {
+        const c = Math.floor((x + dx * k * LINE_STEP) / CELL), r = Math.floor((y + dy * k * LINE_STEP) / CELL);
+        if (cellRun(s, st, c, r) === KIND.SOLID) return false;
+      }
     }
     return true;
   };
@@ -1113,10 +1131,7 @@
     if (diag && face * (x - memo[SIDE.SPOT_X]) > 0) return back;   // past the spot: the step back
     if (kind === SHOT.JUMP) { memo[MEMO.NODE] = -1; return s.prevInput & IN.JUMP ? 0 : IN.JUMP; }
     FS[0] = diag ? x + face * TUNE.RUN * FIXED : x; FS[1] = s.py[0];
-    // Aimed every step at the spot, not only on a step that can fire, which changes no button: asked that often, the aim
-    // and its helpers reach the engine's optimizing tier within a fight's first seconds instead of running long in its
-    // slower tiers, where every fraction they work out is a new heap number (the campaign's heap check counts them).
-    const hit = aimed(s, st, memo, i, kind, face) && fire !== 0;
+    const hit = fire !== 0 && aimed(s, st, memo, i, kind, face);
     const bits = kind === SHOT.PRONE ? IN.DOWN : kind === SHOT.UP ? IN.UP : kind === SHOT.DIAG_UP ? dir | IN.UP : kind === SHOT.DIAG_DOWN ? dir | IN.DOWN : 0;
     return bits | (hit ? fire : 0);
   };
@@ -1162,7 +1177,7 @@
     return dy > 0.5 && Math.abs(s.ex[threat] - x) < dy ? AIM_HIGH : AIM_LEVEL;
   };
   const pursueTarget = (sim, plan, node, tgt, up, fire) => {
-    const s = sim.state, st = sim.stage, memo = sim.pilot, x = s.px[0], y = s.py[0];
+    const s = sim.state, st = sim.stage, memo = sim.pilot, x = s.px[0];
     // The fight: the spot worked out again when the target is new, has moved, or the pilot stands on another node; a
     // target no spot reaches, or one unhurt for GIVE_UP seconds at its spot, is passed by for a while.
     let fight = true;
@@ -1188,16 +1203,12 @@
         const e = memo[SIDE.EDGE];
         MV[0] = plan.eTo[e]; MV[1] = plan.eMove[e]; MV[2] = plan.eTx0[e]; MV[3] = plan.eTx1[e]; MV[4] = plan.eAx[e]; MV[5] = e;
         memo[SIDE.ARRIVED] = -1;
-        // Aimed on the way too, its answer unused, which changes no button (as `fightAt`'s every step): the aim's
-        // helpers stay in the optimizing tier however few steps the pilot spends at its spots.
-        FS[0] = x; FS[1] = y; aimed(s, st, memo, tgt, memo[SIDE.KIND], memo[SIDE.FACE]);
         bits = make(s, plan, memo, node, up | fire);
       } else if (Math.abs(x - memo[SIDE.SPOT_X]) > (memo[SIDE.KIND] === SHOT.UP || memo[SIDE.KIND] === SHOT.DIAG_UP || memo[SIDE.KIND] === SHOT.DIAG_DOWN ? SPOT_NEAR : AT_SPOT) ||
         (backTurn(memo[SIDE.KIND]) && s.pFace[0] !== memo[SIDE.FACE] && memo[SIDE.FACE] * (x - memo[SIDE.SPOT_X]) > -AT_SPOT / 2)) {
         // Walking back to the spot from the target's side, facing away, it goes on to half AT_SPOT past the spot, so the
         // step that turns it to the target (and a belt carrying it that way) leaves it at the spot still.
         memo[SIDE.ARRIVED] = -1;
-        FS[0] = x; FS[1] = y; aimed(s, st, memo, tgt, memo[SIDE.KIND], memo[SIDE.FACE]);
         TO[0] = memo[SIDE.SPOT_X] - (s.pFace[0] !== memo[SIDE.FACE] ? memo[SIDE.FACE] * AT_SPOT / 2 : 0); bits = towards(s, 0) | up | fire;   // firing on the way, as the route does
       } else {
         if (memo[SIDE.ARRIVED] < 0) memo[SIDE.ARRIVED] = s.time;

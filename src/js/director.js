@@ -721,7 +721,7 @@
   // Window ends on frames or ms, whichever comes first: at 8 fps that steps down in about a second.
   // A window counts as slow when its frames take longer than the frame cap allows, by `TIER_SLACK` (19 ms uncapped).
   const TIER_FRAMES = 45, TIER_MS = 900, TIER_INTERVAL = 19, TIER_SLACK = 1.12, TIER_WARMUP = 12;
-  const autoTier = (intervalMs, now) => {
+  const autoTier = (intervalMs, now, cap = fpsCap) => {
     if (renderer.kind !== "webgl2" || renderedFrames <= TIER_WARMUP) return;
     const idx = QUALITY_ORDER.indexOf(renderer.quality);
     // Stepping is one-way and stops at the bottom tier, so quality cannot oscillate.
@@ -738,7 +738,7 @@
     perf.since = now;
     // Two bad windows required: one slow window can be another program, and a step down lasts the session.
     // A genuinely slow machine still drops a tier inside two seconds.
-    if (avg <= (fpsCap > 0 ? 1000 / fpsCap * TIER_SLACK : TIER_INTERVAL)) { perf.bad = 0; return; }
+    if (avg <= (cap > 0 ? 1000 / cap * TIER_SLACK : TIER_INTERVAL)) { perf.bad = 0; return; }
     if (++perf.bad < 2) return;
     perf.bad = 0;
     renderer.setQuality(QUALITY_ORDER[idx + 1]);
@@ -796,8 +796,11 @@
     if (fade) fade.finished.then(uncover, uncover);
     else uncover();
   };
-  const frameInterval = () => {
-    const interval = fpsCap > 0 ? 1000 / fpsCap : 0;
+  // Focused Raid needs a frame every two simulation steps even on battery.
+  // Keep the page cap for other scenes, background play and explicit overrides.
+  const frameCap = () => FPS_ASKED === null && fpsCap === ON_BATTERY && active?.id === "raid" && document.hasFocus() ? FPS : fpsCap;
+  const frameInterval = (cap = frameCap()) => {
+    const interval = cap > 0 ? 1000 / cap : 0;
     return time.elapsed > WARMUP && !document.hasFocus() && !active?.inMotion ? Math.max(interval, UNFOCUSED_INTERVAL) : interval;
   };
 
@@ -978,7 +981,8 @@
   };
   const frame = (now) => {
     raf = window.requestAnimationFrame(frame);
-    if (!frameDue(now, frameInterval())) return;
+    const cap = frameCap();
+    if (!frameDue(now, frameInterval(cap))) return;
     const delivered = now - lastRender;
     lastRender = now;
     renderedFrames++;
@@ -991,7 +995,7 @@
     // Only a displayed frame carries a real interval; `advance` must not tier. A step resizes the canvas, which
     // clears it, so it comes before this frame's draw: after it, the browser presented one black frame. Every displayed
     // frame is judged (an unfocused one `autoTier` itself sets aside), so a laptop capped at 30 on battery still steps down.
-    autoTier(delivered, now);
+    autoTier(delivered, now, cap);
     // A throw every frame stops the picture while the panels, chat and voice carry on: report it once, and after a
     // moment offer the way out rather than leave the visitor with a frozen screen.
     try { step(dt, now); frameErrors = 0; }
@@ -1500,7 +1504,7 @@
         return frameInterval();
       },
       get fpsCap() {
-        return fpsCap;
+        return frameCap();
       },
       get mirror() {
         return renderer.mirror;
