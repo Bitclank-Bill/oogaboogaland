@@ -23,8 +23,9 @@ import { characterNotice, pushNoticeToRoom, retainNoticeStatements } from "./rev
 import "../../src/js/character-baked.js";
 import CAST_ROWS from "./characters.gen.json" with { type: "json" };
 import { allowed, clientIp, fromSite, getSessionFromRequest, json, readBody } from "./http.js";
-import { openJoining, paused, publishingBlocked } from "./open-joining.js";
-import { appConfigured, branchOf, installUrl, readFile, repositoryToken, writeFile } from "./character-app.js";
+import { accountDecision, openJoining, paused, publishingBlocked } from "./open-joining.js";
+import { excludedContributor } from "./contributor-policy.js";
+import { appConfigured, appJwt, appRead, branchOf, installUrl, readFile, repositoryToken, writeFile } from "./character-app.js";
 
 const baked = globalThis.BL.characterBaked;
 const NAME = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/, SHA = /^[a-f0-9]{40}$/, DIGEST = /^[a-f0-9]{64}$/;
@@ -227,11 +228,21 @@ const discover = async (env, player) => {
 // A known one costs one conditional request for its head commit; who owns it and whether it is public is checked again
 // when that moves, and at least every VERIFY_EVERY_S. `force` reads everything (Check now). `tell` hears what changed
 // (the island room passes its own broadcast). Never throws for GitHub's sake: what went wrong is kept in `error`.
-export const syncRepository = async (env, player, { force = false, tell = tellRoom, notify = pushNoticeToRoom } = {}) => {
+export const syncRepository = async (env, player, { force = false, tell = tellRoom, notify = pushNoticeToRoom, selected = null } = {}) => {
   const playerId = player.id, now = Math.floor(Date.now() / 1000);
-  const link = await env.DB.prepare(`SELECT r.repo_id, r.repo, r.head, r.verified_at, r.error, m.room_key
-    FROM character_repos r LEFT JOIN main_room_claims m ON m.player_id = r.player_id
-    WHERE r.player_id = ?`).bind(playerId).first() || {};
+  const link = await env.DB.prepare(`SELECT r.repo_id, r.repo, r.head, r.verified_at, r.error, m.room_key, w.installation_id, p.last_login_at
+    FROM players p LEFT JOIN character_repos r ON r.player_id = p.id
+    LEFT JOIN character_installations w ON w.player_id = p.id
+    LEFT JOIN main_room_claims m ON m.player_id = p.id
+    WHERE p.id = ?`).bind(playerId).first() || {};
+  if (selected && (link.installation_id !== selected.installation || link.repo_id && link.repo_id !== selected.body.id)) return;
+  if (!selected && !link.last_login_at) return;
+  // A file read can outlive the grant. Each publication transaction must
+  // still have the exact installation, or its independent signed-in path.
+  const grant = selected?.installation ?? null;
+  const authority = (player, installation) => `EXISTS (SELECT 1 FROM players p WHERE p.id = ${player} AND
+    ((${installation} IS NULL AND p.last_login_at > 0) OR EXISTS
+      (SELECT 1 FROM character_installations WHERE player_id = p.id AND installation_id = ${installation})))`;
   let error = link.error ?? null, head = link.head ?? null, repo = link.repo ?? null, repoId = link.repo_id ?? null, verified = link.verified_at ?? 0;
   // undefined keeps the previous snapshot, null withdraws it.
   let outfits, decoration;
@@ -239,7 +250,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
   const forget = async () => { changes.push(...await withdrawAll(env, playerId)); repoId = repo = head = outfits = null; verified = 0; };
   try {
     let sha = null, missing = false, settled = false;
-    if (repoId && !force && now - verified < (link.room_key ? ROOM_CHECK_S : VERIFY_EVERY_S)) {
+    if (repoId && !force && !selected && now - verified < (link.room_key ? ROOM_CHECK_S : VERIFY_EVERY_S)) {
       const h = await headOf(env, repoId, head);
       if (h.missing) missing = true;
       else if (h.unchanged || h.sha === head) settled = true;
@@ -247,7 +258,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
     }
     if (missing) { await forget(); error = null; }
     else if (!settled) {
-      const found = repoId ? await github(env, `repositories/${repoId}`) : await discover(env, player);
+      const found = selected || (repoId ? await github(env, `repositories/${repoId}`) : await discover(env, player));
       const info = found.body;
       if (found.missing) { await forget(); error = null; }
       else if (info.private || info.visibility !== "public" || info.owner?.type !== "User" || info.owner.id !== playerId) {
@@ -258,7 +269,10 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
         if (taken) throw refusal(`${info.full_name} is already read for another account`);
         if (info.id !== repoId) head = null;
         repoId = info.id; repo = info.full_name; verified = now;
-        if (!sha) sha = found.sha || (await headOf(env, info.id, null)).sha;
+        if (!sha) {
+          const h = found.sha ? found : await headOf(env, info.id, selected && !force ? head : null);
+          sha = h.unchanged ? head : h.sha;
+        }
         if (!sha) throw refusal("The repository has no commits yet");
         if (force || sha !== head) {
           // Held back, nothing new is published and the old head is kept, so the same commit is read once it may be. What
@@ -304,16 +318,17 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
                     AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?1)`)
                   .bind(playerId, now, handle, sha, digest, url),
                 env.DB.prepare(`INSERT INTO character_published (handle, player_id, digest, body, commit_sha, data, published_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
-                  WHERE EXISTS (SELECT 1 FROM players WHERE id = ?2) AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?2)
+                  WHERE ${authority("?2", "?8")} AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?2)
                   ON CONFLICT(handle) DO UPDATE SET digest = excluded.digest, body = excluded.body, commit_sha = excluded.commit_sha, data = excluded.data, published_at = excluded.published_at
                   WHERE character_published.player_id = excluded.player_id AND character_published.digest <> excluded.digest`)
-                  .bind(handle, playerId, digest, body, sha, env.CHARACTERS ? EMPTY : packed, now),
+                  .bind(handle, playerId, digest, body, sha, env.CHARACTERS ? EMPTY : packed, now, grant),
+                env.DB.prepare(`INSERT INTO character_repos (player_id, publish_day, publish_count)
+                  SELECT ?1, ?2, 1 WHERE changes() > 0 ON CONFLICT(player_id) DO UPDATE
+                  SET publish_count = CASE WHEN publish_day = ?2 THEN publish_count + 1 ELSE 1 END, publish_day = ?2`).bind(playerId, today()),
                 ...retainNoticeStatements(env.DB, playerId, now),
               ]).catch(async (e) => { await dropUnnamed(env, digest).catch(() => {}); throw e; });
               if (result[1].meta.changes) {
                 changes.push({ handle, digest });
-                await env.DB.prepare(`INSERT INTO character_repos (player_id, publish_day, publish_count) VALUES (?1, ?2, 1) ON CONFLICT(player_id) DO UPDATE
-                  SET publish_count = CASE WHEN publish_day = ?2 THEN publish_count + 1 ELSE 1 END, publish_day = ?2`).bind(playerId, today()).run();
                 if (old) await dropFiles(env, [old.digest]);
               } else {
                 await dropUnnamed(env, digest);
@@ -349,13 +364,14 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
   } catch (e) {
     error = e.refusal ? e.message.slice(0, 500) : "GitHub could not be read just now; trying again later";
   }
-  const update = env.DB.prepare(`INSERT INTO character_repos (player_id, repo_id, repo, head, verified_at, checked_at, error, outfits) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  const update = env.DB.prepare(`INSERT INTO character_repos (player_id, repo_id, repo, head, verified_at, checked_at, error, outfits)
+    SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE ${authority("?1", "?9")}
     ON CONFLICT(player_id) DO UPDATE SET repo_id = excluded.repo_id, repo = excluded.repo,
     head = CASE WHEN EXISTS (SELECT 1 FROM character_blocks b WHERE b.player_id = excluded.player_id) THEN NULL ELSE excluded.head END, verified_at = excluded.verified_at,
     checked_at = excluded.checked_at, error = excluded.error,
     outfits = CASE WHEN EXISTS (SELECT 1 FROM character_blocks b WHERE b.player_id = excluded.player_id) THEN NULL
       WHEN ? THEN excluded.outfits ELSE character_repos.outfits END`)
-    .bind(playerId, repoId, repo, head, verified, now, error, outfits ?? null, outfits === undefined ? 0 : 1);
+    .bind(playerId, repoId, repo, head, verified, now, error, outfits ?? null, grant, outfits === undefined ? 0 : 1);
   if (decoration !== undefined && repoId) {
     const key = decoration?.room;
     const replacing = key && !link.room_key ? (await inactiveRooms(env, key, playerId)).get(key) : null;
@@ -395,10 +411,168 @@ export const sweepRepositories = async (env, ids, tell, notify) => {
 };
 
 // POST /api/characters/push: a repository webhook's or the island App's nudge (docs/make-your-ooga.md section 10).
-// Unsigned and never believed: it only names a repository the Worker already reads, by its id, and the Worker reads
-// it from GitHub as it always does (a conditional request, free while nothing was pushed), at most once every
-// NUDGE_GAP_S for an account. A repository the Worker has not found yet is found on sign-in, never from a nudge, so
-// nobody can spend the island's GitHub token by naming accounts.
+// Only a GitHub-confirmed installation can introduce a player before sign-in.
+// Never enumerate its repositories. Test only the personal names, or the
+// owner's one existing link by id, including after a repository rename.
+const positive = n => Number.isSafeInteger(n) && n > 0;
+const PAGE_SIZE = 5;
+const candidate = async (env, jwt, installation, repoId) => {
+  const owner = installation.account;
+  for (const path of repoId ? ["repositories/" + repoId] : ["repos/" + owner.login + "/ooga", "repos/" + owner.login + "/ooga-characters"]) {
+    const { body } = await github(env, path);
+    if (!positive(body?.id) || body.private !== false || body.visibility !== "public" || body.owner?.type !== "User" ||
+      body.owner.id !== owner.id || body.owner.login.toLowerCase() !== owner.login.toLowerCase() ||
+      !body.full_name.startsWith(body.owner.login + "/") || repoId && repoId !== body.id) continue;
+    const selected = await appRead(jwt, "repos/" + body.full_name + "/installation");
+    if (selected?.id !== installation.id || selected.suspended_at) continue;
+    if (repoId) return { body, installation: installation.id };
+    try {
+      const { sha } = await headOf(env, body.id, null);
+      if (!sha) continue;
+      const manifest = parseManifest(await file(body.full_name, sha, "ooga.json", MANIFEST_BYTES));
+      return { body, sha, manifest, installation: installation.id };
+    } catch (e) { if (!e.refusal) throw e; }
+  }
+  return null;
+};
+
+// A login establishes its own public link. Losing App access only removes
+// publications that depend on the App alone. Preserve any Commons name.
+const stopWatching = async (env, id) => {
+  const db = env.DB;
+  const only = "SELECT p.id FROM character_installations w JOIN players p ON p.id = w.player_id WHERE w.installation_id = ? AND p.last_login_at = 0";
+  const [gone] = await db.batch([
+    db.prepare("SELECT handle, digest FROM character_published WHERE player_id IN (" + only + ")").bind(id),
+    db.prepare("DELETE FROM character_published WHERE player_id IN (" + only + ")").bind(id),
+    db.prepare(`INSERT OR REPLACE INTO character_detached_budget
+      SELECT player_id, publish_day, publish_count FROM character_repos
+      WHERE publish_day = unixepoch() / 86400 AND publish_count > 0 AND player_id IN (${only})`).bind(id),
+    db.prepare("DELETE FROM character_repos WHERE player_id IN (" + only + ")").bind(id),
+    db.prepare(`DELETE FROM players WHERE banned_at IS NULL AND display IS NULL AND id IN (${only})
+      AND NOT EXISTS (SELECT 1 FROM player_profiles WHERE player_id = players.id)
+      AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = players.id)`).bind(id),
+    db.prepare("DELETE FROM character_installations WHERE installation_id = ?").bind(id),
+  ]);
+  if (gone.results.length) {
+    await dropFiles(env, gone.results.map(row => row.digest));
+    await announce(env, gone.results.map(row => ({ handle: row.handle, digest: null })));
+  }
+};
+
+const watchInstallation = async (env, jwt, id, installation) => {
+  if (!positive(id)) return;
+  const db = env.DB;
+  const previous = await db.prepare("SELECT player_id FROM character_installations WHERE installation_id = ?").bind(id).first();
+  if (installation === undefined) installation = await appRead(jwt, "app/installations/" + id);
+  if (!installation) {
+    if (previous) await stopWatching(env, id);
+    return;
+  }
+  const owner = installation.account;
+  if (installation.id !== id || !positive(owner?.id) || owner.type !== "User" || typeof owner.login !== "string" || !NAME.test(owner.login) ||
+      excludedContributor(owner.login, owner.id) || previous?.player_id && previous.player_id !== owner.id) return;
+  if (previous && !previous.player_id) {
+    await db.prepare("UPDATE character_installations SET checked_at = unixepoch() WHERE installation_id = ?").bind(id).run();
+    return;
+  }
+  const row = await db.prepare(`SELECT p.login, p.banned_at, p.last_login_at, r.repo_id FROM players p
+    LEFT JOIN character_repos r ON r.player_id = p.id
+    WHERE p.id = ?`).bind(owner.id).first();
+  if (row?.banned_at != null || await publishingBlocked(env, owner.id)) {
+    if (previous) await stopWatching(env, id);
+    return;
+  }
+  const found = !installation.suspended_at && await candidate(env, jwt, installation, row?.repo_id);
+  if (!found) {
+    if (previous) await stopWatching(env, id);
+    return;
+  }
+  const decision = await accountDecision(env, owner);
+  if (!decision.character || decision.joined && !row?.last_login_at && await paused(env, "joining")) {
+    if (previous && decision.fresh && !decision.character) await stopWatching(env, id);
+    return;
+  }
+  const { body } = found;
+  // Old installations predate deletion tracking. Only an existing island
+  // account can adopt one. Repeat this gate in the write in case of erasure.
+  const installed = Math.floor(Date.parse(installation.created_at) / 1000) || 0;
+  // Do not replace an existing link or recreate an erased player during
+  // discovery. First island login upgrades the same row in place.
+  const now = Math.floor(Date.now() / 1000);
+  const result = await db.batch([
+    db.prepare(`INSERT INTO players (id, login, created_at, last_login_at)
+      SELECT ?1, ?2, ?3, 0 WHERE NOT EXISTS (SELECT 1 FROM character_installations WHERE installation_id = ?4 AND player_id IS NULL)
+      AND NOT EXISTS (SELECT 1 FROM character_pending_erasure WHERE player_id = ?1)
+      AND (?6 > (SELECT started_at FROM character_app_scan) OR EXISTS (SELECT 1 FROM players WHERE id = ?1 AND last_login_at > 0))
+      AND NOT EXISTS (SELECT 1 FROM character_repos WHERE repo_id = ?5 AND player_id <> ?1)
+      ON CONFLICT(id) DO UPDATE SET login = excluded.login WHERE players.banned_at IS NULL AND players.login <> excluded.login`)
+      .bind(owner.id, owner.login, now, id, body.id, installed),
+    db.prepare(`INSERT INTO character_installations (installation_id, player_id, checked_at)
+      SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM players WHERE id = ?2 AND banned_at IS NULL)
+      AND NOT EXISTS (SELECT 1 FROM character_pending_erasure WHERE player_id = ?2)
+      AND (?5 > (SELECT started_at FROM character_app_scan) OR EXISTS (SELECT 1 FROM players WHERE id = ?2 AND last_login_at > 0))
+      AND NOT EXISTS (SELECT 1 FROM character_repos WHERE player_id = ?2 AND repo_id <> ?4 OR repo_id = ?4 AND player_id <> ?2)
+      AND NOT EXISTS (SELECT 1 FROM character_installations WHERE installation_id = ?1 AND player_id IS NULL)
+      ON CONFLICT(player_id) DO UPDATE SET installation_id = excluded.installation_id, checked_at = excluded.checked_at`)
+      .bind(id, owner.id, now, body.id, installed),
+  ]);
+  if (!result[1].meta.changes) return;
+  if (row && row.login !== owner.login) await dropRenamed(env, owner);
+  if (await claim(env, owner.id, now, now - NUDGE_GAP_S))
+    await syncRepository(env, owner, { selected: found });
+};
+
+// If an account was erased before its first scan, turn the temporary
+// suppression into the same installation-only record a linked deletion leaves.
+const settleErasure = async (env, jwt, row) => {
+  const db = env.DB, { player_id: id, erased_at: at } = row;
+  await db.prepare("UPDATE character_pending_erasure SET checked_at = unixepoch() WHERE player_id = ?").bind(id).run();
+  const { body } = await github(env, "user/" + id);
+  if (body && (body.id !== id || !NAME.test(body.login))) return;
+  const grant = body && await appRead(jwt, "users/" + body.login + "/installation");
+  if (grant && (grant.account?.id !== id || !positive(grant.id))) return;
+  const writes = [];
+  if (grant && !(Date.parse(grant.created_at) >= (at + 1) * 1000)) {
+    writes.push(db.prepare(`INSERT OR IGNORE INTO character_installations (installation_id, checked_at)
+      SELECT ?, unixepoch() FROM character_pending_erasure WHERE player_id = ? AND erased_at = ?`).bind(grant.id, id, at));
+  }
+  writes.push(db.prepare("DELETE FROM character_pending_erasure WHERE player_id = ? AND erased_at = ?").bind(id, at));
+  await db.batch(writes);
+};
+
+// Bound the work even when a player has not visited in months. Recheck an
+// old link separately so missed uninstall events cannot leave it behind.
+export const scanInstallations = async env => {
+  if (!characterReposEnabled(env) || !appConfigured(env)) return;
+  const db = env.DB, jwt = await appJwt(env);
+  const { page } = await db.prepare("SELECT page FROM character_app_scan").first();
+  const list = await appRead(jwt, "app/installations?per_page=" + PAGE_SIZE + "&page=" + page);
+  if (!Array.isArray(list) || list.length > PAGE_SIZE) throw new Error("Invalid installation list");
+  const stale = await db.prepare("SELECT installation_id FROM character_installations WHERE checked_at < unixepoch() - 600 ORDER BY checked_at LIMIT 1").first();
+  await db.prepare("DELETE FROM character_detached_budget WHERE publish_day < unixepoch() / 86400").run();
+  const pending = await db.prepare("SELECT player_id, erased_at FROM character_pending_erasure ORDER BY checked_at LIMIT 1").first();
+  const jobs = list.map(item => watchInstallation(env, jwt, item.id, item));
+  if (pending) jobs.push(settleErasure(env, jwt, pending));
+  // Rotate even when this page already checks the oldest grant. A paused
+  // account or a failed lookup must not starve missed uninstalls behind it.
+  if (stale) {
+    await db.prepare("UPDATE character_installations SET checked_at = unixepoch() WHERE installation_id = ?").bind(stale.installation_id).run();
+    if (!list.some(item => item.id === stale.installation_id)) jobs.push(watchInstallation(env, jwt, stale.installation_id));
+  }
+  const results = await Promise.allSettled(jobs);
+  await db.prepare("UPDATE character_app_scan SET page = ?, scanned_at = unixepoch() WHERE page = ?")
+    .bind(list.length === PAGE_SIZE ? page + 1 : 1, page).run();
+  if (results.some(result => result.status === "rejected")) throw new Error("An installation check failed");
+};
+
+const nudgeInstallation = async (env, id) => {
+  if (!positive(id) || !appConfigured(env)) return;
+  const slot = await env.DB.prepare("UPDATE character_app_scan SET nudged_at = unixepoch() WHERE nudged_at <= unixepoch() - 10").run();
+  if (slot.meta.changes) await watchInstallation(env, await appJwt(env), id);
+};
+
+// An unsigned nudge can request a fresh read, never supply a login, a
+// repository path or a revision. Unknown App hints share one global limit.
 const handlePush = async (request, env, ctx) => {
   if (request.method !== "POST") return json({ error: "method not allowed" }, 405, { allow: "POST" });
   if (env.CHARACTER_PUSH_LIMITER) {
@@ -407,22 +581,20 @@ const handlePush = async (request, env, ctx) => {
   }
   const event = request.headers.get("x-github-event");
   if (event === "ping") return json({ ok: true });
-  if (event !== "push") return json({ ignored: true }, 202);
+  if (event !== "push" && event !== "installation" && event !== "installation_repositories") return json({ ignored: true }, 202);
   const target = Number(request.headers.get("x-github-hook-installation-target-id"));
-  let row = Number.isSafeInteger(target) && target > 0
-    ? await env.DB.prepare("SELECT p.id, p.login FROM character_repos r JOIN players p ON p.id = r.player_id WHERE r.repo_id = ?").bind(target).first() : null;
+  const known = id => positive(id) ? env.DB.prepare(`SELECT p.id, p.login, p.last_login_at, w.installation_id
+    FROM character_repos r JOIN players p ON p.id = r.player_id LEFT JOIN character_installations w ON w.player_id = p.id
+    WHERE r.repo_id = ?`).bind(id).first() : null;
+  let row = event === "push" && target !== Number(env.CHARACTER_APP_ID) && await known(target), body;
   if (!row) {
-    // The island's App's own webhook names the App, not the repository: the body names it, by its id.
-    let body = null;
-    try { body = JSON.parse(await readBody(request, PUSH_BYTES) || "null"); } catch { /* Not one. */ }
-    const r = body?.repository;
-    if (Number.isSafeInteger(r?.id) && r.id > 0)
-      row = await env.DB.prepare("SELECT p.id, p.login FROM character_repos c JOIN players p ON p.id = c.player_id WHERE c.repo_id = ?").bind(r.id).first();
+    try { body = JSON.parse(await readBody(request, PUSH_BYTES) || "null"); } catch { /* Ignore malformed hints. */ }
+    if (event === "push") row = await known(body?.repository?.id);
   }
-  if (row) {
+  if (row?.last_login_at) {
     const now = Math.floor(Date.now() / 1000);
     if (await claim(env, row.id, now, now - NUDGE_GAP_S)) ctx?.waitUntil(syncRepository(env, row).catch(() => {}));
-  }
+  } else if (ctx) ctx.waitUntil(nudgeInstallation(env, row?.installation_id || body?.installation?.id).catch(() => {}));
   return json({ ok: true }, 202);
 };
 

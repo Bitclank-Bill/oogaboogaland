@@ -388,6 +388,13 @@ test("a player row a Commons name made goes with the Ooga Chat account, while it
   await revoke(principal(2, "bea"), "deleted");
   assert.equal((await getPlayer(db, 2)).display, "Bea", "an island account stays");
   assert.deepEqual(forgot, [1], "with its own voice links, which only deleting the island account takes");
+  await name(principal(1, "amy"), "Amy");
+  db.raw.exec("INSERT INTO character_installations VALUES (9, 1, 0); INSERT INTO player_profiles VALUES (1, 'amy', '{}', 1, 1)");
+  await revoke(principal(1, "amy"), "deleted");
+  assert.equal((await getPlayer(db, 1)).display, null);
+  assert.equal(db.raw.prepare("SELECT player_id FROM character_installations").get().player_id, 1);
+  assert.equal(db.raw.prepare("SELECT count(*) n FROM player_profiles").get().n, 0);
+  assert.deepEqual(forgot, [1, 1]);
 });
 
 test("the edge's Commons name: only an eligible GitHub contributor's save from the app's own page reaches the island", async () => {

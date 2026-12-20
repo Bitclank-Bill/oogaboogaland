@@ -9,6 +9,15 @@ const FETCH_MS = 8000, AGENT = "oogaboogaland-character-app";
 export const appConfigured = (env) => !!(env.CHARACTER_APP_ID && env.CHARACTER_APP_KEY && env.CHARACTER_APP_SLUG);
 export const installUrl = (env) => appConfigured(env) ? `https://github.com/apps/${encodeURIComponent(env.CHARACTER_APP_SLUG)}/installations/new` : null;
 
+// An installation webhook supplies only a number. Read the owner and
+// repository selection back from GitHub with the App's own credentials.
+export const appRead = async (jwt, path) => {
+  const response = await call(path, jwt);
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error("GitHub installation check failed");
+  return response.json();
+};
+
 const b64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const fromPem = (pem) => Uint8Array.from(atob(pem.replace(/-----[A-Z ]+-----/g, "").replace(/\s+/g, "")), (c) => c.charCodeAt(0));
 

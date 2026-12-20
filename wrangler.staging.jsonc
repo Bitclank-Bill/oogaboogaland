@@ -146,5 +146,6 @@
     { "name": "WORLD_LIMITER", "namespace_id": "2016", "simple": { "limit": 120, "period": 60 } }
   ],
   // Daily: purge expired sessions and Tess's questions not asked for 90 days.
-  "triggers": { "crons": ["0 4 * * *"] }
+  // Check one page of public personal Ooga installations every two minutes.
+  "triggers": { "crons": ["0 4 * * *", "*/2 * * * *"] }
 }

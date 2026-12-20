@@ -19,7 +19,7 @@ globalThis.caches = { default: { match: async () => undefined, put: async () => 
 const bothRooms = digest => ["island", "emberden-aquarium"].map(name => ({ name, changes: [{ handle: "w-s-bitcoin", digest }] }));
 const setup = (t) => {
   const DB = memoryD1(new URL("../migrations/", import.meta.url)), told = [];
-  DB.raw.prepare("INSERT INTO players (id, login, created_at, last_login_at) VALUES (100, 'w-s-bitcoin', 0, 0), (200, 'someone', 0, 0)").run();
+  DB.raw.prepare("INSERT INTO players (id, login, created_at, last_login_at) VALUES (100, 'w-s-bitcoin', 0, 1), (200, 'someone', 0, 1)").run();
   const gh = { name: "ooga-characters", folder: "characters", exists: true, owner: 100, login: "w-s-bitcoin", head: SHA(1), manifest: '{"standard":1,"characters":["w-s-bitcoin"]}', files: { [SHA(1)]: CANONICAL }, calls: [] };
   const saved = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
@@ -28,7 +28,7 @@ const setup = (t) => {
     if (u.host === "api.github.com") {
       if ((u.pathname === "/repositories/555" || u.pathname === `/repos/w-s-bitcoin/${gh.name}`) && !gh.exists) return new Response("{}", { status: 404 });
       if (u.pathname === "/repositories/555" || u.pathname === `/repos/w-s-bitcoin/${gh.name}`)
-        return Response.json({ id: 555, full_name: `w-s-bitcoin/${gh.name}`, private: false, visibility: "public", default_branch: "main",
+        return Response.json({ id: 555, full_name: `w-s-bitcoin/${gh.name}`, private: !!gh.private, visibility: gh.private ? "private" : "public", default_branch: "main",
           owner: { type: "User", id: gh.owner, login: gh.login } });
       if (u.pathname === "/repositories/555/commits/HEAD") {
         if (!gh.exists) return new Response("{}", { status: 404 });
@@ -384,7 +384,7 @@ test("character repos: a sweep reads at most a few accounts, the longest unread 
   const { DB, env } = setup(t);
   const now = Math.floor(Date.now() / 1000);
   for (let i = 1; i <= 7; i++) {
-    DB.raw.prepare("INSERT INTO players (id, login, created_at, last_login_at) VALUES (?, ?, 0, 0)").run(1000 + i, `p${i}`);
+    DB.raw.prepare("INSERT INTO players (id, login, created_at, last_login_at) VALUES (?, ?, 0, 1)").run(1000 + i, `p${i}`);
     DB.raw.prepare("INSERT INTO character_repos (player_id, repo_id, repo, head, verified_at, checked_at) VALUES (?, ?, ?, ?, ?, ?)").run(1000 + i, 9000 + i, `p${i}/ooga-characters`, SHA(1), now, now - 100 - i);
   }
   const read = await sweepRepositories(env, [1001, 1002, 1003, 1004, 1005, 1006, 1007], () => {});
@@ -840,4 +840,188 @@ test("rule: only a full HQ reopens stale rooms, protecting recent visits, team w
   const other = roomKeys[6];
   await DB.batch(publishRoom(DB, 100, 777, { ...layout, room: other }, open.get(other).id));
   assert.equal((await roomRows(DB)).find(row => row.room_key === other).id, 100, "direct GitHub claim");
+});
+
+const installationFixture = t => {
+  const s = setup(t), { DB, gh } = s;
+  DB.raw.exec("UPDATE players SET last_login_at = 0 WHERE id = 100; DELETE FROM players WHERE id = 100");
+  withApp(t, s);
+  const inner = globalThis.fetch;
+  DB.raw.exec("UPDATE character_app_scan SET started_at = unixepoch() - 3600");
+  const installation = { id: 9, created_at: new Date(Date.now() - 60000).toISOString(), account: { id: 100, type: "User", login: "w-s-bitcoin" } };
+  Object.assign(gh, { name: "ooga", folder: "character", manifest: '{"standard":2,"characters":[],"mainRoom":true}',
+    room: '{"format":1,"room":"HQ-13"}', installs: [installation], lookups: [] });
+  globalThis.fetch = async (url, init) => {
+    const u = new URL(url);
+    if (u.pathname === "/user/100") return Response.json(installation.account);
+    if (u.pathname === "/users/w-s-bitcoin/installation") return Response.json(installation);
+    if (installation.account.login !== "w-s-bitcoin" && u.pathname.startsWith("/repos/" + installation.account.login + "/")) {
+      if (u.pathname.endsWith("/installation")) return Response.json({ id: 9 });
+      return Response.json({ id: 555, full_name: installation.account.login + "/ooga", private: false,
+        visibility: "public", owner: installation.account });
+    }
+    if (u.pathname === "/app/installations" || u.pathname === "/app/installations/9") {
+      assert.match(init.headers.authorization, /^Bearer ey/);
+      gh.lookups.push(u.pathname + u.search);
+      return u.search ? Response.json(gh.installs) : gh.installs.includes(installation) ? Response.json(installation) : new Response("", { status: 404 });
+    }
+    return inner(url, init);
+  };
+  return { ...s, installation };
+};
+
+test("contract: an App installation can publish a room without login, catch missed pushes and withdraw on removal", async t => {
+  const { DB, env, gh } = installationFixture(t);
+  const { scanInstallations } = await import("../src/character-repos.js");
+  const hint = JSON.stringify({ installation: { id: 9, account: { id: 200, login: "someone" } }, repository: { id: 888 } });
+  await push(env, { "x-github-event": "installation" }, hint);
+  assert.equal(DB.raw.prepare("SELECT last_login_at FROM players WHERE id = 100").get()?.last_login_at, 0);
+  assert.equal(DB.raw.prepare("SELECT player_id FROM main_room_claims").get()?.player_id, 100);
+  assert.equal(DB.raw.prepare("SELECT count(*) n FROM sessions").get().n, 0);
+  await push(env, { "x-github-event": "installation_repositories" }, hint);
+  assert.equal(gh.lookups.length, 1);
+  DB.raw.exec("UPDATE character_repos SET checked_at = 0");
+  gh.head = SHA(3); gh.files[gh.head] = CANONICAL;
+  gh.manifest = '{"standard":2,"characters":["w-s-bitcoin"],"mainRoom":true}';
+  await scanInstallations(env);
+  assert.equal(DB.raw.prepare("SELECT digest FROM character_published").get()?.digest, DIGEST);
+  assert.equal(DB.raw.prepare("SELECT count(*) n FROM character_update_notices").get().n, 0);
+  assert.equal(gh.tokens.length + gh.writes.length, 0);
+  gh.installs = [];
+  DB.raw.exec("UPDATE character_repos SET publish_count = 20; UPDATE character_installations SET checked_at = 0");
+  await scanInstallations(env);
+  for (const table of ["character_installations", "character_published", "character_repos", "main_room_claims"])
+    assert.equal(DB.raw.prepare("SELECT count(*) n FROM " + table).get().n, 0, table);
+  assert.equal(DB.raw.prepare("SELECT id FROM players WHERE id = 100").get(), undefined);
+  gh.installs = [{ id: 9, created_at: new Date().toISOString(), account: { id: 100, type: "User", login: "w-s-bitcoin" } }];
+  await scanInstallations(env);
+  assert.equal(DB.raw.prepare("SELECT publish_count FROM character_repos").get().publish_count, 20);
+  assert.equal(DB.raw.prepare("SELECT count(*) n FROM character_published").get().n, 0);
+});
+
+test("rule: App discovery respects reserved logins, paused joining and deletion before the first scan", async t => {
+  const { DB, env, installation } = installationFixture(t);
+  const { scanInstallations } = await import("../src/character-repos.js");
+  const absent = () => assert.equal(DB.raw.prepare("SELECT id FROM players WHERE id = 100").get(), undefined);
+  env.OPEN_JOINING = "1";
+  installation.account.login = "Bitclank-Bill";
+  await scanInstallations(env);
+  absent();
+  DB.raw.exec("INSERT INTO players (id, login, created_at, last_login_at) VALUES (100, 'prior-name', 1, 2)");
+  await scanInstallations(env);
+  assert.equal(DB.raw.prepare("SELECT login FROM players WHERE id=100").get().login, "prior-name");
+  assert.equal(DB.raw.prepare("SELECT count(*) n FROM character_installations").get().n, 0);
+  DB.raw.exec("UPDATE players SET last_login_at=0 WHERE id=100; DELETE FROM players WHERE id=100");
+  installation.account.login = "new-ooga-100";
+  DB.raw.exec("INSERT INTO island_pauses VALUES ('joining', 200, unixepoch())");
+  await scanInstallations(env);
+  absent();
+  DB.raw.exec("DELETE FROM island_pauses");
+  installation.account.login = "w-s-bitcoin";
+  const created = installation.created_at;
+  installation.created_at = "2020-01-01T00:00:00Z";
+  await scanInstallations(env);
+  absent();
+  installation.created_at = created;
+  DB.raw.exec("INSERT INTO players (id, login, created_at, last_login_at) VALUES (100, 'w-s-bitcoin', 1, 2); INSERT INTO character_installations VALUES (8, 100, unixepoch()); DELETE FROM players WHERE id=100");
+  await scanInstallations(env);
+  await scanInstallations(env);
+  absent();
+  assert.equal(DB.raw.prepare("SELECT player_id FROM character_installations WHERE installation_id=9").get().player_id, null);
+  assert.equal(DB.raw.prepare("SELECT count(*) n FROM character_pending_erasure").get().n, 0);
+});
+
+test("regression: an uninstall during a file read prevents publication even when Chat keeps the player", async t => {
+  const { DB, env, gh, me } = installationFixture(t);
+  const { scanInstallations } = await import("../src/character-repos.js");
+  await scanInstallations(env);
+  DB.raw.exec("UPDATE players SET display='Keeper' WHERE id=100; UPDATE character_repos SET checked_at=0");
+  gh.head = SHA(3); gh.files[gh.head] = CANONICAL;
+  gh.manifest = '{"standard":2,"characters":["w-s-bitcoin"],"mainRoom":true}';
+  const inner = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (String(url).endsWith("/character.json")) {
+      gh.installed = false;
+      await scanInstallations(env);
+    }
+    return inner(url, init);
+  };
+  await scanInstallations(env);
+  assert.equal(gh.installed, false);
+  assert.equal(DB.raw.prepare("SELECT display FROM players WHERE id=100").get().display, "Keeper");
+  await syncRepository(env, me);
+  for (const table of ["character_installations", "character_published", "character_repos", "main_room_claims"])
+    assert.equal(DB.raw.prepare("SELECT count(*) n FROM " + table).get().n, 0, table);
+});
+
+test("regression: a grant still on the current page cannot starve a missed uninstall", async t => {
+  const { DB, env, gh } = installationFixture(t);
+  const { scanInstallations } = await import("../src/character-repos.js");
+  await scanInstallations(env);
+  DB.raw.exec("UPDATE character_installations SET checked_at=0; INSERT INTO character_installations VALUES (10, NULL, 1)");
+  gh.installs[0].account.type = "Organization";
+  await scanInstallations(env);
+  await scanInstallations(env);
+  assert.equal(DB.raw.prepare("SELECT installation_id FROM character_installations WHERE installation_id=10").get(), undefined);
+});
+
+test("rule: losing App access keeps a nameless Chat profile and a blocked player's moderation record", async t => {
+  const { DB, env, gh } = installationFixture(t);
+  const { scanInstallations } = await import("../src/character-repos.js");
+  await scanInstallations(env);
+  DB.raw.exec("INSERT INTO player_profiles VALUES (100, 'w-s-bitcoin', '{}', 1, 1)");
+  gh.installed = false;
+  await scanInstallations(env);
+  assert.equal(DB.raw.prepare("SELECT player_id FROM player_profiles").get().player_id, 100);
+  gh.installed = true;
+  await scanInstallations(env);
+  DB.raw.exec("DELETE FROM player_profiles; INSERT INTO character_blocks VALUES (100, 'test', 200, 1)");
+  await scanInstallations(env);
+  assert.equal(DB.raw.prepare("SELECT id FROM players WHERE id=100").get().id, 100);
+  assert.equal(DB.raw.prepare("SELECT count(*) n FROM character_installations").get().n, 0);
+});
+
+test("rule: consent, public ownership, a manifest and a fresh installation after deletion are required", async t => {
+  const { DB, env, gh, installation } = installationFixture(t);
+  const { scanInstallations } = await import("../src/character-repos.js");
+  const player = () => DB.raw.prepare("SELECT id FROM players WHERE id = 100").get();
+  gh.installed = false;
+  await scanInstallations(env);
+  assert.equal(player(), undefined);
+  gh.installed = true; gh.private = true;
+  await scanInstallations(env);
+  assert.equal(player(), undefined);
+  assert.equal(gh.calls.some(url => url.includes("raw.githubusercontent.com")), false);
+  gh.private = false; gh.owner = 200;
+  await scanInstallations(env);
+  assert.equal(player(), undefined);
+  gh.owner = 100; const valid = gh.manifest;
+  gh.manifest = "broken";
+  await scanInstallations(env);
+  assert.equal(player(), undefined);
+  gh.manifest = valid;
+  gh.installs = Array(5).fill({ id: 11, account: { id: 88, login: "org", type: "Organization" } });
+  await scanInstallations(env);
+  gh.installs = [installation];
+  await scanInstallations(env);
+  assert.match(gh.lookups.at(-1), /page=2$/);
+  assert.equal(player()?.id, 100);
+  DB.raw.exec("DELETE FROM players WHERE id = 100");
+  await scanInstallations(env);
+  assert.equal(player(), undefined);
+});
+
+test("contract: losing App access ends the watch and preserves a signed-in owner's independent link", async t => {
+  const { DB, env, gh, me } = installationFixture(t);
+  const { scanInstallations } = await import("../src/character-repos.js");
+  const { upsertPlayerFromGitHub, deleteChatOnlyPlayer } = await import("../src/db.js");
+  await scanInstallations(env);
+  await deleteChatOnlyPlayer(DB, me.id);
+  assert.equal(DB.raw.prepare("SELECT player_id FROM main_room_claims").get().player_id, me.id);
+  await upsertPlayerFromGitHub(DB, me);
+  gh.installed = false;
+  await push(env, { "x-github-event": "installation_repositories" }, '{"installation":{"id":9}}');
+  assert.equal(DB.raw.prepare("SELECT count(*) n FROM character_installations").get().n, 0);
+  assert.equal(DB.raw.prepare("SELECT repo_id FROM character_repos").get().repo_id, 555);
+  assert.equal(DB.raw.prepare("SELECT player_id FROM main_room_claims").get().player_id, me.id);
 });

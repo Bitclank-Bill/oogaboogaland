@@ -33,8 +33,8 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
     `POST /api/characters/repo/sync` is Check now.
   - Reading: on sign-in; at once on a push, from the island App's webhook or the repository's own
     (`POST /api/characters/push`, unsigned, limited per address and used only as a nudge: it names a repository the
-    Worker already reads, by id, and the Worker reads it from GitHub as always, at most once every 10 s an account; a
-    repository not found yet is found on sign-in, never from a nudge); about once a minute from the island room's
+    Worker already reads, by id, and the Worker reads it from GitHub as always, at most once every 10 s an account; an
+    installation number can request verified discovery as described below); about once a minute from the island room's
     existing sweep for connected players with a repository (at most four a sweep, the longest unread first, after the
     sweep's evictions); and from `/api/me` at most every five minutes. A known repository costs one conditional request for its
     head commit by id (a 304 while nothing was pushed, which GitHub does not count against the token's limit); who owns
@@ -297,6 +297,32 @@ Deleting a file still listed in the manifest is an error. Removing the flag,
 withdrawing the character or losing ownership removes the cached outfits.
 
 ## When the island reads it
+
+Installing the island’s GitHub App on your public personal `ooga` or
+`ooga-characters` repository lets OBL read it even before you first sign in.
+A valid manifest can publish a room alone. A valid claim follows the same
+queue and reservation rules as every other claim. Installing the App
+by itself grants no reservation, room or signed-in session.
+
+The Worker accepts installation, installation repository and push events at
+`/api/characters/push`. The only new hint it uses is an installation number.
+GitHub independently confirms the App installation, repository selection,
+public visibility and matching numeric user ID. Unknown installation hints
+share a ten-second cooldown. Every two minutes the Worker checks the next
+five installations and revisits an overdue link to recover missed events.
+A complete pass can take several intervals. No open game or player login
+is needed. A removed or suspended grant ends this watch. Before first
+sign-in it also withdraws the App-only publications. After sign-in the
+ordinary public repository link still works independently.
+
+Discovery uses the island's sign-in eligibility rules, including reserved
+logins and the joining pause. For an owner with no island login record,
+an installation from before automatic discovery began needs a fresh install
+or a first sign-in. An older grant alone cannot tell a first visit from a
+deleted account. Deletion also blocks a grant the scanner has yet to reach, even if the
+account still has a link to an older installation. Every publication checks
+its authority again at write time.
+Reinstalling keeps the current day's publishing count.
 
 On sign-in, on a push (its webhook), about once a minute while the contributor is on the island, and on a "Check now" press, the Worker makes one conditional
 request for the default branch's head commit (an ETag, so an unchanged repository

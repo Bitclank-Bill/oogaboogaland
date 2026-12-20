@@ -66,6 +66,10 @@ Before normal scene construction, a signed-out visitor gets the remembered chara
 
 ## What is stored
 
+A verified [personal App installation](privacy.md#public-ooga-installations)
+can publish before first sign-in. Its player row starts with a zero login time.
+It has no session or presence. First sign-in upgrades the same numeric ID.
+
 For a signed-in player: GitHub id, login, avatar URL, the chosen display name, what they publish in their Character Profile (see Character Profiles), sign-in and last-seen times, and for each session its token hash, times and the first 120 characters of the user agent. Completed games can also set public high scores: Cloud Hopper's top 1,024 times carry GitHub usernames; arcade machine bests carry only permanent machine IDs. Attributed records retain the stable GitHub ID privately so a login rename follows its account and deleting the account removes its records. See [Shared game high scores](highscores.md). Nothing is uploaded from signed-out games or old local saves. No GitHub token is ever stored. The room also keeps the shared EntropyLab chalkboard's marks (see The EntropyLab chalkboard): what is drawn and written on it, with no names or ids.
 
 ## Character Profiles
