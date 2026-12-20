@@ -45722,7 +45722,28 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
       return (p.x-edge)*side>.5 && y()<V.FOOT && player.hop>0 &&
         until(()=>player.hop===0,2) && Math.abs(y())<.1 && (p.x-edge)*side>.5 && Math.abs(p.z-z)<.1;
     });
-    return {climbed,crossed,landed,traversed,landedOnDeck,carryOff,furnished,bearFooting,bearIce,aisles,bridge,fixed,music,couches,seam,sills,unstuck,followsRail,lanterns,blocked,perched,corner,along,dismounted,leftRail,splash};
+    // Hold west through the fall. The walkway's splash margin used to stop
+    // the Ooga above the bridge head and send it back to the casino bull.
+    const crossing=BL.pokerCrossing;
+    D.pilot.navigate({position:{x:G.SIDE_X+.1,y:V.FOOT,z:0},yaw:0,pitch:.12,dist:3});
+    __ooga.advance(.1,1/30);
+    D.pilot.navigate({position:{x:G.WEST_X-.1,y:V.FOOT,z:0},yaw:0,pitch:.12,dist:3});
+    const overBridge=walk("a",()=>p.x<crossing.HEAD_Z-1,1) && player.hop>0 && player.hopV<0;
+    const ontoBridge=overBridge && until(()=>!player.hop,2) && Math.abs(y()-crossing.DECK_Y)<.01 &&
+      D.poker.crossing.zone===crossing.ZONE.BRIDGE && p.x<crossing.HEAD_Z-1 && Math.abs(p.z)<.1;
+    const backToWalk=ontoBridge && walk("d",()=>p.x>crossing.HEAD_Z+1,2) && Math.abs(y()-G.TERRACE.top)<.01;
+    // Start outside the rail's walking clearance but above the deck. The
+    // horizontal step must still carry the falling body well past the join.
+    const bridgeEdges=[-1,1].every(side=>{
+      const z=side*(crossing.HALF-player.bodyRadius/2);
+      D.pilot.navigate({position:{x:G.SIDE_X+.1,y:V.FOOT,z:0},yaw:0,pitch:.12,dist:3});
+      __ooga.advance(.1,1/30);
+      D.pilot.navigate({position:{x:G.WEST_X-.1,y:V.FOOT,z},yaw:0,pitch:.12,dist:3});
+      return walk("a",()=>p.x<crossing.HEAD_Z-4,1.5) && player.hop>0 && player.hopV<0 && Math.abs(p.z-z)<.1 &&
+        until(()=>!player.hop,2) && Math.abs(y()-crossing.DECK_Y)<.01 && D.poker.crossing.zone===crossing.ZONE.BRIDGE &&
+        Math.abs(p.z)<=crossing.HALF-player.bodyRadius && walk("d",()=>p.x>crossing.HEAD_Z+1,2);
+    });
+    return {climbed,crossed,landed,traversed,landedOnDeck,carryOff,overBridge,ontoBridge,backToWalk,bridgeEdges,furnished,bearFooting,bearIce,aisles,bridge,fixed,music,couches,seam,sills,unstuck,followsRail,lanterns,blocked,perched,corner,along,dismounted,leftRail,splash};
   })()`);
   record("poker rooftop: walk off the main roof onto the ice deck, traverse its rail and fall into the water; 50 gaming seats, 13 couch cushions and three clear deck aisles",
     Object.values(rooftop).every(Boolean),JSON.stringify(rooftop));
