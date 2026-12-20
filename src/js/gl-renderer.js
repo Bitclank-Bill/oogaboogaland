@@ -3384,7 +3384,7 @@ void main() {
     // Compiles without blocking; ready flips once linked.
     let parallel = null;
     let programs = null, rigPrograms = null, rigProgramsReady = false, rigProgramsRequested = false, rigMode = false, rigFailure = null;
-    let maxSamples = 0; // Context capability; querying during a tier change can wait for outstanding GPU work.
+    let maxTextureSize = 0, maxSamples = 0; // Context capabilities; querying during a tier change can wait for outstanding GPU work.
     let ready = false, cutawayMaxY = 1e6, cutawayCount = 0, cutawayFade = 0, cutawayFrame = 0, cutawayCloudY = 0, cutawayCloudMix = 0;
     const cutawayRegions = new Float32Array(32), cutawayBounds = new Float32Array(32);
     let failure = null;
@@ -5454,6 +5454,7 @@ void main() {
       buildFbo();
     };
     const init = () => {
+      maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
       maxSamples = gl.getParameter(gl.MAX_SAMPLES);
       parallel = gl.getExtension("KHR_parallel_shader_compile");
       // Every flat varying is the same at a triangle's three corners, so the first corner draws the same pixels as
@@ -5506,12 +5507,12 @@ void main() {
     let projection=null, projectionImage=null;
     // Keep tiled lighting out of the ordinary, depth and race shaders. The
     // hall and nave share the same mask storage and lamp ordering.
-    const tiledFragment = source => source.replace("uniform int uLightCount;", `uniform int uLightCount;
+    const tiledFragment = (source, projected) => source.replace("uniform int uLightCount;", `uniform int uLightCount;
 uniform highp uvec4 uLightTiles[16];
 uniform vec2 uLightGrid;`).replace(`  for (int i = 0; i < 32; i++) {
     if (i >= uLightCount) break;`, `  uint mask = 0u;
   if (uLightGrid.x > 0.0) {
-${projection ? `    ivec2 tile = clamp(ivec2(gl_FragCoord.xy * uLightGrid), ivec2(0), ivec2(7));
+${projected ? `    ivec2 tile = clamp(ivec2(gl_FragCoord.xy * uLightGrid), ivec2(0), ivec2(7));
     mask = uLightTiles[tile.y * 2 + tile.x / 4][tile.x % 4];` :
 `    ivec2 cell = ivec2(clamp(vWorld.xz * .5 + 16.0, vec2(0.0), vec2(31.0)));
     mask = uLightTiles[cell.x / 4][cell.x % 4] & uLightTiles[8 + cell.y / 4][cell.y % 4];`}
@@ -5526,12 +5527,12 @@ ${projection ? `    ivec2 tile = clamp(ivec2(gl_FragCoord.xy * uLightGrid), ivec
       i = int(floatBitsToUint(float(mask & (0u - mask))) >> 23u) - 127;
       mask &= mask - 1u;
     }`);
-    const projectedPrograms=(parent,rig)=>{
+    const projectedPrograms=(parent,rig,projected,wait=false)=>{
       const sets=res.projectionSets || (res.projectionSets=new Map());
-      const key=projection?parent:parent.mesh;
+      const key=projected?parent:parent.mesh;
       if(!sets.has(key)){
-        let fs=tiledFragment(rig?MESH_FS:ORDINARY_MESH_FS);
-        if(projection)fs=fs.replace("uniform float uDiffuseFloor;",`uniform sampler2D uCharacterProjection;
+        let fs=tiledFragment(rig?MESH_FS:ORDINARY_MESH_FS,projected);
+        if(projected)fs=fs.replace("uniform float uDiffuseFloor;",`uniform sampler2D uCharacterProjection;
 uniform int uReceiveProjection;
 uniform vec4 uProjectionOrigin, uProjectionShape, uProjectionHearth, uProjectionVault;
 uniform vec3 uProjectionDirection;
@@ -5592,8 +5593,21 @@ uniform float uDiffuseFloor;`)
   }
   vec3 lit = base * lightFactor + leafSheen;`);
         if(gl.getExtension("OES_shader_multisample_interpolation"))fs=fs.replace("#version 300 es","#version 300 es\n#extension GL_OES_shader_multisample_interpolation : require\n#define MATRIX_SAMPLE_INTERPOLATION");
+        // Character projection belongs to the chapel. Its visible materials
+        // never include the vault, rooftop ice bear or quartz. Compiling those
+        // ray marches into each projected pipeline stalls a cold first draw.
+        const chapel = source => projected ? derive(source,
+          ["uniform bool uCarvedIce;", "const bool uCarvedIce = false;"],
+          ["uniform bool uQuartzSkin;", "const bool uQuartzSkin = false;"]) : source;
+        const painted = projected ? derive(chapel(fs),
+          // Keep offshore and ordinary water, skip the hub Matrix, lake,
+          // gallery lava and DSB materials only in this projected variant.
+          ["#ifdef PLAIN\n  // No Matrix", "#if 1\n  // No Matrix"],
+          [/  else if \(nl > 55\.0[\s\S]*?(?=  else if \(nl > 6\.0)/, ""],
+          ["uniform vec4 uFrostSkin;", "const vec4 uFrostSkin = vec4(0.0);"],
+          ["uniform vec4 uFrostZ;", "const vec4 uFrostZ = vec4(0.0);"]) : fs;
         const uniforms=MESH_UNIFORMS.concat(["uLightTiles","uLightGrid","uCharacterProjection","uReceiveProjection","uProjectionOrigin","uProjectionShape","uProjectionHearth","uProjectionVault","uProjectionDirection"]);
-        const vs=rig?MESH_VS:ORDINARY_MESH_VS,mesh=compile(vs,fs,uniforms);
+        const vs=rig?MESH_VS:ORDINARY_MESH_VS,mesh=compile(vs,painted,uniforms);
         // Plain room faces never sample painted images or ice volumes. Removing
         // discard also lets the GPU reject covered samples before lighting them.
         // roomOpaque below keeps every cut and deformation on the full shader.
@@ -5606,7 +5620,7 @@ uniform float uDiffuseFloor;`)
         // A joined draw has at most four consecutive parts, one pose each.
         // The shared index buffer addresses the whole page. Select the pose
         // by its vertex range, without adding another attribute to each vertex.
-        const joined = !projection && !rig;
+        const joined = !projected && !rig;
         const plainVS = !joined ? roomVS : derive(roomVS,
           ["uniform float uCanvasSurface;", "const float uCanvasSurface = 0.0;"],
           [/aParams.z > 5.5/g, "false"],
@@ -5628,7 +5642,7 @@ void main() {
 `]);
         const plainUniforms=joined ? uniforms.concat(["uEnds","uCrowd"]) : uniforms;
         const fragment = roomFS.replace("#version 300 es","#version 300 es\n#define PLAIN");
-        const plain = compile(plainVS, unpainted(fragment), plainUniforms);
+        const plain = compile(plainVS, chapel(unpainted(fragment)), plainUniforms);
         // The depth pre-pass draws plain faces through plainVS too: the ordinary depth program's vertex shader is not
         // this one, and two different shaders need not agree on a depth to the last bit. Rigs draw no pre-pass.
         const own=rig ? [] : [compile(plainVS,DEPTH_MESH_FS,plainUniforms)];
@@ -5638,11 +5652,66 @@ void main() {
       }
       const set=sets.get(key);
       if(!set.projectionReady){
-        if(parallel && set.own.some(p=>!gl.getProgramParameter(p.prog,parallel.COMPLETION_STATUS_KHR)))return parent;
+        if(!wait && parallel && set.own.some(p=>!gl.getProgramParameter(p.prog,parallel.COMPLETION_STATUS_KHR)))return parent;
         for(const p of set.own)finishProgram(p);
         set.projectionReady=true;
       }
       return set;
+    };
+    // Some drivers defer native pipeline compilation until the first draw,
+    // even after KHR_parallel_shader_compile reports a completed link.
+    const prepareProjection = (drawNow = false) => {
+      if (lost || failure) return;
+      const set = projectedPrograms(res.programs, false, true, drawNow);
+      if (!drawNow || set.primed) return;
+      set.primed = true;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, res.fbo.scene);
+      // One degenerate triangle with the real mesh and instance layouts.
+      // Zero-filled vertices issue a draw without changing any scene pixels.
+      const instance = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, instance);
+      gl.bufferData(gl.ARRAY_BUFFER, INSTANCE_FLOATS * 4, gl.STATIC_DRAW);
+      const part = makePart(3 * MESH_WORDS * 4, MESH_WORDS * 4, meshLayout(), instance, new Uint16Array([0,1,2]));
+      gl.bindVertexArray(part.vao);
+      for (const unit of [6,7,8,9]) {
+        gl.activeTexture(gl.TEXTURE0 + unit);
+        gl.bindTexture(gl.TEXTURE_2D, res.matrixTexture);
+      }
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, res.shadow.tex);
+      const draw = () => {
+        for (const program of set.own) {
+          gl.useProgram(program.prog);
+          bindMatrixTexture(program);
+          gl.uniform1i(program.u.uCharacterProjection, 3);
+          if (program === set.plainDepth) gl.colorMask(false, false, false, false);
+          gl.drawElementsInstanced(gl.TRIANGLES, 3, gl.UNSIGNED_SHORT, 0, 1);
+          if (program === set.plainDepth) gl.colorMask(true, true, true, true);
+          if (program === set.mesh) {
+            gl.enable(gl.BLEND);
+            gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+            gl.drawElementsInstanced(gl.TRIANGLES, 3, gl.UNSIGNED_SHORT, 0, 1);
+            gl.disable(gl.BLEND);
+          }
+        }
+      };
+      draw();
+      // Automatic quality can drop MSAA and bloom before the crossing.
+      if (res.fbo.bright) {
+        const fb = gl.createFramebuffer(), color = createRenderbuffer(1, 1, gl.RGBA8, 0);
+        const depth = createRenderbuffer(1, 1, gl.DEPTH_COMPONENT24, 0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+        draw();
+        gl.deleteFramebuffer(fb);
+        gl.deleteRenderbuffer(color); gl.deleteRenderbuffer(depth);
+      }
+      gl.bindVertexArray(null);
+      gl.deleteVertexArray(part.vao);
+      gl.deleteBuffer(part.ebo); gl.deleteBuffer(part.vbo); gl.deleteBuffer(instance);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.flush();
     };
     const bindProjection=program=>{
       // Unit ten stays distinct from the comparison sampler even in scenes without glass.
@@ -5720,6 +5789,14 @@ void main() {
       // Pixel screens keep sharp edges up close and stable strokes in the distance, even after a warm upload.
       if (surface.pixelScreen) gl.generateMipmap(gl.TEXTURE_2D);
     };
+    const canvasOwner = (rec, surface) => {
+      if (surface.sharedAtlas) {
+        const owner = atlasRecords.get(surface.canvas);
+        if (owner) return owner;
+        atlasRecords.set(surface.canvas, rec);
+      } else if (surface.owner) return recordFor(surface.owner);
+      return rec;
+    };
     const bindCanvasSurface = (rec, program) => {
       const surface = rec.geometry.imageSurface;
       if (surface?.atlas && !surface.canvas) BL.models.paintFoliageAtlas(surface);
@@ -5773,11 +5850,7 @@ void main() {
         if(!rain.frost)gl.uniform4fv(program.u.uRainContact,rain.contacts);
         program.rainId=identity;program.rainRevision=rain.revision;
       }
-      if (surface.sharedAtlas) {
-        const owner = atlasRecords.get(canvas);
-        if (owner) rec = owner;
-        else atlasRecords.set(canvas, rec);
-      } else if (surface.owner) rec = recordFor(surface.owner);
+      rec = canvasOwner(rec, surface);
       gl.activeTexture(gl.TEXTURE6);
       if (feedReady) { gl.bindTexture(gl.TEXTURE_2D, feedTarget.tex); gl.activeTexture(gl.TEXTURE0); return; }
       // Tile UVs are independent, but the fallback and live textures belong to the feed alone.
@@ -5803,12 +5876,40 @@ void main() {
       drawPart(rec.mesh, 0, rec.mesh.count, count);
       gl.useProgram(resume.prog);
     };
+    const reliefProgram = () => {
+      if (!res.programs.reliefImage) {
+        const relief = compile(IMAGE_VS, IMAGE_FS.replace("#version 300 es", "#version 300 es\n#define RELIEF_PICTURE"), res.programs.image.sourceUniforms.concat("uNadir"));
+        finishProgram(relief);
+        res.programs.reliefImage = relief;
+      }
+      return res.programs.reliefImage;
+    };
+    // Decode the large floor survey off the draw path. A released scene or
+    // restored context no longer owns this record. The normal image path
+    // remains available when a browser cannot decode a bitmap.
+    const prepareSurvey = async (rec, surface) => {
+      if (typeof createImageBitmap !== "function") { surface.asset.load(); return; }
+      rec.decoding = true;
+      let bitmap;
+      try { bitmap = await surface.asset.bitmap(maxTextureSize); }
+      catch { if (!lost && records.get(rec.geometry) === rec) surface.asset.load(); return; }
+      finally { rec.decoding = false; }
+      try {
+        if (lost || records.get(rec.geometry) !== rec || rec.imageTexture) return;
+        gl.activeTexture(gl.TEXTURE6);
+        uploadCanvas(rec, { pixelScreen: true, smooth: true }, bitmap, 0);
+      } finally {
+        if (!lost) gl.activeTexture(gl.TEXTURE0);
+        bitmap.close();
+      }
+    };
     // A picture its owner can paint again (`dropPicture`) is let go once its texture is up; `fallback` repaints it for a
     // texture made anew.
     const DROPPED = { width: 1, height: 1 };
     const drawImageSurface = (rec, count, cameraPass, resume) => {
       if (rec.geometry.imageSurface.accretion) { drawAccretion(rec, count, cameraPass, resume); return; }
-      const surface = rec.geometry.imageSurface, image = surface.dropPicture && rec.imageTexture ? DROPPED
+      const surface = rec.geometry.imageSurface;
+      const image = rec.decoding || (surface.dropPicture || surface.nadir) && rec.imageTexture ? DROPPED
         : surface.canvas || (surface.asset ? surface.asset.load() : surface.fallback());
       let p = programs.image;
       if (surface.glazing) {
@@ -5819,14 +5920,7 @@ void main() {
         }
         p = res.programs.glazingImage;
       }
-      if (surface.nadir) {
-        if (!res.programs.reliefImage) {
-          const relief = compile(IMAGE_VS, IMAGE_FS.replace("#version 300 es", "#version 300 es\n#define RELIEF_PICTURE"), p.sourceUniforms.concat("uNadir"));
-          finishProgram(relief);
-          res.programs.reliefImage = relief;
-        }
-        p = res.programs.reliefImage;
-      }
+      if (surface.nadir) p = reliefProgram();
       const dynamic = surface.dynamic === true;
       let ready = dynamic ? image.readyState >= 2 && !image.seeking && image.videoWidth > 0 && image.videoHeight > 0
         && image.videoWidth <= 1280 && image.videoHeight <= 720 : surface.asset ? image.complete && image.naturalWidth : image.width && image.height;
@@ -5844,7 +5938,7 @@ void main() {
           gl.bindTexture(gl.TEXTURE_2D, rec.imageTexture);
           let upload = image;
           if (surface.nadir) {
-            const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+            const limit = maxTextureSize;
             if (image.width > limit) {
               upload = document.createElement("canvas");
               upload.width = limit; upload.height = Math.round(image.height * limit / image.width);
@@ -7081,7 +7175,7 @@ void main() {
       // when depth is drawn first, so tiled lighting stays depth-exact across all GPUs.
       const useTiles = opts.tiledLighting === true || (opts.singlePassLighting === true &&
         !rigMode && !opts.viewRoots && !(matrix && matrix.active > 0));
-      if (projection || useTiles) programs = projectedPrograms(programs, rigMode);
+      if (projection || useTiles) programs = projectedPrograms(programs, rigMode, projection);
       // `windTime` holds the sway where it stands (seconds; a scene's GAME MODE); otherwise the wind runs on the clock.
       const windTime = Number.isFinite(opts.windTime) ? opts.windTime : performance.now() * 0.001 % 3600;
       gl.useProgram(programs.plain.prog);
@@ -8023,6 +8117,7 @@ void main() {
       setScale,
       releaseGeometry,
       prepareScene,
+      prepareProjection,
       // A retained old frame may still be displayed while pending, but a new tile waits for its selected channel.
       cameraFeedReady: feed => !lost && !feed.pending && !feed.focusPending && !!reflectorTargets.get(feed.seedOnly ? feed.backGeometry : feed.geometry)?.valid,
       cameraFeedBlend: feed => { const t = reflectorTargets.get(feed.geometry); return t?.previousTex ? Math.max(0, 1 - (cameraFeedBlendClock - t.previousAt) / 450) : 0; },
@@ -8030,9 +8125,13 @@ void main() {
       prepareGeometry: (geometry, warmCanvas = false) => {
         if (lost || !pollPrograms()) return false;
         const rec = recordFor(geometry), surface = geometry.imageSurface;
-        if (warmCanvas === true && surface?.canvas && !surface.feed && !surface.owner && !surface.atlas) {
+        if (warmCanvas === true && surface?.nadir) {
+          reliefProgram();
+          if (!rec.imageTexture && !rec.decoding) prepareSurvey(rec, surface);
+        }
+        if (warmCanvas === true && surface?.canvas && !surface.feed && !surface.owner && !surface.glazing && (!surface.atlas || surface.sharedAtlas)) {
           gl.activeTexture(gl.TEXTURE6);
-          uploadCanvas(rec, surface, surface.canvas, surface.version);
+          uploadCanvas(canvasOwner(rec, surface), surface, surface.canvas, surface.version);
           gl.activeTexture(gl.TEXTURE0);
         }
         return true;
@@ -8041,9 +8140,9 @@ void main() {
       // A scene entering in slices (a released hub's return) builds here, a slice at a time, the meshes its first frame
       // would otherwise build all at once: every shown node's own mesh (with each of a foliage mesh's levels of detail,
       // since its frame picks one by distance) and, as the frame does, a rig's parts when rigs are drawn and its rig when not.
-      prepareSteps: function* (root, rigs, slice, crowd = false) {
+      prepareSteps: function* (root, rigs, slice, crowd = false, budget = BL.buildTasks.SLICE_MS / 2) {
         // Share the deadline with the face loops of large static meshes.
-        slice.budget = BL.buildTasks.SLICE_MS / 2;
+        slice.budget = budget;
         const stack = [root];
         while (stack.length) {
           const node = stack.pop();

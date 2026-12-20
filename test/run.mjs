@@ -42758,7 +42758,22 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       // Start inside the casino looking through the terrace doorway, then
       // cross the threshold and return without approaching the boarding gate.
       p.x=15.5;p.y=a.baseY;p.z=0;d.pilot.resetCamera();d.pilot.turnToward(R.edge,1.4,0);
-      advance(6);
+      // On the first visible frame, the large meshes must already be
+      // resident. Small moving parts can change with the train's pose.
+      const renderer=__ooga.renderer,render=renderer.render;
+      let packed=null;
+      renderer.render=function(){
+        if(packed===null && j.profile.exterior){
+          const ready=new Set(renderer.geometryRecords());
+          packed=true;
+          BL.scene.traverseVisible(j.valley,node=>{
+            const g=node.geometry;
+            if(g && !g.dynamic && g.faces.length>=1024 && !ready.has(g))packed=false;
+          });
+        }
+        return render.apply(this,arguments);
+      };
+      try{advance(6);}finally{renderer.render=render;}
       const doorway=j.profile.exterior && !j.profile.cabins;
       // Sweep the longest train through both portals with the brake on.
       // Visible cars must form one chain, even on the first red-car frame.
@@ -43060,7 +43075,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
           peer.x=R.cab;j.step(.2,at+6000,false,true,false);
         }
       }finally{peers.delete("rail-observer");}
-      return {clearPanorama,bodyVisible,unarmedNotch,saloon,shared,waits,doorway,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,timing,priceRisk,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
+      return {clearPanorama,bodyVisible,unarmedNotch,saloon,shared,waits,doorway,packed,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,timing,priceRisk,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
     })()`);
     record("Station 21: price renewals, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }
@@ -43646,6 +43661,54 @@ scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: {
   const parts = ["rock", "chapel", "roots", "nodules"];
   record("poker crossing: from the west door no island, chapel or root is drawn, and with the fog lifted 25 m short of the landing the island, the chapel and its roots are all drawn in view",
     result.roots === 2 && parts.every(k => result.bar[k] === "hidden" || result.bar[k] === "off screen") && parts.every(k => result.lifted[k] === "drawn"), JSON.stringify(result));
+} }, { name: "First walk into the nave", why: "regression: compiling the projected lamps and uploading the city survey at the doors froze the first walk inside", run: async b => {
+  const result = await b.evaluate(`(async () => {
+    const D = BL.scenes.poker.debug, P = D.poker, C = BL.pokerCrossing, feet = D.pilot.player.root.position;
+    const gl = document.getElementById("scene").getContext("webgl2");
+    D.pilot.navigate({framed:true, position:{x:C.FRONT_Z+14,y:C.DECK_Y,z:-C.X}, yaw:Math.PI/2, pitch:.17, dist:3});
+    const deadline = performance.now()+30000;
+    while (!P.salons.windowLights.at(-5) && performance.now()<deadline) {
+      __ooga.advance(1/30,1/30);
+      await new Promise(resolve=>setTimeout(resolve,16));
+    }
+    __ooga.advance(.3,1/30);
+    const link = gl.linkProgram, upload = gl.texImage2D;
+    let links = 0, pixels = 0;
+    gl.linkProgram = function () { links++; return link.apply(gl, arguments); };
+    gl.texImage2D = function () {
+      if (arguments.length === 6) pixels = Math.max(pixels, arguments[5].width * arguments[5].height);
+      return upload.apply(gl, arguments);
+    };
+    try {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key:"w", code:"KeyW" }));
+      for (let i=0; i<180 && feet.x>C.FRONT_Z-3; i++) __ooga.advance(1/30,1/30);
+    } finally {
+      window.dispatchEvent(new KeyboardEvent("keyup", { key:"w", code:"KeyW" }));
+      delete gl.linkProgram; delete gl.texImage2D;
+    }
+    return { inside:P.salon===0 && feet.x<=C.FRONT_Z-3, lit:!!BL.scenes.poker.renderOpts.characterProjection, links, pixels };
+  })()`);
+  record("the first walk through the doors has projected glass without linking shaders or uploading the large floor survey",
+    result.inside && result.lit && !result.links && result.pixels < 4096*3072, JSON.stringify(result));
+} }, { name: "Hosted chapel art", why: "regression: the staged survey path was decoded as base64 and fell back to a synchronous first draw", run: async b => {
+  const decoded = await b.evaluate(`(async () => {
+    const canvas = document.createElement("canvas"), path = "/art/poker-minneapolis-art-test.webp";
+    canvas.width = 8; canvas.height = 6;
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp"));
+    const original = window.fetch;
+    let request, pending;
+    window.fetch = (src, opts) => {
+      request = src === path && opts.mode === "same-origin";
+      return Promise.resolve(new Response(blob));
+    };
+    try { pending = BL.pokerCathedral.webpBitmap(path, { resizeWidth: 4 }); }
+    finally { window.fetch = original; }
+    const bitmap = await pending;
+    const ok = request && bitmap.width === 4 && bitmap.height === 3;
+    bitmap.close();
+    return ok;
+  })()`);
+  record("the hosted survey decodes from same-origin bytes with its resize limit", decoded);
 } }] });
 // A reload's saved spot (visit-spot.js, which debug pages neither read nor write) handed to the first arrival in the
 // Ember Den. By default the Ooga stands in the middle of the chapel forecourt, facing its door.
@@ -44528,19 +44591,39 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
 scene("poker", {label:"gallery boot uploads",opts:{motion:true,initScript:pokerSavedSpot({x:34.15,y:-14.4,z:-37})+`;
   document.addEventListener("DOMContentLoaded",()=>{
     const renderer=__ooga.renderer,prepare=renderer.prepareSteps,uploads=window.__galleryUploads=[];
+    const projection=renderer.prepareProjection;
+    renderer.prepareProjection=function(draw){
+      if(draw)uploads.push({projection:true});
+      return projection.call(this,draw);
+    };
     renderer.prepareSteps=function*(root,...args){
-      uploads.push({root,visible:root.visible});
+      const entry={root,visible:root.visible};
+      uploads.push(entry);
       yield* prepare.call(this,root,...args);
+      const scene=BL.scenes.poker;
+      if(root===scene.root && scene.debug.poker.journey.valley){
+        entry.large=entry.missing=0;
+        BL.scene.traverseVisible(scene.debug.poker.journey.valley,node=>{
+          const g=node.geometry;
+          if(!g || g.dynamic || g.faces.length<1024)return;
+          entry.large++;
+          if(!renderer.geometryReady(g))entry.missing++;
+        });
+      }
     };
   });`},steps:[{name:"Gallery waiter upload",why:"regression: the alternate waiter rig upload counted towards the opening quality tier",run:async b=>{
   const state=await b.evaluate(`(()=>{
     const scene=BL.scenes.poker,rigs=scene.debug.poker.slotGuests.server.body.rigs;
     const room=__galleryUploads.findIndex(u=>u.root===scene.root);
     const waiter=__galleryUploads.filter(u=>rigs.includes(u.root));
-    return {room,at:__galleryUploads.indexOf(waiter[0]),count:waiter.length,visible:waiter[0]?.visible};
+    const projection=__galleryUploads.findIndex(u=>u.projection);
+    return {room,projection,large:__galleryUploads[room]?.large,missing:__galleryUploads[room]?.missing,
+      at:__galleryUploads.indexOf(waiter[0]),count:waiter.length,visible:waiter[0]?.visible};
   })()`);
   record("Ember Den: the alternate waiter rig uploads once, visible, after scene construction",
     state.room>=0 && state.at>state.room && state.count===1 && state.visible,JSON.stringify(state));
+  record("Ember Den: gallery boot prepares the railway with the room and warms projection outside the quality measurement",
+    state.room===0 && state.projection>state.room && state.large>0 && state.missing===0,JSON.stringify(state));
 }}]});
 // The gallery checks start from a fresh save. None may depend on a particular
 // car being parked, or on a previous passenger having opened a floor picker.
