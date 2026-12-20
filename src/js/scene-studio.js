@@ -1151,7 +1151,12 @@
         if (!reply.ok) throw new Error(body.error || "Your look could not be saved to your repository. Try again.");
         view.repo = { ...body };
         // Shown at once rather than when the room's word comes round.
-        if (body.saved && published(body) === body.saved) await BL.characterLive?.want(handle, body.saved);
+        if (body.saved && published(body) === body.saved) {
+          // The player can keep editing during this save. That preview
+          // continues from our own confirmed write, even while still dirty.
+          editBase = body.saved;
+          await BL.characterLive?.want(handle, body.saved);
+        }
         if (body.error) view.repoError = `Saved on GitHub. ${body.error}`;
         return true;
       } catch (e) {
@@ -1162,11 +1167,12 @@
     view.save.addEventListener("click", async () => {
       if (!owns() || view.committing) return;
       feedback.textContent = "";
-      const submitted = hatKey(view.selection) + W.key(view.worn), size = view.size, worn = view.worn, repo = toRepo();
+      const selection = view.selection, size = view.size, worn = view.worn, repo = toRepo();
+      const submitted = hatKey(selection) + W.key(worn);
       view.repoError = "";
       if (repo && !await commit(worn)) return;
       // The account keeps the hat and, for a repository's Ooga, only what goes on over its look.
-      if (await equipment.save(view.selection, view.selection && view.selection.item !== "none" ? size : undefined, repo ? BL.characterWardrobe.split(worn, true) : worn)
+      if (await equipment.save(selection, selection && selection.item !== "none" ? size : undefined, repo ? BL.characterWardrobe.split(worn, true) : worn)
         && !signal.aborted && wardrobe === view && hatKey(view.selection) + W.key(view.worn) === submitted && view.size === size) { view.dirty = false; changed(); }
     }, { signal });
     // A revision of this Ooga published while the studio shows it (its own push, or this Save's): drawn again.
