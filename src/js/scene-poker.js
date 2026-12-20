@@ -4873,6 +4873,9 @@
     // root, out of the hall's room, so they stand while the fog hides the hall.
     crossingBridge = BL.pokerCrossingModels.bridge(ctx.renderer.kind === "canvas2d", room.hall.channel, renderer.quality); S.addChild(root, crossingBridge.root);
     if(crossingBridge.polish && !BL.pokerMarble.compact())S.addChild(root,crossingBridge.polish);
+    crossingBridge.island=S.createNode({geometry:BL.pokerLoungeExterior.distant(),
+      position:{x:BL.pokerCrossing.X,y:.08,z:BL.pokerCrossing.CHAPEL_Z},sightHidden:true});
+    S.addChild(crossingBridge.root,crossingBridge.island);
     // The cradle roots grip the far deck from below, so they hang under it and show with it (from ENTER), not with the
     // island at SWAP, when the walker stands over them.
     { const h = BL.pokerRoots.build(ctx.renderer.kind === "canvas2d"); crossingBridge.cradle = S.createNode(); S.addChild(crossingBridge.far, crossingBridge.cradle);
@@ -4948,7 +4951,9 @@
     },ctx.place,()=>seatTable<0 && session.live?.connected && session.live.table===suiteIndex && !suiteOpen()?session.live.setup:null);
     S.addChild(terrace.root,treasury.root,treasury.glacier.vista);
     terraceScope=terrace; basement.visible=basement.exterior.visible=false;
-    S.addChild(terrace.root,basement,basement.exterior,basement.volcanoRoot);
+    S.addChild(terrace.root,basement,basement.exterior);
+    // The caldera belongs to the shared bay, visible from both ends of the crossing.
+    S.addChild(root,basement.volcanoRoot);
     S.addChild(basement.exterior,treasury.glacier.submerged);
     S.addChild(hallSide, terrace.root); S.addChild(root, room.hall.aquarium.root);
     for(const {node,seat} of terrace.seatNodes){input.add(node,{kind:"booth",seat});targets.push(node);}
@@ -5420,6 +5425,15 @@
     veilT = zone === C.ZONE.HALL ? 0 : C.progress(at.x);
     C.veil(veilT, salons.facadeReady, hallHaze, veil);
     chapelShown = chapelForced ?? veil.chapel;
+    // The bank is finite. Above it, blend back to the island's open air
+    // without changing the crossing progress, gates or room transitions.
+    const above=smooth(clamp((camera.position.y-12)/(C.BANK.top-12),0,1));
+    if(above>0){
+      veil.sky*=1-above;
+      veil.near+=(C.OPEN_NEAR-veil.near)*above;
+      veil.far+=(C.OPEN_FAR-veil.far)*above;
+    }
+    room.hall.aquarium.fromChapel(!veil.hallShown);
     room.hall.aquarium.cover.visible = !chapelShown && !basement.exterior.visible;
     // The canvas's own pixels: asking the window for its size makes the browser settle the page's layout every frame.
     const aspect=roomCanvas ? roomCanvas.width/Math.max(1,roomCanvas.height) : innerWidth/Math.max(1,innerHeight);
@@ -5463,6 +5477,10 @@
       dx < -slope*Math.hypot(dy,dz);
     const enclosed=salons.chapelView(chapelPoint(camera.position),salon===0 && doorOpen===0,inward);
     if (salons.exterior) salons.exterior.visible = chapelShown && !enclosed;
+    // Clear the fog from above without disturbing the projected mark at walking height.
+    const island=crossingBridge.island;
+    island.smokeOpacity=above;
+    island.visible=!chapelShown && above>0;
     crossingBridge.cradle.visible = !veil.hallShown || chapelShown;
     BL.pokerCrossingModels.surfaceView(crossingBridge,camera,veil,salon,renderer.quality);
     // The sky's bodies stand while any sky does: once the veil has the whole sky they go with it (their pictures and
@@ -5470,7 +5488,7 @@
     cosmos.root.visible = salon !== 1 && veil.sky < 1 && !enclosed;
     crossingBridge.root.visible = fogBank.root.visible = salon !== 1 && !enclosed && !interior && !east;
     if (crossingBridge.polish && !crossingBridge.root.visible) crossingBridge.polish.visible = false;
-    if (fogBank.root.visible) fogBank.update(elapsed, chapelPoint(camera.position), veil.sheets, veil.beams, calm, 1 - veil.sheets, veil.sky);
+    if (fogBank.root.visible) fogBank.update(elapsed, chapelPoint(camera.position), veil.sheets, veil.beams, calm, 1 - veil.sheets, veil.sky, above);
   };
   // The bank for the renderer's tier (fewer sheets on a lower one); the quality only steps down, so this rebuilds at most twice.
   const buildBank = () => {
@@ -5986,15 +6004,16 @@
     basement.exterior.visible=(inLowerCore || vaultView) && basement.waterReady;
     treasury.glacier.shell.visible=vaultView;
     galleryLifts.root.visible=!vaultView;
-    // On a phone, leave out the ice under the hall and the lava lake beyond it while the hall hides them: only an eye
-    // near the glass can see down past the edge, one looking out of the entrance, or one above the roof by the lifts.
+    // On a phone the hall hides the ice and crater from the inner floor.
+    // Above the glass roof the ice is still hidden, but the crater is in view.
+    basement.volcanoRoot.visible=terraceScope.root.visible && (salon!==0 || doorOpen>0);
     if(floorMemory){
       const eye=camera.position,inside=interiorView || salon<0 && crossing===BL.pokerCrossing.ZONE.HALL && !cabin && room.root.visible;
       const overFloor=inside && !inLowerCore && !nearLift && eye.y>0 && eye.y<8 && Math.abs(eye.x)<24 && eye.z> -28 && eye.z<37 &&
         (eye.z<20 || camera.target.z<eye.z);
       const overRoof=inside && !galleryLifts.moving && eye.y>15 && eye.x<30;
       galleryLifts.root.ice.visible=!overFloor && !(overRoof && Math.abs(pos.x)<22);
-      basement.volcanoRoot.visible=!overFloor && !overRoof;
+      if(overFloor)basement.volcanoRoot.visible=false;
     }
     basement.visible=inLowerCore && room.building.visible;
     // The casino's recessed transaction well projects past the rear glass.
@@ -6005,7 +6024,10 @@
     if(basement.exterior.visible){
       basement.ocean.update(dt,BL.net.serverNow()/1000,calm,sky);
       basement.reef.update(elapsed,calm,basement.ocean.scatter,basement.ocean.life.sharks,vaultView);
-    }else if(terraceScope.root.visible)basement.ocean.updateBay(BL.net.serverNow()/1000,calm);
+    }else if(terraceScope.root.visible){
+      basement.ocean.updateBay(BL.net.serverNow()/1000,calm);
+      if(camera.position.y>=BL.pokerCrossing.CHAPEL.h)basement.ocean.crossing.leviathan.body.visible=false;
+    }
     if(inLowerCore)suiteVisit.drawDoors(pos.x,pos.z,dt,calm);
     treasury.root.visible=salon!==1 && !inLowerCore;
     treasury.glacier.underside.visible=inLowerCore;

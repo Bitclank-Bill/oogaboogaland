@@ -602,7 +602,7 @@
       }
       return {x,pupil,bounce,fan,planes,layers};
     });
-    const update = (elapsed, eye, strength, light, calm, back = 0, density = 0) => {
+    const update = (elapsed, eye, strength, light, calm, back = 0, density = 0, above = 0) => {
       // The drift's own clock, held while calm; a restarted scene clock never runs it back.
       const dt = elapsed - last; last = elapsed;
       if (!calm && dt > 0) clock += Math.min(dt, 0.25);
@@ -680,7 +680,7 @@
           n.position.z=eye.z-gap*k; n.scale.x=n.scale.y=FIELD*t*k;
           const focus=t===1 ? .78*clarity : t===.98 ? .62-.28*clarity : .16*(1-t);
           // The scattered mark reaches the casino even after the lamps fade from view.
-          n.smokeOpacity=focus*power*smooth(gap,1.5,14);
+          n.smokeOpacity=focus*power*smooth(gap,1.5,14)*(1-above);
           n.visible=n.smokeOpacity>.002;
         }
       }

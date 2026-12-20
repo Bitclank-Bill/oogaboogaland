@@ -63964,6 +63964,21 @@ const pokerAquariumChecks = BL => {
         }
       }
     }
+    // The camera can rise above the fog from either side of the crossing.
+    const skyline=BL.pokerGlazing.distantHall(lite),view=new Set();
+    const observe=(fromChapel,y)=>{
+      tank.fromChapel(fromChapel);
+      tank.update(0,previous,false,{position:{x:C.LOOKOUT.z,y,z:0}});
+      view.clear();
+      BL.scene.traverseVisible(tank.root,n=>view.add(n.geometry));
+    };
+    observe(true,C.BANK.top);
+    const high=[skyline.frame,skyline.glass,skyline.ice].every(g=>view.has(g)) &&
+      !view.has(falls) && !view.has(cloud.geometry) && !view.has(tank.galleryWhale.body.geometry) &&
+      residents.every(n=>!view.has(n.geometry));
+    observe(false,C.DECK_Y+2);
+    record("Whale Watch: above the chapel the glass hall and ice replace exposed falls and whales, the lookout restores the pod ("+
+      (lite?"lite":"full")+")",high && !view.has(skyline.frame) && view.has(falls) && view.has(cloud.geometry) && view.has(residents[0].geometry));
     record("Whale Watch: the gallery whale passes both suites and the public window and stays submerged around its full circuit ("+
       (lite?"lite":"full")+")",galleryClear && westPass===3 && eastPass===3 && frontPass,JSON.stringify({galleryClear,galleryHit,westPass,eastPass,frontPass}));
     record("Whale Watch: residents swim past the far side of the vault and clear its dry chamber (" +
