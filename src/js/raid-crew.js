@@ -315,7 +315,8 @@
         driftX = -face * DEAD_DRIFT * h * (1 - (1 - out) * (1 - out));
         driftY = DEAD_HOP * h * Math.sin(Math.min(1, t / 0.5) * PI);
       }
-      if (water) sink = s.pDuck[p] ? full : BODY * h / 2;
+      const submerged = s.pDuck[p];
+      if (water) sink = submerged ? full : BODY * h / 2;
 
       a.yaw = room && !grounded ? a.yaw + wrap(yaw - a.yaw) * kT : toward(a.yaw, yaw, kT);
       a.unfold = Math.max(0, a.unfold - dt);
@@ -382,7 +383,7 @@
         poseGun(intoRoom);
       }
       parts.head.geometry = closed || time % BLINK_EVERY < BLINK_FOR ? cave.headClosed : cave.headOpen;
-      node.visible = !s.pDuck[p] && !(s.pInvincible[p] > 0 && ((time * 12) | 0) & 1);
+      node.visible = !submerged && !(s.pInvincible[p] > 0 && ((time * 12) | 0) & 1);
     };
 
     // Keep the rig transforms separate so the pose calculation optimizes early in play.

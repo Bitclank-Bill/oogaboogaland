@@ -4601,7 +4601,7 @@ void main() {
       let rec = records.get(geometry);
       if (!rec) {
         const ibo = gl.createBuffer();
-        rec = { geometry, ibo, instanceBuffer: ibo, instanceFirst: 0, instanceChanged: 0, instanceCount: 0, streaming: false, streamFirst: 0, streamFrame: -1, streamSlots: 0, streamLayout: 0, capacity: 0, mesh: upload ? upload(ibo) : geometry.meshRig ? buildRigPart(geometry.meshRig, ibo) : buildMeshPart(geometry, ibo, false, cacheUploads?.()), line: buildLinePart(geometry, ibo), nodes: [], spheres: new Float64Array(4), count: 0, viewCount: 0, drawCount: 0, cameraHiddenCount: 0, active: false, data: null, batch: null, batchVersion: -1, lightVisible: true, mirrorVisible: true, living: false, imageTexture: null, rippleBodyTexture: null, rippleBodyState: null, rippleBodyVersion: -1, shadowChanged: 0, shadowSettle: SHADOW_SETTLE, shadowCount: -1, shadowClip: NaN, shadowStatic: false, shadowBake: -1 };
+        rec = { geometry, ibo, instanceBuffer: ibo, instanceFirst: 0, instanceChanged: 0, instanceCount: 0, streaming: false, streamFirst: 0, streamFrame: -1, streamSlots: 0, streamLayout: 0, capacity: 0, mesh: upload ? upload(ibo) : geometry.meshRig ? buildRigPart(geometry.meshRig, ibo) : buildMeshPart(geometry, ibo, false, cacheUploads?.()), line: buildLinePart(geometry, ibo), nodes: [], spheres: new Float64Array(4), count: 0, viewCount: 0, drawCount: 0, cameraHiddenCount: 0, floorHiddenCount: 0, offscreen: false, instanceClip: false, livingClear: false, trimShadow: false, lightMask: null, shadowMobile: false, active: false, data: null, batch: null, batchVersion: -1, lightVisible: true, mirrorVisible: true, living: false, imageTexture: null, rippleBodyTexture: null, rippleBodyState: null, rippleBodyVersion: -1, shadowChanged: 0, shadowSettle: SHADOW_SETTLE, shadowCount: -1, shadowClip: NaN, shadowStatic: false, shadowBake: -1 };
         records.set(geometry, rec);
       }
       return rec;
@@ -4611,7 +4611,8 @@ void main() {
       for (let i = 0; i < 6; i++) {
         const row = i >> 1, sign = i & 1 ? -1 : 1, o = i * 4;
         const a = m[3] + sign * m[row], b = m[7] + sign * m[4 + row], c = m[11] + sign * m[8 + row], d = m[15] + sign * m[12 + row];
-        const len = Math.hypot(a, b, c) || 1;
+        // The entries come from a Float32 matrix. Their squares fit in a double, including subnormals.
+        const len = Math.sqrt(a * a + b * b + c * c) || 1;
         planes[o] = a / len;
         planes[o + 1] = b / len;
         planes[o + 2] = c / len;
@@ -7373,9 +7374,9 @@ void main() {
       mat4.multiply(viewProj, proj, view);
       viewFromEye(eyeViewProj, proj, view, camera.position);
       extractFrustum(viewProj);
-      const llen = Math.hypot(light.x, light.y, light.z) || 1;
+      const llen = Math.sqrt(light.x * light.x + light.y * light.y + light.z * light.z) || 1;
       const lx = light.x / llen, ly = light.y / llen, lz = light.z / llen;
-      const slen = Math.hypot(sunDirection.x, sunDirection.y, sunDirection.z) || 1;
+      const slen = sunDirection === light ? llen : Math.hypot(sunDirection.x, sunDirection.y, sunDirection.z) || 1;
       const sx = sunDirection.x / slen, sy = sunDirection.y / slen, sz = sunDirection.z / slen;
       if (skyAvailable) {
         skyInverse(invViewProj, proj, view);
@@ -7407,7 +7408,7 @@ void main() {
       // of d radians moves a point at the shadow extent E by E*d in light space and a texel is 2E/size, so the grid's
       // worst turn (sqrt(3)/2 of a step) shifts it under half a texel whatever the extent. Shading keeps the exact light.
       let qx = Math.round(lx * sh.size) / sh.size, qy = Math.round(ly * sh.size) / sh.size, qz = Math.round(lz * sh.size) / sh.size;
-      const qlen = Math.hypot(qx, qy, qz);
+      const qlen = Math.sqrt(qx * qx + qy * qy + qz * qz);
       qx /= qlen;
       qy /= qlen;
       qz /= qlen;
@@ -7476,9 +7477,9 @@ void main() {
       for (let i = 0; i < activeCount; i++) activeRecords[i].viewCount = activeRecords[i].count;
       // Decide the one capture before collecting observer graphs. Every other camera keeps its texture
       // without walking, transforming or uploading its source world this frame.
-      const cameraFeeds = opts.cameraFeeds, stamp = performance.now();
+      const cameraFeeds = opts.cameraFeeds, stamp = (cameraFeeds?.length || reflectorTargets.size) ? performance.now() : 0;
       cameraFeedBlendClock = stamp;
-      for (const t of reflectorTargets.values()) if (t.previousTex && stamp - t.previousAt >= 450) releaseFeedPrevious(t);
+      if (reflectorTargets.size) for (const t of reflectorTargets.values()) if (t.previousTex && stamp - t.previousAt >= 450) releaseFeedPrevious(t);
       let captureFeed = null;
       if (cameraFeeds?.length && !document.hidden) {
         const frameMs = stamp - cameraFeedFrameAt;
@@ -7682,7 +7683,8 @@ void main() {
           gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, sh.staticFb);
           gl.blitFramebuffer(0, 0, sh.size, sh.size, 0, 0, sh.size, sh.size, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
           shadowBakedCount = 0;
-          for (const rec of activeRecords) {
+          for (let i = 0; i < activeRecords.length; i++) {
+            const rec = activeRecords[i];
             if (rec.shadowStatic) {
               rec.shadowBake = shadowBake + 1;
               shadowBakedCount++;

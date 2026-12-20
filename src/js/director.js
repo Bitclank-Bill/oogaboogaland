@@ -414,7 +414,9 @@
   const intros = [...document.querySelectorAll("[data-intro]")];
   const coarse = window.matchMedia("(pointer: coarse)").matches;
   if (coarse) for (const n of document.querySelectorAll("[data-intro] [data-coarse]")) n.textContent = n.dataset.coarse;
-  const openIntro = () => { for (const el of intros) if (!el.hidden) return el; return null; };
+  // Only the current scene's title card can reopen. Check its live state without polling every cabinet.
+  let sceneIntro = null;
+  const openIntro = () => sceneIntro && !sceneIntro.hidden ? sceneIntro : null;
   const showMic = () => {
     const BL = window.BL, voice = BL.voice.stats, { me, room, copy } = BL.net.state, can = BL.voice.support();
     // Whom voice can take: a live player, outside a hosted chat (which has a microphone of its own) and its island.
@@ -436,7 +438,12 @@
     zoneLine = sceneSections.find((el) => el.dataset.scene === next.id && zoneLines.has(el)) || null;
     zoneLineFor = "";
     // Off the zipline the sides board is the arrival: no title card first.
-    for (const el of intros) el.hidden = el.dataset.intro !== next.id || place === "zipline" || place === BL.blockWire.WATCH_DECK_PLACE;
+    sceneIntro = null;
+    for (const el of intros) {
+      const matches = el.dataset.intro === next.id;
+      if (matches) sceneIntro = el;
+      el.hidden = !matches || place === "zipline" || place === BL.blockWire.WATCH_DECK_PLACE;
+    }
     // Arcade games share the hall's controls and start with folded social panels.
     document.body.dataset.activeScene = next.id;
     // Until `arrived`: a scene entering in slices has its HUD made before its pilot has said who it drives, so its
@@ -871,8 +878,8 @@
     showZoneLine();
     if (!transition) followZone();
     cabinetView.update(dt, active, !!openIntro() || !!active.cabinetMenu, !!transition);
-    if (POSITION_DEBUG && active.id !== "hub" && elapsed >= positionDebugNext) {
-      positionDebugNext = elapsed + 0.1;
+    if (POSITION_DEBUG && active.id !== "hub" && now >= positionDebugNext) {
+      positionDebugNext = now + 100;
       updatePositionDebug(false);
     }
     if (!helpHeld) agentPlay.update(sceneDt);
