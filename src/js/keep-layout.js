@@ -2364,9 +2364,30 @@
       F.oogas.push({ x, z, y, yaw: Math.atan2(nx - x, nz - z), patrol, aggro: F.aggro, leash: F.leash, eager: true });
     }
   }
+  // Round the castle outside its moat: Citadel Island's ground between the moat and the shore (`byCastle`), and the
+  // skeletons who walk it (`MOAT.foes`), each back and forth along its own stretch of a ring `out` m outside the moat's
+  // edge (a post's `patrol`), under the bridges and across the way up from the quay.
+  const byCastle = (x, z) => moatDist(x, z) > 0 && coastDist(x, z) > 0.5;
+  MOAT.foes = { n: 50, out: 3, r: 0.5, aggro: 12, leash: 30, skeletons: [] };
+  {
+    const F = MOAT.foes, hx = MOAT.half - MOAT.round, hz = MOAT.halfZ - MOAT.round, r = MOAT.round + F.out, ring = [];
+    const at = (x, z) => { const y = supportAt(x, z, 1); if (Math.abs(y) < 0.5 && walkClear(x, z, x, z, y, F.r)) ring.push([x, z, y]); };
+    // The moat's corners' centres in turn, south-east first; from each corner's arc a straight side runs to the next.
+    const C = [[hx, hz], [hx, -hz], [-hx, -hz], [-hx, hz]];
+    for (let i = 0; i < 4; i++) {
+      const [cx, cz] = C[i], [nx, nz] = C[(i + 1) % 4], a0 = Math.PI / 2 * (1 - i), side = Math.hypot(nx - cx, nz - cz);
+      for (let a = 0; a < Math.PI / 2; a += 1 / r) at(cx + Math.cos(a0 - a) * r, CZ + cz + Math.sin(a0 - a) * r);
+      const ex = cx + Math.cos(a0 - Math.PI / 2) * r, ez = CZ + cz + Math.sin(a0 - Math.PI / 2) * r;
+      for (let s = 0; s < side; s++) at(ex + (nx - cx) * s / side, ez + (nz - cz) * s / side);
+    }
+    for (let i = 0; i < F.n; i++) {
+      const patrol = ring.slice(Math.floor(i * ring.length / F.n), Math.floor((i + 1) * ring.length / F.n)), m = patrol.length >> 1, [x, z, y] = patrol[m], [nx, nz] = patrol[m + 1];
+      F.skeletons.push({ x, z, y, yaw: Math.atan2(nx - x, nz - z), patrol, aggro: F.aggro, leash: F.leash, eager: true });
+    }
+  }
 
   BL.keepLayout = { dockDist, GALLERY, GALLERIES, galleryAt, galleryAir, galleryExit, galleryAngle, wellAt, wellPlace, TURRET, TURRETS, LADDERS, turretAt, turretDeck, LANE, CANDLES, EDGE, inLane, BANNERS, CZ, CASTLE, KEEP, BALCONY, TORCHES, HUNG, balconyAt, balconyClear, balconyBlocks, inKeep, archTop, arcadeTop, arcadeAt, arcadeClear, MOAT, GATE, YARD, TOWER_DOORS, inYard, LEAF, ABUTMENT, COURT, STAIRS, QUAY, ISLET, DOCK, ISLET_PATH, FERRY, LONGSHIP, longshipHalf, deckHeight, longshipSheer, SHIP, SHIPS, INSTANCES, PARKED, makeInstance, shipHalf, shipTop, shipLevels, shipCeiling, inGunDeck, inHatch, hatchFloor, LEVELS, hullClear, navigable, ARCH, ARRIVE, CITADEL_ARCH, CITADEL_ARRIVE, archCross, STATUES, KNIGHT, GUARDS, CRYSTAL, LEVEL_SIGN, BOUNDS, TERRAIN, BLOCKS, LANTERNS, ISLET_TORCHES,
     SEA, ISLAND, STEP, LOW, TERRAIN_UNIT,
     wanderOut, inCourtyard, courtyardRoute, WEST, westArchTop, fold, ARMORY, SHIPWARS, WEST_BRIDGE, WEST_STAIR, bridgeY, bridgeSoffit, westStairY, wayY, westAt, westHit, SHIPYARD, HALL, HALLS, WRIGHT, hallAt, hallRoof, SEATS, GALLEON, galleonHalf, galleonTop, galleonSheer, shipyardDeck,
-    hash2, noise, smooth, moatDist, playDist, heightAt, standable, coastDist, isletDist, onIsletPath, stairsAt, deckAt, nearDock, parapetAt, seaAt, terrainTop, landTop, OUTPOST, OUTPOST_KEEP, outpostDist, outpostHeight, outpostArm, nearOutpost, outpostWall, outpostTowerTop, outpostKeepTop, spanY, spanSoffit, FUD, fudDist, fudPeak, fudSolid, fudChannel, fudHeight, fudMouth, SHARDS, shardsDist, shardsHeight, onShardsWay, shardsTrench, inShardsNotch, VOLCANO, volcanoDist, volcanoHeight, onVolcanoCourt, inVolcanoMouth, lavaStream, lavaAt, caveAt, mouthArch, bigBtcAt, bigBtcHit, bigBtcWalkY, bigBtcSoffit, wallPlace, STORJ, storjHeight, storjPath, storjSpires, storjLand, storjCoast, storjCaveAt, inStorjMouth, storjArch, storjArm, storjTread, storjClimb, storjBigDie, storjGate, inStorjWall, storjDoorArch, storjDoorAt, inWard, wardTop, waterAt, supportAt, inBounds, walkClear, flyClear };
+    hash2, noise, smooth, moatDist, playDist, heightAt, standable, coastDist, isletDist, onIsletPath, stairsAt, deckAt, nearDock, parapetAt, seaAt, terrainTop, landTop, OUTPOST, OUTPOST_KEEP, outpostDist, outpostHeight, outpostArm, nearOutpost, outpostWall, outpostTowerTop, outpostKeepTop, spanY, spanSoffit, FUD, fudDist, fudPeak, fudSolid, fudChannel, fudHeight, fudMouth, SHARDS, shardsDist, shardsHeight, onShardsWay, shardsTrench, inShardsNotch, VOLCANO, volcanoDist, volcanoHeight, onVolcanoCourt, inVolcanoMouth, lavaStream, lavaAt, caveAt, mouthArch, bigBtcAt, bigBtcHit, bigBtcWalkY, bigBtcSoffit, wallPlace, STORJ, storjHeight, storjPath, storjSpires, storjLand, storjCoast, storjCaveAt, inStorjMouth, storjArch, storjArm, storjTread, storjClimb, storjBigDie, storjGate, inStorjWall, byCastle, storjDoorArch, storjDoorAt, inWard, wardTop, waterAt, supportAt, inBounds, walkClear, flyClear };
 })();

@@ -7,7 +7,7 @@
 //
 // `AI` is how each kind moves and fights, scene-keep.js's specs' numbers (the page checks its own against these at
 // load and throws on a difference); the page keeps how each looks. Each enemy comes after the nearest player its rules
-// allow (`chase`: Shards' near it, Outpost's courtyard near it, Cold Storj's inside its wall near it), walking or running, turns to them,
+// allow (`chase`: Shards' near it, Outpost's courtyard near it, Cold Storj's inside its wall near it, Citadel's round the castle near it), walking or running, turns to them,
 // and within reach swings, chains its cuts, leaps (an ogre), takes them in its jaws (a wolf) or fires (a troll, a
 // goblin); what lands on a player is each page's to work out from what it shows (a blow as the swing comes down, a
 // leap's landing, a shot's flight), but for a wolf's grab, which names whom it took (`grab`). A shot is an event
@@ -41,7 +41,9 @@
   const SHARDS_CHASE = { aggro: 12, leash: 26 }, REEL = 0.4, STEP_UP = L.STEP;
   const LEVELS = [null, { hp: 3, blow: 1 }, { hp: 6, blow: 1 }, { hp: 10, blow: 2 }, { hp: 16, blow: 3 }, { hp: 24, blow: 3 }, { hp: 32, blow: 4 }, { hp: 42, blow: 4 }];
   const at = (level, spec) => ({ ...spec, level, ...LEVELS[level] });
-  const SKEL = at(1, { respawn: 20, sprint: true, walk: 2.3, run: 5.6, near: 1.7, far: 6, accel: 9, turn: 6, r: 0.38, swing: 0.9, every: [0.7, 1.3], reach: 2.3, arc: 0.9, at: 0.5, grace: 5, tall: 2 });
+  // A skeleton (`ready`) keeps its wait between swings counting down as it runs after someone, so one that runs them
+  // down swings as it reaches them; the rest count it down only within reach.
+  const SKEL = at(1, { respawn: 20, ready: true, sprint: true, walk: 2.3, run: 5.6, near: 1.7, far: 6, accel: 9, turn: 6, r: 0.38, swing: 0.9, every: [0.7, 1.3], reach: 2.3, arc: 0.9, at: 0.5, grace: 5, tall: 2 });
   const OGRE = at(4, { respawn: 60, walk: 2.2, run: 5.2, near: 3.1, far: 10, accel: 6, turn: 3.6, r: 1.1, swing: 1.3, every: [0.9, 1.7], reach: 4.6, arc: 0.8, at: 0.5, grace: 6, tall: 4,
     leap: { from: 10, least: 4, tall: 9, wind: 0.3, time: 0.8, rise: 4.2, hit: 3, stun: 1, every: [4.5, 7] } });
   // The green skeleton is the white one half again as large (keep-models.js `GREEN_SCALE`).
@@ -80,8 +82,8 @@
   // banker, a skeleton's rules in a suit; the bank chairman, half again a banker's size, slower and heavier; and the
   // gravedigger, a skeleton with a shovel that also throws dirt (`toss`: its first throw `first` s after it takes
   // after someone, then every `every`, standing `wind` s to throw).
-  AI.banker = { ...SKEL, grace: 1.5, reach: 2.4 };
-  AI.chairman = { ...SKEL, grace: 1.5, walk: 2, run: 4.4, near: SKEL.near * G, far: SKEL.far * G, accel: 6, turn: 4, r: SKEL.r * G, swing: 1.2, every: [0.9, 1.6], reach: SKEL.reach * G, tall: SKEL.tall * G, sprint: false, tough: 4, hard: 1 };
+  AI.banker = { ...SKEL, ready: false, grace: 1.5, reach: 2.4 };
+  AI.chairman = { ...SKEL, ready: false, grace: 1.5, walk: 2, run: 4.4, near: SKEL.near * G, far: SKEL.far * G, accel: 6, turn: 4, r: SKEL.r * G, swing: 1.2, every: [0.9, 1.6], reach: SKEL.reach * G, tall: SKEL.tall * G, sprint: false, tough: 4, hard: 1 };
   AI.gravedigger = { ...SKEL, grace: 1.5, reach: 2.6, toss: { from: 4, to: 12, first: 0.4, every: [3, 5], wind: 0.6 } };
   let postList = null;
   /** The shared enemies, in order: `{ kind, chase, lazy, post }`, each `kind` a key of `AI`. Built once. */
@@ -100,6 +102,8 @@
     // Cold Storj's blue Oogas, each on patrol round its own stretch inside the wall (its post's `patrol`), added last,
     // so every enemy before them keeps its index.
     L.STORJ.foes.oogas.forEach((post) => put("blueooga", "storj", false, post));
+    // Citadel's skeletons, each on patrol round its own stretch of the ring outside the moat, after them.
+    L.MOAT.foes.skeletons.forEach((post) => put("skeleton", "citadel", false, post));
     postList = out;
     return out;
   };
@@ -152,6 +156,12 @@
       }
       // Cold Storj's: whoever walks inside its wall within the post's `aggro`, until they are its `leash` from the post
       // or leave it.
+      // Citadel's: whoever walks the island's ground round the castle within the post's `aggro`, until they are its
+      // `leash` from the post or leave that ground.
+      if (S.chase === "citadel") {
+        const W = S.post;
+        return L.byCastle(p.x, p.z) && Math.abs(p.y - k.y) < 4 && Math.hypot(p.x - W.x, p.z - W.z) < W.leash && (mine || Math.hypot(p.x - k.x, p.z - k.z) < W.aggro);
+      }
       if (S.chase === "storj") {
         const W = S.post;
         return L.inStorjWall(p.x, p.z) && Math.abs(p.y - k.y) < 4 && Math.hypot(p.x - W.x, p.z - W.z) < W.leash && (mine || Math.hypot(p.x - k.x, p.z - k.z) < W.aggro);
@@ -278,7 +288,8 @@
           } else if (!S.shot) { k.swing = 0; k.cut = 0; }
           else if (Math.abs(off) < S.arc) { k.blind = !sighted(k, p); if (k.blind) k.next = 0.4; else k.swing = 0; }
         }
-      } else if (S.shot) k.blind = false;
+      } else if (S.ready && here) k.next = Math.max(0, k.next - dt);
+      else if (S.shot) k.blind = false;
     };
     const step = (dt, players) => {
       carry = Math.min(carry + dt, 1);

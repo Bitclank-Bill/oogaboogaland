@@ -581,6 +581,9 @@
         if (k.S.chase === "outpost") return L.inCourtyard(p.x, p.z) && Math.abs(feet - k.y) < 4 && (k.hunting || Math.hypot(p.x - k.x, p.z - k.z) < k.S.post.aggro);
         // Cold Storj's: whoever walks inside its wall within the post's `aggro`, until they are its `leash` from the
         // post or leave it.
+        // Citadel's: whoever walks the island's ground round the castle (`byCastle`) within the post's `aggro`, until
+        // they are its `leash` from the post or leave that ground.
+        if (k.S.chase === "citadel") { const W = k.S.post; return L.byCastle(p.x, p.z) && Math.abs(feet - k.y) < 4 && Math.hypot(p.x - W.x, p.z - W.z) < W.leash && (k.hunting || Math.hypot(p.x - k.x, p.z - k.z) < W.aggro); }
         if (k.S.chase === "storj") { const W = k.S.post; return L.inStorjWall(p.x, p.z) && Math.abs(feet - k.y) < 4 && Math.hypot(p.x - W.x, p.z - W.z) < W.leash && (k.hunting || Math.hypot(p.x - k.x, p.z - k.z) < W.aggro); }
         // One stood by the debug page's `spawn`: whoever comes within 30 m of it.
         if (k.S.chase === "near") return Math.hypot(p.x - k.x, p.z - k.z) < 30 && Math.abs(feet - k.y) < 6;
@@ -2553,7 +2556,7 @@
     { hp: 32, blow: 4, bounty: 32 },
     { hp: 42, blow: 4, bounty: 42 }];
   const leveled = (level, spec) => ({ ...spec, level, ...FOE_LEVELS[level] });
-  const SKEL = leveled(1, { kind: "keep-skeleton", name: "The skeleton", tip: "The islet's skeleton · keep clear of its sword", model: () => KM.skeleton(), dims: () => KM.SKELETON, hp: 3, bounty: 3, respawn: 20, bones: true, sprint: true, chase: "islet",
+  const SKEL = leveled(1, { kind: "keep-skeleton", name: "The skeleton", tip: "The islet's skeleton · keep clear of its sword", model: () => KM.skeleton(), dims: () => KM.SKELETON, hp: 3, bounty: 3, respawn: 20, bones: true, ready: true, sprint: true, chase: "islet",
     walk: 2.3, run: 5.6, near: 1.7, far: 6, accel: 9, turn: 6, r: 0.38, stride: 3.1, swing: 0.9, every: [0.7, 1.3], reach: 2.3, arc: 0.9, at: 0.5, grace: 5, tall: 2, pick: 1.1,
     hold: [-0.2, -1.35, -0.08], raised: [0.95, -1.7, -0.85], struck: [-1.15, -0.1, 1.85], post: { x: 3.6, z: ARRIVE.z - 2, yaw: Math.PI } });
   const OGRE = leveled(4, { kind: "keep-ogre", name: "The ogre", tip: "The ogre of the keep's dungeon · keep clear of its axe", model: () => KM.ogre(), dims: () => KM.OGRE, hp: 10, bounty: 10, respawn: 30, chase: "dungeon",
@@ -2595,7 +2598,7 @@
   // Shards' ten (keep-layout.js `SHARDS.skeletons`), spread over the island for a new player to earn bananas from: the
   // islet's skeleton, each coming after the visitor once they come within `aggro` of it on Shards and following until
   // they are `leash` from its post or off the island (`SHARDS_CHASE`), back at its post 20 s after it falls.
-  const SHARDS_SKEL = { ...SKEL, chase: "shards", lazy: true, tip: "A skeleton of Shards · keep clear of its sword" };
+  const SHARDS_SKEL = { ...SKEL, chase: "shards", lazy: true, tip: "A skeleton · keep clear of its sword" };
   const SHARDS_CHASE = { aggro: 12, leash: 26 };
   // The white wolf (keep-models.js `wolf`), a rig on four legs (`quad`, posed by `quadPose`), (no island keeps one now: Cold Storj's
   // are gone, and Citadel Island's before them). Left alone it prowls (`prowl`): it walks to places within
@@ -2672,7 +2675,7 @@
     for (const [kind, S] of Object.entries(SHARED_SPEC)) {
       const A = FOES_SIM.AI[kind], fail = (what) => { throw new Error(`keep-foes-sim.js ${kind}.${what} differs from scene-keep.js`); };
       for (const key of KEYS) if (!same(S[key], A[key])) fail(key);
-      if (!S.sprint !== !A.sprint || String(S.every) !== String(A.every)) fail("sprint/every");
+      if (!S.sprint !== !A.sprint || !S.ready !== !A.ready || String(S.every) !== String(A.every)) fail("sprint/ready/every");
       for (const [part, keys] of Object.entries(PARTS)) {
         if (!S[part] !== !A[part]) fail(part);
         if (S[part]) for (const key of keys) if (String(S[part][key]) !== String(A[part][key])) fail(part + "." + key);
@@ -2803,6 +2806,8 @@
     env.targets.push(k.body);
     // A tame one (the courtyard's goblin) is nobody's target and stands apart from the enemies.
     if (S.tame) { st.tame.push(k); return; }
+    // One on patrol (Citadel's skeletons, Shards' goblins) stood at its post as one coming back is, so it starts walking.
+    if (S.post.patrol) foeHome(k);
     st.foes.push(k);
   };
   const foeHome = (k) => {
@@ -5205,7 +5210,8 @@
       k.y = env.ground(k.x, k.z, k.y + 0.3 + lift);
     } else k.stuck = 0;
     k.phase += k.v * dt * S.stride;
-    // Within reach it swings, and the blow lands as the weapon comes forward if they are still there before it.
+    // Within reach it swings, and the blow lands as the weapon comes forward if they are still there before it. A
+    // skeleton (`ready`) counts its wait down as it runs after them too, so it swings as it reaches them.
     if (k.swing >= 0) {
       swingStep(k, dt, here, p, cave, dx, dz, d, false);
     } else if (S.grab && (k.next > 0 || !(here && d < S.reach - 0.3))) { k.next = Math.max(0, k.next - dt); k.grabWait = 0; }
@@ -5225,7 +5231,8 @@
           if (Math.abs(off) < S.arc) { k.blind = !sighted(k, cave); if (k.blind) k.next = 0.4; else k.swing = 0; }
         }
       }
-    } else if (S.shot) k.blind = false;
+    } else if (S.ready && here) k.next = Math.max(0, k.next - dt);
+    else if (S.shot) k.blind = false;
     if (S.quad) { quadPose(k, dt, elapsed, here, p, air); return; }
     if (S.ooga) { oogaPose(k, dt, elapsed); return; }
     bipedPose(k, dt, elapsed, here, p, air);

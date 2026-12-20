@@ -310,7 +310,7 @@ test("rule: the Keep runs the land's enemies for whoever stands near them, and n
 
 test("rule: Cold Storj's blue Oogas patrol inside its wall of dice, come after whoever walks near one there and cut in a level 2 sword's chain of three, and leave alone whoever stays outside the wall", () => {
   const F = globalThis.BL.keepFoesSim, L = globalThis.BL.keepLayout, S = L.STORJ, f = F.posts().findIndex((p) => p.kind === "blueooga"), q = F.posts()[f].post;
-  assert.ok(f >= 0 && F.posts().slice(f).every((p) => p.kind === "blueooga" && p.chase === "storj" && p.post.patrol.length > 2), "the wall keeps them on patrol, after every other enemy");
+  assert.ok(f >= 0 && F.posts().slice(f, f + S.foes.n).every((p) => p.kind === "blueooga" && p.chase === "storj" && p.post.patrol.length > 2), "the wall keeps them on patrol, all twenty together");
   const run = (x, z, steps = 60) => {
     const game = keep.create(), a = { id: 1 };
     game.join(a);
@@ -336,6 +336,50 @@ test("rule: Cold Storj's blue Oogas patrol inside its wall of dice, come after w
   const ox = q.x + (q.x - S.x) * 0.15, oz = q.z + (q.z - S.z) * 0.15, outside = run(ox, oz, 120);
   assert.ok(!L.inStorjWall(ox, oz) && outside.row[10] === 0, "one outside the wall is left alone");
   assert.ok(outside.moved > 5 && outside.cuts.length === 0, "and it walks its patrol meanwhile");
+});
+
+test("rule: Citadel's skeletons patrol the ground round the castle outside its moat, come after whoever walks near one there, and leave alone whoever is inside the walls", () => {
+  const F = globalThis.BL.keepFoesSim, L = globalThis.BL.keepLayout, f = F.posts().findIndex((p) => p.chase === "citadel"), q = F.posts()[f].post;
+  assert.ok(f >= 0 && F.posts().slice(f).every((p) => p.kind === "skeleton" && p.chase === "citadel" && p.post.patrol.length > 2), "the ring keeps them on patrol, after every other enemy");
+  const run = (x, z, steps) => {
+    const game = keep.create(), a = { id: 1 };
+    game.join(a);
+    game.message(a, keep.parse({ t: "pos", x, y: 0, z }));
+    let now = 1e6, row = null, moved = 0, swung = false;
+    for (let i = 0; i < steps; i++) {
+      game.step(now += 100);
+      const r = game.state().land.rows.find((r) => r[0] === f);
+      if (r && row) moved += Math.hypot(r[1] - row[1], r[2] - row[2]);
+      row = r || row;
+      if (row && row[6] >= 0) swung = true;
+    }
+    return { row, moved, swung };
+  };
+  // A few metres out from its post, away from the moat, on the island's ground.
+  const out = Math.hypot(q.x, q.z - L.CASTLE.z), ox = q.x + q.x / out * 6, oz = q.z + (q.z - L.CASTLE.z) / out * 6, near = run(ox, oz, 60);
+  assert.ok(L.byCastle(ox, oz), "that stand is round the castle");
+  assert.ok(near.row[10] === 1 && near.swung, "it hunts the player near it at once and swings at them");
+  // Inside the walls, across the moat from it, it walks its stretch and takes no one.
+  const ix = q.x - q.x / out * 20, iz = q.z - (q.z - L.CASTLE.z) / out * 20, inside = run(ix, iz, 120);
+  assert.ok(!L.byCastle(ix, iz) && inside.row[10] === 0, "one inside the walls is left alone");
+  assert.ok(inside.moved > 5 && !inside.swung, "and it walks its patrol meanwhile");
+});
+
+test("regression: a skeleton that ran a player down stood a moment within reach before it swung; it swings on arriving", () => {
+  const F = globalThis.BL.keepFoesSim, f = F.posts().findIndex((p) => p.kind === "skeleton" && p.chase === "shards"), q = F.posts()[f].post;
+  const game = keep.create(), a = { id: 1 }, px = q.x + 8, pz = q.z, py = q.y ?? 0, reach = F.AI.skeleton.reach - 0.3;
+  game.join(a);
+  game.message(a, keep.parse({ t: "pos", x: px, y: py, z: pz }));
+  let now = 1e6, arrived = -1, swung = -1;
+  for (let i = 0; i < 200 && swung < 0; i++) {
+    game.step(now += 100);
+    const r = game.state().land.rows.find((r) => r[0] === f);
+    if (!r) continue;
+    if (arrived < 0 && Math.hypot(r[1] - px, r[2] - pz) < reach) arrived = i;
+    if (arrived >= 0 && r[6] >= 0) swung = i;
+  }
+  assert.ok(arrived >= 0, "it runs the player down");
+  assert.ok(swung >= 0 && swung - arrived <= 1, `it swings within a step of arriving (arrived ${arrived}, swung ${swung})`);
 });
 test("rule: a saved copy keeps the sailing weapons bought and refuses one it does not know", () => {
   const P = globalThis.BL.keepProgress;
