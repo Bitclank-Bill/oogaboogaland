@@ -72,8 +72,17 @@ publications follow the same limits as signed-in players. Unrelated
 installations, webhook bodies and tokens are never stored.
 
 Removing access withdraws an App-only link and its publications on recheck.
-A separately saved Commons name survives until Chat deletion. A first island
+A separately saved Commons name or profile survives until Chat deletion.
+Chat deletion also clears Chat voice links for someone who never signed in.
+A moderation block preserves the player record needed to lift the block.
+An App-only disconnect retains the numeric ID and today's publish count
+until relink or the first scheduled cleanup after midnight UTC. A first island
 sign-in converts the record to an ordinary island account. Account deletion
 clears the link and publications. The installation number and check time
 remain until uninstall to prevent that grant from silently restoring an
-erased account. The scan also stores a page number and two global times.
+erased account. When deletion precedes discovery, a temporary numeric
+account ID, deletion time and retry time prevent restoration until a scheduled
+GitHub check replaces them with the prior installation number or clears
+them if there was none. No prior sign-in record and a grant predating
+discovery require a fresh install or sign-in. The scan also stores a page
+number, the rollout time and two global times.

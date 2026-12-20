@@ -315,6 +315,13 @@ is needed. A removed or suspended grant ends this watch. Before first
 sign-in it also withdraws the App-only publications. After sign-in the
 ordinary public repository link still works independently.
 
+Discovery uses the island's sign-in eligibility rules, including reserved
+logins and the joining pause. For an owner with no island login record,
+an installation from before automatic discovery began needs a fresh install
+or a first sign-in. An older grant alone cannot tell a first visit from a
+deleted account. Deletion also blocks a grant the scanner has yet to reach.
+Reinstalling keeps the current day's publishing count.
+
 On sign-in, on a push (its webhook), about once a minute while the contributor is on the island, and on a "Check now" press, the Worker makes one conditional
 request for the default branch's head commit (an ETag, so an unchanged repository
 costs nothing against the rate limit). Unchanged: done. Changed: it fetches

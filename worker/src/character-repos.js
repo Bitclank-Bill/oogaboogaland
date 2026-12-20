@@ -23,7 +23,7 @@ import { characterNotice, pushNoticeToRoom, retainNoticeStatements } from "./rev
 import "../../src/js/character-baked.js";
 import CAST_ROWS from "./characters.gen.json" with { type: "json" };
 import { allowed, clientIp, fromSite, getSessionFromRequest, json, readBody } from "./http.js";
-import { openJoining, paused, publishingBlocked } from "./open-joining.js";
+import { accountDecision, openJoining, paused, publishingBlocked } from "./open-joining.js";
 import { excludedContributor } from "./contributor-policy.js";
 import { appConfigured, appJwt, appRead, branchOf, installUrl, readFile, repositoryToken, writeFile } from "./character-app.js";
 
@@ -436,8 +436,13 @@ const stopWatching = async (env, id) => {
   const [gone] = await db.batch([
     db.prepare("SELECT handle, digest FROM character_published WHERE player_id IN (" + only + ")").bind(id),
     db.prepare("DELETE FROM character_published WHERE player_id IN (" + only + ")").bind(id),
+    db.prepare(`INSERT OR REPLACE INTO character_detached_budget
+      SELECT player_id, publish_day, publish_count FROM character_repos
+      WHERE publish_day = unixepoch() / 86400 AND publish_count > 0 AND player_id IN (${only})`).bind(id),
     db.prepare("DELETE FROM character_repos WHERE player_id IN (" + only + ")").bind(id),
-    db.prepare("DELETE FROM players WHERE banned_at IS NULL AND display IS NULL AND id IN (" + only + ")").bind(id),
+    db.prepare(`DELETE FROM players WHERE banned_at IS NULL AND display IS NULL AND id IN (${only})
+      AND NOT EXISTS (SELECT 1 FROM player_profiles WHERE player_id = players.id)
+      AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = players.id)`).bind(id),
     db.prepare("DELETE FROM character_installations WHERE installation_id = ?").bind(id),
   ]);
   if (gone.results.length) {
@@ -462,7 +467,7 @@ const watchInstallation = async (env, jwt, id, installation) => {
     await db.prepare("UPDATE character_installations SET checked_at = unixepoch() WHERE installation_id = ?").bind(id).run();
     return;
   }
-  const row = await db.prepare(`SELECT p.login, p.banned_at, r.repo_id FROM players p
+  const row = await db.prepare(`SELECT p.login, p.banned_at, p.last_login_at, r.repo_id FROM players p
     LEFT JOIN character_repos r ON r.player_id = p.id
     WHERE p.id = ?`).bind(owner.id).first();
   if (row?.banned_at != null || await publishingBlocked(env, owner.id)) {
@@ -474,27 +479,59 @@ const watchInstallation = async (env, jwt, id, installation) => {
     if (previous) await stopWatching(env, id);
     return;
   }
+  if (!row?.last_login_at) {
+    const decision = await accountDecision(env, owner);
+    if (!decision.character || decision.joined && await paused(env, "joining")) {
+      if (previous && decision.fresh && !decision.character) await stopWatching(env, id);
+      return;
+    }
+  }
   const { body } = found;
+  // Old installations predate deletion tracking. Only an existing island
+  // account can adopt one. Repeat this gate in the write in case of erasure.
+  const installed = Math.floor(Date.parse(installation.created_at) / 1000) || 0;
   // Do not replace an existing link or recreate an erased player during
   // discovery. First island login upgrades the same row in place.
   const now = Math.floor(Date.now() / 1000);
   const result = await db.batch([
     db.prepare(`INSERT INTO players (id, login, created_at, last_login_at)
       SELECT ?1, ?2, ?3, 0 WHERE NOT EXISTS (SELECT 1 FROM character_installations WHERE installation_id = ?4 AND player_id IS NULL)
+      AND NOT EXISTS (SELECT 1 FROM character_pending_erasure WHERE player_id = ?1)
+      AND (?6 > (SELECT started_at FROM character_app_scan) OR EXISTS (SELECT 1 FROM players WHERE id = ?1 AND last_login_at > 0))
       AND NOT EXISTS (SELECT 1 FROM character_repos WHERE repo_id = ?5 AND player_id <> ?1)
       ON CONFLICT(id) DO UPDATE SET login = excluded.login WHERE players.banned_at IS NULL AND players.login <> excluded.login`)
-      .bind(owner.id, owner.login, now, id, body.id),
+      .bind(owner.id, owner.login, now, id, body.id, installed),
     db.prepare(`INSERT INTO character_installations (installation_id, player_id, checked_at)
       SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM players WHERE id = ?2 AND banned_at IS NULL)
+      AND NOT EXISTS (SELECT 1 FROM character_pending_erasure WHERE player_id = ?2)
+      AND (?5 > (SELECT started_at FROM character_app_scan) OR EXISTS (SELECT 1 FROM players WHERE id = ?2 AND last_login_at > 0))
       AND NOT EXISTS (SELECT 1 FROM character_repos WHERE player_id = ?2 AND repo_id <> ?4 OR repo_id = ?4 AND player_id <> ?2)
       AND NOT EXISTS (SELECT 1 FROM character_installations WHERE installation_id = ?1 AND player_id IS NULL)
       ON CONFLICT(player_id) DO UPDATE SET installation_id = excluded.installation_id, checked_at = excluded.checked_at`)
-      .bind(id, owner.id, now, body.id),
+      .bind(id, owner.id, now, body.id, installed),
   ]);
   if (!result[1].meta.changes) return;
   if (row && row.login !== owner.login) await dropRenamed(env, owner);
   if (await claim(env, owner.id, now, now - NUDGE_GAP_S))
     await syncRepository(env, owner, { selected: found });
+};
+
+// If an account was erased before its first scan, turn the temporary
+// suppression into the same installation-only record a linked deletion leaves.
+const settleErasure = async (env, jwt, row) => {
+  const db = env.DB, { player_id: id, erased_at: at } = row;
+  await db.prepare("UPDATE character_pending_erasure SET checked_at = unixepoch() WHERE player_id = ?").bind(id).run();
+  const { body } = await github(env, "user/" + id);
+  if (body && (body.id !== id || !NAME.test(body.login))) return;
+  const grant = body && await appRead(jwt, "users/" + body.login + "/installation");
+  if (grant && (grant.account?.id !== id || !positive(grant.id))) return;
+  const writes = [];
+  if (grant && !(Date.parse(grant.created_at) >= (at + 1) * 1000)) {
+    writes.push(db.prepare(`INSERT OR IGNORE INTO character_installations (installation_id, checked_at)
+      SELECT ?, unixepoch() FROM character_pending_erasure WHERE player_id = ? AND erased_at = ?`).bind(grant.id, id, at));
+  }
+  writes.push(db.prepare("DELETE FROM character_pending_erasure WHERE player_id = ? AND erased_at = ?").bind(id, at));
+  await db.batch(writes);
 };
 
 // Bound the work even when a player has not visited in months. Recheck an
@@ -506,7 +543,10 @@ export const scanInstallations = async env => {
   const list = await appRead(jwt, "app/installations?per_page=" + PAGE_SIZE + "&page=" + page);
   if (!Array.isArray(list) || list.length > PAGE_SIZE) throw new Error("Invalid installation list");
   const stale = await db.prepare("SELECT installation_id FROM character_installations WHERE checked_at < unixepoch() - 600 ORDER BY checked_at LIMIT 1").first();
+  await db.prepare("DELETE FROM character_detached_budget WHERE publish_day < unixepoch() / 86400").run();
+  const pending = await db.prepare("SELECT player_id, erased_at FROM character_pending_erasure ORDER BY checked_at LIMIT 1").first();
   const jobs = list.map(item => watchInstallation(env, jwt, item.id, item));
+  if (pending) jobs.push(settleErasure(env, jwt, pending));
   if (stale && !list.some(item => item.id === stale.installation_id)) {
     await db.prepare("UPDATE character_installations SET checked_at = unixepoch() WHERE installation_id = ?").bind(stale.installation_id).run();
     jobs.push(watchInstallation(env, jwt, stale.installation_id));
