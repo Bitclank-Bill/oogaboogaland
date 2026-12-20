@@ -5623,8 +5623,11 @@
     // The walkway is the promenade up to the balustrade's line, its gap at the bridge head included; past it is the deck.
     const landing=salon<0 && landingHeight(pos.x,pos.z,pos.y-avatar.baseY)!==-Infinity;
     const privateFloor=salon<0 && BL.pokerBasement.floorAt(pos.x,pos.z,pos.y-avatar.baseY)!==-Infinity;
+    // A fall can reach the marble before the whole body clears the rail.
+    // Keep its floor through touchdown so freeLanding can find a clear step.
     promenade=privateFloor || landing || galleryLifts.moving || !riding && salon<0 && (promenade || fromTerrace || fromBridge || inTreasury() || westThreshold(pos.x,pos.z)) && !onTerrace(pos.x,pos.z) &&
-      (BL.pokerTerrace.promenadeClear(pos.x,pos.z,pos.x,pos.z,avatar.bodyRadius) || headGap(pos.x,pos.z,avatar.bodyRadius));
+      (BL.pokerTerrace.promenadeClear(pos.x,pos.z,pos.x,pos.z,avatar.bodyRadius) || headGap(pos.x,pos.z,avatar.bodyRadius) ||
+        promenade && (avatar.hop>0 || landed) && !overChapelBridge(pos.x,pos.z) && walkGround(pos.x,pos.z)>-Infinity);
     if(riding || salon>0)crossing=C.ZONE.HALL;
     else crossing=inTreasury()?C.ZONE.HALL:onChapelRoof(pos.x,pos.z,pos.y-avatar.baseY)?C.ZONE.ISLAND:C.worldZone(pos.x,pos.z);
     journey.step(dt,liftNow,calm,salon<0 && !privateFloor && !hallHidden,roofLevel() || riding,sky);
@@ -5879,7 +5882,7 @@
     if (crowdTimer >= 1) { crowdTimer = 0; crowd.setCap(crowdCap()); crowd.makeRoom(playersHere(), camera); }
     mirror.phase.update(dt, elapsed); mirror.body.update(dt); mirror.body.time = mirror.phase.ripples.time;
     const inExit = !promenade && !liftRide && salon<0 && avatar.root.position.y-avatar.baseY<1 && pilot.player && (seatTable < 0 || pendingStand) && Math.abs(avatar.root.position.x) < BL.bifrostModels.WINDOW.halfW
-      && avatar.root.position.z + avatar.bodyRadius > BL.pokerModels.EXIT_Z;
+      && avatar.root.position.z + avatar.bodyRadius > BL.pokerModels.EXIT_Z && avatar.root.position.z <= BL.pokerModels.REAR_WALL_Z;
     if (!inExit) exitHeld = false; else if (!leaving && !exitHeld) leaveFloor();
     // Every table's light fits the lowest renderer tier; selected table goes first.
     const near = selected%hallCount, lights = hallLights;
