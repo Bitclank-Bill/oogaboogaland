@@ -2422,6 +2422,38 @@
     }
     return p.x !== x || p.y !== y || p.z !== z;
   };
+  // Along the promenade the orbit can start on the far side of the mirror's
+  // marble back or inside the ice. Slide the eye up the outside, keeping the
+  // pilot's requested orbit intact for the turn away from the wall.
+  const promenadeView = () => {
+    const a=avatar.root.position, G=BL.pokerGlazing, L=BL.pokerGalleryLifts, B=BL.pokerTreasury.bounds;
+    const feet=a.y-avatar.baseY;
+    // Leave flights beyond the walkway and the galleries' through-ice views alone.
+    if(feet<0 || feet>=B.deck || Math.abs(a.z)>G.TERRACE.endOut || pilot.view!=="orbit" || pilot.looking || pilot.closeMix)return;
+    const p=camera.position,t=camera.target,x=p.x,z=p.z;
+    let weight,eyeX=x,eyeZ=z;
+    if(a.z>G.END_Z){
+      const M=BL.bifrostModels, arch=M.WINDOW.halfW+M.FRAME.band+M.FRAME.course;
+      weight=clamp((arch+pilot.orbit.dist+1-Math.abs(a.x))*.5,0,1);
+      eyeZ=clamp(z,G.SILL.endOuter,G.RAIL.z-.2);
+    }else if(a.z<B.z1+2 && (a.x>B.x1 || a.x<B.x0)){
+      // Both ice returns have a lantern at the corner. Hold the eye
+      // inside that corner until the player walks on towards the lifts.
+      const east=a.x>0,wing=BL.pokerFloor.WEST_EXTENSION,side=east?a.x:-a.x-wing;
+      weight=clamp((B.z1+2-a.z)*.5,0,1)*clamp((L.edge-side)*.5,0,1);
+      const inner=Math.min(G.SILL.outer,side),outer=Math.max(G.RAIL.x,side);
+      eyeX=east?clamp(x,inner,outer):-clamp(-x-wing,inner,outer)-wing;
+      eyeZ=Math.max(z,Math.min(a.z,L.rear));
+    }else return;
+    if(!weight || eyeX===x && eyeZ===z)return;
+    weight*=Math.min(1,(B.deck-feet)*.5);
+    p.x=x+(eyeX-x)*weight;p.z=z+(eyeZ-z)*weight;
+    // Keep the orbit radius even at minimum zoom. Look slightly ahead
+    // when the eye is above the player so a turn keeps its heading.
+    const lost=(x-t.x)**2+(z-t.z)**2-(p.x-t.x)**2-(p.z-t.z)**2;
+    if(lost>0)p.y=t.y+Math.sqrt((p.y-t.y)**2+lost);
+    t.x+=(p.x-x)*.08;t.z+=(p.z-z)*.08;
+  };
   const constrainOrbit = () => {
     const p = camera.position, x = p.x, y = p.y, z = p.z;
     if (!clampCamera(p) || islandView()) return;
@@ -5623,8 +5655,11 @@
     // The walkway is the promenade up to the balustrade's line, its gap at the bridge head included; past it is the deck.
     const landing=salon<0 && landingHeight(pos.x,pos.z,pos.y-avatar.baseY)!==-Infinity;
     const privateFloor=salon<0 && BL.pokerBasement.floorAt(pos.x,pos.z,pos.y-avatar.baseY)!==-Infinity;
+    // A fall can reach the marble before the whole body clears the rail.
+    // Keep its floor through touchdown so freeLanding can find a clear step.
     promenade=privateFloor || landing || galleryLifts.moving || !riding && salon<0 && (promenade || fromTerrace || fromBridge || inTreasury() || westThreshold(pos.x,pos.z)) && !onTerrace(pos.x,pos.z) &&
-      (BL.pokerTerrace.promenadeClear(pos.x,pos.z,pos.x,pos.z,avatar.bodyRadius) || headGap(pos.x,pos.z,avatar.bodyRadius));
+      (BL.pokerTerrace.promenadeClear(pos.x,pos.z,pos.x,pos.z,avatar.bodyRadius) || headGap(pos.x,pos.z,avatar.bodyRadius) ||
+        promenade && (avatar.hop>0 || landed) && !overChapelBridge(pos.x,pos.z) && walkGround(pos.x,pos.z)>-Infinity);
     if(riding || salon>0)crossing=C.ZONE.HALL;
     else crossing=inTreasury()?C.ZONE.HALL:onChapelRoof(pos.x,pos.z,pos.y-avatar.baseY)?C.ZONE.ISLAND:C.worldZone(pos.x,pos.z);
     journey.step(dt,liftNow,calm,salon<0 && !privateFloor && !hallHidden,roofLevel() || riding,sky);
@@ -5727,6 +5762,7 @@
     } else if (photo.active) photo.pose(); else if (telescope.active) telescope.pose(); else if(journey.aboard || journey.moving || journey.watching)journey.view(camera);
     else if(!galleryLifts.moving){
       constrainOrbit();
+      if(pilot.player===avatar && (promenade || roofLevel()))promenadeView();
       if(salon<0 && pilot.player===avatar && !roofLevel())journey.concourse(camera);
     }
     // Inside the moving panorama, keep the full train in range but cull
@@ -5879,7 +5915,7 @@
     if (crowdTimer >= 1) { crowdTimer = 0; crowd.setCap(crowdCap()); crowd.makeRoom(playersHere(), camera); }
     mirror.phase.update(dt, elapsed); mirror.body.update(dt); mirror.body.time = mirror.phase.ripples.time;
     const inExit = !promenade && !liftRide && salon<0 && avatar.root.position.y-avatar.baseY<1 && pilot.player && (seatTable < 0 || pendingStand) && Math.abs(avatar.root.position.x) < BL.bifrostModels.WINDOW.halfW
-      && avatar.root.position.z + avatar.bodyRadius > BL.pokerModels.EXIT_Z;
+      && avatar.root.position.z + avatar.bodyRadius > BL.pokerModels.EXIT_Z && avatar.root.position.z <= BL.pokerModels.REAR_WALL_Z;
     if (!inExit) exitHeld = false; else if (!leaving && !exitHeld) leaveFloor();
     // Every table's light fits the lowest renderer tier; selected table goes first.
     const near = selected%hallCount, lights = hallLights;

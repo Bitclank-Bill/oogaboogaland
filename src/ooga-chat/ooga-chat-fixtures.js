@@ -353,7 +353,8 @@
       const timers = new Set();
       const after = (ms, fn) => { const id = setTimeout(() => { timers.delete(id); if (!closed) fn(); }, ms); timers.add(id); };
       const clear = () => { for (const id of timers) clearTimeout(id); timers.clear(); };
-      const snapshot = () => message({ type: "snapshot", zone, epoch, revision, participants: people, you: you(), connection });
+      const snapshot = () => message({ type: "snapshot", zone, epoch, revision, participants: people, you: you(), connection,
+        ...(r ? { chat: chatInfo(r), roomText: true } : {}) });
       // A delta changes the fixture's own list too, so a resync's snapshot matches it; `skip` leaves a gap.
       const delta = (upsert, remove = [], skip = 0) => {
         const gone = new Set([...remove, ...upsert].map((p) => p.id));
@@ -539,8 +540,16 @@
           epoch++;
           revision = 0;
           people = [...r.cast, ...self()].map((p) => standing(r, p));
-          message({ type: "snapshot", zone, epoch, revision, participants: people, you: you(), connection,
-            chat: chatInfo(r) });
+          snapshot();
+          if (r.id === "fixtureChatOak01" && epoch === 1) {
+            const lines = [[1, "Who’s up for an arcade run?"], [4, "I’m in. Where’s the arcade?"],
+              [3, "East side of the island. Look for the cave with the cabinets."], [5, "Cloud Hopper first? 🍌"],
+              [6, "My best is 38. Someone beat that."], [4, "Found it! Give me two runs 😂"]];
+            lines.forEach(([n, text], i) => {
+              const at = now() - (lines.length - i) * 18000;
+              message({ type: "roomText", chatId: r.id, id: at, at, participantId: `gh:${9000 + n}`, text });
+            });
+          }
           if (level(r, self()[0]?.id)) removedList();
           // A chat the visitor started fills up: one sample listening from the island, then two who ask to speak, one
           // from each app, a moment apart, and later one more listening from Ooga Chat (a fourth to offer co-hosting to).
@@ -636,6 +645,11 @@
           if (closed || !zone) return 0;
           const requestId = ++requests, mine = self()[0], me = mine && people.find((p) => p.id === mine.id);
           after(120, () => {
+            if (type === "roomText" && r && me && fields.chatId === r.id) {
+              const at = now();
+              message({ type, chatId: r.id, id: at, at, participantId: me.id, text: fields.text });
+              return message({ type: "result", requestId, ok: true });
+            }
             // Speaking (#654): a lease for an eligible contributor (`refused` fills the zone), a speaker's microphone
             // state, and back to listening.
             if (type === "setRole") {

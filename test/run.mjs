@@ -20026,6 +20026,7 @@ const oogaChatAppChecks = async () => {
     const chatNow = (b) => b.evaluate(`(() => { const q = (s) => document.querySelector(s), shown = (s) => [...document.querySelectorAll(s)].filter((e) => !e.hidden && e.offsetParent);
       const pop = q(".hc-pop"), r = pop && !pop.hidden ? pop.getBoundingClientRect() : null;
       return { space: q(".oc-chat").dataset.space, rows: shown(".hc-chat-row").map((e) => e.querySelector(".hc-chat-row-title").textContent), start: shown(".hc-chats-head .foot-primary").length,
+        messages: shown('.oc-destinations [aria-pressed="true"]')[0]?.textContent,
         title: q(".hc-room-title")?.textContent || "", chip: shown(".hc-requests").map((e) => e.textContent).join(), foot: shown(".cloud-foot-actions > *").map((e) => e.textContent).join(),
         invite: shown(".hc-invite").length, focus: document.activeElement?.textContent || "", notice: q(".hc-chat-notice")?.textContent || "",
         ranks: [...document.querySelectorAll(".cloud-tile[data-rank]")].map((t) => t.dataset.rank).filter(Boolean).join(), asked: document.querySelectorAll('.cloud-tile[data-request="asked"]').length,
@@ -20053,6 +20054,11 @@ const oogaChatAppChecks = async () => {
     const pressText = (b, selector, words) => b.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.textContent === ${JSON.stringify(words)}).click()`);
     const row = (b, n) => b.evaluate(`document.querySelectorAll(".hc-chat-row")[${n}].click()`);
     const waitFor = async (b, test, ms = 8000) => { let at; for (let t = 0; t < ms && !test(at = await chatNow(b)); t += 200) await b.sleep(200); return at; };
+    const showStage = async (b) => {
+      const first = await waitFor(b, (s) => s.messages === "Room chat");
+      await click(b, ".oc-back");
+      return first.messages;
+    };
     const hostedRuns = {};
     for (const w of [1024, 390]) {
       const run = hostedRuns[w] = {};
@@ -20071,6 +20077,7 @@ const oogaChatAppChecks = async () => {
         await row(b, 0);
         await waitFor(b, (s) => !!s.preview);
         await pressText(b, "dialog.hc-preview button", "Join as listener");
+        run.first = await showStage(b);
         await b.sleep(1200);
         run.joined = await chatNow(b);
         await b.screenshot(join(shots, `chats-order-${w}.png`));
@@ -20080,6 +20087,7 @@ const oogaChatAppChecks = async () => {
         await row(b, 1);
         await waitFor(b, (s) => !!s.preview && s.preview.tag);
         await click(b, "dialog.hc-preview .hc-join-speaker");
+        await showStage(b);
         run.openSpeaking = await waitFor(b, (s) => s.foot.includes("Leave voice"));
         await b.screenshot(join(shots, `chats-open-tag-${w}.png`));
         // Its host offers co-hosting: the card, Accept (a co-host on stage), Leave voice (the card again), Accept again.
@@ -20098,6 +20106,7 @@ const oogaChatAppChecks = async () => {
         await row(b, 0);
         await waitFor(b, (s) => !!s.preview);
         await click(b, "dialog.hc-preview .hc-join-speaker");
+        await showStage(b);
         run.requested = await waitFor(b, (s) => s.foot.includes("Requested · Cancel"));
         run.invited = await waitFor(b, (s) => s.invite === 1);
         await b.screenshot(join(shots, `chats-invite-${w}.png`));
@@ -20129,6 +20138,7 @@ const oogaChatAppChecks = async () => {
         run.arrowed = await b.evaluate(`[...document.querySelectorAll(".hc-zone-card")].map((c) => c.dataset.zone + ":" + c.getAttribute("aria-checked")).join()`);
         await b.key("ArrowLeft");
         await click(b, '.hc-start button[type="submit"]');
+        await showStage(b);
         // The fixture's two samples join and ask about 2 and 3.2 s after the chat opens.
         for (let t = 0; t < 8000 && (await chatNow(b)).chip !== "Requests 2"; t += 200) await b.sleep(200);
         run.hosting = await chatNow(b);
@@ -20173,7 +20183,13 @@ const oogaChatAppChecks = async () => {
         run.cohosted = await waitFor(b, (s) => s.notice === "sample-pebble is co-host now" && /sample-pebble, co-host, speaking/.test(s.tiles));
         await tileMenu(b, "sample-pebble");
         run.cohostMenu = await chatNow(b);
-        await pick(b, "Make speaker");
+        // The first press names the new host. Cancelling leaves the host able to manage the same co-host.
+        await pick(b, "Make host");
+        run.handover = await chatNow(b);
+        run.handover.title = await b.evaluate(`document.querySelector(".hc-handover .hc-pop-head")?.textContent`);
+        await pressText(b, ".hc-pop button", "Cancel");
+        await tileMenu(b, "sample-pebble");
+        await pick(b, "Remove co-host privileges");
         run.madeSpeaker = await waitFor(b, (s) => /sample-pebble, speaking/.test(s.tiles));
         await tileMenu(b, "sample-pebble");
         await pick(b, "Make co-host");
@@ -20251,7 +20267,7 @@ const oogaChatAppChecks = async () => {
       accountVoice: r.contributorList.space === "list" && r.contributorList.accountVoice === 0 && r.hosting.accountVoice > 0 && r.hosting.accountLeave === 0,
       preview: r.preview.preview.title === "Sample Oak's chat" && r.preview.preview.stage === "sample-oak,sample-fern,sample-reed" && /^4 listening · 2 waiting to speak$/.test(r.preview.preview.count)
         && !r.preview.preview.tag && r.preview.preview.inside && !r.cancelled.preview && r.cancelled.focus.startsWith("Sample Oak's chat"),
-      joined: r.joined.space === "on" && r.joined.title === "Sample Oak's chat" && r.joined.foot.includes("Request to speak") && !r.joined.foot.includes("End chat") && r.joined.ranks === "host,cohost" && r.joined.asked === 2
+      joined: r.first === "Room chat" && r.joined.space === "on" && r.joined.title === "Sample Oak's chat" && r.joined.foot.includes("Request to speak") && !r.joined.foot.includes("End chat") && r.joined.ranks === "host,cohost" && r.joined.asked === 2
         && r.joined.names === "sample-oak,sample-fern,sample-reed,sample-wren,sample-kite,sample-lark,sample-heron,sample contributor" && r.joined.rings === "world,chat,world" && /sample-fern, co-host, speaking, reconnecting/.test(r.joined.tiles),
       openStage: r.openSpeaking.invite === 0 && r.openSpeaking.openTag === 1 && r.openSpeaking.captures === 1,
       offer: r.offer.offer === 1 && r.offer.offerHead === "The host invited you to co-host" && r.offer.focus === "Accept" && r.offer.offerInside
@@ -20278,7 +20294,8 @@ const oogaChatAppChecks = async () => {
       approved: /sample-pebble, speaking/.test(r.approved.tiles) && r.approved.chip === "Requests 1",
       menu: r.menu.menu === "View profile,Mute,Move to listener,Make co-host,Remove from chat" && r.menu.cancel && r.menu.popInside,
       muted: /sample-pebble, speaking, muted/.test(r.muted.tiles),
-      cohosting: /sample-pebble, co-host, speaking/.test(r.cohosted.tiles) && r.cohostMenu.menu === "View profile,Move to listener,Make speaker,Make host,Remove from chat"
+      cohosting: /sample-pebble, co-host, speaking/.test(r.cohosted.tiles) && r.cohostMenu.menu === "View profile,Move to listener,Remove co-host privileges,Make host,Remove from chat"
+        && r.handover.title === "Make sample-pebble the host?" && r.handover.focus === "Cancel" && r.handover.popInside
         && /sample-pebble, speaking/.test(r.madeSpeaker.tiles) && !/sample-pebble, co-host/.test(r.madeSpeaker.tiles),
       slotsFull: r.full.disabled === "Make co-host" && r.full.why === "All 3 co-host slots are taken" && r.full.popInside
         && r.heronMenu.menu === "View profile,Withdraw co-host invitation,Remove from chat" && !/heron[^|]*co-host/.test(r.withdrawn.tiles) && r.declined.notice === "sample-otter said not now to co-hosting",
@@ -20330,6 +20347,7 @@ const oogaChatAppChecks = async () => {
       await row(b, 0);
       await waitFor(b, (s) => !!s.preview);
       await pressText(b, "dialog.hc-preview button", "Join as listener");
+      await showStage(b);
     };
     const islandRuns = {};
     for (const w of [1024, 390]) {
@@ -20422,6 +20440,7 @@ const oogaChatAppChecks = async () => {
       const listed = await b.evaluate(`(() => { const rows = [...document.querySelectorAll(".hc-chat-row")]; const start = document.querySelector(".hc-chats-head .foot-button");
         return { first: rows[0]?.classList.contains("hc-chat-mine"), host: rows[0]?.querySelector(".hc-chat-row-host")?.textContent, start: !!start && !start.hidden }; })()`);
       await click(b, ".hc-chat-mine");
+      await showStage(b);
       await b.sleep(2500);
       mine = { ...listed, preview: await b.evaluate(`!!document.querySelector("dialog.hc-preview[open]")`), end: await b.evaluate(`!!document.querySelector(".hc-end")?.offsetParent`),
         title: await b.evaluate(`document.querySelector(".hc-room-title")?.textContent || ""`) };
@@ -22423,7 +22442,11 @@ const hubSeparateBodies = { name: "hub separate bodies", why: "rule: a driven Oo
 // A real arrival adds the default local Ooga (contributors.js `addLocal`, through net.js `prepareLocalCharacter`) and a
 // server-vouched contributor outside the bundle (`addTemporary`, from /api/me) before the crew is built; a debug page adds
 // neither, so this session's page adds both at that moment, beside the bundled cast.
-const GUEST_LIKENESS_INIT = `window.BL={};let guestCast;Object.defineProperty(BL,"contributors",{configurable:true,get:()=>guestCast,set:value=>{guestCast=value;value.addLocal("Ooga");const at=Math.floor(Date.now()/1000)-7200;value.addTemporary({handle:"fixture-temp",joined:at,lastCommit:at},"fixture-temp");}});`;
+// Offline character timestamps age out of the active cast. Seed the same mix of workers, sitters and sleepers every run.
+const activeCastInit = (extra = "") => `window.BL={};let guestCast;Object.defineProperty(BL,"contributors",{
+  configurable:true,get:()=>guestCast,set:value=>{guestCast=value;value.seedDebugActivity();${extra}}
+});`;
+const GUEST_LIKENESS_INIT = activeCastInit(`value.addLocal("Ooga");const at=Math.floor(Date.now()/1000)-7200;value.addTemporary({handle:"fixture-temp",joined:at,lastCommit:at},"fixture-temp");`);
 // Through the real hub wiring: a guest's local likeness is the visitor's own avatar, one body with no NPC of it on the
 // island and so no ghost; a contributor's Ooga keeps its NPC as a ghost track while a separate body stands for it,
 // whoever drives it and whether or not they are signed in.
@@ -23184,8 +23207,9 @@ const hubPetRides = { name: "hub pet rides", why: "regression: a dog leaving a b
     const landed=down(bill),clearOfBed=H.plan.shell.low+H.plan.y-s.floor>pet.feet+0.3;
     B.pilot.navigate({position:{x:s.walkAt.x+3,y:s.floor,z:s.walkAt.z+3},yaw:s.ry,pitch:.5,dist:6});B.advance(3,1/60);const followed=down(bill);
     B.pilot.navigate({position:{x:s.walkAt.x,y:s.floor,z:s.walkAt.z},yaw:s.ry,pitch:.5,dist:6});B.advance(1,1/60);
-    lie(bill);const tipped=H.tip(bill,{x:s.walkAt.x,z:s.walkAt.z,y:s.floor+bill.baseY,floor:s.floor,ry:s.ry,side:H.plan.side},()=>B.crew.standPlayer(bill));
-    B.advance(4,1/60);const tipLanded=tipped&&down(bill);
+    // Let the hub choose a clear landing and release the seat, as it does when a push tips the bed.
+    lie(bill);H.kick(1);B.advance(.1,1/60);const tipped=!!s.fall;
+    B.advance(4,1/60);const tipLanded=tipped&&!bill.camp.seat&&follows(bill);
     return {hatAgain,entered,error,resting,backToHat,jetOff,bare,landed,clearOfBed,followed,tipLanded,feet:pet.feet,mode:pet.mode}; })()`);
   // Another page's Bill, through the real pool, bed and ground: and the yap's target, the nearest live body and never an NPC.
   const remote = await b.evaluate(`(() => { ${setup}
@@ -33718,7 +33742,7 @@ scene("hub", { label: "island layout guest cast", query: "pos=0&net=0", opts: { 
   }
 }] });
 // The server's island world runs on tables baked from the hub (scripts/island-layout.mjs): they must be the hub's own.
-scene("hub", { label: "island layout", query: "pos=0&net=0", steps: [{
+scene("hub", { label: "island layout", query: "pos=0&net=0", opts: { initScript: activeCastInit() }, steps: [{
   name: "island layout", why: "rule: the server's island world runs on the hub's own fire seats, spots, work places and paths, so its Oogas stand where a page's would", run: async (b) => {
     const same = await b.evaluate(`JSON.stringify(BL.scenes.hub.debug.routineLayout()) === JSON.stringify(BL.islandLayout)`);
     record("island layout: src/js/island-layout.js matches the hub it was baked from (run node scripts/island-layout.mjs when it does not)", same);
@@ -33799,7 +33823,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   const now = () => b.evaluate(`(() => { const q = (s) => document.querySelector(s), shown = (s) => [...document.querySelectorAll(s)].filter((e) => !e.hidden && e.offsetParent);
     const pop = q(".hc-pop"), r = pop && !pop.hidden ? pop.getBoundingClientRect() : null, d = q("dialog.hc-preview"), dr = d && d.open ? d.getBoundingClientRect() : null;
     return { space: q("#cloud-panel").dataset.space || "", rows: shown(".hc-chat-row").length, title: q(".hc-room-title")?.textContent || "", chip: shown(".hc-requests").map((e) => e.textContent).join(),
-      foot: shown("#cloud-panel .cloud-foot-actions > *").map((e) => e.textContent).join(), invite: shown(".hc-invite").length, focus: (document.activeElement?.textContent || "").trim().slice(0, 40),
+      reading: !!shown("#cloud-messages").length, foot: shown("#cloud-panel .cloud-foot-actions > *").map((e) => e.textContent).join(), invite: shown(".hc-invite").length, focus: (document.activeElement?.textContent || "").trim().slice(0, 40),
       menu: [...document.querySelectorAll('.hc-pop [role="menuitem"]:not(.hc-pop-cancel)')].map((e) => e.textContent).join(), cancel: !!document.querySelector(".hc-pop .hc-pop-cancel"), queue: [...document.querySelectorAll(".hc-queue-row button")].map((e) => e.getAttribute("aria-label")).join(),
       popInside: !r || r.left >= 0 && r.right <= innerWidth + 1 && r.top >= 0 && r.bottom <= innerHeight + 1, layer: !!(BL.padFocus && BL.padFocus.open()), call: BL.net.state.call,
       toast: q("#message-log li:last-child:not([data-gone]) span")?.textContent || "", tiles: [...document.querySelectorAll("#cloud-roster .cloud-tile")].map((t) => t.getAttribute("aria-label")).join(" | "), wide: document.documentElement.scrollWidth > innerWidth + 1,
@@ -33819,6 +33843,11 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   const press = (selector, words) => b.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.textContent === ${JSON.stringify(words)}).click()`);
   const row = (n) => b.evaluate(`document.querySelectorAll(".hc-chat-row")[${n}].click()`);
   const until = async (test, ms = 8000) => { let at; for (let t = 0; t < ms && !test(at = await now()); t += 200) await b.sleep(200); return at; };
+  const showStage = async () => {
+    const first = await until((s) => s.reading);
+    await press("#cloud-panel .cloud-views button", "Stage");
+    return first.reading;
+  };
   await b.evaluate(`document.getElementById("cloud-tab").click()`);
   const list = await until((s) => s.rows === 2);
   await b.screenshot(join(shots, `list-${w}.png`));
@@ -33828,6 +33857,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
     zones: [...document.querySelectorAll(".hc-zone-card")].map((c) => c.dataset.zone + ":" + c.getAttribute("aria-checked")).join() })`);
   await b.screenshot(join(shots, `start-${w}.png`));
   await click('.hc-start button[type="submit"]');
+  await showStage();
   const hosting = await until((s) => s.chip === "Requests 2");
   // The island's own Join voice leaves a chat for the island's voice, but a host steps down only by handing it over:
   // for them it keeps the chat and says so.
@@ -33857,7 +33887,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   const cohosted = await until((s) => s.toast === "sample-pebble is co-host now" && /sample-pebble, co-host, speaking/.test(s.tiles));
   await tileMenu("sample-pebble");
   const cohostMenu = await now();
-  await pick("Make speaker");
+  await pick("Remove co-host privileges");
   const madeSpeaker = await until((s) => /sample-pebble, speaking/.test(s.tiles));
   await tileMenu("sample-pebble");
   await pick("Make co-host");
@@ -33904,6 +33934,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   await row(0);
   await until((s) => !!s.preview);
   await press("dialog.hc-preview button", "Join as listener");
+  const openedMessages = await showStage();
   const joined = await until((s) => s.space === "on" && s.tiles.length > 0);
   await b.screenshot(join(shots, `order-${w}.png`));
   await click(".hc-leave");
@@ -33912,6 +33943,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   await row(0);
   await until((s) => !!s.preview);
   await click("dialog.hc-preview .hc-join-speaker");
+  await showStage();
   const requested = await until((s) => s.foot.includes("Requested · Cancel"));
   const invited = await until((s) => s.invite === 1);
   await b.screenshot(join(shots, `invite-${w}.png`));
@@ -33923,6 +33955,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   await row(1);
   await until((s) => !!s.preview && s.preview.tag);
   await click("dialog.hc-preview .hc-join-speaker");
+  await showStage();
   const openSpeaking = await until((s) => s.foot.includes("Leave voice"));
   await b.screenshot(join(shots, `open-tag-${w}.png`));
   // Its host offers co-hosting: the card, Accept (a co-host on stage), Leave voice (the card again), Accept again.
@@ -33949,11 +33982,11 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
     ended: ended.space === "list" && !ended.call && ended.toast === "The chat ended",
     preview: preview.preview.title === "Sample Oak's chat" && preview.preview.stage === "sample-oak,sample-fern,sample-reed" && /4 listening · 2 waiting to speak/.test(preview.preview.count)
       && preview.preview.inside && !preview.preview.tag && preview.layer && !cancelled.preview && cancelled.focus.startsWith("Sample Oak's chat"),
-    joined: joined.title === "Sample Oak's chat" && joined.foot.includes("Request to speak") && /co-host/.test(joined.tiles)
+    joined: openedMessages && joined.title === "Sample Oak's chat" && joined.foot.includes("Request to speak") && /co-host/.test(joined.tiles)
       && joined.names === "sample-oak,sample-fern,sample-reed,sample-wren,sample-kite,sample-lark,sample-heron,sample-contributor" && /sample-wren, listening(,| \|)/.test(joined.tiles) && /sample-fern, co-host, speaking, reconnecting/.test(joined.tiles),
     requested: requested.space === "on" && requested.invite === 0, invited: invited.invite === 1 && invited.focus === "Start speaking", speaking: speaking.invite === 0 && speaking.call,
     openStage: openSpeaking.invite === 0 && openSpeaking.openTag === 1 && openSpeaking.foot.includes("Speak") === false,
-    cohosting: /sample-pebble, co-host, speaking/.test(cohosted.tiles) && cohostMenu.menu === "View profile,Move to listener,Make speaker,Make host,Remove from chat"
+    cohosting: /sample-pebble, co-host, speaking/.test(cohosted.tiles) && cohostMenu.menu === "View profile,Move to listener,Remove co-host privileges,Make host,Remove from chat"
       && /sample-pebble, speaking/.test(madeSpeaker.tiles) && !/sample-pebble, co-host/.test(madeSpeaker.tiles),
     slotsFull: full.disabled === "Make co-host" && full.why === "All 3 co-host slots are taken" && full.popInside && !/heron[^|]*co-host/.test(withdrawn.tiles),
     offer: offer.offerHead === "The host invited you to co-host" && offer.focus === "Accept" && offer.offerInside && offer.layer && /\(you\), co-host, speaking/.test(cohosting.tiles),
@@ -33984,7 +34017,7 @@ const hostedIslandView = (phone) => ({ name: phone ? "hosted chats island view p
         faces.push({ off: Math.round(Math.hypot(f.x - x, f.y - y) * 10) / 10, green });
       }
     }
-    return { shown: !!strip && !strip.hidden, live: stage?.dataset.live || "", seq: v ? v.walks.seq : 0, count: v ? v.walks.count : 0, faces, gl: !!document.querySelector("#cloud-panel .iv-gl"),
+    return { reading: !!document.querySelector("#cloud-messages")?.offsetParent, drawing: !!v?.drawing, shown: !!strip && !strip.hidden, live: stage?.dataset.live || "", seq: v ? v.walks.seq : 0, count: v ? v.walks.count : 0, faces, gl: !!document.querySelector("#cloud-panel .iv-gl"),
       wide: document.documentElement.scrollWidth > innerWidth + 1, room: BL.chatCall.room ? BL.chatCall.room.title : "" }; })()`);
   const until = async (test, ms = 10000) => { let at; for (let t = 0; t < ms && !test(at = await now()); t += 200) await b.sleep(200); return at; };
   if (await b.evaluate(`!!BL.chatCall.room`)) { await b.evaluate(`BL.chatCall.leave()`); await b.sleep(300); }
@@ -33994,8 +34027,19 @@ const hostedIslandView = (phone) => ({ name: phone ? "hosted chats island view p
   await b.evaluate(`document.querySelectorAll(".hc-chat-row")[0].click()`);
   await b.sleep(600);
   await b.evaluate(`[...document.querySelectorAll("dialog.hc-preview button")].find((e) => e.textContent === "Join as listener").click()`);
+  const reading = await until((s) => s.room && s.reading);
+  const stage = () => b.evaluate(`document.querySelector("#cloud-panel .cloud-views button").click()`);
+  await stage();
   const map = await until((s) => s.shown && s.count === 2 && s.faces.length === 2 && s.faces.every((f) => f.green > 0));
   await b.screenshot(join(shots, `island-map-${w}.png`));
+  // Room chat hides the map too. Stop drawing and asking for walkers until Stage is visible again.
+  await b.evaluate(`document.querySelector("#cloud-panel .cloud-views button:last-child").click()`);
+  await b.sleep(400);
+  const text = await now();
+  await b.sleep(1500);
+  const idle = await now();
+  await stage();
+  const reopened = await until((s) => s.shown && s.seq > 0);
   // Another tab (Contributing Oogas, there signed in or out): the chat's places stop; back to Ooga Chat, they come again.
   await b.evaluate(`document.getElementById("sheet-toggle").click()`);
   await b.sleep(400);
@@ -34020,10 +34064,11 @@ const hostedIslandView = (phone) => ({ name: phone ? "hosted chats island view p
   await b.evaluate(`__ivLone.dispose()`);
   await b.sleep(300);
   const stopped = drewAlone && await b.evaluate(`!__ivLone.drawing && !window.__ivLast.drawing`);
-  const ok = { stopped, map: map.shown && map.live === "flat" && map.faces.every((f) => f.off < 1 && f.green > 0) && !map.gl && !map.wide,
+  const ok = { stopped, reading: reading.reading && !reading.shown && !reading.drawing,
+    text: text.reading && !text.shown && !idle.drawing && idle.seq === text.seq && reopened.seq > 0, map: map.shown && map.live === "flat" && map.faces.every((f) => f.off < 1 && f.green > 0) && !map.gl && !map.wide,
     paused: hidden === paused && paused > 0, resumed: resumed.seq > paused, flat: flat.mode === "flat" && !flat.toggle && !flat.full, left: !left.shown };
   record(`island hosted chats island view${phone ? " (390 px)" : ""}: a chat with speakers walking its island shows the map with each walker's face ringed where the baked matrix puts them, asks for their places only while it can be seen, keeps to the flat map (no 3D view or full screen on the island, which is the island already), and stops drawing once disposed`,
-    Object.values(ok).every(Boolean), JSON.stringify({ ok, map, paused: [hidden, paused], resumed: resumed.seq, flat }));
+    Object.values(ok).every(Boolean), JSON.stringify({ ok, reading, map, text, idle, paused: [hidden, paused], resumed: resumed.seq, flat }));
 } });
 // Rule (docs/ooga-chat-hosts.md, "Open for the second PR"; chat-copy.js): a speaker in a Main Island chat walks their
 // own Ooga to the chat's copy and back. The page is a file, which never connects by itself, so its own net.js is handed
@@ -34048,7 +34093,7 @@ const hostedChatCopy = (phone) => ({ name: phone ? "hosted chat copy phone" : "h
   })()`);
   const now = () => b.evaluate(`(() => { const g = document.querySelector(".hc-go"), H = BL.scenes.hub.debug, cave = __ooga.pilot.player, p = cave && cave.root.position;
     const others = __ooga.crew.list.filter((c) => c !== __ooga.crew.player);
-    return { go: g && !g.hidden ? { text: g.textContent, disabled: g.disabled, title: g.title } : null, phase: BL.chatCopy.phase, chat: BL.chatCall.room ? BL.chatCall.room.id : "",
+    return { reading: !!document.querySelector("#cloud-messages")?.offsetParent, go: g && !g.hidden ? { text: g.textContent, disabled: g.disabled, title: g.title } : null, phase: BL.chatCopy.phase, chat: BL.chatCall.room ? BL.chatCall.room.id : "",
       sockets: __copyFixture.sockets.map((s) => ({ url: s.url, closed: s.closeCode || 0, travel: s.sent.filter((m) => m === '{"t":"travel"}').length })),
       on: H.copy.on, seals: H.copy.seals, at: p ? [p.x, p.y - cave.baseY, p.z] : null, shown: !!cave && cave.root.visible, npcs: others.filter((c) => c.root.visible).length,
       gorillas: __ooga.clankers.list.filter((e) => e.root.visible).length, voice: !document.getElementById("account-voice").hidden, target: BL.net.state.target,
@@ -34060,6 +34105,8 @@ const hostedChatCopy = (phone) => ({ name: phone ? "hosted chat copy phone" : "h
   await click(".hc-chats-head .foot-primary");
   await b.sleep(300);
   await click('.hc-start button[type="submit"]');
+  await until((s) => s.reading);
+  await click("#cloud-panel .cloud-views button");
   const ready = await until((s) => !!s.go && !s.go.disabled);
   const fits = await b.evaluate(`(() => { const g = document.querySelector(".hc-go"); g.scrollIntoView({ block: "nearest" }); const r = g.getBoundingClientRect(), stage = g.closest(".iv-stage").getBoundingClientRect();
     // Go there stands on the island view, inside its stage; on a phone the footer's buttons (Unmute, the microphone
@@ -46129,7 +46176,40 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
         until(()=>!player.hop,2) && Math.abs(y()-crossing.DECK_Y)<.01 && D.poker.crossing.zone===crossing.ZONE.BRIDGE &&
         Math.abs(p.z)<=crossing.HALF-player.bodyRadius && walk("d",()=>p.x>crossing.HEAD_Z+1,2);
     });
-    return {climbed,crossed,landed,traversed,landedOnDeck,carryOff,overBridge,ontoBridge,backToWalk,bridgeEdges,furnished,bearFooting,bearIce,aisles,bridge,fixed,music,couches,seam,sills,unstuck,followsRail,lanterns,blocked,perched,corner,along,dismounted,leftRail,splash};
+    // Keep walking for a tenth of a second past the cornice to come down
+    // against the rail. At the two ice returns just step off the rail itself.
+    const railFall=(x,z,key,away,ice=false)=>{
+      D.pilot.navigate({position:{x:G.SIDE_X+.1,y:V.FOOT,z:0},yaw:0,pitch:.12,dist:3});
+      __ooga.advance(.1,1/30);
+      D.pilot.navigate({position:{x,y:ice?rail.topY:V.FOOT,z},yaw:0,pitch:.12,dist:3});
+      const code="Key"+key.toUpperCase();
+      hold(key,code,true);
+      const fell=until(()=>player.hop>0,1);
+      if(!ice)__ooga.advance(.1,1/30);
+      hold(key,code,false);
+      if(!fell || !until(()=>!player.hop || __ooga.transitioning,2) || __ooga.transitioning ||
+        D.poker.salon!==-1 || Math.abs(y()-G.TERRACE.top)>.01 || Math.hypot(p.x-x,p.z-z)>4)return false;
+      const u=p.x,v=p.z;
+      const moved=walk(away,()=>Math.hypot(p.x-u,p.z-v)>.5,.5) && !player.hop && Math.abs(y()-G.TERRACE.top)<.01;
+      if(!moved || !ice && x!==0)return moved;
+      // Facing out used to put the eye inside the ice or behind the
+      // entrance mirror. Turn back over the same rail at full zoom too.
+      const orbit=D.pilot.orbit,eye=BL.scenes.poker.camera.position;
+      for(const turn of [0,Math.PI]){
+        orbit.yaw=orbit.tYaw=(ice?-Math.sign(x)*Math.PI/2:Math.PI)+turn;
+        orbit.dist=orbit.tDist=turn?7:4;
+        __ooga.advance(.5,1/30);
+        if(!(Math.hypot(eye.x-p.x,eye.y-y()-1,eye.z-p.z)>2.5))return false;
+        if(ice){
+          if((x<0?eye.x>=G.WEST_X:eye.x<=G.SIDE_X) || BL.scenes.poker.renderOpts.iceAt(eye))return false;
+        }else if(eye.z<=G.SILL.endInner || eye.z>=G.RAIL.z)return false;
+      }
+      return true;
+    };
+    const sideRails=railFall(G.WEST_X-.1,8,"a","d") && railFall(G.SIDE_X+.1,30,"d","a");
+    const iceReturns=railFall(G.WEST_X+.07,-40.2,"a","a",true) && railFall(G.SIDE_X-.07,-40.2,"d","d",true);
+    const southRail=railFall(15,36.9,"s","w") && railFall(0,36.9,"s","w");
+    return {climbed,crossed,landed,traversed,landedOnDeck,carryOff,sideRails,iceReturns,southRail,overBridge,ontoBridge,backToWalk,bridgeEdges,furnished,bearFooting,bearIce,aisles,bridge,fixed,music,couches,seam,sills,unstuck,followsRail,lanterns,blocked,perched,corner,along,dismounted,leftRail,splash};
   })()`);
   record("poker rooftop: walk off the main roof onto the ice deck, traverse its rail and fall into the water; 50 gaming seats, 13 couch cushions and three clear deck aisles",
     Object.values(rooftop).every(Boolean),JSON.stringify(rooftop));
@@ -50790,7 +50870,8 @@ const pokerFloorChecks = (BL) => {
       const hidden = dealer.shown(0)[1] === null;
       tick(.6);
       record("blackjack: six riffles and a cut precede alternating pitches, the dealer looks at the hole card under a ten, and it turns over on the felt",
-        dealer.riffles === 6 && held && firstPass && dealt && hidden && dealer.shown(0)[1] === 4 && dealer.cards === 7);
+        dealer.riffles === 6 && held && firstPass && dealt && hidden && dealer.shown(0)[1] === 4 && dealer.cards === 7,
+        JSON.stringify({ riffles: dealer.riffles, held, firstPass, peeked, dealt, hidden, shown: dealer.shown(0), cards: dealer.cards }));
       dealer.sync(round,true);
       const hit = {...round, signal:{seq:9,seat:0,action:"hit"},
         seats:round.seats.map((p,j)=>j===0 ? {hands:[{cards:[2,3,5]}]} : p)};
@@ -63095,9 +63176,9 @@ const oogaChatChecks = async () => {
       && H.actionsFor(cohost, { id: "gh:5", role: "listener", request: "asked", display: "x" }).map((a) => `${a.approve}/${a.label}`).slice(0, 2).join() === "true/Approve request to speak,false/Decline request",
     nobody: offers({ id: "gh:5", rank: "" }, { id: "gh:6", role: "listener" }) === "",
     // Co-hosting is offered: Make co-host while a slot is free, dimmed with its reason once co-hosts and offers hold all
-    // three; Withdraw for an open offer (no invite to speak over it); Make speaker for a co-host on stage, Make listener off it.
+    // three. Withdraw cancels an open offer. Removing co-host privileges has the same label on and off stage.
     offer: (({ full, free, held, cohostSpeaker, cohostListener }) => free.label === "Make co-host" && !free.disabled && full.disabled === true && full.reason === "All 3 co-host slots are taken"
-      && held === "cohost:false/Withdraw co-host invitation,remove/Remove from chat" && cohostSpeaker === "Make speaker" && cohostListener === "Make listener")({
+      && held === "cohost:false/Withdraw co-host invitation,remove/Remove from chat" && cohostSpeaker === "Remove co-host privileges" && cohostListener === "Remove co-host privileges")({
       free: H.actionsFor({ ...host, slots: 2 }, { id: "gh:5", role: "listener", display: "x" }).find((a) => a.type === "cohost"),
       full: H.actionsFor({ ...host, slots: 3 }, { id: "gh:5", role: "listener", display: "x" }).find((a) => a.type === "cohost"),
       held: H.actionsFor({ ...host, slots: 3 }, { id: "gh:5", role: "listener", request: "cohost", display: "x" }).map((a) => `${a.on === undefined ? a.type : `${a.type}:${a.on}`}/${a.label}`).join(),
@@ -65497,7 +65578,7 @@ const pokerDealChecks = (BL) => {
     const own = { window: { BL: {} } }, read = f => readFileSync(new URL("../src/js/" + f, import.meta.url), "utf8");
     runInNewContext(read("math.js"), own); runInNewContext(read("scene.js"), own);
     own.window.BL.pokerRules = { SEATS: R.SEATS, PLAY: R.PLAY, DEAL: R.DEAL }; own.window.BL.pokerCards = BL.pokerCards;
-    own.PM = {}; for (const k of ["ZONES", "SEATS", "CARD_K", "CARD_W", "CARD_L", "FELT_Y", "RAIL_TOP", "RAIL_B", "DEALER_Z"]) own.PM[k] = P[k];
+    own.PM = {}; for (const k of ["ZONES", "SEATS", "CARD_K", "CARD_W", "CARD_L", "CARD_LIFT", "FELT_Y", "RAIL_TOP", "RAIL_B", "DEALER_Z"]) own.PM[k] = P[k];
     runInNewContext(`(() => { const BL = window.BL, geo = () => ({ verts: [], faces: [], castShadow: true }), turn = { x: 0, y: 0, z: 0 };
       const stub = { scopedMap: () => new Map(), track: () => ({ use() {} }), dieRotationFor: () => turn, geometry: geo,
         pushVert: (g, x, y, z) => { g.verts.push(x, y, z); return g.verts.length / 3 - 1; }, face: (g, i, color) => g.faces.push({ i, color }), cached: f => { let v; return () => v || (v = f()); } };

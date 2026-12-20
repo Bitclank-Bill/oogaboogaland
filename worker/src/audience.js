@@ -28,6 +28,7 @@ import { bridgeFeatures } from "./chat-bridge-protocol.js";
 import { flooding, floodList } from "./protocol.js";
 import { COPY_REVISION, freeCopySeat, SEAT_REVISION } from "./cloud-seats.js";
 import "../../src/js/equipment-wardrobe.js";
+import "../../src/js/chat-policy.js";
 import "../../src/js/emoji-data.js";
 import "../../src/js/reaction-policy.js";
 import { CLEANUP_BACKLOG_MAX, createMediaBroker, MEDIA_BODY_MAX } from "./audience-media.js";
@@ -229,6 +230,9 @@ export class Audience extends DurableObject {
     this.reactBuckets = new Map();
     this.zoneBuckets = new Map();
     this.reactSeq = 0;
+    this.textBuckets = new Map();
+    this.textReceipts = new Map();
+    this.textSeq = 0;
     this.cloudsSig = null;
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     ctx.blockConcurrencyWhile(async () => {
@@ -554,6 +558,32 @@ export class Audience extends DurableObject {
     return true;
   }
 
+  // Hosted chat only. Anyone joined can speak in text. Keep only a bounded retry window in memory,
+  // never a transcript in the snapshot, socket attachments or storage.
+  roomText(c, msg) {
+    if (this.roles.ended || c.zone !== this.zoneOf() || this.roles.isRemoved(c.id) || msg.chatId !== this.chat.id)
+      return { ok: false, code: "not_allowed" };
+    const policy = globalThis.BL.chatPolicy;
+    if (typeof msg.clientId !== "string" || !/^[\w-]{1,64}$/.test(msg.clientId) || policy.error(msg.text))
+      return { ok: false, code: "malformed" };
+    const key = c.id + "/" + msg.clientId, text = policy.text(msg.text), previous = this.textReceipts.get(key);
+    if (previous) return previous === text ? { ok: true } : { ok: false, code: "conflict" };
+    const now = Date.now();
+    if (this.textBuckets.size >= 4096 && !this.textBuckets.has(c.id)) this.textBuckets.delete(this.textBuckets.keys().next().value);
+    if (!this.bucket(this.textBuckets, c.id, 0.5, 3, now) || !this.zoneReaction(c.zone, now))
+      return { ok: false, code: "rate_limited", retryable: true };
+    this.textReceipts.set(key, text);
+    if (this.textReceipts.size > 100) this.textReceipts.delete(this.textReceipts.keys().next().value);
+    this.textSeq = Math.max(now, this.textSeq + 1);
+    const frame = JSON.stringify({ type: "roomText", chatId: this.chat.id, id: this.textSeq, participantId: c.id, at: now, text });
+    for (const who of this.model.conns.values()) {
+      if (who.zone !== c.zone || who.authUntil <= now || this.roles.isRemoved(who.id)) continue;
+      const ws = this.sockets.get(who.connId);
+      if (ws) this.send(ws, frame);
+    }
+    return { ok: true };
+  }
+
   /** A transient reaction (#668): anyone in a zone, listener or speaker; the native policy's emoji; never kept. */
   react(c, emoji) {
     if (!c.zone) return { ok: false, code: "zone_required" };
@@ -581,7 +611,7 @@ export class Audience extends DurableObject {
   snapshotFor(c) {
     const snap = this.model.snapshot(c.zone);
     return { type: "snapshot", zone: c.zone, epoch: snap.epoch, revision: snap.rev, participants: snap.rows.map((row) => appRow(row, c.id)),
-      ...(this.chat ? { chat: this.chatInfo() } : {}), you: this.youFor(c.connId), connection: c.connId, limits: { listeners: this.limits.listeners, chatSpeakers: this.limits.chatSpeakers },
+      ...(this.chat ? { chat: this.chatInfo(), roomText: true } : {}), you: this.youFor(c.connId), connection: c.connId, limits: { listeners: this.limits.listeners, chatSpeakers: this.limits.chatSpeakers },
       features: AUDIENCE_FEATURES };
   }
 
@@ -828,7 +858,7 @@ export class Audience extends DurableObject {
       return;
     }
     if (msg.type === "setRole" || msg.type === "setMic" || msg.type === "reaction" || msg.type === "hand" || this.roles && CHAT_OPS.has(msg.type)
-      || this.chat && (msg.type === "handoff" || msg.type === "redeem")) return this.onRequest(c, msg);
+      || this.chat && (msg.type === "handoff" || msg.type === "redeem" || msg.type === "roomText")) return this.onRequest(c, msg);
   }
 
   async onJoin(c, msg) {
@@ -876,6 +906,7 @@ export class Audience extends DurableObject {
     // A retried request gets its first answer again, whatever has happened since.
     const kept = this.replies.get(c.connId);
     if (kept && kept.has(msg.requestId)) { this.send(this.sockets.get(c.connId), kept.get(msg.requestId)); return; }
+    if (msg.type === "roomText") return this.result(c.connId, msg.requestId, this.roomText(c, msg));
     let outcome;
     if (msg.type === "setMic") {
       outcome = this.model.setMic(c.connId, msg.muted === true);
@@ -1506,6 +1537,8 @@ export class Audience extends DurableObject {
 
   /** The chat ends: everyone hears so, every socket closes, and it leaves the directory. */
   async endChat(reason) {
+    this.textReceipts.clear();
+    this.textBuckets.clear();
     this.notify(null, { kind: "ended", reason });
     for (const connId of [...this.sockets.keys()]) this.close(connId, CLOSE.ended, "ended");
     this.model.expire(Infinity);

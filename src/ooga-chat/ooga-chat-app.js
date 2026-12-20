@@ -172,8 +172,15 @@
       listening = null;
       listen(kept);
     };
+    let profiles = null, profileControls = null, profileId = null;
+    const syncProfileParticipant = () => {
+      const row = state.room && state.session && state.audience.status === "live" && profileId &&
+        state.audience.list.find((p) => p.id === profileId);
+      profileControls.update(ctx, row, state.session?.identity.participant);
+    };
     const set = (patch) => {
       state = { ...state, ...patch, voice: media.state };
+      if (profiles?.node?.open && (patch.audience || "room" in patch || "session" in patch)) syncProfileParticipant();
       if (renamed) queueMicrotask(renameTile);
       shell.update(state);
       bar.update(state);
@@ -216,6 +223,16 @@
       if (!key) return hear("off");
       feed = adapter.audience(state.boot, {
         message(msg) {
+          if (room !== state.room) return;
+          if (msg?.type === "roomText") {
+            const line = BL.oogaChatRoster.roomLine(room, msg, roster.get(msg.participantId));
+            if (!line || room.lines.some((item) => item.id === line.id)) return;
+            // Keep what we heard even before the messages panel has loaded.
+            if (room.lines.length === BL.oogaChatCommons.KEEP) room.lines.shift();
+            room.lines.push(line);
+            for (const fn of heardChat) fn({ type: "roomText", line });
+            return;
+          }
           if (msg && msg.type === "reaction") {
             if (reactionBars && msg.zone === state.zone && typeof msg.participantId === "string" && typeof msg.emoji === "string" && BL.reactionPolicy.valid(msg.emoji))
               for (const fn of pops) fn(msg.participantId, msg.emoji);
@@ -240,6 +257,7 @@
           const result = roster.apply(msg);
           if (result === "gap") feed.resync();
           if (result === "applied") {
+            if (room && msg.type === "snapshot") room.textReady = msg.roomText === true;
             refused = 0;
             hear("live");
             // After the roster, so a new connection's voice starts from the list the views now show.
@@ -274,7 +292,8 @@
     // A chat chosen from the list, or left (`kind` says why: ended, removed, or null for Leave).
     const enterRoom = (entry) => {
       if (!state.session || state.room?.id === entry.id) return;
-      state = { ...state, room: { id: entry.id, title: entry.title, zone: entry.zone, principal: state.session.identity.principal, you: null }, zone: BL.chatHosts.rosterZone(entry.zone) };
+      state = { ...state, room: { id: entry.id, title: entry.title, zone: entry.zone, principal: state.session.identity.principal,
+        you: null, lines: [], textReady: false }, zone: BL.chatHosts.rosterZone(entry.zone) };
       listen();
       set({});
     };
@@ -394,10 +413,17 @@
     // Character Profiles (src/js/character-profile.js): one dialog a page, its code fetched on the first opening (the
     // `profile` chunk, and the `live` chunk with the game's renderer for its 3D Ooga). A name saved there is the
     // island's display name, which the island announces back (the Commons' `renamed`); the account is read again too.
-    let profiles = null;
     const openProfile = async (handle, options = {}) => {
       try { await BL.oogaChatChunks.load("profile"); } catch { return false; }
+      profileControls ||= BL.audienceTiles.profileControls();
+      // Stage tiles and room messages carry the participant id. The Commons carries only a GitHub login.
+      const login = handle.toLowerCase();
+      profileId = options.participantId || state.audience.list.find((p) => p.id.startsWith("gh:") && p.login.toLowerCase() === login)?.id;
+      syncProfileParticipant();
       profiles ||= BL.characterProfile.create({
+        accountMarks: true,
+        badge: profileControls.badge,
+        volume: profileControls.volume,
         load: (who) => adapter.profile(who),
         save: async (body) => {
           const answer = await adapter.saveProfile(body);
@@ -435,15 +461,15 @@
           return result;
         } },
       contributors: () => adapter.contributors(),
-      reactions: { bars, lower: () => link.setHand(false, link.state.handTone), onPop(fn) { pops.add(fn); return () => pops.delete(fn); } },
+      reactions: { bars, get picker() { return reactionBars; }, lower: () => link.setHand(false, link.state.handTone), onPop(fn) { pops.add(fn); return () => pops.delete(fn); } },
       // The island a chat's Go there opens (the bootstrap's `island`), or null.
       island: () => state.mode === "live" && state.boot ? state.boot.island || null : null,
       chats: { call: (name, ...a) => adapter[name](state.boot, ...a), open: enterRoom, leave: (kind = null) => leaveRoom(kind),
         request: (type, fields) => feed && state.room ? feed.request(type, fields) : 0, hear(fn) { heardChat.add(fn); return () => heardChat.delete(fn); } } };
-    // Every visit opens on the chats; The Commons opens from the menu.
+    // Everyone in a room can use its text chat. The Commons keeps its own membership gate.
     shell = BL.oogaChatShell.create({ root, ctx, selected: "chat", tabs: [
       { id: "chat", label: "Ooga Chat", icon: "cloud", visible: () => true, view: chat },
-      { id: "commons", label: "The Commons", icon: "chat", visible: contributor, view: deferred("The Commons", "panels", "commons") }
+      { id: "commons", label: "The Commons", icon: "chat", visible: () => contributor() || !!(state.mode === "live" && state.session && state.room), view: deferred("Messages", "panels", "commons") }
     ] });
     menu = BL.oogaChatMenu.create({ root, ctx, shell, install: () => device.install() });
     bar = deviceBar(ctx);
