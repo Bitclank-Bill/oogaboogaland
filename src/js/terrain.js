@@ -1723,17 +1723,17 @@
     // Reveal mesh and fragment pool are arguments so no surviving closure retains them.
     // Clipped cells often have identical triangle lists even when no two vertices
     // coincide. Intern the local indices exactly, retaining full precision positions.
-    const triangleLayouts = new Map();
+    const triangleLayouts = new Map(), singleCuts = new Map();
     const sharedTriangles = indices => {
       let hash = 0;
       for (const i of indices) hash = (Math.imul(hash, 31) + i) | 0;
       search: while (triangleLayouts.has(hash)) {
         const layout = triangleLayouts.get(hash++);
-        if (layout.length !== indices.length) continue;
-        for (let i = 0; i < indices.length; i++) if (layout[i] !== indices[i]) continue search;
+        if (layout.i.length !== indices.length) continue;
+        for (let i = 0; i < indices.length; i++) if (layout.i[i] !== indices[i]) continue search;
         return layout;
       }
-      const layout = new Uint16Array(indices);
+      const layout = { i: new Uint16Array(indices) };
       triangleLayouts.set(hash, layout);
       return layout;
     };
@@ -1820,7 +1820,7 @@
       }
       const sightOffset = windowSightIndices.length;
       for (const id of planeIds) windowSightIndices.push(id);
-      const piece = { vertices: null, triangles: { i: sharedTriangles(triangles) }, sightOffset, sightCount: planeIds.length, cuts: cut.cuts, color: PALETTE[cut.color], matrixCave: cut.matrixCave, minX: cut.minX, minY: cut.minY, minZ: cut.minZ, maxX: cut.minX + UNIT, maxY: cut.minY + UNIT, maxZ: cut.minZ + UNIT  };
+      const piece = { vertices: null, triangles: sharedTriangles(triangles), sightOffset, sightCount: planeIds.length, cuts: cut.cuts, color: PALETTE[cut.color], matrixCave: cut.matrixCave, minX: cut.minX, minY: cut.minY, minZ: cut.minZ, maxX: cut.minX + UNIT, maxY: cut.minY + UNIT, maxZ: cut.minZ + UNIT  };
       windowColumns[column].push(piece);
       pool.pieces.push(piece, vertexStart, pool.vertices.length);
       windowFragmentCount++;
@@ -1829,8 +1829,19 @@
     for (const cut of windowCuts.values()) {
       const column = cut.gx * SZ + cut.gz;
       if (!windowColumns[column]) windowColumns[column] = [];
+      // Clipping is over. Many cubes now refer to the same single frustum.
+      if (cut.cuts.length === 1) {
+        const planes = cut.cuts[0], shared = singleCuts.get(planes);
+        if (shared) cut.cuts = shared;
+        else singleCuts.set(planes, cut.cuts);
+      }
       for (const polygons of cut.fragments) { yield* pause(slice); addFragment(cut, polygons, column, windowGeometry, fragmentPool); }
+      // Later neighbours only check membership of windowCuts. Drop the clipped
+      // polygons before allocating the final vertex buffer.
+      cut.fragments = null;
     }
+    singleCuts.clear();
+    windowCuts.clear();
     // Fragment vertices still share one contiguous buffer.
     const vertexPool = new Float64Array(fragmentPool.vertices), pieces = fragmentPool.pieces;
     for (let n = 0; n < pieces.length; n += 3) { if (due(slice, 63)) yield* pause(slice);
@@ -1839,7 +1850,6 @@
     fragmentPool.vertices.length = fragmentPool.pieces.length = 0;
     triangleLayouts.clear();
     roomAxes.clear();
-    windowCuts.clear();
     const windowSightPlanes = new Float64Array(windowSightValues), windowSightRefs = new Uint32Array(windowSightIndices);
     windowSightIds.clear(); windowSightExact.clear(); windowSightValues.length = windowSightIndices.length = 0;
     // Walkable height is the lowest run's top.
@@ -2093,11 +2103,15 @@
     const windowOffset = geometry.verts.length / 3;
     for (const value of windowGeometry.verts) { if (due(slice, 63)) yield* pause(slice); geometry.verts.push(value); }
     for (const face of windowGeometry.faces) { if (due(slice, 63)) yield* pause(slice);
-      const { cutawayColumn, ...renderFace } = face, pathKey = cutawayPathKeys[cutawayColumn];
-      geometry.faces.push({ ...renderFace, i: face.i.map((i) => i + windowOffset),
+      const { i, color, emissive, headquartersWindowReveal, windowIndex, cutawayColumn, matrixCave, matrixLocalGlyphSurface } = face;
+      const pathKey = cutawayPathKeys[cutawayColumn];
+      // The staging mesh has no other reader. Adopt its index list in place.
+      for (let k = 0; k < i.length; k++) i[k] += windowOffset;
+      geometry.faces.push({ i, color, emissive, headquartersWindowReveal, windowIndex, matrixCave, matrixLocalGlyphSurface,
         cutawayPathKey: pathKey, cutawayPathBottom: pathKey ? cutawayPathBottoms[cutawayColumn] : undefined,
         cutawayWindowMask: birdseyeWindowMask[cutawayColumn], cutawayWindowColumn: birdseyeWindowMask[cutawayColumn] ? cutawayColumn : -1 });
     }
+    windowGeometry.verts.length = 0;
     // Every ramp and window is appended before indices are compacted for the consumers below.
     yield* compactVerticesSteps(geometry, slice);
     const rockCaves = yield* compactCaveLabelsSteps(matrixCaves, geometry, grid, UNIT, ORIGIN, slice);
