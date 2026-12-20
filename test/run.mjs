@@ -23604,6 +23604,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
     const room = door.room, key = room.roomKey, sign = door.node, solids = H.solids.props.stats.nodes;
     const card = document.querySelector(".hq-claim"), main = card.querySelector("nav button");
     const all = keys.length === H.hangingSigns.length - 1 && H.hangingSigns.every(d =>
+      d.node.geometry.glassFaces > 0 && d.node.geometry.glassFaces < d.node.geometry.faces.length &&
       keys.includes(d.room.roomKey) === (d.node.geometry.roomLifehashSign.lines[0] !== "45431C0C"));
     const [lower, upper] = H.mattresses.filter(bed => bed.room === room);
     const previous = [lower.sleeper, upper.sleeper].filter(Boolean);
