@@ -352,3 +352,7 @@ Everything audience protocol 1 has (docs/ooga-chat-app.md), with these differenc
 - **Limits.** Control actions share the socket's existing bucket (10 a second, burst 20); a request at most once every
   10 s an identity, 60 s after a decline; one chat started an account every 5 minutes; a title through the island's
   `chat-policy.js`.
+
+### Gameplay signaling
+
+The authenticated media route accepts `gameplay` only inside a Go Live room. The island host publishes one picture and one game-audio track. Each viewer negotiates a separate receive session after Watch gameplay. The server binds each negotiation to the current socket. The room reserves at most 25 seats including in-flight negotiations, expires incomplete negotiations after 30 seconds and releases them on close. A paused or stopped publication drains all of its viewers. The stage, voice leases and room text continue. Stop gameplay converts the chat to Voice Only and releases the directory reservation.

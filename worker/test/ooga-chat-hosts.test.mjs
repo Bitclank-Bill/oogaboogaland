@@ -1130,3 +1130,61 @@ test("the bridge's /catalog: only Ooga Chat's edge of the same environment, answ
   assert.equal(off.status, 404, "no catalog bound: the island's own catalog_disabled");
   assert.equal((await off.json()).error, "catalog_disabled");
 });
+
+test("gameplay reserves the last seat once, releases failed peers and pauses without ending stage voice", async () => {
+  now += START_GAP_MS;
+  const w = await world(), { chat } = await startChat(w.env, host(1), { title: "Watch", zone: "live" }, true);
+  const island = await connect(w, chat.id, 1, { principal: "ob_1" }), a = w.objects.get(chatName(chat.id)).a;
+  const app = await connect(w, chat.id, 1), viewers = [];
+  for (let n = 10; n < 36; n++) viewers.push(await connect(w, chat.id, n));
+  const { createGameplay } = await import("../src/chat-gameplay.js");
+  let sessions = 0, uploads = 0, refuse = false;
+  const sdp = "v=0\r\n", sfu = {
+    async newSession() { return { sessionId: String(++sessions) }; },
+    async newTracks(session, { tracks }) {
+      if (refuse) throw Error("SFU unavailable");
+      const upload = tracks[0].location === "local";
+      if (upload) uploads++;
+      else assert.ok(tracks.every((t) => t.sessionId === "1"));
+      return { tracks: tracks.map((t, i) => ({ ...t, mid: String(i) })), sessionDescription: { type: upload ? "answer" : "offer", sdp } };
+    },
+    async renegotiate() {},
+  };
+  a.gameplay = createGameplay(a, sfu);
+  const call = (p, action, extra = {}) => a.gameplay.request(a.model.conns.get(p.connId),
+    { action, token: "token123", sdp, mids: ["0", "1"], playable: true, mbps: 2, ...extra });
+  assert.equal((await call(app, "publish")).status, 403);
+  assert.equal((await call(island, "publish")).status, 200);
+  await call(island, "ready");
+  assert.equal((await call(viewers[0], "watch", { mbps: 0.1 })).status, 409);
+  assert.equal((await call(viewers[0], "watch", { playable: false })).status, 409);
+  assert.equal(sessions, 1);
+  refuse = true;
+  assert.equal((await call(viewers[0], "watch")).status, 503);
+  refuse = false;
+  const answers = await Promise.all(viewers.map((p) => call(p, "watch")));
+  assert.equal(answers.filter((r) => r.ok).length, 25);
+  assert.equal((await answers[25].json()).error.code, "viewers_full");
+  for (const p of viewers.slice(0, 25)) {
+    assert.ok((await call(p, "answer")).ok);
+    assert.ok((await call(p, "ready")).ok);
+  }
+  a.gameplay = createGameplay(a, sfu);
+  await a.gameplay.restore();
+  assert.equal(a.gameplay.info().full, true);
+  assert.ok((await call(viewers[0], "close")).ok);
+  assert.ok((await call(viewers[25], "watch")).ok);
+  a.gameplay.sweep(now + 31000);
+  assert.equal(a.gameplay.info().full, false);
+  assert.equal(uploads, 1);
+  await ask(island, { type: "setRole", role: "speaker" });
+  const lease = a.model.conns.get(island.connId).lease;
+  assert.ok(lease);
+  await call(island, "pause");
+  assert.equal(a.chatInfo().gameplay.phase, "paused");
+  assert.equal((await call(viewers[1], "watch")).status, 409);
+  await call(island, "stop");
+  assert.equal(a.chatInfo().zone, "none");
+  assert.equal(a.model.conns.get(island.connId).lease, lease);
+  assert.equal(a.roles.ended, false);
+});

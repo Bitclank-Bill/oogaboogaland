@@ -103,3 +103,7 @@ GitHub check replaces them with the prior installation number or clears
 them if there was none. No prior sign-in record and a grant predating
 discovery require a fresh install or sign-in. The scan also stores a page
 number, the rollout time and two global times.
+
+### Go Live pilot
+
+Only after the host presses Start in the island panel can the browser publish the game picture and game audio through the existing Realtime SFU. Watching is opt-in. Stage voice stays on the existing voice path. Gameplay does not request a microphone, desktop, camera or system audio. The chat object keeps the active connections, negotiation identifiers and SFU session IDs for access control and cleanup. Failed negotiations expire after 30 seconds. On close the object drops the entry and retires its tracks through the existing media cleanup queue. No recording or playback archive is created.

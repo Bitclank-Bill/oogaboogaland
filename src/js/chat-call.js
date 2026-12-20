@@ -206,7 +206,7 @@
       if (next === "removed" || next === "ended") return leave(next);
       setStatus(next === "signed-out" ? "reconnecting" : next);
     } }, entry.id);
-    feed.zone(entry.zone);
+    feed.zone(BL.chatHosts.rosterZone(entry.zone));
     emit();
   };
   // The chat left (`kind`: "ended" or "removed" for the chat's own word, null for Leave): its socket and voice end, the

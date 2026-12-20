@@ -130,7 +130,7 @@ const SOCKET_HEADERS = ["upgrade", "connection", "sec-websocket-key", "sec-webso
  * principal from its session) is checked, then handed to the Audience object as `x-audience-principal`, the only
  * identity it reads. Nothing a browser sent passes: the edge built this request, and only the WebSocket headers go on.
  */
-const MEDIA_OP = /^(ice|renegotiate|leave|receive\/(open|sync|close)|publish\/(open|offer|ready|close))$/;
+const MEDIA_OP = /^(gameplay|ice|renegotiate|leave|receive\/(open|sync|close)|publish\/(open|offer|ready|close))$/;
 /**
  * The Commons through the bridge (#670): only a GitHub principal the edge found eligible, and only with the island's
  * `commons` switch; handed to the island's Room as a community member (`x-community-member`), never a player.

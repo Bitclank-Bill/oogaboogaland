@@ -23,7 +23,7 @@ const endedSocket = () => {
 };
 const BODY_MAX = 512;
 const MEDIA_BODY_MAX = 256 * 1024;
-const MEDIA_OP = /^(ice|renegotiate|leave|receive\/(open|sync|close)|publish\/(open|offer|ready|close))$/;
+const MEDIA_OP = /^(gameplay|ice|renegotiate|leave|receive\/(open|sync|close)|publish\/(open|offer|ready|close))$/;
 const SOCKET_HEADERS = ["upgrade", "connection", "sec-websocket-key", "sec-websocket-version", "sec-websocket-extensions"];
 
 /** The island account as a chat's principal (audience.js `readPrincipal`). */

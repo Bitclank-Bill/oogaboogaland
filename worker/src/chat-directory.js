@@ -100,6 +100,7 @@ export class ChatDirectory extends DurableObject {
   async update(id, entry) {
     const c = this.chats.get(id);
     if (!c || !entry) return { ok: false };
+    if (entry.zone === "none") c.zone = "none";
     c.speakers = count(entry.speakers);
     c.listeners = count(entry.listeners);
     const info = hostInfo(entry.host);

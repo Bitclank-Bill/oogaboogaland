@@ -19,6 +19,7 @@
 // Close codes: 4401 the session ended or needs checking again, 4426 another protocol revision, 4429 full or too many
 // tabs, 4400 an unreadable frame. The Room relays the same roster to the island's panel in its own shape (room-audience.js).
 
+import { createGameplay } from "./chat-gameplay.js";
 import { DurableObject } from "cloudflare:workers";
 import { appRow, createAudience, DEFAULT_LIMITS, FANOUT_DEFAULT, ID, isZone, ZONES, zoneReactHz } from "./audience-model.js";
 import { decideCapability } from "./chat-capability.js";
@@ -167,6 +168,7 @@ export class Audience extends DurableObject {
     this.sfuFails = [];
     this.sfuOkAt = 0;
     this.media = createMediaBroker(this);
+    this.gameplay = createGameplay(this);
     this.sourcesSig = "";
     // #667: retirements the Room waits on, and whether each zone had listeners when the Room was last told.
     this.pendingWas = new Set();
@@ -219,6 +221,7 @@ export class Audience extends DurableObject {
       this.model.commit();
       for (const zone of ZONES) this.model.zones[zone].rev = meta.revs && Number.isSafeInteger(meta.revs[zone]) ? meta.revs[zone] : 0;
       await this.media.restore();
+      await this.gameplay.restore();
       // What the listeners already heard: a word from the Room that changes nothing tells nobody to sync.
       this.media.settle();
       // The list the Room was last told, kept: a wake sends only what changed meanwhile (a deployment that dropped every
@@ -540,7 +543,7 @@ export class Audience extends DurableObject {
       next = Math.min(next, c.authUntil);
     }
     // Media cleanup retries even after every client has gone; a chat wakes for a lapsing invite or its held host.
-    next = Math.min(next, this.media.nextCleanup());
+    next = Math.min(next, this.media.nextCleanup(), this.gameplay.next());
     if (this.roles) next = Math.min(next, this.roles.nextAt(), this.model.quietUntil());
     // Someone on the stage: look for a silent connection every SWEEP_MS (`sweepSilent`).
     if (this.chat && this.roles && !this.roles.ended && this.stageHeld()) next = Math.min(next, Date.now() + SWEEP_MS);
@@ -552,6 +555,7 @@ export class Audience extends DurableObject {
 
   async alarm() {
     const now = Date.now();
+    this.gameplay.sweep(now);
     this.sweepSilent(now);
     if (this.roles && !this.roles.ended) await this.rolesTick(now);
     if (this.model.expire(now).length) await this.saveQuiet();
@@ -639,6 +643,7 @@ export class Audience extends DurableObject {
    * `since`: when it went (its last frame, for a drop noticed late), which its holds count from.
    */
   drop(connId, quiet = false, since = Date.now()) {
+    this.gameplay.drop(connId);
     const was = this.model.conns.get(connId), R = this.roles;
     const hold = quiet && was && R && !R.ended && !R.isRemoved(was.id) && (was.lease && was.lease.state === "active" || !!R.rankOf(was.id));
     // Reconnecting for as long as their place is held: a minute on the stage, the host's role its own hold.
@@ -717,7 +722,7 @@ export class Audience extends DurableObject {
     // speaker's socket (and takes its lease) that keeps calling. Not eligible, nothing runs on, and the hourly check
     // stays the backstop for a revocation that was missed.
     if (who.eligible && who.authUntil > conn.authUntil) { conn.authUntil = who.authUntil; this.save(conn.connId); }
-    const res = await this.media.request(op, conn, body);
+    const res = op === "gameplay" ? await this.gameplay.request(conn, body) : await this.media.request(op, conn, body);
     this.inspect.count(res.status < 400 ? "media" : res.status === 429 || res.status === 503 ? "mediaBusy" : "mediaRefused");
     this.inspect.tick();
     await this.scheduleAlarm();
@@ -932,7 +937,7 @@ export class Audience extends DurableObject {
 
   chatInfo() {
     const { id, title, zone, startedAt } = this.chat;
-    return { id, title, zone, startedAt, host: this.roles.host, cohosts: this.roles.cohosts, offers: this.roles.offers, open: this.roles.open };
+    return { id, title, zone, startedAt, ...(zone === "live" ? { gameplay: this.gameplay.info() } : {}), host: this.roles.host, cohosts: this.roles.cohosts, offers: this.roles.offers, open: this.roles.open };
   }
 
   /** The chat's own word changed (its host, co-hosts, an open stage): everyone in it hears `{ type: "chat", chat }`. */
@@ -989,6 +994,7 @@ export class Audience extends DurableObject {
   tellYouId(id, reason = "") { const p = this.model.people.get(id); if (p) for (const connId of p.conns.keys()) this.tellYou(connId, reason); }
 
   async rolesChanged() {
+    this.gameplay.sweep(Date.now());
     await this.ctx.storage.put("roles", this.roles.save());
     this.listed();
   }
@@ -1296,6 +1302,7 @@ export class Audience extends DurableObject {
 
   /** The chat ends: everyone hears so, every socket closes, and it leaves the directory. */
   async endChat(reason) {
+    this.gameplay.stop();
     this.textReceipts.clear();
     this.textBuckets.clear();
     this.notify(null, { kind: "ended", reason });
@@ -1326,7 +1333,7 @@ export class Audience extends DurableObject {
     if (!this.chat || !this.env.CHATS || this.roles.ended) return;
     const counts = this.tally(), host = this.model.people.get(this.roles.host);
     if (host) this.chat.hostInfo = { login: host.info.login, display: host.info.display || host.info.login, character: host.info.character || null };
-    const entry = { speakers: counts.speakers, listeners: counts.listeners, host: this.chat.hostInfo, hostId: this.roles.host, open: this.roles.open };
+    const entry = { zone: this.chat.zone, speakers: counts.speakers, listeners: counts.listeners, host: this.chat.hostInfo, hostId: this.roles.host, open: this.roles.open };
     const sig = JSON.stringify(entry);
     if (sig === this.listedSig) return;
     this.listedSig = sig;
