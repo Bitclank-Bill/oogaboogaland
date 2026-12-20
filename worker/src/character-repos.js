@@ -568,6 +568,26 @@ const handlePublished = async (request, env, url, ctx) => {
   const digest = url.pathname.slice("/api/characters/published/".length).replace(/^json\//, "");
   // Only what the edge does not hold costs a read here, and an address gets so many a minute.
   const spend = () => allowed(env.CHARACTER_READ_LIMITER, clientIp(request));
+  // Repository wardrobe owners opt in to showing the currently worn look
+  // on the roster track too. Never return account IDs, choices declined or presets.
+  if (url.pathname === "/api/characters/published" && url.searchParams.get("worn") === "1") {
+    if (env.EQUIPMENT_ENABLED !== "1") return json({ worn: [] });
+    const key = LIST_KEY + "?worn=1", hit = await caches.default.match(key);
+    if (hit) return hit;
+    if (!(await spend())) return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
+    const { results } = await env.DB.prepare(`SELECT c.handle, e.item, e.version, e.size, e.wardrobe
+      FROM character_published c JOIN character_repos r USING(player_id) JOIN player_equipment e USING(player_id)
+      JOIN players p ON p.id = c.player_id
+      WHERE r.outfits IS NOT NULL AND r.repo_id IS NOT NULL AND p.banned_at IS NULL
+        AND c.handle IN (SELECT value FROM json_each(?)) ORDER BY c.handle LIMIT 256`)
+      .bind(JSON.stringify(CAST_ROWS.map(row => row.handle))).all();
+    const worn = results.map(({ handle, item, version, size, wardrobe }) => ({
+      handle, selection: item === null ? null : { item, version }, size, wardrobe: wardrobe ? JSON.parse(wardrobe) : null
+    }));
+    const reply = json({ worn }, 200, { "cache-control": "public, max-age=15" });
+    ctx?.waitUntil(caches.default.put(key, reply.clone()).catch(() => {}));
+    return reply;
+  }
   if (url.pathname === "/api/characters/published" && url.searchParams.has("handles")) {
     const handles = [...new Set(url.searchParams.get("handles").toLowerCase().split(","))];
     if (handles.length > ASK_MAX || !handles.every((h) => NAME.test(h))) return json({ error: "bad handles" }, 400);

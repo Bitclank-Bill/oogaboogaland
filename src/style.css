@@ -15941,6 +15941,11 @@ body[data-active-scene] #environment-sound { display: flex; align-items: center;
    planks. The tiles and the open editor share one slab; a tile reads as its slot's name alone (12px, paper at 0.88), in
    the light accent when something other than the Ooga's own is worn there, and what is worn shows in its editor. The
    chosen tile is ringed in amber and a tile changed since the last save carries a dot. */
+.studio-outfits { padding: 10px; background: var(--slab-dark); border: 2px solid var(--stone-dk); border-radius: 8px; box-shadow: var(--tablet-shadow); }
+.studio-outfits summary { width: fit-content; padding: 5px 0; font-size: 12px; cursor: pointer; }
+.studio-outfits input { box-sizing: border-box; width: 100%; min-height: 40px; padding: 0 8px; margin: 4px 0 8px; background: #0005; color: var(--paper); border: 1px solid #fff4; border-radius: 5px; font: inherit; }
+.studio-outfits .foot-button { width: 100%; }
+.studio-outfits .studio-note:empty { display: none; }
 .studio-slots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 5px; background: var(--slab-dark);
   border: 2px solid var(--stone-dk); border-radius: 9px 7px 10px 8px; box-shadow: var(--tablet-shadow); }
 .studio-wardrobe .studio-tile { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 6px 7px; border: 1px solid rgba(243, 239, 228, 0.07);

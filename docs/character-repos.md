@@ -1,7 +1,7 @@
 # Characters from contributors' own repositories
 
 Status: the baked format, its validator, the repository reader, the Worker's side and saving from the studio are
-built, and one character has moved: w-s-bitcoin's Ooga is read from
+built. For example, w-s-bitcoin's Ooga is read from
 [w-s-bitcoin/ooga](https://github.com/w-s-bitcoin/ooga). The Worker's side is on in staging and
 production (`CHARACTER_REPOS`), each with its own GitHub App for saving from the studio (Saving from the island,
 below). New players start here: their Ooga goes to their repository, with no pull request where open joining is on
@@ -128,14 +128,14 @@ terms and conditions that have yet to be written. This option is unavailable tod
 
 ## The one idea that makes it safe
 
-**The island never runs code from a player’s repository.** It accepts only *baked* characters:
+**The island never runs code from a player’s repository.** It accepts *baked* characters and choices from the equipment catalog,
 plain data that the game's own code draws and animates. A contributor may write as
 much code as they like to make their Ooga, in their own repository, with our kit,
 on their own machine or in their own GitHub Actions. What reaches us is the output:
 meshes, colours, look fields, voice lines and switches from a fixed list.
 
 Data can be checked completely, quickly and deterministically. Code cannot. So the
-server's work is one validator over one file, and an approval is never needed.
+Worker checks each declared file before using it.
 
 ## The repository standard
 
@@ -148,8 +148,9 @@ Its layout:
 ```
 ooga.json                      the manifest
 character/<handle>/
-  character.json               the baked character, the only file the island reads
+  character.json               the baked character
   src/                         optional: whatever the contributor builds it from
+wardrobe/outfits.json          optional named outfits for standard 2
 .github/workflows/ooga.yml     optional: our template that bakes and checks on push
 ```
 
@@ -173,12 +174,54 @@ character/<handle>/
   the name. Standard 1 keeps `characters/<handle>/character.json`. Standard 2 reads
   `character/<handle>/character.json`. To switch layouts, move the directory and bump
   the manifest in the same commit after the new reader is deployed. Keep the baked
-  character format itself unchanged. Other folders, including `main-room/`, are ignored.
+  character format itself unchanged. The optional wardrobe is described below.
+  Other folders, including `main-room/`, are ignored.
 - **One character.** An account publishes exactly one character, its own Ooga, under the
   handle the island's cast keys to its login (Body versions and lands, rule 1).
   An empty `characters` list takes it off the island at the next read; naming it again brings it back.
 - **Public and pinned.** The island reads the repository at an exact commit SHA. A
   published revision is that commit's `character.json`, stored by its digest.
+
+## Personal wardrobe
+
+For a standard 2 repository, add `"wardrobe": true` beside `"characters"` in
+`ooga.json`. Commit it together with `wardrobe/outfits.json` on the default
+branch. This opts in to public presets and shows the currently worn equipment
+on your island ghost even while you are away. Start with an empty list or try
+
+```json
+{
+  "format": 1,
+  "outfits": [
+    { "name": "Original", "selection": null, "size": 100, "wardrobe": null },
+    { "name": "No hat", "selection": { "item": "none", "version": null }, "size": 100, "wardrobe": null }
+  ]
+}
+```
+
+In the [hosted Studio](https://oogabooga.land/?scene=studio), **My outfits**
+previews a preset. **Save my look** wears the preview. **Save as a new outfit**
+adds a named copy to the public repository through the GitHub App. This writes
+only the wardrobe file and leaves the equipped look alone. Rename or remove
+outfits on GitHub. Remove the manifest flag to stop using the wardrobe.
+Removing a preset leaves the equipped choices intact.
+
+Use up to 12 unique names, each 1–32 characters, starting with a letter or
+number. Spaces, periods, hyphens and straight apostrophes are allowed inside.
+The file can be up to 48 KiB. Each outfit contains a name and the
+[existing equipment choices](character-equipment.md#studio-and-live-state).
+`selection` is the original hat (null), no hat, or an item and its exact
+version. `size` is 80–120 percent, subject to the safe fit for that head.
+`wardrobe` is null or a map of supported slots to pinned items or allowed
+custom values such as a colour or pet. Existing character fitting rules apply.
+A custom baked body without matching editable code has fewer changeable slots.
+
+The Worker checks the default branch at the same commit as the character,
+and keeps the last good set on a bad edit. The open Studio checks for updates
+every 20 seconds while visible. A save sends the head it was based on and
+uses the existing file's blob SHA. A competing edit requires a refresh.
+Deleting a file still listed in the manifest is an error. Removing the flag,
+withdrawing the character or losing ownership removes the cached outfits.
 
 ## When the island reads it
 
@@ -201,11 +244,9 @@ once. It carries no secret and is never believed: it only says which repository 
   its next frame, as the wardrobe already does. Nearby players might see the old look
   for a moment.
 - **Everyone else, and offline Oogas.** The roster's NPCs need every character
-  without anyone being online. Each deploy bakes the current published set into the
-  page, as `characters.gen.js` does today. Between deploys, the page reads one small
-  list of digests that changed since its build (`/api/characters?since=<build>`),
-  served through the edge cache. This is the catalog of #831, fed by repositories
-  instead of the bundle PRs.
+  without anyone being online. The page reads `/api/characters/published` on
+  startup and follows the room's updates. The hub also reads the worn equipment
+  for public wardrobes. See [ghost tracks](auth-and-presence.md).
 - **UX.** First load is the same as today. A change arrives within a sign-in or a
   push, not at the next midnight bundle or approval.
 

@@ -877,13 +877,55 @@
     // Whether Save commits this Ooga's look to its owner's repository: theirs, read by this Worker, built from code
     // this page has, so it can be baked again here.
     const toRepo = () => owns() && !!view.repo?.repository && !!BL.characters.get(state.name)?.source;
+    // An outfit is a preview until Save my look. Adding a preset only
+    // appends a named choice to the public repository, never a new bake.
+    const shelf = element("div", "studio-outfits studio-editor"), pickOutfit = element("select");
+    const more = element("details"), name = element("input"), publish = element("button", "foot-button", "Add to public repo");
+    const feedback = element("p", "studio-note");
+    let listed = null, reading = false, requestId = 0;
+    shelf.hidden = true;
+    pickOutfit.id = "studio-outfit";
+    pickOutfit.setAttribute("aria-label", "Preview an outfit from my Ooga repository");
+    Object.assign(name, { type: "text", maxLength: 32, placeholder: "Outfit name", autocomplete: "off" });
+    name.setAttribute("aria-label", "Public outfit name");
+    publish.type = "button";
+    feedback.setAttribute("role", "status");
+    more.append(element("summary", "link", "Save as a new outfit"), name, publish);
+    shelf.append(element("b", "studio-editor-name", "My outfits"), pickOutfit, more, feedback);
+    view.slots.before(shelf);
+    const showOutfits = () => {
+      const list = owns() && equipment.state.supported && view.repo?.outfits;
+      shelf.hidden = !Array.isArray(list);
+      if (shelf.hidden) { listed = null; return; }
+      if (listed !== list) {
+        const prompt = element("option", null, list.length ? "Try an outfit…" : "No outfits yet");
+        prompt.value = "";
+        pickOutfit.replaceChildren(prompt);
+        for (const outfit of list) pickOutfit.append(element("option", null, outfit.name));
+        listed = list;
+      }
+      pickOutfit.disabled = !list.length || view.committing || equipment.state.busy;
+      publish.disabled = view.committing || equipment.state.busy || !!view.repo.error || list.length >= view.repo.outfitLimit;
+      if (view.repo.error) feedback.textContent = view.repo.error;
+      else if (list.length >= view.repo.outfitLimit) feedback.textContent = "Wardrobe full. Edit wardrobe/outfits.json on GitHub to make room.";
+    };
     const readRepo = async () => {
       if (!BL.net.state.characterRepos || !owns()) { view.repo = null; return; }
+      if (reading || signal.aborted) return;
+      const ticket = ++requestId, account = BL.net.state.me?.id;
+      reading = true;
       try {
         const reply = await fetch("/api/characters/repo", { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(6000) });
-        if (reply.ok && wardrobe === view) view.repo = await reply.json();
-      } catch { /* Saved to the account as before. */ }
-      if (wardrobe === view) changed();
+        const next = reply.ok && await reply.json();
+        if (!next || ticket !== requestId || wardrobe !== view || !owns() || BL.net.state.me?.id !== account) return;
+        if (view.repo && next.head === view.repo.head && next.error === view.repo.error && next.repositoryId === view.repo.repositoryId) return;
+        // Refresh the shelf without advancing the character digest of an
+        // unsaved preview. A competing character edit must still conflict.
+        view.repo = view.dirty && view.repo ? { ...next, characters: view.repo.characters } : next;
+        feedback.textContent = "";
+        changed();
+      } catch { /* Keep the last wardrobe on a failed refresh. */ }
+      finally { reading = false; }
     };
     const supported = (row) => row === hatRow ? BL.characterEquipment.supports(cave) : BL.characterWardrobe.supports(cave, row.slot.id);
     const display = () => {
@@ -966,6 +1008,7 @@
     const changed = () => {
       if (wardrobe !== view) return;
       const own = owns(), s = equipment.state;
+      showOutfits();
       if (!view.dirty) {
         view.selection = own && s.supported ? s.record.selection : null;
         view.size = view.selection && view.selection.item !== "none" ? s.record.size : 100;
@@ -1020,6 +1063,52 @@
       row.range.addEventListener("input", () => resize(Number(row.range.value)), { signal });
       row.reset.addEventListener("click", () => resize(100), { signal });
     }
+    pickOutfit.addEventListener("change", () => {
+      const outfit = listed?.[pickOutfit.selectedIndex - 1];
+      pickOutfit.selectedIndex = 0;
+      if (!outfit || !owns() || view.committing) return;
+      let worn;
+      try {
+        worn = W.selection(outfit.wardrobe);
+        if (outfit.selection && (!BL.characterEquipment.supports(cave) || !hats.has(outfit.selection.item, outfit.selection.version)))
+          throw new Error();
+        const slim = worn?.body ? W.content(worn.body.version)?.build === "slim" : BL.contributors.traitsFor(state.name).slim;
+        if (worn && Object.keys(worn).some(id => !BL.characterWardrobe.supports(cave, id, slim)))
+          throw new Error();
+      } catch { feedback.textContent = "This outfit needs a different body or a newer catalog."; return; }
+      view.selection = outfit.selection;
+      view.size = outfit.size;
+      view.worn = worn;
+      view.dirty = true;
+      view.repoError = "";
+      feedback.textContent = `Trying ${outfit.name}. Save my look to wear it.`;
+      changed(); draw();
+    }, { signal });
+    publish.addEventListener("click", async () => {
+      if (!owns() || !listed || view.committing || publish.disabled) return;
+      const outfit = { name: name.value.trim(), selection: view.selection, size: view.size, wardrobe: view.worn };
+      if (!outfit.name) { name.focus(); feedback.textContent = "Give this outfit a name first."; return; }
+      const account = BL.net.state.me.id;
+      view.committing = true; requestId++; view.repoError = ""; view.install.hidden = true;
+      feedback.textContent = ""; changed();
+      try {
+        const reply = await fetch("/api/characters/repo/save", { method: "POST", credentials: "same-origin", cache: "no-store",
+          headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(30000),
+          body: JSON.stringify({ handle: BL.characters.get(state.name).handle, base: view.repo.head, outfit }) });
+        const body = await reply.json();
+        if (wardrobe !== view || signal.aborted || account !== BL.net.state.me?.id || !owns()) return;
+        if (body.install) { view.install.href = body.install; view.install.hidden = false; }
+        if (!reply.ok) {
+          if (reply.status === 409) readRepo();
+          feedback.textContent = body.error || "Could not save this outfit.";
+          return;
+        }
+        view.repo = view.dirty ? { ...body, characters: view.repo.characters } : body;
+        name.value = ""; more.open = false;
+        feedback.textContent = `${outfit.name} added to ${body.repository}.`;
+      } catch { feedback.textContent = "Could not confirm the save. Check GitHub before retrying."; }
+      finally { view.committing = false; if (wardrobe === view) changed(); }
+    }, { signal });
     // The look to the repository: baked here as worn, committed by the Worker against the revision it was edited from.
     // True once committed or when there was nothing to commit.
     const commit = async (worn) => {
@@ -1027,7 +1116,7 @@
       // (A look baked under the Ooga's former handle is saved again, under its own, while the page can make it.)
       const shown = BL.characters.get(state.name), renamed = !!shown?.baked && shown.baked.character.handle !== shown.handle && BL.characterBaked.reproducible(cave.traits);
       if (W.key(look) === W.key(kept) && shown?.baked && !renamed) return true;
-      view.committing = true; view.repoError = ""; view.install.hidden = true; changed();
+      view.committing = true; requestId++; view.repoError = ""; view.install.hidden = true; changed();
       try {
         if (look && !equipment.wardrobeReady(look)) await equipment.loadWardrobe();
         const data = wardrobeApi.bake(cave, look);
@@ -1050,7 +1139,8 @@
       } finally { view.committing = false; if (wardrobe === view) changed(); }
     };
     view.save.addEventListener("click", async () => {
-      if (!owns()) return;
+      if (!owns() || view.committing) return;
+      feedback.textContent = "";
       const submitted = hatKey(view.selection) + W.key(view.worn), size = view.size, worn = view.worn, repo = toRepo();
       view.repoError = "";
       if (repo && !await commit(worn)) return;
@@ -1063,8 +1153,12 @@
     signal.addEventListener("abort", () => unshown?.());
     view.own.addEventListener("click", () => { const own = BL.net.ownCharacter(); if (own) show(own.handle); }, { signal });
     // Reset leaves the previews and puts the saved look back on.
-    view.discard.addEventListener("click", () => { if (!view.dirty) return; view.dirty = false; changed(); }, { signal });
-    view.stop = equipment.subscribe(changed);
+    view.discard.addEventListener("click", () => { if (!view.dirty) return; feedback.textContent = ""; view.dirty = false; changed(); }, { signal });
+    const off = equipment.subscribe(changed);
+    const timer = setInterval(() => {
+      if (!document.hidden && !view.committing && owns() && BL.net.state.characterRepos) readRepo();
+    }, 20000);
+    view.stop = () => { off(); clearInterval(timer); shelf.remove(); };
     changed();
     readRepo();
   };

@@ -30,6 +30,12 @@ The content policy in `src/index.html` lets fetches and sockets reach any `https
 
 Plain links (citations, shop and project pages) open only when a visitor follows them, so they aren't listed. Neither are images credited to another site, such as Stackchain Magazine's art or Without Rulers' products, which ship as `data:` images.
 
+The island Worker also uses GitHub on behalf of players who opt into a
+[personal wardrobe](character-repos.md#personal-wardrobe). It reads the
+public outfit file at a specific commit. On an explicit Studio save the
+GitHub App writes the outfit name, equipment choices and no-reply commit
+author to that repository. The browser talks only to the island for this.
+
 ## Not in use
 
 - The in-game DSB Spaces archive stays off. #261 approves restoring it after the integration and security review, as a published playlist and audio files played by our own code, with no third-party scripts on our origin. It gets its row here when it returns.
