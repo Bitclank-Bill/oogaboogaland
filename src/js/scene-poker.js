@@ -5643,7 +5643,9 @@
       // the body clears the sill and the crew starts the fall.
       const onCornice=roofLevel() && feet>=BL.pokerVault.FOOT-.24 && overSill(p.x,p.z,avatar.bodyRadius);
       const upper=onCornice || !apron && (BL.pokerSalons.onDeck(p.x,p.z) || p.x<BL.pokerTerrace.inner || overWater(p.x,p.z) || nearGround(p.x,p.z)) && (feet>=BL.pokerVault.FOOT-.24 || roofLevel() && (overWater(p.x,p.z) ||
-        nearGround(p.x,p.z) && (feet>railTop(p.x,p.z) || walkGround(p.x,p.z)===-Infinity)) ||
+        // The deck's walking clearance is narrower than its footprint. Keep
+        // the airborne step until the feet reach the rails on either side.
+        (nearGround(p.x,p.z) || overChapelBridge(p.x,p.z)) && (feet>railTop(p.x,p.z) || walkGround(p.x,p.z)===-Infinity)) ||
         flownOut && feet>railTop(p.x,p.z) && walkGround(p.x,p.z)===-Infinity) && (roofLevel() || tookOffOutside || flownOut);
       if(upper!==roofLevel()){
         if(!upper && (apron || walkGround(p.x,p.z)>-Infinity))promenade=true;
