@@ -347,11 +347,18 @@
   // measuring the newly visible headwear; clones with the same version and size share the bounded cached seat.
   const refreshHatRide = (cave) => { if (cave.pet?.ride) cave.pet.ride.seat = hatSeatOf(cave); };
   // Use the authored pack anchor or sit on top of the rendered mesh.
-  const fitPetPack = (node, pack) => {
+  const fitPetPack = (node, pack, flame) => {
     const at = node.packAt, authored = at ? at.scale : 0.25;
+    const jets = at && node.reptile && node.petSize === "large" ? BL.hubModels.crocJets() : null;
+    pack.geometry = jets ? jets.pack : BL.hubModels.jetpack();
+    flame.geometry = jets ? jets.flame : BL.hubModels.jetFlame();
+    // Scale all four plumes together about the nozzle plane, straight down.
+    flame.rotation.x = jets ? -Math.PI / 2 : 0;
+    flame.position.y = jets ? jets.centre : 0;
+    flame.position.z = jets ? jets.drop : 0;
     // Published crocodiles can still carry the miniature dragon's pack dimensions.
     // Enlarge the tanks about their centre so the exhaust stays behind the shoulders.
-    const size = at && node.reptile && node.petSize === "large" ? Math.max(authored, 1.5) : authored;
+    const size = jets ? Math.max(authored, 1.5) : authored;
     let top = 0;
     if (!at) for (let i = 1; i < node.geometry.verts.length; i += 3) top = Math.max(top, node.geometry.verts[i]);
     pack.position.y = at ? at.y : top;
@@ -361,6 +368,7 @@
       pack.position.z -= (size - authored) * (bounds.min[1] + bounds.max[1]) / 2;
     }
     pack.scale.x = pack.scale.y = pack.scale.z = size;
+    return jets;
   };
   // Only substantial pets with four modelled legs use the ground run; measure the body without its tail or pack.
   const measurePetRun = (pet) => {
@@ -389,7 +397,7 @@
     pet.side = source.position.x;
     pet.lift = source.position.y;
     pet.drop = node.legs ? 0.75 * node.legs[0].position.y * node.scale.y : 0;
-    fitPetPack(node, pet.pack);
+    pet.jets = fitPetPack(node, pet.pack, pet.flame);
     measurePetRun(pet);
   };
   // A worn wardrobe (character-wardrobe.js) gave this body new geometry: what was measured from the old is measured again.
@@ -595,12 +603,13 @@
       addChild(root, node);
       node.visible = false;
       // The pack sits on top of the pet, or where the pet's file puts it (`packAt`: its height, how far along, its size).
-      const pack = createNode({ geometry: BL.hubModels.jetpack(), rotation: { x: Math.PI / 2, y: 0, z: 0 }, visible: false });
-      const flame = createNode({ geometry: BL.hubModels.jetFlame(), visible: false });
-      fitPetPack(node, pack); addChild(pack, flame); addChild(node, pack);
+      const pack = createNode({ rotation: { x: Math.PI / 2, y: 0, z: 0 }, visible: false });
+      const flame = createNode({ visible: false });
+      const jets = fitPetPack(node, pack, flame);
+      addChild(pack, flame); addChild(node, pack);
       // Its spot: `back` behind its Ooga, as DSB's adopted dogs keep (`COMPANION_FOLLOW`), and `side` to its own side.
       const pet = cave.pet = { node, pack, flame, side: p.x, back: COMPANION_FOLLOW.back, lift: p.y, x: 0, y: 0, z: 0, feet: 0, heading: 0, step: 0, wag: 0, puff: 0,
-        speed: 0, phase: 0, mode: 0, fall: 0, stuck: 0, warm: false, ride: (node.petSize ? node.petSize === "small" : cave.traits.petRidesHat) ? hatRide(cave) : null,
+        jets, outlet: 0, speed: 0, phase: 0, mode: 0, fall: 0, stuck: 0, warm: false, ride: (node.petSize ? node.petSize === "small" : cave.traits.petRidesHat) ? hatRide(cave) : null,
         // How far it has lain down (0 standing, 1 down), how far its body comes down when it has, and how long a step
         // it could not take has kept it from its spot by the bed.
         down: 0, sit: 0, pitch: node.rotation.x, drop: node.legs ? 0.75 * node.legs[0].position.y * node.scale.y : 0, wait: 0,
@@ -846,8 +855,17 @@
         node.rotation.y = pet.heading; node.rotation.z = 0;
         if (pet.flame.visible && !cave.ghostTrack && ctx.fx && (pet.puff -= dt) <= 0) {
           pet.puff = PET_PUFF;
-          const k = node.scale.y, back = pet.pack.position.z * k - 0.12;
-          ctx.fx.burst(node.position.x + Math.sin(pet.heading) * back, node.position.y + pet.pack.position.y * k, node.position.z + Math.cos(pet.heading) * back, 1, JET_SPARKS, 0.8, cave);
+          const k = node.scale.y, pack = pet.pack, jets = pet.jets, sin = Math.sin(pet.heading), cos = Math.cos(pet.heading);
+          let side = 0, back = pack.position.z * k - 0.12, height = pack.position.y * k;
+          if (jets) {
+            // Take turns so four outlets still cost one spark per puff.
+            const size = pack.scale.x;
+            side = (pet.outlet & 1 ? jets.side : -jets.side) * size * node.scale.x;
+            back = (pack.position.z + (jets.centre + (pet.outlet & 2 ? jets.along : -jets.along)) * size) * node.scale.z;
+            height -= (jets.drop + 0.12 * pet.flame.scale.y) * size * k;
+            pet.outlet = (pet.outlet + 1) & 3;
+          }
+          ctx.fx.burst(node.position.x + sin * back + cos * side, node.position.y + height, node.position.z + cos * back - sin * side, 1, JET_SPARKS, 0.8, cave);
         }
         if (node.legs) {
           pet.wag += dt;

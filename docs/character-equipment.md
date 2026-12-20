@@ -240,7 +240,8 @@ while you drive the pet. See [Ride a pet](make-your-ooga.md#ride-a-pet)
 for the controls and how to fit a custom pet.
 
 Both reptiles walk on the shared articulated gait. With a jetpack equipped, the
-crocodile gets its own pack. The bearded dragon hops onto the head or hat and stands
+crocodile wears four small jets between its front and back legs. They stay lit
+while the Ooga rises after a quick tap. The bearded dragon hops onto the head or hat and stands
 still facing forward, opposite the leaf on the apple head, with its tail hanging
 over the back. It uses the shoulder if
 the crown cannot support it and hops down when the jetpack comes off.

@@ -22682,7 +22682,15 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     }
     const tanks = BL.scene.boundsOf(pet.pack.geometry), centre = (tanks.min[1] + tanks.max[1]) / 2;
     const anchor = pet.node.packAt, scale = pet.pack.scale;
-    const fitted = scale.x >= 2 * anchor.scale && scale.x === scale.y && scale.y === scale.z
+    // Each quadrant has its own plume below the nozzle plane. The flame axis stays vertical.
+    BL.scene.updateWorld(pet.node);
+    const plume = pet.flame.geometry.verts, frame = pet.flame.world;
+    let corners = 0;
+    for (let i = 0; i < plume.length; i += 3) {
+      if (plume[i + 1] < 0) corners |= 1 << ((plume[i] > 0 ? 1 : 0) + (plume[i + 2] > 0 ? 2 : 0));
+    }
+    const fitted = corners === 15 && frame[5] > 0 && Math.hypot(frame[4], frame[6]) < 1e-6
+      && scale.x >= 2 * anchor.scale && scale.x === scale.y && scale.y === scale.z
       && Math.abs(pet.pack.position.z + centre * scale.y - (anchor.z + centre * anchor.scale)) < 1e-6;
     const flies = !pet.ride && pet.pack.parent === pet.node && pet.pack.visible && pet.flame.visible && pet.mode === 1 && pet.feet > 1;
     const rides = !!dragon.pet.ride && dragon.pet.mode === 4 && !dragon.pet.pack.visible && !dragon.pet.flame.visible;
@@ -22717,7 +22725,7 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     out.circled && out.resumed, JSON.stringify(out));
   record("hub large pet run: a published crocodile keeps flying while its owner rises after a tap and a miniature dragon still perches",
     out.climbed && out.descended && out.flies && out.rides && out.broad, JSON.stringify(out));
-  record("hub large pet run: the crocodile's larger jetpack stays centred over its original mount", out.fitted, JSON.stringify(out));
+  record("hub large pet run: four downward jets stay centred over the crocodile's original mount", out.fitted, JSON.stringify(out));
   const g = out.gait;
   record("hub large pet run: a crocodile keeps pace, rounds a corner and settles with bounded turns, cadence and sway",
     g.follows && g.turn > 0 && g.turn < 0.08 && g.bend > 0 && g.bend < 0.07 && g.beat > 3 && g.beat < 5 && g.lateral < 0.02, JSON.stringify(g));
