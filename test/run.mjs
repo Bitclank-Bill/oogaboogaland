@@ -23603,6 +23603,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
     const saved = window.fetch, me = net.me, enabled = net.characterRepos, door = H.hangingSigns[0];
     const room = door.room, key = room.roomKey, sign = door.node, solids = H.solids.props.stats.nodes;
     const card = document.querySelector(".hq-claim"), main = card.querySelector("nav button");
+    const release = card.querySelector('[data-action="release"]');
     const all = keys.length === H.hangingSigns.length - 1 && H.hangingSigns.every(d =>
       d.node.geometry.roomLifehashSign.stone &&
       keys.includes(d.room.roomKey) === (d.node.geometry.roomLifehashSign.lines[0] !== "45431C0C"));
@@ -23610,8 +23611,15 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
     const previous = [lower.sleeper, upper.sleeper].filter(Boolean);
     const owner = "tester", now = Math.floor(Date.now() / 1000);
     let rooms = [], custom = false;
-    window.fetch = async (path, options) => path === "/api/characters/published?rooms=1" ? Response.json({ keys, now, rooms })
-      : path === "/api/characters/repo/room" ? Response.json({ custom }) : saved(path, options);
+    window.fetch = async (path, options) => {
+      if (path === "/api/characters/published?rooms=1") return Response.json({ keys, now, rooms });
+      if (path !== "/api/characters/repo/room") return saved(path, options);
+      if (!options?.body) return Response.json({ custom });
+      const data = JSON.parse(options.body);
+      if (data.room === key && options.method === "DELETE" && data.expiresAt === rooms[0]?.expiresAt) rooms = [];
+      if (data.room === key && options.method === "POST" && !rooms.length) rooms = [{ key, owner, expiresAt: now + 3600 }];
+      return Response.json({});
+    };
     try {
       net.me = { login: owner }; net.characterRepos = true;
       await M.refresh();
@@ -23622,7 +23630,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       custom = true;
       await M.refresh();
       M.step(-1, room.entrance, room.floor);
-      const reserve = main.dataset.action === "reserve" && card.getBoundingClientRect().width <= innerWidth;
+      const reserve = main.dataset.action === "reserve" && release.hidden && card.getBoundingClientRect().width <= innerWidth;
       rooms = [{ key, owner, expiresAt: now + 3600 }];
       await M.refresh();
       // The live pilot can take a frame elsewhere while a response body resolves.
@@ -23642,6 +23650,19 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       const folded = card.hidden;
       document.querySelector(".hq-reopen").click();
       const reopenedCard = folded && !card.hidden && card.getAttribute("role") === "dialog";
+      rooms = [{ key, owner, expiresAt: now + 600 }];
+      await M.refresh(); M.step(-1, room, room.floor);
+      document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      const persistent = !card.hidden && !release.hidden && card.querySelector("time").textContent === "10:00";
+      release.click(); await new Promise(resolve => setTimeout(resolve, 0));
+      M.step(-1, room, room.floor);
+      const free = !card.hidden && release.hidden && M.open(room) && main.dataset.action === "reserve" && !lower.privateRoom;
+      main.click(); await new Promise(resolve => setTimeout(resolve, 0));
+      M.step(-1, room, room.floor);
+      const restarted = !release.hidden && card.querySelector("time").textContent === "60:00" && lower.privateRoom;
+      rooms = [{ key, owner: "other", expiresAt: now + 3600 }];
+      await M.refresh(); M.step(-1, room, room.floor);
+      const protectedHold = release.hidden && !card.hidden;
       const layout = { format: 1, room: key, palette: "lagoon", lighting: "amber", furniture: "writing-desk",
         art: "orchard", rug: "diamond", shelf: ["books", "apple", "plant"], welcome: "Welcome" };
       rooms = [{ key, owner, layout }];
@@ -23660,14 +23681,15 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       }
       const home = !sleeper || lower.sleeper === sleeper && sleeper.bedroll === lower && sleeper.sleepWeapons.position.x === lower.x;
       rooms = []; await M.refresh();
-      return { all, mapped, single, home, restored: upper.node.visible && upper.bunk.visible && !lower.privateRoom && !!lower.standAt, defaults, reserve, above, copy, countdown, stable, reopened, cleared: !site.group.parent && !site.plate.parent &&
+      return { all, mapped, single, home, persistent, free, restarted, protectedHold,
+        restored: upper.node.visible && upper.bunk.visible && !lower.privateRoom && !!lower.standAt, defaults, reserve, above, copy, countdown, stable, reopened, cleared: !site.group.parent && !site.plate.parent &&
         M.open(room) && H.solids.props.stats.nodes === solids };
     } finally {
       window.fetch = saved; net.me = me; net.characterRepos = enabled;
       M.step(-1, room, 0);
     }
   })()`);
-  record("hq office: verified doors expose the right claim actions and keep their swinging signs, beds and solids",
+  record("hq office: room actions stay visible, only the holder can give up and restart the hour, and doors keep their signs, beds and solids",
     Object.values(personal).every(Boolean), JSON.stringify(personal));
   const r = await b.evaluate(`(() => {
     const H = __ooga.headquarters;

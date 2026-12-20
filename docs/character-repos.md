@@ -190,14 +190,19 @@ custom Ooga, choose **Reserve for 1 hour** to get exclusive time to publish.
 Your GitHub login and the time remaining appear above the original sign.
 With a default Ooga you can claim directly through GitHub without reserving.
 
+The card stays at the top center while you move around the room. Close it
+with × or Escape and use the room button to reopen it. Only the holder sees
+**Give up reservation**. Choosing it ends the hold immediately.
+
 Choose **Copy clanker prompt** at the door and paste it into your assistant.
 Publish to your linked public repository’s default branch and select **Check
 now** before time runs out, especially for a new repository. The first valid
 publication OBL processes for an open door wins. During a hold only its owner
-can win. The first valid competing file waits privately. If the holder never
-publishes, that backup takes the room at expiry. Without a backup anyone
-eligible can reserve again, including the previous holder. Repeat clicks
-never reset the clock. Each player can have one room, hold or backup.
+can win. The first valid competing file waits privately. That backup gets the
+room when an unused hold expires or the holder gives it up. If the room is
+still available, anyone eligible can reserve it for a fresh hour, including
+the previous holder. Repeat clicks during a hold keep its original deadline.
+Each player can have one room, hold or backup.
 
 Keep your existing character and wardrobe. Add `"mainRoom": true` to the
 standard 2 manifest. For a room alone use
