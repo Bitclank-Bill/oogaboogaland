@@ -39,6 +39,7 @@ const setup = (t) => {
     }
     if (u.host === "raw.githubusercontent.com") {
       const [, , , sha, ...rest] = u.pathname.split("/"), path = rest.join("/");
+      if (path === "main-room/room.json" && gh.room) return new Response(gh.room);
       if (path === "wardrobe/outfits.json" && gh.outfits) return new Response(gh.outfits);
       if (path === "ooga.json" && gh.manifest) return new Response(gh.manifest);
       if (path === `${gh.folder}/w-s-bitcoin/character.json` && gh.files[sha]) return new Response(gh.files[sha]);
@@ -467,6 +468,54 @@ test("contract: new ooga repositories opt in with a manifest and Studio reads an
   const digest = DB.raw.prepare("SELECT digest FROM character_published").get().digest;
   assert.equal((await saving(env, me, { handle: me.login, base: digest, character: next })).status, 409);
   assert.equal(gh.writes.length, 1);
+});
+
+test("contract: only the assigned public repository dresses a door, through bad edits, withdrawal and handoff", async (t) => {
+  const { DB, env, gh, me } = setup(t);
+  const layout = { format: 1, palette: "lagoon", lighting: "amber", furniture: "writing-desk",
+    art: "orchard", rug: "diamond", shelf: ["books", "apple", "plant"], welcome: "Welcome home" };
+  const manifest = { standard: 2, characters: [me.login], mainRoom: true };
+  Object.assign(gh, { name: "ooga", folder: "character", manifest: JSON.stringify(manifest), room: JSON.stringify(layout) });
+  const sync = () => syncRepository(env, me, { force: true });
+  const url = new URL("https://site.test/api/characters/published?rooms=1");
+  const rooms = async ctx => (await (await handleCharacterRepos(new Request(url), env, url, ctx)).json()).rooms;
+  assert.match((await sync()).error, /no room assigned/);
+  assert.deepEqual(await rooms(), []);
+  const assign = DB.raw.prepare("INSERT INTO main_room_claims (room_key,player_id,repo_id) VALUES ('HQ-13',?,?)");
+  assign.run(100, 555);
+  assert.equal((await sync()).error, null);
+  const shown = [{ key: "HQ-13", owner: me.login, layout }];
+  assert.deepEqual(await rooms(), shown);
+  assert.ok(gh.calls.some(url => url.endsWith("/" + SHA(1) + "/main-room/room.json")));
+  for (const bad of [{ x: 0 }, { art: "https://example.org" }, { welcome: "<script>" }, { shelf: ["plant"] }, { furniture: "wall" }]) {
+    gh.room = JSON.stringify({ ...layout, ...bad });
+    assert.match((await sync()).error, /main-room\/room.json/);
+    assert.deepEqual(await rooms(), shown);
+  }
+  gh.room = JSON.stringify({ ...layout, lighting: "ice" });
+  gh.head = SHA(2); gh.files[gh.head] = CANONICAL;
+  DB.raw.prepare("UPDATE character_repos SET checked_at=0").run();
+  const jobs = [];
+  await rooms({ waitUntil: job => jobs.push(job) }); await Promise.all(jobs);
+  assert.equal((await rooms())[0].layout.lighting, "ice");
+  gh.manifest = JSON.stringify({ standard: 2, characters: [me.login] });
+  await sync();
+  assert.deepEqual(await rooms(), []);
+  gh.manifest = JSON.stringify(manifest);
+  await sync();
+  assert.equal((await rooms()).length, 1);
+  DB.raw.prepare("DELETE FROM main_room_claims").run();
+  DB.raw.prepare("INSERT INTO character_repos (player_id,repo_id,checked_at) VALUES (200,777,0)").run();
+  assign.run(200, 777);
+  assert.match((await sync()).error, /no room assigned/);
+  assert.deepEqual(await rooms(), []);
+  DB.raw.prepare("DELETE FROM main_room_claims").run();
+  assign.run(100, 555);
+  await sync();
+  gh.owner = 200;
+  await sync();
+  assert.deepEqual(await rooms(), []);
+  assert.equal(DB.raw.prepare("SELECT layout FROM main_room_claims").get().layout, null);
 });
 
 test("contract: a named outfit follows the repository, preserves the last good set and never equips itself", async (t) => {

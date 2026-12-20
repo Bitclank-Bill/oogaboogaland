@@ -175,12 +175,49 @@ wardrobe/outfits.json          optional named outfits for standard 2
   `character/<handle>/character.json`. To switch layouts, move the directory and bump
   the manifest in the same commit after the new reader is deployed. Keep the baked
   character format itself unchanged. The optional wardrobe is described below.
-  Other folders, including `main-room/`, are ignored.
+  A verified room owner can also enable [main-room decor](#main-room). Undeclared folders are ignored.
 - **One character.** An account publishes exactly one character, its own Ooga, under the
   handle the island's cast keys to its login (Body versions and lands, rule 1).
   An empty `characters` list takes it off the island at the next read; naming it again brings it back.
 - **Public and pinned.** The island reads the repository at an exact commit SHA. A
   published revision is that commit's `character.json`, stored by its digest.
+
+## Main room
+
+A maintainer assigns one permanent room key to an existing numeric GitHub account
+and linked public repository in OBL's `main_room_claims` table. The owner cannot
+choose another door in a file. Exclude already furnished or reserved rooms.
+To transfer a claim, delete the old assignment and insert the new one without a
+layout. Check the new owner's repository again. Never copy over the old layout.
+
+On an assigned standard 2 repository, add `"mainRoom": true` to `ooga.json` and
+commit `main-room/room.json` alongside it. Use this complete set of fields.
+
+```json
+{
+  "format": 1,
+  "palette": "lagoon",
+  "lighting": "amber",
+  "furniture": "writing-desk",
+  "art": "orchard",
+  "rug": "diamond",
+  "shelf": ["books", "apple", "plant"],
+  "welcome": "Welcome home"
+}
+```
+
+Choose cedar, lagoon or midnight for the palette and amber, ice or off for
+decorative glow. Furniture accepts writing-desk or console, art accepts orchard
+or mountains, and the rug accepts diamond or stripe. Each of those three can
+also be none. Fill the three shelf positions with books, apple, plant or none.
+The greeting takes 1–32 ASCII letters, digits, spaces, periods, hyphens, straight
+apostrophes or exclamation marks. No leading or trailing spaces. Maximum 2 KiB.
+
+The Worker checks this file at the same commit as the character and wardrobe.
+Bad decor keeps the last good publication and reports the file in repository
+status. Remove the flag or empty the character list to withdraw the decoration.
+The room remains usable without a publication. Active reads can catch a missed
+push while the owner is away. The island keeps all door, collision and sleep rules.
 
 ## Personal wardrobe
 
