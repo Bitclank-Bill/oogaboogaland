@@ -2780,11 +2780,13 @@
       setScale: () => { },
       releaseGeometry: () => { },
       prepareScene: () => { },
+      prepareProjection: () => { },
       prepareGeometry: () => true,
       prepareGeometrySteps: function* () {},
       prepareSteps: function* () { },
       // Canvas has no resident GPU geometry records.
       geometryRecords: function* () { },
+      geometryReady: () => true,
       createRig: () => null,
       releaseUnused: (live) => { BL.models.addLods(live); canvasShades.release(live); if (environment.source && !live.has(environment.source.geometry)) destroyEnvironment(); return 0; },
       dispose: () => {

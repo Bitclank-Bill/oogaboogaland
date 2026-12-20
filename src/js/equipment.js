@@ -49,11 +49,13 @@
     scheduleRetry();
     return true;
   };
+  const roster = new Map(), remoteTracks = new WeakMap();
   const wanted = (s) => {
     if (!state.supported) return false;
     const same = (other) => other && other.item === s.item && other.version === s.version;
     if (account && same(state.record.selection)) return true;
     for (const row of remotes.values()) if (same(row.selection)) return true;
+    for (const row of roster.values()) if (same(row.selection)) return true;
     return false;
   };
   const scheduleRetry = () => {
@@ -223,7 +225,59 @@
     applied.set(cave, { value, geometryEpoch, pending: false });
   };
   const applyLocal = (cave) => apply(cave, account && state.supported ? state.record : EMPTY);
-  const applyRemote = (cave, id) => apply(cave, remotes.get(id) || EMPTY);
+  const applyRemote = (cave, id, track) => {
+    const value = remotes.get(id);
+    if (track && remoteTracks.get(track) !== id) remoteTracks.set(track, id);
+    apply(cave, value || EMPTY);
+  };
+  // The hub restores real geometry before the crew steps. Change the track
+  // there, never while its translucent meshes are in place after a draw.
+  const applyRoster = cave => {
+    const saved = roster.get(cave.traits.name);
+    const live = cave.localBody && account && state.supported ? state.record
+      : cave.ghostTrack && remotes.get(remoteTracks.get(cave));
+    const value = live || saved;
+    if (value) apply(cave, value);
+    else if (applied.has(cave)) apply(cave, EMPTY);
+    if (!cave.ghostTrack && remoteTracks.has(cave)) remoteTracks.delete(cave);
+  };
+  // Only the hub with separate bodies needs offline appearances. The poll
+  // also catches a Studio save when there is no live body in this room.
+  const watchRoster = () => {
+    let stopped = false, pending = false;
+    const read = async () => {
+      if (pending || document.hidden || !BL.net.state.characterRepos || !state.supported) return;
+      pending = true;
+      try {
+        const reply = await fetch("/api/characters/published?worn=1", { signal: AbortSignal.timeout(10000) });
+        if (!reply.ok) return;
+        const { worn } = await reply.json();
+        if (stopped || !enabled || !Array.isArray(worn) || worn.length > 256) return;
+        const next = new Map();
+        for (const row of worn) {
+          if (!row || typeof row.handle !== "string" || !selection(row.selection) || sizeOf(row) === null) return;
+          const old = roster.get(row.handle), wardrobe = wardrobeOf(row.wardrobe);
+          const same = old && old.size === row.size && old.selection?.item === row.selection?.item
+            && old.selection?.version === row.selection?.version && WARDROBE.key(old.wardrobe) === WARDROBE.key(wardrobe);
+          next.set(row.handle, same ? old : { selection: row.selection, size: row.size, wardrobe });
+        }
+        roster.clear();
+        for (const [name, value] of next) roster.set(name, value);
+        scheduleRetry();
+      } catch { /* Keep the last good appearance until the next read. */ }
+      finally { pending = false; }
+    };
+    let enabled = false;
+    const listen = () => {
+      const on = !!BL.net.state.characterRepos && state.supported;
+      if (on && !enabled) read();
+      if (!on) roster.clear();
+      enabled = on;
+    };
+    const off = BL.net.subscribe(listen), timer = setInterval(read, 30000);
+    listen();
+    return () => { stopped = true; off(); clearInterval(timer); roster.clear(); scheduleRetry(); };
+  };
   const clear = (cave) => { applied.delete(cave); BL.characterWardrobe?.clear(cave); BL.characterEquipment?.apply(cave, null); };
   const notice = () => {
     const box = document.getElementById("equipment-update");
@@ -251,6 +305,6 @@
       if (account && supported) refresh();
     }
   });
-  BL.equipment = { state, refresh, save, accept, decline, receive, onPetPublication, applyLocal, applyRemote, clear, wardrobeReady, loadWardrobe: () => { wardrobeRetryAt = 0; loadWardrobe(); return wardrobeLoad; },
+  BL.equipment = { state, refresh, save, accept, decline, receive, onPetPublication, applyLocal, applyRemote, watchRoster, applyRoster, clear, wardrobeReady, loadWardrobe: () => { wardrobeRetryAt = 0; loadWardrobe(); return wardrobeLoad; },
     subscribe: (fn) => { subscribers.add(fn); return () => subscribers.delete(fn); } };
 })();

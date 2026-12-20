@@ -476,7 +476,7 @@
   };
   // A rest (the room's `validRest`): seat 0 the hammock, or 1 and up a headquarters bed (its place in the hub's
   // `mattresses`, plus 1), where the third number is the side lain on (crew.js `SLEEP_POSES`) and the rest are 0.
-  const BEDS_MAX = 64, restSent = new Int16Array(6);
+  const BEDS_MAX = 98, restSent = new Int16Array(6);
   let restKnown = false, restActive = false;
   const validRest = r => {
     if (r === 0) return true;
@@ -531,7 +531,15 @@
     return { id: player.id, login: player.login, display: typeof player.display === "string" ? player.display : player.login };
   };
 
+  // The full layout arrives with welcome. After that only a changed chair travels.
+  let outlook = null;
+  const chairAction = (i, mode) => {
+    if (!outlook) return;
+    outlook.refused = -1;
+    send(JSON.stringify({ t: "outlook", i, mode }));
+  };
   const setRoom = (room) => {
+    if (room !== "live") outlook = null;
     const lost = state.room === "live" && room !== "live";
     state.room = room;
     if (room !== "paused") state.pauseReason = "";
@@ -888,6 +896,8 @@
       state.hostEpoch++;
       state.props = Array.isArray(msg.features) && msg.features.includes(PROP_FEATURE);
       state.selfId = msg.you.id;
+      outlook = Array.isArray(msg.outlook) && msg.outlook.length === BL.outlookChairs.homes.length
+        ? { seats: msg.outlook, refused: -1 } : null;
       state.connectionToken = typeof msg.connectionToken === "string" ? msg.connectionToken : "";
       resumeKey = typeof msg.resume === "string" && msg.resume.length <= 64 ? msg.resume : "";
       const resumed = msg.resumed === true;
@@ -946,7 +956,12 @@
       if (restoredPose) {
         // Cached equipment/look survive reconnect; transient actions are reconciled by the next
         // live sample rather than replayed with a fresh room timestamp.
-        if (visualKnown) { visualSent[3] &= 7; for (let i = 4; i < 15; i++) visualSent[i] = 0; for (let i = VISUAL_BODY; i < VISUAL_SIZE; i++) visualSent[i] = 0; }
+        if (visualKnown) {
+          visualSent[3] &= 7;
+          visualSent.fill(0, 4, 15);
+          // In a bed the gait and mix locate the sleeper within the current turn.
+          if (!restActive || !restSent[0]) visualSent.fill(0, VISUAL_BODY);
+        }
         const extra = state.bodyKind === "gorilla" && poseHasG ? `,"g":[${gSent[0]},${gSent[1].toFixed(3)},${gSent[2].toFixed(3)},${gSent[3].toFixed(3)},${gSent[4].toFixed(3)},${gSent[5].toFixed(3)}]` + (gxHas ? extraText(gxSent) : "")
           : (jetSent ? `,"j":${jetSent}` : "") + (fuelSent < 100 ? `,"f":${fuelSent}` : "") + (weaponSent ? `,"w":${weaponSent}` : "") + (signatureSent ? `,"sg":${signatureSent}` : "") + (visualKnown ? `,"v":[${visualSent.join(",")}]` : "")
             + (state.dance && danceSent >= 0 ? `,"d":${danceSent}` : "")
@@ -1056,6 +1071,9 @@
       state.crewFollowers = Number.isSafeInteger(msg.crew) ? msg.crew : 0;
       state.hostEpoch++;
       emit();
+    } else if (msg.t === "outlook" && outlook) {
+      if (msg.seat && outlook.seats[msg.seat.i]) outlook.seats[msg.seat.i] = msg.seat;
+      else outlook.refused = msg.refused;
     } else if (msg.t === "prop") {
       // A follower's own round, blow or poke at a loose prop, for this page as host (prop-sync.js).
       if (typeof msg.k === "string" && Array.isArray(msg.a) && msg.a.length === 6 && msg.a.every(Number.isFinite)) for (const fn of propSubscribers) fn(null, msg);
@@ -1896,7 +1914,7 @@
       || state.bodyKind !== "gorilla" && (!restKnown || !!rest !== restActive);
     if (pet && !changed) for (let i = 0; i < 5; i++) if (Math.abs(pet[i] - petSent[i]) >= .001) { changed = true; break; }
     if (rest && !changed) for (let i = 0; i < 6; i++) if (rest[i] !== restSent[i]) { changed = true; break; }
-    if (visual && !changed) for (let i = 0; i < visual.length; i++) if (visual[i] !== visualSent[i]) { changed = true; break; }
+    if (visual && !changed) for (let i = 0; i < VISUAL_SIZE; i++) if ((visual[i] ?? 0) !== visualSent[i]) { changed = true; break; }
     // A held wind-up can outlast its last changing sample. A bounded heartbeat keeps it live, and
     // lets a silent/disconnected action expire without an extra timer or a new message type.
     if (visual && (visual[3] & 40 || visual[14] > 0) && now - poseAt >= 300) changed = true;
@@ -1930,7 +1948,10 @@
     if (dance >= 0) extra += `,"d":${dance}`;
     if (weapon) extra += `,"w":${weapon}`;
     visualKnown = !!visual;
-    if (visual) { visualSent.set(visual); extra += `,"v":[${visualSent.join(",")}]`; }
+    if (visual) {
+      if (visual.length === VISUAL_BODY) visualSent.fill(0, VISUAL_BODY);
+      visualSent.set(visual); extra += `,"v":[${visualSent.join(",")}]`;
+    }
     restKnown = state.bodyKind !== "gorilla"; restActive = !!rest;
     if (restKnown) {
       if (rest) { restSent.set(rest); extra += `,"r":[${restSent.join(",")}]`; }
@@ -2218,5 +2239,5 @@
     diagnostic = null;
   };
 
-  BL.net = { subscribeIdle, wake: noteInput, galleryOrder, subscribeGallery, get idle() { return idle; }, callLift, leaveLift, subscribeRollers, suiteCommand, subscribeSuites, useExhibit, subscribeExhibits, inviteChair, subscribeChairInvites, poseNow, travel, sendProps, sendPropInput, subscribeProps, sendDuel, subscribeDuel, sendTess, connectionDiagnostics, subscribeConnection, lockRoom, unlockRoom, tryRoomPin, voiceLink, toggleVoiceLink, linkEveryone, cabinetSeats, takeCabinet, leaveCabinet, get cabinet() { return cabinetSeat; }, handoffBody, hockeyTables, subscribeHockey, sendHockey, subscribeBf, subscribeBfFrame, sendBf, sendBfInput, sendBfFrame, subscribeHighscores, subscribeReviews, subscribeCharacters, subscribeStudio, studioCommand, start, recheck, subscribe, subscribeRoster, subscribeMoves, subscribeChat, subscribeAudience, subscribeClouds, subscribeChatMembers, sendAudience, subscribePrivate, subscribeChalk, subscribeWallets, sendOutdoor, subscribeOutdoor, OUTDOOR_FEATURE, subscribeShots, subscribeSwings, subscribePresence, subscribeDoor, dispose, login, logout, setDisplay, rejoin, probe, setBody, setZone, setBlend, setPokerVoice, setHub, setMuted, setCall, setHealth, sendNpc, sendChat, sendPrivate, sendReaction, subscribeReactions, setHand, sendPose, takeChalk, dropChalk, chalkEdit, flushChalk, sendWallet, sendShot, sendSwing, askDoor, goDoor, doneDoor, cancelDoor, passDoor, mayDrive, mayDriveGorilla, unsaid, ownCharacter, preferredCharacter, prepareLocalCharacter, ownAmong, characterOf, gorillaBody, bodyName, bodyKind, serverNow, remotes, state, CHAT_MAX, CHAT_KEEP, get npcFrame() { return npcFrame; } };
+  BL.net = { chairAction, get outlook() { return outlook; }, subscribeIdle, wake: noteInput, galleryOrder, subscribeGallery, get idle() { return idle; }, callLift, leaveLift, subscribeRollers, suiteCommand, subscribeSuites, useExhibit, subscribeExhibits, inviteChair, subscribeChairInvites, poseNow, travel, sendProps, sendPropInput, subscribeProps, sendDuel, subscribeDuel, sendTess, connectionDiagnostics, subscribeConnection, lockRoom, unlockRoom, tryRoomPin, voiceLink, toggleVoiceLink, linkEveryone, cabinetSeats, takeCabinet, leaveCabinet, get cabinet() { return cabinetSeat; }, handoffBody, hockeyTables, subscribeHockey, sendHockey, subscribeBf, subscribeBfFrame, sendBf, sendBfInput, sendBfFrame, subscribeHighscores, subscribeReviews, subscribeCharacters, subscribeStudio, studioCommand, start, recheck, subscribe, subscribeRoster, subscribeMoves, subscribeChat, subscribeAudience, subscribeClouds, subscribeChatMembers, sendAudience, subscribePrivate, subscribeChalk, subscribeWallets, sendOutdoor, subscribeOutdoor, OUTDOOR_FEATURE, subscribeShots, subscribeSwings, subscribePresence, subscribeDoor, dispose, login, logout, setDisplay, rejoin, probe, setBody, setZone, setBlend, setPokerVoice, setHub, setMuted, setCall, setHealth, sendNpc, sendChat, sendPrivate, sendReaction, subscribeReactions, setHand, sendPose, takeChalk, dropChalk, chalkEdit, flushChalk, sendWallet, sendShot, sendSwing, askDoor, goDoor, doneDoor, cancelDoor, passDoor, mayDrive, mayDriveGorilla, unsaid, ownCharacter, preferredCharacter, prepareLocalCharacter, ownAmong, characterOf, gorillaBody, bodyName, bodyKind, serverNow, remotes, state, CHAT_MAX, CHAT_KEEP, get npcFrame() { return npcFrame; } };
 })();

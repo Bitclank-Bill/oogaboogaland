@@ -30,6 +30,19 @@ The content policy in `src/index.html` lets fetches and sockets reach any `https
 
 Plain links (citations, shop and project pages) open only when a visitor follows them, so they aren't listed. Neither are images credited to another site, such as Stackchain Magazine's art or Without Rulers' products, which ship as `data:` images.
 
+The island Worker asks `api.github.com` for its authenticated App installations
+and checks selection for a matching public Ooga repository, including before
+the owner's first visit. Installation IDs, public repository names and IDs
+go to GitHub. On island account deletion, the Worker resolves
+the numeric user ID and asks GitHub for that login's installation to prevent
+automatic restoration. No private contents or unrelated repository lists are fetched.
+
+The island Worker also uses GitHub on behalf of players who opt into a
+[personal wardrobe](character-repos.md#personal-wardrobe). It reads the
+public outfit file and any declared [main room](character-repos.md#main-room) at a specific commit. Only the verified owner of the repository can submit a room. At capacity the room service checks team activity through Oogatron before reopening an inactive claim. On an explicit Studio save the
+GitHub App writes the outfit name, equipment choices and no-reply commit
+author to that repository. The browser talks only to the island for this.
+
 ## Not in use
 
 - The in-game DSB Spaces archive stays off. #261 approves restoring it after the integration and security review, as a published playlist and audio files played by our own code, with no third-party scripts on our origin. It gets its row here when it returns.

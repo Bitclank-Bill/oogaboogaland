@@ -1,5 +1,5 @@
 // The island's GitHub App, the one way the Worker writes to anyone's repository (docs/character-repos.md, Saving from the
-// island): a player installs it on their own `ooga-characters` and nothing else, and the studio's Save commits their
+// island): a player installs it on their own Ooga repository and nothing else, and the studio's Save commits their
 // look there. Configured by CHARACTER_APP_ID, CHARACTER_APP_KEY (the App's private key as GitHub gives it, PKCS#1 or
 // PKCS#8 PEM) and CHARACTER_APP_SLUG (its name in github.com/apps/<slug>). Each save asks GitHub for a token good for an
 // hour, limited to that one repository and to its contents, and lets it go: no token is stored anywhere.
@@ -8,6 +8,15 @@ const FETCH_MS = 8000, AGENT = "oogaboogaland-character-app";
 
 export const appConfigured = (env) => !!(env.CHARACTER_APP_ID && env.CHARACTER_APP_KEY && env.CHARACTER_APP_SLUG);
 export const installUrl = (env) => appConfigured(env) ? `https://github.com/apps/${encodeURIComponent(env.CHARACTER_APP_SLUG)}/installations/new` : null;
+
+// An installation webhook supplies only a number. Read the owner and
+// repository selection back from GitHub with the App's own credentials.
+export const appRead = async (jwt, path) => {
+  const response = await call(path, jwt);
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error("GitHub installation check failed");
+  return response.json();
+};
 
 const b64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const fromPem = (pem) => Uint8Array.from(atob(pem.replace(/-----[A-Z ]+-----/g, "").replace(/\s+/g, "")), (c) => c.charCodeAt(0));
@@ -88,5 +97,5 @@ export const branchOf = async (token, repoId) => {
   const reply = await call(`repositories/${repoId}`, token);
   if (!reply.ok) throw new Error(`GitHub answered ${reply.status}`);
   const body = await reply.json();
-  return { branch: body.default_branch, full: body.full_name };
+  return { branch: body.default_branch, full: body.full_name, owner: body.owner.id, visible: !body.private && body.visibility === "public" && body.owner.type === "User" };
 };

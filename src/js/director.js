@@ -752,6 +752,17 @@
   // whose refresh does not divide the cap still averages it (a 144 Hz screen draws on its second or third callback by
   // turns, 60 a second, rather than every third, 48); one that falls behind starts again from now.
   let lastRender = 0, capAt = 0;
+  // A 60 Hz source ticking every 16666 microseconds gains 40 parts per million
+  // on 1000/60. Left to accumulate, even a perfect run loses a refresh about
+  // every 25 seconds. Track that rounding only on accepted early callbacks,
+  // by at most 50 ppm. Keep the remainder on faster displays (e.g. 144 Hz).
+  const frameDue = (now, interval) => {
+    if (!interval) return true;
+    if (now < capAt - 1) return false;
+    if (now < capAt) capAt = Math.max(now, capAt - interval * .00005);
+    capAt = (now - capAt > interval ? now : capAt) + interval;
+    return true;
+  };
   let renderedFrames = 0;
   let firstDraw = false, firstPlayable = false;
   const openCurtain = () => {
@@ -898,11 +909,7 @@
   };
   const frame = (now) => {
     raf = window.requestAnimationFrame(frame);
-    const interval = frameInterval();
-    if (interval) {
-      if (now < capAt - 1) return;
-      capAt = now - capAt > interval ? now + interval : capAt + interval;
-    }
+    if (!frameDue(now, frameInterval())) return;
     const delivered = now - lastRender;
     lastRender = now;
     renderedFrames++;
@@ -1196,16 +1203,8 @@
   const housekeepTimer = window.setInterval(housekeep, 6e4);
   // EntropyLab currently lives in its island cave; retain the isolated scene for debug checks only.
   // The character studio also opens directly for same-origin wardrobe saves.
-  // The bare address goes back to the place the visitor last stood in this browser (visit-spot.js), as its own route
-  // would: a Timechain room by its number, a DSB Land venue or a place on the island (its zone's route) by its name, any
-  // other scene as a whole. The island's own bare address stands its Ooga at its own spot.
-  const resumeRoute = () => {
-    const was = DEBUG || params.has("scene") || WIP ? null : window.BL.visitSpot.resume();
-    if (!was || was.scene === "hub" && !was.place || !Object.hasOwn(scenes, was.scene)) return null;
-    const list = window.BL.routes.list;
-    return list.find((e) => e.scene === was.scene && (e.place || "") === was.place) || list.find((e) => e.scene === was.scene && !e.place) || { scene: was.scene, place: null };
-  };
-  const routed = router.current() || resumeRoute();
+  // The address chooses the destination, including home. Only the arriving scene may restore a spot.
+  const routed = router.current();
   const requestedScene = (routed && routed.scene) || params.get("scene") || (WIP !== "1" ? WIP : null);
   const sceneId = requestedScene === "race" && !RALLY_TEST ? "arcade" : requestedScene === "lab" && !DEBUG ? null : requestedScene;
   // Building the first scene holds the main thread with nothing painted yet.
@@ -1231,8 +1230,7 @@
         const ready = window.BL.deferred.load("terrain-cache"); if (ready) await ready;
         const factory = first.id === "hub" && window.BL.caves.slots.find(slot => slot.status === "open" && slot.scene === "factory");
         const roofHole = factory ? { id: factory.id, ...window.BL.factoryModels.ROOF_TUBE } : null;
-        const nook = first.id === "hub" ? first.libraryNook || null : null;
-        terrainOptions = { seed: 1, roofHole, nook };
+        terrainOptions = { seed: 1, roofHole };
         await BL.terrainCache.prepare(terrainOptions, first.id, terrainController.signal);
         // On a cold hub visit the Worker can build the ground while this
         // thread prepares the other islands, collision trees and costumes.

@@ -85,6 +85,14 @@
       ring.center = ring.inner + RING_HALF; ring.outer = ring.center + RING_HALF;
       ring.loading = ring.inner + RING_HALF / 2; ring.traffic = ring.outer - RING_HALF / 2;
       path.debug.ringTrafficRadius = ring.traffic; path.debug.ringCenterRadius = ring.center;
+      // A worker on its way back keeps its reserved bearing. Move the
+      // destination with the loading lane, never the body mid-stride.
+      for (let i = 0; i < oogas.length; i++) {
+        const o = oogas[i];
+        if (o.phase !== BACK) continue;
+        const end = (o.legCount - 1) * 3, scale = ring.loading / Math.hypot(o.legs[end], o.legs[end + 1]);
+        o.legs[end] *= scale; o.legs[end + 1] *= scale;
+      }
       path.version++;
       fanFor = -1;
     };
@@ -94,7 +102,7 @@
       const position = { x: 0, y: 0, z: 0 };
       return { name, index: 0, id: fnv1a(name) & 0xffff, maintainer: !!maintainer, state: AWAY, want: AWAY, mask: 0,
         visible: false, p: position, heading: 0, act: ACT.HIDDEN, shown: -1,
-        cave: { root: { position }, pathing: { tx: NaN, tz: NaN, version: -1, count: 0, index: 0, plans: 0, targetX: 0, targetZ: 0,
+        cave: { root: { position }, pathing: { tx: NaN, tz: NaN, version: -1, ringRadius: 0, count: 0, index: 0, plans: 0, targetX: 0, targetZ: 0,
           laneX: new Float64Array(LANE), laneZ: new Float64Array(LANE) } },
         legs: new Float64Array(LEGS * 3), legCount: 0, leg: 0, speed: 0,
         phase: NONE, site: -1, plan: -1, px: 0, pz: 0, timer: 0, fired: 0, ammo: AMMO, slot: -1, reservedAt: 0,

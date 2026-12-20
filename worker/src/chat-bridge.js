@@ -76,11 +76,11 @@ export const revokeOps = {
       const github = p.provider === "github" && /^[1-9][0-9]{0,15}$/.test(String(p.providerUserId)) ? Number(p.providerUserId) : 0;
       const commons = github && env.ROOM ? await env.ROOM.getByName("island").communityRevoke(github, reason).catch(() => ({ revoked: 0 })) : { revoked: 0 };
       // An Ooga Chat account deleted takes back the player row its Commons name made, while it never signed in here, and
-      // the voice links it asked for from Ooga Chat (as `DELETE /api/me` takes an island account's): an account the
-      // island still has keeps its own. One that cannot be reached now must not undo the deletion.
+      // the voice links it asked for from Ooga Chat, even if an App publication keeps the player row.
+      // An account that has signed in on the island keeps its own. One that cannot be reached now must not undo the deletion.
       if (github && reason === "deleted" && env.DB) {
         await deleteChatOnlyPlayer(env.DB, github);
-        if (env.ROOM && !(await getPlayer(env.DB, github))) await Promise.resolve().then(() => env.ROOM.getByName("island").forgetVoiceLinks(github)).catch(() => {});
+        if (env.ROOM && !(await getPlayer(env.DB, github))?.last_login_at) await Promise.resolve().then(() => env.ROOM.getByName("island").forgetVoiceLinks(github)).catch(() => {});
       }
       return { revoked: audience.revoked + commons.revoked };
     },

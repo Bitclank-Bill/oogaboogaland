@@ -76,6 +76,7 @@ export const characterRows = () => readCharacters().map((c) => ({
   last_commit_at: iso(c.lastCommit),
   look: c.look || {},
   voice: c.voice || null,
+  custom_character: !!c.baked || !c.generated,
   has_look_code: !!c.dress
 }));
 

@@ -8,7 +8,7 @@
 
 | Files | Scene |
 |---|---|
-| `scene-hub.js`, `hub-*`, `duel.js`, `duel-rules.js`, `voice-blend.js`, `outdoor-scope.js`, `outdoor-voice.js` (and `dsb`), `repo-island*`, `repo-feed.js`, `bca-models.js`, `headquarters*`, `critters.js`, `pool-*`, `chain.js`, `mempool.js`, `totem-*`, `timechain-models.js`, `timechain-gate.js`, `timechain-rooms.js`, `weather*`, `jumbotron*`, `npc-paths.js`, `npc-ghosts.js`, `pilot.js` | `hub` |
+| `scene-hub.js`, `main-room.js`, `hub-*`, `duel.js`, `duel-rules.js`, `voice-blend.js`, `outdoor-scope.js`, `outdoor-voice.js` (and `dsb`), `repo-island*`, `repo-feed.js`, `bca-models.js`, `headquarters*`, `critters.js`, `pool-*`, `chain.js`, `mempool.js`, `totem-*`, `timechain-models.js`, `timechain-gate.js`, `timechain-rooms.js`, `weather*`, `jumbotron*`, `npc-paths.js`, `npc-ghosts.js`, `pilot.js` | `hub` |
 | `scene-lab.js`, `lab-*` | `lab` |
 | `agent.js`, `clanker-model.js`, `clanker-body.js`, `clanker-dress.js`, `clankers.js`, `clanker-play.js` | `hub` (the gorilla, bed, sleep and lab steps) and each scene whose gorillas they change (`arcade`, `factory`, `hangar`, `poker`, `block`) |
 | `scene-studio.js`, `equipment-wardrobe.js`, `character-wardrobe.js` | `studio`, and `equipment-app` for saving |

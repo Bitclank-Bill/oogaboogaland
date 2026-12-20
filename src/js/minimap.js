@@ -3,7 +3,7 @@
 // screen and off on a phone (`SMALL`), kept in localStorage `ooga-minimap` with
 // its zoom in `ooga-minimap-zoom`. It reads only what Map already reads: the scene's `navigationMap()` (its bounds,
 // landmarks and `surfaceAt`/`isPath` samplers), local rooms and exits from `navigationFloor` when `navigationLevel`
-// changes, the driven actor's place and Guide me's waypoint (`BL.destinationMap`),
+// or its place labels change, the driven actor's place and Guide me's waypoint (`BL.destinationMap`),
 // and the room's other players (`net.remotes`), each drawn with their Ooga's face.
 // The terrain is surveyed once a map, a few rows a frame inside `BAKE_MS`, with a scan line sweeping down the
 // map as it fills in.
@@ -71,9 +71,10 @@
     const fullBar = document.querySelector(".minimap-full-bar"), full = $("minimap-full"), fullTitle = $("minimap-full-title"), fullScale = $("minimap-full-scale");
     const fullClose = $("minimap-full-close"), fullCenter = $("minimap-full-center"), fullOrient = $("minimap-full-orient");
     const fullIn = $("minimap-full-in"), fullOut = $("minimap-full-out"), card = $("minimap-card");
-    const cardTitle = $("minimap-card-title"), cardText = $("minimap-card-text"), cardA = $("minimap-card-a"), cardB = $("minimap-card-b");
+    const cardTitle = $("minimap-card-title"), cardText = $("minimap-card-text"), cardA = $("minimap-card-a"), cardB = $("minimap-card-b"), cardTravel = $("minimap-card-travel");
     const cardKicker = $("minimap-card-kicker"), cardSource = $("minimap-card-source");
     const tabPlaces = $("minimap-tab-places"), tabPlayers = $("minimap-tab-players"), placesList = $("minimap-places"), playersList = $("minimap-players");
+    const showPlaces = $("minimap-show-places"), showPeople = $("minimap-show-players");
     const layersBar = $("minimap-layers"), radarSwitch = $("minimap-switch");
     const groupInk = new Map();
     const icons = new Map();
@@ -284,17 +285,24 @@
         const reach = b.radius * scale + 0.5;
         const wx = m[0] * c[0] + m[4] * c[1] + m[8] * c[2] + m[12], wy = m[1] * c[0] + m[5] * c[1] + m[9] * c[2] + m[13], wz = m[2] * c[0] + m[6] * c[1] + m[10] * c[2] + m[14];
         if (wy - reach > sCut || !sWide && (Math.abs(wx - sX) > SURVEY_HALF + reach || Math.abs(wz - sZ) > SURVEY_HALF + reach)) continue;
+        // The bounding sphere of a wide ceiling or gallery can reach well
+        // below its floor. The lowest transformed box corner is a tighter
+        // bound on every vertex, including under rotation or reflection.
+        if (m[1] * (m[1] < 0 ? b.max[0] : b.min[0]) + m[5] * (m[5] < 0 ? b.max[1] : b.min[1]) +
+            m[9] * (m[9] < 0 ? b.max[2] : b.min[2]) + m[13] > sCut + 0.4) continue;
         // A mirrored node turns its faces' winding round.
         const det = m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) + m[8] * (m[1] * m[6] - m[5] * m[2]);
         const data = CG?.storageOf(g), count = data ? data.count : g.faces.length, cursor = data ? CG.createCursor(g) : null, v = g.verts;
         for (let f = 0; f < count; f++) {
           if ((++work & 255) === 0) yield;
-          const face = data ? CG.readFace(g, f, cursor) : g.faces[f];
-          const ids = face?.i, n = ids ? ids.length : 0;
+          // Packed indices suffice for the facing and height tests. Only
+          // unpack the material for a face that actually enters the picture.
+          const ids = data ? data.indices : g.faces[f]?.i;
+          const start = data ? data.offsets[f] : 0, n = data ? data.offsets[f + 1] - start : ids ? ids.length : 0;
           if (n < 3 || n > 64) continue;
           // The first three corners say which way the face looks: only one looking up is transformed whole.
           for (let k = 0; k < 3; k++) {
-            const o = ids[k] * 3, x = v[o], y = v[o + 1], z = v[o + 2];
+            const o = ids[start + k] * 3, x = v[o], y = v[o + 1], z = v[o + 2];
             corners[k * 3] = m[0] * x + m[4] * y + m[8] * z + m[12];
             corners[k * 3 + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
             corners[k * 3 + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
@@ -305,7 +313,7 @@
           if (!len || (det < 0 ? -ny : ny) / len < 0.3) continue;
           let top = Math.max(corners[1], corners[4], corners[7]), sum = corners[1] + corners[4] + corners[7];
           for (let k = 3; k < n; k++) {
-            const o = ids[k] * 3, x = v[o], y = v[o + 1], z = v[o + 2];
+            const o = ids[start + k] * 3, x = v[o], y = v[o + 1], z = v[o + 2];
             const Y = m[1] * x + m[5] * y + m[9] * z + m[13];
             corners[k * 3] = m[0] * x + m[4] * y + m[8] * z + m[12]; corners[k * 3 + 1] = Y; corners[k * 3 + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
             if (Y > top) top = Y;
@@ -321,6 +329,7 @@
             continue;
           }
           // A face's colour (a painted picture's own face is plain white: a neutral floor stands for it; glass a pale tint).
+          const face = data ? CG.readFace(g, f, cursor) : g.faces[f];
           const col = face.color, plain = !col || g.imageSurface && col[0] > 240 && col[1] > 240 && col[2] > 240;
           let r = plain ? 92 : col[0], gr = plain ? 98 : col[1], bl = plain ? 104 : col[2];
           if (g.glass) { r = 120 + r * 0.3; gr = 150 + gr * 0.3; bl = 170 + bl * 0.3; }
@@ -466,7 +475,7 @@
     // The panel: its tab, the floor its list and the map show, and the places and lands read as the map opened.
     let tab = "places", layer = "all", places = [], lands = [];
     const empty = [];
-    let floorPlaces = null, localPlaces = null, level = null;
+    let floorPlaces = null, localPlaces = null, level = null, floorRevision = 0;
     const landmarks = () => mode === "terrain" ? map.points : localPlaces || (map ? empty : fullOpen ? places : floorPlaces || empty);
     const placeInfo = new Map(), landInfo = new Map();
     // The Keep's rooms stack at the same coordinates. Only mark the room on the visitor's floor.
@@ -660,49 +669,93 @@
     };
     // Ease the marks down with the radar's zoom beyond its default, keeping their symbols legible at All.
     const radarIconScale = () => zoomIndex === RANGES.length - 1 ? 0.6 : Math.max(0.6, Math.min(1, Math.sqrt(RANGES[ZOOM_DEFAULT] / range)));
-    // Keep icons on their targets. In a tight group reveal the crowded names on selection or zoom.
-    const roomForLabel = (v, points, i, x, y, name) => {
-      const k = v.k, half = name.length * 3.6 + 3;
+    // Measure and wrap once when the panel builds its list. Only the map uses these short names.
+    const shortNames = new Map([["EntropyLab", "Lab"], ["Ooga Booga Land", "OBL"], ["Timechain Sphere", "Sphere"]]);
+    const captions = new Map();
+    const captionFor = name => {
+      const g = wide.g, lines = [];
+      g.font = font(12);
+      let line = "", width = 0;
+      for (const word of name.split(" ")) {
+        const next = line ? line + " " + word : word;
+        if (line && g.measureText(next).width > 88) {
+          lines.push(line); width = Math.max(width, g.measureText(line).width);
+          line = word;
+        } else line = next;
+      }
+      lines.push(line);
+      return { lines, half: Math.max(width, g.measureText(line).width) / 2 + 3, height: lines.length * 14 };
+    };
+    // Try either side of the icon. Keep the text clear of pins, the visitor and earlier labels.
+    const roomForLabel = (v, points, i, x, top, half, height, selfX, selfY) => {
+      const k = v.k, bottom = top + height;
+      if (x < half || x + half > v.w || top < v.top || bottom > v.h) return false;
+      if (Math.abs(selfX - x) < half + 20 * k && selfY > top - 20 * k && selfY < bottom + 20 * k) return false;
       for (let j = 0; j < points.length; j++) {
         const p = points[j];
         if (i === j || !Number.isFinite(p.x) || !onLayer(p)) continue;
         project(v, p.x, p.z, 0);
-        const dy = (out.y - y) / k, dx = Math.abs(out.x - x) / k;
-        if (dy > 2 && dy < 44 && dx < half + 14) return false;
-        if (j < i && Math.abs(dy) < 16 && dx < half + (p.mapLabel || p.label || BL.destinationMap.label(p.name)).length * 3.6) return false;
+        const dx = Math.abs(out.x - x);
+        if (dx < half + 14 * k && out.y > top - 14 * k && out.y < bottom + 14 * k) return false;
+        const prev = j < i && captions.get(p.name);
+        if (prev && top < prev.bottom && bottom > prev.top && Math.abs(x - prev.x) < half + prev.half) return false;
       }
       return true;
     };
-    const drawLandmarks = (v, labels) => {
+    const placeCaption = (v, points, i, caption, text, x, y, selfX, selfY) => {
+      const k = v.k, half = text.half * k, height = text.height * k, gap = 17 * k;
+      // Prefer below, then above, then the open side away from the centre.
+      for (let side = 0; side < 3; side++) {
+        const cx = side < 2 ? x : x + (x < v.mx ? -1 : 1) * (gap + half);
+        const top = side === 0 ? y + gap : side === 1 ? y - gap - height : y - height / 2;
+        if (!roomForLabel(v, points, i, cx, top, half, height, selfX, selfY)) continue;
+        caption.x = cx; caption.half = half; caption.top = top; caption.bottom = top + height;
+        for (let n = 0; n < text.lines.length; n++) label(v.g, text.lines[n], cx, top + n * 14 * k, 12 * k);
+        return true;
+      }
+      return false;
+    };
+    // Use CSS pixels per metre so zoom and available map space both count, independent of screen density.
+    const showLabels = v => !v.round && v.scale >= 2.4 * v.k;
+    const drawLandmarks = v => {
       if (mode === "floor") current()?.floorGuide?.(v, project);
+      if (!showPlaces.checked) return;
       const points = landmarks();
-      const g = v.g, k = v.k, size = labels ? 1 : radarIconScale(), r0 = (labels ? 13 : 7 * size) * k;
+      const g = v.g, k = v.k, labels = showLabels(v), size = v.round ? radarIconScale() : 1, r0 = (v.round ? 7 * size : 13) * k;
       if (labels) project(v, at.x, at.z, 1e9);
       const selfX = out.x, selfY = out.y;
       for (let i = 0; i < points.length; i++) {
         const p = points[i];
+        const caption = labels && captions.get(p.name);
+        if (caption) caption.bottom = 0;
         if (!Number.isFinite(p.x) || !onLayer(p)) continue;
+        if (v.round && p.icon === "bunk") continue;
         project(v, p.x, p.z, v.round ? v.mx - 4 * k - r0 : -r0);
         if (!out.in) continue;
         const x = out.x, y = out.y, chosen = selected.kind === "poi" && selected.id === p.name;
         g.beginPath(); g.arc(x, y, r0, 0, TAU);
         g.fillStyle = INK.poi; g.fill();
         const ink = GROUP_INK[p.group] || groupInk.get(p.name);
-        g.lineWidth = (chosen ? 3 : ink ? 2 : 1) * k * size; g.strokeStyle = chosen ? INK.select : ink || INK.rim; g.stroke();
+        const width = (chosen ? 3 : ink ? 2 : 1) * k * size, rim = chosen ? INK.select : ink || INK.rim;
+        g.lineWidth = width; g.strokeStyle = rim; g.stroke();
         const icon = icons.get(p.icon || iconName(p.name, p.group)) || pinIcon, s = r0 * (1.3 + 0.5 * (1 - size)) / 24;
-        g.save(); g.translate(x - 12 * s, y - 12 * s); g.scale(s, s);
-        g.lineWidth = Math.max(2.2, 0.8 * k / s); g.strokeStyle = INK.poiInk; g.lineJoin = "round"; g.lineCap = "round"; g.stroke(icon); g.restore();
-        if (labels) {
-          const name = p.mapLabel || p.label || BL.destinationMap.label(p.name);
-          if (name && (chosen || roomForLabel(v, points, i, x, y, name))) {
-            const below = y + r0 + 4 * k;
-            const above = below + 14 * k > v.h || Math.abs(selfY - below - 6 * k) < 26 * k && Math.abs(selfX - x) < (name.length * 3.6 + 22) * k;
-            label(g, name, x, above ? y - r0 - 16 * k : below, 12 * k);
-          }
+        // Both maps draw in device pixels. Restore just the icon's transform
+        // and stroke instead of saving a copy of the clipped canvas state.
+        // Read the join here because a preceding label may have changed it.
+        const join = g.lineJoin, cap = g.lineCap;
+        g.translate(x - 12 * s, y - 12 * s); g.scale(s, s);
+        g.lineWidth = Math.max(2.2, 0.8 * k / s); g.strokeStyle = INK.poiInk; g.lineJoin = "round"; g.lineCap = "round"; g.stroke(icon);
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.lineWidth = width; g.strokeStyle = rim; g.lineJoin = join; g.lineCap = cap;
+        if (caption) {
+          const small = !chosen && caption.short && v.scale < 3 * k;
+          if (!small && placeCaption(v, points, i, caption, caption.full, x, y, selfX, selfY)) continue;
+          if (caption.short) placeCaption(v, points, i, caption, caption.short, x, y, selfX, selfY);
         }
       }
     };
     const drawPlayers = (v, t, sweepAngle) => {
+      if (!showPeople.checked) return;
       const g = v.g, k = v.k, r = (v.round ? 6 * radarIconScale() : 15) * k, rim = v.round ? v.mx - 4 * k - r : -r;
       for (let i = 0; i < playerCount; i++) {
         const p = players[i], face = faceOf(p.body), chosen = selected.kind === "player" && selected.id === p.id, follows = tracked === p.id;
@@ -719,7 +772,7 @@
           flare = Math.max(0, 1 - ((sweepAngle - bearing) % TAU + TAU) % TAU / TAU * 4);
         } else flare = 0.4 + 0.3 * Math.sin(t * 3 + i);
         avatar(g, out.x, out.y, r, face, chosen || follows ? INK.select : INK.player, (4 + flare * 10) * k);
-        if (!v.round) label(g, p.name, out.x, out.y + r * 1.3 + 3 * k, 12 * k);
+        if (showLabels(v)) label(g, p.name, out.x, out.y + r * 1.3 + 3 * k, 12 * k);
       }
     };
     const drawSelf = v => {
@@ -813,7 +866,7 @@
         g.fillStyle = v.sweep; g.fillRect(0, 0, v.w, v.h); g.restore();
       }
       drawCone(v);
-      drawLandmarks(v, false);
+      drawLandmarks(v);
       drawPlayers(v, t, sweepAngle);
       // What the radar points to (Guide me, the marker, a tracked player): its metres under the middle.
       const guided = drawMarks(v, t);
@@ -863,7 +916,7 @@
       g.clearRect(0, 0, v.w, v.h);
       drawWorld(v, t);
       drawCone(v);
-      drawLandmarks(v, true);
+      drawLandmarks(v);
       if (selected.kind === "ground") {
         project(v, selected.x, selected.z, 1e9);
         g.beginPath(); g.arc(out.x, out.y, (still() ? 6 : 6 + 3 * Math.sin(t * 6)) * k, 0, TAU);
@@ -889,13 +942,15 @@
       if (info.storey !== undefined) return info.status;
       if (!under || mapScene.id !== "hub" || localPlaces?.includes(info)) return "";
       if (info.layer === "hq") return "HQ level";
-      if (info.layer === "basement") return "Lower floor";
+      if (info.layer === "basement") return "B1";
+      if (info.layer === "disc") return "Disc";
       return "Surface";
     };
     const showCard = () => {
       const kind = selected.kind;
       card.hidden = !kind || !fullOpen;
       if (card.hidden) return;
+      cardTravel.hidden = true;
       cardA.hidden = cardB.hidden = false; cardA.disabled = cardB.disabled = false;
       cardKicker.textContent = ""; cardKicker.style.color = ""; cardSource.hidden = true;
       if (kind === "player") {
@@ -915,6 +970,8 @@
         cardA.textContent = info.marker ? "Mark this spot" : "Guide me there"; cardB.textContent = "View";
         cardA.hidden = !info.marker && !info.guide; cardB.hidden = !info.view;
         cardB.disabled = !!info.refusal;
+        cardTravel.hidden = !info.landing;
+        cardTravel.disabled = !!info.refusal;
         if (info.repo) { cardSource.hidden = false; cardSource.href = `https://github.com/${info.repo}`; }
       } else if (kind === "land") {
         const land = landInfo.get(selected.id);
@@ -967,6 +1024,12 @@
       } else if (kind === "pin") turnTo(pin.x, at.y + 1, pin.z);
       else { fit = false; follow = true; select("", "", 0, 0); }
     };
+    const onTravel = () => {
+      if (selected.kind !== "poi" || !placeInfo.get(selected.id)?.landing) return;
+      const result = BL.destinationMap.moveTo(selected.id);
+      if (result === true) closeFull(true);
+      else cardText.textContent = typeof result === "string" ? result : "That landing is unavailable right now.";
+    };
     const onCardB = () => {
       const kind = selected.kind;
       if (kind === "player") { tracked = tracked === selected.id ? "" : selected.id; showCard(); }
@@ -997,16 +1060,18 @@
       select("poi", info.name, 0, 0);
     };
     const buildPlaces = () => {
-      placesList.replaceChildren(); placeInfo.clear(); landInfo.clear();
+      placesList.replaceChildren(); placeInfo.clear(); landInfo.clear(); captions.clear();
       const home = localPlaces?.[0]?.layer;
       const stops = !localPlaces && current().floorPlaces?.();
       places = localPlaces || stops || BL.destinationMap.places();
-      if (home) places = places.concat(BL.destinationMap.places().filter(p => p.layer !== home));
+      if (home) places = places.concat(BL.destinationMap.places().filter(p => p.landing || p.layer !== home));
       lands = localPlaces ? empty : BL.destinationMap.lands();
       placesList.scrollTop = 0;
       const groups = new Map();
       for (const info of places) {
         placeInfo.set(info.name, info);
+        const text = info.mapLabel || info.label, short = shortNames.get(text);
+        captions.set(info.name, { full: captionFor(text), short: short ? captionFor(short) : null, x: 0, half: 0, top: 0, bottom: 0 });
         let section = groups.get(info.group);
         if (!section) { section = document.createElement("section"); section.append(heading(info.group, GROUP_INK[info.group])); groups.set(info.group, section); }
         const row = document.createElement("button"), name = document.createElement("span"), far = document.createElement("small");
@@ -1116,19 +1181,19 @@
     const tapAt = (px, py) => {
       const v = wide, reach = TAP_PX * v.dpr;
       let best = reach, kind = "", id = "";
-      for (let i = 0; i < playerCount; i++) {
+      for (let i = 0; showPeople.checked && i < playerCount; i++) {
         project(v, players[i].x, players[i].z, 0);
         const d = Math.hypot(out.x - px, out.y - py);
         if (d < best) { best = d; kind = "player"; id = players[i].id; }
       }
       if (pin.on) { project(v, pin.x, pin.z, 0); const d = Math.hypot(out.x - px, out.y - py); if (d < best) { best = d; kind = "pin"; id = ""; } }
-      for (const p of landmarks()) {
+      for (const p of showPlaces.checked ? landmarks() : empty) {
         if (!Number.isFinite(p.x) || !onLayer(p)) continue;
         project(v, p.x, p.z, 0);
         const d = Math.hypot(out.x - px, out.y - py);
         if (d < best) { best = d; kind = "poi"; id = p.name; }
       }
-      if (mode === "floor" && current().floorName) for (const p of places) {
+      if (showPlaces.checked && mode === "floor" && current().floorName) for (const p of places) {
         if (!p.marker) continue;
         project(v, p.x, p.z, 0);
         const d = Math.hypot(out.x - px, out.y - py);
@@ -1259,7 +1324,7 @@
       owner?.controlsHelpHold?.(false); owner = null;
       BL.controls.resetAll(); BL.gamepad?.requireNeutral?.();
       selected.kind = ""; showCard();
-      places = lands = []; placeInfo.clear(); landInfo.clear(); placesList.replaceChildren(); playersList.replaceChildren(); playersSeen = "";
+      places = lands = []; placeInfo.clear(); landInfo.clear(); captions.clear(); placesList.replaceChildren(); playersList.replaceChildren(); playersSeen = "";
       if (!on) { releaseScene(); show(false); }
       if (chosen) document.getElementById("scene")?.focus({ preventScroll: true });
       BL.destinationMap.mergedClosed?.(chosen);
@@ -1306,7 +1371,18 @@
     };
     setZoom(zoomIndex, false);
 
+    // On the gallery floors, fill the same survey between frames. Leave
+    // time for input and guarantee progress even when no idle time arrives.
+    let idleSurvey = 0;
+    const surveyIdle = deadline => {
+      idleSurvey = 0;
+      if (surveyScene === current() && ready() && on && !blocked && !fullOpen) {
+        surveyStep(Math.min(4, deadline.timeRemaining() - 1));
+      }
+    };
     const clearSurvey = () => {
+      if (idleSurvey) window.cancelIdleCallback(idleSurvey);
+      idleSurvey = 0;
       survey = surveyScene = floorPlaces = null; stack.length = 0;
       overviewReady = planReady = planPending = false; planRows = BAKE;
     };
@@ -1352,9 +1428,11 @@
         const top = map ? map.surfaceAt(at.x, at.z) : NaN;
         const here = scene.navigationLevel?.(zone) || null;
         under = !!map && (!!here || !!scene.floorName || Number.isFinite(top) && at.y < top - UNDER);
-        if (level !== here) {
-          clearSurvey();
+        const revision = here && scene.navigationFloorRevision?.(here) || 0;
+        if (level !== here || floorRevision !== revision) {
+          if (level !== here) clearSurvey();
           level = here;
+          floorRevision = revision;
           localPlaces = here ? scene.navigationFloor(here) : null;
           if (fullOpen) { selected.kind = ""; buildPlaces(); showCard(); }
         }
@@ -1373,7 +1451,10 @@
       if (mode === "terrain" && painted < TERRAIN) bakeStep();
       else {
         if (planReady && !overviewReady && !survey && !planPending && (fullOpen || !map || RANGES[zoomIndex] > SURVEY_HALF)) startSurvey(scene, at, sOpen, true);
-        surveyStep(fullOpen ? BAKE_FULL_MS : BAKE_MS);
+        if (!fullOpen && scene.id === "poker" && level && window.requestIdleCallback && (survey || planPending)) {
+          surveyStep(0.4);
+          if (!idleSurvey && (survey || planPending)) idleSurvey = window.requestIdleCallback(surveyIdle);
+        } else surveyStep(fullOpen ? BAKE_FULL_MS : BAKE_MS);
       }
       if (facesWanted.length) drawOneFace();
       const cam = scene.camera;
@@ -1424,7 +1505,7 @@
       [wide.canvas, "pointercancel", onCancel], [wide.canvas, "lostpointercapture", onCancel], [wide.canvas, "wheel", onFullWheel, { passive: false }],
       [full, "keydown", onFullKey], [full, "cancel", onFullCancel], [full, "close", onFullClose],
       [fullClose, "click", onCloseButton], [fullCenter, "click", onCenter], [fullOrient, "click", onOrient],
-      [fullIn, "click", onFullIn], [fullOut, "click", onFullOut], [cardA, "click", onCardA], [cardB, "click", onCardB],
+      [fullIn, "click", onFullIn], [fullOut, "click", onFullOut], [cardA, "click", onCardA], [cardB, "click", onCardB], [cardTravel, "click", onTravel],
       [radarSwitch, "click", onSwitch], [tabPlaces, "click", onTabPlaces], [tabPlayers, "click", onTabPlayers], [layersBar, "click", onLayers]
     ];
     for (const [node, type, fn, opts] of listeners) node?.addEventListener(type, fn, opts);

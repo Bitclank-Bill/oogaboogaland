@@ -81,7 +81,7 @@
   };
   // The font, and where its baseline falls in the name's line as the tooltip's CSS lays it out: read once.
   // The tooltip's hidden copy forces a layout, so it is measured in an idle moment after the first pool is made (`create`),
-  // never in a frame unless a plate draws before then.
+  // or during sliced scene entry. Drawing a plate first still measures it on demand.
   let nameFont = "", nameBaseline = 0, plateQueued = false;
   const measurePlate = () => {
     if (nameFont) return;
@@ -771,7 +771,7 @@
         if (!entry.gorilla && BL.characterLive?.outdated(entry.cave)) renew(entry);
         if (!entry.gorilla) {
           const cave = entry.cave;
-          BL.equipment?.applyRemote(cave, rec.id);
+          BL.equipment?.applyRemote(cave, rec.id, entry.ghosted);
           if (BL.crew.stretches(cave)) {
             const long = !!(rec.signature & 1), v = rec.visual, gait = v && rec.visualBody ? v[17] : 0;
             const seated = gait === 1002 || gait === 1003 || gait >= 1100 && gait <= 1199;
@@ -1193,7 +1193,7 @@
       out.x = entry.x; out.y = entry.y; out.z = entry.z;
       return true;
     };
-    const pool = { update, actors, pick, drawNames, liveGeometry, stats, setUnderlying, nameplate, plateTop, cloudSpots, cloudSpot, dispose, body: id => bodies.get(id)?.cave || null };
+    const pool = { update, actors, pick, drawNames, measurePlate, liveGeometry, stats, setUnderlying, nameplate, plateTop, cloudSpots, cloudSpot, dispose, body: id => bodies.get(id)?.cave || null };
     return pool;
   };
 

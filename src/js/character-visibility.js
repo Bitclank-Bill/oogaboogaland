@@ -117,7 +117,74 @@
     }
     box[0] = x0; box[1] = y0; box[2] = z0; box[3] = x1; box[4] = y1; box[5] = z1;
   };
+  // Triangle corners store component offsets (three times the vertex ID).
+  // Node counts include the complete subtree, and child IDs need a signed -1.
+  const offsetsFor = length => length <= 65536 ? Uint16Array : Uint32Array;
+  const rangesFor = count => count <= 65535 ? Uint16Array : Uint32Array;
+  const childrenFor = size => size <= 32768 ? Int16Array : Int32Array;
+  // The gallery walls already run in spatial order. Keep neighbouring
+  // triangles together and union their bounds bottom up. A first speech
+  // bubble then needs neither a median sort nor per-triangle scratch.
+  const orderedMesh = function* (vertices, data, slice) {
+    const { offsets, flags } = data;
+    let count = 0;
+    for (let f = 0; f < data.count; f++) {
+      if (!(f & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
+      if (!(flags[f] & 1)) count += Math.max(0, offsets[f + 1] - offsets[f] - 2);
+    }
+    const Offset = offsetsFor(vertices.length), Range = rangesFor(count);
+    const indices = new Offset(count * 3), order = new Range(count);
+    // A complete tree stores each level contiguously. Split the original
+    // range evenly across the leaves, retaining the usual twelve-triangle cap.
+    let leaves = count ? 1 : 0;
+    while (leaves * 12 < count) leaves *= 2;
+    const size = Math.max(0, 2 * leaves - 1);
+    const Child = childrenFor(size), bounds = new Float64Array(size * 6), left = new Child(size), right = new Child(size);
+    const starts = new Range(size), counts = new Range(size);
+    let n = 0;
+    for (let f = 0; f < data.count; f++) {
+      if (!(f & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
+      if (flags[f] & 1) continue;
+      const start = offsets[f];
+      for (let i = start + 2; i < offsets[f + 1]; i++) {
+        indices[3*n] = 3 * data.indices[start];
+        indices[3*n+1] = 3 * data.indices[i-1];
+        indices[3*n+2] = 3 * data.indices[i];
+        order[n] = n; n++;
+      }
+    }
+    for (let id = size - 1; id >= 0; id--) {
+      if (!(id & 63) && slice.until !== Infinity && performance.now() >= slice.until) yield;
+      const at = id * 6;
+      if (id >= leaves - 1) {
+        left[id] = right[id] = -1;
+        const leaf = id - leaves + 1;
+        const from = starts[id] = Math.floor(leaf * count / leaves);
+        const end = Math.floor((leaf + 1) * count / leaves);
+        counts[id] = end - from;
+        for (let axis = 0; axis < 3; axis++) {
+          let lo = Infinity, hi = -Infinity;
+          for (let j = from * 3; j < end * 3; j++) {
+            const v = vertices[indices[j] + axis];
+            lo = Math.min(lo, v); hi = Math.max(hi, v);
+          }
+          bounds[at + axis] = lo; bounds[at + axis + 3] = hi;
+        }
+      } else {
+        const a = left[id] = 2 * id + 1, b = right[id] = a + 1;
+        for (let axis = 0; axis < 3; axis++) {
+          bounds[at + axis] = Math.min(bounds[a*6 + axis], bounds[b*6 + axis]);
+          bounds[at + axis + 3] = Math.max(bounds[a*6 + axis + 3], bounds[b*6 + axis + 3]);
+        }
+        starts[id] = starts[a];
+        counts[id] = counts[a] + counts[b];
+      }
+    }
+    return { vertices, indices, order, bounds, left, right, starts, counts };
+  };
   const buildMesh = function* (geometry, slice) {
+    const orderedData = geometry.visibilityOrdered && BL.compactGeometry?.storageOf(geometry);
+    if (orderedData) return yield* orderedMesh(geometry.verts, orderedData, slice);
     const vertices = geometry.verts, nodes = [];
     // An immediate query drains the range. Idle work stops at 512-item boundaries.
     const chunkEnd = (i, end) => slice.until === Infinity ? end : Math.min(end, i + 512 - i % 512);
@@ -127,7 +194,8 @@
       const face = readFace(geometry, index);
       if (face.visibility !== false && face.i.length > 2) count += face.i.length - 2;
     }
-    const indices = new Uint32Array(count * 3), boxes = new Float64Array(count * 6), order = new Uint32Array(count);
+    const Offset = offsetsFor(vertices.length), Range = rangesFor(count);
+    const indices = new Offset(count * 3), boxes = new Float64Array(count * 6), order = new Range(count);
     const keys = new Float64Array(count * 3), split = { left: 0, right: 0 };
     let n = 0;
     for (let i = 0; i < geometry.faces.length;) {
@@ -187,7 +255,7 @@
     }
     // Keep one tree for both character visibility and object outlines. Only the builder needs node objects.
     const size = nodes.length, bounds = new Float64Array(size * 6);
-    const left = new Int32Array(size), right = new Int32Array(size), starts = new Uint32Array(size), counts = new Uint32Array(size);
+    const Child = childrenFor(size), left = new Child(size), right = new Child(size), starts = new Range(size), counts = new Range(size);
     for (let i = 0; i < size; i++) {
       if (!(i & 511) && slice.until !== Infinity && performance.now() >= slice.until) yield;
       const node = nodes[i];
@@ -327,20 +395,44 @@
       const geometry = node.geometry;
       return geometry && geometry.faces && geometry.faces.length && !geometry.matrixGlyph && !geometry.surfaceOverlay
         && !geometry.mirrorRippleOnly && !node.mirrorRippleOnly && !node.mirrorPortal
+        && !(renderOpts?.streaming?.has(geometry) && !renderer.geometryReady(geometry))
         && !(node.smokeOpacity < 1) && !(renderOpts?.birdsEyeCutaway && geometry.cutawayHide);
     };
-    const visit = (node) => {
+    // A near speaker cannot be hidden by scenery behind its farthest
+    // vertex. Reject whole transformed boxes before caching individual
+    // instance poses. A second speaker gets the complete list below.
+    const behind = (b, m, i, limit) => {
+      if (m[i+3] || m[i+7] || m[i+11] || m[i+15] !== 1) return false;
+      const x = view[2], y = view[6], z = view[10];
+      const a = x*m[i] + y*m[i+1] + z*m[i+2];
+      const c = x*m[i+4] + y*m[i+5] + z*m[i+6];
+      const d = x*m[i+8] + y*m[i+9] + z*m[i+10];
+      const nearZ = -(x*m[i+12] + y*m[i+13] + z*m[i+14] + view[14])
+        - a*(a > 0 ? b.max[0] : b.min[0]) - c*(c > 0 ? b.max[1] : b.min[1]) - d*(d > 0 ? b.max[2] : b.min[2]);
+      return nearZ > limit;
+    };
+    let limited = false;
+    const visit = (node, limit = Infinity) => {
       if (!node.visible || node.cameraHidden) return;
       if (blockerGeometry(node)) {
         if (node.instanceData) {
           const data = node.instanceData, count = node.drawInstanceCount === undefined ? node.instanceCount : Math.min(node.instanceCount, node.drawInstanceCount);
-          for (let i = 0; i < count; i++) if (data[i * 20 + 18] >= -1) add(node, data, i * 20, i);
-        } else add(node, node.world);
+          const bounds = limit < Infinity && !node.matrixCloud && count ? boundsOf(node.geometry) : null;
+          for (let i = 0; i < count; i++) if (data[i * 20 + 18] >= -1 &&
+            (!bounds || !behind(bounds, data, i * 20, limit))) add(node, data, i * 20, i);
+        } else if (limit === Infinity || node.matrixCloud || !behind(boundsOf(node.geometry), node.world, 0, limit)) add(node, node.world);
       }
-      for (const child of node.children) visit(child);
+      for (const child of node.children) visit(child, limit);
     };
     const prepare = owner => {
-      if (prepared) return true;
+      if (prepared) {
+        if (limited) {
+          active.length = 0;
+          visit(root);
+          limited = false;
+        }
+        return true;
+      }
       active.length = 0;
       const size = renderer.size, tangent = Math.tan(camera.fov / 2);
       const mix = camera.orthoHeight > 0 ? Math.max(0, Math.min(1, camera.orthoMix || 0)) : 0;
@@ -359,8 +451,11 @@
       // same conservative part bounds as the full visit, then restore its order.
       visit(owner);
       if (!active.length) return false;
+      actorBack = -Infinity;
+      boundActor(owner);
       active.length = 0;
-      visit(root);
+      limited = actorBack < 16 && actorBack > 0;
+      visit(root, limited ? actorBack + 0.1 : Infinity);
       prepared = true;
       return true;
     };

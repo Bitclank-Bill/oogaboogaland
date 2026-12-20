@@ -27,7 +27,7 @@ The reconciliation first validates new/changed character identities and adds any
 unambiguous missing `github` mapping. It then loads the merged character registry
 and compares both `handle` and `github`, ignoring case, with Oogatron's eligible
 logins. New contributors publish custom designs from their own repositories.
-A generated default does not grant access to the [legacy bundles](character-bundles.md). Existing custom looks, voices, aliases and dates are preserved.
+A generated default does not grant access to the [standalone character PRs](character-bundles.md). Existing custom looks, voices, aliases and dates are preserved.
 An untouched generated profile whose handle is a confirmed contribution alias is
 retired only when its canonical owner already has a character. The artifact job
 revalidates its exact source before committing that removal; customized profiles
@@ -69,7 +69,8 @@ non-User account types when supplied, invalid/future dates, and snapshots older
 than a day. It deduplicates casing and preserves the earliest first contribution
 and latest last contribution. The exact exclusion list includes the AI author
 aliases currently present in Oogatron (`claude` and `codex`) and known automation
-names. It does not guess from substrings such as `bot` in a human's name.
+names (including GitHub’s regular User account for Cursor Agent). Known automated
+accounts do not get a roster entry or an Ooga through open joining. It does not guess from substrings such as `bot` in a human's name.
 
 Oogatron currently does not supply a verified account type for every contributor.
 Consequently this cannot detect every automated account using a normal GitHub
@@ -155,8 +156,8 @@ valid historical session for removal alone.
 Live lookups coalesce and cache for one minute per Worker isolate, run only on
 requests, time out after four seconds, and grant no identity on failure. No
 background polling, new secret or D1 migration is needed for sign-in. The
-separate [character bundle pipeline](character-bundles.md) uses
-a repository-scoped GitHub App for protected daily and manual-review PRs.
+separate [character intake](character-bundles.md) uses
+a repository-scoped GitHub App to check standalone submissions.
 
 Before building the first scene, the browser waits for the bounded account lookup
 (at most six seconds) and can register one temporary default character matching

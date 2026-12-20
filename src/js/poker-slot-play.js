@@ -682,6 +682,9 @@
               audio.slot(place,play.symbol===8?-2:-1,own,!!demo,play.seals===7);
           }
         }
+        // A skipped lift can reach the floor before the idle screens are
+        // painted. Leave those to the lift queue, but show live play at once.
+        if(!m.display.surface.version && !own && !running)continue;
         m.display.paint(play,ms,calm,dist<100,own?path:-1,own?stake+1:0,pool,play?.offer?Math.max(0,play.offer-t):0,skill);
       }
       if(locked && !player?.active && game && t>=state.until && !busy(state.rounds[game.id],t)){

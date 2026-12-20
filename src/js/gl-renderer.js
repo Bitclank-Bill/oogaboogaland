@@ -1774,6 +1774,20 @@ void main() {
     float spec = clamp(dot(reflect(-uLightDir, n), view), 0.0, 1.0);
     col += uSun * uDirectStrength * sunlit * (0.62 * pow(spec, 86.0) + 0.15 * pow(spec, 9.0));
   }
+  // Glass, packed normal length 1.25. Reflect a bright sky down to the horizon and a darker ground below.
+  // Even a glowing lens can catch the sun. The fade starts above moonlight's 0.26, so at night it keeps its own colour.
+  if (nl > 1.15 && nl < 1.65 && uDirectStrength > 0.26) {
+    if (emissive >= 1.0) lightFactorAt(n, sunlit);
+    vec3 v = normalize(viewTowardEye(vWorld)), r = reflect(-v, n);
+    float fres = pow(1.0 - clamp(dot(v, n), 0.0, 1.0), 3.0);
+    float sky = smoothstep(-0.04, 0.04, r.y);
+    vec3 skyc = uSky * (2.0 - 0.95 * smoothstep(0.0, 0.2, r.y));
+    vec3 env = mix(uGround * 0.55, skyc, sky);
+    float day = smoothstep(0.26, 0.6, uDirectStrength);
+    col = mix(col, env, day * (0.12 + 0.4 * sky + 0.36 * fres));
+    float spec = clamp(dot(r, uLightDir), 0.0, 1.0);
+    col += uSun * uDirectStrength * day * sunlit * (3.2 * pow(spec, 180.0) + 0.45 * pow(spec, 24.0));
+  }
   col = mix(col, vec3(1.0, 0.86, 0.45), vParams.y * 0.4);
   float tip = clamp(vParams.z, 0.0, 1.0) * (1.0 - step(1.5, vParams.z));
   col = mix(col, vec3(0.84, 1.0, 0.89), tip * 0.88);
@@ -3368,9 +3382,9 @@ void main() {
       cameraPosition: new Float32Array(3), cameraTarget: new Float32Array(3), planeCenter: new Float32Array(3), planeNormal: new Float32Array(3), capturedViewProj: mirrorCapturedViewProj, shardsDrawn: 0, environmentPassCount: 0, environmentFaces: 0, environmentSize: 0, environmentResources: 0, skipReason: "none"
     };
     // Compiles without blocking; ready flips once linked.
-    let parallel = null;
+    let parallel = null, multiDraw = null;
     let programs = null, rigPrograms = null, rigProgramsReady = false, rigProgramsRequested = false, rigMode = false, rigFailure = null;
-    let maxSamples = 0; // Context capability; querying during a tier change can wait for outstanding GPU work.
+    let maxTextureSize = 0, maxSamples = 0; // Context capabilities; querying during a tier change can wait for outstanding GPU work.
     let ready = false, cutawayMaxY = 1e6, cutawayCount = 0, cutawayFade = 0, cutawayFrame = 0, cutawayCloudY = 0, cutawayCloudMix = 0;
     const cutawayRegions = new Float32Array(32), cutawayBounds = new Float32Array(32);
     let failure = null;
@@ -3461,10 +3475,22 @@ void main() {
       const matrixSampling = gl.getExtension("OES_shader_multisample_interpolation");
       const meshFragment = matrixSampling ? ORDINARY_MESH_FS.replace("#version 300 es", "#version 300 es\n#extension GL_OES_shader_multisample_interpolation : require\n#define MATRIX_SAMPLE_INTERPOLATION") : ORDINARY_MESH_FS;
       const plainFragment = meshFragment.replace("#version 300 es", "#version 300 es\n#define PLAIN");
+      // The ordered gallery passes agree on both position and coverage. These
+      // instances have no vertex displacement, facing clip or fragment cuts.
+      const rigidVS = derive(ORDINARY_MESH_VS,
+        ["uniform float uCanvasSurface;", "const float uCanvasSurface = 0.0;"],
+        ["uLakeBodyShape.z > 0.0", "false"],
+        ["uLakeWaveCount > 0 || uLakeSurface.z > 0.0", "false"],
+        ["uLakeChargeRise > 0.0", "false"],
+        ["uSway > 0.0", "false"], ["uSwing > 0.0", "false"],
+        [/aParams.z > 5.5/g, "false"], ["aParams.w != 0.0", "false"]);
+      const rigidFS = derive(solidFragment(plainFragment), ["if (clipped()) discard;", "vWorld = vWorldH.xyz;"]);
       res.programs = {
         image: compile(IMAGE_VS, IMAGE_FS, ["uViewProj", "uEye", "uRect", "uImage", "uPixelScale", "uReady", "uCutout", "uSoft", "uFeatherEdge", "uMistHeight", "uBlend", "uBright", "uDim", "uClipMaxY", "uPictureFog", "uPictureFogRange", "uPictureEye"]),
         mesh: compile(ORDINARY_MESH_VS, meshFragment, MESH_UNIFORMS),
         depth: compile(ORDINARY_MESH_VS, DEPTH_MESH_FS, MESH_UNIFORMS),
+        rigid: compile(rigidVS, rigidFS, MESH_UNIFORMS),
+        solidDepth: compile(rigidVS, "#version 300 es\nvoid main() {}", MESH_UNIFORMS),
         plain: compile(ORDINARY_MESH_VS, plainFragment, MESH_UNIFORMS),
         solid: compile(ORDINARY_MESH_VS, solidFragment(plainFragment), MESH_UNIFORMS),
         foliageShadow: compile(FOLIAGE_SHADOW_VS, FOLIAGE_SHADOW_FS, MESH_UNIFORMS),
@@ -4069,6 +4095,20 @@ void main() {
     };
     // Indices for `vertices` corners, reserving the type's maximum index for WebGL 2 primitive restart.
     const indexArray = (vertices, length) => vertices <= 65535 ? new Uint16Array(length) : new Uint32Array(length);
+    // A renderer keeps one staging buffer. Take it out of circulation before
+    // the first yield that writes it. A draw while preparation is paused, or
+    // a second sliced build, must have its own bytes until upload completes.
+    const STAGING_LIMIT = 4 * 1024 * 1024;
+    let spareMesh = null;
+    const takeMeshBuffer = size => {
+      if (size > STAGING_LIMIT) return new ArrayBuffer(size);
+      const held = spareMesh;
+      spareMesh = null;
+      if (held && held.byteLength >= size) return held;
+      let capacity = 16384;
+      while (capacity < size) capacity *= 2;
+      return new ArrayBuffer(capacity);
+    };
     // A packed mesh vertex (MESH_WORDS), and an extra float attribute after it: [location, size].
     const meshLayout = (extra) => {
       const layout = [[0, 3, gl.FLOAT, false, 0], [1, 4, gl.INT_2_10_10_10_REV, true, 12], [2, 4, gl.UNSIGNED_BYTE, true, 16], [10, 1, gl.FLOAT, false, 20]];
@@ -4128,8 +4168,14 @@ void main() {
       };
       let gridded = 0;
       // A face's corners are written once and its triangles fan out of them through the indices.
-      const out = new ArrayBuffer(corners * stride * 4), words = new Uint32Array(out), floats = new Float32Array(out), bytes = new Uint8ClampedArray(out);
-      let indices = indexArray(corners, triCount * 3);
+      // Rig sources are read later and dynamic parts retain their vertices.
+      // Static uploads overwrite every corner and index, even after page rebasing.
+      const dynamic = !dataOnly && geometry.dynamic === true, staged = !dataOnly && !dynamic;
+      const size = corners * stride, indexCount = triCount * 3;
+      const Index = corners <= 65535 ? Uint16Array : Uint32Array;
+      const out = staged ? takeMeshBuffer(size * 4 + indexCount * Index.BYTES_PER_ELEMENT) : new ArrayBuffer(size * 4);
+      const words = new Uint32Array(out, 0, size), floats = new Float32Array(out, 0, size), bytes = new Uint8ClampedArray(out, 0, size * 4);
+      let indices = staged ? new Index(out, size * 4, indexCount) : new Index(indexCount);
       let n = 0;
       // A `smooth` geometry shades with vertex normals: each face's area-weighted Newell normal summed into the
       // vertices it uses, once at upload (cartoon foliage reads as soft round clumps, not facets).
@@ -4152,17 +4198,16 @@ void main() {
       let o = 0;
       // A `dynamic` geometry (smooth, plain faces) rewrites its vertices in place, bumping `revision`: each corner's vertex
       // is kept so `refreshDynamic` can write new positions and vertex normals into the same buffer.
-      const dynamic = !dataOnly && geometry.dynamic === true;
       if (dynamic && (!smooth || source)) throw new Error("A dynamic geometry must be smooth, with no mirror source");
       const cornerOf = dynamic ? new Int32Array(corners) : null;
       // Optional per-corner colour data shares the existing RGB slot.
       const pigment = geometry.vertexPigment;
-      const glossFaces = geometry.glossFaces || 0;
+      const glossFaces = geometry.glossFaces || 0, glassFaces = geometry.glassFaces || 0;
       // A smooth vertex has one shading normal, but can meet several colours and materials.
       // Remember its last written corner (plus one). Sharing only within the same source
       // index also keeps coincident points free to separate on a later dynamic revision.
-      const last = smooth && !glossFaces && corners > verts.length / 3 ? new Uint32Array(verts.length / 3) : null;
-      let wax = false;
+      const last = smooth && !glossFaces && !glassFaces && corners > verts.length / 3 ? new Uint32Array(verts.length / 3) : null;
+      let finish = 0;
       const put = (idx, nx, ny, nz, c, e) => {
         const b = idx * 3;
         const prior = last ? last[idx] - 1 : -1;
@@ -4190,7 +4235,7 @@ void main() {
           }
           const length = Math.hypot(nx, ny, nz), unit = length ? 511 / length : 0;
           words[o + 3] = (Math.round(nx * unit) & 1023) | (Math.round(ny * unit) & 1023) << 10 | (Math.round(nz * unit) & 1023) << 20;
-          bytes[at + 3] = wax ? 48 : length * 32;
+          bytes[at + 3] = finish || length * 32;
         }
         if (source) { floats[o + 6] = source[b]; floats[o + 7] = source[b + 1]; floats[o + 8] = source[b + 2]; }
         o += stride;
@@ -4198,7 +4243,7 @@ void main() {
         return o / stride - 1;
       };
       const writeFace = (f, index) => {
-        wax = index < glossFaces;
+        finish = index < glassFaces ? 40 : index < glossFaces ? 48 : 0;
         // Newell's method, stable when leading vertices coincide.
         let nx = 0, ny = 0, nz = 0;
         // Smooth normals above already include this face. Surface and voxel flags
@@ -4293,8 +4338,10 @@ void main() {
       // A large baked mesh can straddle the whole view. Bound consecutive runs
       // of complete triangles in upload order, before a shared page rebases them.
       // No extra GPU storage, triangle sorting or second copy of the geometry.
-      const span = 3072;
-      const boxes = n >= 4 * span && !dynamic && !source && !geometry.characterPart && !geometry.imageSurface
+      // Tighter ranges pay on large packed scenery and painted walls. Paint
+      // changes coverage, never the bounds of an undisplaced triangle.
+      const span = geometry.compactGeometry || geometry.imageSurface ? 768 : 3072;
+      const boxes = n >= 12288 && !dynamic && !source && !geometry.characterPart
         ? new Float32Array(Math.ceil(n / span) * 6) : null;
       if (boxes) for (let begin = 0, at = 0; begin < n; begin += span, at += 6) {
         if (slice) yield* BL.buildTasks.pause(slice);
@@ -4329,6 +4376,7 @@ void main() {
           for (let i = 0; i < low.indices.length; i++) elements[n+i] = corners + low.indices[i];
         }
         const part = makePart(vertices, stride * 4, meshLayout(source ? [9, 3] : null), buffer, elements, page);
+        if (staged && out.byteLength <= STAGING_LIMIT && (!spareMesh || spareMesh.byteLength < out.byteLength)) spareMesh = out;
         if (elements !== indices) { part.farCount = elements.length - n; part.count = n; }
         part.voxel = gridded ? voxel : null;
         part.boxes = boxes;
@@ -4567,6 +4615,7 @@ void main() {
     // The node in slot i takes the next slot of the draw region, its sphere with it.
     const drawSlot = (rec, i) => {
       const j = rec.drawCount++, nodes = rec.nodes, s = rec.spheres, node = nodes[i];
+      if (i === j) return;
       nodes[i] = nodes[j];
       nodes[j] = node;
       for (let k = 0; k < 4; k++) {
@@ -4804,8 +4853,12 @@ void main() {
       } else if (sphereInFrustum(w[12], w[13], w[14], group.radius)) return;
       for (const node of group.nodes) if (node.visible) { node.visible = false; skippedNodes.push(node); }
     };
+    // A scene streaming a large room owns these first uploads. Drawing an
+    // early view must not bypass its slices. Already resident copies stay live.
+    let streaming = null;
     const collect = (node) => {
       if (!node.geometry || !rigMode && node.geometry.meshRig || hiddenFromCutaway(node) || cutawayFade === 1 && node.geometry.cutawayHide) return;
+      if (streaming && streaming.has(node.geometry) && !records.has(node.geometry)) return;
       if (collectingCapture && viewNodes.get(node) === shadowFrame) return;
       if (scopedView && !collectingCapture) viewNodes.set(node, shadowFrame);
       if (!collectingCapture && (node.mirror || node.mirrorPortal)) {
@@ -4839,7 +4892,10 @@ void main() {
         rec.count = node.instanceCount;
         rec.drawCount = collectingCapture ? 0 : node.drawInstanceCount === undefined ? rec.count : Math.max(0, Math.min(rec.count, node.drawInstanceCount));
         suppressed += rec.count - rec.drawCount;
-        rec.offscreen = !!node.cullSphere && !sphereInFrustum(node.cullSphere[0], node.cullSphere[1], node.cullSphere[2], node.cullSphere[3] + CULL_MARGIN);
+        // A batch of upward faces above this world height is entirely back-facing
+        // from below. Only the main perspective pass shares this eye.
+        rec.offscreen = rec.geometry.frontAboveY !== undefined && proj[15] === 0 && pictureEye.y < rec.geometry.frontAboveY
+          || !!node.cullSphere && !sphereInFrustum(node.cullSphere[0], node.cullSphere[1], node.cullSphere[2], node.cullSphere[3] + CULL_MARGIN);
         if (!rec.offscreen && !screenVisible(node,null,0,rec.drawCount)) {
           rec.offscreen = true;
           smallCulled += rec.drawCount;
@@ -5398,8 +5454,10 @@ void main() {
       buildFbo();
     };
     const init = () => {
+      maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
       maxSamples = gl.getParameter(gl.MAX_SAMPLES);
       parallel = gl.getExtension("KHR_parallel_shader_compile");
+      multiDraw = gl.getExtension("WEBGL_multi_draw");
       // Every flat varying is the same at a triangle's three corners, so the first corner draws the same pixels as
       // GL's default last. Under the default, ANGLE's Metal backend (Safari, Chrome on Apple) rewrites each flat
       // draw's vertices into index buffers it keeps: about 2.6 GB of GPU memory on the hub.
@@ -5450,12 +5508,12 @@ void main() {
     let projection=null, projectionImage=null;
     // Keep tiled lighting out of the ordinary, depth and race shaders. The
     // hall and nave share the same mask storage and lamp ordering.
-    const tiledFragment = source => source.replace("uniform int uLightCount;", `uniform int uLightCount;
+    const tiledFragment = (source, projected) => source.replace("uniform int uLightCount;", `uniform int uLightCount;
 uniform highp uvec4 uLightTiles[16];
 uniform vec2 uLightGrid;`).replace(`  for (int i = 0; i < 32; i++) {
     if (i >= uLightCount) break;`, `  uint mask = 0u;
   if (uLightGrid.x > 0.0) {
-${projection ? `    ivec2 tile = clamp(ivec2(gl_FragCoord.xy * uLightGrid), ivec2(0), ivec2(7));
+${projected ? `    ivec2 tile = clamp(ivec2(gl_FragCoord.xy * uLightGrid), ivec2(0), ivec2(7));
     mask = uLightTiles[tile.y * 2 + tile.x / 4][tile.x % 4];` :
 `    ivec2 cell = ivec2(clamp(vWorld.xz * .5 + 16.0, vec2(0.0), vec2(31.0)));
     mask = uLightTiles[cell.x / 4][cell.x % 4] & uLightTiles[8 + cell.y / 4][cell.y % 4];`}
@@ -5470,12 +5528,12 @@ ${projection ? `    ivec2 tile = clamp(ivec2(gl_FragCoord.xy * uLightGrid), ivec
       i = int(floatBitsToUint(float(mask & (0u - mask))) >> 23u) - 127;
       mask &= mask - 1u;
     }`);
-    const projectedPrograms=(parent,rig)=>{
+    const projectedPrograms=(parent,rig,projected,wait=false)=>{
       const sets=res.projectionSets || (res.projectionSets=new Map());
-      const key=projection?parent:parent.mesh;
+      const key=projected?parent:parent.mesh;
       if(!sets.has(key)){
-        let fs=tiledFragment(rig?MESH_FS:ORDINARY_MESH_FS);
-        if(projection)fs=fs.replace("uniform float uDiffuseFloor;",`uniform sampler2D uCharacterProjection;
+        let fs=tiledFragment(rig?MESH_FS:ORDINARY_MESH_FS,projected);
+        if(projected)fs=fs.replace("uniform float uDiffuseFloor;",`uniform sampler2D uCharacterProjection;
 uniform int uReceiveProjection;
 uniform vec4 uProjectionOrigin, uProjectionShape, uProjectionHearth, uProjectionVault;
 uniform vec3 uProjectionDirection;
@@ -5536,8 +5594,21 @@ uniform float uDiffuseFloor;`)
   }
   vec3 lit = base * lightFactor + leafSheen;`);
         if(gl.getExtension("OES_shader_multisample_interpolation"))fs=fs.replace("#version 300 es","#version 300 es\n#extension GL_OES_shader_multisample_interpolation : require\n#define MATRIX_SAMPLE_INTERPOLATION");
+        // Character projection belongs to the chapel. Its visible materials
+        // never include the vault, rooftop ice bear or quartz. Compiling those
+        // ray marches into each projected pipeline stalls a cold first draw.
+        const chapel = source => projected ? derive(source,
+          ["uniform bool uCarvedIce;", "const bool uCarvedIce = false;"],
+          ["uniform bool uQuartzSkin;", "const bool uQuartzSkin = false;"]) : source;
+        const painted = projected ? derive(chapel(fs),
+          // Keep offshore and ordinary water, skip the hub Matrix, lake,
+          // gallery lava and DSB materials only in this projected variant.
+          ["#ifdef PLAIN\n  // No Matrix", "#if 1\n  // No Matrix"],
+          [/  else if \(nl > 55\.0[\s\S]*?(?=  else if \(nl > 6\.0)/, ""],
+          ["uniform vec4 uFrostSkin;", "const vec4 uFrostSkin = vec4(0.0);"],
+          ["uniform vec4 uFrostZ;", "const vec4 uFrostZ = vec4(0.0);"]) : fs;
         const uniforms=MESH_UNIFORMS.concat(["uLightTiles","uLightGrid","uCharacterProjection","uReceiveProjection","uProjectionOrigin","uProjectionShape","uProjectionHearth","uProjectionVault","uProjectionDirection"]);
-        const vs=rig?MESH_VS:ORDINARY_MESH_VS,mesh=compile(vs,fs,uniforms);
+        const vs=rig?MESH_VS:ORDINARY_MESH_VS,mesh=compile(vs,painted,uniforms);
         // Plain room faces never sample painted images or ice volumes. Removing
         // discard also lets the GPU reject covered samples before lighting them.
         // roomOpaque below keeps every cut and deformation on the full shader.
@@ -5550,7 +5621,7 @@ uniform float uDiffuseFloor;`)
         // A joined draw has at most four consecutive parts, one pose each.
         // The shared index buffer addresses the whole page. Select the pose
         // by its vertex range, without adding another attribute to each vertex.
-        const joined = !projection && !rig;
+        const joined = !projected && !rig;
         const plainVS = !joined ? roomVS : derive(roomVS,
           ["uniform float uCanvasSurface;", "const float uCanvasSurface = 0.0;"],
           [/aParams.z > 5.5/g, "false"],
@@ -5572,7 +5643,7 @@ void main() {
 `]);
         const plainUniforms=joined ? uniforms.concat(["uEnds","uCrowd"]) : uniforms;
         const fragment = roomFS.replace("#version 300 es","#version 300 es\n#define PLAIN");
-        const plain = compile(plainVS, unpainted(fragment), plainUniforms);
+        const plain = compile(plainVS, chapel(unpainted(fragment)), plainUniforms);
         // The depth pre-pass draws plain faces through plainVS too: the ordinary depth program's vertex shader is not
         // this one, and two different shaders need not agree on a depth to the last bit. Rigs draw no pre-pass.
         const own=rig ? [] : [compile(plainVS,DEPTH_MESH_FS,plainUniforms)];
@@ -5582,11 +5653,66 @@ void main() {
       }
       const set=sets.get(key);
       if(!set.projectionReady){
-        if(parallel && set.own.some(p=>!gl.getProgramParameter(p.prog,parallel.COMPLETION_STATUS_KHR)))return parent;
+        if(!wait && parallel && set.own.some(p=>!gl.getProgramParameter(p.prog,parallel.COMPLETION_STATUS_KHR)))return parent;
         for(const p of set.own)finishProgram(p);
         set.projectionReady=true;
       }
       return set;
+    };
+    // Some drivers defer native pipeline compilation until the first draw,
+    // even after KHR_parallel_shader_compile reports a completed link.
+    const prepareProjection = (drawNow = false) => {
+      if (lost || failure) return;
+      const set = projectedPrograms(res.programs, false, true, drawNow);
+      if (!drawNow || set.primed) return;
+      set.primed = true;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, res.fbo.scene);
+      // One degenerate triangle with the real mesh and instance layouts.
+      // Zero-filled vertices issue a draw without changing any scene pixels.
+      const instance = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, instance);
+      gl.bufferData(gl.ARRAY_BUFFER, INSTANCE_FLOATS * 4, gl.STATIC_DRAW);
+      const part = makePart(3 * MESH_WORDS * 4, MESH_WORDS * 4, meshLayout(), instance, new Uint16Array([0,1,2]));
+      gl.bindVertexArray(part.vao);
+      for (const unit of [6,7,8,9]) {
+        gl.activeTexture(gl.TEXTURE0 + unit);
+        gl.bindTexture(gl.TEXTURE_2D, res.matrixTexture);
+      }
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, res.shadow.tex);
+      const draw = () => {
+        for (const program of set.own) {
+          gl.useProgram(program.prog);
+          bindMatrixTexture(program);
+          gl.uniform1i(program.u.uCharacterProjection, 3);
+          if (program === set.plainDepth) gl.colorMask(false, false, false, false);
+          gl.drawElementsInstanced(gl.TRIANGLES, 3, gl.UNSIGNED_SHORT, 0, 1);
+          if (program === set.plainDepth) gl.colorMask(true, true, true, true);
+          if (program === set.mesh) {
+            gl.enable(gl.BLEND);
+            gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+            gl.drawElementsInstanced(gl.TRIANGLES, 3, gl.UNSIGNED_SHORT, 0, 1);
+            gl.disable(gl.BLEND);
+          }
+        }
+      };
+      draw();
+      // Automatic quality can drop MSAA and bloom before the crossing.
+      if (res.fbo.bright) {
+        const fb = gl.createFramebuffer(), color = createRenderbuffer(1, 1, gl.RGBA8, 0);
+        const depth = createRenderbuffer(1, 1, gl.DEPTH_COMPONENT24, 0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+        draw();
+        gl.deleteFramebuffer(fb);
+        gl.deleteRenderbuffer(color); gl.deleteRenderbuffer(depth);
+      }
+      gl.bindVertexArray(null);
+      gl.deleteVertexArray(part.vao);
+      gl.deleteBuffer(part.ebo); gl.deleteBuffer(part.vbo); gl.deleteBuffer(instance);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.flush();
     };
     const bindProjection=program=>{
       // Unit ten stays distinct from the comparison sampler even in scenes without glass.
@@ -5664,6 +5790,14 @@ void main() {
       // Pixel screens keep sharp edges up close and stable strokes in the distance, even after a warm upload.
       if (surface.pixelScreen) gl.generateMipmap(gl.TEXTURE_2D);
     };
+    const canvasOwner = (rec, surface) => {
+      if (surface.sharedAtlas) {
+        const owner = atlasRecords.get(surface.canvas);
+        if (owner) return owner;
+        atlasRecords.set(surface.canvas, rec);
+      } else if (surface.owner) return recordFor(surface.owner);
+      return rec;
+    };
     const bindCanvasSurface = (rec, program) => {
       const surface = rec.geometry.imageSurface;
       if (surface?.atlas && !surface.canvas) BL.models.paintFoliageAtlas(surface);
@@ -5717,11 +5851,7 @@ void main() {
         if(!rain.frost)gl.uniform4fv(program.u.uRainContact,rain.contacts);
         program.rainId=identity;program.rainRevision=rain.revision;
       }
-      if (surface.sharedAtlas) {
-        const owner = atlasRecords.get(canvas);
-        if (owner) rec = owner;
-        else atlasRecords.set(canvas, rec);
-      } else if (surface.owner) rec = recordFor(surface.owner);
+      rec = canvasOwner(rec, surface);
       gl.activeTexture(gl.TEXTURE6);
       if (feedReady) { gl.bindTexture(gl.TEXTURE_2D, feedTarget.tex); gl.activeTexture(gl.TEXTURE0); return; }
       // Tile UVs are independent, but the fallback and live textures belong to the feed alone.
@@ -5729,16 +5859,13 @@ void main() {
       uploadCanvas(rec, surface, canvas, version);
       gl.activeTexture(gl.TEXTURE0);
     };
-    // The black hole is procedural at eyepiece resolution. Compile its program
-    // only in a renderer that actually sees it and release it with that GL context.
+    // Start linking during sliced entry uploads. Only a renderer that
+    // draws this surface needs to wait for the link or query its uniforms.
+    const accretionProgram = surface => res.programs.accretion || (res.programs.accretion =
+      compile(surface.vertex, surface.accretion, ["uViewProj", "uRadius", "uTime", "uEye", "uDetail", "uFlare"]));
     const drawAccretion = (rec, count, cameraPass, resume) => {
-      const surface = rec.geometry.imageSurface;
-      if (!res.programs.accretion) {
-        const p = compile(surface.vertex, surface.accretion, ["uViewProj", "uRadius", "uTime", "uEye", "uDetail", "uFlare"]);
-        finishProgram(p);
-        res.programs.accretion = p;
-      }
-      const p = res.programs.accretion;
+      const surface = rec.geometry.imageSurface, p = accretionProgram(surface);
+      if (p.shaders.length) finishProgram(p);
       gl.useProgram(p.prog);
       applyView(p, cameraPass ? eyeViewProj : mirrorEyeViewProj, cameraPass ? pictureEye : mirrorEye);
       gl.uniform1f(p.u.uRadius, surface.radius);
@@ -5750,30 +5877,67 @@ void main() {
       drawPart(rec.mesh, 0, rec.mesh.count, count);
       gl.useProgram(resume.prog);
     };
+    // A window needs both the painting and its relief before it clears the fog.
+    const glazingProgram = () => {
+      if (!res.programs.glazingImage) {
+        const define = "#version 300 es\n#define LEADED_GLASS";
+        const glazed = compile(IMAGE_VS.replace("#version 300 es",define), IMAGE_FS.replace("#version 300 es",define), res.programs.image.sourceUniforms.concat("uReliefMap","uFire","uSkyGain","uTime"));
+        finishProgram(glazed); res.programs.glazingImage = glazed;
+      }
+      return res.programs.glazingImage;
+    };
+    const bindGlazing = (rec, material) => {
+      gl.activeTexture(gl.TEXTURE11);
+      if (!rec.glazingTexture) {
+        const map = material.map;
+        rec.glazingTexture = gl.createTexture(); imageTextures++;
+        gl.bindTexture(gl.TEXTURE_2D,rec.glazingTexture);
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,map.w,map.h,0,gl.RGBA,gl.UNSIGNED_BYTE,map.bytes);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+      } else gl.bindTexture(gl.TEXTURE_2D,rec.glazingTexture);
+      gl.activeTexture(gl.TEXTURE0);
+    };
+    const reliefProgram = () => {
+      if (!res.programs.reliefImage) {
+        const relief = compile(IMAGE_VS, IMAGE_FS.replace("#version 300 es", "#version 300 es\n#define RELIEF_PICTURE"), res.programs.image.sourceUniforms.concat("uNadir"));
+        finishProgram(relief);
+        res.programs.reliefImage = relief;
+      }
+      return res.programs.reliefImage;
+    };
+    // Decode the large floor survey off the draw path. A released scene or
+    // restored context no longer owns this record. The normal image path
+    // remains available when a browser cannot decode a bitmap.
+    const prepareSurvey = async (rec, surface) => {
+      if (typeof createImageBitmap !== "function") { surface.asset.load(); return; }
+      rec.decoding = true;
+      let bitmap;
+      try { bitmap = await surface.asset.bitmap(maxTextureSize); }
+      catch { if (!lost && records.get(rec.geometry) === rec) surface.asset.load(); return; }
+      finally { rec.decoding = false; }
+      try {
+        if (lost || records.get(rec.geometry) !== rec || rec.imageTexture) return;
+        gl.activeTexture(gl.TEXTURE6);
+        uploadCanvas(rec, { pixelScreen: true, smooth: true }, bitmap, 0);
+      } finally {
+        if (!lost) gl.activeTexture(gl.TEXTURE0);
+        bitmap.close();
+      }
+    };
     // A picture its owner can paint again (`dropPicture`) is let go once its texture is up; `fallback` repaints it for a
     // texture made anew.
     const DROPPED = { width: 1, height: 1 };
     const drawImageSurface = (rec, count, cameraPass, resume) => {
       if (rec.geometry.imageSurface.accretion) { drawAccretion(rec, count, cameraPass, resume); return; }
-      const surface = rec.geometry.imageSurface, image = surface.dropPicture && rec.imageTexture ? DROPPED
+      const surface = rec.geometry.imageSurface;
+      const image = rec.decoding || (surface.dropPicture || surface.nadir) && rec.imageTexture ? DROPPED
         : surface.canvas || (surface.asset ? surface.asset.load() : surface.fallback());
       let p = programs.image;
-      if (surface.glazing) {
-        if (!res.programs.glazingImage) {
-          const define = "#version 300 es\n#define LEADED_GLASS";
-          const glazed = compile(IMAGE_VS.replace("#version 300 es",define), IMAGE_FS.replace("#version 300 es",define), p.sourceUniforms.concat("uReliefMap","uFire","uSkyGain","uTime"));
-          finishProgram(glazed); res.programs.glazingImage = glazed;
-        }
-        p = res.programs.glazingImage;
-      }
-      if (surface.nadir) {
-        if (!res.programs.reliefImage) {
-          const relief = compile(IMAGE_VS, IMAGE_FS.replace("#version 300 es", "#version 300 es\n#define RELIEF_PICTURE"), p.sourceUniforms.concat("uNadir"));
-          finishProgram(relief);
-          res.programs.reliefImage = relief;
-        }
-        p = res.programs.reliefImage;
-      }
+      if (surface.glazing) p = glazingProgram();
+      if (surface.nadir) p = reliefProgram();
       const dynamic = surface.dynamic === true;
       let ready = dynamic ? image.readyState >= 2 && !image.seeking && image.videoWidth > 0 && image.videoHeight > 0
         && image.videoWidth <= 1280 && image.videoHeight <= 720 : surface.asset ? image.complete && image.naturalWidth : image.width && image.height;
@@ -5791,7 +5955,7 @@ void main() {
           gl.bindTexture(gl.TEXTURE_2D, rec.imageTexture);
           let upload = image;
           if (surface.nadir) {
-            const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+            const limit = maxTextureSize;
             if (image.width > limit) {
               upload = document.createElement("canvas");
               upload.width = limit; upload.height = Math.round(image.height * limit / image.width);
@@ -5840,18 +6004,7 @@ void main() {
       gl.uniform4fv(p.u.uRect, surface.rect);
       if (surface.glazing) {
         const material = surface.glazing;
-        gl.activeTexture(gl.TEXTURE11);
-        if (!rec.glazingTexture) {
-          const map = material.map;
-          rec.glazingTexture = gl.createTexture(); imageTextures++;
-          gl.bindTexture(gl.TEXTURE_2D,rec.glazingTexture);
-          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,map.w,map.h,0,gl.RGBA,gl.UNSIGNED_BYTE,map.bytes);
-          gl.generateMipmap(gl.TEXTURE_2D);
-          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
-          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
-          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-        } else gl.bindTexture(gl.TEXTURE_2D,rec.glazingTexture);
-        gl.activeTexture(gl.TEXTURE0);
+        bindGlazing(rec, material);
         gl.uniform1i(p.u.uReliefMap,11);
         gl.uniform3fv(p.u.uFire,material.fire); gl.uniform1f(p.u.uSkyGain,material.sky);
         gl.uniform1f(p.u.uTime,pictureTime);
@@ -6028,6 +6181,13 @@ void main() {
     // is outside only if even its furthest corner misses a plane. Keep the
     // renderer's world-space margin for rounding, and join adjacent survivors.
     const localPlanes = new Float64Array(24);
+    // The visible runs of one rigid mesh have the same VAO, pose and uniforms.
+    // Batch only within that draw, in the original order, with bounded scratch.
+    const runCounts = new Int32Array(64), runOffsets = new Int32Array(64), runInstances = new Int32Array(64).fill(1);
+    const submitRuns = (part, runs, corners) => {
+      countDraw(corners, 1);
+      multiDraw.multiDrawElementsInstancedWEBGL(gl.TRIANGLES, runCounts, 0, part.index, runOffsets, 0, runInstances, 0, runs);
+    };
     const drawRanges = (part, first, count, w, planes) => {
       const p = localPlanes, boxes = part.boxes, span = part.span;
       for (let i = 0; i < 24; i += 4) {
@@ -6038,20 +6198,41 @@ void main() {
         p[i + 3] = x*w[12] + y*w[13] + z*w[14] + planes[i + 3] + CULL_MARGIN;
       }
       const end = first + count;
-      let start = first;
+      const batch = multiDraw && part.index;
+      let start = first, runs = 0, corners = 0;
       for (let block = Math.floor(first / span); block * span < end; block++) {
         const at = block * 6;
         for (let i = 0; i < 24; i += 4) {
           const x = p[i], y = p[i + 1], z = p[i + 2];
           if (x * boxes[at + (x > 0 ? 3 : 0)] + y * boxes[at + (y > 0 ? 4 : 1)] +
               z * boxes[at + (z > 0 ? 5 : 2)] + p[i + 3] < 0) {
-            if (start < block * span) drawPart(part, start, block * span - start, 1);
+            if (start < block * span) {
+              const length = block * span - start;
+              if (!batch) drawPart(part, start, length, 1);
+              else {
+                runCounts[runs] = length;
+                runOffsets[runs++] = (start + (part.firstIndex || 0)) * part.indexSize;
+                corners += length;
+                if (runs === runCounts.length) {
+                  submitRuns(part, runs, corners);
+                  runs = corners = 0;
+                }
+              }
+            }
             start = (block + 1) * span;
             break;
           }
         }
       }
-      if (start < end) drawPart(part, start, end - start, 1);
+      if (runs) {
+        if (start < end) {
+          runCounts[runs] = end - start;
+          runOffsets[runs++] = (start + (part.firstIndex || 0)) * part.indexSize;
+          corners += end - start;
+        }
+        if (runs > 1) submitRuns(part, runs, corners);
+        else drawPart(part, runOffsets[0] / part.indexSize - (part.firstIndex || 0), corners, 1);
+      } else if (start < end) drawPart(part, start, end - start, 1);
     };
     // A batch supplies its own instance modes. Fades, road corners, portal
     // apertures and cutaways all need the fragment shader's coverage test.
@@ -6063,9 +6244,11 @@ void main() {
     // own pass, with the original blending order and shader.
     const solidMaterial = g => !g.imageSurface && !g.frostSkin && !g.frostZ && !g.carvedIce && !g.polishedStone &&
       !g.quartzSkin && !g.chrome && !g.polishedMetal && !g.tintedMetal && !g.glass && !g.glassOpacity && !g.lightBeam;
+    const solidCoverage = (rec, g, part) => roomOpaque(rec, g, part) && solidMaterial(g) && !g.sway && !g.swing &&
+      ordinaryRecord(rec, g, part);
     const ordinaryRecord = (rec, g, part) => !g.meshRig && !g.portalSurface && !g.lakeBody && !g.matrixCave &&
       (!rec.living || rec.livingClear) && part.plainCount === part.count;
-    const drawParts = (kind, useProgram, excludeMirror = false, cull = false, matrixStage = 0, records = null, floorCapture = false) => {
+    const drawParts = (kind, useProgram, excludeMirror = false, cull = false, matrixStage = 0, records = null, floorCapture = false, rigidProgram = null) => {
       // The depth pre-pass's and the plain variant's programs take every per-draw setting the mesh program does.
       const depthPlain = useProgram === "plainDepth";
       const meshPass = useProgram === "mesh" || useProgram === "depth" || useProgram === "plain" || depthPlain;
@@ -6123,7 +6306,19 @@ void main() {
         if (stage !== matrixStage) continue;
         // Switch in place to preserve equal-depth ordering, including in
         // the reflection where a mixed record is drawn as one complete mesh.
-        if (paint) {
+        if (rigidProgram && !opaque) {
+          // Unsplit depth and reflection passes fall back to the full shader
+          // for every span whose coverage can vary.
+          const next = solidCoverage(rec, g, part) ? rigidProgram : initial;
+          if (program !== next) { program = next; gl.useProgram(program.prog); }
+          if (next === programs.solidDepth && !g.depthOffset && !part.farCount) {
+            // No material uniforms, offsets or alternate silhouettes in this path.
+            gl.bindVertexArray(part.vao);
+            if (part.boxes && n === 1) drawRanges(part, first, count, rec.data, FRUSTUM);
+            else drawPart(part, first, count, n);
+            continue;
+          }
+        } else if (paint) {
           // Keep painted surfaces in their original draw order. Unlike the
           // room variant, ordinary plain retains canvas sampling and cutouts.
           const next = g.imageSurface && ordinaryRecord(rec, g, part) ? programs.plain : initial;
@@ -6134,6 +6329,7 @@ void main() {
           const simple = !room || (!floorCapture || part.plainCount === part.count) && roomOpaque(rec, g, part);
           let next = initial;
           if (!simple) next = depthPlain ? programs.depth : programs.mesh;
+          else if (rigidProgram && solidCoverage(rec, g, part)) next = rigidProgram;
           else if ((opaque || scenery && ordinaryRecord(rec, g, part)) && solidMaterial(g)) next = programs.solid;
           else if (floorCapture) next = programs.plain;
           if (program !== next) { program = next; gl.useProgram(program.prog); }
@@ -6475,8 +6671,11 @@ void main() {
       const captureLights = lightsInView(lights, lightCount, MIRROR_FRUSTUM);
       if (tiledLighting && captureLights > 8) packLights(mirrorViewProj, captureLights);
       const floorCapture = tiledLighting && target.record?.geometry.gloss && !matrix && !rigMode;
-      for (let k = floorCapture ? 0 : 1; k < 2; k++) {
-        const mp = k ? pg.mesh : pg.plain;
+      // A whole, ordinary record also needs no clipping in the reflection.
+      // Preserve the unsplit order here, including mixed meshes and glass.
+      const rigidMirror = res.stencil && !matrix && !cube && !cameraFeedCapture && pg === res.programs;
+      for (let k = floorCapture || rigidMirror ? 0 : 1; k < 2; k++) {
+        const mp = k ? pg.mesh : rigidMirror ? pg.rigid : pg.plain;
         gl.useProgram(mp.prog);
         applyView(mp, mirrorEyeViewProj, mirrorEye);
         gl.uniformMatrix4fv(mp.u.uLightViewProj, false, lightViewProj);
@@ -6529,7 +6728,7 @@ void main() {
       const previousReducedCapture = reducedCapture;
       reducedCapture = cameraFeedCapture || cube || qualityName !== "high";
       try {
-      drawParts("mesh", "mesh", true, false, 0, null, floorCapture);
+      drawParts("mesh", "mesh", true, false, 0, null, floorCapture, rigidMirror ? pg.rigid : null);
       if (skyOn) drawSky(mirrorInvViewProj, mirrorEye.y);
       if (reflectedFrost.length && !cameraFeedCapture) {
         // The virtual eye can see slabs outside the main view. Composite their ice grain
@@ -7010,7 +7209,7 @@ void main() {
       // when depth is drawn first, so tiled lighting stays depth-exact across all GPUs.
       const useTiles = opts.tiledLighting === true || (opts.singlePassLighting === true &&
         !rigMode && !opts.viewRoots && !(matrix && matrix.active > 0));
-      if (projection || useTiles) programs = projectedPrograms(programs, rigMode);
+      if (projection || useTiles) programs = projectedPrograms(programs, rigMode, projection);
       // `windTime` holds the sway where it stands (seconds; a scene's GAME MODE); otherwise the wind runs on the clock.
       const windTime = Number.isFinite(opts.windTime) ? opts.windTime : performance.now() * 0.001 % 3600;
       gl.useProgram(programs.plain.prog);
@@ -7107,6 +7306,7 @@ void main() {
       trimPassInstances = opts.trimPassInstances === true;
       fogCull = opts.fogCull === true && fog && fogFar > fogNear && !projection ? fogFar : Infinity;
       fogEye[0] = camera.position.x; fogEye[1] = camera.position.y; fogEye[2] = camera.position.z;
+      streaming = opts.streaming;
       scopedView = !!opts.viewRoots;
       if (scopedView) {
         for (const node of opts.viewRoots) {
@@ -7123,6 +7323,7 @@ void main() {
         for (let i = 0; i < skippedNodes.length; i++) skippedNodes[i].visible = true;
         skippedNodes.length = 0;
       } else { updateWorld(root, null); traverseVisible(root, collectForRender); }
+      streaming = null;
       for (let i = 0; i < activeCount; i++) activeRecords[i].viewCount = activeRecords[i].count;
       // Decide the one capture before collecting observer graphs. Every other camera keeps its texture
       // without walking, transforming or uploading its source world this frame.
@@ -7216,7 +7417,7 @@ void main() {
           let warmFeed = null;
           for (let attempt = 0; attempt < cameraFeeds.length; attempt++) {
             const index = (cameraFeedTurn + attempt) % cameraFeeds.length, feed = cameraFeeds[index];
-            if (feed.forceCapture && !feed.priority) { warmFeed = feed; cameraFeedTurn = (index + 1) % cameraFeeds.length; break; }
+            if (!feed.preparing && feed.forceCapture && !feed.priority) { warmFeed = feed; cameraFeedTurn = (index + 1) % cameraFeeds.length; break; }
           }
           if (warmFeed && cameraFeedLastPriority) captureFeed = warmFeed;
           for (let i = 0; !captureFeed && i < cameraFeeds.length; i++) {
@@ -7228,18 +7429,18 @@ void main() {
           // its two-slot interval leaves time for both of those to progress.
           for (let i = 0; !captureFeed && i < cameraFeeds.length; i++) {
             const feed = cameraFeeds[i];
-            if (feed.enhanced && feed.visible && stamp - feed.last >= feed.refreshMs) { captureFeed = feed; break; }
+            if (!feed.preparing && feed.enhanced && feed.visible && stamp - feed.last >= feed.refreshMs) { captureFeed = feed; break; }
           }
           if (!captureFeed) captureFeed = warmFeed;
           // Hover warming gets one early capture when it was admitted above the
           // ordinary detail ceiling; it does not acquire the 15 Hz focus cadence.
           for (let i = 0; !captureFeed && i < cameraFeeds.length; i++) {
             const feed = cameraFeeds[i];
-            if (feed.prewarm && feed.visible && feed.detail > cameraFeedLevel && feed.captureWidth < cameraFeedWidth(feed)) { captureFeed = feed; break; }
+            if (!feed.preparing && feed.prewarm && feed.visible && feed.detail > cameraFeedLevel && feed.captureWidth < cameraFeedWidth(feed)) { captureFeed = feed; break; }
           }
           for (let attempt = 0; !captureFeed && attempt < cameraFeeds.length; attempt++) {
             const index = (cameraFeedTurn + attempt) % cameraFeeds.length, feed = cameraFeeds[index];
-            if (!feed.visible || stamp - feed.last < feed.refreshMs) continue;
+            if (feed.preparing || !feed.visible || stamp - feed.last < feed.refreshMs) continue;
             captureFeed = feed; cameraFeedTurn = (index + 1) % cameraFeeds.length;
           }
         }
@@ -7565,9 +7766,10 @@ void main() {
       // Keep mixed records and joint poses on the rig program. Whole ordinary
       // track meshes can use the same solid pass without reordering any draws.
       const rigScenery = rigMode && pg === rigPrograms;
-      for (let k = plainFrame || rigScenery ? -1 : 1; k < 2; k++) {
+      const rigidPass = orderedDepth && plainFrame;
+      for (let k = rigidPass ? -2 : plainFrame || rigScenery ? -1 : 1; k < 2; k++) {
         if (k === 0 && rigScenery) continue;
-        const mp = k < 0 ? pg.solid : k ? pg.mesh : pg.plain;
+        const mp = k === -2 ? pg.rigid : k < 0 ? pg.solid : k ? pg.mesh : pg.plain;
         gl.useProgram(mp.prog);
         if (k < 0) gl.uniform1f(mp.u.uWindTime, windTime);
         applyView(mp, eyeViewProj, camera.position);
@@ -7640,6 +7842,11 @@ void main() {
         // Mark only samples that actually passed LESS. A fragment exactly
         // on the far plane must not match the cleared depth during colour.
         if (orderedDepth) {
+          if (rigidPass) {
+            gl.useProgram(pg.solidDepth.prog);
+            applyView(pg.solidDepth, eyeViewProj, camera.position);
+            gl.useProgram(pg.depth.prog);
+          }
           gl.enable(gl.STENCIL_TEST);
           gl.stencilFunc(gl.ALWAYS, 1, 1);
           gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
@@ -7658,7 +7865,7 @@ void main() {
           plainFilter = -1;
           drawParts("mesh", "depth", true, true);
           plainFilter = 0;
-        } else drawParts("mesh", "depth", true, true);
+        } else drawParts("mesh", "depth", true, true, 0, null, false, rigidPass ? pg.solidDepth : null);
         gl.colorMask(true, true, true, true);
         gl.depthFunc(roomDepth ? gl.LEQUAL : gl.EQUAL);
         gl.depthMask(roomDepth);
@@ -7674,7 +7881,7 @@ void main() {
       if (plainFrame) {
         gl.useProgram(pg.plain.prog);
         plainFilter = 1;
-        drawParts("mesh", "plain", true, true);
+        drawParts("mesh", "plain", true, true, 0, null, false, rigidPass ? pg.rigid : null);
         gl.useProgram(pg.mesh.prog);
         plainFilter = -1;
       }
@@ -7844,6 +8051,7 @@ void main() {
       resize();
     };
     const dispose = () => {
+      spareMesh = null;
       if(dsbGPU){dsbGPU.dispose();dsbGPU=null;}
       canvas.removeEventListener("webglcontextlost", onLost);
       canvas.removeEventListener("webglcontextrestored", onRestored);
@@ -7863,7 +8071,10 @@ void main() {
       destroyFbo();
       destroyShadow();
       if (res.matrixTexture) gl.deleteTexture(res.matrixTexture);
-      for (const p of Object.values(res.programs)) gl.deleteProgram(p.prog);
+      for (const p of Object.values(res.programs)) {
+        for (const shader of p.shaders) gl.deleteShader(shader);
+        gl.deleteProgram(p.prog);
+      }
       if (rigPrograms) {
         for (const p of [rigPrograms.mesh, rigPrograms.shadow, rigPrograms.solid]) {
           // A canceled entry can leave these lazy variants linking. Release
@@ -7914,6 +8125,7 @@ void main() {
     };
     const prepareGeometrySteps = function* (geometry, slice, crowd = crowdEnabled) {
       if (lost || !pollPrograms() || records.has(geometry)) return;
+      if (geometry.imageSurface?.accretion) accretionProgram(geometry.imageSurface);
       let upload = null;
       if (slice && !geometry.dynamic && !geometry.meshRig && geometry.faces.length >= 1024) {
         upload = yield* meshSteps(geometry, null, false, slice);
@@ -7939,6 +8151,7 @@ void main() {
       setScale,
       releaseGeometry,
       prepareScene,
+      prepareProjection,
       // A retained old frame may still be displayed while pending, but a new tile waits for its selected channel.
       cameraFeedReady: feed => !lost && !feed.pending && !feed.focusPending && !!reflectorTargets.get(feed.seedOnly ? feed.backGeometry : feed.geometry)?.valid,
       cameraFeedBlend: feed => { const t = reflectorTargets.get(feed.geometry); return t?.previousTex ? Math.max(0, 1 - (cameraFeedBlendClock - t.previousAt) / 450) : 0; },
@@ -7946,9 +8159,21 @@ void main() {
       prepareGeometry: (geometry, warmCanvas = false) => {
         if (lost || !pollPrograms()) return false;
         const rec = recordFor(geometry), surface = geometry.imageSurface;
-        if (warmCanvas === true && surface?.canvas && !surface.feed && !surface.owner && !surface.atlas) {
+        if (warmCanvas === true && surface?.nadir) {
+          reliefProgram();
+          if (!rec.imageTexture && !rec.decoding) prepareSurvey(rec, surface);
+        }
+        if (warmCanvas === true && (surface?.glazing || surface?.bakedLight)) {
+          if (surface.glazing) glazingProgram();
+          if (!rec.imageTexture) {
+            gl.activeTexture(gl.TEXTURE6);
+            uploadCanvas(rec, { pixelScreen: true, smooth: true }, surface.canvas || surface.fallback(), 0);
+          }
+          if (surface.glazing) bindGlazing(rec, surface.glazing);
+          else gl.activeTexture(gl.TEXTURE0);
+        } else if (warmCanvas === true && surface?.canvas && !surface.feed && !surface.owner && (!surface.atlas || surface.sharedAtlas)) {
           gl.activeTexture(gl.TEXTURE6);
-          uploadCanvas(rec, surface, surface.canvas, surface.version);
+          uploadCanvas(canvasOwner(rec, surface), surface, surface.canvas, surface.version);
           gl.activeTexture(gl.TEXTURE0);
         }
         return true;
@@ -7957,9 +8182,9 @@ void main() {
       // A scene entering in slices (a released hub's return) builds here, a slice at a time, the meshes its first frame
       // would otherwise build all at once: every shown node's own mesh (with each of a foliage mesh's levels of detail,
       // since its frame picks one by distance) and, as the frame does, a rig's parts when rigs are drawn and its rig when not.
-      prepareSteps: function* (root, rigs, slice, crowd = false) {
+      prepareSteps: function* (root, rigs, slice, crowd = false, budget = BL.buildTasks.SLICE_MS / 2) {
         // Share the deadline with the face loops of large static meshes.
-        slice.budget = BL.buildTasks.SLICE_MS / 2;
+        slice.budget = budget;
         const stack = [root];
         while (stack.length) {
           const node = stack.pop();
@@ -7984,6 +8209,7 @@ void main() {
       releaseUnused,
       // Read-only, on demand: inspecting resident identities never materializes a GPU record.
       geometryRecords: () => records.keys(),
+      geometryReady: geometry => records.has(geometry),
       dispose,
       get quality() {
         return qualityName;

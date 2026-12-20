@@ -203,7 +203,7 @@
       }
     }
     const g=M.merge(...wood),bounds=S.boundsOf(g);g.smooth=true;
-    g.imageSurface={canvas:BL.pokerShrineTrees.barkAtlas(),version:1,atlas:true,atlasMin:bounds.min,atlasMax:bounds.max,rect:[0,0,1,1],smooth:true};
+    g.imageSurface={canvas:BL.pokerShrineTrees.barkAtlas(),version:1,atlas:true,sharedAtlas:true,atlasMin:bounds.min,atlasMax:bounds.max,rect:[0,0,1,1],smooth:true};
     return g;
   };
   const AISLE=2.75, BEND=6, TRAIL=14.5, TRAIL_HALF=1.35;
@@ -618,16 +618,22 @@
     water.castShadow=false;water.twoSided=true;water.glass=.72;
     return {water,stone:M.merge(...parts)};
   };
-  const build=(r,glasswork,entry,lite)=>{
+  const buildSteps=function* (r,glasswork,entry,lite,slice){
     const root=S.createNode(),shell=add(root,null,r.x,r.y,r.z),a=r.w/2,b=r.d/2;
     const pack=g=>BL.pokerMarble.staticMesh(g);
-    add(shell,pack(rock(lite)));add(shell,pack(rootWood(r,lite)));
+    add(shell,pack(rock(lite)));
+    yield* BL.buildTasks.pause(slice);
+    add(shell,pack(rootWood(r,lite)));
+    yield* BL.buildTasks.pause(slice);
     const ground=add(shell,pack(islandTop(r,lite))),wall=add(shell,pack(parapet(lite)));
     // The roots hanging under the island, in the room's frame, drawn whenever the island is (`pokerRoots`, cached); its
     // cradle roots hang under the far deck instead (scene-poker.js).
+    yield* BL.buildTasks.pause(slice);
     const hanging=R.build(lite),roots=[add(root,hanging.roots),add(root,hanging.nodules)];
+    yield* BL.buildTasks.pause(slice);
     const wells=springs(lite);
     add(shell,wells.water);
+    yield* BL.buildTasks.pause(slice);
     const parts=[wells.stone],eave=r.h-ROOF.eaveDrop,ridge=eave+ROOF.rise;
     // The doorway's two-centred arch: its half width at height y, and its crown.
     const door=BL.pokerLoungeDoor,crownTop=door.crown(0),arc=Array.from({length:door.course+1},(_,i)=>door.point(1,i));
@@ -680,6 +686,7 @@
     }
     const pier=pack(M.merge(...pierParts));
     for(const s of [-1,1]){
+      yield* BL.buildTasks.pause(slice);
       for(let j=0;j<C.bayCount;j++){
         const z=C.bayCenter(r,j);
         add(shell,bay,s*a,0,z).rotation.y=s*Math.PI/2;
@@ -770,6 +777,7 @@
     }
     // Local X/Y match the interior vault plan (world X/-Z). Stretch the outer
     // rim to the eaves so the entire painting crosses the ridge exactly once.
+    yield* BL.buildTasks.pause(slice);
     const roof=M.panel({w:widthInside,h:depthInside,tilesX:8,tilesY:8,color:"#ffffff",emissive:.72});
     for(let i=0;i<roof.verts.length;i+=3){
       roof.verts[i+2]=ridge+(eave-.22-ridge)*Math.abs(roof.verts[i])/(widthInside/2);
@@ -815,5 +823,5 @@
   };
   // The island's own geometries, unpacked, for the checks (test/run.mjs): the ground, the parapet and the rock.
   const isle=(r,lite)=>({ground:islandTop(r,lite),parapet:parapet(lite),rock:rock(lite)});
-  BL.pokerLoungeExterior=Object.freeze({build,gardenSteps,solids,isle,rimPoints,ROOF,PIER});
+  BL.pokerLoungeExterior=Object.freeze({buildSteps,gardenSteps,solids,isle,rimPoints,ROOF,PIER});
 })();
