@@ -60128,9 +60128,9 @@ const meshIndexChecks = () => {
   };
   const writers = runInNewContext(`${source.match(/const MESH_WORDS = \d+;/)[0]}
 ${extract("indexArray", "    const meshLayout =")}
-${extract("buildMeshPart", "    const buildRigPart =")}
+${extract("rememberUpload", "    const buildRigPart =")}
 ${extract("buildRigPart", "    const LINE_CORNERS =")}
-({ buildMeshPart, buildRigPart, meshSteps });`, writerContext);
+({ buildMeshPart, buildRigPart, meshSteps, replaySteps });`, writerContext);
   const triangle = { i: [0, 1, 2], color: [255, 255, 255] };
   const geometry = corners => {
     const faces = Array(Math.floor(corners / 3) - 1).fill(triangle);
@@ -60149,7 +60149,9 @@ ${extract("buildRigPart", "    const LINE_CORNERS =")}
     let result = steps.next(), pauses = 0;
     while (!result.done) { pauses++; result = steps.next(); }
     const resumed = result.value(null);
-    for (const [mode, parts] of [["ordinary", ordinary], ["compact", packed], ["resumed", [resumed]]]) {
+    const saved = writers.buildMeshPart(inputs[0], null, false, true);
+    const restored = writers.replaySteps(inputs[0], saved.restore, null).next().value(null);
+    for (const [mode, parts] of [["ordinary", ordinary], ["compact", packed], ["resumed", [resumed]], ["restored", [restored]]]) {
       for (let i = 0; i < parts.length; i++) {
         const kind = i ? "rig" : "mesh", part = parts[i], expected = ordinary[i];
         const indices = part.indices, restart = indices.BYTES_PER_ELEMENT === 2 ? 65535 : 4294967295;
@@ -60185,6 +60187,18 @@ ${extract("buildRigPart", "    const LINE_CORNERS =")}
   record("smooth mesh: only matching colours and emissive values share corners across a seam",
     shared.indices.join() === "0,1,2,0,2,3,4,5,6,7,8,9" && colors[16] === 255 && colors[4*24+16] === 80 &&
     values[4*6+5] === 0 && values[7*6+5] === .5, shared.indices.join());
+  // A parked mesh reuses corners across colour seams and separates the special
+  // pass, even when another upload runs while the restore is suspended.
+  const mixed = { ...fan, faces: Array.from({ length: 96 }, (_, i) => i % 5 ? fan.faces[i % 4] : { ...triangle, water: true }) };
+  const before = writers.buildMeshPart(mixed, null, false, true);
+  const replay = writers.replaySteps(mixed, before.restore, { until: 0, budget: 0 });
+  let step = replay.next();
+  while (!step.done) { writers.buildMeshPart(other, null); step = replay.next(); }
+  const after = step.value(null);
+  record("mesh staging: a parked mixed mesh restores exact attributes and face order",
+    before.plainCount > 0 && before.plainCount < before.count && before.plainCount === after.plainCount &&
+    before.data.length === after.data.length && before.data.every((v, i) => v === after.data[i]) &&
+    before.indices.length === after.indices.length && before.indices.every((v, i) => v === after.indices[i]));
   // The small floor mesh shares the near mesh's vertex buffer. Its first
   // vertex can push the combined index range past the 16-bit restart value.
   writerContext.crowdEnabled = true;

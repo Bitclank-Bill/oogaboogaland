@@ -2700,6 +2700,7 @@
     get retainedGeometry() { return world ? world.factoryKeep : null; },
     // The island, released, took the builders it kept warm with it: the next visit makes new meshes, so it lets go of these.
     cachesReleased() { if (world) world.factoryKeep = null; },
+    get walkingToHub() { return walk.phase === WALK_OFF; },
     get inMotion() {
       return !!scene && !!(walk.phase || leaving || scene.booth.mode || scene.cook.phase || scene.tipCount || scene.cook.out || scene.fruitNode.instanceCount || pilot?.controls.axes.x || pilot?.controls.axes.y || pilot?.player?.hop);
     }

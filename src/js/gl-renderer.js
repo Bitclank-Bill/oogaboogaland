@@ -3182,7 +3182,7 @@ void main() {
   };
   // A second renderer may visit the same tree with its own frame count.
   let traversal = 0;
-  const createRenderer = (canvas, { quality = "high" } = {}) => {
+  const createRenderer = (canvas, { quality = "high", cacheUploads = null } = {}) => {
     const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" });
     if (!gl) throw new Error("WebGL2 unavailable");
     // Hoisted so the per-frame resolve allocates no draw-buffer arrays.
@@ -4140,10 +4140,102 @@ void main() {
       }
       return end > indices.length && end < indices.length * 1.65 ? joined.subarray(0,end) : null;
     };
-    const buildMeshPart = (geometry, ibo, dataOnly = false) => meshSteps(geometry, ibo, dataOnly, null).next().value;
+    // A sleeping scene keeps its original positions and face fans. Remember only
+    // the packed shading that would be expensive to derive a second time.
+    const rememberUpload = function* (g, words, indices, split, slice) {
+      const packed = g.compactGeometry && BL.compactGeometry.storageOf(g);
+      const flat = !g.smooth && !g.normals && !g.vertexPigment;
+      // A palette entry holds the exact normal, RGBA and material words,
+      // including the shader flags. Compare all three on a hash collision.
+      const colors = [], ids = new Map(), codes = new Uint32Array(flat ? g.faces.length : words.length / MESH_WORDS);
+      // Smooth vertices can reuse the last corner of the same source index.
+      const reuse = g.smooth ? new Uint8Array(Math.ceil(indices.length / 8)) : null;
+      let n = 0, at = 0, next = 0, seen = 0;
+      const emit = corner => {
+        const v = indices[corner];
+        if (reuse) {
+          const bit = seen++;
+          if (v < next) { reuse[bit >> 3] |= 1 << (bit & 7); return; }
+        }
+        next = v + 1;
+        const offset = v * MESH_WORDS, a = words[offset+3], b = words[offset+4], c = words[offset+5];
+        let key = (Math.imul(a, 31) ^ Math.imul(b, 101) ^ c) | 0;
+        for (;;) {
+          const id = ids.get(key);
+          if (id === undefined) {
+            const code = colors.length / 3;
+            ids.set(key, code); colors.push(a,b,c); codes[at++] = code; return;
+          }
+          const k = id * 3;
+          if (colors[k] === a && colors[k+1] === b && colors[k+2] === c) { codes[at++] = id; return; }
+          key++;
+        }
+      };
+      for (let pass = 0; pass < (split ? 2 : 1); pass++) for (let i = 0; i < g.faces.length; i++) {
+        if (slice && !(i & 1023)) yield* BL.buildTasks.pause(slice);
+        if (split && ((split[i >> 3] >> (i & 7)) & 1) !== pass) continue;
+        const m = packed ? packed.offsets[i+1] - packed.offsets[i] : g.faces[i].i.length;
+        if (m < 3) continue;
+        emit(n);
+        if (!flat) {
+          emit(n+1);
+          for (let j = 2; j < m; j++) emit(n + 3*(j-2)+2);
+        }
+        n += (m-2)*3;
+      }
+      const Code = ids.size < 256 ? Uint8Array : ids.size < 65536 ? Uint16Array : Uint32Array;
+      return { split, flat, reuse, codes: new Code(codes), colors: new Uint32Array(colors), size: words.length,
+        count: indices.length, Index: indices.constructor };
+    };
+    // Replay the original face order (ordinary then special when split).
+    // The staging buffer is private across every pause, just as in meshSteps.
+    const replaySteps = function* (geometry, cache, slice) {
+      const { verts, faces } = geometry, packed = geometry.compactGeometry && BL.compactGeometry.storageOf(geometry);
+      const { split, flat, reuse, codes, colors, size, Index, count, far } = cache;
+      const out = takeMeshBuffer(size*4 + count*Index.BYTES_PER_ELEMENT);
+      const words = new Uint32Array(out,0,size), floats = new Float32Array(out,0,size), indices = new Index(out,size*4,count);
+      const last = reuse ? new Uint32Array(verts.length / 3) : null;
+      let o = 0, n = 0, at = 0, seen = 0;
+      for (let pass = 0; pass < (split ? 2 : 1); pass++) for (let i = 0; i < faces.length; i++) {
+        if (slice && !(i & 1023)) yield* BL.buildTasks.pause(slice);
+        if (split && ((split[i >> 3] >> (i & 7)) & 1) !== pass) continue;
+        const ids = packed ? packed.indices : faces[i].i, start = packed ? packed.offsets[i] : 0, end = packed ? packed.offsets[i+1] : ids.length;
+        if (end - start < 3) continue;
+        let a = 0, b = 0, color = flat ? codes[at++]*3 : 0;
+        for (let j = start; j < end; j++) {
+          const id = ids[j], p = id*3;
+          const bit = seen++;
+          let index;
+          if (reuse && (reuse[bit >> 3] & (1 << (bit & 7)))) index = last[id];
+          else {
+            if (!flat) color = codes[at++] * 3;
+            index = o / MESH_WORDS;
+            if (last) last[id] = index;
+            floats[o] = verts[p]; floats[o+1] = verts[p+1]; floats[o+2] = verts[p+2];
+            words[o+3] = colors[color]; words[o+4] = colors[color+1]; words[o+5] = colors[color+2];
+            o += MESH_WORDS;
+          }
+          if (j === start) a = index;
+          else if (j > start + 1) { indices[n++] = a; indices[n++] = b; indices[n++] = index; }
+          b = index;
+        }
+      }
+      if (n !== count || o !== size) return null;
+      return buffer => {
+        const more = far ? distantCostume(geometry, floats, indices) : null;
+        const part = makePart(words, MESH_WORDS * 4, meshLayout(null), buffer, more || indices);
+        if (more) { part.farCount = more.length - n; part.count = n; }
+        part.restore = cache;
+        part.voxel = cache.voxel; part.boxes = cache.boxes; part.span = cache.span;
+        part.plainCount = cache.plainCount; part.road = cache.road; part.plainGlass = cache.plainGlass;
+        if (out.byteLength <= STAGING_LIMIT && (!spareMesh || spareMesh.byteLength < out.byteLength)) spareMesh = out;
+        return part;
+      };
+    };
+    const buildMeshPart = (geometry, ibo, dataOnly = false, cache = false) => meshSteps(geometry, ibo, dataOnly, null, cache).next().value;
     // Keep only private CPU data across a pause. A cancelled approach owns no GL objects, and a draw
     // that reaches this geometry meanwhile can build its record normally.
-    const meshSteps = function* (geometry, ibo, dataOnly, slice) {
+    const meshSteps = function* (geometry, ibo, dataOnly, slice, cache = false) {
       const { verts, faces } = geometry;
       const packed = geometry.compactGeometry && BL.compactGeometry.storageOf(geometry);
       const cursor = packed ? BL.compactGeometry.createCursor(geometry) : null;
@@ -4310,6 +4402,9 @@ void main() {
       // Faces the plain shader variant can draw (no special water, no Matrix cave or glyph tags) lead, so a camera
       // pass draws that range through it and the rest through the full shader. Blended meshes keep their face order.
       const special = (f) => f.water || f.lake || f.matrixCave || f.matrixLocalGlyphSurface || f.matrixWorldGlyphSurface || f.matrixPermanentFallback;
+      const remember = cache && !dynamic && !source && !geometry.imageSurface && !geometry.foliageLods && !geometry.smallDetail &&
+        !geometry.projective && !geometry.reflector && faces.length >= 64;
+      let split = null;
       let road = false, plainCount = 0, plainGlass = !!geometry.glass;
       if (dataOnly || geometry.glass || geometry.glassOpacity || geometry.matrixGlyph || geometry.matrixRevealBacking) {
         for (let index = 0; index < faces.length; index++) {
@@ -4323,7 +4418,13 @@ void main() {
           const f = readFace(index);
           if (f.road) road = true;
           if (!special(f)) writeFace(f, index);
-          else if (firstSpecial === faces.length) firstSpecial = index;
+          else {
+            if (firstSpecial === faces.length) {
+              firstSpecial = index;
+              if (remember) split = new Uint8Array(Math.ceil(faces.length / 8));
+            }
+            if (split) split[index >> 3] |= 1 << (index & 7);
+          }
         }
         plainCount = n;
         for (let index = firstSpecial; index < faces.length; index++) {
@@ -4355,6 +4456,7 @@ void main() {
         boxes[at] = x0; boxes[at + 1] = y0; boxes[at + 2] = z0;
         boxes[at + 3] = x1; boxes[at + 4] = y1; boxes[at + 5] = z1;
       }
+      const restore = remember ? yield* rememberUpload(geometry, used, indices, split, slice) : null;
       const upload = (buffer) => {
         const ordinary = crowdEnabled && !dynamic && !source && !road && n === plainCount && !geometry.lines.length;
         const far = ordinary && geometry.characterPart && n >= 3000 && !geometry.imageSurface &&
@@ -4385,6 +4487,7 @@ void main() {
         part.road = road;
         // Glass with no such face: the plain variant can shade it too, whole and in its own order (`drawGlass`).
         part.plainGlass = plainGlass;
+        if (restore && !page) part.restore = Object.assign(restore, { voxel: part.voxel, boxes, span, plainCount, road, plainGlass, far: !!far });
         if (dynamic) {
           // A clanker's sleeve has four private points per quad. Prove both
           // ownership and upload order once, using the spent normal scratch.
@@ -4496,7 +4599,7 @@ void main() {
       let rec = records.get(geometry);
       if (!rec) {
         const ibo = gl.createBuffer();
-        rec = { geometry, ibo, instanceBuffer: ibo, instanceFirst: 0, instanceChanged: 0, instanceCount: 0, streaming: false, streamFirst: 0, streamFrame: -1, streamSlots: 0, streamLayout: 0, capacity: 0, mesh: upload ? upload(ibo) : geometry.meshRig ? buildRigPart(geometry.meshRig, ibo) : buildMeshPart(geometry, ibo), line: buildLinePart(geometry, ibo), nodes: [], spheres: new Float64Array(4), count: 0, viewCount: 0, drawCount: 0, cameraHiddenCount: 0, active: false, data: null, batch: null, batchVersion: -1, lightVisible: true, mirrorVisible: true, living: false, imageTexture: null, rippleBodyTexture: null, rippleBodyState: null, rippleBodyVersion: -1, shadowChanged: 0, shadowSettle: SHADOW_SETTLE, shadowCount: -1, shadowClip: NaN, shadowStatic: false, shadowBake: -1 };
+        rec = { geometry, ibo, instanceBuffer: ibo, instanceFirst: 0, instanceChanged: 0, instanceCount: 0, streaming: false, streamFirst: 0, streamFrame: -1, streamSlots: 0, streamLayout: 0, capacity: 0, mesh: upload ? upload(ibo) : geometry.meshRig ? buildRigPart(geometry.meshRig, ibo) : buildMeshPart(geometry, ibo, false, cacheUploads?.()), line: buildLinePart(geometry, ibo), nodes: [], spheres: new Float64Array(4), count: 0, viewCount: 0, drawCount: 0, cameraHiddenCount: 0, active: false, data: null, batch: null, batchVersion: -1, lightVisible: true, mirrorVisible: true, living: false, imageTexture: null, rippleBodyTexture: null, rippleBodyState: null, rippleBodyVersion: -1, shadowChanged: 0, shadowSettle: SHADOW_SETTLE, shadowCount: -1, shadowClip: NaN, shadowStatic: false, shadowBake: -1 };
         records.set(geometry, rec);
       }
       return rec;
@@ -8109,7 +8212,15 @@ void main() {
       }
       return released;
     };
-    const releaseGeometry = (geometry) => {
+    const releaseGeometry = (geometry, parked = null) => {
+      // Only private, rigid records can be parked. A shared page stays
+      // resident until its final owner leaves, so do not churn its slots.
+      if (parked) {
+        const part = records.get(geometry)?.mesh;
+        if (!part || part.page || geometry.dynamic || geometry.meshRig || geometry.imageSurface || geometry.reflector ||
+          geometry.foliageLods || geometry.smallDetail || geometry.projective || (!part.restore && geometry.faces.length < 1024)) return;
+        parked.set(geometry, part.restore);
+      }
       if (geometry.foliageLods?.owner === geometry) { releaseGeometry(geometry.foliageLods.medium); releaseGeometry(geometry.foliageLods.far); }
       if (geometry.smallDetail?.owner === geometry) releaseGeometry(geometry.smallDetail.small);
       destroyReflector(geometry);
@@ -8123,12 +8234,15 @@ void main() {
       records.delete(geometry);
       if (!records.size) destroyInstanceStream();
     };
-    const prepareGeometrySteps = function* (geometry, slice, crowd = crowdEnabled) {
+    const prepareGeometrySteps = function* (geometry, slice, crowd = crowdEnabled, restore = null) {
       if (lost || !pollPrograms() || records.has(geometry)) return;
       if (geometry.imageSurface?.accretion) accretionProgram(geometry.imageSurface);
       let upload = null;
-      if (slice && !geometry.dynamic && !geometry.meshRig && geometry.faces.length >= 1024) {
-        upload = yield* meshSteps(geometry, null, false, slice);
+      if (restore) upload = yield* replaySteps(geometry, restore, slice);
+      if (!upload && slice && !geometry.dynamic && !geometry.meshRig && geometry.faces.length >= 1024) {
+        upload = yield* meshSteps(geometry, null, false, slice, cacheUploads?.());
+      }
+      if (slice && (restore || upload)) {
         yield* BL.buildTasks.pause(slice);
         if (lost || !pollPrograms()) return;
       }

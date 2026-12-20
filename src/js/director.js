@@ -119,10 +119,11 @@
     else voice.setMuted(!voice.stats.muted);
   };
   window.addEventListener("keydown", onVoiceMuteKey, true);
+  let cachingHub = false;
   let renderer = null;
   if (!params.has("canvas2d")) {
     try {
-      renderer = glRenderer.createRenderer(sceneCanvas, { quality: INITIAL_QUALITY });
+      renderer = glRenderer.createRenderer(sceneCanvas, { quality: INITIAL_QUALITY, cacheUploads: () => cachingHub });
     } catch (err) {
       console.warn("WebGL2 renderer failed, using Canvas 2D fallback", err);
       // A canvas that has held a WebGL context can never return a 2D one: replace the element.
@@ -308,8 +309,8 @@
   };
   let cabinetView = null;
   const deepCrossingStatus = $("deep-crossing-status"), deepCrossingText = $("deep-crossing-text");
-  // A released Deep return blocks travel, so Safari must not wait for the idle
-  // timeout between slices. Keep this scheduler local to that crossing; the
+  // A released Deep return or a parked island blocks travel. Safari must not
+  // wait for idle time between slices. Keep this scheduler local to crossings; the
   // regular builder is also a source for the offline DSB route bake.
   const runCrossingBuild = async (steps, scope, signal, foreground) => {
     const tasks = BL.buildTasks;
@@ -358,6 +359,14 @@
       try { settle(transition, models.withScope(next.id, () => next.prepare(place, { ...ctx, signal: transition.controller.signal }, next.id))); }
       catch (error) { transition.failed = error; }
     }
+    // A direct return usually needs no deferred load. Restore the private
+    // island meshes while the previous scene is still fading out.
+    if (next === scenes.hub && parked.size && transition.ready && !transition.failed && !transition.redirect) {
+      const steps = walkRestore || restoreHub();
+      walkRestore = null;
+      settle(transition, runCrossingBuild(steps, next.id, transition.controller.signal, true));
+    }
+    stopWalkRestore();
     return true;
   };
   const router = routerMod.create(scenes, window.BL.routes, go);
@@ -419,6 +428,7 @@
   const arcadeScenes = new Set([...window.BL.arcadeCabinets.entries.map(c => c.id), "race", "raid", "skee", "hoops", "shy", "claw", "hockey", "billiards", "darts", "pinball", "ride"]);
   const arriving = (next, place) => {
     const retainedTime = next.retained ? next.elapsed : 0;
+    cachingHub = KEEP_HUB && next === scenes.hub;
     ctx.from = active ? active.id : null;
     ctx.place = place;
     positionDebug.removeEventListener("click", copyPositionDebug);
@@ -446,6 +456,8 @@
   const arrived = (next, place, retainedTime) => {
     delete document.body.dataset.entering;
     activeMeshRigs = next.renderOpts?.meshRigs === true;
+    if (next === scenes.hub) awaySince = 0;
+    else if (!awaySince) awaySince = performance.now();
     active = next;
     gamepad.setContext(next.padContext || "foot");
     cabinetView.arrived(next);
@@ -475,11 +487,11 @@
     if (node.geometry) live.add(node.geometry);
     for (const child of node.children) visit(child);
   };
-  const liveGeometry = () => {
+  const liveGeometry = (includeHub = true) => {
     live.clear();
     visit(active.root);
     active.liveGeometry(live);
-    if (scenes.hub.retained) scenes.hub.cachedGeometry(live);
+    if (includeHub && scenes.hub.retained) scenes.hub.cachedGeometry(live);
     return BL.models.addLods(live);
   };
   // The page's first AudioContext wakes the browser's audio, about 60 ms on the main thread; every later one costs well
@@ -628,6 +640,7 @@
     let steps;
     try { steps = models.withScope(next.id, () => next.buildSteps(buildCtx)); }
     catch (error) { t.failed = error; t.ready = true; t.building = false; return true; }
+    if (next === scenes.hub && parked.size) steps = restoreHub(steps);
     runCrossingBuild(steps, next.id, t.controller.signal, deepRebuild).then(() => {
       t.ready = true;
       t.building = false;
@@ -778,7 +791,47 @@
     return elapsed > WARMUP && !document.hasFocus() && !active?.inMotion ? Math.max(interval, UNFOCUSED_INTERVAL) : interval;
   };
 
-  const housekeep = () => { if (active) renderer.releaseUnused(liveGeometry()); };
+  // While another world is settled, drop large static uploads owned only by
+  // the sleeping hub. Keep the graph and all shared, animated and painted parts.
+  const parked = new Map();
+  let awaySince = 0;
+  const housekeep = () => {
+    if (!active || transition || active.walkingToHub) return;
+    if (!scenes.hub.retained || renderer.kind !== "webgl2" || performance.now() - awaySince < 60000) { renderer.releaseUnused(liveGeometry()); return; }
+    const shown = liveGeometry(false), held = new Set();
+    scenes.hub.cachedGeometry(held);
+    models.addLods(held);
+    for (const g of renderer.geometryRecords()) {
+      if (held.has(g) && !shown.has(g)) renderer.releaseGeometry(g, parked);
+    }
+    for (const g of held) shown.add(g);
+    renderer.releaseUnused(shown);
+  };
+  // Landing runs under the fade and honours cancellation between slices.
+  // Keep an interrupted upload on the list for the next return.
+  const restoreHub = function* (steps, budget = 14) {
+    if (steps) yield* steps;
+    const slice = { until: performance.now() + budget, budget, work: 0 };
+    for (const [g, upload] of parked) {
+      yield* renderer.prepareGeometrySteps(g, slice, scenes.hub.renderOpts?.crowdBatches, upload);
+      parked.delete(g);
+      yield* BL.buildTasks.pause(slice);
+    }
+  };
+
+  // The arcade, clean room and factory hand over the view without a fade.
+  // Only a committed walk starts warming. Give it a few ms per frame and
+  // pass the same iterator to go() if the eyes reach the exit first.
+  let walkRestore = null;
+  const stopWalkRestore = () => {
+    if (walkRestore) walkRestore.return();
+    walkRestore = null;
+  };
+  const warmWalk = () => {
+    if (!active.walkingToHub || !parked.size) return stopWalkRestore();
+    if (!walkRestore) walkRestore = restoreHub(null, 6);
+    if (walkRestore.next().done) walkRestore = null;
+  };
 
   let elapsed = 0;
   let lastTime = performance.now();
@@ -807,6 +860,7 @@
     // eaten since it arrived, in whole bananas.
     if (pileFeed.at) world.level = Math.min(pileMod.MAX_BANANAS, Math.max(0, Math.floor(pileFeed.bananas - pileFeed.eatPerHour * (performance.now() - pileFeed.at) / 36e5)));
     if (!panelHolds) active.update(sceneDt, sceneTime);
+    if (!transition && (walkRestore || parked.size)) warmWalk();
     // The island and DSB Land report their own outdoor scope; any other scene is out of it, unless a cave cabinet's
     // seat holds the body on the island's surface for its game.
     if (active.id !== "hub" && active.id !== "dsb") {
@@ -1462,6 +1516,8 @@
     terrainController?.abort();
     window.cancelAnimationFrame(raf);
     window.clearInterval(housekeepTimer);
+    stopWalkRestore();
+    parked.clear();
     overlayObserver.disconnect();
     if (unsubscribeDonations) unsubscribeDonations();
     unsubscribeBlockFeed();
