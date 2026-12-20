@@ -10682,6 +10682,10 @@ body[data-active-scene] :is(.world-clock, .world-block) {
 .notification-move-text[hidden] { display: none; }
 .notification-move-hand { margin-top: 10px; }
 .notification-move-hand summary { cursor: pointer; color: rgba(243, 239, 228, 0.62); }
+.notification-rename .notification-move-ask { margin-top: 13px; }
+.notification-rename-check { display: block; min-height: 30px; margin: 6px auto 0; border: 0; background: none; font-weight: 500; }
+.notification-rename-check strong { text-decoration: underline; text-underline-offset: 3px; }
+.notification-rename-check:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .notification-move-status { color: var(--accent-text); }
 .notification-move-status:empty, .notifications-list .notification-move > .notification-pop-close { display: none; }
 .notifications-empty { margin: 8px 0 10px; font-size: 12px; line-height: 1.45; color: rgba(243, 239, 228, 0.7); }
@@ -18898,6 +18902,7 @@ body[data-ui="next"] .message-log > :nth-last-child(n+7) { display: none; }
     font-family: var(--ui-font); padding: 12px 14px 14px; border: 1px solid var(--ui-gold-bright); border-radius: var(--ui-r); background: var(--ui-glass);
     box-shadow: 0 10px 28px #0008; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
   }
+  body[data-ui="next"] .notification-pops .notification-rename { padding-bottom: 8px; }
   body[data-ui="next"] .notification-pop + .notification-pop { border-top: 1px solid var(--ui-edge); }
   body[data-ui="next"] .notification-pop[data-gone] { opacity: 0; }
   body[data-ui="next"] .notification-pop .notification-link { padding-right: 30px; }
