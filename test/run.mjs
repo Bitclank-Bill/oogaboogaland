@@ -44387,8 +44387,8 @@ scene("poker",{label:"public treasury",steps:[{name:"Walk into the public Genesi
     origin.free && origin.closed && origin.text?.includes("The first block") &&
     epoch.free && epoch.closed && /^Epoch [0-9,]+(Snapshot|Current)$/.test(epoch.text),JSON.stringify(state));
 }}]});
-scene("poker", {label:"west terrace rails",opts:{initScript:pokerSavedSpot({x:-38.4,y:.04,z:-21})},steps:[{
-  name:"West terrace to the island crossing and back",why:"playthrough: both former side exits stop a walker and the straight bridge remains open",run:async b=>{
+scene("poker", {label:"west terrace lighting",opts:{initScript:pokerSavedSpot({x:-38.4,y:.04,z:-21})},steps:[{
+  name:"First west terrace view",why:"regression: turning west linked the tiled hall shaders and redrew fixed shadows",run:async b=>{
     const approach=await b.evaluate(`(()=>{
       const D=BL.scenes.poker.debug,C=BL.pokerCrossing,R=__ooga.renderer,gl=document.getElementById("scene").getContext("webgl2");
       const link=gl.linkProgram;
@@ -44402,6 +44402,9 @@ scene("poker", {label:"west terrace rails",opts:{initScript:pokerSavedSpot({x:-3
     })()`);
     record("west terrace: the first view uses the linked hall lights and a populated static shadow map",
       approach.tiled && !approach.links && approach.casters>0,JSON.stringify(approach));
+  }}]});
+scene("poker", {label:"west terrace rails",opts:{initScript:pokerSavedSpot({x:-38.4,y:.04,z:-21})},steps:[{
+  name:"West terrace to the island crossing and back",why:"playthrough: both former side exits stop a walker and the straight bridge remains open",run:async b=>{
     const route=await b.evaluate(`(()=>{
       const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position,C=BL.pokerCrossing;
       d.pilot.navigate({position:{x:-38.4,y:.04,z:-21},yaw:0,pitch:.15,dist:3});
