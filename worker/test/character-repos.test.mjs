@@ -470,19 +470,65 @@ test("contract: new ooga repositories opt in with a manifest and Studio reads an
   assert.equal(gh.writes.length, 1);
 });
 
+test("rule: a default Ooga can publish a room alone, and the first valid backup wins an unused hour", async t => {
+  const { DB, env, gh, me } = setup(t);
+  const { reserveRoom, publishRoom, roomRows } = await import("../src/main-room.js");
+  const layout = { format: 1, room: "HQ-13", palette: "cedar", lighting: "off", furniture: "none",
+    art: "none", rug: "none", shelf: ["books", "apple", "plant"], welcome: "Hello" };
+  Object.assign(gh, { name: "ooga", manifest: JSON.stringify({ standard: 2, characters: [], mainRoom: true }), room: JSON.stringify(layout) });
+  const sync = () => syncRepository(env, me, { force: true });
+  const reserve = (id, key = layout.room) => reserveRoom(DB, id, key, true);
+  const expire = () => DB.raw.exec("UPDATE main_room_holds SET expires_at = unixepoch()");
+  assert.equal(await reserve(200), true);
+  const deadline = (await roomRows(DB))[0].expires_at;
+  assert.ok(Math.abs(deadline - Date.now() / 1000 - 3600) < 3);
+  assert.equal(await reserve(100), false);
+  assert.equal(await reserve(200, "HQ-12"), false);
+  assert.equal(await reserve(200), false);
+  assert.equal((await roomRows(DB))[0].expires_at, deadline);
+  expire();
+  assert.equal(await reserve(200), true, "the same player can start again after an empty hour");
+  gh.room = "{}";
+  assert.match((await sync()).error, /eligible room/);
+  assert.equal((await roomRows(DB))[0].waiting, 0);
+  gh.room = JSON.stringify(layout);
+  assert.equal((await sync()).error, null);
+  assert.equal((await roomRows(DB))[0].waiting, 1);
+  assert.equal((await roomRows(DB))[0].id, 200);
+  assert.equal((await roomRows(DB))[0].layout, null);
+  DB.raw.exec("INSERT INTO players (id,login,created_at,last_login_at) VALUES (300,'later',0,0); INSERT INTO character_repos (player_id,repo_id,checked_at) VALUES (300,888,0),(200,777,0)");
+  await DB.batch(publishRoom(DB, 300, 888, layout));
+  assert.equal(await reserve(100, "HQ-12"), false);
+  expire();
+  assert.equal(await reserve(200), false, "a new reservation cannot jump ahead of a completed submission");
+  const [won] = await roomRows(DB);
+  assert.equal(won.id, 100);
+  assert.deepEqual(JSON.parse(won.layout), layout);
+  assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM character_published").get().n, 0);
+  assert.equal(await reserve(200, "HQ-12"), true);
+  const next = { ...layout, room: "HQ-12" };
+  await DB.batch(publishRoom(DB, 300, 888, next));
+  await DB.batch(publishRoom(DB, 200, 777, next));
+  assert.equal((await roomRows(DB)).find(row => row.room_key === "HQ-12").id, 200);
+  assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM main_room_backups").get().n, 0);
+  await DB.batch(publishRoom(DB, 300, 888, { ...layout, room: "HQ-11" }));
+  assert.equal((await roomRows(DB)).find(row => row.id === 300).room_key, "HQ-11");
+});
+
 test("contract: only the assigned public repository dresses a door, through bad edits, withdrawal and handoff", async (t) => {
   const { DB, env, gh, me } = setup(t);
-  const layout = { format: 1, palette: "lagoon", lighting: "amber", furniture: "writing-desk",
+  const layout = { format: 1, room: "HQ-13", palette: "lagoon", lighting: "amber", furniture: "writing-desk",
     art: "orchard", rug: "diamond", shelf: ["books", "apple", "plant"], welcome: "Welcome home" };
   const manifest = { standard: 2, characters: [me.login], mainRoom: true };
   Object.assign(gh, { name: "ooga", folder: "character", manifest: JSON.stringify(manifest), room: JSON.stringify(layout) });
   const sync = () => syncRepository(env, me, { force: true });
   const url = new URL("https://site.test/api/characters/published?rooms=1");
   const rooms = async ctx => (await (await handleCharacterRepos(new Request(url), env, url, ctx)).json()).rooms;
-  assert.match((await sync()).error, /no room assigned/);
+  gh.room = JSON.stringify({ ...layout, room: "0,-7,23.25" });
+  assert.match((await sync()).error, /eligible room/);
   assert.deepEqual(await rooms(), []);
+  gh.room = JSON.stringify(layout);
   const assign = DB.raw.prepare("INSERT INTO main_room_claims (room_key,player_id,repo_id) VALUES ('HQ-13',?,?)");
-  assign.run(100, 555);
   assert.equal((await sync()).error, null);
   const shown = [{ key: "HQ-13", owner: me.login, layout }];
   assert.deepEqual(await rooms(), shown);
@@ -500,15 +546,15 @@ test("contract: only the assigned public repository dresses a door, through bad 
   assert.equal((await rooms())[0].layout.lighting, "ice");
   gh.manifest = JSON.stringify({ standard: 2, characters: [me.login] });
   await sync();
-  assert.deepEqual(await rooms(), []);
+  assert.deepEqual(await rooms(), [{ key: "HQ-13", owner: me.login, layout: null }]);
   gh.manifest = JSON.stringify(manifest);
   await sync();
   assert.equal((await rooms()).length, 1);
   DB.raw.prepare("DELETE FROM main_room_claims").run();
   DB.raw.prepare("INSERT INTO character_repos (player_id,repo_id,checked_at) VALUES (200,777,0)").run();
   assign.run(200, 777);
-  assert.match((await sync()).error, /no room assigned/);
-  assert.deepEqual(await rooms(), []);
+  assert.match((await sync()).error, /door is taken/);
+  assert.deepEqual(await rooms(), [{ key: "HQ-13", owner: "someone", layout: null }]);
   DB.raw.prepare("DELETE FROM main_room_claims").run();
   assign.run(100, 555);
   await sync();

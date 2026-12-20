@@ -356,3 +356,22 @@ test("a published character whose first read fails is read again, and one withdr
   waits.shift().go(); await settle();
   assert.equal(asked.length, before, "withdrawn: no longer wanted");
 });
+
+test("rule: only a signed-in custom Ooga can reserve an eligible room from the island", async () => {
+  const env = environment(), who = await signIn(env, "Brand-New", 501);
+  env.CHARACTER_REPOS = "1";
+  const path = "/api/characters/repo/room";
+  const reserve = room => call(who, env, path, "POST", { room, custom: true });
+  assert.equal((await call(who, env, path)).body.custom, false);
+  assert.equal((await reserve("HQ-13")).status, 409);
+  env.DB.raw.exec("INSERT INTO character_published VALUES ('brand-new',501,'digest','hero-1','head',X'00',1)");
+  assert.equal((await call(who, env, path)).body.custom, true);
+  for (const key of ["0,-7,23.25", "10.065472,-12.5,14.922676", "-3.434562,-12.5,14.922676", "HQ-99"])
+    assert.equal((await reserve(key)).status, 400);
+  assert.equal((await reserve("HQ-13")).status, 200);
+  assert.equal((await reserve("HQ-14")).status, 409);
+  const feed = (await call(who, env, "/api/characters/published?rooms=1")).body;
+  assert.equal(feed.rooms[0].owner, "Brand-New");
+  assert.ok(feed.rooms[0].expiresAt > feed.now);
+  assert.equal(feed.rooms[0].player_id, undefined);
+});
