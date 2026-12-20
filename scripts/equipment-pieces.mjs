@@ -118,13 +118,13 @@ export const applyEquipment = (base, from) => {
   const index = current.items.findIndex(item => item.version === row.version);
   if (index !== -1 && (current.items[index].id !== row.id || current.items[index].slot !== row.slot))
     throw new Error("Existing wardrobe identity changed");
-  if (index !== -1) current.items[index] = row;
-  else {
-    // Preserve the author's slot order without reordering unrelated rows.
-    const following = new Set(rows.slice(rows.indexOf(row) + 1).map(item => item.version));
-    const next = current.items.findIndex(item => following.has(item.version));
-    current.items.splice(next === -1 ? current.items.length : next, 0, row);
-  }
+  // Insert in authored order even when a new label changes the position.
+  // Other pending renames will move too, so only anchor on settled rows.
+  if (index !== -1) current.items.splice(index, 1);
+  const moving = new Set([...added, ...renamed, ...retired].map(item => item.version));
+  const following = new Set(rows.slice(rows.indexOf(row) + 1).map(item => item.version));
+  const next = current.items.findIndex(item => following.has(item.version) && !moving.has(item.version));
+  current.items.splice(next === -1 ? current.items.length : next, 0, row);
   archive(proposed, dir, row.version);
   save(dir, "catalog.json", current);
   writeWardrobe(base);

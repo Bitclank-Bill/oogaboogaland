@@ -294,7 +294,7 @@ A separate job updates the issue even if a broken source later stops wardrobe ex
 The PR writer applies only JSON from the authoring job. It checks retained archives
 and verifies each new owner, hat hook and source hash against the checkout of `rock`.
 It regenerates the browser and Worker files without executing
-character code. With no changes to publish, the workflow closes the PR.
+character code. With no changes to publish, the workflow exits without opening a PR.
 
 The maintainer's local Watchtower job reviews individual equipment PRs from
 `obl-character-bundles[bot]` targeting `rock`. Each new revision needs a clean review,
@@ -305,9 +305,16 @@ Each PR updates one hat or one wardrobe version, with its credits, archive and
 generated files. The catalogs share generated files, so an open equipment PR
 finishes first. Merging it triggers a fresh extraction from `rock` for the next item.
 The workflow leaves existing PRs and their branches alone. To pause for a Studio
-preview, add `hold` before the PR queues. For a reviewed name, edit `labels.json`
-on `rock` through a PR. The next extraction picks it up. After manually closing
-an item, correct the source and rerun **Propose equipment pieces** if needed.
+preview, add `hold` before the PR queues. After manually closing an item, correct the source and rerun
+**Propose equipment pieces** if needed.
+
+To rename a wardrobe piece, start from a clean, trusted checkout of `rock`
+with no other pending wardrobe changes. Change its entry in
+`src/equipment/wardrobe/labels.json` and run
+`node scripts/equipment-wardrobe.mjs --author`. Check that only the intended
+piece changed. Submit the labels, wardrobe catalog and both regenerated
+`src/js/equipment-wardrobe*.gen.js` files that changed in the same PR.
+This keeps reviewed names and creator credits consistent for renamed accounts.
 
 The wardrobe is kept in `player_equipment.wardrobe` (migration
 `0014_player_wardrobe.sql`), checked JSON under the hat's revision, so a save of
