@@ -487,6 +487,11 @@
   // The slowed step worked out once, so a slowed slot's step is a number already made (one worked out each call would be
   // a new heap number every slot, every step).
   const SLOW_FIXED = FIXED * CHEAT_TUNE.SHOT_SLOW;
+  // The timer runs on every active step, even for long stretches with no new enemy.
+  const spawnDue = (s, dt, scrolled) => {
+    s.spawnTimer -= (scrolled ? RULES.SPAWN_DRAIN_SCROLLING : RULES.SPAWN_DRAIN) * dt;
+    return s.spawnTimer <= 0;
+  };
   // The state's scalars that hold fractions or large integers (see `create`).
   const FRACTIONAL = Object.freeze(["time", "acc", "camX", "camY", "spawnTimer", "roomTime", "roomTimer", "randState"]);
   const create = ({ seed = 1, stage = 0, loops = 0, players = 1, carry = null, cheats = 0 } = {}) => {
@@ -1177,8 +1182,7 @@
     const stepSpawner = (dt, scrolled) => {
       if (st.spawner.base <= 0 || (s.phase !== PHASE.PLAY && s.phase !== PHASE.BOSS)) return;
       if (s.phase === PHASE.BOSS && (climb ? s.camY >= s.lockY : s.camX >= s.lockX)) return;
-      s.spawnTimer -= (scrolled ? RULES.SPAWN_DRAIN_SCROLLING : RULES.SPAWN_DRAIN) * dt;
-      if (s.spawnTimer > 0) return;
+      if (!spawnDue(s, dt, scrolled)) return;
       if (s.phase === PHASE.BOSS && !reserveOpen()) { s.spawnTimer = 0; return; }
       s.spawnTimer = spawnPeriod();
       if (climb) {

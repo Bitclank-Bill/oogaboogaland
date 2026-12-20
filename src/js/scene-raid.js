@@ -193,7 +193,7 @@
     clear: new Float32Array(rgb01(HORIZON)), fog: new Float32Array(rgb01(HORIZON)), fogNear: FOG_NEAR, fogFar: FOG_FAR,
     sky: new Float32Array(rgb01("#b8d8e8")), ground: new Float32Array(rgb01("#6a5a44")),
     light: { x: 0.32, y: 0.76, z: 0.56 }, ambientFloor: 0.32, bloomStrength: 0.2,
-    shadowCenter: { x: 0, y: SCREEN_Y / 2, z: 0 }, shadowExtent: 10
+    shadowCenter: new TransformVector({ x: 0, y: SCREEN_Y / 2, z: 0 }), shadowExtent: 10
   };
 
   // Each type's hit points, tier and box origin by ENEMY value, the sim's own tables. HAS_HP marks the types with hit
@@ -555,7 +555,8 @@
   // velocity, age, life, kind (0 and 1 soot, 2 an ember) and turn; each slot's wind (-1 while not winding), spin frame
   // phase and smoke owed; the sim's clock last frame and the seconds it moved since (0 while paused).
   const heatNodes = [], smokeNodes = [], smokeAt = new Float32Array(SMOKES * 8);
-  let smokeNext = 0, eWind = null, eSpin = null, eSmoke = null, simWas = 0, simDt = 0;
+  let smokeNext = 0, eWind = null, eSpin = null, eSmoke = null;
+  const simClock = { last: 0, dt: 0 };
   // The tells (see TELL_OUT): each enemy slot's ring and the sim time its wind-up began (-1 while not winding), and this
   // frame's slots winding, wearing a wind-up look and showing a ring, for the debug handle.
   const tellNodes = [], tellCues = { tell: 0, big: 0, windUp: 0 };
@@ -1045,15 +1046,15 @@
     }
   };
   // A winding printer's soot and embers this frame: puffs owed by its wind taken from the pool at its top, then every
-  // puff in flight risen, drifted, swollen and faded (an ember shrinks), all on the sim's clock (`simDt`), so a paused run's
+  // puff in flight risen, drifted, swollen and faded (an ember shrinks), all on the sim's clock (`simClock.dt`), so a paused run's
   // smoke hangs where it is. Math.random only places them: a puff is a throwaway effect.
   const drawSmoke = () => {
-    const dt = simDt;
+    const dt = simClock.dt;
     const s = sim.state, L = raidModels.looks();
     for (let i = 0; i < ENEMY_SLOTS; i++) {
       const w = eWind[i];
       if (w < 0) { eSmoke[i] = 0; continue; }
-      eSmoke[i] += (SMOKE_FROM + SMOKE_UP * w) * simDt;
+      eSmoke[i] += (SMOKE_FROM + SMOKE_UP * w) * dt;
       const face = eTurned[i] ? -1 : 1;
       for (let n = 0; n < SMOKE_STEP && eSmoke[i] >= 1; n++) {
         eSmoke[i] -= 1;
@@ -1429,7 +1430,7 @@
   // stands metres behind what casts); the stage's fog; every pooled node back to the plane.
   const showStage = () => {
     const stage = sim.stage, p = prepare(stage);
-    simWas = 0;
+    simClock.last = 0;
     shown = p;
     variantAt = renderer.prepareGeometry ? 0 : p.variants.length;
     for (const node of stageNodes) removeChild(root, node);
@@ -1917,7 +1918,7 @@
         const left = s.eTimer[i] / TUNE.PRINTER_WINDUP, wind = s.eBurst[i] > 0 || left <= 0 ? 1 : left >= 1 ? 0 : 1 - left;
         const frames = eTurned[i] && K.turnedWinding[type] ? K.turnedWinding[type] : K.winding[type];
         eWind[i] = wind;
-        eSpin[i] += (SPIN_FROM + SPIN_UP * wind * wind) * simDt;
+        eSpin[i] += (SPIN_FROM + SPIN_UP * wind * wind) * simClock.dt;
         geo = frames[Math.floor(eSpin[i]) % frames.length];
       } else eSpin[i] = 0;
       const bill = type === ENEMY.SHOT && s.eAttr[i] >= AIMS;
@@ -2167,12 +2168,12 @@
   const view = (dt) => {
     // The sim's clock since the last frame (0 while paused, and as a new stage's sim starts again from 0).
     const t = sim.state.time;
-    simDt = t > simWas ? t - simWas : 0;
-    simWas = t;
+    simClock.dt = t > simClock.last ? t - simClock.last : 0;
+    simClock.last = t;
     draw();
     shakeView(dt);
     const s = sim.state, posed = rooms && s.roomPhase === ROOM_PHASE.ADVANCE ? walkView : s;
-    for (let p = 0; p < crews.length; p++) crews[p].pose(simDt, posed, p, s, rooms);
+    for (let p = 0; p < crews.length; p++) crews[p].pose(simClock.dt, posed, p, s, rooms);
     if (!campaign.state.paused) drawHits(dt);
     drawSmoke();
     refreshHud();
@@ -2185,10 +2186,10 @@
     }
   };
 
-  const update = (dt) => {
+  const update = (dt, elapsed, frameMs) => {
     if (fitDirty) fit();
     pollPads();
-    audio.tick();
+    audio.tick(frameMs);
     // Refused: nothing plays, and once the words have stood the visitor goes back (asked again until a transition
     // that was running has finished).
     if (refusal) {
@@ -2337,6 +2338,8 @@
     ({ renderer, go, game, world, canvas } = ctx);
     home = ctx.from === "arcade" ? "arcade" : "hub";
     camera = createCamera({ fov: 50, near: 0.5, far: 140, orthoMix: 1, orthoHeight: SCREEN_Y / FIT_WIDE });
+    camera.position = new TransformVector(camera.position);
+    camera.target = new TransformVector(camera.target);
     root = createNode();
     hud = hudMod.create({ signal: ctx.signal, roster: contributors.activeRoster });
     input = interactMod.create({ canvas, renderer, camera, hooks: {} });
@@ -2419,7 +2422,7 @@
     eWind = new Float32Array(ENEMY_SLOTS).fill(-1);
     eSpin = new Float32Array(ENEMY_SLOTS);
     eSmoke = new Float32Array(ENEMY_SLOTS);
-    simWas = simDt = 0;
+    simClock.last = simClock.dt = 0;
     addChild(root, ...heatNodes, ...smokeNodes);
     // The tells' rings, one a slot, idle until a slot winds up (their geometry is raid-models' rings, set as they show).
     for (let i = 0; i < ENEMY_SLOTS; i++) tellNodes.push(glowingSlot());

@@ -867,7 +867,7 @@
     // In real mode the API owns the pile, so every browser shows the same one: its last count less what has been
     // eaten since it arrived, in whole bananas.
     if (pileFeed.at) world.level = Math.min(pileMod.MAX_BANANAS, Math.max(0, Math.floor(pileFeed.bananas - pileFeed.eatPerHour * (performance.now() - pileFeed.at) / 36e5)));
-    if (!panelHolds) active.update(sceneDt, time.scene);
+    if (!panelHolds) active.update(sceneDt, time.scene, now);
     if (!transition && (walkRestore || parked.size)) warmWalk();
     // The island and DSB Land report their own outdoor scope; any other scene is out of it, unless a cave cabinet's
     // seat holds the body on the island's surface for its game.
@@ -953,7 +953,7 @@
       for (; left > 1e-4; left -= 0.1) {
         const dt = Math.min(0.1, left);
         time.scene += dt;
-        active.update(dt, time.scene);
+        active.update(dt, time.scene, now);
       }
       frameErrors = 0;
     } catch (error) { if (++frameErrors === 1) reportError(error); }

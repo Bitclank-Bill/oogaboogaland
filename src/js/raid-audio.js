@@ -261,7 +261,7 @@
     const last = new Float64Array(C.COUNT).fill(-1);
     // The chip's channels and pulse waves, the music's level, and the tune chosen (`M.id`, its tune `M.tune`), its next
     // step (`M.step`, due at `M.at`; past the last once a jingle has played out) and whether it is paused, in place.
-    const chips = [], M = { id: null, tune: null, step: 0, at: 0, paused: false };
+    const chips = [], M = { id: null, tune: null, step: 0, at: 0, paused: false, pollMs: 0 };
     let chipWaves = null, music = null, duckEnd = 0;
 
     const init = () => {
@@ -425,9 +425,10 @@
     // Every step of the tune due before SONG_AHEAD from now: the lead on the first pulse at the tune's duty, the bass on
     // the triangle, the drums on the noise; a tune that fell behind (a pause, a hidden tab) carries on from now, and a
     // jingle stops after its last step.
-    const play = () => {
-      const now = ctx.currentTime, end = now + SONG_AHEAD, T = M.tune, lead = chips[0];
-      if (M.step >= T.n) return;
+    const play = (frameMs) => {
+      const T = M.tune, lead = chips[0];
+      if (M.step >= T.n || (frameMs && frameMs < M.pollMs)) return;
+      const now = ctx.currentTime, end = now + SONG_AHEAD;
       if (M.at < now) M.at = now + 0.02;
       if (lead.wave !== T.duty) { lead.osc.setPeriodicWave(chipWaves[T.duty]); lead.wave = T.duty; }
       while (M.at < end) {
@@ -442,6 +443,9 @@
           M.step = 0;
         }
       }
+      // Use the frame timestamp only to avoid polling a full queue. Allow 25 ms
+      // for the clocks to drift before the next scheduling window. Notes use the audio clock.
+      M.pollMs = frameMs ? frameMs + Math.min(50, (M.at - end) * 1000 - 25) : 0;
     };
     // The chip silenced from `now`.
     const hush = (now) => {
@@ -460,7 +464,7 @@
       M.id = id;
       M.tune = id === null ? null : SONGS[id];
       M.step = 0;
-      M.at = 0;
+      M.at = M.pollMs = 0;
       M.paused = false;
       if (!ready) return;
       const now = ctx.currentTime;
@@ -470,6 +474,7 @@
     // Halts the tune where it is, back to the first step not yet heard, or lets it carry on from there.
     const pause = (on) => {
       if (M.paused === on) return;
+      M.pollMs = 0;
       M.paused = on;
       if (!on || !ready || !M.tune) return;
       const now = ctx.currentTime, T = M.tune;
@@ -477,8 +482,8 @@
       hush(now);
     };
     // Once a frame: the tune's next steps.
-    const tick = () => {
-      if (ready && M.tune && !M.paused) play();
+    const tick = (frameMs = 0) => {
+      if (ready && M.tune && !M.paused) play(frameMs);
     };
 
     // The five weapons' shots, each its own timbre: the rifle's bright pop, the auto rifle's short dry snap (it fires

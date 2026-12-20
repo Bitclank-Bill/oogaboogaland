@@ -156,7 +156,7 @@
   const NO_MIRROR_RIPPLES = new Float32Array(BL.mirrorRipples.CAPACITY * 4);
   const NO_MIRROR_BODY_WAVES = new Float32Array(BL.mirrorBody.CAPACITY * 4);
   const FOG_OFF = 1e8;
-  const LIGHT_EYE = { x: 0, y: 0, z: 0 };
+  const LIGHT_EYE = new BL.math.TransformVector({ x: 0, y: 0, z: 0 });
   // A mesh vertex in 32-bit words: its position (3 floats), its unit normal (10:10:10:2), its colour with the normal's
   // length in 32nds (4 bytes; the length marks water, lava, roads, the lake and voxel detail) and its emissive code
   // (1 float). 24 bytes against the 40 of ten floats; a mirror source adds 3 floats and a rig's joint 1.
@@ -3193,7 +3193,13 @@ void main() {
     let qualityName = QUALITY[quality] ? quality : "high";
     // The explicit A/B override, under debug only, applies on every GPU and tier; rigs retain their own programs.
     const pageParams = new URLSearchParams(location.search), prepassOverride = pageParams.has("debug") ? pageParams.get("prepass") : null;
-    let collectNear = 0.2;
+    // All surfaces share the context's clear color, including mirrors and camera feeds.
+    const clearRGB = new Float64Array(3);
+    const setClearColor = (color) => {
+      if (color[0] === clearRGB[0] && color[1] === clearRGB[1] && color[2] === clearRGB[2]) return;
+      gl.clearColor(color[0], color[1], color[2], 1);
+      clearRGB[0] = color[0]; clearRGB[1] = color[1]; clearRGB[2] = color[2];
+    };
     // Firefox names the GPU in RENDERER (and warns about the debug extension); Chrome and Safari mask it there and
     // answer through the extension.
     const tileBased = tileBasedGpu(gl.getParameter(gl.RENDERER), () => {
@@ -3206,7 +3212,8 @@ void main() {
     let lost = false, lostFrames = 0;
     const size = { width: 0, height: 0 };
     const view = mat4.create();
-    const proj = mat4.create();
+    // The projection depends on aspect, field of view, near, far, ortho mix and height.
+    const proj = mat4.create(), lens = new Float64Array(6).fill(NaN);
     const viewProj = mat4.create(), eyeView = mat4.create(), eyeViewProj = mat4.create(), mirrorEyeViewProj = mat4.create();
     const lightView = mat4.create();
     const lightProj = mat4.create();
@@ -3325,7 +3332,8 @@ void main() {
     // Mineral slabs project different bounds from the same canvas. Only the first drawn record
     // owns its texture, including the small placeholder before the photograph arrives.
     let atlasRecords = new WeakMap();
-    let pictureDim = 1, pictureEye = null, pictureTime = 0;
+    let pictureDim = 1, pictureEye = null;
+    const pictureTime = new Float32Array(1);
     // The frame's fog over pictures (`pictureFog`, only with `fog`): its colour and range, which pictures otherwise do
     // without. Each picture takes it as a mesh does, less its fogPierce (`fogKeep` and the veil as `uFogPierce` has them).
     let pictureFog = false, pictureFogColor = null, pictureFogA = 0, pictureFogB = 1;
@@ -3685,7 +3693,7 @@ void main() {
       gl.bindFramebuffer(gl.FRAMEBUFFER, environment.fb);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, environment.depth);
       gl.drawBuffers(DRAW_COLOR);
-      gl.clearColor(clear[0], clear[1], clear[2], 1);
+      setClearColor(clear);
       for (let face = 0; face < 6; face++) {
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, environment.tex, 0);
         gl.clear(gl.COLOR_BUFFER_BIT);
@@ -4919,7 +4927,7 @@ void main() {
       const vy = view[1]*x+view[5]*y+view[9]*z+view[13];
       const vz = view[2]*x+view[6]*y+view[10]*z+view[14];
       // Keep spheres intersecting the near plane, crossing the eye, or carrying invalid bounds.
-      if (!(radius >= 0) || !Number.isFinite(radius) || -vz - radius <= collectNear) return Infinity;
+      if (!(radius >= 0) || !Number.isFinite(radius) || -vz - radius <= lens[2]) return Infinity;
       const w = proj[11]*vz+proj[15], dw = Math.abs(proj[11])*radius;
       const near = w-dw, far = w+dw;
       if (!(near > 0)) return Infinity;
@@ -5603,6 +5611,7 @@ void main() {
       buildFbo();
     };
     const init = () => {
+      clearRGB[0] = NaN;
       maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
       maxSamples = gl.getParameter(gl.MAX_SAMPLES);
       parallel = gl.getExtension("KHR_parallel_shader_compile");
@@ -5878,7 +5887,7 @@ void main() {
     };
     let imageTextures = 0, rippleBodyTextures = 0;
     // The main mesh programs share these frame constants. Upload their Float32 values directly.
-    const windUniform = new Float32Array(1), fogRange = new Float32Array(2), lightingUniform = new Float32Array(3);
+    const windUniform = new Float32Array(1), fogRange = new Float32Array(2), lightingUniform = new Float32Array(4);
     const eyeUniform = new Float32Array(3), directionUniform = new Float32Array(4), lightUniform = new Float32Array(3);
     const applyView = (program, matrix, eye) => {
       gl.uniformMatrix4fv(program.u.uViewProj, false, matrix);
@@ -6165,7 +6174,7 @@ void main() {
         bindGlazing(rec, material);
         gl.uniform1i(p.u.uReliefMap,11);
         gl.uniform3fv(p.u.uFire,material.fire); gl.uniform1f(p.u.uSkyGain,material.sky);
-        gl.uniform1f(p.u.uTime,pictureTime);
+        gl.uniform1fv(p.u.uTime, pictureTime);
       }
       if (surface.nadir) gl.uniform2fv(p.u.uNadir, surface.nadir);
       gl.uniform1i(p.u.uImage, 6);
@@ -6826,7 +6835,7 @@ void main() {
       gl.viewport(0, 0, captureWidth, captureHeight);
       gl.enable(gl.SCISSOR_TEST);
       gl.scissor(0, 0, captureWidth, captureHeight);
-      gl.clearColor(clear[0], clear[1], clear[2], 1);
+      setClearColor(clear);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.disable(gl.SCISSOR_TEST);
       const captureLights = lightsInView(lights, lightCount, MIRROR_FRUSTUM);
@@ -7268,6 +7277,7 @@ void main() {
       }
       for (let i = 0; i < 16; i++) out[i] = basis[i];
     };
+    const lightLength = new Float64Array(1);
     const shadowProjection = (sh, shadowCenter, shadowExtent, light) => {
       const llen = Math.sqrt(light.x * light.x + light.y * light.y + light.z * light.z) || 1;
       const lx = light.x / llen, ly = light.y / llen, lz = light.z / llen;
@@ -7293,9 +7303,24 @@ void main() {
       lightProj[12] += (Math.round(P4[0] * shadowSnap) - P4[0] * shadowSnap) / shadowSnap;
       lightProj[13] += (Math.round(P4[1] * shadowSnap) - P4[1] * shadowSnap) / shadowSnap;
       mat4.multiply(lightViewProj, lightProj, lightView);
-      return llen;
+      lightLength[0] = llen;
     };
-    const projectCamera = (camera) => BL.scene.cameraProjection(proj, camera, width / height);
+    // A fixed wind time holds the sway in game mode. Wrap the running clock before rounding to shader precision.
+    const frameWind = (opts) => {
+      const fixed = Number.isFinite(opts.windTime), seconds = fixed ? opts.windTime : performance.now() * .001;
+      pictureTime[0] = seconds;
+      windUniform[0] = fixed ? seconds : seconds % 3600;
+    };
+    // Panning changes the view but not the projection. Compare the lens values
+    // themselves since scenes can update an existing camera during a zoom.
+    const projectCamera = (camera) => {
+      const aspect = width / height, mix = camera.orthoMix || 0, h = camera.orthoHeight || 0;
+      if (lens[0] === aspect && lens[1] === camera.fov && lens[2] === camera.near &&
+          lens[3] === camera.far && lens[4] === mix && lens[5] === h) return;
+      BL.scene.cameraProjection(proj, camera, aspect);
+      lens[0] = aspect; lens[1] = camera.fov; lens[2] = camera.near;
+      lens[3] = camera.far; lens[4] = mix; lens[5] = h;
+    };
     let collectForRender = collect, cullForRender = writeCullSphere, uploadForRender = uploadInstances;
     // Rig mode is per-call opt-in: the director passes the scene's choice
     // explicitly every frame, so snapshot callers never inherit a live rig.
@@ -7321,10 +7346,8 @@ void main() {
         }else{gl.deleteTexture(res.projectionTexture);res.projectionTexture=projectionImage=null;}
         gl.activeTexture(gl.TEXTURE0);
       }
-      collectNear = camera.near;
       pictureEye = camera.position;
-      const fixedWind = Number.isFinite(opts.windTime);
-      pictureTime = fixedWind ? opts.windTime : performance.now() * .001;
+      frameWind(opts);
       pictureDim = opts.pictureDim === undefined ? 1 : opts.pictureDim;
       // The scene's ancestor flags (matrix modes, camera/cutaway hides) were settled by the scene's update.
       memoFrame = ++traversal;
@@ -7415,8 +7438,6 @@ void main() {
       const useTiles = opts.tiledLighting === true || (opts.singlePassLighting === true &&
         !rigMode && !opts.viewRoots && !(matrix && matrix.active > 0));
       if (projection || useTiles) programs = projectedPrograms(programs, rigMode, projection);
-      // `windTime` holds the sway where it stands (seconds; a scene's GAME MODE); otherwise the wind runs on the clock.
-      windUniform[0] = fixedWind ? pictureTime : pictureTime % 3600;
       gl.useProgram(programs.plain.prog);
       gl.uniform1fv(programs.plain.u.uWindTime, windUniform);
       gl.useProgram(programs.mesh.prog);
@@ -7429,10 +7450,10 @@ void main() {
       mat4.multiply(viewProj, proj, view);
       viewFromEye(eyeViewProj, proj, view, camera.position);
       extractFrustum(viewProj);
-      const llen = shadowProjection(sh, shadowCenter, shadowExtent, light);
+      shadowProjection(sh, shadowCenter, shadowExtent, light);
       let sx = 0, sy = 0, sz = 0;
       if (skyAvailable) {
-        const slen = sunDirection === light ? llen : Math.hypot(sunDirection.x, sunDirection.y, sunDirection.z) || 1;
+        const slen = sunDirection === light ? lightLength[0] : Math.hypot(sunDirection.x, sunDirection.y, sunDirection.z) || 1;
         sx = sunDirection.x / slen; sy = sunDirection.y / slen; sz = sunDirection.z / slen;
         skyInverse(invViewProj, proj, view);
         gl.useProgram(pg.sky.prog);
@@ -7939,7 +7960,7 @@ void main() {
       infoPass = 2;
       gl.bindFramebuffer(gl.FRAMEBUFFER, f.scene);
       gl.viewport(0, 0, pw, ph);
-      gl.clearColor(clear[0], clear[1], clear[2], 1);
+      setClearColor(clear);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | (orderedDepth ? gl.STENCIL_BUFFER_BIT : 0));
       if (f.bright) gl.clearBufferfv(gl.COLOR, 1, ZERO4);
       // With no Matrix wave running, meshes the mirror cave's standing Matrix cannot reach (no cave or glyph faces, no
@@ -8200,7 +8221,8 @@ void main() {
       gl.activeTexture(gl.TEXTURE4);
       gl.bindTexture(gl.TEXTURE_2D, f.shaft ? f.shaft.tex : f.bright);
       gl.uniform1i(pg.composite.u.uDepth, 4);
-      gl.uniform1f(pg.composite.u.uBloomStrength, settings.bloom ? bloomStrength : 0);
+      lightingUniform[3] = settings.bloom ? bloomStrength : 0;
+      gl.uniform1fv(pg.composite.u.uBloomStrength, lightingUniform, 3, 1);
       fullscreen(pg.composite, null, pw, ph);
       if(strength){
         gl.activeTexture(gl.TEXTURE3);

@@ -465,7 +465,7 @@
     };
 
     // ---------- state ----------
-    const at = { x: 0, y: 0, z: 0 }, way = { x: 0, y: 0, z: 0 }, pin = { on: false, x: 0, z: 0 };
+    const at = new BL.math.TransformVector({ x: 0, y: 0, z: 0 }), way = { x: 0, y: 0, z: 0 }, pin = { on: false, x: 0, z: 0 };
     const selected = { kind: "", id: "", x: 0, z: 0 };
     let tracked = "", yaw = 0, shown = false, fullOpen = false, owner = null;
     // "terrain" over a scene's map, "floor" over the survey of its graph, "" where neither can be drawn.
