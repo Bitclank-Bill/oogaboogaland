@@ -9,11 +9,13 @@
 // in the island's cast as that login's or, with open joining, is named by that login), then is kept gzipped by the
 // SHA-256 of its JSON: in the CHARACTERS bucket where there is one, else in D1. An account publishes at most
 // PUBLISH_PER_DAY revisions a UTC day, and none while a moderator pauses publishing or blocks it (open-joining.js).
+// Optional named outfits are cached on the owner's link for Studio previews only.
 // Nothing in a repository is run. A repository that goes away, turns private or changes hands withdraws everything it
 // published. GET /api/characters/published lists what the cast's Oogas published, with ?handles=a,b the ones a page
 // names (the players it meets: the whole list would grow with them), GET /api/characters/published/<digest> serves one
 // (immutable), and the island room tells every live page of a change, which swaps that Ooga in place (character-live.js).
 
+import { OUTFITS_PATH, OUTFITS_BYTES, OUTFITS_MAX, parseOutfits } from "./repository-outfits.js";
 import { MANIFEST_BYTES, CHARACTERS_PER_REPO, parseManifest, characterPath } from "./ooga-manifest.js";
 import { characterNotice, pushNoticeToRoom, retainNoticeStatements } from "./review-notices.js";
 import "../../src/js/character-baked.js";
@@ -146,6 +148,7 @@ const tellRoom = (env, changes) => {
 
 // Every published character of an account back to the island's own copy (a repository gone, private or no longer theirs).
 export const withdrawAll = async (env, playerId) => {
+  await env.DB.prepare("UPDATE character_repos SET outfits = NULL WHERE player_id = ? AND outfits IS NOT NULL").bind(playerId).run();
   const { results } = await env.DB.prepare("SELECT handle, digest FROM character_published WHERE player_id = ?").bind(playerId).all();
   if (results.length) await env.DB.prepare("DELETE FROM character_published WHERE player_id = ?").bind(playerId).run();
   await dropFiles(env, results.map((r) => r.digest));
@@ -224,8 +227,10 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
   const playerId = player.id, now = Math.floor(Date.now() / 1000);
   const link = await env.DB.prepare("SELECT repo_id, repo, head, verified_at, error FROM character_repos WHERE player_id = ?").bind(playerId).first() || {};
   let error = link.error ?? null, head = link.head ?? null, repo = link.repo ?? null, repoId = link.repo_id ?? null, verified = link.verified_at ?? 0;
+  // undefined keeps the previous snapshot, null withdraws it.
+  let outfits;
   const changes = await moveToCast(env, player), notices = [];
-  const forget = async () => { changes.push(...await withdrawAll(env, playerId)); repoId = repo = head = null; verified = 0; };
+  const forget = async () => { changes.push(...await withdrawAll(env, playerId)); repoId = repo = head = outfits = null; verified = 0; };
   try {
     let sha = null, missing = false, settled = false;
     if (repoId && !force && now - verified < VERIFY_EVERY_S) {
@@ -253,13 +258,19 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
           // Held back, nothing new is published and the old head is kept, so the same commit is read once it may be. What
           // its owner took out of the manifest still goes: a limit on publishing never keeps a character up.
           let held = await heldBack(env, playerId);
-          const { standard, characters: handles } = found.manifest || parseManifest(await file(info.full_name, sha, "ooga.json", MANIFEST_BYTES));
+          const { standard, characters: handles, wardrobe } = found.manifest || parseManifest(await file(info.full_name, sha, "ooga.json", MANIFEST_BYTES));
           const problems = [], kept = new Set();
+          let presets;
+          if (!wardrobe || !handles.length) outfits = null;
+          else if (!held) {
+            try { presets = parseOutfits(await file(info.full_name, sha, OUTFITS_PATH, OUTFITS_BYTES)); }
+            catch (e) { if (!e.refusal) throw e; problems.push(e.message); }
+          }
           for (const named of handles) {
             const handle = castName(named, info.owner.login);
             // Named by its former handle and its own: its own is the one that counts.
             if (handle !== named && handles.some((h) => h.toLowerCase() === handle.toLowerCase())) continue;
-            if (held) { kept.add(handle.toLowerCase()); continue; }
+            if (held || wardrobe && !presets) { kept.add(handle.toLowerCase()); continue; }
             try {
               const { text, body } = checkCharacter(await file(info.full_name, sha, characterPath(standard, named), baked.LIMITS.bytes), named, info.owner.login, openJoining(env));
               const digest = await digestOf(text);
@@ -316,6 +327,7 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
             await dropFiles(env, [digest]);
             changes.push({ handle, digest: null });
           }
+          if (presets && !held && !problems.length) outfits = JSON.stringify(presets);
           if (!held) head = sha;
           error = held || (problems.length ? problems.join("; ").slice(0, 500) : null);
         }
@@ -324,10 +336,13 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
   } catch (e) {
     error = e.refusal ? e.message.slice(0, 500) : "GitHub could not be read just now; trying again later";
   }
-  await env.DB.prepare(`INSERT INTO character_repos (player_id, repo_id, repo, head, verified_at, checked_at, error) VALUES (?, ?, ?, ?, ?, ?, ?)
+  await env.DB.prepare(`INSERT INTO character_repos (player_id, repo_id, repo, head, verified_at, checked_at, error, outfits) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(player_id) DO UPDATE SET repo_id = excluded.repo_id, repo = excluded.repo,
     head = CASE WHEN EXISTS (SELECT 1 FROM character_blocks b WHERE b.player_id = excluded.player_id) THEN NULL ELSE excluded.head END, verified_at = excluded.verified_at,
-    checked_at = excluded.checked_at, error = excluded.error`).bind(playerId, repoId, repo, head, verified, now, error).run();
+    checked_at = excluded.checked_at, error = excluded.error,
+    outfits = CASE WHEN EXISTS (SELECT 1 FROM character_blocks b WHERE b.player_id = excluded.player_id) THEN NULL
+      WHEN ? THEN excluded.outfits ELSE character_repos.outfits END`)
+    .bind(playerId, repoId, repo, head, verified, now, error, outfits ?? null, outfits === undefined ? 0 : 1).run();
   if (changes.length) await caches.default.delete(LIST_KEY).catch(() => false);
   await tell(env, changes);
   for (const notice of notices) await Promise.resolve().then(() => notify(env, playerId, notice)).catch(() => {});
@@ -403,10 +418,11 @@ export const syncOnVisit = async (env, player) => {
 };
 
 const status = async (env, playerId) => {
-  const link = await env.DB.prepare("SELECT repo_id, repo, head, checked_at, error FROM character_repos WHERE player_id = ?").bind(playerId).first();
+  const link = await env.DB.prepare("SELECT repo_id, repo, head, checked_at, error, outfits FROM character_repos WHERE player_id = ?").bind(playerId).first();
   const { results } = await env.DB.prepare("SELECT handle, digest, commit_sha, published_at FROM character_published WHERE player_id = ? ORDER BY handle").bind(playerId).all();
   return { repository: link?.repo || null, repositoryId: link?.repo_id || null, head: link?.head || null, checkedAt: link?.checked_at || null, error: link?.error || null,
     characters: results.map((r) => ({ handle: r.handle, digest: r.digest, commit: r.commit_sha, publishedAt: r.published_at })),
+    outfits: link?.outfits && results.length ? JSON.parse(link.outfits) : null, outfitLimit: OUTFITS_MAX,
     save: { available: appConfigured(env), install: installUrl(env) } };
 };
 
@@ -427,10 +443,16 @@ export const saveCharacter = async (request, env, player) => {
   if (!claimed.meta?.changes) return json({ error: "Saved a moment ago; try again shortly" }, 429, { "retry-after": String(SAVE_EVERY_S) });
   let body;
   try { body = JSON.parse(await readBody(request, baked.LIMITS.bytes + 4096) || "null"); } catch { body = null; }
-  if (!body || typeof body.handle !== "string" || !NAME.test(body.handle) || !(body.base === null || DIGEST.test(body.base || "")) || !body.character)
-    return json({ error: "Send { handle, base, character }" }, 400);
+  const preset = !!body && Object.hasOwn(body, "outfit");
+  if (!body || typeof body.handle !== "string" || !NAME.test(body.handle)
+    || (preset ? typeof body.base !== "string" || !SHA.test(body.base) || Object.keys(body).length !== 3
+      : !(body.base === null || DIGEST.test(body.base || "")) || !body.character))
+    return json({ error: "Send a handle, base and either a character or an outfit" }, 400);
   let checked;
-  try { checked = checkCharacter(JSON.stringify(body.character), body.handle, player.login, openJoining(env)); }
+  try {
+    checked = preset ? parseOutfits(JSON.stringify({ format: 1, outfits: [body.outfit] }))[0]
+      : checkCharacter(JSON.stringify(body.character), body.handle, player.login, openJoining(env));
+  }
   catch (e) { if (e.refusal) return json({ error: e.message }, 422); throw e; }
   const handle = body.handle, held = await heldBack(env, player.id);
   // Said before anything is committed to their repository.
@@ -457,7 +479,8 @@ export const saveCharacter = async (request, env, player) => {
     const head = (await headOf(env, link.repo_id, null)).sha;
     if (head !== link.head) await syncRepository(env, player, { force: true });
     const current = await env.DB.prepare("SELECT digest FROM character_published WHERE handle = ? AND player_id = ?").bind(handle, player.id).first();
-    if ((current?.digest ?? null) !== body.base) return json({ error: "Your repository changed since you opened this; its newest look is shown now", digest: current?.digest ?? null }, 409);
+    if (preset && (!current || head !== body.base)) return json({ error: "Your repository changed. Refresh the outfits and try again." }, 409);
+    if (!preset && (current?.digest ?? null) !== body.base) return json({ error: "Your repository changed since you opened this; its newest look is shown now", digest: current?.digest ?? null }, 409);
     // Choose the path from this commit before writing either file. Never
     // repair a malformed or newer manifest by replacing the player's work.
     const manifest = await readFile(token, full, "ooga.json", head);
@@ -468,16 +491,40 @@ export const saveCharacter = async (request, env, player) => {
     } else if (full.toLowerCase().endsWith("/ooga-characters")) layout = { standard: 1, characters: [] };
     else return json({ error: "Create ooga.json before saving to this repository" }, 409);
     const { standard, characters: handles } = layout;
+    const author = { name: player.login, email: `${player.id}+${player.login}@users.noreply.github.com` };
+    if (preset) {
+      if (!layout.wardrobe || !handles.some(h => castName(h, player.login) === handle))
+        return json({ error: "This Ooga has no repository wardrobe" }, 409);
+      const previous = await readFile(token, full, OUTFITS_PATH, head);
+      if (!previous?.sha || !previous.text) return json({ error: `Check ${OUTFITS_PATH} before saving` }, 409);
+      // Append to the validated file at this commit. Never replace another
+      // name or write back a cached list over a newer edit.
+      let text;
+      try {
+        parseOutfits(previous.text);
+        const book = JSON.parse(previous.text);
+        book.outfits.push(checked);
+        text = JSON.stringify(book, null, 2) + "\n";
+        parseOutfits(text);
+      } catch (e) { if (e.refusal) return json({ error: e.message }, 422); throw e; }
+      const wrote = await writeFile(token, full, OUTFITS_PATH, branch, text, previous.sha, `Add an outfit for ${handle}`, author);
+      if (wrote.conflict) return json({ error: "Your wardrobe changed. Refresh the outfits and try again." }, 409);
+      const result = await syncRepository(env, player, { force: true });
+      const latest = await status(env, player.id);
+      if (result.error || !latest.outfits?.some(row => row.name === checked.name))
+        return json({ error: "Committed on GitHub. Check your repository before trying again." }, 409);
+      return json(latest);
+    }
     const others = handles.filter((h) => h.toLowerCase() !== handle.toLowerCase() && castName(h, player.login) !== handle);
     if (others.length >= CHARACTERS_PER_REPO) return json({ error: `ooga.json already names ${CHARACTERS_PER_REPO} characters` }, 409);
-    const path = characterPath(standard, handle), author = { name: player.login, email: `${player.id}+${player.login}@users.noreply.github.com` };
+    const path = characterPath(standard, handle);
     const old = await readFile(token, full, path, head);
     if (old?.directory) return json({ error: `${path} is a folder in your repository` }, 409);
     if (old && !handles.includes(handle)) return json({ error: `${path} exists outside the manifest. Check it before saving.` }, 409);
     const wrote = await writeFile(token, full, path, branch, checked.text, old?.sha || null, `Dress ${handle} in the Ooga Booga Land studio`, author);
     if (wrote.conflict) return json({ error: "Your repository changed while saving; try again", digest: current?.digest ?? null }, 409);
     if (others.length !== handles.length - 1 || !handles.includes(handle)) {
-      const text = JSON.stringify({ standard, characters: [...others, handle] }) + "\n";
+      const text = JSON.stringify({ ...layout, characters: [...others, handle] }) + "\n";
       const named = await writeFile(token, full, "ooga.json", branch, text, manifest?.sha || null, `Name ${handle} in ooga.json`, author);
       if (named.conflict) return json({ error: "Your manifest changed during saving. Check ooga.json before retrying." }, 409);
     }
@@ -487,6 +534,7 @@ export const saveCharacter = async (request, env, player) => {
     return json({ error: "GitHub could not be written to just now; try again" }, 502);
   }
   const result = await syncRepository(env, player, { force: true });
+  if (result.error) return json({ error: result.error }, 409);
   return json({ ...await status(env, player.id), saved: await digestOf(checked.text), error: result.error });
 };
 
