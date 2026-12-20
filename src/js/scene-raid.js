@@ -2379,8 +2379,11 @@
     for (let n = 0; n < SHARDS; n++) shardAt[n * 7 + 6] = SHARD_LIFE;
     flashNext = shardNext = 0;
     addChild(root, ...flashNodes, ...shardNodes);
+    // Only heat and warning rings animate their glow. Give these slots their own layout so the first
+    // fractional glow does not change how every ordinary scene node stores its constant brightness.
+    const glowingSlot = () => ({ glow: 1, ...createNode({ visible: false }) });
     // The printers' heat (one a slot) and the wind-up's smoke pool, idle until a printer winds up.
-    for (let i = 0; i < ENEMY_SLOTS; i++) heatNodes.push(createNode({ geometry: null, visible: false }));
+    for (let i = 0; i < ENEMY_SLOTS; i++) heatNodes.push(glowingSlot());
     for (let i = 0; i < SMOKES; i++) smokeNodes.push(createNode({ geometry: null, visible: false }));
     smokeAt.fill(0);
     smokeNext = 0;
@@ -2390,7 +2393,7 @@
     simWas = simDt = 0;
     addChild(root, ...heatNodes, ...smokeNodes);
     // The tells' rings, one a slot, idle until a slot winds up (their geometry is raid-models' rings, set as they show).
-    for (let i = 0; i < ENEMY_SLOTS; i++) tellNodes.push(createNode({ geometry: null, visible: false }));
+    for (let i = 0; i < ENEMY_SLOTS; i++) tellNodes.push(glowingSlot());
     eTellAt = new Float32Array(ENEMY_SLOTS).fill(-1);
     tellCount = windCount = ringCount = 0;
     tellCues.tell = tellCues.big = tellCues.windUp = 0;

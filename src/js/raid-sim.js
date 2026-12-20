@@ -1382,10 +1382,8 @@
       const vx = ducked || dropped ? 0 : (airborne ? s.pDrift[p] : lr) * TUNE.RUN, move = vx + push * TUNE.GUST_V + belt, half = RULES.BOX[POSE.STAND][0], height = RULES.BOX[wasPose][1];
       x += move * dt;
       const lo = Math.floor((y + EPS) / CELL), hi = Math.floor((y + height - EPS) / CELL);   // wallAt's rows
-      if (move !== 0) {
-        const edge = move > 0 ? half : -half, col = Math.floor((x + edge) / CELL);
-        if (solidRows(col, lo, hi)) x = (move > 0 ? col : col + 1) * CELL - edge;
-      }
+      if (move > 0 && solidRows(Math.floor((x + half) / CELL), lo, hi)) x = Math.floor((x + half) / CELL) * CELL - half;
+      else if (move < 0 && solidRows(Math.floor((x - half) / CELL), lo, hi)) x = (Math.floor((x - half) / CELL) + 1) * CELL + half;
       // A solid enemy's side stops the body as a wall does: met from outside, it stands at the side; already inside (one
       // came up round it), a step takes it no further in.
       if (!rooms && move !== 0) {

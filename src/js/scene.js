@@ -5,9 +5,7 @@
   // Nodes acquire many different shapes. Give the optional pose fields
   // general slots before writing the numeric defaults. Otherwise V8 boxes
   // the angles on each read in updateLocal, even on unposed scenery.
-  // Glow also takes fractional values. Reading an unboxed glow from the many shapes
-  // batched by uploadInstances would otherwise allocate a number for every visible node.
-  const restPose = { poseYaw: 0, poseLean: 0, poseLeanY: 0, poseTip: 0, glow: 1 };
+  const restPose = { poseYaw: 0, poseLean: 0, poseLeanY: 0, poseTip: 0 };
   const createNode = (options = {}) => ({
     position: { x: 0, y: 0, z: 0 },
     rotation: { x: 0, y: 0, z: 0 },
@@ -17,7 +15,7 @@
     poseTip: null,
     scale: { x: 1, y: 1, z: 1 },
     geometry: null,
-    glow: null,
+    glow: 1,
     highlight: 0,
     scorch: 0,
     ember: 0,
