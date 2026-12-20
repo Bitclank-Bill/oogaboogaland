@@ -306,7 +306,10 @@
     }
     if(trunk.imageSurface)roots.imageSurface=trunk.imageSurface;
     for(const g of [trunk,wood,leaves])g.receiveProjection=true;
-    if(BL.compactGeometry?.enabled)for(const g of [leaves,roots,wood])BL.compactGeometry.pack(g,{immutable:true,renderOnly:true,precision:32});
+    if(BL.compactGeometry?.enabled)for(const g of [leaves,roots,wood]){
+      yield* BL.buildTasks.pause(slice);
+      BL.compactGeometry.pack(g,{immutable:true,renderOnly:true,precision:32});
+    }
     return {trunk,cavity,wood,leaves,roots,deep,plaqueFront,relicFront,perches};
   };
   BL.pokerShrineTrees={createSteps,grow,barkAtlas,relicY,plaqueY,trunkGirth};

@@ -43336,7 +43336,17 @@ const POKER_FOG_SPOT = `(() => { window.BL = window.BL || {}; let spot = null;
       const C = window.BL.pokerCrossing; return { scene, place: "", x: C.HEAD_Z - (C.ENTER + C.SWAP) / 2 * C.LENGTH, y: C.DECK_Y, z: -C.X, yaw: Math.PI/2, view: null }; } }; } }); })()`;
 // Hold just the entrance portrait. Other artwork and the normal scene loader run as usual.
 function chapelPortraitFixture(failed){
-  const gate=window.__portrait={requests:0,releaseFit:false,fitting:false};
+  const gate=window.__portrait={requests:0,bitmaps:0,releaseFit:false,fitting:false};
+  // Exercise the image fallback as well as the first bitmap attempt.
+  window.BL=window.BL || {};
+  let cathedral;
+  Object.defineProperty(BL,"pokerCathedral",{configurable:true,get:()=>cathedral,set(value){
+    cathedral={...value,webpBitmap(src,options){
+      if(src!==BL.satoshiGlassArt)return value.webpBitmap(src,options);
+      gate.bitmaps++;
+      return Promise.reject(new Error("Portrait bitmap unavailable"));
+    }};
+  }});
   const src=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,"src");
   Object.defineProperty(HTMLImageElement.prototype,"src",{...src,set(value){
     if(value!==window.BL?.satoshiGlassArt)return src.set.call(this,value);
@@ -43345,7 +43355,6 @@ function chapelPortraitFixture(failed){
     else gate.decode=()=>src.set.call(this,value);
   }});
   if(failed)return;
-  window.BL=window.BL || {};
   let material;
   Object.defineProperty(BL,"pokerGlassMaterial",{configurable:true,get:()=>material,set(value){
     material={...value,*fitSteps(surface,kind,slice){
@@ -43409,10 +43418,10 @@ for(const failed of [true,false]){
           at(1.5);await wait(()=>P().salons.facadeReady);B.advance(.15,1/30);
           cached=gate.requests===1 && P().salons.exterior.visible && !inspect() && walk(false) && walk(true);
         }
-        return {spawned,delayed,shown,painted,left,entered,cached,revisited,requests:gate.requests};
+        return {spawned,delayed,shown,painted,left,entered,cached,revisited,requests:gate.requests,bitmaps:gate.bitmaps};
       })()`);
       record(label,result.spawned && result.delayed && result.shown && result.painted===!failed &&
-        result.left && result.entered && result.cached && result.revisited && result.requests===1,JSON.stringify(result));
+        result.left && result.entered && result.cached && result.revisited && result.requests===1 && result.bitmaps===1,JSON.stringify(result));
     }}]});
 }
 scene("poker", { label: "chapel canvas", query: "canvas2d=1&character=portlandhodl", opts: {w:860,h:640,initScript:POKER_FOG_SPOT}, steps: [{ name: "Canvas bridge approach", why: "regression: closed chapel doors occlude the nave and the chapel has a bounded texture draw cost from the bridge and its open door", run: async b => {
@@ -43610,18 +43619,31 @@ scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: {
     const ready=P.salons.facadeReady;
     D.pilot.navigate({ position:{x:C.HEAD_Z - C.SWAP * C.LENGTH + 4,y:C.DECK_Y,z:-C.X},yaw:Math.PI/2, pitch: 0.17, dist: 3 });
     __ooga.advance(1 / 60, 1 / 60);
-    const upload = gl.bufferData;
-    let bytes = 0;
+    const upload = gl.bufferData, link = gl.linkProgram, texture = gl.texImage2D, glass = new Set();
+    const collectGlass = node => {
+      const surface = node.geometry?.imageSurface;
+      if (surface?.glazing) { glass.add(surface.canvas); glass.add(surface.glazing.map.bytes); }
+      for (const child of node.children) collectGlass(child);
+    };
+    collectGlass(P.salons.exterior);
+    let bytes = 0, links = 0, panes = 0;
     gl.bufferData = function (target, data, usage) { if (usage === gl.STATIC_DRAW) bytes += data.byteLength ?? data; return upload.apply(gl, arguments); };
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", code: "KeyW" }));
-    for (let i = 0; i < 120 && P.crossing.t < C.SWAP + .01; i++) __ooga.advance(1 / 60, 1 / 60);
-    window.dispatchEvent(new KeyboardEvent("keyup", { key: "w", code: "KeyW" }));
-    for (let i = 0; i < 30; i++) __ooga.advance(1 / 60, 1 / 60);
-    delete gl.bufferData;
-    return { ready, t: P.crossing.t, swap: C.SWAP, bytes };
+    gl.linkProgram = function () { links++; return link.apply(gl, arguments); };
+    gl.texImage2D = function (...args) { if (glass.has(args.at(-1))) panes++; return texture.apply(gl, args); };
+    try {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", code: "KeyW" }));
+      for (let i = 0; i < 120 && P.crossing.t < C.SWAP + .01; i++) __ooga.advance(1 / 60, 1 / 60);
+      window.dispatchEvent(new KeyboardEvent("keyup", { key: "w", code: "KeyW" }));
+      for (let i = 0; i < 30; i++) __ooga.advance(1 / 60, 1 / 60);
+    } finally {
+      delete gl.bufferData; delete gl.linkProgram; delete gl.texImage2D;
+    }
+    return { ready, t: P.crossing.t, swap: C.SWAP, bytes, links, panes, fitted: glass.size };
   })()`);
   record("poker lounge: walking past the crossing's SWAP uploads no more than a mesh or two, the rest readied on approach",
     result.ready && result.t >= result.swap && result.bytes < 2e6, JSON.stringify(result));
+  record("the first island reveal uses prepared glass without linking or uploading the fitted panes",
+    result.fitted > 0 && !result.links && !result.panes, JSON.stringify(result));
 } }, { name: "The island's reveal", why: "rule: from the hall's bar end nothing of the floating island shows past the fog bank, and once the fog lifts on the bridge the island, the chapel on it and the roots hanging under it all stand in view", run: async b => {
   const result = await b.evaluate(`(() => {
     const D = BL.scenes.poker.debug, P = D.poker, C = BL.pokerCrossing, R = __ooga.renderer, S = BL.scene, root = BL.scenes.poker.root;

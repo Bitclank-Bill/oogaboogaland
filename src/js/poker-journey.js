@@ -1103,6 +1103,10 @@
     };
     let pending=null,slices=0,peak=0,total=0;
     const prepare=(boot=false)=>{
+      // On the west approach the chapel is also building. Keep the railway
+      // progressing for a turn back without spending both full slices.
+      const C=BL.pokerCrossing;
+      if(!valley)exteriorSlice.budget=!boot && body.x<C.HEAD_Z+8 && Math.abs(body.z+C.X)<4?1:4;
       const start=performance.now(),budget=valley?(transfer>=0?3:2):exteriorSlice.budget;
       exteriorSlice.until=start+budget;
       if(!pending)pending=valley?BL.pokerCarriages.build(interior,lite,t.seals,vapour,renderer?.prepareGeometry,scenery):buildExterior(boot);

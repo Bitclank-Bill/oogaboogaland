@@ -173,8 +173,10 @@
   // Four roundels read clockwise from the hearth. All dimensions below are in
   // the glazier's 512-unit cartoon; the floor uses a higher-resolution impression.
   const studioRadius=4.60;
-  const studioGlass=M.cached(()=>{
-    const g=circle(studioRadius,1024,(c,size)=>{
+  const studioGlass=M.cachedSteps(function* (slice){
+    const size=1024,g=circle(studioRadius,size,null,.55);
+    if(g.imageSurface){
+      const c=g.imageSurface.canvas.getContext("2d",{willReadFrequently:true});
       c.translate(size/2,size/2);c.scale(size/512,size/512);
       c.lineJoin=c.lineCap="round";
       const lead="#14251e",silver="#abc8ac",peridot="#8fc45a",jade="#55bc85";
@@ -258,6 +260,7 @@
         flame.closePath();
       }
       pen.fillStyle="#fff";pen.fill(flame,"evenodd");
+      yield* BL.buildTasks.pause(slice);
       const glass=pen.getImageData(0,0,side,side),mask=glass.data;
       let left=side,right=0,top=side,bottom=0;
       for(let y=0;y<side;y++)for(let x=0;x<side;x++){
@@ -282,18 +285,22 @@
       const rand=BL.math.mulberry32(2011);
       c.globalCompositeOperation="soft-light";
       for(let i=0;i<3600;i++){
+        if(!(i&255))yield* BL.buildTasks.pause(slice);
         const x=rand()*512-256,y=rand()*512-256;
         c.beginPath();c.moveTo(x,y);c.quadraticCurveTo(x+2,y-1,x+3+rand()*9,y-2+rand()*3);
         c.strokeStyle=i%3?"rgba(230,255,234,.30)":"rgba(16,40,27,.33)";c.lineWidth=.35+rand()*1.2;c.stroke();
       }
       c.globalCompositeOperation="source-over";
       // The solder stays dense while each coloured pane transmits the city below.
+      yield* BL.buildTasks.pause(slice);
       const pixels=c.getImageData(0,0,size,size),rgba=pixels.data;
       for(let i=0;i<rgba.length;i+=4){
+        if(!(i&65535))yield* BL.buildTasks.pause(slice);
         const green=rgba[i+1];
         rgba[i+3]=green<50?220:Math.round(49+.53*green);
       }
       c.putImageData(pixels,0,0);
+      yield* BL.buildTasks.pause(slice);
       // Milky streaks follow the draw of the glass. The thinner streaks transmit
       // more of the surrounding green, with a few small seed bubbles in the sheet.
       for(let y=0;y<side;y++)for(let x=0;x<side;x++){
@@ -306,6 +313,7 @@
         mask[i]=218+31*milk+4*depth;mask[i+1]=230+22*milk;
         mask[i+2]=225+22*milk+5*depth;mask[i+3]*=.75+.18*milk;
       }
+      yield* BL.buildTasks.pause(slice);
       pen.putImageData(glass,0,0);
       pen.save();pen.clip(flame,"evenodd");pen.setTransform(1,0,0,1,0,0);
       for(let i=0;i<150;i++){
@@ -323,8 +331,6 @@
       c.setTransform(1,0,0,1,0,0);
       c.shadowColor="rgba(234,251,235,.32)";c.shadowBlur=size*.006;
       c.drawImage(stamp,size/2-cx,size/2-cy);
-    },.55,true);
-    if(g.imageSurface){
       const {canvas,rect}=g.imageSurface;
       g.imageSurface={rect,fallback:()=>canvas,cutout:true,soft:true,blend:"alpha",bright:.18};
     }
@@ -342,11 +348,11 @@
       pixels.data[i+3]=Math.round(23*Math.exp(-3*u*u)*(1-h)**1.8);
     }
     c.putImageData(pixels,0,0);
-    g.castShadow=false;g.imageSurface={rect:[-.5,0,1,1],blend:"add",soft:true,cutout:true,bright:.03,fallback:()=>veil};
+    g.castShadow=false;g.imageSurface={rect:[-.5,0,1,1],blend:"add",soft:true,cutout:true,bright:.03,bakedLight:true,fallback:()=>veil};
     return g;
   });
-  const logoRays=(room,add,y)=>{
-    const image=studioGlass().imageSurface?.fallback();
+  const logoRays=(room,add,y,floorGlass)=>{
+    const image=floorGlass.imageSurface?.fallback();
     const rays=[];
     if(!image)return rays;
     const context=image.getContext("2d"),size=image.width,metres=2*studioRadius/size;
@@ -619,15 +625,15 @@
     const inlayY=BL.pokerFloor.Y+.006;
     const city=cityView(windowLight,r,add,inlayY-.014,lite);
     yield* BL.buildTasks.pause(slice);
+    const floorGlass=yield* studioGlass.steps(slice);
     yield* BL.buildTasks.pause(slice);
-    const rays=logoRays(windowLight,add,inlayY+.003);
+    const rays=logoRays(windowLight,add,inlayY+.003,floorGlass);
     yield* BL.buildTasks.pause(slice);
     const view=eye=>{
       city(eye);
       for(const ray of rays)ray.rotation.y=Math.atan2(eye.x-r.x-ray.position.x,eye.z-r.z-ray.position.z);
     };
     yield* BL.buildTasks.pause(slice);
-    const floorGlass=studioGlass();
     yield* BL.pokerGlassMaterial.fitSteps(floorGlass.imageSurface,"floor",slice);
     const med=add(windowLight,floorGlass,0,inlayY,0);med.rotation.x=-Math.PI/2;
     const flash=circle(studioRadius,512,(c,w)=>{

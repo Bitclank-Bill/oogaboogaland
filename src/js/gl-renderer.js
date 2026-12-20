@@ -5876,6 +5876,29 @@ void main() {
       drawPart(rec.mesh, 0, rec.mesh.count, count);
       gl.useProgram(resume.prog);
     };
+    // A window needs both the painting and its relief before it clears the fog.
+    const glazingProgram = () => {
+      if (!res.programs.glazingImage) {
+        const define = "#version 300 es\n#define LEADED_GLASS";
+        const glazed = compile(IMAGE_VS.replace("#version 300 es",define), IMAGE_FS.replace("#version 300 es",define), res.programs.image.sourceUniforms.concat("uReliefMap","uFire","uSkyGain","uTime"));
+        finishProgram(glazed); res.programs.glazingImage = glazed;
+      }
+      return res.programs.glazingImage;
+    };
+    const bindGlazing = (rec, material) => {
+      gl.activeTexture(gl.TEXTURE11);
+      if (!rec.glazingTexture) {
+        const map = material.map;
+        rec.glazingTexture = gl.createTexture(); imageTextures++;
+        gl.bindTexture(gl.TEXTURE_2D,rec.glazingTexture);
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,map.w,map.h,0,gl.RGBA,gl.UNSIGNED_BYTE,map.bytes);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+      } else gl.bindTexture(gl.TEXTURE_2D,rec.glazingTexture);
+      gl.activeTexture(gl.TEXTURE0);
+    };
     const reliefProgram = () => {
       if (!res.programs.reliefImage) {
         const relief = compile(IMAGE_VS, IMAGE_FS.replace("#version 300 es", "#version 300 es\n#define RELIEF_PICTURE"), res.programs.image.sourceUniforms.concat("uNadir"));
@@ -5912,14 +5935,7 @@ void main() {
       const image = rec.decoding || (surface.dropPicture || surface.nadir) && rec.imageTexture ? DROPPED
         : surface.canvas || (surface.asset ? surface.asset.load() : surface.fallback());
       let p = programs.image;
-      if (surface.glazing) {
-        if (!res.programs.glazingImage) {
-          const define = "#version 300 es\n#define LEADED_GLASS";
-          const glazed = compile(IMAGE_VS.replace("#version 300 es",define), IMAGE_FS.replace("#version 300 es",define), p.sourceUniforms.concat("uReliefMap","uFire","uSkyGain","uTime"));
-          finishProgram(glazed); res.programs.glazingImage = glazed;
-        }
-        p = res.programs.glazingImage;
-      }
+      if (surface.glazing) p = glazingProgram();
       if (surface.nadir) p = reliefProgram();
       const dynamic = surface.dynamic === true;
       let ready = dynamic ? image.readyState >= 2 && !image.seeking && image.videoWidth > 0 && image.videoHeight > 0
@@ -5987,18 +6003,7 @@ void main() {
       gl.uniform4fv(p.u.uRect, surface.rect);
       if (surface.glazing) {
         const material = surface.glazing;
-        gl.activeTexture(gl.TEXTURE11);
-        if (!rec.glazingTexture) {
-          const map = material.map;
-          rec.glazingTexture = gl.createTexture(); imageTextures++;
-          gl.bindTexture(gl.TEXTURE_2D,rec.glazingTexture);
-          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,map.w,map.h,0,gl.RGBA,gl.UNSIGNED_BYTE,map.bytes);
-          gl.generateMipmap(gl.TEXTURE_2D);
-          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
-          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
-          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-        } else gl.bindTexture(gl.TEXTURE_2D,rec.glazingTexture);
-        gl.activeTexture(gl.TEXTURE0);
+        bindGlazing(rec, material);
         gl.uniform1i(p.u.uReliefMap,11);
         gl.uniform3fv(p.u.uFire,material.fire); gl.uniform1f(p.u.uSkyGain,material.sky);
         gl.uniform1f(p.u.uTime,pictureTime);
@@ -8129,7 +8134,15 @@ void main() {
           reliefProgram();
           if (!rec.imageTexture && !rec.decoding) prepareSurvey(rec, surface);
         }
-        if (warmCanvas === true && surface?.canvas && !surface.feed && !surface.owner && !surface.glazing && (!surface.atlas || surface.sharedAtlas)) {
+        if (warmCanvas === true && (surface?.glazing || surface?.bakedLight)) {
+          if (surface.glazing) glazingProgram();
+          if (!rec.imageTexture) {
+            gl.activeTexture(gl.TEXTURE6);
+            uploadCanvas(rec, { pixelScreen: true, smooth: true }, surface.canvas || surface.fallback(), 0);
+          }
+          if (surface.glazing) bindGlazing(rec, surface.glazing);
+          else gl.activeTexture(gl.TEXTURE0);
+        } else if (warmCanvas === true && surface?.canvas && !surface.feed && !surface.owner && (!surface.atlas || surface.sharedAtlas)) {
           gl.activeTexture(gl.TEXTURE6);
           uploadCanvas(canvasOwner(rec, surface), surface, surface.canvas, surface.version);
           gl.activeTexture(gl.TEXTURE0);
