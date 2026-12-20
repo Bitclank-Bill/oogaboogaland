@@ -121,21 +121,37 @@
       edge.push(Math.cos(i * Math.PI / 4) * cut, Math.sin(i * Math.PI / 4) * cut);
     }
     const height = edge[5] - edge[13], mid = (edge[5] + edge[13]) / 2;
-    const start = geo.verts.length / 3;
-    for (const [r, z] of [[1, 0.053], [0.68, 0.064]]) for (let i = 0; i < 16; i += 2)
-      geo.verts.push(x + 2 * radius * r * edge[i] / height, 2 * radius * (r * edge[i + 1] - mid) / height, z);
-    geo.verts.push(x, 0, 0.065);
-    for (let i = 0; i < 8; i++) {
-      const a = start + i, b = start + (i + 1) % 8;
-      // Sample both sides of each cut from the room's own bedding print.
-      for (let j = 0; j < 2; j++) {
-        const r = j ? 5 : 12, angle = (i + 0.5) * Math.PI / 4;
-        const p = (Math.floor(16 - r * Math.sin(angle)) * 32 + Math.floor(16 + r * Math.cos(angle))) * 3;
-        const light = i === 2 || i === 3 ? 55 : 0;
-        const color = [colors[p], colors[p + 1], colors[p + 2]].map(c => Math.min(255, c + light));
-        geo.faces.push({ i: j ? [a + 8, b + 8, start + 16] : [a, b, b + 8, a + 8], color, emissive: 0.86 });
+    // A deep bevel, a twisted crown and an off-centre table. Keep the
+    // glass triangles first so the renderer reflects light only on the gem.
+    const start = geo.verts.length / 3, facets = [];
+    for (const [r, z, twist] of [[1, 0.053, 0], [0.78, 0.104, 0.38], [0.43, 0.128, 0]]) {
+      for (let i = 0; i < 16; i += 2) {
+        const j = (i + 2) % 16;
+        const u = edge[i] + twist * (edge[j] - edge[i]), v = edge[i + 1] + twist * (edge[j + 1] - edge[i + 1]);
+        geo.verts.push(x + 2 * radius * (r * u - 0.14 * (1 - r)) / height,
+          2 * radius * (r * v + 0.18 * (1 - r) - mid) / height, z);
       }
     }
+    geo.verts.push(x - 0.14 * radius, 0.18 * radius, 0.136);
+    for (let i = 0; i < 8; i++) {
+      const a = start + i, b = start + (i + 1) % 8;
+      const facet = (indices, r, turn, gain, shine) => {
+        const angle = (i + turn) * Math.PI / 4;
+        const p = (Math.floor(16 - r * Math.sin(angle)) * 32 + Math.floor(16 + r * Math.cos(angle))) * 3;
+        const color = [colors[p], colors[p + 1], colors[p + 2]].map(c => Math.min(255, Math.round(c * gain + shine)));
+        facets.push({ i: indices, color, emissive: 0.62 });
+      };
+      // Alternate dark and bright cuts so the facets stay legible even
+      // under the stone ceiling and on the lowest lighting tier.
+      const lit = i === 2 || i === 3;
+      facet([a, b, a + 8], 14, 0.5, 0.85, lit ? 90 : 5);
+      facet([b, b + 8, a + 8], 11, 0.9, 1.3, i === 2 ? 200 : 18);
+      facet([a + 8, b + 8, b + 16], 9, 0.8, 0.7, i === 6 ? 98 : 4);
+      facet([a + 8, b + 16, a + 16], 7, 0.4, 1.5, i === 3 ? 135 : 28);
+      facet([a + 16, b + 16, start + 24], 4, 0.5, 1.1, lit ? 100 : 26);
+    }
+    geo.glassFaces = facets.length;
+    geo.faces.unshift(...facets);
   };
   const roomSign = (room, lightweight = false, owner = "", live = false, timer = false) => {
     const roomKey = keyOf(room), key = roomKey + ":" + owner, cached = !live && roomSignCache.get(key);
@@ -200,7 +216,7 @@
       geo.verts[i + 2] = (geo.verts[i + 2] + 0.08) * size;
     }
     geo.roomLifehashSign = { roomKey, hash, owner, lines: [text], width: width * size, height: height * size,
-      board: new Float64Array([-width * size / 2, (-height / 2 - pivot) * size, 0.04 * size, width * size / 2, (height / 2 - pivot) * size, 0.1455 * size]) };
+      board: new Float64Array([-width * size / 2, (-height / 2 - pivot) * size, 0.04 * size, width * size / 2, (height / 2 - pivot) * size, (owner ? 0.1455 : 0.216) * size]) };
     if (timer) geo.roomLifehashSign.timer = { cell: cell * size, x: ((right - left) / 2 - 19) * cell * size, z: 0.134 * size };
     // Live owners change without leaving the scene. Keep only the static plaques in the cache.
     if (!live) roomSignCache.set(key, geo);
