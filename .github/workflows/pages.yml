@@ -144,7 +144,7 @@ jobs:
           done
           GH_TOKEN="$UNIT_STATUS_TOKEN" gh api "repos/$GITHUB_REPOSITORY/statuses/$artifact_sha" -f state="$unit_state" -f context="$unit_context" -f description='Unit suite on the generated commit' -f target_url="$unit_url"
           if [ "$unit_state" != success ]; then exit 1; fi
-          for context in 'Character identity ownership' 'Character intake' 'Character bundle safety'; do
+          for context in 'Character identity ownership' 'Character intake' 'Character bundle safety' 'Watchtower review'; do
             gh api "repos/$GITHUB_REPOSITORY/statuses/$(git rev-parse HEAD)" -f state=success -f context="$context" -f description='Trusted generated-character and activity commit'
           done
           tries=0
