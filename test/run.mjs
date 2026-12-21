@@ -57341,6 +57341,31 @@ const maxisChecks = BL => {
   crowd.toggle();const empty=!crowd.actors.length&&chair.sitter===A;
   C.standPlayer();crowd.toggle();crowd.update(1/60);
   const back=crowd.actors.length===50&&crowd.body(32).root.visible;
+  // Rule: a reservation owns only its time slot. Adjacent shows may share an endpoint.
+  const plan=BL.maxisEvents.schedule(),phase=BL.maxisEvents.phase;
+  const later=plan.book("Second","",720000,1,0),earlier=plan.book("First","",600000,2,0);
+  const overlap=plan.book("Double booking","",660000,3,0),first=plan.shows[0];
+  const phases=phase(first,0)==="Up next"&&phase(first,590000)==="Doors open"&&phase(first,600000)==="Showtime";
+  first.interval=true;
+  const interval=phase(first,610000)==="Intermission";
+  plan.prune(720000);
+  const boundary=plan.shows.length===1&&plan.shows[0].title==="Second";
+  plan.cancel(plan.shows[0]);
+  record("Maxis: rehearsal slots reject conflicts, advance through doors and intermission and release on time or cancellation",
+    !later&&!earlier&&!!overlap&&phases&&interval&&boundary&&!plan.shows.length);
+  // Rule: the busiest rehearsal must drain every shot, pose and splatter, even if throwing is then disabled.
+  const stress=BL.maxisSnacks.trial(),policy={muted:true,tomatoes:true};
+  const show={actors:()=>crowd.actors,body:crowd.body,stress,policy};
+  const burst=BL.maxisSnacks.create({room:R,avatar:A,camera,crew:C,wallets:{held:()=>-1},hud:{toast:noop},audio:{cue:noop},fx:{spawnParticle:noop},remotes,show});
+  stress.start();crowd.react("clap");
+  for(let i=0;i<480;i++){crowd.update(1/60);burst.releasePose();burst.update(1/60);}
+  const result=stress.stats();
+  policy.tomatoes=false;burst.toggle();burst.toss();
+  for(let i=0;i<20;i++){burst.releasePose();burst.update(1/60);}
+  record("Maxis: fifty throwers drain nine volleys and the host can disable player throws",
+    !result.running&&result.launched===450&&result.impacts===450&&!burst.aiming&&!burst.stats().shot&&!burst.stats().splats&&
+    crowd.actors.every(a=>!crowd.body(a.id).root.poseOffset),JSON.stringify(result));
+  burst.dispose();
   house.set(true);house.update(.7);
   const mid=R.lighting.ambientFloor;
   house.update(.8);

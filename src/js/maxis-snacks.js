@@ -29,6 +29,32 @@
     if(s.fore)s.fore.rotation.x=s.bend;
     s.arm=null;
   };
+  // Nine volleys in three simulation seconds. Measure wall time separately from the
+  // simulation clock so dropped frames cannot make a slow machine look fast.
+  const trial=()=>{
+    let prepare,available;
+    let wave=0,elapsed=0,frames=0,startTime=0,launched=0,impacts=0,peak=0,running=false,report="";
+    const stop=()=>{
+      if(!running)return;
+      running=false;
+      const fps=Math.round(frames*1000/Math.max(1,performance.now()-startTime));
+      report=launched+" thrown · "+impacts+" hits · "+peak+" in flight at peak · "+fps+" fps";
+    };
+    const update=(dt,actors,fire,active)=>{
+      if(!running)return;
+      if(!actors.length){stop();return;}
+      frames++;
+      if(wave<9&&elapsed+1e-6>=wave/3){
+        for(const actor of actors)if(fire(actor,wave)){launched++;active++;}
+        wave++;peak=Math.max(peak,active);
+        report=wave+" / 9 volleys · "+launched+" thrown";
+      }else if(wave===9&&!active)stop();
+      elapsed+=dt;
+    };
+    return {update,stop,setup:(fn,canRun)=>{prepare=fn;available=canRun;},get available(){return available();},hit:()=>{if(running)impacts++;},
+      start:()=>{prepare();wave=elapsed=frames=launched=impacts=peak=0;startTime=performance.now();running=true;report="Ready";},
+      get running(){return running;},get report(){return report;},stats:()=>({running,wave,launched,impacts,peak,report})};
+  };
   const create=({room,avatar:a,camera,crew,wallets,hud,fx,audio,remotes,show})=>{
     const layer=node(room.root),counter=node(room.popper),hands=node(a.root),people=show||remotes;
     const glass=BL.models.box({w:1.33,h:.89,d:.685,color:"#cdf5f5",offset:{x:0,y:1.29,z:0}});
@@ -124,17 +150,26 @@
       }
     };
     // A three-per-second cadence, with room for the longest diagonal flight and three seconds of splats.
-    const shots=Array.from({length:6},()=>{
+    const makeShot=()=>{
       const body=node(layer,"tomato");body.visible=false;
-      return {body,vx:0,vy:0,vz:0,age:0,seat:null};
-    });
-    const marks=Array.from({length:10},()=>{
+      return {body,vx:0,vy:0,vz:0,age:0,seat:null,owner:null};
+    };
+    const makeMark=()=>{
       const body=node(layer,"pulp");body.visible=false;
       const drops=Array.from({length:3},(_,i)=>{
         const d=node(body,"juice");set(d.position,(i-1)*.092,-.058,.026);return d;
       });
       return {body,drops,age:0,y:0,slide:0,target:null,id:null,push:{x:0,y:0,z:0},dx:0,dz:0,angle:0,radius:0};
-    });
+    };
+    const shots=Array.from({length:6},makeShot),marks=Array.from({length:10},makeMark);
+    const volley=[];
+    // Allocate on the first test button press, outside the frame loop.
+    if(show)show.stress.setup(()=>{
+      if(volley.length)return;
+      for(let i=0;i<200;i++)volley.push(makeShot());
+      for(let i=0;i<96;i++)marks.push(makeMark());
+    },()=>show.actors().length>0);
+    let active=0,splash=0,lastSound=-1;
     const mist=BL.dressing.maxis("droplet"),normal={x:0,y:0,z:0,base:0,actor:null};
     let shot=0,mark=0,hits=0;
     // A short recoil on the displayed body only. Never move a seat, a collider or a network pose.
@@ -143,13 +178,19 @@
       m.target=null;m.body.visible=false;
     };
     const impact=(p,s)=>{
-      audio.cue("splat");
+      if(!s.owner)audio.cue("splat");
+      else{
+        show.stress.hit();
+        if(!show.policy.muted&&clock-lastSound>.1){audio.cue("splat");lastSound=clock;}
+      }
       const floor=room.groundAt(p.x,p.z),actor=normal.actor;
-      for(let i=0;i<8;i++){
+      for(let i=0;i<(s.owner?1:8);i++){
         const t=i*2.4;
         fx.spawnParticle(mist,p.x,p.y,p.z,1.8*Math.cos(t)+normal.x,.75+i*.19,1.8*Math.sin(t)+normal.z,.38,4,7,floor+.04);
       }
-      const m=marks[mark++%marks.length],n=m.body;
+      // Bound the display cost even when the entire audience hits together.
+      const index=s.owner?10+splash++%96:mark++%10;
+      const m=marks[index],n=m.body;
       unstick(m);
       m.age=0;m.y=p.y;m.slide=normal.y?0:Math.max(0,Math.min(.84,p.y-normal.base-.22));
       if(actor){
@@ -186,6 +227,7 @@
       s.vy-=gravity*dt;
       let first=1,actor=null;
       for(const other of actors){
+        if(other===s.owner)continue;
         const ox=x-other.x,oz=z-other.z,r=other.radius+.12;
         if(Math.abs(ox)>r+Math.abs(dx)||Math.abs(oz)>r+Math.abs(dz))continue;
         const b=ox*dx+oz*dz,c=ox*ox+oz*oz-r*r,d=b*b-len2*c;
@@ -208,12 +250,27 @@
       else set(normal,0,0,1);
       return true;
     };
+    // Reserve the player's original pool. Extras reuse a dense set of active
+    // shots, with a free tail, so a quiet rehearsal pays no per-shot cost.
+    const fire=(actor,wave)=>{
+      if(active>=volley.length)return false;
+      const s=volley[active++],p=s.body.position,id=actor.id;
+      s.body.visible=true;s.age=0;s.owner=actor;s.seat=room.seats[id];
+      set(p,actor.x+.23,actor.y+actor.height*.82,actor.z-.44);
+      const x=((id*31+wave*17)%101-50)*.119,y=1.7+(id*13+wave*7)%41*.1;
+      const duration=Math.hypot(x-p.x,14.25+p.z)/23;
+      s.vx=(x-p.x)/duration;s.vz=(-14.25-p.z)/duration;
+      s.vy=(y-p.y)/duration+gravity*duration*.5;
+      return true;
+    };
     const toss=()=>{
+      if(show&&!show.policy.tomatoes)return;
       if(!ready()||cooldown>1e-6)return;
       if(wallets.held()>=0){hud.toast("Set down the wallet first.");return;}
       cooldown=1/3;wind=.32;
     };
     const update=dt=>{
+      if(show&&near()&&Math.floor((clock+dt)*2.4)!==Math.floor(clock*2.4))audio.cue("pop");
       clock+=dt;cooldown=Math.max(0,cooldown-dt);
       for(let i=0;i<pops.length;i++){
         const n=pops[i],t=(clock*(1.12+i*.043)+i*.39)%1;
@@ -224,6 +281,7 @@
           n.rotation.z=u*8;
         }
       }
+      if(show&&!show.policy.tomatoes){aiming=false;wind=0;}
       const free=ready()&&wallets.held()<0;
       if(!free){wind=0;aiming=false;}
       const last=wind;
@@ -234,13 +292,23 @@
         launch(s,s.body.position);s.age=0;s.body.visible=true;
       }
       const actors=people.actors();
-      for(const s of shots){
+      if(show){
+        const run=show.stress;
+        run.update(dt,actors,fire,active);
+        if(!run.running)while(active)volley[--active].body.visible=false;
+      }
+      for(let i=0;i<shots.length+active;i++){
+        const s=i<shots.length?shots[i]:volley[i-shots.length];
         const n=s.body;if(!n.visible)continue;
         const p=n.position;s.age+=dt;n.rotation.x=s.age*11;n.rotation.z=s.age*4;
-        for(let remaining=dt;remaining>0&&n.visible;remaining-=1/120){
-          if(step(s,p,Math.min(remaining,1/120),actors)){impact(p,s);n.visible=false;}
+        const slice=s.owner?1/60:1/120;
+        for(let remaining=dt;remaining>0&&n.visible;remaining-=slice){
+          if(step(s,p,Math.min(remaining,slice),actors)){impact(p,s);n.visible=false;}
         }
         if(s.age>3)n.visible=false;
+        if(s.owner&&!n.visible){
+          volley[i-shots.length]=volley[--active];volley[active]=s;i--;
+        }
       }
       for(const m of marks){
         const n=m.body;if(!n.visible)continue;
@@ -294,8 +362,8 @@
       releasePose();stow(false);removeChild(a.root,hands);removeChild(room.root,layer);removeChild(room.popper,counter);
     };
     return {popper:room.popper,near,take,toss,update,releasePose,draw,dispose,get full(){return full;},
-      toggle:()=>aiming=!aiming,get aiming(){return aiming;},
+      toggle:()=>aiming=(!show||show.policy.tomatoes)&&!aiming,get aiming(){return aiming;},
       stats:()=>({portions,cycle,shot,mark,hits,aiming,flight:shots.filter(s=>s.body.visible).length,splats:marks.filter(m=>m.body.visible).length})};
   };
-  BL.maxisSnacks={create};
+  BL.maxisSnacks={create,trial};
 })();

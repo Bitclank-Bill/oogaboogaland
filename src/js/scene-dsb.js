@@ -21,7 +21,7 @@
   let inkMenu,inkTools,inkPick=null,inkReview=false,inkMenuReview=0,inkLayoutObserver,inkLayoutPending=false;
   let farmerMenu,farmerPick=null;
   let svrnMenu,svrnPick=null,svrnReview=false;
-  let rescue=null,exitPick=null,show=null,snacks=null,aimButton=null,studioProgram=null;
+  let rescue=null,exitPick=null,program=null,show=null,snacks=null,aimButton=null,studioProgram=null;
   const throwTomato=()=>{
     if(interiors.transitioning||leaving)return;
     if(snacks)snacks.toss();else if(seatRoom())crew.throwTomato();
@@ -412,6 +412,7 @@
     };
     pilot.bind({...shared,crew:waterInteraction.steering(crew,()=>!interiors?.active&&!interiors?.transitioning)});
     yield* BL.buildTasks.pause(slice);
+    if(DEBUG&&params.get("net")==="0"&&params.get("screening")==="1")program=BL.maxisEvents.create();
     interiors=BL.dsbInteriors.create({root,exterior,land,weather,
       relocate:(position,yaw,dist)=>{
         pilot.setActive(true);
@@ -441,13 +442,13 @@
         leaveSnacks();
         if(maxisRoom()){
           // An isolated rehearsal never joins the room or claims hosting rights.
-          if(DEBUG&&params.get("net")==="0"&&params.get("screening")==="1"){
-            show=BL.maxisShow.create({room:maxisRoom(),audio:interiors.audio,reels:BL.maxisReels,pilot,avatar,
+          if(program){
+            show=BL.maxisShow.create({plan:program.plan,room:maxisRoom(),audio:interiors.audio,reels:BL.maxisReels,pilot,avatar,
               onOpen:on=>{pilot.setActive(!on&&!interiors.transitioning);pilot.controls.reset();input.reset();}});
           }
           snacks=BL.maxisSnacks.create({room:maxisRoom(),avatar,camera,crew,wallets,hud,fx,audio:interiors.audio,remotes,show});
           input.add(snacks.popper,{kind:"popper"});
-          aimButton.hidden=false;aimButton.setAttribute("aria-pressed","false");aimButton.textContent="Aim tomatoes";
+          aimButton.hidden=false;aimButton.disabled=false;aimButton.setAttribute("aria-pressed","false");aimButton.textContent="Aim tomatoes";
         }
         studioProgram.hidden=!!snacks;
         if(shopPick){input.remove(shopPick.screen);shopPick=null;}
@@ -666,6 +667,7 @@
     const farmer=farmerRoom();
     if(farmer){farmer.update(dt,time,avatar.root.position);farmerMenu.update();}
     const nearDoor=interiors.target(avatar.root.position),door=interiors.target(avatar.root.position,avatar.root.rotation.y);
+    program?.outside(!interiors.active&&!interiors.transitioning&&nearDoor?.id==="maxis-club");
     const nearbySeat=seatRoom()?seatNear():null,zone=menuZone();
     const studioLabel=avatar.camp.seat?"Stand up":snacks?.near()?(snacks.full?"Return popcorn":"Get popcorn"):nearbySeat?"Sit":nearBlacklight()?(walletsRoom().blacklightMode?"Turn blacklights off":"Turn blacklights on"):!nearDoor&&zone?zone.label:null;
     const label=studioLabel||(door&&door===farmer?.portal?door.label:door?.parent?"Return to shop":nearTv()?"Open DSB TV":door?`${interiors.active?"Exit":"Enter"} ${door.label||door.building.name}`:"Dial Portara → Bifrost");
@@ -680,7 +682,9 @@
     if(snacks&&!interiors.transitioning){
       show?.update(dt,weather.shared.state.muted||BL.sound.muted);
       snacks.update(dt);
-      const title=snacks.aiming?"Stop aiming":"Aim tomatoes";
+      const disabled=show?.policy.tomatoes===false;
+      if(aimButton.disabled!==disabled)aimButton.disabled=disabled;
+      const title=aimButton.disabled?"Tomatoes off":snacks.aiming?"Stop aiming":"Aim tomatoes";
       if(aimButton.textContent!==title){aimButton.textContent=title;aimButton.setAttribute("aria-pressed",String(snacks.aiming));}
     }
     if(crew.player===avatar&&!leaving&&!interiors.transitioning&&!gate.isOpen)BL.visitSpot.note("dsb",interiors.active?interiors.active.definition.id:"",avatar);
@@ -689,7 +693,7 @@
   const leave=()=>{
     world.pilot=pilot.player?pilot.player.traits.name:null;
     unsubscribeAccount();unsubscribeAccount=null;BL.net.setBody(null);BL.net.setZone("scene-transition");
-    leaveSnacks();aimButton=studioProgram=null;
+    leaveSnacks();program?.dispose();program=null;aimButton=studioProgram=null;
     document.removeEventListener("focusin",sheetFocus);remotes.dispose();remotes=null;footsteps.dispose();footsteps=null;
     inkLayoutObserver.disconnect();inkLayoutObserver=null;window.removeEventListener("resize",requestInkLayout);
     context.classList.remove("ink-context-browse");
