@@ -23979,6 +23979,12 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     const c = Math.cos(-room.angle), s = Math.sin(-room.angle);
     const atDesk = { x: room.x - 1.4*c + 1.75*s, z: room.z + 1.4*s + 1.75*c };
     visit(atDesk);
+    // Seats are registered before the GPU fence opens the door and enables the desk.
+    for (let i = 0; i < 120 && !BL.hq21.desk; i++) {
+      await new Promise(resolve => setTimeout(resolve, 40));
+      B.advance(.025, 1/60);
+    }
+    if (!BL.hq21.desk) throw new Error("HQ 21 desk unavailable after first draw");
     const key = type => window.dispatchEvent(new KeyboardEvent(type, { key: " ", code: "Space", bubbles: true }));
     const press = () => { key("keydown"); B.advance(.08, 1/30); key("keyup"); B.advance(.1, 1/30); };
     const desk = BL.hq21.desk, camera = BL.scenes.hub.debug.camera;
@@ -60400,23 +60406,24 @@ const distributionAudioChecks = async () => {
       && readFileSync(join(out, url)).equals(recording) && !pageWithTrack.includes(player.window.BL.ghostMusic.boss));
     // The DSB rooms' pictures leave the deferred dsb bundle as same-origin files of the same bytes; the bundle still evaluates.
     const blocks = new Map(PICTURE_MODULES.map(src => [src, `// ---- ${src} ----\n${readFileSync(join(root, "src", src), "utf8").trim()}`]));
-    const pictures = [...blocks.values()].flatMap(text => [...text.matchAll(/data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)/g)]);
+    const pictures = [...blocks.values()].flatMap(text => [...text.matchAll(/data:image\/(jpeg|png|webp|avif);base64,([A-Za-z0-9+/=]+)/g)]);
     const body = `\nwindow.BL = {};\n${[...blocks.values()].join("\n\n")}\n`;
     const page = `<meta content="default-src 'none'; script-src 'sha256-${hash(body)}'; img-src 'self' data:"><script>${body}</script>`;
     const terrainWorker = { build: "0".repeat(64), url: "/js/terrain-worker-0000000000000000.js" };
-    // Cloud Hopper's art stays in the page's own script (`inline`) and is rewritten there, so the first load carries addresses.
-    const inPage = ["js/cloud-hopper-art.js"];
+    // Cloud Hopper and HQ 21 keep only picture addresses in the page's own script.
+    const inPage = ["js/cloud-hopper-art.js", "js/hq21-art.js"];
     const hosted = externalizeModules(page, out, new Map([["dsb", PICTURE_MODULES.filter(src => !inPage.includes(src))]]), src => blocks.get(src), terrainWorker, (src, text) => externalizePictures(src, text, out), inPage);
     const bundle = readFileSync(join(out, JSON.parse(hosted.match(/deferredScripts = (\{[^}]*\})/)[1]).dsb), "utf8"), art = { window: { BL: {} } };
     const own = hosted.match(/<script>([\s\S]*?)<\/script>/)[1];
     const ownArt = { window: { BL: {} } };
     runInNewContext(bundle, art);
     runInNewContext(own, ownArt);
-    const files = [...`${bundle}\n${own}`.matchAll(/\/art\/[a-z-]+-[a-f0-9]{64}\.(jpg|png|webp)/g)].map(m => m[0]);
-    const expected = [...PICTURE_MODULES.filter(src => !inPage.includes(src)), ...inPage].flatMap(src => [...blocks.get(src).matchAll(/data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)/g)]);
-    record("distribution pictures: the DSB rooms' and Cloud Hopper's data URIs leave the deferred bundles and the page's own script as exact same-origin files, both still evaluate, and the page's policy pins its rewritten script",
+    const files = [...`${bundle}\n${own}`.matchAll(/\/art\/[a-z0-9-]+-[a-f0-9]{64}\.(jpg|png|webp|avif)/g)].map(m => m[0]);
+    const expected = [...PICTURE_MODULES.filter(src => !inPage.includes(src)), ...inPage].flatMap(src => [...blocks.get(src).matchAll(/data:image\/(jpeg|png|webp|avif);base64,([A-Za-z0-9+/=]+)/g)]);
+    record("distribution pictures: the DSB rooms', Cloud Hopper's and HQ 21's data URIs leave the deferred bundles and the page's own script as exact same-origin files, both still evaluate, and the page's policy pins its rewritten script",
       pictures.length > 0 && files.length === pictures.length && files.every((url, i) => readFileSync(join(out, url)).equals(Buffer.from(expected[i][2], "base64")))
       && !/data:image\//.test(bundle) && !/data:image\//.test(own) && art.window.BL.stackchainArt["article-0"].image.startsWith("/art/")
+      && ownArt.window.BL.hq21Glass.startsWith("/art/hq21-art-") && ownArt.window.BL.hq21Patio.startsWith("/art/hq21-art-")
       && ownArt.window.BL.cloudHopperArt.intro.startsWith("/art/") && hosted.includes(`'sha256-${hash(own)}'`)
       && hosted.includes(`window.BL.terrainWorker = ${JSON.stringify(terrainWorker)};`), "staged pictures/terrain descriptor mismatch");
     // The hosted page's own script, its jumbotron snapshot and its stylesheet leave every route page as hashed files.

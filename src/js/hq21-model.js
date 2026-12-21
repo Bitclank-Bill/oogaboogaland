@@ -429,7 +429,9 @@ window.BL.hq21Model = doorZ => {
   for(let i=-6;i<=6;i++)surround(2.39,1.712,hearth+i*.174,.17,.17,ivory,tile,.006);
   surround(2.3115,1.837,hearth,.089,2.472,buff,clay,.016);
   surround(2.2465,1.912,hearth,.09,2.634,ivory,clay,.021);
-  surface(52,26,(u,v)=>{
+  // Stop inside the wall beam (3.84–4.14), keeping the visible rings in place.
+  surface(52,22,(u,v)=>{
+    v*=22/26;
     const w=(1-v)**3,k=cos(pi*u);
     return [2.99-(.19+.144*w)*sin(pi*u)**.48,1.95+2.29*v,hearth+(.51+.564*w)*Math.sign(k)*Math.abs(k)**.48];
   },ivory,clay);
@@ -661,7 +663,8 @@ uniform sampler2D art,grain,note,display,stitch;
 uniform vec4 cursor;
 uniform vec3 eye;
 uniform vec4 tip;
-uniform float time,day,flick;
+uniform float time,day;
+uniform vec4 flames;
 float noise(vec2 q){return texture(grain,q/256.).r;}
 float sq(vec2 v){return dot(v,v);}
 float lamp(vec3 q,vec3 N,float r){
@@ -669,39 +672,73 @@ float lamp(vec3 q,vec3 N,float r){
 }
 vec3 bay(vec3 ray){
  vec2 q=ray.zy/max(.05,ray.x);
- float h=q.y+.095;
+ float h=q.y+.095,x=q.x-.18,a=abs(x),exposure=.52+.45*day;
+ if(a<.115&&h>-.022+.071*a&&h<.002-.17*a+.009*noise(vec2(178.*x,0.)))
+   return vec3(.18,.123,.096)*(.63+noise(q*270.))*exposure;
+
+ // Reflect the same sky, shore and tower. Two crossing wave trains spread
+ // the highlights sideways and break them into shorter glints at distance.
+ float depth=max(-h,0.),wave=0.;
+ if(h<0.){
+   float z=1./(.19-h);
+   float swell=noise(vec2(q.x*14.+time*.21,18.*z+time*.57))-.5;
+   float ripple=noise(vec2(q.x*53.-time*.32,63.*z-q.x*7.-time*.83))-.5;
+   wave=swell+ripple*.62;
+   x+=(swell-ripple)*(.016+.21*depth);
+   h=max(0.,depth+wave*(.058+.49*depth));
+ }
  vec3 horizon=mix(vec3(.54,.35,.34),vec3(1.,.763,.49),day);
  vec3 s=mix(horizon,vec3(.16,.27,.42),smoothstep(0.,.63,h));
- vec2 sun=q-vec2(-.33,.057);
- s+=vec3(1.,.72,.33)*(.1/(.07+length(sun))+.55*(1.-smoothstep(.048,.051,length(sun))))*day;
- float shore=.014+.009*sin(9.*q.x)+.009*noise(vec2(q.x*25.,.5))+.012*noise(vec2(q.x*360.,0.));
- float pine=fract(q.x*60.);
- float treetops=shore+.017*(1.-abs(2.*pine-1.))*noise(vec2(floor(q.x*60.),.5));
- if(h<treetops)s=vec3(.134,.192,.189)*(1.+h*6.);
- if(h<.004)s*=.66;
- if(h<0.){
-   float w=noise(vec2(q.x*19.,55./(.31-h)+time*.65))*.6+.4*noise(vec2(q.x*62.,92./(.27-h)-time*.34));
-   s=mix(vec3(.065,.235,.264),horizon,.26+w*.28+h*.26);
-   s+=vec3(1.,.61,.16)*smoothstep(.41,.86,w)*exp(-9.*abs(sun.x))*day;
+ float sun=length(vec2(x+.51,h-.152));
+ s+=vec3(1.,.72,.33)*(.1/(.07+sun)+.55*(1.-smoothstep(.048,.051,sun)))*day;
+ if(h<.08){
+   float u=x+.18;
+   float shore=.014+.009*sin(9.*u)+.009*noise(vec2(u*25.,.5))+.012*noise(vec2(u*360.,0.));
+   shore+=.017*(1.-abs(2.*fract(u*60.)-1.))*noise(vec2(floor(u*60.),.5));
+   float edge=depth>0. ? .016 : .001;
+   s=mix(vec3(.134,.192,.189)*(1.+h*6.),s,smoothstep(shore-edge,shore+edge,h));
  }
- float x=q.x-.18;
- float rock=.002-.17*abs(x)+.009*noise(vec2(178.*x,0.));
- if(h<rock&&h>-.022+.071*abs(x)&&abs(x)<.115)s=vec3(.18,.123,.096)*(.63+noise(q*270.));
- if(h<-.022&&abs(x)<.025-.13*h)s=mix(s,vec3(.66,.516,.31),.33*noise(vec2(q.x*56.,q.y*180.+time)));
- if(h>-.02&&h<.17&&abs(x)<.03-h*.08) s=(h>.065&&h<.108)?vec3(.54,.18,.09):vec3(.91,.83,.72);
- if(h>-.01&&h<.169) {
-   float u=x/(.03-h*.08);
-   if(abs(u)<1.)s*=.84-.29*u;
-   if(abs(u)<.14 && abs(fract((h+.02)*21.)-.5)<.111)s=vec3(.12,.09,.07);
+ a=abs(x);
+ if(a<.036&&h>0.&&h<.218){
+   vec3 iron=vec3(.094,.102,.116);
+   float u=x/(.03-h*.08),v=h+.003*u*u;
+   float light=.49+.65*smoothstep(-.36,.84,.4-u);
+   if(abs(u)<1.&&h<.155){
+     s=(v>.066&&v<.106?vec3(.68,.19,.104):vec3(.98,.88,.73))*light;
+     s*=1.-.48*smoothstep(.134,.144,v);
+     float y=mod(v-.025,.046);
+     if(abs(x+.005)<.004&&y<.012)s=y<.002?vec3(.77,.63,.49):iron;
+   }
+   if(h<.015&&a<.033)s=vec3(.53,.43,.34)*light;
+   if(h>.143&&h<.16&&a<min(.032,h-.124))s=iron;
+   if(h>.16&&h<.172&&a<.031&&(h>.17||mod(a,.007)<.0016))s=iron;
+   if(h>.159&&h<.193&&a<.019){
+     s=iron;
+     if(h>.168&&h<.19&&a<.016&&abs(a-.009)>.001)s=mix(vec3(.25,.43,.48),vec3(1.,.85,.49),1.-smoothstep(.004,.014,a));
+   }
+   if(h>.19&&(a<min(.024,(.21-h)*1.5)||a<.0015))s=vec3(.47,.15,.09)*light;
  }
- if(h>.155&&h<.21&&abs(x)<min(.026,(.21-h)*1.7))s=vec3(.2,.16,.13);
- if(h>.165&&h<.184&&abs(x)<.017)s=vec3(.99,.68,.26);
- if(h>.157&&h<.164&&abs(x)<.034)s=vec3(.18,.13,.12);
- float r=length(vec2(x,h-.177));
- s+=vec3(1.,.68,.24)*(.25+.75*pow(.5+.5*cos(time*.85),8.))*.016/(.004+r);
- return s*(.52+.45*day);
+ // The beam narrows in projection as the lens turns towards the viewer.
+ vec3 beacon=flames.yzw;
+ vec3 amber=vec3(1.,.71,.32);
+ float b=h-.177;
+ if(a<.36&&abs(b)<.1){
+   float reach=max(0.,x*beacon.x);
+   float d=abs(b-.17*reach*beacon.y);
+   float cone=(1.-smoothstep(.002,.006+.09*reach,d))*smoothstep(0.,.024,reach);
+   float r=x*x+b*b;
+   s+=amber*(cone*(.5-.32*day)*(1.-smoothstep(.03,.35,reach))
+     +(.15+beacon.z)*.00028*(1.-smoothstep(.002,.009,r))/(.00005+r));
+ }
+ if(depth>0.){
+   float glint=smoothstep(.16,.57,wave);
+   s=mix(vec3(.036,.155,.196),s,clamp(.62-.72*depth+wave*.36,.13,.78));
+   s+=amber*glint*(day*1.24*exp(-12.*abs(x+.51))+(.12+beacon.z)*exp(-47.*a));
+ }
+ return s*exposure;
 }
 void main(){
+ float flick=flames.x;
  bright=vec4(0.,0.,0.,1.);
  // Allow an orbiting camera to look in through the near wall.
  if((eye.y>4.21&&p.y>3.84)||(abs(eye.x)>2.93&&p.x*sign(eye.x)>2.73)||
@@ -828,7 +865,7 @@ gl.useProgram(prog);
 const uniform=name=>gl.getUniformLocation(prog,name);
 const program={u:{uViewProj:uniform("uViewProj"),uEye:uniform("uEye")}};
 gl.uniformMatrix4fv(uniform("room"),false,modelToWorld);
-const cam=uniform("eye"),clock=uniform("time"),day=uniform("day"),flick=uniform("flick");
+const cam=uniform("eye"),clock=uniform("time"),day=uniform("day"),flames=uniform("flames");
 // Keep the furniture ahead of the walls for early depth rejection. Adjacent
 // visible sections share a draw, even when several are in the camera frustum.
 const ranges=new Uint32Array(2*sections.length);
@@ -1067,7 +1104,10 @@ function render(roomMatrix,eye,brightness,eyeViewProj,worldEye,terminal){
  const now=ms*.001,time=reduced.matches?0:now;
  if(terminal)gl.uniform4fv(cursor,terminal.cursor);
  gl.uniform1f(day,brightness);gl.uniform1f(clock,time);
- gl.uniform1f(flick,1+.043*Math.sin(time*3.7)+.028*Math.cos(time*7.03));
+ // Pack the projected sweep, slope and flash with the fire's existing update.
+ const angle=reduced.matches?1.57:time*.85,across=Math.sin(angle),facing=Math.cos(angle);
+ gl.uniform4f(flames,1+.043*Math.sin(time*3.7)+.028*Math.cos(time*7.03),
+   Math.abs(across)<.01?0:1/across,facing,Math.max(0,facing)**16);
  animateFace(now);animateTail(now);
  for(let i=0;i<rangeCount;i+=2)gl.drawElements(gl.TRIANGLES,ranges[i+1]-ranges[i],gl.UNSIGNED_INT,4*ranges[i]);
  const panel=sections[0],mortar=sections[1];

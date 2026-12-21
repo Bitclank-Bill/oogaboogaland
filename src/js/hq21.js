@@ -15,12 +15,12 @@
   const load = async () => {
     const token = loading = {};
     try {
-      await BL.deferred.load("hq-hearth");
-      if (loading !== token) return;
+      // The hosted page carries only the two URLs. Start both pictures
+      // alongside the model so opening the door costs one network round trip.
       const image = new Image(), patio = new Image();
       image.src = BL.hq21Glass;
       patio.src = BL.hq21Patio;
-      await Promise.all([image.decode(),patio.decode()]);
+      await Promise.all([BL.deferred.load("hq-hearth"),image.decode(),patio.decode()]);
       if (loading === token) art = {image,patio};
     } catch {
       if (loading === token) fallback();
