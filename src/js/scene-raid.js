@@ -1749,15 +1749,14 @@
       needleNode.position.y = r.needle.y;
     }
   };
-  // The nearest Ooga in play to x, by x (ties to player 0), which the shooters face; -1 with none.
-  const nearest = (s, x) => {
-    let best = -1, far = Infinity;
-    for (let p = 0; p < PLAYERS; p++) {
-      if (s.pState[p] !== PSTATE.NORMAL && s.pState[p] !== PSTATE.DROP) continue;
-      const d = Math.abs(s.px[p] - x);
-      if (d < far) { far = d; best = p; }
-    }
-    return best;
+  // The nearest Ooga in play to enemy i, by x (ties to player 0), which the shooters face; -1 with none.
+  const nearest = (s, i) => {
+    const first = s.pState[0] === PSTATE.NORMAL || s.pState[0] === PSTATE.DROP;
+    const second = s.pState[1] === PSTATE.NORMAL || s.pState[1] === PSTATE.DROP;
+    if (!second) return first ? 0 : -1;
+    if (!first) return 1;
+    const x = s.ex[i];
+    return Math.abs(s.px[1] - x) < Math.abs(s.px[0] - x) ? 1 : 0;
   };
   // A node at (x, y) and depth z of a room: projected, scaled and set back by its depth. Off a room, depth is 0.
   const place = (node, x, y, z) => {
@@ -1869,7 +1868,7 @@
           if (a !== AIMS / 4 && a !== 3 * AIMS / 4) eTurned[i] = a < AIMS / 4 || a > 3 * AIMS / 4 ? 1 : 0;
         }
       } else if (faces === FACE_NEAREST) {
-        const p = nearest(s, s.ex[i]);
+        const p = nearest(s, i);
         if (p >= 0) eTurned[i] = s.px[p] > s.ex[i] ? 1 : 0;
       }
       // `key` names the look worn, by which its wind-up look (if it has one) is found.

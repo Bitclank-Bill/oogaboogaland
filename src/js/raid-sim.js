@@ -632,9 +632,19 @@
     // the routines through `ctx.bounds`, read these, because a number returned from (or passed to) a call the compiler leaves
     // out of line is boxed, an allocation each time.
     const BOUNDS = Float64Array.of(s.camX, s.camX + SCREEN_X, s.camY, screenTop());
+    // Enemy removal and the closing edge for emplacements use the same
+    // margins for every slot until the camera moves.
+    const LIMITS = new Float64Array(4);
+    const enemyLimits = () => {
+      LIMITS[0] = BOUNDS[0] - TUNE.ENEMY_MARGIN; LIMITS[1] = BOUNDS[1] + TUNE.ENEMY_MARGIN;
+      LIMITS[2] = BOUNDS[2] - (climb ? TUNE.ENEMY_MARGIN : 0);
+      LIMITS[3] = (climb ? BOUNDS[2] : BOUNDS[0]) + TUNE.EMPLACE_OUT;
+    };
+    enemyLimits();
     const bounds = () => {
       if (s.camX !== BOUNDS[0]) { BOUNDS[0] = s.camX; BOUNDS[1] = s.camX + SCREEN_X; }
       if (s.camY !== BOUNDS[2]) { BOUNDS[2] = s.camY; BOUNDS[3] = climb || rooms ? s.camY + SCREEN_Y : st.rows * CELL; }
+      enemyLimits();
     };
     const colOf = (x) => Math.floor(x / CELL);
     // A solid cell in column col from row lo to row hi; in the column at x anywhere from the feet to the head. The step's
@@ -957,8 +967,7 @@
       return Math.min(255, HP_OF[type] + RULES.BOSS_HP_STRENGTH * strength + Math.min(s.loops, RULES.BOSS_HP_LOOPS));
     };
     // Past ENEMY_MARGIN beyond the screen's sides, or under the screen; on a climb, past ENEMY_MARGIN under it.
-    const offScreen = (i) => s.ex[i] < BOUNDS[0] - TUNE.ENEMY_MARGIN || s.ex[i] > BOUNDS[1] + TUNE.ENEMY_MARGIN ||
-      s.ey[i] < BOUNDS[2] - (climb ? TUNE.ENEMY_MARGIN : 0);
+    const offScreen = (i) => s.ex[i] < LIMITS[0] || s.ex[i] > LIMITS[1] || s.ey[i] < LIMITS[2];
     // The nearest Ooga dropping in or in play to the point AT (its feet), straight-line, ties to the lower player; or -1.
     // `nearest(i)` asks it of slot i's x, y, which the routines ask every step. SIDE[0] is 1 when that Ooga stands left of
     // the point (its x under the point's), else 0: a routine run once a spawn (the runner's first step) reads it rather
@@ -1002,24 +1011,9 @@
       const lead = v > 0 ? x + half : x - half;
       if (!solidRows(Math.floor(lead / CELL), Math.floor((y + EPS) / CELL), Math.floor((y + height - EPS) / CELL))) s.ex[i] = x;
     };
-    const fallThrough = (i, dt, col) => {
-      const was = s.ey[i];
-      let from = was;
-      if (NLIFT && s.evy[i] <= 0) { LIFTQ[0] = was; const k = liftStood(col); if (k >= 0) from = was + LY1[k] - LY0[k]; }
-      let y = from + s.evy[i] * dt - 0.5 * TUNE.GRAVITY * dt * dt, vy = s.evy[i] - TUNE.GRAVITY * dt, landed = false;
-      const fell = y;
-      for (let k = Math.floor(from / CELL + EPS); k * CELL > y; k--) {
-        if (cell(col, k - 1) === KIND.EMPTY) continue;
-        y = k * CELL; vy = 0; landed = true;
-        break;
-      }
-      if (NLIFT) {
-        LIFTQ[0] = was; LIFTQ[1] = fell;
-        const k = liftUnder(col);
-        if (k >= 0 && (!landed || LY1[k] > y)) { y = LY1[k]; vy = 0; }
-      }
-      s.ey[i] = y; s.evy[i] = vy;
-    };
+    // The stage advances at FIXED, or SLOW_FIXED for slowed projectiles.
+    // Reuse the gravity terms without changing the order of operations.
+    const gravityStep = TUNE.GRAVITY * FIXED, fallStep = 0.5 * TUNE.GRAVITY * FIXED * FIXED;
     // Items are centred on their slot. Test their feet before committing
     // the offset to the float buffer, so a settled pickup needs no stores.
     const fall = (i, dt) => {
@@ -1045,7 +1039,23 @@
         const row = Math.floor(was / CELL);
         if (row * CELL === was && cell(col, row - 1) !== KIND.EMPTY) return;
       }
-      fallThrough(i, dt, col);
+      let from = was;
+      if (NLIFT && s.evy[i] <= 0) { LIFTQ[0] = was; const k = liftStood(col); if (k >= 0) from = was + LY1[k] - LY0[k]; }
+      const v = s.evy[i];
+      let y = from + v * dt - (dt === FIXED ? fallStep : 0.5 * TUNE.GRAVITY * dt * dt);
+      let vy = v - (dt === FIXED ? gravityStep : TUNE.GRAVITY * dt), landed = false;
+      const fell = y;
+      for (let k = Math.floor(from / CELL + EPS); k * CELL > y; k--) {
+        if (cell(col, k - 1) === KIND.EMPTY) continue;
+        y = k * CELL; vy = 0; landed = true;
+        break;
+      }
+      if (NLIFT) {
+        LIFTQ[0] = was; LIFTQ[1] = fell;
+        const k = liftUnder(col);
+        if (k >= 0 && (!landed || LY1[k] > y)) { y = LY1[k]; vy = 0; }
+      }
+      s.ey[i] = y; s.evy[i] = vy;
     };
     // A walker in slot i moving at its evx for dt runs its standing body into a solid cell (wallAt at its x after the move
     // and its leading half width, its feet to its head), asked of the slot so no number is passed. The leading edge is
@@ -1062,7 +1072,7 @@
       AIMS, SHOT_X, SHOT_Y, origin: ORIGIN_OF, ROOM,
       roll: () => roll(s), dice: DICE, cellAt: cell, colOf, wallAt, walled, fall, liftq: LIFTQ, liftUnder, liftTops: LY1, basinAt, tideTops: TOPS,
       spawn, spawnFrom, spawnAt, at: AT, free, nearest, side: SIDE, aimAt, shootFrom, offScreen,
-      bounds: BOUNDS
+      bounds: BOUNDS, limits: LIMITS
     });
     // A part (a type with mounts, `eLink` its main) stands at its main's x, y plus its mount each step before it acts; the
     // main destroyed or gone, the part goes to its own destroyed routine with no points, and stays where it stood. A part

@@ -91,6 +91,7 @@
 //                                                  (ENEMY_MARGIN under it on a climb)
 //   bounds                                         the screen's edges in the world, [left, right, bottom, top], for this
 //                                                  step
+//   limits                                         removal edges [left, right, bottom] and the closing edge for emplacements
 //
 // A routine runs every step, so it allocates nothing. That includes boxing: a number handed to or returned from a call the
 // compiler leaves out of line becomes a heap object, so a routine asks `nearest(slot)` of a slot rather than of a point
@@ -162,7 +163,10 @@
   const next = (s, i) => { s.eRoutine[i]++; };
   const release = (ctx, i) => { ctx.free(i); };
   const dieStart = (ctx, i) => { const s = ctx.state; s.evx[i] = 0; s.evy[i] = 0; s.eTimer[i] = ctx.TUNE.DYING; s.eFlags[i] &= ~TOLD; next(s, i); };
-  const dieFade = (ctx, i, dt) => { const s = ctx.state; s.eTimer[i] -= dt; if (s.eTimer[i] <= 0) next(s, i); };
+  // Share the timer step across routines, keeping the slot's Float32 rounding
+  // before any routine tests its deadline.
+  const countDown = (s, i, dt) => { s.eTimer[i] -= dt; };
+  const dieFade = (ctx, i, dt) => { const s = ctx.state; countDown(s, i, dt); if (s.eTimer[i] <= 0) next(s, i); };
 
   // SHOT: `attr` is its direction, one of AIM_STEPS. It flies straight until it leaves the screen or meets solid ground;
   // in a room, a shot aimed by `aimShot` flies along its own line toward the front and leaves past the front line. A
@@ -173,7 +177,9 @@
     s.evx[i] = ctx.SHOT_X[k] * ctx.TUNE.ENEMY_SHOT_V; s.evy[i] = ctx.SHOT_Y[k] * ctx.TUNE.ENEMY_SHOT_V; next(s, i);
   };
   const shotFly = (ctx, i, dt) => {
-    const s = ctx.state, e = ctx.bounds, x = s.ex[i] + s.evx[i] * dt, y = s.ey[i] + s.evy[i] * dt, z = s.ez[i] + s.evz[i] * dt;
+    const s = ctx.state, e = ctx.bounds;
+    const x = s.ex[i] + s.evx[i] * dt, y = s.ey[i] + s.evy[i] * dt;
+    const z = s.evz[i] === 0 ? s.ez[i] : s.ez[i] + s.evz[i] * dt;
     if (x < e[0] || x >= e[1] || y < e[2] || y >= e[3] || z < -ctx.ROOM.HIT_DEPTH ||
       ctx.cellAt(Math.floor(x / CELL), Math.floor(y / CELL)) === KIND.SOLID) { ctx.free(i); return; }
     s.ex[i] = x; s.ey[i] = y; s.ez[i] = z;
@@ -306,7 +312,7 @@
       tell(s, i, false, false);
       return;
     }
-    s.eTimer[i] -= dt;
+    countDown(s, i, dt);
     if (!(s.eFlags[i] & FLAG.WIND)) {
       // Lookouts and guards watch the crossing ahead. A reversal during the warning still dodges it.
       const lead = s.eType[i] !== ENEMY.CLERK || s.eAttr[i] !== 0;
@@ -386,7 +392,7 @@
   // warned it) is looked for again as a wait's look does, its aim stepping toward it PRINTER_TURN[k] before the next.
   const printerFire = (ctx, i, dt) => {
     const s = ctx.state, T = ctx.TUNE, AIMS = ctx.AIMS;
-    s.eTimer[i] -= dt;
+    countDown(s, i, dt);
     if (s.eTimer[i] <= 0) {
       const p = ctx.nearest(i);
       if (s.eBurst[i] > 0) {
@@ -423,13 +429,13 @@
   };
   const emplaceOpen = (ctx, i, dt) => {
     const s = ctx.state;
-    s.eTimer[i] -= dt;
+    countDown(s, i, dt);
     if (s.eTimer[i] <= 0) { s.eFlags[i] &= ~FLAG.SHUT; next(s, i); return; }
     if (ctx.offScreen(i)) ctx.free(i);
   };
   const emplaceLeave = (ctx, i) => {
-    const s = ctx.state, e = ctx.bounds, T = ctx.TUNE, kind = ctx.stage.kind;
-    if (kind !== "rooms" && (kind === "climb" ? s.ey[i] + ctx.origin[s.eType[i]] < e[2] + T.EMPLACE_OUT : s.ex[i] < e[0] + T.EMPLACE_OUT)) {
+    const s = ctx.state, kind = ctx.stage.kind;
+    if (kind !== "rooms" && (kind === "climb" ? s.ey[i] + ctx.origin[s.eType[i]] : s.ex[i]) < ctx.limits[3]) {
       s.eFlags[i] = s.eFlags[i] & ~TOLD | FLAG.SHUT; s.eRoutine[i] = TYPES[s.eType[i]].destroyed - 1;
     }
     if (ctx.offScreen(i)) ctx.free(i);
@@ -452,7 +458,7 @@
   const sensorInit = (ctx, i) => { const s = ctx.state; s.eTimer[i] = ctx.TUNE.SENSOR_SHUT; next(s, i); };
   const sensorCycle = (ctx, i, dt) => {
     const s = ctx.state;
-    s.eTimer[i] -= dt;
+    countDown(s, i, dt);
     if (s.eTimer[i] <= 0) {
       s.eFlags[i] ^= FLAG.SHUT;
       s.eTimer[i] += s.eFlags[i] & FLAG.SHUT ? ctx.TUNE.SENSOR_SHUT : ctx.TUNE.SENSOR_OPEN;
@@ -507,7 +513,7 @@
       if (s.eBurst[i] === 0 && gunsOf(ctx, i) === 0) { s.eFlags[i] &= ~FLAG.SHUT; s.eTimer[i] = T.VAULT_GAP; }
       return;
     }
-    s.eTimer[i] -= dt;
+    countDown(s, i, dt);
     if (s.eTimer[i] <= 0) {
       s.eTimer[i] += T.VAULT_GAP;
       const p = ctx.nearest(i);
@@ -542,7 +548,7 @@
   const gunFire = (ctx, i, dt) => {
     const s = ctx.state, T = ctx.TUNE, p = ctx.nearest(i);
     if (p >= 0) s.eAim[i] = ctx.aimAt(i, p);
-    s.eTimer[i] -= dt;
+    countDown(s, i, dt);
     if (s.eTimer[i] <= 0) {
       s.eTimer[i] += gunsOf(ctx, s.eLink[i]) > 1 ? T.VAULT_GUN_GAP : T.VAULT_GUN_GAP / 2;
       if (p >= 0 && s.attack) ctx.shootFrom(i);
@@ -566,7 +572,7 @@
   };
   const tellerCycle = (ctx, i, dt) => {
     const s = ctx.state;
-    s.eTimer[i] -= dt;
+    countDown(s, i, dt);
     if (s.eTimer[i] <= 0) {
       s.eFlags[i] ^= FLAG.SHUT;
       const shut = s.eFlags[i] & FLAG.SHUT;
