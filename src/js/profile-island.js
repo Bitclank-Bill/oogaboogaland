@@ -82,7 +82,7 @@
     },
     mine: () => net.state.backend ? mine() : null,
     lines: (handle) => BL.characters.get(handle)?.voice?.idle || null,
-    preview: async () => !!BL.characterPreview,
+    preview: async () => { await BL.deferred.load("character-preview"); return !!BL.characterPreview; },
     saved: () => { readSayings(); },
     x: () => net.state.xLink ? X : null,
   });
