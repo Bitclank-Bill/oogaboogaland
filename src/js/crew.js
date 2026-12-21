@@ -1440,7 +1440,7 @@
   };
   // Other pages have no seat object. Hide the rifle there too, without
   // changing the player's selection, ammunition or owned equipment.
-  const seatStowsGun = cave => cave.parts.loin?.studyWrap && cave.camp.seat && !cave.camp.seat.allowWeapons;
+  const seatStowsGun = cave => cave.camp.seat && (cave.parts.loin?.studyWrap || cave.camp.seat.hearthChair) && !cave.camp.seat.allowWeapons;
   // What other pages need to draw a caveman's weapons (`net.sendPose`'s `weapon`): the one in hand (1 its primary,
   // 2 the gun, 0 neither), 4 while aiming, and the gun's rounds (0 to 31) from bit 3.
   const weaponFlags = (cave) => {
@@ -2682,6 +2682,7 @@
   const poseEquipment = (cave, controlled, elapsed, hooks = null, sightCamera = null, sightMix = 0) => {
     if (cave.root.drawPose) cave.root.drawPose = null;
     poseHeld(cave, controlled, elapsed, hooks, sightCamera, sightMix);
+    cave.camp.seat?.poseArms?.(cave);
     // First-person aim places the weapon again. Always fit the fingers last,
     // without advancing the cloth or the sleep transition a second time.
     if (cave.parts.loin?.studyWrap) {
@@ -2736,7 +2737,7 @@
     // free at controls, and keep the normal combat pose on armed seats.
     const sitting = cave.camp.seat;
     const stowed = seatStowsGun(cave);
-    const atControls = stowed && (sitting.grip || sitting.handProp);
+    const atControls = stowed && (sitting.grip || sitting.handProp || sitting.hearthChair);
     const ready = w.secondaryOwned && !stowed && (controlled || w.equipped || cave.state === "working") && cave.root.visible && cave.state !== "sleeping" && awakeTravel
       && (controlled || !cave.camp.burning && !cave.camp.rolling && !cave.camp.panic.active);
     const working = !controlled && cave.state === "working";
@@ -4155,6 +4156,8 @@
       }
       cave.bedroll = null;
     };
+    // A visitor drives a separate body. Its roster Ooga keeps the assignment.
+    const mayUseBed = (bed, cave) => !bed.privateRoom || bed.hearth && bed === (cave.npc || cave).homeBed;
     // Install every room change before assigning any vacated beds. This
     // also handles two owners asleep in one another's rooms. A puppet's
     // host moves it. The present player's separate body never owns a home.
@@ -4177,7 +4180,7 @@
         releaseBedroll(cave);
         displaced.push(cave);
       }
-      if (player?.bedTravel.manual && player.bedroll?.privateRoom) {
+      if (player?.bedTravel.manual && player.bedroll && !mayUseBed(player.bedroll, player)) {
         const bed = bedrolls.find(b => !b.privateRoom && !b.sleeper);
         if (!bed) wakePlayer();
         else {
@@ -4267,8 +4270,10 @@
       setVec(rest.rotation, 0, bed.node ? bed.node.rotation.y : (bed.ry || 0) - Math.PI / 2, 0);
       rest.visible = cave.root.visible && !bed.outdoor;
       rest.matrixLiving = !!cave.root.matrixLiving;
-      parts.club.visible = cave.weapon.primaryOwned;
-      parts.gun.visible = cave.weapon.secondaryOwned;
+      // The hearth bed has a solid headboard. Stow both weapons out
+      // of sight, keeping their normal parents for the wake-up path.
+      parts.club.visible = cave.weapon.primaryOwned && !bed.hearth;
+      parts.gun.visible = cave.weapon.secondaryOwned && !bed.hearth;
       parts.club.quaternion = null;
       parts.gunFlash.visible = false;
       if (cave.jetpackOwned && !cave.jet && cave.jetpackGeometry && !builtInJetpack(cave)) makeJetpack(cave, cave.jetpackGeometry, cave.jetpackFlameGeometry);
@@ -9307,7 +9312,7 @@
 
     const sleepPlayer = (bed) => {
       const cave = player;
-      if (!cave || cave.grabbedBy || cave.camp.burning || cave.camp.seat || cave.state === "sleeping" || !bed || bed.privateRoom || bed.sleeper && bed.sleeper !== cave) return false;
+      if (!cave || cave.grabbedBy || cave.camp.burning || cave.camp.seat || cave.state === "sleeping" || !bed || !mayUseBed(bed, cave) || bed.sleeper && bed.sleeper !== cave) return false;
       // Step smoothing may still be settling when SLEEP appears; admission uses planted feet, before clearing it.
       if (!grounded(cave)) return false;
       elevatePlayer(0);
@@ -9935,7 +9940,7 @@
           nodHead(cave, nod);
         }
         // A cast's lean (`CAST`): the upper body tipped about the hips and the right foot stepping forward.
-        const tip = cave.castTip || 0;
+        const tip = cave.castTip || cave.camp.seat?.recline || 0;
         if (tip || cave.castTipShown) {
           const parts = cave.parts;
           parts.torso.poseTip = parts.head.poseTip = parts.armR.poseTip = parts.armL.poseTip = tip;
@@ -10228,7 +10233,7 @@
       get combatEnabled() { return combatEnabled; },
       get weaponsEnabled() { return weaponsEnabled; },
       cavemen, list: crewList, fanSlots, stateOf, stateCounts, workingCavemen, refreshStates, resumeFromHost, sleepDiagnostics, refreshRosterRow, updateFan, rush, pokeCave, idleSay, drawDrops,
-      throwTomato, clearProjectiles, control, release, relocatePlayer, assignRooms, sleepPlayer, wakePlayer, poseSleeper, wakeSleeper, sitPlayer, standPlayer, clearHeadLook, prepareDragged, recoverDragged, ignite, soot, dropRoll, damage, stun, fillAmmo, setAmmo, fireView, steer: steerPlayer, look: lookPlayer, elevate: elevatePlayer, playerAction, jumpPlayer, poseWeapon, wearJetpack, removeJetpack, setJetpackOwnership, cutJet, thrust, holdRocketJump, update, pause, dispose, stats,
+      throwTomato, clearProjectiles, control, release, relocatePlayer, assignRooms, mayUseBed, sleepPlayer, wakePlayer, poseSleeper, wakeSleeper, sitPlayer, standPlayer, clearHeadLook, prepareDragged, recoverDragged, ignite, soot, dropRoll, damage, stun, fillAmmo, setAmmo, fireView, steer: steerPlayer, look: lookPlayer, elevate: elevatePlayer, playerAction, jumpPlayer, poseWeapon, wearJetpack, removeJetpack, setJetpackOwnership, cutJet, thrust, holdRocketJump, update, pause, dispose, stats,
       actorClear, outsideSupportAt, builtInJetpack, toggleTint, twirl, puff, signature, pushPose, toggleWeapon, selectWeapon, configureWeapon, parkWeapons, unparkWeapons, setClub, swingWeapon, bashWeapon, releaseSwing, fireWeapon, setWeaponTrigger, aimTrigger, canFire, weaponOrigin, meleeReach, meleePower, nearReload, canReload, startReload, stopReload, stopBurst, canSwapMagazine, swapMagazine, collectMagazine, collectGroundMagazine, collectAmmo, removeMagazines, hasMagazine, magazineCount, magazineAmmo, totalAmmo, workSites,
       get sleeping() { return !!(player && player.bedTravel.manual && player.state === "sleeping"); },
       // The driven Ooga's steering as last set, the world direction in `x` and `z`; live, not a copy.

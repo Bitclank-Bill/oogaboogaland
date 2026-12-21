@@ -3415,9 +3415,10 @@
               orbit.tx += dx; orbit.tz += dz;
             }
           }
-          followTarget.x = sleeping ? cave.sleepHead.x : p.x;
+          const focus = sleeping ? cave.sleepHead : !closeWanted && cave.camp.seat?.viewFocus || p;
+          followTarget.x = focus.x;
           followTarget.y = sleeping ? cave.sleepHead.y : p.y - cave.baseY + follow.y + frameLift;
-          followTarget.z = sleeping ? cave.sleepHead.z : p.z;
+          followTarget.z = focus.z;
         }
       }
       if (exitAngleHold && !closeWanted && closeMix === 0 && !sleeping) {
