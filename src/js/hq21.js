@@ -78,12 +78,14 @@
     const position={x:room.x,y:modelToWorld[13],z:room.z};
     // Collider-only nodes belong to solidProps, outside the render graph.
     // The game already handles the mattress and its pillow.
-    const heights = [0,.73,.675,1.95,null,null,.84,2.25];
+    const heights = [0,.73,.675,1.95,null,null,null,.84,2.25];
     const hits = model.hits;
     for (let i=1;i<hits.length;i++) {
       const [x0,x1,z0,z1,h=heights[i]] = hits[i];
       const geometry = BL.models.box({w:x1-x0,h,d:z1-z0,color:"#643622",offset:{x:(x0+x1)/2,y:h/2,z:(z0+z1)/2}});
       const node=BL.scene.createNode({position,rotation,geometry,scale:fit});
+      // The firebox is a wall. Steering around it pushes the walker into the chairs.
+      if (i===3) node.noPass=true;
       blocks.push(node);
       solids.add(node);
     }
@@ -126,14 +128,13 @@
       pilot.turnToward(seat.fire.x,room.floor+.68,seat.fire.z);
       return;
     }
-    // Look across the seat, leaving the flames visible beside the Ooga. Use
-    // the normal camera easing, so a drag or zoom can take over straight away.
+    // Look across the seat, keeping the camera in front of the writing desk.
     const orbit=pilot.orbit;
-    const yaw=-room.angle-Math.PI/2+(seat.adult ? .29 : -.42);
+    const yaw=-room.angle-Math.PI/2+(seat.adult ? .33 : -.24);
     const delta=yaw-orbit.yaw;
     orbit.tYaw=orbit.yaw+Math.atan2(Math.sin(delta),Math.cos(delta));
     orbit.tPitch=seat.adult ? .32 : .38;
-    orbit.tDist=seat.adult ? 3.44 : 3.55;
+    orbit.tDist=2.68;
   };
   const step = (dt,p,feet,actor,hub,hq,solids,view,actors) => {
     if (!root) attach(hub,hq,solids,view,actors);
