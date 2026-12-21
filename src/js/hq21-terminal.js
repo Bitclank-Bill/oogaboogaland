@@ -87,7 +87,7 @@
     };
     // Start half a minute into the listing. A return visit catches up once,
     // painting just the current page even after many lines have passed.
-    type(bookmark ? (performance.now()-bookmark.time)*.001 : 30);
+    const resume = () => type(bookmark ? (performance.now()-bookmark.time)*.001 : 30);
     const setReading = on => {
       if (reading === on) return;
       reading = on;
@@ -163,11 +163,12 @@
       const half = Math.max(.25,.4*size.height/size.width);
       camera.fov = lerp(camera.fov,2*Math.atan(half/distance),push);
     };
-    const dispose = () => {
+    const pause = () => {
       bookmark = {col, row, delay, random, time:performance.now()};
+      pan = 0;
       frame(null);
       setReading(false);
     };
-    return {atlas, cursor, step, view, dispose, get revision() { return revision; }, get action() { return reading ? back : read; }};
+    return {atlas, cursor, step, view, pause, resume, get revision() { return revision; }, get action() { return reading ? back : read; }};
   };
 })();

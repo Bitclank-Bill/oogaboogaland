@@ -169,7 +169,7 @@ window.BL.hq21Model = doorZ => {
   box(X,1.457,-4.295,4.59,.095,.25,oak,wood,.016);
   box(X,3.36,-4.32,4.68,.14,.2,walnut,wood,.012);
   section();
-  // Extend toward the window, keeping the left rail and sleep height fixed.
+  // Extend toward the window, keeping the left rail fixed.
   const half=1.45,bx=-2.35+half,bz=-2.625,throwWidth=2*half+.37;
   obstacle(bx,bz,2*half+.13,2.63);
   box(bx,.145,bz,2*half,.2,2.45,cream,cloth,.045);
@@ -183,10 +183,23 @@ window.BL.hq21Model = doorZ => {
   box(bx,.127,-1.38,2*half+.08,.21,.085,walnut,wood,.013);
   for(let i=-9;i<=9;i++)box(bx+i*.15,.675,-3.93,.149,.93,.066,i%2?oak:"#874526",wood,.005);
   for(const y of [.42,1.13,1.205])box(bx,y,-3.89,2*half,.085,.113,y>1.2?honey:oak,wood,.012);
-  for(const s of [-1,1]){
-    const mid=bx+s*half/2;
-    oval(mid,.558,-3.615,.623,.324,.175,"#f2dfbc",cloth,s*.045,28,.42);
-    oval(mid,.467,-3.358,.463,.209,.146,"#77744c",cloth,-s*.05,24,.5);
+  // Stand the spare cushions against the headboard. Lay the working
+  // pillow flat and leave room for headwear behind it.
+  const pillow={z:-.535,w:.54,d:.23,top:.452,surface:.303};
+  {
+    const mid=bx+half/2, z=bz+pillow.z;
+    oval(mid,.346,z,pillow.w,pillow.top-.346,pillow.d,"#f2dfbc",cloth,0,32,.42);
+    for(const sign of [-1,1]){
+      const x=mid+sign*.44;
+      beam([x,.447,z-.165],[x,.447,z+.165],.008,"#77744c",cloth);
+      for(let i=-2;i<=2;i++)for(let k=0;k<5;k++)
+        oval(x+.014*cos(k*1.257),.451,z+i*.066+.014*sin(k*1.257),.012,.006,.011,i%2?"#cf8247":"#eab571",cloth,0,8);
+    }
+  }
+  {
+    const mid=bx-half/2;
+    oval(mid,.558,-3.615,.623,.324,.175,"#f2dfbc",cloth,-.045,28,.42);
+    oval(mid,.467,-3.358,.463,.209,.146,"#77744c",cloth,.05,24,.5);
     for(let i=0;i<8;i++){
       const x=mid-.53+.149*i,y=.74+sin(4*i)*.037;
       beam([x-.02,y-.055,-3.443],[x+.015,y+.057,-3.443],.007,"#837750",cloth);
@@ -567,7 +580,7 @@ window.BL.hq21Model = doorZ => {
   obstacle(-2.715,-.724,.53,1.244);
   // Match the solid sides to the two posts either side of the clear aisle.
   for(const sign of [-1,1])hits.push([sign*(jamb+.04)-.12,sign*(jamb+.04)+.12,start,doorZ,4.2]);
-  return {parts,hits,hearth,chairs,tail,catHead,sections,patch,masonry,jamb};
+  return {parts,hits,hearth,chairs,tail,catHead,sections,patch,masonry,jamb,pillow};
 };
 window.BL.hq21Pass = (gl,model,image,patio,fromEye,applyView,modelToWorld) => {
   "use strict";
@@ -708,7 +721,7 @@ void main(){
      col=texture(note,st).rgb*(.84+day*.18);
    }
    if(m==11)col=bay(normalize(p-eye));
-   if(m==12){
+   if(m==12 && cursor.y>0.){
     vec2 st=vec2((1.826-p.z)/.597+.5,.5-(p.y-1.161)/.336);
     vec2 cell=st*vec2(46.,13.)+vec2(-1.,cursor.z-1.);
     vec2 uv=cell*vec2(10.,20.)/vec2(textureSize(display,0));
@@ -958,9 +971,14 @@ texture("note",2,patio);
 gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
 gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
 const matrix=M.create(),reduced=matchMedia("(prefers-reduced-motion: reduce)");
-const terminal=BL.hq21Terminal(reduced,modelToWorld),cursor=uniform("cursor");
-texture("display",3,terminal.atlas);
-let displayRevision=terminal.revision;
+// Approaching the door loads the room, but only crossing it prepares code.
+const cursor=uniform("cursor");
+let desktop=null,displayRevision=0;
+function enter(){
+ if(!desktop)desktop=BL.hq21Terminal(reduced,modelToWorld);
+ desktop.resume();
+ return desktop;
+}
 texture("art",0,image);
 const joints=uniform("joints[0]"),tip=uniform("tip"),pose=new Float32Array(16*tail.joints.length);
 const faceMotion=uniform("faceMotion"),randomFace=BL.math.mulberry32(2117);
@@ -1023,13 +1041,19 @@ function animateTail(now){
  gl.uniform4f(tip,x,y,z,press*strength);
 }
 
-function render(roomMatrix,eye,brightness,eyeViewProj,worldEye){
+function render(roomMatrix,eye,brightness,eyeViewProj,worldEye,terminal){
  gl.useProgram(prog);
  gl.bindVertexArray(vao);
+ if(terminal && !textures[3]){
+   texture("display",3,terminal.atlas);
+   displayRevision=terminal.revision;
+ }
+ // Through an open door the display is just the last static frame.
  for(let i=4;i>=0;i--){
+   if(!textures[i])continue;
    gl.activeTexture(gl.TEXTURE0+i);
    gl.bindTexture(gl.TEXTURE_2D,textures[i]);
-   if(i===3 && displayRevision!==terminal.revision){
+   if(i===3 && terminal && displayRevision!==terminal.revision){
      gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,terminal.atlas);
      gl.generateMipmap(gl.TEXTURE_2D);
      displayRevision=terminal.revision;
@@ -1041,7 +1065,7 @@ function render(roomMatrix,eye,brightness,eyeViewProj,worldEye){
  collectRanges(eye);
  const ms=performance.now();
  const now=ms*.001,time=reduced.matches?0:now;
- gl.uniform4fv(cursor,terminal.cursor);
+ if(terminal)gl.uniform4fv(cursor,terminal.cursor);
  gl.uniform1f(day,brightness);gl.uniform1f(clock,time);
  gl.uniform1f(flick,1+.043*Math.sin(time*3.7)+.028*Math.cos(time*7.03));
  animateFace(now);animateTail(now);
@@ -1057,12 +1081,11 @@ function render(roomMatrix,eye,brightness,eyeViewProj,worldEye){
  gl.drawElements(gl.TRIANGLES,mortar.end-mortar.first,gl.UNSIGNED_INT,4*mortar.first);
  gl.bindVertexArray(null);
 }
-return {render,terminal,dispose(){
-  terminal.dispose();
+return {render,enter,dispose(){
   for(const wall of masonry)gl.deleteVertexArray(wall.vao);
   gl.deleteVertexArray(vao);
   for(const b of buffers)gl.deleteBuffer(b);
-  for(const t of textures)gl.deleteTexture(t);
+  for(const t of textures)if(t)gl.deleteTexture(t);
   gl.deleteProgram(prog);
 }};
 };

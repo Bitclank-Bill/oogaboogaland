@@ -23942,7 +23942,7 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     if (!B.pilot.player.pet) B.pilot.possess(B.crew.list.find(c => c.pet));
     const player = B.pilot.player, owner = BL.characters.ownerOf(player.traits.name);
     const beds = H.mattresses.filter(b => b.room === room), bed = beds.find(b => !b.bunk);
-    const boxes = bed.collisionBoxes, count = H.solids.props.stats.nodes, seats = () => H.seats.filter(s => s.hearthChair);
+    const sleep = bed.sleep, boxes = bed.collisionBoxes, count = H.solids.props.stats.nodes, seats = () => H.seats.filter(s => s.hearthChair);
     const claim = async rooms => {
       const saved = window.fetch;
       window.fetch = (path, options) => path === "/api/characters/published?rooms=1"
@@ -23951,7 +23951,7 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
       B.advance(.1, 1 / 30);
     };
     const claimed = [{ owner, key, layout: { room: key, format: 1 } }];
-    window.__hearth = { claim, claimed, seats, bed, boxes, count, player };
+    window.__hearth = { claim, claimed, seats, bed, sleep, boxes, count, player };
     await claim([{ owner, key, expiresAt: Math.floor(Date.now() / 1000) + 3600 }]);
     B.pilot.navigate({ position: { x: room.x, y: room.floor, z: room.z }, yaw: -room.angle, pitch: .2, dist: 3 });
     B.advance(.2, 1 / 30);
@@ -23963,11 +23963,12 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     await b.evaluate(`__ooga.advance(.025, 1 / 60)`);
   }
   const result = await b.evaluate(`(async () => {
-    const { claim, claimed, seats, bed, boxes, count, player } = __hearth, B = __ooga;
+    const { claim, claimed, seats, bed, sleep, boxes, count, player } = __hearth, B = __ooga;
     const paired = seats().length === 2 && seats().some(s => s.adult) && seats().some(s => !s.adult);
     const assigned = B.crew.mayUseBed(bed, player) && !B.crew.mayUseBed(bed, {}) && bed.collisionBoxes !== boxes;
     await claim(claimed);
     const stable = seats().length === 2;
+    const pillow = bed.sleep !== sleep && bed.sleep.pillowZ > sleep.pillowZ && bed.sleep.pillowTop === bed.collisionBoxes[10];
     const room = bed.room, pet = player.pet;
     const visit = at => {
       B.pilot.navigate({ position: { x: at.x, y: room.floor, z: at.z }, yaw: -room.angle, pitch: .2, dist: 3 });
@@ -23976,7 +23977,8 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     };
     const companion = !pet.node.visible && visit(room.approach) && !visit(room);
     const c = Math.cos(-room.angle), s = Math.sin(-room.angle);
-    visit({ x: room.x - 1.4*c + 1.75*s, z: room.z + 1.4*s + 1.75*c });
+    const atDesk = { x: room.x - 1.4*c + 1.75*s, z: room.z + 1.4*s + 1.75*c };
+    visit(atDesk);
     const key = type => window.dispatchEvent(new KeyboardEvent(type, { key: " ", code: "Space", bubbles: true }));
     const press = () => { key("keydown"); B.advance(.08, 1/30); key("keyup"); B.advance(.1, 1/30); };
     const desk = BL.hq21.desk, camera = BL.scenes.hub.debug.camera;
@@ -24010,8 +24012,17 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     const terminal = running && focused && typed && back && scrolled && paged && looped && position() > after
       && !BL.hq21.desk && !desk.action.reading
       && !player.root.cameraHidden && !player.parts.club.cameraHidden && !document.body.classList.contains("hq21-reading");
+    visit(room.approach);
+    const exit = desk.cursor.slice(), lastPage = desk.revision;
+    B.advance(2, 1/30);
+    const idle = !BL.hq21.desk && desk.revision === lastPage && exit.every((v,i) => v === desk.cursor[i]);
+    visit(atDesk);
+    const resumed = BL.hq21.desk === desk && !desk.action.reading;
+    const returned = position();
+    B.advance(2, 1/30);
+    const outside = idle && resumed && position() > returned;
     await claim([]);
-    return { paired, assigned, stable, companion, terminal, restored: pet.node.visible && !seats().length && !bed.privateRoom && bed.collisionBoxes === boxes
+    return { paired, assigned, stable, pillow, companion, terminal, outside, restored: pet.node.visible && !seats().length && !bed.privateRoom && bed.sleep === sleep && bed.collisionBoxes === boxes
       && B.headquarters.solids.props.stats.nodes === count };
   })()`);
   record("hub hosted hearth: a hold stays plain, one download gives the claimant a double bed, two seats and a working terminal, the companion hides only inside and removal restores the room",

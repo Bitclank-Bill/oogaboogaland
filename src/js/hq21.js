@@ -10,7 +10,7 @@
   const modelToWorld = mat4.create(), clip = mat4.create(), eye = {x:0,y:0,z:0};
   const blocks = [], seats = [];
   let root, room, camera, headquarters, solidProps, bed, original, crew;
-  let gate, art, loading, model, pass, context, waitForDraw, desk;
+  let gate, art, loading, model, pass, context, waitForDraw, terminal, desk;
   let ready=false, approaching=false, inside=false, coldTime=0, waiting=0, failed=false;
   const load = async () => {
     const token = loading = {};
@@ -40,13 +40,13 @@
     const position = {x:room.x,y:room.floor + .012,z:room.z};
     mat4.fromTRS(modelToWorld, position, rotation, fit);
   };
-  // Keep both network slots and the stock left pillow. Move the lower
-  // sleeper to the right pillow and the standing spot into the aisle.
+  // Keep both network slots. Fit the sleeper to the right pillow and
+  // place the standing spot in the aisle.
   const widen = () => {
     const width=bed.sleep.width, x=bed.x-room.x, z=bed.z-room.z;
     const across=(x*bed.cr-z*bed.sr+width)*fit.x;
     const along=(x*bed.sr+z*bed.cr)*fit.z;
-    original = {x:bed.x, z:bed.z, walkAt:bed.walkAt, collisionBoxes:bed.collisionBoxes};
+    original = {x:bed.x, z:bed.z, walkAt:bed.walkAt, collisionBoxes:bed.collisionBoxes, sleep:bed.sleep};
     bed.x=room.x+across*bed.cr+along*bed.sr;
     bed.z=room.z-across*bed.sr+along*bed.cr;
     const side=width*fit.x/2+.5;
@@ -60,6 +60,13 @@
       boxes[i]*=fit.x;
       boxes[i+2]*=fit.z;
     }
+    // The shared sleep solver fits the head against box 1. Give this bed
+    // its own dimensions so the other rooms keep the stock pillow.
+    const {z:offset,w,d,top,surface}=model.pillow;
+    const pillowZ=offset*fit.z, pillowTop=top+modelToWorld[13]-bed.y;
+    bed.sleep={...bed.sleep, surface:surface+modelToWorld[13]-bed.y, pillowZ, pillowTop};
+    boxes[4]=bed.sleep.surface;
+    boxes.set([-w*fit.x,bed.sleep.surface,pillowZ-d*fit.z,w*fit.x,pillowTop,pillowZ+d*fit.z],6);
     bed.collisionBoxes=boxes;
     bed.node.cameraHidden=true;
     bed.hearth=true;
@@ -147,8 +154,14 @@
     const level=feet>=room.floor-.5 && feet<room.ceiling;
     const delta=z-gate.z;
     inside=level && z> -4.8 && delta<0 && Math.abs(x)<(z>4.5?1.65:3.35);
-    desk=inside && ready && actor && x> -1.78 && x< -1.02 && Math.abs(z-1.75)<.91 ? pass.terminal : null;
-    if (pass) pass.terminal.step(dt,desk && actor.hop<.03 && !actor.camp?.seat ? actor : null,x/fit.x,z/fit.z);
+    if (inside && pass) {
+      if (!terminal) {
+        try { terminal=pass.enter(); }
+        catch { return fallback(); }
+      }
+      desk=ready && actor && x> -1.78 && x< -1.02 && Math.abs(z-1.75)<.91 ? terminal : null;
+      terminal.step(dt,desk && actor.hop<.03 && !actor.camp?.seat ? actor : null,x/fit.x,z/fit.z);
+    } else if (terminal) leaveDesk();
     // The bed cat stands in for the owner's follower. The crew restores normal
     // visibility before this step each frame, including the first step outside.
     if (inside && pass && actor?.pet && !actor.pet.drive && (actor.npc || actor).homeBed===bed)
@@ -192,7 +205,7 @@
       }
       model=null;
     }
-    pass.render(clip,eye,.68+.32*(day ?? 1),eyeViewProj,p);
+    pass.render(clip,eye,.68+.32*(day ?? 1),eyeViewProj,p,terminal);
     // One non-blocking fence guards the first upload and draw. No timed reveal.
     if (!ready) {
       if (!waitForDraw) {
@@ -206,10 +219,15 @@
       }
     }
   };
+  const leaveDesk = () => {
+    terminal.pause();
+    desk=terminal=null;
+  };
   const release = () => {
+    if (terminal) leaveDesk();
     if (waitForDraw) context.deleteSync(waitForDraw);
     waitForDraw=context=null; ready=false;
-    pass?.dispose(); desk=pass=model=null;
+    pass?.dispose(); pass=model=null;
   };
 
   const reset = () => {
@@ -240,6 +258,6 @@
     root=camera=room=headquarters=solidProps=bed=crew=null;
     failed=false;
   };
-  const deskView = size => { if (inside && pass) pass.terminal.view(camera,size); };
+  const deskView = size => { if (terminal) terminal.view(camera,size); };
   BL.hq21 = {sit,step,draw,release,leave,deskView,get desk() { return desk; }};
 })();
