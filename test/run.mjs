@@ -41795,7 +41795,8 @@ const raidTrip = { ...trip("raid"), run: async (b) => {
   const r = await b.evaluate(`(() => { const c = window.__raidMusicContext; delete window.__raidMusicContext; return { taken: !!c, state: c ? c.state : null, fresh: __ooga.raid.audio.context !== c }; })()`);
   record("raid music: leaving closes the music's audio context", r.taken && r.state === "closed" && r.fresh, JSON.stringify(r));
 } };
-scene("raid", { steps: [raidCharacterScale, raidPlay, raidMusic, raidLooks,raidKeys, raidPause, raidPad, raidHeap, raidContinue, raidGate, raidSecrets, raidPadConnect, raidPadRetry, raidTrip, raidTwo, raidIdle] });
+// A collection interrupted the heap window in the parallel lanes. The same session passed three times alone. Keep its warm-up, inputs and measurement together.
+scene("raid", { exclusive: true, steps: [raidCharacterScale, raidPlay, raidMusic, raidLooks,raidKeys, raidPause, raidPad, raidHeap, raidContinue, raidGate, raidSecrets, raidPadConnect, raidPadRetry, raidTrip, raidTwo, raidIdle] });
 scene("skee", { steps: [carnivalPlay("skee", 0.5), trip("skee")] });
 scene("hoops", { steps: [carnivalPlay("hoops", 0.2), trip("hoops")] });
 scene("shy", { steps: [carnivalPlay("shy", 0.7), trip("shy")] });
@@ -69618,10 +69619,8 @@ const runTasks = async () => {
     // Pool resets and killed children can still own GPU resources after their last check.
     // Drain them before the exclusive sessions, including when POOL=1 was requested.
     await dispose();
-    // A session marked `exclusive` runs here alone, observing its own frame delivery rather than other Chrome renderers
-    // or heap snapshots. Three are marked: "camera modes" (native pointer-lock needs sole focus) and the Genesis Museum's
-    // "genesis shows" and "genesis show places" (until #1091 lands). Mark one only when it fails in the lanes and passes
-    // alone, and say why beside it.
+    // Exclusive sessions measure frame delivery or memory, or require sole focus. Mark one only when
+    // it fails in the lanes and passes alone, and say why beside it.
     const alone = Date.now();
     for (const t of picked.filter((t) => !t.perf && t.exclusive)) { const t0 = Date.now(); await t.run(files); times[t.key] = +((Date.now() - t0) / 1000).toFixed(1); }
     writeFileSync(TIMES, JSON.stringify(times, null, 1) + "\n");
