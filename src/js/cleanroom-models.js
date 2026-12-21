@@ -21,9 +21,9 @@
   // meant to recede, and EntropyLab's own accents (its orange, the green it marks safe and public things with, the red
   // of private ones, the blue of its values).
   const INK = {
-    panel: ["#f4f7f9", "#eaeff2", "#f7f9fa"], seam: "#97a5b0", skirt: "#5f707c", floor: ["#8c9ca7", "#8798a3", "#91a1ab"], floorSeam: "#6f808c",
-    ceiling: ["#e3e9ed", "#dde4e9"], filter: "#8b9ca8", steel: "#a9b6c0", steelDk: "#55697a", steelLt: "#e3eaef", graphite: "#1e2830", slate: "#33434f",
-    deck: ["#7f8e99", "#788893"], fascia: "#eef2f4", glass: "#d6eef3", frost: "#eaf7f8",
+    panel: ["#fcfdfe", "#f3f6f8", "#ffffff"], seam: "#a1aeb8", skirt: "#354957", floor: ["#58626b", "#555f68", "#5b656e"], floorSeam: "#424e59",
+    ceiling: ["#dbe3e9", "#d4dde4"], filter: "#778b9b", steel: "#a4b3be", steelDk: "#3c5061", steelLt: "#e6edf2", graphite: "#15212c", slate: "#263947",
+    deck: ["#697987", "#647481"], fascia: "#eef2f4", glass: "#d6eef3", frost: "#eaf7f8",
     orange: "#ff9900", amber: "#d8892b", green: "#26b54c", red: "#ff4438", blue: "#3b9eff", teal: "#58f0c0", yellow: "#f5c518", ink: "#0f151c", paper: "#eef6f8",
     light: "#f4f9ff", mat: "#3f7fd6", rock: ["#3b3f45", "#34383e", "#42464c"], rockFloor: "#e9ecef"
   };
@@ -148,8 +148,8 @@
   // a coved skirting where the run starts at the floor.
   const PANEL = { w: 1.2, h: 3, gap: 0.03, skirt: 0.14, face: 0.015 };
   // The plinth seals the foot of each solid wall, and the service band carries a narrow light below the ceiling.
-  const PLINTH = { h: 0.18, depth: 0.03, lip: 0.015, edge: "#c9d4db" };
-  const SERVICE = { bottom: 1.05, top: 0.75, depth: 0.04, strip: 0.035, light: "#e2f3fb", emission: 0.55 };
+  const PLINTH = { h: 0.18, depth: 0.03, lip: 0.015, edge: "#d8e3eb" };
+  const SERVICE = { bottom: 1.05, top: 0.75, depth: 0.04, strip: 0.035, light: "#d5f1ff", emission: 0.76 };
   const panels = (g, rand, axis, at, dir, u0, u1, y0, y1) => {
     const face = axis === "x" ? (a, b, c, d, color) => faceX(g, at, a, b, c, d, dir, color) : (a, b, c, d, color) => faceZ(g, at, a, b, c, d, dir, color);
     face(u0, u1, y0, y1, INK.seam);
@@ -168,21 +168,47 @@
     for (let x = x0; x < x1 - 0.01; x += size) for (let z = z0; z < z1 - 0.01; z += size) up(g, x + edge, Math.min(x + size, x1) - edge, z + edge, Math.min(z + size, z1) - edge, y, pick(rand, tones));
   };
   // The reflector lies above the epoxy and below the aisle paint, short of the walls and the lobby.
-  const GLOSS = { y: 0.004, inset: 0.2, strength: 0.26 };
+  const GLOSS = { y: 0.004, inset: 0.2, strength: 0.32 };
   const glossFloor = cached(() => {
     const H = HALL, x0 = H.x0 + H.wall + GLOSS.inset, x1 = H.x1 - H.wall - GLOSS.inset;
     const z0 = H.z0 + H.wall + GLOSS.inset, z1 = DECK.lobby - GLOSS.inset, w = (x1 - x0) / 2, h = (z1 - z0) / 2;
     return { verts: [-w, -h, 0, w, -h, 0, w, h, 0, -w, h, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [],
       castShadow: false, reflector: true, restGloss: true, gloss: GLOSS.strength, at: { x: (x0 + x1) / 2, y: GLOSS.y, z: (z0 + z1) / 2 } };
   });
+  // A pair of flush light inlays marks each bay entrance. Only the two approach corners are lit: the long
+  // aisle lines, bay numbers and the middle of the threshold remain clear. Three adjacent bands make a dark
+  // metal channel with a luminous core, without stacking coplanar faces or relying on bloom for the detail.
+  const BAY_INLAY = { y: 0.012, inset: 0.18, reach: 1.38, turn: 0.68, rim: 0.04, core: 0.065, housing: "#20323f", lens: "#bceaff", emission: 0.86 };
+  const bayInlays = (g) => {
+    const L = BAY_INLAY;
+    for (const b of BAYS) for (const side of [-1, 1]) {
+      // Local distances increase into the bay from its front corner, whichever way the bay faces.
+      const wing = b.x !== 0, dx = wing ? -Math.sign(b.x) : -side, dz = wing ? -side : -1;
+      const x = b.x - dx * b.hw, z = b.z - dz * b.hd;
+      const endX = L.inset + (wing ? L.reach : L.turn), endZ = L.inset + (wing ? L.turn : L.reach);
+      const rect = (u0, u1, v0, v1, color, emission) => {
+        const a = x + dx * u0, c = x + dx * u1, d = z + dz * v0, f = z + dz * v1;
+        up(g, Math.min(a, c), Math.max(a, c), Math.min(d, f), Math.max(d, f), L.y, color, emission);
+      };
+      const band = (start, width, color, emission = 0) => {
+        const end = start + width;
+        rect(start, endX, start, end, color, emission);
+        rect(start, end, end, endZ, color, emission);
+      };
+      band(L.inset, L.rim, L.housing);
+      band(L.inset + L.rim, L.core, L.lens, L.emission);
+      band(L.inset + L.rim + L.core, L.rim, L.housing);
+    }
+  };
   // The ceiling fittings sit in successive shallow layers below the panel faces, nearest the floor last.
-  const CEILING = { step: 2.4, emission: 0.1, drop: 0.006, layer: 0.006 };
-  const DIFFUSER = { x: 0.75, z: 0.25, frame: 0.09, bezel: 0.035, housing: "#4f6170", edge: "#c3d0d9", emission: 1 };
-  const FILTER = { x: 0.45, z: 0.3, rim: 0.055, bars: 5, line: 0.022, frame: "#52646f", grille: "#b8c6cf" };
+  const CEILING = { step: 2.4, emission: 0.07, drop: 0.006, layer: 0.006 };
+  const DIFFUSER = { x: 0.75, z: 0.25, frame: 0.09, bezel: 0.035, housing: "#354957", edge: "#d0dce4", emission: 1 };
+  const FILTER = { x: 0.45, z: 0.3, rim: 0.055, bars: 5, line: 0.022, frame: "#3b505f", grille: "#b8c8d3" };
   const shell = cached(() => {
     const rand = mulberry32(11), H = HALL, floor = flat(), walls = flat(), roof = flat(), glow = flat(), trim = [];
     const x0 = H.x0 + H.wall, x1 = H.x1 - H.wall, z0 = H.z0 + H.wall, z1 = H.z1;
     tiles(floor, rand, x0, x1, z0, DECK.lobby, 0, INK.floor, 2.4, INK.floorSeam, 0.005);
+    bayInlays(floor);
     // The walls: the two sides and the back from the floor to the roof, the front from the lobby's deck up with the
     // doors' opening left out, and under the lobby the plant room's wall.
     panels(walls, rand, "x", x0, 1, z0, z1, 0, H.h);
@@ -257,7 +283,12 @@
   // floor, stainless columns under that edge, and on it the curtain wall: posts from the deck to the roof with two
   // transoms and a handrail, and the glass between them (`glass`, its own mesh). The lobby's stretch is open where the
   // stair goes down.
-  const POST = 2.3, EDGE_LIGHT = { h: 0.025, depth: 0.03, emission: 1 };
+  const POST = 2.3;
+  // Satin mullions against white panels, a continuous recessed light in the fascia and a short vertical
+  // light on the hall-facing side of each supporting column. These are architectural lights, not status lamps.
+  const CURTAIN = { post: "#708493", transom: "#879aa8" };
+  const EDGE_LIGHT = { h: 0.045, depth: 0.03, emission: 0.95, lens: "#bceaff", channelH: 0.135, channelDepth: 0.012, channel: "#203442" };
+  const PIER = { steel: "#748997", half: 0.18, head: 0.23, length: 0.82, plateHalf: 0.095, lensHalf: 0.029, margin: 0.075, offset: 0.006, plate: "#263b4a", lens: "#d2f2ff", emission: 0.88 };
   const deck = cached(() => {
     const rand = mulberry32(23), H = HALL, K = DECK, parts = [], glass = [], glow = [], floor = flat();
     const x0 = H.x0 + H.wall, x1 = H.x1 - H.wall, z0 = H.z0 + H.wall, z1 = H.z1, ix = H.x1 - K.w, iz = H.z0 + K.w, y = K.y;
@@ -274,21 +305,31 @@
       const len = Math.hypot(bx - ax, bz - az), along = Math.abs(bx - ax) > Math.abs(bz - az), n = Math.max(1, Math.round(len / POST));
       const cx = (ax + bx) / 2, cz = (az + bz) / 2, w = along ? len : 0.07, d = along ? 0.07 : len;
       // The fascia's line of light, the sill, the transoms and the handrail.
-      glow.push(box({ w: along ? len - 0.02 : EDGE_LIGHT.depth, h: EDGE_LIGHT.h, d: along ? EDGE_LIGHT.depth : len - 0.02, color: INK.teal, emissive: EDGE_LIGHT.emission, offset: { x: cx + (along ? 0 : Math.sign(-cx) * 0.01), y: y - K.slab / 2, z: cz + (along ? (cz > 0 ? -0.01 : 0.01) : 0) } }));
-      for (const h of [0.06, 3.1, 5.2]) parts.push(box({ w: w + (along ? 0 : 0.03), h: 0.09, d: d + (along ? 0.03 : 0), color: INK.steel, offset: { x: cx, y: y + h, z: cz } }));
+      const E = EDGE_LIGHT, edgeAt = { x: cx + (along ? 0 : Math.sign(-cx) * 0.01), y: y - K.slab / 2, z: cz + (along ? (cz > 0 ? -0.01 : 0.01) : 0) };
+      const edgeStrip = (height, depth, color, emissive) => glow.push(box({ w: along ? len - 0.02 : depth, h: height, d: along ? depth : len - 0.02, color, emissive, offset: edgeAt }));
+      edgeStrip(E.channelH, E.channelDepth, E.channel, 0);
+      edgeStrip(E.h, E.depth, E.lens, E.emission);
+      for (const h of [0.06, 3.1, 5.2]) parts.push(box({ w: w + (along ? 0 : 0.03), h: 0.09, d: d + (along ? 0.03 : 0), color: CURTAIN.transom, offset: { x: cx, y: y + h, z: cz } }));
       parts.push(box({ w: along ? len : 0.06, h: 0.06, d: along ? 0.06 : len, color: INK.steelLt, offset: { x: cx + (along ? 0 : Math.sign(cx) * 0.14), y: y + 1.07, z: cz + (along ? (cz > 0 ? 0.14 : -0.14) : 0) } }));
       for (let i = 0; i <= n; i++) {
         const t = i / n, px = ax + (bx - ax) * t, pz = az + (bz - az) * t;
-        parts.push(box({ w: along ? 0.08 : 0.13, h: H.h - y, d: along ? 0.13 : 0.08, color: INK.steel, offset: { x: px, y: (y + H.h) / 2, z: pz } }));
+        parts.push(box({ w: along ? 0.08 : 0.13, h: H.h - y, d: along ? 0.13 : 0.08, color: CURTAIN.post, offset: { x: px, y: (y + H.h) / 2, z: pz } }));
         // A handrail bracket off each post.
         parts.push(box({ w: along ? 0.04 : 0.14, h: 0.04, d: along ? 0.14 : 0.04, color: INK.steelDk, offset: { x: px + (along ? 0 : Math.sign(cx) * 0.07), y: y + 1.05, z: pz + (along ? (cz > 0 ? 0.07 : -0.07) : 0) } }));
       }
       glass.push(box({ w: along ? len - 0.02 : 0.02, h: H.h - y - 0.1, d: along ? 0.02 : len - 0.02, color: INK.glass, offset: { x: cx, y: (y + H.h) / 2, z: cz } }));
     }
+    const pierLights = flat(), P = PIER;
     for (const [x, z] of LAYOUT.columns) {
-      parts.push(box({ w: 0.36, h: y - K.slab - 0.22, d: 0.36, color: INK.steel, offset: { x, y: 0.12 + (y - K.slab - 0.22) / 2, z } }));
+      parts.push(box({ w: 0.36, h: y - K.slab - 0.22, d: 0.36, color: P.steel, offset: { x, y: 0.12 + (y - K.slab - 0.22) / 2, z } }));
       parts.push(box({ w: 0.52, h: 0.12, d: 0.52, color: INK.steelDk, offset: { x, y: 0.06, z } }), box({ w: 0.5, h: 0.1, d: 0.5, color: INK.steelDk, offset: { x, y: y - K.slab - 0.05, z } }));
+      const side = Math.abs(x) > ix, dir = -Math.sign(side ? x : z), at = side ? x : z, u = side ? z : x;
+      const top = y - K.slab - P.head, bottom = top - P.length;
+      const plate = (lift, half, margin, color, emission) => (side ? faceX : faceZ)(pierLights, at + dir * (P.half + lift), u - half, u + half, bottom + margin, top - margin, dir, color, emission);
+      plate(P.offset, P.plateHalf, 0, P.plate, 0);
+      plate(2 * P.offset, P.lensHalf, P.margin, P.lens, P.emission);
     }
+    glow.push(pierLights);
     // Under the deck, a strip of light along its soffit.
     for (const [a, b, c, d] of runs.slice(0, 3)) {
       const long = b - a > d - c;
@@ -321,7 +362,7 @@
       // The glass either side, from the stringer to the roof, on posts at its ends.
       glass.push(slab(x + s * 0.09, x + s * 0.11, 0, HALL.h - 0.1, S.z0, S.z1, INK.glass));
       for (const z of [S.z0, (S.z0 + S.z1) / 2, S.z1]) parts.push(box({ w: 0.1, h: HALL.h, d: 0.1, color: INK.steel, offset: { x: x + s * 0.1, y: HALL.h / 2, z } }));
-      glow.push(models.beam(x - s * 0.02, 0.2, S.z0, x - s * 0.02, DECK.y - 0.05, S.z1, 0.03, INK.teal, 1));
+      glow.push(models.beam(x - s * 0.02, 0.2, S.z0, x - s * 0.02, DECK.y - 0.05, S.z1, 0.03, EDGE_LIGHT.lens, EDGE_LIGHT.emission));
     }
     const panes = noShadow(merge(...glass));
     panes.glass = DECK.glass;

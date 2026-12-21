@@ -36,12 +36,16 @@
   };
   // In through the doors: a few steps onto the lobby, facing the overlook, the view behind it.
   const ARRIVAL = { position: { x: 0, y: DECK.y, z: HALL.z1 - 5 }, yaw: 0, pitch: 0.24, dist: 4.2 };
-  // Cool light from the ceiling and a soft key from over the lobby give the white panels and steel their form.
-  // The lower fill keeps the undersides distinct, with a pool of work light over each bay.
+  // The diffuse ceiling light leaves headroom for the bay lights. Neutral bounce keeps the vertical whites
+  // and the undersides of the equipment legible; the directional key still models the edges of the steel.
+  const HALL_LIGHT = {
+    sky: [0.57, 0.59, 0.61], ground: [0.50, 0.51, 0.52], key: [1, 0.99, 0.96], strength: 0.35,
+    ambientFloor: 0.44, diffuseFloor: 0.27, bloom: 0.29
+  };
   const RENDER_OPTS = {
-    clear: [0.66, 0.72, 0.77], sky: [0.91, 0.94, 0.96], ground: [0.44, 0.45, 0.46], direct: [1, 0.99, 0.96], directStrength: 0.35, ambientFloor: 0.44, diffuseFloor: 0.27,
+    clear: [0.66, 0.72, 0.77], sky: HALL_LIGHT.sky, ground: HALL_LIGHT.ground, direct: HALL_LIGHT.key, directStrength: HALL_LIGHT.strength, ambientFloor: HALL_LIGHT.ambientFloor, diffuseFloor: HALL_LIGHT.diffuseFloor,
     light: { x: 0.3, y: 0.9, z: 0.32 }, shadowCenter: { x: 0, y: 2, z: -7 }, shadowExtent: 40,
-    lights: new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8), lightCount: 0, bloomStrength: 0.32
+    lights: new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8), lightCount: 0, bloomStrength: HALL_LIGHT.bloom
   };
   // The fixed lights, [x, y, z, radius, r, g, b], carry the glow of the doors, the gowning arch and the air shower.
   const LIGHTS = [
@@ -49,9 +53,15 @@
     [0, 2.3, LOCK.arch.z, 6, 0.07, 0.16, 0.11],
     [0, 2.2, (LOCK.shower.z0 + LOCK.shower.z1) / 2, 5, 0.35, 0.5, 0.6]
   ];
-  // Each bay's work light falls away before the cross aisle, leaving the floor between the pools a little darker.
-  const WORK_LIGHT = { y: 4, radius: 7.5, rgb: [0.8, 0.86, 0.92] };
+  // On the epoxy directly below, the work light adds about 0.27/0.29/0.30 to the lighting factor.
+  // The radius and mounting height stay fixed: the dark breaks between bays are as important as the pools.
+  const WORK_LIGHT = { y: 4, radius: 7.5, rgb: [1.24, 1.32, 1.40] };
   const BAY_LIGHTS = BAYS.map(({ x, z }) => [x, WORK_LIGHT.y, z, WORK_LIGHT.radius, ...WORK_LIGHT.rgb]);
+  // Three concealed wall washers under the far deck, on the axes of the bays. Blue-white rather than another
+  // signal colour. Use only spare light slots, and never a partial set that would unbalance the end wall.
+  const WALL_WASH = { spacing: (LAYOUT.WING.front + LAYOUT.WING.back) / 2, drop: 1.32, offset: 1.65, radius: 6, rgb: [0.09, 0.34, 0.58] };
+  const REAR_LIGHTS = [-WALL_WASH.spacing, 0, WALL_WASH.spacing].map((x) =>
+    [x, DECK.y - DECK.slab - WALL_WASH.drop, HALL.z0 + HALL.wall + WALL_WASH.offset, WALL_WASH.radius, ...WALL_WASH.rgb]);
   // A softer pair lights the overlook on either side of the stair.
   const LOBBY_LIGHTS = [-4.6, 4.6].map((x) => [x, DECK.y + 3.2, DECK.lobby + 1.9, 7, 0.26, 0.29, 0.32]);
   // The Canvas 2D renderer paints faces far to near by their middles: the shell's big faces sort as if this much
@@ -222,6 +232,9 @@
     for (const l of LIGHTS) lamp(count++, ...l);
     for (let i = 0; i < BAY_LIGHTS.length; i += reduced ? 2 : 1) lamp(count++, ...BAY_LIGHTS[i]);
     if (!reduced) for (const l of LOBBY_LIGHTS) lamp(count++, ...l);
+    if (!reduced && count + REAR_LIGHTS.length <= BL.glRenderer.POINT_LIGHT_CAPACITY) {
+      for (let i = 0; i < REAR_LIGHTS.length; i++) lamp(count++, ...REAR_LIGHTS[i]);
+    }
     RENDER_OPTS.lightCount = count;
   };
 
