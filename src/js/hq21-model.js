@@ -120,14 +120,15 @@ window.BL.hq21Model = doorZ => {
   // The timber-lined walk to the door uses the same brick module as the room.
   // Keep its own seed so the cat, furniture and surrounding walls stay unchanged.
   section();
+  const jamb=1.19, inset=1.32-jamb;
   const start=4.425, span=doorZ-start, mid=start+span*.5;
   const bond=mulberry32(22);
   box(0,-.04,mid,2.68,.05,span,dark);
   box(0,3.82,mid,2.81,.09,span,walnut);
   for(let i=-5;i<=5;i++)box(i*.245,3.752,mid,.242,.069,span,i%2?"#885032":"#915739",wood,.004);
   for(const side of [-1,1]){
-    const wall=side*1.32;
-    box(side*1.358,1.88,mid,.066,3.79,span,"#8a6046",brick);
+    const wall=side*jamb;
+    box(side*(1.358-inset),1.88,mid,.066,3.79,span,"#8a6046",brick);
     const instances=[];
     for(let row=0;row<19;row++){
       for(let z=start;z<doorZ-.008;){
@@ -139,15 +140,15 @@ window.BL.hq21Model = doorZ => {
     }
     masonry.push({x:wall,y:2.28,z:mid,w:.03,h:1.3,d:span/2,instances});
     // Tongue-and-groove boards, a skirting board and a projecting cap rail.
-    for(let j=0;j<16;j++)box(side*1.314,.534,start+span*(j+.5)/16,.038,1.085,span/16-.003,j%3?oak:"#834629",wood,.004);
-    box(side*1.307,.091,mid,.064,.195,span,walnut,wood,.007);
-    box(side*1.301,1.043,mid,.092,.088,span,walnut,wood,.007);
-    box(side*1.303,1.092,mid,.103,.023,span,oak,wood,.004);
-    box(side*1.316,3.615,mid,.116,.236,span,walnut,wood,.008);
+    for(let j=0;j<16;j++)box(side*(1.314-inset),.534,start+span*(j+.5)/16,.038,1.085,span/16-.003,j%3?oak:"#834629",wood,.004);
+    box(side*(1.307-inset),.091,mid,.064,.195,span,walnut,wood,.007);
+    box(side*(1.301-inset),1.043,mid,.092,.088,span,walnut,wood,.007);
+    box(side*(1.303-inset),1.092,mid,.103,.023,span,oak,wood,.004);
+    box(side*(1.316-inset),3.615,mid,.116,.236,span,walnut,wood,.008);
     for(const z of [start+.092,mid,doorZ-.224]){
-      box(side*1.31,1.83,z,.16,3.69,.163,walnut,wood,.009);
-      box(side*1.309,.149,z,.179,.315,.195,oak,wood,.009);
-      box(side*1.31,3.463,z,.195,.118,.216,oak,wood,.009);
+      box(side*(1.31-inset),1.83,z,.16,3.69,.163,walnut,wood,.009);
+      box(side*(1.309-inset),.149,z,.179,.315,.195,oak,wood,.009);
+      box(side*(1.31-inset),3.463,z,.195,.118,.216,oak,wood,.009);
     }
   }
   for(const z of [start+.092,mid,doorZ-.224])box(0,3.645,z,2.67,.25,.172,oak,wood,.009);
@@ -564,11 +565,11 @@ window.BL.hq21Model = doorZ => {
     for(let k=0;k<5;k++)oval(x+.022*sin(k*1.257),y+.021*cos(k*1.257),z,.019,.017,.016,cream,cloth,k,8);
   }
   obstacle(-2.715,-.724,.53,1.244);
-  // Preserve the 2.6 m walking width independently of the voxel grid.
-  for(const sign of [-1,1])hits.push([sign*1.42-.12,sign*1.42+.12,start,doorZ,4.2]);
-  return {parts,hits,hearth,chairs,tail,catHead,sections,patch,masonry};
+  // Match the solid sides to the two posts either side of the clear aisle.
+  for(const sign of [-1,1])hits.push([sign*(jamb+.04)-.12,sign*(jamb+.04)+.12,start,doorZ,4.2]);
+  return {parts,hits,hearth,chairs,tail,catHead,sections,patch,masonry,jamb};
 };
-window.BL.hq21Pass = (gl,model,image,patio) => {
+window.BL.hq21Pass = (gl,model,image,patio,fromEye,applyView,modelToWorld) => {
   "use strict";
 const {parts,hits,hearth,chairs,tail,catHead,sections,patch,masonry}=model, {mat4:M,clamp}=BL.math;
 const vs=`#version 300 es
@@ -578,7 +579,9 @@ layout(location=2)in float mat;
 layout(location=3)in vec3 normal;
 layout(location=4)in vec4 brick;
 layout(location=5)in vec3 clay;
-uniform mat4 vp;
+uniform mat4 room;
+uniform vec3 uEye;
+${fromEye}
 uniform vec3 faceMotion;
 uniform mat4 joints[${tail.joints.length}];
 uniform vec4 tip;
@@ -592,11 +595,11 @@ void main(){
    float direction=sign(brick.w);
    p.x+=brick.x+sign(p.x)*(brick.z-.5);
    p.y+=brick.y;
-   p.z=direction*(p.z+(abs(brick.w)>2.?1.32:side?3.:4.5));
+   p.z=direction*(p.z+(abs(brick.w)>2.?${model.jamb}:side?3.:4.5));
    n.z*=direction;
    if(side){p=p.zyx;n=n.zyx;}
    c=clay*(color.r/230.);m=2;
-   gl_Position=vp*vec4(p,1.);
+   gl_Position = uViewProj * vec4(fromEye(room, p), 1.0);
    return;
  }
  if(m==8 && p.z>1. && p.x>2.3 && p.y<1.08){
@@ -633,7 +636,7 @@ void main(){
    vec2 d=p.xz-tip.xz;
    p.y-=.011*tip.w*exp(-dot(d,d)*172.);
  }
- gl_Position=vp*vec4(p,1.);
+ gl_Position = uViewProj * vec4(fromEye(room, p), 1.0);
 }`;
 const fs=`#version 300 es
 precision highp float;
@@ -796,14 +799,16 @@ const prog=gl.createProgram();
 function shader(type,src){
  const s=gl.createShader(type);
  gl.shaderSource(s,src);gl.compileShader(s);
- if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));
+ if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){const message=gl.getShaderInfoLog(s);gl.deleteShader(s);gl.deleteProgram(prog);throw Error(message);}
  gl.attachShader(prog,s); gl.deleteShader(s);
 }
 shader(gl.VERTEX_SHADER,vs);shader(gl.FRAGMENT_SHADER,fs);gl.linkProgram(prog);
-if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
+if(!gl.getProgramParameter(prog,gl.LINK_STATUS)){const message=gl.getProgramInfoLog(prog);gl.deleteProgram(prog);throw Error(message);}
 gl.useProgram(prog);
 const uniform=name=>gl.getUniformLocation(prog,name);
-const vp=uniform("vp"),cam=uniform("eye"),clock=uniform("time"),day=uniform("day"),flick=uniform("flick");
+const program={u:{uViewProj:uniform("uViewProj"),uEye:uniform("uEye")}};
+gl.uniformMatrix4fv(uniform("room"),false,modelToWorld);
+const cam=uniform("eye"),clock=uniform("time"),day=uniform("day"),flick=uniform("flick");
 // Keep the furniture ahead of the walls for early depth rejection. Adjacent
 // visible sections share a draw, even when several are in the camera frustum.
 const ranges=new Uint32Array(2*sections.length);
@@ -1017,7 +1022,7 @@ function animateTail(now){
  gl.uniform4f(tip,x,y,z,press*strength);
 }
 
-function render(roomMatrix,eye,brightness){
+function render(roomMatrix,eye,brightness,eyeViewProj,worldEye){
  gl.useProgram(prog);
  gl.bindVertexArray(vao);
  for(let i=4;i>=0;i--){
@@ -1025,7 +1030,7 @@ function render(roomMatrix,eye,brightness){
    gl.bindTexture(gl.TEXTURE_2D,textures[i]);
  }
  matrix.set(roomMatrix);
- gl.uniformMatrix4fv(vp,false,matrix);
+ applyView(program,eyeViewProj,worldEye);
  gl.uniform3f(cam,eye.x,eye.y,eye.z);
  collectRanges(eye);
  const ms=performance.now();

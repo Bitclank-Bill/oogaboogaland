@@ -367,6 +367,10 @@ for the owner's sleeping Ooga. Other sleepers beam to free beds with their
 gear, using the existing outdoor overflow when needed. An unused reservation
 on an open door restores the bunk and ladder.
 
+HQ 21 has a built-in fireside interior on WebGL for an active permanent claim
+without a preset. Visitors can sit in either chair. The assigned Ooga can sleep
+in the wider bed. Canvas and failed loads keep the ordinary room.
+
 Only when every eligible bedroom has a permanent claim can an inactive room
 reopen. More than 30 days must have passed since both the last signed-in visit
 and the latest activity across OogaBoogaX projects. OBL checks a fresh

@@ -4586,11 +4586,11 @@ const DEFER_SCENES = [
   [/^hangar-scene$/, ["hangar"]], [/^keep-scene$/, ["keep", "keephalls", "bifrost"]], [/^bifrost-scene$/, ["bifrost", "hub"]], [/^cloud-hopper$/, ["arcade", "hub"]], [/^halloween/, ["arcade"]],
   [/^deep-scene$/, ["deep"]], [/^cleanroom-scene$/, ["cleanroom"]], [/^arcade$/, ["arcade", ...CARNIVAL, ...RETRO]], [/^arcade-scene$/, ["arcade"]], [/^carnival-scene$/, [...CARNIVAL, ...RETRO]],
   [/^factory-scene$/, ["factory", "hangar"]], [/^race/, ["race"]], [/^orbit/, ["orbit"]], [/^mine/, ["mine"]], [/^drop/, ["drop"]], [/^block-(scene|viewer)$/, ["block"]],
-  [/^terrain-cache$|^hq-den$|^hq-office$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]]
+  [/^terrain-cache$|^hq-den$|^hq-office$|^hq-hearth$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]]
 ];
 // The eager scripts that belong to some scenes, from docs/testing.md's table; a file matching several takes them all.
 const SCENE_FILES = [
-  [/^(scene-hub|duel|duel-rules|voice-blend|bca-models|critters|chain|mempool|npc-paths|npc-ghosts|pilot)\.js$|^(hub-|repo-island|repo-feed|headquarters|pool-|totem-|weather|jumbotron)/, ["hub"]],
+  [/^(scene-hub|duel|duel-rules|voice-blend|bca-models|critters|chain|mempool|npc-paths|npc-ghosts|pilot)\.js$|^(hub-|hq21|repo-island|repo-feed|headquarters|pool-|totem-|weather|jumbotron)/, ["hub"]],
   [/^outdoor-(scope|voice)\.js$/, ["hub", "dsb"]], [/^timechain-(models|gate|rooms)\.js$/, ["hub", "timechain"]],
   [/^(scene-lab|lab-(?!doors))/, ["lab"]], [/^lab-doors\.js$/, ["cleanroom", "hub"]],
   [/^(agent|clanker-model|clanker-body|clanker-dress|clankers|clanker-play)\.js$/, ["hub", "arcade", "factory", "hangar", "poker", "block"]],
@@ -23935,6 +23935,45 @@ const hubDenBlock = { name: "hq den new block", why: "rule: the decorative miner
   record("hq den: a block on the island's feed turns the miner's screen from its hash rate to NEW BLOCK for ten seconds, then back",
     r.quiet.idle && !r.quiet.block && r.block.block && !r.block.idle && r.block.words === "NEW BLOCK" && r.after.idle && !r.after.block, JSON.stringify(r));
 } };
+// Use the live claim reader and the driver's own roster assignment.
+const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule: only a plain permanent claim dresses HQ 21, only its assigned Ooga can sleep there, and withdrawing the claim restores the shared room", run: async (b, site) => {
+  const cold = await b.evaluate(`(async () => {
+    const B = __ooga, H = B.headquarters, room = H.rooms.find(r => r.roomKey === "HQ-21"), key = room.roomKey;
+    const player = B.pilot.player, owner = BL.characters.ownerOf(player.traits.name);
+    const beds = H.mattresses.filter(b => b.room === room), bed = beds.find(b => !b.bunk);
+    const boxes = bed.collisionBoxes, count = H.solids.props.stats.nodes, seats = () => H.seats.filter(s => s.hearthChair);
+    const claim = async rooms => {
+      const saved = window.fetch;
+      window.fetch = (path, options) => path === "/api/characters/published?rooms=1"
+        ? Promise.resolve(Response.json({ keys: [key], rooms, now: Math.floor(Date.now() / 1000) })) : saved(path, options);
+      try { await H.mainRooms.refresh(); } finally { window.fetch = saved; }
+      B.advance(.1, 1 / 30);
+    };
+    const claimed = [{ owner, key, layout: { room: key, format: 1 } }];
+    window.__hearth = { claim, claimed, seats, bed, boxes, count, player };
+    await claim([{ owner, key, expiresAt: Math.floor(Date.now() / 1000) + 3600 }]);
+    B.pilot.navigate({ position: { x: room.x, y: room.floor, z: room.z }, yaw: -room.angle, pitch: .2, dist: 3 });
+    B.advance(.2, 1 / 30);
+    return bed.privateRoom && !seats().length && !BL.deferred.present("hq-hearth");
+  })()`);
+  await b.evaluate(`__hearth.claim(__hearth.claimed)`);
+  for (let i = 0; i < 120 && !await b.evaluate(`__hearth.seats().length`); i++) {
+    await b.sleep(40);
+    await b.evaluate(`__ooga.advance(.025, 1 / 60)`);
+  }
+  const result = await b.evaluate(`(async () => {
+    const { claim, claimed, seats, bed, boxes, count, player } = __hearth, B = __ooga;
+    const paired = seats().length === 2 && seats().some(s => s.adult) && seats().some(s => !s.adult);
+    const assigned = B.crew.mayUseBed(bed, player) && !B.crew.mayUseBed(bed, {}) && bed.collisionBoxes !== boxes;
+    await claim(claimed);
+    const stable = seats().length === 2;
+    await claim([]);
+    return { paired, assigned, stable, restored: !seats().length && !bed.privateRoom && bed.collisionBoxes === boxes
+      && B.headquarters.solids.props.stats.nodes === count };
+  })()`);
+  record("hub hosted hearth: a hold stays plain, one download gives the claimant a double bed and two seats, and removal restores the room",
+    cold && Object.values(result).every(Boolean) && site.fetched.filter(chunkOf("hq-hearth")).length === 1, JSON.stringify({ cold, result }));
+} };
 // The dressed room on the hosted page a visitor gets, its code fetched as it is neared, then the round trip with it up.
 const hubHostedDenRoom = { name: "hub hosted den room", label: "den room", why: "rule: the dressed room on the hosted page is fetched and readied on approach, unchanged in structure, run only in view and names blocks NEW BLOCK; contract: the island left and entered again with it up", run: async (b, site) => {
   for (const step of [hubDenReady, hubDenView, hubDenBlock, trip("hub")]) await step.run(b);
@@ -24564,7 +24603,7 @@ const secretColdStorageHosted = { name: "secret cold storage hosted", refuse: "/
     again.open && again.jet && opened.end === "left" && there.scene === "poker" && there.ooga === "portlandhodl" && there.salon === -1 && there.fromTube <= 0.5 && there.facing <= 0.3,
     JSON.stringify({ again, opened, there, asked: asked() }));
 } };
-for (const [id, step, path] of [["hub", hubHostedOptionalGame, "/"], ["hub", hubHostedDen, "/"], ["hub", hubHostedDenRoom, "/"], ["orbit", orbitHosted, "/oogaorbit"], ["orbit", orbitHostedDeploy, "/oogaorbit"], ["arcade", arcadeHostedDrop, "/oogaarcade"], ["factory", hostedShield("factory"), "/"], ["bifrost", hostedShield("bifrost"), "/"], ["bifrost", secretColdStorageHosted, "/"]]) {
+for (const [id, step, path] of [["hub", hubHostedOptionalGame, "/"], ["hub", hubHostedDen, "/"], ["hub", hubHostedDenRoom, "/"], ["hub", hubHostedHearth, "/"], ["orbit", orbitHosted, "/oogaorbit"], ["orbit", orbitHostedDeploy, "/oogaorbit"], ["arcade", arcadeHostedDrop, "/oogaarcade"], ["factory", hostedShield("factory"), "/"], ["bifrost", hostedShield("bifrost"), "/"], ["bifrost", secretColdStorageHosted, "/"]]) {
   if (ONLY && !onlyMatches(step.name)) continue;
   tasks.push({ name: `${id} hosted${step.gone ? " deploy" : ""}${step.label ? ` ${step.label}` : ""}`, scene: id, perf: false, hosted: true, run: async (files) => {
     const site = await hostedSite(files);
