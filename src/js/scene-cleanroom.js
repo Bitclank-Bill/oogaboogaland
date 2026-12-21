@@ -36,20 +36,24 @@
   };
   // In through the doors: a few steps onto the lobby, facing the overlook, the view behind it.
   const ARRIVAL = { position: { x: 0, y: DECK.y, z: HALL.z1 - 5 }, yaw: 0, pitch: 0.24, dist: 4.2 };
-  // The hall's light: bright and even, a little cool, as a clean room's is, with a soft key from over the lobby so
-  // what stands on the floor grounds itself; and no haze.
+  // Cool light from the ceiling and a soft key from over the lobby give the white panels and steel their form.
+  // The lower fill keeps the undersides distinct, with a pool of work light over each bay.
   const RENDER_OPTS = {
-    clear: [0.78, 0.83, 0.86], sky: [0.84, 0.86, 0.88], ground: [0.74, 0.76, 0.78], direct: [1, 1, 0.96], directStrength: 0.24, ambientFloor: 0.78,
-    light: { x: 0.3, y: 0.86, z: 0.4 }, shadowCenter: { x: 0, y: 2, z: -7 }, shadowExtent: 40,
-    lights: new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8), lightCount: 0, bloomStrength: 0.3
+    clear: [0.66, 0.72, 0.77], sky: [0.91, 0.94, 0.96], ground: [0.44, 0.45, 0.46], direct: [1, 0.99, 0.96], directStrength: 0.35, ambientFloor: 0.44, diffuseFloor: 0.27,
+    light: { x: 0.3, y: 0.9, z: 0.32 }, shadowCenter: { x: 0, y: 2, z: -7 }, shadowExtent: 40,
+    lights: new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8), lightCount: 0, bloomStrength: 0.32
   };
-  // The fixed lights, [x, y, z, radius, r, g, b]: the doors' glow on the lobby, the arch's, the air shower's, and one
-  // under each side of the deck.
+  // The fixed lights, [x, y, z, radius, r, g, b], carry the glow of the doors, the gowning arch and the air shower.
   const LIGHTS = [
     [0, DECK.y + 2.4, HALL.z1 - 1.4, 8, 0.25, 0.6, 0.52],
-    [0, 2.3, LOCK.arch.z, 6, 0.2, 0.6, 0.5],
+    [0, 2.3, LOCK.arch.z, 6, 0.07, 0.16, 0.11],
     [0, 2.2, (LOCK.shower.z0 + LOCK.shower.z1) / 2, 5, 0.35, 0.5, 0.6]
   ];
+  // Each bay's work light falls away before the cross aisle, leaving the floor between the pools a little darker.
+  const WORK_LIGHT = { y: 4, radius: 7.5, rgb: [0.8, 0.86, 0.92] };
+  const BAY_LIGHTS = BAYS.map(({ x, z }) => [x, WORK_LIGHT.y, z, WORK_LIGHT.radius, ...WORK_LIGHT.rgb]);
+  // A softer pair lights the overlook on either side of the stair.
+  const LOBBY_LIGHTS = [-4.6, 4.6].map((x) => [x, DECK.y + 3.2, DECK.lobby + 1.9, 7, 0.26, 0.29, 0.32]);
   // The Canvas 2D renderer paints faces far to near by their middles: the shell's big faces sort as if this much
   // farther, behind what stands in the hall.
   const SHELL_BIAS = 10, GLASS_BIAS = 4;
@@ -145,6 +149,11 @@
     const shell = CM.shell(), deck = CM.deck(), stair = CM.stair(), air = CM.airlock(), lobby = CM.lobby();
     const far = canvas2d ? { depthBias: SHELL_BIAS } : null;
     add(shell.floor, far); add(shell.walls, far); add(shell.roof, far); add(shell.trim);
+    // The satin floor reflects the hall where a second draw of the room is affordable.
+    if (renderer.kind === "webgl2" && !COARSE && renderer.quality !== "low") {
+      const gloss = CM.glossFloor();
+      s.gloss = add(gloss, { position: gloss.at, rotation: { x: -Math.PI / 2, y: 0, z: 0 }, sightHidden: true });
+    }
     s.roofGlow = add(shell.glow, { sightHidden: true });
     add(deck.flat); add(deck.floor, far); add(deck.glow, { sightHidden: true });
     add(stair.flat); add(stair.glow, { sightHidden: true });
@@ -208,8 +217,12 @@
     l[o] = x; l[o + 1] = y; l[o + 2] = z; l[o + 3] = radius; l[o + 4] = r; l[o + 5] = g; l[o + 6] = b; l[o + 7] = 0;
   };
   const lightUp = () => {
-    LIGHTS.forEach((l, i) => lamp(i, ...l));
-    RENDER_OPTS.lightCount = LIGHTS.length;
+    const reduced = COARSE || renderer.quality === "low";
+    let count = 0;
+    for (const l of LIGHTS) lamp(count++, ...l);
+    for (let i = 0; i < BAY_LIGHTS.length; i += reduced ? 2 : 1) lamp(count++, ...BAY_LIGHTS[i]);
+    if (!reduced) for (const l of LOBBY_LIGHTS) lamp(count++, ...l);
+    RENDER_OPTS.lightCount = count;
   };
 
   // The floor an Ooga walks here (`cleanroomModels`): its ground, a step along it on foot, and the same in the air

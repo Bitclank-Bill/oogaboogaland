@@ -17,15 +17,15 @@
   const { mulberry32 } = math;
   const D = BL.labDoors.DOOR, picture = BL.labDoors.picture;
 
-  // The clean room's colours: white panels on a pale seam, a light epoxy floor, stainless steel, graphite for what is
+  // The clean room's colours: white panels on a cool seam, a satin grey-blue epoxy floor, stainless steel, graphite for what is
   // meant to recede, and EntropyLab's own accents (its orange, the green it marks safe and public things with, the red
   // of private ones, the blue of its values).
   const INK = {
-    panel: ["#eef1f3", "#e6eaed", "#f2f4f5"], seam: "#b4bec6", skirt: "#b8c2ca", floor: ["#a9b5be", "#a2afb8", "#b0bbc3"], floorSeam: "#8c99a3",
-    ceiling: ["#f2f5f6", "#eaeef0"], filter: "#b9c4cc", steel: "#b9c2ca", steelDk: "#7f8a94", steelLt: "#dde3e8", graphite: "#262c33", slate: "#3a424b",
-    deck: ["#9fabb5", "#98a5af"], fascia: "#f4f6f7", glass: "#e6f4f6", frost: "#eaf7f8",
+    panel: ["#f4f7f9", "#eaeff2", "#f7f9fa"], seam: "#97a5b0", skirt: "#5f707c", floor: ["#8c9ca7", "#8798a3", "#91a1ab"], floorSeam: "#6f808c",
+    ceiling: ["#e3e9ed", "#dde4e9"], filter: "#8b9ca8", steel: "#a9b6c0", steelDk: "#55697a", steelLt: "#e3eaef", graphite: "#1e2830", slate: "#33434f",
+    deck: ["#7f8e99", "#788893"], fascia: "#eef2f4", glass: "#d6eef3", frost: "#eaf7f8",
     orange: "#ff9900", amber: "#d8892b", green: "#26b54c", red: "#ff4438", blue: "#3b9eff", teal: "#58f0c0", yellow: "#f5c518", ink: "#0f151c", paper: "#eef6f8",
-    light: "#f6fbff", mat: "#3f7fd6", rock: ["#3b3f45", "#34383e", "#42464c"], rockFloor: "#e9ecef"
+    light: "#f4f9ff", mat: "#3f7fd6", rock: ["#3b3f45", "#34383e", "#42464c"], rockFloor: "#e9ecef"
   };
   const FONT = '"Helvetica Neue", Helvetica, Arial, sans-serif', SERIF = '"Iowan Old Style", Palatino, Georgia, serif';
 
@@ -146,7 +146,10 @@
   // A wall's run of sandwich panels with their faces on the plane `at` across `axis`, the hall toward `dir`: columns
   // `PANEL.w` wide from `u0` to `u1` and rows `PANEL.h` high from `y0` to `y1`, flush, a hair's seam between them, over
   // a coved skirting where the run starts at the floor.
-  const PANEL = { w: 1.2, h: 3, gap: 0.03, skirt: 0.14 };
+  const PANEL = { w: 1.2, h: 3, gap: 0.03, skirt: 0.14, face: 0.015 };
+  // The plinth seals the foot of each solid wall, and the service band carries a narrow light below the ceiling.
+  const PLINTH = { h: 0.18, depth: 0.03, lip: 0.015, edge: "#c9d4db" };
+  const SERVICE = { bottom: 1.05, top: 0.75, depth: 0.04, strip: 0.035, light: "#e2f3fb", emission: 0.55 };
   const panels = (g, rand, axis, at, dir, u0, u1, y0, y1) => {
     const face = axis === "x" ? (a, b, c, d, color) => faceX(g, at, a, b, c, d, dir, color) : (a, b, c, d, color) => faceZ(g, at, a, b, c, d, dir, color);
     face(u0, u1, y0, y1, INK.seam);
@@ -154,20 +157,32 @@
       const b = Math.min(u + PANEL.w, u1);
       for (let y = y0; y < y1 - 0.01;) {
         const top = Math.min(y1, y === y0 && y0 === 0 ? PANEL.skirt : y + PANEL.h - (y === PANEL.skirt ? PANEL.skirt : 0));
-        (axis === "x" ? faceX : faceZ)(g, at + dir * 0.015, u + PANEL.gap / 2, b - PANEL.gap / 2, y + (y > y0 ? PANEL.gap / 2 : 0), top - PANEL.gap / 2, dir, y === 0 && y0 === 0 ? INK.skirt : pick(rand, INK.panel));
+        (axis === "x" ? faceX : faceZ)(g, at + dir * PANEL.face, u + PANEL.gap / 2, b - PANEL.gap / 2, y + (y > y0 ? PANEL.gap / 2 : 0), top - PANEL.gap / 2, dir, y === 0 && y0 === 0 ? INK.skirt : pick(rand, INK.panel));
         y = top;
       }
     }
   };
-  // The lab floor: light epoxy in broad tiles, a shade apart, on a seam; the deck's floor likewise, in its own tones.
-  const tiles = (g, rand, x0, x1, z0, z1, y, tones, size, seam) => {
+  // The lab floor has broad epoxy tiles with sealed joints; the deck and the room past the doors keep wider seams.
+  const tiles = (g, rand, x0, x1, z0, z1, y, tones, size, seam, edge = 0.012) => {
     up(g, x0, x1, z0, z1, y - 0.004, seam);
-    for (let x = x0; x < x1 - 0.01; x += size) for (let z = z0; z < z1 - 0.01; z += size) up(g, x + 0.012, Math.min(x + size, x1) - 0.012, z + 0.012, Math.min(z + size, z1) - 0.012, y, pick(rand, tones));
+    for (let x = x0; x < x1 - 0.01; x += size) for (let z = z0; z < z1 - 0.01; z += size) up(g, x + edge, Math.min(x + size, x1) - edge, z + edge, Math.min(z + size, z1) - edge, y, pick(rand, tones));
   };
+  // The reflector lies above the epoxy and below the aisle paint, short of the walls and the lobby.
+  const GLOSS = { y: 0.004, inset: 0.2, strength: 0.26 };
+  const glossFloor = cached(() => {
+    const H = HALL, x0 = H.x0 + H.wall + GLOSS.inset, x1 = H.x1 - H.wall - GLOSS.inset;
+    const z0 = H.z0 + H.wall + GLOSS.inset, z1 = DECK.lobby - GLOSS.inset, w = (x1 - x0) / 2, h = (z1 - z0) / 2;
+    return { verts: [-w, -h, 0, w, -h, 0, w, h, 0, -w, h, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [],
+      castShadow: false, reflector: true, restGloss: true, gloss: GLOSS.strength, at: { x: (x0 + x1) / 2, y: GLOSS.y, z: (z0 + z1) / 2 } };
+  });
+  // The ceiling fittings sit in successive shallow layers below the panel faces, nearest the floor last.
+  const CEILING = { step: 2.4, emission: 0.1, drop: 0.006, layer: 0.006 };
+  const DIFFUSER = { x: 0.75, z: 0.25, frame: 0.09, bezel: 0.035, housing: "#4f6170", edge: "#c3d0d9", emission: 1 };
+  const FILTER = { x: 0.45, z: 0.3, rim: 0.055, bars: 5, line: 0.022, frame: "#52646f", grille: "#b8c6cf" };
   const shell = cached(() => {
     const rand = mulberry32(11), H = HALL, floor = flat(), walls = flat(), roof = flat(), glow = flat(), trim = [];
     const x0 = H.x0 + H.wall, x1 = H.x1 - H.wall, z0 = H.z0 + H.wall, z1 = H.z1;
-    tiles(floor, rand, x0, x1, z0, DECK.lobby, 0, INK.floor, 2.4, INK.floorSeam);
+    tiles(floor, rand, x0, x1, z0, DECK.lobby, 0, INK.floor, 2.4, INK.floorSeam, 0.005);
     // The walls: the two sides and the back from the floor to the roof, the front from the lobby's deck up with the
     // doors' opening left out, and under the lobby the plant room's wall.
     panels(walls, rand, "x", x0, 1, z0, z1, 0, H.h);
@@ -176,13 +191,56 @@
     const dw = ROOM.w / 2 + 0.05, dh = DECK.y + ROOM.h + 0.05, sw = STAIR.half + 0.2;
     panels(walls, rand, "z", z1, -1, x0, -dw, DECK.y, H.h); panels(walls, rand, "z", z1, -1, dw, x1, DECK.y, H.h); panels(walls, rand, "z", z1, -1, -dw, dw, dh, H.h);
     panels(walls, rand, "z", DECK.lobby, -1, x0, -sw, 0, DECK.y - DECK.slab); panels(walls, rand, "z", DECK.lobby, -1, sw, x1, 0, DECK.y - DECK.slab);
-    // The roof: a grid of panels with filter faces set in it on every other bay, and flush light panels between them.
-    const step = 2.4;
+    // The plinth follows the solid walls on both levels, stopping at the stair and the steel reveals of the doors.
+    const base = PANEL.face + PLINTH.depth, band = PANEL.face + SERVICE.depth;
+    const wallSlab = (axis, at, dir, a, b, lo, hi, depth, color) => {
+      const edge = at + dir * depth;
+      trim.push(axis === "x" ? slab(at, edge, lo, hi, a, b, color) : slab(a, b, lo, hi, at, edge, color));
+    };
+    const plinth = (axis, at, dir, a, b, y) => {
+      const top = y + PLINTH.h;
+      wallSlab(axis, at, dir, a, b, y, top - PLINTH.lip, base, INK.skirt);
+      wallSlab(axis, at, dir, a, b, top - PLINTH.lip, top, base, PLINTH.edge);
+    };
+    // The service band runs round the outside walls above the deck, away from its glass and the low return grilles.
+    const service = (axis, at, dir, a, b) => {
+      const lo = H.h - SERVICE.bottom, hi = H.h - SERVICE.top;
+      wallSlab(axis, at, dir, a, b, lo, hi, band, INK.slate);
+      (axis === "x" ? faceX : faceZ)(glow, at + dir * (band + 0.003), a, b, lo, lo + SERVICE.strip, dir, SERVICE.light, SERVICE.emission);
+    };
+    for (const [x, dir] of [[x0, 1], [x1, -1]]) {
+      plinth("x", x, dir, z0, DECK.lobby, 0);
+      plinth("x", x, dir, z0, z1, DECK.y);
+      service("x", x, dir, z0, z1);
+    }
+    for (const y of [0, DECK.y]) plinth("z", z0, 1, x0 + base, x1 - base, y);
+    service("z", z0, 1, x0 + band, x1 - band);
+    plinth("z", DECK.lobby, -1, x0 + base, -sw, 0);
+    plinth("z", DECK.lobby, -1, sw, x1 - base, 0);
+    plinth("z", z1, -1, x0 + base, -dw - 0.12, DECK.y);
+    plinth("z", z1, -1, dw + 0.12, x1 - base, DECK.y);
+    // The roof has a grid of quiet panels with framed filters and recessed light fittings between them.
+    const step = CEILING.step, frameY = H.h - CEILING.drop, faceY = frameY - CEILING.layer, frontY = faceY - CEILING.layer;
     for (let x = x0, i = 0; x < x1 - 0.01; x += step, i++) for (let z = z0, k = 0; z < z1 - 0.01; z += step, k++) {
       const a = Math.min(x + step, x1), b = Math.min(z + step, z1);
-      down(roof, x + 0.02, a - 0.02, z + 0.02, b - 0.02, H.h, pick(rand, INK.ceiling), 0.45);
-      if ((i + k) % 2 === 0) down(roof, x + 0.45, a - 0.45, z + 0.3, b - 0.3, H.h - 0.012, INK.filter);
-      else if (i % 2 === 0) down(glow, x + 0.75, a - 0.75, z + 0.25, b - 0.25, H.h - 0.014, INK.light, 1);
+      down(roof, x + 0.02, a - 0.02, z + 0.02, b - 0.02, H.h, pick(rand, INK.ceiling), CEILING.emission);
+      // A clipped cell keeps its plain panel where there is too little room for the fitting.
+      if ((i + k) % 2 === 0) {
+        const F = FILTER, left = x + F.x, right = a - F.x, near = z + F.z, far = b - F.z;
+        if (right - left <= 2 * F.rim || far - near <= 2 * F.rim + (F.bars + 1) * F.line) continue;
+        down(roof, left, right, near, far, frameY, F.frame);
+        down(roof, left + F.rim, right - F.rim, near + F.rim, far - F.rim, faceY, INK.filter);
+        for (let j = 1; j <= F.bars; j++) {
+          const at = near + F.rim + (far - near - 2 * F.rim) * j / (F.bars + 1);
+          down(roof, left + F.rim, right - F.rim, at - F.line / 2, at + F.line / 2, frontY, F.grille);
+        }
+      } else if (i % 2 === 0) {
+        const L = DIFFUSER, left = x + L.x, right = a - L.x, near = z + L.z, far = b - L.z;
+        if (right <= left || far <= near) continue;
+        down(roof, left - L.frame, right + L.frame, near - L.frame, far + L.frame, frameY, L.housing);
+        down(roof, left - L.bezel, right + L.bezel, near - L.bezel, far + L.bezel, faceY, L.edge);
+        down(glow, left, right, near, far, frontY, INK.light, L.emission);
+      }
     }
     down(roof, x0, x1, z0, z1, H.h + 0.02, INK.seam);
     // Low in the side walls, the return grilles: stainless louvres every few panels.
@@ -199,7 +257,7 @@
   // floor, stainless columns under that edge, and on it the curtain wall: posts from the deck to the roof with two
   // transoms and a handrail, and the glass between them (`glass`, its own mesh). The lobby's stretch is open where the
   // stair goes down.
-  const POST = 2.3;
+  const POST = 2.3, EDGE_LIGHT = { h: 0.025, depth: 0.03, emission: 1 };
   const deck = cached(() => {
     const rand = mulberry32(23), H = HALL, K = DECK, parts = [], glass = [], glow = [], floor = flat();
     const x0 = H.x0 + H.wall, x1 = H.x1 - H.wall, z0 = H.z0 + H.wall, z1 = H.z1, ix = H.x1 - K.w, iz = H.z0 + K.w, y = K.y;
@@ -216,7 +274,7 @@
       const len = Math.hypot(bx - ax, bz - az), along = Math.abs(bx - ax) > Math.abs(bz - az), n = Math.max(1, Math.round(len / POST));
       const cx = (ax + bx) / 2, cz = (az + bz) / 2, w = along ? len : 0.07, d = along ? 0.07 : len;
       // The fascia's line of light, the sill, the transoms and the handrail.
-      glow.push(box({ w: along ? len - 0.02 : 0.03, h: 0.05, d: along ? 0.03 : len - 0.02, color: INK.teal, emissive: 1, offset: { x: cx + (along ? 0 : Math.sign(-cx) * 0.01), y: y - K.slab / 2, z: cz + (along ? (cz > 0 ? -0.01 : 0.01) : 0) } }));
+      glow.push(box({ w: along ? len - 0.02 : EDGE_LIGHT.depth, h: EDGE_LIGHT.h, d: along ? EDGE_LIGHT.depth : len - 0.02, color: INK.teal, emissive: EDGE_LIGHT.emission, offset: { x: cx + (along ? 0 : Math.sign(-cx) * 0.01), y: y - K.slab / 2, z: cz + (along ? (cz > 0 ? -0.01 : 0.01) : 0) } }));
       for (const h of [0.06, 3.1, 5.2]) parts.push(box({ w: w + (along ? 0 : 0.03), h: 0.09, d: d + (along ? 0.03 : 0), color: INK.steel, offset: { x: cx, y: y + h, z: cz } }));
       parts.push(box({ w: along ? len : 0.06, h: 0.06, d: along ? 0.06 : len, color: INK.steelLt, offset: { x: cx + (along ? 0 : Math.sign(cx) * 0.14), y: y + 1.07, z: cz + (along ? (cz > 0 ? 0.14 : -0.14) : 0) } }));
       for (let i = 0; i <= n; i++) {
@@ -759,5 +817,5 @@
   const cleanSide = (x, z, feet) => feet < DECK.y - 1 && !(z > LOCK.bench.z && Math.abs(x) < (z > LOCK.z1 ? STAIR.half + 0.02 : LOCK.half + 0.3));
 
   BL.cleanroomModels = { LAYOUT, INK, FONT, SERIF, STEP, GATES, setGate, furnish, floorOf, supportAt, clearAt, walkable, cleanSide, RING, ringNear, ringSide, ringAt, BLINDS, sight, totemAt, TOTEM,
-    shell, deck, stair, airlock, lockDoor, lockLamp, archRing, copyRoom, meadow, lobby, floorMarks, MARK, AISLES, hatch, totem, totemFace, slab, flat, up, down, faceX, faceZ, quad };
+    shell, glossFloor, deck, stair, airlock, lockDoor, lockLamp, archRing, copyRoom, meadow, lobby, floorMarks, MARK, AISLES, hatch, totem, totemFace, slab, flat, up, down, faceX, faceZ, quad };
 })();
