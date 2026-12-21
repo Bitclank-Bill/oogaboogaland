@@ -4270,8 +4270,10 @@
       setVec(rest.rotation, 0, bed.node ? bed.node.rotation.y : (bed.ry || 0) - Math.PI / 2, 0);
       rest.visible = cave.root.visible && !bed.outdoor;
       rest.matrixLiving = !!cave.root.matrixLiving;
-      parts.club.visible = cave.weapon.primaryOwned;
-      parts.gun.visible = cave.weapon.secondaryOwned;
+      // The hearth bed has a solid headboard. Stow both weapons out
+      // of sight, keeping their normal parents for the wake-up path.
+      parts.club.visible = cave.weapon.primaryOwned && !bed.hearth;
+      parts.gun.visible = cave.weapon.secondaryOwned && !bed.hearth;
       parts.club.quaternion = null;
       parts.gunFlash.visible = false;
       if (cave.jetpackOwned && !cave.jet && cave.jetpackGeometry && !builtInJetpack(cave)) makeJetpack(cave, cave.jetpackGeometry, cave.jetpackFlameGeometry);

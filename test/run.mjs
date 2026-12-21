@@ -24021,8 +24021,22 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     const returned = position();
     B.advance(2, 1/30);
     const outside = idle && resumed && position() > returned;
+    const priorPage = desk.revision;
+    desk.step(7*24*3600, null, 0, 0);
+    const skipped = desk.revision === priorPage+1 && desk.cursor[1] * 20 < desk.atlas.height;
+    visit(bed.walkAt);
+    const {club, gun} = player.parts;
+    const carried = [club.visible, gun.visible, player.weapon.selectedSlot];
+    const asleep = B.crew.sleepPlayer(bed);
+    B.advance(1.2, 1/30);
+    const stowed = asleep && club.parent === player.sleepWeapons && gun.parent === player.sleepWeapons
+      && !club.visible && !gun.visible && !player.parts.gunFlash.visible;
+    const woke = B.crew.wakePlayer();
+    B.advance(.3, 1/30);
+    const weapons = stowed && woke && club.parent !== player.sleepWeapons && gun.parent !== player.sleepWeapons
+      && club.visible === carried[0] && gun.visible === carried[1] && player.weapon.selectedSlot === carried[2];
     await claim([]);
-    return { paired, assigned, stable, pillow, companion, terminal, outside, restored: pet.node.visible && !seats().length && !bed.privateRoom && bed.sleep === sleep && bed.collisionBoxes === boxes
+    return { paired, assigned, stable, pillow, companion, terminal, outside, skipped, weapons, restored: pet.node.visible && !seats().length && !bed.privateRoom && bed.sleep === sleep && bed.collisionBoxes === boxes
       && B.headquarters.solids.props.stats.nodes === count };
   })()`);
   record("hub hosted hearth: a hold stays plain, one download gives the claimant a double bed, two seats and a working terminal, the companion hides only inside and removal restores the room",

@@ -1,7 +1,7 @@
 // The camera follows the reader’s shoulder to the actual desktop display.
 (() => {
   "use strict";
-  const BL = window.BL;
+  const BL = window.BL, columns = 38;
   // Read the builders already running here. Restore line breaks in the
   // hosted bundle, keeping loop headers together and the art bytes out.
   const listing = () => {
@@ -22,8 +22,8 @@
           if (ch === "{") depth++;
           if (ch === "}") depth--;
         }
-        while (indent.length + line.length > 38) {
-          const width = 38 - indent.length;
+        while (indent.length + line.length > columns) {
+          const width = columns - indent.length;
           const space = line.lastIndexOf(" ",width), split = space > 0 ? space : width;
           lines.push(indent + line.slice(0,split));
           line = line.slice(split).trimStart();
@@ -32,18 +32,36 @@
         lines.push(indent + line);
       }
     }
-    return lines;
+    // Index one loop in milliseconds. A key's time relative to its line
+    // fits in 16 bits, even for a full line of the slowest punctuation.
+    const starts = new Uint32Array(lines.length+1), keys = new Uint16Array(lines.length*columns);
+    const random = BL.math.mulberry32(210);
+    for (let i=0; i<lines.length; i++) {
+      const line = lines[i];
+      let ms = i && (lines[i-1].endsWith("}") || lines[i-1].endsWith("{")) ? 1050 : 320;
+      let col = 0;
+      while (line[col] === " ") col++;
+      for (; col<line.length; col++) {
+        keys[i*columns+col] = ms;
+        ms += 85 + Math.floor(random()*160);
+        if (line[col] === ";") ms += 380;
+        if (line[col] === "," && random() < .22) ms += 290;
+      }
+      starts[i+1] = starts[i]+ms;
+    }
+    return {lines, starts, keys};
   };
-  // Keep the typing position across room unloads, without retaining the
-  // canvas or running a timer while the room is gone.
-  let bookmark = null;
+  // Reuse the index on a cold return. No canvas, GPU resources or timer
+  // need to stay alive with it.
+  let program, bookmark;
   BL.hq21Terminal = (reduced, model) => {
     // Keep only a page of glyphs on the GPU. The shader reveals each key
     // and blinks the cursor without uploading another texture.
     const atlas = document.createElement("canvas"), page = 32;
     atlas.width = 460; atlas.height = page * 20;
     const g = atlas.getContext("2d");
-    const lines = listing();
+    const {lines, starts, keys} = program ??= listing();
+    const duration = starts[lines.length];
     let first = 0, revision = 0;
     const paint = () => {
       g.fillStyle = "#071512"; g.fillRect(0,0,atlas.width,atlas.height);
@@ -57,26 +75,26 @@
       }
       revision++;
     };
-    const random = bookmark?.random ?? BL.math.mulberry32(210);
-    let {col, row, delay} = bookmark ?? {col:0, row:0, delay:0};
+    let elapsed = 0, next = 0;
     let blink = 0, reading = false, pan = 0, fromX = 0, fromZ = 0;
     const cursor = new Float32Array(4);
     const type = dt => {
-      delay -= dt;
-      if (delay > 0 && revision) return;
-      while (delay <= 0) {
-        const line = lines[row % lines.length];
-        if (col === line.length) {
-          row++; col = 0;
-          while (lines[row % lines.length][col] === " ") col++;
-          delay += line.endsWith("}") || line.endsWith("{") ? 1.05 : .32;
-        } else {
-          const ch = line[col++];
-          delay += .085 + random() * .16;
-          if (ch === ";") delay += .38;
-          if (ch === "," && random() < .22) delay += .29;
-        }
+      elapsed += dt*1000;
+      if (elapsed < next) return;
+      // Skip whole loops, then search the line starts. Even after days
+      // away only the current line needs a character scan.
+      const phase = elapsed % duration;
+      let lo = 0, hi = lines.length;
+      while (lo+1 < hi) {
+        const mid = (lo+hi) >>> 1;
+        if (starts[mid] <= phase) lo = mid;
+        else hi = mid;
       }
+      const row = Math.floor(elapsed/duration)*lines.length+lo;
+      const offset = lo*columns, length = lines[lo].length;
+      let col = 0;
+      while (col < length && keys[offset+col] <= phase-starts[lo]) col++;
+      next = elapsed-phase + (col < length ? starts[lo]+keys[offset+col] : starts[lo+1]);
       if (!revision || row >= first+page) {
         first = Math.max(0,row-10);
         paint();
@@ -85,9 +103,10 @@
       cursor[1] = row-first;
       cursor[2] = Math.max(0,row-first-10);
     };
-    // Start half a minute into the listing. A return visit catches up once,
-    // painting just the current page even after many lines have passed.
-    const resume = () => type(bookmark ? (performance.now()-bookmark.time)*.001 : 30);
+    const resume = () => {
+      elapsed = bookmark ? bookmark.elapsed + performance.now()-bookmark.time : 30000;
+      type(0);
+    };
     const setReading = on => {
       if (reading === on) return;
       reading = on;
@@ -164,7 +183,7 @@
       camera.fov = lerp(camera.fov,2*Math.atan(half/distance),push);
     };
     const pause = () => {
-      bookmark = {col, row, delay, random, time:performance.now()};
+      bookmark = {elapsed, time:performance.now()};
       pan = 0;
       frame(null);
       setReading(false);
