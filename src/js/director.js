@@ -25,11 +25,11 @@
   const FADE = 0.25;
   const COARSE = window.matchMedia("(pointer: coarse)").matches;
   // Choose before renderer creation so a memory-limited device never allocates high-tier targets.
-  // The signal is approximate and optional; absent or invalid values leave the boot-time probe in charge.
+  // The signal is approximate and optional; absent or invalid values leave the auto-tier in charge.
   const DEVICE_MEMORY = navigator.deviceMemory;
   const MEMORY_LIMITED = Number.isFinite(DEVICE_MEMORY) && DEVICE_MEMORY > 0 && DEVICE_MEMORY <= 8;
   // A Retina screen (two or more pixels a point) starts at medium too, since high draws it at 1.5 times; `?quality=`
-  // names the starting tier outright, and the boot probe and the auto-tier can still only step down from it.
+  // names the starting tier outright, and the auto-tier can still only step down from it.
   const ASKED_QUALITY = ["high", "medium", "low"].includes(params.get("quality")) ? params.get("quality") : null;
   const INITIAL_QUALITY = ASKED_QUALITY || (COARSE || MEMORY_LIMITED || (window.devicePixelRatio || 1) >= 2 ? "medium" : "high");
   const $ = (id) => document.getElementById(id);
@@ -743,18 +743,9 @@
     perf.bad = 0;
     renderer.setQuality(QUALITY_ORDER[idx + 1]);
   };
-  // Boot time is a device probe no browser can refuse: Safari masks GPU strings, where thresholds matter most.
-  // BOOT_MEDIUM / BOOT_LOW measure synchronous CPU across prepare, construction slices and enter, without await
-  // delays. Recalibrated 2026-09-24 against the hub as it now is: an M4 Max builds it in about 2.35 s, so the old 2200 started every machine at medium. The same ratio to
-  // that fast build is kept, and the frame-interval auto-tier still steps a slow device down while it plays.
-  const BOOT_MEDIUM = 3600, BOOT_LOW = 5400;
+  // The construction CPU of the first scene, for profiling only. It never picks a tier: the hub outgrows any threshold
+  // set for it, and a machine slow to build the island can still draw it well. `INITIAL_QUALITY` opens, `autoTier` judges.
   let bootCPU = null;
-  const tierFromBoot = (ms) => {
-    if (renderer.kind !== "webgl2") return;
-    const wanted = ms > BOOT_LOW ? "low" : ms > BOOT_MEDIUM || MEMORY_LIMITED ? "medium" : null;
-    if (!wanted || QUALITY_ORDER.indexOf(wanted) <= QUALITY_ORDER.indexOf(renderer.quality)) return;
-    renderer.setQuality(wanted);
-  };
 
   // At most `FPS` frames a second while focused (`ON_BATTERY` on a laptop running on its battery, where the browser
   // says so); 30 when another window is in front. A 120 Hz screen otherwise asks for frames no scene can keep up with,
@@ -1355,11 +1346,12 @@
         const steps = window.BL.buildTasks.measure(() => models.withScope(first.id, () => first.buildSteps({ ...ctx, place, builtLandscape, signal: bootBuildController.signal })));
         await window.BL.buildTasks.run(steps, first.id, bootBuildController.signal);
         if (terrainFill && first === scenes.hub) {
-          // Slow storage or a stalled Worker must not hold the curtain.
-          // A late fill is useful next time but cannot replace the live map.
+          // The Worker has been building since before the landscape, so what is left of its build is shorter than
+          // starting the same island again here. A failure answers at once; only a stalled Worker costs the whole wait,
+          // and its late fill is useful next time but cannot replace the live map.
           let timer;
           const stored = await Promise.race([terrainFill, new Promise(resolve => {
-            timer = setTimeout(() => resolve(false), 1100);
+            timer = setTimeout(() => resolve(false), 8000);
           })]);
           clearTimeout(timer);
           if (stored && !destroyed) await BL.terrainCache.prepare(terrainOptions, first.id, terrainController.signal);
@@ -1382,7 +1374,7 @@
     let uploadCPU = 0;
     if (first.enterSteps) {
       // Boot gives the event loop the same responsive construction path as a scene swap. Scenes without steps keep
-      // their ordinary enter; GPU upload timing stays out of the construction input used to choose the opening tier.
+      // their ordinary enter; GPU upload timing stays out of `bootCPU`.
       try {
         holdInput(true);
         const retainedTime = arriving(first, place);
@@ -1434,10 +1426,8 @@
     }
     mark("core-ready");
     mark("ready");
-    // Seed the opening quality once, counting a restored island as the build it replaced.
-    // After the first paint, autoTier judges delivered frames, including any work on the walls.
+    // Counts a restored island as the build it replaced, so cached and cold boots compare.
     bootCPU = window.BL.buildTasks.cpu - constructionCPU - uploadCPU + (window.BL.terrainCache?.stats.credit || 0);
-    tierFromBoot(bootCPU);
     raf = window.requestAnimationFrame(frame);
     // Size the arriving room's radar before the first draw. Showing it forces
     // layout of the whole HUD, which would otherwise block the first frame.

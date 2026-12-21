@@ -27,13 +27,15 @@
       const roof = options.roofHole;
       if (roof && (!/^c(?:11|10|9|730|1|2|3|5)$/.test(roof.id) || ![roof.x, roof.z, roof.radius].every(Number.isFinite)
         || Math.abs(roof.x) > 100 || Math.abs(roof.z) > 100 || roof.radius <= 0 || roof.radius > 16)) throw new Error("Invalid terrain roof");
-      // The build's own CPU on this device, stored beside the snapshot for the boot-quality probe of a later restore.
+      // The build's own CPU on this device, stored beside the snapshot for the `bootCPU` of a later restore.
       const start = performance.now(), steps = window.BL.terrain.islandSnapshotSteps(options, null);
       let result;
       do { result = window.BL.models.withScope("terrain-worker", () => steps.next()); } while (!result.done);
       const cpu = performance.now() - start, snapshot = window.BL.terrainPack.pack(result.value);
       result = null;
-      await window.BL.terrainCache.write(key, build, cpu, snapshot);
+      // A boot that is waiting gets the finished island even when storage refuses it.
+      try { await window.BL.terrainCache.write(key, build, cpu, snapshot); }
+      catch (error) { if (!deliverSnapshot) throw error; }
       if (deliverSnapshot) self.postMessage({ type: "stored", key, cpu, snapshot }, transferList(snapshot));
       else self.postMessage({ type: "stored", key });
     } catch {

@@ -3435,10 +3435,10 @@ const { autoQualityProbe } = (() => {
       const renderer = { kind: "webgl2", quality, setQuality(value) { this.quality = value; changes.push(value); } };
       // `fpsCap` 0: the governor judged uncapped, against its fixed `TIER_INTERVAL`.
       const context = { renderer, navigator: { deviceMemory }, window: { matchMedia: () => ({ matches: false }) }, params: new URLSearchParams(), fpsCap: 0, document: { hasFocus: () => state.focused }, transition: null, active: { warming: false }, renderedFrames, showQuality() {} };
-      const tier = runInNewContext(`${opening}\n${controller}\n({ autoTier, tierFromBoot, BOOT_MEDIUM, BOOT_LOW })`, context);
+      const tier = runInNewContext(`${opening}\n${controller}\n({ autoTier })`, context);
       // The governor reads delivered intervals only, so a frame costs the probe nothing but the interval it took.
       const frames = (count, interval = 1000 / 60) => { for (let n = 0; n < count; n++) tier.autoTier(interval, state.now += interval); };
-      return { changes, state, renderer, context, frames, boot: tier.tierFromBoot, medium: tier.BOOT_MEDIUM, low: tier.BOOT_LOW };
+      return { changes, state, renderer, context, frames };
     };
     const healthy = create(); healthy.frames(1200);
     // A GPU-bound machine issues cheap frames and delivers slow ones: the old governor could not see it at all.
@@ -3456,33 +3456,25 @@ const { autoQualityProbe } = (() => {
     // A scene readying the next behind its door spends part of these frames on that, so they say nothing of the tier.
     excluded.context.transition = null; excluded.context.active.warming = true; excluded.frames(600, 40);
     const fallback = create(); fallback.renderer.kind = "canvas2d"; fallback.frames(600, 40);
-    // Boot cost is the only device signal Safari cannot mask, and it is read once, before any frame exists. The
-    // boots sit inside the director's own bands, so recalibrating its thresholds never strands this check.
-    const fast = create(); fast.boot(fast.medium * 0.5);
-    const middling = create(); middling.boot((middling.medium + middling.low) / 2);
-    const crawling = create(); crawling.boot(crawling.low * 1.2);
-    const floor = create("low"); floor.boot(floor.low * 2); floor.boot(floor.medium * 0.3);
-    const phone = create("medium"); phone.boot((phone.medium + phone.low) / 2);
-    const memory = create(initial(8)); memory.boot(memory.medium * 0.5);
-    const memorySlow = create(initial(4)); memorySlow.boot(memorySlow.low * 1.2);
-    const memoryBoot = [0.25, 1, 2, 4, 8].every((gb) => {
-      const limited = create("high", 100, gb); limited.boot(0);
-      const low = create("low", 100, gb); low.boot(0);
-      const slow = create("high", 100, gb); slow.boot(slow.low * 1.2);
-      return limited.renderer.quality === "medium" && low.changes.length === 0 && slow.renderer.quality === "low";
-    }) && [undefined, 0, NaN, 16].every((gb) => { const ample = create("high", 100, gb); ample.boot(0); return ample.changes.length === 0; });
-    return { hubMemory, cacheMemory, memoryBoot, healthy: healthy.changes.length === 0, gpuBound: bound.changes[0] === "medium",
+    // The end of boot as the director runs it, after a hub build of `ms`: the time to build a growing island says
+    // nothing about how fast this machine draws it, so the opening tier must come through untouched.
+    const endingAt = source.indexOf('    mark("core-ready");'), ending = source.slice(endingAt, source.indexOf("    raf = window.requestAnimationFrame(frame);", endingAt));
+    const boot = (quality, ms) => {
+      const page = create(quality), window = { ...page.context.window, BL: { buildTasks: { cpu: ms }, terrainCache: { stats: { credit: 0 } } } };
+      runInNewContext(`${opening}\n${controller}\n${ending}`, { ...page.context, window, mark() {}, constructionCPU: 0, uploadCPU: 0 });
+      return page.changes.length === 0 && page.renderer.quality === quality;
+    };
+    const bootKeeps = ending.length > 0 && [500, 4000, 7000, 30000].every((ms) => boot("high", ms) && boot("medium", ms) && boot("low", ms));
+    // A machine too slow for its opening tier still gets down to low by itself, within seconds.
+    const crawling = create(); const crawlAt = (() => { for (let n = 0; n < 400; n++) { crawling.frames(1, 125); if (crawling.renderer.quality === "low") return crawling.state.now; } return Infinity; })();
+    return { hubMemory, cacheMemory, healthy: healthy.changes.length === 0, gpuBound: bound.changes[0] === "medium",
       reactsIn: slowAt, reactsFast: slowAt <= 2500, ignoresSpikes: spike.changes.length === 0,
       bounded: bounded.changes.join("|") === "medium|low", warmup: warming.changes.length === 0,
       ignoresPauses: excluded.changes.length === 0, fallback: fallback.changes.length === 0,
-      bootFast: fast.changes.length === 0, bootMedium: middling.changes.join("|") === "medium",
-      bootLow: crawling.changes.join("|") === "low", bootOneWay: floor.changes.length === 0,
-      bootKeepsCoarse: phone.changes.length === 0,
-      bootMemory: [0.25, 0.5, 1, 2, 4, 8].every((gb) => initial(gb) === "medium")
+      bootKeeps, crawlsToLowIn: crawlAt, crawlsToLow: crawlAt <= 5000,
+      openingTier: [0.25, 0.5, 1, 2, 4, 8].every((gb) => initial(gb) === "medium")
         && [undefined, 0, -1, NaN, Infinity, "8", 16, 32].every((gb) => initial(gb) === "high")
-        && initial(undefined, true) === "medium" && initial(32, true) === "medium"
-        && memory.renderer.quality === "medium" && memory.changes.length === 0
-        && memorySlow.changes.join("|") === "low" };
+        && initial(undefined, true) === "medium" && initial(32, true) === "medium" };
   };
   return { autoQualityProbe };
 })();
@@ -21984,7 +21976,7 @@ const adaptiveQualityChecks = async () => {
   record("adaptive quality: a GPU-bound machine is seen through delivered frames and loses a tier within two seconds", r.healthy && r.gpuBound && r.reactsFast, JSON.stringify(r));
   record("adaptive quality: warmup, transitions, a scene readying the next, background frames and isolated spikes do not lower quality", r.warmup && r.ignoresPauses && r.ignoresSpikes && r.fallback, JSON.stringify(r));
   record("adaptive quality: steps one tier at a time and stops at the lowest", r.bounded, JSON.stringify(r));
-  record("adaptive quality: boot cost seeds the opening tier, only ever downward", r.bootFast && r.bootMedium && r.bootLow && r.bootOneWay && r.bootKeepsCoarse && r.bootMemory && r.memoryBoot, JSON.stringify(r));
+  record("adaptive quality: a slow island build leaves the opening tier alone; memory and a coarse pointer pick it, and slow frames still take a crawling machine to low within five seconds", r.bootKeeps && r.openingTier && r.crawlsToLow, JSON.stringify(r));
   const context = { window: { BL: { models: { particleGeometry: () => ({}) }, scene: {} } } };
   runInNewContext(await readFile(join(root, "src/js/fx.js"), "utf8"), context);
   const BL = context.window.BL;
@@ -62519,9 +62511,9 @@ const listenOnlyMicStatusProof = async () => {
   return {listening,listeningAlone,listeningMuted,afterDrop,speakerAlone,speakerMuted,speakerOn,back,refusedReturn,blockedReturn,clearedReturn,listenerPickerHidden,pickerShown};
 };
 
-// terrain-cache.js under an in-memory IndexedDB and a stand-in Worker: a boot miss must not wait on the Worker (it starts
+// terrain-cache.js under an in-memory IndexedDB and a stand-in Worker: a boot miss must not start a Worker by itself (it starts
 // none; the page builds as usual and fills the cache later, once), a hit must count as the build it replaced for the
-// boot-quality probe, and missing storage must skip the cache entirely.
+// director's `bootCPU`, and missing storage must skip the cache entirely.
 const terrainCacheChecks = async () => {
   const source = readFileSync(join(root, "src/js/terrain-cache.js"), "utf8"), build = "a".repeat(64);
   const boot = (records, storage = true) => {
@@ -62558,6 +62550,48 @@ const terrainCacheChecks = async () => {
     !missed && started === 0 && sent?.key === key && sent.build === build && result.stored === 1 && once
       && restored === true && hit.restored() === 1 && result.credit === 1100 && result.hitWorkers === 0 && result.hitFill === null
       && unavailable === false && result.noneSource === "unavailable" && result.noneFill === null, JSON.stringify(result));
+};
+// The director's own wait for the island its Worker is building, on a stand-in clock: it must take a Worker that
+// finishes seconds after the page's other work rather than build the same island twice, build at once when the Worker
+// fails, and still open the island when a Worker never answers.
+const terrainWaitChecks = async () => {
+  const source = readFileSync(join(root, "src/js/director.js"), "utf8"), from = source.indexOf("        if (terrainFill && first === scenes.hub) {");
+  const wait = source.slice(from, source.indexOf("      } catch (error) {", from));
+  const boot = async (workerMs, ok = true) => {
+    let now = 0, island = false, built = 0, restored = 0;
+    const timers = [], later = (fn, ms) => { const t = { fn, at: now + ms }; timers.push(t); return t; }, hub = { id: "hub" };
+    const context = { first: hub, scenes: { hub }, destroyed: false, terrainOptions: {}, terrainController: {}, bootBuildController: {},
+      terrainFill: new Promise(done => { if (workerMs !== Infinity) later(() => done(ok), workerMs); }),
+      setTimeout: later, clearTimeout: t => { const at = timers.indexOf(t); if (at >= 0) timers.splice(at, 1); },
+      BL: { terrainCache: { prepare: async () => { restored++; island = true; }, discard() {} }, terrain: { hasIsland: () => island, islandSteps: () => null },
+        buildTasks: { run: async () => { built++; island = true; } } } };
+    let open = false;
+    const boot = runInNewContext(`(async () => {${wait}})()`, context).then(() => { open = true; });
+    for (let n = 0; n < 20 && !open; n++) {
+      await new Promise(done => setImmediate(done));
+      if (open || !timers.length) continue;
+      timers.sort((a, b) => a.at - b.at);
+      const next = timers.shift(); now = next.at; next.fn();
+    }
+    if (open) await boot;
+    return { open, now, built, restored };
+  };
+  const late = await boot(2500), slower = await boot(6000), failed = await boot(300, false), silent = await boot(Infinity);
+  record("terrain cache: boot takes the island its Worker finishes seconds later instead of building it twice, builds at once when the Worker fails and still opens when it never answers",
+    from > 0 && [late, slower].every(r => r.open && r.restored === 1 && r.built === 0) && failed.open && failed.now === 300 && failed.built === 1 && failed.restored === 0
+      && silent.open && silent.built === 1 && silent.now <= 10000, JSON.stringify({ late, slower, failed, silent }));
+  // The Worker itself, its storage working or refusing: a boot that waited is owed the island either way.
+  const worker = async (stores, deliver) => {
+    const posts = [], self = { postMessage: m => posts.push(m), close() {} }, build = "a".repeat(64), options = { seed: 1, roofHole: null };
+    self.BL = { terrain: { islandSnapshotSteps: () => ({ next: () => ({ done: true, value: {} }) }) }, models: { withScope: (scope, work) => work() },
+      terrainPack: { pack: () => ({ packed: new Uint8Array(4) }) }, terrainCache: { write: async () => { if (!stores) throw new Error("Storage refused"); } } };
+    runInNewContext(readFileSync(join(root, "src/js/terrain-worker.js"), "utf8"), { self, window: self, performance });
+    await self.onmessage({ data: { key: `${build}:${JSON.stringify(options)}`, build, options, deliver } });
+    return posts.length === 1 && { type: posts[0].type, island: !!posts[0].snapshot };
+  };
+  const kept = await worker(true, true), refused = await worker(false, true), idle = await worker(false, false);
+  record("terrain cache: a Worker whose storage refuses the island still hands it to a boot that is waiting, and reports a failure when nobody is",
+    kept.type === "stored" && kept.island && refused.type === "stored" && refused.island && idle.type === "error" && !idle.island, JSON.stringify({ kept, refused, idle }));
 };
 // The Worker snapshot and direct build share ground and collision queries. The directly built island
 // must keep its golden digest, and the snapshot's queries, rehydrated after a structured clone (the Worker's and
@@ -66460,7 +66494,7 @@ const unitChecks = async () => {
   terrainParityChecks(BL, island);
   speechHoldChecks(BL);
   repoIslandChecks(BL, island);
-  await terrainCacheChecks();
+  await terrainCacheChecks(); await terrainWaitChecks();
   {
     // These real c3 roof poses must follow the same limb animation as open space.
     const solid = island.solidAt, rows = [], roofX = island.mouths.find(m => m.id === "c3").x;

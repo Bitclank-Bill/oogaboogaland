@@ -8,8 +8,8 @@
   "use strict";
   const BL = window.BL;
   const DB = "ooga-terrain-v1", STORE = "snapshots", LIMIT = 2, DB_TIMEOUT = 1500, FILL_TIMEOUT = 30000;
-  // `credit` is what the boot-quality probe adds for a restored island: the build CPU the Worker measured when it
-  // stored the snapshot, less the restore's own, so a cached boot is judged on the same work as a direct one.
+  // `credit` is what the director's `bootCPU` adds for a restored island: the build CPU the Worker measured when it
+  // stored the snapshot, less the restore's own, so a cached boot reports the same work as a direct one.
   const stats = { attempts: 0, hits: 0, misses: 0, workers: 0, stored: 0, failures: 0, cacheFailures: 0, lastSource: "", credit: 0 };
   let pending = null, delivered = null, waiting = false;
   let cancelDelivery = null;
