@@ -5640,6 +5640,7 @@ void main() {
       e.preventDefault();
       crowdPage = null;
       res.projectionSets=projectionImage=res.projectionTexture=null;
+      BL.hq21?.release();
       lost = true;
       lostFrames = 0;
       destroyInstanceStream();
@@ -8151,6 +8152,7 @@ void main() {
       gl.uniform2f(pg.line.u.uViewport, pw, ph);
       gl.disable(gl.CULL_FACE);
       drawParts("line", "line", false, true);
+      if (!opts.viewRoots) BL.hq21?.draw(gl, root, camera, viewProj, opts.day, eyeViewProj, applyView, FROM_EYE_GLSL);
       gl.enable(gl.CULL_FACE);
       infoPass = 3;
       if (f.samples > 0) blit(f);

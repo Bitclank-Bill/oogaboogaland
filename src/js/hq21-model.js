@@ -1,0 +1,1131 @@
+// HQ 21. Metres, +y up, +z toward the door. Static geometry is built once.
+window.BL.hq21Model = doorZ => {
+  "use strict";
+  const {models:M, math:{mulberry32, hexToRgb}}=BL;
+  const rand=mulberry32(21), pi=Math.PI, sin=Math.sin, cos=Math.cos;
+  const wood=1, brick=2, cloth=3, iron=4, brass=5, fur=6, iris=7, fire=8, glass=9, paper=10, sky=11, screen=12, trim=13, clay=14, leather=15, tile=16, aluminium=17;
+  const oak="#96552d", walnut="#643622", honey="#b5743e", dark="#351f19", gold="#d7984a", metal="#362d2a", cream="#ffe7c1", moss="#606039";
+  const parts=[], hits=[], colors=new Map(), sections=[];
+  const section=(pad=0)=>sections.push({start:parts.length,pad});
+  const ink=c=>{if(!colors.has(c)) colors.set(c,hexToRgb(c)); return colors.get(c);};
+  const put=(g,m)=>parts.push({g,m});
+  const box=(x,y,z,w,h,d,c,m=wood,b=0)=>put((b?M.bevelBox:M.box)({w,h,d,color:c,bevel:b,offset:{x,y,z}}),m);
+  const beam=(a,b,w,c,m=wood)=>put(M.beam(...a,...b,w,c),m);
+  const lathe=(x,y,z,profile,c,m=wood,n=20)=>put(M.moved(M.lathe({profile,segments:n,color:c}),x,y,z),m);
+  const obstacle=(x,z,w,d)=>hits.push([x-w/2,x+w/2,z-d/2,z+d/2]);
+  
+  function surface(nx,ny,point,c,m,smooth=true){
+    const g=M.geometry(); g.smooth=smooth;
+    for(let j=0;j<=ny;j++)for(let i=0;i<=nx;i++){
+      const k=M.pushVert(g,...point(i/nx,j/ny));
+      if(i&&j) M.face(g,[k-nx-2,k-nx-1,k,k-1],ink(c));
+    }
+    put(g,m);
+  }
+  function oval(x,y,z,a,b,d,c,m=cloth,angle=0,n=16,p=1){
+    const power=v=>Math.sign(v)*Math.pow(Math.abs(v),p);
+    surface(n,n/2,(u,v)=>{
+      const t=u*2*pi,l=(v-.5)*pi,xx=a*power(sin(t)*cos(l)),yy=b*power(sin(l));
+      return [x+xx*cos(angle)-yy*sin(angle),y+xx*sin(angle)+yy*cos(angle),z+d*power(cos(t)*cos(l))];
+    },c,m);
+  }
+  function rope(path,r,c,m,steps=18){
+    const point=t=>{const [x,y,z]=path(t);return {x,y,z};};
+    put(M.tube({path:point,radius:typeof r==="function"?r:()=>r,rings:steps,segments:8,colorFn:()=>c}),m);
+  }
+  // One panel for all four walls. The shader stretches its centre, keeping
+  // the bevel 8 mm wide and stopping the sides at the mortar.
+  const masonry=[];
+  section();
+  {
+    const g=M.geometry(),base=[230,230,230],edge=[253,253,253];
+    for(let j=0;j<3;j++){
+      const inset=j===0?.008:0,depth=[-.02,-.012,.006][j];
+      for(let i=0;i<4;i++)
+        M.pushVert(g,(i===0||i===3?-1:1)*(.5-inset),(i<2?-1:1)*(.062-inset),depth);
+    }
+    M.face(g,[0,1,2,3],base);
+    for(let i=0;i<8;i++){
+      const next=i%4===3?i-3:i+1;
+      M.face(g,[i,next,next+4,i+4],i<4?edge:base);
+    }
+    put(g,0);
+  }
+  section();
+  // Mortar goes behind the panels.
+  for(const s of [-1,1]){
+    if(s<0)box(0,2.12,s*4.535,6.05,4.25,.06,"#906d56",brick);
+    box(s*3.035,2.12,0,.06,4.25,9.1,"#87614a",brick);
+  }
+  section();
+  // Reclaimed brick, mortar, timber framing and pegged plank floor.
+  box(0,-.04,0,6,.05,9,dark);
+
+  for(let i=0;i<29;i++){
+    const x=(i-14)*6/29;
+    const end=Math.abs(x)<1.5 ? doorZ : 4.5;
+    for(let z=-4.5;z<end-.001;){
+      let len=z>=4.499 ? end-z : Math.min(4.5-z,z===-4.5?.7+rand()*2.6:2.8+rand()*1.4);
+      if(end>4.5 && z<4.499 && z+len>=4.499)len+=(4-len)*.45;
+      box(x,-.027,z+len/2,.205,.054,len-.003,["#855032","#9e603a","#875035","#995838","#a26540"][i%5],wood,.003);
+      for(const s of [-1,1])box(x+s*.063,.001,z+.04,.009,.002,.009,metal,iron);
+      z+=len;
+    }
+  }
+  for(const s of [-1,1]){
+    // Retain the seeded pattern and group instances by wall.
+    const walls=[[],[]];
+    for(let j=0;j<32;j++) for(const side of [false,true]){
+      const edge=side?4.5:3;
+      for(let u=-edge;u<edge-.002;){
+        const len=Math.min(edge-u,(u===-edge&&j%2?.17:.34)+rand()*.045);
+        const c=["#9b5038","#a45338","#844130","#aa5a3f","#904930","#a25233","#753827","#98523a"][Math.floor(rand()*8)];
+        const k=u+len/2,h=.066+j*.134;
+        if(!(s===1&&!side&&Math.abs(k)-len*.5<1.29&&h<3.2)){
+          const rgb=ink(c);
+          walls[+side].push(k,h,Math.max(.017,len-.009)*.5,side?2*s:s,rgb[0],rgb[1],rgb[2]);
+        }
+        u+=len;
+      }
+    }
+    for(let side=0;side<2;side++){
+      masonry.push({x:side?3*s:0,y:2.13,z:side?0:4.5*s,w:side?.03:3.02,h:2.16,d:side?4.52:.03,instances:walls[side]});
+    }
+    section();
+    for(let i=-1;i<=1;i++) {
+      const x=s*2.852,z=i*4.33;
+      box(x,2.1,z,.24,4.25,.255,walnut,wood,.015);
+      for(const y of [.33,3.43,3.68]){
+        box(x,y,z,.258,.099,.275,metal,iron,.006);
+        for(const d of [-1,1])oval(x-s*.131,y,z+d*.082,.015,.025,.025,gold,brass,0,8);
+      }
+      for(const d of [-1,1])if(Math.abs(i+d)<2)beam([x,3.05,z],[x,4.04,z+d*.94],.14,oak);
+    }
+    box(s*2.87,3.99,0,.27,.3,9,walnut,wood,.014);
+    box(s*2.93,.09,0,.14,.18,9,walnut,wood,.01);
+    if(s<0)box(0,.09,s*4.43,6,.18,.14,walnut,wood,.01);
+  }
+  section();
+  box(0,4.31,0,6.1,.14,9.1,"#563220");
+  for(let n=-2;n<=2;n++)box(0,4.04,n*2.11,6,.34,.24,oak,wood,.015);
+  for(let i=0;i<20;i++)box(-2.85+i*.3,4.23,0,.296,.06,9,i%2?walnut:"#6b412c");
+  section();
+  for(const side of [-1,1]){
+    box(side*1.385,1.61,4.34,.175,3.22,.19,oak,wood,.012);
+    box(side*2.155,1.58,4.515,1.7,3.18,.06,"#906d56",brick);
+    box(side*2.155,.09,4.43,1.7,.18,.14,walnut,wood,.01);
+  }
+  box(0,3.22,4.33,2.96,.22,.24,oak,wood,.015);
+  box(0,3.75,4.515,6,1.08,.06,"#906d56",brick);
+  // The timber-lined walk to the door uses the same brick module as the room.
+  // Keep its own seed so the cat, furniture and surrounding walls stay unchanged.
+  section();
+  const jamb=1.19, inset=1.32-jamb;
+  const start=4.425, span=doorZ-start, mid=start+span*.5;
+  const bond=mulberry32(22);
+  box(0,-.04,mid,2.68,.05,span,dark);
+  box(0,3.82,mid,2.81,.09,span,walnut);
+  for(let i=-5;i<=5;i++)box(i*.245,3.752,mid,.242,.069,span,i%2?"#885032":"#915739",wood,.004);
+  for(const side of [-1,1]){
+    const wall=side*jamb;
+    box(side*(1.358-inset),1.88,mid,.066,3.79,span,"#8a6046",brick);
+    const instances=[];
+    for(let row=0;row<19;row++){
+      for(let z=start;z<doorZ-.008;){
+        const len=Math.min(doorZ-z,z===start && row%2?.18:.36);
+        const rgb=ink(["#9d5037","#ac603e","#8b442f","#a5593c","#93472e"][Math.floor(5*bond())]);
+        instances.push(z+len/2,1.08+row*.134,(len-.009)/2,side*3,...rgb);
+        z+=len;
+      }
+    }
+    masonry.push({x:wall,y:2.28,z:mid,w:.03,h:1.3,d:span/2,instances});
+    // Tongue-and-groove boards, a skirting board and a projecting cap rail.
+    for(let j=0;j<16;j++)box(side*(1.314-inset),.534,start+span*(j+.5)/16,.038,1.085,span/16-.003,j%3?oak:"#834629",wood,.004);
+    box(side*(1.307-inset),.091,mid,.064,.195,span,walnut,wood,.007);
+    box(side*(1.301-inset),1.043,mid,.092,.088,span,walnut,wood,.007);
+    box(side*(1.303-inset),1.092,mid,.103,.023,span,oak,wood,.004);
+    box(side*(1.316-inset),3.615,mid,.116,.236,span,walnut,wood,.008);
+    for(const z of [start+.092,mid,doorZ-.224]){
+      box(side*(1.31-inset),1.83,z,.16,3.69,.163,walnut,wood,.009);
+      box(side*(1.309-inset),.149,z,.179,.315,.195,oak,wood,.009);
+      box(side*(1.31-inset),3.463,z,.195,.118,.216,oak,wood,.009);
+    }
+  }
+  for(const z of [start+.092,mid,doorZ-.224])box(0,3.645,z,2.67,.25,.172,oak,wood,.009);
+  // Close the back of the transom above the lower room-side header.
+  box(0,3.655,4.535,2.69,.997,.09,walnut);
+  box(0,3.196,4.573,2.69,.188,.095,oak,wood,.008);
+  section();
+  // The glass is mapped only onto the curved transom.
+  const top=t=>2.06+1.05*Math.sqrt(Math.max(0,1-t*t));
+  const X=0;
+  surface(96,1,(u,v)=>[X+2.08*(2*u-1),1.61+v*(top(2*u-1)-1.61),-4.325],cream,glass,false);
+  for(let i=0;i<3;i++){
+    const k=i*.05,x=2.11+k,y=1.58-k,z=-4.32-i*.013,c=[gold,walnut,oak][i];
+    rope(t=>[X+x*cos(t*pi),2.06+(1.08+k)*sin(t*pi),z],i?.052:.027,c,i?wood:brass,72);
+    box(X,y,z,2*x+.06,.064,.084,c,i?wood:brass,.009);
+    for(const s of [-1,1])box(X+x*s,(2.06+y)/2,z,.068,2.06-y,.083,c,i?wood:brass,.009);
+  }
+  box(X,1.457,-4.295,4.59,.095,.25,oak,wood,.016);
+  box(X,3.36,-4.32,4.68,.14,.2,walnut,wood,.012);
+  section();
+  // Extend toward the window, keeping the left rail fixed.
+  const half=1.45,bx=-2.35+half,bz=-2.625,throwWidth=2*half+.37;
+  obstacle(bx,bz,2*half+.13,2.63);
+  box(bx,.145,bz,2*half,.2,2.45,cream,cloth,.045);
+  for(const s of [-1,1]){
+    const post=bx+s*(half+.022);
+    box(bx+s*(half+.019),.115,bz,.06,.19,2.54,oak,wood,.012);
+    box(post,.635,-3.917,.115,1.27,.115,oak,wood,.018);
+    box(post,1.27,-3.917,.136,.052,.136,honey,wood,.011);
+    for(const y of [.15,1.092])oval(post,y,-3.853,.015,.015,.009,gold,brass);
+  }
+  box(bx,.127,-1.38,2*half+.08,.21,.085,walnut,wood,.013);
+  for(let i=-9;i<=9;i++)box(bx+i*.15,.675,-3.93,.149,.93,.066,i%2?oak:"#874526",wood,.005);
+  for(const y of [.42,1.13,1.205])box(bx,y,-3.89,2*half,.085,.113,y>1.2?honey:oak,wood,.012);
+  // Stand the spare cushions against the headboard. Lay the working
+  // pillow flat and leave room for headwear behind it.
+  const pillow={z:-.535,w:.54,d:.23,top:.452,surface:.303};
+  {
+    const mid=bx+half/2, z=bz+pillow.z;
+    oval(mid,.346,z,pillow.w,pillow.top-.346,pillow.d,"#f2dfbc",cloth,0,32,.42);
+    for(const sign of [-1,1]){
+      const x=mid+sign*.44;
+      beam([x,.447,z-.165],[x,.447,z+.165],.008,"#77744c",cloth);
+      for(let i=-2;i<=2;i++)for(let k=0;k<5;k++)
+        oval(x+.014*cos(k*1.257),.451,z+i*.066+.014*sin(k*1.257),.012,.006,.011,i%2?"#cf8247":"#eab571",cloth,0,8);
+    }
+  }
+  {
+    const mid=bx-half/2;
+    oval(mid,.558,-3.615,.623,.324,.175,"#f2dfbc",cloth,-.045,28,.42);
+    oval(mid,.467,-3.358,.463,.209,.146,"#77744c",cloth,.05,24,.5);
+    for(let i=0;i<8;i++){
+      const x=mid-.53+.149*i,y=.74+sin(4*i)*.037;
+      beam([x-.02,y-.055,-3.443],[x+.015,y+.057,-3.443],.007,"#837750",cloth);
+      for(let k=0;k<5;k++)oval(x+.015*cos(k*1.257),y+.013*sin(k*1.257),-3.434,.013,.01,.005,i%2?"#cf8247":"#eab571",cloth,0,8);
+    }
+  }
+  const blanket=(u,v)=>{
+    const a=(u-.5)*throwWidth,b=1.816*v;
+    const x=Math.max(-half-.015,Math.min(half+.015,a)),z=Math.min(1.65,b);
+    const h=.303-.97*(Math.abs(a-x)+b-z)+.017*sin(a*30+b*1.9)+.011*sin(a*48-b*3)+.009*cos(b*20+a*4);
+    return [bx+x,h,-3.024+z+.018*sin(a*9)];
+  };
+  surface(104,62,blanket,moss,cloth);
+  for(const v of [.015,.035,.73,.748,.92,.94])
+    rope(t=>blanket(t,v),.006,"#b19760",cloth,90);
+  for(let i=0;i<72;i++){
+    const [x,y,z]=blanket(.5+(i/71-.5)*2*half/throwWidth,1);
+    beam([x,y,z],[x+rand()*.016,y-.06-rand()*.033,z+.01],.009,"#a59561",cloth);
+  }
+  section(.4);
+  const tail={first:21,joints:[]},catHead={x:-2.084,y:.239,z:-1.87,u:.0155,tilt:-.135,yaw:.23};
+  // Resting cat on the throw.
+  {
+    const {makeVox,voxelGeometry,bevelBox,moved,turnedZ}=M, GREEN="#1bcd6e";
+    const {x:x0,y:y0,z:z0,u,tilt,yaw}=catHead;
+    const palette = ["#11121a", "#1b1d29", "#292b39", "#080810", "#444050", "#844852", "#c67970", "#ffd252", "#ff7a13",
+      "#ffffba", "#fff3d6", "#501a26", "#c3444e", GREEN, "#075a42", "#dea444", "#c5bba9"];
+    const [coat, undercoat, sheen, black, muzzle, ear, nose, gold, ember, glint, tooth, mouth, tongue, jade, shade, brass, claw] = palette.map((_, i) => i);
+    const emissive = { [gold]: 0.93, [ember]: 0.84, [glint]: 1, [jade]: 0.36, [tooth]: 0.14 };
+    const mesh = (v) => voxelGeometry(v, { unit: u, palette, emissive, origin: { x: -0.5 * u, y: 0, z: -0.5 * u } });
+    const face = makeVox();
+    const both = (x, X, y, Y, z, Z, c, grid=face) => {
+      grid.fill(x, X, y, Y, z, Z, c);
+      grid.fill(-X, -x, y, Y, z, Z, c);
+    };
+    // Collar and block tag.
+    face.fill(-7, 7, 8, 17, 9, 11, shade);
+    face.fill(-7, 7, 8, 16, 10, 11, jade);
+    face.fill(-6, 6, 5, 8, 10, 15, shade);
+    face.fill(-5, 5, 5, 7, 14, 16, jade);
+    face.fill(-1, 1, 3, 5, 16, 17, brass);
+    face.set(0, 4, 18, jade);
+    // Jaw, cheeks, forehead, ruff.
+    for (let y = 8; y <= 22; y++) {
+      const w = y < 10 ? 4 : y < 12 ? 6 : y < 15 ? 9 : y < 20 ? 8 : y < 22 ? 7 : 5;
+      const z = y < 10 ? 20 : y < 21 ? 21 : 19;
+      face.fill(-w, w, y, y, 11, z - 2, coat);
+      face.fill(-w + 1, w - 1, y, y, 13, z - 1, undercoat);
+      face.fill(-w + 2, w - 2, y, y, 15, z, y >= 20 ? undercoat : coat);
+    }
+    both(7, 9, 14, 16, 13, 17, undercoat);
+    both(8, 10, 13, 14, 12, 15, sheen);
+    both(8, 9, 11, 12, 14, 16, coat);
+    both(6, 7, 10, 12, 16, 19, undercoat);
+    const ears=makeVox();
+    // Triangular ears swept out and back. A thin dark rim frames the inner ear.
+    for (let i = 0; i < 10; i++) {
+      const inside = 3 + Math.floor(i * 0.91),
+        outside = 9 + Math.floor(i * 0.26);
+      const z = 17 - Math.floor(i * 0.49);
+      both(inside, outside, 19 + i, 19 + i, z - 3, z, coat, ears);
+      if (inside + 1 < outside && i > 0) both(inside + 1, outside - 1, 19 + i, 19 + i, z, z, i < 4 ? ear : nose, ears);
+      both(outside, outside, 19 + i, 19 + i, z - 2, z - 1, undercoat, ears);
+    }
+    put(mesh(ears),18);
+    // A pair of retractable lids per eye, just in front of the amber voxels.
+    for(const side of [-1,1])for(const upper of [false,true]){
+      const lid=M.geometry(),y=upper?19:15;
+      for(const k of [0,1])for(const x of [.5,7.5])
+        M.pushVert(lid,side*x*u,(y+k*(upper?.01:-.01))*u,22.025*u);
+      M.face(lid,[0,1,3,2],ink(palette[upper?undercoat:coat]));
+      put(lid,upper?19:20);
+    }
+    // Slanted amber eyes with narrow pupils.
+    for (let x = 1; x <= 7; x++) {
+      const bottom = x > 5 ? 16 : 15,
+        top = x < 3 ? 16 : x < 5 ? 17 : x < 7 ? 18 : 17;
+      both(x, x, bottom - 1, top + 1, 20, 21, black);
+      both(x, x, bottom, top, 21, 21, x === 4 ? black : x === 1 || x === 7 ? ember : gold);
+      both(x, x, top + 1, top + 2, 21, 22, undercoat);
+      both(x, x, top + 2, top + 2, 22, 22, sheen);
+    }
+    both(5, 5, 17, 17, 21, 21, glint);
+    face.fill(-1, 1, 14, 16, 21, 22, undercoat);
+    face.fill(-4, 4, 9, 13, 20, 22, black);
+    face.fill(-3, 3, 9, 12, 22, 22, mouth);
+    face.fill(-2, 2, 9, 10, 22, 22, tongue);
+    face.fill(-3, 3, 8, 8, 19, 22, undercoat);
+    both(1, 4, 13, 14, 21, 23, sheen);
+    both(2, 4, 13, 13, 23, 23, muzzle);
+    both(3, 4, 12, 12, 23, 23, tooth);
+    both(3, 3, 10, 11, 23, 23, tooth);
+    both(2, 2, 9, 9, 23, 23, tooth);
+    face.fill(-1, 1, 14, 14, 23, 24, nose);
+    face.set(0, 13, 24, ear);
+    const whiskers = [];
+    for (const side of [-1, 1])
+      for (const row of [-1, 1]) {
+        const w = bevelBox({ w: 7.8 * u, h: 0.24 * u, d: 0.28 * u, color: "#a7a4a4", bevel: 0.04 * u });
+        whiskers.push(moved(turnedZ(w, side * row * 0.22), side * 8.25 * u, (13.1 + row * 1.56) * u, 22.8 * u));
+      }
+
+    // Turn the head toward the foot of the bed while the shoulders lie across it.
+    const head=M.merge(mesh(face),...whiskers);
+    M.moved(head,0,-14*u,-10*u);
+    M.turnedY(M.turnedX(head,tilt),yaw);
+    put(moved(head,x0,y0+16.5*u,z0),fur);
+
+    const body=makeVox();
+    for(let z=-16;z<=11;z++){
+      const r=z < -13?5:z < -6?8:z < 2?7:6;
+      const top=z < -14?13:z < -7?17:z < 0?16:z < 8?17:16;
+      for(let y=4;y<=top;y++){
+        const w=r-Math.max(0,3-Math.min(y-4,top-y));
+        body.fill(-w,w,y,y,z,z,y===top?undercoat:coat);
+      }
+    }
+    for(const z of [-10,-6,-2,2,6]){
+      const y=z < -7||z>0?17:16;
+      body.fill(-2,2,y,y+1,z-1,z+1,undercoat);
+      body.fill(-1,1,y+2,y+2,z-2,z-1,sheen);
+    }
+    for(const s of [-1,1]){
+      body.fill(s*6-3,s*6+3,4,11,-12,-5,undercoat);
+      body.fill(s*7-2,s*7+2,4,7,-7,1,coat);
+    }
+    put(moved(M.turnedY(moved(mesh(body),0,0,-9*u),-.12),x0,y0,z0),fur);
+    // A chain of overlapping blocks follows the resting curl and the folds of the throw.
+    const links=24;
+    let px,py,pz;
+    for(let i=0;i<=links;i++){
+      const t=i/links,a=-2.36+3.04*t,lx=u*(9+12*cos(a)),lz=u*(-15+13*sin(a));
+      const x=x0+lx*cos(.12)-lz*sin(.12),z=z0+lx*sin(.12)+lz*cos(.12);
+      const width=u*(t<.25?4:3),v=(z+3.024-.018*sin((x-bx)*9))/1.816;
+      const y=Math.max(.412-.385*t,blanket(.5+(x-bx)/throwWidth,v)[1]+.48*width);
+      if(i===0)tail.root=[x,y,z];
+      else{
+        const dx=x-px,dy=y-py,dz=z-pz,len=Math.hypot(dx,dy,dz);
+        tail.joints.push({yaw:Math.atan2(dx,dz),pitch:Math.asin(dy/len),len,t});
+        box(0,0,0,width,width,len+.014,palette[t>.83?undercoat:coat],tail.first+i-1);
+      }
+      px=x;py=y;pz=z;
+    }
+    const paws=makeVox();
+    for(const s of [-1,1]){
+      const x=s*6,z=s===1?13:16;
+      paws.fill(x-2,x+2,4,10,-4,3,coat);
+      paws.fill(x-2,x+2,4,7,2,z-2,undercoat);
+      paws.fill(x-2,x+2,4,6,z-2,z+2,coat);
+      paws.fill(x-1,x+1,7,7,z-2,z,undercoat);
+      for(const toe of [x-2,x,x+2]){
+        paws.fill(toe,toe,4,6,z+2,z+3,sheen);
+        paws.set(toe,5,z+4,claw);
+      }
+    }
+    put(moved(M.turnedY(mesh(paws),.23),x0,y0,z0),fur);
+  }
+  section();
+  // Lantern, stitched journal and miniature arched bridge.
+  const nx=bx+half+.59,nz=-3.564;
+  obstacle(nx,nz,.867,.73);
+  box(nx,.335,nz,.797,.66,.625,walnut,wood,.02);
+  box(nx,.69,nz,.893,.075,.714,honey,wood,.013);
+  for(let j=0;j<2;j++){
+    const y=.194+j*.291;
+    box(nx,y,nz+.317,.702,.258,.064,oak,wood,.015);
+    box(nx,y,nz+.351,.59,.187,.019,walnut,wood,.009);
+    oval(nx,y,nz+.383,.038,.038,.033,gold,brass);
+  }
+  function lantern(x,y,z){
+    lathe(x,y,z,[[0,0],[.155,0],[.156,.04],[.13,.055],[.12,.07],[0,.07]],metal,iron,8);
+    lathe(x,y,z,[[0,.4],[.166,.4],[.162,.43],[.08,.49],[.06,.52],[0,.52]],gold,brass,8);
+    for(const s of [-1,1])for(const t of [-1,1])box(x+.092*s,y+.236,z+.092*t,.018,.356,.018,gold,brass,.002);
+    lathe(x,y,z,[[0,.07],[.064,.07],[.064,.213],[0,.213]],cream,cloth);
+    oval(x,y+.27,z,.037,.072,.037,"#ffe08c",fire,-.13);
+    put(M.moved(M.turnedX(M.torus(.063,.008,gold),pi/2),x,y+.58,z),brass);
+  }
+  lantern(nx-.225,.73,-3.65);
+  box(nx+.18,.782,-3.462,.391,.09,.292,"#dbc18a",cloth,.009);
+  for(const y of [.737,.832])box(nx+.18,y,-3.462,.42,.014,.316,"#513a22",wood,.005);
+  for(let i=0;i<15;i++){
+    const u=i/14,y=.852+.062*sin(pi*u),x=nx-.002+.36*u;
+    box(x,y,-3.462,.025,.016,.124,honey);
+    for(const s of [-1,1])if(!(i%2))box(x,y+.031,-3.462+s*.055,.01,.078,.011,oak);
+  }
+  for(const s of [-1,1])rope(t=>[nx-.002+.36*t,.917+.062*sin(pi*t),-3.462+s*.055],.0055,honey,wood);
+
+  section();
+  // Window on the bay. The water and lighthouse use the visitor's sight line.
+  box(2.938,2.08,-2.24,.098,2.62,3.63,"#6e8ba3",sky);
+  for(const s of [-1,1]){
+    box(2.82,2.085,-2.24+s*1.8,.205,2.73,.125,oak,wood,.01);
+    box(2.79,2.08+s*1.29,-2.24,.285,.15,3.78,honey,wood,.013);
+    box(2.86,2.08+s*.43,-2.24,.065,.042,3.6,metal,iron);
+  }
+  for(let i=-2;i<=2;i++)box(2.845,2.08,-2.24+i*.6,.067,2.6,.042,metal,iron);
+  box(2.49,.285,-2.32,.748,.57,3,oak,wood,.023);
+  box(2.439,.595,-2.32,.816,.16,3.02,"#c19668",cloth,.056);
+  obstacle(2.49,-2.32,.87,3.04);
+  for(let i=0;i<3;i++)oval(2.679,.838,-3.48+.535*i,.155,.256,.265,i===1?cream:moss,cloth,-.16,24,.54);
+  section(.18);
+  // Cream earthenware arch, limewashed hood and a hand-painted tile frieze.
+  const hearth=2.34,ivory="#f7e6c9",buff="#e1bf97",sienna="#ae5837";
+  // Keep the dark lining inside the jambs. Bury rear bevels beyond the mortar at x=3.005.
+  box(2.954,.92,hearth,.062,1.46,1.54,"#251914",brick);
+  const surround=(front,y,z,h,d,c,m,b)=>box((front+3.035)/2,y,z,3.035-front,h,d,c,m,b);
+  surround(2.272,.103,hearth,.172,2.48,buff,clay,.025);
+  for(let i=-5;i<=5;i++)surround(2.235,.207,hearth+.232*i,.065,.23,i%2?ivory:"#efd8b7",clay,.011);
+  for(const s of [-1,1]){
+    surround(2.457,1.004,hearth+s*.885,1.54,.47,ivory,clay,.022);
+    for(let i=0;i<3;i++)box(2.66,.33+.18*i,hearth+s*.718,.53,.178,.15,i%2?ivory:"#eed4ae",clay,.005);
+    box(2.621,.765,hearth+s*.724,.537,.055,.204,buff,clay,.009);
+    box(2.626,.326,hearth+s*.962,.476,.167,.385,ivory,clay,.016);
+  }
+  surface(52,1,(u,v)=>[2.46,1.77*v+(1-v)*(.78+.65*sin(pi*u)),hearth+.674*cos(pi*u)],ivory,clay,false);
+  function archPiece(t,end,r,R,x,c){
+    const at=(a,b)=>[b*cos(a),.78+b*sin(a)];
+    const g=M.prism([at(t,r),at(t,R),at(end,R),at(end,r)],2.935-x,c);
+    put(M.moved(M.turnedY(g,-pi/2),(x+2.935)/2,0,hearth),clay);
+  }
+  for(let i=0;i<15;i++){
+    const t=i*pi/15,end=(i+1)*pi/15;
+    archPiece(t,end,.645,.797,2.41,buff);
+    archPiece(t+.004,end-.004,i===7?.618:.644,.79,i===7?2.35:2.394,[ivory,"#edd1a8","#f7e0bd"][i%3]);
+  }
+  surround(2.395,1.602,hearth,.052,2.302,sienna,clay,.012);
+  for(let i=-6;i<=6;i++)surround(2.39,1.712,hearth+i*.174,.17,.17,ivory,tile,.006);
+  surround(2.3115,1.837,hearth,.089,2.472,buff,clay,.016);
+  surround(2.2465,1.912,hearth,.09,2.634,ivory,clay,.021);
+  // Stop inside the wall beam (3.84–4.14), keeping the visible rings in place.
+  surface(52,22,(u,v)=>{
+    v*=22/26;
+    const w=(1-v)**3,k=cos(pi*u);
+    return [2.99-(.19+.144*w)*sin(pi*u)**.48,1.95+2.29*v,hearth+(.51+.564*w)*Math.sign(k)*Math.abs(k)**.48];
+  },ivory,clay);
+  // Oak logs on a wrought iron grate.
+  for(let i=-3;i<=3;i++)beam([2.415,.436,hearth+.146*i],[2.84,.287,hearth+.146*i],.029,metal,iron);
+  box(2.446,.347,hearth,.045,.044,1.06,metal,iron,.006);
+  for(const s of [-1,1]){
+    box(2.454,.356,hearth+s*.491,.043,.24,.043,metal,iron,.006);
+    beam([2.571,.38+s*.042,1.852],[2.702,.41-s*.044,2.84],.113,"#402521");
+  }
+  for(let i=0;i<25;i++){
+    const z=hearth+(rand()-.5)*.9,x=2.56+rand()*.18,h=.107+rand()*.308;
+    surface(10,10,(u,t)=>{
+      const r=.073*(1-t)*(.98+.32*sin(pi*2*t));
+      return [x+r*cos(2*pi*u),.391+h*t,z+r*sin(2*pi*u)+.032*t*sin(7*t+i)];
+    },"#ff86"+(32+i).toString(16),fire);
+  }
+  obstacle(2.61,hearth,.754,2.634);
+  // A model lighthouse with a lantern room on the mantel.
+  lathe(2.599,1.957,2.33,[[.135,0],[.139,.045],[.112,.047],[.078,.487],[.127,.51],[.127,.54],[0,.54]],cream,brick);
+  for(let j=0;j<2;j++)lathe(2.599,2.09+.192*j,2.33,[[.11-.014*j,0],[.105-.014*j,.085]],"#9e3824",brick);
+  lathe(2.599,2.499,2.33,[[.078,0],[.078,.135]],"#ffda71",fire);
+  lathe(2.599,2.631,2.33,[[.118,0],[.119,.026],[.018,.101],[0,.168]],metal,iron);
+  for(let i=0;i<9;i++)oval(2.511,2.0,1.336+i*.091,.067,.044,.045,i%2?"#776c59":"#b7ab91",brick,i,12);
+  lantern(2.54,1.957,3.25);
+  // Build each chair in its own frame. Derive the walk block from the rotated woodwork.
+  const chairs=[];
+  function chair(x,z,a,adult){
+    const angle=Math.atan2(z-hearth,2.58-x);
+    const base=adult ? 1.02 : a;
+    const seatY=.028+.539*base;
+    let top=0;
+    section();
+    const first=parts.length,camel="#d59659";
+    for(const s of [-1,1]){
+      const side=s*.421;
+      beam([-.402,.01,side],[-.287,.306,side],.072,walnut);
+      beam([-.287,.306,side],[-.433,1.124,side],.071,oak);
+      beam([.401,.01,side],[.324,.64,side],.072,oak);
+      box(.012,.304,side,.756,.105,.082,walnut,wood,.011);
+      // Carved walnut arm with a bowed top and rounded nose.
+      surface(20,24,(u,t)=>{
+        const k=2*pi*u,r=.059*(.91+.09*sin(pi*t));
+        return [-.369+.798*t,.673+.041*sin(pi*t)-.05*t+.038*cos(k),side+r*sin(k)];
+      },oak,wood);
+      oval(.429,.623,side,.043,.038,.054,oak,wood);
+      for(const i of [-.308,.366])oval(i,.31,side+s*.042,.015,.015,.008,gold,brass,0,10);
+    }
+    box(-.42,1.092,0,.076,.089,.892,oak,wood,.014);
+    for(const h of [.48,.75,.94])box(-.286-h*.163,h,0,.049,.103,.843,walnut,wood,.009);
+    box(.027,.309,0,.77,.085,.822,oak,wood,.012);
+    oval(.065,.427,0,.396,.112,.388,camel,leather,0,40,.34);
+    oval(-.269,.792,0,.126,.364,.391,camel,leather,.166,40,.38);
+    for(const s of [-1,1]){
+      oval(-.159,.84,s*.188,.013,.021,.021,"#996039",leather,0,12);
+      rope(t=>[-.232-.103*t,.512+.555*t,s*.38],.006,"#aa673a",leather);
+    }
+    let left=Infinity,right=-Infinity,near=Infinity,far=-Infinity;
+    for(let j=first;j<parts.length;j++){
+      const v=M.turnedY(parts[j].g,angle).verts;
+      for(let k=0;k<v.length;k+=3){
+        v[k]=x+a*v[k];
+        const h=v[k+1];
+        v[k+1]=adult && h>.539 ? seatY+1.48*(h-.539) : .028+base*h;
+        top=Math.max(top,v[k+1]);
+        v[k+2]=z+a*v[k+2];
+        left=Math.min(left,v[k]);right=Math.max(right,v[k]);
+        near=Math.min(near,v[k+2]);far=Math.max(far,v[k+2]);
+      }
+    }
+    chairs.push({x,z,a,adult,angle,seatY,aisle:left-.44});
+    hits.push([left,right,near,far,top]);
+  }
+  const rugHalf=1.87;
+  chair(1.21,hearth-1.05,1.16,true);
+  chair(1.27,hearth+1.06,.578,false);
+  section();
+  box(1.456,.018,hearth,2.72,.023,2*rugHalf,"#803731",cloth,.006);
+  for(const s of [-1,1])for(const v of [.045,.1,.21]){
+    box(1.456,.031,hearth+s*(rugHalf-v),2.72-v*2,.003,.026,"#cea16c",cloth);
+    box(1.456+s*(1.36-v),.031,hearth,.025,.003,2*(rugHalf-v),"#cea16c",cloth);
+  }
+  for(let i=0;i<5;i++)for(const s of [-1,1])for(const t of [-1,1])
+    beam([1.456+s*(.23+i*.16),.034,hearth],[1.456,.034,hearth+t*(.21+i*.15)],.009,"#cca16b",cloth);
+  section();
+  // Writing desk. A framed sunset hangs on the right post.
+  box(-2.445,.783,1.857,.881,.092,2.426,honey,wood,.016);
+  obstacle(-2.445,1.857,.91,2.445);
+  for(const s of [-1,1]){
+    box(-2.47,.366,1.857+.894*s,.73,.748,.517,walnut,wood,.02);
+    for(let j=0;j<3;j++){
+      box(-2.086,.169+.22*j,1.857+.894*s,.078,.195,.469,oak,wood,.012);
+      oval(-2.02,.169+.22*j,1.857+.894*s,.043,.028,.028,gold,brass,0,12);
+    }
+    box(-2.87,1.98,s*1.24+1.857,.19,3.88,.22,oak,wood,.01);
+    box(-2.87,2.85,s*1.24+1.857,.199,.126,.23,metal,iron);
+  }
+  // Aluminium desktop. The glass surrounds a 16:9 panel above the silver chin.
+  const silver="#c5c7c7",bezel="#121216",mz=1.826;
+  surface(28,1,(u,v)=>[-2.379-.192*sin(1.61*u),.837+.247*u**3,mz+(v-.5)*(.196-.062*u)],silver,aluminium);
+  box(-2.463,.835,mz,.181,.012,.197,silver,aluminium,.005);
+  oval(-2.513,1.129,mz,.071,.204,.311,silver,aluminium,0,36,.65);
+  box(-2.463,1.124,mz,.044,.445,.65,silver,aluminium,.014);
+  box(-2.438,1.162,mz,.01,.367,.648,bezel,iron,.004);
+  box(-2.431,1.161,mz,.005,.336,.597,"#152722",screen);
+  oval(-2.431,1.337,mz,.002,.003,.003,"#494950",iron,0,10);
+  for(const s of [-1,1])oval(-2.44,.944,mz+s*.0054,.0018,.012,.0093,bezel,iron,s*.14,18);
+  oval(-2.438,.948,mz-.014,.002,.005,.004,silver,aluminium,0,12);
+  oval(-2.44,.959,mz-.004,.0017,.0046,.0026,bezel,iron,0,10);
+  box(-2.183,.836,mz,.125,.014,.41,silver,aluminium,.006);
+  for(let j=0;j<6;j++)for(let i=0;i<20;i++){
+    if(j===5&&i>3&&i<11)continue;
+    const wide=j===5&&i===3;
+    box(-2.233+j*.019,.847,mz+.181-(i+(wide?3.5:0))*.019,.017,.008,wide?.15:.017,"#edece7",aluminium,.002);
+  }
+  oval(-2.192,.846,1.506,.057,.018,.032,"#f2f3ef",aluminium,0,24,.71);
+  lantern(-2.465,.83,2.674);
+  section();
+  sections[sections.length-1].shelf=true;
+  box(-2.569,2.217,1.868,.706,.094,2.455,walnut,wood,.01);
+  for(let i=0;i<19;i++){
+    const h=.241+rand()*.218;
+    box(-2.548,2.264+h/2,1.315+.086*i,.311,h,.083,[moss,oak,"#772924","#374547",walnut][i%5],cloth,.006);
+    for(const y of [.068,.117])box(-2.391,2.264+y,1.315+.086*i,.005,.012,.081,gold,brass);
+  }
+  section();
+  // Stitch this door’s LifeHash onto a cloth-bound journal.
+  const patch=BL.lifehash.make("room:HQ-21:sheet");
+  box(-2.31,.858,1.216,.426,.054,.327,"#303e32",cloth,.007);
+  box(-2.31375,.886,1.21225,.24,.002,.24,"#ffffff",trim);
+  box(-2.758,1.627,.617,.042,.472,.712,walnut,wood,.009);
+  box(-2.735,1.627,.617,.009,.42,.66,gold,brass,.003);
+  box(-2.728,1.627,.617,.006,.40,.64,cream,paper);
+  section();
+  // A low bookcase, keepsakes, and a pot of wildflowers.
+  box(-2.79,.482,-.724,.38,.947,1.23,walnut,wood,.014);
+  box(-2.728,.937,-.724,.513,.036,1.31,oak,wood,.007);
+  for(let i=0;i<12;i++){
+    const h=.227+.124*rand();
+    box(-2.70,.955+h/2,-1.21+i*.062,.218,h,.06,[moss,walnut,"#ab6346"][i%3],cloth,.003);
+  }
+  lathe(-2.634,.957,-.317,[[.078,0],[.116,.112],[.059,.19],[.066,.23]],"#659184",brass);
+  for(let j=0;j<16;j++){
+    const x=-2.63+.16*sin(j*5),y=1.27+.243*rand(),z=-.323+.127*cos(2*j);
+    beam([-2.634,1.127,-.317],[x,y,z],.005,moss,cloth);
+    for(let k=0;k<5;k++)oval(x+.022*sin(k*1.257),y+.021*cos(k*1.257),z,.019,.017,.016,cream,cloth,k,8);
+  }
+  obstacle(-2.715,-.724,.53,1.244);
+  // Match the solid sides to the two posts either side of the clear aisle.
+  for(const sign of [-1,1])hits.push([sign*(jamb+.04)-.12,sign*(jamb+.04)+.12,start,doorZ,4.2]);
+  return {parts,hits,hearth,chairs,tail,catHead,sections,patch,masonry,jamb,pillow};
+};
+window.BL.hq21Pass = (gl,model,image,patio,fromEye,applyView,modelToWorld) => {
+  "use strict";
+const {parts,hits,hearth,chairs,tail,catHead,sections,patch,masonry}=model, {mat4:M,clamp}=BL.math;
+const vs=`#version 300 es
+layout(location=0)in vec3 pos;
+layout(location=1)in vec3 color;
+layout(location=2)in float mat;
+layout(location=3)in vec3 normal;
+layout(location=4)in vec4 brick;
+layout(location=5)in vec3 clay;
+uniform mat4 room;
+uniform vec3 uEye;
+${fromEye}
+uniform vec3 faceMotion;
+uniform mat4 joints[${tail.joints.length}];
+uniform vec4 tip;
+uniform float time;
+out vec3 p,c,n;
+flat out int m;
+void main(){
+ p=pos;c=color;n=normal;m=int(mat);
+ if(m==0){
+   bool side=abs(brick.w)>1.;
+   float direction=sign(brick.w);
+   p.x+=brick.x+sign(p.x)*(brick.z-.5);
+   p.y+=brick.y;
+   p.z=direction*(p.z+(abs(brick.w)>2.?${model.jamb}:side?3.:4.5));
+   n.z*=direction;
+   if(side){p=p.zyx;n=n.zyx;}
+   c=clay*(color.r/230.);m=2;
+   gl_Position = uViewProj * vec4(fromEye(room, p), 1.0);
+   return;
+ }
+ if(m==8 && p.z>1. && p.x>2.3 && p.y<1.08){
+   float t=max(0.,p.y-.39),phase=c.b*537.;
+   p.y+=t*.235*sin(time*5.+phase);
+   p.z+=t*.143*sin(time*3.+p.y*11.+phase);
+ }
+ if(m>=18&&m<${tail.first}){
+   // Hinges and eyelids are in the companion's own voxel coordinates.
+   vec3 q=p/${catHead.u};
+   if(m==18){
+     float side=sign(q.x),t=side<0.?faceMotion.y:faceMotion.z;
+     vec3 pivot=vec3(side*6.,19.,15.);
+     float angle=-side*t*smoothstep(19.,23.,q.y);
+     float a=cos(angle),b=sin(angle);
+     mat2 turn=mat2(a,b,-b,a);
+     q.xy=pivot.xy+turn*(q.xy-pivot.xy);
+     n.xy=turn*n.xy;
+     q.z-=abs(angle)*.72*(q.y-19.);
+   }else{
+     float seam=16.1+.17*(abs(q.x)-4.);
+     if(abs(q.y-(m==19?19.:15.))<.005)q.y=mix(q.y,seam,faceMotion.x);
+   }
+   float a=${catHead.tilt},b=${catHead.yaw};
+   mat3 frame=mat3(cos(b),0,-sin(b),0,1,0,sin(b),0,cos(b))*mat3(1,0,0,0,cos(a),sin(a),0,-sin(a),cos(a));
+   p=vec3(${catHead.x},${catHead.y+16.5*catHead.u},${catHead.z})+frame*((q-vec3(0.,14.,10.))*${catHead.u});
+   n=frame*n;m=6;
+ }
+ if(m==6||m==7)p.y+=.004*sin(time*1.65)*smoothstep(.35,.48,p.y);
+ if(m>=${tail.first}){
+   mat4 joint=joints[m-${tail.first}];
+   p=(joint*vec4(pos,1.)).xyz;n=mat3(joint)*normal;m=6;
+ }else if(m==3&&tip.w>0.&&p.y<.35&&p.y>.24){
+   vec2 d=p.xz-tip.xz;
+   p.y-=.011*tip.w*exp(-dot(d,d)*172.);
+ }
+ gl_Position = uViewProj * vec4(fromEye(room, p), 1.0);
+}`;
+const fs=`#version 300 es
+precision highp float;
+in vec3 p,c,n;
+flat in int m;
+layout(location=0) out vec4 frag;
+layout(location=1) out vec4 bright;
+uniform sampler2D art,grain,note,display,stitch;
+uniform vec4 cursor;
+uniform vec3 eye;
+uniform vec4 tip;
+uniform float time,day;
+uniform vec4 flames;
+float noise(vec2 q){return texture(grain,q/256.).r;}
+float sq(vec2 v){return dot(v,v);}
+float lamp(vec3 q,vec3 N,float r){
+ vec3 L=q-p;return (.34+.74*max(dot(normalize(L),N),0.))/(1.+dot(L,L)*r);
+}
+vec3 bay(vec3 ray){
+ vec2 q=ray.zy/max(.05,ray.x);
+ float h=q.y+.095,x=q.x-.18,a=abs(x),exposure=.52+.45*day;
+ if(a<.115&&h>-.022+.071*a&&h<.002-.17*a+.009*noise(vec2(178.*x,0.)))
+   return vec3(.18,.123,.096)*(.63+noise(q*270.))*exposure;
+
+ // Reflect the same sky, shore and tower. Two crossing wave trains spread
+ // the highlights sideways and break them into shorter glints at distance.
+ float depth=max(-h,0.),wave=0.;
+ if(h<0.){
+   float z=1./(.19-h);
+   float swell=noise(vec2(q.x*14.+time*.21,18.*z+time*.57))-.5;
+   float ripple=noise(vec2(q.x*53.-time*.32,63.*z-q.x*7.-time*.83))-.5;
+   wave=swell+ripple*.62;
+   x+=(swell-ripple)*(.016+.21*depth);
+   h=max(0.,depth+wave*(.058+.49*depth));
+ }
+ vec3 horizon=mix(vec3(.54,.35,.34),vec3(1.,.763,.49),day);
+ vec3 s=mix(horizon,vec3(.16,.27,.42),smoothstep(0.,.63,h));
+ float sun=length(vec2(x+.51,h-.152));
+ s+=vec3(1.,.72,.33)*(.1/(.07+sun)+.55*(1.-smoothstep(.048,.051,sun)))*day;
+ if(h<.08){
+   float u=x+.18;
+   float shore=.014+.009*sin(9.*u)+.009*noise(vec2(u*25.,.5))+.012*noise(vec2(u*360.,0.));
+   shore+=.017*(1.-abs(2.*fract(u*60.)-1.))*noise(vec2(floor(u*60.),.5));
+   float edge=depth>0. ? .016 : .001;
+   s=mix(vec3(.134,.192,.189)*(1.+h*6.),s,smoothstep(shore-edge,shore+edge,h));
+ }
+ a=abs(x);
+ if(a<.036&&h>0.&&h<.218){
+   vec3 iron=vec3(.094,.102,.116);
+   float u=x/(.03-h*.08),v=h+.003*u*u;
+   float light=.49+.65*smoothstep(-.36,.84,.4-u);
+   if(abs(u)<1.&&h<.155){
+     s=(v>.066&&v<.106?vec3(.68,.19,.104):vec3(.98,.88,.73))*light;
+     s*=1.-.48*smoothstep(.134,.144,v);
+     float y=mod(v-.025,.046);
+     if(abs(x+.005)<.004&&y<.012)s=y<.002?vec3(.77,.63,.49):iron;
+   }
+   if(h<.015&&a<.033)s=vec3(.53,.43,.34)*light;
+   if(h>.143&&h<.16&&a<min(.032,h-.124))s=iron;
+   if(h>.16&&h<.172&&a<.031&&(h>.17||mod(a,.007)<.0016))s=iron;
+   if(h>.159&&h<.193&&a<.019){
+     s=iron;
+     if(h>.168&&h<.19&&a<.016&&abs(a-.009)>.001)s=mix(vec3(.25,.43,.48),vec3(1.,.85,.49),1.-smoothstep(.004,.014,a));
+   }
+   if(h>.19&&(a<min(.024,(.21-h)*1.5)||a<.0015))s=vec3(.47,.15,.09)*light;
+ }
+ // The beam narrows in projection as the lens turns towards the viewer.
+ vec3 beacon=flames.yzw;
+ vec3 amber=vec3(1.,.71,.32);
+ float b=h-.177;
+ if(a<.36&&abs(b)<.1){
+   float reach=max(0.,x*beacon.x);
+   float d=abs(b-.17*reach*beacon.y);
+   float cone=(1.-smoothstep(.002,.006+.09*reach,d))*smoothstep(0.,.024,reach);
+   float r=x*x+b*b;
+   s+=amber*(cone*(.5-.32*day)*(1.-smoothstep(.03,.35,reach))
+     +(.15+beacon.z)*.00028*(1.-smoothstep(.002,.009,r))/(.00005+r));
+ }
+ if(depth>0.){
+   float glint=smoothstep(.16,.57,wave);
+   s=mix(vec3(.036,.155,.196),s,clamp(.62-.72*depth+wave*.36,.13,.78));
+   s+=amber*glint*(day*1.24*exp(-12.*abs(x+.51))+(.12+beacon.z)*exp(-47.*a));
+ }
+ return s*exposure;
+}
+void main(){
+ float flick=flames.x;
+ bright=vec4(0.,0.,0.,1.);
+ // Allow an orbiting camera to look in through the near wall.
+ if((eye.y>4.21&&p.y>3.84)||(abs(eye.x)>2.93&&p.x*sign(eye.x)>2.73)||
+    (eye.z< -4.38&&p.z< -4.2)||(eye.z>4.4&&p.z>4.23&&p.y>.01&&abs(eye.x)>1.3&&p.x*sign(eye.x)>1.2))discard;
+ if(m>=7&&m<=12){
+   vec3 col=c*1.13;
+   if(m==8){
+     col=c*vec3(1.6,1.29,1.12)*flick;
+     if(p.z>1.&&p.x>2.3&&p.y<1.08) col=mix(vec3(1.,.85,.23),vec3(.95,.17,.025),smoothstep(.4,.78,p.y+.11*sin(44.*p.z+time*3.)));
+   }
+   if(m==9){
+     vec2 st=vec2(.484+(p.x/4.16)*.841,.482-(p.y-1.61)*.251);
+     col=texture(art,(st*vec2(1536.,1024.)-vec2(96.,106.))/vec2(1296.,390.)).rgb*(.59+.51*day);
+   }
+   if(m==10){
+     vec2 st=vec2((.617-p.z)/.64+.5,.5-(p.y-1.627)/.40);
+     col=texture(note,st).rgb*(.84+day*.18);
+   }
+   if(m==11)col=bay(normalize(p-eye));
+   if(m==12 && cursor.y>0.){
+    vec2 st=vec2((1.826-p.z)/.597+.5,.5-(p.y-1.161)/.336);
+    vec2 cell=st*vec2(46.,13.)+vec2(-1.,cursor.z-1.);
+    vec2 uv=cell*vec2(10.,20.)/vec2(textureSize(display,0));
+    vec3 ink=texture(display,uv).rgb;
+    vec2 at=floor(cell);
+    bool visible=cell.x>=0. && cell.y>=cursor.z && (at.y<cursor.y || (at.y==cursor.y && at.x<cursor.x));
+    col=visible?ink:vec3(.027,.082,.071);
+    if(cursor.w>0. && all(equal(at,cursor.xy)) && abs(fract(cell.y)-.5)<.41)col=vec3(.52,1.,.69);
+   }
+   if(m==8) bright=vec4(.19*col,1.);
+   frag=vec4(col,1.);
+   return;
+ }
+ vec3 V=normalize(eye-p),N=normalize(n);
+ if(dot(N,V)<0.)N=-N;
+ vec3 a=abs(N);
+ vec2 uv=a.y>.65?p.xz:a.z>.65?p.xy:p.zy;
+
+ float g=noise(uv*295.);
+ vec3 base=c;
+ if(m==1){
+  vec2 v=uv;
+  if(a.y>.65||p.y<3.8&&abs(p.x)>2.72&&a.y<.6||p.z>4.43&&a.y<.6&&((p.y<1.02&&p.y>.19)||abs(p.x)<1.24&&p.y<3.45)) v=v.yx;
+  float bend=noise(v*vec2(2.,6.));
+  v.y+=.027*bend;
+  base*=.69+.34*noise(v*vec2(2.,78.))+.24*noise(v*vec2(7.,286.))+.14*g;
+ }else if(m==2)base*=.57+.27*g+.35*noise(uv*38.)+.16*noise(uv*8.);
+ else if(m==3||m==6)base*=.82+.34*g;
+ vec3 warm=vec3(1.,.58,.27);
+ float fires=lamp(vec3(2.34,.68,2.34),N,1.6)*2.14+lamp(vec3(-2.46,1.12,2.67),N,5.)*1.63
+   +lamp(vec3(.915,1.02,-3.65),N,4.5)*2.14+lamp(vec3(2.54,2.26,3.25),N,6.)*1.6;
+ float sun=lamp(vec3(0.,2.41,-3.95),N,.26);
+ float lake=lamp(vec3(2.52,2.31,-2.18),N,.28);
+ vec3 light=vec3(.36,.307,.278)+vec3(.23,.214,.179)*day+max(N.y,0.)*.16
+    +warm*(fires*flick+sun*(.38+.85*day))+vec3(.7,.76,.78)*lake*(.23+.48*day);
+ float wallGap=min(3.-abs(p.x),4.5-abs(p.z));
+ if(p.z>4. && p.y<.07)wallGap=max(wallGap,1.3-abs(p.x));
+ float occ=.69+.31*smoothstep(0.,.47,wallGap);
+ if(a.y<.7)occ*=.68+.32*smoothstep(0.,.38,p.y);
+ if(p.y<.07){
+   occ*=.4+.6*smoothstep(0.,.47,length(max(abs(p.xz-vec2(-.9,-2.625))-vec2(1.415,1.17),0.)));
+   float seat=length(p.xz-vec2(${chairs[0].x},${chairs[0].z}))*.74;
+   float smallSeat=length(p.xz-vec2(${chairs[1].x},${chairs[1].z}))*1.48;
+   occ*=.43+.57*smoothstep(.21,.63,min(seat,smallSeat));
+   occ*=.55+.45*smoothstep(0.,.5,wallGap);
+ }
+ if(p.y<.353&&p.y>.235)occ*=1.-.87*exp(-sq((p.xz-vec2(-2.065,-1.99))/vec2(.215,.39)));
+ if(m==3&&p.y<.35&&p.y>.24)occ*=1.-.55*exp(-sq((p.xz-tip.xz)/.075)-12.*max(0.,tip.y-p.y-.025));
+ if(p.z< -4.43)occ*=.43+.57*smoothstep(0.,.21,min(.21,abs(p.y-1.48)));
+ if(p.y<.065){
+   occ*=.51+.49*smoothstep(0.,.33,length(max(abs(p.xz-vec2(1.14,-3.564))-vec2(.398,.3),0.)));
+   occ*=.51+.49*smoothstep(0.,.43,length(max(abs(p.xz-vec2(2.49,-2.32))-vec2(.4,1.49),0.)));
+ }
+ if(p.y>.71&&p.y<.732)occ*=1.-.63*exp(-sq((p.xz-vec2(.915,-3.65))/.17));
+ vec3 col=base*light*occ;
+ if(m==14||m==16){
+   vec3 finish=base;
+   if(m==16&&a.x>.9){
+     vec2 q=vec2(fract((p.z-2.34)/.174+.5)-.5,(p.y-1.712)/.174);
+     float r=length(q),theta=atan(q.y,q.x);
+     if(max(abs(q.x),abs(q.y))>.418) finish=vec3(.29,.42,.4);
+     if(r<.27+.095*cos(4.*theta))finish=vec3(.23,.4,.39);
+     if(r<.18+.072*cos(4.*theta))finish=base;
+     if(r<.104||length(abs(q)-.32)<.05)finish=vec3(.74,.34,.16);
+   }
+   float speckle=.923+.092*g+.052*noise(uv*25.);
+   col=finish*speckle*(vec3(.46,.413,.39)+.287*day+max(N.y,0.)*.156
+       +min(fires,.95)*flick*vec3(.238,.183,.098)+vec3(.055,.07,.075)*lake)*mix(occ,1.,.46);
+ }
+ if(m==15){
+   float sheen=pow(max(0.,dot(reflect(-V,N),normalize(vec3(.68,.63,-.36)))),12.);
+   float grainTint=.88+.132*g+.10*noise(uv*47.)+.051*noise(uv*6.);
+   col=base*grainTint*(.34+.64*light)*occ+vec3(1.,.81,.62)*(.138*sheen+.082*pow(1.-abs(dot(N,V)),3.));
+ }
+ if(m==17){
+   float sheen=pow(max(0.,dot(reflect(-V,N),normalize(vec3(.8,.54,-.25)))),6.);
+   col=c*(.48+.216*day+.13*N.y+.153*sheen+.041*g)+.103*light;
+ }
+ if(m==4||m==5) col+=warm*pow(max(0.,dot(reflect(-V,N),normalize(vec3(.35,.8,-.4)))),14.)*.58;
+ if(m==6){
+   float edge=pow(1.-abs(dot(N,V)),4.);
+   col=base*(.57+.36*light+.28*N.y)+vec3(.045,.038,.033)*edge;
+ }
+ if(m==3&&p.y<.34&&p.z< -1.35&&p.z> -3.03&&p.x<-.87){
+   float line=sin(273.*p.x+3.*sin(p.z*3.))*sin(300.*p.z);
+   col*=1.+line*.084;
+ }
+ if(m==13){
+   vec2 st=clamp((p.zx-vec2(1.09225,-2.43375))/.24,.001,.999);
+   col*=texture(stitch,st).rgb*(.8+.19*g);
+ }
+ frag=vec4(col,1.);
+}`;
+const prog=gl.createProgram();
+function shader(type,src){
+ const s=gl.createShader(type);
+ gl.shaderSource(s,src);gl.compileShader(s);
+ if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){const message=gl.getShaderInfoLog(s);gl.deleteShader(s);gl.deleteProgram(prog);throw Error(message);}
+ gl.attachShader(prog,s); gl.deleteShader(s);
+}
+shader(gl.VERTEX_SHADER,vs);shader(gl.FRAGMENT_SHADER,fs);gl.linkProgram(prog);
+if(!gl.getProgramParameter(prog,gl.LINK_STATUS)){const message=gl.getProgramInfoLog(prog);gl.deleteProgram(prog);throw Error(message);}
+gl.useProgram(prog);
+const uniform=name=>gl.getUniformLocation(prog,name);
+const program={u:{uViewProj:uniform("uViewProj"),uEye:uniform("uEye")}};
+gl.uniformMatrix4fv(uniform("room"),false,modelToWorld);
+const cam=uniform("eye"),clock=uniform("time"),day=uniform("day"),flames=uniform("flames");
+// Keep the furniture ahead of the walls for early depth rejection. Adjacent
+// visible sections share a draw, even when several are in the camera frustum.
+const ranges=new Uint32Array(2*sections.length);
+let rangeCount=0;
+function bake(){
+ let vertices=0,indices=0;
+ for(const {g} of parts){
+   if(g.smooth)vertices+=g.verts.length/3;
+   for(const f of g.faces){
+     if(!g.smooth)vertices+=f.i.length;
+     indices+=(f.i.length-2)*3;
+   }
+ }
+ const data=new ArrayBuffer(24*vertices),pos=new Float32Array(data),rgba=new Uint8Array(data);
+ const normal=new Int16Array(data),index=new Uint32Array(indices);
+ let id=0,offset=0;
+ function vertex(v,j,c,m,x,y,z){
+   const k=id*6,n=id*12+8,b=id*24+12,scale=32767/(Math.sqrt(x*x+y*y+z*z)||1);
+   pos[k]=v[j];pos[k+1]=v[j+1];pos[k+2]=v[j+2];
+   rgba[b]=c[0];rgba[b+1]=c[1];rgba[b+2]=c[2];rgba[b+3]=m;
+   normal[n]=Math.round(x*scale);normal[n+1]=Math.round(y*scale);normal[n+2]=Math.round(z*scale);
+   id++;
+ }
+ let end=parts.length;
+ for(let s=sections.length-1;s>=0;s--){
+   const group=sections[s];
+   group.first=offset;
+   let x0=Infinity,y0=Infinity,z0=Infinity,x1=-Infinity,y1=-Infinity,z1=-Infinity;
+   for(let r=group.start;r<end;r++){
+     const {g,m}=parts[r],v=g.verts,base=id;
+     // Animated local parts are inside the padded bounds of the cat's body.
+     if(m<18)for(let j=0;j<v.length;j+=3){
+       x0=Math.min(x0,v[j]);x1=Math.max(x1,v[j]);
+       y0=Math.min(y0,v[j+1]);y1=Math.max(y1,v[j+1]);
+       z0=Math.min(z0,v[j+2]);z1=Math.max(z1,v[j+2]);
+     }
+     const norm=g.smooth?new Float32Array(v.length):null;
+     for(const f of g.faces){
+       const ids=f.i,a=ids[0]*3,b=ids[1]*3,d=ids[2]*3;
+       const x=v[b]-v[a],y=v[b+1]-v[a+1],z=v[b+2]-v[a+2],X=v[d]-v[a],Y=v[d+1]-v[a+1],Z=v[d+2]-v[a+2];
+       const nx=y*Z-z*Y,ny=z*X-x*Z,nz=x*Y-y*X,first=id;
+       for(let i=0;i<ids.length;i++){
+         const j=ids[i]*3;
+         if(norm){norm[j]+=nx;norm[j+1]+=ny;norm[j+2]+=nz;}
+         else vertex(v,j,f.color,m===6&&f.emissive>.8?7:m,nx,ny,nz);
+         if(i>=2){
+           index[offset++]=norm?base+ids[0]:first;
+           index[offset++]=norm?base+ids[i-1]:first+i-1;
+           index[offset++]=norm?base+ids[i]:first+i;
+         }
+       }
+     }
+     // Smooth surfaces have one material and colour across their shared grid.
+     if(norm)for(let j=0;j<v.length;j+=3)vertex(v,j,g.faces[0].color,m,norm[j],norm[j+1],norm[j+2]);
+   }
+   group.x=(x0+x1)*.5;group.y=(y0+y1)*.5;group.z=(z0+z1)*.5;
+   group.w=(x1-x0)*.5+group.pad;group.h=(y1-y0)*.5+group.pad;group.d=(z1-z0)*.5+group.pad;
+   group.end=offset;end=group.start;
+ }
+ parts.length=0;
+ const verts=buffer(),elements=buffer();
+ function bindMesh(){
+   gl.bindBuffer(gl.ARRAY_BUFFER,verts);
+   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,elements);
+   for(let i=0;i<4;i++)gl.enableVertexAttribArray(i);
+   gl.vertexAttribPointer(0,3,gl.FLOAT,false,24,0);
+   gl.vertexAttribPointer(1,3,gl.UNSIGNED_BYTE,true,24,12);
+   gl.vertexAttribPointer(2,1,gl.UNSIGNED_BYTE,false,24,15);
+   gl.vertexAttribPointer(3,3,gl.SHORT,true,24,16);
+ }
+ bindMesh();
+ gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+ gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,index,gl.STATIC_DRAW);
+ for(const wall of masonry){
+   wall.vao=gl.createVertexArray();
+   gl.bindVertexArray(wall.vao);bindMesh();
+   const stream=new Float32Array(wall.instances);
+   wall.count=stream.length/7;wall.instances=null;
+   gl.bindBuffer(gl.ARRAY_BUFFER,buffer());
+   gl.bufferData(gl.ARRAY_BUFFER,stream,gl.STATIC_DRAW);
+   for(let i=4;i<=5;i++){
+     gl.enableVertexAttribArray(i);
+     gl.vertexAttribPointer(i,i===4?4:3,gl.FLOAT,false,28,i===4?0:16);
+     gl.vertexAttribDivisor(i,1);
+   }
+ }
+ gl.bindVertexArray(null);
+}
+function visible(g,m){
+ for(let i=0;i<3;i++)for(let s=-1;s<=1;s+=2){
+   const x=m[3]+s*m[i],y=m[7]+s*m[i+4],z=m[11]+s*m[i+8];
+   if(x*g.x+y*g.y+z*g.z+m[15]+s*m[i+12]+Math.abs(x)*g.w+Math.abs(y)*g.h+Math.abs(z)*g.d<0)return false;
+ }
+ return true;
+}
+function collectRanges(eye){
+ rangeCount=0;
+ for(let w=0;w<masonry.length;w++)masonry[w].visible=visible(masonry[w],matrix);
+ for(let i=sections.length-1;i>=2;i--){
+   const g=sections[i];
+   if(!visible(g,matrix))continue;
+   if(g.shelf && eye.x< -2.06 && eye.y>1.86 && eye.z>0 && eye.z<3.7)continue;
+   if(rangeCount&&ranges[rangeCount-1]===g.first)rangeCount--;
+   else ranges[rangeCount++]=g.first;
+   ranges[rangeCount++]=g.end;
+ }
+}
+const buffers=[],textures=[],vao=gl.createVertexArray();
+function buffer(){const b=gl.createBuffer();buffers.push(b);return b;}
+function bindTexture(i){
+  const t=textures[i]=gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t);
+}
+gl.bindVertexArray(vao);
+bake();
+function texture(name,i,source){
+ const target=gl.TEXTURE_2D;
+ bindTexture(i);
+ gl.texImage2D(target,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,source);
+ gl.generateMipmap(target);gl.texParameteri(target,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+ gl.uniform1i(uniform(name),i);
+}
+function draw(name,i,w,h,fn){
+ const surface=document.createElement("canvas");surface.width=w;surface.height=h;
+ fn(surface.getContext("2d"));texture(name,i,surface);
+}
+// LifeHash rows run along x on the cloth-bound journal.
+bindTexture(4);
+gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,32,32,0,gl.RGB,gl.UNSIGNED_BYTE,new Uint8Array(patch.colors));
+gl.generateMipmap(gl.TEXTURE_2D);
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST_MIPMAP_LINEAR);
+gl.uniform1i(uniform("stitch"),4);
+draw("grain",1,256,256,g=>{
+ const r=BL.math.mulberry32(23),data=g.createImageData(256,256);
+ for(let i=0;i<data.data.length;i+=4){data.data[i]=r()*255;data.data[i+3]=255;}
+ g.putImageData(data,0,0);
+});
+texture("note",2,patio);
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+const matrix=M.create(),reduced=matchMedia("(prefers-reduced-motion: reduce)");
+// Approaching the door loads the room, but only crossing it prepares code.
+const cursor=uniform("cursor");
+let desktop=null,displayRevision=0;
+function enter(){
+ if(!desktop)desktop=BL.hq21Terminal(reduced,modelToWorld);
+ desktop.resume();
+ return desktop;
+}
+texture("art",0,image);
+const joints=uniform("joints[0]"),tip=uniform("tip"),pose=new Float32Array(16*tail.joints.length);
+const faceMotion=uniform("faceMotion"),randomFace=BL.math.mulberry32(2117);
+let blinkAt=1.03,blinkLength=.49,earAt=2.92,side=1,angle=.39,faceStill=true;
+function animateFace(now){
+ const b=(now-blinkAt)/blinkLength,t=now-earAt;
+ if(b>=1){blinkAt=now+2.8+randomFace()*5.2;blinkLength=.34+randomFace()*.36;}
+ if(t>=.54){earAt=now+3.4+randomFace()*6;side=randomFace()<.5?-1:1;angle=.28+.19*randomFace();}
+ const still=reduced.matches||((b<0||b>=1)&&(t<0||t>=.54));
+ if(still&&faceStill)return;
+ faceStill=still;
+ // Close quickly, pause, then slowly open. Each ear springs back independently.
+ const k=still?0:clamp(Math.min(b/.31,(1-b)/.51),0,1);
+ let twitch=0;
+ if(!still&&t>=0&&t<.54){
+   if(t<.12)twitch=angle*(.5-.5*Math.cos(Math.PI*t/.12));
+   else twitch=angle*Math.cos(15*(t-.12))*Math.exp(-8*(t-.12))*(1-(t-.12)/.42);
+ }
+ gl.uniform3f(faceMotion,k*k*(3-2*k),side<0?twitch:0,side>0?twitch:0);
+}
+const tailRandom=BL.math.mulberry32(217);
+let flickAt=1.6,strength=1,resting=false;
+function animateTail(now){
+ const t=now-flickAt,still=reduced.matches||t<0||t>=1.04;
+ if(t>=1.04){
+   flickAt=now+4.5+tailRandom()*5;
+   strength=.77+.33*tailRandom();
+ }
+ if(still&&resting)return;
+ resting=still;
+ const hit=t-.64,press=!still&&hit>=0&&hit<.08?Math.sin(Math.PI*hit/.08):0;
+ let x=tail.root[0],y=tail.root[1],z=tail.root[2];
+ for(let i=0;i<tail.joints.length;i++){
+   const link=tail.joints[i],s=clamp((link.t-.22)/.78,0,1);
+   let bend=0;
+   if(!still&&s>0){
+     // A travelling lift, a fast downswing and a much smaller bounce on contact.
+     const phase=t-.19*s;
+     if(hit>=0){
+       const bounce=clamp((hit-.08)/.32,0,1);
+       bend=.108*Math.sin(Math.PI*bounce)*(1-bounce)-.036*press;
+     }else if(phase>0){
+       const rise=clamp(phase/.275,0,1);
+       const fall=clamp((phase-.275)/(.365-.19*s),0,1);
+       bend=.97*rise*rise*(3-2*rise)*(1-fall*fall);
+     }
+     bend*=strength*s*(2-s);
+   }
+   // Preserve link lengths and rotate normals with each link. No mesh rebuilds.
+   const yaw=link.yaw+.32*bend,pitch=link.pitch+bend;
+   const a=Math.sin(yaw),b=Math.cos(yaw),c=Math.cos(pitch),d=Math.sin(pitch);
+   const dx=a*c*link.len,dy=d*link.len,dz=b*c*link.len,k=16*i;
+   pose[k]=b;pose[k+2]=-a;
+   pose[k+4]=-a*d;pose[k+5]=c;pose[k+6]=-b*d;
+   pose[k+8]=a*c;pose[k+9]=d;pose[k+10]=b*c;
+   pose[k+12]=x+dx*.5;pose[k+13]=y+dy*.5;pose[k+14]=z+dz*.5;pose[k+15]=1;
+   x+=dx;y+=dy;z+=dz;
+ }
+ gl.uniformMatrix4fv(joints,false,pose);
+ gl.uniform4f(tip,x,y,z,press*strength);
+}
+
+function render(roomMatrix,eye,brightness,eyeViewProj,worldEye,terminal){
+ gl.useProgram(prog);
+ gl.bindVertexArray(vao);
+ if(terminal && !textures[3]){
+   texture("display",3,terminal.atlas);
+   displayRevision=terminal.revision;
+ }
+ // Through an open door the display is just the last static frame.
+ for(let i=4;i>=0;i--){
+   if(!textures[i])continue;
+   gl.activeTexture(gl.TEXTURE0+i);
+   gl.bindTexture(gl.TEXTURE_2D,textures[i]);
+   if(i===3 && terminal && displayRevision!==terminal.revision){
+     gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,terminal.atlas);
+     gl.generateMipmap(gl.TEXTURE_2D);
+     displayRevision=terminal.revision;
+   }
+ }
+ matrix.set(roomMatrix);
+ applyView(program,eyeViewProj,worldEye);
+ gl.uniform3f(cam,eye.x,eye.y,eye.z);
+ collectRanges(eye);
+ const ms=performance.now();
+ const now=ms*.001,time=reduced.matches?0:now;
+ if(terminal)gl.uniform4fv(cursor,terminal.cursor);
+ gl.uniform1f(day,brightness);gl.uniform1f(clock,time);
+ // Pack the projected sweep, slope and flash with the fire's existing update.
+ const angle=reduced.matches?1.57:time*.85,across=Math.sin(angle),facing=Math.cos(angle);
+ gl.uniform4f(flames,1+.043*Math.sin(time*3.7)+.028*Math.cos(time*7.03),
+   Math.abs(across)<.01?0:1/across,facing,Math.max(0,facing)**16);
+ animateFace(now);animateTail(now);
+ for(let i=0;i<rangeCount;i+=2)gl.drawElements(gl.TRIANGLES,ranges[i+1]-ranges[i],gl.UNSIGNED_INT,4*ranges[i]);
+ const panel=sections[0],mortar=sections[1];
+ for(let i=0;i<masonry.length;i++){
+   const wall=masonry[i];
+   if(!wall.visible)continue;
+   gl.bindVertexArray(wall.vao);
+   gl.drawElementsInstanced(gl.TRIANGLES,panel.end-panel.first,gl.UNSIGNED_INT,4*panel.first,wall.count);
+ }
+ gl.bindVertexArray(vao);
+ gl.drawElements(gl.TRIANGLES,mortar.end-mortar.first,gl.UNSIGNED_INT,4*mortar.first);
+ gl.bindVertexArray(null);
+}
+return {render,enter,dispose(){
+  for(const wall of masonry)gl.deleteVertexArray(wall.vao);
+  gl.deleteVertexArray(vao);
+  for(const b of buffers)gl.deleteBuffer(b);
+  for(const t of textures)if(t)gl.deleteTexture(t);
+  gl.deleteProgram(prog);
+}};
+};

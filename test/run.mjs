@@ -4586,11 +4586,11 @@ const DEFER_SCENES = [
   [/^hangar-scene$/, ["hangar"]], [/^keep-scene$/, ["keep", "keephalls", "bifrost"]], [/^bifrost-scene$/, ["bifrost", "hub"]], [/^cloud-hopper$/, ["arcade", "hub"]], [/^halloween/, ["arcade"]],
   [/^deep-scene$/, ["deep"]], [/^cleanroom-scene$/, ["cleanroom"]], [/^arcade$/, ["arcade", ...CARNIVAL, ...RETRO]], [/^arcade-scene$/, ["arcade"]], [/^carnival-scene$/, [...CARNIVAL, ...RETRO]],
   [/^factory-scene$/, ["factory", "hangar"]], [/^race/, ["race"]], [/^orbit/, ["orbit"]], [/^mine/, ["mine"]], [/^drop/, ["drop"]], [/^block-(scene|viewer)$/, ["block"]],
-  [/^terrain-cache$|^hq-den$|^hq-office$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]]
+  [/^terrain-cache$|^hq-den$|^hq-office$|^hq-hearth$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]]
 ];
 // The eager scripts that belong to some scenes, from docs/testing.md's table; a file matching several takes them all.
 const SCENE_FILES = [
-  [/^(scene-hub|duel|duel-rules|voice-blend|bca-models|critters|chain|mempool|npc-paths|npc-ghosts|pilot)\.js$|^(hub-|repo-island|repo-feed|headquarters|pool-|totem-|weather|jumbotron)/, ["hub"]],
+  [/^(scene-hub|duel|duel-rules|voice-blend|bca-models|critters|chain|mempool|npc-paths|npc-ghosts|pilot)\.js$|^(hub-|hq21|repo-island|repo-feed|headquarters|pool-|totem-|weather|jumbotron)/, ["hub"]],
   [/^outdoor-(scope|voice)\.js$/, ["hub", "dsb"]], [/^timechain-(models|gate|rooms)\.js$/, ["hub", "timechain"]],
   [/^(scene-lab|lab-(?!doors))/, ["lab"]], [/^lab-doors\.js$/, ["cleanroom", "hub"]],
   [/^(agent|clanker-model|clanker-body|clanker-dress|clankers|clanker-play)\.js$/, ["hub", "arcade", "factory", "hangar", "poker", "block"]],
@@ -23935,6 +23935,119 @@ const hubDenBlock = { name: "hq den new block", why: "rule: the decorative miner
   record("hq den: a block on the island's feed turns the miner's screen from its hash rate to NEW BLOCK for ten seconds, then back",
     r.quiet.idle && !r.quiet.block && r.block.block && !r.block.idle && r.block.words === "NEW BLOCK" && r.after.idle && !r.after.block, JSON.stringify(r));
 } };
+// Use the live claim reader and the driver's own roster assignment.
+const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule: only a plain permanent claim dresses HQ 21, only its assigned Ooga can sleep there, and withdrawing the claim restores the shared room", run: async (b, site) => {
+  const cold = await b.evaluate(`(async () => {
+    const B = __ooga, H = B.headquarters, room = H.rooms.find(r => r.roomKey === "HQ-21"), key = room.roomKey;
+    if (!B.pilot.player.pet) B.pilot.possess(B.crew.list.find(c => c.pet));
+    const player = B.pilot.player, owner = BL.characters.ownerOf(player.traits.name);
+    const beds = H.mattresses.filter(b => b.room === room), bed = beds.find(b => !b.bunk);
+    const sleep = bed.sleep, boxes = bed.collisionBoxes, count = H.solids.props.stats.nodes, seats = () => H.seats.filter(s => s.hearthChair);
+    const claim = async rooms => {
+      const saved = window.fetch;
+      window.fetch = (path, options) => path === "/api/characters/published?rooms=1"
+        ? Promise.resolve(Response.json({ keys: [key], rooms, now: Math.floor(Date.now() / 1000) })) : saved(path, options);
+      try { await H.mainRooms.refresh(); } finally { window.fetch = saved; }
+      B.advance(.1, 1 / 30);
+    };
+    const claimed = [{ owner, key, layout: { room: key, format: 1 } }];
+    window.__hearth = { claim, claimed, seats, bed, sleep, boxes, count, player };
+    await claim([{ owner, key, expiresAt: Math.floor(Date.now() / 1000) + 3600 }]);
+    B.pilot.navigate({ position: { x: room.x, y: room.floor, z: room.z }, yaw: -room.angle, pitch: .2, dist: 3 });
+    B.advance(.2, 1 / 30);
+    return bed.privateRoom && !seats().length && !BL.deferred.present("hq-hearth");
+  })()`);
+  await b.evaluate(`__hearth.claim(__hearth.claimed)`);
+  for (let i = 0; i < 120 && !await b.evaluate(`__hearth.seats().length`); i++) {
+    await b.sleep(40);
+    await b.evaluate(`__ooga.advance(.025, 1 / 60)`);
+  }
+  const result = await b.evaluate(`(async () => {
+    const { claim, claimed, seats, bed, sleep, boxes, count, player } = __hearth, B = __ooga;
+    const paired = seats().length === 2 && seats().some(s => s.adult) && seats().some(s => !s.adult);
+    const assigned = B.crew.mayUseBed(bed, player) && !B.crew.mayUseBed(bed, {}) && bed.collisionBoxes !== boxes;
+    await claim(claimed);
+    const stable = seats().length === 2;
+    const pillow = bed.sleep !== sleep && bed.sleep.pillowZ > sleep.pillowZ && bed.sleep.pillowTop === bed.collisionBoxes[10];
+    const room = bed.room, pet = player.pet;
+    const visit = at => {
+      B.pilot.navigate({ position: { x: at.x, y: room.floor, z: at.z }, yaw: -room.angle, pitch: .2, dist: 3 });
+      B.advance(.2, 1 / 30);
+      return pet.node.visible;
+    };
+    const companion = !pet.node.visible && visit(room.approach) && !visit(room);
+    const c = Math.cos(-room.angle), s = Math.sin(-room.angle);
+    const atDesk = { x: room.x - 1.4*c + 1.75*s, z: room.z + 1.4*s + 1.75*c };
+    visit(atDesk);
+    // Seats are registered before the GPU fence opens the door and enables the desk.
+    for (let i = 0; i < 120 && !BL.hq21.desk; i++) {
+      await new Promise(resolve => setTimeout(resolve, 40));
+      B.advance(.025, 1/60);
+    }
+    if (!BL.hq21.desk) throw new Error("HQ 21 desk unavailable after first draw");
+    const key = type => window.dispatchEvent(new KeyboardEvent(type, { key: " ", code: "Space", bubbles: true }));
+    const press = () => { key("keydown"); B.advance(.08, 1/30); key("keyup"); B.advance(.1, 1/30); };
+    const desk = BL.hq21.desk, camera = BL.scenes.hub.debug.camera;
+    const distance = () => Math.hypot(camera.position.x - camera.target.x, camera.position.z - camera.target.z);
+    const position = () => desk.cursor[1]*desk.atlas.width + desk.cursor[0];
+    const arrival = desk && position();
+    const running = desk && !desk.action.reading && arrival > 0;
+    press(); B.advance(1.5, 1/30);
+    const shoulder = player.parts.armL;
+    const behind = (camera.position.x-room.x)*c - (camera.position.z-room.z)*s;
+    const focused = desk?.action.reading && !BL.scene.hiddenFromCamera(shoulder) && player.parts.club.cameraHidden
+      && Math.abs(behind - (-1.4+.48)) < .03 && distance() > 1 && !document.getElementById("board-modal").open;
+    B.advance(2, 1/30);
+    const typed = desk && position() > arrival;
+    press(); B.advance(.9, 1/30);
+    const before = desk && position();
+    B.advance(2, 1/30);
+    const back = desk && !desk.action.reading && !player.root.cameraHidden && !player.parts.club.cameraHidden && distance() > 1 && position() > before;
+    press(); B.advance(1.5, 1/30);
+    desk?.step(60, player, -1.4/.94, 1.75/.96);
+    const scrolled = desk?.cursor[2] > 0;
+    const page = desk?.revision;
+    desk?.step(360, player, -1.4/.94, 1.75/.96);
+    const paged = desk?.revision > page && desk.cursor[1] * 20 < desk.atlas.height;
+    visit(room);
+    const away = desk?.revision;
+    desk?.step(10000, null, 0, 0);
+    const looped = desk?.revision > away;
+    const after = desk && position();
+    B.advance(2, 1/30);
+    const terminal = running && focused && typed && back && scrolled && paged && looped && position() > after
+      && !BL.hq21.desk && !desk.action.reading
+      && !player.root.cameraHidden && !player.parts.club.cameraHidden && !document.body.classList.contains("hq21-reading");
+    visit(room.approach);
+    const exit = desk.cursor.slice(), lastPage = desk.revision;
+    B.advance(2, 1/30);
+    const idle = !BL.hq21.desk && desk.revision === lastPage && exit.every((v,i) => v === desk.cursor[i]);
+    visit(atDesk);
+    const resumed = BL.hq21.desk === desk && !desk.action.reading;
+    const returned = position();
+    B.advance(2, 1/30);
+    const outside = idle && resumed && position() > returned;
+    const priorPage = desk.revision;
+    desk.step(7*24*3600, null, 0, 0);
+    const skipped = desk.revision === priorPage+1 && desk.cursor[1] * 20 < desk.atlas.height;
+    visit(bed.walkAt);
+    const {club, gun} = player.parts;
+    const carried = [club.visible, gun.visible, player.weapon.selectedSlot];
+    const asleep = B.crew.sleepPlayer(bed);
+    B.advance(1.2, 1/30);
+    const stowed = asleep && club.parent === player.sleepWeapons && gun.parent === player.sleepWeapons
+      && !club.visible && !gun.visible && !player.parts.gunFlash.visible;
+    const woke = B.crew.wakePlayer();
+    B.advance(.3, 1/30);
+    const weapons = stowed && woke && club.parent !== player.sleepWeapons && gun.parent !== player.sleepWeapons
+      && club.visible === carried[0] && gun.visible === carried[1] && player.weapon.selectedSlot === carried[2];
+    await claim([]);
+    return { paired, assigned, stable, pillow, companion, terminal, outside, skipped, weapons, restored: pet.node.visible && !seats().length && !bed.privateRoom && bed.sleep === sleep && bed.collisionBoxes === boxes
+      && B.headquarters.solids.props.stats.nodes === count };
+  })()`);
+  record("hub hosted hearth: a hold stays plain, one download gives the claimant a double bed, two seats and a working terminal, the companion hides only inside and removal restores the room",
+    cold && Object.values(result).every(Boolean) && site.fetched.filter(chunkOf("hq-hearth")).length === 1, JSON.stringify({ cold, result }));
+} };
 // The dressed room on the hosted page a visitor gets, its code fetched as it is neared, then the round trip with it up.
 const hubHostedDenRoom = { name: "hub hosted den room", label: "den room", why: "rule: the dressed room on the hosted page is fetched and readied on approach, unchanged in structure, run only in view and names blocks NEW BLOCK; contract: the island left and entered again with it up", run: async (b, site) => {
   for (const step of [hubDenReady, hubDenView, hubDenBlock, trip("hub")]) await step.run(b);
@@ -24564,7 +24677,7 @@ const secretColdStorageHosted = { name: "secret cold storage hosted", refuse: "/
     again.open && again.jet && opened.end === "left" && there.scene === "poker" && there.ooga === "portlandhodl" && there.salon === -1 && there.fromTube <= 0.5 && there.facing <= 0.3,
     JSON.stringify({ again, opened, there, asked: asked() }));
 } };
-for (const [id, step, path] of [["hub", hubHostedOptionalGame, "/"], ["hub", hubHostedDen, "/"], ["hub", hubHostedDenRoom, "/"], ["orbit", orbitHosted, "/oogaorbit"], ["orbit", orbitHostedDeploy, "/oogaorbit"], ["arcade", arcadeHostedDrop, "/oogaarcade"], ["factory", hostedShield("factory"), "/"], ["bifrost", hostedShield("bifrost"), "/"], ["bifrost", secretColdStorageHosted, "/"]]) {
+for (const [id, step, path] of [["hub", hubHostedOptionalGame, "/"], ["hub", hubHostedDen, "/"], ["hub", hubHostedDenRoom, "/"], ["hub", hubHostedHearth, "/"], ["orbit", orbitHosted, "/oogaorbit"], ["orbit", orbitHostedDeploy, "/oogaorbit"], ["arcade", arcadeHostedDrop, "/oogaarcade"], ["factory", hostedShield("factory"), "/"], ["bifrost", hostedShield("bifrost"), "/"], ["bifrost", secretColdStorageHosted, "/"]]) {
   if (ONLY && !onlyMatches(step.name)) continue;
   tasks.push({ name: `${id} hosted${step.gone ? " deploy" : ""}${step.label ? ` ${step.label}` : ""}`, scene: id, perf: false, hosted: true, run: async (files) => {
     const site = await hostedSite(files);
@@ -40790,8 +40903,8 @@ const cleanroomStations = { name: "cleanroom stations", why: "playthrough: an Oo
     && m.lightning.runs === 1 && m.lightning.kind === 0 && !m.lightning.busy && m.testnet.runs === 2 && m.testnet.kind === 1 && m.core.runs === 1 && m.core.kind === 0 && !m.core.busy && m.failed.runs === 2 && m.failed.kind === 1 && !m.failed.busy
     && m.bip85.index === 1 && m.bip85.app === 0 && m.address.derived === 1 && m.address.sent === 0 && m.privacy.sent === 2 && m.privacy.lit === 2 && m.scan.found === 2 && !m.scan.busy && m.scan.mode === 0 && r.pieces.rack.sent === 13 && r.pieces.rack.lit === 1
     && !m.vanity.on && m.vanity.found > 0 && m.vanity.chars === 2 && /^bc1q[ac-hj-np-z02-9]{2}$/.test(m.vanity.prefix), JSON.stringify({ ...m, rack: r.pieces.rack }));
-  record("cleanroom stations: every bay's lesson and the lobby's two open in the board dialog with four pages, the journal has logged what the stations were given, and End Session at its console wipes every station after its four passes",
-    r.bays.every((id) => r.lessons[id] === 4) && r.lessons.offline === 4 && r.lessons.verify === 4 && r.logged === 28 && r.wiping.wiping === true && r.wiping.ended === 0 && r.ended.ended === 1 && !r.ended.wiping && r.ended.events === 0
+  record("cleanroom stations: every bay's lesson and the lobby's two open in the board dialog with six pages, the journal has logged what the stations were given, and End Session at its console wipes every station after its four passes",
+    r.bays.every((id) => r.lessons[id] === 6) && r.lessons.offline === 6 && r.lessons.verify === 6 && r.logged === 28 && r.wiping.wiping === true && r.wiping.ended === 0 && r.ended.ended === 1 && !r.ended.wiping && r.ended.events === 0
     && r.after.entropy.rolls === 0 && r.after.seed.pass === false && r.after.seed.stage === 0 && r.after.keys.type === 84 && r.after.multisig.signed.every((x) => !x)
     && r.after.psbt.runs === 0 && r.after.bip85.index === -1 && r.after.privacy.sent === 0 && r.after.privacy.mode === 0 && r.after.vanity.found === 0 && r.after.privkey.secure === false && r.after.privkey.stage === 0, JSON.stringify({ lessons: r.lessons, logged: r.logged, wiping: r.wiping, ended: r.ended, after: r.after }));
   record("cleanroom stations: each demonstration is heard where it happens: dice rattle twelve times, two keys turn, the quorum's valve opens with the seed train's two and the tube's two, the inspector warns twice and the decoder and the wallet check once each, the robot's servo runs twice, parcels and children land and the autoclave lets off steam",
@@ -60293,23 +60406,24 @@ const distributionAudioChecks = async () => {
       && readFileSync(join(out, url)).equals(recording) && !pageWithTrack.includes(player.window.BL.ghostMusic.boss));
     // The DSB rooms' pictures leave the deferred dsb bundle as same-origin files of the same bytes; the bundle still evaluates.
     const blocks = new Map(PICTURE_MODULES.map(src => [src, `// ---- ${src} ----\n${readFileSync(join(root, "src", src), "utf8").trim()}`]));
-    const pictures = [...blocks.values()].flatMap(text => [...text.matchAll(/data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)/g)]);
+    const pictures = [...blocks.values()].flatMap(text => [...text.matchAll(/data:image\/(jpeg|png|webp|avif);base64,([A-Za-z0-9+/=]+)/g)]);
     const body = `\nwindow.BL = {};\n${[...blocks.values()].join("\n\n")}\n`;
     const page = `<meta content="default-src 'none'; script-src 'sha256-${hash(body)}'; img-src 'self' data:"><script>${body}</script>`;
     const terrainWorker = { build: "0".repeat(64), url: "/js/terrain-worker-0000000000000000.js" };
-    // Cloud Hopper's art stays in the page's own script (`inline`) and is rewritten there, so the first load carries addresses.
-    const inPage = ["js/cloud-hopper-art.js"];
+    // Cloud Hopper and HQ 21 keep only picture addresses in the page's own script.
+    const inPage = ["js/cloud-hopper-art.js", "js/hq21-art.js"];
     const hosted = externalizeModules(page, out, new Map([["dsb", PICTURE_MODULES.filter(src => !inPage.includes(src))]]), src => blocks.get(src), terrainWorker, (src, text) => externalizePictures(src, text, out), inPage);
     const bundle = readFileSync(join(out, JSON.parse(hosted.match(/deferredScripts = (\{[^}]*\})/)[1]).dsb), "utf8"), art = { window: { BL: {} } };
     const own = hosted.match(/<script>([\s\S]*?)<\/script>/)[1];
     const ownArt = { window: { BL: {} } };
     runInNewContext(bundle, art);
     runInNewContext(own, ownArt);
-    const files = [...`${bundle}\n${own}`.matchAll(/\/art\/[a-z-]+-[a-f0-9]{64}\.(jpg|png|webp)/g)].map(m => m[0]);
-    const expected = [...PICTURE_MODULES.filter(src => !inPage.includes(src)), ...inPage].flatMap(src => [...blocks.get(src).matchAll(/data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)/g)]);
-    record("distribution pictures: the DSB rooms' and Cloud Hopper's data URIs leave the deferred bundles and the page's own script as exact same-origin files, both still evaluate, and the page's policy pins its rewritten script",
+    const files = [...`${bundle}\n${own}`.matchAll(/\/art\/[a-z0-9-]+-[a-f0-9]{64}\.(jpg|png|webp|avif)/g)].map(m => m[0]);
+    const expected = [...PICTURE_MODULES.filter(src => !inPage.includes(src)), ...inPage].flatMap(src => [...blocks.get(src).matchAll(/data:image\/(jpeg|png|webp|avif);base64,([A-Za-z0-9+/=]+)/g)]);
+    record("distribution pictures: the DSB rooms', Cloud Hopper's and HQ 21's data URIs leave the deferred bundles and the page's own script as exact same-origin files, both still evaluate, and the page's policy pins its rewritten script",
       pictures.length > 0 && files.length === pictures.length && files.every((url, i) => readFileSync(join(out, url)).equals(Buffer.from(expected[i][2], "base64")))
       && !/data:image\//.test(bundle) && !/data:image\//.test(own) && art.window.BL.stackchainArt["article-0"].image.startsWith("/art/")
+      && ownArt.window.BL.hq21Glass.startsWith("/art/hq21-art-") && ownArt.window.BL.hq21Patio.startsWith("/art/hq21-art-")
       && ownArt.window.BL.cloudHopperArt.intro.startsWith("/art/") && hosted.includes(`'sha256-${hash(own)}'`)
       && hosted.includes(`window.BL.terrainWorker = ${JSON.stringify(terrainWorker)};`), "staged pictures/terrain descriptor mismatch");
     // The hosted page's own script, its jumbotron snapshot and its stylesheet leave every route page as hashed files.
