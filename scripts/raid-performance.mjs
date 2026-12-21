@@ -121,7 +121,8 @@ function pacing(gaps) {
     stalls: gaps.filter(ms => ms > 50).length, pass: gaps.length * 1000 / elapsed >= 59.4 && missed / (gaps.length + missed) <= .01 && p99 <= 20 && worst <= 50 };
 }
 
-async function measure(b, seconds, label, long = false) {
+async function measure(b, seconds, label, encounter = null) {
+  const long = !encounter;
   const finish = await trace(b);
   if (!long) await b.evaluate("raidMeter.start(false)");
   await b.sleep(seconds * 1000);
@@ -135,9 +136,16 @@ async function measure(b, seconds, label, long = false) {
   const pass = game.pass && compositor.pass && work <= 10 && pause <= 5 && !row.lostFocus && row.cap === 60 && sound;
   const sample = { label, ...meta, frames: cpu.length, game, compositor, cpu95: round(work), gcCount: pauses.length,
     gcMax: round(pause), afterMajor, pass };
+  if (encounter) {
+    const { stage, players, boss } = encounter;
+    if (row.stage !== stage || !row.enemies || row.fired !== (1 << players) - 1 || !row.tune || (boss && !row.bossMask)) {
+      sample.pass = false;
+      sample.coverageError = "Expected combat, music and live shots from every player";
+    }
+  }
   report.samples.push(sample);
   save();
-  console.log(label, row.stage, game.fps, "fps", game.p99, "ms p99", compositor.fps, "presented fps", pass ? "PASS" : "CHECK");
+  console.log(label, row.stage, game.fps, "fps", game.p99, "ms p99", compositor.fps, "presented fps", sample.pass ? "PASS" : "CHECK");
   return sample;
 }
 
@@ -156,8 +164,11 @@ function encounter(index, players, boss) {
   } else R.simulate(5);
   R.autopilot = false;
   s.pWeapon.fill(M.WEAPON.AUTO);
-  R.setInput(M.IN.FIRE | (boss ? 0 : M.IN.RIGHT));
-  if (players === 2) R.setInput(M.IN.FIRE | (boss ? M.IN.UP : M.IN.RIGHT), 1);
+  // At the pass the pilot stops just short of a wall. Level shots there expire in
+  // the step that creates them, so aim over it to keep real projectiles on screen.
+  const forward = M.IN.RIGHT | (R.sim.stage.id === "bifrost" ? M.IN.UP : 0);
+  R.setInput(M.IN.FIRE | (boss ? 0 : forward));
+  if (players === 2) R.setInput(M.IN.FIRE | (boss ? M.IN.UP : forward), 1);
   return R.sim.stage.name;
 }
 
@@ -165,11 +176,7 @@ async function matrix(b) {
   for (const players of [1, 2]) for (let i = 0; i < 8; i++) for (const boss of [false, true]) {
     const stage = await b.evaluate(`(${encounter})(${i},${players},${boss})`);
     await b.sleep(500);
-    const row = await measure(b, 8, `${players}p stage ${i + 1} ${boss ? "boss" : "field"}`);
-    if (row.stage !== stage || !row.enemies || row.fired !== (1 << players) - 1 || !row.tune || (boss && !row.bossMask)) {
-      row.pass = false;
-      row.coverageError = "Expected combat, music and live shots from every player";
-    }
+    await measure(b, 8, `${players}p stage ${i + 1} ${boss ? "boss" : "field"}`, { stage, players, boss });
   }
 }
 
@@ -189,7 +196,7 @@ async function soak(b) {
   const start = await b.evaluate("raidMeter.start(true)");
   let stages = 0, bosses = 0, row;
   do {
-    row = await measure(b, 20, "campaign " + (report.samples.length + 1), true);
+    row = await measure(b, 20, "campaign " + (report.samples.length + 1));
     stages |= row.stageMask;
     bosses |= row.bossMask;
   } while (row.now - start < 1800000);
