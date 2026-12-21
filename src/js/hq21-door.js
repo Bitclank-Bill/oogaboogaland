@@ -35,7 +35,7 @@
       const a=i*Math.PI/8;
       board(.738*Math.cos(a),cy+.738*Math.sin(a),.244,.045,.045,.029,brass,.39,.009);
     }
-    // The same pixel artwork as the desk display, inlaid one run at a time.
+    // Inlay the flame one run of pixels at a time.
     const flameStart=parts.length, rows=BL.hq21Flame, unit=.0208;
     let left=Infinity,right=0,top=Infinity,bottom=0;
     for (let j=0;j<rows.length;j++) {

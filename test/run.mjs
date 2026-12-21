@@ -23975,11 +23975,33 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
       return pet.node.visible;
     };
     const companion = !pet.node.visible && visit(room.approach) && !visit(room);
+    const c = Math.cos(-room.angle), s = Math.sin(-room.angle);
+    visit({ x: room.x - 1.4*c + 1.75*s, z: room.z + 1.4*s + 1.75*c });
+    const key = type => window.dispatchEvent(new KeyboardEvent(type, { key: " ", code: "Space", bubbles: true }));
+    key("keydown"); B.advance(.08, 1/30); key("keyup"); B.advance(.1, 1/30);
+    const reader = document.querySelector("#board-modal[open] .hq-terminal");
+    let terminal = false;
+    if (reader) {
+      const [pause, all, replay, run] = reader.querySelectorAll("button"), text = reader.querySelector("pre"), output = reader.querySelector("output");
+      replay.click();
+      const empty = !text.textContent && run.disabled;
+      BL.hq21.desk.step(4, true);
+      const typed = text.textContent;
+      pause.click(); BL.hq21.desk.step(4, true);
+      const held = typed.startsWith("We") && typed === text.textContent;
+      all.click(); run.click();
+      const first = output.textContent.includes("6.25 BTC");
+      run.click();
+      terminal = empty && held && first && output.textContent.includes("3.125 BTC") && text.textContent.includes("function subsidy");
+      document.querySelector("#board-modal [data-action=board-close]").click();
+    }
+    visit(room);
+    terminal = terminal && !BL.hq21.desk;
     await claim([]);
-    return { paired, assigned, stable, companion, restored: pet.node.visible && !seats().length && !bed.privateRoom && bed.collisionBoxes === boxes
+    return { paired, assigned, stable, companion, terminal, restored: pet.node.visible && !seats().length && !bed.privateRoom && bed.collisionBoxes === boxes
       && B.headquarters.solids.props.stats.nodes === count };
   })()`);
-  record("hub hosted hearth: a hold stays plain, one download gives the claimant a double bed and two seats, the companion hides only inside and removal restores the room",
+  record("hub hosted hearth: a hold stays plain, one download gives the claimant a double bed, two seats and a working terminal, the companion hides only inside and removal restores the room",
     cold && Object.values(result).every(Boolean) && site.fetched.filter(chunkOf("hq-hearth")).length === 1, JSON.stringify({ cold, result }));
 } };
 // The dressed room on the hosted page a visitor gets, its code fetched as it is neared, then the round trip with it up.

@@ -6958,6 +6958,7 @@
       }
     }
     if (player && player.hop < 0.03 && player.hopV <= 0 && headquarters) {
+      if (BL.hq21.desk) return BL.hq21.desk;
       let nearest = null, distance = Math.min(reach, 1.5) ** 2;
       for (const seat of headquarters.seats) {
         const target = seat.sitFrom || seat;
@@ -6986,6 +6987,7 @@
     else if (action === STAND_ACTION) crew.standPlayer(pilot.player, true);
     else if (action.kind === "architect-chair") architectCave.sit();
     else if (action.kind === "chair") headquarters.lounge.request(action, pilot.player, "sit", crew);
+    else if (action.kind === "hq-terminal") action.open(hud);
     else if (action.hearthChair) BL.hq21.sit(action, crew, pilot);
     else if (action.kind === "bench" || action.kind === "hollow") crew.sitPlayer(action);
     else if (action === HAMMOCK_FULL) hud.toast("The hammock is occupied: one Ooga at a time");
@@ -7779,6 +7781,9 @@
       } else if (action.kind === "chair") {
         hud.hint(COARSE ? "Tap SIT to enjoy the view" : "Space · Sit   G · Drag chair");
         hud.setAct("SIT");
+      } else if (action.kind === "hq-terminal") {
+        hud.hint((COARSE ? "Tap READ" : "Press Space") + " to read the computer screen");
+        hud.setAct("READ");
       } else if (action.hearthChair) {
         hud.hint((COARSE ? "Tap SIT" : "Press Space") + " to sit in the " + action.hearthChair);
         hud.setAct("SIT");

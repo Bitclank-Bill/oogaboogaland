@@ -645,6 +645,7 @@ flat in int m;
 layout(location=0) out vec4 frag;
 layout(location=1) out vec4 bright;
 uniform sampler2D art,grain,note,display,stitch;
+uniform vec4 cursor;
 uniform vec3 eye;
 uniform vec4 tip;
 uniform float time,day,flick;
@@ -709,7 +710,13 @@ void main(){
    if(m==11)col=bay(normalize(p-eye));
    if(m==12){
     vec2 st=vec2((1.826-p.z)/.597+.5,.5-(p.y-1.161)/.336);
-    col=texture(display,st).rgb;
+    vec2 cell=st*vec2(46.,13.)+vec2(-1.,cursor.z-1.);
+    vec2 uv=cell*vec2(10.,20.)/vec2(textureSize(display,0));
+    vec3 ink=texture(display,uv).rgb;
+    vec2 at=floor(cell);
+    bool visible=cell.x>=0. && cell.y>=cursor.z && (at.y<cursor.y || (at.y==cursor.y && at.x<cursor.x));
+    col=visible?ink:vec3(.027,.082,.071);
+    if(cursor.w>0. && all(equal(at,cursor.xy)) && abs(fract(cell.y)-.5)<.41)col=vec3(.52,1.,.69);
    }
    if(m==8) bright=vec4(.19*col,1.);
    frag=vec4(col,1.);
@@ -950,17 +957,10 @@ draw("grain",1,256,256,g=>{
 texture("note",2,patio);
 gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
 gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-draw("display",3,512,360,g=>{
- g.fillStyle="#091915";g.fillRect(0,0,512,360);
- g.fillStyle="#48e28c";const flame=BL.hq21Flame;
- const w=4,h=5;
- const left=(512-flame[0].length*w)/2,top=(360-flame.length*h)/2;
- for(let j=0;j<flame.length;j++)for(let i=0;i<flame[j].length;i++)
-   if(flame[j][i]==="#")g.fillRect(left+i*w,top+j*h,w,h);
-});
-
-texture("art",0,image);
 const matrix=M.create(),reduced=matchMedia("(prefers-reduced-motion: reduce)");
+const terminal=BL.hq21Terminal(reduced),cursor=uniform("cursor");
+texture("display",3,terminal.atlas);
+texture("art",0,image);
 const joints=uniform("joints[0]"),tip=uniform("tip"),pose=new Float32Array(16*tail.joints.length);
 const faceMotion=uniform("faceMotion"),randomFace=BL.math.mulberry32(2117);
 let blinkAt=1.03,blinkLength=.49,earAt=2.92,side=1,angle=.39,faceStill=true;
@@ -1035,6 +1035,7 @@ function render(roomMatrix,eye,brightness,eyeViewProj,worldEye){
  collectRanges(eye);
  const ms=performance.now();
  const now=ms*.001,time=reduced.matches?0:now;
+ gl.uniform4fv(cursor,terminal.cursor);
  gl.uniform1f(day,brightness);gl.uniform1f(clock,time);
  gl.uniform1f(flick,1+.043*Math.sin(time*3.7)+.028*Math.cos(time*7.03));
  animateFace(now);animateTail(now);
@@ -1050,7 +1051,7 @@ function render(roomMatrix,eye,brightness,eyeViewProj,worldEye){
  gl.drawElements(gl.TRIANGLES,mortar.end-mortar.first,gl.UNSIGNED_INT,4*mortar.first);
  gl.bindVertexArray(null);
 }
-return {render,dispose(){
+return {render,terminal,dispose(){
   for(const wall of masonry)gl.deleteVertexArray(wall.vao);
   gl.deleteVertexArray(vao);
   for(const b of buffers)gl.deleteBuffer(b);
