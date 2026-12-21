@@ -23939,6 +23939,7 @@ const hubDenBlock = { name: "hq den new block", why: "rule: the decorative miner
 const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule: only a plain permanent claim dresses HQ 21, only its assigned Ooga can sleep there, and withdrawing the claim restores the shared room", run: async (b, site) => {
   const cold = await b.evaluate(`(async () => {
     const B = __ooga, H = B.headquarters, room = H.rooms.find(r => r.roomKey === "HQ-21"), key = room.roomKey;
+    if (!B.pilot.player.pet) B.pilot.possess(B.crew.list.find(c => c.pet));
     const player = B.pilot.player, owner = BL.characters.ownerOf(player.traits.name);
     const beds = H.mattresses.filter(b => b.room === room), bed = beds.find(b => !b.bunk);
     const boxes = bed.collisionBoxes, count = H.solids.props.stats.nodes, seats = () => H.seats.filter(s => s.hearthChair);
@@ -23967,11 +23968,18 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     const assigned = B.crew.mayUseBed(bed, player) && !B.crew.mayUseBed(bed, {}) && bed.collisionBoxes !== boxes;
     await claim(claimed);
     const stable = seats().length === 2;
+    const room = bed.room, pet = player.pet;
+    const visit = at => {
+      B.pilot.navigate({ position: { x: at.x, y: room.floor, z: at.z }, yaw: -room.angle, pitch: .2, dist: 3 });
+      B.advance(.2, 1 / 30);
+      return pet.node.visible;
+    };
+    const companion = !pet.node.visible && visit(room.approach) && !visit(room);
     await claim([]);
-    return { paired, assigned, stable, restored: !seats().length && !bed.privateRoom && bed.collisionBoxes === boxes
+    return { paired, assigned, stable, companion, restored: pet.node.visible && !seats().length && !bed.privateRoom && bed.collisionBoxes === boxes
       && B.headquarters.solids.props.stats.nodes === count };
   })()`);
-  record("hub hosted hearth: a hold stays plain, one download gives the claimant a double bed and two seats, and removal restores the room",
+  record("hub hosted hearth: a hold stays plain, one download gives the claimant a double bed and two seats, the companion hides only inside and removal restores the room",
     cold && Object.values(result).every(Boolean) && site.fetched.filter(chunkOf("hq-hearth")).length === 1, JSON.stringify({ cold, result }));
 } };
 // The dressed room on the hosted page a visitor gets, its code fetched as it is neared, then the round trip with it up.

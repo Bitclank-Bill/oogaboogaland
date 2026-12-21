@@ -147,6 +147,10 @@
     const level=feet>=room.floor-.5 && feet<room.ceiling;
     const delta=z-gate.z;
     inside=level && z> -4.8 && delta<0 && Math.abs(x)<(z>4.5?1.65:3.35);
+    // The bed cat stands in for the owner's follower. The crew restores normal
+    // visibility before this step each frame, including the first step outside.
+    if (inside && pass && actor?.pet && !actor.pet.drive && (actor.npc || actor).homeBed===bed)
+      actor.pet.node.visible=false;
     approaching=level && Math.abs(x)<(gate.open?2.65:1.6) && Math.abs(delta)<(gate.open?3.25:2.46);
     if (approaching || inside) {
       coldTime=0;
