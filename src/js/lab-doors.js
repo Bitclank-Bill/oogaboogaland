@@ -20,9 +20,9 @@
   // Where the island's side asks to go through, how near, and how near the mouth a visitor must be before the clean
   // room's code is asked for.
   const ACTION = 0.9, REACH = 1.9, NEAR_SQ = 400;
-  // The logo screen's picture is asked for once a view comes within `LOGO_SQ` of it, well before it can be made out;
+  // The logo screen's picture is asked for once a view comes within `LOGO_SQ` of it, while it is still tiny on screen;
   // the screen stays dark until then, as it does while a picture loads. Once asked for it stays, for the page life.
-  const LOGO_SQ = 45 * 45, DARK = { complete: false, naturalWidth: 0 };
+  const LOGO_SQ = 55 * 55, DARK = { complete: false, naturalWidth: 0 };
   let logoNear = false;
   const LOGO = { width: BL.labWallpaper.width, height: BL.labWallpaper.height, load: () => logoNear ? BL.labWallpaper.load() : DARK };
   // Coming out with a third-person view, the Ooga walks on at most to `ROOM_LEFT` short of the room's mouth.
