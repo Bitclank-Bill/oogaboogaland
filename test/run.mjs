@@ -23996,8 +23996,11 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     press(); B.advance(1.5, 1/30);
     desk?.step(60, player, -1.4/.94, 1.75/.96);
     const scrolled = desk?.cursor[2] > 0;
+    const page = desk?.revision;
+    desk?.step(360, player, -1.4/.94, 1.75/.96);
+    const paged = desk?.revision > page && desk.cursor[1] * 20 < desk.atlas.height;
     visit(room);
-    const terminal = empty && focused && typed && back && scrolled && !BL.hq21.desk && !desk.action.reading
+    const terminal = empty && focused && typed && back && scrolled && paged && !BL.hq21.desk && !desk.action.reading
       && !player.root.cameraHidden && !player.parts.club.cameraHidden && !document.body.classList.contains("hq21-reading");
     await claim([]);
     return { paired, assigned, stable, companion, terminal, restored: pet.node.visible && !seats().length && !bed.privateRoom && bed.collisionBoxes === boxes

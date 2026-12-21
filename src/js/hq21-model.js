@@ -960,6 +960,7 @@ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
 const matrix=M.create(),reduced=matchMedia("(prefers-reduced-motion: reduce)");
 const terminal=BL.hq21Terminal(reduced,modelToWorld),cursor=uniform("cursor");
 texture("display",3,terminal.atlas);
+let displayRevision=terminal.revision;
 texture("art",0,image);
 const joints=uniform("joints[0]"),tip=uniform("tip"),pose=new Float32Array(16*tail.joints.length);
 const faceMotion=uniform("faceMotion"),randomFace=BL.math.mulberry32(2117);
@@ -1028,6 +1029,11 @@ function render(roomMatrix,eye,brightness,eyeViewProj,worldEye){
  for(let i=4;i>=0;i--){
    gl.activeTexture(gl.TEXTURE0+i);
    gl.bindTexture(gl.TEXTURE_2D,textures[i]);
+   if(i===3 && displayRevision!==terminal.revision){
+     gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,terminal.atlas);
+     gl.generateMipmap(gl.TEXTURE_2D);
+     displayRevision=terminal.revision;
+   }
  }
  matrix.set(roomMatrix);
  applyView(program,eyeViewProj,worldEye);

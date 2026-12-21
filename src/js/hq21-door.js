@@ -1,6 +1,6 @@
 // A single timber panel slides into a pocket behind the stone jamb.
 // Only the door, the small flame pattern and the blocker exist on arrival.
-(() => {
+window.BL.hq21Door = (root,room,solids) => {
   "use strict";
   const BL = window.BL, M = BL.models;
   const doorFace = () => {
@@ -66,37 +66,35 @@
     }
     return M.noShadow(M.merge(...parts));
   };
-  BL.hq21Door = (root,room,solids) => {
-    const {createNode,addChild,removeChild} = BL.scene;
-    const yaw=-room.angle, s=Math.sin(yaw), c=Math.cos(yaw);
-    const z=room.radius-Math.hypot(room.entrance.x,room.entrance.z)-.37;
-    const group=createNode({position:{x:room.x+s*z,y:room.floor,z:room.z+c*z},rotation:{x:0,y:yaw,z:0}});
-    // Both sides share one mesh. Turn the inside face so the flame reads
-    // the same way from the bedroom, and slide both with the timber core.
-    const face=doorFace();
-    const panel=createNode({sightHidden:true,geometry:M.noShadow(M.box({
-      w:3.2,h:4.18,d:.15,offset:{x:0,y:2,z:-.085},color:"#3e241b",emissive:.18
-    }))});
-    addChild(panel,createNode({geometry:face,sightHidden:true}),
-      createNode({geometry:face,sightHidden:true,position:{x:0,y:0,z:-.17},rotation:{x:0,y:Math.PI,z:0}}));
-    addChild(group,panel);addChild(root,group);
-    const block=createNode({position:group.position,rotation:group.rotation,
-      geometry:M.box({w:3.18,h:4.25,d:.46,offset:{x:0,y:2.125,z:-.085},color:"#432815"})});
-    solids.add(block);
-    let progress=0;
-    return {
-      z,
-      move(dt,open) {
-        const next=BL.math.clamp(progress+dt*(open?2.7:-1.9),0,1);
-        if (progress===next) return;
-        progress=next;
-        const distance=3.2*progress*progress*(3-2*progress);
-        panel.position.x=-distance;
-        panel.visible=progress<1;
-        block.visible=distance<2.91;
-      },
-      get open(){return progress>0;},
-      dispose(){solids.remove(block);removeChild(root,group);}
-    };
+  const {createNode,addChild,removeChild} = BL.scene;
+  const yaw=-room.angle, s=Math.sin(yaw), c=Math.cos(yaw);
+  const z=room.radius-Math.hypot(room.entrance.x,room.entrance.z)-.37;
+  const group=createNode({position:{x:room.x+s*z,y:room.floor,z:room.z+c*z},rotation:{x:0,y:yaw,z:0}});
+  // Both sides share one mesh. Turn the inside face so the flame reads
+  // the same way from the bedroom, and slide both with the timber core.
+  const face=doorFace();
+  const panel=createNode({sightHidden:true,geometry:M.noShadow(M.box({
+    w:3.2,h:4.18,d:.15,offset:{x:0,y:2,z:-.085},color:"#3e241b",emissive:.18
+  }))});
+  addChild(panel,createNode({geometry:face,sightHidden:true}),
+    createNode({geometry:face,sightHidden:true,position:{x:0,y:0,z:-.17},rotation:{x:0,y:Math.PI,z:0}}));
+  addChild(group,panel);addChild(root,group);
+  const block=createNode({position:group.position,rotation:group.rotation,
+    geometry:M.box({w:3.18,h:4.25,d:.46,offset:{x:0,y:2.125,z:-.085},color:"#432815"})});
+  solids.add(block);
+  let progress=0;
+  return {
+    z,
+    move(dt,open) {
+      const next=BL.math.clamp(progress+dt*(open?2.7:-1.9),0,1);
+      if (progress===next) return;
+      progress=next;
+      const distance=3.2*progress*progress*(3-2*progress);
+      panel.position.x=-distance;
+      panel.visible=progress<1;
+      block.visible=distance<2.91;
+    },
+    get open(){return progress>0;},
+    dispose(){solids.remove(block);removeChild(root,group);}
   };
-})();
+};
