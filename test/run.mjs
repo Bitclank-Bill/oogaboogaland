@@ -23978,25 +23978,24 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     const c = Math.cos(-room.angle), s = Math.sin(-room.angle);
     visit({ x: room.x - 1.4*c + 1.75*s, z: room.z + 1.4*s + 1.75*c });
     const key = type => window.dispatchEvent(new KeyboardEvent(type, { key: " ", code: "Space", bubbles: true }));
-    key("keydown"); B.advance(.08, 1/30); key("keyup"); B.advance(.1, 1/30);
-    const reader = document.querySelector("#board-modal[open] .hq-terminal");
-    let terminal = false;
-    if (reader) {
-      const [pause, all, replay, run] = reader.querySelectorAll("button"), text = reader.querySelector("pre"), output = reader.querySelector("output");
-      replay.click();
-      const empty = !text.textContent && run.disabled;
-      BL.hq21.desk.step(4, true);
-      const typed = text.textContent;
-      pause.click(); BL.hq21.desk.step(4, true);
-      const held = typed.startsWith("We") && typed === text.textContent;
-      all.click(); run.click();
-      const first = output.textContent.includes("6.25 BTC");
-      run.click();
-      terminal = empty && held && first && output.textContent.includes("3.125 BTC") && text.textContent.includes("function subsidy");
-      document.querySelector("#board-modal [data-action=board-close]").click();
-    }
+    const press = () => { key("keydown"); B.advance(.08, 1/30); key("keyup"); B.advance(.1, 1/30); };
+    const desk = BL.hq21.desk, camera = BL.scenes.hub.debug.camera;
+    const distance = () => Math.hypot(camera.position.x - camera.target.x, camera.position.z - camera.target.z);
+    const empty = desk && !desk.action.reading && !desk.cursor[0] && !desk.cursor[1];
+    press(); B.advance(1.5, 1/30);
+    const focused = desk?.action.reading && player.root.cameraHidden && distance() < .5 && !document.getElementById("board-modal").open;
+    B.advance(2, 1/30);
+    const typed = desk?.cursor[0] > 0;
+    press(); B.advance(.9, 1/30);
+    const held = desk?.cursor[0];
+    B.advance(.4, 1/30);
+    const back = !desk?.action.reading && !player.root.cameraHidden && distance() > 1 && held === desk?.cursor[0];
+    press(); B.advance(1.5, 1/30);
+    desk?.step(60, player, -1.4/.94, 1.75/.96);
+    const scrolled = desk?.cursor[2] > 0;
     visit(room);
-    terminal = terminal && !BL.hq21.desk;
+    const terminal = empty && focused && typed && back && scrolled && !BL.hq21.desk && !desk.action.reading
+      && !player.root.cameraHidden && !document.body.classList.contains("hq21-reading");
     await claim([]);
     return { paired, assigned, stable, companion, terminal, restored: pet.node.visible && !seats().length && !bed.privateRoom && bed.collisionBoxes === boxes
       && B.headquarters.solids.props.stats.nodes === count };

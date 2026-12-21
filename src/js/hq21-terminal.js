@@ -1,4 +1,4 @@
-// One timeline drives the desk screen and the close-up in the board dialog.
+// The camera follows the reader’s shoulder to the actual desktop display.
 (() => {
   "use strict";
   const BL = window.BL;
@@ -20,8 +20,6 @@
     "Yet Bitcoin keeps weathering the storm. Seventeen years on, the rule for how much new bitcoin a block can create is still the same. I can check it for myself, right here at this desk.",
     "I still want to know what every line does."
   ].join("\n\n");
-  const story = intro + "\n\n" + code + "\n\n" + ending;
-  const start = intro.length + 2, end = start + code.length;
   // Mainnet block subsidy in satoshis, excluding fees. Only fixed heights run.
   function subsidy(block) {
     let sats = 5000000000;
@@ -31,6 +29,10 @@
     }
     return sats;
   }
+  const example = block => "> subsidy(" + block + ") / 100000000\n" + subsidy(block)/100000000 + " BTC";
+  const demo = code + "\n\n" + example(839999) + "\n" + example(840000);
+  const story = intro + "\n\n" + demo + "\n\n" + ending;
+  const start = intro.length + 2, end = start + demo.length;
   // Wrap once. Each row stores its offset in the original, unwrapped note.
   const rows = [0];
   for (let i = 0; i < story.length;) {
@@ -41,7 +43,7 @@
     i = limit - i <= 44 ? limit + 1 : space > i ? space + 1 : i + 44;
     rows.push(i);
   }
-  BL.hq21Terminal = (reduced) => {
+  BL.hq21Terminal = (reduced, model) => {
     // A fixed atlas lets the shader reveal the next character or blink the
     // cursor with one uniform. No canvas redraws or texture uploads per key.
     const atlas = document.createElement("canvas");
@@ -55,20 +57,47 @@
       for (let i = 0; i < line.length; i++) g.fillText(line[i], i*10, row*20+16);
     });
     const random = BL.math.mulberry32(210);
-    let pos = reduced.matches ? story.length : 0, row = pos ? rows.length-1 : 0;
-    let delay = 1.6, blink = 0, paused = false, reader;
+    let pos = 0, row = 0, delay = 1.2, blink = 0;
+    let reading = false, pan = 0, fromX = 0, fromZ = 0;
     const cursor = new Float32Array(4);
     const sync = () => {
       while (rows[row+1] <= pos) row++;
       cursor[0] = pos - rows[row];
       cursor[1] = row;
       cursor[2] = Math.max(0,row-10);
-      if (reader?.isConnected) paint();
     };
-    const step = (dt, near) => {
+    const setReading = on => {
+      if (reading === on) return;
+      reading = on;
+      document.body.classList.toggle("hq21-reading",on);
+      if (reading && pos === story.length) {
+        pos = row = blink = 0;
+        delay = 1.2;
+        sync();
+      }
+    };
+    // Distinct actions let the HUD replace READ with BACK on a touch screen.
+    const read = {kind:"hq-terminal", reading:false, use:() => setReading(true)};
+    const back = {kind:"hq-terminal", reading:true, use:() => setReading(false)};
+    // Once the camera passes the shoulder, keep the reader’s carried gear out
+    // of the glass. Release only our own camera hold on return or unload.
+    let hidden = null;
+    const hideReader = node => {
+      if (hidden === node) return;
+      if (hidden) BL.scene.hideFromCamera(hidden,hideReader,false);
+      hidden = node;
+      if (hidden) BL.scene.hideFromCamera(hidden,hideReader,true);
+    };
+    const step = (dt, actor, x, z) => {
+      if (!pan) { fromX = x; fromZ = z; }
+      // The pilot keeps control. Moving off the spot also returns the view.
+      if (!actor || (x-fromX)**2 + (z-fromZ)**2 > .0144) setReading(false);
+      const goal = reading ? 1 : 0;
+      pan = reduced.matches ? goal : BL.math.clamp(pan + (reading ? dt/1.45 : -dt/.78),0,1);
+      hideReader(actor && pan > .72 ? actor.root : null);
       blink = (blink + dt) % 1.08;
       cursor[3] = reduced.matches || blink < .58 ? 1 : 0;
-      if (!near || paused || pos === story.length) return;
+      if (!reading || pan < 1 || pos === story.length) return;
       delay -= dt;
       if (delay > 0) return;
       do {
@@ -85,54 +114,26 @@
       sync();
     };
 
-    let screen, before, sample, after, pause, all, run, output, example = 0;
-    const paint = () => {
-      before.textContent = story.slice(0, Math.min(pos,start));
-      sample.textContent = story.slice(start, Math.min(pos,end));
-      after.textContent = story.slice(end,pos);
-      const done = pos === story.length;
-      pause.textContent = paused ? "Resume" : "Pause";
-      pause.disabled = all.disabled = done;
-      run.disabled = pos < end;
-      if (!paused && !done) screen.scrollTop = screen.scrollHeight;
+    // First swing alongside the head, then ease into the space above the
+    // keyboard. Blend against the live pilot view so backing out is reversible.
+    const {lerp, ease} = BL.math;
+    const place = (v,x,y,z,t) => {
+      v.x = lerp(v.x,model[12]+x*model[0]+z*model[8],t);
+      v.y = lerp(v.y,model[13]+y,t);
+      v.z = lerp(v.z,model[14]+x*model[2]+z*model[10],t);
     };
-    const open = (hud) => {
-      if (!reader) {
-        const add = (parent, tag) => parent.appendChild(document.createElement(tag));
-        reader = document.createElement("div");
-        reader.className = "hq-terminal";
-        screen = add(reader,"pre");
-        screen.tabIndex = 0;
-        before = add(screen,"span");
-        sample = add(screen,"code");
-        after = add(screen,"span");
-        output = add(reader,"output");
-        const controls = add(reader,"div");
-        const button = (label, click) => {
-          const b = add(controls,"button");
-          b.type = "button"; b.textContent = label;
-          b.onclick = click;
-          return b;
-        };
-        pause = button("Pause", () => { paused = !paused; paint(); });
-        all = button("Read all", () => {
-          pos = story.length; paused = false; sync(); screen.scrollTop = 0;
-        });
-        button("Replay", () => {
-          pos = row = blink = example = 0; delay = 1.6; paused = false;
-          output.textContent = ""; run.textContent = "Run code"; sync();
-        });
-        run = button("Run code", () => {
-          const height = [839999,840000][example];
-          output.textContent = "Block " + height + " · subsidy " + subsidy(height)/100000000 + " BTC";
-          example = 1-example;
-          run.textContent = example ? "Next block" : "Run again";
-        });
-      }
-      hud.openBoard({ title:"Line by line", reader, count:1, index:0, go() {} });
-      paint();
+    const view = (camera,size) => {
+      if (!pan) return;
+      const side = fromZ > 1.826 ? -1 : 1;
+      const turn = ease.inOutQuad(Math.min(1,pan/.66));
+      const push = ease.inOutQuad(Math.max(0,(pan-.28)/.72));
+      place(camera.position,fromX+.57,1.84,fromZ+side*.77,turn);
+      place(camera.position,-1.94,1.211,1.826,push);
+      place(camera.target,-2.431,1.153,1.826,turn);
+      // Fit the whole glass on portrait and landscape screens.
+      const half = Math.max(.235,.342*size.height/size.width);
+      camera.fov = lerp(camera.fov,2*Math.atan(half/.462),push);
     };
-    sync();
-    return { kind:"hq-terminal", atlas, cursor, open, step };
+    return {atlas, cursor, step, view, get action() { return reading ? back : read; }, dispose() { hideReader(null); setReading(false); }};
   };
 })();

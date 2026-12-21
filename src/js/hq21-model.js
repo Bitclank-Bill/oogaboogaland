@@ -958,7 +958,7 @@ texture("note",2,patio);
 gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
 gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
 const matrix=M.create(),reduced=matchMedia("(prefers-reduced-motion: reduce)");
-const terminal=BL.hq21Terminal(reduced),cursor=uniform("cursor");
+const terminal=BL.hq21Terminal(reduced,modelToWorld),cursor=uniform("cursor");
 texture("display",3,terminal.atlas);
 texture("art",0,image);
 const joints=uniform("joints[0]"),tip=uniform("tip"),pose=new Float32Array(16*tail.joints.length);
@@ -1052,6 +1052,7 @@ function render(roomMatrix,eye,brightness,eyeViewProj,worldEye){
  gl.bindVertexArray(null);
 }
 return {render,terminal,dispose(){
+  terminal.dispose();
   for(const wall of masonry)gl.deleteVertexArray(wall.vao);
   gl.deleteVertexArray(vao);
   for(const b of buffers)gl.deleteBuffer(b);
