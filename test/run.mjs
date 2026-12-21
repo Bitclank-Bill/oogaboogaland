@@ -23981,18 +23981,20 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     const press = () => { key("keydown"); B.advance(.08, 1/30); key("keyup"); B.advance(.1, 1/30); };
     const desk = BL.hq21.desk, camera = BL.scenes.hub.debug.camera;
     const distance = () => Math.hypot(camera.position.x - camera.target.x, camera.position.z - camera.target.z);
-    const empty = desk && !desk.action.reading && !desk.cursor[0] && !desk.cursor[1];
+    const position = () => desk.cursor[1]*desk.atlas.width + desk.cursor[0];
+    const arrival = desk && position();
+    const running = desk && !desk.action.reading && arrival > 0;
     press(); B.advance(1.5, 1/30);
     const shoulder = player.parts.armL;
     const behind = (camera.position.x-room.x)*c - (camera.position.z-room.z)*s;
     const focused = desk?.action.reading && !BL.scene.hiddenFromCamera(shoulder) && player.parts.club.cameraHidden
       && Math.abs(behind - (-1.4+.48)) < .03 && distance() > 1 && !document.getElementById("board-modal").open;
     B.advance(2, 1/30);
-    const typed = desk?.cursor[0] > 0;
+    const typed = desk && position() > arrival;
     press(); B.advance(.9, 1/30);
-    const held = desk?.cursor[0];
-    B.advance(.4, 1/30);
-    const back = !desk?.action.reading && !player.root.cameraHidden && !player.parts.club.cameraHidden && distance() > 1 && held === desk?.cursor[0];
+    const before = desk && position();
+    B.advance(2, 1/30);
+    const back = desk && !desk.action.reading && !player.root.cameraHidden && !player.parts.club.cameraHidden && distance() > 1 && position() > before;
     press(); B.advance(1.5, 1/30);
     desk?.step(60, player, -1.4/.94, 1.75/.96);
     const scrolled = desk?.cursor[2] > 0;
@@ -24000,7 +24002,13 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     desk?.step(360, player, -1.4/.94, 1.75/.96);
     const paged = desk?.revision > page && desk.cursor[1] * 20 < desk.atlas.height;
     visit(room);
-    const terminal = empty && focused && typed && back && scrolled && paged && !BL.hq21.desk && !desk.action.reading
+    const away = desk?.revision;
+    desk?.step(10000, null, 0, 0);
+    const looped = desk?.revision > away;
+    const after = desk && position();
+    B.advance(2, 1/30);
+    const terminal = running && focused && typed && back && scrolled && paged && looped && position() > after
+      && !BL.hq21.desk && !desk.action.reading
       && !player.root.cameraHidden && !player.parts.club.cameraHidden && !document.body.classList.contains("hq21-reading");
     await claim([]);
     return { paired, assigned, stable, companion, terminal, restored: pet.node.visible && !seats().length && !bed.privateRoom && bed.collisionBoxes === boxes

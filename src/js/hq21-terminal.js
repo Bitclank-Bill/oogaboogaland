@@ -34,18 +34,22 @@
     }
     return lines;
   };
+  // Keep the typing position across room unloads, without retaining the
+  // canvas or running a timer while the room is gone.
+  let bookmark = null;
   BL.hq21Terminal = (reduced, model) => {
     // Keep only a page of glyphs on the GPU. The shader reveals each key
     // and blinks the cursor without uploading another texture.
     const atlas = document.createElement("canvas"), page = 32;
     atlas.width = 460; atlas.height = page * 20;
     const g = atlas.getContext("2d");
-    let lines, first = 0, revision = 0;
+    const lines = listing();
+    let first = 0, revision = 0;
     const paint = () => {
       g.fillStyle = "#071512"; g.fillRect(0,0,atlas.width,atlas.height);
       g.font = "bold 16px monospace";
-      for (let row = 0; row < page && first+row < lines.length; row++) {
-        const line = lines[first+row];
+      for (let row = 0; row < page; row++) {
+        const line = lines[(first+row) % lines.length];
         for (const token of line.matchAll(/"[^"]*"|\b(?:const|let|function|return|for|if|else|while|new)\b|./g)) {
           g.fillStyle = token[0].length > 1 ? "#ffc37e" : "#a2f7c6";
           for (let i=0; i<token[0].length; i++) g.fillText(token[0][i], (token.index+i)*10, row*20+16);
@@ -53,12 +57,27 @@
       }
       revision++;
     };
-    const random = BL.math.mulberry32(210);
-    let col = 0, row = 0, delay = 1.2, blink = 0;
-    let done = false, reading = false, pan = 0, fromX = 0, fromZ = 0;
+    const random = bookmark?.random ?? BL.math.mulberry32(210);
+    let {col, row, delay} = bookmark ?? {col:0, row:0, delay:0};
+    let blink = 0, reading = false, pan = 0, fromX = 0, fromZ = 0;
     const cursor = new Float32Array(4);
-    const sync = () => {
-      if (!revision || row < first || row >= first+page) {
+    const type = dt => {
+      delay -= dt;
+      if (delay > 0 && revision) return;
+      while (delay <= 0) {
+        const line = lines[row % lines.length];
+        if (col === line.length) {
+          row++; col = 0;
+          while (lines[row % lines.length][col] === " ") col++;
+          delay += line.endsWith("}") || line.endsWith("{") ? 1.05 : .32;
+        } else {
+          const ch = line[col++];
+          delay += .085 + random() * .16;
+          if (ch === ";") delay += .38;
+          if (ch === "," && random() < .22) delay += .29;
+        }
+      }
+      if (!revision || row >= first+page) {
         first = Math.max(0,row-10);
         paint();
       }
@@ -66,18 +85,13 @@
       cursor[1] = row-first;
       cursor[2] = Math.max(0,row-first-10);
     };
+    // Start half a minute into the listing. A return visit catches up once,
+    // painting just the current page even after many lines have passed.
+    type(bookmark ? (performance.now()-bookmark.time)*.001 : 30);
     const setReading = on => {
       if (reading === on) return;
       reading = on;
       document.body.classList.toggle("hq21-reading",on);
-      if (!reading) return;
-      if (!lines) lines = listing();
-      if (done) {
-        done = false;
-        col = row = blink = 0;
-        delay = 1.2;
-      }
-      sync();
     };
     // Distinct actions let the HUD replace READ with BACK on a touch screen.
     const read = {kind:"hq-terminal", reading:false, use:() => setReading(true)};
@@ -122,24 +136,7 @@
       frame(actor && pan > 0 ? actor : null);
       blink = (blink + dt) % 1.08;
       cursor[3] = reduced.matches || blink < .58 ? 1 : 0;
-      if (!reading || pan < 1 || done) return;
-      delay -= dt;
-      if (delay > 0) return;
-      do {
-        const line = lines[row];
-        if (col === line.length) {
-          if (row+1 === lines.length) { done = true; break; }
-          row++; col = 0;
-          while (lines[row][col] === " ") col++;
-          delay += line.endsWith("}") || line.endsWith("{") ? 1.05 : .32;
-        } else {
-          const ch = line[col++];
-          delay += .085 + random() * .16;
-          if (ch === ";") delay += .38;
-          if (ch === "," && random() < .22) delay += .29;
-        }
-      } while (delay <= 0);
-      sync();
+      type(dt);
     };
 
     // Swing alongside the head and settle just behind the shoulder. Blend
@@ -166,6 +163,11 @@
       const half = Math.max(.25,.4*size.height/size.width);
       camera.fov = lerp(camera.fov,2*Math.atan(half/distance),push);
     };
-    return {atlas, cursor, step, view, get revision() { return revision; }, get action() { return reading ? back : read; }, dispose() { frame(null); setReading(false); }};
+    const dispose = () => {
+      bookmark = {col, row, delay, random, time:performance.now()};
+      frame(null);
+      setReading(false);
+    };
+    return {atlas, cursor, step, view, dispose, get revision() { return revision; }, get action() { return reading ? back : read; }};
   };
 })();
