@@ -4586,7 +4586,7 @@ const DEFER_SCENES = [
   [/^hangar-scene$/, ["hangar"]], [/^keep-scene$/, ["keep", "keephalls", "bifrost"]], [/^bifrost-scene$/, ["bifrost", "hub"]], [/^cloud-hopper$/, ["arcade", "hub"]], [/^halloween/, ["arcade"]],
   [/^deep-scene$/, ["deep"]], [/^cleanroom-scene$/, ["cleanroom"]], [/^arcade$/, ["arcade", ...CARNIVAL, ...RETRO]], [/^arcade-scene$/, ["arcade"]], [/^carnival-scene$/, [...CARNIVAL, ...RETRO]],
   [/^factory-scene$/, ["factory", "hangar"]], [/^race/, ["race"]], [/^orbit/, ["orbit"]], [/^mine/, ["mine"]], [/^drop/, ["drop"]], [/^block-(scene|viewer)$/, ["block"]],
-  [/^terrain-cache$|^hq-den$|^hq-office$|^hq-hearth$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]]
+  [/^terrain-cache$|^hq-den$|^hq-office$|^hq-hearth$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]], [/^character-preview$/, ["hub"]]
 ];
 // The eager scripts that belong to some scenes, from docs/testing.md's table; a file matching several takes them all.
 const SCENE_FILES = [
@@ -62581,9 +62581,18 @@ const terrainParityChecks = (BL, island) => {
   const direct = islandDigest(island);
   const steps = BL.terrain.islandSnapshotSteps({ seed: 1 }, { until: 0, budget: 0, work: 0 });
   let step, slices = 0; do { step = steps.next(); if (!step.done) slices++; } while (!step.done);
-  const clone = structuredClone(step.value);
+  const clone = structuredClone(step.value), packed = structuredClone(BL.terrainPack.pack(step.value));
   BL.terrainSnapshot.validate(clone);
-  const restored = BL.terrainSnapshot.create(clone), snapshotDigest = islandDigest(restored);
+  // The saved form's columns against the plain clone: every value, -0 and key order included.
+  const same = (a, b) => {
+    if (ArrayBuffer.isView(a)) return a.constructor === b?.constructor && a.length === b.length && !Buffer.compare(Buffer.from(a.buffer, a.byteOffset, a.byteLength), Buffer.from(b.buffer, b.byteOffset, b.byteLength));
+    if (!a || typeof a !== "object") return Object.is(a, b);
+    const keys = Object.keys(a);
+    return !!b && keys.join() === Object.keys(b).join() && keys.every((key) => same(a[key], b[key]));
+  };
+  const plain = BL.terrainPack.unpack(packed), lossless = Object.keys(plain).length === Object.keys(clone).length
+    && Object.keys(clone).every((key) => key === "geometry" ? ["verts", "faces", "lines", "voxel"].every((part) => same(clone.geometry[part], plain.geometry[part])) : same(clone[key], plain[key]));
+  const restored = BL.terrainSnapshot.create(packed), snapshotDigest = islandDigest(restored);
   // A seeded sample over the grid's box (and a little past it), every query with its own argument shape.
   let seed = 0x9e3779b9;
   const rand = () => { seed = seed + 0x6d2b79f5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -62614,12 +62623,48 @@ const terrainParityChecks = (BL, island) => {
     const left = answer(island[name], a), right = answer(restored[name], b);
     if (left !== right && mismatches.length < 5) mismatches.push({ name, args: a, left, right });
   }
-  record("terrain parity: the island keeps its golden digest, its Worker snapshot survives a structured clone and validation with the same mesh, and every snapshot query answers a seeded sample exactly as terrain.js does",
-    direct === TERRAIN_GOLDEN && snapshotDigest === direct && slices > 0 && !mismatches.length && !missing.length && total > 100000,
-    JSON.stringify({ direct, golden: TERRAIN_GOLDEN, snapshotDigest, slices, total, missing, mismatches }));
+  record("terrain parity: the island keeps its golden digest, its Worker snapshot packs without losing a bit and survives a structured clone and validation with the same mesh, and every snapshot query answers a seeded sample exactly as terrain.js does",
+    direct === TERRAIN_GOLDEN && snapshotDigest === direct && lossless && slices > 0 && !mismatches.length && !missing.length && total > 100000,
+    JSON.stringify({ direct, golden: TERRAIN_GOLDEN, snapshotDigest, lossless, slices, total, missing, mismatches }));
   const sweeps = [island, restored].map(built => String(built.voxelSegmentClearAt));
   record("terrain collision: direct and Worker-restored voxel sweeps use caller-owned typed box queries instead of the allocating scalar adapter",
     sweeps[0] === sweeps[1] && sweeps.every(source => source.includes("segmentBoxQueryClear(") && !source.includes("segmentBoxClear(")));
+};
+// Speech anchors hold their answer between exact checks and spread a long one over frames (character-visibility.js).
+// What a held page shows must follow the exact answer closely, and its anchor must sit exactly where the head is.
+const speechHoldChecks = (BL) => {
+  const { createNode, addChild, updateWorld } = BL.scene, { box } = BL.models, S = 1 / 60;
+  const root = createNode({}), actor = createNode({}), head = createNode({ position: { x: 0, y: 1.7, z: 0 }, geometry: box({ w: 0.4, h: 0.4, d: 0.4, color: "#ffffff" }) });
+  addChild(actor, head);
+  // Enough parts that finding the whole body hidden takes more than a frame's rays.
+  for (let i = 0; i < 160; i++) addChild(actor, createNode({ position: { x: 0, y: 0.1 + i * 0.008, z: 0 }, geometry: box({ w: 0.6, h: 0.4, d: 0.3, color: "#ffffff" }) }));
+  const wall = createNode({ position: { x: 0, y: 1, z: 3 }, geometry: box({ w: 8, h: 8, d: 0.2, color: "#888888" }) });
+  addChild(root, actor, wall);
+  const camera = { position: { x: 0, y: 1.5, z: 10 }, target: { x: 0, y: 1, z: 0 }, up: null, fov: 0.8, near: 0.1, far: 200 };
+  const renderer = { size: { width: 800, height: 600 }, geometryReady: () => true }, cave = { root: actor, parts: { head } };
+  const live = BL.characterVisibility.create({ root, renderer, camera }), exact = BL.characterVisibility.create({ root, renderer, camera });
+  const at = { x: 0, y: 0 }, truth = { x: 0, y: 0 };
+  let drift = 0;
+  const frame = () => {
+    updateWorld(root); live.begin(S); exact.begin();
+    const shown = live.anchor(cave, at), really = exact.anchor(cave, truth);
+    if (shown && really) drift = Math.max(drift, Math.hypot(at.x - truth.x, at.y - truth.y));
+    return [shown, really];
+  };
+  // Frames until the held answer matches the exact one after `change`, and stays with it.
+  const settle = (change) => {
+    change(); let last = 0;
+    for (let n = 1; n <= 60; n++) { actor.position.x += 0.001; const [shown, really] = frame(); if (shown !== really) last = n; }
+    return last;
+  };
+  wall.visible = false;
+  const seen = settle(() => {}), hidden = settle(() => { wall.visible = true; }), back = settle(() => { wall.visible = false; });
+  // A cut from an open view to one the wall blocks.
+  wall.visible = true; camera.position.z = -10; settle(() => {});
+  const cut = settle(() => { camera.position.z = 10; });
+  live.dispose(); exact.dispose();
+  record("speech anchors: an answer held between exact checks follows the wall hiding or clearing a speaker within a quarter second, a speaker in plain view shows at once, and the anchor stays on the head",
+    seen === 0 && hidden > 0 && hidden <= 15 && back <= 15 && cut <= 15 && drift < 1e-6, JSON.stringify({ seen, hidden, back, cut, drift }));
 };
 // Repo Island (repo-island-data.js, repo-island-models.js, repo-feed.js): the list the page and the Worker share, the
 // island laid out from it, and the feed's boundary. The meadow's four totems are carved by the same kit at its full
@@ -66413,6 +66458,7 @@ const unitChecks = async () => {
 
   const island = BL.terrain.island({ seed: 1 });
   terrainParityChecks(BL, island);
+  speechHoldChecks(BL);
   repoIslandChecks(BL, island);
   await terrainCacheChecks();
   {
