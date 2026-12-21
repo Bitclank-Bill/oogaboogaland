@@ -79,14 +79,36 @@
     // Distinct actions let the HUD replace READ with BACK on a touch screen.
     const read = {kind:"hq-terminal", reading:false, use:() => setReading(true)};
     const back = {kind:"hq-terminal", reading:true, use:() => setReading(false)};
-    // Once the camera passes the shoulder, keep the reader’s carried gear out
-    // of the glass. Release only our own camera hold on return or unload.
-    let hidden = null;
-    const hideReader = node => {
-      if (hidden === node) return;
-      if (hidden) BL.scene.hideFromCamera(hidden,hideReader,false);
-      hidden = node;
-      if (hidden) BL.scene.hideFromCamera(hidden,hideReader,true);
+    // Leave the body in view. A raised tool can cross the whole screen.
+    const gear = (actor,on) => {
+      const p = actor.parts;
+      BL.scene.hideFromCamera(p.club,gear,on);
+      BL.scene.hideFromCamera(p.gun,gear,on);
+      BL.scene.hideFromCamera(p.gunFlash,gear,on);
+    };
+    const sx = Math.hypot(model[0],model[2]), sz = Math.hypot(model[8],model[10]);
+    const facing = Math.atan2(-model[0],-model[2]);
+    let reader = null, eyeX, eyeY, eyeZ, distance;
+    const frame = actor => {
+      if (reader === actor) return;
+      if (reader) gear(reader,false);
+      reader = actor;
+      if (!reader) return;
+      gear(reader,true);
+      // Choose the inside shoulder and frame its outside edge once. Breathing
+      // and idle arm motion should never move the camera along with the sleeve.
+      const side = fromZ > 1.826 ? -1 : 1;
+      const arm = side > 0 ? actor.parts.armL : actor.parts.armR;
+      const bounds = BL.scene.boundsOf(arm.geometry);
+      const width = Math.abs(arm.position.x) + (side > 0 ? bounds.max[0] : -bounds.min[0])*arm.scale.x;
+      const depth = (fromX+2.431)*sx, offset = Math.abs(fromZ-1.826)*sz;
+      // Extend the sightline from the bezel past the shoulder by 48 cm.
+      // A centred reader needs extra clearance for the oblique view.
+      const edge = .24 + .3*Math.max(0,.7-offset)/depth;
+      eyeX = fromX + .48/sx;
+      eyeY = actor.baseY + arm.position.y + bounds.max[1]*arm.scale.y + .032;
+      eyeZ = fromZ + side*(width + (width+edge-offset)*.48/depth)/sz;
+      distance = Math.hypot(depth+.48,(eyeZ-1.826)*sz);
     };
     const step = (dt, actor, x, z) => {
       if (!pan) { fromX = x; fromZ = z; }
@@ -94,7 +116,7 @@
       if (!actor || (x-fromX)**2 + (z-fromZ)**2 > .0144) setReading(false);
       const goal = reading ? 1 : 0;
       pan = reduced.matches ? goal : BL.math.clamp(pan + (reading ? dt/1.45 : -dt/.78),0,1);
-      hideReader(actor && pan > .72 ? actor.root : null);
+      frame(actor && pan > 0 ? actor : null);
       blink = (blink + dt) % 1.08;
       cursor[3] = reduced.matches || blink < .58 ? 1 : 0;
       if (!reading || pan < 1 || pos === story.length) return;
@@ -114,8 +136,8 @@
       sync();
     };
 
-    // First swing alongside the head, then ease into the space above the
-    // keyboard. Blend against the live pilot view so backing out is reversible.
+    // Swing alongside the head and settle just behind the shoulder. Blend
+    // against the live pilot view so backing out is reversible.
     const {lerp, ease} = BL.math;
     const place = (v,x,y,z,t) => {
       v.x = lerp(v.x,model[12]+x*model[0]+z*model[8],t);
@@ -127,13 +149,17 @@
       const side = fromZ > 1.826 ? -1 : 1;
       const turn = ease.inOutQuad(Math.min(1,pan/.66));
       const push = ease.inOutQuad(Math.max(0,(pan-.28)/.72));
+      if (reader && reading) {
+        const rotation = reader.root.rotation, delta = facing - rotation.y;
+        rotation.y += Math.atan2(Math.sin(delta),Math.cos(delta))*turn;
+      }
       place(camera.position,fromX+.57,1.84,fromZ+side*.77,turn);
-      place(camera.position,-1.94,1.211,1.826,push);
-      place(camera.target,-2.431,1.153,1.826,turn);
+      place(camera.position,eyeX,eyeY,eyeZ,push);
+      place(camera.target,-2.431,1.148,1.826-side*.056,turn);
       // Fit the whole glass on portrait and landscape screens.
-      const half = Math.max(.235,.342*size.height/size.width);
-      camera.fov = lerp(camera.fov,2*Math.atan(half/.462),push);
+      const half = Math.max(.25,.4*size.height/size.width);
+      camera.fov = lerp(camera.fov,2*Math.atan(half/distance),push);
     };
-    return {atlas, cursor, step, view, get action() { return reading ? back : read; }, dispose() { hideReader(null); setReading(false); }};
+    return {atlas, cursor, step, view, get action() { return reading ? back : read; }, dispose() { frame(null); setReading(false); }};
   };
 })();

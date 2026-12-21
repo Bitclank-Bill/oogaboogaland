@@ -147,7 +147,7 @@
     const level=feet>=room.floor-.5 && feet<room.ceiling;
     const delta=z-gate.z;
     inside=level && z> -4.8 && delta<0 && Math.abs(x)<(z>4.5?1.65:3.35);
-    desk=inside && ready && actor && x< -1.02 && Math.abs(z-1.75)<.91 ? pass.terminal : null;
+    desk=inside && ready && actor && x> -1.78 && x< -1.02 && Math.abs(z-1.75)<.91 ? pass.terminal : null;
     if (pass) pass.terminal.step(dt,desk && actor.hop<.03 && !actor.camp?.seat ? actor : null,x/fit.x,z/fit.z);
     // The bed cat stands in for the owner's follower. The crew restores normal
     // visibility before this step each frame, including the first step outside.
