@@ -6080,23 +6080,53 @@ void main() {
       }
       return res.programs.reliefImage;
     };
+    // Restore the original 3:1 atlas directly on the GPU. The relief shader still
+    // samples one texture, with no full-size intermediate canvas or CPU readback.
+    const uploadSurvey = (rec, photo, heights) => {
+      const side = Math.min(heights.width, Math.floor(maxTextureSize / 4));
+      const target = gl.TEXTURE_2D;
+      rec.imageTexture = gl.createTexture();
+      imageTextures++;
+      gl.bindTexture(target, rec.imageTexture);
+      gl.texStorage2D(target, 1 + Math.floor(Math.log2(4 * side)), gl.RGBA8, 4 * side, 3 * side);
+      const layer = (image, x, width) => {
+        // Only the HTMLImage fallback may still exceed the hardware limit.
+        if (image.width !== width || image.height !== 3 * side) {
+          const scaled = document.createElement("canvas");
+          scaled.width = width; scaled.height = 3 * side;
+          scaled.getContext("2d").drawImage(image, 0, 0, width, scaled.height);
+          image = scaled;
+        }
+        gl.texSubImage2D(target, 0, x, 0, gl.RGBA, gl.UNSIGNED_BYTE, image);
+      };
+      layer(photo, 0, 3 * side);
+      layer(heights, 3 * side, side);
+      gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.generateMipmap(target);
+    };
     // Decode the large floor survey off the draw path. A released scene or
     // restored context no longer owns this record. The normal image path
     // remains available when a browser cannot decode a bitmap.
     const prepareSurvey = async (rec, surface) => {
-      if (typeof createImageBitmap !== "function") { surface.asset.load(); return; }
+      if (typeof createImageBitmap !== "function") { surface.asset.load(); surface.asset.heights(); return; }
       rec.decoding = true;
-      let bitmap;
-      try { bitmap = await surface.asset.bitmap(maxTextureSize); }
-      catch { if (!lost && records.get(rec.geometry) === rec) surface.asset.load(); return; }
+      let layers;
+      try { layers = await surface.asset.bitmap(maxTextureSize); }
+      catch {
+        if (!lost && records.get(rec.geometry) === rec) { surface.asset.load(); surface.asset.heights(); }
+        return;
+      }
       finally { rec.decoding = false; }
       try {
         if (lost || records.get(rec.geometry) !== rec || rec.imageTexture) return;
         gl.activeTexture(gl.TEXTURE6);
-        uploadCanvas(rec, { pixelScreen: true, smooth: true }, bitmap, 0);
+        uploadSurvey(rec, layers[0], layers[1]);
       } finally {
         if (!lost) gl.activeTexture(gl.TEXTURE0);
-        bitmap.close();
+        for (const layer of layers) layer.close();
       }
     };
     // A picture its owner can paint again (`dropPicture`) is let go once its texture is up; `fallback` repaints it for a
@@ -6113,6 +6143,8 @@ void main() {
       const dynamic = surface.dynamic === true;
       let ready = dynamic ? image.readyState >= 2 && !image.seeking && image.videoWidth > 0 && image.videoHeight > 0
         && image.videoWidth <= 1280 && image.videoHeight <= 720 : surface.asset ? image.complete && image.naturalWidth : image.width && image.height;
+      const heights = surface.nadir && image !== DROPPED ? surface.asset.heights() : null;
+      if (heights) ready = ready && heights.complete && heights.naturalWidth;
       const source = dynamic ? image.currentSrc || image.src : "";
       if (dynamic && rec.imageBlocked && (rec.imageBlocked !== image || rec.imageBlockedSource !== source)) {
         rec.imageBlocked = null; rec.imageBlockedSource = ""; surface.mediaErrorCode = "";
@@ -6121,20 +6153,12 @@ void main() {
       gl.activeTexture(gl.TEXTURE6);
       try {
         if (surface.pixelScreen) uploadCanvas(rec, surface, image, surface.version);
+        else if (!rec.imageTexture && ready && heights) uploadSurvey(rec, image, heights);
         else if (!rec.imageTexture && ready) {
           rec.imageTexture = gl.createTexture();
           imageTextures++;
           gl.bindTexture(gl.TEXTURE_2D, rec.imageTexture);
-          let upload = image;
-          if (surface.nadir) {
-            const limit = maxTextureSize;
-            if (image.width > limit) {
-              upload = document.createElement("canvas");
-              upload.width = limit; upload.height = Math.round(image.height * limit / image.width);
-              upload.getContext("2d").drawImage(image, 0, 0, upload.width, upload.height);
-            }
-          }
-          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, upload);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
           if (dynamic) {
             rec.imageElement = image;
             rec.imageTime = image.currentTime;

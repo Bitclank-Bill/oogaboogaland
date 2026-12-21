@@ -372,7 +372,7 @@
   };
   const webpBitmap=async (src,options={})=>{
     // Give the decoder compressed bytes directly. Copying a decoded <img>
-    // into WebGL can synchronously decode this 12-megapixel WebP again.
+    // into WebGL can synchronously decode the survey again.
     // The staged site moves embedded art to hashed files on the same origin.
     if(!src.startsWith("data:")){
       const response=await fetch(src,{mode:"same-origin"});
@@ -386,25 +386,39 @@
       const raw=atob(data);bytes=new Uint8Array(raw.length);
       for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
     }
-    return createImageBitmap(new Blob([bytes],{type:"image/webp"}),options);
+    return createImageBitmap(new Blob([bytes],{type:src.slice(5,src.indexOf(";"))}),options);
   };
   // Look through the stationary leadwork at a twenty-kilometre survey. Keep the
   // photograph's edges outside the aperture, even at a grazing angle from the door.
   const cityView=(room,r,add,y,lite)=>{
     const city=disk(studioRadius,1),rect=[-6,-6,12,12],nadir=new Float32Array([.5,.5]);
-    let image,flat,ground,scatter,lastX=-1,lastY=-1,lastSpan=0;
-    const asset={bitmap(limit){
-      return webpBitmap(BL.pokerMinneapolisArt,limit<4096?{resizeWidth:limit}:{});
+    let image,heights,flat,ground,scatter,lastX=-1,lastY=-1,lastSpan=0;
+    const asset={async bitmap(limit){
+      // Both layers have the same row count. Resize together only for small GPUs.
+      const side=Math.min(1024,Math.floor(limit/4));
+      const layers=await Promise.allSettled([
+        webpBitmap(BL.pokerMinneapolisArt,side<1024?{resizeWidth:3*side,resizeHeight:3*side}:{}),
+        webpBitmap(BL.pokerMinneapolisHeights,side<1024?{resizeWidth:side,resizeHeight:3*side}:{})
+      ]);
+      const failure=layers.find(layer=>layer.status==="rejected");
+      if(failure){
+        for(const layer of layers)layer.value?.close();
+        throw failure.reason;
+      }
+      return [layers[0].value,layers[1].value];
     },load(){
       if(!image){image=new Image();image.src=BL.pokerMinneapolisArt;}
       return image;
+    },heights(){
+      if(!heights){heights=new Image();heights.src=BL.pokerMinneapolisHeights;}
+      return heights;
     }};
     const fallback=()=>{
       const photo=asset.load();
       if(!flat){flat=document.createElement("canvas");flat.width=flat.height=1;}
       if(!photo.naturalWidth)return flat;
       if(!ground){
-        const side=photo.naturalWidth*3/4;
+        const side=photo.naturalWidth;
         flat.width=flat.height=Math.min(1536,side);
         const ctx=flat.getContext("2d");
         ctx.drawImage(photo,0,0,side,photo.naturalHeight,0,0,flat.width,flat.height);

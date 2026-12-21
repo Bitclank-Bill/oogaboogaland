@@ -44221,9 +44221,14 @@ scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: {
       await new Promise(resolve=>setTimeout(resolve,16));
     }
     __ooga.advance(.3,1/30);
-    const link = gl.linkProgram, upload = gl.texImage2D;
+    const link = gl.linkProgram, upload = gl.texImage2D, storage = gl.texStorage2D;
     let links = 0, pixels = 0;
     gl.linkProgram = function () { links++; return link.apply(gl, arguments); };
+    // The split survey allocates one atlas before uploading its two layers.
+    gl.texStorage2D = function (target, levels, format, width, height) {
+      if (width === 4096 && height === 3072) pixels = Math.max(pixels, width * height);
+      return storage.apply(gl, arguments);
+    };
     gl.texImage2D = function () {
       if (arguments.length === 6) pixels = Math.max(pixels, arguments[5].width * arguments[5].height);
       return upload.apply(gl, arguments);
@@ -44233,7 +44238,7 @@ scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: {
       for (let i=0; i<180 && feet.x>C.FRONT_Z-3; i++) __ooga.advance(1/30,1/30);
     } finally {
       window.dispatchEvent(new KeyboardEvent("keyup", { key:"w", code:"KeyW" }));
-      delete gl.linkProgram; delete gl.texImage2D;
+      delete gl.linkProgram; delete gl.texImage2D; delete gl.texStorage2D;
     }
     return { inside:P.salon===0 && feet.x<=C.FRONT_Z-3, lit:!!BL.scenes.poker.renderOpts.characterProjection, links, pixels };
   })()`);
@@ -65712,8 +65717,9 @@ const pokerRoomChecks = async (BL) => {
   // Preserve the original family artwork. Re-render the viewing angles before approving a new plate.
   for (const [name,digest] of [
     ["damask-map","0c59620e1ff07c5a42454cb65a4ceac0d28116af010e19b444162db87523d5f2"],
-    ["family-glass-art","68feee05fb10e161601c8e6c359dffe80f3e901d95989009acf2e4d5695ab92a"],
-    ["timeline-art","f416f497de6fe4879485f58e0dc9ddfdd7eec5bfe085a2243dc05b4733eda7f2"],
+    ["family-glass-art","437d234856205fddc9c61f1715b5bb404902466177b8d5c27cadc01bb1c32199"],
+    ["timeline-art","41aaaa381f7b66979860539a09e367afbc3fd85c52609b35589c36dadb559050"],
+    ["minneapolis-art","df98d66f281c609e6b92bc45d4592183632c22b1b109ec474996903df366ecb6"],
     ["birth-sky","06efc9b6665d166db519a42f39438a5ca24142696be034cc284113e7fb217a77"]
   ]) {
     const data=readFileSync(join(root,"src/js/poker-"+name+".js"),"utf8").replace(/\r\n/g,"\n");

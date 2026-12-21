@@ -175,7 +175,7 @@ export const PICTURE_MODULES = ["js/without-rulers-data.js", "js/stackchain-art.
 export function externalizePictures(src, text, out) {
   mkdirSync(join(out, "art"), { recursive: true });
   let count = 0;
-  const updated = text.replace(/data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)/g, (_, type, encoded) => {
+  const updated = text.replace(/data:image\/(jpeg|png|webp|avif);base64,([A-Za-z0-9+/=]+)/g, (_, type, encoded) => {
     const bytes = Buffer.from(encoded, "base64"), file = `${basename(src, ".js")}-${hash(bytes, "hex")}.${type === "jpeg" ? "jpg" : type}`;
     writeFileSync(join(out, "art", file), bytes);
     count++;
