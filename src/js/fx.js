@@ -365,7 +365,7 @@
     };
     // drawExtra paints between the bubbles and the ticker.
     const drawOverlay = (dt, drawExtra) => {
-      visibility.begin();
+      visibility.begin(dt);
       if (hud) hud.tooltip.beginFrame();
       const w = cssW, h = cssH;
       const dpr = overlayDpr(w, h, window.devicePixelRatio || 1,
