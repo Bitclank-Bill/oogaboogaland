@@ -27,10 +27,20 @@
       noiseGain=context.createGain();noiseGain.gain.value=.01;noise.connect(filter);filter.connect(noiseGain);noiseGain.connect(bus);noise.start();
       gate();
     };
-    let chime=null,envelope=null;
+    let chime=null,envelope=null,crack=null;
     const cue=name=>{
       if(!active||muted||window.BL.sound.muted)return;
       wake();if(!context)return;
+      // The room's loop supplies the grit in a short bite or a wet impact.
+      if(name==="crunch"||name==="splat"){
+        if(!crack){crack=context.createGain();crack.gain.value=0;filter.connect(crack);crack.connect(bus);}
+        const t=context.currentTime,g=crack.gain,bite=name==="crunch";
+        g.cancelScheduledValues(t);g.setValueAtTime(.001,t);
+        g.linearRampToValueAtTime(bite?.18:.46,t+.006);g.exponentialRampToValueAtTime(.001,t+.043);
+        g.linearRampToValueAtTime(bite?.11:.21,t+.057);g.exponentialRampToValueAtTime(.0001,t+(bite?.11:.18));
+        g.setValueAtTime(0,t+.19);
+        if(bite)return;
+      }
       if(!chime){
         chime=context.createOscillator();envelope=context.createGain();envelope.gain.value=0;
         chime.connect(envelope);envelope.connect(bus);chime.start();
@@ -67,7 +77,8 @@
         offSound();soundChannel.release();disposed=true;active=false;gate();
         document.removeEventListener("pointerdown",gesture);document.removeEventListener("keydown",gesture);
         if(!context)return;
-        if(chime){chime.stop();chime.disconnect();envelope.disconnect();chime=envelope=null;}
+        crack?.disconnect();crack=null;
+      if(chime){chime.stop();chime.disconnect();envelope.disconnect();chime=envelope=null;}
         for(const source of [hum,buzz,noise]){source.stop();source.disconnect();}
         for(const node of [filter,humGain,buzzGain,noiseGain,bus])node.disconnect();
         context.close().catch(()=>{});context=null;

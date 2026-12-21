@@ -57302,6 +57302,55 @@ const maxisChecks = BL => {
   const geometries=new Set();let nodes=0,finite=true;S.updateWorld(R.root);const visit=n=>{nodes++;if(n.geometry){geometries.add(n.geometry);finite&&=n.geometry.verts.every(Number.isFinite);}n.children.forEach(visit);};visit(R.root);
   record("Maxis: shared geometry, finite transforms and five authored lights",finite&&geometries.size<90&&nodes<2200&&R.lighting.lightCount===5,JSON.stringify({nodes,geometries:geometries.size}));
   record("Maxis: main theater gain exceeds lobby and physical screen changes state",R.gainAt(0,0)>R.gainAt(-5.6,16)&&R.gainAt(-5.6,16)>0&&typeof R.setMedia==="function");
+  // Rule: picking up popcorn, eating and throwing never release the seat or leave a hand occupied on exit.
+  const point=R.reviews["maxis-popcorn"].position,chair=R.seats[32],children=A.root.children.length,roomChildren=R.root.children.length;
+  const camera={position:{x:0,y:2,z:0},target:{x:0,y:2,z:-1}},cues=[],peers=[];
+  const visitor={root:S.createNode()},remotes={actors:()=>peers,body:id=>id===1&&peers.length?visitor:null};
+  const snacks=BL.maxisSnacks.create({room:R,avatar:A,camera,crew:C,wallets:{held:()=>-1},hud:{toast:noop},audio:{cue:name=>cues.push(name)},fx:{spawnParticle:noop},remotes});
+  const run=n=>{for(let i=0;i<n;i++){snacks.releasePose();snacks.update(1/60);}};
+  Object.assign(A.root.position,point,{y:point.y+A.baseY});
+  const collected=reachable(point.x,point.z)&&!clear(R.popper.position.x,R.popper.position.z)&&snacks.take();
+  run(120);const standing=snacks.stats().portions;
+  snacks.releasePose();Object.assign(A.root.position,chair.walkAt,{y:chair.floor+A.baseY});
+  const seated=C.sitPlayer(chair);run(100);
+  const ate=snacks.stats().portions===standing-1&&cues.includes("crunch");
+  for(let i=0;i<60;i++){snacks.toss();run(1);}
+  run(70);const thrown=snacks.stats();run(190);const clearAgain=snacks.stats();
+  // Regression: the sight used to pass through the person who intercepted the throw.
+  const peer={id:1,x:chair.x-.23,y:chair.floor,z:chair.z-1.8,radius:.3,height:2.2};
+  peers.push({...peer,id:2,z:peer.z-.3},peer);
+  Object.assign(visitor.root.position,{x:peer.x,y:peer.y+.75,z:peer.z});
+  let endZ=null;
+  snacks.toggle();
+  snacks.draw({save:noop,restore:noop,beginPath:noop,arc:noop,stroke:noop,fill:noop},(x,y,z)=>{endZ=z;return {x,y};});
+  snacks.toss();run(14);
+  const intercepted=snacks.stats().hits===1&&endZ>peer.z&&endZ<peer.z+.5&&visitor.root.poseOffset?.z<0&&visitor.root.position.z===peer.z;
+  run(24);const recovered=!visitor.root.poseOffset&&snacks.stats().splats===1;
+  peers.length=0;run(1);
+  record("Maxis: aim and throw stop at the nearest player, recoil leaves their place intact and the mark leaves with them",intercepted&&recovered&&!snacks.stats().splats,JSON.stringify({intercepted,recovered,endZ,peer,stats:snacks.stats()}));
+  snacks.dispose();
+  record("Maxis: popcorn waits for a seat, a burst caps at three throws and all splats and props clear",collected&&standing>0&&seated&&ate&&thrown.shot===3&&thrown.splats===3&&cues.includes("splat")&&!clearAgain.splats&&!clearAgain.flight&&A.camp.seat===chair&&A.root.children.length===children&&R.root.children.length===roomChildren&&!R.popper.children.length,JSON.stringify({collected,standing,seated,ate,thrown,clearAgain,cues}));
+  C.standPlayer();
+  // Rule: the offline crowd yields the visitor's chair and cannot carry lighting or actors into a new visit.
+  const original=R.lighting.lights,ambient=R.lighting.ambientFloor;
+  const crowd=BL.maxisShow.audience(R),house=BL.maxisShow.house(R,{readyState:0});
+  for(let i=0;i<60;i++)crowd.update(1/60);
+  const filled=new Set(crowd.actors.map(a=>a.id)).size===50&&R.seats.every(s=>!s.sitter);
+  C.sitPlayer(chair);crowd.update(1/60);
+  const yielded=A.camp.seat===chair&&crowd.actors.length===49&&!crowd.body(32).root.visible;
+  crowd.toggle();const empty=!crowd.actors.length&&chair.sitter===A;
+  C.standPlayer();crowd.toggle();crowd.update(1/60);
+  const back=crowd.actors.length===50&&crowd.body(32).root.visible;
+  house.set(true);house.update(.7);
+  const mid=R.lighting.ambientFloor;
+  house.update(.8);
+  const dimmed=R.lighting.ambientFloor<mid&&mid<ambient&&R.lighting.lightCount===5;
+  house.set(false);house.update(1.5);
+  const restored=R.lighting.ambientFloor===ambient&&R.lighting.lights.every((v,i)=>v===original[i]);
+  house.set(true);house.update(.8);house.dispose();crowd.dispose();
+  record("Maxis: a full rehearsal yields a seat, fades lights in both directions and restores the room on exit",
+    filled&&yielded&&empty&&back&&dimmed&&restored&&R.lighting.lights===original&&R.root.children.length===roomChildren,
+    JSON.stringify({filled,yielded,empty,back,dimmed,restored}));
   const roomRoot=R.root;C.dispose();I.dispose();record("Maxis: actor and room disposal remove input targets and scene children",targets.size===0&&!root.children.includes(roomRoot));
 };
 

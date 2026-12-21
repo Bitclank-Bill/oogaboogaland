@@ -1,0 +1,62 @@
+/* Local screening controls. Leave the room's movement and stand buttons clear. */
+.maxis-show {
+  position: fixed; z-index: 22; left: 50%; bottom: max(18px, env(safe-area-inset-bottom));
+  transform: translateX(-50%); width: min(480px, calc(100vw - 28px));
+  font: 13px/1.25 system-ui,sans-serif; color: #ffefcc; font-variant-numeric: tabular-nums;
+}
+.maxis-show video, .maxis-show [hidden], .maxis-show.mx-folded .mx-controls { display: none; }
+.maxis-show .mx-dock {
+  padding: 8px 12px 12px; background: linear-gradient(135deg, #213631f7, #101b1bf7);
+  border: 1px solid #b89157; border-radius: 14px; box-shadow: 0 4px 18px #0007, inset 0 0 0 3px #12201b;
+}
+.maxis-show .mx-line:not([hidden]) { display: flex; align-items: center; gap: 8px; }
+.maxis-show .mx-controls { display: grid; gap: 7px; margin-top: 6px; }
+.maxis-show strong { color: #f4c678; letter-spacing: .2em; font-size: 12px; }
+.maxis-show [data-status] { color: #f6e6c8; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.maxis-show :is(button,select) {
+  appearance: auto; border-radius: 7px; border: 1px solid #a68a5e88; background: #ffffff09;
+  color: #ffefcc; font: inherit; min-height: 36px; padding: 4px 10px; cursor: pointer; white-space: nowrap;
+}
+.maxis-show select { flex: 1; min-width: 0; background: #20352e; }
+.maxis-show button:enabled:hover, .maxis-show button[aria-pressed=true] { background: #416252; }
+.maxis-show button:disabled { opacity: .6; }
+.maxis-show [data-play] { min-width: 68px; font-weight: 700; background: #eabc71; color: #291905; }
+.maxis-show [data-play]:enabled:hover { background: #ffdf96; }
+.maxis-show :is([data-view],[data-fold]) { font-size: 12px; border: none; color: #eaba73; min-height: 28px; }
+.maxis-show.mx-folded [data-view], .maxis-show.mx-wide [data-view] { display: none; }
+body:has(.maxis-show) #destination-return { top: calc(12px + var(--safe-top)); }
+body:has(.maxis-show:not(.mx-folded)) #dsb-context { bottom: 175px; }
+body:has(.maxis-show .mx-files:not([hidden])) #dsb-context { bottom: 220px; }
+.maxis-show :is(input,button,select):focus-visible { outline: 2px solid #fff3ab; outline-offset: 1px; }
+.maxis-show input[type=range] { width: 0; flex: 1; min-width: 36px; accent-color: #f4c678; cursor: pointer; margin: 0; }
+.maxis-show [data-clock] { color: #f2d6aa; font-size: 12px; white-space: nowrap; }
+.maxis-show.mx-folded { width: auto; }
+.maxis-show.mx-folded .mx-dock { padding: 5px 9px; }
+.maxis-show.mx-folded [data-status] { display: none; }
+.maxis-show.mx-wide {
+  position: fixed; inset: 0; transform: none; width: 100%; height: 100%; z-index: 2147483646;
+  background: #050504; display: grid; place-items: center;
+}
+.maxis-show.mx-wide video { display: block; position: absolute; width: 100%; height: 100%; object-fit: contain; }
+.maxis-show.mx-wide .mx-dock {
+  position: absolute; bottom: max(12px, env(safe-area-inset-bottom)); width: min(500px, calc(100vw - 24px)); box-sizing: border-box;
+}
+.maxis-show.mx-wide.mx-folded .mx-dock { width: auto; }
+@media (max-width: 760px) {
+  .maxis-show { bottom: max(10px, env(safe-area-inset-bottom)); font-size: 12px; width: min(392px, calc(100vw - 16px)); }
+  .maxis-show .mx-dock { padding: 6px 8px 8px; }
+  .maxis-show .mx-line:not([hidden]) { gap: 5px; }
+  .maxis-show :is(button,select) { padding: 4px 6px; min-height: 38px; }
+  .maxis-show [data-play] { min-width: 54px; }
+  .maxis-show [data-clock] { font-size: 11px; }
+  .maxis-show [data-volume] { max-width: 94px; }
+  .maxis-show:not(.mx-wide):not(.mx-folded) { top: max(68px, env(safe-area-inset-top)); bottom: auto; }
+  .maxis-club-active:has(.maxis-show) .dsb-studio-tools { top: auto; bottom: 25%; }
+  body:has(.maxis-show) #destination-return { font: 11px system-ui; padding: 4px 7px; min-height: 34px; }
+}
+@media (max-height: 530px) {
+  .maxis-show:not(.mx-wide):not(.mx-folded) { top: auto; bottom: 6px; width: min(380px, calc(100vw - 180px)); font-size: 12px; }
+  .maxis-show .mx-line:not([hidden]) { gap: 4px; }
+  .maxis-show :is(button,select) { padding: 3px 5px; min-height: 30px; }
+  .maxis-club-active:has(.maxis-show) .dsb-studio-tools { top: 68px; bottom: auto; }
+}
