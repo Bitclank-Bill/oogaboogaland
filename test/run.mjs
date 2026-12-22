@@ -22105,7 +22105,7 @@ const hubArrival = { name: "hub initial bed occupancy", why: "regression: initia
   })()`);
   record("hub arrival: HQ and basement beds each belong to at most one Ooga, with separate sleeping bodies", state.failures.length === 0 && traffic.fixed, JSON.stringify({ ...state, traffic }));
 } };
-const hubFirstBedRoute = { name: "hub first bed route", why: "rule: the bed route graph waits for the first trip to or from a bed, and a game's ring standing across the meadow then must not break it", run: async b => {
+const hubFirstBedRoute = { name: "hub first bed route", why: "rule: the bed route graph waits for the first trip to or from a bed, and the ring of a game running then must not cross one of its links", run: async b => {
   const state = await b.evaluate(`(() => {
     const B = __ooga, H = BL.scenes.hub.debug, S = B.headquarters.sleepNavigation, waiting = S.nodeCount === 0;
     const bed = B.headquarters.mattresses[0], apron = B.island.mouths.find(m => m.id === B.island.headquarters.ramps[0].id).apron;

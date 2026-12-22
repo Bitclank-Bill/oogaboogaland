@@ -1,8 +1,8 @@
 // Fixed walking routes between the meadow, headquarters and rainforest beds.
 //
 // A validated waypoint graph from the meadow down to the HQ and basement beds, memoised per island and
-// remapped onto each visit's beds. The first `plan` or `route` links it, through `linkable` (fixed architecture only),
-// so boot never waits for it. `create` returns `route`, `plan` (the same route a leg at a time, for a
+// remapped onto each visit's beds. The first `plan` or `route` links it, so boot never waits for it.
+// `create` returns `route`, `plan` (the same route a leg at a time, for a
 // caller that spreads planning over frames), `clearSegment` (continuous floor plus architectural clearance,
 // the shortcut test the crew reuses), `points`, `radius`, `height`, and the node and edge counts.
 // `outdoorNavigation` joins the existing bridge, ridge, nest and chamber corridors to outdoor anchors.
@@ -240,12 +240,12 @@
       && x * D.x + z * D.z <= pool.place.radius && Math.abs(x * D.z - z * D.x) < BL.poolModels.SITE.width / 2;
     return { entry, plan, clearSegment, contains };
   };
-  const create = ({ island, beds, walkable = null, linkable = walkable, surfaceRoute = null }) => {
+  const create = ({ island, beds, walkable = null, surfaceRoute = null }) => {
     const cached = graphs.get(island), reuse = !!cached && cached.bedIds.length === beds.length;
     const H = island.headquarters, points = reuse ? cached.points : [], edges = reuse ? cached.edges : [], bedNodes = new Map(), surface = [], exits = reuse ? cached.exits : [];
     const floorAt = (x, y, z) => island.supportAt(x, z, y, STEP, -120, RADIUS);
     const clear = (x, y, z, lift = STEP) => island.clearAt(x, y + lift, z, RADIUS, HEIGHT - lift) && island.ceilingAt(x, y, z, RADIUS) >= y + HEIGHT - 1e-7;
-    const segment = (a, b, surfaceOnly = false, lift = STEP, passable = walkable) => {
+    const segment = (a, b, surfaceOnly = false, lift = STEP) => {
       const count = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / (lift < STEP ? 0.025 : SAMPLE)));
       let x = a.x, y = a.y, z = a.z;
       if (!clear(x, y, z, lift)) return false;
@@ -255,7 +255,7 @@
         // A route follows support, never a drop into another layer or the shaft.
         if ((surfaceOnly ? ny < -1e-7 : Math.abs(ny - guide) > STEP + 1e-6) || Math.abs(ny - y) > STEP + 1e-6 || !clear(nx, ny, nz, lift)) return false;
         if (!island.voxelSegmentClearAt(x, y + lift, z, nx, ny + lift, nz, RADIUS, HEIGHT - lift)) return false;
-        if (passable && !passable(x, z, nx, nz, y, HEIGHT)) return false;
+        if (walkable && !walkable(x, z, nx, nz, y, HEIGHT)) return false;
         x = nx; y = ny; z = nz;
       }
       return Math.abs(y - b.y) < 0.025;
@@ -268,7 +268,7 @@
       return id;
     };
     const link = (a, b) => {
-      if (!segment(points[a], points[b], false, STEP, linkable) || !segment(points[b], points[a], false, STEP, linkable)) return false;
+      if (!segment(points[a], points[b]) || !segment(points[b], points[a])) return false;
       const p = points[a], q = points[b], cost = Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z);
       edges[a].push({ to: b, cost }); edges[b].push({ to: a, cost });
       return true;

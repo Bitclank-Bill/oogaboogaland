@@ -5920,8 +5920,8 @@
     RENDER_OPTS.cutawayRegionCount = Math.min(CUTAWAY_REGION_CAP, RENDER_OPTS.cutawayRegionCount);
     updateCutawayWholeVisibility();
   };
-  const crossesSealedCave = (fromX, fromZ, toX, toZ, y = 0) => crossesGameRing(fromX, fromZ, toX, toZ, y) || crossesSealedMouth(fromX, fromZ, toX, toZ, y);
-  const crossesSealedMouth = (fromX, fromZ, toX, toZ, y) => {
+  const crossesSealedCave = (fromX, fromZ, toX, toZ, y = 0) => {
+    if (crossesGameRing(fromX, fromZ, toX, toZ, y)) return true;
     for (let i = 0; i < sealedCaves.length; i++) {
       const sealed = sealedCaves[i], m = sealed.mouth, sr = sealed.sr, cr = sealed.cr;
       if (y < m.floorY - STEP_MAX || y > m.floorY + PORTAL_MAX_Y) continue;
@@ -6199,12 +6199,9 @@
   };
   // The route graph describes connected architecture only.
   // Scenery and other walkers are avoided by the same swept steps used during the actual walk.
-  const sleepRouteClear = (fromX, fromZ, toX, toZ, y, height) =>
-    !crossesGameRing(fromX, fromZ, toX, toZ, y) && sleepLinkClear(fromX, fromZ, toX, toZ, y, height);
-  // The graph itself is linked at the first bed trip, perhaps during a game: its ring is not architecture.
-  const sleepLinkClear = (fromX, fromZ, toX, toZ, y, height) => {
+  const sleepRouteClear = (fromX, fromZ, toX, toZ, y, height) => {
     const feet = Math.max(y, supportAt(toX, toZ, y), bedSupportAt(toX, toZ, y, STEP_MAX, PLAYER_RADIUS));
-    return !crossesSealedMouth(fromX, fromZ, toX, toZ, y) && feet - y <= STEP_MAX && feet + height <= Math.min(island.ceilingAt(toX, feet, toZ, PLAYER_RADIUS), entranceCeilingAt(toX, toZ, feet, PLAYER_RADIUS), bedCeilingAt(toX, toZ, feet, PLAYER_RADIUS)) + 1e-7 && island.clearAt(toX, feet + STEP_MAX, toZ, PLAYER_RADIUS, Math.max(0, height - STEP_MAX));
+    return !crossesSealedCave(fromX, fromZ, toX, toZ, y) && feet - y <= STEP_MAX && feet + height <= Math.min(island.ceilingAt(toX, feet, toZ, PLAYER_RADIUS), entranceCeilingAt(toX, toZ, feet, PLAYER_RADIUS), bedCeilingAt(toX, toZ, feet, PLAYER_RADIUS)) + 1e-7 && island.clearAt(toX, feet + STEP_MAX, toZ, PLAYER_RADIUS, Math.max(0, height - STEP_MAX));
   };
   // Upward thrust follows the outside of the spherical underside; slide out beneath its notches before rising.
   // Same full-body clearance as flight; interior ceilings and unsupported idle falls stay put.
@@ -13003,7 +13000,7 @@
     // path heights included): no props, bodies, beds or water hold them up.
     shared.npcFixedTerrainAt = (x, z, y) => island.supportAt(x, z, y, STEP_MAX, ABYSS_FLOOR, PLAYER_RADIUS);
     yield* pause(slice);
-    const sleepNavigation = headquarters.sleepNavigation = BL.headquartersSleep.create({ island, beds: bedrolls, walkable: sleepRouteClear, linkable: sleepLinkClear, surfaceRoute: shared.npcPaths.route });
+    const sleepNavigation = headquarters.sleepNavigation = BL.headquartersSleep.create({ island, beds: bedrolls, walkable: sleepRouteClear, surfaceRoute: shared.npcPaths.route });
     yield* pause(slice);
     // Overflow sleepers take the rainforest's fixed anchors in order, searched once a page and only as far as needed.
     // Only scenery belongs in this cached search: a passing Ooga must not permanently change the anchor order.
