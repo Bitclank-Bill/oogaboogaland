@@ -425,7 +425,7 @@ or `dress.hatNodes(k)` (hat nodes attached to `k.parts.head`). Keep hair, glasse
 facial features and anatomy in their existing head hooks so taking a hat off
 preserves the character underneath. These hooks still belong in your one file.
 
-If your hat is already available in the shared wardrobe, submit changes only to
+If your hat is already available in the shared wardrobe, make changes only in
 your character file. Normal builds use the committed wearable archives; changes
 to your voice, body or hat do not require you to edit the shared catalog. Your
 authored Ooga changes with the reviewed character release. For characters hosted
@@ -736,10 +736,9 @@ nothing happens to it, however long the player waits.
   branch from `rock` with just the corrected file.
 - Only the GitHub owner of a character, or a maintainer, can change it.
 
-**Existing island characters.** Characters in the cast through [#1175](https://github.com/OogaBoogaX/oogaboogaland/pull/1175)
-can keep using [standalone character PRs](character-bundles.md) for edits or move to their own
-repositories. A default added later for a new contributor does not qualify. Publish all
-new designs from the player's repository, including simple colour or voice changes.
+**Existing island characters.** An Ooga already in the cast stays on the island as it is.
+Change it from the player's own repository (section 10), including simple colour or voice
+changes. A PR from a player that edits their file here is turned away with a prompt for moving it.
 
 ## 9. Tell them what happens next
 

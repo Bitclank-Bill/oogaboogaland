@@ -153,8 +153,8 @@ A review signed **Watchtower (supplemental)** comes from another maintainer's re
 
 - **Nobody merges by hand.** `rock` takes changes through a merge queue, which tests each PR on top of the latest `rock`
   and merges it if that passes.
-- **Who queues it.** A maintainer's clean PR queues itself. So does an eligible
-  [standalone character PR](character-bundles.md) after Watchtower and all checks pass.
+- **Who queues it.** A maintainer's clean PR queues itself. So does a maintainer's
+  [character PR](character-bundles.md) after Watchtower and all checks pass.
   Other PRs wait for a maintainer, who plays them first:
   minutes or days. Do not ask repeatedly; one comment saying it is clean and what to try is enough.
 - **Some files need the review.** On a PR that touches sign-in, saves, payments, workflows or production config, the

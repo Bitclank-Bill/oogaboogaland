@@ -122,9 +122,9 @@ Setting up the App (once, by the maintainer):
 ## Who hosts the design
 
 New custom Oogas live in the player's own public repository. Signing in and playing with
-a default Ooga needs no character repository where joining is open. The cast through
-[#1175](https://github.com/OogaBoogaX/oogaboogaland/pull/1175) may keep using
-[standalone character PRs](character-bundles.md). Moving those designs is optional.
+a default Ooga needs no character repository where joining is open. Players already in the
+cast keep the Ooga they have here, and change it from their own repository too. Only
+maintainers change the island's copies, by [character PR](character-bundles.md).
 
 **Future possibility.** We may offer hosting on our servers to premium members under
 terms and conditions that have yet to be written. This option is unavailable today.
