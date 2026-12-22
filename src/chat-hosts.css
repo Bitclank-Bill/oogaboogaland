@@ -685,6 +685,7 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
 }
 .hc-poop { position: absolute; inset: 0; pointer-events: none; --ink: #ffc266; z-index: 2; }
 .hc-poop[data-mode="muted"] { --ink: #ff9783; }
+.hc-poop[data-mode="muted"]::before { --ink: #a9683d; }
 .hc-poop[data-mode="recovery"] { --ink: #86deff; }
 .hc-poop::before {
   content: ""; position: absolute; inset: -5px; border-radius: 50%; background: conic-gradient(var(--ink) var(--fill), #292b2c99 0);
