@@ -1026,7 +1026,7 @@
         c.closePath();c.fillStyle="#fff9e010";c.fill();
       }
     },true);
-    const kit={frame:E.casework(),relief,face:clockFace,hand:needle,gear:E.cog(.464,16),seal:mesh(
+    const kit={fix:BL.pokerFixes.kit(),frame:E.casework(),relief,face:clockFace,hand:needle,seal:mesh(
       ring(0,0,0,.122,.024,gold),M.turnedZ(box(0,0,0,.148,.148,.055,glass,1),pi/4))};
     yield;
     for(let i=0;i<cars.length;i++){

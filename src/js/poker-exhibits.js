@@ -2,15 +2,16 @@
 // the local ticket. No model changes real money or the live chain.
 (() => {
   "use strict";
-  const BL=window.BL,M=BL.models,R=BL.pokerRailway,pi=Math.PI;
+  const BL=window.BL,M=BL.models,R=BL.pokerRailway,F=BL.pokerFixes.fixes,pi=Math.PI;
   const {mesh,box,beam,ring,drum,add,panel,board,gold,copper,iron,cream,glass,red,wood}=R;
   const ink="#10161e",walnut="#412127",brass="#c99049",porcelain="#f5e7c8",jade="#18796b",amber="#ffae47";
+  // Cars 1, 2 and 5 ask their own question (poker-fixes.js).
   const cases=[null,
-    ["The Treasury chutes","Spend $6 on meals and $8 on rails. You have $10 in receipts. Gil lends the rest.","Treasury borrowed $4. This year’s $4 deficit adds $4 to debt in this model."],
-    ["The rollover","All $100 in this example comes due. Turn the rate wheel from 2% to the new 6% yield.","Interest rose from $2 to $6. Holders earn $4 more per year. Treasury still owes $100."],
+    [F[1].question],
+    [F[2].question],
     ["The trust fund","Retire one worker. Each worker pays $1 and each retiree gets $4. Use reserves to fill the gap.","Seven workers paid $7 toward $12 in benefits. Redeeming $5 in Treasuries closes this gap but draws down reserves."],
     ["Hospital costs","Cover five East beds and three West beds. Each team covers up to three in one ward. Medicare pays $2 per occupied bed here.","Eight beds cost $16. At $3 per bed the same care costs $24. More spending need not buy more care."],
-    ["Navy contracts","Two U.S. Navy ships need four plates each at $1 per plate. Three plates are paid for. Launch one ship per year.","You spent $1 this year and $4 next year. One defense order committed funds across both years."],
+    [F[5].question],
     ["Fed reserves","Move a $4 Treasury bond from a bank to the Fed. Credit the bank’s reserves. Each light is $1.","The Fed holds the bond and owes the bank $4 more in reserves. No new cash went to Treasury."],
     ["The bill market","A dealer offers a U.S. bill paying $100 in a year. Wait for a 25% return and bid before Gil. Prices are fictional.","You earn $20 on $80 if paid in full. Lower prices raise yields. That can make new U.S. borrowing costlier."],
     ["Stock sale","A U.S. saver sells stock for $30. Set the original cost to $10 and the model tax rate to 20%.","The $20 gain brings in $4. Selling for $10 instead leaves no gain to tax. A slump can hit receipts."],
@@ -31,25 +32,7 @@
       n.addEventListener("input",()=>{set(+n.value);paint();});
       return n;
     };
-    if(i===1){
-      let meals=0,rails=0;
-      const a=key("Meals +2",()=>meals+=2),b=key("Rails +2",()=>rails+=2);
-      key("Refund",()=>{meals=rails=0;});
-      paint=()=>{
-        a.disabled=meals===6;b.disabled=rails===8;
-        const left=10-meals-rails;
-        change(meals+rails,meals+" / "+rails,"Meals "+meals+"/6 · Rails "+rails+"/8 · "+(left>=0?"Cash $"+left:"Loan $"+-left),left===-4,"Fill both chutes.",meals);
-      };
-    }else if(i===2){
-      let rate=2;
-      const wheel=slide("Annual rate",0,10,1,rate,n=>rate=n);
-      const down=key("− 1%",()=>rate--),up=key("+ 1%",()=>rate++);
-      paint=()=>{
-        wheel.value=rate;down.disabled=!rate;up.disabled=rate===10;
-        wheel.setAttribute("aria-valuetext",rate+" percent");
-        change(rate,rate+"%","Rate "+rate+"% · $"+rate+" a year · "+(rate<6?6-rate+" short":rate>6?rate-6+" over":"All paid"),rate===6,"Match the new 6% yield.");
-      };
-    }else if(i===3){
+    if(i===3){
       let retired=0,fund=0;
       const retire=key("Retire",()=>retired=1),pay=key("Add 1",()=>fund++);
       paint=()=>{
@@ -64,13 +47,6 @@
         a.disabled=b.disabled=east+west===3;
         const x=Math.min(5,east*3),y=Math.min(3,west*3);
         change(x+y,x+y+" BEDS","East "+x+"/5 · West "+y+"/3 · "+(3-east-west)+" teams free · $"+2*(x+y),x+y===8,"Recall and send two east and one west.",x);
-      };
-    }else if(i===5){
-      let plates=3,boats=0;
-      const order=key("Order plate",()=>plates++),launch=key("Launch",()=>boats++);
-      paint=()=>{
-        launch.disabled=boats===2 || plates<(boats+1)*4;order.disabled=plates===(boats+1)*4 || boats===2;
-        change(boats,boats+" AT SEA","Year "+Math.min(2,boats+1)+" · "+(plates-4*boats)+" plates · $"+(plates-3)+" spent · "+boats+"/2 launched",boats===2,launch.disabled?"Order up to four plates.":"Launch the boat.");
       };
     }else if(i===6){
       let step=0;
@@ -133,12 +109,6 @@
   const settled=[0,6,0,1,5,0,0,1,10,0,0,1];
   const turn=(g,x,y,z,a)=>M.moved(M.turnedZ(g,a),x,y,z);
   const plate=(x,y,z,r,d,c)=>M.moved(M.turnedX(drum(0,0,0,r,d,c,.57,20),pi/2),x,y,z);
-  const cog=(r,count)=>{
-    const p=[ring(0,0,0,r,.047,gold),ring(0,0,0,r*.78,.022,copper),plate(0,0,-.05,.095,.12,gold)];
-    for(let j=0;j<count;j++)p.push(M.turnedZ(box(0,r+.026,0,r*.24,.087,.07,brass),j*2*pi/count));
-    for(let j=0;j<4;j++)p.push(M.turnedZ(box(0,0,0,r*1.93,.039,.044,copper),j*pi/4));
-    return mesh(...p);
-  };
   // Deep enamel, engine-turned guilloché and a fine stamped maker's border.
   const enamel=color=>panel(3.28,2.03,512,320,(c,W,H)=>{
     c.translate(W/2,H/2);
@@ -196,51 +166,21 @@
     add(stage,kit.frame);add(stage,enamel(palette[i]),0,2,-.371);
     add(stage,kit.relief,0,2,.502);
     const read=board(stage,0,.46,.482,0,1.78,.58,data[0].toUpperCase());
-    const seal=add(stage,kit.seal,0,2.76,-.25);
-    const piece=(g,x,y,z)=>{const n=add(stage,g,x,y,z);parts.push(n);return n;};
-    const mint=(x,y,z)=>drum(x,y,z,.136,.051,gold,.82);
-    const turntable=(x,y,z)=>piece(kit.gear,x,y,z);
-    let animate;
-    if(i===1){
-      const coins=[],coin=mesh(mint(0,0,0),drum(0,.009,0,.14,.016,brass,.72),drum(0,.044,0,.141,.008,cream));
-      for(const s of [-1,1])board(stage,s*.81,2.731,.157,0,.94,.237,s<0?"MEALS":"RAILS");
-      for(const s of [-1,1]){
-        const x=s*.81;
-        for(const side of [-1,1])p.push(beam(x+side*.23,1.14,0,x+side*.23,2.29,0,.046,copper),
-          beam(x+side*.23,2.29,0,x+side*.52,2.6,0,.056,gold));
-        p.push(drum(x,1,0,.36,.14,brass),drum(x,1.073,0,.379,.024,gold),
-          drum(x,1.136,0,.297,.012,ink),box(x,2.604,0,1.082,.044,.132,gold));
-        for(const d of [-1,1]){
-          p.push(drum(x+d*.23,1.08,0,.065,.13,brass),drum(x+d*.23,2.207,0,.059,.108,brass));
-          for(let j=0;j<(s<0?6:8);j++)p.push(box(x+d*.233,1.206+j*.135,.035,.089,.014,.036,cream,.79));
-        }
-        for(let j=0;j<(s<0?6:8);j++){
-          p.push(ring(x,1.22+j*.135,-.16,.073,.018,copper));
-          const c=piece(coin,x,2.61,0);c.scale.y=2.25;coins.push(c);
-        }
-      }
-      animate=v=>{
-        for(let j=0;j<14;j++){
-          const level=j<6?aux:v-aux,k=j<6?j:j-6,c=coins[j];
-          c.visible=k<level;
-          c.position.y=1.14+k*.135+1.15*Math.max(0,1-level+k);
-        }
+    const seal=add(stage,kit.seal,F[i]?1.45:0,F[i]?3.36:2.76,F[i]?.4:-.25);
+    if(F[i]){
+      const {plate:name,build}=F[i],gauge=BL.pokerFixes.gauge(stage,kit.fix),machine=build(stage,kit.fix);
+      let stamped=false;
+      const label=words=>read(name,words);
+      const reset=punched=>{
+        stamped=punched;seal.visible=stamped;machine.clear();machine.snap();gauge.set(BL.pokerLedger.deficit);gauge.snap();
+        label(punched?"TICKET PUNCHED":"TAKE A GUESS");
       };
-    }else if(i===2){
-      const a=turntable(-.53,2.07,.08),b=turntable(.52,2.07,.08);
-      const pendulum=piece(mesh(box(0,-.6,0,.035,1.2,.047,cream),plate(0,-1.17,0,.165,.093,gold)),0,2.6,.29);
-      for(const s of [-1,1])p.push(drum(s*1.27,1,0,.12,1.32,copper),drum(s*1.27,2.29,0,.15,.16,gold));
-      for(const x of [-1.27,1.27])for(let j=0;j<=6;j++)p.push(drum(x,1.12+.177*j,0,.137,.027,gold));
-      const slots=[],coin=mesh(plate(0,0,0,.12,.05,gold),ring(0,0,.055,.087,.011,brass));
-      for(let j=0;j<6;j++){
-        const x=(j-2.5)*.36;
-        p.push(ring(x,1.21,.34,.135,.021,copper));
-        slots.push(piece(coin,x,1.21,.32));
-      }
-      animate=(v,t)=>{
-        for(let j=0;j<6;j++)slots[j].visible=j<Math.round(v);
-        a.rotation.z=t*.44+v;b.rotation.z=-a.rotation.z+pi/16;pendulum.rotation.z=.34*Math.sin(t*3);};
-    }else if(i===3){
+      return {machine,gauge,label,reset,update(dt,t,h,calm){machine.animate(dt,t,calm);gauge.update(dt,t,calm);},
+        stamp(){stamped=seal.visible=true;},get stamped(){return stamped;}};
+    }
+    const piece=(g,x,y,z)=>{const n=add(stage,g,x,y,z);parts.push(n);return n;};
+    let animate;
+    if(i===3){
       for(let j=0;j<3;j++){
         const x=j-1;
         p.push(box(x,1.46,0,.77,.9,.44,wood),box(x,1.5,.22,.68,.64,.038,brass),box(x,1.6,.25,.55,.068,.044,ink),
@@ -268,22 +208,6 @@
         const lit=j<5?j<aux:j-5<Math.round(v)-aux;
         parts[j].glow=lit?1.46:.07;parts[j].position.y=(j>=3 && j<5?1.85:1.3)+(lit?.04*Math.sin(t*3+j):0);
       }};
-    }else if(i===5){
-      for(let j=0;j<2;j++){
-        const q=[box(0,0,0,1.14,.16,.47,iron),box(0,.13,0,1.35,.13,.54,red),box(0,.228,0,1.32,.061,.57,gold),
-          box(.14,.42,0,.66,.35,.41,cream),box(.14,.64,0,.77,.087,.45,copper),drum(.28,.67,0,.11,.24,red),
-          box(-.32,.6,0,.033,.73,.035,cream),box(-.2,.9,0,.22,.133,.047,amber)];
-        for(let k=-1;k<=1;k++)q.push(box(.14+k*.2,.46,.22,.124,.14,.034,iron));
-        for(let k=-2;k<=2;k++)q.push(plate(k*.233,.131,.263,.044,.026,ink),ring(k*.233,.131,.297,.048,.008,gold));
-        q.push(box(.28,.793,0,.232,.052,.213,cream),box(.28,.912,0,.258,.044,.251,ink));
-        piece(mesh(...q),j*1.48-.74,1.55,.04);
-      }
-      for(let k=0;k<4;k++)for(let j=-11;j<=11;j++){
-        const t=k*1.85+j*.76;
-        p.push(box(j*.139,1.17+k*.047+.048*Math.cos(t),-.16+k*.174,.144,.181,.186,
-          k===3 && j%5===1?"#abd7cf":k%2?jade:"#227895",.54));
-      }
-      animate=(v,t)=>{for(let j=0;j<2;j++){parts[j].position.y=1.46+.33*BL.math.clamp(v-j,0,1)+.051*Math.sin(t*1.4+j);parts[j].rotation.z=.05*Math.sin(t+j);}};
     }else if(i===6){
       // A purchased Treasury moves from the bank to the Fed. The ten lamps
       // show the bank’s dollar balance in its Fed account.
@@ -376,5 +300,5 @@
     };
     return {set,reset,update,get stamped(){return stamped;}};
   };
-  BL.pokerExhibits={cases,controls,palette,sealMask,fit,casework,cog};
+  BL.pokerExhibits={cases,controls,palette,sealMask,fit,casework};
 })();

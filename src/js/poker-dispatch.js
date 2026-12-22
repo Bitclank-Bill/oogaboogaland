@@ -29,6 +29,15 @@
     const gap=outlays-receipts, support=Math.max(0,100-Math.ceil((Math.max(0,tax)+Math.max(0,-spend))*.0325));
     return {receipts,outlays,gap,support,balanced:gap<=0 && support>=35};
   };
+  // Car 1. Fill the chutes in the visitor's order from the year's receipts until the tray is empty.
+  const pour=order=>{
+    const {receipts,lines}=L.tokens(),given=lines.map(()=>0);
+    let left=receipts;
+    for(const i of order){
+      const n=Math.min(left,lines[i]-given[i]);given[i]+=n;left-=n;
+    }
+    return {given,left};
+  };
   const weather=["Cheap hydro","Heat wave","Retarget","Halving","Expensive power"];
   // Five fast shifts. Heat limits productive rigs. Relative difficulty divides the
   // expected share of blocks, and the fee component survives the halving.
@@ -85,5 +94,5 @@
     }
     return true;
   };
-  BL.pokerDispatch={clear,genesisHash,genesisTarget,subsidy,issued,staff,budget,shift,weather};
+  BL.pokerDispatch={clear,genesisHash,genesisTarget,subsidy,issued,staff,budget,pour,shift,weather};
 })();

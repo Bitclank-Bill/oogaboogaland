@@ -43828,7 +43828,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position,j=d.poker.journey,R=BL.pokerRailway,O=R.origin;
       const act=()=>d.pilot.action(),advance=s=>__ooga.advance(s,.05);
       const press=name=>{
-        const b=[...document.querySelectorAll("dialog.rail-ticket[open] button")].find(n=>(n.getAttribute("aria-label")||n.textContent)===name);
+        const b=[...document.querySelectorAll("dialog.rail-ticket[open] button")].find(n=>!n.hidden && (n.getAttribute("aria-label")||n.textContent)===name);
         if(!b)throw Error("No railway action "+name);
         b.click();
       };
@@ -44033,8 +44033,8 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       const loan=ticket().textContent.includes("Debt $104");
       press("Use the meal budget");
       const cut=ticket().textContent.includes("Debt $100") && !ticket().textContent.includes("Debt $104");
-      press("Close");act();press("Talk to Coal");press("Take the two tokens");press("Dining car · 10");advance(.1);
-      press("Keep the tokens and look for one more");press("See Gil · 7");press("Borrow one · repay two");
+      press("Close");act();press("Talk to Coal");press("Take the two chits");press("Dining car · 10");advance(.1);
+      press("Keep the chits and look for one more");press("See Gil · 7");press("Borrow one · repay two");
       press("Dining car · 10");press("Collect the hot bowl");press("Back to Coal");press("Tell him what the crew owes");
       press("Close");advance(.1);
       const fed=j.ticket.supper===7 && !!(j.ticket.badges&16384) && a.root.visible;
@@ -44048,17 +44048,42 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       const flipped=ticket().textContent.includes("Treasury pays $1 more") && ticket().textContent.includes("Homeowner pays $4 more");
       press("Back to car");
       const timing=fixed && flipped && ticket().textContent.includes("Renewing $100");
-      press("Night ledger · 0/11");press("1  U.S. Treasury");press("Punch ticket");
-      const refused=j.ticket.seals===0;
+      press("Night ledger · 0/11");press("1  U.S. Treasury");
+      // Cars 1, 2 and 5 offer no ticket until their question has been tried.
+      const offered=()=>[...ticket().querySelectorAll("button")].some(n=>!n.hidden && n.textContent==="Punch ticket");
+      const refused=j.ticket.seals===0 && !offered();
+      const tell=words=>{if(!reading().includes(words))throw Error("Expected "+words+" in "+reading());};
+      const fixes={
+        0(){
+          adjust(0,7);[...ticket().querySelectorAll("button")].find(n=>n.textContent==="Lock it in").focus();
+          press("Lock it in");tell("It was $7.31. You said $7.00.");
+          if(document.activeElement.textContent!=="Social Security 17")throw Error("A keyboard player lost their place between beats");
+          for(const name of ["Social Security 17","Medicare 11","Interest 10","Health 10","Military 10"])press(name);
+          tell("Military 4");tell("The rest 5");
+          if(offered())throw Error("Car 1 must settle the shortfall first");
+          press("Leave them short");tell("The train stops");press("Borrow 20");tell("20 tokens are owed");
+        },
+        1(){
+          press("The military");press("Pay them off");tell("already 20 short");
+          for(let n=0;n<4;n++)press("Renew them");
+          if(offered())throw Error("Car 2 must renew all five years");
+          press("Renew them");tell("$164 billion more a year");
+        },
+        4(){
+          adjust(0,.5);press("Lock it in");adjust(0,9);
+          if(offered())throw Error("Car 5 must take every token off");
+          adjust(0,10);tell("$1.03 trillion");press("Cancel two half-built ships");tell("still sends a bill");
+        }
+      };
       const actions=[
-        ["Meals +2","Meals +2","Meals +2","Rails +2","Rails +2","Rails +2","Rails +2"],
-        ["+ 1%","+ 1%","+ 1%","+ 1%"],["Retire","Add 1","Add 1","Add 1","Add 1","Add 1"],
-        ["East +1","East +1","West +1"],["Order plate","Launch","Order plate","Order plate","Order plate","Order plate","Launch"],
+        [],[],["Retire","Add 1","Add 1","Add 1","Add 1","Add 1"],
+        ["East +1","East +1","West +1"],[],
         ["Buy bond","Credit 4"],["Wait","Wait","Bid now"],[],["Food 1","Care 1"],["Walk to tail","Buy plate","Buy plate"],
         ["+1 minute","+1 block"]
       ];
       for(let i=0;i<actions.length;i++){
-        press("Punch ticket");
+        if(fixes[i])fixes[i]();
+        else press("Punch ticket");
         if(j.ticket.seals!==(1<<i)-1)throw Error("Early punch in car "+(i+1));
         for(const label of actions[i])press(label);
         if(i===7){
@@ -65396,6 +65421,19 @@ const pokerLedgerChecks = (BL) => {
   const empty = L.decade({ cut: 1e5 }), debtFree = L.decade({ tax: 3 });
   record("poker ledger: extreme fixes stay finite, and a paid-off debt charges no interest",
     [empty, debtFree].every(d => Object.values(d).every(v => typeof v === "string" || Number.isFinite(v)) && d.interest === 0 && d.debt === 0 && d.mark === "stopped"));
+  // Cars 1, 2 and 5 all move one gauge, so its HOLD mark has to sit where the ten-year sum says it does.
+  record("poker ledger: borrowing at the HOLD mark sits between half the military gone and all of it",
+    L.hold > L.deficit - military && L.hold < L.deficit - military / 2, String(L.hold));
+  // Treasury's debt statement of 30 September 2026, added up separately: rolling five years of notes and bonds at that
+  // summer's rate costs $163.5bn more a year.
+  const roll = L.rolled ? [0, 1, 2, 3, 4, 5].map(L.rolled) : [];
+  record("poker ledger: renewing old notes and bonds raises the yearly interest every year, by about $163.5bn after five",
+    roll[0] === 0 && roll.every((v, i) => !i || v > roll[i - 1]) && Math.abs(roll[5] - 163.5) < .5 && L.rolled(9) === roll[5], JSON.stringify(roll));
+  const wants = t.lines, orders = [[0, 1, 2, 3, 4, 5, 6, 7], [7, 6, 5, 4, 3, 2, 1, 0], [2, 2, 0, 5, 1, 3, 4, 6, 7]];
+  const pours = D.pour ? orders.map(o => D.pour(o)) : [];
+  record("Sovereign car 1: whatever order the chutes are filled in, 54 tokens go out, none twice, and the short chutes are 20 short between them",
+    pours.length === 3 && pours.every(r => r.left === 0 && sum(r.given) === 54 && r.given.every((n, i) => n <= wants[i]) && wants[2] <= 10) &&
+    pours[2].given[2] === wants[2] && pours[0].given[0] === wants[0] && D.pour([]).left === 54 && D.pour([0]).left === 54 - wants[0], JSON.stringify(pours));
   // The dialog's own $50bn steps: taxes and cuts alone, with no friend aboard, can still win the vote.
   const now = D.budget([0, 0, 0, 0]), step = Math.ceil(now.gap / 50) * 50, won = D.budget([step - 500, -500, 0, 0]);
   record("Sovereign budget: opens on the ledger's year, its gap is the two totals' difference, and taxes and cuts alone can close it with 35 support",

@@ -15,6 +15,8 @@
   const sources=[
     {title:"Treasury · Fiscal 2026 results",url:"https://fiscaldata.treasury.gov/datasets/monthly-treasury-statement/",date:"30 September 2026"},
     {title:"Treasury · Debt to the penny",url:"https://fiscaldata.treasury.gov/datasets/debt-to-the-penny/",date:"30 September 2026"},
+    {title:"Treasury · Statement of the public debt",url:"https://fiscaldata.treasury.gov/datasets/monthly-statement-public-debt/",date:"30 September 2026"},
+    {title:"Treasury · Average interest rates",url:"https://fiscaldata.treasury.gov/datasets/average-interest-rates-treasury-securities/",date:"30 September 2026"},
     {title:"CBO · Budget outlook, 2026 to 2036",url:"https://www.cbo.gov/publication/61882",date:"February 2026"},
     {title:"CBO · If interest rates were higher",url:"https://www.cbo.gov/publication/62809",date:"October 2026"}
   ];
@@ -24,6 +26,20 @@
   // that takes it each year. Fitted together to CBO's published path; the unit tier holds every target within 5%.
   const GROWTH={receipts:.0438,spending:.0382},NEW_RATE=.0375,ROLL=.25;
   const interest=lines[2].amount;
+  // The borrowing that keeps the debt the same size beside an economy growing as CBO projects.
+  const hold=debt*((economy2036/economy)**.1-1);
+  // The average rate on marketable debt each September since 2001.
+  const rates=[5.82,4.629,3.822,3.71,4.239,4.868,4.904,3.665,2.584,2.401,2.326,2.103,1.981,2.037,2.043,1.996,2.094,2.365,2.436,1.635,1.47,1.994,3.016,3.392,3.406,3.518];
+  // Notes and bonds outstanding when the year closed, those falling due in each of the next five fiscal years with the
+  // average rate they pay, and the average rate on the notes sold from July to September 2026.
+  const notes={owed:21832.5,renewal:4.471,
+    due:[[2946.2,2.983],[3397.7,3.109],[2570.7,3.37],[1772.9,3.285],[2027.3,3.283]]};
+  // What renewing the same loans at that rate adds to a year's interest, if rates stay where they are.
+  const rolled=years=>{
+    let extra=0;
+    for(let i=0;i<years && i<notes.due.length;i++)extra+=notes.due[i][0]*(notes.renewal-notes.due[i][1])/100;
+    return extra;
+  };
   // $100bn tokens. Whole ones first, then the largest remainders, so the lines always make the total.
   const tokens=()=>{
     const total=Math.round(outlays/100),taxes=Math.round(receipts/100);
@@ -48,5 +64,5 @@
     return {borrowed,deficit:gap,interest:bill,receipts:income,outlays:spend+bill,debt:owed,share,
       mark:gap<=0?"stopped":share<=debt/economy?"held":"rolling"};
   };
-  BL.pokerLedger={year:2026,closed:"30 September 2026",receipts,outlays,deficit:outlays-receipts,debt,economy,lines,sources,tokens,decade};
+  BL.pokerLedger={year:2026,closed:"30 September 2026",receipts,outlays,deficit:outlays-receipts,debt,economy,hold,rates,notes,lines,sources,tokens,rolled,decade};
 })();

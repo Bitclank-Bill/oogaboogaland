@@ -1,7 +1,7 @@
 // Ember Den railway service. Only the punched ticket lives beyond the visit.
 (() => {
   "use strict";
-  const BL=window.BL, R=BL.pokerRailway, E=BL.pokerExhibits, D=BL.pokerDispatch, {edge,cab,cars,engines,pitch,tailZ,shift}=R;
+  const BL=window.BL, R=BL.pokerRailway, E=BL.pokerExhibits, D=BL.pokerDispatch, F=BL.pokerFixes.fixes, {edge,cab,cars,engines,pitch,tailZ,shift}=R;
   const chapters=BL.pokerCarriages.chapters,key="obl.den.sovereign.1";
   const numbers=cars.map((_,i)=>i?String(i):"C");
   const locations=cars.map((name,i)=>i?i+" / 12  ·  "+name:"Engine cab");
@@ -712,7 +712,10 @@
     };
     const travel=i=>{
       close();position(cab,i*pitch+(i?0:1));car=i;
-      pilot.resetCamera();turnToward(cab,1.67,i?i*pitch+4:-4);
+      // Stand in front of the machine, looking at it.
+      pilot.resetCamera();
+      if(E.cases[i])turnToward(cab-2.4,1.4,i*pitch);
+      else turnToward(cab,1.67,i?i*pitch+4:-4);
     };
     const ledger=()=>{
       start("ledger","The night ledger");
@@ -731,11 +734,75 @@
       write("p","Stronger receipts, cheaper refinancing or spending cuts could narrow the deficit. Try balancing a year in car 1.",guide);
       done();
     };
+    // One popular fix: guess, try, see. The machine's own play sets the pace, and the ticket is punched once it is done.
+    const fix=()=>{
+      const i=car,{question,play,evidence}=F[i],device=coach.exhibits[i];
+      start("machine",question);device.reset(device.stamped);
+      dialog.querySelector("small").textContent="CAR "+i+"   /   "+cars[i].toUpperCase();
+      const task=write("p",""),strip=write("div",""),status=write("output","");
+      strip.className="rail-dial";strip.setAttribute("role","group");strip.setAttribute("aria-label",question);
+      status.setAttribute("aria-live","polite");
+      const tag=(kind,words,root)=>{
+        root.replaceChildren();
+        if(kind)write("b",kind,root).className="rail-tag";
+        root.append(" "+words);
+      };
+      const punch=button("Punch ticket",()=>{
+        const fresh=!device.stamped;
+        if(fresh){
+          t.seals|=1<<(i-1);device.stamp();coach.regulator.punch(t.seals);
+          if(t.seals===E.sealMask){award(12);coach.reveal();}
+          else save(t);
+          sound(3,5);
+        }
+        task.textContent="Ticket punched. "+sealCount()+" of 11.";
+        punch.hidden=true;strip.remove();next.className="poker-primary";
+        if(t.seals===E.sealMask && fresh)actions.before(button("See the clock",()=>{travel(12);wind();}));
+        if(i===2)actions.before(button("Compare rate shocks",compareRates));
+        if(i===1)actions.before(button("Balance the budget",fiscal));
+        next.focus({preventScroll:true});
+      });
+      punch.className="poker-primary";punch.hidden=true;
+      const next=button("Next car",()=>{travel(i+1);operate();});
+      const actions=write("div","");actions.className="rail-actions";
+      actions.append(punch,next,button("Ledger",ledger));
+      const proof=fold("Where is this from?");
+      for(const [kind,words,source] of evidence){
+        const row=write("p","",proof);tag(kind,words,row);
+        if(source){
+          const link=write("a",source.title+", "+source.date+" ↗",row);
+          link.href=source.url;link.target="_blank";link.rel="noopener noreferrer";
+        }
+      }
+      // A new beat replaces the controls. Hand the keyboard on to the first one.
+      let held=false;
+      const place=n=>{strip.append(n);if(held)n.focus({preventScroll:true});held=false;return n;};
+      play({
+        clear(name=""){held=strip.contains(document.activeElement);strip.replaceChildren();strip.className="rail-dial "+name;punch.hidden=true;},
+        say(words){task.textContent=words;},
+        tell(kind,words){status.className="";tag(kind,words,status);},
+        label:device.label,gauge:device.gauge.set,
+        key(words,run){return place(button(words,()=>{sound(3);run();}));},
+        slide(name,min,max,step,value,run,speak){
+          const n=place(document.createElement("input"));
+          n.type="range";n.className="rail-lever";n.min=min;n.max=max;n.step=step;n.value=value;n.setAttribute("aria-label",name);
+          const change=()=>{n.setAttribute("aria-valuetext",speak(+n.value));run(+n.value);};
+          n.addEventListener("input",()=>{sound(3);change();});change();
+        },
+        thud(){sound(2);},
+        finish(kind,words){
+          status.className="rail-success";tag(kind,words,status);
+          if(punch.hidden)sound(3,2);
+          punch.hidden=false;
+        }
+      },device.machine);
+      done();
+    };
     const operate=()=>{
+      if(F[car]){fix();return;}
       const i=car,d=E.cases[i],device=coach.exhibits[i];
       start("machine",d[0]);device.reset(device.stamped);
       dialog.querySelector("small").textContent="CAR "+i+"   /   "+cars[i].toUpperCase()+"   ·   MODEL";
-      if(i===1 || i===2)chapterTitle(2,cars[i].toUpperCase()+" MODEL");
       if(i===6)chapterTitle(3,"FED MODEL");
       const task=write("p",d[1]);
       const strip=write("div","");strip.className="rail-dial";strip.setAttribute("role","group");strip.setAttribute("aria-label",d[0]);
@@ -766,8 +833,7 @@
         status.className="rail-success";next.className="poker-primary";
         if(t.seals===E.sealMask && fresh && i!==11)button("See the clock",()=>{travel(12);wind();});
         punch.hidden=true;strip.remove();
-        if(i===2 || i===6)actions.before(button("Compare rate shocks",compareRates));
-        if(i===1)actions.before(button("Balance the budget",fiscal));
+        if(i===6)actions.before(button("Compare rate shocks",compareRates));
         next.focus({preventScroll:true});
       });
       setup();
@@ -777,13 +843,13 @@
       actions.append(punch,next,back);
       done();
     };
-    // Two tokens at the head of the train. The same bowl costs three at
-    // the tail. The player decides who carries the missing token.
+    // Two meal chits at the head of the train. The same bowl costs three at
+    // the tail. The player decides who carries the missing chit.
     const names={"-2":"Flint · Miner","-1":"Ada · Stationmaster",0:"Coal · Engineer",7:"Gil · Bond clerk",9:"Rose · U.S. Representative",10:"Fig · Night cook",12:"The accountant"};
-    const route=["","Take two tokens to Fig in Dining, car 10.","Find Gil in car 7 or Rose in car 9.",
-      "Bring Gil’s loan to Dining, car 10.","Bring Rose’s token to Dining, car 10.",
+    const route=["","Take two meal chits to Fig in Dining, car 10.","Find Gil in car 7 or Rose in car 9.",
+      "Bring Gil’s loan to Dining, car 10.","Bring Rose’s chit to Dining, car 10.",
       "Deliver the bowl to Coal in the cab.","Deliver the bowl to Coal in the cab.",
-      "Coal ate. The next crew owes two tokens.","Coal ate. Rose gave up dessert."];
+      "Coal ate. The next crew owes two chits.","Coal ate. Rose gave up dessert."];
     const talk=i=>{
       start("portrait",names[i]);speaker=i;
       const say=line=>write("p",line);
@@ -803,8 +869,8 @@
         button("Board The Sovereign",()=>board());
       }else if(i===0){
         if(!n){
-          say("I can’t leave the fire. Would you fetch me a bowl of stew? First class paid two tokens a bowl. Here are my last two.");
-          advance("Take the two tokens",1);
+          say("I can’t leave the fire. Would you fetch me a bowl of stew? First class paid two meal chits a bowl. Here are my last two.");
+          advance("Take the two chits",1);
         }else if(n===5 || n===6){
           say("Smells like rosemary. Put it here by the fire. How did you manage it?");
           advance(n===5?"Tell him what the crew owes":"Tell him about Rose",n+2);
@@ -813,28 +879,28 @@
           visit(n===7?7:10,n===7?"Meet Gil at sunrise":"Check Rose’s order");
           advance("Try another shift",1);
         }else{
-          say(n===2?"Short a token? The bond clerk can lend against tomorrow. Or ask Rose what she can spare.":"Mind the soup on the bends. The cook’s in car ten.");
+          say(n===2?"Short a chit? The bond clerk can lend against tomorrow. Or ask Rose what she can spare.":"Mind the soup on the bends. The cook’s in car ten.");
         }
       }else if(i===10){
         if(n===1){
           say("Two was this morning’s price. First class bought the cheap batch. I had to pay more for the next sack of onions. It’s three now.");
-          advance("Keep the tokens and look for one more",2);
+          advance("Keep the chits and look for one more",2);
         }else if(n===3 || n===4){
-          say(n===3?"Two from Coal, one from Gil. Three. Tell Coal the debt falls due on the morning shift.":"Rose sent her pudding token? Three it is. I’ll keep her plate warm.");
+          say(n===3?"Two from Coal, one from Gil. Three. Tell Coal the debt falls due on the morning shift.":"Rose sent her pudding chit? Three it is. I’ll keep her plate warm.");
           advance("Collect the hot bowl",n+2);
         }else if(n===2)say("I’ll hold a bowl for you. Gil has a loan book in car seven. Rose keeps the supper budget in nine.");
-        else say(n===8?"I’ve set out tea for Rose. No pudding tonight. Her token bought Coal’s supper.":n>=5?"Tell him to bring back the bowl. We’re down to six.":"Stew’s on. Ask the engineer if he wants his usual.");
+        else say(n===8?"I’ve set out tea for Rose. No pudding tonight. Her chit bought Coal’s supper.":n>=5?"Tell him to bring back the bowl. We’re down to six.":"Stew’s on. Ask the engineer if he wants his usual.");
       }else if(i===7){
         if(n===7){
-          say("Morning shift. I’ve collected both tokens. Borrowing fed Coal last night. What will he have for breakfast?");
+          say("Morning shift. I’ve collected both chits. Borrowing fed Coal last night. What will he have for breakfast?");
           button("Settle the loan and start over",()=>{t.supper=0;save(t);travel(0);talk(0);});
-        }else if(n===3 || n===5)say("Signed and sealed. I’ll be in the cab at sunrise for my two tokens.");
-        else say(n===2?"One token now, two from the next crew at sunrise. A steep rate. They can always roll it over, if someone lends again.":"A bond is a promise. The price I pay today decides what I earn if the promise is kept.");
+        }else if(n===3 || n===5)say("Signed and sealed. I’ll be in the cab at sunrise for my two chits.");
+        else say(n===2?"One chit now, two from the next crew at sunrise. A steep rate. They can always roll it over, if someone lends again.":"A bond is a promise. The price I pay today decides what I earn if the promise is kept.");
         if(n===2)advance("Borrow one · repay two",3);
       }else if(i===9){
         if(n===4 || n===6 || n===8)say("I’ve crossed pudding off the order. We can still have tea.");
-        else say(n===2?"There’s one token left in our supper allowance. I promised pudding. I can strike that line and send the token to Coal.":"Back in the House, we disagree on what to cut. Here on the train, everyone wants a sleeper and nobody wants to lose dinner.");
-        if(n===2)advance("Trade dessert for a token",4);
+        else say(n===2?"There’s one chit left in our supper allowance. I promised pudding. I can strike that line and send the chit to Coal.":"Back in the House, we disagree on what to cut. Here on the train, everyone wants a sleeper and nobody wants to lose dinner.");
+        if(n===2)advance("Trade dessert for a chit",4);
       }else{
         say(coach.genesis.visible?"That machine keeps a different book. Its first page is dated 3 January 2009.":"I put a door at the end of the accounts. Every time I open it, another promise falls out. Look inside 6102.");
         if(!coach.genesis.visible)button("Examine 6102",suitcase);
@@ -1463,9 +1529,12 @@
         camera.fov=Math.max(camera.fov,side?1.21:2*Math.atan(.7*h/w));
         eye.x=cab+.83;eye.y=1.56;eye.z=car*pitch;
         camera.target.x=cab-1.23;camera.target.y=portrait?.35:.82;camera.target.z=car*pitch;
+        if(F[car])camera.target.y+=.22;
         if(side){
           eye.x=cab+.83;eye.y=1.24;eye.z=car*pitch+.06;camera.target.y=1.06;
           camera.target.z-=Math.min(1.14,.46*w/h);
+          // The gauge stands on top of the case. Step back to see both.
+          if(F[car]){eye.x=cab+1.3;eye.y=1.42;camera.target.y=1.4;}
         }
       }else if(!aboard && avatar.camp.seat?.kind==="rail"){
         // Sit just ahead of the upholstery, facing across the waiting room.
