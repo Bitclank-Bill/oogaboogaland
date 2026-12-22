@@ -27,7 +27,7 @@ Each kind and venue is one Durable Object, `GAMES.idFromName("<kind>:<venue>:v<v
 The ghost hunt is kind `ghost-hunt` at the venue `arena`: one arena, one hunt at a time, as the arcade has. More arenas
 or private hunts would be more venues, or match tickets a matchmaker signs; neither exists yet.
 
-The island's world is kind `island` at the venue `main` (`docs/island-world.md`). Every signed-in page on the island can follow it, it runs while one does, and it keeps no record: its `save` gives null, and the host writes nothing for a kind that has nothing stored.
+The island's world is kind `island` at the venue `crew` (`docs/island-world.md`). Every signed-in page on the island can follow it. It never runs on the host's timer: the alarm wakes it about once a minute while a page follows (`wakeAt`), and its object sleeps between. Its older venue, `main`, is closed (`closedVenues`): a page from before the change is kicked with `closed` by the Worker itself (`closed-game.js`), and runs its own world.
 
 A kind, in `games.js`:
 
@@ -38,7 +38,7 @@ A kind, in `games.js`:
 | `limits` | `sockets` an instance takes, `chars` a message may be |
 | `buckets`, `bucketOf(t)` | each message type's token bucket (`rate` a second, `burst`) |
 | `parse(message)` | a page's message as the kind reads it: false closes the socket, null ignores the message |
-| `create(now, env, name)` | one instance's game (`env`, the Worker's bindings, for a kind that reads a feed; `name`, the object's, for a kind with several venues): `join`, `leave`, `message` (true when the state should go out now), `step(now)` (true on a change), `running`, `state`, `motion(frame, now)`, `save` (null once it has run down), `restore(data, now)`, and optionally `nextTickIn(now)` (ms to its next tick, in place of `tickMs`; at most two ticks), `stateFor(p, now)`, `accountWrites()`, `forget(id, now)`, `summary(now)`, `wakeAt(now)` (a moment the game must reach while nobody follows it, or 0; the host's alarm wakes it then to `step`) and `inspect()` (below) |
+| `create(now, env, name)` | one instance's game (`env`, the Worker's bindings, for a kind that reads a feed; `name`, the object's, for a kind with several venues): `join`, `leave`, `message` (true when the state should go out now), `step(now)` (true on a change), `running`, `state`, `motion(frame, now)`, `save` (null once it has run down), `restore(data, now)`, and optionally `nextTickIn(now)` (ms to its next tick, in place of `tickMs`; at most two ticks), `stateFor(p, now)`, `accountWrites()`, `forget(id, now)`, `summary(now)`, `wakeAt(now)` (a moment the game must reach while it is not running, or 0; the host's alarm wakes it then to `step`) and `inspect()` (below) |
 | `watchers` | optional: a page with no session may follow, as a watcher (below) |
 | `accounts` | optional: the host keeps a record per account for the game (below) |
 | `lobby` | optional: the Worker serves every venue's `summary` at `/api/games/<kind>` (below) |
@@ -72,8 +72,8 @@ A kind, in `games.js`:
   sending far more than a page does is kicked with `flood`, and its account refused for a minute (`flooding`).
 - **The tick.** A setTimeout chain runs only while the game says it runs, at most four of its fixed steps a call. An
   idle instance has no timer and hibernates, billed only while awake. It comes every `tickMs`, unless the game asks
-  for its next one (`nextTickIn`): the island's world does, so each frame goes out just as its world finishes a step;
-  the ghost hunt does not, and ticks as it always has.
+  for its next one (`nextTickIn`): a poker table does; the ghost hunt does not, and ticks as it always has. The
+  island's world never runs, and lives by the alarm alone (`wakeAt`).
 - **Handing on.** A game's `message` may answer `{ relay }` instead of `true`: the host then sends
   `{ t: "r", id, m: relay }` to every other socket of the instance, nothing kept and no state sent. The page's link
   hands each to its `relay(id, m)` (`gameNet.open`'s option).

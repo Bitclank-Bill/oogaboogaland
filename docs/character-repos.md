@@ -368,14 +368,18 @@ gear, using the existing outdoor overflow when needed. An unused reservation
 on an open door restores the bunk and ladder.
 
 HQ 21 has a built-in fireside interior on WebGL for an active permanent claim
-without a preset. While you are inside, the computer continuously types the
-code that builds the room, its furnishings, the door and the animated details.
-It stops updating at the doorway and jumps to the current line on return.
+without a preset. The bay window looks across the Stone Arch Bridge toward
+downtown Minneapolis. The computer types excerpts from the code that builds the
+furnishings, sliding door and arched window. As each excerpt begins, the label,
+floor plan and green Matrix glyphs on the surfaces move to the next part
+together. Reduced motion keeps the glyphs still. The computer stops updating
+at the doorway and jumps to the current line on return.
 From the aisle, face a chair and press Space (tap SIT) to sit, or face
 the computer and press Space (tap WATCH) for a closer look over your shoulder.
 Move or press Space again (tap BACK) to return without interrupting the
-typing. The assigned Ooga sleeps on the flat pillow on the right side of
-the bed. Weapons stay out of sight until the Ooga wakes.
+typing. Your weapons stay out of view throughout the room and reappear
+when you leave. The assigned Ooga sleeps on the flat pillow on the right
+side of the bed.
 Canvas and failed loads keep the ordinary room.
 
 Only when every eligible bedroom has a permanent claim can an inactive room

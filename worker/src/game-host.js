@@ -10,8 +10,8 @@
 //
 // The tick: a setTimeout chain that runs only while the kind says it runs (`running`), each call a `step` the kind
 // keeps to its own fixed steps, so an idle instance has no timer and can hibernate (billed only while awake). It comes
-// every `tickMs`, unless the game asks for its next one itself (`nextTickIn(now)`, ms, at most two ticks away): the
-// island's world does, so each frame goes out as its world finishes a step; the ghost hunt does not. Every tick
+// every `tickMs`, unless the game asks for its next one itself (`nextTickIn(now)`, ms, at most two ticks away): a
+// poker table does; the ghost hunt does not. Every tick
 // it sends the kind's motion (game-wire.js bytes, when the kind writes one) to every socket; every `stateEvery` ticks,
 // and at once whenever something changed, its state as JSON text (`{ t: "state", now, s }`), which a page joining gets
 // at once too. While the game runs it saves the kind's record every `SAVE_MS` and on every change, so an instance
@@ -32,8 +32,9 @@
 // a short public read for the Worker (`summary`), which wakes the object but starts nothing; `durable` writes the game's
 // record and the accounts' records in one put, confirmed (no `allowUnconfirmed`) before the state that follows goes out,
 // so a page never hears of a change storage lost (a failed write resets the object to its last record); `wakeAt(now)`
-// names a moment the game must reach with nobody connected (a poker hand a person is dealt into), and the alarm wakes
-// the object then to `step` it, and again for the next, until nothing is due; `run(env, job)` does the work outside the
+// names a moment the game must reach while it is not running (a poker hand a person is dealt into with nobody connected;
+// the island's world, which never runs, so its object sleeps between updates with its pages connected), and the alarm
+// wakes the object then to `step` it, and again for the next, until nothing is due; `run(env, job)` does the work outside the
 // object a game asks for (`jobs()`: a poker table's changes to its players' chips), one at a time in order, each answer
 // handed back (`ran(job, result, now)`) and the game saved before the next. One that fails is run again, at the next message
 // or RETRY_MS on; an account's record of work left undone is offered back to the game by the alarm (`owes`).
@@ -119,7 +120,7 @@ export class GameHost extends DurableObject {
     this.sweeping = false;
     const now = Date.now();
     let next = Infinity;
-    // A game due to move with nobody connected moves now, and its record (and any settlement) is written first.
+    // A game due to move while it is not running moves now, and its record (and any settlement) is written first.
     if (this.game && this.game.wakeAt && !this.game.running(now)) {
       // (a kept poker table with nobody following it plays on only while anyone is in the Ember Den: both rooms count)
       if (this.game.kept && this.game.kept()) {
@@ -276,6 +277,7 @@ export class GameHost extends DurableObject {
     if (told) this.broadcastState(now); else this.send(server, this.stateMessage(now, p));
     this.schedule();
     this.work();
+    this.wake();
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -349,7 +351,7 @@ export class GameHost extends DurableObject {
     this.wake();
   }
 
-  // The alarm set for the game's next due moment while nobody follows it (`wakeAt`).
+  // The alarm set for the game's next due moment while it is not running (`wakeAt`).
   wake() {
     this.tellSuite();
     if (!this.game || !this.game.wakeAt || this.game.running(Date.now())) return;
