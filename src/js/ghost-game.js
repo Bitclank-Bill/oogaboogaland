@@ -2127,7 +2127,7 @@
       const cave = crew.player;
       if (id === myId() && cave) {
         const p = local(cave.root.position);
-        STANDS.x = p.x; STANDS.y = p.y - cave.baseY; STANDS.z = p.z; STANDS.yaw = cave.root.rotation.y; STANDS.h = cave.bodyHeight;
+        STANDS.x = p.x; STANDS.y = p.y - cave.baseY; STANDS.z = p.z; STANDS.yaw = cave.root.rotation.y; STANDS.h = (cave.visualHeight ?? cave.bodyHeight);
         return true;
       }
       // The debug stand-in (Shift+E) lies where it was laid.
@@ -2138,7 +2138,7 @@
       const rec = net.remotes.get(id), body = rec && crew.cavemen.get(rec.body);
       if (!rec) return false;
       const p = local(rec);
-      STANDS.x = p.x; STANDS.y = p.y; STANDS.z = p.z; STANDS.yaw = rec.yaw; STANDS.h = body ? body.bodyHeight : 1.5;
+      STANDS.x = p.x; STANDS.y = p.y; STANDS.z = p.z; STANDS.yaw = rec.yaw; STANDS.h = body ? (body.visualHeight ?? body.bodyHeight) : 1.5;
       return true;
     };
     // Each player glowing: orange as a round starts, purple as the monkeys come to them, fading out.

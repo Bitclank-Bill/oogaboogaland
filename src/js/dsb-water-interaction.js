@@ -82,20 +82,20 @@
         const p=actor.root.position,feet=p.y-actor.baseY,wet=sample(p.x,p.z,surface)&&surface.y-feet>.025,depth=wet?surface.y-feet:0;
         const moved=Number.isFinite(lastX)?Math.hypot(p.x-lastX,p.z-lastZ):0,teleport=moved>3,velocity=dt>0&&!teleport?moved/dt:0;
         const air=actor.hop>.04;
-        stats.depth=depth;stats.immersion=clamp(depth/actor.bodyHeight,0,1);stats.speed=C.speed(stats.immersion);stats.velocity=velocity;
+        stats.depth=depth;stats.immersion=clamp(depth/(actor.visualHeight??actor.bodyHeight),0,1);stats.speed=C.speed(stats.immersion);stats.velocity=velocity;
         if(teleport){wasWet=false;timer=0;}
         const dx=moved>1e-6?(p.x-lastX)/moved:0,dz=moved>1e-6?(p.z-lastZ)/moved:0;
         if(wet){
           lastWaterY=surface.y;
-          const entry=!wasWet,landing=wasAir&&!air,fast=velocity>2.6&&depth<actor.bodyHeight*.5;
+          const entry=!wasWet,landing=wasAir&&!air,fast=velocity>2.6&&depth<(actor.visualHeight??actor.bodyHeight)*.5;
           if((entry&&depth>.09)||landing||fast)splash(p.x,surface.y,p.z,landing?.8:entry?.42:.28);
           const period=velocity>.1?clamp(.65/(velocity+.4),.18,.7):3.5;
           if(entry||landing||timer>period){
-            const strength=(velocity>.1?.22+Math.min(velocity,4)*.07:.075)*(1-rough*.45),wake=velocity>.45&&depth>actor.bodyHeight*.22;
-            emit(p.x-dx*(wake?.3:0),surface.y,p.z-dz*(wake?.3:0),Math.max(.18,actor.bodyRadius*.6),strength,velocity>.1?2:1.25,dx,dz,wake?1:0,-1,surface.gx,surface.gz,surface.width<10?.65:2.8);
+            const strength=(velocity>.1?.22+Math.min(velocity,4)*.07:.075)*(1-rough*.45),wake=velocity>.45&&depth>(actor.visualHeight??actor.bodyHeight)*.22;
+            emit(p.x-dx*(wake?.3:0),surface.y,p.z-dz*(wake?.3:0),Math.max(.18,(actor.visualRadius??actor.bodyRadius)*.6),strength,velocity>.1?2:1.25,dx,dz,wake?1:0,-1,surface.gx,surface.gz,surface.width<10?.65:2.8);
             timer=0;
           }
-        }else if(wasWet&&!teleport){emit(lastX,lastWaterY,lastZ,actor.bodyRadius*.6,.18,1.1);timer=0;}
+        }else if(wasWet&&!teleport){emit(lastX,lastWaterY,lastZ,(actor.visualRadius??actor.bodyRadius)*.6,.18,1.1);timer=0;}
         wasWet=wet;wasAir=air;lastX=p.x;lastZ=p.z;lastFeet=feet;
       }else resetPlayer();
       // Each fall owns a reserved slot; walking can never erase the five ongoing impact disturbances.

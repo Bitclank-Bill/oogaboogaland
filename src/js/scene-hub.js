@@ -5691,7 +5691,7 @@
   const birdsEyeCeiling = (cave, gorilla = false) => {
     if (cloudPlaying()) return Infinity;
     const p = cave.root.position, feet = p.y - (gorilla ? 0 : cave.baseY);
-    const height = gorilla ? cave.gorilla.bodyHeight : cave.bodyHeight, lift = gorilla ? 0 : Math.max(0, cave.viewLift);
+    const height = gorilla ? cave.gorilla.bodyHeight : (cave.visualHeight ?? cave.bodyHeight), lift = gorilla ? 0 : Math.max(0, cave.viewLift);
     // Clip architectural roofs, not the floor the actor is standing on. Outdoors
     // the taller cut also preserves nearby gorillas and carried equipment.
     const roof = Math.min(island.ceilingAt(p.x, feet + 0.02, p.z, PLAYER_RADIUS), entranceCeilingAt(p.x, p.z, feet + 0.02, PLAYER_RADIUS),
@@ -5857,7 +5857,7 @@
       // sentinel. Only world-space feet describe the level actually on screen.
       cutawayFeet = p.y - (gorilla ? 0 : player.baseY);
       cutawayX = p.x; cutawayZ = p.z;
-      cutawayHeadY = cutawayFeet + (gorilla ? player.gorilla.bodyHeight : player.bodyHeight + Math.max(0, player.viewLift)) + 0.08;
+      cutawayHeadY = cutawayFeet + (gorilla ? player.gorilla.bodyHeight : (player.visualHeight ?? player.bodyHeight) + Math.max(0, player.viewLift)) + 0.08;
       const surface = island.surfaceAt(p.x, p.z);
       const elevation = cutawayFeet - Math.max(STEP_MAX, surface - STEP_MAX);
       cutawayHill = elevation > (fresh ? 0 : cutawayHill ? -0.12 : 0.12);
@@ -9300,11 +9300,11 @@
     } else if (!gameMode) RENDER_OPTS.windTime = NaN;
     for (let i = 0; i < crew.list.length; i++) {
       const cave = crew.list[i];
-      if (cave.root.visible) floatPose(cave, cave.root.position.y - cave.baseY, cave.bodyHeight, cave.phase, elapsed);
+      if (cave.root.visible) floatPose(cave, cave.root.position.y - cave.baseY, (cave.visualHeight ?? cave.bodyHeight), cave.phase, elapsed);
     }
     // The visitor's separate body swims as any roster Ooga does.
     const ownBody = crew.player?.npc ? crew.player : null;
-    if (ownBody && ownBody.root.visible) floatPose(ownBody, ownBody.root.position.y - ownBody.baseY, ownBody.bodyHeight, ownBody.phase, elapsed);
+    if (ownBody && ownBody.root.visible) floatPose(ownBody, ownBody.root.position.y - ownBody.baseY, (ownBody.visualHeight ?? ownBody.bodyHeight), ownBody.phase, elapsed);
     footsteps.update(crew.player);
     // With the island's world, this page never follows the room's crew host (the world places its Oogas), but while it
     // is the host it goes on sending the crew as the world moves it, so pages without the world see the same crew.
@@ -9329,7 +9329,7 @@
       mempoolIsland.wildlife.update(dt, poolEffectsTime);
       for (const cave of crew.list) if (cave.root.visible) {
         const p = cave.root.position;
-        mempoolIsland.wake(cave.root, p.x, p.y - cave.baseY, p.z, cave.bodyHeight, 0.35);
+        mempoolIsland.wake(cave.root, p.x, p.y - cave.baseY, p.z, (cave.visualHeight ?? cave.bodyHeight), 0.35);
       }
       for (const entry of clankers.list) if (entry.active && entry.root.visible) {
         const p = entry.root.position;
@@ -12061,7 +12061,7 @@
     }
     const insideMirror = gorilla ? matrixCave.portal.inside : !!player && playerCaveIndex === matrixCave.caveIndex;
     mirrorGuides.update(insideMirror);
-    const bananaActor = bananaCover.prepare(camera, player, player ? player.root.position.y - (gorilla ? 0 : player.baseY) : 0, gorilla ? player.gorilla.bodyHeight : player?.bodyHeight);
+    const bananaActor = bananaCover.prepare(camera, player, player ? player.root.position.y - (gorilla ? 0 : player.baseY) : 0, gorilla ? player.gorilla.bodyHeight : (player?.visualHeight ?? player?.bodyHeight));
     uiGuideObjects = null; uiGuidesReady = true;
     try { fx.drawOverlay(dt, drawExtra); } finally { uiGuidesReady = false; }
     const layer = BL.gameplayCapture.cover(overlayCanvas);
@@ -13184,7 +13184,7 @@
       cloudSeat,
       cloudsShown: () => BL.players.setCloudSpot(cloudSpotOf),
       posed: (cave, feet, rec, dt) => {
-        const p = cave.root.position, height = cave.bodyHeight || 1.4;
+        const p = cave.root.position, height = (cave.visualHeight ?? cave.bodyHeight) || 1.4;
         floatPose(cave, feet, height, 0, now);
         const bed = rec.rest && rec.rest[0] > 0 ? headquarters.mattresses[rec.rest[0] - 1] : null;
         if (!bed || bed.privateRoom) crew.wakeSleeper(cave);

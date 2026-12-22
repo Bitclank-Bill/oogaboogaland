@@ -268,10 +268,10 @@
       const height = BL.crew.bodyHeightOf(cave);
       cave.sleepParts = { armRX: parts.armR.position.x, armLX: parts.armL.position.x, headX: parts.head.position.x, headY: parts.head.position.y, headZ: parts.head.position.z };
       addChild(root, cave.root);
-      cave.baseY = cave.root.position.y; cave.bodyHeight = height; cave.jetFuel = 1; cave.hopV = 0;
+      cave.baseY = cave.root.position.y; cave.visualHeight = height; cave.bodyHeight = BL.crew.PLAY_BODY.height; cave.bodyRadius = BODY_RADIUS; cave.jetFuel = 1; cave.hopV = 0;
       cave.attachCompanion = () => {
         // The shared terrain queries read the owner's standing envelope and passenger origin.
-        cave.bodyRadius = BL.crew.bodyRadiusOf(cave); cave.hop = 0;
+        cave.hop = 0;
         cave.riding = { support: null, outside: null, x, y: y + cave.baseY, z };
         pets.attach(cave);
         // Detached from the sightHidden root, and as late to the outline registry as the body it follows.
@@ -317,7 +317,7 @@
       const motion = gorilla ? { walkPhase: NaN, walkGait: "knuckle", climb: 0, climbStride: 0, climbDirection: 0, climbSide: 0, swim: 0, lab: false, labRunIn: false, office: false, officeRise: 0, climbApproach: 0, climbLean: 0, haul: NaN, haulTop: 0, dragging: false, throwProgress: 0 } : null;
       if (gorilla) { cave.root.sightHidden = true; addChild(root, cave.root); }
       // Its hip over its feet is the body's own (`cave.baseY`), which a worn height moves (character-wardrobe.js).
-      const entry = { id: rec.id, body: rec.body, name, gorilla, cave, motion, get baseY() { return gorilla ? 0 : this.cave.baseY; }, get height() { return gorilla ? 0 : this.cave.bodyHeight; }, top: NaN, dTop: 0,
+      const entry = { id: rec.id, body: rec.body, name, gorilla, cave, motion, get baseY() { return gorilla ? 0 : this.cave.baseY; }, get height() { return gorilla ? 0 : this.cave.visualHeight; }, top: NaN, dTop: 0,
         fuelTarget: 1, fuelTime: 0,
         // The walk's step from the last sample, when it came and how fast it turned since the one before.
         gaitAt: NaN, gaitPhase: 0, gaitRate: 0, puff: 0, puffs: -1, jetNode: null, jetFlame: null, swing: 0, shotAt: -Infinity, lastHeld: 0, lastMode: 0, lastMelee: 0, sampleAt: 0, sampleSwap: 0, sampleSwapIndex: 0, x: rx, y: ry, z: rz, yaw: rec.yaw, phase: 0, hidden: null, hiddenOverride: null, ghosted: null, label: "", labelW: 0,
