@@ -59115,6 +59115,24 @@ const cabinetNetworkChecks = async BL => {
   const revoked = !f.net.cabinet; f.net.leaveCabinet();
   const disconnected = f.net.takeCabinet("mine"); ws.onclose();
   const lost = await disconnected;
+  // A player who stops says so, and their axe coming to rest is not ten more messages: other pages run it on.
+  const quiet = netFixture(BL, () => ({ ok: true, headers: { get: () => "application/json" }, json: async () => ({ player: { id: 71, login: "YellowBrokeIt", display: "Yellow" } }) }), 0);
+  await quiet.net.start();
+  quiet.sockets[0].onmessage({ data: JSON.stringify({ t: "welcome", you: { id: 71 }, players: [], now: Date.now(), features: [] }) });
+  quiet.net.setBody("YellowBrokeIt"); quiet.net.setZone("outside");
+  const look = new Int16Array(23), poses = () => quiet.sent.filter(m => m.t === "pose");
+  const stand = ms => { look[12] = ms; quiet.advance(100); quiet.net.sendPose(5, 0, 5, 0, null, 0, 1, look); };
+  stand(0);
+  const stopped = poses().length;
+  for (let ms = 100; ms <= 1300; ms += 100) stand(ms);
+  for (let i = 0; i < 5; i++) stand(1300);
+  const rest = poses().slice(stopped).map(m => m.v[12]);
+  look[0] = 20; stand(1300);
+  const turned = poses().at(-1).v[0] === 20;
+  for (let i = 0; i < 3; i++) stand(0);
+  record("pose client: a carried axe coming to rest is sent as it begins and ends, not all the way, and a look round or a step still is at once",
+    stopped === 1 && rest.join() === "100,1300" && turned && poses().at(-1).v[12] === 0 && poses().length === 5, JSON.stringify({ stopped, rest, turned, sent: poses().length }));
+  quiet.net.dispose();
   record("cabinet client: waits for the room, pins presence, cancels late grants, fails closed on old servers and disconnect, and releases on return", !!old && waiting && granted === null && held && released && late && revoked && !!lost);
   f.net.dispose();
 };

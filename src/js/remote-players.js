@@ -532,7 +532,7 @@
       w.meleeCharge = v ? v[10] / 100 : 0;
       w.meleeStrikeTime = BL.crew.strikeTime();
       w.meleeReadyTime = v ? Math.max(0, v[11] / 1000 - age) : 0;
-      w.axeIdle = v ? v[12] / 1000 : 1.3;
+      w.axeIdle = !v ? 1.3 : v[12] ? Math.min(1.3, v[12] / 1000 + age) : 0;
       w.bashTime = held === 2 && v ? Math.max(0, v[13] / 1000 - age) : 0;
       cave.twirlUntil = v ? now / 1000 + Math.max(0, v[14] / 1000 - age) : 0;
       cave.twirlHand = flags & 1024 ? 1 : 0;

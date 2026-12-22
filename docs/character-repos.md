@@ -468,7 +468,10 @@ player keeps the door and can publish it from a newly verified replacement.
 If the inactivity rule later opens a detached door, it appears without the former owner's name.
 The room remains usable without a publication. Active reads can catch a missed
 push while the owner is away. The active hub reads
-`/api/characters/published?rooms=1` every 20 seconds underground. It places a
+`/api/characters/published?rooms=1` every 20 seconds underground, or takes the
+island room's own copy (`ROOM_FEEDS`, [auth-and-presence.md](auth-and-presence.md)).
+The visitor's own claim is read underground, and again only when a room changes,
+after they act or once five minutes have passed. It places a
 nameplate above the door. Reservations keep the swinging hash board and
 show a countdown. Claims hide the board. Both switch the bunk to a single bed
 for the owner's sleeping Ooga. Other sleepers beam to free beds with their

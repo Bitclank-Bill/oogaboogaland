@@ -169,7 +169,7 @@
   // (remote-players.js), those of one moment in one request, and the room tells of changes after. Past MET_KEEP, the ones
   // no longer here are forgotten, with what they published.
   const ASK_MS = 50, ASK_MAX = 40, MET_KEEP = 96;
-  const met = new Set(), asking = new Set();
+  const met = new Set(), asking = new Set(), told = new Set();
   const flush = async () => {
     const handles = [...asking].slice(0, ASK_MAX);
     for (const h of handles) asking.delete(h);
@@ -186,6 +186,8 @@
         if (row) applyRow(row);
         else want(h, null);
       });
+      // Asked once while the room stays: it tells of every change after.
+      if (connected) for (const h of handles) told.add(h);
     } catch { /* Their default Ooga stands; asked again when next met. */ }
   };
   const ask = (handle) => {
@@ -197,14 +199,15 @@
     const key = String(handle).toLowerCase();
     if (BL.characters.meet(handle)) met.add(key);
     else if (!met.has(key)) return;
-    ask(key);
+    // (one whose published body is not up, its file having failed, is fetched again as it is met)
+    if (!told.has(key)) ask(key); else if (wanted.get(key)) want(handle, wanted.get(key));
     if (met.size <= MET_KEEP) return;
     const here = new Set([key]);
     for (const rec of BL.net.remotes.values()) if (rec.bodyName) here.add(rec.bodyName.toLowerCase());
     for (const gone of met) if (!here.has(gone)) {
       BL.models.forgetCharacter(BL.characters.get(gone).handle);
       BL.characters.unmeet(gone);
-      met.delete(gone); loading.delete(gone); requested.delete(gone); wanted.delete(gone); original.delete(gone);
+      met.delete(gone); told.delete(gone); loading.delete(gone); requested.delete(gone); wanted.delete(gone); original.delete(gone);
     }
   };
 
@@ -311,7 +314,7 @@
   };
   BL.net?.subscribe((net) => {
     if (net.characterRepos) start();
-    if (connected && net.room !== "live") observed = null;
+    if (connected && net.room !== "live") { observed = null; told.clear(); }
     if (started && !connected && net.room === "live") {
       // A motion or companion edit can leave the character digest unchanged.
       for (const [name, digest] of wanted) if (digest) ask(name);
