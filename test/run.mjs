@@ -4773,7 +4773,7 @@ const scene = (id, { query = "", steps, perf = false, opts = {}, label = "", url
   } });
 };
 // contributors.js reads the roster from the character files, which build on math, scene and models.
-const CONTRIBUTOR_SOURCES = ["math", "scene", "models", "hero-body", "caves", "contributor-identities", "activity-repos", "characters", "character-baked", "characters.gen", "roster-panel", "contributors"];
+const CONTRIBUTOR_SOURCES = ["math", "scene", "models", "hero-body", "caves", "contributor-identities", "activity-repos", "character-fits", "characters", "character-baked", "characters.gen", "roster-panel", "contributors"];
 const contributorActivityChecks = async () => {
   const context = { window: {}, URLSearchParams, location: { search: "" } };
   for (const name of CONTRIBUTOR_SOURCES) runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
@@ -51541,7 +51541,20 @@ const pokerFloorChecks = (BL) => {
       dealer.sync(round,true);
       const hit = {...round, signal:{seq:9,seat:0,action:"hit"},
         seats:round.seats.map((p,j)=>j===0 ? {hands:[{cards:[2,3,5]}]} : p)};
-      dealer.sync(hit,false); tick(.50); dealer.sync(hit,false);
+      dealer.sync(hit,false); tick(.25);
+      // Regression: the tap can coincide with the shoulder. The dealer keeps
+      // dealing, and the hand can reach a regular target again on the next pose.
+      const sitter = BL.models.caveman(BL.characters.traitsFor("w-s-bitcoin"));
+      BL.crew.preparePresentation(sitter);
+      const shoulder = sitter.parts.armR, { x, y, z } = shoulder.position, shell = sitter.traits.shell;
+      sitter.traits = { ...sitter.traits, shell: { ...shell, table: { ...shell.table, tap: [x, y, z], tapDrop: 0 } } };
+      dealer.poseSignal(sitter, 0);
+      const rested = sitter.blackjackSign && !shoulder.quaternion;
+      sitter.traits.shell = shell;
+      dealer.poseSignal(sitter, 0);
+      record("regression: a blackjack tap at the shoulder leaves the resting wrist usable",
+        rested && !!shoulder.quaternion && sitter.parts.fingersR.quaternion.every(Number.isFinite));
+      tick(.25); dealer.sync(hit,false);
       const listened = head.rotation.x > neutral + .1 && dealer.shown(1).length === 2;
       tick(.55);
       const oneSignal = head.rotation.x === neutral;
@@ -57438,7 +57451,7 @@ const frameV2Checks = BL => {
   {
     // Rule: extending the apple moves the hip by exactly the extra leg length. A turn mid-growth,
     // a seat and a return to the original length must leave another copy of that build untouched.
-    const small = { ...BL.characters.traitsFor("frame-check-legs"), frame: 2, height: .74 };
+    const small = { ...BL.characters.traitsFor("frame-check-legs"), frame: 2, height: .74, shell: BL.characterFits.get("w-s-bitcoin").shell };
     const actor = BL.models.caveman(small), copy = BL.models.caveman(small), p = actor.parts;
     const original = p.legR.skins, hip = actor.hip, knee = p.shinR.position.y;
     actor.baseY = hip;
@@ -60192,7 +60205,7 @@ const cloudPanelChecks = async BL => {
     reactions: { mount: (host, options) => { gate = options.handAllowed; }, refresh: () => refreshes.push(gate()) } } };
   const document = { getElementById: $, createElement: el, createElementNS: (_, tag) => el(tag), querySelector: () => el("svg"), addEventListener() {}, removeEventListener() {} };
   window.addEventListener = () => {};
-  runInNewContext(["src/js/microphone-picker.js", "src/js/audience-tiles.js", "src/js/cloud-panel.js"].map(file => readFileSync(join(root, file), "utf8")).join("\n"), { window, document, AbortController, getComputedStyle: () => ({ gridTemplateColumns: "1fr 1fr 1fr 1fr" }), location: { search: "" }, URLSearchParams, MutationObserver: class { constructor(fn) { observers.push(fn); } observe() {} disconnect() {} } });
+  runInNewContext(["src/js/microphone-picker.js", "src/js/character-fits.js", "src/js/audience-tiles.js", "src/js/cloud-panel.js"].map(file => readFileSync(join(root, file), "utf8")).join("\n"), { window, document, AbortController, getComputedStyle: () => ({ gridTemplateColumns: "1fr 1fr 1fr 1fr" }), location: { search: "" }, URLSearchParams, MutationObserver: class { constructor(fn) { observers.push(fn); } observe() {} disconnect() {} } });
   const P = window.BL.cloudPanel, hear = msg => { for (const fn of subs.audience) fn(msg); }, tick = () => { for (const fn of subs.net) fn(state); };
   const row = (id, role, extra = {}) => ({ id, login: id, provider: "github", role, ...(role === "speaker" ? { source: "world" } : {}), ...extra });
   const asked = sent.map(x => `${x.type}:${x.zone}`).join();
@@ -60907,7 +60920,7 @@ const integrationChecks = async BL => {
   peerVisual[3]=7|4096;peerVisual[7]=220;peerRecord.visualAt=remoteNow;pool.update(.1);
   const swappingSpare=spare.node.parent===body.root&&!!body.parts.armL.quaternion&&body.weapon.spareAmmo.join()==="12,7";
   peerVisual[7]=0;peerRecord.visualAt=remoteNow;pool.update(.1);const spareReturned=spare.node===atHip&&spare.node.parent===hipParent
-    &&hipParent===(BL.crew.appleRig(body)?body.root:body.parts.torso)&&isDeepStrictEqual(spare.node.position,hipPosition)&&body.weapon.spareAmmo.join()==="12,7";
+    &&hipParent===(BL.crew.shellRig(body)?body.root:body.parts.torso)&&isDeepStrictEqual(spare.node.position,hipPosition)&&body.weapon.spareAmmo.join()==="12,7";
   record("integration presentation: the actual indexed spare is held while loading, follows the connected left hand during a magazine swap and returns to its hip without changing either ammunition count",spareLoading&&swappingSpare&&spareReturned,JSON.stringify({spareLoading,swappingSpare,spareReturned}));
   if(swingHeard)swingHeard(72);pool.update(.1);remoteNow+=400;pool.update(.4);
   peerRecord.visual=null;pool.update(.1);const strikeExpired=body.weapon.meleeTime===0;
@@ -60916,6 +60929,22 @@ const integrationChecks = async BL => {
   peerVisual[3]=0;peerVisual[15]=peerVisual[16]=0;peerRecord.visualAt=remoteNow;pool.update(.1);const missing=!body.parts.gun.visible&&!body.parts.club.visible;
   record("integration presentation: the AK carry uses both connected arms and keeps the actual primary slung, idle head look follows without firing, reload expires without granting ammunition, and switching or missing gear restores current ownership",carried&&headOnly&&loading&&expired&&restored&&missing,JSON.stringify({carried,headOnly,loading,expired,restored,missing}));
   // Regression: compare authored primary grips and both-hand AK carry with a real local crew's controls.
+  // Regression: a bar directly under the shoulders leaves the elbows without
+  // a bend direction. Keep both wrists at rest until the bar moves away.
+  {
+    const rider = BL.models.caveman(BL.characters.traitsFor("w-s-bitcoin"));
+    BL.crew.preparePresentation(rider);
+    const p = rider.parts, shoulder = p.armL.position, shell = rider.traits.shell;
+    rider.traits = { ...rider.traits, shell: { ...shell, controls: { ...shell.controls,
+      barSpan: shoulder.x, crank: shoulder.z, barPole: 0 } } };
+    rider.weapon.primaryOwned = rider.weapon.secondaryOwned = false;
+    rider.camp.seat = { crank: true, grip: { x: .24, y: .21, z: .51 } };
+    BL.crew.poseEquipment(rider, true, 0);
+    const rested = !p.armL.quaternion && !p.armR.quaternion && p.fingersL.quaternion.every(Number.isFinite) && p.fingersR.quaternion.every(Number.isFinite);
+    rider.traits.shell = shell;
+    BL.crew.poseEquipment(rider, true, 0);
+    record("regression: an aligned exercise bar keeps both wrists usable on the next reach", rested && !!p.armL.quaternion && !!p.armR.quaternion);
+  }
   const gripRows=[],noopPose=()=>{};
   const sameVector=(a,b)=>Math.abs(a.x-b.x)<.025&&Math.abs(a.y-b.y)<.025&&Math.abs(a.z-b.z)<.025;
   const sameTurn=(a,b)=>!!a===!!b&&(!a||Math.abs(a[0]*b[0]+a[1]*b[1]+a[2]*b[2]+a[3]*b[3])>.999);
@@ -70373,15 +70402,16 @@ const equipmentAppChecks = async () => {
       && isDeepStrictEqual(personal.outfits[1].wardrobe?.pet, pet) && Object.values(tracks).every(Boolean), JSON.stringify({tracks,personal}));
     // Studio has no room connection. Even on the same repo head, a new
     // publication must load into the clean view after discarding a preview.
-    personal.characters[0].digest = "b".repeat(64);
-    await b.evaluate(`(() => {
+    personal.characters[0].digest = await b.evaluate(`(async () => {
       const real = window.fetch, data = BL.characterWardrobe.bake(__ooga.studio.cave, {});
       data.character.display = "Updated on GitHub";
-      window.fetch = (url, init) => url === "/api/characters/published/pack/" + "b".repeat(64)
+      const digest = await BL.characterCatalogSchema.sha256(JSON.stringify(data));
+      window.fetch = (url, init) => url === "/api/characters/published/pack/" + digest
         ? Promise.resolve(Response.json(data)) : real(url, init);
-      document.getElementById("studio-discard").click();
+      return digest;
     })()`);
-    await wait('BL.characters.get("w-s-bitcoin").digest==="b".repeat(64)', "Studio missed the competing revision");
+    await b.evaluate('document.getElementById("studio-discard").click()');
+    await wait(`BL.characters.get("w-s-bitcoin").digest===${JSON.stringify(personal.characters[0].digest)}`, "Studio missed the competing revision");
     record("regression: Studio refreshes the preview after a competing publication on the same repository head",
       await b.evaluate('BL.characters.get("w-s-bitcoin").baked.character.display==="Updated on GitHub"') && writes.length === beforeOutfits);
     personal = null;
@@ -70468,7 +70498,8 @@ const equipmentAppChecks = async () => {
       data.character.handle = who.handle; delete data.character.github;
       const tail = data.nodes[data.nodes[data.parts.dog].tail], mesh = data.geometries[tail.geometry];
       const paint = () => { const bytes = atob(mesh.colors); mesh.colors = btoa(String.fromCharCode(bytes.charCodeAt(0) ^ 1) + bytes.slice(1)); };
-      const publish = (key, room = true) => live.want(who.handle, key.repeat(64), room);
+      const digest = () => BL.characterCatalogSchema.sha256(JSON.stringify(data));
+      const publish = async (room = true) => live.want(who.handle, await digest(), room);
       let release, held;
       window.fetch = async (u, o) => {
         if (!String(u).includes("/api/characters/published/pack/")) return real(u, o);
@@ -70476,39 +70507,39 @@ const equipmentAppChecks = async () => {
         return Response.json(data);
       };
       try {
-        await publish("a", false);
-        data.character.display = "New name"; await publish("b");
+        await publish(false);
+        data.character.display = "New name"; await publish();
         const retained = E.state.record.wardrobe?.pet?.species === "bearded-dragon";
         const chosen = E.state.record, old = chosen.wardrobe;
-        paint(); await publish("c");
+        paint(); await publish();
         const fresh = BL.models.caveman(BL.contributors.traitsFor(who.handle));
         E.applyLocal(fresh);
         const original = !!fresh.parts.dog && fresh.parts.dog.geometry === fresh.template.parts.dog?.geometry && !E.state.record.wardrobe?.pet;
         await E.save(chosen.selection, chosen.size, old);
         held = new Promise((done) => { release = done; });
-        paint(); const pending = publish("d");
+        paint(); const latestDigest = await digest(), pending = live.want(who.handle, latestDigest, true);
         await E.save(chosen.selection, chosen.size, { ...old, pet: { ...old.pet, size: 105 } });
         release(); await pending;
-        return { retained, original, latest: E.state.record.wardrobe?.pet?.size === 105, shown: BL.characters.get(who.handle).digest };
+        return { retained, original, latest: E.state.record.wardrobe?.pet?.size === 105, shown: BL.characters.get(who.handle).digest, latestDigest };
       } finally { window.fetch = real; }
     })()`);
     record("shared pets: only a live change to the published pet clears an older species, keeping clothes, hat and a later studio save",
-      publication.retained && publication.original && publication.latest && publication.shown === "d".repeat(64)
+      publication.retained && publication.original && publication.latest && publication.shown === publication.latestDigest
       && writes.length === prior + 3 && JSON.stringify(writes[prior].wardrobe) === JSON.stringify(look)
       && !Object.hasOwn(writes[prior], "selection") && saved.selection?.version === pinBefore.version && saved.size === sizeBefore
       && saved.wardrobe?.pet?.size === 105 && !b.logs.length, JSON.stringify({ publication, writes: writes.slice(prior), logs: b.logs }));
     // Reload the actual hosted page with the same account and browser storage, missing the room notice.
-    const offline = async (key, publishedAt, recolor) => {
+    const offline = async (publishedAt, recolor) => {
       await b.open(address); await untilReady(b,30000);
       await wait(`BL.equipment.state.record.revision===${saved.revision}`, "Offline wardrobe did not load");
-      await b.evaluate(`(() => {
+      await b.evaluate(`(async () => {
         const handle = BL.net.ownCharacter().handle, real = window.fetch;
         const data = BL.characterWardrobe.bake(BL.models.caveman(BL.contributors.traitsFor("reardencode")), {});
         data.character.handle = handle; delete data.character.github;
         data.character.display = "Edition " + ${publishedAt};
         const mesh = data.geometries[data.nodes[data.nodes[data.parts.dog].tail].geometry];
         if (${recolor}) mesh.colors = btoa(String.fromCharCode(5, 211, 245) + atob(mesh.colors).slice(3));
-        const row = { handle, digest: "${key}".repeat(64), publishedAt: ${publishedAt} };
+        const row = { handle, digest: await BL.characterCatalogSchema.sha256(JSON.stringify(data)), publishedAt: ${publishedAt} };
         window.fetch = (u, o) => {
           if (u === "/api/characters/repo") return Promise.resolve(Response.json({ characters: [row] }));
           if (u === "/api/characters/published/pack/" + row.digest) return Promise.resolve(Response.json(data));
@@ -70518,18 +70549,18 @@ const equipmentAppChecks = async () => {
       })()`);
     };
     const beforeOffline = writes.length;
-    await offline("a", 1, false);
+    await offline(1, false);
     await wait("JSON.parse(localStorage.getItem('ooga-pet-publication'))?.at === 1", "First visit did not remember the published pet");
-    await offline("b", 2, false);
+    await offline(2, false);
     await wait("JSON.parse(localStorage.getItem('ooga-pet-publication'))?.at === 2", "Unrelated revision did not preserve the pet");
     saved = { ...saved, revision: saved.revision + 1 };
-    await offline("c", 3, true);
+    await offline(3, true);
     await wait("JSON.parse(localStorage.getItem('ooga-pet-publication'))?.at === 3", "Newer equipment did not take precedence");
     record("shared pets: first visit, unrelated publication and a newer offline wardrobe save all preserve the choice",
       writes.length === beforeOffline && saved.wardrobe.pet.size === 105);
     const { pet: priorPet, ...remaining } = saved.wardrobe;
     const expected = { ...saved, revision: saved.revision + 1, wardrobe: remaining };
-    await offline("d", 4, false);
+    await offline(4, false);
     await wait("!BL.equipment.state.busy && !BL.equipment.state.record.wardrobe?.pet", "Missed publication did not restore Original");
     record("shared pets: a changed pet published offline clears just the previously observed species on return",
       priorPet.species === "bearded-dragon" && isDeepStrictEqual(remaining, look) && isDeepStrictEqual(saved, expected)

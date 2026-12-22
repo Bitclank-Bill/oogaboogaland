@@ -3,6 +3,7 @@
 import { memoryD1 } from "./cloudflare-host.mjs";
 import { routeFixture } from "./routes.mjs";
 import { test } from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
@@ -289,21 +290,68 @@ test("rule: only the cast's sayings are read, whatever case their login is kept 
   assert.deepEqual(await readSayings({ DB }), { [own.handle.toLowerCase()]: ["hm"] });
 });
 
+// A body load includes asynchronous Web Crypto work. Wait for that read and the
+// registry microtasks it starts, except when the test deliberately holds a reply.
+const turn = () => new Promise(done => setImmediate(done));
+const settleReads = BL => {
+  const read = BL.characterBaked.read;
+  let last;
+  BL.characterBaked = { ...BL.characterBaked, read: (...args) => (last = read(...args)) };
+  return async () => {
+    await turn();
+    if (last) await Promise.allSettled([last]);
+    await turn();
+  };
+};
+const hash = text => createHash("sha256").update(text).digest("hex");
+test("contract: hosted bodies keep the last good revision and only live updates can use a confirmed former handle", async () => {
+  let body = character("bitclank-bill");
+  const context = createContext({ crypto, TextDecoder, TextEncoder, AbortSignal, fetch: async () => new Response(body) });
+  context.window = context;
+  for (const name of ["math", "contributor-identities", "characters", "character-catalog-schema", "character-baked"])
+    runInContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), context);
+  const { characters, characterBaked } = context.BL, handle = "bitclank-bill", first = hash(body);
+  characters.add(JSON.parse(body).character);
+  const current = characters.get(handle);
+  const stage = (digest = hash(body)) => characterBaked.publishDeferred(handle, "/art/body.json", digest);
+  await stage();
+  assert.equal(current.digest, first);
+  const before = current.baked;
+  body = character(handle, "another");
+  await stage("0".repeat(64));
+  assert.equal(current.baked, before);
+  body = character("Bitcoin-Bill");
+  const live = () => characterBaked.read("/pack", "/json", current, hash(body));
+  assert.equal((await live()).character.handle, "Bitcoin-Bill");
+  await stage();
+  assert.equal(current.baked, before);
+  const renamed = JSON.parse(body);
+  renamed.character.github = "unrelated";
+  body = JSON.stringify(renamed);
+  assert.equal(await live(), null);
+  body = character(handle, "late");
+  const pending = stage();
+  context.BL.characterLive = { accepts: () => false };
+  await pending;
+  assert.equal(current.baked, before);
+  assert.equal(current.digest, first);
+});
+
 test("rule: a newcomer's own character is asked for again when the room returns, and one that cannot be built is never shown", async () => {
   const asked = [], heard = [], subscribers = [];
-  let build = () => ({}), digest = "a".repeat(64), changes = null, movements = null, pets = null, delay = null;
+  let body = character("newcomer"), build = () => ({}), digest = hash(body), changes = null, movements = null, pets = null, delay = null;
   const me = { handle: "newcomer" }, net = { characterRepos: true, room: "connecting" };
-  const context = createContext({ window: {}, URLSearchParams, AbortSignal, setTimeout: (fn) => { queueMicrotask(fn); }, fetch: async (url) => {
+  const context = createContext({ window: {}, crypto, TextDecoder, TextEncoder, URLSearchParams, AbortSignal, setTimeout: (fn) => { queueMicrotask(fn); }, fetch: async (url) => {
     asked.push(url);
     if (delay && url.includes("/json/")) await delay;
-    return new Response(url.includes("?handles=") ? JSON.stringify({ characters: [{ handle: "newcomer", digest, movements, pets }] }) : url.includes("/json/") ? character("newcomer") : '{"characters":[]}');
+    return new Response(url.includes("?handles=") ? JSON.stringify({ characters: [{ handle: "newcomer", digest, movements, pets }] }) : url.includes("/json/") ? body : '{"characters":[]}');
   } });
   context.window = context;
   context.BL = { models: { templateFor: () => build(), forgetBaked() {}, forgetCharacter() {} }, net: { remotes: new Map(), ownCharacter: () => context.BL.characters.get(me.handle),
     subscribe: (fn) => subscribers.push(fn), subscribeCharacters: (fn) => { changes = fn; } } };
-  for (const name of ["math", "contributor-identities", "characters", "character-baked", "character-movements", "equipment-wardrobe", "character-live"])
+  for (const name of ["math", "contributor-identities", "characters", "character-catalog-schema", "character-baked", "character-movements", "equipment-wardrobe", "character-live"])
     runInContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), context);
-  const { characters, characterLive } = context.BL, settle = () => new Promise((done) => setTimeout(done, 20));
+  const { characters, characterLive } = context.BL, settle = settleReads(context.BL);
   characters.meet("newcomer");
   characterLive.subscribe((handle) => heard.push(handle));
   const tell = async (room) => { net.room = room; for (const fn of subscribers) fn(net); await settle(); };
@@ -325,15 +373,15 @@ test("rule: a newcomer's own character is asked for again when the room returns,
   assert.equal(characters.get("newcomer").baked, baked, "motion updates leave the rig alone");
   let release;
   delay = new Promise(resolve => { release = resolve; });
-  digest = "c".repeat(64);
+  digest = hash(body = character("newcomer", "hello"));
   changes([{ handle: "newcomer", digest }]);
-  await settle();
+  await turn();
   release();
   await settle();
   assert.equal(asked.filter(url => url.endsWith("/json/" + digest)).length, 1);
   assert.equal(characterLive.movements(characters.get("newcomer").baked).idleSeconds, 6);
   // A Studio save announces a body locally without a room notice.
-  digest = "d".repeat(64);
+  digest = hash(body = character("newcomer", "saved"));
   await characterLive.want(me.handle, digest);
   await settle();
   const saved = characters.get("newcomer").baked;
@@ -346,30 +394,38 @@ test("rule: a newcomer's own character is asked for again when the room returns,
   assert.equal(times(), first + 1);
   assert.equal(characterLive.movements(saved), undefined);
   assert.equal(characterLive.pet(saved), undefined);
-  build = () => { throw new Error("no"); };
   const shown = characters.get("newcomer"), before = heard.length;
-  changes([{ handle: "newcomer", digest: "b".repeat(64) }]);
+  // A valid body for the right owner still has to match the announced revision.
+  body = character("newcomer", "different");
+  await characterLive.want(me.handle, hash(character("newcomer", "announced")));
+  assert.equal(characters.get("newcomer"), shown);
+  assert.equal(heard.length, before);
+  let tried = false;
+  build = () => { tried = true; throw new Error("no"); };
+  digest = hash(body);
+  changes([{ handle: "newcomer", digest }]);
   await settle();
+  assert.ok(tried);
   assert.equal(characters.get("newcomer"), shown);
   assert.equal(heard.length, before);
 });
 
 test("a published character whose first read fails is read again, and one withdrawn meanwhile is not", async () => {
-  const file = readFileSync(new URL("../../src/characters-baked/w-s-bitcoin.json", import.meta.url), "utf8"), digest = "a".repeat(64), asked = [], waits = [];
+  const file = readFileSync(new URL("../../src/characters-baked/w-s-bitcoin.json", import.meta.url), "utf8"), digest = hash(JSON.stringify(JSON.parse(file))), asked = [], waits = [];
   let down = true;
   const net = { characterRepos: true }, subscribers = [];
-  const context = createContext({ console, AbortSignal, TextDecoder, TextEncoder, atob, btoa, setTimeout: (fn, ms, ...args) => waits.push({ ms, go: () => fn(...args) }),
+  const context = createContext({ console, crypto, AbortSignal, TextDecoder, TextEncoder, atob, btoa, setTimeout: (fn, ms, ...args) => waits.push({ ms, go: () => fn(...args) }),
     fetch: async (url) => {
       asked.push(url);
       if (down) return { ok: false, status: 429, text: async () => "" };
-      return { ok: true, text: async () => url.includes("/json/") ? file : JSON.stringify({ characters: [{ handle: "w-s-bitcoin", digest }] }) };
+      return new Response(url.includes("/json/") ? file : JSON.stringify({ characters: [{ handle: "w-s-bitcoin", digest }] }));
     } });
   context.window = context;
   context.BL = { models: { templateFor: () => ({}), forgetBaked() {}, forgetCharacter() {} }, net: { remotes: new Map(), ownCharacter: () => null,
     subscribe: (fn) => subscribers.push(fn), subscribeCharacters() {} } };
-  for (const name of ["math", "contributor-identities", "characters", "character-baked"])
+  for (const name of ["math", "contributor-identities", "characters", "character-catalog-schema", "character-baked"])
     runInContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), context);
-  const { characters } = context.BL, settle = () => new Promise((done) => setTimeout(done, 20));
+  const { characters } = context.BL, settle = settleReads(context.BL);
   const own = JSON.parse(file).character;
   characters.add({ ...own, dress: {} });
   runInContext(readFileSync(new URL("../../src/js/character-live.js", import.meta.url), "utf8"), context);

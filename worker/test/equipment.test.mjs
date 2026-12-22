@@ -31,6 +31,7 @@ const variantModel = () => {
   const revisions = { [base.current]: { item: base.id, profile, parent: null, content: "e".repeat(64) },
     [next]: nextDescriptor, [fork]: forkDescriptor, [changed]: changedDescriptor };
   const context = vm.createContext({ rows: JSON.stringify(rows), revisions: JSON.stringify(revisions) });
+  vm.runInContext(readFileSync(new URL("../../src/js/character-fits.js", import.meta.url), "utf8"), context);
   vm.runInContext(readFileSync(new URL("../../src/js/equipment-hats.js", import.meta.url), "utf8"), context);
   vm.runInContext("BL.equipmentHats.register(JSON.parse(rows),JSON.parse(revisions))", context);
   const source = readFileSync(new URL("../src/equipment-model.js", import.meta.url), "utf8")
