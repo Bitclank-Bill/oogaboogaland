@@ -77,7 +77,7 @@ module reads nothing at load but `window.BL` and the document.
 
 `sign-glyphs.js`, `native-icons.js`, `donations.js`, `qr.js`, `banana-icon.js`, `jumbotron-font.js`, `factory-kiosk-core.js`,
 `factory-kiosk.js`, `donation-popup.js`, `chat-policy.js`, `emoji-data.js`, `reaction-policy.js`, `commons-log.js`,
-`audience-tiles.js`, `reaction-bar.js`, `voice-handoff.js`, `duel-listening.js`, `ooga-chat-config.js`, `ooga-chat-auth.js`, `ooga-chat-roster.js`, `ooga-chat-device.js`,
+`audience-tiles.js`, `reaction-bar.js`, `voice-handoff.js`, `duel-listening.js`, `voice-quiet.js`, `ooga-chat-config.js`, `ooga-chat-auth.js`, `ooga-chat-roster.js`, `ooga-chat-device.js`,
 `ooga-chat-shell.js`, `ooga-chat-menu.js`, `ooga-chat-chunks.js`, `ooga-chat-views.js`,
 `ooga-chat-http.js`, `ooga-chat-media.js`, `ooga-chat-donor.js`, `ooga-chat-commons.js`, `ooga-chat-faces.js`, `ooga-chat-portraits.js`, `ooga-chat-panels.js`, then (fixture entry only) `ooga-chat-fixtures.js`, then `ooga-chat-app.js`. The build checks that
 `fixture.html` loads exactly `index.html`'s files plus the fixtures, just before the app, each in the same group.
@@ -419,7 +419,9 @@ hear this zone.", and the next tap or key plays every voice. A receiver that fai
 **Speaking.** Join voice, for an account `you.speak` says is `eligible`, asks for the microphone first, inside the
 click, and turns its track off before anything can carry it; then asks the feed for a lease (`setRole: speaker`, whose
 `result` names the lease's generation, `you.lease`); then `publish/open`, `publish/offer` (one sendonly audio track)
-and, once connected, `publish/ready`. Only that acknowledgement makes a speaker, muted. A denied, missing or busy
+and, once connected, `publish/ready`. With `VOICE_DTX=1` on the Worker the offer's answer says `dtx: true`: the page asks Opus for its
+silence mode and primes the encoder before `publish/ready` (`voice-quiet.js`; **Silence** in `docs/auth-and-presence.md`), so a
+quiet stage sends its listeners almost nothing. Only that acknowledgement makes a speaker, muted. A denied, missing or busy
 microphone, a refusal (`speaker_capacity`, `source_in_use`, `capability_required`) or a failed connection returns to
 listening with nothing held, the lease given back with `publish/close`, and says why in the space's status line.
 Mute and Unmute (the footer, the visitor's own circle, M) flip the track at once and tell the server (`setMic`).

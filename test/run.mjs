@@ -62724,9 +62724,21 @@ const studioCatalogueProof = async () => {
   return {assets,captions,rejectsUnapproved,multiple:media.sources.length>=2&&new Set(media.sources.map(s=>s.id)).size===media.sources.length,immutable:Object.isFrozen(media)&&Object.isFrozen(media.sources)&&Object.isFrozen(media.byId)&&media.sources.every(source=>Object.isFrozen(source)&&media.byId[source.id]===source)};
 };
 
+// voice-quiet.js `prime`: the encoder hears a tone, then the microphone again, and never stays on the tone.
+const voicePrimeProof = async () => {
+  const win={},log=[];win.setTimeout=(fn,ms)=>{log.push("wait"+ms);fn();};
+  runInNewContext(await readFile(join(root,"src/js/voice-quiet.js"),"utf8"),{window:win});
+  const node=()=>({gain:{},frequency:{},connect(){},disconnect(){},start(){log.push("tone on");},stop(){log.push("tone off");}});
+  const context=state=>({state,createGain:node,createOscillator:node,createMediaStreamDestination:()=>({stream:{getAudioTracks:()=>["tone"]}})});
+  const run=async(state,refuses)=>{log.length=0;const sender={replaceTrack:async track=>{if(refuses===track)throw Error("refused");log.push(track);}};
+    await win.BL.voiceQuiet.prime(sender,state&&context(state),()=>"mic").catch(()=>log.push("rejected"));return log.join();};
+  return await run("running")==="tone on,tone,wait120,tone off,mic"&&await run("suspended")===""&&await run(null)===""
+    &&await run("running","tone")==="tone on,tone off,mic"&&await run("running","mic")==="tone on,tone,wait120,tone off,rejected";
+};
+
 // Exercise the shipped voice lifecycle with deferred permissions/signaling and no real devices/network.
 const studioVoiceLifecycleProof = async () => {
-  const source=await readFile(join(root,"src/js/native-icons.js"),"utf8")+await readFile(join(root,"src/js/duel-listening.js"),"utf8")+await readFile(join(root,"src/js/room-acoustics.js"),"utf8")+await readFile(join(root,"src/js/voice.js"),"utf8");
+  const source=await readFile(join(root,"src/js/native-icons.js"),"utf8")+await readFile(join(root,"src/js/duel-listening.js"),"utf8")+await readFile(join(root,"src/js/room-acoustics.js"),"utf8")+await readFile(join(root,"src/js/voice-quiet.js"),"utf8")+await readFile(join(root,"src/js/voice.js"),"utf8");
   const fixture=(gathering="complete",candidate=true,failFirstPeer=false,voiceTurn=false,stunDead=false,storage=null)=>{
     const calls=[],streams=[],peers=[],elements=[],timers=new Map(),failing=new Map(),clock={at:null};let timerId=0,gum=0,permission=null,publishResponse=null,deferred=null,peerAttempts=0;
     class Peer {
@@ -62747,7 +62759,7 @@ const studioVoiceLifecycleProof = async () => {
     const context={window:win,Date:{now:()=>clock.at??Date.now()},document:{createElement:()=>({})},localStorage:storage||{getItem:()=>null,setItem(){},removeItem(){}},AbortController,RTCPeerConnection:Peer,Audio:Sound,MediaStream:class {constructor(tracks){this.tracks=tracks;}getTracks(){return this.tracks;}},navigator:{mediaDevices:{enumerateDevices:async()=>[{kind:"audioinput",deviceId:"synthetic-mic",label:"Synthetic mic"},{kind:"videoinput",deviceId:"camera",label:"Camera"}],getUserMedia:constraints=>{gum++;calls.push({op:"capture",constraints});return permission||Promise.resolve(makeStream());}}},
       fetch:async(url,options)=>{const op=url.split("/").at(-1);calls.push({op,body:JSON.parse(options.body)});if(failing.get(op)>0){failing.set(op,failing.get(op)-1);return {ok:false,status:502,json:async()=>({error:"synthetic failure"})};}if(deferred?.op===op)return deferred.promise;if(op==="publish"&&publishResponse)return publishResponse;if(op==="pull")return {ok:true,json:async()=>({tracks:JSON.parse(options.body).ids.map(id=>({id,mid:String(id)}))})};return {ok:true,json:async()=>({sessionDescription:{type:"answer",sdp:"synthetic"}})};}};
     runInNewContext(source,context);
-    return {net:win.BL.net,media:context.navigator.mediaDevices,clock,failNext(op,n=1){failing.set(op,n);},fire(delay){const found=[...timers].find(([,task])=>task.delay===delay);if(!found)return false;timers.delete(found[0]);return found[1].fn();},defer(op){let finish;const promise=new Promise(resolve=>{finish=resolve;});deferred={op,promise};return data=>{deferred=null;finish({ok:true,json:async()=>data});};},voice:win.BL.voice,calls,streams,peers,elements,timers,get gum(){return gum;},makeStream,denyPermission(){permission=Promise.reject(Object.assign(Error("denied"),{name:"NotAllowedError"}));},deferPermission(){permission=new Promise(resolve=>{this.resolvePermission=resolve;});},deferPublish(){publishResponse=new Promise(resolve=>{this.resolvePublish=(answer={sessionDescription:{type:"answer",sdp:"synthetic"}})=>resolve({ok:true,json:async()=>answer});});}};
+    return {net:win.BL.net,quiet:win.BL.voiceQuiet,media:context.navigator.mediaDevices,clock,failNext(op,n=1){failing.set(op,n);},fire(delay){const found=[...timers].find(([,task])=>task.delay===delay);if(!found)return false;timers.delete(found[0]);return found[1].fn();},defer(op){let finish;const promise=new Promise(resolve=>{finish=resolve;});deferred={op,promise};return data=>{deferred=null;finish({ok:true,json:async()=>data});};},voice:win.BL.voice,calls,streams,peers,elements,timers,get gum(){return gum;},makeStream,denyPermission(){permission=Promise.reject(Object.assign(Error("denied"),{name:"NotAllowedError"}));},deferPermission(){permission=new Promise(resolve=>{this.resolvePermission=resolve;});},deferPublish(){publishResponse=new Promise(resolve=>{this.resolvePublish=(answer={sessionDescription:{type:"answer",sdp:"synthetic"}})=>resolve({ok:true,json:async()=>answer});});}};
   };
   const drain=async()=>{for(let i=0;i<40;i++)await Promise.resolve();};
   // A gather timeout is inconclusive; only a completed empty gather may refuse the listener.
@@ -62981,7 +62993,11 @@ const studioVoiceLifecycleProof = async () => {
   const quietly=async answer=>{const f=fixture();f.deferPublish();const joined=f.voice.enable();await drain();const pc=f.peers.at(-1);let heard="";pc.setRemoteDescription=d=>{heard=d.sdp;return Promise.resolve();};f.resolvePublish(answer);await joined;await drain();const live=f.voice.stats.publishing;f.voice.dispose();await drain();return live?heard:"not live";};
   const opus="v=0\r\na=rtpmap:111 opus/48000/2\r\n",tuned=opus+"a=fmtp:111 minptime=10;useinbandfec=1\r\na=rtcp-fb:111 transport-cc\r\n",sent=(sdp,dtx)=>({sessionDescription:{type:"answer",sdp},...(dtx?{dtx}:{})});
   const silenceMode=await quietly(sent(tuned,true))===tuned.replace("fec=1","fec=1;usedtx=1")&&await quietly(sent(opus,true))===opus+"a=fmtp:111 usedtx=1\r\n"&&await quietly(sent(tuned))===tuned;
-  return {silenceMode,networkReturnsOpen,networkRetries,resumedKeeps,resumedRebuilds,lateLandsMuted,longGapListens,givesUp,leaveEndsRecovery,slowGatherJoins,emptyGatherRefuses,unavailableProbeJoins,turnShared,turnRefreshed,turnPrefetched,turnMeasured,turnStopped,turnCancelled,bareAfterUnreached,turnAskedAgain,turnKept,publicationReplaced,leaveStopsAudio,latePlaybackStaysOff,leaveCancelsRestart,receiveOnly,receiveOnlyAudience,audienceKeepsMute,lastListenerLeaves,listenerReturns,invalidAudience,audienceClearedOnStop,permissionCancelled,explicitUnmute,restartMute,publishCancelled,stopCancelled,localPreview,previewReleased,latePreviewReleased,previewCancelCannotStopPublication,receiveLevel,aggregateBlocked,retryClears,stalePlaybackIgnored,deniedPreviewKeepsReceiver,deniedPublishKeepsReceiver,timersReleased:[slow,blocked,unavailable,listener,audience,late,rejoin,stale,stopped,preview,autoplay,denied,replaced,leaving,restarting,change,flaky,held,heldDown,slowBack,gone,dead,quit].every(f=>f.timers.size===0)};
+  // In that mode the microphone is live, and so heard, only once the encoder has been primed and has it back; without it nothing is primed.
+  const primes=async dtx=>{const f=fixture();let done=null,own=false;f.quiet.prime=(_sender,_context,track)=>{own=track()===f.streams[0].track;return new Promise(resolve=>{done=resolve;});};f.deferPublish();const joined=f.voice.enable();await drain();f.resolvePublish(sent(tuned,dtx));await drain();const early=f.calls.some(c=>c.op==="live");if(done)done();await joined;await drain();const live=f.calls.some(c=>c.op==="live");f.voice.dispose();await drain();return [!!done,own,early,live].join();};
+  const primedFirst=await primes(true)==="true,true,false,true"&&await primes(false)==="false,false,true,true";
+  const encoderPrimed=await voicePrimeProof();
+  return {silenceMode,primedFirst,encoderPrimed,networkReturnsOpen,networkRetries,resumedKeeps,resumedRebuilds,lateLandsMuted,longGapListens,givesUp,leaveEndsRecovery,slowGatherJoins,emptyGatherRefuses,unavailableProbeJoins,turnShared,turnRefreshed,turnPrefetched,turnMeasured,turnStopped,turnCancelled,bareAfterUnreached,turnAskedAgain,turnKept,publicationReplaced,leaveStopsAudio,latePlaybackStaysOff,leaveCancelsRestart,receiveOnly,receiveOnlyAudience,audienceKeepsMute,lastListenerLeaves,listenerReturns,invalidAudience,audienceClearedOnStop,permissionCancelled,explicitUnmute,restartMute,publishCancelled,stopCancelled,localPreview,previewReleased,latePreviewReleased,previewCancelCannotStopPublication,receiveLevel,aggregateBlocked,retryClears,stalePlaybackIgnored,deniedPreviewKeepsReceiver,deniedPublishKeepsReceiver,timersReleased:[slow,blocked,unavailable,listener,audience,late,rejoin,stale,stopped,preview,autoplay,denied,replaced,leaving,restarting,change,flaky,held,heldDown,slowBack,gone,dead,quit].every(f=>f.timers.size===0)};
 };
 
 // The real controller runs against a bounded DOM/media double: no permission prompts or SFU.
@@ -64216,7 +64232,7 @@ const oogaChatChecks = async () => {
   // on its acknowledgement; refusals leave nothing held; Leave voice keeps listening; the server ending a lease, a new
   // connection or a zone change stop capture exactly once; a sync asked before a zone change plays nothing of the old zone.
   const voiceCheck = async () => {
-    const M = load(["src/js/duel-listening.js", "src/ooga-chat/ooga-chat-media.js"], { window: {}, setTimeout, clearTimeout, Math, Date, Promise, Object, Number, Map, Set, Error }).oogaChatMedia;
+    const shared = load(["src/js/duel-listening.js", "src/js/voice-quiet.js", "src/ooga-chat/ooga-chat-media.js"], { window: {}, setTimeout, clearTimeout, Math, Date, Promise, Object, Number, Map, Set, Error, RegExp }), M = shared.oogaChatMedia;
     const flush = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0)); };
     const rig = ({ deny = null, holdPlay = false, allowed = true, memory = null, stunDead = false, micKey = "", localStorage = undefined } = {}) => {
       const log = [], asked = [], listeners = new Map(), tracks = [], pcs = [], elements = [];
@@ -64237,6 +64253,7 @@ const oogaChatChecks = async () => {
         async createAnswer() { return { type: "answer", sdp: "a" }; }
         async setLocalDescription(d) { this.localDescription = d; for (const t of this.tx) if (t.mid === null) t.mid = "0"; }
         async setRemoteDescription(d) {
+          this.remote = d.sdp;
           const fresh = (d.mids || []).map((mid) => { const tx = { mid, stopped: false, stop() { this.stopped = true; } }; this.tx.push(tx); return tx; });
           // WebKit on an IPv6-only mobile network: with a STUN server listed the SFU is never reached.
           if (stunDead && this.config.iceServers.some((server) => server.urls.startsWith("stun:"))) return;
@@ -64252,7 +64269,7 @@ const oogaChatChecks = async () => {
       let requestId = 0;
       const c = M.create({ broker: () => broker, rtc, target, memory, timers, micKey, allowed: () => allowed, stall: () => { stalls++; }, request: (type, fields) => { asked.push({ type, ...fields, id: ++requestId }); return requestId; } });
       const answer = (ok, you, error) => c.heard({ type: "result", requestId: asked.at(-1).id, ok, you, ...(error ? { error: { code: error, retryable: false } } : {}) });
-      return { c, rtc, log, asked, tracks, pcs, elements, listeners, answer, get captures() { return captures; }, get stalls() { return stalls; }, hold: (op) => { let go; delay = { op, until: new Promise((r) => { go = r; }) }; return () => { delay = null; go(); }; },
+      return { c, rtc, log, asked, tracks, pcs, elements, listeners, answer, replies, get captures() { return captures; }, get stalls() { return stalls; }, hold: (op) => { let go; delay = { op, until: new Promise((r) => { go = r; }) }; return () => { delay = null; go(); }; },
         play: (held) => { playHeld = held; }, failNext: (op) => { failing = op; },
         fire: (ms) => { const i = waits.findIndex((w) => w && w.ms === ms); if (i < 0) return false; const { fn } = waits[i]; waits[i] = null; fn(); return true; } };
     };
@@ -64319,6 +64336,28 @@ const oogaChatChecks = async () => {
       after.f.c.dispose();
       record("regression: Ooga Chat microphone picker: the pick outlives a reload as an ideal for the next join, and picking the default clears it",
         reused && cleared, JSON.stringify({ before: before.seen, after: after.seen, saved: [...store] }));
+    }
+    {
+      // A server that asks for the silence mode (`dtx`): asked of the far end in its answer, and the microphone said to be
+      // ready, so heard, only once the encoder was primed and has it back. Leaving meanwhile says nothing; without it nothing is primed.
+      const { prime } = shared.voiceQuiet, sdp = "v=0\r\na=rtpmap:111 opus/48000/2\r\n", saw = [];
+      for (const how of ["asked", "left", "plain"]) {
+        const f = rig(), ready = () => f.log.some((op) => op.startsWith("publish/ready"));
+        let done = null, own = false;
+        shared.voiceQuiet.prime = (_sender, _context, track) => { own = track() === f.tracks[0]; return new Promise((resolve) => { done = resolve; }); };
+        f.replies["publish/offer"] = () => ({ sessionDescription: { type: "answer", sdp }, ...(how === "plain" ? {} : { dtx: true }) });
+        f.c.zone("main"); snap(f, "quiet", "eligible"); await flush();
+        const join = f.c.join(); await flush(); f.answer(true, { id: "gh:1", speak: "pending", lease: 31 }); await flush(20);
+        const early = ready();
+        if (how === "left") await f.c.leave();
+        if (done) done();
+        await join; await flush();
+        saw.push([how, !!done, own, early, ready(), f.pcs[1].remote === (how === "plain" ? sdp : sdp + "a=fmtp:111 usedtx=1\r\n")].join());
+        f.c.dispose();
+      }
+      shared.voiceQuiet.prime = prime;
+      record("Ooga Chat silence mode: asked for when the server says so, and the microphone is ready only once the encoder was primed; leaving meanwhile never makes it ready",
+        saw.join("; ") === "asked,true,true,false,true,true; left,true,true,false,false,true; plain,false,false,true,true,true", saw.join("; "));
     }
     // A listener: hears the zone, never captures, can't join.
     let r = rig({ allowed: false });

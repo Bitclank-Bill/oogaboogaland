@@ -450,6 +450,19 @@ test("rule: a page that opens its microphone is asked for the silence mode only 
   assert.deepEqual(answers, [answer, answer, { ...answer, dtx: true }]);
 });
 
+test("rule: an Ooga Chat speaker is asked for the silence mode only with VOICE_DTX=1", async () => {
+  const h = host(), a = await h.make(), answers = [];
+  for (const [n, on] of [[1, undefined], [2, "0"], [3, "1"]]) {
+    a.env.VOICE_DTX = on;
+    const client = await connect(a, who(n));
+    await a.webSocketMessage(client.ws, JSON.stringify({ type: "setRole", requestId: 1, role: "speaker" }));
+    const { generation } = a.model.conns.get(client.connection).lease;
+    await media(a, client, "publish/open", { generation });
+    answers.push((await media(a, client, "publish/offer", { generation, sdp: "v=0 offer", mid: "0" })).body.dtx);
+  }
+  assert.deepEqual(answers, [undefined, undefined, true]);
+});
+
 test("the island: a voice link holds with an Ooga Chat speaker wherever the island player stands, and names its partners to the Audience", async () => {
   const h = await roomHarness(), worlds = [];
   h.room.env.AUDIENCE = { getByName: () => ({ world: async (...args) => { worlds.push(plain(args)); return { ok: true, pending: [] }; }, watch: async () => {}, snapshot: async () => null }) };

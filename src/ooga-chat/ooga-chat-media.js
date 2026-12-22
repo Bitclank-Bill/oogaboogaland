@@ -921,7 +921,7 @@
           const res = await call("publish/offer", { generation: lease, sdp: pc.localDescription.sdp, mid: tx.mid });
           if (!live()) return;
           if (!res || !res.sessionDescription || typeof res.sessionDescription.sdp !== "string") throw failure("publish_failed", true);
-          await pc.setRemoteDescription(res.sessionDescription);
+          await pc.setRemoteDescription(res.dtx ? BL.voiceQuiet.ask(res.sessionDescription) : res.sessionDescription);
           if (!live()) return;
           try {
             await connected(pc);
@@ -934,6 +934,11 @@
             continue;
           }
           if (!live()) return;
+          // Nobody can pull this microphone until the server is told it is ready, below.
+          if (res.dtx) {
+            await BL.voiceQuiet.prime(tx.sender, meter && meter.audio, () => track);
+            if (!live()) return;
+          }
           await call("publish/ready", { generation: lease });
           if (!live()) return;
           watchPublish(pc);
