@@ -190,10 +190,12 @@
       node.append(go, hint);
       let target = null, dismiss = null;
       const paint = (now) => {
-        node.hidden = !target || !allowed(target);
+        const m = target && meters.get(target.id);
+        go.hidden = !target || !allowed(target);
+        node.hidden = go.hidden && !m?.mute;
         if (node.hidden) return;
-        const wait = Math.max(0, ready - now), m = meters.get(target.id);
-        go.disabled = wait > 0;
+        const wait = Math.max(0, ready - now);
+        go.disabled = go.hidden || wait > 0;
         text(caption, wait ? "Ready in " + seconds(wait) : "Lob poop");
         bar.style.transform = "scaleX(" + (wait / P.GAP) + ")";
         const n = m ? P.count(m, now) : 0;
@@ -278,7 +280,8 @@
           dot.style.top = (50 + point.y) + "%";
         }
       }
-      if (amount) spots.firstChild.style.opacity = mode === "muted" ? 1 : (ms / P.FADE - n + 1);
+      // Only the newest five hits have visible marks. Older hits drain from the count first.
+      if (amount) spots.firstChild.style.opacity = mode === "muted" || n > SPOTS ? 1 : (ms / P.FADE - n + 1);
       spots.style.opacity = mode === "muted" ? fraction : 1;
       text(total, mode === "muted" ? "🔇 " + seconds(ms) : mode === "recovery" ? "🛡 " + seconds(ms) : n + "/" + rules.threshold);
     };

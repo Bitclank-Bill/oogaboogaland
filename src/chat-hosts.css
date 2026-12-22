@@ -656,7 +656,7 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
 
 /* #730. The stage and Room chat open the same participant menu. */
 .hc-lob:not([hidden]), .hc-throw-settings { display: grid; gap: 6px; min-width: 0; }
-.hc-lob-button {
+.hc-lob-button:not([hidden]) {
   position: relative; display: flex; align-items: center; justify-content: center; gap: 9px; overflow: hidden;
   border: 1px solid #f5cf815e; border-radius: 12px; background: #f2c878; color: #231909; min-height: 48px;
   cursor: pointer; font: 750 15px/1.2 var(--ui-font);

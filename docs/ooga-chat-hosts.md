@@ -228,12 +228,14 @@ With the stage hidden, throws travel between visible Room chat bylines, or show 
 Only the host sees **Room settings** beside Requests. Throws start enabled. Set **Poops to mute** to Off for
 cosmetic throws or choose 3, 5 (the default), 10, 20, 50 or 100. Turning off throws hides the action. A change
 announces the new rule to the room and clears unfinished meters. Cooldowns, active mutes and recovery continue.
+The participant menu still shows an active mute or recovery countdown when throws are off.
 
 The server counts a hit when it accepts the throw. The portrait and menu show each hit on landing, with
 the mute countdown appearing on the threshold hit. The countdown shows the time left on the server,
 so the flight never extends a mute. If there is no animation, the meter updates immediately.
-Each hit adds one second to the remaining queue. The oldest
-splat fades first and one clears each second. The portrait shows up to five splats and the actual count.
+Each hit adds one second to the remaining queue. The portrait shows the actual count and the five newest
+splats. Older hits drain from the count first, one per second. Once five or fewer remain, each visible
+splat fades over its last second, oldest first.
 At threshold, the speaker's voice stops reaching the room for 10 seconds. Their own microphone setting and
 the host's mute are independent. Then they have 10 seconds of recovery. During both intervals, throws still
 fly and cost the sender a cooldown, but cannot add to the meter or extend the silence.
