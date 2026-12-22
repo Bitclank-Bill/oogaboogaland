@@ -1,7 +1,7 @@
 // Code a hosted page fetches only once it is needed: the wardrobe's pieces (equipment-wardrobe-data.gen.js), the first
 // time a body on the page wears one (in the studio, the first one previewed); the Timechain rooms; DSB Land (its terrain, town, interiors, menus
 // and their art, ~0.9 MB gzipped), which ₿IFRÖST's chamber also builds a picture of; the HQ's dressed rooms
-// (`hq-den`, `hq-office`, `hq-bedroom`), each as a visitor nears it; the 3D Ooga in a profile (`character-preview`), as the first profile opens; the arcade's games (their rules,
+// (`hq-den`, `hq-office`, `hq-bedroom`, `hq-stone`), each as a visitor nears it; the 3D Ooga in a profile (`character-preview`), as the first profile opens; the arcade's games (their rules,
 // the retro cabinets and the hall's sound), loaded by the arcade and every game in it, and the scenes of every game in
 // the hall but a stage cabinet (`carnival-scene`, on that base); Ooga Raid, behind the hall's back door (`raid-scene`,
 // on the same base, whose chip its music plays on); Block Frenzy's scene, trivia and sound (its rules,
@@ -29,7 +29,7 @@
   // How each group shows it has arrived: the module that runs last in it. terrain-cache.js may already stand from the
   // page's head (terrain-start.js), so its group answers by the snapshot reader.
   const PRESENT = { "hat-archives": () => !!BL.characterEquipment?.seeded, wardrobe: () => !!BL.equipmentWardrobe?.seeded, "cloud-hopper": () => !!BL.cloudHopper, "terrain-cache": () => !!BL.terrainSnapshot, "character-preview": () => !!BL.characterPreview, "lab-wallpaper": () => !!BL.labWallpaper?.src, "hq-den": () => !!BL.headquartersDenShell, "hq-office": () => !!BL.headquartersOffice, "hq-bedroom": () => !!BL.headquartersBedroom, canvas: () => !!BL.canvasRenderer, timechain: () => !!BL.timechainInterior, "timechain-genesis": () => !!BL.timechainGenesis, "party-radio": () => !!BL.timechainPartyRadio, dsb: () => !!BL.dsbCollision, arcade: () => !!BL.carnivalAudio, poker: () => !!BL.pokerHud, glacier: () => !!BL.pokerReef, drop: () => !!BL.dropAudio,
-    "hq-hearth": () => !!BL.hq21Pass,
+    "hq-hearth": () => !!BL.hq21Pass, "hq-stone": () => !!BL.headquarters33,
     block: () => !!BL.blockModels, "block-viewer": () => !!BL.blockViewer, race: () => !!BL.raceAudio, mine: () => !!BL.mineCrew, orbit: () => !!BL.rocketAudio,
     // Each lecture of the Lecture Hall's course, a group of its own (lecture-btc.js names them a to n).
     ...Object.fromEntries([..."abcdefghijklmn"].map((k, i) => [`lecture-btc-${k}`, () => !!(BL.lectures && BL.lectures.get(`btc-${String(i + 1).padStart(2, "0")}`))])),

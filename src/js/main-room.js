@@ -11,6 +11,18 @@
     lagoon: ["#192c33", "#975633", "#137877", "#f3b463"],
     midnight: ["#191b39", "#604460", "#463d83", "#ef9b79"]
   };
+  // Rooms whose owner built the interior in code. It is fetched as a visitor nears the door, and only while the claim is
+  // permanent, active and has no preset. The nameplate's wood is recoloured by face colour, its lettering is not.
+  const INTERIORS = {
+    "HQ-33": { owner: "rules-without-rulers", code: "hq-stone", module: () => BL.headquarters33,
+      plate: { "74,51,25": [16, 13, 12], "143,101,56": [30, 25, 22], "156,112,64": [37, 31, 27], "58,42,24": [84, 84, 92] } }
+  };
+  const interiorOf = row => {
+    const own = INTERIORS[row.key];
+    return own && row.owner === own.owner && row.layout && !row.layout.palette && !row.expiresAt && !row.daysAway ? own : null;
+  };
+  // Metres to start and stop readying an interior, and the milliseconds of a frame it may take outside and inside.
+  const NEAR = 30, FAR = 36, SLICE = 3, HURRY = 12;
   // A bounded canvas per decorative surface.
   const panel = (w, h, px, py, paint) => {
     const canvas = document.createElement("canvas");
@@ -152,6 +164,8 @@
     const y = row.expiresAt || row.daysAway ? (boardTop + room.ceiling) / 2 : room.floor + 4;
     const label = row.owner + (row.daysAway ? " " + row.daysAway + "d away" : "");
     const geometry = BL.headquartersModels.roomSign(room, true, label, true, !!row.expiresAt);
+    const wood = interiorOf(row)?.plate;
+    if (wood) for (const face of geometry.faces) if (!face.roomSignInk) face.color = wood[face.color.join()] || face.color;
     const plate = createNode({
       position: { x: room.entrance.x - Math.sin(room.angle) * 0.32, y,
         z: room.entrance.z + Math.cos(room.angle) * 0.32 },
@@ -171,7 +185,8 @@
     "Create main-room/room.json with exactly " + JSON.stringify({ format: 1, room: room.roomKey }) +
     ". Help me publish it on the default branch so OBL can check my claim. Leave the interior as is.";
 
-  const create = (root, hq, viewed, holds, assignBeds) => {
+  // `showBed` redraws a bed after its `dressed` bedding is set or cleared.
+  const create = (root, hq, viewed, holds, assignBeds, { renderer, camera, showBed }) => {
     const doors = new Map(), sites = new Map(), visible = [], eligible = new Set();
     for (const door of hq.hangingSigns) doors.set(door.room.roomKey, door);
     let active = true, next = 0, request = 0, offset = 0, near = null, own = null;
@@ -280,7 +295,51 @@
     };
     check.onclick = () => act("check");
     release.onclick = () => act("release");
+    // Build an owner's interior a slice a frame, then upload it. Until it is all there, or if its pictures fail, the
+    // room stays plain.
+    const interiorSteps = function* (site, slice) {
+      const { pictures, build, bedding } = site.interior.module(), { pause } = BL.buildTasks;
+      let art = null, failed = false;
+      pictures().then(ready => { art = ready; }, () => { failed = true; });
+      while (!art && !failed) yield;
+      if (failed) return;
+      const { group, animate } = yield* build(site.room, art, slice);
+      const sheets = yield* bedding(site.room, slice);
+      for (const geometry of new Set(group.children.map(node => node.geometry))) {
+        renderer.prepareGeometry(geometry, true);
+        yield* pause(slice);
+      }
+      const bed = hq.mattresses.find(bed => bed.room === site.room && !bed.bunk);
+      bed.dressed = sheets;
+      showBed(bed);
+      Object.assign(site, { bed, group, animate });
+      addChild(root, group);
+    };
+    const stepInterior = (site, now, p, feet) => {
+      const { room, ready } = site, reach = site.close ? FAR : NEAR;
+      const close = feet < room.ceiling && (p.x - room.x) ** 2 + (feet - room.floor) ** 2 + (p.z - room.z) ** 2 <= reach * reach;
+      // Walking away forgets a failed try, so the next approach asks again.
+      if (site.close && !close && !site.group) ready.reset();
+      site.close = close;
+      site.warming = false;
+      if (!close) { if (site.group) site.group.visible = false; return; }
+      if (!site.group) {
+        const inside = holds(room, p.x, feet, p.z, 0);
+        if (inside && !site.inside) ready.commit();
+        site.inside = inside;
+        ready.approach();
+        const working = ready.working;
+        ready.step(inside ? HURRY : SLICE);
+        site.warming = working || ready.working;
+        if (!site.group) return;
+      }
+      // The hallway is dressed too, so it stays while the player is in it or near its arch, whichever way they face.
+      site.group.visible = viewed(room) || holds(room, p.x, feet, p.z, 9);
+      if (site.group.visible) site.animate(now, camera.position);
+    };
     const remove = site => {
+      if (site.ready) site.ready.reset();
+      if (site.bed) { site.bed.dressed = null; showBed(site.bed); }
       if (site.group) removeChild(root, site.group);
       removeChild(root, site.plate);
       doors.get(site.room.roomKey).node.visible = true;
@@ -325,7 +384,8 @@
           if (!room) continue;
           const signature = JSON.stringify(row), old = sites.get(room);
           const site = old?.signature === signature ? old : { ...row, signature, room, plate: nameplate(door, row),
-            group: row.layout?.palette ? dress(room, row) : null };
+            group: row.layout?.palette ? dress(room, row) : null, interior: renderer.kind === "webgl2" ? interiorOf(row) : null };
+          if (site !== old && site.interior) site.ready = BL.doorReady.create({ code: site.interior.code, scope: "hub", steps: slice => interiorSteps(site, slice) });
           if (row.expiresAt) timed = true;
           fresh.set(room, site);
         }
@@ -364,7 +424,8 @@
       if (closest !== near) { near = closest; folded = !!own && !own.expiresAt && own.room === near; render(); }
       for (let i = 0; i < visible.length; i++) {
         const site = visible[i];
-        if (site.group) site.group.visible = viewed(site.room);
+        if (site.interior) stepInterior(site, now, p, feet);
+        else if (site.group) site.group.visible = viewed(site.room);
       }
     };
     const cut = hide => {
@@ -381,7 +442,7 @@
       for (const site of sites.values()) remove(site);
       sites.clear(); visible.length = 0;
     };
-    return { step, cut, dispose, refresh, sites, open, get revision() { return revision; } };
+    return { step, cut, dispose, refresh, sites, open, get revision() { return revision; }, get warming() { return visible.some(site => site.warming); } };
   };
   BL.mainRoom = { create };
 })();
