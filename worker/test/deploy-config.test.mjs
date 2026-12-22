@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { readJsonc } from "./cloudflare-host.mjs";
 import { takeInputs } from "../../scripts/deploy-inputs.mjs";
+import { stageHuntTrack } from "../../scripts/distribution-audio.mjs";
 
 test("staging and production move every Durable Object onto new code the moment a deploy lands", () => {
   for (const env of ["staging", "production"]) {
@@ -63,4 +64,14 @@ test("a deploy takes the built files and data, and no code", () => {
     assert.throws(() => takeInputs(from, "worker", to), /Unknown static files/);
     assert.ok(!existsSync(join(to, "untracked")));
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("the build reads a hunt track as text, and never runs it", () => {
+  const out = mkdtempSync(join(tmpdir(), "ooga-track-")), mp3 = Buffer.from("ID3 a recording"), line = (key) => `  (BL.ghostMusic = BL.ghostMusic || {}).${key} = "${mp3.toString("base64")}";`;
+  try {
+    const path = stageHuntTrack("halloween-track-colt", [`throw new Error("ran");\n${line("colt")}\n`], out);
+    assert.deepEqual(readFileSync(join(out, path)), mp3);
+    for (const bad of [line("other"), `${line("colt")}\n${line("colt")}`, "window.BL.ghostMusic = {};"])
+      assert.throws(() => stageHuntTrack("halloween-track-colt", [bad], out), /Invalid hunt recording/);
+  } finally { rmSync(out, { recursive: true, force: true }); }
 });

@@ -20,7 +20,10 @@ const NEEDS_MAINTAINER = "Watchtower's verdict on this change needs a maintainer
 
 const PROTECTED = [
   /^\.github\//,
-  /^(worker\/)?package(-lock)?\.json$/,
+  // Settings that npm, Wrangler and its bundler read on their own, any of which can name code to run or where to send.
+  /(^|\/)(package(-lock)?|npm-shrinkwrap|[jt]sconfig[^/]*)\.json$/,
+  /(^|\/)\.(npmrc|env[^/]*|dev\.vars[^/]*)$/,
+  /(^|\/)(node_modules|\.wrangler)\//,
   /^wrangler[^/]*$/,
   /(^|\/)_headers$/,
   /^worker\/(chat\/)?(src|migrations)\//,
