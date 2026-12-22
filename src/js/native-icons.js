@@ -6,6 +6,10 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const NS = "http://www.w3.org/2000/svg";
+  // The dropdown triangle on the island, World Map and Ooga Chat. The views own images in Chat.
+  // native.css uses the same SVG for the select arrow and the button mask.
+  const caret = `<svg xmlns="${NS}" viewBox="0 0 10 5"><path fill="#f3efe4" d="M0 0h10L5 5Z"/></svg>`;
+  window.document?.documentElement?.style?.setProperty?.("--dropdown-caret", `url("data:image/svg+xml,${encodeURIComponent(caret)}")`);
   // name: [class, viewBox, crisp, [[fill, d, class?], ...]] or a circle list for the round online mark.
   const ICONS = {
     bananas: ["banana-icon", "-0.5 0 9 10", true, [

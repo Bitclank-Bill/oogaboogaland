@@ -6,7 +6,7 @@
 // Listening. Every signed-in page with a live audience feed listens: a receive-only connection (`receive/open`) under the
 // feed's own audience connection (the snapshot's `connection`), and `receive/sync`, which pulls whatever the server
 // allows in the zone and closes what it no longer does. The page syncs on each snapshot and whenever the server says so
-// (`{ type: "media", op: "sync", closed? }`); `closed` mids are dropped at once. A listener never asks for a microphone.
+// (`{ type: "media", op: "sync", closed? }`); `closed` mids are dropped at once. Listening never requires capture.
 // One <audio> element per pulled voice plays it; a browser that blocks playback until a gesture marks the state
 // `blocked`, and the next tap or key anywhere on the page plays them all. A receiver that fails is opened again with
 // backoff (1 s to 30 s, RECEIVE_TRIES), then reads `failed` until `retry`.
@@ -688,8 +688,14 @@
       request("setMic", { muted: true });
       emit();
     }
-    let deviceId = "", switchingMic = false, switchError = "";
+    let deviceId = "", switchingMic = false, switchError = "", nextInput = null;
+    // A listener picks a preference, never a track or a lease. Keep it in memory too when storage is blocked.
+    const saveInput = (id) => {
+      nextInput = id;
+      if (micKey) try { if (id) target.localStorage.setItem(micKey, id); else target.localStorage.removeItem(micKey); } catch { /* This page only. */ }
+    };
     const savedMic = () => {
+      if (nextInput !== null) return nextInput;
       if (micKey) try { return target.localStorage.getItem(micKey) || ""; } catch { /* Nothing saved. */ }
       return "";
     };
@@ -704,12 +710,30 @@
       return { stream, track };
     };
     const hold = ({ stream, track }) => {
+      // A successful capture consumes the pending choice. Later joins read the shared preference
+      // afresh or use the system default if storage was unavailable.
+      nextInput = null;
       mic = { stream, track };
       stats.captured++;
       startMeter(stream);
       track.addEventListener("ended", micEnded);
     };
-    const microphone = () => ({ active: !!mic && mic.track.readyState !== "ended",
+    // The room can open before the first audience snapshot. Local input choice needs no connection or lease.
+    const canPrepare = () => !disposed && !speaker && !mic && !again && !BUSY.has(phase)
+      && !!R.enumerateDevices && available();
+    const prepareInput = (id) => {
+      if (!canPrepare()) return false;
+      saveInput(id);
+      return true;
+    };
+    // Explicit permission click only. Stop every track immediately, even if the dialog or room closed.
+    const allowInputs = async () => {
+      if (!canPrepare()) return false;
+      const stream = await R.getUserMedia({ audio: true, video: false });
+      for (const track of stream.getTracks()) track.stop();
+      return canPrepare();
+    };
+    const microphone = () => ({ preparable: canPrepare(), active: !!mic && mic.track.readyState !== "ended",
       id: mic?.track.getSettings?.().deviceId || deviceId, label: mic?.track.label || "Microphone",
       switching: switchingMic, error: switchError, available: speaker && !!mic && !!R.enumerateDevices && !BUSY.has(phase) });
     const devices = async () => (await R.enumerateDevices()).filter((d) => d.kind === "audioinput")
@@ -732,7 +756,7 @@
         }
         releaseMic();
         deviceId = String(id || "");
-        if (micKey) try { if (deviceId) target.localStorage.setItem(micKey, deviceId); else target.localStorage.removeItem(micKey); } catch { /* This page only. */ }
+        saveInput(deviceId);
         hold(got); got = null;
         mic.track.enabled = !muted;
         return true;
@@ -1090,7 +1114,7 @@
     };
     const supported = () => typeof R.PeerConnection === "function" && typeof R.getUserMedia === "function";
     const available = () => supported() && !!allowed();
-    return { holdPlayback, playbackReady, preparePlayback, heard, status, zone: zoneTo, join, leave, mute, microphone, devices, selectDevice, level, ownLevel, subscribeLevels, muteLocal, mutedLocally, setVolume, volumeOf, VOLUME_MAX, setEveryone, everyone: () => everyone, duel, setMuteDuels, mutedByDuel, identify, release, stop, retry, remember, dispose,
+    return { holdPlayback, playbackReady, preparePlayback, heard, status, zone: zoneTo, join, leave, mute, microphone, devices, selectDevice, savedMic, prepareInput, allowInputs, level, ownLevel, subscribeLevels, muteLocal, mutedLocally, setVolume, volumeOf, VOLUME_MAX, setEveryone, everyone: () => everyone, duel, setMuteDuels, mutedByDuel, identify, release, stop, retry, remember, dispose,
       get available() { return available(); }, get why() { return supported() ? "" : NOTICE.unsupported; },
       get state() { return state; }, get stats() { return { ...stats, voices: voices.size, receiving: !!sub, publishing: !!pub, capturing: !!mic, connection, lease, relay: !!(ice && ice.relay), bare }; } };
   };

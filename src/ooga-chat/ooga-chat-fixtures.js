@@ -149,7 +149,7 @@
       }
       getTransceivers() { return this.transceivers; }
       addTransceiver(sending) {
-        const tx = { mid: null, sending, stopped: false, stop() { this.stopped = true; } };
+        const tx = { mid: null, sending, sender: { async replaceTrack(track) { tx.sending = track; } }, stopped: false, stop() { this.stopped = true; } };
         this.transceivers.push(tx);
         return tx;
       }
@@ -170,13 +170,20 @@
       close() { if (this.connectionState === "closed") return; this.connectionState = "closed"; stats.closed++; }
     }
     const blocked = () => voice === "blocked" && !(navigator.userActivation && navigator.userActivation.hasBeenActive);
+    const inputs = [{ kind: "audioinput", deviceId: "builtin", label: "Built-in microphone" },
+      { kind: "audioinput", deviceId: "usb", label: "USB headset" }];
     const rtc = {
       PeerConnection,
       // Synthetic tracks are records, not browser MediaStreams; exercise the element playback path here.
       AudioContext: null,
-      async getUserMedia() {
+      async enumerateDevices() { return stats.captures ? inputs : [{ kind: "audioinput", deviceId: "", label: "" }]; },
+      async getUserMedia({ audio }) {
         if (voice === "denied") throw new DOMException("Permission denied", "NotAllowedError");
+        const id = audio.deviceId?.exact || audio.deviceId?.ideal;
+        const input = inputs.find(d => d.deviceId === id) || inputs[0];
         const mic = track();
+        mic.label = input.label;
+        mic.getSettings = () => ({ deviceId: input.deviceId });
         stats.captures++;
         stats.live++;
         return { getAudioTracks: () => [mic], getTracks: () => [mic] };

@@ -5,6 +5,10 @@
 
 :root {
   color-scheme: dark;
+  --dropdown-inset: 12px;
+  --dropdown-width: 10px;
+  --dropdown-height: 5px;
+  --dropdown-space: calc(var(--dropdown-inset) + var(--dropdown-width) + 6px);
   --bg: #0a0a0b;
   --fg: #ededea;
   --muted: #a6a6a2;
@@ -140,6 +144,46 @@ input,
 select {
   font: inherit;
   color: inherit;
+}
+
+/* Reserve the same space through the panels' later padding and background shorthands. Keep
+   system arrows on list boxes and in forced colors, where background images can disappear. */
+@media (forced-colors: none) {
+  select:not([multiple]):is(:not([size]), [size="1"]) {
+    -webkit-appearance: none;
+    appearance: none;
+    padding-inline-end: var(--dropdown-space) !important;
+    background-image: var(--dropdown-caret) !important;
+    background-position: right var(--dropdown-inset) center !important;
+    background-size: var(--dropdown-width) var(--dropdown-height) !important;
+    background-repeat: no-repeat !important;
+  }
+}
+details:not(.chat-about) > summary { list-style: none; cursor: pointer; }
+details:not(.chat-about) > summary::-webkit-details-marker { display: none; }
+:is(.microphone-picker, .keep-shop-fold, details:not(.chat-about) > summary) {
+  position: relative;
+  padding-inline-end: var(--dropdown-space) !important;
+}
+:is(.microphone-picker, .keep-shop-fold, details:not(.chat-about) > summary)::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  right: var(--dropdown-inset);
+  top: 50%;
+  transform: translateY(-50%);
+}
+:is(.microphone-picker, .keep-shop-fold, details:not(.chat-about) > summary)::after,
+.poker-players-head i, .poker-watch-head i {
+  width: var(--dropdown-width);
+  height: var(--dropdown-height);
+  background: currentColor;
+  -webkit-mask: var(--dropdown-caret) center / contain no-repeat;
+  mask: var(--dropdown-caret) center / contain no-repeat;
+  forced-color-adjust: none;
+}
+:is(.keep-shop-fold[aria-expanded="true"], details[open]:not(.chat-about) > summary)::after {
+  transform: translateY(-50%) rotate(180deg);
 }
 
 /* A carved title stays hidden until hud.js swaps its text for lettering (and labels it), so the

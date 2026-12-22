@@ -13635,10 +13635,10 @@ li[aria-current] .poker-music-n .poker-music-eq { display: inline-flex; }
 .poker-players-grip::after { content: ""; position: absolute; left: 50%; top: 4px; width: 40px; height: 4px; margin-left: -20px; border-radius: var(--ui-r-pill); background: #ffffff33; transition: background .12s; }
 .poker-players-grip:is(:hover, :focus-visible, [data-drag])::after { background: var(--pk-accent); }
 .poker-seated-own:has(> .poker-players[data-closed]) > .poker-players-grip { display: none; }
-#poker .poker-seated .poker-players-head { display: flex; align-items: center; gap: 8px; min-height: 22px; padding: 0 5px; border: 0; background: none; color: var(--pk-bright); font-size: calc(11px * var(--lk)); letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; }
+#poker .poker-seated .poker-players-head { display: flex; align-items: center; gap: 8px; min-height: 22px; padding: 0 var(--dropdown-inset) 0 5px; border: 0; background: none; color: var(--pk-bright); font-size: calc(11px * var(--lk)); letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; }
 .poker-players-head b { margin-left: auto; font-weight: 600; color: var(--pk-muted); letter-spacing: 0; text-transform: none; }
-.poker-players-head i { width: 7px; height: 7px; border-right: 2px solid var(--pk-muted); border-bottom: 2px solid var(--pk-muted); transform: rotate(45deg) translateY(-2px); transition: transform 0.15s; }
-.poker-players[data-closed] .poker-players-head i { transform: rotate(-45deg); }
+.poker-players-head i, .poker-watch-head i { flex: none; color: var(--pk-muted); transition: transform 0.15s; }
+.poker-players-head[aria-expanded="true"] i, .poker-watch-head [aria-expanded="true"] i { transform: rotate(180deg); }
 /* Folded by its header, the list keeps only the visitor's own row, whatever height it was given. */
 .poker-players[data-closed] .poker-players-row:not(.yours) { display: none; }
 #poker .poker-players[data-closed] .poker-players-list { height: auto; max-height: none; }
@@ -14137,11 +14137,10 @@ body:is([data-poker-seated-3d], :has(#blackjack-panel:not([hidden]))) .sheet[dat
 #poker .poker-seated[data-watch] .poker-players-head, #poker .poker-seated[data-watch][data-folded] :is(.poker-players, .poker-players-five, .poker-watch-sit, .poker-players-grip, .poker-players-wgrip) { display: none; }
 .poker-watch-head { display: flex; align-items: center; gap: 6px; }
 #poker .poker-seated .poker-watch-head button { border: 0; background: none; }
-#poker .poker-seated .poker-watch-head button:first-child { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 1px 8px; padding: 0 5px; text-align: left; }
+#poker .poker-seated .poker-watch-head button:first-child { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 1px 8px; padding: 0 var(--dropdown-inset) 0 5px; text-align: left; }
 .poker-watch-head b { font-size: 14px; color: var(--pk-bright); }
 .poker-watch-head small { grid-row: 2; font-size: 11px; font-weight: 500; color: var(--pk-muted); }
-.poker-watch-head i { grid-area: 1 / 2 / 3 / 3; width: 7px; height: 7px; border-right: 2px solid var(--pk-muted); border-bottom: 2px solid var(--pk-muted); transform: rotate(45deg); }
-.poker-seated[data-folded] .poker-watch-head i { transform: rotate(-135deg); }
+.poker-watch-head i { grid-area: 1 / 2 / 3 / 3; }
 #poker .poker-seated .poker-watch-head button:last-child { width: 40px; padding: 0; font-size: 20px; font-weight: 400; }
 @media (pointer: coarse) {
   #poker#poker .poker-seated[data-watch] > .poker-seated-own[data-rail] { top: calc(var(--banner-foot, 63px) + 6px); bottom: auto; max-height: calc(100dvh - var(--banner-foot, 63px) - var(--stick-size) - 150px); }

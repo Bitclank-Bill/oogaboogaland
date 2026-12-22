@@ -2476,7 +2476,7 @@
   const showAccount = (state) => {
     const button = $("account-mute");
     if (!accountPicker) {
-      accountPicker = BL.microphonePicker.create();
+      accountPicker = BL.microphonePicker.create({ reserve: true });
       button.after(accountPicker.button);
     }
     const { backend, me, room } = state;
@@ -2495,7 +2495,8 @@
     writeAccount("account-rejoin", "hidden", !me || !words);
     writeAccount("account-rejoin", "title", words);
     const chat = BL.chatCall?.room;
-    accountPicker.update(chat ? BL.chatCall.media : BL.voice, !!chat || live);
+    accountPicker.update(chat ? BL.chatCall.media : BL.voice, !!chat || live, !!chat);
+    if (!chat) writeAccount("account-react", "disabled", !live || !state.reactions);
     // The hosted stage and the older audience relay have their own eligibility rules (cloud-panel.js).
     if (chat || BL.cloudPanel?.relay()) return;
     const voice = BL.voice.stats;
@@ -2506,15 +2507,19 @@
     // voice. In voice the microphone is Mute or Unmute in Ooga Chat's colours (green while live, red while muted), says
     // Reconnecting voice while a dropped voice comes back (still setting the mute it lands with), and says why a
     // returning visitor's voice failed rather than offering an unexplained Unmute.
-    const inVoice = voice.enabled || voice.returning || voice.reconnecting, micOn = inVoice && !reason;
+    const showControls = live || backend && !classic;
+    // A returning visitor's first pointerup starts listening before the click. Keep that click and
+    // a recovering speaker's choice of how to land available while their connection is joining.
+    const resuming = voice.returning || voice.reconnecting, inVoice = voice.enabled || resuming;
+    const micOn = live && inVoice && !reason && (!voice.joining || resuming);
     const failed = micOn && !voice.reconnecting && voiceFailure, asMic = micOn && !voice.reconnecting && !voiceFailure;
-    writeAccount("account-mute", "hidden", !live);
+    writeAccount("account-mute", "hidden", !showControls);
     writeAccount("account-mute", "disabled", !micOn);
     const muteWords = micOn && voice.reconnecting ? "Reconnecting voice" : failed ? `Voice: ${voiceFailure}` : asMic && !voice.muted ? "Mute" : "Unmute";
     BL.nativeIcons.label(button, muteWords);
-    writeAccount("account-voice", "hidden", !live);
+    writeAccount("account-voice", "hidden", !showControls);
     writeAccount("account-voice", "textContent", inVoice ? "Leave voice" : reason ? reason : voice.joining ? "Joining…" : voiceFailure ? `Voice: ${voiceFailure}` : "Join voice");
-    writeAccount("account-voice", "disabled", !inVoice && !!reason);
+    writeAccount("account-voice", "disabled", !live || !inVoice && (voice.joining || !!reason));
     // A blocked WebRTC explains itself in a tooltip, and only while it is the reason: a VPN's leak protection is what
     // usually does it, by turning off non-proxied UDP (Brave's "WebRTC IP handling policy").
     const voiceTip = iceBlocked
