@@ -36,9 +36,10 @@ const parse = (m) => {
   if (!m || typeof m !== "object" || Array.isArray(m) || typeof m.t !== "string") return false;
   if (m.t === "pose") {
     if (!vec(m.p, 5)) return null;
-    const [x, y, z, yaw, h] = m.p;
+    // Older pages include a fifth number for the drawing. Drop it at the boundary.
+    const [x, y, z, yaw] = m.p;
     if (Math.abs(x) > BOUND || Math.abs(z) > BOUND || y < -50 || y > 100) return null;
-    return { t: "pose", p: [x, y, z, yaw, Math.min(3, Math.max(0.5, h))] };
+    return { t: "pose", p: [x, y, z, yaw] };
   }
   if (m.t === "start") return { t: "start", r: Number.isInteger(m.r) && m.r > 1 && m.r <= SIM.ROUNDS.length + 1 ? m.r : 0 };
   if (m.t === "ready" || m.t === "leave" || m.t === "pause") return { t: m.t };

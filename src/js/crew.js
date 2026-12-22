@@ -8537,7 +8537,8 @@
       (cave !== player || !ctx.lounge?.dragging || ctx.lounge.canTow(toX, toZ)) && clearStep(cave, flying, fromX, fromZ, toX, toZ);
     const clearStep = (cave, flying, fromX, fromZ, toX, toZ) => {
       const y = cave.root.position.y - cave.baseY;
-      const height = cave.bodyHeight + Math.max(0, cave.viewLift);
+      // Step smoothing raises the drawing only.
+      const height = cave.bodyHeight;
       // On foot, the scene's own walkers are bodies to walk round, not through.
       if (!flying && cave.hop <= 0 && (!shoulderClear(cave, toX, toZ)
         || !outsideClear(fromX, fromZ, toX, toZ, y, height, cave.bodyRadius, false, false, cave === player))) return false;
@@ -8575,7 +8576,7 @@
       if (!ctx.ceilingAt) return;
       const p = cave.root.position, ceiling = ctx.ceilingAt(p.x, p.z, feet, cave);
       const m = cave.pet?.mount;
-      const height = m ? m.clearance + (m.t < 1 || m.off ? PLAY_BODY.radius : 0) : cave.bodyHeight + Math.max(0, cave.viewLift);
+      const height = m ? m.clearance + (m.t < 1 || m.off ? PLAY_BODY.radius : 0) : cave.bodyHeight;
       const limit = Math.max(0, ceiling - (ground - cave.baseY) - height);
       // Held thrust keeps contact instead of integrating a gravity drop between impulses; a higher roof releases it.
       const held = cave.jet && cave.jet.thrust && feet + height >= ceiling - 1e-7;

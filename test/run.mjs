@@ -57646,6 +57646,7 @@ const standInChecks = (BL) => {
       crew.control(actor);
       crew.relocatePlayer({ x: 0, y: 0, z: 3 }, 0);
       if (extend) BL.appleLegs.set(actor, true);
+      crew.elevate(0.35); // Step smoothing is clamped to the drawn head.
       let peak = 0;
       for (let i = 0; i < 60; i++) {
         crew.steer(i < 30 ? 1 : 0, i < 30 ? 0 : 1);

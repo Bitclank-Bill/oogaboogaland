@@ -4960,7 +4960,7 @@
     // A free arm can swing above a low roof. Find headroom from the
     // carrier's floor side of that roof before standing the captive upright.
     const ceiling = throwing ? ceilingAt(p.x, p.z, Math.min(heldHeight, entry.root.position.y + 0.025), cave) : Infinity;
-    const height = throwing ? Math.min(heldHeight, ceiling - cave.bodyHeight - Math.max(0, cave.viewLift)) : heldHeight;
+    const height = throwing ? Math.min(heldHeight, ceiling - cave.bodyHeight) : heldHeight;
     // Keep the roof outside the support query's step allowance.
     const supportY = Math.min(heldHeight, ceiling - STEP_MAX - 1e-6);
     // Query support before lowering the release. An upright body that cannot
@@ -5308,7 +5308,7 @@
     const p = actor.root.position;
     if (touch.frame !== totemFrame || touch.x !== p.x || touch.y !== p.y || touch.z !== p.z) {
       touch.frame = totemFrame; touch.x = p.x; touch.y = p.y; touch.z = p.z;
-      touch.clear = totemSolids.clearAt(p.x, p.y - (actor.baseY || 0), p.z, PLAYER_RADIUS, (actor.bodyHeight || 1.5) + Math.max(0, actor.viewLift || 0));
+      touch.clear = totemSolids.clearAt(p.x, p.y - (actor.baseY || 0), p.z, PLAYER_RADIUS, actor.bodyHeight || 1.5);
     }
     return touch.clear;
   };
@@ -5465,7 +5465,7 @@
     for (const sign of headquarters.hangingSigns) {
       const ox = x - sign.node.position.x, oz = z - sign.node.position.z;
       const lx = ox * sign.cr - oz * sign.sr, lz = ox * sign.sr + oz * sign.cr;
-      const ly = y - cave.baseY + cave.bodyHeight + cave.viewLift - ROOM_SIGN_HEAD_RADIUS - sign.node.position.y;
+      const ly = y - cave.baseY + cave.visualHeight + cave.viewLift - ROOM_SIGN_HEAD_RADIUS - sign.node.position.y;
       const vx = dx * sign.cr - dz * sign.sr, vz = dx * sign.sr + dz * sign.cr;
       if (!sign.node.visible || !continuous || Math.abs(lx + vx) > sign.node.geometry.roomLifehashSign.width / 2 + ROOM_SIGN_HEAD_RADIUS
         || Math.abs(lz + vz) > 1.1 || ly + dy < -1.1 || ly + dy > 0.3) { sign.contacts &= ~bit; continue; }
@@ -5684,7 +5684,7 @@
       const roof = ceilingAt(x + riding.x - from.x, z + riding.z - from.z, y + offset, rider, false, props);
       // Convert each passenger's headroom into a limit for the lower body.
       // Upward motion cannot push it through a roof; level travel may leave a passenger at a wall.
-      ceiling = Math.min(ceiling, roof - offset - rider.bodyHeight - Math.max(0, rider.viewLift) + actor.bodyHeight + Math.max(0, actor.viewLift));
+      ceiling = Math.min(ceiling, roof - offset - rider.bodyHeight + actor.bodyHeight);
     }
     return ceiling;
   };
@@ -5967,7 +5967,7 @@
     && (y + height <= ceilingAt(toX, toZ, y, actor) + 1e-7 && physicalClearAt(toX, y, toZ, PLAYER_RADIUS, height, actor) && propSegmentClear(fromX, y, fromZ, toX, y, toZ, PLAYER_RADIUS, height, actor) && bedSegmentClear(fromX, y, fromZ, toX, y, toZ, PLAYER_RADIUS, height) && matrixGateSegmentClear(fromX, y, fromZ, toX, y, toZ, PLAYER_RADIUS, height) && mirrorActorSegmentClear(fromX, y, fromZ, toX, y, toZ, height, actor)
       || playerEscapeClear(fromX, fromZ, toX, toZ, y, height, actor, 0));
   const characterCarryClear = (cave, x, y, z, toX, toY, toZ) => {
-    const height = cave.bodyHeight + Math.max(0, cave.viewLift), feet = y + 1e-7, toFeet = toY + 1e-7;
+    const height = cave.bodyHeight, feet = y + 1e-7, toFeet = toY + 1e-7;
     if (architectCave?.contains(x, y, z, cave)) return architectCave.segmentClear(x, y, z, toX, toY, toZ, PLAYER_RADIUS, height);
     return Math.hypot(toX, toZ) <= worldBound() && !crossesSealedCave(x, z, toX, toZ, Math.min(y, toY))
       && toY + height <= ceilingAt(toX, toZ, toY, cave) + 1e-7
@@ -6206,7 +6206,7 @@
   // Upward thrust follows the outside of the spherical underside; slide out beneath its notches before rising.
   // Same full-body clearance as flight; interior ceilings and unsupported idle falls stay put.
   const glideJetCeiling = (cave, dt) => {
-    const p = cave.root.position, feet = p.y - cave.baseY, height = cave.bodyHeight + Math.max(0, cave.viewLift);
+    const p = cave.root.position, feet = p.y - cave.baseY, height = cave.bodyHeight;
     if (feet >= 0 || !abyssAt(p.x, p.z, feet)) return false;
     const ceiling = ceilingAt(p.x, p.z, feet), radius = Math.hypot(p.x, p.z);
     if (!radius || ceiling - feet - height > 0.15) return false;

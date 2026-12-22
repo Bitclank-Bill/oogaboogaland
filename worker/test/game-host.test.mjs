@@ -351,7 +351,9 @@ test("a hunter's monkeys fire with them from where the rules have them, and a pa
   H.shoot(a, from, end, H.S.now);
   assert.equal(monkey().length, 0, "no monkeys, no monkey's rock");
   me.monkeys = 1;
-  H.say(a, { t: "pose", p: [0, 0, 4, 0, 3] }); // A legacy render height cannot move the firing point.
+  const pose = (height) => ({ t: "pose", p: [0, 0, 4, 0, height] });
+  assert.deepEqual(ghostHunt.parse(pose(3)), ghostHunt.parse(pose(0.5)));
+  H.say(a, pose(3));
   H.shoot(a, from, end, H.S.now);
   const [c] = monkey();
   assert.ok(c && c[2] === (m.id & 0xffff), "the left monkey's rock meets what its aim lines up on");

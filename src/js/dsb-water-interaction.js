@@ -82,7 +82,7 @@
         const p=actor.root.position,feet=p.y-actor.baseY,wet=sample(p.x,p.z,surface)&&surface.y-feet>.025,depth=wet?surface.y-feet:0;
         const moved=Number.isFinite(lastX)?Math.hypot(p.x-lastX,p.z-lastZ):0,teleport=moved>3,velocity=dt>0&&!teleport?moved/dt:0;
         const air=actor.hop>.04;
-        stats.depth=depth;stats.immersion=clamp(depth/(actor.visualHeight??actor.bodyHeight),0,1);stats.speed=C.speed(stats.immersion);stats.velocity=velocity;
+        stats.depth=depth;stats.immersion=clamp(depth/actor.bodyHeight,0,1);stats.speed=C.speed(stats.immersion);stats.velocity=velocity;
         if(teleport){wasWet=false;timer=0;}
         const dx=moved>1e-6?(p.x-lastX)/moved:0,dz=moved>1e-6?(p.z-lastZ)/moved:0;
         if(wet){
