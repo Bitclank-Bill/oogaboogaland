@@ -20137,9 +20137,9 @@ const oogaChatAppChecks = async () => {
     const row = (b, n) => b.evaluate(`document.querySelectorAll(".hc-chat-row")[${n}].click()`);
     const waitFor = async (b, test, ms = 8000) => { let at; for (let t = 0; t < ms && !test(at = await chatNow(b)); t += 200) await b.sleep(200); return at; };
     const showStage = async (b) => {
-      const first = await waitFor(b, (s) => s.messages === "Room chat");
-      await click(b, ".oc-back");
-      return first.messages;
+      // A room opens on its stage, with no press and no messages over it.
+      const first = await waitFor(b, (s) => s.space === "on" && s.backShown === 1);
+      return first.backShown === 1 && !first.messages;
     };
     const hostedRuns = {};
     for (const w of [1024, 390]) {
@@ -20369,7 +20369,7 @@ const oogaChatAppChecks = async () => {
       accountVoice: r.contributorList.space === "list" && r.contributorList.accountVoice === 0 && r.hosting.accountVoice > 0 && r.hosting.accountLeave === 0,
       preview: r.preview.preview.title === "Sample Oak's chat" && r.preview.preview.stage === "sample-oak,sample-fern,sample-reed" && /^4 listening · 2 waiting to speak$/.test(r.preview.preview.count)
         && !r.preview.preview.tag && r.preview.preview.inside && !r.cancelled.preview && r.cancelled.focus.startsWith("Sample Oak's chat"),
-      joined: r.first === "Room chat" && r.joined.space === "on" && r.joined.title === "Sample Oak's chat" && r.joined.foot.includes("Request to speak") && !r.joined.foot.includes("End chat") && r.joined.ranks === "host,cohost" && r.joined.asked === 2
+      joined: r.first && r.joined.space === "on" && r.joined.title === "Sample Oak's chat" && r.joined.foot.includes("Request to speak") && !r.joined.foot.includes("End chat") && r.joined.ranks === "host,cohost" && r.joined.asked === 2
         && r.joined.names === "sample-oak,sample-fern,sample-reed,sample-wren,sample-kite,sample-lark,sample-heron,sample contributor" && r.joined.rings === "chat,chat,chat" && /sample-fern, co-host, speaking, reconnecting/.test(r.joined.tiles),
       openStage: r.openSpeaking.invite === 0 && r.openSpeaking.openTag === 1 && r.openSpeaking.captures === 1,
       offer: r.offer.offer === 1 && r.offer.offerHead === "The host invited you to co-host" && r.offer.focus === "Accept" && r.offer.offerInside
@@ -34251,9 +34251,9 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   const row = (n) => b.evaluate(`document.querySelectorAll(".hc-chat-row")[${n}].click()`);
   const until = async (test, ms = 8000) => { let at; for (let t = 0; t < ms && !test(at = await now()); t += 200) await b.sleep(200); return at; };
   const showStage = async () => {
-    const first = await until((s) => s.reading);
-    await press("#cloud-panel .cloud-views button", "Stage");
-    return first.reading;
+    // A room opens on its stage, its messages one press away.
+    const first = await until((s) => s.space === "on" && s.tiles.length > 0);
+    return first.tiles.length > 0 && !first.reading;
   };
   await b.evaluate(`document.getElementById("cloud-tab").click()`);
   const list = await until((s) => s.rows === 2);
@@ -34342,7 +34342,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   await row(0);
   await until((s) => !!s.preview);
   await press("dialog.hc-preview button", "Join as listener");
-  const openedMessages = await showStage();
+  const openedStage = await showStage();
   const joined = await until((s) => s.space === "on" && s.tiles.length > 0);
   const liveLink = await sharedRoomLink(b);
   await b.screenshot(join(shots, `order-${w}.png`));
@@ -34392,7 +34392,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
     ended: ended.space === "list" && !ended.call && ended.toast === "The chat ended",
     preview: preview.preview.title === "Sample Oak's chat" && preview.preview.stage === "sample-oak,sample-fern,sample-reed" && /4 listening · 2 waiting to speak/.test(preview.preview.count)
       && preview.preview.inside && !preview.preview.tag && preview.layer && !cancelled.preview && cancelled.focus.startsWith("Sample Oak's chat"),
-    joined: openedMessages && joined.title === "Sample Oak's chat" && joined.foot.includes("Request to speak") && /co-host/.test(joined.tiles)
+    joined: openedStage && joined.title === "Sample Oak's chat" && joined.foot.includes("Request to speak") && /co-host/.test(joined.tiles)
       && joined.names === "sample-oak,sample-fern,sample-reed,sample-wren,sample-kite,sample-lark,sample-heron,sample-contributor" && /sample-wren, listening(,| \|)/.test(joined.tiles) && /sample-fern, co-host, speaking, reconnecting/.test(joined.tiles),
     requested: requested.space === "on" && requested.invite === 0, invited: invited.invite === 1 && invited.focus === "Start speaking", speaking: speaking.invite === 0 && speaking.call,
     openStage: openSpeaking.invite === 0 && openSpeaking.openTag === 1 && openSpeaking.foot.includes("Speak") === false,
@@ -34584,6 +34584,7 @@ const sharedFooter = (phone) => ({ name: "shared footer", why: "rule: the lowest
   if (phone) {
     await b.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 720, deviceScaleFactor: 2, mobile: true });
     await untilPage(b, 'innerWidth === 320');
+    await click("#cloud-panel .cloud-views button:last-child");
     const fits = await b.evaluate(`(() => {
       const field = document.querySelector("#cloud-messages input");
       field.focus();
@@ -36867,7 +36868,7 @@ const droneScenery = { name: "drone scenery", why: "regression: crossing ordinar
     const menu = camera.menu(make, (cls,label) => make("button",cls,label), false);
     try {
       camera.publish(); step(); menu.show(true);
-      Array.from(menu.box.children).find(el => el.textContent === "Control camera live").click();
+      Array.from(menu.box.children).find(el => el.textContent === "Fly the drone").click();
       if (!camera.controlling) return {scene:B.scene,ready:space.ready(),ground};
       const p = camera.lens.position;
       camera.lens.pitch = -1.4;
@@ -36885,7 +36886,7 @@ const droneScenery = { name: "drone scenery", why: "regression: crossing ordinar
       const up = move("KeyE",32) && p.y > ground && !covered;
       const tree = (B.dsb ? B.dsb.nature.placements : scene.debug.props).some(t => {
         const trunk = {x:t.x, z:t.z, y:space.ground(t.x,t.z)+.5};
-        return space.tree(trunk.x,trunk.y,trunk.z) && space.clear(trunk,trunk);
+        return ["palm","olive","cypress"].includes(t.prop || t.kind) && space.clear(trunk,trunk);
       });
       const edge = !space.clear(p,{x:500,y:0,z});
       let building = true, underground = true;
