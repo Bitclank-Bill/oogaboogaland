@@ -88,10 +88,10 @@
     const raised=at(3)===0?L.security.raise():0,trim=at(3)===1?L.security.trim():0;
     const tax=Math.max(0,at(8))/100+raised/L.receipts,care=health*Math.max(0,at(4))/100,arms=spent("military")*Math.max(0,at(5))/10;
     const levels=[grade(tax*L.receipts,sizes[0][1]),grade(arms,sizes[1][1]),grade(trim,sizes[2][1]),grade(care,sizes[3][1])];
-    let cut=trim+care+arms;
+    const sum=L.decade({tax,cut:trim+care+arms,balance:at(1)===0,rates:hung[6]?(at(6)-6)/2:0,late:at(3)===2?L.security.wait():0,path});
     // Nothing borrowed means everybody goes short by whatever the other clips leave.
-    if(at(1)===0 && cut<L.deficit-tax*L.receipts){cut=L.deficit-tax*L.receipts;levels[1]=levels[2]=levels[3]=2;}
-    const vote=bill(levels),sum=L.decade({tax,cut,rates:hung[6]?(at(6)-6)/2:0,late:at(3)===2?L.security.wait():0,path});
+    if(sum.short)levels[1]=levels[2]=levels[3]=2;
+    const vote=bill(levels);
     return {...sum,asks:levels.some(n=>n),yes:Math.min(9,vote.yes+helpers)};
   };
   // "Your fix, answered": the visitor's stamp by itself, at the setting they clipped or the one its car asks about.
@@ -99,8 +99,9 @@
   const answer=(fix,hung)=>{
     const [name,car]=stamps[fix-1],alone=clips.map(()=>0),on=hung[car]>0,trillions=bn=>"$"+(bn/1000).toFixed(1);
     alone[car]=on?hung[car]:usual[car]+1;
-    const from=trillions(L.decade({}).borrowed),to=trillions(cord(alone).borrowed);
+    const plan=L.decade({}).borrowed,ends=cord(alone).borrowed,from=trillions(plan),to=trillions(ends);
     return "You said: "+name.toLowerCase()+". "+(still[car]?still[car]+" Ten years of borrowing stayed at "+from+" trillion.":
+      ends===plan?"The setting you clipped changes nothing. Ten years of borrowing stayed at "+from+" trillion.":
       "At "+clips[car].tag(alone[car]-1)+", that alone takes ten years of borrowing from "+from+" to "+to+" trillion.")+(on?"":" You left it off the cord.");
   };
   // The short ride. It always calls at the car that tests the visitor's own fix.

@@ -44240,6 +44240,26 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       }
       act();press("Pull the cord");press("Pull the cord");advance(.5);press("Skip ahead");advance(.1);
       const skipped=ticket().querySelector("h3").textContent==="Still rolling";
+      press("Close");
+      // One still picture a year with reduced motion shows the debt that year closed on.
+      act();press("Pull the cord");press("Pull the cord");
+      const mark={x:p.x,z:p.z},closes=[],when=BL.net.serverNow();
+      BL.pokerDispatch.cord(j.ticket.clips,0,closes);
+      const owes=i=>ticket().textContent.includes("Fiscal "+(2027+i)) && ticket().textContent.includes("$"+(closes[i]/1000).toFixed(1)+" trillion");
+      j.step(.1,when,true,true,false);
+      let yearly=owes(0);
+      for(let i=1;i<=38;i++)j.step(.5,when+i*500,true,true,false);
+      yearly=yearly && owes(9);
+      press("Skip ahead");
+      // The puller steps off the mark, so the next pull is seen too. Walking down the middle of the car never pulls it.
+      const freed=Math.abs(p.x-R.cab)<.001 && Math.abs(mark.x-R.cab)>.1;
+      const friend={zone:BL.net.state.zone,x:R.cab,z:mark.z},line=d.poker.audio.rail,tugs=[],heard=[];
+      BL.net.remotes.set("cord-friend",friend);
+      d.poker.audio.rail=(kind,x)=>{if(kind===0 && x===R.cab)tugs.push(x);};
+      try{
+        [R.cab,mark.x,R.cab,mark.x].forEach((x,i)=>{friend.x=x;j.step(.2,when+120000+i*1000,false,true,false);heard.push(tugs.length);});
+      }finally{BL.net.remotes.delete("cord-friend");d.poker.audio.rail=line;}
+      const cordShared=freed && heard.join()==="0,1,1,2";
       press("Ride again");advance(.1);
       const again=j.aboard && p.z<2 && !!ticket().textContent.includes("red handle");
       // The express calls at six cars and at the one that tests the visitor's own fix.
@@ -44250,7 +44270,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
         press([...ticket().querySelectorAll("button")].some(n=>n.textContent==="Last car")?"Last car":"Next car");advance(.1);
       }
       const express=calls.join()==="1,2,5,6,9" && Math.round(p.z/R.pitch)===12;
-      const ending=stoppedRide && rides.join()==="Held, 3 votes of 9 2,Still rolling 1" && skipped && again;
+      const ending=stoppedRide && rides.join()==="Held, 3 votes of 9 2,Still rolling 1" && skipped && yearly && cordShared && again;
       press("Open suitcase 6102");press("1933");advance(.1);
       const locked=j.open && !(j.ticket.badges&128);
       press("2009");advance(.1);act();press("Inspect Genesis computer");advance(.1);press("Close");
@@ -44323,7 +44343,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       const pulls=[];
       audio.rail=(kind,x)=>{if(kind===1 && x===R.cab)pulls.push(x);};
       try{
-        let at=now+60000;
+        let at=now+240000;
         j.step(.2,at,false,true,false);j.step(.2,at+6000,false,true,false);
         shared=pulls.length===0;
         peer.x=R.cab+.36;at+=20000;
@@ -65710,13 +65730,19 @@ const pokerLedgerChecks = (BL) => {
   record("Sovereign cord: all three endings can be reached and lost, and stopping the train with the votes is possible but rare",
     mixes.length > 2000 && ["rolling", "held", "stopped"].every(mark => share(mark, false) > .02) && share("stopped", true) > 0 && share("stopped", true) < .02,
     JSON.stringify(["rolling", "held", "stopped"].map(mark => [mark, share(mark, true), share(mark, false)])));
+  // "Spend only what comes in" is a promise for all ten years, whatever else hangs beside it.
+  const paid = bare && pull({ 1: 0 }), promises = bare ? mixes.map((_, i) => pull({ 1: 0, 4: i % 4 * 10, 5: i % 6 * 2, 6: i % 7 * 2, 8: i % 5 * 5 })) : [];
+  record("Sovereign cord: spending only what comes in borrows nothing in any of the ten years, at any interest rate, and asks everybody to go short",
+    !!paid && paid.borrowed === 0 && paid.debt === L.debt && paid.mark === "stopped" && paid.asks && paid.yes < 5 &&
+    [8, 10, 12].every(rates => pull({ 1: 0, 6: rates }).borrowed === 0) && promises.every(d => d.borrowed <= 0 && d.debt <= L.debt && d.mark === "stopped") && promises.some(d => d.borrowed < 0),
+    JSON.stringify({ paid, worst: Math.max(...promises.map(d => d.borrowed)) }));
   const lost = bare && pull({ 5: 10, 8: 20 }), helped = bare && pull({ 5: 10, 8: 20 }, 2);
   record("Sovereign cord: losing the vote never changes the arithmetic, and each friend on a footplate brings one vote, to nine at most",
     !!lost && lost.asks && lost.yes < 5 && helped.yes === lost.yes + 2 && helped.borrowed === lost.borrowed && helped.mark === lost.mark && pull({ 5: 1 }, 2).yes <= 9, JSON.stringify({ lost, helped }));
   record("Sovereign cord: every clip has a name, the ticket's own answer names its fix, and a clip outside its car's range is taken off",
     !!D.clips && Array.from({ length: 11 }, (_, i) => i + 1).every(car => D.clips[car].name(D.clips[car].max).length > 5) &&
     D.stamps.every(([name], i) => D.answer(i + 1, Array(12).fill(0)).toLowerCase().includes(name.toLowerCase()) && D.answer(i + 1, Array(12).fill(0)).includes("25.3")) &&
-    D.answer(1, hang({ 5: 10 })).includes("$11.1") && D.unclip([9, 1, 1, 9, 11, -4, 99, 1, 1.5, "x", 1]).join() === "0,1,1,0,11,0,0,1,0,0,1,0", D.unclip && D.unclip([9, 1, 1, 9, 11, -4, 99, 1, 1.5, "x", 1]).join());
+    D.answer(1, hang({ 5: 10 })).includes("$11.1") && [[1, { 5: 0 }], [2, { 4: 0 }], [3, { 8: 0 }], [4, { 6: 6 }]].every(([fix, c]) => /changes nothing/.test(D.answer(fix, hang(c)))) && D.unclip([9, 1, 1, 9, 11, -4, 99, 1, 1.5, "x", 1]).join() === "0,1,1,0,11,0,0,1,0,0,1,0", D.unclip && D.unclip([9, 1, 1, 9, 11, -4, 99, 1, 1.5, "x", 1]).join());
   // Thirty-two and a half million seconds is a year and ten days. Worked out by hand from the published totals.
   const minutes = L.days ? L.days(1) * 1440 : 0, days = L.days ? [1000, L.deficit, L.debt].map(L.days) : [];
   record("Station 21 trillion drop: at $1 million a second a billion takes 17 minutes, a trillion 11.6 days, the year's borrowing 23 and the public debt 375",

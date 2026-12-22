@@ -97,21 +97,24 @@
   };
   // Ten years of one fix, held throughout: taxes up by a fraction, spending cut by an amount a year, rates moved by
   // points, a yearly cut that starts by itself when Social Security’s fund runs out in 2034, or spending growing at
-  // another pace. It leaves out what the fix does to the economy. `path` takes the debt at the end of each year.
-  const decade=({tax=0,cut=0,rates=0,late=0,growth=GROWTH.spending,path=null})=>{
+  // another pace. With `balance` no year may borrow, and `short` counts the years that had to go without. It leaves out
+  // what the fix does to the economy. `path` takes the debt at the end of each year.
+  const decade=({tax=0,cut=0,rates=0,late=0,growth=GROWTH.spending,balance=false,path=null})=>{
     let income=receipts*(1+tax),spend=Math.max(0,outlays-interest-cut),owed=debt,rate=interest/32000;
-    let borrowed=0,bill=0,gap=0;
+    let borrowed=0,bill=0,gap=0,short=0;
     for(let year=0;year<10;year++){
       rate+=(NEW_RATE+rates/100-rate)*ROLL;
       income*=1+GROWTH.receipts;spend*=1+growth;late*=1+growth;
       if(year===7)spend=Math.max(0,spend-late);
-      bill=rate*(owed+.5*Math.max(0,owed && spend-income));
-      gap=spend+bill-income;borrowed+=gap;owed=Math.max(0,owed+gap);
+      bill=rate*(owed+(balance?0:.5*Math.max(0,owed && spend-income)));
+      gap=spend+bill-income;
+      if(balance && gap>0){gap=0;short++;}
+      borrowed+=gap;owed=Math.max(0,owed+gap);
       if(path)path[year]=owed;
     }
     const share=owed/economy2036;
     // Stopped is no new borrowing by the tenth year. Held is a debt no larger beside the economy than today's.
-    return {borrowed,deficit:gap,interest:bill,receipts:income,outlays:spend+bill,debt:owed,share,
+    return {borrowed,deficit:gap,interest:bill,receipts:income,outlays:income+gap,debt:owed,share,short,
       mark:gap<=0?"stopped":share<=debt/economy?"held":"rolling"};
   };
   BL.pokerLedger={year:2026,closed:"30 September 2026",receipts,outlays,deficit:outlays-receipts,debt,economy,stops,hold,rates,notes,lines,sources,security,medicare,flat,incomeTax,slump,fed,auctions,yieldAt,renewAt,congress,prices,tokens,rolled,days,decade};

@@ -454,7 +454,7 @@
     const lever=add(stage,mesh(box(0,.4,0,.055,.8,.05,brass),plate(0,.84,-.03,.1,.12,red),plate(0,.84,.09,.05,.02,"#ffd9b0")),0,1.52,.12);
     const bond=add(stage,mesh(box(0,0,0,.3,.17,.03,porcelain,.7),box(0,.035,.02,.22,.022,.01,jade,.7),box(-.03,-.02,.02,.16,.022,.01,jade,.7),plate(.1,-.04,.022,.03,.02,red)),-.7,2.76,.05);
     const lamp=mesh(plate(0,0,0,.045,.05,"#7ff0ee",1)),lamps=[0,1,2,3].map(n=>add(stage,lamp,-.8+n*.13,2.76,.02));
-    let points=0,sold=false,bill=interest/2000,prices=D.rates(0).prices,tilt=0,over=0;
+    let points=0,sold=false,bill=interest/2000,aim=D.rates(0).prices,prices=aim,tilt=0,over=0;
     const target=()=>(interest+L.debt*points/100)/2000;
     const pose=()=>{
       dials[0].rotation.z=pi/2-pi*BL.math.clamp(bill,0,1);dials[1].rotation.z=pi/2-pi*prices;
@@ -462,13 +462,13 @@
       for(const l of lamps)l.visible=over>.6;
     };
     return {
-      clear(){points=0;sold=false;},
-      set(v){points=v;},
+      clear(){this.set(0);sold=false;},
+      set(v){points=v;aim=D.rates(v).prices;},
       buy(){sold=true;},
-      snap(){bill=target();prices=D.rates(points).prices;tilt=points;over=sold?1:0;pose();},
+      snap(){bill=target();prices=aim;tilt=points;over=sold?1:0;pose();},
       animate(dt,t,calm){
         const f=ease(dt,5,calm);
-        bill+=(target()-bill)*f;prices+=(D.rates(points).prices-prices)*f;tilt+=(points-tilt)*f;over+=((sold?1:0)-over)*f;pose();
+        bill+=(target()-bill)*f;prices+=(aim-prices)*f;tilt+=(points-tilt)*f;over+=((sold?1:0)-over)*f;pose();
       }
     };
   };

@@ -7,7 +7,7 @@
   const locations=cars.map((name,i)=>i?i+" / 12  ·  "+name:"Engine cab");
   // Where a hand reaches the red brake in the cab and the cord in car 12. The room already sends
   // every body’s place, so standing exactly there is how the others see and hear the pull.
-  const brakeX=cab+.36,brakeAt=-1.92,cordAt=tailZ-1.2,RUN=20;
+  const markX=cab+.36,brakeAt=-1.92,cordAt=tailZ-1.2,RUN=20;
   const labels=["All aboard","Nothing stops this train","Proof of work","Running hot","Six confirmations",
     "The accountant","Time traveller","Genesis passenger","Hard cap","Balanced books","6102","Block clock","Night service","Chief engineer","Night supper","The last sat"];
   const stories=[
@@ -79,7 +79,7 @@
     let valley=null,coach=null,aboard=false,transfer=-1,elapsed=0,chapter=-1,seen=0,loops=0,car=0;
     let blockHash="",showAt=-Infinity,seed=0,shown=0,tip=-1,litStars=0,sweeping=false,printed=0,phase=-1,shiftRound=0;
     let brakeView=false,braking=-Infinity,remoteHeld=0,lastFront=-1,whistleAt=-Infinity,guiding=false,directionsUntil=-Infinity;
-    let brakeHeld=false,brakeReleaseAt=0;
+    let markHeld=false,markZ=0,releaseAt=0,ownPull=false;
     // This ride: the brake has been tried, the short route is on, and how far the ten years have run.
     let pulled=false,short=false,returnToClock=false,running=-1,runBeat=-1,tally=null;
     const debts=new Float64Array(10);
@@ -170,9 +170,11 @@
     dialog.addEventListener("cancel",e=>{e.preventDefault();close();});
     dialog.addEventListener("keydown",e=>e.stopPropagation());
     const position=(x,z,y=0)=>{
-      brakeHeld=false;
+      markHeld=false;
       p.x=x;p.z=z;p.y=avatar.baseY+y;avatar.hop=avatar.hopV=0;
     };
+    // Stand on a handle's mark just long enough for the others to see it, off the middle line everybody walks.
+    const hold=(z,seconds)=>{position(markX,z);markHeld=true;markZ=z;releaseAt=sceneClock+seconds;BL.net.poseNow();};
     const land=(x,z)=>{
       close();if(avatar.camp.seat)people.standPlayer(avatar);
       if(scenic || brakeView){brakeView=scenic=false;caption.hidden=true;restoreBody();}
@@ -768,8 +770,7 @@
         return;
       }
       close();
-      position(brakeX,brakeAt);brakeHeld=true;brakeReleaseAt=sceneClock+12;
-      BL.net.poseNow();brakeView=pulled=true;
+      hold(brakeAt,12);brakeView=pulled=ownPull=true;
       if(avatar.root.visible){avatar.root.visible=false;portraitHidden=true;}
       caption.textContent="Brakes on";caption.hidden=false;
       braking=sceneClock;brakeBeat=-1;t.brakes++;award(1);
@@ -883,7 +884,7 @@
       done();
     };
     const haul=()=>{
-      position(cab,cordAt);BL.net.poseNow();
+      hold(cordAt,2);
       D.cord(t.clips,0,debts);
       start("run","Ten years, clips held");chapterTitle(3,"THE CORD");
       tally=write("output","");tally.className="rail-tally";
@@ -896,7 +897,7 @@
       if(running>=RUN){result();return;}
       const beat=still?4*Math.floor(running*10/RUN):Math.floor(running*40/RUN);
       if(beat===runBeat)return;
-      const year=beat>>2,from=year?debts[year-1]:BL.pokerLedger.debt,owed=from+(debts[year]-from)*(beat&3)/4;
+      const year=beat>>2,from=year?debts[year-1]:BL.pokerLedger.debt,owed=still?debts[year]:from+(debts[year]-from)*(beat&3)/4;
       if(year!==runBeat>>2 || runBeat<0)rail(4,cab,cordAt,1);
       runBeat=beat;
       tally.textContent="Fiscal "+(BL.pokerLedger.year+1+year)+"\n"+trillions(owed);
@@ -911,7 +912,7 @@
       coach.echo(name.toUpperCase(),trillions(r.debt).toUpperCase()+" OWED");
       const pass=write("div","");pass.className="rail-pass rail-verdict";
       write("small","THE SUM   ·   MODEL",pass);write("strong",name,pass);
-      write("span","Ten years "+(r.borrowed>0?"borrowed "+trillions(r.borrowed):"paid back "+trillions(-r.borrowed))+". Debt ends at "+trillions(r.debt)+". "+
+      write("span","Ten years "+(r.borrowed>0?"borrowed "+trillions(r.borrowed):r.borrowed?"paid back "+trillions(-r.borrowed):"borrowed nothing")+". Debt ends at "+trillions(r.debt)+". "+
         (t.end===3?"By year ten nothing new is borrowed.":t.end===2?"It grows no faster than the economy.":"It is still growing faster than the economy."),pass);
       write("small","THE VOTE   ·   A GAME",pass);
       write("strong",r.asks?(passed?"Passed ":"Failed ")+r.yes+" to "+(9-r.yes):"No vote needed",pass);
@@ -1177,9 +1178,13 @@
       }
       return "";
     };
-    const offered=()=>aboard?-1:R.diversions.findIndex(q=>q.act===near());
+    const offered=()=>{
+      const act=aboard?"":near();
+      for(let i=0;act && i<R.diversions.length;i++)if(R.diversions[i].act===act)return R.diversions[i];
+      return null;
+    };
     const engine=()=>BL.math.clamp(Math.round((p.z-3.4)/6.3),0,4);
-    const title=()=>tumble>=0?"Rug Pull Express":transfer>=0?"Boarding":tour>=0?"Foundry":aboard?cars[car]:offered()>=0?R.diversions[offered()].title:p.x-edge<27?"Station 21":p.z>31?"The hard cap":engines[engine()];
+    const title=()=>tumble>=0?"Rug Pull Express":transfer>=0?"Boarding":tour>=0?"Foundry":aboard?cars[car]:offered()?.title || (p.x-edge<27?"Station 21":p.z>31?"The hard cap":engines[engine()]);
     const use=()=>{
       const act=near();
       if(!act)return false;
@@ -1319,19 +1324,20 @@
         let remote=0;
         for(const a of BL.net.remotes.values()){
           if(a.zone!==BL.net.state.zone)continue;
-          if(Math.abs(a.x-brakeX)<.008 && Math.abs(a.z-brakeAt)<.008)remote|=1;
-          else if(Math.abs(a.x-cab)<.008 && Math.abs(a.z-cordAt)<.008)remote|=2;
+          if(Math.abs(a.x-markX)>=.008)continue;
+          if(Math.abs(a.z-brakeAt)<.008)remote|=1;
+          else if(Math.abs(a.z-cordAt)<.008)remote|=2;
         }
         const fresh=remote&~remoteHeld;
-        if(fresh&1 && sceneClock-braking>12){braking=sceneClock;brakeBeat=-1;}
+        if(fresh&1 && sceneClock-braking>12){braking=sceneClock;brakeBeat=-1;ownPull=false;}
         if(fresh&2 && aboard){coach.cord.tug();rail(0,cab,cordAt,0);}
         remoteHeld=remote;
       }
       const b=sceneClock-braking,pressure=b>=0 && b<8?Math.min(1,b/2,(8-b)/3):0;
       // Release only the local pull, even if the visitor skipped its shot.
-      if(brakeHeld){
-        if(!aboard || Math.abs(p.z-brakeAt)>=.008 || Math.abs(p.x-brakeX)>=.008 || Math.abs(p.y-avatar.baseY)>=.008)brakeHeld=false;
-        else if(sceneClock>=brakeReleaseAt)position(cab,brakeAt);
+      if(markHeld){
+        if(!aboard || Math.abs(p.z-markZ)>=.008 || Math.abs(p.x-markX)>=.008 || Math.abs(p.y-avatar.baseY)>=.008)markHeld=false;
+        else if(sceneClock>=releaseAt)position(cab,markZ);
       }
       if(brakeView && (b>=12 || !aboard || pilot.controls.moving() || Math.abs(p.z-brakeAt)>.22)){
         const seen=b>=12 && aboard && !pilot.controls.moving();
@@ -1346,7 +1352,7 @@
         if(tone===2){
           brakeSound(2);
           const onDeck=!roof && Math.abs(p.y-avatar.baseY)<.3 && p.x>=edge && p.x<edge+(p.z>19?16:14) && p.z>=-6.38 && p.z<=42.46;
-          if((aboard && !brakeView && !dialog.open) || onDeck)hud.toast("Somebody pulled the brake. The train is already picking up speed.");
+          if(!ownPull && ((aboard && !dialog.open) || onDeck))hud.toast("Somebody pulled the brake. The train is already picking up speed.");
         }
         if(tone===3)brakeSound(0);
         if(coach)coach.gauge(tone===2 || tone===3?"STILL ROLLING":tone===4?"EMERGENCY BRAKE":"BRAKING",
