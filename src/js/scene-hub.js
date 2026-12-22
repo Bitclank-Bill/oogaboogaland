@@ -9278,7 +9278,7 @@
     // Commit portal and Matrix state after that, before rendering, so mirror and interior never disagree.
     syncMatrixInside(player);
     if (arcadeMouth && !cloudPlaying()) arcadeMouth.entrance.afterCamera(camera, dt);
-    if (labDoor && !cloudPlaying()) labDoor.entrance.afterCamera(camera, dt);
+    if (labDoor && !cloudPlaying()) labDoor.entrance.afterCamera(camera, dt, !!architectCave?.active);
     // The factory's window follows the eye, so it moves once the camera is final for the frame.
     if (factoryMouth && factoryMouth.hall) factoryMouth.hall.update(dt, camera, RENDER_OPTS, !factoryMouth.phase.paused);
     if (factoryMouth && factoryMouth.roofWindow) {

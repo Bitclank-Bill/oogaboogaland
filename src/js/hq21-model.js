@@ -449,7 +449,9 @@ window.BL.hq21Model = doorZ => {
       return [x+r*cos(2*pi*u),.391+h*t,z+r*sin(2*pi*u)+.032*t*sin(7*t+i)];
     },"#ff86"+(32+i).toString(16),fire);
   }
-  obstacle(2.61,hearth,.754,2.634);
+  // The tiled lip is a low step. Only the firebox and jambs block a walker.
+  obstacle(2.7,hearth,.6,2.24);
+  hits.push([2.235,2.4,hearth-1.275,hearth+1.275,.24]);
   // A model lighthouse with a lantern room on the mantel.
   lathe(2.599,1.957,2.33,[[.135,0],[.139,.045],[.112,.047],[.078,.487],[.127,.51],[.127,.54],[0,.54]],cream,brick);
   for(let j=0;j<2;j++)lathe(2.599,2.09+.192*j,2.33,[[.11-.014*j,0],[.105-.014*j,.085]],"#9e3824",brick);
@@ -506,8 +508,8 @@ window.BL.hq21Model = doorZ => {
     hits.push([left,right,near,far,top]);
   }
   const rugHalf=1.87;
-  chair(1.21,hearth-1.05,1.16,true);
-  chair(1.27,hearth+1.06,.578,false);
+  chair(.91,hearth-1.05,1.16,true);
+  chair(.97,hearth+.94,.578,false);
   section();
   box(1.456,.018,hearth,2.72,.023,2*rugHalf,"#803731",cloth,.006);
   for(const s of [-1,1])for(const v of [.045,.1,.21]){

@@ -3,18 +3,14 @@
 // back. This worker never receives code or URLs.
 (() => {
   "use strict";
-  // The worker closes after delivery. Hand over the large grids and shared
-  // vertex pools once storage has finished, without walking every mesh face.
+  // The worker closes after delivery. Hand over the packed columns' buffers
+  // once storage has finished.
   const transferList = snapshot => {
-    const buffers = new Set();
-    const add = view => { if (ArrayBuffer.isView(view)) buffers.add(view.buffer); };
-    for (const value of Object.values(snapshot)) add(value);
-    add(snapshot.geometry.verts);
-    for (const region of snapshot.rockCaves.regions) add(region.data);
-    for (const value of Object.values(snapshot.cutawayPaths)) add(value);
-    // All clipped fragments use views into one vertex pool.
-    const column = snapshot.windowColumns.find(pieces => pieces?.length);
-    if (column) add(column[0].vertices);
+    const buffers = new Set(), pending = [snapshot];
+    while (pending.length) for (const value of Object.values(pending.pop())) {
+      if (ArrayBuffer.isView(value)) buffers.add(value.buffer);
+      else if (value && typeof value === "object") pending.push(value);
+    }
     return [...buffers];
   };
   let activeKey = null, deliverSnapshot = false;
@@ -31,13 +27,16 @@
       const roof = options.roofHole;
       if (roof && (!/^c(?:11|10|9|730|1|2|3|5)$/.test(roof.id) || ![roof.x, roof.z, roof.radius].every(Number.isFinite)
         || Math.abs(roof.x) > 100 || Math.abs(roof.z) > 100 || roof.radius <= 0 || roof.radius > 16)) throw new Error("Invalid terrain roof");
-      // The build's own CPU on this device, stored beside the snapshot for the boot-quality probe of a later restore.
+      // The build's own CPU on this device, stored beside the snapshot for the `bootCPU` of a later restore.
       const start = performance.now(), steps = window.BL.terrain.islandSnapshotSteps(options, null);
       let result;
       do { result = window.BL.models.withScope("terrain-worker", () => steps.next()); } while (!result.done);
-      const cpu = performance.now() - start;
-      await window.BL.terrainCache.write(key, build, cpu, result.value);
-      if (deliverSnapshot) self.postMessage({ type: "stored", key, cpu, snapshot: result.value }, transferList(result.value));
+      const cpu = performance.now() - start, snapshot = window.BL.terrainPack.pack(result.value);
+      result = null;
+      // A boot that is waiting gets the finished island even when storage refuses it.
+      try { await window.BL.terrainCache.write(key, build, cpu, snapshot); }
+      catch (error) { if (!deliverSnapshot) throw error; }
+      if (deliverSnapshot) self.postMessage({ type: "stored", key, cpu, snapshot }, transferList(snapshot));
       else self.postMessage({ type: "stored", key });
     } catch {
       self.postMessage({ type: "error", key });
