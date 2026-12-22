@@ -4612,7 +4612,7 @@ const SCENE_FILES = [
   [/^(scene-race|racers)\.js$|^race-/, ["race"]], [/^(scene-drop|skydiver)\.js$|^drop-/, ["drop"]], [/^(scene-block\.js|block-)/, ["block"]],
   [/^(scene-orbit\.js|rocket)/, ["orbit"]], [/^(scene-mine\.js|mine-)/, ["mine"]], [/^(scene-raid\.js|raid-)/, ["raid"]],
   [/^(scene-factory|door-ready)\.js$|^(factory-|kortik)/, ["factory"]], [/^(scene-hangar|forklift-models|sis-models|sis)\.js$|^(hangar-|jet-)/, ["hangar"]],
-  [/^(scene-cleanroom\.js|cleanroom-)/, ["cleanroom"]], [/^tess\.js$/, ["factory", "hub"]],
+  [/^(scene-cleanroom\.js|cleanroom-)/, ["cleanroom"]], [/^tess\.js$/, ["factory", "hub"]], [/^tess-round\.js$/, ["hub", "hangar"]],
   [/^(scene-timechain|model-viewer|whitepaper-pages)\.js$|^timechain-/, ["timechain"]],
   [/^(scene-bifrost\.js|bifrost-)/, ["bifrost", "hub"]], [/^(scene-keep|scene-keep-halls)\.js$|^keep-/, ["keep", "keephalls", "bifrost"]],
   [/^(scene-arcade|game-net|game-wire|game-timeline)\.js$|^(arcade-|ghost-)/, ["arcade", "hub"]],
@@ -48084,6 +48084,22 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
 scene("poker", { label: "steady panel", query: "character=portlandhodl", opts: PHONE_SIZE, steps: [pokerSteadyPanel] });
 // The island world (island-world.js) decides an NPC's state where it runs, over the `override`s this check sets by hand to
 // test the gorillas' beds; off, the crew's own state decides, as the gorillas read it either way.
+const hubTessRound = { name: "hub Tess round", why: "regression: her work spots kept to an old layout, her beam on empty air where the Oogatron had stood; her stops now follow the island's own things, and nothing on it may stand in her way", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const D = BL.scenes.hub.debug, R = D.tessRound, P = BL.tessRound.pose(), n = R.stops.length, hits = [];
+    let from = null, samples = 0;
+    // Enough rounds for most pairs of stops to be flown between.
+    for (let t = 0; t < BL.tessRound.SLOT * n * 12; t += 0.2) {
+      R.at(1.8e9 + t, P);
+      if (from && !D.tessClear(from.x, from.y, from.z, P.x, P.y, P.z) && hits.length < 12) hits.push([P.stop, P.stage, +P.k.toFixed(2), +P.x.toFixed(1), +P.y.toFixed(1), +P.z.toFixed(1)]);
+      from = { x: P.x, y: P.y, z: P.z }; samples++;
+    }
+    const tess = D.tess.root.position; R.at(BL.net.serverNow() / 1000, P);
+    return { n, samples, hits, off: Math.hypot(tess.x - P.x, tess.y - P.y, tess.z - P.z), panel: !!document.querySelector(".greeter-menu") };
+  })()`);
+  record("hub Tess round: she calls at the island's sights clear of everything on it, on the room's clock, with no pop-up", r.n >= 8 && r.samples > 1000 && !r.hits.length && r.off < 6 && !r.panel, JSON.stringify(r));
+} };
+scene("hub", { label: "Tess round", query: "pos=0", steps: [hubTessRound] });
 scene("hub", { label: "gorilla population restoration", query: "status=clankin&islandworld=0", opts: { motion: true }, steps: [hubGorillaPopulation] });
 scene("hub", { label: "weapons", query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&weapon=2&mag=1&ammo=6&jetpack=1&gorillarage=1", steps: [hubCombatGate, ...[hubAk, hubMelee, hubJetpack].map(gameCombat)] });
 // Her greeting comes once a page, to a fresh landing nothing has moved, so the guide has its own page.
@@ -50118,10 +50134,10 @@ const sharedTessNewsChecks = (BL) => {
     away.dispose(); N.state.zone = "outside";
     record("shared Tess greeting: she offers her queue unasked to a visitor who lands on the island's ground, until the account has answered Not now in this browser; after that, or off the island, only a tap on her opens it",
       greeted && quiet && tapped && awayQuiet && awayTapped, JSON.stringify({ greeted, quiet, tapped, awayQuiet, awayTapped }));
-    // Her pop-up is deprecated: as the page makes her, she works on, takes no tap and asks the room for nothing.
+    // Her pop-up is deprecated: as the page makes her, she flies her round, takes no tap and asks the room for nothing.
     const sent = calls.length, tapsBefore = taps, retired = make({});
     for (let i = 0; i < 400; i++) retired.update(0.016, i * 0.016);
-    record("Tess's pop-up is deprecated: as the page makes her she works on, greets nobody, takes no tap and sends the room nothing",
+    record("Tess's pop-up is deprecated: as the page makes her she flies her round, greets nobody, takes no tap and sends the room nothing",
       retired.state.phase === "work" && taps === tapsBefore && calls.length === sent, JSON.stringify({ phase: retired.state.phase, taps: taps - tapsBefore, sent: calls.length - sent }));
     retired.dispose();
     const poses = calls.filter(m => m.op === "pose");
@@ -50130,6 +50146,28 @@ const sharedTessNewsChecks = (BL) => {
   } finally {
     guide.dispose(); globalThis.localStorage = savedStorage; Object.assign(N.state, savedState); N.sendTess = savedSend; Object.assign(globalThis, size);
   }
+};
+// Tess's round in Node, through the module's own functions: two visits' rounds of one place, read in a different order.
+const tessRoundChecks = (BL) => {
+  const R = BL.tessRound, works = [{ at: [10, 4, 0], aim: [16, 3, 0] }, { at: [0, 5, 12], aim: [0, 4, 18] }, { at: [-12, 4, 2], aim: [-18, 3, 3] }, { at: [2, 6, -14], aim: [2, 5, -20] }];
+  const one = R.create({ orbit: true, stops: R.patches(works) }), two = R.create({ orbit: true, stops: R.patches(works) }), a = R.pose(), b = R.pose();
+  const start = 1.8e9, rows = [], seen = new Set(), key = (p) => JSON.stringify([p.x, p.y, p.z, p.slot, p.stage, p.aim, p.aims]);
+  let fastest = 0, repeats = 0, still = 0, last = null, slot = -1, stop = -1, low = null, high = null;
+  const swept = () => { if (low && Math.hypot(high.x - low.x, high.y - low.y, high.z - low.z) < 0.5) still++; };
+  for (let t = 0; t < R.SLOT * 24; t += 0.1) {
+    one.at(start + t, a); rows.push([start + t, key(a)]); seen.add(a.stop);
+    if (last) fastest = Math.max(fastest, Math.hypot(a.x - last.x, a.y - last.y, a.z - last.z) / 0.1);
+    last = { x: a.x, y: a.y, z: a.z };
+    if (a.slot !== slot) { if (a.stop === stop) repeats++; swept(); slot = a.slot; stop = a.stop; low = high = null; }
+    if (a.stage === "scan") for (const p of a.aims || [a.aim]) {
+      low = low ? { x: Math.min(low.x, p.x), y: Math.min(low.y, p.y), z: Math.min(low.z, p.z) } : { ...p };
+      high = high ? { x: Math.max(high.x, p.x), y: Math.max(high.y, p.y), z: Math.max(high.z, p.z) } : { ...p };
+    }
+  }
+  swept();
+  const shared = rows.reverse().every(([t, was]) => { two.at(t, b); return key(b) === was; });
+  record("Tess's round: any page at the same moment of the room's clock has her at the same place with the same beams, she calls at every stop, never twice running, without a jump, and every scan sweeps its thing",
+    shared && seen.size === works.length && !repeats && fastest < 16 && !still, JSON.stringify({ shared, seen: seen.size, repeats, fastest, still }));
 };
 // The Lightning Factory in Node: the feed's two contracts, the demo node that stands in for a real one, and the
 // walkable floor of the hall, each through the module's own functions.
@@ -67163,6 +67201,7 @@ const unitChecks = async () => {
   factoryChecks(BL);
   tessAnswerChecks(BL);
   sharedTessNewsChecks(BL);
+  tessRoundChecks(BL);
   const clearance = claimClearanceProof();
   record("hub footprint clearance: conservative rejection preserves circular boundaries, live reservations and exceptional numbers", clearance.failures === 0 && clearance.cases >= 4000, JSON.stringify(clearance));
   await unitPart("hopper", BL);
