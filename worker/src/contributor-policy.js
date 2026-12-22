@@ -50,7 +50,12 @@ export const oogatron = (env) => env?.OOGATRON && typeof env.OOGATRON.fetch === 
   ? (input, init) => env.OOGATRON.fetch(input, init) : undefined;
 
 export const readContributorSnapshot = async (fetcher = fetch) => {
-  const response = await fetcher(STATS_URL, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(4000) });
+  // (a timer cleared once read, not AbortSignal.timeout, whose own would keep a Durable Object awake the whole 4 s)
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 4000);
+  try { return await readStats(await fetcher(STATS_URL, { headers: { accept: "application/json" }, signal: stop.signal })); }
+  finally { clearTimeout(timer); }
+};
+const readStats = async (response) => {
   if (!response.ok) throw new Error(`Oogatron returned ${response.status}`);
   // Bound the body while reading it, not after allocating an arbitrarily large response.
   const reader = response.body.getReader(), chunks = [];

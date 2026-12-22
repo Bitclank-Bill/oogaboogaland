@@ -64959,39 +64959,39 @@ const islandWorldProof = async () => {
       last[i] = f ? { x: f.x, z: f.z, act: f.act } : null;
     });
   }
-  // Regression: signed in, the server's frames were drawn by the tick's wall clock, up to a step ahead of the world they
-  // carried, 150 ms behind with frames 100 ms or more apart: walkers sped up and slowed down every frame, and stood
-  // still whenever a frame came 50 ms late. Here the object's ticks run late and the frames arrive unevenly. And at under
-  // 10 fps, whose `dt` the director caps at 0.1 s, the play clock must still keep pace with the frames coming in.
+  // Signed in, the page runs a copy of the server's world between its updates. Those arrive 30 to 400 ms late here, one
+  // of them after the page has run past the moment it stands for, and change who works; at under 10 fps, whose `dt` the
+  // director caps at 0.1 s, the copy must still keep the server's time. Walkers go evenly throughout, and at the end the
+  // copy is the server's world, step for step, as is that of a tab hidden for two minutes.
   let handlers = null, seed = 9;
   const rand = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32);
-  BLx.gameNet = { offers: () => true, open: (kind, venue, h) => { handlers = h; return { state: "live", serverNow: () => now - 30, close() {} }; } };
-  const follow = (frameMs, frames) => {
+  BLx.gameNet = { offers: () => true, open: (kind, venue, h) => { handlers = h; return { state: "live", close() {} }; } };
+  const follow = (frameMs, frames, hideAt = -1) => {
     const followers = cast.slice(0, 6).map((c) => ({ traits: { name: c.name }, contributor: c.name, state: "working", bedTravel: { mode: null },
       root: { visible: true, position: { x: 0, y: 0, z: 0 }, rotation: { y: 0 } } }));
     const serverWorld = BLx.islandWorld.create({
       crew: { list: followers, workSites: L.sites, siteActive: () => true, refreshStates() {}, refreshRosterRow() {} },
       contributors: { stateFor: () => "working" }, net: { state: { me: { id: 1 } }, subscribe: () => () => {} }
     });
-    const server = S.create({ seed: 7 });
+    // The server's clock runs 5 s ahead of this page's.
+    const server = S.create({ seed: 7 }), served = () => now + 5000;
+    let at = served(), updates = 0, updateAt = now;
     server.setCast(cast.slice(0, 6));
-    cast.slice(0, 6).forEach((c) => server.setActivity(c.name, "working", 0b0101));
-    handlers.state({ s: { cast: cast.slice(0, 6).map((c) => c.name) } });
     const inFlight = [], prior = followers.map(() => null), began = now;
-    let ranAt = now, tickAt = now + 100, steady = 0, lurches = 0, frozen = 0, behind = 0;
+    let steady = 0, lurches = 0, frozen = 0, hidden = 0;
     for (let frame = 0; frame < frames; frame++) {
       now += frameMs;
-      while (now >= tickAt) {
-        server.step((tickAt - ranAt) / 1000); ranAt = tickAt;
-        const f = BLx.gameWire.frame();
-        server.motion(f, tickAt);
-        inFlight.push({ due: tickAt + 30 + rand() * 40, f });
-        tickAt += 100 + rand() * 30;
+      while (now >= updateAt) {
+        const steps = Math.floor((served() + 1000 - at) / 50);
+        server.advance(steps); at += steps * 50;
+        cast.slice(0, 6).forEach((c, i) => server.setActivity(c.name, "working", (updates + i) % 3 ? 0b0101 : 0b0001));
+        inFlight.push({ due: now + (updates === 2 ? 1400 : 30 + rand() * 370), msg: { now: served(), s: JSON.parse(JSON.stringify({ at, world: server.save() })) } });
+        updateAt += 20000; updates++;
       }
-      inFlight.sort((x, y) => x.due - y.due);
-      while (inFlight.length && inFlight[0].due <= now) handlers.motion(inFlight.shift().f);
+      while (inFlight.length && inFlight[0].due <= now) handlers.state(inFlight.shift().msg);
+      if (frame === hideAt) hidden = now + 120000;
+      if (now < hidden) continue;
       serverWorld.update(Math.min(0.1, frameMs / 1000));
-      if (now - began > 5000) behind = Math.max(behind, serverWorld.stats.behind);
       followers.forEach((cave, i) => {
         const f = cave.follow, was = prior[i], d = f && was ? Math.hypot(f.x - was.x, f.z - was.z) : 0;
         if (f && was && f.act === ACT.WALK && was.act === ACT.WALK && was.d > 0 && now - began > 5000) {
@@ -65002,12 +65002,21 @@ const islandWorldProof = async () => {
         prior[i] = f ? { x: f.x, z: f.z, act: f.act, d } : null;
       });
     }
-    return { mode: serverWorld.stats.mode, steady, lurches, frozen, behind };
+    // The last update stands up to a second on: both worlds run past it.
+    while (inFlight.length) handlers.state(inFlight.shift().msg);
+    now += 1500; serverWorld.update(0.1);
+    const copy = serverWorld.copy, check = S.create();
+    check.restore(server.save());
+    const behind = Math.round((copy.t - check.t) / S.STEP);
+    check.advance(Math.max(0, behind));
+    return { mode: serverWorld.stats.mode, steady, lurches, frozen, same: behind >= 0 && JSON.stringify(copy.save()) === JSON.stringify(check.save()),
+      late: Math.abs(copy.t * 1000 - (served() - (at - server.t * 1000))) };
   };
-  const fast = follow(1000 / 60, 60 * 60), slow = follow(200, 5 * 60);
+  const fast = follow(1000 / 60, 60 * 90), slow = follow(200, 5 * 90), back = follow(1000 / 60, 60 * 200, 60 * 30);
   return {
-    serverSmooth: fast.mode === "server" && fast.steady > 3000 && (fast.frozen + fast.lurches) * 50 < fast.steady && fast.behind < 600,
-    serverPaced: slow.mode === "server" && slow.behind > 0 && slow.behind < 600,
+    serverSmooth: fast.mode === "server" && fast.steady > 3000 && (fast.frozen + fast.lurches) * 50 < fast.steady,
+    serverPaced: slow.late < 500 && fast.late < 500,
+    serverSame: fast.same && slow.same && back.same,
     localSmooth: localWorld.stats.mode === "local" && walkFrames > 600 && stillFrames * 50 < walkFrames,
     startsPlaced: worker, startsSeated: seated, startsOnce: !z.start && Math.hypot(z.p.x - 7, z.p.z + 3) > 0.5,
     deterministic: rows(a) === rows(b) && rows(a) !== rows(world(6)),
