@@ -804,6 +804,9 @@
     // it (the Block Party's disco point) and kept with the hand from then on.
     for (const [g, side, tone] of [[handR, -1, hands[0]], [handL, 1, hands[1]]]) {
       let made = null;
+      // A character may swap one hand for an open gesture. Its mate can still
+      // supply the matching closed fist without changing saved body measures.
+      g.otherFist = () => side < 0 ? handL : handR;
       g.pointing = () => made || (made = scaled(hand(side, tone, hs, wristOf, true), u), made.characterPart = true, made);
     }
     return { torso: scaled(torso, u), arm: armR, armL, forearm: forearmR, forearmL, leg: legR, legL,

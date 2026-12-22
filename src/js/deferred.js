@@ -26,8 +26,9 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const TIMEOUT_MS = 20000, CHECK_MS = 60000;
-  // How each group shows it has arrived: the module that runs last in it.
-  const PRESENT = { "hat-archives": () => !!BL.characterEquipment?.seeded, wardrobe: () => !!BL.equipmentWardrobe?.seeded, "cloud-hopper": () => !!BL.cloudHopper, "terrain-cache": () => !!BL.terrainCache, "character-preview": () => !!BL.characterPreview, "lab-wallpaper": () => !!BL.labWallpaper?.src, "hq-den": () => !!BL.headquartersDenShell, "hq-office": () => !!BL.headquartersOffice, "hq-bedroom": () => !!BL.headquartersBedroom, canvas: () => !!BL.canvasRenderer, timechain: () => !!BL.timechainInterior, "timechain-genesis": () => !!BL.timechainGenesis, "party-radio": () => !!BL.timechainPartyRadio, dsb: () => !!BL.dsbCollision, arcade: () => !!BL.carnivalAudio, poker: () => !!BL.pokerHud, glacier: () => !!BL.pokerReef, drop: () => !!BL.dropAudio,
+  // How each group shows it has arrived: the module that runs last in it. terrain-cache.js may already stand from the
+  // page's head (terrain-start.js), so its group answers by the snapshot reader.
+  const PRESENT = { "hat-archives": () => !!BL.characterEquipment?.seeded, wardrobe: () => !!BL.equipmentWardrobe?.seeded, "cloud-hopper": () => !!BL.cloudHopper, "terrain-cache": () => !!BL.terrainSnapshot, "character-preview": () => !!BL.characterPreview, "lab-wallpaper": () => !!BL.labWallpaper?.src, "hq-den": () => !!BL.headquartersDenShell, "hq-office": () => !!BL.headquartersOffice, "hq-bedroom": () => !!BL.headquartersBedroom, canvas: () => !!BL.canvasRenderer, timechain: () => !!BL.timechainInterior, "timechain-genesis": () => !!BL.timechainGenesis, "party-radio": () => !!BL.timechainPartyRadio, dsb: () => !!BL.dsbCollision, arcade: () => !!BL.carnivalAudio, poker: () => !!BL.pokerHud, glacier: () => !!BL.pokerReef, drop: () => !!BL.dropAudio,
     "hq-hearth": () => !!BL.hq21Pass,
     block: () => !!BL.blockModels, "block-viewer": () => !!BL.blockViewer, race: () => !!BL.raceAudio, mine: () => !!BL.mineCrew, orbit: () => !!BL.rocketAudio,
     // Each lecture of the Lecture Hall's course, a group of its own (lecture-btc.js names them a to n).

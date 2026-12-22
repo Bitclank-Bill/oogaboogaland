@@ -20,63 +20,128 @@
     if(parent) addChild(parent,n);
     return n;
   };
+  const {box,bevelBox,beam,lathe,prism,merge,moved,turnedX,turnedZ,cached}=BL.models;
+  const alloy="#a5b5c5", carbon="#323f51", amber="#ffb52e";
+  const block=(x,y,z,w,h,d,color,emissive=0)=>box({offset:{x,y,z},w,h,d,color,emissive});
+  // Leave both sides of each vertical handle open for the fingers. All rigid
+  // trim shares one mesh. The artificial horizon is paint, never a video feed.
+  const GRIP=.285, THUMB=.309, STICK=.184, LIFT=.065, DECK=.122+LIFT, TIP=.076;
+  const transmitter=cached(()=>{
+    const pieces=[
+      bevelBox({w:.314,h:.143,d:.267,bevel:.024,offset:{y:.027},color:dark}),
+      bevelBox({w:.346,h:.073,d:.284,bevel:.018,offset:{y:.062},color:gold}),
+      bevelBox({w:.291,h:.05,d:.27,bevel:.013,offset:{y:.097},color:carbon}),
+      block(0,.12,.01,.234,.017,.172,rubber),
+      block(0,.13,.044,.208,.005,.068,"#2884ae",.16),
+      block(0,.13,-.024,.208,.005,.068,"#123657",.12),
+      block(0,.134,.01,.208,.004,.005,cyan,.45),
+      block(0,.136,.01,.008,.004,.042,"#f0fffa",.7),
+      block(0,.058,.142,.183,.066,.014,rubber),
+      moved(prism([[-.021,-.004],[.003,-.004],[.015,.026],[-.004,.026]],.006,amber),0,.058,.152),
+      moved(prism([[-.016,-.027],[.021,.004],[-.003,.004]],.006,amber),0,.058,.152),
+      block(0,-.042,0,.218,.029,.18,rubber)
+    ];
+    for(let i=0;i<3;i++){
+      pieces.push(block(-.089+i*.012,.134,.064,.007,.004,.007+i*.006,cyan,.6),
+        block(.064+i*.012,.134,.064,.008,.004,.013,"#acffd1",.55));
+    }
+    for(const s of [-1,1]){
+      const x=s*GRIP;
+      pieces.push(
+        block(s*.024,.136,.01,.026,.004,.006,amber,.4),
+        block(s*.056,.058,.151,.034,.009,.006,cyan,.38),
+        block(s*.122,-.004,.134,.016,.016,.008,alloy),
+        bevelBox({w:.225,h:.057,d:.189,bevel:.016,offset:{x:s*.207,y:.084},color:dark}),
+        block(s*.224,.086,.096,.149,.022,.008,gold),
+        bevelBox({w:.057,h:.122,d:.066,bevel:.012,offset:{x:s*THUMB,y:.063},color:carbon}),
+        moved(lathe({profile:[[.048,.106],[.048,.122],[.04,.13],[.034,.13],[.03,.119],[0,.119]],color:t=>t<.2?carbon:t<.6?amber:rubber}),s*STICK,0,0),
+        moved(lathe({profile:[[0,-.14-LIFT],[.055,-.14-LIFT],[.055,-.122-LIFT],[.041,-.114-LIFT],[.041,.08]],color:t=>t<.25?carbon:t<.5?gold:rubber}),x,0,0),
+        block(s*.117,.104,.114,.045,.052,.045,rubber),
+        beam(s*.117,.108,.114,s*.146,.241,.158,.023,carbon),
+        beam(s*.142,.22,.151,s*.148,.248,.16,.026,gold));
+    }
+    return moved(merge(...pieces),0,LIFT,0);
+  });
+  const stick=cached(()=>lathe({
+    profile:[[.019,-.009],[.012,.034],[.032,.046],[.032,.061],[.026,.067],[0,.067]],
+    color:t=>t<.2?steel:t<.6?rubber:gold
+  }));
+  const pad=cached(()=>bevelBox({w:.048,h:.042,d:.049,bevel:.009,color:carbon}));
   const hand=(parent,side)=>{
-    const pivot=group(parent), q=Q.create();
-    pivot.position.x=side*.175; pivot.position.y=.065;
-    part(parent,side*.235,-.025,0,.115,.18,.18,rubber);
-    part(parent,side*.235,.07,0,.105,.026,.16,gold);
-    part(parent,side*.15,.107,.12,.023,.125,.024,dark).rotation.x=.2;
-    part(parent,side*.15,.174,.14,.028,.035,.028,gold);
-    part(pivot,0,.039,0,.026,.07,.026,steel);
-    part(pivot,0,.076,0,.066,.026,.061,rubber);
-    // A padded thumb rides the stick, hinged at the inside of the grip.
-    const thumb=group(parent);
-    thumb.position.x=side*.259; thumb.position.y=.074;
-    part(thumb,-side*.5,0,0,1,.046,.054,steel);
-    part(pivot,0,.107,0,.052,.041,.056,gold);
-    const trigger=part(parent,side*.225,.017,.11,.085,.052,.039,steel);
-    let arm,fore,prior,bend;
+    const pivot=group(parent), q=Q.create(), wrist=Q.create();
+    pivot.position.x=side*STICK; pivot.position.y=DECK;
+    pivot.geometry=stick();
+    const thumb=group(parent), tip=group(pivot);
+    thumb.position.x=side*THUMB; thumb.position.y=.112+LIFT;
+    part(thumb,-side*.5,0,0,1,.038,.044,carbon);
+    tip.position.y=TIP; tip.geometry=pad();
+    part(tip,0,.021,0,.028,.005,.027,amber);
+    const trigger=part(parent,side*.212,.038+LIFT,.091,.062,.034,.036,steel);
+    let arm,fore,fingers,prior,bend,roll,mesh,fx,fy,fz,held;
     const reach=(cave,sx,gripY,gripZ,u,v,extra)=>{
       const p=cave.parts;
       arm=side>0?p.armL:p.armR;
       fore=side>0?p.forearmL:p.forearmR;
       prior=arm.quaternion;
       if (fore) {
-        bend=fore.rotation.x;
-        BL.crew.reachArm(cave,arm,fore,q,side*sx,gripY,gripZ,side*.65,-1,-.2);
+        fingers=side>0?p.fingersL:p.fingersR;
+        mesh=fingers.geometry; wrist.set(fingers.quaternion);
+        // Hand-carried props are separate from accessories worn on the arm.
+        for(let i=0;i<fingers.children.length;i++) {
+          const node=fingers.children[i];
+          if(node.hand && node.visible) { held=node; held.visible=false; break; }
+        }
+        fx=fingers.position.x; fy=fingers.position.y; fz=fingers.position.z;
+        bend=fore.rotation.x; roll=fore.rotation.z;
+        // In the hand's frame X runs along the handle, thumb at the top.
+        if (fore.studyElbow) BL.oogaRig.grasp(cave,side,side*sx,gripY,gripZ,0,side,0);
+        else {
+          BL.crew.reachArm(cave,arm,fore,q,side*sx,gripY,gripZ,side*.65,-1,-.2);
+          fore.rotation.z=0;
+          fingers.position.x=fingers.position.z=0;
+          fingers.position.y=-cave.elbow.length;
+          const mate=side>0?p.fingersR:p.fingersL;
+          fingers.geometry=fingers.skins?.fist || (mesh.otherFist ? mesh : mate.geometry.otherFist?.() || mesh);
+          BL.crew.alignGrip(fingers,fore,arm,0,side,0);
+        }
       } else {
-        // Rigid voxel arm. Rotate its hanging hand forward about the shoulder.
         Q.fromEuler(q,-1.16,0,-side*.22);
         arm.quaternion=q;
       }
       pivot.rotation.x=v*.54; pivot.rotation.z=u*.54;
       // Follow the actual YXZ stick tip, including diagonal deflections.
-      const rise=.107*Math.cos(pivot.rotation.z);
-      const x=-side*.084-.107*Math.sin(pivot.rotation.z);
-      const y=rise*Math.cos(pivot.rotation.x)-.009, z=rise*Math.sin(pivot.rotation.x);
+      const rise=TIP*Math.cos(pivot.rotation.z);
+      const x=side*(STICK-THUMB)-TIP*Math.sin(pivot.rotation.z);
+      const y=rise*Math.cos(pivot.rotation.x)+DECK-thumb.position.y, z=rise*Math.sin(pivot.rotation.x);
       thumb.scale.x=Math.hypot(x,y,z);
       thumb.rotation.z=-side*Math.atan2(y,Math.hypot(x,z));
       thumb.rotation.y=Math.atan2(side*z,-side*x);
-      trigger.position.y=.017+extra*.028;
+      trigger.position.y=.038+LIFT+extra*.017;
     };
-    return {reach,restore(){arm.quaternion=prior; if(fore) fore.rotation.x=bend; arm=fore=prior=null;}};
+    const restore=()=>{
+      arm.quaternion=prior;
+      if(fore) {
+        fore.rotation.x=bend; fore.rotation.z=roll;
+        fingers.position.x=fx; fingers.position.y=fy; fingers.position.z=fz;
+        fingers.quaternion.set(wrist); fingers.geometry=mesh;
+        if(held) { held.visible=true; held=null; }
+      }
+      arm=fore=fingers=prior=mesh=null;
+    };
+    return {reach,restore};
   };
   const remote=()=>{
     const root=group(), left=hand(root,1), right=hand(root,-1);
     const gaze=BL.operatorGaze.create();
     root.broadcastProp=true;
-    part(root,0,0,0,.465,.13,.24,dark);
-    part(root,0,.073,.018,.246,.032,.16,rubber);
-    part(root,0,.093,.015,.21,.014,.127,cyan);
-    part(root,0,.015,.128,.35,.045,.025,gold);
-    part(root,0,.018,.147,.12,.032,.02,rubber);
-    part(root,0,.018,.159,.076,.018,.01,cyan);
+    root.geometry=transmitter();
     const hidden=["club","gun","snack"], saved=[];
-    let parts=null;
+    let parts=null,drawPose;
     const restore=()=>{
       gaze.restore();
       if(!parts) return;
       left.restore(); right.restore();
+      root.parent.drawPose=drawPose; drawPose=null;
       for(let i=0;i<hidden.length;i++) if(parts[hidden[i]]) parts[hidden[i]].visible=saved[i];
       parts=null; root.visible=false;
     };
@@ -86,14 +151,20 @@
       if(root.parent!==cave.root) { dispose(); addChild(cave.root,root); }
       gaze.pose(cave,point,dt,sample);
       parts=cave.parts;
+      // Authored idle swings run at draw time, after both wrists have been solved.
+      drawPose=cave.root.drawPose; cave.root.drawPose=null;
+      const shoulder=parts.armL;
+      root.poseYaw=shoulder.poseYaw; root.poseLean=shoulder.poseLean;
+      root.poseLeanY=shoulder.poseLeanY; root.poseTip=shoulder.poseTip;
       const l=parts.armL.position,r=parts.armR.position,e=cave.elbow;
       const reach=e ? (Math.hypot(e.y,e.z)+e.length)*cave.armScale : Math.abs(parts.fingersR.position.y);
-      const sx=Math.max(.14,(l.x-r.x)*.5-.18*reach);
+      const size=cave.fist ? cave.fist.palm/.056 : reach/.57;
+      const sx=Math.max(.255*size,(l.x-r.x)*.5-.045*reach);
       const apple=BL.crew.appleRig(cave);
       const y=(l.y+r.y)*.5-reach*(apple ? .65 : .39);
       const z=(l.z+r.z)*.5+reach*(apple ? .65 : e ? .73 : .89);
       root.visible=true; root.position.y=y; root.position.z=z;
-      root.scale.x=sx/.235; root.scale.y=root.scale.z=reach/(apple ? .72 : .57);
+      root.scale.x=sx/GRIP; root.scale.y=root.scale.z=size;
       left.reach(cave,sx,y,z,a[0],a[1],a[2]);
       right.reach(cave,sx,y,z,a[3],a[4],a[5]);
       for(let i=0;i<hidden.length;i++) {
@@ -132,23 +203,74 @@
     }
     return out;
   };
+  // Bake the stationary hardware once. Only the gimbal, tally and four
+  // propellers move independently. The optical axis points down local -Z.
+  const motorX=.385, motorZ=.24, clearance=.067;
+  const rotor=cached(()=>merge(
+    block(0,0,0,.308,.014,.046,carbon),
+    block(-.17,0,0,.032,.014,.046,amber),block(.17,0,0,.032,.014,.046,amber),
+    lathe({profile:[[.036,0],[.036,.014],[.024,.023],[0,.023]],color:alloy})
+  ));
+  const airframe=cached(()=>{
+    // Keep the rotating barrel clear of the belly even when aimed straight up.
+    const yoke=[];
+    const bolt=points=>moved(turnedX(prism(points,.006,amber),-Math.PI/2),0,.36,-.061);
+    const parts=[
+      bolt([[-.042,-.009],[.006,-.009],[.03,.053],[-.008,.053]]),
+      bolt([[-.032,-.055],[.042,.009],[-.006,.009]]),
+      bevelBox({w:.332,h:.106,d:.446,bevel:.034,offset:{y:.218},color:dark}),
+      bevelBox({w:.352,h:.104,d:.46,bevel:.036,offset:{y:.285},color:gold}),
+      bevelBox({w:.165,h:.04,d:.305,bevel:.013,offset:{y:.338},color:carbon}),
+      block(0,.286,-.229,.246,.047,.012,rubber),
+      block(0,.284,.228,.212,.04,.014,rubber)
+    ];
+    for(let i=-1;i<=1;i++) {
+      parts.push(block(i*.047,.286,-.236,.021,.032,.008,steel),
+        block(i*.034,.286,.237,.018,.021,.008,cyan,.35),
+        block(0,.359,.058+i*.037,.111,.006,.018,rubber));
+    }
+    for(const side of [-1,1]) {
+      parts.push(block(side*.095,.286,-.237,.053,.019,.01,cyan,.5));
+      yoke.push(block(side*.164,.14,0,.038,.28,.073,carbon),
+        moved(turnedZ(lathe({profile:[[.059,-.04],[.059,.02],[.044,.035],[0,.035]],color:gold}),-side*Math.PI/2),side*.172,0,0),
+        block(side*.209,0,0,.012,.044,.044,steel));
+      for(const end of [-1,1]) {
+        const x=side*motorX,z=end*motorZ;
+        parts.push(beam(side*.12,.224,end*.116,x,.255,z,.061,carbon),
+          beam(side*.12,.254,end*.116,x,.285,z,.022,gold),
+          beam(x-.2,.296,z,x,.24,z,.02,carbon),
+          beam(x+.2,.296,z,x,.24,z,.02,carbon),
+          moved(lathe({profile:[[0,.203],[.045,.203],[.063,.224],[.063,.277],[.051,.3],[.028,.3],[.028,.328]],color:t=>t<.45?dark:t<.8?gold:steel}),x,0,z),
+          moved(lathe({segments:12,profile:[[.197,.29],[.217,.29],[.217,.329],[.207,.339],[.197,.339],[.197,.29]],color:t=>t<.4?dark:t<.8?amber:carbon}),x,0,z));
+      }
+    }
+    return merge(moved(merge(...parts),0,clearance,0),...yoke);
+  });
+  const cameraHead=cached(()=>{
+    const barrel=(profile,color,emissive=0)=>turnedX(lathe({profile,color,emissive,segments:12}),-Math.PI/2);
+    return merge(
+      bevelBox({w:.302,h:.224,d:.212,bevel:.039,color:carbon}),
+      block(0,0,.106,.19,.072,.012,rubber),
+      block(.115,.078,-.1,.073,.062,.032,rubber),
+      barrel([[.114,.082],[.114,.132],[.103,.143],[.103,.196],[.091,.208],[.077,.208],[.077,.192]],t=>t<.3?dark:t<.5?rubber:t<.8?alloy:rubber),
+      barrel([[.104,.15],[.104,.166]],gold),
+      barrel([[.077,.195],[.064,.195],[.057,.193],[.04,.197],[0,.197]],t=>t<.25?cyan:t<.5?"#168bad":t<.75?"#13537d":"#081832",.22),
+      block(.033,.034,-.2,.026,.018,.008,"#defbff",.65),
+      block(.011,.017,-.2,.011,.01,.008,cyan,.4)
+    );
+  });
   const observer=parent=>{
     const root=group(parent), air=group(root), lens=group(root), legs=group(root), bracket=group(root);
     const arms=remote(), actions=new Float32Array(6), rotors=[];
-    part(lens,0,0,0,.32,.23,.23,dark);
-    part(lens,0,0,-.15,.195,.186,.11,rubber);
-    part(lens,0,0,-.21,.136,.126,.024,cyan);
-    const tally=part(lens,.128,.105,-.11,.064,.07,.06,red);
-    const tail=part(lens,0,.065,.125,.14,.038,.02,red);
-    part(air,0,.21,0,.45,.14,.31,gold);
-    part(air,0,.15,0,.29,.08,.22,rubber);
-    for(const side of [-1,1]) {
-      part(air,0,.23,0,.9,.064,.076,dark).rotation.y=side*.55;
-      for(const end of [-1,1]) {
-        const x=side*.37,z=end*.23;
-        part(air,x,.25,z,.102,.11,.102,steel);
-        rotors.push(part(air,x,.32,z,.38,.022,.055,rubber));
-      }
+    air.geometry=airframe();
+    lens.geometry=cameraHead();
+    const tally=part(lens,.115,.078,-.12,.056,.043,.023,red);
+    const tail=part(lens,0,0,.116,.14,.038,.015,red);
+    for(const side of [-1,1]) for(const end of [-1,1]) {
+      const blade=group(air);
+      blade.geometry=rotor();
+      Object.assign(blade.position,{x:side*motorX,y:.327+clearance,z:side*end*motorZ});
+      rotors.push(blade);
     }
     for(let i=0;i<3;i++) {
       const pivot=group(legs); pivot.rotation.y=i*2*Math.PI/3;

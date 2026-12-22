@@ -32,7 +32,7 @@ import { externalizeAudio, externalizeClipBundle, externalizePokerFoley, stageQu
 import { stageIcons } from "./distribution-icons.mjs";
 import { MAP_ENTRY, stageMap } from "./distribution-map.mjs";
 import { PICTURE_MODULES, externalizeBakedCharacters, externalizeModules, externalizePage, externalizePictures } from "./distribution-modules.mjs";
-import { writeTerrainWorker } from "./distribution-terrain.mjs";
+import { writeTerrainStart, writeTerrainWorker } from "./distribution-terrain.mjs";
 import { writeMicFilter } from "./distribution-mic.mjs";
 import { bakeKeepGeometry, writeKeepGeometry } from "./distribution-keep.mjs";
 import { writeHiddenClock } from "./distribution-clock.mjs";
@@ -100,7 +100,8 @@ const hostedModule = (src, text) => {
   if (pictures && src === "js/characters.gen.js") return externalizeBakedCharacters(text, out);
   return pictures && PICTURE_MODULES.includes(src) ? externalizePictures(src, text, out) : text;
 };
-shell = externalizeModules(shell, out, deferred, block, writeTerrainWorker(root, out), hostedModule, inlinePictures, writeMicFilter(root, out), writeKeepGeometry(await keepGeometry, out), writeHiddenClock(root, out), pack, deferredStyles);
+const terrainWorker = writeTerrainWorker(root, out), terrainStart = writeTerrainStart(root, out, terrainWorker, pack);
+shell = externalizeModules(shell, out, deferred, block, terrainWorker, hostedModule, inlinePictures, writeMicFilter(root, out), writeKeepGeometry(await keepGeometry, out), writeHiddenClock(root, out), pack, deferredStyles);
 if (shared || process.argv.includes("--page-assets")) shell = externalizePage(shell, out, block, ["js/jumbotron-data.js"], pack);
 if (shell.split("</title>").length !== 2 || shell.split("</head>").length !== 2) throw new Error("oogaboogaland.html: expected one <title> and one </head>");
 
@@ -131,7 +132,7 @@ const FEEDS = ["https://oogatron.wickedsmartbitcoin.workers.dev", "https://api.e
 const preconnect = FEEDS.map((origin) => `<link rel="preconnect" href="${origin}" crossorigin>`).join("\n  ");
 for (const entry of list) {
   const page = shell
-    .replace(/<title>[^<]*<\/title>/, `<title>${esc(routes.title(entry))}</title>`)
+    .replace(/<title>[^<]*<\/title>/, () => `<title>${esc(routes.title(entry))}</title>${entry.scene === "hub" ? `\n  <script async src="${terrainStart}"></script>` : ""}`)
     .replace("</head>", `  <link rel="manifest" href="manifest.webmanifest">\n  ${preconnect}\n  ${head(entry)}\n</head>`);
   writeFileSync(join(out, entry.path ? `${entry.path}.html` : "index.html"), page);
   if (!entry.image) continue;

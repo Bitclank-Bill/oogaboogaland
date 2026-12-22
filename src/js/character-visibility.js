@@ -1,7 +1,7 @@
 // Character-attached UI shares one geometric visibility result per frame, held briefly between exact checks.
 (() => {
   "use strict";
-  const BL = window.BL = window.BL || {}, { mat4 } = BL.math, { boundsOf } = BL.scene;
+  const BL = window.BL = window.BL || {}, { mat4, outwardBoxes } = BL.math, { boundsOf } = BL.scene;
   const UP = { x: 0, y: 1, z: 0 }, VERTICES = 64, FRAGMENTS = 1024, EPS = 1e-10;
   // Whether scenery hides a character holds for HOLD seconds while its head keeps placing the anchor every frame.
   // The answers past half of that are renewed with the first one due, sharing its pass over the scene's blockers. A view
@@ -187,7 +187,7 @@
         counts[id] = counts[a] + counts[b];
       }
     }
-    return { vertices, indices, order, bounds, left, right, starts, counts };
+    return { vertices, indices, order, bounds: outwardBoxes(bounds), left, right, starts, counts };
   };
   const buildMesh = function* (geometry, slice) {
     const orderedData = geometry.visibilityOrdered && BL.compactGeometry?.storageOf(geometry);
@@ -270,7 +270,7 @@
       left[i] = node.left; right[i] = node.right;
       starts[i] = node.from; counts[i] = node.to - node.from;
     }
-    return { vertices, indices, order, bounds, left, right, starts, counts };
+    return { vertices, indices, order, bounds: outwardBoxes(bounds), left, right, starts, counts };
   };
   const create = ({ root, renderer, camera, occluded = null, renderOpts = null }) => {
     let records = new WeakMap(), memo = new WeakMap();

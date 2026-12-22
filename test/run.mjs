@@ -1407,6 +1407,17 @@ const visibilityStorageProof = async ({ compact = false, deferred = false } = {}
     hidden.register(hiddenNode, hiddenRoot); compareHidden("geometry replaced while parent hidden", false);
     hiddenRoot.visible = true; compareHidden("shown with replacement geometry", true);
     const hiddenTransitions = hiddenCases.every(row => row.pass); hidden.dispose();
+    // Frames slower than the cadence itself must still skip recomputes, or the outlines take every slow frame and keep
+    // it slow; at 30 frames a second and up the cadence stays 15 a second.
+    const cadence = fps => {
+      const sight = B.sightGuides.create({ segmentClear: () => true, objectClear: () => false, ownerPerceived: () => true, ownerConcealed: () => true, ownerBoundary: () => true });
+      const edges = { version: 1, count: 1, lines: [0, -2, 8, 0, 2, 8], ownerCapacity: 1 }, frames = 60;
+      for (let frame = 0; frame <= frames; frame++) { camera.position.x = frame * 0.01; sight.update(actor, null, edges, camera, 1.6, 1 / fps, true, true, 15); }
+      const { updates } = sight.update(actor, null, edges, camera, 1.6, 0, true, true, 15);
+      sight.dispose(); camera.position.x = 0;
+      return updates - 1;
+    };
+    const cadences = [60, 30, 15, 10].map(cadence);
     // The production sight cadence must consume the latest deferred contours only when it recomputes.
     // Compare its exact lines and owner phases against the eager registry throughout the existing motion/clip fixture.
     if (${deferred}) {
@@ -1453,7 +1464,7 @@ const visibilityStorageProof = async ({ compact = false, deferred = false } = {}
         && all.lines.subarray(0, all.count * 6).every((v, i) => v === restored.lines[i]);
       whole.dispose(); bounded.dispose();
     }
-    return { lazyContours, exact, unchanged, bounded, tightBacking, storage, demand, sharedIdentity, coverAlignment, nearBounds, nearCases, boundaryHits, gridQueries, deferredExact, deferredGrids, deferredFewer, eagerBoundaryBuilds, deferredBoundaryBuilds, deferredRepeatBoundaryBuilds, values, count, bytes, lifecycle: sharedBake && removal && replacement && survivor && released && second.geometryRecords().size === 0 && hiddenTransitions, sharedBake, removal, replacement, survivor, released, hiddenTransitions, hiddenCases, disposed: guides.stats.registered === 0 };
+    return { cadences, lazyContours, exact, unchanged, bounded, tightBacking, storage, demand, sharedIdentity, coverAlignment, nearBounds, nearCases, boundaryHits, gridQueries, deferredExact, deferredGrids, deferredFewer, eagerBoundaryBuilds, deferredBoundaryBuilds, deferredRepeatBoundaryBuilds, values, count, bytes, lifecycle: sharedBake && removal && replacement && survivor && released && second.geometryRecords().size === 0 && hiddenTransitions, sharedBake, removal, replacement, survivor, released, hiddenTransitions, hiddenCases, disposed: guides.stats.registered === 0 };
   })()`, context);
 };
 // Count descriptor users rather than timings, so the first-demand cost scales with actual users.
@@ -3429,6 +3440,17 @@ const { autoQualityProbe } = (() => {
     const terrainCache = (memory, coarse, worker = null) => runInNewContext(`${policy}\nTERRAIN_CACHE`, { DEVICE_MEMORY: memory, COARSE: coarse, params: new URLSearchParams(worker === null ? {} : { terrainworker: worker }) });
     const cacheMemory = [0.25, 1, 2, 4].every(gb => !terrainCache(gb, false) && !terrainCache(gb, true)) && [8, 16].every(gb => terrainCache(gb, false) && terrainCache(gb, true))
       && terrainCache(undefined, false) && !terrainCache(undefined, true) && terrainCache(4, true, "1") && !terrainCache(32, false, "0");
+    // The head's early start keeps the same rule, so a page never starts a Worker its director would not.
+    const starter = readFileSync(new URL("../src/js/terrain-start.js", import.meta.url), "utf8");
+    const starts = (deviceMemory, coarse, query = {}) => {
+      let started = 0;
+      const BL = { terrainCache: { start: () => { started++; } }, terrainWorker: { options: {} } };
+      runInNewContext(starter, { window: { BL, matchMedia: () => ({ matches: coarse }) }, navigator: { deviceMemory }, location: { search: `?${new URLSearchParams(query)}` }, URLSearchParams });
+      return started === 1;
+    };
+    const earlyRule = [undefined, 0, 2, 4, 8, 16].every(gb => [false, true].every(coarse => [null, "0", "1"].every(worker =>
+      starts(gb, coarse, worker === null ? {} : { terrainworker: worker }) === terrainCache(gb, coarse, worker))))
+      && !starts(16, false, { hubcache: "release" }) && starts(2, false, { hubcache: "keep" }) && !starts(16, false, { scene: "race" }) && !starts(16, false, { canvas2d: "1" });
     const opening = source.slice(source.indexOf("  const COARSE ="), source.indexOf("  const $ ="));
     const initial = (deviceMemory, coarse = false) => runInNewContext(`${opening}\nINITIAL_QUALITY`, { navigator: { deviceMemory }, window: { matchMedia: () => ({ matches: coarse }) }, params: new URLSearchParams() });
     const create = (quality = "high", renderedFrames = 100, deviceMemory) => {
@@ -3468,7 +3490,7 @@ const { autoQualityProbe } = (() => {
     const bootKeeps = ending.length > 0 && [500, 4000, 7000, 30000].every((ms) => boot("high", ms) && boot("medium", ms) && boot("low", ms));
     // A machine too slow for its opening tier still gets down to low by itself, within seconds.
     const crawling = create(); const crawlAt = (() => { for (let n = 0; n < 400; n++) { crawling.frames(1, 125); if (crawling.renderer.quality === "low") return crawling.state.now; } return Infinity; })();
-    return { hubMemory, cacheMemory, healthy: healthy.changes.length === 0, gpuBound: bound.changes[0] === "medium",
+    return { hubMemory, cacheMemory, earlyRule, healthy: healthy.changes.length === 0, gpuBound: bound.changes[0] === "medium",
       reactsIn: slowAt, reactsFast: slowAt <= 2500, ignoresSpikes: spike.changes.length === 0,
       bounded: bounded.changes.join("|") === "medium|low", warmup: warming.changes.length === 0,
       ignoresPauses: excluded.changes.length === 0, fallback: fallback.changes.length === 0,
@@ -21973,7 +21995,7 @@ const adaptiveQualityChecks = async () => {
   record("frame cap: fractional refresh keeps its remainder, an uncapped display accepts every tick",
     fast.draws === 18000 && fast.longest === 3 && cadence(1000 / 144, 0, 1440).draws === 1440, JSON.stringify(fast));
   const r = autoQualityProbe();
-  record("memory policy: devices below 8 GiB release the hub, 8 GiB retains it, unknown memory retains it with a fine pointer and releases it with a coarse one, and the explicit policy overrides either; the island cache's second build follows the same rule unless `terrainworker` forces it", r.hubMemory && r.cacheMemory, JSON.stringify(r));
+  record("memory policy: devices below 8 GiB release the hub, 8 GiB retains it, unknown memory retains it with a fine pointer and releases it with a coarse one, and the explicit policy overrides either; the island cache's second build follows the same rule unless `terrainworker` forces it, and the head's early start keeps it too", r.earlyRule && r.hubMemory && r.cacheMemory, JSON.stringify(r));
   record("adaptive quality: a GPU-bound machine is seen through delivered frames and loses a tier within two seconds", r.healthy && r.gpuBound && r.reactsFast, JSON.stringify(r));
   record("adaptive quality: warmup, transitions, a scene readying the next, background frames and isolated spikes do not lower quality", r.warmup && r.ignoresPauses && r.ignoresSpikes && r.fallback, JSON.stringify(r));
   record("adaptive quality: steps one tier at a time and stops at the lowest", r.bounded, JSON.stringify(r));
@@ -36738,6 +36760,74 @@ const sphereCombatHead = { name: "timechain combat head", why: "regression: an O
   record("timechain combat head: walked through the doorway in combat and back out, the Ooga's head shows at the shoulder and after leaving combat",
     before.aiming && before.view === "shoulder" && inside && out && back.view !== "first-person" && !back.hidden && !carried.aiming && carried.view !== "first-person" && !carried.hidden, JSON.stringify({ before, back, carried }));
 } };
+// Exercise the two real exterior rules and the live editor without publishing media.
+const droneScenery = { name: "drone scenery", why: "regression: crossing ordinary scenery in Manual Flight stopped the gameplay feed", run: async b => {
+  const result = await b.evaluate(`(() => {
+    const B = __ooga, scene = BL.scenes[B.scene], space = scene.broadcast, camera = BL.broadcastCamera;
+    B.dsb?.entrance?.skip();
+    B.advance(.1);
+    const player = B.pilot.player, {x,z} = player.root.position, ground = space.ground(x,z);
+    const source = document.createElement("canvas");
+    let frames = 0, renders = 0, covered = false;
+    const renderer = {render() { renders++; return true; }};
+    const capture = {due: () => true, draw(image,fade,layer,size) {
+      frames++;
+      covered = image !== source && size === source;
+    }};
+    const step = () => {
+      BL.broadcastGear.restore();
+      return camera.step(scene,source,renderer,null,.05,capture);
+    };
+    const key = (type,code) => window.dispatchEvent(new KeyboardEvent(type,{code}));
+    const make = (tag,cls,...children) => { const el = document.createElement(tag); el.append(...children); return el; };
+    const menu = camera.menu(make, (cls,label) => make("button",cls,label), false);
+    try {
+      camera.publish(); step(); menu.show(true);
+      Array.from(menu.box.children).find(el => el.textContent === "Control camera live").click();
+      if (!camera.controlling) return {scene:B.scene,ready:space.ready(),ground};
+      const p = camera.lens.position;
+      camera.lens.pitch = -1.4;
+      Object.assign(p,{x,y:ground+.01,z});
+      const near = step() && (B.dsb ? !covered : covered && renders === 0);
+      p.y = ground+.35;
+      const move = (code,count) => {
+        key("keydown",code);
+        const before = frames;
+        for (let i=0;i<count;i++) if (!step()) return false;
+        key("keyup",code);
+        return frames === before+count;
+      };
+      const down = move("KeyQ",12) && p.y < ground && covered === !B.dsb;
+      const up = move("KeyE",32) && p.y > ground && !covered;
+      const tree = (B.dsb ? B.dsb.nature.placements : scene.debug.props).some(t => {
+        const trunk = {x:t.x, z:t.z, y:space.ground(t.x,t.z)+.5};
+        return space.tree(trunk.x,trunk.y,trunk.z) && space.clear(trunk,trunk);
+      });
+      const edge = !space.clear(p,{x:500,y:0,z});
+      let building = true, underground = true;
+      if (B.dsb) {
+        const site = B.dsb.noderunner.building, inside = {x:site.x,y:site.floor+1,z:site.z};
+        building = space.clear({x:site.x,y:site.floor+7,z:site.z},inside);
+      } else underground = !space.clear(p,{x,y:-2,z});
+      p.y = ground-.25;
+      document.querySelector(".bc-editor .foot-primary").click();
+      const beforeLock = renders;
+      const locked = !camera.controlling && camera.detached && step() && p.y === ground-.25 &&
+        (B.dsb ? !covered : covered && renders === beforeLock);
+      p.y = ground+60;
+      const range = !step();
+      p.y = ground-.25;
+      camera.home();
+      let returned = true;
+      for (let i=0;i<80 && camera.detached;i++) if (!step()) { returned = false; break; }
+      return {near,down,up,tree,building,underground,edge,locked,range,returned:returned && !camera.detached};
+    } finally { menu.show(false); camera.stop(); }
+  })()`);
+  record("broadcast drone flies below and back through ground without losing a frame and still respects scene and range limits",
+    result.near && result.down && result.up && result.tree && result.building && result.underground && result.edge && result.locked && result.range && result.returned, JSON.stringify(result));
+} };
+for (const id of ["hub","dsb"]) scene(id, { label: "broadcast drone", query: "solo=1&character=portlandhodl&pos=0", steps: [droneScenery] });
+
 const heldViewHead = { name: "held view head", why: "regression: a view moved after the pilot judged the head (the moon portrait booth, a held pilot under a tour or a doorway's walk) drew the first-person Ooga with its head hidden", run: async (b) => {
   const read = `__ooga.pilot.player.parts.head.cameraHidden`;
   const seen = await b.evaluate(`(() => {
@@ -63144,23 +63234,56 @@ const listenOnlyMicStatusProof = async () => {
 const terrainCacheChecks = async () => {
   const source = readFileSync(join(root, "src/js/terrain-cache.js"), "utf8"), build = "a".repeat(64);
   const boot = (records, storage = true) => {
-    const later = fn => setTimeout(fn, 0), workers = [];
+    // The stand-ins and the wait below must use the same task queue.
+    const later = fn => setImmediate(fn), workers = [];
     const request = run => { const r = {}; later(() => { r.result = run(); r.onsuccess?.(); }); return r; };
     const indexedDB = storage ? { open: () => { const r = {}; later(() => {
       r.result = { close() {}, transaction: () => { const t = { abort() {} }; later(() => later(() => t.oncomplete?.()));
-        return t.store = { get: key => request(() => records.get(key)), put: value => records.set(value.key, value), delete: key => records.delete(key),
+        return t.store = { get: key => { reads++; return request(() => records.get(key)); }, put: value => records.set(value.key, value), delete: key => records.delete(key),
           index: () => ({ openKeyCursor: () => request(() => null) }) }, { objectStore: () => t.store, set oncomplete(f) { t.oncomplete = f; }, set onerror(f) {}, set onabort(f) {}, abort() {} }; } };
       r.onsuccess(); }); return r; } } : undefined;
-    class Worker { constructor() { workers.push(this); } postMessage(m) { this.sent = m; later(() => this.onmessage({ data: { type: "stored", key: m.key } })); } terminate() {} }
-    let cpu = 0, restored = 0;
+    class Worker { constructor() { workers.push(this); } postMessage(m) {
+      if (m.cancelDelivery) return;
+      this.sent = m;
+      if (m.deliver) later(() => this.onmessage?.({ data: { type: "built", key: m.key, cpu: 1200, snapshot: {} } }));
+      later(() => later(() => this.onmessage?.({ data: { type: "stored", key: m.key } }))); } terminate() { this.ended = true; } }
+    let cpu = 0, restored = 0, reads = 0;
     const BL = { terrainWorker: { build, url: `/js/terrain-worker-${build.slice(0, 16)}.js` },
       buildTasks: { measure: work => { cpu += 100; return work(); }, get cpu() { return cpu; } }, models: { withScope: (scope, work) => work() },
       terrain: { hasIsland: () => false, restoreIslandSnapshot: () => { restored++; } } };
-    const context = { window: { BL, indexedDB }, Worker, URL, DOMException, location: { origin: "https://oogabooga.land" }, setTimeout, clearTimeout };
+    const context = { window: { BL, indexedDB }, Worker, URL, AbortController, DOMException, location: { origin: "https://oogabooga.land" }, setTimeout, clearTimeout };
     runInNewContext(source, context);
-    return { cache: BL.terrainCache, workers, restored: () => restored };
+    return { cache: BL.terrainCache, workers, restored: () => restored, reads: () => reads };
   };
   const options = { seed: 1, roofHole: null }, key = `${build}:${JSON.stringify(options)}`;
+  // The page's head starts the island before the game's own script arrives (terrain-start.js); boot must take that one
+  // read or that one Worker, and never start another beside it.
+  {
+    const until = async (done) => { for (let n = 0; n < 200 && !done(); n++) await new Promise(next => setImmediate(next)); return done(); };
+    const cold = boot(new Map());
+    cold.cache.start(options);
+    const early = await until(() => cold.workers.length === 1), missed = await cold.cache.prepare(options, "hub");
+    const taken = await cold.cache.fill(null, true).then(() => cold.cache.prepare(options, "hub"));
+    const stored = await until(() => cold.cache.stats.stored === 1);
+    const warmRecords = new Map([[key, { key, build, cpu: 1200, used: 1, snapshot: {} }]]), warm = boot(warmRecords);
+    warm.cache.start(options); warm.cache.start(options);
+    const warmed = await warm.cache.prepare(options, "hub");
+    const other = boot(new Map());
+    other.cache.start(options);
+    await until(() => other.workers.length === 1);
+    const mismatch = await other.cache.prepare({ seed: 2, roofHole: null }, "hub"), dropped = other.workers[0].ended === true;
+    await other.cache.fill();
+    // A page that opens somewhere else never asks for it: the end of its boot (`discard`) must end the Worker.
+    const unused = boot(new Map());
+    unused.cache.start(options);
+    await until(() => unused.workers.length === 1);
+    unused.cache.discard();
+    const ended = unused.workers[0].ended === true;
+    record("terrain cache: an island started from the page's head is the one boot takes, a saved one read once, a missing one from the Worker already building it, and one for another island, or that no boot took, is ended (rule: two Workers would build it twice)",
+      early && missed === false && taken === true && cold.workers.length === 1 && cold.workers[0].sent.deliver === true && cold.restored() === 1 && stored
+        && warmed === true && warm.workers.length === 0 && warm.reads() === 1 && mismatch === false && dropped && ended && other.workers.length === 2 && other.workers[1].sent.key === `${build}:${JSON.stringify({ seed: 2, roofHole: null })}`,
+      JSON.stringify({ early, missed, taken, workers: cold.workers.length, stats: cold.cache.stats, warmed, reads: warm.reads(), mismatch, dropped, ended, others: other.workers.length }));
+  }
   const records = new Map(), miss = boot(records);
   const missed = await miss.cache.prepare(options, "hub"), started = miss.workers.length, filling = miss.cache.fill();
   await filling;
@@ -63210,15 +63333,17 @@ const terrainWaitChecks = async () => {
   // The Worker itself, its storage working or refusing: a boot that waited is owed the island either way.
   const worker = async (stores, deliver) => {
     const posts = [], self = { postMessage: m => posts.push(m), close() {} }, build = "a".repeat(64), options = { seed: 1, roofHole: null };
+    let before = -1;
     self.BL = { terrain: { islandSnapshotSteps: () => ({ next: () => ({ done: true, value: {} }) }) }, models: { withScope: (scope, work) => work() },
-      terrainPack: { pack: () => ({ packed: new Uint8Array(4) }) }, terrainCache: { write: async () => { if (!stores) throw new Error("Storage refused"); } } };
-    runInNewContext(readFileSync(join(root, "src/js/terrain-worker.js"), "utf8"), { self, window: self, performance });
+      terrainPack: { pack: () => ({ packed: new Uint8Array(4) }) }, terrainCache: { write: async () => { before = posts.length; if (!stores) throw new Error("Storage refused"); } } };
+    runInNewContext(readFileSync(join(root, "src/js/terrain-worker.js"), "utf8"), { self, window: self, performance, setTimeout });
     await self.onmessage({ data: { key: `${build}:${JSON.stringify(options)}`, build, options, deliver } });
-    return posts.length === 1 && { type: posts[0].type, island: !!posts[0].snapshot };
+    return { types: posts.map(post => post.type).join(), islands: posts.filter(post => post.snapshot).length, first: !!posts[0].snapshot, before };
   };
   const kept = await worker(true, true), refused = await worker(false, true), idle = await worker(false, false);
-  record("terrain cache: a Worker whose storage refuses the island still hands it to a boot that is waiting, and reports a failure when nobody is",
-    kept.type === "stored" && kept.island && refused.type === "stored" && refused.island && idle.type === "error" && !idle.island, JSON.stringify({ kept, refused, idle }));
+  record("terrain cache: a Worker hands its island to a waiting boot before it starts saving it, so storage that is slow or refuses costs that boot nothing, and reports a failure when nobody is waiting",
+    kept.types === "built,stored" && refused.types === "built,error" && [kept, refused].every(r => r.first && r.islands === 1 && r.before === 1)
+      && idle.types === "error" && idle.islands === 0, JSON.stringify({ kept, refused, idle }));
 };
 // The Worker snapshot and direct build share ground and collision queries. The directly built island
 // must keep its golden digest, and the snapshot's queries, rehydrated after a structured clone (the Worker's and
@@ -66759,6 +66884,8 @@ record("character visibility source bakes: ownership wrappers share exact immuta
   })();
   record("camera hiding: a head held by two owners stays hidden until both let go, in either order, and shows as it was before", heads.join() === "true,false,true,false,false,true", heads.join());
   const storage = await visibilityStorageProof({ compact: true, deferred: true });
+  record("outline cadence: at 30 frames a second and up the outlines recompute 15 times a second, and below that every second frame (regression: at 10 fps they recomputed every frame and held it there)",
+    Math.abs(storage.cadences[0] - 15) <= 3 && Math.abs(storage.cadences[1] - 30) <= 3 && [2, 3].every(i => Math.abs(storage.cadences[i] - 30) <= 3), JSON.stringify(storage.cadences));
   record("visibility storage: exact source doubles and signed zero survive queries, demand and bounded screen BVHs", storage.lazyContours && storage.exact && storage.unchanged && storage.bounded && storage.tightBacking && storage.storage && storage.demand && storage.nearBounds && storage.nearCases > 100 && storage.boundaryHits > 0 && storage.disposed && storage.values > 600, JSON.stringify(storage));
   record("visibility shared BVH: object-guide columns reuse the character mesh's exact typed arrays", storage.sharedIdentity, JSON.stringify(storage));
   record("visibility cover faces: degenerate fans keep placeholders and later valid triangles retain their cover mapping", storage.coverAlignment, JSON.stringify(storage));
@@ -68347,21 +68474,20 @@ const unitChecks = async () => {
   }
 
   {
-    const M = BL.models, factory = BL.caves.slots.find(slot => slot.scene === "factory");
-    const homeOptions = { seed: 1, roofHole: { id: factory.id, ...BL.factoryModels.ROOF_TUBE } };
+    const M = BL.models, homeOptions = BL.caves.islandOptions();
     M.setScope("hub"); const home = BL.terrain.island(homeOptions);
-    M.setScope("drop"); const bare = BL.terrain.island({ seed: 1 });
-    M.setScope("orbit"); const shared = BL.terrain.island({ seed: 1 }) === bare;
-    M.release("drop", ["hub", "orbit"]);
-    const keptNext = BL.terrain.island({ seed: 1 }) === bare;
-    M.release("orbit", ["hub"]);
-    M.setScope("hub"); const keptHome = BL.terrain.island(homeOptions) === home;
-    M.setScope("drop"); const rebuilt = BL.terrain.island({ seed: 1 });
-    const same = rebuilt.geometry.faces.length === bare.geometry.faces.length && rebuilt.geometry.verts.length === bare.geometry.verts.length
-      && [[0, 0], [12, 8], [-20, 14]].every(([x, z]) => rebuilt.surfaceAt(x, z) === bare.surfaceAt(x, z));
-    M.release("drop", ["hub"]); M.release("hub", []); M.setScope(null);
-    record("terrain residency: the roof-open hub stays cached, Drop and Orbit share their own live key, and their last departure releases that graph without changing its rebuilt shape", shared && keptNext && keptHome && rebuilt !== bare && same,
-      JSON.stringify({ shared, keptNext, keptHome, rebuilt: rebuilt !== bare, same }));
+    // What each game asks for itself, through its own sliced build.
+    const visit = (id) => { M.setScope(id); const steps = BL.scenes[id].buildSteps({}); let step; do step = steps.next(); while (!step.done); return step.value; };
+    const drop = visit("drop"), orbit = visit("orbit"), adopted = drop === home && orbit === home;
+    M.release("hub", ["drop", "orbit"]);
+    const kept = visit("orbit") === home;
+    M.release("drop", ["orbit"]); M.release("orbit", []);
+    const rebuilt = visit("drop");
+    const same = rebuilt.geometry.faces.length === home.geometry.faces.length && rebuilt.geometry.verts.length === home.geometry.verts.length
+      && [[0, 0], [12, 8], [-20, 14]].every(([x, z]) => rebuilt.surfaceAt(x, z) === home.surfaceAt(x, z));
+    M.release("drop", []); M.setScope(null);
+    record("terrain residency: Drop and Orbit adopt the hub's own island instead of building another, hold it after the hub lets go, and the last departure releases it without changing its rebuilt shape", adopted && kept && rebuilt !== home && same,
+      JSON.stringify({ adopted, kept, rebuilt: rebuilt !== home, same }));
   }
 };
 

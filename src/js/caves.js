@@ -23,5 +23,12 @@
     slot("c5", null, "headquarters", "Headquarters"),
     slot("c930"), slot("c1030"), slot("c130"), slot("c230")
   ];
-  BL.caves = { slots, gate: { name: "The old gate" } };
+  // The home island as every scene that stands on it builds it, the factory chimney's roof opening included: the terrain
+  // cache keys on these options, so a scene that asks for any other island builds a second one.
+  const ROOF_TUBE = { x: 0, z: -2, height: 1.6, radius: 0.29 };
+  const islandOptions = () => {
+    const factory = slots.find(slot => slot.status === "open" && slot.scene === "factory");
+    return { seed: 1, roofHole: factory ? { id: factory.id, ...ROOF_TUBE } : null };
+  };
+  BL.caves = { slots, ROOF_TUBE, islandOptions, gate: { name: "The old gate" } };
 })();

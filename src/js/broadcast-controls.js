@@ -138,12 +138,12 @@
       clear(); dialog.close(); picture.width=picture.height=1;
       window.removeEventListener("resize",layout); window.removeEventListener("blur",clear);
     };
-    const draw = source => {
+    const draw = (frame,source) => {
       if (picture.width!==source.width || picture.height!==source.height) {
         picture.width=source.width; picture.height=source.height;
         ratio=picture.width/picture.height; layout();
       }
-      ctx.drawImage(source,0,0);
+      ctx.drawImage(frame,0,0,picture.width,picture.height);
     };
     const status = (r,available,issue) => {
       const n=Math.round(r), chosen=+mount.value;
