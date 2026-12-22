@@ -366,22 +366,10 @@
       if (front - rear >= .95 * (body.max[0] - body.min[0]) && mid - reach >= rear && mid + reach <= front) return jets;
     }
     // Slice the torso at the waist. Ears, muzzle and tail never size the belt.
-    const z = (front + rear) / 2, v = n.geometry.verts;
     if (front <= rear) return null;
-    let width = 0, low = Infinity, high = -Infinity;
-    for (const face of n.geometry.faces) {
-      const ids = face.i;
-      for (let i = 0, j = ids.length - 1; i < ids.length; j = i++) {
-        const a = ids[j] * 3, b = ids[i] * 3;
-        if ((v[a+2] < z) === (v[b+2] < z)) continue;
-        const t = (z - v[a+2]) / (v[b+2] - v[a+2]), y = lerp(v[a+1], v[b+1], t);
-        width = Math.max(width, Math.abs(lerp(v[a], v[b], t)));
-        low = Math.min(low, y); high = Math.max(high, y);
-      }
-    }
-    const size = width / .25, depth = (high - low) / .34;
-    // Leave a collar radius beyond each side of the tank for leg swing.
-    if (!(size > 0 && depth > 0) || front - rear < .288 * size || high > pet.saddle.y + .04) return null;
+    const z = (front + rear) / 2, jets = BL.reptilePets.waistJets(n.geometry, z, front - rear);
+    if (!jets || jets.high > pet.saddle.y + .04) return null;
+    const { size, depth, high } = jets;
     // character-baked validates reach from the pet's origin. The plume extends down
     // toward the feet, so charging its whole length above the back rejects deep chests.
     // Without an anchor the top of the mesh is a lower bound on its validated radius.
@@ -390,7 +378,7 @@
     if (Math.hypot(.40 * size, vertical, Math.abs(z) + .072 * size) > reach) return null;
     pack.position.y = high; pack.position.z = z;
     pack.scale.x = pack.scale.y = size; pack.scale.z = depth;
-    return BL.reptilePets.waistJets();
+    return jets;
   };
   // Use the authored pack anchor or sit on top of the rendered mesh.
   const fitPetPack = pet => {

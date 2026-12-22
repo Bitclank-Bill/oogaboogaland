@@ -23147,7 +23147,9 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     torso.legs.forEach((leg, i) => { leg.position.z = i < 2 ? .29 : -.26; });
     torso.packAt = { y: .785, z: -.078, scale: .45 };
     BL.crew.refreshPet(dog.cave, torso);
-    const deep = dog.pet.jets?.along === 0;
+    // The belt must pass under the belly, not disappear into it. The nozzles sit above it.
+    const belt = dog.pet.pack, bottom = belt.position.y - BL.scene.boundsOf(belt.geometry).max[2] * belt.scale.z;
+    const deep = dog.pet.jets?.along === 0 && bottom < BL.scene.boundsOf(torso.geometry).min[1];
     delete torso.packAt;
     BL.crew.refreshPet(dog.cave, torso);
     const automatic = dog.pet.jets?.along === 0;
