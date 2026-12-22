@@ -13229,8 +13229,8 @@
       cloudHopper?.active ? "Not during Cloud Hopper" : gameMode ? "Not while a game runs" : clankerPlay?.active ? "Duels are fought as an Ooga"
         : !pilot.player ? "Drive your Ooga to duel" : pilot.player.camp.seat ? "Get up first" : pilot.player.health.stunned ? "Catch your breath first" : "" });
     shared.onSwing = (cave, charge) => { duels.swing(cave, charge); physicsSwing(cave, charge); };
+    shared.onPlayerShot = duels.shot;
     shared.onShot = (cave, from, to) => {
-      duels.shot(cave, from, to);
       npcSync.recordShot(cave, from, to);
       // The visitor's own banana through the hammock rocks it; the crew's and work shots never do.
       if (!gameMode && cave === pilot.player) hitHammocks(from.x, from.y, from.z, to.x, to.y, to.z);

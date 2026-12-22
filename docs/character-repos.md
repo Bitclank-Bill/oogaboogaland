@@ -148,6 +148,23 @@ fields stay inert even if the engine later adds a trait with the same name.
 Only the island's reviewed character definitions can supply work roles,
 fuel settings or special weapon and movement rules.
 
+### Gameplay measurements
+
+An Ooga moves in the same cylinder whatever the design, 1.6 m high and
+0.3 m in radius, measured from the feet. Walking, jumping under a roof,
+collecting gear and reloading use that body. Personal clubs have 1.6 m
+of reach. A weapon issued by the Keep uses its own reach. The island
+tests the line of fire from 1.2 m above the feet and draws the round
+from the rifle. Duel hits use the same cylinder and head boundary for
+everyone. Ghost Hunt places the monkeys' shots independently of the
+height in a player's pose.
+
+The camera, portraits, seated poses, equipment, effects and nameplates
+still fit the drawing. Players can stand on the visible tops of other
+players' heads. Animals ridden as mounts keep their own clearance.
+An oversized hat can pass through a low ceiling and a shot through its
+brim alone misses. Extending the legs gives no extra reach.
+
 ### Reviewing extensions
 
 - Keep each new setting in a versioned data format. Check allowed fields, types,

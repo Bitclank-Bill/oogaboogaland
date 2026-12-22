@@ -1457,7 +1457,11 @@
   };
   // Standing and moving Oogas share one island cylinder, anchored at the
   // feet. Hats, extensions and live swaps change only the measured drawing.
-  const PLAY_BODY = Object.freeze({ height: 1.6, radius: 0.3 });
+  const PLAY_BODY = Object.freeze({ height: 1.6, radius: 0.3, shoulder: 1.2, reach: 1.6 });
+  const playOrigin = (out, cave) => {
+    const p = cave.root.position;
+    return setVec(out, p.x, p.y - cave.baseY + PLAY_BODY.shoulder, p.z);
+  };
   // Cache the head's full pitch envelope for fitting and presentation.
   const bodyHeightOf = (cave) => {
     BL.scene.updateWorld(cave.root);
@@ -5041,13 +5045,18 @@
     const weaponCover = { node: null, owner: null, x: 0, y: 0, z: 0, distance: 0, type: "none" };
     const weaponStart = { x: 0, y: 0, z: 0 };
     const weaponOrigin = (out, cave = player, melee = false) => {
+      if (melee) return playOrigin(out, cave);
       BL.scene.updateWorld(cave.root);
-      const node = melee ? cave.parts.armR : cave.parts.gun, h = cave.traits.height;
-      math.mat4.transformPoint(MUZZLE, node.world, 0, melee ? 0 : GUN_MUZZLE_Y * h, melee ? 0 : GUN_MUZZLE_Z * h);
+      const h = cave.traits.height;
+      math.mat4.transformPoint(MUZZLE, cave.parts.gun.world, 0, GUN_MUZZLE_Y * h, GUN_MUZZLE_Z * h);
       return setVec(out, MUZZLE[0], MUZZLE[1], MUZZLE[2]);
     };
-    // A weapon drawn smaller than it strikes gives its own `reach` (keep-models.js `heldWeapon`).
-    const meleeReach = (cave = player) => Math.hypot(0.625, 0.15) * cave.traits.height + (cave.parts.club.geometry.reach || BL.scene.boundsOf(cave.parts.club.geometry).max[1]);
+    // Only a scene-issued weapon (the Keep) can set a different reach.
+    const meleeReach = (cave = player) => {
+      if (!cave.placeClub) return PLAY_BODY.reach;
+      const geometry = cave.placeClub.geometry;
+      return Math.hypot(0.625, 0.15) + (geometry.reach || BL.scene.boundsOf(geometry).max[1]);
+    };
     const findMeleeTarget = (cave) => {
       const hit = cave.weapon.meleeTarget;
       if (!weaponContactsEnabled() || !ctx.meleeTarget || !ctx.meleeTarget(hit, cave) || !weaponContactAllowed(hit)) hit.node = hit.owner = null;
@@ -5055,6 +5064,7 @@
     const weaponContactClear = (from, hit, melee = false) => {
       if (melee && input.weaponTargets) {
         const dx = hit.x - from.x, dy = hit.y - from.y, dz = hit.z - from.z, distance = Math.hypot(dx, dy, dz);
+        if (distance > meleeReach() + 0.1) return false;
         if (distance > 1e-6 && input.weaponTargets.ray(weaponCover, from.x, from.y, from.z, dx / distance, dy / distance, dz / distance, distance + 1e-5, player, combatEnabled ? null : ctx.weaponInteraction)) {
           if (weaponCover.owner !== hit.owner && (!hit.owner.cave || weaponCover.owner.cave !== hit.owner.cave)) return false;
           // A club can touch several faces of the same object at once. Test
@@ -5083,7 +5093,7 @@
       const w = cave.weapon, hit = w.meleeTarget;
       if (!hit.node) return false;
       const dx = hit.x - weaponStart.x, dy = hit.y - weaponStart.y, dz = hit.z - weaponStart.z, distance = Math.hypot(dx, dy, dz);
-      if (!weaponContactAllowed(hit) || !input.weaponTargets.valid(hit, cave) || distance > meleeReach(cave) + 0.1 || !weaponContactClear(weaponStart, hit, true)) {
+      if (!weaponContactAllowed(hit) || !input.weaponTargets.valid(hit, cave) || !weaponContactClear(weaponStart, hit, true)) {
         hit.node = hit.owner = null;
         return false;
       }
@@ -5133,7 +5143,7 @@
       const cave = player; if (!(combatEnabled || weaponsEnabled && ctx.tomatoContact) || !cave || cave.grabbedBy || throwCooldown > 0 || cave.health.stunned || cave.state === "sleeping") return false;
       if (!tomatoGeometry) tomatoGeometry = models.merge(models.box({ w: .28, h: .24, d: .28, color: "#e34d32" }), models.box({ w: .13, h: .07, d: .13, color: "#578544", offset: { x: 0, y: .15, z: 0 } }));
       const b = bulletPool[bulletIdx++ % bulletPool.length], p = cave.root.position;
-      setVec(b.from, p.x, p.y + cave.traits.height * .45, p.z);
+      playOrigin(b.from, cave);
       if (ctx.aimTarget) ctx.aimTarget(b.to); else setVec(b.to, p.x + Math.sin(cave.root.rotation.y) * 16, b.from.y, p.z + Math.cos(cave.root.rotation.y) * 16);
       const dx = b.to.x - b.from.x, dy = b.to.y - b.from.y, dz = b.to.z - b.from.z, k = Math.min(1, 22 / (Math.hypot(dx, dy, dz) || 1));
       setVec(b.to, b.from.x + dx * k, b.from.y + dy * k - 1.4, b.from.z + dz * k);
@@ -5150,6 +5160,7 @@
     // Doorway sweeps and ghost tracks show only the flight. The host records it for followers like any
     // other visual replay, with no hits, reach or reactions.
     const visibleWorkShot = (cave) => cave.ghostTrack || cave.work.phase === "shoot" && workSites?.[cave.work.site]?.aimLoops;
+    const shotStart = { x: 0, y: 0, z: 0 };
     const fireBullet = (cave, spot) => {
       if (cave.nonInteractive) {
         if (!visibleWorkShot(cave)) return;
@@ -5172,7 +5183,10 @@
       const h = cave.traits.height;
       BL.scene.updateWorld(cave.root);
       math.mat4.transformPoint(MUZZLE, cave.parts.gun.world, 0, GUN_MUZZLE_Y * h, GUN_MUZZLE_Z * h);
-      const from = setVec(bullet.from, MUZZLE[0], MUZZLE[1], MUZZLE[2]);
+      // Test aim, cover and competitive hits from the island shoulder. The
+      // visible round and its replay still leave the fitted muzzle.
+      const muzzle = setVec(bullet.from, MUZZLE[0], MUZZLE[1], MUZZLE[2]);
+      const from = cave === player ? playOrigin(shotStart, cave) : muzzle;
       const to = setVec(bullet.to, spot.x, spot.y === undefined ? groundAt(spot.x, spot.z) + 0.75 : spot.y, spot.z);
       bullet.workShot = cave !== player && !!workBodyTarget && cave.weapon.burstWork;
       bullet.site = cave.work.site;
@@ -5202,15 +5216,16 @@
         }
         to.x = lerp(from.x, to.x, lo); to.y = lerp(from.y, to.y, lo); to.z = lerp(from.z, to.z, lo);
       }
-      aimRound(node, to.x - from.x, to.y - from.y, to.z - from.z);
-      setVec(node.position, from.x, from.y, from.z);
+      aimRound(node, to.x - muzzle.x, to.y - muzzle.y, to.z - muzzle.z);
+      setVec(node.position, muzzle.x, muzzle.y, muzzle.z);
       node.visible = true;
       bullet.life = 0.22;
       bullet.source = cave; bullet.feedback = false; bullet.visual = false;
       // The room's NPC host records each shot for the pages following it (npc-sync.js).
-      if (ctx.onShot) ctx.onShot(cave, from, to);
+      if (cave === player && ctx.onPlayerShot) ctx.onPlayerShot(cave, from, to);
+      if (ctx.onShot) ctx.onShot(cave, muzzle, to);
       // Other players see the visitor's own shots fly (remote-players.js replays them with no hits).
-      if (cave === player && BL.net) BL.net.sendShot(from.x, from.y, from.z, to.x, to.y, to.z);
+      if (cave === player && BL.net) BL.net.sendShot(muzzle.x, muzzle.y, muzzle.z, to.x, to.y, to.z);
     };
     // A shot replayed from the NPC host: the same flight, with no hits, no mirror crossing and no gorilla
     // impact (the host's events carry those).

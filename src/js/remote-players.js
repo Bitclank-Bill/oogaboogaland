@@ -890,6 +890,38 @@
       return true;
     };
 
+    // Combat uses a closed, upright cylinder at the feet. Keep mesh picking
+    // for clicks. Intersect the unit ray's horizontal and vertical intervals,
+    // including vertical shots, grazes and shots starting inside a body.
+    const target = (out, ox, oy, oz, dx, dy, dz, maxDistance, clear) => {
+      const { height, radius } = BL.crew.PLAY_BODY, a = dx * dx + dz * dz;
+      let best = maxDistance, owner = null;
+      for (const entry of bodies.values()) {
+        const cave = entry.cave, node = cave.root;
+        if (entry.cloud || !node.visible || node.parent !== root) continue;
+        const p = node.position, x = ox - p.x, z = oz - p.z, y = oy - (p.y - (cave.baseY || 0));
+        const c = x * x + z * z - radius * radius;
+        let lo = 0, hi = best;
+        if (a > 0) {
+          const b = x * dx + z * dz, d = b * b - a * c;
+          if (d < 0) continue;
+          const r = Math.sqrt(d);
+          lo = Math.max(lo, (-b - r) / a); hi = Math.min(hi, (-b + r) / a);
+        } else if (c > 0) continue;
+        if (dy) {
+          const bottom = -y / dy, top = (height - y) / dy;
+          lo = Math.max(lo, Math.min(bottom, top)); hi = Math.min(hi, Math.max(bottom, top));
+        } else if (y < 0 || y > height) continue;
+        if (lo > hi || owner && lo === best) continue;
+        best = lo; owner = entry.pickOwner;
+      }
+      const near = Math.max(0, best - PICK_MARGIN);
+      if (!owner || clear && !clear(ox, oy, oz, ox + dx * near, oy + dy * near, oz + dz * near)) return missed(out);
+      out.owner = owner; out.node = owner.cave.root; out.distance = best;
+      out.x = ox + dx * best; out.y = oy + dy * best; out.z = oz + dz * best;
+      return true;
+    };
+
     // The head's top on screen and its middle across, from the corners of every visible mesh under the head as the
     // last frame drew them, through the scene's `project` (which may refuse a hidden point); false when none projects.
     let headMinX = Infinity, headMaxX = -Infinity, headTop = Infinity;
@@ -1145,7 +1177,7 @@
       out.x = entry.x; out.y = entry.y; out.z = entry.z;
       return true;
     };
-    const pool = { update, actors, pick, drawNames, measurePlate, liveGeometry, stats, setUnderlying, nameplate, plateTop, cloudSpots, cloudSpot, dispose, body: id => bodies.get(id)?.cave || null };
+    const pool = { update, actors, pick, target, drawNames, measurePlate, liveGeometry, stats, setUnderlying, nameplate, plateTop, cloudSpots, cloudSpot, dispose, body: id => bodies.get(id)?.cave || null };
     return pool;
   };
 
