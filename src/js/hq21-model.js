@@ -714,7 +714,11 @@ vec3 skyline(vec2 q,vec3 sky,float dusk){
    }
  }else if(abs(i)<1.){
    height=.304-.013*step(.77,abs(i));
-   if(abs(i-.28)<.015||abs(i+.37)<.013)height=.345;
+   // Feather the two antennae so a narrow view never samples just their tips.
+   if(y>.304&&y<.345){
+     float mast=min(abs(i-.28),abs(i+.37));
+     return mix(vec3(.15,.17,.21),sky,smoothstep(.008,.052,mast));
+   }
    side=.19+.44*step(.13,i)+.24*step(.73,abs(i));
    wall=vec3(.19,.26,.34);
    if(y>.285)wall*=.71;
