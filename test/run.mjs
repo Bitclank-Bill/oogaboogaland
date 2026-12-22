@@ -34221,7 +34221,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   await until((s) => !!s.preview);
   await click("dialog.hc-preview .hc-join-speaker");
   await showStage();
-  const requested = await until((s) => s.foot.includes("Requested · Cancel"));
+  const requested = await until((s) => s.foot.includes("Cancel request"));
   const invited = await until((s) => s.invite === 1);
   await b.screenshot(join(shots, `invite-${w}.png`));
   await click(".hc-invite .foot-primary");
@@ -34290,10 +34290,22 @@ const sharedFooter = (phone) => ({ name: "shared footer", why: "rule: the lowest
       const r = foot.getBoundingClientRect();
       return { owner: r.height ? foot.parentElement.dataset.panel : "", unique: document.querySelectorAll(".sheet .panel-foot").length === 1,
         row: buttons.every(b => { const box = b.getBoundingClientRect(); return box.top === r.top && box.height === r.height && box.left >= r.left && box.right <= r.right; }),
+        positions: buttons.map(b => [b.offsetLeft, b.offsetWidth]).join(), disabled: buttons.map(b => b.disabled ? 1 : 0).join(""),
         actions: buttons.map(b => b.getAttribute("aria-label") || b.textContent).join(), focus: document.activeElement.id,
         bottom: Object.fromEntries([...document.querySelectorAll(".panel:not([hidden])")].filter(p => BL.sheet.visible(p)).map(p => [p.dataset.panel, p.getBoundingClientRect().bottom])) };
     })()`);
-    if (process.env.FOOTER_SCREENSHOTS) await b.screenshot(join(folder, (phone ? "phone-" : "desktop-") + name + ".png"));
+    if (process.env.FOOTER_SCREENSHOTS) {
+      const base = join(folder, (phone ? "phone-" : "desktop-") + name);
+      await b.screenshot(base + ".png");
+      if (state.owner) {
+        const clip = await b.evaluate(`(() => {
+          const r = document.getElementById("account").getBoundingClientRect();
+          return { x: r.x - 8, y: r.y - 6, width: r.width + 16, height: r.height + 12, scale: 2 / devicePixelRatio };
+        })()`);
+        const shot = await b.send("Page.captureScreenshot", { format: "png", clip });
+        writeFileSync(base + "-row.png", Buffer.from(shot.result.data, "base64"));
+      }
+    }
     return state;
   };
   await b.evaluate(`(() => {
@@ -34311,6 +34323,28 @@ const sharedFooter = (phone) => ({ name: "shared footer", why: "rule: the lowest
     window.dispatchEvent(new Event("resize"));
   })()`);
   const roster = await read("roster");
+  // Exercise the controls through their normal click handlers without capturing a real microphone.
+  await b.evaluate(`(() => {
+    const v = BL.voice, s = v.stats, saved = { toggle: v.toggle, leave: v.leave, microphone: v.microphone }, original = { ...s };
+    const paint = () => BL.hud.showAccount(BL.net.state);
+    v.microphone = () => ({ active: s.enabled, available: s.enabled, label: "Test microphone" });
+    v.toggle = () => { s.muted = s.enabled && !s.muted; s.enabled = true; paint(); };
+    v.leave = () => { Object.assign(v, saved); Object.assign(s, original); paint(); };
+  })()`);
+  await click("#account-voice");
+  const talking = await read("live");
+  await click("#account-mute");
+  const muted = await read("muted");
+  await click("#account-mute");
+  const resumed = await read("unmuted");
+  await click("#account-voice");
+  const left = await read("left");
+  record("shared footer: voice controls stay put through sign-in, join, mute, unmute and leave, with inactive inputs disabled",
+    [out, roster, talking, muted, resumed, left].every(s => s.row && s.positions === roster.positions)
+      && out.disabled === "1111" && roster.disabled === "0110" && left.disabled === roster.disabled
+      && [talking, muted, resumed].every(s => s.disabled === "0000" && s.actions.endsWith("Leave voice"))
+      && talking.actions.includes(",Mute,") && muted.actions.includes(",Unmute,") && resumed.actions === talking.actions && left.actions === roster.actions,
+    JSON.stringify({ out, roster, talking, muted, resumed, left }));
   await click("#account .oc-reaction-toggle");
   await read("reactions");
   const expanded = await b.evaluate('!!document.querySelector("#cloud-reactions .reaction-grid button").offsetWidth');
@@ -34346,9 +34380,75 @@ const sharedFooter = (phone) => ({ name: "shared footer", why: "rule: the lowest
   const bananas = await read("bananas");
   await open("cloud");
   const cloud = await read("cloud");
+  await click(".hc-chat-row");
+  await untilPage(b, 'document.querySelector("dialog.hc-preview[open] .hc-join-speaker")');
+  await b.evaluate('[...document.querySelectorAll("dialog.hc-preview button")].find(b => b.textContent === "Join as listener").click()');
+  await untilPage(b, 'BL.chatCall.state.audience.status === "live" && document.querySelector("#account .hc-ask:enabled:not([hidden])")');
+  const listener = await read("listener");
+  const picker = "#account .microphone-picker", input = ".microphone-dialog select";
+  const pickerShot = async name => {
+    if (!process.env.FOOTER_SCREENSHOTS) return;
+    const base = join(folder, (phone ? "phone-" : "desktop-") + name);
+    await b.screenshot(base + ".png");
+    const clip = await b.evaluate(`(() => {
+      const r = document.querySelector(".microphone-dialog").getBoundingClientRect();
+      return { x: r.x - 8, y: r.y - 8, width: r.width + 16, height: r.height + 16, scale: 2 / devicePixelRatio };
+    })()`);
+    const shot = await b.send("Page.captureScreenshot", { format: "png", clip });
+    writeFileSync(base + "-dialog.png", Buffer.from(shot.result.data, "base64"));
+  };
+  await click(picker);
+  await untilPage(b, 'document.querySelector(".microphone-dialog .foot-button:not(.foot-primary, [hidden])")');
+  const unopened = await b.evaluate('BL.oogaChatFixtures.rtc.stats.captures === 0');
+  await pickerShot("permission");
+  await click(".microphone-dialog .foot-button:not(.foot-primary)");
+  await untilPage(b, 'document.querySelector(".microphone-dialog select:enabled option[value=usb]")');
+  await b.evaluate(`(() => {
+    const select = document.querySelector("${input}");
+    select.value = "usb";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  await pickerShot("chosen");
+  await click(".microphone-dialog .foot-primary");
+  await untilPage(b, '!document.querySelector(".microphone-dialog")');
+  await click(picker);
+  await untilPage(b, 'document.querySelector(".microphone-dialog select")?.value === "usb"');
+  const prepared = await b.evaluate(`(() => {
+    const { captures, live, stopped } = BL.oogaChatFixtures.rtc.stats;
+    const { publishing, capturing } = BL.chatCall.media.stats;
+    return captures === 1 && stopped === 1 && !live && !publishing && !capturing && BL.chatCall.state.voice.role === "listener";
+  })()`);
+  await pickerShot("saved");
+  await click(".microphone-dialog .foot-primary");
+  await click("#account .hc-ask");
+  await untilPage(b, 'document.querySelector("#account .hc-ask").getAttribute("aria-pressed") === "true"');
+  const requested = await read("requested");
+  await untilPage(b, 'document.querySelector(".hc-invite:not(.hc-offer, [hidden])")');
+  const invited = await read("invited");
+  await click(".hc-invite .foot-primary");
+  await untilPage(b, 'BL.chatCall.state.voice.role === "speaker"');
+  const speaker = await read("speaker");
+  const joined = await b.evaluate('BL.chatCall.media.microphone().id === "usb" && BL.chatCall.state.voice.muted');
+  record("shared footer: a listener can choose an input without publishing, then join muted on that input",
+    unopened && prepared && joined, JSON.stringify({ unopened, prepared, joined }));
+  record("shared footer: a request, cancellation option, invitation and speaking occupy the same slots",
+    [listener, requested, invited, speaker].every(s => s.row && s.positions === listener.positions)
+      && listener.actions.includes("Request to speak") && requested.actions.includes("Cancel request")
+      && listener.disabled === "01000" && requested.disabled === "01000" && invited.disabled === "01010" && speaker.actions.includes("Leave voice"),
+    JSON.stringify({ listener, requested, invited, speaker }));
+  await click("#account .hc-leave");
+  await untilPage(b, '!BL.chatCall.room && document.querySelector(".hc-chats-head .foot-primary").offsetWidth');
   await click(".hc-chats-head .foot-primary");
   await click('.hc-start button[type="submit"]');
   await untilPage(b, 'document.querySelector("#cloud-messages input:enabled") && BL.chatCall.state.voice.role === "speaker"');
+  const host = await read("hosting");
+  await click("#account-mute");
+  await untilPage(b, 'document.getElementById("account-mute").dataset.mic === "live"');
+  const hostLive = await read("hosting-live");
+  record("shared footer: a host can unmute but must hand over or end the chat to leave",
+    host.row && hostLive.row && host.positions === hostLive.positions && host.actions.includes(",Unmute,") && hostLive.actions.includes(",Mute,")
+      && host.actions.endsWith("Leave voice,End chat,Leave chat") && host.disabled.endsWith("101") && hostLive.disabled.endsWith("101"),
+    JSON.stringify({ host, hostLive }));
   if (phone) {
     await b.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 720, deviceScaleFactor: 2, mobile: true });
     await untilPage(b, 'innerWidth === 320');
@@ -34381,8 +34481,8 @@ const sharedFooter = (phone) => ({ name: "shared footer", why: "rule: the lowest
   await click("#rail-menu"); await click("#game-menu-account-button");
   const actions = await b.evaluate('__footerActions.join()');
   record("shared footer: account actions go through Menu, Escape returns to the smile and a reaction sends once without lending controls to The Commons or Bananas",
-    !out.owner && expanded && escaped && actions === "login,sendReaction,logout" && roster.owner === "roster" && players.owner === "players"
-    && [roster, players, cloud].every(s => s.unique && s.row && s.actions === "Reactions,Unmute,Join voice")
+    out.owner === "roster" && expanded && escaped && actions === "login,sendReaction,logout" && roster.owner === "roster" && players.owner === "players"
+    && [roster, players, cloud].every(s => s.unique && s.row && s.actions === "Reactions,Unmute,Choose microphone,Join voice")
     && ![commons, bananas].some(s => ["chat", "bananas"].includes(s.owner)) && (!phone || !commons.owner && !bananas.owner && cloud.owner === "cloud"),
     JSON.stringify({ out, rows, commons, bananas, cloud, expanded, escaped, actions }));
 } });
@@ -62744,10 +62844,10 @@ const listenOnlyMicStatusProof = async () => {
   const blockedReturn=element("account-mute").textContent==="Voice: WebRTC blocked"&&!element("account-mute").disabled&&!!element("account-mute").title;
   voice.stats.error="";account.showAccount(live);
   const clearedReturn=element("account-mute").textContent==="Unmute"&&element("account-mute").title==="";
-  const picker=element("account-mute").picker,listenerPickerHidden=picker.hidden;
+  const picker=element("account-mute").picker,listenerPickerDisabled=!picker.hidden&&picker.disabled;
   voice.microphone=()=>({active:true,available:true,label:"USB microphone"});account.showAccount(live);
   const pickerShown=!picker.hidden&&!picker.disabled&&picker.title==="Microphone: USB microphone";
-  return {listening,listeningAlone,listeningMuted,afterDrop,speakerAlone,speakerMuted,speakerOn,back,refusedReturn,blockedReturn,clearedReturn,listenerPickerHidden,pickerShown};
+  return {listening,listeningAlone,listeningMuted,afterDrop,speakerAlone,speakerMuted,speakerOn,back,refusedReturn,blockedReturn,clearedReturn,listenerPickerDisabled,pickerShown};
 };
 
 // terrain-cache.js under an in-memory IndexedDB and a stand-in Worker: a boot miss must not start a Worker by itself (it starts

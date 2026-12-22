@@ -7154,7 +7154,7 @@
     const levelList = (row, w, owned, at, top) => {
       const toggle = row.querySelector("button[data-levels]"), ol = row.querySelector(".keep-shop-levels"), open = owned && row.dataset.open === "true";
       toggle.hidden = !owned;
-      toggle.textContent = open ? "Levels ▾" : "Levels ▸";
+      toggle.textContent = "Levels";
       toggle.setAttribute("aria-expanded", String(open));
       ol.hidden = !open;
       const key = open ? `${top}:${at}` : "";
