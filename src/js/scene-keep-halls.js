@@ -758,7 +758,7 @@
     world.pilot = null;
     if (playerName) {
       playerWorld = { level: 0, weapons: world.weapons, magazine: world.magazine };
-      const shared = { root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, onSwing: (cave, charge, step) => scene && scene.foes && scene.foes.swung(cave, charge, step), onCast: (cave, charge) => scene && scene.foes && scene.foes.cast(cave, charge, shared.aimTarget), onSpell: (cave, phase, lead) => scene && scene.foes && scene.foes.spell(cave, phase, lead), viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT,
+      const shared = { headCeiling: L.ceilingAt, root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, onSwing: (cave, charge, step) => scene && scene.foes && scene.foes.swung(cave, charge, step), onCast: (cave, charge) => scene && scene.foes && scene.foes.cast(cave, charge, shared.aimTarget), onSpell: (cave, phase, lead) => scene && scene.foes && scene.foes.spell(cave, phase, lead), viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT,
         groundAt: groundFor, walkable: walkableFor, flyable: flyableFor, ceilingAt: ceilingFor, jetpackAllowed: () => !(fud && fud.inStage), useNear };
       people = shared.crew = BL.crew.create(shared);
       world.weapons = playerWorld.weapons;
@@ -999,7 +999,7 @@
       pilot.escape();
       return true;
     }
-    return false;
+    return !leaving && BL.crew.signatureKeyDown(e, people);
   };
   const onDonation = (donation, counted = null) => {
     game.recordDonation(donation, counted && counted.exact);
@@ -1097,7 +1097,7 @@
     keeps: ["keep"],
     voiceZone: "byzantine-keep.halls",
     micKey: true,
-    controlsHelp: (touch) => { const help = pilot.controlsHelp(touch, ["jetpack"]); help.title = "Valhodl · " + help.title; help.rows.push(BL.controlsHelp.row(["1", "4"], "Choose a weapon (1 to 4)"), BL.controlsHelp.row(["tab"], "Weapon wheel · W A S D switch weapons")); return help; },
+    controlsHelp: (touch) => { const help = BL.crew.signatureHelp(pilot.controlsHelp(touch, ["jetpack"]), pilot.player, touch); help.title = "Valhodl · " + help.title; help.rows.push(BL.controlsHelp.row(["1", "4"], "Choose a weapon (1 to 4)"), BL.controlsHelp.row(["tab"], "Weapon wheel · W A S D switch weapons")); return help; },
     controlsHelpHold: (on) => { pilot.controls.reset(); pilot.setMenuOpen(on, false); },
     id: "keephalls", buildSteps: () => HM.buildSteps(), enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, stay, leave, stats, liveGeometry,
     root: null, camera: null, input: null, debug: null, agent: null, agentView: null, agentControls: null, agentHandoff: null,

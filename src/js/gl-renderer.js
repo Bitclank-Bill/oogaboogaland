@@ -133,9 +133,9 @@
   // MAX_PIXELS caps the pixel ratio to bound buffer memory.
   const MAX_PIXELS = 2.6e6;
   const DEFAULT_LIGHT = { x: 0.45, y: 0.85, z: 0.3 };
-  const DEFAULT_SKY = [0.50, 0.52, 0.58];
-  const DEFAULT_GROUND = [0.22, 0.20, 0.19];
-  const DEFAULT_SUN = [0.80, 0.74, 0.66];
+  const DEFAULT_SKY = new Float32Array([0.50, 0.52, 0.58]);
+  const DEFAULT_GROUND = new Float32Array([0.22, 0.20, 0.19]);
+  const DEFAULT_SUN = new Float32Array([0.80, 0.74, 0.66]);
   const DEFAULT_CLEAR = [0.035, 0.035, 0.04];
   const DEFAULT_SHADOW_CENTER = { x: 0, y: 1.5, z: 0 };
   const DEFAULT_MOON = { x: 0, y: -1, z: 0 };
@@ -156,7 +156,7 @@
   const NO_MIRROR_RIPPLES = new Float32Array(BL.mirrorRipples.CAPACITY * 4);
   const NO_MIRROR_BODY_WAVES = new Float32Array(BL.mirrorBody.CAPACITY * 4);
   const FOG_OFF = 1e8;
-  const LIGHT_EYE = { x: 0, y: 0, z: 0 };
+  const LIGHT_EYE = new BL.math.TransformVector({ x: 0, y: 0, z: 0 });
   // A mesh vertex in 32-bit words: its position (3 floats), its unit normal (10:10:10:2), its colour with the normal's
   // length in 32nds (4 bytes; the length marks water, lava, roads, the lake and voxel detail) and its emissive code
   // (1 float). 24 bytes against the 40 of ten floats; a mirror source adds 3 floats and a rig's joint 1.
@@ -3193,7 +3193,13 @@ void main() {
     let qualityName = QUALITY[quality] ? quality : "high";
     // The explicit A/B override, under debug only, applies on every GPU and tier; rigs retain their own programs.
     const pageParams = new URLSearchParams(location.search), prepassOverride = pageParams.has("debug") ? pageParams.get("prepass") : null;
-    let collectNear = 0.2;
+    // All surfaces share the context's clear color, including mirrors and camera feeds.
+    const clearRGB = new Float64Array(3);
+    const setClearColor = (color) => {
+      if (color[0] === clearRGB[0] && color[1] === clearRGB[1] && color[2] === clearRGB[2]) return;
+      gl.clearColor(color[0], color[1], color[2], 1);
+      clearRGB[0] = color[0]; clearRGB[1] = color[1]; clearRGB[2] = color[2];
+    };
     // Firefox names the GPU in RENDERER (and warns about the debug extension); Chrome and Safari mask it there and
     // answer through the extension.
     const tileBased = tileBasedGpu(gl.getParameter(gl.RENDERER), () => {
@@ -3206,7 +3212,8 @@ void main() {
     let lost = false, lostFrames = 0;
     const size = { width: 0, height: 0 };
     const view = mat4.create();
-    const proj = mat4.create();
+    // The projection depends on aspect, field of view, near, far, ortho mix and height.
+    const proj = mat4.create(), lens = new Float64Array(6).fill(NaN);
     const viewProj = mat4.create(), eyeView = mat4.create(), eyeViewProj = mat4.create(), mirrorEyeViewProj = mat4.create();
     const lightView = mat4.create();
     const lightProj = mat4.create();
@@ -3325,7 +3332,8 @@ void main() {
     // Mineral slabs project different bounds from the same canvas. Only the first drawn record
     // owns its texture, including the small placeholder before the photograph arrives.
     let atlasRecords = new WeakMap();
-    let pictureDim = 1, pictureEye = null, pictureTime = 0;
+    let pictureDim = 1, pictureEye = null;
+    const pictureTime = new Float32Array(1);
     // The frame's fog over pictures (`pictureFog`, only with `fog`): its colour and range, which pictures otherwise do
     // without. Each picture takes it as a mesh does, less its fogPierce (`fogKeep` and the veil as `uFogPierce` has them).
     let pictureFog = false, pictureFogColor = null, pictureFogA = 0, pictureFogB = 1;
@@ -3685,7 +3693,7 @@ void main() {
       gl.bindFramebuffer(gl.FRAMEBUFFER, environment.fb);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, environment.depth);
       gl.drawBuffers(DRAW_COLOR);
-      gl.clearColor(clear[0], clear[1], clear[2], 1);
+      setClearColor(clear);
       for (let face = 0; face < 6; face++) {
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, environment.tex, 0);
         gl.clear(gl.COLOR_BUFFER_BIT);
@@ -3863,6 +3871,11 @@ void main() {
       // The wide bloom level at an eighth of the frame gives lamps the broad halo the quarter level cannot.
       f.wideW = Math.max(1, bw >> 1);
       f.wideH = Math.max(1, bh >> 1);
+      // Bloom offsets only depend on the target sizes, which stay fixed until the next resize.
+      if (settings.bloom) f.blurSteps = new Float32Array([
+        1.4 / bw, 0, 0, 1.4 / bh, 2.2 / bw, 0, 0, 2.2 / bh,
+        1.6 / f.wideW, 0, 0, 1.6 / f.wideH, 2.8 / f.wideW, 0, 0, 2.8 / f.wideH
+      ]);
       f.wide = settings.bloom ? [target(f.wideW, f.wideH, gl.RGBA8), target(f.wideW, f.wideH, gl.RGBA8)] : null;
       f.shaftW = Math.max(1, pw >> 1);
       f.shaftH = Math.max(1, ph >> 1);
@@ -3978,6 +3991,12 @@ void main() {
       rec.instanceBuffer = buffer;
       rec.instanceFirst = first;
     };
+    // Keep this copy independent of stream growth and records settling on
+    // the GPU. Only the live prefix belongs to the current frame.
+    const copyInstances = (dst, offset, src, count) => {
+      if (count === src.length) dst.set(src, offset);
+      else for (let k = 0; k < count; k++) dst[offset + k] = src[k];
+    };
     const flushInstanceStream = () => {
       const stream = instanceStream, minimum = INSTANCE_FLOATS * 256;
       let need = 0, total = 0, extra = 0;
@@ -4027,8 +4046,7 @@ void main() {
         const offset = rec.streamFirst * INSTANCE_FLOATS;
         // Borrow batch storage only during this copy; no alias survives a frame or overwrites the caller's array.
         // Copy only live floats without allocating a subarray view for every record.
-        if (count === source.length) stream.data.set(source, offset);
-        else for (let k = 0; k < count; k++) stream.data[offset + k] = source[k];
+        copyInstances(stream.data, offset, source, count);
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, stream.buffer);
       // bufferData with a live source span replaces storage in one call. A second pose
@@ -4601,7 +4619,7 @@ void main() {
       let rec = records.get(geometry);
       if (!rec) {
         const ibo = gl.createBuffer();
-        rec = { geometry, ibo, instanceBuffer: ibo, instanceFirst: 0, instanceChanged: 0, instanceCount: 0, streaming: false, streamFirst: 0, streamFrame: -1, streamSlots: 0, streamLayout: 0, capacity: 0, mesh: upload ? upload(ibo) : geometry.meshRig ? buildRigPart(geometry.meshRig, ibo) : buildMeshPart(geometry, ibo, false, cacheUploads?.()), line: buildLinePart(geometry, ibo), nodes: [], spheres: new Float64Array(4), count: 0, viewCount: 0, drawCount: 0, cameraHiddenCount: 0, active: false, data: null, batch: null, batchVersion: -1, lightVisible: true, mirrorVisible: true, living: false, imageTexture: null, rippleBodyTexture: null, rippleBodyState: null, rippleBodyVersion: -1, shadowChanged: 0, shadowSettle: SHADOW_SETTLE, shadowCount: -1, shadowClip: NaN, shadowStatic: false, shadowBake: -1 };
+        rec = { geometry, ibo, instanceBuffer: ibo, instanceFirst: 0, instanceChanged: 0, instanceCount: 0, streaming: false, streamFirst: 0, streamFrame: -1, streamSlots: 0, streamLayout: 0, capacity: 0, mesh: upload ? upload(ibo) : geometry.meshRig ? buildRigPart(geometry.meshRig, ibo) : buildMeshPart(geometry, ibo, false, cacheUploads?.()), line: buildLinePart(geometry, ibo), nodes: [], spheres: new Float64Array(4), count: 0, viewCount: 0, drawCount: 0, cameraHiddenCount: 0, floorHiddenCount: 0, offscreen: false, instanceClip: false, livingClear: false, trimShadow: false, lightMask: null, shadowMobile: false, active: false, data: null, batch: null, batchVersion: -1, lightVisible: true, mirrorVisible: true, living: false, imageTexture: null, rippleBodyTexture: null, rippleBodyState: null, rippleBodyVersion: -1, shadowChanged: 0, shadowSettle: SHADOW_SETTLE, shadowCount: -1, shadowClip: NaN, shadowStatic: false, shadowBake: -1 };
         records.set(geometry, rec);
       }
       return rec;
@@ -4611,7 +4629,8 @@ void main() {
       for (let i = 0; i < 6; i++) {
         const row = i >> 1, sign = i & 1 ? -1 : 1, o = i * 4;
         const a = m[3] + sign * m[row], b = m[7] + sign * m[4 + row], c = m[11] + sign * m[8 + row], d = m[15] + sign * m[12 + row];
-        const len = Math.hypot(a, b, c) || 1;
+        // The entries come from a Float32 matrix. Their squares fit in a double, including subnormals.
+        const len = Math.sqrt(a * a + b * b + c * c) || 1;
         planes[o] = a / len;
         planes[o + 1] = b / len;
         planes[o + 2] = c / len;
@@ -4913,7 +4932,7 @@ void main() {
       const vy = view[1]*x+view[5]*y+view[9]*z+view[13];
       const vz = view[2]*x+view[6]*y+view[10]*z+view[14];
       // Keep spheres intersecting the near plane, crossing the eye, or carrying invalid bounds.
-      if (!(radius >= 0) || !Number.isFinite(radius) || -vz - radius <= collectNear) return Infinity;
+      if (!(radius >= 0) || !Number.isFinite(radius) || -vz - radius <= lens[2]) return Infinity;
       const w = proj[11]*vz+proj[15], dw = Math.abs(proj[11])*radius;
       const near = w-dw, far = w+dw;
       if (!(near > 0)) return Infinity;
@@ -5597,6 +5616,7 @@ void main() {
       buildFbo();
     };
     const init = () => {
+      clearRGB[0] = NaN;
       maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
       maxSamples = gl.getParameter(gl.MAX_SAMPLES);
       parallel = gl.getExtension("KHR_parallel_shader_compile");
@@ -5620,6 +5640,7 @@ void main() {
       e.preventDefault();
       crowdPage = null;
       res.projectionSets=projectionImage=res.projectionTexture=null;
+      BL.hq21?.release();
       lost = true;
       lostFrames = 0;
       destroyInstanceStream();
@@ -5871,13 +5892,19 @@ void main() {
       gl.uniform3fv(program.u.uProjectionDirection,projection.direction);
     };
     let imageTextures = 0, rippleBodyTextures = 0;
+    // The main mesh programs share these frame constants. Upload their Float32 values directly.
+    const windUniform = new Float32Array(1), fogRange = new Float32Array(2), lightingUniform = new Float32Array(4);
+    const eyeUniform = new Float32Array(3), directionUniform = new Float32Array(4), lightUniform = new Float32Array(3);
     const applyView = (program, matrix, eye) => {
       gl.uniformMatrix4fv(program.u.uViewProj, false, matrix);
-      gl.uniform3f(program.u.uEye, eye.x, eye.y, eye.z);
+      eyeUniform[0] = eye.x; eyeUniform[1] = eye.y; eyeUniform[2] = eye.z;
+      gl.uniform3fv(program.u.uEye, eyeUniform);
     };
     const applyViewDirection = (program, projection, cameraView) => {
       const depth = projection[15];
-      gl.uniform4f(program.u.uViewDirection, depth * cameraView[2], depth * cameraView[6], depth * cameraView[10], -projection[11]);
+      directionUniform[0] = depth * cameraView[2]; directionUniform[1] = depth * cameraView[6];
+      directionUniform[2] = depth * cameraView[10]; directionUniform[3] = -projection[11];
+      gl.uniform4fv(program.u.uViewDirection, directionUniform);
     };
     const applyCutaway = (program, geometry) => {
       const count = geometry?.cutawayPreserve ? 0 : cutawayCount;
@@ -6054,23 +6081,53 @@ void main() {
       }
       return res.programs.reliefImage;
     };
+    // Restore the original 3:1 atlas directly on the GPU. The relief shader still
+    // samples one texture, with no full-size intermediate canvas or CPU readback.
+    const uploadSurvey = (rec, photo, heights) => {
+      const side = Math.min(heights.width, Math.floor(maxTextureSize / 4));
+      const target = gl.TEXTURE_2D;
+      rec.imageTexture = gl.createTexture();
+      imageTextures++;
+      gl.bindTexture(target, rec.imageTexture);
+      gl.texStorage2D(target, 1 + Math.floor(Math.log2(4 * side)), gl.RGBA8, 4 * side, 3 * side);
+      const layer = (image, x, width) => {
+        // Only the HTMLImage fallback may still exceed the hardware limit.
+        if (image.width !== width || image.height !== 3 * side) {
+          const scaled = document.createElement("canvas");
+          scaled.width = width; scaled.height = 3 * side;
+          scaled.getContext("2d").drawImage(image, 0, 0, width, scaled.height);
+          image = scaled;
+        }
+        gl.texSubImage2D(target, 0, x, 0, gl.RGBA, gl.UNSIGNED_BYTE, image);
+      };
+      layer(photo, 0, 3 * side);
+      layer(heights, 3 * side, side);
+      gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.generateMipmap(target);
+    };
     // Decode the large floor survey off the draw path. A released scene or
     // restored context no longer owns this record. The normal image path
     // remains available when a browser cannot decode a bitmap.
     const prepareSurvey = async (rec, surface) => {
-      if (typeof createImageBitmap !== "function") { surface.asset.load(); return; }
+      if (typeof createImageBitmap !== "function") { surface.asset.load(); surface.asset.heights(); return; }
       rec.decoding = true;
-      let bitmap;
-      try { bitmap = await surface.asset.bitmap(maxTextureSize); }
-      catch { if (!lost && records.get(rec.geometry) === rec) surface.asset.load(); return; }
+      let layers;
+      try { layers = await surface.asset.bitmap(maxTextureSize); }
+      catch {
+        if (!lost && records.get(rec.geometry) === rec) { surface.asset.load(); surface.asset.heights(); }
+        return;
+      }
       finally { rec.decoding = false; }
       try {
         if (lost || records.get(rec.geometry) !== rec || rec.imageTexture) return;
         gl.activeTexture(gl.TEXTURE6);
-        uploadCanvas(rec, { pixelScreen: true, smooth: true }, bitmap, 0);
+        uploadSurvey(rec, layers[0], layers[1]);
       } finally {
         if (!lost) gl.activeTexture(gl.TEXTURE0);
-        bitmap.close();
+        for (const layer of layers) layer.close();
       }
     };
     // A picture its owner can paint again (`dropPicture`) is let go once its texture is up; `fallback` repaints it for a
@@ -6087,6 +6144,8 @@ void main() {
       const dynamic = surface.dynamic === true;
       let ready = dynamic ? image.readyState >= 2 && !image.seeking && image.videoWidth > 0 && image.videoHeight > 0
         && image.videoWidth <= 1280 && image.videoHeight <= 720 : surface.asset ? image.complete && image.naturalWidth : image.width && image.height;
+      const heights = surface.nadir && image !== DROPPED ? surface.asset.heights() : null;
+      if (heights) ready = ready && heights.complete && heights.naturalWidth;
       const source = dynamic ? image.currentSrc || image.src : "";
       if (dynamic && rec.imageBlocked && (rec.imageBlocked !== image || rec.imageBlockedSource !== source)) {
         rec.imageBlocked = null; rec.imageBlockedSource = ""; surface.mediaErrorCode = "";
@@ -6095,20 +6154,12 @@ void main() {
       gl.activeTexture(gl.TEXTURE6);
       try {
         if (surface.pixelScreen) uploadCanvas(rec, surface, image, surface.version);
+        else if (!rec.imageTexture && ready && heights) uploadSurvey(rec, image, heights);
         else if (!rec.imageTexture && ready) {
           rec.imageTexture = gl.createTexture();
           imageTextures++;
           gl.bindTexture(gl.TEXTURE_2D, rec.imageTexture);
-          let upload = image;
-          if (surface.nadir) {
-            const limit = maxTextureSize;
-            if (image.width > limit) {
-              upload = document.createElement("canvas");
-              upload.width = limit; upload.height = Math.round(image.height * limit / image.width);
-              upload.getContext("2d").drawImage(image, 0, 0, upload.width, upload.height);
-            }
-          }
-          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, upload);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
           if (dynamic) {
             rec.imageElement = image;
             rec.imageTime = image.currentTime;
@@ -6153,7 +6204,7 @@ void main() {
         bindGlazing(rec, material);
         gl.uniform1i(p.u.uReliefMap,11);
         gl.uniform3fv(p.u.uFire,material.fire); gl.uniform1f(p.u.uSkyGain,material.sky);
-        gl.uniform1f(p.u.uTime,pictureTime);
+        gl.uniform1fv(p.u.uTime, pictureTime);
       }
       if (surface.nadir) gl.uniform2fv(p.u.uNadir, surface.nadir);
       gl.uniform1i(p.u.uImage, 6);
@@ -6794,7 +6845,7 @@ void main() {
       gl.depthFunc(gl.LESS);
     };
     const fartherMirrorFrostFirst = (a, b) => b.mirrorFrostOrder - a.mirrorFrostOrder;
-    const renderMirrorCapture = (clear, sky, ground, direct, directStrength, ambientFloor, diffuseFloor, shadowStrength, shadowFloor, shadowBias, lx, ly, lz, sh, lights, lightCount, skyOn, fog, fogNear, fogFar, matrix, spotLight, blacklight, environmentFace = -1, target = mirror) => {
+    const renderMirrorCapture = (clear, sky, ground, direct, directStrength, ambientFloor, diffuseFloor, shadowStrength, shadowFloor, shadowBias, sh, lights, lightCount, skyOn, fog, fogNear, fogFar, matrix, spotLight, blacklight, environmentFace = -1, target = mirror) => {
       const cube = environmentFace >= 0;
       if (target !== mirror) ensureReflectorTarget(target);
       else if (!cube) ensureMirrorTarget();
@@ -6814,7 +6865,7 @@ void main() {
       gl.viewport(0, 0, captureWidth, captureHeight);
       gl.enable(gl.SCISSOR_TEST);
       gl.scissor(0, 0, captureWidth, captureHeight);
-      gl.clearColor(clear[0], clear[1], clear[2], 1);
+      setClearColor(clear);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.disable(gl.SCISSOR_TEST);
       const captureLights = lightsInView(lights, lightCount, MIRROR_FRUSTUM);
@@ -6829,7 +6880,7 @@ void main() {
         applyView(mp, mirrorEyeViewProj, mirrorEye);
         gl.uniformMatrix4fv(mp.u.uLightViewProj, false, lightViewProj);
         applyViewDirection(mp, mirrorProj, mirrorView);
-        gl.uniform3f(mp.u.uLightDir, lx, ly, lz);
+        gl.uniform3fv(mp.u.uLightDir, lightUniform);
         gl.uniform3fv(mp.u.uSky, sky);
         gl.uniform3fv(mp.u.uGround, ground);
         gl.uniform3fv(mp.u.uSun, direct);
@@ -7241,6 +7292,65 @@ void main() {
       countDraw(3, 1);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
+    // A tracking camera and a following shadow can move without turning. Keep the
+    // unrounded basis so dot products use the same precision as a fresh lookAt.
+    const viewBasis = new Float64Array(22), lightBasis = new Float64Array(22);
+    const followView = (basis, out, eye, target, up) => {
+      const x = eye.x - target.x, y = eye.y - target.y, z = eye.z - target.z;
+      if (!basis[15] || !Object.is(x, basis[16]) || !Object.is(y, basis[17]) || !Object.is(z, basis[18]) ||
+          !Object.is(up.x, basis[19]) || !Object.is(up.y, basis[20]) || !Object.is(up.z, basis[21])) {
+        mat4.lookAt(basis, eye, target, up);
+        basis[16] = x; basis[17] = y; basis[18] = z;
+        basis[19] = up.x; basis[20] = up.y; basis[21] = up.z;
+      } else {
+        for (let i = 0; i < 3; i++) basis[12 + i] = -(basis[i] * eye.x + basis[4 + i] * eye.y + basis[8 + i] * eye.z);
+      }
+      for (let i = 0; i < 16; i++) out[i] = basis[i];
+    };
+    const lightLength = new Float64Array(1);
+    const shadowProjection = (sh, shadowCenter, shadowExtent, light) => {
+      const llen = Math.sqrt(light.x * light.x + light.y * light.y + light.z * light.z) || 1;
+      const lx = light.x / llen, ly = light.y / llen, lz = light.z / llen;
+      lightUniform[0] = lx; lightUniform[1] = ly; lightUniform[2] = lz;
+      // Set the light back far enough to bracket the shadowed volume.
+      const lightDist = shadowExtent * 1.8, lightDepth = shadowExtent * 1.5;
+      // The shadow matrix takes the light direction on a grid of 1/size per axis so the static map can hold: a turn
+      // of d radians moves a point at the shadow extent E by E*d in light space and a texel is 2E/size, so the grid's
+      // worst turn (sqrt(3)/2 of a step) shifts it under half a texel whatever the extent. Shading keeps the exact light.
+      let qx = Math.round(lx * sh.size) / sh.size, qy = Math.round(ly * sh.size) / sh.size, qz = Math.round(lz * sh.size) / sh.size;
+      const qlen = Math.sqrt(qx * qx + qy * qy + qz * qz);
+      qx /= qlen;
+      qy /= qlen;
+      qz /= qlen;
+      LIGHT_EYE.x = shadowCenter.x + qx * lightDist;
+      LIGHT_EYE.y = shadowCenter.y + qy * lightDist;
+      LIGHT_EYE.z = shadowCenter.z + qz * lightDist;
+      followView(lightBasis, lightView, LIGHT_EYE, shadowCenter, Math.abs(qy) > 0.96 ? NORTH_UP : UP);
+      mat4.ortho(lightProj, -shadowExtent, shadowExtent, -shadowExtent, shadowExtent, Math.max(0.5, lightDist - lightDepth), lightDist + lightDepth);
+      mat4.multiply(lightViewProj, lightProj, lightView);
+      mat4.transformPoint4(P4, lightViewProj, 0, 0, 0);
+      const shadowSnap = sh.size * 0.5;
+      lightProj[12] += (Math.round(P4[0] * shadowSnap) - P4[0] * shadowSnap) / shadowSnap;
+      lightProj[13] += (Math.round(P4[1] * shadowSnap) - P4[1] * shadowSnap) / shadowSnap;
+      mat4.multiply(lightViewProj, lightProj, lightView);
+      lightLength[0] = llen;
+    };
+    // A fixed wind time holds the sway in game mode. Wrap the running clock before rounding to shader precision.
+    const frameWind = (opts) => {
+      const fixed = Number.isFinite(opts.windTime), seconds = fixed ? opts.windTime : performance.now() * .001;
+      pictureTime[0] = seconds;
+      windUniform[0] = fixed ? seconds : seconds % 3600;
+    };
+    // Panning changes the view but not the projection. Compare the lens values
+    // themselves since scenes can update an existing camera during a zoom.
+    const projectCamera = (camera) => {
+      const aspect = width / height, mix = camera.orthoMix || 0, h = camera.orthoHeight || 0;
+      if (lens[0] === aspect && lens[1] === camera.fov && lens[2] === camera.near &&
+          lens[3] === camera.far && lens[4] === mix && lens[5] === h) return;
+      BL.scene.cameraProjection(proj, camera, aspect);
+      lens[0] = aspect; lens[1] = camera.fov; lens[2] = camera.near;
+      lens[3] = camera.far; lens[4] = mix; lens[5] = h;
+    };
     let collectForRender = collect, cullForRender = writeCullSphere, uploadForRender = uploadInstances;
     // Rig mode is per-call opt-in: the director passes the scene's choice
     // explicitly every frame, so snapshot callers never inherit a live rig.
@@ -7266,9 +7376,8 @@ void main() {
         }else{gl.deleteTexture(res.projectionTexture);res.projectionTexture=projectionImage=null;}
         gl.activeTexture(gl.TEXTURE0);
       }
-      collectNear = camera.near;
       pictureEye = camera.position;
-      pictureTime = Number.isFinite(opts.windTime) ? opts.windTime : performance.now() * .001;
+      frameWind(opts);
       pictureDim = opts.pictureDim === undefined ? 1 : opts.pictureDim;
       // The scene's ancestor flags (matrix modes, camera/cutaway hides) were settled by the scene's update.
       memoFrame = ++traversal;
@@ -7359,25 +7468,23 @@ void main() {
       const useTiles = opts.tiledLighting === true || (opts.singlePassLighting === true &&
         !rigMode && !opts.viewRoots && !(matrix && matrix.active > 0));
       if (projection || useTiles) programs = projectedPrograms(programs, rigMode, projection);
-      // `windTime` holds the sway where it stands (seconds; a scene's GAME MODE); otherwise the wind runs on the clock.
-      const windTime = Number.isFinite(opts.windTime) ? opts.windTime : performance.now() * 0.001 % 3600;
       gl.useProgram(programs.plain.prog);
-      gl.uniform1f(programs.plain.u.uWindTime, windTime);
+      gl.uniform1fv(programs.plain.u.uWindTime, windUniform);
       gl.useProgram(programs.mesh.prog);
-      gl.uniform1f(programs.mesh.u.uWindTime, windTime);
+      gl.uniform1fv(programs.mesh.u.uWindTime, windUniform);
       const f = res.fbo, sh = res.shadow, pg = programs;
       const skyAvailable = !!(horizon && zenith), skyOn = skyAvailable && !opts.viewRoots;
       const nLights = lights ? Math.min(lightCount, settings.lights) : 0;
-      mat4.lookAt(view, camera.position, camera.target, camera.up || UP);
-      BL.scene.cameraProjection(proj, camera, width / height);
+      followView(viewBasis, view, camera.position, camera.target, camera.up || UP);
+      projectCamera(camera);
       mat4.multiply(viewProj, proj, view);
       viewFromEye(eyeViewProj, proj, view, camera.position);
       extractFrustum(viewProj);
-      const llen = Math.hypot(light.x, light.y, light.z) || 1;
-      const lx = light.x / llen, ly = light.y / llen, lz = light.z / llen;
-      const slen = Math.hypot(sunDirection.x, sunDirection.y, sunDirection.z) || 1;
-      const sx = sunDirection.x / slen, sy = sunDirection.y / slen, sz = sunDirection.z / slen;
+      shadowProjection(sh, shadowCenter, shadowExtent, light);
+      let sx = 0, sy = 0, sz = 0;
       if (skyAvailable) {
+        const slen = sunDirection === light ? lightLength[0] : Math.hypot(sunDirection.x, sunDirection.y, sunDirection.z) || 1;
+        sx = sunDirection.x / slen; sy = sunDirection.y / slen; sz = sunDirection.z / slen;
         skyInverse(invViewProj, proj, view);
         gl.useProgram(pg.sky.prog);
         gl.uniform3fv(pg.sky.u.uHorizon, horizon);
@@ -7401,27 +7508,6 @@ void main() {
         gl.uniform3fv(pg.sky.u.uSeaFogColor, opts.seaFog && fog ? fog : NO_FOG);
         gl.uniform4f(pg.sky.u.uFogVeil, fogColor[0], fogColor[1], fogColor[2], fogVeil);
       }
-      // Set the light back far enough to bracket the shadowed volume.
-      const lightDist = shadowExtent * 1.8, lightDepth = shadowExtent * 1.5;
-      // The shadow matrix takes the light direction on a grid of 1/size per axis so the static map can hold: a turn
-      // of d radians moves a point at the shadow extent E by E*d in light space and a texel is 2E/size, so the grid's
-      // worst turn (sqrt(3)/2 of a step) shifts it under half a texel whatever the extent. Shading keeps the exact light.
-      let qx = Math.round(lx * sh.size) / sh.size, qy = Math.round(ly * sh.size) / sh.size, qz = Math.round(lz * sh.size) / sh.size;
-      const qlen = Math.hypot(qx, qy, qz);
-      qx /= qlen;
-      qy /= qlen;
-      qz /= qlen;
-      LIGHT_EYE.x = shadowCenter.x + qx * lightDist;
-      LIGHT_EYE.y = shadowCenter.y + qy * lightDist;
-      LIGHT_EYE.z = shadowCenter.z + qz * lightDist;
-      mat4.lookAt(lightView, LIGHT_EYE, shadowCenter, Math.abs(qy) > 0.96 ? NORTH_UP : UP);
-      mat4.ortho(lightProj, -shadowExtent, shadowExtent, -shadowExtent, shadowExtent, Math.max(0.5, lightDist - lightDepth), lightDist + lightDepth);
-      mat4.multiply(lightViewProj, lightProj, lightView);
-      mat4.transformPoint4(P4, lightViewProj, 0, 0, 0);
-      const shadowSnap = sh.size * 0.5;
-      lightProj[12] += (Math.round(P4[0] * shadowSnap) - P4[0] * shadowSnap) / shadowSnap;
-      lightProj[13] += (Math.round(P4[1] * shadowSnap) - P4[1] * shadowSnap) / shadowSnap;
-      mat4.multiply(lightViewProj, lightProj, lightView);
       // Indexed loops: render stays on the baseline compiler, where for-of boxes an iterator result every record.
       for (let i = 0; i < activeRecords.length; i++) {
         const rec = activeRecords[i];
@@ -7476,9 +7562,9 @@ void main() {
       for (let i = 0; i < activeCount; i++) activeRecords[i].viewCount = activeRecords[i].count;
       // Decide the one capture before collecting observer graphs. Every other camera keeps its texture
       // without walking, transforming or uploading its source world this frame.
-      const cameraFeeds = opts.cameraFeeds, stamp = performance.now();
+      const cameraFeeds = opts.cameraFeeds, stamp = (cameraFeeds?.length || reflectorTargets.size) ? performance.now() : 0;
       cameraFeedBlendClock = stamp;
-      for (const t of reflectorTargets.values()) if (t.previousTex && stamp - t.previousAt >= 450) releaseFeedPrevious(t);
+      if (reflectorTargets.size) for (const t of reflectorTargets.values()) if (t.previousTex && stamp - t.previousAt >= 450) releaseFeedPrevious(t);
       let captureFeed = null;
       if (cameraFeeds?.length && !document.hidden) {
         const frameMs = stamp - cameraFeedFrameAt;
@@ -7682,7 +7768,8 @@ void main() {
           gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, sh.staticFb);
           gl.blitFramebuffer(0, 0, sh.size, sh.size, 0, 0, sh.size, sh.size, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
           shadowBakedCount = 0;
-          for (const rec of activeRecords) {
+          for (let i = 0; i < activeRecords.length; i++) {
+            const rec = activeRecords[i];
             if (rec.shadowStatic) {
               rec.shadowBake = shadowBake + 1;
               shadowBakedCount++;
@@ -7722,14 +7809,14 @@ void main() {
           else if (mirror.occluded && mirror.captureValid) skipMirrorPass("occluded");
           // Skipped frames reuse the last reflection, including when the pane is only a few pixels across.
           else if (mirror.captureValid && mirror.frame++ % mirror.cadence) skipMirrorPass("cadence");
-          else renderMirrorCapture(clear, sky, ground, direct, directStrength, ambientFloor, diffuseFloor, shadowStrength, shadowFloor, shadowBias, lx, ly, lz, sh, lights, nLights, skyOn, fogColor, fogA, fogB, matrix, spotLight, blacklight);
+          else renderMirrorCapture(clear, sky, ground, direct, directStrength, ambientFloor, diffuseFloor, shadowStrength, shadowFloor, shadowBias, sh, lights, nLights, skyOn, fogColor, fogA, fogB, matrix, spotLight, blacklight);
         }
         if (mirror.shards && environmentCaptureVisible() && ensureShardProgram()) {
           ensureEnvironment(clear);
           if (environment.valid !== 63 || environment.frame++ % settings.environmentCadence === 0) {
             const face = environment.next;
             prepareEnvironmentCamera(camera, face);
-            renderMirrorCapture(clear, sky, ground, direct, directStrength, ambientFloor, diffuseFloor, shadowStrength, shadowFloor, shadowBias, lx, ly, lz, sh, lights, nLights, skyOn, fogColor, fogA, fogB, matrix, spotLight, blacklight, face);
+            renderMirrorCapture(clear, sky, ground, direct, directStrength, ambientFloor, diffuseFloor, shadowStrength, shadowFloor, shadowBias, sh, lights, nLights, skyOn, fogColor, fogA, fogB, matrix, spotLight, blacklight, face);
             environment.next = (face + 1) % 6;
           }
         }
@@ -7810,7 +7897,7 @@ void main() {
           if (i < 0) continue;
           const node = reflectorNodes[i], t = reflectorTargets.get(node.geometry);
           if (!prepareMirrorCamera(camera, node, t)) continue;
-          renderMirrorCapture(clear, sky, ground, direct, directStrength, ambientFloor, diffuseFloor, shadowStrength, shadowFloor, shadowBias, lx, ly, lz, sh, lights, nLights, skyOn, fogColor, fogA, fogB, matrix, spotLight, blacklight, -1, t);
+          renderMirrorCapture(clear, sky, ground, direct, directStrength, ambientFloor, diffuseFloor, shadowStrength, shadowFloor, shadowBias, sh, lights, nLights, skyOn, fogColor, fogA, fogB, matrix, spotLight, blacklight, -1, t);
           if (t.stillView) {
             t.stillView.set(viewProj); t.stillAt = performance.now();
             t.stillX = camera.position.x; t.stillY = camera.position.y; t.stillZ = camera.position.z;
@@ -7851,7 +7938,7 @@ void main() {
           const outdoor = light === opts.cameraFeedWorldLight && !!light;
           renderMirrorCapture(light?.clear || clear, light?.sky || sky, light?.ground || ground, light?.direct || direct,
             light ? light.directStrength : directStrength, light ? light.ambientFloor : ambientFloor,
-            light ? light.diffuseFloor : diffuseFloor, 0, 1, shadowBias, lx, ly, lz, sh, lights, 0,
+            light ? light.diffuseFloor : diffuseFloor, 0, 1, shadowBias, sh, lights, 0,
             outdoor ? skyAvailable : !light && skyOn, light?.clear || fogColor, light ? FOG_OFF : fogA, light ? FOG_OFF + 1 : fogB, null, NO_SPOT_LIGHT, null, -1, target);
         } finally {
           cameraFeedCapture = cameraFeedRoom = false; cameraFeedSource = null;
@@ -7903,7 +7990,7 @@ void main() {
       infoPass = 2;
       gl.bindFramebuffer(gl.FRAMEBUFFER, f.scene);
       gl.viewport(0, 0, pw, ph);
-      gl.clearColor(clear[0], clear[1], clear[2], 1);
+      setClearColor(clear);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | (orderedDepth ? gl.STENCIL_BUFFER_BIT : 0));
       if (f.bright) gl.clearBufferfv(gl.COLOR, 1, ZERO4);
       // With no Matrix wave running, meshes the mirror cave's standing Matrix cannot reach (no cave or glyph faces, no
@@ -7917,27 +8004,29 @@ void main() {
       // track meshes can use the same solid pass without reordering any draws.
       const rigScenery = rigMode && pg === rigPrograms;
       const rigidPass = orderedDepth && plainFrame;
+      fogRange[0] = fogA; fogRange[1] = fogB;
+      lightingUniform[0] = ambientFloor; lightingUniform[1] = shadowBias; lightingUniform[2] = 1 / sh.size;
       for (let k = rigidPass ? -2 : plainFrame || rigScenery ? -1 : 1; k < 2; k++) {
         if (k === 0 && rigScenery) continue;
         const mp = k === -2 ? pg.rigid : k < 0 ? pg.solid : k ? pg.mesh : pg.plain;
         gl.useProgram(mp.prog);
-        if (k < 0) gl.uniform1f(mp.u.uWindTime, windTime);
+        if (k < 0) gl.uniform1fv(mp.u.uWindTime, windUniform);
         applyView(mp, eyeViewProj, camera.position);
         gl.uniformMatrix4fv(mp.u.uLightViewProj, false, lightViewProj);
         applyViewDirection(mp, proj, view);
-        gl.uniform3f(mp.u.uLightDir, lx, ly, lz);
+        gl.uniform3fv(mp.u.uLightDir, lightUniform);
         gl.uniform3fv(mp.u.uSky, sky);
         gl.uniform3fv(mp.u.uGround, ground);
         gl.uniform3fv(mp.u.uSun, direct);
         gl.uniform1f(mp.u.uDirectStrength, directStrength);
-        gl.uniform1f(mp.u.uAmbientFloor, ambientFloor);
+        gl.uniform1fv(mp.u.uAmbientFloor, lightingUniform, 0, 1);
         gl.uniform1f(mp.u.uRelit, relitGain); gl.uniform1i(mp.u.uRelitCount, relitCount);
         if (relitCount) { gl.uniform4fv(mp.u.uRelitA, relitA); gl.uniform1fv(mp.u.uRelitTop, relitTop); }
         gl.uniform1f(mp.u.uDiffuseFloor, diffuseFloor);
         gl.uniform1f(mp.u.uShadowStrength, shadowStrength);
         gl.uniform1f(mp.u.uShadowFloor, shadowFloor);
-        gl.uniform1f(mp.u.uShadowBias, shadowBias);
-        gl.uniform1f(mp.u.uShadowTexel, 1 / sh.size);
+        gl.uniform1fv(mp.u.uShadowBias, lightingUniform, 1, 1);
+        gl.uniform1fv(mp.u.uShadowTexel, lightingUniform, 2, 1);
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, sh.tex);
         gl.uniform1i(mp.u.uShadow, 0);
@@ -7951,7 +8040,7 @@ void main() {
         } else if (mp.u.uLightGrid) gl.uniform2f(mp.u.uLightGrid, 0, 0);
         gl.uniform4fv(mp.u.uSpotLight, spotUniform(spotLight));
         gl.uniform3fv(mp.u.uFog, fogColor);
-        gl.uniform2f(mp.u.uFogRange, fogA, fogB);
+        gl.uniform2fv(mp.u.uFogRange, fogRange);
         mp.firelight = opts.firelight || 0;
         mp.skipFirelight = false;
         gl.uniform1f(mp.u.uFirelight, mp.firelight);
@@ -7987,7 +8076,7 @@ void main() {
           gl.useProgram(dp.prog);
           applyView(dp, eyeViewProj, camera.position);
           applyViewDirection(dp, proj, view);
-          gl.uniform1f(dp.u.uWindTime, windTime);
+          gl.uniform1fv(dp.u.uWindTime, windUniform);
         }
         // Mark only samples that actually passed LESS. A fragment exactly
         // on the far plane must not match the cleared depth during colour.
@@ -8063,6 +8152,7 @@ void main() {
       gl.uniform2f(pg.line.u.uViewport, pw, ph);
       gl.disable(gl.CULL_FACE);
       drawParts("line", "line", false, true);
+      if (!opts.viewRoots) BL.hq21?.draw(gl, root, camera, viewProj, opts.day, eyeViewProj, applyView, FROM_EYE_GLSL);
       gl.enable(gl.CULL_FACE);
       infoPass = 3;
       if (f.samples > 0) blit(f);
@@ -8072,29 +8162,29 @@ void main() {
         gl.useProgram(pg.blur.prog);
         gl.uniform1i(pg.blur.u.uTex, 0);
         gl.bindTexture(gl.TEXTURE_2D, f.bright);
-        gl.uniform2f(pg.blur.u.uDir, 1.4 / bw, 0);
+        gl.uniform2fv(pg.blur.u.uDir, f.blurSteps, 0, 2);
         fullscreen(pg.blur, f.ping[0].fb, bw, bh);
         gl.bindTexture(gl.TEXTURE_2D, f.ping[0].tex);
-        gl.uniform2f(pg.blur.u.uDir, 0, 1.4 / bh);
+        gl.uniform2fv(pg.blur.u.uDir, f.blurSteps, 2, 2);
         fullscreen(pg.blur, f.ping[1].fb, bw, bh);
         gl.bindTexture(gl.TEXTURE_2D, f.ping[1].tex);
-        gl.uniform2f(pg.blur.u.uDir, 2.2 / bw, 0);
+        gl.uniform2fv(pg.blur.u.uDir, f.blurSteps, 4, 2);
         fullscreen(pg.blur, f.ping[0].fb, bw, bh);
         gl.bindTexture(gl.TEXTURE_2D, f.ping[0].tex);
-        gl.uniform2f(pg.blur.u.uDir, 0, 2.2 / bh);
+        gl.uniform2fv(pg.blur.u.uDir, f.blurSteps, 6, 2);
         fullscreen(pg.blur, f.ping[1].fb, bw, bh);
         const ww = f.wideW, wh = f.wideH;
         gl.bindTexture(gl.TEXTURE_2D, f.ping[1].tex);
-        gl.uniform2f(pg.blur.u.uDir, 1.6 / ww, 0);
+        gl.uniform2fv(pg.blur.u.uDir, f.blurSteps, 8, 2);
         fullscreen(pg.blur, f.wide[0].fb, ww, wh);
         gl.bindTexture(gl.TEXTURE_2D, f.wide[0].tex);
-        gl.uniform2f(pg.blur.u.uDir, 0, 1.6 / wh);
+        gl.uniform2fv(pg.blur.u.uDir, f.blurSteps, 10, 2);
         fullscreen(pg.blur, f.wide[1].fb, ww, wh);
         gl.bindTexture(gl.TEXTURE_2D, f.wide[1].tex);
-        gl.uniform2f(pg.blur.u.uDir, 2.8 / ww, 0);
+        gl.uniform2fv(pg.blur.u.uDir, f.blurSteps, 12, 2);
         fullscreen(pg.blur, f.wide[0].fb, ww, wh);
         gl.bindTexture(gl.TEXTURE_2D, f.wide[0].tex);
-        gl.uniform2f(pg.blur.u.uDir, 0, 2.8 / wh);
+        gl.uniform2fv(pg.blur.u.uDir, f.blurSteps, 14, 2);
         fullscreen(pg.blur, f.wide[1].fb, ww, wh);
       }
       gl.useProgram(pg.composite.prog);
@@ -8162,7 +8252,8 @@ void main() {
       gl.activeTexture(gl.TEXTURE4);
       gl.bindTexture(gl.TEXTURE_2D, f.shaft ? f.shaft.tex : f.bright);
       gl.uniform1i(pg.composite.u.uDepth, 4);
-      gl.uniform1f(pg.composite.u.uBloomStrength, settings.bloom ? bloomStrength : 0);
+      lightingUniform[3] = settings.bloom ? bloomStrength : 0;
+      gl.uniform1fv(pg.composite.u.uBloomStrength, lightingUniform, 3, 1);
       fullscreen(pg.composite, null, pw, ph);
       if(strength){
         gl.activeTexture(gl.TEXTURE3);

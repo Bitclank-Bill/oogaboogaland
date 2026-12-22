@@ -27,9 +27,7 @@
 // microphone the visitor opens there is muted by the host 2.5 s later; on the open stage of Building DSB Land its host
 // offers the visitor co-hosting 2.5 s after they first take it. A chat the visitor starts is theirs: two samples join and
 // ask to speak, a third listens, a sample invited takes the stage a second later, a co-host offer is accepted by Sample
-// Pebble, turned down by Sample Otter and left open by the rest, and End chat ends it. Two of Sample Oak's
-// speakers walk the chat's island, so its island view shows: asked for (`view`), their places come twice a second. Off (the default), the
-// fixture offers no chats and behaves as before.
+// Pebble, turned down by Sample Otter and left open by the rest, and End chat ends it.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -38,7 +36,7 @@
     "demo-payment", "real-payment", "unavailable"];
   const protocols = Object.fromEntries(Object.entries(PROTOCOLS).map(([name, version]) => [name, [version]]));
   const answer = (feed, x, speak, chats) => ({ version: BOOTSTRAP_VERSION, protocols: chats ? { ...protocols, audience: [...protocols.audience, 2] } : protocols,
-    features: { github: true, x, voice: true, speak, feed, commons: true, chats },
+    island: "https://oogabooga.land", features: { github: true, x, voice: true, speak, feed, commons: true, chats },
     paths: { session: "/fixture/session", logout: "/fixture/logout", audience: "/fixture/audience", login: { github: "/fixture/login/github", x: "/fixture/login/x" }, ...(chats ? { chats: "/fixture/chats" } : {}) } });
   const github = (n, login, state, capabilities = {}) => ({ identity: { principal: `fixture:github:${n}`, participant: `gh:${n}`, provider: "github", providerUserId: String(n), login, display: login },
     capabilities, eligibility: { state }, ...(state === "eligible" ? { character: { handle: login } } : {}) });
@@ -214,17 +212,17 @@
     if (offered === "on" || offered === "mine") {
       // Listening and speaking from both apps (`via`), each here or on the stage since a different moment (`since`).
       const ago = (s) => now() - s * 1000;
-      room("fixtureChatOak01", "Sample Oak's chat", "main", 600000, [member(1, "sample-oak", "speaker", { via: "island", since: ago(590), walking: true }),
-        member(2, "sample-fern", "speaker", { via: "app", reconnecting: true, since: ago(400) }), member(3, "sample-reed", "speaker", { via: "island", muted: true, since: ago(300), walking: true, character: "timechainb" }),
+      room("fixtureChatOak01", "Sample Oak's chat", "live", 600000, [member(1, "sample-oak", "speaker", { via: "island", since: ago(590) }),
+        member(2, "sample-fern", "speaker", { via: "app", reconnecting: true, since: ago(400) }), member(3, "sample-reed", "speaker", { via: "island", muted: true, since: ago(300), character: "timechainb" }),
         member(4, "sample-wren", "listener", { via: "island", since: ago(500) }), member(5, "sample-kite", "listener", { via: "app", since: ago(200) }),
         member(6, "sample-lark", "listener", { via: "app", since: ago(100) }), member(7, "sample-heron", "listener", { via: "island", since: ago(550) })],
       { host: "gh:9001", cohosts: ["gh:9002"], queue: [["gh:9004", now() - 30000], ["gh:9005", now() - 10000]], invites: [["gh:9006", now() + 60000]] });
-      room("fixtureChatDune1", "Building DSB Land", "dsb", 120000, [member(11, "sample-dune", "speaker", { via: "island", since: ago(110) }),
+      room("fixtureChatDune1", "Building DSB Land", "none", 120000, [member(11, "sample-dune", "speaker", { via: "island", since: ago(110) }),
         member(12, "sample-gull", "listener", { via: "app", since: ago(60) })], { host: "gh:9011" });
       // Its stage is open: a request there is approved the moment it is made.
       rooms.get("fixtureChatDune1").open = true;
       // `mine`: the signed-in sample account hosts a chat already, as after a reload, so its row leads straight back.
-      if (offered === "mine") room("fixtureChatMine1", "sample-contributor's chat", "main", 300000, [member(21, "sample-pine", "listener", { via: "app", since: ago(200) })], { host: "gh:1" });
+      if (offered === "mine") room("fixtureChatMine1", "sample-contributor's chat", "none", 300000, [member(21, "sample-pine", "listener", { via: "app", since: ago(200) })], { host: "gh:1" });
     }
     const level = (r, id) => id === r.host ? 2 : r.cohosts.has(id) ? 1 : 0;
     const invitedUntil = (r, id) => (r.invites.get(id) || 0) > now() ? r.invites.get(id) : 0;
@@ -241,7 +239,7 @@
       return { id: r.id, title: r.title, zone: r.zone, startedAt: r.startedAt, host: { login: host.login, display: host.display || host.login, character: null }, speakers, listeners: r.cast.length + r.feeds.size - speakers, open: !!r.open };
     }).sort((a, b) => b.speakers + b.listeners - a.speakers - a.listeners || b.startedAt - a.startedAt);
     const chats = async () => ({ chats: listing() });
-    const chatInfo = (r) => ({ id: r.id, title: r.title, zone: r.zone, startedAt: r.startedAt, host: r.host, cohosts: [...r.cohosts.keys()], offers: [...r.offers.keys()], open: !!r.open });
+    const chatInfo = (r) => ({ id: r.id, title: r.title, zone: r.zone, startedAt: r.startedAt, ...(r.zone === "live" ? { gameplay: { phase: r.sample ? "live" : "paused" } } : {}), host: r.host, cohosts: [...r.cohosts.keys()], offers: [...r.offers.keys()], open: !!r.open });
     // How a sample answers a co-host offer, a moment after it is made: Sample Pebble accepts, Sample Otter says not now,
     // and everyone else leaves it open, so a host sees every state (docs/ooga-chat-hosts.md, Roles).
     const COHOST_ANSWERS = { "sample-pebble": true, "sample-otter": false };
@@ -262,7 +260,7 @@
       if (who.identity.provider !== "github" || who.eligibility.state !== "eligible") return { code: "capability_required", retryable: false, retryAfter: 0 };
       const text = String(title).trim();
       if (!text || text.length > 60) return { code: "bad_title", retryable: false, retryAfter: 0 };
-      if (![...BL.oogaChatConfig.ZONES, "none"].includes(zone)) return { code: "zone_unavailable", retryable: false, retryAfter: 0 };
+      if (!["none","live"].includes(zone)) return { code: "zone_unavailable", retryable: false, retryAfter: 0 };
       if ([...rooms.values()].some((r) => !r.ended && r.host === id)) return { code: "already_hosting", retryable: false, retryAfter: 0 };
       const chat = `fixtureStarted${String(++started).padStart(2, "0")}`;
       room(chat, text, zone, 0, [], { host: id });
@@ -293,30 +291,6 @@
       const r = chat ? rooms.get(chat) : null;
       let zone = null, epoch = 0, revision = 0, people = [], step = 0, closed = false, requests = 0;
       let connection = `fixture-conn-${++connections}`, lease = 0, active = false, mic = "muted", mids = 0, activeAt = 0, offeredHere = false;
-      // The island view (`view`): while this connection asks, the chat's walkers' places twice a second, as the copy
-      // relays them (audience.js `walk`), each walking a ring round the island's middle, and how they look as it starts
-      // (`looks`): the first in a hat, a shirt and glasses with the gun out, the second (a character with a pet) with its
-      // primary in hand, a jetpack on and its pet grown a size; and who sits on the clouds (`clouds`): every speaker not
-      // walking, a seat each in the cast's order, with the fixture's clock.
-      let viewing = false, walkSeq = 0, chain = false;
-      const LOOKS = [{ e: { selection: { item: "rules-without-rulers-top-hat", version: "9ceae44a88cc91185ed244425aeb90ee564a503b36087aff09c01bc7a890d68d" }, size: 100,
-        wardrobe: { shirt: { item: "shirt-be0817bd97baa6cc", version: "be0817bd97baa6cc33b6ad9939e31e175e99de170de5783bc3fea9ccce6f42c4" },
-          glasses: { item: "glasses-bdc859d93a8e48e7", version: "bdc859d93a8e48e77d1f09fd9148b80de68f852b828dfd4641eae2f56d32ddbb" } } }, w: 2 },
-      { e: { selection: null, size: 100, wardrobe: { pet: { item: "custom", version: null, size: 130 } } }, w: 1, j: 1 }];
-      const cloudsFrame = () => ({ type: "clouds", at: now(), clouds: r.cast.filter((w) => !w.walking && w.role === "speaker")
-        .map((w, i) => ({ id: w.id, character: w.character || w.login, seat: `main-cloud-${i + 1}` })) });
-      const looksFrame = () => ({ type: "looks", looks: Object.fromEntries(r.cast.filter((w) => w.walking && w.role === "speaker").map((w, i) => [w.id, LOOKS[i % LOOKS.length]])) });
-      const walkFrame = () => {
-        if (!viewing || !r) { chain = false; return; }
-        const p = [], t = now() / 1000;
-        r.cast.filter((w) => w.walking && w.role === "speaker").forEach((w, i) => {
-          const a = (t * (0.3 - i * 0.12) + i * 2.4) % (Math.PI * 2), reach = 8 + i * 10;
-          p.push(w.id, Math.round(Math.cos(a) * reach * 10) / 10, 0.4, Math.round(Math.sin(a) * reach * 10) / 10, Math.round(-a * 100) / 100);
-        });
-        walkSeq = Math.max(now(), walkSeq + 1);
-        if (p.length) message({ type: "walk", seq: walkSeq, p });
-        after(500, walkFrame);
-      };
       const joinedAt = now();
       const held = new Map();
       const contributor = () => !!account && account.identity.provider === "github" && account.eligibility.state === "eligible";
@@ -353,7 +327,8 @@
       const timers = new Set();
       const after = (ms, fn) => { const id = setTimeout(() => { timers.delete(id); if (!closed) fn(); }, ms); timers.add(id); };
       const clear = () => { for (const id of timers) clearTimeout(id); timers.clear(); };
-      const snapshot = () => message({ type: "snapshot", zone, epoch, revision, participants: people, you: you(), connection });
+      const snapshot = () => message({ type: "snapshot", zone, epoch, revision, participants: people, you: you(), connection,
+        ...(r ? { chat: chatInfo(r), roomText: true } : {}) });
       // A delta changes the fixture's own list too, so a resync's snapshot matches it; `skip` leaves a gap.
       const delta = (upsert, remove = [], skip = 0) => {
         const gone = new Set([...remove, ...upsert].map((p) => p.id));
@@ -531,7 +506,6 @@
       };
       const join = () => {
         clear();
-        viewing = chain = false;
         status("connecting");
         if (roster === "full") return after(500, () => status("full"));
         if (r) return after(500, () => {
@@ -539,8 +513,16 @@
           epoch++;
           revision = 0;
           people = [...r.cast, ...self()].map((p) => standing(r, p));
-          message({ type: "snapshot", zone, epoch, revision, participants: people, you: you(), connection,
-            chat: chatInfo(r) });
+          snapshot();
+          if (r.id === "fixtureChatOak01" && epoch === 1) {
+            const lines = [[1, "Who’s up for an arcade run?"], [4, "I’m in. Where’s the arcade?"],
+              [3, "East side of the island. Look for the cave with the cabinets."], [5, "Cloud Hopper first? 🍌"],
+              [6, "My best is 38. Someone beat that."], [4, "Found it! Give me two runs 😂"]];
+            lines.forEach(([n, text], i) => {
+              const at = now() - (lines.length - i) * 18000;
+              message({ type: "roomText", chatId: r.id, id: at, at, participantId: `gh:${9000 + n}`, text });
+            });
+          }
           if (level(r, self()[0]?.id)) removedList();
           // A chat the visitor started fills up: one sample listening from the island, then two who ask to speak, one
           // from each app, a moment apart, and later one more listening from Ooga Chat (a fourth to offer co-hosting to).
@@ -636,6 +618,11 @@
           if (closed || !zone) return 0;
           const requestId = ++requests, mine = self()[0], me = mine && people.find((p) => p.id === mine.id);
           after(120, () => {
+            if (type === "roomText" && r && me && fields.chatId === r.id) {
+              const at = now();
+              message({ type, chatId: r.id, id: at, at, participantId: me.id, text: fields.text });
+              return message({ type: "result", requestId, ok: true });
+            }
             // Speaking (#654): a lease for an eligible contributor (`refused` fills the zone), a speaker's microphone
             // state, and back to listening.
             if (type === "setRole") {
@@ -660,16 +647,6 @@
               });
               return message({ type: "result", requestId, ok: true, you: you() });
             }
-            // The island view asked for or let go: no answer, as the server gives none.
-            if (type === "view") {
-              const began = !!r && fields.on === true && !viewing;
-              viewing = !!r && fields.on === true;
-              if (began) { message(looksFrame()); if (r.zone === "main") message(cloudsFrame()); }
-              if (viewing && !chain) { chain = true; walkFrame(); }
-              return;
-            }
-            // Go there's ticket: a sample one, for a speaker on the stage, as the server mints it.
-            if (type === "handoff") return message({ type: "result", requestId, ...(active ? { ok: true, ticket: "fixtureHandoffTicket00" } : { ok: false, error: { code: "not_speaking", retryable: false } }), you: you() });
             if (r && !["setRole", "setMic", "reaction", "hand"].includes(type)) return message({ type: "result", requestId, ...chatOp(type, fields), you: you() });
             if (type === "reaction" && me) {
               const at = now();

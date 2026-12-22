@@ -203,13 +203,18 @@
       const at = sim ? sim.clock * 1000 - LOCAL_DELAY_MS : heardCount ? serverClock() : NaN;
       if (!live || at !== at) return;
       if (Number.isNaN(timeline.sample(at, shown))) return;
-      let followed = 0;
+      let followed = 0, readied = false;
       for (let i = 0; i < n; i++) {
         const cave = slots[i], o = i * WIDTH;
         if (!cave || !shown[o + 7] || sim && at < seededAt[i]) continue;
         const flags = shown[o + 7] - 1, act = flags & 7, state = STATES[flags >> 3 & 3], site = (flags >> 5) - 1;
         const plan = Math.round(shown[o + 5]) - 1;
         if (plan !== plans[i]) { plans[i] = plan; if (plan >= 0 && clankers) clankers.plan(cave, plan); }
+        // One coming back from away has its own body before it takes the world's state: one Ooga at a time, while hidden.
+        if (cave.standIn && state !== "away") {
+          if (!readied) { readied = true; crew.readyBody(cave); }
+          continue;
+        }
         if (cave.worldState !== state) { cave.worldState = state; refresh = true; }
         const shows = act !== ACT.HIDDEN && (state === "working" || state === "chilling");
         if (!shows) { if (cave.follow) { unfollow(cave); refresh = true; } continue; }

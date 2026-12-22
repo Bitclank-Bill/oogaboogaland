@@ -25,11 +25,11 @@
   const FADE = 0.25;
   const COARSE = window.matchMedia("(pointer: coarse)").matches;
   // Choose before renderer creation so a memory-limited device never allocates high-tier targets.
-  // The signal is approximate and optional; absent or invalid values leave the boot-time probe in charge.
+  // The signal is approximate and optional; absent or invalid values leave the auto-tier in charge.
   const DEVICE_MEMORY = navigator.deviceMemory;
   const MEMORY_LIMITED = Number.isFinite(DEVICE_MEMORY) && DEVICE_MEMORY > 0 && DEVICE_MEMORY <= 8;
   // A Retina screen (two or more pixels a point) starts at medium too, since high draws it at 1.5 times; `?quality=`
-  // names the starting tier outright, and the boot probe and the auto-tier can still only step down from it.
+  // names the starting tier outright, and the auto-tier can still only step down from it.
   const ASKED_QUALITY = ["high", "medium", "low"].includes(params.get("quality")) ? params.get("quality") : null;
   const INITIAL_QUALITY = ASKED_QUALITY || (COARSE || MEMORY_LIMITED || (window.devicePixelRatio || 1) >= 2 ? "medium" : "high");
   const $ = (id) => document.getElementById(id);
@@ -191,7 +191,8 @@
     bootPending = false;
     while (bootDonations.length) { const pending = bootDonations.shift(); game.recordDonation(pending.donation, pending.bananas && pending.bananas.exact); }
   };
-  let sceneTime = 0;
+  // Keep fractional time on one numeric record. Plain captured variables box each write in V8.
+  const time = { elapsed: 0, scene: 0 };
   let transition = null;
   let fade = 0;
   const positionDebug = $("position-debug"), POSITION_DEBUG = DEBUG && params.get("pos") !== "0";
@@ -255,7 +256,7 @@
       minutes = total % 60;
     } else if (clockDaylen > 0) {
       const sceneDaylight = active && active.debug && active.debug.daylight;
-      const relative = sceneDaylight && Number.isFinite(sceneDaylight.hour) ? sceneDaylight.hour : clockBaseHour + elapsed * 24 / clockDaylen;
+      const relative = sceneDaylight && Number.isFinite(sceneDaylight.hour) ? sceneDaylight.hour : clockBaseHour + time.elapsed * 24 / clockDaylen;
       const total = Math.floor(((relative % 24 + 24) % 24) * 60) % 1440;
       hours = Math.floor(total / 60);
       minutes = total % 60;
@@ -347,6 +348,7 @@
     if (transition) return false;
     // Leaving a scene leaves the public outdoor scope at once, before the fade, and stays out of it until the transition
     // settles, whatever the old scene's last frames report (outdoor-scope.js `hold`); the next scene reports after.
+    window.BL.gameplayCapture.pause();
     window.BL.outdoorScope.hold(true);
     controlsHelp.close();
     const deepReturn = active?.id === "deep" && id === "hub" && place === "timechain";
@@ -414,11 +416,13 @@
   const intros = [...document.querySelectorAll("[data-intro]")];
   const coarse = window.matchMedia("(pointer: coarse)").matches;
   if (coarse) for (const n of document.querySelectorAll("[data-intro] [data-coarse]")) n.textContent = n.dataset.coarse;
-  const openIntro = () => { for (const el of intros) if (!el.hidden) return el; return null; };
+  // Only the current scene's title card can reopen. Check its live state without polling every cabinet.
+  let sceneIntro = null;
+  const openIntro = () => sceneIntro && !sceneIntro.hidden ? sceneIntro : null;
   const showMic = () => {
-    const BL = window.BL, voice = BL.voice.stats, { me, room, copy } = BL.net.state, can = BL.voice.support();
-    // Whom voice can take: a live player, outside a hosted chat (which has a microphone of its own) and its island.
-    const live = !!me && room === "live" && !copy && !BL.chatCall?.room && can.secure && can.webrtc && can.mic;
+    const BL = window.BL, voice = BL.voice.stats, { me, room } = BL.net.state, can = BL.voice.support();
+    // Whom voice can take: a live player, outside a hosted chat (which has a microphone of its own).
+    const live = !!me && room === "live" && !BL.chatCall?.room && can.secure && can.webrtc && can.mic;
     BL.hud.showMic(voice, voice.enabled || voice.joining || voice.returning, live);
     BL.hud.showMicButton(voice, live);
     showSound();
@@ -436,7 +440,12 @@
     zoneLine = sceneSections.find((el) => el.dataset.scene === next.id && zoneLines.has(el)) || null;
     zoneLineFor = "";
     // Off the zipline the sides board is the arrival: no title card first.
-    for (const el of intros) el.hidden = el.dataset.intro !== next.id || place === "zipline" || place === BL.blockWire.WATCH_DECK_PLACE;
+    sceneIntro = null;
+    for (const el of intros) {
+      const matches = el.dataset.intro === next.id;
+      if (matches) sceneIntro = el;
+      el.hidden = !matches || place === "zipline" || place === BL.blockWire.WATCH_DECK_PLACE;
+    }
     // Arcade games share the hall's controls and start with folded social panels.
     document.body.dataset.activeScene = next.id;
     // Until `arrived`: a scene entering in slices has its HUD made before its pilot has said who it drives, so its
@@ -464,7 +473,7 @@
     // Rasterize hidden render alternatives before the curtain lifts or the visitor can zoom out.
     renderer.prepareScene(liveGeometry());
     showMic();
-    sceneTime = retainedTime;
+    time.scene = retainedTime;
     router.arrive(next.id, place, ctx.from === null);
     if (POSITION_DEBUG && next.id !== "hub") {
       positionDebug.hidden = false;
@@ -571,6 +580,7 @@
     wakeAudio();
     agentPlay.stop(true);
     let left;
+    BL.petPresence.leave();
     try { left = leaving.leave(); }
     finally { visitController.abort(); }
     // Where the Ooga stood belongs to the scene just left (visit-spot.js); the next one notes its own.
@@ -711,7 +721,7 @@
   // Window ends on frames or ms, whichever comes first: at 8 fps that steps down in about a second.
   // A window counts as slow when its frames take longer than the frame cap allows, by `TIER_SLACK` (19 ms uncapped).
   const TIER_FRAMES = 45, TIER_MS = 900, TIER_INTERVAL = 19, TIER_SLACK = 1.12, TIER_WARMUP = 12;
-  const autoTier = (intervalMs, now) => {
+  const autoTier = (intervalMs, now, cap = fpsCap) => {
     if (renderer.kind !== "webgl2" || renderedFrames <= TIER_WARMUP) return;
     const idx = QUALITY_ORDER.indexOf(renderer.quality);
     // Stepping is one-way and stops at the bottom tier, so quality cannot oscillate.
@@ -728,23 +738,14 @@
     perf.since = now;
     // Two bad windows required: one slow window can be another program, and a step down lasts the session.
     // A genuinely slow machine still drops a tier inside two seconds.
-    if (avg <= (fpsCap > 0 ? 1000 / fpsCap * TIER_SLACK : TIER_INTERVAL)) { perf.bad = 0; return; }
+    if (avg <= (cap > 0 ? 1000 / cap * TIER_SLACK : TIER_INTERVAL)) { perf.bad = 0; return; }
     if (++perf.bad < 2) return;
     perf.bad = 0;
     renderer.setQuality(QUALITY_ORDER[idx + 1]);
   };
-  // Boot time is a device probe no browser can refuse: Safari masks GPU strings, where thresholds matter most.
-  // BOOT_MEDIUM / BOOT_LOW measure synchronous CPU across prepare, construction slices and enter, without await
-  // delays. Recalibrated 2026-09-24 against the hub as it now is: an M4 Max builds it in about 2.35 s, so the old 2200 started every machine at medium. The same ratio to
-  // that fast build is kept, and the frame-interval auto-tier still steps a slow device down while it plays.
-  const BOOT_MEDIUM = 3600, BOOT_LOW = 5400;
+  // The construction CPU of the first scene, for profiling only. It never picks a tier: the hub outgrows any threshold
+  // set for it, and a machine slow to build the island can still draw it well. `INITIAL_QUALITY` opens, `autoTier` judges.
   let bootCPU = null;
-  const tierFromBoot = (ms) => {
-    if (renderer.kind !== "webgl2") return;
-    const wanted = ms > BOOT_LOW ? "low" : ms > BOOT_MEDIUM || MEMORY_LIMITED ? "medium" : null;
-    if (!wanted || QUALITY_ORDER.indexOf(wanted) <= QUALITY_ORDER.indexOf(renderer.quality)) return;
-    renderer.setQuality(wanted);
-  };
 
   // At most `FPS` frames a second while focused (`ON_BATTERY` on a laptop running on its battery, where the browser
   // says so); 30 when another window is in front. A 120 Hz screen otherwise asks for frames no scene can keep up with,
@@ -786,9 +787,12 @@
     if (fade) fade.finished.then(uncover, uncover);
     else uncover();
   };
-  const frameInterval = () => {
-    const interval = fpsCap > 0 ? 1000 / fpsCap : 0;
-    return elapsed > WARMUP && !document.hasFocus() && !active?.inMotion ? Math.max(interval, UNFOCUSED_INTERVAL) : interval;
+  // Focused Raid needs a frame every two simulation steps even on battery.
+  // Keep the page cap for other scenes, background play and explicit overrides.
+  const frameCap = () => FPS_ASKED === null && fpsCap === ON_BATTERY && active?.id === "raid" && document.hasFocus() ? FPS : fpsCap;
+  const frameInterval = (cap = frameCap()) => {
+    const interval = cap > 0 ? 1000 / cap : 0;
+    return time.elapsed > WARMUP && !document.hasFocus() && !active?.inMotion ? Math.max(interval, UNFOCUSED_INTERVAL) : interval;
   };
 
   // While another world is settled, drop large static uploads owned only by
@@ -833,15 +837,15 @@
     if (walkRestore.next().done) walkRestore = null;
   };
 
-  let elapsed = 0;
   let lastTime = performance.now();
   let raf = 0;
   // Shared by the display loop and the debug `advance`, so a stepped frame is exactly a displayed one.
   const step = (dt, now) => {
+    BL.broadcastGear.restore();
     gamepad.poll();
     BL.destinationMap.update(now);
     minimap.update(now);
-    elapsed += dt;
+    time.elapsed += dt;
     if (transition) {
       if (arrival.active) arrival.stop();
       stepTransition(dt);
@@ -855,11 +859,11 @@
     if (panelHolds) dt = 0;
     if (!transition) holdInput(!!cabinetView.held);
     const sceneDt = cabinetView.held ? 0 : dt;
-    sceneTime += sceneDt;
+    time.scene += sceneDt;
     // In real mode the API owns the pile, so every browser shows the same one: its last count less what has been
     // eaten since it arrived, in whole bananas.
     if (pileFeed.at) world.level = Math.min(pileMod.MAX_BANANAS, Math.max(0, Math.floor(pileFeed.bananas - pileFeed.eatPerHour * (performance.now() - pileFeed.at) / 36e5)));
-    if (!panelHolds) active.update(sceneDt, sceneTime);
+    if (!panelHolds) active.update(sceneDt, time.scene, now);
     if (!transition && (walkRestore || parked.size)) warmWalk();
     // The island and DSB Land report their own outdoor scope; any other scene is out of it, unless a cave cabinet's
     // seat holds the body on the island's surface for its game.
@@ -867,17 +871,20 @@
       const reason = window.BL.outdoorScope.seatReason("scene");
       window.BL.outdoorScope.report(reason === "outdoor" ? "main" : null, reason);
     }
-    if (active.id !== "studio") BL.equipment.applyLocal(active.debug?.pilot?.player || active.debug?.crew?.player);
+    const wearer = active.id !== "studio" ? active.debug?.pilot?.player || active.debug?.crew?.player : null;
+    if (wearer) BL.equipment.applyLocal(wearer);
+    BL.petPresence.step(active.root, sceneDt, wearer);
     showZoneLine();
     if (!transition) followZone();
     cabinetView.update(dt, active, !!openIntro() || !!active.cabinetMenu, !!transition);
-    if (POSITION_DEBUG && active.id !== "hub" && elapsed >= positionDebugNext) {
-      positionDebugNext = elapsed + 0.1;
+    if (POSITION_DEBUG && active.id !== "hub" && now >= positionDebugNext) {
+      positionDebugNext = now + 100;
       updatePositionDebug(false);
     }
     if (!helpHeld) agentPlay.update(sceneDt);
     updateWorldClock(now);
     // The view is final now: judge the driven heads from it, whatever moved it after the pilot did (pilot.js `settle`).
+    if (!transition && firstPlayable) BL.gameplayCapture.prepare(active, sceneCanvas, renderer, activeMeshRigs, dt);
     BL.pilot.settle(active.camera);
     // An opaque crossing still advances the old simulation and controls.
     // No 3D pass can contribute a pixel while a deferred route is loading.
@@ -888,6 +895,7 @@
     if (drawn && !firstPlayable && !curtain.isConnected && !inputHeld && !transition) {
       firstPlayable = true;
       mark("first-playable");
+      if (BL.visitSpot.fromChat) BL.chatCall.playable();
       if (rehearsal) pulse.rehearse(rehearsal, net.serverNow(), params.get("adjustment"));
     }
     if (drawn && !firstDraw) {
@@ -915,6 +923,7 @@
     }
     active.input.update();
     active.overlay(sceneDt);
+    if (!transition && firstPlayable) BL.gameplayCapture.frame(active, sceneCanvas, drawn);
     cabinetView.afterDraw();
     if (fade > 0 || transition && transition.instant && !transition.ready) drawFade();
   };
@@ -942,8 +951,8 @@
     try {
       for (; left > 1e-4; left -= 0.1) {
         const dt = Math.min(0.1, left);
-        sceneTime += dt;
-        active.update(dt, sceneTime);
+        time.scene += dt;
+        active.update(dt, time.scene, now);
       }
       frameErrors = 0;
     } catch (error) { if (++frameErrors === 1) reportError(error); }
@@ -963,7 +972,8 @@
   };
   const frame = (now) => {
     raf = window.requestAnimationFrame(frame);
-    if (!frameDue(now, frameInterval())) return;
+    const cap = frameCap();
+    if (!frameDue(now, frameInterval(cap))) return;
     const delivered = now - lastRender;
     lastRender = now;
     renderedFrames++;
@@ -976,7 +986,7 @@
     // Only a displayed frame carries a real interval; `advance` must not tier. A step resizes the canvas, which
     // clears it, so it comes before this frame's draw: after it, the browser presented one black frame. Every displayed
     // frame is judged (an unfocused one `autoTier` itself sets aside), so a laptop capped at 30 on battery still steps down.
-    autoTier(delivered, now);
+    autoTier(delivered, now, cap);
     // A throw every frame stops the picture while the panels, chat and voice carry on: report it once, and after a
     // moment offer the way out rather than leave the visitor with a frozen screen.
     try { step(dt, now); frameErrors = 0; }
@@ -1258,7 +1268,10 @@
   // EntropyLab currently lives in its island cave; retain the isolated scene for debug checks only.
   // The character studio also opens directly for same-origin wardrobe saves.
   // The address chooses the destination, including home. Only the arriving scene may restore a spot.
-  const routed = router.current();
+  // A chat tab requests the visitor's last valid place. The destination scene validates the actual feet.
+  const returning = BL.visitSpot.fromChat ? BL.visitSpot.resume() : null;
+  const routed = router.current() || (returning && BL.routes.list.find((entry) =>
+    Object.hasOwn(scenes, entry.scene) && entry.scene === returning.scene && (entry.place || "") === returning.place));
   const requestedScene = (routed && routed.scene) || params.get("scene") || (WIP !== "1" ? WIP : null);
   const sceneId = requestedScene === "race" && !RALLY_TEST ? "arcade" : requestedScene === "lab" && !DEBUG ? null : requestedScene;
   // Building the first scene holds the main thread with nothing painted yet.
@@ -1333,11 +1346,12 @@
         const steps = window.BL.buildTasks.measure(() => models.withScope(first.id, () => first.buildSteps({ ...ctx, place, builtLandscape, signal: bootBuildController.signal })));
         await window.BL.buildTasks.run(steps, first.id, bootBuildController.signal);
         if (terrainFill && first === scenes.hub) {
-          // Slow storage or a stalled Worker must not hold the curtain.
-          // A late fill is useful next time but cannot replace the live map.
+          // The Worker has been building since before the landscape, so what is left of its build is shorter than
+          // starting the same island again here. A failure answers at once; only a stalled Worker costs the whole wait,
+          // and its late fill is useful next time but cannot replace the live map.
           let timer;
           const stored = await Promise.race([terrainFill, new Promise(resolve => {
-            timer = setTimeout(() => resolve(false), 1100);
+            timer = setTimeout(() => resolve(false), 8000);
           })]);
           clearTimeout(timer);
           if (stored && !destroyed) await BL.terrainCache.prepare(terrainOptions, first.id, terrainController.signal);
@@ -1360,7 +1374,7 @@
     let uploadCPU = 0;
     if (first.enterSteps) {
       // Boot gives the event loop the same responsive construction path as a scene swap. Scenes without steps keep
-      // their ordinary enter; GPU upload timing stays out of the construction input used to choose the opening tier.
+      // their ordinary enter; GPU upload timing stays out of `bootCPU`.
       try {
         holdInput(true);
         const retainedTime = arriving(first, place);
@@ -1412,10 +1426,8 @@
     }
     mark("core-ready");
     mark("ready");
-    // Seed the opening quality once, counting a restored island as the build it replaced.
-    // After the first paint, autoTier judges delivered frames, including any work on the walls.
+    // Counts a restored island as the build it replaced, so cached and cold boots compare.
     bootCPU = window.BL.buildTasks.cpu - constructionCPU - uploadCPU + (window.BL.terrainCache?.stats.credit || 0);
-    tierFromBoot(bootCPU);
     raf = window.requestAnimationFrame(frame);
     // Size the arriving room's radar before the first draw. Showing it forces
     // layout of the whole HUD, which would otherwise block the first frame.
@@ -1482,7 +1494,7 @@
         return frameInterval();
       },
       get fpsCap() {
-        return fpsCap;
+        return frameCap();
       },
       get mirror() {
         return renderer.mirror;
@@ -1558,6 +1570,7 @@
     window.removeEventListener("online", checkVersion);
     positionDebug.removeEventListener("click", copyPositionDebug);
     try {
+      BL.petPresence.leave();
       if (active) active.leave(true);
       if (scenes.hub.retained) scenes.hub.leave(true);
     }

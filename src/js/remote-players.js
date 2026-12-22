@@ -30,10 +30,6 @@
 // together), and solid again only when the last one goes. Its nameplate has a purple dot in place of the green; its
 // reactions come from the room's audience feed (`kind: "react"`, by its id) and its raised hand from its entry. A cloud
 // body is never picked and never blocks anyone: the clouds are scenery.
-// A hosted chat's copy (chat-copy.js, net.js `travel`): a player who goes to one beams out of the island in its green
-// glyph stream (sleep-beam.js), its body kept for the beam after the room lets it go (`leave` with `reason: "travel"`),
-// and one coming back beams in (a `join` with `travel`); while away its Ooga's NPC is a ghost (`net.state.away`), as a
-// cloud speaker's is. A player in a hosted chat's voice carries no mark of it.
 // A player lying in a headquarters bed (`rec.rest`, its seat past 0) is laid there by the hub's `posed` hook, through the
 // crew's own sleeping poses (crew.js `poseSleeper`), on the side they lie on.
 // One pool per scene visit: `create` in enter, `dispose` in leave, before the crew's.
@@ -45,8 +41,8 @@
   // A remote strike's arm swing, raised then brought down, in seconds; and the scratch the gun hold works in.
   const SWING_TIME = 0.35;
   const MAX = 32;
-  // A traveller's beam out of the island or back in, and how many may run at once.
-  const BEAM_S = 0.6, BEAMS = 8;
+  // What a copy's `weapon.parked` reads while it shows no primary: parked on their own page, nothing to hand back here.
+  const REMOTE_PARKED = Object.freeze({});
   const EASE = 10;
   const SNAP = 8;
   const WALK_SPEED = 0.35;
@@ -154,52 +150,7 @@
     const pets = crew?.pets || BL.crew.createPets({ fx }, root);
     // The chat subscription, taken on the first update and again after a kept hub's suspend disposed it; the
     // shot and strike subscriptions the same way.
-    let unheard = null, unshot = null, unswung = null, unreacted = null, unaudience = null, unpresence = null;
-    // Travellers (`travel`): the beams, made the first time one is wanted; ids of players back whose bodies have yet to
-    // be built; and the NPCs this pool keeps ghosted for Oogas away in a copy, by name.
-    let beams = null;
-    const beamSlots = new Array(BEAMS).fill(null), arriving = new Set(), awayGhosts = new Map();
-    const beamShow = (entry, progress, incoming) => {
-      if (!BL.sleepBeam) return;
-      if (entry.beamSlot < 0) {
-        const slot = beamSlots.indexOf(null);
-        if (slot < 0) return;
-        beams ||= BL.sleepBeam.create({ root, capacity: BEAMS });
-        beamSlots[slot] = entry; entry.beamSlot = slot;
-      }
-      beams.show(entry.beamSlot, entry.x, entry.y, entry.z, entry.cave.root.rotation.y, progress, incoming, entry.cave.root);
-    };
-    const beamEnd = (entry) => {
-      if (entry.beamSlot < 0) return;
-      beams.hide(entry.beamSlot);
-      beamSlots[entry.beamSlot] = null; entry.beamSlot = -1;
-    };
-    const presence = (rec, joined, travelled) => {
-      if (!travelled) return;
-      if (joined) { arriving.add(rec.id); return; }
-      const entry = bodies.get(rec.id);
-      if (entry && !entry.cloud && entry.cave.root.visible) entry.beamOut = BEAM_S;
-    };
-    // Every Ooga the island says is away in a copy keeps its NPC a ghost, as a cloud speaker's does.
-    const syncAway = () => {
-      const away = net.state && net.state.away;
-      if (!ghost || !crew || !away && !awayGhosts.size) return;
-      for (const [name, cave] of awayGhosts) {
-        let still = false;
-        if (away) for (const character of away.values()) if (canonical(character) === name) { still = true; break; }
-        if (still) continue;
-        awayGhosts.delete(name);
-        let held = false;
-        for (const entry of bodies.values()) if (entry.ghosted === cave) { held = true; break; }
-        if (!held) ghost(cave, false);
-      }
-      if (away) for (const character of away.values()) {
-        const name = canonical(character), cave = crew.cavemen.get(name);
-        if (!cave || cave === crew.player || cave.localBody) continue;
-        if (!cave.ghostTrack) ghost(cave, true);
-        awayGhosts.set(name, cave);
-      }
-    };
+    let unheard = null, unshot = null, unswung = null, unreacted = null, unaudience = null;
     // Where the scene seats a cloud speaker this frame (`cloudSeat`'s out), and the entry for an id, by a walk of the
     // room's short list (32 at most) rather than a map kept beside it.
     const CLOUD_AT = { x: 0, y: 0, z: 0, yaw: 0 };
@@ -223,7 +174,7 @@
     // powered head or extended body, inheriting the live pose, visibility and newly attached gear.
     const formPicks = new WeakMap();
     const gatherPicks = (node, owner, parentPick = null) => {
-      if (!node.visible) return;
+      if (!node.visible || node.broadcastProp) return;
       const cave = owner.cave, head = cave.power && node === cave.parts.head;
       if (head || parentPick || cave.legForm) {
         let pick = formPicks.get(node);
@@ -285,7 +236,6 @@
       if (hide) hide(entry.name, false);
       // Another body here still owns this Ooga (a cloud and a driven body at once): it stays a ghost for that one.
       if (entry.ghosted) for (const other of bodies.values()) if (other !== entry && other.ghosted === entry.ghosted) { entry.ghosted = null; return; }
-      if (entry.ghosted && awayGhosts.get(entry.name) === entry.ghosted) { entry.ghosted = null; return; }
       if (entry.ghosted) {
         // Solid again where its track has it; nothing else about it changed.
         const ghosted = entry.ghosted;
@@ -370,14 +320,14 @@
       const entry = { id: rec.id, body: rec.body, name, gorilla, cave, motion, get baseY() { return gorilla ? 0 : this.cave.baseY; }, get height() { return gorilla ? 0 : this.cave.bodyHeight; }, top: NaN, dTop: 0,
         // The walk's step from the last sample, when it came and how fast it turned since the one before.
         gaitAt: NaN, gaitPhase: 0, gaitRate: 0, puff: 0, puffs: -1, jetNode: null, jetFlame: null, swing: 0, shotAt: -Infinity, lastHeld: 0, lastMode: 0, lastMelee: 0, sampleAt: 0, sampleSwap: 0, sampleSwapIndex: 0, x: rx, y: ry, z: rz, yaw: rec.yaw, phase: 0, hidden: null, hiddenOverride: null, ghosted: null, label: "", labelW: 0,
-        react: "", reactT: 0, beamOut: 0, beamIn: 0, beamSlot: -1, screenX: NaN, plateLeft: NaN, plateTop: NaN, plateW: 0, plateH: 0, plateTextX: NaN, plateBaseline: NaN, plateBarLeft: NaN, plateBarTop: NaN, pickOwner: { kind: "player", id: rec.id, cave, weaponType: "none" } };
+        react: "", reactT: 0, screenX: NaN, plateLeft: NaN, plateTop: NaN, plateW: 0, plateH: 0, plateTextX: NaN, plateBaseline: NaN, plateBarLeft: NaN, plateBarTop: NaN, pickOwner: { kind: "player", id: rec.id, cave, weaponType: "none" } };
       bodies.set(rec.id, entry);
       hideLocal(entry);
       return entry;
     };
 
     const drop = (entry) => {
-      beamEnd(entry);
+      if (entry.broadcast) entry.broadcast.dispose();
       // Its slots let go of its parts now, not at the next pick.
       idlePicks(0);
       pickCount = 0;
@@ -528,6 +478,8 @@
       entry.lastHeld = held; entry.lastMode = mode;
       const flags = v ? v[3] : 1 | (held === 2 ? 2 : 0);
       w.primaryOwned = !!(flags & 1); w.secondaryOwned = !!(flags & 2); cave.jetpackOwned = !!(flags & 4);
+      // No primary on their page is theirs parked (crew.js `parkWeapons`) or a place's own put away: a club kept in hand still shows.
+      w.parked = flags & 1 ? null : REMOTE_PARKED;
       w.equipped = held === 2; w.primaryEquipped = held === 1; w.aiming = !!mode;
       w.ammo = weapon >> 3;
       parts.head.quaternion = null;
@@ -735,7 +687,6 @@
       if (!unreacted && net.subscribeReactions) unreacted = net.subscribeReactions(reacted);
       if (!unshot && net.subscribeShots) { unshot = net.subscribeShots(shotHeard); unswung = net.subscribeSwings(swingHeard); }
       if (cloudSeat && !unaudience && net.subscribeAudience) unaudience = net.subscribeAudience(cloudReacted);
-      if (!unpresence && net.subscribePresence) unpresence = net.subscribePresence(presence);
       // A packed casino chooses bodies before admitting anyone. Free old
       // slots first so the nearest arrivals can be shown on this same frame.
       const selected = shortlist && net.remotes.size > MAX ? shortlist(net.remotes, bodies, visible) : null;
@@ -746,18 +697,8 @@
           continue;
         }
         const rec = net.remotes.get(entry.id);
-        // A traveller's body stays where it stood for its beam out, then goes.
-        if (!rec && entry.beamOut > 0) {
-          entry.cave.maskBreath?.hide();
-          entry.beamOut -= dt;
-          if (entry.beamOut > 0) beamShow(entry, 1 - entry.beamOut / BEAM_S, false);
-          else drop(entry);
-          continue;
-        }
         if (!rec || rec.body !== entry.body || selected && !selected.includes(rec)) drop(entry);
       }
-      for (const id of arriving) if (!net.remotes.has(id)) arriving.delete(id);
-      syncAway();
       const k = 1 - Math.exp(-EASE * dt);
       let n = 0;
       for (const rec of selected || net.remotes.values()) {
@@ -766,8 +707,8 @@
         if (!entry) {
           if (bodies.size >= MAX) continue;
           entry = build(rec);
-          if (arriving.delete(rec.id)) entry.beamIn = BEAM_S;
         }
+        if (entry.broadcast) entry.broadcast.restore();
         if (!entry.gorilla && BL.characterLive?.outdated(entry.cave)) renew(entry);
         if (!entry.gorilla) {
           const cave = entry.cave;
@@ -821,7 +762,7 @@
           signature(entry, rec);
           if (unarmed) {
             const { club, gun } = entry.cave.parts;
-            if (club) club.visible = false;
+            if (club && !club.geometry.keptInHand) club.visible = false;
             if (gun) gun.visible = false;
           }
           if (posed) posed(entry.cave, entry.cave.root.position.y - entry.baseY, rec, dt);
@@ -829,10 +770,10 @@
           if (seat) playCabinet(entry, seat, dt);
           else unplayCabinet(entry);
           if (entry.cave.traits.gasMask || entry.cave.maskBreath) {
-            BL.bitcoinSmoke.breathe(entry.cave, root, fx, jetClock, !entry.cloud && !entry.beamIn);
+            BL.bitcoinSmoke.breathe(entry.cave, root, fx, jetClock, !entry.cloud);
           }
-          if (entry.cave.parts.torch || entry.cave.parts.sigil || entry.cave.traits.pixieDust) BL.characterAura.update(entry.cave, fx, dt, jetClock, !entry.cloud && !entry.beamIn, (rec.jet >> 1) > 0);
-          if (entry.cave.traits.power || entry.cave.power) BL.characterPower.update(entry.cave, !!entry.cave.powered, dt);
+          if (entry.cave.parts.torch || entry.cave.parts.sigil || entry.cave.traits.pixieDust) BL.characterAura.update(entry.cave, fx, dt, jetClock, !entry.cloud, (rec.jet >> 1) > 0);
+          if (entry.cave.traits.power || entry.cave.power) BL.characterPower.update(entry.cave, !!entry.cave.powered, dt, crew ? crew.headCeiling(entry.cave) : Infinity);
           if (entry.cave.pet) {
             const p = entry.cave.root.position, riding = entry.cave.riding;
             riding.x = p.x; riding.y = p.y; riding.z = p.z;
@@ -844,14 +785,13 @@
               const at = pet.remote = entry.petAt || (entry.petAt = new Float64Array(5));
               at.set(rec.pet); at[0] += o.x; at[2] += o.z;
             }
-            if (rec.pet || pet.remoteRide) BL.petControl.remoteRider(entry.cave, rec.visualBody && rec.visual?.[17], t);
+            if (rec.pet || pet.remoteRide || pet.remoteFlight) BL.petControl.remoteRider(entry.cave, rec.visualBody && rec.visual, t);
             pets.update(entry.cave, dt, !!entry.cave.hammockRest && (!rec.rest || rec.rest[1] === 2));
           } else entry.cave.root.poseOffset = null;
         }
-        if (entry.beamIn > 0) {
-          entry.beamIn -= dt;
-          if (entry.beamIn > 0 && entry.cave.root.visible) beamShow(entry, 1 - entry.beamIn / BEAM_S, true);
-          else beamEnd(entry);
+        if (rec.camera || entry.broadcast) {
+          const rig = entry.broadcast ||= BL.broadcastGear.observer(root);
+          rig.update(entry.cave,rec,dt,entry.gorilla);
         }
         // The top's move carries a player standing on it; a snap carries nobody.
         const height = entry.gorilla ? entry.cave.bodyHeight : entry.height, top = entry.y + height;
@@ -1098,7 +1038,7 @@
           ctx.fillRect(left, top, Math.round(BAR_W * Math.max(0, Math.min(100, rec.hp)) / 100), BAR_H);
         }
         // A player in a hosted chat's voice (net.js `call`) has their island voice paused: no mark.
-        if (!entry.cloud && rec.call && !(net.state && net.state.copy)) continue;
+        if (!entry.cloud && rec.call) continue;
         // A cloud speaker is always in voice; the room says only whether their microphone is muted.
         if (!entry.cloud && !rec.voice) continue;
         const muted = entry.cloud ? rec.mic === "muted" : rec.muted;
@@ -1140,10 +1080,9 @@
         if (entry.gorilla) entry.cave.liveGeometry(set);
         else set.add(entry.cave.headOpen).add(entry.cave.headClosed);
       }
-      if (beams) beams.liveGeometry(set);
     };
 
-    const stats = () => ({ remotePlayers: actorList.length, reservedPlayers: bodies.size, beaming: beamSlots.filter(Boolean).length, awayGhosts: awayGhosts.size });
+    const stats = () => ({ remotePlayers: actorList.length, reservedPlayers: bodies.size });
 
     const dispose = () => {
       if (activePool === pool) activePool = null;
@@ -1151,14 +1090,10 @@
       if (unshot) { unshot(); unswung(); }
       if (unreacted) unreacted();
       if (unaudience) unaudience();
-      if (unpresence) unpresence();
-      unheard = unshot = unswung = unreacted = unaudience = unpresence = null;
+      unheard = unshot = unswung = unreacted = unaudience = null;
       selfReact = ""; selfReactT = 0;
       if (lifted) { lifted.speechLift = 0; lifted = null; }
       for (const entry of [...bodies.values()]) drop(entry);
-      for (const cave of awayGhosts.values()) if (ghost) ghost(cave, false);
-      awayGhosts.clear(); arriving.clear();
-      if (beams) { beams.dispose(); beams = null; }
       actorList.length = 0;
     };
 

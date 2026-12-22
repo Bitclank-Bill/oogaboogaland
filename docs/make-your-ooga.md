@@ -353,8 +353,9 @@ The plain data screen expects this wrapper with just the character data.
   - true or false: `bald`, `hairless`, `cleanShaven`, `noBrow`, `wideEyes`, `noPupils`;
   - `portrait` (`min` and `max` corners), which only frames the face icon;
   - `signatureKey` is optional. An Ooga with a signature move uses **B** by default. To choose a key,
-    set it to `"b"`, `"c"`, `"k"`, `"o"`, `"u"` or `"z"`. 2140data keeps **C**. Nearby players see the
-    move, such as a second form, a gas mask's ₿ puff, a colour change or a nunchaku twirl.
+    set it to `"b"`, `"c"`, `"k"`, `"o"`, `"u"` or `"z"`. 2140data keeps **C**. The key follows you
+    on foot, including inside the Timechain Sphere. A room's own controls take priority. Nearby players
+    see the move, such as a second form, a gas mask's ₿ puff, a colour change or a nunchaku twirl.
 - `voice` is `poke` and 1 to 24 `idle` lines, plain text, 160 characters at most.
 
 `cigarette`, `gasMask`, `stoneAxe`, `skater` and `pumpkin` are also accepted as true or
@@ -366,8 +367,9 @@ from its player's own repository (section 10); the intake does not take it in a 
 
 `power`, a number from 0.25 to 50, gives the Ooga a second form as its signature move: its key
 (`signatureKey`) has energy gather round the head and burst it to that many times its own size, and
-the same key brings it back. Every player nearby sees it. It only changes how the Ooga is drawn, and the
-head at that size must still pass the bake's reach check. Like `pixieDust` it is for an Ooga baked from
+the same key brings it back. Indoors, a growing head eases to fit the room's ceiling. Sitting down
+to play poker or blackjack returns it to normal. This only changes how the Ooga is drawn. Its head
+at full power must still pass the bake's reach check. Like `pixieDust` it is for an Ooga baked from
 its player's own repository; the intake does not take it in a cast file yet.
 
 A flame that burns is custom code: build each tongue of flame as a node of its own, its foot
@@ -734,11 +736,9 @@ site before saying their Ooga is playable.
   longer to appear. The player can visit signed out meanwhile and look for their name in
   the Contributing Oogas panel (under **Show away**, if some weeks have passed): once it
   is listed there, it is live, wearing the Ooga from their repository.
-- **Then they sign in.** The sign-in button at the top right of the island (an arrow
-  going in at a door, left of the controller) signs them in with GitHub, using the
-  account that opened the PR, and the island hands them their own Ooga
-  to drive, among the other players, with voice and chat. (**Contributor sign-in** in the
-  Contributing Oogas panel does the same.)
+- **Then they sign in.** Choose **Sign in with GitHub** from the top-right menu with the
+  account that opened the PR. The island hands them their own Ooga to drive, among the
+  other players, with voice and chat.
 - **Signing in earlier is refused.** The island signs in only an account whose Ooga it
   already has. A player who tries too soon lands back on the island signed out, with
   nothing lost, and can try again later.

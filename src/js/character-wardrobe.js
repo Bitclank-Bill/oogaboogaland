@@ -1,5 +1,5 @@
 // What an Ooga wears besides its hat (equipment-wardrobe.js), put on one body: the visitor's driven Ooga or another
-// player's, here or in a chat's island view (island-view-live.js). Its character is built again with the worn pieces
+// player's. Its character is built again with the worn pieces
 // as data (models.js `templateFor`, keyed by what is worn; the character's own hooks run as ever, and nobody else's),
 // and each of the body's nodes takes the geometry of the same node in that build, so its nodes, poses, gear, controls
 // and companions keep their identities. A mask is a node of its own on the head, as a hat is (character-equipment.js),
@@ -277,7 +277,10 @@
     // Planted feet are stored in world space. Replant them at the new reach on the next pose.
     if (cave.pet?.reptile && node.scale.x !== state.petScale.x * k) BL.reptileGait.release(cave.pet.reptile);
     node.scale.x = state.petScale.x * k; node.scale.y = state.petScale.y * k; node.scale.z = state.petScale.z * k;
-    if (cave.pet && node.legs) cave.pet.drop = 0.75 * node.legs[0].position.y * node.scale.y;
+    if (cave.pet && node.legs) {
+      cave.pet.drop = 0.75 * node.legs[0].position.y * node.scale.y;
+      BL.crew.fitPetPack(cave.pet);
+    }
   };
   // A native companion can already be following its owner in the scene. Keep that rig for Original.
   const setSpecies = (cave, state, species) => {
@@ -288,6 +291,7 @@
       state.nativePet = cave.pet;
       state.nativeParent = cave.parts.dog?.parent;
     }
+    cave.pet?.stopControl?.();
     if (cave.pet?.remoteRide) {
       cave.pet.remoteRide = false;
       cave.root.poseOffset = null;
@@ -374,7 +378,7 @@
     if (state.key !== r.key) {
       target = state.base;
       if (r.key !== state.baseKey) {
-        // The roster's, or the cast's where a page has no roster (Ooga Chat's island view).
+        // The roster's, or the cast's where a page has no roster.
         const fresh = (BL.contributors || BL.characters).traitsFor(cave.traits.name);
         // (A baked base was drawn wearing its repository's look, and is made again from the same code.)
         if (!state.base.baked && (fresh.height !== state.base.traits.height || !!fresh.slim !== !!state.base.traits.slim)) return false;
