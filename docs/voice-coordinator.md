@@ -1,8 +1,10 @@
 # Cross-Room voice coordinator
 
-This is the internal #1484 checkpoint in the [presence plan](https://github.com/OogaBoogaX/oogaboogaland/issues/1480). The public Worker and browser still use [the existing voice protocol](auth-and-presence.md). The [staging configuration](../wrangler.voice.staging.jsonc) declares a dedicated SQLite object and a private service binding to the movement directory. It has no public route, preview URL, production binding or automatic deployment. The pilot is off by default.
+This is the internal #1484 checkpoint in the [presence plan](https://github.com/OogaBoogaX/oogaboogaland/issues/1480). The public Worker and browser extend [the existing voice protocol](auth-and-presence.md) with optional fields for pending requests and negotiated receiver features. The [staging configuration](../wrangler.voice.staging.jsonc) declares a dedicated SQLite object and a private service binding to the movement directory. It has no public route, preview URL, production binding or automatic deployment. The pilot is off by default.
 
 ## Voice across island partitions and public floors
+
+The ordinary game keeps each Room's voice local. The optional bridge requires the site roster from #1492. Transfers also need destination admission from #1500. This branch alone does not enable either integration. The [private outside pilot](#private-outside-pilot) runs separately.
 
 With a synchronized public profile reference, Online Oogas and Contributing Oogas
 can both open a remote account's volume, mute and voice link controls. Each action
@@ -84,9 +86,9 @@ movement, destination admission and the #1500 arrival protocol. A compatible pag
 Room socket. For a new venue socket the authenticated source checks its arrival nonce,
 detaches settled receiver and publisher sessions and closes nonlinked tracks. The next
 seat revision with the same private lease key can claim them once. Each retained MID
-requires its publisher's generation and fresh canonical mutual consent. The browser
-silences nonlinked tracks at departure and reuses its working peer connections only
-after confirmation. Local voices require normal destination authorization.
+requires its publisher's generation and fresh canonical mutual consent. The destination client must call `BL.voice.crossing` at departure to silence
+nonlinked tracks and resume its peer connections only on confirmed adoption.
+The hooks here require the companion travel code to drive that handshake. Local voices require normal destination authorization.
 
 After six seconds the reservation expires. A timeout, loss of proof, outstanding
 negotiation, Studio transition, passive listening or a stage conflict takes the existing

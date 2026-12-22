@@ -78,11 +78,13 @@ The hosted slot floor uses the existing poker chip account. While a pull settles
 
 ## Ember Den Aquarium
 
-The two underwater floors share a separate room. Its player positions and voice sessions stay in that room. In a private B1 suite, only other occupants of the same session receive your poses, reactions, voice and room chat, except that a player you have a mutual voice link with hears you, and you them, from anywhere in the aquarium. While a suite is unlocked the aquarium's room keeps who is in it (account ids, and for a minute anyone whose connection dropped). Suite chat is excluded from gallery history. A private game's guest list (account ids: whoever was in the room as it locked, and whoever its host allows or an invitation admits) is kept with the suite until its table empties; a page hears only whether its own player is on it. Its table also keeps the game's standings (the account id, name and login of up to 100 players who bought in, and the chips each brought and took away) until the next game is opened there: everyone in the room sees them while the game goes on, and afterwards only its players. Deleting an account removes it from both. The aquarium roster shows your name and suite number. The World Map includes each suite under the same visibility rules as the gallery. Public viewers see counts and signed-in viewers can also see names. The map receives no player coordinates. The aquarium stores the latest trip of each lift and shares it with the island room. Each record contains only the two stops, start time and travel duration.
+The two underwater floors share a separate room. By default, player positions and voice sessions stay in that room. The optional [cross-Room bridge](#voice-across-public-rooms) excludes private suites. In a private B1 suite, only other occupants of the same session receive your poses, reactions, voice and room chat, except that a player you have a mutual voice link with hears you, and you them, from anywhere in the aquarium. While a suite is unlocked the aquarium's room keeps who is in it (account ids, and for a minute anyone whose connection dropped). Suite chat is excluded from gallery history. A private game's guest list (account ids: whoever was in the room as it locked, and whoever its host allows or an invitation admits) is kept with the suite until its table empties; a page hears only whether its own player is on it. Its table also keeps the game's standings (the account id, name and login of up to 100 players who bought in, and the chips each brought and took away) until the next game is opened there: everyone in the room sees them while the game goes on, and afterwards only its players. Deleting an account removes it from both. The aquarium roster shows your name and suite number. The World Map includes each suite under the same visibility rules as the gallery. Public viewers see counts and signed-in viewers can also see names. The map receives no player coordinates. The aquarium stores the latest trip of each lift and shares it with the island room. Each record contains only the two stops, start time and travel duration.
 
-## Isolated staging voice service
+## Voice across public Rooms
 
-On partitioned staging the same numeric link requests can span 32 pages of 64 accounts in the
+The game uses these features only on staging or in a production release that explicitly enables partitioned multiplayer and the relevant features. The [separate voice pilot](#isolated-staging-voice-service) is staging only.
+
+With partitioned voice the same numeric link requests can span 32 pages of 64 accounts in the
 canonical Room. The 64-ask limit per account and removal on withdrawal or deletion are unchanged.
 An in-memory revision token lets another Room skip an unchanged read.
 
@@ -92,7 +94,7 @@ the browser or directory. The canonical island sends the numeric account ID for 
 staging voice service even during shutdown. A trusted provider loss report uses the matching opaque
 resource and current movement key only to retire that binding and close affected subscriptions.
 
-With the separate staging Room bridge enabled, a publishing Room can give another Room its current
+With the Room bridge enabled, a publishing Room can give another Room its current
 provider publication session and track name in memory for an authorized pull. The other Room checks
 the publication again after allocation. Neither value goes to the roster or to a player. The bridge
 uses the existing island voice links and does not persist a second graph or listening history.
@@ -102,7 +104,7 @@ and publication generations. Each receiver removes itself from that list. Only t
 listener receives additional linked voices or reopened publication counts. The shared list
 and per-connection changes live in memory until replaced, disconnected or hibernated.
 
-The optional staging transfer passes existing receiver and microphone session references,
+The optional public destination transfer passes existing receiver and microphone session references,
 publication generations, mute status and mutually linked track references privately between
 the two authorized Rooms. The source holds a one-use reservation for at most six seconds.
 During handoff each owner journals only opaque SFU session references under a random key
@@ -110,10 +112,12 @@ for crash cleanup. Acknowledgement removes the source entry. Adoption removes th
 entry. Abandoned references go through the existing retry queue. No device identifier,
 audio, SDP, movement credential or listening history is saved by this journal.
 
-With partitioned staging voice, the canonical island retains the existing hosted chat
+With partitioned voice, the canonical island retains the existing hosted chat
 stage record. It sends the current socket owner a private invalidation by account ID.
 That owner verifies its seat and receives only a boolean stage status, kept in memory.
 Other players still receive the ordinary in-call indicator. No chat identifier is relayed.
+
+## Isolated staging voice service
 
 Enabling the separate island staging hook would send the voice service the outside movement key, listener status, publication generation, expiry and ordering serial. It sends no island provider identifiers, audio, link lists or mute choices. The Room keeps the resulting lease only in memory for this connection. Clearing voice or losing membership invalidates it.
 
