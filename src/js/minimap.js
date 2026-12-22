@@ -159,11 +159,11 @@
     const bake = document.createElement("canvas");
     bake.width = bake.height = TERRAIN;
     const bg = bake.getContext("2d");
-    const image = bg.createImageData(TERRAIN, TERRAIN), px = image.data;
+    const STRIP = 32, image = bg.createImageData(TERRAIN, STRIP), px = image.data;
     // The paths alone, laid over the detail outdoors so the way stays readable under trees and props.
     const trail = document.createElement("canvas");
     trail.width = trail.height = TERRAIN;
-    const tg = trail.getContext("2d"), trailImage = tg.createImageData(TERRAIN, TERRAIN), tp = trailImage.data;
+    const tg = trail.getContext("2d"), trailImage = tg.createImageData(TERRAIN, STRIP), tp = trailImage.data;
     const heights = new Float32Array(TERRAIN * TERRAIN), paths = new Uint8Array(TERRAIN * TERRAIN);
     let map = null, mapScene = null, mapKey = "", sampled = 0, shaded = 0, painted = 0;
     let minX = 0, minZ = 0, span = 1, recheckAt = 0, hideAt = 0, blocked = false;
@@ -182,7 +182,7 @@
     const shadeRow = y => {
       let left = TERRAIN, right = -1;
       for (let x = 0; x < TERRAIN; x++) {
-        const i = y * TERRAIN + x, o = i * 4, h = heights[i];
+        const i = y * TERRAIN + x, o = (i - painted * TERRAIN) * 4, h = heights[i];
         if (!Number.isFinite(h)) {
           // Water: clear, its edge where it meets land lit as foam.
           tp[o + 3] = 0;
@@ -210,6 +210,10 @@
       }
       terrainRadius = Math.max(terrainRadius, rowRadius(left, right, y, TERRAIN, span));
     };
+    const flush = () => {
+      bg.putImageData(image, 0, painted, 0, 0, TERRAIN, shaded - painted); tg.putImageData(trailImage, 0, painted, 0, 0, TERRAIN, shaded - painted);
+      painted = shaded;
+    };
     const bakeStep = () => {
       if (!map || painted >= TERRAIN) return;
       const start = performance.now(), step = span / TERRAIN, budget = fullOpen ? BAKE_FULL_MS : BAKE_MS;
@@ -221,10 +225,10 @@
           paths[row + x] = Number.isFinite(h) && map.isPath?.(wx, wz) ? 1 : 0;
         }
         sampled++;
-        while (shaded < sampled - 3) shadeRow(shaded++);
+        while (shaded < sampled - 3) { shadeRow(shaded++); if (shaded - painted === STRIP) flush(); }
       }
-      if (sampled === TERRAIN) while (shaded < TERRAIN) shadeRow(shaded++);
-      if (shaded > painted) { bg.putImageData(image, 0, 0, 0, painted, TERRAIN, shaded - painted); tg.putImageData(trailImage, 0, 0, 0, painted, TERRAIN, shaded - painted); painted = shaded; }
+      if (sampled === TERRAIN) while (shaded < TERRAIN) { shadeRow(shaded++); if (shaded - painted === STRIP) flush(); }
+      if (shaded > painted) flush();
     };
 
     // ---------- the floor survey ----------
