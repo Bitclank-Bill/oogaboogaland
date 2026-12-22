@@ -449,11 +449,12 @@
       const cave = entry.cave, parts = cave.parts, rocket = !jet && !!(rec.signature & 128) && !!cave.traits.footRockets;
       if (!entry.jetNode) {
         if (!jet && !owned && !rocket) return;
-        entry.jetNode = parts.jetpack || BL.crew.jetpackNode(cave.root, cave.traits.height, 0, BL.hubModels.jetpack(), BL.hubModels.jetFlame());
-        entry.jetFlame = parts.jetpack ? parts.jetFlame : entry.jetNode.children[0];
+        const builtIn = BL.crew.builtInJetpack(cave);
+        entry.jetNode = builtIn ? parts.jetpack : BL.crew.jetpackNode(cave.root, cave.traits.height, 0, BL.hubModels.jetpack(), BL.hubModels.jetFlame());
+        entry.jetFlame = builtIn ? parts.jetFlame : entry.jetNode.children[0];
         cave.presentationJet = { node: entry.jetNode, flame: entry.jetFlame, power: 0 };
         // Seated on a modelled back as its own page seats it, so what is slung beside it hangs alike.
-        if (!parts.jetpack) BL.crew.seatJetpack(cave, entry.jetNode, BL.hubModels.jetpack(), cave.presentationJet);
+        if (!builtIn) BL.crew.seatJetpack(cave, entry.jetNode, BL.hubModels.jetpack(), cave.presentationJet);
       }
       const power = jet >> 1, flame = entry.jetFlame;
       cave.presentationJet.power = power;

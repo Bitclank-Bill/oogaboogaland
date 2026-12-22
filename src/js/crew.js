@@ -1652,6 +1652,14 @@
   // The local and remote third-person equipment use one pose path. Only the local crew supplies
   // hooks for its inventory models, work targets and camera presentation.
   const builtInJetpack = (cave) => !!cave.parts.jetpack && (!cave.traits.baked || !!cave.traits.footRockets);
+  // A mesh alone never equips a pack. The reviewed built-in pack starts
+  // worn, while foot rockets wait for their normal activation.
+  const prepareJetpack = (cave) => {
+    const { jetpack, jetFlame } = cave.parts;
+    if (!jetpack) return;
+    if (!builtInJetpack(cave)) jetpack.visible = jetFlame.visible = false;
+    else if (!cave.traits.footRockets && !cave.jet) cave.jet = { node: jetpack, flame: jetFlame, thrust: false, spending: false, power: 0, puff: 0 };
+  };
   const backPack = (cave) => !!cave.jet && !builtInJetpack(cave);
   // Whether the primary is held, planted and slung as an axe: the character's own is, by its `stoneAxe` trait; a place's
   // weapon in its stead (`setClub`) never is, and is carried as on any other Ooga.
@@ -4029,9 +4037,7 @@
       // A separate player body (`cave.npc`) is never a passive NPC, from its first placement check on.
       interactionGetter(cave, "nonInteractive", () => passiveNpcs && !ctx.playerName && !cave.npc
         && !cave.humanControlled && !cave.remoteControlled);
-      // A character built with its own pack wears it from the first frame and
-      // uses the same flight, fuel, recovery and toggle as every other pack.
-      if (cave.parts.jetpack && !cave.traits.baked && !cave.traits.footRockets) cave.jet = { node: cave.parts.jetpack, flame: cave.parts.jetFlame, thrust: false, spending: false, power: 0, puff: 0 };
+      prepareJetpack(cave);
       cave.root.visible = false;
       addChild(root, cave.root);
       addChild(root, cave.sleepWeapons);
@@ -4098,7 +4104,7 @@
       cave.weapon.axeIdle = cave.traits.stoneAxe ? AXE_STICK_DELAY + AXE_STICK_BLEND : 0;
       cave.weapon.stick = cave.traits.stoneAxe ? 1 : 0;
       cave.slingRoll = undefined;
-      if (parts.jetpack && !cave.traits.baked && !cave.traits.footRockets && !cave.jet) cave.jet = { node: parts.jetpack, flame: parts.jetFlame, thrust: false, spending: false, power: 0, puff: 0 };
+      prepareJetpack(cave);
       if (parts.dog) { attachPet(cave); pets.resume(cave.pet, oldPet); cave.pet.node.visible = root.visible; }
       refreshBody(cave);
       if (cave === player && longLegs && stretches(cave) && cave.state !== "sleeping" && !cave.camp.seat?.lying) BL.appleLegs.set(cave, true);
@@ -9207,7 +9213,7 @@
           for (let caveIndex = 0; caveIndex < members.length; caveIndex++) {
             const cave = members[caveIndex], q = cave.root.position;
             if ((cave === owner && owner.health.stunned) || !cave.root.visible || cave.health.stunned) continue;
-            if (Math.hypot(q.x - p.x, q.z - p.z) <= GEAR_PICKUP_RADIUS + cave.bodyRadius && Math.abs(q.y - (p.y - cave.baseY + cave.bodyHeight * 0.5)) <= cave.bodyHeight
+            if (Math.hypot(q.x - p.x, q.z - p.z) <= GEAR_PICKUP_RADIUS + cave.bodyRadius && Math.abs(q.y - cave.baseY + cave.bodyHeight * 0.5 - p.y) <= cave.bodyHeight
               && collectStunDrop(drop, cave)) break;
           }
         }
@@ -10335,5 +10341,5 @@
       }
     };
   };
-  BL.crew = { get longLegs() { return longLegs; }, stretches, shellRig, seatPad, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, fitPetPack, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseRider, poseCloseWalk, poseGroundSit, addJetGauge, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, alignGrip, strikeTime, PLAY_BODY, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureKeyDown, signatureHelp, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
+  BL.crew = { get longLegs() { return longLegs; }, stretches, shellRig, seatPad, strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, fitPetPack, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseRider, poseCloseWalk, poseGroundSit, addJetGauge, showJetFuel, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, alignGrip, strikeTime, PLAY_BODY, bodyHeightOf, bodyRadiusOf, SLEEP_POSES, jetpackNode, builtInJetpack, jetFlags, weaponFlags, SIGNATURES, SIGNATURE_KEYS, signatureOf, signatureKey, signatureMatch, signatureKeyDown, signatureHelp, signatureFlags, wearTint, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
 })();

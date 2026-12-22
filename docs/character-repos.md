@@ -633,10 +633,10 @@ once. It carries no secret and is never believed: it only says which repository 
   a palette, in the part's own frame, the frame the game animates. No part may reach
   past its envelope in that body version (a torso cannot be a wall, a hat cannot be a
   tower).
-- `behaviours`: switches from a fixed list the game's own code implements:
-  `petRidesHat`, `skater`, `gasMask`, `stoneAxe`, `nunchaku`, a worn jetpack, a pet
-  with legs... A new behaviour is a game change we make once, and then anyone can
-  turn it on.
+- Visual choices such as `petRidesHat`, `skater`, `gasMask` and `stoneAxe`
+  use animations supplied by the island. A drawing of a jetpack or nunchaku
+  grants no equipment or special attacks. The island decides which Oogas
+  have built-in packs, foot rockets and nunchaku moves.
 - `voice`: the poke line and idle lines.
 
 Nothing else. No functions, no URLs, no fields the standard does not list.

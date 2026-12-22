@@ -57657,7 +57657,20 @@ const standInChecks = (BL) => {
         peak = Math.max(peak, feet);
         trace.push([p.x, feet, p.z, origin.x, origin.y, origin.z, crew.meleeReach(), actor.bodyRadius].map(round));
       }
-      return { trace: JSON.stringify(trace), peak, moved: trace[59][0] > 0 && trace[59][2] > 3, visual: actor.visualHeight };
+      // Regression: adding the hip to the drop moved the pickup window
+      // twice as far as the hip moved. Reach the same ledge in both forms.
+      crew.setCombatEnabled(true);
+      crew.configureWeapon(actor, 0, 0);
+      crew.steer(0, 0);
+      const drop = actor.stunGear.drops[0];
+      drop.node = S.createNode(); drop.active = true; drop.ammo = 1;
+      for (const y of [-1.1, -0.5]) {
+        Object.assign(drop.node.position, actor.root.position, { y });
+        crew.update(1 / 60, 1);
+        trace.push(actor.weapon.ammo);
+      }
+      const collected = trace.at(-2) === 0 && trace.at(-1) === 1;
+      return { trace: JSON.stringify(trace), collected, peak, moved: trace[59][0] > 0 && trace[59][2] > 3, visual: actor.visualHeight };
     };
     const sizes = full.crew.list.slice().sort((a, b) => a.visualHeight - b.visualHeight);
     const apple = sizes.find(c => c.traits.name === "w-s-bitcoin");
@@ -57665,8 +57678,8 @@ const standInChecks = (BL) => {
     runs.push(replay(apple, true));
     record("crew: movement, ceiling clearance and reach are independent of the drawn body",
       runs[0].visual < runs[2].visual && runs[4].visual > runs[3].visual
-        && runs.every(r => r.moved && r.peak > 0 && r.peak < 0.5 && r.trace === runs[0].trace),
-      JSON.stringify(runs.map(r => [r.visual, r.peak, r.moved, r.trace === runs[0].trace])));
+        && runs.every(r => r.collected && r.moved && r.peak > 0 && r.peak < 0.5 && r.trace === runs[0].trace),
+      JSON.stringify(runs.map(r => [r.visual, r.peak, r.moved, r.collected, r.trace === runs[0].trace])));
     // On the island's world (what brings one back in the hub), the bodies come first: one Ooga's a frame, each with the
     // scene told of it, all while it is still hidden, so none is built in the frame that shows it.
     C.roster.forEach((c, i) => { if (i >= 6) c.lastCommitAt = c.lastContributionAt = now - 24 * 90 * HOUR; });
