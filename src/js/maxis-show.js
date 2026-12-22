@@ -446,6 +446,7 @@
     listen(panel,"click",e=>{if(e.target.tagName==="BUTTON"&&e.detail&&!open)e.target.blur();});
     refresh();
     const ticket=exit?BL.maxisTicket.create({room,avatar,panel,camera,pilot,select,exit,onOpen,crowd,load,collect,
+      preview:seat=>{if(seat)frame(seat);else pilot.endLook();},
       reset:()=>{close();video.pause();releaseSeat();}}):null;
     if(ticket){
       q("[data-desk]").hidden=population.hidden=true;
@@ -458,7 +459,7 @@
       }
       if(framed&&!pilot.looking){framed=null;panel.classList.remove("mx-framed");}
       if(framed){
-        if(aspect!==renderer.size.width/Math.max(1,renderer.size.height))frame(avatar.camp.seat||booth);
+        if(aspect!==renderer.size.width/Math.max(1,renderer.size.height))frame(ticket?.preview||avatar.camp.seat||booth);
         camera.fov=framed.fov;
       }
       hideIdle(dt);
@@ -470,8 +471,9 @@
       lights.update(dt);beam.update(dt,loaded&&!policy.lite&&!closed?lights.level:0);
       ticket?.update(dt);crowd.update(dt,policy.lite);audio.setDucked(!video.paused);
       const count=crowd.actors.length+(avatar.camp.seat?1:0);
-      desk.update(count);updateMap();stage.update(dt,plan.shows[0],closed);playback.update();
+      desk.update(count);updateMap();stage.update(dt,plan.shows[0],closed&&!ticket?.preview);playback.update();
       audio.crowd(crowd.actors.length>0&&!policy.muted);
+      audio.screening(camera,crowd.actors,!video.paused&&!video.ended&&video.readyState>=3);
       if(count!==shown){
         shown=count;population.textContent=crowd.enabled?"Seats "+count+"/"+room.seats.length:"Fill seats";
         population.setAttribute("aria-pressed",String(crowd.enabled));
@@ -480,7 +482,7 @@
     const dispose=()=>{
       disposed=true;generation++;events.abort();close();ticket?.dispose();playback.dispose();video.pause();video.removeAttribute("src");video.load();
       if(url)URL.revokeObjectURL(url);
-      audio.crowd(false);panel.remove();stage.dispose();beam.dispose();screen.dispose();crowd.dispose();lights.dispose();audio.setDucked(false);
+      audio.crowd(false);audio.screening(camera,crowd.actors,false);panel.remove();stage.dispose();beam.dispose();screen.dispose();crowd.dispose();lights.dispose();audio.setDucked(false);
     };
     return {update,dispose,close,screenView,centerSeat,policy,stress,ticket,get open(){return open||desk.open||!!ticket?.busy;},get host(){return host;},
       get pointing(){return ease((1.25-point)/.23)*ease(point/.36);},actors:()=>crowd.actors,body:crowd.body,

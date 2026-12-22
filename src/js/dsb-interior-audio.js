@@ -6,6 +6,46 @@
     let kind="meme-factory",duck=false,crowded=false;
     let murmur=null,voices=null,chorus=null,applause=null,voiceBus=null,voiceVolume=1;
     const voiceLevel=value=>{voiceVolume=value;if(voiceBus)voiceBus.gain.setTargetAtTime(value,context.currentTime,.03);};
+    let audiencePan=null,applausePan=null,projector=null,biteFilter=null,biteGain=null,bites=0;
+    // Project the room offset onto the listener's right, softening close passes.
+    const pan=(camera,x,z)=>{
+      const eye=camera.position,at=camera.target,dx=at.x-eye.x,dz=at.z-eye.z;
+      return ((z-eye.z)*dx-(x-eye.x)*dz)/(Math.max(.01,Math.hypot(dx,dz))*Math.hypot(4,x-eye.x,z-eye.z));
+    };
+    let nextPan=0;
+    const screening=(camera,actors,playing)=>{
+      if(!context)return;
+      // Smooth the direction between samples. Always process starts and stops.
+      const t=context.currentTime;
+      if(t<nextPan&&playing===!!projector?.running)return;
+      nextPan=t+.08;
+      if(crowded&&audiencePan&&actors.length){
+        let x=0,z=0;
+        for(let i=0;i<actors.length;i++){x+=actors[i].x;z+=actors[i].z;}
+        const side=pan(camera,x/actors.length,z/actors.length);
+        audiencePan.pan.setTargetAtTime(side*.7,t,.09);
+        applausePan.pan.setTargetAtTime(side*.8,t,.09);
+        for(let i=0;i<2;i++)chorus[i].panner.pan.setTargetAtTime(side*.56+(i?.4:-.4),t,.09);
+      }
+      if(playing&&!projector){
+        // One second of seeded fan noise with a short shutter tick per film frame.
+        const buffer=context.createBuffer(1,context.sampleRate,context.sampleRate),samples=buffer.getChannelData(0);
+        const grain=noise.buffer.getChannelData(0);
+        for(let i=0;i<samples.length;i++){
+          const phase=i*24/samples.length%1;
+          samples[i]=grain[i]*(.16+.84*Math.exp(-phase*24));
+        }
+        const motor=context.createBufferSource(),tone=context.createBiquadFilter(),gain=context.createGain(),panner=context.createStereoPanner();
+        motor.buffer=buffer;motor.loop=true;tone.type="lowpass";tone.frequency.value=2400;gain.gain.value=0;
+        motor.connect(tone);tone.connect(gain);gain.connect(panner);panner.connect(bus);motor.start();
+        projector={motor,tone,gain,panner,running:false};
+      }
+      if(projector&&playing!==projector.running){
+        projector.running=playing;
+        projector.gain.gain.setTargetAtTime(playing?.15:0,t,playing?.25:.09);
+      }
+      if(playing)projector.panner.pan.setTargetAtTime(pan(camera,0,9)*.62,t,.1);
+    };
     const crowd=on=>{
       if(crowded===on&&(!on||murmur))return;
       crowded=on;
@@ -14,13 +54,16 @@
         // Reuse the room's noise for applause and a low bed of voices.
         voiceBus=context.createGain();voiceBus.gain.value=voiceVolume;voiceBus.connect(bus);
         murmur=context.createBiquadFilter();murmur.type="bandpass";murmur.Q.value=2;
-        voices=context.createGain();voices.gain.value=0;noise.connect(murmur);murmur.connect(voices);voices.connect(voiceBus);
-        applause=context.createGain();applause.gain.value=0;filter.connect(applause);applause.connect(bus);
+        voices=context.createGain();voices.gain.value=0;noise.connect(murmur);murmur.connect(voices);
+        audiencePan=context.createStereoPanner();voices.connect(audiencePan);audiencePan.connect(voiceBus);
+        applause=context.createGain();applause.gain.value=0;filter.connect(applause);
+        applausePan=context.createStereoPanner();applause.connect(applausePan);applausePan.connect(voiceBus);
         chorus=[0,1].map(i=>{
           const voice=context.createOscillator(),level=context.createGain();
           voice.type=i?"triangle":"sine";level.gain.value=0;
-          voice.connect(level);level.connect(voiceBus);voice.start();
-          return {voice,level};
+          const panner=context.createStereoPanner();
+          voice.connect(level);level.connect(panner);panner.connect(voiceBus);voice.start();
+          return {voice,level,panner};
         });
       }
       if(!on&&murmur){
@@ -82,15 +125,30 @@
         }
         return;
       }
-      // The room's loop supplies the grit in a short bite or a wet impact.
-      if(name==="crunch"||name==="splat"){
-        if(!crack){crack=context.createGain();crack.gain.value=0;filter.connect(crack);crack.connect(bus);}
-        const t=context.currentTime,g=crack.gain,bite=name==="crunch";
+      // Give bites their own high, dry snaps so a splat can't cut a bite short.
+      if(name==="crunch"){
+        if(!biteGain){
+          biteFilter=context.createBiquadFilter();biteFilter.type="bandpass";biteFilter.Q.value=.85;
+          biteGain=context.createGain();biteGain.gain.value=0;noise.connect(biteFilter);biteFilter.connect(biteGain);biteGain.connect(bus);
+        }
+        const t=context.currentTime,g=biteGain.gain;
+        biteFilter.frequency.value=2800+380*(bites++%4);
         g.cancelScheduledValues(t);g.setValueAtTime(.001,t);
-        g.linearRampToValueAtTime(bite?.18:.46,t+.006);g.exponentialRampToValueAtTime(.001,t+.043);
-        g.linearRampToValueAtTime(bite?.11:.21,t+.057);g.exponentialRampToValueAtTime(.0001,t+(bite?.11:.18));
+        for(let i=0;i<4;i++){
+          const at=t+.036*i+.006*((bites+i)%3);
+          g.linearRampToValueAtTime(.21/(1+i*.56),at+.002);
+          g.exponentialRampToValueAtTime(.001,at+.022);
+        }
+        g.setValueAtTime(0,t+.16);
+        return;
+      }
+      if(name==="splat"){
+        if(!crack){crack=context.createGain();crack.gain.value=0;filter.connect(crack);crack.connect(bus);}
+        const t=context.currentTime,g=crack.gain;
+        g.cancelScheduledValues(t);g.setValueAtTime(.001,t);
+        g.linearRampToValueAtTime(.46,t+.006);g.exponentialRampToValueAtTime(.001,t+.043);
+        g.linearRampToValueAtTime(.21,t+.057);g.exponentialRampToValueAtTime(.0001,t+.18);
         g.setValueAtTime(0,t+.19);
-        if(bite)return;
       }
       if(!chime){
         chime=context.createOscillator();envelope=context.createGain();envelope.gain.value=0;
@@ -108,7 +166,7 @@
     document.addEventListener("pointerdown",gesture);document.addEventListener("keydown",gesture);
     const offSound=window.BL.sound.subscribe(gate);
     return {
-      cue,crowd,voiceLevel,setActive:(on,room="meme-factory")=>{active=!!on;soundChannel.show(active);kind=room;duck=false;wake();gate();if(active&&kind==="provisions")cue("bell");},
+      cue,crowd,screening,voiceLevel,setActive:(on,room="meme-factory")=>{active=!!on;soundChannel.show(active);kind=room;duck=false;wake();gate();if(active&&kind==="provisions")cue("bell");},
       setDucked:on=>{duck=!!on;},
       update:on=>{
         if(muted!==!!on){muted=!!on;gate();}
@@ -127,14 +185,20 @@
         buzzGain.gain.setTargetAtTime(wind?0:.006+.003*(.5+.5*Math.sin(t*1.7)),t,.12);
         noiseGain.gain.setTargetAtTime(wind?.046+.026*Math.sin(t*1.22):.008+.004*(.5+.5*Math.sin(t*2.3)),t,.12);
       },
-      get stats(){return {active,connected,contexts:context?1:0,sources:context?3+(chime?1:0)+(chorus?2:0):0,state:context?.state||"locked"};},
+      get stats(){return {active,connected,contexts:context?1:0,sources:context?3+(chime?1:0)+(chorus?2:0)+(projector?1:0):0,state:context?.state||"locked"};},
       dispose:()=>{
         offSound();soundChannel.release();disposed=true;active=false;gate();
         document.removeEventListener("pointerdown",gesture);document.removeEventListener("keydown",gesture);
         if(!context)return;
-        crack?.disconnect();crack=null;
+        crack?.disconnect();crack=null;biteGain?.disconnect();biteFilter?.disconnect();
+        if(projector){
+          projector.motor.stop();
+          for(const node of [projector.motor,projector.tone,projector.gain,projector.panner])node.disconnect();
+          projector=null;
+        }
         if(chorus){
-          for(const {voice,level} of chorus){voice.stop();voice.disconnect();level.disconnect();}
+          for(const {voice,level,panner} of chorus){voice.stop();voice.disconnect();level.disconnect();panner.disconnect();}
+          audiencePan.disconnect();applausePan.disconnect();
           voiceBus.disconnect();murmur.disconnect();voices.disconnect();applause.disconnect();
         }
         if(chime){chime.stop();chime.disconnect();envelope.disconnect();chime=envelope=null;}

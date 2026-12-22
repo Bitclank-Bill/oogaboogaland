@@ -4,7 +4,7 @@
   "use strict";
   const BL=window.BL,{label,route,pose}=BL.maxisStage;
   const url="/__maxis";
-  const create=({room,avatar,panel,camera,pilot,select,exit,onOpen,crowd,load,collect,reset})=>{
+  const create=({room,avatar,panel,camera,pilot,select,exit,onOpen,crowd,load,collect,reset,preview})=>{
     const life=new AbortController(),card=document.createElement("dialog"),bar=document.createElement("section");
     card.className="mx-ticket";card.setAttribute("aria-labelledby","mx-heading");
     card.innerHTML=`<section class="mx-house">
@@ -17,7 +17,7 @@
     </section><section class="mx-stub">
       <strong>ADMIT ONE</strong><div class="mx-number" aria-live="polite">—</div>
       <div class="mx-zone">Select an open chair</div><p data-hint>Choose a spot or let us suggest a view.</p>
-      <div class="mx-code" aria-hidden="true"></div>
+      <button data-preview disabled>Preview seat</button>
       <label class="mx-snack"><input type="checkbox" data-corn> Add popcorn</label>
       <output role="status"></output><button data-claim disabled>Reserve seat</button>
       <small>Stay seated during the show. Voice is private between linked guests.</small>
@@ -39,6 +39,16 @@
     const map=el(".mx-auditorium"),claim=el("[data-claim]"),message=el("output"),best=el("[data-best]");
     const confirm=get("[data-confirm]"),voice=get("[aria-labelledby=mx-voice-heading]"),silence=get("[data-silence]"),link=get("[data-voice]"),aisle=get(".mx-aisle"),pass=get("[data-ticket]");
     const corn=el("[data-corn]"),notice=get(".mx-recovery"),retry=get("[data-retry]");
+    const peek=el("[data-preview]");
+    let previewing=false,full=false,suggest=-1;
+    const view=on=>{
+      if(previewing===on)return;
+      previewing=on;card.classList.toggle("mx-preview",on);
+      peek.textContent=on?"Seat map":"Preview seat";
+      preview(on?room.seats[choice]:null);
+      if(card.open)peek.focus();
+    };
+    peek.onclick=()=>view(!previewing);
     const seats=[],places=Array(50).fill(null),listeners=life.signal;
     let key="",id=0,choice=-1,own=null,walking=null,closed=false,connected=false,pending=false,started=false,requests=0;
     let connection=null,timer=0,attempt=0,restoring=false,collected=false;
@@ -51,7 +61,7 @@
         if(active!==connection)return;
         if(res.status===409||res.headers.get("X-Maxis-Seat")==="taken"){
           if(choice!==data.seat)return;
-          choice=-1;pending=false;paint();message.textContent="Someone just took that seat. Pick another.";
+          view(false);choice=-1;pending=false;message.textContent="Someone just took that seat. Pick another.";paint();
         }else if(!res.ok&&!(res.status===404||op==="voice"&&res.status===403))lost();
       }catch{if(active===connection)lost();}
     };
@@ -59,13 +69,13 @@
     const controls=on=>{panel.hidden=!on;document.body.classList.toggle("mx-admitting",!on);onOpen(!on);};
     const stop=()=>{
       if(closed)return;
-      closed=true;clearTimeout(timer);connection?.abort();connection=null;life.abort();links.dispose();voice.close();confirm.close();bar.hidden=true;
+      view(false);closed=true;clearTimeout(timer);connection?.abort();connection=null;life.abort();links.dispose();voice.close();confirm.close();bar.hidden=true;
       if(own)room.seats[own.seat].act=null;
     };
     const leave=()=>{stop();card.close();exit();};
     const lost=()=>{
       if(closed||!connection)return;
-      connection.abort();connection=null;connected=pending=false;requests=0;
+      view(false);connection.abort();connection=null;connected=pending=false;requests=0;
       links.dispose();voice.close();links=BL.maxisLinks.create(voice,send);
       link.disabled=true;restoring=true;clearTimeout(timer);
       const manual=attempt>=3;
@@ -80,27 +90,39 @@
     };
     const again=()=>{if(!closed&&!connection){clearTimeout(timer);attempt=0;connect();}};
     const choose=i=>{
-      if(pending||!connected||places[i])return;
-      choice=i;message.textContent="";paint();
+      if(pending||!connected||i<0||places[i])return;
+      choice=i;suggest=-1;message.textContent="";paint();
     };
     const paint=()=>{
       let free=0;
+      for(const place of places)if(!place)free++;
+      if(connected){
+        if(!free){
+          suggest=-1;
+          message.textContent="House full. Keep this map open for a seat alert.";
+        }else if(full||suggest>=0&&places[suggest]){
+          suggest=nearest();
+          message.textContent="Seat "+label(suggest)+" is available. Select it to preview or reserve.";
+        }
+        full=!free;
+      }
       for(const [i,b] of seats.entries()){
         const taken=!!places[i],selected=i===choice;
         b.disabled=!connected||taken||pending;
         b.classList.toggle("busy",taken);b.setAttribute("aria-pressed",String(selected));
         b.setAttribute("aria-label",label(i)+(taken?" occupied":" available"));
-        b.title=label(i)+(taken?" · Occupied":"");if(!taken)free++;
+        b.title=label(i)+(taken?" · Occupied":"");
+        b.classList.toggle("mx-suggested",i===suggest);
       }
       el("[data-count]").textContent=connected?free+" of 50 available":"Offline";
       best.disabled=!connected||!free||pending;
+      best.textContent=suggest<0?"Best available":"Select "+label(suggest);
+      peek.disabled=choice<0||pending||!connected;
       el(".mx-number").textContent=choice<0?"—":label(choice);
       el(".mx-zone").textContent=choice<0?"Select an open chair":choice<40?"Main floor · Row "+label(choice)[0]:choice<46?(choice<43?"Left":"Right")+" gallery":"Bar lounge";
       el("[data-hint]").textContent=choice<0?"Choose a spot or let us suggest a view.":choice>=46?"Raised seats at the back.":choice>=40?"A side view above the crowd.":choice<16?"Close to the screen.":choice<32?"A balanced view of the stage.":"A little higher, near the exit.";
       claim.disabled=choice<0||pending||!connected;
       claim.textContent=pending?"Reserving…":choice<0?"Reserve seat":"Reserve "+label(choice);
-      if(!free&&connected)message.textContent="House full. Open seats will appear here.";
-      else if(message.textContent.startsWith("House full"))message.textContent="A seat just opened up.";
     };
     const row=(indices,title)=>{
       const div=document.createElement("div");div.className="mx-tier";
@@ -113,11 +135,12 @@
     };
     for(let i=0;i<40;i+=8)row([i+3,i+2,i+1,i,i+4,i+5,i+6,i+7],"Row "+label(i)[0]);
     row([40,41,42,43,44,45],"Side galleries");row([46,47,48,49],"Bar lounge");
-    best.onclick=()=>{
+    const nearest=()=>{
       let score=Infinity,pick=-1;
       room.seats.forEach((s,i)=>{const d=Math.abs(s.x)+Math.abs(s.z+2);if(!places[i]&&d<score){score=d;pick=i;}});
-      if(pick>=0)choose(pick);
+      return pick;
     };
+    best.onclick=()=>choose(suggest>=0?suggest:nearest());
     map.onkeydown=e=>{
       const buttons=Array.from(map.querySelectorAll("button")),from=buttons.indexOf(e.target);
       if(from<0||!e.key.startsWith("Arrow"))return;
@@ -153,7 +176,7 @@
       send("arrived");
     };
     const enter=v=>{
-      own=v;aisle.hidden=false;
+      view(false);own=v;aisle.hidden=false;
       const seat=room.seats[v.seat],path=route(room,seat,v.seat);
       walking={seat,path,body:avatar,hip:avatar.baseY,y:seat.y+avatar.traits.height*.08,
         actor:{},phase:0,arms:[avatar.parts.armL,avatar.parts.armR].map((arm,i)=>({arm,side:i?-1:1,rest:arm.rotation.x}))};
@@ -190,7 +213,7 @@
         const reserved=places.find(v=>v?.id===id);
         if(reserved)enter(reserved);
         else{
-          if(choice>=0&&places[choice]){choice=-1;pending=false;message.textContent="That seat just filled. Choose another.";}
+          if(choice>=0&&places[choice]){view(false);choice=-1;pending=false;message.textContent="That seat just filled. Choose another.";}
           paint();
         }
       }
@@ -218,7 +241,7 @@
     get("[data-out]").onclick=leave;silence.onclick=links.mute;
     link.onclick=open;get("[data-back]").onclick=()=>voice.close();
     get("[data-skip]").onclick=finish;get("[data-leave]").onclick=el("[data-exit]").onclick=leave;
-    card.oncancel=e=>{e.preventDefault();leave();};
+    card.oncancel=e=>{e.preventDefault();if(previewing)view(false);else leave();};
     for(const node of [card,bar])node.onkeydown=e=>e.stopPropagation();
     window.addEventListener("offline",lost,{signal:listeners});
     window.addEventListener("online",again,{signal:listeners});
@@ -235,6 +258,7 @@
       if(silence.hidden===links.active)silence.hidden=!links.active;
       if(bar.classList.contains("mx-alert")!==!!requests)bar.classList.toggle("mx-alert",!!requests);
       if(link.textContent!==text)link.textContent=text;
+      if(voice.open)links.meters();
       if(!walking)return;
       const d=walking.path[walking.path.length-1].d,at=(performance.now()-own.since)*.00345;
       if(at>=5.05)pickup();
@@ -249,7 +273,7 @@
       c.x+=(p.x-c.x)*k;c.y+=(p.y+1.4+edge*1.14-c.y)*k;c.z+=(Math.min(17.42,limit)-c.z)*k;
       t.x=p.x;t.y=p.y+.24;t.z=p.z-1.3+edge*1.06;
     };
-    return {update,fullscreen:on=>(on?panel:document.body).append(bar),get busy(){return !own||!!walking||voice.open||confirm.open;},get seat(){return own?.seat??-1;},
+    return {update,get preview(){return previewing?room.seats[choice]:null;},fullscreen:on=>(on?panel:document.body).append(bar),get busy(){return !own||!!walking||voice.open||confirm.open;},get seat(){return own?.seat??-1;},
       dispose(){stop();document.body.classList.remove("mx-admitting");card.remove();bar.remove();}};
   };
   BL.maxisTicket={create};

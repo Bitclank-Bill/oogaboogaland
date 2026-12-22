@@ -214,7 +214,16 @@ body:has(.maxis-show.mx-folded.mx-framed) .dsb-studio-tools { visibility: hidden
 .mx-number { font: 76px/1 Georgia,serif; margin: 26px 0 10px; }
 .mx-zone { font-size: 15px; font-weight: 700; }
 .mx-stub p { min-height: 40px; font-size: 13px; color: #6b4b30; margin: 8px 0 22px; }
-.mx-code { width: 80%; height: 42px; margin-bottom: 30px; background: repeating-linear-gradient(90deg,#453224 0 2px,transparent 2px 5px,#453224 5px 6px,transparent 6px 8px,#453224 8px 12px,transparent 12px 16px,#453224 16px 17px,transparent 17px 19px); }
+.mx-stub [data-preview] { min-height: 40px; color: #124337; font-size: 14px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.mx-stub [data-preview]:disabled { color: #846443; text-decoration: none; }
+.mx-stub [data-preview]:focus-visible { outline-color: #124337; }
+.mx-tier button.mx-suggested { border-color: #ffda8e; box-shadow: 0 0 0 2px #ffda8e,0 0 14px #efb34870; }
+.mx-ticket.mx-preview[open] { display: block; width: fit-content; margin: auto auto calc(10px + var(--safe-bottom,0px)); }
+.mx-ticket.mx-preview::backdrop { background: transparent; backdrop-filter: none; }
+.mx-preview .mx-house,.mx-preview .mx-stub :is(strong,.mx-zone,p,small,.mx-snack,output) { display: none; }
+.mx-ticket.mx-preview .mx-stub { display: flex; flex-direction: row; gap: 16px; padding: 7px 16px; outline: 0; border: none; }
+.mx-preview .mx-stub .mx-number { font-size: 25px; margin: 0; }
+.mx-preview .mx-stub [data-claim] { margin: 0; width: auto; padding: 11px; font-size: 14px; }
 .mx-stub output { font-size: 13px; font-weight: 600; color: #802817; }
 .mx-stub [data-claim] { width: 100%; font-size: 16px; font-weight: bold; padding: 13px 6px; border-radius: 9px; background: #124337; color: white; margin: 10px 0; }
 .mx-stub [data-claim]:disabled { background: #dcc18b; color: #705731; }
@@ -231,10 +240,18 @@ body:has(.maxis-show.mx-folded.mx-framed) .dsb-studio-tools { visibility: hidden
 .mx-pass dialog { width: min(410px,94vw); padding: 22px; }
 .mx-pass [data-back] { float: right; padding: 0; }
 .mx-pass h2 { margin-top: 10px; text-align: left; }
+.mx-pass dialog small { font-size: 12px; letter-spacing: .11em; }
+.mx-pass dialog small b { white-space: nowrap; }
 .mx-pass p,.mx-pass [data-people],.mx-pass output { display: block; font-size: 14px; color: #cedcd2; margin: 12px 0; }
 .mx-pass [data-people] { border-block: 1px solid #e1c48746; padding: 8px 0; max-height: 34dvh; overflow-y: auto; }
 .mx-pass [data-people]>div { gap: 6px; flex-wrap: wrap; margin: 4px 0; }
+.mx-pass [data-people]>div+div { border-top: 1px solid #e1c48730; padding-top: 6px; }
 .mx-pass [data-people] span { margin-right: auto; }
+.mx-mix { display: flex; align-items: center; flex: 1 0 100%; gap: 8px; padding-bottom: 6px; }
+.mx-mix input { min-width: 0; flex: 1; accent-color: #ffcb70; height: 36px; }
+.mx-mix span { width: 76px; color: #9fe2bd; font-weight: bold; font-size: 12px; }
+.mx-mix span:not(:empty)::before { content: "● "; }
+.mx-mix button { min-width: 86px; }
 .mx-pass [data-mic]:disabled { opacity: .6; }
 .mx-pass [data-leave] { margin-top: 12px; }
 .mx-pass [data-silence],.mx-pass [data-out] { background: #842c2b; color: white; }
@@ -255,10 +272,11 @@ body:has(.maxis-show.mx-folded) .mx-pass:not(:focus-within):not(.mx-alert):not(:
   .mx-tier button { flex-basis: min(10vw,42px); height: clamp(33px,5dvh,44px); font-size: 12px; }
   .mx-tier:nth-child(-n+5) button:nth-child(4),.mx-tier:nth-child(6) button:nth-child(3) { margin-right: 10px; }
   .mx-stub { display: grid; grid-template-columns: 1fr 1.1fr; padding: 16px 18px 19px; border-left: none; border-top: 2px dashed #755a3f; outline-offset: -6px; }
-  .mx-stub :is(.mx-code,p) { display: none; }
+  .mx-stub p { display: none; }
   .mx-number { margin: 2px; font-size: 38px; }
   .mx-zone,.mx-stub strong { font-size: 12px; }
-  .mx-snack { margin-top: 6px; }
+  .mx-snack { grid-column: 1; margin-top: 4px; padding-inline: 2px; font-size: 12px; }
+  .mx-stub [data-preview] { grid-column: 2; grid-row: 4; }
   .mx-stub small,.mx-stub output { grid-column: 1/-1; font-size: 12px; margin-top: 6px; }
   .mx-stub [data-claim] { grid-column: 2; grid-row: 1/4; }
   .mx-pass:not([hidden]) { top: auto; bottom: calc(13px + var(--safe-bottom,0px)); }
@@ -273,7 +291,7 @@ body:has(.maxis-show.mx-folded) .mx-pass:not(:focus-within):not(.mx-alert):not(:
   .mx-pass [data-people] { max-height: 30dvh; padding: 2px 0; }
   .mx-pass [data-leave] { position: absolute; bottom: 35px; right: 20px; margin: 0; }
   .mx-house { padding: 9px 24px; }
-  .mx-house h2,.mx-code { display: none; }
+  .mx-house h2 { display: none; }
   .mx-screen { margin: 6px 10% 2px; padding: 3px; }
   .mx-tier { margin-bottom: 3px; }
   .mx-tier:nth-child(6) { padding-top: 4px; margin-top: 4px; }
