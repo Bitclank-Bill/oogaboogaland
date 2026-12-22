@@ -144,7 +144,9 @@
     for(const z of [-12,-5,3]){
       for(const y of [7.85,8.2])block(root,"#242421",0,y,z,25,.09,.13);
       for(let x=-12;x<=12;x+=1.2){const n=block(root,"#40372d",x,8,z,.06,.5,.06);n.rotation.z=x%2?.8:-.8;}
-      for(const x of [-8,-4,0,4,8])addChild(root,createNode({geometry:BL.dressing.studio("light"),position:{x,y:7.52,z}}));
+      // Keep the two forward trusses clear of the picture from the back row.
+      for(const x of z<0?[-10,-8,8,10]:[-8,-4,0,4,8])
+        addChild(root,createNode({geometry:BL.dressing.studio("light"),position:{x,y:7.52,z}}));
     }
     for(const x of [-9,-4.5,0,4.5,9])block(root,"#40372d",x,8.27,-2.4,.24,.2,24.6);
     // Suspended warm practicals and timber coffers, kept outside all walking clearances.

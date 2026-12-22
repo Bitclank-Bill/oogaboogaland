@@ -38,17 +38,20 @@
       const hip=root.position.y,y=seat.y+traits.height*.08;
       Object.assign(root.position,{x:seat.x,y,z:seat.z});root.rotation.y=seat.ry;
       S.addChild(group,root);
-      const actor={id:i,bucket:i%3===1,duck:0,x:seat.x,y:seat.y,z:seat.z,height:y-seat.y+parts.head.position.y+body.gunHeadBounds.max[1],radius:.3};
+      const actor={id:i,bucket:i%3===1,duck:0,lean:0,x:seat.x,y:seat.y,z:seat.z,height:y-seat.y+parts.head.position.y+body.gunHeadBounds.max[1],radius:.3};
       const arms=[parts.armL,parts.armR].map((arm,index)=>{
         const fore=index?parts.forearmR:parts.forearmL;
         return {arm,fore,q:BL.math.quat.create(),prior:arm.quaternion,bend:fore?.rotation.x,rest:arm.rotation.x,side:index?-1:1};
       });
-      guests.push({seat,body,actor,arms,y,hip,path:BL.maxisStage.route(room,seat,i),up:false,leaving:false,holding:actor.bucket,phase:i*2.4,turn:Math.atan2(seat.x,seat.z+14)*-.55});
+      guests.push({seat,body,actor,arms,y,hip,path:BL.maxisStage.route(room,seat,i),up:false,leaving:false,holding:actor.bucket,
+        delay:(i*17%23)*.018,tempo:16+i*13%9,pace:3.04+(i*7%9)*.035,phase:i*2.4,turn:Math.atan2(seat.x,seat.z+14)*-.55});
     };
     const gesture=g=>{
-      const t=elapsed-(g.actor.id*17%13)*.032;
-      const k=ease(t*5)*ease((2.35-t)*3),beat=Math.sin(t*19+g.phase),p=g.body.parts;
-      const h=g.body.traits.height,clap=reaction==="clap"||reaction==="ovation",cheer=reaction==="cheer";
+      const t=elapsed-g.delay;
+      const k=ease(t*5)*ease((2.35-t)*3),beat=Math.sin(t*g.tempo+g.phase),p=g.body.parts;
+      const cheer=reaction==="cheer"||reaction==="ovation"&&g.actor.id%5===2;
+      const h=g.body.traits.height,clap=!cheer&&(reaction==="clap"||reaction==="ovation");
+      if(cheer||clap)p.head.rotation.x+=k*(cheer?-.16:.065*beat);
       if(reaction==="laugh")p.head.rotation.x-=k*(.24+.15*beat);
       if(reaction==="boo")p.head.rotation.y+=k*.4*Math.sin(t*11);
       for(const a of g.arms){
@@ -82,27 +85,31 @@
         if(motion){
           g.leaving=motion<0;
           const offset=motion>0?actor.id:49-actor.id;
-          const run=(travel-offset*.21)*3.2;
+          const run=(travel-offset*.21)*g.pace;
           if(run<total)walking=true;
           distance=motion>0?run:total-run;
         }
-        const rise=reaction==="ovation"?ease(elapsed*3)*ease((2.6-elapsed)*3):0;
-        if(motion||rise||g.up||body.root.position.z!==seat.z)BL.maxisStage.pose(room,g,distance,rise);
+        const local=elapsed-g.delay;
+        const rise=reaction==="ovation"&&!motion?ease(local*3)*ease((2.35-local)*3):0;
+        if(motion||rise||g.up||body.root.position.z!==seat.z||body.root.position.y!==g.y)
+          BL.maxisStage.pose(room,g,distance,rise,dt);
         body.root.visible=taken(actor.id)&&distance>=0;
         if(!body.root.visible)continue;
         actors.push(g.actor);
         const head=body.parts.head;
         if(lite&&!reaction&&!actor.duck&&!motion)continue;
-        head.rotation.y=g.turn+.064*Math.sin(clock*.79+phase);
+        const glance=Math.max(0,Math.sin(clock*.57+phase*1.6)-.91);
+        head.rotation.y=(motion&&g.up?0:g.turn)+.064*Math.sin(clock*.79+phase)+(actor.id%2?3:-3)*glance;
         head.rotation.x=-.08+.035*Math.sin(clock*1.7+phase)+.11*Math.max(0,Math.sin(clock*.68+phase)-.82)*5;
         if(reaction&&elapsed<2.8)gesture(g);
+        head.rotation.z=0;
         if(actor.duck>0){
           actor.duck=Math.max(0,actor.duck-dt);
           const duck=actor.duck<.48?Math.sin(Math.PI*actor.duck/.48):0;
-          head.rotation.x+=duck*.72;
+          head.rotation.x+=duck*.72;head.rotation.z=duck*actor.lean;
           if(!motion&&!rise)body.root.position.y=g.y-.17*duck;
         }
-        head.geometry=(clock+phase)%4.6<.12?body.headClosed:body.headOpen;
+        head.geometry=(clock+phase)%(3.8+actor.id%7*.27)<.12?body.headClosed:body.headOpen;
       }
       if(motion&&!walking){if(motion<0){enabled=group.visible=false;actors.length=0;}motion=0;revision++;}
       if(elapsed>=2.8)reaction="";
@@ -119,40 +126,45 @@
     const L=room.lighting,initial={sky:L.sky,ground:L.ground,lights:L.lights,ambientFloor:L.ambientFloor,directStrength:L.directStrength};
     L.sky=L.sky.slice();L.ground=L.ground.slice();L.lights=L.lights.slice();
     let ctx=null;
-    const colour=[.48,.56,.48,.48,.56,.48,.48,.56,.48];
+    const colour=[.48,.56,.48,.48,.56,.48,.48,.56,.48,.22,.2,.17];
     let level=0,from=0,goal=0,elapsed=0,until=0,last=-1;
     const set=dim=>{if(+dim===goal)return;from=level;goal=+dim;elapsed=0;};
     const update=dt=>{
       if(!goal&&!level)return;
       const previous=level;
-      elapsed+=dt;level=lerp(from,goal,ease(elapsed/1.45));
+      elapsed+=dt;level=lerp(from,goal,ease(elapsed/(goal?1.45:1.22)));
       if(previous!==level)room.dimLamps(level);
       until-=dt;
       if(until<=0&&video.readyState>=2&&!video.seeking&&last!==video.currentTime){
         last=video.currentTime;until=.22;
         if(!ctx){
-          const sample=document.createElement("canvas");sample.width=3;sample.height=1;
+          const sample=document.createElement("canvas");sample.width=3;sample.height=2;
           ctx=sample.getContext("2d",{willReadFrequently:true});
           if(!ctx)return;
         }
-        ctx.drawImage(video,0,0,3,1);
-        const rgb=ctx.getImageData(0,0,3,1).data;
+        ctx.drawImage(video,0,0,3,2);
+        const rgb=ctx.getImageData(0,0,3,2).data;
+        // Upper and lower halves share a lamp on each side. Light reflected
+        // off the stage follows the bottom edge, with a slower falloff.
         for(let i=0;i<3;i++){
-          colour[i]=.14+(rgb[i]+rgb[i+4]+rgb[i+8])/765*1.45;
-          colour[i+3]=.06+rgb[i]/255*.62;
-          colour[i+6]=.06+rgb[i+8]/255*.62;
+          const left=rgb[i]+rgb[i+12],right=rgb[i+8]+rgb[i+20];
+          colour[i]=.14+(left+right+rgb[i+4]+rgb[i+16])/1530*1.45;
+          colour[i+3]=.06+left/510*.62;
+          colour[i+6]=.06+right/510*.62;
+          colour[i+9]=(rgb[i+12]+rgb[i+16]+rgb[i+20])/765;
         }
       }
       L.ambientFloor=initial.ambientFloor*(1-.8*level);
       L.directStrength=initial.directStrength*(1-.84*level);
+      const blend=level?1-Math.exp(-dt*5):1,bounce=level?1-Math.exp(-dt*3):1;
       for(let i=0;i<3;i++){
         L.sky[i]=initial.sky[i]*(1-.7*level);
-        L.ground[i]=initial.ground[i]*(1-.75*level);
-        L.lights[4+i]=lerp(L.lights[4+i],lerp(initial.lights[4+i],colour[i],level),level?1-Math.exp(-dt*5):1);
+        L.ground[i]=lerp(L.ground[i],initial.ground[i]*(1-.75*level)+.095*level*colour[i+9],bounce);
+        L.lights[4+i]=lerp(L.lights[4+i],lerp(initial.lights[4+i],colour[i],level),blend);
         for(let j=1;j<5;j++){
           const k=j*8+4+i;
           const tint=j<3?initial.lights[k]*.14+colour[j*3+i]:initial.lights[k]*.64;
-          L.lights[k]=lerp(L.lights[k],lerp(initial.lights[k],tint,level),level?1-Math.exp(-dt*5):1);
+          L.lights[k]=lerp(L.lights[k],lerp(initial.lights[k],tint,level),blend);
         }
       }
     };
@@ -182,15 +194,19 @@
       n.position.x=x;n.position.z=.21*x*Math.sin(i*1.77);
       S.addChild(beam,n);return n;
     });
-    let t=0;
+    let t=0,power=0;
     const update=(dt,intensity)=>{
-      beam.visible=intensity>.03;
+      power=lerp(power,intensity,1-Math.exp(-dt*7));
+      beam.visible=power>.025;
       if(!beam.visible)return;
-      t+=dt;beam.glow=intensity;
+      t+=dt;beam.glow=power;
+      bulb.glow=power*(1.3+.035*Math.sin(t*7.4));
       for(let i=0;i<motes.length;i++){
         const n=motes[i],x=n.position.x;
-        n.position.y=x*(-.129+.072*Math.cos(i*4.3+t*.27));
-        n.scale.x=n.scale.y=n.scale.z=intensity*(.6+.4*Math.sin(i+t*1.7));
+        const drift=t*(.15+i%7*.032);
+        n.position.y=x*(-.129+.076*Math.cos(i*4.3+drift));
+        n.position.z=x*(.19*Math.sin(i*1.77)+.044*Math.sin(drift+i));
+        n.scale.x=n.scale.y=n.scale.z=power*(.62+.38*Math.sin(i+t*1.7));
       }
     };
     return {update,dispose:()=>{
@@ -224,7 +240,7 @@
     }};
   };
 
-  const create=({room,renderer,audio,onOpen,pilot,avatar,plan,select,reels=[]})=>{
+  const create=({room,camera,renderer,audio,onOpen,pilot,avatar,plan,select,reels=[]})=>{
     const crowd=audience(room),panel=document.createElement("section");
     panel.className="maxis-show";panel.setAttribute("aria-label","Local screening");
     panel.innerHTML=`<video playsinline preload="auto" aria-label="Maxis film"></video>
@@ -265,11 +281,19 @@
       crowd.react(name);
       if(!policy.muted)audio.cue(name==="ovation"?"clap":name);
     };
+    let framed=null,aspect=0;
     const look=(x,y,z,tx,ty,tz)=>{
+      framed=null;panel.classList.remove("mx-framed");
       const dist=Math.hypot(x-tx,y-ty,z-tz);
       pilot.look({target:{x:tx,y:ty,z:tz},yaw:Math.atan2(x-tx,z-tz),pitch:Math.asin((y-ty)/dist),dist});
     };
-    const screenView=()=>{angle=0;look(-.42,4.6,8.5,0,3,-14.29);};
+    const booth={x:0,y:3.35,z:8.5};
+    const frame=seat=>{
+      aspect=renderer.size.width/Math.max(1,renderer.size.height);
+      framed=BL.maxisStage.sightline(seat,aspect,innerHeight<=530);pilot.look(framed);
+      panel.classList.add("mx-framed");
+    };
+    const screenView=()=>{angle=0;frame(booth);};
     const centerSeat=()=>{centering=.35;};
     view.onclick=()=>{
       if(avatar.camp.seat){centerSeat();return;}
@@ -361,14 +385,36 @@
     choose.onchange=()=>{playback.clearList();const r=reels[choose.selectedIndex];if(r)load(r.blob,r.name);files.hidden=true;};
     q("[data-reel]").onclick=()=>{files.hidden=!files.hidden;};
     q("[data-browse]").onclick=()=>file.click();
-    fold.onclick=()=>{
-      const small=panel.classList.toggle("mx-folded");
+    // Keep a single reachable button when the remote gets out of the way.
+    // A manual fold stays folded. Keyboard focus, scrubbing and the desk hold it open.
+    const dock=q(".mx-dock");
+    let idle=0,automatic=false,folded=false,dragging=false;
+    const foldDock=(small,auto=false)=>{
+      folded=small;automatic=auto;idle=0;
+      panel.classList.toggle("mx-folded",small);
       fold.textContent=small?"Controls":"Hide";fold.setAttribute("aria-expanded",String(!small));
+    };
+    const wake=()=>{idle=0;if(automatic)foldDock(false);};
+    fold.onclick=()=>foldDock(!folded);
+    listen(panel,"pointerdown",e=>{
+      if(e.target===fold)return;
+      dragging=true;wake();
+    });
+    const release=()=>{dragging=false;idle=0;};
+    listen(window,"pointerup",release);listen(window,"pointercancel",release);listen(window,"blur",release);
+    listen(panel,"keydown",wake);listen(panel,"focusin",()=>{idle=0;});
+    listen(dock,"pointermove",()=>{idle=0;});
+    listen(video,"pause",wake);listen(video,"waiting",wake);listen(video,"playing",()=>{idle=0;});
+    const hideIdle=dt=>{
+      if(desk.open||video.paused||video.readyState<3||!files.hidden||dragging){wake();return;}
+      if(folded)return;
+      if(dock.contains(document.activeElement)&&document.activeElement.matches(":focus-visible")){idle=0;return;}
+      idle+=dt;if(idle>=3)foldDock(true,true);
     };
     const close=()=>{
       if(desk.open){desk.hide();return;}
       if(!open)return;
-      open=false;panel.classList.remove("mx-wide");wide.textContent="Fullscreen";
+      open=false;wake();panel.classList.remove("mx-wide");wide.textContent="Fullscreen";
       if(document.fullscreenElement===panel)document.exitFullscreen().catch(()=>{});
       onOpen(false);wide.focus({preventScroll:true});
     };
@@ -389,10 +435,14 @@
     else {status.textContent="Choose an MP4 or WebM up to 720p.";files.hidden=false;}
     const update=(dt,mute)=>{
       if(centering>0&&(centering-=dt)<=0&&avatar.camp.seat){
-        // Clear the head in the next row. Moving or using the return button restores the player's own eye.
-        const seat=avatar.camp.seat;
-        look(seat.x,seat.y+1.54,seat.z-.15,0,4.25,-14.29);
+        frame(avatar.camp.seat);
       }
+      if(framed&&!pilot.looking){framed=null;panel.classList.remove("mx-framed");}
+      if(framed){
+        if(aspect!==renderer.size.width/Math.max(1,renderer.size.height))frame(avatar.camp.seat||booth);
+        camera.fov=framed.fov;
+      }
+      hideIdle(dt);
       const nextView=avatar.camp.seat?"Center view":angle===0?"Remote view":angle===1?"Audience view":"Screen view";
       if(view.textContent!==nextView)view.textContent=nextView;
       point=Math.max(0,point-dt);

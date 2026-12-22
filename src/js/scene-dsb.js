@@ -443,7 +443,7 @@
         if(maxisRoom()){
           // An isolated rehearsal never joins the room or claims hosting rights.
           if(program){
-            show=BL.maxisShow.create({renderer:ctx.renderer,plan:program.plan,select:seat=>{
+            show=BL.maxisShow.create({camera,renderer:ctx.renderer,plan:program.plan,select:seat=>{
               if(avatar.camp.seat&&!crew.standPlayer())return false;
               return sit(seat);
             },room:maxisRoom(),audio:interiors.audio,reels:BL.maxisReels,pilot,avatar,

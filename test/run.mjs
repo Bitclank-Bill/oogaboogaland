@@ -48759,8 +48759,20 @@ for (const ready of [false, true]) scene("dsb", { label: "entrance audio " + rea
       await b.evaluate(`AudioContext.prototype.createBufferSource = __entranceLeave.original; AudioContext.prototype.createGain = __entranceLeave.gainOriginal; delete window.__entranceLeave;`);
     }
   } }] });
-scene("dsb", { label: "dsb feeds and audio", url: hubPage(src, "scene=dsb"), steps: [{ name: "dsb feeds and audio", why: "contract: preserve DSB scene behavior independently of the hub entrance", run: async (b) => {
+// Keep the empty-hand assertion on a regular rig. The offline default has a
+// deliberately visible can, so check its identity and try both weapon slots too.
+scene("dsb", { label: "dsb direct route", url: hubPage(src, "scene=dsb&character=rules-without-rulers"), steps: [{ name: "dsb direct route", why: "rule: entering without the hub must still park both weapons", run: async (b) => {
   record("dsb direct route: a visitor who lands straight in DSB Land has no weapon in hand, on their body or as a button", await b.evaluate(unarmedInPage("__ooga.dsb.avatar")));
+} }] });
+scene("dsb", { label: "dsb feeds and audio", url: hubPage(src, "scene=dsb"), steps: [{ name: "dsb feeds and audio", why: "contract: preserve DSB scene behavior independently of the hub entrance", run: async (b) => {
+  record("dsb direct route: Yellow keeps the can but cannot arm, swing or fire", await b.evaluate(`(() => {
+    const c = __ooga.dsb.avatar, w = c.weapon, crew = __ooga.crew;
+    return c.traits.name === "YellowBrokeIt" && c.parts.club.visible && c.parts.club.geometry.keptInHand === true &&
+      !!w.parked && !w.primaryOwned && !w.secondaryOwned && !w.equipped && !w.primaryEquipped && !c.parts.gun.visible &&
+      !crew.selectWeapon(1, c) && !crew.selectWeapon(2, c) && !crew.swingWeapon(c) && !crew.canFire(c) &&
+      ["primary-hud", "weapon-hud", "magazine-hud"].every(id => document.getElementById(id).hidden) &&
+      document.getElementById("weapon-reticle").dataset.unarmed === "true";
+  })()`));
   const feed = await b.evaluate(`(async () => {
     const fetchOriginal = window.fetch, originalChain = BL.chain; let sockets = 0, stopped = 0, listener;
     const socketOriginal = window.WebSocket, now = Date.now();
@@ -57371,6 +57383,29 @@ const maxisChecks = BL => {
   C.standPlayer();crowd.toggle();crowd.update(1/60);
   const back=crowd.actors.length===50&&crowd.body(32).root.visible;
   // Rule: the map agrees with the real seats, and simulated guests can leave and return without claiming one.
+  // Regression: the picture was cropped on phones and the heads in row A
+  // crossed its lower edge from the rear. Project the real corners at every seat.
+  const M=BL.math.mat4,view=M.create(),vp=M.create(),clip=[],cropped=[];
+  for(const [width,height] of [[1320,810],[390,844],[844,390]]){
+    for(const [i,seat] of R.seats.entries()){
+      const aspect=width/height,{yaw,pitch,dist,target,fov}=BL.maxisStage.sightline(seat,aspect,height<=530);
+      const flat=dist*Math.cos(pitch);
+      const eye={x:target.x+Math.sin(yaw)*flat,y:target.y+Math.sin(pitch)*dist,z:target.z+Math.cos(yaw)*flat};
+      M.lookAt(view,eye,target,{x:0,y:1,z:0});
+      M.perspective(vp,fov,aspect,.1,750);M.multiply(vp,vp,view);
+      const z=R.screen.position.z+.04;
+      for(const x of [-6.7,6.7])for(const y of [.725,7.775]){
+        M.transformPoint4(clip,vp,x,y,z);
+        if(!(Math.max(Math.abs(clip[0]),Math.abs(clip[1]))<clip[3]))cropped.push([width,i,x,y]);
+      }
+      for(const a of crowd.actors){
+        if(a.z>=eye.z||a.id===i||Math.abs(a.x)>6.7)continue;
+        const ray=.725+(eye.y-.725)*(a.z-z)/(eye.z-z);
+        if(a.y+a.height>=ray)cropped.push([width,i,a.id]);
+      }
+    }
+  }
+  record("Maxis: all four corners fit and seated heads clear the screen from every place",!cropped.length,JSON.stringify(cropped.slice(0,5)));
   const labels=new Set(),blocked=[];
   R.seats.forEach((s,i)=>{
     const path=BL.maxisStage.route(R,s,i);
@@ -57387,10 +57422,11 @@ const maxisChecks = BL => {
   });
   crowd.react("ovation");crowd.update(.5);
   const stood=crowd.body(0).root.position.y>R.seats[0].y+.25;
+  const staggered=crowd.body(4).root.position.y-R.seats[4].y<crowd.body(0).root.position.y-R.seats[0].y-.1;
   for(let n=0;n<65;n++)crowd.update(.05,true);
   record("Maxis: numbered seats, walk-in routes and ovations preserve occupancy",
-    labels.size===50&&!blocked.length&&half&&departed&&arrived&&stood&&crowd.body(0).root.position.y<R.seats[0].y+.2,
-    JSON.stringify({labels:labels.size,blocked,half,departed,arrived,stood}));
+    labels.size===50&&!blocked.length&&half&&departed&&arrived&&stood&&staggered&&crowd.body(0).root.position.y<R.seats[0].y+.2,
+    JSON.stringify({labels:labels.size,blocked,half,departed,arrived,stood,staggered}));
   // Contract: recover the host's current position, and discard an old host's delayed play after takeover.
   const sim=BL.maxisPlayback.clock();
   sim.anchor(1000,10,true);sim.update(1100,200,50);sim.update(1600,200,50);
@@ -57422,13 +57458,17 @@ const maxisChecks = BL => {
   const show={actors:()=>crowd.actors,body:crowd.body,stress,policy};
   const burst=BL.maxisSnacks.create({room:R,avatar:A,camera,crew:C,wallets:{held:()=>-1},hud:{toast:noop},audio:{cue:noop},fx:{spawnParticle:noop},remotes,show});
   stress.start();crowd.react("clap");
-  for(let i=0;i<480;i++){crowd.update(1/60);burst.releasePose();burst.update(1/60);}
+  let dodged=false;
+  for(let i=0;i<480;i++){
+    crowd.update(1/60);burst.releasePose();burst.update(1/60);
+    if(!dodged)dodged=crowd.actors.some(a=>Math.abs(crowd.body(a.id).parts.head.rotation.z)>.1);
+  }
   const result=stress.stats();
   policy.tomatoes=false;burst.toggle();burst.toss();
   for(let i=0;i<20;i++){burst.releasePose();burst.update(1/60);}
   record("Maxis: fifty throwers drain nine volleys and the host can disable player throws",
     !result.running&&result.launched===450&&result.impacts===450&&burst.stats().spills>0&&!burst.aiming&&!burst.stats().shot&&!burst.stats().splats&&
-    crowd.actors.every(a=>!crowd.body(a.id).root.poseOffset),JSON.stringify(result));
+    dodged&&crowd.actors.every(a=>!crowd.body(a.id).root.poseOffset&&!crowd.body(a.id).parts.head.rotation.z),JSON.stringify({result,dodged}));
   burst.dispose();
   house.set(true);house.update(.7);
   const mid=R.lighting.ambientFloor;

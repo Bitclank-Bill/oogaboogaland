@@ -159,7 +159,7 @@
       const drops=Array.from({length:3},(_,i)=>{
         const d=node(body,"juice");set(d.position,(i-1)*.092,-.058,.026);return d;
       });
-      return {body,drops,age:0,y:0,slide:0,target:null,id:null,push:{x:0,y:0,z:0},dx:0,dz:0,angle:0,radius:0};
+      return {body,drops,age:0,y:0,slide:0,width:1,height:1,seed:0,target:null,id:null,push:{x:0,y:0,z:0},dx:0,dz:0,angle:0,radius:0};
     };
     const shots=Array.from({length:6},makeShot),marks=Array.from({length:10},makeMark);
     const volley=[];
@@ -169,7 +169,7 @@
       for(let i=0;i<200;i++)volley.push(makeShot());
       for(let i=0;i<96;i++)marks.push(makeMark());
     },()=>show.actors().length>0);
-    let active=0,splash=0,lastSound=-1,lens=0,spills=0,lensHits=0;
+    let active=0,splash=0,lastSound=-1,lens=0,lensSide=1,spills=0,lensHits=0;
     const viewer={id:-1,x:0,y:0,z:0,radius:.32,height:1.4};
     const spill=(x,y,z,floor)=>{
       spills++;
@@ -190,7 +190,7 @@
       }
       const floor=room.groundAt(p.x,p.z),actor=normal.actor;
       if(actor===viewer){
-        if(!show.policy.lite&&lens<=0){lens=1.65;lensHits++;}
+        if(!show.policy.lite&&lens<=0){lens=1.65;lensSide=normal.x<0?-1:1;lensHits++;}
         if(full&&portions>0){spill(p.x,p.y,p.z,floor);portions--;if(!portions)full=false;}
         return;
       }
@@ -203,7 +203,14 @@
       const index=s.owner?10+splash++%96:mark++%10;
       const m=marks[index],n=m.body;
       unstick(m);
-      m.age=0;m.y=p.y;m.slide=normal.y?0:Math.max(0,Math.min(.84,p.y-normal.base-.22));
+      // A grazing throw flattens along the surface. Give each run of juice
+      // a different start and length while leaving gravity in local -Y.
+      const speed=Math.max(.01,Math.hypot(s.vx,s.vy,s.vz));
+      const tangent=(s.vx*normal.z-s.vz*normal.x)/speed;
+      m.seed=Math.sin(p.x*17+p.y*31+p.z*5+s.age*47);
+      m.width=1+.46*Math.abs(tangent)+.13*m.seed;
+      m.height=.95+.28*Math.abs(s.vy)/speed-.12*m.seed;
+      m.age=0;m.y=p.y;m.slide=normal.y?0:Math.max(0,Math.min(.74+.19*m.seed,p.y-normal.base-.22));
       if(actor){
         const body=people.body(actor.id),target=body?.root;
         if(!target)return;
@@ -217,7 +224,12 @@
         m.dx=s.vx/speed;m.dz=s.vz/speed;
       }
       n.visible=true;set(n.position,p.x,p.y,p.z);
-      set(n.rotation,-normal.y*Math.PI/2,normal.y?mark*2.4:Math.atan2(normal.x,normal.z),0);
+      set(n.rotation,-normal.y*Math.PI/2,normal.y?m.seed*3:Math.atan2(normal.x,normal.z),0);
+      for(let i=0;i<3;i++){
+        const d=m.drops[i];
+        d.position.x=(i-1)*.092+.024*m.seed;
+        d.rotation.z=tangent*.15;
+      }
     };
     // The launch direction comes from the camera, including first-person free look.
     // Use the same parabola for the dotted sight and the thrown fruit.
@@ -230,9 +242,13 @@
       for(const other of people.actors()){
         if(other===s.owner||other.duck>0)continue;
         const dx=other.x-p.x,dz=other.z-p.z,t=(s.vx*dx+s.vz*dz)/speed2;
-        if(t<.03||t>.9||Math.abs(dx-t*s.vx)>.52||Math.abs(dz-t*s.vz)>.52)continue;
+        if(t<.03||t>.9)continue;
+        const offset=dx-t*s.vx;
+        if(Math.hypot(offset,dz-t*s.vz)>.55)continue;
         const above=p.y+(s.vy-gravity*.5*t)*t-other.y-other.height;
-        if(above>-.38&&above<.29)other.duck=t+.24;
+        if(above>-.38&&above<.29){
+          other.duck=t+.24;other.lean=offset<0?-.28:.28;
+        }
       }
     };
     const launch=(s,p)=>{
@@ -349,7 +365,9 @@
         m.age+=dt;const target=m.target,t=m.age*(target?2.5:1);
         if(t>=3||target&&(!target.visible||people.body(m.id)?.root!==target)){unstick(m);continue;}
         const k=(target?.7:1)*(1+.29*Math.sin(Math.min(1,t*5)*Math.PI))*(1-ease((t-2.45)/.55));
-        set(n.scale,k,k,k);n.position.y=m.y-m.slide*ease((t-.32)/2.4);
+        set(n.scale,k*m.width,k*m.height,k);
+        const run=clamp((t-.32)/2.4,0,1);
+        n.position.y=m.y-m.slide*run*run;
         if(target){
           const push=ease(m.age/.09)-ease((m.age-.09)/.24);
           if(target.poseOffset===m.push)target.poseOffset=null;
@@ -365,8 +383,10 @@
         }
         for(let i=0;i<3;i++){
           const d=m.drops[i];d.visible=m.slide>0;
-          const length=i===0?.23:i===1?.37:.16;
-          d.scale.y=Math.min(m.slide*.68,length)*ease(t/(.57+i*.19));
+          const length=(i===0?.23:i===1?.37:.16)*(1+.36*m.seed*(i===1?1:-1));
+          const u=clamp((t-i*.08)/(.65+i*.21+.14*m.seed),0,1);
+          d.scale.y=Math.min(m.slide*.63,length)*u*u*(1-.68*run);
+          d.scale.x=1-.45*u;
         }
       }
     };
@@ -375,12 +395,17 @@
       if(lens>0&&show&&!show.policy.lite){
         const w=ctx.canvas.clientWidth,h=ctx.canvas.clientHeight,k=Math.min(w,h)*.11;
         ctx.save();ctx.globalAlpha=ease(lens/.7)*.84;
-        ctx.translate(w*.72,h*.34+(1.65-lens)*k*.42);ctx.scale(k,k);
+        const age=(1.65-lens)/1.65;
+        ctx.translate(w*(.5+lensSide*.22),h*.34+age*age*k*.72);ctx.scale(lensSide*k,k);
         ctx.fillStyle="#ac2416";
         for(let i=0;i<17;i++){
           const x=Math.sin(i*2.4)*i*.105,y=Math.cos(i*2.4)*i*.078,r=.65/(i+1)+.065;
           ctx.beginPath();ctx.arc(x,y,r,0,6.29);ctx.fill();
-          if(i%3===0)ctx.fillRect(x-r*.36,y,r*.65,(1.66-lens)*r*1.6);
+          if(i%3===0){
+            const end=y+age*age*(.6+r*1.2),width=.04+r*.1;
+            ctx.beginPath();ctx.moveTo(x-width,y);ctx.quadraticCurveTo(x,y+.2,x-width*.45,end);
+            ctx.arc(x,end,width*.45,Math.PI,0,true);ctx.lineTo(x+width,y);ctx.fill();
+          }
         }
         ctx.fillStyle="#ffac48";
         for(let i=0;i<6;i++)ctx.fillRect(.52*Math.sin(i*2.4),.36*Math.cos(i*2.4),.09,.043);

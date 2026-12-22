@@ -69,24 +69,55 @@
     if(p.shinR)BL.bodyFrameV2.poseSeatedLegs(p,up?"stand":"seated");
     else p.legL.rotation.x=p.legR.rotation.x=up?0:-Math.PI/2;
   };
-  const pose=(room,g,progress,rise)=>{
+  const pose=(room,g,progress,rise,dt)=>{
     const {seat,body,path}=g,r=body.root,p=body.parts,last=path[path.length-1];
     const distance=clamp(progress,0,last.d);
     let i=1;
     while(i<path.length-1&&distance>path[i].d)i++;
     const a=path[i-1],b=path[i],u=(distance-a.d)/(b.d-a.d);
     const x=lerp(a.x,b.x,u),z=lerp(a.z,b.z,u),settle=b===last?u:0;
-    const step=Math.sin(distance*4.2)*(1-settle);
+    const step=Math.sin(distance*4.2+g.phase)*(1-settle)*(g.leaving?-1:1);
     const lift=clamp(rise+1-settle,0,1);
     legs(g,lift>.45);
     if(g.up){p.legL.rotation.x=step*.45;p.legR.rotation.x=-step*.45;}
+    if(!rise)for(const a of g.arms){
+      if(a.side<0&&g.holding)continue;
+      a.arm.rotation.x=a.rest+step*.31*a.side;
+    }
     r.position.x=x;r.position.z=z;
     // These short legs would stand at sitting height on the floor. During an
     // ovation the extras stand on their cushions, keeping the aisle clear.
     const base=rise?seat.y:room.groundAt(x,z);
     r.position.y=lerp(g.y,base+g.hip,lift)+.045*Math.abs(step);
-    r.rotation.y=settle>.15?seat.ry:Math.atan2(b.x-a.x,b.z-a.z)+(g.leaving?Math.PI:0);
+    // Round the turn without cutting through the seats beside the aisle.
+    const yaw=settle>.15?seat.ry:Math.atan2(b.x-a.x,b.z-a.z)+(g.leaving?Math.PI:0);
+    const diff=yaw-r.rotation.y;
+    r.rotation.y=distance<=0||distance>=last.d?yaw:r.rotation.y+Math.atan2(Math.sin(diff),Math.cos(diff))*(1-Math.exp(-dt*15));
     g.actor.x=x;g.actor.z=r.position.z;g.actor.y=lerp(seat.y,base,lift);
+  };
+
+  // Fit the actual edges of the off-axis screen. A front-row or narrow phone view
+  // can pull back over the seats without moving the visitor or the aiming camera.
+  const sightline=(seat,aspect,short)=>{
+    const depth=clamp(Math.max(seat.z+14.1,8.6/Math.min(1,aspect)),9.6,20.25);
+    const x=clamp(seat.x,-6.55,6.55),z=depth-14.25;
+    // The lower ray must clear the tallest seated head in row A, even
+    // from the bar. Keep the upper ray under the rear lighting rig.
+    const y=Math.max(seat.y+1.72,.725+.289*depth);
+    const yaw=(Math.atan2(x+6.7,depth)+Math.atan2(x-6.7,depth))*.5;
+    const c=Math.cos(yaw),s=Math.sin(yaw),near=depth*c+x*s-6.7*Math.abs(s);
+    const pitch=(Math.atan2(y-.725,near)+Math.atan2(y-7.775,near))*.5;
+    const cp=Math.cos(pitch),sp=Math.sin(pitch);
+    // Leave the screen clear of the return and controls buttons.
+    const edge=short?.64:.78;
+    let tangent=0;
+    for(const dx of [x-6.7,x+6.7])for(const dy of [y-.725,y-7.775]){
+      const flat=depth*c+dx*s,d=flat*cp+dy*sp;
+      tangent=Math.max(tangent,Math.abs(dx*c-depth*s)/((aspect<1?.91:.79)*aspect*d),Math.abs(dy*cp-flat*sp)/(edge*d));
+    }
+    const dist=(depth*c+x*s)/cp;
+    return {target:{x:x-s*cp*dist,y:y-sp*dist,z:z-c*cp*dist},yaw,pitch,dist,
+      fov:2*Math.atan(Math.max(.24,tangent))};
   };
 
   // A pair of pleated velvet wings retracts into the existing side curtains.
@@ -138,5 +169,5 @@
       S.removeChild(room.root,root);renderer.releaseGeometry(slate.geometry);renderer.releaseGeometry(fabric);
     }};
   };
-  BL.maxisStage={map,route,pose,label,stage};
+  BL.maxisStage={map,route,pose,label,stage,sightline};
 })();
