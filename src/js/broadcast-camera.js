@@ -7,7 +7,7 @@
   const host={x:0,y:0,z:0}, probe={x:0,y:0,z:0}, start={x:0,y:0,z:0};
   let scene=null, owner=null, editor=null, editing=false, manual=false, fixed=false, returning=false;
   let live=false, fade=0, blocked=0, notify=null, reason="", available=false;
-  const mode=()=> returning ? "Returning to My View" : manual ? "Flying the drone" : fixed ? "Drone" : "My View";
+  const mode=()=> returning ? "Returning to My View" : editing ? "Flying the drone" : fixed ? "Drone" : "My View";
   let badge=null;
   const update=()=>{
     if (live && !badge) {
@@ -163,11 +163,13 @@
     const paint=(name,on,ok,note)=>{
       if (!ok && !note) note="The drone needs a public outdoor Ooga view.";
       label.textContent="Camera · "+name+(note?" · "+note:"");
-      back.disabled=returning; back.hidden=!fixed;
+      const drone=editing || fixed;
+      back.setAttribute("aria-pressed",String(!drone));
+      fly.setAttribute("aria-pressed",String(drone));
+      back.disabled=returning;
       fly.disabled=!ok || returning;
     };
-    back.setAttribute("aria-label","Return to My View");
-    fly.onclick=begin; back.onclick=home;
+    fly.onclick=begin; back.onclick=()=>{ if (fixed || editing) home(); };
     return {box,show(on){
       box.hidden=!on;
       if(on) { notify=paint; update(); }
