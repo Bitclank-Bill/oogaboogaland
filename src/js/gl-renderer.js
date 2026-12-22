@@ -6184,19 +6184,26 @@ void main() {
       if (dynamic && rec.imageBlocked) ready = false;
       gl.activeTexture(gl.TEXTURE6);
       try {
+        // A video can seek or switch sources before Chrome has a frame to copy.
+        // Define level zero independently of that first frame and replace it only on resize.
+        if (dynamic && ready && rec.imageTexture && (rec.imageWidth !== image.videoWidth || rec.imageHeight !== image.videoHeight)) {
+          gl.deleteTexture(rec.imageTexture); imageTextures--; rec.imageTexture = null;
+        }
         if (surface.pixelScreen) uploadCanvas(rec, surface, image, surface.version);
         else if (!rec.imageTexture && ready && heights) uploadSurvey(rec, image, heights);
         else if (!rec.imageTexture && ready) {
           rec.imageTexture = gl.createTexture();
           imageTextures++;
           gl.bindTexture(gl.TEXTURE_2D, rec.imageTexture);
-          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
           if (dynamic) {
+            gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, image.videoWidth, image.videoHeight);
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, image);
             rec.imageElement = image;
             rec.imageTime = image.currentTime;
             rec.imageSource = image.currentSrc;
             rec.imageWidth = image.videoWidth; rec.imageHeight = image.videoHeight;
           } else {
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
             // Mipmapped, so lettering seen from across a hall stays legible instead of sparkling.
             gl.generateMipmap(gl.TEXTURE_2D);
             surface.dropPicture?.();
@@ -6207,11 +6214,8 @@ void main() {
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         } else {
           gl.bindTexture(gl.TEXTURE_2D, rec.imageTexture || res.matrixTexture);
-          if (dynamic && ready && rec.imageTexture && (rec.imageElement !== image || rec.imageTime !== image.currentTime || rec.imageSource !== image.currentSrc
-              || rec.imageWidth !== image.videoWidth || rec.imageHeight !== image.videoHeight)) {
-            if (rec.imageWidth !== image.videoWidth || rec.imageHeight !== image.videoHeight)
-              gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
-            else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, image);
+          if (dynamic && ready && rec.imageTexture && (rec.imageElement !== image || rec.imageTime !== image.currentTime || rec.imageSource !== image.currentSrc)) {
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, image);
             rec.imageElement = image;
             rec.imageTime = image.currentTime;
             rec.imageSource = image.currentSrc;

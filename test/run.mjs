@@ -48627,7 +48627,7 @@ const hubPlayerPreferences = { name: "player preferences", why: "regression: hea
     };
     // A name opens that player's profile, which carries their volume and a mute (profile-island.js).
     const shut = () => b.evaluate(`BL.profileIsland.dialog.close()`);
-    const voiceOf = `(() => { const d = BL.profileIsland.dialog.node, v = d.querySelector('.profile-voice-range'), m = d.querySelector('.profile-voice-mute'); return { open: d.open, shown: !!v && v.isConnected && !d.querySelector('.profile-aside').hidden, label: v && v.getAttribute('aria-label'), min: v && v.min, max: v && v.max, valuetext: v && v.getAttribute('aria-valuetext'), pressed: m && m.getAttribute('aria-pressed'), enabled: !!v && !v.disabled && !m.disabled }; })()`;
+    const voiceOf = `(() => { const d = BL.profileIsland.dialog.node, v = d.querySelector('.profile-voice-range'), m = d.querySelector('.profile-voice-mute'); return { open: d.open, player: d.querySelector('.profile-name').textContent, viewer: !!d.querySelector('.profile-stage-wrap').getClientRects().length, shown: !!v && v.isConnected && !d.querySelector('.profile-aside').hidden, label: v && v.getAttribute('aria-label'), min: v && v.min, max: v && v.max, valuetext: v && v.getAttribute('aria-valuetext'), pressed: m && m.getAttribute('aria-pressed'), enabled: !!v && !v.disabled && !m.disabled }; })()`;
     const setLevel = (value) => b.evaluate(`(() => { const e = BL.profileIsland.dialog.node.querySelector('.profile-voice-range'); e.value = "${value}"; e.dispatchEvent(new Event("input", { bubbles: true })); })()`);
     await activate('#players-list li[data-id="2"] .players-name-toggle');
     const open = { ...await b.evaluate(voiceOf), mute: await b.evaluate(`document.querySelector('#players-list li[data-id="2"] .roster-voice').getAttribute('aria-pressed')`) };
@@ -48656,7 +48656,7 @@ const hubPlayerPreferences = { name: "player preferences", why: "regression: hea
     await shut();
     await b.evaluate(`__playerPrefs.welcome([__playerPrefs.peer(2,"outside"),__playerPrefs.peer(3,"factory.hall")])`);
     const back = await b.evaluate(`(() => { const W = __playerPrefs, r = document.querySelector('#players-list li[data-id="2"]'), panel = document.getElementById('players-panel'); return { first: BL.voice.volumeOf(2), second: BL.voice.volumeOf(3), mute: r.querySelector('.roster-voice').getAttribute('aria-pressed'), radius: BL.voice.stats.radius, captures: W.captures, calls: W.voiceCalls, turns: W.turns, joined: BL.voice.stats.enabled || BL.voice.stats.joining, fits: panel.scrollWidth <= panel.clientWidth + 1, saved: localStorage.getItem('oogaboogaland.voice-players.71'), mobile: W.mobile, activations: W.activations }; })()`);
-    record("player preferences: a name opens that player's profile from keyboard or touch, independently of mute and targeting; its volume and mute, one setting with the row's mark, stay adjustable across environments and reconnects before joining and grey out once the player leaves", open.open && open.shown && open.enabled && /Peer 2/.test(open.label) && open.min === "0" && open.max === "200" && open.pressed === "false" && open.mute === "false" && stepped === 1.05 && second.first === 1.5 && second.second === .5 && second.muted && second.unmuted && second.pressed === "false" && away.open && away.enabled && away.value === 1.75 && away.valuetext === "175%" && away.pressed === "true" && !unmuted.muted && unmuted.row === "false" && kept.open && kept.enabled && kept.pressed === "true" && left.open && !left.enabled && back.first === 1.75 && back.second === .5 && back.mute === "true" && back.radius === 2 && !back.captures && !back.calls && !back.turns && !back.joined && back.fits && !!back.saved, JSON.stringify({ open, stepped, second, away, unmuted, kept, left, back }));
+    record("player preferences: a name opens that player's profile from keyboard or touch, independently of mute and targeting; its volume and mute, one setting with the row's mark, stay adjustable across environments and reconnects before joining and grey out once the player leaves", open.open && open.shown && open.enabled && open.player === "@peer2" && !open.viewer && /Peer 2/.test(open.label) && open.min === "0" && open.max === "200" && open.pressed === "false" && open.mute === "false" && stepped === 1.05 && second.first === 1.5 && second.second === .5 && second.muted && second.unmuted && second.pressed === "false" && away.open && away.enabled && away.value === 1.75 && away.valuetext === "175%" && away.pressed === "true" && !unmuted.muted && unmuted.row === "false" && kept.open && kept.enabled && kept.pressed === "true" && left.open && !left.enabled && back.first === 1.75 && back.second === .5 && back.mute === "true" && back.radius === 2 && !back.captures && !back.calls && !back.turns && !back.joined && back.fits && !!back.saved && (!back.mobile || back.activations.every(a => a.hit)), JSON.stringify({ open, stepped, second, away, unmuted, kept, left, back }));
   } finally {
     await b.focus(false);
     await b.evaluate(`(async () => { const W = __playerPrefs; await BL.net.logout(); window.fetch = W.fetch; window.WebSocket = W.WebSocket; navigator.mediaDevices.getUserMedia = W.gum; BL.pilot.turnToward = W.aim; Object.assign(BL.net.state, { backend: false, started: false, resolved: true }); BL.hud.showAccount(BL.net.state); delete window.__playerPrefs; })()`);
@@ -50175,17 +50175,25 @@ scene("dsb", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSn
   // Warm the new cached model builders before comparing retained memory.
   await travel("dsb"); await travel("hub"); await rendered(2);
   if (!await until("(() => { const s = BL.scenes.hub.debug.repoIsland?.stats(); return !s || s.built >= s.chunks && !s.pending; })()", 60000)) throw new Error("Merge Rock construction did not finish");
-  const hubWarm = await warmHubGeometry(), beforeWindows = await warmWindowBatches(), before = await snapshot();
+  const hubWarm = await warmHubGeometry(), beforeWindows = await warmWindowBatches();
+  // Charge all six trips, including fades, settling and driver calls, to one clock.
+  // The session timer and watchdog still cover warmup and both full heap audits.
+  const baselineStart = performance.now(), before = await snapshot(), travelStart = performance.now();
   await b.evaluate("void (window.__dsbVisits = [])");
   for (let i = 0; i < 6; i++) {
     await travel("dsb");
     await b.evaluate("void __dsbVisits.push(new WeakRef(__ooga.dsb.avatar), new WeakRef(__ooga.dsb.interiors))");
     await travel("hub");
   }
-  const afterWindows = await warmWindowBatches(), after = await snapshot();
+  const travelMs = performance.now() - travelStart;
+  const afterWindows = await warmWindowBatches(), auditStart = performance.now(), after = await snapshot();
+  const auditMs = performance.now() - auditStart;
+  const { tracked, retained } = await b.evaluate("({ tracked: __dsbVisits.length, retained: __dsbVisits.filter(ref => ref.deref()).length })");
+  record("soak: dsb cycles: six faded round trips finish within the travel budget",
+    tracked === 12 && travelMs < SCENE_BUDGET_S * 1000,
+    `travel ${travelMs.toFixed(1)} ms (limit ${SCENE_BUDGET_S} s), tracked ${tracked}/12, heap audits ${(travelStart - baselineStart).toFixed(1)} and ${auditMs.toFixed(1)} ms`);
   const same = (key) => before.stats[key] === after.stats[key];
   record("soak: dsb cycles: six round trips retain node, target, tween and DOM counts", same("allNodes") && same("targets") && same("tweens") && same("dom") && after.stats.tweens === 0, JSON.stringify({ before: before.stats, after: after.stats }));
-  const retained = await b.evaluate("__dsbVisits.filter(ref => ref.deref()).length");
   const bounded = retained === 0 && hubWarm.frames === 0 && hubWarm.characters > 0 && hubWarm.prepared
     && [beforeWindows, afterWindows].every(w => w.noRoof && w.batches === 9 && w.warmed && w.restored)
     && Math.abs(after.stats.gl.records - before.stats.gl.records) <= 3 && before.nodes === after.nodes && before.listeners === after.listeners && within(before, after, 0.1);
@@ -63209,10 +63217,11 @@ const studioVideoSecurityProof = async () => {
   const source=await readFile(join(root,"src/js/gl-renderer.js"),"utf8"),start=source.indexOf("    const drawImageSurface ="),end=source.indexOf("    const drawGlass =",start);
   const partStart=source.indexOf("    const drawPart ="),partEnd=source.indexOf("    const indexArray =",partStart);
   if(start<0||end<0||partStart<0||partEnd<0)throw Error("image surface entry missing");
-  const calls={uploads:0,deletes:0,draws:0,mipmaps:0,ready:[],arrays:[],elements:[]};let failure="SecurityError",texture=0;
+  const calls={uploads:0,deletes:0,draws:0,mipmaps:0,ready:[],arrays:[],elements:[],storage:[]};let failure="SecurityError",texture=0;
   const noop=()=>{},gl={TRIANGLES:4,UNSIGNED_SHORT:5123,activeTexture:noop,bindTexture:noop,texParameteri:noop,useProgram:noop,uniformMatrix4fv:noop,uniform4fv:noop,uniform4f:noop,uniform1f:noop,bindVertexArray:noop,
     createTexture:()=>++texture,deleteTexture:()=>calls.deletes++,generateMipmap:()=>calls.mipmaps++,uniform1i:(key,value)=>{if(key==="ready")calls.ready.push(value);},
     drawArraysInstanced:(...args)=>{calls.draws++;calls.arrays.push(args);},drawElementsInstanced:(...args)=>{calls.draws++;calls.elements.push(args);},
+    texStorage2D:(_,levels,format,w,h)=>calls.storage.push([texture,levels,w,h,calls.uploads]),
     texImage2D:()=>{calls.uploads++;if(failure)throw Object.assign(Error("synthetic upload failure"),{name:failure});},texSubImage2D:()=>{calls.uploads++;if(failure)throw Object.assign(Error("synthetic update failure"),{name:failure});}};
   const context={gl,programs:{image:{prog:"image",u:{uReady:"ready"}},mesh:{prog:"mesh"}},res:{matrixTexture:"fallback"},eyeViewProj:[],mirrorEyeViewProj:[],pictureEye:null,mirrorEye:null,applyView:noop,applyCutaway:noop,cutawayMaxY:1e6};
   runInNewContext("let imageTextures=0,blendPass=false,pictureDim=1,pictureFog=false,fogVeil=0;const countDraw=()=>{};"+source.slice(partStart,partEnd)+source.slice(start,end)+";globalThis.draw=(rec,count,cameraPass)=>drawImageSurface(rec,count,cameraPass,programs.mesh);globalThis.partDraw=drawPart;globalThis.textures=()=>imageTextures;globalThis.resetTextureCount=()=>{imageTextures=0;};",context);
@@ -63223,6 +63232,9 @@ const studioVideoSecurityProof = async () => {
   const uploadsBeforeReplacement=calls.uploads;image={...image};context.draw(rec,1,true);const replacementIdentity=calls.uploads===uploadsBeforeReplacement+1;context.draw(rec,1,true);const replacementStable=calls.uploads===uploadsBeforeReplacement+1;
   image.currentTime=1;failure="SecurityError";context.draw(rec,1,true);const updateCleanup=context.textures()===0&&calls.deletes===2&&calls.ready.at(-1)===0;
   failure="";rec.imageTexture=null;rec.imageBlocked=null;context.resetTextureCount();const beforeRestore=calls.uploads;context.draw(rec,1,true);const restoredUpload=calls.uploads===beforeRestore+1&&calls.ready.at(-1)===1;
+  const allocatedFirst=calls.storage.length===3&&calls.storage[0].join()==="1,1,320,180,0"&&calls.storage[1].join()==="2,1,320,180,1";
+  image.videoWidth=640;image.videoHeight=360;context.draw(rec,1,true);
+  const resized=calls.storage.length===4&&calls.storage.at(-1).join()===[4,1,640,360,beforeRestore+1].join()&&calls.deletes===3&&context.textures()===1&&calls.uploads===beforeRestore+2;
   failure="TypeError";image.currentSrc="https://same-origin.invalid/media/other.mp4";let nonSecurity=false;try{context.draw(rec,1,true);}catch(error){nonSecurity=error.name==="TypeError";}
   const staticImage={complete:true,naturalWidth:320},staticRec={geometry:{imageSurface:{asset:{load:()=>staticImage},rect:[0,0,7,3.5]}},mesh:{vao:{},count:6}};
   failure="";context.draw(staticRec,1,true);const staticUnchanged=calls.mipmaps===1&&calls.ready.at(-1)===1;
@@ -63231,7 +63243,7 @@ const studioVideoSecurityProof = async () => {
   context.draw(indexedRec,3,true);const indexedImage=calls.elements.at(-1).join() === [gl.TRIANGLES,12,gl.UNSIGNED_SHORT,0,3].join();
   context.partDraw(indexedRec.mesh,3,6,2);const indexedRange=calls.elements.at(-1).join() === [gl.TRIANGLES,6,gl.UNSIGNED_SHORT,6,2].join();
   context.partDraw(rec.mesh,2,5,4);const arrayRange=calls.arrays.at(-1).join() === [gl.TRIANGLES,2,5,4].join();
-  return {fallback,suppressed,retry,replacementIdentity,replacementStable,updateCleanup,restoredUpload,nonSecurity,staticUnchanged,staticRejects,indexedImage,indexedRange,arrayRange};
+  return {fallback,suppressed,retry,replacementIdentity,replacementStable,updateCleanup,restoredUpload,allocatedFirst,resized,nonSecurity,staticUnchanged,staticRejects,indexedImage,indexedRange,arrayRange};
 };
 
 const studioCatalogueProof = async () => {

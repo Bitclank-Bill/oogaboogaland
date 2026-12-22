@@ -67,7 +67,7 @@
     if(!cached) {
       const heights=new Float32Array(N*N), geo={verts:[],faces:[],lines:[]}, shore={};
       for(let j=0;j<N;j++){ yield* pause(slice); for(let i=0;i<N;i++) {
-        const x=MIN+i*STEP,z=MIN+j*STEP, distance=closest(edge,x,z).d;
+        const x=MIN+i*STEP,z=MIN+j*STEP;
         let h=-5;
         if(inside(x,z)) {
           const radius=Math.hypot((x+47)/70,(z+45)/82);
@@ -83,15 +83,17 @@
           // Only inhabited shores soften into sand; Olympus ends as a rock cliff.
           // Let the mountain rise inland: the beach ramp must not clip a graded
           // switchback when it crosses the front/rear coastal treatment boundary.
-          if(!(x<0&&z<-28)) h=Math.min(h,0.4+distance*.46+Math.max(0,distance-12)**2*.12);
-        }
-        // Grade the seabed beside eligible coastline sectors; preserve every dry-land vertex.
-        if(h===-5&&!inside(x,z)){
+          if(!(x<0&&z<-28)){
+            const distance=closest(edge,x,z).d;
+            h=Math.min(h,0.4+distance*.46+Math.max(0,distance-12)**2*.12);
+          }
+        }else{
+          // Grade the seabed beside eligible coastline sectors; preserve every dry-land vertex.
           C.nearest(coast,x,z,shore);
           const access=C.wade(coast,x,z,shore);
           if(access>0&&shore.distance<26)h=Math.max(-5,h+(Math.max(-5,C.shelfHeight(shore.distance))-h)*access);
         }
-        heights[j*N+i]=h;geo.verts.push(x,h,z);
+        heights[j*N+i]=h;
       } }
       // Round the grading joins at switchbacks in the same land mesh. This
       // smooths tight turns without adding treads or separate support geometry.
@@ -100,7 +102,7 @@
         scratch.set(heights);
         for(let j=1;j<N-1;j++){ yield* pause(slice); for(let i=1;i<N-1;i++) {
           const x=MIN+i*STEP,z=MIN+j*STEP;
-          if(closest(trail,x,z).d>4.5||z<trail[0][1])continue;
+          if(z<trail[0][1]||closest(trail,x,z).d>4.5)continue;
           const at=j*N+i;let sum=0;
           for(let dz=-1;dz<=1;dz++){ for(let dx=-1;dx<=1;dx++){ sum+=scratch[at+dz*N+dx]; } }
           heights[at]=sum/9;
@@ -118,15 +120,15 @@
         // Odd/odd points sit on the shared diagonal of the approved quad, so the fine mesh is the same surface.
         fine[j*F+i]=i&1&&j&1?(heights[at+1]+heights[at+N])/2:i&1?(heights[at]+heights[at+1])/2:j&1?(heights[at]+heights[at+N])/2:heights[at];
       } }
-      geo.verts.length=0;geo.smooth=true;
+      geo.smooth=true;
       for(let j=0;j<F;j++){ yield* pause(slice); for(let i=0;i<F;i++){ geo.verts.push(MIN+i*STEP/2,fine[j*F+i],MIN+j*STEP/2); } }
       const SAND=[232,208,160],WET=[196,172,126],BED=[160,152,122],STRAW=[188,174,120],MEADOW=[148,152,100],GREEN=[112,132,84],GARRIGUE=[160,150,110];
       const ROCK=[[176,158,134],[154,138,118],[192,176,150],[164,144,122]],OCHRE=[184,146,112],EARTH=[204,178,134],FLAG=[212,196,166],PROM=[220,204,172],MARBLE=[214,204,182];
-      const paint=(p,q,r,o)=>{
-        const x=(geo.verts[p*3]+geo.verts[o*3])/2,z=(geo.verts[p*3+2]+geo.verts[o*3+2])/2,h=(geo.verts[p*3+1]+geo.verts[o*3+1])/2;
+      const paint=(p,q,r,o,x,z,n1,n2,speck)=>{
+        const h=(geo.verts[p*3+1]+geo.verts[o*3+1])/2;
         const ux=geo.verts[q*3]-geo.verts[p*3],uy=geo.verts[q*3+1]-geo.verts[p*3+1],uz=geo.verts[q*3+2]-geo.verts[p*3+2],vx=geo.verts[r*3]-geo.verts[p*3],vy=geo.verts[r*3+1]-geo.verts[p*3+1],vz=geo.verts[r*3+2]-geo.verts[p*3+2];
         const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,steep=1-Math.abs(ny)/(Math.hypot(nx,ny,nz)||1);
-        const n1=fbm(x/11,z/11),n2=fbm(x/3.1+40,z/3.1+17),speck=hash(Math.floor(x/.75),Math.floor(z/.75))-.5,rear=x<0&&z<-28;
+        const rear=x<0&&z<-28;
         let c,soil=false;
         if(h<-.3)c=mix(WET,BED,(-.3-h)/2.5);
         else if(steep>.115+n2*.07&&h>1.2||h>23+n1*5){
@@ -172,10 +174,16 @@
         const k=1+speck*.055;
         geo.faces.push({i:[p,q,r],color:[Math.round(Math.min(255,c[0]*k)),Math.round(Math.min(255,c[1]*k)),Math.round(Math.min(255,c[2]*k))]});
       };
+      // Both triangles sample the same horizontal centre. Share the noise, but keep
+      // each diagonal's height and each face's slope, winding and paint order.
+      const square=(a,b,c,d)=>{
+        const x=(geo.verts[a*3]+geo.verts[d*3])/2,z=(geo.verts[a*3+2]+geo.verts[d*3+2])/2;
+        const n1=fbm(x/11,z/11),n2=fbm(x/3.1+40,z/3.1+17),speck=hash(Math.floor(x/.75),Math.floor(z/.75))-.5;
+        paint(a,c,b,d,x,z,n1,n2,speck);paint(b,c,d,c,x,z,n1,n2,speck);
+      };
       for(let j=0;j<N-1;j++){ yield* pause(slice); for(let i=0;i<N-1;i++){
         const o=(2*j)*F+2*i,A=o,AB=o+1,B=o+2,AC=o+F,CE=o+F+1,BD=o+F+2,C=o+2*F,CD=o+2*F+1,D=o+2*F+2;
-        // The fourth index is the square's opposite corner: both halves sample the same centre.
-        paint(A,AC,AB,CE);paint(AB,AC,CE,AC);paint(AB,CE,B,BD);paint(B,CE,BD,CE);paint(AC,C,CE,CD);paint(CE,C,CD,C);paint(CE,CD,BD,D);paint(BD,CD,D,CD);
+        square(A,AB,AC,CE);square(AB,B,CE,BD);square(AC,CE,C,CD);square(CE,BD,CD,D);
       } }
       // The query interpolates the exact rendered triangles, including trail grading.
       const heightAt=(x,z)=>{
@@ -236,7 +244,7 @@
       S.addChild(root,S.createNode({geometry:base(w+.5,Math.ceil((floor-low)/.25)*.25,d+.5),position:{x,y:floor,z},rotation:{x:0,y:yaw,z:0}}));
       S.addChild(root,S.createNode({geometry:shell(w,h,d,style),position:{x,y:floor,z},rotation:{x:0,y:yaw,z:0}}));
       put("#2f6aa0",x+s*(d/2+.035),floor+1.1,z+c*(d/2+.035),1.1,2.2,.08,yaw);
-      buildings.push({name,x,z,w,d,yaw,floor,front:{x:front.x,z:front.z},h});
+      buildings.push({name,x,z,w,d,yaw,cosYaw:c,sinYaw:s,floor,front:{x:front.x,z:front.z},h});
     };
     for(const row of properties){ yield* pause(slice); place(row,row[6]?[waterfront]:lanes); }
     place(["Noderunner waterfront",-61,27,11,8,5],[waterfront]);
@@ -253,7 +261,14 @@
     };
     const marks={summit:{x:-45,z:-48},clearing:{x:-13,z:5},chora:{x:32,z:40},harbor:{x:-39,z:51},berth:{x:-38,z:54},choraSign:{x:-10,z:7}};
     for(const p of Object.values(marks)){ p.y=heightAt(p.x,p.z); }
-    const clearAt=(x,z,r=.4)=>groundAt(x,z)>.2&&!buildings.some(b=>{const dx=x-b.x,dz=z-b.z,c=Math.cos(b.yaw),s=Math.sin(b.yaw);return Math.abs(c*dx-s*dz)<b.w/2+r&&Math.abs(s*dx+c*dz)<b.d/2+r;});
+    const clearAt=(x,z,r=.4)=>{
+      if(!(groundAt(x,z)>.2))return false;
+      for(let i=0;i<buildings.length;i++){
+        const b=buildings[i],dx=x-b.x,dz=z-b.z,c=b.cosYaw,s=b.sinYaw;
+        if(Math.abs(c*dx-s*dz)<b.w/2+r&&Math.abs(s*dx+c*dz)<b.d/2+r)return false;
+      }
+      return true;
+    };
     const wadeScratch={};
     const walkable=(ax,az,bx,bz,y,height,actor)=>{
       const n=Math.max(1,Math.ceil(Math.hypot(bx-ax,bz-az)/.3)),r=actor?.bodyRadius||.4;let last=groundAt(ax,az);
