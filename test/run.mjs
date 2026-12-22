@@ -49899,8 +49899,6 @@ const dsbSoak = async (b, { factory = false } = {}) => {
     // Count the page before Chrome's heap-snapshot machinery can add an inspector node.
     const dom = (await b.send("Memory.getDOMCounters")).result;
     // Compare JS, embedder objects and ArrayBuffer backing stores independently.
-    // Serializing both complete graphs costs over 40 s alone. Retain that
-    // separate object-only audit in the full suite and on demand.
     const pools = {};
     if (!factory) {
       const usage = (await b.send("Runtime.getHeapUsage")).result;
@@ -49908,8 +49906,6 @@ const dsbSoak = async (b, { factory = false } = {}) => {
         if (!(Number.isFinite(usage[name]) && usage[name] > 0)) throw new Error("Missing heap counter " + name);
         pools[name] = usage[name];
       }
-      if (!FULL && process.env.DSB_HEAP_GRAPH !== "1")
-        return { pools, nodes: dom.nodes, listeners: dom.jsEventListeners };
     }
     // Heap snapshots can exceed Node's string limit. Count the same node
     // records as chunks arrive, retaining only the header and one number.
@@ -49961,20 +49957,20 @@ const dsbSoak = async (b, { factory = false } = {}) => {
       await b.send("Page.bringToFront");
     }
   };
-  // For repeated crossings after warmup, skip only the fade ramp. Long fades let unrelated
+  // For the 21 scripted Factory crossings, skip only the fade ramp. Long fades let unrelated
   // hub animations upload new meshes between measurements. Still require the swap, three
   // rendered frames and settled animations within the same travel deadline.
-  const travel = (id, instant = factory) => b.evaluate(`new Promise((resolve, reject) => { const B = window.__ooga; const T = window.BL.scene.tweenCount; const t0 = performance.now(); let last = t0, requested = false, swap = 0, swapFrame = 0, swapGap = 0, accepted = false; const startFrames = B.renderedFrames, trail = []; const tick = () => { const now = performance.now(); const state=B.scene+":"+B.transitioning; if (!trail.length || trail[trail.length-1].state!==state) { if(trail.length<20)trail.push({state,at:now-t0,frames:B.renderedFrames}); } if (!requested && !B.transitioning && T() === 0) { accepted = B.go(${JSON.stringify(id)}, null, ${instant}); if (!accepted) return reject(new Error("Scene travel refused: " + ${JSON.stringify(id)})); requested = true; } if (requested && !swap && B.scene === ${JSON.stringify(id)}) { swap = now - t0; swapGap = now - last; swapFrame = B.renderedFrames; } last = now; if (swap && B.renderedFrames >= swapFrame + 3 && T() === 0 && !B.transitioning) resolve({ swap, swapGap, settled: now - t0 }); else if (now - t0 > 8000) reject(new Error("Scene travel did not settle: " + JSON.stringify({ wanted: ${JSON.stringify(id)}, scene: B.scene, accepted, trail, framesTotal: B.renderedFrames-startFrames, hidden: document.hidden, focus: document.hasFocus(), requested, tweens: T(), framesSinceSwap: swap ? B.renderedFrames - swapFrame : -1, swap: Math.round(swap) }))); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); })`);
-  const visit = async (id, instant) => {
-    const result = await travel(id, instant);
+  const travel = (id) => b.evaluate(`new Promise((resolve, reject) => { const B = window.__ooga; const T = window.BL.scene.tweenCount; const t0 = performance.now(); let last = t0, requested = false, swap = 0, swapFrame = 0, swapGap = 0, accepted = false; const startFrames = B.renderedFrames, trail = []; const tick = () => { const now = performance.now(); const state=B.scene+":"+B.transitioning; if (!trail.length || trail[trail.length-1].state!==state) { if(trail.length<20)trail.push({state,at:now-t0,frames:B.renderedFrames}); } if (!requested && !B.transitioning && T() === 0) { accepted = B.go(${JSON.stringify(id)}, null, ${factory}); if (${factory} && !accepted) return reject(new Error("Scene travel refused: " + ${JSON.stringify(id)})); requested = true; } if (requested && !swap && B.scene === ${JSON.stringify(id)}) { swap = now - t0; swapGap = now - last; swapFrame = B.renderedFrames; } last = now; if (swap && B.renderedFrames >= swapFrame + 3 && T() === 0 && !B.transitioning) resolve({ swap, swapGap, settled: now - t0 }); else if (now - t0 > 8000) reject(new Error("Scene travel did not settle: " + JSON.stringify({ wanted: ${JSON.stringify(id)}, scene: B.scene, accepted, trail, framesTotal: B.renderedFrames-startFrames, hidden: document.hidden, focus: document.hasFocus(), requested, tweens: T(), framesSinceSwap: swap ? B.renderedFrames - swapFrame : -1, swap: Math.round(swap) }))); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); })`);
+  const visit = async (id) => {
+    const result = await travel(id);
     if (id === "hub" && await b.evaluate('document.getElementById("message-log").textContent.includes("That arrival is blocked")'))
       throw new Error("The return to the hub was blocked");
     return result;
   };
   const heapDetail = (a, z) => Object.keys(a.pools).map(k => `${k} ${mb(a.pools[k])} -> ${mb(z.pools[k])} MB`).join(", ")
-    + (a.objects === undefined ? "" : ` objects ${mb(a.objects)} -> ${mb(z.objects)} MB (used ${mb(a.used)} -> ${mb(z.used)} MB, code ${mb(a.code)} -> ${mb(z.code)} MB)`);
+    + ` objects ${mb(a.objects)} -> ${mb(z.objects)} MB (used ${mb(a.used)} -> ${mb(z.used)} MB, code ${mb(a.code)} -> ${mb(z.code)} MB)`;
   const within = (a, z, share) => Object.keys(a.pools).every(k => Math.abs(z.pools[k] - a.pools[k]) <= a.pools[k] * share)
-    && (a.objects === undefined ? z.objects === undefined : Math.abs(z.objects - a.objects) <= a.objects * share);
+    && Math.abs(z.objects - a.objects) <= a.objects * share;
   return { until, rendered, snapshot, travel: visit, heapDetail, within, warmHubGeometry, warmWindowBatches };
 };
 
@@ -49990,11 +49986,10 @@ scene("dsb", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSn
   if (!await until("(() => { const s = BL.scenes.hub.debug.repoIsland?.stats(); return !s || s.built >= s.chunks && !s.pending; })()", 60000)) throw new Error("Merge Rock construction did not finish");
   const hubWarm = await warmHubGeometry(), beforeWindows = await warmWindowBatches(), before = await snapshot();
   await b.evaluate("void (window.__dsbVisits = [])");
-  const instant = !FULL && process.env.DSB_HEAP_GRAPH !== "1";
   for (let i = 0; i < 6; i++) {
-    await travel("dsb", instant);
+    await travel("dsb");
     await b.evaluate("void __dsbVisits.push(new WeakRef(__ooga.dsb.avatar), new WeakRef(__ooga.dsb.interiors))");
-    await travel("hub", instant);
+    await travel("hub");
   }
   const afterWindows = await warmWindowBatches(), after = await snapshot();
   const same = (key) => before.stats[key] === after.stats[key];
@@ -61226,13 +61221,16 @@ const distributionAudioChecks = async () => {
     const module = `// ---- ${track} ----\n${readFileSync(join(root, "src", track), "utf8").trim()}`;
     const player = { window: {} }, music = `\n${module}\n`;
     runInNewContext(music, player);
-    const fixture = `<meta content="script-src 'sha256-${hash(music)}'"><script>${music}</script>`;
-    const pageWithTrack = externalizeModules(fixture, out, new Map([[group, [track]]]), () => module);
-    const url = JSON.parse(pageWithTrack.match(/deferredScripts = (\{[^}]*\})/)[1])[group];
     const recording = Buffer.from(player.window.BL.ghostMusic.boss, "base64");
-    record("distribution audio: the hosted hunt track is exactly the portable MP3, under its own content hash",
-      url === `/audio/${group}-${createHash("sha256").update(recording).digest("hex").slice(0, 16)}.mp3`
-      && readFileSync(join(out, url)).equals(recording) && !pageWithTrack.includes(player.window.BL.ghostMusic.boss));
+    for (const block of [module, pack(module, "js")]) {
+      const script = "\n" + block + "\n";
+      const fixture = `<meta content="script-src 'sha256-${hash(script)}'"><script>${script}</script>`;
+      const pageWithTrack = externalizeModules(fixture, out, new Map([[group, [track]]]), () => block);
+      const url = JSON.parse(pageWithTrack.match(/deferredScripts = (\{[^}]*\})/)[1])[group];
+      record("distribution audio: the hosted hunt track is exactly the portable MP3, under its own content hash" + (block === module ? "" : " (packed)"),
+        url === `/audio/${group}-${createHash("sha256").update(recording).digest("hex").slice(0, 16)}.mp3`
+        && readFileSync(join(out, url)).equals(recording) && !pageWithTrack.includes(player.window.BL.ghostMusic.boss));
+    }
     // The DSB rooms' pictures leave the deferred dsb bundle as same-origin files of the same bytes; the bundle still evaluates.
     const blocks = new Map(PICTURE_MODULES.map(src => [src, `// ---- ${src} ----\n${readFileSync(join(root, "src", src), "utf8").trim()}`]));
     const pictures = [...blocks.values()].flatMap(text => [...text.matchAll(/data:image\/(jpeg|png|webp|avif);base64,([A-Za-z0-9+/=]+)/g)]);

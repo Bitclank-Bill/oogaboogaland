@@ -328,7 +328,8 @@
       sound.disabled=roomMuted;
     };
     const refresh=()=>{
-      play.disabled=seek.disabled=wide.disabled=!loaded;
+      play.disabled=seek.disabled=!loaded;
+      wide.disabled=!loaded&&!open;
       play.textContent=video.ended?"Replay":video.paused?"Play":"Pause";
       const duration=loaded?video.duration:0;
       seek.max=String(duration||1);seek.value=String(video.currentTime||0);
@@ -349,7 +350,7 @@
       if(!Number.isFinite(video.duration)||!video.duration||video.videoWidth>1280||video.videoHeight>720){
         fail("Choose a film up to 1280 × 720.");return;
       }
-      loaded=true;screen.show(true);status.textContent=title;refresh();playback.ready();
+      loaded=true;screen.show(true);status.textContent=title;refresh();if(playback.ready())playFilm();
     });
     listen(video,"error",()=>fail("Film unavailable. Choose an MP4 or WebM."));
     listen(video,"timeupdate",refresh);
@@ -430,7 +431,8 @@
       if(!open)return;
       open=false;wake();panel.classList.remove("mx-wide");wide.textContent="Fullscreen";
       if(document.fullscreenElement===panel)document.exitFullscreen().catch(()=>{});
-      ticket?.fullscreen(false);onOpen(false);wide.focus({preventScroll:true});
+      ticket?.fullscreen(false);onOpen(false);refresh();
+      (loaded?wide:q("[data-reel]")).focus({preventScroll:true});
     };
     wide.onclick=()=>{
       if(open){close();return;}
@@ -447,7 +449,7 @@
     refresh();
     const ticket=exit?BL.maxisTicket.create({room,avatar,panel,camera,pilot,select,exit,onOpen,crowd,load,collect,
       preview:seat=>{if(seat)frame(seat);else pilot.endLook();},
-      reset:()=>{close();video.pause();releaseSeat();}}):null;
+      reset:()=>{close();generation++;playback.reset();video.pause();releaseSeat();}}):null;
     if(ticket){
       q("[data-desk]").hidden=population.hidden=true;
       panel.hidden=true;

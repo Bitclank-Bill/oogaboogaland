@@ -205,7 +205,7 @@
     };
     return {update,advance,command,reset,resetClock:stop,clearList:()=>{queue=[];index=0;list();},
       get blocked(){return sync&&(!sync.online||!sync.connected);},
-      ready:()=>{if(auto){auto=false;resume();}},
+      ready:()=>{const play=auto;auto=false;return play;},
       dispose:()=>{
         reset();audio.voiceLevel(1);queue=[];
         if(document.pictureInPictureElement===video)document.exitPictureInPicture().catch(()=>{});

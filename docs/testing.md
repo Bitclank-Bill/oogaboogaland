@@ -6,7 +6,7 @@
 
 **Scenes are the unit of testing.** `npm test -- race mine` runs the global tier plus those two scenes, one Chrome each, side by side. Pick scenes from the files you touched:
 
-For the six DSB round trips, the focused lifecycle check measures JS, embedder and backing storage after full garbage collection and verifies that each visit releases its avatar and interiors. The warmup includes normal fades. Measured crossings use the same instant travel as Factory. For the additional object graph comparison and full fades, run `DSB_HEAP_GRAPH=1 ONLY="dsb lifecycle" npm test -- dsb`. The full suite also runs that audit. Serializing the graphs can exceed the scene time budget.
+Run `ONLY="dsb lifecycle" npm test -- dsb` to check six DSB round trips with normal fades. Both the focused and full suites compare the two heap graphs and the JS, embedder and backing storage counters after garbage collection. Weak references check that each visit releases its avatar and interiors.
 
 | Files | Scene |
 |---|---|

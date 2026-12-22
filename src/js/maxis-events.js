@@ -100,12 +100,13 @@
       const s=plan.shows[0],live=s&&s.start<=now;
       if(live&&s.interval&&now>=s.resume){s.interval=false;pause(false);}
       const state=phase(s,now);
-      if(previous&&previous!==s&&previous.end<=now){finish();closed=true;}
+      const ended=previous&&previous!==s&&previous.end<=now;
+      if(ended){finish();closed=true;}
       if(live)closed=false;
       if(dirty||s!==previous||state!==priorPhase){
         dirty=false;
         if(state==="Doors open"&&(s!==previous||priorPhase!==state))pause(true);
-        if(live&&state==="Showtime"&&s===previous&&(priorPhase==="Doors open"||priorPhase==="Up next"))pause(false);
+        if(live&&state==="Showtime"&&(ended||s===previous&&(priorPhase==="Doors open"||priorPhase==="Up next")))pause(false);
         previous=s;priorPhase=state;list(now);
         q("h2").textContent=s?s.title:closed?"Show closed":"Maxis Club";
         q("[data-description]").textContent=s?s.description:"Book a time or try the controls with a local film.";

@@ -238,7 +238,7 @@
     };
     const open=()=>{links.resume();voice.showModal();get("[data-back]").focus();};
     pass.onclick=()=>confirm.showModal();get("[data-stay]").onclick=()=>confirm.close();
-    get("[data-out]").onclick=leave;silence.onclick=links.mute;
+    get("[data-out]").onclick=leave;silence.onclick=()=>links.mute();
     link.onclick=open;get("[data-back]").onclick=()=>voice.close();
     get("[data-skip]").onclick=finish;get("[data-leave]").onclick=el("[data-exit]").onclick=leave;
     card.oncancel=e=>{e.preventDefault();if(previewing)view(false);else leave();};
