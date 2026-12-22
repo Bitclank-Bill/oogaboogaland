@@ -6,6 +6,8 @@
 
 **Scenes are the unit of testing.** `npm test -- race mine` runs the global tier plus those two scenes, one Chrome each, side by side. Pick scenes from the files you touched:
 
+Run `ONLY="dsb lifecycle" npm test -- dsb` to check six DSB round trips with normal fades. Both the focused and full suites compare the two heap graphs and the JS, embedder and backing storage counters after garbage collection. Weak references check that each visit releases its avatar and interiors.
+
 | Files | Scene |
 |---|---|
 | `scene-hub.js`, `main-room.js`, `hq21*`, `hub-*`, `duel.js`, `duel-rules.js`, `voice-blend.js`, `outdoor-scope.js`, `outdoor-voice.js` (and `dsb`), `repo-island*`, `repo-feed.js`, `bca-models.js`, `headquarters*`, `critters.js`, `pool-*`, `chain.js`, `mempool.js`, `totem-*`, `timechain-models.js`, `timechain-gate.js`, `timechain-rooms.js`, `weather*`, `jumbotron*`, `npc-paths.js`, `npc-ghosts.js`, `pilot.js` | `hub` |
