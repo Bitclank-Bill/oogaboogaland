@@ -49,9 +49,7 @@
   const fetchText = async (url, limit) => {
     const reply = await fetch(url, { credentials: "same-origin", headers: { accept: "application/json" }, signal: AbortSignal.timeout(15000) });
     if (!reply.ok) throw new Error(`${url}: ${reply.status}`);
-    const text = await reply.text();
-    if (text.length > limit) throw new Error(`${url}: too large`);
-    return text;
+    return BL.characterBaked.readText(reply, limit);
   };
 
   // The page's own code of a character, with no revision over it; null where it has only a baked one.
@@ -135,18 +133,14 @@
     };
     if (own && own.digest === digest) return publish(own);
     let data;
-    try { data = await BL.characterBaked.read(`${LIST}/pack/${digest}`, `${LIST}/json/${digest}`); }
+    try { data = await BL.characterBaked.read(`${LIST}/pack/${digest}`, `${LIST}/json/${digest}`, own || current, digest); }
     catch {
       // Only while it is still the newest word for this handle.
       if (tries < RETRY_MS.length) setTimeout(() => { if (wanted.get(key) === digest) want(handle, digest, live, tries + 1); }, RETRY_MS[tries]);
       return;
     }
-    try { if (BL.characterBaked.validate(data)) return; } catch { return; }
-    if (BL.characters.get(key)?.digest === digest) return;
-    const c = data.character, base = own || current;
-    // Only the newest word for a handle is shown, and only as the character it replaces: the same handle and owner, or
-    // the handle it had before, in a file not yet baked again (whose owner the Worker checked by their repository).
-    if (wanted.get(key) !== digest || (c.handle === base.handle ? (c.github || c.handle).toLowerCase() !== (base.github || base.handle).toLowerCase() : c.handle !== BL.characters.seedOf(base.handle))) return;
+    // Recheck after the asynchronous digest comparison, including withdrawals.
+    if (!data || wanted.get(key) !== digest || BL.characters.get(key)?.digest === digest) return;
     return publish(revision(own || current, data, digest));
   };
 

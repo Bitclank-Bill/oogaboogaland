@@ -70150,15 +70150,16 @@ const equipmentAppChecks = async () => {
       && isDeepStrictEqual(personal.outfits[1].wardrobe?.pet, pet) && Object.values(tracks).every(Boolean), JSON.stringify({tracks,personal}));
     // Studio has no room connection. Even on the same repo head, a new
     // publication must load into the clean view after discarding a preview.
-    personal.characters[0].digest = "b".repeat(64);
-    await b.evaluate(`(() => {
+    personal.characters[0].digest = await b.evaluate(`(async () => {
       const real = window.fetch, data = BL.characterWardrobe.bake(__ooga.studio.cave, {});
       data.character.display = "Updated on GitHub";
-      window.fetch = (url, init) => url === "/api/characters/published/pack/" + "b".repeat(64)
+      const digest = await BL.characterCatalogSchema.sha256(JSON.stringify(data));
+      window.fetch = (url, init) => url === "/api/characters/published/pack/" + digest
         ? Promise.resolve(Response.json(data)) : real(url, init);
-      document.getElementById("studio-discard").click();
+      return digest;
     })()`);
-    await wait('BL.characters.get("w-s-bitcoin").digest==="b".repeat(64)', "Studio missed the competing revision");
+    await b.evaluate('document.getElementById("studio-discard").click()');
+    await wait(`BL.characters.get("w-s-bitcoin").digest===${JSON.stringify(personal.characters[0].digest)}`, "Studio missed the competing revision");
     record("regression: Studio refreshes the preview after a competing publication on the same repository head",
       await b.evaluate('BL.characters.get("w-s-bitcoin").baked.character.display==="Updated on GitHub"') && writes.length === beforeOutfits);
     personal = null;
@@ -70245,7 +70246,8 @@ const equipmentAppChecks = async () => {
       data.character.handle = who.handle; delete data.character.github;
       const tail = data.nodes[data.nodes[data.parts.dog].tail], mesh = data.geometries[tail.geometry];
       const paint = () => { const bytes = atob(mesh.colors); mesh.colors = btoa(String.fromCharCode(bytes.charCodeAt(0) ^ 1) + bytes.slice(1)); };
-      const publish = (key, room = true) => live.want(who.handle, key.repeat(64), room);
+      const digest = () => BL.characterCatalogSchema.sha256(JSON.stringify(data));
+      const publish = async (room = true) => live.want(who.handle, await digest(), room);
       let release, held;
       window.fetch = async (u, o) => {
         if (!String(u).includes("/api/characters/published/pack/")) return real(u, o);
@@ -70253,39 +70255,39 @@ const equipmentAppChecks = async () => {
         return Response.json(data);
       };
       try {
-        await publish("a", false);
-        data.character.display = "New name"; await publish("b");
+        await publish(false);
+        data.character.display = "New name"; await publish();
         const retained = E.state.record.wardrobe?.pet?.species === "bearded-dragon";
         const chosen = E.state.record, old = chosen.wardrobe;
-        paint(); await publish("c");
+        paint(); await publish();
         const fresh = BL.models.caveman(BL.contributors.traitsFor(who.handle));
         E.applyLocal(fresh);
         const original = !!fresh.parts.dog && fresh.parts.dog.geometry === fresh.template.parts.dog?.geometry && !E.state.record.wardrobe?.pet;
         await E.save(chosen.selection, chosen.size, old);
         held = new Promise((done) => { release = done; });
-        paint(); const pending = publish("d");
+        paint(); const latestDigest = await digest(), pending = live.want(who.handle, latestDigest, true);
         await E.save(chosen.selection, chosen.size, { ...old, pet: { ...old.pet, size: 105 } });
         release(); await pending;
-        return { retained, original, latest: E.state.record.wardrobe?.pet?.size === 105, shown: BL.characters.get(who.handle).digest };
+        return { retained, original, latest: E.state.record.wardrobe?.pet?.size === 105, shown: BL.characters.get(who.handle).digest, latestDigest };
       } finally { window.fetch = real; }
     })()`);
     record("shared pets: only a live change to the published pet clears an older species, keeping clothes, hat and a later studio save",
-      publication.retained && publication.original && publication.latest && publication.shown === "d".repeat(64)
+      publication.retained && publication.original && publication.latest && publication.shown === publication.latestDigest
       && writes.length === prior + 3 && JSON.stringify(writes[prior].wardrobe) === JSON.stringify(look)
       && !Object.hasOwn(writes[prior], "selection") && saved.selection?.version === pinBefore.version && saved.size === sizeBefore
       && saved.wardrobe?.pet?.size === 105 && !b.logs.length, JSON.stringify({ publication, writes: writes.slice(prior), logs: b.logs }));
     // Reload the actual hosted page with the same account and browser storage, missing the room notice.
-    const offline = async (key, publishedAt, recolor) => {
+    const offline = async (publishedAt, recolor) => {
       await b.open(address); await untilReady(b,30000);
       await wait(`BL.equipment.state.record.revision===${saved.revision}`, "Offline wardrobe did not load");
-      await b.evaluate(`(() => {
+      await b.evaluate(`(async () => {
         const handle = BL.net.ownCharacter().handle, real = window.fetch;
         const data = BL.characterWardrobe.bake(BL.models.caveman(BL.contributors.traitsFor("reardencode")), {});
         data.character.handle = handle; delete data.character.github;
         data.character.display = "Edition " + ${publishedAt};
         const mesh = data.geometries[data.nodes[data.nodes[data.parts.dog].tail].geometry];
         if (${recolor}) mesh.colors = btoa(String.fromCharCode(5, 211, 245) + atob(mesh.colors).slice(3));
-        const row = { handle, digest: "${key}".repeat(64), publishedAt: ${publishedAt} };
+        const row = { handle, digest: await BL.characterCatalogSchema.sha256(JSON.stringify(data)), publishedAt: ${publishedAt} };
         window.fetch = (u, o) => {
           if (u === "/api/characters/repo") return Promise.resolve(Response.json({ characters: [row] }));
           if (u === "/api/characters/published/pack/" + row.digest) return Promise.resolve(Response.json(data));
@@ -70295,18 +70297,18 @@ const equipmentAppChecks = async () => {
       })()`);
     };
     const beforeOffline = writes.length;
-    await offline("a", 1, false);
+    await offline(1, false);
     await wait("JSON.parse(localStorage.getItem('ooga-pet-publication'))?.at === 1", "First visit did not remember the published pet");
-    await offline("b", 2, false);
+    await offline(2, false);
     await wait("JSON.parse(localStorage.getItem('ooga-pet-publication'))?.at === 2", "Unrelated revision did not preserve the pet");
     saved = { ...saved, revision: saved.revision + 1 };
-    await offline("c", 3, true);
+    await offline(3, true);
     await wait("JSON.parse(localStorage.getItem('ooga-pet-publication'))?.at === 3", "Newer equipment did not take precedence");
     record("shared pets: first visit, unrelated publication and a newer offline wardrobe save all preserve the choice",
       writes.length === beforeOffline && saved.wardrobe.pet.size === 105);
     const { pet: priorPet, ...remaining } = saved.wardrobe;
     const expected = { ...saved, revision: saved.revision + 1, wardrobe: remaining };
-    await offline("d", 4, false);
+    await offline(4, false);
     await wait("!BL.equipment.state.busy && !BL.equipment.state.record.wardrobe?.pet", "Missed publication did not restore Original");
     record("shared pets: a changed pet published offline clears just the previously observed species on return",
       priorPet.species === "bearded-dragon" && isDeepStrictEqual(remaining, look) && isDeepStrictEqual(saved, expected)

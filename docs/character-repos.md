@@ -631,6 +631,15 @@ look different packed. The page runs the same `validate` on it. A file that woul
 copy, and the Worker answers its JSON at the packed address. The page asks for the JSON itself where the packed copy is
 missing or damaged, and in a browser without `DecompressionStream`.
 
+Live and hosted readers cap streamed bytes before parsing, including both
+sides of gzip. The decoder checks counts, shared mesh prefixes, indices,
+palettes and the expanded JSON budget before accepting a complete pack.
+The page verifies the handle and owner and computes SHA-256 over the
+reconstructed `JSON.stringify` output, matching the Worker and site build.
+Only the requested revision can replace a body. A failed check leaves the
+current look in place. A live rename accepts a confirmed former handle with
+the old or current owner login. A staged asset must match its exact handle.
+
 - The Worker packs a published file when a page asks for it and keeps the answer at the edge for a day. Nothing more is
   stored, so a withdrawal has nothing more to delete.
 - The site build writes `/art/baked-<handle>-<digest>.pack` beside the `.json`.

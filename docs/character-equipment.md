@@ -27,8 +27,9 @@ also wears the saved equipment when the owner is away.
 
 The first registry contains the straw hat, spiked helmet, green Bitcoin beanie,
 flame crown, Taproot cap, gold space helmet, ruby crown, top hat and gold crown.
-Normal and slim heads, the nine source characters and `w-s-bitcoin`'s apple head
-have reviewed fittings (`REVIEWED_HEADS` in `character-equipment.js`). Every other
+Normal and slim heads and the nine source characters have reviewed fittings
+in `character-equipment.js`. The apple's reviewed crown measurements come
+from the [personal fallback](character-repos.md) in `character-fits.js`. Every other
 replacement head (a `skull`, `crown`, `headgear`, `refine` or `model` head, a
 snout or a pumpkin) is measured instead, once a head geometry (`measure`), with
 whatever its `headgear` hook stood on the head (a helmet, horns, a visor), which
@@ -209,7 +210,9 @@ also moves each part the new build stands differently (a female build's arms and
 legs) where the crew has not posed it away, and the crew measures the body's girth
 again. A female build's face takes no beard or mouth piece. A character that models
 its own body keeps its build and height until its model has been reviewed in every
-build, shape and height (`character-wardrobe.js` `REVIEWED_BODIES`, all seven today).
+build, shape and height. The six island fittings use `REVIEWED_BODIES` in
+`character-wardrobe.js`. The apple carries its approval in the island's
+`character-fallbacks.json` as `reviewedBody`.
 While a model is built, `hero-body.js` gives its `trunk()` and `build()` the build
 being worn (`dressed`), whatever build the file names, so a garment laid on the trunk
 (YellowBrokeIt's tank top, rules-without-rulers' straps, midy-machete's top) and a

@@ -88,20 +88,56 @@
     };
     return { out, uint, raw, deltas, floats, palette };
   };
+  // Bound every count before allocating. The pack is made by OBL, and must describe
+  // a body that still fits the JSON budget after expanding all shared prefixes.
+  const PACK_BYTES = 2 * LIMITS.bytes;
+  const invalidPack = () => { throw new Error("character: invalid pack"); };
   const reader = (b) => {
     let at = 0;
-    const uint = () => { let n = 0, m = 1, c; do { c = b[at++]; n += (c & 127) * m; m *= 128; } while (c > 127); return n; };
-    const raw = (n) => { if (at + n > b.length) throw new Error("character: short pack"); return b.subarray(at, at += n); };
-    const deltas = (list) => { for (let i = 0, last = 0; i < list.length; i++) { const z = uint(); list[i] = last += z % 2 ? -(z + 1) / 2 : z / 2; } };
-    const floats = (v) => {
-      for (let k = 0; k < 3; k++) {
-        const list = new Float32Array(uint()), o = bytesOf(list);
-        for (let j = 0; j < 4; j++) for (let i = j; i < o.length; i += 4) o[i] = b[at++];
-        for (let i = k, n = 0; i < v.length; i += 3) { const d = uint(); v[i] = list[d ? n - d : n++]; }
+    const uint = (max) => {
+      let n = 0;
+      for (let shift = 0; shift <= 21 && at < b.length; shift += 7) {
+        const c = b[at++];
+        n += (c & 127) << shift;
+        if (n > max) invalidPack();
+        if (c < 128) {
+          if (shift && !c) invalidPack();
+          return n;
+        }
+      }
+      invalidPack();
+    };
+    const raw = (n) => { if (n > b.length - at) invalidPack(); return b.subarray(at, at += n); };
+    const deltas = (list, vertices) => {
+      for (let i = 0, last = 0; i < list.length; i++) {
+        const z = uint(vertices * 2);
+        last += z % 2 ? -(z + 1) / 2 : z / 2;
+        if (last < 0 || last >= vertices) invalidPack();
+        list[i] = last;
       }
     };
-    const palette = (o, size) => { const list = raw(uint() * size); for (let i = 0; i < o.length; i += size) { const k = uint() * size; o.set(list.subarray(k, k + size), i); } };
-    return { uint, raw, deltas, floats, palette };
+    const floats = (v) => {
+      for (let k = 0; k < 3; k++) {
+        const count = uint(v.length / 3), bytes = raw(count * 4);
+        const list = new Float32Array(count), o = bytesOf(list);
+        for (let j = 0, p = 0; j < 4; j++) for (let i = j; i < o.length; i += 4) o[i] = bytes[p++];
+        let n = 0;
+        for (let i = k; i < v.length; i += 3) {
+          const d = uint(n);
+          if (!d && n === count) invalidPack();
+          v[i] = list[d ? n - d : n++];
+        }
+        if (n !== count) invalidPack();
+      }
+    };
+    const palette = (o, size) => {
+      const count = uint(o.length / size), list = raw(count * size);
+      for (let i = 0; i < o.length; i += size) {
+        const k = uint(count - 1) * size;
+        o.set(list.subarray(k, k + size), i);
+      }
+    };
+    return { uint, raw, deltas, floats, palette, done: () => at === b.length };
   };
   const pack = (data) => {
     const w = writer(), meshes = data.geometries.map((x) => Object.fromEntries(Object.entries(ARRAYS).filter(([k]) => x[k] !== undefined).map(([k, Type]) => [k, fromBase64(x[k], Type)])));
@@ -133,33 +169,96 @@
     return JSON.stringify(unpack(packed)) === JSON.stringify(data) ? packed : null;
   };
   const unpack = (packed) => {
-    const r = reader(packed), data = JSON.parse(new TextDecoder().decode(r.raw(r.uint()))), meshes = [];
+    if (packed.length > PACK_BYTES) invalidPack();
+    const r = reader(packed), header = r.raw(r.uint(LIMITS.bytes)), meshes = [];
+    const data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(header));
+    if (!Array.isArray(data?.geometries) || data.geometries.length > LIMITS.geometries) invalidPack();
+    let points = 0, surfaces = 0, bytes = header.length;
+    // A zero placeholder becomes a quoted base64 string.
+    const encoded = size => 1 + 4 * Math.ceil(size / 3);
     for (const x of data.geometries) {
-      const from = r.uint(), o = meshes[from - 1], verts = from && r.uint(), faces = from && r.uint(), index = from && r.uint();
-      const m = { verts: new Float32Array(r.uint()), sizes: new Uint8Array(r.uint()), index: new Uint32Array(r.uint()) };
-      m.colors = new Uint8Array(m.sizes.length * 3);
-      if (from) { m.verts.set(o.verts.subarray(0, verts)); m.sizes.set(o.sizes.subarray(0, faces)); m.index.set(o.index.subarray(0, index)); m.colors.set(o.colors.subarray(0, faces * 3)); }
-      r.floats(m.verts.subarray(verts)); m.sizes.set(r.raw(m.sizes.length - faces), faces); r.deltas(m.index.subarray(index)); r.palette(m.colors.subarray(faces * 3), 3);
-      if (x.emissive !== undefined) { m.emissive = new Float64Array(m.sizes.length); r.palette(bytesOf(m.emissive), 8); }
-      if (x.normals !== undefined) { m.normals = new Float32Array(m.verts.length); r.floats(m.normals); }
+      if (!plain(x) || x.verts !== 0 || x.sizes !== 0 || x.index !== 0 || x.colors !== 0
+        || x.emissive !== undefined && x.emissive !== 0 || x.normals !== undefined && x.normals !== 0) invalidPack();
+      const from = r.uint(meshes.length), o = meshes[from - 1];
+      const verts = from && r.uint(o.verts.length), faces = from && r.uint(o.sizes.length), index = from && r.uint(o.index.length);
+      const v = r.uint((LIMITS.verts - points) * 3), f = r.uint(LIMITS.faces - surfaces), i = r.uint(f * LIMITS.faceVerts);
+      if (v % 3 || verts % 3 || verts > v || faces > f || index > i || i < 3 * f) invalidPack();
+      points += v / 3; surfaces += f;
+      bytes += encoded(v * 4) + encoded(f) + encoded(i * 4) + encoded(f * 3);
+      if (x.emissive !== undefined) bytes += encoded(f * 8);
+      if (x.normals !== undefined) bytes += encoded(v * 4);
+      if (bytes > LIMITS.bytes) invalidPack();
+      const m = { verts: new Float32Array(v), sizes: new Uint8Array(f), index: new Uint32Array(i), colors: new Uint8Array(f * 3) };
+      if (from) {
+        m.verts.set(o.verts.subarray(0, verts)); m.sizes.set(o.sizes.subarray(0, faces));
+        m.index.set(o.index.subarray(0, index)); m.colors.set(o.colors.subarray(0, faces * 3));
+      }
+      r.floats(m.verts.subarray(verts)); m.sizes.set(r.raw(f - faces), faces);
+      let corners = 0;
+      for (let j = 0; j < f; j++) {
+        if (j === faces && corners !== index || m.sizes[j] < 3 || m.sizes[j] > LIMITS.faceVerts) invalidPack();
+        corners += m.sizes[j];
+      }
+      if (corners !== i || faces === f && index !== i) invalidPack();
+      r.deltas(m.index.subarray(index), v / 3); r.palette(m.colors.subarray(faces * 3), 3);
+      if (x.emissive !== undefined) { m.emissive = new Float64Array(f); r.palette(bytesOf(m.emissive), 8); }
+      if (x.normals !== undefined) { m.normals = new Float32Array(v); r.floats(m.normals); }
       for (const k of Object.keys(ARRAYS)) if (x[k] !== undefined) x[k] = toBase64(m[k]);
       meshes.push(m);
     }
+    if (!r.done()) invalidPack();
     return data;
   };
-  // A published file, from its packed copy where this browser can open one, else its JSON, which the Worker sends at the
-  // packed address too for a file with no packed copy. The caller validates it.
-  const read = async (packedUrl, url) => {
+  // Count actual bytes even for chunked replies. Keep one growing buffer, cancel on overflow.
+  const bounded = async (stream, limit) => {
+    const reader = stream.getReader();
+    let bytes = new Uint8Array(Math.min(limit, 16384)), used = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return bytes.subarray(0, used);
+        if (used + value.length > limit) {
+          await reader.cancel();
+          throw new Error("character: oversized response");
+        }
+        if (used + value.length > bytes.length) {
+          const larger = new Uint8Array(Math.min(limit, Math.max(used + value.length, bytes.length * 2)));
+          larger.set(bytes); bytes = larger;
+        }
+        bytes.set(value, used); used += value.length;
+      }
+    } finally { reader.releaseLock(); }
+  };
+  const readText = async (reply, limit) => new TextDecoder("utf-8", { fatal: true }).decode(await bounded(reply.body, limit));
+  // The Worker hashes the canonical JSON, never its gzip or wire representation.
+  // A former handle belongs here only with its confirmed old or current login.
+  const verified = async (data, expected, digest) => {
+    if (validate(data)) return null;
+    const c = data.character, login = (expected.github || expected.handle).toLowerCase(), owner = (c.github || c.handle).toLowerCase();
+    if (c.handle === expected.handle) {
+      if (owner !== login) return null;
+    } else {
+      const former = BL.contributorIdentities.formerOf(login);
+      if (!former || c.handle !== former || owner !== login && owner !== former.toLowerCase()) return null;
+    }
+    return await BL.characterCatalogSchema.sha256(JSON.stringify(data)) === digest ? data : null;
+  };
+  // A missing or unreadable pack can fall back to JSON. Verify either form before publication.
+  const read = async (packedUrl, url, expected, digest) => {
     const get = (from, accept) => fetch(from, { credentials: "same-origin", headers: { accept }, signal: AbortSignal.timeout(15000) });
     let reply = typeof DecompressionStream === "function" ? await get(packedUrl, "application/octet-stream, application/json") : null;
     if (reply && reply.ok && !/json/.test(reply.headers.get("content-type"))) {
-      try { return unpack(new Uint8Array(await new Response(reply.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer())); } catch { reply = null; }
+      try {
+        const gzip = await bounded(reply.body, PACK_BYTES + 65536);
+        const stream = new Blob([gzip]).stream().pipeThrough(new DecompressionStream("gzip"));
+        const data = unpack(await bounded(stream, PACK_BYTES));
+        return await verified(data, expected, digest);
+      } catch { reply = null; }
     }
     if (!reply || reply.status === 404) reply = await get(url, "application/json");
     if (!reply.ok) throw new Error(`${url}: ${reply.status}`);
-    const json = await reply.text();
-    if (json.length > LIMITS.bytes) throw new Error(`${url}: too large`);
-    return JSON.parse(json);
+    const text = await readText(reply, LIMITS.bytes);
+    try { return await verified(JSON.parse(text), expected, digest); } catch { return null; }
   };
 
   // ---- validation: one linear pass, nothing run ----
@@ -653,9 +752,9 @@
         BL.characterLive.retryDeferred(handle, digest);
       }
     };
-    read(url.replace(/json$/, "pack"), url)
+    return read(url.replace(/json$/, "pack"), url, c, digest)
       .then((data) => {
-        if (validate(data)) { retry(); return; }
+        if (!data || data.character.handle !== handle) { retry(); return; }
         const live = BL.characters.get(handle);
         if (!live || live.digest === digest) return;
         if (BL.characterLive && !BL.characterLive.accepts(handle, digest)) return;
@@ -666,5 +765,5 @@
       .catch(retry);
   };
 
-  BL.characterBaked = Object.freeze({ STANDARD, BODY, LIMITS, JOIN_LIMITS, HOOKS, validate, bake, restore, pack, unpack, read, entry, reproducible, publishDeferred });
+  BL.characterBaked = Object.freeze({ STANDARD, BODY, LIMITS, JOIN_LIMITS, HOOKS, validate, bake, restore, pack, unpack, read, readText, entry, reproducible, publishDeferred });
 })();
