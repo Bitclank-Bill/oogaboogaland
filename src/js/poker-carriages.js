@@ -1234,7 +1234,7 @@
         const flash=calm?0:Math.max(0,1-Math.abs(age-16-j*.49)*1.4);
         lamps[2*j].glow=lamps[2*j+1].glow=1+flash*1.8;
         if(guests[j])guests[j].pose(elapsed,calm,speaker===j,0,Math.atan((p.z-j*pitch-4.71)*.21)*.48);
-        if(exhibits[j])exhibits[j].update(dt,distance*.24,height,calm);
+        if(exhibits[j])exhibits[j].update(dt,distance*.24,calm);
       }
       vista(p,distance,chapter,elapsed,calm);
       stoke(elapsed,braking,calm,supper);

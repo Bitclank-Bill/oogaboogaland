@@ -7,6 +7,7 @@
   const locations=cars.map((name,i)=>i?i+" / 12  ·  "+name:"Engine cab");
   // Where a hand reaches the red brake in the cab and the cord in car 12. The room already sends
   // every body’s place, so standing exactly there is how the others see and hear the pull.
+  const cordPages=["cord","run","result"];
   const markX=cab+.36,brakeAt=-1.92,cordAt=tailZ-1.2,RUN=20;
   const labels=["All aboard","Nothing stops this train","Proof of work","Running hot","Six confirmations",
     "The accountant","Time traveller","Genesis passenger","Hard cap","Balanced books","6102","Block clock","Night service","Chief engineer","Night supper","The last sat"];
@@ -730,7 +731,7 @@
           const el=button(name,()=>{t.fix=i+1;save(t);rail(3,p.x,p.z,5);station();});
           el.setAttribute("aria-pressed",String(t.fix===i+1));rack.append(el);
         });
-        button("Board with a blank ticket",()=>board());
+        button("Board with a blank ticket",()=>{t.fix=0;save(t);board();});
       }else{
         const [name,n]=D.stamps[t.fix-1];
         write("p","“Car "+n+" will test that,” says Ada. “"+(t.rides?"Mind the step.":"Pull the brake first. Everybody does.")+"”");
@@ -1503,7 +1504,7 @@
         const portrait=window.innerWidth<window.innerHeight;
         eye.x=cab+(portrait?.14:.83);eye.y=1.79;eye.z=portrait?.61:-1.02;
         camera.target.x=cab;camera.target.y=portrait?1.61:1.76;camera.target.z=-4.01;
-      }else if(aboard && dialog.open && ["cord","run","result"].includes(dialog.dataset.page)){
+      }else if(aboard && dialog.open && cordPages.includes(dialog.dataset.page)){
         // Down the aisle to the clock, with the cord overhead and the river on both sides.
         const portrait=w<h;
         camera.fov=Math.max(camera.fov,portrait?1.5:1.2);

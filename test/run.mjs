@@ -44212,8 +44212,24 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       };
       // What hangs on the cord is what each machine was left at, not where it finished.
       const setting={5:1,6:-3,8:14};
+      // A gauge jumps with reduced motion and swings without it, whether or not the block height is known.
+      const needles=[];
+      const dials=n=>{if(n.position.y===3.36 && n.position.z===.26)needles.push(n.children.find(m=>m.position.z===.12));n.children.forEach(dials);};
+      dials(coach);
+      const swings=(calm,height)=>{
+        const chain=BL.chain.snapshot,was=chain.height,at=BL.net.serverNow(),step=()=>j.step(.1,at,calm,true,false);
+        chain.height=height;
+        adjust(0,0);for(let k=0;k<60;k++)step();
+        adjust(0,10);step();
+        const first=needles.map(n=>n.rotation.z);
+        for(let k=0;k<60;k++)step();
+        chain.height=was;
+        return needles.some((n,k)=>Math.abs(n.rotation.z-first[k])>.1);
+      };
+      let poised=false;
       for(let i=0;i<11;i++){
         fixes[i]();
+        if(i===4)poised=needles.length===11 && swings(false,0) && swings(false,901000) && !swings(true,0) && !swings(true,901000);
         if(j.ticket.seals!==(1<<i)-1)throw Error("Early punch in car "+(i+1));
         if(i+1 in setting)adjust(0,setting[i+1]);
         press(i+1 in setting?"Clip it to the cord":"Leave it");
@@ -44314,7 +44330,9 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       advance(.3);
       const returned=!j.aboard && !j.moving && exit.hidden && p.x<R.edge+14 && j.ticket.seals===2047;
       const restored=terrace.root.visible && room.hall.aquarium.root.visible && !j.insideCoach;
-      act();press("Ride again");advance(4);act();press("Exit train");press("Exit at foundry");advance(.3);
+      // A blank ticket takes the last fix off.
+      act();press("Change my fix");press("Board with a blank ticket");ownFix=ownFix && saved()===0;
+      advance(4);act();press("Exit train");press("Exit at foundry");advance(.3);
       const landed=!j.aboard && p.x>R.edge+26;
       act();press("Rehearse block ceremony");advance(.45);
       const rehearsal=j.watching;act();advance(.1);
@@ -44350,7 +44368,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
         j.step(.2,at,false,true,false);j.step(.2,at+1000,false,true,false);
         shared=shared && pulls.length===1 && j.ticket.brakes===1;
       }finally{peers.delete("rail-observer");audio.rail=rail;}
-      return {ownFix,playtime,clearPanorama,bodyVisible,unarmedNotch,saloon,shared,waits,doorway,packed,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,paper,kept,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,fine,hung,ending,express,reject,allow,last,fees,retry,remembered,priceRisk,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
+      return {ownFix,poised,playtime,clearPanorama,bodyVisible,unarmedNotch,saloon,shared,waits,doorway,packed,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,paper,kept,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,fine,hung,ending,express,reject,allow,last,fees,retry,remembered,priceRisk,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
     })()`);
     record("Station 21: read the papers, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }
