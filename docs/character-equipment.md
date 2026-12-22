@@ -338,8 +338,8 @@ published, and the release preflight refuses a target missing one.
 The existing custom character files expose `dress.hat(k, v)` for hat-only
 voxels and, where needed, `dress.hatNodes(k)` for hat-only nodes attached to
 `k.parts.head`. Hair, glasses and facial details remain in their existing hooks.
-Contributors submit only their character file, including when changing a hat.
-Their authored appearance changes with that character's code release.
+Contributors change only their character file, including for a hat, and publish it
+from [their own repository](make-your-ooga.md#10-your-own-character-repository).
 
 Ordinary builds generate shared wearable data from the committed catalog and
 immutable archives. They validate archive hashes, size, schema and retained
