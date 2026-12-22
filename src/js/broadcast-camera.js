@@ -93,7 +93,7 @@
     else {
       F.read(c,scene.camera);
       Object.assign(point,host); point.y+=1.65;
-      if (!clear(point,point)) { reason="Move to open ground to place a camera."; update(); return; }
+      if (!clear(point,point)) { reason="Move to a public area to place a camera."; update(); return; }
       if (F.distance(host,c.position)>F.LIMIT || !clear(point,c.position)) {
         Object.assign(c.position,point); c.pitch=0; F.aim(c);
       }
@@ -122,11 +122,14 @@
     }
     return 0;
   };
-  const draw=(camera,renderer,rigs)=>{
+  const draw=(camera,renderer,rigs,source)=>{
+    // Never render or copy a view through the back of the island shell.
+    const cover=scene.broadcast.cover?.(camera,source.width,source.height);
+    if (cover) return cover;
     // Judge this detached eye independently. The director settles the local
     // camera again before drawing the host’s own view.
     scene.debug.pilot.syncHeadVisibility(owner,camera);
-    return renderer.render(scene.root,camera,scene.renderOpts,rigs);
+    return renderer.render(scene.root,camera,scene.renderOpts,rigs) && source;
   };
   const step=(active,source,renderer,rigs,elapsed,capture)=>{
     if (scene && scene!==active && (editing || fixed)) return false;
@@ -145,13 +148,11 @@
       const flight=manual ? shot : draft;
       if (!flight.valid(host,clear)) { if (manual) return false; cancel(); }
       else {
-        if (!flight.fly(dt,host,clear,editor.axes)) {
-          if (manual) return false;
-          blocked=.6;
-        }
+        // A refused move leaves the lens at the public position validated above.
+        if (!flight.fly(dt,host,clear,editor.axes)) blocked=.6;
         blocked=Math.max(0,blocked-dt);
         const c=flight.camera;
-        editor.status(F.distance(host,c.position),support(c,candidate),blocked?"Blocked · choose open space":"");
+        editor.status(F.distance(host,c.position),support(c,candidate),blocked?"Outside the public camera area":"");
         prepared=!blocked;
         if (manual) BL.broadcastGear.pose(player,editor.axes,c.position,dt);
       }
@@ -163,13 +164,15 @@
     }
     const due=capture?.due();
     if (fixed && (due || manual)) {
-      if (!draw(shot.camera,renderer,rigs)) return false;
-      if (due) capture.draw(source,fade);
-      if (manual) editor.draw(source);
+      const frame=draw(shot.camera,renderer,rigs,source);
+      if (!frame) return false;
+      if (due) capture.draw(frame,fade,null,source);
+      if (manual) editor.draw(frame,source);
     }
     if (editing && !manual) {
-      if (!draw(draft.camera,renderer,rigs)) return false;
-      editor.draw(source);
+      const frame=draw(draft.camera,renderer,rigs,source);
+      if (!frame) return false;
+      editor.draw(frame,source);
     }
     return true;
   };

@@ -36737,6 +36737,74 @@ const sphereCombatHead = { name: "timechain combat head", why: "regression: an O
   record("timechain combat head: walked through the doorway in combat and back out, the Ooga's head shows at the shoulder and after leaving combat",
     before.aiming && before.view === "shoulder" && inside && out && back.view !== "first-person" && !back.hidden && !carried.aiming && carried.view !== "first-person" && !carried.hidden, JSON.stringify({ before, back, carried }));
 } };
+// Exercise the two real exterior rules and the live editor without publishing media.
+const droneScenery = { name: "drone scenery", why: "regression: crossing ordinary scenery in Manual Flight stopped the gameplay feed", run: async b => {
+  const result = await b.evaluate(`(() => {
+    const B = __ooga, scene = BL.scenes[B.scene], space = scene.broadcast, camera = BL.broadcastCamera;
+    B.dsb?.entrance?.skip();
+    B.advance(.1);
+    const player = B.pilot.player, {x,z} = player.root.position, ground = space.ground(x,z);
+    const source = document.createElement("canvas");
+    let frames = 0, renders = 0, covered = false;
+    const renderer = {render() { renders++; return true; }};
+    const capture = {due: () => true, draw(image,fade,layer,size) {
+      frames++;
+      covered = image !== source && size === source;
+    }};
+    const step = () => {
+      BL.broadcastGear.restore();
+      return camera.step(scene,source,renderer,null,.05,capture);
+    };
+    const key = (type,code) => window.dispatchEvent(new KeyboardEvent(type,{code}));
+    const make = (tag,cls,...children) => { const el = document.createElement(tag); el.append(...children); return el; };
+    const menu = camera.menu(make, (cls,label) => make("button",cls,label), false);
+    try {
+      camera.publish(); step(); menu.show(true);
+      Array.from(menu.box.children).find(el => el.textContent === "Control camera live").click();
+      if (!camera.controlling) return {scene:B.scene,ready:space.ready(),ground};
+      const p = camera.lens.position;
+      camera.lens.pitch = -1.4;
+      Object.assign(p,{x,y:ground+.01,z});
+      const near = step() && (B.dsb ? !covered : covered && renders === 0);
+      p.y = ground+.35;
+      const move = (code,count) => {
+        key("keydown",code);
+        const before = frames;
+        for (let i=0;i<count;i++) if (!step()) return false;
+        key("keyup",code);
+        return frames === before+count;
+      };
+      const down = move("KeyQ",12) && p.y < ground && covered === !B.dsb;
+      const up = move("KeyE",32) && p.y > ground && !covered;
+      const tree = (B.dsb ? B.dsb.nature.placements : scene.debug.props).some(t => {
+        const trunk = {x:t.x, z:t.z, y:space.ground(t.x,t.z)+.5};
+        return space.tree(trunk.x,trunk.y,trunk.z) && space.clear(trunk,trunk);
+      });
+      const edge = !space.clear(p,{x:500,y:0,z});
+      let building = true, underground = true;
+      if (B.dsb) {
+        const site = B.dsb.noderunner.building, inside = {x:site.x,y:site.floor+1,z:site.z};
+        building = space.clear({x:site.x,y:site.floor+7,z:site.z},inside);
+      } else underground = !space.clear(p,{x,y:-2,z});
+      p.y = ground-.25;
+      document.querySelector(".bc-editor .foot-primary").click();
+      const beforeLock = renders;
+      const locked = !camera.controlling && camera.detached && step() && p.y === ground-.25 &&
+        (B.dsb ? !covered : covered && renders === beforeLock);
+      p.y = ground+60;
+      const range = !step();
+      p.y = ground-.25;
+      camera.home();
+      let returned = true;
+      for (let i=0;i<80 && camera.detached;i++) if (!step()) { returned = false; break; }
+      return {near,down,up,tree,building,underground,edge,locked,range,returned:returned && !camera.detached};
+    } finally { menu.show(false); camera.stop(); }
+  })()`);
+  record("broadcast drone flies below and back through ground without losing a frame and still respects scene and range limits",
+    result.near && result.down && result.up && result.tree && result.building && result.underground && result.edge && result.locked && result.range && result.returned, JSON.stringify(result));
+} };
+for (const id of ["hub","dsb"]) scene(id, { label: "broadcast drone", query: "solo=1&character=portlandhodl&pos=0", steps: [droneScenery] });
+
 const heldViewHead = { name: "held view head", why: "regression: a view moved after the pilot judged the head (the moon portrait booth, a held pilot under a tour or a doorway's walk) drew the first-person Ooga with its head hidden", run: async (b) => {
   const read = `__ooga.pilot.player.parts.head.cameraHidden`;
   const seen = await b.evaluate(`(() => {

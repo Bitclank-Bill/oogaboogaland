@@ -14114,12 +14114,18 @@
         !RENDER_OPTS.cutawayFade && !RENDER_OPTS.birdsEyeCutaway && !deepCrossing && !factoryWalk.phase &&
         !architectCave?.crossing && !architectCave?.active && !timechainIsland.gate.busy,
       ground: (x,z) => island.onLand(x,z) ? island.surfaceAt(x,z) : NaN,
-      clear: (a,b) => island.onLand(b.x,b.z) && b.y >= island.surfaceAt(b.x,b.z) + .24 &&
+      // Scenery can pass through the lens. Keep the public level boundary above HQ even under a hill.
+      clear: (a,b) => island.onLand(b.x,b.z) && b.y >= -SURFACE_DIP &&
         !insideSphere(b.x,b.y,b.z) && !(island.cavityAt(b.x,b.z,CAMERA_COLUMN,0,b.y) && b.y < CAMERA_COLUMN.ceiling+.22 && b.y > CAMERA_COLUMN.floor-.22) &&
-        island.voxelSegmentClearAt(a.x,a.y-.22,a.z,b.x,b.y-.22,b.z,.22,.44) &&
-        physicalClearAt(b.x,b.y-.22,b.z,.22,.44) &&
-        solids.segmentClear(a.x,a.y-.22,a.z,b.x,b.y-.22,b.z,.22,.44) &&
         !crossesSealedCave(a.x,a.z,b.x,b.z,b.y),
+      // Enclose the eye and all four near corners. A clipped corner alone can see through a culled back face.
+      cover: (lens,w,h) => {
+        const p = lens.position, tangent = Math.tan(lens.fov/2), aspect = w/h;
+        const r = lens.near * Math.sqrt(1 + tangent*tangent*(1 + aspect*aspect));
+        if (!island.solidAt(p.x,p.y,p.z) && island.clearAt(p.x,p.y-r,p.z,r,2*r) &&
+            entranceSegmentClear(p.x,p.y,p.z,p.x,p.y,p.z,r)) return null;
+        return cameraCover.stoneFrame(lens,island.rockMaterialAt,w,h);
+      },
       surface: (x,y,z) => island.onLand(x,z) && (island.solidAt(x,y,z) || !solids.clearAt(x,y-.04,z,.065,.08)),
       tree: (x,y,z) => {
         for (let i=0;i<props.length;i++) {
