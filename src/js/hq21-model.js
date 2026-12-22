@@ -714,15 +714,29 @@ vec3 skyline(vec2 q,vec3 sky,float dusk,float reflection){
    }
  }else if(abs(i)<1.){
    height=.304-.013*step(.77,abs(i));
-   // Feather the two antennae so a narrow view never samples just their tips.
-   if(y>.304&&y<.345){
-     float mast=min(abs(i-.28),abs(i+.37));
-     return mix(vec3(.15,.17,.21),sky,smoothstep(.008,.052,mast));
-   }
    side=.19+.44*step(.13,i)+.24*step(.73,abs(i));
    wall=vec3(.19,.26,.34);
    if(y>.285)wall*=.71;
    else wall+=vec3(.074,.092,.11)*step(.75,fract(i*9.));
+   // Prince's purple lights wrap the IDS crown and both setbacks.
+   // Measure from the roof in skyline space so the river catches the same lights.
+   if(y>.263){
+     float edge=(abs(i)-.77)*.046;
+     float rim=min(length(vec2(max(edge,0.),y-.300)),length(vec2(min(edge,0.),y-.287)));
+     rim=min(rim,length(vec2(edge,max(0.,abs(y-.2935)-.0065))));
+     float bulbs=.5+.5*cos(44.*i);
+     float band=1.-smoothstep(.0007,.0035,rim);
+     vec3 purple=vec3(.53,.065,1.)*(band*(.72+.51*bulbs)+.44*exp(-146.*rim));
+     purple*=.13+.87*smoothstep(.05,.74,dusk)+.35*reflection;
+     if(y>height){
+       // Keep both antennae visible against the glow.
+       float mast=min(abs(i-.28),abs(i+.37));
+       if(y<.345)sky=mix(vec3(.15,.17,.21),sky,smoothstep(.008,.052,mast));
+       return sky+purple;
+     }
+     if(y>height-.009)return vec3(.064,.086,.135)+purple;
+     wall+=purple*1.8;
+   }
  }else if(abs(w)<1.){
    float top=.29-.011*floor(abs(w)*4.);
    height=top;
