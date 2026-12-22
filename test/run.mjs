@@ -57706,8 +57706,8 @@ const hammockSidewaysChecks = BL => {
 const maxisChecks = BL => {
   {
     // One stream owns one ticket. A chair next to a speaker grants no access.
-    const house=maxisRoom(),join=()=>{
-      const inbox=[],leave=house.join(msg=>inbox.push(msg)),{id,key}=inbox[0];
+    const house=maxisRoom(),join=resume=>{
+      const inbox=[],leave=house.join(msg=>inbox.push(msg),resume),{id,key}=inbox[0];
       return {id,leave,last:()=>inbox.at(-1),act:(op,fields)=>house.act({key,op,...fields})};
     };
     const one=join(),two=join(),three=join();
@@ -57724,9 +57724,14 @@ const maxisChecks = BL => {
       &&pair(one,two)===200&&two.last().peer===one.id&&!!two.last().audio&&!three.last().audio&&pair(one,three)===403
       &&pair(two,one,"unlink")===200&&pair(one,two)===403&&pair(two,one)===403;
     one.leave();one.leave();
-    const released=!arrival()&&reserve(one,16)===401&&reserve(join(),16)===200;
+    const released=!arrival()&&reserve(one,16)===401;
+    const ticket={seat:16,arrived:true,popcorn:true},back=join(ticket),late=join(ticket);
+    const restored=back.last().occupied.some(v=>v.id===back.id&&v.seat===16&&v.arrived&&v.popcorn)
+      &&!late.last().occupied.some(v=>v.id===late.id)&&reserve(late,16)===409&&reserve(late,0)===200
+      &&!back.last().mutual.length&&pair(back,two)===403;
+    back.leave();late.leave();
     record("Maxis tickets: atomic reservation, shared arrival, mutual voice only and release on disconnect",
-      reservations&&walk&&privateLink&&released,JSON.stringify({reservations,walk,privateLink,released}));
+      reservations&&walk&&privateLink&&released&&restored,JSON.stringify({reservations,walk,privateLink,released,restored}));
   }
   const noop=()=>{},S=BL.scene,root=S.createNode(),targets=new Set();
   const land={buildings:[{name:"Maxis Club Theater",x:0,z:0,yaw:0,d:2}],heightAt:()=>0,walkable:()=>true};
@@ -57779,7 +57784,7 @@ const maxisChecks = BL => {
   run(120);const standing=snacks.stats().portions;
   snacks.releasePose();Object.assign(A.root.position,chair.walkAt,{y:chair.floor+A.baseY});
   const seated=C.sitPlayer(chair);run(100);
-  const ate=snacks.stats().portions===standing-1&&cues.includes("crunch");
+  const ate=cues.includes("crunch")&&!snacks.take(true)&&snacks.stats().portions===standing-1;
   for(let i=0;i<60;i++){snacks.toss();run(1);}
   run(70);const thrown=snacks.stats();run(190);const clearAgain=snacks.stats();
   // Regression: the sight used to pass through the person who intercepted the throw.

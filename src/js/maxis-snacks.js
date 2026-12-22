@@ -82,12 +82,12 @@
     };
     const capacity=12;
     let full=false,clock=0,cycle=0,portions=0,wind=0,cooldown=0,aiming=false;
-    const take=()=>{
-      if(!ready()||!near())return false;
+    const take=(ticket=false)=>{
+      if(!ready()||(!ticket&&!near())||ticket&&full)return false;
       if(wallets.held()>=0){hud.toast("Set down the wallet first.");return true;}
       full=!full;cycle=0;portions=full?capacity:0;
       audio.cue("bell");
-      if(full)hud.toast("Popcorn ready · Take a seat to eat.");
+      if(full&&!ticket)hud.toast("Popcorn ready · Take a seat to eat.");
       return true;
     };
     const releasePose=()=>{restore(right);restore(left);};

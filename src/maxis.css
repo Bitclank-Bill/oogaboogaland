@@ -205,6 +205,12 @@ body:has(.maxis-show.mx-folded.mx-framed) .dsb-studio-tools { visibility: hidden
   border-left: 2px dashed #755a3f; outline: 1px solid #86663166; outline-offset: -10px;
 }
 .mx-stub strong { color: #704220; }
+.mx-snack { grid-column: 1/-1; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; min-height: 40px; padding: 5px 12px; font-size: 14px; font-weight: 650; border: 1px solid #81551670; border-radius: 9px; }
+.mx-snack:has(:checked) { background: #fff6d8; border-color: #124337; }
+.mx-snack input { accent-color: #124337; width: 18px; height: 18px; margin: 0; }
+.mx-snack:focus-within { outline: 2px solid #124337; }
+.mx-pass .mx-recovery:not([hidden]) { position: absolute; top: 48px; left: 50%; transform: translateX(-50%); width: min(320px,90vw); padding: 10px; text-align: center; border-radius: 12px; background: #10231ff5; color: #ffdfac; }
+@media (max-width:700px) { .mx-pass .mx-recovery:not([hidden]) { top: auto; bottom: 48px; } }
 .mx-number { font: 76px/1 Georgia,serif; margin: 26px 0 10px; }
 .mx-zone { font-size: 15px; font-weight: 700; }
 .mx-stub p { min-height: 40px; font-size: 13px; color: #6b4b30; margin: 8px 0 22px; }
@@ -252,6 +258,7 @@ body:has(.maxis-show.mx-folded) .mx-pass:not(:focus-within):not(.mx-alert):not(:
   .mx-stub :is(.mx-code,p) { display: none; }
   .mx-number { margin: 2px; font-size: 38px; }
   .mx-zone,.mx-stub strong { font-size: 12px; }
+  .mx-snack { margin-top: 6px; }
   .mx-stub small,.mx-stub output { grid-column: 1/-1; font-size: 12px; margin-top: 6px; }
   .mx-stub [data-claim] { grid-column: 2; grid-row: 1/4; }
   .mx-pass:not([hidden]) { top: auto; bottom: calc(13px + var(--safe-bottom,0px)); }
@@ -260,6 +267,11 @@ body:has(.maxis-show.mx-folded) .mx-pass:not(:focus-within):not(.mx-alert):not(:
   .mx-pass:not([hidden]) { max-width: 98vw; }
 }
 @media (max-height:620px) and (min-width:701px) {
+  .mx-pass dialog { width: min(630px,94vw); padding: 12px 20px; }
+  .mx-pass h2 { font-size: 24px; margin: 2px 0; }
+  .mx-pass p,.mx-pass [data-people],.mx-pass output { margin: 5px 0; }
+  .mx-pass [data-people] { max-height: 30dvh; padding: 2px 0; }
+  .mx-pass [data-leave] { position: absolute; bottom: 35px; right: 20px; margin: 0; }
   .mx-house { padding: 9px 24px; }
   .mx-house h2,.mx-code { display: none; }
   .mx-screen { margin: 6px 10% 2px; padding: 3px; }

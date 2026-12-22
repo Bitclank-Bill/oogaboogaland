@@ -10,15 +10,28 @@ export const maxisRoom = () => {
   let serial = 0;
   const linked = (a, b) => a.wants.has(b.id) && b.wants.has(a.id);
   const publish = () => {
-    const occupied = seats.filter(Boolean).map(({ id, seat, start, arrived, look }) => ({ id, seat, start, arrived, look }));
+    const occupied = seats.filter(Boolean).map(({ id, seat, start, arrived, look, popcorn }) => ({ id, seat, start, arrived, look, popcorn }));
     for (const p of visitors.values()) {
       const incoming = [], mutual = [];
       for (const q of visitors.values()) if (q.wants.has(p.id)) (linked(p, q) ? mutual : incoming).push(q.id);
       p.send({ occupied, now: Date.now(), incoming, mutual, sent: [...p.wants] });
     }
   };
-  const join = send => {
+  const reserve = (p, seat, look, popcorn) => {
+    p.seat = seat;
+    p.look = typeof look === "string" && /^[\w-]{1,39}$/.test(look) ? look : "Guest";
+    p.popcorn = popcorn === true;
+    p.start = Date.now(); p.arrived = false;
+    seats[seat] = p;
+  };
+  const join = (send, resume) => {
     const key = randomUUID(), p = { id: ++serial, seat: -1, wants: new Set(), send };
+    // Best-effort readmission. Never evict a new occupant or copy voice consent.
+    if (resume && Number.isInteger(resume.seat) && seats[resume.seat] === null) {
+      reserve(p, resume.seat, resume.look, resume.popcorn);
+      p.arrived = resume.arrived === true;
+      if (Number.isFinite(resume.elapsed)) p.start -= Math.min(20000, Math.max(0, resume.elapsed));
+    }
     visitors.set(key, p);
     send({ key, id: p.id });
     publish();
@@ -29,17 +42,14 @@ export const maxisRoom = () => {
       publish();
     };
   };
-  const act = ({ key, op, seat, look, peer, audio, rate }) => {
+  const act = ({ key, op, seat, look, popcorn, peer, audio, rate }) => {
     const p = visitors.get(key);
     if (!p) return 401;
     if (op === "reserve") {
       if (!Number.isInteger(seat) || seat < 0 || seat >= seats.length) return 400;
       if (p.seat === seat) return 200;
       if (p.seat >= 0 || seats[seat]) return 409;
-      p.seat = seat;
-      p.look = typeof look === "string" && /^[\w-]{1,39}$/.test(look) ? look : "Guest";
-      p.start = Date.now(); p.arrived = false;
-      seats[seat] = p;
+      reserve(p, seat, look, popcorn);
     } else {
       if (p.seat < 0) return 403;
       if (op === "voice") {
@@ -80,14 +90,20 @@ export const maxisRoom = () => {
         if (body.length > 32768) return end(413);
       }
       const data = JSON.parse(body);
-      if (data?.op !== "join") return end(act(data));
+      if (data?.op !== "join") {
+        const status = act(data);
+        if (status !== 409) return end(status);
+        // A racing reservation is an expected outcome of a live seat map.
+        res.setHeader("X-Maxis-Seat", "taken");
+        return end(200);
+      }
       if (visitors.size >= 60) return end(503);
       if (res.destroyed) return;
       res.writeHead(200, { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store" });
       const leave = join(message => {
         if (res.writableLength > 262144) res.destroy();
         else res.write(JSON.stringify(message) + "\n");
-      });
+      }, data.resume);
       res.once("close", leave);
     } catch { if (!res.headersSent) end(400); else res.destroy(); }
   };

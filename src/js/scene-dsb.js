@@ -447,6 +447,7 @@
           if(program){
             const tickets=params.get("view")==="maxis-ticket"&&["127.0.0.1","localhost"].includes(location.hostname);
             show=BL.maxisShow.create({camera,renderer:ctx.renderer,plan:program.plan,
+              collect:()=>snacks.take(true),release:()=>{pilot.endLook();if(avatar.camp.seat)crew.standPlayer();},
               exit:tickets?()=>{
                 pilot.endLook();
                 if(avatar.camp.seat)crew.standPlayer();

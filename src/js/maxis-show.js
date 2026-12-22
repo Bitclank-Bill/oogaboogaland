@@ -22,6 +22,7 @@
     const assign=(places,id)=>{booked=places;self=id;revision++;};
     const react=name=>{reaction=name;elapsed=0;};
     const add=(i,look)=>{
+      const bucketSeat=ticketed&&booked?.[i]?.id?!!booked[i].popcorn:i%3===1;
       if(guests[i])S.removeChild(group,guests[i].body.root);
       const seat=room.seats[i],body=BL.models.caveman(BL.contributors.traitsFor(look||"maxis-extra-"+(i*7%looks)));
       const {root,parts,traits}=body;
@@ -29,7 +30,7 @@
       if(parts.shinR)BL.bodyFrameV2.poseSeatedLegs(parts,"seated");
       else parts.legL.rotation.x=parts.legR.rotation.x=-Math.PI/2;
       parts.armL.rotation.x=parts.armR.rotation.x=parts.shinR?BL.bodyFrameV2.restArm:-.76;
-      if(i%3===1){
+      if(bucketSeat){
         const bucket=S.createNode({geometry:BL.dressing.maxis("bucket")});
         const corn=S.createNode({geometry:BL.dressing.maxis("serving")});
         corn.position.y=.113;S.addChild(bucket,corn);S.addChild(root,bucket);
@@ -41,7 +42,7 @@
       const hip=root.position.y,y=seat.y+traits.height*.08;
       Object.assign(root.position,{x:seat.x,y,z:seat.z});root.rotation.y=seat.ry;
       S.addChild(group,root);
-      const actor={id:i,bucket:i%3===1,duck:0,lean:0,x:seat.x,y:seat.y,z:seat.z,height:y-seat.y+parts.head.position.y+body.gunHeadBounds.max[1],radius:.3};
+      const actor={id:i,bucket:bucketSeat,duck:0,lean:0,x:seat.x,y:seat.y,z:seat.z,height:y-seat.y+parts.head.position.y+body.gunHeadBounds.max[1],radius:.3};
       const arms=[parts.armL,parts.armR].map((arm,index)=>{
         const fore=index?parts.forearmR:parts.forearmL;
         return {arm,fore,q:BL.math.quat.create(),prior:arm.quaternion,bend:fore?.rotation.x,rest:arm.rotation.x,side:index?-1:1};
@@ -79,7 +80,7 @@
       while(guests.length<end)add(guests.length,booked?.[guests.length]?.look);
       if(ticketed)for(let i=0;i<guests.length;i++){
         const v=booked?.[i];
-        if(v?.look&&v.id!==self&&guests[i].look!==v.look){add(i,v.look);break;}
+        if(v?.look&&v.id!==self&&(guests[i].look!==v.look||guests[i].actor.bucket!==!!v.popcorn)){add(i,v.look);break;}
       }
       actors.length=0;
       if(motion)travel+=dt;
@@ -249,7 +250,7 @@
     }};
   };
 
-  const create=({room,camera,renderer,audio,onOpen,pilot,avatar,plan,select,exit,reels=[]})=>{
+  const create=({room,camera,renderer,audio,onOpen,pilot,avatar,plan,select,exit,collect,release:releaseSeat,reels=[]})=>{
     const crowd=audience(room,!!exit),panel=document.createElement("section");
     panel.className="maxis-show";panel.setAttribute("aria-label","Local screening");
     panel.innerHTML=`<video playsinline preload="auto" aria-label="Maxis film"></video>
@@ -444,7 +445,8 @@
     });
     listen(panel,"click",e=>{if(e.target.tagName==="BUTTON"&&e.detail&&!open)e.target.blur();});
     refresh();
-    const ticket=exit?BL.maxisTicket.create({room,avatar,panel,camera,pilot,select,exit,onOpen,crowd,load}):null;
+    const ticket=exit?BL.maxisTicket.create({room,avatar,panel,camera,pilot,select,exit,onOpen,crowd,load,collect,
+      reset:()=>{close();video.pause();releaseSeat();}}):null;
     if(ticket){
       q("[data-desk]").hidden=population.hidden=true;
       panel.hidden=true;
