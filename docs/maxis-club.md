@@ -12,6 +12,18 @@ The auditorium has 40 chairs in rows A through E, six gallery chairs marked L an
 
 In regular visits the screen shows the club artwork. The popcorn machine, eating poses, tomato impacts, sound cues and splashes are local. The previous provider player was removed because it loaded remote scripts in a same-origin frame. The rehearsal uses local files and adds no provider SDK, upload or URL input.
 
+## Ticketed local screening
+
+Try [Wicked’s seating and voice design](https://github.com/OogaBoogaX/oogaboogaland/issues/1647#issuecomment-7932712573) with two browser windows on one computer. Run `npm run serve -- --maxis` and open [the screening](http://127.0.0.1:8080/maxis) in both. If you set `PORT`, use that port instead. The room runs only with the explicit flag and the server bound to 127.0.0.1. No account is required.
+
+1. Choose a free chair or use **Best available**. You can navigate with the arrow keys. Check the view description on the stub before you reserve. Eighteen extras occupy fixed chairs. Choosing a seat previews it. **Reserve** claims it on the server for this connection. If the chair fills, choose another.
+2. Watch your guest come down the aisle. The room shares the seat, start time and arrival, so everyone sees the same route without streaming movement. **Skip to seat** finishes it for everyone. Reduced motion skips the walk automatically.
+3. In **Private voice**, find the other guest by seat number and request a link. They must accept. Both microphones start off. Use headphones and choose **Turn on mic** to speak. Try walking and watching the film with another, unlinked guest seated beside you. Only mutual links carry voice. A change to the group stops capture until you opt in again.
+4. Press **Play** for the sample or load your own film. **Seat view** and **Center view** change the camera without standing up. The controls fold during playback. **Controls** brings them back. **Mute mic** stays available in fullscreen while transmitting.
+5. Choose **Exit** on the ticket and confirm to free your chair. Closing the tab or losing the preview connection also releases it. A reconnect needs a fresh ticket and new voice consent.
+
+The preview server keeps reservations in memory and relays short microphone packets over loopback after checking each recipient. It saves no audio. The film and its controls stay local to each viewer. This exercises concurrent guests on a single machine. It does not establish production identity, event permissions, synchronized media, or capacity for 50 live connections. The normal club and offline host desk do not join the room.
+
 ## Offline screening
 
 Run `npm run build` and open `oogaboogaland.html?scene=dsb&debug=1&net=0&nosim=1&chain=0&pos=0&interior=maxis-club&screening=1&view=maxis-host`. Try `view=maxis-seat` or `view=maxis-popcorn` for another starting position. The screening requires debug mode with networking off.
@@ -31,14 +43,14 @@ For discussion on [#1647](https://github.com/OogaBoogaX/oogaboogaland/issues/164
 - **State.** Join and reconnect return a snapshot with event ID, server time, host ID, host epoch, revision, phase, end and optional resume times, media ID, queue index, position in seconds, anchor time in milliseconds, playing flag, lights, audience policy and occupied seat IDs. Clients send intents with request ID, event ID, epoch and expected revision. On a conflict return fresh state. Ignore stale epochs, duplicates and older revisions. Request a snapshot on a gap.
 - **Playback.** Only the current host may play, pause, seek, change film, set lights, take a break or close the show. While playing, add elapsed server time since the anchor to the position and clamp to the film duration. A paused anchor stays fixed. The prototype tolerates drift through 55 ms, nudges playback by 3.5% through 320 ms, then seeks. Recheck after buffering and visibility changes. Fullscreen, picture in picture, captions, volume and local mute belong to each viewer.
 - **Handoff.** On host loss, freeze the position and advance the epoch. Permit only the nominated backup or an authorized replacement to claim control atomically. Publish a fresh paused anchor in a new epoch. Require explicit play. Reject commands from the previous host even if they arrive late.
-- **Seats and audience.** Check capacity, seat ID and player presence before atomically assigning one place per person. Release on stand, exit or expiry. Authorize voice publishing separately from listening, respect self-mute and never enable a microphone remotely. The host can close the floor or disable throws. Validate gestures, rate-limit throws to three per player per second, and derive throw origins and impacts from room poses and geometry. Send short-lived effects once. Rejoining viewers get current state without replaying old splashes.
+- **Seats and audience.** Check capacity, seat ID and player presence before atomically assigning one place per person. Hold the seat until exit or expiry. Synchronize arrival and skip by seat and clock. Require mutual links for voice from entrance through playback, regardless of proximity. Respect self-mute and never enable a microphone remotely. The host can close the floor or disable throws. Validate gestures, rate-limit throws to three per player per second, and derive throw origins and impacts from room poses and geometry. Send short-lived effects once. Rejoining viewers get current state without replaying old splashes.
 - **Lifecycle.** Close expired shows, release leases and discard transient effects. Use state changes, deadlines and the existing clock for recovery. Avoid idle room timers and per-frame playback messages.
 
-Decisions for Wicked and maintainers include shared versus dedicated presence, 50 total versus 50 plus host, eligible grantors, backup policy, open versus invited attendance, booking fees, default voice and throw rules, media approval and rights, and whether to include streams. A local audience of 50 cannot establish live room capacity.
+Decisions for Wicked and maintainers include shared versus dedicated presence, 50 total versus 50 plus host, eligible grantors, backup policy, open versus invited attendance, booking fees, moderation and throw rules, media approval and rights, and whether to include streams. A local audience of 50 cannot establish live room capacity.
 
 ## Validation and manual review
 
-Run `node test/run.mjs unit maxis-unit` for seat and actor checks, screen framing across all 50 seats, guest routes, booking boundaries, stale host state, timing and pooled effects. Run `npm run test:unit` for the full local unit suite. Test live permissions, concurrency and real audio separately once a backend exists.
+Run `node test/run.mjs unit maxis-unit` for seat and actor checks, screen framing across all 50 seats, guest routes, booking boundaries, stale host state, timing and pooled effects. Run `npm run test:unit` for the full local unit suite. Verify production permissions, capacity and audio separately before rollout.
 
 Manual GitHub Pages checks still required:
 

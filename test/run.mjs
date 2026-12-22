@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { maxisRoom } from "../scripts/maxis-room.mjs";
 import { load as loadLectures } from "../scripts/lecture-check.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn, spawnSync } from "node:child_process";
@@ -49723,6 +49724,19 @@ const dsbSoak = async (b, { factory = false } = {}) => {
     await b.send("HeapProfiler.collectGarbage");
     // Count the page before Chrome's heap-snapshot machinery can add an inspector node.
     const dom = (await b.send("Memory.getDOMCounters")).result;
+    // Compare JS, embedder objects and ArrayBuffer backing stores independently.
+    // Serializing both complete graphs costs over 40 s alone. Retain that
+    // separate object-only audit in the full suite and on demand.
+    const pools = {};
+    if (!factory) {
+      const usage = (await b.send("Runtime.getHeapUsage")).result;
+      for (const name of ["usedSize", "embedderHeapUsedSize", "backingStorageSize"]) {
+        if (!(Number.isFinite(usage[name]) && usage[name] > 0)) throw new Error("Missing heap counter " + name);
+        pools[name] = usage[name];
+      }
+      if (!FULL && process.env.DSB_HEAP_GRAPH !== "1")
+        return { pools, nodes: dom.nodes, listeners: dom.jsEventListeners };
+    }
     // Heap snapshots can exceed Node's string limit. Count the same node
     // records as chunks arrive, retaining only the header and one number.
     let header = "", token = "", fields = null, types = null, done = false;
@@ -49758,7 +49772,7 @@ const dsbSoak = async (b, { factory = false } = {}) => {
     finally { b.on("HeapProfiler.addHeapSnapshotChunk", null); }
     if (!done || values !== expected || iType < 0 || iSize <= iType || code < 0)
       throw new Error("Incomplete heap node accounting");
-    return { used: (await b.send("Runtime.getHeapUsage")).result.usedSize, objects: total - compiled, code: compiled, nodes: dom.nodes, listeners: dom.jsEventListeners };
+    return { pools, used: (await b.send("Runtime.getHeapUsage")).result.usedSize, objects: total - compiled, code: compiled, nodes: dom.nodes, listeners: dom.jsEventListeners };
   };
   const snapshot = async () => {
     // Freeze only for the two measurements that span separate stats, DOM and heap reads.
@@ -49773,22 +49787,24 @@ const dsbSoak = async (b, { factory = false } = {}) => {
       await b.send("Page.bringToFront");
     }
   };
-  // For the 21 scripted Factory crossings, skip only the fade ramp. Long fades let unrelated
+  // For repeated crossings after warmup, skip only the fade ramp. Long fades let unrelated
   // hub animations upload new meshes between measurements. Still require the swap, three
   // rendered frames and settled animations within the same travel deadline.
-  const travel = (id) => b.evaluate(`new Promise((resolve, reject) => { const B = window.__ooga; const T = window.BL.scene.tweenCount; const t0 = performance.now(); let last = t0, requested = false, swap = 0, swapFrame = 0, swapGap = 0, accepted = false; const startFrames = B.renderedFrames, trail = []; const tick = () => { const now = performance.now(); const state=B.scene+":"+B.transitioning; if (!trail.length || trail[trail.length-1].state!==state) { if(trail.length<20)trail.push({state,at:now-t0,frames:B.renderedFrames}); } if (!requested && !B.transitioning && T() === 0) { accepted = B.go(${JSON.stringify(id)}, null, ${factory}); if (${factory} && !accepted) return reject(new Error("Scene travel refused: " + ${JSON.stringify(id)})); requested = true; } if (requested && !swap && B.scene === ${JSON.stringify(id)}) { swap = now - t0; swapGap = now - last; swapFrame = B.renderedFrames; } last = now; if (swap && B.renderedFrames >= swapFrame + 3 && T() === 0 && !B.transitioning) resolve({ swap, swapGap, settled: now - t0 }); else if (now - t0 > 8000) reject(new Error("Scene travel did not settle: " + JSON.stringify({ wanted: ${JSON.stringify(id)}, scene: B.scene, accepted, trail, framesTotal: B.renderedFrames-startFrames, hidden: document.hidden, focus: document.hasFocus(), requested, tweens: T(), framesSinceSwap: swap ? B.renderedFrames - swapFrame : -1, swap: Math.round(swap) }))); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); })`);
-  const visit = async (id) => {
-    const result = await travel(id);
+  const travel = (id, instant = factory) => b.evaluate(`new Promise((resolve, reject) => { const B = window.__ooga; const T = window.BL.scene.tweenCount; const t0 = performance.now(); let last = t0, requested = false, swap = 0, swapFrame = 0, swapGap = 0, accepted = false; const startFrames = B.renderedFrames, trail = []; const tick = () => { const now = performance.now(); const state=B.scene+":"+B.transitioning; if (!trail.length || trail[trail.length-1].state!==state) { if(trail.length<20)trail.push({state,at:now-t0,frames:B.renderedFrames}); } if (!requested && !B.transitioning && T() === 0) { accepted = B.go(${JSON.stringify(id)}, null, ${instant}); if (!accepted) return reject(new Error("Scene travel refused: " + ${JSON.stringify(id)})); requested = true; } if (requested && !swap && B.scene === ${JSON.stringify(id)}) { swap = now - t0; swapGap = now - last; swapFrame = B.renderedFrames; } last = now; if (swap && B.renderedFrames >= swapFrame + 3 && T() === 0 && !B.transitioning) resolve({ swap, swapGap, settled: now - t0 }); else if (now - t0 > 8000) reject(new Error("Scene travel did not settle: " + JSON.stringify({ wanted: ${JSON.stringify(id)}, scene: B.scene, accepted, trail, framesTotal: B.renderedFrames-startFrames, hidden: document.hidden, focus: document.hasFocus(), requested, tweens: T(), framesSinceSwap: swap ? B.renderedFrames - swapFrame : -1, swap: Math.round(swap) }))); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); })`);
+  const visit = async (id, instant) => {
+    const result = await travel(id, instant);
     if (id === "hub" && await b.evaluate('document.getElementById("message-log").textContent.includes("That arrival is blocked")'))
       throw new Error("The return to the hub was blocked");
     return result;
   };
-  const heapDetail = (a, z) => `objects ${mb(a.objects)} -> ${mb(z.objects)} MB (used ${mb(a.used)} -> ${mb(z.used)} MB, code ${mb(a.code)} -> ${mb(z.code)} MB)`;
-  const within = (a, z, share) => Math.abs(z.objects - a.objects) <= a.objects * share;
+  const heapDetail = (a, z) => Object.keys(a.pools).map(k => `${k} ${mb(a.pools[k])} -> ${mb(z.pools[k])} MB`).join(", ")
+    + (a.objects === undefined ? "" : ` objects ${mb(a.objects)} -> ${mb(z.objects)} MB (used ${mb(a.used)} -> ${mb(z.used)} MB, code ${mb(a.code)} -> ${mb(z.code)} MB)`);
+  const within = (a, z, share) => Object.keys(a.pools).every(k => Math.abs(z.pools[k] - a.pools[k]) <= a.pools[k] * share)
+    && (a.objects === undefined ? z.objects === undefined : Math.abs(z.objects - a.objects) <= a.objects * share);
   return { until, rendered, snapshot, travel: visit, heapDetail, within, warmHubGeometry, warmWindowBatches };
 };
 
-// Like Factory, collect the two full heaps on the staged page in a dedicated foreground
+// Like Factory, measure both retained heaps on the staged page in a dedicated foreground
 // renderer. Freezing for the baseline can otherwise throttle construction after resume.
 scene("dsb", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSnapshots: true }, url: hubPage(src, "repospin=0&quality=low"), steps: [{ name: "dsb lifecycle", why: "contract: repeated DSB visits release nodes, listeners and GPU resources", run: async (b) => {
   const { until, rendered, snapshot, travel, heapDetail, within, warmHubGeometry, warmWindowBatches } = await dsbSoak(b);
@@ -49799,14 +49815,21 @@ scene("dsb", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSn
   await travel("dsb"); await travel("hub"); await rendered(2);
   if (!await until("(() => { const s = BL.scenes.hub.debug.repoIsland?.stats(); return !s || s.built >= s.chunks && !s.pending; })()", 60000)) throw new Error("Merge Rock construction did not finish");
   const hubWarm = await warmHubGeometry(), beforeWindows = await warmWindowBatches(), before = await snapshot();
-  for (let i = 0; i < 6; i++) { await travel("dsb"); await travel("hub"); }
+  await b.evaluate("void (window.__dsbVisits = [])");
+  const instant = !FULL && process.env.DSB_HEAP_GRAPH !== "1";
+  for (let i = 0; i < 6; i++) {
+    await travel("dsb", instant);
+    await b.evaluate("void __dsbVisits.push(new WeakRef(__ooga.dsb.avatar), new WeakRef(__ooga.dsb.interiors))");
+    await travel("hub", instant);
+  }
   const afterWindows = await warmWindowBatches(), after = await snapshot();
   const same = (key) => before.stats[key] === after.stats[key];
   record("soak: dsb cycles: six round trips retain node, target, tween and DOM counts", same("allNodes") && same("targets") && same("tweens") && same("dom") && after.stats.tweens === 0, JSON.stringify({ before: before.stats, after: after.stats }));
-  const bounded = hubWarm.frames === 0 && hubWarm.characters > 0 && hubWarm.prepared
+  const retained = await b.evaluate("__dsbVisits.filter(ref => ref.deref()).length");
+  const bounded = retained === 0 && hubWarm.frames === 0 && hubWarm.characters > 0 && hubWarm.prepared
     && [beforeWindows, afterWindows].every(w => w.windows === 2 && w.batches === 18 && w.warmed && w.restored)
     && Math.abs(after.stats.gl.records - before.stats.gl.records) <= 3 && before.nodes === after.nodes && before.listeners === after.listeners && within(before, after, 0.1);
-  record("soak: dsb cycles: GPU records, listeners and heap remain bounded", bounded, heapDetail(before, after)
+  record("soak: dsb cycles: GPU records, listeners and heap remain bounded", bounded, heapDetail(before, after) + `, retained visit objects ${retained}`
     + `, GPU ${before.stats.gl.records} -> ${after.stats.gl.records}, DOM ${before.nodes} -> ${after.nodes}, listeners ${before.listeners} -> ${after.listeners}`
     + (bounded ? "" : `, hub warmup ${JSON.stringify(hubWarm)}, geometry ${JSON.stringify(gpuGeometryDelta(before.geometry, after.geometry))}`));
 } }] });
@@ -57681,6 +57704,30 @@ const hammockSidewaysChecks = BL => {
 
 // Rule: the authored Maxis routes and stand points must fit the real Yellow actor, not a guessed radius.
 const maxisChecks = BL => {
+  {
+    // One stream owns one ticket. A chair next to a speaker grants no access.
+    const house=maxisRoom(),join=()=>{
+      const inbox=[],leave=house.join(msg=>inbox.push(msg)),{id,key}=inbox[0];
+      return {id,leave,last:()=>inbox.at(-1),act:(op,fields)=>house.act({key,op,...fields})};
+    };
+    const one=join(),two=join(),three=join();
+    const reserve=(p,seat)=>p.act("reserve",{seat});
+    const reservations=reserve(one,-1)===400&&reserve(one,50)===400&&reserve(one,2)===409
+      &&reserve(one,16)===200&&reserve(two,16)===409&&reserve(one,16)===200&&reserve(one,20)===409
+      &&reserve(two,20)===200&&reserve(three,19)===200;
+    const arrival=()=>three.last().occupied.find(v=>v.id===one.id);
+    const entryTime=arrival()?.start,walk=Number.isFinite(entryTime)&&arrival().arrived===false
+      &&one.act("arrived")===200&&arrival().start===entryTime&&arrival().arrived&&arrival().seat===16;
+    const pair=(from,to,op="voice")=>from.act(op,op==="voice"?{peer:[to.id],audio:"A".repeat(5462)+"==",rate:48000}:{peer:to.id});
+    const privateLink=pair(one,two)===403&&pair(one,two,"link")===200&&two.last().incoming.includes(one.id)
+      &&pair(two,one)===403&&pair(two,one,"link")===200&&one.last().mutual.includes(two.id)
+      &&pair(one,two)===200&&two.last().peer===one.id&&!!two.last().audio&&!three.last().audio&&pair(one,three)===403
+      &&pair(two,one,"unlink")===200&&pair(one,two)===403&&pair(two,one)===403;
+    one.leave();one.leave();
+    const released=!arrival()&&reserve(one,16)===401&&reserve(join(),16)===200;
+    record("Maxis tickets: atomic reservation, shared arrival, mutual voice only and release on disconnect",
+      reservations&&walk&&privateLink&&released,JSON.stringify({reservations,walk,privateLink,released}));
+  }
   const noop=()=>{},S=BL.scene,root=S.createNode(),targets=new Set();
   const land={buildings:[{name:"Maxis Club Theater",x:0,z:0,yaw:0,d:2}],heightAt:()=>0,walkable:()=>true};
   const I=BL.dsbInteriors.create({root,exterior:{visible:true},land,weather:{shared:{state:{muted:true}},setInterior:noop},relocate:noop,lock:noop,onChange:noop});
@@ -57886,10 +57933,16 @@ const rulersChecks = BL => {
   C.dispose();I.dispose();record("Without Rulers: three entry/exit cycles reuse one room, suppress exterior, stop room audio and dispose",lifecycle&&targets.size===0&&!root.children.includes(roomRoot)&&!I.audio.stats.contexts);
   // Rule: real ambience routing stays local and reuses its existing three-source audio pool.
   const savedAudio=window.AudioContext,activation=Object.getOwnPropertyDescriptor(navigator,"userActivation"),audioNodes=[],contexts=[];
+  // The menu-only order can inherit a muted master. Exercise both gates explicitly.
+  const masterMuted=BL.sound.muted;
   const node=()=>{const n={connected:false,stopped:false,gain:{value:0,setTargetAtTime(v){this.value=v;}},frequency:{value:0,setTargetAtTime(v){this.value=v;}},Q:{value:0},connect(){this.connected=true;},disconnect(){this.connected=false;},start(){},stop(){this.stopped=true;}};audioNodes.push(n);return n;};
   window.AudioContext=class {constructor(){this.destination={};this.currentTime=1;this.sampleRate=8000;this.state="running";contexts.push(this);}createGain(){return node();}createOscillator(){return node();}createBufferSource(){return node();}createBiquadFilter(){return node();}createBuffer(c,n){return {getChannelData:()=>new Float32Array(n)};}close(){this.state="closed";return Promise.resolve();}};
   Object.defineProperty(navigator,"userActivation",{configurable:true,value:{hasBeenActive:true}});
-  try{const audio=BL.dsbInteriorAudio.create();let clean=true;for(let i=0;i<3;i++){audio.setActive(true,"shop");audio.update(false);clean&&=audio.stats.contexts===1&&audio.stats.sources===3&&audio.stats.connected&&audioNodes[0].gain.value===.12;audio.setActive(false);clean&&=!audio.stats.connected;}audio.setActive(true,"shop");audio.update(true);clean&&=!audio.stats.connected;audio.dispose();record("Without Rulers audio: quiet shop gain, mute, three visits and disposal never duplicate contexts or leak connections",clean&&contexts.length===1&&contexts[0].state==="closed"&&audioNodes.every(n=>!n.connected));}finally{window.AudioContext=savedAudio;if(activation)Object.defineProperty(navigator,"userActivation",activation);else delete navigator.userActivation;}
+  try{const audio=BL.dsbInteriorAudio.create();
+    BL.sound.setMuted(true);audio.setActive(true,"shop");audio.update(false);
+    let clean=!audio.stats.connected;
+    BL.sound.setMuted(false);
+    for(let i=0;i<3;i++){audio.setActive(true,"shop");audio.update(false);clean&&=audio.stats.contexts===1&&audio.stats.sources===3&&audio.stats.connected&&audioNodes[0].gain.value===.12;audio.setActive(false);clean&&=!audio.stats.connected;}audio.setActive(true,"shop");audio.update(true);clean&&=!audio.stats.connected;audio.dispose();record("Without Rulers audio: quiet shop gain, mute, three visits and disposal never duplicate contexts or leak connections",clean&&contexts.length===1&&contexts[0].state==="closed"&&audioNodes.every(n=>!n.connected));}finally{BL.sound.setMuted(masterMuted);window.AudioContext=savedAudio;if(activation)Object.defineProperty(navigator,"userActivation",activation);else delete navigator.userActivation;}
   const D=BL.withoutRulersData;
   record("Without Rulers catalog: all categories and five themes contain real bounded official product previews",D.products.length===14&&D.categories.every(c=>D.filter(c.id).length>0)&&D.collections.every(c=>D.filter("home","",c.id).length>0)&&D.products.every(p=>D.official(p.url)&&p.title&&p.price>0&&/^data:image\/(png|jpeg|webp);base64,/.test(p.image))&&D.collections.every(c=>D.official(c.url)));
   record("Without Rulers catalog: local search is case insensitive and outbound links reject lookalikes and unsafe URLs",D.filter("home","BiP-85").map(p=>p.id).sort().join() === ["nyknyc-bip-85-t-shirt","nyknyc-bip-85-hoodie-black-and-white","bip-85-bucket-hat"].sort().join()&&D.filter("home","impossible nonproduct").length===0&&["javascript:alert(1)","https://www.without-rulers.com.evil.test/products/a","https://without-rulers.com/products/a","https://user:pass@www.without-rulers.com/","https://www.without-rulers.com/cart","https://www.without-rulers.com/?email=private"].every(u=>!D.official(u)));

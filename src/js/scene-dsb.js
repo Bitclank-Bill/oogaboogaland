@@ -224,6 +224,7 @@
     const seated=crew.sitPlayer(seat);if(seated){pilot.enterClose();pilot.showAct();if(studioRoom())studioSession?.seat(seat.studioId);show?.centerSeat();}return seated;
   };
   const studioAct=()=>{
+    if(show?.ticket)return true;
     if(!seatRoom()&&!venueMenu())return false;
     if(avatar.camp.seat){input.reset();const stood=crew.standPlayer();if(stood){pilot.exitClose();pilot.showAct();if(studioRoom())studioSession?.seat(null);}return stood;}
     if(snacks?.take())return true;
@@ -444,7 +445,13 @@
         if(maxisRoom()){
           // An isolated rehearsal never joins the room or claims hosting rights.
           if(program){
-            show=BL.maxisShow.create({camera,renderer:ctx.renderer,plan:program.plan,select:seat=>{
+            const tickets=params.get("view")==="maxis-ticket"&&["127.0.0.1","localhost"].includes(location.hostname);
+            show=BL.maxisShow.create({camera,renderer:ctx.renderer,plan:program.plan,
+              exit:tickets?()=>{
+                pilot.endLook();
+                if(avatar.camp.seat)crew.standPlayer();
+                interiors.request(maxisRoom().exit);
+              }:null,select:seat=>{
               if(avatar.camp.seat&&!crew.standPlayer())return false;
               return sit(seat);
             },room:maxisRoom(),audio:interiors.audio,reels:BL.maxisReels,pilot,avatar,
@@ -654,7 +661,7 @@
     studioSession.setMuted(weather.shared.state.muted);studioSession.update(dt);
     Object.assign(before,avatar.root.position);before.y+=avatar.bodyHeight/2-avatar.baseY;
     snacks?.releasePose();wallets.releasePose();
-    if(!gate.isOpen&&!menuOpen()&&!interiors.transitioning){pilot.readInput(dt);steerWallet(dt);if(crew.player===avatar&&!interiors.transitioning)crew.update(dt,time);if(!interiors.active&&deepWaterReturn()){Object.assign(before,avatar.root.position);before.y+=avatar.bodyHeight/2-avatar.baseY;}pilot.update(dt);}
+    if(!gate.isOpen&&!menuOpen()&&!interiors.transitioning){if(!show?.ticket)pilot.readInput(dt);steerWallet(dt);if(crew.player===avatar&&!interiors.transitioning)crew.update(dt,time);if(!interiors.active&&deepWaterReturn()){Object.assign(before,avatar.root.position);before.y+=avatar.bodyHeight/2-avatar.baseY;}pilot.update(dt);}
     wallets.update(dt,time,walletSpace);showWalletLine();
     // A blast's flash leads the Chora's point lights for its moment (the lamp it displaces goes last); the store keeps
     // a slot for it after its own lamps.
@@ -692,7 +699,7 @@
       if(aimButton.textContent!==title){aimButton.textContent=title;aimButton.setAttribute("aria-pressed",String(snacks.aiming));}
     }
     if(crew.player===avatar&&!leaving&&!interiors.transitioning&&!gate.isOpen)BL.visitSpot.note("dsb",interiors.active?interiors.active.definition.id:"",avatar);
-    context.hidden=!!avatar.camp.seat||crew.player!==avatar||pilot.looking||interiors.transitioning||gate.isOpen||menuOpen()||(!studioLabel&&!nearTv()&&!door&&(interiors.active||!nearGate()));fx.update(dt);
+    context.hidden=!!avatar.camp.seat||!!show?.ticket||crew.player!==avatar||pilot.looking||interiors.transitioning||gate.isOpen||menuOpen()||(!studioLabel&&!nearTv()&&!door&&(interiors.active||!nearGate()));fx.update(dt);
   };
   const leave=()=>{
     world.pilot=pilot.player?pilot.player.traits.name:null;

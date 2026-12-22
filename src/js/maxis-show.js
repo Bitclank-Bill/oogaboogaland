@@ -1,4 +1,4 @@
-// Offline Maxis rehearsal. No account, room state, media URL or shared playback commands.
+// Local Maxis rehearsal. Only ticketed previews share seats and arrivals.
 (() => {
   "use strict";
   const BL=window.BL,S=BL.scene,{lerp,clamp}=BL.math;
@@ -6,7 +6,7 @@
   const time=t=>Math.floor(t/60)+":"+String(Math.floor(t%60)).padStart(2,"0");
 
   // Cloned rigs share a small set of anonymous looks. Don't claim a real seat or a remote slot.
-  const audience=room=>{
+  const audience=(room,ticketed=false)=>{
     const group=S.createNode(),guests=[],actors=[],looks=11;
     S.addChild(room.root,group);
     let enabled=true,clock=0,reaction="",elapsed=0,motion=0,travel=0,revision=0,alternate=false;
@@ -17,10 +17,13 @@
       if(direction>0)alternate=false;
       revision++;
     };
-    const taken=i=>enabled&&(!alternate||i%2===1)&&!room.seats[i].sitter;
+    let booked=null,self=0;
+    const taken=i=>enabled&&(ticketed?booked?.[i]!=null&&booked[i].id!==self:!alternate||i%2===1)&&!room.seats[i].sitter;
+    const assign=(places,id)=>{booked=places;self=id;revision++;};
     const react=name=>{reaction=name;elapsed=0;};
-    const add=i=>{
-      const seat=room.seats[i],body=BL.models.caveman(BL.contributors.traitsFor("maxis-extra-"+(i*7%looks)));
+    const add=(i,look)=>{
+      if(guests[i])S.removeChild(group,guests[i].body.root);
+      const seat=room.seats[i],body=BL.models.caveman(BL.contributors.traitsFor(look||"maxis-extra-"+(i*7%looks)));
       const {root,parts,traits}=body;
       parts.club.visible=parts.gun.visible=false;
       if(parts.shinR)BL.bodyFrameV2.poseSeatedLegs(parts,"seated");
@@ -43,8 +46,8 @@
         const fore=index?parts.forearmR:parts.forearmL;
         return {arm,fore,q:BL.math.quat.create(),prior:arm.quaternion,bend:fore?.rotation.x,rest:arm.rotation.x,side:index?-1:1};
       });
-      guests.push({seat,body,actor,arms,y,hip,path:BL.maxisStage.route(room,seat,i),up:false,leaving:false,holding:actor.bucket,
-        delay:(i*17%23)*.018,tempo:16+i*13%9,pace:3.04+(i*7%9)*.035,phase:i*2.4,turn:Math.atan2(seat.x,seat.z+14)*-.55});
+      guests[i]={look,seat,body,actor,arms,y,hip,path:BL.maxisStage.route(room,seat,i),up:false,leaving:false,holding:actor.bucket,
+        delay:(i*17%23)*.018,tempo:16+i*13%9,pace:3.04+(i*7%9)*.035,phase:i*2.4,turn:Math.atan2(seat.x,seat.z+14)*-.55};
     };
     const gesture=g=>{
       const t=elapsed-g.delay;
@@ -72,7 +75,12 @@
       clock+=dt;elapsed+=dt;
       // Build at most one fresh template each frame. Subsequent seats only need clones.
       const end=Math.min(room.seats.length,guests.length+(guests.length<looks?1:3));
-      while(guests.length<end)add(guests.length);
+      const now=ticketed?performance.now():0;
+      while(guests.length<end)add(guests.length,booked?.[guests.length]?.look);
+      if(ticketed)for(let i=0;i<guests.length;i++){
+        const v=booked?.[i];
+        if(v?.look&&v.id!==self&&guests[i].look!==v.look){add(i,v.look);break;}
+      }
       actors.length=0;
       if(motion)travel+=dt;
       let walking=false;
@@ -81,7 +89,8 @@
         if(reaction&&elapsed>=2.8)gesture(g);
         const {actor,path}=g;
         const total=path[path.length-1].d;
-        let distance=total;
+        const visitor=booked?.[actor.id];
+        let distance=visitor?.id&&!visitor.arrived?Math.min(total,(now-visitor.since)*.00345):total;
         if(motion){
           g.leaving=motion<0;
           const offset=motion>0?actor.id:49-actor.id;
@@ -91,7 +100,7 @@
         }
         const local=elapsed-g.delay;
         const rise=reaction==="ovation"&&!motion?ease(local*3)*ease((2.35-local)*3):0;
-        if(motion||rise||g.up||body.root.position.z!==seat.z||body.root.position.y!==g.y)
+        if(distance<total||motion||rise||g.up||body.root.position.z!==seat.z||body.root.position.y!==g.y)
           BL.maxisStage.pose(room,g,distance,rise,dt);
         body.root.visible=taken(actor.id)&&distance>=0;
         if(!body.root.visible)continue;
@@ -114,7 +123,7 @@
       if(motion&&!walking){if(motion<0){enabled=group.visible=false;actors.length=0;}motion=0;revision++;}
       if(elapsed>=2.8)reaction="";
     };
-    return {actors,react,taken,moving,get revision(){return revision;},get busy(){return motion!==0;},
+    return {actors,react,taken,moving,assign,get revision(){return revision;},get busy(){return motion!==0;},
       half:()=>{alternate=true;enabled=group.visible=true;revision++;},
       body:id=>guests[id]?.body,update,get enabled(){return enabled;},
       toggle:()=>{motion=0;alternate=false;revision++;enabled=group.visible=!enabled;if(!enabled){actors.length=0;for(const g of guests)g.body.root.visible=false;}},
@@ -240,8 +249,8 @@
     }};
   };
 
-  const create=({room,camera,renderer,audio,onOpen,pilot,avatar,plan,select,reels=[]})=>{
-    const crowd=audience(room),panel=document.createElement("section");
+  const create=({room,camera,renderer,audio,onOpen,pilot,avatar,plan,select,exit,reels=[]})=>{
+    const crowd=audience(room,!!exit),panel=document.createElement("section");
     panel.className="maxis-show";panel.setAttribute("aria-label","Local screening");
     panel.innerHTML=`<video playsinline preload="auto" aria-label="Maxis film"></video>
       <div class="mx-dock">
@@ -296,7 +305,11 @@
     const screenView=()=>{angle=0;frame(booth);};
     const centerSeat=()=>{centering=.35;};
     view.onclick=()=>{
-      if(avatar.camp.seat){centerSeat();return;}
+      if(avatar.camp.seat){
+        if(exit&&framed)pilot.endLook();
+        else centerSeat();
+        return;
+      }
       if(angle===0){
         const p=avatar.root.position,yaw=avatar.root.rotation.y,c=Math.cos(yaw),s=Math.sin(yaw);
         const side=innerHeight>innerWidth?2.55:1.7;
@@ -416,11 +429,11 @@
       if(!open)return;
       open=false;wake();panel.classList.remove("mx-wide");wide.textContent="Fullscreen";
       if(document.fullscreenElement===panel)document.exitFullscreen().catch(()=>{});
-      onOpen(false);wide.focus({preventScroll:true});
+      ticket?.fullscreen(false);onOpen(false);wide.focus({preventScroll:true});
     };
     wide.onclick=()=>{
       if(open){close();return;}
-      open=true;panel.classList.add("mx-wide");wide.textContent="Return to room";onOpen(true);
+      open=true;panel.classList.add("mx-wide");wide.textContent="Return to room";ticket?.fullscreen(true);onOpen(true);
       // The viewport view also works on phones without element fullscreen.
       if(document.fullscreenEnabled&&!document.fullscreenElement)panel.requestFullscreen().catch(()=>{});
     };
@@ -431,7 +444,11 @@
     });
     listen(panel,"click",e=>{if(e.target.tagName==="BUTTON"&&e.detail&&!open)e.target.blur();});
     refresh();
-    if(reels.length)load(reels[0].blob,reels[0].name);
+    const ticket=exit?BL.maxisTicket.create({room,avatar,panel,camera,pilot,select,exit,onOpen,crowd,load}):null;
+    if(ticket){
+      q("[data-desk]").hidden=population.hidden=true;
+      panel.hidden=true;
+    }else if(reels.length)load(reels[0].blob,reels[0].name);
     else {status.textContent="Choose an MP4 or WebM up to 720p.";files.hidden=false;}
     const update=(dt,mute)=>{
       if(centering>0&&(centering-=dt)<=0&&avatar.camp.seat){
@@ -443,13 +460,13 @@
         camera.fov=framed.fov;
       }
       hideIdle(dt);
-      const nextView=avatar.camp.seat?"Center view":angle===0?"Remote view":angle===1?"Audience view":"Screen view";
+      const nextView=avatar.camp.seat?(exit&&framed?"Seat view":"Center view"):angle===0?"Remote view":angle===1?"Audience view":"Screen view";
       if(view.textContent!==nextView)view.textContent=nextView;
       point=Math.max(0,point-dt);
       if(roomMuted!==mute){roomMuted=mute;changeSound();}
       if(loaded&&screen.blocked)fail("Unable to project this film.");
       lights.update(dt);beam.update(dt,loaded&&!policy.lite&&!closed?lights.level:0);
-      crowd.update(dt,policy.lite);audio.setDucked(!video.paused);
+      ticket?.update(dt);crowd.update(dt,policy.lite);audio.setDucked(!video.paused);
       const count=crowd.actors.length+(avatar.camp.seat?1:0);
       desk.update(count);updateMap();stage.update(dt,plan.shows[0],closed);playback.update();
       audio.crowd(crowd.actors.length>0&&!policy.muted);
@@ -459,13 +476,13 @@
       }
     };
     const dispose=()=>{
-      disposed=true;generation++;events.abort();close();playback.dispose();video.pause();video.removeAttribute("src");video.load();
+      disposed=true;generation++;events.abort();close();ticket?.dispose();playback.dispose();video.pause();video.removeAttribute("src");video.load();
       if(url)URL.revokeObjectURL(url);
       audio.crowd(false);panel.remove();stage.dispose();beam.dispose();screen.dispose();crowd.dispose();lights.dispose();audio.setDucked(false);
     };
-    return {update,dispose,close,screenView,centerSeat,policy,stress,get open(){return open||desk.open;},get host(){return host;},
+    return {update,dispose,close,screenView,centerSeat,policy,stress,ticket,get open(){return open||desk.open||!!ticket?.busy;},get host(){return host;},
       get pointing(){return ease((1.25-point)/.23)*ease(point/.36);},actors:()=>crowd.actors,body:crowd.body,
-      stats:()=>({guests:crowd.actors.length,walking:crowd.busy,lite:policy.lite,level:lights.level,loaded,open,desk:desk.open,stress:stress.stats(),playing:!video.paused,host,point})};
+      stats:()=>({ticket:ticket?.seat,guests:crowd.actors.length,walking:crowd.busy,lite:policy.lite,level:lights.level,loaded,open,desk:desk.open,stress:stress.stats(),playing:!video.paused,host,point})};
   };
   BL.maxisShow={create,audience,house};
 })();
