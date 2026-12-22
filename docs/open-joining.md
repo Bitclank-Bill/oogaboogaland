@@ -1,6 +1,6 @@
 # Open joining
 
-Anyone with a GitHub account can play: they sign in and have an Ooga at once, with no pull request, no invite and no
+People with a GitHub account can play: they sign in and have an Ooga at once, with no pull request, no invite and no
 wait. A custom look comes from a repository of their own ([character-repos.md](character-repos.md)), with no pull
 request either. This page is the design, its limits, and how it is turned on.
 
@@ -23,7 +23,7 @@ players at once for now ([A full island](#a-full-island)).
   (`chat-capability.js`).
 
 An account is decided by `accountDecision` (`worker/src/open-joining.js`): the cast's owner, else a contributor Oogatron
-vouches for, else open joining. An Oogatron outage cannot stop a newcomer. Display names are free
+vouches for, else open joining. Known automated accounts cannot receive an Ooga by any of these paths. An Oogatron outage cannot stop a newcomer. Display names are free
 to match; only the GitHub login tells two accounts apart. Every Ooga in the cast is named for its owner's login
 too (`scripts/character-rename.mjs` follows a rename), so a clash needs an owner who renamed their GitHub account and a
 stranger who then took the old login before the cast followed. That stranger gets no Ooga until it has
@@ -85,9 +85,9 @@ await moderate({ action: "unblock", handle: "someone" });   // also: block, ban,
 2. Deploy staging (migrations `0028_open_joining.sql` and `0029_match_ooga_names.sql`). Sign in with an account that has never contributed, publish a
    repository for it, and meet it from a second account.
 3. Production: set `OPEN_JOINING` to `"1"` and deploy.
-4. Set the repository variable `CHARACTER_OPEN_JOINING` to `true`. The intake then turns away a pull request that adds a
-   new character and says to sign in instead. Changes to characters in the cast still land as they do today, until each
-   moves to its owner's repository ([character-repos.md](character-repos.md), Moving the current cast).
+4. Set the repository variable `CHARACTER_OPEN_JOINING` to `true` to turn away joining
+   files. Custom designs and changes to them always come from personal repositories, for the
+   [cast](character-bundles.md#which-designs-can-be-hosted-here) as well.
 
 To go back, set `OPEN_JOINING` to `"0"`: newcomers' sessions read as signed out, and nothing of theirs is deleted.
 
@@ -103,7 +103,10 @@ laptop against stand-in sockets, 2026-12-17, so without the network's own cost).
 
 - **The page.** Nobody has measured a browser drawing 150 players, a phone above all. The NPC crowd has to thin as
   players arrive, and names, bubbles and far players need less detail.
-- **Voice.** Each listener should hear at most 12 voices, the nearest, with links, seated circles and the stage first.
+- **Voice.** Everyone a listener may hear stays audible (the maintainer's decision of 2026-12-22), but the room lets a
+  page receive at most 64 voices at once (`worker/src/room.js`, the `pull` operation). That has to be raised or
+  reworked, and its cost measured (#1489), before `MAX_PLAYERS` nears it. A lower limit for very large crowds can be
+  added later if cost or performance calls for it.
 - **Movement in the plaza.** It should go by distance as the Ember Den's does (`TIERED_GROUPS`).
 - **A load test on staging** with real connections, a step at a time.
 

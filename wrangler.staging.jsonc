@@ -41,7 +41,7 @@
     // Staging: the bridge's operations (the contributor answer, revocations, readiness), The Commons, read and sent
     // (#656's staging check), and outdoor voice (#654's staging check): island players speaking outdoors in Main Island or
     // DSB Land are heard in Ooga Chat, and Ooga Chat's speakers there are heard on the island and drawn on its clouds (#659).
-    "OOGA_CHAT_FEATURES": "bridge,commons,commons-send,chats,copies",
+    "OOGA_CHAT_FEATURES": "bridge,commons,commons-send,chats",
     // The audience's caps a zone (worker/src/audience.js `limitsOf`, docs/ooga-chat-operations.md): listeners (the proposed
     // launch envelope, for the staging matrix), cloud speakers (one a cloud seat), and the reaction fan-out budget in frames
     // a second.
@@ -146,5 +146,6 @@
     { "name": "WORLD_LIMITER", "namespace_id": "2016", "simple": { "limit": 120, "period": 60 } }
   ],
   // Daily: purge expired sessions and Tess's questions not asked for 90 days.
-  "triggers": { "crons": ["0 4 * * *"] }
+  // Check one page of public personal Ooga installations every two minutes.
+  "triggers": { "crons": ["0 4 * * *", "*/2 * * * *"] }
 }

@@ -4,7 +4,7 @@
 // (docs/ooga-chat-app.md), where `mode` is loading, live, unavailable or stale and `auth` is ooga-chat-auth.js's. Every
 // tab is the island's own panel (#656), in its markup and its rules: `chat` is the Ooga Chat tab, sign-in or the island's
 // Ooga Chat panel with its footer. Bananas (ooga-chat-bananas.js), and Contributing Oogas, The Commons and Online Oogas
-// (ooga-chat-panels.js, the island's account row at their foot) come in chunks of their own and register `bananas`,
+// (ooga-chat-panels.js) come in chunks of their own and register `bananas`,
 // `roster`, `commons` and `online` here; `deferred` stands in for each until its chunk is here. `pending(title)` stands
 // in for a panel not built yet; it says so instead of showing invented data.
 (() => {
@@ -65,6 +65,92 @@
   // Writes a property or an attribute only when it changes, as the island's panels do.
   const set = (el, key, value) => { if (el[key] !== value) el[key] = value; };
   const attr = (el, key, value) => { if (el.getAttribute(key) !== value) el.setAttribute(key, value); };
+  // Only the standalone directory has a search field. The shared list replaces its rows on refresh (and when
+  // portraits arrive), so keep the field outside that list and reapply an active filter after a replacement.
+  const directory = (node, signal) => {
+    const head = node.querySelector(".hc-chats-head"), rows = node.querySelector(".hc-chats-list");
+    const title = head.querySelector(".section-head");
+    title.setAttribute("role", "heading");
+    title.setAttribute("aria-level", "2");
+    const art = make("img", "oc-island");
+    art.alt = "";
+    art.loading = "lazy";
+    art.src = "art/sign-in-island-520.webp";
+    // The island stands over the empty list's words, not over a list of chats (ooga-chat.css `data-empty`).
+    const note = node.querySelector(".hc-chats-note"), unread = note.parentElement.querySelector(".link");
+    note.parentElement.before(art);
+    const field = make("input", "");
+    field.type = "search";
+    field.placeholder = "Search by chat or host";
+    field.setAttribute("aria-label", field.placeholder);
+    field.autocomplete = "off";
+    const result = make("p", "oc-results");
+    result.setAttribute("role", "status");
+    const reset = button("oc-reset-search", "Show all chats");
+    reset.hidden = true;
+    head.after(make("label", "oc-search", field), result, reset);
+    // The same filters sit under search on phones and in the rail on desktop. From a room they take the same route
+    // as Back to chats, keeping voice connected. Never hide the row that takes a listener back to that room.
+    const rail = node.closest(".oc-frame").querySelector(".oc-rail");
+    const browse = make("nav", "oc-side-group oc-browse", make("h2", "", "Browse chats"));
+    browse.setAttribute("aria-label", "Browse chats");
+    const { ZONE_NAMES, ZONE_TAGS, mainIsland } = BL.chatHosts;
+    const grid = make("span", "oc-grid-icon");
+    grid.setAttribute("aria-hidden", "true");
+    const choices = [
+      ["", "All chats", grid],
+      ["live", ZONE_TAGS.live, mainIsland()],
+      ["none", ZONE_NAMES.none, BL.nativeIcons.svg("cloud")]
+    ];
+    let query = "", land = "";
+    const filters = choices.map(([id, name, icon]) => {
+      const pick = button("oc-side-button", icon), count = make("span", "oc-total");
+      count.setAttribute("aria-hidden", "true");
+      pick.append(name, count);
+      pick.addEventListener("click", () => {
+        land = id;
+        if (node.dataset.space === "on") node.querySelector(".hc-room-back").click();
+        filter();
+        head.parentElement.scrollTop = 0;
+      }, { signal });
+      browse.append(pick);
+      return { id, pick, count, total: 0 };
+    });
+    const filter = () => {
+      if (rail.hidden && browse.parentNode !== result.parentNode) result.before(browse);
+      if (!rail.hidden && browse.parentNode !== rail) rail.prepend(browse);
+      for (const f of filters) f.total = 0;
+      let matches = 0;
+      for (const row of rows.children) {
+        const place = row.querySelector(".panel-chip").title;
+        for (const f of filters) if (!f.id || ZONE_NAMES[f.id] === place) f.total++;
+        const hit = !query || row.querySelector(".hc-chat-row-title").textContent.toLowerCase().includes(query)
+          || row.querySelector(".hc-chat-row-host").textContent.replace(/^Hosted by /, "").toLowerCase().includes(query);
+        row.hidden = (!hit || land && ZONE_NAMES[land] !== place) && !row.querySelector(".hc-chat-here");
+        if (!row.hidden) matches++;
+      }
+      for (const f of filters) {
+        attr(f.pick, "aria-pressed", String(f.id === land));
+        set(f.count, "textContent", f.total ? String(f.total) : "");
+      }
+      const empty = !matches && rows.childElementCount > 0;
+      set(result, "textContent", empty ? "No matching chats." : "");
+      set(reset, "hidden", !empty);
+      const bare = String(!rows.childElementCount && !!note.textContent && unread.hidden);
+      if (head.parentElement.dataset.empty !== bare) head.parentElement.dataset.empty = bare;
+    };
+    const changes = new MutationObserver(filter);
+    changes.observe(rows, { childList: true });
+    changes.observe(note, { childList: true });
+    changes.observe(unread, { attributes: true, attributeFilter: ["hidden"] });
+    changes.observe(rail, { attributes: true, attributeFilter: ["hidden"] });
+    field.addEventListener("input", () => { query = field.value.trim().toLowerCase(); filter(); }, { signal });
+    signal.addEventListener("abort", () => { changes.disconnect(); browse.remove(); }, { once: true });
+    filter();
+    const clear = () => { field.value = query = land = ""; filter(); };
+    reset.addEventListener("click", () => { clear(); filters[0].pick.focus(); }, { signal });
+    return clear;
+  };
   // The Ooga Chat tab, laid out as the island's Ooga Chat panel (cloud-panel.js) in its markup and its own rules
   // (scripts/ooga-chat.mjs ISLAND_RULES): the carved title, then sign-in while signed out, or the space while signed in.
   // Every sign-in lands here as a listener.
@@ -81,7 +167,7 @@
     art.height = 670;
     art.alt = "Cavemen on clouds above a floating island, round a pile of bananas";
     art.decoding = "async";
-    // Lazy and hidden until the session answers, so a signed-in visit, which never shows it, never fetches it.
+    // Lazy and hidden until the session answers. The directory uses its own small copy.
     art.loading = "lazy";
     const status = make("span", "oc-status");
     status.setAttribute("role", "status");
@@ -97,7 +183,7 @@
       el.addEventListener("click", () => actions.signIn(provider), { signal });
       return [provider, el];
     }));
-    // Its words follow the service: with hosted chats anyone signed in may ask to speak and contributors start chats.
+    // Its words follow the service: with hosted chats anyone signed in may ask to speak and approved hosts start chats.
     const ledeOne = make("span", ""), ledeTwo = make("span", ""), lede = make("p", "oc-lede", ledeOne, make("br"), ledeTwo);
     const noteText = make("span", ""), foot = make("p", "oc-foot");
     const signedOut = make("div", "slab oc-slab oc-signin",
@@ -110,7 +196,7 @@
       wordsFor = chats;
       ledeOne.textContent = chats ? "Voice chats from the island." : "Listen to the island.";
       ledeTwo.textContent = chats ? "Join one and ask to speak." : "Speak from the clouds.";
-      noteText.textContent = chats ? "Anyone signed in can ask to speak. Team Ooga Booga contributors signed in with GitHub can also start a chat."
+      noteText.textContent = chats ? "Anyone signed in can ask to speak. Approved hosts can start a chat with their GitHub account."
         : "Team Ooga Booga contributors signed in with GitHub can also speak from a cloud.";
       foot.textContent = chats ? "" : "X accounts join as listeners.";
       foot.hidden = chats;
@@ -120,10 +206,11 @@
     // The tag in the title's corner names the one zone the space shows for now, as the island's panel does.
     const head = panelHead("Ooga Chat");
     // Hosted chats (ooga-chat-hosts.js), once here.
-    let hosts = null, hostsAsked = false, last = null;
+    let hosts = null, hostsAsked = false, last = null, clearSearch = null;
     const hostsHere = () => {
       if (hosts || !BL.oogaChatHosts || listeners.signal.aborted) return;
       hosts = BL.oogaChatHosts.create(ctx, { node, head: head.header, space });
+      clearSearch = directory(node, signal);
       if (last) update(last);
     };
     const node = make("section", "panel oc-panel oc-chat", head.header, line, alert.el, signedOut, ...space.nodes);
@@ -188,6 +275,7 @@
       // when the control that held it went away.
       const lost = !node.ownerDocument.activeElement || node.ownerDocument.activeElement === node.ownerDocument.body;
       const was = principal;
+      if (was && (!who || was !== session.identity.principal)) clearSearch?.();
       if (!who) {
         if (was) refocus = true;
         principal = null;
@@ -202,7 +290,9 @@
       refocus = false;
       principal = session.identity.principal;
       watchPortraits();
-      if (was !== principal && lost) space.focus();
+      // The directory loads after sign-in. Leave Tab at the start of the page instead of focusing Sign out
+      // while the footer is the only part of the panel available.
+      if (was !== principal && lost && !chats) space.focus();
     };
     const dispose = () => {
       listeners.abort();
@@ -246,32 +336,7 @@
     if (self) ctx.actions.mute();
     else ctx.media.muteLocal(id, !ctx.media.mutedLocally(id));
   };
-  // The island's per-player Volume row, with the same range, steps and accessible percentage. Mute stays separate.
-  const volumeControl = (ctx) => {
-    const id = `oc-volume-${++described}`, label = make("label", "players-hearing-label", "Volume");
-    const slider = make("input", "players-volume-range"), value = make("output", "players-volume-value");
-    Object.assign(slider, { id, type: "range", min: "0", max: String(ctx.media.VOLUME_MAX * 100), step: "5" });
-    label.htmlFor = value.htmlFor = id;
-    const node = make("div", "players-volume", label, slider, value);
-    node.id = `${id}-row`;
-    let participant = null;
-    const refresh = () => {
-      const level = participant ? ctx.media.volumeOf(participant.id) : 1, words = `${Math.round(level * 100)}%`;
-      set(slider, "value", String(level * 100));
-      set(value, "textContent", words);
-      attr(slider, "aria-valuetext", words);
-    };
-    slider.addEventListener("input", () => {
-      if (participant) ctx.media.setVolume(participant.id, Number(slider.value) / 100);
-      refresh();
-    });
-    const select = (p) => {
-      participant = p;
-      attr(slider, "aria-label", `Volume for ${p.display}`);
-      refresh();
-    };
-    return { node, slider, select, refresh };
-  };
+  const { volumeControl, smileButton } = BL.audienceTiles;
   // The visitor stands in the zone they picked: their own circle, a listener, while the server's list doesn't hold them
   // (listening off, connecting, or no snapshot yet), first among the listeners as the roster orders them. The server's
   // own row for them, keyed by the same participant id, takes its place once it comes.
@@ -279,6 +344,7 @@
     if (!identity.participant || list.some((p) => p.id === identity.participant)) return list;
     const me = { id: identity.participant, role: "listener", source: "app", login: identity.login, display: identity.display || identity.login, face: identity.avatar,
       muted: false, hand: "" };
+    me.face = BL.oogaChatPortraits.participantImage(me) || me.face;
     const at = list.findIndex((p) => p.role === "listener");
     return at < 0 ? [...list, me] : [...list.slice(0, at), me, ...list.slice(at)];
   };
@@ -295,15 +361,17 @@
     heard.hidden = true;
     const list = make("ul", "cloud-roster slab");
     list.setAttribute("aria-label", "Speakers and listeners");
-    // The emoji panel (reaction-bar.js, the island's own, #655) over the account controls, or beside them on a panel wide
-    // enough for both (style.css `.panel-foot`); its hand is an active speaker's alone.
+    // The whole island bar folds away, including the speaker's persistent hand.
     const reactions = make("div", "reactions");
-    const foot = cloudFoot(ctx), footRow = make("div", "panel-foot oc-chat-foot", reactions, foot.node);
+    const toggleBar = smileButton("oc-reaction-toggle", "Reactions");
+    reactions.id = "oc-reactions";
+    toggleBar.setAttribute("aria-controls", reactions.id);
+    const foot = cloudFoot(ctx), footRow = make("div", "panel-foot oc-chat-foot", toggleBar, reactions, foot.node);
     ctx.reactions.bars.mount(reactions, { handAllowed: () => !!voice && voice.role === "speaker" });
+    const showBar = BL.audienceTiles.reactionToggle(toggleBar, reactions, signal);
     const offPop = ctx.reactions.onPop((id, emoji) => tiles.pop(id, emoji));
-    let version = -1, frame = 0, self = null, voice = null, people = [];
-    // A speaker's name opens the same Volume control as Online Oogas. Keep it below the grid so the slider has
-    // room on a phone; listeners who cannot open the contributor tabs can use it here too.
+    let version = -1, frame = 0, self = null, voice = null, room = null, people = [];
+    // Outside hosted chats a speaker's name opens Volume below the grid. Inside, it goes in the tile menu.
     const volume = volumeControl(ctx), volumeName = make("span", "oc-volume-name"), closeVolume = button("link", "Close");
     const volumeBox = make("div", "oc-volume", make("div", "oc-volume-head", volumeName, closeVolume), volume.node);
     volumeBox.id = `${volume.node.id}-box`;
@@ -324,8 +392,8 @@
     const dismissVolume = () => {
       const toggle = volumeButtons.get(selected);
       chooseVolume(null);
-      if (toggle && !toggle.disabled) toggle.focus();
-      else foot.focus();
+      if (toggle) toggle.focus();
+      else focus();
     };
     closeVolume.addEventListener("click", dismissVolume, { signal });
     volumeBox.addEventListener("keydown", (event) => {
@@ -334,7 +402,7 @@
     }, { signal });
     list.addEventListener("click", (event) => {
       const toggle = event.target.closest(".oc-volume-toggle");
-      if (!toggle || toggle.disabled) return;
+      if (!toggle) return;
       const p = people.find((p) => p.id === toggle.closest(".cloud-tile").dataset.id);
       if (p && p.role === "speaker" && p.id !== self) chooseVolume(selected === p.id ? null : p, !event.detail);
     }, { signal });
@@ -362,14 +430,20 @@
       // (`talking`).
       const speaker = p.role === "speaker", you = p.id === self;
       t.id = p.id; t.display = p.display; t.role = p.role; t.source = !speaker ? "" : p.source === "world" && !p.via ? "world" : "chat";
-      t.face = p.face || sheetFace(p.character); t.hand = p.hand || ""; t.self = you; t.rank = p.rank || ""; t.request = p.request || ""; t.chat = !!p.via; t.walking = speaker && !!p.walking; t.reconnecting = !!p.reconnecting;
+      t.face = p.face || sheetFace(p.character); t.hand = p.hand || ""; t.self = you; t.rank = p.rank || ""; t.request = p.request || ""; t.chat = !!p.via; t.reconnecting = !!p.reconnecting;
+      t.lower = you && ctx.media.state.role === "speaker";
       describeMic(ctx, p, you, t);
     };
-    let menu = null;
+    let menu = null, menuVolume = null;
+    const participant = (row, anchor) => {
+      const adjust = row.role === "speaker" && row.id !== self;
+      if (adjust) menuVolume ||= volumeControl(ctx, "Volume for you");
+      return BL.audienceTiles.participant(row, anchor, list, adjust ? menuVolume : null);
+    };
     // A portrait opens that person's Character Profile, outside a hosted chat (whose tile menu offers it beside its own
     // actions, chat-hosts.js): their Ooga, or a GitHub account's by its login. An X account has none.
     const profileOf = (id) => { const p = people.find((p) => p.id === id); return p ? p.character || (p.id.startsWith("gh:") ? p.login : null) : null; };
-    const tiles = BL.audienceTiles.create(list, { mic: (id) => pressMic(ctx, id, id === self), menu: (id, tile) => {
+    const tiles = BL.audienceTiles.create(list, { mic: (id) => pressMic(ctx, id, id === self), lower: () => ctx.reactions.lower(), menu: (id, tile) => {
       if (menu) return menu(id, tile, profileOf(id));
       const who = profileOf(id);
       if (who && ctx.profile) ctx.profile.open(who);
@@ -381,9 +455,17 @@
       tiles.draw(people, describe);
       for (const [id, toggle] of volumeButtons) if (!list.contains(toggle)) volumeButtons.delete(id);
       for (const li of list.children) {
-        const enabled = li.dataset.role === "speaker" && li.dataset.id !== self;
+        li.classList.toggle("oc-self", li.dataset.id === self);
+        const enabled = !menu && li.dataset.role === "speaker" && li.dataset.id !== self;
         let toggle = volumeButtons.get(li.dataset.id);
-        if (!toggle && enabled) {
+        if (!enabled) {
+          if (toggle) {
+            toggle.replaceWith(toggle.firstChild);
+            volumeButtons.delete(li.dataset.id);
+          }
+          continue;
+        }
+        if (!toggle) {
           const text = li.querySelector(".cloud-name-text");
           toggle = button("oc-volume-toggle", "");
           text.replaceWith(toggle);
@@ -391,11 +473,9 @@
           attr(toggle, "aria-controls", volumeBox.id);
           volumeButtons.set(li.dataset.id, toggle);
         }
-        if (toggle) {
-          set(toggle, "disabled", !enabled);
-          attr(toggle, "aria-expanded", String(selected === li.dataset.id));
-          set(toggle, "title", enabled ? `Volume for ${toggle.textContent}` : toggle.textContent);
-        }
+        attr(toggle, "aria-expanded", String(selected === li.dataset.id));
+        set(toggle, "title", `Volume for ${toggle.textContent}`);
+        attr(toggle, "aria-label", toggle.title);
       }
       if (selected) {
         const p = people.find((p) => p.id === selected && p.role === "speaker" && p.id !== self);
@@ -405,6 +485,9 @@
     };
     const update = (state) => {
       foot.update(state);
+      if (!state.session || state.room !== room || state.session.identity.participant !== self) showBar(false);
+      room = state.room;
+      footRow.classList.toggle("oc-idle", !!state.session && !!state.boot?.features.chats && !room);
       if (!state.session) { chooseVolume(null); return; }
       const { audience: now, zone } = state;
       // The feed's state first; then voice's (playback the browser held back, a receiver that gave up, what the last try
@@ -412,7 +495,7 @@
       const failed = now.status === "live" && state.voice.phase === "failed";
       const place = state.room ? "chat" : "zone";
       const words = HEARD[now.status]?.(zone, !!state.room) || (now.status !== "live" ? "" : state.voice.blocked ? `Tap anywhere to hear this ${place}.`
-        : failed ? `Can't hear this ${place} right now. ` : (state.room && state.room.zone === "main" ? "" : state.voice.notice) || (!now.list.length ? "Nobody is here yet." : ""));
+        : failed ? `Can't hear this ${place} right now. ` : (state.room && state.room.zone === "live" ? "" : state.voice.notice) || (!now.list.length ? "Nobody is here yet." : ""));
       set(statusText, "textContent", words);
       set(retryVoice, "hidden", !failed);
       set(heard, "hidden", !words);
@@ -421,6 +504,7 @@
       voice = state.voice;
       if (moved) chooseVolume(null);
       if (mics && selected) volume.refresh();
+      if (mics && menuVolume?.node.isConnected) menuVolume.refresh();
       if (voice.role !== role) ctx.reactions.bars.refresh();
       if (now.version !== version || moved) {
         version = now.version;
@@ -428,7 +512,10 @@
         if (!frame) frame = requestAnimationFrame(render);
       } else if (mics && !frame) tiles.repaint(describe);
     };
-    const focus = () => foot.focus();
+    const focus = () => {
+      if (toggleBar.getClientRects().length) toggleBar.focus();
+      else foot.focus();
+    };
     const dispose = () => {
       listeners.abort();
       cancelAnimationFrame(frame);
@@ -438,12 +525,14 @@
       volumeButtons.clear();
       foot.dispose();
     };
-    return { nodes: [heard, list, volumeBox, footRow], update, focus, dispose, parts: { list, footRow, foot: foot.parts }, setMenu(fn) { menu = fn; } };
+    const setMenu = (fn) => {
+      menu = fn;
+      if (fn) ctx.actions.roomMenu = fn;
+      else delete ctx.actions.roomMenu;
+    };
+    return { nodes: [heard, list, volumeBox, footRow], update, focus, dispose, parts: { list, footRow, foot: foot.parts, participant }, setMenu };
   };
-  // The Ooga Chat panel's footer, the island's: the visitor's name (Ooga Chat's purple dot while signed in), the
-  // fixed-width microphone, always first and off for a listener, Join voice for a listener the server allows to speak
-  // (Leave voice for a speaker), and Sign out. A disabled button says why on itself. The voice state is the seam's
-  // (`state.voice`); nothing here opens a microphone.
+  // The footer keeps the voice controls together. Account actions live in the menu.
   // A microphone button's colour (style.css `data-mic`): green on Mute while the microphone is live, red on an enabled
   // Unmute, none while it is disabled or not a microphone button.
   const micLook = (el, on, muted) => {
@@ -469,8 +558,7 @@
       else actions.joinVoice();
     }, { signal });
     out.addEventListener("click", () => actions.signOutFrom ? actions.signOutFrom(out, actions.signOut) : actions.signOut(), { signal });
-    // The voice buttons, then the name with Sign out beside it on a line of its own under them, in a chat too, as the
-    // island's footer has it.
+    // The menu owns the account controls. Keep the footer's signing-out status.
     const micPicker = BL.microphonePicker.create();
     const footActions = make("span", "cloud-foot-actions", mute, micPicker.button, join);
     const node = make("div", "cloud-foot", footActions, muteWhy, joinWhy, make("span", "cloud-foot-who", name, out));
@@ -478,7 +566,7 @@
       set(out, "textContent", state.busy === "signout" ? "Signing out…" : "Sign out");
       set(out, "disabled", !!state.busy);
       const who = state.mode === "live" && state.session;
-      micPicker.update(media, !!who);
+      micPicker.update(media, !!who, !!state.room);
       if (!who) return;
       set(name, "textContent", who.identity.display);
       const mine = !!(ctx.profile && ctx.profile.mine());
@@ -613,6 +701,6 @@
     return { get node() { return view ? view.node : node; }, update, dispose };
   };
   // What the views in their own chunks (ooga-chat-bananas.js, ooga-chat-panels.js) build with.
-  const kit = { make, button, set, attr, explain, joining, PROVIDERS, micLook, describeMic, pressMic, volumeControl, panelHead };
+  const kit = { make, button, smileButton, set, attr, explain, joining, PROVIDERS, micLook, describeMic, pressMic, panelHead };
   BL.oogaChatViews = { chat, device, deferred, pending, make, kit };
 })();

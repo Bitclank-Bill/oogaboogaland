@@ -20,6 +20,7 @@ test("contract: remote profile follows voice consent and revocation without crea
   };
   const dialog = { open(handle, options) { this.handle = handle; this.aside = options.aside; } };
   const BL = { net, characterProfile: { create: () => dialog },
+    audienceTiles: { profileControls: () => ({ update() {} }) },
     duel: { offered: () => true, challenge: () => assert.fail("remote challenge") },
     voice: { VOLUME_MAX: 2, subscribe() {}, mutedLocally: () => false, volumeOf: () => 1,
       muteLocal: (...args) => calls.push(["mute", ...args]), setVolume: (...args) => calls.push(["volume", ...args]) } };

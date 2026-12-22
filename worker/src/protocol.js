@@ -1,6 +1,8 @@
 import { tessQueue } from "./tess-queue.js";
 export { tessQueue };
 export { multiplayerRuntime } from "./multiplayer-runtime.js";
+import * as outlook from "./outlook.js";
+export { outlook };
 import * as pokerSuites from "./poker-suites.js";
 export {pokerSuites};
 import * as rollers from "./high-rollers.js";
@@ -14,6 +16,8 @@ import "../../src/js/poker-slot-floor.js";
 export const pokerSlotFloor=globalThis.BL.pokerSlotFloor;
 import "../../src/js/poker-treasury-layout.js";
 export const TREASURY=globalThis.BL.pokerTreasuryLayout;
+import "../../src/js/broadcast-wire.js";
+export const broadcastWire = globalThis.BL.broadcastWire;
 import "../../src/js/hockey-wire.js";
 export const HOCKEY = globalThis.BL.hockeyWire;
 export { block } from "./block.js";
@@ -24,8 +28,6 @@ import { audienceRoom, overhearing } from "./room-audience.js";
 export { audienceRoom, overhearing };
 import { commonsRoom } from "./room-commons.js";
 export { commonsRoom };
-// A hosted chat's copy of its zone, and the island's side of a trip there (room-copy.js).
-export { copyRoom, COPY_FEATURE, COPY_MESSAGES } from "./room-copy.js";
 export { chatMembersRoom } from "./room-chat-members.js";
 export { roomCatalog } from "./room-catalog.js";
 export { equipmentRoom } from "./equipment-room.js";
@@ -59,11 +61,11 @@ import "../../src/js/reaction-policy.js";
 //                 { t: "hub", on, props?, crew? } this page shows the island and is visible (host candidates); `props`: it reads prop
 //                                                frames; `crew`: it follows the host's crew (`?islandworld=0`), and gets the NPC frames
 //                 { t: "here" }                  this page means to stay, though it may have nothing else to say (IDLE_MS)
+//                 { t: "outlook", i, mode }     claim a lounge chair to sit or drag, or drop the claim
 //                 { t: "prop", k, a }            a follower's round, blow or poke at a loose prop, for the host
 //                 { t: "visible", on }           this page is visible (Block Frenzy's host candidates, block.js)
 //                 { t: "mute", on }              this page muted its own microphone, for everyone's roster
 //                 { t: "call", on }              this page is in a hosted chat's voice, its island voice paused (call-v1)
-//                 { t: "travel" }                this page's Ooga is beaming to a chat's copy of the zone (travel-v1): the
 //                                                room keeps its seat while it is away and others beam it out
 //                 { t: "hp", v, ko }             the driven body's health (normalized 0-100) and knockout flag
 //                 pose.g                         optional gorilla locomotion: [flags, speed, stride, climb, side, swim]
@@ -78,8 +80,8 @@ import "../../src/js/reaction-policy.js";
 //                 pose.w                         optional weapons, for drawing only: the one in an Ooga's hand (1 its
 //                                                primary, 2 the gun), 4 while aiming, plus the gun's rounds (0-31) times 8
 //                 pose.sg                        optional signature, for drawing only (crew.js `signatureFlags`, 0-255):
-//                                                the colourway worn (1), a count of mask puffs (0-63) times 2, and a foot
-//                                                rocket burning (128); absent is 0
+//                                                the colourway worn or the form powered up (1), a count of mask
+//                                                puffs (0-63) times 2, and a foot rocket burning (128); absent is 0
 //                 { t: "shot", a }               a banana the driven Ooga fired: [from x, y, z, to x, y, z]
 //                 { t: "swing" }                 the driven Ooga's melee strike
 //                 { t: "duel", op, to?, kind?, hit? }  a duel (duel-rules.js, duel.js): `challenge` (`hit` true when made by
@@ -109,6 +111,7 @@ import "../../src/js/reaction-policy.js";
 //                 state.gxs                      the same for gx in [id, ...gx] runs; welcome/join carry gx too
 //                 state.js                       [id, j] pairs for every player with a jetpack; anyone else in ps has
 //                                                none; welcome/join carry j too
+//                 outlook { seat } or { refused }  chair update for everyone or refused index for the requester
 //                 state.ws                       [id, w] pairs for every player holding a weapon, the same way
 //                 shot { id, a }, swing { id }   another player's shot or strike, to the players in their zone
 //                 duel { op, ... }           duels (duel.js): to everyone start { id, a, b, x, z, at, hp, now }, hp { id, hp, by,
@@ -175,7 +178,7 @@ import "../../src/js/reaction-policy.js";
 // storage: a room that sleeps, restarts or is redeployed has forgotten them) and hands them to each socket
 // that joins. A line is CHAT_MAX UTF-16 units at most under the shared chat policy. A chat frame gets its own size
 // limit: one that starts with CHAT_PREFIX, as the page sends it, may run to CHAT_FRAME_MAX and is ignored past
-// it, so a long line is dropped rather than closing the socket; every other frame keeps MESSAGE_MAX.
+// it, so a long line is dropped rather than closing the socket. Only a validated camera suffix may extend a pose.
 // Private (#188): two players agree to talk (an invite, then its accept) and the room relays each `data` frame from
 // one to the other while both still hold the conversation, answering `ok` once it went. A frame is base64 the room
 // cannot read, sealed and opened with a one-time pad the two swapped outside Ooga (src/js/one-time-pad.js); it is
@@ -209,6 +212,9 @@ export const MAX_PLAYERS = 32;
 // a column and 22 m across, so from anywhere at most two are in reach, and a third covers a blackjack table beside them.
 export const POKER_NEAR_MAX = 3;
 export const MESSAGE_MAX = 256;
+// A loaded avatar can use the full pose budget. Only allow the exact additional
+// bounded camera array, never spare padding, a repeated type or another payload.
+const CAMERA_MAX = 84, POSE_PREFIX = '{"t":"pose",';
 // The sweep only catches half-open sockets (a clean disconnect closes at once), and every alarm wakes the
 // room, so it runs once a minute; three missed 10 s pings make a socket stale.
 export const STALE_MS = 90000;
@@ -345,8 +351,7 @@ export const SWING_HZ = 4;
 export const SWING_BURST = 4;
 // The frames that change who sees and hears whom, each fanned out to the whole room: well over anything a page sends,
 // and low enough that one account cannot saturate the island's only room.
-export const CONTROL_FRAMES = new Set(["lift", "gallery-lift", "suite", "hub", "visible", "zone", "poker-voice", "mute", "call", "travel", "body", "audience-view", "audience-resync"]);
-export const TRAVEL_FEATURE = "travel-v1";
+export const CONTROL_FRAMES = new Set(["lift", "gallery-lift", "suite", "hub", "visible", "zone", "poker-voice", "mute", "call", "body", "audience-view", "audience-resync"]);
 // A page in a hosted chat's voice (docs/ooga-chat-hosts.md) says so, and its Ooga carries the mark on every page.
 export const CALL_FEATURE = "call-v1";
 export const callOn = (env) => bridgeFeatures(env || {}).chats;
@@ -408,15 +413,22 @@ export const validVisual = (v) => Array.isArray(v) && (v.length === VISUAL_LIMIT
 
 // pose.r: no rest (0), or seat, phase (entry/rest/exit), progress byte and the body's
 // signed quaternion xyz at 1/1000; nonnegative w is reconstructed by the renderer.
-export const validRest = r => r === 0 || Array.isArray(r) && r.length === 6
-  && r.every(Number.isInteger) && r[0] === 0 && r[1] >= 1 && r[1] <= 3 && r[2] >= 0 && r[2] <= 255
+// Seat 0 is the hammock. Seats 1 to BEDS_MAX are the headquarters beds: phase lying down or at rest, then the side
+// lain on (0 left, 1 stomach, 2 back, 3 right) and three zeros.
+export const BEDS_MAX = 98;
+export const validRest = r => r === 0 || Array.isArray(r) && r.length === 6 && r.every(Number.isInteger) && (r[0] === 0 ? validHammock(r)
+  : r[0] >= 1 && r[0] <= BEDS_MAX && (r[1] === 1 || r[1] === 2) && r[2] >= 0 && r[2] <= 3 && r[3] === 0 && r[4] === 0 && r[5] === 0);
+const validHammock = r => r[1] >= 1 && r[1] <= 3 && r[2] >= 0 && r[2] <= 255
   && Math.abs(r[3]) <= 1000 && Math.abs(r[4]) <= 1000 && Math.abs(r[5]) <= 1000
   && r[3] ** 2 + r[4] ** 2 + r[5] ** 2 <= 1002001;
 
 /** A parsed client message, `null` for one to ignore, or `false` for one that should close the socket. */
 export const parseClientMessage = (text) => {
   if (typeof text !== "string") return false;
-  if (text.length > MESSAGE_MAX) {
+  const extendedPose = text.length > MESSAGE_MAX && text.startsWith(POSE_PREFIX);
+  if (extendedPose) {
+    if (text.length > MESSAGE_MAX + CAMERA_MAX) return false;
+  } else if (text.length > MESSAGE_MAX) {
     if (!text.startsWith(CHAT_PREFIX) && !text.startsWith(PM_PREFIX)) return false;
     if (text.length > CHAT_FRAME_MAX) return null;
   }
@@ -427,8 +439,11 @@ export const parseClientMessage = (text) => {
     return false;
   }
   if (!msg || typeof msg !== "object" || Array.isArray(msg)) return false;
-  // Only chat and private frames earn the longer frame: a repeated key could make a prefixed frame parse as anything.
-  if (text.length > MESSAGE_MAX && msg.t !== "chat" && msg.t !== "pm") return false;
+  if (extendedPose) {
+    if (msg.t !== "pose" || !broadcastWire.valid(msg.bc)) return false;
+    const suffix = ',"bc":[' + msg.bc.join(",") + ']}';
+    if (!text.endsWith(suffix) || text.length - suffix.length + 1 > MESSAGE_MAX) return false;
+  } else if (text.length > MESSAGE_MAX && msg.t !== "chat" && msg.t !== "pm") return false;
   if (msg.t === "cabinet") {
     const seat = CABINETS.get(msg.id);
     if (!seat || (msg.op !== "take" && msg.op !== "leave") || !Number.isSafeInteger(msg.q) || msg.q <= 0) return null;
@@ -443,6 +458,7 @@ export const parseClientMessage = (text) => {
   if (msg.t === "outdoor") return audienceRoom.parseOutdoor(msg);
   if (msg.t === "hockey") return HOCKEY.parse(msg);
   if (msg.t === "bf") return BLOCK.parse(msg);
+  if (msg.t === "outlook") return outlook.parse(msg);
   if (msg.t === "chair-invite") {
     const { to, table, seat, friend, min } = msg;
     if (!Number.isSafeInteger(to) || to <= 0 || !Number.isInteger(table) || table < 0 || table >= 9 ||
@@ -506,6 +522,7 @@ export const parseClientMessage = (text) => {
       if (!Number.isInteger(msg.sg) || msg.sg < 0 || msg.sg > 255) return null;
       if (msg.sg) pose.sg = msg.sg;
     }
+    if (broadcastWire.valid(msg.bc)) pose.bc = msg.bc;
     return pose;
   }
   if (msg.t === "body") {
@@ -536,7 +553,6 @@ export const parseClientMessage = (text) => {
   if (msg.t === "visible") return typeof msg.on === "boolean" ? { t: "visible", on: msg.on } : null;
   if (msg.t === "mute") return typeof msg.on === "boolean" ? { t: "mute", on: msg.on } : null;
   if (msg.t === "call") return typeof msg.on === "boolean" ? { t: "call", on: msg.on } : null;
-  if (msg.t === "travel") return { t: "travel" };
   if (msg.t === "hp") return finite(msg.v) && typeof msg.ko === "boolean" ? { t: "hp", v: Math.max(0, Math.min(100, Math.round(msg.v))), ko: msg.ko } : null;
   if (msg.t === "zone") return typeof msg.name === "string" && ZONE_NAME.test(msg.name) ? { t: "zone", name: msg.name } : null;
   if (msg.t === "blend") return msg.to === null && msg.k === 0 ? { t: "blend", to: null, k: 0 }

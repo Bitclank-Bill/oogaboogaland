@@ -102,10 +102,10 @@
     const poseFlags = new Int32Array(n).fill(-1);
 
     const driven = (cave) => cave === crew.player || !!cave.remoteControlled;
-    const holders = list.map((cave) => [cave.parts.armL, cave.parts.armR, cave.root, cave.sleepWeapons]);
+    // What gear hangs from, read from the body as it is now: the crew may give an Ooga a fresh one (crew.js `renewBody`).
+    const holderOf = (cave, code) => code === 0 ? cave.parts.armL : code === 1 ? cave.parts.armR : code === 2 ? cave.root : cave.sleepWeapons;
     const holderCode = (i, node) => {
-      const h = holders[i];
-      for (let c = 0; c < h.length; c++) if (node.parent === h[c]) return c;
+      for (let c = 0; c < 4; c++) if (node.parent === holderOf(list[i], c)) return c;
       return 4;
     };
 
@@ -417,7 +417,7 @@
     // Gear hangs where the host has it: a hand, the back sling (the root) or the bed's weapons.
     const holdIn = (i, node, code) => {
       if (!(code >= 0 && code <= 3)) return false;
-      const want = holders[i][code];
+      const want = holderOf(list[i], code);
       if (node.parent === want) return false;
       if (node.parent) removeChild(node.parent, node);
       addChild(want, node);
@@ -425,8 +425,13 @@
     };
 
     const apply = (i, cave, dt, play) => {
-      const r = cave.root, p = cave.parts, q = quats[i], t = target, o = i * RECORD;
       between(i, play);
+      // One away here and on the host's page has no body to pose; one the host shows gets its own first.
+      if (cave.standIn) {
+        if (STATES[A[ao + 96]] === "away") return;
+        crew.embody(cave);
+      }
+      const r = cave.root, p = cave.parts, q = quats[i], t = target, o = i * RECORD;
       // Everything discrete is the reached frame's; only what moves continuously runs from A toward B.
       const flags = A[ao + 1];
       const x = mix(2, w), y = mix(3, w), z = mix(4, w);

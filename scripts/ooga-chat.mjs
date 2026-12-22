@@ -30,17 +30,12 @@ const app = join(root, "src", "ooga-chat");
 export const SHARED = ["../js/microphone-picker.js", "../js/sign-glyphs.js", "../js/native-icons.js", "../js/donations.js", "../js/qr.js", "../js/banana-icon.js",
   "../js/jumbotron-font.js", "../js/factory-kiosk-core.js", "../js/factory-kiosk.js", "../js/donation-popup.js", "../js/chat-policy.js", "../js/emoji-data.js", "../js/reaction-policy.js",
   "../js/commons-log.js",
-  "../js/audience-tiles.js", "../js/emoji-keywords.js", "../js/reaction-bar.js", "../js/voice-handoff.js", "../js/duel-listening.js", "../js/chat-hosts.js", "../js/profile-policy.js", "../js/character-profile.js", "../js/character-preview.js",
-  // The island view (island-view.js, with the hosted chats), and its 3D view: the game's own renderer, its models and the
-  // cast to build each speaker's Ooga from, what dresses it as the island does (the hat and wardrobe catalogs and the
-  // modules that put them on a body), and the baked scenery's reader (OPT_IN, fetched only for a device that can carry
-  // it); and what a walker's look may still need, each fetched only once one wears it: the hats' geometry (`hats`), the
-  // wardrobe's pieces (`wardrobe`) and the island's props for a jetpack (`gear`).
-  "../js/island-view-data.js", "../js/island-view.js", "../js/math.js", "../js/daylight.js", "../js/scene.js", "../js/compact-geometry.js",
+  "../js/character-fits.js", "../js/audience-tiles.js", "../js/emoji-keywords.js", "../js/reaction-bar.js", "../js/voice-handoff.js", "../js/duel-listening.js", "../js/chat-transfer.js", "../js/chat-gameplay.js", "../js/chat-throw-policy.js", "../js/chat-throws.js", "../js/chat-hosts.js", "../js/profile-policy.js", "../js/character-profile.js", "../js/character-preview.js",
+  "../js/math.js", "../js/daylight.js", "../js/scene.js", "../js/compact-geometry.js",
   "../js/mirror-ripples.js", "../js/mirror-body.js", "../js/dsb-water.js", "../js/gl-renderer.js", "../js/build-tasks.js", "../js/models.js", "../js/blaze.js",
-  "../js/hero-body.js", "../js/body-frame-v2.js", "../js/contributor-identities.js", "../js/characters.js", "../js/character-baked.js", "../js/characters.gen.js", "../js/character-catalog-schema.js", "../js/island-scene.js", "../js/equipment-hats.js",
+  "../js/hero-body.js", "../js/body-frame-v2.js", "../js/lifehash.js", "../js/ooga-sculpt.js", "../js/ooga-rig.js", "../js/contributor-identities.js", "../js/characters.js", "../js/character-baked.js", "../js/characters.gen.js", "../js/character-catalog-schema.js", "../js/equipment-hats.js",
   "../js/equipment-hats.gen.js", "../js/character-equipment.js", "../js/equipment-wardrobe.js", "../js/equipment-wardrobe.gen.js",
-  "../js/reptile-pets.js", "../js/character-wardrobe.js", "../js/island-view-live.js", "../js/equipment-hat-data.gen.js", "../js/equipment-wardrobe-data.gen.js",
+  "../js/reptile-pets.js", "../js/character-wardrobe.js", "../js/portrait-outfit.js", "../js/equipment-hat-data.gen.js", "../js/equipment-wardrobe-data.gen.js",
   "../js/hub-models.js"];
 // Deferred groups a visit fetches only on the visitor's word, never ahead of it: kept out of the idle prefetch
 // (ooga-chat-chunks.js) and the service worker's shell, so an install never downloads them either.
@@ -83,7 +78,7 @@ export const ISLAND_RULES = [".roster", ".players-", ".chat-", ".section-head", 
   ".cloud-mic", ".cloud-foot", ".cloud-mute", ".cloud-voice", ".reaction", ".panel-foot", ".voice-handoff", ".mic-icon", ".game-menu"];
 // Pictures the app loads only when they are wanted, never on a first visit: the face sheet, when a stats strip opens, and
 // the island view's map, when a chat's speaker walks its island.
-export const LAZY_ART = ["ooga-faces.png", "island-view-main.webp"];
+export const LAZY_ART = ["ooga-faces.png"];
 // Smaller copies of a picture in a view's srcset, which a visit loads in place of the full one: the first load counts
 // only the full one, the most a visit can fetch.
 export const ALTERNATE_ART = ["sign-in-island-520.webp", "sign-in-island-680.webp"];
@@ -308,18 +303,7 @@ export const build = (out, { fixtures = false } = {}) => {
     return text;
   };
   const styles = Object.fromEntries([...main.styles].map(([group, path]) => [`${group}.css`, named("css", `ooga-chat-${group}`, "css", styleOf(path))]));
-  // The island view's baked scenery (island-scene.js, scripts/island-scene.mjs): its layers staged as they are, gzipped,
-  // under scene/<hash>/, the folder named by them all, so a new bake is a new address; the page reads the folder from
-  // `BL.oogaChatScenery` (from source it reads art/, where the layers are kept).
-  const sceneFiles = readdirSync(join(app, "art")).filter((file) => /^island-scene-[\w-]+\.bin\.gz$/.test(file)).sort();
-  let sceneDir = "";
-  if (sceneFiles.length) {
-    const layers = sceneFiles.map((file) => [file, readFileSync(join(app, "art", file))]);
-    sceneDir = `scene/${hash(Buffer.concat(layers.map(([, bytes]) => bytes)))}`;
-    mkdirSync(join(out, sceneDir), { recursive: true });
-    for (const [file, bytes] of layers) write(`${sceneDir}/${file}`, bytes);
-  }
-  const head = `window.BL = window.BL || {};\nwindow.BL.oogaChatScripts = ${JSON.stringify({ ...scripts, ...styles })};\n${sceneDir ? `window.BL.oogaChatScenery = ${JSON.stringify(`/${sceneDir}`)};\n` : ""}\n`;
+  const head = `window.BL = window.BL || {};\nwindow.BL.oogaChatScripts = ${JSON.stringify({ ...scripts, ...styles })};\n`;
   const firstLoad = (entry) => `${head}${bundle(entry.scripts.filter((src) => !entry.groups.get(src)))}`;
   const used = new Set();
   const js = firstLoad(main);
@@ -442,7 +426,7 @@ const serve = async (out, port, manifest) => {
   const rules = readFileSync(join(out, "_headers"), "utf8");
   createServer((request, response) => {
     const path = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
-    const file = path === "/" ? "index.html" : path.slice(1);
+    const file = path === "/" || /^\/[\w-]{16}$/.test(path) ? "index.html" : path.slice(1);
     const known = servable.has(file);
     const served = known ? file : "404.html";
     response.writeHead(known ? 200 : 404, { "content-type": TYPES[extname(served)] || "application/octet-stream", ...headersFor(rules, path) });

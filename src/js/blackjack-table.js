@@ -14,7 +14,7 @@
     }
     return found;
   };
-  const create = ({ takeInvite, dealerStep, tableAudio, models, places = BL.pokerModels.BLACKJACK, avatar, pilot, hud, camera, allowed, saved, save, sound, seatedAudio, balanceChanged, cashReturned, won, calm, seatTab = () => {} }) => {
+  const create = ({ takeInvite, dealerStep, tableAudio, models, places = BL.pokerModels.BLACKJACK, avatar, pilot, hud, camera, allowed, saved, save, sound, balanceChanged, cashReturned, won, calm, seatTab = () => {} }) => {
     const PM = BL.pokerModels, rules = places.map(p => R.create(!!p.y));
     const views = [], summaries = [], lobby = [], masks = new Uint8Array(places.length), revisions = new Int32Array(places.length).fill(-1);
     const panel = document.getElementById("blackjack-panel"), prompt = document.getElementById("blackjack-approach"), list = document.getElementById("blackjack-list");
@@ -714,7 +714,7 @@
       stopRail(); notifiedRound = notifiedPart = -1; table = i; request = chair; seatCheck = check; checkingSeat = false; glance = glanceYaw = glancePitch = 0; account = presence(); mode = BL.pokerSeated.savedView(); yaw = pitch = 0;
       const token = ++epoch;
       prompt.hidden = true; nearby = -1; panel.hidden = false; showSeatTab(true); hud.tooltip.hide();
-      pilot.endLook(); pilot.controls.reset(); pilot.setActive(false); seatedAudio(true);
+      pilot.endLook(); pilot.controls.reset(); pilot.setActive(false);
       if (account || offered() && summaries[i] && chair < 0) {
         link = BL.gameNet.open("blackjack", places[i].name || "blackjack-" + (i+1), { keep: () => mine >= 0, state: m => {
           if (dead || !m.s?.game) return;
@@ -784,7 +784,7 @@
       }
       const wasLive = !!link; pendingWin = null; glance = glanceYaw = glancePitch = 0; checkingSeat = false;
       link = live = null; busy = false; table = mine = request = -1; faces.clear(); for (const row of playerRows) row.key = ""; closing = false; lastLink = "";
-      panel.hidden = true; showSeatTab(false); seatedAudio(false);
+      panel.hidden = true; showSeatTab(false);
       pilot.controls.reset(); pilot.setActive(true); if (!wasLive && j >= 0) resetDemo(i); else sync(i, wasLive); balanceChanged();
     };
     const command = a => {
@@ -993,11 +993,15 @@
       remoteHead[k] += ((v ? v[0]/100 : 0)-remoteHead[k])*e; remoteHead[k+1] += ((v ? v[2]/100 : 0)-remoteHead[k+1])*e;
       turnHead(cave,remoteHead[k],remoteHead[k+1]); return true;
     };
-    // At most one new seated figure built a frame across the tables (a build is a whole caveman), the rest on later frames.
+    // Gallery starts cannot see the casino chairs. Assemble the same cast
+    // one seat per frame on the way up. If the camera jumps straight to
+    // the hall, fill all remaining chairs before that first visible draw.
     const build = { left: 0 };
-    const figures = () => {
-      build.left = 1;
+    let galleryStart = false;
+    const figures = (below = false, ascending = false) => {
+      build.left = !galleryStart ? 1 : !below ? Infinity : ascending ? 1 : 0;
       for (let i=0;i<places.length;i++) models[i].figures(table === i ? mine : -1, masks[i], build);
+      if (galleryStart && (!below || build.left > 0)) galleryStart = false;
       for (let k=0;k<remoteLift.length;k++) {
         const b = models[(k / R.SEATS) | 0].chairs[k % R.SEATS].booster;
         if (b === pad) continue;
@@ -1015,7 +1019,7 @@
       if (link && live) { models[table].sync(live.game, true); paint(); }
       if (railAt >= 0 && railView) models[railAt].sync(railView, true);
     };
-    return { floor(high) { if(roofDirectory!==high){roofDirectory=high; lastPoll=0; directory.floor(high);} }, open, close, observe, step, skipped, pose, remotePose, figures, view, approach, inPlay, key,
+    return { floor(high) { if(roofDirectory!==high){roofDirectory=high; lastPoll=0; directory.floor(high);} }, open, close, observe, step, skipped, pose, remotePose, figures, startBelow() { galleryStart = true; }, view, approach, inPlay, key,
       get rest() { return link ? live?.rest ?? -1 : practiceRest; }, get afar() { return live?.afar || 0; }, get given() { return live?.given ?? -1; }, get active() { return table >= 0; }, get table() { return table; }, get seat() { return mine; }, people, get nearby() { return nearby; },
       accountChanged() { if (directoryAccount !== presence()) waitingInvite = null; if (table >= 0 && account !== presence()) close(); if (directoryAccount !== presence()) {
         stopRail(); directoryAccount = presence(); lobby.length = 0; summaries.length = 0; lastPoll = 0;

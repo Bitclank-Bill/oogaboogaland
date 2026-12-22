@@ -76,7 +76,7 @@ const harness = async () => {
     .replace("export class Room", "class Room") + "\nglobalThis.Room = Room;";
   const context = {
     ...protocol, ...studioPolicy, sha256Hex, getPlayer, siteVoice, voiceStage, venueAudience, sendVenueAudience, forgetRoomVoice, readLinkPages, writeLinkPages, sfuClient: () => null,
-    CAST_ROWS: [{ handle: "a", github_login: "a" }, { handle: "b", github_login: "b" }, { handle: "c", github_login: "c" }],
+    CAST_ROWS: [{ handle: "a", github_login: "a" }, { handle: "b", github_login: "b" }, { handle: "c", github_login: "c" }, { handle: "d", github_login: "d" }],
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } },
     WebSocketPair, Response, WebSocketRequestResponsePair: class {}, URL, crypto, Date: Clock, Map, Set, setTimeout, clearTimeout, console, ArrayBuffer, DataView,
   };
@@ -292,8 +292,8 @@ test("room: only the pair see a pending request, acceptance links them, a break 
   assert.deepEqual(incoming(b), [1], "only the recipient sees an incoming request");
   assert.deepEqual(last(b), { wants: [], linked: [] }, "receipt is not consent");
   assert.equal(seen(c).length, told, "no notification to another player");
-  h.leave(c);
   assert.deepEqual(hears(a), [], "an ask carries no voice");
+  h.leave(c);
 
   h.send(b, { t: "link", to: 1, on: true });
   assert.deepEqual(last(a), { wants: [2], linked: [2] }, "linked for the first asker");

@@ -14,6 +14,27 @@ export const hourOf = (date = new Date()) => date.toISOString().slice(0, 13);
 export const due = (state, now = new Date()) => state.lane === "daily" && state.entries.length > 0
   && (state.openedOn.length === 10 ? `${state.openedOn}T23` : state.openedOn) < hourOf(now);
 const reject = (reason) => { throw new CharacterRejection(reason); };
+// The cast through #1175, including Nobyar. The tree is cached by the GitHub client.
+// Later onboarding creates default files on rock, never new permission to host a design.
+export const HOSTED_CAST = "8d1ee3e1c97ffc552ddeb073b0cd0f8d529b2937";
+// FORMER keeps the first handle across successive account renames. These five
+// already had a different filename at the cutoff (migration 0029).
+const atCutoff = new Map([
+  ["Bitcoin-Bill", "Bitclank-Bill"], ["joecarlasare", "jcarlasare2186"], ["itsLiran", "LiranCohen"],
+  ["NickDaGreek", "nickdagreek1"], ["bc1gui", "ottoz0r"]
+]);
+const hostedName = (first) => atCutoff.get(first) || first;
+export const OWN_REPOSITORY = "Custom Oogas and changes to them are published from your own <login>/ooga repository, not by pull request (existing ooga-characters repos still work). See docs/make-your-ooga.md, section 10.";
+export const checkHosting = async (gh, row) => {
+  const { FORMER, formerOf } = globalThis.BL.contributorIdentities;
+  const login = (row.github || row.handle).toLowerCase(), first = formerOf(login);
+  // A login vacated by a rename cannot confer the same exception a second time.
+  const vacated = !first && Object.values(FORMER).some((name) => hostedName(name).toLowerCase() === login);
+  const cast = await gh.tree(HOSTED_CAST);
+  if (vacated || login !== row.handle.toLowerCase() || !cast.has(`src/characters/${first ? hostedName(first) : row.handle}.js`))
+    reject(OWN_REPOSITORY);
+};
+
 export const isMaintainer = async (gh, login) => {
   const permission = await gh.api(`collaborators/${encodeURIComponent(login)}/permission`, "GET", undefined, true);
   return permission?.permission === "admin" || permission?.role_name === "maintain";
@@ -55,8 +76,21 @@ export const inspectSubmission = async (gh, submission, rock) => {
       if (!["ahead", "identical"].includes(ancestry.status)) throw new Error("Source PR history was replaced; requeue its current version");
     }
     const revision = await gh.api(`commits/${item.sha}?per_page=100`);
-    if (!revision.files || revision.files.length >= 100) throw new Error("Commit file list may be truncated; review manually");
-    const files = revision.files.filter(touchesCharacters);
+    let parent = revision.parents?.[0]?.sha, changes = revision.files;
+    // Update branch reports everything brought in from rock against the
+    // player's first parent. Only trust a second parent already on rock.
+    // Comparing from that parent still checks any manual conflict edits.
+    if (submission.standalone && revision.parents?.length === 2) {
+      const side = revision.parents[1].sha;
+      if (side === rock || ["ahead", "identical"].includes((await gh.api(`compare/${side}...${rock}?per_page=1`)).status)) {
+        const delta = await gh.api(`compare/${side}...${item.sha}`);
+        if (delta.merge_base_commit?.sha !== side) throw new Error("Cannot establish the branch update base");
+        parent = side;
+        changes = delta.files;
+      }
+    }
+    if (!Array.isArray(changes) || changes.length >= 100) throw new Error("Commit file list may be truncated; review manually");
+    const files = changes.filter(touchesCharacters);
     if (!files.length) continue;
     const committer = revision.author?.login;
     if (!committer || committer.toLowerCase() !== author.toLowerCase() && !await isMaintainer(gh, committer)) reject("A character-changing commit is attributed to another GitHub user or an unresolved author.");
@@ -65,7 +99,7 @@ export const inspectSubmission = async (gh, submission, rock) => {
       const blob = await gh.file(item.sha, file.filename);
       if (!blob) reject("Character revision is missing.");
       const scanned = scanCharacter(blob.source);
-      const previous = revision.parents?.[0] ? await gh.file(revision.parents[0].sha, file.filename) : null;
+      const previous = parent ? await gh.file(parent, file.filename) : null;
       checkOwner(scanned.row, previous ? declaredIdentity(previous.source) : null, author, maintainer);
       if (!operator || !previous || !isGitHubDisplayRename(previous.source, blob.source)) notRename.add(file.filename);
       if (scanned.lane === "manual") lanes.set(file.filename, "manual");
@@ -79,19 +113,27 @@ export const inspectSubmission = async (gh, submission, rock) => {
     const base = await gh.file(comparison.merge_base_commit.sha, file.filename);
     checkOwner(scanned.row, base ? declaredIdentity(base.source) : null, author, maintainer);
     const current = await gh.file(rock, file.filename);
-    // Nobody joins by pull request once the island takes anyone who signs in (docs/open-joining.md): the repository
-    // variable CHARACTER_OPEN_JOINING, set when production's OPEN_JOINING is. One already queued still lands.
-    if (process.env.CHARACTER_OPEN_JOINING === "true" && !base && !current && !maintainer && !submission.archived)
-      reject("You don't need a pull request to join any more. Sign in with GitHub at https://oogabooga.land and your Ooga is there. To give it your own look, publish it from your own ooga-characters repository (docs/make-your-ooga.md, section 8); the island shows it within about a minute.");
     const lane = operator && !notRename.has(file.filename) && base && isGitHubDisplayRename(base.source, original.source)
       ? "rename" : lanes.get(file.filename) || scanned.lane;
     // Manual code must already declare its alias; never rewrite unparsed code.
     const literal = declaredIdentity(original.source);
-    if (lane !== "daily" && (scanned.row.github || scanned.row.handle).toLowerCase() !== (literal.github || literal.handle).toLowerCase()) reject("Custom character code must explicitly declare its owning github login.");
-    const source = lane === "daily" ? safeCharacterSource(scanned.row) : original.source;
+    if ((submission.standalone || lane !== "daily") && (scanned.row.github || scanned.row.handle).toLowerCase() !== (literal.github || literal.handle).toLowerCase()) reject("Custom character code must explicitly declare its owning github login.");
+    // A standalone PR lands exactly the reviewed bytes, including comments.
+    const source = lane === "daily" && !submission.standalone ? safeCharacterSource(scanned.row) : original.source;
     // A previously merged identical contribution is a no-op, not a new bundle item.
     if (current?.source === source) continue;
     if ((current?.sha || null) !== (base?.sha || null)) throw new Error("Character changed on rock since this submission; rebase before extraction");
+    // Catalog replay verifies a past merge under its original manifest. Pending bundles
+    // still need today's hosting check, even when their source PR has closed.
+    if (!submission.mergedCatalog) {
+      const joining = !current && lane === "daily" && Object.keys(scanned.row).every((key) => ["handle", "joined", "lastCommit"].includes(key))
+        && file.filename === `src/characters/${scanned.row.handle}.js`;
+      if (joining && process.env.CHARACTER_OPEN_JOINING === "true")
+        reject("You don't need a pull request to join. Sign in at https://oogabooga.land and publish your look in your own ooga repository (existing ooga-characters repos still work) (docs/make-your-ooga.md, section 10).");
+      // Only a maintainer still edits the hosted cast here; its owners publish from their repositories.
+      if (!joining && !maintainer) reject(OWN_REPOSITORY);
+      if (!joining) await checkHosting(gh, scanned.row);
+    }
     entries.push({ pr: pr?.number || null, head: submission.head, author, path: file.filename,
       base: current?.sha || null, hash: digest(source), lane, source });
     // Why a file needs a maintainer, for the comment on its PR: the automatic lane's own finding, never the
@@ -202,9 +244,14 @@ export const queuedCharacters = async (gh, bot, rock) => {
   return queued;
 };
 
-export const reviewDecision = async (gh, pr) => {
+// Watchtower posts a COMMENTED review as the pinned maintainer. Keep it separate
+// from human decisions so a clean report cannot clear a request for changes.
+export const reviewDecision = async (gh, pr, lane) => {
   const latest = new Map();
+  let report;
   for (const review of await gh.list(`pulls/${pr.number}/reviews`)) {
+    if ((lane === "rename" || lane === "standalone") && review.user.login === "w-s-bitcoin" && isOperator(review.user)
+      && review.body?.includes("watchtower:reviewed=")) report = review;
     if (["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(review.state)) latest.set(review.user.login, review);
   }
   let approved = false, changesRequested = false;
@@ -212,7 +259,14 @@ export const reviewDecision = async (gh, pr) => {
     if (review.state === "CHANGES_REQUESTED") changesRequested = true;
     if (review.state === "APPROVED" && review.commit_id === pr.head.sha) approved = true;
   }
-  return { approved: approved && !changesRequested, changesRequested };
+  const verdict = report?.body.match(/^\*\*Verdict:\*\*.*$/gm)?.join("\n").trim();
+  const watchtower = !changesRequested && report?.state === "COMMENTED" && report.commit_id === pr.head.sha
+    && report.body.split(/\r?\n/).includes(`<!-- watchtower:reviewed=${pr.head.sha} -->`)
+    && (verdict === "**Verdict:** `No required fixes`" || lane === "standalone" && verdict === "**Verdict:** No required fixes")
+    && (lane !== "standalone" || ["**Security:** `Nothing suspicious`", "**Security:** Nothing suspicious"]
+      .includes(report.body.match(/^\*\*Security:\*\*.*$/gm)?.join("\n").trim()))
+    && await isMaintainer(gh, report.user.login);
+  return { approved: approved && !changesRequested, changesRequested, watchtower };
 };
 
 export const validateBundle = async (gh, pr, bot, rock) => {

@@ -174,7 +174,40 @@
     // new layout's (`apart`), and on a phone its panels all fold into the drawer.
     const apart = () => floating() && !phone.matches;
     const ownerOf = (name) => windows.find((w) => (w === main || apart()) && w.tab === name && (w.open || w.rect || w.kept));
-    const notify = () => document.dispatchEvent(new Event("sheetchange"));
+    // Compare the clipped window bodies, whose size is independent of their scrolling contents. On equal
+    // bottoms the frontmost window wins, so the controls stay reachable even in a stack of identical windows.
+    const footer = document.getElementById("account");
+    const hosts = panels.filter((p) => ["players", "roster", "cloud"].includes(p.dataset.panel));
+    const placeFooter = () => {
+      let best = null, bottom = -Infinity, layer = -1;
+      const b = viewport();
+      for (const panel of hosts) {
+        if (panel.hidden) continue;
+        const w = ownerOf(panel.dataset.panel);
+        if (!w || w.body.inert) continue;
+        // A single drawer owns its controls from the start of its opening slide, even while still offscreen.
+        if (!apart()) { best = panel; break; }
+        const r = w.body.getBoundingClientRect(), edge = Math.min(r.bottom, b.y + b.height);
+        if (edge <= Math.max(r.top, b.y) || r.right <= b.x || r.left >= b.x + b.width || !r.width) continue;
+        const z = windows.indexOf(w);
+        if (edge > bottom || edge === bottom && z > layer) { best = panel; bottom = edge; layer = z; }
+      }
+      if (best ? best === footer.parentElement && !footer.hidden : footer.hidden) return;
+      footer.hidden = !best;
+      if (best && best !== footer.parentElement) {
+        if (best.moveBefore) best.moveBefore(footer, null);
+        else {
+          const focus = document.activeElement;
+          best.append(footer);
+          if (footer.contains(focus)) focus.focus({ preventScroll: true });
+        }
+      }
+      BL.cloudPanel.footerChanged();
+    };
+    const notify = () => {
+      placeFooter();
+      document.dispatchEvent(new Event("sheetchange"));
+    };
     const on = (target, type, fn, options) => {
       target.addEventListener(type, fn, { ...options, signal });
       listeners.push(() => target.removeEventListener(type, fn, options));
@@ -277,10 +310,13 @@
     };
     // The window last pressed or opened stands over the others.
     const front = (w) => {
-      if (w) { windows.splice(windows.indexOf(w), 1); windows.push(w); }
+      if (w) { windows.splice(windows.indexOf(w), 1); windows.push(w); placeFooter(); }
       for (let j = 0; j < windows.length; j++) windows[j].node.style.zIndex = String((playing ? 90 : 13) + j);
     };
     const observe = new MutationObserver(notify);
+    const sizes = new ResizeObserver(placeFooter);
+    on(window, "scroll", placeFooter);
+    on(parent, "transitionend", (e) => { if (e.target.classList.contains("sheet")) placeFooter(); });
     const makeWindow = (node, tab, rect, dock) => {
       const chrome = document.getElementById("sheet-chrome").content.cloneNode(true);
       if (node === root) chrome.querySelector('[data-corner="se"]').id = "sheet-resize";
@@ -288,6 +324,7 @@
       const w = { node, tab, rect, shutTimer: 0, wasOpen: node.dataset.open === "true", dock: DOCKS.includes(dock) ? dock : null, open: node.dataset.open === "true", nav: node.querySelector(".sheet-panels"), body: node.querySelector(".sheet-body"), content: node.querySelector(".sheet-content") };
       w.tabs = [...w.nav.children];
       windows.push(w);
+      sizes.observe(w.body);
       observe.observe(node, { attributes: true, attributeFilter: ["data-open", "hidden"] });
       fit(w);
       return w;
@@ -398,6 +435,7 @@
     const remove = (w) => {
       if (w.node.contains(document.activeElement)) document.activeElement.blur();
       for (const panel of [...w.content.children]) content.append(panel);
+      sizes.unobserve(w.body);
       windows.splice(windows.indexOf(w), 1); w.node.remove();
       window.clearTimeout(w.shutTimer);
       if (boxWatch) boxWatch.unobserve(w.node);
@@ -522,6 +560,7 @@
         if (!phone.matches) g.w.dock = dockAfterMove(g.w.bounds);
         fit(g.w);
       }
+      placeFooter();
     });
     const end = (e) => {
       if (!gesture || e.pointerId !== gesture.id) return;
@@ -619,10 +658,12 @@
     };
     const api = {
       setPlaying,
+      windowTop(x) { return ceiling(viewport(), "free", x); },
       setBanner(foot, corner, edge) {
-        if (foot === banner.foot && corner === banner.corner && edge === banner.edge) return;
+        if (foot === banner.foot && corner === banner.corner && edge === banner.edge) return false;
         banner.foot = foot; banner.corner = corner; banner.edge = edge;
         refresh();
+        return true;
       },
       // `viewed`, as a tab's own press, says the visitor opened it, so its count clears (`sheetview`).
       selectTab(name, viewed = false) { finish(); show(name, viewed); },
@@ -664,7 +705,7 @@
       },
       setHidden(on) { if (hidden === !!on) return; finish(); hidden = !!on; if (hidden && document.activeElement?.closest(".sheet")) document.activeElement.blur(); refresh(); },
       dispose() {
-        setPlaying(false); finish(); unyield(); save(); disposed = true; observe.disconnect(); heightWatch.disconnect(); unsubscribe();
+        setPlaying(false); finish(); unyield(); save(); disposed = true; sizes.disconnect(); observe.disconnect(); heightWatch.disconnect(); unsubscribe();
         for (const w of windows) unslide(w);
         if (paintBadges === showCounts) paintBadges = null;
         for (const off of listeners) off();
@@ -676,7 +717,9 @@
         for (const handle of root.querySelectorAll(".sheet-corner, .sheet-edge")) handle.remove();
         root.hidden = false;
         if (live === api) live = null;
-        notify();
+        footer.hidden = true;
+        BL.cloudPanel.footerChanged();
+        document.dispatchEvent(new Event("sheetchange"));
       }
     };
     live = api;

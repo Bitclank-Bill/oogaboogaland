@@ -65,21 +65,15 @@
   const MESSAGE_FADE_MS = 300;
   // The window width from which the top buttons stand as large as the equipment row's, each named inside it.
   const WIDE_BANNER = 1100;
-  // The page's one message list (`#message-log`), which every scene's HUD, the director and The Commons share: plain
-  // text at the lower left, each new line coming in at the bottom and pushing the older up, at most `LOG_MAX` at once
-  // (the oldest going as another comes), each fading after `LOG_LIFE_MS`. The same text as the newest line counts up
-  // on it (×2) instead of adding one, and a line given a `key` (`toast(text, key)`) is written over in place while it
-  // shows (`toastShown`). Its elements are a pool of `LOG_MAX`, reused.
+  // The bottom-centre log holds toasts, Commons lines and timed hints in arrival
+  // order. Pool at most ten plain messages. The actual line budget includes wrapping.
   const LOG_MAX = 10, LOG_LIFE_MS = 8000;
   const logFree = [], logLive = [];
-  const logLine = () => {
-    let li = logFree.pop();
-    if (!li) {
-      li = document.createElement("li");
-      li.className = "message-line";
-      li.append(document.createElement("b"), document.createElement("span"), document.createElement("i"));
-      li.timer = 0; li.gone = 0;
-    }
+  const makeLine = (className) => {
+    const li = document.createElement("li");
+    li.className = className;
+    li.append(document.createElement("b"), document.createElement("span"), document.createElement("i"));
+    li.timer = 0; li.gone = 0;
     return li;
   };
   const logDrop = (li) => {
@@ -93,10 +87,33 @@
     for (const c of li.children) c.textContent = "";
     logFree.push(li);
   };
+  // Measure only when the contents or available space change. Read before removing anything, and retire
+  // whole entries so an older message cannot come back when a newer one expires. The hint owns its timer.
+  const watchMessages = () => {
+    const feed = $("message-feed"), log = $("message-log");
+    const fit = () => {
+      let over = log.offsetHeight - feed.clientHeight, count = 0;
+      while (over > 0 && count < log.children.length - 1) over -= log.children[count++].offsetHeight;
+      while (count-- > 0) {
+        const oldest = log.firstElementChild;
+        if (oldest.dismissMessage) oldest.dismissMessage();
+        else logDrop(oldest);
+      }
+    };
+    const resize = new ResizeObserver(fit), changes = new MutationObserver(fit);
+    resize.observe(feed);
+    changes.observe(log, { childList: true, subtree: true });
+    return () => { resize.disconnect(); changes.disconnect(); };
+  };
+  const logFade = (li) => {
+    window.clearTimeout(li.timer);
+    li.dataset.gone = "true";
+    li.gone = window.setTimeout(() => logDrop(li), MESSAGE_FADE_MS);
+  };
   const logLife = (li) => {
     window.clearTimeout(li.timer); window.clearTimeout(li.gone);
     li.removeAttribute("data-gone");
-    li.timer = window.setTimeout(() => { li.dataset.gone = "true"; li.gone = window.setTimeout(() => logDrop(li), MESSAGE_FADE_MS); }, LOG_LIFE_MS);
+    li.timer = window.setTimeout(() => logFade(li), LOG_LIFE_MS);
   };
   const logWrite = (li, name, text) => {
     li.children[0].textContent = name ? name + ": " : "";
@@ -110,12 +127,18 @@
     const label = String(text == null ? "" : text), last = logLive[logLive.length - 1];
     if (key) {
       const was = logLive.find((li) => li.key === key);
-      if (was) { was.text = label; was.count = 1; logWrite(was, name, label); logLife(was); return; }
-    } else if (last && !last.key && last.text === label && last.name === name) {
+      if (was) {
+        was.text = label; was.count = 1; logWrite(was, name, label);
+        if (was !== last) { logLive.splice(logLive.indexOf(was), 1); logLive.push(was); }
+        box.append(was);
+        logLife(was);
+        return;
+      }
+    } else if (last && last === box.children[box.children.length - 1] && !last.key && last.text === label && last.name === name) {
       last.count++; logWrite(last, name, label); logLife(last); return;
     }
     while (logLive.length >= LOG_MAX) logDrop(logLive[0]);
-    const li = logLine();
+    const li = logFree.pop() || makeLine("message-line");
     li.key = key || ""; li.text = label; li.name = name; li.count = 1;
     li.style.color = color;
     logWrite(li, name, label);
@@ -124,6 +147,11 @@
     logLife(li);
   };
   const toast = (text, key) => logPush("", text, key);
+  const clearToast = (key, fade = false) => {
+    const li = logLive.find((line) => line.key === key);
+    if (!li) return;
+    if (fade) logFade(li); else logDrop(li);
+  };
   const toastShown = (key, text) => logLive.some((li) => li.key === key && li.text === text && !li.dataset.gone);
   /** A Commons line in the list too, its speaker's name before it, in `color` (another player's own, chat.js). */
   const chatLine = (name, text, color) => { logPush(String(name || ""), text, "", color || ""); const li = logLive[logLive.length - 1]; if (li) li.chat = true; };
@@ -173,17 +201,19 @@
   };
   const BOARD_STATE_KEY = "oogaboogaland.oogatron.windows.v1";
   const MAX_FLOATING_BOARDS = 12;
+  const BOARD_RATIO = 550 / 368;
   const readBoardState = () => {
     try {
       const state = JSON.parse(localStorage.getItem(BOARD_STATE_KEY));
       if (!state || state.version !== 1 || !Array.isArray(state.windows)) return null;
       const windows = [];
       for (const entry of state.windows.slice(0, MAX_FLOATING_BOARDS)) {
-        if (!entry || !Number.isFinite(entry.x) || entry.x < 0 || !Number.isFinite(entry.y) || entry.y < 0
+        if (!entry || !Number.isFinite(entry.x) || entry.x < 0 || !Number.isFinite(entry.y) || entry.y < 0 && entry.controlsHidden !== true
           || !Number.isFinite(entry.width) || entry.width <= 0 || typeof entry.paused !== "boolean") continue;
         const screen = entry.screen;
-        if (!screen || !["recent", "totals", "repo", "leaderboard"].includes(screen.name)) continue;
+        if (!screen || !["recent", "totals", "repo", "leaderboard", "merge"].includes(screen.name)) continue;
         const params = {};
+        if (screen.name === "merge" && Number.isInteger(screen.params?.page)) params.page = screen.params.page;
         let valid = true;
         for (const key of ["name", "repo", "type"]) {
           const value = screen.params?.[key];
@@ -200,10 +230,12 @@
             .filter((value) => typeof value === "string" && value.length <= 256
               && (kind !== "types" || ["commit", "pr", "review", "merge", "issue", "comment"].includes(value))))] : null;
         }
-        windows.push({ x: entry.x, y: entry.y, width: entry.width, paused: entry.paused, screen: { name: screen.name, params }, filters, rollup: entry.rollup === true,
+        const height = Number.isFinite(entry.height) && entry.height > 0 ? entry.height : entry.width / BOARD_RATIO;
+        windows.push({ x: entry.x, y: entry.y, width: entry.width, height, paused: entry.paused, screen: { name: screen.name, params }, filters, rollup: entry.rollup === true,
           controlsHidden: entry.controlsHidden === true });
       }
       return { windows, lastUsed: Number.isInteger(state.lastUsed) ? state.lastUsed : -1,
+        lastHeight: Number.isFinite(state.lastHeight) && state.lastHeight > 0 ? state.lastHeight : null,
         lastWidth: Number.isFinite(state.lastWidth) && state.lastWidth > 0 ? state.lastWidth : 440 };
     } catch { return null; }
   };
@@ -260,11 +292,83 @@
     for (const child of source.children) if (child.visible && !child.portraitHidden && !excluded?.has(child)) addChild(copy, copyPortraitNode(child, portraitRoot, portraitGeometry, excluded));
     return copy;
   };
-  const renderFaceIcon = (canvas, cave, gorilla = null, px = ICON_PX, unlit = false) => {
+  // A shell's face is its body. Start with the standing template so a seat, a
+  // blink or a weapon in the player's hands can't change the silhouette.
+  const bodyIcons = new WeakMap();
+  const renderShellIcon = (canvas, template, px, unlit, pose) => {
+    let icons = bodyIcons.get(template);
+    if (!icons) bodyIcons.set(template, icons = {});
+    const key = unlit ? "unlit" : "lit";
+    if (!icons[key]) {
+      const copies = new Map(), body = BL.models.cloneArticulated(template.root, copies), p = template.parts;
+      for (const part of [p.club, p.gun, p.snack, p.dog]) if (part) copies.get(part).visible = false;
+      // In the reference portrait the arms hang straight down, the open
+      // gloves reaching just below the shoes. The older body has no gloves.
+      const gloves = p.fingersR?.skins?.open && p.fingersL?.skins?.open;
+      const armWidth = pose.width;
+      for (const arm of [p.armR, p.armL]) {
+        const shoulder = copies.get(arm);
+        shoulder.rotation.x = shoulder.rotation.z = 0;
+        if (gloves) {
+          shoulder.position.x *= pose.spread;
+          shoulder.position.y *= pose.drop;
+          shoulder.position.z = 0;
+          shoulder.scale.x *= armWidth;
+          shoulder.scale.z *= armWidth;
+        }
+      }
+      for (const fore of [p.forearmR, p.forearmL]) if (fore) copies.get(fore).rotation.x = 0;
+      // Cancel the inherited arm scale at the wrists to keep the gloves full size.
+      if (gloves) for (const hand of [p.fingersR, p.fingersL]) {
+        const glove = copies.get(hand);
+        glove.geometry = hand.skins.open;
+        glove.scale.x /= armWidth;
+        glove.scale.z /= armWidth;
+      }
+      // Fit the projected silhouette inside the round badges, including the
+      // off-centre leaf and both gloves. The camera looks straight down -Z.
+      const camera = createCamera({ fov: 18 }), point = new Float32Array(3);
+      const top = body.position.y + p.head.position.y + boundsOf(template.headOpen).max[1];
+      camera.position.y = camera.target.y = top * pose.center;
+      const slope = 0.95 * Math.tan(camera.fov / 2);
+      let distance = 0;
+      BL.scene.updateWorld(body, null);
+      BL.scene.traverseVisible(body, node => {
+        if (!node.geometry) return;
+        // Lift the shadows so the face and leaf read at 34 px on the dark rail.
+        if (!unlit) node.highlight = pose.light;
+        const v = node.geometry.verts;
+        for (let i = 0; i < v.length; i += 3) {
+          BL.math.mat4.transformPoint(point, node.world, v[i], v[i + 1], v[i + 2]);
+          distance = Math.max(distance, point[2] + Math.hypot(point[0], point[1] - camera.target.y) / slope);
+        }
+      });
+      camera.position.z = distance;
+      const icon = document.createElement("canvas");
+      const renderer = iconRendererMod.createRenderer(icon, { width: 192, height: 192, unlit });
+      renderer.render(body, camera);
+      renderer.dispose();
+      icons[key] = icon;
+    }
+    const size = Math.round(px * Math.min(window.devicePixelRatio || 1, 2));
+    canvas.width = canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(icons[key], 0, 0, size, size);
+  };
+  const renderFaceIcon = (canvas, cave, gorilla = null, px = ICON_PX, unlit = false, frame = null) => {
+    if (!gorilla) {
+      const pose = cave.traits.shell?.portrait || (!cave.traits.baked && BL.characterFits.get(cave.traits.name?.toLowerCase())?.crown?.portrait);
+      if (pose) return renderShellIcon(canvas, cave.template || cave, px, unlit, pose);
+    }
     const renderer = iconRendererMod.createRenderer(canvas, { width: px, height: px, transparent: true, unlit });
     const source = gorilla ? gorilla.visualHead || gorilla.parts.head : cave.parts.head, geometry = gorilla ? source.geometry : cave.portraitHead;
     const root = createNode(), head = copyPortraitNode(source, source, geometry);
-    const bounds = boundsOf(geometry), fit = (!gorilla && cave.traits.gasMask ? 0.68 : 0.78) / Math.max(bounds.radius, 0.05);
+    // A character can supply two opposite corners in head space. Fit the
+    // button to those corners while still drawing the complete portrait.
+    const box = frame?.verts.length === 6 ? boundsOf(frame) : null;
+    const bounds = box && box.radius > 0 ? box : boundsOf(geometry);
+    const fit = (!gorilla && cave.traits.gasMask ? 0.68 : 0.78) / Math.max(bounds.radius, 0.05);
     head.position.x = head.position.y = head.position.z = 0;
     head.rotation.x = head.rotation.y = head.rotation.z = 0;
     head.scale.x = head.scale.y = head.scale.z = fit;
@@ -286,7 +390,7 @@
   const renderBodyIcon = (canvas, cave, w, h, weapons = true) => {
     const renderer = iconRendererMod.createRenderer(canvas, { width: w, height: h, transparent: true });
     const excluded = weapons ? null : new Set([cave.parts.club, cave.parts.gun]);
-    const root = createNode(), body = copyPortraitNode(cave.root, null, null, excluded), tall = cave.bodyHeight;
+    const root = createNode(), body = copyPortraitNode(cave.root, null, null, excluded), tall = (cave.visualHeight ?? cave.bodyHeight);
     body.visible = true;
     body.position.x = body.position.z = 0;
     body.position.y = cave.baseY;
@@ -360,7 +464,6 @@
       tooltipHealthFill: $("tooltip-health-fill"),
       hint: $("hint"),
       sheet: $("sheet"),
-      presets: [...document.querySelectorAll("[data-preset]")],
       recipe: $("recipe"),
       recipeText: $("recipe-text")
     };
@@ -383,7 +486,7 @@
     el.weapon.hidden = true;
     el.magazine.hidden = true;
     el.jetpack.hidden = true;
-    const listeners = [];
+    const listeners = [watchMessages()];
     const on = (target, type, fn, opts) => {
       target.addEventListener(type, fn, typeof opts === "boolean" ? { capture: opts, signal } : { ...opts, signal });
       listeners.push(() => target.removeEventListener(type, fn, opts));
@@ -395,6 +498,9 @@
     // Fit each environment's controls between the title and clock when their actual visible widths allow it.
     // Observers only schedule a pass after layout or equipment changes; ammo and animation never poll it.
     const bannerScene = document.body.dataset.activeScene;
+    const setBanner = (foot, corner, edge) => {
+      if (sheet.setBanner(foot, corner, edge)) for (const popup of floatingBoards) popup.fit();
+    };
     {
       const presets = el.topbar.querySelector(`.presets[data-scene="${bannerScene}"]`);
       let bannerFrame = 0;
@@ -411,7 +517,7 @@
           top: (r.top - stage.top) / stage.k, bottom: (r.bottom - stage.top) / stage.k, width: r.width / stage.k };
       };
       // The new layout (game-menu.js): the rail at the top right, and at the top left the equipment row (beside the rail
-      // when it fits, else under it) with the place's own strip after it or under it; the messages stand under them all.
+      // when it fits, else under it) with the place's own strip after it or under it.
       const fitNext = () => {
         // Read before any write below: the stage's width does not move with the banner, and reading it after them forced a
         // second layout.
@@ -486,7 +592,7 @@
         // (under the rail alone, as far as the rail stands).
         const foot = Math.round(controlsBottom + rowTop);
         bannerStyle(document.body, "--banner-foot", `${foot}px`);
-        sheet.setBanner(foot, Math.round(rail.bottom + rail.top), controlsRight);
+        setBanner(foot, Math.round(rail.bottom + rail.top), controlsRight);
       };
       const fitBanner = () => {
         bannerFrame = 0;
@@ -575,7 +681,7 @@
         // As high as a panel may reach: as far under the banner's buttons as they stand under the screen's top.
         const foot = Math.round(Math.max(bottomEdge, controlsBottom) + (below ? 4 : top));
         bannerStyle(document.body, "--banner-foot", `${foot}px`);
-        sheet.setBanner(foot, below ? foot : Math.round(Math.max(clock.bottom, block.bottom, top + side + top)), controlsRight);
+        setBanner(foot, below ? foot : Math.round(Math.max(clock.bottom, block.bottom, top + side + top)), controlsRight);
       };
       const scheduleBanner = () => {
         if (!bannerFrame) bannerFrame = window.requestAnimationFrame(fitBanner);
@@ -697,7 +803,7 @@
       el.act.textContent = label;
     };
     let actionHandler = null;
-    const DETACHED_NAMES = { pile: "Pile", lab: "Lab", mirror: "Mirror", underground: "HQ", basement: "Basement", mempool: "Mempool", factory: "LN Factory", arcade: "Ooga Arcade", bca: "B.C.A.", gate: "North gate", bifrost: "₿IFRÖST", timechain: "TC Sphere", repos: "Merge Rock" };
+    const DETACHED_NAMES = { pile: "Pile", lab: "EntropyLab", mirror: "Ooga Booga Land", underground: "HQ", "hq-balcony": "HQ balcony", basement: "B1", "b1-balcony": "B1 balcony", disc: "Disc", mempool: "Mempool Rainforest", factory: "LN Factory", arcade: "Ooga Arcade", bca: "B.C.A.", bifrost: "₿IFRÖST", timechain: "Timechain Sphere", repos: "Merge Rock" };
     let destinationLabels = DETACHED_NAMES, mapViews = null;
     let destinationNames = [];
     let detachedPreset = "pile", detachedNameShown = false, detachedSelectionShown = false, areaLabel = "";
@@ -761,7 +867,7 @@
       showDestinationLabel(destinationLabels[name]);
     };
     let gorillaEntry = null, gorillaView = "orbit", gorillaCombat = false, gorillaCombatEnabled = true;
-    let modeName = "", modeGeometry = null, modeSelected = false, modeCombat = false, modeView = "", modeHealth = -1, modeHealthMax = 0, modeGorilla = false;
+    let modeName = "", modeGeometry = null, modeFrame = null, modeSelected = false, modeCombat = false, modeView = "", modeHealth = -1, modeHealthMax = 0, modeGorilla = false;
     let modeActor = null, modeCombatEnabled = true, modeVisible = true;
     const setMode = (cave, combat = false, view = cave ? "orbit" : "detached", visible = true, combatEnabled = true) => {
       const gorilla = gorillaEntry ? gorillaEntry.gorilla : null;
@@ -779,8 +885,11 @@
       const showDestinations = visible && destinationNames.length > 0;
       if (el.modeDestination.hidden === showDestinations) el.modeDestination.hidden = !showDestinations;
       const geometry = selected ? (gorilla ? (gorilla.visualHead || gorilla.parts.head).geometry : cave.parts.head.geometry) : null;
-      if (selected && (identityChanged || geometry !== modeGeometry)) {
-        renderFaceIcon(el.modeFace, cave, gorilla);
+      // Read the active template so a live revision can add or remove a frame.
+      const frame = selected && !gorilla ? (cave.template || cave).parts.head.skins?.portraitFrame : null;
+      if (selected && (identityChanged || geometry !== modeGeometry || frame !== modeFrame)) {
+        renderFaceIcon(el.modeFace, cave, gorilla, ICON_PX, false, frame);
+        modeFrame = frame;
         el.mode.dataset.portrait = "face-crop";
         modeName = name;
         modeGeometry = geometry;
@@ -1061,8 +1170,8 @@
         el.jetpack.disabled = blocked;
         el.jetpack.dataset.equipped = String(equipped);
         el.jetpack.setAttribute("aria-pressed", String(equipped));
-        el.jetpack.setAttribute("aria-label", blocked ? "Jetpack unavailable underground" : equipped ? "Take off jetpack" : "Put on jetpack");
-        el.jetpack.title = blocked ? "Jetpack unavailable underground" : "";
+        el.jetpack.setAttribute("aria-label", blocked ? "Jetpack unavailable here" : equipped ? "Take off jetpack" : "Put on jetpack");
+        el.jetpack.title = blocked ? "Jetpack unavailable here" : "";
       }
       if (!owned) return;
       const percent = Math.ceil(fuel * 100);
@@ -1122,14 +1231,14 @@
       for (let i = 0; i < floatingBoards.length; i++) floatingBoards[i].setLayer(20 + i);
     };
     let boardWindowId = 0;
-    let lastBoard = null, lastBoardWidth = 550, boardSaveTimer = 0, boardSavingEnabled = false, boardSavingSuspended = false;
+    let lastBoard = null, lastBoardWidth = 550, lastBoardHeight = 368, boardSaveTimer = 0, boardSavingEnabled = false, boardSavingSuspended = false;
     const saveBoardState = () => {
       window.clearTimeout(boardSaveTimer);
       boardSaveTimer = 0;
       if (!boardSavingEnabled || boardSavingSuspended) return;
-      if (lastBoard) lastBoardWidth = lastBoard.width;
+      if (lastBoard) { lastBoardWidth = lastBoard.width; lastBoardHeight = lastBoard.height; }
       try {
-        localStorage.setItem(BOARD_STATE_KEY, JSON.stringify({ version: 1, lastWidth: lastBoardWidth,
+        localStorage.setItem(BOARD_STATE_KEY, JSON.stringify({ version: 1, lastWidth: lastBoardWidth, lastHeight: lastBoardHeight,
           lastUsed: floatingBoards.indexOf(lastBoard), windows: floatingBoards.map((popup) => popup.snapshot()) }));
       } catch { /* Storage may be unavailable or full. */ }
     };
@@ -1155,6 +1264,24 @@
         el.boardScreen.tabIndex = 0;
         el.boardScreen.setAttribute("role", "button");
         el.boardScreen.setAttribute("aria-label", "Toggle Oogatron header and footer");
+        el.boardFilter.title = "Filter activity";
+        el.boardPrev.title = "Previous page";
+        el.boardNext.title = "Next page";
+        for (const edge of ["n", "s", "w", "e", "nw", "ne", "sw", "se"]) {
+          const handle = edge === "se" ? el.boardResize : document.createElement("button");
+          const kind = edge.length === 1 ? "sheet-edge" : "sheet-corner";
+          handle.type = "button";
+          handle.classList.add(kind, kind + "-" + edge);
+          handle.dataset.edge = edge;
+          const side = (edge.includes("n") ? "top" : edge.includes("s") ? "bottom" : "")
+            + (edge.length === 2 ? " " : "") + (edge.includes("w") ? "left" : edge.includes("e") ? "right" : "");
+          if (edge === "w" || edge === "e") {
+            handle.classList.add("board-side");
+            handle.dataset.side = side;
+          }
+          handle.setAttribute("aria-label", "Resize Oogatron from " + side + " with arrow keys");
+          node.append(handle);
+        }
       }
       el.boardFilter.setAttribute("aria-controls", el.boardFilterMenu.id);
       el.boardFilterRepos.setAttribute("aria-controls", el.boardFilterList.id);
@@ -1191,11 +1318,12 @@
         const row = (value, text, checked, all = false) => {
           const label = document.createElement("label"), input = document.createElement("input"), caption = document.createElement("span");
           input.type = "checkbox"; input.checked = checked; input.value = value;
+          if (all) input.indeterminate = !checked && selected.length > 0;
           input.dataset.filterChoice = all ? "all" : "one";
           caption.textContent = text;
           label.append(input, caption); rows.push(label);
         };
-        row("", filterTab === "repos" ? "All repos" : filterTab === "users" ? "All contributors" : "All types", selected === null, true);
+        row("", filterTab === "repos" ? "All repos" : filterTab === "users" ? "All participants" : "All types", selected === null, true);
         for (const entry of filterOptions()) {
           const key = filterKey(entry);
           const label = filterTab === "repos" ? key
@@ -1214,23 +1342,20 @@
           tab.setAttribute("aria-selected", String(active)); tab.tabIndex = active ? 0 : -1;
         }
       };
-      const positionFilters = () => {
-        const screen = el.boardScreen, play = el.boardPause, menu = el.boardFilterMenu;
-        // Match the screen's edges and stop at the play button's bottom.
-        menu.style.left = `${screen.offsetLeft}px`;
-        menu.style.top = `${screen.offsetTop}px`;
-        menu.style.width = `${screen.offsetWidth}px`;
-        menu.style.height = `${play.offsetTop + play.offsetHeight - screen.offsetTop}px`;
-      };
       const showFilters = (open) => {
         el.boardFilterMenu.hidden = !open;
+        if (floatingId) el.boardScreen.inert = open;
+        el.boardScreen.style.visibility = open ? "hidden" : "";
         el.boardFilter.setAttribute("aria-expanded", String(open));
-        if (open) { paintFilters(); positionFilters(); }
+        if (open) {
+          paintFilters();
+          filterTabs.find(tab => tab.dataset.filterTab === filterTab).focus({ preventScroll: true });
+        }
       };
       // Geometry and pointer state belong to this window for this visit.
-      const boardRatio = 550 / 368;
       const width = saved?.width ?? lastBoard?.width ?? lastBoardWidth;
-      const boardWindow = { x: saved?.x ?? 0, y: saved?.y ?? 0, width, height: width / boardRatio, placed: !!saved };
+      const height = saved?.height ?? lastBoard?.height ?? lastBoardHeight;
+      const boardWindow = { x: saved?.x ?? 0, y: saved?.y ?? 0, width, height, placed: !!saved };
       const boardBounds = { left: 0, top: 0, right: 0, bottom: 0 };
       const overlapsBoard = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
       const readBoardBounds = () => {
@@ -1241,7 +1366,6 @@
       const interactBoard = () => {
         if (!floatingId) return;
         lastBoard = controller;
-        lastBoardWidth = boardWindow.width;
         const index = floatingBoards.indexOf(controller);
         if (index >= 0 && index !== floatingBoards.length - 1) {
           floatingBoards.splice(index, 1);
@@ -1254,7 +1378,7 @@
       const paintBoardControls = () => {
         el.board.classList.toggle("board-controls-hidden", controlsHidden);
         el.boardScreen.setAttribute("aria-expanded", String(!controlsHidden));
-        el.boardScreen.title = controlsHidden ? "Show header and footer" : "Hide header and footer";
+        el.boardScreen.title = controlsHidden ? "Drag to move · Click to show controls" : "Drag to move · Click to hide controls";
       };
       const toggleBoardControls = () => {
         if (!board?.floating) return;
@@ -1262,6 +1386,7 @@
         controlsHidden = !controlsHidden;
         showFilters(false);
         paintBoardControls();
+        if (!controlsHidden && boardWindow.y < sheet.windowTop(boardWindow.x)) fitBoard();
         scheduleBoardSave();
       };
       let screenPointer = -1, suppressScreenPick = false;
@@ -1327,24 +1452,32 @@
         e.preventDefault(); e.stopPropagation();
         if (!e.repeat) toggleBoardControls();
       });
-      let boardPointer = -1, boardHandle = null, boardResizing = false;
-      let boardStartX = 0, boardStartY = 0, boardStartLeft = 0, boardStartTop = 0, boardStartWidth = 0;
+      let boardPointer = -1, boardHandle = null, boardResizing = false, boardDragging = false, suppressBoardClick = false;
+      let boardStartX = 0, boardStartY = 0, boardStartLeft = 0, boardStartTop = 0, boardStartWidth = 0, boardStartHeight = 0;
+      const syncBoardAspect = () => {
+        if (board.setAspect(boardWindow.width / (boardWindow.height * BOARD_RATIO))) updateBoard();
+      };
+      // Only the visible part stops under the banner. A hidden heading can slide behind it.
+      let displayInset = 0;
+      const boardTop = x => sheet.windowTop(x) - (controlsHidden ? displayInset : 0);
       const layoutBoard = () => {
-        const w = window.innerWidth, h = window.innerHeight, b = boardWindow;
-        const maxWidth = Math.min(w, h * boardRatio);
-        b.width = Math.min(maxWidth, Math.max(Math.min(260, maxWidth), b.width));
-        b.height = b.width / boardRatio;
+        const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight), b = boardWindow;
+        // Widen columns at the same glyph height. Bound each reader's
+        // bitmap to three times its normal width, including when restoring old saves.
+        const available = Math.max(1, h - sheet.windowTop(0));
+        b.width = Math.min(w, available * BOARD_RATIO * 3, Math.max(260, b.width));
+        b.height = Math.min(available, b.width / BOARD_RATIO, Math.max(260 / BOARD_RATIO, b.width / (3 * BOARD_RATIO), b.height));
         b.x = Math.max(0, Math.min(w - b.width, b.x));
         el.board.style.width = `${b.width}px`;
         el.board.style.height = `${b.height}px`;
         el.board.style.left = `${b.x}px`;
-        el.board.style.setProperty("--board-scale", String(Math.min(b.width, 550) / 440));
-        // The footer may sit below the viewport; keep the black display itself in view.
-        const screenBottom = el.boardScreen.getBoundingClientRect().bottom - el.board.getBoundingClientRect().top;
-        b.y = Math.max(0, Math.min(h - screenBottom, b.y));
+        el.board.style.setProperty("--board-scale", String(Math.min(b.height * BOARD_RATIO, 550) / 440));
+        // The footer may sit below the viewport; keep the display itself in view.
+        const screen = el.boardScreen.getBoundingClientRect(), top = el.board.getBoundingClientRect().top;
+        displayInset = screen.top - top;
+        b.y = Math.max(boardTop(b.x), Math.min(h - (screen.bottom - top), b.y));
         el.board.style.top = `${b.y}px`;
         readBoardBounds();
-        if (!el.boardFilterMenu.hidden) positionFilters();
       };
       const moveBoard = (x, y) => {
         const b = boardWindow, left = b.x, top = b.y;
@@ -1352,7 +1485,7 @@
         b.x = x; b.y = y;
         layoutBoard();
         let dx = b.x - left, dy = b.y - top, movedX = 0, movedY = 0;
-        // Sweep the black display, then slide along contact. A fast pointer must
+        // Sweep the display, then slide along contact. A fast pointer must
         // not jump through a neighbour, and transparent controls are not walls.
         for (let pass = 0; pass < 3 && (dx || dy); pass++) {
           let time = 1, stopX = false, stopY = false;
@@ -1382,28 +1515,44 @@
           dx = stopX ? 0 : dx * (1 - time);
           dy = stopY ? 0 : dy * (1 - time);
         }
-        b.x = left + movedX; b.y = top + movedY;
+        b.x = left + movedX; b.y = Math.max(boardTop(b.x), top + movedY);
         el.board.style.left = `${b.x}px`; el.board.style.top = `${b.y}px`;
         readBoardBounds();
       };
-      const resizeBoard = (width) => {
+      const resizeBoard = (edge, dx, dy, width, height) => {
+        const left = edge.includes("w"), top = edge.includes("n");
+        if (left || edge.includes("e")) width += left ? -dx : dx;
+        if (top || edge.includes("s")) height += top ? -dy : dy;
+        // A vertical edge can grow the reader beyond its initial size. Keep the rows in proportion
+        // by widening only when the column grid reaches its narrowest setting.
         const before = { ...boardWindow }, bounds = { ...boardBounds };
-        const maxWidth = window.innerWidth - boardWindow.x;
-        boardWindow.width = Math.min(maxWidth, Math.max(Math.min(260, maxWidth), width));
+        const bottom = before.y + before.height;
+        height = Math.min(top ? bottom - boardTop(before.x) : Math.max(before.height, window.innerHeight - before.y), height);
+        if (edge === "n" || edge === "s") width = Math.max(width, height * BOARD_RATIO);
+        const right = before.x + before.width;
+        const maxWidth = Math.min(left ? right : window.innerWidth - before.x, window.innerHeight * BOARD_RATIO * 3);
+        boardWindow.width = Math.min(maxWidth, Math.max(260, width));
+        boardWindow.height = height;
+        if (top) {
+          boardWindow.height = BL.math.clamp(boardWindow.height, Math.max(260, boardWindow.width / 3) / BOARD_RATIO, boardWindow.width / BOARD_RATIO);
+          boardWindow.y = bottom - boardWindow.height;
+        }
+        if (left) boardWindow.x = right - boardWindow.width;
         layoutBoard();
         for (const popup of floatingBoards) {
           if (popup === controller || overlapsBoard(bounds, popup.bounds) || !overlapsBoard(boardBounds, popup.bounds)) continue;
-          boardWindow.x = before.x; boardWindow.y = before.y; boardWindow.width = before.width;
+          Object.assign(boardWindow, before);
           layoutBoard();
-          break;
+          return;
         }
+        syncBoardAspect();
       };
       const placeBoard = () => {
         if (!floatingBoards.some(popup => popup !== controller && overlapsBoard(boardBounds, popup.bounds))) return;
         const b = boardWindow, width = boardBounds.right - boardBounds.left, height = boardBounds.bottom - boardBounds.top;
         const offsetX = boardBounds.left - b.x, offsetY = boardBounds.top - b.y;
         const maxX = window.innerWidth - b.width, maxY = window.innerHeight - offsetY - height;
-        const xs = [b.x, 0, maxX], ys = [b.y, 0, maxY];
+        const xs = [b.x, 0, maxX], ys = [b.y, boardTop(0), boardTop(maxX), maxY];
         for (const popup of floatingBoards) {
           if (popup === controller) continue;
           xs.push(popup.bounds.left - width - offsetX - 0.02, popup.bounds.right - offsetX + 0.02);
@@ -1412,7 +1561,7 @@
         const candidate = { left: 0, top: 0, right: 0, bottom: 0 };
         let best = Infinity, bestX = b.x, bestY = b.y;
         for (const x of xs) for (const y of ys) {
-          if (x < 0 || x > maxX || y < 0 || y > maxY) continue;
+          if (x < 0 || x > maxX || y < boardTop(x) || y > maxY) continue;
           const distance = (x - b.x) ** 2 + (y - b.y) ** 2;
           if (distance >= best) continue;
           candidate.left = x + offsetX; candidate.top = y + offsetY;
@@ -1424,71 +1573,94 @@
         layoutBoard();
       };
       const finishBoardPointer = () => {
+        if (boardPointer < 0) return;
         const id = boardPointer, handle = boardHandle;
         boardPointer = -1;
         boardHandle = null;
-        if (handle && handle.hasPointerCapture(id)) handle.releasePointerCapture(id);
-        if (id >= 0) scheduleBoardSave();
+        if (boardDragging) el.board.classList.remove("board-dragging");
+        boardDragging = false;
+        if (handle.hasPointerCapture(id)) handle.releasePointerCapture(id);
+        scheduleBoardSave();
       };
-      const startBoardPointer = (e, resizing) => {
-        if (!board?.floating || boardPointer >= 0 || e.button !== 0 || !e.isPrimary) return;
-        if (!resizing && e.target.closest("button")) return;
+      // Capture on the pressed control so a tap still goes to it. A drag consumes the ensuing
+      // click before the screen, a checkbox label or any of the buttons can act on it.
+      on(el.board, "click", e => {
+        if (!suppressBoardClick || !e.detail && !e.pointerType) return;
+        e.preventDefault(); e.stopImmediatePropagation();
+      }, true);
+      on(el.board, "pointerdown", e => {
+        if (!board?.floating || e.button !== 0) return;
+        if (boardPointer >= 0 || !e.isPrimary) {
+          finishBoardPointer();
+          suppressBoardClick = true;
+          e.preventDefault();
+          return;
+        }
+        suppressBoardClick = false;
         interactBoard();
-        e.preventDefault();
+        // Let the browser scroll a long list by touch or its scrollbar.
+        if (el.boardFilterList.contains(e.target) && (e.pointerType === "touch"
+          || e.target === el.boardFilterList && e.offsetX >= el.boardFilterList.clientWidth)) return;
+        if (!e.target.closest("button, input, label")) e.preventDefault();
         e.stopPropagation();
-        document.activeElement?.blur();
         boardPointer = e.pointerId;
-        boardHandle = resizing ? el.boardResize : el.boardHead;
-        boardResizing = resizing;
+        boardHandle = e.target;
+        boardResizing = !!boardHandle.dataset.edge;
         boardStartX = e.clientX; boardStartY = e.clientY;
         boardStartLeft = boardWindow.x; boardStartTop = boardWindow.y;
-        boardStartWidth = boardWindow.width;
+        boardStartWidth = boardWindow.width; boardStartHeight = boardWindow.height;
         // The locked virtual cursor already captures its synthetic pointer itself.
         if (e.isTrusted) boardHandle.setPointerCapture(e.pointerId);
-      };
-      on(el.boardHead, "pointerdown", (e) => startBoardPointer(e, false));
-      on(el.boardResize, "pointerdown", (e) => startBoardPointer(e, true));
-      on(el.board, "pointerdown", (e) => {
-        if (board?.floating) {
-          interactBoard();
-          if (!e.target.closest("button, input, label")) e.preventDefault();
-        }
       });
-      on(el.board, "pointermove", (e) => {
+      on(el.board, "pointermove", e => {
         if (e.pointerId !== boardPointer) return;
+        const dx = e.clientX - boardStartX, dy = e.clientY - boardStartY;
+        if (!boardDragging) {
+          if (dx * dx + dy * dy < 25) return;
+          boardDragging = suppressBoardClick = true;
+          if (!boardResizing) el.board.classList.add("board-dragging");
+          document.activeElement?.blur();
+        }
         e.preventDefault(); e.stopPropagation();
         if (boardResizing) {
-          // Project the pointer's motion onto the fixed-ratio corner diagonal.
-          const dx = e.clientX - boardStartX, dy = e.clientY - boardStartY;
-          resizeBoard(boardStartWidth + (dx + dy / boardRatio) / (1 + 1 / (boardRatio * boardRatio)));
-        } else {
-          moveBoard(boardStartLeft + e.clientX - boardStartX, boardStartTop + e.clientY - boardStartY);
-        }
+          resizeBoard(boardHandle.dataset.edge, dx, dy, boardStartWidth, boardStartHeight);
+        } else moveBoard(boardStartLeft + dx, boardStartTop + dy);
       });
-      const endBoardPointer = (e) => {
+      const endBoardPointer = e => {
         if (e.pointerId !== boardPointer) return;
-        e.preventDefault(); e.stopPropagation();
+        if (e.type === "lostpointercapture" && e.target !== boardHandle && e.target !== document) return;
+        if (e.type !== "pointerup") suppressBoardClick = true;
+        if (boardDragging) { e.preventDefault(); e.stopPropagation(); }
         finishBoardPointer();
       };
       on(el.board, "pointerup", endBoardPointer);
       on(el.board, "pointercancel", endBoardPointer);
-      on(el.board, "lostpointercapture", endBoardPointer);
-      on(window, "blur", finishBoardPointer);
-      on(window, "resize", () => {
-        if (board?.floating && !panelsHidden) { layoutBoard(); placeBoard(); scheduleBoardSave(); }
-      });
-      on(el.boardResize, "keydown", (e) => {
-        let step;
-        if (e.key === "ArrowLeft" || e.key === "ArrowUp") step = -20;
-        else if (e.key === "ArrowRight" || e.key === "ArrowDown") step = 20;
-        else return;
+      // A refreshed filter can remove the pressed row. Capture loss then targets the document.
+      on(document, "lostpointercapture", endBoardPointer);
+      const cancelBoardPointer = () => {
+        if (boardPointer >= 0) suppressBoardClick = true;
+        finishBoardPointer();
+      };
+      on(window, "blur", cancelBoardPointer);
+      on(document, "visibilitychange", () => { if (document.hidden) cancelBoardPointer(); });
+      const fitBoard = () => {
+        if (board?.floating && !panelsHidden) { layoutBoard(); placeBoard(); syncBoardAspect(); scheduleBoardSave(); }
+      };
+      on(window, "resize", fitBoard);
+      const resizeByKey = e => {
+        const dx = e.key === "ArrowLeft" ? -20 : e.key === "ArrowRight" ? 20 : 0;
+        const dy = e.key === "ArrowUp" ? -20 : e.key === "ArrowDown" ? 20 : 0;
+        if (!dx && !dy) return;
         e.preventDefault(); e.stopPropagation();
         interactBoard();
-        resizeBoard(boardWindow.width + step);
+        resizeBoard(e.target.dataset.edge, dx, dy, boardWindow.width, boardWindow.height);
         scheduleBoardSave();
-      });
+      };
+      for (const handle of node.querySelectorAll("[data-edge]")) on(handle, "keydown", resizeByKey);
       const paintBoardPause = () => {
-        el.boardPause.setAttribute("aria-label", board.paused ? "Resume screen cycling" : "Pause screen cycling");
+        const label = board.paused ? "Resume screen cycling" : "Pause screen cycling";
+        el.boardPause.setAttribute("aria-label", label);
+        if (floatingId) el.boardPause.title = label;
         el.boardPause.setAttribute("aria-pressed", String(board.paused));
       };
       const paintBoard = () => {
@@ -1496,11 +1668,13 @@
         if (board.reader) return;
         const src = board.canvas, screen = el.boardScreen;
         if (screen.width !== src.width || screen.height !== src.height) {
-          screen.width = src.width;
-          screen.height = src.height;
+          if (screen.width !== src.width) screen.width = src.width;
+          if (screen.height !== src.height) screen.height = src.height;
           screen.style.setProperty("--board-ratio", String(src.width / src.height));
         }
-        screen.getContext("2d").drawImage(src, 0, 0);
+        const context = screen.getContext("2d");
+        if (floatingId) context.clearRect(0, 0, screen.width, screen.height);
+        context.drawImage(src, 0, 0);
         el.boardCaption.textContent = board.caption;
         el.boardNote.textContent = board.note || "";
         el.boardNote.hidden = !!board.floating || !board.note;
@@ -1521,7 +1695,7 @@
           if (i < links.length) { a.href = links[i].href; a.textContent = links[i].label; }
         }
         if (board.floating || board.carousel) paintBoardPause();
-        if (board.floating) {
+        if (board.floating && board.filters) {
           el.boardRollup.checked = board.rollup;
           el.boardFilter.dataset.active = String(board.rollup || board.filters.repos !== null || board.filters.users !== null || board.filters.types !== null);
           if (!el.boardFilterMenu.hidden && filterShown !== board.filterVersion) paintFilters();
@@ -1541,8 +1715,15 @@
           el.boardDots.hidden = el.boardPrev.hidden = el.boardNext.hidden = !board.floating && board.count < 2;
           el.boardPrev.disabled = el.boardNext.disabled = board.count < 2;
         }
-        for (const dot of el.boardDots.children) dot.setAttribute("aria-current", String(+dot.dataset.page === board.index));
-        if (!el.boardFilterMenu.hidden) positionFilters();
+        for (const dot of el.boardDots.children) {
+          const page = +dot.dataset.page;
+          dot.setAttribute("aria-current", String(page === board.index));
+          if (floatingId) {
+            dot.title = board.pageCaption(page);
+            dot.setAttribute("aria-label", dot.title);
+          }
+        }
+        if (floatingId) el.boardCaption.title = el.boardCaption.textContent;
         if (floatingId) scheduleBoardSave();
       };
       const openBoard = (next) => {
@@ -1570,7 +1751,8 @@
         if (board.floating) {
           paintBoardControls();
           boardCenter.prepend(el.boardCaption);
-          el.boardHead.insertBefore(el.boardDots, el.boardHead.lastElementChild);
+          boardNav.prepend(el.boardPause);
+          boardCenter.prepend(el.boardDots);
         } else if (board.carousel) {
           el.boardScreen.before(el.boardCaption);
           boardCenter.prepend(el.boardPause);
@@ -1582,10 +1764,10 @@
           boardCenter.prepend(el.boardCaption);
           boardNav.after(el.boardDots);
         }
-        el.boardCaption.hidden = !!board.floating || !!board.hideCaption;
+        el.boardCaption.hidden = !!board.hideCaption;
         el.boardPause.hidden = !board.floating && !board.carousel;
         el.boardResize.hidden = !board.floating;
-        el.boardFilter.hidden = !board.floating;
+        el.boardFilter.hidden = !board.floating || !board.filters;
         showFilters(false);
         el.boardHelp.hidden = !!board.floating || !board.help;
         el.boardHelp.textContent = board.help;
@@ -1607,7 +1789,7 @@
             document.activeElement?.blur();
           } else el.board.showModal();
         }
-        if (board.floating) { layoutBoard(); placeBoard(); }
+        if (board.floating) { layoutBoard(); placeBoard(); syncBoardAspect(); }
       };
       const closeBoard = () => {
         finishScreenPointer(true); finishBoardPointer();
@@ -1617,7 +1799,7 @@
         closing?.reader?.remove();
         if (el.board.open) el.board.close();
         if (floatingId) {
-          if (lastBoard === controller) { lastBoardWidth = boardWindow.width; lastBoard = null; }
+          if (lastBoard === controller) { lastBoardWidth = boardWindow.width; lastBoardHeight = boardWindow.height; lastBoard = null; }
           for (const off of boardListeners) off();
           boardListeners.length = 0;
           closing?.dispose();
@@ -1676,6 +1858,7 @@
         const next = e.key === "Home" ? 0 : e.key === "End" ? filterTabs.length - 1
           : (current + (e.key === "ArrowRight" ? 1 : filterTabs.length - 1)) % filterTabs.length;
         filterTab = filterTabs[next].dataset.filterTab;
+        el.boardFilterList.scrollTop = 0;
         paintFilters();
         filterTabs[next].focus();
       });
@@ -1719,7 +1902,7 @@
         else if (button.dataset.action === "board-prev") pageBoard(-1);
         else if (button.dataset.action === "board-next") pageBoard(1);
         else if (button.dataset.action === "board-filter") showFilters(el.boardFilterMenu.hidden);
-        else if (button.dataset.action === "board-filter-done") showFilters(false);
+        else if (button.dataset.action === "board-filter-done") { showFilters(false); el.boardFilter.focus({ preventScroll: true }); }
         else if (button.dataset.action === "board-pause" && (board?.floating || board?.carousel)) {
           board.setPaused(!board.paused);
           paintBoardPause();
@@ -1727,7 +1910,7 @@
         }
       });
       const controller = {
-        open: openBoard, close: closeBoard, update: updateBoard,
+        open: openBoard, close: closeBoard, update: updateBoard, fit: fitBoard,
         setHidden(on) {
           if (el.board.hidden === on) return;
           finishScreenPointer(true); finishBoardPointer();
@@ -1739,13 +1922,15 @@
             updateBoard();
             layoutBoard();
             placeBoard();
+            syncBoardAspect();
           }
         },
         escape() { if (!el.boardFilterMenu.hidden) showFilters(false); else closeBoard(); },
         bounds: boardBounds,
         setLayer(layer) { el.board.style.zIndex = String(layer); },
         get width() { return boardWindow.width; },
-        snapshot() { return { x: boardWindow.x, y: boardWindow.y, width: boardWindow.width, screen: board.view, paused: board.paused, filters: board.filters, rollup: board.rollup, controlsHidden }; },
+        get height() { return boardWindow.height; },
+        snapshot() { return { x: boardWindow.x, y: boardWindow.y, width: boardWindow.width, height: boardWindow.height, screen: board.view, paused: board.paused, filters: board.filters, rollup: board.rollup, controlsHidden }; },
         dispose() {
           closeBoard();
           for (const off of boardListeners) off();
@@ -1776,6 +1961,7 @@
       boardSavingSuspended = true;
       if (saved) {
         lastBoardWidth = saved.lastWidth;
+        lastBoardHeight = saved.lastHeight ?? lastBoardWidth / BOARD_RATIO;
         for (const entry of saved.windows) openFloatingBoard(next, entry);
         lastBoard = floatingBoards[saved.lastUsed] || null;
       }
@@ -2001,14 +2187,7 @@
       else if (b.dataset.action === "account-login") BL.net.login();
       else if (b.dataset.action === "account-logout") BL.cloudPanel?.signOutFrom ? BL.cloudPanel.signOutFrom(b, () => BL.net.logout()) : BL.net.logout();
       else if (b.dataset.action === "account-rejoin") BL.net.rejoin();
-      // In a hosted chat the row is the chat's footer (`showAccount`): its microphone, its stage and its way out.
-      else if (BL.chatCall?.room && b.dataset.action === "account-mute") BL.chatCall.media.mute();
-      else if (BL.chatCall?.room && b.dataset.action === "account-voice") BL.chatCall.media.join();
-      else if (BL.chatCall?.room && b.dataset.action === "account-voice-leave") BL.chatCall.media.leave();
-      else if (b.dataset.action === "account-chat-end") BL.cloudPanel?.endChat(b);
-      else if (b.dataset.action === "account-chat-leave") BL.cloudPanel?.leaveChat(b);
-      else if (b.dataset.action === "account-voice" || b.dataset.action === "account-mute" || b.dataset.action === "rail-mic") BL.voice.toggle();
-      else if (b.dataset.action === "account-voice-leave") BL.voice.leave();
+      else if (b.dataset.action === "rail-mic") BL.voice.toggle();
       else actionHandler && actionHandler(b.dataset.action);
     });
     // A game's side panels fold away and come back from a tab on the screen's edge: a `data-fold`
@@ -2156,28 +2335,32 @@
       return tooltip;
     };
     const tooltip = createTooltip(el.tooltip, el.tooltipText, el.tooltipHealth, el.tooltipHealthFill);
+    // A hint follows the scene's current action. Return the one hint node to its home when hidden so the
+    // next visit can still find it and the log contains only live messages.
+    const hintLine = makeLine("message-hint");
+    const removeHint = () => {
+      window.clearTimeout(hintTimer);
+      window.clearTimeout(hintHideTimer);
+      el.hint.classList.remove("show");
+      el.hint.hidden = true;
+      if (hintLine.parentNode) { el.messageStack.append(el.hint); hintLine.remove(); }
+    };
+    hintLine.dismissMessage = removeHint;
+    const hideHint = () => {
+      window.clearTimeout(hintTimer);
+      window.clearTimeout(hintHideTimer);
+      el.hint.classList.remove("show");
+      hintHideTimer = window.setTimeout(removeHint, MESSAGE_FADE_MS);
+    };
     const hint = (text, ms = 4200) => {
       window.clearTimeout(hintTimer);
       window.clearTimeout(hintHideTimer);
       el.hint.textContent = BL.controls.words(text);
       el.hint.hidden = false;
-      el.messageStack.append(el.hint);
+      hintLine.children[1].append(el.hint);
+      $("message-log").append(hintLine);
       el.hint.classList.add("show");
-      hintTimer = window.setTimeout(() => {
-        el.hint.classList.remove("show");
-        hintHideTimer = window.setTimeout(() => {
-          if (!el.hint.classList.contains("show")) el.hint.hidden = true;
-        }, MESSAGE_FADE_MS);
-      }, ms);
-    };
-    // Takes the hint down now: a scene whose state moved on (a race starting) does not leave garage advice up.
-    const hideHint = () => {
-      window.clearTimeout(hintTimer);
-      window.clearTimeout(hintHideTimer);
-      el.hint.classList.remove("show");
-      hintHideTimer = window.setTimeout(() => {
-        if (!el.hint.classList.contains("show")) el.hint.hidden = true;
-      }, MESSAGE_FADE_MS);
+      hintTimer = window.setTimeout(hideHint, ms);
     };
     const selectTab = (name) => sheet.selectTab(name);
     const foldPanels = () => sheet.fold();
@@ -2210,15 +2393,6 @@
       if (!closed && !(escapeHeld?.() && !e.target.closest?.(".sheet"))) closed = sheet.escape();
       if (closed) { e.preventDefault(); e.stopImmediatePropagation(); }
     }, true);
-    let presetHandler = null;
-    for (const b of el.presets) if (!b.closest(".hub-presets")) b.title = "Camera viewpoint · releases character control";
-    for (const b of el.presets) on(b, "click", () => {
-      b.blur();
-      presetHandler && presetHandler(b.dataset.preset);
-    });
-    const onPreset = (fn) => {
-      presetHandler = fn;
-    };
     // End this visit; the attached sheet rows belong to the page.
     const dispose = () => {
       BL.destinationMap.disconnect(mapProvider);
@@ -2227,8 +2401,7 @@
       finishPrimary(true);
       finishWeapon(true);
       finishAttack(true);
-      window.clearTimeout(hintTimer);
-      window.clearTimeout(hintHideTimer);
+      removeHint();
       window.clearTimeout(copyTimer);
       for (const off of listeners) off();
       listeners.length = 0;
@@ -2236,8 +2409,6 @@
       if (liveRows === rosterRows) liveRows = liveOnline = null;
       if (liveDonors === bananas.refresh) liveDonors = null;
       // Page-owned roster and donation rows remain attached; the next visit reconciles their contents.
-      el.hint.classList.remove("show");
-      el.hint.hidden = true;
       tooltip.hide();
       modePointer = -1;
       setGorilla(null);
@@ -2265,13 +2436,13 @@
       renew(signal) {
         const next = create({ roster, healthEnabled, signal, escapeHeld });
         next.tooltip.setVisibility(this.tooltip.visibility);
-        next.onAction(actionHandler); next.onPreset(presetHandler);
+        next.onAction(actionHandler);
         Object.defineProperties(this, Object.getOwnPropertyDescriptors(next));
         return this;
       },
-      el, genesis, showGenesisPortal, openReader, closeReader, openFeed, openRecipe, closeRecipe, dismissOutside, openBoard, closeBoard, updateBoard, restoreBoards, setPanelsHidden, foldPanels, setRosterRow, setStats, setAct, setMode, setWeaponSkin, setDestinations, setMapViews, setGorilla, setGorillaSmashPower, setDetachedView, fadeDetachedName, setAreaLabel, setPrimary, setWeapon, setMagazine, setJetpack, setSubtitle, onAction, toast, toastShown, chat: chatLine, tooltip, hint, hideHint, letterSign, selectTab, onPreset, setPileValueVisible, dispose };
+      el, genesis, showGenesisPortal, openReader, closeReader, openFeed, openRecipe, closeRecipe, dismissOutside, openBoard, closeBoard, updateBoard, restoreBoards, setPanelsHidden, foldPanels, setRosterRow, setStats, setAct, setMode, setWeaponSkin, setDestinations, setMapViews, setGorilla, setGorillaSmashPower, setDetachedView, fadeDetachedName, setAreaLabel, setPrimary, setWeapon, setMagazine, setJetpack, setSubtitle, onAction, toast, toastShown, chat: chatLine, tooltip, hint, hideHint, letterSign, selectTab, setPileValueVisible, dispose };
   };
-  // Detached panels can be visible together. Each has a view of the same account and voice state.
+  // The menu and classic banner share the account actions. The sheet keeps one set of session controls.
   const ROOM_WORDS = { replaced: "open in another tab", full: "island full" };
   // What voice needs cannot change in a page's life: worked out once, so the button can name what this browser lacks
   // before the visitor is asked to join.
@@ -2283,29 +2454,11 @@
     }
     return voiceSupportReason;
   };
-  const accountPrefixes = [""];
-  for (const slot of document.querySelectorAll("[data-account-copy]")) {
-    const prefix = slot.dataset.accountCopy + "-";
-    const copy = $("account").cloneNode(true);
-    copy.id = prefix + copy.id;
-    for (const child of copy.querySelectorAll("[id]")) child.id = prefix + child.id;
-    slot.replaceWith(copy);
-    accountPrefixes.push(prefix);
-  }
-  let accountPickers = null;
-  const accountFields = new Map();
-  const fieldsFor = (id) => {
-    if (!accountFields.has(id)) accountFields.set(id, accountPrefixes.map((prefix) => $(prefix + id)));
-    return accountFields.get(id);
-  };
+  let accountPicker = null;
   const writeAccount = (id, key, value) => {
-    for (const el of fieldsFor(id)) {
-      if (el[key] !== value) el[key] = value;
-    }
+    const el = $(id);
+    if (el[key] !== value) el[key] = value;
   };
-  // The banner's own Sign in, which turns into Sign out, in sight without a panel open: its `data-action` is whichever of
-  // the account row's two applies, so a scene's HUD presses it as it presses the row's. Found when first asked for, as
-  // nothing here reads the document at load.
   let accountTopNode = null;
   const accountTop = () => accountTopNode || (accountTopNode = $("account-top"));
   let bellTopNode = null;
@@ -2324,12 +2477,11 @@
     if (!recipe.open) recipe.showModal();
   };
   const showAccount = (state) => {
-    if (!accountPickers) accountPickers = accountPrefixes.map((prefix) => {
-      const picker = BL.microphonePicker.create();
-      $(prefix + "account-mute").after(picker.button);
-      return picker;
-    });
-    // The name carries no count of who is online (the Online Oogas tab's title says it): only the room's own trouble.
+    const button = $("account-mute");
+    if (!accountPicker) {
+      accountPicker = BL.microphonePicker.create({ reserve: true });
+      button.after(accountPicker.button);
+    }
     const { backend, me, room } = state;
     const live = !!me && room === "live", words = live ? "" : ROOM_WORDS[room] || "";
     const top = accountTop(), topTip = me ? `Signed in as ${me.display} · Sign out` : state.openJoining ? "Sign in with GitHub" : "Sign in with GitHub · needs your own Ooga";
@@ -2340,43 +2492,16 @@
       top.dataset.signed = String(!!me);
       top.dataset.action = me ? "account-logout" : "account-login";
     }
-    writeAccount("account", "hidden", !backend);
-    writeAccount("account-name", "textContent", me ? me.display : "");
-    writeAccount("account-name", "hidden", !me);
-    writeAccount("account-login", "hidden", !!me);
-    writeAccount("account-logout", "hidden", !me);
-    writeAccount("account-room", "textContent", words);
-    writeAccount("account-room", "hidden", !me || !words);
-    writeAccount("account-rejoin", "hidden", !me || !ROOM_WORDS[room]);
-    // In a hosted chat every tab's buttons are the chat's, as Ooga Chat's tabs have them (ooga-chat-panels.js): the
-    // chat's microphone, Join voice or Leave voice on its stage, then End chat for its host or Leave chat for anyone
-    // else; the name and Sign out stay under them.
-    const calls = BL.chatCall, chat = me && calls && calls.room || null;
-    for (const picker of accountPickers) picker.update(chat ? calls.media : BL.voice, !!me && (chat || live && !state.copy));
-    writeAccount("account-chat-end", "hidden", !chat || chat.you?.rank !== "host");
-    writeAccount("account-chat-leave", "hidden", !chat || chat.you?.rank === "host");
-    for (const row of fieldsFor("account")) if (row.dataset.chat !== String(!!chat)) row.dataset.chat = String(!!chat);
-    if (chat) {
-      const v = calls.state.voice, you = chat.you || {}, speaker = v.role === "speaker", host = you.rank === "host";
-      const may = speaker || v.busy || you.speak === "eligible" || !!v.elsewhere;
-      writeAccount("account-mute", "hidden", !may);
-      writeAccount("account-mute", "disabled", !speaker || v.busy);
-      writeAccount("account-mute", "title", "");
-      for (const el of fieldsFor("account-mute")) BL.nativeIcons.label(el, speaker && !v.muted ? "Mute" : "Unmute");
-      const mic = speaker && !v.busy ? v.muted ? "muted" : "live" : "", pressed = String(speaker && v.muted);
-      for (const button of fieldsFor("account-mute")) {
-        if (button.getAttribute("aria-pressed") !== pressed) button.setAttribute("aria-pressed", pressed);
-        if (button.dataset.mic !== mic) button.dataset.mic = mic;
-      }
-      writeAccount("account-voice", "hidden", speaker || !may);
-      writeAccount("account-voice", "textContent", v.busy ? "Joining…" : "Join voice");
-      writeAccount("account-voice", "disabled", v.busy);
-      writeAccount("account-voice", "title", "");
-      // A host stays on the stage while hosting (chat-hosts.js): Mute, never Leave voice.
-      writeAccount("account-voice-leave", "hidden", !speaker || host);
-      for (const row of fieldsFor("account")) if (row.dataset.live !== String(live)) row.dataset.live = String(live);
-      return;
-    }
+    const classic = document.body.dataset.ui === "classic";
+    writeAccount("account-login", "hidden", !classic || !backend || !!me);
+    writeAccount("account-logout", "hidden", !classic || !me);
+    writeAccount("account-rejoin", "hidden", !me || !words);
+    writeAccount("account-rejoin", "title", words);
+    const chat = BL.chatCall?.room;
+    accountPicker.update(chat ? BL.chatCall.media : BL.voice, !!chat || live, !!chat);
+    if (!chat) writeAccount("account-react", "disabled", !live || !state.reactions);
+    // The hosted stage and the older audience relay have their own eligibility rules (cloud-panel.js).
+    if (chat || BL.cloudPanel?.relay()) return;
     const voice = BL.voice.stats;
     const iceBlocked = voice.error === BL.voice.ICE_BLOCKED;
     const voiceFailure = iceBlocked ? voice.error : voice.returning ? voice.micError : voice.enabled ? "" : voice.error || voice.micError;
@@ -2385,17 +2510,19 @@
     // voice. In voice the microphone is Mute or Unmute in Ooga Chat's colours (green while live, red while muted), says
     // Reconnecting voice while a dropped voice comes back (still setting the mute it lands with), and says why a
     // returning visitor's voice failed rather than offering an unexplained Unmute.
-    const inVoice = voice.enabled || voice.returning || voice.reconnecting, micOn = inVoice && !reason;
+    const showControls = live || backend && !classic;
+    // A returning visitor's first pointerup starts listening before the click. Keep that click and
+    // a recovering speaker's choice of how to land available while their connection is joining.
+    const resuming = voice.returning || voice.reconnecting, inVoice = voice.enabled || resuming;
+    const micOn = live && inVoice && !reason && (!voice.joining || resuming);
     const failed = micOn && !voice.reconnecting && voiceFailure, asMic = micOn && !voice.reconnecting && !voiceFailure;
-    // On a chat's island (chat-copy.js) the island's voice waits paused: its controls step aside for the chat's.
-    const copy = !!state.copy;
-    writeAccount("account-mute", "hidden", !live || copy);
+    writeAccount("account-mute", "hidden", !showControls);
     writeAccount("account-mute", "disabled", !micOn);
     const muteWords = micOn && voice.reconnecting ? "Reconnecting voice" : failed ? `Voice: ${voiceFailure}` : asMic && !voice.muted ? "Mute" : "Unmute";
-    for (const el of fieldsFor("account-mute")) BL.nativeIcons.label(el, muteWords);
-    writeAccount("account-voice", "hidden", !live || inVoice || copy);
-    writeAccount("account-voice", "textContent", reason ? reason : voice.joining ? "Joining…" : voiceFailure ? `Voice: ${voiceFailure}` : "Join voice");
-    writeAccount("account-voice", "disabled", !!reason);
+    BL.nativeIcons.label(button, muteWords);
+    writeAccount("account-voice", "hidden", !showControls);
+    writeAccount("account-voice", "textContent", inVoice ? "Leave voice" : reason ? reason : voice.joining ? "Joining…" : voiceFailure ? `Voice: ${voiceFailure}` : "Join voice");
+    writeAccount("account-voice", "disabled", !live || !inVoice && (voice.joining || !!reason));
     // A blocked WebRTC explains itself in a tooltip, and only while it is the reason: a VPN's leak protection is what
     // usually does it, by turning off non-proxied UDP (Brave's "WebRTC IP handling policy").
     const voiceTip = iceBlocked
@@ -2403,14 +2530,9 @@
       : "";
     writeAccount("account-voice", "title", inVoice ? "" : voiceTip);
     writeAccount("account-mute", "title", failed ? voiceTip : "");
-    writeAccount("account-voice-leave", "hidden", !live || !inVoice || copy);
-    const pressed = String(asMic && voice.muted), onlineDot = String(live);
-    for (const row of fieldsFor("account")) if (row.dataset.live !== onlineDot) row.dataset.live = onlineDot;
-    const mic = asMic ? voice.muted ? "muted" : "live" : "";
-    for (const button of fieldsFor("account-mute")) {
-      if (button.getAttribute("aria-pressed") !== pressed) button.setAttribute("aria-pressed", pressed);
-      if (button.dataset.mic !== mic) button.dataset.mic = mic;
-    }
+    const pressed = String(asMic && voice.muted), mic = asMic ? voice.muted ? "muted" : "live" : "";
+    if (button.getAttribute("aria-pressed") !== pressed) button.setAttribute("aria-pressed", pressed);
+    if (button.dataset.mic !== mic) button.dataset.mic = mic;
   };
   // The microphone's note (#181), page-level as the account line is: muted in voice, it stays until unmuted;
   // alone in voice (nobody here to hear, so the microphone is held off), it says so until someone comes; held (Ooga Chat's
@@ -2437,11 +2559,11 @@
     const note = $("mic-note"), den = $("poker-now"), music = den && !den.hidden ? den : $("keep-now");
     const playing = music && !music.hidden;
     if (!micRow || document.body.dataset.ui !== "next") return;
-    const noted = note.offsetWidth > 0;
-    if (!noted && !playing) { placeDuel(0); return; }
-    // Size the two as one column. Only the first item sits in the rail.
-    const w = Math.max(note.offsetWidth, playing ? music.offsetWidth : 0);
-    const h = (playing ? music : note).offsetHeight, { left, right, width } = micRow, gap = 12, mid = width / 2;
+    const pet = $("pet-note"), noted = note.offsetWidth > 0;
+    if (!noted && !playing && pet.hidden) { placeDuel(0); return; }
+    // Size the controls as one column. Only the first item sits in the rail.
+    const w = Math.max(note.offsetWidth, pet.offsetWidth, playing ? music.offsetWidth : 0);
+    const h = (playing ? music : noted ? note : pet).offsetHeight, { left, right, width } = micRow, gap = 12, mid = width / 2;
     const fits = right - left - 2 * gap >= w, centred = mid - w / 2 >= left + gap && mid + w / 2 <= right - gap;
     const row = fits ? "banner" : "below", x = `${fits && !centred ? (left + right) / 2 : mid}px`;
     const y = fits ? (micRow.top + micRow.bottom - h) / 2 : micRow.below;
@@ -2453,7 +2575,9 @@
     if (playing) place(music, y + "px");
     const noteTop = playing ? y + h + 5 : y;
     if (noted) place(note, noteTop + "px");
-    placeDuel(noted ? noteTop + note.offsetHeight : y + h);
+    const petTop = noted ? noteTop + note.offsetHeight + 6 : noteTop;
+    if (!pet.hidden) place(pet, petTop + "px");
+    placeDuel(!pet.hidden ? petTop + pet.offsetHeight : noted ? noteTop + note.offsetHeight : y + h);
   };
   // Why the microphone's last try failed. Voices the browser will not play yet (`blocked`) are no failure of it.
   const micFailure = (voice) => voice.micWanted || voice.joining ? "" : voice.micError || (voice.blocked ? "" : voice.error) || "";
@@ -2489,7 +2613,7 @@
     note.dataset.look = look;
     note.disabled = look !== "join" && look !== "failed";
     if (shown && look !== "on") note.hidden = false;
-    else if (shown && was && !note.hidden) micTimer = window.setTimeout(() => { note.hidden = true; }, MIC_ON_MS);
+    else if (shown && was && !note.hidden) micTimer = window.setTimeout(() => { note.hidden = true; placeMic(); }, MIC_ON_MS);
     else note.hidden = true;
     placeMic();
   };
@@ -2676,5 +2800,5 @@
     const clear = () => { for (const r of pool) r.li.remove(); pool.length = 0; };
     return { set, clear };
   };
-  BL.hud = { REFUSALS, tooltipFloor: 0, toastShown, chat: chatLine, clearChat, create, renderIcon, renderFaceIcon, renderBodyIcon, faceScores, signLettering, showAccount, openRecipe: showRecipe, showMic, showMicButton, placeMic, showVoices, showLevels, setDonationStats, donationValueText, toast, offerReload, offerUpdate, holdRow, leaveTo, STATE_LABELS, statusFor, voiceWords };
+  BL.hud = { REFUSALS, tooltipFloor: 0, toastShown, clearToast, chat: chatLine, clearChat, create, renderIcon, renderFaceIcon, renderBodyIcon, faceScores, signLettering, showAccount, openRecipe: showRecipe, showMic, showMicButton, placeMic, showVoices, showLevels, setDonationStats, donationValueText, toast, offerReload, offerUpdate, holdRow, leaveTo, STATE_LABELS, statusFor, voiceWords };
 })();

@@ -1,4 +1,49 @@
-# Character submission bundles
+# Standalone character updates
+
+Only maintainers change the island's character files. A player's PR is refused, even
+for their own Ooga in the cast, and stays open. The App comments with a message the player can give their clanker to move
+the Ooga and those changes to [their own repository](make-your-ooga.md#10-your-own-character-repository).
+A player has one such notice, on their newest refused PR, covering all of them; an older
+one is edited to point to it.
+
+A maintainer's changes go through the original PR against `rock`. Start in draft, change only
+`src/characters/<login>.js` files and mark the PR ready when it is finished.
+Plain data, display names and custom code all follow this path. The checker
+reads every revision as text and leaves the PR open even on failure. A push
+without a PR submits nothing. If the change includes unrelated files, split it.
+For a rejected earlier revision, start a fresh branch with just the corrected file.
+
+- **Character intake** checks the author, history, source, hosting eligibility
+  and registry. The exact reviewed files land, so include the owning GitHub
+  login explicitly whenever the handle differs. Identity checks run separately.
+- **Character bundle safety** keeps its existing branch protection name.
+  It waits for Watchtower's clean verdict and security report for the current
+  commit from the pinned maintainer account. A new commit needs its own review.
+  A request for changes from an operator blocks queueing.
+- The maintainer's Watchtower job rechecks the PR, App statuses, review and CI
+  before adding the original PR to the merge queue. Use the `hold` label to
+  pause it. If the queue needs a branch update, update from `rock` and wait
+  for fresh checks. Merging and deploying remain separate.
+- [Maintainer overrides](#maintainer-override-prs) and verified account
+  migrations keep their separate rules. Equipment publishing is unchanged.
+
+## Switching the coordinator
+
+After the workflow lands, confirm all three legacy manifests are empty.
+If any still holds work, reconcile it first. Set the repository variable
+`CHARACTER_STANDALONE_PRS=true` before turning `CHARACTER_BUNDLES_ENABLED`
+off. The standalone setting takes precedence. Keep the existing App and
+required checks in place. Watchtower needs its standalone character queue
+rule on the maintainer machine. Review signals and scheduled checks recover
+missed events, including fork reviews. They never create batches, rewrite
+source branches or close submissions; the notice on a refused player's PR is their only comment. To roll back, enable the bundle
+coordinator first and disable standalone mode only after reconciling open
+submissions.
+
+## Legacy batch mode
+
+The batch procedures below apply only when standalone mode is off. The
+hosting limits, source checks and operator identities apply in both modes.
 
 GitHub Actions keeps three PRs open against `rock`, each title saying how many characters wait in it:
 
@@ -6,20 +51,35 @@ GitHub Actions keeps three PRs open against `rock`, each title saying how many c
 |---|---|---|
 | [Batch] Character data updates | Bounded literal character data in the documented wrapper | First successful run after the next full hour (UTC) |
 | [Batch] Character updates · maintainer review required | Custom code that passes the preliminary screen and ownership checks | w-s-bitcoin or 2140data approves the current head, then an authorized human merges |
-| [Batch] Character display names · maintainer review required | Operator-submitted display names matching the existing GitHub owner; all other bytes unchanged | Same exact-head approval and manual merge as custom code |
+| [Batch] Character display names · Watchtower review and auto-merge | Operator-submitted display names matching the existing GitHub owner; all other bytes unchanged | Watchtower reviews the current head and queues it after checks pass |
 
-The automation never merges the manual or rename lanes. A queued update invalidates old
-approval; operator requests for changes block every lane. After a PR
+Custom code always needs a human merge. Each new head needs fresh review
+where required. Operator requests for changes block every lane. After a PR
 merges, its replacement opens. An idle PR has a small
 `.github/character-bundles/<lane>.json` manifest as its only change, since GitHub
 cannot open a PR with an identical tree. Valid empty bundles pass identity
 validation but keep their merge gates pending; the automatic merger also refuses them. The first
 submission to a reused data placeholder starts its UTC hour (the lane keeps its `daily` id and branch names).
 
-Where the repository variable `CHARACTER_OPEN_JOINING` is `true`, a PR that adds a new character is refused with
-how to join instead: players join by signing in ([open-joining.md](open-joining.md)). Maintainers may still add one.
+## Which designs can be hosted here
+
+The cast through [#1175](https://github.com/OogaBoogaX/oogaboogaland/pull/1175), including
+Nobyar (Raybon), stays hosted here, and maintainers can still change it. Its owners publish
+their changes from their own repositories. `HOSTED_CAST` pins that tree. Later
+automatic contributor defaults do not expand it. This limit applies to maintainers,
+overrides and revalidation of queued revisions. Deletion remains available.
+A [verified account rename](account-rename-operator-path.md) carries the exception
+to the same owner under their new login. The operator records the first handle in
+`FORMER` before the file moves. A new holder of the old login gains no exception.
+
+Publish every custom Ooga, and every change to one, from [your own repository](make-your-ooga.md#10-your-own-character-repository).
+This covers plain data, custom code and baked JSON. With `CHARACTER_OPEN_JOINING=true`,
+join by signing in. Otherwise a new player can send only a joining file named for their
+login containing `handle`, `joined` and `lastCommit`.
 
 ## Intake and ownership
+
+The following describes legacy batch intake. See [standalone character updates](#standalone-character-updates) for current submissions.
 
 Open human- and AI-authored source PRs as **drafts** once the work has its first
 commit, and keep them draft while implementation is in progress, committing and
@@ -134,8 +194,19 @@ using the same indentation, LF line endings and a trailing comma. Its new value
 must exactly match the existing `github` (or `handle` when `github` is absent).
 The stable handle, owner, appearance, dates, hooks and all other bytes stay intact.
 New characters, code edits, identity changes and ordinary contributor submissions
-keep their existing lanes. The rename bundle still needs current-head operator
-approval and is never automatically merged.
+keep their existing lanes.
+
+For a nonempty display-name batch, the coordinator accepts the latest Watchtower
+report from `w-s-bitcoin` with the pinned account ID and current Maintain/Admin
+permission. The review must be a comment with a single clean verdict. Its commit
+and Watchtower marker must both match the current head. The existing manual path
+with an operator's approval of that head remains available.
+
+The maintainer's local Watchtower job queues only the App's display-name batch
+with that clean report, passing character checks and green CI. A human approval
+alone never triggers automatic queueing. Add `hold` before queueing to pause it.
+A branch update requires a fresh review. Actual account migrations follow the
+[separate operator process](account-rename-operator-path.md).
 
 An identical rename previously queued in the manual bundle can move to this lane
 when its author, base blob and complete file hash match. The bot restores only
@@ -430,7 +501,7 @@ running, without bundle or page mutations.
 
 ## Maintainer override PRs
 
-A maintainer can make any character change in an ordinary PR: corrections,
+A maintainer can repair the grandfathered cast in an ordinary PR: corrections,
 reverts, additions, deletions, renames and identity corrections, including
 replacing a malformed or hostile file and a competing queued version that a
 contributor's fork does not let us edit. To opt in:

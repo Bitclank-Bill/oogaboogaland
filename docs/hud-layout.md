@@ -14,20 +14,22 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
   views, a game's buttons), the strip follows it on the same row, or goes under it. The title, the zone line, the clock
   and the block height are gone from the screen; the menu says where the visitor is and when. No shade runs behind
   the buttons: the view goes up to the screen's top edge. The buttons stand one small gap (6px, style.css `--ui-gap`)
-  in from the screen's top and sides, and the messages line up with them. They are as tall as the
+  in from the screen's top and sides. They are as tall as the
   rail's buttons on every screen (hud.js `fitNext`). The face and the
   touch screen's target, which switches between carry and combat, show only where the player can switch: not in a game with no Ooga to walk (Drop, Orbit, Mine, the hall's
   machines and cabinets), while a game keeps the Ooga in combat (the ghost hunt), or at a card table; Cloud Hopper keeps
   it. In either layout.
-- **Messages** (who came online, Commons lines, notices) come down from the top left, under all of that. The newest is
-  at the foot. At most six lines show, four on a phone, and the oldest leave first. On a phone, a hint or notice in the
-  same corner stands above them.
+- **Temporary messages** share a stack at the bottom centre. The newest message pushes older ones up. The stack
+  fits ten lines of text or half the visible screen height, whichever is smaller. Wrapped lines count separately.
+  Timed hints and dropout notices share this space with gameplay and Commons messages. If a new entry
+  needs more room, the oldest entries leave first. Reload and character setup prompts stay separate.
 - **Top right**, the rail, left to right:
-  - Sign in, a gold button as tall as the others, shown only while signed out where the page has a backend;
+  - Sign in, a primary button as tall as the others, shown only while signed out where the page has a backend;
     on a phone (720px or narrower) its icon alone
   - a live player's microphone: grey before voice, where a press joins it, then green while open, filling with their
     voice, and red and crossed while muted, where a press mutes or unmutes it. A desktop without touch also has the mic
     note in the middle of the top: Join voice, a button too (not over an arcade game), then whether the mic is muted
+  - during pet control, Dismount or Return to Ooga below the microphone note, with the P shortcut on desktop
   - the bell, with every notification (`docs/review-notices.md`); signed out it shows too, and its list says what signing
     in brings, with Sign in where the page can
   - the menu, which holds Map, so the rail has no Map of its own and no place shows the classic Map tile
@@ -36,7 +38,7 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
   Commons, a review of the visitor's pull request). Each goes after six seconds, or stays while the pointer rests on
   the cards; a click opens it as its row under the bell would, × puts the card away and leaves it unread there, and
   opening the bell puts every card away. The bell stays the place for what was missed. The "… is online" line that
-  would also come down at the top left does not there. A phone, a tablet and the classic layout have no cards.
+  would otherwise appear in the bottom stack stays off it when there is a card. A phone, a tablet and the classic layout have no cards.
 - **The menu**, under its button. Its header names the place, carved in the island's letters as the panels' titles
   are, and gives the time and block height. Below that it lists:
   - Map, which in ₿IFRÖST also lists the other lands and the independent sites
@@ -55,6 +57,11 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
 
   Each item presses the control it stands for, so no scene's wiring changes. Escape, × or a press outside closes it.
   The menu names a game with no zone line of its own (Ooga Drop, Orbit, Mine, Block Frenzy) by its title card.
+- **Shared controls.** Online Oogas, Contributing Oogas and Ooga Chat share one footer. It follows the lowest
+  visible bottom edge among those windows, with the frontmost winning a tie. The smile opens reactions for the
+  active voice session. The row reserves space for Mute/Unmute, the microphone picker and Join/Leave voice.
+  Unavailable actions stay disabled, including when signed out on a hosted island. The Commons and Room chat
+  keep their own composer buttons. In the classic layout, which has no menu, the footer also offers sign-in or sign-out.
 - **The panels' windows** have no tabs. A row of the list opens its panel, as its tab did, and clears its count: in the
   drawer while the drawer is down, else in a window of its own a step down and left of the window in front, the same
   size, so several panels can be up at once; the menu opens the next. A row whose panel is
@@ -63,10 +70,11 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
   then, or until Escape closes the window in front. A closed window keeps its place and size, and its panel opens there
   again; the windows are remembered in this browser. A window moves by its title row, anywhere on the screen but never
   past its edge or over the buttons at the top, and resizes from its edges and, diagonally, its corners, with no marks
-  on any: each lights green while pointed at or dragged. Over an ×, only the × answers the pointer, a grip of the
-  window over it included. On a phone the panels share one bottom drawer, resized only from its top edge, which
-  carries a small pull bar. A window or the drawer goes up no further than leaves the same gap under the buttons as
-  above them, to the screen's top. The classic layout keeps its one drawer, with its tabs.
+  on any. Each lights orange on the mainland and green elsewhere when focused, pointed at or dragged.
+  Only the × answers the pointer where a resize handle overlaps it. On a phone the panels share one bottom
+  drawer, resized only from its top edge, which carries a small pull bar. A window or the drawer goes up no
+  further than leaves the same gap under the buttons as above them, to the screen's top.
+  The classic layout keeps its one drawer, with its tabs.
 - **The poker seat's panel** (the players, the board and, on the visitor's turn, the betting panel under them) is a
   window too wherever the two stand as one (wider than 560px and taller than 520px, outside the Table view): its
   Players heading (or a watched table's name) or its bare glass moves both together, kept on the screen and under the
@@ -91,13 +99,30 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
 ## The look
 
 It follows the Ember Den's den pages (the poker tab): dark glass with a hairline edge, system lettering, quiet
-translucent buttons, green for what is switched on and gold for the one thing to press. The classic wood and stone come
+translucent buttons and a distinct color for what is switched on. The classic wood and stone come
 from tokens (`--planks`, `--wood`, `--stone`, `--ink` and their kin in `src/native.css`), and the new layout sets those
 tokens to glass on `body[data-ui="next"]`, so every panel follows. The rest of its rules in `src/style.css` take off
 what glass has no use for (nail heads, drop shadows) and place the rail, the menu, the drawer and the equipment row.
 The panels keep the classic look's own type: their carved titles, the classic font for their figures and labels, and
 Feed the Oogas as the classic amber button in carved lettering (`.feed-open` and `.panel-primary` keep the classic
 `--ink`, `--wood-edge` and `--nail`, and their carved signs).
+
+The island, World Map and standalone Ooga Chat share the SVG dropdown triangle in `src/native.css`. It is 10px wide,
+12px from the right edge, with at least 6px clear of the label. Expandable sections point up while open.
+Single-choice dropdowns keep their native keyboard behavior and use the browser's arrow in forced colors.
+
+On the mainland, the controls and controller guides, Tess's choices, map, donation and setup dialogs,
+voice picker and interaction prompts use the same glass, text and button states as the rail. Lagoon teal identifies
+selected tools, tabs, enabled settings and slider levels. Green still signals presence, a live microphone
+or success. Primary buttons use the orange gradient from Feed the Oogas. Highlighted borders and focus rings
+use its deeper orange. Standalone Ooga Chat uses the same colours on a plain near-black page. The Ember Den keeps gold for primary buttons and focus rings and green for selections.
+The chalkboard keeps its wooden frame, tool ledge and lettering. The donation screen, board art and character
+portraits keep their own artwork.
+
+On small screens the chalkboard reserves room for tools before fitting its 8 by 5 canvas. In phone landscape
+the tools sit beside it. The controller editor scrolls between its header and footer. Selecting a map destination
+expands the phone sheet to leave room for its settings. In short landscape windows the list sits beside the map
+with the switches below the map.
 
 Someone else's Ooga or gorilla, tapped, simply stays put: the refusal that it is not the visitor's own goes unsaid
 (`net.unsaid`, checked where `pilot.js`, `clanker-play.js` and the hub would toast it). Every other refusal is still said.
@@ -106,7 +131,7 @@ Someone else's Ooga or gorilla, tapped, simply stays put: the refusal that it is
 
 - `src/js/game-menu.js`: `choose(params)` (the director's, before any HUD is made) and `create()` (the rail and the
   menu; it does nothing under the classic layout)
-- `src/js/hud.js` `fitNext`: places the equipment row, the place's strip, the messages and the drawer's top under the
+- `src/js/hud.js` `fitNext`: places the equipment row, the place's strip and the drawer's top under the
   new layout
 - `src/js/sheet.js` `toggle`, `opened`, `names` (the panels on offer), `unread` (one panel's count) and `selectTab`'s
   `viewed`
@@ -120,4 +145,3 @@ Someone else's Ooga or gorilla, tapped, simply stays put: the refusal that it is
   still measure the classic banner.
 - The games' own HUDs, title cards and dialogs keep their wood. Only what reads the shared tokens has turned to glass.
 - Escape does not open the menu.
-- A game whose own HUD stands at the top left may meet the messages there.
