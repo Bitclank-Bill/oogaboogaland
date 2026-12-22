@@ -162,8 +162,9 @@ import "../../src/js/reaction-policy.js";
 //                 react { id, e }            player `id` reacted with emoji `e`, to the players in their zone
 //                 hand { id, on, tone, e }   player `id` toggled or changed their slot; welcome and join carry `hand`
 //                                            `handTone` and `handEmoji`. To the sender alone: a change it was refused
-//                 links { wants, linked, refused?, all?, n? }  this player's own asks and which of them are two-way links, after
-//                                            welcome and on every change to either; `refused: "full"` when an ask did not fit;
+//                 links { wants, linked, incoming?, refused?, all?, n? }  own asks, mutual links and (game only) unanswered
+//                                            asks from others, after welcome and on change. Missing incoming means none.
+//                                            `refused: "full"` when an ask did not fit;
 //                                            in answer to link-all, `all` ("linked", "unlinked" or "none") and how many it changed, `n`
 // Zones: `<group>` or `<group>.<place>`. Voice is shared within a group; who is shown is matched on the whole
 // name, since a place inside a group can have coordinates of its own. The exception is the main world, every zone the
@@ -192,9 +193,9 @@ import "../../src/js/reaction-policy.js";
 // policy-valid emoji, or "" for the original hand. Old pages omit it and still see the hand; old rooms never receive it.
 // Voice links: a room that keeps them lists LINK_FEATURE in welcome's `features`. Each player holds a set of asks by
 // account id. Mutual asks outlive a move between rooms. `voicePeers` can carry a link only within one presence
-// room, through the doors of the private suites in it too, locked or not. An ask is told only to the one who made it, so the player asked
-// sees nothing until they ask too; breaking a link takes back only the breaker's ask, so the other's still stands, and
-// they can cancel it. `link-all` answers every ask waiting on the sender from a player in the room or, with none
+// room, through the doors of the private suites in it too, locked or not. Only the two participants see a request.
+// Breaking a link withdraws the breaker's ask and leaves the other's visible as an incoming request.
+// The sender can cancel it. `link-all` answers every ask waiting on the sender from a player in the room or, with none
 // waiting, takes back all of the sender's asks. The asks go to the room's storage (`voiceLinks`, LINK_WANTS an account,
 // LINK_ACCOUNTS accounts by default, paged on partitioned staging) on each change and last until taken back or the account is deleted
 // (`forgetVoiceLinks`). A Studio audience member still loses their microphone there: a link carries voices, it grants
@@ -854,7 +855,7 @@ export const restoreLinks = (stored, limit = LINK_ACCOUNTS) => {
 /** The asks as they go to storage. */
 export const storedLinks = (links) => [...links].map(([id, wants]) => [id, [...wants]]);
 
-/** What player `id` is told: their own asks, and which of those are two-way. */
+/** The shared part of account `id`'s view. Room.sendLinks adds incoming requests for the game. */
 export const linkView = (links, id) => {
   const wants = [...(links.get(id) || [])];
   return { wants, linked: wants.filter((other) => voiceLinked(links, id, other)) };

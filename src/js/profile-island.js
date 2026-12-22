@@ -163,7 +163,8 @@
     voice.link.hidden = !canLink();
     if (!voice.link.hidden) {
       const state = net.voiceLink(voiceFor);
-      voice.link.textContent = state === "linked" ? "Break voice link" : state === "asked" ? "Cancel voice link request" : "Request voice link";
+      voice.link.textContent = state === "linked" ? "Break voice link" : state === "asked" ? "Cancel voice link request"
+        : state === "incoming" ? "Accept voice link" : "Request voice link";
     }
     voice.duel.hidden = !(localTarget() && BL.duel && BL.duel.offered(voiceFor));
   };

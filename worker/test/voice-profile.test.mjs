@@ -12,10 +12,11 @@ test("contract: remote profile follows voice consent and revocation without crea
   } };
   const row = { id: 42, profile: "bea", zone: "emberden-aquarium", display: "Bea", audio: 1 };
   const rows = new Map([[42, row]]);
+  let state = "asked";
   const net = {
     state: { me: { id: 1 }, siteRoster: { rows }, voiceLinks: true }, remotes: new Map(),
     subscribe() {}, subscribeRoster(fn) { listeners.push(fn); }, subscribeDuel() {},
-    toggleVoiceLink: id => calls.push(["link", id]), voiceLink: () => "asked"
+    toggleVoiceLink: id => calls.push(["link", id]), voiceLink: () => state
   };
   const dialog = { open(handle, options) { this.handle = handle; this.aside = options.aside; } };
   const BL = { net, characterProfile: { create: () => dialog },
@@ -31,6 +32,9 @@ test("contract: remote profile follows voice consent and revocation without crea
   const mute = buttons.get("profile-voice-mute"), slider = buttons.get("profile-voice-range");
   const link = buttons.get("profile-link"), duel = buttons.get("profile-duel");
   assert.equal(link.textContent, "Cancel voice link request");
+  state = "incoming";
+  listeners[0]();
+  assert.equal(link.textContent, "Accept voice link");
   assert.equal(duel.hidden, true);
   slider.value = "165";
   for (const b of [mute, slider, link, duel]) b.press();

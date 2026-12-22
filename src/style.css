@@ -1888,7 +1888,7 @@ body[data-active-scene="block"] .view-hud {
   cursor: default;
 }
 
-/* A voice link (net.js `voiceLink`): pale stone with nothing asked, pulsing amber while this visitor's ask waits, green once linked. */
+/* A voice link (net.js `voiceLink`): pale stone with nothing asked, pulsing blue for outgoing or orange for incoming, green once linked. */
 .players-link {
   display: inline-flex;
   padding: 0;
@@ -1909,14 +1909,16 @@ body[data-active-scene="block"] .view-hud {
 .players-link svg { width: 11px; height: 11px; shape-rendering: crispEdges; }
 .players-link:hover, .players-link:focus-visible { color: #fff; outline: none; }
 .players-link:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
-.players-link[data-link="asked"] { color: #ffa51f; }
-.players-link[data-link="asked"]:is(:hover, :focus-visible) { color: #ffd27a; }
-.players-link[data-link="asked"] svg { animation: players-link-wait 2s ease-in-out infinite; }
+.players-link[data-link="asked"] { color: #62bdff; }
+.players-link[data-link="asked"]:is(:hover, :focus-visible) { color: #b5e2ff; }
+.players-link[data-link="incoming"] { color: #ffa51f; }
+.players-link[data-link="incoming"]:is(:hover, :focus-visible) { color: #ffd27a; }
+.players-link:is([data-link="asked"], [data-link="incoming"]) svg { animation: players-link-wait 2s ease-in-out infinite; }
 .players-link[data-link="linked"] { color: #35ff7e; }
 .players-link[data-link="linked"]:is(:hover, :focus-visible) { color: #a4ffc4; }
 @keyframes players-link-wait { 50% { opacity: 0.5; } }
 @media (prefers-reduced-motion: reduce) {
-  .players-link[data-link="asked"] svg { animation: none; }
+  .players-link:is([data-link="asked"], [data-link="incoming"]) svg { animation: none; }
 }
 
 .roster-voice:focus-visible {

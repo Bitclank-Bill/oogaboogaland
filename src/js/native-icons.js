@@ -123,7 +123,8 @@
   };
   const LINK_WORDS = Object.freeze({
     none: (name) => `Ask ${name} to link voices`,
-    asked: (name) => `Waiting for ${name} to link back: click to cancel`,
+    asked: (name) => `Waiting for ${name} to link back. Click to cancel`,
+    incoming: (name) => `${name} wants to link voices. Click to accept`,
     linked: (name) => `Voices linked with ${name}: click to unlink`,
   });
   // The microphone, drawn smooth in currentColor on a 24-unit grid: a capsule, its yoke and stand. `mic-level` fills the

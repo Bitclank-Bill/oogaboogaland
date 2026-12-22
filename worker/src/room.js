@@ -2300,14 +2300,27 @@ export class Room extends DurableObject {
 
   saveAttachment(p) { p.ws.serializeAttachment(this.attachment(p)); }
 
+  // A single player's unanswered invitations. A whole room refresh groups these in one pass below.
+  incomingLinks(id) {
+    const incoming = [], wants = this.links.get(id);
+    for (const [from, asks] of this.links) if (asks.has(id) && !wants?.has(from)) incoming.push(from);
+    return incoming;
+  }
+
   // The asker's own socket hears why (`refused`, `all`); the account's other sockets, its island player and its Ooga
   // Chat members (room-commons.js), hear the same asks and links without it. An island socket also hears `app`, its
   // linked partners in Ooga Chat, who can hear it wherever it is, so Online Oogas shows each of them with the link.
-  sendLinks(p, refused, all, n) {
-    const view = linkView(this.links, p.id), app = audienceRoom.partners(this, p.id), q = this.players.get(p.id);
+  sendLinks(p, refused, all, n, incoming) {
+    const view = linkView(this.links, p.id), q = this.players.get(p.id);
+    // Only the addressed player's game socket gets the incoming requests, never the Commons or the media service.
+    const game = { app: audienceRoom.partners(this, p.id) };
+    if (q) {
+      incoming ??= this.incomingLinks(p.id);
+      if (incoming.length) game.incoming = incoming;
+    }
     if (p.peers) p.reply = { refused, all, n };
-    else this.send(p.ws, { t: "links", ...view, ...(p.community ? {} : { app }), ...(refused ? { refused } : {}), ...(all ? { all, n } : {}) });
-    if (q && q !== p) this.send(q.ws, { t: "links", ...view, app });
+    else this.send(p.ws, { t: "links", ...view, ...(p.community ? {} : game), ...(refused ? { refused } : {}), ...(all ? { all, n } : {}) });
+    if (q && q !== p) this.send(q.ws, { t: "links", ...view, ...game });
     commonsRoom.links(this, p.id, { t: "links", ...view }, p);
   }
   // Account `id`'s asks and links, to every socket it has here: on the island, in Ooga Chat, or both.
@@ -2363,7 +2376,12 @@ export class Room extends DurableObject {
     if (revision !== this.linkRead) return;
     this.links = restoreLinks(links, this.linkLimit());
     this.enforceStudio();
-    for (const player of this.players.values()) this.sendLinks(player);
+    const incoming = new Map();
+    for (const id of this.players.keys()) incoming.set(id, []);
+    for (const [from, asks] of this.links) for (const to of asks) {
+      if (incoming.has(to) && !this.links.get(to)?.has(from)) incoming.get(to).push(from);
+    }
+    for (const player of this.players.values()) this.sendLinks(player, null, null, 0, incoming.get(player.id));
   }
 
   saveLinks(p) {
@@ -2377,8 +2395,7 @@ export class Room extends DurableObject {
     if (!p?.peers && this.env?.ROOM) this.background(this.env.ROOM.getByName("emberden-aquarium").refreshLinks());
   }
 
-  // One player asking for a voice link or taking their ask back. Only the asker is told, unless that made or broke a
-  // link: then the other is told too, and who hears whom changes (`enforceStudio` closes what may no longer be heard).
+  // Notify both ends on an ask or withdrawal. Only a change in mutual consent can change who hears whom.
   linkMessage(p, msg) {
     if (msg.to === p.id) return;
     if (!this.linkToken(p)) return;
@@ -2394,15 +2411,14 @@ export class Room extends DurableObject {
     else this.links.set(p.id, new Set([msg.to]));
     this.saveLinks(p);
     this.sendLinks(p);
-    if (was === voiceLinked(this.links, p.id, msg.to)) return;
     this.tellLinks(msg.to);
+    if (was === voiceLinked(this.links, p.id, msg.to)) return;
     this.enforceStudio();
     audienceRoom.world(this);
   }
 
   // The L key: link with everyone in the room who has asked this player and has not been asked back, as far as the
-  // limits allow, or with nobody waiting take back every ask of this player's. One token, however many it changes; only
-  // those whose link was made or broken are told.
+  // limits allow, or with nobody waiting take back every ask of this player's. One token, however many it changes.
   linkAllMessage(p) {
     if (!this.linkToken(p)) return;
     let wants = this.links.get(p.id);
@@ -2418,11 +2434,10 @@ export class Room extends DurableObject {
       this.sendLinks(p, fits.length < waiting.length ? "full" : undefined, "linked", fits.length);
       for (const id of fits) this.tellLinks(id);
     } else if (wants) {
-      const broken = [...wants].filter((id) => voiceLinked(this.links, p.id, id));
       this.links.delete(p.id);
       this.saveLinks(p);
       this.sendLinks(p, undefined, "unlinked", wants.size);
-      for (const id of broken) this.tellLinks(id);
+      for (const id of wants) this.tellLinks(id);
     } else return this.sendLinks(p, undefined, "none", 0);
     this.enforceStudio();
     audienceRoom.world(this);
@@ -2437,12 +2452,12 @@ export class Room extends DurableObject {
     // no current island socket, asks or movement assignment.
     const forgetting = authority && this.env?.ENVIRONMENT === "staging" && this.env.VOICE_CONTROL &&
       forgetRoomVoice(this.env.VOICE_CONTROL, id);
-    const told = [];
+    const told = this.links.get(id) || new Set();
     let changed = this.links.delete(id);
     for (const [other, wants] of this.links) {
       if (!wants.delete(id)) continue;
       changed = true;
-      told.push(other);
+      told.add(other);
       if (!wants.size) this.links.delete(other);
     }
     if (!changed) return forgetting;

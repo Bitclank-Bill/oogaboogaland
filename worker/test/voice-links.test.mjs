@@ -1,5 +1,5 @@
 // Voice links: two players who each ask hear each other in any zone. The room's reading of an ask, who hears whom with
-// links, and the real Room: only the asker sees a one-way ask, a break leaves the other's ask standing, and links last.
+// links, and the real Room: both ends see a one-way ask, a break leaves the other's ask standing, and links last.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -104,6 +104,7 @@ const harness = async () => {
   return h;
 };
 const seen = (ws) => ws.sent.filter((m) => m.t === "links");
+const incoming = (ws) => seen(ws).at(-1).incoming ?? [];
 const last = (ws) => { const m = seen(ws).at(-1); return { wants: m.wants, linked: m.linked }; };
 const hears = (ws) => ws.sent.filter((m) => m.t === "voice").at(-1).peers;
 
@@ -277,35 +278,42 @@ test("packed venues batch announcements but revoke active subscriptions before t
   assert.deepEqual(hears(a), []);
 });
 
-test("room: one ask shows to the asker alone, a second makes the link for both, a break returns the other's ask, and cancelling ends it", async () => {
+test("room: only the pair see a pending request, acceptance links them, a break leaves the other request and cancellation clears it", async () => {
   const h = await harness();
   const a = await h.join(1, "a"), b = await h.join(2, "b", "dsb-outside");
   assert.ok(a.sent.find((m) => m.t === "welcome").features.includes(LINK_FEATURE), "the room says it keeps links");
   assert.deepEqual(last(a), { wants: [], linked: [] }, "welcome is followed by this player's links");
   assert.deepEqual(hears(a), [], "apart, they hear nobody");
 
-  const told = seen(b).length;
+  const c = await h.join(3, "c", "dsb-outside"), told = seen(c).length;
   h.send(a, { t: "link", to: 2, on: true });
-  assert.deepEqual(last(a), { wants: [2], linked: [] }, "the asker sees their ask (ember)");
-  assert.equal(seen(b).length, told, "the one asked is told nothing (still grey)");
+  assert.deepEqual(last(a), { wants: [2], linked: [] }, "the sender sees an outgoing request");
+  assert.deepEqual(incoming(a), []);
+  assert.deepEqual(incoming(b), [1], "only the recipient sees an incoming request");
+  assert.deepEqual(last(b), { wants: [], linked: [] }, "receipt is not consent");
+  assert.equal(seen(c).length, told, "no notification to another player");
+  h.leave(c);
   assert.deepEqual(hears(a), [], "an ask carries no voice");
 
   h.send(b, { t: "link", to: 1, on: true });
   assert.deepEqual(last(a), { wants: [2], linked: [2] }, "linked for the first asker");
   assert.deepEqual(last(b), { wants: [1], linked: [1] }, "and for the second, in the same moment");
+  assert.deepEqual(incoming(b), [], "accepting clears the pending request");
   assert.deepEqual(hears(a), [2]);
   assert.deepEqual(hears(b), [1]);
 
   h.send(a, { t: "link", to: 2, on: false });
-  assert.deepEqual(last(a), { wants: [], linked: [] }, "the breaker goes back to grey");
-  assert.deepEqual(last(b), { wants: [1], linked: [] }, "the other goes back to ember");
+  assert.deepEqual(last(a), { wants: [], linked: [] });
+  assert.deepEqual(incoming(a), [2], "the remaining request is now incoming for the breaker");
+  assert.deepEqual(last(b), { wants: [1], linked: [] }, "the other still has an outgoing request");
   assert.deepEqual(hears(a), [], "apart again, they cannot hear each other");
   assert.deepEqual(hears(b), []);
 
   const after = seen(a).length;
   h.send(b, { t: "link", to: 1, on: false });
-  assert.deepEqual(last(b), { wants: [], linked: [] }, "the ember side cancels to grey");
-  assert.equal(seen(a).length, after, "and the other hears nothing of it");
+  assert.deepEqual(last(b), { wants: [], linked: [] }, "the sender cancels");
+  assert.equal(seen(a).length, after + 1);
+  assert.deepEqual(incoming(a), [], "the recipient clears the request too");
   assert.equal(h.room.links.size, 0, "nothing is left behind");
 });
 
@@ -383,6 +391,13 @@ test("room: links outlive a reconnect and a woken room, and are stored as asks a
   a = await h.join(1, "a");
   assert.deepEqual(last(a), { wants: [2], linked: [2] }, "a reconnect finds its link");
   assert.deepEqual(hears(a), [2], "and hears it");
+  const c = await h.join(3, "c");
+  h.send(c, { t: "link", to: 1, on: true });
+  h.leave(a);
+  a = await h.join(1, "a");
+  assert.deepEqual(incoming(a), [3], "a reconnect restores only unanswered requests");
+  h.send(c, { t: "link-all" });
+  assert.deepEqual(incoming(a), [], "bulk withdrawal also clears a one-way request");
   await h.wake();
   assert.deepEqual(linkView(h.room.links, 2), { wants: [1], linked: [1] }, "a woken room reads it from storage");
 });
@@ -488,7 +503,11 @@ test("room: a deleted account's asks, and every ask of it, go at once", async ()
   const a = await h.join(1, "a", "dsb-outside"), b = await h.join(2, "b"), c = await h.join(3, "c");
   h.send(a, { t: "link", to: 2, on: true }); h.send(b, { t: "link", to: 1, on: true });
   h.send(c, { t: "link", to: 1, on: true });
+  const d = await h.join(4, "d", "dsb-outside");
+  h.send(a, { t: "link", to: 4, on: true });
+  assert.deepEqual(incoming(d), [1]);
   await h.room.forgetVoiceLinks(1);
+  assert.deepEqual(incoming(d), [], "deletion clears the request for an unanswered recipient");
   assert.deepEqual(h.saved.get("voiceLinks"), []);
   assert.deepEqual(last(b), { wants: [], linked: [] }, "the partner is told");
   assert.deepEqual(hears(b), [3], "and hears only their own zone");
@@ -572,7 +591,9 @@ test("contract: two real Rooms resolve outside microphones, require a mutual lin
   assert.deepEqual(plan(), []);
   await upstairs.room.siteBridge().link(p, { t: "link", to: 2, on: true });
   assert.deepEqual(plan(), []);
+  await downstairs.room.siteLinkRefresh();
   assert.deepEqual(last(b).wants, []);
+  assert.deepEqual(incoming(b), [1], "the request crosses floors before any audio does");
   await downstairs.room.siteBridge().link(q, { t: "link", to: 1, on: true });
   await upstairs.room.siteLinkRefresh();
   assert.deepEqual(last(a).linked, [2]);
