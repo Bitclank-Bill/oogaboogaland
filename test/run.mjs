@@ -4772,7 +4772,7 @@ const scene = (id, { query = "", steps, perf = false, opts = {}, label = "", url
   } });
 };
 // contributors.js reads the roster from the character files, which build on math, scene and models.
-const CONTRIBUTOR_SOURCES = ["math", "scene", "models", "hero-body", "caves", "contributor-identities", "activity-repos", "characters", "character-baked", "characters.gen", "roster-panel", "contributors"];
+const CONTRIBUTOR_SOURCES = ["math", "scene", "models", "hero-body", "caves", "contributor-identities", "activity-repos", "character-fits", "characters", "character-baked", "characters.gen", "roster-panel", "contributors"];
 const contributorActivityChecks = async () => {
   const context = { window: {}, URLSearchParams, location: { search: "" } };
   for (const name of CONTRIBUTOR_SOURCES) runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
@@ -23140,6 +23140,22 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       return pup.jets?.along === 0 && plume.min[0] < 0 && plume.max[0] > 0 && plume.max[2] < .06
         && pup.pack.position.z > pup.node.legs[2].position.z && pup.pack.position.z < pup.node.legs[0].position.z;
     });
+    // MrHodlX's deep-chested dog used to lose the belt to the reach check.
+    // Refit the same four legs with a small backpack anchor, then with none.
+    const dog = make("getfoxy"), torso = dog.pet.node;
+    torso.geometry = BL.models.box({ w: .38, h: .38, d: .8, color: "#fff", offset: { x: 0, y: .56, z: 0 } });
+    torso.legs.forEach((leg, i) => { leg.position.z = i < 2 ? .29 : -.26; });
+    torso.packAt = { y: .785, z: -.078, scale: .45 };
+    BL.crew.refreshPet(dog.cave, torso);
+    // The belt must pass under the belly, not disappear into it. The nozzles sit above it.
+    const belt = dog.pet.pack, bottom = belt.position.y - BL.scene.boundsOf(belt.geometry).max[2] * belt.scale.z;
+    const deep = dog.pet.jets?.along === 0 && bottom < BL.scene.boundsOf(torso.geometry).min[1];
+    delete torso.packAt;
+    BL.crew.refreshPet(dog.cave, torso);
+    const automatic = dog.pet.jets?.along === 0;
+    torso.legs[0].position.z = torso.legs[2].position.z;
+    BL.crew.fitPetPack(dog.pet);
+    const clear = deep && automatic && !dog.pet.jets && dog.pet.pack.geometry === original;
     const fitted = corners === 15 && frame[5] > 0 && Math.hypot(frame[4], frame[6]) < 1e-6
       && scale.x >= 2 * anchor.scale && scale.x === scale.y && scale.y === scale.z
       && Math.abs(pet.pack.position.z + centre * scale.y - (anchor.z + centre * anchor.scale)) < 1e-6;
@@ -23211,7 +23227,7 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       observer.update(dt);
       remoteReturn = flying && coast && walking && relaunched && !small.remoteAir && !small.remoteFlight && !small.remote && !small.flame.visible;
     } finally { BL.net.remotes.delete(id); observer.dispose(); }
-    return { riding, gait, circled, resumed, maxStep, stayedDown, climbed, descended, flies, fitted, belted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
+    return { riding, gait, circled, resumed, maxStep, stayedDown, climbed, descended, flies, fitted, belted, clear, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
       snappedSafely, relocated, smallUnchanged: !small.pet.running, leglessUnchanged: !legless.pet.running, remoteSprint, remoteWalk, remoteGap, remoteReturn, airLegs };
   })()`);
   record("hub large pet run: mount smoothly, travel with the crocodile, land beside it and drive it alone",
@@ -23220,7 +23236,7 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     out.circled && out.resumed, JSON.stringify(out));
   record("hub large pet run: a published crocodile keeps flying while its owner rises after a tap and a miniature dragon still perches",
     out.stayedDown && out.climbed && out.descended && out.flies && out.rides && out.broad, JSON.stringify(out));
-  record("hub large pet run: two jets on a large pup and four centred on the crocodile", out.belted && out.fitted, JSON.stringify(out));
+  record("hub large pet run: two jets on a large pup with a clear waist and four centred on the crocodile", out.belted && out.clear && out.fitted, JSON.stringify(out));
   const g = out.gait;
   record("hub large pet run: a crocodile keeps pace, rounds a corner and settles with bounded turns, cadence and sway",
     g.follows && g.turn > 0 && g.turn < 0.08 && g.bend > 0 && g.bend < 0.07 && g.beat > 3 && g.beat < 5 && g.lateral < 0.02, JSON.stringify(g));
@@ -25326,7 +25342,7 @@ const blockDetail = { name: "block detail", why: "rule: Low detail may only take
     maps.length === 4 && maps.every(r => r.sameSolids && r.sightChanged === 0 && r.lowOnly === 0 && (r.scale === null || Math.abs(r.scale - 0.75) < 0.01)) && maps.some(r => r.fullOnlyDecor > 0), JSON.stringify(rows));
 } };
 const blockPoses = { name: "block modelled poses", why: "regression: old straight-arm weapon offsets missed the modelled fists and the trophy block floated above slim Oogas", run: async b => {
-  const rows = await b.evaluate(`(() => {
+  const { rows, pet } = await b.evaluate(`(() => {
     const B = __ooga, D = B.block, S = BL.scenes.block, rows = [], update = S.update;
     S.update = () => {};
     try {
@@ -25367,12 +25383,20 @@ const blockPoses = { name: "block modelled poses", why: "regression: old straigh
         const p = D.actors[0].cave.parts, gold = S.root.children.find(n => n.geometry === BL.blockModels.goldBlock() && n.visible);
         rows.push({ name, trophy: D.phase === "results", gap: Math.abs(gold.world[13] - .465 - (p.fingersR.world[13] + p.fingersL.world[13]) / 2) });
       }
+      D.showBoard(); D.chooseOoga("${BILL}"); D.start(604); D.sim.prep = 0;
+      const owner = D.actors[0], sim = D.sim.actors[0];
+      Object.assign(sim, { grounded: false, y: 12, jetting: true, fuel: BL.blockSim.CONFIG.JET_FUEL / 2 });
+      update(0, 0);
+      const pet = owner.pet.jet, fill = pet.jetFuel;
+      const matched = pet.visible && fill.visible && fill.scale.y === owner.jet.jetFuel.scale.y && fill.scale.y === .5;
+      sim.fuel = 0; update(0, 0);
+      return { rows, pet: { matched, empty: !fill.visible && !owner.jet.jetFuel.visible } };
     } finally { S.update = update; D.showBoard(); }
-    return rows;
   })()`);
   record("block modelled poses: regular, slim and wide Oogas grip every weapon and both Golden AKs, and their trophy rests on their raised fists", rows.filter(r => !r.zip && !r.jet).length === 27 && rows.filter(r => !r.zip && !r.jet).every(r => r.trophy ? r.gap < .03 : r.visible && r.modelled && r.own && r.gap < .001), JSON.stringify(rows));
   record("block modelled poses: both fists meet the zipline bar even while crouch is held, weapons are stowed, and letting go restores each Ooga's hip", rows.filter(r => r.zip).length === 3 && rows.filter(r => r.zip).every(r => r.gap < .001 && r.restored && r.hiddenGuns), JSON.stringify(rows.filter(r => r.zip)));
-  record("block modelled jetpacks: regular, slim and wide Oogas carry a body-sized pack seated on their actual back", rows.filter(r => r.jet).length === 3 && rows.filter(r => r.jet).every(r => r.attached && r.gap < .001 && r.fuel && r.fit), JSON.stringify(rows.filter(r => r.jet)));
+  record("block modelled jetpacks: regular, slim and wide Oogas carry a pack seated on their back and a flying pet matches its owner's tank",
+    pet.matched && pet.empty && rows.filter(r => r.jet).length === 3 && rows.filter(r => r.jet).every(r => r.attached && r.gap < .001 && r.fuel && r.fit), JSON.stringify({ pet, packs: rows.filter(r => r.jet) }));
 } };
 // The live tally in the page: a staged pickup and capture through the real sim, read back off the panel, the held
 // board and the middle of the screen.
@@ -49951,9 +49975,8 @@ const dsbSoak = async (b, { factory = false } = {}) => {
   // Warm the same existing batches before both snapshots, so a different feed phase cannot look like a leak.
   // Zero-count batches create their mesh record but draw no instances; restore visibility and redraw immediately.
   const warmWindowBatches = () => b.evaluate(`(() => {
-    const B = window.__ooga, windows = [B.factory, B.factory.roof];
-    const batches = windows.flatMap(w => Object.values(w.batches));
-    const nodes = windows.map(w => w.batches.hall.parent).concat(batches), visible = nodes.map(n => n.visible);
+    const B = window.__ooga, batches = Object.values(B.factory.batches);
+    const nodes = [B.factory.batches.hall.parent, ...batches], visible = nodes.map(n => n.visible);
     const scene = BL.scenes.hub;
     let warmed = false, restored = false;
     try {
@@ -49963,7 +49986,7 @@ const dsbSoak = async (b, { factory = false } = {}) => {
       nodes.forEach((n, i) => { n.visible = visible[i]; });
       restored = B.renderer.render(scene.root, scene.camera, scene.renderOpts);
     }
-    return { windows: windows.length, batches: batches.length, empty: batches.filter(n => n.instanceCount === 0).length,
+    return { noRoof: !B.factory.roof, batches: batches.length, empty: batches.filter(n => n.instanceCount === 0).length,
       warmed, restored: restored && nodes.every((n, i) => n.visible === visible[i]) };
   })()`);
   const heap = async () => {
@@ -50049,7 +50072,7 @@ scene("dsb", { label: "lifecycle", url: hubPage(src, "repospin=0"), steps: [{ na
   const same = (key) => before.stats[key] === after.stats[key];
   record("soak: dsb cycles: six round trips retain node, target, tween and DOM counts", same("allNodes") && same("targets") && same("tweens") && same("dom") && after.stats.tweens === 0, JSON.stringify({ before: before.stats, after: after.stats }));
   const bounded = hubWarm.frames === 0 && hubWarm.characters > 0 && hubWarm.prepared
-    && [beforeWindows, afterWindows].every(w => w.windows === 2 && w.batches === 18 && w.warmed && w.restored)
+    && [beforeWindows, afterWindows].every(w => w.noRoof && w.batches === 9 && w.warmed && w.restored)
     && Math.abs(after.stats.gl.records - before.stats.gl.records) <= 3 && before.nodes === after.nodes && before.listeners === after.listeners && within(before, after, 0.1);
   record("soak: dsb cycles: GPU records, listeners and heap remain bounded", bounded, heapDetail(before, after)
     + `, GPU ${before.stats.gl.records} -> ${after.stats.gl.records}, DOM ${before.nodes} -> ${after.nodes}, listeners ${before.listeners} -> ${after.listeners}`
@@ -50132,9 +50155,9 @@ scene("factory", { label: "lifecycle", exclusive: true, opts: { hosted: true, he
   }
   await b.evaluate(`(() => { __ooga.setPileLevel(${startLevel}); __ooga.advance(0.5, 1 / 60); })()`);
   const afterWindows = await warmWindowBatches(), after = await snapshot(), same = (key) => before.stats[key] === after.stats[key];
-  record("soak: factory cycles: both snapshots warm all bounded window batches and restore their visibility", [beforeWindows, afterWindows].every(w => w.windows === 2 && w.batches === 18 && w.warmed && w.restored), JSON.stringify({ before: beforeWindows, after: afterWindows }));
-  // The hub's entrance and roof windows each own one subscription.
-  record("soak: factory cycles: one bounded node survives six round trips, each left mid-show, the hall's subscription released, without retaining scene nodes, targets or DOM", visits.every((v) => v.same && v.hall === 2 && v.away === 0 && v.lighter && v.subscriptions === 2 && v.lines <= v.places && v.inFlight > 0)
+  record("soak: factory cycles: both snapshots warm all bounded window batches and restore their visibility", [beforeWindows, afterWindows].every(w => w.noRoof && w.batches === 9 && w.warmed && w.restored), JSON.stringify({ before: beforeWindows, after: afterWindows }));
+  // Only the entrance window subscribes in the hub.
+  record("soak: factory cycles: one bounded node survives six round trips, each left mid-show, the hall's subscription released, without retaining scene nodes, targets or DOM", visits.every((v) => v.same && v.hall === 2 && v.away === 0 && v.lighter && v.subscriptions === 1 && v.lines <= v.places && v.inFlight > 0)
     && same("allNodes") && same("targets") && same("dom") && after.stats.tweens === 0, JSON.stringify({ visits, before: before.stats, after: after.stats }));
   // Hall pool uploads vary with the show. Check the exact bounded owner generation separately,
   // keep the same ±3 limit outside it, and reject retired records on every measured departure.
@@ -51589,7 +51612,20 @@ const pokerFloorChecks = (BL) => {
       dealer.sync(round,true);
       const hit = {...round, signal:{seq:9,seat:0,action:"hit"},
         seats:round.seats.map((p,j)=>j===0 ? {hands:[{cards:[2,3,5]}]} : p)};
-      dealer.sync(hit,false); tick(.50); dealer.sync(hit,false);
+      dealer.sync(hit,false); tick(.25);
+      // Regression: the tap can coincide with the shoulder. The dealer keeps
+      // dealing, and the hand can reach a regular target again on the next pose.
+      const sitter = BL.models.caveman(BL.characters.traitsFor("w-s-bitcoin"));
+      BL.crew.preparePresentation(sitter);
+      const shoulder = sitter.parts.armR, { x, y, z } = shoulder.position, shell = sitter.traits.shell;
+      sitter.traits = { ...sitter.traits, shell: { ...shell, table: { ...shell.table, tap: [x, y, z], tapDrop: 0 } } };
+      dealer.poseSignal(sitter, 0);
+      const rested = sitter.blackjackSign && !shoulder.quaternion;
+      sitter.traits.shell = shell;
+      dealer.poseSignal(sitter, 0);
+      record("regression: a blackjack tap at the shoulder leaves the resting wrist usable",
+        rested && !!shoulder.quaternion && sitter.parts.fingersR.quaternion.every(Number.isFinite));
+      tick(.25); dealer.sync(hit,false);
       const listened = head.rotation.x > neutral + .1 && dealer.shown(1).length === 2;
       tick(.55);
       const oneSignal = head.rotation.x === neutral;
@@ -57486,7 +57522,7 @@ const frameV2Checks = BL => {
   {
     // Rule: extending the apple moves the hip by exactly the extra leg length. A turn mid-growth,
     // a seat and a return to the original length must leave another copy of that build untouched.
-    const small = { ...BL.characters.traitsFor("frame-check-legs"), frame: 2, height: .74 };
+    const small = { ...BL.characters.traitsFor("frame-check-legs"), frame: 2, height: .74, shell: BL.characterFits.get("w-s-bitcoin").shell };
     const actor = BL.models.caveman(small), copy = BL.models.caveman(small), p = actor.parts;
     const original = p.legR.skins, hip = actor.hip, knee = p.shinR.position.y;
     actor.baseY = hip;
@@ -58512,12 +58548,17 @@ const rescueFlightChecks = BL => {
     if(i>=20){const d=T.dog(),across=Math.abs(d.z-p.z);abreast.along=Math.max(abreast.along,Math.abs(d.x-p.x));abreast.across=[Math.min(abreast.across[0],across),Math.max(abreast.across[1],across)];abreast.up=Math.max(abreast.up,Math.abs(d.y-feet()-D.FLY_UP));}}
   const alongside=abreast.along<.5&&abreast.across[0]>D.FLY_SIDE-.3&&abreast.across[1]<D.FLY_SIDE+.3&&abreast.up<.3;
   // WASD still powers the pack after Space is released, even while the Ooga loses height.
-  cave.jet.thrust=false;cave.jet.power=1;
+  cave.jet.thrust=false;cave.jet.power=1;cave.jetFuel=.25;
   for(let i=0;i<5;i++)tick(()=>{p.x+=.32;p.y-=.06;},"steering descent");
+  const gauge=root.children.find(n=>n.geometry===BL.hubModels.jetpack())?.jetFuel;
+  const matched=gauge?.visible&&gauge.scale.y===cave.jetFuel;
   const steered=T.dog();cave.jetFuel=0;
   tick(()=>{p.x+=.32;p.z+=.16;p.y-=.06;},"empty tank");const exhausted=T.dog();
+  const empty=!gauge?.visible;
   cave.jetFuel=1;tick(()=>{p.x+=.32;p.y-=.06;},"resume steering");const resumed=T.dog();
-  record("Rescue jet steering: WASD keeps the dog flying without upward thrust; empty fuel preserves horizontal drift while falling and powered steering resumes flight",steered.state==="fly"&&steered.flame&&exhausted.state==="land"&&!exhausted.flame&&exhausted.y<steered.y&&Math.abs(exhausted.x-steered.x-.32)<.001&&Math.abs(exhausted.z-steered.z-.16)<.001&&resumed.state==="fly"&&resumed.flame,JSON.stringify({steered,exhausted,resumed}));
+  const refilled=gauge?.visible&&gauge.scale.y===1;
+  record("Rescue jet steering: the gauge tracks the owner's fuel through powered descent, empty drift and resumed flight",
+    matched&&empty&&refilled&&steered.state==="fly"&&steered.flame&&exhausted.state==="land"&&!exhausted.flame&&exhausted.y<steered.y&&Math.abs(exhausted.x-steered.x-.32)<.001&&Math.abs(exhausted.z-steered.z-.16)<.001&&resumed.state==="fly"&&resumed.flame,JSON.stringify({matched,empty,refilled,steered,exhausted,resumed}));
   const aloft=T.dog(),after=T.stats().poops;cave.jet.power=0;
   const falling=[];
   for(let i=0;i<40&&feet()>terrain(p.x,p.z);i++){
@@ -60063,7 +60104,7 @@ const cloudPanelChecks = async BL => {
     reactions: { mount: (host, options) => { gate = options.handAllowed; }, refresh: () => refreshes.push(gate()) } } };
   const document = { getElementById: $, createElement: el, createElementNS: (_, tag) => el(tag), querySelector: () => el("svg"), addEventListener() {}, removeEventListener() {} };
   window.addEventListener = () => {};
-  runInNewContext(["src/js/microphone-picker.js", "src/js/audience-tiles.js", "src/js/cloud-panel.js"].map(file => readFileSync(join(root, file), "utf8")).join("\n"), { window, document, AbortController, getComputedStyle: () => ({ gridTemplateColumns: "1fr 1fr 1fr 1fr" }), location: { search: "" }, URLSearchParams, MutationObserver: class { constructor(fn) { observers.push(fn); } observe() {} disconnect() {} } });
+  runInNewContext(["src/js/microphone-picker.js", "src/js/character-fits.js", "src/js/audience-tiles.js", "src/js/cloud-panel.js"].map(file => readFileSync(join(root, file), "utf8")).join("\n"), { window, document, AbortController, getComputedStyle: () => ({ gridTemplateColumns: "1fr 1fr 1fr 1fr" }), location: { search: "" }, URLSearchParams, MutationObserver: class { constructor(fn) { observers.push(fn); } observe() {} disconnect() {} } });
   const P = window.BL.cloudPanel, hear = msg => { for (const fn of subs.audience) fn(msg); }, tick = () => { for (const fn of subs.net) fn(state); };
   const row = (id, role, extra = {}) => ({ id, login: id, provider: "github", role, ...(role === "speaker" ? { source: "world" } : {}), ...extra });
   const asked = sent.map(x => `${x.type}:${x.zone}`).join();
@@ -60728,12 +60769,18 @@ const integrationChecks = async BL => {
   records.get(72).jet = 5; pool.update(.1);
   const pack = playerPack(), flame = pack?.children[0];
   const burning = !!pack?.visible && flame.visible && flame.scale.y > 0;
+  records.get(72).jetFuel = .96; pool.update(.025);
+  const fuelA = pack?.jetFuel?.scale.y;
+  pool.update(.025);
+  const fuelB = pack?.jetFuel?.scale.y;
+  pool.update(.06);
+  const smoothFuel = 1 > fuelA && fuelA > fuelB && fuelB > .96 && pack?.jetFuel?.scale.y === .96;
   records.get(72).jet = 1; pool.update(.1);
   const worn = !!pack?.visible && !flame.visible && playerPack() === pack;
   records.get(72).jet = 0; pool.update(.1);
   const off = !!pack && !pack.visible && !flame.visible && playerPack() === pack;
-  record("integration remotes: another player's jetpack shows while they wear it, with its flame while it burns, and goes when they take it off, on one reused node",
-    burning&&worn&&off,JSON.stringify({burning,worn,off}));
+  record("integration remotes: another player's jetpack shows while worn, drains smoothly between readings, flames while burning and hides on removal, on one reused node",
+    burning&&smoothFuel&&worn&&off,JSON.stringify({burning,smoothFuel,worn,off}));
   // Their weapons: the one in hand, the gun's bananas by count and the arm raised to aim; their shots replay through
   // the crew with no hits and their strike swings the arm and settles.
   const remoteRig = pool.body(72).root, nodes = rigNodes(remoteRig);
@@ -60772,7 +60819,7 @@ const integrationChecks = async BL => {
   peerVisual[3]=7|4096;peerVisual[7]=220;peerRecord.visualAt=remoteNow;pool.update(.1);
   const swappingSpare=spare.node.parent===body.root&&!!body.parts.armL.quaternion&&body.weapon.spareAmmo.join()==="12,7";
   peerVisual[7]=0;peerRecord.visualAt=remoteNow;pool.update(.1);const spareReturned=spare.node===atHip&&spare.node.parent===hipParent
-    &&hipParent===(BL.crew.appleRig(body)?body.root:body.parts.torso)&&isDeepStrictEqual(spare.node.position,hipPosition)&&body.weapon.spareAmmo.join()==="12,7";
+    &&hipParent===(BL.crew.shellRig(body)?body.root:body.parts.torso)&&isDeepStrictEqual(spare.node.position,hipPosition)&&body.weapon.spareAmmo.join()==="12,7";
   record("integration presentation: the actual indexed spare is held while loading, follows the connected left hand during a magazine swap and returns to its hip without changing either ammunition count",spareLoading&&swappingSpare&&spareReturned,JSON.stringify({spareLoading,swappingSpare,spareReturned}));
   if(swingHeard)swingHeard(72);pool.update(.1);remoteNow+=400;pool.update(.4);
   peerRecord.visual=null;pool.update(.1);const strikeExpired=body.weapon.meleeTime===0;
@@ -60781,6 +60828,22 @@ const integrationChecks = async BL => {
   peerVisual[3]=0;peerVisual[15]=peerVisual[16]=0;peerRecord.visualAt=remoteNow;pool.update(.1);const missing=!body.parts.gun.visible&&!body.parts.club.visible;
   record("integration presentation: the AK carry uses both connected arms and keeps the actual primary slung, idle head look follows without firing, reload expires without granting ammunition, and switching or missing gear restores current ownership",carried&&headOnly&&loading&&expired&&restored&&missing,JSON.stringify({carried,headOnly,loading,expired,restored,missing}));
   // Regression: compare authored primary grips and both-hand AK carry with a real local crew's controls.
+  // Regression: a bar directly under the shoulders leaves the elbows without
+  // a bend direction. Keep both wrists at rest until the bar moves away.
+  {
+    const rider = BL.models.caveman(BL.characters.traitsFor("w-s-bitcoin"));
+    BL.crew.preparePresentation(rider);
+    const p = rider.parts, shoulder = p.armL.position, shell = rider.traits.shell;
+    rider.traits = { ...rider.traits, shell: { ...shell, controls: { ...shell.controls,
+      barSpan: shoulder.x, crank: shoulder.z, barPole: 0 } } };
+    rider.weapon.primaryOwned = rider.weapon.secondaryOwned = false;
+    rider.camp.seat = { crank: true, grip: { x: .24, y: .21, z: .51 } };
+    BL.crew.poseEquipment(rider, true, 0);
+    const rested = !p.armL.quaternion && !p.armR.quaternion && p.fingersL.quaternion.every(Number.isFinite) && p.fingersR.quaternion.every(Number.isFinite);
+    rider.traits.shell = shell;
+    BL.crew.poseEquipment(rider, true, 0);
+    record("regression: an aligned exercise bar keeps both wrists usable on the next reach", rested && !!p.armL.quaternion && !!p.armR.quaternion);
+  }
   const gripRows=[],noopPose=()=>{};
   const sameVector=(a,b)=>Math.abs(a.x-b.x)<.025&&Math.abs(a.y-b.y)<.025&&Math.abs(a.z-b.z)<.025;
   const sameTurn=(a,b)=>!!a===!!b&&(!a||Math.abs(a[0]*b[0]+a[1]*b[1]+a[2]*b[2]+a[3]*b[3])>.999);
@@ -61591,7 +61654,10 @@ const raceRigChecks = async () => {
   // 44c7dcdd); removing just its block must recover every previous byte.
   const [vertex, glassFragment] = context.window.__ordinaryRigProof;
   const fragment = glassFragment.replace(/  \/\/ Glass, packed normal length 1\.25\.[^\n]*\n  \/\/ Even a glowing lens[^\n]*\n  if \(nl > 1\.15 && nl < 1\.65 && uDirectStrength > 0\.26\) \{\n[\s\S]*?\n  \}\n/, "");
-  const untagged = vertex.replace("aParams.w != 2.0 && ", "");
+  // Pin the projective correction and recover the previous affine shader byte for byte.
+  const affineVertex = vertex.replace("uViewProj * vec4(fromEye(m, pos) + (w.xyz - rest) + uEye * (1.0 - w.w), w.w)",
+    "uViewProj * vec4(fromEye(m, pos) + (w.xyz - rest), 1.0)");
+  const untagged = affineVertex.replace("aParams.w != 2.0 && ", "");
   // The vertex shader, re-baselined on purpose: it places its corners from the eye (gl-renderer.js FROM_EYE_GLSL; was
   // f5b794a0). Placing them from the world's origin again must recover every previous byte.
   const fromOrigin = untagged.replace(/\n\nuniform mat4 uViewProj;\nvec3 fromEye\([\s\S]*?\n\}/, "")
@@ -61605,7 +61671,7 @@ const raceRigChecks = async () => {
     .replace(/uniform bool uQuartzSkin;\n[\s\S]*?(?=\/\/ Solid ice seen from outside)/, "")
     .replace(/  if \(uQuartzSkin\) \{\n[\s\S]*?\n  \}\n/, "");
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path",
-    ordinaryHashes[0] === "daff0d80a55044dd14aadae59b070c2a79b277acf56516c5f630fd17469bd4cb" &&
+    affineVertex !== vertex && createHash("sha256").update(affineVertex).digest("hex") === "daff0d80a55044dd14aadae59b070c2a79b277acf56516c5f630fd17469bd4cb" &&
     ordinaryHashes[1] === "85f07aeb7ef9894c8b6ee8897366b58b9ccf14fbba15af3380b868cfb975f96a" &&
     ordinaryHashes[2] === expectedOrdinaryHashes[2] &&
     createHash("sha256").update(fromOrigin).digest("hex") === expectedOrdinaryHashes[0] &&
@@ -70366,15 +70432,16 @@ const equipmentAppChecks = async () => {
       && isDeepStrictEqual(personal.outfits[1].wardrobe?.pet, pet) && Object.values(tracks).every(Boolean), JSON.stringify({tracks,personal}));
     // Studio has no room connection. Even on the same repo head, a new
     // publication must load into the clean view after discarding a preview.
-    personal.characters[0].digest = "b".repeat(64);
-    await b.evaluate(`(() => {
+    personal.characters[0].digest = await b.evaluate(`(async () => {
       const real = window.fetch, data = BL.characterWardrobe.bake(__ooga.studio.cave, {});
       data.character.display = "Updated on GitHub";
-      window.fetch = (url, init) => url === "/api/characters/published/pack/" + "b".repeat(64)
+      const digest = await BL.characterCatalogSchema.sha256(JSON.stringify(data));
+      window.fetch = (url, init) => url === "/api/characters/published/pack/" + digest
         ? Promise.resolve(Response.json(data)) : real(url, init);
-      document.getElementById("studio-discard").click();
+      return digest;
     })()`);
-    await wait('BL.characters.get("w-s-bitcoin").digest==="b".repeat(64)', "Studio missed the competing revision");
+    await b.evaluate('document.getElementById("studio-discard").click()');
+    await wait(`BL.characters.get("w-s-bitcoin").digest===${JSON.stringify(personal.characters[0].digest)}`, "Studio missed the competing revision");
     record("regression: Studio refreshes the preview after a competing publication on the same repository head",
       await b.evaluate('BL.characters.get("w-s-bitcoin").baked.character.display==="Updated on GitHub"') && writes.length === beforeOutfits);
     personal = null;
@@ -70461,7 +70528,8 @@ const equipmentAppChecks = async () => {
       data.character.handle = who.handle; delete data.character.github;
       const tail = data.nodes[data.nodes[data.parts.dog].tail], mesh = data.geometries[tail.geometry];
       const paint = () => { const bytes = atob(mesh.colors); mesh.colors = btoa(String.fromCharCode(bytes.charCodeAt(0) ^ 1) + bytes.slice(1)); };
-      const publish = (key, room = true) => live.want(who.handle, key.repeat(64), room);
+      const digest = () => BL.characterCatalogSchema.sha256(JSON.stringify(data));
+      const publish = async (room = true) => live.want(who.handle, await digest(), room);
       let release, held;
       window.fetch = async (u, o) => {
         if (!String(u).includes("/api/characters/published/pack/")) return real(u, o);
@@ -70469,39 +70537,39 @@ const equipmentAppChecks = async () => {
         return Response.json(data);
       };
       try {
-        await publish("a", false);
-        data.character.display = "New name"; await publish("b");
+        await publish(false);
+        data.character.display = "New name"; await publish();
         const retained = E.state.record.wardrobe?.pet?.species === "bearded-dragon";
         const chosen = E.state.record, old = chosen.wardrobe;
-        paint(); await publish("c");
+        paint(); await publish();
         const fresh = BL.models.caveman(BL.contributors.traitsFor(who.handle));
         E.applyLocal(fresh);
         const original = !!fresh.parts.dog && fresh.parts.dog.geometry === fresh.template.parts.dog?.geometry && !E.state.record.wardrobe?.pet;
         await E.save(chosen.selection, chosen.size, old);
         held = new Promise((done) => { release = done; });
-        paint(); const pending = publish("d");
+        paint(); const latestDigest = await digest(), pending = live.want(who.handle, latestDigest, true);
         await E.save(chosen.selection, chosen.size, { ...old, pet: { ...old.pet, size: 105 } });
         release(); await pending;
-        return { retained, original, latest: E.state.record.wardrobe?.pet?.size === 105, shown: BL.characters.get(who.handle).digest };
+        return { retained, original, latest: E.state.record.wardrobe?.pet?.size === 105, shown: BL.characters.get(who.handle).digest, latestDigest };
       } finally { window.fetch = real; }
     })()`);
     record("shared pets: only a live change to the published pet clears an older species, keeping clothes, hat and a later studio save",
-      publication.retained && publication.original && publication.latest && publication.shown === "d".repeat(64)
+      publication.retained && publication.original && publication.latest && publication.shown === publication.latestDigest
       && writes.length === prior + 3 && JSON.stringify(writes[prior].wardrobe) === JSON.stringify(look)
       && !Object.hasOwn(writes[prior], "selection") && saved.selection?.version === pinBefore.version && saved.size === sizeBefore
       && saved.wardrobe?.pet?.size === 105 && !b.logs.length, JSON.stringify({ publication, writes: writes.slice(prior), logs: b.logs }));
     // Reload the actual hosted page with the same account and browser storage, missing the room notice.
-    const offline = async (key, publishedAt, recolor) => {
+    const offline = async (publishedAt, recolor) => {
       await b.open(address); await untilReady(b,30000);
       await wait(`BL.equipment.state.record.revision===${saved.revision}`, "Offline wardrobe did not load");
-      await b.evaluate(`(() => {
+      await b.evaluate(`(async () => {
         const handle = BL.net.ownCharacter().handle, real = window.fetch;
         const data = BL.characterWardrobe.bake(BL.models.caveman(BL.contributors.traitsFor("reardencode")), {});
         data.character.handle = handle; delete data.character.github;
         data.character.display = "Edition " + ${publishedAt};
         const mesh = data.geometries[data.nodes[data.nodes[data.parts.dog].tail].geometry];
         if (${recolor}) mesh.colors = btoa(String.fromCharCode(5, 211, 245) + atob(mesh.colors).slice(3));
-        const row = { handle, digest: "${key}".repeat(64), publishedAt: ${publishedAt} };
+        const row = { handle, digest: await BL.characterCatalogSchema.sha256(JSON.stringify(data)), publishedAt: ${publishedAt} };
         window.fetch = (u, o) => {
           if (u === "/api/characters/repo") return Promise.resolve(Response.json({ characters: [row] }));
           if (u === "/api/characters/published/pack/" + row.digest) return Promise.resolve(Response.json(data));
@@ -70511,18 +70579,18 @@ const equipmentAppChecks = async () => {
       })()`);
     };
     const beforeOffline = writes.length;
-    await offline("a", 1, false);
+    await offline(1, false);
     await wait("JSON.parse(localStorage.getItem('ooga-pet-publication'))?.at === 1", "First visit did not remember the published pet");
-    await offline("b", 2, false);
+    await offline(2, false);
     await wait("JSON.parse(localStorage.getItem('ooga-pet-publication'))?.at === 2", "Unrelated revision did not preserve the pet");
     saved = { ...saved, revision: saved.revision + 1 };
-    await offline("c", 3, true);
+    await offline(3, true);
     await wait("JSON.parse(localStorage.getItem('ooga-pet-publication'))?.at === 3", "Newer equipment did not take precedence");
     record("shared pets: first visit, unrelated publication and a newer offline wardrobe save all preserve the choice",
       writes.length === beforeOffline && saved.wardrobe.pet.size === 105);
     const { pet: priorPet, ...remaining } = saved.wardrobe;
     const expected = { ...saved, revision: saved.revision + 1, wardrobe: remaining };
-    await offline("d", 4, false);
+    await offline(4, false);
     await wait("!BL.equipment.state.busy && !BL.equipment.state.record.wardrobe?.pet", "Missed publication did not restore Original");
     record("shared pets: a changed pet published offline clears just the previously observed species on return",
       priorPet.species === "bearded-dragon" && isDeepStrictEqual(remaining, look) && isDeepStrictEqual(saved, expected)

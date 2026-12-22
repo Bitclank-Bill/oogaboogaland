@@ -6,7 +6,7 @@
   const { create: createControls } = BL.controls;
   const { ACTION: PAD, state: pad } = BL.gamepad, padActions = pad.actions;
   // The same eye line sets the leg extension and both the free and aiming views.
-  const appleEye = cave => cave.baseY + BL.appleLegs.eyeOffset(cave);
+  const shellEye = cave => cave.baseY + BL.appleLegs.eyeOffset(cave);
   const BASE_FOV = 48 * Math.PI / 180;
   const MAX_FOV = 64 * Math.PI / 180;
   const MIN_HFOV = 58 * Math.PI / 180;
@@ -3166,7 +3166,7 @@
       }
       const cp = Math.cos(orbit.pitch), sp = Math.sin(orbit.pitch), sy = Math.sin(orbit.yaw), cy = Math.cos(orbit.yaw);
       const shoulderHeight = cave.headOffset * 0.95 + cave.viewLift;
-      const eyeClearance = closeMix && BL.crew.appleRig(cave) ? shoulderHeight + closeMix * (appleEye(cave) - shoulderHeight) : shoulderHeight;
+      const eyeClearance = closeMix && BL.crew.shellRig(cave) ? shoulderHeight + closeMix * (shellEye(cave) - shoulderHeight) : shoulderHeight;
       const eyeY = p.y - cave.baseY + eyeClearance;
       // Aiming down the sights narrows the view only: the eye holds its place,
       // so the zoom spreads the actor out from the crosshair rather than in.
@@ -3560,7 +3560,7 @@
         } else if (cave) {
           const heading = cave.root.rotation.y, forward = close.eyeForward;
           eyeX = cave.root.position.x + Math.sin(heading) * forward;
-          eyeY = cave.root.position.y - cave.baseY + (BL.crew.appleRig(cave) ? appleEye(cave) : cave.headOffset * close.eyeRatio + cave.viewLift);
+          eyeY = cave.root.position.y - cave.baseY + (BL.crew.shellRig(cave) ? shellEye(cave) : cave.headOffset * close.eyeRatio + cave.viewLift);
           eyeZ = cave.root.position.z + Math.cos(heading) * forward;
           eyeClearance = eyeY - close.groundAt(eyeX, eyeZ, cave.root.position.y - cave.baseY - cave.hop);
         }

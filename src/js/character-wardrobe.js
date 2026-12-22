@@ -12,7 +12,7 @@
   const own = (cave) => cave?.traits?.dress || {};
   // A character that models its own body wears a body and a height only once its model has been seen in every build,
   // shape and height: built while `heroBody.dressed` gives its trunk and builder the build worn, so it follows it.
-  const REVIEWED_BODIES = new Set(["w-s-bitcoin", "bitclank-bill", "yellowbrokeit", "natalievarty", "midy-machete", "tiffanyvarty", "rules-without-rulers"]);
+  const REVIEWED_BODIES = new Set(["bitclank-bill", "yellowbrokeit", "natalievarty", "midy-machete", "tiffanyvarty", "rules-without-rulers"]);
   const stockHead = (dress) => !(dress.model || dress.skull || dress.hat || dress.crown || dress.eyes || dress.mark || dress.refine);
   // Whether this body can wear a slot's pieces: head pieces only on the stock head, a beard and a mouth only on the
   // regular build's face, a mask on any head the character did not shape itself, body pieces on a body it does not model.
@@ -24,7 +24,10 @@
     // A baked character (character-baked.js) made from code this page does not have can be built no other way, so it
     // can choose a companion, size it, and wear a mask on a head it did not shape itself.
     if (cave.template.baked && !BL.characterBaked.reproducible(cave.traits)) return id === "mask" && !(dress.model || dress.skull);
-    if (id === "body" || id === "height") return !dress.model || REVIEWED_BODIES.has(BL.characters.ownerOf(cave.traits.name));
+    if (id === "body" || id === "height") {
+      const owner = BL.characters.ownerOf(cave.traits.name);
+      return !dress.model || REVIEWED_BODIES.has(owner) || !!BL.characterFits.get(owner)?.reviewedBody;
+    }
     // An Ooga's own colours, where its file does not paint its body itself; eyes only where it draws none of its own.
     if (id === "skin" || id === "hairColor") return !dress.model;
     if (id === "eyeColor") return !dress.model && !dress.eyes;
@@ -265,6 +268,8 @@
       node.rotation.x = shown.rotation.x; node.rotation.y = shown.rotation.y; node.rotation.z = shown.rotation.z;
     }
     if (livePet && cave.pet && nextDog) BL.crew?.refreshPet?.(cave, nextDog);
+    // Reapply a held extension against the incoming profile, including an opt-out.
+    if (livePet && target.traits.shell !== cave.traits.shell) cave.traits = { ...cave.traits, shell: target.traits.shell };
     if (extended && BL.crew.stretches(cave)) BL.appleLegs.set(cave, true);
     return true;
   };
