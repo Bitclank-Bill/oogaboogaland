@@ -48087,8 +48087,8 @@ scene("poker", { label: "steady panel", query: "character=portlandhodl", opts: P
 scene("hub", { label: "gorilla population restoration", query: "status=clankin&islandworld=0", opts: { motion: true }, steps: [hubGorillaPopulation] });
 scene("hub", { label: "weapons", query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&weapon=2&mag=1&ammo=6&jetpack=1&gorillarage=1", steps: [hubCombatGate, ...[hubAk, hubMelee, hubJetpack].map(gameCombat)] });
 // Her greeting comes once a page, to a fresh landing nothing has moved, so the guide has its own page.
-scene("hub", { label: "guide", query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&jetpack=1", steps: [hubGuide, hubAsk, hubTourInput, hubSharedGuide] });
-scene("hub", { label: "shared guide phone", opts: { w: 390, h: 844, mobile: true }, query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&jetpack=1", steps: [hubSharedGuide] });
+scene("hub", { label: "guide", query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&jetpack=1&tesspopup=1", steps: [hubGuide, hubAsk, hubTourInput, hubSharedGuide] });
+scene("hub", { label: "shared guide phone", opts: { w: 390, h: 844, mobile: true }, query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&jetpack=1&tesspopup=1", steps: [hubSharedGuide] });
 // Native pointer-lock assertions need sole focus; another browser lane can
 // steal capture and spend this long scenario's deadline waiting for it back.
 scene("hub", { label: "camera modes", exclusive: true, opts: { sampleAdvance: true }, query: "solo=1&character=portlandhodl&weapon=1&mode=shoulder&combat=1", steps: [hubCameraModes] });
@@ -48861,7 +48861,7 @@ const hubTourTouch = { name: "hub tour touch", why: "regression: the touch stick
 } };
 scene("hub", { label: "live nameplates phone", query: "ooga=portlandhodl:clank:lab,obl,lf&solo=1&character=portlandhodl&pos=0", opts: PHONE_SIZE, steps: [hubNameplates] });
 // Debug skips the local character assignment. Drive an Ooga so Jump is present for the drawer checks.
-scene("hub", { query: "pos=0&character=w-s-bitcoin", opts: PHONE_SIZE, steps: [phone("hub", { required: ["#joy-move", "#act", "#sheet-toggle", "#sheet-bananas"], sheet: true }), hubTourTouch, { name: "hub home screen", why: "rule: an iPhone home-screen web app is named OogaBoogaLand and carries its own icon", run: async (b) => {
+scene("hub", { query: "pos=0&character=w-s-bitcoin&tesspopup=1", opts: PHONE_SIZE, steps: [phone("hub", { required: ["#joy-move", "#act", "#sheet-toggle", "#sheet-bananas"], sheet: true }), hubTourTouch, { name: "hub home screen", why: "rule: an iPhone home-screen web app is named OogaBoogaLand and carries its own icon", run: async (b) => {
   const meta = await b.evaluate(`(() => {
     const title = document.querySelector('meta[name="apple-mobile-web-app-title"]')?.content;
     const capable = document.querySelector('meta[name="apple-mobile-web-app-capable"]')?.content;
@@ -50076,10 +50076,11 @@ const sharedTessNewsChecks = (BL) => {
   globalThis.localStorage = { getItem: (k) => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
   const size = { innerWidth: globalThis.innerWidth, innerHeight: globalThis.innerHeight };
   Object.assign(globalThis, { innerWidth: 1280, innerHeight: 800 });
+  let taps = 0;
   const calls = [], seen = () => JSON.parse(store.get(visitKey) || "{}")["news-fixture"] || null;
   N.sendTess = (m) => { calls.push({ ...m, a: m.a?.slice() }); return true; };
   const v = (x, y, z) => ({ x, y, z });
-  const make = () => H.create({ parent: BL.scene.createNode(), input: { add() {}, remove() {} }, fx: new Proxy({}, { get: () => () => {} }), camera: { position: v(0, 4, -12), target: v(0, 2, 0), fov: 1 },
+  const make = (options = { popup: true }) => H.create({ ...options, parent: BL.scene.createNode(), input: { add() { taps++; }, remove() {} }, fx: new Proxy({}, { get: () => () => {} }), camera: { position: v(0, 4, -12), target: v(0, 2, 0), fov: 1 },
     pilot: { controls: { moving: () => false } }, visitor: () => null, world: {}, hud: {}, busy: () => false, coarse: false, quality: () => 1, landing: true });
   const guide = make();
   const s = guide.state, turn = (token) => { N.state.tessGuide = { phase: "active", position: 0, token, count: 1, until: N.serverNow() + 60000, busy: true, pose: null }; guide.update(0.016, 1); };
@@ -50117,6 +50118,12 @@ const sharedTessNewsChecks = (BL) => {
     away.dispose(); N.state.zone = "outside";
     record("shared Tess greeting: she offers her queue unasked to a visitor who lands on the island's ground, until the account has answered Not now in this browser; after that, or off the island, only a tap on her opens it",
       greeted && quiet && tapped && awayQuiet && awayTapped, JSON.stringify({ greeted, quiet, tapped, awayQuiet, awayTapped }));
+    // Her pop-up is deprecated: as the page makes her, she works on, takes no tap and asks the room for nothing.
+    const sent = calls.length, tapsBefore = taps, retired = make({});
+    for (let i = 0; i < 400; i++) retired.update(0.016, i * 0.016);
+    record("Tess's pop-up is deprecated: as the page makes her she works on, greets nobody, takes no tap and sends the room nothing",
+      retired.state.phase === "work" && taps === tapsBefore && calls.length === sent, JSON.stringify({ phase: retired.state.phase, taps: taps - tapsBefore, sent: calls.length - sent }));
+    retired.dispose();
     const poses = calls.filter(m => m.op === "pose");
     record("shared Tess privacy: without a driven Ooga, the visual pose does not publish the private camera as a look target",
       poses.length > 0 && poses.every(m => m.a[10] === 0 && m.a.slice(7, 10).some((n, i) => n !== [0, 4, -12][i])), JSON.stringify(poses));

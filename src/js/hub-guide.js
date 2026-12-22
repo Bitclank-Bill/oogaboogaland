@@ -14,6 +14,10 @@
 // Another place she guides hands `create` its own tables as `guide` (the Lightning Jet Hangar's `hangar-guide.js`): its
 // stops, lines, work spots, answers and suggestions, what she calls it, the keys she remembers it by, and what the
 // Worker hears it is about; it has no news, and offers its tour to everyone until this browser has answered it.
+//
+// Deprecated for now: her pop-up (the greeting, the offer with its tour and questions, and the shared queue) is off on
+// the island and in the hangar until #1700 settles what replaces it. She still works her machines and
+// can be lent, but greets nobody and can't be tapped. `debug=1&tesspopup=1` brings it back (`POPUP`).
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -300,6 +304,14 @@
     return params.get("debug") === "1" && day && DAY.test(day) ? day : null;
   })();
 
+  // Whether her deprecated pop-up is on (see the header).
+  const POPUP = (() => {
+    const params = new URLSearchParams(location.search);
+    return params.get("debug") === "1" && params.get("tesspopup") === "1";
+  })();
+  // With her pop-up off, nothing of her is registered for a tap or a hover.
+  const NO_INPUT = { add() {}, remove() {} };
+
   // The island's own tables, as another place hands its own (see the header): the place's name in her offer's heading
   // and the tour's, the box's prompt, the `world` flag that says she has greeted this page and the localStorage key that
   // says this browser has answered her tour, and what the Worker hears a question is about.
@@ -308,10 +320,10 @@
     title: "island guide", tour: "Island tour", ask: "Ask me about the island", greeted: "tessGreeted", toured: TOURED, about: (stop) => stop.id
   };
 
-  const create = ({ parent, input, fx, camera, pilot, visitor, world, hud, busy, coarse, quality, landing, targets = {}, guide = ISLAND_GUIDE }) => {
+  const create = ({ parent, input, fx, camera, pilot, visitor, world, hud, busy, coarse, quality, landing, targets = {}, guide = ISLAND_GUIDE, popup = POPUP }) => {
     const G = guide, LN = G.lines, PLACE = G.stops, VIEWS = PLACE.map((stop) => viewOf(stop, pose())), SPOTS = PLACE.map(() => [0, 0, 0]);
     const TOUR = PLACE.map((stop, i) => legOf(i, stop.title, stop.lines, LN)), WORKS = G.work;
-    const rig = BL.tess.create({ parent, input, fx, camera, kind: "tess", coarse, quality }), position = rig.position;
+    const rig = BL.tess.create({ parent, input: popup ? input : NO_INPUT, fx, camera, kind: "tess", coarse, quality }), position = rig.position;
     const state = {
       phase: "work", stage: "beam", timer: 3, site: 0, seen: 0, again: false, kind: "island", legs: TOUR, welcome: null,
       stop: -1, arrived: false, closing: null, holding: false, tourGuest: false, glide: 0, glideTime: GLIDE,
@@ -320,7 +332,7 @@
     const spot = { x: 0, y: 0, z: 0 }, home = pose(), from = pose(), to = pose();
     const net = BL.net, sharedPose = new Array(12).fill(0);
     let sharedToken = "", sharedConnection = "", queueShown = false, queueRoom = "", queueSeen = null, queueVisible = false, queueHere = true, sharedDone = "", poseAt = 0, touchAt = 0, wasShared = false, sharedIdle = false;
-    const shared = () => G === ISLAND_GUIDE && !!net.state.me && net.state.tessShared;
+    const shared = () => popup && G === ISLAND_GUIDE && !!net.state.me && net.state.tessShared;
     const queue = () => net.state.tessGuide;
     const active = () => shared() && net.state.room === "live" && queue()?.phase === "active" && queue().token !== sharedDone && queue().until > net.serverNow();
     const queueAction = op => net.sendTess({ op, token: queue()?.token || "" });
@@ -368,7 +380,7 @@
     // On the stage beside the sheet and the sticks, so it inherits the drawer's live --drawer-height that sheet.js
     // writes there for a resized drawer, and rides over the sticks that height lifts.
     const stage = document.getElementById("stage");
-    stage.append(panel);
+    if (popup) stage.append(panel);
     // A question out with the Worker: Ask and the suggestions wait until her answer is in.
     const pending = (ask) => {
       state.ask = ask; send.disabled = !!ask;
@@ -478,6 +490,7 @@
     // for a signed-in one, what is new since their last visit here, or no greeting at all when nothing is.
     const greet = () => {
       world[G.greeted] = true;
+      if (!popup) return;
       if (shared()) { if (!toured(declinedKey())) { queueShown = true; queueRoom = ""; } return; }
       const me = G.news ? account() : null;
       if (!me) { if (toured(G.toured)) return; state.kind = "island"; state.legs = TOUR; state.welcome = null; notice(); return; }
@@ -902,7 +915,7 @@
     const resume = () => {
       if (!suspended) return;
       suspended = false;
-      stage.append(panel);
+      if (popup) stage.append(panel);
       window.addEventListener("keydown", captureKey, true);
     };
     const dispose = () => { suspend(); rig.dispose(); };
