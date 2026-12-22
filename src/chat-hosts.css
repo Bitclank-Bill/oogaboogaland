@@ -693,8 +693,4 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
   border: 1px solid currentColor; border-radius: 9px; padding: 1px 5px; font: 750 11px/1.2 var(--ui-font);
 }
 .hc-poop-spots { position: absolute; inset: 0; }
-.hc-poop-spots span { position: absolute; font: 17px/1 system-ui; left: -7%; top: 23%; }
-.hc-poop-spots span[data-slot="2"] { left: 25%; top: -8%; }
-.hc-poop-spots span[data-slot="3"] { left: 60%; top: 42%; }
-.hc-poop-spots span[data-slot="4"] { left: 4%; top: 54%; }
-.hc-poop-spots span[data-slot="5"] { left: 27%; top: 22%; font-size: 23px; }
+.hc-poop-spots span { position: absolute; transform: translate(-50%, -50%); font: calc(var(--face) * .32)/1 system-ui; }

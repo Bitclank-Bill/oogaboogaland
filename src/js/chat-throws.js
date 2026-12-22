@@ -15,6 +15,20 @@
   const tile = (list, id) => list.querySelector(`.cloud-tile[data-id="${CSS.escape(id)}"] .cloud-face`);
   const words = (s) => !s.enabled ? "Poop throws are off" : s.threshold ? `Mute after ${s.threshold} poops` : "Poop throws are cosmetic only";
 
+  // Portrait percentages shared by the flight and its mark. Keep the centre first, then shuffle
+  // the forehead, cheeks and chin once per volley. The same five places can take any number of hits.
+  const places = [[50, 45], [50, 16], [20, 43], [80, 43], [50, 72]];
+  const pattern = () => {
+    const order = [0, 1, 2, 3, 4];
+    for (let i = order.length - 1; i > 1; i--) {
+      const j = 1 + Math.floor(Math.random() * i), swap = order[i];
+      order[i] = order[j];
+      order[j] = swap;
+    }
+    return { order, next: 0, marks: [] };
+  };
+  const aim = (p) => p.order[p.next++ % places.length];
+
   // Clip to the scroll box. Launch once from the portrait or its column at the bottom edge, then track the target.
   // A single transparent canvas draws a volley without laying out a DOM tree per throw.
   const effects = (land, refresh) => {
@@ -25,7 +39,7 @@
       cancelAnimationFrame(frame);
       // A hidden roster can interrupt a flight. Settle its meter without waiting for another frame.
       let changed = false;
-      for (const f of flights) if (land(f.impact)) changed = true;
+      for (const f of flights) if (land(f.impact, f.slot)) changed = true;
       frame = flights.length = 0;
       layer.remove();
       if (changed) refresh();
@@ -46,8 +60,16 @@
       for (let i = 0; i < flights.length; i++) {
         const f = flights[i];
         const gone = !f.to.isConnected || (!f.ms && !f.from.isConnected);
+        // Aim on final approach so a shorter flight can arrive first even when launched later.
+        if (f.slot < 0 && f.ms && f.at + f.ms - now <= 300) {
+          if (f.pattern.next >= places.length) {
+            f.dx = Math.random() * 8 - 4;
+            f.dy = Math.random() * 8 - 4;
+          }
+          f.slot = aim(f.pattern);
+        }
         if (f.impact && (gone || (f.ms && now - f.at >= f.ms))) {
-          if (land(f.impact)) changed = true;
+          if (land(f.impact, f.slot)) changed = true;
           f.impact = null;
         }
         if (gone || (f.ms && now - f.at >= f.ms + 750)) continue;
@@ -67,21 +89,27 @@
         }
         const x = f.x, y = f.y, age = now - f.at;
         const t = Math.min(1, age / f.ms);
+        const approach = Math.max(0, 1 - (f.ms - age) / 300);
+        const blend = t === 1 ? 1 : approach * approach * (3 - 2 * approach);
+        const point = places[f.slot < 0 ? 0 : f.slot];
+        const dx = (point[0] + f.dx - 50) * b.width / 100, dy = (point[1] + f.dy - 50) * b.height / 100;
         ctx.save();
         if (t === 1 && (v < 0 || v > height)) {
           ctx.font = "bold 17px system-ui";
           ctx.fillStyle = "#ffe4a1";
           ctx.fillText(v < 0 ? "💩 ↑" : "💩 ↓", Math.max(20, Math.min(width - 20, u)), v < 0 ? 14 : height - 14);
         } else {
-          if (f.calm) ctx.translate(t < 1 ? x : u, t < 1 ? y : v);
+          if (f.calm) ctx.translate(t < 1 ? x : u + dx, t < 1 ? y : v + dy);
           else {
             // Keep the arc's control point at least half a glyph below the top of the roster.
             const rise = Math.min(160, Math.max(40, Math.hypot(u - x, v - y) * 0.25), Math.max(0, (y + v - 32) / 4));
             const arc = 4 * t * (1 - t);
-            ctx.translate(x + (u - x) * t + f.bend * arc, y + (v - y) * t - rise * arc);
+            ctx.translate(x + (u - x) * t + f.bend * arc + dx * blend, y + (v - y) * t - rise * arc + dy * blend);
             if (t < 1) ctx.rotate(t * Math.PI * 2);
-            else ctx.scale(1.18, 0.8);
           }
+          // Shrink to the mark's size so overlapping landings don't hide the other spots.
+          const scale = 1 + (Math.max(12, b.width * 0.32) / 28 - 1) * (f.calm ? Math.floor(t) : blend);
+          ctx.scale(scale, scale);
           if (t === 1) ctx.globalAlpha = Math.max(0, 1 - (age - f.ms) / 750);
           ctx.fillText("💩", 0, 0);
         }
@@ -92,7 +120,7 @@
       if (keep) frame = requestAnimationFrame(step);
       else clear();
     };
-    const play = (list, from, to, impact) => {
+    const play = (list, from, to, impact, pattern) => {
       if (frame && !box.getClientRects().length) clear();
       if (!frame) {
         box = list;
@@ -102,14 +130,20 @@
         frame = requestAnimationFrame(step);
       }
       // Room capacity plus the stage, even if the roster churns during a volley.
-      if (flights.length < 5200) flights.push({ from, to, impact, x: 0, y: 0, bend: 0, ms: 0, at: 0, calm: calm.matches });
+      if (flights.length < 5200) flights.push({ from, to, impact, pattern, slot: -1, dx: 0, dy: 0,
+        x: 0, y: 0, bend: 0, ms: 0, at: 0, calm: calm.matches });
       else land(impact);
     };
     return { play, clear };
   };
 
   const create = ({ list, send, say, nameOf, signal }) => {
-    const meters = new Map(), badges = new Map(), pending = new Map();
+    const meters = new Map(), badges = new Map(), pending = new Map(), patterns = new Map();
+    const layout = (id) => {
+      let p = patterns.get(id);
+      if (!p) patterns.set(id, p = pattern());
+      return p;
+    };
     let room, me, rules, snapshot, serial = 0, offset = 0, ready = 0, timer = 0, bannerTimer = 0;
     const banner = make("div", "hc-throw-banner");
     banner.setAttribute("role", "status");
@@ -202,13 +236,21 @@
       const fraction = mode === "filling" ? n / rules.threshold : ms / (mode === "muted" ? P.MUTE : P.RECOVERY);
       if (el.dataset.mode !== mode) el.dataset.mode = mode;
       el.style.setProperty("--fill", fraction * 100 + "%");
-      const amount = mode === "muted" ? 5 : Math.min(n, 5);
+      const p = layout(id), marks = p.marks;
+      // A reconnect restores the timer without any flights. Rebuild only the visible spots.
+      const amount = Math.min(mode === "muted" ? marks.length || rules.threshold || places.length : n, places.length);
       // The faded splat leaves its own place. Others keep theirs when they move up the queue.
+      while (marks.length > amount) marks.shift();
       while (spots.childElementCount > amount) spots.firstChild.remove();
-      while (spots.childElementCount < amount) {
-        const dot = make("span", "", "💩");
-        dot.dataset.slot = String((Number(spots.lastChild?.dataset.slot || 0) % 5) + 1);
-        spots.append(dot);
+      for (let i = 0; i < amount; i++) {
+        if (i === marks.length) marks.push(aim(p));
+        const dot = spots.children[i] || spots.appendChild(make("span", "", "💩"));
+        const point = places[marks[i]];
+        if (dot.dataset.slot !== String(marks[i])) {
+          dot.dataset.slot = String(marks[i]);
+          dot.style.left = point[0] + "%";
+          dot.style.top = point[1] + "%";
+        }
       }
       if (amount) spots.firstChild.style.opacity = mode === "muted" ? 1 : (ms / P.FADE - n + 1);
       spots.style.opacity = mode === "muted" ? fraction : 1;
@@ -222,6 +264,7 @@
         else badge(id, m, now);
       }
       for (const [id, el] of badges) if (!meters.has(id)) { el.remove(); badges.delete(id); }
+      for (const id of patterns.keys()) if (!meters.has(id) && !pending.has(id)) patterns.delete(id);
       menu.paint(now);
       if (meters.size || ready > now) timer = setTimeout(refresh, 100);
     };
@@ -237,16 +280,27 @@
       }
       return q;
     };
-    const land = (q) => {
+    const land = (q, slot = -1) => {
       if (!q || pending.get(q.id) !== q) return false;
       const m = q.steps.shift();
       if (!q.steps.length) pending.delete(q.id);
-      if (m) meters.set(q.id, m);
+      if (m) {
+        const p = layout(q.id);
+        if (slot < 0) slot = aim(p);
+        const previous = p.marks.indexOf(slot);
+        if (previous < 0) p.marks.push(slot);
+        else {
+          p.marks.copyWithin(previous, previous + 1);
+          p.marks[p.marks.length - 1] = slot;
+        }
+        meters.set(q.id, m);
+      }
       return !!m;
     };
     const fx = effects(land, refresh);
     const clear = () => {
       pending.clear();
+      patterns.clear();
       fx.clear();
       clearTimeout(timer);
       clearTimeout(bannerTimer);
@@ -282,6 +336,7 @@
         serial = snapshot.serial;
         ready = snapshot.ready;
         pending.clear();
+        patterns.clear();
         fx.clear();
         meters.clear();
         for (const [id, m] of snapshot.meters) meters.set(id, m);
@@ -313,7 +368,7 @@
         if (from === me) ready = at + P.GAP;
         const a = visible ? tile(list, from) : faces.get(from), b = visible ? tile(list, to) : faces.get(to);
         const impact = queue(to, at);
-        if (a && b) fx.play(visible ? list : log, a, b, impact);
+        if (a && b) fx.play(visible ? list : log, a, b, impact, layout(to));
         else {
           land(impact);
           if (!document.hidden) note = nameOf(from) + "   💩   →   " + nameOf(to);
