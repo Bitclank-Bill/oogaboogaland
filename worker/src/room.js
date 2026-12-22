@@ -2787,7 +2787,8 @@ export class Room extends DurableObject {
         p.voice.pubMid = mid;
         p.voice.pending = VOICE_TRACK;
         p.ws.serializeAttachment(this.attachment(p));
-        return json({ sessionDescription: res.sessionDescription });
+        // VOICE_DTX=1 asks the page to send almost nothing while its microphone hears nothing (voice.js `sparing`).
+        return json({ sessionDescription: res.sessionDescription, ...(this.env.VOICE_DTX === "1" ? { dtx: true } : {}) });
       }
       if (op === "live") {
         if (!mayPublish()) return json({ error: "Studio speaking is not permitted" }, 403);

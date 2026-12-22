@@ -696,6 +696,16 @@
     });
   };
 
+  // The room's answer with Opus's silence mode asked for: a muted or silent microphone then sends a packet now and then
+  // instead of fifty a second to everyone who hears it. Speech is sent as before.
+  const sparing = ({ type, sdp }) => {
+    const pt = (/^a=rtpmap:(\d+) opus\//im.exec(sdp) || [])[1];
+    if (!pt || /usedtx=/.test(sdp)) return { type, sdp };
+    const settings = new RegExp(`^a=fmtp:${pt} .*$`, "m");
+    return { type, sdp: settings.test(sdp) ? sdp.replace(settings, (line) => line + ";usedtx=1")
+      : sdp.replace(new RegExp(`^a=rtpmap:${pt} .*$`, "m"), (line) => `${line}\r\na=fmtp:${pt} usedtx=1`) };
+  };
+
   // The microphone's session and connection, announced only once connected; one more try on a fresh session
   // when the first connection does not come up.
   const publish = async (token, generation) => {
@@ -716,7 +726,7 @@
         await pc.setLocalDescription(offer); valid();
         await gathered(pc, config !== ICE); valid();
         const pub = await api("publish", { sdp: pc.localDescription.sdp, mid: tx.mid }, token); valid();
-        await pc.setRemoteDescription(pub.sessionDescription); valid();
+        await pc.setRemoteDescription(pub.dtx ? sparing(pub.sessionDescription) : pub.sessionDescription); valid();
         const own = pc;
         await connected(pc).catch((err) => { if (pubPc === own) unreached(was); throw err; }); valid();
         watch(pc);
