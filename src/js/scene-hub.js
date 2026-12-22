@@ -4960,7 +4960,7 @@
     // A free arm can swing above a low roof. Find headroom from the
     // carrier's floor side of that roof before standing the captive upright.
     const ceiling = throwing ? ceilingAt(p.x, p.z, Math.min(heldHeight, entry.root.position.y + 0.025), cave) : Infinity;
-    const height = throwing ? Math.min(heldHeight, ceiling - cave.bodyHeight - Math.max(0, cave.viewLift)) : heldHeight;
+    const height = throwing ? Math.min(heldHeight, ceiling - cave.bodyHeight) : heldHeight;
     // Keep the roof outside the support query's step allowance.
     const supportY = Math.min(heldHeight, ceiling - STEP_MAX - 1e-6);
     // Query support before lowering the release. An upright body that cannot
@@ -5308,7 +5308,7 @@
     const p = actor.root.position;
     if (touch.frame !== totemFrame || touch.x !== p.x || touch.y !== p.y || touch.z !== p.z) {
       touch.frame = totemFrame; touch.x = p.x; touch.y = p.y; touch.z = p.z;
-      touch.clear = totemSolids.clearAt(p.x, p.y - (actor.baseY || 0), p.z, PLAYER_RADIUS, (actor.bodyHeight || 1.5) + Math.max(0, actor.viewLift || 0));
+      touch.clear = totemSolids.clearAt(p.x, p.y - (actor.baseY || 0), p.z, PLAYER_RADIUS, actor.bodyHeight || 1.5);
     }
     return touch.clear;
   };
@@ -5465,7 +5465,7 @@
     for (const sign of headquarters.hangingSigns) {
       const ox = x - sign.node.position.x, oz = z - sign.node.position.z;
       const lx = ox * sign.cr - oz * sign.sr, lz = ox * sign.sr + oz * sign.cr;
-      const ly = y - cave.baseY + cave.bodyHeight + cave.viewLift - ROOM_SIGN_HEAD_RADIUS - sign.node.position.y;
+      const ly = y - cave.baseY + cave.visualHeight + cave.viewLift - ROOM_SIGN_HEAD_RADIUS - sign.node.position.y;
       const vx = dx * sign.cr - dz * sign.sr, vz = dx * sign.sr + dz * sign.cr;
       if (!sign.node.visible || !continuous || Math.abs(lx + vx) > sign.node.geometry.roomLifehashSign.width / 2 + ROOM_SIGN_HEAD_RADIUS
         || Math.abs(lz + vz) > 1.1 || ly + dy < -1.1 || ly + dy > 0.3) { sign.contacts &= ~bit; continue; }
@@ -5684,14 +5684,14 @@
       const roof = ceilingAt(x + riding.x - from.x, z + riding.z - from.z, y + offset, rider, false, props);
       // Convert each passenger's headroom into a limit for the lower body.
       // Upward motion cannot push it through a roof; level travel may leave a passenger at a wall.
-      ceiling = Math.min(ceiling, roof - offset - rider.bodyHeight - Math.max(0, rider.viewLift) + actor.bodyHeight + Math.max(0, actor.viewLift));
+      ceiling = Math.min(ceiling, roof - offset - rider.bodyHeight + actor.bodyHeight);
     }
     return ceiling;
   };
   const birdsEyeCeiling = (cave, gorilla = false) => {
     if (cloudPlaying()) return Infinity;
     const p = cave.root.position, feet = p.y - (gorilla ? 0 : cave.baseY);
-    const height = gorilla ? cave.gorilla.bodyHeight : cave.bodyHeight, lift = gorilla ? 0 : Math.max(0, cave.viewLift);
+    const height = gorilla ? cave.gorilla.bodyHeight : (cave.visualHeight ?? cave.bodyHeight), lift = gorilla ? 0 : Math.max(0, cave.viewLift);
     // Clip architectural roofs, not the floor the actor is standing on. Outdoors
     // the taller cut also preserves nearby gorillas and carried equipment.
     const roof = Math.min(island.ceilingAt(p.x, feet + 0.02, p.z, PLAYER_RADIUS), entranceCeilingAt(p.x, p.z, feet + 0.02, PLAYER_RADIUS),
@@ -5857,7 +5857,7 @@
       // sentinel. Only world-space feet describe the level actually on screen.
       cutawayFeet = p.y - (gorilla ? 0 : player.baseY);
       cutawayX = p.x; cutawayZ = p.z;
-      cutawayHeadY = cutawayFeet + (gorilla ? player.gorilla.bodyHeight : player.bodyHeight + Math.max(0, player.viewLift)) + 0.08;
+      cutawayHeadY = cutawayFeet + (gorilla ? player.gorilla.bodyHeight : (player.visualHeight ?? player.bodyHeight) + Math.max(0, player.viewLift)) + 0.08;
       const surface = island.surfaceAt(p.x, p.z);
       const elevation = cutawayFeet - Math.max(STEP_MAX, surface - STEP_MAX);
       cutawayHill = elevation > (fresh ? 0 : cutawayHill ? -0.12 : 0.12);
@@ -5967,7 +5967,7 @@
     && (y + height <= ceilingAt(toX, toZ, y, actor) + 1e-7 && physicalClearAt(toX, y, toZ, PLAYER_RADIUS, height, actor) && propSegmentClear(fromX, y, fromZ, toX, y, toZ, PLAYER_RADIUS, height, actor) && bedSegmentClear(fromX, y, fromZ, toX, y, toZ, PLAYER_RADIUS, height) && matrixGateSegmentClear(fromX, y, fromZ, toX, y, toZ, PLAYER_RADIUS, height) && mirrorActorSegmentClear(fromX, y, fromZ, toX, y, toZ, height, actor)
       || playerEscapeClear(fromX, fromZ, toX, toZ, y, height, actor, 0));
   const characterCarryClear = (cave, x, y, z, toX, toY, toZ) => {
-    const height = cave.bodyHeight + Math.max(0, cave.viewLift), feet = y + 1e-7, toFeet = toY + 1e-7;
+    const height = cave.bodyHeight, feet = y + 1e-7, toFeet = toY + 1e-7;
     if (architectCave?.contains(x, y, z, cave)) return architectCave.segmentClear(x, y, z, toX, toY, toZ, PLAYER_RADIUS, height);
     return Math.hypot(toX, toZ) <= worldBound() && !crossesSealedCave(x, z, toX, toZ, Math.min(y, toY))
       && toY + height <= ceilingAt(toX, toZ, toY, cave) + 1e-7
@@ -6206,7 +6206,7 @@
   // Upward thrust follows the outside of the spherical underside; slide out beneath its notches before rising.
   // Same full-body clearance as flight; interior ceilings and unsupported idle falls stay put.
   const glideJetCeiling = (cave, dt) => {
-    const p = cave.root.position, feet = p.y - cave.baseY, height = cave.bodyHeight + Math.max(0, cave.viewLift);
+    const p = cave.root.position, feet = p.y - cave.baseY, height = cave.bodyHeight;
     if (feet >= 0 || !abyssAt(p.x, p.z, feet)) return false;
     const ceiling = ceilingAt(p.x, p.z, feet), radius = Math.hypot(p.x, p.z);
     if (!radius || ceiling - feet - height > 0.15) return false;
@@ -9300,11 +9300,11 @@
     } else if (!gameMode) RENDER_OPTS.windTime = NaN;
     for (let i = 0; i < crew.list.length; i++) {
       const cave = crew.list[i];
-      if (cave.root.visible) floatPose(cave, cave.root.position.y - cave.baseY, cave.bodyHeight, cave.phase, elapsed);
+      if (cave.root.visible) floatPose(cave, cave.root.position.y - cave.baseY, (cave.visualHeight ?? cave.bodyHeight), cave.phase, elapsed);
     }
     // The visitor's separate body swims as any roster Ooga does.
     const ownBody = crew.player?.npc ? crew.player : null;
-    if (ownBody && ownBody.root.visible) floatPose(ownBody, ownBody.root.position.y - ownBody.baseY, ownBody.bodyHeight, ownBody.phase, elapsed);
+    if (ownBody && ownBody.root.visible) floatPose(ownBody, ownBody.root.position.y - ownBody.baseY, (ownBody.visualHeight ?? ownBody.bodyHeight), ownBody.phase, elapsed);
     footsteps.update(crew.player);
     // With the island's world, this page never follows the room's crew host (the world places its Oogas), but while it
     // is the host it goes on sending the crew as the world moves it, so pages without the world see the same crew.
@@ -9329,7 +9329,7 @@
       mempoolIsland.wildlife.update(dt, poolEffectsTime);
       for (const cave of crew.list) if (cave.root.visible) {
         const p = cave.root.position;
-        mempoolIsland.wake(cave.root, p.x, p.y - cave.baseY, p.z, cave.bodyHeight, 0.35);
+        mempoolIsland.wake(cave.root, p.x, p.y - cave.baseY, p.z, (cave.visualHeight ?? cave.bodyHeight), 0.35);
       }
       for (const entry of clankers.list) if (entry.active && entry.root.visible) {
         const p = entry.root.position;
@@ -12061,7 +12061,7 @@
     }
     const insideMirror = gorilla ? matrixCave.portal.inside : !!player && playerCaveIndex === matrixCave.caveIndex;
     mirrorGuides.update(insideMirror);
-    const bananaActor = bananaCover.prepare(camera, player, player ? player.root.position.y - (gorilla ? 0 : player.baseY) : 0, gorilla ? player.gorilla.bodyHeight : player?.bodyHeight);
+    const bananaActor = bananaCover.prepare(camera, player, player ? player.root.position.y - (gorilla ? 0 : player.baseY) : 0, gorilla ? player.gorilla.bodyHeight : (player?.visualHeight ?? player?.bodyHeight));
     uiGuideObjects = null; uiGuidesReady = true;
     try { fx.drawOverlay(dt, drawExtra); } finally { uiGuidesReady = false; }
     const layer = BL.gameplayCapture.cover(overlayCanvas);
@@ -13184,7 +13184,7 @@
       cloudSeat,
       cloudsShown: () => BL.players.setCloudSpot(cloudSpotOf),
       posed: (cave, feet, rec, dt) => {
-        const p = cave.root.position, height = cave.bodyHeight || 1.4;
+        const p = cave.root.position, height = (cave.visualHeight ?? cave.bodyHeight) || 1.4;
         floatPose(cave, feet, height, 0, now);
         const bed = rec.rest && rec.rest[0] > 0 ? headquarters.mattresses[rec.rest[0] - 1] : null;
         if (!bed || bed.privateRoom) crew.wakeSleeper(cave);
@@ -13229,8 +13229,8 @@
       cloudHopper?.active ? "Not during Cloud Hopper" : gameMode ? "Not while a game runs" : clankerPlay?.active ? "Duels are fought as an Ooga"
         : !pilot.player ? "Drive your Ooga to duel" : pilot.player.camp.seat ? "Get up first" : pilot.player.health.stunned ? "Catch your breath first" : "" });
     shared.onSwing = (cave, charge) => { duels.swing(cave, charge); physicsSwing(cave, charge); };
+    shared.onPlayerShot = duels.shot;
     shared.onShot = (cave, from, to) => {
-      duels.shot(cave, from, to);
       npcSync.recordShot(cave, from, to);
       // The visitor's own banana through the hammock rocks it; the crew's and work shots never do.
       if (!gameMode && cave === pilot.player) hitHammocks(from.x, from.y, from.z, to.x, to.y, to.z);
@@ -13672,11 +13672,18 @@
     updatePoolEffectsActivity();
     if (DEBUG_POOL_BLOCK) mempoolIsland.preview.block();
     yield* pause(slice);
-    // Tess greets a newcomer once a page and shows them round; nothing she does starts while the island is busy. She
-    // greets only a visit that lands on the island's own view, not one sent to a place or walked back out of a cave.
+    // Tess flies her round of the island's sights where they stand, on the room's clock. With her deprecated pop-up on
+    // (`tesspopup=1`) she greets a newcomer once a page instead: only a visit that lands on the island's own view, not
+    // one sent to a place or walked back out of a cave, and never while the island is busy.
+    const openCaves = new Set(BL.caves.slots.filter((slot) => slot.status === "open" || slot.status === "mirror").map((slot) => slot.id)), pileBounds = BL.scene.boundsOf(pile.core.geometry);
+    const tessRound = BL.tessRound.create({ orbit: true, stops: BL.tessRound.island({
+      mouths: island.mouths.filter((m) => openCaves.has(m.id)), rim: { geometry: hubModels.caveMouthRim(), position: { y: -RIM_SEAM_DROP, z: PORTAL_Z } },
+      signOf: (m) => signDetails.find((d) => Math.hypot(d.x - m.x, d.z - m.z) < 1).node, gate, board: jumbotron.node, fires: firePositions,
+      pile: { geometry: pile.core.geometry, radius: () => pile.core.scale.x * pileBounds.max[0], top: () => pile.core.position.y + pile.core.scale.y * pileBounds.max[1] }
+    }) });
     cloudNodeStart = root.children.length;
     islandGuide = BL.hubGuide.create({
-      parent: root, input, fx, camera, pilot, visitor: () => crew.player, world, hud, coarse: COARSE,
+      parent: root, input, fx, camera, pilot, visitor: () => crew.player, world, hud, coarse: COARSE, round: tessRound,
       landing: !ctx.place && !preloadedView && !returningCharacter && ctx.from !== "bifrost",
       quality: () => renderer.quality, busy: () => chalkboard.openNow || clankerPlay.active || factoryDeparting || bifrostDeparting,
     });
@@ -13686,6 +13693,10 @@
     // Explicit setup for the portable engine fixtures; observation never builds a game.
     hubScene.debug.prepareCloudHopper = () => models.withScope("hub", () => ensureCloudHopper(ctx));
     hubScene.debug.tess = islandGuide;
+    hubScene.debug.tessRound = tessRound;
+    // Whether her body has room to fly from one point to the next.
+    hubScene.debug.tessClear = (x, y, z, toX, toY, toZ) => island.sightClearAt(x, y, z, toX, toY, toZ)
+      && solids.segmentClear(x, y - BL.tess.RADIUS, z, toX, toY - BL.tess.RADIUS, toZ, BL.tess.RADIUS, BL.tess.RADIUS * 2);
     hubScene.debug.factoryReady = factoryReady;
     hubScene.debug.factoryWalk = factoryWalk;
     hubScene.debug.secretPortal = { get site() { return bifrostIsle ? bifrostIsle.site.secret : null; }, get sealedSaid() { return secretWay.sealed; }, get ready() { return pokerReady; } };
@@ -14109,15 +14120,6 @@
         if (!island.solidAt(p.x,p.y,p.z) && island.clearAt(p.x,p.y-r,p.z,r,2*r) &&
             entranceSegmentClear(p.x,p.y,p.z,p.x,p.y,p.z,r)) return null;
         return cameraCover.stoneFrame(lens,island.rockMaterialAt,w,h);
-      },
-      surface: (x,y,z) => island.onLand(x,z) && (island.solidAt(x,y,z) || !solids.clearAt(x,y-.04,z,.065,.08)),
-      tree: (x,y,z) => {
-        for (let i=0;i<props.length;i++) {
-          const t = props[i];
-          if (t.prop === "palm" && t.active && y > t.node.position.y && y < t.node.position.y+2.4 &&
-              Math.hypot(t.x-x,t.z-z) < .55) return true;
-        }
-        return false;
       }
     },
     get inMotion() {

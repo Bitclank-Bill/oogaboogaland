@@ -326,10 +326,10 @@
         for (let i = 0; i < bikes.length; i++) {
           const b = bikes[i], on = !!b.seat.sitter;
           const rider = b.seat.sitter, sculpted = !!rider?.parts.loin?.studyWrap;
-          const apple = on && BL.crew.appleRig(rider), short = apple || on && BL.models.deepBody(rider);
-          if (on !== b.on || b.bar.visible !== (apple || sculpted) || b.mount.visible !== short) {
+          const shell = on && BL.crew.shellRig(rider), short = shell || on && BL.models.deepBody(rider);
+          if (on !== b.on || b.bar.visible !== (shell || sculpted) || b.mount.visible !== short) {
             b.on = on; b.screen.geometry = on ? pictures.active : pictures.idle;
-            b.bar.visible = apple || sculpted;
+            b.bar.visible = shell || sculpted;
             b.bar.position.z = -.34;
             b.mount.visible = short;
             b.crank.scale.x = short ? .62 : 1;
@@ -358,9 +358,9 @@
         }
         // The rower's handle: pulled to the chest and let back while the seat is taken, home otherwise.
         row = rowSeat.sitter ? row + dt * 2.2 : 0;
-        const apple = rowSeat.sitter && BL.crew.appleRig(rowSeat.sitter);
-        handle.scale.x = apple ? 1.68 : 1;
-        nodes.shortRest.visible = !!rowSeat.sitter && (apple || BL.models.deepBody(rowSeat.sitter));
+        const shell = rowSeat.sitter && BL.crew.shellRig(rowSeat.sitter) && rowSeat.sitter.traits.shell.controls;
+        handle.scale.x = shell ? shell.rowWidth : 1;
+        nodes.shortRest.visible = !!rowSeat.sitter && (!!shell || BL.models.deepBody(rowSeat.sitter));
         const sitter = rowSeat.sitter;
         handle.position.y = .55;
         if (sitter?.parts.loin?.studyWrap) {
@@ -371,7 +371,7 @@
           handle.position.z = .3 - z;
           BL.oogaRig.bar(sitter, x, y, z, rowSeat.grip);
         } else if (nodes.shortRest.visible) {
-          rowSeat.grip.z = apple ? .515 + .04 * Math.cos(row) : .61 + .085 * Math.cos(row);
+          rowSeat.grip.z = shell ? shell.rowReach + shell.rowTravel * Math.cos(row) : .61 + .085 * Math.cos(row);
           handle.position.z = .3 - rowSeat.grip.z;
         } else handle.position.z = -0.95 + 0.7 * (0.5 - 0.5 * Math.cos(row));
       }

@@ -77,7 +77,7 @@ module reads nothing at load but `window.BL` and the document.
 
 `sign-glyphs.js`, `native-icons.js`, `donations.js`, `qr.js`, `banana-icon.js`, `jumbotron-font.js`, `factory-kiosk-core.js`,
 `factory-kiosk.js`, `donation-popup.js`, `chat-policy.js`, `emoji-data.js`, `reaction-policy.js`, `commons-log.js`,
-`audience-tiles.js`, `reaction-bar.js`, `voice-handoff.js`, `duel-listening.js`, `ooga-chat-config.js`, `ooga-chat-auth.js`, `ooga-chat-roster.js`, `ooga-chat-device.js`,
+`audience-tiles.js`, `reaction-bar.js`, `voice-handoff.js`, `duel-listening.js`, `voice-quiet.js`, `ooga-chat-config.js`, `ooga-chat-auth.js`, `ooga-chat-roster.js`, `ooga-chat-device.js`,
 `ooga-chat-shell.js`, `ooga-chat-menu.js`, `ooga-chat-chunks.js`, `ooga-chat-views.js`,
 `ooga-chat-http.js`, `ooga-chat-media.js`, `ooga-chat-donor.js`, `ooga-chat-commons.js`, `ooga-chat-faces.js`, `ooga-chat-portraits.js`, `ooga-chat-panels.js`, then (fixture entry only) `ooga-chat-fixtures.js`, then `ooga-chat-app.js`. The build checks that
 `fixture.html` loads exactly `index.html`'s files plus the fixtures, just before the app, each in the same group.
@@ -126,11 +126,13 @@ display name field. New messages jumps to the latest line when a message arrives
 In both conversations the smiley beside Send opens the island's searchable emoji picker. On desktop it
 opens just above the smiley in the sidebar. A choice replaces the selection or inserts at the cursor.
 The message stays in the draft until sent.
-The central panel keeps the voice controls and Reactions together. The menu holds the account name and Sign out.
+The central panel keeps the voice controls and Reactions together. Its bar holds the room's title and count, so the
+docked Room chat shows neither again, and the way to the island beside Share. Signed in, the menu holds only the
+account name, Sign out and any install offer, since the left column and the bar already hold its other rows.
 Full-screen island view hides both sides until exit. Signed out, the two columns show the island and sign-in options.
 
-**Single column.** The same four filters sit under search. A filter stays selected when the layout changes.
-In a single column, joining a chat opens Messages on Room chat. Room chat and The Commons share the desktop layout
+**Single column.** The same three filters sit in a row under search. A filter stays selected when the layout changes.
+In a single column, joining a chat opens its stage, and Messages in the bar opens Room chat. Room chat and The Commons share the desktop layout
 with larger touch targets. The back button and the menu return to Room or Chats, keeping the voice connection.
 When a host signs out from Messages the confirmation appears in the conversation. Cancel keeps the draft.
 Short landscape windows use a compact directory and place invitation actions beside the invitation when space allows.
@@ -168,10 +170,11 @@ takes the page's height (up to 900px), the panel the frame's, and the panel's sl
 scrolling its own overflow. The account name and Sign out live in the menu at every width. The page wears the island's
 current look (`body data-ui="next"`: native.css turns the wood and stone tokens to glass).
 
-**Live chats.** The standalone directory shows the small 520w island illustration alongside Start a chat when
-hosting is available. Search filters the displayed titles and host names on this device, ignoring case. It follows
+**Live chats.** The standalone directory opens with its title and Start a chat (when hosting is available) in one
+row. While nobody is chatting the small 520w island illustration stands over the words that say so, with no search or
+filters. Search filters the displayed titles and host names on this device, ignoring case. It follows
 the shared list through refreshes and portrait changes, clears on sign-out or a change of account, and saves and
-sends nothing. Desktop filters use the same directory's land tags and counts. Choosing a filter while listening
+sends nothing. Filters use the same directory's land tags. On desktop they show counts, never a zero. Choosing a filter while listening
 opens the list without leaving voice. The current chat stays at the top even when filtered out. Changing the
 window width keeps the filter and search text. When nothing matches, Show all chats clears both.
 
@@ -419,7 +422,9 @@ hear this zone.", and the next tap or key plays every voice. A receiver that fai
 **Speaking.** Join voice, for an account `you.speak` says is `eligible`, asks for the microphone first, inside the
 click, and turns its track off before anything can carry it; then asks the feed for a lease (`setRole: speaker`, whose
 `result` names the lease's generation, `you.lease`); then `publish/open`, `publish/offer` (one sendonly audio track)
-and, once connected, `publish/ready`. Only that acknowledgement makes a speaker, muted. A denied, missing or busy
+and, once connected, `publish/ready`. With `VOICE_DTX=1` on the Worker the offer's answer says `dtx: true`: the page asks Opus for its
+silence mode and primes the encoder before `publish/ready` (`voice-quiet.js`; **Silence** in `docs/auth-and-presence.md`), so a
+quiet stage sends its listeners almost nothing. Only that acknowledgement makes a speaker, muted. A denied, missing or busy
 microphone, a refusal (`speaker_capacity`, `source_in_use`, `capability_required`) or a failed connection returns to
 listening with nothing held, the lease given back with `publish/close`, and says why in the space's status line.
 Mute and Unmute (the footer, the visitor's own circle, M) flip the track at once and tell the server (`setMic`).
@@ -662,9 +667,10 @@ to a HEAD, on a page the service worker does not keep) offers Reload.
 The apple portrait for `w-s-bitcoin` shows the whole standing character, from leaf to shoes.
 The island draws it from the character template in `hud.js` and caches it per template.
 Standalone Chat uses `src/ooga-chat/art/w-s-bitcoin.png` because the portrait sheets
-can predate the published model. Refresh that transparent 80 px image with
-`BL.hud.renderFaceIcon` at 1× from the published character when the design changes.
-The current image uses `w-s-bitcoin/ooga-characters` at `cf3593dd427b`.
+can predate the published model. Its source is `character/w-s-bitcoin/portrait.png`
+in `w-s-bitcoin/ooga`. Refresh that transparent 80 px image there with
+`BL.hud.renderFaceIcon` at 1× and [sync the reviewed copy](character-repos.md#reviewed-offline-copies).
+The original image was rendered from `w-s-bitcoin/ooga-characters` at `cf3593dd427b`.
 Both clients use the apple for its character and for the matching GitHub account
 when the room supplies no character. Other accounts keep their usual portraits.
 

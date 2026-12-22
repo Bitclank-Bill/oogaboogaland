@@ -135,8 +135,12 @@
     const skin = skins[Math.floor(rand() * skins.length)];
     // Either build's hashed hair is one of the same browns.
     const hashedHair = HAIRS[Math.floor(rand() * HAIRS.length)];
+    // Embedded bakes keep their code's look on the registry. Prefer the actual
+    // body's measurements and bridge only the reviewed pre-profile revision.
+    const baked = character?.baked, fit = BL.characterFits?.get(name.toLowerCase());
     const traits = {
       ...look,
+      shell: baked ? baked.character.look.shell || (fit && fit.digest === character.digest ? fit.shell : undefined) : look.shell,
       name,
       display: character?.display || display || name,
       slim,

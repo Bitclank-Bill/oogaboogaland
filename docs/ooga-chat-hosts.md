@@ -10,12 +10,14 @@ A hosted chat stays with its participants while they play in their existing worl
 
 ## Host access
 
-The island's `DB` binding holds the decision history for Voice Only and Go Live. Migration 0038 seeds the ten
-[public Team Ooga Booga cards](https://oogabooga.rocks/#tribe) marked **org member** on 2026-12-20.
-Each numeric avatar ID matched the corresponding public GitHub user. Contributor cards confer no access.
-The seed is a snapshot. Sign-in still uses normal GitHub OAuth. Starts need no organization API call or extra secret.
+Active OogaBoogaX members, including private members, can start Voice Only and Go Live chats with GitHub.
+The island checks the session’s numeric GitHub ID against its private [roster](ooga-chat-operations.md#chat-hosting)
+at every start. Joins and departures take effect on the next successful refresh. Pending invitations and public
+team cards confer no access. Migration 0038’s `public-team-2026-12-20` seed remains for audit only.
+A missing or expired roster returns a retryable error for membership checks. Existing chats continue.
 
-For an approved change, append a row through a reviewed island D1 migration. Use the verified numeric GitHub ID,
+Explicit decisions take precedence over membership. For an approved exception, append a row through a
+reviewed island D1 migration. Keep private membership data out of the repository. Use the verified numeric GitHub ID,
 `allowed` 0 to revoke or 1 to grant, and a unique change reference for the decision, such as the approved PR number.
 Reuse the same reference for retries. Keep past decisions. The highest decision number wins, even within one second.
 The next start sees the change. Existing hosts, listeners and speakers stay connected.
@@ -50,7 +52,7 @@ No audio is published. The listener stays muted and can change the choice while 
   the stage's hold gets the same if still in the chat, and frees the slot if gone. The host may withdraw an offer, or
   make a co-host a plain speaker who stays on stage. Leaving the chat frees an offer's slot. A row with an offer has
   `request: "cohost"`.
-- Approved GitHub accounts can host one chat each. The island checks its D1 allowlist at every start. See [host access](#host-access). Joining and requesting to speak are unchanged.
+- OogaBoogaX members and explicitly approved GitHub accounts can host one chat each. See [host access](#host-access). Joining and requesting to speak are unchanged.
 - **Speakers** count the host and co-hosts: at most 32 a chat (`CHAT_SPEAKERS`, a setting that may lower it, never raise it: a copy holds 32 Oogas; every listener
   receives one voice per speaker, about 32 kb/s each while they talk, much less while muted, and the media server sends
   speakers × listeners streams, about 16,000 at 32 to 500), at most 500 listeners
@@ -123,7 +125,7 @@ at any time. When a chat ends, everyone in it sees **The chat ended**, its voice
 
 ## Where each control lives
 
-**Start a chat** offers Voice Only first. Go Live in the standalone app opens the island panel in setup. Only explicit Start on the island creates a Go Live chat. The directory admits two simultaneous Go Live chats. Both modes keep the same roster, requests, moderation, Share, Leave and End chat controls.
+**Start a chat** offers Voice Only first. Go Live in the standalone app asks for the name too, then opens the island panel in setup with that name filled in. The name travels in the address's fragment, which no server receives, and waits in the tab's sessionStorage through a sign-in. Only explicit Start on the island creates a Go Live chat. The directory admits two simultaneous Go Live chats. Both modes keep the same roster, requests, moderation, Share, Leave and End chat controls.
 
 
 **Back to chats keeps the chat.** It shows the list over the chat, which goes on playing, its voice and the visitor's
@@ -157,7 +159,7 @@ whose toast says Ooga Chat took it), marks its Ooga in a call on every page, and
 elsewhere (`voice-elsewhere`, unless that page is itself in the chat), whose Switch here takes it back: island voice
 going live while a chat holds the stage ends the lease there (`yieldVoice`), so one account has one voice either way.
 
-Joining on the island opens **Room chat**. Switch to **Stage** for the roster. The Room chat button
+Joining on the island opens **Stage**, the roster. Switch to **Room chat** for messages. Its button
 counts unread messages while on Stage. While reading, the map stops drawing and asking for walkers' places. Both views keep the voice controls and the smiley that opens a single
 scrolling row of reactions with the hand at the right. The Commons remains a separate island panel with its own
 draft and private conversations. Leaving a hosted chat clears its messages and draft. A server without room text
@@ -405,11 +407,11 @@ Everything audience protocol 1 has (docs/ooga-chat-app.md), with these differenc
 
 ### Broadcast camera
 
-The island host starts in **My View**. In the public Mainland and DSB exteriors, choose **Placed Camera** to try a private shot. Tap toward a shot or fly with WASD and Q/E, drag or use arrows to aim and use +/− for zoom. On a controller use the sticks, bumpers for height and triggers for zoom. A commits and B exits. The dashed crop guides are for composition only. **Preview fit** shows the entire frame in the chosen screen shape. All watchers receive the same frame.
+The island’s Go Live controls keep **My View** visible and selected by default. **Fly the drone** stays selected during flight and hover until the camera returns to the player. In the public Mainland and DSB exteriors, **Fly the drone** moves the camera away from the player. Fly with WASD and Q/E, drag or use arrows to aim and use +/− for zoom. On a controller use the sticks, bumpers for height and triggers for zoom. **Done**, Escape, A or B leaves the drone hovering exactly where it is, and Fly the drone picks it up from there. There is no mount to choose. The dashed crop guides are for composition only. **Preview fit** shows the entire frame in the chosen screen shape. All watchers receive the same frame.
 
-**Use camera** locks a Fixed Shot. While Start is pending the dialog keeps that choice and blocks dismissal. If the selected shot becomes unsafe before the room connects, gameplay stays paused until an explicit resume. During a broadcast **Preview a new shot** keeps the old view on air until confirmation. **Control camera live** moves the published lens immediately. **Lock camera** holds the view and **Return to My View** releases the player while the shot catches up. The mount never moves the lens. Flight slows outward at 45 m and stops at 55 m from the player's feet, measured in three dimensions. The drone passes through ordinary walls, trees and ground during preview, live flight and return. A shot can stay locked inside scenery. When the lens touches Mainland rock, the preview and feed show the stone texture until the lens clears it. Flight and Soundscape continue. At a protected boundary the drone holds its last public position. Mainland reserves the underground levels for HQ. If the current shot falls out of range or loses its public status, picture and game sound pause. Resume explicitly from a safe place. Soundscape always stays with the player.
+Before the broadcast the flight is private, and a tap toward a shot also moves the drone. On air it moves the published lens itself. While Start is pending the dialog keeps the shot and blocks dismissal. If it becomes unsafe before the room connects, gameplay stays paused until an explicit resume. **Return to My View** releases the player while the shot catches up. Flight slows outward at 45 m and stops at 55 m from the player's feet, measured in three dimensions. The drone passes through ordinary walls, trees and ground during preview, live flight and return, and can be left inside scenery. When the lens touches Mainland rock, the preview and feed show the stone texture until the lens clears it. Flight and Soundscape continue. At a protected boundary the drone holds its last public position. Mainland reserves the underground levels for HQ. If the current shot falls out of range or loses its public status, picture and game sound pause. Resume explicitly from a safe place. Soundscape always stays with the player.
 
-During live publication other players see a blinking tally on the camera. In first person a hovering drone stands behind the host while the feed stays at the host’s eyes. During Manual Flight the planted Ooga turns to watch the drone while holding the twin-stick remote. Directly overhead the head tilts up and the body keeps its last heading. Other players in the same public scene see the pose and tally even if they join mid-flight without opening the stream. Locking or returning clears the remote and gaze immediately. The private candidate and its controls are never reported in the avatar pose.
+During live publication other players see a blinking tally on the camera. In first person a hovering drone stands behind the host while the feed stays at the host’s eyes. While the host flies it, the planted Ooga turns to watch the drone while holding the twin-stick remote. Directly overhead the head tilts up and the body keeps its last heading. Other players in the same public scene see the pose and tally even if they join mid-flight without opening the stream. Leaving it or returning clears the remote and gaze immediately. The private candidate and its controls are never reported in the avatar pose.
 
 ### Gameplay signaling
 
@@ -421,4 +423,4 @@ Both production Share buttons and clipboard fallback use `https://ooga.chat/<cha
 
 A listener can press **Open Ooga Booga Land**. A new tab restores that visitor’s own last valid position or uses the normal spawn. Both tabs must have the same signed-in GitHub identity. The new tab opens the room panel with playback held and the microphone off. **Move audio here** prepares audio under the click. Only when that succeeds does the original tab close any video receiver and leave before the destination plays. Cancel or a failed check leaves the original tab listening. Video needs another **Watch gameplay**. A mobile browser may suspend a background tab independently of the handoff.
 
-Watch gameplay creates a receive peer. Closing it discards the picture and Soundscape together. All stage audio remains independent. The pilot allows the public surface of the mainland and DSB, plus confirmed public Ember Den areas away from private hands. Other scenes and transitions pause. Only the host can resume, explicitly. A single game video track targets 720p at 30 fps, capped at source resolution, with a 360p fallback. Playback preserves the source shape across rotation.
+Watch gameplay creates a receive peer. The viewing area then keeps its size until the viewer closes it. When the host drops or pauses, the peer and its last frame are destroyed, words take the picture's place, and a new peer opens by itself once gameplay is live again. A viewer's own reconnect to the same chat does the same. After three failed tries the area offers **Try again**. The controls are one row under the picture: state, game sound, its volume, fullscreen and close. Closing it discards the picture and Soundscape together. All stage audio remains independent. The pilot allows the public surface of the mainland and DSB, plus confirmed public Ember Den areas away from private hands. Other scenes and transitions pause. Only the host can resume, explicitly. A single game video track targets 720p at 30 fps, capped at source resolution, with a 360p fallback. Playback preserves the source shape across rotation.
