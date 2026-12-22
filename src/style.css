@@ -18795,6 +18795,10 @@ body[data-ui="next"] .minimap-card .actions button:enabled:hover { border-color:
   background: #0e1a1c; border: 2px solid var(--place-ink, #a9a59c);
   fill: none; stroke: #f3e3b5; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
 }
+.minimap-list button[data-bunk="vacant"]:not(:hover, :focus-visible, [aria-pressed="true"]) { color: #a2aaae; }
+.minimap-list button[data-bunk="vacant"] svg { stroke: currentColor; background: #191d1e; }
+.minimap-list button[data-bunk="occupied"] { color: #d5efff; font-weight: 700; }
+.minimap-list button[data-bunk="occupied"] svg { stroke: currentColor; background: #204867; }
 .minimap-list button i {
   flex: none; width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
   background: #13262a; border: 2px solid #5df58a; color: #ece9e2; font-family: inherit; font-size: 10px; font-weight: 700; line-height: 1; font-style: normal;

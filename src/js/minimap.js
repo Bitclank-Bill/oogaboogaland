@@ -48,6 +48,7 @@
     poi: "rgba(14, 26, 28, 0.82)", poiInk: "#f3e3b5", way: "#ff8a1f", wayGlow: "rgba(255, 138, 31, 0.7)",
     pin: "#c99bff", pinGlow: "rgba(201, 155, 255, 0.7)", track: "#5df58a", trackGlow: "rgba(93, 245, 138, 0.6)",
     ring: "rgba(160, 240, 236, 0.16)", grid: "rgba(160, 240, 236, 0.08)", scan: "rgba(160, 240, 236, 0.85)",
+    vacant: "#7c858a", muted: "#a2aaae", occupied: "#88ceff", occupiedFill: "#204867", occupiedLabel: "#d5efff",
     select: "#ffd84a", label: "#fff6dc", labelShade: "rgba(0, 0, 0, 0.85)"
   };
   // The games, which draw their own play and keep no minimap (the arcade's machines are marked `arcade-game` on the body).
@@ -56,6 +57,7 @@
   // A place's group, on its ring on the map and its row in the list.
   const GROUP_INK = { Play: "#f2c14e", Explore: "#8fd3a6", Learn: "#9cc8ff", Views: "#c9b5ed", Exit: "#8fd3a6",
     Ramps: "#f2c14e", Landmarks: "#8fd3a6", "Bunk rooms": "#9cc8ff", Paintings: "#9cc8ff" };
+  const placeInk = p => p.bunk === "vacant" ? INK.vacant : p.bunk === "occupied" ? INK.occupied : GROUP_INK[p.group];
   const DASH = [5, 5], NO_DASH = [];
   // Until a visitor chooses, the corner minimap is on where there is room for it and off on a phone, held either way.
   const SMALL = () => !!window.matchMedia?.("(max-width: 800px), (max-height: 500px)").matches;
@@ -575,10 +577,10 @@
       g.beginPath(); g.moveTo(0, -s); g.lineTo(s * 0.75, s * 0.7); g.lineTo(0, s * 0.3); g.lineTo(-s * 0.75, s * 0.7); g.closePath();
       g.fillStyle = fill; g.fill(); g.restore();
     };
-    const label = (g, text, x, y, size) => {
+    const label = (g, text, x, y, size, ink = INK.label) => {
       g.font = font(size); g.textAlign = "center"; g.textBaseline = "top";
       g.lineWidth = size * 0.32; g.strokeStyle = INK.labelShade; g.lineJoin = "round"; g.strokeText(text, x, y);
-      g.fillStyle = INK.label; g.fillText(text, x, y);
+      g.fillStyle = ink; g.fillText(text, x, y);
     };
     // A face in a ring: the player's Ooga, or a dot while its face is still to be drawn.
     const avatar = (g, x, y, r, face, ring, glow) => {
@@ -706,15 +708,16 @@
       }
       return true;
     };
-    const placeCaption = (v, points, i, caption, text, x, y, selfX, selfY) => {
+    const placeCaption = (v, points, i, caption, text, x, y, selfX, selfY, ink) => {
       const k = v.k, half = text.half * k, height = text.height * k, gap = 17 * k;
-      // Prefer below, then above, then the open side away from the centre.
-      for (let side = 0; side < 3; side++) {
-        const cx = side < 2 ? x : x + (x < v.mx ? -1 : 1) * (gap + half);
+      // Try below, above and outwards. A bedroom by the edge can also put its owner's name inside the hall.
+      const sides = points[i].bunk === "occupied" ? 4 : 3, offset = (x < v.mx ? -1 : 1) * (gap + half);
+      for (let side = 0; side < sides; side++) {
+        const cx = side < 2 ? x : side === 2 ? x + offset : x - offset;
         const top = side === 0 ? y + gap : side === 1 ? y - gap - height : y - height / 2;
         if (!roomForLabel(v, points, i, cx, top, half, height, selfX, selfY)) continue;
         caption.x = cx; caption.half = half; caption.top = top; caption.bottom = top + height;
-        for (let n = 0; n < text.lines.length; n++) label(v.g, text.lines[n], cx, top + n * 14 * k, 12 * k);
+        for (let n = 0; n < text.lines.length; n++) label(v.g, text.lines[n], cx, top + n * 14 * k, 12 * k, ink);
         return true;
       }
       return false;
@@ -737,24 +740,27 @@
         project(v, p.x, p.z, v.round ? v.mx - 4 * k - r0 : -r0);
         if (!out.in) continue;
         const x = out.x, y = out.y, chosen = selected.kind === "poi" && selected.id === p.name;
-        g.beginPath(); g.arc(x, y, r0, 0, TAU);
-        g.fillStyle = INK.poi; g.fill();
-        const ink = GROUP_INK[p.group] || groupInk.get(p.name);
+        const muted = p.bunk === "vacant" && !chosen, occupied = p.bunk === "occupied";
+        const radius = muted ? 10 * k : r0;
+        g.beginPath(); g.arc(x, y, radius, 0, TAU);
+        g.fillStyle = occupied ? INK.occupiedFill : INK.poi; g.fill();
+        const ink = placeInk(p) || groupInk.get(p.name);
         const width = (chosen ? 3 : ink ? 2 : 1) * k * size, rim = chosen ? INK.select : ink || INK.rim;
         g.lineWidth = width; g.strokeStyle = rim; g.stroke();
-        const icon = icons.get(p.icon || iconName(p.name, p.group)) || pinIcon, s = r0 * (1.3 + 0.5 * (1 - size)) / 24;
+        const icon = icons.get(p.icon || iconName(p.name, p.group)) || pinIcon, s = radius * (1.3 + 0.5 * (1 - size)) / 24;
         // Both maps draw in device pixels. Restore just the icon's transform
         // and stroke instead of saving a copy of the clipped canvas state.
         // Read the join here because a preceding label may have changed it.
         const join = g.lineJoin, cap = g.lineCap;
         g.translate(x - 12 * s, y - 12 * s); g.scale(s, s);
-        g.lineWidth = Math.max(2.2, 0.8 * k / s); g.strokeStyle = INK.poiInk; g.lineJoin = "round"; g.lineCap = "round"; g.stroke(icon);
+        g.lineWidth = Math.max(2.2, 0.8 * k / s); g.strokeStyle = muted ? INK.muted : occupied ? INK.occupiedLabel : INK.poiInk; g.lineJoin = "round"; g.lineCap = "round"; g.stroke(icon);
         g.setTransform(1, 0, 0, 1, 0, 0);
         g.lineWidth = width; g.strokeStyle = rim; g.lineJoin = join; g.lineCap = cap;
         if (caption) {
+          const textInk = muted ? INK.muted : occupied ? INK.occupiedLabel : INK.label;
           const small = !chosen && caption.short && v.scale < 3 * k;
-          if (!small && placeCaption(v, points, i, caption, caption.full, x, y, selfX, selfY)) continue;
-          if (caption.short) placeCaption(v, points, i, caption, caption.short, x, y, selfX, selfY);
+          if (!small && placeCaption(v, points, i, caption, caption.full, x, y, selfX, selfY, textInk)) continue;
+          if (caption.short) placeCaption(v, points, i, caption, caption.short, x, y, selfX, selfY, textInk);
         }
       }
     };
@@ -1074,14 +1080,15 @@
       const groups = new Map();
       for (const info of places) {
         placeInfo.set(info.name, info);
-        const text = info.mapLabel || info.label, short = shortNames.get(text);
+        const text = info.mapLabel || info.label, short = info.shortLabel || shortNames.get(text);
         captions.set(info.name, { full: captionFor(text), short: short ? captionFor(short) : null, x: 0, half: 0, top: 0, bottom: 0 });
         let section = groups.get(info.group);
         if (!section) { section = document.createElement("section"); section.append(heading(info.group, GROUP_INK[info.group])); groups.set(info.group, section); }
         const row = document.createElement("button"), name = document.createElement("span"), far = document.createElement("small");
         row.type = "button"; row.dataset.place = info.name; row.dataset.layer = info.layer || "surface";
         row.setAttribute("aria-pressed", "false");
-        row.style.setProperty("--place-ink", GROUP_INK[info.group] || "var(--ui-muted)");
+        if (info.bunk) row.dataset.bunk = info.bunk;
+        row.style.setProperty("--place-ink", placeInk(info) || "var(--ui-muted)");
         name.textContent = info.label;
         far.textContent = floorNote(info) || info.status || (stops && info.level) || (Number.isFinite(info.x) ? `${metresTo(info.x, info.z)} m` : "");
         if (info.group === "Other lands") row.dataset.land = `world-${info.name}`;
