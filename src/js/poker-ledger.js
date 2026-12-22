@@ -26,6 +26,8 @@
   // that takes it each year. Fitted together to CBO's published path; the unit tier holds every target within 5%.
   const GROWTH={receipts:.0438,spending:.0382},NEW_RATE=.0375,ROLL=.25;
   const interest=lines[2].amount;
+  // Debt held by the public at the end of the fiscal year. The last stop is CBO's projection.
+  const stops=[[2001,3339.3],[2008,5808.7],[2020,21019],[2026,debt],[2036,56152.4]];
   // The borrowing that keeps the debt the same size beside an economy growing as CBO projects.
   const hold=debt*((economy2036/economy)**.1-1);
   // The average rate on marketable debt each September since 2001.
@@ -64,5 +66,5 @@
     return {borrowed,deficit:gap,interest:bill,receipts:income,outlays:spend+bill,debt:owed,share,
       mark:gap<=0?"stopped":share<=debt/economy?"held":"rolling"};
   };
-  BL.pokerLedger={year:2026,closed:"30 September 2026",receipts,outlays,deficit:outlays-receipts,debt,economy,hold,rates,notes,lines,sources,tokens,rolled,decade};
+  BL.pokerLedger={year:2026,closed:"30 September 2026",receipts,outlays,deficit:outlays-receipts,debt,economy,stops,hold,rates,notes,lines,sources,tokens,rolled,decade};
 })();

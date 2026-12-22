@@ -40,7 +40,7 @@
     "Under current Bitcoin rules the subsidy ends. Senders can still pay fees."
   ];
   const ticket=()=>{
-    const t={first:0,rides:0,brakes:0,shifts:0,last:0,run:0,badges:0,seals:0,best:0,halvings:0,hash:"",wear:0,supper:0,witnesses:[]};
+    const t={first:0,rides:0,brakes:0,shifts:0,last:0,run:0,badges:0,seals:0,fix:0,best:0,halvings:0,hash:"",wear:0,supper:0,witnesses:[]};
     try{
       const v=JSON.parse(localStorage.getItem(key));
       if(v)for(const k in t){
@@ -56,6 +56,7 @@
       }
     }catch{ /* A private visit still gets a ticket. */ }
     if(t.supper>8)t.supper=0;
+    if(t.fix>D.stamps.length)t.fix=0;
     t.seals&=E.sealMask;
     return t;
   };
@@ -77,6 +78,9 @@
     let blockHash="",showAt=-Infinity,seed=0,shown=0,tip=-1,litStars=0,sweeping=false,printed=0,phase=-1,shiftRound=0;
     let brakeView=false,braking=-Infinity,extra=0,remoteHeld=false,lastFront=-1,brakeZ=0,whistleAt=-Infinity,guiding=false,directionsUntil=-Infinity;
     let brakeNotch=null,brakeReleaseAt=0;
+    // Seconds into the timetable's count, or -1 before a visitor walks in.
+    const rollEnd=(D.flaps.length-1)*1.7+6;
+    let roll=-1,flap=-1;
     let counter=-1,brakeBeat=-1,sceneClock=0,rideDistance=0,score=0,previous=0;
     const badges=[],gear=[
       ()=>R.mesh(R.drum(0,.38,0,.24,.095,R.blue),R.box(0,.38,.12,.45,.04,.37,R.gold)),
@@ -142,7 +146,7 @@
     };
     const done=()=>{
       const first=dialog.querySelector("button:not(.rail-dismiss,.rail-leave)");
-      if(first && !first.className && !["settle","halving","shift","case","machine","engine","ledger","edition","arrival"].includes(dialog.dataset.page))first.className="poker-primary";
+      if(first && !first.className && !["settle","halving","shift","case","machine","engine","ledger","edition","arrival","fix"].includes(dialog.dataset.page))first.className="poker-primary";
       dialog.scrollTop=0;
       dialog.querySelector("h3").focus({preventScroll:true});
     };
@@ -341,6 +345,17 @@
     };
     const plural=(n,word)=>n+" "+word+(n===1?"":"s");
     const routeLine=()=>extra?"12 passenger cars + "+plural(extra,"interest car")+" outside":"Cab  ›  Exhibits 1–11  ›  Clock in car 12";
+    // The eleven punches. The visitor's own fix is ringed.
+    const punches=pass=>{
+      const holes=write("div","",pass),own=t.fix?D.stamps[t.fix-1][1]:0;holes.className="rail-punches";
+      holes.setAttribute("role","img");
+      holes.setAttribute("aria-label",sealCount()+" of 11 coach punches"+(own?". Your fix is tested in car "+own:""));
+      for(let i=0;i<11;i++){
+        const punch=write("b",String(i+1),holes);
+        if(t.seals&(1<<i))punch.className="filled";
+        if(i+1===own)punch.classList.add("mine");
+      }
+    };
     const register=()=>{
       start("ticket","Passenger "+(t.first?"№ "+t.first:"ticket"));
       const pass=write("div","");pass.className="rail-pass";
@@ -348,12 +363,8 @@
       write("strong","Station 21   ·   The Sovereign",pass);
       write("span",routeLine(),pass);
       write("span",plural(t.rides,"journey")+"   /   "+plural(t.brakes,"brake pull")+"   /   "+plural(t.shifts,"shift"),pass);
-      const holes=write("div","",pass);holes.className="rail-punches";
-      holes.setAttribute("aria-label",sealCount()+" of 11 coach punches");
-      for(let i=0;i<11;i++){
-        const punch=write("b",String(i+1),holes);
-        if(t.seals&(1<<i))punch.className="filled";
-      }
+      if(t.fix)write("span","My fix   ·   "+D.stamps[t.fix-1][0],pass);
+      punches(pass);
       if(t.shifts)write("p",(previous?"Last shift "+(previous/100).toFixed(2)+" · ":"")+"Best "+(t.best/100).toFixed(2)+" points"+(t.best>=6500?" · Chief engineer earned":" · Earn Chief engineer at 65."));
       if(t.supper)write("p","Night supper · "+route[t.supper]);
       if(t.halvings)write("p","Halvings witnessed "+t.halvings);
@@ -660,16 +671,29 @@
         turnToward(aboard?cab+10*side:edge+8,1.48,p.z-1.48);
       }
     };
-    const station=()=>{
-      start("station","Nothing stops this train");
-      chapterTitle(1,"THE BRAKE");
-      write("p","Ada hands you the keys. “This train carries the U.S. federal budget. Pull the brake. If interest adds cars, who gets paid?”");
-      const pass=write("div","");pass.className="rail-pass";
-      write("small","PLATFORM 21    /    NIGHT SERVICE",pass);
-      write("strong","The Sovereign",pass);
-      write("span",routeLine(),pass);
-      write("span","For the foundry, walk under the tracks or take the foundry exit aboard.",pass);
-      button("Board The Sovereign",()=>board());
+    // Ada sells one question. The visitor's answer goes on the ticket, and that car tests it.
+    const station=(ask=!t.fix)=>{
+      start(ask?"fix":"station","Can you stop this train?");
+      if(ask){
+        write("p","“Washington borrows about $2 trillion a year, and everybody’s got a fix, dear,” says Ada. “What’s yours?”");
+        const rack=write("div","");rack.className="rail-dial rail-picks";
+        rack.setAttribute("role","group");rack.setAttribute("aria-label","Pick your fix");
+        D.stamps.forEach(([name],i)=>{
+          const el=button(name,()=>{t.fix=i+1;save(t);rail(3,p.x,p.z,5);station();});
+          el.setAttribute("aria-pressed",String(t.fix===i+1));rack.append(el);
+        });
+        button("Board with a blank ticket",()=>board());
+      }else{
+        const [name,n]=D.stamps[t.fix-1];
+        write("p","“Car "+n+" will test that,” says Ada. “"+(t.rides?"Mind the step.":"Pull the brake first. Everybody does.")+"”");
+        const pass=write("div","");pass.className="rail-pass";
+        write("small","PLATFORM 21    /    MY FIX",pass);
+        write("strong",name,pass);
+        write("span","Car "+n+"   ·   "+cars[n],pass);
+        punches(pass);
+        button(t.rides?"Ride again":"Board The Sovereign",()=>board()).className="poker-primary";
+        button("Change my fix",()=>station(true));
+      }
       const extras=fold("Explore the station");
       button("Try Bitcoin mining",()=>{land(32,3.4);experiment(0);});
       button("The Night Edition · Lyn Alden",edition);
@@ -1073,6 +1097,10 @@
       if(E.cases[car])button("Try the model",operate);
       if(!car){
         if(!result)button("Pull emergency brake",pull).className="rail-danger";
+        if(t.fix){
+          const [name,n]=D.stamps[t.fix-1];
+          button("Test my fix · "+name,()=>{travel(n);operate();});
+        }
         button("Change the interest bill",edition);
         if(result)button("Visit foundry · test a miner’s payout",()=>{land(32,28.6);experiment(4);});
       }
@@ -1113,12 +1141,11 @@
       if(!valley || dialog.open || avatar.hop>.18)return "";
       if(avatar.camp.seat?.kind==="rail")return "STAND";
       if(aboard)return car?"EXPLORE":"CAB";
-      const x=p.x-edge;
+      const x=p.x-edge,ticket=t.fix?"MY TICKET":"GET TICKET";
       if(x< -2 || avatar.camp.seat || Math.abs(p.y-avatar.baseY)>.22)return "";
       if(p.z>7.6 && p.z<43 && x>=2 && x<16 && Math.abs(x-8)>R.hallWidth(p.z)-3.25)return "SIT";
-      if(x<2.74)return Math.abs(p.z-4)<1.76?"TIMETABLE":"";
-      if(x>10.6 && x<13 && p.z< -4.52)return "OPEN";
-      if(x<(p.z>19?16:14))return x>=9.64 && p.z<.8?"BOARD":"TICKETS";
+      if(x<2.74)return Math.abs(p.z-4)<1.76?ticket:"";
+      if(x<(p.z>19?16:14))return x>=9.64 && p.z<.8?"BOARD":ticket;
       if(x>=27){
         if(p.z>31)return "VAULT";
         if(x>32.2)return "OPERATE";
@@ -1127,7 +1154,7 @@
       return "";
     };
     const engine=()=>BL.math.clamp(Math.round((p.z-3.4)/6.3),0,4);
-    const title=()=>tumble>=0?"Rug Pull Express":transfer>=0?"Boarding":tour>=0?"Foundry":aboard?cars[car]:near()==="OPEN"?"The Night Edition":p.x-edge<27?"Station 21":p.z>31?"The hard cap":engines[engine()];
+    const title=()=>tumble>=0?"Rug Pull Express":transfer>=0?"Boarding":tour>=0?"Foundry":aboard?cars[car]:p.x-edge<27?"Station 21":p.z>31?"The hard cap":engines[engine()];
     const use=()=>{
       const act=near();
       if(!act)return false;
@@ -1136,7 +1163,6 @@
       if(act==="STAND")people.standPlayer(avatar);
       else if(act==="SIT")takeSeat();
       else if(aboard)carriage();
-      else if(act==="OPEN")edition();
       else if(act==="BOARD")board();
       else if(act==="VAULT")network();
       else if(p.x-edge>=27)experiment(engine());
@@ -1218,7 +1244,8 @@
         p.x>edge-14 && p.x<edge-1 && Math.abs(p.z-4)<7;
       if(directionsUntil===-Infinity && approach!==guiding){
         guiding=approach;caption.hidden=!guiding;
-        if(guiding)caption.textContent="Station 21   ·   Cross the brass arch to board The Sovereign.";
+        if(guiding)caption.textContent=t.fix?"Station 21   ·   Follow the brass line to the platform.":
+          "Can you stop this train?   ·   Follow the brass line to Ada’s window.";
       }
       if(h && !t.first && p.x>edge-18){t.first=h;save(t);}
       if(h && h!==tip){
@@ -1348,7 +1375,16 @@
           procession?130+(tour-16)*R.speed:distance;
         const front=valley.stock.move(calm?(preview>=0?80:59):travel,tm,pressure,extra,calm,-1,age,door);
         if(!procession && preview<0 && lastFront>30 && front<=30 && !calm)rail(0,edge+16,12,0);
-        if(transfer<0 && preview<0)v.dispatch(front,tm,calm,speaker,!rehearsal && age>=18 && age<30?shown:0,age);
+        // The timetable counts through the years once each time someone walks in.
+        const here=p.x>edge-2 && p.x<edge+16 && transfer<0;
+        if(!here && (p.x<edge-6 || p.x>edge+27 || transfer>=0))roll=-1;
+        else if((here || roll>=0) && roll<rollEnd)roll=Math.min(rollEnd,Math.max(0,roll)+dt);
+        const turn=roll<0 || roll>=rollEnd?-1:Math.min(D.flaps.length-1,Math.floor(roll/1.7));
+        if(turn!==flap){flap=turn;if(turn>=0)rail(4,edge+11.8,-5.4,1);}
+        const u=roll-turn*1.7,rest=(turn===D.flaps.length-1?rollEnd:(turn+1)*1.7)-roll;
+        v.lead(t.fix?1:0);
+        if(transfer<0 && preview<0)v.dispatch(front,tm,calm,speaker,!rehearsal && age>=18 && age<30?shown:0,age,
+          turn<0?null:D.flaps[turn],calm?1:BL.math.clamp(Math.min(u/.16,rest/.12),.024,1));
         lastFront=front;
       }else{
         coach.root.visible=true;
@@ -1609,7 +1645,7 @@
         if(tumble>=0)lamp(l,8,edge+10.3,2.9,-1.09,6,2.54,1.67,.81);
         else if(transfer>=0)lamp(l,8,p.x-.62,p.y-avatar.baseY+2.4,p.z+.42,4,1.49,.89,.44);
         else if(speaker===-1)lamp(l,8,edge+7.84,1.92,-4.88,3.9,1.51,1.16,.91);
-        else lamp(l,8,edge+9,3,-2,7,2.1,1.29,.67);
+        else lamp(l,8,edge+(t.fix?11.8:8),2.9,-2.6,7,2.3,1.42,.74);
         if(transfer>=walkTime+3.6)lamp(l,16,edge+dock.endX+4,8.06,dock.endZ+.67,3.7,2.32,1.44,.69);
         else lamp(l,16,edge+12,2.7,5,7,1.55,.94,.47);
         lamp(l,24,edge+17+.003*lastFront*lastFront,6.48,lastFront-5,8,2.8,1.91,.98);

@@ -43911,7 +43911,15 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       p.x=BL.pokerTerrace.inner+2;advance(.5);
       p.x=4;advance(.5);
       const backInside=j.profile.exterior && !j.profile.cabins && !d.poker.renderOpts.trimPassInstances && !d.poker.renderOpts.depthReach;
-      p.x=R.edge;p.z=O+4;advance(.25);act();press("Try Bitcoin mining");
+      p.x=R.edge;p.z=O+4;advance(.25);
+      // Ada asks for a fix first. The ticket carries it, the saved ticket keeps it, and it can be changed.
+      const asked=j.near()==="GET TICKET";
+      act();press("Cut the military");
+      const saved=()=>JSON.parse(localStorage.getItem("obl.den.sovereign.1")).fix;
+      let ownFix=asked && saved()===1 && !!document.querySelector('dialog.rail-ticket[open] .rail-punches .mine')?.textContent.includes("5");
+      press("Close");advance(.1);ownFix=ownFix && j.near()==="MY TICKET";
+      act();press("Change my fix");press("Pay it off");ownFix=ownFix && saved()===5;
+      press("Try Bitcoin mining");
       const mining=j.watching && !!document.querySelector('dialog.rail-ticket[data-page="engine"][open]');
       press("Close");
       p.x=R.edge+4.5;p.z=O+11;advance(.15);act();advance(.1);
@@ -43929,7 +43937,15 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       }
       // Look back through the arches, then return to the gaming floor.
       const {room,terrace,renderOpts}=d.poker;
-      p.x=R.edge+19;p.z=O+4;d.pilot.resetCamera();d.pilot.turnToward(R.edge,1.4,O+4);advance(.8);
+      // The timetable's count, once begun, runs to its end even if the visitor steps out of the hall.
+      const boards=[];
+      j.valley && BL.scene.traverseVisible(j.valley,n=>{if(n.canvasSign)boards.push(n);});
+      p.x=R.edge-7;advance(.2);p.x=R.edge+8;p.z=O;advance(2);
+      const plates=()=>boards.filter(n=>n.children[0]?.visible===false).length;
+      const counting=plates()===1;
+      p.x=R.edge+19;p.z=O+4;advance(16);
+      ownFix=ownFix && counting && plates()===0;
+      d.pilot.resetCamera();d.pilot.turnToward(R.edge,1.4,O+4);advance(.8);
       const railwayPasses=renderOpts.heavyOverdraw && renderOpts.tiledLighting && renderOpts.roomDepth &&
         renderOpts.trimPassInstances && renderOpts.depthReach>0;
       const distant=room.root.visible && !room.games.root.visible && !room.tables[0].root.visible &&
@@ -43937,7 +43953,9 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       p.x=R.edge-7;advance(.3);
       const detail=distant && room.root.visible && room.games.root.visible && room.tables[0].root.visible &&
         room.statues.mirror.visible && room.blackjack[0].root.visible;
-      p.x=R.edge+11.8;p.z=O-4.8;advance(.25);act();
+      // Right up against the gate the button still boards. It used to open the newspaper there.
+      p.x=R.edge+11.8;p.z=O-4.8;advance(.25);ownFix=ownFix && j.near()==="BOARD";
+      p.x=R.edge+8;p.z=O-3;advance(.25);act();press("The Night Edition · Lyn Alden");
       const issue=document.querySelector('dialog.rail-ticket[data-page="edition"][open]');
       const rates=[25,50,100].every(amount=>{
         press("$"+amount);
@@ -44157,7 +44175,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       // trip in motion, including the stunned pause and the stand-up.
       exit.click();press("Take the Rug Pull Express");advance(.3);
       const calmExit=!j.moving && !j.dazed && !j.aboard;
-      act();press("Board The Sovereign");advance(4);
+      act();press("Ride again");advance(4);
       j.step(.05,BL.net.serverNow(),false,true,false);
       exit.click();press("Take the Rug Pull Express");
       let tripped=false,dazed=false;
@@ -44170,7 +44188,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       advance(.3);
       const returned=!j.aboard && !j.moving && exit.hidden && p.x<R.edge+14 && j.ticket.seals===2047;
       const restored=terrace.root.visible && room.hall.aquarium.root.visible && !j.insideCoach;
-      act();press("Board The Sovereign");advance(4);act();press("Exit train");press("Exit at foundry");advance(.3);
+      act();press("Ride again");advance(4);act();press("Exit train");press("Exit at foundry");advance(.3);
       const landed=!j.aboard && p.x>R.edge+26;
       act();press("Rehearse block ceremony");advance(.45);
       const rehearsal=j.watching;act();advance(.1);
@@ -44209,7 +44227,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
           peer.x=R.cab;j.step(.2,at+6000,false,true,false);
         }
       }finally{peers.delete("rail-observer");}
-      return {clearPanorama,bodyVisible,unarmedNotch,saloon,shared,waits,doorway,packed,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,timing,priceRisk,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
+      return {ownFix,clearPanorama,bodyVisible,unarmedNotch,saloon,shared,waits,doorway,packed,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,timing,priceRisk,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
     })()`);
     record("Station 21: price renewals, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }
@@ -65470,6 +65488,15 @@ const pokerLedgerChecks = (BL) => {
   const roll = L.rolled ? [0, 1, 2, 3, 4, 5].map(L.rolled) : [];
   record("poker ledger: renewing old notes and bonds raises the yearly interest every year, by about $163.5bn after five",
     roll[0] === 0 && roll.every((v, i) => !i || v > roll[i - 1]) && Math.abs(roll[5] - 163.5) < .5 && L.rolled(9) === roll[5], JSON.stringify(roll));
+  // The figures CBO and Treasury publish, to the billion. A carver skips a character it has no glyph for, so a sum could
+  // lose its dollar sign without a word.
+  const flaps = D.flaps || [], shown = flaps.map(f => f.join(" "));
+  record("Station 21 timetable: five stops of public debt match Treasury and CBO, 2036 is marked a forecast, and every letter can be carved",
+    ["2001 $3.3T", "2008 $5.8T", "2020 $21.0T", "2026 $32.4T", "2036 $56.2T"].every((s, i) => shown[i]?.startsWith(s) && shown[i].includes("CBO") === (i === 4)) &&
+    shown[5] === "CAN YOU STOP THIS TRAIN?" && shown.length === 6 && [...shown.join("")].every(ch => ch === " " || BL.hubModels.SIGN_GLYPHS[ch]) &&
+    [3339, 5809, 21019, 32425, 56152].every((v, i) => Math.round(L.stops[i][1]) === v), JSON.stringify(shown));
+  record("Station 21 tickets: Ada's six fixes each lead to a different car that has a machine",
+    D.stamps?.length === 6 && new Set(D.stamps.map(s => s[1])).size === 6 && D.stamps.every(([name, car]) => name && car >= 1 && car <= 11), JSON.stringify(D.stamps));
   const wants = t.lines, orders = [[0, 1, 2, 3, 4, 5, 6, 7], [7, 6, 5, 4, 3, 2, 1, 0], [2, 2, 0, 5, 1, 3, 4, 6, 7]];
   const pours = D.pour ? orders.map(o => D.pour(o)) : [];
   record("Sovereign car 1: whatever order the chutes are filled in, 54 tokens go out, none twice, and the short chutes are 20 short between them",

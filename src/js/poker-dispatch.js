@@ -38,6 +38,11 @@
     }
     return {given,left};
   };
+  // Ada's six stamps, each with the car that tests it.
+  const stamps=[["Cut the military",5],["Cut the waste",4],["Tax more",8],["Lower rates",6],["Pay it off",2],["Vote them out",9]];
+  // The station timetable, one pair of flaps at a time. It ends on the question the whole train answers.
+  const flaps=[...L.stops.map(([year,debt])=>[year+" $"+(debt/1000).toFixed(1)+"T",year>L.year?"CBO FORECAST":"DEBT HELD BY THE PUBLIC"]),
+    ["CAN YOU STOP","THIS TRAIN?"]];
   const weather=["Cheap hydro","Heat wave","Retarget","Halving","Expensive power"];
   // Five fast shifts. Heat limits productive rigs. Relative difficulty divides the
   // expected share of blocks, and the fee component survives the halving.
@@ -94,5 +99,5 @@
     }
     return true;
   };
-  BL.pokerDispatch={clear,genesisHash,genesisTarget,subsidy,issued,staff,budget,pour,shift,weather};
+  BL.pokerDispatch={clear,genesisHash,genesisTarget,subsidy,issued,staff,budget,pour,stamps,flaps,shift,weather};
 })();

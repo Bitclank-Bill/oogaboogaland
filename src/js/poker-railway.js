@@ -324,25 +324,34 @@
     const face=add(root,mesh(...stationBlank(w,h)),x,y,z);face.canvasSign=true;
     const title="PLATFORM 21";
     BL.pokerTerrace.signRelief(face,mesh(M.moved(carving(title,signCell(title,w,h*.33),"#ffdfa0"),0,h*.161,0)));
-    const flap=add(face,null,0,-h*.226),letters=Object.create(null);
-    // BLOCK plus the digits of a safe integer. Reuse glyphs across ticks.
-    const slots=Array.from({length:21},()=>{
-      const n=add(flap,null);n.canvasDecal=true;n.layerAnchor=face;return n;
-    });
-    const write=words=>{
-      const cell=signCell(words,w*.9,h*.207);
-      let cursor=-BL.poolModels.carveCells(words)/2,k=0;
-      for(let i=0;i<words.length;i++){
-        const ch=words[i];
-        if(ch===" "){cursor+=2.4;continue;}
-        const n=slots[k++];
-        n.visible=true;n.geometry=letters[ch] || (letters[ch]=mesh(carving(ch,1,"#efbd72")));
-        n.position.x=(cursor+2)*cell;n.scale.x=n.scale.y=cell;
-        cursor+=4;
-      }
-      for(;k<slots.length;k++)slots[k].visible=false;
+    const nameplate=face.children[0];
+    const line=(y,count,width,height,color)=>{
+      const flap=add(face,null,0,y),letters=Object.create(null);
+      // Reuse glyphs across ticks.
+      const slots=Array.from({length:count},()=>{
+        const n=add(flap,null);n.canvasDecal=true;n.layerAnchor=face;n.visible=false;return n;
+      });
+      const write=words=>{
+        const cell=signCell(words,width,height);
+        let cursor=-BL.poolModels.carveCells(words)/2,k=0;
+        for(let i=0;i<words.length;i++){
+          const ch=words[i];
+          if(ch===" "){cursor+=2.4;continue;}
+          const n=slots[k++];
+          n.visible=true;n.geometry=letters[ch] || (letters[ch]=mesh(carving(ch,1,color)));
+          n.position.x=(cursor+2)*cell;n.scale.x=n.scale.y=cell;
+          cursor+=4;
+        }
+        for(;k<slots.length;k++)slots[k].visible=false;
+      };
+      write.flap=flap;return write;
     };
-    write.flap=flap;write("THE SOVEREIGN");return write;
+    // BLOCK plus the digits of a safe integer.
+    const write=line(-h*.226,21,w*.9,h*.207,"#efbd72"),head=line(h*.161,10,w,h*.33,"#ffdfa0");
+    // The upper flaps cover the platform number only while the timetable counts through the years.
+    write.head=words=>{nameplate.visible=!words;head(words);};
+    write.turn=k=>{write.flap.scale.y=head.flap.scale.y=k;};
+    write("THE SOVEREIGN");return write;
   };
   // Painted on enamel. Reuse the same canvas and texture for changing drum readings.
   const board=(root,x,y,z,yaw,w,h,title,line="",color=cream)=>{
@@ -1844,7 +1853,23 @@
     }
     p.push(drum(8.51,1.068,-4.88,.13,.071,iron),drum(8.51,1.14,-4.88,.099,.11,gold),
       drum(8.51,1.25,-4.88,.033,.072,cream),box(7.64,1.079,-4.9,.47,.052,.29,cream));
-    stationSign(root,8,2.99,-4.978,0,3.19,.79,"TICKETS");
+    stationSign(root,8,2.99,-4.978,0,3.19,.79,"TICKETS","WHAT'S YOUR FIX?");
+    // A brass line in the floor, from the arch to Ada's window and on to the gate. Its arrows light as far as the
+    // visitor's next stop.
+    const guide=[],arrow=mesh(beam(-.15,0,-.17,.12,0,0,.075,gold,1),beam(-.15,0,.17,.12,0,0,.075,gold,1));
+    let reach=0,windowAt=0,aim=0;
+    for(const leg of [[[.7,2.62],[3.2,2.62],[8,-2.2],[8,-3.9]],[[8,-2.7],[9,-2.2],[10.8,-2.2],[11.8,-3.2],[11.8,-5.3]]]){
+      for(let i=1;i<leg.length;i++){
+        const [x,z]=leg[i-1],dx=leg[i][0]-x,dz=leg[i][1]-z,d=Math.hypot(dx,dz),yaw=Math.atan2(-dz,dx),n=Math.max(1,Math.round(d/1.15));
+        p.push(M.moved(M.turnedY(box(0,0,0,d,.012,.05,gold,.5),yaw),x+dx/2,.03,z+dz/2));
+        for(let k=0;k<n;k++){
+          const u=(k+.5)/n,at=add(root,arrow,x+dx*u,.036,z+dz*u,yaw);
+          at.scale.y=.3;guide.push({node:at,at:reach+d*u});
+        }
+        reach+=d;
+      }
+      if(!windowAt)windowAt=reach;
+    }
     flush();yield;
     // Five inspection rails. Readings are local to the visitor. The
     // signed-in room and the live block register never see a test result.
@@ -2056,6 +2081,11 @@
     move();
     const update=(t,age,seed,calm,round,dt)=>{
       work(t,age,round);
+      const end=aim?reach:windowAt,wave=t*4.6%(end+4);
+      for(let j=0;j<guide.length;j++){
+        const {node,at}=guide[j];
+        node.glow=at>end?.12:calm?1.2:.62+1.5*Math.max(0,1-Math.abs(at-wave)/1.5);
+      }
       pointer.rotation.z=calm?digit:BL.math.damp(pointer.rotation.z,digit,16,dt);
       for(let j=0;j<5;j++){
         const value=values[j];
@@ -2111,18 +2141,25 @@
     };
     const runner=yield* rugPull(root);yield;
     const miner=yield* clerk(root,36.76,0,30.48,-pi/2,-2);
+    let page=null;
     const allAboard=()=>{
-      departure("ALL ABOARD");departure.flap.scale.y=1;remaining=-1;
+      page=null;departure.head("");departure("ALL ABOARD");departure.turn(1);remaining=-1;
     };
-    const dispatch=(front,t,calm,speaker,block,age)=>{
-      departure.flap.scale.y=calm || age<17 || age>19?1:Math.max(.024,Math.abs(Math.cos((age-17)*pi*.5)));
+    // `flaps` is a pair of lines from the timetable and `turn` how far open they stand. A new block goes first.
+    const dispatch=(front,t,calm,speaker,block,age,flaps,turn)=>{
+      if(block)flaps=null;
+      if(flaps!==page){
+        page=flaps;departure.head(page?page[0]:"");remaining=-1;
+        if(page)departure(page[1]);
+      }
+      departure.turn(page?turn:calm || age<17 || age>19?1:Math.max(.024,Math.abs(Math.cos((age-17)*pi*.5))));
       miner.pose(t,calm,speaker===-2);
       if(block){
         if(remaining!==-block)departure("BLOCK  "+block);
         remaining=-block;
       }
       const next=calm?0:Math.ceil(((lengthAt(front)-4+circuit)%circuit)*period/circuit);
-      if(!block && next!==remaining){
+      if(!block && !page && next!==remaining){
         remaining=next;
         departure(next?"NEXT PASS   /   "+next+" S":"AT THE VIADUCT");
       }
@@ -2133,7 +2170,7 @@
       values[j]=value;
       bays[j]((j+1)+"  "+engines[j].toUpperCase(),line||prompts[j]);
     };
-    return {tick:vault.tick,shuttle,move,gate,runner,allAboard,reading,update,dial,mark,stars,engrave,dispatch};
+    return {tick:vault.tick,lead(gate){aim=gate;},shuttle,move,gate,runner,allAboard,reading,update,dial,mark,stars,engrave,dispatch};
   };
   const build=function* (parent,lite,vapour){
     const root=add(parent,null,edge,0,origin);root.visible=false;
