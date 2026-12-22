@@ -227,7 +227,9 @@
       { host: "gh:9001", cohosts: ["gh:9002"], queue: [["gh:9004", now() - 30000], ["gh:9005", now() - 10000]], invites: [["gh:9006", now() + 60000]] });
       if (volleys) {
         const oak = rooms.get("fixtureChatOak01");
-        for (const [i, name] of ["ash", "pebble", "otter", "pine"].entries()) oak.cast.push(member(8 + i, "sample-" + name, "listener", { via: "app", since: ago(90 - i) }));
+        const names = ["ash", "pebble", "otter", "pine"];
+        if (roster === "crowd") names.push("moss", "elm", "swift", "birch", "hare", "sage", "finch", "ivy", "fox", "maple", "cedar", "eagle", "wolf");
+        for (const [i, name] of names.entries()) oak.cast.push(member(8 + i, "sample-" + name, "listener", { via: "app", since: ago(90 - i) }));
       }
       room("fixtureChatDune1", "Building DSB Land", "none", 120000, [member(11, "sample-dune", "speaker", { via: "island", since: ago(110) }),
         member(12, "sample-gull", "listener", { via: "app", since: ago(60) })], { host: "gh:9011" });
@@ -516,14 +518,23 @@
           default: return no("malformed");
         }
       };
-      const lob = (from, to) => {
+      const lob = (from, to, crowd = false) => {
         const P = BL.chatThrowPolicy, at = now(), wait = r.ready.get(from) - at;
         if (!r.throws.enabled || from === to || !P.eligible(people.find((p) => p.id === to))) return { ok: false, error: { code: "not_allowed" } };
         if (wait > 0) return { ok: false, error: { code: "cooldown", retryAfter: Math.ceil(wait / 1000) } };
-        r.ready.set(from, at + P.GAP);
-        const m = P.hit(r.meters.get(to), r.throws.threshold, at);
+        // Mirror a single server batch with one timestamp and the target's final meter.
+        const hits = [[from, to, at]];
+        if (crowd) for (const p of r.cast) {
+          if (p.role === "listener" && p.id !== to && !(r.ready.get(p.id) > at)) hits.push([p.id, to, at]);
+        }
+        let m = r.meters.get(to);
+        for (const [id] of hits) {
+          r.ready.set(id, at + P.GAP);
+          m = P.hit(m, r.throws.threshold, at);
+        }
         if (m) r.meters.set(to, m);
-        message({ type: "throws", serial: ++r.serial, at, hits: [[from, to, at]], meters: [[to, m]] });
+        r.serial += hits.length;
+        message({ type: "throws", serial: r.serial, at, hits, meters: [[to, m]] });
         return { ok: true };
       };
       const join = () => {
@@ -649,9 +660,10 @@
               return message({ type: "result", requestId, ok: true });
             }
             if (type === "throw" && r && me && fields.item === "poop") {
-              const answer = lob(me.id, fields.to);
+              const demo = volleys && r.id === "fixtureChatOak01";
+              const answer = lob(me.id, fields.to, demo && roster === "crowd");
               // On the demo page other listeners join in after the visitor throws. Two splats clear before the last wave.
-              if (answer.ok && volleys && r.id === "fixtureChatOak01") {
+              if (answer.ok && demo && roster !== "crowd") {
                 [160, 280, 2200, 2380, 2530, 2690].forEach((delay, i) => after(delay, () => lob("gh:" + (9004 + i), fields.to)));
               }
               return message({ type: "result", requestId, ...answer });

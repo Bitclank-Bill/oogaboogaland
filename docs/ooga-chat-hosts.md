@@ -219,7 +219,9 @@ In a hosted chat, select another host, co-host or speaker from the stage or Room
 to throw and dismiss the menu, **Volume for you** to adjust a speaker's level, or **View profile** for their Ooga. The same menu shows
 your cooldown and their meter. Anyone in the room can throw once every 10 seconds across their
 tabs and devices. Throws are free and silent. Several listeners can hit the same speaker at once. The sender's
-portrait can be offscreen. The flight follows scrolling without moving the roster. Reduced motion skips the arc.
+portrait is the launch point when visible. Offscreen throws enter at the bottom of the visible roster in the
+sender's column. Flights take 0.55 to 1 second based on visible distance and follow the target as the roster
+scrolls. Reduced motion skips the arc.
 With the stage hidden, throws travel between visible Room chat bylines, or show a short notice if either is missing. There is no personal switch.
 
 Only the host sees **Room settings** beside Requests. Throws start enabled. Set **Poops to mute** to Off for
@@ -236,6 +238,7 @@ The hosted socket accepts `throw` with `item: "poop"` and `to`, or `throwSetting
 `threshold` (0 for cosmetic). Both use the ordinary request id. The server batches live `throws` frames for
 up to 40 ms or 64 hits. A snapshot contains the latest serial, clock, sender deadline and target timers only.
 Try `fixture.html?state=contributor&chats=on&throws=demo` and lob one at Sample Oak to see a volley.
+Add `&roster=crowd` to have all the sample listeners throw at your target at the same instant.
 
 ## Notifications
 

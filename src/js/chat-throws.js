@@ -15,7 +15,7 @@
   const tile = (list, id) => list.querySelector(`.cloud-tile[data-id="${CSS.escape(id)}"] .cloud-face`);
   const words = (s) => !s.enabled ? "Poop throws are off" : s.threshold ? `Mute after ${s.threshold} poops` : "Poop throws are cosmetic only";
 
-  // Clip to the scroll box, never scroll to a sender. A sender far below the fold travels the full hidden distance.
+  // Clip to the scroll box. Launch once from the portrait or its column at the bottom edge, then track the target.
   // A single transparent canvas draws a volley without laying out a DOM tree per throw.
   const effects = () => {
     const layer = make("canvas", "hc-flights"), ctx = layer.getContext("2d"), flights = [];
@@ -40,23 +40,37 @@
       ctx.font = "28px system-ui";
       let keep = 0;
       for (let i = 0; i < flights.length; i++) {
-        const f = flights[i], age = now - f.at;
-        if (!f.to.isConnected || age >= f.ms + 750) continue;
+        const f = flights[i];
+        if (!f.to.isConnected || (f.ms && now - f.at >= f.ms + 750)) continue;
+        if (!f.ms && !f.from.isConnected) continue;
         flights[keep++] = f;
-        const a = f.from.getBoundingClientRect(), b = f.to.getBoundingClientRect();
-        const x = a.left + a.width / 2 - left, y = a.top + a.height / 2 - top;
+        const b = f.to.getBoundingClientRect();
         const u = b.left + b.width / 2 - left, v = b.top + b.height / 2 - top;
-        const t = Math.min(1, Math.max(0, age / f.ms));
+        if (!f.ms) {
+          const a = f.from.getBoundingClientRect(), cy = a.top + a.height / 2 - top;
+          f.x = a.left + a.width / 2 - left;
+          const offscreen = cy < 0 || cy > height;
+          f.y = offscreen ? height : cy;
+          // Throwers in the same column share a launch point. Spread their arcs without moving either end.
+          if (offscreen && flights.length > 1) f.bend = ((i * 3) % 7 - 3) * 12;
+          const distance = Math.hypot(u - f.x, Math.max(0, Math.min(height, v)) - f.y);
+          f.ms = f.calm ? 300 : Math.min(1000, 550 + distance * 0.5);
+          f.at = now;
+        }
+        const x = f.x, y = f.y, age = now - f.at;
+        const t = Math.min(1, age / f.ms);
         ctx.save();
         if (t === 1 && (v < 0 || v > height)) {
           ctx.font = "bold 17px system-ui";
           ctx.fillStyle = "#ffe4a1";
           ctx.fillText(v < 0 ? "💩 ↑" : "💩 ↓", Math.max(20, Math.min(width - 20, u)), v < 0 ? 14 : height - 14);
         } else {
-          const arc = Math.min(160, Math.max(40, Math.hypot(u - x, v - y) * 0.25)) * 4 * t * (1 - t);
           if (f.calm) ctx.translate(t < 1 ? x : u, t < 1 ? y : v);
           else {
-            ctx.translate(x + (u - x) * t, y + (v - y) * t - arc);
+            // Keep the arc's control point at least half a glyph below the top of the roster.
+            const rise = Math.min(160, Math.max(40, Math.hypot(u - x, v - y) * 0.25), Math.max(0, (y + v - 32) / 4));
+            const arc = 4 * t * (1 - t);
+            ctx.translate(x + (u - x) * t + f.bend * arc, y + (v - y) * t - rise * arc);
             if (t < 1) ctx.rotate(t * Math.PI * 2);
             else ctx.scale(1.18, 0.8);
           }
@@ -78,10 +92,8 @@
         document.body.append(layer);
         frame = requestAnimationFrame(step);
       }
-      const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
-      const ms = calm.matches ? 300 : Math.max(550, Math.hypot(a.left - b.left, a.top - b.top) / 0.9);
-      // Room capacity plus the stage, even if the roster churns during long flights.
-      if (flights.length < 5200) flights.push({ from, to, ms, at: performance.now(), calm: calm.matches });
+      // Room capacity plus the stage, even if the roster churns during a volley.
+      if (flights.length < 5200) flights.push({ from, to, x: 0, y: 0, bend: 0, ms: 0, at: 0, calm: calm.matches });
     };
     return { play, clear };
   };
