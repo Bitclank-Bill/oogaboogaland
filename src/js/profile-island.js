@@ -245,7 +245,7 @@
   looks.className = "profile-section profile-care";
   const lookControls = (handle, self) => {
     looks.replaceChildren();
-    const visibility = BL.characterVisibility;
+    const visibility = BL.characters.visibility;
     if (!visibility || !BL.characterLive) return null;
     const button = (text, run) => {
       const b = document.createElement("button");

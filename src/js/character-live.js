@@ -16,7 +16,7 @@
   // Keep motion independent of geometry. A loop belongs only to the exact
   // body that passed validation with it, including every copy of that body.
   const motions = new WeakMap(), pets = new WeakMap(), requested = new Map(), loading = new Map();
-  const visibility = BL.characterVisibility, displayed = new WeakMap();
+  const visibility = BL.characters.visibility, displayed = new WeakMap();
   const observedRevision = handle => displayed.get(BL.characters.get(handle));
   const applyRow = (row, live = false) => {
     if (typeof row?.handle !== "string" || !BL.characters.get(row.handle) || !DIGEST.test(row.digest)) return;

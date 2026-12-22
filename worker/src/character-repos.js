@@ -958,7 +958,7 @@ const handlePublished = async (request, env, url, ctx) => {
   const revisions = url.searchParams.get("revisions") === "1";
   if (url.pathname === "/api/characters/published" && url.searchParams.get("rooms") === "1") {
     if (!(await spend())) return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
-    return roomList(env, ctx, revisions);
+    return roomList(env, ctx, revisions || request.headers.get("x-ooga-revisions") === "1");
   }
   // Repository wardrobe owners opt in to showing the currently worn look
   // on the roster track too. Never return account IDs, choices declined or presets.

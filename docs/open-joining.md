@@ -34,8 +34,8 @@ stranger who then took the old login before the cast followed. That stranger get
 | | Cost |
 |---|---|
 | The page | Nothing. It ships the cast alone. |
-| `GET /api/characters/published` | The cast's rows alone, at the edge for 30 s. |
-| `GET /api/characters/published?handles=a,b` | What a page asks for the players it meets, one request for those of a moment, 40 handles at most, one indexed read. |
+| `GET /api/characters/published` | The cast's rows alone. Revision-aware reads bypass the legacy 30-second edge list. |
+| `GET /api/characters/published?handles=a,b` | What a page asks for the players it meets, one request for those of a moment, 40 handles at most. A second indexed lookup resolves moderation decisions for the batch. |
 | A character's file | In R2 (`CHARACTERS`) by its digest, revalidated in browsers and checked against D1 before each edge hit. Replacement deletes the old object. D1 can hold one prior version for seven days. |
 | A page's memory | The players met, with those gone forgotten past 96 (`character-live.js` `MET_KEEP`). |
 | GitHub's limit (5,000 requests an hour on one token) | One request a sign-in, then free conditional reads. Once GitHub says the limit is spent, nothing asks again until it lifts. |

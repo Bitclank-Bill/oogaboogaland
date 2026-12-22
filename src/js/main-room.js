@@ -314,8 +314,8 @@
       }
       if (expired && Date.now() >= retryAt) { retryAt = Date.now() + 10000; next = 0; }
     };
-    const read = async path => {
-      const response = await fetch(path, { cache: "no-store", signal: AbortSignal.timeout(10000) });
+    const read = async (path, headers) => {
+      const response = await fetch(path, { cache: "no-store", headers, signal: AbortSignal.timeout(10000) });
       if (!response.ok) throw new Error("Room list unavailable");
       return response.json();
     };
@@ -323,7 +323,7 @@
       if (!active) return;
       const generation = ++request, user = BL.net.state.me?.login;
       try {
-        const [feed, account] = await Promise.all([read("/api/characters/published?rooms=1&revisions=1"),
+        const [feed, account] = await Promise.all([read("/api/characters/published?rooms=1", { "x-ooga-revisions": "1" }),
           user ? read("/api/characters/repo/room").catch(() => null) : null]);
         const { rooms, keys, now } = feed;
         if (!active || generation !== request || user !== BL.net.state.me?.login ||

@@ -673,7 +673,7 @@ test("rule: a private hide and a missed quarantine survive deferred loads and re
     const deferred = () => characterBaked.publishDeferred(handle, "/art/body.json", digest);
     await deferred();
     load("character-live");
-    const { characterLive: live, characterVisibility: prefs } = context.BL;
+    const live = context.BL.characterLive, prefs = characters.visibility;
     const settle = settleReads(context.BL);
     const room = async state => { connect({ room: state, characterRepos: true }); await settle(); };
     await room("live");

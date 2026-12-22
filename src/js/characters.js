@@ -165,7 +165,6 @@
     held: key => held.has(key),
     blocked: name => held.has(name.toLowerCase()) || !!hiddenId(name)
   };
-  BL.characterVisibility = visibility;
   // The name an Ooga's hashed looks come from: its first handle, so a renamed one looks as it did.
   const seedOf = (name) => BL.contributorIdentities.formerOf(ownerOf(name)) || name;
   // The one in-game name for a handle or login; unknown names pass through.
@@ -223,5 +222,5 @@
     if (look.height) traits.height = look.height;
     return traits;
   };
-  BL.characters = { add, replace, meet, unmeet, setSource, publish, get, ownedBy, all, displayOf, displayOfLogin, ownerOf, seedOf, applyCatalog, traitsFor };
+  BL.characters = { visibility, add, replace, meet, unmeet, setSource, publish, get, ownedBy, all, displayOf, displayOfLogin, ownerOf, seedOf, applyCatalog, traitsFor };
 })();

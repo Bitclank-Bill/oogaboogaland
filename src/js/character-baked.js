@@ -805,7 +805,7 @@
   // and drop replies that were withdrawn or superseded while in flight.
   const publishDeferred = (handle, url, digest) => {
     const c = BL.characters && BL.characters.get(handle);
-    if (!c || BL.characterVisibility?.blocked(handle) || typeof fetch !== "function") return;
+    if (!c || BL.characters.visibility?.blocked(handle) || typeof fetch !== "function") return;
     const retry = () => {
       const live = BL.characters.get(handle);
       if (live && live.digest !== digest && BL.characterLive && BL.characterLive.started && BL.characterLive.accepts(handle, digest)) {
