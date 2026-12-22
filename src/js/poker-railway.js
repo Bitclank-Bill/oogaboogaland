@@ -310,8 +310,11 @@
   const stationBlank=(w,h)=>[box(0,0,0,w,h,.072,"#ce9b50",.36),
     box(0,0,0,w-.09*h,.91*h,.084,"#1b3030",.1)].map(BL.pokerTerrace.signBacking);
   const signCell=(words,w,h)=>Math.min(h/5,(w*.92)/BL.poolModels.carveCells(words));
+  // The island's signs have no dollar sign. This one stays with the train, out of the alphabet every land shares.
+  let alphabet=null;
   const carving=(words,cell,color)=>{
-    const ins=BL.poolModels.carve(words,{joined:true,cell,color,emissive:.88});
+    alphabet||={...BL.hubModels.SIGN_GLYPHS,$:["01111","10100","01110","00101","11110"]};
+    const ins=BL.poolModels.carve(words,{joined:true,cell,color,emissive:.88,glyphs:alphabet});
     // Shallow relief even on the small letters of the timetable.
     const v=ins.geometry.verts;
     for(let i=2;i<v.length;i+=3)v[i]=(v[i]-.12)*.35;
