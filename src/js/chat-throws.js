@@ -15,19 +15,43 @@
   const tile = (list, id) => list.querySelector(`.cloud-tile[data-id="${CSS.escape(id)}"] .cloud-face`);
   const words = (s) => !s.enabled ? "Poop throws are off" : s.threshold ? `Mute after ${s.threshold} poops` : "Poop throws are cosmetic only";
 
-  // Portrait percentages shared by the flight and its mark. Keep the centre first, then shuffle
-  // the forehead, cheeks and chin once per volley. The same five places can take any number of hits.
-  const places = [[50, 45], [50, 16], [20, 43], [80, 43], [50, 72]];
-  const pattern = () => {
-    const order = [0, 1, 2, 3, 4];
-    for (let i = order.length - 1; i > 1; i--) {
-      const j = 1 + Math.floor(Math.random() * i), swap = order[i];
-      order[i] = order[j];
-      order[j] = swap;
+  // Pick the flight endpoints once per portrait, in percentages. Leave room for the glyph at the
+  // rim and the timer below. Restart if the early picks leave no space for the last mark.
+  const SPOTS = 5, RADIUS = 33, BOTTOM = 19, SPACING = 24;
+  const fits = (places, count, x, y) => {
+    if (x * x + y * y > RADIUS * RADIUS) return false;
+    for (let i = 0; i < count; i++) {
+      const dx = x - places[i].x, dy = y - places[i].y;
+      if (dx * dx + dy * dy < SPACING * SPACING) return false;
     }
-    return { order, next: 0, marks: [] };
+    return true;
   };
-  const aim = (p) => p.order[p.next++ % places.length];
+  const pattern = () => {
+    const places = [];
+    for (let i = 0; i < SPOTS; i++) places.push({ x: 0, y: 0 });
+    let count = 0;
+    for (let pass = 0; pass < 4 && count < SPOTS; pass++) {
+      count = 0;
+      for (let i = 0; i < 96 && count < SPOTS; i++) {
+        const x = Math.floor(Math.random() * (2 * RADIUS + 1)) - RADIUS;
+        const y = Math.floor(Math.random() * (RADIUS + BOTTOM + 1)) - RADIUS;
+        if (!fits(places, count, x, y)) continue;
+        places[count].x = x;
+        places[count++].y = y;
+      }
+    }
+    // Bound the work even for unlucky draws. A random turn and small angle offsets still leave the gap.
+    if (count < SPOTS) {
+      const turn = Math.random() * 2 * Math.PI;
+      for (let i = 0; i < SPOTS; i++) {
+        const a = turn + (i + Math.random() * 0.1) * 2 * Math.PI / SPOTS;
+        places[i].x = Math.round(26 * Math.cos(a));
+        places[i].y = Math.round(26 * Math.sin(a)) - 7;
+      }
+    }
+    return { places, next: 0, marks: [] };
+  };
+  const aim = (p) => p.next++ % SPOTS;
 
   // Clip to the scroll box. Launch once from the portrait or its column at the bottom edge, then track the target.
   // A single transparent canvas draws a volley without laying out a DOM tree per throw.
@@ -62,11 +86,14 @@
         const gone = !f.to.isConnected || (!f.ms && !f.from.isConnected);
         // Aim on final approach so a shorter flight can arrive first even when launched later.
         if (f.slot < 0 && f.ms && f.at + f.ms - now <= 300) {
-          if (f.pattern.next >= places.length) {
-            f.dx = Math.random() * 8 - 4;
-            f.dy = Math.random() * 8 - 4;
-          }
           f.slot = aim(f.pattern);
+          const point = f.pattern.places[f.slot];
+          f.dx = point.x;
+          f.dy = point.y;
+          if (f.pattern.next > SPOTS) {
+            f.dx += Math.random() * 4 - 2;
+            f.dy += Math.random() * 4 - 2;
+          }
         }
         if (f.impact && (gone || (f.ms && now - f.at >= f.ms))) {
           if (land(f.impact, f.slot)) changed = true;
@@ -91,8 +118,7 @@
         const t = Math.min(1, age / f.ms);
         const approach = Math.max(0, 1 - (f.ms - age) / 300);
         const blend = t === 1 ? 1 : approach * approach * (3 - 2 * approach);
-        const point = places[f.slot < 0 ? 0 : f.slot];
-        const dx = (point[0] + f.dx - 50) * b.width / 100, dy = (point[1] + f.dy - 50) * b.height / 100;
+        const dx = f.dx * b.width / 100, dy = f.dy * b.height / 100;
         ctx.save();
         if (t === 1 && (v < 0 || v > height)) {
           ctx.font = "bold 17px system-ui";
@@ -238,18 +264,18 @@
       el.style.setProperty("--fill", fraction * 100 + "%");
       const p = layout(id), marks = p.marks;
       // A reconnect restores the timer without any flights. Rebuild only the visible spots.
-      const amount = Math.min(mode === "muted" ? marks.length || rules.threshold || places.length : n, places.length);
+      const amount = Math.min(mode === "muted" ? marks.length || rules.threshold || SPOTS : n, SPOTS);
       // The faded splat leaves its own place. Others keep theirs when they move up the queue.
       while (marks.length > amount) marks.shift();
       while (spots.childElementCount > amount) spots.firstChild.remove();
       for (let i = 0; i < amount; i++) {
         if (i === marks.length) marks.push(aim(p));
         const dot = spots.children[i] || spots.appendChild(make("span", "", "💩"));
-        const point = places[marks[i]];
+        const point = p.places[marks[i]];
         if (dot.dataset.slot !== String(marks[i])) {
           dot.dataset.slot = String(marks[i]);
-          dot.style.left = point[0] + "%";
-          dot.style.top = point[1] + "%";
+          dot.style.left = (50 + point.x) + "%";
+          dot.style.top = (50 + point.y) + "%";
         }
       }
       if (amount) spots.firstChild.style.opacity = mode === "muted" ? 1 : (ms / P.FADE - n + 1);
@@ -336,7 +362,6 @@
         serial = snapshot.serial;
         ready = snapshot.ready;
         pending.clear();
-        patterns.clear();
         fx.clear();
         meters.clear();
         for (const [id, m] of snapshot.meters) meters.set(id, m);

@@ -221,8 +221,8 @@ your cooldown and their meter. Anyone in the room can throw once every 10 second
 tabs and devices. Throws are free and silent. Several listeners can hit the same speaker at once. The sender's
 portrait is the launch point when visible. Offscreen throws enter at the bottom of the visible roster in the
 sender's column. Flights take 0.55 to 1 second based on visible distance and follow the target as the roster
-scrolls. The first hit lands near the center. The next four spread across the forehead, cheeks and chin
-in a shuffled order. Further throws reuse those spots with slight variation. Reduced motion skips the arc.
+scrolls. Each volley lands at random spots inside the portrait, spaced apart and clear of the countdown.
+After five hits, throws reuse those spots with slight variation. Reduced motion skips the arc.
 With the stage hidden, throws travel between visible Room chat bylines, or show a short notice if either is missing. There is no personal switch.
 
 Only the host sees **Room settings** beside Requests. Throws start enabled. Set **Poops to mute** to Off for
