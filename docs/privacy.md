@@ -2,9 +2,12 @@
 
 <!-- Moved out of AGENTS.md word for word so agents load it only when they need it. Each file's own header comment is the first source; this is the map. -->
 
-For each new chat, the island checks the signed-in GitHub account's numeric ID against its private D1 hosting
-allowlist. D1 keeps the ID, grant or revocation, change reference and time indefinitely to audit decisions.
-The initial grants come from public team member cards. The apps expose no list. Changes affect new starts only.
+The island Worker periodically reads all active OogaBoogaX members from GitHub, including private members
+and people who have never played. Its private D1 database holds only the latest complete list of numeric
+GitHub IDs and the time of that check, replacing it at the next successful sync. After an hour without a
+successful sync the saved list stops granting access. The apps never receive the list. The Worker uses it
+only to check the signed-in account when starting Voice Only or Go Live. D1 separately keeps manual
+decisions and the historical public team seed indefinitely for audit (ID, decision, reference and time).
 To limit database reads, the directory keeps at most 60 recent lookup attempts (numeric account ID and time), including refusals. It drops entries aged a minute or more at the next attempted lookup.
 On upgrade, the island discards retired travel reservations. Each old chat discards its saved appearances and travel state and asks its obsolete isolated Room to clear its own storage. A failed cleanup retains the chat code for retry.
 

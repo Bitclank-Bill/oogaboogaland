@@ -36868,8 +36868,13 @@ const droneScenery = { name: "drone scenery", why: "regression: crossing ordinar
     const make = (tag,cls,...children) => { const el = document.createElement(tag); el.append(...children); return el; };
     const menu = camera.menu(make, (cls,label) => make("button",cls,label), false);
     try {
-      camera.publish(); step(); menu.show(true);
-      Array.from(menu.box.children).find(el => el.textContent === "Fly the drone").click();
+      step(); menu.show(true);
+      const [home,fly] = menu.box.querySelectorAll("button");
+      const selected = (active,other) => !active.hidden && active.getAttribute("aria-pressed") === "true" && other.getAttribute("aria-pressed") === "false";
+      const initial = home.textContent === "My View" && !home.disabled && selected(home,fly);
+      camera.publish(); step();
+      fly.click();
+      const flying = selected(fly,home);
       if (!camera.controlling) return {scene:B.scene,ready:space.ready(),ground};
       const p = camera.lens.position;
       camera.lens.pitch = -1.4;
@@ -36898,19 +36903,19 @@ const droneScenery = { name: "drone scenery", why: "regression: crossing ordinar
       p.y = ground-.25;
       document.querySelector(".bc-editor .foot-primary").click();
       const beforeLock = renders;
-      const locked = !camera.controlling && camera.detached && step() && p.y === ground-.25 &&
+      const locked = selected(fly,home) && !camera.controlling && camera.detached && step() && p.y === ground-.25 &&
         (B.dsb ? !covered : covered && renders === beforeLock);
       p.y = ground+60;
       const range = !step();
       p.y = ground-.25;
-      camera.home();
+      home.click();
       let returned = true;
       for (let i=0;i<80 && camera.detached;i++) if (!step()) { returned = false; break; }
-      return {near,down,up,tree,building,underground,edge,locked,range,returned:returned && !camera.detached};
+      return {initial,flying,near,down,up,tree,building,underground,edge,locked,range,returned:returned && !camera.detached && selected(home,fly)};
     } finally { menu.show(false); camera.stop(); }
   })()`);
   record("broadcast drone flies below and back through ground without losing a frame and still respects scene and range limits",
-    result.near && result.down && result.up && result.tree && result.building && result.underground && result.edge && result.locked && result.range && result.returned, JSON.stringify(result));
+    result.initial && result.flying && result.near && result.down && result.up && result.tree && result.building && result.underground && result.edge && result.locked && result.range && result.returned, JSON.stringify(result));
 } };
 for (const id of ["hub","dsb"]) scene(id, { label: "broadcast drone", query: "solo=1&character=portlandhodl&pos=0", steps: [droneScenery] });
 

@@ -10,12 +10,14 @@ A hosted chat stays with its participants while they play in their existing worl
 
 ## Host access
 
-The island's `DB` binding holds the decision history for Voice Only and Go Live. Migration 0038 seeds the ten
-[public Team Ooga Booga cards](https://oogabooga.rocks/#tribe) marked **org member** on 2026-12-20.
-Each numeric avatar ID matched the corresponding public GitHub user. Contributor cards confer no access.
-The seed is a snapshot. Sign-in still uses normal GitHub OAuth. Starts need no organization API call or extra secret.
+Active OogaBoogaX members, including private members, can start Voice Only and Go Live chats with GitHub.
+The island checks the session’s numeric GitHub ID against its private [roster](ooga-chat-operations.md#chat-hosting)
+at every start. Joins and departures take effect on the next successful refresh. Pending invitations and public
+team cards confer no access. Migration 0038’s `public-team-2026-12-20` seed remains for audit only.
+A missing or expired roster returns a retryable error for membership checks. Existing chats continue.
 
-For an approved change, append a row through a reviewed island D1 migration. Use the verified numeric GitHub ID,
+Explicit decisions take precedence over membership. For an approved exception, append a row through a
+reviewed island D1 migration. Keep private membership data out of the repository. Use the verified numeric GitHub ID,
 `allowed` 0 to revoke or 1 to grant, and a unique change reference for the decision, such as the approved PR number.
 Reuse the same reference for retries. Keep past decisions. The highest decision number wins, even within one second.
 The next start sees the change. Existing hosts, listeners and speakers stay connected.
@@ -50,7 +52,7 @@ No audio is published. The listener stays muted and can change the choice while 
   the stage's hold gets the same if still in the chat, and frees the slot if gone. The host may withdraw an offer, or
   make a co-host a plain speaker who stays on stage. Leaving the chat frees an offer's slot. A row with an offer has
   `request: "cohost"`.
-- Approved GitHub accounts can host one chat each. The island checks its D1 allowlist at every start. See [host access](#host-access). Joining and requesting to speak are unchanged.
+- OogaBoogaX members and explicitly approved GitHub accounts can host one chat each. See [host access](#host-access). Joining and requesting to speak are unchanged.
 - **Speakers** count the host and co-hosts: at most 32 a chat (`CHAT_SPEAKERS`, a setting that may lower it, never raise it: a copy holds 32 Oogas; every listener
   receives one voice per speaker, about 32 kb/s each while they talk, much less while muted, and the media server sends
   speakers × listeners streams, about 16,000 at 32 to 500), at most 500 listeners
@@ -405,7 +407,7 @@ Everything audience protocol 1 has (docs/ooga-chat-app.md), with these differenc
 
 ### Broadcast camera
 
-The island host starts in **My View**. In the public Mainland and DSB exteriors, **Fly the drone** moves the camera away from the player. Fly with WASD and Q/E, drag or use arrows to aim and use +/− for zoom. On a controller use the sticks, bumpers for height and triggers for zoom. **Done**, Escape, A or B leaves the drone hovering exactly where it is, and Fly the drone picks it up from there. There is no mount to choose. The dashed crop guides are for composition only. **Preview fit** shows the entire frame in the chosen screen shape. All watchers receive the same frame.
+The island’s Go Live controls keep **My View** visible and selected by default. **Fly the drone** stays selected during flight and hover until the camera returns to the player. In the public Mainland and DSB exteriors, **Fly the drone** moves the camera away from the player. Fly with WASD and Q/E, drag or use arrows to aim and use +/− for zoom. On a controller use the sticks, bumpers for height and triggers for zoom. **Done**, Escape, A or B leaves the drone hovering exactly where it is, and Fly the drone picks it up from there. There is no mount to choose. The dashed crop guides are for composition only. **Preview fit** shows the entire frame in the chosen screen shape. All watchers receive the same frame.
 
 Before the broadcast the flight is private, and a tap toward a shot also moves the drone. On air it moves the published lens itself. While Start is pending the dialog keeps the shot and blocks dismissal. If it becomes unsafe before the room connects, gameplay stays paused until an explicit resume. **Return to My View** releases the player while the shot catches up. Flight slows outward at 45 m and stops at 55 m from the player's feet, measured in three dimensions. The drone passes through ordinary walls, trees and ground during preview, live flight and return, and can be left inside scenery. When the lens touches Mainland rock, the preview and feed show the stone texture until the lens clears it. Flight and Soundscape continue. At a protected boundary the drone holds its last public position. Mainland reserves the underground levels for HQ. If the current shot falls out of range or loses its public status, picture and game sound pause. Resume explicitly from a safe place. Soundscape always stays with the player.
 
