@@ -1,6 +1,6 @@
 // A character's second form, its head powered up: `look.power` is how many times its own size the head grows to, plain data
 // a baked character (character-baked.js) carries too. It is that character's signature move (crew.js `signatureOf`), so its
-// signature key plays it and other pages hear of it as the colourway's bit of the pose's `sg`. `update(cave, on, dt)` runs
+// signature key plays it and other pages hear of it as the colourway's bit of the pose's `sg`. `update(cave, on, dt, ceiling)` runs
 // once a frame after the body is posed, for the crew's Oogas (crew.js) and other players' copies (remote-players.js):
 //   - energy gathers round the head (`CHARGE` s), it bursts to its other size (`BURST` s), and the last sparks leave by `END`;
 //   - the form a body is first seen in is taken as it stands, with no effect, so arriving replays nothing;
@@ -87,17 +87,13 @@
   };
   // Whether a change is still under way: the key waits for it.
   const busy = (cave) => !!cave.power && cave.power.t < CHARGE + BURST;
-  // How far over its pivot a head reaches at its own size, with what it wears.
-  const topOf = (node) => {
-    if (node.visible === false) return 0;
-    let top = node.geometry && !node.instanceData ? BL.scene.boundsOf(node.geometry).max[1] : 0;
-    for (const child of node.children) top = Math.max(top, child.position.y + topOf(child) * child.scale.y);
-    return top;
-  };
+  // Reuse the pitch envelope measured by crew.bodyHeightOf at rest, including the hat. A worn wardrobe
+  // refreshes that measurement. Only the pivot moves with the live pose.
   const fitted = (cave, most, ceiling) => {
-    if (most <= 1 || !(ceiling < Infinity)) return most;
-    const head = cave.parts.head, reach = topOf(head) * cave.template.parts.head.scale.y;
-    return reach > 0 ? Math.max(1, Math.min(most, (ceiling - GAP - cave.root.position.y - head.position.y) / reach)) : most;
+    if (most <= 1 || ceiling === Infinity) return most;
+    const rest = cave.template, reach = cave.bodyHeight - rest.root.position.y - rest.parts.head.position.y;
+    const pivot = cave.root.position.y + cave.parts.head.position.y;
+    return reach > 0 ? Math.max(1, Math.min(most, (ceiling - GAP - pivot) / reach)) : most;
   };
   const update = (cave, on, dt, ceiling = Infinity) => {
     if (!cave.traits.power) { rest(cave); cave.power = null; return; }
@@ -107,7 +103,11 @@
     else if (s.on !== on) {
       s.from = sizeOf(s); s.to = to; s.on = on;
       s.t = CALM.matches || cave.root.visible === false ? END : 0;
-    } else if (s.t >= END && s.to !== to) s.to = CALM.matches || Math.abs(to - s.to) < 0.01 ? to : s.to + (to - s.to) * (1 - Math.exp(-FIT * dt));
+    } else if (s.to !== to) {
+      // A doorway crossed during the charge must already constrain the burst.
+      if (CALM.matches || (s.t < CHARGE + BURST && to < s.to) || Math.abs(to - s.to) < 0.01) s.to = to;
+      else s.to += (to - s.to) * (1 - Math.exp(-FIT * dt));
+    }
     if (s.t < END) s.t = Math.min(END, s.t + dt);
     const size = sizeOf(s), head = cave.parts.head;
     fit(cave, size, s.t < CHARGE ? 0.06 * (s.t / CHARGE) ** 2 : 0, s.t);

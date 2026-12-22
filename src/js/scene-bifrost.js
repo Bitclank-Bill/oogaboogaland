@@ -431,6 +431,10 @@
     pilot.setActive(true);
     audio.cue("stay");
   };
+  const headCeiling = (x, z) => {
+    if (z >= HALL.r && Math.abs(x) < ENTRY.halfW) return ENTRY.spring + Math.sqrt(ENTRY.halfW ** 2 - x * x);
+    return Math.hypot(x, z) >= HALL.r ? WINDOW_TOP : HALL.apex;
+  };
   const onKey = (e) => {
     if (BL.controls.matches(e, "resetView") && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !leaving) return pilot.resetCamera();
     if (BL.controls.matches(e, "view") && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !leaving) {
@@ -778,7 +782,7 @@
     if (playerName) {
       // The visitor's weapons and rounds are the page's (`world.weapons`), so none come back refilled at the door.
       playerWorld = { level: 0, weapons: world.weapons, magazine: world.magazine };
-      const shared = { headCeiling: () => HALL.apex, root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: groundFor, walkable: walkableFor };
+      const shared = { headCeiling, root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, viewYaw: 0, outsideActors: () => remotes ? remotes.actors() : NO_ACTORS, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: groundFor, walkable: walkableFor };
       people = shared.crew = BL.crew.create(shared);
       world.weapons = playerWorld.weapons;
       world.magazine = playerWorld.magazine;

@@ -39,7 +39,7 @@ const changedFiles = async (pr) => {
     for (let file of batch) {
       // A baked file can register a character on its own, outside the source bundle checks.
       if (/^src\/characters-baked\/(?!sources\.json$).*\.json$/.test(file.filename) && !["modified", "removed"].includes(file.status))
-        throw new Error("Publish new baked characters from your own ooga-characters repository (docs/make-your-ooga.md, section 10).");
+        throw new Error("Publish new baked characters from your own ooga repository (existing ooga-characters repos still work) (docs/make-your-ooga.md, section 10).");
       if (POLICY_FILES.has(file.filename) || POLICY_FILES.has(file.previous_filename)
         || [file.filename, file.previous_filename].some((path) => path?.startsWith(".github/character-bundles/") || path?.startsWith(".github/workflows/"))) policyChanged = true;
       if (!file.filename.startsWith("src/characters/") && file.previous_filename?.startsWith("src/characters/")) file = { ...file, filename: file.previous_filename, status: "removed" };

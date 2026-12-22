@@ -737,6 +737,60 @@
     [-82,29],[-79,30],[-75,37],[-71,28],[-67,25],[-60,21],[-53,26],[-50,24],[-44,19],[-36,15],[-27,22],
     [-20,23],[-12,28],[-8,24],[1,19],[7,20],[14,15],[25,19],[32,28],[35,26],[39,30],[49,17],
     [56,23],[60,22],[65,29],[68,30],[71,34],[77,24],[80,23],[83,18],[86,14],[89,8],[92,3],[96,-7]];
+  // The valley seen from the chapel. Use the same bearings, peaks and curved
+  // viaduct as the full railway without starting a train or loading its cars.
+  const distantValley=M.cached(()=>{
+    const range=M.geometry(),parts=[range],rand=BL.math.mulberry32(2309);
+    let last;
+    for(let i=1;i<skyline.length;i++){
+      const [a,h]=skyline[i-1],[b,k]=skyline[i];
+      for(let j=0;j<4;j++){
+        const t=j/4,angle=(a+(b-a)*t)*pi/180,top=h+(k-h)*t+rand()*2-1;
+        const reach=BL.math.clamp((Math.abs(Math.sin(angle))-.18)*1.8,0,1);
+        const radius=115+74*reach*reach*(3-2*reach)+rand()*6;
+        const vertex=(r,y)=>M.pushVert(range,24+r*Math.cos(angle),y,r*Math.sin(angle));
+        const row=[vertex(radius,top),vertex(radius-14,top*.7),vertex(radius-46,-4)];
+        if(last)for(let n=0;n<2;n++){
+          const tone=(n?16:30)+Math.floor(rand()*12)+(n===0 && top>27?33:0);
+          M.face(range,[last[n],last[n+1],row[n+1],row[n]],[tone,tone+12,tone+29],{emissive:.9});
+        }
+        // A broken fir line below the snow caps, in the same batch as the ridge.
+        for(let n=0;n<3;n++){
+          const f=rand(),r=radius-44+27*f,y=-4+f*(top*.7+4);
+          const tree=[vertex(r,y+2+rand()*5)];
+          for(const side of [-1,1])tree.push(M.pushVert(range,24+r*Math.cos(angle),y,r*Math.sin(angle)+side*1.6));
+          M.face(range,tree,[12,27,37],{emissive:.65});
+        }
+        last=row;
+      }
+    }
+    for(let z=-portalZ;z<portalZ;z+=10){
+      const end=Math.min(z+10,portalZ);
+      const x=trackX(z),u=trackX(end);
+      parts.push(beam(x,3.4,z,u,3.4,end,1.3,copper),box(x,4.4,z,.7,.7,.7,fire,1),
+        box(x,0,z,.8,7,.8,iron),beam(x,3,z,u,-2,end,.5,iron));
+    }
+    for(let i=1;i<hallBays.length;i++){
+      const start=hallBays[i-1],end=hallBays[i],w=hallWidth(start),z=(start+end)/2;
+      parts.push(box(8,2,z,2*w,4,end-start,blue),box(8,6,z,2*w-1,4,end-start,"#294558",.62),
+        M.moved(M.prism([[-w,0],[w,0],[w*.7,2],[0,3],[-w*.7,2]],end-start,blue,.72),8,8,z),
+        box(8-w,4.5,start,.4,9,.4,gold,.8),box(8-w,3.8,z,.6,.32,end-start,fire,.85));
+    }
+    for(const s of [-1,1]){
+      const z=s*portalZ,x=trackX(z);
+      // Each portal faces along the tangent to the track.
+      const homes=[box(0,0,-4,66,9,14,"#2b3541"),box(0,6,3,8,6,1,iron)];
+      for(const dx of [-27,-13,13,27]){
+        const y=8+Math.cos(dx*.49);
+        homes.push(box(dx,y,-4,9,9,9,wood),box(dx,y+.5,.5,7,1.5,.6,fire,1),
+          M.moved(M.prism([[-5,0],[5,0],[0,4]],10,"#a1b4cc",.7),dx,y+4.5,-4));
+      }
+      parts.push(M.moved(M.turnedY(M.merge(...homes),Math.atan(.006*z)+(s>0?pi:0)),x,0,z));
+    }
+    const g=M.merge(...parts);
+    g.castShadow=false;g.twoSided=true;g.fogPierce=.61;
+    return BL.pokerMarble.staticMesh(g);
+  });
   const mountains=function* (root,lite){
     const rand=BL.math.mulberry32(2309),grid=new Float32Array(1024);
     for(let i=0;i<grid.length;i++)grid[i]=rand()*2-1;
@@ -2092,5 +2146,5 @@
       for(let i=0;i<2;i++)stock.clockHands[i].rotation.z=hands[i].rotation.z;
     }};
   };
-  BL.pokerRailway={build,vignette,alpine,dock,edge,cab,origin,stationBank,shift,engines,cars,pitch,tailZ,aisle,circuit,period,speed,trackZ,fir,hallBays,hallWidth,clerestory,waiting,stationSeats,seats,seatedAt,bench,readingTable,seatShade,mesh,add,board,carpet,medal,spill,floorPanel,panel,arch,clerk,box,beam,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream};
+  BL.pokerRailway={distantValley,build,vignette,alpine,dock,edge,cab,origin,stationBank,shift,engines,cars,pitch,tailZ,aisle,circuit,period,speed,trackZ,fir,hallBays,hallWidth,clerestory,waiting,stationSeats,seats,seatedAt,bench,readingTable,seatShade,mesh,add,board,carpet,medal,spill,floorPanel,panel,arch,clerk,box,beam,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream};
 })();

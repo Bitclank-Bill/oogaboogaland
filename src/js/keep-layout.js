@@ -1118,7 +1118,7 @@
   // from the keep: six ember wraiths, the first before the keep's door, and five ice wraiths between them by turns.
   // Every one is `eager`: it strikes the moment it comes within reach of whoever it takes after (keep-foes-sim.js
   // `chase` "outpost": within `aggro` of it, until they leave the courtyard).
-  OUTPOST.foes = { wraiths: [], iceWraiths: [] };
+  OUTPOST.foes = { wraiths: [], iceWraiths: [], skeletons: [] };
   {
     const O = OUTPOST, n = 11, q = (KEEP.r + O.inner - CASTLE.wall) / 2;
     for (let i = 0; i < n; i++) {
@@ -1256,13 +1256,15 @@
   // island's line, rising from `x`, running `back` metres back into the mountain), and cut into it the `mouth` of the
   // tunnel down into its cave: an arch `half` either side of its middle, its floor at `y`, springing `spring` over it
   // and rising `rise` more to its crown, `deep` into the wall, fronted by a gate of the castle's stone (`gate`) whose lining carries the wall over it
-  // (keep-models.js `storjGate`, its curtain and inscription `storjMouth`); a walker past `ice` into it and within `go` of its middle goes underground. A stone
+  // (keep-models.js `storjGate`, its curtain and inscription `storjMouth`); a walker `ice` past the door's face (`STORJ.door`), just through its
+  // curtain, and within `go` of its middle goes underground at once, at the head of the cave's tunnel, so there is no
+  // passage to walk first: the dark behind the door is only deep enough to step into. A stone
   // `bridge` runs from the mouth to the quay. The rowboat moors at the middle of the quay's face (`FERRY.storj`).
   STORJ.dock = { y: SEA + 1.1, quay: { x0: STORJ.x + 90, x1: STORJ.x + 126, z0: STORJ.z - 14, z1: STORJ.z + 14 } };
   STORJ.east = STORJ.dock.quay.x1; STORJ.west = STORJ.x - STORJ.r - 20;
   STORJ.harbour = { x1: STORJ.east + 40, half: 16, fade: 8 };
   STORJ.wall = { x: STORJ.x + 21, half: 26, top: 48, back: 30 };
-  STORJ.mouth = { x: STORJ.x + 22, y: 0, z: STORJ.z, half: 5.5, spring: 4.5, rise: 8.5, deep: 18, ice: 10, go: 4.5 };
+  STORJ.mouth = { x: STORJ.x + 22, y: 0, z: STORJ.z, half: 5.5, spring: 4.5, rise: 8.5, deep: 3, ice: 1, go: 4.5 };
   // The mouth's gate, in the castle's own stone as its curtain's west and east gates are (keep-models.js `storjGate`):
   // a face `back` into the wall and `front` out of it, `wing` either side of the arch, `cap` over its crown to its
   // parapet (`merlon` high); and the passage lined `lining` thick back through the mouth's whole depth.
@@ -1351,7 +1353,7 @@
   const storjSlotTop = (x, z) => inStorjMouth(x, z) ? STORJ.wall.top : null;
   /** Which of Cold Storj's caves a walker at (x, z) has gone in under the mouth of far enough to go underground (its
    *  only one, 0), or -1. */
-  const storjCaveAt = (x, z) => { const M = STORJ.mouth; return x < M.x - M.ice && x > M.x - M.deep && Math.abs(z - M.z) < M.go ? 0 : -1; };
+  const storjCaveAt = (x, z) => { const M = STORJ.mouth; return x < STORJ.door.x - M.ice && x > M.x - M.deep && Math.abs(z - M.z) < M.go ? 0 : -1; };
   // The mountain's shoulders, made once below and found by the square of the grid `SPIKE_CELL` across they reach into.
   STORJ.spikes = [];
   const SPIKE_CELL = 40, spikeCells = new Map(), spikeKey = (cx, cz) => (cx + 128) * 512 + cz + 256;
@@ -2341,9 +2343,47 @@
     if (y + HEAD > mouthArch(bx, bz) && y < Math.round(volcanoHeight(bx, bz, true)) - 1e-3) return false;
     return true;
   };
+  /** Whether (x, z) is inside Cold Storj's wall of dice, short of their inner faces. */
+  const inStorjWall = (x, z) => Math.hypot(x - STORJ.x, z - STORJ.z) < STORJ.bigDice.R - STORJ.bigDice.size / 2;
+  // Who keeps Cold Storj inside its wall: `n` blue Oogas (keep-foes-sim.js `blueooga`) on patrol round a ring `in`
+  // inside the dice's inner faces. The ring's plateau, a degree at a time round from the bridge to it again and clear
+  // for a body `r` across (the bridge's foot and pillars are not), is cut into `n` even stretches, and each walks its
+  // own back and forth (its post's `patrol`, keep-foes-sim.js `patrolStep`), its post the stretch's middle, facing
+  // along it. Each is `eager`, striking the moment it comes within reach, and comes after whoever walks inside the wall
+  // within `aggro` of it until they are `leash` from its post or leave it (`inStorjWall`, keep-foes-sim.js `chase`
+  // "storj").
+  STORJ.foes = { n: 20, in: 3, r: 0.5, aggro: 16, leash: 45, oogas: [] };
+  {
+    const K = STORJ.bigDice, F = STORJ.foes, R = K.R - K.size / 2 - F.in, ring = [];
+    for (let deg = 0; deg < 360; deg++) {
+      const t = deg * Math.PI / 180, x = STORJ.x + Math.cos(t) * R, z = STORJ.z + Math.sin(t) * R, y = supportAt(x, z, 4);
+      if (Math.abs(y) < 0.5 && walkClear(x, z, x, z, y, F.r)) ring.push([x, z, y]);
+    }
+    for (let i = 0; i < F.n; i++) {
+      const patrol = ring.slice(Math.floor(i * ring.length / F.n), Math.floor((i + 1) * ring.length / F.n)), m = patrol.length >> 1, [x, z, y] = patrol[m], [nx, nz] = patrol[m + 1];
+      F.oogas.push({ x, z, y, yaw: Math.atan2(nx - x, nz - z), patrol, aggro: F.aggro, leash: F.leash, eager: true });
+    }
+  }
+  // Outpost Island outside its courtyard (`outsideCourtyard`): its outer ward and the ground past its outer wall, where
+  // skeletons stand about (`OUTPOST.foes.skeletons`), each at a spot picked at random (from a fixed seed, so the page and
+  // the Keep object pick the same) where the ground is level and clear and `apart` from every other, facing out from the
+  // keep, coming after whoever walks there within its `aggro` until they are its `leash` from it.
+  const outsideCourtyard = (x, z) => !inCourtyard(x, z) && outpostDist(x, z) > 0.5;
+  {
+    const O = OUTPOST, F = { n: 30, r: 0.6, apart: 6, aggro: 12, leash: 25 }, out = O.foes.skeletons = [];
+    let seed = 0x5eed;
+    const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+    for (let tries = 0; out.length < F.n && tries < 20000; tries++) {
+      const dx = (rand() * 2 - 1) * O.half, dz = (rand() * 2 - 1) * O.half, x = O.x + dx, z = O.z + dz;
+      if (!outsideCourtyard(x, z) || Math.max(Math.abs(dx), Math.abs(dz)) < O.inner + 2 || outpostWall(x, z, F.r)) continue;
+      const y = supportAt(x, z, 1);
+      if (Math.abs(y) > 0.5 || !walkClear(x, z, x, z, y, F.r) || out.some((q) => Math.hypot(q.x - x, q.z - z) < F.apart)) continue;
+      out.push({ x, z, y, yaw: Math.atan2(dx, dz), aggro: F.aggro, leash: F.leash, eager: true });
+    }
+  }
 
   BL.keepLayout = { dockDist, GALLERY, GALLERIES, galleryAt, galleryAir, galleryExit, galleryAngle, wellAt, wellPlace, TURRET, TURRETS, LADDERS, turretAt, turretDeck, LANE, CANDLES, EDGE, inLane, BANNERS, CZ, CASTLE, KEEP, BALCONY, TORCHES, HUNG, balconyAt, balconyClear, balconyBlocks, inKeep, archTop, arcadeTop, arcadeAt, arcadeClear, MOAT, GATE, YARD, TOWER_DOORS, inYard, LEAF, ABUTMENT, COURT, STAIRS, QUAY, ISLET, DOCK, ISLET_PATH, FERRY, LONGSHIP, longshipHalf, deckHeight, longshipSheer, SHIP, SHIPS, INSTANCES, PARKED, makeInstance, shipHalf, shipTop, shipLevels, shipCeiling, inGunDeck, inHatch, hatchFloor, LEVELS, hullClear, navigable, ARCH, ARRIVE, CITADEL_ARCH, CITADEL_ARRIVE, archCross, STATUES, KNIGHT, GUARDS, CRYSTAL, LEVEL_SIGN, BOUNDS, TERRAIN, BLOCKS, LANTERNS, ISLET_TORCHES,
     SEA, ISLAND, STEP, LOW, TERRAIN_UNIT,
     wanderOut, inCourtyard, courtyardRoute, WEST, westArchTop, fold, ARMORY, SHIPWARS, WEST_BRIDGE, WEST_STAIR, bridgeY, bridgeSoffit, westStairY, wayY, westAt, westHit, SHIPYARD, HALL, HALLS, WRIGHT, hallAt, hallRoof, SEATS, GALLEON, galleonHalf, galleonTop, galleonSheer, shipyardDeck,
-    hash2, noise, smooth, moatDist, playDist, heightAt, standable, coastDist, isletDist, onIsletPath, stairsAt, deckAt, nearDock, parapetAt, seaAt, terrainTop, landTop, OUTPOST, OUTPOST_KEEP, outpostDist, outpostHeight, outpostArm, nearOutpost, outpostWall, outpostTowerTop, outpostKeepTop, spanY, spanSoffit, FUD, fudDist, fudPeak, fudSolid, fudChannel, fudHeight, fudMouth, SHARDS, shardsDist, shardsHeight, onShardsWay, shardsTrench, inShardsNotch, VOLCANO, volcanoDist, volcanoHeight, onVolcanoCourt, inVolcanoMouth, lavaStream, lavaAt, caveAt, mouthArch, bigBtcAt, bigBtcHit, bigBtcWalkY, bigBtcSoffit, wallPlace, STORJ, storjHeight, storjPath, storjSpires, storjLand, storjCoast, storjCaveAt, inStorjMouth, storjArch, storjArm, storjTread, storjClimb, storjBigDie, storjGate, storjDoorArch, storjDoorAt, inWard, wardTop, waterAt, supportAt, inBounds, walkClear, flyClear };
+    hash2, noise, smooth, moatDist, playDist, heightAt, standable, coastDist, isletDist, onIsletPath, stairsAt, deckAt, nearDock, parapetAt, seaAt, terrainTop, landTop, OUTPOST, OUTPOST_KEEP, outpostDist, outpostHeight, outpostArm, nearOutpost, outpostWall, outpostTowerTop, outpostKeepTop, spanY, spanSoffit, FUD, fudDist, fudPeak, fudSolid, fudChannel, fudHeight, fudMouth, SHARDS, shardsDist, shardsHeight, onShardsWay, shardsTrench, inShardsNotch, VOLCANO, volcanoDist, volcanoHeight, onVolcanoCourt, inVolcanoMouth, lavaStream, lavaAt, caveAt, mouthArch, bigBtcAt, bigBtcHit, bigBtcWalkY, bigBtcSoffit, wallPlace, STORJ, storjHeight, storjPath, storjSpires, storjLand, storjCoast, storjCaveAt, inStorjMouth, storjArch, storjArm, storjTread, storjClimb, storjBigDie, storjGate, inStorjWall, outsideCourtyard, storjDoorArch, storjDoorAt, inWard, wardTop, waterAt, supportAt, inBounds, walkClear, flyClear };
 })();

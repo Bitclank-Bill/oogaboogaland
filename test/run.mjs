@@ -369,11 +369,12 @@ const destinationMapPadEscapeProof = () => {
       replaceChildren(...nodes) { this.children = nodes; }, querySelectorAll(tag) { return this.children.flatMap(n => [...(n.tagName === tag.toUpperCase() ? [n] : []), ...n.querySelectorAll(tag)]); }, showModal() { this.open = true; state.shown++; }, close() { this.open = false; } });
     return els.get(id);
   };
+  el("destination-waypoint-arrow").getContext = () => ({ scale() {} });
   const document = { getElementById: el, querySelector: sel => sel === "dialog:modal, dialog[open]:not(.board-floating)" ? (el("destination-map").open ? el("destination-map") : state.otherDialog && !state.otherDialog.floating ? state.otherDialog : null) : null, pointerLockElement: null,
     createElement: tag => Object.assign(el("row" + els.size), { tagName: tag.toUpperCase() }) };
   const window = { BL: { controls: { resetAll() {} }, gamepad: { requireNeutral() {} }, padFocus: { open: () => state.layer }, caves: { slots: [] } },
     matchMedia: () => ({ matches: false }), addEventListener: (type, fn) => listeners.set(type, fn), removeEventListener() {} };
-  const context = { window, document, localStorage: { getItem: () => "1", setItem() {} } };
+  const context = { window, document, localStorage: { getItem: k => k === "ooga-explore-coach-v1" ? "1" : null, setItem() {} } };
   runInNewContext(readFileSync(join(root, "src/js/destination-map.js"), "utf8"), context);
   const scene = { id: "hub" }, map = window.BL.destinationMap.create({ current: () => scene, ready: () => true });
   let available = true;
@@ -418,12 +419,13 @@ const destinationMapControlsHintProof = () => {
         replaceChildren(...nodes) { this.children = nodes; }, querySelectorAll() { return []; }, showModal() { this.open = true; }, close() { this.open = false; } });
       return els.get(id);
     };
+    el("destination-waypoint-arrow").getContext = () => ({ scale() {} });
     const document = { getElementById: el, pointerLockElement: null,
       querySelector: sel => sel === "dialog:modal, dialog[open]:not(.board-floating)" && el("controls-help").open ? el("controls-help") : null,
       addEventListener: (type, fn) => type === "pointerdown" && presses.add(fn), removeEventListener: (type, fn) => presses.delete(fn) };
     const window = { BL: { controls: { resetAll() {} }, gamepad: { requireNeutral() {} }, padFocus: { open: () => false } },
       addEventListener() {}, removeEventListener() {}, setTimeout: fn => timers.push(fn), clearTimeout() {} };
-    const context = { window, document, localStorage: { getItem: () => store.value, setItem: (k, v) => { if (k === "ooga-explore-coach-v1") store.value = v; } } };
+    const context = { window, document, localStorage: { getItem: k => k === "ooga-explore-coach-v1" ? store.value : null, setItem: (k, v) => { if (k === "ooga-explore-coach-v1") store.value = v; } } };
     runInNewContext(readFileSync(join(root, "src/js/destination-map.js"), "utf8"), context);
     const scene = { id: "hub", coachingReady: true }, map = window.BL.destinationMap.create({ current: () => scene, ready: () => true });
     map.connect({ available: () => true, directionsOnly: () => false, selected: () => null, names: () => ["pile"], label: n => n, travel: () => true, position: () => null });
@@ -1264,7 +1266,13 @@ const visibilityStorageProof = async ({ compact = false, deferred = false } = {}
     }
     const unchanged = geos.every((g, i) => g.verts.length === original[i].length && g.verts.every((value, j) => Object.is(value, original[i][j])));
     const bounded = guides.entryRecords().length === 3 && guides.stats.boundaryBuilds > 0 && guides.entryRecords().filter(entry => entry.visible).every(entry => entry.boundaryNodes.length >= entry.geometry.counts.length * 4);
-    const storage = ${compact} ? bytes === count * 12 && guides.stats.triangleBytes === bytes : true;
+    // The small fans above store three 16-bit component offsets per triangle.
+    // Index width must follow vertex storage independently of triangle count.
+    const wide = B.characterVisibility.meshOf({ verts: new Float64Array(65541), faces: [{ i: [0, 1, 21846] }] });
+    const many = B.characterVisibility.meshOf({ verts: precise.verts, faces: new Array(65536).fill(precise.faces[0]) });
+    const storage = ${compact} ? bytes === count * 6 && guides.stats.triangleBytes === bytes
+      && wide.indices instanceof Uint32Array && wide.indices[2] === 65538 && wide.order instanceof Uint16Array
+      && many.indices instanceof Uint16Array && many.counts[0] === 65536 && many.order instanceof Uint32Array : true;
     const demand = ${deferred} ? initiallyUnbaked && guides.stats.triangles > 0 : true;
     const coverGeometry = { verts: [0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0, 0, 2, 1, 0, 3, 1, 0, 3, 0, 0], faces: [
       { i: [0, 1, 2], color: [1, 1, 1] }, { i: [0, 1, 3], color: [1, 1, 1] }, { i: [3, 4, 5, 6], color: [1, 1, 1] }
@@ -1938,7 +1946,20 @@ const { npcPathWalkingProbe, npcCenterlineProbe, npcLowerTurnsProbe, npcStairPas
           rows.push({ line, direction, initialShoulder, pathLength, connected, arrived: !cave.walk && distance < 1e-6, onPath: onPath / frames, error, laneError, laneSamples, rightSamples, frames, deviation, distance });
         }
       }
-      return { rows, lines: path.centerlines.length, nodes: nav.nodes, capacity: nav.capacity };
+      // At this pile size the first point outside the ring is the fork itself.
+      // It has several outbound edges and still needs a link back to the ring.
+      const platform = B.altar.platformRadius;
+      path.setRadius(10.125);
+      const forks = [];
+      for (const line of path.centerlines) {
+        const mouth = line.at(-1);
+        if (Math.abs(Math.hypot(mouth.x, mouth.z) - B.island.meadowRadius) > 0.01) continue;
+        const end = line.find(p => Math.hypot(p.x, p.z) >= 27);
+        const ring = { x: 0, z: -path.debug.ringTrafficRadius };
+        forks.push(nav.route(ring, end).length, nav.route(end, ring).length);
+      }
+      path.setRadius(platform);
+      return { rows, forks, lines: path.centerlines.length, nodes: nav.nodes, capacity: nav.capacity };
     } finally {
       for (const state of clankerStates) { state.entry.active = state.active; state.entry.root.visible = state.visible; }
       scene.update = update;
@@ -2174,7 +2195,7 @@ const { windowFlareProbe } = (() => {
     };
     for (const w of H.windows) {
       if (w.kind !== "ramp") continue;
-      const floorFaces = geometry.faces.filter((f) => w.basement ? f.headquartersBasementRamp || f.i.every((i) => Math.abs(geometry.verts[i * 3 + 1] - H.basement.floor) < 1e-8) : f.headquartersRamp);
+      const floorFaces = geometry.faces.filter((f) => w.basement ? f.headquartersBasementRamp || f.i.every((i) => Math.abs(geometry.verts[i * 3 + 1] - H.basement.balconyFloor) < 1e-8) : f.headquartersRamp);
       const sx = Math.sin(w.angle), sz = -Math.cos(w.angle), radius = Math.hypot(w.x, w.z);
       let clearance = Infinity, missing = 0, throatClearance = Infinity, floorExtent = -Infinity, floorPieces = 0, intersections = 0;
       const throat = w.flare.frusta.find((f) => f.inner), flare = w.flare.frusta.find((f) => !f.inner);
@@ -2225,7 +2246,22 @@ const { windowFlareProbe } = (() => {
       }
       rampFrames.push({ openBalcony, openChecks, openClear, window: w.index, basement: !!w.basement, width: w.width, height: w.height, samples: 61, clearance, missing, throatClearance, floorExtent, floorPieces, intersections, marker: radius, frame: throat.end, throatWidth: throat.half * 2, throatHorizontal: throat.horizontal, throatVertical: throat.vertical });
     }
-    return { families, windows: H.windows.map((w) => ({ kind: w.kind, basement: !!w.basement, innerWidth: w.width, innerHeight: w.height, outerWidth: w.kind === "panorama" ? w.flare.edge * (w.endAngle - w.startAngle) : w.width + w.flare.horizontal * 2, outerHeight: w.height + w.flare.vertical * 2, horizontal: w.flare.horizontal, vertical: w.flare.vertical, edge: w.flare.edge })), fragments: H.windowFragments, totalFaces: geometry.faces.length, faces, samples, sweeps, sloped, failures, enlargedAim, floorSamples, ceilingSamples, floorError, ceilingError, separationSamples, pairs, neighborGap, stackedGap, rockCover: H.rockCover, roomViews, roomViewRays, rampFrames, unit: island.unit };
+    // At each southern lookout, a player can stand on the floor and see outside.
+    let southPairs = 0;
+    for (const hall of [H, H.basement]) for (const floor of [hall.floor, hall.balconyFloor]) {
+      const pair = H.windows.filter(w => w.kind === "panorama" && w.floor === floor && w.z > 0);
+      if (pair.length !== 2 || Math.abs(pair[0].x + pair[1].x) > 1e-6 || Math.abs(pair[0].z - pair[1].z) > 1e-6) continue;
+      southPairs++;
+      for (const w of pair) {
+        const x = w.x - Math.sin(w.angle), z = w.z + Math.cos(w.angle);
+        if (w.width < 5 || !island.clearAt(x, floor + 0.02, z, 0.3, 2) ||
+          Math.abs(island.supportAt(x, z, floor, 0.3, -120, 0.3) - floor) > 0.01 ||
+          !island.sightClearAt(x, floor + 1.6, z, w.outer.x, floor + 1.6, w.outer.z)) {
+          failures.push({ kind: "southern outlook", floor, x, z });
+        }
+      }
+    }
+    return { southPairs, families, windows: H.windows.map((w) => ({ kind: w.kind, basement: !!w.basement, innerWidth: w.width, innerHeight: w.height, outerWidth: w.kind === "panorama" ? w.flare.edge * (w.endAngle - w.startAngle) : w.width + w.flare.horizontal * 2, outerHeight: w.height + w.flare.vertical * 2, horizontal: w.flare.horizontal, vertical: w.flare.vertical, edge: w.flare.edge })), fragments: H.windowFragments, totalFaces: geometry.faces.length, faces, samples, sweeps, sloped, failures, enlargedAim, floorSamples, ceilingSamples, floorError, ceilingError, separationSamples, pairs, neighborGap, stackedGap, rockCover: H.rockCover, roomViews, roomViewRays, rampFrames, unit: island.unit };
   };
   return { windowFlareProbe };
 })();
@@ -2264,7 +2300,7 @@ const { headquartersBasementProbe } = (() => {
         inspect(x, z, room.floor, Math.abs(along) <= room.depth / 2 - 0.75 && Math.abs(across) <= room.width / 2 - 0.75, true);
         floorSamples++;
         for (const other of basement.rooms) {
-          if (other === room) continue;
+          if (other === room || other.floor !== room.floor) continue;
           const dx = x - other.x, dz = z - other.z, acrossOther = dx * Math.cos(other.angle) + dz * Math.sin(other.angle), alongOther = dx * Math.sin(other.angle) - dz * Math.cos(other.angle);
           if (Math.abs(acrossOther) < other.width / 2 && Math.abs(alongOther) < other.depth / 2) fail("neighboring rooms overlap", x, room.floor + 1, z, { room: room.index, other: other.index });
         }
@@ -2315,7 +2351,7 @@ const { headquartersBasementProbe } = (() => {
           if (!ramp) continue;
           fail("rendered basement floor keeps its collision interval", x, floor, z, { ...column });
         }
-        const key = Math.floor(x / U) + ":" + Math.floor(z / U), previous = cells.get(key);
+        const key = Math.floor(x / U) + ":" + Math.floor(z / U) + ":" + (floor < basement.balconyFloor - 1), previous = cells.get(key);
         cells.set(key, { x, z, floor, ramp, low: Math.min(low, previous ? previous.low : Infinity) });
       }
     }
@@ -2357,13 +2393,8 @@ const { headquartersBasementProbe } = (() => {
     }
     island.cavityAt(basement.room.x, basement.room.z, upper, H.caveIndex, H.floor + 1.1);
     const upperSupport = island.supportAt(basement.room.x, basement.room.z, H.floor + 0.1, 0.2);
-    let upperRockBase = Infinity;
-    for (const ramp of H.ramps) for (const point of ramp.samples) {
-      let y = point.y - 0.001;
-      while (!island.solidAt(point.x, y, point.z) && y > point.y - 1) y -= 0.025;
-      if (island.solidAt(point.x, y, point.z)) upperRockBase = Math.min(upperRockBase, Math.ceil(y / island.unit) * island.unit - island.unit);
-    }
-    return { floor: basement.floor, ceiling: basement.ceiling, height: basement.ceiling - basement.floor, radius: basement.room.radius, upperFloor: upper.floor, upperSupport, upperRockBase, requiredCeiling: upperRockBase - H.rockCover, separation: upperSupport - basement.ceiling, rockCover: H.rockCover, unit: island.unit, commonSamples, rockSamples, floorCells: cells.size, renderCells, footingSamples, footingRock, footingAir, stackedCells, rooms, ramps, failures };
+    const upperRockBase = voxelTop(0, 0, upperSupport) - island.unit;
+    return { floor: basement.floor, ceiling: basement.ceiling, height: basement.ceiling - basement.floor, radius: basement.room.radius, upperFloor: upper.floor, upperSupport, upperRockBase, balcony: basement.balconyFloor, requiredCeiling: upperRockBase - H.rockCover, separation: upperSupport - basement.ceiling, rockCover: H.rockCover, unit: island.unit, commonSamples, rockSamples, floorCells: cells.size, renderCells, footingSamples, footingRock, footingAir, stackedCells, rooms, ramps, failures };
   };
   return { headquartersBasementProbe };
 })();
@@ -2586,7 +2617,7 @@ const { rampOutlineSectionsProbe } = (() => {
         const across = dx * front.tangent.x + dz * front.tangent.z, depth = dx * -front.tangent.z + dz * front.tangent.x;
         const padding = unit / 2 * (Math.abs(front.tangent.x) + Math.abs(front.tangent.z));
         const extension = Math.abs(across) < front.halfLength + padding && Math.abs(depth) < front.halfWidth + padding && depth > -1.1;
-        const mx = x - ramp.from.x - ramp.axis.x * 0.5, mz = z - ramp.from.z - ramp.axis.z * 0.5;
+        const mx = x - ramp.from.x, mz = z - ramp.from.z;
         const along = mx * ramp.axis.x + mz * ramp.axis.z, mouthAcross = Math.abs(mz * ramp.axis.x - mx * ramp.axis.z);
         const doorwayInset = unit / 2 * (Math.abs(ramp.axis.x) + Math.abs(ramp.axis.z)) - 1e-6;
         const apron = along > -3 && along <= -doorwayInset && mouthAcross < 3.5;
@@ -3097,7 +3128,7 @@ const { canopyCertificateProbe, canopyPileProbe } = (() => {
       const before = objects.stats.cameraCertificates, hidden = objects.concealed(target, actor, clear);
       const row = { name, hidden, rays, certificates: objects.stats.cameraCertificates - before, triangleBytes: objects.stats.triangleBytes, triangles: objects.stats.triangles };
       rows.push(row);
-      if (hidden !== expected || row.triangleBytes !== row.triangles * 12 || efficient && (rays > 2 || row.certificates < 1)) failures.push(row);
+      if (hidden !== expected || row.triangleBytes !== row.triangles * 6 || efficient && (rays > 2 || row.certificates < 1)) failures.push(row);
     };
     try {
       sample("nearby solid canopy covers the full target", true, true);
@@ -3404,10 +3435,10 @@ const { autoQualityProbe } = (() => {
       const renderer = { kind: "webgl2", quality, setQuality(value) { this.quality = value; changes.push(value); } };
       // `fpsCap` 0: the governor judged uncapped, against its fixed `TIER_INTERVAL`.
       const context = { renderer, navigator: { deviceMemory }, window: { matchMedia: () => ({ matches: false }) }, params: new URLSearchParams(), fpsCap: 0, document: { hasFocus: () => state.focused }, transition: null, active: { warming: false }, renderedFrames, showQuality() {} };
-      const tier = runInNewContext(`${opening}\n${controller}\n({ autoTier, tierFromBoot, BOOT_MEDIUM, BOOT_LOW })`, context);
+      const tier = runInNewContext(`${opening}\n${controller}\n({ autoTier })`, context);
       // The governor reads delivered intervals only, so a frame costs the probe nothing but the interval it took.
       const frames = (count, interval = 1000 / 60) => { for (let n = 0; n < count; n++) tier.autoTier(interval, state.now += interval); };
-      return { changes, state, renderer, context, frames, boot: tier.tierFromBoot, medium: tier.BOOT_MEDIUM, low: tier.BOOT_LOW };
+      return { changes, state, renderer, context, frames };
     };
     const healthy = create(); healthy.frames(1200);
     // A GPU-bound machine issues cheap frames and delivers slow ones: the old governor could not see it at all.
@@ -3425,33 +3456,25 @@ const { autoQualityProbe } = (() => {
     // A scene readying the next behind its door spends part of these frames on that, so they say nothing of the tier.
     excluded.context.transition = null; excluded.context.active.warming = true; excluded.frames(600, 40);
     const fallback = create(); fallback.renderer.kind = "canvas2d"; fallback.frames(600, 40);
-    // Boot cost is the only device signal Safari cannot mask, and it is read once, before any frame exists. The
-    // boots sit inside the director's own bands, so recalibrating its thresholds never strands this check.
-    const fast = create(); fast.boot(fast.medium * 0.5);
-    const middling = create(); middling.boot((middling.medium + middling.low) / 2);
-    const crawling = create(); crawling.boot(crawling.low * 1.2);
-    const floor = create("low"); floor.boot(floor.low * 2); floor.boot(floor.medium * 0.3);
-    const phone = create("medium"); phone.boot((phone.medium + phone.low) / 2);
-    const memory = create(initial(8)); memory.boot(memory.medium * 0.5);
-    const memorySlow = create(initial(4)); memorySlow.boot(memorySlow.low * 1.2);
-    const memoryBoot = [0.25, 1, 2, 4, 8].every((gb) => {
-      const limited = create("high", 100, gb); limited.boot(0);
-      const low = create("low", 100, gb); low.boot(0);
-      const slow = create("high", 100, gb); slow.boot(slow.low * 1.2);
-      return limited.renderer.quality === "medium" && low.changes.length === 0 && slow.renderer.quality === "low";
-    }) && [undefined, 0, NaN, 16].every((gb) => { const ample = create("high", 100, gb); ample.boot(0); return ample.changes.length === 0; });
-    return { hubMemory, cacheMemory, memoryBoot, healthy: healthy.changes.length === 0, gpuBound: bound.changes[0] === "medium",
+    // The end of boot as the director runs it, after a hub build of `ms`: the time to build a growing island says
+    // nothing about how fast this machine draws it, so the opening tier must come through untouched.
+    const endingAt = source.indexOf('    mark("core-ready");'), ending = source.slice(endingAt, source.indexOf("    raf = window.requestAnimationFrame(frame);", endingAt));
+    const boot = (quality, ms) => {
+      const page = create(quality), window = { ...page.context.window, BL: { buildTasks: { cpu: ms }, terrainCache: { stats: { credit: 0 } } } };
+      runInNewContext(`${opening}\n${controller}\n${ending}`, { ...page.context, window, mark() {}, constructionCPU: 0, uploadCPU: 0 });
+      return page.changes.length === 0 && page.renderer.quality === quality;
+    };
+    const bootKeeps = ending.length > 0 && [500, 4000, 7000, 30000].every((ms) => boot("high", ms) && boot("medium", ms) && boot("low", ms));
+    // A machine too slow for its opening tier still gets down to low by itself, within seconds.
+    const crawling = create(); const crawlAt = (() => { for (let n = 0; n < 400; n++) { crawling.frames(1, 125); if (crawling.renderer.quality === "low") return crawling.state.now; } return Infinity; })();
+    return { hubMemory, cacheMemory, healthy: healthy.changes.length === 0, gpuBound: bound.changes[0] === "medium",
       reactsIn: slowAt, reactsFast: slowAt <= 2500, ignoresSpikes: spike.changes.length === 0,
       bounded: bounded.changes.join("|") === "medium|low", warmup: warming.changes.length === 0,
       ignoresPauses: excluded.changes.length === 0, fallback: fallback.changes.length === 0,
-      bootFast: fast.changes.length === 0, bootMedium: middling.changes.join("|") === "medium",
-      bootLow: crawling.changes.join("|") === "low", bootOneWay: floor.changes.length === 0,
-      bootKeepsCoarse: phone.changes.length === 0,
-      bootMemory: [0.25, 0.5, 1, 2, 4, 8].every((gb) => initial(gb) === "medium")
+      bootKeeps, crawlsToLowIn: crawlAt, crawlsToLow: crawlAt <= 5000,
+      openingTier: [0.25, 0.5, 1, 2, 4, 8].every((gb) => initial(gb) === "medium")
         && [undefined, 0, -1, NaN, Infinity, "8", 16, 32].every((gb) => initial(gb) === "high")
-        && initial(undefined, true) === "medium" && initial(32, true) === "medium"
-        && memory.renderer.quality === "medium" && memory.changes.length === 0
-        && memorySlow.changes.join("|") === "low" };
+        && initial(undefined, true) === "medium" && initial(32, true) === "medium" };
   };
   return { autoQualityProbe };
 })();
@@ -4475,6 +4498,13 @@ const orbitBooted = async (b) => {
 };
 
 const orbitFlow = async (b) => {
+  const launch = await b.evaluate(`(() => {
+    const { island, site } = BL.scenes.orbit.debug;
+    return { rim: island.onLand(0, site.bridgeZ), deck: island.onLand(0, site.bridgeZ + 0.25),
+      overlap: island.onLand(0, site.z - BL.rocketModels.SITE.isletR) };
+  })()`);
+  record("orbit flow: the launch bridge leaves the mainland rim and its islet clears the cliff",
+    launch.rim && !launch.deck && !launch.overlap, JSON.stringify(launch));
   // Space on the title card only closes it (it used to launch in the same press); the next Space launches.
   const card = await b.evaluate(`!document.querySelector('[data-intro="orbit"]').hidden`);
   await b.key(" ");
@@ -4548,11 +4578,11 @@ const DEFER_SCENES = [
   [/^hangar-scene$/, ["hangar"]], [/^keep-scene$/, ["keep", "keephalls", "bifrost"]], [/^bifrost-scene$/, ["bifrost", "hub"]], [/^cloud-hopper$/, ["arcade", "hub"]], [/^halloween/, ["arcade"]],
   [/^deep-scene$/, ["deep"]], [/^cleanroom-scene$/, ["cleanroom"]], [/^arcade$/, ["arcade", ...CARNIVAL, ...RETRO]], [/^arcade-scene$/, ["arcade"]], [/^carnival-scene$/, [...CARNIVAL, ...RETRO]],
   [/^factory-scene$/, ["factory", "hangar"]], [/^race/, ["race"]], [/^orbit/, ["orbit"]], [/^mine/, ["mine"]], [/^drop/, ["drop"]], [/^block-(scene|viewer)$/, ["block"]],
-  [/^terrain-cache$|^hq-den$|^hq-office$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]]
+  [/^terrain-cache$|^hq-den$|^hq-office$|^hq-hearth$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]], [/^character-preview$/, ["hub"]]
 ];
 // The eager scripts that belong to some scenes, from docs/testing.md's table; a file matching several takes them all.
 const SCENE_FILES = [
-  [/^(scene-hub|duel|duel-rules|voice-blend|bca-models|critters|chain|mempool|npc-paths|npc-ghosts|pilot)\.js$|^(hub-|repo-island|repo-feed|headquarters|pool-|totem-|weather|jumbotron)/, ["hub"]],
+  [/^(scene-hub|duel|duel-rules|voice-blend|bca-models|critters|chain|mempool|npc-paths|npc-ghosts|pilot)\.js$|^(hub-|hq21|repo-island|repo-feed|headquarters|pool-|totem-|weather|jumbotron)/, ["hub"]],
   [/^outdoor-(scope|voice)\.js$/, ["hub", "dsb"]], [/^timechain-(models|gate|rooms)\.js$/, ["hub", "timechain"]],
   [/^(scene-lab|lab-(?!doors))/, ["lab"]], [/^lab-doors\.js$/, ["cleanroom", "hub"]],
   [/^(agent|clanker-model|clanker-body|clanker-dress|clankers|clanker-play)\.js$/, ["hub", "arcade", "factory", "hangar", "poker", "block"]],
@@ -4976,7 +5006,7 @@ const propSyncChecks = async () => {
       const homes = [];
       const sync = BL.propSync.create({ physics: () => world, net, onHome: (i) => homes.push(i) });
       const page = { id, BL, world, nodes, net, sync, subscribers, homes, stepped: 0,
-        tick: (dt) => { if (sync.update(dt)) return; page.stepped++; world.clearActors(); world.step(dt); world.settle(dt, 15); sync.publish(dt); } };
+        tick: (dt) => { if (sync.update(dt)) return; page.stepped++; world.clearActors(); world.step(dt); world.settle(dt, BL.physics.SURFACE_HOME_AFTER); sync.publish(dt); } };
       pages.push(page);
       bus.tell();
       return page;
@@ -5016,11 +5046,13 @@ const propSyncChecks = async () => {
     const moving = bus.frames - quiet, perBody = (bus.bytes - quietBytes) / Math.max(1, moving);
     record("prop sync: one tumbling die costs about a record a frame at no more than the send rate", moving <= 9 * 15 + 4 && perBody <= 10 + 14 * 6, JSON.stringify({ moving, perBody }));
     // Left alone it goes home on the host's clock, and every page hears it.
-    bus.run(11);
+    bus.run(50);
+    const stillOut = host.world.displaced(2) && guest.world.displaced(2);
+    bus.run(1.2);
     const sent = bus.frames;
     bus.run(5);
     record("prop sync: a prop the host sends home goes home on the follower too, and then nothing is sent",
-      !host.world.displaced(2) && !guest.world.displaced(2) && same(host, guest) && guest.homes.includes(2) && bus.frames === sent, JSON.stringify({ ...apart(host, guest), homes: guest.homes, after: bus.frames - sent }));
+      stillOut && !host.world.displaced(2) && !guest.world.displaced(2) && same(host, guest) && guest.homes.includes(2) && bus.frames === sent, JSON.stringify({ ...apart(host, guest), homes: guest.homes, after: bus.frames - sent }));
   }
   // 2. A follower's own poke, round, blow and reset are the host's to apply.
   {
@@ -5456,7 +5488,7 @@ const hudNoticeChecks = async () => {
   const reload = notice.children[1], words = notice.textContent;
   f.hud.toast("Your on-chain tip is on its way · waiting for a block");
   const seen = lines().length === 2 && lines()[1] === "Your on-chain tip is on its way · waiting for a block" && notice.textContent === words && notice.classList.contains("show") && !notice.hidden;
-  // The same again counts up on the newest line; a keyed line is written over in place.
+  // The same again counts up on the newest line. A keyed update returns to the foot.
   f.hud.toast("Your on-chain tip is on its way · waiting for a block");
   const counted = lines().length === 2 && lines()[1] === "Your on-chain tip is on its way · waiting for a block ×2";
   f.hud.toast("Bea is online", "joins"); f.hud.toast("Bea and Cy are online", "joins");
@@ -5479,12 +5511,16 @@ const hudNoticeChecks = async () => {
   const chatLi = log.children[log.children.length - 1];
   f.hud.clearChat();
   const cleared = !lines().some((l) => l.startsWith("Ann:")) && chatLi.children.every((c) => c.textContent === "") && lines().length > 0;
+  f.hud.toast("Waiting", "status"); f.hud.toast("Another notice"); f.hud.toast("Sent", "status");
+  const moved = lines().at(-1) === "Sent" && !lines().includes("Waiting");
+  f.hud.clearToast("status");
+  const removed = lines().at(-1) === "Another notice" && !lines().includes("Sent");
   const failed = fixture();
   failed.hud.offerReload("Ooga Booga Land could not be opened");
   const accurate = failed.nodes["reload-notice"].textContent === "Ooga Booga Land could not be opened · Reload" && !failed.timers.size;
-  record("HUD messages: notices go to the message list (newest at the foot, a repeat counted on its line, a keyed line written over in place, chat lines with their speaker and gone at sign-out, ten at most, each gone after its life) beside a lasting reload offer with one Reload action and accurate entry-failure wording",
-    previous && seen && counted && keyed && chatted && capped && expired && persistent && singleReload && accurate && cleared,
-    JSON.stringify({ previous, seen, counted, keyed, chatted, capped, expired, persistent, singleReload, accurate, cleared, lines: lines() }));
+  record("HUD messages: notices go to the message list (newest at the foot, a repeat counted on its line, a keyed update newest and removable, chat lines with their speaker and gone at sign-out, ten at most, each gone after its life) beside a lasting reload offer with one Reload action and accurate entry-failure wording",
+    previous && seen && counted && keyed && chatted && capped && expired && persistent && singleReload && accurate && cleared && moved && removed,
+    JSON.stringify({ previous, seen, counted, keyed, chatted, capped, expired, persistent, singleReload, accurate, cleared, moved, removed, lines: lines() }));
 };
 // A character's source as the page joins it: its file in src/characters/, or, once it has moved to its owner's
 // repository (docs/character-repos.md), its baked registration from src/characters-baked/.
@@ -5542,6 +5578,12 @@ const characterChecks = async () => {
   for (const form of ["ape", "code"]) {
     const M = BL.clankerModel, rig = M.rig(M.sets.B, form);
     collect(rig.root);
+    // The first weld's back can be repainted. Static face data in subsequent
+    // poses is shared, but their contours and lighting must move independently.
+    const first = M.weld(rig, 0), low = M.weld(rig, 1), high = M.weld(rig, rig.weldGeos.length - 1);
+    record("clanker " + form + ": welds share static faces and keep the moving surface separate",
+      low.faces === high.faces && first.faces !== low.faces && first.faces[0].color !== low.faces[0].color &&
+      low.verts !== high.verts && low.normals !== high.normals && low.verts.some((v, i) => v !== high.verts[i]));
     if (rig.rainHosts) for (let f = 0; f < 60; f++) {
       rig.rain((f + 0.5) / 12);
       for (const [, layer] of rig.rainHosts) if (layer.geometry) { rainFrames.add(layer.geometry); mirrorGeometries.add(layer.geometry); }
@@ -8608,6 +8650,9 @@ const environmentSoundChecks = async () => {
     walk.update(body);
   }
   const stepContext = contexts.at(-1), curves = stepContext.curves;
+  record("footsteps: schedule cached dense curves without typed-array conversion at each plant",
+    curves.length === 36 && curves.every(curve => Array.isArray(curve) && curve.length === 14881 &&
+      curve.every(value => Number.isFinite(value) && Math.fround(value) === value)));
   const peaks = curves.map(curve => curve.reduce((p, v) => Math.max(p, Math.abs(v)), 0) * stepContext.gains[0].gain.value);
   walk.dispose();
   record("footsteps: sample at foot height once per plant and reuse eight quiet barefoot takes per floor on two voices",
@@ -9665,7 +9710,7 @@ const workCaveTrips = async (b) => {
     rejoin.arrived && rejoin.blocked === 0 && rejoin.backwards === 0 && rejoin.maximumStep <= 2.8 / 20 + 1e-6, JSON.stringify(rejoin));
   const all = await b.evaluate(`(${npcCenterlineProbe.toString()})()`);
   record("work movement cave trips: every surface trail connects to the ring and completes in both directions, including LF and Mine above buried HQ ramps",
-    all.rows.length === all.lines * 2 && all.rows.some(row => row.line === 4 && row.pathLength > 12) && all.rows.some(row => row.line === 1 && row.pathLength > 12)
+    all.forks.length === 24 && all.forks.every(n => n > 2) && all.rows.length === all.lines * 2 && all.rows.some(row => row.line === 4 && row.pathLength > 12) && all.rows.some(row => row.line === 1 && row.pathLength > 12)
       && all.rows.every(row => row.connected && row.arrived && row.onPath > 0.95 && row.error < 0.45), JSON.stringify(all));
 };
 // The visitor's driven body for a roster Ooga, spliced into page code: in the hub it is a separate body standing for
@@ -12280,7 +12325,7 @@ const RAID_SOURCES = ["math", "raid-stages", "raid-enemies", ...RAID_LEGIONS, "r
 // main's base), points, box origin, the flags it starts with, and whether it is a boss main and scaled.
 const RAID_W6 = Object.freeze({
   AUDITOR: [0, 1, 300, 0.5, ["SHIELD"], false, false], TAX_COLLECTOR: [0, 1, 200, 0.5, [], false, false],
-  REPO_TRUCK: [2, 12, 2000, 1, ["MACHINE"], false, false], ARC_PYLON: [1, 6, 1000, 0.35, ["MACHINE", "SHUT"], false, false],
+  REPO_TRUCK: [2, 12, 2000, 1, ["MACHINE", "SHUT"], false, false], ARC_PYLON: [1, 6, 1000, 0.35, ["MACHINE", "SHUT"], false, false],
   FEE_EEL: [0, 1, 300, 0.25, ["SHUT", "GHOST"], false, false], SHARD_THROWER: [0, 1, 300, 0.5, [], false, false],
   SPARK: [4, 0, 0, 0.15, [], false, false], ICICLE: [0, 1, 100, 0, [], false, false],
   RAM: [2, 1, 0, 0, ["SHUT", "MACHINE"], false, false], CAPACITOR: [1, 8, 1000, 0, ["MACHINE", "SHUT"], false, false],
@@ -12458,9 +12503,38 @@ const raidChecks = async () => {
     tap(sim, M.IN.JUMP);
     for (let i = 0; i < 180; i++) { sim.simulate(M.FIXED); top = Math.max(top, s.py[0]); }
     const apex = top - floor, want = M.TUNE.JUMP_V * M.TUNE.JUMP_V / (2 * M.TUNE.GRAVITY);
-    record("raid movement: a jump peaks at the jump height and lands",
-      landed === M.PSTATE.NORMAL && Math.abs(apex - want) < 0.05 && s.py[0] === floor && s.pvy[0] === 0 && s.pPose[0] === M.POSE.STAND,
-      JSON.stringify({ landed, apex, want, y: s.py[0], vy: s.pvy[0], pose: s.pPose[0] }));
+    // Down on the descent should land in cover sooner without stealing clearance from the climb.
+    const landing = (stage, fast, cut = false) => {
+      const run = M.create({ seed: 7, stage }), r = run.state;
+      until(run, () => r.pState[0] === M.PSTATE.NORMAL);
+      const y = r.py[0];
+      let height = 0, steps = 0;
+      do {
+        run.setInput(!steps ? M.IN.JUMP : cut && steps === 24 ? M.IN.DOWN | M.IN.JUMP : fast ? M.IN.DOWN : 0);
+        run.simulate(M.FIXED); steps++; height = Math.max(height, r.py[0] - y);
+      } while (steps < 180 && r.pPose[0] === M.POSE.JUMP);
+      return { steps, height, pose: r.pPose[0] };
+    };
+    const normal = landing(testStage, false), quick = landing(testStage, true), short = landing(testStage, true, true), room = landing(S.STAGES[1], false);
+    // Release down just above the floor. A late tap should catch the landing, then give way immediately to movement.
+    const cover = M.create({ seed: 7, stage: testStage }), cs = cover.state;
+    until(cover, () => cs.pState[0] === M.PSTATE.NORMAL);
+    const at = cs.py[0];
+    tap(cover, M.IN.JUMP);
+    until(cover, () => cs.pvy[0] < 0 && cs.py[0] < at + 0.3);
+    cover.setInput(M.IN.DOWN); cover.simulate(M.FIXED); cover.setInput(0);
+    until(cover, () => cs.pPose[0] !== M.POSE.JUMP);
+    const low = cs.pPose[0];
+    cover.simulate(6 * M.FIXED);
+    const heldLow = cs.pPose[0];
+    cover.setInput(M.IN.RIGHT); cover.simulate(M.FIXED);
+    record("raid movement: a jump peaks at the jump height and lands, a late down tap lands prone and running cancels cover",
+      landed === M.PSTATE.NORMAL && Math.abs(apex - want) < 0.05 && s.py[0] === floor && s.pvy[0] === 0 && s.pPose[0] === M.POSE.STAND &&
+        low === M.POSE.PRONE && heldLow === M.POSE.PRONE && cs.pPose[0] === M.POSE.STAND && cs.pvx[0] > 0 &&
+        short.steps < quick.steps && short.height < quick.height && short.pose === M.POSE.PRONE &&
+        quick.steps < room.steps && room.steps < normal.steps && quick.pose === M.POSE.PRONE && room.pose === M.POSE.STAND &&
+        [quick, room].every(r => Math.abs(r.height - normal.height) < 0.01),
+      JSON.stringify({ landed, apex, want, y: s.py[0], vy: s.pvy[0], pose: s.pPose[0], normal, quick, short, room, low, heldLow, exit: cs.pPose[0] }));
   }
   {
     // rule: the jump the maintainer asked for, 1.5 times as far as the 21.33 m/s² one (its running jump 0.75 s at RUN,
@@ -12566,6 +12640,24 @@ const raidChecks = async () => {
       r.c08 > 1 && r.c12 <= 0 && r.b08 && !r.b12 && r.down.onLedge, JSON.stringify(r));
   }
   {
+    // regression: down-diagonal fire used to swallow a running jump on solid ground or drop through a ledge.
+    const launch = (way, onLedge) => {
+      const sim = M.create({ seed: 7, stage: testStage }), s = sim.state;
+      sim.simulate(1);
+      if (onLedge) {
+        sim.setInput(M.IN.RIGHT); until(sim, () => s.px[0] >= 8);
+        tap(sim, M.IN.JUMP); sim.simulate(1);
+      }
+      const x = s.px[0], y = s.py[0];
+      sim.setInput(way | M.IN.DOWN | M.IN.JUMP | M.IN.FIRE); sim.simulate(M.FIXED);
+      const b = s.bLive.indexOf(1);
+      return { y, dx: s.px[0] - x, dy: s.py[0] - y, vx: s.bvx[b], vy: s.bvy[b] };
+    };
+    const left = launch(M.IN.LEFT, true), right = launch(M.IN.RIGHT, false);
+    record("raid movement: a low diagonal jumps and shoots down the run on a ledge and on solid ground",
+      left.y > right.y && left.dx < 0 && right.dx > 0 && left.vx < 0 && right.vx > 0 && [left, right].every(v => v.dy > 0 && v.vy < 0), JSON.stringify({ left, right }));
+  }
+  {
     const sim = M.create({ seed: 7, stage: testStage }), s = sim.state, ledge = 5 * S.CELL;   // the top of row 4
     const walkTo = (x) => { sim.setInput(M.IN.RIGHT); until(sim, () => s.px[0] >= x); sim.setInput(0); };
     sim.simulate(1);
@@ -12574,14 +12666,21 @@ const raidChecks = async () => {
     const up = s.py[0];
     tap(sim, M.IN.DOWN | M.IN.JUMP); sim.simulate(1);                // floor below: drops through
     const down = s.py[0];
+    // Dive after the ledge lock expires. Even a released tap should land low.
+    tap(sim, M.IN.JUMP); sim.simulate(1);
+    tap(sim, M.IN.DOWN | M.IN.JUMP);
+    until(sim, () => s.py[0] < floor + 0.2);
+    sim.setInput(M.IN.DOWN); sim.simulate(M.FIXED); sim.setInput(0);
+    until(sim, () => s.pPose[0] !== M.POSE.JUMP);
+    const dropPose = s.pPose[0];
     walkTo(10.25); tap(sim, M.IN.JUMP); sim.simulate(1);             // onto the second ledge over the floor
     walkTo(11.75);                                                   // out over the pit
     const over = s.py[0];
     tap(sim, M.IN.DOWN | M.IN.JUMP); sim.simulate(1);                // nothing below: stays
     const kept = s.py[0];
     record("raid movement: a ledge is jumped up through, stood on, and dropped from with down and jump only when there is ground below",
-      up === ledge && down === floor && over === ledge && kept === ledge && s.pvy[0] === 0 && s.pState[0] === M.PSTATE.NORMAL,
-      JSON.stringify({ ledge, floor, up, down, over, kept, x: s.px[0], state: s.pState[0] }));
+      up === ledge && down === floor && dropPose === M.POSE.PRONE && over === ledge && kept === ledge && s.pvy[0] === 0 && s.pState[0] === M.PSTATE.NORMAL,
+      JSON.stringify({ ledge, floor, up, down, dropPose, over, kept, x: s.px[0], state: s.pState[0] }));
   }
   {
     const sim = M.create({ seed: 7, stage: testStage }), s = sim.state;
@@ -12628,6 +12727,67 @@ const raidChecks = async () => {
       }), JSON.stringify(got));
   }
   const settle = (sim) => until(sim, () => sim.state.pState[0] === PS.NORMAL || sim.state.pState[0] === PS.OUT, 5);
+  {
+    // Start at the real entrance. A left turn in mid-air lands on the Tower's first ledge, on level ground elsewhere.
+    const I = M.IN, speed = M.TUNE.RUN;
+    const enter = (stage, override) => {
+      const sim = M.create({ stage, seed: 7 }), s = sim.state;
+      const step = (bits) => { sim.setInput(bits); sim.simulate(M.FIXED); };
+      settle(sim);
+      const x = s.px[0], y = s.py[0], landing = y + (stage.kind === "climb" ? 2 : 0);
+      step(I.RIGHT); const dx = s.px[0] - x;
+      step(0); const stop = s.pvx[0];
+      step(I.RIGHT | I.JUMP | I.UP | I.FIRE); const up = s.pAim[0];
+      step(0); const drift = s.pvx[0];
+      step(I.LEFT | I.DOWN | I.FIRE); const down = s.pAim[0], turn = s.pvx[0];
+      let high = s.py[0];
+      for (let n = 0; n < 180 && (s.pvy[0] > 0 || s.py[0] > landing + 0.12); n++) {
+        step(0); high = Math.max(high, s.py[0]);
+      }
+      step(I.RIGHT | I.JUMP);
+      for (let n = 0; n < 8 && s.pPose[0] === M.POSE.JUMP; n++) step(0);
+      const landed = s.pPose[0] === M.POSE.STAND && s.py[0] === landing;
+      step(override);
+      return { dx, stop, up, drift, down, turn, rise: high - y, shots: sim.volley.count[0], landed, vx: s.pvx[0], vy: s.pvy[0] };
+    };
+    const rows = S.STAGES.map((st) => ({ stage: st.id, ...enter(st, 0), reverse: enter(st, I.LEFT).vx, cancel: enter(st, I.DOWN).vy }));
+    record("raid controls: all eight entrances run and stop, fire both diagonals through an aerial reversal and carry a tapped direction into a buffered jump unless superseded or cancelled",
+      rows.length === 8 && rows.every((r) => Math.abs(r.dx - speed * M.FIXED) < 1e-5 && !r.stop && r.up === 1 && r.down === 5 &&
+        r.drift === speed && r.turn === -speed && r.shots === 2 && Math.abs(r.rise - 2.25) < 0.01 && r.landed &&
+        r.vx === speed && r.vy > 7 && r.reverse === -speed && r.cancel === 0), JSON.stringify(rows));
+  }
+  {
+    // Put both fans on the same winch. One hit apiece, no extra damage from the overlapping pellets or the
+    // next immediate tap, then another hit once the armour recovers.
+    const sim = M.create({ stage: 0, players: 2, seed: 7 }), s = sim.state;
+    until(sim, () => s.pState[0] === PS.NORMAL && s.pState[1] === PS.NORMAL, 5);
+    s.px[1] = s.px[0]; s.py[1] = s.py[0]; s.pWeapon.fill(M.WEAPON.FAN);
+    const k = sim.spawn(M.ENEMY.TETHER, s.px[0] + 0.65, s.py[0] + 0.2, 0), full = s.eHp[k], hits = [];
+    for (let n = 0; n <= 12; n++) {
+      sim.setInput(n === 0 || n === 2 || n === 12 ? M.IN.FIRE : 0);
+      sim.setInput(n === 0 ? M.IN.FIRE : 0, 1); sim.simulate(M.FIXED); hits.push(full - s.eHp[k]);
+    }
+    record("raid weapons: fan pellets striking one boss part share recovery for each shooter independently",
+      sim.volley.count[0] === 3 && sim.volley.count[1] === 1 && hits.slice(0, 12).every((n) => n === 2) && hits[12] === 3, JSON.stringify(hits));
+  }
+  {
+    // Land overlapping pellets on the open machinery at the back of each boss room.
+    const damage = [M.ENEMY.PRESS_DIE, M.ENEMY.PRINT_HEAD].map((part, n) => {
+      const stage = S.STAGES[n ? 3 : 1], room = stage.rooms[stage.rooms.length - 1];
+      const sim = M.create({ stage: { ...stage, rooms: [room] }, seed: 11 }), s = sim.state;
+      settle(sim);
+      const k = s.eType.indexOf(part), hp = s.eHp[k];
+      if (k < 0) return -1;
+      s.eFlags[k] &= ~M.FLAG.SHUT;
+      for (let b = 0; b < R.FAN_PER_SHOT; b++) {
+        s.bLive[b] = 1; s.bKind[b] = M.WEAPON.FAN;
+        s.blx[b] = s.ex[k]; s.bly[b] = s.ey[k]; s.bz[b] = s.ez[k];
+      }
+      sim.simulate(M.FIXED);
+      return hp - s.eHp[k];
+    });
+    record("raid weapons: overlapping fan pellets take one hit from an open press die or print head", damage.every(n => n === 1), JSON.stringify(damage));
+  }
   const dieInPit = (sim, bits = M.IN.RIGHT) => { sim.setInput(bits); until(sim, () => sim.state.pState[0] === PS.DEAD, 30); sim.setInput(0); };
   {
     const s = M.create({ seed: 7, stage: testStage }).state;
@@ -12737,7 +12897,64 @@ const raidChecks = async () => {
     return sim;
   };
   const press = (sim, bits) => { sim.setInput(bits); sim.simulate(M.FIXED); sim.setInput(bits & ~M.IN.FIRE); sim.simulate(M.FIXED); };
+  {
+    // Tap up from a left-facing stance. The up muzzle stays left of centre even after release.
+    const queued = (weapon, turn) => {
+      const sim = armed(weapon), s = sim.state, I = M.IN;
+      s.pFace[0] = -1;
+      if (weapon === W.AUTO) {
+        sim.setInput(I.FIRE); sim.simulate(M.FIXED);
+        sim.setInput(0); sim.simulate(9 * M.FIXED);
+      } else s.pTapDebt[0] = (M.TUNE.TAP_BURST - 1) * M.TUNE.TAP_REFILL + 3;
+      const before = sim.volley.count[0];
+      sim.setInput(I.UP | I.FIRE); sim.simulate(M.FIXED);
+      const held = sim.volley.count[0] === before;
+      sim.setInput(turn ? I.RIGHT : 0); sim.simulate(M.FIXED);
+      sim.setInput(0); sim.simulate((weapon === W.AUTO ? 5 : 1) * M.FIXED);
+      const b = s.bLive.lastIndexOf(1);
+      return held && sim.volley.count[0] === before + 1 && !s.pAutoBuffer[0] && b >= 0 &&
+        (turn ? s.bvx[b] > 0 && s.bvy[b] === 0 : s.bvx[b] === 0 && s.bvy[b] > 0 && sim.volley.at[0] < s.px[0]);
+    };
+    const taps = [queued(W.AUTO, false), queued(W.AUTO, true), queued(W.RIFLE, false), queued(W.RIFLE, true)];
+    record("raid weapons: auto and manual taps retain aim on release and accept a fresh direction during recovery", taps.every(Boolean), JSON.stringify(taps));
+  }
+  {
+    // Queue a straight-down shot two steps above the floor. It must leave the
+    // landing pose's muzzle going forward, whether down is held or released.
+    const landingTap = (weapon, hold) => {
+      const sim = armed(weapon), s = sim.state, I = M.IN;
+      if (weapon === W.AUTO) {
+        sim.setInput(I.FIRE); sim.simulate(M.FIXED);
+        sim.setInput(0); sim.simulate(9 * M.FIXED);
+      } else s.pTapDebt[0] = (M.TUNE.TAP_BURST - 1) * M.TUNE.TAP_REFILL + 3;
+      const before = sim.volley.count[0], liveBefore = live(sim);
+      s.pPose[0] = M.POSE.JUMP; s.py[0] += 0.012; s.pvy[0] = -1;
+      sim.setInput(I.DOWN | I.FIRE); sim.simulate(M.FIXED);
+      const queued = s.pAim[0] === 6 && s.pAutoBuffer[0] !== 0 && sim.volley.count[0] === before;
+      sim.setInput(hold ? I.DOWN : 0); sim.simulate((weapon === W.AUTO ? 6 : 2) * M.FIXED);
+      const b = s.bLive.lastIndexOf(1);
+      return queued && s.pPose[0] !== M.POSE.JUMP && (!hold || s.pPose[0] === M.POSE.PRONE) &&
+        !s.pAutoBuffer[0] && sim.volley.count[0] === before + 1 && live(sim) === liveBefore + 1 &&
+        s.bvx[b] > 0 && s.bvy[b] === 0 && sim.volley.at[0] > s.px[0];
+    };
+    const shots = [landingTap(W.AUTO, true), landingTap(W.AUTO, false), landingTap(W.RIFLE, true), landingTap(W.RIFLE, false)];
+    record("raid weapons: a downward tap that recovers after landing fires forward from the ground", shots.every(Boolean), JSON.stringify(shots));
+  }
   const angleOf = (s, b) => (Math.atan2(s.bvy[b], s.bvx[b]) * 180 / Math.PI + 360) % 360;
+  {
+    // A bullet spent in its first step used to leave no shot for the frame's sound and flash.
+    const sim = armed(W.RIFLE), s = sim.state, k = sim.spawn(M.ENEMY.CLERK, s.px[0] + 0.6, s.py[0]);
+    sim.setInput(M.IN.FIRE); sim.simulate(M.FIXED);
+    const spent = s.eHp[k] === 0 && live(sim) === 0 && sim.volley.count[0] === 1;
+    for (let i = 0; i <= R.CAPS[W.RIFLE]; i++) { sim.setInput(0); sim.simulate(M.FIXED); press(sim, M.IN.FIRE); }
+    // The muzzle overlaps the target but the first turn of the corkscrew is already beyond it.
+    const cork = armed(W.CORK), c = cork.state, target = cork.spawn(M.ENEMY.CLERK, c.px[0] + 0.35, c.py[0]);
+    cork.setInput(M.IN.FIRE); cork.simulate(M.FIXED);
+    const close = c.eHp[target] === 0 && live(cork) === 0 && cork.volley.count[0] === 1;
+    record("raid weapons: a point-blank hit cues once and a blocked trigger at the cap gives no phantom shot",
+      spent && close && live(sim) === R.CAPS[W.RIFLE] && sim.volley.count[0] === R.CAPS[W.RIFLE] + 1,
+      JSON.stringify({ spent, close, live: live(sim), fired: sim.volley.count[0] }));
+  }
   {
     const seen = WEAPONS.map((w) => {
       const sim = armed(w);
@@ -12757,6 +12974,7 @@ const raidChecks = async () => {
     const inLine = segments.every((b) => bs.by[b] === bs.by[segments[0]] && bs.bvx[b] === bs.bvx[segments[0]] && bs.bvy[b] === 0) &&
       new Set(segments.map((b) => bs.bx[b])).size === segments.length;
     record("raid weapons: the fan fires five at a time and the beam three segments",
+      fan.volley.count[0] === 1 && beam.volley.count[0] === 1 &&
       live(fan) === R.FAN_PER_SHOT && Math.abs(angles[0] + arc / 2) < 1e-3 && Math.abs(angles.at(-1) - arc / 2) < 1e-3 &&
       new Set(angles.map((a) => a.toFixed(3))).size === R.FAN_PER_SHOT && live(beam) === R.BEAM_SEGMENTS && inLine,
       JSON.stringify({ fan: live(fan), angles, beam: live(beam), inLine }));
@@ -12772,8 +12990,78 @@ const raidChecks = async () => {
       return fired;
     };
     const fired = Object.fromEntries(Object.keys(W).map((name) => [name, shots(W[name])]));
-    record("raid weapons: only the auto rifle repeats while the button is held",
-      Object.keys(W).every((name) => name === "AUTO" ? fired[name] > 1 : fired[name] === 1), JSON.stringify(fired));
+    // Rapid gives the other weapons a sustained trigger. Release must cancel it without a trailing volley.
+    const repeated = WEAPONS.filter(w => w !== W.AUTO).map(w => {
+      const sim = armed(w, 1);
+      sim.setInput(M.IN.UP | M.IN.FIRE); sim.simulate(2);
+      const held = sim.volley.count[0];
+      sim.setInput(0); sim.simulate(0.5);
+      return { w, held, released: sim.volley.count[0] };
+    });
+    // Release on every other step, or report another press between steps. Neither may skip the sixth shot's recovery.
+    const cadence = (tap, rearm) => {
+      const sim = armed(W.AUTO, 1), at = [];
+      for (let i = 0; i < 120; i++) {
+        const bits = tap && i % 2 ? 0 : M.IN.FIRE;
+        sim.setInput(M.IN.UP | bits, 0, rearm ? bits : 0);
+        sim.simulate(M.FIXED);
+        if (sim.volley.count[0] > at.length) at.push(i);
+      }
+      return at.join();
+    };
+    const runs = [cadence(false, false), cadence(true, false), cadence(false, true)];
+    // A tap inside the last 50 ms waits for recovery. Earlier taps expire without starting another burst.
+    const earlyTap = (at) => {
+      const sim = armed(W.AUTO), fired = [];
+      for (let i = 0; i < 40; i++) {
+        sim.setInput(i === 0 || i === at ? M.IN.FIRE : 0); sim.simulate(M.FIXED);
+        if (sim.volley.count[0] > fired.length) fired.push(i);
+      }
+      return fired.join();
+    };
+    const buffered = earlyTap(10), expired = earlyTap(9);
+    // Spend a bullet at the muzzle every time. Clearing a slot cannot instantly refill the manual burst.
+    const close = armed(W.RIFLE), cs = close.state, counts = [];
+    for (let i = 0; i < 7; i++) {
+      if (i !== 6) close.spawn(M.ENEMY.CLERK, cs.px[0] + 0.6, cs.py[0]);
+      press(close, M.IN.FIRE);
+      counts.push(close.volley.count[0]);
+    }
+    // Several bullets can be in flight together before they cross the edge. That must not bypass recovery.
+    const near = armed(W.RIFLE);
+    near.state.px[0] = near.state.camX + 1.25;
+    for (let n = 0; n < 120; n++) press(near, (n ? 0 : M.IN.LEFT) | M.IN.FIRE);
+    const crossing = near.volley.count[0];
+    // Shooting out of the left edge spends even a five-pellet fan at the muzzle.
+    const edge = [W.RIFLE, W.FAN].map(w => {
+      const sim = armed(w), out = [];
+      sim.setInput(M.IN.LEFT); sim.simulate(1);
+      for (let n = 0; n < 7; n++) { press(sim, M.IN.FIRE); out.push(sim.volley.count[0]); }
+      return out.join();
+    });
+    // A single late tap on the recovering rifle fires once after release, never a second time.
+    const late = armed(W.RIFLE);
+    late.setInput(M.IN.LEFT); late.simulate(1);
+    for (let n = 0; n < 6; n++) press(late, M.IN.LEFT | M.IN.FIRE);
+    const beforeRecovery = late.volley.count[0];
+    late.setInput(0); late.simulate(M.FIXED);
+    const recovered = late.volley.count[0];
+    late.simulate(0.25);
+    // The corkscrew takes several steps to cross the edge here. Recycling that slot
+    // used to permit almost a hundred successful taps in two seconds.
+    const cork = armed(W.CORK), c = cork.state;
+    c.px[0] = c.camX + 0.58;
+    press(cork, M.IN.LEFT | M.IN.FIRE);
+    const travelling = live(cork);
+    for (let n = 1; n < 120; n++) press(cork, M.IN.FIRE);
+    const launches = cork.volley.count[0];
+    record("raid weapons: Rapid adds held fire to manual weapons, only the auto repeats without it and its burst recovery survives re-presses between steps",
+      Object.keys(W).every((name) => name === "AUTO" ? fired[name] > 1 : fired[name] === 1) &&
+      repeated.every(r => r.held > 1 && r.held <= 9 && r.released === r.held) &&
+      buffered === "0,16" && expired === "0" && runs.every((r) => r === "0,16,32,48,64,80,110") && counts.join() === "1,2,3,4,5,5,6" &&
+        beforeRecovery === 5 && recovered === 6 && late.volley.count[0] === recovered &&
+        crossing >= 20 && crossing <= 24 && edge.every(r => r === counts.join()) && travelling === 1 && launches >= 20 && launches <= 25,
+      JSON.stringify({ fired, repeated, runs, buffered, expired, counts, beforeRecovery, recovered, crossing, edge, travelling, launches }));
   }
   {
     // Speed along each bullet's line of flight (the direction of its velocity), as the least-squares slope of its
@@ -13212,6 +13500,50 @@ const raidChecks = async () => {
         low.pose === M.POSE.PRONE && low.state === PS.DEAD &&
         holds(still) && holds(stillRunning) && forward.pose === M.POSE.WATER && forward.most > 0 && forward.bvx > 0 && forward.bvy === 0,
       JSON.stringify({ ducked, wading, prone, standing, low, still, stillRunning, forward }));
+  }
+  {
+    // rule: once the clerk warns, jumping takes the player off its line of fire.
+    const sim = M.create({ seed: 7, stage: testStage }), s = sim.state;
+    settle(sim); s.pInvincible[0] = 0;
+    const k = sim.spawn(E.CLERK, s.px[0] + 3, s.py[0], 0);
+    until(sim, () => s.eFlags[k] & M.FLAG.WIND, 2);
+    const warned = s.eFlags[k] & M.FLAG.WIND, aim = s.eAim[k], floor = s.py[0];
+    tap(sim, M.IN.JUMP); until(sim, () => s.eType.includes(E.SHOT), 1); sim.simulate(M.FIXED);
+    const b = s.eType.indexOf(E.SHOT);
+    const dodge = (bits) => {
+      const run = M.create({ seed: 7, stage: testStage }), r = run.state;
+      settle(run); r.pInvincible[0] = 0;
+      const slot = run.spawn(E.CLERK, r.px[0] + 3, r.py[0], 0);
+      until(run, () => r.eFlags[slot] & M.FLAG.WIND, 2);
+      run.setInput(bits); run.simulate(1.65);
+      return r.pState[0];
+    };
+    const prone = dodge(M.IN.DOWN), stood = dodge(0);
+    // The next column can spawn before its centre is in view. A stationary camera must not hide a shot.
+    const edge = M.create({ seed: 7, stage: testStage }), e = edge.state;
+    settle(edge); e.pInvincible[0] = 0;
+    const lookout = edge.spawn(E.CLERK, e.camX + 8.15, e.py[0], 1);
+    edge.simulate(1);
+    const quiet = edge.fired[lookout] === 0 && !(e.eFlags[lookout] & M.FLAG.WIND);
+    e.ex[lookout] = e.camX + 7.5;
+    edge.simulate(0.3);
+    const visible = edge.fired[lookout] === 0 && (e.eFlags[lookout] & M.FLAG.WIND);
+    edge.simulate(0.2);
+    // A stack that was about to puff when protection started must warn again after it ends.
+    const stack = M.create({ seed: 7, stage: testStage }), ss = stack.state;
+    settle(stack); ss.pInvincible[0] = 0;
+    const vent = stack.spawn(E.VENT, ss.px[0] + 2, ss.py[0]);
+    until(stack, () => ss.eFlags[vent] & M.FLAG.WIND);
+    ss.pInvincible[0] = 1;
+    stack.simulate(0.75);
+    const held = !stack.fired[vent] && !(ss.eFlags[vent] & M.FLAG.WIND);
+    ss.pInvincible[0] = 0;
+    stack.simulate(0.3);
+    const retold = held && !stack.fired[vent] && (ss.eFlags[vent] & M.FLAG.WIND);
+    stack.simulate(0.2);
+    record("raid enemies: clerks commit to a line and steam vents warn again after protection ends",
+      retold && stack.fired[vent] === 1 && quiet && visible && edge.fired[lookout] === 1 && warned && s.py[0] > floor + 1 && aim === R.AIM_STEPS / 2 && b >= 0 && s.evx[b] < 0 && s.evy[b] === 0 && prone === PS.NORMAL && stood === PS.DEAD,
+      JSON.stringify({ retold, puffs: stack.fired[vent], quiet, visible, fired: edge.fired[lookout], warned, aim, floor, y: s.py[0], prone, stood, b, vx: s.evx[b], vy: s.evy[b] }));
   }
   {
     // A clerk on the first ledge, above and ahead of an Ooga standing still on the floor, fires down and back at it.
@@ -13722,17 +14054,35 @@ const raidChecks = async () => {
   };
   const projected = (x, y, z) => ({ x: M.projectX(x, z), y: M.projectY(y, z) });
   {
+    // A guard at the front line used to track a jump all the way through its warning.
+    const guards = [E.GUARD, E.DROP_GUARD].map(type => {
+      const sim = roomSim(), s = sim.state;
+      s.waveCursor = 1e6; s.pInvincible[0] = 0;
+      const g = sim.spawn(type, s.px[0] + 2, 0);
+      until(sim, () => s.eFlags[g] & M.FLAG.WIND, 3);
+      const warned = s.eFlags[g] & M.FLAG.WIND, aim = s.eAim[g];
+      tap(sim, M.IN.JUMP);
+      until(sim, () => sim.fired[g] > 0, 1);
+      const shot = s.eType.findIndex((t, k) => t === E.SHOT && s.ez[k] === 0);
+      return { type, warned, aim, y: s.py[0], fired: sim.fired[g], line: shot >= 0 ? s.eAttr[shot] : -1 };
+    });
+    record("raid rooms: both door and drop guards fire along the warned line when the Ooga jumps",
+      guards.every(g => g.warned && g.y > 1 && g.fired === 1 && g.aim === R.AIM_STEPS / 2 && g.line === g.aim), JSON.stringify(guards));
+  }
+  {
     const sim = roomSim(), s = sim.state, core = coresOf(s)[0];
     walkTo(sim, s.ex[core]);
     const score = s.pScore[0], x = s.px[0];
-    let deepest = 0, straight = true, fired = 0;
+    let deepest = 0, straight = true, fired = 0, firstHit = 0;
+    const initialHp = s.eHp[core];
     for (let i = 0; i < 8 * 120 && s.eHp[core] > 0; i++) {
       sim.setInput(M.IN.UP | (i % 2 ? 0 : M.IN.FIRE)); sim.simulate(M.FIXED);
+      if (!firstHit && s.eHp[core] < initialHp) firstHit = i + 1;
       for (let b = 0; b < M.BULLETS; b++) if (s.bLive[b]) { fired++; deepest = Math.max(deepest, s.bz[b]); if (s.bx[b] !== x) straight = false; }
     }
     record("raid rooms: up fires straight into the room at the Ooga's x and destroys a core on the back wall",
-      s.ez[core] === 1 && s.eHp[core] === 0 && s.pScore[0] - score === TY[E.LEDGER_CORE].points && fired > 0 && straight && deepest > 0.5 && s.pAim[0] === 2,
-      JSON.stringify({ ez: s.ez[core], hp: s.eHp[core], scored: s.pScore[0] - score, straight, deepest, aim: s.pAim[0] }));
+      firstHit > 0 && firstHit * M.FIXED <= 0.6 && s.ez[core] === 1 && s.eHp[core] === 0 && s.pScore[0] - score === TY[E.LEDGER_CORE].points && fired > 0 && straight && deepest > 0.5 && s.pAim[0] === 2,
+      JSON.stringify({ firstHit, ez: s.ez[core], hp: s.eHp[core], scored: s.pScore[0] - score, straight, deepest, aim: s.pAim[0] }));
   }
   {
     // The first guard comes in at door 0 and runs to the front line; the Ooga stands between it and the core over that
@@ -17209,6 +17559,23 @@ const raidChecks = async () => {
         return { x0, died, pose, rise: round(rise), furthest: round(furthest), truck: round(s.ex[k]), routine: s.eRoutine[k] };
       };
       const leaps = [1.6, 1.9, 2.2, 2.5].map(leap);
+      // A shot into the moving truck meets its closed door. The same shot hurts it when parked.
+      const door = landed(road, { invincible: 1e9 }), ds = door.state, truck = door.spawn(E.REPO_TRUCK, 7.25, ds.py[0], 0);
+      const shoot = () => {
+        door.setInput(IN.FIRE); door.simulate(FX); door.setInput(0);
+        const bullet = ds.bLive.indexOf(1);
+        for (let n = 0; n < 2 / FX && bullet >= 0 && ds.bLive[bullet]; n++) door.simulate(FX);
+        return { hit: bullet >= 0 && !ds.bLive[bullet], hp: ds.eHp[truck], phase: ds.eRoutine[truck] };
+      };
+      const shutOnSpawn = !!(ds.eFlags[truck] & M.FLAG.SHUT);
+      // A round in flight reaches the door before the truck's first routine runs.
+      ds.bLive[0] = 1; ds.bKind[0] = M.WEAPON.RIFLE;
+      ds.blx[0] = ds.ex[truck] - 0.5; ds.bly[0] = ds.ey[truck] + 1; ds.bvx[0] = M.TUNE.SHOT_V;
+      door.simulate(FX);
+      const firstBlocked = !ds.bLive[0] && ds.eHp[truck] === M.HP_OF[E.REPO_TRUCK];
+      const driving = shoot();
+      door.simulate(3);
+      const parked = shoot();
       const apex = M.TUNE.JUMP_V * M.TUNE.JUMP_V / (2 * M.TUNE.GRAVITY);
       return {
         ok: flat.park !== null && Math.abs(flat.park.x - (7.25 - FU.TRUCK_RUN)) <= stepDrive && Math.abs(flat.park.t - FU.TRUCK_RUN / FU.TRUCK_V) <= 2 * FX &&
@@ -17216,9 +17583,11 @@ const raidChecks = async () => {
           flat.runners.every((r, n) => Math.abs(r.t - (n + 1) * FU.TRUCK_DROP) <= 3 * FX && Math.abs(r.behind - FU.TRUCK_TROOP_X) < 1e-3) &&
           FU.TRUCK_NOSE === -R.SHOT_BOX[R.TIER.ARMOUR][0] && front(short, 4) && short.looks.join() === wantLooks && front(walled, 3) && walled.looks.join() === wantLooks &&
           held.park !== null && held.runners.length === 0 &&
+          shutOnSpawn && firstBlocked && driving.hit && driving.phase === FL.REPO_TRUCK.drive && driving.hp === M.HP_OF[E.REPO_TRUCK] &&
+          parked.hit && parked.phase === FL.REPO_TRUCK.parked && parked.hp === driving.hp - 1 &&
           backed.x === 6.5 && backed.routine === FL.REPO_TRUCK.parked && backed.runners === 0 && backed.held === FU.TRUCK_TROOPS &&
           leaps.every((l) => l.died && l.pose === M.POSE.JUMP && l.rise <= apex + 1e-3 && l.furthest < l.truck && l.routine === FL.REPO_TRUCK.parked),
-        detail: JSON.stringify({ nose: FU.TRUCK_NOSE, flat, short: short.park, walled: walled.park, held: { park: held.park, runners: held.runners.length }, backed, leaps })
+        detail: JSON.stringify({ nose: FU.TRUCK_NOSE, shutOnSpawn, firstBlocked, flat, short: short.park, walled: walled.park, held: { park: held.park, runners: held.runners.length }, backed, leaps, driving, parked })
       };
     });
 
@@ -17345,11 +17714,11 @@ const raidChecks = async () => {
     // Ooga's side, which holds the pylon's height as it runs at 4 m/s and is gone as it passes the hatch's edge or the
     // deck's; the pylon charges again PYLON_GAP later.
     factory("raid factory: an arc pylon glows for PYLON_CHARGE, PYLON_FIRST after the screen opens it and every PYLON_GAP after its spark, then sends a spark from its feet toward the Ooga's side that runs along the surface it stands on and dies at the screen-4 hatch on the floor and at the machine deck's edge", () => {
-      const run = (col, row, oogaX, endX) => {
+      const run = (col, row, oogaX, endX, attr = 0) => {
         const sim = bare(2), s = sim.state;
         place(s, oogaX, 3 * CELL);
         s.pBarrier[0] = 1e9;
-        const k = sim.spawn(E.ARC_PYLON, (col + 0.5) * CELL, row * CELL, 0), px = s.ex[k], py = s.ey[k];
+        const k = sim.spawn(E.ARC_PYLON, (col + 0.5) * CELL, row * CELL, attr), px = s.ex[k], py = s.ey[k];
         let charges = [], sparks = [], spark = -1, path = [], i = 0, was = -1, opened = -1;
         for (; i < 6 * 120; i++) {
           const before = new Set(); for (let j = 0; j < M.ENEMY_SLOTS; j++) if (s.eType[j] === E.SPARK) before.add(j);
@@ -17375,7 +17744,11 @@ const raidChecks = async () => {
       const hatch = run(70, 3, 38.25, 74 * CELL), deck = run(87, 5, 40.25, 84 * CELL);
       const timed = (r) => r.opened > 0 && r.charges.length >= 2 && Math.abs(r.charges[0] - r.opened - M.FIXED - FT.PYLON_FIRST) <= 2 * M.FIXED && r.sparks.length >= 2 &&
         Math.abs(r.sparks[0].t - r.charges[0] - FT.PYLON_CHARGE) <= 2 * M.FIXED && Math.abs(r.charges[1] - r.sparks[0].t - FT.PYLON_GAP) <= 2 * M.FIXED;
-      return { ok: [hatch, deck].every((r) => timed(r) && r.from && r.held && r.died && r.alive), detail: JSON.stringify({ hatch, deck }) };
+      const pair = run(70, 3, 38.25, 74 * CELL, 1);
+      const warned = pair.sparks.length >= 3 && pair.sparks.every((p, i) => Math.abs(p.t - pair.charges[i] - FT.PYLON_CHARGE) <= 2 * M.FIXED);
+      const rests = Math.abs(pair.charges[1] - pair.sparks[0]?.t - FT.PYLON_PAIR) <= 2 * M.FIXED &&
+        Math.abs(pair.charges[2] - pair.sparks[1]?.t - FT.PYLON_GAP) <= 2 * M.FIXED;
+      return { ok: [hatch, deck].every((r) => timed(r) && r.from && r.held && r.died && r.alive) && warned && rests, detail: JSON.stringify({ hatch, deck, pair }) };
     });
 
     // The Grid Warden by the controls. `atBoss(seed)` sets the Ooga down on the run-up (only the Warden's record left to
@@ -17796,8 +18169,16 @@ const raidChecks = async () => {
         place(far, (c0 + 2) * C, wade, P.WATER);
         const j = eelAt(far, c0 + 9);
         let still = true;
-        for (let i = 0; i < 5 * 120; i++) { step(far, 0); still = still && lurking(fs, j); }
-        return { began, killed, inside, landed, toBank: { leapt, held, home }, still, farOff: +(fs.ex[j] - fs.px[0]).toFixed(2) };
+        for (let i = 0; i < 5 * 120; i++) { step(far, 0); still = still && lurking(fs, j) && !(fs.eFlags[j] & F.WIND); }
+        const farOff = +(fs.ex[j] - fs.px[0]).toFixed(2);
+        // Waiting on the bank cannot exhaust the warning before entering the eel's range.
+        place(far, fs.ex[j] - 2, fs.py[0], P.WATER);
+        let warned = 0;
+        for (let i = 0; i < 120 && lurking(fs, j); i++) {
+          step(far, 0);
+          if (fs.eFlags[j] & F.WIND) warned++;
+        }
+        return { began, killed, inside, landed, toBank: { leapt, held, home }, still, farOff, warned, jumped: fs.eRoutine[j] === LL.LOOK.FEE_EEL.leap };
       })();
       // A leaping eel is open: an Ooga on the bank 1.5 m off shoots it down with forward shots as it comes, for its points.
       const shot = (() => {
@@ -17814,6 +18195,7 @@ const raidChecks = async () => {
       const { fwd, down, touch, leap, shot } = eels;
       return {
         ok: !eels.error && fwd.through > 0 && fwd.kept && fwd.hp === 1 && fwd.score === 0 && down.through > 0 && down.kept && down.aimed > 0 && down.hp === 1 && down.score === 0 && down.alive &&
+          leap.jumped && leap.warned * M.FIXED >= context.window.BL.raidEnemies.TELL_FOR - M.FIXED / 2 &&
           touch.over && touch.alive && Math.abs(leap.began - T.EEL_WAIT) < 0.05 && leap.killed && leap.killed.leaping && leap.killed.open && leap.inside &&
           leap.landed && leap.landed.basin === 1 && leap.toBank.held && leap.toBank.home && leap.toBank.home.basin === 1 && leap.toBank.home.alive && leap.still && leap.farOff > T.EEL_RANGE && shot.down && shot.paid === M.POINTS_OF[E.FEE_EEL] && shot.alive,
         detail: JSON.stringify(eels)
@@ -18172,13 +18554,26 @@ const raidChecks = async () => {
       }
       for (let i = 0; i < 4; i++) step(sim, 0);
       const moving = burst && burst.length === 2 ? (() => { const out = []; for (let j = 0; j < M.ENEMY_SLOTS; j++) if (s.eType[j] === E.SHOT && Math.abs(s.ey[j] - 1.6) < 1e-4) out.push(+s.evx[j].toFixed(3), +s.evy[j].toFixed(3)); return out; })() : null;
+      // A short arch can hold three spikes. Walk under it, then stop. Each warning must get the lane
+      // to itself through impact, and the back of the group must still react while the Ooga is there.
+      const group = M.create({ seed: 7, stage: testStage }), g = group.state;
+      ready(group);
+      g.pInvincible[0] = 1e9;
+      const spikes = [0, 2, 1].map((attr, j) => group.spawn(E.ICICLE, 3.25 + j * CELL, 4, attr)), seen = new Set();
+      let overlap = 0;
+      for (let i = 0; i < 255; i++) {
+        step(group, g.px[0] < 3.25 ? IN.RIGHT : 0);
+        let active = 0;
+        for (const j of spikes) if (g.eType[j] === E.ICICLE && (g.eFlags[j] & F7.WIND)) { seen.add(j); active++; }
+        if (active > 1) overlap++;
+      }
       const step1 = M.TUNE.RUN * M.FIXED;
       return {
-        ok: Math.abs(hang - (9 * CELL - PT.ICICLE_HANG)) < 1e-4 && shiver && shiver.dx <= PT.ICICLE_TRIGGER && shiver.dx > PT.ICICLE_TRIGGER - 2 * step1 &&
+        ok: seen.size === 3 && !overlap && Math.abs(hang - (9 * CELL - PT.ICICLE_HANG)) < 1e-4 && shiver && shiver.dx <= PT.ICICLE_TRIGGER && shiver.dx > PT.ICICLE_TRIGGER - 2 * step1 &&
           Math.abs(fall - PT.ICICLE_SHIVER) <= M.FIXED + 1e-6 && burst && burst.length === 2 && burst.every((b) => Math.abs(b.x - x) < 1e-4 && Math.abs(b.y - (3 * CELL + PT.ICICLE_BURST)) < 1e-4) &&
           burst.map((b) => b.attr).sort((p, q) => p - q).join() === "0,6" && moving && moving.length === 4 && moving.filter((v, i) => i % 2 === 1).every((v) => v === 0) &&
           moving.filter((v, i) => i % 2 === 0).sort((p, q) => p - q).join() === [-M.TUNE.ENEMY_SHOT_V, M.TUNE.ENEMY_SHOT_V].join(),
-        detail: JSON.stringify({ x, hang, shiver, fall, burst, moving })
+        detail: JSON.stringify({ x, hang, shiver, fall, burst, moving, warned: seen.size, overlap })
       };
     });
 
@@ -19394,7 +19789,8 @@ const oogaChatAppChecks = async () => {
       response.writeHead(relay === "closed" ? 503 : 200, { "content-type": "application/json" });
       return response.end(JSON.stringify(reply));
     }
-    const path = decodeURIComponent(new URL(request.url, "http://localhost").pathname).slice(1) || "index.html", file = join(staged, path);
+    const name = decodeURIComponent(new URL(request.url, "http://localhost").pathname).slice(1);
+    const path = name === "fixtureChatOak01" ? "fixture.html" : name || "index.html", file = join(staged, path);
     let body = null;
     if (file.startsWith(staged + sep)) try { body = readFileSync(file); } catch { body = null; }
     response.writeHead(body ? 200 : 404, { "content-type": TYPES[extname(path)] || "application/octet-stream" });
@@ -19408,11 +19804,11 @@ const oogaChatAppChecks = async () => {
       window.setInterval = function (...a) { const id = si.apply(this, a); __oc.intervals.add(id); return id; };
       window.clearInterval = function (id) { __oc.intervals.delete(id); return ci.call(this, id); };
       HTMLCanvasElement.prototype.getContext = function (type, ...rest) { if (/webgl/i.test(type)) __oc.gl++; return gc.call(this, type, ...rest); }; }`;
-  const page = async (w, query, before = "") => {
+  const page = async (w, query, before = "", url = base) => {
     const b = await launch({ w, h: 860, mobile: w < 600 });
     await b.send("Page.addScriptToEvaluateOnNewDocument", { source: WATCH });
     if (before) await b.send("Page.addScriptToEvaluateOnNewDocument", { source: before });
-    await b.open(`${base}?${query}`);
+    await b.open(`${url}?${query}`);
     for (let i = 0; i < 80 && !await b.evaluate("document.querySelectorAll('.oc-tab:not([hidden])').length > 0 && document.querySelector('#ooga-chat').dataset.mode !== 'loading'").catch(() => false); i++) await b.sleep(50);
     await b.sleep(600);
     return b;
@@ -19690,6 +20086,7 @@ const oogaChatAppChecks = async () => {
     const chatNow = (b) => b.evaluate(`(() => { const q = (s) => document.querySelector(s), shown = (s) => [...document.querySelectorAll(s)].filter((e) => !e.hidden && e.offsetParent);
       const pop = q(".hc-pop"), r = pop && !pop.hidden ? pop.getBoundingClientRect() : null;
       return { space: q(".oc-chat").dataset.space, rows: shown(".hc-chat-row").map((e) => e.querySelector(".hc-chat-row-title").textContent), start: shown(".hc-chats-head .foot-primary").length,
+        messages: shown('.oc-destinations [aria-pressed="true"]')[0]?.textContent,
         title: q(".hc-room-title")?.textContent || "", chip: shown(".hc-requests").map((e) => e.textContent).join(), foot: shown(".cloud-foot-actions > *").map((e) => e.textContent).join(),
         invite: shown(".hc-invite").length, focus: document.activeElement?.textContent || "", notice: q(".hc-chat-notice")?.textContent || "",
         ranks: [...document.querySelectorAll(".cloud-tile[data-rank]")].map((t) => t.dataset.rank).filter(Boolean).join(), asked: document.querySelectorAll('.cloud-tile[data-request="asked"]').length,
@@ -19717,9 +20114,32 @@ const oogaChatAppChecks = async () => {
     const pressText = (b, selector, words) => b.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.textContent === ${JSON.stringify(words)}).click()`);
     const row = (b, n) => b.evaluate(`document.querySelectorAll(".hc-chat-row")[${n}].click()`);
     const waitFor = async (b, test, ms = 8000) => { let at; for (let t = 0; t < ms && !test(at = await chatNow(b)); t += 200) await b.sleep(200); return at; };
+    const showStage = async (b) => {
+      const first = await waitFor(b, (s) => s.messages === "Room chat");
+      await click(b, ".oc-back");
+      return first.messages;
+    };
     const hostedRuns = {};
     for (const w of [1024, 390]) {
       const run = hostedRuns[w] = {};
+      // A copied Go Live address previews on this origin. Only an explicit handoff opens the island.
+      b = await page(w, "state=listener&roster=mixed&chats=on", "window.open = (...args) => { window.opened = args; return null; };",
+        new URL("/fixtureChatOak01", base).href);
+      try {
+        const shared = await waitFor(b, (s) => !!s.preview);
+        run.standalone = shared.preview?.title === "Sample Oak's chat" && await b.evaluate("location.pathname === '/' && !window.opened && !document.querySelector('.hc-picture')");
+        await b.screenshot(join(shots, `shared-preview-${w}.png`));
+        await pressText(b, "dialog.hc-preview button", "Join as listener");
+        await showStage(b);
+        await b.screenshot(join(shots, `shared-move-${w}.png`));
+        run.handoff = await b.evaluate(`(() => {
+          const button = document.querySelector(".hc-open-island");
+          if (!button?.offsetWidth || window.opened) return false;
+          button.click();
+          return window.opened?.[0] === "https://oogabooga.land/?listenChat=1" && window.opened[1] === "_blank" &&
+            document.querySelector(".oc-chat").dataset.space === "on" && !document.querySelector(".hc-picture");
+        })()`);
+      } finally { await b.close(); }
       b = await page(w, "state=listener&roster=mixed&chats=on");
       try {
         await open(b, "chat", 1200);
@@ -19735,8 +20155,10 @@ const oogaChatAppChecks = async () => {
         await row(b, 0);
         await waitFor(b, (s) => !!s.preview);
         await pressText(b, "dialog.hc-preview button", "Join as listener");
+        run.first = await showStage(b);
         await b.sleep(1200);
         run.joined = await chatNow(b);
+        run.liveLink = await sharedRoomLink(b);
         await b.screenshot(join(shots, `chats-order-${w}.png`));
         await click(b, ".hc-leave");
         await waitFor(b, (s) => s.space === "list" && s.rows.length === 2);
@@ -19744,6 +20166,7 @@ const oogaChatAppChecks = async () => {
         await row(b, 1);
         await waitFor(b, (s) => !!s.preview && s.preview.tag);
         await click(b, "dialog.hc-preview .hc-join-speaker");
+        await showStage(b);
         run.openSpeaking = await waitFor(b, (s) => s.foot.includes("Leave voice"));
         await b.screenshot(join(shots, `chats-open-tag-${w}.png`));
         // Its host offers co-hosting: the card, Accept (a co-host on stage), Leave voice (the card again), Accept again.
@@ -19762,6 +20185,7 @@ const oogaChatAppChecks = async () => {
         await row(b, 0);
         await waitFor(b, (s) => !!s.preview);
         await click(b, "dialog.hc-preview .hc-join-speaker");
+        await showStage(b);
         run.requested = await waitFor(b, (s) => s.foot.includes("Requested · Cancel"));
         run.invited = await waitFor(b, (s) => s.invite === 1);
         await b.screenshot(join(shots, `chats-invite-${w}.png`));
@@ -19793,9 +20217,11 @@ const oogaChatAppChecks = async () => {
         run.arrowed = await b.evaluate(`[...document.querySelectorAll(".hc-zone-card")].map((c) => c.dataset.zone + ":" + c.getAttribute("aria-checked")).join()`);
         await b.key("ArrowLeft");
         await click(b, '.hc-start button[type="submit"]');
+        await showStage(b);
         // The fixture's two samples join and ask about 2 and 3.2 s after the chat opens.
         for (let t = 0; t < 8000 && (await chatNow(b)).chip !== "Requests 2"; t += 200) await b.sleep(200);
         run.hosting = await chatNow(b);
+        run.voiceLink = await sharedRoomLink(b);
         // Back to chats keeps the chat: the list over it, the chat leading in purple as the host's own, still connected;
         // another chat's preview offers its host only ending theirs (no co-host yet) or Stay; the green row goes back in.
         await click(b, ".hc-room-back");
@@ -19837,7 +20263,13 @@ const oogaChatAppChecks = async () => {
         run.cohosted = await waitFor(b, (s) => s.notice === "sample-pebble is co-host now" && /sample-pebble, co-host, speaking/.test(s.tiles));
         await tileMenu(b, "sample-pebble");
         run.cohostMenu = await chatNow(b);
-        await pick(b, "Make speaker");
+        // The first press names the new host. Cancelling leaves the host able to manage the same co-host.
+        await pick(b, "Make host");
+        run.handover = await chatNow(b);
+        run.handover.title = await b.evaluate(`document.querySelector(".hc-handover .hc-pop-head")?.textContent`);
+        await pressText(b, ".hc-pop button", "Cancel");
+        await tileMenu(b, "sample-pebble");
+        await pick(b, "Remove co-host privileges");
         run.madeSpeaker = await waitFor(b, (s) => /sample-pebble, speaking/.test(s.tiles));
         await tileMenu(b, "sample-pebble");
         await pick(b, "Make co-host");
@@ -19915,8 +20347,8 @@ const oogaChatAppChecks = async () => {
       accountVoice: r.contributorList.space === "list" && r.contributorList.accountVoice === 0 && r.hosting.accountVoice > 0 && r.hosting.accountLeave === 0,
       preview: r.preview.preview.title === "Sample Oak's chat" && r.preview.preview.stage === "sample-oak,sample-fern,sample-reed" && /^4 listening · 2 waiting to speak$/.test(r.preview.preview.count)
         && !r.preview.preview.tag && r.preview.preview.inside && !r.cancelled.preview && r.cancelled.focus.startsWith("Sample Oak's chat"),
-      joined: r.joined.space === "on" && r.joined.title === "Sample Oak's chat" && r.joined.foot.includes("Request to speak") && !r.joined.foot.includes("End chat") && r.joined.ranks === "host,cohost" && r.joined.asked === 2
-        && r.joined.names === "sample-oak,sample-fern,sample-reed,sample-wren,sample-kite,sample-lark,sample-heron,sample contributor" && r.joined.rings === "world,chat,world" && /sample-fern, co-host, speaking, reconnecting/.test(r.joined.tiles),
+      joined: r.first === "Room chat" && r.joined.space === "on" && r.joined.title === "Sample Oak's chat" && r.joined.foot.includes("Request to speak") && !r.joined.foot.includes("End chat") && r.joined.ranks === "host,cohost" && r.joined.asked === 2
+        && r.joined.names === "sample-oak,sample-fern,sample-reed,sample-wren,sample-kite,sample-lark,sample-heron,sample contributor" && r.joined.rings === "chat,chat,chat" && /sample-fern, co-host, speaking, reconnecting/.test(r.joined.tiles),
       openStage: r.openSpeaking.invite === 0 && r.openSpeaking.openTag === 1 && r.openSpeaking.captures === 1,
       offer: r.offer.offer === 1 && r.offer.offerHead === "The host invited you to co-host" && r.offer.focus === "Accept" && r.offer.offerInside
         && /\(you\), co-host, speaking/.test(r.cohosting.tiles) && r.cohosting.notice === "You're a co-host now",
@@ -19927,10 +20359,11 @@ const oogaChatAppChecks = async () => {
       speaking: r.speaking.invite === 0 && r.speaking.captures === r.rejoined.captures + 1 && r.speaking.foot.includes("Leave voice") && r.speaking.foot.startsWith("Unmute"),
       hostMuted: r.hostMuted.foot.startsWith("Unmute") && r.hostMuted.notice === "A host muted you",
       left: r.left.space === "list",
-      dialog: r.dialog.open && r.dialog.title === "sample-contributor's chat" && r.dialog.zones === "none:true,main:false,dsb:false" && r.arrowed === "none:false,main:true,dsb:false",
+      dialog: r.dialog.open && r.dialog.title === "sample-contributor's chat" && r.dialog.zones === "none:true,live:false" && r.arrowed === "none:false,live:true",
       browse: r.browsing.space === "list" && /hc-chat-here/.test(r.browsing.first) && r.browsing.line === "You're in this chat · hosting" && r.browsing.others >= 1
         && r.browseSwitch.line === "You host sample-contributor's chat. End it first, or add a co-host to hand it to." && r.browseSwitch.buttons === "End chat and join,Stay"
         && r.browseBack.space === "on" && r.browseBack.title === "sample-contributor's chat",
+      links: r.standalone && r.handoff && r.liveLink === "https://ooga.chat/fixtureChatOak01" && r.voiceLink === "https://ooga.chat/fixtureStarted01",
       hostRules: r.hosting.leaveShown === 0 && r.hosting.backShown === 1 && !r.hosting.foot.includes("Leave voice") && r.full.leaveShown === 1
         && r.hostLeave.length >= 2 && r.hostLeave.slice(0, -1).every((t) => /^Make .+ host and leave$/.test(t)) && r.hostLeave.at(-1) === "Cancel"
         && /reconnecting/.test(r.leaveDropped.head) && r.leaveDropped.off === "Make sample-pebble host and leave" && r.leaveDropped.why === "Reconnecting…" && r.leaveDropped.amber === 0
@@ -19942,7 +20375,8 @@ const oogaChatAppChecks = async () => {
       approved: /sample-pebble, speaking/.test(r.approved.tiles) && r.approved.chip === "Requests 1",
       menu: r.menu.menu === "View profile,Mute,Move to listener,Make co-host,Remove from chat" && r.menu.cancel && r.menu.popInside,
       muted: /sample-pebble, speaking, muted/.test(r.muted.tiles),
-      cohosting: /sample-pebble, co-host, speaking/.test(r.cohosted.tiles) && r.cohostMenu.menu === "View profile,Move to listener,Make speaker,Make host,Remove from chat"
+      cohosting: /sample-pebble, co-host, speaking/.test(r.cohosted.tiles) && r.cohostMenu.menu === "View profile,Move to listener,Remove co-host privileges,Make host,Remove from chat"
+        && r.handover.title === "Make sample-pebble the host?" && r.handover.focus === "Cancel" && r.handover.popInside
         && /sample-pebble, speaking/.test(r.madeSpeaker.tiles) && !/sample-pebble, co-host/.test(r.madeSpeaker.tiles),
       slotsFull: r.full.disabled === "Make co-host" && r.full.why === "All 3 co-host slots are taken" && r.full.popInside
         && r.heronMenu.menu === "View profile,Withdraw co-host invitation,Remove from chat" && !/heron[^|]*co-host/.test(r.withdrawn.tiles) && r.declined.notice === "sample-otter said not now to co-hosting",
@@ -19952,131 +20386,9 @@ const oogaChatAppChecks = async () => {
       signedOut: r.signedOut.space === "off" && !r.signedOut.preview && r.signedOut.rows.length === 0 && r.signedOut.list.hidden && r.signedOut.list.kept === 0 && r.signedOut.list.signin,
       fits: Object.values(r).every((m) => typeof m !== "object" || !m.wide)
     }]));
-    record("Ooga Chat page hosted chats: signing in lists the live chats and joins none, and the other panels' account rows offer Unmute and Join voice only once in a chat; a listener's request is approved, its invite card takes the focus and Start speaking lands muted, and a host's mute mutes them and says so; a chat's preview shows its stage before joining, and joining as a speaker asks on a closed stage and speaks at once on an open one; a contributor starts a chat from the dialog (as its host, no Leave voice here or in the account rows, and no Leave chat until a co-host can take the chat over, then Leave chat choosing who; Back to chats keeping the chat, which leads the list in purple and goes back in, another chat's preview offering its host only ending theirs or Stay; a co-host whose connection dropped listed but not offered until back), approves a request from the queue, opens the stage (approving the one still waiting), mutes a speaker from their tile's menu, offers co-hosting (accepted, made a speaker, the three slots filled so Make co-host is dimmed with its reason, an offer withdrawn, one turned down), removes someone and lets them back, and ends the chat; signing out closes an open preview and takes the list and its chats away; a co-host offer's card is accepted onto the stage, comes back as the co-host leaves voice and is accepted again; the roster runs host, co-hosts, speakers, requests, then listeners, every chat speaker ringed as on a cloud but those walking the chat's island, and the Requests chip stands right of the zone tag; at 1024 and 390 pixels with every pop-up on screen",
+    record("Ooga Chat page hosted chats: signing in lists the live chats and joins none, and the other panels' account rows offer Unmute and Join voice only once in a chat; a listener's request is approved, its invite card takes the focus and Start speaking lands muted, and a host's mute mutes them and says so; a chat's preview shows its stage before joining, and joining as a speaker asks on a closed stage and speaks at once on an open one; a contributor starts a chat from the dialog (as its host, no Leave voice here or in the account rows, and no Leave chat until a co-host can take the chat over, then Leave chat choosing who; Back to chats keeping the chat, which leads the list in purple and goes back in, another chat's preview offering its host only ending theirs or Stay; a co-host whose connection dropped listed but not offered until back), approves a request from the queue, opens the stage (approving the one still waiting), mutes a speaker from their tile's menu, offers co-hosting (accepted, made a speaker, the three slots filled so Make co-host is dimmed with its reason, an offer withdrawn, one turned down), removes someone and lets them back, and ends the chat; signing out closes an open preview and takes the list and its chats away; a co-host offer's card is accepted onto the stage, comes back as the co-host leaves voice and is accepted again; the roster runs host, co-hosts, speakers, requests, then listeners, speaker rings distinguish chat and world sources, and the Requests chip stands right of the zone tag; at 1024 and 390 pixels with every pop-up on screen",
       Object.values(hostedOk).every((w) => Object.values(w).every(Boolean)), JSON.stringify({ hostedOk, hostedRuns }));
 
-    // The island view (island-view.js; docs/ooga-chat-hosts.md, "The island view"), at 1024 and 390: Sample Oak's chat
-    // has two speakers walking its island, each marked in green over its walker (a face ringed on the map, a nameplate's
-    // dot in 3D); the chat's places come only while
-    // the strip can be seen (another tab stops them, coming back starts them again); leaving the chat takes the strip
-    // away. One view, chosen by the device: at 1024 (WebGL2, memory to spare) the 3D view over the baked scenery comes by
-    // itself, a wheel zooms it, Reset view puts it back, and Full screen lays it over the page with the app's column
-    // beside it, and back; at 390, a device reporting 2 GB keeps the flat map and never fetches the 3D view's code.
-    // Pictures of both go to untracked/island-view.
-    const ivShots = join(root, "untracked", "island-view");
-    mkdirSync(ivShots, { recursive: true });
-    const ivNow = (b) => b.evaluate(`(() => { const v = [...BL.islandView.open][0], stage = document.querySelector(".iv-stage"), strip = document.querySelector(".hc-room-strip");
-      const map = document.querySelector(".iv-map"), V = BL.islandViewData.main, live = stage?.dataset.live === "on";
-      const faces = [];
-      if (v && map && !strip.hidden && map.getBoundingClientRect().width > 0) {
-        const r = map.getBoundingClientRect(), k = map.width / r.width, fit = Math.min(r.width / V.w, r.height / V.h), ox = (r.width - V.w * fit) / 2, oy = (r.height - V.h * fit) / 2;
-        // Read from a copy made for reading, never the page's own canvas.
-        const copy = document.createElement("canvas"), g = copy.getContext("2d", { willReadFrequently: true });
-        copy.width = map.width; copy.height = map.height; g.drawImage(map, 0, 0);
-        for (const f of v.placed()) {
-          const p = BL.islandView.project(V, f.world.x, f.world.y, f.world.z, {}), x = live ? f.x : ox + p.x * fit, y = live ? f.y : oy + p.y * fit;
-          const d = g.getImageData(Math.max(0, Math.round((x - 18) * k)), Math.round(y * k), Math.round(36 * k), 1).data;
-          let green = 0;
-          for (let i = 0; i < d.length; i += 4) if (d[i + 1] > 150 && d[i] < 90 && d[i + 2] < 130) green++;
-          faces.push({ off: Math.round(Math.hypot(f.x - x, f.y - y) * 10) / 10, green });
-        }
-      }
-      const oc = document.querySelector(".oc").getBoundingClientRect(), sr = stage ? stage.getBoundingClientRect() : null;
-      return { shown: !!strip && !strip.hidden, live: stage?.dataset.live || "", seq: v ? v.walks.seq : 0, count: v ? v.walks.count : 0, faces, chunk: !!BL.islandViewLive, gl: __oc.gl,
-        mode: v ? v.mode : "", tier: v ? v.tier : "", hz: v ? v.hz : 0, distance: v && v.live ? v.live.view.distance : 0, home: !!(v && v.live && v.live.atHome),
-        reset: !!document.querySelector(".iv-reset") && !document.querySelector(".iv-reset").hidden,
-        full: document.documentElement.classList.contains("iv-full"), hosted: !!document.querySelector(".iv-full-host .iv"), stageW: sr ? Math.round(sr.width) : 0, ocLeft: Math.round(oc.left),
-        note: document.querySelector(".iv-note")?.textContent || "", wide: document.documentElement.scrollWidth > innerWidth + 1,
-        inside: !!sr && sr.left >= 0 && sr.right <= innerWidth + 1 }; })()`);
-    const ivUntil = async (b, test, ms = 10000) => { let at; for (let t = 0; t < ms && !test(at = await ivNow(b)); t += 200) await b.sleep(200); return at; };
-    const joinOak = async (b) => {
-      await open(b, "chat", 1200);
-      await row(b, 0);
-      await waitFor(b, (s) => !!s.preview);
-      await pressText(b, "dialog.hc-preview button", "Join as listener");
-    };
-    const islandRuns = {};
-    for (const w of [1024, 390]) {
-      const run = islandRuns[w] = {};
-      // A phone reporting little memory keeps the flat map.
-      b = await page(w, "state=contributor&roster=mixed&chats=on", w === 390 ? `Object.defineProperty(Navigator.prototype, "deviceMemory", { get: () => 2, configurable: true })` : "");
-      try {
-        await joinOak(b);
-        if (w === 1024) {
-          run.map = await ivUntil(b, (s) => s.shown && s.live === "on" && s.count === 2 && s.faces.length === 2 && s.faces.every((f) => f.green > 0), 30000);
-          await b.sleep(800);
-          await b.screenshot(join(ivShots, `oc-3d-${w}.png`));
-          // A wheel zooms in, Reset view comes, and puts the island back.
-          const from = run.map.distance;
-          await b.evaluate(`document.querySelector(".iv-gl").dispatchEvent(new WheelEvent("wheel", { deltaY: -300, bubbles: true, cancelable: true }))`);
-          run.zoomed = await ivNow(b);
-          run.zoomed.from = from;
-          await click(b, ".iv-reset");
-          run.home = await ivNow(b);
-          // Full screen: the view over the page, the app's column beside it; again, back in its strip.
-          await click(b, ".iv-full-button");
-          await b.sleep(400);
-          run.fullOn = await ivNow(b);
-          await b.screenshot(join(ivShots, `oc-full-${w}.png`));
-          await click(b, ".iv-full-button");
-          await b.sleep(400);
-          run.fullOff = await ivNow(b);
-          // The title's fold button folds the view away: no places come, the strip is gone; again, and they come back.
-          await click(b, ".iv-fold");
-          await b.sleep(400);
-          const foldedAt = await ivNow(b);
-          await b.sleep(1500);
-          run.folded = { ...(await ivNow(b)), before: foldedAt.seq, stageHidden: await b.evaluate(`document.querySelector(".iv-stage").hidden`),
-            strip: await b.evaluate(`Math.round(document.querySelector(".hc-room-strip").getBoundingClientRect().height)`), saved: await b.evaluate(`localStorage.getItem("ooga-island-view-folded")`) };
-          await click(b, ".iv-fold");
-          run.unfolded = await ivUntil(b, (s) => s.seq > run.folded.seq && s.live === "on");
-        } else {
-          run.map = await ivUntil(b, (s) => s.shown && s.count === 2 && s.faces.length === 2 && s.faces.every((f) => f.green > 0));
-          await b.screenshot(join(ivShots, `oc-map-${w}.png`));
-        }
-        // Another view: no places come; back to the chat, they come again.
-        await open(b, "commons", 1500);
-        const hidden = await ivNow(b);
-        await b.sleep(1500);
-        run.paused = { before: hidden.seq, after: (await ivNow(b)).seq };
-        await open(b, "chat", 300);
-        run.resumed = await ivUntil(b, (s) => s.seq > run.paused.after);
-        await click(b, ".hc-leave");
-        run.left = await ivUntil(b, (s) => !s.shown);
-        // Back into a chat on the same page: the 3D view comes again from the chunk already here.
-        if (w === 1024) {
-          await joinOak(b);
-          run.again = await ivUntil(b, (s) => s.shown && s.live === "on" && s.mode === "3d", 20000);
-        }
-      } finally { b.close(); }
-    }
-    // A GitHub account that is no contributor gets the map on a device that could carry 3D: the 3D view is the
-    // contributors' alone for now, and its code is never fetched.
-    let listenerMap;
-    b = await page(1024, "state=listener&roster=mixed&chats=on");
-    try {
-      await joinOak(b);
-      listenerMap = await ivUntil(b, (s) => s.shown && s.count === 2 && s.faces.length === 2 && s.faces.every((f) => f.green > 0));
-      await b.sleep(1500);
-      listenerMap = await ivNow(b);
-    } finally { b.close(); }
-    const islandOk = Object.fromEntries(Object.entries(islandRuns).map(([w, r]) => [w, w === "1024" ? {
-      threeD: r.map.shown && r.map.live === "on" && r.map.mode === "3d" && r.map.chunk && r.map.gl >= 1 && ["full", "lite", "base"].includes(r.map.tier) && r.map.hz >= 2
-        && r.map.faces.every((f) => f.green > 0) && r.map.inside && !r.map.wide,
-      zoom: r.zoomed.distance < r.zoomed.from && r.zoomed.reset && r.home.home && !r.home.reset,
-      full: r.fullOn.full && r.fullOn.hosted && r.fullOn.stageW > 500 && r.fullOn.ocLeft > r.fullOn.stageW - 20 && !r.fullOn.wide
-        && !r.fullOff.full && !r.fullOff.hosted && r.fullOff.shown && r.fullOff.inside,
-      fold: r.folded.stageHidden && r.folded.seq === r.folded.before && r.folded.strip === 0 && r.folded.saved === "1" && r.unfolded.seq > r.folded.seq && r.unfolded.live === "on",
-      paused: r.paused.before === r.paused.after && r.paused.after > 0, resumed: r.resumed.seq > r.paused.after, left: !r.left.shown,
-      again: r.again.mode === "3d" && r.again.live === "on"
-    } : {
-      map: r.map.shown && r.map.live === "flat" && r.map.mode === "flat" && r.map.faces.length === 2 && r.map.faces.every((f) => f.off < 1 && f.green > 0) && !r.map.chunk && r.map.gl === 0
-        && /^2 speakers are walking the chat's island( · \d+ on the clouds)?$/.test(r.map.note) && r.map.inside && !r.map.wide,
-      paused: r.paused.before === r.paused.after && r.paused.after > 0, resumed: r.resumed.seq > r.paused.after, left: !r.left.shown
-    }]));
-    islandOk.listener = { map: listenerMap.shown && listenerMap.mode === "flat" && listenerMap.live === "flat" && !listenerMap.chunk && listenerMap.gl === 0 && listenerMap.hz === 2 && listenerMap.faces.length === 2 };
-    record("Ooga Chat island view: a chat with speakers walking its island shows each walker's face ringed over them; their places come only while the strip can be seen; one view chosen by the device: 3D over the baked scenery where it can carry it (zoom, Reset view, Full screen with the app's column beside it, a fold button in the chat's title folding it away), else the flat map with no 3D code fetched; a GitHub account that is no contributor keeps the map; leaving the chat takes the strip away; at 1024 and 390 pixels",
-      Object.values(islandOk).every((w) => Object.values(w).every(Boolean)), JSON.stringify({ islandOk, islandRuns, listenerMap }));
     // A host's own chat (the account hosting one already, as after a reload) leads the list as theirs, with no Start a
     // chat; pressing it goes straight back on the stage as host, never through the preview's Join as listener.
     b = await page(1024, "state=contributor&roster=mixed&chats=mine");
@@ -20086,6 +20398,7 @@ const oogaChatAppChecks = async () => {
       const listed = await b.evaluate(`(() => { const rows = [...document.querySelectorAll(".hc-chat-row")]; const start = document.querySelector(".hc-chats-head .foot-button");
         return { first: rows[0]?.classList.contains("hc-chat-mine"), host: rows[0]?.querySelector(".hc-chat-row-host")?.textContent, start: !!start && !start.hidden }; })()`);
       await click(b, ".hc-chat-mine");
+      await showStage(b);
       await b.sleep(2500);
       mine = { ...listed, preview: await b.evaluate(`!!document.querySelector("dialog.hc-preview[open]")`), end: await b.evaluate(`!!document.querySelector(".hc-end")?.offsetParent`),
         title: await b.evaluate(`document.querySelector(".hc-room-title")?.textContent || ""`) };
@@ -21195,9 +21508,9 @@ const donationClientChecks = async () => {
   record("donation popup: signed-out visitors can quote a payment, edits on the details screen save automatically on the same invoice, Tab goes between its fields, a failed save keeps the screen with its error until it is tried again or given up on for the details the invoice holds, and a saved one goes back to the quote with the keys on the popup's screen, Lightning returns to its quote without replacing the invoice, unrelated donations keep its invoice open, its settlement reveals the scene immediately, an on-chain payment can be left waiting, and disposal cancels frames, timers, listeners and late replies",
     anonymous && signedIn && edited && detailsDone && keptSaved && invoiceEdited && lightningBack && sameLightning && other && settled && popupSeen && leftWaiting && disposed, JSON.stringify({ anonymous, signedIn, edited, detailsDone, keptSaved, invoiceEdited, lightningBack, sameLightning, other, settled, popupSeen, leftWaiting, disposed }));
 
-  const routeLocation = { protocol: "https:", pathname: "/donate", search: "", hash: "" }, routeDocument = { title: "" };
+  const routeLocation = new URL("https://example.org/donate"), routeDocument = { title: "" };
   const routeHistory = { state: null, url: "", replaceState(state, _title, url) {
-    this.state = state; this.url = url; routeLocation.pathname = url;
+    this.state = state; this.url = url; routeLocation.href = new URL(url, routeLocation).href;
   }, pushState() {} };
   const routeContext = { window: { BL: {}, addEventListener() {}, removeEventListener() {} }, location: routeLocation,
     document: routeDocument, history: routeHistory, URLSearchParams };
@@ -21225,6 +21538,36 @@ const donationClientChecks = async () => {
     record("router: the address follows the visitor's zone in place, a place keeping its own address within its zone and the last one over the land between",
       kept && moved && between && home, JSON.stringify({ kept, moved, between, home, url: routeHistory.url }));
   }
+  // Editing a hash can fire popstate and hashchange for the same unstamped history entry.
+  for (const served of [true, false]) {
+    const listeners = new Map(), trips = [], reloads = [];
+    const location = new URL(served ? "https://example.org/emberden" : "file:///island.html#/emberden");
+    const history = { state: null, replaceState(state, title, url) { this.state = state; location.href = new URL(url, location).href; } };
+    const window = { BL: {}, addEventListener: (type, fn) => listeners.set(type, fn), removeEventListener: type => listeners.delete(type) };
+    const context = { window, location, history, document: {}, URLSearchParams };
+    for (const file of ["routes", "router"]) runInNewContext(await readFile(new URL(`../src/js/${file}.js`, import.meta.url), "utf8"), context);
+    const router = window.BL.router.create({ hub: {}, poker: {}, dsb: {} }, window.BL.routes, scene => trips.push(scene));
+    location.reload = () => reloads.push(router.current()?.path || "");
+    const edit = hash => {
+      location.hash = hash;
+      history.state = null;
+      listeners.get("popstate")({ state: null });
+      listeners.get("hashchange")();
+    };
+    router.arrive("poker", null, true);
+    edit("#/emberden-aquarium");
+    const gallery = router.current()?.place === "galleries";
+    edit("#/emberden");
+    edit(served ? "#/" : "");
+    const home = !location.hash && (!served || location.pathname === "/");
+    edit("#/dsb-studio");
+    const studio = router.current()?.place === "dsb-studio";
+    if (served) edit("#suite=1-2");
+    router.dispose();
+    record(`router: edited ${served ? "hosted" : "portable"} addresses enter each zone once and clearing Ember Den goes home`,
+      gallery && home && studio && !trips.length && !listeners.size && reloads.join(",") === "emberden-aquarium,emberden,,dsb-studio",
+      JSON.stringify({ gallery, home, studio, trips, reloads }));
+  }
   // Back pressed while a trip is still building: the director refuses the second trip, so the router queues it and
   // takes it once that trip settles, never dropping it.
   {
@@ -21243,6 +21586,23 @@ const donationClientChecks = async () => {
     const taken = trips.length === 3 && trips[2].scene === "lab" && !trips[2].busy;
     popRouter.settled();
     record("router: Back or Forward pressed while a trip builds is queued and taken once the director settles, once", refused && early && taken && trips.length === 3, JSON.stringify(trips));
+    popRouter.dispose();
+    let pushes = 0;
+    routeHistory.pushState = () => { pushes++; };
+    const steps = [];
+    const historyRouter = popContext.window.BL.router.create({ hub: {}, lab: {} }, routes, scene => { steps.push(scene); return true; });
+    historyRouter.arrive("hub", null, true);
+    const home = routeHistory.state;
+    listeners.get("popstate")({ state: routeHistory.state = { scene: "lab", place: null } });
+    listeners.get("popstate")({ state: routeHistory.state = home });
+    const waiting = steps.length === 1;
+    historyRouter.arrive("lab", null, false);
+    historyRouter.settled();
+    historyRouter.arrive("hub", null, false);
+    historyRouter.settled();
+    record("router: Forward during a Back arrival returns home without pushing the unfinished destination over it",
+      waiting && steps.join(",") === "lab,hub" && !pushes && routeHistory.state === home, JSON.stringify({ steps, pushes }));
+    historyRouter.dispose();
   }
 };
 const wallPerformance = async (b) => {
@@ -21591,12 +21951,32 @@ const hubRetentionProof = async () => {
   return { cases, failures };
 };
 const adaptiveQualityChecks = async () => {
+  const source = await readFile(join(root, "src/js/director.js"), "utf8");
+  const clock = source.slice(source.indexOf("  const frameDue ="), source.indexOf("  let renderedFrames ="));
+  const cadence = (period, cap, count) => {
+    const due = runInNewContext("let capAt = 0;\n" + clock + "\nframeDue");
+    let draws = 0, last = -1, longest = 0;
+    for (let i = 0; i < count; i++) {
+      const now = 1000 + Math.round(i * period * 10) / 10;
+      if (!due(now, cap ? 1000 / cap : 0)) continue;
+      longest = Math.max(longest, i - last);
+      last = i; draws++;
+    }
+    return { draws, longest };
+  };
+  const focused = cadence(16.666, 60, 18000), battery = cadence(16.666, 30, 18000);
+  const doubled = cadence(8.333, 60, 36000), fast = cadence(1000 / 144, 60, 43200);
+  record("frame cap: five minutes of rounded refresh ticks lose no beats at 60, 30 or double refresh",
+    focused.draws === 18000 && battery.draws === 9000 && battery.longest === 2 &&
+    doubled.draws === 18000 && doubled.longest === 2, JSON.stringify({ focused, battery, doubled }));
+  record("frame cap: fractional refresh keeps its remainder, an uncapped display accepts every tick",
+    fast.draws === 18000 && fast.longest === 3 && cadence(1000 / 144, 0, 1440).draws === 1440, JSON.stringify(fast));
   const r = autoQualityProbe();
   record("memory policy: devices below 8 GiB release the hub, 8 GiB retains it, unknown memory retains it with a fine pointer and releases it with a coarse one, and the explicit policy overrides either; the island cache's second build follows the same rule unless `terrainworker` forces it", r.hubMemory && r.cacheMemory, JSON.stringify(r));
   record("adaptive quality: a GPU-bound machine is seen through delivered frames and loses a tier within two seconds", r.healthy && r.gpuBound && r.reactsFast, JSON.stringify(r));
   record("adaptive quality: warmup, transitions, a scene readying the next, background frames and isolated spikes do not lower quality", r.warmup && r.ignoresPauses && r.ignoresSpikes && r.fallback, JSON.stringify(r));
   record("adaptive quality: steps one tier at a time and stops at the lowest", r.bounded, JSON.stringify(r));
-  record("adaptive quality: boot cost seeds the opening tier, only ever downward", r.bootFast && r.bootMedium && r.bootLow && r.bootOneWay && r.bootKeepsCoarse && r.bootMemory && r.memoryBoot, JSON.stringify(r));
+  record("adaptive quality: a slow island build leaves the opening tier alone; memory and a coarse pointer pick it, and slow frames still take a crawling machine to low within five seconds", r.bootKeeps && r.openingTier && r.crawlsToLow, JSON.stringify(r));
   const context = { window: { BL: { models: { particleGeometry: () => ({}) }, scene: {} } } };
   runInNewContext(await readFile(join(root, "src/js/fx.js"), "utf8"), context);
   const BL = context.window.BL;
@@ -21725,6 +22105,20 @@ const hubWorkingArrival = { name: "hub working arrival", why: "regression: worki
   record("working arrival: every Ooga starts upright beside the pile with no HQ or basement bed held", state.rows.length > 0 && state.rows.every(c => c.state === "working" && c.visible && c.surface === 0 && Math.abs(c.feet - c.surface) < 1e-6 && !c.bed && !c.quaternion && c.radius <= 11)
     && state.gap >= -1e-6 && !state.occupiedBeds, JSON.stringify(state));
 } };
+// Even when the published cast is smaller than the HQ beds,
+// exercise the real indoor queue, rainforest overflow and reuse path.
+const overflowCast = () => {
+  const BL = window.BL = window.BL || {};
+  Object.defineProperty(BL, "contributors", { configurable: true, set(value) {
+    Object.defineProperty(BL, "contributors", { configurable: true, writable: true, value });
+    for (let i = value.roster.length; i < 108; i++) {
+      const handle = "sleep-fixture-" + i;
+      BL.characters.add({ handle, joined: 1700000000 + i, lastCommit: 0, generated: true, temporary: true });
+      const contributor = value.addLocal(handle);
+      contributor.local = false;
+    }
+  } });
+};
 const hubLiveWake = { name: "hub live wake", why: "regression: live activity must clear HQ and basement mattresses before reuse; passive Hub NPCs now leave every bed by beam", run: async b => {
   const state = await b.evaluate(`(() => {
     const B = __ooga, scene = BL.scenes.hub, now = Date.now(), day = 86400000, mattresses = B.headquarters.mattresses;
@@ -21734,7 +22128,7 @@ const hubLiveWake = { name: "hub live wake", why: "regression: live activity mus
     const sleepAt = (c, at) => { c.contributor.lastCommitAt = c.contributor.lastContributionAt = at; };
     // Earlier steps may leave sleepers walking to reserved beds. A same-state refresh deliberately leaves
     // that travel alone, so expire those naps first and let fresh away-to-sleeping transitions settle them.
-    for (const cave of cast) if (cave.state === "sleeping") sleepAt(cave, now - 31 * day);
+    for (const cave of cast) { cave.contributor.maintainer = false; sleepAt(cave, now - 31 * day); }
     B.crew.refreshStates(true);
     const away = cast.filter(c => c.state === "away");
     // Every bed taken and two rainforest sleepers beyond them, then one more Ooga, kept away for now, to take a bed.
@@ -22006,7 +22400,11 @@ const hubSeparateBodies = { name: "hub separate bodies", why: "rule: a driven Oo
 // A real arrival adds the default local Ooga (contributors.js `addLocal`, through net.js `prepareLocalCharacter`) and a
 // server-vouched contributor outside the bundle (`addTemporary`, from /api/me) before the crew is built; a debug page adds
 // neither, so this session's page adds both at that moment, beside the bundled cast.
-const GUEST_LIKENESS_INIT = `window.BL={};let guestCast;Object.defineProperty(BL,"contributors",{configurable:true,get:()=>guestCast,set:value=>{guestCast=value;value.addLocal("Ooga");const at=Math.floor(Date.now()/1000)-7200;value.addTemporary({handle:"fixture-temp",joined:at,lastCommit:at},"fixture-temp");}});`;
+// Offline character timestamps age out of the active cast. Seed the same mix of workers, sitters and sleepers every run.
+const activeCastInit = (extra = "") => `window.BL={};let guestCast;Object.defineProperty(BL,"contributors",{
+  configurable:true,get:()=>guestCast,set:value=>{guestCast=value;value.seedDebugActivity();${extra}}
+});`;
+const GUEST_LIKENESS_INIT = activeCastInit(`value.addLocal("Ooga");const at=Math.floor(Date.now()/1000)-7200;value.addTemporary({handle:"fixture-temp",joined:at,lastCommit:at},"fixture-temp");`);
 // Through the real hub wiring: a guest's local likeness is the visitor's own avatar, one body with no NPC of it on the
 // island and so no ghost; a contributor's Ooga keeps its NPC as a ghost track while a separate body stands for it,
 // whoever drives it and whether or not they are signed in.
@@ -22258,17 +22656,26 @@ const hubHammock = { name: "hub hammock", why: "rule: one face-up Ooga rests off
       lands.push({ level: Math.abs(p.surfaceAt(x, z) - p.ground), path: B.island.isPath(x, z), palm: Math.min(...H.anchors.map((o) => Math.hypot(o.x - x, o.z - z))) });
     }
     const placed = { pivot: [p.x, p.z], side: p.side, palms: H.anchors.map((o) => [o.x, o.z]), walkAt: [s.walkAt.x, s.walkAt.z], cap: BL.hubHammock.SWAY_MAX, swingSway: p.swing.sway, low: p.y + p.swing.lo - p.ground, lands };
-    return { hammock: true, crossings, seats: H.seats.length, act: document.getElementById("act").textContent, placed };
+    const beds = BL.scenes.hub.debug.hammocks, fires = B.lamps.filter(l => l.camp);
+    const camps = beds.length === 3 && fires.length === 2 && beds.every((bed, i) => {
+      const plan = bed.plan, fire = fires[i];
+      if (bed.seats.length !== 1 || bed.anchors.length !== 2 || (fire && Math.hypot(plan.x - fire.x, plan.z - fire.z) > 5)) return false;
+      if (!fire && !bed.anchors.every(o => o.x > 0 && o.x < 10 && o.z < -29)) return false;
+      for (let k = 0; k <= 100; k++) {
+        if (B.island.isPath(plan.ax + (plan.bx - plan.ax) * k / 100, plan.az + (plan.bz - plan.az) * k / 100)) return false;
+      }
+      return true;
+    });
+    return { hammock: true, camps, crossings, seats: H.seats.length, act: document.getElementById("act").textContent, placed };
   })()`);
-  record("hub hammock: both palms share a grass patch with no path crossing and one REST place", setup.hammock && setup.crossings === 0 && setup.seats === 1 && setup.act === "REST", JSON.stringify(setup));
-  // The rocking hammock (#499) hangs exactly where upstream rock hung it before #499, the same two palms and pivot. Its seats face the side
-  // away from the path, clear since the fire pit stopped standing there (79de69d7), which sets the side and the stand-up spot;
-  // its whole swing (SWAY_MAX) keeps the lowest cloth 0.3 m over the ground, and every landing spot a tipped Ooga may be rolled to is level
+  record("hub hammock: two fires and the north pass have three hammocks with one REST place each off the paths", setup.hammock && setup.camps && setup.crossings === 0 && setup.seats === 1 && setup.act === "REST", JSON.stringify(setup));
+  // The original camp now faces its fire from the outer side, beside the Arcade.
+  // Its whole swing (SWAY_MAX) keeps the lowest cloth 0.3 m over the ground, and every landing spot a tipped Ooga may be rolled to is level
   // and clear of both palms. A path may run there: the plan keeps paths off the anchor span, the swing and the stand-up spot, and a tip lands on
   // any level walkable ground (scene-hub.js tipOutOfHammock), which a path is; the meadow's later paths cross one landing spot.
   const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= 0.01, placed = setup.placed;
-  record("hub hammock: it hangs where it always has (pivot, palms, side and stand-up spot within 1 cm), its whole swing clears the ground, and every landing spot is level, clear of the palms",
-    !!placed && near(placed.pivot, [9.3683, 3.0253]) && placed.side === 1 && near(placed.palms[0], [5.2365, 3.2842]) && near(placed.palms[1], [13.5, 2.75]) && near(placed.walkAt, [9.4536, 4.479])
+  record("hub hammock: it hangs clear of the expanded path (pivot, palms, side and stand-up spot within 1 cm), its whole swing clears the ground, and every landing spot is level, clear of the palms",
+    !!placed && near(placed.pivot, [15.56, 8.3053]) && placed.side === 1 && near(placed.palms[0], [15.56, 4.14]) && near(placed.palms[1], [15.56, 11.34]) && near(placed.walkAt, [14.1038, 8.3053])
       && placed.swingSway === placed.cap && placed.low >= 0.3 && placed.lands.every((l) => l.level < 0.25 && l.palm > 1.5),
     JSON.stringify(placed));
   if (!setup.hammock) return;
@@ -22329,8 +22736,67 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     const donor = BL.models.caveman(BL.contributors.traitsFor("reardencode"));
     if (donor.parts.dog?.legs?.length !== 4 || !donor.parts.dog.tail) throw new Error("live-pet revision donor needs four legs and a tail");
     const plain = [...crew.cavemen.values()].filter((c) => !c.parts.dog && BL.characters.get(c.traits.name)?.source);
-    const datas = new Map(), real = window.fetch;
-    window.fetch = async (u, o) => { u = String(u); if (u.endsWith("/api/characters/published")) return new Response(JSON.stringify({ characters: [] })); const d = datas.get(u.slice(-64)); return d ? new Response(JSON.stringify(d)) : real(u, o); };
+    // An axe uses the shared "hands" carry state but leaves the other arm free.
+    const moves = BL.characterLive.movements, api = BL.crew, frames = [];
+    const keys = [[-3, 8, 3, 8], [0, 4, 0, 4], [3, 8, -3, 8], [0, 4, 0, 4]];
+    const whole = keys.map(row => [...row, 4, 6, 2, -3, -4, -1, 3, 8, -2, 3, 8, -2]);
+    const loops = { format: 2, idleSeconds: 5, idle: whole, walk: whole, run: whole };
+    let restored = true;
+    try {
+      for (const custom of [false, true]) {
+        const actor = BL.models.caveman(BL.contributors.traitsFor("w-s-bitcoin"));
+        api.preparePresentation(actor);
+        BL.characterLive.movements = () => custom ? loops : undefined;
+        const p = actor.parts;
+        frames.push(["idle", "walk", "run", "rifle", "ladder", "ground", "bed", "remote seat", "burst", "recoil", "work"].map(mode => {
+          actor.remoteSeated = mode === "remote seat";
+          actor.weapon.equipped = mode === "rifle" || mode === "burst" || mode === "recoil" || mode === "work";
+          actor.weapon.burstRemaining = mode === "burst" ? 2 : 0;
+          actor.weapon.recoil = mode === "recoil" ? 0.1 : 0;
+          actor.work.phase = mode === "work" ? "shoot" : "";
+          actor.bedTravel.mode = mode === "bed" ? "rest" : "";
+          actor.camp.seat = mode === "ground" ? { ground: true } : null;
+          const gait = mode === "ladder" ? api.GAIT.ladder : mode === "walk" || mode === "run" ? api.GAIT.walk : api.GAIT.stand;
+          api.poseGait(actor, gait, 0, mode === "run" ? 1 : 0);
+          api.poseEquipment(actor, true, 0);
+          const root = actor.root, nodes = [root, p.torso, p.head, p.armL, p.forearmL, p.armR, p.club,
+            p.legR, p.shinR, p.footR, p.legL, p.shinL, p.footL, p.loin];
+          const state = () => JSON.stringify([[...api.visualState(actor)], nodes.map(n => [...n.world])]);
+          BL.scene.updateWorld(root);
+          const before = state();
+          const draw = BL.scene.withDrawPoses(() => {
+            BL.scene.updateWorld(root);
+            const first = state();
+            BL.scene.updateWorld(root);
+            restored &&= first === state();
+            return [p.armL.rotation.x, p.forearmL.rotation.x, p.armR.rotation.x, p.forearmR.rotation.x,
+              p.torso.poseYaw, p.head.rotation.x, p.legL.rotation.x, p.shinL.rotation.x, p.footL.rotation.x,
+              ...root.world, ...p.footR.world];
+          });
+          const visible = draw();
+          restored &&= before === state();
+          return visible;
+        }));
+      }
+    } finally { BL.characterLive.movements = moves; }
+    const freeMotion = restored && frames[0].every((pose, i) => pose.every((angle, part) => {
+      const moved = i < 3 && (part < 2 || part === 4 || part === 5 || i > 0 && part >= 6 && part <= 8);
+      return Number.isFinite(angle) && Number.isFinite(frames[1][i][part]) && moved === (angle !== frames[1][i][part]);
+    }));
+    const datas = new Map(), published = new Map(), real = window.fetch;
+    let finish;
+    const refreshed = new Promise(resolve => { finish = resolve; });
+    window.fetch = async (u, o) => {
+      u = String(u);
+      if (u.startsWith("/api/characters/published?")) {
+        const handles = new URL(u, location.href).searchParams.get("handles");
+        const characters = handles ? handles.split(",").map(h => published.get(h)).filter(Boolean) : [];
+        if (characters.some(row => row.digest === "f".repeat(64))) finish();
+        return Response.json({ characters });
+      }
+      const d = datas.get(u.slice(-64));
+      return d ? Response.json(d) : real(u, o);
+    };
     BL.characterLive.start();
     const publish = async (handle, digest, editPet = false) => {
       const A = BL.characters.get(handle), data = BL.characterWardrobe.bake(donor, {});
@@ -22344,11 +22810,26 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
         data.nodes[pet.legs[0]].rotation[2] = 0.09;
         data.nodes[pet.tail].rotation[2] = -0.24;
       }
+      published.set(A.handle.toLowerCase(), { handle: A.handle, digest, movements: null });
       datas.set(digest, data); await BL.characterLive.want(A.handle, digest);
     };
     const npc = plain[0], selected = B.pilot.possess(npc); B.advance(0.5, 1 / 60);
     const me = crew.player, root = me.root, torso = me.parts.torso, npcTorso = npc.parts.torso, hits = me.hitNodes.slice(), x = me.root.position.x, z = me.root.position.z;
+    // The echo already in flight must change on the same publication without starting its crossing again.
+    const hall = BL.scene.createNode(), echo = BL.bifrostEcho.create({
+      root: hall, avatar: me, camera: BL.scene.createCamera(), pilot: B.pilot, glyph: {}, hall: { r: 10 },
+      windows: [{ sn: 0, c: 1, near: 0 }], fx: { spawnParticle() {} }, cue() {}, prepare() {}, mine: () => 0, nearness: () => 0
+    });
+    echo.trigger(); echo.update(1); echo.update(4);
+    const oldEcho = hall.children[0];
     await publish(me.traits.name, "b".repeat(64)); B.advance(0.5, 1 / 60);
+    echo.update(0);
+    const double = hall.children[0], meshes = new Set();
+    echo.liveGeometry(meshes);
+    const renewedEcho = hall.children.length === 1 && !oldEcho.parent && echo.time === 5 && double.smokeOpacity === oldEcho.smokeOpacity
+      && double.position.x === oldEcho.position.x && double.position.z === oldEcho.position.z
+      && [...meshes].some(g => g.verts === me.headOpen.verts) && ![...meshes].some(g => g.verts === me.parts.dog.geometry.verts);
+    echo.dispose();
     const shown = (c) => c.traits.baked === BL.characters.get(c.traits.name).baked && !!c.pet && !!c.pet.node.parent;
     const driven = { selected, still: crew.player === me, sameRoot: me.root === root, rebuilt: me.parts.torso !== torso && npc.parts.torso !== npcTorso, shown: shown(me) && shown(npc),
       hits: me.hitNodes.length > 0 && !hits.some((n) => me.hitNodes.includes(n)) && me.modelNodes.every((n) => n.parent === root || n === me.parts.dog), stood: Math.hypot(me.root.position.x - x, me.root.position.z - z) < 1 };
@@ -22376,7 +22857,10 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
         samePet: c.pet === pet && c.parts.dog === pet.node && pet.node.parent === parent && pet.pack === pack && pack.parent === pet.node,
         newGeometry: mesh !== (geometry.restyled || geometry) && mesh === c.template.parts.dog.geometry
           && mesh.faces[0].color.join(",") === "5,211,245",
-        styled: !!rendered.restyled === !!c.ghostTrack, ghost: !!c.ghostTrack,
+        petHidden: !rendered.restyled && (!c.ghostTrack || !pet.node.visible), ghost: !!c.ghostTrack,
+        head: (c.parts.head.geometry.restyled || c.parts.head.geometry) === c.headOpen ||
+          (c.parts.head.geometry.restyled || c.parts.head.geometry) === c.headClosed,
+        styled: !!c.parts.head.geometry.restyled === !!c.ghostTrack,
         newSide: Math.abs(pet.side - side - 0.025) < 0.000001,
         authoredAxes: pet.node.rotation.x === 0.11 && pet.node.legs[0].rotation.y === 0.18 && pet.node.legs[0].rotation.z === 0.09
           && pet.node.tail.rotation.z === -0.24,
@@ -22385,26 +22869,33 @@ const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, ward
     });
     const sameRemote = BL.remotePlayers.body(rec.id) === after;
     BL.net.remotes.delete(rec.id); B.advance(0.2, 1 / 60);
+    await refreshed;
     window.fetch = real; window.removeEventListener("error", heard);
-    return { driven, remote, bed, edited, sameRemote, gone: !after.root.parent && !after.pet.node.parent, errors };
+    return { freeMotion, frames, driven, remote, bed, edited, sameRemote, renewedEcho, gone: !after.root.parent && !after.pet.node.parent, errors };
   })()`);
   const d = out.driven, r = out.remote, s = out.bed;
+  record("hub live rebuild: personal loops pose the whole body during draw, preserve the stance foot and yield to gear and rest", out.freeMotion, JSON.stringify(out.frames));
+  record("hub live rebuild: the flying ₿IFRÖST echo takes the new head without the pet and continues its crossing", out.renewedEcho, JSON.stringify(out));
   record("hub live rebuild: a published character with a pet its old build lacks rebuilds the driven Ooga and its NPC copy in place, on the same root and spot, with fresh hit targets, and another player's copy where it stands, which leaves with its pet",
     d.selected && d.still && d.sameRoot && d.rebuilt && d.shown && d.hits && d.stood && r.rebuilt && r.shown && r.stood && out.gone && !out.errors.length, JSON.stringify(out));
   record("hub live rebuild: an Ooga asleep in a bed is rebuilt with its new club and gun standing at the bed in place of the old pair",
     !!s && s.rebuilt && s.atBed && s.oldGone && s.count, JSON.stringify(s));
-  record("hub live rebuild: changing an existing pet updates its mesh, follower offset and authored angles without replacing the owner, NPC or remote pet or its pack",
+  record("hub live rebuild: changing an existing pet updates its mesh, follower offset and authored angles, while only the NPC's Ooga is drawn as a ghost",
     out.sameRemote && out.edited.length === 3 && out.edited[1].ghost &&
-    out.edited.every((p) => p.samePet && p.newGeometry && p.styled && p.newSide && p.authoredAxes && p.shown) && !out.errors.length, JSON.stringify(out.edited));
+    out.edited.every((p) => p.samePet && p.newGeometry && p.petHidden && p.head && p.styled && p.newSide && p.authoredAxes && p.shown) && !out.errors.length, JSON.stringify(out.edited));
 } };
 const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pets run with their Ooga or catch up before using safe relocation", run: async (b) => {
   const out = await b.evaluate(`(() => {
     const { createNode, addChild } = BL.scene, dt = 1 / 60, walk = BL.pilot.WALK.speed, sprint = walk * BL.pilot.WALK.run;
+    let rim = Infinity;
     const make = (name, blocked = false, species = null) => {
       const root = createNode(), cave = BL.models.caveman(BL.contributors.traitsFor(name));
       addChild(root, cave.root);
       cave.baseY = cave.root.position.y; cave.root.visible = true;
-      const pets = BL.crew.createPets({ groundAt: () => 0, walkable: (x, z, nx, nz) => !blocked || x === nx && z === nz }, root);
+      const pets = BL.crew.createPets({
+        groundAt: (x, z) => z > rim ? -120 : 0, abyssAt: (x, z, y) => y === -120,
+        walkable: (x, z, nx, nz) => !blocked || x === nx && z === nz
+      }, root);
       if (species) {
         // A published rig has no wardrobe size tag and can still have its previous pet's hat flag.
         BL.scene.removeChild(cave.root, cave.parts.dog);
@@ -22491,9 +22982,105 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       pets.update(cave, dt);
     }
     const resumed = pet.x < beforeWalk - 5 && rig.phase > phase && pet.speed > walk - 0.1;
+    const saddle = make("w-s-bitcoin", false, "crocodile"), owner = saddle.cave, mount = saddle.pet;
+    BL.crew.preparePresentation(owner);
+    owner.bodyRadius = BL.crew.bodyRadiusOf(owner); owner.bodyHeight = BL.crew.bodyHeightOf(owner);
+    const driver = BL.petControl.create(BL.scene.createCamera()), orbitCentre = {}, axes = { yaw: 0, pitch: 0, x: 0, y: 0 };
+    const tick = (yaw = 0) => {
+      driver.input(owner, axes, dt, yaw);
+      BL.crew.poseGait(owner, BL.crew.GAIT.stand);
+      saddle.step();
+      driver.view(owner, orbitCentre);
+      BL.scene.updateWorld(owner.root);
+    };
+    const homeX = owner.root.position.x, homeZ = owner.root.position.z;
+    driver.start(owner, true, true);
+    for (let i = 0; i < 23; i++) tick();
+    const interrupted = owner.root.poseOffset?.y > 0 && driver.dismount();
+    for (let i = 0; i < 25; i++) tick();
+    const reversed = interrupted && !driver.active && !owner.root.poseOffset
+      && Math.hypot(owner.root.position.x - homeX, owner.root.position.z - homeZ) < .001;
+    const mounted = driver.start(owner, true, true);
+    let jump = 0, last = owner.baseY;
+    for (let i = 0; i < 60; i++) {
+      tick();
+      const y = owner.root.world[13];
+      jump = Math.max(jump, Math.abs(y - last)); last = y;
+    }
+    const seated = driver.mounted && !mount.node.cameraHidden && last > owner.baseY && jump < .1
+      && owner.parts.legR.rotation.y < 0 && owner.parts.legL.rotation.y > 0;
+    const z0 = mount.z, beat0 = mount.reptile.phase;
+    axes.y = 1;
+    for (let i = 0; i < 30; i++) tick();
+    const together = mount.z > z0 + 1 && mount.reptile.phase > beat0
+      && Math.hypot(owner.root.position.x - mount.x, owner.root.position.z - mount.z) < .001;
+    // Keep walking toward the Hub's unseen abyss floor, with and without a rider.
+    const stopsAtRim = () => {
+      const z = mount.z;
+      rim = z + .01;
+      tick();
+      rim = Infinity;
+      return mount.z === z && mount.feet === 0;
+    };
+    const mountedRim = stopsAtRim();
+    // Swing the camera a quarter turn. W now travels along +X and D along +Z.
+    // Watch the actual joints through each change of direction, including the reversals.
+    let directions = true, spread = true;
+    for (const [x, y] of [[0, 1], [-1, 0], [0, -1], [1, 0]]) {
+      const startX = mount.x, startZ = mount.z;
+      axes.x = x; axes.y = y;
+      for (let i = 0; i < 30; i++) {
+        tick(Math.PI / 2);
+        BL.scene.updateWorld(mount.node);
+        for (const leg of mount.reptile.legs) {
+          for (const part of [leg.knee, leg.foot]) {
+            const dx = part.world[12] - leg.hip.world[12], dz = part.world[14] - leg.hip.world[14];
+            spread &&= (dx * leg.girdle.world[0] + dz * leg.girdle.world[2]) * Math.sign(leg.hip.position.x) > .05;
+          }
+        }
+      }
+      directions &&= Math.abs(mount.x - startX - y * walk / 2) < .001 && Math.abs(mount.z - startZ - x * walk / 2) < .001;
+    }
+    axes.x = 0;
+    axes.y = 0;
+    if (driver.mounted) driver.dismount();
+    for (let i = 0; i < 52; i++) tick();
+    const landed = !driver.active && !owner.root.poseOffset && !mount.drive && !owner.parts.legL.rotation.y
+      && Math.hypot(owner.root.position.x - mount.x, owner.root.position.z - mount.z) > owner.bodyRadius;
+    const parkedZ = owner.root.position.z, beforeSolo = mount.z;
+    driver.start(owner); axes.y = 1;
+    for (let i = 0; i < 20; i++) tick();
+    const solo = owner.root.position.z === parkedZ && mount.z > beforeSolo && mount.node.cameraHidden;
+    const soloRim = stopsAtRim();
+    axes.y = 0;
+    for (let i = 0; i < 60; i++) tick();
+    const yaw = owner.root.rotation.y, head = owner.parts.head;
+    const watching = Math.abs(Math.sin(yaw) * (mount.z - parkedZ) - Math.cos(yaw) * (mount.x - owner.root.position.x)) < .02
+      && head.rotation.x > 0;
+    mount.x = owner.root.position.x; mount.z = parkedZ;
+    mount.solo.hop = 3;
+    for (let i = 0; i < 12; i++) tick();
+    const overhead = owner.root.rotation.y === yaw && head.rotation.x < 0 && head.rotation.x >= -.8;
+    driver.stop();
+    const riding = { reversed, mounted, seated, together, mountedRim, directions, spread, landed, solo, soloRim, watching, overhead, released: !head.rotation.x, restored: !mount.node.cameraHidden,
+      small: !BL.petControl.rideable(dragon.pet) };
     const low = BL.reptilePets.create("crocodile", cave);
     delete low.petSize; low.scale.y = 0.2;
     const broad = BL.reptileGait.sizeOf(low, cave.traits) === "large";
+    // A low hop without thrust must not start a flight, even with fuel in the pack.
+    cave.jet = { power: 0, thrust: false }; cave.jetFuel = 1;
+    cave.root.position.y = cave.baseY + 0.06; cave.hopV = 3; croc.step();
+    const stayedDown = pet.mode === 0 && !pet.flame.visible;
+    // Release Space just after takeoff. The pack should stay lit until the low hop turns downward.
+    cave.jet.power = 2; cave.jet.thrust = true;
+    cave.root.position.y += 0.05; croc.step();
+    const takeoff = pet.feet;
+    cave.jet.power = 0; cave.jet.thrust = false;
+    cave.root.position.y += 0.05; croc.step();
+    const climbed = takeoff > 0 && pet.flame.visible && pet.feet > takeoff;
+    cave.root.position.y -= 0.02; cave.hopV = -1; croc.step();
+    const descended = !pet.flame.visible && pet.mode === 2;
+    cave.root.position.y = cave.baseY;
     for (const f of [croc, dragon]) {
       f.cave.jet = { power: 1, thrust: true }; f.cave.jetFuel = 1;
       f.cave.root.position.y += 2; f.cave.hopV = 0;
@@ -22501,7 +23088,25 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     }
     const tanks = BL.scene.boundsOf(pet.pack.geometry), centre = (tanks.min[1] + tanks.max[1]) / 2;
     const anchor = pet.node.packAt, scale = pet.pack.scale;
-    const fitted = scale.x >= 2 * anchor.scale && scale.x === scale.y && scale.y === scale.z
+    // Each quadrant has its own plume below the nozzle plane. The flame axis stays vertical.
+    BL.scene.updateWorld(pet.node);
+    const plume = pet.flame.geometry.verts, frame = pet.flame.world;
+    let corners = 0;
+    for (let i = 0; i < plume.length; i += 3) {
+      if (plume[i + 1] < 0) corners |= 1 << ((plume[i] > 0 ? 1 : 0) + (plume[i + 2] > 0 ? 2 : 0));
+    }
+    const pup = make("getfoxy").pet;
+    const original = pup.pack.geometry;
+    const belted = [1.45, 1.5, 1].every(size => {
+      pup.node.scale.x = pup.node.scale.y = pup.node.scale.z = size;
+      BL.crew.fitPetPack(pup);
+      if (size === 1) return !pup.jets && pup.pack.geometry === original;
+      const plume = BL.scene.boundsOf(pup.flame.geometry);
+      return pup.jets?.along === 0 && plume.min[0] < 0 && plume.max[0] > 0 && plume.max[2] < .06
+        && pup.pack.position.z > pup.node.legs[2].position.z && pup.pack.position.z < pup.node.legs[0].position.z;
+    });
+    const fitted = corners === 15 && frame[5] > 0 && Math.hypot(frame[4], frame[6]) < 1e-6
+      && scale.x >= 2 * anchor.scale && scale.x === scale.y && scale.y === scale.z
       && Math.abs(pet.pack.position.z + centre * scale.y - (anchor.z + centre * anchor.scale)) < 1e-6;
     const flies = !pet.ride && pet.pack.parent === pet.node && pet.pack.visible && pet.flame.visible && pet.mode === 1 && pet.feet > 1;
     const rides = !!dragon.pet.ride && dragon.pet.mode === 4 && !dragon.pet.pack.visible && !dragon.pet.flame.visible;
@@ -22510,7 +23115,7 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     const observer = BL.remotePlayers.create({ root: createNode(), visible: () => true });
     const id = 930005, rec = { id, login: "timechainb", body: "timechainb", display: "Lion", zone: "outside",
       x: 0, y: 0, z: 0, yaw: 0, jet: 0, weapon: 0 };
-    let remoteSprint = false, remoteWalk = false, remoteGap = Infinity;
+    let remoteSprint = false, remoteWalk = false, remoteGap = Infinity, remoteReturn = false;
     try {
       BL.net.remotes.set(id, rec);
       observer.update(dt);
@@ -22526,14 +23131,26 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
         observer.update(dt);
       }
       remoteWalk = !pet.running && pet.runMix < 0.05;
+      // Returning from solo flight omits the pet pose, even if the pilot still wears the pack.
+      rec.body = rec.login = "getfoxy"; rec.jet = 5; rec.jetFuel = .6;
+      rec.visual = new Int16Array(BL.crew.VISUAL_SIZE); rec.visualBody = true; rec.visualAt = BL.net.serverNow();
+      rec.visual[17] = 1300; rec.pet = [rec.x, 2, rec.z, 0, 0];
+      observer.update(dt);
+      const small = observer.body(id).pet, flying = small.remoteFlight && small.pack.visible && small.flame.visible;
+      rec.pet = null; rec.visual[17] = 0; rec.jet = 1;
+      observer.update(dt);
+      remoteReturn = flying && !small.remoteFlight && !small.remote && !small.flame.visible;
     } finally { BL.net.remotes.delete(id); observer.dispose(); }
-    return { gait, circled, resumed, maxStep, flies, fitted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
-      snappedSafely, relocated, smallUnchanged: !small.pet.running, leglessUnchanged: !legless.pet.running, remoteSprint, remoteWalk, remoteGap };
+    return { riding, gait, circled, resumed, maxStep, stayedDown, climbed, descended, flies, fitted, belted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
+      snappedSafely, relocated, smallUnchanged: !small.pet.running, leglessUnchanged: !legless.pet.running, remoteSprint, remoteWalk, remoteGap, remoteReturn };
   })()`);
+  record("hub large pet run: mount smoothly, travel with the crocodile, land beside it and drive it alone",
+    Object.values(out.riding).every(Boolean), JSON.stringify(out.riding));
   record("hub large pet run: a crocodile walks round on stationary turns, settles and follows the next step",
     out.circled && out.resumed, JSON.stringify(out));
-  record("hub large pet run: a published crocodile flies on its own pack and a miniature dragon still perches", out.flies && out.rides && out.broad, JSON.stringify(out));
-  record("hub large pet run: the crocodile's larger jetpack stays centred over its original mount", out.fitted, JSON.stringify(out));
+  record("hub large pet run: a published crocodile keeps flying while its owner rises after a tap and a miniature dragon still perches",
+    out.stayedDown && out.climbed && out.descended && out.flies && out.rides && out.broad, JSON.stringify(out));
+  record("hub large pet run: two jets on a large pup and four centred on the crocodile", out.belted && out.fitted, JSON.stringify(out));
   const g = out.gait;
   record("hub large pet run: a crocodile keeps pace, rounds a corner and settles with bounded turns, cadence and sway",
     g.follows && g.turn > 0 && g.turn < 0.08 && g.bend > 0 && g.bend < 0.07 && g.beat > 3 && g.beat < 5 && g.lateral < 0.02, JSON.stringify(g));
@@ -22543,6 +23160,8 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     out.caughtByRunning && out.easedToWalk && out.graceBeforeSnap && out.gaveItTime && out.snappedSafely && out.relocated && out.smallUnchanged && out.leglessUnchanged, JSON.stringify(out));
   record("hub large pet run: an observer sees the run and return to walking from sampled remote poses alone",
     out.remoteSprint && out.remoteWalk && out.remoteGap < 3, JSON.stringify(out));
+  record("hub large pet run: ending solo flight clears the observer’s pet flight state and flame",
+    out.remoteReturn, JSON.stringify(out));
 } };
 const hubPetRides = { name: "hub pet rides", why: "regression: a dog leaving a body at rest hopped to the lying body's heel spot, landed on the cloth and stood stuck at its edge, on the owner's page and every other", run: async (b) => {
   const setup = `const B=__ooga,D=BL.scenes.hub.debug,H=D.hammock,s=H.seats[0],M=BL.math.mat4,bill=B.crew.player,pet=bill.pet,dog=pet.node;
@@ -22576,8 +23195,9 @@ const hubPetRides = { name: "hub pet rides", why: "regression: a dog leaving a b
     const landed=down(bill),clearOfBed=H.plan.shell.low+H.plan.y-s.floor>pet.feet+0.3;
     B.pilot.navigate({position:{x:s.walkAt.x+3,y:s.floor,z:s.walkAt.z+3},yaw:s.ry,pitch:.5,dist:6});B.advance(3,1/60);const followed=down(bill);
     B.pilot.navigate({position:{x:s.walkAt.x,y:s.floor,z:s.walkAt.z},yaw:s.ry,pitch:.5,dist:6});B.advance(1,1/60);
-    lie(bill);const tipped=H.tip(bill,{x:s.walkAt.x,z:s.walkAt.z,y:s.floor+bill.baseY,floor:s.floor,ry:s.ry,side:H.plan.side},()=>B.crew.standPlayer(bill));
-    B.advance(4,1/60);const tipLanded=tipped&&down(bill);
+    // Let the hub choose a clear landing and release the seat, as it does when a push tips the bed.
+    lie(bill);H.kick(1);B.advance(.1,1/60);const tipped=!!s.fall;
+    B.advance(4,1/60);const tipLanded=tipped&&!bill.camp.seat&&follows(bill);
     return {hatAgain,entered,error,resting,backToHat,jetOff,bare,landed,clearOfBed,followed,tipLanded,feet:pet.feet,mode:pet.mode}; })()`);
   // Another page's Bill, through the real pool, bed and ground: and the yap's target, the nearest live body and never an NPC.
   const remote = await b.evaluate(`(() => { ${setup}
@@ -22784,7 +23404,7 @@ const hubHammockEnds = { name: "hub hammock ends", why: "regression: both gather
   record("hub hammock ends: the moving tips remain within the planned bounds, the sole occupant stays face-up, and approved tree positions are preserved",
     // Face-up on the rocking bed (aligned with its surface normal), on the palms "hub hammock" approves (within 1 cm).
     result.inside&&result.faceY>.98&&!result.states[0].seated&&result.states[0].free&&result.states[1].seated&&!result.states[1].free
-      &&Math.hypot(result.anchors[0].x-5.2365,result.anchors[0].z-3.2842)<=.01&&result.anchors[1].x===13.5&&result.anchors[1].z===2.75,JSON.stringify(result));
+      &&Math.hypot(result.anchors[0].x-15.56,result.anchors[0].z-4.14)<=.01&&result.anchors[1].x===15.56&&result.anchors[1].z===11.34,JSON.stringify(result));
 } };
 const hubHammockCamera = { name: "hub hammock camera", why: "regression: scrolling out of a reclining first-person view kept its rolled head basis in orbit", run: async (b) => {
   await b.evaluate(`(() => {
@@ -22831,10 +23451,10 @@ const hubHammockRemoval = { name: "hub hammock removal", why: "regression: remov
     while (BL.scenes.hub.debug.hammock && bananas < 1e7) { bananas *= 4; B.setPileLevel(bananas); B.advance(0.2, 1 / 60); }
     const gone = !BL.scenes.hub.debug.hammock, p = a.root.position, feet = p.y - a.baseY;
     B.advance(0.5, 1 / 60);
-    return { sat, gone, reach, bananas, seated: !!a.camp.seat, upright: !a.root.quaternion && a.root.rotation.x === 0, ridgeOff: !ridge.parent, grounded: Math.abs(a.root.position.y - a.baseY - B.island.surfaceAt(a.root.position.x, a.root.position.z)) < 0.15 };
+    return { sat, gone, others: BL.scenes.hub.debug.hammocks.length, reach, bananas, seated: !!a.camp.seat, upright: !a.root.quaternion && a.root.rotation.x === 0, ridgeOff: !ridge.parent, grounded: Math.abs(a.root.position.y - a.baseY - B.island.surfaceAt(a.root.position.x, a.root.position.z)) < 0.15 };
   })()`);
   record("hub hammock: when the pile's ring path takes an anchor palm the hammock comes down, its Ooga stood up and back on the ground",
-    grown.sat && grown.gone && !grown.seated && grown.upright && grown.ridgeOff && grown.grounded, JSON.stringify(grown));
+    grown.sat && grown.gone && grown.others === 2 && !grown.seated && grown.upright && grown.ridgeOff && grown.grounded, JSON.stringify(grown));
 } };
 // Leaving the island with an Ooga resting stands it up, and the hammock hangs again, empty, on return.
 const hubHammockExit = { name: "hub hammock exit", why: "rule: an Ooga resting in the hammock when the island is left is never kept seated in a hammock it cannot see, and the hammock comes back empty", run: async (b) => {
@@ -23224,12 +23844,12 @@ if (!ONLY || onlyMatches(signedInArrival.name)) tasks.push({ name: "hub signed-i
   try {
     // Sign-in returns to the bare page; a `view=` and a saved login view must not put the owner back below.
     for (const mode of ["working", "chilling", "sleeping", "away"]) await fold(`http://127.0.0.1:${server.address().port}/?debug=1&view=basement&mempool=0&chain=0&oogatron=0&totems=0&islandworld=0&hour=12&day=80`,
-      [[signedInArrival.name, signedInArrival.run]], { initScript: `(${signedInArrivalWire.toString()})(${JSON.stringify(mode)})` });
+      [[signedInArrival.name, signedInArrival.run]], { initScript: `(${overflowCast.toString()})();(${signedInArrivalWire.toString()})(${JSON.stringify(mode)})` });
     await fold(`http://127.0.0.1:${server.address().port}/sphere-3?debug=1&mempool=0&chain=0&oogatron=0&totems=0&hour=12&day=80`,
-      [[signedInRouted.name, signedInRouted.run]], { initScript: `(${signedInArrivalWire.toString()})("sleeping", false)` });
+      [[signedInRouted.name, signedInRouted.run]], { initScript: `(${overflowCast.toString()})();(${signedInArrivalWire.toString()})("sleeping", false)` });
   } finally { await new Promise(resolve => server.close(resolve)); }
 } });
-// The dressed HQ room (#801, basement room 6, door 3D3C7381): readied as its visitor nears it, drawn, moved and
+// The dressed HQ room (#801, basement room 6, LifeHash 3D3C7381): readied as its visitor nears it, drawn, moved and
 // watched only while in view, over the room's own unchanged bed, collision and sleep routes. `__den` reads the page:
 // `stand(x, z, inward)` puts portlandhodl at (x, z) in the room's frame (z toward its window) facing in or out.
 const DEN_PAGE = `(() => {
@@ -23243,6 +23863,13 @@ const DEN_PAGE = `(() => {
     // Everything the room is that a body meets: its bed, collision and support across its floor, corridor and door,
     // and the crew's route to its bed and back out.
     structure: () => {
+      // The prop support probe reaches the moving Disc below B1. Sample it at
+      // the same phase before and after the room loads, retaining every cell.
+      const clock = BL.net.serverNow;
+      try {
+        BL.net.serverNow = () => 0;
+        B.advance(1 / 60);
+      } finally { BL.net.serverNow = clock; }
       const bed = H.mattresses.find((m) => m.basement === !!room.basement && m.roomIndex === room.index), S = H.solids, cells = [];
       for (let z = -10; z <= 2.5; z += 0.5) for (let x = -3; x <= 3; x += 0.5) {
         const p = at(x, z), q = at(x + 0.5, z + 0.5);
@@ -23260,7 +23887,7 @@ const DEN_AWAY = [0, -16];
 const hubDenReady = { name: "hq den readied on approach", why: "rule: the dressed room is readied in slices as its visitor nears it, so walking in builds nothing, and the bed, collision and crew routes it stands over do not change", run: async (b) => {
   await b.evaluate(DEN_PAGE);
   const before = await b.evaluate(`({ state: __den.state(), structure: __den.structure() })`);
-  // An Ooga walking at 7.75 m/s from DEN_NEAR (30 m) reaches the room's curtain (3.9 m from its middle) in 200 frames at
+  // An Ooga walking at 7.75 m/s from DEN_NEAR (30 m) reaches the room's curtain (4.83 m from its middle) in about 195 frames at
   // 60 fps, building only DEN_SLICE ms a frame on the way: the room must be up and uploaded by then.
   // On a hosted page its code is fetched first, while the visitor is still out here.
   await b.evaluate(`__den.stand(${DEN_AWAY}, false)`);
@@ -23300,6 +23927,119 @@ const hubDenBlock = { name: "hq den new block", why: "rule: the decorative miner
   record("hq den: a block on the island's feed turns the miner's screen from its hash rate to NEW BLOCK for ten seconds, then back",
     r.quiet.idle && !r.quiet.block && r.block.block && !r.block.idle && r.block.words === "NEW BLOCK" && r.after.idle && !r.after.block, JSON.stringify(r));
 } };
+// Use the live claim reader and the driver's own roster assignment.
+const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule: only a plain permanent claim dresses HQ 21, only its assigned Ooga can sleep there, and withdrawing the claim restores the shared room", run: async (b, site) => {
+  const cold = await b.evaluate(`(async () => {
+    const B = __ooga, H = B.headquarters, room = H.rooms.find(r => r.roomKey === "HQ-21"), key = room.roomKey;
+    if (!B.pilot.player.pet) B.pilot.possess(B.crew.list.find(c => c.pet));
+    const player = B.pilot.player, owner = BL.characters.ownerOf(player.traits.name);
+    const beds = H.mattresses.filter(b => b.room === room), bed = beds.find(b => !b.bunk);
+    const sleep = bed.sleep, boxes = bed.collisionBoxes, count = H.solids.props.stats.nodes, seats = () => H.seats.filter(s => s.hearthChair);
+    const claim = async rooms => {
+      const saved = window.fetch;
+      window.fetch = (path, options) => path === "/api/characters/published?rooms=1"
+        ? Promise.resolve(Response.json({ keys: [key], rooms, now: Math.floor(Date.now() / 1000) })) : saved(path, options);
+      try { await H.mainRooms.refresh(); } finally { window.fetch = saved; }
+      B.advance(.1, 1 / 30);
+    };
+    const claimed = [{ owner, key, layout: { room: key, format: 1 } }];
+    window.__hearth = { claim, claimed, seats, bed, sleep, boxes, count, player };
+    await claim([{ owner, key, expiresAt: Math.floor(Date.now() / 1000) + 3600 }]);
+    B.pilot.navigate({ position: { x: room.x, y: room.floor, z: room.z }, yaw: -room.angle, pitch: .2, dist: 3 });
+    B.advance(.2, 1 / 30);
+    return bed.privateRoom && !seats().length && !BL.deferred.present("hq-hearth");
+  })()`);
+  await b.evaluate(`__hearth.claim(__hearth.claimed)`);
+  for (let i = 0; i < 120 && !await b.evaluate(`__hearth.seats().length`); i++) {
+    await b.sleep(40);
+    await b.evaluate(`__ooga.advance(.025, 1 / 60)`);
+  }
+  const result = await b.evaluate(`(async () => {
+    const { claim, claimed, seats, bed, sleep, boxes, count, player } = __hearth, B = __ooga;
+    const paired = seats().length === 2 && seats().some(s => s.adult) && seats().some(s => !s.adult);
+    const assigned = B.crew.mayUseBed(bed, player) && !B.crew.mayUseBed(bed, {}) && bed.collisionBoxes !== boxes;
+    await claim(claimed);
+    const stable = seats().length === 2;
+    const pillow = bed.sleep !== sleep && bed.sleep.pillowZ > sleep.pillowZ && bed.sleep.pillowTop === bed.collisionBoxes[10];
+    const room = bed.room, pet = player.pet;
+    const visit = at => {
+      B.pilot.navigate({ position: { x: at.x, y: room.floor, z: at.z }, yaw: -room.angle, pitch: .2, dist: 3 });
+      B.advance(.2, 1 / 30);
+      return pet.node.visible;
+    };
+    const companion = !pet.node.visible && visit(room.approach) && !visit(room);
+    const c = Math.cos(-room.angle), s = Math.sin(-room.angle);
+    const atDesk = { x: room.x - 1.4*c + 1.75*s, z: room.z + 1.4*s + 1.75*c };
+    visit(atDesk);
+    // Seats are registered before the GPU fence opens the door and enables the desk.
+    for (let i = 0; i < 120 && !BL.hq21.desk; i++) {
+      await new Promise(resolve => setTimeout(resolve, 40));
+      B.advance(.025, 1/60);
+    }
+    if (!BL.hq21.desk) throw new Error("HQ 21 desk unavailable after first draw");
+    const key = type => window.dispatchEvent(new KeyboardEvent(type, { key: " ", code: "Space", bubbles: true }));
+    const press = () => { key("keydown"); B.advance(.08, 1/30); key("keyup"); B.advance(.1, 1/30); };
+    const desk = BL.hq21.desk, camera = BL.scenes.hub.debug.camera;
+    const distance = () => Math.hypot(camera.position.x - camera.target.x, camera.position.z - camera.target.z);
+    const position = () => desk.cursor[1]*desk.atlas.width + desk.cursor[0];
+    const arrival = desk && position();
+    const running = desk && !desk.action.reading && arrival > 0;
+    press(); B.advance(1.5, 1/30);
+    const shoulder = player.parts.armL;
+    const behind = (camera.position.x-room.x)*c - (camera.position.z-room.z)*s;
+    const focused = desk?.action.reading && !BL.scene.hiddenFromCamera(shoulder) && player.parts.club.cameraHidden
+      && Math.abs(behind - (-1.4+.48)) < .03 && distance() > 1 && !document.getElementById("board-modal").open;
+    B.advance(2, 1/30);
+    const typed = desk && position() > arrival;
+    press(); B.advance(.9, 1/30);
+    const before = desk && position();
+    B.advance(2, 1/30);
+    const back = desk && !desk.action.reading && !player.root.cameraHidden && !player.parts.club.cameraHidden && distance() > 1 && position() > before;
+    press(); B.advance(1.5, 1/30);
+    desk?.step(60, player, -1.4/.94, 1.75/.96);
+    const scrolled = desk?.cursor[2] > 0;
+    const page = desk?.revision;
+    desk?.step(360, player, -1.4/.94, 1.75/.96);
+    const paged = desk?.revision > page && desk.cursor[1] * 20 < desk.atlas.height;
+    visit(room);
+    const away = desk?.revision;
+    desk?.step(10000, null, 0, 0);
+    const looped = desk?.revision > away;
+    const after = desk && position();
+    B.advance(2, 1/30);
+    const terminal = running && focused && typed && back && scrolled && paged && looped && position() > after
+      && !BL.hq21.desk && !desk.action.reading
+      && !player.root.cameraHidden && !player.parts.club.cameraHidden && !document.body.classList.contains("hq21-reading");
+    visit(room.approach);
+    const exit = desk.cursor.slice(), lastPage = desk.revision;
+    B.advance(2, 1/30);
+    const idle = !BL.hq21.desk && desk.revision === lastPage && exit.every((v,i) => v === desk.cursor[i]);
+    visit(atDesk);
+    const resumed = BL.hq21.desk === desk && !desk.action.reading;
+    const returned = position();
+    B.advance(2, 1/30);
+    const outside = idle && resumed && position() > returned;
+    const priorPage = desk.revision;
+    desk.step(7*24*3600, null, 0, 0);
+    const skipped = desk.revision === priorPage+1 && desk.cursor[1] * 20 < desk.atlas.height;
+    visit(bed.walkAt);
+    const {club, gun} = player.parts;
+    const carried = [club.visible, gun.visible, player.weapon.selectedSlot];
+    const asleep = B.crew.sleepPlayer(bed);
+    B.advance(1.2, 1/30);
+    const stowed = asleep && club.parent === player.sleepWeapons && gun.parent === player.sleepWeapons
+      && !club.visible && !gun.visible && !player.parts.gunFlash.visible;
+    const woke = B.crew.wakePlayer();
+    B.advance(.3, 1/30);
+    const weapons = stowed && woke && club.parent !== player.sleepWeapons && gun.parent !== player.sleepWeapons
+      && club.visible === carried[0] && gun.visible === carried[1] && player.weapon.selectedSlot === carried[2];
+    await claim([]);
+    return { paired, assigned, stable, pillow, companion, terminal, outside, skipped, weapons, restored: pet.node.visible && !seats().length && !bed.privateRoom && bed.sleep === sleep && bed.collisionBoxes === boxes
+      && B.headquarters.solids.props.stats.nodes === count };
+  })()`);
+  record("hub hosted hearth: a hold stays plain, one download gives the claimant a double bed, two seats and a working terminal, the companion hides only inside and removal restores the room",
+    cold && Object.values(result).every(Boolean) && site.fetched.filter(chunkOf("hq-hearth")).length === 1, JSON.stringify({ cold, result }));
+} };
 // The dressed room on the hosted page a visitor gets, its code fetched as it is neared, then the round trip with it up.
 const hubHostedDenRoom = { name: "hub hosted den room", label: "den room", why: "rule: the dressed room on the hosted page is fetched and readied on approach, unchanged in structure, run only in view and names blocks NEW BLOCK; contract: the island left and entered again with it up", run: async (b, site) => {
   for (const step of [hubDenReady, hubDenView, hubDenBlock, trip("hub")]) await step.run(b);
@@ -23330,12 +24070,122 @@ const hubHostedDen = { name: "hub hosted den", label: "den", refuse: "/js/hq-den
       && walked.z > -2.5 && walked.z < 2.5 && Math.abs(walked.feet) < 0.1 && !walked.built && walked.asked === 2 && dressed.loaded && dressed.shown && dressed.asked === 3,
     JSON.stringify({ cold, refused, walked, dressed, fetched: site.fetched }));
 } };
-// Basement room 8 (door 9F6320F3): the HQ's own single mattress, dressed as a mid-century office only once the visitor
+// Basement room 8 (LifeHash 9F6320F3): the HQ's own single mattress, dressed as a mid-century office only once the visitor
 // is near, and still only while that room is in view. Room 6 stays the den.
 const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one LifeHash mattress with no bunk, dresses it on approach without new solids, and its lamp and phone are poked where they stand and move only while the room is in view", run: async (b) => {
+  const { roomKeys, insideBedroom } = await import("../worker/src/main-room.js");
+  const rooms = await b.evaluate(`__ooga.headquarters.hangingSigns.map(({ room: r }) =>
+    ({ key: r.roomKey, zone: r.basement ? "hq-basement" : "hq", x: r.x, y: r.floor, z: r.z }))`);
+  record("hq office: each eligible bedroom admits the pet view at its own center and no other door",
+    roomKeys.every(key => rooms.some(r => r.key === key) && rooms.every(r => insideBedroom(key, r) === (r.key === key))));
+  const personal = await b.evaluate(`(async () => {
+    const keys = ${JSON.stringify(roomKeys)}, H = __ooga.headquarters, M = H.mainRooms, net = BL.net.state;
+    const saved = window.fetch, me = net.me, enabled = net.characterRepos, door = H.hangingSigns[0];
+    const room = door.room, key = room.roomKey, sign = door.node, solids = H.solids.props.stats.nodes;
+    const card = document.querySelector(".hq-claim"), main = card.querySelector("nav button");
+    const release = card.querySelector('[data-action="release"]');
+    const all = keys.length === H.hangingSigns.length - 1 && H.hangingSigns.every(d =>
+      d.node.geometry.roomLifehashSign.stone &&
+      keys.includes(d.room.roomKey) === (d.node.geometry.roomLifehashSign.lines[0] !== "45431C0C"));
+    const [lower, upper] = H.mattresses.filter(bed => bed.room === room);
+    const previous = [lower.sleeper, upper.sleeper].filter(Boolean);
+    const owner = "tester", now = Math.floor(Date.now() / 1000);
+    let rooms = [], custom = false;
+    window.fetch = async (path, options) => {
+      if (path === "/api/characters/published?rooms=1") return Response.json({ keys, now, rooms });
+      if (path !== "/api/characters/repo/room") return saved(path, options);
+      if (!options?.body) return Response.json({ custom });
+      const data = JSON.parse(options.body);
+      if (data.room === key && options.method === "DELETE" && data.expiresAt === rooms[0]?.expiresAt) rooms = [];
+      if (data.room === key && options.method === "POST" && !rooms.length) rooms = [{ key, owner, expiresAt: now + 3600 }];
+      return Response.json({});
+    };
+    try {
+      net.me = { login: owner }; net.characterRepos = true;
+      await M.refresh();
+      M.step(-1, room.entrance, room.floor);
+      const level = room.basement ? "hq-basement" : "hq", hub = BL.scenes.hub;
+      const revision = hub.navigationFloorRevision(level);
+      const defaults = !card.hidden && main.dataset.action === "copy";
+      custom = true;
+      await M.refresh();
+      M.step(-1, room.entrance, room.floor);
+      const reserve = main.dataset.action === "reserve" && release.hidden && card.getBoundingClientRect().width <= innerWidth;
+      rooms = [{ key, owner, expiresAt: now + 3600 }];
+      await M.refresh();
+      // The live pilot can take a frame elsewhere while a response body resolves.
+      M.step(-1, room.entrance, room.floor);
+      const mapped = hub.navigationFloorRevision(level) !== revision &&
+        hub.navigationFloor(level).some(place => place.label.startsWith(owner + " (reserved)"));
+      const held = M.sites.get(room), y = held.plate.position.y, top = sign.position.y + sign.geometry.roomLifehashSign.board[4];
+      const above = y > sign.position.y && Math.abs((room.ceiling - y) - (y - top)) < 1e-6 && !held.group &&
+        held.plate.geometry.roomLifehashSign.owner === owner && held.plate.children.length === 5;
+      const bedding = () => lower.sheet.pattern.hash === sign.geometry.roomLifehashSign.hash &&
+        lower.pillow.pattern.hash === lower.sheet.pattern.hash && lower.node.visible;
+      const single = bedding() && lower.privateRoom && !lower.standAt && !upper.node.visible &&
+        !upper.bunk.visible && !upper.sleeper && !lower.sleeper && previous.every(c => c.bedroll?.room !== room &&
+          c.parts.club.parent === c.sleepWeapons && c.sleepWeapons.position.x === c.bedroll.x);
+      const copy = main.dataset.action === "copy", countdown = card.querySelector("time").textContent === "60:00";
+      card.querySelector(".modal-close").click();
+      const folded = card.hidden;
+      document.querySelector(".hq-reopen").click();
+      const reopenedCard = folded && !card.hidden && card.getAttribute("role") === "dialog";
+      rooms = [{ key, owner, expiresAt: now + 600 }];
+      await M.refresh(); M.step(-1, room, room.floor);
+      document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      const persistent = !card.hidden && !release.hidden && card.querySelector("time").textContent === "10:00";
+      release.click(); await new Promise(resolve => setTimeout(resolve, 0));
+      M.step(-1, room, room.floor);
+      const free = !card.hidden && release.hidden && M.open(room) && main.dataset.action === "reserve" && !lower.privateRoom;
+      main.click(); await new Promise(resolve => setTimeout(resolve, 0));
+      M.step(-1, room, room.floor);
+      const restarted = !release.hidden && card.querySelector("time").textContent === "60:00" && lower.privateRoom;
+      rooms = [{ key, owner: "other", expiresAt: now + 3600 }];
+      await M.refresh(); M.step(-1, room, room.floor);
+      const protectedHold = release.hidden && !card.hidden;
+      const layout = { format: 1, room: key, palette: "lagoon", lighting: "amber", furniture: "writing-desk",
+        art: "orchard", rug: "diamond", shelf: ["books", "apple", "plant"], welcome: "Welcome" };
+      rooms = [{ key, owner, layout }];
+      await M.refresh();
+      const site = M.sites.get(room);
+      await M.refresh();
+      const stable = bedding() && site.plate.geometry.roomLifehashSign.owner === owner && reopenedCard &&
+        site === M.sites.get(room) && !!site.group.parent && !held.plate.parent && door.node === sign && !sign.visible;
+      rooms = [{ key, owner: "away", layout, daysAway: 32 }];
+      await M.refresh(); M.step(-1, room.entrance, room.floor);
+      const reopened = sign.visible && M.open(room) && main.dataset.action === "reserve" && card.textContent.includes("32 days");
+      const sleeper = __ooga.crew.list.find(c => c.bedroll && c.state === "sleeping" && !c.puppet);
+      if (sleeper) {
+        rooms = [{ key, owner: BL.characters.ownerOf(sleeper.traits.name), expiresAt: now + 3600 }];
+        await M.refresh();
+      }
+      const home = !sleeper || lower.sleeper === sleeper && sleeper.bedroll === lower && sleeper.sleepWeapons.position.x === lower.x;
+      rooms = []; await M.refresh();
+      return { all, mapped, single, home, persistent, free, restarted, protectedHold,
+        restored: upper.node.visible && upper.bunk.visible && !lower.privateRoom && !!lower.standAt, defaults, reserve, above, copy, countdown, stable, reopened, cleared: !site.group.parent && !site.plate.parent &&
+        M.open(room) && H.solids.props.stats.nodes === solids };
+    } finally {
+      window.fetch = saved; net.me = me; net.characterRepos = enabled;
+      M.step(-1, room, 0);
+    }
+  })()`);
+  record("hq office: room actions stay visible, only the holder can give up and restart the hour, and doors keep their signs, beds and solids",
+    Object.values(personal).every(Boolean), JSON.stringify(personal));
   const r = await b.evaluate(`(() => {
-    const H = __ooga.headquarters, signOf = (room) => H.roomSigns.find((g) => g.room === room).node.geometry.roomLifehashSign.lines[0];
-    const rooms = H.denSites.map((s) => ({ kind: s.kind, index: s.room.index, sign: signOf(s.room) }));
+    const H = __ooga.headquarters;
+    const doors = H.roomSigns.map((door) => {
+      const { room, node } = door;
+      const meta = node.geometry.roomLifehashSign, code = meta.hash.slice(0, 8).toUpperCase();
+      const beds = H.mattresses.filter((bed) => bed.room === room);
+      const hanging = H.hangingSigns.includes(door);
+      const mounted = beds.length === 1 ? !hanging && node.position.y === room.floor + 4 : hanging && meta.lines[0] === code;
+      return { code, sign: meta.lines[0], count: beds.length, mounted,
+        match: !!room.roomKey && beds.every((bed) => bed.roomKey === room.roomKey && bed.sheet.pattern.hash === meta.hash) };
+    });
+    const rooms = H.denSites.map((s) => {
+      const meta = H.roomSigns.find((g) => g.room === s.room).node.geometry.roomLifehashSign;
+      return { kind: s.kind, index: s.room.index, sign: meta.lines[0], code: meta.hash.slice(0, 8).toUpperCase() };
+    });
     const beds = (index) => H.mattresses.filter((m) => m.basement && m.roomIndex === index);
     const bunkRooms = new Set(H.mattresses.filter((m) => m.basement && m.bunk).map((m) => m.roomIndex));
     const office = H.denSites.find((s) => s.kind === "office"), den = H.denSites.find((s) => s.kind === "den");
@@ -23389,11 +24239,20 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
     const dial0 = office.den.dial.rotation.y;
     __ooga.advance(0.25, 1 / 60);
     const poked = { lampOn: office.den.lampOn, glow: office.den.shades[0].glow, ringing: office.den.ringUntil > 0, moved: office.den.dial.rotation.y !== dial0 };
-    return { rooms, bed8: beds(8).length, bed6: beds(6).length, bunks: bunkRooms.size, boxes: before.join() === [...beds(8)[0].collisionBoxes].join(), standAt, bunk: !!beds(8)[0].bunk, solids: solids === H.solids.props.stats.nodes, hidden, picks, lampHit, phoneHit, poked, denKind: den.kind, shown: office.den.shown };
+    return { rooms, doors, bed8: beds(8).length, bed6: beds(6).length, bunks: bunkRooms.size, boxes: before.join() === [...beds(8)[0].collisionBoxes].join(), standAt, bunk: !!beds(8)[0].bunk, solids: solids === H.solids.props.stats.nodes, hidden, picks, lampHit, phoneHit, poked, denKind: den.kind, shown: office.den.shown };
   })()`);
   const office = r.rooms.find((room) => room.kind === "office"), den = r.rooms.find((room) => room.kind === "den");
-  record("hq office: basement room 8 is door 9F6320F3 and room 6 stays the den at 3D3C7381, each with one mattress and no bunk while other basement rooms keep bunks",
-    office && office.index === 8 && office.sign === "9F6320F3" && den && den.index === 6 && den.sign === "3D3C7381" && r.bed8 === 1 && r.bed6 === 1 && !r.bunk && r.standAt === null && r.bunks > 0,
+  // Existing signs must follow their beds across moves and reordering. The two fitted rooms are singles.
+  const original = ["9EA934A5", "B0678865", "45431C0C", "3C857AB8", "AA6A034D", "DEA95991", "449256EA",
+    "4B5C768F", "E850EE95", "77296A74", "DD63F472", "462A54F1", "D31899CE", "3D3C7381", "B126710A", "9F6320F3", "45BAAB50"];
+  const doors = new Map(r.doors.map((d) => [d.code, d]));
+  record("hq office: original doors retain their LifeHash and sleeping places on every tier",
+    doors.size === 50 && doors.size === r.doors.length && r.doors.reduce((n, d) => n + d.count, 0) === 98 && r.doors.every((d) => d.match && d.mounted) && original.every((key) => doors.get(key)?.count === (key === "3D3C7381" || key === "9F6320F3" ? 1 : 2)),
+    JSON.stringify(r.doors));
+  record("hq office: the office and den show their owners and retain their original LifeHashes and single beds",
+    office && office.index === 8 && office.code === "9F6320F3" && office.sign === "DickWhitmanBTC" &&
+    den && den.index === 6 && den.code === "3D3C7381" && den.sign === "Bitclank-Bill" &&
+    r.bed8 === 1 && r.bed6 === 1 && !r.bunk && r.standAt === null && r.bunks > 0,
     JSON.stringify({ rooms: r.rooms, bed8: r.bed8, bed6: r.bed6, bunks: r.bunks, standAt: r.standAt }));
   const placed = r.picks.length === 2 && r.picks.every((pick) => !pick.parent && pick.err < 0.02);
   record("hq office: the lamp and phone pick spheres stand on the desk in the room, not transformed twice by the room group",
@@ -23422,8 +24281,159 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
     r.hidden.built && !r.hidden.shown && r.hidden.frames < 600 && r.boxes && r.solids && r.shown && r.poked.lampOn && r.poked.glow > 1 && r.poked.ringing && r.poked.moved && !after.paused.shown && after.paused.held && after.again < 5 && r.denKind === "den",
     JSON.stringify({ hidden: r.hidden, boxes: r.boxes, solids: r.solids, shown: r.shown, poked: r.poked, after }));
 } };
-scene("hub", { label: "hq office", query: "pos=0&net=0&islandworld=0&fps=30", opts: { readyMs: 70000 }, steps: [hubOffice] });
-scene("hub", { label: "hq office phone", query: "pos=0&net=0&islandworld=0&fps=30", opts: { w: 390, h: 844, mobile: true, readyMs: 70000 }, steps: [hubOffice] });
+const hubBunkLadders = { name: "bunk ladders", why: "regression: walking into a bunk ladder must clear the lower mattress even on a long step, hold on release and land on the upper bed", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const B = __ooga, H = B.headquarters;
+    B.pilot.possess(B.cavemen.get("w-s-bitcoin"));
+    const a = B.crew.player;
+    const key = (k, down) => window.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { key: k, code: "Key" + k.toUpperCase(), bubbles: true }));
+    const feet = () => a.root.position.y - a.baseY;
+    const beds = H.mattresses.filter(m => m.bunk);
+    const matched = beds.every(m => H.ladders.some(l => l.bunk === m.bunk && l.top === m.y + m.sleep.surface));
+    const l = H.ladders[0], yaw = Math.atan2(l.nx, l.nz);
+    B.pilot.navigate({ position: { x: l.x + 1.12 * l.nx, y: l.bottom, z: l.z + 1.12 * l.nz }, yaw, pitch: 0.2, dist: 4 });
+    const walk = (k, t) => { key(k, true); B.advance(t, 1 / 30); key(k, false); };
+    B.advance(0.1);
+    walk("w", 0.4);
+    const mid = feet(), mounted = a.ladder.plane === l;
+    B.advance(0.2);
+    const held = feet() === mid;
+    walk("w", 0.8);
+    const top = feet(), landed = !a.ladder.plane && !a.hop;
+    walk("s", 0.5);
+    const descending = a.ladder.plane === l && feet() < top;
+    walk("s", 0.7);
+    return { matched: matched && beds.length === H.ladders.length, mounted, held, mid, landed, top, descending,
+      up: Math.abs(top - l.top) < 1e-6 && mid > l.bottom && mid < top, down: !a.ladder.plane && Math.abs(feet() - l.bottom) < 1e-6 };
+  })()`);
+  record("Bunk ladders reach each upper mattress and allow a pause and immediate return", r.matched && r.mounted && r.held && r.landed && r.up && r.descending && r.down, JSON.stringify(r));
+} };
+const hubHearth = { name: "hq hearth", why: "playthrough: visitors can use both ends of every HQ log, every outlook chair and each worn hollow on the moving Disc, then stand on clear ground", run: async (b) => {
+  const result = await b.evaluate(`(() => {
+    const B = __ooga, H = B.headquarters, seats = H.seats, failed = [];
+    B.pilot.possess(B.cavemen.get("w-s-bitcoin"));
+    for (const seat of seats) {
+      if (H.discSeats.includes(seat)) {
+        const support = H.solids.props.supportAt(seat.x, seat.z, seat.y, 0.01);
+        const crowded = H.discSeats.some(other => other !== seat && Math.hypot(seat.x - other.x, seat.z - other.z) < 1.5);
+        if (seat.kind !== "hollow" || !seat.ground || support >= seat.floor || crowded || Math.abs(support - seat.y) > 0.001) failed.push({ support, crowded, x: seat.x, z: seat.z });
+      }
+      const p = { x: seat.walkAt.x, y: seat.floor, z: seat.walkAt.z };
+      B.pilot.navigate({ position: p, yaw: seat.ry + Math.PI, pitch: 0.25, dist: 4 });
+      B.advance(0.1);
+      const sat = B.crew.sitPlayer(seat), player = B.crew.player;
+      B.advance(0.1);
+      const target = seat.kind === "chair" ? Math.atan2(seat.x, seat.z) : Math.atan2(-seat.x, -seat.z);
+      const facing = Math.cos(player.root.rotation.y - target);
+      const held = sat && seat.sitter === player && player.camp.seat === seat && facing > 0.99 && !player.camp.burning;
+      const up = B.crew.standPlayer(), at = player.root.position;
+      if (!held || !up || seat.sitter || Math.hypot(at.x - p.x, at.z - p.z) > 0.01) failed.push({ p, held, up, facing });
+    }
+    const chair = seats.find(s => s.kind === "chair"), player = B.crew.player, at = player.root.position;
+    const key = () => {
+      for (const type of ["keydown", "keyup"]) window.dispatchEvent(new KeyboardEvent(type, { key: "g", code: "KeyG", bubbles: true, cancelable: true }));
+      B.advance(0.1);
+    };
+    const x = chair.x, z = chair.z, yaw = chair.ry;
+    B.pilot.navigate({ position: { x: x - Math.sin(yaw) * 1.2, y: chair.floor, z: z - Math.cos(yaw) * 1.2 }, yaw, pitch: 0.25, dist: 4 });
+    B.advance(0.2);
+    key();
+    const away = () => (at.x - chair.x) * Math.sin(player.root.rotation.y) + (at.z - chair.z) * Math.cos(player.root.rotation.y) > 0;
+    const turned = away();
+    for (let n = 0; n < 15; n++) {
+      at.x += 0.06; at.z += 0.05;
+      B.advance(1 / 60);
+    }
+    BL.scene.updateWorld(BL.scenes.hub.root);
+    const w = chair.node.world, hand = player.parts.fingersL.world;
+    const contact = axis => (hand[12] - w[12]) * w[axis] + (hand[13] - w[13]) * w[axis + 1] + (hand[14] - w[14]) * w[axis + 2];
+    const palm = (hand[8] * w[4] + hand[9] * w[5] + hand[10] * w[6]) / Math.hypot(hand[8], hand[9], hand[10]);
+    const side = Math.sign(contact(0)), bearing = Math.atan2(at.x - chair.x, at.z - chair.z) - chair.ry;
+    const foot = (x, z) => w[13] + w[1] * x + w[9] * z - chair.floor;
+    const held = turned && away() && chair.actor === player && palm < -0.99
+      && Math.abs(Math.abs(contact(0)) - 0.56) < 0.04 && contact(4) > 0.84 && contact(4) < 0.96 && Math.abs(contact(8)) < 0.35
+      && side * Math.sin(bearing) > 0.99 && w[4] * (at.x - chair.x) + w[6] * (at.z - chair.z) > 0
+      && [-0.39, 0.32].every(z => Math.abs(foot(side * 0.599, z)) < 0.001 && foot(-side * 0.599, z) > 0.1);
+    const moved = Math.hypot(chair.x - x, chair.z - z) > 0.4 && Math.cos(chair.ry - yaw) < 0.95;
+    // Space used to release the chair before a jump could start.
+    const jump = type => window.dispatchEvent(new KeyboardEvent(type, { key: " ", code: "Space", bubbles: true, cancelable: true }));
+    jump("keydown");
+    B.advance(0.2, 1 / 60);
+    jump("keyup");
+    if (player.hop <= 0 || chair.actor !== player || !away()) failed.push("lost the grip or failed to jump");
+    B.advance(1.1, 1 / 60);
+    if (chair.actor !== player) failed.push("lost the grip on landing");
+    // W then S used to step onto the rising armrest and launch the puller.
+    const pull = k => {
+      const opts = { key: k, code: "Key" + k.toUpperCase(), bubbles: true, cancelable: true };
+      window.dispatchEvent(new KeyboardEvent("keydown", opts));
+      B.advance(0.25, 1 / 60);
+      window.dispatchEvent(new KeyboardEvent("keyup", opts));
+    };
+    pull("w");
+    const beforeX = chair.x, beforeZ = chair.z, facing = player.root.rotation.y;
+    pull("s");
+    if (chair.actor !== player || !away() || Math.abs(at.y - player.baseY - chair.floor) > 0.001 ||
+        Math.cos(player.root.rotation.y - facing) > -0.9 ||
+        (at.x - beforeX) * Math.sin(facing) + (at.z - beforeZ) * Math.cos(facing) >= 0)
+      failed.push("reversing must pull past the old pivot on the floor");
+    key();
+    if (!held || !moved || chair.actor || chair.node.rotation.x || chair.node.rotation.z || chair.node.position.y !== chair.floor || !B.crew.sitPlayer(chair) || !B.crew.standPlayer())
+      failed.push({ held, moved, x: chair.x, z: chair.z, yaw: chair.ry });
+    const trips = [];
+    for (const place of ["underground", "hq-balcony", "basement", "b1-balcony", "disc", "pile"]) {
+      BL.destinationMap.open();
+      document.querySelector('#minimap-layers [data-map-layer="all"]').click();
+      document.querySelector('[data-place="' + place + '"]').click();
+      const travel = document.getElementById("minimap-card-travel");
+      const arrived = !travel.hidden && !travel.disabled && travel.getBoundingClientRect().width > 0;
+      travel.click();
+      B.advance(0.15, 1 / 60);
+      const player = B.crew.player, p = player.root.position, feet = p.y - player.baseY;
+      const deck = B.headquarters.disc.position.y;
+      const support = place === "disc" ? B.headquarters.solids.supportAt(p.x, p.z, deck + 0.15) : null;
+      trips.push([place, arrived, feet, deck, support]);
+    }
+    // Sample the room clock over a full cycle in each pose. A rider's
+    // height relative to the hollow must survive even a skipped frame.
+    const seat = H.discSeats[0], clock = BL.net.serverNow;
+    let stamp = 0, drift = 0, low = Infinity, high = -Infinity;
+    const ride = () => {
+      const p = B.crew.player.root.position, offset = p.y - seat.y;
+      for (let i = 0; i < 60; i++) {
+        stamp += 10000;
+        B.advance(1 / 60);
+        const y = H.disc.position.y;
+        low = Math.min(low, y); high = Math.max(high, y);
+        if (i === 14 && y !== Math.fround(-36.45) || i === 44 && y !== Math.fround(-38.55)) failed.push({ stamp, y });
+        drift = Math.max(drift, Math.abs(p.y - seat.y - offset), Math.abs(seat.floor - y));
+      }
+    };
+    try {
+      BL.net.serverNow = () => stamp;
+      B.advance(1 / 60);
+      B.pilot.navigate({ position: { x: seat.walkAt.x, y: seat.floor, z: seat.walkAt.z }, yaw: seat.ry, pitch: 0.25, dist: 4 });
+      B.advance(0.1);
+      ride();
+      if (!B.crew.sitPlayer(seat)) failed.push("Disc seat unavailable after standing ride");
+      ride();
+      if (!B.crew.standPlayer()) failed.push("Disc exit blocked after seated ride");
+    } finally {
+      BL.net.serverNow = clock;
+      B.advance(1 / 60);
+    }
+    return { drift, low, high, hq: seats.filter(s => s.kind === "bench" && s.floor === -12.5).length, chairs: seats.filter(s => s.kind === "chair").length, disc: seats.filter(s => s.floor === B.headquarters.disc.position.y).length, failed, trips };
+  })()`);
+  record("Disc carries standing and seated players through its full rise and fall",
+    result.drift < 0.001 && result.low === Math.fround(-38.55) && result.high === Math.fround(-36.45), JSON.stringify(result));
+  record("HQ travel: Map reaches both tiers of each hall and Disc, then returns to the meadow",
+    result.trips.every(([place, arrived, feet, deck, support], i) => arrived === true && Math.abs(feet - [-12.5, -7, -23.5, -18, support, 0][i]) < 0.01
+      && (place !== "disc" || Math.abs(deck + 37.5) <= 1.05 && Math.abs(support - deck) < 0.15)), JSON.stringify(result.trips));
+  record("HQ logs and Disc hollows face in, outlook chairs face out and all have a clear exit",
+    result.hq === 12 && result.disc === 24 && result.chairs === 10 && !result.failed.length, JSON.stringify(result));
+} };
+scene("hub", { label: "hq office", query: "pos=0&net=0&islandworld=0&fps=30", opts: { readyMs: 70000 }, steps: [hubOffice, hubHearth, hubBunkLadders] });
+scene("hub", { label: "hq office phone", query: "pos=0&net=0&islandworld=0&fps=30", opts: { w: 390, h: 844, mobile: true, readyMs: 70000 }, steps: [hubOffice, hubHearth] });
 // The hosted page as `npm run build:site` stages it: each `data-defer` group leaves the built page for its own same-origin
 // file, served here behind a switch (`refused`, path prefixes) that answers 503, as a deploy mid-flight can, and the page's
 // own script, jumbotron snapshot and stylesheet follow (`--page-assets`). The source and portable pages keep every group
@@ -23659,7 +24669,7 @@ const secretColdStorageHosted = { name: "secret cold storage hosted", refuse: "/
     again.open && again.jet && opened.end === "left" && there.scene === "poker" && there.ooga === "portlandhodl" && there.salon === -1 && there.fromTube <= 0.5 && there.facing <= 0.3,
     JSON.stringify({ again, opened, there, asked: asked() }));
 } };
-for (const [id, step, path] of [["hub", hubHostedOptionalGame, "/"], ["hub", hubHostedDen, "/"], ["hub", hubHostedDenRoom, "/"], ["orbit", orbitHosted, "/oogaorbit"], ["orbit", orbitHostedDeploy, "/oogaorbit"], ["arcade", arcadeHostedDrop, "/oogaarcade"], ["factory", hostedShield("factory"), "/"], ["bifrost", hostedShield("bifrost"), "/"], ["bifrost", secretColdStorageHosted, "/"]]) {
+for (const [id, step, path] of [["hub", hubHostedOptionalGame, "/"], ["hub", hubHostedDen, "/"], ["hub", hubHostedDenRoom, "/"], ["hub", hubHostedHearth, "/"], ["orbit", orbitHosted, "/oogaorbit"], ["orbit", orbitHostedDeploy, "/oogaorbit"], ["arcade", arcadeHostedDrop, "/oogaarcade"], ["factory", hostedShield("factory"), "/"], ["bifrost", hostedShield("bifrost"), "/"], ["bifrost", secretColdStorageHosted, "/"]]) {
   if (ONLY && !onlyMatches(step.name)) continue;
   tasks.push({ name: `${id} hosted${step.gone ? " deploy" : ""}${step.label ? ` ${step.label}` : ""}`, scene: id, perf: false, hosted: true, run: async (files) => {
     const site = await hostedSite(files);
@@ -23680,25 +24690,35 @@ const donation = (id, { stat = "dropsLanded", seconds = 6, where = "lands its ba
       const camera = JSON.stringify([B.camera.position, B.camera.target]);
       const sample = () => B.lamps.filter(l => l.pileProfile).map(l => {
         const index = B.lighting.selectedIds.indexOf(l.id), o = index * 8;
-        return { position: [l.x, l.y, l.z], selected: index >= 0,
+        const p = l.node.parent.position;
+        return { base: [p.x, p.z], position: [l.x, l.y, l.z], selected: index >= 0,
           error: Math.hypot(l.x - B.renderOpts.lights[o], l.y - B.renderOpts.lights[o + 1], l.z - B.renderOpts.lights[o + 2]) };
       });
       try {
         B.setHour(0);
         B.setPileLevel(100); B.advance(0.1);
         const before = sample();
+        const clear = before.every(({ base: [x, z] }, i) => {
+          const r = Math.hypot(x, z), [a, b] = before[(i + 1) % before.length].base;
+          if (Math.abs((x * a + z * b) / (r * Math.hypot(a, b)) + 0.5) > 1e-6) return false;
+          for (let d = r; d <= 18.05; d += 0.025) {
+            if (!B.island.isGrassAt(x * d / r, z * d / r) || B.island.path.overlaps(x * d / r, z * d / r, 0.36)) return false;
+          }
+          return true;
+        });
         B.setPileLevel(1000000); B.advance(0.1);
         const grown = sample();
         B.setPileLevel(100); B.advance(0.1);
         const shrunk = sample();
-        return { before, grown, shrunk, still: camera === JSON.stringify([B.camera.position, B.camera.target]) };
+        return { before, grown, shrunk, clear, still: camera === JSON.stringify([B.camera.position, B.camera.target]) };
       } finally {
         B.setPileLevel(level); B.setHour(hour); B.advance(0.1);
       }
     })()`);
-    record("hub donation: stationary night lighting follows pile posts through growth and shrinkage", lights.still
+    record("hub donation: stationary night lighting follows three evenly spaced pile posts on clear grass through growth and shrinkage", lights.still && lights.clear
       && [lights.before, lights.grown, lights.shrunk].every(rows => rows.length === 3 && rows.every(l => l.selected && l.error < 1e-5))
-      && lights.grown.every((l, i) => Math.hypot(...l.position.map((v, axis) => v - lights.before[i].position[axis])) > 1), JSON.stringify(lights));
+      && lights.grown.every((l, i) => Math.abs(l.base[0] * lights.before[i].base[1] - l.base[1] * lights.before[i].base[0]) < 1e-6
+        && Math.hypot(...l.position.map((v, axis) => v - lights.before[i].position[axis])) > 1), JSON.stringify(lights));
 
   }
 } });
@@ -24458,10 +25478,26 @@ const walkingEyes = async (b, who = null, x = 0, z = 0) => {
       for (let i = 0; i < 18; i++) { B.advance(1 / 60); samples.push(sample()); }
     } finally { key("keyup"); }
     const moved = Math.hypot(p.x - startX, p.z - startZ);
+    // Regression: outside the island and lab the driven Ooga's signature key did nothing. Give the current
+    // walker a form for two presses between frames, so the check needs no particular player's published look.
+    const traits = a.traits, powered = a.powered;
+    let signature;
+    try {
+      a.traits = { ...traits, power: 20, signatureKey: "b" };
+      a.powered = false;
+      const listed = BL.scenes[B.scene].controlsHelp(false).rows.some(row => row.keys.includes("b") && row.text === BL.crew.SIGNATURES.power);
+      const press = () => {
+        for (const type of ["keydown", "keyup"]) window.dispatchEvent(new KeyboardEvent(type, { key: "b", code: "KeyB", bubbles: true }));
+        return BL.crew.signatureFlags(a) & 1;
+      };
+      signature = { listed, up: press(), down: press() };
+    } finally { a.traits = traits; a.powered = powered; }
     P.adopt(saved, false);
     P.navigate({ position, yaw, pitch, dist });
-    return { scene: B.scene, name: a.traits.name, height: a.traits.height, moved, samples };
+    return { scene: B.scene, name: a.traits.name, height: a.traits.height, moved, samples, signature };
   })()`);
+  record(r.scene + " walking: help lists B and two presses set and clear the driven Ooga's shared form",
+    r.signature.listed && r.signature.up === 1 && r.signature.down === 0, JSON.stringify(r.signature));
   const bad = r.samples.find(s => !(s.view === "first-person" && s.row > 2 && s.row < 5 && s.ahead > 0.1 && s.clear > 0));
   record(r.scene + " first person: " + r.name + " at " + r.height.toFixed(2) + " keeps the eye above the chest at rest and walking",
     (!who || r.name === who) && r.moved > 0.1 && !bad, JSON.stringify({ name: r.name, moved: r.moved, bad }));
@@ -24815,7 +25851,7 @@ const hubSheetPersistence = { name: "side panel persistence", why: "rule: the pa
   })()`);
   const { feet } = held; delete held.feet;
   record("side panel: temporary suppression and folding survive resize, reopening restores the saved layout, and donation/account actions stay with their own panels at the same button height", Object.values(held).every(Boolean) && held.count === 1, JSON.stringify(held));
-  record("side panel: Feed the Oogas, Contributor sign-in and the signed-in name, online and Join voice row leave as much room under them as above them, but for a button's shadow",
+  record("side panel: Feed the Oogas, classic sign-in and the shared voice row leave as much room under them as above them, but for a button's shadow",
     footMatches(feet.login) && footMatches(feet.signedIn) && footMatches(feet.feed), JSON.stringify(feet));
   if (!await settled()) throw Error("The restored panels did not finish opening");
   const fits = state => state.all.every(panel => panel.rect.x >= -0.01 && panel.rect.y >= -0.01 && panel.rect.x + panel.rect.width <= state.width + 0.01 && panel.rect.y + panel.rect.height <= state.height + 0.01
@@ -25282,7 +26318,7 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
   await b.send("Accessibility.enable");
   await b.evaluate(`__ooga.pilot.endLook(); __ooga.hud.setDetachedView("pile", true); document.getElementById("destination-hud").click()`);
   const tree = await b.send("Accessibility.getFullAXTree");
-  const names = ["Pile", "Lab", "Mirror", "HQ", "Basement", "Mempool", "LN Factory", "Ooga Arcade", "B.C.A.", "North gate", "₿IFRÖST", "TC Sphere", "Merge Rock"];
+  const names = ["Pile", "EntropyLab", "Ooga Booga Land", "HQ", "HQ balcony", "B1", "B1 balcony", "Disc", "Mempool Rainforest", "LN Factory", "Ooga Arcade", "B.C.A.", "₿IFRÖST", "Timechain Sphere", "Merge Rock"];
   const opened = await b.evaluate(`(() => {
     const full = document.getElementById("minimap-full"), map = document.getElementById("destination-hud");
     return { open: full.open, oldClosed: !document.getElementById("destination-map").open, count: full.querySelectorAll("#minimap-places [data-place]").length,
@@ -25297,25 +26333,26 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
     const view = document.getElementById("minimap-card-b");
     return { stayed: (!actor || Math.hypot(actor.root.position.x - at.x, actor.root.position.z - at.z) < 1e-6) && Math.hypot(__ooga.camera.position.x - camera.x, __ooga.camera.position.z - camera.z) < 1e-6,
       open: document.getElementById("minimap-full").open, selected: row.getAttribute("aria-pressed") === "true",
-      confirmation: document.getElementById("minimap-card-title").textContent === "Mempool" && view.textContent === "View" && !view.hidden && !view.disabled,
+      confirmation: document.getElementById("minimap-card-title").textContent === "Mempool Rainforest" && view.textContent === "View" && !view.hidden && !view.disabled,
       underground: document.getElementById("minimap-card-text").textContent.includes("beneath the lake"),
-      layers: hq.x === basement.x && hq.z === basement.z && hq.level !== basement.level };
+      layers: hq.layer === "hq" && basement.layer === "basement" && hq.level !== basement.level && hq.landing && basement.landing };
   })()`);
   record("destinations: a place previews without moving camera or actor, requires confirmation, and distinguishes underground floors", Object.values(preview).every(Boolean), JSON.stringify(preview));
   const usability = await b.evaluate(`(() => {
     const D=BL.destinationMap,H=BL.scenes.hub,P=__ooga.pilot,full=document.getElementById("minimap-full"),layers=document.getElementById("minimap-layers");
     const rows=()=>[...document.querySelectorAll("#minimap-places [data-place]")].filter(r=>!r.hidden).map(r=>r.dataset.place);
     const place=name=>document.querySelector('#minimap-places [data-place="'+name+'"]');
-    layers.querySelector('[data-map-layer="hq"]').click();const hq=rows().join()==="underground";
-    layers.querySelector('[data-map-layer="basement"]').click();const basement=rows().join()==="basement";
-    layers.querySelector('[data-map-layer="surface"]').click();const surface=!rows().includes("underground")&&!rows().includes("basement")&&rows().length===11;
+    layers.querySelector('[data-map-layer="hq"]').click();const hq=rows().join()==="underground,hq-balcony";
+    layers.querySelector('[data-map-layer="basement"]').click();const basement=rows().join()==="basement,b1-balcony";
+    layers.querySelector('[data-map-layer="disc"]').click();const disc=rows().join()==="disc";
+    layers.querySelector('[data-map-layer="surface"]').click();const surface=!rows().includes("underground")&&!rows().includes("basement")&&rows().length===10 && !rows().includes("gate") && !H.navigationMap().points.some(p=>p.name==="gate");
     layers.querySelector('[data-map-layer="all"]').click();
     P.possess(__ooga.cavemen.get("portlandhodl")); if(__ooga.crew.sleeping)__ooga.crew.wakePlayer(); P.endLook();
     const p=P.player?.root.position, before=p&&JSON.stringify(p), point={};
-    const doors=!!p&&["pile","lab","underground","basement","factory","arcade","bca","mirror","mempool","timechain","bifrost","gate","repos"].every(n=>H.navigationWaypoint(n,point)&&[point.x,point.y,point.z].every(Number.isFinite));
+    const doors=!!p&&["pile","lab","underground","hq-balcony","basement","b1-balcony","factory","arcade","bca","mirror","mempool","timechain","bifrost","gate","repos"].every(n=>H.navigationWaypoint(n,point)&&[point.x,point.y,point.z].every(Number.isFinite));
     place("lab").click();document.getElementById("minimap-card-a").click();D.update();
-    const guided=!full.open&&!document.getElementById("destination-waypoint").hidden&&JSON.stringify(p)===before&&!P.looking;
-    document.getElementById("destination-waypoint-stop").click();const stopped=document.getElementById("destination-waypoint").hidden;
+    const guided=!full.open&&!document.getElementById("destination-waypoint").hidden&&JSON.stringify(p)===before&&!P.looking&&localStorage.getItem("ooga-map-guide")==="lab";
+    document.getElementById("destination-waypoint-stop").click();const stopped=document.getElementById("destination-waypoint").hidden&&!localStorage.getItem("ooga-map-guide");
     document.getElementById("destination-hud").click();place("lab").click();document.getElementById("minimap-card-b").click();D.update();
     const returnShown=P.looking&&!document.getElementById("destination-return").hidden;
     document.getElementById("destination-return").click();const returned=!P.looking&&JSON.stringify(p)===before;
@@ -25323,7 +26360,7 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
     const status=H.navigationStatus;H.navigationStatus=()=>"Finish carrying first.";
     D.close();document.getElementById("destination-hud").click();place("lab").click();
     const refusal=document.getElementById("minimap-card-b").disabled&&document.getElementById("minimap-card-text").textContent.includes("Finish carrying first.");H.navigationStatus=status;
-    return {hq,basement,surface,doors,guided,stopped,returnShown,returned,refusal};
+    return {hq,basement,disc,surface,doors,guided,stopped,returnShown,returned,refusal};
   })()`);
   record("destinations: floor filters, entrance bearings, touch return and early refusals preserve the actor",Object.values(usability).every(Boolean),JSON.stringify(usability));
   await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape" });
@@ -25346,8 +26383,8 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
     BL.destinationMap.close(); return r;
   })()`);
   record("destinations: I opens and closes the map without moving the focus to Map, and Map pressed as Controls closes opens the merged map", Object.values(keyed).concat(Object.values(afterModal)).every(Boolean), JSON.stringify({ keyed, afterModal }));
-  record("destinations: Map lists all thirteen named places, opens without travelling and Escape restores its focus",
-    opened.open && opened.oldClosed && opened.count === 13 && opened.stayed && opened.current === "pile" && opened.focus && opened.expanded === "true" && closed && buttonClosed
+  record("destinations: Map lists all fifteen named places, opens without travelling and Escape restores its focus",
+    opened.open && opened.oldClosed && opened.count === names.length && opened.stayed && opened.current === "pile" && opened.focus && opened.expanded === "true" && closed && buttonClosed
       && names.every(name => tree.result.nodes.some(node => node.role?.value === "button" && node.name?.value.startsWith(name))), JSON.stringify({ opened, closed, buttonClosed }));
   await b.evaluate(`document.getElementById("destination-hud").click(); window.__mapElapsed = BL.scenes.hub.elapsed`);
   await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "w", code: "KeyW" });
@@ -25441,8 +26478,15 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
       await b.evaluate(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
       const misses=[];
       const tap=async selector=>{const r=await tapMapControl(selector);if(r!==true)misses.push(r);};
+      const places = ".minimap-icons label:first-of-type", players = ".minimap-icons label:last-of-type";
+      await tap(places);
+      const independent = await b.evaluate('!document.getElementById("minimap-show-places").checked && document.getElementById("minimap-show-players").checked');
+      await tap(players);
+      const quietMap = await b.evaluate('!document.getElementById("minimap-show-places").checked && !document.getElementById("minimap-show-players").checked');
+      await tap(places);
+      await tap(players);
       await tap('#minimap-places [data-place="basement"]');
-      const selected=await b.evaluate(`document.querySelector('#minimap-places [data-place="basement"]').getAttribute("aria-pressed")==="true"&&document.getElementById("minimap-card-title").textContent==="Basement"`);
+      const selected=await b.evaluate(`document.querySelector('#minimap-places [data-place="basement"]').getAttribute("aria-pressed")==="true"&&document.getElementById("minimap-card-title").textContent==="B1"`);
       await tap("#minimap-card-a");
       const guided=await b.evaluate(`(BL.destinationMap.update(),!document.getElementById("minimap-full").open&&!document.getElementById("destination-waypoint").hidden&&!__ooga.pilot.looking)`);
       await tap("#destination-waypoint-stop");
@@ -25452,7 +26496,7 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
       const viewed=await b.evaluate(`(BL.destinationMap.update(),__ooga.pilot.looking&&!document.getElementById("destination-return").hidden)`);
       await tap("#destination-return");
       const returned=await b.evaluate(`!__ooga.pilot.looking&&document.documentElement.scrollWidth<=innerWidth`);
-      phoneRows.push({width,targets:!misses.length,selected,guided,viewed,returned,misses:JSON.stringify(misses)});
+      phoneRows.push({width,targets:!misses.length,independent,quietMap,selected,guided,viewed,returned,misses:JSON.stringify(misses)});
     }
   } finally {await b.send("Emulation.setDeviceMetricsOverride",viewport);await b.evaluate(`BL.destinationMap.close()`);}
   record("destination phones: 320px and 390px touch targets choose a place, start and stop guidance, and return from a Merge Rock view",phoneRows.every(r=>Object.entries(r).every(([k,v])=>k==="width"||k==="misses"||v===true)),JSON.stringify(phoneRows));
@@ -25941,7 +26985,7 @@ const hubMapNavigation = { name: "hub map navigation", why: "rule: a destination
         choose("lab");
         const after = snapshot();
         // The view goes to the place; the Ooga stays where it stands, still the visitor's.
-        const looked = P.looking && label.textContent === "Lab" && after.player && error(after.actor, before.actor) < 1e-6;
+        const looked = P.looking && label.textContent === "EntropyLab" && after.player && error(after.actor, before.actor) < 1e-6;
         // A movement ends the look in the frame it starts: the Ooga's own camera, mode and carry or combat come back, and
         // the movement goes on to the Ooga.
         hold("keydown", "w"); B.advance(1 / 60, 1 / 60);
@@ -25964,7 +27008,7 @@ const hubMapNavigation = { name: "hub map navigation", why: "rule: a destination
     if (P.aiming) P.modeAction("mode-toggle"); B.advance(1, 1 / 60);
     // Frames go by while the look holds (camera input would end it, pilot.js \`look\`), and the label stays the place's.
     H.setDetachedView("pile"); choose("lab"); B.advance(0.5, 1 / 60);
-    const looking = P.looking && label.textContent === "Lab" && label.classList.contains("show");
+    const looking = P.looking && label.textContent === "EntropyLab" && label.classList.contains("show");
     const lab = B.mouths.find(mouth => mouth.id === "c11");
     P.orbit.yaw = P.orbit.tYaw = lab.ry;
     const start = { ...at() };
@@ -25998,14 +27042,17 @@ const hubRainforestSteps = { name: "rainforest bridge steps", why: "regression: 
         // The walker is the driven body (a separate one in the hub), not the roster NPC left on its own track.
         const a = drivenOf(B, npc);
         if (B.pilot.aiming !== replay) B.pilot.modeAction("mode-toggle");
-        const x = replay ? 25.38348 : D.x * 25.5 + D.z * across, z = replay ? 8.36988 : D.z * 25.5 - D.x * across;
-        B.pilot.navigate({ position: { x, y: replay ? 4.58241 - a.baseY : B.island.surfaceAt(x, z), z }, yaw: replay ? 13.77019 - Math.PI : Math.atan2(D.x, D.z) + Math.PI, pitch: replay ? 0.105 : 0.25, dist: 8 });
+        // Rotate the original combat replay with the crossing and preserve its offset from the first tread.
+        const turn = P.SITE.bearing - 3.625 / 12 * Math.PI * 2, shift = P.SITE.approachFrom - 19, start = P.SITE.approachFrom - 0.5;
+        const x = replay ? 25.38348 * Math.cos(turn) - 8.36988 * Math.sin(turn) + D.x * shift : D.x * start + D.z * across;
+        const z = replay ? 25.38348 * Math.sin(turn) + 8.36988 * Math.cos(turn) + D.z * shift : D.z * start - D.x * across;
+        B.pilot.navigate({ position: { x, y: replay ? 4.58241 - a.baseY : B.island.surfaceAt(x, z), z }, yaw: replay ? 13.77019 - Math.PI - turn : Math.atan2(D.x, D.z) + Math.PI, pitch: replay ? 0.105 : 0.25, dist: 8 });
         B.advance(0.2, 1 / 60);
         let stalled = 0, longest = 0, airborne = false;
         key("keydown", "w");
         // Stop at the bridge landing rather than running for the old walking
         // duration, which now carries the faster Ooga beyond the diagonal test lane.
-        for (let i = 0; i < 90 && a.root.position.x * D.x + a.root.position.z * D.z < 33; i++) {
+        for (let i = 0; i < 240 && a.root.position.x * D.x + a.root.position.z * D.z < 48; i++) {
           const p = a.root.position, before = p.x * D.x + p.z * D.z;
           B.advance(1 / 60, 1 / 60);
           stalled = p.x * D.x + p.z * D.z - before < 0.01 ? stalled + 1 : 0;
@@ -26014,7 +27061,7 @@ const hubRainforestSteps = { name: "rainforest bridge steps", why: "regression: 
         key("keyup", "w");
         const top = a.root.position.x * D.x + a.root.position.z * D.z, feet = a.root.position.y - a.baseY;
         key("keydown", "s");
-        for (let i = 0; i < 90 && a.root.position.x * D.x + a.root.position.z * D.z > 26; i++) {
+        for (let i = 0; i < 240 && a.root.position.x * D.x + a.root.position.z * D.z > 30; i++) {
           B.advance(1 / 60, 1 / 60); airborne ||= a.hop > 0.01;
         }
         key("keyup", "s");
@@ -26028,10 +27075,17 @@ const hubRainforestSteps = { name: "rainforest bridge steps", why: "regression: 
     let tails = 0;
     for (let i = 0; i < v.length; i += 3) if (v[i + 1] < -0.8 && (v[i + 2] < -0.1 || v[i + 2] > P.SITE.span + 0.1)) tails++;
     B.pilot.release(true); B.pilot.goPreset("pile");
-    return { rows, tails };
+    const landing = P.spot(B.island), deck = [];
+    for (let x = -P.SITE.width / 2; x <= P.SITE.width / 2 + 1e-6; x += 0.1) {
+      deck.push(B.island.surfaceAt(landing.bridgeX + D.z * x, landing.bridgeZ - D.x * x));
+    }
+    const sphere = BL.scenes.hub.debug.timechainIsland.place, west = BL.timechainModels.DIR;
+    const mirrored = Math.hypot(landing.bridgeX + west.x * sphere.rim, landing.bridgeZ - west.z * sphere.rim) < 1e-6
+      && P.SITE.approachFrom === sphere.approachFrom;
+    return { rows, tails, deck, mirrored };
   })()`);
-  record("rainforest approach: Oogas walk onto the bridge and back without stopping or jumping, including the reported W-S Bitcoin combat position", r.rows.every(row => row.top > 32 && row.bottom < 27 && row.feet > 5 && row.longest < 4 && !row.airborne), JSON.stringify(r.rows));
-  record("rainforest bridge: hanging vines end at the gateways instead of extending through the stair rock", r.tails === 0, JSON.stringify({ tails: r.tails }));
+  record("rainforest approach: Oogas walk onto the bridge and back without stopping or jumping, including the reported W-S Bitcoin combat position", r.rows.every(row => row.top > 47 && row.bottom < 31 && row.feet > 5 && row.longest < 4 && !row.airborne), JSON.stringify(r.rows));
+  record("rainforest bridge: the full deck meets the terrace mirrored from the Sphere and hanging vines end at the gateways", r.mirrored && r.tails === 0 && r.deck.every(y => y === 6.25), JSON.stringify(r));
 } };
 // The island opens Ooga Arcade with Space at its mouth; the Mempool is walked into.
 // A scene's construction slices run as real tasks while the fade holds black, so each step gives them one, as tourGo does.
@@ -26279,19 +27333,26 @@ const hubChalkboardReach = { name: "chalkboard reach", why: "rule: only an Ooga 
   // The room checks a writer's pose against chalk-board.js AT: it must be where the hub stands the board.
   const spot = await b.evaluate(`(() => { const c = BL.scenes.hub.debug.chalkboardAt, A = BL.chalkBoard.AT; return { at: [c.x, c.y, c.z, c.frontX, c.frontZ].map(v => +v.toFixed(3)), off: Math.hypot(c.x - A.x, c.z - A.z), rise: Math.abs(c.y - A.y), turn: Math.hypot(c.frontX - A.frontX, c.frontZ - A.frontZ) }; })()`);
   const placed = spot.off < 0.05 && spot.rise < 0.05 && spot.turn < 0.01;
-  const look = () => b.evaluate(`(() => ({ open: document.getElementById("chalk-modal").open, toast: ({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}}).textContent, act: document.getElementById("act").textContent.trim() }))()`);
+  const look = () => b.evaluate(`(() => ({
+    open: document.getElementById("chalk-modal").open,
+    toast: Array.from(document.querySelectorAll("#message-log .message-line:not([data-gone]) > span")).at(-1)?.textContent || "",
+    act: document.getElementById("act").textContent.trim()
+  }))()`);
   const tapAt = async (point) => { await b.click(point.x, point.y); await b.sleep(50); return look(); };
-  const farTap = await tapAt(await stand(5));
+  // Test just beyond writing reach on the roof. Five metres out is now
+  // down on the meadow, with the lip hiding the board from the camera.
+  const outside = 2.7;
+  const farTap = await tapAt(await stand(outside));
   await stand(1.3);
   const nearAct = await look();
   await b.key(" ");
   const spaced = await look();
   // Carried off while writing: the board closes on the next frame.
-  await stand(5);
+  await stand(outside);
   const carried = await look();
   const nearTap = await tapAt(await stand(1.3));
   await b.evaluate(`document.getElementById("chalk-close").click()`);
-  const point = await stand(5);
+  const point = await stand(outside);
   await b.evaluate(`(() => { __ooga.pilot.release(true); __ooga.advance(0.3, 1 / 60); })()`);
   const loose = await tapAt(point);
   record("chalkboard reach: a tap from afar or with no Ooga is refused with why, while at the board Space and a tap open it and being moved off closes it; the room's spot for the board is where the hub stands it",
@@ -27168,6 +28229,7 @@ const hubMirror = { name: "hub mirror", why: "rule: rifle shots and melee ripple
     const paused = room.feeds.every((f, i) => f.channel.id === beforePause[i]);
     cameras.setActive(true);
     const rotatingSource = room.feeds.find(f => f.channel.id === "bifrost.chamber").source;
+    const staged = room.feeds.some(f => f.preparing && !f.source && !cameras.ready(f));
     for (let i = 0; i < cameras.channels.length; i++) {
       const before = room.feeds.map(f => f.channel.id);
       cameras.update(BL.observatoryCameras.SWITCH_SECONDS + 0.1);
@@ -27181,7 +28243,7 @@ const hubMirror = { name: "hub mirror", why: "rule: rifle shots and melee ripple
     let privateRefused = false;
     try { BL.observatoryTimechain.create(B.renderer, 0); } catch { privateRefused = true; }
     B.advance(0.25, 1 / 60);
-    return { isolated, sharedFactory, sharedArcade, sharedHangar, livePose, staleHidden, stable, gradual, pending, paused, released, privateRefused,
+    return { isolated, staged, sharedFactory, sharedArcade, sharedHangar, livePose, staleHidden, stable, gradual, pending, paused, released, privateRefused,
       rotatedSourceReleased: rotatingSource.meshes.size === 0,
       publicOnly: !cameras.channels.some(c => c.id === "sphere-0"),
       all: cameras.channels.every(c => seen.has(c.id)), mounted: slots.every(g => assigned.has(g)) };
@@ -28351,13 +29413,19 @@ const hubJumbotron = { name: "hub jumbotron", why: "rule: the island rotation st
     const order = rows => BL.jumbotron.parseStats({ ...data, recent: rows }).recent.map(row => row.eventKey).join(",");
     const expected = types.flatMap(type => [type + "/a", type + "/b"]).join(",");
     const stableOrder = order(tied) === expected && order(tied.reverse()) === expected;
-    return { count: j.count, captions, wrapped, differs: plain !== drafted, stableOrder,
+    const atRim = j.node.position.x === 0 && j.node.position.z === B.island.radius - 1.5
+      && Math.abs(j.boardToWorld(j.canvas.width / 2, 54).x) < 1e-5
+      && B.island.surfaceAt(0, j.node.position.z) === 2.5
+      && j.node.scale.y === 2.6 && j.node.scale.x === 1.25 * j.node.scale.y
+      && Math.abs(j.boardToWorld(j.canvas.width / 2, 0).y - j.boardToWorld(j.canvas.width / 2, 108).y - 3.7752) < 1e-5
+      && Math.abs(j.node.position.y + BL.jumbotron.TOP * j.node.scale.y - 2.5 - 1.04 * (BL.scenes.hub.debug.copy.treetop - 2.5)) < 1e-5;
+    return { atRim, count: j.count, captions, wrapped, differs: plain !== drafted, stableOrder,
       filtered, ownerOnly, restoredOwner, bufferCreates, bufferDeletes, cycleStable, rewarm,
       stable: !!surfaceGeometry && surfaceNode.geometry === surfaceGeometry && surfaceGeometry.imageSurface.canvas === surfaceCanvas
         && surfaceGeometry.imageSurface.version > initialRevision };
   })()`);
   const orgBoards = ["commits", "prs", "reviews", "comments", "issues"].map((t) => "org · " + t);
-  record("hub jumbotron: the island rotates org activity, readers filter repositories, and attributed users appear once with saved alias selections restored", r.count === 7 && r.captions[0] === "Recent activity" && r.captions[1] === "Org totals" && orgBoards.every((c, i) => r.captions[2 + i] === c) && r.wrapped === "Recent activity" && r.filtered && r.ownerOnly && r.restoredOwner, JSON.stringify(r));
+  record("hub jumbotron: the south rim board rotates org activity, readers filter repositories, and attributed users appear once with saved alias selections restored", r.atRim && r.count === 7 && r.captions[0] === "Recent" && r.captions[1] === "Org totals" && orgBoards.every((c, i) => r.captions[2 + i] === c) && r.wrapped === "Recent" && r.filtered && r.ownerOnly && r.restoredOwner, JSON.stringify(r));
   record("hub jumbotron: equal-time recent events use merge, PR, commit, review, issue, comment priority and stable event keys", r.stableOrder, JSON.stringify({ stableOrder: r.stableOrder }));
   record("hub jumbotron: a draft PR changes the stable canvas ticker and exact chrome cycles without GPU buffer churn, including after records are pruned", r.differs && r.stable && r.bufferCreates === 0 && r.bufferDeletes === 0 && r.cycleStable && r.rewarm, JSON.stringify({ differs: r.differs, stable: r.stable, bufferCreates: r.bufferCreates, bufferDeletes: r.bufferDeletes, cycleStable: r.cycleStable, rewarm: r.rewarm }));
 } };
@@ -28366,7 +29434,9 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
   const read = () => b.evaluate(`Array.from(document.querySelectorAll('.board-floating[open]'), node => {
     const screen = node.querySelector('.board-screen'), r = node.getBoundingClientRect(), s = screen.getBoundingClientRect(), style = getComputedStyle(node);
     const visible = selector => { const e = node.querySelector(selector); return e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden'; };
+    const sign = node.querySelector('.panel-head h2 [data-sign]'), title = sign.querySelector('.sign').getBoundingClientRect();
     return { id: node.id, caption: node.querySelector('.board-caption').textContent,
+      team: sign.getAttribute('aria-label'), titled: title.width > 0 && title.width <= sign.parentElement.clientWidth && Math.abs(title.x + title.width / 2 - r.x - r.width / 2) < 1,
       head: visible('.panel-head'), foot: visible('.board-nav'), resize: visible('.board-resize'),
       paused: node.querySelector('.board-pause').getAttribute('aria-pressed') === 'true',
       canvasWidth: screen.width, canvasHeight: screen.height,
@@ -28395,7 +29465,7 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
     await Promise.all([down, b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [], timestamp: Date.now() / 1000 })]);
   };
   const move = async (id, x, y, blocked = false, selector = ".panel-head") => {
-    const from = selector === ".panel-head" ? await point(id, selector, 0.2, 0.05) : await point(id, selector);
+    const from = selector === ".panel-head" ? await point(id, selector, 0.2, 0.5) : await point(id, selector);
     const state = (await read()).find(row => row.id === id);
     const to = { x: from.x + x - state.x, y: from.y + y - state.y };
     const steps = blocked ? 1 : 4;
@@ -28418,13 +29488,22 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
   };
   const stateIs = (rows, expected) => rows.length === 2 && new Set(rows.map(row => row.caption)).size === 2 && rows.every(row => {
     const hidden = expected[row.caption];
-    return typeof hidden === "boolean" && row.head === !hidden && row.foot === !hidden && row.resize === !hidden
+    return typeof hidden === "boolean" && row.team === "Team Ooga Booga" && row.titled && row.head === !hidden && row.foot === !hidden && row.resize === !hidden
       && row.expanded === String(!hidden) && row.fits && (!hidden || row.transparent && row.through);
   });
   const first = await open();
-  await move(first, mobile ? 0 : 40, 80);
+  const banner = await b.evaluate("parseFloat(getComputedStyle(document.body).getPropertyValue('--banner-foot'))");
+  const home = await move(first, mobile ? 0 : 40, Math.max(80, banner));
   await press(first, ".board-screen", 0.03, 0.03);
   const hidden = (await read())[0];
+  const under = await move(first, hidden.x, -40, true, ".board-screen");
+  await press(first, ".board-screen");
+  const framed = (await read())[0];
+  record(`Oogatron ${mode}: both the bare display and the restored title stop below the equipment row`,
+    !under.head && Math.abs(under.screenY - banner) < 1 && framed.head && Math.abs(framed.y - banner) < 1,
+    JSON.stringify({ banner, under, framed }));
+  await move(first, home.x, home.y);
+  await press(first, ".board-screen");
   await move(first, hidden.x, hidden.y + 24, false, ".board-screen");
   await move(first, hidden.x, hidden.y, false, ".board-screen");
   await press(first, ".board-screen", 0.97, 0.97);
@@ -28440,7 +29519,7 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
   await press(second, ".board-nav [data-action='board-next']");
   await move(second, mobile ? 0 : 760, mobile ? 400 : 80);
   for (let pass = 0; pass < 2; pass++) {
-    const expected = { "Recent activity": pass === 0, "Org totals": pass === 1 };
+    const expected = { "Recent": pass === 0, "Org totals": pass === 1 };
     if (pass) for (const row of await read()) await press(row.id, ".board-screen");
     const before = await read();
     const saved = await untilPage(b, `(() => {
@@ -28459,7 +29538,7 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
     if (process.env.OOGATRON_SHOTS) await b.screenshot(join(process.env.OOGATRON_SHOTS, `oogatron-${mode}-${pass + 1}.png`));
   }
   if (!mobile) {
-    const row = (await read()).find(row => row.caption === "Recent activity");
+    const row = (await read()).find(row => row.caption === "Recent");
     await b.evaluate(`document.getElementById(${JSON.stringify(row.id)}).querySelector('.board-screen').focus()`);
     await b.key("Enter");
     const hidden = (await read()).find(entry => entry.id === row.id);
@@ -28467,18 +29546,18 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
     const shown = (await read()).find(entry => entry.id === row.id);
     record("Oogatron desktop: Enter and Space toggle the focused screen", !hidden.head && !hidden.foot && shown.head && shown.foot, JSON.stringify({ hidden, shown }));
   }
-  const neighbours = await read(), moving = neighbours.find(row => row.caption === "Recent activity"), fixed = neighbours.find(row => row.caption === "Org totals");
+  const neighbours = await read(), moving = neighbours.find(row => row.caption === "Recent"), fixed = neighbours.find(row => row.caption === "Org totals");
   const viewport = await b.evaluate("({ width: innerWidth, height: innerHeight })");
   const stopped = await move(moving.id, mobile ? moving.x : viewport.width - moving.width, mobile ? viewport.height : moving.y, true);
   const separate = stopped.screenX + stopped.screenWidth <= fixed.screenX + 0.02 || fixed.screenX + fixed.screenWidth <= stopped.screenX + 0.02
     || stopped.screenY + stopped.screenHeight <= fixed.screenY + 0.02 || fixed.screenY + fixed.screenHeight <= stopped.screenY + 0.02;
   const gap = mobile ? fixed.screenY - stopped.screenY - stopped.screenHeight : fixed.screenX - stopped.screenX - stopped.screenWidth;
-  record(`Oogatron ${mode}: a fast drag stops at the other black display with transparent controls`, separate && Math.abs(gap) < 1 && !fixed.head, JSON.stringify({ stopped, fixed }));
+  record(`Oogatron ${mode}: a fast drag stops at the other display with transparent controls`, separate && Math.abs(gap) < 1 && !fixed.head, JSON.stringify({ stopped, fixed }));
   if (!mobile) {
     await b.evaluate(`document.getElementById(${JSON.stringify(stopped.id)}).querySelector('.board-resize').focus()`);
     await b.key("ArrowRight");
     const resized = (await read()).find(row => row.id === stopped.id);
-    record("Oogatron desktop: resizing cannot grow the black display into its neighbour", resized.width === stopped.width && resized.x === stopped.x && resized.y === stopped.y, JSON.stringify(resized));
+    record("Oogatron desktop: resizing cannot grow the display into its neighbour", resized.width === stopped.width && resized.x === stopped.x && resized.y === stopped.y, JSON.stringify(resized));
   }
   await move(moving.id, moving.x, moving.y);
   await press(fixed.id, ".board-screen");
@@ -28489,9 +29568,16 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
     const wider = (await read())[0];
     record("Oogatron desktop: the side grip adds drawing space without stretching the rows or moving the opposite edge",
       wider.x === before.x && wider.width > before.width && wider.screenHeight === before.screenHeight
-        && wider.canvasWidth > before.canvasWidth && wider.canvasHeight === before.canvasHeight && wider.head, JSON.stringify({ before, wider }));
+        && wider.canvasWidth > before.canvasWidth && wider.canvasHeight === before.canvasHeight && wider.head && wider.titled, JSON.stringify({ before, wider }));
+    const corner = await point(before.id, ".sheet-corner-nw");
+    await b.drag(corner, { x: corner.x + 55, y: corner.y + 35 }, 4);
+    const smaller = (await read())[0];
+    record("Oogatron desktop: a corner drag keeps the far edges anchored and the title centered",
+      smaller.titled && smaller.width < wider.width && smaller.height < wider.height
+        && Math.abs(smaller.x + smaller.width - wider.x - wider.width) < 1
+        && Math.abs(smaller.y + smaller.height - wider.y - wider.height) < 1, JSON.stringify({ wider, smaller }));
   }
-  const edge = (await read()).find(row => row.caption === "Recent activity"), viewportHeight = await b.evaluate("innerHeight");
+  const edge = (await read()).find(row => row.caption === "Recent"), viewportHeight = await b.evaluate("innerHeight");
   await move(edge.id, edge.x, viewportHeight - (edge.screenY - edge.y + edge.screenHeight));
   await press(edge.id, ".board-screen");
   const docked = (await read()).find(row => row.caption === edge.caption);
@@ -28507,6 +29593,13 @@ const oogatronPopups = { name: "oogatron popups", why: "rule: Oogatron windows k
     await press(row.id, "[data-action='board-close']");
   }
   record(`Oogatron ${mode}: restored windows still close normally`, (await read()).length === 0);
+  await b.evaluate("BL.scenes.hub.debug.hud.openBoard(BL.scenes.hub.debug.jumbotron.rear)");
+  const [bridge] = await read();
+  await press(bridge.id, "[data-action='board-next']");
+  const [next] = await read();
+  record(`Oogatron ${mode}: the bridge reader keeps its team name when paging`,
+    bridge.team === "Team Bitcoin" && next.team === bridge.team && next.caption !== bridge.caption && bridge.titled && next.titled, JSON.stringify({ bridge, next }));
+  await press(bridge.id, "[data-action='board-close']");
 } };
 // A stationary mesh with the real Ooga damage path keeps weapon regressions
 // independent of the hub's decoration. Its object classification preserves
@@ -29775,11 +30868,17 @@ const sharedCameraRendering = { name: "shared camera rendering", why: "rule: gam
       const landmark = BL.bifrostGate.landmark(), arch = S.createNode({ geometry: landmark.stone }); S.addChild(root, arch);
       const small = BL.models.box({ w: 0.3, h: 0.3, d: 0.3, color: "#ffffff" }), speaker = S.createNode({ sightHidden: true }), mouth = S.createNode({ geometry: small });
       S.addChild(speaker, mouth); S.addChild(root, speaker); actor.visible = false;
+      const near = S.createNode({ geometry: small }); S.addChild(root, near);
       const archRows = [];
       for (const [name, x, y, shown] of [["lintel", 0.75, 5.5, false], ["tower", landmark.opening.half + 0.6, 2, false], ["opening", 0, landmark.opening.spring / 2, true], ["opening off centre", 0.75, landmark.opening.spring / 2, true]]) {
         Object.assign(camera.position, { x, y, z: 8 }); Object.assign(camera.target, { x, y, z: -3 }); Object.assign(speaker.position, { x, y, z: -3 });
+        Object.assign(near.position, { x: x + 0.45, y, z: 5 });
         B.renderer.render(root, camera, opts); visibility.begin();
-        archRows.push({ name, shown, visible: visibility.anchor({ root: speaker, parts: { head: mouth } }, {}) });
+        const front = visibility.anchor({ root: near, parts: { head: near } }, {});
+        const behind = { root: speaker, parts: { head: mouth } };
+        const second = visibility.anchor(behind, {});
+        visibility.begin();
+        archRows.push({ name, shown, front, second, visible: visibility.anchor(behind, {}) });
       }
       B.renderer.releaseGeometry(small);
       return { rows, archRows };
@@ -29789,7 +30888,7 @@ const sharedCameraRendering = { name: "shared camera rendering", why: "rule: gam
     const expected = r.name !== "covered";
     return r.visible === expected && (!expected || r.error < 0.002);
   }), JSON.stringify(anchors.rows));
-  record("speech anchors: the ₿IFRÖST arch's offset stone hides a speaker behind its lintel and towers, and one seen through the opening stays visible", anchors.archRows.length === 4 && anchors.archRows.every(r => r.visible === r.shown), JSON.stringify(anchors.archRows));
+  record("speech anchors: the ₿IFRÖST arch's offset stone hides a speaker behind its lintel and towers, and one seen through the opening stays visible", anchors.archRows.length === 4 && anchors.archRows.every(r => r.front && r.second === r.shown && r.visible === r.shown), JSON.stringify(anchors.archRows));
 } };
 
 const hubShoulderReplay = { name: "shoulder replay", why: "contract: supported shoulder replay links preserve camera, actor and equipment state", run: async (b) => {
@@ -32569,8 +33668,8 @@ const hubDistantEffects = { name: "hub distant effects", why: "rule: distant por
     }
     return { caveFields, factoryPlanes, factoryFields, portals, bridgeRested, bridgeResumed, projected, windowResumed, daylight, night, batches, horizon };
   })()`);
-  record("hub cave fields: every cave mouth has a tracked contact field, non-mirror fields are transparent, and the Arcade glyphs are red", state.caveFields.length === 8 && state.caveFields.every(row => row.contact && row.transparent && row.color), JSON.stringify(state.caveFields));
-  record("hub distant effects: all nine portal fields, including both Factory fields, and the bridge rest and resume locally while the paused window retains parallax", state.portals.length === 9 && state.factoryFields && state.portals.every(row => Object.values(row).every(Boolean)) && state.bridgeRested && state.bridgeResumed && state.projected && state.windowResumed, JSON.stringify({ factoryPlanes: state.factoryPlanes, portals: state.portals, bridgeRested: state.bridgeRested, bridgeResumed: state.bridgeResumed, projected: state.projected, windowResumed: state.windowResumed }));
+  record("hub cave fields: every cave mouth has a tracked contact field, non-mirror fields are transparent, and the Arcade glyphs are red", state.caveFields.length === 12 && state.caveFields.every(row => row.contact && row.transparent && row.color), JSON.stringify(state.caveFields));
+  record("hub distant effects: all thirteen portal fields, including both Factory fields, and the bridge rest and resume locally while the paused window retains parallax", state.portals.length === 13 && state.factoryFields && state.portals.every(row => Object.values(row).every(Boolean)) && state.bridgeRested && state.bridgeResumed && state.projected && state.windowResumed, JSON.stringify({ factoryPlanes: state.factoryPlanes, portals: state.portals, bridgeRested: state.bridgeRested, bridgeResumed: state.bridgeResumed, projected: state.projected, windowResumed: state.windowResumed }));
   record("hub distant effects: daytime and newly populated nighttime insects and embers keep valid visible poses, rest at distance and resume without a jump", state.daylight && state.night && state.batches.length >= 5 && state.batches.every(row => Object.values(row).every(Boolean)), JSON.stringify({ daylight: state.daylight, night: state.night, batches: state.batches }));
   record("hub distant effects: every horizon bird and all five boats keep moving from the pile and far away", state.horizon.length === 2 && state.horizon.every(row => row.birds.length === 2 && row.birds.reduce((n, batch) => n + batch.count, 0) === 32 && row.birds.every(batch => batch.initialized && batch.visible && batch.count === batch.moving) && row.sails.length === 5 && row.sails.every(boat => Object.values(boat).every(Boolean))), JSON.stringify(state.horizon));
   const water = await b.evaluate(`(() => {
@@ -32609,8 +33708,8 @@ const hubDistantEffects = { name: "hub distant effects", why: "rule: distant por
       const a = initial[i], b = initial[j];
       pairs.push({ a, b, sameLane: a.track === b.track, distance: Math.hypot(a.x - b.x, a.z - b.z) });
     }
-    const initialized = initial.length === 18 && [36, 40].every(radius => initial.filter(c => c.track === radius).length === 9)
-      && initial.every(c => Number.isFinite(c.radius) && Math.abs(c.radius - c.track) < 1e-8 && Number.isFinite(c.speed) && c.speed > 0);
+    const initialized = initial.length === 18 && [51, 55].every(radius => initial.filter(c => c.track === radius).length === 9)
+      && initial.every(c => c.inner > B.island.radius && Number.isFinite(c.radius) && Math.abs(c.radius - c.track) < 1e-8 && Number.isFinite(c.speed) && c.speed > 0);
     const out = { count: initial.length, initialized, persistent: true, decorative: true, horizontal: true, tangent: true,
       seconds: 0, laps: 0, radialDrift: 0, minHeight: Infinity, maxHeight: -Infinity, maxVerticalSpeed: 0,
       maxStep: 0, maxTravelExcess: 0, minGap: Infinity, spacingDrift: 0 };
@@ -32658,12 +33757,12 @@ const hubDistantEffects = { name: "hub distant effects", why: "rule: distant por
       D.advanceClouds(dt); sample(dt); out.seconds += dt;
     }
     out.laps = Math.min(...initial.map(c => c.turn / (Math.PI * 2)));
-    out.rings = [36, 40].map(radius => {
+    out.rings = [51, 55].map(radius => {
       const ring = initial.filter(c => c.track === radius && !c.speaker);
       return { radius, count: ring.length, minHeight: Math.min(...ring.map(c => c.minY)), maxHeight: Math.max(...ring.map(c => c.maxY)),
         maxVerticalSpeed: Math.max(...ring.map(c => c.maxVerticalSpeed)),
-        eachCloudDips: ring.every(c => c.minY < (radius === 36 ? -3.9 : 2.1)),
-        eachCloudRises: ring.every(c => c.maxY > (radius === 36 ? 1.9 : 10.9)) };
+        eachCloudDips: ring.every(c => c.minY < (radius === 51 ? -3.9 : 2.1)),
+        eachCloudRises: ring.every(c => c.maxY > (radius === 51 ? 1.9 : 10.9)) };
     });
     out.treetop = Math.max(BL.terrain.MAX_HEIGHT, ...B.props.filter(o => o.prop === "tree").map(o =>
       o.node.position.y + BL.scene.boundsOf(o.node.geometry).max[1] * o.node.scale.y));
@@ -32686,11 +33785,11 @@ const hubDistantEffects = { name: "hub distant effects", why: "rule: distant por
     } finally { P.release(true); P.goPreset("pile"); B.advance(0.1, 1 / 60); }
     return out;
   })()`);
-  record("hub distant effects: all 18 decorative clouds keep size, orbit and spacing for two full laps, carry no benches (speakers sit only in a hosted chat's copy), every cloud in its inner -4..2m or outer 2..11m height band, stay horizontal and tangent, and never become collision surfaces", clouds.initialized && clouds.persistent && clouds.decorative && clouds.horizontal && clouds.tangent
+  record("hub distant effects: all 18 decorative clouds keep size, orbit and spacing for two full laps, carry no benches, every cloud in its inner -4..2m or outer 2..11m height band, stay horizontal and tangent, and never become collision surfaces", clouds.initialized && clouds.persistent && clouds.decorative && clouds.horizontal && clouds.tangent
     && clouds.seconds > 145 && clouds.laps >= 2 && clouds.radialDrift < 1e-8
     && clouds.rings.length === 2 && clouds.rings.every(ring => ring.eachCloudDips && ring.eachCloudRises
-      && ring.minHeight >= (ring.radius === 36 ? -4 : 2) && ring.maxHeight <= (ring.radius === 36 ? 2 : 11)
-      && ring.maxVerticalSpeed <= (ring.radius === 36 ? 0.2 : 0.25))
+      && ring.minHeight >= (ring.radius === 51 ? -4 : 2) && ring.maxHeight <= (ring.radius === 51 ? 2 : 11)
+      && ring.maxVerticalSpeed <= (ring.radius === 51 ? 0.2 : 0.25))
     && clouds.speakers.length === 0 && clouds.rings.every(ring => ring.count === 9)
     && clouds.maxTravelExcess < 1e-7 && clouds.minGap > 0 && clouds.spacingDrift < 1e-8
     && clouds.cutaway?.selected && clouds.cutaway.view === "shoulder" && clouds.cutaway.combat && !clouds.cutaway.active && clouds.cutaway.mix === 0 && clouds.cutaway.heights
@@ -32764,7 +33863,7 @@ scene("hub", { label: "island layout guest cast", query: "pos=0&net=0", opts: { 
   }
 }] });
 // The server's island world runs on tables baked from the hub (scripts/island-layout.mjs): they must be the hub's own.
-scene("hub", { label: "island layout", query: "pos=0&net=0", steps: [{
+scene("hub", { label: "island layout", query: "pos=0&net=0", opts: { initScript: activeCastInit() }, steps: [{
   name: "island layout", why: "rule: the server's island world runs on the hub's own fire seats, spots, work places and paths, so its Oogas stand where a page's would", run: async (b) => {
     const same = await b.evaluate(`JSON.stringify(BL.scenes.hub.debug.routineLayout()) === JSON.stringify(BL.islandLayout)`);
     record("island layout: src/js/island-layout.js matches the hub it was baked from (run node scripts/island-layout.mjs when it does not)", same);
@@ -32839,13 +33938,28 @@ scene("hub", { label: "island layout", query: "pos=0&net=0", steps: [{
 // a chat choosing the zone the Ooga stands in, a host's queue and tile menu, End chat, and a listener's request taken up
 // through the invite card. While the visitor is in a chat the room is told (`call`) and the Ooga carries the in-a-chat
 // mark; leaving ends it. Every pop-up stays on screen and joins the pad's menu layers. Saved to untracked/obl-chats.
+// Exercise both public share buttons with browser destinations intercepted locally.
+const sharedRoomLink = (b) => b.evaluate(`(async () => {
+  let shared = "", copied = "";
+  const previous = Object.getOwnPropertyDescriptors(navigator);
+  try {
+    Object.defineProperty(navigator, "share", { configurable: true, value: async (data) => { shared = data.url; } });
+    document.querySelector(".hc-share").click();
+    Object.defineProperty(navigator, "share", { configurable: true, value: null });
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text) => { copied = text; } } });
+    document.querySelector(".hc-alone-share").click();
+    return copied === shared ? copied : "";
+  } finally {
+    for (const key of ["share","clipboard"]) if (previous[key]) Object.defineProperty(navigator,key,previous[key]); else delete navigator[key];
+  }
+})()`);
 const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone" : "hosted chats island", why: "rule: the island's Ooga Chat tab lists hosted chats and runs them as a call through the views Ooga Chat shares, so a host can run a chat and a listener can be brought on stage from the island", run: async (b) => {
   const shots = join(root, "untracked", "obl-chats"), w = phone ? 390 : 1280;
   mkdirSync(shots, { recursive: true });
   const now = () => b.evaluate(`(() => { const q = (s) => document.querySelector(s), shown = (s) => [...document.querySelectorAll(s)].filter((e) => !e.hidden && e.offsetParent);
     const pop = q(".hc-pop"), r = pop && !pop.hidden ? pop.getBoundingClientRect() : null, d = q("dialog.hc-preview"), dr = d && d.open ? d.getBoundingClientRect() : null;
     return { space: q("#cloud-panel").dataset.space || "", rows: shown(".hc-chat-row").length, title: q(".hc-room-title")?.textContent || "", chip: shown(".hc-requests").map((e) => e.textContent).join(),
-      foot: shown("#cloud-panel .cloud-foot-actions > *").map((e) => e.textContent).join(), invite: shown(".hc-invite").length, focus: (document.activeElement?.textContent || "").trim().slice(0, 40),
+      reading: !!shown("#cloud-messages").length, foot: shown("#cloud-panel .cloud-foot-actions > *").map((e) => e.textContent).join(), invite: shown(".hc-invite").length, focus: (document.activeElement?.textContent || "").trim().slice(0, 40),
       menu: [...document.querySelectorAll('.hc-pop [role="menuitem"]:not(.hc-pop-cancel)')].map((e) => e.textContent).join(), cancel: !!document.querySelector(".hc-pop .hc-pop-cancel"), queue: [...document.querySelectorAll(".hc-queue-row button")].map((e) => e.getAttribute("aria-label")).join(),
       popInside: !r || r.left >= 0 && r.right <= innerWidth + 1 && r.top >= 0 && r.bottom <= innerHeight + 1, layer: !!(BL.padFocus && BL.padFocus.open()), call: BL.net.state.call,
       toast: q("#message-log li:last-child:not([data-gone]) span")?.textContent || "", tiles: [...document.querySelectorAll("#cloud-roster .cloud-tile")].map((t) => t.getAttribute("aria-label")).join(" | "), wide: document.documentElement.scrollWidth > innerWidth + 1,
@@ -32865,6 +33979,11 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   const press = (selector, words) => b.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.textContent === ${JSON.stringify(words)}).click()`);
   const row = (n) => b.evaluate(`document.querySelectorAll(".hc-chat-row")[${n}].click()`);
   const until = async (test, ms = 8000) => { let at; for (let t = 0; t < ms && !test(at = await now()); t += 200) await b.sleep(200); return at; };
+  const showStage = async () => {
+    const first = await until((s) => s.reading);
+    await press("#cloud-panel .cloud-views button", "Stage");
+    return first.reading;
+  };
   await b.evaluate(`document.getElementById("cloud-tab").click()`);
   const list = await until((s) => s.rows === 2);
   await b.screenshot(join(shots, `list-${w}.png`));
@@ -32874,7 +33993,9 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
     zones: [...document.querySelectorAll(".hc-zone-card")].map((c) => c.dataset.zone + ":" + c.getAttribute("aria-checked")).join() })`);
   await b.screenshot(join(shots, `start-${w}.png`));
   await click('.hc-start button[type="submit"]');
+  await showStage();
   const hosting = await until((s) => s.chip === "Requests 2");
+  const voiceLink = await sharedRoomLink(b);
   // The island's own Join voice leaves a chat for the island's voice, but a host steps down only by handing it over:
   // for them it keeps the chat and says so.
   await b.evaluate(`BL.voice.toggle()`);
@@ -32903,7 +34024,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   const cohosted = await until((s) => s.toast === "sample-pebble is co-host now" && /sample-pebble, co-host, speaking/.test(s.tiles));
   await tileMenu("sample-pebble");
   const cohostMenu = await now();
-  await pick("Make speaker");
+  await pick("Remove co-host privileges");
   const madeSpeaker = await until((s) => /sample-pebble, speaking/.test(s.tiles));
   await tileMenu("sample-pebble");
   await pick("Make co-host");
@@ -32950,7 +34071,9 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   await row(0);
   await until((s) => !!s.preview);
   await press("dialog.hc-preview button", "Join as listener");
+  const openedMessages = await showStage();
   const joined = await until((s) => s.space === "on" && s.tiles.length > 0);
+  const liveLink = await sharedRoomLink(b);
   await b.screenshot(join(shots, `order-${w}.png`));
   await click(".hc-leave");
   await until((s) => s.space === "list" && s.rows === 2);
@@ -32958,6 +34081,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   await row(0);
   await until((s) => !!s.preview);
   await click("dialog.hc-preview .hc-join-speaker");
+  await showStage();
   const requested = await until((s) => s.foot.includes("Requested · Cancel"));
   const invited = await until((s) => s.invite === 1);
   await b.screenshot(join(shots, `invite-${w}.png`));
@@ -32969,6 +34093,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   await row(1);
   await until((s) => !!s.preview && s.preview.tag);
   await click("dialog.hc-preview .hc-join-speaker");
+  await showStage();
   const openSpeaking = await until((s) => s.foot.includes("Leave voice"));
   await b.screenshot(join(shots, `open-tag-${w}.png`));
   // Its host offers co-hosting: the card, Accept (a co-host on stage), Leave voice (the card again), Accept again.
@@ -32984,7 +34109,8 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   await click(".hc-leave");
   const left = await until((s) => s.space === "list");
   const ok = { list: list.space === "list" && list.rows === 2 && !list.call,
-    dialog: dialog.open && dialog.title.endsWith("'s chat") && dialog.zones === "none:false,main:true,dsb:false" && dialog.layer,
+    dialog: dialog.open && dialog.title.endsWith("'s chat") && dialog.zones === "none:true,live:false" && dialog.layer,
+    links: voiceLink === "https://ooga.chat/fixtureStarted01" && liveLink === "https://ooga.chat/fixtureChatOak01",
     hosting: hosting.space === "on" && hosting.call && hosting.foot.includes("End chat") && /asked to speak/.test(hosting.toast) && hosting.chipBeside
       && hosting.names === "sample-contributor,sample-pebble,sample-otter,sample-heron",
     islandJoin: islandJoin.space === "on" && islandJoin.call && /hosting a chat/.test(islandJoin.toast),
@@ -32995,194 +34121,136 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
     ended: ended.space === "list" && !ended.call && ended.toast === "The chat ended",
     preview: preview.preview.title === "Sample Oak's chat" && preview.preview.stage === "sample-oak,sample-fern,sample-reed" && /4 listening · 2 waiting to speak/.test(preview.preview.count)
       && preview.preview.inside && !preview.preview.tag && preview.layer && !cancelled.preview && cancelled.focus.startsWith("Sample Oak's chat"),
-    joined: joined.title === "Sample Oak's chat" && joined.foot.includes("Request to speak") && /co-host/.test(joined.tiles)
+    joined: openedMessages && joined.title === "Sample Oak's chat" && joined.foot.includes("Request to speak") && /co-host/.test(joined.tiles)
       && joined.names === "sample-oak,sample-fern,sample-reed,sample-wren,sample-kite,sample-lark,sample-heron,sample-contributor" && /sample-wren, listening(,| \|)/.test(joined.tiles) && /sample-fern, co-host, speaking, reconnecting/.test(joined.tiles),
     requested: requested.space === "on" && requested.invite === 0, invited: invited.invite === 1 && invited.focus === "Start speaking", speaking: speaking.invite === 0 && speaking.call,
     openStage: openSpeaking.invite === 0 && openSpeaking.openTag === 1 && openSpeaking.foot.includes("Speak") === false,
-    cohosting: /sample-pebble, co-host, speaking/.test(cohosted.tiles) && cohostMenu.menu === "View profile,Move to listener,Make speaker,Make host,Remove from chat"
+    cohosting: /sample-pebble, co-host, speaking/.test(cohosted.tiles) && cohostMenu.menu === "View profile,Move to listener,Remove co-host privileges,Make host,Remove from chat"
       && /sample-pebble, speaking/.test(madeSpeaker.tiles) && !/sample-pebble, co-host/.test(madeSpeaker.tiles),
     slotsFull: full.disabled === "Make co-host" && full.why === "All 3 co-host slots are taken" && full.popInside && !/heron[^|]*co-host/.test(withdrawn.tiles),
     offer: offer.offerHead === "The host invited you to co-host" && offer.focus === "Accept" && offer.offerInside && offer.layer && /\(you\), co-host, speaking/.test(cohosting.tiles),
     offerAgain: offerAgain.offerHead === "You left the stage. Rejoin as co-host?" && /\(you\), listening, invited to co-host/.test(offerAgain.tiles) && offerAgain.offerInside && rejoined.foot.includes("Leave voice"),
     left: left.space === "list" && !left.call, fits: [list, hosting, queue, menu, invited, preview].every((s) => !s.wide) };
-  record(`island hosted chats${phone ? " (390 px)" : ""}: the cloud tab lists the chats, previews one's stage before joining, starts one from the dialog with the Ooga's zone chosen, runs its queue, open stage and tile menu as host (the island's own Join voice keeping the chat and saying why), offers co-hosting (accepted, made a speaker, the three slots filled so Make co-host is dimmed with its reason, an offer withdrawn), removes someone and lets them back, and ends it, with the Requests chip right of the zone tag and the roster in the chat's order; joining as a listener, as a speaker on a closed stage (asking, then the invite card) and on an open one (straight to speaking, then its host's co-host offer accepted onto the stage, back as the co-host leaves voice and accepted again), the room told of the call and every pop-up on screen and in the pad's layers`,
+  record(`island hosted chats${phone ? " (390 px)" : ""}: the cloud tab lists the chats, previews one's stage before joining, starts one from the dialog with Voice Only chosen, runs its queue, open stage and tile menu as host (the island's own Join voice keeping the chat and saying why), offers co-hosting (accepted, made a speaker, the three slots filled so Make co-host is dimmed with its reason, an offer withdrawn), removes someone and lets them back, and ends it, with the Requests chip right of the zone tag and the roster in the chat's order; joining as a listener, as a speaker on a closed stage (asking, then the invite card) and on an open one (straight to speaking, then its host's co-host offer accepted onto the stage, back as the co-host leaves voice and accepted again), the room told of the call and every pop-up on screen and in the pad's layers`,
     Object.values(ok).every(Boolean), JSON.stringify({ ok, list, dialog, hosting, opened, queue, menu, preview: preview.preview, joined, requested, invited, speaking, openSpeaking, left, cohosted, cohostMenu, madeSpeaker, full, withdrawn, offer, cohosting, offerAgain, rejoined }));
 } });
-// Rule (docs/ooga-chat-hosts.md, "The island view"; island-view.js): on the island page too, a chat with speakers
-// walking its island shows the island view at the top of the chat, each walker's face ringed where the baked matrix puts
-// them; the chat's places come only while it can be seen (another tab stops them). The island page is the island
-// already, so its view is the flat map alone: no 3D view, no WebGL context of its own, nothing to toggle.
-const hostedIslandView = (phone) => ({ name: phone ? "hosted chats island view phone" : "hosted chats island view", why: "rule: a chat's island view shows its walking speakers where they stand, asks for their places only while it can be seen, and keeps to the flat map on the island", run: async (b) => {
-  const shots = join(root, "untracked", "island-view"), w = phone ? 390 : 1280;
-  mkdirSync(shots, { recursive: true });
-  const now = () => b.evaluate(`(() => { const v = [...BL.islandView.open][0], stage = document.querySelector("#cloud-panel .iv-stage"), strip = document.querySelector("#cloud-panel .hc-room-strip");
-    const map = document.querySelector("#cloud-panel .iv-map"), V = BL.islandViewData.main, live = stage?.dataset.live === "on", faces = [];
-    if (v && map && strip && !strip.hidden && map.getBoundingClientRect().width > 0) {
-      const r = map.getBoundingClientRect(), k = map.width / r.width, fit = Math.min(r.width / V.w, r.height / V.h), ox = (r.width - V.w * fit) / 2, oy = (r.height - V.h * fit) / 2;
-      // Read from a copy made for reading, never the page's own canvas.
-      const copy = document.createElement("canvas"), g = copy.getContext("2d", { willReadFrequently: true });
-      copy.width = map.width; copy.height = map.height; g.drawImage(map, 0, 0);
-      for (const f of v.placed()) {
-        const p = BL.islandView.project(V, f.world.x, f.world.y, f.world.z, {}), x = live ? f.x : ox + p.x * fit, y = live ? f.y : oy + p.y * fit;
-        const d = g.getImageData(Math.max(0, Math.round((x - 18) * k)), Math.round(y * k), Math.round(36 * k), 1).data;
-        let green = 0;
-        for (let i = 0; i < d.length; i += 4) if (d[i + 1] > 150 && d[i] < 90 && d[i + 2] < 130) green++;
-        faces.push({ off: Math.round(Math.hypot(f.x - x, f.y - y) * 10) / 10, green });
-      }
-    }
-    return { shown: !!strip && !strip.hidden, live: stage?.dataset.live || "", seq: v ? v.walks.seq : 0, count: v ? v.walks.count : 0, faces, gl: !!document.querySelector("#cloud-panel .iv-gl"),
-      wide: document.documentElement.scrollWidth > innerWidth + 1, room: BL.chatCall.room ? BL.chatCall.room.title : "" }; })()`);
-  const until = async (test, ms = 10000) => { let at; for (let t = 0; t < ms && !test(at = await now()); t += 200) await b.sleep(200); return at; };
-  if (await b.evaluate(`!!BL.chatCall.room`)) { await b.evaluate(`BL.chatCall.leave()`); await b.sleep(300); }
-  // The Ooga Chat tab, opened unless it shows already (a press on the open tab would fold the panel away).
-  if (!await b.evaluate(`BL.sheet.visible(document.getElementById("cloud-panel"))`)) await b.evaluate(`document.getElementById("cloud-tab").click()`);
-  await b.sleep(600);
-  await b.evaluate(`document.querySelectorAll(".hc-chat-row")[0].click()`);
-  await b.sleep(600);
-  await b.evaluate(`[...document.querySelectorAll("dialog.hc-preview button")].find((e) => e.textContent === "Join as listener").click()`);
-  const map = await until((s) => s.shown && s.count === 2 && s.faces.length === 2 && s.faces.every((f) => f.green > 0));
-  await b.screenshot(join(shots, `island-map-${w}.png`));
-  // Another tab (Contributing Oogas, there signed in or out): the chat's places stop; back to Ooga Chat, they come again.
-  await b.evaluate(`document.getElementById("sheet-toggle").click()`);
-  await b.sleep(400);
-  const hidden = (await now()).seq;
-  await b.sleep(1500);
-  const paused = (await now()).seq;
-  await b.evaluate(`document.getElementById("cloud-tab").click()`);
-  const resumed = await until((s) => s.seq > paused);
-  const flat = await b.evaluate(`({ mode: [...BL.islandView.open][0].mode, toggle: !!document.querySelector("#cloud-panel .iv-live"), full: !document.querySelector("#cloud-panel .iv-full-button")?.hidden })`);
-  await b.evaluate(`window.__ivLast = [...BL.islandView.open][0]`);
-  await b.evaluate(`document.querySelector(".hc-leave").click()`);
-  const left = await until((s) => !s.shown && !s.room);
-  await b.sleep(300);
-  // A view closed while it shows and draws stops drawing for good.
-  // With the island's own picture, as the page gives it: a view with nothing to show yet only waits (`waiting`).
-  await b.evaluate(`window.__ivLone = BL.islandView.create({ picture: BL.islandViewArt.main, faceOf: () => "" });
-    document.body.append(__ivLone.node);
-    __ivLone.walk({ type: "walk", seq: 1, p: ["gh:1", 1, 2, 3, 0] });
-    __ivLone.update({ place: true, rows: [{ id: "gh:1", display: "A", login: "a", walking: true }], talking: [], speaking: false, self: null, active: true })`);
-  for (let t = 0; t < 3000 && !await b.evaluate(`__ivLone.drawing`); t += 100) await b.sleep(100);
-  const drewAlone = await b.evaluate(`__ivLone.drawing`);
-  await b.evaluate(`__ivLone.dispose()`);
-  await b.sleep(300);
-  const stopped = drewAlone && await b.evaluate(`!__ivLone.drawing && !window.__ivLast.drawing`);
-  const ok = { stopped, map: map.shown && map.live === "flat" && map.faces.every((f) => f.off < 1 && f.green > 0) && !map.gl && !map.wide,
-    paused: hidden === paused && paused > 0, resumed: resumed.seq > paused, flat: flat.mode === "flat" && !flat.toggle && !flat.full, left: !left.shown };
-  record(`island hosted chats island view${phone ? " (390 px)" : ""}: a chat with speakers walking its island shows the map with each walker's face ringed where the baked matrix puts them, asks for their places only while it can be seen, keeps to the flat map (no 3D view or full screen on the island, which is the island already), and stops drawing once disposed`,
-    Object.values(ok).every(Boolean), JSON.stringify({ ok, map, paused: [hidden, paused], resumed: resumed.seq, flat }));
-} });
-// Rule (docs/ooga-chat-hosts.md, "Open for the second PR"; chat-copy.js): a speaker in a Main Island chat walks their
-// own Ooga to the chat's copy and back. The page is a file, which never connects by itself, so its own net.js is handed
-// an account and a fake socket here: Go there tells the island `travel`, closes it clean and opens the chat's
-// `/api/chats/<id>/world`; on the copy's welcome the Ooga stands beside the pile with every NPC and gorilla put away,
-// every open cave mouth sealed and the island's own Join voice out of sight; the copy's clouds seat its speakers a bench
-// at a time on clouds that never fly under the treetops; Leave, and a kick from the copy, bring it back to exactly the
-// spot it left with the island as it was. Saved to untracked/obl-copies.
-const hostedChatCopy = (phone) => ({ name: phone ? "hosted chat copy phone" : "hosted chat copy", why: "rule: a chat's speakers walk their own Oogas into the chat's copy of Main Island and back, the island's NPCs and doors put away while they are there", run: async (b) => {
-  const shots = join(root, "untracked", "obl-copies"), w = phone ? 390 : 1280;
-  mkdirSync(shots, { recursive: true });
-  await b.evaluate(`(() => {
-    const F = window.__copyFixture = { sockets: [] };
-    window.WebSocket = class { static CONNECTING = 0; static OPEN = 1; static CLOSING = 2; static CLOSED = 3;
-      constructor(url) { this.url = url; this.readyState = 1; this.sent = []; F.sockets.push(this); } send(v) { this.sent.push(v); } close(code) { this.readyState = 3; this.closeCode = code; } };
-    F.welcome = (i, extra) => F.sockets[i] && F.sockets[i].onmessage({ data: JSON.stringify({ t: "welcome", you: { id: 71 }, now: Date.now(), players: [], ...extra }) });
-    F.say = (i, msg) => F.sockets[i] && F.sockets[i].onmessage({ data: JSON.stringify(msg) });
-    BL.net.state.me = { id: 71, login: "w-s-bitcoin", display: "w-s-bitcoin" };
-    BL.net.state.backend = true;
-    BL.net.rejoin();
-    F.welcome(0, { features: ["call-v1", "travel-v1", "react-v1"] });
-  })()`);
-  const now = () => b.evaluate(`(() => { const g = document.querySelector(".hc-go"), H = BL.scenes.hub.debug, cave = __ooga.pilot.player, p = cave && cave.root.position;
-    const others = __ooga.crew.list.filter((c) => c !== __ooga.crew.player);
-    return { go: g && !g.hidden ? { text: g.textContent, disabled: g.disabled, title: g.title } : null, phase: BL.chatCopy.phase, chat: BL.chatCall.room ? BL.chatCall.room.id : "",
-      sockets: __copyFixture.sockets.map((s) => ({ url: s.url, closed: s.closeCode || 0, travel: s.sent.filter((m) => m === '{"t":"travel"}').length })),
-      on: H.copy.on, seals: H.copy.seals, at: p ? [p.x, p.y - cave.baseY, p.z] : null, shown: !!cave && cave.root.visible, npcs: others.filter((c) => c.root.visible).length,
-      gorillas: __ooga.clankers.list.filter((e) => e.root.visible).length, voice: !document.getElementById("account-voice").hidden, target: BL.net.state.target,
-      benches: H.copy.benches, treetop: H.copy.treetop, tess: H.tess.root.visible }; })()`);
-  const until = async (test, ms = 15000) => { let at; for (let t = 0; t < ms && !test(at = await now()); t += 150) await b.sleep(150); return at; };
-  const click = (selector) => b.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
-  await b.evaluate(`document.getElementById("cloud-tab").click()`);
-  await b.sleep(600);
-  await click(".hc-chats-head .foot-primary");
-  await b.sleep(300);
-  await click('.hc-start button[type="submit"]');
-  const ready = await until((s) => !!s.go && !s.go.disabled);
-  const fits = await b.evaluate(`(() => { const g = document.querySelector(".hc-go"); g.scrollIntoView({ block: "nearest" }); const r = g.getBoundingClientRect(), stage = g.closest(".iv-stage").getBoundingClientRect();
-    // Go there stands on the island view, inside its stage; on a phone the footer's buttons (Unmute, the microphone
-    // picker, Join voice, End chat) on one row by their middles (the picker is a touch target taller), its links over them.
-    const tops = [...document.querySelectorAll("#cloud-panel .cloud-foot .foot-button")].filter((e) => !e.hidden && e.offsetParent).map((e) => { const q = e.getBoundingClientRect(); return Math.round(q.top + q.height / 2); });
-    return r.width > 0 && r.left >= stage.left - 1 && r.right <= stage.right + 1 && r.bottom <= stage.bottom + 1 && r.right <= innerWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1
-      && (innerWidth >= 480 || tops.length >= 2 && new Set(tops).size === 1); })()`);
-  await b.sleep(200);
-  await b.screenshot(join(shots, `go-there-${w}.png`));
-  const home = ready.at, chat = ready.chat;
-  // The beams draw nothing under reduced motion, which the suite emulates: shown for these pictures alone.
-  await b.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
-  await click(".hc-go");
-  await b.sleep(330);
-  await b.screenshot(join(shots, `beam-out-${w}.png`));
-  const gone = await until((s) => s.sockets.length === 2);
-  await b.evaluate(`__copyFixture.welcome(1, { features: ["call-v1", "copy-v1", "cloud-seats-v2", "react-v1"], copy: { chat: ${JSON.stringify(chat)}, zone: "main" } })`);
-  await b.sleep(300);
-  await b.screenshot(join(shots, `beam-in-${w}.png`));
-  const there = await until((s) => s.phase === "there");
-  await b.sleep(400);
-  await b.screenshot(join(shots, `copy-pile-${w}.png`));
-  await b.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
-  // From the Ooga's own eyes, a sealed cave mouth, then the speakers on the copy's clouds.
-  await b.evaluate(`__ooga.pilot.enterClose()`);
-  const mouth = await b.evaluate(`(() => { const p = __ooga.pilot.player.root.position, ms = BL.scenes.hub.debug.copy.mouths();
-    return ms.find((m) => m.id === "c3") || ms[0]; })()`);
-  await b.evaluate(`BL.pilot.turnToward(${mouth.x}, ${mouth.floor + 1.5}, ${mouth.z})`);
-  await b.sleep(1600);
-  await b.screenshot(join(shots, `copy-sealed-${w}.png`));
-  // Every open mouth is a wall in the copy; open ground is not.
-  const barred = await b.evaluate(`(() => { const C = BL.scenes.hub.debug.copy;
-    const cross = (m) => C.barred(m.x + m.sr * 3, m.z + m.cr * 3, m.x - m.sr, m.z - m.cr, m.floor);
-    return { mouths: C.mouths().filter((m) => !m.headquarters).map(cross), hq: C.mouths().filter((m) => m.headquarters).map(cross), open: C.barred(2, 1, 2.5, 1, 0) }; })()`);
-  // Seven speakers on the copy's clouds, one with no Ooga of their own: three benches, filled a bench at a time.
-  await b.evaluate(`(() => { const names = __ooga.crew.list.map((c) => c.traits.name).filter((n) => n !== "w-s-bitcoin").slice(0, 6);
-    const clouds = names.map((character, i) => ({ id: "gh:" + (1001 + i), character, zone: "main", seat: "main-cloud-" + (i + 1), seatRevision: "cloud-seats-v2", login: character, display: character, lease: 1, mic: "on" }));
-    clouds.push({ id: "x:5551", character: "guest/x-sample", zone: "main", seat: "main-cloud-7", seatRevision: "cloud-seats-v2", login: "sample", display: "Sample", lease: 1, mic: "on" });
-    __copyFixture.say(1, { t: "clouds", v: 1, revision: 1, clouds }); })()`);
-  await b.sleep(500);
-  const seated = await now();
-  const spot = await b.evaluate(`(() => { const o = { x: 0, y: 0, z: 0 }; return BL.scenes.hub.debug.copy.cloudSpot("x:5551", o) ? o : null; })()`);
-  if (spot) { await b.evaluate(`BL.pilot.turnToward(${spot.x}, ${spot.y + 1}, ${spot.z})`); await b.sleep(1600); }
-  await b.screenshot(join(shots, `copy-clouds-${w}.png`));
-  await b.evaluate(`__ooga.pilot.exitClose()`);
-  await click(".hc-go");
-  const back = await until((s) => s.phase === "idle" && s.sockets.length === 3);
-  await b.evaluate(`__copyFixture.welcome(2, { features: ["call-v1", "travel-v1", "react-v1"] })`);
-  await b.sleep(400);
-  await b.screenshot(join(shots, `home-${w}.png`));
-  // Again, sent home by the copy this time.
-  await until((s) => !!s.go && !s.go.disabled && s.go.text === "Join on island");
-  await click(".hc-go");
-  await until((s) => s.sockets.length === 4);
-  await b.evaluate(`__copyFixture.welcome(3, { features: ["call-v1", "copy-v1", "react-v1"], copy: { chat: ${JSON.stringify(chat)}, zone: "main" } })`);
-  await until((s) => s.phase === "there");
-  await b.evaluate(`__copyFixture.say(3, { t: "kick", reason: "stage" })`);
-  const kicked = await until((s) => s.phase === "idle");
-  const near = (a, c) => !!a && !!c && Math.hypot(a[0] - c[0], a[1] - c[1], a[2] - c[2]) < 0.05;
-  const ok = { ready: ready.go.text === "Join on island" && ready.voice && ready.npcs > 0, fits,
-    went: gone.sockets[0].travel === 1 && gone.sockets[0].closed === 1000 && gone.sockets[1].url.endsWith(`/api/chats/${chat}/world`),
-    there: there.on && there.seals > 0 && there.npcs === 0 && there.gorillas === 0 && there.shown && !there.voice && !there.tess && ready.tess && Math.hypot(there.at[0], there.at[2]) < 9 && there.go.text === "Go back",
-    sealed: barred.mouths.length > 0 && barred.mouths.every(Boolean) && barred.hq.length > 0 && !barred.hq.some(Boolean) && !barred.open,
-    clouds: seated.benches.length === 11 && seated.benches.slice(0, 3).every((c) => c.bench) && seated.benches.slice(3).every((c) => !c.bench)
-      && seated.benches.every((c) => c.bottom >= seated.treetop + 1.5 && c.radius === seated.benches[0].radius) && !!spot,
-    back: near(back.at, home) && !back.on && back.seals === 0 && back.npcs > 0 && back.tess && back.sockets[1].closed === 1000 && back.sockets[2].url.endsWith("/room") && back.target === null && back.benches.length === 0,
-    kicked: near(kicked.at, home) && !kicked.on && kicked.npcs > 0 && kicked.sockets.length === 5 && kicked.sockets[4].url.endsWith("/room") && kicked.sockets[3].closed === 1000 };
-  record(`hosted chat copy${phone ? " (390 px)" : ""}: Join on island on a Main Island chat's island view tells the island it is travelling, closes it clean and opens the chat's copy; there the Ooga stands by the pile with the NPCs, gorillas, Tess and island Join voice gone and every cave mouth sealed but HQ's ramps, open down to HQ; the copy's speakers sit a bench at a time on clouds above the treetops; Leave and a kick from the copy bring the Ooga back to exactly where it stood with the island as it was`,
-    Object.values(ok).every(Boolean), JSON.stringify({ ok, ready, gone: gone.sockets, there, barred, seated: seated.benches, treetop: seated.treetop, spot, back, kicked, home }));
-} });
-scene("hub", { label: "guest likeness", query: "pos=0", opts: { initScript: GUEST_LIKENESS_INIT }, steps: [hubGuestLikeness] });
-// Tess's island tour taken already, so her first-visit offer stands over nothing these screenshots show.
 const TESS_TOURED = `try { localStorage.setItem("ooga-tess-tour", "1"); } catch {}`;
-scene("hub", { label: "hosted chats", query: "chats=fixture&character=w-s-bitcoin&pos=0", opts: { initScript: TESS_TOURED }, steps: [hostedChatsIsland(false), hostedIslandView(false)] });
-scene("hub", { label: "hosted chats phone", query: "chats=fixture&character=w-s-bitcoin&pos=0", opts: { ...PHONE_SIZE, initScript: TESS_TOURED }, steps: [hostedChatsIsland(true), hostedIslandView(true)] });
-scene("hub", { label: "chat copy", query: "chats=fixture&character=w-s-bitcoin&pos=0", opts: { initScript: TESS_TOURED }, steps: [hostedChatCopy(false)] });
-scene("hub", { label: "chat copy phone", query: "chats=fixture&character=w-s-bitcoin&pos=0", opts: { ...PHONE_SIZE, initScript: TESS_TOURED }, steps: [hostedChatCopy(true)] });
+// Exercise the menu handoff with a local identity. Count calls at the network boundary without leaving the page.
+const sharedFooter = (phone) => ({ name: "shared footer", why: "rule: the lowest people window owns the only session controls, including after a move, tie and close", run: async b => {
+  const folder = join(root, "untracked", "footer");
+  if (process.env.FOOTER_SCREENSHOTS) mkdirSync(folder, { recursive: true });
+  const click = selector => b.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  const open = async name => {
+    await click("#rail-menu");
+    await click(`[data-panel-name="${name}"]`);
+    await b.sleep(350);
+  };
+  const read = async name => {
+    const state = await b.evaluate(`(() => {
+      const foot = document.getElementById("account"), buttons = [...foot.querySelectorAll(".cloud-foot button")].filter(b => b.getClientRects().length);
+      const r = foot.getBoundingClientRect();
+      return { owner: r.height ? foot.parentElement.dataset.panel : "", unique: document.querySelectorAll(".sheet .panel-foot").length === 1,
+        row: buttons.every(b => { const box = b.getBoundingClientRect(); return box.top === r.top && box.height === r.height && box.left >= r.left && box.right <= r.right; }),
+        actions: buttons.map(b => b.getAttribute("aria-label") || b.textContent).join(), focus: document.activeElement.id,
+        bottom: Object.fromEntries([...document.querySelectorAll(".panel:not([hidden])")].filter(p => BL.sheet.visible(p)).map(p => [p.dataset.panel, p.getBoundingClientRect().bottom])) };
+    })()`);
+    if (process.env.FOOTER_SCREENSHOTS) await b.screenshot(join(folder, (phone ? "phone-" : "desktop-") + name + ".png"));
+    return state;
+  };
+  await b.evaluate(`(() => {
+    window.__footerActions = [];
+    for (const action of ["login", "logout", "sendReaction"]) BL.net[action] = () => __footerActions.push(action);
+    BL.net.state.backend = true;
+    BL.hud.showAccount(BL.net.state);
+  })()`);
+  await open("roster");
+  const out = await read("signed-out");
+  await click("#rail-menu"); await click("#game-menu-account-button");
+  await b.evaluate(`(() => {
+    Object.assign(BL.net.state, { me: { id: 71, login: "w-s-bitcoin", display: "Test player" }, room: "live", reactions: true });
+    BL.hud.showAccount(BL.net.state); BL.reactions.refresh(); BL.chat.account(BL.net.state);
+    window.dispatchEvent(new Event("resize"));
+  })()`);
+  const roster = await read("roster");
+  await click("#account .oc-reaction-toggle");
+  await read("reactions");
+  const expanded = await b.evaluate('!!document.querySelector("#cloud-reactions .reaction-grid button").offsetWidth');
+  await b.key("Escape");
+  const escaped = await b.evaluate('document.activeElement.matches("#account .oc-reaction-toggle[aria-expanded=false]")');
+  await click("#account .oc-reaction-toggle"); await click("#cloud-reactions .reaction-grid button");
+  await click("#account .oc-reaction-toggle");
+  await click("#roster-panel .people-close");
+  await open("players");
+  const players = await read("players");
+  const rows = { roster, players };
+  if (!phone) {
+    await dragSheet(b, "#players-panel .panel-title", 260, 120);
+    await open("roster");
+    await dragSheet(b, "#roster-panel .panel-title", 780, 210);
+    const both = await read("both");
+    await dragSheet(b, "#roster-panel .panel-title", 780, 120);
+    const tie = await read("tie");
+    await dragSheet(b, "#players-panel .panel-title", 260, 235);
+    const moved = await read("moved");
+    await b.evaluate('document.getElementById("account-voice").focus(); window.dispatchEvent(new Event("resize"))');
+    const focused = await read("focus");
+    await click("#players-panel .people-close");
+    const closed = await read("closed");
+    record("shared footer: tie stays with the front window, dragging switches to the lower one and closing it returns the same controls",
+      both.owner === "roster" && both.bottom.roster > both.bottom.players && tie.bottom.players === tie.bottom.roster && tie.owner === "roster"
+      && moved.owner === "players" && moved.bottom.players > moved.bottom.roster && focused.focus === "account-voice" && closed.owner === "roster",
+      JSON.stringify({ both, tie, moved, focused, closed }));
+  }
+  await open("chat");
+  const commons = await read("commons");
+  await open("bananas");
+  const bananas = await read("bananas");
+  await open("cloud");
+  const cloud = await read("cloud");
+  await click(".hc-chats-head .foot-primary");
+  await click('.hc-start button[type="submit"]');
+  await untilPage(b, 'document.querySelector("#cloud-messages input:enabled") && BL.chatCall.state.voice.role === "speaker"');
+  if (phone) {
+    await b.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 720, deviceScaleFactor: 2, mobile: true });
+    await untilPage(b, 'innerWidth === 320');
+    const fits = await b.evaluate(`(() => {
+      const field = document.querySelector("#cloud-messages input");
+      field.focus();
+      Object.defineProperty(visualViewport, "height", { configurable: true, value: 440 });
+      for (const type of ["resize", "scroll"]) visualViewport.dispatchEvent(new Event(type));
+      const foot = document.getElementById("account").getBoundingClientRect(), input = field.getBoundingClientRect();
+      const end = document.querySelector("#account .hc-danger").getBoundingClientRect();
+      return document.activeElement === field && input.bottom <= foot.top && foot.bottom <= 440
+        && !!document.elementFromPoint(end.x + end.width / 2, end.y + end.height / 2)?.closest("#account .hc-danger");
+    })()`);
+    const narrow = await read("keyboard");
+    record("shared footer: a narrow Room chat keeps the focused input above its host controls with the keyboard up",
+      fits && narrow.row && narrow.owner === "cloud" && narrow.actions.includes("End chat"), JSON.stringify({ fits, narrow }));
+    await b.evaluate('document.activeElement.blur(); delete visualViewport.height; visualViewport.dispatchEvent(new Event("resize"))');
+  }
+  await click("#account .oc-reaction-toggle");
+  const hosted = await read("host");
+  const routed = await b.evaluate('!!document.querySelector("#cloud-chat-reactions .reaction-grid button").offsetWidth && !document.querySelector("#cloud-reactions .reaction-grid button").offsetWidth');
+  await click("#account .oc-reaction-toggle");
+  await click("#rail-menu"); await click("#game-menu-account-button");
+  const asked = await b.evaluate('!!document.querySelector(".hc-pop:not([hidden]) .hc-danger") && !__footerActions.includes("logout")');
+  await read("confirm");
+  await b.key("Escape");
+  record("shared footer: a host reacts in the call and can cancel Menu sign-out",
+    hosted.row && routed && asked && await b.evaluate('document.querySelector(".hc-pop").hidden && !!BL.chatCall.room'), JSON.stringify({ hosted, routed, asked }));
+  await b.evaluate("BL.chatCall.leave()");
+  await click("#rail-menu"); await click("#game-menu-account-button");
+  const actions = await b.evaluate('__footerActions.join()');
+  record("shared footer: account actions go through Menu, Escape returns to the smile and a reaction sends once without lending controls to The Commons or Bananas",
+    !out.owner && expanded && escaped && actions === "login,sendReaction,logout" && roster.owner === "roster" && players.owner === "players"
+    && [roster, players, cloud].every(s => s.unique && s.row && s.actions === "Reactions,Unmute,Join voice")
+    && ![commons, bananas].some(s => ["chat", "bananas"].includes(s.owner)) && (!phone || !commons.owner && !bananas.owner && cloud.owner === "cloud"),
+    JSON.stringify({ out, rows, commons, bananas, cloud, expanded, escaped, actions }));
+} });
+for (const phone of [false, true]) scene("hub", { label: "shared footer", query: "ui=next&chats=fixture&character=w-s-bitcoin&pos=0&tessnews=2099-01-01",
+  opts: { ...(phone ? PHONE_SIZE : { w: 1440, h: 960 }), initScript: TESS_TOURED }, steps: [sharedFooter(phone)] });
+scene("hub", { label: "hosted chats", query: "chats=fixture&character=w-s-bitcoin&pos=0", opts: { initScript: TESS_TOURED }, steps: [hostedChatsIsland(false)] });
+scene("hub", { label: "hosted chats phone", query: "chats=fixture&character=w-s-bitcoin&pos=0", opts: { ...PHONE_SIZE, initScript: TESS_TOURED }, steps: [hostedChatsIsland(true)] });
 scene("hub", { label: "outdoor travel", query: "islandworld=0", opts: { initScript: `window.BL={};let outdoorCrew;Object.defineProperty(BL,"crew",{configurable:true,get:()=>outdoorCrew,set:value=>{outdoorCrew=value;const create=value.create;value.create=ctx=>{window.__outdoorTravelContext=ctx;return create(ctx);};}});` }, steps: [hubOutdoorTravel] });
 scene("hub", { label: "walk-through totems", query: "pos=0&totemglow=1&repospin=0", steps: [{
   name: "walk-through totems: first-person overlap hides one carving and its effects, restores it on exit, and distant views keep all eye fires",
@@ -33221,7 +34289,7 @@ scene("hub", { label: "walk-through totems", query: "pos=0&totemglow=1&repospin=
 }] });
 scene("hub", { label: "Merge Rock footing", query: "pos=0&repospin=0", steps: [{
   name: "Merge Rock footing: the bridge deck crosses both ways between solid parapets, and airborne totems remain solid through camera fading without holding a body that touches them",
-  why: "regression: quartz went hollow below the island and the low Oogatron crowded the approach; bridge posts snagged walkers and its collision slab stopped short of the curved landing; its flags shared the terrace's plane and flickered; walk-through totems also lost their landing surfaces, and held a body perched or risen inside one",
+  why: "regression: the camera saw through the deck and quartz went hollow below the island and the low Oogatron crowded the approach; bridge posts snagged walkers and its collision slab stopped short of the curved landing; its flags shared the terrace's plane and flickered; walk-through totems also lost their landing surfaces, and held a body perched or risen inside one",
   run: async (b) => {
     const ready = await untilPage(b, "(() => { const s = BL.scenes.hub.debug.repoIsland?.stats(); return s && s.built === s.chunks; })()", 60000);
     if (!ready) throw new Error("Totem chunks did not finish building");
@@ -33231,6 +34299,18 @@ scene("hub", { label: "Merge Rock footing", query: "pos=0&repospin=0", steps: [{
       B.pilot.navigate({ position: { x: 0, y: site.spot.y, z: site.spot.z + M.bridge().from }, yaw: Math.PI, pitch: 0.3, dist: 4 });
       B.advance(0.1, 1 / 60);
       const bridge = M.bridge(), walls = bridge.walls, failures = [], paths = [], start = site.spot.z + bridge.from - 0.2, end = site.spot.z - M.PLAN.edge + 0.3;
+      // Cross the deck looking level. Only the buried portion of the
+      // lens should fill with stone, leaving the quartz view clear below.
+      const cam = B.camera, position = { ...cam.position }, target = { ...cam.target };
+      for (const [x, height, expected] of [[2, 0.5, 0], [2, 0, "partial"], [2, -0.26, 1], [2, -1, 1],
+        [M.PLAN.sign, -0.75, 1], [15, -1.7, 1], [15, -1.85, "partial"], [15, -2.05, 0], [M.ISLE.R + 1, -0.75, 0], [2, -M.ISLE.soil - 0.5, 0]]) {
+        Object.assign(cam.position, { x: site.spot.x + x, y: site.spot.y + height, z: site.spot.z });
+        Object.assign(cam.target, cam.position, { z: site.spot.z - 1 });
+        BL.scenes.hub.overlay(0);
+        const cover = H.headquarters.cameraCover;
+        if (expected === "partial" ? !cover.partialRock : cover.rockCoverage !== expected) failures.push({ x, height, expected, coverage: cover.rockCoverage });
+      }
+      Object.assign(cam.position, position); Object.assign(cam.target, target);
       // A flight through the old cavity stays in quartz until it clears the underside.
       const eye = { ...site.spot, y: site.spot.y - 3 };
       for (let dx = -8; dx <= 8; dx += 0.25) {
@@ -33241,7 +34321,7 @@ scene("hub", { label: "Merge Rock footing", query: "pos=0&repospin=0", steps: [{
       if (site.iceAt(eye, H.camera.near)) failures.push({ quartzBelow: eye.y });
       const board = H.jumbotron.node, bounds = BL.scene.boundsOf(board.geometry);
       const cap = board.position.y + bounds.max[1] * board.scale.y, feet = board.position.y + bounds.min[1] * board.scale.y;
-      if (Math.abs(cap - H.copy.treetop) > 1e-5 || feet >= site.spot.y) failures.push({ cap, feet, treetop: H.copy.treetop });
+      if (Math.abs(cap - site.spot.y - 1.04 * (H.copy.treetop - site.spot.y)) > 1e-5 || feet >= site.spot.y) failures.push({ cap, feet, treetop: H.copy.treetop });
       // Between the parapets, a hair off either one, the whole way from the terrace onto the island.
       const hug = walls.inner - 0.31, begin = start;
       for (const across of [-hug, -0.7, 0, 0.7, hug]) for (const reverse of [false, true]) {
@@ -33326,7 +34406,7 @@ scene("hub", { label: "Merge Rock footing", query: "pos=0&repospin=0", steps: [{
       site.afterCamera(H.camera, false);
       return { paths, failures, wall, coplanar, groundThrough, airBlocked, insideFree, landing, fadedLanding, standing, canWalkOff, offFloor, floor: site.spot.y, apex: t.L.apex };
     })()`);
-    record("Merge Rock footing: quartz fills the middle, the Oogatron reaches the treetops, bridge crossings stay supported between parapets that stop walkers, carry them on top and close both ends, ground movement passes totems, and airborne collision/landing survives fading and standing without trapping",
+    record("Merge Rock footing: quartz fills the middle, the Oogatron clears the treetops by 4% of the original span, bridge crossings stay supported between parapets that stop walkers, carry them on top and close both ends, ground movement passes totems, and airborne collision/landing survives fading and standing without trapping",
       r.paths.every(p => p.reached) && !r.failures.length && r.wall.reach > r.wall.inner - 0.45 && r.wall.reach < r.wall.inner - 0.29 && Math.abs(r.wall.wallTop - r.wall.top) < 1e-6 && r.wall.wallOff && r.wall.drop > 0.5
         && !r.wall.gaps && r.wall.lanterns === 10 && r.wall.heights === 1 && !r.coplanar && r.insideFree && r.groundThrough && r.airBlocked && r.landing > r.floor + r.apex / 2 && r.fadedLanding === r.landing && r.standing === r.landing && r.canWalkOff && r.offFloor < r.landing - 1,
       JSON.stringify(r));
@@ -33467,10 +34547,10 @@ scene("hub", { label: "Merge Rock", query: "hour=0&pos=0", steps: [{
       const clock = BL.net.serverNow;
       let followed = false, matrices = false;
       try {
-        BL.net.serverNow = () => 120000;
+        BL.net.serverNow = () => 150000;
         site.turn(); site.update(1 / 60, 2, h.camera);
         const angle = site.stats().angle, c = Math.cos(angle), sn = Math.sin(angle);
-        followed = lamps.every(l => {
+        followed = Math.abs(angle - Math.PI / 2) < 1e-6 && lamps.every(l => {
           const t = P.totems.find(t => 'repo-totem:' + t.index === l.id);
           return Math.abs(l.x - site.spot.x - t.x * c - t.z * sn) < 1e-6 && Math.abs(l.z - site.spot.z + t.x * sn - t.z * c) < 1e-6 && l.kind.radius > 0 && l.kind.r > l.kind.g && l.kind.g > l.kind.b;
         });
@@ -33489,7 +34569,8 @@ scene("hub", { label: "Merge Rock", query: "hour=0&pos=0", steps: [{
 scene("hub", { opts: !ONLY || onlyMatches(hubArrival.name) ? { initScript: `(${hubSleepWire.toString()})()` } : {}, steps: [hubArrival, { name: "work movement lab lanes 20Hz and 60Hz", why: "regression: work walkers left their facing-right side of the lab lane", run: labLanes }, donation("hub"), hubWalking, hudVisit, hubKeptDelivery, hubMapNavigation, hubRainforestSteps, hubRoutes, hubGrounding, hubCloudCamera, hubCloudFraming, hubKeypadRedirect, trip("hub")] });
 // These steps set Oogas' states or activity by hand and expect the crew to show them at once: the page crew's own
 // routine, which runs with `islandworld=0` (and in tabs from before the island world), not the world's.
-scene("hub", { label: "crew by hand", query: "islandworld=0", steps: [hubSeparateBodies, hubFall, trip("hub"), factoryActivityRouting, hubLiveWake] });
+scene("hub", { label: "crew by hand", query: "islandworld=0", steps: [hubSeparateBodies, hubFall, trip("hub"), factoryActivityRouting] });
+scene("hub", { label: "full bedrooms", query: "islandworld=0", opts: { initScript: `(${overflowCast.toString()})()` }, steps: [hubLiveWake] });
 // The same ownership contract exercises complete destruction on memory-limited devices.
 // A released hub's return enters in slices (`enterSteps`), one at boot or with no slicing in one go (`enter`): the same
 // statements in the same order, so the island it builds, its targets, rock guides and outline registry must be equal.
@@ -33876,7 +34957,7 @@ scene("hub", { label: "first expedition", query: "pos=0&character=hotpixelgroup&
       pulse.sample(pulse.epoch + 31000, true);
       return {offered, canChoose, opening, landed, goal, play, quiet, ordinary, seen, done:pulse.power === 0 && $("block-occasion").hidden};
     })()`);
-    record("hub arrival: flyover is opt-in; Skip restores the card and its guide", r.offered && r.canChoose && r.opening && r.landed && r.play && r.goal === "Mempool", JSON.stringify(r));
+    record("hub arrival: flyover is opt-in; Skip restores the card and its guide", r.offered && r.canChoose && r.opening && r.landed && r.play && r.goal === "Mempool Rainforest", JSON.stringify(r));
     record("hub sky: silent baseline, light without a banner, one halving, then the ordinary sky", r.quiet && r.ordinary && r.seen && r.done, JSON.stringify(r));
   }
 }] });
@@ -34056,7 +35137,22 @@ scene("hub", { label: "room sign", query: "pos=0", steps: [{ name: "room sign co
   await b.click(point.x, point.y);
   for (let i = 0; i < 20 && !(await b.evaluate(`!!window.__roomHash`)); i++) await b.sleep(10);
   const state = await b.evaluate(`(() => { const B = __ooga, sign = B.headquarters.roomSigns[0], meta = sign.node.geometry.roomLifehashSign; B.advance(0.08, 1 / 60); return { expected: meta.lines[0], copied: window.__roomHash || "", angle: sign.node.rotation.x, velocity: sign.velocity, hits: sign.hits, before: window.__roomSignBefore, toast: ({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}}).textContent, code: meta.lines[0] }; })()`);
-  record("room sign: a pointer tap drives the hanging spring, copies its displayed eight-character code, and confirms it in the toast", state.copied === state.expected && state.expected.length === 8 && state.hits === state.before + 1 && Math.abs(state.angle) > 0.01 && Math.abs(state.velocity) > 0.01 && state.toast === `Room hash ${state.code} copied to clipboard`, JSON.stringify(state));
+  const back = await b.evaluate(`(() => {
+    const B = __ooga, n = B.headquarters.roomSigns[0].node, p = n.position;
+    B.pilot.navigate({ position: p, target: { x: p.x, y: p.y - 0.35, z: p.z }, yaw: n.rotation.y + Math.PI, pitch: 0, dist: 2 });
+    B.advance(3, 1 / 60);
+    return B.project(p.x, p.y - 0.35, p.z, {});
+  })()`);
+  await b.click(back.x, back.y);
+  const reverse = await b.evaluate(`(() => {
+    const B = __ooga, n = B.headquarters.roomSigns[0].node;
+    B.advance(0.08, 1 / 60);
+    return n.rotation.x;
+  })()`);
+  record("room sign: taps push the board away from either side and copy just the eight-character code with a toast",
+    state.copied === state.expected && state.expected.length === 8 && state.hits === state.before + 1 &&
+    state.angle > 0.01 && reverse < -0.01 && Math.abs(state.velocity) > 0.01 &&
+    state.toast === `Room hash ${state.code} copied to clipboard`, JSON.stringify({ state, reverse }));
 } }] });
 // Contract fixtures cover all six public API shapes without live network dependencies.
 const TIMECHAIN_FIXTURES = [
@@ -36740,14 +37836,16 @@ scene("hub", { label: "chilling", query: "status=chillin&pos=0&islandworld=0",
   opts: { initScript: `Math.random = (() => { let a = 3; return () => { let t = a += 0x6D2B79F5; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; })();` },
   steps: [{ name: "chilling Ooga placement", why: "regression: chilling Oogas must load in separate campfire rings when the inner ring fills, and 2140data must not spin his nunchaku as a permanent idle stance", run: async (b) => {
   const state = await b.evaluate(`(() => {
-    const B = __ooga, fire = B.lamps.find(lamp => lamp.id === "firepit"), actors = B.crew.list, rings = new Map();
+    const B = __ooga, fires = B.lamps.filter(lamp => lamp.camp), actors = B.crew.list, rings = new Map();
     // An accepted arrival must remain a valid idle destination on later frames.
     B.advance(2, 1 / 60);
     const rows = actors.map(c => {
-      const p = c.root.position, radius = Math.hypot(p.x - fire.x, p.z - fire.z), ring = radius.toFixed(6);
+      const p = c.root.position, seat = B.fireSeats.findIndex(s => Math.hypot(s.x - p.x, s.z - p.z) < 1e-6);
+      const fire = fires.reduce((a, b) => Math.hypot(p.x - a.x, p.z - a.z) < Math.hypot(p.x - b.x, p.z - b.z) ? a : b);
+      const radius = Math.hypot(p.x - fire.x, p.z - fire.z), ring = radius.toFixed(6);
       rings.set(ring, (rings.get(ring) || 0) + 1);
       return { name: c.traits.name, state: c.state, visible: c.root.visible, feet: p.y - c.baseY + c.restLower, bed: !!c.bedroll || !!c.bedTravel.mode,
-        seated: B.fireSeats.some(s => Math.hypot(s.x - p.x, s.z - p.z) < 1e-6), radius, snack: c.parts.snack.visible,
+        seated: seat >= 0, radius, snack: c.parts.snack.visible,
         facing: Math.cos(c.root.rotation.y - Math.atan2(fire.x - p.x, fire.z - p.z)) };
     });
     let gap = Infinity;
@@ -37042,23 +38140,27 @@ const hubVoiceLevels = { name: "voice levels", why: "rule: in the main world the
     const at = (x, y, z) => { B.pilot.navigate({ position: { x, y, z }, yaw: 0, pitch: 0.4, dist: 6 }); B.advance(0.6, 1 / 60); return { to: net.blendTo, t: +net.blendT.toFixed(2), zone: net.zone, scope: BL.outdoorScope.state.scope, reason: BL.outdoorScope.state.reason }; };
     const air = (feet) => { const o = { to: "", t: 0 }, descending = D.levelOf(53.7, feet, -31, "between", o); return descending ? { to: o.to, t: +o.t.toFixed(2), reason: BL.outdoorScope.hubReason("between", false, descending) } : null; };
     const near = (samples, y) => samples.reduce((best, p) => Math.abs(p.y - y) < Math.abs(best.y - y) ? p : best);
-    const world = (lx, ly, lz) => [M.worldX(lx, lz), M.place.y + ly, M.worldZ(lx, lz)], down = L.rampPoint(50), room = H.basement.rooms[0];
-    const entrance = near(H.ramps[0].samples, H.floor / 2), stair = near(H.basement.ramps[0].samples, (H.floor + H.basement.floor) / 2);
+    const world = (lx, ly, lz) => [M.worldX(lx, lz), M.place.y + ly, M.worldZ(lx, lz)], down = L.rampPoint(50), room = H.basement.rooms.find(r => !r.balcony);
+    const bunk = H.basement.rooms.find(r => r.balcony), upper = {}, shaft = {};
+    D.levelOf(bunk.x, H.basement.balconyFloor + 1.75, bunk.z, "hq-basement", upper);
+    D.levelOf(0, H.basement.hole.bottom - 0.01, 0, "disc", shaft);
+    const entrance = near(H.ramps[0].samples, H.balconyFloor / 2), stair = near(H.basement.ramps[0].samples, (H.floor + H.basement.balconyFloor) / 2);
     return {
-      air: { over: air(10), dip: air(-0.5), half: air((-1 + H.floor) / 2), floor: air(H.floor), under: air(H.floor - 0.05), down: air((H.floor + H.basement.floor) / 2), deep: air(-40) },
-      entrance: at(entrance.x, entrance.y, entrance.z), rampShare: (-1 - entrance.y) / (-1 - H.floor), floor: at(H.room.x, H.floor, H.room.z), stair: at(stair.x, stair.y, stair.z),
-      basement: at(room.x, H.basement.floor, room.z), backUp: at(H.room.x, H.floor, H.room.z),
+      air: { over: air(10), dip: air(-0.5), half: air((-1 + H.balconyFloor) / 2), floor: air(H.floor), under: air(H.floor - 0.05), down: air((H.floor + H.basement.balconyFloor) / 2), deep: air(-40) },
+      entrance: at(entrance.x, entrance.y, entrance.z), rampShare: (-1 - entrance.y) / (-1 - H.balconyFloor), floor: at(7, H.floor, H.room.z), stair: at(stair.x, stair.y, stair.z),
+      upper, shaft, basement: at(room.x, H.basement.floor, room.z), backUp: at(7, H.floor, H.room.z),
       descent: at(...world(down.x, down.y, down.z)), chamber: at(...world(9, L.FLOOR, 0)), court: at(...world(0, 0, 20)), lake: at(...world(2, -2.5, 2)),
       depth: (-0.75 - down.y) / (-0.75 - L.FLOOR) };
   })()`);
   const a = lv.air;
-  record("voice levels: off the island's edge height alone picks the level: the surface a metre under the plane, then HQ's, then the basement's, all the way down",
+  record("voice levels: off the island's edge height alone picks the level: the surface a metre under the plane, then HQ's, then B1 and Disc",
     a.over === null && a.dip === null && a.half.to === "hq" && Math.abs(a.half.t - 0.5) <= 0.01 && a.floor.to === "hq" && a.floor.t === 1 && a.under.to === "hq" && a.under.t === 1
-      && a.down.to === "hq-basement" && Math.abs(a.down.t - 0.5) <= 0.01 && a.deep.to === "hq-basement" && a.deep.t === 1, JSON.stringify(a));
+      && a.down.to === "hq-basement" && Math.abs(a.down.t - 0.5) <= 0.01 && a.deep.to === "disc" && a.deep.t === 1, JSON.stringify(a));
   record("outdoor scope: air below the main island's surface level is excluded at every depth",
     [a.half, a.floor, a.under, a.down, a.deep].every((p) => p.reason === "descending"), JSON.stringify(a));
-  record("voice levels: down HQ's entrance ramps, its basement's and the rainforest's descent a player hears both levels by height, each level alone on it, its rooms HQ's whatever the height, never the lake over the chamber",
+  record("voice levels: down HQ's entrance ramps, its basement's and the rainforest's descent a player hears both levels by height, each level alone on it, bunks and shaft exit in B1, never the lake over the chamber",
     lv.entrance.to === "hq" && Math.abs(lv.entrance.t - lv.rampShare) <= 0.05 && lv.floor.to === "hq" && lv.floor.t === 1 && lv.floor.zone === "hq" && lv.stair.to === "hq-basement" && Math.abs(lv.stair.t - 0.5) <= 0.05 && lv.stair.zone === "hq-basement"
+      && lv.upper.to === "hq-basement" && lv.upper.t === 1 && lv.shaft.to === "hq-basement" && lv.shaft.t === 1
       && lv.basement.to === "hq-basement" && lv.basement.t === 1 && lv.basement.zone === "hq-basement" && lv.backUp.to === "hq" && lv.backUp.t === 1 && lv.backUp.zone === "hq"
       && lv.descent.to === "rainforest-under" && Math.abs(lv.descent.t - lv.depth) <= 0.05 && lv.descent.zone === "rainforest-under"
       && lv.chamber.to === "rainforest-under" && lv.chamber.t === 1 && lv.chamber.zone === "rainforest-under" && !lv.court.to && lv.court.zone === "rainforest" && !lv.lake.to,
@@ -37087,7 +38189,7 @@ const hubVoiceLevels = { name: "voice levels", why: "rule: in the main world the
     JSON.stringify(away));
 } };
 // Sessions that need portlandhodl awake on the surface pin it (ooga=): by itself his state comes from the real activity snapshot, and once
-// it has aged he boots asleep in the headquarters, where jetpacks are refused and his gorilla is in bed.
+// it has aged he boots asleep in headquarters with his gorilla in bed.
 scene("hub", { label: "player stacking", query: "ooga=portlandhodl:clank:lab,obl,lf&solo=1&character=portlandhodl&pos=0", steps: [hubPlayerStacking, hubChalkboardReach, hubChalkboardEraser, hubVoiceLevels] });
 // A fresh page, as the phone run has: after the steps above, the peer tooltip this check measures can read as hidden.
 scene("hub", { label: "live nameplates", query: "ooga=portlandhodl:clank:lab,obl,lf&solo=1&character=portlandhodl&pos=0", steps: [hubNameplates] });
@@ -39005,6 +40107,154 @@ const studioPlaces = { name: "studio places", why: "playthrough: the studio is w
     B.studio.place("stand"); B.advance(1, 1 / 60);
     return { asleep, kept, standing: !B.crew.sleeping && C.weapon.equipped && C.parts.gun.visible }; })()`);
   record("studio places: reloading an Ooga in bed preserves its rifle selection and waking restores the held rifle", reloaded.asleep && reloaded.kept && reloaded.standing, JSON.stringify(reloaded));
+  // Regression: the pet's input capture used to swallow the rider's mode, weapon and jump keys.
+  await b.evaluate(`(() => {
+    const pet = document.getElementById("studio-slot-pet");
+    pet.value = pet.querySelector('option[data-value="crocodile"]').value;
+    pet.dispatchEvent(new Event("change", { bubbles: true }));
+    document.activeElement.blur(); __ooga.advance(1, 1 / 60);
+  })()`);
+  await tapKey(b, "p");
+  await b.evaluate("__ooga.advance(1.1, 1 / 60)");
+  await tapKey(b, "1");
+  await tapKey(b, "x");
+  const combat = await b.evaluate(`(() => {
+    const B = __ooga, c = B.studio.cave;
+    B.advance(.8, 1 / 60);
+    return c.pet.mount?.t === 1 && c.weapon.primaryEquipped && c.weapon.aiming && B.pilot.view === "shoulder";
+  })()`);
+  await tapKey(b, "2");
+  await tapKey(b, " ");
+  const airborne = await b.evaluate(`(() => {
+    const B = __ooga, c = B.studio.cave, pet = c.pet, y = pet.node.position.y;
+    B.advance(.3, 1 / 60);
+    return c.weapon.equipped && c.hop > .3 && pet.node.position.y > y + .2 && pet.drive?.[1] > pet.feet + .3;
+  })()`);
+  await tapKey(b, "p");
+  const landed = await b.evaluate(`(() => {
+    const B = __ooga, c = B.studio.cave;
+    B.advance(1, 1 / 60);
+    document.querySelector('[data-action="studio-combat"]').click();
+    B.advance(.8, 1 / 60);
+    return c.pet.mount?.t === 1 && !c.hop && c.pet.drive[1] === c.pet.feet && !c.weapon.aiming && B.pilot.view === "orbit";
+  })()`);
+  // The pet's eyes stay below the rider's gun, even in first-person combat.
+  const petEyes = await b.evaluate(`(() => {
+    const B = __ooga, P = B.pilot, c = B.studio.cave, pet = c.pet, w = c.weapon;
+    const zoom = factor => { P.hooks.onZoom(factor, {}); B.advance(1, 1 / 60); };
+    zoom(.001); zoom(.8);
+    const carry = P.view === "first-person" && pet.node.cameraHidden;
+    const y = B.camera.position.y;
+    P.modeAction("mode-toggle"); B.advance(1, 1 / 60);
+    const muzzle = {};
+    B.crew.weaponOrigin(muzzle, c);
+    const aim = P.view === "first-person" && !document.getElementById("weapon-reticle").hidden
+      && Math.abs(B.camera.position.y - y) < .05 && muzzle.y > B.camera.position.y;
+    const count = w.shotsFired;
+    P.weaponAction("weapon-secondary"); B.advance(.3, 1 / 60);
+    const fire = w.shotsFired > count && w.burstPlayerAim;
+    zoom(2);
+    const back = P.view === "shoulder" && !pet.node.cameraHidden;
+    const distance = () => Math.hypot(B.camera.position.x - pet.x, B.camera.position.z - pet.z);
+    const near = distance();
+    zoom(10);
+    const shoulder = P.view === "shoulder" && Math.abs(distance() - near) < .05 && !document.getElementById("weapon-reticle").hidden;
+    zoom(.8);
+    const again = P.view === "first-person" && pet.node.cameraHidden;
+    P.modeAction("mode-toggle"); B.advance(.5, 1 / 60); zoom(2);
+    zoom(20);
+    return { carry, aim, fire, back, shoulder, again, orbit: P.view === "orbit" && !pet.node.cameraHidden && distance() > 14 };
+  })()`);
+  record("studio places: zoom between the pet's eyes and the rider, keeping the crosshair and firing from above", Object.values(petEyes).every(Boolean), JSON.stringify(petEyes));
+  record("studio places: a rider changes weapons and view, jumps with the pet and stays seated through landing", combat && airborne && landed, JSON.stringify({ combat, airborne, landed }));
+  // Regression: P hid the pet pack and consumed held Space before it could reach the throttle.
+  const jets = await b.evaluate(`(() => {
+    const B = __ooga, c = B.studio.cave, p = c.pet, note = document.getElementById("pet-note");
+    const step = t => B.advance(t, 1 / 60);
+    const press = (key, down) => document.body.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup",
+      { key, code: key === " " ? "Space" : "Key" + key.toUpperCase(), bubbles: true, cancelable: true }));
+    const tap = k => { press(k, true); press(k, false); };
+    tap("j"); step(.1);
+    const equipped = !!c.jet && p.pack.visible && !note.hidden;
+    const x = c.root.position.x, z = c.root.position.z;
+    press(" ", true); step(.6);
+    const up = c.hop > 1 && p.flame.visible && c.jet.flame.visible && c.jetFuel < 1 && c.jetFuel > .9
+      && Math.abs(c.root.position.y - c.baseY - p.drive[1]) < .001;
+    note.click(); step(1.1);
+    const free = !p.drive && note.hidden && c.hopV > 0 && p.pack.visible;
+    const fuel = c.jetFuel;
+    tap("p"); step(1.1);
+    const joined = p.mount?.t === 1 && Math.hypot(x - c.root.position.x, z - c.root.position.z) < .01
+      && c.jetFuel < fuel && c.hopV > 0 && p.flame.visible;
+    press(" ", false); step(4);
+    const landed = !c.hop && !p.flame.visible && !c.jet.flame.visible && p.pack.visible;
+    tap("j"); step(.1);
+    return { equipped, up, free, joined, landed, off: !p.pack.visible && !c.jet };
+  })()`);
+  record("studio places: one jet burn through an airborne dismount and remount, then coast and land together",
+    Object.values(jets).every(Boolean), JSON.stringify(jets));
+  // Regression: a 45 cm ground check stopped the croc at the 55 cm rim even at the top of a jump.
+  const crossing = await b.evaluate(`(() => {
+    const B = __ooga, P = B.pilot, c = B.studio.cave, pet = c.pet;
+    const key = (type, key, code, shiftKey = false) => document.body.dispatchEvent(new KeyboardEvent(type, { key, code, shiftKey, bubbles: true, cancelable: true }));
+    const tap = (k, code, shift) => { key("keydown", k, code, shift); key("keyup", k, code, shift); };
+    const walk = (x, z, jump) => {
+      pet.drive[0] = pet.x = c.root.position.x = x;
+      pet.drive[2] = pet.z = c.root.position.z = z;
+      P.orbit.yaw = P.orbit.tYaw = Math.PI;
+      B.advance(.1, 1 / 60);
+      key("keydown", "w", "KeyW");
+      if (jump) tap(" ", "Space");
+      B.advance(.7, 1 / 60);
+      key("keyup", "w", "KeyW");
+      B.advance(1, 1 / 60);
+      return pet.z;
+    };
+    const pond = walk(8, 4, false), stop = walk(3.3, .5, false), fire = walk(3.3, .5, true);
+    tap("p", "KeyP"); B.advance(1.2, 1 / 60);
+    tap("p", "KeyP", true); B.advance(.3, 1 / 60);
+    const y = c.root.position.y;
+    tap(" ", "Space"); B.advance(.4, 1 / 60);
+    const first = pet.drive?.[1];
+    tap(" ", "Space"); B.advance(.4, 1 / 60);
+    const second = pet.drive?.[1], parked = c.root.position.y === y;
+    B.advance(1.2, 1 / 60);
+    return { pond, stop, fire, first, second, parked, landed: pet.drive?.[1] === pet.feet };
+  })()`);
+  record("studio places: ride into the pond, clear the fire only by jumping and double jump solo with the Ooga parked",
+    crossing.pond > 7 && crossing.stop < 3 && crossing.fire > 5 && crossing.first > .5 && crossing.second > crossing.first && crossing.parked && crossing.landed, JSON.stringify(crossing));
+  const shared = await b.evaluate(`(() => {
+    const B = __ooga, c = B.studio.cave, note = document.getElementById("pet-note");
+    const step = t => B.advance(t, 1 / 60);
+    const key = (key, down = true) => document.body.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup",
+      { key, code: key === " " ? "Space" : "Key" + key.toUpperCase(), bubbles: true, cancelable: true }));
+    const tap = k => { key(k); key(k, false); };
+    note.click(); B.studio.place("stand");
+    const select = document.getElementById("studio-slot-pet");
+    select.value = select.querySelector('option[data-value="bearded-dragon"]').value;
+    select.dispatchEvent(new Event("change", { bubbles: true })); document.activeElement.blur();
+    step(1); tap("j"); step(.4); key(" "); step(.7);
+    const p = c.pet, y = c.root.position.y, fuel = c.jetFuel;
+    tap("p"); key("w"); step(.5); key("w", false);
+    const parked = !!p.solo?.flight && p.drive[1] > c.hop && c.hop > 1 && c.root.position.y === y
+      && c.jetFuel < fuel && p.flame.visible && c.jet.flame.visible
+      && p.pack.jetFuel.visible && p.pack.jetFuel.scale.y === c.jet.node.jetFuel.scale.y;
+    key(" ", false); step(.3);
+    const idle = c.jetFuel;
+    step(.2);
+    const hover = c.jetFuel < idle && c.root.position.y === y && !p.flame.visible;
+    tap("p"); step(.1); tap("p"); step(.1);
+    const resumed = !!p.solo?.flight && c.jetFuel < idle;
+    c.jetFuel = .01; step(.5);
+    const falling = !c.jetFuel && !p.flame.visible && !c.jet.flame.visible && c.hopV < 0
+      && !p.pack.jetFuel.visible && !c.jet.node.jetFuel.visible;
+    step(3);
+    const held = !c.hop && p.solo?.hop === 0 && !c.jetFuel && !note.hidden && note.textContent.includes("Return to Ooga");
+    note.click(); step(.2);
+    return { parked, hover, resumed, falling, held, returned: !p.drive && note.hidden };
+  })()`);
+  record("studio places: a small pet shares hover fuel, falls with the pilot at empty and keeps control until return",
+    Object.values(shared).every(Boolean), JSON.stringify(shared));
 } };
 scene("studio", { query: `character=${STUDIO_OOGA}`, steps: [studioPlaces, trip("studio")] });
 // Valhodl (scene-keep.js, scene-keep-halls.js), a `wip` land behind ₿IFRÖST's west window.
@@ -39661,8 +40911,8 @@ const cleanroomStations = { name: "cleanroom stations", why: "playthrough: an Oo
     && m.lightning.runs === 1 && m.lightning.kind === 0 && !m.lightning.busy && m.testnet.runs === 2 && m.testnet.kind === 1 && m.core.runs === 1 && m.core.kind === 0 && !m.core.busy && m.failed.runs === 2 && m.failed.kind === 1 && !m.failed.busy
     && m.bip85.index === 1 && m.bip85.app === 0 && m.address.derived === 1 && m.address.sent === 0 && m.privacy.sent === 2 && m.privacy.lit === 2 && m.scan.found === 2 && !m.scan.busy && m.scan.mode === 0 && r.pieces.rack.sent === 13 && r.pieces.rack.lit === 1
     && !m.vanity.on && m.vanity.found > 0 && m.vanity.chars === 2 && /^bc1q[ac-hj-np-z02-9]{2}$/.test(m.vanity.prefix), JSON.stringify({ ...m, rack: r.pieces.rack }));
-  record("cleanroom stations: every bay's lesson and the lobby's two open in the board dialog with four pages, the journal has logged what the stations were given, and End Session at its console wipes every station after its four passes",
-    r.bays.every((id) => r.lessons[id] === 4) && r.lessons.offline === 4 && r.lessons.verify === 4 && r.logged === 28 && r.wiping.wiping === true && r.wiping.ended === 0 && r.ended.ended === 1 && !r.ended.wiping && r.ended.events === 0
+  record("cleanroom stations: every bay's lesson and the lobby's two open in the board dialog with six pages, the journal has logged what the stations were given, and End Session at its console wipes every station after its four passes",
+    r.bays.every((id) => r.lessons[id] === 6) && r.lessons.offline === 6 && r.lessons.verify === 6 && r.logged === 28 && r.wiping.wiping === true && r.wiping.ended === 0 && r.ended.ended === 1 && !r.ended.wiping && r.ended.events === 0
     && r.after.entropy.rolls === 0 && r.after.seed.pass === false && r.after.seed.stage === 0 && r.after.keys.type === 84 && r.after.multisig.signed.every((x) => !x)
     && r.after.psbt.runs === 0 && r.after.bip85.index === -1 && r.after.privacy.sent === 0 && r.after.privacy.mode === 0 && r.after.vanity.found === 0 && r.after.privkey.secure === false && r.after.privkey.stage === 0, JSON.stringify({ lessons: r.lessons, logged: r.logged, wiping: r.wiping, ended: r.ended, after: r.after }));
   record("cleanroom stations: each demonstration is heard where it happens: dice rattle twelve times, two keys turn, the quorum's valve opens with the seed train's two and the tube's two, the inspector warns twice and the decoder and the wallet check once each, the robot's servo runs twice, parcels and children land and the autoclave lets off steam",
@@ -40128,6 +41378,63 @@ const raidCharacterScale = { name: "raid character scale", why: "regression: a p
   record("raid character scale: a big head keeps its proportions and the unarmed pose restores the authored arm",
     factor > 1 && scales.every((v,i) => Math.abs(result.enlarged[i] - v * factor) < 1e-6 && result.restored[i] === v)
       && result.arm === .75, JSON.stringify(result));
+  // regression: the rifle lagged a turn by several frames and could stay hidden after landing.
+  const shots = await b.evaluate(`(() => {
+    const M = BL.raidSim, root = BL.scene.createNode(), tip = new Float64Array(3), rows = [];
+    for (const fps of [30, 60, 120]) {
+      const crew = BL.raidCrew.create({ root, name: "hotpixelgroup" }), sim = M.create({ seed: 7 }), s = sim.state;
+      s.spawnTimer = 1e9; s.listCursor = 1e6; sim.simulate(3);
+      const frame = bits => {
+        sim.setInput(bits); sim.simulate(1 / fps);
+        crew.pose(1 / fps, s, 0, s, false); BL.scene.updateWorld(root);
+      };
+      frame(0);
+      for (const direction of [M.IN.LEFT, M.IN.UP, M.IN.DOWN]) {
+        frame(direction | M.IN.FIRE);
+        const b = s.bLive.indexOf(1), end = crew.barrelTip(tip);
+        // Trace the actual shot back to its origin, allowing for one frame of running.
+        const gap = end && b >= 0 ? Math.hypot(tip[0] - s.bx[b] + s.bvx[b] * s.bAge[b], tip[1] - s.by[b] + s.bvy[b] * s.bAge[b]) : null;
+        rows.push({ fps, direction, gap, ok: gap !== null && gap < 0.001 + Math.abs(s.pvx[0]) / fps });
+        s.bLive.fill(0); frame(0);
+      }
+      frame(M.IN.JUMP);
+      const rose = s.pPose[0] === M.POSE.JUMP;
+      for (let i = 0; i < fps * 2 && s.pPose[0] === M.POSE.JUMP; i++) frame(0);
+      rows.push({ fps, landing: true, ok: rose && s.pPose[0] === M.POSE.STAND && !!crew.barrelTip(tip) });
+      const room = M.create({ stage: BL.raidStages.TEST.rooms, seed: 7 }), r = room.state;
+      room.simulate(1); r.pInvincible[0] = 0;
+      for (const direction of [M.IN.UP, M.IN.UP | M.IN.LEFT, M.IN.UP | M.IN.RIGHT]) {
+        room.setInput(direction | M.IN.FIRE); room.simulate(1 / fps);
+        crew.pose(1 / fps, r, 0, r, true); BL.scene.updateWorld(root);
+        const b = r.bLive.indexOf(1), end = crew.barrelTip(tip);
+        const z = r.bz[b] - r.bvz[b] * r.bAge[b];
+        const gap = end && b >= 0 ? Math.hypot(tip[0] - M.projectX(r.bx[b] - r.bvx[b] * r.bAge[b], z), tip[1] - M.projectY(r.by[b], z)) : null;
+        rows.push({ fps, direction, room: true, gap, ok: gap !== null && gap < 0.001 + Math.abs(r.pvx[0]) / fps });
+        r.bLive.fill(0); room.setInput(0); room.simulate(1 / fps);
+      }
+      crew.dispose();
+    }
+    return rows;
+  })()`);
+  record("raid pose: the drawn rifle meets the first shot after reversing, aiming up or going prone and is visible on the landing frame",
+    shots.length === 21 && shots.every(row => row.ok), JSON.stringify(shots));
+  const dives = await b.evaluate(`(() => {
+    const M = BL.raidSim, root = BL.scene.createNode(), tip = new Float64Array(3);
+    return [30, 60, 120].map(fps => {
+      const crew = BL.raidCrew.create({ root, name: "hotpixelgroup" }), s = M.create({ seed: 7 }).state;
+      s.pPose[0] = M.POSE.WATER; s.pState[0] = M.PSTATE.NORMAL; s.pInvincible[0] = 0;
+      const pose = duck => {
+        s.pDuck[0] = duck;
+        crew.pose(1 / fps, s, 0, s, false); BL.scene.updateWorld(root);
+        return { y: crew.node.children[0].position.y, visible: crew.node.visible, gun: !!crew.barrelTip(tip) };
+      };
+      const before = pose(0), under = pose(1), after = pose(0);
+      crew.dispose();
+      return { fps, before, under, after };
+    });
+  })()`);
+  record("raid pose: the Ooga and rifle disappear on the first underwater step and surface together at wading height",
+    dives.every(({ before, under, after }) => before.gun && !under.visible && !under.gun && after.gun && after.y === before.y), JSON.stringify(dives));
 } };
 const raidLooks = { name: "raid looks", why: "rule: a stage holding a type with no look must fail as it starts, naming the type, not minutes into play when one is first drawn; and a printer's wind-up and its dollar bills, and every attacker's wind-up, which warn a player of its shots, must show", run: async (b) => {
   const r = await b.evaluate(`(() => { const A = BL.raidArt, st = BL.raidStages.STAGES.find((x) => x.id === "bifrost"), icicle = A.types.ICICLE; let message = "";
@@ -40161,6 +41468,15 @@ const raidLooks = { name: "raid looks", why: "rule: a stage holding a type with 
     for (n = 0; n < 300 && !(s.eFlags[c] & F.WIND); n++) B.advance(1 / 60, 1 / 60);
     B.advance(1 / 60, 1 / 60);
     out.clerkTell = R.tells;
+    // Cross the line during the warning without scrolling the shared test scene. The clerk must still
+    // face the shot it committed to, including the frame on which the bullet appears.
+    const visible = geo => BL.scenes.raid.root.children.some(node => node.visible && node.geometry === geo);
+    s.ex[c] = s.px[0] - 1;
+    B.advance(1 / 60, 1 / 60);
+    out.warnLeft = visible(L.wind[E.CLERK]);
+    for (n = 0; n < 60 && !s.eType.includes(E.SHOT); n++) B.advance(1 / 60, 1 / 60);
+    const shot = s.eType.indexOf(E.SHOT);
+    out.shotLeft = shot >= 0 && s.evx[shot] < 0 && visible(L.enemies[E.CLERK]);
     s.eType[c] = E.FREE; for (let j = 0; j < s.eType.length; j++) if (s.eType[j] === E.SHOT) s.eType[j] = E.FREE;
     B.advance(1 / 60, 1 / 60);
     const y = R.sim.spawn(E.ARC_PYLON, s.px[0] + 3, s.py[0], 0);
@@ -40171,6 +41487,8 @@ const raidLooks = { name: "raid looks", why: "rule: a stage holding a type with 
     return out; })()`);
   await b.evaluate(RAID_RESUME);
   const pt = w.printerTell, ct = w.clerkTell, yt = w.pylonTell;
+  record("raid looks: a clerk keeps facing its warned shot even if the player crosses behind it",
+    w.warnLeft && w.shotLeft, JSON.stringify(w));
   record("raid looks: a printer winding up spins through its frames, glows its heat, puffs soot and embers from the smoke pool and closes a bill-green ring with its motor's cue, and its shot is drawn as a dollar bill; a clerk winding up wears its wind-up look under a coin-gold ring, silently; an arc pylon charging closes a spark ring with the tell's cue",
     w.wound && w.frames >= 2 && w.cue.winding === 1 && w.cue.heat === 1 && w.cue.smoke >= 2 && w.cue.embers >= 1 && w.shot.bills >= 1 && w.billAttr &&
       pt.rings === 1 && pt.families.join() === "BILL" && pt.cues.windUp >= 1 && ct.winding === 1 && ct.winds === 1 && ct.rings === 1 && ct.families.join() === "COIN" && ct.cues.tell === pt.cues.tell &&
@@ -40196,6 +41514,41 @@ const raidKeys = { name: "raid keys", why: "rule: steering keys came out mirrore
   // The J shot can still be in flight: emptied, so the W+J read counts only its own.
   await b.evaluate(`(() => { __ooga.raid.sim.state.bLive.fill(0); return true; })()`);
   rows.wj = await raidShot(b, ["w", "j"]);
+  // regression: press and release entirely between frames, then tap fire again without a sampled release.
+  const quick = await b.evaluate(`(() => {
+    const s = __ooga.raid.sim.state, start = s.px[0], floor = s.py[0];
+    s.bLive.fill(0);
+    const tap = key => {
+      for (const type of ["keydown", "keyup"]) window.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true }));
+    };
+    // Stop on the ground before jumping so air drift doesn't scroll the next gamepad check to mid-screen.
+    tap("d"); __ooga.advance(1 / 60, 1 / 60);
+    const moved = s.px[0] - start;
+    tap(" "); tap("j"); __ooga.advance(1 / 60, 1 / 60);
+    const first = s.bLive.reduce((n, v) => n + v, 0);
+    tap("j"); __ooga.advance(1 / 60, 1 / 60);
+    return { first, second: s.bLive.reduce((n, v) => n + v, 0), moved, drift: s.px[0] - start - moved, dy: s.py[0] - floor };
+  })()`);
+  record("raid keys: short run, jump and fire taps reach the next step and a second tap fires again",
+    quick.first === 1 && quick.second === 2 && quick.moved > 0 && quick.drift === 0 && quick.dy > 0, JSON.stringify(quick));
+  const held = await b.evaluate(`(() => {
+    const B = __ooga, R = B.raid, s = R.sim.state, roll = () => R.crews[0].node.children[0].rotation.z;
+    const key = (key, down) => window.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { key, bubbles: true }));
+    const tap = k => { key(k, true); key(k, false); };
+    const before = roll();
+    tap("p"); B.advance(0.25, 1 / 60);
+    const paused = R.paused, during = roll();
+    tap("p"); B.advance(1 / 60, 1 / 60);
+    const after = roll();
+    s.bLive.fill(0);
+    key("w", true); B.advance(1 / 60, 1 / 60);
+    tap("j"); key("w", false); B.advance(1 / 60, 1 / 60);
+    const i = s.bLive.indexOf(1);
+    return { before, during, after, paused, dx: s.bvx[i], dy: s.bvy[i] };
+  })()`);
+  record("raid keys: pausing mid-jump holds the spin, and releasing aim after a fire tap preserves the upward shot",
+    held.paused && held.before !== 0 && held.during === held.before && held.after !== held.before && held.dx === 0 && held.dy > 0, JSON.stringify(held));
+  await b.evaluate(`window.__ooga.advance(1.3, 1 / 60)`);
   await b.evaluate(RAID_RESUME);
   const right = (v) => v[0] > 20 && Math.abs(v[1]) < 8, left = (v) => v[0] < -20 && Math.abs(v[1]) < 8;
   record("raid keys: D and the right arrow move the Ooga right on screen, A and the left arrow left, Space lifts it up the screen, J fires a shot that flies on the way it faces (right) and W with J fires one up the screen",
@@ -40260,13 +41613,9 @@ const raidPad = { name: "raid gamepad", why: "rule: steering came out mirrored i
     moved[0] > 20 && Math.abs(moved[1]) < 8 && lift[1] < -20 && fired.owners.join() === "0" && shot && shot[0] > 5 && Math.abs(shot[1]) < 3 &&
       paused.paused && paused.card && !resumed.paused && !resumed.card, JSON.stringify({ moved, lift, owners: fired.owners, shot, paused, resumed }));
 } };
-// The frame loop mid-fight on the Jungle Shore: the autopilot plays under a standing barrier for 20 s (so every code path
-// a fight takes has run and been optimized), then 12 chunks of 120 frames go through __ooga.advance at a constant frame
-// length (DT, worked out once), each chunk's used heap kept (the page runs with precise memory info). No chunk may see a
-// collection (the heap in use going down), at most one may be a burst (V8 re-tiering, as the unit tier's climb window
-// reads it), and the rest together grow by under 4 KB: under 3 bytes a frame, where one small object a frame would be 23 KB.
-const raidHeap = { name: "raid heap", why: "rule: the frame loop allocates nothing per frame, or a long run stutters on collections",
-  open: "the raid's own frame code now keeps one shape from its first frame (the crew's damped record and the sim's state store a fraction in each fractional field at creation, and the aims read from typed arrays), so raid-crew.js pose and poseGun and raid-sim.js stepPlayer reach their optimized tier by about 25 s of play, where they allocate nothing, and drop back only for a few seconds when a path is first taken late (the first wall, the first down-forward aim, the first turn); the 12 chunks still read 16 to 400 KB, most of them bursts: the first one or two while pose and stepPlayer finish tiering, geometry uploads as new screens scroll in (gl-renderer.js writeFace and put, 90 to 330 KB a chunk), the autopilot that drives this check (raid-autopilot.js sidePilot and lineClear, 15 to 110 KB a chunk, never run in play), Legion routines met for the first time (raid-enemies.js), and in the calmest chunks 16 to 35 KB (about 135 to 290 B a frame): gl-renderer.js render's own boxing (about 9 KB a chunk), director.js step's sceneTime handed to every scene's update(dt, elapsed) (the scene contract), the debug advance's performance.now() and the raid's Web Audio cues (AudioParam calls box their numbers); the bound allows none of these; unfixed", run: async (b) => {
+// Keep the original 4 KiB challenge visible alongside the whole-frame budget. Use the same fight and
+// samples for both. A negative interval could hide growth, so it invalidates the budget measurement.
+const raidHeap = { name: "raid heap", why: "rule: bound mid-fight heap growth through simulation, rendering and sound", run: async (b) => {
   const r = await b.evaluate(`(() => { const B = window.__ooga, R = B.raid, DT = 1 / 60; R.autopilot = true;
     for (let t = 0; t < 20; t++) { R.sim.state.pBarrier.fill(1e6); B.advance(1, DT); }
     const chunks = []; let at = performance.memory.usedJSHeapSize;
@@ -40275,8 +41624,13 @@ const raidHeap = { name: "raid heap", why: "rule: the frame loop allocates nothi
     return { chunks, phase: R.campaign.state.phase, camX: +R.sim.state.camX.toFixed(2) }; })()`);
   const collected = r.chunks.filter((c) => c < 0).length, bursts = r.chunks.filter((c) => c > 32 * 1024).length;
   const calm = r.chunks.filter((c) => c >= 0 && c <= 32 * 1024).reduce((a, c) => a + c, 0);
-  record("raid heap: mid-fight on the Jungle Shore, 1,440 frames through the frame loop run no collection and grow the heap by under 4 KB, at most one chunk a re-tiering burst",
-    r.phase === "play" && r.camX > 0 && collected === 0 && bursts <= 1 && calm < 4 * 1024, JSON.stringify({ ...r, collected, bursts, calm }));
+  const playing = r.phase === "play" && r.camX > 0;
+  const goal = playing && collected === 0 && bursts <= 1 && calm < 4 * 1024;
+  const growth = r.chunks.reduce((sum, bytes) => sum + bytes, 0);
+  const detail = JSON.stringify({ ...r, growth, collected, bursts, calm });
+  output.getStore().lines.push(`BENCH raid heap · 4 KiB with at most one burst above 32 KiB · ${goal ? "met" : "missed"} · ${detail}`);
+  record("raid heap: 1,440 mid-fight frames stay within 1.5 MiB including bursts, with no observed heap drop",
+    playing && r.chunks.length === 12 && r.chunks.every(Number.isFinite) && collected === 0 && growth <= 1.5 * 1024 * 1024, detail);
 } };
 // Game over with continues left: Enter continues, the run goes on with the lives back, a continue fewer and the score
 // at zero, and the stage clock running.
@@ -40562,7 +41916,8 @@ const raidTrip = { ...trip("raid"), run: async (b) => {
   const r = await b.evaluate(`(() => { const c = window.__raidMusicContext; delete window.__raidMusicContext; return { taken: !!c, state: c ? c.state : null, fresh: __ooga.raid.audio.context !== c }; })()`);
   record("raid music: leaving closes the music's audio context", r.taken && r.state === "closed" && r.fresh, JSON.stringify(r));
 } };
-scene("raid", { steps: [raidCharacterScale, raidPlay, raidMusic, raidLooks,raidKeys, raidPause, raidPad, raidHeap, raidContinue, raidGate, raidSecrets, raidPadConnect, raidPadRetry, raidTrip, raidTwo, raidIdle] });
+// A collection interrupted the heap window in the parallel lanes. The same session passed three times alone. Keep its warm-up, inputs and measurement together.
+scene("raid", { exclusive: true, steps: [raidCharacterScale, raidPlay, raidMusic, raidLooks,raidKeys, raidPause, raidPad, raidHeap, raidContinue, raidGate, raidSecrets, raidPadConnect, raidPadRetry, raidTrip, raidTwo, raidIdle] });
 scene("skee", { steps: [carnivalPlay("skee", 0.5), trip("skee")] });
 scene("hoops", { steps: [carnivalPlay("hoops", 0.2), trip("hoops")] });
 scene("shy", { steps: [carnivalPlay("shy", 0.7), trip("shy")] });
@@ -41932,9 +43287,16 @@ const pokerClaimStep = roof => ({ name: "poker live claim", why: "rule: an NPC a
       // Someone else's claim, as everyone else sees it: said over the chair, the NPC still in it, and nothing to press.
       claimed = "Cy"; state(); stand(); B.advance(0.1, 1 / 30);
       const theirs = { note: P.noteAt(i * 9 + j), npc: !!actor(), offered: !button.hidden && button.firstChild.data === "Claim seat" };
+      // Arrive powered up. The chair must clear the form even while the bot finishes its hand.
+      const traits = cave.traits;
+      cave.traits = { ...traits, power: 20 }; cave.powered = true;
+      BL.characterPower.update(cave, true, BL.characterPower.END);
       claimed = ""; state(); stand(); B.advance(0.1, 1 / 30);
+      const large = cave.parts.head.scale.y > cave.template.parts.head.scale.y;
       const now = performance.now; performance.now = () => now.call(performance) + 700; try { BL.scenes.poker.onKey(new KeyboardEvent("keydown", { key: "y", cancelable: true })); } finally { performance.now = now; } B.advance(1 / 30, 1 / 30);
       const ask = sent.filter(m => m.t === "sit").at(-1); pending = true; claimed = "portlandhodl"; state(); B.advance(0.5, 1 / 30);
+      const restored = !cave.powered && cave.parts.head.scale.y === cave.template.parts.head.scale.y;
+      cave.traits = traits;
       const mine = { view: document.body.hasAttribute("data-poker-seated") && P.seated.heroChair === i * 9 + j, npc: !!actor(), turn: document.querySelector('[data-seated="turn"]').textContent, note: P.noteAt(i * 9 + j), moved: sent.some(m => m.t === "move"),
         row: [...document.querySelectorAll(".poker-players-row")].some(x => x.textContent.includes("\u2192 portlandhodl")), told: document.body.textContent.includes("It's yours when Bot"), playing: t.snapshot().seats[j].bot && t.snapshot().seats[j].inHand };
       // Stood up again before the NPC is done: it is back in its chair.
@@ -41947,11 +43309,11 @@ const pokerClaimStep = roof => ({ name: "poker live claim", why: "rule: an NPC a
       const card = { label, sat: P.seated.heroChair === i * 9 + j && document.body.hasAttribute("data-poker-seated"), npc: !!actor(), sit: sent.find(m => m.t === "sit")?.seat === j };
       P.action("walk"); B.advance(0.2, 1 / 30); card.told = sent.at(-1).t; card.back = !!actor();
       pending = false; claimed = ""; state(); P.action("quick"); pending = true; state(); sent.length = 0; P.action("walk"); card.quick = sent.map(m => m.t).join();
-      return { word, npc, theirs, ask, j, mine, let_go, card };
+      return { word, npc, theirs, ask, j, mine, large, restored, let_go, card };
     } finally { N.me = was.me; N.games = was.games; G.open = was.open; window.fetch = was.fetch; }
   })()`);
   record("poker live claim: an NPC playing its hand offers its chair to claim, the claimer watches from it with the NPC playing on, the others are told whose it is next, and standing up puts the NPC back in sight",
-    r.word === "Claim seat" && r.npc && r.theirs.note === "Claimed by Cy" && r.theirs.npc && !r.theirs.offered && r.ask?.seat === r.j && r.mine.view && !r.mine.npc && !/Taking your seat/.test(r.mine.turn) && !r.mine.note && !r.mine.moved && r.mine.row && r.mine.told && r.mine.playing && r.let_go.npc && r.let_go.stood && r.let_go.told === "stand" &&
+    r.large && r.restored && r.word === "Claim seat" && r.npc && r.theirs.note === "Claimed by Cy" && r.theirs.npc && !r.theirs.offered && r.ask?.seat === r.j && r.mine.view && !r.mine.npc && !/Taking your seat/.test(r.mine.turn) && !r.mine.note && !r.mine.moved && r.mine.row && r.mine.told && r.mine.playing && r.let_go.npc && r.let_go.stood && r.let_go.told === "stand" &&
     r.card.label === "Claim this seat" && r.card.sat && !r.card.npc && r.card.sit && r.card.told === "stand" && r.card.back && r.card.quick === "stand", JSON.stringify(r));
 } });
 // A signed-in player at a live table (its link faked, as above): topping up while the dealer shows the hand, collects and shuffles.
@@ -42053,7 +43415,22 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       // Start inside the casino looking through the terrace doorway, then
       // cross the threshold and return without approaching the boarding gate.
       p.x=15.5;p.y=a.baseY;p.z=0;d.pilot.resetCamera();d.pilot.turnToward(R.edge,1.4,0);
-      advance(6);
+      // On the first visible frame, the large meshes must already be
+      // resident. Small moving parts can change with the train's pose.
+      const renderer=__ooga.renderer,render=renderer.render;
+      let packed=null;
+      renderer.render=function(){
+        if(packed===null && j.profile.exterior){
+          const ready=new Set(renderer.geometryRecords());
+          packed=true;
+          BL.scene.traverseVisible(j.valley,node=>{
+            const g=node.geometry;
+            if(g && !g.dynamic && g.faces.length>=1024 && !ready.has(g))packed=false;
+          });
+        }
+        return render.apply(this,arguments);
+      };
+      try{advance(6);}finally{renderer.render=render;}
       const doorway=j.profile.exterior && !j.profile.cabins;
       // Sweep the longest train through both portals with the brake on.
       // Visible cars must form one chain, even on the first red-car frame.
@@ -42355,7 +43732,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
           peer.x=R.cab;j.step(.2,at+6000,false,true,false);
         }
       }finally{peers.delete("rail-observer");}
-      return {clearPanorama,bodyVisible,unarmedNotch,saloon,shared,waits,doorway,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,timing,priceRisk,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
+      return {clearPanorama,bodyVisible,unarmedNotch,saloon,shared,waits,doorway,packed,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,timing,priceRisk,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
     })()`);
     record("Station 21: price renewals, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }
@@ -42616,7 +43993,17 @@ const POKER_FOG_SPOT = `(() => { window.BL = window.BL || {}; let spot = null;
       const C = window.BL.pokerCrossing; return { scene, place: "", x: C.HEAD_Z - (C.ENTER + C.SWAP) / 2 * C.LENGTH, y: C.DECK_Y, z: -C.X, yaw: Math.PI/2, view: null }; } }; } }); })()`;
 // Hold just the entrance portrait. Other artwork and the normal scene loader run as usual.
 function chapelPortraitFixture(failed){
-  const gate=window.__portrait={requests:0,releaseFit:false,fitting:false};
+  const gate=window.__portrait={requests:0,bitmaps:0,releaseFit:false,fitting:false};
+  // Exercise the image fallback as well as the first bitmap attempt.
+  window.BL=window.BL || {};
+  let cathedral;
+  Object.defineProperty(BL,"pokerCathedral",{configurable:true,get:()=>cathedral,set(value){
+    cathedral={...value,webpBitmap(src,options){
+      if(src!==BL.satoshiGlassArt)return value.webpBitmap(src,options);
+      gate.bitmaps++;
+      return Promise.reject(new Error("Portrait bitmap unavailable"));
+    }};
+  }});
   const src=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,"src");
   Object.defineProperty(HTMLImageElement.prototype,"src",{...src,set(value){
     if(value!==window.BL?.satoshiGlassArt)return src.set.call(this,value);
@@ -42625,7 +44012,6 @@ function chapelPortraitFixture(failed){
     else gate.decode=()=>src.set.call(this,value);
   }});
   if(failed)return;
-  window.BL=window.BL || {};
   let material;
   Object.defineProperty(BL,"pokerGlassMaterial",{configurable:true,get:()=>material,set(value){
     material={...value,*fitSteps(surface,kind,slice){
@@ -42689,10 +44075,10 @@ for(const failed of [true,false]){
           at(1.5);await wait(()=>P().salons.facadeReady);B.advance(.15,1/30);
           cached=gate.requests===1 && P().salons.exterior.visible && !inspect() && walk(false) && walk(true);
         }
-        return {spawned,delayed,shown,painted,left,entered,cached,revisited,requests:gate.requests};
+        return {spawned,delayed,shown,painted,left,entered,cached,revisited,requests:gate.requests,bitmaps:gate.bitmaps};
       })()`);
       record(label,result.spawned && result.delayed && result.shown && result.painted===!failed &&
-        result.left && result.entered && result.cached && result.revisited && result.requests===1,JSON.stringify(result));
+        result.left && result.entered && result.cached && result.revisited && result.requests===1 && result.bitmaps===1,JSON.stringify(result));
     }}]});
 }
 scene("poker", { label: "chapel canvas", query: "canvas2d=1&character=portlandhodl", opts: {w:860,h:640,initScript:POKER_FOG_SPOT}, steps: [{ name: "Canvas bridge approach", why: "regression: closed chapel doors occlude the nave and the chapel has a bounded texture draw cost from the bridge and its open door", run: async b => {
@@ -42890,18 +44276,31 @@ scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: {
     const ready=P.salons.facadeReady;
     D.pilot.navigate({ position:{x:C.HEAD_Z - C.SWAP * C.LENGTH + 4,y:C.DECK_Y,z:-C.X},yaw:Math.PI/2, pitch: 0.17, dist: 3 });
     __ooga.advance(1 / 60, 1 / 60);
-    const upload = gl.bufferData;
-    let bytes = 0;
+    const upload = gl.bufferData, link = gl.linkProgram, texture = gl.texImage2D, glass = new Set();
+    const collectGlass = node => {
+      const surface = node.geometry?.imageSurface;
+      if (surface?.glazing) { glass.add(surface.canvas); glass.add(surface.glazing.map.bytes); }
+      for (const child of node.children) collectGlass(child);
+    };
+    collectGlass(P.salons.exterior);
+    let bytes = 0, links = 0, panes = 0;
     gl.bufferData = function (target, data, usage) { if (usage === gl.STATIC_DRAW) bytes += data.byteLength ?? data; return upload.apply(gl, arguments); };
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", code: "KeyW" }));
-    for (let i = 0; i < 120 && P.crossing.t < C.SWAP + .01; i++) __ooga.advance(1 / 60, 1 / 60);
-    window.dispatchEvent(new KeyboardEvent("keyup", { key: "w", code: "KeyW" }));
-    for (let i = 0; i < 30; i++) __ooga.advance(1 / 60, 1 / 60);
-    delete gl.bufferData;
-    return { ready, t: P.crossing.t, swap: C.SWAP, bytes };
+    gl.linkProgram = function () { links++; return link.apply(gl, arguments); };
+    gl.texImage2D = function (...args) { if (glass.has(args.at(-1))) panes++; return texture.apply(gl, args); };
+    try {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", code: "KeyW" }));
+      for (let i = 0; i < 120 && P.crossing.t < C.SWAP + .01; i++) __ooga.advance(1 / 60, 1 / 60);
+      window.dispatchEvent(new KeyboardEvent("keyup", { key: "w", code: "KeyW" }));
+      for (let i = 0; i < 30; i++) __ooga.advance(1 / 60, 1 / 60);
+    } finally {
+      delete gl.bufferData; delete gl.linkProgram; delete gl.texImage2D;
+    }
+    return { ready, t: P.crossing.t, swap: C.SWAP, bytes, links, panes, fitted: glass.size };
   })()`);
   record("poker lounge: walking past the crossing's SWAP uploads no more than a mesh or two, the rest readied on approach",
     result.ready && result.t >= result.swap && result.bytes < 2e6, JSON.stringify(result));
+  record("the first island reveal uses prepared glass without linking or uploading the fitted panes",
+    result.fitted > 0 && !result.links && !result.panes, JSON.stringify(result));
 } }, { name: "The island's reveal", why: "rule: from the hall's bar end nothing of the floating island shows past the fog bank, and once the fog lifts on the bridge the island, the chapel on it and the roots hanging under it all stand in view", run: async b => {
   const result = await b.evaluate(`(() => {
     const D = BL.scenes.poker.debug, P = D.poker, C = BL.pokerCrossing, R = __ooga.renderer, S = BL.scene, root = BL.scenes.poker.root;
@@ -42941,6 +44340,59 @@ scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: {
   const parts = ["rock", "chapel", "roots", "nodules"];
   record("poker crossing: from the west door no island, chapel or root is drawn, and with the fog lifted 25 m short of the landing the island, the chapel and its roots are all drawn in view",
     result.roots === 2 && parts.every(k => result.bar[k] === "hidden" || result.bar[k] === "off screen") && parts.every(k => result.lifted[k] === "drawn"), JSON.stringify(result));
+} }, { name: "First walk into the nave", why: "regression: compiling the projected lamps and uploading the city survey at the doors froze the first walk inside", run: async b => {
+  const result = await b.evaluate(`(async () => {
+    const D = BL.scenes.poker.debug, P = D.poker, C = BL.pokerCrossing, feet = D.pilot.player.root.position;
+    const gl = document.getElementById("scene").getContext("webgl2");
+    D.pilot.navigate({framed:true, position:{x:C.FRONT_Z+14,y:C.DECK_Y,z:-C.X}, yaw:Math.PI/2, pitch:.17, dist:3});
+    const deadline = performance.now()+30000;
+    while (!P.salons.windowLights.at(-5) && performance.now()<deadline) {
+      __ooga.advance(1/30,1/30);
+      await new Promise(resolve=>setTimeout(resolve,16));
+    }
+    __ooga.advance(.3,1/30);
+    const link = gl.linkProgram, upload = gl.texImage2D, storage = gl.texStorage2D;
+    let links = 0, pixels = 0;
+    gl.linkProgram = function () { links++; return link.apply(gl, arguments); };
+    // The split survey allocates one atlas before uploading its two layers.
+    gl.texStorage2D = function (target, levels, format, width, height) {
+      if (width === 4096 && height === 3072) pixels = Math.max(pixels, width * height);
+      return storage.apply(gl, arguments);
+    };
+    gl.texImage2D = function () {
+      if (arguments.length === 6) pixels = Math.max(pixels, arguments[5].width * arguments[5].height);
+      return upload.apply(gl, arguments);
+    };
+    try {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key:"w", code:"KeyW" }));
+      for (let i=0; i<180 && feet.x>C.FRONT_Z-3; i++) __ooga.advance(1/30,1/30);
+    } finally {
+      window.dispatchEvent(new KeyboardEvent("keyup", { key:"w", code:"KeyW" }));
+      delete gl.linkProgram; delete gl.texImage2D; delete gl.texStorage2D;
+    }
+    return { inside:P.salon===0 && feet.x<=C.FRONT_Z-3, lit:!!BL.scenes.poker.renderOpts.characterProjection, links, pixels };
+  })()`);
+  record("the first walk through the doors has projected glass without linking shaders or uploading the large floor survey",
+    result.inside && result.lit && !result.links && result.pixels < 4096*3072, JSON.stringify(result));
+} }, { name: "Hosted chapel art", why: "regression: the staged survey path was decoded as base64 and fell back to a synchronous first draw", run: async b => {
+  const decoded = await b.evaluate(`(async () => {
+    const canvas = document.createElement("canvas"), path = "/art/poker-minneapolis-art-test.webp";
+    canvas.width = 8; canvas.height = 6;
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp"));
+    const original = window.fetch;
+    let request, pending;
+    window.fetch = (src, opts) => {
+      request = src === path && opts.mode === "same-origin";
+      return Promise.resolve(new Response(blob));
+    };
+    try { pending = BL.pokerCathedral.webpBitmap(path, { resizeWidth: 4 }); }
+    finally { window.fetch = original; }
+    const bitmap = await pending;
+    const ok = request && bitmap.width === 4 && bitmap.height === 3;
+    bitmap.close();
+    return ok;
+  })()`);
+  record("the hosted survey decodes from same-origin bytes with its resize limit", decoded);
 } }] });
 // A reload's saved spot (visit-spot.js, which debug pages neither read nor write) handed to the first arrival in the
 // Ember Den. By default the Ooga stands in the middle of the chapel forecourt, facing its door.
@@ -43569,6 +45021,22 @@ scene("poker",{label:"public treasury",steps:[{name:"Walk into the public Genesi
     origin.free && origin.closed && origin.text?.includes("The first block") &&
     epoch.free && epoch.closed && /^Epoch [0-9,]+(Snapshot|Current)$/.test(epoch.text),JSON.stringify(state));
 }}]});
+scene("poker", {label:"west terrace lighting",opts:{initScript:pokerSavedSpot({x:-38.4,y:.04,z:-21})},steps:[{
+  name:"First west terrace view",why:"regression: turning west linked the tiled hall shaders and redrew fixed shadows",run:async b=>{
+    const approach=await b.evaluate(`(()=>{
+      const D=BL.scenes.poker.debug,C=BL.pokerCrossing,R=__ooga.renderer,gl=document.getElementById("scene").getContext("webgl2");
+      const link=gl.linkProgram;
+      let links=0;
+      gl.linkProgram=function(){links++;return link.apply(gl,arguments);};
+      try{
+        D.pilot.navigate({framed:true,position:{x:C.HEAD_Z+14,y:C.DECK_Y,z:-C.X},yaw:Math.PI/2,pitch:.17,dist:3});
+        __ooga.advance(.5,.05);
+        return {links,tiled:D.poker.renderOpts.tiledLighting,casters:R.stats.shadowStatic};
+      }finally{delete gl.linkProgram;}
+    })()`);
+    record("west terrace: the first view uses the linked hall lights and a populated static shadow map",
+      approach.tiled && !approach.links && approach.casters>0,JSON.stringify(approach));
+  }}]});
 scene("poker", {label:"west terrace rails",opts:{initScript:pokerSavedSpot({x:-38.4,y:.04,z:-21})},steps:[{
   name:"West terrace to the island crossing and back",why:"playthrough: both former side exits stop a walker and the straight bridge remains open",run:async b=>{
     const route=await b.evaluate(`(()=>{
@@ -43714,7 +45182,13 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
     Math.abs(restored.x-34.15)<.02 && Math.abs(restored.y+14.4)<.02 && Math.abs(restored.z+37)<.02,JSON.stringify(restored));
   const water=await b.evaluate(`(()=>{
     const poker=BL.scenes.poker.debug.poker,tank=poker.room.hall.aquarium.root;
-    const surface=tank.children.find(n=>n.geometry?.glass===.53 && n.geometry.verts[0]<-100 && Math.abs(n.geometry.verts[1]-BL.pokerFloor.TOP)<1e-5);
+    // The offshore slope now starts at pool height too. Only the basin
+    // stays at that height across the entire width of the landings.
+    const surface=tank.children.find(n=>{
+      if(n.geometry?.glass!==.53)return false;
+      const {min,max}=BL.scene.boundsOf(n.geometry),top=BL.pokerFloor.TOP;
+      return min[0]<-100 && Math.abs(min[1]-top)<1e-5 && Math.abs(max[1]-top)<1e-5;
+    });
     const lid=poker.terrace.root.children.find(n=>n.ocean).reef.lid;
     const dry=BL.pokerGalleryLifts.shells,wet=dry[0].x0-1,sampleZ=-30;
     const inspect=node=>{
@@ -43812,9 +45286,62 @@ scene("poker", {label:"gallery lift circuit",opts:{initScript:pokerSavedSpot({x:
   const walkAway=await trip('go("s","z",-27)');
   record("Ember Den: cancelling the floor picker releases movement on the same deck",cancel.ok && walkAway.ok,JSON.stringify({cancel,walkAway}));
 }}]});
+// The director finishes construction before it uploads the scene root. A direct
+// gallery boot must upload the alternate waiter rig within that same upload phase.
+scene("poker", {label:"gallery boot uploads",opts:{motion:true,initScript:pokerSavedSpot({x:34.15,y:-14.4,z:-37})+`;
+  document.addEventListener("DOMContentLoaded",()=>{
+    const renderer=__ooga.renderer,prepare=renderer.prepareSteps,uploads=window.__galleryUploads=[];
+    const projection=renderer.prepareProjection;
+    renderer.prepareProjection=function(draw){
+      if(draw)uploads.push({projection:true});
+      return projection.call(this,draw);
+    };
+    renderer.prepareSteps=function*(root,...args){
+      const entry={root,visible:root.visible};
+      uploads.push(entry);
+      yield* prepare.call(this,root,...args);
+      const scene=BL.scenes.poker;
+      if(root===scene.root && scene.debug.poker.journey.valley){
+        entry.large=entry.missing=0;
+        BL.scene.traverseVisible(scene.debug.poker.journey.valley,node=>{
+          const g=node.geometry;
+          if(!g || g.dynamic || g.faces.length<1024)return;
+          entry.large++;
+          if(!renderer.geometryReady(g))entry.missing++;
+        });
+      }
+    };
+  });`},steps:[{name:"Gallery waiter upload",why:"regression: the alternate waiter rig upload counted towards the opening quality tier",run:async b=>{
+  const state=await b.evaluate(`(()=>{
+    const scene=BL.scenes.poker,rigs=scene.debug.poker.slotGuests.server.body.rigs;
+    const room=__galleryUploads.findIndex(u=>u.root===scene.root);
+    const waiter=__galleryUploads.filter(u=>rigs.includes(u.root));
+    const projection=__galleryUploads.findIndex(u=>u.projection);
+    return {room,projection,large:__galleryUploads[room]?.large,missing:__galleryUploads[room]?.missing,
+      at:__galleryUploads.indexOf(waiter[0]),count:waiter.length,visible:waiter[0]?.visible};
+  })()`);
+  record("Ember Den: the alternate waiter rig uploads once, visible, after scene construction",
+    state.room>=0 && state.at>state.room && state.count===1 && state.visible,JSON.stringify(state));
+  record("Ember Den: gallery boot prepares the railway with the room and warms projection outside the quality measurement",
+    state.room===0 && state.projection>state.room && state.large>0 && state.missing===0,JSON.stringify(state));
+}}]});
 // The gallery checks start from a fresh save. None may depend on a particular
 // car being parked, or on a previous passenger having opened a floor picker.
 scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSavedSpot({x:34.15,y:-14.4,z:-37})},steps:[{name:"Visit the underwater galleries",why:"playthrough: both floors support a visit from the lift through the suites to the volcano windows",run:async b=>{
+  // Regression: the minute sweep painted every unused belly pose in the room.
+  // Keep the steps a second wearer has shown even when the first is standing.
+  const retained=await b.evaluate(`(()=>{
+    const server=BL.scenes.poker.debug.poker.slotGuests.server,rig=server.body.rig;
+    const peer=BL.clankerDress.look(rig.look,()=>{}), live=new Set();
+    const k=peer.weldGeos.findIndex(g=>!g), mesh=BL.clankerModel.weld(peer,k<0?0:k);
+    const count=()=>rig.weldGeos.filter(Boolean).length;
+    const before=count();
+    server.liveGeometry(live);
+    return {before,after:count(),total:rig.weldGeos.length,kept:live.has(mesh),
+      owned:rig.weldGeos.every(g=>!g || live.has(g)),separate:peer.sleeveNode.geometry!==rig.sleeveNode.geometry};
+  })()`);
+  record("Ember Den: cleanup retains used waiter poses without painting the rest or sharing moving sleeves",
+    retained.before<retained.total && retained.after===retained.before && retained.kept && retained.owned && retained.separate,JSON.stringify(retained));
   const thresholds=await b.evaluate(`(()=>{
     const d=BL.scenes.poker.debug,rows=[];
     for(const x of [-34.1,22.1])for(const y of [-14.4,-27.6])for(const z of [-34.55,-33.85]){
@@ -44047,8 +45574,17 @@ scene("poker", {label:"gallery lift circuit interiors",opts:{initScript:pokerSav
             (rims.length!==4 || rims[0]!==rims[2] || rims[1]!==rims[3]))outside.push([game.id,rims]);
       }
     }
-    return {checked,stages,legacy,outside};
+    // Cabinets are stretched to their individual height before packing.
+    // The lever and seat move by their nodes, leaving the stored mesh intact.
+    const C=BL.compactGeometry;
+    const cabinets=slots.every(({frame,seat,lever,deck,bulbs})=>[frame,seat.node,lever,deck,...bulbs].every(n=>{
+      if(!n)return true;
+      const g=n.geometry,data=C.storageOf(g);
+      return C.enabled?data?.positions instanceof Float64Array && data.count>0 && data.positions.every(Number.isFinite):!data;
+    }));
+    return {checked,stages,legacy,outside,cabinets};
   })()`);
+  record("Ember Den: all cabinet parts retain full precision after fitting",stops.cabinets,JSON.stringify(stops));
   record("Ember Den: all 18 boards describe wins and misses from older reel spins",stops.legacy===18,JSON.stringify(stops));
   record("Ember Den: bonus artwork, moving markers and result outlines stay on the glass",
     stops.checked>0 && stops.stages===60 && !stops.outside.length,JSON.stringify(stops));
@@ -44758,7 +46294,61 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
       return (p.x-edge)*side>.5 && y()<V.FOOT && player.hop>0 &&
         until(()=>player.hop===0,2) && Math.abs(y())<.1 && (p.x-edge)*side>.5 && Math.abs(p.z-z)<.1;
     });
-    return {climbed,crossed,landed,traversed,landedOnDeck,carryOff,furnished,bearFooting,bearIce,aisles,bridge,fixed,music,couches,seam,sills,unstuck,followsRail,lanterns,blocked,perched,corner,along,dismounted,leftRail,splash};
+    // Hold west through the fall. The walkway's splash margin used to stop
+    // the Ooga above the bridge head and send it back to the casino bull.
+    const crossing=BL.pokerCrossing;
+    D.pilot.navigate({position:{x:G.SIDE_X+.1,y:V.FOOT,z:0},yaw:0,pitch:.12,dist:3});
+    __ooga.advance(.1,1/30);
+    D.pilot.navigate({position:{x:G.WEST_X-.1,y:V.FOOT,z:0},yaw:0,pitch:.12,dist:3});
+    const overBridge=walk("a",()=>p.x<crossing.HEAD_Z-1,1) && player.hop>0 && player.hopV<0;
+    const ontoBridge=overBridge && until(()=>!player.hop,2) && Math.abs(y()-crossing.DECK_Y)<.01 &&
+      D.poker.crossing.zone===crossing.ZONE.BRIDGE && p.x<crossing.HEAD_Z-1 && Math.abs(p.z)<.1;
+    const backToWalk=ontoBridge && walk("d",()=>p.x>crossing.HEAD_Z+1,2) && Math.abs(y()-G.TERRACE.top)<.01;
+    // Start outside the rail's walking clearance but above the deck. The
+    // horizontal step must still carry the falling body well past the join.
+    const bridgeEdges=[-1,1].every(side=>{
+      const z=side*(crossing.HALF-player.bodyRadius/2);
+      D.pilot.navigate({position:{x:G.SIDE_X+.1,y:V.FOOT,z:0},yaw:0,pitch:.12,dist:3});
+      __ooga.advance(.1,1/30);
+      D.pilot.navigate({position:{x:G.WEST_X-.1,y:V.FOOT,z},yaw:0,pitch:.12,dist:3});
+      return walk("a",()=>p.x<crossing.HEAD_Z-4,1.5) && player.hop>0 && player.hopV<0 && Math.abs(p.z-z)<.1 &&
+        until(()=>!player.hop,2) && Math.abs(y()-crossing.DECK_Y)<.01 && D.poker.crossing.zone===crossing.ZONE.BRIDGE &&
+        Math.abs(p.z)<=crossing.HALF-player.bodyRadius && walk("d",()=>p.x>crossing.HEAD_Z+1,2);
+    });
+    // Keep walking for a tenth of a second past the cornice to come down
+    // against the rail. At the two ice returns just step off the rail itself.
+    const railFall=(x,z,key,away,ice=false)=>{
+      D.pilot.navigate({position:{x:G.SIDE_X+.1,y:V.FOOT,z:0},yaw:0,pitch:.12,dist:3});
+      __ooga.advance(.1,1/30);
+      D.pilot.navigate({position:{x,y:ice?rail.topY:V.FOOT,z},yaw:0,pitch:.12,dist:3});
+      const code="Key"+key.toUpperCase();
+      hold(key,code,true);
+      const fell=until(()=>player.hop>0,1);
+      if(!ice)__ooga.advance(.1,1/30);
+      hold(key,code,false);
+      if(!fell || !until(()=>!player.hop || __ooga.transitioning,2) || __ooga.transitioning ||
+        D.poker.salon!==-1 || Math.abs(y()-G.TERRACE.top)>.01 || Math.hypot(p.x-x,p.z-z)>4)return false;
+      const u=p.x,v=p.z;
+      const moved=walk(away,()=>Math.hypot(p.x-u,p.z-v)>.5,.5) && !player.hop && Math.abs(y()-G.TERRACE.top)<.01;
+      if(!moved || !ice && x!==0)return moved;
+      // Facing out used to put the eye inside the ice or behind the
+      // entrance mirror. Turn back over the same rail at full zoom too.
+      const orbit=D.pilot.orbit,eye=BL.scenes.poker.camera.position;
+      for(const turn of [0,Math.PI]){
+        orbit.yaw=orbit.tYaw=(ice?-Math.sign(x)*Math.PI/2:Math.PI)+turn;
+        orbit.dist=orbit.tDist=turn?7:4;
+        __ooga.advance(.5,1/30);
+        if(!(Math.hypot(eye.x-p.x,eye.y-y()-1,eye.z-p.z)>2.5))return false;
+        if(ice){
+          if((x<0?eye.x>=G.WEST_X:eye.x<=G.SIDE_X) || BL.scenes.poker.renderOpts.iceAt(eye))return false;
+        }else if(eye.z<=G.SILL.endInner || eye.z>=G.RAIL.z)return false;
+      }
+      return true;
+    };
+    const sideRails=railFall(G.WEST_X-.1,8,"a","d") && railFall(G.SIDE_X+.1,30,"d","a");
+    const iceReturns=railFall(G.WEST_X+.07,-40.2,"a","a",true) && railFall(G.SIDE_X-.07,-40.2,"d","d",true);
+    const southRail=railFall(15,36.9,"s","w") && railFall(0,36.9,"s","w");
+    return {climbed,crossed,landed,traversed,landedOnDeck,carryOff,sideRails,iceReturns,southRail,overBridge,ontoBridge,backToWalk,bridgeEdges,furnished,bearFooting,bearIce,aisles,bridge,fixed,music,couches,seam,sills,unstuck,followsRail,lanterns,blocked,perched,corner,along,dismounted,leftRail,splash};
   })()`);
   record("poker rooftop: walk off the main roof onto the ice deck, traverse its rail and fall into the water; 50 gaming seats, 13 couch cushions and three clear deck aisles",
     Object.values(rooftop).every(Boolean),JSON.stringify(rooftop));
@@ -45664,6 +47254,29 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
   })()`);
   record("regression: a phone entering the casino leaves hidden gallery uploads for the lift", gallery.hidden && gallery.waiting, JSON.stringify(gallery));
   record("regression: the ocean listens for blocks before the gallery scenery is built", gallery.deferred && gallery.listening, JSON.stringify(gallery));
+  const skipped = await b.evaluate(`(() => {
+    const P = BL.scenes.poker.debug.poker, floor = P.terrace.root.children.find(n => n.quantum), roof = P.salons.high;
+    roof.showDeck(true,true,0);
+    const playable = roof.deck.visible && !roof.staffed && roof.waiting.size>0;
+    // The chip racks fill after construction. Check the actual first draw
+    // inventory, including the owner behind each shared ice texture.
+    const scheduled = g => !g || __ooga.renderer.geometryReady(g) || roof.waiting.has(g);
+    const covered = node => scheduled(node.geometry?.imageSurface?.owner) &&
+      (scheduled(node.geometry) || node.geometry.faces.length < 1024) && node.children.every(covered);
+    const queued = covered(roof.deck);
+    floor.prepare(true,false,true,true);
+    const staged = !floor.waterReady && !floor.suiteDoors.length && floor.waiting.size>0;
+    for (let i=0;i<600 && (!roof.staffed || floor.pendingUploads);i++) {
+      roof.showDeck(true,true,i/60);
+      floor.prepare(true,false,true,true);
+    }
+    const complete = roof.staffed && !roof.waiting.size && roof.dealers.length===4 && roof.concert.players===4;
+    roof.showDeck(false,false,45);
+    return { playable, queued, staged, complete, released: !roof.dealers.length && !roof.concert.players,
+      ready: floor.waterReady && !!floor.ocean.life && !floor.waiting.size && !floor.pendingUploads && floor.suiteDoors.length===BL.pokerBasement.suites.length };
+  })()`);
+  record("regression: a fast roof arrival and skipped lift keep construction sliced and release the returning shift",
+    Object.values(skipped).every(Boolean), JSON.stringify(skipped));
   await b.evaluate(`localStorage.setItem("ooga-poker-seat-view", "2d")`);
   for (const [width,height] of [[844,390],[390,844]]) {
     await b.send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:true});
@@ -46293,6 +47906,18 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
     pinned.expanded && pinned.shown && bellReady(bellsOut) && out.bells.me && bellReady(bellsBack) && bellReady(again), JSON.stringify(out.bells));
   await b.open(hubPage(src, "pos=0")); await untilReady(b);
   record("join alerts: the enabled reading choice survives reload", await b.evaluate('BL.players.stats.speakOn&&document.getElementById("players-speak-input").checked'));
+  const feed = await b.evaluate(`(async () => {
+    for (let i = 1; i <= 12; i++) BL.hud.toast("Notice " + i);
+    BL.hud.toast("A long message that should wrap onto the next line and still stay clear of the other controls at the bottom of the screen.");
+    await Promise.resolve();
+    const log = document.getElementById("message-log"), r = log.getBoundingClientRect(), last = log.lastElementChild;
+    const row = parseFloat(getComputedStyle(last).lineHeight);
+    return { first: log.firstElementChild.textContent, last: last.textContent, wrapped: last.offsetHeight > row,
+      rows: r.height / row, centred: Math.abs(r.left + r.width / 2 - innerWidth / 2) < 1, bottom: innerHeight - r.bottom };
+  })()`);
+  record("join alerts: wrapped lines count towards the ten rows at bottom centre and the oldest alerts leave first",
+    feed.first === "Notice 5" && feed.last.startsWith("A long message") && feed.wrapped && feed.rows === 10 &&
+    feed.centred && feed.bottom >= 0 && feed.bottom < 40, JSON.stringify(feed));
 
 } };
 // #443: operate the real controls with native keyboard/touch events while voice has never connected.
@@ -46609,7 +48234,7 @@ const hubInOogaChat = (phone) => ({ name: phone ? "in ooga chat phone" : "in oog
       if (u === "/api/me") return json(200, { player: { id: 71, login: "tester", display: "Tester" } });
       if (u === "/auth/logout") return Promise.resolve({ ok: true });
       if (u === "/api/chats") return json(200, { chats: [entry("AAAAAAAAAAAAAAAA", "Lightning dev call", "main", 3, 12), entry("BBBBBBBBBBBBBBBB", "Routing fees, channel liquidity and the rebalancer at work", "dsb", 1, 1),
-        entry("CCCCCCCCCCCCCCCC", "Quiet room", "none", 0, 4), entry("DDDDDDDDDDDDDDDD", "Bitcoin office hours", "main", 3, 12)] });
+        entry("CCCCCCCCCCCCCCCC", "Quiet room", "none", 0, 4), entry("DDDDDDDDDDDDDDDD", "Bitcoin office hours", "live", 3, 12)] });
       if (u.startsWith("/api/chats/") && u.length === 27) return json(200, { chat: { id: u.slice(-16), open: u.endsWith("AAAAAAAAAAAAAAAA") }, stage: u.endsWith("AAAAAAAAAAAAAAAA") ? stage : stage.slice(0, 1), listeners: 12, requests: 1 });
       if (u.startsWith("/api/chats/")) return json(404, { error: { code: "not_found" } });
       return W.fetch(url, options); };
@@ -46759,7 +48384,8 @@ const hubTourTouch = { name: "hub tour touch", why: "regression: the touch stick
       && resized.layout.sticks === "true" && resized.layout.stick.bottom <= resized.layout.sheet.top && resized.layout.panel.bottom <= resized.layout.stick.top, JSON.stringify(rows));
 } };
 scene("hub", { label: "live nameplates phone", query: "ooga=portlandhodl:clank:lab,obl,lf&solo=1&character=portlandhodl&pos=0", opts: PHONE_SIZE, steps: [hubNameplates] });
-scene("hub", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("hub", { required: ["#joy-move", "#act", "#sheet-toggle", "#sheet-bananas"], sheet: true }), hubTourTouch, { name: "hub home screen", why: "rule: an iPhone home-screen web app is named OogaBoogaLand and carries its own icon", run: async (b) => {
+// Debug skips the local character assignment. Drive an Ooga so Jump is present for the drawer checks.
+scene("hub", { query: "pos=0&character=w-s-bitcoin", opts: PHONE_SIZE, steps: [phone("hub", { required: ["#joy-move", "#act", "#sheet-toggle", "#sheet-bananas"], sheet: true }), hubTourTouch, { name: "hub home screen", why: "rule: an iPhone home-screen web app is named OogaBoogaLand and carries its own icon", run: async (b) => {
   const meta = await b.evaluate(`(() => {
     const title = document.querySelector('meta[name="apple-mobile-web-app-title"]')?.content;
     const capable = document.querySelector('meta[name="apple-mobile-web-app-capable"]')?.content;
@@ -48357,7 +49983,7 @@ const pokerMarbleHallChecks = (BL) => {
         // (its points within 6 cm of the farthest from the shoulder).
         const figures = BL.characters.all().map(c => {
           const tr = BL.contributors.traitsFor(c.github || c.handle), cave = BL.models.caveman(tr), fwd = P.seatFwd(cave);
-          P.sitPose(cave); cave.root.position.x = cave.root.position.z = 0; cave.root.rotation.y = 0; cave.root.position.y = P.sitY(tr.height); S.updateWorld(cave.root, null);
+          P.sitPose(cave); cave.root.position.x = cave.root.position.z = 0; cave.root.rotation.y = 0; cave.root.position.y = P.tableSitY(cave); S.updateWorld(cave.root, null);
           const arms = ["L", "R"].map(k => {
             const shoulder = cave.parts["arm" + k].world, pts = [];
             // The forearm and the hand's own fingers, not what the hand holds (a cigarette, a snack).
@@ -48526,7 +50152,7 @@ const pokerMarbleHallChecks = (BL) => {
         record("regression: Banana Club's tables are Ooga-sized in plan: chairs 1.2 to 2.5 m apart with no presence circles overlapping, cards and chips sized for an Ooga's hands",
           pitch.every(d => d >= 1.2 && d <= 2.5) && pitch.every(d => d > 2 * BL.pokerPresence.RADIUS) && ratio.card >= 0.15 && ratio.card <= 0.3 && ratio.chip >= 0.05 && ratio.chip <= 0.12,
           JSON.stringify({ pitch: pitch.map(d => +d.toFixed(3)), card: cardSize.map(v => +v.toFixed(3)), chip: chipSize.map(v => +v.toFixed(3)), cardRatio: +ratio.card.toFixed(3), chipRatio: +ratio.chip.toFixed(3) }));
-        // Rule (#958, part 7): every roster Ooga, seated at every seat as the room seats it (`sitPose`, its root at `sitY`
+        // Rule (#958, part 7): every roster Ooga, seated at every seat as the room seats it (`sitPose`, its root at `tableSitY`
         // on the hip its own `seatFwd` ahead of its chair at CHAIR_SEATED, facing the table), keeps its shins clear of
         // the seat's front and clears the table with its legs and body: nothing within a centimetre of the inside of the rail's padded tube (its section read from the rim's
         // geometry), of the stone top between its underside (read from the stone's lathe) and the felt, or of the
@@ -48562,7 +50188,7 @@ const pokerMarbleHallChecks = (BL) => {
           const rows = [];
           for (const c of BL.characters.all()) {
             const tr = BL.contributors.traitsFor(c.github || c.handle), cave = BL.models.caveman(tr), fwd = P.seatFwd(cave);
-            P.sitPose(cave); cave.root.position.y = P.sitY(tr.height); S.updateWorld(cave.root, null);
+            P.sitPose(cave); cave.root.position.y = P.tableSitY(cave); S.updateWorld(cave.root, null);
             const legs = new Set([cave.parts.legL, cave.parts.legR]), arms = new Set([cave.parts.armL, cave.parts.armR]), pts = [];
             let x0 = Infinity, x1 = -Infinity;
             S.traverseVisible(cave.root, n => {
@@ -48586,7 +50212,7 @@ const pokerMarbleHallChecks = (BL) => {
               }
               if (!reachIn) reaches = false;
             }
-            rows.push({ handle: c.handle, height: tr.height, width: x1 - x0, fwd, hit, under: reaches });
+            rows.push({ handle: c.handle, height: cave.traits.height, width: x1 - x0, fwd, hit, under: reaches });
           }
           const failing = rows.filter(r => r.hit || !r.under), by = k => rows.reduce((a, b) => b[k] > a[k] ? b : a);
           const shortest = rows.reduce((a, b) => b.height < a.height ? b : a);
@@ -48755,11 +50381,13 @@ const pokerMarbleHallChecks = (BL) => {
         }
 
         // Rule: the seating rule (poker-presence.js) still reads every roster Ooga seated as the room seats it, and only
-        // there: its root at sitY(height), its transmitted soles above the floor on its own chair's spot.
+        // there: its transmitted soles use the standard seated hip and the same standing hip as scene-poker.
         const Pr = BL.pokerPresence, roster = BL.contributors.activeRoster;
         let soles = [Infinity, -Infinity], readAsChair = true;
         for (const c of roster) {
-          const traits = BL.contributors.traitsFor(c.name), rig = BL.models.caveman(traits), base = rig.root.position.y, sole = P.sitY(traits.height) - base;
+          const rig = BL.models.caveman(BL.contributors.traitsFor(c.name));
+          rig.baseY = rig.root.position.y;
+          const sole = P.sitY(rig.traits.height) - P.wireHip(rig);
           soles = [Math.min(soles[0], sole), Math.max(soles[1], sole)];
           if (Pr.seatAt(P.TABLES, P.SEATS, P.TABLES[3].x + P.SEATS[5].x, sole, P.TABLES[3].z + P.SEATS[5].z) !== 3 * 9 + 5) readAsChair = false;
         }
@@ -49382,7 +51010,8 @@ const pokerFloorChecks = (BL) => {
       const hidden = dealer.shown(0)[1] === null;
       tick(.6);
       record("blackjack: six riffles and a cut precede alternating pitches, the dealer looks at the hole card under a ten, and it turns over on the felt",
-        dealer.riffles === 6 && held && firstPass && dealt && hidden && dealer.shown(0)[1] === 4 && dealer.cards === 7);
+        dealer.riffles === 6 && held && firstPass && dealt && hidden && dealer.shown(0)[1] === 4 && dealer.cards === 7,
+        JSON.stringify({ riffles: dealer.riffles, held, firstPass, peeked, dealt, hidden, shown: dealer.shown(0), cards: dealer.cards }));
       dealer.sync(round,true);
       const hit = {...round, signal:{seq:9,seat:0,action:"hit"},
         seats:round.seats.map((p,j)=>j===0 ? {hands:[{cards:[2,3,5]}]} : p)};
@@ -54529,7 +56158,14 @@ const pokerAudioChecks = (BL) => {
     t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
     return ((t ^ t >>> 14) >>> 0) / 4294967296;
   } });
-  const context = { window, document, navigator: { userActivation: activation }, AudioContext: Ctx, Math: seeded, Float32Array,
+  let primed = 0, revoked = 0, played = 0;
+  class Audio {
+    play() { played++; }
+    removeAttribute() {}
+    load() {}
+  }
+  window.URL = { createObjectURL() { primed++; return "blob:local"; }, revokeObjectURL() { revoked++; } };
+  const context = { window, document, Audio, Blob, URL: window.URL, navigator: { userActivation: activation }, AudioContext: Ctx, Math: seeded, Float32Array,
     setTimeout: (fn) => { timers.set(++timerId, fn); return timerId; }, clearTimeout: id => { timers.delete(id); } };
   const tick = () => { const [id, fn] = [...timers][0]; timers.delete(id); fn(); };
   runInNewContext(readFileSync(join(root, "src/js/math.js"), "utf8"), context);
@@ -54539,7 +56175,7 @@ const pokerAudioChecks = (BL) => {
   const before = snap();
   mute(true); activation.hasBeenActive = true;
   fire("window", "pointerdown"); A.update(1 / 60, ear);
-  const mutedFirst = snap();
+  const mutedFirst = snap(), cancelled = revoked;
   mute(false); A.update(1 / 60, ear);
   const after = snap(), nodesAfterInit = nodes, ctx = ctxs[0], panel = realSound.channels().map(c => c.id).join();
   for (let i = 0; i < 3600; i++) { if (ctx) ctx.currentTime += 1 / 60; A.update(1 / 60, ear); }
@@ -54570,11 +56206,12 @@ const pokerAudioChecks = (BL) => {
   const mutedAtCreate = ctxs.length - 1;
   M.dispose(); sound.muted = false;
   record("poker audio: no context before a gesture or while muted, one after, none after dispose; the music on the shared Music channel, so the place lists only Room hum",
+    primed === 1 && !played && cancelled === 1 && revoked === 1 &&
     before.contexts === 0 && mutedFirst.contexts === 0 && after.contexts === 1 && after.open &&
     after.tones === 10 && after.noises === 5 && closed === 1 && held.join() === "music,room,music,room" && released === 4 &&
     panel === "room" && panelAfter === 0 &&
     leftListening === 0 && mutedAtCreate === 0 && entries.length === 0 && toDestination === 0,
-    JSON.stringify({ before, mutedFirst, after, closed, held, released, panel, panelAfter, leftListening, mutedAtCreate, toDestination, open: A.stats.open, tones: window.BL.pokerAudio.TONES, noises: window.BL.pokerAudio.NOISES }));
+    JSON.stringify({ primed, played, revoked, cancelled, before, mutedFirst, after, closed, held, released, panel, panelAfter, leftListening, mutedAtCreate, toDestination, open: A.stats.open, tones: window.BL.pokerAudio.TONES, noises: window.BL.pokerAudio.NOISES }));
   const E = window.BL.pokerAudio.create(), entered = E.stats.open;
   E.dispose();
   record("poker audio: entering after a gesture opens the sound without a second gesture", entered);
@@ -55271,6 +56908,112 @@ const frameV2Checks = BL => {
     poseGait(cave, GAIT.walk, 3.2, 1);
     record("Body Frame V2: a live revision keeps the thigh joined to the new knee through walking, sitting and running " + traits.name,
       swapped && lap && joined() && other.parts.legR.skins.stand === standing);
+  }
+  {
+    // Rule: extending the apple moves the hip by exactly the extra leg length. A turn mid-growth,
+    // a seat and a return to the original length must leave another copy of that build untouched.
+    const small = { ...BL.characters.traitsFor("frame-check-legs"), frame: 2, height: .74 };
+    const actor = BL.models.caveman(small), copy = BL.models.caveman(small), p = actor.parts;
+    const original = p.legR.skins, hip = actor.hip, knee = p.shinR.position.y;
+    actor.baseY = hip;
+    actor.camp = { seat: null };
+    const socket = p.legR.position.y;
+    // Regression: long strides pulled the hip out of the body by up to 26 cm.
+    const ankles = { L: [], R: [] };
+    const clearSole = side => {
+      for (const shoe of [p["foot" + side], p["toes" + side]]) {
+        const m = shoe.world, verts = shoe.geometry.verts;
+        for (let j = 0; j < verts.length; j += 3) {
+          if (!(m[1] * verts[j] + m[5] * verts[j + 1] + m[9] * verts[j + 2] + m[13] >= -1e-5)) return false;
+        }
+      }
+      return true;
+    };
+    const attached = (track = false) => {
+      for (const mix of [0, .5, 1]) for (let i = 0; i < 48; i++) {
+        poseGait(actor, GAIT.walk, i * Math.PI / 24, mix);
+        BL.scene.updateWorld(actor.root);
+        for (const side of ["R", "L"]) {
+          const leg = p["leg" + side], shin = p["shin" + side], v = leg.geometry.verts;
+          if (track && !mix) ankles[side].push(p["foot" + side].world[14] - leg.world[14]);
+          let seam = Infinity;
+          for (let j = 1; j < v.length; j += 3) seam = Math.min(seam, v[j]);
+          if (leg.position.y !== socket || Math.abs(seam - shin.position.y) > 1e-6) return false;
+          if (!clearSole(side)) return false;
+        }
+      }
+      poseGait(actor, GAIT.stand);
+      return true;
+    };
+    BL.appleLegs.start(actor, true);
+    BL.appleLegs.step(actor, .4);
+    const half = actor.hip, growing = attached();
+    BL.appleLegs.start(actor, false);
+    BL.appleLegs.step(actor, .15);
+    const reversing = hip < actor.hip && actor.hip < half;
+    BL.appleLegs.start(actor, true);
+    BL.appleLegs.step(actor, 1);
+    const extendedStride = attached(true);
+    record("Body Frame V2: changing length keeps both hips and knees joined and walking and running shoes above ground",
+      growing && extendedStride && Math.abs(actor.root.position.y + BL.appleLegs.eyeOffset(actor) - 1.71) < 1e-6);
+    // Regression: the extended shoes went through the ground beside the crocodile.
+    actor.pet = { node: BL.scene.createNode(), lift: -actor.baseY };
+    actor.root.poseOffset = { x: 0, y: .65 - actor.baseY, z: 0 };
+    BL.crew.poseRider(actor, 1, 1, 1, 0, 0, 0);
+    BL.scene.updateWorld(actor.root);
+    record("Body Frame V2: both extended shoes clear the floor beside a low saddle", clearSole("L") && clearSole("R"));
+    actor.root.poseOffset = actor.pet = null;
+    poseGait(actor, GAIT.stand);
+    // Regression: at toe-off a long shoe snapped backwards by a fifth of its whole
+    // travel in one of 48 samples. Include the wrap from the last pose to the first.
+    const smoothStep = path => {
+      const span = Math.max(...path) - Math.min(...path);
+      const steps = path.map((z, i) => z - path[(i + path.length - 1) % path.length]);
+      const turns = steps.filter((dz, i) => dz * steps[(i + steps.length - 1) % steps.length] < 0);
+      return turns.length === 2 && steps.every(dz => Math.abs(dz) < span / 8);
+    };
+    record("Body Frame V2: each extended walking shoe sweeps back and forward once without flicking at toe-off",
+      smoothStep(ankles.L) && smoothStep(ankles.R), JSON.stringify(ankles));
+    let sole = Infinity;
+    const v = p.legR.geometry.verts;
+    for (let i = 1; i < v.length; i += 3) sole = Math.min(sole, v[i] + actor.root.position.y);
+    p.legR.seatHeight = .44;
+    BL.bodyFrameV2.poseSeatedLegs(p, "seated");
+    const bent = p.shinR.visible && p.shinR.rotation.x > 0 && p.kneeR.every(b => b.visible);
+    BL.bodyFrameV2.poseSeatedLegs(p, "stand");
+    // Regression: the lounge kept the table booster and bent the shins below the floor.
+    const poker = BL.pokerModels;
+    poker.sitPose(actor, true);
+    const lounge = p.legR.seatHeight, angle = p.shinR.rotation.x;
+    poker.standPose(actor);
+    poker.sitPose(actor);
+    const raised = p.legR.seatHeight > lounge;
+    poker.standPose(actor);
+    poker.sitPose(actor, true);
+    record("Body Frame V2: leaving a boosted poker table restores the lounge knee bend",
+      raised && p.legR.seatHeight === lounge && p.shinR.rotation.x === angle);
+    poker.standPose(actor);
+    BL.appleLegs.set(actor, false);
+    record("Body Frame V2: reverse extension, keep the soles down, bend for a chair and recover the original joints",
+      reversing && Math.abs(sole) < 1e-5 && bent && actor.hip === hip && Math.abs(actor.root.position.y - hip) < 1e-6 &&
+      p.legR.skins === original && copy.parts.legR.skins.stand === original.stand && p.shinR.position.y === knee && !p.shinR.visible);
+    // Contract: arrival takes the current form, a later change can reverse before it lands,
+    // and a hit test never changes the drawing or follows the lifted body.
+    copy.baseY = copy.hip;
+    const rootPick = Object.create(copy.root), legPick = Object.create(copy.parts.legR), L = BL.appleLegs;
+    const unchanged = () => {
+      const at = copy.root.position.y;
+      L.pickPart(copy, copy.root, rootPick);
+      L.pickPart(copy, copy.parts.legR, legPick);
+      return Math.abs(rootPick.position.y - hip) < 1e-6 && at === copy.root.position.y && legPick.geometry === original.stand;
+    };
+    L.remote(copy, true, false, .01);
+    const arrived = !copy.legDirection && copy.hip > half && unchanged();
+    L.remote(copy, false, false, .4);
+    const returning = !L.extended(copy) && Math.abs(copy.hip - half) < 1e-6 && unchanged();
+    L.remote(copy, true, false, .1);
+    record("Body Frame V2: remote legs arrive settled, reverse on cue and keep ordinary combat contacts",
+      arrived && returning && L.extended(copy) && copy.hip > half && unchanged());
   }
   // Simulate a prior release with a stale shared mesh, then a character-authored replacement.
   const name = "frame-check-bake", traits = BL.characters.traitsFor(name);
@@ -56472,10 +58215,14 @@ const connectionReportChecks = async () => {
     const net = { state, subscribe: fn => updates.push(fn), subscribeConnection: fn => {
       observers.add(fn); return () => observers.delete(fn);
     } };
-    const context = { BL: { net }, document: {
+    const hud = {
+      toast(text, key) { notice.key = key; notice.textContent = text; notice.hidden = false; },
+      clearToast(key) { if (key === notice.key) notice.hidden = true; }
+    };
+    const context = { BL: { net, hud }, document: {
       currentScript: { src: "https://site.test/js/main-1234abcd.js" },
       getElementById: id => ({ "players-diagnostics": box, "players-diagnostics-input": input,
-        "players-diagnostics-status": status, "diagnostics-notice": notice, "players-diagnostics-help": help, "players-diagnostics-info": helpButton })[id],
+        "players-diagnostics-status": status, "players-diagnostics-help": help, "players-diagnostics-info": helpButton })[id],
     }, localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
       window: { innerHeight: 844, addEventListener: (type, fn) => listeners.set(type, fn), removeEventListener: type => listeners.delete(type), setTimeout: (fn, ms) => { const id = ++next; timers.set(id, { fn, at: now + ms }); return id; },
       clearTimeout: id => timers.delete(id) }, performance: { now: () => now }, AbortController,
@@ -56866,12 +58613,12 @@ const playersTabChecks = async BL => {
     ["factory", "factory.hangar", "factory.hall"], ["factory.hangar", "outside", "factory.hall"], ["factory.hangar", "arcade.hall", "factory.hall"], ["lab", "rainforest", "outside"],
     ["bifrost.chamber", "emberden", "emberden"], ["emberden", "dsb-maxis", "bifrost.chamber"], ["dsb-maxis", "dsb-studio", "dsb-outside"], ["sphere-4", "sphere-7", "sphere"],
     ["between", "factory.hall", "factory"], ["between", "rainforest", "rainforest"], ["factory.hall", "between", "factory"], ["outside", "none", null], ["none", "outside", null], ["scene-transition", "lab", null], ["lab", "lab", null], ["outside", "made-up", null], ["outside", "constructor", null], ["constructor", "lab", null],
-    ["outside", "ghost-arena", "arcade"], ["arcade.hall", "arcade-hunt", "arcade.haunt"], ["arcade.haunt", "ghost-arena", "ghost-arena.haunt"], ["ghost-arena", "arcade.hall", "ghost-arena.haunt"], ["arcade-hunt", "outside", "ghost-arena"], ["outside", "hq-basement", "hq"], ["outside", "rainforest-under", "rainforest"], ["hq-basement", "lab.hall", "outside"], ["rainforest-under", "factory.hall", "outside"]];
+    ["outside", "ghost-arena", "arcade"], ["arcade.hall", "arcade-hunt", "arcade.haunt"], ["arcade.haunt", "ghost-arena", "ghost-arena.haunt"], ["ghost-arena", "arcade.hall", "ghost-arena.haunt"], ["arcade-hunt", "outside", "ghost-arena"], ["outside", "hq-basement", "hq"], ["outside", "disc", "hq"], ["outside", "rainforest-under", "rainforest"], ["hq-basement", "lab.hall", "outside"], ["rainforest-under", "factory.hall", "outside"]];
   const routed = steps.map(([from, to, want]) => ({ from, to, want, got: Z.next(from, to) })).filter(r => r.got !== r.want);
   record("players tab routes: the first step between zones goes down toward the target or up toward the island (Factory before the hangar, ₿IFRÖST before the Ember Den and DSB Land, the Arcade before its games), and nowhere has no route",
     routed.length === 0, JSON.stringify(routed));
   const lands = { outside: "The Island", "factory.hall": "Lightning Factory", "factory.hangar": "Lightning Jet Hangar", "arcade.hall": "Ooga Arcade", "bifrost.chamber": "\u20bfIFR\u00d6ST chamber",
-    sphere: "Timechain Exterior", "sphere-3": "TCS \u00b7 Room 3", rainforest: "Mempool Rainforest", "rainforest-under": "Mempool Cave", hq: "HQ", "hq-basement": "Basement", "dsb-maxis": "DSB Land", none: "Between lands", between: "Between lands", "emberden": "Ember Den",
+    sphere: "Timechain Exterior", "sphere-3": "TCS \u00b7 Room 3", rainforest: "Mempool Rainforest", "rainforest-under": "Mempool Cave", hq: "HQ", "hq-basement": "B1", disc: "Disc", "dsb-maxis": "DSB Land", none: "Between lands", between: "Between lands", "emberden": "Ember Den",
     "arcade.haunt": "Ooga Arcade", "ghost-arena.haunt": "Ghost Hunter's Arena", "ghost-arena": "Ghost Hunter's Arena", "arcade-hunt": "Ghost Hunter's Arena" };
   const headings = { outside: "The Island", lab: "The Island", bca: "The Island", factory: "The Island", arcade: "The Island", mirror: "The Island", "cave-c9": "The Island", "factory.hall": "Lightning Factory", "arcade.hall": "Ooga Arcade",
     "arcade.haunt": "Ooga Arcade", "ghost-arena.haunt": "Ghost Hunter's Arena", "ghost-arena": "Ghost Hunter's Arena", "arcade-hunt": "Ghost Hunter's Arena",
@@ -56881,7 +58628,7 @@ const playersTabChecks = async BL => {
     !landMiss.length && !headMiss.length && Z.heading("constructor") === "constructor" && Z.groupOf("scene-skee") === Z.groupOf("arcade.hall") && Z.groupOf("scene-race") === Z.groupOf("arcade.hall") && Z.groupOf("scene-transition") === "none" && Z.groupOf("between") === "none"
       && Z.groupOf("arcade.haunt") === Z.groupOf("arcade.hall") && Z.groupOf("ghost-arena.haunt") === Z.groupOf("ghost-arena") && Z.groupOf("arcade-hunt") === Z.groupOf("ghost-arena") && Z.groupOf("ghost-arena") !== Z.groupOf("arcade.hall"),
     JSON.stringify({ landMiss, headMiss }));
-  const bannerLines = { outside: "The Island of Caves", none: "The Island of Caves", factory: "The Island of Caves", between: "Between lands", rainforest: "Mempool Rainforest", "rainforest-under": "Mempool Cave", "hq-basement": "Basement", sphere: "Timechain Exterior", "dsb-studio": "DSB \u00b7 DSB Studio", "arcade.hall": "Ooga Arcade", "ghost-arena": "Ghost Hunter's Arena" };
+  const bannerLines = { outside: "The Island of Caves", none: "The Island of Caves", factory: "The Island of Caves", between: "Between lands", rainforest: "Mempool Rainforest", "rainforest-under": "Mempool Cave", "hq-basement": "B1", disc: "Disc", sphere: "Timechain Exterior", "dsb-studio": "DSB \u00b7 DSB Studio", "arcade.hall": "Ooga Arcade", "ghost-arena": "Ghost Hunter's Arena" };
   const lineMiss = Object.entries(bannerLines).filter(([zone, want]) => Z.line(zone) !== want);
   record("banner line: the main island keeps its own line, also while no zone has been reported, and every other place reads as the tab names it", lineMiss.length === 0, JSON.stringify(lineMiss));
   const row = (id, name, zone, self = false) => ({ id, name, group: Z.groupOf(zone), self });
@@ -57279,13 +59026,13 @@ const chalkboardEraserChecks = async (BL) => {
   const element = () => { const classes = new Set(), attributes = {}; return { handlers: {}, style: {}, dataset: {}, hidden: false, disabled: false, value: "", textContent: "", attributes,
     classList: { toggle(name, on) { if (on) classes.add(name); else classes.delete(name); }, add(name) { classes.add(name); }, remove(name) { classes.delete(name); }, contains: name => classes.has(name) },
     setAttribute(name, value) { attributes[name] = value; }, focus() {}, blur() {}, addEventListener(type, fn) { this.handlers[type] = fn; } }; };
-  const document = { pointerLockElement: null, createElement: () => ({ getContext: () => inert }), getElementById(id) {
+  const document = { body: { dataset: { ui: "next" } }, pointerLockElement: null, createElement: () => ({ getContext: () => inert }), getElementById(id) {
     if (!nodes.has(id)) nodes.set(id, Object.assign(element(), id === "chalk-modal" ? { open: false, showModal() { this.open = true; }, close() { if (this.open) { this.open = false; this.handlers.close(); } } }
       : id === "chalk-canvas" ? { getContext: () => ctx, getBoundingClientRect: () => rect, setPointerCapture() {}, hasPointerCapture: () => true, releasePointerCapture() {} } : {}));
     return nodes.get(id);
   } };
   const f = netFixture(BL, () => ({ ok: true, headers: { get: () => "application/json" }, json: async () => ({ player: { id: 71, login: "YellowBrokeIt", display: "Yellow" } }) }));
-  const window = { BL: { chalkBoard: C, net: f.net } };
+  const window = { matchMedia: () => ({ matches: false }), BL: { chalkBoard: C, net: f.net } };
   // Boards kept from before the footprint: an eraser line at either stored width, over a line of chalk.
   const old = [{ t: "c", s: 2, p: [0.1, 0.5, 0.9, 0.5] }, { t: "e", s: 4, p: [0.2, 0.4, 0.3, 0.6] }, { t: "e", p: [0.5, 0.4, 0.6, 0.6] }];
   saved = JSON.stringify(old);
@@ -57416,7 +59163,7 @@ const chalkboardClientChecks = async (BL) => {
   const element = () => ({ handlers: {}, style: {}, dataset: {}, hidden: false, disabled: false, value: "", textContent: "",
     classList: { toggle() {}, add() {}, remove() {} }, setAttribute() {}, focus() {}, blur() {}, addEventListener(type, fn) { this.handlers[type] = fn; } });
   const ctx = new Proxy({}, { get: (t, k) => k in t ? t[k] : k === "measureText" ? () => ({ width: 30 }) : () => {}, set: (t, k, v) => (t[k] = v, true) });
-  const document = { pointerLockElement: null, createElement: () => ({ getContext: () => ctx }), getElementById(id) {
+  const document = { body: { dataset: { ui: "next" } }, pointerLockElement: null, createElement: () => ({ getContext: () => ctx }), getElementById(id) {
     if (!nodes.has(id)) nodes.set(id, Object.assign(element(), id === "chalk-modal" ? { open: false, showModal() { this.open = true; }, close() { if (this.open) { this.open = false; this.handlers.close(); } } }
       : id === "chalk-canvas" ? { getContext: () => ctx, getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 500 }), setPointerCapture() {}, hasPointerCapture: () => true, releasePointerCapture() {} } : {}));
     return nodes.get(id);
@@ -57424,7 +59171,7 @@ const chalkboardClientChecks = async (BL) => {
   // A board this browser kept on the first, smaller board: its corners come back a sixth in from the new board's.
   const small = [{ t: "c", s: 2, p: [0, 0, 1, 1] }];
   const C = BL.chalkBoard, f = netFixture(BL, () => ({ ok: true, headers: { get: () => "application/json" }, json: async () => ({ player: { id: 71, login: "YellowBrokeIt", display: "Yellow" } }) }));
-  const window = { BL: { chalkBoard: C, net: f.net } };
+  const window = { matchMedia: () => ({ matches: false }), BL: { chalkBoard: C, net: f.net } };
   runInNewContext(await readFile(join(root, "src/js/chalkboard.js"), "utf8"), { window, document, AbortController, setTimeout: fn => timers.push(fn), clearTimeout() {},
     requestAnimationFrame: () => 1, cancelAnimationFrame() {}, localStorage: { getItem: k => k === "ooga-chalkboard-v2" ? JSON.stringify(small) : null, setItem(k, v) { stored = JSON.parse(v); } } });
   const board = window.BL.chalkboard.create({ renderer: {}, onOpen() {}, onClose() {}, onRefused: text => refusals.push(text) });
@@ -57565,51 +59312,6 @@ const audienceNetChecks = async BL => {
     !shut.sent && !shut.state && open.sent && !open.other && open.state && heard.join() === "snapshot" && frames.length === 1 && frames[0].t === "audience-view" && frames[0].v === 1 && frames[0].zone === "dsb" && !dropped,
     JSON.stringify({ shut, open, heard, frames, dropped }));
 };
-// Rule (docs/ooga-chat-hosts.md, "Open for the second PR"): a speaker's page goes to a chat's copy only from an island
-// that offers it, telling the island first and closing clean; the copy's welcome is taken only for the chat asked for;
-// any kick there takes the page home with its spot; the island's away list keeps travellers' Oogas; clouds there may
-// carry X accounts and default Oogas under a `guest/` name, never a slash anywhere else.
-const travelNetChecks = async BL => {
-  const f = netFixture(BL, () => ({ ok: true, headers: { get: () => "application/json" }, json: async () => ({ player: { id: 71, login: "Tester", display: "Tester" } }) }), 0);
-  await f.net.start();
-  const at = (i) => f.sockets[i], message = (i, v) => at(i).onmessage({ data: JSON.stringify(v) });
-  const CHAT = "abcdefghij012345", home = { x: 3, y: 0, z: 4, yaw: 1, zone: "outside" }, pile = { x: 0, y: 0.4, z: 5, yaw: 0, zone: "outside" };
-  message(0, { t: "welcome", you: { id: 71 }, now: Date.now(), features: ["call-v1"], players: [], away: [{ id: 9, character: "w-s-bitcoin" }] });
-  f.net.setBody("Tester");
-  const refused = f.net.travel({ chat: CHAT, home }, pile);
-  message(0, { t: "welcome", you: { id: 71 }, now: Date.now(), features: ["call-v1", "travel-v1"], players: [{ id: 5, login: "bea" }], away: [{ id: 9, character: "w-s-bitcoin" }, { id: 8, character: "bad/name" }] });
-  const island = { travel: f.net.state.travel, away: [...f.net.state.away].join() };
-  message(0, { t: "leave", id: 5, reason: "travel", character: "bea" });
-  message(0, { t: "away", id: 9, on: false });
-  const awayAfter = [...f.net.state.away].join();
-  const went = f.net.travel({ chat: CHAT, home }, pile);
-  const told = f.sent.filter((m) => m.t === "travel").length, closed = at(0).closeCode, url = at(1) && at(1).url;
-  message(1, { t: "welcome", you: { id: 71 }, now: Date.now(), features: ["call-v1", "copy-v1", "cloud-seats-v2"], copy: { chat: CHAT, zone: "main" }, players: [] });
-  const pose = f.sent.filter((m) => m.t === "pose").pop();
-  const there = { copy: f.net.state.copy && f.net.state.copy.chat, target: f.net.state.target, travel: f.net.state.travel, chats: f.net.state.chats, room: f.net.state.room, pose: pose && [pose.x, pose.z].join() };
-  message(1, { t: "clouds", v: 1, revision: 1, clouds: [
-    { id: "x:1234567890123456789", character: "guest/x-ann", zone: "main", seat: "main-cloud-32", login: "ann", display: "Ann" },
-    { id: "gh:77", character: "evil/../x", zone: "main", seat: "main-cloud-2" },
-    { id: "gh:78", character: "Tester", zone: "main", seat: "main-cloud-4", seatRevision: "cloud-seats-v2" }] });
-  const clouds = f.net.state.clouds.map((c) => `${c.id}:${c.character}:${c.seat}`).join();
-  const left = f.net.state.copyLeft;
-  message(1, { t: "kick", reason: "stage" });
-  const back = { url: at(2) && at(2).url, closed: at(1).closeCode, target: f.net.state.target, reason: f.net.state.copyReason, left: f.net.state.copyLeft - left, copy: f.net.state.copy };
-  message(2, { t: "welcome", you: { id: 71 }, now: Date.now(), features: ["call-v1", "travel-v1"], players: [] });
-  const homePose = f.sent.filter((m) => m.t === "pose").pop();
-  // A copy that never says it is one sends the page home at once.
-  f.net.travel({ chat: CHAT, home }, pile);
-  message(3, { t: "welcome", you: { id: 71 }, now: Date.now(), features: ["call-v1"], players: [] });
-  const fake = { url: at(4) && at(4).url, reason: f.net.state.copyReason };
-  f.net.dispose();
-  const ok = { refused: !refused, island: island.travel && island.away === "9,w-s-bitcoin", away: awayAfter === "5,bea", went: went && told === 1 && closed === 1000 && url === `wss://fixture.invalid/api/chats/${CHAT}/world`,
-    there: there.copy === CHAT && there.target === CHAT && !there.travel && there.chats && there.room === "live" && there.pose === "0,5",
-    clouds: clouds === "x:1234567890123456789:guest/x-ann:main-cloud-32,gh:78:Tester:main-cloud-4",
-    back: back.url === "wss://fixture.invalid/room" && back.closed === 1000 && back.target === null && back.reason === "stage" && back.left === 1 && back.copy === null && homePose && homePose.x === 3 && homePose.z === 4,
-    fake: fake.url === "wss://fixture.invalid/room" && fake.reason === "not-copy" };
-  record("hosted chats travel wire: a page goes to a chat's copy only from an island whose welcome lists travel-v1, telling it `travel` and closing clean, arrives standing where it was sent, takes the copy's welcome only for its own chat, seats X accounts and default Oogas under `guest/` names alone, and goes home to the spot it left on a kick or a welcome that names no copy; the island's away list follows travellers, a leave and a release",
-    Object.values(ok).every(Boolean), JSON.stringify({ ok, island, awayAfter, there, clouds, back, fake }));
-};
 // Rule (docs/ooga-chat-hosts.md, call-v1): a page in a hosted chat's voice says so only to a room whose welcome lists
 // call-v1, says it again after a reconnect's welcome, and marks the players the room says are in one.
 const callNetChecks = async BL => {
@@ -57680,6 +59382,7 @@ const cloudPanelChecks = async BL => {
     removeAttribute(k) { delete this.attrs[k]; if (k === "src") { this.src = undefined; this.cleared++; } },
     append(...xs) { for (const x of xs) { if (x.parent) x.remove(); x.parent = this; this.children.push(x); } },
     insertBefore(x, ref) { if (x.parent) x.remove(); x.parent = this; const at = ref ? this.children.indexOf(ref) : -1; this.children.splice(at < 0 ? this.children.length : at, 0, x); return x; },
+    before(node) { if (this.parent) this.parent.insertBefore(node, this); },
     after(node) { if (this.parent) this.parent.insertBefore(node, this.parent.children[this.parent.children.indexOf(this) + 1]); },
     focus() {},
     prepend(x) { x.parent = this; this.children.unshift(x); },
@@ -57690,7 +59393,7 @@ const cloudPanelChecks = async BL => {
     cloneNode() { return el(this.tag); }, toDataURL() { return "data:image/png;base64,"; }, blur() {}, get childElementCount() { return this.children.length; } }; };
   const nodes = new Map(), $ = id => { if (!nodes.has(id)) nodes.set(id, el()); return nodes.get(id); };
   const panel = $("cloud-panel"); panel.parent = top;
-  const list = $("cloud-roster"); panel.append(list);
+  const list = $("cloud-roster"); panel.append(list, $("account")); $("account").parentElement = panel;
   const unsubs = [], sent = [], refreshes = [];
   const state = { me: { id: 1, login: "tester", display: "Tester" }, room: "live", audience: true, zone: "dsb-transit", logoutEpoch: 0 };
   const subs = { net: [], audience: [], voice: [], reactions: [], chatMembers: [] }, sub = (k) => fn => { subs[k].push(fn); return () => unsubs.push(k); };
@@ -57709,8 +59412,9 @@ const cloudPanelChecks = async BL => {
     // Hosted chats off (no call-v1): the panel keeps Main Island's roster.
     chatCall: { available: () => false, room: null, subscribe: () => () => {}, hear: () => () => {}, identity: () => null },
     reactions: { mount: (host, options) => { gate = options.handAllowed; }, refresh: () => refreshes.push(gate()) } } };
-  const document = { getElementById: $, createElement: el, querySelector: () => el("svg"), addEventListener() {}, removeEventListener() {} };
-  runInNewContext(["src/js/microphone-picker.js", "src/js/audience-tiles.js", "src/js/cloud-panel.js"].map(file => readFileSync(join(root, file), "utf8")).join("\n"), { window, document, getComputedStyle: () => ({ gridTemplateColumns: "1fr 1fr 1fr 1fr" }), location: { search: "" }, URLSearchParams, MutationObserver: class { constructor(fn) { observers.push(fn); } observe() {} disconnect() {} } });
+  const document = { getElementById: $, createElement: el, createElementNS: (_, tag) => el(tag), querySelector: () => el("svg"), addEventListener() {}, removeEventListener() {} };
+  window.addEventListener = () => {};
+  runInNewContext(["src/js/microphone-picker.js", "src/js/audience-tiles.js", "src/js/cloud-panel.js"].map(file => readFileSync(join(root, file), "utf8")).join("\n"), { window, document, AbortController, getComputedStyle: () => ({ gridTemplateColumns: "1fr 1fr 1fr 1fr" }), location: { search: "" }, URLSearchParams, MutationObserver: class { constructor(fn) { observers.push(fn); } observe() {} disconnect() {} } });
   const P = window.BL.cloudPanel, hear = msg => { for (const fn of subs.audience) fn(msg); }, tick = () => { for (const fn of subs.net) fn(state); };
   const row = (id, role, extra = {}) => ({ id, login: id, provider: "github", role, ...(role === "speaker" ? { source: "world" } : {}), ...extra });
   const asked = sent.map(x => `${x.type}:${x.zone}`).join();
@@ -57719,18 +59423,18 @@ const cloudPanelChecks = async BL => {
   hear({ t: "audience", v: 1, kind: "snapshot", epoch: 1, rev: 1, zone: "main", rows: crowd, you: { speak: "pending" } });
   const part = (node, cls) => { for (const c of node.children) { if (c.className.split(" ").includes(cls)) return c; const found = part(c, cls); if (found) return found; } return null; };
   const drawn = { rows: list.children.length, cached: P.stats.cached, order: list.children.slice(0, 3).map(li => li.dataset.id).join() };
-  const pending = $("cloud-voice").disabled && $("cloud-voice").textContent === "Join voice" && $("cloud-mute").disabled && $("cloud-mute").textContent === "Unmute";
+  const pending = $("account-voice").disabled && $("account-voice").textContent === "Join voice" && $("account-mute").disabled && $("account-mute").textContent === "Unmute";
   const w1 = list.children[0], ring = w1.dataset.source, listenerMic = part(list.children[2], "cloud-mic").hidden;
   const madeBefore = made, replacedBefore = list.replaced;
   hear({ t: "audience", v: 1, kind: "delta", epoch: 1, rev: 2, base: 1, zone: "main", upsert: [row("w1", "speaker", { contributions: 9, mic: "muted" })], you: { speak: "eligible" } });
   const delta = list.children[0] === w1 && made === madeBefore && list.replaced === replacedBefore && part(w1, "cloud-mic").dataset.voice === "muted";
-  const eligible = !$("cloud-voice").disabled;
+  const eligible = !$("account-voice").disabled;
   list.handlers.click[0]({ target: part(w1, "cloud-mic") });
   const localMute = local.has("w1") && part(w1, "cloud-mic").getAttribute("aria-pressed") === "true";
   const c1img = part(list.children[1], "cloud-portrait").children[0];
   // The room names a chat speaker's picture by Ooga Chat's own path, which the island does not serve: no request for it.
   hear({ t: "audience", v: 1, kind: "delta", epoch: 1, rev: 3, base: 2, zone: "main", remove: ["c1"], upsert: [row("tester", "speaker", { source: "chat", self: true, avatar: "/api/chat/avatar/tester" })] });
-  const removed = c1img.tag === "img" && c1img.cleared === 1 && !list.children.some(li => li.dataset.id === "c1") && refreshes.at(-1) === true && $("cloud-foot-name").dataset.source === "island";
+  const removed = c1img.tag === "img" && c1img.cleared === 1 && !list.children.some(li => li.dataset.id === "c1") && refreshes.at(-1) === true && !nodes.has("cloud-foot-name") && !nodes.has("cloud-logout");
   const noPicture = part(list.children.find(li => li.dataset.id === "tester"), "cloud-portrait").children[0].tag === "svg";
   // The room drops and is live again: the panel asks for Main Island afresh and says it is joining.
   state.room = "connecting"; tick(); state.room = "live"; tick();
@@ -57863,6 +59567,7 @@ const persistentPanel = (BL, net, saved = new Map()) => {
     document: { createElement: make, getElementById: id => ids.get(id), body, addEventListener() {}, removeEventListener() {} },
     localStorage: { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) }, Event: class {} };
   runInNewContext(["src/js/reaction-bar.js", "src/js/reactions.js"].map(file => readFileSync(join(root, file), "utf8")).join("\n"), context);
+  for (const host of ids.values()) context.window.BL.reactions.mount(host);
   const bars = [...ids.values()].map(host => { const card = host.children[0]; return { card, buttons: [...card.children[0].children[0].children, card.children[2]] }; });
   const event = (slot, type, extra = {}, bar = 0) => {
     const e = { target: bars[bar].buttons[slot], button: 0, pointerId: 1, isPrimary: true, clientX: 0, clientY: 0, preventDefault() {}, ...extra };
@@ -58079,6 +59784,13 @@ const chatNetChecks = async BL => {
   lateMessage({ data: JSON.stringify({ t: "highscore", board: { game: "darts", revision: 3 } }) });
   record("highscores wire: the existing room dispatches board updates and removes listeners on unsubscribe and disposal", once && scoreEvents.length === 1);
 };
+const mattressFixture = BL => {
+  const d = BL.headquartersModels.MATTRESS;
+  return { x: 40, y: 0, z: 40, sr: 0, cr: 1, node: { rotation: { y: 0 } }, sleep: d, walkAt: { x: 40 + d.width / 2 + 0.5, y: 0, z: 40 },
+    collisionBoxes: new Float64Array([-d.width / 2, 0, -d.depth / 2, d.width / 2, d.surface, d.depth / 2,
+      -0.45, d.surface, d.pillowZ - 0.25, 0.45, d.pillowTop, d.pillowZ + 0.25]) };
+};
+
 const integrationChecks = async BL => {
   const savedAccount = BL.net.state.me;
   try {
@@ -58282,6 +59994,58 @@ const integrationChecks = async BL => {
   const resumedRest=poses().at(-1).r?.join()===rest.join();
   g.advance(101);g.net.sendPose(0,0,0,0,null,0,1,visual,0);const stoodRest=poses().at(-1).r===0;
   record("integration hammock: bounded phase and current quaternion ride the existing pose; unchanged rest is quiet, joins/snapshots reuse state, explicit stand overrides inference, legacy omission remains compatible and reconnect restores the current phase",boundedRest&&restingQuiet&&restReused&&explicitStand&&legacyRest&&resumedRest&&stoodRest,JSON.stringify({boundedRest,restingQuiet,restReused,explicitStand,legacyRest,resumedRest,stoodRest}));
+  // Join during the descent, then again halfway through a roll. Compare the rigs, not the wire encoding.
+  {
+    const noop = () => {}, bed = mattressFixture(BL), remoteBed = mattressFixture(BL), saved = BL.net;
+    const local = BL.crew.create({ root: BL.scene.createNode(), world: { level: 0 }, playerName: BILL,
+      input: { add: noop, remove: noop }, hud: { setRosterRow: noop }, game: { state: { assignments: {}, inventory: [] } },
+      viewYaw: 0, groundAt: () => 0, walkable: () => true, fx: { say: noop, zzzAt: noop, burst: noop, puff: noop, spawnParticle: noop, damageNumber: noop } });
+    const a = local.cavemen.get(BILL), rows = [];
+    a.override = "chilling"; local.refreshStates(true); local.control(a); local.relocatePlayer(bed.walkAt, 0.7);
+    BL.net = g.net;
+    const observer = BL.remotePlayers.create({ root: BL.scene.createNode(), visible: () => true, posed(other, feet, rec, dt) {
+      if (rec.rest) local.poseSleeper(other, remoteBed, rec, dt);
+      else local.wakeSleeper(other);
+    } });
+    try {
+      const entered = local.sleepPlayer(bed), travel = a.bedTravel;
+      let time = 0;
+      const sample = () => {
+        const p = a.root.position, lying = travel.mode === "lie";
+        const rest = local.sleeping ? [1, lying ? 1 : 2, BL.crew.SLEEP_POSES.indexOf(travel.pose), 0, 0, 0] : 0;
+        g.advance(101);
+        g.net.sendPose(p.x, p.y - a.baseY, p.z, lying ? travel.fromYaw : a.root.rotation.y, null, 0, BL.crew.weaponFlags(a), BL.crew.visualState(a), rest);
+        return poses().at(-1);
+      };
+      const observe = (msg, join) => {
+        if (join) gm({ t: "join", p: { ...msg, id: 76, login: "sleeper", body: BILL, zone: "outside", va: Date.now() } });
+        else gm({ t: "state", ps: [76, msg.x, msg.y, msg.z, msg.yaw], vs: [[76, Date.now(), ...msg.v]], rs: [msg.r ? [76, ...msg.r] : [76, 0]] });
+        observer.update(0);
+        return observer.body(76);
+      };
+      for (const [forward, side, frames] of [[0, 0, 20], [0, 0, 40], [1, 0, 16], [1, 0, 44], [0, -1, 60], [-1, 0, 60]]) {
+        local.steer(0, 0, 0, forward, side);
+        for (let i = 0; i < frames; i++) local.update(1 / 60, time += 1 / 60);
+        if (rows.length === 2) { gm({ t: "leave", id: 76 }); observer.update(0); }
+        const other = observe(sample(), !observer.body(76)), q = a.root.quaternion, r = other.root.quaternion;
+        rows.push({ pose: travel.pose, roll: travel.roll, matches: !!r && Math.abs(q.reduce((sum, x, i) => sum + x * r[i], 0)) > .999
+          && Math.abs(a.root.position.y - other.root.position.y) < .025
+          && other.parts.head.geometry === (travel.mode === "rest" ? other.headClosed : other.headOpen)
+          && Math.abs(a.parts.armR.rotation.z - other.parts.armR.rotation.z) < .02 });
+      }
+      const before = poses().length, last = sample(), quiet = poses().length === before;
+      gm({ t: "kick", reason: "replaced" }); g.net.rejoin(); gw = g.sockets.at(-1);
+      gm({ t: "welcome", you: { id: 71 }, players: [{ ...last, id: 76, login: "sleeper", body: BILL, zone: "outside", va: Date.now() }], now: Date.now() });
+      const restored = poses().at(-1);
+      const resumed = poses().length === before + 1 && restored.r?.join() === last.r.join() && restored.v?.slice(17).join() === last.v.slice(17).join();
+      const woke = local.wakePlayer(), awake = observe(sample(), false);
+      record("regression: live beds match a late join during descent and a roll, all four sides, quiet rest, reconnect and wake",
+        entered && rows.every(row => row.matches) && rows.some(row => row.roll > 0 && row.roll < 1)
+          && new Set(rows.map(row => row.pose)).size === 4 && quiet && resumed && woke
+          && !awake.root.quaternion && awake.parts.head.geometry === awake.headOpen && !remoteBed.sleeper,
+        JSON.stringify({ entered, rows, quiet, resumed, woke }));
+    } finally { observer.dispose(); BL.net = saved; local.dispose(); }
+  }
   g.net.dispose();
   const oldNet=BL.net,sceneRoot=BL.scene.createNode(),records=new Map(),cavemen=new Map();
   const replayed=[],crew={cavemen,player:null,refreshStates(){},showShot:(...a)=>replayed.push(a)};
@@ -58351,11 +60115,15 @@ const integrationChecks = async BL => {
   const expired=!body.weapon.reloading&&!body.parts.snack.visible&&body.weapon.ammo===rounds;
   peerVisual[3]=7;peerRecord.visualAt=remoteNow;peerRecord.weapon=1;pool.update(.1);
   const restored=body.parts.gun.visible&&body.parts.club.visible&&body.parts.club.parent===body.parts.armR;
-  peerVisual[3]=31|2048;peerVisual[5]=300;peerVisual[15]=13;peerVisual[16]=8;peerRecord.weapon=2|30<<3;peerRecord.visualAt=remoteNow;pool.update(.1);
+  peerVisual[15]=13;peerVisual[16]=8;peerRecord.weapon=2|30<<3;peerRecord.visualAt=remoteNow;pool.update(.1);
+  // The apple carries the spare outside the fruit, attached to its root. Record the fitted hip before the swap.
+  const atHip=body.magazineModels[1].node,hipParent=atHip.parent,hipPosition={...atHip.position};
+  peerVisual[3]=31|2048;peerVisual[5]=300;peerRecord.visualAt=remoteNow;pool.update(.1);
   const spare=body.magazineModels[1],spareLoading=!!spare&&spare.node.parent===body.parts.armR&&body.parts.gun.visible&&body.weapon.ammo===30;
   peerVisual[3]=7|4096;peerVisual[7]=220;peerRecord.visualAt=remoteNow;pool.update(.1);
   const swappingSpare=spare.node.parent===body.root&&!!body.parts.armL.quaternion&&body.weapon.spareAmmo.join()==="12,7";
-  peerVisual[7]=0;peerRecord.visualAt=remoteNow;pool.update(.1);const spareReturned=spare.node.parent===body.parts.torso;
+  peerVisual[7]=0;peerRecord.visualAt=remoteNow;pool.update(.1);const spareReturned=spare.node===atHip&&spare.node.parent===hipParent
+    &&hipParent===(BL.crew.appleRig(body)?body.root:body.parts.torso)&&isDeepStrictEqual(spare.node.position,hipPosition)&&body.weapon.spareAmmo.join()==="12,7";
   record("integration presentation: the actual indexed spare is held while loading, follows the connected left hand during a magazine swap and returns to its hip without changing either ammunition count",spareLoading&&swappingSpare&&spareReturned,JSON.stringify({spareLoading,swappingSpare,spareReturned}));
   if(swingHeard)swingHeard(72);pool.update(.1);remoteNow+=400;pool.update(.4);
   peerRecord.visual=null;pool.update(.1);const strikeExpired=body.weapon.meleeTime===0;
@@ -58549,7 +60317,7 @@ const worldMapChecks = async () => {
     builds: (() => { try { return !!W.check(structuredClone(tree), game); } catch { return false; } })(),
     unplaced: refused((t) => { find(t, "ghost-arena").zones = ["arcade-hunt", "arcade.arena"]; }, "ghost-arena is not on the map"),
     misplaced: refused((t) => { find(t, "hq-basement").zones = []; find(t, "repos").zones.push("hq-basement"); }, "is not above it"),
-    unknown: refused((t) => { find(t, "library").zones = ["library-nook"]; }, "which the game never reports"),
+    unknown: refused((t) => { find(t, "hq-basement").zones.push("unknown-zone"); }, "which the game never reports"),
     unlinked: refused((t) => { find(t, "dsb").href = null; }, "/dsb is on the map 0 times"),
     everyRoute: routes.every((path) => hrefs.filter((h) => h === path).length === 1),
     dsbVenues: find(tree, "dsb").children.length === game.dsbInteriors.definitions.length && find(tree, "dsb").children.every((n) => n.id === "dsb-farmer-bills" ? n.zones.join() === "dsb-farmer.shop,dsb-farmer.ranch" : n.zones.length === 1),
@@ -58653,23 +60421,24 @@ const distributionAudioChecks = async () => {
       && readFileSync(join(out, url)).equals(recording) && !pageWithTrack.includes(player.window.BL.ghostMusic.boss));
     // The DSB rooms' pictures leave the deferred dsb bundle as same-origin files of the same bytes; the bundle still evaluates.
     const blocks = new Map(PICTURE_MODULES.map(src => [src, `// ---- ${src} ----\n${readFileSync(join(root, "src", src), "utf8").trim()}`]));
-    const pictures = [...blocks.values()].flatMap(text => [...text.matchAll(/data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)/g)]);
+    const pictures = [...blocks.values()].flatMap(text => [...text.matchAll(/data:image\/(jpeg|png|webp|avif);base64,([A-Za-z0-9+/=]+)/g)]);
     const body = `\nwindow.BL = {};\n${[...blocks.values()].join("\n\n")}\n`;
     const page = `<meta content="default-src 'none'; script-src 'sha256-${hash(body)}'; img-src 'self' data:"><script>${body}</script>`;
     const terrainWorker = { build: "0".repeat(64), url: "/js/terrain-worker-0000000000000000.js" };
-    // Cloud Hopper's art stays in the page's own script (`inline`) and is rewritten there, so the first load carries addresses.
-    const inPage = ["js/cloud-hopper-art.js"];
+    // Cloud Hopper and HQ 21 keep only picture addresses in the page's own script.
+    const inPage = ["js/cloud-hopper-art.js", "js/hq21-art.js"];
     const hosted = externalizeModules(page, out, new Map([["dsb", PICTURE_MODULES.filter(src => !inPage.includes(src))]]), src => blocks.get(src), terrainWorker, (src, text) => externalizePictures(src, text, out), inPage);
     const bundle = readFileSync(join(out, JSON.parse(hosted.match(/deferredScripts = (\{[^}]*\})/)[1]).dsb), "utf8"), art = { window: { BL: {} } };
     const own = hosted.match(/<script>([\s\S]*?)<\/script>/)[1];
     const ownArt = { window: { BL: {} } };
     runInNewContext(bundle, art);
     runInNewContext(own, ownArt);
-    const files = [...`${bundle}\n${own}`.matchAll(/\/art\/[a-z-]+-[a-f0-9]{64}\.(jpg|png|webp)/g)].map(m => m[0]);
-    const expected = [...PICTURE_MODULES.filter(src => !inPage.includes(src)), ...inPage].flatMap(src => [...blocks.get(src).matchAll(/data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)/g)]);
-    record("distribution pictures: the DSB rooms' and Cloud Hopper's data URIs leave the deferred bundles and the page's own script as exact same-origin files, both still evaluate, and the page's policy pins its rewritten script",
+    const files = [...`${bundle}\n${own}`.matchAll(/\/art\/[a-z0-9-]+-[a-f0-9]{64}\.(jpg|png|webp|avif)/g)].map(m => m[0]);
+    const expected = [...PICTURE_MODULES.filter(src => !inPage.includes(src)), ...inPage].flatMap(src => [...blocks.get(src).matchAll(/data:image\/(jpeg|png|webp|avif);base64,([A-Za-z0-9+/=]+)/g)]);
+    record("distribution pictures: the DSB rooms', Cloud Hopper's and HQ 21's data URIs leave the deferred bundles and the page's own script as exact same-origin files, both still evaluate, and the page's policy pins its rewritten script",
       pictures.length > 0 && files.length === pictures.length && files.every((url, i) => readFileSync(join(out, url)).equals(Buffer.from(expected[i][2], "base64")))
       && !/data:image\//.test(bundle) && !/data:image\//.test(own) && art.window.BL.stackchainArt["article-0"].image.startsWith("/art/")
+      && ownArt.window.BL.hq21Glass.startsWith("/art/hq21-art-") && ownArt.window.BL.hq21Patio.startsWith("/art/hq21-art-")
       && ownArt.window.BL.cloudHopperArt.intro.startsWith("/art/") && hosted.includes(`'sha256-${hash(own)}'`)
       && hosted.includes(`window.BL.terrainWorker = ${JSON.stringify(terrainWorker)};`), "staged pictures/terrain descriptor mismatch");
     // The hosted page's own script, its jumbotron snapshot and its stylesheet leave every route page as hashed files.
@@ -58800,7 +60569,7 @@ const eyeViewChecks = () => {
     // One helper uploads the matrix and its eye together, and only a view from the eye goes through it.
     for (const m of source.matchAll(/\bu\.uViewProj\b/g)) if (!source.slice(0, m.index).endsWith("gl.uniformMatrix4fv(program.")) report(m.index, "uploads uViewProj without applyView");
     for (const m of source.matchAll(/\bapplyView\(\w+(?:\.\w+)?, ([^;]+)\);/g)) if (/\b(?:viewProj|mirrorViewProj)\b/.test(m[1])) report(m.index, `applyView with ${m[1]}`);
-    if (!["gl-renderer.js", "island-view.js"].includes(file)) for (const m of source.matchAll(/getContext\(\s*["'`](?:webgl|experimental-webgl|webgpu)/g)) report(m.index, "draws 3D outside gl-renderer.js");
+    if (file !== "gl-renderer.js") for (const m of source.matchAll(/getContext\(\s*["'`](?:webgl|experimental-webgl|webgpu)/g)) report(m.index, "draws 3D outside gl-renderer.js");
     return found;
   };
   const found = readdirSync(join(root, "src/js")).filter(file => file.endsWith(".js")).flatMap(problems);
@@ -58906,6 +60675,12 @@ const tileGpuChecks = async () => {
   const stripped = materials.filter(key => solid({ [key]: 1 }));
   record("opaque lighting: specialize ordinary faces but keep painted, icy, reflective and transparent materials",
     solid({}) && solid({ clipPlane: [1,0,0,0], sway: 1 }) && !stripped.length, JSON.stringify({ stripped }));
+  const coverage = new Function("mirror","cutawayCount","cutawayMaxY",`${guard} return solidCoverage;`)(surface,0,1e6);
+  record("ordered depth: only rigid opaque spans with unconditional coverage skip fragment clipping",
+    coverage({}, {}, whole) && !coverage(surface.record, {}, whole) && !coverage({ instanceClip: true }, {}, whole) &&
+    !coverage({ batch: {} }, {}, whole) && !coverage({}, {}, { ...whole, road: true }) &&
+    !coverage({ living: true }, {}, whole) && !coverage({}, {}, { ...whole, plainCount: 3 }) &&
+    [...special, ...materials, "meshRig", "sway", "swing", "clipMinY", "clipMaxY"].every(key => !coverage({}, { [key]: 1 }, whole)));
   const crowd = source.slice(source.indexOf("    const crowdEnds ="), source.indexOf("    const roomOpaque ="));
   const slots = [], draws = [];
   const gl = { uniform4iv() {}, uniform4i() {}, bindVertexArray() {},
@@ -58948,13 +60723,17 @@ const meshIndexChecks = () => {
   runInNewContext(readFileSync(join(root, "src/js/build-tasks.js"), "utf8"), context);
   const writerContext = {
     BL: context.window.BL, crowdEnabled: false, meshLayout: () => [],
-    makePart: (data, _stride, _layout, _ibo, indices) => ({ data: new Uint8Array(data), indices, count: indices.length })
+    // Like bufferData, capture exactly the bytes in each view before staging is reused.
+    makePart: (data, _stride, _layout, _ibo, indices) => ({
+      data: new Uint8Array(data.buffer || data, data.byteOffset || 0, data.byteLength).slice(),
+      indices: indices.slice(), count: indices.length
+    })
   };
   const writers = runInNewContext(`${source.match(/const MESH_WORDS = \d+;/)[0]}
 ${extract("indexArray", "    const meshLayout =")}
-${extract("buildMeshPart", "    const buildRigPart =")}
+${extract("rememberUpload", "    const buildRigPart =")}
 ${extract("buildRigPart", "    const LINE_CORNERS =")}
-({ buildMeshPart, buildRigPart, meshSteps });`, writerContext);
+({ buildMeshPart, buildRigPart, meshSteps, replaySteps });`, writerContext);
   const triangle = { i: [0, 1, 2], color: [255, 255, 255] };
   const geometry = corners => {
     const faces = Array(Math.floor(corners / 3) - 1).fill(triangle);
@@ -58973,7 +60752,9 @@ ${extract("buildRigPart", "    const LINE_CORNERS =")}
     let result = steps.next(), pauses = 0;
     while (!result.done) { pauses++; result = steps.next(); }
     const resumed = result.value(null);
-    for (const [mode, parts] of [["ordinary", ordinary], ["compact", packed], ["resumed", [resumed]]]) {
+    const saved = writers.buildMeshPart(inputs[0], null, false, true);
+    const restored = writers.replaySteps(inputs[0], saved.restore, null).next().value(null);
+    for (const [mode, parts] of [["ordinary", ordinary], ["compact", packed], ["resumed", [resumed]], ["restored", [restored]]]) {
       for (let i = 0; i < parts.length; i++) {
         const kind = i ? "rig" : "mesh", part = parts[i], expected = ordinary[i];
         const indices = part.indices, restart = indices.BYTES_PER_ELEMENT === 2 ? 65535 : 4294967295;
@@ -58992,11 +60773,35 @@ ${extract("buildRigPart", "    const LINE_CORNERS =")}
     triangle, { ...triangle, i: [0,2,3] }, { ...triangle, color: [80,90,100] },
     { ...triangle, color: [80,90,100], emissive: .5 }
   ] };
+  // A geometry can be encountered by a draw while another scene has
+  // suspended a build, including after its last yield and before upload.
+  const held = writers.meshSteps(fan, null, false, { until: 0, budget: 0 });
+  const other = geometry(513);
+  let pending = held.next();
+  while (!pending.done) { writers.buildMeshPart(other, null); pending = held.next(); }
+  writers.buildMeshPart(other, null);
+  const resume = pending.value(null);
   const shared = writers.buildMeshPart(fan, null, true);
+  const expectedBytes = new Uint8Array(shared.data.buffer, shared.data.byteOffset, shared.data.byteLength);
+  record("mesh staging: interrupted smooth upload retains every vertex byte and index",
+    resume.data.length === expectedBytes.length && resume.data.every((v, i) => v === expectedBytes[i]) &&
+    resume.indices.length === shared.indices.length && resume.indices.every((v, i) => v === shared.indices[i]));
   const colors = new Uint8Array(shared.data.buffer), values = new Float32Array(shared.data.buffer);
   record("smooth mesh: only matching colours and emissive values share corners across a seam",
     shared.indices.join() === "0,1,2,0,2,3,4,5,6,7,8,9" && colors[16] === 255 && colors[4*24+16] === 80 &&
     values[4*6+5] === 0 && values[7*6+5] === .5, shared.indices.join());
+  // A parked mesh reuses corners across colour seams and separates the special
+  // pass, even when another upload runs while the restore is suspended.
+  const mixed = { ...fan, faces: Array.from({ length: 96 }, (_, i) => i % 5 ? fan.faces[i % 4] : { ...triangle, water: true }) };
+  const before = writers.buildMeshPart(mixed, null, false, true);
+  const replay = writers.replaySteps(mixed, before.restore, { until: 0, budget: 0 });
+  let step = replay.next();
+  while (!step.done) { writers.buildMeshPart(other, null); step = replay.next(); }
+  const after = step.value(null);
+  record("mesh staging: a parked mixed mesh restores exact attributes and face order",
+    before.plainCount > 0 && before.plainCount < before.count && before.plainCount === after.plainCount &&
+    before.data.length === after.data.length && before.data.every((v, i) => v === after.data[i]) &&
+    before.indices.length === after.indices.length && before.indices.every((v, i) => v === after.indices[i]));
   // The small floor mesh shares the near mesh's vertex buffer. Its first
   // vertex can push the combined index range past the 16-bit restart value.
   writerContext.crowdEnabled = true;
@@ -59119,7 +60924,10 @@ const raceRigChecks = async () => {
   ];
   // Pin the tagged shaders too. Removing just the new body tag and fill must
   // recover every previous byte, including the opt-in material paths below.
-  const [vertex, fragment] = context.window.__ordinaryRigProof;
+  // Glass on smooth heads, packed normal length 1.25, is opt-in. The whole fragment is pinned below with it (was
+  // 44c7dcdd); removing just its block must recover every previous byte.
+  const [vertex, glassFragment] = context.window.__ordinaryRigProof;
+  const fragment = glassFragment.replace(/  \/\/ Glass, packed normal length 1\.25\.[^\n]*\n  \/\/ Even a glowing lens[^\n]*\n  if \(nl > 1\.15 && nl < 1\.65 && uDirectStrength > 0\.26\) \{\n[\s\S]*?\n  \}\n/, "");
   const untagged = vertex.replace("aParams.w != 2.0 && ", "");
   // The vertex shader, re-baselined on purpose: it places its corners from the eye (gl-renderer.js FROM_EYE_GLSL; was
   // f5b794a0). Placing them from the world's origin again must recover every previous byte.
@@ -59135,7 +60943,7 @@ const raceRigChecks = async () => {
     .replace(/  if \(uQuartzSkin\) \{\n[\s\S]*?\n  \}\n/, "");
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path",
     ordinaryHashes[0] === "daff0d80a55044dd14aadae59b070c2a79b277acf56516c5f630fd17469bd4cb" &&
-    ordinaryHashes[1] === "44c7dcddd21a005837605c87b333a098cb5a5afdaf05a2d0131b3c389b5f0e92" &&
+    ordinaryHashes[1] === "85f07aeb7ef9894c8b6ee8897366b58b9ccf14fbba15af3380b868cfb975f96a" &&
     ordinaryHashes[2] === expectedOrdinaryHashes[2] &&
     createHash("sha256").update(fromOrigin).digest("hex") === expectedOrdinaryHashes[0] &&
     createHash("sha256").update(withoutFill).digest("hex") === expectedOrdinaryHashes[1] &&
@@ -59298,7 +61106,7 @@ const visibilitySourceBakeProof = () => {
     // exact, enclosing subset and answer the same rays as a brute-force scan.
     const random = window.BL.math.mulberry32(731);
     let rays = 0, warmGeometry, warmExpected;
-    for (const shape of ["random", "sorted", "reverse", "equal", "clustered"]) {
+    for (const shape of ["random", "sorted", "reverse", "equal", "clustered", "gallery"]) {
       const geometry = { verts: [], faces: [] }, count = 1003;
       for (let i = 0; i < count; i++) {
         const x = shape === "equal" ? 0 : shape === "random" ? random() * 20 - 10 : shape === "clustered" ? i < 990 ? 0 : 20 : (shape === "sorted" ? i : count - i) / 50 - 10;
@@ -59306,11 +61114,17 @@ const visibilitySourceBakeProof = () => {
         geometry.verts.push(x - .4, y - .4, z, x + .4, y - .4, z, x, y + .4, z);
         geometry.faces.push({ i: [at, at + 1, at + 2], visibility: i % 19 ? true : false });
       }
+      if (shape === "gallery") {
+        // The lift walls keep neighbouring faces together in their packed order.
+        geometry.visibilityOrdered = true;
+        for (const f of geometry.faces) f.color = [20, 55, 88];
+        C.pack(geometry, {immutable:true,renderOnly:true,precision:64});
+      }
       const pending = startMesh(geometry); pending.slice.until = -1;
       check(!pending.steps.next().done && !meshes.has(geometry), "Idle bake failed to yield without publishing partial triangles");
       const mesh = meshOf(geometry), triangles = mesh.indices.length / 3, seen = new Uint8Array(triangles);
       check(!builds.has(geometry) && meshes.get(geometry) === mesh, "On-demand query did not finish and publish the pending bake");
-      warmGeometry = { ...geometry }; warmExpected = mesh;
+      if (shape !== "gallery") { warmGeometry = { ...geometry }; warmExpected = mesh; }
       check(triangles === geometry.faces.filter(f => f.visibility).length, "Partition dropped visible triangles");
       const nodes = Array.from(mesh.starts, (from, i) => ({
         from, to: from + mesh.counts[i], left: mesh.left[i], right: mesh.right[i], box: mesh.bounds.subarray(i * 6, i * 6 + 6)
@@ -59915,13 +61729,35 @@ const reviewCrowdAndFallbackProof = async () => {
   body.nonInteractive=false;near.nonInteractive=true;const passivePeer=!c.occupied(body,0,0,0);
   near.nonInteractive=false;const driven=c.occupied(body,0,0,0);
   const renderer=await readFile(join(root,"src/js/gl-renderer.js"),"utf8");
+  const flags=renderer.slice(renderer.indexOf("    const FLOOR_HIDDEN ="),renderer.indexOf("    let dsbGPU"));
   const collect=renderer.slice(renderer.indexOf("    const collect ="),renderer.indexOf("    const updateRig ="));
-  const seen=[],r={rigMode:false,collectingCapture:false,scopedView:false,hiddenFromCutaway:()=>false,cutawayFade:0,detailGeometry:n=>n.geometry,screenVisible:()=>true,recordFor:g=>{seen.push(g);return {active:true};},suppressed:0,CULL_MARGIN:0,sphereInFrustum:()=>true};
-  runInNewContext(collect+"this.collect=collect;this.collectRig=collectRig;",r);
+  const mirrors=renderer.slice(renderer.indexOf("    const markMirrorVisible ="),renderer.indexOf("    // Only explicitly marked props"));
+  const seen=[],r={rigMode:false,collectingCapture:false,scopedView:false,streaming:null,records:new Map(),cutawayFade:0,detailGeometry:n=>n.geometry,screenVisible:()=>true,recordFor:g=>{seen.push(g);return {active:true,geometry:g};},suppressed:0,CULL_MARGIN:0,sphereInFrustum:()=>true};
+  runInNewContext(flags+collect+mirrors+"this.collect=collect;this.collectRig=collectRig;this.reflect=markMirrorVisible;",r);
   const geo={meshRig:{}},original={faces:[{}]},aggregate={geometry:geo,instanceData:[],instanceCount:1},part={geometry:original,meshRigSource:geo.meshRig,instanceData:[],instanceCount:1};
   r.collect(aggregate);r.collect(part);const cpu=seen.length===1&&seen[0]===original;
   seen.length=0;r.rigMode=true;r.collectRig(aggregate);r.collectRig(part);const gpu=seen.length===1&&seen[0]===geo;
-  return {clear,filtered,blocked,hidden,above,passiveSelf,passivePeer,driven,cpu,gpu,fetches,gaps};
+  // A skipped ride must not force the renderer to upload a queued mesh.
+  // A shared copy already on the GPU can still draw during the same ride.
+  seen.length=0;r.streaming=new Set([geo]);r.collectRig(aggregate);
+  const deferred=seen.length===0;
+  r.records.set(geo,{});r.collectRig(aggregate);
+  const resident=seen.length===1&&seen[0]===geo;
+  // Only the floor capture drops the marked subtree, even when another prop shares its mesh.
+  const vault={floorReflectionHidden:true},shared={lines:[]},batch={},slots={geometry:shared,nodes:[],spheres:new Float64Array(8)};
+  Object.assign(r,{activeRecords:[],activeCount:0,cameraFeedSource:null,cameraFeedCapture:false,FRUSTUM:[],MIRROR_FRUSTUM:[],
+    recordFor:g=>g===shared?slots:batch,cullForRender:()=>{},pastFog:()=>false,slotInFrustum:()=>true,
+    tightStaticBounds:false,drawSlot:rec=>rec.drawCount++,boxInView:()=>true});
+  batch.geometry=original;
+  r.collect({geometry:original,parent:vault,instanceData:[],instanceCount:3});
+  r.collect({geometry:shared,parent:vault});
+  r.collect({geometry:shared});
+  for(const rec of r.activeRecords)rec.viewCount=rec.count;
+  r.reflect(false,false,true);
+  const floorOnly=!batch.mirrorVisible&&slots.mirrorVisible&&slots.trimMirror&&!slots.mirrorMask[0]&&slots.mirrorMask[1]===1;
+  r.reflect(false,false,false);
+  const otherViews=batch.drawCount===3&&slots.drawCount===2&&batch.mirrorVisible&&batch.mirrorCount===3&&slots.mirrorCount===2&&!slots.trimMirror;
+  return {clear,filtered,blocked,hidden,above,passiveSelf,passivePeer,driven,cpu,gpu,deferred,resident,fetches,gaps,floorOnly,otherViews};
 };
 // The Hub's real support query: a passive NPC Clanker never holds a player up
 // while scenery under it still does, and a driven gorilla still holds one.
@@ -59997,6 +61833,13 @@ const fixedRoutineProof = async () => {
   const stamped = state.version !== island.path.version;
   const plans = state.plans; state.version = island.path.version; fixed.target(cave, 30, 1);
   const replansGraphLane = state.plans === plans + 1;
+  // A return ending on the ring used to snap sideways for the last few
+  // centimetres. The final step should still be heading inwards.
+  const finish = P.create({ island }).createState();
+  fixed.target({ pathing: finish, root: { position: { x: 0, z: 20 } } }, 0.03, Math.sqrt(25 - 0.03 ** 2));
+  const last = finish.count - 1;
+  const smoothArrival = last > 0 && finish.laneX[last] === 0.03
+    && finish.laneZ[last - 1] - finish.laneZ[last] > Math.abs(finish.laneX[last - 1] - finish.laneX[last]);
   // Regression: a passive Ooga between two spoke samples (a return leg begun at its cave's first route point, or a
   // replan mid-spoke when its slot or the ring changed) aimed first at the nearer sample behind it and turned round,
   // and a goal between two samples was overshot and walked back to. Inbound to the pile, outbound to a cave and along
@@ -60234,7 +62077,7 @@ const fixedRoutineProof = async () => {
   const drivenWaits = pc.claim(driven) === false && pc.portals[0] === holder && caveScans > 0;
   const passivePortal = passedHeld && droppedStale && drivenWaits;
   island.path.centerlines = [];
-  return { outside, ring, arrives, stamped, replansGraphLane, noTurnBack, fixedReturnKeepsSlot, midOutboundChill, returningChill, slotlessChill, restsAtPile,
+  return { outside, ring, arrives, stamped, replansGraphLane, smoothArrival, noTurnBack, fixedReturnKeepsSlot, midOutboundChill, returningChill, slotlessChill, restsAtPile,
     slotWalkRetargets, authoredRouteKept, slotWalks: [ownLeg, authoredLeg], gorillaOverPile, gorillaDirect, gorillaClimbsWalls, gorillaReplans, passivePortal,
     gorillaToPile, gorillaWall, gorillaFromMeadow, gorillaFromCave, gorillaReset, gorillaWorkWall, pileConsumed, pileInterrupted,
     portal: { passedHeld, droppedStale, drivenWaits, caveScans },
@@ -60678,7 +62521,7 @@ const listenOnlyMicStatusProof = async () => {
   const accountStart=source.indexOf("  const ROOM_WORDS"),accountEnd=source.indexOf("\n  // The microphone's note",accountStart);
   const nodes=new Map(),makeElement=()=>({dataset:{},getAttribute(){return "";},setAttribute(){},addEventListener(){},after(node){this.picker=node;}}),element=id=>{if(!nodes.has(id))nodes.set(id,makeElement());return nodes.get(id);};
   const voice={stats:{returning:true,muted:true,enabled:false,joining:false,micError:"",error:"WebRTC blocked"},ICE_BLOCKED:"WebRTC blocked",support:()=>({secure:true,webrtc:true,mic:true})};
-  const account={BL:{voice,nativeIcons:{label:(button,text)=>{button.textContent=text;}}},document:{querySelectorAll:()=>[],createElement:makeElement},$:element};
+  const account={BL:{voice,nativeIcons:{label:(button,text)=>{button.textContent=text;}}},document:{body:{dataset:{ui:"next"}},querySelectorAll:()=>[],createElement:makeElement},$:element};
   runInNewContext(await readFile(join(root,"src/js/microphone-picker.js"),"utf8"),{window:{BL:account.BL},document:account.document});
   runInNewContext(source.slice(accountStart,accountEnd)+";globalThis.showAccount=showAccount;",account);
   const live={backend:true,me:{display:"Listener"},room:"live",online:1};account.showAccount(live);
@@ -60691,9 +62534,9 @@ const listenOnlyMicStatusProof = async () => {
   return {listening,listeningAlone,listeningMuted,afterDrop,speakerAlone,speakerMuted,speakerOn,back,refusedReturn,blockedReturn,clearedReturn,listenerPickerHidden,pickerShown};
 };
 
-// terrain-cache.js under an in-memory IndexedDB and a stand-in Worker: a boot miss must not wait on the Worker (it starts
+// terrain-cache.js under an in-memory IndexedDB and a stand-in Worker: a boot miss must not start a Worker by itself (it starts
 // none; the page builds as usual and fills the cache later, once), a hit must count as the build it replaced for the
-// boot-quality probe, and missing storage must skip the cache entirely.
+// director's `bootCPU`, and missing storage must skip the cache entirely.
 const terrainCacheChecks = async () => {
   const source = readFileSync(join(root, "src/js/terrain-cache.js"), "utf8"), build = "a".repeat(64);
   const boot = (records, storage = true) => {
@@ -60713,7 +62556,7 @@ const terrainCacheChecks = async () => {
     runInNewContext(source, context);
     return { cache: BL.terrainCache, workers, restored: () => restored };
   };
-  const options = { seed: 1, roofHole: null }, key = `${build}:${JSON.stringify({ seed: 1, roofHole: null, nook: null })}`;
+  const options = { seed: 1, roofHole: null }, key = `${build}:${JSON.stringify(options)}`;
   const records = new Map(), miss = boot(records);
   const missed = await miss.cache.prepare(options, "hub"), started = miss.workers.length, filling = miss.cache.fill();
   await filling;
@@ -60731,11 +62574,53 @@ const terrainCacheChecks = async () => {
       && restored === true && hit.restored() === 1 && result.credit === 1100 && result.hitWorkers === 0 && result.hitFill === null
       && unavailable === false && result.noneSource === "unavailable" && result.noneFill === null, JSON.stringify(result));
 };
+// The director's own wait for the island its Worker is building, on a stand-in clock: it must take a Worker that
+// finishes seconds after the page's other work rather than build the same island twice, build at once when the Worker
+// fails, and still open the island when a Worker never answers.
+const terrainWaitChecks = async () => {
+  const source = readFileSync(join(root, "src/js/director.js"), "utf8"), from = source.indexOf("        if (terrainFill && first === scenes.hub) {");
+  const wait = source.slice(from, source.indexOf("      } catch (error) {", from));
+  const boot = async (workerMs, ok = true) => {
+    let now = 0, island = false, built = 0, restored = 0;
+    const timers = [], later = (fn, ms) => { const t = { fn, at: now + ms }; timers.push(t); return t; }, hub = { id: "hub" };
+    const context = { first: hub, scenes: { hub }, destroyed: false, terrainOptions: {}, terrainController: {}, bootBuildController: {},
+      terrainFill: new Promise(done => { if (workerMs !== Infinity) later(() => done(ok), workerMs); }),
+      setTimeout: later, clearTimeout: t => { const at = timers.indexOf(t); if (at >= 0) timers.splice(at, 1); },
+      BL: { terrainCache: { prepare: async () => { restored++; island = true; }, discard() {} }, terrain: { hasIsland: () => island, islandSteps: () => null },
+        buildTasks: { run: async () => { built++; island = true; } } } };
+    let open = false;
+    const boot = runInNewContext(`(async () => {${wait}})()`, context).then(() => { open = true; });
+    for (let n = 0; n < 20 && !open; n++) {
+      await new Promise(done => setImmediate(done));
+      if (open || !timers.length) continue;
+      timers.sort((a, b) => a.at - b.at);
+      const next = timers.shift(); now = next.at; next.fn();
+    }
+    if (open) await boot;
+    return { open, now, built, restored };
+  };
+  const late = await boot(2500), slower = await boot(6000), failed = await boot(300, false), silent = await boot(Infinity);
+  record("terrain cache: boot takes the island its Worker finishes seconds later instead of building it twice, builds at once when the Worker fails and still opens when it never answers",
+    from > 0 && [late, slower].every(r => r.open && r.restored === 1 && r.built === 0) && failed.open && failed.now === 300 && failed.built === 1 && failed.restored === 0
+      && silent.open && silent.built === 1 && silent.now <= 10000, JSON.stringify({ late, slower, failed, silent }));
+  // The Worker itself, its storage working or refusing: a boot that waited is owed the island either way.
+  const worker = async (stores, deliver) => {
+    const posts = [], self = { postMessage: m => posts.push(m), close() {} }, build = "a".repeat(64), options = { seed: 1, roofHole: null };
+    self.BL = { terrain: { islandSnapshotSteps: () => ({ next: () => ({ done: true, value: {} }) }) }, models: { withScope: (scope, work) => work() },
+      terrainPack: { pack: () => ({ packed: new Uint8Array(4) }) }, terrainCache: { write: async () => { if (!stores) throw new Error("Storage refused"); } } };
+    runInNewContext(readFileSync(join(root, "src/js/terrain-worker.js"), "utf8"), { self, window: self, performance });
+    await self.onmessage({ data: { key: `${build}:${JSON.stringify(options)}`, build, options, deliver } });
+    return posts.length === 1 && { type: posts[0].type, island: !!posts[0].snapshot };
+  };
+  const kept = await worker(true, true), refused = await worker(false, true), idle = await worker(false, false);
+  record("terrain cache: a Worker whose storage refuses the island still hands it to a boot that is waiting, and reports a failure when nobody is",
+    kept.type === "stored" && kept.island && refused.type === "stored" && refused.island && idle.type === "error" && !idle.island, JSON.stringify({ kept, refused, idle }));
+};
 // The Worker snapshot and direct build share ground and collision queries. The directly built island
 // must keep its golden digest, and the snapshot's queries, rehydrated after a structured clone (the Worker's and
 // IndexedDB's codec), must answer exactly as the direct build does on a seeded sample of every query.
-// The golden is the island as it was built before the snapshot existed, since given EntropyLab's white floor.
-const TERRAIN_GOLDEN = "7ceeb12cec5b0ec3";
+// Exact Float64 mesh bytes from the expanded island on Apple silicon and the Linux CI runner.
+const TERRAIN_GOLDEN = process.platform === "darwin" && process.arch === "arm64" ? "2fed56d94d414d70" : "719ca52ebf4158d7";
 const terrainParityChecks = (BL, island) => {
   const islandDigest = (built) => {
     const h = createHash("sha256"), g = built.geometry, faces = g.faces;
@@ -60753,9 +62638,18 @@ const terrainParityChecks = (BL, island) => {
   const direct = islandDigest(island);
   const steps = BL.terrain.islandSnapshotSteps({ seed: 1 }, { until: 0, budget: 0, work: 0 });
   let step, slices = 0; do { step = steps.next(); if (!step.done) slices++; } while (!step.done);
-  const clone = structuredClone(step.value);
+  const clone = structuredClone(step.value), packed = structuredClone(BL.terrainPack.pack(step.value));
   BL.terrainSnapshot.validate(clone);
-  const restored = BL.terrainSnapshot.create(clone), snapshotDigest = islandDigest(restored);
+  // The saved form's columns against the plain clone: every value, -0 and key order included.
+  const same = (a, b) => {
+    if (ArrayBuffer.isView(a)) return a.constructor === b?.constructor && a.length === b.length && !Buffer.compare(Buffer.from(a.buffer, a.byteOffset, a.byteLength), Buffer.from(b.buffer, b.byteOffset, b.byteLength));
+    if (!a || typeof a !== "object") return Object.is(a, b);
+    const keys = Object.keys(a);
+    return !!b && keys.join() === Object.keys(b).join() && keys.every((key) => same(a[key], b[key]));
+  };
+  const plain = BL.terrainPack.unpack(packed), lossless = Object.keys(plain).length === Object.keys(clone).length
+    && Object.keys(clone).every((key) => key === "geometry" ? ["verts", "faces", "lines", "voxel"].every((part) => same(clone.geometry[part], plain.geometry[part])) : same(clone[key], plain[key]));
+  const restored = BL.terrainSnapshot.create(packed), snapshotDigest = islandDigest(restored);
   // A seeded sample over the grid's box (and a little past it), every query with its own argument shape.
   let seed = 0x9e3779b9;
   const rand = () => { seed = seed + 0x6d2b79f5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -60786,12 +62680,48 @@ const terrainParityChecks = (BL, island) => {
     const left = answer(island[name], a), right = answer(restored[name], b);
     if (left !== right && mismatches.length < 5) mismatches.push({ name, args: a, left, right });
   }
-  record("terrain parity: the island keeps its golden digest, its Worker snapshot survives a structured clone and validation with the same mesh, and every snapshot query answers a seeded sample exactly as terrain.js does",
-    direct === TERRAIN_GOLDEN && snapshotDigest === direct && slices > 0 && !mismatches.length && !missing.length && total > 100000,
-    JSON.stringify({ direct, golden: TERRAIN_GOLDEN, snapshotDigest, slices, total, missing, mismatches }));
+  record("terrain parity: the island keeps its golden digest, its Worker snapshot packs without losing a bit and survives a structured clone and validation with the same mesh, and every snapshot query answers a seeded sample exactly as terrain.js does",
+    direct === TERRAIN_GOLDEN && snapshotDigest === direct && lossless && slices > 0 && !mismatches.length && !missing.length && total > 100000,
+    JSON.stringify({ direct, golden: TERRAIN_GOLDEN, snapshotDigest, lossless, slices, total, missing, mismatches }));
   const sweeps = [island, restored].map(built => String(built.voxelSegmentClearAt));
   record("terrain collision: direct and Worker-restored voxel sweeps use caller-owned typed box queries instead of the allocating scalar adapter",
     sweeps[0] === sweeps[1] && sweeps.every(source => source.includes("segmentBoxQueryClear(") && !source.includes("segmentBoxClear(")));
+};
+// Speech anchors hold their answer between exact checks and spread a long one over frames (character-visibility.js).
+// What a held page shows must follow the exact answer closely, and its anchor must sit exactly where the head is.
+const speechHoldChecks = (BL) => {
+  const { createNode, addChild, updateWorld } = BL.scene, { box } = BL.models, S = 1 / 60;
+  const root = createNode({}), actor = createNode({}), head = createNode({ position: { x: 0, y: 1.7, z: 0 }, geometry: box({ w: 0.4, h: 0.4, d: 0.4, color: "#ffffff" }) });
+  addChild(actor, head);
+  // Enough parts that finding the whole body hidden takes more than a frame's rays.
+  for (let i = 0; i < 160; i++) addChild(actor, createNode({ position: { x: 0, y: 0.1 + i * 0.008, z: 0 }, geometry: box({ w: 0.6, h: 0.4, d: 0.3, color: "#ffffff" }) }));
+  const wall = createNode({ position: { x: 0, y: 1, z: 3 }, geometry: box({ w: 8, h: 8, d: 0.2, color: "#888888" }) });
+  addChild(root, actor, wall);
+  const camera = { position: { x: 0, y: 1.5, z: 10 }, target: { x: 0, y: 1, z: 0 }, up: null, fov: 0.8, near: 0.1, far: 200 };
+  const renderer = { size: { width: 800, height: 600 }, geometryReady: () => true }, cave = { root: actor, parts: { head } };
+  const live = BL.characterVisibility.create({ root, renderer, camera }), exact = BL.characterVisibility.create({ root, renderer, camera });
+  const at = { x: 0, y: 0 }, truth = { x: 0, y: 0 };
+  let drift = 0;
+  const frame = () => {
+    updateWorld(root); live.begin(S); exact.begin();
+    const shown = live.anchor(cave, at), really = exact.anchor(cave, truth);
+    if (shown && really) drift = Math.max(drift, Math.hypot(at.x - truth.x, at.y - truth.y));
+    return [shown, really];
+  };
+  // Frames until the held answer matches the exact one after `change`, and stays with it.
+  const settle = (change) => {
+    change(); let last = 0;
+    for (let n = 1; n <= 60; n++) { actor.position.x += 0.001; const [shown, really] = frame(); if (shown !== really) last = n; }
+    return last;
+  };
+  wall.visible = false;
+  const seen = settle(() => {}), hidden = settle(() => { wall.visible = true; }), back = settle(() => { wall.visible = false; });
+  // A cut from an open view to one the wall blocks.
+  wall.visible = true; camera.position.z = -10; settle(() => {});
+  const cut = settle(() => { camera.position.z = 10; });
+  live.dispose(); exact.dispose();
+  record("speech anchors: an answer held between exact checks follows the wall hiding or clearing a speaker within a quarter second, a speaker in plain view shows at once, and the anchor stays on the head",
+    seen === 0 && hidden > 0 && hidden <= 15 && back <= 15 && cut <= 15 && drift < 1e-6, JSON.stringify({ seen, hidden, back, cut, drift }));
 };
 // Repo Island (repo-island-data.js, repo-island-models.js, repo-feed.js): the list the page and the Worker share, the
 // island laid out from it, and the feed's boundary. The meadow's four totems are carved by the same kit at its full
@@ -61028,7 +62958,7 @@ const outdoorScopeChecks = () => {
   const policy = {
     outdoors: ["outside", "between", "sphere", "rainforest", "bifrost", "repos"].every((zone) => hub(zone) === "outdoor"),
     entrances: ["outside", "sphere", "rainforest", "bifrost"].every((zone) => hub(zone, true) === "interior"),
-    under: ["rainforest-under", "hq", "hq-basement"].every((zone) => hub(zone) === "descending") && hub("outside", false, true) === "descending"
+    under: ["rainforest-under", "hq", "hq-basement", "disc"].every((zone) => hub(zone) === "descending") && hub("outside", false, true) === "descending"
       && hub("sphere", false, true) === "descending" && hub("between", false, true) === "descending" && hub("outside", true, true) === "interior",
     // Grouped with the island by the panels (zone-map.js), but never public by that.
     grouped: ["lab", "bca", "factory", "arcade", "mirror", "cave-3"].every((zone) => Z.zoneMap.groupOf(zone) === "outside" && hub(zone) === "unknown"),
@@ -61313,7 +63243,7 @@ const oogaChatChecks = async () => {
   const RC = load(["src/ooga-chat/ooga-chat-config.js", "src/ooga-chat/ooga-chat-roster.js", "src/js/chat-hosts.js"], { window: {}, URLSearchParams });
   const hosted = RC.oogaChatRoster.create();
   hosted.expect("main");
-  const chatInfo = { id: "abcdefghijklmnop", title: "Sample", zone: "main", startedAt: 1, host: "gh:1", cohosts: ["gh:9", "gh:8"] };
+  const chatInfo = { id: "abcdefghijklmnop", title: "Sample", zone: "live", startedAt: 1, host: "gh:1", cohosts: ["gh:9", "gh:8"] };
   const chatRows = [who("gh:9", "app", "speaker", "zed", { rank: "cohost", rankSince: 50, since: 10, via: "app" }), who("gh:8", "app", "listener", "yan", { rank: "cohost", rankSince: 20, via: "island" }),
     who("gh:1", "app", "listener", "abe", { rank: "host", via: "island" }), who("gh:2", "app", "speaker", "bea", { since: 30, via: "island" }), who("gh:3", "app", "speaker", "cy", { since: 20, via: "app" }),
     who("gh:4", "app", "listener", "di", { request: "asked", askedAt: 9, since: 1, via: "app" }), who("gh:5", "app", "listener", "ed", { rank: "boss", request: "asked", askedAt: 5, since: 2, via: "island" }),
@@ -61388,9 +63318,9 @@ const oogaChatChecks = async () => {
   const chatFetch = (status, body) => async (path, init) => { asked.push(`${init.method || "GET"} ${path}`); return { ok: status < 400, status, headers: { get: () => "application/json" }, json: async () => body }; };
   const chatsBoot = { paths: { chats: "/api/chat/chats" } };
   const listed = await adapterWith(chatFetch(200, { chats: [{ id: "abcdefghijklmnop" }] })).chats(chatsBoot), unread = await adapterWith(chatFetch(503, { error: { code: "unavailable" } })).chats(chatsBoot);
-  const startedChat = await adapterWith(chatFetch(201, { chat: { id: "abcdefghijklmnop", title: "t", zone: "main" } })).startChat(chatsBoot, { title: "t", zone: "main" });
-  const hosting = await adapterWith(chatFetch(409, { error: { code: "already_hosting", retryable: false } })).startChat(chatsBoot, { title: "t", zone: "main" });
-  const offline = await adapterWith(async () => { throw new TypeError("offline"); }).startChat(chatsBoot, { title: "t", zone: "main" });
+  const startedChat = await adapterWith(chatFetch(201, { chat: { id: "abcdefghijklmnop", title: "t", zone: "none" } })).startChat(chatsBoot, { title: "t", zone: "none" });
+  const hosting = await adapterWith(chatFetch(409, { error: { code: "already_hosting", retryable: false } })).startChat(chatsBoot, { title: "t", zone: "none" });
+  const offline = await adapterWith(async () => { throw new TypeError("offline"); }).startChat(chatsBoot, { title: "t", zone: "none" });
   const previewed = await adapterWith(chatFetch(200, { chat: { id: "abcdefghijklmnop" }, stage: [], listeners: 0, requests: 0 })).chatPreview(chatsBoot, "abcdefghijklmnop");
   const gone = await adapterWith(chatFetch(404, { error: { code: "ended" } })).chatPreview(chatsBoot, "abcdefghijklmnop");
   const mediaPaths = [];
@@ -61421,7 +63351,7 @@ const oogaChatChecks = async () => {
   const H = load(["src/ooga-chat/ooga-chat-config.js", "src/ooga-chat/ooga-chat-roster.js", "src/js/chat-hosts.js"], { window: {}, URLSearchParams }).chatHosts;
   const offers = (viewer, row) => H.actionsFor(viewer, { display: "x", ...row }).map((a) => a.on === undefined ? a.type : `${a.type}:${a.on}`).join();
   const host = { id: "gh:1", rank: "host" }, cohost = { id: "gh:2", rank: "cohost" };
-  const listEntry = (extra) => ({ id: "abcdefghijklmnop", title: "Sample", zone: "main", host: { login: "sample-oak" }, speakers: 2, listeners: 3, ...extra });
+  const listEntry = (extra) => ({ id: "abcdefghijklmnop", title: "Sample", zone: "live", host: { login: "sample-oak" }, speakers: 2, listeners: 3, ...extra });
   const parsed = H.parseList([listEntry(), listEntry({ id: "short" }), listEntry({ zone: "interior" }), listEntry({ host: { login: "../x" } }), listEntry({ title: "\u202e" + "t".repeat(80) })]);
   const rules = {
     host: offers(host, { id: "gh:2", rank: "cohost", role: "speaker" }) === "mute,demote,cohost:false,handover,remove"
@@ -61432,9 +63362,9 @@ const oogaChatChecks = async () => {
       && H.actionsFor(cohost, { id: "gh:5", role: "listener", request: "asked", display: "x" }).map((a) => `${a.approve}/${a.label}`).slice(0, 2).join() === "true/Approve request to speak,false/Decline request",
     nobody: offers({ id: "gh:5", rank: "" }, { id: "gh:6", role: "listener" }) === "",
     // Co-hosting is offered: Make co-host while a slot is free, dimmed with its reason once co-hosts and offers hold all
-    // three; Withdraw for an open offer (no invite to speak over it); Make speaker for a co-host on stage, Make listener off it.
+    // three. Withdraw cancels an open offer. Removing co-host privileges has the same label on and off stage.
     offer: (({ full, free, held, cohostSpeaker, cohostListener }) => free.label === "Make co-host" && !free.disabled && full.disabled === true && full.reason === "All 3 co-host slots are taken"
-      && held === "cohost:false/Withdraw co-host invitation,remove/Remove from chat" && cohostSpeaker === "Make speaker" && cohostListener === "Make listener")({
+      && held === "cohost:false/Withdraw co-host invitation,remove/Remove from chat" && cohostSpeaker === "Remove co-host privileges" && cohostListener === "Remove co-host privileges")({
       free: H.actionsFor({ ...host, slots: 2 }, { id: "gh:5", role: "listener", display: "x" }).find((a) => a.type === "cohost"),
       full: H.actionsFor({ ...host, slots: 3 }, { id: "gh:5", role: "listener", display: "x" }).find((a) => a.type === "cohost"),
       held: H.actionsFor({ ...host, slots: 3 }, { id: "gh:5", role: "listener", request: "cohost", display: "x" }).map((a) => `${a.on === undefined ? a.type : `${a.type}:${a.on}`}/${a.label}`).join(),
@@ -61461,29 +63391,6 @@ const oogaChatChecks = async () => {
   };
   record("Ooga Chat hosted chats: a tile's menu offers only what the viewer's rank allows over someone they outrank, never themselves, a co-host never the host or another co-host, and the host offers co-hosting while a slot is free (dimmed with its reason once all three are held), withdraws an offer or makes a co-host a speaker; the list keeps only entries in its contract, cleaned; a burst of requests is one line, a notice is said in words or not at all, the removed list keeps only rows in its contract, and a preview is read whole, its stage in the chat's order",
     Object.values(rules).every(Boolean), JSON.stringify(rules));
-
-  // The island view (island-view.js): the baked map's matrix puts a world point where the bake's capture put it (the
-  // island's middle near the picture's, north up, east right, height ignored by the straight-down camera), and a chat's
-  // `walk` frames are read whole or not at all: a walker eased from where they were shown, one gone from a frame let go,
-  // an older frame, a bad id, a bad number or a frame past the cap changing nothing.
-  const IV = load(["src/js/island-view-data.js", "src/js/island-view.js"], { window: {} });
-  const V = IV.islandViewData.main, at = (x, y, z) => { const o = IV.islandView.project(V, x, y, z, {}); return [Math.round(o.x * 10) / 10, Math.round(o.y * 10) / 10]; };
-  const mid = at(0, 0, 0), east = at(10, 0, 0), north = at(0, 0, -10), high = at(0, 30, 0);
-  const W = IV.islandView.walks(), place = (i, now) => { const o = IV.islandView.placeOf(W, i, now, {}); return [o.x, o.z].map((v) => Math.round(v * 100) / 100).join(); };
-  const frame = (seq, p) => IV.islandView.parseWalk({ type: "walk", seq, p }, W, seq);
-  const walked = {
-    map: V.w === 512 && V.h === 384 && V.matrix.length === 16 && Math.abs(mid[0] - V.w / 2) < 40 && Math.abs(mid[1] - V.h / 2) < 40
-      && east[0] > mid[0] && east[1] === mid[1] && north[1] < mid[1] && north[0] === mid[0] && high.join() === mid.join(),
-    first: frame(1000, ["gh:1", 2, 0, 3, 0.5, "gh:2", -4, 1, 6, 0]) && W.count === 2 && place(W.index.get("gh:1"), 1000) === "2,3",
-    eased: frame(1500, ["gh:1", 4, 0, 3, 0.5]) && W.count === 1 && !W.index.has("gh:2") && place(W.index.get("gh:1"), 1500) === "2,3"
-      && place(W.index.get("gh:1"), 1750) === "3,3" && place(W.index.get("gh:1"), 2500) === "4,3",
-    refused: [frame(1400, ["gh:3", 0, 0, 0, 0]), frame(1600, ["sample:3", 0, 0, 0, 0]), frame(1600, ["gh:3", 0, NaN, 0, 0]), frame(1600, ["gh:3", 5000, 0, 0, 0]),
-      frame(1600, ["gh:3", 0, 0]), frame(1600, Array.from({ length: IV.islandView.MAX + 1 }, (_, i) => [`gh:${i + 1}`, 0, 0, 0, 0]).flat()),
-      IV.islandView.parseWalk({ type: "walks", seq: 1600, p: [] }, W, 1600), IV.islandView.parseWalk({ type: "walk", seq: 1600.5, p: [] }, W, 1600)].every((ok) => !ok)
-      && W.seq === 1500 && W.count === 1
-  };
-  record("island view: the baked map's matrix puts the island's middle at the picture's, north up and east right, height making no difference; a chat's walk frames are read whole or not at all, each walker eased on from where they were shown, one gone from a frame let go, and an older frame, a bad id or number or one past the cap changing nothing",
-    Object.values(walked).every(Boolean), JSON.stringify({ walked, mid, east, north, high }));
 
   // The shell over a minimal DOM: views build on first visit, are kept across tab switches and updates, and dispose once.
   const node = (tag, doc) => {
@@ -61533,8 +63440,6 @@ const oogaChatChecks = async () => {
   try {
     const manifest = B.build(staged), page = readFileSync(join(staged, "index.html"), "utf8"), headers = readFileSync(join(staged, "_headers"), "utf8");
     const script = manifest.files.find((file) => /^js\/ooga-chat-[0-9a-f]{16}\.js$/.test(file.path)), js = readFileSync(join(staged, script.path), "utf8");
-    // Every picture is named, hashed, by the first-load script or the chunk that shows it (the island view's map by the
-    // hosted chats' chunk, which alone loads it).
     const arts = manifest.files.filter((file) => file.path.startsWith("art/")), chunkCode = Object.values(manifest.chunks).map((chunk) => readFileSync(join(staged, chunk.path), "utf8"));
     const refuses = (dir) => { try { B.build(dir); return false; } catch (error) { return /refusing|did not stage/.test(error.message); } };
     mkdirSync(join(out, "foreign")); writeFileSync(join(out, "foreign", "keep.txt"), "x");
@@ -62426,7 +64331,7 @@ const islandWorldProof = async () => {
   const rows = (sim) => { const f = BLx.gameWire.frame(); sim.motion(f, 0); return Array.from(f.rows.subarray(0, f.count * 8)).join(","); };
   const a = world(5), b = world(5);
   const visited = new Map(), shotFrom = [], reloadAt = [];
-  let idleClear = true, spotsDistinct = true, hiddenOk = true;
+  let idleClear = true, spotsDistinct = true, hiddenOk = true, resized = false;
   for (let step = 0; step < 20 * 600; step++) {
     a.step(S.STEP); b.step(S.STEP);
     const keys = new Set();
@@ -62438,6 +64343,12 @@ const islandWorldProof = async () => {
         if (seen.at(-1) !== o.site) seen.push(o.site);
         const place = L.sites[o.site].places.find((p) => Math.hypot(p[1] - o.p.x, p[2] - o.p.z) < 1e-6);
         shotFrom.push(!!place);
+      }
+      // Grow the pile on the first return from a job. A stale target
+      // used to leave that worker reloading inside the new loading lane.
+      if (!resized && o.state === 0 && o.act === ACT.WALK && visited.has(o.name)) {
+        a.setPile(a.platform + 0.125); b.setPile(b.platform + 0.125);
+        resized = true;
       }
       if (o.state === 0 && o.act === ACT.RELOAD) reloadAt.push(Math.abs(Math.hypot(o.p.x, o.p.z) - a.ring.loading) < 1e-6);
       if (o.state === 1 && o.mode === 1) {
@@ -62540,7 +64451,7 @@ const islandWorldProof = async () => {
     roundRobin: rounds.length > 0 && rounds.every((r) => r.every((site) => site === 0 || site === 2)),
     bothCaves: rounds.some((r) => r.length >= 3),
     shotFromFan: shotFrom.length > 0 && shotFrom.every(Boolean),
-    reloadOnRing: reloadAt.length > 0 && reloadAt.every(Boolean),
+    reloadOnRing: resized && reloadAt.length > 0 && reloadAt.every(Boolean),
     idleClear, spotsDistinct, hiddenOk,
     windows: ages.every((age) => S.STATES[S.stateAt(age < 0 ? 0 : at - age, at)] === panel.stateAt(age < 0 ? 0 : at - age, at)),
     caves: S.sitesFor(sites, new Map([["oogaboogax/entropylab", at - 60e3]]), false, at) === 1 << lab
@@ -62658,11 +64569,20 @@ const pokerAquariumChecks = BL => {
     // The island's local z is world x, and its local x is negative world z.
     const stormBounds=[cloud,...arcs].map(n=>BL.scene.boundsOf(n.geometry));
     const coast=tank.coast, second=coast.breach, sky=second.cloud.position;
-    const coastalStrikes=new Set();
+    const coastalStrikes=new Set(), openWaterSites=new Set();
+    let openWaterWake=true;
     let separated=Infinity, coastalClear=true, alternate=true, coastalMeals=0;
     let rolling=true,feeding=true,fallSpeed=0,approach=0;
     const landing=(track,whale,age)=>{
-      const {foam,spray}=track.breach;
+      const {foam,spray,crest,spill}=track.breach;
+      // The four southern main sites and all three coast sites face open sea.
+      // Follow each entire breach, including the former waterfall interval.
+      if(whale.offsetZ>0){
+        openWaterSites.add(whale);
+        openWaterWake &&= whale.spillZ===null && !spill.visible;
+        if(age===18.75)openWaterWake &&= crest.visible && crest.position.z>-50;
+        if(age===22)openWaterWake &&= !crest.visible;
+      }
       if(age===10){
         const angle=-whale.jaw.rotation.z*180/Math.PI;
         feeding &&= angle>=77 && angle<=80 && whale.pouch.visible && whale.pouch.scale.y>3;
@@ -62713,7 +64633,7 @@ const pokerAquariumChecks = BL => {
         if(coastAge===11.25 && second.school.visible && second.school.children.every(n=>!n.visible))coastalMeals++;
         if(coastAge===13)alternate &&= whale.body.position.y>top+3.2 && !second.school.visible;
         if(coastAge===16)alternate &&= second.crown.visible && second.crest.visible && second.spray.visible && second.ring.visible;
-        if(coastAge===22)alternate &&= second.spill.visible && Math.abs(second.spill.position.z+whale.offsetZ-whale.spillZ)<.11;
+        if(coastAge===22)alternate &&= !second.spill.visible && !second.crest.visible;
       }
       // More clearance than the maximum movement between quarter-second samples.
       for(const {min,max} of stormBounds){
@@ -62755,8 +64675,9 @@ const pokerAquariumChecks = BL => {
         if(since===18)splash &&= !crown.visible && !tank.breach.spray.visible && ring.visible;
         if(spill.visible && !whale.offsetX)splash &&= spill.position.x-spill.scale.x>=48;
         if (since === 16) sequence &&= crown.visible && crown.scale.y > 7 && crest.visible && !spill.visible;
-        if (since === 18.75) sequence &&= crest.visible && crest.scale.y > 4 && spill.visible;
-        if (since === 22) sequence &&= !crest.visible && spill.visible && spill.scale.y > 30 &&
+        if (since === 18.75) sequence &&= crest.visible && crest.scale.y > 4 && spill.visible===(whale.offsetZ<0);
+        if (since === 22 && whale.offsetZ<0) sequence &&= !crest.visible && spill.visible && spill.scale.y > 30 &&
+          whale.spillZ===(whale.offsetX?rear-150:rear) &&
           Math.abs(spill.position.z+whale.offsetZ-whale.spillZ-Math.sign(whale.spillZ+50-whale.offsetZ)*.10)<.01;
         if (since === 29) sequence &&= !school.visible && !crown.visible && !spill.visible;
       }
@@ -62800,6 +64721,21 @@ const pokerAquariumChecks = BL => {
         }
       }
     }
+    // The camera can rise above the fog from either side of the crossing.
+    const skyline=BL.pokerGlazing.distantHall(lite),view=new Set();
+    const observe=(fromChapel,y)=>{
+      tank.fromChapel(fromChapel);
+      tank.update(0,previous,false,{position:{x:C.LOOKOUT.z,y,z:0}});
+      view.clear();
+      BL.scene.traverseVisible(tank.root,n=>view.add(n.geometry));
+    };
+    observe(true,C.BANK.top);
+    const high=[skyline.frame,skyline.glass,skyline.ice].every(g=>view.has(g)) &&
+      !view.has(falls) && !view.has(cloud.geometry) && !view.has(tank.galleryWhale.body.geometry) &&
+      residents.every(n=>!view.has(n.geometry));
+    observe(false,C.DECK_Y+2);
+    record("Whale Watch: above the chapel the glass hall and ice replace exposed falls and whales, the lookout restores the pod ("+
+      (lite?"lite":"full")+")",high && !view.has(skyline.frame) && view.has(falls) && view.has(cloud.geometry) && view.has(residents[0].geometry));
     record("Whale Watch: the gallery whale passes both suites and the public window and stays submerged around its full circuit ("+
       (lite?"lite":"full")+")",galleryClear && westPass===3 && eastPass===3 && frontPass,JSON.stringify({galleryClear,galleryHit,westPass,eastPass,frontPass}));
     record("Whale Watch: residents swim past the far side of the vault and clear its dry chamber (" +
@@ -62811,10 +64747,12 @@ const pokerAquariumChecks = BL => {
     record("Whale Watch: the flank hits before the spray peaks and the wake outlasts the spray ("+(lite?"lite":"full")+")",splash);
     record("Whale Watch: the coastal storm stays clear of the original cloud, island and hall ("+(lite?"lite":"full")+")",
       coastalClear && separated>48 && coastalStrikes.size===3,JSON.stringify({separated,coastalClear,sites:coastalStrikes.size}));
-    record("Whale Watch: a second strike, orange school, breach, spray and spill on every half minute ("+(lite?"lite":"full")+")",
+    record("Whale Watch: all seven open-water breaches send a wave past the impact without a waterfall ("+(lite?"lite":"full")+")",
+      openWaterWake && openWaterSites.size===7,JSON.stringify({openWaterWake,sites:openWaterSites.size}));
+    record("Whale Watch: a second strike, orange school, breach and spray on every half minute ("+(lite?"lite":"full")+")",
       alternate && coastalMeals===residents.length+1 && second.cloud.geometry===cloud.geometry &&
       second.school.children[0].geometry===school.children[0].geometry,JSON.stringify({alternate,coastalMeals}));
-    record("Whale Watch: one continuous storm track brings each resident a feeding, breach and spill on its minute (" +
+    record("Whale Watch: each resident feeds and breaches on its minute and only the bar and rear weirs spill (" +
       (lite ? "lite" : "full") + ")", residents.length === 12 && sequence && Math.min(...strikes)<westWall-500 && strikes.size>=9 && fed === (residents.length+1)*school.children.length);
   }
 };
@@ -62898,6 +64836,11 @@ const pokerChipChecks = (BL) => {
   // the low values lie at the bottom and the high ones on top. Past one stack of 10Ks, plaques pile on their own.
   {
     const { chips } = make(), tb = chips.tables[0], bad = [];
+    const pool = tb.holder.children, transforms = pool[0].world.buffer;
+    record("poker chips: every slot has independent world and local matrices before the first deal",
+      pool.length === tb.cap && pool.every((n, i) => n.world.buffer === transforms && n.local.buffer === transforms &&
+        n.world.byteOffset === i * 128 && n.local.byteOffset === i * 128 + 64 &&
+        n.world.length === 16 && n.local.length === 16 && n.world.every((v, k) => v === n.local[k] && v === +(k % 5 === 0))));
     let plaques = 0, shared = 0, varied = 0, worst = 0;
     for (const blinds of [[5, 10], [10, 20], [50, 100]]) for (let style = 0; style < R.STYLES; style++) for (const stack of [5, 7, 10, 12, 45, 50, 95, 100, 130, 250, 640, 1000, 1995, 2735, 9950, 9999, 10000, 12340, 23455, 99999, 190000, 345675, 999995]) {
       const least = R.chipOf(blinds[0]), chosen = R.STYLE_STACKS[style];
@@ -63796,7 +65739,7 @@ const pokerDealChecks = (BL) => {
     const own = { window: { BL: {} } }, read = f => readFileSync(new URL("../src/js/" + f, import.meta.url), "utf8");
     runInNewContext(read("math.js"), own); runInNewContext(read("scene.js"), own);
     own.window.BL.pokerRules = { SEATS: R.SEATS, PLAY: R.PLAY, DEAL: R.DEAL }; own.window.BL.pokerCards = BL.pokerCards;
-    own.PM = {}; for (const k of ["ZONES", "SEATS", "CARD_K", "CARD_W", "CARD_L", "FELT_Y", "RAIL_TOP", "RAIL_B", "DEALER_Z"]) own.PM[k] = P[k];
+    own.PM = {}; for (const k of ["ZONES", "SEATS", "CARD_K", "CARD_W", "CARD_L", "CARD_LIFT", "FELT_Y", "RAIL_TOP", "RAIL_B", "DEALER_Z"]) own.PM[k] = P[k];
     runInNewContext(`(() => { const BL = window.BL, geo = () => ({ verts: [], faces: [], castShadow: true }), turn = { x: 0, y: 0, z: 0 };
       const stub = { scopedMap: () => new Map(), track: () => ({ use() {} }), dieRotationFor: () => turn, geometry: geo,
         pushVert: (g, x, y, z) => { g.verts.push(x, y, z); return g.verts.length / 3 - 1; }, face: (g, i, color) => g.faces.push({ i, color }), cached: f => { let v; return () => v || (v = f()); } };
@@ -63843,10 +65786,10 @@ const pokerRoomChecks = async (BL) => {
     const source = readFileSync(join(root, "src/js/visit-spot.js"), "utf8");
     let saved = null, writes = 0, timer = 0;
     const pending = new Map(), storage = { getItem: () => saved, setItem(key, value) { saved = value; writes++; } };
-    const open = () => {
-      const window = { localStorage: storage, addEventListener() {},
+    const open = (state = null, wasDiscarded = false) => {
+      const window = { history: { state }, localStorage: storage, addEventListener() {},
         setTimeout(fn) { pending.set(++timer, fn); return timer; }, clearTimeout(id) { pending.delete(id); } };
-      runInNewContext(source, { window, document: { addEventListener() {} }, location: { search: "" }, URLSearchParams });
+      runInNewContext(source, { window, document: { wasDiscarded, addEventListener() {} }, location: { search: "" }, URLSearchParams });
       return window.BL.visitSpot;
     };
     const visit = open(), rootNode = { position: { x: 3.8, y: 1, z: 31.9 }, rotation: { y: 1.2 } };
@@ -63858,7 +65801,10 @@ const pokerRoomChecks = async (BL) => {
     cave.camp.seat = {}; rootNode.position.z = 18;
     visit.note("poker", "", cave);
     for (const save of [...pending.values()]) save();
-    const spot = open().take("poker");
+    const spot = open(null, true).take("poker");
+    const fresh = open(), reload = open({ scene: "poker", place: null });
+    record("visit spot: a fresh address ignores the old casino position and a reload restores it once",
+      !fresh.restoring && !fresh.resume() && !fresh.take("poker") && reload.take("poker")?.z === 22 && !reload.take("poker"));
     cave.camp.seat = null; rootNode.position.z = 22;
     visit.note("poker", "", cave);
     const idle = pending.size === 0;
@@ -63989,8 +65935,9 @@ const pokerRoomChecks = async (BL) => {
   // Preserve the original family artwork. Re-render the viewing angles before approving a new plate.
   for (const [name,digest] of [
     ["damask-map","0c59620e1ff07c5a42454cb65a4ceac0d28116af010e19b444162db87523d5f2"],
-    ["family-glass-art","68feee05fb10e161601c8e6c359dffe80f3e901d95989009acf2e4d5695ab92a"],
-    ["timeline-art","f416f497de6fe4879485f58e0dc9ddfdd7eec5bfe085a2243dc05b4733eda7f2"],
+    ["family-glass-art","437d234856205fddc9c61f1715b5bb404902466177b8d5c27cadc01bb1c32199"],
+    ["timeline-art","41aaaa381f7b66979860539a09e367afbc3fd85c52609b35589c36dadb559050"],
+    ["minneapolis-art","df98d66f281c609e6b92bc45d4592183632c22b1b109ec474996903df366ecb6"],
     ["birth-sky","06efc9b6665d166db519a42f39438a5ca24142696be034cc284113e7fb217a77"]
   ]) {
     const data=readFileSync(join(root,"src/js/poker-"+name+".js"),"utf8").replace(/\r\n/g,"\n");
@@ -64130,6 +66077,10 @@ const sourceChecks = async () => {
   record("gorilla rage: distinct rolling hits, only agitating Oogas targeted, held capture through planning and swing, bounded throws, exact expiry, zero health and account/lifecycle cancellation", Object.values(rage).every(Boolean), JSON.stringify(rage));
   const reviewCrowd=await reviewCrowdAndFallbackProof();
   record("review crowd: recovery fetches outside actors once per edge and tests only nearby bodies; one station helper handles height and visibility, and passive NPCs skip it either way; CPU fallback draws original joints only",["clear","filtered","blocked","hidden","above","passiveSelf","passivePeer","driven","cpu","gpu"].every(k=>reviewCrowd[k]),JSON.stringify(reviewCrowd));
+  record("regression: an early view waits for queued meshes and still draws resident copies",
+    reviewCrowd.deferred && reviewCrowd.resident, JSON.stringify(reviewCrowd));
+  record("regression: the casino floor excludes Vault batches and shared mesh slots while the camera and other mirrors keep them",
+    reviewCrowd.floorOnly && reviewCrowd.otherViews, JSON.stringify(reviewCrowd));
   const passiveSupport = await passiveClankerSupportProof();
   record("passive clanker support: a player is never held up by an NPC gorilla while the scenery beneath still holds them, a driven gorilla still does, and a passive NPC rides neither; a passive gorilla's pound builds no cave prop while a driven one's still does",
     Object.values(passiveSupport).every(Boolean), JSON.stringify(passiveSupport));
@@ -64377,7 +66328,6 @@ const unitChecks = async () => {
   await audienceChecks(BL);
   await audienceNetChecks(BL);
   await callNetChecks(BL);
-  await travelNetChecks(BL);
   await chatMembersNetChecks(BL);
   await cloudPanelChecks(BL);
   await privatePadChecks();
@@ -64407,6 +66357,15 @@ const unitChecks = async () => {
   maxisChecks(BL);
   hammockSidewaysChecks(BL);
   if(ARGS.includes("maxis-unit"))return;
+  // Regression: the old C default left B silent for Oogas without a signatureKey.
+  {
+    const { signatureMatch } = BL.crew, B = { key: "B" }, C = { key: "c" };
+    const mask = { traits: { gasMask: true } }, tint = { traits: { name: "2140data" }, tint: true };
+    const custom = { traits: { power: 2, signatureKey: "k" } };
+    record("Signature keys default to B, preserve 2140data's C and respect a character's choice",
+      signatureMatch(B, mask) && !signatureMatch(C, mask) && signatureMatch(C, tint) && !signatureMatch(B, tint)
+      && signatureMatch({ key: "k" }, custom) && !signatureMatch(B, custom) && !signatureMatch(B, { traits: {} }));
+  }
   frameV2Checks(BL);
   petChecks(BL);
   rulersChecks(BL);
@@ -64556,15 +66515,16 @@ const unitChecks = async () => {
 
   const island = BL.terrain.island({ seed: 1 });
   terrainParityChecks(BL, island);
+  speechHoldChecks(BL);
   repoIslandChecks(BL, island);
-  await terrainCacheChecks();
+  await terrainCacheChecks(); await terrainWaitChecks();
   {
     // These real c3 roof poses must follow the same limb animation as open space.
-    const solid = island.solidAt, rows = [];
+    const solid = island.solidAt, rows = [], roofX = island.mouths.find(m => m.id === "c3").x;
     const cases = [
-      { name: "tiny blend", x: 24.92151335087419, z: 0.7603217276131707, blend: 0.0009134192576236537, angle: -1.491094355390107, frames: 1, dt: 0 },
-      { name: "eased arm", x: 24.92151335087419, z: 0.7603217276131707, blend: 0.002, angle: -1.491094355390107, frames: 1, dt: 1 / 30 },
-      { name: "rejected target", x: 25.2, z: 0.2, blend: 0.1, angle: -3.5, frames: 30, dt: 1 / 30 }
+      { name: "tiny blend", x: roofX + 3.17151335087419, z: 0.7603217276131707, blend: 0.0009134192576236537, angle: -1.491094355390107, frames: 1, dt: 0 },
+      { name: "eased arm", x: roofX + 3.17151335087419, z: 0.7603217276131707, blend: 0.002, angle: -1.491094355390107, frames: 1, dt: 1 / 30 },
+      { name: "rejected target", x: roofX + 3.45, z: 0.2, blend: 0.1, angle: -3.5, frames: 30, dt: 1 / 30 }
     ];
     for (const fixture of cases) {
       const gorilla = BL.agent.create({ managed: true, groundAt: island.surfaceAt });
@@ -64602,7 +66562,8 @@ const unitChecks = async () => {
     const place = BL.poolModels.spot(island, {}), L = BL.poolLayout, cos = Math.cos(place.ry), sin = Math.sin(place.ry);
     const pool = { layout: L, place, worldX: (x, z) => place.x + x * cos + z * sin,
       worldZ: (x, z) => place.z - x * sin + z * cos };
-    const minimum = Math.max(0, BL.contributors.roster.length - island.headquarters.rooms.length - island.headquarters.basement.rooms.length);
+    // Always exercise the first eight overflow beds, even when everyone now fits indoors.
+    const minimum = Math.max(8, BL.contributors.roster.length - island.headquarters.rooms.length - island.headquarters.basement.rooms.length);
     let fullChecks = 0;
     const beds = BL.headquartersSleep.outdoorBeds(pool, () => { fullChecks++; return true; }, minimum);
     const local = (b) => { const dx = b.x - place.x, dz = b.z - place.z; return { x: dx * cos - dz * sin, y: b.y - place.y, z: dx * sin + dz * cos }; };
@@ -64661,15 +66622,18 @@ const unitChecks = async () => {
         && item.i.every((index, i) => index === expectedIndices[n][i]
           && [0, 1, 2].every(axis => Object.is(fixture.verts[index * 3 + axis], original[n].coordinates[i * 3 + axis]))));
     const geo = island.geometry;
+    // Keep the same vertex byte budget per square metre as the 30 m island.
+    const areaRatio = (island.radius / 30) ** 2;
     record("terrain memory: exact compaction preserves coordinates, winding, lines and metadata; the cached island stays within its byte budget",
-      exact && geo.verts instanceof Float64Array && geo.verts.byteLength < 1957458 * 4
+      exact && geo.verts instanceof Float64Array && geo.verts.byteLength / areaRatio < 1957458 * 4
         && BL.terrain.island({ seed: 1 }) === island, JSON.stringify({ exact, fixtureVertices: fixture.verts.length / 3, vertices: geo.verts.length / 3, bytes: geo.verts.byteLength }));
   }
 
   {
     const expected = {
       c11: [6.25, 0.75, 6.75], c10: [6.25, 0.75, 6.75], c9: [7, 0.5, 6.75],
-      c1: [6.25, 0.75, 6.75], c2: [6.25, 0.75, 6.75], c3: [6.5, 0.5, 7]
+      c1: [6.25, 0.75, 6.75], c2: [6.25, 0.75, 6.75], c3: [7, 0.5, 7],
+      c930: [6.25, 0.75, 6.75], c1030: [6.25, 0.75, 6.75], c130: [6.25, 0.75, 6.75], c230: [6.25, 0.75, 6.75]
     };
     const column = { caveIndex: 0, floor: 0, ceiling: 0 }, rows = [];
     for (let caveIndex = 0; caveIndex < island.mouths.length; caveIndex++) {
@@ -64692,7 +66656,7 @@ const unitChecks = async () => {
         swept: island.voxelSegmentClearAt(sweepFrom.x, 0.05, sweepFrom.z, sweepTo.x, 0.05, sweepTo.z, 0.3, 1.7), walls: walls.every((p) => island.solidAt(p.x, 1, p.z)) });
     }
     const ramps = island.mouths.filter((mouth) => mouth.id === "c730" || mouth.id === "c5");
-    record("surface caves: every non-HQ mouth uses a terrain-fitted full-height carved chamber with owned air, solid floors, roofs and enclosing walls", rows.length === 6 && [...new Set(rows.map((row) => row.id))].sort().join() === Object.keys(expected).sort().join()
+    record("surface caves: every non-HQ mouth uses a terrain-fitted full-height carved chamber with owned air, solid floors, roofs and enclosing walls", rows.length === 10 && [...new Set(rows.map((row) => row.id))].sort().join() === Object.keys(expected).sort().join()
       && rows.every((row) => row.dimensions && row.samples === (row.id === "c3" ? 36 : 33) && row.owned && row.clear && row.enclosed && row.swept && row.walls)
       && ramps.length === 2 && ramps.every((mouth) => mouth.room.w === 6 && mouth.room.h === 4 && mouth.room.from === 2.5 && mouth.room.to === 6.5), JSON.stringify({ rows, ramps: ramps.map((mouth) => ({ id: mouth.id, room: mouth.room })) }));
     // #554: the Arcade cave's four cabinets stand in the recesses the terrain cuts, at the seats the room is told.
@@ -64855,7 +66819,10 @@ const unitChecks = async () => {
     let retries = 0, refuse = false, unchanged = false, searching = false;
     const site = { repo: "oogaboogax/entropylab", route: [{ x: 0, z: 6 }], approachDistance: 2.5,
       position: (c, out, retry) => { if (retry) retries++; if (retry && searching && retries === 1) return false; if (retry && unchanged) return; Object.assign(out, { x: retry ? 2.2 : -2.2, y: 0, z: 5.504 }); if (retry && refuse) { out.x = NaN; c.work.place = 99; return false; } return true; } };
-    const crew = BL.crew.create({ root, world: { level: 0 }, npcPaths, workSites: [site],
+    let offset = 0;
+    const target = (c, out) => Object.assign(out, { x: c.root.position.x + offset, y: 1.5, z: c.root.position.z + 5 });
+    site.target = target;
+    const crew = BL.crew.create({ root, world: { level: 0 }, npcPaths, workSites: [site], workTarget: target,
       input: { add: noop, remove: noop }, hud: { setRosterRow: noop }, game: { state: {} },
       pile: { footprintEdge: 1, pileEdge: () => 1 }, viewYaw: 0, buildSpots: [], walkIn: { x: 0, z: 3 },
       groundAt: () => 0, walkable: () => true, bedrolls: [],
@@ -64895,6 +66862,25 @@ const unitChecks = async () => {
           && [rows[0], rows[2]].every(r => r.phase === "shoot" && r.frames < 160 && r.retries === (r.scenario === "searching" ? 2 : 1) && r.targetX === 2.2 && !r.navigation)
           && rows[1].phase === "shoot" && !rows[1].retries && rows[1].targetX === -2.2
           && [rows[3], rows[4]].every(r => r.phase === "station" && r.retries > 0 && r.targetX === -2.2 && r.place === 0), JSON.stringify(rows));
+      // Change the aim point while the worker holds a station. Both the local and world-followed
+      // shooter should turn over several frames, even when the world keeps sending the same heading.
+      blocker.root.visible = false;
+      const turns = [false, true].map(follow => {
+        Object.assign(c.work, { phase: "shoot", timer: 10, blocked: false, blockedTime: 0 });
+        Object.assign(c.work.position, c.root.position);
+        c.weapon.ammo = 30;
+        c.follow = follow ? { ...c.root.position, heading: 0, site: 0, act: BL.islandSim.ACT.AIM } : null;
+        offset = 0;
+        for (let i = 0; i < 60; i++) crew.update(1 / 60, 10 + i / 60);
+        const start = c.root.rotation.y;
+        offset = 2;
+        crew.update(1 / 60, 11);
+        const first = c.root.rotation.y;
+        for (let i = 1; i <= 30; i++) crew.update(1 / 60, 11 + i / 60);
+        return { start, first, end: c.root.rotation.y };
+      });
+      record("NPC station: the shooter turns partway on the first frame and settles on the new aim point in both island modes",
+        turns.every(t => Math.abs(t.start) < .01 && t.first > 0 && t.first < t.end / 2 && t.end > .3), JSON.stringify(turns));
     } finally { crew.dispose(); roster.splice(0, roster.length, ...savedRoster); }
   }
   {
@@ -64985,10 +66971,7 @@ const unitChecks = async () => {
     const S = BL.scene, root = S.createNode(), noop = () => {}, C = BL.contributors, now = Date.now();
     const saved = C.roster.map(c => ({ lastCommitAt: c.lastCommitAt, lastContributionAt: c.lastContributionAt, maintainer: c.maintainer }));
     C.roster.forEach((c, i) => { c.lastCommitAt = c.lastContributionAt = now - 48 * 3600000 - (C.roster.length - i) * 60000; c.maintainer = false; });
-    const d = BL.headquartersModels.MATTRESS;
-    const bed = { x: 40, y: 0, z: 40, sr: 0, cr: 1, node: { rotation: { y: 0 } }, sleep: d, walkAt: { x: 40 + d.width / 2 + 0.5, y: 0, z: 40 },
-      collisionBoxes: new Float64Array([-d.width / 2, 0, -d.depth / 2, d.width / 2, d.surface, d.depth / 2,
-        -0.45, d.surface, d.pillowZ - 0.25, 0.45, d.pillowTop, d.pillowZ + 0.25]) };
+    const bed = mattressFixture(BL);
     const outdoors = C.roster.map((c, i) => ({ x: 10 + i * 4, y: 8, z: 10, outdoor: true, node: { rotation: { y: 0 } } }));
     let crew;
     try {
@@ -65646,19 +67629,21 @@ const unitChecks = async () => {
   }
   {
     const r = windowFlareProbe();
-    record("window flares: all existing frames retain their inner sizes and expand toward the actual outer shell", r.windows.length === 30 && r.families["HQ room"] === 7 && r.families["basement room"] === 10 && r.families["HQ ramp"] === 6 && r.families["basement ramp"] === 6 && r.families.panorama === 1 && r.windows.every((w) => w.outerWidth > w.innerWidth && w.outerHeight > w.innerHeight && (w.kind === "room" ? w.innerWidth === 3.5 && w.innerHeight === 2 : w.kind === "ramp" ? w.innerWidth === 3 && w.innerHeight >= 1.75 : w.innerHeight === 2.25)), JSON.stringify({ families: r.families, windows: r.windows }));
-    record("window flares: smooth merged reveal triangles agree with solid rock, clear air, and continuous cylinder sweeps", r.fragments > 0 && r.fragments < 40000 && r.totalFaces < 220000 && r.faces > 1000 && r.samples > 1000 && r.sweeps > 100 && r.sloped > 1000 && r.failures.length === 0, JSON.stringify({ fragments: r.fragments, totalFaces: r.totalFaces, faces: r.faces, samples: r.samples, sweeps: r.sweeps, sloped: r.sloped, failures: r.failures }));
+    // Preserve the original limits per opening and per square metre.
+    const openings = r.windows.length / 30, area = (window.__ooga.island.radius / 30) ** 2;
+    record("window flares: all existing frames retain their inner sizes and expand toward the actual outer shell", r.windows.length === 73 && r.families["HQ room"] === 32 && r.families["basement room"] === 18 && r.families["HQ ramp"] === 6 && r.families["basement ramp"] === 6 && r.families.panorama === 11 && r.southPairs === 4 && r.windows.every((w) => w.outerWidth > w.innerWidth && w.outerHeight > w.innerHeight && (w.kind === "room" ? w.innerWidth === 3.5 && w.innerHeight === 2 : w.kind === "ramp" ? w.innerWidth === 3 && w.innerHeight >= 1.75 : w.innerHeight === 2.25)), JSON.stringify({ families: r.families, windows: r.windows }));
+    record("window flares: smooth merged reveal triangles agree with solid rock, clear air, and continuous cylinder sweeps", r.fragments > 0 && r.fragments / openings < 40000 && r.totalFaces / area < 220000 && r.faces > 1000 && r.samples > 1000 && r.sweeps > 100 && r.sloped > 1000 && r.failures.length === 0, JSON.stringify({ fragments: r.fragments, totalFaces: r.totalFaces, faces: r.faces, samples: r.samples, sweeps: r.sweeps, sloped: r.sloped, failures: r.failures }));
     record("window flares: neighboring and stacked apertures retain the required rock separation through the shell", r.pairs > 100 && r.separationSamples > 5000 && r.neighborGap >= r.rockCover && r.stackedGap >= r.rockCover && r.failures.length === 0, JSON.stringify({ pairs: r.pairs, samples: r.separationSamples, neighborGap: r.neighborGap, stackedGap: r.stackedGap, required: r.rockCover, failures: r.failures }));
-    record("window flares: every room sees through its full inner frame without retained wall geometry", r.roomViews === 17 && r.roomViewRays === 306 && r.failures.length === 0, JSON.stringify({ rooms: r.roomViews, rays: r.roomViewRays, failures: r.failures }));
-    record("window flares: all twelve ramp openings clear their rendered floors, with ten framed throats and two open balcony exits", r.rampFrames.length === 12 && r.rampFrames.filter(f => f.openBalcony).length === 2 && r.rampFrames.every((f) => f.width === 3 && f.height === 1.75 && f.samples === 61 && f.missing === 0 && f.clearance >= r.unit && f.throatClearance >= r.unit && f.floorPieces > 0 && f.intersections === 0 && (f.openBalcony ? f.openChecks === 9 && f.openClear && Math.abs(f.frame - f.marker) < 1e-7 && f.floorExtent <= f.frame + 1e-7 : f.frame > f.floorExtent && f.frame > f.marker) && f.throatWidth === 3 && f.throatHorizontal === 0 && f.throatVertical === 0), JSON.stringify(r.rampFrames));
+    record("window flares: every room sees through its full inner frame without retained wall geometry", r.roomViews === 50 && r.roomViewRays === 900 && r.failures.length === 0, JSON.stringify({ rooms: r.roomViews, rays: r.roomViewRays, failures: r.failures }));
+    record("window flares: all twelve ramp openings clear their rendered floors, with a framed throat at every window and the four platforms separate", r.rampFrames.length === 12 && r.rampFrames.every(f => !f.openBalcony) && r.rampFrames.every((f) => f.width === 3 && f.height === 1.75 && f.samples === 61 && f.missing === 0 && f.clearance >= r.unit && f.throatClearance >= r.unit && f.floorPieces > 0 && f.intersections === 0 && (f.openBalcony ? f.openChecks === 9 && f.openClear && Math.abs(f.frame - f.marker) < 1e-7 && f.floorExtent <= f.frame + 1e-7 : f.frame > f.floorExtent && f.frame > f.marker) && f.throatWidth === 3 && f.throatHorizontal === 0 && f.throatVertical === 0), JSON.stringify(r.rampFrames));
     record("window flares: the wider passage admits an approach outside the old frame and its floor and ceiling are continuous slopes", r.enlargedAim.clear && r.enlargedAim.across > r.enlargedAim.oldHalfWidth && r.enlargedAim.widthHere > r.enlargedAim.oldHalfWidth + 0.4 && r.floorSamples > 30 && r.ceilingSamples > 40 && r.floorError < 1e-6 && r.ceilingError < 1e-6, JSON.stringify({ aim: r.enlargedAim, floorSamples: r.floorSamples, ceilingSamples: r.ceilingSamples, floorError: r.floorError, ceilingError: r.ceilingError }));
   }
   {
     const basement = headquartersBasementProbe();
-    record("headquarters: a second common floor uses the minimum depth that preserves full height and rock beneath the upper HQ", basement.height === 4.25 && basement.radius === 9 && basement.floor < -11 && basement.upperFloor === -7 && basement.upperSupport === -7 && basement.ceiling <= basement.requiredCeiling + 1e-7 && basement.requiredCeiling - basement.ceiling < basement.unit + 1e-7 && basement.rockCover >= 0.75, JSON.stringify(basement));
-    record("headquarters: ten unclaimed basement rooms have flat floors, clear connected corridors, exterior windows and solid separating rock", basement.rooms.length === 10 && basement.rooms.every((room, i) => room.index === i && room.basement && room.floor === basement.floor && room.ceiling === basement.ceiling && room.radius === 18 && room.width === (i < 6 ? 5.5 : 5) && room.depth === 5 && room.floorSamples >= 289 && room.corridorSamples > 40 && room.walls.every(Boolean) && room.windowFloor === basement.floor && room.resident === null) && basement.commonSamples > 500 && basement.rockSamples > 10000 && basement.failures.length === 0, JSON.stringify({ rooms: basement.rooms, commonSamples: basement.commonSamples, rockSamples: basement.rockSamples, failures: basement.failures }));
+    record("headquarters: B1 has a double-height centre and a solid slab under HQ", basement.height === 9.75 && basement.radius === 16 && basement.floor === -23.5 && basement.balcony === -18 && basement.upperFloor === -12.5 && basement.upperSupport === -12.5 && basement.separation === 1.25 && basement.ceiling <= basement.requiredCeiling + 1e-7 && Math.abs(basement.requiredCeiling - basement.ceiling - basement.unit) < 1e-7 && basement.rockCover >= 0.75, JSON.stringify(basement));
+    record("headquarters: both tiers of B1 bedrooms have flat floors, clear connected corridors, exterior windows and solid separating rock", basement.rooms.length === 18 && basement.rooms.filter(r => r.floor === basement.balcony).length === 10 && basement.rooms.every((room, i) => room.index === i && room.basement && (room.floor === basement.floor || room.floor === basement.balcony) && room.ceiling === room.floor + 4.25 && room.radius === (room.floor === basement.floor ? 21 : 28.25) && room.width === 6 && room.depth === 9 && room.floorSamples === 693 && room.corridorSamples === (room.floor === basement.floor ? 33 : 69) && room.walls.every(Boolean) && room.windowFloor === room.floor && room.resident === null) && basement.commonSamples > 500 && basement.rockSamples > 10000 && basement.failures.length === 0, JSON.stringify({ rooms: basement.rooms, commonSamples: basement.commonSamples, rockSamples: basement.rockSamples, failures: basement.failures }));
     record("headquarters: every rendered basement floor retains rock to the natural underside and every stacked ramp column preserves its ceiling cover", basement.floorCells > 5000 && basement.renderCells > 500 && basement.footingSamples === basement.floorCells * 3 && basement.footingRock > 1000 && basement.footingAir > 0 && basement.footingRock + basement.footingAir === basement.footingSamples && basement.stackedCells > 1000 && basement.failures.length === 0, JSON.stringify({ floorCells: basement.floorCells, renderCells: basement.renderCells, footingSamples: basement.footingSamples, footingRock: basement.footingRock, footingAir: basement.footingAir, stackedCells: basement.stackedCells, failures: basement.failures }));
-    record("headquarters: the two former second-nearest entrances descend gently into the same basement circulation area", basement.ramps.map((ramp) => ramp.index).join("|") === "1|7" && basement.ramps.every((ramp) => ramp.first === -7 && ramp.last === basement.floor && ramp.width >= 3.5 && ramp.endRadius < basement.radius && ramp.maxSlope < 1.05 && ramp.maxStep < 0.3 && ramp.smoothSamples > 20 && ramp.samples > 50), JSON.stringify(basement.ramps));
+    record("headquarters: the two former second-nearest entrances descend gently into the same basement circulation area", basement.ramps.map((ramp) => ramp.index).join("|") === "7|1" && basement.ramps.every((ramp) => ramp.first === -12.5 && ramp.last === basement.balcony && ramp.width === 3.7 && Math.abs(ramp.endRadius - basement.radius) < 1e-6 && ramp.maxSlope < 0.3 && ramp.maxStep < 0.3 && ramp.smoothSamples > 20 && ramp.samples > 50), JSON.stringify(basement.ramps));
   }
   {
     const terrain = terrainSightProbe();
@@ -65666,7 +67651,7 @@ const unitChecks = async () => {
     for (const backend of backends) {
       record(`camera sight guides ${backend}: exact terrain rays agree with rendered faces, dense occupancy and reverse traversal`, Object.values(terrain.counts).length === 4 && Object.values(terrain.counts).every((count) => count === 120) && terrain.rays > 1400 && terrain.failures.length === 0 && terrain.seamCovered && terrain.outside && terrain.throughIsland && terrain.shaft, JSON.stringify(terrain));
       record(`camera sight guides ${backend}: empty terrain box certificates agree with independent occupancy and rays`, terrain.certifiedRays > 100 && terrain.clearBoxes > 300 && terrain.boxRays === terrain.clearBoxes * 8 && terrain.boxPoints === terrain.clearBoxes * 27 && terrain.solidBoxes > 100 && terrain.solidPoints === terrain.solidBoxes * 27 && terrain.failures.length === 0, JSON.stringify({ certifiedRays: terrain.certifiedRays, clearBoxes: terrain.clearBoxes, boxRays: terrain.boxRays, boxPoints: terrain.boxPoints, solidBoxes: terrain.solidBoxes, solidPoints: terrain.solidPoints, failures: terrain.failures }));
-      record(`camera sight guides ${backend}: every window certifies actual convex stone fragments while rejecting two-millimetre air crossings`, terrain.fragmentWindows.length === 30 && terrain.fragmentWindows.every((count) => count === 3) && terrain.fragmentBoxes === 90 && terrain.fragmentAirBoxes === terrain.fragmentBoxes && terrain.fragmentPoints === terrain.fragmentBoxes * 27 && terrain.failures.length === 0, JSON.stringify({ windows: terrain.fragmentWindows, solid: terrain.fragmentBoxes, air: terrain.fragmentAirBoxes, points: terrain.fragmentPoints, failures: terrain.failures }));
+      record(`camera sight guides ${backend}: every window certifies actual convex stone fragments while rejecting two-millimetre air crossings`, terrain.fragmentWindows.length === 73 && terrain.fragmentWindows.every((count) => count === 3) && terrain.fragmentBoxes === terrain.fragmentWindows.length * 3 && terrain.fragmentAirBoxes === terrain.fragmentBoxes && terrain.fragmentPoints === terrain.fragmentBoxes * 27 && terrain.failures.length === 0, JSON.stringify({ windows: terrain.fragmentWindows, solid: terrain.fragmentBoxes, air: terrain.fragmentAirBoxes, points: terrain.fragmentPoints, failures: terrain.failures }));
     }
   }
   {
@@ -66983,6 +68968,7 @@ const equipmentAppChecks = async () => {
   writeFileSync(mainPath, main.replace(registry, augment + registry));
   let current = item.current, saved = { selection: null, size: 100, revision: 0, declined: null, update: null, wardrobe: null };
   let heldArchive = null, archiveGate = null, releaseArchive = null;
+  let personal = null;
   const account = { id: 71, login: "equipment-preview", display: "Equipment preview" }, at = Math.floor(Date.now() / 1000) - 3600;
   const answer = () => {
     const latest = saved.selection?.item === item.id ? current : fixtureCurrent.get(saved.selection?.item);
@@ -66993,7 +68979,16 @@ const equipmentAppChecks = async () => {
   const server = createServer(async (req, res) => {
     const path = new URL(req.url, "http://localhost").pathname;
     const json = (status, value) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(value)); };
-    if (path === "/api/me") { network.accounts++; return json(200, { player: account, equipment: true, donations: false, tess: false,
+    if (personal && path === "/api/characters/repo") return json(200, personal);
+    if (path === "/api/characters/published") return json(200, { characters: personal?.characters.filter(row => row.digest) || [], worn: personal ? [{ handle: account.login, selection: helmet, size: 110, wardrobe: null }] : [] });
+    if (personal && path === "/api/characters/repo/save") {
+      let raw = ""; for await (const chunk of req) raw += chunk;
+      const body = JSON.parse(raw);
+      if (body.base !== personal.head || body.handle !== account.login || !body.outfit || body.character) return json(409, {});
+      personal.outfits.push(body.outfit);
+      return json(200, personal);
+    }
+    if (path === "/api/me") { network.accounts++; return json(200, { player: account, characterRepos: !!personal, equipment: true, donations: false, tess: false,
       character: { handle: account.login, joined: at, lastCommit: at } }); }
     if (path === "/api/equipment") {
       if (req.method === "GET") { network.equipment++; return json(200, { equipment: answer() }); }
@@ -67043,7 +69038,7 @@ const equipmentAppChecks = async () => {
             return Promise.reject(new TypeError('Fixture connection temporarily unavailable'));
           }
         }
-        if (url.origin === location.origin && (!url.pathname.startsWith("/api/") || url.pathname === "/api/me" || url.pathname.startsWith("/api/equipment"))) return actual(input, options);
+        if (url.origin === location.origin && (!url.pathname.startsWith("/api/") || url.pathname === "/api/me" || url.pathname.startsWith("/api/equipment") || url.pathname.startsWith("/api/characters/"))) return actual(input, options);
         return Promise.resolve(Response.json({}));
       };
       window.WebSocket = class extends EventTarget {
@@ -67459,6 +69454,61 @@ const equipmentAppChecks = async () => {
       E.clear(p.own);E.clear(p.peer);E.clear(p.cancelled);return ok;
     })()`));
     record("equipment studio: safe-minimum acceptance has a clean console", b.logs.length === 0, b.logs.join("\n"));
+    // A repository preset previews in the actual phone panel. Saving another
+    // name must not write the equipped record or replace the published model.
+    const straw = { item: item.id, version: item.current }, pet = { item: "custom", version: null, species: "crocodile", size: 100 };
+    const beforeOutfits = writes.length;
+    personal = { repository: account.login + "/ooga", head: "a".repeat(40), characters: [{ handle: account.login }], outfitLimit: 12,
+      outfits: [{ name: "Straw hat", selection: straw, size: 100, wardrobe: { pet } }] };
+    await b.open(appleAddress.href); await untilReady(b, 30000);
+    await wait("document.getElementById('studio-outfit')?.options.length===2", "Repository outfits did not load");
+    await b.evaluate(`(() => { const pick=document.getElementById("studio-outfit"); pick.selectedIndex=1;pick.dispatchEvent(new Event("change")); })()`);
+    await wait(wearing(straw) + " && !!__ooga.studio.cave.pet", "Personal preview did not dress the Ooga");
+    await b.screenshot(join(shots, "personal-outfit.png"));
+    await b.evaluate(`(() => { const panel=document.querySelector(".studio-outfits"); panel.querySelector("details").open=true;
+      panel.querySelector("input").value="Second"; panel.querySelector("button").click(); })()`);
+    await wait("document.getElementById('studio-outfit').options.length===3", "New outfit did not return");
+    const tracks = await b.evaluate(`(async()=>{
+      const E=BL.equipment, track=BL.models.caveman(BL.contributors.traitsFor("w-s-bitcoin")), stop=E.watchRoster();
+      try {
+        for(let n=0;n<100;n++){ E.applyRoster(track); if(BL.characterEquipment.size(track)===110)break; await new Promise(done=>setTimeout(done,30)); }
+        const offline=BL.characterEquipment.size(track)===110 && BL.characterEquipment.selection(track)?.item===${JSON.stringify(helmet.item)};
+        track.ghostTrack=true;track.localBody=true;E.applyRoster(track);
+        const local=BL.characterEquipment.size(track)===100 && BL.characterEquipment.selection(track)?.item===${JSON.stringify(helmet.item)};
+        track.localBody=false;
+        const peer=BL.models.caveman(BL.contributors.traitsFor("w-s-bitcoin"));
+        E.receive({t:"equipment",kind:"snapshot",rows:[{id:72,revision:2,selection:${JSON.stringify(straw)},size:115}]});
+        E.applyRemote(peer,72,track);E.applyRoster(track);
+        const remote=BL.characterEquipment.size(track)===115 && BL.characterEquipment.selection(track)?.item===${JSON.stringify(item.id)};
+        E.receive({t:"equipment",kind:"roster",away:["w-s-bitcoin","getfoxy"]});
+        E.receive({t:"equipment",kind:"remove",ids:[72]});E.applyRoster(track);
+        const away=BL.characterEquipment.size(track)===110 && BL.characterEquipment.selection(track)?.item===${JSON.stringify(helmet.item)};
+        const native=BL.models.caveman(BL.contributors.traitsFor("getfoxy"));
+        E.applyRoster(native);
+        const absent=track.petAway && native.petAway;
+        E.receive({t:"equipment",kind:"roster",away:[]});E.applyRoster(track);E.applyRoster(native);
+        const recalled=!track.petAway && !native.petAway;
+        E.clear(peer);E.clear(native);
+        return {offline,local,remote,away,absent,recalled};
+      } finally {stop();E.clear(track);}
+    })()`);
+    record("contract: a named outfit saves separately and the roster follows public, local and remote equipment",
+      writes.length === beforeOutfits && personal.outfits[1].name === "Second" && isDeepStrictEqual(personal.outfits[1].selection, straw)
+      && isDeepStrictEqual(personal.outfits[1].wardrobe?.pet, pet) && Object.values(tracks).every(Boolean), JSON.stringify({tracks,personal}));
+    // Studio has no room connection. Even on the same repo head, a new
+    // publication must load into the clean view after discarding a preview.
+    personal.characters[0].digest = "b".repeat(64);
+    await b.evaluate(`(() => {
+      const real = window.fetch, data = BL.characterWardrobe.bake(__ooga.studio.cave, {});
+      data.character.display = "Updated on GitHub";
+      window.fetch = (url, init) => url === "/api/characters/published/json/" + "b".repeat(64)
+        ? Promise.resolve(Response.json(data)) : real(url, init);
+      document.getElementById("studio-discard").click();
+    })()`);
+    await wait('BL.characters.get("w-s-bitcoin").digest==="b".repeat(64)', "Studio missed the competing revision");
+    record("regression: Studio refreshes the preview after a competing publication on the same repository head",
+      await b.evaluate('BL.characters.get("w-s-bitcoin").baked.character.display==="Updated on GitHub"') && writes.length === beforeOutfits);
+    personal = null;
     // A separately authored identical hat keeps its own update stream when represented by the shared row.
     account.login = "equipment-preview"; account.display = "Equipment preview";
     saved = { selection: duplicate, size: 115, revision: saved.revision + 1, declined: null, update: null };
@@ -67792,10 +69842,8 @@ const runTasks = async () => {
     // Pool resets and killed children can still own GPU resources after their last check.
     // Drain them before the exclusive sessions, including when POOL=1 was requested.
     await dispose();
-    // A session marked `exclusive` runs here alone, observing its own frame delivery rather than other Chrome renderers
-    // or heap snapshots. Three are marked: "camera modes" (native pointer-lock needs sole focus) and the Genesis Museum's
-    // "genesis shows" and "genesis show places" (until #1091 lands). Mark one only when it fails in the lanes and passes
-    // alone, and say why beside it.
+    // Exclusive sessions measure frame delivery or memory, or require sole focus. Mark one only when
+    // it fails in the lanes and passes alone, and say why beside it.
     const alone = Date.now();
     for (const t of picked.filter((t) => !t.perf && t.exclusive)) { const t0 = Date.now(); await t.run(files); times[t.key] = +((Date.now() - t0) / 1000).toFixed(1); }
     writeFileSync(TIMES, JSON.stringify(times, null, 1) + "\n");

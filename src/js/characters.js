@@ -115,16 +115,24 @@
   // An Ooga's traits, hashed from its name over the look its character file gives: the island's roster (contributors.js)
   // and Ooga Chat's 3D view build every Ooga from these. `display` is the name to show where its file gives none.
   const SKINS = ["#c98a5b", "#a9744c", "#8a5a3a", "#d9a06b", "#b58057"];
+  // The sculpted defaults use the Studio's natural swatches. Authored looks keep their original fallbacks.
+  const DEFAULT_SKINS = ["#f6d2b8", "#e8b48c", "#d9a06b", "#c98a5b", "#a9744c", "#8a5a3a", "#6b4226", "#4a2c17"];
+  const IRIS_COLORS = ["#5a3a1e", "#8a6a2a", "#d08a20", "#3a9a48", "#3a6ad0", "#8b8279"];
   const HAIRS = ["#2b1b10", "#4a2c14", "#151312", "#5c4425", "#7a2e12"];
   const FURS = ["#d98a2e", "#cc7f28", "#c98936", "#e09a40", "#c27a24", "#d4913a"];
   // A character's look overrides the hashed skin, hair and fur and carries its
   // flags into the traits; its dress hooks go to models.buildCaveman.
-  const traitsFor = (name, display = "", preview = false) => {
+  const traitsFor = (name, display = "", preview = false, local = false) => {
     const { fnv1a, mulberry32 } = BL.math, character = get(name), seed = seedOf(name);
     const look = character?.look || {};
     const slim = look.build === "slim";
     const rand = mulberry32(fnv1a(seed));
-    const skin = SKINS[Math.floor(rand() * SKINS.length)];
+    const sculpted = !character?.baked && (character?.generated || character?.met || character?.studio || (!character && preview));
+    // Signed-out players can have a local roster entry without a character file.
+    // Keep the old range for scenery and authored characters.
+    const defaultBuild = sculpted || (!character && local);
+    const skins = sculpted ? DEFAULT_SKINS : SKINS;
+    const skin = skins[Math.floor(rand() * skins.length)];
     // Either build's hashed hair is one of the same browns.
     const hashedHair = HAIRS[Math.floor(rand() * HAIRS.length)];
     const traits = {
@@ -135,18 +143,19 @@
       skin: look.skin || skin,
       hair: look.hair || hashedHair,
       fur: look.fur || FURS[Math.floor(rand() * FURS.length)],
-      height: 0.92 + rand() * 0.24,
+      height: defaultBuild ? (slim ? 1 : 1.1) + rand() * 0.1 : 0.92 + rand() * 0.24,
       belly: (0.9 + rand() * 0.35) * (slim ? 0.8 : 1),
       rand: mulberry32(fnv1a(seed + "/body")),
       dress: character?.dress,
       // Stable across temporary sign-in, promotion to the roster and display name changes.
-      stoneIdentity: !character?.baked && (character?.generated || character?.met || character?.studio || (!character && preview))
-        ? "character:github:" + ownerOf(name) : null,
+      stoneIdentity: sculpted ? "character:github:" + ownerOf(name) : null,
       // A baked character (character-baked.js) is shown from its data; its hooks are names only.
       baked: character?.baked,
       // The hash of the code it has (characters.mjs), against which a baked revision is `reproducible`.
       source: character?.source
     };
+    // Draw the iris last so hair, hide and proportions keep their sequence.
+    if (sculpted) traits.iris = IRIS_COLORS[Math.floor(rand() * IRIS_COLORS.length)];
     // An explicit stature replaces the hashed one after every draw, so the
     // other hashed traits keep their sequence.
     if (look.height) traits.height = look.height;

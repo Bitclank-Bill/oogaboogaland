@@ -53,6 +53,10 @@ test("rule: pausing joining stops new accounts and nobody who has joined", async
 });
 
 const BAKED = JSON.parse(readFileSync(new URL("../../src/characters-baked/w-s-bitcoin.json", import.meta.url), "utf8"));
+// Use the cast rig with small stand-ins for its detailed head and pet meshes.
+// The newcomer budget is smaller than the one for the original cast file.
+const small = BAKED.geometries[BAKED.nodes[BAKED.parts.snack].geometry];
+for (const id of [BAKED.build.headOpen, BAKED.build.headClosed, BAKED.nodes[BAKED.parts.dog].geometry]) BAKED.geometries[id] = small;
 const character = (handle, poke = "hi") => {
   const data = structuredClone(BAKED);
   data.character = { ...data.character, handle, voice: { ...data.character.voice, poke } };
@@ -103,10 +107,11 @@ test("rule: a newcomer publishes only under their own login, with no display nam
   assert.match(refused(character("Newcomer"), "Newcomer", "Newcomer"), /lower case/);
   const named = JSON.parse(character("newcomer")); named.character.display = "w-s-bitcoin";
   assert.match(refused(JSON.stringify(named), "newcomer", "newcomer"), /display/);
-  const heavy = JSON.parse(character("newcomer")), g = heavy.geometries[0];
+  const heavy = JSON.parse(character("newcomer")), g = heavy.geometries.reduce((a, b) => a.verts.length > b.verts.length ? a : b);
   while (heavy.geometries.length < 90) heavy.geometries.push(g);
   const verts = heavy.geometries.reduce((n, x) => n + Buffer.from(x.verts, "base64").length / 12, 0);
-  if (verts > 40000) assert.match(refused(JSON.stringify(heavy), "newcomer", "newcomer"), /too detailed|larger/);
+  assert.ok(verts > 40000);
+  assert.match(refused(JSON.stringify(heavy), "newcomer", "newcomer"), /too detailed|larger/);
   assert.throws(() => checkCharacter(character("newcomer"), "newcomer", "newcomer"), /not in the island's cast/);
 });
 
@@ -286,16 +291,17 @@ test("rule: only the cast's sayings are read, whatever case their login is kept 
 
 test("rule: a newcomer's own character is asked for again when the room returns, and one that cannot be built is never shown", async () => {
   const asked = [], heard = [], subscribers = [];
-  let build = () => ({}), digest = "a".repeat(64), changes = null;
+  let build = () => ({}), digest = "a".repeat(64), changes = null, movements = null, pets = null, delay = null;
   const me = { handle: "newcomer" }, net = { characterRepos: true, room: "connecting" };
   const context = createContext({ window: {}, URLSearchParams, AbortSignal, setTimeout: (fn) => { queueMicrotask(fn); }, fetch: async (url) => {
     asked.push(url);
-    return new Response(url.includes("?handles=") ? JSON.stringify({ characters: [{ handle: "newcomer", digest }] }) : url.includes("/json/") ? character("newcomer") : '{"characters":[]}');
+    if (delay && url.includes("/json/")) await delay;
+    return new Response(url.includes("?handles=") ? JSON.stringify({ characters: [{ handle: "newcomer", digest, movements, pets }] }) : url.includes("/json/") ? character("newcomer") : '{"characters":[]}');
   } });
   context.window = context;
   context.BL = { models: { templateFor: () => build(), forgetBaked() {}, forgetCharacter() {} }, net: { remotes: new Map(), ownCharacter: () => context.BL.characters.get(me.handle),
     subscribe: (fn) => subscribers.push(fn), subscribeCharacters: (fn) => { changes = fn; } } };
-  for (const name of ["math", "contributor-identities", "characters", "character-baked", "character-live"])
+  for (const name of ["math", "contributor-identities", "characters", "character-baked", "character-movements", "equipment-wardrobe", "character-live"])
     runInContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), context);
   const { characters, characterLive } = context.BL, settle = () => new Promise((done) => setTimeout(done, 20));
   characters.meet("newcomer");
@@ -304,13 +310,115 @@ test("rule: a newcomer's own character is asked for again when the room returns,
   const times = () => asked.filter((url) => url.includes("?handles=")).length;
   await tell("live");
   assert.equal(characters.get("newcomer").digest, digest);
+  const baked = characters.get("newcomer").baked;
+  const loop = [[0,0,0,0], [2,3,1,4], [0,0,0,0], [-1,0,1,0]];
+  pets = JSON.stringify({ format: 1, active: "crocodile", sizes: { crocodile: 110 } });
+  movements = JSON.stringify({ format: 1, idleSeconds: 6, idle: loop, walk: loop, run: loop });
+  changes([{ handle: "newcomer", digest }]);
+  await settle();
+  assert.equal(characterLive.movements(baked).idleSeconds, 6);
+  assert.equal(characterLive.pet(baked).species, "crocodile");
+  pets = JSON.stringify({ format: 1, active: null, sizes: { crocodile: 110 } });
+  changes([{ handle: "newcomer", digest }]);
+  await settle();
+  assert.equal(characterLive.pet(baked).item, "none");
+  assert.equal(characters.get("newcomer").baked, baked, "motion updates leave the rig alone");
+  let release;
+  delay = new Promise(resolve => { release = resolve; });
+  digest = "c".repeat(64);
+  changes([{ handle: "newcomer", digest }]);
+  await settle();
+  release();
+  await settle();
+  assert.equal(asked.filter(url => url.endsWith("/json/" + digest)).length, 1);
+  assert.equal(characterLive.movements(characters.get("newcomer").baked).idleSeconds, 6);
+  // A Studio save announces a body locally without a room notice.
+  digest = "d".repeat(64);
+  await characterLive.want(me.handle, digest);
+  await settle();
+  const saved = characters.get("newcomer").baked;
+  assert.equal(characters.get("newcomer").digest, digest);
+  assert.equal(characterLive.movements(saved).idleSeconds, 6);
+  assert.equal(characterLive.pet(saved).item, "none");
+  pets = movements = null;
   const first = times();
   await tell("connecting"); await tell("live");
   assert.equal(times(), first + 1);
+  assert.equal(characterLive.movements(saved), undefined);
+  assert.equal(characterLive.pet(saved), undefined);
   build = () => { throw new Error("no"); };
   const shown = characters.get("newcomer"), before = heard.length;
   changes([{ handle: "newcomer", digest: "b".repeat(64) }]);
   await settle();
   assert.equal(characters.get("newcomer"), shown);
   assert.equal(heard.length, before);
+});
+
+test("a published character whose first read fails is read again, and one withdrawn meanwhile is not", async () => {
+  const file = readFileSync(new URL("../../src/characters-baked/w-s-bitcoin.json", import.meta.url), "utf8"), digest = "a".repeat(64), asked = [], waits = [];
+  let down = true;
+  const net = { characterRepos: true }, subscribers = [];
+  const context = createContext({ console, AbortSignal, TextDecoder, TextEncoder, atob, btoa, setTimeout: (fn, ms, ...args) => waits.push({ ms, go: () => fn(...args) }),
+    fetch: async (url) => {
+      asked.push(url);
+      if (down) return { ok: false, status: 429, text: async () => "" };
+      return { ok: true, text: async () => url.includes("/json/") ? file : JSON.stringify({ characters: [{ handle: "w-s-bitcoin", digest }] }) };
+    } });
+  context.window = context;
+  context.BL = { models: { templateFor: () => ({}), forgetBaked() {}, forgetCharacter() {} }, net: { remotes: new Map(), ownCharacter: () => null,
+    subscribe: (fn) => subscribers.push(fn), subscribeCharacters() {} } };
+  for (const name of ["math", "contributor-identities", "characters", "character-baked"])
+    runInContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), context);
+  const { characters } = context.BL, settle = () => new Promise((done) => setTimeout(done, 20));
+  const own = JSON.parse(file).character;
+  characters.add({ ...own, dress: {} });
+  runInContext(readFileSync(new URL("../../src/js/character-live.js", import.meta.url), "utf8"), context);
+  for (const fn of subscribers) fn(net);
+  await settle();
+  assert.equal(characters.get(own.handle).digest, undefined);
+  assert.deepEqual(waits.map((w) => w.ms), [3000]);
+  waits.shift().go(); await settle();
+  assert.deepEqual(waits.map((w) => w.ms), [15000], "longer each time");
+  // The list is back, and then the file is not.
+  down = false; waits.shift().go(); await settle();
+  assert.equal(characters.get(own.handle).digest, digest);
+  down = true;
+  context.BL.characterLive.want(own.handle, "b".repeat(64)); await settle();
+  assert.equal(waits.length, 1);
+  const before = asked.length;
+  context.BL.characterLive.want(own.handle, null);
+  waits.shift().go(); await settle();
+  assert.equal(asked.length, before, "withdrawn: no longer wanted");
+});
+
+test("rule: only a signed-in custom Ooga can reserve an eligible room from the island", async () => {
+  const env = environment(), who = await signIn(env, "Brand-New", 501);
+  env.CHARACTER_REPOS = "1";
+  const path = "/api/characters/repo/room";
+  const reserve = room => call(who, env, path, "POST", { room, custom: true });
+  assert.equal((await call(who, env, path)).body.custom, false);
+  assert.equal((await reserve("HQ-13")).status, 409);
+  env.DB.raw.exec("INSERT INTO character_published (handle,player_id,digest,body,commit_sha,data,published_at) VALUES ('brand-new',501,'digest','hero-1','head',X'00',1)");
+  assert.equal((await call(who, env, path)).body.custom, true);
+  for (const key of ["0,-7,23.25", "10.065472,-12.5,14.922676", "-3.434562,-12.5,14.922676", "HQ-99"])
+    assert.equal((await reserve(key)).status, 400);
+  assert.equal((await reserve("HQ-13")).status, 200);
+  assert.equal((await reserve("HQ-14")).status, 409);
+  const feed = (await call(who, env, "/api/characters/published?rooms=1")).body;
+  assert.equal(feed.rooms[0].owner, "Brand-New");
+  assert.ok(feed.rooms[0].expiresAt > feed.now);
+  assert.equal(feed.rooms[0].player_id, undefined);
+  // Advance the first hold into its hour. Only the owner may end that exact hold.
+  env.DB.raw.exec("UPDATE main_room_holds SET expires_at = expires_at - 600");
+  const expiresAt = feed.rooms[0].expiresAt - 600;
+  const release = (user, room = "HQ-13") => call(user, env, path, "DELETE", { room, expiresAt });
+  const visitor = await signIn(env, "Visitor-Other", 502);
+  assert.equal((await release(visitor)).status, 409);
+  assert.equal((await release(who, "HQ-14")).status, 409);
+  assert.equal((await call(who, env, path, "DELETE", { room: "HQ-13" })).status, 400);
+  assert.equal((await release(who)).body.released, true);
+  assert.equal((await reserve("HQ-13")).status, 200);
+  assert.equal((await release(who)).status, 409, "a stale card cannot give up the new hour");
+  const fresh = (await call(who, env, "/api/characters/published?rooms=1")).body;
+  assert.ok(fresh.rooms[0].expiresAt > expiresAt && Math.abs(fresh.rooms[0].expiresAt - fresh.now - 3600) < 3);
 });

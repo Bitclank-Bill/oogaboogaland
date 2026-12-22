@@ -38,10 +38,10 @@ is unchanged and never stages the app.
 | `src/ooga-chat/ooga-chat-device.js` | `BL.oogaChatDevice`: the network, install help, a waiting update, the worker's registration and the M key |
 | `src/ooga-chat/service-worker.js` | the service worker, staged as `/sw.js` with its build and file list filled in |
 | `src/ooga-chat/ooga-chat-shell.js` | `BL.oogaChatShell`: the views (chats and The Commons) and switching between them |
-| `src/ooga-chat/ooga-chat-menu.js` | `BL.oogaChatMenu`: the bar over the frame (the visitor's face, ‹ Chats, the menu button) and the menu (Bar and menu, below) |
+| `src/ooga-chat/ooga-chat-menu.js` | `BL.oogaChatMenu` runs the bar, its shortcuts and the menu (Bar and menu, below) |
 | `src/ooga-chat/ooga-chat-chunks.js` | `BL.oogaChatChunks`: the deferred chunks (Load order, below): `load(group)`, `ready(group, fn)`, `prefetch()` once the first view has painted, and `stale` once a chunk was found gone after a deploy |
 | `src/ooga-chat/ooga-chat-views.js` | `BL.oogaChatViews`: the Ooga Chat tab (sign-in, or the island's Ooga Chat panel: the zones, the roster and its footer), the stand-in for a tab whose chunk is on its way (`deferred`), the stand-in for a panel not built yet, and the kit the chunks' views build with. Every view is the island's own panel in its markup (#656) |
-| `src/ooga-chat/ooga-chat-panels.js` | in the `panels` chunk: The Commons, with the island's account row at its foot |
+| `src/ooga-chat/ooga-chat-panels.js` | Room chat and The Commons share the messaging panel and keep separate drafts. On phones the panel also carries the call controls. |
 | `src/js/chat-hosts.js`, `src/chat-hosts.css`, `src/ooga-chat/ooga-chat-hosts.js` | the `hosts` chunk, with its own stylesheet: hosted chats ([ooga-chat-hosts.md](ooga-chat-hosts.md)) where the bootstrap lists `features.chats`. The views and their look are shared with the island's cloud tab (`chat-hosts.js`, `chat-hosts.css`): the Chats list, the Start a chat dialog, and in a chat its bar, Requests bell and queue, invite card, tile menu, the footer's Request to speak, End chat and Leave, and one polite notice line. `ooga-chat-hosts.js` hands them the app's chats, voice and face sheet and links the stylesheet |
 | `src/ooga-chat/ooga-chat-http.js` | `BL.oogaChatHttp`: the production adapter |
 | `src/ooga-chat/ooga-chat-media.js` | `BL.oogaChatMedia`: voice (#654), one controller apart from the views: hearing the zone through the server's media operations and speaking from it (Voice, below) |
@@ -84,7 +84,7 @@ module reads nothing at load but `window.BL` and the document.
 
 **Chunks.** A script tagged `data-defer="bananas"`, `data-defer="panels"`, `data-defer="emoji"` or `data-defer="hosts"` in both entries
 leaves the first load in a staged build. `bananas` is `donations.js`, Feed the Oogas (`qr.js` through `donation-popup.js`)
-and `ooga-chat-donor.js`; `panels` is `commons-log.js` and `ooga-chat-panels.js` (The Commons); `emoji` is
+and `ooga-chat-donor.js`; `panels` is `commons-log.js` and `ooga-chat-panels.js` (Room chat and The Commons); `emoji` is
 `chat-hosts.js` and `ooga-chat-hosts.js` are `hosts`, hosted chats, asked for once a signed-in account's service offers them; a stylesheet
 tagged the same way (`../chat-hosts.css`) is staged as that group's own `css/ooga-chat-<group>-<hash>.css`, named in
 `BL.oogaChatScripts` as `<group>.css`, and linked by the group's code as it runs. `emoji` is
@@ -104,36 +104,75 @@ aborts what is still in flight. `audience` opens the audience feed (below) and r
 edge's public `/api/chat/public/contributors` reply (the cast and Oogatron's reading, each with its state), or `null` when it
 cannot be read; the face sheet's catalog reads it (`ooga-chat-portraits.js`).
 
-**Shell.** `create({ root, tabs, ctx, selected, onSelect })` returns `{ update(state), select(id), dispose() }`. A
+**Shell.** `create({ root, tabs, ctx, selected, onSelect })` returns `{ update(state), select(id), beside(id), dispose() }`. A
 tab is `{ id, label, icon, visible(state), view }`; the app has two, `chat` and `commons`, and shows no tab row (the
 shell's tablist stays in the page, hidden). A view is `view(ctx)` returning `{ node, update(state), dispose() }`:
 built the first time it is chosen, then kept. Switching hides it, and `update` passes it the new state, so a view's own
-nodes and listeners (a draft, a voice control) survive both. `dispose` is the only teardown.
+nodes and listeners (a draft, a voice control) survive both. On desktop, `beside("commons")` shows the same
+messages view next to the chats. `beside(null)` closes it. Losing access also closes it. `dispose` is the only teardown.
+
+**Desktop.** At 1060 CSS pixels and up the frame fills the available height and spans up to 1840 pixels.
+The left column holds the directory filters, island and audio controls. Voice volume shares the Sound dialog's
+setting. The directory uses two columns when its own content area reaches 790 pixels. Speakers and listeners
+start on separate rows in the voice room, with "You" beside the visitor's role. Joining a room opens Room chat on
+the right for listeners and speakers. Messages in the bar or menu toggles it. Contributors can switch to
+The Commons for island-wide messages. Both views show portraits and use the same name color for a given
+login, even after a display name change. In Room chat, pressing a portrait, name or visible @login opens
+the stage menu when the host or co-host can moderate that person. This works for X accounts without an Ooga too.
+Otherwise the author's profile opens directly when available, as it always does in The Commons. Each destination
+keeps its own draft. Edit name opens the island
+display name field. New messages jumps to the latest line when a message arrives while reading back.
+In both conversations the smiley beside Send opens the island's searchable emoji picker. On desktop it
+opens just above the smiley in the sidebar. A choice replaces the selection or inserts at the cursor.
+The message stays in the draft until sent.
+The central panel keeps the voice controls and Reactions together. The menu holds the account name and Sign out.
+Full-screen island view hides both sides until exit. Signed out, the two columns show the island and sign-in options.
+
+**Single column.** The same four filters sit under search. A filter stays selected when the layout changes.
+In a single column, joining a chat opens Messages on Room chat. Room chat and The Commons share the desktop layout
+with larger touch targets. The back button and the menu return to Room or Chats, keeping the voice connection.
+When a host signs out from Messages the confirmation appears in the conversation. Cancel keeps the draft.
+Short landscape windows use a compact directory and place invitation actions beside the invitation when space allows.
 
 **Bar and menu.** `ooga-chat-menu.js` (`BL.oogaChatMenu.create({ root, ctx, shell, install })`) runs the bar over the
-frame, in the island rail's glass buttons: "‹ Chats" at the left while The Commons is up, and at the right, as the
+frame. In the single-column layout the back button replaces the Ooga Chat name while messages are up. The island rail's glass buttons
+give room members a shortcut to Messages (outside a room, The Commons for contributors) and everyone signed in a shortcut
+to Sound. At the right, as the
 island's rail has them, the visitor's own Ooga's face while signed in (the face sheet's crop; it opens their Character
 Profile, `ctx.profile`, the island face button's pop-up, or the menu for an account with no Ooga, an X account) and
 the menu button. The menu is the island's (`.game-menu-*`, taken by `ISLAND_RULES`):
-Feed the Oogas (the donation dialog, greyed out with "Not open right now" while the feed is off), The Commons (for a
-contributor), Microphone (the shared picker, once in voice), Sound (one level for everyone's voices,
+Feed the Oogas (the donation dialog, greyed out with "Not open right now" while the feed is off), Messages or
+The Commons, Microphone (the shared picker, once in voice), Sound (one level for everyone's voices,
 `ooga-chat-media.js` `setEveryone`, kept per account as `<preferenceKey><owner>.all`, and the duelists' automatic
 mute), Open the island (the bootstrap's `island`, else `https://oogabooga.land`, in a new tab), Install Ooga Chat
-(only where the browser offers it) and the account at its foot (Sign out, or Sign in, which shows the sign-in). It
+(an install prompt where available, or instructions for Safari on iOS) and the account at its foot (Sign out,
+or Sign in, which focuses the first available provider). It
 closes on its ×, Escape or a press outside.
 
-**State.** `{ mode, boot, session, auth, notice, busy, zone, voice, audience }`, `mode` being `loading`, `live`,
+**Room chat.** A hosted audience snapshot with `roomText: true` enables sending. A `roomText` request carries
+`requestId`, `chatId`, `clientId` (stable on retry) and `text` under the same 160-unit policy as The Commons.
+The room answers with a `result` and broadcasts accepted lines as `roomText` with `chatId`, `id`, `at`, `participantId`
+and `text`. The page takes the name and role from the roster. Leaving clears that room's log and draft.
+There is no replay. A server without this capability leaves the room composer disabled.
+
+**State.** `{ mode, boot, session, auth, notice, busy, zone, voice, audience, room }`, `mode` being `loading`, `live`,
 `unavailable` or `stale`, and `auth`, `notice` and `busy` the account's (below). `zone` is the outdoor zone, `main` or
 `dsb`, saved. `voice` is the voice controller's `{ role, muted, phase, busy, notice, blocked, hearing }` (Voice, below). `audience` is `{ status, zone, list, version }`: the feed's
 status (`off`, `connecting`, `joining`, `live`, `reconnecting`, `full`, `closed`, `unavailable`, `stale`) and the list
 in the space's order.
-Every visit opens on the chats; The Commons opens from the menu only while `gates` says `contributor`. Opening it
-never signs in, signs out, changes the zone or touches voice. Each view is the island's own panel, under its own carved
-title (the page's `h1` is for assistive technology only), and both are one height, as the island's drawer is: the frame
+Every visit opens on the chats. Outside a room, The Commons opens alongside them on desktop only while `gates` says `contributor`. Opening it
+never signs in, signs out, changes the zone or touches voice. Each view uses the island's panel. Sign-in and the
+directory use the name in the bar in place of a second title. Both views stay the same height. In a single column the frame
 takes the page's height (up to 900px), the panel the frame's, and the panel's slab whatever its fixed parts leave,
-scrolling its own overflow. The account controls sit where the island keeps them: the Ooga Chat panel's footer while
-signed in, and the island's account row at the foot of The Commons, and the menu's foot. The page wears the island's
+scrolling its own overflow. The account name and Sign out live in the menu at every width. The page wears the island's
 current look (`body data-ui="next"`: native.css turns the wood and stone tokens to glass).
+
+**Live chats.** The standalone directory shows the small 520w island illustration alongside Start a chat when
+hosting is available. Search filters the displayed titles and host names on this device, ignoring case. It follows
+the shared list through refreshes and portrait changes, clears on sign-out or a change of account, and saves and
+sends nothing. Desktop filters use the same directory's land tags and counts. Choosing a filter while listening
+opens the list without leaving voice. The current chat stays at the top even when filtered out. Changing the
+window width keeps the filter and search text. When nothing matches, Show all chats clears both.
 
 ## The bootstrap contract (v1)
 
@@ -162,8 +201,7 @@ this address (#662, #663); the path is a proposal for the owner to confirm.
 - `paths` are same-origin absolute paths (no `//host`, no scheme, no `..`). The page never holds a secret, token or
   SFU credential; OAuth runs entirely on the server, reached by a top-level navigation to the login path.
 - `island`, only with `features.chats`: the island's https origin (the edge's `ISLAND_ORIGIN`, nothing else in it),
-  which a Main Island chat's Go there opens ([ooga-chat-hosts.md](ooga-chat-hosts.md), The island view). The one
-  address the page names off its own origin; anything not a bare https origin is dropped and Go there stays off.
+  used for host setup and the explicit listener transfer. Room sharing always links to the standalone app.
 - `build`, if it names a deployment other than the page's own (`<meta name="ooga-chat-build">`), adds "A newer Ooga
   Chat is out" with Reload.
 
@@ -314,7 +352,17 @@ stays on its tile. The list has one tab stop; arrow keys, Home and End move thro
 row of the grid. Smaller circles in a panel under 400px wide (the island's drawer, a phone). A status line under the
 zones says when the list is not simply live, or is empty.
 
-**Per-player volume.** Click another speaker's name in the Ooga Chat grid to open their Volume control below it
+**View profile.** The badge beside a participant's name shows their current room role (Host, Co-host, Speaker
+or Listener). It follows the live roster while the profile is open and disappears when either person leaves.
+A participant's Ooga profile uses the island's published links and tips. GitHub and X open in
+new tabs. The profile shows only the Lightning, on-chain and Silent Payments fields the owner has filled in.
+Tap the address to copy it or the QR button beside it to open the island's QR dialog.
+
+**Per-player volume.** In a hosted chat, click a participant's portrait or name, or press Enter or Space on their tile.
+Listeners go straight to the Ooga profile. For another speaker, Volume for you appears under the name while
+they are on stage. A speaker without an Ooga still has a volume control. When moderation actions are available,
+the tile opens those controls with View profile and the same personal volume setting.
+Outside hosted chats, click another speaker's name in the grid to open their Volume control below it
 (on the island, another player's name in Online Oogas opens their profile, which holds the same slider). The menu's Sound sets
 one level for everyone's voices on top of each one's own. The default is 100%, with 5%
 steps from 0% to 200% where Web Audio is available, otherwise 100% maximum, as on the island. Volume and mute are
@@ -331,23 +379,20 @@ keeps the bounded active pairs for both voice controllers. OBL reads its existin
 ids from the Commons welcome and sanitized start/end frames. Losing that feed clears temporary mutes; reconnecting
 replaces the list from the server. This setting never captures audio or sends a mute to anyone else.
 
-**Footer.** The island's emoji panel (`reaction-bar.js`, #655) left of the account controls where there is room and
-above them where not, as the design has it: the ten reactions any signed-in account may send while the audience is
-live, the hand only an active speaker raises (disabled, never hidden, for a listener), the picker on a long press. Then
-the island's Ooga Chat panel's account controls, the name over the buttons: the name (a purple dot
-only while speaking from Ooga Chat), the microphone (always first, 84px wide whatever it says: a disabled Unmute for a
-listener, explaining voice must be joined first; Mute or Unmute for a speaker), Join voice for a listener the server
-allows to speak (Leave voice for a speaker), and Sign out. A disabled button says why on itself. The voice controller's state says who is a speaker: only the
-server's acknowledged lease makes one. While joining the button reads Joining… and while leaving Leaving…, both off.
+**Footer.** Reactions opens the island's ten emoji (`reaction-bar.js`, #655) over the roster in one row.
+On narrow screens the row scrolls horizontally. The persistent emoji stays to the right of the divider.
+Any signed-in listener or speaker can send several while the audience is live. Press Reactions again, press
+Escape or click outside to close the tray. Long-press an emoji to change it. Speakers can raise or lower
+their hand there. On compact screens the menu holds the microphone picker, except in full screen
+where the footer keeps it.
 
-**Account row.** The island's (`hud.js` `showAccount`), at the foot of The Commons: while signed out (and GitHub sign-in is on), the sign-in screen's own Continue with GitHub, the design's sign-in
-button in place of the island's amber Contributor sign-in; else the name, always with a purple dot (the member is
-online here, in Ooga Chat), how many are online while The Commons is live (the island's players, everyone in hosted
-chats through Ooga Chat, and the member while in no chat and not on the island), Join voice (Mute or Unmute for a
-speaker), Leave voice for a speaker, and Sign out. With hosted chats on, voice is a chat's, as in the chats view:
-outside a chat, or in one that has not given the member leave to speak, the row has neither Unmute nor Join voice; a
-chat's host keeps Mute but never Leave voice, since a host steps down only by handing the chat to a co-host or ending
-it ([ooga-chat-hosts.md](ooga-chat-hosts.md)).
+The server's acknowledged lease makes a speaker. The microphone toggles Mute and Unmute. Join voice is for
+a listener the server allows to speak. A disabled button explains why. While joining the button reads Joining…
+and while leaving Leaving…, both off.
+
+**Voice in messages.** In a single column, speakers keep their microphone and leave controls below the composer.
+Listeners with permission to speak can join voice here. Other listeners return to the room to request the mic
+or leave. The host keeps Mute and End chat ([ooga-chat-hosts.md](ooga-chat-hosts.md)).
 
 ## Voice (#654)
 
@@ -510,8 +555,7 @@ and hand changes never reorder.
 
 **The island's panel.** The cloud tab is last, after The Commons. A Main Island tag in the title's corner (the panel
 shows that zone alone for now, wherever the visitor's Ooga stands), one
-scrolling roster of circles, speakers then listeners (`audience-tiles.js`, the app's own), the emoji bar, and a footer of the visitor's name, a fixed-width Mute or Unmute,
-Join or Leave voice and Sign out, all through the island's existing voice session. A speaker's portrait is ringed
+scrolling roster of circles, speakers then listeners (`audience-tiles.js`, the app's own), and the shared reactions and voice footer using the island’s existing voice session. A speaker's portrait is ringed
 green (`#22c55e`) from the island or purple (`#b18aff`) from Ooga Chat; listeners have no ring. Listeners appear only in this panel, never as characters in the world. Bridging the outdoor voice and the
 app speakers' playback is #661. Cloud speakers in the world (#659): with the island's and the edge's `cloud` on, the
 room sends every page the `clouds` list (`{ id, character, zone, seat, lease, mic, hand, login, display }`, net.js
@@ -521,7 +565,7 @@ front and back edges), centred front to back, facing the banana pile, sitting as
 with no weapon in hand, with a purple glow on the cloud round them, their NPC a ghost meanwhile, a nameplate with a purple dot,
 and their reactions and raised hand over them (remote-players.js); Online Oogas lists them with purple dots and a
 crosshair to their cloud (players.js), and Contributing Oogas gives their rows the same purple dot (roster-panel.js,
-`online(row)` answering `"cloud"`); the emoji bar sits under the list in both. `?debug=1&clouds=a,b,c` seats sample speakers for review. `?debug=1&audience=fixture` shows a generated
+`online(row)` answering `"cloud"`); both lists can host the shared footer. `?debug=1&clouds=a,b,c` seats sample speakers for review. `?debug=1&audience=fixture` shows a generated
 roster of named samples for review and sends nothing.
 
 ## Fixtures
@@ -639,8 +683,10 @@ name Ooga Chat, background and theme `#0a0a0b`, icons at 192, 512 and 512 maskab
 and the 180px Apple touch icon linked from the page. Every icon is Ooga Chat's mark (`nativeIcons.cloud`: the cloud
 under three dots in the purple of its speakers) drawn pixel for pixel by whole-number scaling, with its outline taking
 the colour of what it outlines so it reads on black: the manifest's icons on the theme colour, the maskable one inside
-the platform's safe circle, and the favicons on a rounded square of it (`cloudIcon` and `favicon` in the build). Direct navigation, reload and an installed launch all land on `/`;
-an unknown path gets `404.html`, which sends it home. The sign-in return is `/` with a result code, so it works from
+the platform's safe circle, and the favicons on a rounded square of it (`cloudIcon` and `favicon` in the build).
+An installed launch opens `/`. A direct room link loads the app at `/<chat-code>`. The app remembers the code in
+that tab for the preview after sign-in and clears it from the address bar. An unknown path gets `404.html`,
+which sends it home. The sign-in return is `/` with a result code, so it works from
 the browser and from the installed app alike (on iOS an installed app may finish OAuth in its own browser sheet).
 
 **Install help** follows what the browser offers: Install Ooga Chat (the browser's own prompt) where it sends

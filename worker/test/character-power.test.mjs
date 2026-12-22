@@ -9,13 +9,18 @@ const baked = globalThis.BL.characterBaked;
 const sample = () => JSON.parse(readFileSync(new URL("../../src/characters-baked/w-s-bitcoin.json", import.meta.url), "utf8"));
 const withPower = (power) => { const data = sample(); data.character.look.power = power; return baked.validate(data); };
 
+const BL = { pilot: { WALK: { speed: 1, gravity: 1, step: 1 } },
+  models: { box() {}, merge() {}, particleGeometry: () => ({ verts: [], faces: [] }) },
+  controlsHelp: { row: (keys, label) => ({ keys, label }) } };
+const script = name => readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8");
+for (const name of ["math", "scene", "crew"]) vm.runInNewContext(script(name), { window: { BL } });
+
 const load = (calm = false) => {
-  const createNode = (o = {}) => ({ position: {}, rotation: {}, scale: { x: 1, y: 1, z: 1 }, children: [], visible: true, ...o });
-  const BL = { scene: { createNode, addChild: (p, c) => p.children.push(c), boundsOf: (g) => g }, models: { particleGeometry: () => ({ verts: [], faces: [] }) } };
+  const { createNode } = BL.scene;
   const window = { BL, matchMedia: () => ({ matches: calm }) };
-  vm.runInNewContext(readFileSync(new URL("../../src/js/character-power.js", import.meta.url), "utf8"), { window, Float32Array, Math });
-  const head = createNode({ world: new Float32Array(16) });
-  const cave = { traits: { power: 20 }, root: createNode(), parts: { head }, template: { parts: { head: createNode({ scale: { x: 1, y: 1, z: 1 } }) } } };
+  vm.runInNewContext(script("character-power"), { window });
+  const head = createNode();
+  const cave = { traits: { power: 20 }, root: createNode(), parts: { head }, template: { root: createNode(), parts: { head: createNode() } } };
   const P = BL.characterPower;
   const run = (on, seconds) => { const sizes = []; for (let t = 0; t < seconds; t += 1 / 60) { P.update(cave, on, 1 / 60); sizes.push(head.scale.y); } return sizes; };
   return { P, cave, head, run };
@@ -70,8 +75,14 @@ test("a bed, or a look without the form, puts the head back at once", () => {
 });
 
 test("a ceiling holds the head, hat and all, just under it, and the head eases to fit another", () => {
-  const { P, cave, head } = load(), hat = { position: { y: 0.3 }, scale: { y: 1 }, geometry: { max: [0, 0.2, 0] }, children: [] };
-  cave.root.position.y = 0.3; head.position.y = 0.6; head.geometry = { max: [0, 0.4, 0] }; head.children.push(hat);
+  const { P, cave, head } = load(), hat = BL.scene.createNode({ geometry: { verts: [0, 0.2, 0] } });
+  cave.root.position.y = cave.template.root.position.y = 0.3;
+  head.position.y = cave.template.parts.head.position.y = 0.6;
+  head.geometry = cave.headClosed = { verts: [0, 0.4, 0] };
+  hat.position.y = 0.3;
+  BL.scene.addChild(head, hat);
+  BL.scene.addChild(cave.root, head);
+  cave.bodyHeight = BL.crew.bodyHeightOf(cave);
   const run = (on, seconds, ceiling) => { for (let t = 0; t < seconds; t += 1 / 60) P.update(cave, on, 1 / 60, ceiling); return 0.9 + 0.5 * head.scale.y; };
   run(false, 0.1, 5);
   let most = 0;
@@ -83,17 +94,26 @@ test("a ceiling holds the head, hat and all, just under it, and the head eases t
   assert.equal((run(true, 3, 100), head.scale.y), 20, "its whole size where there is room");
   assert.equal((run(true, 3, 1), head.scale.y), 1, "never under its own size");
   assert.equal((run(false, 3, 1), head.scale.y), 1);
+  run(true, 0.4, Infinity);
+  assert.ok(run(true, 0.6, 3) < 3, "walk under a low ceiling during the charge");
+  cave.root.position.y += 1;
+  assert.ok(run(true, 2, 3) + 1 < 3, "rise toward the ceiling");
 });
 
 test("the shared key plays the driven Ooga's signature once a press, and no other key or Ooga", () => {
-  const source = readFileSync(new URL("../../src/js/crew.js", import.meta.url), "utf8");
-  const from = source.indexOf("  const SIGNATURE_KEYS = "), to = source.indexOf("  // A sleeper is never powered up", from);
-  const { signatureKeyDown: press } = vm.runInNewContext(`(() => { const SIGNATURES = {}, BL = {};\n${source.slice(from, to)}\nreturn { signatureKeyDown }; })()`);
+  const { signatureKeyDown: press, signatureHelp: help } = BL.crew;
   let plays = 0;
-  const crew = (traits) => ({ player: traits && { traits }, signature: () => plays++ }), B = { key: "B" };
-  assert.equal(press(B, crew({ power: 20, signatureKey: "b" })), true);
+  const crew = (traits) => ({ player: traits && { traits, parts: {} }, signature: () => plays++ }), B = { key: "B" };
+  assert.equal(press(B, crew({ power: 20 })), true);
   assert.equal(press({ key: "b", repeat: true }, crew({ power: 20, signatureKey: "b" })), true);
   assert.equal(plays, 1, "a held key plays once");
-  for (const [e, c] of [[B, null], [B, crew(null)], [B, crew({})], [B, crew({ power: 20 })], [{ key: "b", ctrlKey: true }, crew({ power: 20, signatureKey: "b" })]]) assert.equal(press(e, c), false);
+  for (const [e, c] of [[B, null], [B, crew(null)], [B, crew({})], [B, crew({ power: 20, signatureKey: "c" })], [{ key: "b", ctrlKey: true }, crew({ power: 20, signatureKey: "b" })]]) assert.equal(press(e, c), false);
   assert.equal(plays, 1);
+  const mask = crew({ gasMask: true, signatureKey: "k" });
+  assert.equal(press({ key: "k" }, mask), true);
+  assert.equal(plays, 2);
+  const rows = help({ rows: [] }, mask.player, false).rows;
+  assert.equal(rows[0].keys[0], "k");
+  assert.equal(rows[0].label, BL.crew.SIGNATURES.puff);
+  assert.equal(help({ rows: [] }, mask.player, true).rows.length, 0);
 });

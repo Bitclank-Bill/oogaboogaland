@@ -176,11 +176,11 @@
   const build = BL.models.cachedSteps(function* (slice = null) {
     // Every build lays the same tiles, a rebuild after the island was released included.
     laid = 0;
-    const D = BL.headquartersDen, { FIT, SWAP, HOLE, SURROUND } = D, dw = FIT.dw, half = FIT.corridor / 2 - 0.05;
+    const D = BL.headquartersDen, { FIT, SWAP, HOLE, SURROUND } = D, dw = FIT.dw, dz = FIT.depth / 2 - 2.5, half = FIT.corridor / 2 - 0.05;
     // Where the panels stand, measured off the carved rock: the side walls' nearest faces, the back and the door's.
-    const SIDE = 2.375 + dw, BACK = 2.4, FRONT = 2.395;
-    // The rock rounds every corner off; a pilaster's face runs across it on this line, |x| - dw + |z| = CHAMFER.
-    const CHAMFER = 4.2, sideSpan = CHAMFER - 2.375 + 0.075, endSpan = dw + CHAMFER - BACK + 0.075;
+    const SIDE = 2.375 + dw, BACK = 2.4 + dz, FRONT = BACK - 0.005;
+    // The rock rounds every corner off; a pilaster's face runs across it on this line, |x| - dw + |z| - dz = CHAMFER.
+    const CHAMFER = 4.2, sideSpan = dz + CHAMFER - 2.375 + 0.075, endSpan = dw + CHAMFER - 2.4 + 0.075;
     const WINDOW = { x: 1.72, sill: 0.97, head: 3.05, grille: 1.7 };
     // The doorway's stepped arch: half-width and the opening's top in steps from the shoulder to the apex.
     const ARCH = [[half, 2.85], [1.0, 3.0], [0.75, 3.15], [0.5, 3.3], [0.25, 3.42]];
@@ -197,7 +197,7 @@
     // One side wall: the tiles between the pilasters, the cornice's tier fronts, and on the poster's side the
     // pilaster's tiled front with the mouth cut out and its stepped corners.
     const sideWall = (sign) => {
-      const hasMouth = sign === surroundSide, p = plane(SIDE, 5, sideSpan, hasMouth ? mouthTrim : null, (paint) => {
+      const hasMouth = sign === surroundSide, p = plane(SIDE, FIT.depth, sideSpan, hasMouth ? mouthTrim : null, (paint) => {
         // What stands at this wall: a soft shadow behind each thing, down and to one side, and the screens' green.
         const { ctx, col, row } = paint, along = (z0, z1) => sign > 0 ? [z0, z1] : [-z1, -z0];
         for (const [side, z0, y0, z1, y1] of lights.shade) if (side === sign) {
@@ -211,7 +211,7 @@
         }
       });
       p.quad(-sideSpan, 0, sideSpan, HEIGHT);
-      for (const [y0, y1, d] of TIERS) p.quad(-2.0, y0, 2.0, y1, d);
+      for (const [y0, y1, d] of TIERS) p.quad(-2.0 - dz, y0, 2.0 + dz, y1, d);
       if (hasMouth) {
         const [m0, m1] = mouth, s0 = surroundSide > 0 ? SURROUND.z0 : -SURROUND.z1, s1 = surroundSide > 0 ? SURROUND.z1 : -SURROUND.z0, d = SIDE - front;
         p.quad(s0, 0, s1, HOLE.y0, d); p.quad(s0, HOLE.y1, s1, SURROUND.y1, d);
@@ -233,7 +233,7 @@
       p.quad(-endSpan, WINDOW.sill, -WINDOW.x, WINDOW.head); p.quad(WINDOW.x, WINDOW.sill, endSpan, WINDOW.head);
       p.quad(-endSpan, WINDOW.head, endSpan, HEIGHT);
       for (const [y0, y1, d] of TIERS) p.quad(-dw - 2.0, y0, dw + 2.0, y1, d);
-      p.quad(-WINDOW.x, WINDOW.sill, WINDOW.x, WINDOW.grille, BACK - 2.62);
+      p.quad(-WINDOW.x, WINDOW.sill, WINDOW.x, WINDOW.grille, -0.22);
       // The poster pilaster's door-side face looks this way too.
       const x0 = surroundSide > 0 ? -(SIDE) : front, x1 = surroundSide > 0 ? -front : SIDE;
       p.quad(x0, 0, x1, SURROUND.y1, BACK - SURROUND.z0);
@@ -307,7 +307,7 @@
     // The coffered ceiling: six bays across each way, a scalloped shell in each, drawn on one canvas. Each shell is
     // twelve rounded ribs round a cream boss, lit from its middle and shaded to its rim; the panel behind darkens
     // toward the beams, and the lantern warms the bays round it.
-    const cx = 2.4 + dw, cz = 2.4;
+    const cx = 2.4 + dw, cz = BACK;
     const ceilingGeometry = yield* (function* () {
       const w = Math.round(2 * cx * CEIL_PX), h = Math.round(2 * cz * CEIL_PX), canvas = canvasOf(w, h), ctx = canvas.getContext("2d");
       const image = ctx.createImageData(w, h), ink = (hex) => hexToRgb(hex);
@@ -389,8 +389,8 @@
     const room = (x0, y0, z0, x1, y1, z1, color, emissive = 0) => parts.push(box({ w: x1 - x0, h: y1 - y0, d: z1 - z0, color, emissive, offset: { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: (z0 + z1) / 2 } }));
     // The cornice's tiers: coral bodies just behind the tiled fronts, so their undersides show, wall by wall.
     for (const [y0, y1, d] of TIERS) {
-      room(SIDE - d + 0.003, y0, -2.0, SIDE, y1, 2.0, CORAL_DARK);
-      room(-SIDE, y0, -2.0, -SIDE + d - 0.003, y1, 2.0, CORAL_DARK);
+      room(SIDE - d + 0.003, y0, -2.0 - dz, SIDE, y1, 2.0 + dz, CORAL_DARK);
+      room(-SIDE, y0, -2.0 - dz, -SIDE + d - 0.003, y1, 2.0 + dz, CORAL_DARK);
       room(-dw - 2.0, y0, BACK - d + 0.003, dw + 2.0, y1, BACK, CORAL_DARK);
       room(-dw - 2.0, y0, -FRONT, dw + 2.0, y1, -FRONT + d - 0.003, CORAL_DARK);
     }
@@ -400,8 +400,8 @@
       const g = box({ w: length, h: y1 - y0, d: depth, color, offset: { x: 0, y: (y0 + y1) / 2, z: 0 } });
       turnedY(g, Math.atan2(sx, sz));
       const along = (CHAMFER / 2) * Math.SQRT2 - proud + depth / 2, ux = sx / Math.SQRT2, uz = sz / Math.SQRT2;
-      // The corner line's middle, |x| - dw = |z| = CHAMFER / 2, then out along the diagonal.
-      moved(g, sx * dw + ux * along, 0, uz * along);
+      // The corner line's middle, |x| - dw = |z| - dz = CHAMFER / 2, then out along the diagonal.
+      moved(g, sx * dw + ux * along, 0, sz * dz + uz * along);
       parts.push(g);
     };
     for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
@@ -427,7 +427,7 @@
     // The doors, folded back flat to the corridor's walls just past the jambs: warm planks, a square grid of
     // battens and a round boss where they cross.
     for (const s of [-1, 1]) {
-      const face = s * (half - 0.03), back = face + s * 0.06, z0 = -FRONT - 1.35, z1 = -FRONT - 0.4, top = ARCH[0][1] - 0.02;
+      const face = s * (half - 0.03), back = face + s * 0.06, z0 = D.AT.curtain.z - 0.18, z1 = -FRONT - 0.4, top = ARCH[0][1] - 0.02;
       room(Math.min(face, back), 0.02, z0, Math.max(face, back), top, z1, WOOD);
       const proud = (depth) => [Math.min(face, face - s * depth), Math.max(face, face - s * depth)];
       const [bx0, bx1] = proud(0.018), cols = [z0 + 0.06, (z0 + z1) / 2, z1 - 0.06], rows = 7;

@@ -674,10 +674,11 @@
     // Voice zone: the EntropyLab group, which its cave on the island shares (`lab`).
     voiceZone: "lab.cleanroom",
     micKey: true,
-    controlsHelp: (touch) => { const help = pilot.controlsHelp(touch, ["weapon", "attack", "swapWeapon"]); help.title = "EntropyLab · " + help.title; return help; },
+    controlsHelp: (touch) => { const help = BL.crew.signatureHelp(pilot.controlsHelp(touch, ["weapon", "attack", "swapWeapon"]), pilot.player, touch); help.title = "EntropyLab · " + help.title; return help; },
     controlsHelpHold: (on) => { pilot.controls.reset(); pilot.setMenuOpen(on, false); },
     id: "cleanroom", buildSteps, enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, stay, leave, stats, liveGeometry,
     root: null, camera: null, input: null, debug: null,
+    get walkingToHub() { return doorWalk?.phase === "opening" || doorWalk?.phase === "walking"; },
     get inMotion() { return !!fx && fx.inMotion; }
   });
 })();

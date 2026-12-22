@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { authorEquipmentHats, checkEquipmentHatSources, extractHat, hatHash, HAT_SOURCES, sourceDefinitions, writeEquipmentHats } from "../../scripts/equipment-hats.mjs";
+import { applyEquipment } from "../../scripts/equipment-pieces.mjs";
 import { checkHatUpdate, proposeHats } from "../../scripts/equipment-hat-batch.mjs";
 import { renameSource } from "../../scripts/character-rename.mjs";
 import { equipmentHats as hatContract } from "../src/equipment-hats.js";
@@ -536,7 +537,7 @@ test("the straw hat seats on the recipient crown while its original taller-haire
 });
 
 test("Bill's hat-riding pet follows no hat, immutable replacements and size changes without stale brim paths", () => {
-  const f = fixture({ pets: true }), render = f.BL.characterEquipment, S = f.BL.scene, M = f.BL.math.mat4;
+  const f = fixture({ pets: true, wardrobe: true }), render = f.BL.characterEquipment, S = f.BL.scene, M = f.BL.math.mat4;
   const rootNode = S.createNode(), pets = f.BL.crew.createPets({ groundAt: () => 0, walkable: () => true }, rootNode);
   const attach = (cave) => {
     S.addChild(rootNode, cave.root); cave.baseY = 0; cave.jet = { power: 0, thrust: false }; cave.jetFuel = 1;
@@ -607,6 +608,16 @@ test("Bill's hat-riding pet follows no hat, immutable replacements and size chan
   } finally { Object.defineProperty(geometry, "verts", { configurable: true, writable: true, value: vertices }); M.create = createMatrix; }
   assert.equal(reads, 0, "steady frames never rescan hat geometry"); assert.equal(allocations, 0, "steady posing allocates no matrices");
   assert.equal(ride.seat, fittedSeat); assert.equal(ride.q, quaternion);
+  // A repository choice detaches only the companion, even for a ghost with an account pet.
+  const wardrobe = f.BL.characterWardrobe, original = cave.pet, owner = cave.root;
+  const saved = { pet: { item: "custom", version: null, species: "crocodile", size: 110 } };
+  cave.ghostTrack = true;
+  assert.ok(wardrobe.apply(cave, wardrobe.compose(cave, saved, { item: "none", version: null })));
+  assert.equal(cave.pet, null); assert.equal(dog.parent, null);
+  assert.equal(cave.root, owner); assert.equal(owner.parent, rootNode); assert.ok(owner.visible);
+  assert.ok(wardrobe.apply(cave, wardrobe.compose(cave, saved, { item: "custom", version: null, size: 100 })));
+  assert.equal(cave.pet, original); assert.equal(cave.parts.dog, dog); assert.equal(dog.parent, rootNode);
+  assert.equal(rootNode.children.filter(node => node === dog).length, 1);
 });
 
 test("new versions load in old tabs with digest, schema and item verification; older worn geometry stays available", async () => {
@@ -804,6 +815,9 @@ test("normal archive builds allow one-file character edits; explicit authoring r
     const extra = join(folder, "src/characters/NewOwner.js");
     const newSource = (hook) => `BL.characters.add({handle:"NewOwner",joined:1,lastCommit:2,dress:{hat(k,v){${hook}}}});`;
     writeFileSync(extra, newSource("throw new Error('broken');"));
+    const writer = join(folder, "writer");
+    cpSync(join(folder, "src"), join(writer, "src"), { recursive: true });
+    mkdirSync(join(writer, "worker/src"), { recursive: true });
     const proposed = proposeHats(folder, () => {});
     assert.deepEqual(proposed.failed.map((row) => row.id), ["NewOwner"]);
     assert.deepEqual(proposed.published.map((row) => row.id), [first.id]);
@@ -819,6 +833,15 @@ test("normal archive builds allow one-file character edits; explicit authoring r
     assert.deepEqual(fresh.published.map((row) => row.id), ["newowner-hat"]);
     assert.equal(sourceDefinitions(folder).at(-1).creator, "NewOwner");
     checkHatUpdate(folder, next.items, definitions);
+    // Two fitted changes must land in separate proposals, with the second
+    // registration and its archives kept out of the first.
+    cpSync(extra, join(writer, "src/characters/NewOwner.js"));
+    const authored = join(folder, "src/equipment");
+    assert.equal(applyEquipment(writer, authored).id, first.id);
+    assert.deepEqual(sourceDefinitions(writer), definitions);
+    assert.deepEqual(JSON.parse(readFileSync(join(writer, "src/equipment/hats/catalog.json"))), next);
+    assert.equal(applyEquipment(writer, authored).id, "newowner-hat");
+    assert.deepEqual(sourceDefinitions(writer), sourceDefinitions(folder));
     const valid = readFileSync(extra, "utf8");
     rmSync(extra);
     assert.throws(() => checkHatUpdate(folder, next.items, definitions), /Missing or already registered/);

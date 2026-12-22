@@ -5,14 +5,18 @@ import { compileFunction } from "node:vm";
 import * as cookies from "../src/cookies.js";
 import * as crypto from "../src/crypto.js";
 import * as db from "../src/db.js";
+import * as mainRoom from "../src/main-room.js";
+import * as outfits from "../src/repository-outfits.js";
+import * as manifest from "../src/ooga-manifest.js";
 import * as highscoreStore from "../src/highscore-store.js";
-import { createContributorLookup, createOwnedCharacterLookup, LOGIN, oogatron } from "../src/contributor-policy.js";
+import { createContributorLookup, createOwnedCharacterLookup, excludedContributor, LOGIN, oogatron } from "../src/contributor-policy.js";
 import { turnConfigured } from "../src/sfu.js";
 import { RULES } from "../src/tess-rules.js";
 import "../../src/js/highscore-rules.js";
 import "../../src/js/arcade-cabinets.js";
 import "../../src/js/cloud-hopper-replay-codec.js";
 import "../../src/js/character-baked.js";
+import "../../src/js/character-movements.js";
 import { GAME_KINDS, gameName } from "../src/games.js";
 import * as inspectReport from "../src/inspect-report.js";
 import * as cpuModel from "../src/cpu-model.js";
@@ -42,14 +46,14 @@ export const routeFixture = ({ cast = [{ handle: "ooga-dev", github_login: "ooga
   joined_at: "2026-09-01T00:00:00Z", last_commit_at: "2026-10-01T00:00:00Z" }],
 lookup = async () => null, catalog = null, fetcher = async () => { throw new Error("Unexpected network request"); },
 anthropic = class { constructor() { throw new Error("Unexpected Claude call"); } }, facts = TESS_FACTS } = {}) => {
-  const access = load("contributor-access", { CAST_ROWS: cast, LOGIN, createContributorLookup: () => lookup,
+  const access = load("contributor-access", { CAST_ROWS: cast, LOGIN, excludedContributor, createContributorLookup: () => lookup,
     catalogFor: () => catalog || ({ read: async () => ({ revision: "fixture", generation: 0, rows: cast }), fresh: () => true }),
     createOwnedCharacterLookup: (rows) => createOwnedCharacterLookup(rows, lookup) }, ["contributorFor", "contributorForEnv", "contributorDecision"]);
   const joining = load("open-joining", { ...access, oogatron }, ["openJoining", "accountDecision", "PAUSES", "paused", "publishingBlocked"]);
   const http = load("http", { ...cookies, ...db, ...joining }, ["json", "text", "redirect", "fromSite", "safeNext",
     "clientIp", "allowed", "sessionToken", "getSessionFromRequest", "getSessionForRemoval", "readBody", "serviceSession", "asPlayer", "asWatcher"]);
-  const app = load("character-app", {}, ["appConfigured", "branchOf", "installUrl", "readFile", "repositoryToken", "writeFile"]);
-  const repos = load("character-repos", { ...http, ...app, ...joining, CAST_ROWS: cast }, ["handleCharacterRepos", "characterReposEnabled", "syncOnVisit", "dropRenamed", "dropFiles", "publishedDigests", "forgetFiles", "announce", "withdrawAll"]);
+  const app = load("character-app", {}, ["appConfigured", "appJwt", "appRead", "branchOf", "installUrl", "readFile", "repositoryToken", "writeFile"]);
+  const repos = load("character-repos", { ...http, ...app, excludedContributor, ...manifest, ...outfits, ...mainRoom, ...joining, CAST_ROWS: cast }, ["handleCharacterRepos", "characterReposEnabled", "syncOnVisit", "dropRenamed", "dropFiles", "publishedDigests", "forgetFiles", "announce", "withdrawAll"]);
   const auth = load("auth", { ...cookies, ...crypto, ...db, ...http, ...joining, ...repos, revokeChats, fetch: fetcher }, ["handleAuth"]);
   const moderation = load("character-moderation", { ...http, ...db, ...repos, ...joining, teamMember, revokeChats, CAST_ROWS: cast }, ["handleCharacterModeration", "pruneCharacterReports"]);
   const summaries = load("game-summaries", { ...http, GAME_KINDS, gameName }, ["handleGameSummaries", "createGameSummaries", "forgetGameAccounts", "SUMMARY_MAX_AGE"]);

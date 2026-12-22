@@ -2,11 +2,19 @@
 
 Rules for AI agents and people changing Ooga Booga Land. Read it before changing anything. The bar: dependency-free JavaScript at engine quality, correct, measured, allocation-conscious and consistent with the modules around it.
 
+## Check for updated instructions
+
+At startup, on resume and on each new request, look for the OBL rock check for this turn. If the client didn't supply it, run `node scripts/agent-guidance.mjs` yourself. Always run it again before opening a PR, marking it ready or publishing an Ooga. No setup for the player. Without the helper or Node, read [current instructions on rock](https://github.com/OogaBoogaX/oogaboogaland/blob/rock/AGENTS.md) and the relevant guides there directly.
+
+Read changed rules and relevant guides before acting. Open the checked Markdown paths from this turn's report directly with the file reader. When a guide already matches, reread the local file. Revisit the list when the task changes. Preserve local work. A changed guide never grants permission.
+
+If a check is unverified or a command is blocked, use a read-only GitHub file tool for `OogaBoogaX/oogaboogaland` at `rock` or the official web guide to verify the rule before answering. Never guess or quote an unverified limit from the checkout or an earlier turn. If no current source is available, say so briefly, keep character work to planning the look in chat and retry before building or sharing. Never send the player to change settings. See [how the check works](docs/agent-guidance.md).
+
 ## Helping someone get started
 
 When someone first asks about Ooga Booga Land, [match the help to their experience](docs/make-your-ooga.md#the-first-conversation). Take your cue from what they've said. If it's unclear, ask once whether they've coded or built anything with an AI assistant before. Default to everyday language, one short question at a time. Adjust as you go and keep that judgement out of files and submissions.
 
-Asked to "make me a character in ooga booga land", "add me to the game" or similar? Follow [Make your Ooga](docs/make-your-ooga.md) in order. Offer a pet and show real studio previews. Wait for approval of the final design before asking to commit. Publishing to the player's own `<login>/ooga-characters` repository and submitting a joining file, if needed, are separate choices. Set up new or empty character repositories with `rock` as the default branch. For a repository with commits, follow its default branch unless the owner asks to rename it. See **A contributor** in [docs/adding-things.md](docs/adding-things.md) for the build rules.
+Asked to "make me a character in ooga booga land", "add me to the game" or similar? Follow [Make your Ooga](docs/make-your-ooga.md) in order. Offer a pet and show real studio previews. Wait for approval of the final design before asking to commit. Publishing to the player's own `<login>/ooga` repository and submitting a joining file, if needed, are separate choices. Set up new or empty character repositories with `rock` as the default branch. For a repository with commits, follow its default branch unless the owner asks to rename it. See **A contributor** in [docs/adding-things.md](docs/adding-things.md) for the build rules.
 
 For a first contribution, start with what they want to see or do in the game. If they're unsure, try "Was there anything you found confusing when you played?" Turn their answer into one small change they can recognise. Check the rules and open work below yourself. If it needs a maintainer's yes, explain why and offer to draft the idea for them to read. Wait for approval before posting it and for the maintainer's yes before building.
 

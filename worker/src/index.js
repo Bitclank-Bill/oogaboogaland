@@ -12,7 +12,7 @@ import { handleCharacterPortrait } from "./character-portraits.js";
 import { handleConnectionReports, pruneConnectionReports } from "./connection-reports.js";
 import { handleGithubWebhook, handleReviews, pruneReviewNotices } from "./review-notices.js";
 import { handleApi } from "./api.js";
-import { handleCharacterRepos } from "./character-repos.js";
+import { handleCharacterRepos, scanInstallations } from "./character-repos.js";
 import { handleCharacterModeration, pruneCharacterReports } from "./character-moderation.js";
 import { handleChats } from "./chats.js";
 import { handleEquipment, handleEquipmentCatalog, handleEquipmentHat, handleWardrobeCatalog } from "./equipment.js";
@@ -171,7 +171,11 @@ export default {
 
   // Daily: expired sessions are already refused on read; this keeps the table from growing. Tess's kept questions
   // go 90 days after they were last asked; review notices and dropout reports a week after they came.
-  async scheduled(_controller, env, ctx) {
+  async scheduled(controller, env, ctx) {
+    if (controller.cron === "*/2 * * * *") {
+      ctx.waitUntil(scanInstallations(env));
+      return;
+    }
     ctx.waitUntil(purgeExpiredSessions(env.DB));
     ctx.waitUntil(pruneTess(env.DB));
     ctx.waitUntil(pruneCloudHopperReplays(env));
