@@ -16,13 +16,15 @@
   // Keep motion independent of geometry. A loop belongs only to the exact
   // body that passed validation with it, including every copy of that body.
   const motions = new WeakMap(), pets = new WeakMap(), requested = new Map(), loading = new Map();
-  const visibility = BL.characters.visibility, displayed = new WeakMap();
+  const visibility = BL.characters.visibility, displayed = new WeakMap(), checked = new WeakMap();
+  const RECHECK_MS = 30000;
   const observedRevision = handle => displayed.get(BL.characters.get(handle));
   const applyRow = (row, live = false) => {
     if (typeof row?.handle !== "string" || !BL.characters.get(row.handle) || !DIGEST.test(row.digest)) return;
     const key = row.handle.toLowerCase(), prior = requested.get(key);
     visibility?.identify(row.handle, row.ownerKey);
     requested.set(key, row);
+    checked.set(row, Date.now());
     // A decision refresh can update the extras for a parked body but
     // only a new digest or the next view warrants another download.
     if (prior?.digest === row.digest && loads.isParked?.(BL.characters.get(key).handle) && !visibility?.hidden(key)) {
@@ -145,9 +147,11 @@
       for (const key of keys) if (!visibility.hidden(key)) keys.delete(key);
       visibility.restore(handle, id);
       for (const key of keys) if (!visibility.hidden(key)) {
-        const own = original.get(key);
-        if (own && !requested.has(key) && !visibility.held(key)) show(own.handle, own);
-        if (started && wanted.has(key) && BL.characters.get(key)) ask(key);
+        const own = original.get(key), row = requested.get(key);
+        // Restoration never sends a targeted list request. Reuse a recent
+        // decision or wait for the normal refresh if authority has expired.
+        if (row?.digest && Date.now() - checked.get(row) < RECHECK_MS) want(key, row.digest);
+        else if (own && !row && !visibility.held(key)) show(own.handle, own);
       }
     }
     return true;
@@ -303,7 +307,9 @@
       requested.delete(key);
       return stock(key);
     }
-    if (revoked) {
+    if (revoked || row?.guardFallback) {
+      // A replacement can have failed to build, leaving an older body
+      // on screen. Only the currently approved revision may remain.
       visibility?.hold(key, true);
       if (!row || observedRevision(key) !== row.revision) stock(key);
     } else if (DIGEST.test(row?.revision)) visibility?.hold(key, false);
@@ -351,7 +357,7 @@
     } catch {
       // A temporary rollback cannot keep displaying on stale authority.
       handles.forEach((h, i) => {
-        if (visibility?.held(h) && requested.get(h) === before[i] && wanted.get(h) === prior[i]) {
+        if (visibility?.held(h) && !before[i]?.guardFallback && requested.get(h) === before[i] && wanted.get(h) === prior[i]) {
           requested.delete(h);
           stock(h);
         }
@@ -365,8 +371,10 @@
   const meet = (handle) => {
     if (!started) return;
     const key = String(handle).toLowerCase();
-    if (BL.characters.meet(handle)) met.add(key);
-    else if (!met.has(key)) return;
+    // Rebuilding an existing player (including a visibility toggle) is
+    // not a new encounter. Notices, the timer and reconnect cover changes.
+    if (!BL.characters.meet(handle)) return;
+    met.add(key);
     if (visibility?.hidden(key) || (visibility?.held(key) && !requested.get(key)?.revision)) stock(key);
     ask(key);
     if (met.size <= MET_KEEP) return;
@@ -479,14 +487,19 @@
     } catch { /* Without reliable history keep the saved choice. Try again on refresh or reconnect. */ }
   };
 
+  const recheck = () => {
+    for (const key of wanted.keys()) ask(key);
+    // Include a first encounter whose initial request did not finish.
+    for (const key of met) if (!wanted.has(key)) ask(key);
+  };
   const start = () => {
     if (started) return;
     started = true;
     read();
     // Recover missed notices even if the socket stays connected.
     window.setInterval?.(() => {
-      if (!window.document?.hidden) for (const key of wanted.keys()) ask(key);
-    }, 30000);
+      if (!window.document?.hidden) recheck();
+    }, RECHECK_MS);
     const own = BL.net.ownCharacter();
     if (own && own.temporary) ask(own.handle);
     for (const key of wanted.keys()) if (visibility?.held(key)) ask(key);
@@ -516,7 +529,7 @@
     if (connected && net.room !== "live") observed = null;
     if (started && !connected && net.room === "live") {
       // A motion or companion edit can leave the character digest unchanged.
-      for (const name of wanted.keys()) ask(name);
+      recheck();
       // What a newcomer published while the room was out of reach was told to nobody.
       const own = BL.net.ownCharacter();
       if (own && own.temporary) ask(own.handle);

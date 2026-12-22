@@ -76,7 +76,7 @@ release or account deletion. It keeps no additional copy of the content.
 This browser’s `ooga-local-looks` holds up to 256 hidden publishers (public
 key and last known login, or login alone until identified) and up to 512
 handles with known holds for offline fallback. Restore clears a preference.
-A fresh permitted revision clears a hold hint. Clearing site data removes
+A fresh decision with no outstanding hold on that handle clears the hint. Clearing site data removes
 both. With storage unavailable the choices last for the visit. The browser
 sends no list of hidden players and shares the setting across sign-ins here.
 

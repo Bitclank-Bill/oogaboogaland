@@ -617,6 +617,9 @@ once. It carries no secret and is never believed: it only says which repository 
   handles on reconnect and every 30 seconds while visible. A hold masks the
   bundled and downloaded copies, including deferred replies. A verified
   rollback may show the approved alternative while the hold remains.
+  If an older revision is held, the approved current revision can still
+  load. A failed replacement falls back to stock. Rebuilding a player for
+  a local hide or restore uses the ordinary refresh schedule.
   HQ checks room décor independently on its existing 20-second visit poll.
   The hub also reads the worn equipment
   for public wardrobes. See [ghost tracks](auth-and-presence.md).

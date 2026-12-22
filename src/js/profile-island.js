@@ -261,8 +261,10 @@
     } else {
       const hide = !visibility.hidden(handle);
       button((hide ? "Hide" : "Restore") + " custom look & actions", () => {
-        if (BL.characterLive.setHidden(handle, hide)) lookControls(handle, false);
-        else looks.append("Restore another look first. This device can hide 256 players.");
+        if (BL.characterLive.setHidden(handle, hide)) {
+          if (!BL.characters.get(handle)) dialog.refresh(handle);
+          lookControls(handle, false);
+        } else looks.append("Restore another look first. This device can hide 256 players.");
       });
     }
     return looks.childElementCount ? looks : null;

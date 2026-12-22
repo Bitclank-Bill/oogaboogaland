@@ -213,6 +213,11 @@ test("rule: quarantine and bounded rollback apply to the observed appearance, in
   assert.equal((await conditional("json")).status, 429);
   delete base.CHARACTER_READ_LIMITER;
   assert.equal((await moderate("quarantine", target, player)).status, 404);
+  const older = { revision: before.revision };
+  assert.equal((await moderate("quarantine", older)).status, 200);
+  assert.deepEqual((await list()).characters, [{ ...after, guardFallback: true }]);
+  assert.equal((await moderate("release", older)).status, 200);
+  assert.deepEqual((await list()).characters, [after]);
   assert.equal((await moderate("quarantine", target)).status, 200);
   assert.deepEqual(told.at(-1), { handle: "newcomer", digest: null });
   const cached = caches.default.match;
@@ -681,7 +686,7 @@ test("rule: a private hide and a missed quarantine survive deferred loads and re
   const handle = "newcomer", body = character(handle), digest = hash(body), ownerKey = "1".repeat(32);
   const row = { handle, digest, ownerKey, revision: "a".repeat(64), pets: null, movements: null };
   let list = { characters: [row], revoked: [] };
-  const page = async (storage = new Map()) => {
+  const page = async (storage = new Map(), remote = false) => {
     const queries = [];
     let notice, connect, poll, reads = 0;
     const context = createContext({ crypto, TextDecoder, TextEncoder, AbortController, AbortSignal,
@@ -698,7 +703,7 @@ test("rule: a private hide and a missed quarantine survive deferred loads and re
     const load = name => runInContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), context);
     for (const name of ["math", "contributor-identities", "characters", "character-catalog-schema", "character-baked", "character-loads"]) load(name);
     const { characters, characterBaked } = context.BL;
-    characters.add(JSON.parse(body).character);
+    if (!remote) characters.add(JSON.parse(body).character);
     const deferred = () => characterBaked.publishDeferred(handle, "/art/body.json", digest);
     await deferred();
     load("character-live");
@@ -706,9 +711,32 @@ test("rule: a private hide and a missed quarantine survive deferred loads and re
     const settle = settleReads(context.BL);
     const room = async state => { connect({ room: state, characterRepos: true }); await settle(); };
     await room("live");
+    if (remote) { live.meet(handle); await settle(); }
     return { live, prefs, settle, room, deferred, queries, lane: context.BL.characterLoads, reads: () => reads, current: () => characters.get(handle),
       poll: () => poll(), signal: () => notice([{ handle, digest }]) };
   };
+  const player = await page(new Map(), true), requests = player.queries.length;
+  assert.equal(player.current().digest, digest);
+  for (const hide of [true, false]) {
+    player.live.setHidden(handle, hide);
+    await player.settle();
+    player.live.meet(handle); // remote-players renews the body in place
+    await player.settle();
+    assert.equal(!!player.current().filtered, hide);
+    assert.equal(player.queries.length, requests);
+  }
+  // The response bytes for this replacement do not pass its digest check.
+  // The older body remains until the server rules out earlier fallbacks.
+  const replacement = { ...row, digest: hash("other"), revision: "c".repeat(64) };
+  list.characters = [replacement];
+  player.poll(); await player.settle();
+  assert.equal(player.current().digest, digest);
+  replacement.guardFallback = true;
+  player.poll(); await player.settle();
+  assert.ok(player.current().filtered);
+  list.characters = [row];
+  player.poll(); await player.settle();
+  assert.equal(player.current().digest, digest);
   const saved = new Map(), a = await page(saved), b = await page();
   assert.equal(a.live.observedRevision(handle), row.revision);
   a.live.setHidden(handle, true);

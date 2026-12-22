@@ -984,7 +984,13 @@ const handlePublished = async (request, env, url, ctx) => {
   // Older pages retain the small digest list. Opted-in pages can ask
   // for motion and companions with the same cast or bounded set of encountered players.
   const motion = url.searchParams.get("movements") === "1";
-  const columns = "handle, digest, body, movements, pets, (SELECT token FROM appearance_owners WHERE player_id = character_published.player_id) AS token";
+  // An older copy can still be visible after a failed or parked update.
+  // Send one bounded fallback decision per subject even if the history
+  // slot has since rotated. Never publish the moderation history.
+  const columns = `handle, digest, body, movements, pets,
+    (SELECT token FROM appearance_owners WHERE player_id = character_published.player_id) AS token,
+    EXISTS (SELECT 1 FROM appearance_quarantine q WHERE q.kind = 'character'
+      AND q.player_id = character_published.player_id AND q.subject = character_published.handle) AS restricted`;
   const listing = async results => {
     const characters = [], revoked = [];
     const rows = await visibleRevisions(env.DB, results.map(row => ({ ...row, kind: "character", subject: row.handle })));
@@ -994,7 +1000,10 @@ const handlePublished = async (request, env, url, ctx) => {
       if (!digest) continue;
       const entry = { handle, digest, body };
       if (motion) Object.assign(entry, { movements, pets });
-      if (revisions) Object.assign(entry, { revision, ownerKey: token });
+      if (revisions) {
+        Object.assign(entry, { revision, ownerKey: token });
+        if (row.restricted && !row.revoked) entry.guardFallback = true;
+      }
       characters.push(entry);
     }
     return { standard: baked.STANDARD, characters, ...(revisions ? { revoked } : null) };

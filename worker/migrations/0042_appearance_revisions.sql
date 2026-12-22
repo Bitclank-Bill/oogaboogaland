@@ -60,6 +60,7 @@ CREATE TABLE appearance_quarantine (
   revision TEXT PRIMARY KEY, player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
   kind TEXT NOT NULL, subject TEXT NOT NULL COLLATE NOCASE, replacement TEXT, created_at INTEGER NOT NULL
 );
+CREATE INDEX appearance_quarantine_subject ON appearance_quarantine(player_id, kind, subject);
 CREATE INDEX appearance_quarantine_time ON appearance_quarantine(created_at);
 
 -- Both Workers may serve requests during a rollout. Keep the old writer's
