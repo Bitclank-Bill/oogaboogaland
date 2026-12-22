@@ -43875,13 +43875,13 @@ scene("poker", { label: "live top up", query: "character=portlandhodl", opts: { 
 scene("poker", { label: "live leaderboard", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerBoardStep] });
 scene("poker", { label: "live claim", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerClaimStep(false)] });
 scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
-  name:"Sovereign journey", why:"playthrough: board from the terrace, try the brake, ride to the foundry and earn a shift stamp",
+  name:"Sovereign journey", why:"playthrough: board from the terrace, try the brake, clip fixes to the cord, pull it to each ending, ride to the foundry and earn a shift stamp",
   run:async b=>{
     const result=await b.evaluate(`(() => {
       const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position,j=d.poker.journey,R=BL.pokerRailway,O=R.origin;
       const act=()=>d.pilot.action(),advance=s=>__ooga.advance(s,.05);
       const press=name=>{
-        const b=[...document.querySelectorAll("dialog.rail-ticket[open] button")].find(n=>(n.getAttribute("aria-label")||n.textContent)===name);
+        const b=[...document.querySelectorAll("dialog.rail-ticket[open] button")].find(n=>!n.hidden && (n.getAttribute("aria-label")||n.textContent)===name);
         if(!b)throw Error("No railway action "+name);
         b.click();
       };
@@ -43890,6 +43890,15 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       const cold=BL.pokerJourney.create(null,null,true,a,d.pilot,d.crew,d.hud,d.poker.audio,()=>[]);
       const waits=!cold.near() && !cold.use();
       cold.dispose();
+      // A ticket saved before the cord keeps everything on it. Clips no car could have set come off.
+      const load=v=>{
+        localStorage.setItem("obl.den.sovereign.1",JSON.stringify(v));
+        const c=BL.pokerJourney.create(null,null,true,a,d.pilot,d.crew,d.hud,d.poker.audio,()=>[]),t=c.ticket;
+        c.dispose();localStorage.removeItem("obl.den.sovereign.1");return t;
+      };
+      const old=load({first:900000,rides:3,brakes:2,seals:5,fix:3,badges:513,supper:4}),odd=load({seals:5,clips:[7,1,"x",9,11,99,-1,1.5],end:9});
+      const kept=old.first===900000 && old.rides===3 && old.seals===5 && old.fix===3 && old.badges===513 && old.supper===4 &&
+        old.end===0 && old.clips.join()===Array(12).fill(0).join() && odd.seals===5 && odd.end===0 && odd.clips.join()==="0,1,0,0,11,0,0,0,0,0,0,0";
       // Start inside the casino looking through the terrace doorway, then
       // cross the threshold and return without approaching the boarding gate.
       p.x=15.5;p.y=a.baseY;p.z=0;d.pilot.resetCamera();d.pilot.turnToward(R.edge,1.4,0);
@@ -43910,13 +43919,13 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       };
       try{advance(6);}finally{renderer.render=render;}
       const doorway=j.profile.exterior && !j.profile.cabins;
-      // Sweep the longest train through both portals with the brake on.
-      // Visible cars must form one chain, even on the first red-car frame.
+      // Sweep the train through both portals with the brake on.
+      // Visible cars must form one chain.
       const {move,train,links}=j.stock;
-      let coupled=train.length===R.cars.length+4 && links.length===train.length-1;
+      let coupled=train.length===R.cars.length && links.length===train.length-1;
       const seenLinks=new Set();
       for(let distance=0;distance<=R.circuit;distance+=2){
-        move(distance,0,1,4,false,0);
+        move(distance,0,1,false);
         let prior=-1;
         for(let i=0;i<train.length;i++){
           const n=train[i],link=links[i-1];
@@ -43937,7 +43946,15 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       p.x=BL.pokerTerrace.inner+2;advance(.5);
       p.x=4;advance(.5);
       const backInside=j.profile.exterior && !j.profile.cabins && !d.poker.renderOpts.trimPassInstances && !d.poker.renderOpts.depthReach;
-      p.x=R.edge;p.z=O+4;advance(.25);act();press("Try Bitcoin mining");
+      p.x=R.edge;p.z=O+4;advance(.25);
+      // Ada asks for a fix first. The ticket carries it, the saved ticket keeps it, and it can be changed.
+      const asked=j.near()==="GET TICKET";
+      act();press("Cut the military");
+      const saved=(key="fix")=>JSON.parse(localStorage.getItem("obl.den.sovereign.1"))[key];
+      let ownFix=asked && saved()===1 && !!document.querySelector('dialog.rail-ticket[open] .rail-punches .mine')?.textContent.includes("5");
+      press("Close");advance(.1);ownFix=ownFix && j.near()==="MY TICKET";
+      act();press("Change my fix");press("Pay it off");ownFix=ownFix && saved()===5;
+      press("Try Bitcoin mining");
       const mining=j.watching && !!document.querySelector('dialog.rail-ticket[data-page="engine"][open]');
       press("Close");
       p.x=R.edge+4.5;p.z=O+11;advance(.15);act();advance(.1);
@@ -43955,7 +43972,15 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       }
       // Look back through the arches, then return to the gaming floor.
       const {room,terrace,renderOpts}=d.poker;
-      p.x=R.edge+19;p.z=O+4;d.pilot.resetCamera();d.pilot.turnToward(R.edge,1.4,O+4);advance(.8);
+      // The timetable's count, once begun, runs to its end even if the visitor steps out of the hall.
+      const boards=[];
+      j.valley && BL.scene.traverseVisible(j.valley,n=>{if(n.canvasSign)boards.push(n);});
+      p.x=R.edge-7;advance(.2);p.x=R.edge+8;p.z=O;advance(2);
+      const plates=()=>boards.filter(n=>n.children[0]?.visible===false).length;
+      const counting=plates()===1;
+      p.x=R.edge+19;p.z=O+4;advance(16);
+      ownFix=ownFix && counting && plates()===0;
+      d.pilot.resetCamera();d.pilot.turnToward(R.edge,1.4,O+4);advance(.8);
       const railwayPasses=renderOpts.heavyOverdraw && renderOpts.tiledLighting && renderOpts.roomDepth &&
         renderOpts.trimPassInstances && renderOpts.depthReach>0;
       const distant=room.root.visible && !room.games.root.visible && !room.tables[0].root.visible &&
@@ -43963,15 +43988,28 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       p.x=R.edge-7;advance(.3);
       const detail=distant && room.root.visible && room.games.root.visible && room.tables[0].root.visible &&
         room.statues.mirror.visible && room.blackjack[0].root.visible;
-      p.x=R.edge+11.8;p.z=O-4.8;advance(.25);act();
+      // Right up against the gate the button still boards. It used to open the newspaper there.
+      p.x=R.edge+11.8;p.z=O-4.8;advance(.25);ownFix=ownFix && j.near()==="BOARD";
+      p.x=R.edge+8;p.z=O-3;advance(.25);act();press("The Night Edition · Lyn Alden");
       const issue=document.querySelector('dialog.rail-ticket[data-page="edition"][open]');
-      const rates=[25,50,100].every(amount=>{
-        press("$"+amount);
-        const selected=issue.querySelectorAll('button[aria-pressed="true"]');
-        return selected.length===1 && selected[0].value===String(amount) &&
-          issue.querySelector("output").textContent.includes("from $2 to $"+(2+amount/25)+".");
-      });
+      const paper=issue.querySelector("a").href==="https://www.lynalden.com/september-2024-newsletter/" && issue.querySelectorAll("details a").length===4;
+      // The other side hangs beside it, then the two levers: a guess and three pours, and one load that never stops growing.
+      press("The Morning Edition · the other side");
+      const other=document.querySelector('dialog.rail-ticket[data-page="morning"][open]');
+      const sides=other.querySelectorAll("a").length===4 && other.textContent.includes("64") && other.textContent.includes("1998");
       press("Close");
+      const words=()=>document.querySelector("dialog.rail-ticket output").textContent,asks=[];
+      const stand=q=>{p.x=R.edge+q.x+(q.x<8?1.3:-1.3);p.y=a.baseY;p.z=O+q.z-.5;advance(.25);asks.push(j.near());act();};
+      let tick=BL.net.serverNow()+20000;
+      const wait=s=>{for(let k=0;k<s*4;k++)j.step(.25,tick+=250,false,true,false);};
+      stand(R.diversions[0]);press("12 days");wait(5);
+      let playtime=words().includes("11.6");
+      press("Pour this year’s borrowing");wait(5);playtime=playtime && words().includes("23 days");
+      press("Pour the whole debt");wait(5);playtime=playtime && words().includes("375 days");
+      press("Close");stand(R.diversions[1]);press("Load it");wait(12);
+      playtime=playtime && words().includes("One pull") && sides;
+      press("Close");stand(R.diversions[2]);press("Close");
+      playtime=playtime && asks.join()==="POUR COINS,LOAD TRAIN,READ PAPERS" && !j.watching;
       p.x=R.edge+10;p.y=a.baseY;p.z=O-2;advance(.25);
       // Board facing away from the arch with a shoulder still turned
       // from passing a neighbour. Neither pose should survive the pivot.
@@ -44016,7 +44054,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       BL.scenes.poker.liveGeometry(retained);
       const ready=[...retained].filter(g=>g.imageSurface?.rect?.[2]===108 && g.imageSurface.rect[3]===43).length===5 &&
         [...retained].filter(g=>g.imageSurface?.rect?.[2]===62.04 && g.imageSurface.rect[3]===43).length===5;
-      const saloon=train[12].geometry!==train[11].geometry && train[12].geometry!==train[13].geometry &&
+      const saloon=train[12].geometry!==train[11].geometry &&
         BL.scenes.poker.floorName==="The Sovereign" && BL.scenes.poker.floorPlaces().at(-1).z===R.tailZ;
       // A return walk must restore the nearby doorway signs, without
       // submitting the entire train's hidden lettering in either direction.
@@ -44078,52 +44116,179 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       }
       p.x=R.cab;p.z=1;advance(.1);
       act();press("Pull emergency brake");advance(.2);
-      // Skip the cinematic while the brake is still resetting. The bill must
-      // already be available, and replacing one decision must undo its cost.
+      // Skip the cinematic. One pull has one answer, and the cab gives it at once.
       const ticket=()=>document.querySelector("dialog.rail-ticket[open]");
       const reading=()=>ticket().querySelector("output").textContent;
-      act();press("Trace the bill to Treasury");press("Borrow $4");
-      const loan=ticket().textContent.includes("Debt $104");
-      press("Use the meal budget");
-      const cut=ticket().textContent.includes("Debt $100") && !ticket().textContent.includes("Debt $104");
-      press("Close");act();press("Talk to Coal");press("Take the two tokens");press("Dining car · 10");advance(.1);
-      press("Keep the tokens and look for one more");press("See Gil · 7");press("Borrow one · repay two");
+      act();
+      const fine=ticket().textContent.includes("It’s the load") && j.ticket.brakes===1 && ![...ticket().querySelectorAll("button")].some(n=>/Treasury|interest|budget|rate shocks/i.test(n.textContent));
+      press("Close");act();press("Talk to Coal");press("Take the two chits");press("Dining car · 10");advance(.1);
+      press("Keep the chits and look for one more");press("See Gil · 7");press("Borrow one · repay two");
       press("Dining car · 10");press("Collect the hot bowl");press("Back to Coal");press("Tell him what the crew owes");
       press("Close");advance(.1);
       const fed=j.ticket.supper===7 && !!(j.ticket.badges&16384) && a.root.visible;
-      act();press("Compare rate shocks");
+      act();
       const adjust=(i,value)=>{
         const s=ticket().querySelectorAll("input")[i];s.value=value;s.dispatchEvent(new Event("input"));
       };
-      const fixed=ticket().textContent.includes("Treasury ($) 100") && ticket().textContent.includes("Mortgage ($) 0") &&
-        ticket().textContent.includes("Treasury pays $4 more") && ticket().textContent.includes("Homeowner pays $0 more");
-      adjust(0,25);adjust(1,100);
-      const flipped=ticket().textContent.includes("Treasury pays $1 more") && ticket().textContent.includes("Homeowner pays $4 more");
-      press("Back to car");
-      const timing=fixed && flipped && ticket().textContent.includes("Renewing $100");
-      press("Night ledger · 0/11");press("1  U.S. Treasury");press("Punch ticket");
-      const refused=j.ticket.seals===0;
-      const actions=[
-        ["Meals +2","Meals +2","Meals +2","Rails +2","Rails +2","Rails +2","Rails +2"],
-        ["+ 1%","+ 1%","+ 1%","+ 1%"],["Retire","Add 1","Add 1","Add 1","Add 1","Add 1"],
-        ["East +1","East +1","West +1"],["Order plate","Launch","Order plate","Order plate","Order plate","Order plate","Launch"],
-        ["Buy bond","Credit 4"],["Wait","Wait","Bid now"],[],["Food 1","Care 1"],["Walk to tail","Buy plate","Buy plate"],
-        ["+1 minute","+1 block"]
-      ];
-      for(let i=0;i<actions.length;i++){
-        press("Punch ticket");
-        if(j.ticket.seals!==(1<<i)-1)throw Error("Early punch in car "+(i+1));
-        for(const label of actions[i])press(label);
-        if(i===7){
-          adjust(0,10);adjust(1,20);
-          if(!reading().includes("Gain $20") || !reading().includes("Tax $4"))throw Error("Tax must apply to the realized gain");
+      press("Night ledger · 0/11");press("1  U.S. Treasury");
+      // A rebuilt car offers no ticket until its question has been tried.
+      const offered=()=>[...ticket().querySelectorAll("button")].some(n=>!n.hidden && n.textContent==="Clip it to the cord");
+      const refused=j.ticket.seals===0 && !offered();
+      const tell=words=>{if(!reading().includes(words))throw Error("Expected "+words+" in "+reading());};
+      const fixes={
+        0(){
+          adjust(0,7);[...ticket().querySelectorAll("button")].find(n=>n.textContent==="Lock it in").focus();
+          press("Lock it in");tell("It was $7.31. You said $7.00.");
+          if(document.activeElement.textContent!=="Social Security 17")throw Error("A keyboard player lost their place between beats");
+          for(const name of ["Social Security 17","Medicare 11","Interest 10","Health 10","Military 10"])press(name);
+          tell("Military 4");tell("The rest 5");
+          if(offered())throw Error("Car 1 must settle the shortfall first");
+          press("Leave them short");tell("The train stops");press("Borrow 20");tell("20 tokens are owed");
+        },
+        1(){
+          press("The military");press("Pay them off");tell("already 20 short");
+          for(let n=0;n<4;n++)press("Renew them");
+          if(offered())throw Error("Car 2 must renew all five years");
+          press("Renew them");tell("$164 billion more a year");
+        },
+        2(){
+          adjust(0,4);press("Lock it in");tell("It will be 2.4. You said 4.0.");
+          adjust(0,6);press("Raise the tax");tell("16.65%");press("Trim benefits");tell("25.2%");
+          if(offered())throw Error("Car 3 must try leaving it alone");
+          press("Do nothing");tell("a cut with a date on it");
+        },
+        3(){
+          adjust(0,2);press("Lock it in");tell("$2.54 trillion. You said $2.0 trillion.");
+          const next=name=>{
+            const b=[...ticket().querySelectorAll("button")].find(n=>n.textContent===name);
+            if(!b.disabled)throw Error("Car 4 must hold the bill before "+name);
+          };
+          for(const [cut,name] of [[9,"Next year"],[17,"Next year"],[23,"Skip to 2035"],[53,"See the gauge"]]){next(name);adjust(0,cut);press(name);}
+          adjust(0,9);
+          if(offered())throw Error("Car 4 must trim a tenth");
+          adjust(0,10);tell("$1.78 trillion");tell("somebody’s income");
+        },
+        7(){
+          adjust(0,1);press("Lock it in");adjust(0,10);tell("$1.45 trillion");
+          if(offered())throw Error("Car 8 must meet a falling market");
+          press("Ring the market bell");tell("$1.99 trillion");tell("rides on the market");
+        },
+        5(){
+          adjust(0,1);press("Lock it in");tell("$324 billion. You said $1.0 trillion.");
+          adjust(0,-3);tell("Prices climb");
+          if(offered())throw Error("Car 6 must try both ways");
+          adjust(0,2);tell("No setting rests both");
+          press("Buy a bond with new money");tell("No new cash went to Treasury");
+        },
+        6(){
+          adjust(0,1);press("Lock it in");tell("$2.77 of bids. You said $1.00.");
+          for(let n=0;n<4;n++)press("Hold back");
+          if(offered())throw Error("Car 7 must sell its bills");
+          press("Bid");tell("$92");tell("8.7%");
+          press("Sell again");for(let n=0;n<5;n++)press("Hold back");tell("$90");tell("without you");
+        },
+        8(){
+          adjust(0,20);press("Lock it in");tell("Four. You said 20.");
+          press("Taxes: as now");press("Call the vote");tell("Passed 6 to 3");
+          if(offered())throw Error("Car 9 must lose a big one too");
+          press("Taxes: a little");press("Call the vote");tell("Lost 3 to 6");tell("majority against it");
+          press("Vote them all out");tell("Same voters");
+        },
+        4(){
+          adjust(0,.5);press("Lock it in");adjust(0,9);
+          if(offered())throw Error("Car 5 must take every token off");
+          adjust(0,10);tell("$1.03 trillion");press("Cancel two half-built ships");tell("still sends a bill");
+        },
+        9(){
+          adjust(0,90);press("Lock it in");tell("$72. You said $90.");
+          adjust(0,2);tell("$82 of today");
+          if(offered())throw Error("Car 10 must let prices rise");
+          adjust(0,6);tell("$56 of today");tell("The bill always gets paid");
+        },
+        10(){
+          adjust(0,3);press("Lock it in");tell("3.125. You said 3.");
+          press("Push it");tell("Bolted");press("Pull it");
+          if(offered())throw Error("Car 11 must try every way to move it");
+          press("Call a vote");tell("does not fix a government");
         }
-        press("Punch ticket");
-        if(i===5 && !reading().includes("No new cash went to Treasury"))throw Error("Fed purchase confused with deficit financing");
+      };
+      // What hangs on the cord is what each machine was left at, not where it finished.
+      const setting={5:1,6:-3,8:14};
+      // A gauge jumps with reduced motion and swings without it, whether or not the block height is known.
+      const needles=[];
+      const dials=n=>{if(n.position.y===3.36 && n.position.z===.26)needles.push(n.children.find(m=>m.position.z===.12));n.children.forEach(dials);};
+      dials(coach);
+      const swings=(calm,height)=>{
+        const chain=BL.chain.snapshot,was=chain.height,at=BL.net.serverNow(),step=()=>j.step(.1,at,calm,true,false);
+        chain.height=height;
+        adjust(0,0);for(let k=0;k<60;k++)step();
+        adjust(0,10);step();
+        const first=needles.map(n=>n.rotation.z);
+        for(let k=0;k<60;k++)step();
+        chain.height=was;
+        return needles.some((n,k)=>Math.abs(n.rotation.z-first[k])>.1);
+      };
+      let poised=false;
+      for(let i=0;i<11;i++){
+        fixes[i]();
+        if(i===4)poised=needles.length===11 && swings(false,0) && swings(false,901000) && !swings(true,0) && !swings(true,901000);
+        if(j.ticket.seals!==(1<<i)-1)throw Error("Early punch in car "+(i+1));
+        if(i+1 in setting)adjust(0,setting[i+1]);
+        press(i+1 in setting?"Clip it to the cord":"Leave it");
         press(i===10?"Last car":"Next car");advance(.1);
       }
+      const hung=saved("clips").join()==="0,0,0,0,0,2,1,0,15,0,0,0" && j.ticket.clips.join()===saved("clips").join();
       const solved=j.ticket.seals===2047 && !!(j.ticket.badges&4096) && Math.abs(p.z-R.tailZ)<.1 &&
         ticket().querySelector("h3").textContent==="Bitcoin";
+      // Pull the cord to each ending. The sum and the vote are read out apart, and the ride can be cut short.
+      const pullCord=()=>{
+        press("Pull the cord");press("Pull the cord");advance(1);
+        const early=ticket().dataset.page==="run" && /Fiscal 20/.test(ticket().textContent);
+        advance(20);
+        return early && ticket().dataset.page==="result"?ticket().querySelector("h3").textContent:"";
+      };
+      const stop=pullCord(),card=ticket().textContent;
+      const stoppedRide=stop==="Stopped, 5 votes of 9" && saved("end")===3 && !!(j.ticket.badges&512) &&
+        card.includes("pay it off") && card.includes("$25.3") && card.includes("not investment advice") && card.includes("$56 trillion");
+      press("Close");
+      const rides=[];
+      for(const [car,value] of [[5,10],[0,0]]){
+        j.ticket.clips.fill(0);if(car)j.ticket.clips[car]=value+1;
+        act();rides.push(pullCord()+" "+saved("end"));press("Close");
+      }
+      act();press("Pull the cord");press("Pull the cord");advance(.5);press("Skip ahead");advance(.1);
+      const skipped=ticket().querySelector("h3").textContent==="Still rolling";
+      press("Close");
+      // One still picture a year with reduced motion shows the debt that year closed on.
+      act();press("Pull the cord");press("Pull the cord");
+      const mark={x:p.x,z:p.z},closes=[],when=BL.net.serverNow();
+      BL.pokerDispatch.cord(j.ticket.clips,0,closes);
+      const owes=i=>ticket().textContent.includes("Fiscal "+(2027+i)) && ticket().textContent.includes("$"+(closes[i]/1000).toFixed(1)+" trillion");
+      j.step(.1,when,true,true,false);
+      let yearly=owes(0);
+      for(let i=1;i<=38;i++)j.step(.5,when+i*500,true,true,false);
+      yearly=yearly && owes(9);
+      press("Skip ahead");
+      // The puller steps off the mark, so the next pull is seen too. Walking down the middle of the car never pulls it.
+      const freed=Math.abs(p.x-R.cab)<.001 && Math.abs(mark.x-R.cab)>.1;
+      const friend={zone:BL.net.state.zone,x:R.cab,z:mark.z},line=d.poker.audio.rail,tugs=[],heard=[];
+      BL.net.remotes.set("cord-friend",friend);
+      d.poker.audio.rail=(kind,x)=>{if(kind===0 && x===R.cab)tugs.push(x);};
+      try{
+        [R.cab,mark.x,R.cab,mark.x].forEach((x,i)=>{friend.x=x;j.step(.2,when+120000+i*1000,false,true,false);heard.push(tugs.length);});
+      }finally{BL.net.remotes.delete("cord-friend");d.poker.audio.rail=line;}
+      const cordShared=freed && heard.join()==="0,1,1,2";
+      press("Ride again");advance(.1);
+      const again=j.aboard && p.z<2 && !!ticket().textContent.includes("red handle");
+      // The express calls at six cars and at the one that tests the visitor's own fix.
+      press("Express ride · 6 cars");
+      const calls=[];
+      for(let i=0;i<8 && ticket().dataset.page==="machine";i++){
+        calls.push(Math.round(p.z/R.pitch));
+        press([...ticket().querySelectorAll("button")].some(n=>n.textContent==="Last car")?"Last car":"Next car");advance(.1);
+      }
+      const express=calls.join()==="1,2,5,6,9" && Math.round(p.z/R.pitch)===12;
+      const ending=stoppedRide && rides.join()==="Held, 3 votes of 9 2,Still rolling 1" && skipped && yearly && cordShared && again;
       press("Open suitcase 6102");press("1933");advance(.1);
       const locked=j.open && !(j.ticket.badges&128);
       press("2009");advance(.1);act();press("Inspect Genesis computer");advance(.1);press("Close");
@@ -44136,14 +44301,10 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       const last=reading().includes("6,929,999") && reading().includes("1 sat");
       press("Advance to fees only");
       const fees=reading().includes("6,930,000") && reading().includes("0 sats");
-      press("Finish the journey");press("Another dollar borrowed");
-      const interest=reading().includes("same $100");
-      press("Another dollar of yearly interest");press("The loan tripled");
-      const principal=reading().includes("stayed at 50");
-      press("The rate rose from 2% to 6%");press("Yes, with more work");
+      press("Finish the journey");press("Yes, with more work");
       const retry=ticket().lastElementChild.hidden;
       press("No, nodes would reject the block");
-      const remembered=reading().includes("meal allowance") && !ticket().lastElementChild.hidden;
+      const remembered=reading().includes("Bitcoin’s subsidy") && !ticket().lastElementChild.hidden;
       press("Test the Bitcoin thesis");press("Yes, scarcity guarantees a gain");
       const priceRetry=reading().includes("no exchange rate") && ticket().lastElementChild.hidden;
       press("No, the dollar price can fall");
@@ -44158,7 +44319,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       // trip in motion, including the stunned pause and the stand-up.
       exit.click();press("Take the Rug Pull Express");advance(.3);
       const calmExit=!j.moving && !j.dazed && !j.aboard;
-      act();press("Board The Sovereign");advance(4);
+      act();press("Ride again");advance(4);
       j.step(.05,BL.net.serverNow(),false,true,false);
       exit.click();press("Take the Rug Pull Express");
       let tripped=false,dazed=false;
@@ -44171,7 +44332,9 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       advance(.3);
       const returned=!j.aboard && !j.moving && exit.hidden && p.x<R.edge+14 && j.ticket.seals===2047;
       const restored=terrace.root.visible && room.hall.aquarium.root.visible && !j.insideCoach;
-      act();press("Board The Sovereign");advance(4);act();press("Exit train");press("Exit at foundry");advance(.3);
+      // A blank ticket takes the last fix off.
+      act();press("Change my fix");press("Board with a blank ticket");ownFix=ownFix && saved()===0;
+      advance(4);act();press("Exit train");press("Exit at foundry");advance(.3);
       const landed=!j.aboard && p.x>R.edge+26;
       act();press("Rehearse block ceremony");advance(.45);
       const rehearsal=j.watching;act();advance(.1);
@@ -44192,27 +44355,24 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       try { j.step(.05,Math.ceil(now/4000)*4000+3500,false,true,false); }
       finally { audio.rail=rail; }
       const spatial=cues.length===1 && cues[0]>R.edge+32;
-      // A passenger at each detent sends the same renewal to a spectator.
+      // Another visitor's pull is heard from the cab once, and is never written on this ticket.
       // A walk down the centre line must not operate the brake.
       const peer={zone:BL.net.state.zone,x:R.cab,z:-1.92},peers=BL.net.remotes;
       let shared=true;
       peers.set("rail-observer",peer);
+      const pulls=[];
+      audio.rail=(kind,x)=>{if(kind===1 && x===R.cab)pulls.push(x);};
       try{
-        let at=now+60000;
-        j.step(.2,at,false,true,false);
-        const priorCars=j.interestCars;
-        j.step(.2,at+6000,false,true,false);
-        shared=j.interestCars===priorCars;
-        for(const [x,count] of [[.12,1],[.24,2],[.36,4]]){
-          peer.x=R.cab+x;at+=20000;
-          j.step(.2,at,false,true,false);j.step(.2,at+5300,false,true,false);
-          shared=shared && j.interestCars===count && j.ticket.brakes===1;
-          peer.x=R.cab;j.step(.2,at+6000,false,true,false);
-        }
-      }finally{peers.delete("rail-observer");}
-      return {clearPanorama,bodyVisible,unarmedNotch,saloon,shared,waits,doorway,packed,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,timing,priceRisk,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
+        let at=now+240000;
+        j.step(.2,at,false,true,false);j.step(.2,at+6000,false,true,false);
+        shared=pulls.length===0;
+        peer.x=R.cab+.36;at+=20000;
+        j.step(.2,at,false,true,false);j.step(.2,at+1000,false,true,false);
+        shared=shared && pulls.length===1 && j.ticket.brakes===1;
+      }finally{peers.delete("rail-observer");audio.rail=rail;}
+      return {ownFix,poised,playtime,clearPanorama,bodyVisible,unarmedNotch,saloon,shared,waits,doorway,packed,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,paper,kept,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,fine,hung,ending,express,reject,allow,last,fees,retry,remembered,priceRisk,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
     })()`);
-    record("Station 21: price renewals, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
+    record("Station 21: read the papers, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }
 }, {
   name:"controller walk", why:"regression: the first stick step follows the current view, including a reversal, and neutral stops the turn",
@@ -65810,6 +65970,143 @@ const pokerSeatedChecks = () => {
   record("poker seated: a spectator's and another player's snapshot draw no hole card face up before showdown; the visitor's own only while peeking; showdown shows revealed hands in play only",
     leaks === 0 && decisions > 100 && ownWhilePeeking > 0 && ownHidden === ownWhilePeeking && showdowns > 0 && showdownOk, JSON.stringify({ leaks, decisions, ownWhilePeeking, ownHidden, showdowns, showdownOk }));
 };
+// Station 21's ledger (poker-ledger.js): the U.S. budget every car of The Sovereign reads. The targets are the
+// published figures of CBO's February 2026 outlook, never the model's own formula.
+const pokerLedgerChecks = (BL) => {
+  const L = BL.pokerLedger, D = BL.pokerDispatch, sum = a => a.reduce((n, v) => n + v, 0);
+  record("poker ledger: the spending lines add up to the year's outlays, and every figure names a dated source",
+    !!L && Math.abs(sum(L.lines.map(l => l.amount)) - L.outlays) < .5 && L.deficit === L.outlays - L.receipts &&
+    L.sources.length > 0 && L.sources.every(s => s.title && /^https:\/\//.test(s.url) && /20\d\d/.test(s.date)));
+  if (!L) return;
+  const t = L.tokens();
+  record("poker ledger: tokens of $100bn come to 54 of receipts, 74 of spending and 20 borrowed",
+    t.receipts === 54 && t.outlays === 74 && t.borrowed === 20 && sum(t.lines) === 74 && t.lines.length === L.lines.length, JSON.stringify(t));
+  const base = L.decade({}), near = (v, target) => Math.abs(v / target - 1) <= .05;
+  const more = rates => L.decade({ rates }).borrowed - base.borrowed;
+  const misses = [["borrowed", base.borrowed, 24400], ["deficit", base.deficit, 3100], ["interest", base.interest, 2100], ["debt", base.debt, 56200],
+    ["receipts", base.receipts, 8300], ["outlays", base.outlays, 11400], ["share", base.share, 1.2], ["+0.1", more(.1), 379], ["+0.5", more(.5), 1900], ["+1.5", more(1.5), 6000]]
+    .filter(([, v, target]) => !near(v, target));
+  record("poker ledger: ten years with nothing changed land within 5% of CBO's borrowing, deficit, interest, debt and rate cases",
+    !misses.length && base.mark === "rolling", JSON.stringify(misses));
+  const military = L.lines.find(l => l.id === "military").amount, none = L.decade({ cut: military });
+  record("poker ledger: with no military at all the year still borrows over $1 trillion, and the debt is held but not stopped",
+    L.deficit - military > 1000 && none.mark === "held", JSON.stringify(none));
+  const both = L.decade({ tax: .1, cut: military / 2, growth: .025 }), again = L.decade({});
+  record("poker ledger: a big enough mix stops the borrowing, half measures keep rolling, and the sum keeps nothing between calls",
+    both.mark === "stopped" && L.decade({ cut: military / 2 }).mark === "rolling" && L.decade({ tax: .1 }).mark === "rolling" && JSON.stringify(again) === JSON.stringify(base));
+  const empty = L.decade({ cut: 1e5 }), debtFree = L.decade({ tax: 3 });
+  record("poker ledger: extreme fixes stay finite, and a paid-off debt charges no interest",
+    [empty, debtFree].every(d => Object.values(d).every(v => typeof v === "string" || Number.isFinite(v)) && d.interest === 0 && d.debt === 0 && d.mark === "stopped"));
+  // The rebuilt cars all move one gauge, so its HOLD mark has to sit where the ten-year sum says it does.
+  record("poker ledger: borrowing at the HOLD mark sits between half the military gone and all of it",
+    L.hold > L.deficit - military && L.hold < L.deficit - military / 2, String(L.hold));
+  // Treasury's debt statement of 30 September 2026, added up separately: rolling five years of notes and bonds at that
+  // summer's rate costs $163.5bn more a year.
+  const roll = L.rolled ? [0, 1, 2, 3, 4, 5].map(L.rolled) : [];
+  record("poker ledger: renewing old notes and bonds raises the yearly interest every year, by about $163.5bn after five",
+    roll[0] === 0 && roll.every((v, i) => !i || v > roll[i - 1]) && Math.abs(roll[5] - 163.5) < .5 && L.rolled(9) === roll[5], JSON.stringify(roll));
+  // Published figures typed in again: the 2026 Trustees reports for Social Security and Medicare, Treasury for income tax.
+  const s = L.security, m = L.medicare, tax = L.incomeTax, up = a => a.every((v, i) => !i || v > a[i - 1]);
+  record("poker ledger: workers per retiree, Medicare's bill and patients, and the 2023 income tax fall match the published tables",
+    !!s && s.workers[0].join() === "1960,5.1" && s.workers.at(-1).join() === "2034,2.4" && up(s.workers.map(w => w[0])) &&
+    m[0].join() === "2025,1210.1,69.289" && m.at(-1).join() === "2035,2543.1,80.632" && [0, 1, 2].every(k => up(m.map(y => y[k]))) &&
+    Math.round(tax.before - tax.after) === 456, JSON.stringify({ s, m, tax }));
+  const eased = s ? [s.raise(), s.trim(), s.wait()] : [];
+  record("Sovereign car 3: raising the tax, trimming benefits and waiting each ease the borrowing, waiting eases it least, and none reaches HOLD",
+    eased.length === 3 && eased.every(v => v > 0 && L.deficit - v > L.hold) && eased[2] < eased[0] && eased[2] < eased[1], JSON.stringify(eased));
+  const cuts = m ? m.map((_, i) => L.flat(i)) : [], bill = i => m[i][1] * (1 - cuts[i] / 100);
+  record("Sovereign car 4: holding Medicare's bill flat takes a deeper cut every year, past half by 2035, and each cut is the smallest that does it",
+    cuts[0] === 0 && up(cuts) && cuts.at(-1) > 50 && cuts.every((c, i) => bill(i) <= m[0][1] && (!i || m[i][1] * (1 - (c - 1) / 100) > m[0][1])), JSON.stringify(cuts));
+  record("Sovereign car 8: a tenth more tax and then a fall like 2023's leaves the year borrowing about what it did before",
+    !!tax && Math.abs(L.slump(.1) - .1 * L.receipts) < 10 && L.slump(0) > 0 && L.slump(.2) < .2 * L.receipts, tax && String(L.slump(.1)));
+  // Typed in again from the Fed's statement of 9 December 2026, Treasury's auction results for fiscal 2026, Pew's history
+  // of spending bills and the White House's table 1.1.
+  const sale = L.auctions, books = L.congress;
+  record("poker ledger: the Fed's rate, a year of Treasury auctions, the on-time budgets and the four surpluses match the published tables",
+    L.fed?.join() === "4,4.25" && sale?.count === 436 && Math.round(sale.bid / sale.sold * 100) === 277 && sale.least === 2.21 &&
+    Math.abs(L.yieldAt(sale.price) - 4.66) < .01 && books?.onTime.join() === "1977,1989,1995,1997" && books.years === 50 &&
+    books.surpluses.map(y => y.map(Math.round).join(":")).join() === "1998:69,1999:126,2000:236,2001:128", JSON.stringify({ sale, books }));
+  const levers = D.rates ? [-3, -2.5, -2, -1, 0, 1, 2, 3].map(D.rates) : [];
+  record("Sovereign car 6: a point on the whole debt is $324bn a year, lower rates can reach HOLD, and no setting rests both needles",
+    levers.length === 8 && Math.round(levers[4].owed - levers[3].owed) === 324 && levers[4].owed === L.deficit && levers[1].owed <= L.hold && levers[2].owed > L.hold &&
+    levers.some(l => l.calm) && !levers.some(l => l.calm && l.owed <= L.hold) && up(levers.map(l => l.owed)) && up(levers.map(l => -l.prices)), JSON.stringify(levers));
+  // Bid at each price in turn, then never. Somebody always takes the third bill.
+  const sales = D.auction ? [100, 98, 96, 94, 92, 90, 0].map(D.auction) : [];
+  record("Sovereign car 7: the sale always clears, holding back wins a better yield until a rival takes the last bill, and a dearer sale raises the borrowing",
+    sales.length === 7 && sales.map(r => r.price).join() === "94,94,94,94,92,90,90" && sales.map(r => +r.won).join() === "1,1,1,1,1,0,0" && sales.every(r => r.buyers.length === 3) &&
+    L.renewAt(L.yieldAt(90)) > L.renewAt(L.yieldAt(92)) && Math.abs(L.renewAt(L.notes.renewal) - L.rolled(1)) < .01, JSON.stringify(sales));
+  const bills = D.bill ? Array.from({ length: 81 }, (_, i) => [i % 3, Math.floor(i / 3) % 3, Math.floor(i / 9) % 3, Math.floor(i / 27)]).map(b => ({ b, ...D.bill(b) })) : [];
+  const alone = level => bills.filter(({ b }) => b.filter(n => n).length === 1 && b.includes(level)), held = bills.filter(r => L.deficit - r.saves <= L.hold), deals = held.filter(r => r.yes >= 5);
+  const little = bills.find(({ b }) => b.join() === "1,1,1,1");
+  record("Sovereign car 9: any one small fix passes and falls short, any one big fix fails, a little of everything passes just short of HOLD, and a few deals reach it without leaning on one fix",
+    bills.length === 81 && bills.every(r => r.votes.length === 9 && r.yes === r.votes.filter(v => v).length) && bills[0].saves === 0 &&
+    alone(1).length === 4 && alone(1).every(r => r.yes >= 5 && L.deficit - r.saves > L.hold) && alone(2).length === 4 && alone(2).every(r => r.yes < 5) &&
+    little.yes === 9 && L.deficit - little.saves > L.hold && L.deficit - little.saves < L.hold + 100 &&
+    deals.length === 4 && held.length > 40 && [0, 1, 2, 3].every(k => deals.filter(r => r.b[k]).length === 3), JSON.stringify(deals));
+  // The figures CBO and Treasury publish, to the billion. A carver skips a character it has no glyph for, so a sum could
+  // lose its dollar sign without a word.
+  const flaps = D.flaps || [], shown = flaps.map(f => f.join(" "));
+  const carved = ch => { try { return BL.pokerRailway.carving(ch, 1, "#ffffff").verts.length > 0; } catch { return false; } };
+  record("Station 21 timetable: five stops of public debt match Treasury and CBO, 2036 is marked a forecast, and every letter can be carved",
+    ["2001 $3.3T", "2008 $5.8T", "2020 $21.0T", "2026 $32.4T", "2036 $56.2T"].every((s, i) => shown[i]?.startsWith(s) && shown[i].includes("CBO") === (i === 4)) &&
+    shown[5] === "CAN YOU STOP THIS TRAIN?" && shown.length === 6 && [...shown.join("")].every(ch => ch === " " || carved(ch)) && !carved("€") &&
+    [3339, 5809, 21019, 32425, 56152].every((v, i) => Math.round(L.stops[i][1]) === v), JSON.stringify(shown));
+  record("Station 21 tickets: Ada's six fixes each lead to a different car that has a machine",
+    D.stamps?.length === 6 && new Set(D.stamps.map(s => s[1])).size === 6 && D.stamps.every(([name, car]) => name && car >= 1 && car <= 11), JSON.stringify(D.stamps));
+  const wants = t.lines, orders = [[0, 1, 2, 3, 4, 5, 6, 7], [7, 6, 5, 4, 3, 2, 1, 0], [2, 2, 0, 5, 1, 3, 4, 6, 7]];
+  const pours = D.pour ? orders.map(o => D.pour(o)) : [];
+  record("Sovereign car 1: whatever order the chutes are filled in, 54 tokens go out, none twice, and the short chutes are 20 short between them",
+    pours.length === 3 && pours.every(r => r.left === 0 && sum(r.given) === 54 && r.given.every((n, i) => n <= wants[i]) && wants[2] <= 10) &&
+    pours[2].given[2] === wants[2] && pours[0].given[0] === wants[0] && D.pour([]).left === 54 && D.pour([0]).left === 54 - wants[0], JSON.stringify(pours));
+  // The Bureau of Labor Statistics' all-items index for November 2016 and November 2026, typed in again.
+  const P = L.prices, plates = P ? [2, 4, 6].map(rate => Math.round(P.buys(rate))) : [];
+  record("Sovereign car 10: ten years of rising prices leave $100 buying what the published index says, and $82, $68 or $56 of today's food at 2, 4 or 6%",
+    !!P && P.then === 241.353 && P.now === 336.04 && Math.round(P.kept()) === 72 && plates.join() === "82,68,56" && P.buys(0) === 100, JSON.stringify(plates));
+  // The cord: what the clips on the ticket do to ten years, and what car 9's nine members make of them.
+  const hang = pairs => { const clips = Array(12).fill(0); for (const [car, v] of Object.entries(pairs)) clips[car] = v + 1; return clips; };
+  const pull = (pairs, helpers, path) => D.cord(hang(pairs), helpers, path), same = (x, y) => Math.abs(x - y) < 1e-6;
+  const bare = D.cord ? pull({}) : null, road = [];
+  if (bare) pull({ 5: 10 }, 0, road);
+  record("Sovereign cord: an empty cord is CBO's ten years, no military borrows $11.1 trillion of the $25.3, and the year-by-year debt ends where the sum does",
+    !!bare && same(bare.borrowed, base.borrowed) && bare.mark === "rolling" && !bare.asks && Math.round(base.borrowed / 100) === 253 && Math.round(pull({ 5: 10 }).borrowed / 100) === 111 &&
+    pull({ 5: 10 }).mark === "held" && road.length === 10 && same(road[9], pull({ 5: 10 }).debt), bare && JSON.stringify({ bare, road }));
+  const idle = bare ? [2, 7, 9, 10, 11].filter(car => !same(pull({ [car]: 0 }).borrowed, base.borrowed)) : [0];
+  record("Sovereign cord: the clips that move nothing move nothing, and every one that saves or costs money moves the sum its own way",
+    !idle.length && [{ 1: 0 }, { 3: 0 }, { 3: 1 }, { 3: 2 }, { 4: 10 }, { 5: 5 }, { 6: 4 }, { 8: 10 }].every(c => pull(c).borrowed < base.borrowed) && pull({ 6: 8 }).borrowed > base.borrowed &&
+    pull({ 3: 2 }).borrowed > pull({ 3: 1 }).borrowed, JSON.stringify(idle));
+  const mixes = [];
+  if (bare) for (let sec = -1; sec < 3; sec++) for (let h = 0; h <= 30; h += 10) for (let m = 0; m <= 10; m += 2) for (let r = 0; r <= 12; r += 2) for (let tx = 0; tx <= 20; tx += 5) {
+    const c = { 4: h, 5: m, 6: r, 8: tx }; if (sec >= 0) c[3] = sec; mixes.push(pull(c));
+  }
+  const share = (mark, passed) => mixes.filter(d => d.mark === mark && passed === (d.yes >= 5)).length / mixes.length;
+  record("Sovereign cord: all three endings can be reached and lost, and stopping the train with the votes is possible but rare",
+    mixes.length > 2000 && ["rolling", "held", "stopped"].every(mark => share(mark, false) > .02) && share("stopped", true) > 0 && share("stopped", true) < .02,
+    JSON.stringify(["rolling", "held", "stopped"].map(mark => [mark, share(mark, true), share(mark, false)])));
+  // "Spend only what comes in" is a promise for all ten years, whatever else hangs beside it.
+  const paid = bare && pull({ 1: 0 }), promises = bare ? mixes.map((_, i) => pull({ 1: 0, 4: i % 4 * 10, 5: i % 6 * 2, 6: i % 7 * 2, 8: i % 5 * 5 })) : [];
+  record("Sovereign cord: spending only what comes in borrows nothing in any of the ten years, at any interest rate, and asks everybody to go short",
+    !!paid && paid.borrowed === 0 && paid.debt === L.debt && paid.mark === "stopped" && paid.asks && paid.yes < 5 &&
+    [8, 10, 12].every(rates => pull({ 1: 0, 6: rates }).borrowed === 0) && promises.every(d => d.borrowed <= 0 && d.debt <= L.debt && d.mark === "stopped") && promises.some(d => d.borrowed < 0),
+    JSON.stringify({ paid, worst: Math.max(...promises.map(d => d.borrowed)) }));
+  const lost = bare && pull({ 5: 10, 8: 20 }), helped = bare && pull({ 5: 10, 8: 20 }, 2);
+  record("Sovereign cord: losing the vote never changes the arithmetic, and each friend on a footplate brings one vote, to nine at most",
+    !!lost && lost.asks && lost.yes < 5 && helped.yes === lost.yes + 2 && helped.borrowed === lost.borrowed && helped.mark === lost.mark && pull({ 5: 1 }, 2).yes <= 9, JSON.stringify({ lost, helped }));
+  record("Sovereign cord: every clip has a name, the ticket's own answer names its fix, and a clip outside its car's range is taken off",
+    !!D.clips && Array.from({ length: 11 }, (_, i) => i + 1).every(car => D.clips[car].name(D.clips[car].max).length > 5) &&
+    D.stamps.every(([name], i) => D.answer(i + 1, Array(12).fill(0)).toLowerCase().includes(name.toLowerCase()) && D.answer(i + 1, Array(12).fill(0)).includes("25.3")) &&
+    D.answer(1, hang({ 5: 10 })).includes("$11.1") && [[1, { 5: 0 }], [2, { 4: 0 }], [3, { 8: 0 }], [4, { 6: 6 }]].every(([fix, c]) => /changes nothing/.test(D.answer(fix, hang(c)))) && D.unclip([9, 1, 1, 9, 11, -4, 99, 1, 1.5, "x", 1]).join() === "0,1,1,0,11,0,0,1,0,0,1,0", D.unclip && D.unclip([9, 1, 1, 9, 11, -4, 99, 1, 1.5, "x", 1]).join());
+  // Thirty-two and a half million seconds is a year and ten days. Worked out by hand from the published totals.
+  const minutes = L.days ? L.days(1) * 1440 : 0, days = L.days ? [1000, L.deficit, L.debt].map(L.days) : [];
+  record("Station 21 trillion drop: at $1 million a second a billion takes 17 minutes, a trillion 11.6 days, the year's borrowing 23 and the public debt 375",
+    Math.round(minutes) === 17 && days[0]?.toFixed(1) === "11.6" && days.slice(1).map(Math.round).join() === "23,375", JSON.stringify(days));
+  const R = BL.pokerRailway, Q = R.diversions || [], go = (x, z, u, v) => D.clear(R.edge + x, R.origin + z, R.edge + u, R.origin + v, .4);
+  record("Station 21 waiting room: the three things to try cannot be walked through, leave the rug clear, and never trap an Ooga",
+    Q.length === 3 && Q.every(q => { const side = q.x < 8 ? 1 : -1; return !go(q.x + side * 1.4, q.z, q.x + side * .3, q.z) && !go(q.x, q.z - 1.5, q.x, q.z + 1.5) &&
+      go(q.x, q.z, q.x + side * .3, q.z) && Math.abs(q.x - 8) < R.hallWidth(q.z) - 3; }) &&
+    [6.8, 8, 9.2].every(x => go(x, 8, x, 30)) && [4.4, 11.6].every(x => go(x, 8, x, 17)), JSON.stringify(Q));
+  record("Sovereign express: six cars, or seven with the visitor's own fix, in order, ending at the cord",
+    !!D.express && D.express(0).join() === "1,2,5,6,9,12" && D.express(1).join() === "1,2,5,6,9,12" && D.express(2).join() === "1,2,4,5,6,9,12" && D.express(3).join() === "1,2,5,6,8,9,12", D.express && D.express(3).join());
+};
 // The Ember Den's chips (poker-chips.js, #957), on the unit tier's `BL`: every stack, bet and pot in denominations that
 // add up to the rules' numbers through whole hands, every chip inside its zone and on the felt in every stacking style at
 // every seat, piles that never share a plane, and a pool whose cap holds.
@@ -66970,6 +67267,7 @@ const pokerPlayChecks = async (BL) => {
   pokerEveningChecks(BL);
   pokerCardLayerChecks(BL);
   pokerTellPropChecks(BL);
+  pokerLedgerChecks(BL);
   pokerChipChecks(BL);
   pokerPresenceChecks();
   pokerEmoteChecks();
