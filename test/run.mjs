@@ -57155,6 +57155,81 @@ const petChecks = BL => {
   petFollowChecks(BL);
 };
 
+// Rule: an Ooga away from the island costs an arrival no model. Where a scene asks (`standIns`), every away one shares
+// one plain hidden body under its own name, and has its own, the same in every measure as one built at arrival, from the
+// moment it comes back: by its activity, by a room host's frame, or because somebody drives it.
+const standInChecks = (BL) => {
+  const S = BL.scene, C = BL.contributors, noop = () => {}, now = Date.now(), HOUR = 3600000;
+  const saved = C.roster.map((c) => [c.lastCommitAt, c.lastContributionAt, c.maintainer]), savedNet = BL.net, crews = [];
+  const make = (standIns) => {
+    const targets = new Set(), root = S.createNode(), told = { mirror: 0, guides: 0 };
+    const crew = BL.crew.create({ root, standIns, world: { level: 0 }, input: { add: (n) => targets.add(n), remove: (n) => targets.delete(n) }, hud: { setRosterRow: noop },
+      game: { state: {} }, pile: { footprintEdge: 1, pileEdge: () => 1 }, viewYaw: 0, buildSpots: [], walkIn: { x: 0, z: 3 }, groundAt: () => 0, walkable: () => true,
+      bedrolls: C.roster.map((_, i) => ({ x: 30 + i * 2, y: 0, z: 30 })), refreshMirrorObject: () => told.mirror++, onModelChange: () => told.guides++,
+      fx: { say: noop, zzzAt: noop, burst: noop, puff: noop, spawnParticle: noop, damageNumber: noop } });
+    crews.push(crew);
+    return { crew, targets, root, told };
+  };
+  const round = (v) => typeof v === "number" ? Math.round(v * 1e6) / 1e6 : v;
+  // What the crew measured or hung on a body: the same however late the body came.
+  const measures = (cave) => ({ height: round(cave.bodyHeight), radius: round(cave.bodyRadius), baseY: round(cave.baseY), y: round(cave.root.position.y), rest: [cave.sleepParts.armRX, cave.sleepParts.headY, cave.sleepParts.headZ].map(round),
+    arms: [cave.armRZ, cave.armLZ, cave.strideBend].map(round), gear: cave.sleepParts.equipment.length, hits: cave.hitNodes.length, nodes: cave.root.children.length, view: cave.gunViewNodes.length, birds: round(cave.stunBirds.position.y),
+    axe: cave.weapon.axeIdle, stick: cave.weapon.stick, pet: !!cave.pet, jet: !!cave.jet, tint: !!cave.tint && cave.tintTime > 0, reach: JSON.stringify(cave.meleePoints), torso: JSON.stringify(cave.clubTorsoBounds) });
+  try {
+    // The first three work, the next three sleep, and everyone else has been gone for months.
+    C.roster.forEach((c, i) => { c.maintainer = false; c.lastCommitAt = c.lastContributionAt = now - (i < 3 ? 0 : i < 6 ? 72 : 24 * 90) * HOUR; });
+    const full = make(false), late = make(true), torso = (cave) => cave.parts.torso.geometry;
+    const gone = late.crew.list.filter((_, i) => i >= 6), here = late.crew.list.slice(0, 6);
+    late.crew.refreshStates(true); full.crew.refreshStates(true);
+    const shared = gone.length > 0 && new Set(gone.map(torso)).size === 1 && gone.every((c, i) => c.standIn && c.state === "away" && !c.root.visible && !c.pet && c.traits.name === C.roster[i + 6].name);
+    const present = here.every((c, i) => !c.standIn && torso(c) === torso(full.crew.list[i])) && full.crew.list.every((c) => !c.standIn);
+    late.crew.update(1 / 60, 1 / 60);
+    const quiet = gone.every((c) => c.standIn) && late.told.guides === 0;
+    // Everyone comes back in one refresh: the scene hears of it once, after the last body.
+    C.roster.forEach((c, i) => { if (i >= 6) c.lastCommitAt = c.lastContributionAt = now - 72 * HOUR; });
+    late.crew.refreshStates(true); full.crew.refreshStates(true);
+    const off = gone.filter((c, i) => c.standIn || !c.root.visible || torso(c) !== torso(full.crew.list[i + 6]) || JSON.stringify(measures(c)) !== JSON.stringify(measures(full.crew.list[i + 6]))).map((c) => c.traits.name);
+    const heard = late.told.guides === 1 && late.told.mirror >= gone.length, targets = late.targets.size === full.targets.size;
+    const a = gone[0], b = full.crew.list[6];
+    record("crew: an away Ooga shares one plain hidden body and comes back in its own, the same in every measure as one built at arrival",
+      shared && present && quiet && off.length === 0 && heard && targets, JSON.stringify({ gone: gone.length, shared, present, quiet, off: off.slice(0, 8), heard: late.told, targets: [late.targets.size, full.targets.size], ...(off.length ? { a: measures(a), b: measures(b) } : {}) }).slice(0, 1800));
+    // On the island's world (what brings one back in the hub), the bodies come first: one Ooga's a frame, each with the
+    // scene told of it, all while it is still hidden, so none is built in the frame that shows it.
+    C.roster.forEach((c, i) => { if (i >= 6) c.lastCommitAt = c.lastContributionAt = now - 24 * 90 * HOUR; });
+    const island = make(true), back = island.crew.list.slice(6, 9), ready = back.map(() => null);
+    BL.net = { state: { me: null }, subscribe: () => () => {} };
+    island.crew.refreshStates(true);
+    const world = BL.islandWorld.create({ crew: island.crew, contributors: C, net: BL.net });
+    const frames = (n) => { for (let f = 0; f < n; f++) { world.update(1 / 60); island.crew.update(1 / 60, 0); back.forEach((c, i) => { if (!ready[i] && !c.standIn) ready[i] = { frame: f, hidden: !c.root.visible && c.state === "away", told: island.told.guides }; if (ready[i] && !ready[i].shown && c.root.visible) ready[i].shown = f; }); } };
+    frames(150);
+    const waiting = back.every((c) => c.standIn);
+    for (let i = 6; i < 9; i++) C.roster[i].lastCommitAt = C.roster[i].lastContributionAt = now;
+    frames(240);
+    const apart = new Set(ready.map((r) => r?.frame)).size === 3 && ready.every((r, i) => r && r.hidden && r.shown > r.frame && r.told === i + 1);
+    world.dispose();
+    record("crew: on the island's world an Ooga coming back has its body, one Ooga a frame, before the frame that shows it", waiting && apart && island.told.guides === 3, JSON.stringify({ waiting, ready, told: island.told.guides }));
+    // A room host's frame brings one back on a page whose own reading still has it away.
+    C.roster.forEach((c, i) => { if (i >= 6) c.lastCommitAt = c.lastContributionAt = now - 24 * 90 * HOUR; });
+    const follower = make(true), one = follower.crew.list[6], other = follower.crew.list[7], host = full.crew.list[6];
+    follower.crew.refreshStates(true);
+    full.crew.list[7].root.visible = false; full.crew.list[7].state = "away";
+    host.override = host.state = "chilling"; host.root.visible = true; host.root.quaternion = null; host.bedTravel.mode = "";
+    S.removeChild(host.parts.club.parent, host.parts.club); S.addChild(host.parts.armR, host.parts.club);
+    BL.net = { state: { room: "live", hostId: "host", selfId: "host", followers: 1, crewFollowers: 1, npcVersion: 1 }, sendNpc(bytes) { this.npcFrame = bytes.slice().buffer; } };
+    const sent = BL.npcSync.create({ crew: full.crew, fx: {}, onPlan: noop, onHit: noop, onModelChange: noop }); sent.update(0.3);
+    BL.net.state.selfId = "follower"; BL.net.state.npcVersion++;
+    const heardBy = BL.npcSync.create({ crew: follower.crew, fx: {}, onPlan: noop, onHit: noop, onModelChange: noop });
+    heardBy.update(0.3); heardBy.update(BL.npcSync.DELAY + 0.05);
+    const synced = !one.standIn && one.root.visible && one.state === "chilling" && torso(one) === torso(host), club = one.parts.club.parent === one.parts.armR, left = other.standIn && !other.root.visible;
+    heardBy.dispose(false); sent.dispose(false);
+    record("NPC sync: a host's frame gives an Ooga that was away here its own body, with its gear in that body's hands", synced && club && left, JSON.stringify({ synced, club, left }));
+  } finally {
+    BL.net = savedNet;
+    for (const crew of crews) crew.dispose();
+    C.roster.forEach((c, i) => { [c.lastCommitAt, c.lastContributionAt, c.maintainer] = saved[i]; });
+  }
+};
+
 // Exercise the shared follower independently of a contributor's optional mesh.
 const petFollowChecks = BL => {
   const S = BL.scene, root = S.createNode(), dog = S.createNode({ geometry: BL.models.particleGeometry("#775533", .1, 1) });
@@ -66412,6 +66487,7 @@ const unitChecks = async () => {
   await tessCacheChecks(BL);
   variantCacheChecks(BL);
   modelResidencyChecks(BL);
+  standInChecks(BL);
   if(ARGS.includes("water-baseline")){
     if(!process.env.DSB_BASELINE)throw Error("Provide the unmodified checkpoint source directory");
     for(const name of ["dsb-geography.js","dsb-olympus.js","dsb-water.js"])new Function(readFileSync(join(process.env.DSB_BASELINE,name),"utf8"))();

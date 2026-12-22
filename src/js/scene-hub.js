@@ -12291,7 +12291,7 @@
   const preparedCharacters = models.scopedMap();
   // A released hub comes back to an island its departure dropped, and to every hub-scoped model cache with it. The pure
   // builds run here in slices behind the fade, not in the swap frame (seconds on a phone): the island, the Mempool
-  // island's meshes, the rock guides' walls (BL.rockGuides.prepareSteps) and every Ooga's rig. What is left for enter
+  // island's meshes, the rock guides' walls (BL.rockGuides.prepareSteps) and the rig of every Ooga not away. What is left for enter
   // is placing the props, the crew and the outline registry. A kept hub skips it; boot takes the same sliced path.
   // Reuse the cold WebGL boot's idle work for optional guides and alternate costumes.
   // The bridge, collision, and ordinary character rigs are still built before landing.
@@ -12331,7 +12331,9 @@
     preparedCharacters.clear();
     if (!ctx.builtLandscape) yield* landscapeSteps(ctx);
     // Enter takes the finished rigs by name. Snapshot the roster in case it grows between yields.
+    // One away has no rig built: the crew gives it its own when it comes back (crew.js `embody`).
     for (const contributor of contributors.activeRoster.slice()) {
+      if (contributors.stateFor(contributor) === "away") continue;
       preparedCharacters.set(contributor.name, models.caveman(contributors.traitsFor(contributor.name)));
       yield;
     }
@@ -13004,6 +13006,7 @@
     // At the Timechain Sphere's keypad and through its doors the Ooga keeps its place; others walk through it instead.
     shared.holdsPlace = () => !!timechainIsland?.gate?.busy;
     shared.characterModel = takePreparedCharacter;
+    shared.standIns = true;
     // Hub NPCs pass through each other and players, and beam between routines.
     shared.npcPassive = true;
     // Driving an Ooga builds the visitor a separate body (crew.js); its NPC stays on its track, drawn as a ghost.
@@ -13054,7 +13057,7 @@
         const owner = crew.cavemen.get(name), entry = owner && clankers.list.find((e) => e.owner === owner);
         if (entry && npcGhosts.set(entry, true)) ghostedGorillas.set(name, entry);
       },
-      ghost: (cave, on) => { npcGhosts.set(cave, on); crew.refreshRosterRow(cave); },
+      ghost: (cave, on) => { if (on) crew.embody(cave); npcGhosts.set(cave, on); crew.refreshRosterRow(cave); },
       cloudSeat,
       cloudsShown: () => BL.players.setCloudSpot(cloudSpotOf),
       posed: (cave, feet, rec, dt) => {

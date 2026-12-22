@@ -3811,7 +3811,11 @@
     const npcWorld = separateBodies ? { weapons: new Map(), health: new Map() } : world;
     const buildCave = (contributor, i, body = false) => {
       const maps = body ? world : npcWorld;
-      const cave = !body && ctx.characterModel ? ctx.characterModel(contributor.name) : models.caveman(contributors.traitsFor(contributor.name));
+      // An Ooga away as its scene opens has no model built for it: it keeps a hidden stand-in until `embody`.
+      const standIn = !body && ctx.standIns === true && contributor.local !== true && contributors.stateFor(contributor) === "away";
+      const cave = standIn ? models.standIn(contributors.traitsFor(contributor.name))
+        : !body && ctx.characterModel ? ctx.characterModel(contributor.name) : models.caveman(contributors.traitsFor(contributor.name));
+      cave.standIn = standIn;
       const h = cave.traits.height;
       // The model's own nodes, which a renewed build swaps (`renewBody`), apart from what the crew hangs on the root.
       cave.modelNodes = cave.root.children.slice();
@@ -4073,6 +4077,32 @@
       if (placeClub) setClub(cave, placeClub);
       if (atBed && cave.bedroll) putBedWeapons(cave);
     };
+    // Its own body for an Ooga that has stood in as the shared one, before anything shows or poses it. The scene's
+    // registries hear of every body since the last time at once (`tellModels`): a refresh may bring back several.
+    let modelsChanged = false;
+    const embody = (cave) => {
+      if (!cave.standIn) return;
+      cave.standIn = false;
+      renewBody(cave);
+      cave.tintTime = cave.tint ? tintWait() : 0;
+      cave.strideBend = cave.elbow?.rest;
+      if (ctx.refreshMirrorObject) ctx.refreshMirrorObject(cave.root);
+      modelsChanged = true;
+    };
+    const tellModels = () => {
+      if (!modelsChanged) return;
+      modelsChanged = false;
+      if (ctx.onModelChange) ctx.onModelChange();
+    };
+    // The same over two frames, for an Ooga still hidden (island-world.js): its model is built in the first, and hung and
+    // told of in the second, so neither lands in the frame that shows it.
+    let rigged = null;
+    const readyBody = (cave) => {
+      if (rigged !== cave) { rigged = cave; models.templateFor(contributors.traitsFor(cave.contributor.name)); return; }
+      rigged = null;
+      embody(cave);
+      tellModels();
+    };
     const stopRoster = separateBodies && BL.equipment?.watchRoster?.();
     // Characters the page shows anew while the crew runs (character-live.js `subscribe`), whose bodies are renewed at
     // the top of the next update: the roster's and any separate body of the same character.
@@ -4080,7 +4110,8 @@
     const stopRenewing = BL.characterLive ? BL.characterLive.subscribe((handle) => renewed.add(handle.toLowerCase())) : null;
     const renewNamed = () => {
       for (const name of renewed) for (const cave of members) {
-        if (cave.traits.name.toLowerCase() !== name) continue;
+        // A stand-in has nothing of the old build to renew.
+        if (cave.standIn || cave.traits.name.toLowerCase() !== name) continue;
         BL.equipment?.clear(cave);
         BL.characterLive.refresh(cave);
         if (BL.characterLive.outdated(cave)) renewBody(cave);
@@ -4625,6 +4656,7 @@
       refreshRosterRow(cave);
     };
     const applyState = (cave, state, settle = false) => {
+      if (state !== "away") embody(cave);
       if (cave.grabbedBy) {
         if (cave.state === state) return;
         if (ctx.releaseGrabbed) ctx.releaseGrabbed(cave);
@@ -4903,6 +4935,7 @@
         refreshRosterRow(cave);
         if (cave.traits.stoneAxe) poseWeapon(cave);
       }
+      tellModels();
     };
     // A page following the room's host takes its Oogas' status from the frames and leaves its own bed trip as it was.
     // Handed back awake, that trip would hold the Ooga in `runBed`, rifle hidden and club in hand. Still sleeping,
@@ -9390,6 +9423,7 @@
     // Null when no clear spot is found: the NPC, its flags and its ghost stay exactly as they were.
     const spawnBody = (npc) => {
       const body = buildCave(npc.contributor, npc.index, true);
+      embody(npc);
       body.npc = npc;
       body.override = body.state = npc.state === "working" ? "working" : "chilling";
       body.act.kind = "idle";
@@ -10066,6 +10100,7 @@
     const update = (dt, now) => {
       elapsed = now;
       if (renewed.size) renewNamed();
+      tellModels();
       if (player?.legDirection) BL.appleLegs.step(player, dt);
       // Solo island games retain their roster, but only the driven Ooga advances.
       const npcPaused = !!(ctx.npcPaused && ctx.npcPaused());
@@ -10079,7 +10114,7 @@
       for (let caveIndex = 0; caveIndex < members.length; caveIndex++) {
         const cave = members[caveIndex];
         if (npcPaused && cave !== player) continue;
-        if (stopRoster && !cave.avatar && caveIndex < crewList.length) BL.equipment.applyRoster(cave);
+        if (stopRoster && !cave.avatar && !cave.standIn && caveIndex < crewList.length) BL.equipment.applyRoster(cave);
         const s = cave.shoulder, riding = cave.riding, p = cave.root.position;
         riding.support = riding.outside = null; riding.updated = riding.continuous = false;
         riding.x = p.x; riding.y = p.y; riding.z = p.z;
@@ -10100,10 +10135,11 @@
       if (dt > 0 && player && ctx.carryCharacter && !player.riding.support) player.riding.outside = outsideRide(player);
       if (!npcPaused && combatEnabled && dt > 0) updateFireContacts();
       if (!npcPaused && combatEnabled) updateFireThreats();
-      for (let i = 0; i < members.length; i++) if (!members[i].puppet && (!npcPaused || members[i] === player)) updateMember(members[i], dt);
+      for (let i = 0; i < members.length; i++) if (!members[i].puppet && !members[i].standIn && (!npcPaused || members[i] === player)) updateMember(members[i], dt);
       // After all poses, including players held by a table or lounge chair.
       for (let i = 0; i < members.length; i++) {
         const cave = members[i];
+        if (cave.standIn) continue;
         if (cave.traits.gasMask || cave.maskBreath) BL.bitcoinSmoke.breathe(cave, root, ctx.fx, now,
           cave === player || (!npcPaused && (cave.state === "working" || cave.state === "chilling")));
         if (cave.parts.torch || cave.parts.sigil || cave.traits.pixieDust) BL.characterAura.update(cave, ctx.fx, dt, now,
@@ -10234,7 +10270,7 @@
       showShot, setTint, spotOccupied, setCombatEnabled, siteActive,
       get combatEnabled() { return combatEnabled; },
       get weaponsEnabled() { return weaponsEnabled; },
-      cavemen, list: crewList, fanSlots, stateOf, stateCounts, workingCavemen, refreshStates, resumeFromHost, sleepDiagnostics, refreshRosterRow, updateFan, rush, pokeCave, idleSay, drawDrops,
+      cavemen, list: crewList, fanSlots, stateOf, stateCounts, workingCavemen, refreshStates, embody, readyBody, resumeFromHost, sleepDiagnostics, refreshRosterRow, updateFan, rush, pokeCave, idleSay, drawDrops,
       throwTomato, clearProjectiles, control, release, relocatePlayer, assignRooms, mayUseBed, sleepPlayer, wakePlayer, poseSleeper, wakeSleeper, sitPlayer, standPlayer, clearHeadLook, prepareDragged, recoverDragged, ignite, soot, dropRoll, damage, stun, fillAmmo, setAmmo, fireView, steer: steerPlayer, look: lookPlayer, elevate: elevatePlayer, playerAction, jumpPlayer, poseWeapon, wearJetpack, removeJetpack, setJetpackOwnership, cutJet, thrust, holdRocketJump, update, pause, dispose, stats,
       actorClear, outsideSupportAt, builtInJetpack, toggleTint, twirl, puff, signature, pushPose, toggleWeapon, selectWeapon, configureWeapon, parkWeapons, unparkWeapons, setClub, swingWeapon, bashWeapon, releaseSwing, fireWeapon, setWeaponTrigger, aimTrigger, canFire, weaponOrigin, meleeReach, meleePower, nearReload, canReload, startReload, stopReload, stopBurst, canSwapMagazine, swapMagazine, collectMagazine, collectGroundMagazine, collectAmmo, removeMagazines, hasMagazine, magazineCount, magazineAmmo, totalAmmo, workSites,
       get sleeping() { return !!(player && player.bedTravel.manual && player.state === "sleeping"); },
