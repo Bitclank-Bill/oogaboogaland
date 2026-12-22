@@ -4578,7 +4578,7 @@ const DEFER_SCENES = [
   [/^hangar-scene$/, ["hangar"]], [/^keep-scene$/, ["keep", "keephalls", "bifrost"]], [/^bifrost-scene$/, ["bifrost", "hub"]], [/^cloud-hopper$/, ["arcade", "hub"]], [/^halloween/, ["arcade"]],
   [/^deep-scene$/, ["deep"]], [/^cleanroom-scene$/, ["cleanroom"]], [/^arcade$/, ["arcade", ...CARNIVAL, ...RETRO]], [/^arcade-scene$/, ["arcade"]], [/^carnival-scene$/, [...CARNIVAL, ...RETRO]],
   [/^factory-scene$/, ["factory", "hangar"]], [/^race/, ["race"]], [/^orbit/, ["orbit"]], [/^mine/, ["mine"]], [/^drop/, ["drop"]], [/^block-(scene|viewer)$/, ["block"]],
-  [/^terrain-cache$|^hq-den$|^hq-office$|^hq-hearth$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]], [/^character-preview$/, ["hub"]]
+  [/^terrain-cache$|^hq-den$|^hq-office$|^hq-bedroom$|^hq-hearth$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]], [/^character-preview$/, ["hub"]]
 ];
 // The eager scripts that belong to some scenes, from docs/testing.md's table; a file matching several takes them all.
 const SCENE_FILES = [
@@ -24112,9 +24112,9 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
     const room = door.room, key = room.roomKey, sign = door.node, solids = H.solids.props.stats.nodes;
     const card = document.querySelector(".hq-claim"), main = card.querySelector("nav button");
     const release = card.querySelector('[data-action="release"]');
-    const all = keys.length === H.hangingSigns.length - 1 && H.hangingSigns.every(d =>
-      d.node.geometry.roomLifehashSign.stone &&
-      keys.includes(d.room.roomKey) === (d.node.geometry.roomLifehashSign.lines[0] !== "45431C0C"));
+    // HQ 4 (45431C0C) is MrHodlX's fitted bedroom: a nameplate, not a hanging board, so every board is claimable.
+    const all = keys.length === H.hangingSigns.length && H.hangingSigns.every(d =>
+      d.node.geometry.roomLifehashSign.stone && keys.includes(d.room.roomKey));
     const [lower, upper] = H.mattresses.filter(bed => bed.room === room);
     const previous = [lower.sleeper, upper.sleeper].filter(Boolean);
     const owner = "tester", now = Math.floor(Date.now() / 1000);
@@ -24270,12 +24270,12 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
     return { rooms, doors, bed8: beds(8).length, bed6: beds(6).length, bunks: bunkRooms.size, boxes: before.join() === [...beds(8)[0].collisionBoxes].join(), standAt, bunk: !!beds(8)[0].bunk, solids: solids === H.solids.props.stats.nodes, hidden, picks, lampHit, phoneHit, poked, denKind: den.kind, shown: office.den.shown };
   })()`);
   const office = r.rooms.find((room) => room.kind === "office"), den = r.rooms.find((room) => room.kind === "den");
-  // Existing signs must follow their beds across moves and reordering. The two fitted rooms are singles.
+  // Existing signs must follow their beds across moves and reordering. The three fitted rooms are singles.
   const original = ["9EA934A5", "B0678865", "45431C0C", "3C857AB8", "AA6A034D", "DEA95991", "449256EA",
     "4B5C768F", "E850EE95", "77296A74", "DD63F472", "462A54F1", "D31899CE", "3D3C7381", "B126710A", "9F6320F3", "45BAAB50"];
-  const doors = new Map(r.doors.map((d) => [d.code, d]));
+  const singles = ["45431C0C", "3D3C7381", "9F6320F3"], doors = new Map(r.doors.map((d) => [d.code, d]));
   record("hq office: original doors retain their LifeHash and sleeping places on every tier",
-    doors.size === 50 && doors.size === r.doors.length && r.doors.reduce((n, d) => n + d.count, 0) === 98 && r.doors.every((d) => d.match && d.mounted) && original.every((key) => doors.get(key)?.count === (key === "3D3C7381" || key === "9F6320F3" ? 1 : 2)),
+    doors.size === 50 && doors.size === r.doors.length && r.doors.reduce((n, d) => n + d.count, 0) === 97 && r.doors.every((d) => d.match && d.mounted) && original.every((key) => doors.get(key)?.count === (singles.includes(key) ? 1 : 2)),
     JSON.stringify(r.doors));
   record("hq office: the office and den show their owners and retain their original LifeHashes and single beds",
     office && office.index === 8 && office.code === "9F6320F3" && office.sign === "DickWhitmanBTC" &&
@@ -24308,6 +24308,132 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
   record("hq office: nearing the room builds it hidden, without moving the mattress collision or adding a solid, a poke turns the lamp on and rings the phone, and both rest while the room is out of view",
     r.hidden.built && !r.hidden.shown && r.hidden.frames < 600 && r.boxes && r.solids && r.shown && r.poked.lampOn && r.poked.glow > 1 && r.poked.ringing && r.poked.moved && !after.paused.shown && after.paused.held && after.again < 5 && r.denKind === "den",
     JSON.stringify({ hidden: r.hidden, boxes: r.boxes, solids: r.solids, shown: r.shown, poked: r.poked, after }));
+} };
+// HQ room 4 (door 45431C0C): MrHodlX's bedroom on the HQ's own single mattress, dressed only once the visitor is near.
+// Its wardrobe and portrait open and close on a poke, and its split-flap board shows the block height, NEW BLOCK for a
+// block, and changes only while the room is in view.
+const hubBedroom = { name: "hq bedroom", why: "rule: HQ room 4 keeps one LifeHash mattress with no bunk, dresses it on approach without new solids, opens its wardrobe and portrait on a poke and turns its board only while the room is in view", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const H = __ooga.headquarters, site = H.denSites.find((s) => s.kind === "bedroom"), room = site.room;
+    const meta = H.roomSigns.find((g) => g.room === room).node.geometry.roomLifehashSign;
+    const beds = H.mattresses.filter((m) => m.room === room), M = BL.mempool.state, height = M.height;
+    const yaw = Math.PI - room.angle, s = Math.sin(yaw), c = Math.cos(yaw), floor = room.floor;
+    const at = (x, z) => ({ x: room.x + c * x + s * z, z: room.z - s * x + c * z });
+    const a = __ooga.cavemen.get("portlandhodl");
+    // Stand at (x, z) in the room's frame facing (tx, tz): the driven Ooga looks along -z of its own turn.
+    const stand = (x, z, tx, tz) => {
+      if (__ooga.crew.player !== a) __ooga.pilot.possess(a);
+      const p = at(x, z), q = at(tx, tz);
+      __ooga.pilot.navigate({ position: { x: p.x, y: floor, z: p.z }, yaw: Math.atan2(p.x - q.x, p.z - q.z), pitch: 0.05, dist: 2.2 });
+      __ooga.advance(0.1, 1 / 60);
+    };
+    const before = [...beds[0].collisionBoxes], solids = H.solids.props.stats.nodes;
+    // The page's tip before the visitor arrives, so the board has turned to it by the time it is read.
+    M.height = 930000;
+    stand(0, -16, 0, -30);
+    let built = 0;
+    while (!site.den && built < 600) { __ooga.advance(1 / 60, 1 / 60); built++; }
+    const hidden = { built: !!site.den, shown: !!(site.den && site.den.shown), frames: built };
+    const den = site.den;
+    const picks = den.picks.map((pick) => {
+      const want = { x: room.x + c * pick.local.x + s * pick.local.z, y: floor + pick.local.y, z: room.z - s * pick.local.x + c * pick.local.z };
+      return { piece: pick.piece, parent: !!pick.node.parent, err: Math.hypot(pick.node.world[12] - want.x, pick.node.world[13] - want.y, pick.node.world[14] - want.z) };
+    });
+    const tap = (screen) => {
+      const canvas = document.getElementById("scene"), box = canvas.getBoundingClientRect();
+      const x = box.left + screen.x * box.width / __ooga.renderer.size.width, y = box.top + screen.y * box.height / __ooga.renderer.size.height;
+      const opts = { clientX: x, clientY: y, button: 0, pointerId: 1, pointerType: "mouse", bubbles: true };
+      canvas.dispatchEvent(new PointerEvent("pointerdown", opts));
+      canvas.dispatchEvent(new PointerEvent("pointerup", opts));
+    };
+    // Into first person once, inside the door; then poke each piece from the walkway, facing it, so the driven
+    // Ooga is not on the ray.
+    stand(0, -2.5, 0, 4);
+    __ooga.pilot.enterClose();
+    __ooga.advance(0.4, 1 / 60);
+    const poke = (piece) => {
+      const pick = den.picks.find((item) => item.piece === piece);
+      stand(0, pick.local.z, pick.local.x, pick.local.z);
+      __ooga.pilot.enterClose();
+      __ooga.advance(0.2, 1 / 60);
+      const screen = __ooga.renderer.project(pick.node.world[12], pick.node.world[13], pick.node.world[14], {});
+      const hit = screen && __ooga.input.pick(screen.x, screen.y);
+      if (hit && hit.owner && hit.owner.piece === piece) tap(screen);
+      return hit && hit.owner && hit.owner.piece || null;
+    };
+    const wardrobeHit = poke("hodlWardrobe"), portraitHit = poke("hodlPortrait");
+    __ooga.advance(0.5, 1 / 60);
+    const shown = den.shown, opened = { wardrobe: den.wardrobeOpen, slid: den.wardrobeAmount, portrait: den.portraitOpen, turned: den.portraitAmount };
+    const tip = den.flapText;
+    // A block: NEW BLOCK at once, and the new tip when the notice ends. A second poke closes the wardrobe where it slid to.
+    M.height = 930001;
+    BL.mempool.emit({ type: "block", height: 930001, txCount: 1 });
+    __ooga.advance(0.1, 1 / 60);
+    const news = den.flapText, notice = site.foundUntil;
+    site.foundUntil = 0;
+    const againHit = poke("hodlWardrobe");
+    __ooga.advance(0.6, 1 / 60);
+    const after = den.flapText, closed = { wardrobe: den.wardrobeOpen, slid: den.wardrobeAmount };
+    // Out of view nothing moves or repaints; back in view the board catches up at once.
+    stand(0, -16, 0, -30);
+    const amount = den.portraitAmount;
+    den.portraitOpen = false;
+    M.height = 930002;
+    __ooga.advance(0.7, 1 / 60);
+    const away = { shown: den.shown, flap: den.flapText, portrait: den.portraitAmount === amount };
+    stand(0, 0.4, 0, 4);
+    let again = 0;
+    while (!den.shown && again < 40) { __ooga.advance(1 / 60, 1 / 60); again++; }
+    __ooga.advance(0.7, 1 / 60);
+    const back = { flap: den.flapText, portrait: den.portraitAmount };
+    M.height = height;
+    // Asleep in the bed: where the club, the rifle and the jetpack stand between the mattress's head and the nearest face
+    // of the headboard behind them, all toward the window in the room's frame. The deepest clubs' feet may slip a few
+    // centimetres past the end of the mattress.
+    const along = (node, only) => {
+      const v = new Float32Array(3), r = [Infinity, -Infinity], walk = (n) => {
+        if (!n.visible) return;
+        const g = n.geometry;
+        if (g) for (let i = 0; i < g.verts.length; i += 3) {
+          BL.math.mat4.transformPoint(v, n.world, g.verts[i], g.verts[i + 1], g.verts[i + 2]);
+          const dx = v[0] - room.x, dz = v[2] - room.z, z = s * dx + c * dz;
+          if (!only || only(c * dx - s * dz, v[1] - floor, z)) { r[0] = Math.min(r[0], z); r[1] = Math.max(r[1], z); }
+        }
+        n.children.forEach(walk);
+      };
+      walk(node);
+      return r;
+    };
+    // Whoever of the island's Oogas has this bed, or the visitor if nobody does.
+    const bed = beds[0], bx = room.width / 2 - bed.sleep.width / 2 - BL.headquartersModels.MATTRESS.wallInset, top = along(bed.node)[1], crew = __ooga.crew;
+    stand(0.2, 1, bx, 4);
+    if (!bed.sleeper) crew.sleepPlayer(bed);
+    const who = bed.sleeper;
+    __ooga.advance(4, 1 / 30);
+    crew.setJetpackOwnership(who, true, BL.hubModels.jetpack(), BL.hubModels.jetFlame());
+    BL.scene.updateWorld(BL.scenes.hub.root);
+    const board = along(den.group, (x, y, z) => Math.abs(x - bx) < 0.7 && y > 0.3 && y < 1.05 && z > top + 0.02)[0];
+    const gear = [who.parts.club, who.parts.gun, who.jet.node].map((n) => n.parent === who.sleepWeapons && who.sleepWeapons.visible && along(n).map((z) => +z.toFixed(3)));
+    return { index: room.index, basement: room.basement, sign: meta.lines[0], code: meta.hash.slice(0, 8).toUpperCase(), beds: beds.length, bunk: !!beds[0].bunk, standAt: beds[0].standAt || null,
+      boxes: before.join() === [...beds[0].collisionBoxes].join(), solids: solids === H.solids.props.stats.nodes, hidden, shown, picks,
+      tip, news, notice: notice > 0, after, wardrobeHit, portraitHit, opened, againHit, closed, away, again, back, sleep: { asleep: who.state === "sleeping", top: +top.toFixed(3), board: +board.toFixed(3), gear } };
+  })()`);
+  record("hq bedroom: HQ room 4 is door 45431C0C, shows MrHodlX and keeps one mattress with no bunk",
+    r.index === 4 && !r.basement && r.code === "45431C0C" && r.sign === "MrHodlX" && r.beds === 1 && !r.bunk && r.standAt === null,
+    JSON.stringify({ index: r.index, basement: r.basement, code: r.code, sign: r.sign, beds: r.beds, bunk: r.bunk, standAt: r.standAt }));
+  record("hq bedroom: nearing the room builds it hidden without moving the mattress collision or adding a solid, and its picks stand where their pieces do",
+    r.hidden.built && !r.hidden.shown && r.hidden.frames < 600 && r.boxes && r.solids && r.shown && r.picks.length >= 2 && r.picks.every((p) => !p.parent && p.err < 0.02),
+    JSON.stringify({ hidden: r.hidden, boxes: r.boxes, solids: r.solids, shown: r.shown, picks: r.picks }));
+  record("hq bedroom: the board shows the tip, NEW BLOCK for a block, then the new tip",
+    r.tip === "930000" && r.news === "NEW BLOCK" && r.notice && r.after === "930001", JSON.stringify({ tip: r.tip, news: r.news, notice: r.notice, after: r.after }));
+  record("hq bedroom: a poke slides the wardrobe open and swings the portrait aside, and a second poke closes the wardrobe",
+    r.wardrobeHit === "hodlWardrobe" && r.portraitHit === "hodlPortrait" && r.opened.wardrobe && r.opened.slid > 0.95 && r.opened.portrait && r.opened.turned > 0.95 && r.againHit === "hodlWardrobe" && !r.closed.wardrobe && r.closed.slid < 0.05,
+    JSON.stringify({ wardrobeHit: r.wardrobeHit, portraitHit: r.portraitHit, opened: r.opened, againHit: r.againHit, closed: r.closed }));
+  record("hq bedroom: out of view the board and the portrait hold, and back in view the board shows the current tip",
+    !r.away.shown && r.away.flap === "930001" && r.away.portrait && r.again < 5 && r.back.flap === "930002" && r.back.portrait < 0.05,
+    JSON.stringify({ away: r.away, again: r.again, back: r.back }));
+  record("hq bedroom: a sleeper's club, rifle and jetpack stand in view behind the mattress and in front of the headboard they lean on",
+    r.sleep.asleep && r.sleep.gear.every((g) => g && g[0] > r.sleep.top - 0.05 && g[1] < r.sleep.board), JSON.stringify(r.sleep));
 } };
 const hubBunkLadders = { name: "bunk ladders", why: "regression: walking into a bunk ladder must clear the lower mattress even on a long step, hold on release and land on the upper bed", run: async (b) => {
   const r = await b.evaluate(`(() => {
@@ -24462,6 +24588,7 @@ const hubHearth = { name: "hq hearth", why: "playthrough: visitors can use both 
 } };
 scene("hub", { label: "hq office", query: "pos=0&net=0&islandworld=0&fps=30", opts: { readyMs: 70000 }, steps: [hubOffice, hubHearth, hubBunkLadders] });
 scene("hub", { label: "hq office phone", query: "pos=0&net=0&islandworld=0&fps=30", opts: { w: 390, h: 844, mobile: true, readyMs: 70000 }, steps: [hubOffice, hubHearth] });
+scene("hub", { label: "hq bedroom", query: "pos=0&net=0&islandworld=0&fps=30", opts: { readyMs: 70000 }, steps: [hubBedroom] });
 // The hosted page as `npm run build:site` stages it: each `data-defer` group leaves the built page for its own same-origin
 // file, served here behind a switch (`refused`, path prefixes) that answers 503, as a deploy mid-flight can, and the page's
 // own script, jumbotron snapshot and stylesheet follow (`--page-assets`). The source and portable pages keep every group
@@ -25506,10 +25633,26 @@ const walkingEyes = async (b, who = null, x = 0, z = 0) => {
       for (let i = 0; i < 18; i++) { B.advance(1 / 60); samples.push(sample()); }
     } finally { key("keyup"); }
     const moved = Math.hypot(p.x - startX, p.z - startZ);
+    // Regression: outside the island and lab the driven Ooga's signature key did nothing. Give the current
+    // walker a form for two presses between frames, so the check needs no particular player's published look.
+    const traits = a.traits, powered = a.powered;
+    let signature;
+    try {
+      a.traits = { ...traits, power: 20, signatureKey: "b" };
+      a.powered = false;
+      const listed = BL.scenes[B.scene].controlsHelp(false).rows.some(row => row.keys.includes("b") && row.text === BL.crew.SIGNATURES.power);
+      const press = () => {
+        for (const type of ["keydown", "keyup"]) window.dispatchEvent(new KeyboardEvent(type, { key: "b", code: "KeyB", bubbles: true }));
+        return BL.crew.signatureFlags(a) & 1;
+      };
+      signature = { listed, up: press(), down: press() };
+    } finally { a.traits = traits; a.powered = powered; }
     P.adopt(saved, false);
     P.navigate({ position, yaw, pitch, dist });
-    return { scene: B.scene, name: a.traits.name, height: a.traits.height, moved, samples };
+    return { scene: B.scene, name: a.traits.name, height: a.traits.height, moved, samples, signature };
   })()`);
+  record(r.scene + " walking: help lists B and two presses set and clear the driven Ooga's shared form",
+    r.signature.listed && r.signature.up === 1 && r.signature.down === 0, JSON.stringify(r.signature));
   const bad = r.samples.find(s => !(s.view === "first-person" && s.row > 2 && s.row < 5 && s.ahead > 0.1 && s.clear > 0));
   record(r.scene + " first person: " + r.name + " at " + r.height.toFixed(2) + " keeps the eye above the chest at rest and walking",
     (!who || r.name === who) && r.moved > 0.1 && !bad, JSON.stringify({ name: r.name, moved: r.moved, bad }));
@@ -32532,8 +32675,15 @@ const secretColdStorage = { name: "secret cold storage way", why: "rule: the por
     visits.every(({ at, flight, there }) => at.open && at.ooga === "portlandhodl" && flight.steps < 150 && there.scene === "poker" && there.ooga === "portlandhodl" && there.salon === -1
       && there.fromTube <= 0.5 && there.facing <= 0.3 && !there.intro), JSON.stringify(visits));
 } };
+// Regression: the hall roof let powered heads grow through decks and passages. Sample the limit the crew
+// hands to characterPower for a body at each spot, without moving the visitor or relying on their traits.
+const headLimits = (b, spots) => b.evaluate(`(${JSON.stringify(spots)}).map(([x, y, z]) =>
+  __ooga.crew.headCeiling({ powered: true, traits: { power: 20 }, baseY: 0, root: { position: { x, y, z } } }).toFixed(2))`);
 const arcadeWalking ={ name: "arcade walking", why: "rule: W A S D walk the visitor's Ooga their way on screen in Ooga Arcade, as they do on the island", run: async (b) => {
   const ooga = await walkKeys(b, "portlandhodl", 0, -1, [0, 2.2], 0.5);
+  const limits = await headLimits(b, [[0, 0, -20], [0, 3.2, -20], [25, 3.2, -20], [64, 3.2, -20], [10, 3.2, -30], [10, 3.2, -42]]);
+  record("arcade walking: powered heads fit under and on the mezzanine and in both passages, with open sky beyond",
+    limits.join() === "2.85,11.00,7.20,Infinity,7.20,Infinity", JSON.stringify(limits));
   record("arcade walking: W A S D walk the visitor's Ooga away, left, back and right on screen on the hall floor from two camera angles", allWalk(ooga), JSON.stringify(ooga));
 } };
 // In Ooga Arcade a walking jump carries on as on the island; the hall parks weapons; and from the
@@ -40770,6 +40920,9 @@ const CLEAN_OOGA = BILL, CLEAN_QUERY = `character=${CLEAN_OOGA}`;
 const cleanroomWalking = { name: "cleanroom walking", why: "rule: W A S D walk the visitor's Ooga their way on screen on the clean room's lab floor, where it carries no weapon", run: async (b) => {
   // The most open floor in the hall: the back of bay 01, before the cross aisle to bay 07, 4 m clear every way.
   const ooga = await walkKeys(b, CLEAN_OOGA, -0.3, -19.9, [0, 2.2], 0.5);
+  const limits = await headLimits(b, [[0, 0, 4], [0, 0, -4], [21, 0, -8], [21, 4.2, -8], [0, 0, -34], [0, 2, 11]]);
+  record("cleanroom walking: powered heads fit the airlock, shower and underside of the viewing deck, with full height on the deck and stair",
+    limits.join() === "3.20,2.70,3.88,11.00,3.88,11.00", JSON.stringify(limits));
   record("cleanroom walking: W A S D walk the visitor's Ooga away, left, back and right on screen on the lab floor from two camera angles", allWalk(ooga), JSON.stringify(ooga));
   record("cleanroom walking: the clean room leaves the Ooga with no weapon in hand, on its body or as a button", await b.evaluate(unarmedInPage("__ooga.pilot.player")));
   // The hall's sound: started by those keys with no cue to start it, and one made with the sound off starts as it comes back on.
@@ -43308,9 +43461,16 @@ const pokerClaimStep = roof => ({ name: "poker live claim", why: "rule: an NPC a
       // Someone else's claim, as everyone else sees it: said over the chair, the NPC still in it, and nothing to press.
       claimed = "Cy"; state(); stand(); B.advance(0.1, 1 / 30);
       const theirs = { note: P.noteAt(i * 9 + j), npc: !!actor(), offered: !button.hidden && button.firstChild.data === "Claim seat" };
+      // Arrive powered up. The chair must clear the form even while the bot finishes its hand.
+      const traits = cave.traits;
+      cave.traits = { ...traits, power: 20 }; cave.powered = true;
+      BL.characterPower.update(cave, true, BL.characterPower.END);
       claimed = ""; state(); stand(); B.advance(0.1, 1 / 30);
+      const large = cave.parts.head.scale.y > cave.template.parts.head.scale.y;
       const now = performance.now; performance.now = () => now.call(performance) + 700; try { BL.scenes.poker.onKey(new KeyboardEvent("keydown", { key: "y", cancelable: true })); } finally { performance.now = now; } B.advance(1 / 30, 1 / 30);
       const ask = sent.filter(m => m.t === "sit").at(-1); pending = true; claimed = "portlandhodl"; state(); B.advance(0.5, 1 / 30);
+      const restored = !cave.powered && cave.parts.head.scale.y === cave.template.parts.head.scale.y;
+      cave.traits = traits;
       const mine = { view: document.body.hasAttribute("data-poker-seated") && P.seated.heroChair === i * 9 + j, npc: !!actor(), turn: document.querySelector('[data-seated="turn"]').textContent, note: P.noteAt(i * 9 + j), moved: sent.some(m => m.t === "move"),
         row: [...document.querySelectorAll(".poker-players-row")].some(x => x.textContent.includes("\u2192 portlandhodl")), told: document.body.textContent.includes("It's yours when Bot"), playing: t.snapshot().seats[j].bot && t.snapshot().seats[j].inHand };
       // Stood up again before the NPC is done: it is back in its chair.
@@ -43323,11 +43483,11 @@ const pokerClaimStep = roof => ({ name: "poker live claim", why: "rule: an NPC a
       const card = { label, sat: P.seated.heroChair === i * 9 + j && document.body.hasAttribute("data-poker-seated"), npc: !!actor(), sit: sent.find(m => m.t === "sit")?.seat === j };
       P.action("walk"); B.advance(0.2, 1 / 30); card.told = sent.at(-1).t; card.back = !!actor();
       pending = false; claimed = ""; state(); P.action("quick"); pending = true; state(); sent.length = 0; P.action("walk"); card.quick = sent.map(m => m.t).join();
-      return { word, npc, theirs, ask, j, mine, let_go, card };
+      return { word, npc, theirs, ask, j, mine, large, restored, let_go, card };
     } finally { N.me = was.me; N.games = was.games; G.open = was.open; window.fetch = was.fetch; }
   })()`);
   record("poker live claim: an NPC playing its hand offers its chair to claim, the claimer watches from it with the NPC playing on, the others are told whose it is next, and standing up puts the NPC back in sight",
-    r.word === "Claim seat" && r.npc && r.theirs.note === "Claimed by Cy" && r.theirs.npc && !r.theirs.offered && r.ask?.seat === r.j && r.mine.view && !r.mine.npc && !/Taking your seat/.test(r.mine.turn) && !r.mine.note && !r.mine.moved && r.mine.row && r.mine.told && r.mine.playing && r.let_go.npc && r.let_go.stood && r.let_go.told === "stand" &&
+    r.large && r.restored && r.word === "Claim seat" && r.npc && r.theirs.note === "Claimed by Cy" && r.theirs.npc && !r.theirs.offered && r.ask?.seat === r.j && r.mine.view && !r.mine.npc && !/Taking your seat/.test(r.mine.turn) && !r.mine.note && !r.mine.moved && r.mine.row && r.mine.told && r.mine.playing && r.let_go.npc && r.let_go.stood && r.let_go.told === "stand" &&
     r.card.label === "Claim this seat" && r.card.sat && !r.card.npc && r.card.sit && r.card.told === "stand" && r.card.back && r.card.quick === "stand", JSON.stringify(r));
 } });
 // A signed-in player at a live table (its link faked, as above): topping up while the dealer shows the hand, collects and shuffles.

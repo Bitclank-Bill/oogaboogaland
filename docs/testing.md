@@ -43,7 +43,7 @@ For an explicitly scoped browser check that must not rerun the global tier, `nod
 | `npm run test:perf` | the frame-rate floor alone; close other Chrome windows first | one serial session |
 | `npm run test:full` | every scene and the perf floor | about 21 minutes on a 16-core Mac (3 lanes) |
 
-The walking checks in the hub, lab, studio, arcade, factory, hangar, cleanroom, ₿IFRÖST, poker, Valhodl yard and halls, DSB and the Timechain Sphere measure the first-person camera against the driven Ooga's head and torso at rest and through a stride. DSB repeats this with a tall Body Frame V2 Ooga and after a wardrobe height change on the same body.
+The walking checks in the hub, lab, studio, arcade, factory, hangar, cleanroom, ₿IFRÖST, poker, Valhodl yard and halls, DSB and the Timechain Sphere measure the first-person camera against the driven Ooga's head and torso at rest and through a stride. They also check that keyboard help shows the signature key and two presses set and clear the form in the shared pose. DSB repeats this with a tall Body Frame V2 Ooga and after a wardrobe height change on the same body. The Arcade and clean room also check the ceiling over a powered head on both levels, in the two arcade passages and through the airlock and shower.
 
 What each scene proves:
 

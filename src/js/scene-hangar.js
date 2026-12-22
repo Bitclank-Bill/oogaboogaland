@@ -474,7 +474,7 @@
       pilot.escape();
       return true;
     }
-    return false;
+    return !leaving && people?.player?.camp.seat !== scene.forklift.seat && BL.crew.signatureKeyDown(e, people);
   };
   // In real mode `counted` is the API's `{ exact, rounded }`, which the tally counts (the pile itself follows the API's).
   const onDonation = (donation, counted = null) => {
@@ -1828,7 +1828,7 @@
     if (playerName) {
       // Keep the visitor's weapons and magazines across the doorway, as the hall does.
       playerWorld = { level: 0, weapons: world.weapons, magazine: world.magazine };
-      const shared = { root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, viewYaw: 0, outsideActors, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: groundFor, walkable: walkableFor, flyable: flyableFor, clipProjectileTarget, absorbProjectile, reloadPolicy,
+      const shared = { headCeiling: () => HALL.h, root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, viewYaw: 0, outsideActors, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: groundFor, walkable: walkableFor, flyable: flyableFor, clipProjectileTarget, absorbProjectile, reloadPolicy,
         useNear: (x, z, reach, feet) => scene.keypad.useNear() || scene.fire.useNear(x, z, reach, feet) || scene.terminals.useNear(x, z, reach, feet) || scene.sis.useNear() || getIn(scene.forklift, people.player) };
       shared.onModelChange = () => {
         if (!avatar) return;
@@ -2197,7 +2197,7 @@
         if (!touch) rows.push(H.row(BL.controls.shortcutKeys("resetView"), "Reset camera"), H.row(BL.controls.shortcutKeys("escape"), "Release cursor · leave"));
         return { title: "Lightning Jet Hangar · Forklift", rows };
       }
-      const help = pilot.controlsHelp(touch); help.title = "Lightning Jet Hangar · " + help.title; return help;
+      const help = BL.crew.signatureHelp(pilot.controlsHelp(touch), pilot.player, touch); help.title = "Lightning Jet Hangar · " + help.title; return help;
     },
     controlsHelpHold: on => { pilot.controls.reset(); pilot.setMenuOpen(on, false); },
     id: "hangar", enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, leave, stats, liveGeometry,

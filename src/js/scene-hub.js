@@ -891,7 +891,12 @@
     denGuitar: ["Coconut guitar · husk body, bamboo neck", "leaf", ["Twang. The whole coconut hums.", "Ooga knows one chord. It is a good chord."]],
     denCurtain: ["Marigold curtain", "leaf", ["Pom-poms everywhere.", "Swish. Ooga walks right through."]],
     officeLamp: ["Desk lamp", "spark", ["The brass shades brighten. No new bulb, just the glow.", "Click. The desk goes warm, then dim."]],
-    officePhone: ["Rotary phone", "dust", ["The dial spins. Nobody is on the line.", "Ring ring. It is a show, not a call."]]
+    officePhone: ["Rotary phone", "dust", ["The dial spins. Nobody is on the line.", "Ring ring. It is a show, not a call."]],
+    hodlWardrobe: ["Wardrobe · slide the panel", "dust", ["Seven vents. Ooga counts twice.", "That sash could wrap two Oogas."]],
+    hodlPortrait: ["Dog portrait · swing the frame", "dust", ["Good dog. Very good guard dog.", "Ooga salutes the Santa hat."]],
+    hodlFlap: ["Split-flap board · block height", "spark", ["Clack clack. Another block on the chain.", "Ooga likes the clacking."]],
+    hodlJersey: ["Hockey jersey · number 21", "dust", ["Ooga wants to play goalie.", "Two sticks. One jersey. No ice."]],
+    hodlComputer: ["Computer · MrHodlX's profile", "spark", ["Ooga wrote the bio.", "Good dog added the last two words."]]
   };
   const PIECE_BURST = { spark: SPARK, dust: DUST, chip: CHIP, leaf: LEAF };
   const pokePiece = (o) => {
@@ -906,6 +911,10 @@
     if (o.office) {
       if (o.piece === "officeLamp") o.office.lampOn = !o.office.lampOn;
       else if (o.piece === "officePhone") o.office.ringUntil = now + 2.6;
+    }
+    if (o.bedroom) {
+      if (o.piece === "hodlWardrobe") o.bedroom.wardrobeOpen = !o.bedroom.wardrobeOpen;
+      else if (o.piece === "hodlPortrait") o.bedroom.portraitOpen = !o.bedroom.portraitOpen;
     }
     const words = PIECES[o.piece];
     if (!words) return;
@@ -2292,17 +2301,20 @@
   // a failure) and builds DEN_HURRY ms a frame, or twice the share. Until it is ready, or if its code never arrives,
   // the room is the plain one it was, and stays usable throughout.
   // Each claim names its door and keeps a single LifeHash mattress. The sign is ready before
-  // the room's furnishings load, even when the player sees it from across the hall.
+  // the room's furnishings load, even when the player sees it from across the hall. `headboard` is how far in from the
+  // wall a headboard's face stands, where one is between the bed and its wall: a sleeper's gear leans on it instead.
   const DEN_ROOMS = [
     { basement: true, index: 6, code: "hq-den", kind: "den", name: "The Den", owner: "Bitclank-Bill" },
-    { basement: true, index: 8, code: "hq-office", kind: "office", name: "The Office", owner: "DickWhitmanBTC" }
+    { basement: true, index: 8, code: "hq-office", kind: "office", name: "The Office", owner: "DickWhitmanBTC" },
+    { basement: false, index: 4, code: "hq-bedroom", kind: "bedroom", name: "MrHodlX's Bedroom", owner: "MrHodlX", headboard: 0.215 }
   ];
   const DEN_NEAR = 30, DEN_FAR = 36, DEN_SLICE = 3, DEN_HURRY = 12, DEN_SHARE = 0.15;
   const createDenSite = (level, spec) => {
     const room = level.rooms.find(room => room.index === spec.index);
     const site = { spec, kind: spec.kind, room, ceiling: room.ceiling, ready: null, den: null, near: false, inside: false, warming: false, foundUntil: 0 };
     if (!site.room) throw new Error(`No HQ room ${spec.index}`);
-    site.ready = BL.doorReady.create({ code: spec.code, scope: "hub", steps: (slice) => spec.kind === "office" ? officeSteps(site, slice) : denSteps(site, slice) });
+    const steps = spec.kind === "office" ? officeSteps : spec.kind === "bedroom" ? bedroomSteps : denSteps;
+    site.ready = BL.doorReady.create({ code: spec.code, scope: "hub", steps: (slice) => steps(site, slice) });
     return site;
   };
   // Where a point stands in the room's frame (`DEN_AT`: x across, z toward the window), and whether it is inside the
@@ -2492,6 +2504,75 @@
     }
     site.den = office;
   };
+  // HQ room 4. The wardrobe slides along the right wall and the portrait turns about its window-side edge.
+  // The room's own mattress, doorway and sleep routes are unchanged.
+  const assembleBedroom = (B, room) => {
+    const yaw = Math.PI - room.angle, c = Math.cos(yaw), s = Math.sin(yaw);
+    const group = createNode({ position: { x: room.x, y: room.floor, z: room.z }, rotation: { x: 0, y: yaw, z: 0 }, visible: false });
+    const nodes = [];
+    const part = (geometry, at, extra) => {
+      const node = createNode({ geometry, position: at ? { x: at.x, y: at.y, z: at.z } : { x: 0, y: 0, z: 0 }, rotation: extra && extra.rotation ? extra.rotation : { x: 0, y: extra && extra.yaw || 0, z: 0 }, sightHidden: true, visible: !extra || extra.visible !== false });
+      addChild(group, node);
+      if (!extra || !extra.cut) nodes.push(node);
+      return node;
+    };
+    // The cutaway slices the shell and hides the other nodes whole.
+    for (const wall of B.walls) part(wall.geometry, null, { rotation: wall.rotation, cut: true });
+    part(B.ceiling.geometry, null, { rotation: B.ceiling.rotation, cut: true });
+    part(B.floor.geometry, null, { rotation: B.floor.rotation, cut: true });
+    part(B.furniture);
+    const fine = part(B.fine);
+    for (const pic of B.canvases) part(pic.geometry, pic.at, { yaw: pic.yaw });
+    const wardrobeDoor = part(B.wardrobeDoor, B.wardrobeAt, { yaw: B.wardrobeYaw });
+    const portrait = part(B.portrait, B.portraitAt, { yaw: B.portraitYaw });
+    const portraitArt = createNode({ geometry: B.portraitArt, sightHidden: true });
+    addChild(portrait, portraitArt);
+    nodes.push(portraitArt);
+    const flap = part(B.flap.geometry, B.flap.at, { yaw: B.flap.yaw });
+    const bedroom = {
+      room, group, nodes, fine, c, s, shown: false, everShown: false, picks: [],
+      wardrobeDoor, wardrobeOpen: false, wardrobeAmount: 0, wardrobeAt: B.wardrobeAt,
+      wardrobeAxis: B.wardrobeAxis, wardrobeTravel: B.wardrobeTravel, wardrobePick: null,
+      portrait, portraitArt, portraitOpen: false, portraitAmount: 0, portraitAt: B.portraitAt,
+      portraitYaw: B.portraitYaw, portraitAngle: B.portraitAngle, portraitHalf: B.portraitHalf, portraitPick: null,
+      flap, flapText: B.flap.text, flapFrame: B.flap.frame, flapAt: -1, paintFlap: B.paintFlap
+    };
+    // The pick nodes stand off the graph in island coordinates. The two moving targets follow their panels
+    // so the same panel can be poked again after it opens.
+    const toWorld = (x, y, z) => ({ x: room.x + c * x + s * z, y: room.floor + y, z: room.z - s * x + c * z });
+    for (const pick of B.picks) {
+      const at = toWorld(pick.at.x, pick.at.y, pick.at.z);
+      const node = createNode({ position: at, geometry: PICK_GEOMETRY });
+      BL.scene.updateWorld(node);
+      const target = { kind: "piece", piece: pick.piece, variant: 0, bedroom, x: at.x, y: at.y, z: at.z, next: 0, weaponType: "none" };
+      addTarget(node, target, { radius: pick.radius });
+      const sphere = { piece: pick.piece, node, target, local: { ...pick.at }, x: at.x, y: at.y, z: at.z };
+      bedroom.picks.push(sphere);
+      if (pick.piece === "hodlWardrobe") bedroom.wardrobePick = sphere;
+      else if (pick.piece === "hodlPortrait") bedroom.portraitPick = sphere;
+    }
+    addChild(root, group);
+    placed.push(group);
+    BL.scene.updateWorld(group);
+    return bedroom;
+  };
+  const bedroomSteps = function* (site, slice) {
+    const B = BL.headquartersBedroom, { pause } = BL.buildTasks;
+    B.fit(site.room);
+    const baked = yield* B.build.steps(slice);
+    const bedroom = assembleBedroom(baked, site.room);
+    const meshes = new Set(), stack = [bedroom.group];
+    while (stack.length) {
+      const node = stack.pop();
+      if (node.geometry) meshes.add(node.geometry);
+      for (const child of node.children) stack.push(child);
+    }
+    for (const geometry of meshes) {
+      renderer.prepareGeometry(geometry);
+      yield* pause(slice);
+    }
+    site.den = bedroom;
+  };
   // Far from the room this is one distance check a frame. Near it, the room is readied until it is up; once up it is
   // drawn, its board watched and its things moved only while it is in view. The turtle's walk is read from the clock,
   // so he is where he should be whenever he is seen again, and the small things on the desk and in the tank are drawn
@@ -2534,6 +2615,7 @@
       }
       if (!viewed) continue;
       if (site.kind === "office") { animateOffice(den); continue; }
+      if (site.kind === "bedroom") { animateBedroom(site, den, dt); continue; }
       animateDen(site, den, dt);
     }
   };
@@ -2544,6 +2626,58 @@
     office.dial.rotation.y = ringing ? now * 9 : 0;
     office.handset.position.y = office.handsetRest + (ringing ? 0.045 + Math.sin(now * 28) * 0.012 : 0);
     office.handset.rotation.z = ringing ? Math.sin(now * 22) * 0.08 : 0;
+  };
+  // The spheres are off the graph, so a moving panel's pick needs the same room-to-island turn as its mesh.
+  const moveBedroomPick = (bedroom, pick, x, z) => {
+    const room = bedroom.room, p = pick.node.position;
+    pick.local.x = x;
+    pick.local.z = z;
+    p.x = pick.x = pick.target.x = room.x + bedroom.c * x + bedroom.s * z;
+    p.z = pick.z = pick.target.z = room.z - bedroom.s * x + bedroom.c * z;
+    BL.scene.updateWorld(pick.node);
+  };
+  const animateBedroom = (site, bedroom, dt) => {
+    const room = site.room;
+    bedroom.fine.visible = Math.hypot(camera.position.x - room.x, camera.position.y - room.floor, camera.position.z - room.z) < HQ_DETAIL[renderer.quality].fine;
+
+    const wardrobeGoal = bedroom.wardrobeOpen ? 1 : 0;
+    if (bedroom.wardrobeAmount !== wardrobeGoal) {
+      const amount = wardrobeGoal + (bedroom.wardrobeAmount - wardrobeGoal) * Math.exp(-8 * dt);
+      bedroom.wardrobeAmount = Math.abs(amount - wardrobeGoal) < 0.001 ? wardrobeGoal : amount;
+      const p = bedroom.wardrobeDoor.position, axis = bedroom.wardrobeAxis;
+      p[axis] = bedroom.wardrobeAt[axis] + bedroom.wardrobeTravel * bedroom.wardrobeAmount;
+      moveBedroomPick(bedroom, bedroom.wardrobePick, p.x + 0.09, p.z);
+    }
+
+    const portraitGoal = bedroom.portraitOpen ? 1 : 0;
+    if (bedroom.portraitAmount !== portraitGoal) {
+      const amount = portraitGoal + (bedroom.portraitAmount - portraitGoal) * Math.exp(-7 * dt);
+      bedroom.portraitAmount = Math.abs(amount - portraitGoal) < 0.001 ? portraitGoal : amount;
+      const yaw = bedroom.portraitYaw + bedroom.portraitAngle * bedroom.portraitAmount;
+      bedroom.portrait.rotation.y = yaw;
+      const c = Math.cos(yaw), s = Math.sin(yaw), hinge = bedroom.portraitAt;
+      moveBedroomPick(bedroom, bedroom.portraitPick,
+        hinge.x - c * bedroom.portraitHalf + s * 0.073,
+        hinge.z + s * bedroom.portraitHalf + c * 0.073);
+    }
+
+    // No queue of missed blocks. The first frame back in view reads the current tip, or the live notice
+    // if it has not expired. Four pictures over 0.6 s, then no canvas work until the text changes. The feed
+    // forgets its height while it is off or the tab is hidden, so dashes stand for no height.
+    const height = BL.mempool ? BL.mempool.state.height : 0;
+    const text = now < site.foundUntil ? "NEW BLOCK" : height > 0 ? String(height) : "---------";
+    if (text !== bedroom.flapText) {
+      bedroom.flapText = text;
+      bedroom.flapAt = now;
+      bedroom.flapFrame = -1;
+    }
+    if (bedroom.flapFrame < 3) {
+      const frame = Math.min(3, Math.max(0, Math.floor((now - bedroom.flapAt) / 0.2)));
+      if (frame !== bedroom.flapFrame) {
+        bedroom.flapFrame = frame;
+        bedroom.paintFlap(text, frame / 3);
+      }
+    }
   };
   const animateDen = (site, den, dt) => {
     const room = site.room, D = BL.headquartersDen;
@@ -2700,7 +2834,8 @@
       const bedding = LAZY_BEDDING ? headquartersModels.mattressPlaceholder(cave, sign.geometry.roomLifehashSign.hash) : geometry.mattress;
       mattresses.push({
         roomIndex: i, basement: level === basement, corner: "rear-left", room: cave, node, ...bedding,
-        x: node.position.x, y: cave.floor, z: node.position.z, sr: -sx, cr: cx, sleeper: null, sleep: dimensions,
+        x: node.position.x, y: cave.floor, z: node.position.z, sr: -sx, cr: cx, sleeper: null,
+        sleep: claim?.headboard ? { ...dimensions, wallInset: dimensions.wallInset - claim.headboard } : dimensions,
         collisionBoxes: new Float64Array([-dimensions.width / 2, 0, -dimensions.depth / 2, dimensions.width / 2, dimensions.surface, dimensions.depth / 2,
         -0.45, dimensions.surface, dimensions.pillowZ - 0.25, 0.45, dimensions.pillowTop, dimensions.pillowZ + 0.25]),
         walkAt: { x: node.position.x + cx * side, y: cave.floor, z: node.position.z + sx * side }
@@ -6328,6 +6463,8 @@
         const site = headquarters.denSite, den = site.den;
         site.foundUntil = now + 10;
         if (den && den.shown) fx.burst(den.miner.x, den.miner.y, den.miner.z, 12, COIL_SPARKS, 0.8);
+        // MrHodlX's board reads NEW BLOCK for a few seconds, then the new height.
+        for (const other of headquarters.denSites) if (other.kind === "bedroom") other.foundUntil = now + 5;
       }
     }
   };
@@ -12662,6 +12799,7 @@
     const shared = { root, input, hooks, hud, game, world, renderer, camera, overlay: ctx.overlay, overlayVisible: matrixOverlayVisible, zzzVisible: sleepMarksVisible, tickerAt: TICKER_AT, buildSpots: buildSpotsList, walkIn: WALK_IN, clampDrag, viewYaw: PILE_VIEW.yaw, bedrolls, pileScale: PILE_SCALE, pileY: ALTAR_HEIGHT + 0.02, matrixLivingPile: true, onLayout: layoutPile, crateRadius: () => Math.max(4.4, altar.platformRadius + 0.8), groundAt: playerSupportAt, petLanding, ceilingAt, wanderSpot, walkable, flyable, glideJetCeiling, useNear, abyssAt, abyssRespawnY: ABYSS_RESPAWN_Y, seaY: SEA_Y, jetpackAllowed, reticleTarget, phase: () => phase };
     shared.ladders = headquarters.ladders;
     shared.lounge = headquarters.lounge;
+    shared.headCeiling = (x, z, feet) => ceilingAt(x, z, feet + 0.02, null, false, false);
     shared.weaponsEnabled = true;
     shared.jetpackRefills = cave => !(cloudHopper?.active && cave === cloudHopper.actor);
     shared.jetpackLiftOnly = cave => !!cloudHopper?.active && cave === cloudHopper.actor;
