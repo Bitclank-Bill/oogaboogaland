@@ -65674,9 +65674,10 @@ const pokerLedgerChecks = (BL) => {
   // The figures CBO and Treasury publish, to the billion. A carver skips a character it has no glyph for, so a sum could
   // lose its dollar sign without a word.
   const flaps = D.flaps || [], shown = flaps.map(f => f.join(" "));
+  const carved = ch => { try { return BL.pokerRailway.carving(ch, 1, "#ffffff").verts.length > 0; } catch { return false; } };
   record("Station 21 timetable: five stops of public debt match Treasury and CBO, 2036 is marked a forecast, and every letter can be carved",
     ["2001 $3.3T", "2008 $5.8T", "2020 $21.0T", "2026 $32.4T", "2036 $56.2T"].every((s, i) => shown[i]?.startsWith(s) && shown[i].includes("CBO") === (i === 4)) &&
-    shown[5] === "CAN YOU STOP THIS TRAIN?" && shown.length === 6 && [...shown.join("")].every(ch => ch === " " || BL.hubModels.SIGN_GLYPHS[ch]) &&
+    shown[5] === "CAN YOU STOP THIS TRAIN?" && shown.length === 6 && [...shown.join("")].every(ch => ch === " " || carved(ch)) && !carved("€") &&
     [3339, 5809, 21019, 32425, 56152].every((v, i) => Math.round(L.stops[i][1]) === v), JSON.stringify(shown));
   record("Station 21 tickets: Ada's six fixes each lead to a different car that has a machine",
     D.stamps?.length === 6 && new Set(D.stamps.map(s => s[1])).size === 6 && D.stamps.every(([name, car]) => name && car >= 1 && car <= 11), JSON.stringify(D.stamps));
