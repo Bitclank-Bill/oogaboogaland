@@ -710,6 +710,9 @@
       return { stream, track };
     };
     const hold = ({ stream, track }) => {
+      // A successful capture consumes the pending choice. Later joins read the shared preference
+      // afresh or use the system default if storage was unavailable.
+      nextInput = null;
       mic = { stream, track };
       stats.captured++;
       startMeter(stream);
