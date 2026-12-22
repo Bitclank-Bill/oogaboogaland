@@ -22105,6 +22105,19 @@ const hubArrival = { name: "hub initial bed occupancy", why: "regression: initia
   })()`);
   record("hub arrival: HQ and basement beds each belong to at most one Ooga, with separate sleeping bodies", state.failures.length === 0 && traffic.fixed, JSON.stringify({ ...state, traffic }));
 } };
+const hubFirstBedRoute = { name: "hub first bed route", why: "rule: the bed route graph waits for the first trip to or from a bed, and a game's ring standing across the meadow then must not break it", run: async b => {
+  const state = await b.evaluate(`(() => {
+    const B = __ooga, H = BL.scenes.hub.debug, S = B.headquarters.sleepNavigation, waiting = S.nodeCount === 0;
+    const bed = B.headquarters.mattresses[0], apron = B.island.mouths.find(m => m.id === B.island.headquarters.ramps[0].id).apron;
+    const route = () => { try { return !!S.route(apron.x, 0, apron.z, bed, true, apron.x, apron.z); } catch (error) { return error.message; } };
+    try {
+      H.setGameMode(true); H.delayGameRing(0); B.advance(2, 1 / 30);
+      return { waiting, during: route(), linked: S.nodeCount };
+    } finally { H.setGameMode(false); B.advance(1.5, 1 / 30); }
+  })()`);
+  record("hub first bed route: the graph is left out of the boot and links whole on the first trip, even inside a game's ring",
+    state.waiting && state.during === true && state.linked > 0, JSON.stringify(state));
+} };
 const hubWorkingArrival = { name: "hub working arrival", why: "regression: working Oogas must begin at their banana pile places instead of inheriting a sleeping pose underground", run: async b => {
   const state = await b.evaluate(`(() => {
     const B = __ooga, actors = B.crew.list;
@@ -34877,7 +34890,7 @@ scene("hub", { label: "Merge Rock", query: "hour=0&pos=0", steps: [{
 scene("hub", { opts: !ONLY || onlyMatches(hubArrival.name) ? { initScript: `(${hubSleepWire.toString()})()` } : {}, steps: [hubArrival, { name: "work movement lab lanes 20Hz and 60Hz", why: "regression: work walkers left their facing-right side of the lab lane", run: labLanes }, donation("hub"), hubWalking, hudVisit, hubKeptDelivery, hubMapNavigation, hubRainforestSteps, hubRoutes, hubGrounding, hubCloudCamera, hubCloudFraming, hubKeypadRedirect, trip("hub")] });
 // These steps set Oogas' states or activity by hand and expect the crew to show them at once: the page crew's own
 // routine, which runs with `islandworld=0` (and in tabs from before the island world), not the world's.
-scene("hub", { label: "crew by hand", query: "islandworld=0", steps: [hubSeparateBodies, hubFall, trip("hub"), factoryActivityRouting] });
+scene("hub", { label: "crew by hand", query: "islandworld=0", steps: [hubFirstBedRoute, hubSeparateBodies, hubFall, trip("hub"), factoryActivityRouting] });
 scene("hub", { label: "full bedrooms", query: "islandworld=0", opts: { initScript: `(${overflowCast.toString()})()` }, steps: [hubLiveWake] });
 // The same ownership contract exercises complete destruction on memory-limited devices.
 // A released hub's return enters in slices (`enterSteps`), one at boot or with no slicing in one go (`enter`): the same
@@ -61290,6 +61303,20 @@ ${extract("buildRigPart", "    const LINE_CORNERS =")}
     before.plainCount > 0 && before.plainCount < before.count && before.plainCount === after.plainCount &&
     before.data.length === after.data.length && before.data.every((v, i) => v === after.data[i]) &&
     before.indices.length === after.indices.length && before.indices.every((v, i) => v === after.indices[i]));
+  // A packed mesh's fields are rewritten only where a face differs from the last: none may linger on the next, and a
+  // colour with a fourth, non-byte entry comes from its own store.
+  const varied = [{}, { water: true }, { water: "lava", emissive: .5 }, { road: true }, { emissive: .9 }, {}, { matrixCave: 2, emissive: .25 }, { lake: true }, { color: [7, 9, 11, -1] }];
+  const lost = [];
+  for (const [form, extra] of [["flat", {}], ["smooth", { smooth: true }], ["voxel", { voxel: [1, 0, 0, 0] }], ["gloss", { gloss: true }]]) {
+    const make = () => ({ ...extra, verts: fan.verts.concat(.5, .25, 0), faces: Array.from({ length: 96 }, (_, i) =>
+      ({ i: i % 4 ? [0, 1, 2, 3] : [0, 1, 4], color: [i, 90, 255 - i], ...(i % 7 ? null : { glossScale: .5 }), ...varied[i % varied.length] })) });
+    const packed = compact.pack(make(), { immutable: true, renderOnly: true });
+    for (const cache of [false, true]) {
+      const a = writers.buildMeshPart(make(), null, false, cache), b = writers.buildMeshPart(packed, null, false, cache);
+      if (!compact.storageOf(packed) || a.plainCount !== b.plainCount || Buffer.compare(Buffer.from(a.data), Buffer.from(b.data)) || a.indices.join() !== b.indices.join()) lost.push([form, cache]);
+    }
+  }
+  record("mesh staging: a packed mesh uploads the bytes of its plain faces, each with its own material and colour", !lost.length, JSON.stringify(lost));
   // The small floor mesh shares the near mesh's vertex buffer. Its first
   // vertex can push the combined index range past the 16-bit restart value.
   writerContext.crowdEnabled = true;
