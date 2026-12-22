@@ -1122,7 +1122,7 @@
           const followView = pilot.closeWanted || pilot.aiming;
           if (followView) { seat.ry = pilot.orbit.yaw + Math.PI; turnChair(); }
           actor.root.rotation.y = seat.ry; actor.parts.head.rotation.y = 0;
-          if (BL.models.deepBody(actor) || BL.crew.appleRig(actor)) {
+          if (BL.models.deepBody(actor) || BL.crew.shellRig(actor)) {
             actor.root.position.x = seat.x + .405 * Math.sin(seat.ry);
             actor.root.position.z = seat.z + .405 * Math.cos(seat.ry);
           }

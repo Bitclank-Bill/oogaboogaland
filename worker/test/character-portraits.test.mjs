@@ -153,6 +153,7 @@ const portraitClient = () => {
   document.createElement = canvas;
   const window = { BL: { oogaChatFaces: { cells: { alice: 0, zoe: 1 }, size: 80, columns: 8, fallback: 2 } } };
   const context = { window, document, Image, Date: { now: () => clock.at }, AbortController };
+  runInNewContext(readFileSync(new URL("../../src/js/character-fits.js", import.meta.url), "utf8"), context);
   runInNewContext(readFileSync(new URL("../../src/ooga-chat/ooga-chat-portraits.js", import.meta.url), "utf8"), context);
   return { clock, images, canvas, context, document, BL: window.BL, portraits: window.BL.oogaChatPortraits };
 };

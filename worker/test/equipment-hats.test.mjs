@@ -65,7 +65,7 @@ const fixture = (options = {}) => {
     vm.runInContext(source, context);
   }
   vm.runInContext("BL.characters.add({handle:'Normal',joined:1,lastCommit:1}); BL.characters.add({handle:'Slim',joined:1,lastCommit:1,look:{build:'slim'}})", context);
-  for (const name of ["roster-panel", "contributors", "equipment-hats"]) script(name);
+  for (const name of ["roster-panel", "contributors", "character-fits", "equipment-hats"]) script(name);
   if (options.registry) {
     context.registry = JSON.stringify(options.registry);
     vm.runInContext("{ const r=JSON.parse(registry); BL.equipmentHats.register(r.items,r.revisions); }", context);

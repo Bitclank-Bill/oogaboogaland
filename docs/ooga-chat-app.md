@@ -662,9 +662,10 @@ to a HEAD, on a page the service worker does not keep) offers Reload.
 The apple portrait for `w-s-bitcoin` shows the whole standing character, from leaf to shoes.
 The island draws it from the character template in `hud.js` and caches it per template.
 Standalone Chat uses `src/ooga-chat/art/w-s-bitcoin.png` because the portrait sheets
-can predate the published model. Refresh that transparent 80 px image with
-`BL.hud.renderFaceIcon` at 1× from the published character when the design changes.
-The current image uses `w-s-bitcoin/ooga-characters` at `cf3593dd427b`.
+can predate the published model. Its source is `character/w-s-bitcoin/portrait.png`
+in `w-s-bitcoin/ooga`. Refresh that transparent 80 px image there with
+`BL.hud.renderFaceIcon` at 1× and [sync the reviewed copy](character-repos.md#reviewed-offline-copies).
+The original image was rendered from `w-s-bitcoin/ooga-characters` at `cf3593dd427b`.
 Both clients use the apple for its character and for the matching GitHub account
 when the room supplies no character. Other accounts keep their usual portraits.
 
