@@ -17,7 +17,7 @@
 // names (the players it meets: the whole list would grow with them), GET /api/characters/published/<digest> serves one
 // (immutable; as JSON, or under /pack/<digest> packed, character-baked.js `pack`), and the island room tells every live page of a change, which swaps that Ooga in place (character-live.js).
 
-import { revisionOf } from "./appearance-revisions.js";
+import { visibleFile, visibleRevisions } from "./appearance-revisions.js";
 import { MAIN_ROOM_PATH, MAIN_ROOM_BYTES, parseMainRoom, publishRoom, reserveRoom, releaseRoom, inactiveRooms, roomKeys, roomRows } from "./main-room.js";
 import { equipmentWardrobe } from "./equipment-wardrobe.js";
 import { OUTFITS_PATH, OUTFITS_BYTES, OUTFITS_MAX, parseOutfits } from "./repository-outfits.js";
@@ -43,7 +43,12 @@ const CAST = new Map(CAST_ROWS.map((row) => [row.handle.toLowerCase(), row]));
 
 export const characterReposEnabled = (env) => !!env.DB && env.CHARACTER_REPOS === "1";
 
-const clearLists = () => Promise.all([LIST_KEY, MOVEMENT_LIST].map(key => caches.default.delete(key).catch(() => false)));
+const clearLists = () => typeof caches !== "undefined" && Promise.all([LIST_KEY, MOVEMENT_LIST, LIST_KEY + "?worn=1"].map(key => caches.default.delete(key).catch(() => false)));
+export const invalidateFiles = async digests => {
+  if (typeof caches === "undefined") return;
+  await Promise.all(digests.flatMap(digest => ["json", "pack"].map(format =>
+    caches.default.delete(new Request(LIST_KEY + "/" + format + "/" + digest)).catch(() => false))));
+};
 const refusal = (message) => Object.assign(new Error(message), { refusal: true });
 
 // GitHub's limit on the island's one token is everyone's: once it says so, no read asks again until it lifts.
@@ -61,6 +66,7 @@ const ask = async (url, init) => {
 // Where a published file's bytes are: the bucket by digest, or the row itself (an older row, or no bucket bound).
 const fileKey = (digest) => `published/${digest}.json.gz`, EMPTY = new Uint8Array(0);
 const deleteFiles = async (env, digests) => {
+  await invalidateFiles(digests);
   if (env.CHARACTERS && digests.length) await env.CHARACTERS.delete(digests.map(fileKey));
 };
 // One left behind by a replacement or a withdrawal is never served again, so a failure there is let be.
@@ -70,7 +76,7 @@ const dropUnnamed = async (env, digest) => {
   if (!await env.DB.prepare("SELECT 1 FROM character_published WHERE digest = ?").bind(digest).first()) await dropFiles(env, [digest]);
 };
 /** The statement that lists an account's files' digests. */
-export const publishedDigests = (env, playerId) => env.DB.prepare("SELECT digest FROM character_published WHERE player_id = ?").bind(playerId);
+export const publishedDigests = (env, playerId) => env.DB.prepare("SELECT handle, digest FROM character_published WHERE player_id = ?").bind(playerId);
 /** An account's files, before its rows go with it (api.js): the rows are all that names them, so a failure throws and
  *  the account stays to be deleted again. */
 export const forgetFiles = async (env, playerId) => {
@@ -358,7 +364,11 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
               // Record a receipt in the same transaction as the actual publication, not for a webhook or an
               // unchanged file. Recheck the row inside the write to handle a push and a sweep racing, and the block, which
               // a moderator may have set since `heldBack`.
+              // The bucket still drops a replaced object. Keep just the prior
+              // compressed copy in the bounded D1 slot, in this same batch.
               const packed = await gzip(text);
+              const prior = old && env.CHARACTERS ? await env.CHARACTERS.get(fileKey(old.digest)) : null;
+              const bytes = prior && new Uint8Array(await prior.arrayBuffer());
               if (env.CHARACTERS) await env.CHARACTERS.put(fileKey(digest), packed);
               const url = `https://github.com/${repo.split("/").map(encodeURIComponent).join("/")}/commit/${sha}`;
               const result = await env.DB.batch([
@@ -377,6 +387,9 @@ export const syncRepository = async (env, player, { force = false, tell = tellRo
                   SELECT ?1, ?2, 1 WHERE changes() > 0 ON CONFLICT(player_id) DO UPDATE
                   SET publish_count = CASE WHEN publish_day = ?2 THEN publish_count + 1 ELSE 1 END, publish_day = ?2`).bind(playerId, today()),
                 ...retainNoticeStatements(env.DB, playerId, now),
+                ...(!bytes || bytes.length > 1900000 ? [] : [env.DB.prepare(`UPDATE appearance_previous SET data = ?1
+                  WHERE kind = 'character' AND subject = ?2 AND player_id = ?3 AND digest = ?4 AND length(data) = 0`)
+                  .bind(bytes, handle, playerId, old.digest)]),
               ]).catch(async (e) => { await dropUnnamed(env, digest).catch(() => {}); throw e; });
               if (result[1].meta.changes) {
                 // A withdrawal and a replacement body in one push need one notice.
@@ -914,12 +927,17 @@ const roomList = async (env, ctx, revisions) => {
     ctx.waitUntil(refresh().catch(() => {}));
   }
   const rooms = [];
+  const layouts = await visibleRevisions(env.DB, results.filter(row => row.login && row.layout)
+    .map(row => ({ kind: "room", subject: row.room_key, token: row.token, layout: row.layout })));
+  const byDoor = new Map(layouts.map(row => [row.subject, row]));
   const available = results.length >= roomKeys.length ? await inactiveRooms(env) : null;
   for (const row of results) if (row.login) {
-    const entry = { key: row.room_key, owner: row.login, layout: JSON.parse(row.layout) };
-    if (revisions && row.layout) {
-      entry.revision = await revisionOf({ ...row, kind: "room", subject: row.room_key });
-      entry.ownerKey = row.token;
+    const shown = byDoor.get(row.room_key);
+    const entry = { key: row.room_key, owner: row.login, layout: shown?.layout ? JSON.parse(shown.layout) : null };
+    if (revisions && shown) {
+      entry.revision = shown.revision;
+      entry.ownerKey = shown.token;
+      entry.revoked = shown.revoked;
     }
     const vacant = available?.get(row.room_key);
     if (row.expires_at) Object.assign(entry, { expiresAt: row.expires_at, waiting: !!row.waiting, occupant: row.occupant });
@@ -930,11 +948,12 @@ const roomList = async (env, ctx, revisions) => {
   return json({ rooms, now, keys }, 200, { "cache-control": "no-store" });
 };
 
-// Public: what is published, at the edge for LIST_S, and one published file by its digest, for good.
+// Bytes at a digest are immutable, permission to serve them is rechecked.
+const FILE_CACHE = "private, no-cache, must-revalidate, immutable";
 const handlePublished = async (request, env, url, ctx) => {
   if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "method not allowed" }, 405, { allow: "GET, HEAD" });
   const digest = url.pathname.slice("/api/characters/published/".length).replace(/^(?:json|pack)\//, ""), packed = url.pathname.startsWith("/api/characters/published/pack/");
-  // Only what the edge does not hold costs a read here, and an address gets so many a minute.
+  // A public file still needs authority on an edge hit.
   const spend = () => allowed(env.CHARACTER_READ_LIMITER, clientIp(request));
   const revisions = url.searchParams.get("revisions") === "1";
   if (url.pathname === "/api/characters/published" && url.searchParams.get("rooms") === "1") {
@@ -965,21 +984,26 @@ const handlePublished = async (request, env, url, ctx) => {
   // for motion and companions with the same cast or bounded set of encountered players.
   const motion = url.searchParams.get("movements") === "1";
   const columns = "handle, digest, body, movements, pets, (SELECT token FROM appearance_owners WHERE player_id = character_published.player_id) AS token";
-  const listing = results => Promise.all(results.map(async row => {
-    const { handle, digest, body, movements, pets, token } = row, entry = { handle, digest, body };
-    if (motion) Object.assign(entry, { movements, pets });
-    if (revisions) {
-      entry.revision = await revisionOf({ ...row, kind: "character", subject: handle });
-      entry.ownerKey = token;
+  const listing = async results => {
+    const characters = [], revoked = [];
+    const rows = await visibleRevisions(env.DB, results.map(row => ({ ...row, kind: "character", subject: row.handle })));
+    for (const row of rows) {
+      const { subject: handle, digest, body, movements, pets, token, revision } = row;
+      if (row.revoked) revoked.push({ handle, revision: row.revoked });
+      if (!digest) continue;
+      const entry = { handle, digest, body };
+      if (motion) Object.assign(entry, { movements, pets });
+      if (revisions) Object.assign(entry, { revision, ownerKey: token });
+      characters.push(entry);
     }
-    return entry;
-  }));
+    return { standard: baked.STANDARD, characters, ...(revisions ? { revoked } : null) };
+  };
   if (url.pathname === "/api/characters/published" && url.searchParams.has("handles")) {
     const handles = [...new Set(url.searchParams.get("handles").toLowerCase().split(","))];
     if (handles.length > ASK_MAX || !handles.every((h) => NAME.test(h))) return json({ error: "bad handles" }, 400);
     if (!(await spend())) return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
     const { results } = await env.DB.prepare(`SELECT ${columns} FROM character_published WHERE handle IN (${handles.map(() => "?").join(",")})`).bind(...handles).all();
-    return json({ standard: baked.STANDARD, characters: await listing(results) }, 200, { "cache-control": "no-store" });
+    return json(await listing(results), 200, { "cache-control": "no-store" });
   }
   if (url.pathname === "/api/characters/published") {
     const key = motion ? MOVEMENT_LIST : LIST_KEY;
@@ -987,17 +1011,23 @@ const handlePublished = async (request, env, url, ctx) => {
     if (hit) return hit;
     const { results } = await env.DB.prepare(`SELECT ${columns} FROM character_published
       WHERE handle IN (SELECT value FROM json_each(?)) ORDER BY handle`).bind(JSON.stringify(CAST_ROWS.map((row) => row.handle))).all();
-    if (revisions) return json({ standard: baked.STANDARD, characters: await listing(results) }, 200, { "cache-control": "no-store" });
-    const reply = json({ standard: baked.STANDARD, characters: await listing(results) }, 200, { "cache-control": `public, max-age=${LIST_S}` });
+    if (revisions) return json(await listing(results), 200, { "cache-control": "no-store" });
+    const reply = json(await listing(results), 200, { "cache-control": `public, max-age=${LIST_S}` });
     ctx?.waitUntil(caches.default.put(key, reply.clone()).catch(() => {}));
     return reply;
   }
   if (!DIGEST.test(digest)) return json({ error: "not found" }, 404);
+  if (!(await spend())) return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
+  const file = await visibleFile(env.DB, digest);
+  if (!file) return json({ error: "not found" }, 404);
   const cache = new Request(`https://characters.invalid/published/${packed ? "pack" : "json"}/${digest}`);
   const hit = await caches.default.match(cache);
-  if (hit) return hit;
-  if (!(await spend())) return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
-  const row = await env.DB.prepare("SELECT data FROM character_published WHERE digest = ? LIMIT 1").bind(digest).first();
+  if (hit) {
+    const response = new Response(hit.body, hit);
+    response.headers.set("cache-control", FILE_CACHE);
+    return response;
+  }
+  const row = await file.first();
   if (!row) return json({ error: "not found" }, 404);
   let data = new Uint8Array(row.data);
   if (!data.length) {
@@ -1011,7 +1041,7 @@ const handlePublished = async (request, env, url, ctx) => {
   // that would not unpack to the same bytes has no packed copy, and its JSON answers there too.
   const whole = packed ? await new Response(jsonBody).json() : null, small = whole && baked.pack(whole);
   const reply = new Response(small ? await gzip(small) : whole ? JSON.stringify(whole) : jsonBody, { headers: { "content-type": small ? "application/octet-stream" : "application/json; charset=utf-8",
-    "cache-control": "public, max-age=31536000, immutable", "x-content-type-options": "nosniff" } });
+    "cache-control": FILE_CACHE, "x-content-type-options": "nosniff" } });
   // A day at the edge, not for good, so one a moderator took off the island is soon nowhere on it.
   const held = new Response(reply.clone().body, reply);
   held.headers.set("cache-control", "public, max-age=86400");

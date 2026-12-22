@@ -31,7 +31,10 @@ WHEN NEW.digest <> OLD.digest OR NEW.movements IS NOT OLD.movements OR NEW.pets 
 BEGIN
   DELETE FROM appearance_previous WHERE kind = 'character' AND subject = OLD.handle;
   INSERT INTO appearance_previous(kind, subject, player_id, digest, body, movements, pets, data, expires)
-    VALUES ('character', OLD.handle, OLD.player_id, OLD.digest, OLD.body, OLD.movements, OLD.pets, OLD.data, unixepoch() + 604800);
+    SELECT 'character', OLD.handle, OLD.player_id, OLD.digest, OLD.body, OLD.movements, OLD.pets, OLD.data, unixepoch() + 604800
+    WHERE OLD.player_id = NEW.player_id AND OLD.handle = NEW.handle
+      AND (OLD.movements IS NULL OR NEW.movements IS NOT NULL)
+      AND (OLD.pets IS NULL OR NEW.pets IS NOT NULL);
 END;
 CREATE TRIGGER appearance_withdraw AFTER DELETE ON character_published BEGIN
   DELETE FROM appearance_previous WHERE kind = 'character' AND subject = OLD.handle;
@@ -73,3 +76,4 @@ DROP TABLE character_reports;
 ALTER TABLE scoped_reports RENAME TO character_reports;
 CREATE INDEX character_reports_reporter ON character_reports(reporter_id, created_at);
 CREATE INDEX character_reports_created ON character_reports(created_at);
+CREATE INDEX appearance_previous_digest ON appearance_previous(digest);

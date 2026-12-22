@@ -9,11 +9,12 @@
 //                                     the island and publish no more of it: it wears the default Ooga), `unblock`, `ban`
 //                                     (out of the island at once and no more signing in), `unban`, `dismiss` (its
 //                                     reports), `pause` and `resume` (`what`: `joining` or `publishing`).
-// No action here reaches another team member's account.
+// Team accounts are protected from account actions. Quarantine, rollback and
+// release act on a verified appearance only, including a team member's.
 
-import { appearances } from "./appearance-revisions.js";
+import { appearances, visibleRevisions } from "./appearance-revisions.js";
 import { roomKeys } from "./main-room.js";
-import { announce, withdrawAll } from "./character-repos.js";
+import { announce, invalidateFiles, withdrawAll } from "./character-repos.js";
 import { revokeChats } from "./chat-revoke.js";
 import { deleteAllSessions } from "./db.js";
 import { allowed, fromSite, getSessionFromRequest, json, readBody } from "./http.js";
@@ -55,18 +56,60 @@ const report = async (env, me, body, now) => {
 };
 
 const overview = async (env) => {
-  const [pauses, reports, blocks] = await Promise.all([
+  const [pauses, reports, blocks, quarantine] = await Promise.all([
     env.DB.prepare("SELECT name, paused_by AS pausedBy, paused_at AS pausedAt FROM island_pauses").all(),
     env.DB.prepare(`SELECT p.login, r.kind, r.subject, r.revision, count(*) AS reporters, group_concat(DISTINCT r.reason) AS reasons, max(r.created_at) AS newest
       FROM character_reports r JOIN players p ON p.id = r.player_id GROUP BY r.player_id, r.kind, r.subject, r.revision ORDER BY reporters DESC, newest DESC LIMIT ${LIST_MAX}`).all(),
     env.DB.prepare(`SELECT b.player_id AS id, p.login, b.reason, b.blocked_at AS blockedAt FROM character_blocks b
       LEFT JOIN players p ON p.id = b.player_id ORDER BY b.blocked_at DESC LIMIT ${LIST_MAX}`).all(),
+    env.DB.prepare(`SELECT kind, subject, revision, replacement, created_at AS createdAt
+      FROM appearance_quarantine ORDER BY created_at DESC LIMIT ${LIST_MAX}`).all(),
   ]);
-  return json({ pauses: pauses.results, reports: reports.results, blocks: blocks.results });
+  return json({ pauses: pauses.results, reports: reports.results, blocks: blocks.results, quarantine: quarantine.results });
+};
+
+const moderateAppearance = async (env, body, now) => {
+  const kind = body.room === undefined ? "character" : "room", subject = body.room ?? body.handle;
+  if (typeof subject !== "string" || !(kind === "room" ? roomKeys.includes(subject) : HANDLE.test(subject)))
+    return json({ error: "which appearance?" }, 400);
+  const db = env.DB, [current, previous] = await appearances(db, kind, subject);
+  if (body.action === "inspect") {
+    const describe = row => row && { revision: row.revision, digest: row.digest, expires: row.expires, available: row.available };
+    return json({ current: describe(current), previous: describe(previous) });
+  }
+  const changed = () => json({ error: "Check the current and previous revisions again." }, 409);
+  if (typeof body.revision !== "string" || !/^[a-f0-9]{64}$/.test(body.revision)) return changed();
+  if (body.action === "release") {
+    const result = await db.prepare("DELETE FROM appearance_quarantine WHERE revision = ? AND kind = ? AND subject = ?")
+      .bind(body.revision, kind, subject).run();
+    if (!result.meta.changes) return changed();
+  } else {
+    const target = [current, previous].find(row => row && row.revision === body.revision);
+    if (!target) return changed();
+    const rollback = body.action === "rollback";
+    if (rollback && (target !== current || !previous || previous.revision !== body.previous || !previous.available)) return changed();
+    // Pin both sides. Even a concurrent publication or handoff can never
+    // extend this decision to a new revision or another account.
+    const result = await db.prepare(`INSERT INTO appearance_quarantine(revision, player_id, kind, subject, replacement, created_at)
+      SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM appearance_owners WHERE player_id = ?2 AND token = ?7)
+        AND NOT EXISTS (SELECT 1 FROM appearance_quarantine WHERE revision = ?5)
+      ON CONFLICT(revision) DO UPDATE SET replacement = excluded.replacement, created_at = excluded.created_at`)
+      .bind(target.revision, target.player_id, kind, target.subject, rollback ? previous.revision : null, now, target.token).run();
+    if (!result.meta.changes) return changed();
+  }
+  if (kind === "character" && current) {
+    await invalidateFiles([current.digest, previous?.digest].filter(Boolean));
+    // Existing clients understand withdrawal. Revision-aware pages also
+    // refresh the decision to pick up a rollback or release.
+    const [visible] = await visibleRevisions(db, [current]);
+    await announce(env, [{ handle: current.subject, digest: visible.digest || null }]);
+  }
+  return overview(env);
 };
 
 const act = async (env, me, body, now) => {
   const { action } = body;
+  if (["inspect", "quarantine", "rollback", "release"].includes(action)) return moderateAppearance(env, body, now);
   if (action === "pause" || action === "resume") {
     if (!PAUSES.includes(body.what)) return json({ error: "pause joining or publishing" }, 400);
     if (action === "pause") await env.DB.prepare("INSERT INTO island_pauses (name, paused_by, paused_at) VALUES (?, ?, ?) ON CONFLICT(name) DO NOTHING").bind(body.what, me.id, now).run();

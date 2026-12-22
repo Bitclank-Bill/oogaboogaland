@@ -36,7 +36,7 @@ stranger who then took the old login before the cast followed. That stranger get
 | The page | Nothing. It ships the cast alone. |
 | `GET /api/characters/published` | The cast's rows alone, at the edge for 30 s. |
 | `GET /api/characters/published?handles=a,b` | What a page asks for the players it meets, one request for those of a moment, 40 handles at most, one indexed read. |
-| A character's file | In R2 (`CHARACTERS`) by its digest, a year in browsers and a day at the edge. D1 keeps the row. A replaced file is deleted. |
+| A character's file | In R2 (`CHARACTERS`) by its digest, revalidated in browsers and checked against D1 before each edge hit. Replacement deletes the old object. D1 can hold one prior version for seven days. |
 | A page's memory | The players met, with those gone forgotten past 96 (`character-live.js` `MET_KEEP`). |
 | GitHub's limit (5,000 requests an hour on one token) | One request a sign-in, then free conditional reads. Once GitHub says the limit is spent, nothing asks again until it lifts. |
 | `GET /api/profiles/sayings` | The cast's alone. |
@@ -64,6 +64,12 @@ every page and publishes no more of it (they play on as a default Ooga, or, for 
 copy of it, which only a change to the island takes out), and **Ban account**, which puts them out at
 once and refuses their next sign-in. A report alone hides nothing. A removal outlives a deleted account.
 
+A team member can also quarantine just the reported revision. This works on
+team appearances too. A new revision, sibling Oogas and other doors remain
+independent. A report from an older page may lack a verified revision.
+Inspect first. Use the observed revision, never silently substitute a newer one.
+For décor pass `{ room: key }` instead of `{ handle }`.
+
 The rest is `/api/characters/moderation` (`worker/src/character-moderation.js`). From the browser console on the island,
 signed in as a team member:
 
@@ -74,7 +80,18 @@ await moderate({ action: "pause", what: "joining" });       // no new accounts; 
 await moderate({ action: "pause", what: "publishing" });    // no new characters or changes
 await moderate({ action: "resume", what: "joining" });
 await moderate({ action: "unblock", handle: "someone" });   // also: block, ban, unban, dismiss (their reports)
+const subject = { handle: "someone" };
+const { current, previous } = await moderate({ ...subject, action: "inspect" });
+const target = { ...subject, revision: current.revision };  // verify against the report
+await moderate({ ...target, action: "quarantine" });
 ```
+
+A reviewed prior version with `previous.available` can be shown temporarily
+with `await moderate({ ...target, action: "rollback", previous: previous.revision })`.
+Its original expiry still applies. Expiry, removal or a hold on the replacement
+ends the rollback. The target stays quarantined, even on republication.
+Use `await moderate({ ...target, action: "release" })` to lift that decision.
+A 409 means check again. None of these actions edit the player's repository.
 
 ## Turning it on
 

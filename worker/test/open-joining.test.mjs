@@ -163,9 +163,92 @@ test("contract: a report follows the observed handle and extras through replacem
   assert.notEqual((await list()).find(r => r.handle === old.handle).revision, moved.revision);
   assert.equal((await report(old.revision)).status, 409);
   assert.equal((await report(moved.revision)).status, 200);
+  const target = { handle: old.handle, revision: (await list()).find(r => r.handle === old.handle).revision };
+  const act = action => call(team, env, "/api/characters/moderation", "POST", { ...target, action, previous: moved.revision });
+  assert.equal((await act("quarantine")).status, 200);
+  assert.deepEqual(await list(), [second]);
+  assert.equal((await act("rollback")).status, 200);
+  assert.deepEqual((await list()).find(r => r.handle === old.handle), moved);
+  DB.raw.exec("UPDATE character_published SET pets = NULL WHERE handle = 'newcomer'");
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM appearance_previous").get().n, 0);
   await deletePlayer(DB, me.id);
   for (const table of ["appearance_previous", "appearance_owners", "character_reports"])
     assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM " + table).get().n, 0);
+});
+
+test("rule: quarantine and bounded rollback apply to the observed appearance, including a moderator, through cache hits and deletion", async t => {
+  const { DB, env: base, state, get, me, told, files } = repository(t, { bucket: true });
+  const env = { ...base, SITE_ORIGIN: SITE, TEAM_IDS: "501,900" }, saved = globalThis.fetch;
+  const team = await signIn(env, "keeper", 900), player = await signIn(env, "bystander", 502);
+  globalThis.fetch = saved;
+  const moderate = (action, fields = {}, who = team) => call(who, env, "/api/characters/moderation", "POST", { handle: "newcomer", action, ...fields });
+  const list = async () => (await get("/api/characters/published?handles=newcomer&movements=1&revisions=1")).json();
+  await syncRepository(env, me);
+  const before = (await list()).characters[0], text = state.text;
+  state.head++; state.text = character("newcomer", "later");
+  await syncRepository(env, me);
+  const after = (await list()).characters[0], target = { revision: after.revision }, file = format => get("/api/characters/published/" + format + "/" + after.digest);
+  assert.notEqual(before.digest, after.digest);
+  assert.equal((await moderate("quarantine", target, player)).status, 404);
+  assert.equal((await moderate("quarantine", target)).status, 200);
+  assert.deepEqual(told.at(-1), { handle: "newcomer", digest: null });
+  const cached = caches.default.match;
+  caches.default.match = async () => new Response("old cache hit");
+  try {
+    for (const path of ["pack", "json"]) assert.equal((await file(path)).status, 404);
+    assert.deepEqual((await list()).revoked, [{ handle: "newcomer", revision: after.revision }]);
+  } finally { caches.default.match = cached; }
+  await syncRepository(env, me, { force: true });
+  assert.deepEqual((await list()).characters, []);
+  const check = (await moderate("inspect")).body;
+  assert.equal(check.current.revision, after.revision);
+  assert.equal(check.previous.revision, before.revision);
+  assert.equal((await moderate("rollback", { ...target, previous: after.revision })).status, 409);
+  assert.equal((await moderate("rollback", { ...target, previous: before.revision })).status, 200);
+  assert.deepEqual((await list()).characters, [before]);
+  assert.equal(await (await get("/api/characters/published/json/" + before.digest)).text(), text);
+  assert.equal((await file("json")).status, 404);
+  DB.raw.exec("UPDATE appearance_previous SET expires = 0");
+  assert.deepEqual((await list()).characters, []);
+  assert.equal((await get("/api/characters/published/json/" + before.digest)).status, 404);
+  assert.equal((await moderate("release", target)).status, 200);
+  assert.deepEqual((await list()).characters, [after]);
+  await moderate("quarantine", target);
+  state.head++; state.text = character("newcomer", "corrected");
+  await syncRepository(env, me);
+  assert.equal((await list()).characters.length, 1);
+  state.head++; state.text = character("newcomer", "later");
+  await syncRepository(env, me);
+  assert.deepEqual((await list()).characters, []);
+  await forgetFiles(env, me.id);
+  await deletePlayer(DB, me.id);
+  assert.equal(files.size, 0);
+  for (const table of ["appearance_previous", "appearance_quarantine", "appearance_owners"])
+    assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM " + table).get().n, 0);
+});
+
+test("rule: reporting and rolling back a room leaves its door and character alone and cannot follow a new occupant", async t => {
+  const { DB, env: base, get, me } = repository(t);
+  await syncRepository(base, me);
+  const env = { ...base, SITE_ORIGIN: SITE, TEAM_IDS: "900" };
+  const team = await signIn(env, "keeper", 900), viewer = await signIn(env, "bystander", 502);
+  const rooms = async () => (await (await get("/api/characters/published?rooms=1&revisions=1")).json()).rooms;
+  DB.raw.prepare("INSERT INTO main_room_claims VALUES ('HQ-13',501,77,?)").run('{"format":1,"room":"HQ-13"}');
+  const [old] = await rooms();
+  DB.raw.prepare("UPDATE main_room_claims SET layout = ?").run('{"format":1,"room":"HQ-13","welcome":"New"}');
+  const [now] = await rooms(), target = { room: now.key, revision: now.revision };
+  assert.notEqual(now.revision, old.revision);
+  assert.equal((await call(viewer, env, "/api/characters/report", "POST", { ...target, handle: me.login, reason: "look" })).status, 200);
+  const act = action => call(team, env, "/api/characters/moderation", "POST", { ...target, action, previous: old.revision });
+  assert.equal((await act("quarantine")).status, 200);
+  assert.equal((await rooms())[0].layout, null);
+  assert.equal((await act("rollback")).status, 200);
+  assert.deepEqual((await rooms())[0].layout, old.layout);
+  assert.equal((await (await get("/api/characters/published?handles=newcomer")).json()).characters.length, 1);
+  DB.raw.exec("INSERT INTO character_repos(player_id, repo_id) VALUES(502,99); UPDATE main_room_claims SET player_id=502,repo_id=99");
+  assert.equal((await rooms())[0].revision === now.revision, false);
+  assert.equal((await act("rollback")).status, 409);
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM appearance_previous").get().n, 0);
 });
 
 test("rule: players report, only the team acts, and a block takes the character off until it is lifted", async (t) => {

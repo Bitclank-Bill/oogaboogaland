@@ -69,7 +69,9 @@ the copy immediately. Reports keep the reason, the two accounts, the time,
 the subject and its verified revision when available. The latest report
 per reporter, owner and subject survives until dismissal, deletion of
 either account or the 90-day cleanup. Older reports without a verified
-observation stay unattributed to a particular revision.
+observation stay unattributed to a particular revision. A quarantine stores
+the account, subject, time, revision and optional replacement revision until
+release or account deletion. It keeps no additional copy of the content.
 
 ## Who is listed as a contributor
 

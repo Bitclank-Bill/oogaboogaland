@@ -8,7 +8,8 @@ export const revisionOf = async row => {
   return hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(parts))));
 };
 
-const previous = (db, kind, subject) => db.prepare(`SELECT h.kind, h.subject, h.player_id, h.digest, h.body, h.movements, h.pets, h.layout, o.token FROM appearance_previous h JOIN appearance_owners o USING(player_id)
+const previous = (db, kind, subject) => db.prepare(`SELECT h.kind, h.subject, h.player_id, h.digest, h.body, h.movements, h.pets, h.layout, h.expires, o.token,
+    (h.kind = 'room' OR length(h.data) > 0 OR h.digest = (SELECT digest FROM character_published WHERE handle = h.subject)) AS available FROM appearance_previous h JOIN appearance_owners o USING(player_id)
   WHERE kind = ? AND subject = ? AND expires > unixepoch()`).bind(kind, subject).first();
 
 // A report can arrive just after a replacement. Only attribute it when
@@ -24,4 +25,42 @@ export const appearances = async (db, kind, subject) => {
   const rows = prior && live.player_id === prior.player_id ? [live, prior] : [live];
   for (const row of rows) row.revision = await revisionOf(row);
   return rows;
+};
+
+// Resolve a whole public response in two reads regardless of cast size.
+// A rollback is a temporary view of exactly the approved prior revision.
+// Never let it follow a changing history slot, another occupant or a hold.
+export const visibleRevisions = async (db, candidates) => {
+  if (!candidates.length) return [];
+  const keys = await Promise.all(candidates.map(revisionOf));
+  const { results } = await db.prepare(`SELECT q.revision, q.replacement, h.digest, h.body, h.movements, h.pets, h.layout
+    FROM appearance_quarantine q LEFT JOIN appearance_previous h
+      ON h.player_id = q.player_id AND h.kind = q.kind AND h.subject = q.subject
+      AND h.expires > unixepoch() AND NOT EXISTS (SELECT 1 FROM appearance_quarantine WHERE revision = q.replacement)
+    WHERE q.revision IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(keys)).all();
+  const held = new Map(results.map(row => [row.revision, row]));
+  return Promise.all(candidates.map(async (row, i) => {
+    const revision = keys[i], prior = held.get(revision);
+    if (!prior) return { ...row, revision };
+    if (prior.replacement && (prior.digest || prior.layout)) {
+      const fallback = { ...row, ...prior };
+      if (await revisionOf(fallback) === prior.replacement) return { ...fallback, revision: prior.replacement, revoked: revision };
+    }
+    return { subject: row.subject, token: row.token, revoked: revision };
+  }));
+};
+
+// Only current publications and explicitly restored snapshots serve bytes.
+// Look up the current decision before using the edge, even on a cache hit.
+export const visibleFile = async (db, digest) => {
+  const { results } = await db.prepare(`SELECT 'character' AS kind, c.handle AS subject, c.digest, c.movements, c.pets, o.token
+    FROM character_published c JOIN appearance_owners o USING(player_id)
+    WHERE c.digest = ?1 OR c.handle IN (SELECT subject FROM appearance_previous
+      WHERE kind = 'character' AND digest = ?1 AND expires > unixepoch())`).bind(digest).all();
+  const visible = await visibleRevisions(db, results);
+  const row = results.find((_, i) => visible[i].digest === digest);
+  if (!row) return null;
+  return row.digest === digest
+    ? db.prepare("SELECT data FROM character_published WHERE handle = ? AND digest = ?").bind(row.subject, digest)
+    : db.prepare("SELECT data FROM appearance_previous WHERE kind = 'character' AND subject = ? AND digest = ? AND expires > unixepoch()").bind(row.subject, digest);
 };
