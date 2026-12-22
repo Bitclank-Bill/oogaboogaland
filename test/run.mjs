@@ -4612,7 +4612,7 @@ const SCENE_FILES = [
   [/^(scene-race|racers)\.js$|^race-/, ["race"]], [/^(scene-drop|skydiver)\.js$|^drop-/, ["drop"]], [/^(scene-block\.js|block-)/, ["block"]],
   [/^(scene-orbit\.js|rocket)/, ["orbit"]], [/^(scene-mine\.js|mine-)/, ["mine"]], [/^(scene-raid\.js|raid-)/, ["raid"]],
   [/^(scene-factory|door-ready)\.js$|^(factory-|kortik)/, ["factory"]], [/^(scene-hangar|forklift-models|sis-models|sis)\.js$|^(hangar-|jet-)/, ["hangar"]],
-  [/^(scene-cleanroom\.js|cleanroom-)/, ["cleanroom"]], [/^tess\.js$/, ["factory", "hub"]],
+  [/^(scene-cleanroom\.js|cleanroom-)/, ["cleanroom"]], [/^tess\.js$/, ["factory", "hub"]], [/^tess-round\.js$/, ["hub", "hangar"]],
   [/^(scene-timechain|model-viewer|whitepaper-pages)\.js$|^timechain-/, ["timechain"]],
   [/^(scene-bifrost\.js|bifrost-)/, ["bifrost", "hub"]], [/^(scene-keep|scene-keep-halls)\.js$|^keep-/, ["keep", "keephalls", "bifrost"]],
   [/^(scene-arcade|game-net|game-wire|game-timeline)\.js$|^(arcade-|ghost-)/, ["arcade", "hub"]],
@@ -20137,9 +20137,9 @@ const oogaChatAppChecks = async () => {
     const row = (b, n) => b.evaluate(`document.querySelectorAll(".hc-chat-row")[${n}].click()`);
     const waitFor = async (b, test, ms = 8000) => { let at; for (let t = 0; t < ms && !test(at = await chatNow(b)); t += 200) await b.sleep(200); return at; };
     const showStage = async (b) => {
-      const first = await waitFor(b, (s) => s.messages === "Room chat");
-      await click(b, ".oc-back");
-      return first.messages;
+      // A room opens on its stage, with no press and no messages over it.
+      const first = await waitFor(b, (s) => s.space === "on" && s.backShown === 1);
+      return first.backShown === 1 && !first.messages;
     };
     const hostedRuns = {};
     for (const w of [1024, 390]) {
@@ -20369,7 +20369,7 @@ const oogaChatAppChecks = async () => {
       accountVoice: r.contributorList.space === "list" && r.contributorList.accountVoice === 0 && r.hosting.accountVoice > 0 && r.hosting.accountLeave === 0,
       preview: r.preview.preview.title === "Sample Oak's chat" && r.preview.preview.stage === "sample-oak,sample-fern,sample-reed" && /^4 listening · 2 waiting to speak$/.test(r.preview.preview.count)
         && !r.preview.preview.tag && r.preview.preview.inside && !r.cancelled.preview && r.cancelled.focus.startsWith("Sample Oak's chat"),
-      joined: r.first === "Room chat" && r.joined.space === "on" && r.joined.title === "Sample Oak's chat" && r.joined.foot.includes("Request to speak") && !r.joined.foot.includes("End chat") && r.joined.ranks === "host,cohost" && r.joined.asked === 2
+      joined: r.first && r.joined.space === "on" && r.joined.title === "Sample Oak's chat" && r.joined.foot.includes("Request to speak") && !r.joined.foot.includes("End chat") && r.joined.ranks === "host,cohost" && r.joined.asked === 2
         && r.joined.names === "sample-oak,sample-fern,sample-reed,sample-wren,sample-kite,sample-lark,sample-heron,sample contributor" && r.joined.rings === "chat,chat,chat" && /sample-fern, co-host, speaking, reconnecting/.test(r.joined.tiles),
       openStage: r.openSpeaking.invite === 0 && r.openSpeaking.openTag === 1 && r.openSpeaking.captures === 1,
       offer: r.offer.offer === 1 && r.offer.offerHead === "The host invited you to co-host" && r.offer.focus === "Accept" && r.offer.offerInside
@@ -24696,7 +24696,7 @@ const buildHostedPage = (out, keepGeometry) => {
   // A hosted-only group (the lounge's recordings) is not in the page at all: its bundle comes from the source, as
   // scripts/site.mjs builds it.
   const block = (src) => { const start = html.indexOf(`// ---- ${src} ----\n`); return start < 0 ? `// ---- ${src} ----\n${readFileSync(join(root, "src", src), "utf8").trim()}` : html.slice(start, html.indexOf("\n\n// ---- ", start + 1)); };
-  return externalizePage(externalizeModules(html, out, deferred, block, null, undefined, [], null, keepGeometry), out, block, ["js/jumbotron-data.js"]);
+  return externalizePage(externalizeModules(html, out, deferred, block, null, (src, text) => /^js\/ghost-(track-|boss-audio)/.test(src) ? readFileSync(join(root, "src", src), "utf8") : text, [], null, keepGeometry), out, block, ["js/jumbotron-data.js"]);
 };
 // Share only the read-only build. Each test owns its origin, failures and request history.
 const hostedSite = async ({ page, out }) => {
@@ -34251,9 +34251,9 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   const row = (n) => b.evaluate(`document.querySelectorAll(".hc-chat-row")[${n}].click()`);
   const until = async (test, ms = 8000) => { let at; for (let t = 0; t < ms && !test(at = await now()); t += 200) await b.sleep(200); return at; };
   const showStage = async () => {
-    const first = await until((s) => s.reading);
-    await press("#cloud-panel .cloud-views button", "Stage");
-    return first.reading;
+    // A room opens on its stage, its messages one press away.
+    const first = await until((s) => s.space === "on" && s.tiles.length > 0);
+    return first.tiles.length > 0 && !first.reading;
   };
   await b.evaluate(`document.getElementById("cloud-tab").click()`);
   const list = await until((s) => s.rows === 2);
@@ -34342,7 +34342,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   await row(0);
   await until((s) => !!s.preview);
   await press("dialog.hc-preview button", "Join as listener");
-  const openedMessages = await showStage();
+  const openedStage = await showStage();
   const joined = await until((s) => s.space === "on" && s.tiles.length > 0);
   const liveLink = await sharedRoomLink(b);
   await b.screenshot(join(shots, `order-${w}.png`));
@@ -34392,7 +34392,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
     ended: ended.space === "list" && !ended.call && ended.toast === "The chat ended",
     preview: preview.preview.title === "Sample Oak's chat" && preview.preview.stage === "sample-oak,sample-fern,sample-reed" && /4 listening · 2 waiting to speak/.test(preview.preview.count)
       && preview.preview.inside && !preview.preview.tag && preview.layer && !cancelled.preview && cancelled.focus.startsWith("Sample Oak's chat"),
-    joined: openedMessages && joined.title === "Sample Oak's chat" && joined.foot.includes("Request to speak") && /co-host/.test(joined.tiles)
+    joined: openedStage && joined.title === "Sample Oak's chat" && joined.foot.includes("Request to speak") && /co-host/.test(joined.tiles)
       && joined.names === "sample-oak,sample-fern,sample-reed,sample-wren,sample-kite,sample-lark,sample-heron,sample-contributor" && /sample-wren, listening(,| \|)/.test(joined.tiles) && /sample-fern, co-host, speaking, reconnecting/.test(joined.tiles),
     requested: requested.space === "on" && requested.invite === 0, invited: invited.invite === 1 && invited.focus === "Start speaking", speaking: speaking.invite === 0 && speaking.call,
     openStage: openSpeaking.invite === 0 && openSpeaking.openTag === 1 && openSpeaking.foot.includes("Speak") === false,
@@ -34584,6 +34584,7 @@ const sharedFooter = (phone) => ({ name: "shared footer", why: "rule: the lowest
   if (phone) {
     await b.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 720, deviceScaleFactor: 2, mobile: true });
     await untilPage(b, 'innerWidth === 320');
+    await click("#cloud-panel .cloud-views button:last-child");
     const fits = await b.evaluate(`(() => {
       const field = document.querySelector("#cloud-messages input");
       field.focus();
@@ -36867,7 +36868,7 @@ const droneScenery = { name: "drone scenery", why: "regression: crossing ordinar
     const menu = camera.menu(make, (cls,label) => make("button",cls,label), false);
     try {
       camera.publish(); step(); menu.show(true);
-      Array.from(menu.box.children).find(el => el.textContent === "Control camera live").click();
+      Array.from(menu.box.children).find(el => el.textContent === "Fly the drone").click();
       if (!camera.controlling) return {scene:B.scene,ready:space.ready(),ground};
       const p = camera.lens.position;
       camera.lens.pitch = -1.4;
@@ -36885,7 +36886,7 @@ const droneScenery = { name: "drone scenery", why: "regression: crossing ordinar
       const up = move("KeyE",32) && p.y > ground && !covered;
       const tree = (B.dsb ? B.dsb.nature.placements : scene.debug.props).some(t => {
         const trunk = {x:t.x, z:t.z, y:space.ground(t.x,t.z)+.5};
-        return space.tree(trunk.x,trunk.y,trunk.z) && space.clear(trunk,trunk);
+        return ["palm","olive","cypress"].includes(t.prop || t.kind) && space.clear(trunk,trunk);
       });
       const edge = !space.clear(p,{x:500,y:0,z});
       let building = true, underground = true;
@@ -48084,11 +48085,36 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
 scene("poker", { label: "steady panel", query: "character=portlandhodl", opts: PHONE_SIZE, steps: [pokerSteadyPanel] });
 // The island world (island-world.js) decides an NPC's state where it runs, over the `override`s this check sets by hand to
 // test the gorillas' beds; off, the crew's own state decides, as the gorillas read it either way.
+const hubTessRound = { name: "hub Tess round", why: "regression: her work spots kept to an old layout, her beam on empty air where the Oogatron had stood; her stops now follow the island's own things, and nothing on it may stand in her way", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const D = BL.scenes.hub.debug, R = D.tessRound, P = BL.tessRound.pose(), n = R.stops.length, hits = [];
+    let from = null, samples = 0;
+    // Enough rounds for most pairs of stops to be flown between.
+    for (let t = 0; t < BL.tessRound.SLOT * n * 12; t += 0.2) {
+      R.at(1.8e9 + t, P);
+      if (from && !D.tessClear(from.x, from.y, from.z, P.x, P.y, P.z) && hits.length < 12) hits.push([P.stop, P.stage, +P.k.toFixed(2), +P.x.toFixed(1), +P.y.toFixed(1), +P.z.toFixed(1)]);
+      from = { x: P.x, y: P.y, z: P.z }; samples++;
+    }
+    // Her beam goes round the Oogatron's own frame, in its own space: to within a tenth of its edges, and never off them.
+    const J = D.jumbotron.node, F = BL.jumbotron.FACE, spot = {}, reach = [Infinity, -Infinity, Infinity, -Infinity], uv = [0, 0], c = Math.cos(J.rotation.y), s = Math.sin(J.rotation.y);
+    const board = R.stops.find(o => Math.hypot(o.x - J.position.x, o.z - J.position.z) < 12);
+    for (let k = 0; k <= 1; k += 0.002) {
+      board.scans[0](k, uv); board.place(uv[0], uv[1], spot);
+      const dx = spot.x - J.position.x, dz = spot.z - J.position.z, x = (c * dx - s * dz) / J.scale.x, y = (spot.y - J.position.y) / J.scale.y;
+      reach[0] = Math.min(reach[0], x); reach[1] = Math.max(reach[1], x); reach[2] = Math.min(reach[2], y); reach[3] = Math.max(reach[3], y);
+    }
+    const edges = [-F.x, F.x, F.bottom, F.top], bordered = edges.every((e, i) => { const inside = (i % 2 ? 1 : -1) * (e - reach[i]); return inside >= 0 && inside < 0.1; });
+    const tess = D.tess.root.position; R.at(BL.net.serverNow() / 1000, P);
+    return { n, samples, hits, bordered, reach, off: Math.hypot(tess.x - P.x, tess.y - P.y, tess.z - P.z), panel: !!document.querySelector(".greeter-menu") };
+  })()`);
+  record("hub Tess round: she calls at the island's sights clear of everything on it, on the room's clock, with no pop-up, her beam bordering the Oogatron", r.bordered && r.n >= 8 && r.samples > 1000 && !r.hits.length && r.off < 6 && !r.panel, JSON.stringify(r));
+} };
+scene("hub", { label: "Tess round", query: "pos=0", steps: [hubTessRound] });
 scene("hub", { label: "gorilla population restoration", query: "status=clankin&islandworld=0", opts: { motion: true }, steps: [hubGorillaPopulation] });
 scene("hub", { label: "weapons", query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&weapon=2&mag=1&ammo=6&jetpack=1&gorillarage=1", steps: [hubCombatGate, ...[hubAk, hubMelee, hubJetpack].map(gameCombat)] });
 // Her greeting comes once a page, to a fresh landing nothing has moved, so the guide has its own page.
-scene("hub", { label: "guide", query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&jetpack=1", steps: [hubGuide, hubAsk, hubTourInput, hubSharedGuide] });
-scene("hub", { label: "shared guide phone", opts: { w: 390, h: 844, mobile: true }, query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&jetpack=1", steps: [hubSharedGuide] });
+scene("hub", { label: "guide", query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&jetpack=1&tesspopup=1", steps: [hubGuide, hubAsk, hubTourInput, hubSharedGuide] });
+scene("hub", { label: "shared guide phone", opts: { w: 390, h: 844, mobile: true }, query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&jetpack=1&tesspopup=1", steps: [hubSharedGuide] });
 // Native pointer-lock assertions need sole focus; another browser lane can
 // steal capture and spend this long scenario's deadline waiting for it back.
 scene("hub", { label: "camera modes", exclusive: true, opts: { sampleAdvance: true }, query: "solo=1&character=portlandhodl&weapon=1&mode=shoulder&combat=1", steps: [hubCameraModes] });
@@ -48861,7 +48887,7 @@ const hubTourTouch = { name: "hub tour touch", why: "regression: the touch stick
 } };
 scene("hub", { label: "live nameplates phone", query: "ooga=portlandhodl:clank:lab,obl,lf&solo=1&character=portlandhodl&pos=0", opts: PHONE_SIZE, steps: [hubNameplates] });
 // Debug skips the local character assignment. Drive an Ooga so Jump is present for the drawer checks.
-scene("hub", { query: "pos=0&character=w-s-bitcoin", opts: PHONE_SIZE, steps: [phone("hub", { required: ["#joy-move", "#act", "#sheet-toggle", "#sheet-bananas"], sheet: true }), hubTourTouch, { name: "hub home screen", why: "rule: an iPhone home-screen web app is named OogaBoogaLand and carries its own icon", run: async (b) => {
+scene("hub", { query: "pos=0&character=w-s-bitcoin&tesspopup=1", opts: PHONE_SIZE, steps: [phone("hub", { required: ["#joy-move", "#act", "#sheet-toggle", "#sheet-bananas"], sheet: true }), hubTourTouch, { name: "hub home screen", why: "rule: an iPhone home-screen web app is named OogaBoogaLand and carries its own icon", run: async (b) => {
   const meta = await b.evaluate(`(() => {
     const title = document.querySelector('meta[name="apple-mobile-web-app-title"]')?.content;
     const capable = document.querySelector('meta[name="apple-mobile-web-app-capable"]')?.content;
@@ -50076,10 +50102,11 @@ const sharedTessNewsChecks = (BL) => {
   globalThis.localStorage = { getItem: (k) => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
   const size = { innerWidth: globalThis.innerWidth, innerHeight: globalThis.innerHeight };
   Object.assign(globalThis, { innerWidth: 1280, innerHeight: 800 });
+  let taps = 0;
   const calls = [], seen = () => JSON.parse(store.get(visitKey) || "{}")["news-fixture"] || null;
   N.sendTess = (m) => { calls.push({ ...m, a: m.a?.slice() }); return true; };
   const v = (x, y, z) => ({ x, y, z });
-  const make = () => H.create({ parent: BL.scene.createNode(), input: { add() {}, remove() {} }, fx: new Proxy({}, { get: () => () => {} }), camera: { position: v(0, 4, -12), target: v(0, 2, 0), fov: 1 },
+  const make = (options = { popup: true }) => H.create({ ...options, parent: BL.scene.createNode(), input: { add() { taps++; }, remove() {} }, fx: new Proxy({}, { get: () => () => {} }), camera: { position: v(0, 4, -12), target: v(0, 2, 0), fov: 1 },
     pilot: { controls: { moving: () => false } }, visitor: () => null, world: {}, hud: {}, busy: () => false, coarse: false, quality: () => 1, landing: true });
   const guide = make();
   const s = guide.state, turn = (token) => { N.state.tessGuide = { phase: "active", position: 0, token, count: 1, until: N.serverNow() + 60000, busy: true, pose: null }; guide.update(0.016, 1); };
@@ -50117,12 +50144,41 @@ const sharedTessNewsChecks = (BL) => {
     away.dispose(); N.state.zone = "outside";
     record("shared Tess greeting: she offers her queue unasked to a visitor who lands on the island's ground, until the account has answered Not now in this browser; after that, or off the island, only a tap on her opens it",
       greeted && quiet && tapped && awayQuiet && awayTapped, JSON.stringify({ greeted, quiet, tapped, awayQuiet, awayTapped }));
+    // Her pop-up is deprecated: as the page makes her, she flies her round, takes no tap and asks the room for nothing.
+    const sent = calls.length, tapsBefore = taps, retired = make({});
+    for (let i = 0; i < 400; i++) retired.update(0.016, i * 0.016);
+    record("Tess's pop-up is deprecated: as the page makes her she flies her round, greets nobody, takes no tap and sends the room nothing",
+      retired.state.phase === "work" && taps === tapsBefore && calls.length === sent, JSON.stringify({ phase: retired.state.phase, taps: taps - tapsBefore, sent: calls.length - sent }));
+    retired.dispose();
     const poses = calls.filter(m => m.op === "pose");
     record("shared Tess privacy: without a driven Ooga, the visual pose does not publish the private camera as a look target",
       poses.length > 0 && poses.every(m => m.a[10] === 0 && m.a.slice(7, 10).some((n, i) => n !== [0, 4, -12][i])), JSON.stringify(poses));
   } finally {
     guide.dispose(); globalThis.localStorage = savedStorage; Object.assign(N.state, savedState); N.sendTess = savedSend; Object.assign(globalThis, size);
   }
+};
+// Tess's round in Node, through the module's own functions: two visits' rounds of one place, read in a different order.
+const tessRoundChecks = (BL) => {
+  const R = BL.tessRound, works = [{ at: [10, 4, 0], aim: [16, 3, 0] }, { at: [0, 5, 12], aim: [0, 4, 18] }, { at: [-12, 4, 2], aim: [-18, 3, 3] }, { at: [2, 6, -14], aim: [2, 5, -20] }];
+  const one = R.create({ orbit: true, stops: R.patches(works) }), two = R.create({ orbit: true, stops: R.patches(works) }), a = R.pose(), b = R.pose();
+  const start = 1.8e9, rows = [], seen = new Set(), key = (p) => JSON.stringify([p.x, p.y, p.z, p.slot, p.stage, p.stage === "fly" || p.aim]);
+  let fastest = 0, repeats = 0, still = 0, last = null, slot = -1, stop = -1, low = null, high = null;
+  const swept = () => { if (low && Math.hypot(high.x - low.x, high.y - low.y, high.z - low.z) < 0.5) still++; };
+  for (let t = 0; t < R.SLOT * 24; t += 0.1) {
+    one.at(start + t, a); rows.push([start + t, key(a)]); seen.add(a.stop);
+    if (last) fastest = Math.max(fastest, Math.hypot(a.x - last.x, a.y - last.y, a.z - last.z) / 0.1);
+    last = { x: a.x, y: a.y, z: a.z };
+    if (a.slot !== slot) { if (a.stop === stop) repeats++; swept(); slot = a.slot; stop = a.stop; low = high = null; }
+    if (a.stage === "scan") {
+      const p = a.aim;
+      low = low ? { x: Math.min(low.x, p.x), y: Math.min(low.y, p.y), z: Math.min(low.z, p.z) } : { ...p };
+      high = high ? { x: Math.max(high.x, p.x), y: Math.max(high.y, p.y), z: Math.max(high.z, p.z) } : { ...p };
+    }
+  }
+  swept();
+  const shared = rows.reverse().every(([t, was]) => { two.at(t, b); return key(b) === was; });
+  record("Tess's round: any page at the same moment of the room's clock has her at the same place with the same beam, she calls at every stop, never twice running, without a jump, and every scan sweeps its thing",
+    shared && seen.size === works.length && !repeats && fastest < 16 && !still, JSON.stringify({ shared, seen: seen.size, repeats, fastest, still }));
 };
 // The Lightning Factory in Node: the feed's two contracts, the demo node that stands in for a real one, and the
 // walkable floor of the hall, each through the module's own functions.
@@ -67203,6 +67259,7 @@ const unitChecks = async () => {
   factoryChecks(BL);
   tessAnswerChecks(BL);
   sharedTessNewsChecks(BL);
+  tessRoundChecks(BL);
   const clearance = claimClearanceProof();
   record("hub footprint clearance: conservative rejection preserves circular boundaries, live reservations and exceptional numbers", clearance.failures === 0 && clearance.cases >= 4000, JSON.stringify(clearance));
   await unitPart("hopper", BL);
