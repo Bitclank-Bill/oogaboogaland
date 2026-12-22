@@ -17,14 +17,18 @@
 
   // Clip to the scroll box. Launch once from the portrait or its column at the bottom edge, then track the target.
   // A single transparent canvas draws a volley without laying out a DOM tree per throw.
-  const effects = () => {
+  const effects = (land, refresh) => {
     const layer = make("canvas", "hc-flights"), ctx = layer.getContext("2d"), flights = [];
     layer.setAttribute("aria-hidden", "true");
     let frame = 0, box;
     const clear = () => {
       cancelAnimationFrame(frame);
+      // A hidden roster can interrupt a flight. Settle its meter without waiting for another frame.
+      let changed = false;
+      for (const f of flights) if (land(f.impact)) changed = true;
       frame = flights.length = 0;
       layer.remove();
+      if (changed) refresh();
     };
     const step = (now) => {
       const r = box.getBoundingClientRect(), left = Math.max(0, r.left), top = Math.max(0, r.top);
@@ -38,11 +42,15 @@
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.font = "28px system-ui";
-      let keep = 0;
+      let keep = 0, changed = false;
       for (let i = 0; i < flights.length; i++) {
         const f = flights[i];
-        if (!f.to.isConnected || (f.ms && now - f.at >= f.ms + 750)) continue;
-        if (!f.ms && !f.from.isConnected) continue;
+        const gone = !f.to.isConnected || (!f.ms && !f.from.isConnected);
+        if (f.impact && (gone || (f.ms && now - f.at >= f.ms))) {
+          if (land(f.impact)) changed = true;
+          f.impact = null;
+        }
+        if (gone || (f.ms && now - f.at >= f.ms + 750)) continue;
         flights[keep++] = f;
         const b = f.to.getBoundingClientRect();
         const u = b.left + b.width / 2 - left, v = b.top + b.height / 2 - top;
@@ -80,10 +88,11 @@
         ctx.restore();
       }
       flights.length = keep;
+      if (changed) refresh();
       if (keep) frame = requestAnimationFrame(step);
       else clear();
     };
-    const play = (list, from, to) => {
+    const play = (list, from, to, impact) => {
       if (frame && !box.getClientRects().length) clear();
       if (!frame) {
         box = list;
@@ -93,13 +102,14 @@
         frame = requestAnimationFrame(step);
       }
       // Room capacity plus the stage, even if the roster churns during a volley.
-      if (flights.length < 5200) flights.push({ from, to, x: 0, y: 0, bend: 0, ms: 0, at: 0, calm: calm.matches });
+      if (flights.length < 5200) flights.push({ from, to, impact, x: 0, y: 0, bend: 0, ms: 0, at: 0, calm: calm.matches });
+      else land(impact);
     };
     return { play, clear };
   };
 
   const create = ({ list, send, say, nameOf, signal }) => {
-    const fx = effects(), meters = new Map(), badges = new Map();
+    const meters = new Map(), badges = new Map(), pending = new Map();
     let room, me, rules, snapshot, serial = 0, offset = 0, ready = 0, timer = 0, bannerTimer = 0;
     const banner = make("div", "hc-throw-banner");
     banner.setAttribute("role", "status");
@@ -215,7 +225,28 @@
       menu.paint(now);
       if (meters.size || ready > now) timer = setTimeout(refresh, 100);
     };
+    // One batch carries only the final meter per target. Reconstruct the intermediate steps with the
+    // server's hit times. Shorter throws can overtake longer ones, so consume one step per landing.
+    const queue = (id, at) => {
+      let q = pending.get(id);
+      const prior = q ? q.steps.at(-1) : meters.get(id);
+      const next = P.hit(prior, rules.threshold, at);
+      if (next && next !== prior) {
+        if (!q) pending.set(id, q = { id, steps: [] });
+        q.steps.push(next);
+      }
+      return q;
+    };
+    const land = (q) => {
+      if (!q || pending.get(q.id) !== q) return false;
+      const m = q.steps.shift();
+      if (!q.steps.length) pending.delete(q.id);
+      if (m) meters.set(q.id, m);
+      return !!m;
+    };
+    const fx = effects(land, refresh);
     const clear = () => {
+      pending.clear();
       fx.clear();
       clearTimeout(timer);
       clearTimeout(bannerTimer);
@@ -235,6 +266,10 @@
       if (!rules || settings.enabled !== rules.enabled || settings.threshold !== rules.threshold) {
         if (rules) {
           for (const [id, m] of meters) if (!m.mute) meters.delete(id);
+          for (const [id, q] of pending) {
+            if (q.steps.at(-1).mute) q.steps.fill(null, 0, -1);
+            else pending.delete(id);
+          }
           flash(words(settings));
         }
         rules = settings;
@@ -246,6 +281,8 @@
         offset = snapshot.at - Date.now();
         serial = snapshot.serial;
         ready = snapshot.ready;
+        pending.clear();
+        fx.clear();
         meters.clear();
         for (const [id, m] of snapshot.meters) meters.set(id, m);
         refresh();
@@ -256,7 +293,6 @@
       offset = msg.at - Date.now();
       const start = Math.max(0, msg.hits.length - (msg.serial - serial));
       serial = msg.serial;
-      for (const [id, m] of msg.meters) if (m) meters.set(id, m);
       let note = "", targeted = "";
       const visible = list.getClientRects().length && !document.hidden;
       // Messages can replace the roster on phones. Only Room bylines carry participant IDs. Pick the latest
@@ -276,9 +312,19 @@
         const [from, to, at] = msg.hits[i];
         if (from === me) ready = at + P.GAP;
         const a = visible ? tile(list, from) : faces.get(from), b = visible ? tile(list, to) : faces.get(to);
-        if (a && b) fx.play(visible ? list : log, a, b);
-        else if (!document.hidden) note = nameOf(from) + "   💩   →   " + nameOf(to);
+        const impact = queue(to, at);
+        if (a && b) fx.play(visible ? list : log, a, b, impact);
+        else {
+          land(impact);
+          if (!document.hidden) note = nameOf(from) + "   💩   →   " + nameOf(to);
+        }
         if (to === me) targeted = nameOf(from) + " lobbed poop at you";
+      }
+      // Keep the authoritative deadline, including time already spent in flight.
+      for (const [id, m] of msg.meters) if (m) {
+        const q = pending.get(id);
+        if (q) q.steps[q.steps.length - 1] = m;
+        else meters.set(id, m);
       }
       if (note) flash(note);
       else if (targeted) say(targeted);
