@@ -408,6 +408,7 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
 /* The island has one footer. Its host may change while a call is in progress. */
 #account { --action-size: 38px; position: sticky; bottom: 0; z-index: 1; background: var(--ui-surface, var(--wood-dk)); }
 :is(#roster-panel, #players-panel):has(> #account) > .slab { min-height: 40px; }
+#players-panel:has(> #account),
 #cloud-panel.cloud-reading:has(> #account) { scroll-padding-bottom: 56px; }
 @media (pointer: coarse) {
   :root:has(#sheet[data-dock="bottom"][data-sized="false"] #cloud-panel.cloud-reading:not([hidden])) {
