@@ -15,12 +15,18 @@ import { createContext, runInContext } from "node:vm";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkBaked, sourceOf } from "./character-bake.mjs";
+import { verifyFallbacks } from "./character-fallbacks.mjs";
 import { generatedDefault } from "./character-default.mjs";
 import { checkHandle, declaredIdentity } from "./character-identity.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-export const writeCharacters = () => {
+export const writeCharacters = () => bundle(null);
+
+// An author may substitute their own source in the local preview bundle only.
+// Builds always start again with the reviewed cast and its published bakes.
+const bundle = (author) => {
+  const reviewed = verifyFallbacks();
   const dir = join(root, "src", "characters");
   const files = readdirSync(dir).filter((f) => f.endsWith(".js")).sort();
   // Baked characters (docs/character-repos.md), synced from their owners' repositories by scripts/character-repo.mjs,
@@ -29,7 +35,8 @@ export const writeCharacters = () => {
   const bakedDir = join(root, "src", "characters-baked");
   const baked = existsSync(bakedDir) ? readdirSync(bakedDir).filter((f) => f.endsWith(".json") && f !== "sources.json").sort() : [];
   const coded = new Set(files.map((f) => f.slice(0, -3).toLowerCase()));
-  const bakedBody = baked.map((f) => {
+  if (author && !files.includes(author.file)) throw new Error("No local character to preview");
+  const bakedBody = baked.filter(f => f !== author?.bake).map((f) => {
     const text = readFileSync(join(bakedDir, f), "utf8"), problem = checkBaked(text), character = JSON.parse(text).character, handle = character?.handle;
     if (problem) throw new Error(`characters-baked/${f}: ${problem}`);
     checkHandle(character);
@@ -41,7 +48,7 @@ export const writeCharacters = () => {
   });
   // Each code file's source, by the hash a bake made from it records (character-bake.mjs `sourceOf`).
   const coding = files.map((f) => {
-    const source = readFileSync(join(dir, f), "utf8");
+    const source = f === author?.file ? author.source : reviewed.get(f) ?? readFileSync(join(dir, f), "utf8");
     const identity = declaredIdentity(source);
     checkHandle(identity);
     const generated = generatedDefault(source, identity.handle);
@@ -86,7 +93,14 @@ export const characterRows = () => readCharacters().map((c) => ({
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const arg = process.argv[2];
-  if (arg === "--json") console.log(JSON.stringify(characterRows(), null, 1));
+  if (arg === "--author") {
+    const [, , , handle, file] = process.argv;
+    if (!file || process.env.CI) throw new Error("For local authoring only: --author <handle> <own-source.js>");
+    const source = readFileSync(file, "utf8");
+    if (declaredIdentity(source).handle !== handle) throw new Error("Wrong character source");
+    bundle({ source, file: handle + ".js", bake: handle + ".json" });
+    console.log("Local preview only. Run npm run build to restore the reviewed cast.");
+  } else if (arg === "--json") console.log(JSON.stringify(characterRows(), null, 1));
   else if (arg === "--list") {
     const rows = characterRows();
     for (const row of rows) {

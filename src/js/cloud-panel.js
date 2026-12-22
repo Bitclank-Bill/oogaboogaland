@@ -6,7 +6,7 @@
 // that view (`audience-view`) wherever the visitor's Ooga stands, which never moves the Ooga or their microphone.
 // One roster of circles, Ooga Chat's own (audience-tiles.js, which the app draws with too): speakers, then listeners,
 // the whole list scrolling in its slab, each a portrait (the Ooga's face for a world speaker with a character the server
-// names or the apple's own GitHub account; else the GitHub picture from this origin, the Worker's `/api/avatar/<id>`; else, or when
+// names or an account with a dedicated portrait; else the GitHub picture from this origin, the Worker's `/api/avatar/<id>`; else, or when
 // that does not load, the native Ooga face; audience.js leaves out the room's own picture paths), the name, and Speaker or
 // Listener under it after a speaker's microphone. A speaker's portrait carries the ring of where they speak from: green
 // for the island, purple for Ooga Chat. The visitor's own microphone mutes them as M does; anyone else's mutes that
@@ -83,7 +83,7 @@
     const look = !speaker ? "" : muted ? "muted" : speaking ? "speaking" : "on";
     const blocked = speaker && !row.self && voice.mutedLocally(row.login);
     t.id = id; t.display = row.display; t.role = row.role; t.source = row.source || ""; t.self = row.self; t.rank = t.request = ""; t.chat = false; t.reconnecting = false;
-    const handle = BL.audienceTiles.applePortrait(row) ? "w-s-bitcoin" : row.character;
+    const handle = BL.audienceTiles.portraitHandle(row) || row.character;
     t.face = handle && BL.characters.get(handle) ? faceUrl(handle) : key ? `/api/avatar/${key}` : "";
     t.look = look; t.hand = row.hand; t.micPressed = blocked;
     // A hand raised from this page: one raised in Ooga Chat's app is that page's to lower.
@@ -95,9 +95,11 @@
   // A hosted chat's row (Ooga Chat's roster, ooga-chat-roster.js) as the tiles draw it, from the chat's own voice: an
   // island account's portrait is its Ooga, or its GitHub picture; never Ooga Chat's own picture paths.
   const myId = () => { const me = calls.identity(); return me ? me.participant : null; };
-  const chatFace = (p) => BL.audienceTiles.applePortrait(p) ? faceUrl("w-s-bitcoin")
-    : p.character && BL.characters.get(p.character) ? faceUrl(p.character)
-    : !calls.fixture && /^gh:\d+$/.test(p.id) ? `/api/avatar/${p.id.slice(3)}` : "";
+  const chatFace = (p) => {
+    const handle = BL.audienceTiles.portraitHandle(p) || p.character;
+    return handle && BL.characters.get(handle) ? faceUrl(handle)
+      : !calls.fixture && /^gh:\d+$/.test(p.id) ? `/api/avatar/${p.id.slice(3)}` : "";
+  };
   const chatDescribe = (p, t) => {
     const m = calls.state.voice, speaker = p.role === "speaker", self = p.id === myId(), own = self && m.role === "speaker";
     const muted = own ? m.muted : p.muted;
@@ -307,8 +309,8 @@
     text.setAttribute("aria-controls", pane.id);
     scope.className = "cloud-scope";
     scope.textContent = "Only people in this room can see messages.";
-    const moderated = new Set();
-    let room = null, reading = false, active = false, count = 0, request = 0, retry = "", connection = "", rank = "", version = -1;
+    const menus = new Map();
+    let room = null, reading = false, active = false, count = 0, request = 0, retry = "", connection = "", rank = null, throwing = false, version = -1;
     const ctx = { reactions: { picker: BL.reactions }, profile: { open: BL.profileOpen }, actions: { roomMenu: (id, at) => menu(id, at) } };
     const stream = BL.commonsLog.stream(ctx, "Room chat", "Message this room", {
       paintFace: BL.chat.paintFace, unicode: () => true, escape: () => text.focus({ preventScroll: true }),
@@ -318,7 +320,7 @@
         request = calls.request("roomText", { chatId: room.id, text: value, clientId });
         return !!request;
       }
-    }, moderated);
+    }, menus);
     BL.chat.fitInput(stream.input);
     pane.append(scope, ...stream.nodes);
     list.before(views);
@@ -354,20 +356,21 @@
         room = state.room;
         reading = !!room;
         count = request = 0;
-        retry = connection = rank = "";
+        retry = connection = "";
+        rank = null;
         version = -1;
-        moderated.clear();
+        menus.clear();
         stream.clear();
         fold(false);
       }
       const ready = !!room && !!me && state.audience.status === "live";
       const next = !room ? "off" : !ready ? "waiting" : room.textReady ? "live" : "unavailable";
-      const current = ready ? room.you?.rank || "" : "";
-      if (rank !== current || (current && version !== state.audience.version)) {
+      const current = ready ? room.you?.rank || "" : null, enabled = !!(ready && room.chat?.throws?.enabled);
+      if (rank !== current || enabled !== throwing || (ready && version !== state.audience.version)) {
         rank = current;
+        throwing = enabled;
         version = state.audience.version;
-        moderated.clear();
-        if (rank) for (const p of state.audience.list) if (BL.chatHosts.canModerate(rank, me.participant, p)) moderated.add(p.id);
+        BL.chatHosts.authorMenus(menus, rank, throwing, me?.participant, state.audience.list);
         stream.refreshAuthors();
       }
       if (connection !== next) {

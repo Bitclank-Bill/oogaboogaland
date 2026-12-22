@@ -160,9 +160,9 @@
       const reach=e ? (Math.hypot(e.y,e.z)+e.length)*cave.armScale : Math.abs(parts.fingersR.position.y);
       const size=cave.fist ? cave.fist.palm/.056 : reach/.57;
       const sx=Math.max(.255*size,(l.x-r.x)*.5-.045*reach);
-      const apple=BL.crew.appleRig(cave);
-      const y=(l.y+r.y)*.5-reach*(apple ? .65 : .39);
-      const z=(l.z+r.z)*.5+reach*(apple ? .65 : e ? .73 : .89);
+      const shell=BL.crew.shellRig(cave) && cave.traits.shell.controls;
+      const y=(l.y+r.y)*.5-reach*(shell ? shell.camera : .39);
+      const z=(l.z+r.z)*.5+reach*(shell ? shell.camera : e ? .73 : .89);
       root.visible=true; root.position.y=y; root.position.z=z;
       root.scale.x=sx/GRIP; root.scale.y=root.scale.z=size;
       left.reach(cave,sx,y,z,a[0],a[1],a[2]);

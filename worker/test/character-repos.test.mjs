@@ -5,8 +5,13 @@ import { memoryD1 } from "./cloudflare-host.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { verifyFallbacks } from "../../scripts/character-fallbacks.mjs";
 import { gunzipSync } from "node:zlib";
+import "../../src/js/character-catalog-schema.js";
+import "../../src/js/contributor-identities.js";
 
 const { syncRepository, syncOnVisit, sweepRepositories, handleCharacterRepos } = await import("../src/character-repos.js");
 const { CAP, createReviewsHandler, storeNotice } = await import("../src/review-notices.js");
@@ -53,6 +58,27 @@ const setup = (t) => {
   return { DB, env, gh, told, me: { id: 100, login: "w-s-bitcoin" } };
 };
 
+test("rule: builds accept only the approved offline cast, without a personal checkout", t => {
+  const root = mkdtempSync(join(tmpdir(), "ooga-fallback-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const paths = ["character-fallbacks.json", "characters-baked/sources.json", "js/character-fits.js"];
+  const { characters } = JSON.parse(readFileSync(new URL("../../src/character-fallbacks.json", import.meta.url)));
+  for (const handle of Object.keys(characters)) paths.push("characters/" + handle + ".js", "ooga-chat/art/" + handle.toLowerCase() + ".png");
+  for (const path of paths) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    copyFileSync(new URL("../../src/" + path, import.meta.url), join(root, path));
+  }
+  assert.deepEqual(verifyFallbacks(root), verifyFallbacks());
+  for (const path of paths.slice(2)) {
+    const file = join(root, path), original = readFileSync(file);
+    writeFileSync(file, Buffer.concat([original, Buffer.from(" ")]));
+    assert.throws(() => verifyFallbacks(root), /needs review/, path);
+    writeFileSync(file, original);
+  }
+  writeFileSync(join(root, paths[1]), "{}");
+  assert.throws(() => verifyFallbacks(root), /Unreviewed owner/);
+});
+
 test("character repos: <login>/ooga-characters is found by itself and publishes its baked character by digest and tells the room", async (t) => {
   const { DB, env, gh, told, me } = setup(t);
   const result = await syncRepository(env, me, { force: true });
@@ -90,6 +116,20 @@ test("character repos: <login>/ooga-characters is found by itself and publishes 
   assert.equal(packed.headers.get("content-encoding"), null);
   assert.match(packed.headers.get("cache-control"), /immutable/);
   assert.equal(JSON.stringify(globalThis.BL.characterBaked.unpack(gunzipSync(bytes))), CANONICAL, "the packed copy is the published file to the byte");
+  // The browser checks the exact same revision through either wire representation.
+  const { read } = globalThis.BL.characterBaked, expected = JSON.parse(CANONICAL).character;
+  const fetcher = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => new Response(bytes, { headers: packed.headers });
+    assert.equal(JSON.stringify(await read("pack", "json", expected, DIGEST)), CANONICAL);
+    assert.equal(await read("pack", "json", expected, "0".repeat(64)), null);
+    globalThis.fetch = async path => path === "pack" ? new Response(bytes.subarray(0, 8)) : Response.json(JSON.parse(CANONICAL));
+    assert.equal(JSON.stringify(await read("pack", "json", expected, DIGEST)), CANONICAL);
+    globalThis.fetch = async () => Response.json(JSON.parse(CANONICAL));
+    assert.equal(await read("pack", "json", expected, "0".repeat(64)), null);
+    assert.equal(await read("pack", "json", { ...expected, github: "someone" }, DIGEST), null);
+    assert.equal(await read("pack", "json", { handle: "someone", github: expected.handle }, DIGEST), null);
+  } finally { globalThis.fetch = fetcher; }
   const off = await handleCharacterRepos(new Request(url), { ...env, CHARACTER_REPOS: "0" }, url);
   assert.equal(off.status, 404);
 });
@@ -1232,8 +1272,30 @@ test("character repos: a packed file keeps negative zeros, glows, normals and un
     emissive: b64(Float64Array.of(-1, 0.3)), normals: b64(Float32Array.from(corners, (n) => -n)), smooth: true });
   const none = { verts: "", sizes: "", index: "", colors: "" };
   data.geometries.push(mesh([4, 5, 6]), mesh([255, 5, 6]), none, none);
-  assert.equal(JSON.stringify(unpack(pack(data))), JSON.stringify(data));
+  const packed = pack(data);
+  assert.equal(JSON.stringify(unpack(packed)), JSON.stringify(data));
+  assert.throws(() => unpack(packed.subarray(0, -1)), /invalid pack/);
+  assert.throws(() => unpack(Buffer.concat([packed, Buffer.of(0)])), /invalid pack/);
+  assert.throws(() => unpack(new Uint8Array(2 * globalThis.BL.characterBaked.LIMITS.bytes + 1)), /invalid pack/);
   // Bits base64 leaves unused do not survive, so such a file is served as its JSON.
   data.geometries.push({ ...mesh([4, 5, 6]), sizes: "AwN=" });
   assert.equal(pack(data), null);
+});
+
+
+test("rule: a streamed character response stops at the byte limit, including across UTF-8 boundaries", async () => {
+  const { readText } = globalThis.BL.characterBaked;
+  const bytes = new TextEncoder().encode("Ooga 🍎");
+  let cancelled = false;
+  const stream = extra => new ReadableStream({
+    start(c) {
+      c.enqueue(bytes.slice(0, -1)); c.enqueue(bytes.slice(-1));
+      if (extra) c.enqueue(Uint8Array.of(32));
+      else c.close();
+    },
+    cancel() { cancelled = true; }
+  });
+  assert.equal(await readText(new Response(stream(false)), bytes.length), "Ooga 🍎");
+  await assert.rejects(readText(new Response(stream(true)), bytes.length), /oversized/);
+  assert.equal(cancelled, true);
 });

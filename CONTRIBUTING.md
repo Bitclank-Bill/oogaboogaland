@@ -173,8 +173,9 @@ The PR form and the **Proposal** issue form ask for what a maintainer needs.
 Publish a new custom Ooga and its updates in your own public `ooga`
 repository. With open joining, sign in with GitHub to play, even without a
 custom look. Where joining is closed, only a small joining file goes in a PR.
-Characters already in the cast through [#1175](https://github.com/OogaBoogaX/oogaboogaland/pull/1175)
-can keep using [standalone character PRs](docs/character-bundles.md).
+This includes Oogas already in the cast: a player's PR that changes one is
+turned away with a prompt for moving it. Only maintainers change them
+[here](docs/character-bundles.md).
 
 ## When a PR is closed
 
