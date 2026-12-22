@@ -20016,7 +20016,7 @@ body.farmer-active #dsb-context:not([hidden]), #dsb-context.farmer-entry { backg
 @media (max-height:480px) {
   body.farmer-active #dsb-context:not([hidden]), #dsb-context.farmer-entry { bottom: 116px; }
 }
-/* VAC 3. Leave the 3D crate visible beside the packing slip, or above it in portrait. */
+/* VAC 6. Leave the 3D crate visible beside the packing slip, or above it in portrait. */
 .farmer-menu { color-scheme: light; color: #18354a; background: #fff3dc; border: 1px solid #dbb97b; border-radius: 12px; }
 #farmer-panel.farmer-menu.dsb-menu-shell.dsb-menu-engaged:not(:fullscreen):not(.maxis-fullscreen) { width: min(432px,calc(var(--menu-w) - 2 * var(--menu-edge))); scrollbar-gutter: auto; }
 #farmer-panel.farmer-menu.fb-table.dsb-menu-engaged.dsb-menu-shell:not(:fullscreen):not(.maxis-fullscreen) {

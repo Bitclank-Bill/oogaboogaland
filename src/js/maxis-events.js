@@ -35,14 +35,14 @@
     document.body.appendChild(sign);
     let last=-1;
     const outside=visible=>{
-      if(!visible){if(!sign.hidden)sign.hidden=true;return;}
+      if(!visible||!plan.shows.length){if(!sign.hidden)sign.hidden=true;return;}
       const now=Date.now(),second=Math.floor(now/1000);
       if(!sign.hidden&&second===last)return;
-      sign.hidden=false;last=second;plan.prune(now);
-      const s=plan.shows[0];
+      last=second;plan.prune(now);
+      const s=plan.shows[0];sign.hidden=!s;if(!s)return;
       sign.firstChild.textContent="MAXIS CLUB  ·  "+phase(s,now).toUpperCase();
-      sign.children[1].textContent=s?s.title:"No upcoming shows";
-      sign.lastChild.textContent=s?stamp(s.start)+" · "+countdown(s,now):"Enter to book a rehearsal";
+      sign.children[1].textContent=s.title;
+      sign.lastChild.textContent=stamp(s.start)+" · "+countdown(s,now);
     };
     return {plan,outside,get visible(){return !sign.hidden;},dispose:()=>sign.remove()};
   };

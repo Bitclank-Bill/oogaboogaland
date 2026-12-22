@@ -122,7 +122,7 @@
     remotes?.drawNames(ctx2d,project);rescue?.drawOverlay(ctx2d,project);wallets?.drawOverlay(ctx2d,project);snacks?.draw(ctx2d,project);
     const overlay=overlayCanvas.getContext("2d");entrance?.overlay(overlay,overlayCanvas.clientWidth,overlayCanvas.clientHeight);
     if(interiors?.fade){overlay.save();overlay.fillStyle=`rgba(0,0,0,${interiors.fade})`;overlay.fillRect(0,0,overlayCanvas.clientWidth,overlayCanvas.clientHeight);overlay.restore();}
-    if(!DEBUG||!weather||show||program?.visible)return;
+    if(!DEBUG||!weather||show||program?.visible||context?.classList.contains("maxis-entry")||context?.classList.contains("farmer-entry"))return;
     const c=overlayCanvas.getContext("2d"),s=weather.state;
     c.save();c.font="12px monospace";c.fillStyle="rgba(5,20,30,.8)";c.fillRect(12,160,350,78);c.fillStyle="#e7f3fa";
     c.fillText(`Weather: ${s.mode} · ${s.quality}`,20,176);
@@ -169,6 +169,25 @@
   const TV_SEEN_M=60;
   const tvSeen=()=>{if(interiors.active)return false;const w=noderunner.screen.world,c=camera.position,t=camera.target,vx=w[12]-c.x,vy=w[13]-c.y,vz=w[14]-c.z,fx=t.x-c.x,fy=t.y-c.y,fz=t.z-c.z,d=Math.hypot(vx,vy,vz);return d<TV_SEEN_M&&vx*fx+vy*fy+vz*fz>d*Math.hypot(fx,fy,fz)*Math.cos(camera.fov);};
   const studioRoom=()=>interiors?.active?.room.id==="dsb-studio"?interiors.active.room:null;
+  // Keep a third-person eye on the player's side of the walls, even when
+  // the orbit ends beyond a whole house. Never move a detached or overhead view.
+  const doorwayEye=p=>{
+    if(!collision||!avatar||pilot?.player!==avatar||pilot.looking||pilot.birdsEye)return;
+    const at=avatar.root.position,maxis=interiors.registry.get("maxis-club")?.entry,farm=interiors.registry.get("farmer-bills")?.entry;
+    if(!maxis||!farm||Math.abs(at.y-maxis.y)>7&&Math.abs(at.y-farm.y)>7)return;
+    if((at.x-maxis.x)**2+(at.z-maxis.z)**2>64&&(at.x-farm.x)**2+(at.z-farm.z)**2>64)return;
+    const x=at.x,y=at.y-avatar.baseY+avatar.bodyHeight*.78,z=at.z,dx=p.x-x,dy=p.y-y,dz=p.z-z;
+    if(dx*dx+dz*dz<.25)return;
+    const walls=collision.solids;
+    if(walls.segmentClear(x,y-.16,z,p.x,p.y-.16,p.z,.24,.36))return;
+    let lo=0,hi=1;
+    for(let i=0;i<7;i++){
+      const t=(lo+hi)*.5;
+      if(walls.segmentClear(x,y-.16,z,x+dx*t,y+dy*t-.16,z+dz*t,.24,.36))lo=t;
+      else hi=t;
+    }
+    p.x=x+dx*lo;p.y=y+dy*lo;p.z=z+dz*lo;
+  };
   const maxisRoom=()=>interiors?.active?.room.id==="maxis-club"?interiors.active.room:null;
   const shopRoom=()=>interiors?.active?.room.id==="without-rulers"?interiors.active.room:null;
   const inkRoom=()=>interiors?.active?.room.id==="proof-of-ink"?interiors.active.room:null;
@@ -294,7 +313,7 @@
       // A falling body's edge can meet a roof or stair while its centre is still outside the top face.
       return collision?Math.max(ground,collision.solids.supportAt(x,z,at,STEP,actor?.bodyRadius||0)):ground;
     };
-    pilot=BL.pilot.create({carry:true,renderer:ctx.renderer,canvas:ctx.canvas,camera,hud,mayPossess,jetpackStatus,presets:(navigationViews={...BL.dsbEnrichment.REVIEWS,...BL.dsbVacancies.REVIEWS,...BL.rescueRoom.VIEWS,...BL.walletsRoom.VIEWS,portara:{yaw:0,pitch:.08,dist:17,target:{x:-45,y:land.heightAt(-45,-48)+BL.dsbAtmosphere.portaraAperture.height/2,z:-48}},"water-falls":{yaw:-.65,pitch:.48,dist:37,target:{x:-37,y:25,z:-16}},"water-pool":{yaw:-.9,pitch:.75,dist:22,target:{x:-45,y:14,z:0}},overview:OVERVIEW,chora:{yaw:.62,pitch:.12,dist:18,target:{x:31,y:7,z:33}}}),landing:"overview",pitch:[.1,1.45],dist:[3,270],follow:{y:1,min:3,max:9,pitch:[.1,.8]},clampCamera:p=>{if(interiors)interiors.clampCamera(p,avatar?.root.position);else p.y=Math.max(p.y,land.heightAt(p.x,p.z)+1);if(!interiors?.active&&land.heightAt(p.x,p.z)<BL.dsbCoast.LEVEL)p.y=Math.max(p.y,BL.dsbCoast.LEVEL+.12);},coarse:matchMedia("(pointer: coarse)").matches,onPlayerAction:act,close:{eyeHeight:1.7,eyeRatio:.95,eyeForward:.16,maxStep:.6,pitch:[-1.2,1.2],orbitDist:12,trailingDist:6,groundAt:(x,z)=>groundAt(x,z,avatar?avatar.root.position.y-avatar.baseY:undefined)}});
+    pilot=BL.pilot.create({carry:true,renderer:ctx.renderer,canvas:ctx.canvas,camera,hud,mayPossess,jetpackStatus,presets:(navigationViews={...BL.dsbEnrichment.REVIEWS,...BL.dsbVacancies.REVIEWS,...BL.rescueRoom.VIEWS,...BL.walletsRoom.VIEWS,portara:{yaw:0,pitch:.08,dist:17,target:{x:-45,y:land.heightAt(-45,-48)+BL.dsbAtmosphere.portaraAperture.height/2,z:-48}},"water-falls":{yaw:-.65,pitch:.48,dist:37,target:{x:-37,y:25,z:-16}},"water-pool":{yaw:-.9,pitch:.75,dist:22,target:{x:-45,y:14,z:0}},overview:OVERVIEW,chora:{yaw:.62,pitch:.12,dist:18,target:{x:31,y:7,z:33}}}),landing:"overview",pitch:[.1,1.45],dist:[3,270],follow:{y:1,min:3,max:9,pitch:[.1,.8]},clampCamera:(p,close)=>{if(interiors){interiors.clampCamera(p,avatar?.root.position);if(!interiors.active&&!close)doorwayEye(p);}else p.y=Math.max(p.y,land.heightAt(p.x,p.z)+1);if(!interiors?.active&&land.heightAt(p.x,p.z)<BL.dsbCoast.LEVEL)p.y=Math.max(p.y,BL.dsbCoast.LEVEL+.12);},coarse:matchMedia("(pointer: coarse)").matches,onPlayerAction:act,close:{eyeHeight:1.7,eyeRatio:.95,eyeForward:.16,maxStep:.6,pitch:[-1.2,1.2],orbitDist:12,trailingDist:6,groundAt:(x,z)=>groundAt(x,z,avatar?avatar.root.position.y-avatar.baseY:undefined)}});
     fx=BL.fx.create({root,renderer:ctx.renderer,camera,overlay:ctx.overlay,hud,tickerAt:{x:-45,y:42,z:-44}});
     const splatGeometry=BL.models.particleGeometry("#e34d32",.12,0);
     const walkable=(ax,az,bx,bz,y,h=1.5,a)=>{
@@ -420,10 +439,21 @@
         pilot.setActive(true);
         if(pilot.player!==avatar)pilot.possess(avatar);
         const doorstep=position===interiors.registry.get("farmer-bills")?.entry;
+        // The vacant house across the lane is only a couple of metres away.
+        // Look past its eastern corner on arrival, with room for the whole entrance.
+        const theater=position===interiors.registry.get("maxis-club")?.entry;
+        if((theater||doorstep)&&(!interiorView||interiorView.view==="orbit"||theater&&params.get("view")==="maxis-ticket")){
+          // At the shop stay in front of the olive canopy on the west path.
+          const distance=theater?7.6:5.35,pitch=theater?.105:.115;
+          pilot.navigate({position,yaw:theater?yaw+.74:yaw,pitch,dist:distance,framed:true});
+          if(interiorView)pilot.adopt({...interiorView,view:"orbit",relYaw:-Math.PI,distance,pitch},false);
+          pilot.setActive(!interiors.transitioning);
+          return;
+        }
         const first=interiorView?.view==="first-person";
         const pitch=first?interiorView.pitch:doorstep ? .18 : farmerRoom() ? .12 : interiorView?.pitch??.22;
         pilot.navigate({position,target:{x:position.x,y:position.y+1.7,z:position.z},yaw:first?yaw+Math.PI+interiorView.relYaw:yaw,pitch,
-          dist:doorstep?7.8:farmerRoom()?dist:interiorView?.distance??dist});
+          dist:doorstep?5.35:farmerRoom()?dist:interiorView?.distance??dist});
         if(interiorView)pilot.adopt(interiorView, false);
         pilot.setActive(!interiors?.transitioning);
       },
@@ -689,6 +719,7 @@
       context.textContent=label;
       context.classList.toggle("farmer-entry",!interiors.active&&door?.id==="farmer-bills");
     }
+    context.classList.toggle("maxis-entry",!interiors.active&&door?.id==="maxis-club");
     context.classList.toggle("ink-context-browse",!!inkRoom()&&!!zone&&!nearbySeat&&!door);
     if(inkLayoutPending&&inkRoom()){inkLayoutPending=false;layoutInkBrowse();}
     sharePresence();footsteps.update(crew.player);
@@ -710,7 +741,7 @@
     leaveSnacks();program?.dispose();program=null;aimButton=studioProgram=null;
     document.removeEventListener("focusin",sheetFocus);remotes.dispose();remotes=null;footsteps.dispose();footsteps=null;
     inkLayoutObserver.disconnect();inkLayoutObserver=null;window.removeEventListener("resize",requestInkLayout);
-    context.classList.remove("ink-context-browse");
+    context.classList.remove("ink-context-browse","maxis-entry");
     memeMenu.dispose();memeMenu=null;
     clearFarmer();farmerMenu.dispose();farmerMenu=null;context.classList.remove("farmer-entry");
     svrnMenu.dispose();svrnMenu=null;if(svrnPick){input.remove(svrnPick.screen);svrnPick=null;}

@@ -66,7 +66,23 @@ body:has(.maxis-show.mx-folded.mx-framed) .dsb-studio-tools { visibility: hidden
   .maxis-club-active:has(.maxis-show) .dsb-studio-tools { top: 68px; bottom: auto; }
 }
 
-/* The box office uses the same brass trim as the remote. */
+/* Keep the stoop and the player's feet clear. */
+#dsb-context.maxis-entry {
+  bottom: max(7vh, calc(env(safe-area-inset-bottom) + 22px));
+  min-height: 44px; max-width: calc(100vw - 32px); padding: 12px 21px;
+  border: 1px solid #e0b76e; border-radius: 10px; color: #ffedc9;
+  background: linear-gradient(#203f38, #102521); box-shadow: 0 4px 13px #0006, inset 0 0 0 3px #122520;
+  font: 650 14px/1.25 system-ui, sans-serif; white-space: nowrap;
+}
+#dsb-context.maxis-entry::after { content: "  ›"; color: #f2c57e; }
+#dsb-context.maxis-entry:hover { background: #295147; }
+@media (pointer:coarse),(max-width:720px) {
+  #dsb-context.maxis-entry { bottom: max(188px, calc(env(safe-area-inset-bottom) + 177px)); padding: 10px 15px; }
+}
+@media (max-height:520px) {
+  #dsb-context.maxis-entry { bottom: max(4vh, calc(env(safe-area-inset-bottom) + 10px)); }
+}
+
 .mx-marquee:not([hidden]) {
   position: fixed; left: 50%; top: max(68px, env(safe-area-inset-top)); transform: translateX(-50%);
   pointer-events: none; z-index: 19; padding: 12px 24px; text-align: center; display: grid; gap: 4px;

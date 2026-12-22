@@ -4,7 +4,7 @@
   const BL=window.BL, {addChild,removeChild}=BL.scene;
   // Only implemented interiors register here. Later venues supply the same room contract.
   const definitions=[{id:"meme-factory",building:"Meme Factory House",ambience:"meme-factory",build:BL.memeFactoryRoom.build},{id:"dsb-studio",building:"DSB Studio Stage",ambience:"studio",build:BL.dsbStudio.build},{id:"maxis-club",building:"Maxis Club Theater",ambience:"studio",build:BL.maxisClub.build},{id:"without-rulers",building:"Without Rulers Shop",ambience:"shop",build:BL.withoutRulersShop.build},{id:"proof-of-ink",building:"Proof Of Ink",ambience:"shop",build:BL.proofOfInkRoom.build},{id:"big-bitcoin",building:"Big Bitcoin",ambience:"shop",build:BL.bigBitcoinRoom.build},{id:"stackchain-magazine",building:"Stackchain Magazine",ambience:"shop",build:BL.stackchainRoom.build},{id:"svrn-society",building:"VACANT 2",label:"SVRN Society",ambience:"shop",build:BL.svrnRoom.build},{id:"puppy-rescue",building:"VACANT 21",label:"Free Puppies Rescue",ambience:"shop",build:BL.rescueRoom.build},{id:"free-wallets",building:"VACANT 20",label:"Free Hardware Wallets",ambience:"shop",build:BL.walletsRoom.build},
-    {id:"farmer-bills",building:"VACANT 19",label:"Farmer Bill’s",ambience:"provisions",build:BL.farmerRoom.build}];
+    {id:"farmer-bills",building:BL.dsbVacancies.provisions.buildingId,label:"Farmer Bill’s",ambience:"provisions",build:BL.farmerRoom.build}];
   const create=({root,exterior,land,weather,relocate,lock,onChange})=>{
     const rooms=new Map(),registry=new Map(),entries=[];
     const exteriorGround=land.groundAt||land.heightAt;
@@ -32,7 +32,7 @@
         }
         return active.definition;
       }
-      // Maxis and VAC 3 face each other across the same narrow lane.
+      // Choose the closest live entrance when approach radii overlap.
       let closest=null,best=2.5*2.5;
       for(let i=0;i<entries.length;i++){
         const e=entries[i],p=e.entry,dx=position.x-p.x,dz=position.z-p.z,d=dx*dx+dz*dz;

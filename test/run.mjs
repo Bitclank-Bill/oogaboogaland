@@ -54708,8 +54708,8 @@ const vacancyChecks = async BL => {
   record("Vacancies: frozen initial IDs are unique and contiguous 1 through 35",R.length===35&&new Set(R.map(p=>p.number)).size===35&&Array.from({length:35},(_,i)=>i+1).every(n=>V.resolve(n))&&Object.isFrozen(R)&&R.every(Object.isFrozen));
   record("Vacancies: published identities cannot silently renumber",JSON.stringify(R.map(p=>p.buildingId))===JSON.stringify([21,20,19,4,1,5,2,3,11,10,9,8,7,6,25,24,23,22,15,12,13,14,17,18,16,32,26,33,27,28,31,30,29].map(n=>"VACANT "+n).concat(["olympus-mill-east","olympus-mill-west"])));
   record("Vacancies: one two-part world sign belongs to each registered address",V.group.children.length===35&&P.every(p=>p.node.parent===V.group&&p.node.children.length===2&&p.plaque.parent===p.node&&p.lettering.parent===p.node)&&new Set(P.map(p=>p.building)).size===35);
-  const OCCUPIED={1:"Free Puppies Rescue",2:"Free Hardware Wallets",3:"Farmer Bill\'s",7:"SVRN Society"};
-  record("Vacancies: actual lettering preserves VAC numbers with only VAC 1, VAC 2, VAC 3 and VAC 7 occupied",P.every(p=>p.text===(OCCUPIED[p.address.number]||"VAC "+p.address.number)&&p.lettering.geometry===BL.dsbModels.text(p.text,"#fff4df")&&(p.address.status==="occupied")===!!OCCUPIED[p.address.number]));
+  const OCCUPIED={1:"Free Puppies Rescue",2:"Free Hardware Wallets",6:"Farmer Bill\'s",7:"SVRN Society"};
+  record("Vacancies: actual lettering preserves VAC numbers with only VAC 1, VAC 2, VAC 6 and VAC 7 occupied",P.every(p=>p.text===(OCCUPIED[p.address.number]||"VAC "+p.address.number)&&p.lettering.geometry===BL.dsbModels.text(p.text,"#fff4df")&&(p.address.status==="occupied")===!!OCCUPIED[p.address.number]));
   S.updateWorld(W.root);
   const bounds=node=>{const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity],q=[];for(let i=0;i<node.geometry.verts.length;i+=3){BL.math.mat4.transformPoint(q,node.local,...node.geometry.verts.slice(i,i+3));for(let j=0;j<3;j++){lo[j]=Math.min(lo[j],q[j]);hi[j]=Math.max(hi[j],q[j]);}}return {lo,hi};};
   const placement=P.map(p=>{const b=p.building,a=bounds(p.plaque),t=bounds(p.lettering),house=p.address.type==="house",front=house?b.d/2:2.1;
@@ -58392,7 +58392,7 @@ const farmerChecks = BL => {
   record("Farmer Bill’s: no substitution of missing products or more expensive packs",
     !catalog({items:shelf}).order(custom.code)&&catalog({items:[...shelf,{...sampler,price:9999}]}).order("OGDS").total===79.8&&
     catalog({items:[{...special,stock:"out"}]}).order("#50001").blocked&&!catalog({items:[]}).order("HAUL"));
-  const v=BL.dsbVacancies.REGISTRY[2],e=I.registry.get("farmer-bills"),use=p=>{I.request(p);I.update(.4);};
+  const v=BL.dsbVacancies.REGISTRY.find(a=>a.number===6),old=BL.dsbVacancies.REGISTRY.find(a=>a.number===3),e=I.registry.get("farmer-bills"),use=p=>{I.request(p);I.update(.4);};
   record("Farmer Bill’s: neighboring doors choose the right venue",["maxis-club","farmer-bills","free-wallets"].every(id=>I.target(I.registry.get(id).entry).id===id));
   use(e.entry);
   const shop=I.active.room,clear=(x,z,bx,bz)=>I.walkable(x,z,bx,bz,0,1.75,{bodyRadius:.44});
@@ -58402,8 +58402,9 @@ const farmerChecks = BL => {
   shop.stock(catalog({items:[special,{...shelf[0],stock:"out"}]}));const empty=visible();
   shop.stock(live);shop.pack(custom,special,0);
   record("Farmer Bill’s: shelves reflect stock changes without losing targets",full===3&&low===1&&empty===0&&visible()===3);
-  record("Farmer Bill’s: permanent VAC 3, packing table collision and clear east aisle to the ranch",
-    v.status==="occupied"&&v.interiorId===shop.id&&e.building.name==="VACANT 19"&&e.building.x===57&&e.building.z===57&&
+  record("Farmer Bill’s: VAC 6 occupied and VAC 3 released, packing table collision and clear east aisle to the ranch",
+    v.status==="occupied"&&v.interiorId===shop.id&&e.building.name==="VACANT 5"&&e.building.x===4&&e.building.z===44&&
+    old.status==="vacant"&&!old.interiorId&&old.buildingId==="VACANT 19"&&e.entry.x<0&&Math.abs(e.entry.z-44)<1e-6&&
     !clear(0,4,0,1)&&clear(0,6,3.42,6)&&clear(3.42,6,3.42,-6)&&clear(3.42,-6,5,-9)&&shop.seats.every(s=>clear(s.walkAt.x,s.walkAt.z,s.walkAt.x,s.walkAt.z)));
   use(shop.portal.point);const r=I.active.room;
   r.release();const locked=!r.opened;r.pump();r.update(2,2,point);r.release();r.update(16,18,point);
@@ -68967,7 +68968,7 @@ scene("dsb",{label:"SVRN visual review",query:"&view=svrn-door&weather=clear&tim
 
 scene("dsb",{label:"vacancy checkpoint",query:"&view=vac-overview&weather=clear&time=1200",opts:{w:640,h:400,readyMs:45000},steps:[{name:"dsb shoreline vacancy review",why:"contract: the integrated scene draws every vacancy sign and preserves review evidence",run:async b=>{
   const out=join(root,"untracked/vacancy-review");mkdirSync(out,{recursive:true});
-  const state=await b.evaluate('(()=>{const V=__ooga.dsb.vacancies;return {count:V.properties.length,signs:V.group.children.length,ids:V.properties.map(p=>p.address.number),texts:V.properties.every(p=>p.text===({1:"Free Puppies Rescue",2:"Free Hardware Wallets",3:"Farmer Bill\'s",7:"SVRN Society"}[p.address.number]||"VAC "+p.address.number)),visible:V.group.visible&&__ooga.dsb.exterior.visible};})()');
+  const state=await b.evaluate('(()=>{const V=__ooga.dsb.vacancies;return {count:V.properties.length,signs:V.group.children.length,ids:V.properties.map(p=>p.address.number),texts:V.properties.every(p=>p.text===({1:"Free Puppies Rescue",2:"Free Hardware Wallets",6:"Farmer Bill\'s",7:"SVRN Society"}[p.address.number]||"VAC "+p.address.number)),visible:V.group.visible&&__ooga.dsb.exterior.visible};})()');
   record("Vacancy browser: 35 registered signs are attached to the visible exterior",state.count===35&&state.signs===35&&state.texts&&state.visible&&new Set(state.ids).size===35,JSON.stringify(state));
   for(const name of ["vac-overview","vac-lower","vac-central","vac-upper","vac-windmills"]){
     await b.evaluate(`__ooga.pilot.goPreset(${JSON.stringify(name)});__shoreline.advance(.3)`);
