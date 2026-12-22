@@ -17,6 +17,7 @@
 // names (the players it meets: the whole list would grow with them), GET /api/characters/published/<digest> serves one
 // (immutable; as JSON, or under /pack/<digest> packed, character-baked.js `pack`), and the island room tells every live page of a change, which swaps that Ooga in place (character-live.js).
 
+import { revisionOf } from "./appearance-revisions.js";
 import { MAIN_ROOM_PATH, MAIN_ROOM_BYTES, parseMainRoom, publishRoom, reserveRoom, releaseRoom, inactiveRooms, roomKeys, roomRows } from "./main-room.js";
 import { equipmentWardrobe } from "./equipment-wardrobe.js";
 import { OUTFITS_PATH, OUTFITS_BYTES, OUTFITS_MAX, parseOutfits } from "./repository-outfits.js";
@@ -903,7 +904,7 @@ const handleRepo = async (request, env, url) => {
 // assigned repositories can be checked, at most one per read, once per
 // interval across visitors. Keep the last snapshot on a network error.
 const ROOM_CHECK_S = 300;
-const roomList = async (env, ctx) => {
+const roomList = async (env, ctx, revisions) => {
   const results = await roomRows(env.DB);
   const now = Math.floor(Date.now() / 1000), first = results.find(row => row.login && row.checked_at !== null);
   if (ctx && first && first.checked_at <= now - ROOM_CHECK_S) {
@@ -916,6 +917,10 @@ const roomList = async (env, ctx) => {
   const available = results.length >= roomKeys.length ? await inactiveRooms(env) : null;
   for (const row of results) if (row.login) {
     const entry = { key: row.room_key, owner: row.login, layout: JSON.parse(row.layout) };
+    if (revisions && row.layout) {
+      entry.revision = await revisionOf({ ...row, kind: "room", subject: row.room_key });
+      entry.ownerKey = row.token;
+    }
     const vacant = available?.get(row.room_key);
     if (row.expires_at) Object.assign(entry, { expiresAt: row.expires_at, waiting: !!row.waiting, occupant: row.occupant });
     else if (vacant?.id === row.id) entry.daysAway = vacant.days;
@@ -931,9 +936,10 @@ const handlePublished = async (request, env, url, ctx) => {
   const digest = url.pathname.slice("/api/characters/published/".length).replace(/^(?:json|pack)\//, ""), packed = url.pathname.startsWith("/api/characters/published/pack/");
   // Only what the edge does not hold costs a read here, and an address gets so many a minute.
   const spend = () => allowed(env.CHARACTER_READ_LIMITER, clientIp(request));
+  const revisions = url.searchParams.get("revisions") === "1";
   if (url.pathname === "/api/characters/published" && url.searchParams.get("rooms") === "1") {
     if (!(await spend())) return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
-    return roomList(env, ctx);
+    return roomList(env, ctx, revisions);
   }
   // Repository wardrobe owners opt in to showing the currently worn look
   // on the roster track too. Never return account IDs, choices declined or presets.
@@ -958,21 +964,31 @@ const handlePublished = async (request, env, url, ctx) => {
   // Older pages retain the small digest list. Opted-in pages can ask
   // for motion and companions with the same cast or bounded set of encountered players.
   const motion = url.searchParams.get("movements") === "1";
-  const columns = motion ? "handle, digest, body, movements, pets" : "handle, digest, body";
+  const columns = "handle, digest, body, movements, pets, (SELECT token FROM appearance_owners WHERE player_id = character_published.player_id) AS token";
+  const listing = results => Promise.all(results.map(async row => {
+    const { handle, digest, body, movements, pets, token } = row, entry = { handle, digest, body };
+    if (motion) Object.assign(entry, { movements, pets });
+    if (revisions) {
+      entry.revision = await revisionOf({ ...row, kind: "character", subject: handle });
+      entry.ownerKey = token;
+    }
+    return entry;
+  }));
   if (url.pathname === "/api/characters/published" && url.searchParams.has("handles")) {
     const handles = [...new Set(url.searchParams.get("handles").toLowerCase().split(","))];
     if (handles.length > ASK_MAX || !handles.every((h) => NAME.test(h))) return json({ error: "bad handles" }, 400);
     if (!(await spend())) return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
     const { results } = await env.DB.prepare(`SELECT ${columns} FROM character_published WHERE handle IN (${handles.map(() => "?").join(",")})`).bind(...handles).all();
-    return json({ standard: baked.STANDARD, characters: results }, 200, { "cache-control": "no-store" });
+    return json({ standard: baked.STANDARD, characters: await listing(results) }, 200, { "cache-control": "no-store" });
   }
   if (url.pathname === "/api/characters/published") {
     const key = motion ? MOVEMENT_LIST : LIST_KEY;
-    const hit = await caches.default.match(key);
+    const hit = !revisions && await caches.default.match(key);
     if (hit) return hit;
     const { results } = await env.DB.prepare(`SELECT ${columns} FROM character_published
       WHERE handle IN (SELECT value FROM json_each(?)) ORDER BY handle`).bind(JSON.stringify(CAST_ROWS.map((row) => row.handle))).all();
-    const reply = json({ standard: baked.STANDARD, characters: results }, 200, { "cache-control": `public, max-age=${LIST_S}` });
+    if (revisions) return json({ standard: baked.STANDARD, characters: await listing(results) }, 200, { "cache-control": "no-store" });
+    const reply = json({ standard: baked.STANDARD, characters: await listing(results) }, 200, { "cache-control": `public, max-age=${LIST_S}` });
     ctx?.waitUntil(caches.default.put(key, reply.clone()).catch(() => {}));
     return reply;
   }

@@ -138,6 +138,36 @@ test("rule: once GitHub's limit is spent no read asks it again until it lifts", 
   assert.ok(state.calls > 0);
 });
 
+test("contract: a report follows the observed handle and extras through replacement, never an account's other body", async t => {
+  const { DB, env: base, me, get } = repository(t);
+  await syncRepository(base, me);
+  const env = { ...base, SITE_ORIGIN: SITE, TEAM_IDS: "900" };
+  const viewer = await signIn(env, "bystander", 502), team = await signIn(env, "keeper", 900);
+  DB.raw.exec(`INSERT INTO character_published(handle, player_id, digest, body, commit_sha, data, published_at)
+    SELECT 'second', player_id, digest, body, commit_sha, data, published_at FROM character_published`);
+  const list = async () => (await (await get("/api/characters/published?handles=newcomer,second&movements=1&revisions=1")).json()).characters;
+  const first = await list(), old = first.find(r => r.handle === "newcomer"), second = first.find(r => r.handle === "second");
+  assert.equal(old.ownerKey, second.ownerKey);
+  assert.match(old.revision, /^[a-f0-9]{64}$/);
+  assert.notEqual(old.revision, second.revision);
+  const report = revision => call(viewer, env, "/api/characters/report", "POST", { handle: old.handle, reason: "look", revision });
+  DB.raw.prepare("UPDATE character_published SET movements = ? WHERE handle = 'newcomer'").run('{"format":1}');
+  const moved = (await list()).find(r => r.handle === old.handle);
+  assert.notEqual(moved.revision, old.revision);
+  assert.equal(moved.digest, old.digest);
+  assert.equal((await report(second.revision)).status, 409);
+  assert.equal((await report(old.revision)).status, 200);
+  const { reports } = (await call(team, env, "/api/characters/moderation")).body;
+  assert.deepEqual(reports.map(r => [r.subject, r.revision]), [[old.handle, old.revision]]);
+  DB.raw.prepare("UPDATE character_published SET pets = ? WHERE handle = 'newcomer'").run('{"format":1,"active":null}');
+  assert.notEqual((await list()).find(r => r.handle === old.handle).revision, moved.revision);
+  assert.equal((await report(old.revision)).status, 409);
+  assert.equal((await report(moved.revision)).status, 200);
+  await deletePlayer(DB, me.id);
+  for (const table of ["appearance_previous", "appearance_owners", "character_reports"])
+    assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM " + table).get().n, 0);
+});
+
 test("rule: players report, only the team acts, and a block takes the character off until it is lifted", async (t) => {
   const { DB, env: base, told, me } = repository(t);
   await syncRepository(base, me);

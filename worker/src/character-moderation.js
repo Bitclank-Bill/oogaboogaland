@@ -11,6 +11,8 @@
 //                                     reports), `pause` and `resume` (`what`: `joining` or `publishing`).
 // No action here reaches another team member's account.
 
+import { appearances } from "./appearance-revisions.js";
+import { roomKeys } from "./main-room.js";
 import { announce, withdrawAll } from "./character-repos.js";
 import { revokeChats } from "./chat-revoke.js";
 import { deleteAllSessions } from "./db.js";
@@ -29,23 +31,34 @@ const accountOf = (env, handle) => env.DB.prepare("SELECT id, login, banned_at F
 
 const report = async (env, me, body, now) => {
   if (!REASONS.includes(body.reason)) return json({ error: "unknown reason" }, 400);
+  const kind = body.room === undefined ? "character" : "room", subject = body.room ?? body.handle;
+  if (kind === "room" && (!roomKeys.includes(subject) || !body.revision)) return json({ error: "which room?" }, 400);
   const them = await accountOf(env, body.handle);
   if (!them) return json({ error: "not found" }, 404);
+  // A legacy page has no verifiable observation. Keep its reason without
+  // guessing the latest revision or any other character on that account.
+  let seen = null;
+  if (body.revision != null) {
+    const rows = await appearances(env.DB, kind, subject);
+    seen = rows.find(row => row.revision === body.revision && row.player_id === them.id);
+    if (!seen) return json({ error: "That appearance changed. Check it again." }, 409);
+  }
   if (them.id === me.id) return json({ error: "That is your own Ooga" }, 400);
   const { n } = await env.DB.prepare("SELECT count(*) AS n FROM character_reports WHERE reporter_id = ? AND created_at > ?").bind(me.id, now - 86400).first();
   if (n >= REPORTS_PER_DAY) return json({ error: "That is all the reports for today" }, 429, { "retry-after": "3600" });
-  await env.DB.prepare(`INSERT INTO character_reports (player_id, reporter_id, reason, digest, created_at)
-    VALUES (?1, ?2, ?3, (SELECT digest FROM character_published WHERE player_id = ?1 LIMIT 1), ?4)
-    ON CONFLICT(player_id, reporter_id) DO UPDATE SET reason = excluded.reason, digest = excluded.digest, created_at = excluded.created_at`)
-    .bind(them.id, me.id, body.reason, now).run();
+  await env.DB.prepare(`INSERT INTO character_reports (player_id, reporter_id, reason, digest, created_at, kind, subject, revision)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(player_id, reporter_id, kind, subject) DO UPDATE SET reason = excluded.reason, digest = excluded.digest,
+      created_at = excluded.created_at, revision = excluded.revision`)
+    .bind(them.id, me.id, body.reason, seen?.digest ?? null, now, kind, subject, seen?.revision ?? null).run();
   return json({ ok: true });
 };
 
 const overview = async (env) => {
   const [pauses, reports, blocks] = await Promise.all([
     env.DB.prepare("SELECT name, paused_by AS pausedBy, paused_at AS pausedAt FROM island_pauses").all(),
-    env.DB.prepare(`SELECT p.login, count(*) AS reporters, group_concat(DISTINCT r.reason) AS reasons, max(r.created_at) AS newest
-      FROM character_reports r JOIN players p ON p.id = r.player_id GROUP BY r.player_id ORDER BY reporters DESC, newest DESC LIMIT ${LIST_MAX}`).all(),
+    env.DB.prepare(`SELECT p.login, r.kind, r.subject, r.revision, count(*) AS reporters, group_concat(DISTINCT r.reason) AS reasons, max(r.created_at) AS newest
+      FROM character_reports r JOIN players p ON p.id = r.player_id GROUP BY r.player_id, r.kind, r.subject, r.revision ORDER BY reporters DESC, newest DESC LIMIT ${LIST_MAX}`).all(),
     env.DB.prepare(`SELECT b.player_id AS id, p.login, b.reason, b.blocked_at AS blockedAt FROM character_blocks b
       LEFT JOIN players p ON p.id = b.player_id ORDER BY b.blocked_at DESC LIMIT ${LIST_MAX}`).all(),
   ]);
@@ -109,5 +122,7 @@ export const handleCharacterModeration = async (request, env, url) => {
 };
 
 /** Daily (index.js): reports nobody acted on go after REPORT_KEEP_S. */
-export const pruneCharacterReports = (db) =>
-  db.prepare("DELETE FROM character_reports WHERE created_at < ?").bind(Math.floor(Date.now() / 1000) - REPORT_KEEP_S).run();
+export const pruneCharacterReports = db => db.batch([
+  db.prepare("DELETE FROM character_reports WHERE created_at < ?").bind(Math.floor(Date.now() / 1000) - REPORT_KEEP_S),
+  db.prepare("DELETE FROM appearance_previous WHERE expires <= unixepoch()"),
+]);

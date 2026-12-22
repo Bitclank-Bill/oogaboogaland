@@ -55,6 +55,22 @@ The optional [personal pet collection](character-repos.md#personal-pets) is publ
 
 The optional [personal movement file](character-repos.md#personal-movements) contains public joint angles and timing. The island keeps the last validated loops with the published handle in `character_published`. The public character list includes them on request. Withdrawal, removing the flag or deleting the publication clears them. A player's generator stays in their own repository.
 
+## Appearance moderation
+
+An account with a published Ooga or room gets a random public key so a
+viewer can recognise the same creator across a rename. It lasts until
+account deletion. A revision identifies one handle’s body, movement and pet
+selection, or one door’s layout. The public feed exposes neither numeric
+account IDs nor reporters.
+
+D1 keeps one previous version per handle and door for up to seven days of
+review and rollback. A daily job removes expired copies. Withdrawal clears
+the copy immediately. Reports keep the reason, the two accounts, the time,
+the subject and its verified revision when available. The latest report
+per reporter, owner and subject survives until dismissal, deletion of
+either account or the 90-day cleanup. Older reports without a verified
+observation stay unattributed to a particular revision.
+
 ## Who is listed as a contributor
 
 Three lists in `src/js/contributor-identities.js` are public, in the source and on the page: `PLAYERS` and `INVITED`, GitHub logins that have an Ooga and have not contributed, and `CREDITED`, logins that contributed without a commit, each with the day they were credited. A login joins `CREDITED` when a merged pull request closes their public issue, or when a maintainer adds it for a design approved in public or a merged co-author. Somebody who reported a security problem privately is added only when they ask for credit (`SECURITY.md`): the line would otherwise tell everyone who reported it.
