@@ -142,6 +142,12 @@ Keep executable builders, install steps and workflow files out of this path.
 A source hash links a recipe to a local version. It cannot establish authorship,
 prove that the recipe made a given mesh or grant permission to run it.
 
+For standard 1, `hero-1`, the reader copies known visual fields into the
+registry. Older files can retain extra fields in their verified JSON. Those
+fields stay inert even if the engine later adds a trait with the same name.
+Only the island's reviewed character definitions can supply work roles,
+fuel settings or special weapon and movement rules.
+
 ### Reviewing extensions
 
 - Keep each new setting in a versioned data format. Check allowed fields, types,
