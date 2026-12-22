@@ -7,7 +7,8 @@ holds two kinds:
   (`players.js`), runs of new lines in The Commons (`chat.js`) and requests to speak in a hosted chat (`cloud-panel.js`).
   `sheet.js` keeps these lines for the page (`notices`, `subscribeNotices`).
 - **Your updates**: reviews and merges of the visitor’s pull requests, plus **Character updated** when a new baked
-  character revision (including a pet edit) is accepted from their own repository. The Worker keeps these for a week
+  character revision (including a pet model edit) is accepted from their own repository.
+  Switching companions in a [pet collection](character-repos.md#personal-pets) alone sends no receipt. The Worker keeps these for a week
   and pushes them privately to the owner. Character receipts link to the accepted commit and confirm publication,
   not on-screen rendering. An unchanged, invalid or withdrawn revision produces no receipt.
 

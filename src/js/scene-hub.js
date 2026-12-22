@@ -180,7 +180,7 @@
   const TIMECHAIN_OUTER_PERIOD = 180;
   const DRESSED = new WeakMap();
   const DRESSING_LAMPS = BL.dressing.LIGHT_RGB.map(([r, g, b]) => ({ r, g, b, radius: 5.5, glow: 0.9, hide: false }));
-  const dressingLights = [], copyDressingLights = [];
+  const dressingLights = [], litDressingLights = [];
   const PILE_POST_DEGREES = [82, 202, 322], pilePosts = [];
   const POST_INNER = 5.875, POST_OUTER = 18.05; // Grass clearance at the minimum and maximum pile.
   const PILE_POST_NIGHT_BOOST = 0.25, PILE_POST_NIGHT_REACH = 2;
@@ -315,162 +315,6 @@
     crew.relocatePlayer(position, heading);
     pilot.transformView(cloudMoveMatrix, 0);
     cameraPreviousValid = cameraTerrainValid = false;
-  };
-  // A hosted chat's copy of Main Island (chat-copy.js, which this visit hands its pieces through `copyHooks`): the same
-  // island with only the chat's members on it. While `copyOn` every crew Ooga but the visitor's, every gorilla and their
-  // gear are put away (`copyMask`, as Cloud Hopper puts them away, the NPCs' simulation held by `npcPaused`), the
-  // island's world and the crew's sync rest, the clouds are dealt again for the chat's benches (`layoutClouds`), and
-  // every cave mouth but HQ's ramps, which stay open down to HQ and its basement, is sealed with the stone face a dark
-  // mouth wears (`copyBarred`, through `crossesSealedCave`); the doors that change scene refuse with SEALED. Only the
-  // main island stands: the Mempool island, Merge Rock, the Timechain Sphere's islet and ₿IFRÖST's islet go with their
-  // bridges, Heimdall, the Oogatron, the OBL cave's mirror, the signs over the sealed mouths, every cave's banners, lanterns,
-  // lamp strings and the pieces outside it (the lab's dice and chalkboard and the like, the loose ones' physics resting), ₿IFRÖST's arch, the islets out at sea and the gulls and sails round the island
-  // (`copyOffMap`, hidden
-  // in `copyMask`, so they neither draw nor stand anywhere to walk on or bump into: a walker off a bridgehead falls to
-  // the water and comes back by the pile), their lamps take no light (`copyOff`), and none of them runs: the Mempool
-  // island's weather, water, wildlife and paintings, Merge Rock's turn, glow and idle carving, the Sphere's doorway,
-  // ₿IFRÖST's field, window and Heimdall, the Oogatron's repaints, the mirror's ripples and the gulls and sails all rest until the trip
-  // ends, their meshes kept on the GPU for the way back. The visitor's own Ooga beams out and in through `copyBeam`
-  // (sleep-beam.js) and, between, stands hidden (`copySelfHidden`).
-  let copyOn = false, copyBeam = null, copySelfHidden = false;
-  const copyHidden = new Map(), copySealNodes = [], copyPlanes = [], copyOffMap = [];
-  const COPY_SEALED = "Sealed while you're on the chat's island";
-  const copyHide = (node) => {
-    if (!node) return;
-    if (!copyHidden.has(node)) copyHidden.set(node, node.visible);
-    node.visible = false;
-  };
-  const copyMask = () => {
-    if (copyOn) {
-      for (const cave of crew.list) if (cave !== crew.player) {
-        copyHide(cave.root); copyHide(cave.sleepWeapons); copyHide(cave.breathBatch);
-        if (cave.pet) copyHide(cave.pet.node);
-        if (cave.magazineModels) for (const magazine of cave.magazineModels) copyHide(magazine?.node);
-        if (cave.stunGear) for (const drop of cave.stunGear.drops) copyHide(drop.node);
-      }
-      for (const entry of clankers.list) copyHide(entry.root);
-      for (const item of clankerEquipment) copyHide(item.node);
-      for (let i = 0; i < copyOffMap.length; i++) copyHide(copyOffMap[i]);
-    }
-    const own = copySelfHidden && crew.player;
-    if (own) { own.root.visible = false; if (own.pet) own.pet.node.visible = false; }
-  };
-  // Every open mouth's stone face but HQ's ramps, as planes a walker may not cross.
-  const copySeal = (on) => {
-    for (const node of copySealNodes) removeChild(node.parent, node);
-    copySealNodes.length = copyPlanes.length = 0;
-    if (!on) return;
-    for (const entry of CAMERA_OPENINGS) {
-      if (entry.blocked || entry.headquarters) continue;
-      const m = entry.mouth, geometry = hubModels.sealedCaveFace(sealedCaveVariant(entry.id)), stop = 0.52 + geometry.frontZ + 0.01;
-      const node = createNode({ geometry, position: { x: m.x + entry.sr * 0.52, y: m.floorY, z: m.z + entry.cr * 0.52 }, rotation: { x: 0, y: m.ry, z: 0 }, sightHidden: true });
-      addChild(root, node);
-      copySealNodes.push(node);
-      copyPlanes.push({ x: m.x, z: m.z, floor: m.floorY, sr: entry.sr, cr: entry.cr, stop, minX: PORTAL_MIN_X, maxX: PORTAL_MAX_X, top: PORTAL_MAX_Y });
-    }
-  };
-  const copyBarred = (fromX, fromZ, toX, toZ, y) => {
-    for (let i = 0; i < copyPlanes.length; i++) {
-      const s = copyPlanes[i];
-      if (y < s.floor - STEP_MAX || y > s.floor + s.top) continue;
-      const a = (fromX - s.x) * s.sr + (fromZ - s.z) * s.cr - s.stop, b = (toX - s.x) * s.sr + (toZ - s.z) * s.cr - s.stop;
-      if (a * b > 0 || a === b) continue;
-      const k = a / (a - b), across = (lerp(fromX, toX, k) - s.x) * s.cr - (lerp(fromZ, toZ, k) - s.z) * s.sr;
-      if (across >= s.minX && across <= s.maxX) return true;
-    }
-    return false;
-  };
-  // Where the visitor's Ooga stands now: its feet, heading and zone.
-  const copySpot = () => {
-    const cave = crew.player, p = cave.root.position;
-    return { x: p.x, y: p.y - cave.baseY, z: p.z, yaw: cave.root.rotation.y, zone: BL.net.state.zone || "outside" };
-  };
-  const copyMode = (on) => {
-    if (on === copyOn) return;
-    copyOn = on;
-    if (on) {
-      clankers.cancelSleepBeams();
-      clankers.setAway(true);
-      npcStatusBeams?.clear();
-      if (islandWorld) { islandWorld.dispose(); islandWorld = null; }
-      // Tess belongs to the island, not the chat's copy: put away (her offer and any tour ended) until the trip ends.
-      islandGuide.suspend();
-      islandGuide.root.visible = false;
-      copyMask();
-    } else {
-      for (const [node, visible] of copyHidden) node.visible = visible;
-      copyHidden.clear();
-      islandGuide.root.visible = true;
-      islandGuide.resume();
-      clankers.setAway(gameMode);
-      crew.refreshStates(true);
-      if (!islandWorld) startIslandWorld();
-    }
-    // The Mempool island's cloud deck, rain and storm go with it, as GAME MODE holds them; its water, wildlife and
-    // paintings rest with its proximity gate (`updatePoolEffectsActivity`), and the lamps choose again without theirs.
-    weather.hold(on || gameMode);
-    updatePoolEffectsActivity();
-    lampSelValid = false;
-    copySeal(on);
-    layoutClouds(on);
-    solids.sync(); totemSolids.sync();
-  };
-  // The Ooga set down at `to` (its feet and heading), the view with it, as Cloud Hopper's `cloudMove` does.
-  const copyMove = (to) => {
-    const cave = crew.player, p = cave.root.position;
-    math.mat4.identity(cloudMoveMatrix);
-    cloudMoveMatrix[12] = to.x - p.x;
-    cloudMoveMatrix[13] = to.y + cave.baseY - p.y;
-    cloudMoveMatrix[14] = to.z - p.z;
-    crew.relocatePlayer(to, to.yaw);
-    pilot.transformView(cloudMoveMatrix, 0);
-    cameraPreviousValid = cameraTerrainValid = false;
-    playerCaveIndex = 0;
-    setVec(PLAYER_PREVIOUS, p.x, p.y, p.z);
-    setVec(PLAYER_POSITION, p.x, p.y, p.z);
-  };
-  const copyHooks = {
-    refusal() {
-      const cave = pilot.player;
-      if (!cave || crew.player !== cave) return clankerPlay?.active ? "Let go of the gorilla first" : "Take your own Ooga first";
-      if (cloudHopper?.active) return "Finish Cloud Hopper first";
-      if (gameMode) return "Not during an island event";
-      if (BL.net.cabinet) return "Leave the cabinet first";
-      if (BL.duel.active?.duel) return "Finish the duel first";
-      if (cave.hammockRest) return "Get out of the hammock first";
-      if (BL.outdoorScope.state.scope !== "main") return "Go out onto the island's open air first";
-      return pilot.travelRefusal() || "";
-    },
-    spot: copySpot,
-    hold(on) { pilot.setActive(!on); if (on) hud.tooltip.hide(); },
-    beam(progress, incoming) {
-      const cave = crew.player;
-      if (progress < 0 || !cave) { if (copyBeam) copyBeam.hide(0); return; }
-      copyBeam ||= BL.sleepBeam.create({ root, capacity: 1 });
-      const p = cave.root.position;
-      copyBeam.show(0, p.x, p.y - cave.baseY, p.z, cave.root.rotation.y, progress, incoming, cave.root);
-    },
-    show(on) {
-      copySelfHidden = !on;
-      const cave = crew.player;
-      if (on && cave) { cave.root.visible = true; if (cave.pet) cave.pet.node.visible = true; }
-      copyMask();
-    },
-    // Into the copy: the island put away and sealed, and the Ooga beside the pile by the hub's own arrival search.
-    enter() {
-      copyMode(true);
-      pilot.setActive(true, true);
-      const cave = crew.player;
-      if (cave) { cave.root.visible = true; navigate("pile", true, true); }
-      pilot.setActive(false);
-      copyMask();
-      return copySpot();
-    },
-    // Out of it: the island as it was and, unless the visit is ending, the Ooga back exactly where it stood.
-    exit(home) {
-      copyMode(false);
-      if (home && crew.player) copyMove(home);
-    }
   };
 
   // GAME MODE's ring (`updateGameRing`): the group holding its veils, how far it has risen (0 to 1) and the seconds left
@@ -1003,13 +847,11 @@
   // released with the visit's other targets. `toWorld` maps a piece's set coordinates to the island, or null to
   // leave it out (the furniture inside a mouth belongs to the cave, not the facade).
   const PICK_GEOMETRY = { verts: [-0.5, -0.5, -0.5, 0.5, 0.5, 0.5], faces: [], lines: [] };
-  // `copyOff`: targets a chat's copy hides with what they stand for (`copyOffMap`).
-  const addPieceTargets = (picks, toWorld, copyOff = false) => {
+  const addPieceTargets = (picks, toWorld) => {
     for (let i = 0; i < picks.length; i += 6) {
       const at = toWorld(picks[i + 2], picks[i + 3], picks[i + 4], picks[i]);
       if (!at) continue;
       const node = createNode({ position: at, geometry: PICK_GEOMETRY });
-      if (copyOff) copyOffMap.push(node);
       BL.scene.updateWorld(node);
       addTarget(node, { kind: "piece", piece: picks[i], variant: picks[i + 1], node, x: at.x, y: at.y, z: at.z, next: 0, weaponType: "none" }, { radius: Math.max(0.35, picks[i + 5]) });
     }
@@ -1297,8 +1139,6 @@
     for (let i = 0; i < lamps.length; i++) {
       const l = lamps[i], node = l.node;
       if (l.light) registered++;
-      // In a chat's copy the other islands' lamps rest, hidden with them, and take no light (`far`, as out of reach).
-      if (copyOn && l.copyOff) { l.far = true; continue; }
       // GAME MODE puts the meadow's fire pit out: no flame, no light, nothing to catch fire from.
       const k = l === coilLamp ? (coilActive ? 1 : 0) : l.camp && gameMode ? 0 : l.always ? 1 : l.nightOnly ? (lanternsOn ? 1 : 0)
         : Math.min(1, Math.max(0, (RENDER_OPTS.torch - l.order * LAMP_STAGGER) / LAMP_RAMP));
@@ -1549,8 +1389,6 @@
   };
   const THEME_ICON = (slot) => slot.id === "c1" ? "favicon" : THEMES[slot.theme]?.icon || null;
   const trackCaveSign = (node, slot, mouth) => {
-    // A chat's copy seals every mouth but HQ's, and takes down the names over them.
-    if (slot.status !== "headquarters") copyOffMap.push(node);
     signDetails.push({
       node, solid: node.geometry, pixels: hubModels.caveSign(slot.name, THEME_ICON(slot), true, true),
       x: mouth.x + Math.sin(mouth.ry) * node.position.z, y: mouth.floorY + node.position.y,
@@ -1584,7 +1422,7 @@
     const theme = THEMES[slot.theme];
     const sr = Math.sin(m.ry), cr = Math.cos(m.ry);
     // Everything that stands outside the cave, the banners, lantern posts, strings of lamps and the theme's own
-    // pieces, is a set of its own (`lit`), so a chat's copy can take it down with its lights (`dressMouth`); the rim's
+    // pieces, is a set of its own (`lit`). The rim's
     // vines, a dark mouth's boards and what stands inside stay with the mouth.
     const set = BL.dressing.set(), flags = BL.dressing.set(), ground = [], rig = {};
     // Floor props stay on the apron; banners stand on the raised rock shoulders behind the lamps.
@@ -1766,7 +1604,7 @@
     const body = world.addPiece({ node, bounds: b, x: px, y: py, z: pz, yaw: m.ry + piece.turns * Math.PI / 2, tag: piece.kind });
     // Still a piece to hover and poke, picked where the ray meets its box as it lies now.
     addTarget(parts[0], { kind: "piece", piece: piece.kind, variant: piece.variant, node: parts[0], x: px, y: py, z: pz, next: 0, weaponType: "none", body,
-      pickRay: (ray) => !copyOn && physics && physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, camera.far, PHYSICS_HIT) && PHYSICS_HIT.body === body ? PHYSICS_HIT.t : NaN },
+      pickRay: (ray) => physics && physics.raycast(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, camera.far, PHYSICS_HIT) && PHYSICS_HIT.body === body ? PHYSICS_HIT.t : NaN },
       { radius: Math.max(0.35, world.radius(body)) });
     return node;
   };
@@ -1779,8 +1617,7 @@
   };
   let physicsPlayerX = NaN, physicsPlayerZ = NaN;
   const updatePhysics = (dt) => {
-    // A chat's copy has none of the mouths' pieces: they stand hidden where they were until the trip ends.
-    if (!physics || !physics.count || copyOn) return;
+    if (!physics || !physics.count) return;
     // Signed in under another page's host, the props are that page's to simulate and are played back here (prop-sync.js).
     if (propSync && propSync.update(dt)) { physicsPlayerX = physicsPlayerZ = NaN; return; }
     physics.clearActors();
@@ -1797,18 +1634,16 @@
     if (propSync) propSync.publish(dt);
   };
   // A round's first loose prop stops it and is knocked along it; the driven Ooga's blow knocks what is in front of it.
-  const physicsShot = (from, to) => { if (physics && !copyOn && !(propSync && propSync.shot(from, to))) physics.shot(from, to); };
+  const physicsShot = (from, to) => { if (physics && !(propSync && propSync.shot(from, to))) physics.shot(from, to); };
   const physicsSwing = (cave, charge) => {
-    if (!physics || copyOn || cave !== pilot.player) return;
+    if (!physics || cave !== pilot.player) return;
     const p = cave.root.position;
     if (!propSync || !propSync.blow(p.x, p.y - cave.baseY, p.z, cave.bodyHeight, cave.root.rotation.y, charge)) physics.blow(p.x, p.y - cave.baseY, p.z, cave.bodyHeight, cave.root.rotation.y, charge);
   };
   const dressMouth = (slot, m, group) => {
     // The Canvas 2D fallback keeps the plain island, but the writable board remains available.
     if (renderer.kind === "canvas2d" && slot.theme === "lab") {
-      const at = group.children.length;
       placeChalkboard(m, group);
-      for (let i = at; i < group.children.length; i++) copyOffMap.push(group.children[i]);
       return;
     }
     if (renderer.kind === "canvas2d" || !THEMES[slot.theme]) return;
@@ -1818,21 +1653,14 @@
     for (let i = 0; i < lit.length; i += 4) dressingLights.push(m.x + cr * lit[i] + sr * lit[i + 2], m.floorY + lit[i + 1], m.z - sr * lit[i] + cr * lit[i + 2], lit[i + 3]);
     const toWorld = (lx, ly, lz, kind) => lz < 0.3 && kind !== "banner" ? null : { x: m.x + cr * lx + sr * lz, y: m.floorY + ly, z: m.z - sr * lx + cr * lz };
     addPieceTargets(baked.picks, toWorld);
-    // What stands outside the cave, which a chat's copy takes down with its lights and targets: the banners, lantern
-    // posts and strings of lamps, the theme's pieces (the loose ones too, whose physics rests meanwhile), the
-    // Lightning Factory's coil and the lab's chalkboard.
     {
-      const from = group.children.length, was = lamps.length, light = baked.lit.lights;
+      const light = baked.lit.lights;
       addDressing(baked.lit, group, m.x, m.floorY + 2.4, m.z, `${slot.id}:lit`, false);
-      for (let i = from; i < group.children.length; i++) copyOffMap.push(group.children[i]);
-      for (let i = was; i < lamps.length; i++) lamps[i].copyOff = true;
-      for (let i = 0; i < light.length; i += 4) copyDressingLights.push(m.x + cr * light[i] + sr * light[i + 2], m.floorY + light[i + 1], m.z - sr * light[i] + cr * light[i + 2], light[i + 3]);
-      addPieceTargets(baked.lit.picks, toWorld, true);
-      for (const piece of baked.lit.loose) copyOffMap.push(addLoosePiece(piece, m));
-      const at = group.children.length;
+      for (let i = 0; i < light.length; i += 4) litDressingLights.push(m.x + cr * light[i] + sr * light[i + 2], m.floorY + light[i + 1], m.z - sr * light[i] + cr * light[i + 2], light[i + 3]);
+      addPieceTargets(baked.lit.picks, toWorld);
+      for (const piece of baked.lit.loose) addLoosePiece(piece, m);
       if (baked.rig.coil) buildCoilCharge(group, baked.rig, m);
       if (slot.theme === "lab") placeChalkboard(m, group);
-      for (let i = at; i < group.children.length; i++) copyOffMap.push(group.children[i]);
     }
     for (const piece of baked.loose) addLoosePiece(piece, m);
     // Headquarters and a sealed cave that is coming soon still hang their name over the door.
@@ -1877,15 +1705,13 @@
       lamp.nightOnly = dressingLights[i + 3] !== BL.dressing.COIL_LIGHT;
       if (!lamp.nightOnly && coilCharge) coilCharge.lamp = lamp;
     }
-    // The lanterns' and lamp strings' own, which a chat's copy puts out.
-    for (let i = 0; i < copyDressingLights.length; i += 4) {
-      const lamp = addLamp({ glow: 0, flare: 0, visible: true }, DRESSING_LAMPS[copyDressingLights[i + 3]], copyDressingLights[i], copyDressingLights[i + 1], copyDressingLights[i + 2], true, (i / 4) % 5, `dressing-lit:${i / 4}`);
+    for (let i = 0; i < litDressingLights.length; i += 4) {
+      const lamp = addLamp({ glow: 0, flare: 0, visible: true }, DRESSING_LAMPS[litDressingLights[i + 3]], litDressingLights[i], litDressingLights[i + 1], litDressingLights[i + 2], true, (i / 4) % 5, `dressing-lit:${i / 4}`);
       // The coil's light (its pieces are the theme's, so here now) burns with its charge, not the clock.
-      lamp.nightOnly = copyDressingLights[i + 3] !== BL.dressing.COIL_LIGHT;
+      lamp.nightOnly = litDressingLights[i + 3] !== BL.dressing.COIL_LIGHT;
       if (!lamp.nightOnly && coilCharge) coilCharge.lamp = lamp;
-      lamp.copyOff = true;
     }
-    dressingLights.length = copyDressingLights.length = 0;
+    dressingLights.length = litDressingLights.length = 0;
   };
   // Keep all three posts in both renderers.
   const buildPilePosts = () => {
@@ -2264,8 +2090,6 @@
       const node = createNode({ geometry: BL.dressing.islet(i % 3, true), position: { x: p.x, y: SEA_Y - 2, z: p.z }, rotation: { x: 0, y: deg * 0.7, z: 0 }, sightHidden: true });
       addChild(root, node);
       placed.push(node);
-      // A chat's copy is Main Island alone: no other island, however far out.
-      copyOffMap.push(node);
     });
   };
   // Life over the sea: gulls wheeling round the island and sails out on the water. Keep these moving at
@@ -2280,8 +2104,6 @@
     for (const node of [gulls.node, shore.node, ...boats.nodes]) {
       addChild(root, node);
       placed.push(node);
-      // A chat's copy is Main Island alone: no gulls or sails, which belong to the island's own sea.
-      copyOffMap.push(node);
     }
     life = { gulls, shore, boats };
   };
@@ -2408,8 +2230,6 @@
       const node = createNode({ position: { x: 0, y: 1.5, z: 0.5 }, geometry: hubModels.mirrorPanel(), mirror: true, mirrorWalkThrough: true, mirrorReveal: 0 });
       addChild(group, node);
       mirrorCave = { slot, mouth: m, group, rim, node, sign: null };
-      // A chat's copy seals this mouth with stone where the mirror stood.
-      copyOffMap.push(node);
       addTarget(node, { kind: "cave", slot, priority: 1 });
       // Keep the room empty; this state only caches the shared action prompt.
       matrixControl = { promptPlayer: null, promptAction: null, promptJet: false, promptRecovering: false };
@@ -2766,6 +2586,7 @@
   const updateDen = (dt) => {
     const player = clankerPlay?.player || pilot?.player, p = player ? player.root.position : camera.target, feet = player ? player.baseY : 0;
     headquarters.mainRooms.step(now, p, p.y - feet);
+    if (renderer.kind === "webgl2") BL.hq21.step(dt, p, p.y - feet, player, root, headquarters, solids, camera, crew);
     for (const site of headquarters.denSites) {
       const room = site.room;
       site.warming = false;
@@ -3706,7 +3527,7 @@
     poolCameraActive = !!architectCave?.active && (architectCave.cameras.observes("rainforest") || architectCave.cameras.observes("rainforest-under"));
     const radius = poolEffectsActive ? POOL_EFFECTS_FAR : POOL_EFFECTS_NEAR;
     const player = clankerPlay?.player || pilot?.player;
-    const active = !gameMode && !cloudPlaying() && !copyOn && !architectCave?.active && (nearPoolEffects(camera.position, radius) || nearPoolEffects(camera.target, radius)
+    const active = !gameMode && !cloudPlaying() && !architectCave?.active && (nearPoolEffects(camera.position, radius) || nearPoolEffects(camera.target, radius)
       || !!player && nearPoolEffects(player.root.position, radius));
     if (!waterWasActive && (active || poolCameraActive)) mempoolIsland.water.resume();
     if (active === poolEffectsActive) return;
@@ -4030,11 +3851,9 @@
     yield* BL.repoIslandModels.rockSteps.steps(slice);
     yield* pause(slice);
     const site = BL.repoIsland.create({ island, renderer, hooks: {
-      // Its pick targets hang off the scene graph, so a chat's copy hides each one itself (`copyOffMap`).
-      addTarget: (node, owner, opts) => { copyOffMap.push(node); addTarget(node, owner, opts); }, removeTarget, addTotemSolid: node => totemSolids.add(node),
+      addTarget, removeTarget, addTotemSolid: node => totemSolids.add(node),
       addTotemLight: (index) => {
         const lamp = addLamp({ glow: 0, flare: 0, visible: true }, { r: 0, g: 0, b: 0, radius: 0, glow: 0, hide: false }, 0, 0, 0, true, Infinity, `repo-totem:${index}`);
-        lamp.copyOff = true;
         return lamp;
       },
       updateTotemLight: (lamp, x, y, z, power, radius) => {
@@ -4043,7 +3862,7 @@
         lamp.x = x; lamp.y = y; lamp.z = z; lamp.always = always;
         light.r = power; light.g = 0.62 * power; light.b = 0.3 * power; light.radius = radius;
       },
-      visible: () => !document.hidden && !!repoIsland && !cloudPlaying() && !copyOn && renderer.kind === "webgl2",
+      visible: () => !document.hidden && !!repoIsland && !cloudPlaying() && renderer.kind === "webgl2",
       near: () => !!pilot?.player && (() => { const p = pilot.player.root.position, feet = p.y - pilot.player.baseY; return site.onIsland(p.x, feet, p.z) || site.onBridge(p.x, feet, p.z); })(),
       toast: (text) => hud.toast(text)
     } });
@@ -4597,7 +4416,7 @@
   const floatPose = (cave, feet, height, phase, time) => {
     const p = cave.root.position;
     if (cave.grabbedBy) return;
-    if (!mempoolIsland || copyOn || !mempoolIsland.afloat(p.x, p.z, feet, height * OOGA_DRAUGHT)) {
+    if (!mempoolIsland || !mempoolIsland.afloat(p.x, p.z, feet, height * OOGA_DRAUGHT)) {
       if (cave.poolSwimming) {
         cave.poolSwimming = false;
         cave.parts.armL.rotation.z = 0.12;
@@ -4617,7 +4436,7 @@
     parts.armL.rotation.x = parts.armR.rotation.x = -0.25 + c * 0.22;
     parts.legL.rotation.x = c * 0.3; parts.legR.rotation.x = -c * 0.3;
   };
-  const waterSupportAt = (x, z, y, rise, player) => mempoolIsland && !copyOn ? mempoolIsland.floatAt(x, z, y, rise, player ? player.bodyHeight * OOGA_DRAUGHT : CLOSE_VIEW.eyeHeight * OOGA_DRAUGHT) : -Infinity;
+  const waterSupportAt = (x, z, y, rise, player) => mempoolIsland ? mempoolIsland.floatAt(x, z, y, rise, player ? player.bodyHeight * OOGA_DRAUGHT : CLOSE_VIEW.eyeHeight * OOGA_DRAUGHT) : -Infinity;
   const rageThrown = actor => !!(actor?.leap?.thrown && actor.leap.rageThrown);
   const playerSupportAt = (x, z, y = 0, previousY = y, player = pilot?.player, ignoreClanker = false, passTraffic = false) => {
     passTraffic = passTraffic || rageThrown(player);
@@ -4628,7 +4447,7 @@
       solids.supportAt(x, z, from, rise, PLAYER_RADIUS),
       ALTAR_HEIGHT <= from + rise && Math.hypot(x, z) < altar.platformRadius + PLAYER_RADIUS ? ALTAR_HEIGHT : -Infinity,
       cloudPileSurface(x, z, from, rise, PLAYER_RADIUS), cloudHopper.supportAt(x, z, from, rise));
-    return Math.max(cloudHopper ? cloudHopper.supportAt(x, z, from, rise) : -Infinity, physics && !copyOn ? physics.supportAt(x, z, from, rise) : -Infinity, island.supportAt(x, z, y, STEP_MAX, ABYSS_FLOOR, PLAYER_RADIUS), bedSupportAt(x, z, from, STEP_MAX, PLAYER_RADIUS), propSupportAt(x, z, from, rise, player, ignoreClanker, passTraffic), waterSupportAt(x, z, from, rise, player));
+    return Math.max(cloudHopper ? cloudHopper.supportAt(x, z, from, rise) : -Infinity, physics ? physics.supportAt(x, z, from, rise) : -Infinity, island.supportAt(x, z, y, STEP_MAX, ABYSS_FLOOR, PLAYER_RADIUS), bedSupportAt(x, z, from, STEP_MAX, PLAYER_RADIUS), propSupportAt(x, z, from, rise, player, ignoreClanker, passTraffic), waterSupportAt(x, z, from, rise, player));
   };
   const abyssAt = (x, z, y, actor = pilot?.player) => playerSupportAt(x, z, y, y, actor) === ABYSS_FLOOR;
   const visualSupportAt = (x, z, y) => {
@@ -5806,8 +5625,7 @@
     return radius;
   };
   const mirrorActorSegmentClear = (x, y, z, toX, toY, toZ, height, actor, fixedRadius = 0) => {
-    // A chat's copy takes the mirror down; the stone sealing its mouth stops walkers instead.
-    if (copyOn || actor && actor === pilot?.player && !clankerPlay.active) return true;
+    if (actor && actor === pilot?.player && !clankerPlay.active) return true;
     if (!fixedRadius && !actor) return true;
     const m = mirrorCave.mouth, sr = matrixCave.sr, cr = matrixCave.cr;
     const bounds = BL.scene.boundsOf(mirrorCave.node.geometry), radius = fixedRadius || mirrorActorRadius(actor);
@@ -6102,7 +5920,6 @@
   };
   const crossesSealedCave = (fromX, fromZ, toX, toZ, y = 0) => {
     if (crossesGameRing(fromX, fromZ, toX, toZ, y)) return true;
-    if (copyOn && copyBarred(fromX, fromZ, toX, toZ, y)) return true;
     for (let i = 0; i < sealedCaves.length; i++) {
       const sealed = sealedCaves[i], m = sealed.mouth, sr = sealed.sr, cr = sealed.cr;
       if (y < m.floorY - STEP_MAX || y > m.floorY + PORTAL_MAX_Y) continue;
@@ -6426,13 +6243,10 @@
       treetop = Math.max(treetop, node.position.y + BL.scene.boundsOf(node.geometry).max[1] * node.scale.y);
     }
     for (const track of CLOUD_TRACKS) for (let i = 0; i < CLOUDS_PER_TRACK; i++) {
-      // Every one of the island's own clouds is plain: Ooga Chat's speakers sit on benches only in a hosted chat's copy of
-      // the island (`layoutClouds`), which deals them again above the rooftop trees (`cloudTreetop`).
       const shape = Math.min(2, clouds.length % 4);
       const node = createNode({ geometry: hubModels.cloud(shape), matrixCloud: true, sightHidden: true });
       const cloud = { node, speed: track.speed, phase: track.phase + i * Math.PI * 2 / CLOUDS_PER_TRACK, angle: 0,
         radius: track.radius, baseY: track.baseY, waveY: track.waveY };
-      // The island's own layout, which a chat's copy deals again (`layoutClouds`) and gives back.
       cloud.shape = shape;
       cloud.home = { geometry: node.geometry, speed: cloud.speed, phase: cloud.phase, radius: cloud.radius, baseY: cloud.baseY, waveY: cloud.waveY };
       cloud.angle = cloudAngle(cloud, cloudNow());
@@ -6442,13 +6256,14 @@
       clouds.push(cloud);
     }
     cloudTreetop = treetop;
+    if (CHAT_CLOUD_SPEAKERS) layoutClouds(true);
   };
-  // Ooga Chat speakers on clouds (#659), in a hosted chat's copy of the island alone: three to a bench cloud (main-cloud-1
+  // Ooga Chat speakers on clouds (#659), retained behind CHAT_CLOUD_SPEAKERS: three to a bench cloud (main-cloud-1
   // to 3 on the first, 4 to 6 on the second, and so on), each sitting on its own third of it along the cloud's long axis, the
   // first of the three in the middle third and the other two each in the middle of its side third (SEAT_ORDER, the
   // thirds' order along the axis), centred front to back on the cloud's top there (a cloud's +z faces the island), facing
   // the banana pile; none while the clouds are put away (game mode, Cloud Hopper), and the purple glow under each one
-  // seated. The island view's 3D bake reads the seats in this same order (scripts/island-scene.mjs).
+  // seated.
   // A seat's place on a cloud's mesh is measured once a mesh, from its upward faces (a merged face's corners can lie
   // far from a seat): along the long axis as above, midway between the top's front and back edges there, on the highest
   // upward face over that point.
@@ -6485,11 +6300,9 @@
   };
   const cloudSeat = (rec, out) => {
     if (rec.zone !== "main") return false;
-    // Seats are a hosted chat's copy's alone: the island's own clouds carry none since the public conversation went.
-    if (!cloudsCopied) return false;
+    if (!CHAT_CLOUD_SPEAKERS || !cloudsCopied) return false;
     const n = Number(rec.seat.slice(rec.seat.lastIndexOf("-") + 1)) - 1, cloud = copyBenches[Math.floor(n / 3)];
     if (!cloud || !cloud.node.visible) return false;
-    // In a chat's copy a bench stands only on a cloud someone sits on.
     cloud.node.geometry = cloud.bench;
     const node = cloud.node, seat = thirdsOf(node.geometry)[n % 3], c = Math.cos(node.rotation.y), s = Math.sin(node.rotation.y);
     let glow = seatGlows[n];
@@ -6508,12 +6321,12 @@
   // The glow under each seat (hub-models.js `cloudSeatGlow`), hung on its cloud's node the first time the seat is
   // taken, all hidden before the speakers are seated each frame and shown again under each one seated.
   const seatGlows = [];
-  // A chat's copy seats all its speakers not walking it (cloud-seats-v2, main-cloud-1 to 32): the clouds are dealt
+  // The optional layout seats up to 32 speakers (cloud-seats-v2, main-cloud-1 to 32): the clouds are dealt
   // again, COPY_BENCHES of them on the high track with today's three-seat bench at the speaker clouds' height (so none
   // flies under the meadow), seats 1 to 3 on the first, 4 to 6 on the next, and the rest on the low track; a bench shows
   // only while someone sits on it (`copyBenchesPlain` each frame, then `cloudSeat`). Leaving gives every cloud back its
   // own track, height and mesh.
-  const COPY_BENCHES = 11;
+  const CHAT_CLOUD_SPEAKERS = false, COPY_BENCHES = 11;
   const copyBenches = [];
   let cloudTreetop = 0, cloudsCopied = false;
   const layoutClouds = (copy) => {
@@ -7174,7 +6987,6 @@
         break;
       case "timechainkeypad": {
         const gate = timechainIsland.gate, player = pilot.player, at = player && player.root.position;
-        if (copyOn) { hud.toast(COPY_SEALED); break; }
         if (gate.busy) break;
         if (!player) hud.toast("Only an Ooga can go in. Double-tap one, then walk it up to the keypad.");
         else if (!gate.nearKeypad(at.x, at.y - player.baseY + 1.1, at.z)) hud.toast(gate.fromBridge() ? "Click a room number on the keypad, then Enter." : "Walk up to the keypad beside the doors.");
@@ -7232,8 +7044,7 @@
   const WAKE_ACTION = { kind: "wake" }, ROLL_ACTION = { kind: "roll" }, STAND_ACTION = { kind: "stand" };
   const CHALK_ACTION = { kind: "chalkboard" };
   // Whether a body 1.1 m over feet at (x, z) stands where it may write on the chalkboard: in front, within reach.
-  // A chat's copy has no chalkboard.
-  const nearChalkboard = (x, y, z) => !copyOn && !!chalkboardClearance && BL.chalkBoard.near(x, y - 1.1, z);
+  const nearChalkboard = (x, y, z) => !!chalkboardClearance && BL.chalkBoard.near(x, y - 1.1, z);
   // The driven Ooga, if it may write on the board now; else why not, for a toast.
   const chalkboardRefusal = () => {
     const player = pilot.player, at = player && player.root.position;
@@ -7250,7 +7061,7 @@
   const diveIntoDeep = () => {
     const player = pilot.player, p = player?.root.position;
     if (deepCrossing) return;
-    if (!p || copyOn || gameMode || cloudPlaying() || timechainIsland?.gate?.busy || pilot.moving || !nearDeepPool(p.x, p.y - player.baseY + 1.1, p.z)) {
+    if (!p || gameMode || cloudPlaying() || timechainIsland?.gate?.busy || pilot.moving || !nearDeepPool(p.x, p.y - player.baseY + 1.1, p.z)) {
       hud.toast("Walk your Ooga to the marked dive board on the Sphere bridge.");
       return;
     }
@@ -7270,19 +7081,23 @@
       const feet = player.root.position.y - player.baseY;
       const floor = bedSupportAt(x, z, feet + 0.04, 0, PLAYER_RADIUS);
       if (Math.abs(feet - floor) < 0.08) for (const bed of headquarters.mattresses) {
-        if (bed.privateRoom || bed.sleeper && bed.sleeper !== player || !bed.node.visible || bed.node.parent !== root) continue;
+        if (!crew.mayUseBed(bed, player) || bed.sleeper && bed.sleeper !== player || !bed.node.visible || bed.node.parent !== root) continue;
         const dx = x - bed.x, dz = z - bed.z, lx = dx * bed.cr - dz * bed.sr, lz = dx * bed.sr + dz * bed.cr;
-        if (Math.abs(lx) < bed.width / 2 && Math.abs(lz) < bed.depth / 2 && Math.abs(floor - bed.y - bed.sleep.surface) < bed.sleep.pillowTop) return bed;
+        // The sleep anchor can sit under one pillow of a double bed.
+        const box = bed.collisionBoxes;
+        if (lx > box[0] && lx < box[3] && lz > box[2] && lz < box[5] && Math.abs(floor - bed.y - bed.sleep.surface) < bed.sleep.pillowTop) return bed;
       }
       for (const bed of headquarters.mattresses) {
-        if (bed.privateRoom || !bed.standAt || bed.sleeper && bed.sleeper !== player || !bed.node.visible || bed.node.parent !== root) continue;
+        if (!crew.mayUseBed(bed, player) || !bed.standAt || bed.sleeper && bed.sleeper !== player || !bed.node.visible || bed.node.parent !== root) continue;
         if (Math.abs(feet - bed.y) < 0.08 && (x - bed.standAt.x) ** 2 + (z - bed.standAt.z) ** 2 < 1) return bed;
       }
     }
     if (player && player.hop < 0.03 && player.hopV <= 0 && headquarters) {
+      if (BL.hq21.desk) return BL.hq21.desk.action;
       let nearest = null, distance = Math.min(reach, 1.5) ** 2;
       for (const seat of headquarters.seats) {
-        const d = (x - seat.x) ** 2 + (z - seat.z) ** 2;
+        const target = seat.sitFrom || seat;
+        const d = (x - target.x) ** 2 + (z - target.z) ** 2;
         if (!seat.busy && !seat.sitter && d < distance && Math.abs(y - 1.1 - seat.floor) < 0.7) { nearest = seat; distance = d; }
       }
       if (nearest) return nearest;
@@ -7293,10 +7108,10 @@
       HAMMOCK_FROM.x = x; HAMMOCK_FROM.z = z;
       return hammock.free(HAMMOCK_FROM) || HAMMOCK_FULL;
     }
-    if (arcadeMouth && !copyOn) { const near = arcadeMouth.entrance.nearby(x, y, z, player); if (near) return near; }
-    if (labDoor && player && !copyOn) { const near = labDoor.entrance.nearby(x, y, z); if (near) return near; }
-    if (player && !copyOn && !timechainIsland.gate?.busy && nearDeepPool(x, y, z)) return DEEP_DIVE;
-    if (player && !copyOn && timechainIsland.gate && timechainIsland.gate.nearKeypad(x, y, z)) return timechainIsland.gate.action;
+    if (arcadeMouth) { const near = arcadeMouth.entrance.nearby(x, y, z, player); if (near) return near; }
+    if (labDoor && player) { const near = labDoor.entrance.nearby(x, y, z); if (near) return near; }
+    if (player && !timechainIsland.gate?.busy && nearDeepPool(x, y, z)) return DEEP_DIVE;
+    if (player && timechainIsland.gate && timechainIsland.gate.nearKeypad(x, y, z)) return timechainIsland.gate.action;
     if (player && nearChalkboard(x, y, z)) return CHALK_ACTION;
     return null;
   };
@@ -7307,6 +7122,8 @@
     else if (action === STAND_ACTION) crew.standPlayer(pilot.player, true);
     else if (action.kind === "architect-chair") architectCave.sit();
     else if (action.kind === "chair") headquarters.lounge.request(action, pilot.player, "sit", crew);
+    else if (action.kind === "hq-terminal") action.use();
+    else if (action.hearthChair) BL.hq21.sit(action, crew, pilot);
     else if (action.kind === "bench" || action.kind === "hollow") crew.sitPlayer(action);
     else if (action === HAMMOCK_FULL) hud.toast("The hammock is occupied: one Ooga at a time");
     else if (action.kind === "hammock") restInHammock(action);
@@ -7580,7 +7397,7 @@
     }
     b.heimdall.update(dt, elapsed, at ? at.x : orbit.tx, at ? at.y - player.baseY : orbit.ty, at ? at.z : orbit.tz, !!player);
     if (secretWay.cave) return secretHold(dt, player);
-    if (!player || entering || bifrostWalk?.active || copyOn) return;
+    if (!player || entering || bifrostWalk?.active) return;
     if (BL.scenes.poker && secretPortal(player)) return;
     const sr = Math.sin(p.ry), cr = Math.cos(p.ry);
     const along = (at.x - p.x) * sr + (at.z - p.z) * cr, across = (at.x - p.x) * cr - (at.z - p.z) * sr;
@@ -7833,7 +7650,7 @@
     const o = hit.owner;
     switch (o.kind) {
       case "tess":
-        if (!copyOn) islandGuide.tap();
+        islandGuide.tap();
         break;
       case "caveman":
         crew.pokeCave(o.cave);
@@ -7878,8 +7695,7 @@
         // Engaged at the keypad, the click is a press there; from the bridge's half nearer the sphere it chooses without
         // taking the Ooga or the view, until Enter.
         const gate = timechainIsland.gate, player = pilot.player;
-        if (copyOn) hud.toast(COPY_SEALED);
-        else if (!player) hud.toast("Only an Ooga can go in. Double-tap one, then walk it up to the keypad.");
+        if (!player) hud.toast("Only an Ooga can go in. Double-tap one, then walk it up to the keypad.");
         else if (o.dim && !gate.askingPin) hud.toast(`Room ${o.key} is empty.`);
         else if (gate.busy) gate.press(o.key);
         else if (!gate.pressFromBridge(o.key)) hud.toast("Walk onto the bridge up to the doors to use the keypad.");
@@ -8100,6 +7916,13 @@
       } else if (action.kind === "chair") {
         hud.hint(COARSE ? "Tap SIT to enjoy the view" : "Space · Sit   G · Drag chair");
         hud.setAct("SIT");
+      } else if (action.kind === "hq-terminal") {
+        if (action.reading) hud.hideHint();
+        else hud.hint((COARSE ? "Tap READ" : "Press Space") + " to read the computer screen");
+        hud.setAct(action.reading ? "BACK" : "READ");
+      } else if (action.hearthChair) {
+        hud.hint((COARSE ? "Tap SIT" : "Press Space") + " to sit in the " + action.hearthChair);
+        hud.setAct("SIT");
       } else if (action.kind === "bench") {
         hud.hint(COARSE ? "Tap SIT to sit facing the fire" : "Press Space to sit facing the fire");
         hud.setAct("SIT");
@@ -8243,7 +8066,9 @@
       return;
     }
     const p = player.root.position;
-    setVec(PLAYER_POSITION, p.x, p.y - player.baseY, p.z);
+    // A low cushion puts the standing rig's inferred feet below the HQ floor.
+    const seat = player.camp.seat;
+    setVec(PLAYER_POSITION, p.x, seat?.hearthChair ? seat.floor : p.y - player.baseY, p.z);
     if (caveEntryPlayer !== player) {
       caveEntryPlayer = player;
       playerCaveIndex = 0;
@@ -9231,9 +9056,6 @@
       cloudPile.visible = pile.shown > 0;
       cloudPileSolids.sync();
     }
-    // A chat's copy (chat-copy.js): its trip moves on, and the island stays put away while it lasts.
-    BL.chatCopy.update(dt);
-    copyMask();
     // Four cheap proximity reads a second, without building a visit or changing its actor/account state.
     if (elapsed >= prefetchAt) {
       prefetchAt = elapsed + 0.25;
@@ -9251,7 +9073,7 @@
       }
     }
     if (lawn && lawn.version !== island.path.version) layLawn();
-    if (life && !architectCave?.active && !copyOn) { life.gulls.update(elapsed); life.shore.update(elapsed); life.boats.update(elapsed); }
+    if (life && !architectCave?.active) { life.gulls.update(elapsed); life.shore.update(elapsed); life.boats.update(elapsed); }
     now = elapsed;
     hour = clock.read();
     // A Cloud Hopper run flies under its level's own fixed sky, sampled once as it begins; the clock's hour still
@@ -9299,7 +9121,7 @@
     // Under the Mempool island's ground the storm is muffled and the daylight shut out: no shadow reaches that
     // island, so its tunnels would otherwise stand in full sun. The fires and the water light them instead.
     // By where the eye is, not what it looks at: a view from outside aimed into the rock is still outdoors.
-    const sheltered = !cloudPlaying() && !copyOn && mempoolIsland.coveredAt(camera.position.x, camera.position.y, camera.position.z) ? 1 : 0;
+    const sheltered = !cloudPlaying() && mempoolIsland.coveredAt(camera.position.x, camera.position.y, camera.position.z) ? 1 : 0;
     poolShade += clamp(sheltered - poolShade, -dt * 1.6, dt * 1.6);
     poolUnder += clamp((cutawayPool === 2 ? 1 : 0) - poolUnder, -dt * 1.6, dt * 1.6);
     // A storm level's haze takes in the sea too.
@@ -9344,12 +9166,12 @@
     liftDisc();
     headquarters.lounge.update(dt, pilot.player, crew, remotes);
     // Merge Rock's geometry, riders and warm lights all follow this frame's turn before lamp selection and solid sync.
-    if (repoIsland && !cloudPlaying() && !copyOn) {
+    if (repoIsland && !cloudPlaying()) {
       if (repoIsland.turn()) carryRepoIsland();
       repoIsland.update(dt, elapsed, camera);
     }
     updateLamps(dt, elapsed, phase !== null);
-    if (jumbotron && !copyOn) {
+    if (jumbotron) {
       jumbotron.update(elapsed, renderer);
     }
     if (poolEffectsActive) updateChainSign(poolEffectsTime);
@@ -9369,14 +9191,14 @@
       if (clankerPlay.active) clankerPlay.readInput(dt);
       else pilot.readInput(dt);
     }
-    if (!copyOn) mirrorCave.ripples.update(dt, elapsed);
+    mirrorCave.ripples.update(dt, elapsed);
     updatePortalEffects(entropyLab.phase, dt);
     for (const veil of caveVeils) updatePortalEffects(veil.phase, dt);
     factoryWalk.warming = false;
     if (factoryMouth && !cloudPlaying()) factoryShield(dt, elapsed);
     if (arcadeMouth && !cloudPlaying()) arcadeMouth.entrance.update(dt, elapsed, pilot.player);
     if (labDoor && !cloudPlaying()) labDoor.entrance.update(dt, elapsed, pilot.player);
-    if (bifrostIsle && !cloudPlaying() && !copyOn) bifrostGate(dt, elapsed);
+    if (bifrostIsle && !cloudPlaying()) bifrostGate(dt, elapsed);
     if (bcaMouth) bcaVeil(dt, elapsed);
     if (factoryDeparting || bifrostDeparting) { npcGhosts.paint(dt); return; } // The Ooga through a shield and its camera hold through the director fade.
     if (gameMode) prepareClankerStrike();
@@ -9447,7 +9269,7 @@
     updateLabEquipment(dt);
     syncClankerMeshes();
     if (gameMode) updateClankerEffects(dt);
-    if (timechainIsland && !copyOn) {
+    if (timechainIsland) {
       if (!gameMode) timechainIsland.site.turn((elapsed % TIMECHAIN_OUTER_PERIOD) * Math.PI * 2 / TIMECHAIN_OUTER_PERIOD);
       timechainIsland.show(dt);
       // The doorway's walks steer the Ooga before the crew moves it.
@@ -9456,7 +9278,7 @@
     // The island's world (island-world.js, off only with `islandworld=0`) places the Oogas it follows before they move;
     // without it, the room's crew host decides whether they follow it or hold (npc-sync.js `prepare`).
     if (islandWorld && !cloudPlaying()) islandWorld.update(dt);
-    else if (!cloudPlaying() && !copyOn) npcSync.prepare();
+    else if (!cloudPlaying()) npcSync.prepare();
     if (!cloudHopper?.held) crew.update(dt, elapsed);
     cloudHopper?.postUpdate();
     if (hammocks.length) {
@@ -9481,8 +9303,8 @@
     footsteps.update(crew.player);
     // With the island's world, this page never follows the room's crew host (the world places its Oogas), but while it
     // is the host it goes on sending the crew as the world moves it, so pages without the world see the same crew.
-    if (!cloudPlaying() && !copyOn && (!islandWorld || BL.net.state.room === "live" && BL.net.state.hostId === BL.net.state.selfId)) npcSync.update(dt);
-    if (!cloudPlaying() && !copyOn) npcStatusBeams?.update(dt);
+    if (!cloudPlaying() && (!islandWorld || BL.net.state.room === "live" && BL.net.state.hostId === BL.net.state.selfId)) npcSync.update(dt);
+    if (!cloudPlaying()) npcStatusBeams?.update(dt);
     if (!deepCrossing) shareDrivenActor(dt);
     hideSeatGlows();
     if (cloudsCopied) copyBenchesPlain();
@@ -9544,19 +9366,22 @@
     if (chalkboard.waiting && chalkboardRefusal()) chalkboard.close();
     if (chalkboard.openNow) { if (chalkboardRefusal()) chalkboard.close(); }
     else if (clankerPlay.active) clankerPlay.update(dt);
-    else if (!deepCrossing && !cloudHopper?.fallView()) pilot.update(dt);
+    else if (!deepCrossing && !cloudHopper?.fallView()) {
+      pilot.update(dt);
+      BL.hq21.deskView(renderer.size);
+    }
     bifrostWalk?.update(dt);
     // Flipside's world, turned over, turns the view the pilot or the fall has just set.
     cloudHopper?.turnView();
     // The doorway's views (the keypad's, the swoop into the eyes and back out) take over from the pilot's.
-    if (!cloudPlaying() && !copyOn) timechainIsland.gate.view(dt);
+    if (!cloudPlaying()) timechainIsland.gate.view(dt);
     if (factoryMouth && !cloudPlaying()) factoryWalk.eyes.view(dt);
     // Tess moves after the view is set, so a tour's glide has the last word on it.
     if (arrival) {
       arrival.view(camera, pilot, performance.now(), !document.getElementById("curtain"), clouds);
       if (!arrival.active) arrival = null;
     }
-    if (!arrival && !cloudHopper?.active && !architectCave?.active && !architectCave?.arriving && !copyOn) islandGuide.update(dt, elapsed);
+    if (!arrival && !cloudHopper?.active && !architectCave?.active && !architectCave?.arriving) islandGuide.update(dt, elapsed);
     if (architectCave) {
       architectCave.update(dt); RENDER_OPTS.cameraFeeds = architectCave.active ? architectCave.renderFeeds : null;
       ARCHITECT_OPTS.viewRoots = architectCave.viewRoots;
@@ -9564,9 +9389,9 @@
     headquarters.lounge.follow();
     if (deepCrossing) animateDeepCrossing(dt);
     else shareDrivenPose();
-    if (!architectCave?.active && !copyOn) timechainIsland.site.view(camera.position);
+    if (!architectCave?.active) timechainIsland.site.view(camera.position);
     const firstPerson = clankerPlay.active ? clankerPlay.firstPerson : pilot.closeMix > 0.8 || pilot.mode === "eye-level";
-    if (repoIsland && !cloudPlaying() && !copyOn && !architectCave?.active) repoIsland.afterCamera(camera, firstPerson);
+    if (repoIsland && !cloudPlaying() && !architectCave?.active) repoIsland.afterCamera(camera, firstPerson);
     updateCombatTotemHover();
     for (let i = 0; i < signDetails.length; i++) {
       const sign = signDetails[i], dx = camera.position.x - sign.x, dy = camera.position.y - sign.y, dz = camera.position.z - sign.z;
@@ -9579,7 +9404,6 @@
       RENDER_OPTS.cutawayFade = RENDER_OPTS.cutawayRockMix = RENDER_OPTS.cutawayRegionCount = 0;
       if (cloudPlaying()) cloudMask();
     }
-    copyMask();
     updateAreaLabel();
     if (POSITION_DEBUG && elapsed >= positionDebugNext) {
       positionDebugNext = elapsed + 0.1;
@@ -9589,7 +9413,7 @@
     // Commit portal and Matrix state after that, before rendering, so mirror and interior never disagree.
     syncMatrixInside(player);
     if (arcadeMouth && !cloudPlaying()) arcadeMouth.entrance.afterCamera(camera, dt);
-    if (labDoor && !cloudPlaying()) labDoor.entrance.afterCamera(camera, dt);
+    if (labDoor && !cloudPlaying()) labDoor.entrance.afterCamera(camera, dt, !!architectCave?.active);
     // The factory's window follows the eye, so it moves once the camera is final for the frame.
     if (factoryMouth && factoryMouth.hall) factoryMouth.hall.update(dt, camera, RENDER_OPTS, !factoryMouth.phase.paused);
     if (factoryMouth && factoryMouth.roofWindow) {
@@ -9597,10 +9421,10 @@
       factoryMouth.roofEffectsActive = effectsActiveAt(r.x, r.y, r.z, factoryMouth.roofEffectsActive, 24, 32);
       factoryMouth.roofWindow.update(dt, camera, RENDER_OPTS, factoryMouth.roofEffectsActive);
     }
-    if (bifrostIsle && !copyOn) updateBifrostWindow(dt);
+    if (bifrostIsle) updateBifrostWindow(dt);
     headquarters.lounge.pose(dt);
     updateMatrixControl(dt, player);
-    if (!copyOn) mirrorCave.body.update(dt);
+    mirrorCave.body.update(dt);
     entropyLab.phase.body.update(dt);
     entropyLab.phase.body.time = entropyLab.phase.ripples.time;
     for (const veil of caveVeils) {
@@ -10104,14 +9928,16 @@
   };
   // The level the driven body stands at, against nothing but where it is: its zone never changes what it hears.
   const shareBlend = (driven, gorilla, zone) => {
-    // The Observatory shares no acoustic level with the island above it, and a chat's copy none at all: there every
-    // speaker is heard at full, wherever their Ooga stands.
-    if (zone === "mirror" || copyOn) { BL.net.setBlend(null, 0); return; }
+    if (zone === "mirror") { BL.net.setBlend(null, 0); return; }
     const p = driven.root.position, feet = p.y - (gorilla ? 0 : driven.baseY);
     if (levelOf(p.x, feet, p.z, zone, LEVEL_AT)) BL.net.setBlend(LEVEL_AT.to, LEVEL_AT.t);
     else BL.net.setBlend(null, 0);
   };
+  // Placed cameras stay on the Mainland. The public voice scope also includes
+  // bridges and other islets, and the roster zone lags a crossing by ZONE_HOLD.
+  let mainlandBody = null;
   const shareDrivenActor = (dt) => {
+    mainlandBody = null;
     if (cloudHopper?.active) {
       const reason = BL.outdoorScope.seatReason("game");
       BL.outdoorScope.report(reason === "outdoor" ? "main" : null, reason);
@@ -10122,6 +9948,7 @@
     BL.net.setBody(gorilla ? gorilla.netBody : driven ? driven.traits.name : null);
     if (!driven) { BL.outdoorScope.report(null, "no-body"); BL.net.setBlend(null, 0); return; }
     const zone = zoneOf(driven, !!gorilla);
+    if (zone === "outside") mainlandBody = driven;
     // The outdoor scope follows this frame's zone, before any pose or voice state is published; the panels' zone waits.
     shareScope(driven, !!gorilla, zone);
     if (zone === BL.net.state.zone) zoneHeld = null;
@@ -10144,7 +9971,7 @@
   };
   // Another player's Ooga in the bed its pose names. Two who lay down in one bed at once: the lower id keeps it.
   const poseRemoteBed = (cave, rec, bed, dt) => {
-    crew.poseSleeper(cave, bed, BL.crew.SLEEP_POSES[rec.rest[2]], rec.rest[1] === 2, dt);
+    crew.poseSleeper(cave, bed, rec, dt);
     if (crew.sleeping && crew.player.bedroll === bed && rec.id < BL.net.state.selfId && crew.wakePlayer()) hud.toast("Someone got to that bed first");
   };
   // The pilot writes the rendered head look and weapon aim after the crew resets its stand pose.
@@ -10178,7 +10005,9 @@
         moving ? p.z : seat.restZ, seat.ry, null, BL.crew.jetFlags(driven), BL.crew.weaponFlags(driven), BL.crew.visualState(driven), rest);
       BL.net.setHealth(driven.health.value, driven.health.stunned);
     } else {
-      BL.net.sendPose(p.x, p.y - driven.baseY, p.z, driven.root.rotation.y, null, BL.crew.jetFlags(driven), BL.crew.weaponFlags(driven), BL.crew.visualState(driven), bedRest(driven));
+      // The bed fit has already turned the root. A viewer joining the descent needs its starting heading.
+      const yaw = driven.bedTravel.mode === "lie" ? driven.bedTravel.fromYaw : driven.root.rotation.y;
+      BL.net.sendPose(p.x, p.y - driven.baseY, p.z, yaw, null, BL.crew.jetFlags(driven), BL.crew.weaponFlags(driven), BL.crew.visualState(driven), bedRest(driven));
       BL.net.setHealth(driven.health.value, driven.health.stunned);
     }
   };
@@ -10231,7 +10060,7 @@
   // One solid mask spans both islands, the dais and fruit contact. A cheap extent check keeps the
   // Mempool grid out of the HUB's per-pixel rock texture pass.
   const cameraPoolNear = (x, z) => {
-    if (cloudPlaying() || copyOn) return false;
+    if (cloudPlaying()) return false;
     const dx = x - mempoolIsland.place.x, dz = z - mempoolIsland.place.z, reach = poolModels.SITE.reach + 1;
     return dx * dx + dz * dz < reach * reach;
   };
@@ -10240,7 +10069,7 @@
     || !island.clearAt(x, y, z, 1e-5, 2e-5) || !entranceSegmentClear(x, y, z, x, y, z, 1e-5);
   const cameraRockMaterialAt = (x, y, z) => cameraPlatformAt(x, y, z) ? altar.slab.geometry.faces[0].color
     : cameraPoolNear(x, z) ? mempoolIsland.rockMaterialAt(x, y, z) || island.rockMaterialAt(x, y, z) : island.rockMaterialAt(x, y, z);
-  const cameraCutRockAt = (x, y, z) => !copyOn && y <= RENDER_OPTS.cutawayMaxY && mempoolIsland.solidAt(x, y, z);
+  const cameraCutRockAt = (x, y, z) => y <= RENDER_OPTS.cutawayMaxY && mempoolIsland.solidAt(x, y, z);
   const bananaLightVisibleAt = (x, y, z, lx, ly, lz) => {
     const reach = RENDER_OPTS.shadowExtent * 3, toX = x + lx * reach, toY = y + ly * reach, toZ = z + lz * reach;
     return island.sightClearAt(x, y, z, toX, toY, toZ) && solids.segmentClear(x, y, z, toX, toY, toZ, 0, 1e-5)
@@ -12235,12 +12064,27 @@
     const bananaActor = bananaCover.prepare(camera, player, player ? player.root.position.y - (gorilla ? 0 : player.baseY) : 0, gorilla ? player.gorilla.bodyHeight : player?.bodyHeight);
     uiGuideObjects = null; uiGuidesReady = true;
     try { fx.drawOverlay(dt, drawExtra); } finally { uiGuidesReady = false; }
+    const layer = BL.gameplayCapture.cover(overlayCanvas);
+    if (layer) cameraCover.layer(layer);
+    try {
+      drawWorldCover(player, gorilla, closeWanted, closeMix, bananaActor, dt);
+    } finally {
+      if (layer) {
+        cameraCover.layer(null);
+        const ctx = overlayCanvas.getContext("2d");
+        ctx.save(); ctx.resetTransform(); ctx.drawImage(layer.canvas,0,0); ctx.restore();
+      }
+    }
+    bananaCover.draw(camera, player, dt, guideActorVisibleAt, bananaGuides.state, null);
+    drawFirstPersonFire(crew.player);
+  };
+  const drawWorldCover = (player, gorilla, closeWanted, closeMix, bananaActor, dt) => {
     let occluded = false, guides = null, exteriorRamp = false, cap = null;
     const eye = camera.position, tangent = Math.tan(camera.fov / 2), aspect = renderer.size.width / Math.max(1, renderer.size.height);
     const radius = camera.near * Math.sqrt(1 + tangent * tangent * (1 + aspect * aspect));
     // Merge Rock is clear of the other islands. Select its spinning slab
     // once per view, keeping the other terrain queries out of its cap.
-    const slab = !copyOn && repoIsland.slabAt(eye.x, eye.y, eye.z, radius);
+    const slab = repoIsland.slabAt(eye.x, eye.y, eye.z, radius);
     const solidAt = slab ? repoIsland.slabAt : cameraRockAt;
     const materialAt = slab ? repoIsland.slabMaterialAt : cameraRockMaterialAt;
     const touchesRock = slab || closeMix < 1 && (island.solidAt(eye.x, eye.y, eye.z)
@@ -12301,8 +12145,6 @@
     }
     cameraCover.state.opacity = 0.22 * (1 - closeMix);
     cameraCover.draw(camera, bananaActor ? null : player?.root, touchesRock, occluded, solidAt, materialAt, cutawayPool && player ? null : guides, dt, 0, null, exteriorRamp ? guideActorVisibleAt : null, false, cap);
-    bananaCover.draw(camera, player, dt, guideActorVisibleAt, bananaGuides.state, null);
-    drawFirstPersonFire(crew.player);
   };
 
   // A demo tip is the simulation's alone: in real mode it would count a tip nobody paid.
@@ -12539,7 +12381,6 @@
     bindLabDoor(ctx);
     BL.players.setDoors(doorToward);
     BL.players.setCloudSpot(cloudSpotOf);
-    BL.chatCopy.attach(copyHooks);
     spotPlace = spotPlaceOf(ctx.place);
     const donate = ctx.place === "donate", routedPlace = donate || ctx.place === "cloud-hopper-return" ? null : ctx.place;
     const bifrostCrossing = ctx.from === "bifrost" ? world.bifrostCrossing : null;
@@ -12830,8 +12671,6 @@
     TICKER_AT.y = gate.position.y + (arch ? arch.top + 1 : 6);
     GATE_VIEW.target.y = gate.position.y + (arch ? arch.middle : 2.5);
     const archLamp = arch ? dressArch(gate, arch) : null;
-    // A chat's copy takes ₿IFRÖST's arch down too, stone and dressing (`dressArch` hands on its own nodes).
-    if (arch) copyOffMap.push(gate, ...archLamp.nodes);
     fireRigs = [];
     firePitRig = null;
     yield* pause(slice);
@@ -12867,7 +12706,6 @@
     }).filter(Boolean);
     buildRim();
     cloudNodeStart = root.children.length;
-    const islandLamps = lamps.length;
     mempoolIsland = yield* buildMempoolIsland(slice);
     yield* pause(slice);
     timechainIsland = yield* buildTimechainIsland(slice);
@@ -12875,16 +12713,13 @@
     yield* pause(slice);
     repoIsland = yield* buildRepoIsland(slice);
     cloudRememberNodes(cloudNodeStart);
-    // A chat's copy keeps the main island alone: these islands and their bridges go, with their lamps and ₿IFRÖST's arch's.
-    for (let i = cloudNodeStart; i < root.children.length; i++) copyOffMap.push(root.children[i]);
-    for (let i = islandLamps; i < lamps.length; i++) lamps[i].copyOff = true;
     const firePositions = buildCamps();
     yield* pause(slice);
     fire = campFires[0];
     fire.centerLight = true;
     // The arch's lanterns pool warm light on its stone, ranked right after the fire so every tier keeps the fires first;
     // its glass glows with the islet's lamps.
-    if (archLamp) addLamp({ glow: 0, flare: 0, visible: true }, LAMP.arch, archLamp.pool.x, archLamp.pool.y, archLamp.pool.z, true, 1, "bifrost:arch").copyOff = true;
+    if (archLamp) addLamp({ glow: 0, flare: 0, visible: true }, LAMP.arch, archLamp.pool.x, archLamp.pool.y, archLamp.pool.z, true, 1, "bifrost:arch");
     // Reserve the south stairs before scattering trees. Their tallest crown sets the Oogatron's height.
     const jx = 0, jz = RADIUS - 1.5;
     claim(jx, jz, 5.7);
@@ -12925,7 +12760,6 @@
       });
       addChild(root, jumbotron.node);
       placed.push(jumbotron.node);
-      copyOffMap.push(jumbotron.node);
       addProp("jumbotron", jumbotron.node, jx, jz, 5.7).pickRay = ray => jumbotron.pickRay(ray);
       hud.restoreBoards(jumbotronBoard);
       // Live stats land on the board and on the roster: fresh last-seen
@@ -12968,7 +12802,7 @@
     shared.onJump = cave => cloudHopper?.onJump(cave);
     // Space with both jumps spent: Cloud Hopper's sky feather, when one is held.
     shared.spentJump = cave => !!cloudHopper?.updraft(cave);
-    shared.npcPaused = () => cloudPlaying() || copyOn;
+    shared.npcPaused = () => cloudPlaying();
     shared.tickerVisible = donationTickerVisible;
     shared.abyssAt = (x, z, y, actor) => !cloudHopper?.active && abyssAt(x, z, y, actor);
     shared.animationInterval = animationInterval;
@@ -13081,7 +12915,6 @@
       b.heimdall = BL.bifrostHeimdall.create({ parent: root, x: h.x, y: h.y, z: h.z, heading: h.heading, fx });
       placed.push(b.heimdall.root, b.heimdall.plinth);
       cloudOffMap.push(b.heimdall.root, b.heimdall.plinth);
-      copyOffMap.push(b.heimdall.root, b.heimdall.plinth);
       solids.add(b.heimdall.plinth);
       addProp("heimdall", b.heimdall.pick, h.x, h.z, 1.2).weaponType = "none";
     }
@@ -13096,7 +12929,7 @@
       || absorbCaveVeil(ax, ay, az, point, dt)
       || !!(factoryMouth && factoryMouth.phase.absorb(ax, ay, az, point, dt))
       || !!(bcaMouth && bcaMouth.phase.absorb(ax, ay, az, point, dt))
-      || !!(bifrostIsle && !copyOn && bifrostIsle.phase.absorb(ax, ay, az, point, dt))
+      || !!(bifrostIsle && bifrostIsle.phase.absorb(ax, ay, az, point, dt))
       || !!(workShot && source && shared.workSites[source.work.site]?.mirrorRoom
         && mirrorCave.ripples.absorb(ax, ay, az, point));
     shared.onProjectileMove = (ax, ay, az, bx, by, bz, dt) => mirrorCave.ripples.cross(ax, ay, az, bx, by, bz, dt);
@@ -13685,7 +13518,6 @@
     bindLabDoor(ctx);
     BL.players.setDoors(doorToward);
     BL.players.setCloudSpot(cloudSpotOf);
-    BL.chatCopy.attach(copyHooks);
     const initialFirstPerson = ctx.from === null && preloadedFirstPerson && !initialGorilla;
     if (initialFirstPerson) pilot.enterClose(true);
     // The /donate route: the island's own view with the donation popup open. As a routed place it keeps Tess from
@@ -13755,9 +13587,6 @@
       root, camera, input,
       debug: {
         setGameMode, delayGameRing, animationInterval,
-        // A chat's copy of the island switched on and off by itself, for a check or the scenery bake: no beam, no move
-        // and no Ooga needed (chat-copy.js's trip does the rest).
-        copyMode: (on) => copyMode(!!on),
         get gameMode() { return gameMode; },
         selectDebugGorilla,
         get timechainIsland() { return timechainIsland; },
@@ -13770,16 +13599,6 @@
         get footsteps() { return footsteps; },
         get chalkboardAt() { return chalkboardClearance; },
         slots: pile.slots, drops: pile.drops, core: pile.core, shell: pile.shell, delivery: pile.delivery, spillEffect: pile.spillEffect, cavemen: crew.cavemen, lab: null, hud, demoTip, setPileLevel: pile.setLevel, refreshStates: crew.refreshStates, routineLayout, get islandWorld() { return islandWorld; }, trimPool: fx.trimPool,
-        // A chat's copy (chat-copy.js), for a check: whether it is on, what a step would cross, its seals and benches, a
-        // cloud speaker's seat.
-        copy: { get on() { return copyOn; }, barred: (fromX, fromZ, toX, toZ, y) => crossesSealedCave(fromX, fromZ, toX, toZ, y), get seals() { return copySealNodes.length; },
-          get planes() { return copyPlanes.length; }, get benches() { return copyBenches.map((c) => ({ y: c.node.position.y, bottom: c.node.position.y + BL.scene.boundsOf(c.bench).min[1], bench: c.node.geometry === c.bench, radius: c.radius })); },
-          get treetop() { return cloudTreetop; }, cloudSpot: cloudSpotOf,
-          // What the island view's scenery bake (scripts/island-scene.mjs) carries to Ooga Chat's 3D view: the lamps and
-          // fires it lights by the clock, the lawn, and the clouds as the copy deals them, with their clock and seats.
-          get lamps() { return lamps; }, get fires() { return fireRigs; }, get lawn() { return lawn && lawn.node; },
-          sky: () => ({ clouds, benches: copyBenches, epoch: CLOUD_EPOCH, crossings: CLOUD_CROSSINGS, swing: CLOUD_SWING, seats: thirdsOf }),
-          setClouds: (t) => setClouds(t), mouths: () => CAMERA_OPENINGS.filter((e) => !e.blocked).map((e) => ({ id: e.id, x: e.mouth.x, z: e.mouth.z, floor: e.mouth.floorY, sr: e.sr, cr: e.cr, headquarters: !!e.headquarters })) },
         get shown() {
           return pile.shown;
         },
@@ -13967,10 +13786,6 @@
     pilot.controls.reset(); input.reset(); pilot.setActive(true);
   };
   const leave = (destroy = false) => {
-    // A trip to a chat's copy ends with the visit, silently: the socket goes home and the island is put back.
-    BL.chatCopy.detach();
-    if (copyBeam) { copyBeam.dispose(); copyBeam = null; }
-    copySelfHidden = false;
     bifrostWalk?.reset(); bifrostWalk = null;
     if (arcadeMouth) arcadeMouth.entrance.unbind();
     if (labDoor) labDoor.entrance.unbind();
@@ -13992,6 +13807,7 @@
     factoryWarm.clear();
     if (pokerReady) pokerReady.reset();
     secretWay.cave = null; secretWay.wait = 0; secretWay.sealed = false;
+    BL.hq21.leave();
     headquarters?.mainRooms?.dispose();
     headquarters?.lounge.drop();
     if (reuseHub && !destroy) return suspendHub();
@@ -14006,7 +13822,6 @@
     removeChild(root, cloudFinishFruit);
     cloudHopper = cloudIsland = cloudPile = cloudPileSolids = cloudFinishFruit = null;
     cloudOffMap.length = 0; cloudHidden.clear();
-    copyOffMap.length = 0;
     actorTransition.sourceRoot = actorTransition.sourceHead = null;
     factoryWalk.cave = null;
     resetRageThrowMap(false);
@@ -14210,6 +14025,7 @@
     terrainRampRoof = pathNode = altar = lawn = life = hud = hooks = input = pilot = fx = cameraCover = bananaCover = solids = totemSolids = rockGuides = objectGuides = sightGuides = bananaGuides = pileGuides = platformGuides = mirrorGuides = pile = crew = critters = clock = presets = mirrorCave = matrixCave = matrixControl = fire = headquarters = positionDebug = overlayCanvas = null;
     beasts.clear();
     magazineState = weather = footsteps = petReactions = mempoolIsland = timechainIsland = clankers = clankerPlay = null;
+    mainlandBody = null;
     hubScene.input = hubScene.debug = null;
     doorIsland = doorZones = null;
     island = chalkboardDressing = chalkboardClearance = null;
@@ -14237,7 +14053,6 @@
     architectCave?.liveGeometry(set);
     if (cloudHopper?.cabinet.frames) for (const geometry of cloudHopper.cabinet.frames) set.add(geometry);
     cloudHopper?.liveGeometry(set);
-    if (copyBeam) copyBeam.liveGeometry(set);
     if (islandGuide) islandGuide.liveGeometry(set);
     mempoolIsland.water.liveGeometry(set);
     pile.liveGeometry(set);
@@ -14288,6 +14103,27 @@
     // The Lightning Factory's builders stay warm while the island runs, since its shield walks straight in.
     keeps: ["factory", "arcade"],
     root: null, camera: null, input: null, debug: null,
+    broadcast: {
+      ready: () => !!pilot?.player && pilot.player === mainlandBody && !playerCaveIndex && !cameraCaveIndex && !cloudPlaying() && !clankerPlay.active &&
+        !RENDER_OPTS.cutawayFade && !RENDER_OPTS.birdsEyeCutaway && !deepCrossing && !factoryWalk.phase &&
+        !architectCave?.crossing && !architectCave?.active && !timechainIsland.gate.busy,
+      ground: (x,z) => island.onLand(x,z) ? island.surfaceAt(x,z) : NaN,
+      clear: (a,b) => island.onLand(b.x,b.z) && b.y >= island.surfaceAt(b.x,b.z) + .24 &&
+        !insideSphere(b.x,b.y,b.z) && !(island.cavityAt(b.x,b.z,CAMERA_COLUMN,0,b.y) && b.y < CAMERA_COLUMN.ceiling+.22 && b.y > CAMERA_COLUMN.floor-.22) &&
+        island.voxelSegmentClearAt(a.x,a.y-.22,a.z,b.x,b.y-.22,b.z,.22,.44) &&
+        physicalClearAt(b.x,b.y-.22,b.z,.22,.44) &&
+        solids.segmentClear(a.x,a.y-.22,a.z,b.x,b.y-.22,b.z,.22,.44) &&
+        !crossesSealedCave(a.x,a.z,b.x,b.z,b.y),
+      surface: (x,y,z) => island.onLand(x,z) && (island.solidAt(x,y,z) || !solids.clearAt(x,y-.04,z,.065,.08)),
+      tree: (x,y,z) => {
+        for (let i=0;i<props.length;i++) {
+          const t = props[i];
+          if (t.prop === "palm" && t.active && y > t.node.position.y && y < t.node.position.y+2.4 &&
+              Math.hypot(t.x-x,t.z-z) < .55) return true;
+        }
+        return false;
+      }
+    },
     get inMotion() {
       // A crossing through the Timechain Sphere's doors keeps full rate, so its walk and swoop finish smoothly, and so
       // does a walk through the Factory's shield and its dissolve.
@@ -14295,7 +14131,7 @@
       if (cloudHopper?.active) return true;
       if (timechainIsland && timechainIsland.gate.busy) return true;
       if (factoryWalk.phase || factoryWalk.still > 0) return true;
-      if (pile.inMotion || fx.inMotion || poolEffectsActive && (weather.active || mempoolIsland.water.active) || !copyOn && (mirrorCave.ripples.active || mirrorCave.body.active)) return true;
+      if (pile.inMotion || fx.inMotion || poolEffectsActive && (weather.active || mempoolIsland.water.active) || (mirrorCave.ripples.active || mirrorCave.body.active)) return true;
       if (!entropyLab.phase.paused && (entropyLab.phase.ripples.active || entropyLab.phase.body.contacts || entropyLab.phase.body.active)) return true;
       for (const veil of caveVeils) {
         const phase = veil.phase;
@@ -14439,8 +14275,6 @@
   hubScene.navigationReturn = () => pilot?.endLook();
   hubScene.navigationStatus = name => {
     if (!hubScene.navigationReady) return "Finish the current interaction first.";
-    // A chat's copy keeps the main island alone, HQ and its basement open under it.
-    if (copyOn && (name === "mempool" || name === "repos" || name === "timechain" || name === "bifrost")) return COPY_SEALED;
     return clankerPlay?.active ? "Follow the Map directions on foot." : "";
   };
   const MAP_ZONES = { pile: "outside", gate: "outside", lab: "lab", mirror: "mirror", factory: "factory.hall", arcade: "arcade.hall", bca: "bca", underground: "hq", "hq-balcony": "hq", basement: "hq", "b1-balcony": "hq", mempool: "rainforest", bifrost: "bifrost.chamber", timechain: "sphere", repos: "repos" };

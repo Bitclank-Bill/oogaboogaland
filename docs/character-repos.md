@@ -81,16 +81,16 @@ Both ways, with the repository the one place the look is kept:
   (`characterWardrobe.bake`, which records `made`), and sends it to `POST /api/characters/repo/save` with the digest it
   was editing. The Worker checks it as it checks a file read from the repository, reads the repository first if it has
   moved since (so a push not yet read is never written over), refuses with 409 when the character is no longer at that
-  digest (the studio then shows the newest), commits the file at the manifest’s path as the player (their no-reply
+  digest (the studio then shows the newest). For a body-only save it commits at the manifest’s path as the player (their no-reply
   address as author) and adds the handle to `ooga.json` if it is missing, then reads the repository at once. The
   room's notice brings the new revision to every page round them. At most one save every 10 s an account.
-- **What is kept where.** The look (body, height, colours, head pieces and paint) is the repository's. The hat, mask, pet species and size, and the weapon go on over it and stay with the account, as for everyone (`characterWardrobe.EQUIPPED`):
+- **What is kept where.** The look (body, height, colours, head pieces and paint) is the repository's. The hat, mask and weapon stay with the account. The account pet applies unless the repository declares [personal pets](#personal-pets) (`characterWardrobe.EQUIPPED`):
   a published Ooga's own look slots saved with the account are not worn.
-- **Publishing a pet while signed in.** When the owner's connected island page receives a live publication that
+- **Publishing a pet while signed in without a pet collection.** When the owner's connected island page receives a live publication that
   adds a pet or changes its meshes, it saves **Original look** over an older species selection. The room shares
   that equipment change as usual. A size-only adjustment stays, as do all other slots. The save uses the equipment
   revision at the time of the notice so a newer wardrobe choice wins.
-- **Catching up after time offline.** While a species is selected, the owner's browser remembers one publication
+- **Catching up after time offline.** Without a collection, while a species is selected, the owner's browser remembers one publication
   in `ooga-pet-publication` (the publication time and digest, a pet fingerprint and a hash of the account, character,
   equipment revision and pet choice). On reload or reconnect it checks the owner's uncached repository status.
   Only a newer publication with a changed pet and the same saved choice can clear that choice. On another device,
@@ -151,6 +151,8 @@ character/<handle>/
   character.json               the baked character
   src/                         optional: whatever the contributor builds it from
 wardrobe/outfits.json          optional named outfits for standard 2
+pets/pets.json                optional companion choices for standard 2
+movements/<handle>.json        optional personal movements for standard 2
 main-room/room.json            optional bedroom claim and decor for standard 2
 .github/workflows/ooga.yml     optional: our template that bakes and checks on push
 ```
@@ -183,6 +185,123 @@ main-room/room.json            optional bedroom claim and decor for standard 2
 - **Public and pinned.** The island reads the repository at an exact commit SHA. A
   published revision is that commit's `character.json`, stored by its digest.
 
+## Personal pets
+
+To control the pet from your repository, add `"pets": true` to the standard 2
+manifest and commit `pets/pets.json` alongside it. For example, this keeps a
+crocodile ready to bring back and shows no pet.
+
+```json
+{
+  "format": 1,
+  "active": null,
+  "sizes": { "original": 100, "crocodile": 110, "bearded-dragon": 80 }
+}
+```
+
+Set `active` to a key in `sizes` to bring that companion back. Each size is a
+whole percentage from 50 to 150. Keep any subset of the three keys. The
+`original` key uses the custom pet built into your character, if it has one.
+Setting `active` to `null` hides even that pet. The inactive sizes stay in the
+file. These choices never hide an NPC ghost. To withdraw your custom character
+and keep its files for later, set `characters` to `[]` in `ooga.json`. The
+island falls back to its own Ooga. Restore the handle to publish again.
+
+The Worker reads up to 512 bytes at the same commit as the character. A bad
+file leaves the last good publication in place. Remove the `pets` flag to
+return control to the account. A pet change counts towards the publication
+limit and reaches other players even when the character file is unchanged.
+
+In Studio, **Pet → No pet → Save my look** puts every companion away.
+**Original look** restores the character's own pet at its original size.
+Choosing a shared pet brings back its saved size. Studio writes only your
+choice and size to the collection. Other sizes stay available. While the
+collection controls pets, outfit previews leave the pet alone and new outfits
+omit it. Without the GitHub App, edit the file directly.
+
+You can preview clothes while Studio checks your repository. Saving waits for
+the first reply so an account pet cannot replace a hidden companion. A pet-only
+save leaves a character under its former handle in place.
+
+A pet save checks the repository head you previewed. The GitHub App commits
+the collection and any simultaneous body change together. If the body still
+uses a former handle, that same commit updates `ooga.json` to name the new
+path. An existing file outside the manifest stays protected. A newer push
+requires a refresh. An account-only change such as a hat stays separate.
+
+## Personal movements
+
+Add `"movements": true` to the standard 2 manifest and commit one
+`movements/<handle>.json` per listed character. Use the same spelling as
+the manifest. For example, `movements/satoshi-ooga.json` could contain
+
+```json
+{
+  "format": 2,
+  "idleSeconds": 5,
+  "idle": [
+    [0,2,0,2, 1,0,1, -1,0,-1, 0,0,0, 0,0,0],
+    [-2,4,2,1, 2,2,0, -1,2,0, 0,0,0, 0,0,0],
+    [0,2,0,2, 1,0,-1, -1,0,1, 0,0,0, 0,0,0],
+    [2,1,-2,4, 0,-2,0, 0,-2,0, 0,0,0, 0,0,0]
+  ],
+  "walk": [
+    [0,4,0,4, 3,0,2, -2,0,-1, 4,6,0, 4,6,0],
+    [-4,8,4,1, 2,4,0, -1,-3,0, 5,8,2, 3,4,-2],
+    [0,4,0,4, 3,0,-2, -2,0,1, 4,6,0, 4,6,0],
+    [4,1,-4,8, 2,-4,0, -1,3,0, 3,4,-2, 5,8,2]
+  ],
+  "run": [
+    [0,6,0,6, 6,0,3, -4,0,-2, 6,9,0, 6,9,0],
+    [4,9,-4,4, 5,6,0, -3,-4,0, 7,10,3, 4,7,-3],
+    [0,6,0,6, 6,0,-3, -4,0,2, 6,9,0, 6,9,0],
+    [-4,4,4,9, 5,-6,0, -3,4,0, 4,7,-3, 7,10,3]
+  ]
+}
+```
+
+Each key gives whole degrees relative to the normal pose, in this order.
+
+| Positions | Joint controls | Range in degrees |
+| --- | --- | --- |
+| 1–2, 3–4 | Right arm, then left. Shoulder pitch and extra elbow bend | ±10, 0 to 16 |
+| 5–7 | Torso pitch, yaw and roll about the hips | ±8, ±10, ±6 |
+| 8–10 | Head pitch, yaw and roll relative to the torso | ±8, ±10, ±6 |
+| 11–13, 14–16 | Right leg, then left. Thigh lift, knee flexion and foot pitch | ±10, ±14, ±10 |
+
+Negative shoulder angles swing forward. Format 1 still takes only the
+first four values per key. Each loop contains 4–12
+equally spaced keys. The last eases back to the first. Each angle may
+change by at most 64 divided by the key count per interval, including the
+wrap. Idle lasts 3–12 seconds. Walk and run follow the actual stride and
+blend at intermediate speeds. Each file can use up to 2 KiB. Only the
+fields above are accepted.
+
+Write the keys directly or keep a generator beside them in your repo.
+Run the generator yourself and commit the JSON. OBL only reads the data.
+On an articulated Ooga, the torso turns with the shoulders and carried
+gear. An axe leaves the other arm free. Two-handed grips, aiming, climbing,
+seats and sleep take priority. Leg curves affect only the swinging leg
+during a stride. Both feet stay planted at rest. The game fits the knee,
+shoe and cloth to the stride. Extended legs can limit that range. Older
+one-piece legs swing at the hip and ignore knee and foot angles.
+
+These offsets apply only during drawing. The game keeps its normal
+movement speed, collision, aim, weapon contacts and network pose. A
+player cannot move the root or change action timing through this file.
+
+A push uses the same verified commit and publishing limits as your character.
+A missing or invalid loop keeps the previous valid publication and reports
+the problem in the repository status. Removing the flag restores the usual
+poses even when another file in the same push is invalid. When Studio
+saves under a renamed handle, it checks for the new movement filename
+before writing. Keep the old file until the manifest uses the new name.
+A movement-only change leaves the baked digest, wardrobe and character
+receipt unchanged. Pages ask for `?movements=1` on the public character
+list, validate each loop again and refresh a handle on room notices even
+when its digest stays the same. The same baked revision shares its movement
+across the player, other viewers and the ghost.
+
 ## Main room
 
 Walk up to an open bedroom in HQ or B1. The map updates open doors and owners while you stay on the same floor. With a
@@ -190,14 +309,19 @@ custom Ooga, choose **Reserve for 1 hour** to get exclusive time to publish.
 Your GitHub login and the time remaining appear above the original sign.
 With a default Ooga you can claim directly through GitHub without reserving.
 
+The card stays at the top center while you move around the room. Close it
+with × or Escape and use the room button to reopen it. Only the holder sees
+**Give up reservation**. Choosing it ends the hold immediately.
+
 Choose **Copy clanker prompt** at the door and paste it into your assistant.
 Publish to your linked public repository’s default branch and select **Check
 now** before time runs out, especially for a new repository. The first valid
 publication OBL processes for an open door wins. During a hold only its owner
-can win. The first valid competing file waits privately. If the holder never
-publishes, that backup takes the room at expiry. Without a backup anyone
-eligible can reserve again, including the previous holder. Repeat clicks
-never reset the clock. Each player can have one room, hold or backup.
+can win. The first valid competing file waits privately. That backup gets the
+room when an unused hold expires or the holder gives it up. If the room is
+still available, anyone eligible can reserve it for a fresh hour, including
+the previous holder. Repeat clicks during a hold keep its original deadline.
+Each player can have one room, hold or backup.
 
 Keep your existing character and wardrobe. Add `"mainRoom": true` to the
 standard 2 manifest. For a room alone use
@@ -242,6 +366,17 @@ show a countdown. Claims hide the board. Both switch the bunk to a single bed
 for the owner's sleeping Ooga. Other sleepers beam to free beds with their
 gear, using the existing outdoor overflow when needed. An unused reservation
 on an open door restores the bunk and ladder.
+
+HQ 21 has a built-in fireside interior on WebGL for an active permanent claim
+without a preset. While you are inside, the computer continuously types the
+code that builds the room, its furnishings, the door and the animated details.
+It stops updating at the doorway and jumps to the current line on return.
+Visitors can sit in either chair or walk up to the desk and press Space
+(tap READ) for a closer look over their shoulder. Move or press Space again
+(tap BACK) to return without interrupting the typing. The assigned Ooga
+sleeps on the flat pillow on the right side of the bed. Weapons stay out of
+sight until the Ooga wakes.
+Canvas and failed loads keep the ordinary room.
 
 Only when every eligible bedroom has a permanent claim can an inactive room
 reopen. More than 30 days must have passed since both the last signed-in visit

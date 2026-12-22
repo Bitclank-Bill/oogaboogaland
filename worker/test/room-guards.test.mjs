@@ -11,7 +11,7 @@ import { getPlayer } from "../src/db.js";
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-const host = ({ stored: seed = {}, unreadable = [], failReads = {}, unwritable = [] } = {}) => {
+const host = ({ name = "island", stored: seed = {}, unreadable = [], failReads = {}, unwritable = [] } = {}) => {
   let now = 100000;
   const accepted = [], logged = [], reports = [];
   const socket = () => ({
@@ -44,7 +44,7 @@ const host = ({ stored: seed = {}, unreadable = [], failReads = {}, unwritable =
   const stored = new Map(Object.entries(seed)), deleted = [], reads = [];
   let blocked = null;
   const ctx = {
-    id: { name: "island" }, waitUntil: () => {},
+    id: { name }, waitUntil: () => {},
     setWebSocketAutoResponse() {}, blockConcurrencyWhile: (fn) => { blocked = fn(); return blocked; }, acceptWebSocket: (ws) => accepted.push(ws),
     getWebSockets: () => accepted.filter((ws) => !ws.closed), getWebSocketAutoResponseTimestamp: () => null,
     storage: {
@@ -55,7 +55,7 @@ const host = ({ stored: seed = {}, unreadable = [], failReads = {}, unwritable =
         return Array.isArray(key) ? new Map(key.filter((k) => stored.has(k)).map((k) => [k, stored.get(k)])) : structuredClone(stored.get(key));
       },
       put: async (key, value) => { if (unwritable.includes(key)) throw new Error("write failed"); stored.set(key, structuredClone(value)); }, delete: async (key) => { deleted.push(key); stored.delete(key); },
-      getAlarm: async () => null, setAlarm: async () => {},
+      getAlarm: async () => null, setAlarm: async () => {}, deleteAlarm: async () => {}, deleteAll: async () => stored.clear(),
     },
   };
   const INSPECTOR = { getByName: () => ({ report: async (r) => { reports.push(structuredClone(r)); return { watchUntil: 0 }; } }) };
@@ -69,6 +69,20 @@ const host = ({ stored: seed = {}, unreadable = [], failReads = {}, unwritable =
   const events = () => reports.flatMap((r) => r.events);
   return { room, join, stored, deleted, reads, logged, counters, events, restored: () => blocked, now: () => now, advance: (ms) => { now += ms; } };
 };
+
+test("only obsolete chat Rooms retire their whole store, while the island forgets only travel reservations", async () => {
+  const stored = { away: [[1, {}]], keep: "shared" };
+  const h = host({ stored }), island = h.room();
+  await h.restored();
+  assert.equal(island.copyEnd().ok, false);
+  assert.equal(h.stored.has("away"), false);
+  assert.equal(h.stored.get("keep"), "shared");
+  const old = host({ name: "chat:fixtureChatOak01", stored: { copy: {}, looks: "old" } }), room = old.room();
+  await old.restored();
+  assert.equal(room.copyEnd().ok, true);
+  assert.equal(old.stored.size, 0);
+  assert.equal((await room.fetch({})).status, 410);
+});
 
 test("a handler that throws closes only the socket that sent it, counts it and logs it once", async () => {
   const h = host(), r = h.room();
@@ -474,4 +488,72 @@ test("outlook chairs keep a single grip, heading and position across handoff, ar
   const returning = await h.join(resumed, 1, "a");
   const seat = returning.sent.find(m => m.t === "welcome").outlook[0];
   assert.deepEqual([seat.x, seat.z, seat.ry, seat.owner, seat.returnAt], [s.x, s.z, s.ry, 0, 0]);
+});
+
+test("only a live publisher's bounded camera rides poses and stale controls expire", async () => {
+  const h = host(), r = h.room();
+  await h.restored();
+  const a = await h.join(r, 1, "a"), p = r.players.get(1);
+  r.webSocketMessage(a, JSON.stringify({ t: "body", name: "a" }));
+  const sample = [0,170,500,30,-10,0,0,-100,25,0,50,-70,100,-227,-119];
+  const pose = bc => {
+    h.advance(100);
+    r.webSocketMessage(a, JSON.stringify({ t: "pose", x:0, y:0, z:0, yaw:0, bc }));
+    return r.stateOf([p],"main").cameras?.[0][2];
+  };
+  r.chatRosters.set("fixtureStarted01", { publisher:"gh:2" });
+  assert.equal(pose(sample), undefined);
+  r.chatRosters.set("fixtureStarted01", { publisher:"gh:1", ids:[], people:[] });
+  r.webSocketMessage(a, JSON.stringify({ t:"body", name:"gorilla:a" }));
+  assert.equal(p.body,"gorilla:a");
+  assert.equal(pose(sample),undefined);
+  const follow = [0,170,500,30,-10,4,0];
+  assert.deepEqual(Array.from(pose(follow)),follow);
+  r.webSocketMessage(a, JSON.stringify({ t:"body", name:"a" }));
+  assert.deepEqual(Array.from(pose(sample)), sample);
+  const b = await h.join(r, 2, "b");
+  const joined = b.sent.find(m => m.t === "welcome").players.find(player => player.id === 1);
+  assert.deepEqual(Array.from(joined.bc), sample);
+  const last = () => {
+    r.snapshot();
+    return b.sent.filter(m => m.t === "state").at(-1).cameras?.[0][2];
+  };
+  assert.deepEqual(Array.from(last()), sample);
+  r.webSocketMessage(b, JSON.stringify({ t:"zone", name:"dsb-outside" }));
+  pose(sample);
+  assert.equal(last(), undefined);
+  r.webSocketMessage(b, JSON.stringify({ t:"zone", name:"outside" }));
+  pose(sample);
+  assert.deepEqual(Array.from(last()), sample);
+  pose([0,170,500,30,-10,1,170]);
+  assert.equal(last().length,7);
+  pose(undefined);
+  assert.equal(last(),undefined);
+  assert.equal(pose([...sample.slice(0,-1),121]), undefined);
+  assert.equal(pose([...sample.slice(0,12),101,0,0]), undefined);
+  assert.equal(pose([0,5511,0,0,0,0,0]), undefined);
+  assert.deepEqual(Array.from(pose(sample)), sample);
+  h.advance(810);
+  assert.equal(r.stateOf([p],"main").cameras, undefined);
+  assert.deepEqual(Array.from(pose(sample)), sample);
+  r.chatRosters.clear();
+  assert.equal(r.stateOf([p],"main").cameras, undefined);
+  r.chatRosters.set("fixtureStarted01", { publisher:"gh:1", ids:[], people:[] });
+  pose(sample);
+  assert.deepEqual(Array.from(last()),sample);
+  assert.equal(a.closed,null);
+  r.webSocketClose(a,1006,"",false);
+  assert(p.held);
+  assert.equal(last(),undefined);
+  clearTimeout(p.held.timer);
+});
+
+test("only a bounded broadcast suffix can accompany a full-size avatar pose", () => {
+  const bc = [-40000,-40000,-40000,-315,-158,0,210,-100,-100,-100,-100,-100,-100,-315,-120];
+  const base = {t:"pose",x:0,y:0,z:0,yaw:0,pad:""};
+  base.pad = "x".repeat(protocol.MESSAGE_MAX - JSON.stringify(base).length);
+  assert.deepEqual(protocol.parseClientMessage(JSON.stringify({...base,bc})).bc,bc);
+  base.pad += "x";
+  assert.equal(protocol.parseClientMessage(JSON.stringify({...base,bc})),false);
+  assert.equal(protocol.parseClientMessage(JSON.stringify({...base,bc:[1,2,3,0,0,0,0]})),false);
 });

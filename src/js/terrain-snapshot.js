@@ -71,7 +71,8 @@
     if (bytes > 64 * 1024 * 1024) throw new Error("Oversized terrain buffers");
     return bytes;
   };
-  const create = state => {
+  const create = saved => {
+    const state = saved?.packed ? BL.terrainPack.unpack(saved) : saved;
     validate(state);
     const { PATH_TILE } = state.constants;
     // Structured clone returns every plain array with generic elements, so a double in one is a boxed number. The road

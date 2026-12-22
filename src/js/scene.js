@@ -91,10 +91,37 @@
       }
     }
   };
+  // Only the renderer sees cosmetic poses. Nested views (including a Canvas
+  // reflection) share the outer pose. Restore even the cached world matrices
+  // before aiming, picking or a later simulation step can read them.
+  let drawing = false, posed = null;
+  const withDrawPoses = render => (root, camera, opts, rigs) => {
+    if (drawing) return render(root, camera, opts, rigs);
+    drawing = true;
+    try { return render(root, camera, opts, rigs); }
+    finally {
+      drawing = false;
+      while (posed) {
+        const pose = posed;
+        posed = pose.next;
+        pose.next = null;
+        pose.active = false;
+        pose.restore();
+        updateWorld(pose.root, pose.root.parent?.world || null);
+      }
+    }
+  };
   const updateWorld = (node, parentWorld) => {
     if (!node.visible) return;
     // A node may bring itself up to date first (a clanker's body taking its driver's pose: clanker-body.js).
     if (node.beforeWorld) node.beforeWorld(parentWorld);
+    if (drawing && node.drawPose && !node.drawPose.active) {
+      const pose = node.drawPose;
+      pose.active = true;
+      pose.next = posed;
+      posed = pose;
+      pose.apply();
+    }
     updateLocal(node);
     if (parentWorld) mat4.multiply(node.world, parentWorld, node.local);
     else node.world.set(node.local);
@@ -209,5 +236,5 @@
     for (const tw of tweens) tw.alive = false;
     tweens.length = 0;
   };
-  BL.scene = { createNode, addChild, removeChild, updateLocal, updateWorld, traverseVisible, createCamera, cameraProjection, boundsOf, matrixModeOf, hiddenFromCamera, hideFromCamera, hiddenFromCutaway, addTween, stepTweens, tweenCount, clearTweens };
+  BL.scene = { createNode, addChild, removeChild, updateLocal, updateWorld, withDrawPoses, traverseVisible, createCamera, cameraProjection, boundsOf, matrixModeOf, hiddenFromCamera, hideFromCamera, hiddenFromCutaway, addTween, stepTweens, tweenCount, clearTweens };
 })();

@@ -2772,7 +2772,7 @@
     }
     return {
       kind: "canvas2d",
-      render,
+      render: BL.scene.withDrawPoses(render),
       resize,
       project,
       ray,
@@ -2780,6 +2780,7 @@
       setScale: () => { },
       releaseGeometry: () => { },
       prepareScene: () => { },
+      prepareProjection: () => { },
       prepareGeometry: () => true,
       prepareGeometrySteps: function* () {},
       prepareSteps: function* () { },

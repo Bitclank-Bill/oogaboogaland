@@ -54,7 +54,7 @@
   // The roster's voice mark, the microphone (`mic`, below) in currentColor; a stylesheet shows the parts each state needs:
   // hollow in voice, filling with the voice's level while speaking, crossed out when muted or silenced here.
   const voice = () => mic();
-  // The same microphone on a canvas (the nameplates over Oogas, remote-players.js and island-view.js): `size` pixels square
+  // The same microphone on a canvas (the nameplates over Oogas, remote-players.js): `size` pixels square
   // at `x`, `y` in `color`, its capsule filled from the bottom by `level` (0 to 1), and crossed out when `muted`, its slash
   // edged in `edge` as the names are. Its paths are made once; nothing is allocated a draw.
   let micPaths = null;

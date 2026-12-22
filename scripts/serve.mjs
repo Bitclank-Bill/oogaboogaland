@@ -29,6 +29,7 @@ const TYPES = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".webp": "image/webp",
+  ".avif": "image/avif",
   ".mp3": "audio/mpeg",
   ".m4a": "audio/mp4",
   ".xml": "application/xml; charset=utf-8",

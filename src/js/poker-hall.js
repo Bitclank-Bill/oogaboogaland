@@ -357,7 +357,7 @@
     const source=channel.waves;
     const waves={...source,data:new Float32Array(source.data.length),
       surface:new Float32Array([x,z,source.surface[2]*scale,0])};
-    child(base,{...channel.pool,lakeWaves:waves},0,0,POOL.z);
+    child(base,{...channel.pool,lakeWaves:waves,fogPierce:1},0,0,POOL.z);
     const vents=channel.vents.map(({geometry,position,rotation,scale})=>{
       const n=S.createNode({geometry,position,rotation,scale});
       S.addChild(base,n);

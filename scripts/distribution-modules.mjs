@@ -166,8 +166,8 @@ export function externalizePage(html, out, block, data = [], pack = (text) => te
 // under `img-src 'self' data:`. Each becomes art/<module>-<sha256>.<ext> holding the same bytes, so a bundle or the
 // page carries only the address, and the picture is fetched only when a menu or a title card shows it.
 export const PICTURE_MODULES = ["js/without-rulers-data.js", "js/stackchain-art.js", "js/proof-of-ink-data.js", "js/meme-factory-data.js",
-  "js/cloud-hopper-art.js", "js/keep-icon-data.js", "js/bifrost-valhodl-art.js", "js/bifrost-pictures.js",
-  "js/island-view-art.js", "js/poker-timeline-art.js", "js/poker-minneapolis-art.js", "js/poker-desert-throw-art.js", "js/poker-family-glass-art.js",
+  "js/cloud-hopper-art.js", "js/hq21-art.js", "js/keep-icon-data.js", "js/bifrost-valhodl-art.js", "js/bifrost-pictures.js",
+  "js/poker-timeline-art.js", "js/poker-minneapolis-art.js", "js/poker-desert-throw-art.js", "js/poker-family-glass-art.js",
   "js/poker-railway-art.js", "js/poker-table-art.js", "js/poker-moon-map.js", "js/poker-ice-map.js", "js/poker-hearth-map.js",
   "js/poker-onyx-map.js", "js/poker-slot-art.js",
   "js/ghost-herald-data.js", "js/ghost-art-data.js", "js/whitepaper-pages.js",
@@ -175,7 +175,7 @@ export const PICTURE_MODULES = ["js/without-rulers-data.js", "js/stackchain-art.
 export function externalizePictures(src, text, out) {
   mkdirSync(join(out, "art"), { recursive: true });
   let count = 0;
-  const updated = text.replace(/data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)/g, (_, type, encoded) => {
+  const updated = text.replace(/data:image\/(jpeg|png|webp|avif);base64,([A-Za-z0-9+/=]+)/g, (_, type, encoded) => {
     const bytes = Buffer.from(encoded, "base64"), file = `${basename(src, ".js")}-${hash(bytes, "hex")}.${type === "jpeg" ? "jpg" : type}`;
     writeFileSync(join(out, "art", file), bytes);
     count++;

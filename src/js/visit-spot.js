@@ -15,7 +15,9 @@
   const KEEP = !new URLSearchParams(location.search).has("debug");
   // The router stamps each arrival in history. A fresh address (including an edited hash) has no such entry.
   // A discarded tab may have lost its history state as well as its last pagehide.
-  const restoring = !!window.history?.state?.scene || document.wasDiscarded === true;
+  const query = new URLSearchParams(location.search);
+  const fromChat = query.get("goLive") === "1" || query.get("listenChat") === "1";
+  const restoring = fromChat || !!window.history?.state?.scene || document.wasDiscarded === true;
   const SPOT = { scene: "", place: "", x: 0, y: 0, z: 0, yaw: 0, view: null };
   const VIEWS = ["first-person", "shoulder", "orbit"];
   // The pilot the spot was last noted with, asked for its view only as the page hides.
@@ -84,5 +86,5 @@
     return false;
   };
   // SLACK: how much nearer than its own width a remembered body may stand to a wall it was left resting against.
-  BL.visitSpot = { note, take, clear, resume, restoring, holds, SLACK };
+  BL.visitSpot = { note, take, clear, resume, restoring, fromChat, holds, SLACK };
 })();

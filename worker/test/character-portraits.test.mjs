@@ -231,15 +231,24 @@ test("a quiet Listen view refreshes cached faces and stops its polling while hid
   let serial = 0, calls = 0, answer = clientBody();
   class Element extends EventTarget {
     constructor(tag) { super(); this.tagName = tag; this.children = []; this.dataset = {}; this.attributes = new Map(); this.hidden = false; this.ownerDocument = document; }
+    classList = { toggle: (name, on) => {
+      const names = new Set((this.className || "").split(" ").filter(Boolean));
+      if (on) names.add(name); else names.delete(name);
+      this.className = [...names].join(" ");
+      return on;
+    } };
     append(...children) { for (const child of children) if (child && typeof child === "object") { child.parentElement = this; this.children.push(child); } }
     setAttribute(key, value) { this.attributes.set(key, String(value)); }
     getAttribute(key) { return this.attributes.get(key) ?? null; }
     closest() { for (let node = this; node; node = node.parentElement) if (node.hidden) return node; return null; }
+    getClientRects() { return this.closest("[hidden]") ? [] : [{}]; }
     contains(node) { return node === this || this.children.some((child) => child.contains(node)); }
     remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter((child) => child !== this); this.parentElement = null; }
     focus() { document.activeElement = this; }
   }
   document.createElement = (tag) => tag === "canvas" ? f.canvas() : new Element(tag);
+  document.createElementNS = (_, tag) => new Element(tag);
+  f.context.window = Object.assign(new EventTarget(), { BL });
   document.body = new Element("body"); document.hidden = false;
   Object.assign(f.context, {
     MutationObserver: class {
@@ -253,6 +262,7 @@ test("a quiet Listen view refreshes cached faces and stops its polling while hid
   const render = () => { for (const [id, fn] of [...frames]) { frames.delete(id); fn(); } };
   const noop = () => {};
   BL.signGlyphs = { letter: noop }; BL.oogaChatAuth = { gates: () => ({ joinVoice: false }) }; BL.nativeIcons = { label: (el, text) => { el.textContent = text; } };
+  // Exercise the shared footer and volume controls. Only intercept the tiles to observe their cached portraits.
   runInNewContext(readFileSync(new URL("../../src/js/audience-tiles.js", import.meta.url), "utf8"), f.context);
   BL.audienceTiles.create = () => {
     let people = [];

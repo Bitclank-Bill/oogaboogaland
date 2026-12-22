@@ -297,24 +297,6 @@
   let slots = null, slotGuests = null;
   let audio = null, cheers = false, gameCtx = null, unlistenBlock = null;
   let galleryLifts = null, journey = null, engineBlockAge = Infinity;
-  // The valley first comes into view through the landing glass as well as
-  // from the casino. Share the draw gate with whichever floor is in view.
-  const valleyMeshes=new Set();
-  let valleyUploads=null;
-  const pendingMeshes={floor:null,has(g){return valleyMeshes.has(g) || this.floor?.has(g);}};
-  function* uploadValley(node){
-    const gather=n=>{
-      if(n.geometry && !renderer.geometryReady(n.geometry))valleyMeshes.add(n.geometry);
-      for(const child of n.children)gather(child);
-    };
-    gather(node);
-    const slice={budget:3,until:performance.now()+3,work:0};
-    for(const g of valleyMeshes){
-      yield* renderer.prepareGeometrySteps(g,slice);
-      valleyMeshes.delete(g);
-      yield* BL.buildTasks.pause(slice);
-    }
-  }
   // The floor inlay travels once. The chandeliers hold their light on the same wall clock
   // so returning from a background tab cannot extend the show.
   let blockLightStart = -Infinity, pulseSerial = 0;
@@ -754,7 +736,14 @@
   const underVault=(x,z)=>BL.pokerTreasury.inside(x,z) || BL.pokerTreasury.throat(x,z);
   const walkwayBand = (x,z,grow) => { const G=BL.pokerGlazing;
     return x<=G.RAIL.x+grow && !BL.pokerTerrace.contains(x,z) && !inWalls(x,z) && Math.abs(z)<=G.RAIL.z+grow && x>=-G.RAIL.x-BL.pokerFloor.WEST_EXTENSION-grow && !underVault(x,z); };
+  // The chapel deck starts at the west rail, inside the walkway's splash
+  // margin. Use its actual outline for the whole descent, including the join.
+  const overChapelBridge = (x,z) => {
+    const C=BL.pokerCrossing;
+    return x<=C.HEAD_Z && C.worldZone(x,z)===C.ZONE.BRIDGE;
+  };
   const walkGround = (x,z) => {
+    if(overChapelBridge(x,z))return BL.pokerCrossing.DECK_Y;
     const r=avatar?avatar.bodyRadius:.4;
     return walkwayBand(x,z,.3) && !overSill(x,z,r)?BL.pokerGlazing.TERRACE.top:-Infinity;
   };
@@ -967,7 +956,7 @@
     if(BL.pokerGalleryLifts.onLanding(bx,bz))return true;
     if(overWater(bx,bz))return true;
     // Over the walkways a flyer above the rails passes; lower, the hall's walkway rules judge it (see the update).
-    if(nearGround(bx,bz))return y>railTop(bx,bz) || walkGround(ax,az)>-Infinity && walkGround(bx,bz)>-Infinity;
+    if(nearGround(bx,bz) || overChapelBridge(bx,bz))return y>railTop(bx,bz) || walkGround(ax,az)>-Infinity && walkGround(bx,bz)>-Infinity;
     // The exposed cornice is walkable right to its edge. Beyond it, support comes from the landing below.
     if(!inWalls(bx,bz) && !BL.pokerTerrace.contains(bx,bz))return false;
     if(bx>=BL.pokerTerrace.inner)return true;
@@ -1467,7 +1456,7 @@
     if(BL.pokerTerrace.contains(x,z))return 0;
     if(BL.pokerGalleryLifts.onLanding(x,z))return landingHeight(x,z,feet);
     if(overWater(x,z))return BL.pokerFloor.TOP;
-    if(nearGround(x,z)){const h=walkGround(x,z);return h>-Infinity?h:BL.pokerFloor.TOP;}
+    if(nearGround(x,z) || overChapelBridge(x,z)){const h=walkGround(x,z);return h>-Infinity?h:BL.pokerFloor.TOP;}
     return roofHeight(x,z);
   };
   // What another player's Ooga, or its pet, stands on. Its own feet choose the floor (the roof, the hall and its
@@ -2432,6 +2421,38 @@
       }
     }
     return p.x !== x || p.y !== y || p.z !== z;
+  };
+  // Along the promenade the orbit can start on the far side of the mirror's
+  // marble back or inside the ice. Slide the eye up the outside, keeping the
+  // pilot's requested orbit intact for the turn away from the wall.
+  const promenadeView = () => {
+    const a=avatar.root.position, G=BL.pokerGlazing, L=BL.pokerGalleryLifts, B=BL.pokerTreasury.bounds;
+    const feet=a.y-avatar.baseY;
+    // Leave flights beyond the walkway and the galleries' through-ice views alone.
+    if(feet<0 || feet>=B.deck || Math.abs(a.z)>G.TERRACE.endOut || pilot.view!=="orbit" || pilot.looking || pilot.closeMix)return;
+    const p=camera.position,t=camera.target,x=p.x,z=p.z;
+    let weight,eyeX=x,eyeZ=z;
+    if(a.z>G.END_Z){
+      const M=BL.bifrostModels, arch=M.WINDOW.halfW+M.FRAME.band+M.FRAME.course;
+      weight=clamp((arch+pilot.orbit.dist+1-Math.abs(a.x))*.5,0,1);
+      eyeZ=clamp(z,G.SILL.endOuter,G.RAIL.z-.2);
+    }else if(a.z<B.z1+2 && (a.x>B.x1 || a.x<B.x0)){
+      // Both ice returns have a lantern at the corner. Hold the eye
+      // inside that corner until the player walks on towards the lifts.
+      const east=a.x>0,wing=BL.pokerFloor.WEST_EXTENSION,side=east?a.x:-a.x-wing;
+      weight=clamp((B.z1+2-a.z)*.5,0,1)*clamp((L.edge-side)*.5,0,1);
+      const inner=Math.min(G.SILL.outer,side),outer=Math.max(G.RAIL.x,side);
+      eyeX=east?clamp(x,inner,outer):-clamp(-x-wing,inner,outer)-wing;
+      eyeZ=Math.max(z,Math.min(a.z,L.rear));
+    }else return;
+    if(!weight || eyeX===x && eyeZ===z)return;
+    weight*=Math.min(1,(B.deck-feet)*.5);
+    p.x=x+(eyeX-x)*weight;p.z=z+(eyeZ-z)*weight;
+    // Keep the orbit radius even at minimum zoom. Look slightly ahead
+    // when the eye is above the player so a turn keeps its heading.
+    const lost=(x-t.x)**2+(z-t.z)**2-(p.x-t.x)**2-(p.z-t.z)**2;
+    if(lost>0)p.y=t.y+Math.sqrt((p.y-t.y)**2+lost);
+    t.x+=(p.x-x)*.08;t.z+=(p.z-z)*.08;
   };
   const constrainOrbit = () => {
     const p = camera.position, x = p.x, y = p.y, z = p.z;
@@ -4636,6 +4657,8 @@
     return Math.hypot(p.x - m.x, p.z - m.z) <= 2.2;
   };
   const buildSteps=function* (ctx){
+    // Link while the hall builds. The first draw belongs behind the entry curtain.
+    ctx.renderer.prepareProjection();
     BL.pokerModels.setLite(ctx.renderer.kind === "canvas2d");
     // The chip pool's bounds sweep every amount: worked out here, a slice at a time, before any table's chips are made.
     yield* BL.pokerChips.limitsSteps({ budget: BL.buildTasks.SLICE_MS, until: 0, work: 0 });
@@ -4654,6 +4677,7 @@
   const enter = (ctx) => { const steps = enterSteps(ctx); while (!steps.next().done); };
   const enterSteps = function* (ctx, boot = false) {
     const slice = { until: performance.now() + 20, budget: 20, work: 0 };
+    if(!boot)ctx.renderer.prepareProjection(true);
     renderOpts.blockSky=ctx.pulse;
     pulseSerial=0;
     hallCount=BL.pokerRules.TABLES;
@@ -4866,7 +4890,7 @@
     // Populate the racks before the first draw. Later updates still follow chain revisions.
     treasury.glacier.label(room.hall.iceChain);
     yield* BL.buildTasks.pause(slice);
-    salons = yield* BL.pokerSalons.buildSteps(ctx.renderer.kind === "canvas2d", treasury.furnishings, game.state.emberDen,registerLounge,ctx.renderer.prepareGeometry,slice); S.addChild(root, salons.root);
+    salons = yield* BL.pokerSalons.buildSteps(ctx.renderer.kind === "canvas2d", treasury.furnishings, game.state.emberDen,registerLounge,ctx.renderer.prepareGeometry,slice,ctx.renderer.prepareGeometrySteps); S.addChild(root, salons.root);
     if(ctx.renderer.kind==="canvas2d")renderOpts.canvasSolids=BL.pokerConcertCanvas.deck();
     renderOpts.iceAt=p=>basement && (basement.visible || p.y<=BL.pokerGalleryLifts.soffit)?basement.iceAt(p,treasury.iceGrain):
       treasury.iceAt(p) || salons.high.bear.iceAt(p,treasury.iceGrain);
@@ -4888,6 +4912,9 @@
     // root, out of the hall's room, so they stand while the fog hides the hall.
     crossingBridge = BL.pokerCrossingModels.bridge(ctx.renderer.kind === "canvas2d", room.hall.channel, renderer.quality); S.addChild(root, crossingBridge.root);
     if(crossingBridge.polish && !BL.pokerMarble.compact())S.addChild(root,crossingBridge.polish);
+    crossingBridge.island=S.createNode({geometry:BL.pokerLoungeExterior.distant(),
+      position:{x:BL.pokerCrossing.X,y:.08,z:BL.pokerCrossing.CHAPEL_Z},sightHidden:true});
+    S.addChild(crossingBridge.root,crossingBridge.island);
     // The cradle roots grip the far deck from below, so they hang under it and show with it (from ENTER), not with the
     // island at SWAP, when the walker stands over them.
     { const h = BL.pokerRoots.build(ctx.renderer.kind === "canvas2d"); crossingBridge.cradle = S.createNode(); S.addChild(crossingBridge.far, crossingBridge.cradle);
@@ -4963,7 +4990,9 @@
     },ctx.place,()=>seatTable<0 && session.live?.connected && session.live.table===suiteIndex && !suiteOpen()?session.live.setup:null);
     S.addChild(terrace.root,treasury.root,treasury.glacier.vista);
     terraceScope=terrace; basement.visible=basement.exterior.visible=false;
-    S.addChild(terrace.root,basement,basement.exterior,basement.volcanoRoot);
+    S.addChild(terrace.root,basement,basement.exterior);
+    // The caldera belongs to the shared bay, visible from both ends of the crossing.
+    S.addChild(root,basement.volcanoRoot);
     S.addChild(basement.exterior,treasury.glacier.submerged);
     S.addChild(hallSide, terrace.root); S.addChild(root, room.hall.aquarium.root);
     for(const {node,seat} of terrace.seatNodes){input.add(node,{kind:"booth",seat});targets.push(node);}
@@ -5022,7 +5051,8 @@
     const playerWorld = { level: 0, weapons: new Map(), magazine: { owned: false, count: 0, ammo: 0, carrier: null } };
     const shared = { root, input, hud, game: ctx.game, world: playerWorld, playerName: name, weaponsEnabled: false, fx, viewYaw: 0, autoLedgeJump: () => !roofLevel() && !roofApproach() && !BL.pokerGalleryLifts.inWell(avatar.root.position.x,avatar.root.position.z), outsideActors, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT, groundAt: ground, walkable: floorWalk, petKeepOff: (x,z,feet,reach,out) => { if(!salons?.high.deck.visible || !BL.pokerSalons.onDeck(x,z) || feet<BL.pokerSalons.ROOMS[2].y-.5)return false; const bz=salons.high.bear.pedestal.position.z,dz=z-bz,d=Math.hypot(x,dz),edge=BL.pokerIceBear.radius+reach+.15; if(d>=edge)return false; const ux=d>1e-6?x/d:0,uz=d>1e-6?dz/d:1;out.x=ux*(edge+.01);out.z=bz+uz*(edge+.01);out.yaw=Math.atan2(-uz,ux);return true; }, ceilingAt: (x,z,feet,cave) => Math.min(liftLintel(x,z,feet,cave.bodyRadius),undergroundCeiling(x,z,feet,cave), cave===avatar && salon<=0 && !(salon<0 && onChapelRoof(x,z,feet)) ? chapelCeiling(x,z,cave.bodyRadius) : Infinity), jetpackAllowed:terracePackAllowed, useNear: () => { if(blackjack?.active || blackjack?.approach(true) || liftRide || tubeRise>0 || bolt>=0 || htlcHud.shown)return true; if (carry.phase === HOLD) { throwNow(); return true; } if (scripted()) return true; if(salons.heirlooms?.modal)return true; if(loungeChair){sitLounge(loungeChair.node);return true;} if (avatar.hop > .18 && (salon===0 || avatar.jet)) return false; if(salon<0 && !seated && seatTable<0 && galleryLifts?.use())return true; if(salon<0 && !seated && seatTable<0 && journey?.use())return true; if(salon===0 && useLoungeItem())return true; const feet=avatar.root.position; if(salon<0 && !seated && seatTable<0 && basement.quantum.use(pilot,feet.x,feet.y-avatar.baseY,feet.z))return true; if(salon<0 && !seated && seatTable<0 && suiteVisit.use(feet.x,feet.y-avatar.baseY,feet.z))return true; const chair=chairNear(); if(chair){sitLounge(chair);return true;} const spectatorSeat=nearbyVisitorSeat(); if(spectatorSeat && sitOnFurniture(spectatorSeat))return true; const boothSeat=nearbyBoothSeat(); if(boothSeat && sitAtBooth(boothSeat))return true; if (nearPhoto()) { usePhoto(); return true; } if (nearWesternTree()) { readGreeting(); return true; } if (nearScope()) { useScope(); return true; } if (nearCashier()) { useCashier(); return true; } const ice=nearIce(); if(ice){useIce(ice);return true;} const door = nearDoor(); if (door >= 0) { useDoor(door); return true; } if (nearPackControl()) { chooseLoungePack(); return true; } if (roofLevel() || salon===0 && avatar.jet) return false; if (salon >= 0) return true; const i = nearPlacard(); if (i >= 0) openPlacard(i); else if (nearMusic()) openCredits(); else if (nearGame()) hud.toast(BL.pokerGames.WATCH_ONLY); else return false; return true; }, residentPose: cave => {
       // Walking to a chair, lifting, winding up and throwing, the scene poses the visitor's Ooga itself.
-      if(cave===avatar && blackjack?.pose())return true;
+      // At a card table the hands are on the cards: a club kept in hand (crew.js `clubInHand`) is put by until he stands.
+      if(cave===avatar && blackjack?.pose()){avatar.parts.club.visible=false;return true;}
       if(cave===avatar && (liftRide && !liftRide.walking || tubeRise>0 || journey?.moving))return true;
       if(cave===avatar && bridgeTime){
         const u=Math.min(1,(1.24-bridgeTime)/.30,bridgeTime/.28);
@@ -5036,6 +5066,7 @@
       if(cave===avatar && loungeChair){BL.pokerModels.sitPose(avatar, true);return true;}
       if (cave === avatar && scripted()) return true;
       if (!seated || cave !== avatar) return false;
+      avatar.parts.club.visible = false;
       BL.pokerModels.sitPose(avatar);
       if (heroChair >= 0) { seatPose(avatar, heroChair, avatar); avatar.root.rotation.y = seatFacing(); }
       // A peek's reach over the sitting pose, settled once it lets go, before the shuffle's fist takes the arm back.
@@ -5049,8 +5080,7 @@
     yield* BL.buildTasks.pause(slice);
     people = shared.crew = BL.crew.create(shared);
     for (const cave of people.cavemen.values()) {
-      cave.weapon.primaryOwned = cave.weapon.secondaryOwned = false;
-      people.selectWeapon(0, cave);
+      people.parkWeapons(cave);
       cave.parts.club.visible = cave.parts.gun.visible = false;
     }
     pilot.bind(shared); avatar = people.cavemen.get(name);
@@ -5102,11 +5132,11 @@
         }
       } else if (!loungeStart || savedChapel) {
         if (savedClub) salon = 2;
-        else if (savedChapel && (!stood.place || stood.place === "chapel")) { salons.finish(); salon = 0; }
+        else if (savedChapel && (!stood.place || stood.place === "chapel")) { yield* salons.finish(slice); salon = 0; }
         const supported = salon >= 0 ? Math.abs(ground(stood.x, stood.z, stood.y) - stood.y) < .05 :
           floorSpot && (lowerSpot || Math.abs(stood.y-BL.pokerTreasury.sillHeight(stood.x,stood.z)) < .05 || stood.x < BL.pokerCrossing.HEAD_Z && Math.abs(stood.y - BL.pokerCrossing.DECK_Y) < .05);
         if (supported && BL.visitSpot.holds(stood, floorWalk, avatar)) {
-          if (stood.x < BL.pokerCrossing.HEAD_Z) salons.finish();
+          if (stood.x < BL.pokerCrossing.HEAD_Z) yield* salons.finish(slice);
           if (salon >= 0) { showSalon(salon); hud.setAreaLabel(currentSalon().name); }
           atClub = salon === 2;
           pilot.navigate({ position: stood, yaw: stood.yaw - Math.PI, pitch: .18, dist: 4 });
@@ -5114,6 +5144,7 @@
         } else salon = -1;
       }
       if (!restored && loungeStart) {
+        yield* salons.finish(slice);
         salon = 0; showSalon(salon);
         const r = currentSalon();
         pilot.navigate({ position: { x: r.z+4.9, y: r.y, z: -r.x }, yaw: Math.PI/2, pitch: .18, dist: 3 });
@@ -5148,7 +5179,8 @@
         (Math.abs(rec.x-BL.pokerRailway.cab)<5 && rec.z>=-BL.pokerRailway.pitch/2 && rec.z<=BL.pokerRailway.tailZ+BL.pokerRailway.pitch/2)===!!journey?.aboard,
       posed: (cave, feetY, rec, dt) => {
       if(cave.slotPress)slots.release(cave);
-      cave.parts.club.visible = cave.parts.gun.visible = false;
+      if (!cave.parts.club.geometry.keptInHand) cave.parts.club.visible = false;
+      cave.parts.gun.visible = false;
       const trip=rollerState?.trip;
       if(trip)for(const rider of trip.riders)if(rider.id===rec.id){
         peerRide(cave,rec,rider,trip,dt,rideTime);
@@ -5190,10 +5222,11 @@
         return;
       }
       if (Math.abs(rec.y - (rec.y > BL.rollerMotion.height/2 ? BL.rollerMotion.height : 0) - (BL.pokerModels.sitY(cave.traits.height) - BL.pokerModels.wireHip(cave))) < .035 && rec.y >= .02 &&
-          blackjack?.remotePose(cave,rec,dt)) return;
+          blackjack?.remotePose(cave,rec,dt)) { cave.parts.club.visible = false; return; }
       if (cave.blackjackSign) { BL.pokerTells.settle(cave); cave.blackjackSign = false; }
       const k = BL.pokerPresence.seatAt(pokerPlaces, BL.pokerModels.SEATS, rec.x, rec.y, rec.z);
       if (k >= 0 && owner[k] === rec) {
+        cave.parts.club.visible = false;
         BL.pokerModels.sitPose(cave);
         const t=Math.floor(k/9), table=pokerPlaces[t], hip=BL.pokerModels.chairHip(k%9,gameTables[t].chairAt[k%9],BL.pokerModels.seatFwd(cave),HIP);
         // Square to its chair, whatever yaw its pose carried (a pose sent mid-walk to the chair faces the way it walked).
@@ -5226,7 +5259,7 @@
     footsteps = BL.footsteps.create(EAR);
     engineBlockAge = Infinity; blockLightStart = -Infinity;
     audio = BL.pokerAudio.create(); cheers = false;
-    journey=BL.pokerJourney.create(terrace.root,terrace.engines.vapour,renderer.kind==="canvas2d" || renderer.quality==="low",avatar,pilot,people,hud,audio,()=>remotes.actors(),root,renderer.prepareGeometry);
+    journey=BL.pokerJourney.create(terrace.root,terrace.engines.vapour,renderer.kind==="canvas2d" || renderer.quality==="low",avatar,pilot,people,hud,audio,()=>remotes.actors(),root,renderer);
     sunrise=0;
     market=BL.pokerMarket.create(()=>{
       sunrise=14;audio.fanfare();hud.toast("A new BTC/USD high on Kraken.");
@@ -5350,7 +5383,7 @@
       suiteVisit.drawDoors(start.x,start.z,0,false);
       const privateFloor=BL.pokerBasement.floorAt(start.x,start.z,feetY)!==-Infinity;
       if(privateFloor || landingHeight(start.x,start.z,feetY)!==-Infinity)tableViewAt(false,true,false);
-      if(!privateFloor && !hallHidden)yield* journey.prepareExterior(slice);
+      if(!privateFloor && !hallHidden)yield* journey.prepareExterior(slice,boot);
     }
     stepRoof(0,0,lowerStart);
     yield* salons.high.finishArrival(slice);
@@ -5434,6 +5467,15 @@
     veilT = zone === C.ZONE.HALL ? 0 : C.progress(at.x);
     C.veil(veilT, salons.facadeReady, hallHaze, veil);
     chapelShown = chapelForced ?? veil.chapel;
+    // The bank is finite. Above it, blend back to the island's open air
+    // without changing the crossing progress, gates or room transitions.
+    const above=smooth(clamp((camera.position.y-12)/(C.BANK.top-12),0,1));
+    if(above>0){
+      veil.sky*=1-above;
+      veil.near+=(C.OPEN_NEAR-veil.near)*above;
+      veil.far+=(C.OPEN_FAR-veil.far)*above;
+    }
+    room.hall.aquarium.fromChapel(!veil.hallShown);
     room.hall.aquarium.cover.visible = !chapelShown && !basement.exterior.visible;
     // The canvas's own pixels: asking the window for its size makes the browser settle the page's layout every frame.
     const aspect=roomCanvas ? roomCanvas.width/Math.max(1,roomCanvas.height) : innerWidth/Math.max(1,innerHeight);
@@ -5477,6 +5519,10 @@
       dx < -slope*Math.hypot(dy,dz);
     const enclosed=salons.chapelView(chapelPoint(camera.position),salon===0 && doorOpen===0,inward);
     if (salons.exterior) salons.exterior.visible = chapelShown && !enclosed;
+    // Clear the fog from above without disturbing the projected mark at walking height.
+    const island=crossingBridge.island;
+    island.smokeOpacity=above;
+    island.visible=!chapelShown && above>0;
     crossingBridge.cradle.visible = !veil.hallShown || chapelShown;
     BL.pokerCrossingModels.surfaceView(crossingBridge,camera,veil,salon,renderer.quality);
     // The sky's bodies stand while any sky does: once the veil has the whole sky they go with it (their pictures and
@@ -5484,7 +5530,7 @@
     cosmos.root.visible = salon !== 1 && veil.sky < 1 && !enclosed;
     crossingBridge.root.visible = fogBank.root.visible = salon !== 1 && !enclosed && !interior && !east;
     if (crossingBridge.polish && !crossingBridge.root.visible) crossingBridge.polish.visible = false;
-    if (fogBank.root.visible) fogBank.update(elapsed, chapelPoint(camera.position), veil.sheets, veil.beams, calm, 1 - veil.sheets, veil.sky);
+    if (fogBank.root.visible) fogBank.update(elapsed, chapelPoint(camera.position), veil.sheets, veil.beams, calm, 1 - veil.sheets, veil.sky, above);
   };
   // The bank for the renderer's tier (fewer sheets on a lower one); the quality only steps down, so this rebuilds at most twice.
   const buildBank = () => {
@@ -5612,14 +5658,14 @@
     // The walkway is the promenade up to the balustrade's line, its gap at the bridge head included; past it is the deck.
     const landing=salon<0 && landingHeight(pos.x,pos.z,pos.y-avatar.baseY)!==-Infinity;
     const privateFloor=salon<0 && BL.pokerBasement.floorAt(pos.x,pos.z,pos.y-avatar.baseY)!==-Infinity;
+    // A fall can reach the marble before the whole body clears the rail.
+    // Keep its floor through touchdown so freeLanding can find a clear step.
     promenade=privateFloor || landing || galleryLifts.moving || !riding && salon<0 && (promenade || fromTerrace || fromBridge || inTreasury() || westThreshold(pos.x,pos.z)) && !onTerrace(pos.x,pos.z) &&
-      (BL.pokerTerrace.promenadeClear(pos.x,pos.z,pos.x,pos.z,avatar.bodyRadius) || headGap(pos.x,pos.z,avatar.bodyRadius));
+      (BL.pokerTerrace.promenadeClear(pos.x,pos.z,pos.x,pos.z,avatar.bodyRadius) || headGap(pos.x,pos.z,avatar.bodyRadius) ||
+        promenade && (avatar.hop>0 || landed) && !overChapelBridge(pos.x,pos.z) && walkGround(pos.x,pos.z)>-Infinity);
     if(riding || salon>0)crossing=C.ZONE.HALL;
     else crossing=inTreasury()?C.ZONE.HALL:onChapelRoof(pos.x,pos.z,pos.y-avatar.baseY)?C.ZONE.ISLAND:C.worldZone(pos.x,pos.z);
-    const priorValley=journey.valley;
     journey.step(dt,liftNow,calm,salon<0 && !privateFloor && !hallHidden,roofLevel() || riding,sky);
-    if(!priorValley && journey.valley && renderer.kind==="webgl2")valleyUploads=uploadValley(journey.valley);
-    if(valleyUploads && journey.valley.visible && valleyUploads.next().done)valleyUploads=null;
     if(riding)stepLift(liftNow);
     else if(pilot.player && (salon<0 || roofLevel())){
       const p=avatar.root.position, feet=p.y-avatar.baseY;
@@ -5635,7 +5681,9 @@
       // the body clears the sill and the crew starts the fall.
       const onCornice=roofLevel() && feet>=BL.pokerVault.FOOT-.24 && overSill(p.x,p.z,avatar.bodyRadius);
       const upper=onCornice || !apron && (BL.pokerSalons.onDeck(p.x,p.z) || p.x<BL.pokerTerrace.inner || overWater(p.x,p.z) || nearGround(p.x,p.z)) && (feet>=BL.pokerVault.FOOT-.24 || roofLevel() && (overWater(p.x,p.z) ||
-        nearGround(p.x,p.z) && (feet>railTop(p.x,p.z) || walkGround(p.x,p.z)===-Infinity)) ||
+        // The deck's walking clearance is narrower than its footprint. Keep
+        // the airborne step until the feet reach the rails on either side.
+        (nearGround(p.x,p.z) || overChapelBridge(p.x,p.z)) && (feet>railTop(p.x,p.z) || walkGround(p.x,p.z)===-Infinity)) ||
         flownOut && feet>railTop(p.x,p.z) && walkGround(p.x,p.z)===-Infinity) && (roofLevel() || tookOffOutside || flownOut);
       if(upper!==roofLevel()){
         if(!upper && (apron || walkGround(p.x,p.z)>-Infinity))promenade=true;
@@ -5656,7 +5704,7 @@
     }
     // Through the chapel's door the lounge begins: its sill (FRONT_Z) is the line, crossed only within the doorway.
     if(!riding && salon<=0 && !roofLevel()){
-      const next=crossing===C.ZONE.CHAPEL?0:-1;
+      const next=crossing===C.ZONE.CHAPEL && salons.ready?0:-1;
       if(next!==salon){
         salon=next;showSalon(next);
         if(next===0){
@@ -5717,6 +5765,7 @@
     } else if (photo.active) photo.pose(); else if (telescope.active) telescope.pose(); else if(journey.aboard || journey.moving || journey.watching)journey.view(camera);
     else if(!galleryLifts.moving){
       constrainOrbit();
+      if(pilot.player===avatar && (promenade || roofLevel()))promenadeView();
       if(salon<0 && pilot.player===avatar && !roofLevel())journey.concourse(camera);
     }
     // Inside the moving panorama, keep the full train in range but cull
@@ -5869,7 +5918,7 @@
     if (crowdTimer >= 1) { crowdTimer = 0; crowd.setCap(crowdCap()); crowd.makeRoom(playersHere(), camera); }
     mirror.phase.update(dt, elapsed); mirror.body.update(dt); mirror.body.time = mirror.phase.ripples.time;
     const inExit = !promenade && !liftRide && salon<0 && avatar.root.position.y-avatar.baseY<1 && pilot.player && (seatTable < 0 || pendingStand) && Math.abs(avatar.root.position.x) < BL.bifrostModels.WINDOW.halfW
-      && avatar.root.position.z + avatar.bodyRadius > BL.pokerModels.EXIT_Z;
+      && avatar.root.position.z + avatar.bodyRadius > BL.pokerModels.EXIT_Z && avatar.root.position.z <= BL.pokerModels.REAR_WALL_Z;
     if (!inExit) exitHeld = false; else if (!leaving && !exitHeld) leaveFloor();
     // Every table's light fits the lowest renderer tier; selected table goes first.
     const near = selected%hallCount, lights = hallLights;
@@ -5978,7 +6027,8 @@
     // Keep every lamp and caster. Trim only instances outside the pass frustum,
     // and submit moving costume parts once against the depth of the scenery.
     const railwayView = salon<0 && pilot.player===avatar && (cabin || avatar.root.position.x>BL.pokerRailway.edge-9);
-    renderOpts.tiledLighting = interiorView || railwayView;
+    // Until the glass is fitted a direct chapel arrival needs only the ordinary lamps.
+    renderOpts.tiledLighting = interiorView && (salon!==0 || !!salons.projector) || railwayView;
     renderOpts.roomDepth = renderOpts.tiledLighting && salon<0;
     renderOpts.trimPassInstances = railwayView || inLowerCore;
     // Cover the length of the waiting room. The casino beyond it still
@@ -6002,15 +6052,16 @@
     basement.exterior.visible=(inLowerCore || vaultView) && basement.waterReady;
     treasury.glacier.shell.visible=vaultView;
     galleryLifts.root.visible=!vaultView;
-    // On a phone, leave out the ice under the hall and the lava lake beyond it while the hall hides them: only an eye
-    // near the glass can see down past the edge, one looking out of the entrance, or one above the roof by the lifts.
+    // On a phone the hall hides the ice and crater from the inner floor.
+    // Above the glass roof the ice is still hidden, but the crater is in view.
+    basement.volcanoRoot.visible=terraceScope.root.visible && (salon!==0 || doorOpen>0);
     if(floorMemory){
       const eye=camera.position,inside=interiorView || salon<0 && crossing===BL.pokerCrossing.ZONE.HALL && !cabin && room.root.visible;
       const overFloor=inside && !inLowerCore && !nearLift && eye.y>0 && eye.y<8 && Math.abs(eye.x)<24 && eye.z> -28 && eye.z<37 &&
         (eye.z<20 || camera.target.z<eye.z);
       const overRoof=inside && !galleryLifts.moving && eye.y>15 && eye.x<30;
       galleryLifts.root.ice.visible=!overFloor && !(overRoof && Math.abs(pos.x)<22);
-      basement.volcanoRoot.visible=!overFloor && !overRoof;
+      if(overFloor)basement.volcanoRoot.visible=false;
     }
     basement.visible=inLowerCore && room.building.visible;
     // The casino's recessed transaction well projects past the rear glass.
@@ -6021,7 +6072,10 @@
     if(basement.exterior.visible){
       basement.ocean.update(dt,BL.net.serverNow()/1000,calm,sky);
       basement.reef.update(elapsed,calm,basement.ocean.scatter,basement.ocean.life.sharks,vaultView);
-    }else if(terraceScope.root.visible)basement.ocean.updateBay(BL.net.serverNow()/1000,calm);
+    }else if(terraceScope.root.visible){
+      basement.ocean.updateBay(BL.net.serverNow()/1000,calm);
+      if(camera.position.y>=BL.pokerCrossing.CHAPEL.h)basement.ocean.crossing.leviathan.body.visible=false;
+    }
     if(inLowerCore)suiteVisit.drawDoors(pos.x,pos.z,dt,calm);
     treasury.root.visible=salon!==1 && !inLowerCore;
     treasury.glacier.underside.visible=inLowerCore;
@@ -6041,8 +6095,7 @@
       (camera.position.z< -6 || !!rollerState?.trip));
     stepRoof(dt,elapsed,inLowerCore);
     const pending=inLowerCore?basement.waiting:salons.high.deck.visible?salons.high.waiting:null;
-    pendingMeshes.floor=pending?.size?pending:null;
-    renderOpts.streaming=valleyMeshes.size?pendingMeshes:pendingMeshes.floor;
+    renderOpts.streaming=pending?.size?pending:null;
     for(const guard of salons.guards)guard.root.visible=salons.high.deck.visible;
     if (room.floor.gloss) room.floor.gloss.visible = salon < 0 && room.root.visible && room.building.visible && !farTables?.visible || salon === 2;
     // (and from the chapel while its doors stand open, out over the water)
@@ -6490,10 +6543,10 @@
     const count = input.targetCount; input.dispose();
     document.body.removeAttribute("data-poker-seated");
     document.body.removeAttribute("data-poker-table-view");
-    valleyUploads=pendingMeshes.floor=renderOpts.streaming=null;
-    valleyMeshes.clear();
+    renderOpts.streaming=null;
     renderOpts.lights=hallLights;renderOpts.heavyOverdraw=renderOpts.orderedDepth=false;
     renderOpts.tiledLighting=renderOpts.roomDepth=renderOpts.trimPassInstances=false;
+    renderOpts.characterProjection=null;
     renderOpts.depthReach=0;
     scene.input = scene.debug = null;
     hallSide = farTables = null; hallHidden = false;
@@ -6535,7 +6588,10 @@
   // reflected targets and painted textures. Prime this camera once behind
   // the curtain, without advancing the room clock or consuming any input.
   const prepareEntryGeometrySteps = function* (slice) {
-    if (renderer.kind !== "webgl2" || salon >= 0 || avatar.root.position.y - avatar.baseY >= -2.3) return;
+    if (renderer.kind !== "webgl2") return;
+    // The director excludes this phase from its opening quality estimate.
+    renderer.prepareProjection(true);
+    if (salon >= 0 || avatar.root.position.y - avatar.baseY >= -2.3) return;
     yield* slotGuests.uploadTransfer(slice, renderer);
     remotes.measurePlate();
     yield* BL.buildTasks.pause(slice);
@@ -6549,6 +6605,11 @@
     floorGuide(view,project) { journey?.floorGuide(view,project); },
     // Hold a linked suite address while a guest uses its public lock.
     get routeZone() { return suiteVisit?.arrival?.zone; },
+    // Never publish a private hand, a pending room admission or a suite with unknown lock state.
+    get gameplayPublic() {
+      return !!suiteVisit && !leaving && !seated && seatTable < 0 && !blackjack?.active &&
+        suiteVisit.gameplayPublic;
+    },
     onDonation(donation, counted = null) {
       game.recordDonation(donation, counted && counted.exact);
       world.level = Math.min(BL.pile.MAX_BANANAS, world.level + (counted ? counted.exact : BL.game.bananasFor(donation.sats)));

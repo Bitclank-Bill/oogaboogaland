@@ -734,11 +734,9 @@ site before saying their Ooga is playable.
   longer to appear. The player can visit signed out meanwhile and look for their name in
   the Contributing Oogas panel (under **Show away**, if some weeks have passed): once it
   is listed there, it is live, wearing the Ooga from their repository.
-- **Then they sign in.** The sign-in button at the top right of the island (an arrow
-  going in at a door, left of the controller) signs them in with GitHub, using the
-  account that opened the PR, and the island hands them their own Ooga
-  to drive, among the other players, with voice and chat. (**Contributor sign-in** in the
-  Contributing Oogas panel does the same.)
+- **Then they sign in.** Choose **Sign in with GitHub** from the top-right menu with the
+  account that opened the PR. The island hands them their own Ooga to drive, among the
+  other players, with voice and chat.
 - **Signing in earlier is refused.** The island signs in only an account whose Ooga it
   already has. A player who tries too soon lands back on the island signed out, with
   nothing lost, and can try again later.
@@ -958,8 +956,9 @@ work round it in a character file: no hook, data or file layout changes what a p
 With the repository made, the player can change their Ooga's look in the island's studio
 (signed in, on an island where repositories are read) and press **Save my look**: the island
 bakes the Ooga as it now looks and commits it to `ooga`, as the player, and
-everyone around them sees it within seconds. Their hat, mask, pet species and size, and weapon are saved
-with their account as before. A push made meanwhile is never written over: the studio shows
+everyone around them sees it within seconds. Their hat, mask and weapon stay with their account.
+The pet also stays there unless they publish a [personal pet collection](character-repos.md#personal-pets).
+With a collection, **Pet → No pet → Save my look** hides the companion and keeps its settings for later. A push made meanwhile is never written over: the studio shows
 the newest look and the player chooses again.
 
 For now the studio changes a body, a height and colours only on an Ooga whose code is in the

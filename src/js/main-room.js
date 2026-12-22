@@ -184,8 +184,9 @@
     card.innerHTML = '<header class="sound-mixer-head"><h2></h2><time></time>' +
       '<button type="button" class="modal-close" aria-label="Close room details">×</button></header>' +
       '<section class="slab"><p role="status"></p><textarea readonly hidden aria-label="Room prompt"></textarea></section>' +
-      '<nav><button type="button" class="primary"></button><button type="button">Check now</button></nav>';
-    const [title, timer, close, note, fallback, primary, check] = card.querySelectorAll("h2,time,button,p,textarea");
+      '<nav><button type="button" class="primary"></button><button type="button">Check now</button>' +
+      '<button type="button" data-action="release">Give up reservation</button></nav>';
+    const [title, timer, close, note, fallback, primary, check, release] = card.querySelectorAll("h2,time,button,p,textarea");
     const reopen = document.createElement("button");
     reopen.className = "hq-reopen"; reopen.type = "button"; reopen.hidden = true;
     for (const type of ["pointerdown", "mousedown", "touchstart", "keydown"])
@@ -210,10 +211,11 @@
         !ready ? "Couldn’t check your account. Try again shortly." :
         unavailable ? "You already have a room, reservation or backup claim." :
         mine && !held ? "Claimed. Publish changes in main-room/room.json to redecorate." :
-        mine ? "Paste the prompt into your clanker. Publish before time runs out, then check here." :
-        waiting ? "You’re first in line. If the reservation expires unused, this room is yours." :
+        mine ? "Paste the prompt into your clanker. Publish before time runs out, then check here." +
+          (site.waiting ? " If you give up the reservation, the first person in line gets the room." : "") :
+        waiting ? "You’re first in line. If the reservation expires unused or is given up, this room is yours." :
         held ? site.owner + (site.waiting ? " has this hour. Someone is already first in line." :
-          " has this hour. Publish a valid room first to get it if their reservation expires unused.") :
+          " has this hour. Publish a valid room first to get it if they give it up or let it expire.") :
         site?.daysAway ? site.owner + " was last seen " + site.daysAway + " days ago. All rooms are claimed. " +
           (reserve ? "Reserve this one to publish your room." : "You can claim this one through GitHub.") :
         reserve ? "Get an hour to publish your room. Your username and timer will appear above the door." :
@@ -222,20 +224,19 @@
       primary.textContent = !login ? "Sign in with GitHub" : reserve ? "Reserve for 1 hour" : "Copy clanker prompt";
       primary.dataset.action = !login ? "login" : reserve ? "reserve" : "copy";
       check.hidden = primary.hidden || !login || reserve;
-      primary.parentNode.hidden = primary.hidden;
-      primary.disabled = check.disabled = busy || !!held && !left(site);
+      release.hidden = !mine || !held;
+      primary.parentNode.hidden = primary.hidden && release.hidden;
+      primary.disabled = check.disabled = release.disabled = busy || !!held && !left(site);
     };
     const dismiss = () => { folded = true; render(); };
     close.onclick = dismiss;
     reopen.onclick = () => { folded = false; render(); };
     card.addEventListener("click", e => { if (e.target.tagName === "BUTTON") e.target.blur(); });
-    const outside = e => { if (!card.hidden && !card.contains(e.target)) dismiss(); };
     const escape = e => {
       if (!card.hidden && e.key === "Escape" && !document.querySelector("dialog:modal")) {
         e.preventDefault(); e.stopPropagation(); dismiss();
       }
     };
-    document.addEventListener("pointerdown", outside, true);
     document.addEventListener("keydown", escape, true);
     const act = async action => {
       const room = near, user = login;
@@ -250,12 +251,14 @@
         }
         return;
       }
+      const givingUp = action === "release", site = sites.get(room);
+      if (givingUp && (!site?.expiresAt || site.owner !== user || !left(site))) return;
       busy = true; render();
-      note.textContent = action === "reserve" ? "Reserving…" : "Checking GitHub…";
+      note.textContent = givingUp ? "Giving up reservation…" : action === "reserve" ? "Reserving…" : "Checking GitHub…";
       try {
-        const reply = await fetch("/api/characters/repo/" + (action === "reserve" ? "room" : "sync"), {
-          method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(30000),
-          body: JSON.stringify({ room: room.roomKey })
+        const reply = await fetch("/api/characters/repo/" + (action === "check" ? "sync" : "room"), {
+          method: givingUp ? "DELETE" : "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(30000),
+          body: JSON.stringify({ room: room.roomKey, expiresAt: givingUp ? site.expiresAt : undefined })
         });
         const result = await reply.json();
         if (!active) return;
@@ -268,7 +271,7 @@
       finally {
         busy = false;
         const current = sites.get(near);
-        primary.disabled = check.disabled = !!current?.expiresAt && !left(current);
+        primary.disabled = check.disabled = release.disabled = !!current?.expiresAt && !left(current);
       }
     };
     primary.onclick = () => {
@@ -276,6 +279,7 @@
       else act(primary.dataset.action);
     };
     check.onclick = () => act("check");
+    release.onclick = () => act("release");
     const remove = site => {
       if (site.group) removeChild(root, site.group);
       removeChild(root, site.plate);
@@ -294,7 +298,7 @@
         } else expired = true;
         if (site.room === near) {
           timer.textContent = clock(seconds);
-          if (!seconds) primary.disabled = check.disabled = true;
+          if (!seconds) primary.disabled = check.disabled = release.disabled = true;
         }
       }
       if (expired && Date.now() >= retryAt) { retryAt = Date.now() + 10000; next = 0; }
@@ -356,6 +360,7 @@
         const room = hq.hangingSigns[i].room;
         if (eligible.has(room) && holds(room, p.x, feet, p.z, 1)) { closest = room; break; }
       }
+      if (BL.petPresence?.home) BL.petPresence.visit(root, sites.get(closest), closest && viewed(closest) && holds(closest, p.x, feet, p.z, 0));
       if (closest !== near) { near = closest; folded = !!own && !own.expiresAt && own.room === near; render(); }
       for (let i = 0; i < visible.length; i++) {
         const site = visible[i];
@@ -371,7 +376,6 @@
     };
     const dispose = () => {
       active = false;
-      document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("keydown", escape, true);
       clearInterval(interval); card.remove(); reopen.remove();
       for (const site of sites.values()) remove(site);

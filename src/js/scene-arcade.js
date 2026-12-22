@@ -2240,9 +2240,9 @@
     remotes = BL.remotePlayers.create({ root, crew: people, fx,
       visible: (rec) => HALL_ZONES.has(rec.zone) && !(ghosts && ghosts.down(rec.id)),
       posed: (cave, feet, rec) => {
-        // The shared unarmed pose keeps a club outside; Arcade parks it for every visitor. A gun, and the ghost gear with
-        // it, only on a hunter of a hunt under way, never a spectator.
-        if (cave.parts.club) cave.parts.club.visible = false;
+        // The shared unarmed pose keeps a club outside; Arcade parks it for every visitor, all but a club kept in hand
+        // (crew.js `clubInHand`). A gun, and the ghost gear with it, only on a hunter of a hunt under way, never a spectator.
+        if (cave.parts.club && !cave.parts.club.geometry.keptInHand) cave.parts.club.visible = false;
         const hunter = !!ghosts && gameMode && ghosts.isHunter(rec.id) && inArenaRing(cave.root.position.x, cave.root.position.z, feet);
         if (cave.parts.gun && !hunter) cave.parts.gun.visible = false;
         if (hunter) { BL.ghostGear.wear(cave); BL.ghostGear.pose(cave); } else BL.ghostGear.remove(cave); // HALLOWEEN
@@ -2621,6 +2621,7 @@
     // The address followed the visitor between the hall and the arena (router.js `follow`).
     routed(place) { spotPlace = place === ARENA_PLACE ? ARENA_PLACE : ""; },
     root: null, camera: null, input: null, debug: null, agent: null, agentView: null, agentControls: null, agentHandoff: null,
+    get walkingToHub() { return doorWalk?.phase === "opening" || doorWalk?.phase === "walking"; },
     get inMotion() {
       return !!(ghosts && ghosts.inMotion);
     }
