@@ -649,6 +649,80 @@ test("rule: a newcomer's own character is asked for again when the room returns,
   await settle();
 });
 
+test("rule: a private hide and a missed quarantine survive deferred loads and reconnect independently", async () => {
+  const handle = "newcomer", body = character(handle), digest = hash(body), ownerKey = "1".repeat(32);
+  const row = { handle, digest, ownerKey, revision: "a".repeat(64), pets: null, movements: null };
+  let list = { characters: [row], revoked: [] };
+  const page = async (storage = new Map()) => {
+    let notice, connect, poll, reads = 0;
+    const context = createContext({ crypto, TextDecoder, TextEncoder, AbortController, AbortSignal,
+      localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
+      setTimeout: fn => queueMicrotask(fn), setInterval: fn => { poll = fn; },
+      fetch: async url => {
+        if (url.includes("?")) return Response.json(list);
+        reads++;
+        return new Response(body);
+      } });
+    context.window = context;
+    context.BL = { models: { templateFor() {}, forgetBaked() {}, forgetCharacter() {} },
+      net: { remotes: new Map(), ownCharacter: () => null, subscribe: fn => { connect = fn; }, subscribeCharacters: fn => { notice = fn; } } };
+    const load = name => runInContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), context);
+    for (const name of ["math", "contributor-identities", "characters", "character-catalog-schema", "character-baked", "character-loads"]) load(name);
+    const { characters, characterBaked } = context.BL;
+    characters.add(JSON.parse(body).character);
+    const deferred = () => characterBaked.publishDeferred(handle, "/art/body.json", digest);
+    await deferred();
+    load("character-live");
+    const { characterLive: live, characterVisibility: prefs } = context.BL;
+    const settle = settleReads(context.BL);
+    const room = async state => { connect({ room: state, characterRepos: true }); await settle(); };
+    await room("live");
+    return { live, prefs, settle, room, deferred, reads: () => reads, current: () => characters.get(handle),
+      poll: () => poll(), signal: () => notice([{ handle, digest }]) };
+  };
+  const saved = new Map(), a = await page(saved), b = await page();
+  assert.equal(a.live.observedRevision(handle), row.revision);
+  a.live.setHidden(handle, true);
+  assert.ok(a.current().filtered);
+  assert.equal(a.current().baked, undefined);
+  assert.equal(b.current().digest, digest);
+  const again = await page(saved);
+  assert.equal(again.reads(), 0);
+  assert.ok(again.current().filtered);
+  again.prefs.identify("renamed", ownerKey);
+  assert.ok(again.prefs.hidden("renamed"));
+  again.prefs.identify("renamed", "2".repeat(32));
+  assert.ok(!again.prefs.hidden("renamed"));
+  a.live.setHidden(handle, false);
+  await a.settle();
+  assert.equal(a.current().digest, digest);
+  await a.room("connecting");
+  list = { characters: [], revoked: [{ handle, revision: row.revision }] };
+  await a.room("live");
+  assert.ok(a.current().filtered);
+  assert.equal(a.live.observedRevision(handle), undefined);
+  const count = a.reads();
+  a.signal();
+  await a.deferred();
+  await a.live.want(handle, digest);
+  await a.settle();
+  assert.equal(a.reads(), count);
+  assert.equal((await page(saved)).reads(), 0);
+  const prior = { ...row, revision: "b".repeat(64) };
+  list.characters = [prior];
+  a.poll();
+  await a.settle();
+  assert.equal(a.live.observedRevision(handle), prior.revision);
+  list.characters = [];
+  a.poll();
+  await a.settle();
+  assert.ok(a.current().filtered);
+  list = { characters: [row], revoked: [] };
+  a.signal();
+  await a.settle();
+  assert.equal(a.live.observedRevision(handle), row.revision);
+});
+
 test("a published character whose first read fails is read again, and one withdrawn meanwhile is not", async () => {
   const file = readFileSync(new URL("../../src/characters-baked/w-s-bitcoin.json", import.meta.url), "utf8"), digest = hash(JSON.stringify(JSON.parse(file))), asked = [], waits = [];
   let down = true;

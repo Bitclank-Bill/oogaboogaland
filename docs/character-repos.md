@@ -607,13 +607,18 @@ once. It carries no secret and is never believed: it only says which repository 
 ## Showing it to everyone
 
 - **Players nearby.** The room already tells pages about bodies and equipment. It
-  adds the character's revision digest. A page that lacks that digest fetches it once
-  (a few KB to a few tens of KB, cached by digest, immutable), then swaps the Ooga on
+  sends a digest as a hint. The page checks the server’s current decision before
+  fetching by digest. Files revalidate on reuse. The page swaps the Ooga on
   its next frame, as the wardrobe already does. Nearby players might see the old look
   for a moment.
 - **Everyone else, and offline Oogas.** The ghost keeps the player's saved look
   while the player is away. The page reads `/api/characters/published` on
-  startup and follows the room's updates. The hub also reads the worn equipment
+  startup with `movements=1&revisions=1`. It follows notices and checks known
+  handles on reconnect and every 30 seconds while visible. A hold masks the
+  bundled and downloaded copies, including deferred replies. A verified
+  rollback may show the approved alternative while the hold remains.
+  HQ checks room décor independently on its existing 20-second visit poll.
+  The hub also reads the worn equipment
   for public wardrobes. See [ghost tracks](auth-and-presence.md).
 - **UX.** First load is the same as today. A change arrives within a sign-in or a
   push, not at the next midnight bundle or approval.

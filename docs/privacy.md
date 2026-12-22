@@ -73,6 +73,13 @@ observation stay unattributed to a particular revision. A quarantine stores
 the account, subject, time, revision and optional replacement revision until
 release or account deletion. It keeps no additional copy of the content.
 
+This browser’s `ooga-local-looks` holds up to 256 hidden publishers (public
+key and last known login, or login alone until identified) and up to 512
+handles with known holds for offline fallback. Restore clears a preference.
+A fresh permitted revision clears a hold hint. Clearing site data removes
+both. With storage unavailable the choices last for the visit. The browser
+sends no list of hidden players and shares the setting across sign-ins here.
+
 ## Who is listed as a contributor
 
 Three lists in `src/js/contributor-identities.js` are public, in the source and on the page: `PLAYERS` and `INVITED`, GitHub logins that have an Ooga and have not contributed, and `CREDITED`, logins that contributed without a commit, each with the day they were credited. A login joins `CREDITED` when a merged pull request closes their public issue, or when a maintainer adds it for a design approved in public or a merged co-author. Somebody who reported a security problem privately is added only when they ask for credit (`SECURITY.md`): the line would otherwise tell everyone who reported it.

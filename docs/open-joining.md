@@ -70,6 +70,17 @@ independent. A report from an older page may lack a verified revision.
 Inspect first. Use the observed revision, never silently substitute a newer one.
 For décor pass `{ room: key }` instead of `{ handle }`.
 
+**Hide custom look & actions** on another Ooga’s profile uses a stock body,
+motions and preview on this device. It leaves conversation, voice and other
+players alone. Use **Restore** there or on your own profile, including when
+the player has left. Room décor has its own report on the occupant’s profile
+when the HQ layout is available. A host’s capture includes their local view.
+A viewer cannot change pixels already recorded or sent in a video.
+
+An offline page cannot learn a new decision or erase a file already
+downloaded. A known hold keeps the stock fallback across reconnects.
+Older pages with earlier cache rules may need reloading.
+
 The rest is `/api/characters/moderation` (`worker/src/character-moderation.js`). From the browser console on the island,
 signed in as a team member:
 

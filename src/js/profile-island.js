@@ -160,7 +160,7 @@
   };
   // Reporting another player's Ooga (worker/src/character-moderation.js), and for Team Ooga Booga acting on it at once.
   const REASONS = [["look", "How it looks"], ["words", "Words on it or in its lines"], ["behaviour", "What they say or do"], ["impersonation", "Pretending to be someone"], ["other", "Something else"]];
-  let care = null, careFor = "";
+  let care = null, careFor = "", seen, roomSeen;
   const buildCare = () => {
     const el = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls; if (text) n.textContent = text; return n; };
     const box = el("section", "profile-section profile-care"), head = el("h3", "profile-section-head", "Report this player");
@@ -176,9 +176,15 @@
       } catch { /* Said below. */ }
       if (careFor === handle) said.textContent = words;
     };
-    send.addEventListener("click", () => post("/api/characters/report", { reason: why.value }, "Thank you. A moderator will look."));
+    const report = details => post("/api/characters/report", { reason: why.value, ...details }, "Thank you. A moderator will look.");
+    // Capture when the profile opens. An intervening sync must never
+    // silently transfer a report to the replacement.
+    send.addEventListener("click", () => report(why.value === "behaviour" ? {} : { revision: seen }));
+    const room = el("button", "profile-voice-mute", "Report room décor");
+    room.type = "button";
+    room.addEventListener("click", () => { if (roomSeen) report(roomSeen); });
     row.append(why, send);
-    box.append(head, row);
+    box.append(head, row, room);
     if (net.state.moderator) {
       const team = el("div", "profile-voice-row");
       // An Ooga in the cast goes back to the copy built into the island, which only a change to the island takes out.
@@ -196,7 +202,7 @@
       box.append(team);
     }
     box.append(said);
-    care = { box, said };
+    care = { box, room, said };
   };
   V.subscribe(paintVoice); net.subscribe(paintVoice); net.subscribeRoster(paintVoice); net.subscribeDuel(paintVoice);
   // Reuse the profile's existing aside. Re-check the live player on click, including
@@ -233,6 +239,35 @@
   });
   BL.equipment?.subscribe(paintPet);
   net.subscribe(paintPet);
+  // This visitor alone sees these choices. Keep restore available on
+  // their own profile after a player goes offline or changes their login.
+  const looks = document.createElement("section");
+  looks.className = "profile-section profile-care";
+  const lookControls = (handle, self) => {
+    looks.replaceChildren();
+    const visibility = BL.characterVisibility;
+    if (!visibility || !BL.characterLive) return null;
+    const button = (text, run) => {
+      const b = document.createElement("button");
+      b.className = "profile-voice-mute"; b.type = "button"; b.textContent = text;
+      b.addEventListener("click", run);
+      looks.append(b);
+    };
+    if (self) {
+      for (const [id, name] of visibility.entries()) button("Restore @" + name + " on this device", () => {
+        BL.characterLive.setHidden(name, false, id);
+        lookControls(handle, true);
+      });
+    } else {
+      const hide = !visibility.hidden(handle);
+      button((hide ? "Hide" : "Restore") + " custom look & actions", () => {
+        if (BL.characterLive.setHidden(handle, hide)) lookControls(handle, false);
+        else looks.append("Restore another look first. This device can hide 256 players.");
+      });
+    }
+    return looks.childElementCount ? looks : null;
+  };
+  const personal = document.createElement("div");
   BL.profileOpen = (handle, options) => {
     participant = options?.participantId || "";
     if (options?.commons && BL.chatCall.room) {
@@ -243,17 +278,28 @@
     const own = signedOutOwn(handle);
     const player = options && Number.isSafeInteger(options.player) && net.remotes.has(options.player) ? options.player : 0;
     if (player && !voice) buildVoice();
+    const name = BL.characters.get(handle)?.handle || handle;
+    const self = !!own || name.toLowerCase() === mine()?.toLowerCase();
+    const controls = lookControls(name, self);
     const reportable = player && net.state.me && net.state.characterRepos;
     if (reportable) {
       if (!care) buildCare();
-      careFor = BL.characters.get(handle)?.handle || handle;
+      careFor = name;
+      seen = BL.characterLive?.observedRevision?.(name);
+      roomSeen = BL.mainRoom?.observed?.(BL.characters.ownerOf(name));
+      care.room.hidden = !roomSeen;
       care.said.textContent = "";
       voice.box.append(care.box);
     } else if (care) care.box.remove();
     voiceFor = player;
-    const aside = player ? voice.box : BL.equipment?.state.supported && petOwner(handle) ? petBox : null;
+    let aside = player ? voice.box : BL.equipment?.state.supported && petOwner(handle) ? petBox : null;
+    if (controls) {
+      if (player) voice.box.append(controls);
+      else if (aside) { personal.replaceChildren(aside, controls); aside = personal; }
+      else aside = controls;
+    }
     const opened = dialog.open(own ? own.profile ? own.profile.handle : handle : handle, { ...options, ...own, aside });
-    if (aside === petBox) paintPet();
+    if (aside === petBox || aside === personal) paintPet();
     paintVoice();
     return opened;
   };
