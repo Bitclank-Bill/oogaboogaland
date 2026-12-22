@@ -44352,7 +44352,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       }finally{peers.delete("rail-observer");audio.rail=rail;}
       return {ownFix,playtime,clearPanorama,bodyVisible,unarmedNotch,saloon,shared,waits,doorway,packed,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,paper,kept,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,fine,hung,ending,express,reject,allow,last,fees,retry,remembered,priceRisk,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
     })()`);
-    record("Station 21: price renewals, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
+    record("Station 21: read the papers, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }
 }, {
   name:"controller walk", why:"regression: the first stick step follows the current view, including a reversal, and neutral stops the turn",

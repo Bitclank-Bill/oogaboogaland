@@ -1,7 +1,7 @@
 // Ember Den railway service. Only the punched ticket lives beyond the visit.
 (() => {
   "use strict";
-  const BL=window.BL, R=BL.pokerRailway, E=BL.pokerExhibits, D=BL.pokerDispatch, F=BL.pokerFixes.fixes, {edge,cab,cars,engines,pitch,tailZ,shift}=R;
+  const BL=window.BL, L=BL.pokerLedger, R=BL.pokerRailway, E=BL.pokerExhibits, D=BL.pokerDispatch, F=BL.pokerFixes.fixes, {edge,cab,cars,engines,pitch,tailZ,shift}=R;
   const chapters=BL.pokerCarriages.chapters,key="obl.den.sovereign.1";
   const numbers=cars.map((_,i)=>i?String(i):"C");
   const locations=cars.map((name,i)=>i?i+" / 12  ·  "+name:"Engine cab");
@@ -12,7 +12,7 @@
     "The accountant","Time traveller","Genesis passenger","Hard cap","Balanced books","6102","Block clock","Night service","Chief engineer","Night supper","The last sat"];
   const stories=[
     "Everybody grabs the red handle first. Pull it, then walk back through the cars and see what the engine is hauling.",
-    "In fiscal 2026 the U.S. collected $5,403 billion and spent $7,396 billion. That year’s gap of nearly $2 trillion was the deficit. Debt is what remains owed over time.",
+    "In fiscal "+L.year+" the U.S. collected $"+Math.round(L.receipts).toLocaleString("en-US")+" billion and spent $"+Math.round(L.outlays).toLocaleString("en-US")+" billion. That year’s gap of nearly $2 trillion was the deficit. Debt is what remains owed over time.",
     "An old fixed-rate Treasury note keeps its coupon. Only the debt refinanced at higher yields gets more expensive in this model.",
     "Payroll taxes help fund Social Security. With fewer workers per beneficiary, current income can fall short.",
     "Medicare helps pay for care. Alden sees high U.S. costs per patient as a persistent budget pressure.",
@@ -594,7 +594,7 @@
       }
     };
     // Two controls in the waiting room. The lever plays out over a few seconds, then hands on to the next button.
-    const L=BL.pokerLedger,[spending,owing]=L.sources,[late,options,target,campaign]=L.sources.slice(-4),surplus=L.sources.find(s=>s.title.includes("Surpluses"));
+    const [spending,owing]=L.sources,[late,options,target,campaign]=L.sources.slice(-4),surplus=L.sources.find(s=>s.title.includes("Surpluses"));
     const tryOut=(name,title,words)=>{
       start(name,title);dialog.querySelector("small").textContent="STATION 21   /   WAITING ROOM";
       piece=R.diversions.findIndex(q=>q.page===name);
