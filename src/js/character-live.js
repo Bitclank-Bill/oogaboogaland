@@ -5,7 +5,7 @@
 // the page retries after each delay in RETRY_MS. A newer revision or withdrawal stops retries for the old file.
 // The page runs the same validator as the Worker and never retries a failed character check. A valid revision
 // replaces the registry entry until withdrawn. The page keeps its own code under the look (characters.js `publish`),
-// so a character made from that code can be dressed again here. Bodies already shown follow on their next equipment pass
+// so a character made from that code can be dressed again here. Bodies already shown follow on a scheduled equipment pass
 // (equipment.js calls `refresh` for the visitor's own Ooga and every other player's, the crew for its own): rebuilt in
 // place where the two builds have the same shape, else built anew where they stand (`outdated`), with a brief sparkle.
 (() => {
@@ -58,21 +58,27 @@
   // Its name, look and lines are the revision's own; its code stays the page's.
   const revision = (own, data, digest) => own && own.source ? { ...own, ...data.character, handle: own.handle, github: own.github, dress: own.dress, source: own.source, baked: data, digest } : { ...BL.characterBaked.entry(data, digest), handle: own.handle, github: own.github };
   // The registry back to the page's own character, or on to a published revision of it.
-  const loads = BL.characterLoads;
+  const loads = BL.characterLoads, failed = new Map(), owners = new WeakMap();
+  let staging = null;
   const show = (handle, character) => {
     const current = BL.characters.get(handle);
     if (!current || current === character) return;
     if (!original.has(handle.toLowerCase())) original.set(handle.toLowerCase(), current);
     BL.characters.replace(character);
     BL.models.forgetBaked(character.handle);
-    // Its build made now, outside the frame, so a body renewed from it on the next one is a clone (models.js caches it).
+    // Its build made now, before any swap, so a body renewed from it on the next one is a clone (models.js caches it).
     // A revision that cannot be built is never shown: whoever it belongs to keeps the Ooga they had.
     if (character.baked) {
       const build = () => {
         try {
-          BL.models.templateFor((BL.contributors || BL.characters).traitsFor(handle));
+          staging = character.baked;
+          const traits = (BL.contributors || BL.characters).traitsFor(handle);
+          BL.models.templateFor(traits);
           return true;
-        } catch { return false; }
+        } catch {
+          failed.set(handle, character.digest);
+          return false;
+        } finally { staging = null; }
       };
       if (!loads.admit(handle, character.baked, build)) {
         BL.characters.replace(current);
@@ -85,10 +91,45 @@
   // Losing a cache slot does not withdraw a publication. Keep its digest
   // wanted so a later encounter can request it again.
   const retire = handle => {
-    const own = original.get(handle.toLowerCase());
-    const fallback = codeOf(own) || own;
-    if (fallback) show(handle, fallback);
+    const own = original.get(handle.toLowerCase()) || BL.characters.get(handle);
+    const { github, display, joined, lastCommit } = own;
+    const fallback = codeOf(own) || (!own.baked ? own : { handle, github, display, joined, lastCommit, generated: true });
+    show(handle, fallback);
     loads.release(handle);
+  };
+  // Mesh records can outlive their body. A small identity tag lets a renderer
+  // drop exactly that revision without retaining its JSON or changing the
+  // live scene graph during traversal. Context loss is the renderer's concern.
+  const owner = (name, data) => {
+    const c = BL.characters.get(name);
+    if (c?.baked !== data) return null;
+    let tag = owners.get(data);
+    if (!tag) {
+      tag = { handle: c.handle, digest: c.digest, failed: false };
+      owners.set(data, tag);
+    }
+    return tag;
+  };
+  const failMesh = tag => {
+    if (tag.failed) return;
+    tag.failed = true;
+    Promise.resolve().then(() => {
+      const live = BL.characters.get(tag.handle);
+      if (live?.baked && owners.get(live.baked) === tag) {
+        failed.set(tag.handle, tag.digest);
+        retire(tag.handle);
+      }
+    });
+  };
+  // A template built again after cache release can fail too. During staging
+  // let show() roll back to the previous known-good body instead.
+  const failBuild = traits => {
+    if (staging === traits.baked) return false;
+    const c = BL.characters.get(traits.name);
+    if (!c || c.baked !== traits.baked) return false;
+    failed.set(c.handle, c.digest);
+    retire(c.handle);
+    return true;
   };
   const revisit = handle => {
     const key = handle.toLowerCase(), digest = wanted.get(key);
@@ -96,6 +137,7 @@
     else if (started && digest === undefined) ask(handle);
   };
   const hosted = (live, data, digest) => {
+    if (failed.get(live.handle) === digest) return;
     show(live.handle, { ...live, baked: data, digest });
     bindExtras(live.handle.toLowerCase(), BL.characters.get(live.handle));
   };
@@ -138,6 +180,7 @@
       return;
     }
     if (current.digest === digest) return bindExtras(key, current);
+    if (failed.get(current.handle) === digest) return;
     // The handle list can arrive before a room notice's larger body file.
     // Share the load, including with a Studio save awaiting the same body.
     if (loading.has(key)) return loading.get(key);
@@ -234,7 +277,7 @@
     for (const rec of BL.net.remotes.values()) if (rec.bodyName) here.add(rec.bodyName.toLowerCase());
     for (const gone of met) if (!here.has(gone)) {
       const name = BL.characters.get(gone).handle;
-      BL.characterLoads.forget(name);
+      loads.forget(name); failed.delete(name);
       asking.delete(gone);
       BL.models.forgetCharacter(name);
       BL.characters.unmeet(gone);
@@ -252,8 +295,19 @@
     const character = BL.characters.get(name);
     if (!character || (character.baked || null) === (traits.baked || null) || refused.get(cave) === character) return false;
     if (scheduled && !loads.rebuild()) return false;
+    try { return rebuild(cave, traits, character); }
+    catch (error) {
+      if (!character.baked || !failBuild({ name, baked: character.baked })) throw error;
+      // A partway swap needs a new rig, even if the prior body was stock.
+      refused.set(cave, BL.characters.get(name));
+      return true;
+    }
+  };
+  const rebuild = (cave, traits, character) => {
+    const name = traits.name;
     if (BL.characterWardrobe && !BL.characterWardrobe.reset(cave)) { refused.set(cave, character); return false; }
     const fresh = (BL.contributors || BL.characters).traitsFor(name), target = BL.models.templateFor(fresh);
+    if (BL.characters.get(name) !== character) return false;
     const base = bases.get(cave) || cave.template, hat = BL.characterEquipment?.detach(cave);
     const done = BL.characterWardrobe.rebuild(cave, base, target);
     if (hat) BL.characterEquipment.apply(cave, hat.selection, hat.size);
@@ -270,7 +324,7 @@
   // (remote-players.js `renew`, crew.js `renewBody`). False until `refresh` has tried it.
   const outdated = (cave) => {
     const name = cave && cave.traits && cave.traits.name, character = name && BL.characters.get(name);
-    return !!character && refused.get(cave) === character && (character.baked || null) !== (cave.traits.baked || null);
+    return !!character && refused.get(cave) === character;
   };
   // A brief rise of sparks over a body built anew in front of others, so the change reads as one; none under reduced
   // motion. `fx` is the scene's own particle pool, which caps it.
@@ -369,5 +423,5 @@
     // No publication notice yet: check the list, don't let a stale build's digest outrank it.
     if (!wanted.has(key)) return read();
   };
-  BL.characterLive = { start, meet, hosted, retire, revisit, pet: baked => pets.get(baked)?.choice, movements: baked => motions.get(baked), refresh, want, accepts, retryDeferred, outdated, sparkle, notify: (handle) => { for (const fn of listeners) fn(handle); }, forget: (cave) => { bases.delete(cave); refused.delete(cave); }, subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, get started() { return started; } };
+  BL.characterLive = { start, meet, hosted, retire, revisit, owner, failMesh, failBuild, pet: baked => pets.get(baked)?.choice, movements: baked => motions.get(baked), refresh, want, accepts, retryDeferred, outdated, sparkle, notify: (handle) => { for (const fn of listeners) fn(handle); }, forget: (cave) => { bases.delete(cave); refused.delete(cave); }, subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, get started() { return started; } };
 })();

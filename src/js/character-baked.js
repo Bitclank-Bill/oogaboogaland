@@ -263,7 +263,7 @@
     if (reply && reply.ok && !/json/.test(reply.headers.get("content-type"))) {
       try {
         const gzip = await bounded(reply.body, PACK_BYTES + 65536);
-        const stream = new Blob([gzip]).stream().pipeThrough(new DecompressionStream("gzip"));
+        const stream = new Blob([gzip]).stream().pipeThrough(new DecompressionStream("gzip"), job ? { signal: job.signal } : undefined);
         const bytes = await bounded(stream, PACK_BYTES);
         if (job) await ready();
         const data = unpack(bytes);
@@ -706,6 +706,7 @@
   // ---- restoring (page only): the template, as models.buildCaveman returns it ----
   const restore = (data, traits) => {
     const { createNode, addChild } = BL.scene;
+    const owner = BL.characterLive?.owner?.(traits.name, data);
     const G = data.geometries.map((x) => {
       const v = fromBase64(x.verts, Float32Array), sizes = fromBase64(x.sizes, Uint8Array), index = fromBase64(x.index, Uint32Array), colors = fromBase64(x.colors, Uint8Array);
       const emissive = x.emissive ? fromBase64(x.emissive, Float64Array) : null, faces = new Array(sizes.length);
@@ -716,6 +717,8 @@
         faces[f] = face; at += sizes[f];
       }
       const g = { verts: Array.from(v), faces, lines: [] };
+      // Keep this runtime tag out of mesh signatures, batching keys and bakes.
+      if (owner) Object.defineProperty(g, "personalBody", { value: owner });
       if (x.normals) g.normals = Array.from(fromBase64(x.normals, Float32Array));
       if (x.voxel) g.voxel = Float32Array.from(x.voxel);
       for (const k of [...GEO_NUMBERS, ...GEO_FLAGS]) if (x[k] !== undefined) g[k] = x[k];

@@ -427,6 +427,7 @@ test("rule: a newcomer's own character is asked for again when the room returns,
   await tell("live");
   assert.equal(characters.get("newcomer").digest, digest);
   const baked = characters.get("newcomer").baked;
+  const priorTag = characterLive.owner(me.handle, baked);
   const budget = context.BL.characterLoads.stats();
   assert.equal(budget.bodies, 1);
   assert.equal(budget.bytes, Buffer.byteLength(body));
@@ -480,6 +481,27 @@ test("rule: a newcomer's own character is asked for again when the room returns,
   assert.ok(tried);
   assert.equal(characters.get("newcomer"), shown);
   assert.equal(heard.length, before);
+  // A GPU record can outlive its body. Only the failing revision retires,
+  // once and outside traversal. A later publication can still replace it.
+  characterLive.failMesh(priorTag);
+  await turn();
+  assert.equal(characters.get(me.handle), shown);
+  const currentTag = characterLive.owner(me.handle, shown.baked);
+  characterLive.failMesh(currentTag);
+  characterLive.failMesh(currentTag);
+  assert.equal(characters.get(me.handle), shown);
+  await turn();
+  assert.equal(characters.get(me.handle).baked, undefined);
+  assert.equal(heard.length, before + 1);
+  assert.equal(context.BL.characterLoads.stats().bodies, 0);
+  const count = asked.length;
+  await characterLive.want(me.handle, shown.digest);
+  assert.equal(asked.length, count);
+  build = () => ({});
+  digest = hash(body = character("newcomer", "recovered"));
+  await characterLive.want(me.handle, digest);
+  assert.equal(characters.get(me.handle).digest, digest);
+  await settle();
 });
 
 test("a published character whose first read fails is read again, and one withdrawn meanwhile is not", async () => {

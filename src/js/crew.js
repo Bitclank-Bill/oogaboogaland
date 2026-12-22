@@ -4135,7 +4135,7 @@
           // A stand-in has nothing of the old build to renew.
           if (cave.standIn || cave.traits.name.toLowerCase() !== name) continue;
           const current = BL.characters.get(name);
-          if ((current?.baked || null) === (cave.traits.baked || null)) continue;
+          if ((current?.baked || null) === (cave.traits.baked || null) && !BL.characterLive.outdated(cave)) continue;
           if (BL.characterLoads.full()) return; // leave this and later names for the next frame
           BL.equipment?.clear(cave);
           BL.characterLive.refresh(cave, true);
