@@ -201,6 +201,7 @@ test("rule: incomplete, unauthorized and late refreshes cannot replace a verifie
   await refresh(DB, ids);
   assert.equal(await hostAccess(DB, 101, now), 1, "second page");
   now++;
+  await assert.rejects(syncChatHosts({ DB }), /refresh failed/);
   await assert.rejects(refresh(DB, [42, 102], "pending"), /refresh failed/);
   await assert.rejects(refresh(DB, [102]), /refresh failed/);
   await assert.rejects(refresh(DB, [42, 102, 102]), /refresh failed/);

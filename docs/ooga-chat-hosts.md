@@ -16,7 +16,8 @@ at every start. Joins and departures take effect on the next successful refresh.
 team cards confer no access. Migration 0038’s `public-team-2026-12-20` seed remains for audit only.
 A missing or expired roster returns a retryable error for membership checks. Existing chats continue.
 
-Explicit decisions take precedence over membership. For an approved exception, append a row privately in D1. Use the verified numeric GitHub ID,
+Explicit decisions take precedence over membership. For an approved exception, append a row through a
+reviewed island D1 migration. Keep private membership data out of the repository. Use the verified numeric GitHub ID,
 `allowed` 0 to revoke or 1 to grant, and a unique change reference for the decision, such as the approved PR number.
 Reuse the same reference for retries. Keep past decisions. The highest decision number wins, even within one second.
 The next start sees the change. Existing hosts, listeners and speakers stay connected.
