@@ -219,7 +219,7 @@ In a hosted chat, open another host, co-host or speaker from the stage or Room c
 volume in their profile or participant menu. Anyone in the room can throw once every 10 seconds across their
 tabs and devices. Throws are free and silent. Several listeners can hit the same speaker at once. The sender's
 portrait can be offscreen. The flight follows scrolling without moving the roster. Reduced motion skips the arc.
-With the stage hidden, the room shows a short notice instead. There is no personal switch.
+With the stage hidden, throws travel between visible Room chat bylines, or show a short notice if either is missing. There is no personal switch.
 
 Only the host sees **Room settings** beside Requests. Throws start enabled. Set **Poops to mute** to Off for
 cosmetic throws or choose 3, 5 (the default), 10, 20, 50 or 100. Turning off throws hides the action. A change

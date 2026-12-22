@@ -289,7 +289,7 @@
 /* Participant controls sit beside the tile on desktop and within thumb reach on phones. */
 .oc .oc-chat[data-space="on"] .cloud-name { cursor: pointer; }
 .oc .oc-chat[data-space="on"] .cloud-name:hover { color: var(--ui-gold-bright); }
-:is(.oc, [data-panel="cloud"]) .hc-pop:is(.hc-participant, .hc-handover) {
+:is(.oc, [data-panel="cloud"]) .hc-pop:is(.hc-participant, .hc-handover, .hc-settings) {
   width: 296px; padding: 6px; border-color: #ffffff29; border-radius: 18px; background: #181c1a;
   overscroll-behavior: contain;
 }
@@ -320,11 +320,11 @@
 :is(.oc, [data-panel="cloud"]) .hc-danger .oc-action-icon { color: inherit; }
 :is(.oc, [data-panel="cloud"]) .hc-participant-actions .hc-pop-why { padding: 0 12px 6px; }
 @media (max-width: 680px) {
-  :is(.oc, [data-panel="cloud"]) .hc-pop:is(.hc-participant, .hc-handover) {
+  :is(.oc, [data-panel="cloud"]) .hc-pop:is(.hc-participant, .hc-handover, .hc-settings) {
     inset: auto 8px calc(8px + var(--safe-bottom)); width: auto; max-width: none;
     box-shadow: 0 0 0 100vmax #0007, 0 12px 40px #000a;
   }
-  :is(.oc, [data-panel="cloud"]) .hc-pop:is(.hc-participant, .hc-handover)::before { content: ""; position: fixed; inset: 0; z-index: -1; }
+  :is(.oc, [data-panel="cloud"]) .hc-pop:is(.hc-participant, .hc-handover, .hc-settings)::before { content: ""; position: fixed; inset: 0; z-index: -1; }
   :is(.oc, [data-panel="cloud"]) .hc-participant-actions > .foot-button { min-height: 48px; font-size: 15px; }
   :is(:is(.oc, [data-panel="cloud"]) .hc-participant, .profile-dialog) .players-volume-range { height: 40px; }
 }
@@ -671,7 +671,7 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
 .hc-lob-bar { position: absolute; inset: auto 0 0; height: 3px; transform-origin: left; background: #efbf64; }
 .hc-lob-hint, .hc-throw-help { margin: 0; font: 500 12px/1.45 var(--ui-font); color: #c9cbc7; }
 .hc-lob-hint { text-align: center; }
-.hc-throw-settings { width: min(268px, 100%); gap: 6px; padding: 5px 0 10px; }
+.hc-throw-settings { width: 100%; gap: 6px; padding: 5px 0 10px; }
 .hc-throw-toggle, .hc-throw-threshold { display: flex; gap: 10px; align-items: center; min-height: 44px; color: var(--paper); font: 600 14px var(--ui-font); }
 .hc-throw-toggle { cursor: pointer; }
 .hc-throw-toggle input { margin: 0; width: 21px; height: 21px; accent-color: var(--ui-gold); }
@@ -679,7 +679,7 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
 .hc-throw-count:disabled { opacity: .5; }
 .hc-flights, .hc-throw-banner { position: fixed; z-index: 970; pointer-events: none; }
 .hc-throw-banner {
-  left: 50%; bottom: calc(84px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); max-width: 90vw; width: max-content;
+  z-index: 985; left: 50%; top: calc(60px + env(safe-area-inset-top, 0px)); transform: translateX(-50%); max-width: 90vw; width: max-content;
   border-radius: 18px; padding: 9px 16px; background: #1c201f; box-shadow: 0 4px 18px #0006; border: 1px solid #ffffff23;
   color: #ffe2a7; font: 600 14px/1.4 var(--ui-font); overflow-wrap: anywhere;
 }
@@ -696,7 +696,7 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
 }
 .hc-poop-spots { position: absolute; inset: 0; }
 .hc-poop-spots span { position: absolute; font: 17px/1 system-ui; left: -7%; top: 23%; }
-.hc-poop-spots span:nth-child(2) { left: 25%; top: -8%; }
-.hc-poop-spots span:nth-child(3) { left: 60%; top: 42%; }
-.hc-poop-spots span:nth-child(4) { left: 4%; top: 54%; }
-.hc-poop-spots span:nth-child(5) { left: 27%; top: 22%; font-size: 23px; }
+.hc-poop-spots span[data-slot="2"] { left: 25%; top: -8%; }
+.hc-poop-spots span[data-slot="3"] { left: 60%; top: 42%; }
+.hc-poop-spots span[data-slot="4"] { left: 4%; top: 54%; }
+.hc-poop-spots span[data-slot="5"] { left: 27%; top: 22%; font-size: 23px; }

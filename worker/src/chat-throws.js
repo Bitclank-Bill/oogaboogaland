@@ -22,12 +22,8 @@ export const createThrows = (aud) => {
     if (!pending.length) return;
     const targets = new Map();
     for (const [, to] of pending) targets.set(to, meters.get(to) || null);
-    const text = JSON.stringify({ type: "throws", at: Date.now(), serial, hits: pending, meters: [...targets] });
+    aud.broadcastChat({ type: "throws", at: Date.now(), serial, hits: pending, meters: [...targets] });
     pending.length = 0;
-    for (const c of aud.model.conns.values()) {
-      const ws = c.zone && aud.sockets.get(c.connId);
-      if (ws) aud.send(ws, text);
-    }
   };
   // Storage deletes accept at most 128 keys. Never let a late cleanup erase a new cooldown for the same account.
   const remove = (keys) => {
@@ -46,7 +42,7 @@ export const createThrows = (aud) => {
     return at;
   };
   const request = (c, msg) => {
-    if (!c.zone || aud.roles.ended) return { ok: false, code: "ended" };
+    if (aud.roles.ended || c.zone !== aud.zoneOf() || aud.roles.isRemoved(c.id)) return { ok: false, code: "not_allowed" };
     if (msg.type === "throwSettings") {
       if (aud.roles.host !== c.id) return { ok: false, code: "not_host" };
       if (typeof msg.enabled !== "boolean" || !P.thresholds.includes(msg.threshold)) return { ok: false, code: "malformed" };
@@ -65,7 +61,7 @@ export const createThrows = (aud) => {
     if (!enabled || to === c.id) return { ok: false, code: "not_allowed" };
     if (typeof to !== "string" || msg.item !== "poop") return { ok: false, code: "malformed" };
     const row = aud.model.zones[c.zone].rows.get(to);
-    if (!row || !aud.present(to) || !P.eligible(row)) return { ok: false, code: "not_speaking" };
+    if (!P.eligible(row) || !aud.present(to) || aud.roles.isRemoved(to)) return { ok: false, code: "not_speaking" };
     const wait = (ready.get(c.id) || 0) - now;
     if (wait > 0) return { ok: false, code: "cooldown", retryAfter: Math.ceil(wait / 1000), retryable: true };
     const old = meters.get(to), m = P.hit(old, threshold, now);

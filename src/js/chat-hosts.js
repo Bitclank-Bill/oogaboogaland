@@ -690,7 +690,7 @@
     const place = () => {
       if (pop.hidden || !anchor || pop.parentNode === dock) return;
       if (!anchor.isConnected) return closePop(false);
-      const participant = pop.classList.contains("hc-participant") || (popKind === "handover" && !!space.parts.participant);
+      const participant = popKind === "settings" || pop.classList.contains("hc-participant") || (popKind === "handover" && !!space.parts.participant);
       if (matchMedia(participant ? "(max-width: 680px)" : "(max-width: 399px)").matches) { pop.style.removeProperty("top"); pop.style.removeProperty("left"); return; }
       const a = (anchor.closest(".chat-row") || anchor).getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
       if (participant) {
@@ -711,6 +711,7 @@
       popKind = kind;
       pop.classList.toggle("hc-participant", !!participant);
       pop.classList.toggle("hc-handover", kind === "handover");
+      pop.classList.toggle("hc-settings", kind === "settings");
       pop.setAttribute("role", participant ? "dialog" : role);
       pop.setAttribute("aria-label", heading);
       const slab = make("div", "slab hc-pop-slab");
@@ -767,7 +768,7 @@
     };
     // On a phone the participant sheet's backdrop catches the tap before it can press a room control.
     pop.addEventListener("click", (event) => {
-      if (event.target === pop && menuRow) closePop();
+      if (event.target === pop && (menuRow || popKind === "settings")) closePop();
     }, { signal });
     // Keyboard users can switch from Room chat to The Commons without an outside pointer press.
     pop.addEventListener("focusout", (event) => {
@@ -957,7 +958,7 @@
       if (popKind === "queue") openQueue(false);
       if (menuRow) {
         const row = people.find((p) => p.id === menuRow.id);
-        if (!row || rank !== menuRank || row.role !== menuRow.role || row.rank !== menuRow.rank ||
+        if (!row || row.reconnecting !== menuRow.reconnecting || rank !== menuRank || row.role !== menuRow.role || row.rank !== menuRow.rank ||
             row.request !== menuRow.request || row.muted !== menuRow.muted) closePop(false);
       }
       // The invite card, while invited, until its time runs out (the server says so too).

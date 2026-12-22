@@ -485,13 +485,18 @@ export class Audience extends DurableObject {
     this.textReceipts.set(key, text);
     if (this.textReceipts.size > 100) this.textReceipts.delete(this.textReceipts.keys().next().value);
     this.textSeq = Math.max(now, this.textSeq + 1);
-    const frame = JSON.stringify({ type: "roomText", chatId: this.chat.id, id: this.textSeq, participantId: c.id, at: now, text });
+    this.broadcastChat({ type: "roomText", chatId: this.chat.id, id: this.textSeq, participantId: c.id, at: now, text });
+    return { ok: true };
+  }
+
+  // Room messages and live volleys share the same audience. Check again when a batch actually leaves.
+  broadcastChat(event) {
+    const frame = JSON.stringify(event), zone = this.zoneOf(), now = Date.now();
     for (const who of this.model.conns.values()) {
-      if (who.zone !== c.zone || who.authUntil <= now || this.roles.isRemoved(who.id)) continue;
+      if (who.zone !== zone || who.authUntil <= now || this.roles.isRemoved(who.id)) continue;
       const ws = this.sockets.get(who.connId);
       if (ws) this.send(ws, frame);
     }
-    return { ok: true };
   }
 
   /** A transient reaction (#668): anyone in a zone, listener or speaker; the native policy's emoji; never kept. */

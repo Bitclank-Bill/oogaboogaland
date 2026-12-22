@@ -17,7 +17,7 @@
 
   // Clip to the scroll box, never scroll to a sender. A sender far below the fold travels the full hidden distance.
   // A single transparent canvas draws a volley without laying out a DOM tree per throw.
-  const effects = (list) => {
+  const effects = () => {
     const layer = make("canvas", "hc-flights"), ctx = layer.getContext("2d"), flights = [];
     layer.setAttribute("aria-hidden", "true");
     let frame = 0, box;
@@ -69,7 +69,8 @@
       if (keep) frame = requestAnimationFrame(step);
       else clear();
     };
-    const play = (from, to) => {
+    const play = (list, from, to) => {
+      if (frame && !box.getClientRects().length) clear();
       if (!frame) {
         box = list;
         while (box.parentElement && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
@@ -79,7 +80,7 @@
       }
       const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
       const ms = calm.matches ? 300 : Math.max(550, Math.hypot(a.left - b.left, a.top - b.top) / 0.9);
-      // Reuse a sender's slot on very long flights. Bound visual work even through sustained roster churn.
+      // Room capacity plus the stage, even if the roster churns during long flights.
       if (flights.length < 5200) flights.push({ from, to, ms, at: performance.now(), calm: calm.matches });
     };
     return { play, clear };
@@ -87,7 +88,7 @@
 
   let active = null;
   const create = ({ list, send, say, nameOf, signal }) => {
-    const fx = effects(list), meters = new Map(), badges = new Map();
+    const fx = effects(), meters = new Map(), badges = new Map();
     let room, me, rules, snapshot, serial = 0, offset = 0, ready = 0, timer = 0, bannerTimer = 0;
     const banner = make("div", "hc-throw-banner");
     banner.setAttribute("role", "status");
@@ -181,8 +182,13 @@
       if (el.dataset.mode !== mode) el.dataset.mode = mode;
       el.style.setProperty("--fill", fraction * 100 + "%");
       const amount = mode === "muted" ? 5 : Math.min(n, 5);
-      while (spots.childElementCount > amount) spots.lastChild.remove();
-      while (spots.childElementCount < amount) spots.append(make("span", "", "💩"));
+      // The faded splat leaves its own place. Others keep theirs when they move up the queue.
+      while (spots.childElementCount > amount) spots.firstChild.remove();
+      while (spots.childElementCount < amount) {
+        const dot = make("span", "", "💩");
+        dot.dataset.slot = String((Number(spots.lastChild?.dataset.slot || 0) % 5) + 1);
+        spots.append(dot);
+      }
       if (amount) spots.firstChild.style.opacity = mode === "muted" ? 1 : (ms / P.FADE - n + 1);
       spots.style.opacity = mode === "muted" ? fraction : 1;
       text(total, mode === "muted" ? "🔇 " + seconds(ms) : mode === "recovery" ? "🛡 " + seconds(ms) : n + "/" + rules.threshold);
@@ -242,17 +248,31 @@
       const start = Math.max(0, msg.hits.length - (msg.serial - serial));
       serial = msg.serial;
       for (const [id, m] of msg.meters) if (m) meters.set(id, m);
-      let note = "";
+      let note = "", targeted = "";
       const visible = list.getClientRects().length && !document.hidden;
+      // Messages can replace the roster on phones. Only Room bylines carry participant IDs. Pick the latest
+      // visible portrait for each person and otherwise use a brief notice, keeping the reader in place.
+      const faces = new Map();
+      let log;
+      if (!visible && !document.hidden) {
+        for (const author of document.querySelectorAll(".oc-author-profile[data-participant]")) {
+          const face = author.querySelector(".oc-author-face"), rect = face.getBoundingClientRect();
+          if (!rect.width) continue;
+          log = author.closest(".chat-log");
+          const clip = log.getBoundingClientRect();
+          if (rect.top >= clip.top && rect.bottom <= clip.bottom) faces.set(author.dataset.participant, face);
+        }
+      }
       for (let i = start; i < msg.hits.length; i++) {
         const [from, to, at] = msg.hits[i];
         if (from === me) ready = at + P.GAP;
-        const a = visible && tile(list, from), b = visible && tile(list, to);
-        if (a && b) fx.play(a, b);
+        const a = visible ? tile(list, from) : faces.get(from), b = visible ? tile(list, to) : faces.get(to);
+        if (a && b) fx.play(visible ? list : log, a, b);
         else if (!document.hidden) note = nameOf(from) + "   💩   →   " + nameOf(to);
-        if (to === me) say(nameOf(from) + " lobbed poop at you");
+        if (to === me) targeted = nameOf(from) + " lobbed poop at you";
       }
       if (note) flash(note);
+      else if (targeted) say(targeted);
       refresh();
     };
     active = profile;
