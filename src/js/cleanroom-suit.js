@@ -30,6 +30,9 @@
   const ORDER = [["legR", "leg", "leg", 0.14], ["legL", "legL", "leg", 0.14], ["torso", "torso", "torso", 0.38], ["armR", "arm", "arm", 0.58], ["armL", "armL", "arm", 0.58],
     ["forearmR", "forearm", "fore", 0.58], ["forearmL", "forearmL", "fore", 0.58], ["fingersR", "handR", "hand", 0.76], ["fingersL", "handL", "hand", 0.76]];
   const VISOR = 0.92, TRUNK = 2, HEAD = ORDER.length, ROOT = ORDER.length + 1;
+  // A leg whose knee bends (ooga-rig.js) is drawn mid-stride as a thigh with these hung from it. They are the body's own,
+  // so they are suited with the leg, not put out of sight as what is hung on it is.
+  const BELOW_KNEE = ["knee", "shin", "foot", "toes"];
   // How much of a part's own height each band takes: from its foot, a leg's sole and boot cover and a forearm's cuff;
   // from its top, where an arm's band lies.
   const SOLE = 0.05, BOOT = 0.2, CUFF = 0.2, BAND = [0.22, 0.44];
@@ -54,9 +57,10 @@
   // Cuts every face of `g` that crosses the height `y` in two along it, in place (a point's height is its own plus
   // `rise` for every metre it stands forward of `cz`). The point where an edge crosses is worked out from its lower
   // end, so two faces that share an edge are cut at the very same point; `normals`, where the mesh has its own, gets
-  // one for each new point.
-  const slice = (g, y, normals, rise = 0, cz = 0) => {
-    const v = g.verts, made = new Map(), out = [], high = (i) => v[i * 3 + 1] + rise * (v[i * 3 + 2] - cz);
+  // one for each new point. Heights are read from `ref`, the mesh's own points or the same ones in another pose, which
+  // then gets each new point too.
+  const slice = (g, y, normals, rise = 0, cz = 0, ref = g.verts) => {
+    const v = g.verts, made = new Map(), out = [], high = (i) => ref[i * 3 + 1] + rise * (ref[i * 3 + 2] - cz);
     const cross = (a, b) => {
       if (high(a) > high(b)) { const t = a; a = b; b = t; }
       const key = a * 4194304 + b;
@@ -65,6 +69,7 @@
       const k = (y - high(a)) / (high(b) - high(a));
       i = v.length / 3;
       v.push(v[a * 3] + (v[b * 3] - v[a * 3]) * k, v[a * 3 + 1] + (v[b * 3 + 1] - v[a * 3 + 1]) * k, v[a * 3 + 2] + (v[b * 3 + 2] - v[a * 3 + 2]) * k);
+      if (ref !== v) ref.push(ref[a * 3] + (ref[b * 3] - ref[a * 3]) * k, ref[a * 3 + 1] + (ref[b * 3 + 1] - ref[a * 3 + 1]) * k, ref[a * 3 + 2] + (ref[b * 3 + 2] - ref[a * 3 + 2]) * k);
       if (normals) {
         // (between two of its own; where either end has none, zeros, the new point has none)
         const set = Math.hypot(normals[a * 3], normals[a * 3 + 1], normals[a * 3 + 2]) > 1e-9 && Math.hypot(normals[b * 3], normals[b * 3 + 1], normals[b * 3 + 2]) > 1e-9;
@@ -92,16 +97,18 @@
     g.faces = out;
   };
   // A mesh's faces coloured by a region's rule, in place: cut along the region's lines first (`normals`, the mesh's
-  // own where it has them, as `slice` takes them).
-  const tint = (g, region, normals = null) => {
+  // own where it has them, as `slice` takes them). A piece of a part is given the whole part's `foot`, in its own frame,
+  // and `tall`, how tall the whole is, so its colours change where the whole one's do. `upright` is the points of the
+  // same mesh standing, for one bent into another pose: its heights are read there.
+  const tint = (g, region, normals = null, foot, tall, upright = g.verts) => {
     const b = boundsOf(g), rule = RULES[region];
-    const y0 = b.min[1], h = Math.max(1e-6, b.max[1] - b.min[1]), cx = (b.min[0] + b.max[0]) / 2, hw = Math.max(1e-6, (b.max[0] - b.min[0]) / 2), cz = (b.min[2] + b.max[2]) / 2, hd = Math.max(1e-6, (b.max[2] - b.min[2]) / 2);
+    const y0 = foot === undefined ? b.min[1] : foot, h = Math.max(1e-6, foot === undefined ? b.max[1] - b.min[1] : tall), cx = (b.min[0] + b.max[0]) / 2, hw = Math.max(1e-6, (b.max[0] - b.min[0]) / 2), cz = (b.min[2] + b.max[2]) / 2, hd = Math.max(1e-6, (b.max[2] - b.min[2]) / 2);
     const rise = Array.isArray(g.verts) ? LEAN[region] || 0 : 0;
-    if (Array.isArray(g.verts)) for (const t of CUTS[region]) slice(g, y0 + h * t, normals, rise, cz);
+    if (Array.isArray(g.verts)) for (const t of CUTS[region]) slice(g, y0 + h * t, normals, rise, cz, upright);
     const v = g.verts;
     for (const face of g.faces) {
       let x = 0, y = 0, z = 0;
-      for (const i of face.i) { x += v[i * 3]; y += v[i * 3 + 1]; z += v[i * 3 + 2]; }
+      for (const i of face.i) { x += v[i * 3]; y += upright[i * 3 + 1]; z += v[i * 3 + 2]; }
       const n = face.i.length;
       // (a face's height is taken as its cuts were, along the part's lean)
       face.color = rule((y / n + rise * (z / n - cz) - y0) / h, (x / n - cx) / hw, (z / n - cz) / hd);
@@ -110,9 +117,9 @@
     return g;
   };
   // A body's own mesh painted as the suit: a copy, so the body keeps its own.
-  const twinOf = (source, region) => {
+  const twinOf = (source, region, foot, tall, upright) => {
     // (its own normals, where it has them, grow with the points its bands' edges are cut at)
-    const normals = source.normals ? Array.from(source.normals) : null, g = tint(BL.models.merge(source), region, normals);
+    const normals = source.normals ? Array.from(source.normals) : null, g = tint(BL.models.merge(source), region, normals, foot, tall, upright && Array.from(upright));
     g.lines.length = 0;
     g.smooth = source.smooth;
     if (normals) g.normals = normals;
@@ -219,11 +226,11 @@
   const create = ({ renderer }) => {
     const worn = new Map(), twins = new Map(), coveralls = new Map(), visors = new Map(), suited = new Set(), painted = [], was = [], stripped = [];
     let disposed = false;
-    const twin = (source, region) => {
+    const twin = (source, region, foot, tall, upright) => {
       let byRegion = twins.get(source);
       if (!byRegion) twins.set(source, byRegion = {});
       let g = byRegion[region];
-      if (!g) { g = byRegion[region] = twinOf(source, region); suited.add(g); }
+      if (!g) { g = byRegion[region] = twinOf(source, region, foot, tall, upright); suited.add(g); }
       return g;
     };
     // A coverall for an Ooga's build, shared by every Ooga of that build and height.
@@ -248,6 +255,17 @@
       if (!made) visors.set(key, made = visorOf(a, f, zc, y0, y1));
       return made;
     };
+    // A leg whose knee bends: the standing leg's foot and height, and the pieces below the knee, each with where that foot
+    // lies in its own frame (their joints only turn).
+    const kneeOf = (parts, side) => {
+      const leg = parts[`leg${side}`], b = boundsOf(leg.skins.stand), foot = b.min[1], pieces = [];
+      for (const name of BELOW_KNEE) for (const node of [parts[name + side]].flat()) {
+        let y = foot;
+        for (let n = node; n !== leg; n = n.parent) y -= n.position.y;
+        pieces.push({ node, foot: y });
+      }
+      return { thigh: leg.skins.thigh, upright: leg.skins.stand.verts, foot, tall: b.max[1] - foot, pieces };
+    };
     // What an Ooga's parts wear, part by part (`ORDER`'s order): the coverall's mesh where its rig stands as the
     // coverall's build does, else its own mesh painted. Fitted when the suit first goes on, and again if the body
     // under it changes (a wardrobe).
@@ -256,10 +274,12 @@
       suit.seen = parts.torso.geometry;
       suit.body.clear();
       for (let i = 0; i < ORDER.length; i++) {
-        const [key, name, region] = ORDER[i], node = parts[key], own = node && node.geometry;
+        const [key, name, region] = ORDER[i], node = parts[key], own = node && node.geometry, bends = region === "leg" && !whole && node && parts[`shin${key.slice(3)}`] ? kneeOf(parts, key.slice(3)) : null;
         suit.nodes[i] = node || null;
-        suit.meshes[i] = !own || !own.verts.length ? null : whole && made[name] ? made[name] : twin(own, region);
+        suit.bends[i] = bends;
+        suit.meshes[i] = !own || !own.verts.length || bends ? null : whole && made[name] ? made[name] : twin(own, region);
         if (node) suit.body.add(node);
+        if (bends) for (const piece of bends.pieces) suit.body.add(piece.node);
       }
       suit.nodes[HEAD] = parts.head; suit.nodes[ROOT] = cave.root;
       suit.body.add(parts.head);
@@ -272,7 +292,7 @@
         if (!(level > 0)) return;
         // The visor rides the head, so it turns with it and the first person's own head takes it out of the view.
         const made = visorFor(cave), glass = createNode({ geometry: made.glass, visible: false, sightHidden: true }), frame = createNode({ geometry: made.frame, visible: false, sightHidden: true });
-        worn.set(cave, suit = { level: 0, glass, frame, seen: null, nodes: [], meshes: [], body: new Set() });
+        worn.set(cave, suit = { level: 0, glass, frame, seen: null, nodes: [], meshes: [], bends: [], body: new Set() });
         fit(cave, suit);
         addChild(cave.parts.head, glass, frame);
       }
@@ -300,6 +320,18 @@
         stripped.push(child);
       }
     };
+    const put = (node, mesh) => { painted.push(node); was.push(node.geometry); node.geometry = mesh; };
+    // A leg whose knee bends changes its mesh as it walks and sits, so it wears the twin of the one it has this frame. Its
+    // seated meshes are the standing one's points moved (body-frame-v2.js), so they are coloured by where those stand.
+    const paintLeg = (suit, leg, bends) => {
+      const own = leg.geometry;
+      if (own && !suited.has(own)) put(leg, twin(own, "leg", bends.foot, bends.tall, own !== bends.thigh && own.verts.length === bends.upright.length ? bends.upright : undefined));
+      for (let i = 0; i < bends.pieces.length; i++) {
+        const { node, foot } = bends.pieces[i];
+        if (node.geometry && !suited.has(node.geometry)) put(node, twin(node.geometry, "leg", foot, bends.tall));
+        strip(suit, node);
+      }
+    };
     const paint = () => {
       if (disposed) return;
       for (const [cave, suit] of worn) {
@@ -312,7 +344,8 @@
           const node = suit.nodes[i];
           if (!node || level < ORDER[i][3]) continue;
           const mesh = suit.meshes[i];
-          if (mesh && node.geometry && !suited.has(node.geometry)) { painted.push(node); was.push(node.geometry); node.geometry = mesh; }
+          if (suit.bends[i]) paintLeg(suit, node, suit.bends[i]);
+          else if (mesh && node.geometry && !suited.has(node.geometry)) put(node, mesh);
           strip(suit, node);
         }
         if (level >= ORDER[TRUNK][3]) strip(suit, suit.nodes[ROOT]);
