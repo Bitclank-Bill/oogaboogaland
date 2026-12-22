@@ -712,6 +712,7 @@
         const rec = net.remotes.get(entry.id);
         if (!rec || rec.body !== entry.body || selected && !selected.includes(rec)) drop(entry);
       }
+      const eye = (player ? player() : crew?.player)?.root?.position;
       const k = 1 - Math.exp(-EASE * dt);
       let n = 0;
       for (const rec of selected || net.remotes.values()) {
@@ -768,6 +769,7 @@
         entry.cave.root.visible = visible(rec) && !(!entry.gorilla && crew && crew.player && crew.player.traits.name === entry.name);
         if (entry.gorilla) poseGorilla(entry, rec, dt);
         else {
+          BL.characterLoads?.view(entry.name, entry.cave.root.visible, entry.cave.root.position, eye);
           pose(entry, rec, dt);
           showJet(entry, rec, dt);
           showWeapon(entry, rec, dt);

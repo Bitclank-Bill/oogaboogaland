@@ -244,20 +244,31 @@
     return await BL.characterCatalogSchema.sha256(JSON.stringify(data)) === digest ? data : null;
   };
   // A missing or unreadable pack can fall back to JSON. Verify either form before publication.
-  const read = async (packedUrl, url, expected, digest) => {
-    const get = (from, accept) => fetch(from, { credentials: "same-origin", headers: { accept }, signal: AbortSignal.timeout(15000) });
+  const read = async (packedUrl, url, expected, digest, job) => {
+    const get = (from, accept) => {
+      const timeout = AbortSignal.timeout(15000);
+      const signal = job ? AbortSignal.any([job.signal, timeout]) : timeout;
+      return fetch(from, { credentials: "same-origin", headers: { accept }, signal });
+    };
+    const ready = async () => {
+      await BL.characterLoads.turn(job);
+      job.signal.throwIfAborted();
+    };
     let reply = typeof DecompressionStream === "function" ? await get(packedUrl, "application/octet-stream, application/json") : null;
     if (reply && reply.ok && !/json/.test(reply.headers.get("content-type"))) {
       try {
         const gzip = await bounded(reply.body, PACK_BYTES + 65536);
         const stream = new Blob([gzip]).stream().pipeThrough(new DecompressionStream("gzip"));
-        const data = unpack(await bounded(stream, PACK_BYTES));
+        const bytes = await bounded(stream, PACK_BYTES);
+        if (job) await ready();
+        const data = unpack(bytes);
         return await verified(data, expected, digest);
-      } catch { reply = null; }
+      } catch { if (job?.signal.aborted) return null; reply = null; }
     }
     if (!reply || reply.status === 404) reply = await get(url, "application/json");
     if (!reply.ok) throw new Error(`${url}: ${reply.status}`);
     const text = await readText(reply, LIMITS.bytes);
+    if (job) await ready();
     try { return await verified(JSON.parse(text), expected, digest); } catch { return null; }
   };
 
@@ -752,7 +763,7 @@
         BL.characterLive.retryDeferred(handle, digest);
       }
     };
-    return read(url.replace(/json$/, "pack"), url, c, digest)
+    return BL.characterLoads.request(url.replace(/json$/, "pack"), url, c, digest)
       .then((data) => {
         if (!data || data.character.handle !== handle) { retry(); return; }
         const live = BL.characters.get(handle);

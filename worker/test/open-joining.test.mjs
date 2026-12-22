@@ -304,11 +304,50 @@ const settleReads = BL => {
   };
 };
 const hash = text => createHash("sha256").update(text).digest("hex");
+test("rule: the page shares, cancels and prioritizes personal reads, admitting only one expensive turn each frame", async () => {
+  const frames = [], reads = [];
+  const context = createContext({ AbortController, requestAnimationFrame: fn => frames.push(fn), navigator: { deviceMemory: 4 } });
+  context.window = context;
+  context.BL = { net: { ownCharacter: () => ({ handle: "self" }) }, characterBaked: {
+    read: async (pack, json, expected, digest, job) => {
+      reads.push(job);
+      await context.BL.characterLoads.turn(job);
+      return digest;
+    }
+  } };
+  runInContext(readFileSync(new URL("../../src/js/character-loads.js", import.meta.url), "utf8"), context);
+  const lane = context.BL.characterLoads;
+  const request = (handle, d = handle) => lane.request("/pack", "/json", { handle }, d);
+  const step = async () => { assert.equal(frames.length, 1); frames.shift()(); await turn(); };
+  const old = request("old"), far = request("far"), near = request("near"), self = request("self");
+  const gone = request("gone");
+  assert.equal(request("near"), near);
+  assert.equal(lane.stats().active, 1);
+  assert.equal(lane.stats().waiting, 4);
+  lane.view("far", true, { x: 20, z: 0 }, { x: 0, z: 0 });
+  lane.view("near", true, { x: 1, z: 0 }, { x: 0, z: 0 });
+  lane.forget("gone");
+  const fresh = request("old", "updated");
+  assert.ok(reads[0].signal.aborted);
+  assert.equal(await gone, null);
+  assert.equal(await old, null);
+  await turn();
+  for (const handle of ["self", "near", "far", "old"]) {
+    assert.equal(reads.at(-1).handle, handle);
+    await step();
+    assert.equal(lane.stats().turns, 1);
+    await step();
+  }
+  assert.deepEqual(await Promise.all([self, near, far, fresh]), ["self", "near", "far", "updated"]);
+  assert.equal(reads.length, 5);
+  assert.equal(lane.stats().active + lane.stats().waiting + frames.length, 0);
+});
+
 test("contract: hosted bodies keep the last good revision and only live updates can use a confirmed former handle", async () => {
   let body = character("bitclank-bill");
-  const context = createContext({ crypto, TextDecoder, TextEncoder, AbortSignal, fetch: async () => new Response(body) });
+  const context = createContext({ crypto, TextDecoder, TextEncoder, AbortController, AbortSignal, fetch: async () => new Response(body) });
   context.window = context;
-  for (const name of ["math", "contributor-identities", "characters", "character-catalog-schema", "character-baked"])
+  for (const name of ["math", "contributor-identities", "characters", "character-catalog-schema", "character-baked", "character-loads"])
     runInContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), context);
   const { characters, characterBaked } = context.BL, handle = "bitclank-bill", first = hash(body);
   characters.add(JSON.parse(body).character);
@@ -341,7 +380,7 @@ test("rule: a newcomer's own character is asked for again when the room returns,
   const asked = [], heard = [], subscribers = [];
   let body = character("newcomer"), build = () => ({}), digest = hash(body), changes = null, movements = null, pets = null, delay = null;
   const me = { handle: "newcomer" }, net = { characterRepos: true, room: "connecting" };
-  const context = createContext({ window: {}, crypto, TextDecoder, TextEncoder, URLSearchParams, AbortSignal, setTimeout: (fn) => { queueMicrotask(fn); }, fetch: async (url) => {
+  const context = createContext({ window: {}, crypto, TextDecoder, TextEncoder, URLSearchParams, AbortController, AbortSignal, setTimeout: (fn) => { queueMicrotask(fn); }, fetch: async (url) => {
     asked.push(url);
     if (delay && url.includes("/json/")) await delay;
     return new Response(url.includes("?handles=") ? JSON.stringify({ characters: [{ handle: "newcomer", digest, movements, pets }] }) : url.includes("/json/") ? body : '{"characters":[]}');
@@ -349,7 +388,7 @@ test("rule: a newcomer's own character is asked for again when the room returns,
   context.window = context;
   context.BL = { models: { templateFor: () => build(), forgetBaked() {}, forgetCharacter() {} }, net: { remotes: new Map(), ownCharacter: () => context.BL.characters.get(me.handle),
     subscribe: (fn) => subscribers.push(fn), subscribeCharacters: (fn) => { changes = fn; } } };
-  for (const name of ["math", "contributor-identities", "characters", "character-catalog-schema", "character-baked", "character-movements", "equipment-wardrobe", "character-live"])
+  for (const name of ["math", "contributor-identities", "characters", "character-catalog-schema", "character-baked", "character-loads", "character-movements", "equipment-wardrobe", "character-live"])
     runInContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), context);
   const { characters, characterLive } = context.BL, settle = settleReads(context.BL);
   characters.meet("newcomer");
@@ -414,7 +453,7 @@ test("a published character whose first read fails is read again, and one withdr
   const file = readFileSync(new URL("../../src/characters-baked/w-s-bitcoin.json", import.meta.url), "utf8"), digest = hash(JSON.stringify(JSON.parse(file))), asked = [], waits = [];
   let down = true;
   const net = { characterRepos: true }, subscribers = [];
-  const context = createContext({ console, crypto, AbortSignal, TextDecoder, TextEncoder, atob, btoa, setTimeout: (fn, ms, ...args) => waits.push({ ms, go: () => fn(...args) }),
+  const context = createContext({ console, crypto, AbortController, AbortSignal, TextDecoder, TextEncoder, atob, btoa, setTimeout: (fn, ms, ...args) => waits.push({ ms, go: () => fn(...args) }),
     fetch: async (url) => {
       asked.push(url);
       if (down) return { ok: false, status: 429, text: async () => "" };
@@ -423,7 +462,7 @@ test("a published character whose first read fails is read again, and one withdr
   context.window = context;
   context.BL = { models: { templateFor: () => ({}), forgetBaked() {}, forgetCharacter() {} }, net: { remotes: new Map(), ownCharacter: () => null,
     subscribe: (fn) => subscribers.push(fn), subscribeCharacters() {} } };
-  for (const name of ["math", "contributor-identities", "characters", "character-catalog-schema", "character-baked"])
+  for (const name of ["math", "contributor-identities", "characters", "character-catalog-schema", "character-baked", "character-loads"])
     runInContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), context);
   const { characters } = context.BL, settle = settleReads(context.BL);
   const own = JSON.parse(file).character;

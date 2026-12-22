@@ -97,6 +97,7 @@
   const want = async (handle, digest, live = false, tries = 0) => {
     const key = String(handle).toLowerCase(), current = BL.characters.get(key);
     if (!current || (digest !== null && !DIGEST.test(digest))) return;
+    BL.characterLoads.cancel(current.handle, digest);
     if (wanted.get(key) !== digest) loading.delete(key);
     wanted.set(key, digest);
     if (digest === null) {
@@ -133,7 +134,7 @@
     };
     if (own && own.digest === digest) return publish(own);
     let data;
-    try { data = await BL.characterBaked.read(`${LIST}/pack/${digest}`, `${LIST}/json/${digest}`, own || current, digest); }
+    try { data = await BL.characterLoads.request(`${LIST}/pack/${digest}`, `${LIST}/json/${digest}`, own || current, digest); }
     catch {
       // Only while it is still the newest word for this handle.
       if (tries < RETRY_MS.length) setTimeout(() => { if (wanted.get(key) === digest) want(handle, digest, live, tries + 1); }, RETRY_MS[tries]);
@@ -202,7 +203,10 @@
     const here = new Set([key]);
     for (const rec of BL.net.remotes.values()) if (rec.bodyName) here.add(rec.bodyName.toLowerCase());
     for (const gone of met) if (!here.has(gone)) {
-      BL.models.forgetCharacter(BL.characters.get(gone).handle);
+      const name = BL.characters.get(gone).handle;
+      BL.characterLoads.forget(name);
+      asking.delete(gone);
+      BL.models.forgetCharacter(name);
       BL.characters.unmeet(gone);
       met.delete(gone); loading.delete(gone); requested.delete(gone); wanted.delete(gone); original.delete(gone);
     }

@@ -631,6 +631,12 @@ look different packed. The page runs the same `validate` on it. A file that woul
 copy, and the Worker answers its JSON at the packed address. The page asks for the JSON itself where the packed copy is
 missing or damaged, and in a browser without `DecompressionStream`.
 
+Hosted and live bodies share a bounded queue. Each handle has one current
+request. A newer digest or withdrawal cancels older work, including a
+pending JSON fallback. The local player and nearby visible players go
+first when a slot opens. Decoding and building take separate frame turns.
+The existing appearance stays on screen while a replacement waits.
+
 Live and hosted readers cap streamed bytes before parsing, including both
 sides of gzip. The decoder checks counts, shared mesh prefixes, indices,
 palettes and the expanded JSON budget before accepting a complete pack.
