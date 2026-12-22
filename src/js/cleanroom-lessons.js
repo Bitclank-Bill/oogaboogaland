@@ -8,7 +8,8 @@
 // or a sum on its numbers.
 //
 // `LESSONS[id]` is a station's lesson (`id` a bay's, or `offline` and `verify` for the lobby's two); `board(id)` is the
-// object the HUD's board dialog pages through (hud.js `openBoard`), all of them painting the one canvas.
+// object the HUD's board dialog pages through (hud.js `openBoard`), all of them painting the one canvas. `watch(fn)`
+// hears `fn(id, page)` as a page is shown and `fn(id, -1)` as its board is put away.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -372,7 +373,7 @@
   };
 
   // One canvas for every lesson, painted for the page shown; made the first time a board opens.
-  let canvas = null;
+  let canvas = null, watcher = null;
   const boards = BL.models?.scopedMap ? BL.models.scopedMap() : new Map();
   const board = (id) => {
     let made = boards.get(id);
@@ -383,6 +384,7 @@
       if (!canvas) { canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H; }
       paint(canvas.getContext("2d"), lesson, made.index);
       made.version++;
+      if (watcher) watcher(id, made.index);
     };
     made = {
       title: `${lesson.number} ${lesson.name}`, help: "Arrow keys turn the pages.", count: lesson.pages.length, index: 0, version: 0, expanded: true, plain: true, links: SITE,
@@ -391,10 +393,11 @@
       get note() { return lesson.pages[made.index].note[1]; },
       go(i) { made.index = (i + lesson.pages.length) % lesson.pages.length; show(); },
       // Opened afresh it starts from its first page, repainted, since another lesson may have had the canvas.
-      open() { made.index = 0; show(); return made; }
+      open() { made.index = 0; show(); return made; },
+      onClose() { if (watcher) watcher(id, -1); }
     };
     boards.set(id, made);
     return made;
   };
-  BL.cleanroomLessons = { LESSONS, TABS, board, paint, SIZE: [W, H] };
+  BL.cleanroomLessons = { LESSONS, TABS, INK, SANS, SERIF, MONO, board, paint, watch: (fn) => { watcher = fn; }, SIZE: [W, H] };
 })();
