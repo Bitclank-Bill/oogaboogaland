@@ -777,7 +777,7 @@
     window.addEventListener("keydown", wake, true);
   }
 
-  // What a visitor in voice hears as a hidden tab nears leaving the room (net.js), and the hang-up as it does: on this
+  // What a silent visitor in voice hears as their tab nears leaving the room (net.js), and the hang-up as it does: on this
   // page alone, straight to the context's output as the voices go, so the environment mute does not silence them. One
   // oscillator and gain for the context's life; a cue only schedules automation on them. Each note is [Hz, seconds].
   const CUE_LEVEL = 0.22, CUE_EDGE = 0.012, CUE_GAP = 0.05, CUE_START = 0.02;

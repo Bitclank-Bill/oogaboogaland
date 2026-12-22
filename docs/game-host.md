@@ -117,7 +117,8 @@ The page's side is `src/js/game-net.js`:
 
 - **Opening.** `gameNet.open(kind, venue, { state, motion })` gives a link.
 - **Staying connected.** The link reconnects with net.js's backoff, lets go once net.js finds the tab idle, shown or hidden
-  (unless `keep()` says the player is in a live game, as one seated and playing at a poker table is), and comes back at
+  (unless `keep()` says the player is in a live game, as one seated and playing at a poker table is; it is asked again
+  each minute, so a player since sat out or done lets go then), and comes back at
   the next input or when the tab is looked at again.
 - **Clock.** It keeps the server's clock from the fastest trip's stamp (`serverNow`, good once `synced`).
 - **Sending and stopping.** It sends JSON text. A kick stops it for good and says why (`refused`).

@@ -1,8 +1,8 @@
 // A page's socket to one instance of a server-hosted game (worker/src/game-host.js, `/game/<kind>/<venue>`), opened by
 // a game's own code while its player needs it (ghost-entry.js, in the ghost arena or its hallway), only signed in and
 // offered the kind (`offers`: /api/me's `games`, net.js `state.games`). `open` returns its link: it reconnects with
-// net.js's backoff, lets go of the instance once net.js finds the tab idle, shown or hidden (never while `keep()` is
-// true: a player in a live game) and comes back when it is looked at or touched again, keeps its own clock
+// net.js's backoff, lets go of the instance once net.js finds the tab idle, shown or hidden (not while `keep()` is
+// true, a player in a live game, asked again each minute) and comes back when it is looked at or touched again, keeps its own clock
 // from the server's stamps (the fastest trip's, as net.js does; `serverNow`, good once `synced`), hands each state
 // message to `state`, each message another page's sent on (game-host.js's relay, `{ t: "r", id, m }`) to `relay`, and
 // each motion frame (game-wire.js) to `motion`, read into one frame it keeps, and sends JSON
@@ -12,12 +12,12 @@
   "use strict";
   const BL = window.BL = window.BL || {};
 
-  const BACKOFF_MS = 500, BACKOFF_MAX_MS = 15000, PING_MS = 10000;
+  const BACKOFF_MS = 500, BACKOFF_MAX_MS = 15000, PING_MS = 10000, KEPT_MS = 60000;
   /** Whether this page may follow a game of `kind` on the server: signed in, and the Worker offers it. */
   const offers = (kind) => !!BL.net && !!BL.net.state.me && BL.net.state.games.includes(kind);
   const open = (kind, venue, { state: onState = null, motion: onMotion = null, keep = null, rail = false, relay: onRelay = null } = {}) => {
     const W = BL.gameWire, frame = W.frame();
-    let ws = null, retry = 0, retryTimer = 0, pingTimer = 0, stopped = false, offset = 0, synced = false;
+    let ws = null, retry = 0, retryTimer = 0, pingTimer = 0, keptTimer = 0, stopped = false, offset = 0, synced = false;
     const link = {
       state: "connecting", refused: "", id: 0, heardAt: 0,
       get synced() { return synced; },
@@ -29,6 +29,7 @@
       },
       close: () => {
         stopped = true;
+        clearTimeout(keptTimer);
         if (offIdle) offIdle();
         teardown("closed");
       }
@@ -95,10 +96,17 @@
       ws.onerror = () => {};
     };
     // A tab gone idle (net.js `subscribeIdle`) lets go, keep() permitting, and comes back at its next input or when it
-    // is looked at again: an instance a page follows keeps ticking, billed, for as long as the page stays.
-    const offIdle = BL.net && BL.net.subscribeIdle ? BL.net.subscribeIdle((on) => {
+    // is looked at again: an instance a page follows keeps ticking, billed, for as long as the page stays. One kept
+    // is asked again each minute: a player sat out or done while nobody touches the page lets go then.
+    const rest = () => {
       if (stopped) return;
-      if (on) { if (!(keep && keep())) teardown("paused"); }
+      if (keep && keep()) keptTimer = setTimeout(rest, KEPT_MS);
+      else teardown("paused");
+    };
+    const offIdle = BL.net && BL.net.subscribeIdle ? BL.net.subscribeIdle((on) => {
+      clearTimeout(keptTimer);
+      if (stopped) return;
+      if (on) rest();
       else if (link.state === "paused" && !document.hidden) connect();
     }) : null;
     connect();

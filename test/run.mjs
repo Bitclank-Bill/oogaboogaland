@@ -59068,6 +59068,27 @@ const roomSocketChecks = async BL => {
     late.net.dispose();
     record("rule: touching the page, speaking or coming back to its tab hides the question and starts the time again",
       Object.values(stayed).every(row => row === "360,gone|30000|1|live|0" || row === "live"), JSON.stringify(stayed));
+    // A hosted game's link on the same page (game-net.js), its own timers moved by hand.
+    const seat = async (playing) => {
+      const f = await alone(), sockets = [], timers = new Map();
+      let next = 0;
+      class Socket { static OPEN = 1; constructor() { this.readyState = 1; sockets.push(this); } send() {} close() { this.readyState = 3; } }
+      const page = { window: { BL: { net: f.net, gameWire: { frame: () => ({}) } } }, document: f.document, location: { protocol: "https:", host: "fixture.invalid" }, WebSocket: Socket,
+        setTimeout: (fn, ms) => { timers.set(++next, { fn, ms }); return next; }, clearTimeout: id => timers.delete(id), setInterval: () => 0, clearInterval() {} };
+      runInNewContext(readFileSync(join(root, "src/js/game-net.js"), "utf8"), page);
+      const link = page.window.BL.gameNet.open("poker", "table", { keep: () => playing.now });
+      return { f, link, sockets, timers, minute: () => { const [id, t] = [...timers].find(([, t]) => t.ms === 60000) || []; if (t) { timers.delete(id); t.fn(); } return !!t; } };
+    };
+    const playing = { now: true }, kept = await seat(playing), rows = [];
+    kept.f.check(10.1); rows.push(kept.link.state, kept.minute(), kept.link.state);
+    playing.now = false; rows.push(kept.minute(), kept.link.state, kept.sockets[0].readyState, kept.timers.size);
+    kept.f.net.wake(); rows.push(kept.link.state, kept.sockets.length);
+    playing.now = true; kept.f.check(20.3); kept.f.net.wake(); rows.push(kept.timers.size);
+    kept.f.check(30.5); kept.link.close(); rows.push(kept.timers.size, kept.link.state);
+    kept.f.net.dispose();
+    const done = await seat({ now: false }); done.f.check(10.1); rows.push(done.link.state, done.timers.size); done.f.net.dispose();
+    record("regression: a player kept in a hosted game while nobody touches the page is asked about again each minute, let go once sat out, and back at the next input",
+      rows.join() === "connecting,true,connecting,true,paused,3,0,connecting,2,0,0,closed,paused,0", rows.join());
   }
   {
     // A full island (the 33rd player): told once, asked again under the Worker's 20 a minute, and joined when there is a place.
