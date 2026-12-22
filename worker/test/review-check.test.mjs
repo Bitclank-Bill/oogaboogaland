@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
-import { CONTEXT, EXPIRES_HOURS, createCheck, policyOf, protectedFile } from "../../scripts/review-check.mjs";
+import { CONTEXT, EXPIRES_HOURS, SWITCH, SWITCH_COMMIT, createCheck, policyOf, protectedFile } from "../../scripts/review-check.mjs";
 import { OPERATORS } from "../../scripts/character-operators.mjs";
 
 const BOT = "private-app[bot]", HEAD = "a".repeat(40), OLD = "b".repeat(40), BASE = "c".repeat(40), QUEUED = "d".repeat(40);
@@ -33,7 +33,9 @@ const world = (files = [file("worker/src/auth.js")]) => {
       if (url.startsWith("statuses/") && method === "POST") return f.rows.push({ sha: url.slice(9), creator: { login: BOT }, created_at: new Date(f.time * 3600000).toISOString(), ...data });
       return assert.fail(url);
     } };
-  f.check = createCheck(gh, BOT, () => f.time * 3600000);
+  // A run of its own, as each event gets.
+  f.renew = () => { f.check = createCheck(gh, BOT, () => f.time * 3600000); };
+  f.renew();
   f.look = async (time = f.time, restart = false) => { f.time = time; return (await f.check.inspect(f.pr, restart)).state; };
   f.push = (sha, files, time = f.time) => { f.pr.head.sha = sha; f.files = files; return f.look(time, true); };
   return f;
@@ -204,4 +206,32 @@ test("an admin's override is recorded on the PR and covers one head", async () =
   assert.equal(await f.look(), "pending", "a later push needs its own");
   f.comments = [{ user: { login: "someone" }, body: `<!-- review-check:override=${OLD} -->` }];
   assert.equal(await f.look(), "pending", "someone else's comment");
+});
+
+test("an admin turns the requirement off for every PR, and on again", async () => {
+  const f = world(), last = () => f.rows.filter((row) => row.sha === HEAD).at(-1);
+  const switched = async (time = f.time) => { f.renew(); return f.look(time); };
+  assert.equal(await f.look(0), "pending");
+  await assert.rejects(f.check.turn("off", ["helper", "helper"]), /Only an admin/);
+  await assert.rejects(f.check.turn("off", ["boss", "helper"]), /Only an admin/, "a re-run by someone else");
+  f.rows.push({ sha: SWITCH_COMMIT, context: SWITCH, state: "success", description: "Turned off by someone", creator: { login: "someone" } });
+  assert.equal(await switched(), "pending", "a status the App did not post");
+  await f.check.turn("off", ["boss", "boss"]);
+  assert.deepEqual([last().state, last().description], ["success", "Turned off by boss: Watchtower reviews are not required"], "at once");
+  assert.equal(await f.push(OLD, f.files, 1), "success", "a later run reads it back");
+  await f.push(HEAD, f.files, 2);
+  assert.equal(await switched(2), "success");
+  for (const verdict of ["1 required fix", "Possible malicious code"]) {
+    f.reviews = [review(verdict)];
+    assert.equal(await f.look(), "failure", verdict);
+  }
+  f.reviews = [];
+  assert.equal(await f.look(), "success");
+  f.time = 100;
+  f.renew();
+  await f.check.turn("on", ["boss", "boss"]);
+  assert.equal(last().state, "pending", "at once");
+  assert.equal(await switched(100 + EXPIRES_HOURS - 0.1), "pending", "waits its full time, not from before it was off");
+  assert.equal(await switched(100 + EXPIRES_HOURS), "success");
+  assert.match(last().description, /^Expired/);
 });

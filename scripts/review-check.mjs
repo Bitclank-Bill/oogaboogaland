@@ -12,6 +12,10 @@ export const CONTEXT = "Watchtower review";
 export const EXPIRES_HOURS = 4;
 const waiting = (pr) => `Waiting for Watchtower on #${pr.number}: `, expired = (pr) => `Expired on #${pr.number}: no Watchtower review in ${EXPIRES_HOURS} hours`;
 
+// The switch an admin turns the requirement off and on with: the App's own newest status of this name on rock's first
+// commit, which no one else can post as the App.
+export const SWITCH = "Watchtower review switch", SWITCH_COMMIT = "43412ba0bb5e31a4114ebc9d48ce300f2f009765";
+const OFF = "Turned off by ";
 const NEEDS_MAINTAINER = "Watchtower's verdict on this change needs a maintainer";
 
 const PROTECTED = [
@@ -98,8 +102,9 @@ const ownChange = async (gh, sha) => {
 
 const overrideMark = (head) => `<!-- review-check:override=${head} -->`;
 
-// The status a PR's head should carry. `statuses` are that head's, newest first. `restart` begins the wait again.
-export const decide = async (gh, pr, bot, statuses, now = Date.now(), restart = false) => {
+// The status a PR's head should carry. `statuses` are that head's, newest first. `restart` begins the wait again. `off` is
+// what to say while the requirement is off.
+export const decide = async (gh, pr, bot, statuses, now = Date.now(), restart = false, off = null) => {
   const files = await gh.list(`pulls/${pr.number}/files`, 30);
   const path = protectedFile(files) || (await policyChanged(gh, files, pr.head.sha) ? PAGE : null);
   if (!path) return { state: "success", description: "Not needed: no protected files changed" };
@@ -139,6 +144,8 @@ export const decide = async (gh, pr, bot, statuses, now = Date.now(), restart = 
   if (pr.draft) return { state: "pending", description: `Draft on #${pr.number}: Watchtower reviews it once it is ready` };
   // Too large to compare with a change that still had something asked of it, so it may be the same one: no expiry.
   if (unknown) return { state: "pending", description: `Needs a new review on #${pr.number}: too many files to compare with the last` };
+  // Off ends the waiting only: what a review already asked of this change still holds.
+  if (off) return { state: "success", description: off };
 
   // The wait is timed by this App's own status, which a commit's date cannot change: the last one it posted on this head
   // for this PR. A push, or becoming ready, posts a new one even on a commit that has waited or expired before.
@@ -151,10 +158,19 @@ export const decide = async (gh, pr, bot, statuses, now = Date.now(), restart = 
 export const createCheck = (gh, bot, clock = Date.now) => {
   const post = (sha, result) => gh.api(`statuses/${sha}`, "POST", { context: CONTEXT, ...result });
   const statusesOf = (sha) => gh.list(`commits/${sha}/statuses`);
+  let off;
+  const switchedOff = async () => {
+    if (off === undefined) {
+      const last = (await statusesOf(SWITCH_COMMIT)).find((row) => row.context === SWITCH && row.creator?.login === bot);
+      off = last?.description?.startsWith(OFF) ? last.description : null;
+    }
+    return off;
+  };
   const inspect = async (pr, restart = false) => {
     if (pr.state !== "open" || pr.base.ref !== "rock") return null;
-    const statuses = await statusesOf(pr.head.sha), result = await decide(gh, pr, bot, statuses, clock(), restart);
-    const last = statuses.find((row) => row.context === CONTEXT && row.creator?.login === bot);
+    const statuses = await statusesOf(pr.head.sha), last = statuses.find((row) => row.context === CONTEXT && row.creator?.login === bot);
+    restart ||= !!last?.description?.startsWith(OFF); // Back on, a PR it let through waits its full time.
+    const result = await decide(gh, pr, bot, statuses, clock(), restart, await switchedOff());
     if (restart && result.state === "pending" || last?.state !== result.state || last.description !== result.description) await post(pr.head.sha, result);
     // The queue may be testing this PR on a commit that passed before this review: that commit has to fail too.
     if (result.state !== "success") {
@@ -170,7 +186,7 @@ export const createCheck = (gh, bot, clock = Date.now) => {
     for (const pr of await gh.list("pulls?state=open&base=rock")) {
       try {
         const last = (await statusesOf(pr.head.sha)).find((row) => row.context === CONTEXT && row.creator?.login === bot);
-        if (!last || last.state === "pending" || pr.head.sha === head) await inspect(pr);
+        if (!last || last.state === "pending" || last.description?.startsWith(OFF) || pr.head.sha === head) await inspect(pr);
       } catch (error) { failed.push(`#${pr.number}: ${error.message}`); }
     }
     if (failed.length) throw new Error(`Could not check ${failed.join("; ")}`);
@@ -185,17 +201,29 @@ export const createCheck = (gh, bot, clock = Date.now) => {
     if (!entry || entry.headCommit?.oid !== sha || entry.pullRequest.headRefOid !== pr.head.sha) return console.log(`PR #${number} is no longer queued at ${sha}`);
     const commit = await gh.api(`commits/${sha}?per_page=1`);
     if (commit.parents.length !== 2 || commit.parents[1].sha !== pr.head.sha) return post(sha, { state: "failure", description: "The queued commit does not merge this PR's head" });
-    const result = await decide(gh, pr, bot, await statusesOf(pr.head.sha), clock());
+    const result = await decide(gh, pr, bot, await statusesOf(pr.head.sha), clock(), false, await switchedOff());
     // Nothing looks at this commit again, so one still waiting leaves the queue now instead of timing out.
     return post(sha, { ...result, state: result.state === "success" ? "success" : "failure" });
+  };
+  const adminsOnly = async (actors, what) => {
+    for (const login of actors) {
+      const access = await gh.api(`collaborators/${encodeURIComponent(login)}/permission`, "GET", undefined, true);
+      if (access?.permission !== "admin") throw new Error(`Only an admin may ${what}`);
+    }
+  };
+  // Turns the requirement off until it is turned on again, and puts every open PR right at once.
+  const turn = async (to, actors) => {
+    if (!["off", "on"].includes(to)) throw new Error("The switch is off or on");
+    await adminsOnly(actors, "turn the review requirement off or on");
+    const description = to === "off" ? `${OFF}${actors[0]}: Watchtower reviews are not required` : `Turned on by ${actors[0]}`;
+    await gh.api(`statuses/${SWITCH_COMMIT}`, "POST", { context: SWITCH, state: "success", description });
+    off = to === "off" ? description : null;
+    await sweep();
   };
   // An admin lets one head through. The comment is the record, and what decide reads: a later push needs its own.
   // The admin names that head: one pushed while the run waited its turn is not the one they looked at.
   const override = async (number, head, reason, actors) => {
-    for (const login of actors) {
-      const access = await gh.api(`collaborators/${encodeURIComponent(login)}/permission`, "GET", undefined, true);
-      if (access?.permission !== "admin") throw new Error("Only an admin may override the review requirement");
-    }
+    await adminsOnly(actors, "override the review requirement");
     const why = reason.replace(/\s+/g, " ").replace(/[<>@`]/g, "").trim().slice(0, 300);
     if (!why) throw new Error("An override needs a reason");
     const pr = await gh.api(`pulls/${number}`);
@@ -204,20 +232,24 @@ export const createCheck = (gh, bot, clock = Date.now) => {
     await gh.api(`issues/${number}/comments`, "POST", { body: `${overrideMark(pr.head.sha)}\n**Watchtower review overridden** by ${actors[0]} for ${pr.head.sha.slice(0, 7)}: ${why}` });
     return inspect(pr);
   };
-  return { inspect, sweep, queued, override };
+  return { inspect, sweep, queued, override, turn };
 };
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { env } = process, event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8"));
   const gh = createGitHub(env.GITHUB_REPOSITORY, env.REVIEW_CHECK_TOKEN), check = createCheck(gh, `${env.REVIEW_CHECK_APP}[bot]`);
-  const run = event.workflow_run, { pr, head, reason } = event.inputs || {};
+  const run = event.workflow_run, { pr, head, reason, switch: to } = event.inputs || {}, actors = [env.GITHUB_ACTOR, env.GITHUB_TRIGGERING_ACTOR];
   if (pr && !/^[1-9][0-9]{0,8}$/.test(pr)) throw new Error("pr must be a PR number");
   if (run?.event === "merge_group") {
     await check.queued(run);
     await check.sweep();
   }
+  else if (to === "off" || to === "on") {
+    if (pr || head || reason) throw new Error("The switch is for every PR: leave the other inputs empty");
+    await check.turn(to, actors);
+  }
   else if (reason && !pr) throw new Error("An override needs a PR number");
-  else if (reason) await check.override(Number(pr), head, reason, [env.GITHUB_ACTOR, env.GITHUB_TRIGGERING_ACTOR]);
+  else if (reason) await check.override(Number(pr), head, reason, actors);
   else if (pr) await check.inspect(await gh.api(`pulls/${pr}`));
   else {
     if (event.pull_request) await check.inspect(await gh.api(`pulls/${event.pull_request.number}`), true);

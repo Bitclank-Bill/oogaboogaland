@@ -14,6 +14,11 @@ on:
     - cron: '9,29,49 * * * *'
   workflow_dispatch:
     inputs:
+      switch:
+        description: 'Admins only: turn the requirement off for every PR, or on again'
+        type: choice
+        options: ['leave as it is', 'off', 'on']
+        default: 'leave as it is'
       pr:
         description: 'PR number; empty checks every waiting PR'
         type: string

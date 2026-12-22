@@ -28,7 +28,7 @@ keep that code away from the Workers and from `rock`, so keep them:
 
 | Status | When |
 |---|---|
-| Passes | No protected file, a clean review of this change, an expired wait, or an admin's override |
+| Passes | No protected file, a clean review of this change, an expired wait, an admin's override, or the requirement is off |
 | Waits | A draft, or a ready PR whose change has no review yet |
 | Fails | Watchtower asked for fixes, warned of malicious code, or gave a verdict the check cannot read |
 
@@ -60,6 +60,22 @@ looks for one too. To look now, anyone with write access can run the workflow by
 ```sh
 gh workflow run review-check.yml
 ```
+
+## Turning it off
+
+For a longer spell offline, an admin can turn the requirement off for every PR and on again later. It works from any
+device: Actions → Check Watchtower reviews → Run workflow, then choose `off` or `on`. Or:
+
+```sh
+gh workflow run review-check.yml -f switch=off
+gh workflow run review-check.yml -f switch=on
+```
+
+It stays off until it is turned on. Waiting PRs pass within a minute or so, and their status says who turned it off.
+Fixes already asked of a change and malicious code warnings still hold; an override lets one of those through. Turned on
+again, open PRs it had let through wait their full time for a review.
+
+The App keeps the setting as a status of its own (`SWITCH`) on `rock`'s first commit, so nobody else can change it.
 
 ## Letting a PR through
 
