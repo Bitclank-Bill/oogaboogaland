@@ -2508,7 +2508,10 @@
     // Reconnecting voice while a dropped voice comes back (still setting the mute it lands with), and says why a
     // returning visitor's voice failed rather than offering an unexplained Unmute.
     const showControls = live || backend && !classic;
-    const inVoice = voice.enabled || voice.returning || voice.reconnecting, micOn = live && inVoice && !reason && !voice.joining;
+    // A returning visitor's first pointerup starts listening before the click. Keep that click and
+    // a recovering speaker's choice of how to land available while their connection is joining.
+    const resuming = voice.returning || voice.reconnecting, inVoice = voice.enabled || resuming;
+    const micOn = live && inVoice && !reason && (!voice.joining || resuming);
     const failed = micOn && !voice.reconnecting && voiceFailure, asMic = micOn && !voice.reconnecting && !voiceFailure;
     writeAccount("account-mute", "hidden", !showControls);
     writeAccount("account-mute", "disabled", !micOn);

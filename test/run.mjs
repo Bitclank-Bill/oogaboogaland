@@ -62844,10 +62844,15 @@ const listenOnlyMicStatusProof = async () => {
   const blockedReturn=element("account-mute").textContent==="Voice: WebRTC blocked"&&!element("account-mute").disabled&&!!element("account-mute").title;
   voice.stats.error="";account.showAccount(live);
   const clearedReturn=element("account-mute").textContent==="Unmute"&&element("account-mute").title==="";
+  voice.stats.joining=true;account.showAccount(live);
+  const returningClick=!element("account-mute").disabled&&element("account-mute").textContent==="Unmute";
+  voice.stats.returning=false;voice.stats.reconnecting=true;account.showAccount(live);
+  const recoveringClick=!element("account-mute").disabled&&element("account-mute").textContent==="Reconnecting voice";
+  voice.stats.reconnecting=voice.stats.joining=false;voice.stats.returning=true;account.showAccount(live);
   const picker=element("account-mute").picker,listenerPickerDisabled=!picker.hidden&&picker.disabled;
   voice.microphone=()=>({active:true,available:true,label:"USB microphone"});account.showAccount(live);
   const pickerShown=!picker.hidden&&!picker.disabled&&picker.title==="Microphone: USB microphone";
-  return {listening,listeningAlone,listeningMuted,afterDrop,speakerAlone,speakerMuted,speakerOn,back,refusedReturn,blockedReturn,clearedReturn,listenerPickerDisabled,pickerShown};
+  return {listening,listeningAlone,listeningMuted,afterDrop,speakerAlone,speakerMuted,speakerOn,back,refusedReturn,blockedReturn,clearedReturn,returningClick,recoveringClick,listenerPickerDisabled,pickerShown};
 };
 
 // terrain-cache.js under an in-memory IndexedDB and a stand-in Worker: a boot miss must not start a Worker by itself (it starts
