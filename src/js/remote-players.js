@@ -773,7 +773,7 @@
             BL.bitcoinSmoke.breathe(entry.cave, root, fx, jetClock, !entry.cloud);
           }
           if (entry.cave.parts.torch || entry.cave.parts.sigil || entry.cave.traits.pixieDust) BL.characterAura.update(entry.cave, fx, dt, jetClock, !entry.cloud, (rec.jet >> 1) > 0);
-          if (entry.cave.traits.power || entry.cave.power) BL.characterPower.update(entry.cave, !!entry.cave.powered, dt);
+          if (entry.cave.traits.power || entry.cave.power) BL.characterPower.update(entry.cave, !!entry.cave.powered, dt, crew ? crew.headCeiling(entry.cave) : Infinity);
           if (entry.cave.pet) {
             const p = entry.cave.root.position, riding = entry.cave.riding;
             riding.x = p.x; riding.y = p.y; riding.z = p.z;

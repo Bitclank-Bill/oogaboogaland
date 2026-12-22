@@ -140,7 +140,7 @@
       pilot.escape();
       return true;
     }
-    return false;
+    return !leaving && BL.crew.signatureKeyDown(e, people);
   };
   // In real mode `counted` is the API's `{ exact, rounded }`, which the tally counts (the pile itself follows the API's).
   const onDonation = (donation, counted = null) => {
@@ -236,6 +236,18 @@
       for (let i = 0; i < REAR_LIGHTS.length; i++) lamp(count++, ...REAR_LIGHTS[i]);
     }
     RENDER_OPTS.lightCount = count;
+  };
+
+  // The four slabs of the viewing deck leave the stair open to the hall roof.
+  const headCeiling = (x, z, feet) => {
+    if (z >= HALL.z1) return DECK.y + (z < copy.wide ? copy.h : copy.mouthH);
+    if (feet < LOCK.h && Math.abs(x) < LOCK.half && z > LOCK.z0 && z < LOCK.z1) {
+      const S = LOCK.shower;
+      return Math.abs(x) < S.half && z > S.z0 && z < S.z1 ? S.h : LOCK.h;
+    }
+    const under = DECK.y - DECK.slab;
+    if (feet < under && (Math.abs(x) >= HALL.x1 - DECK.w || z <= HALL.z0 + DECK.w || z >= DECK.lobby)) return under;
+    return HALL.h;
   };
 
   // The floor an Ooga walks here (`cleanroomModels`): its ground, a step along it on foot, and the same in the air
@@ -451,7 +463,7 @@
     if (playerName) {
       // Keep the visitor's weapons and magazines across the doorway, as the hangar does.
       playerWorld = { level: 0, weapons: world.weapons, magazine: world.magazine };
-      const shared = { root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, viewYaw: 0, outsideActors, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT,
+      const shared = { headCeiling, root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, viewYaw: 0, outsideActors, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT,
         groundAt: groundFor, walkable: walkableFor, flyable: flyableFor, reloadPolicy, useNear: useStation };
       people = shared.crew = BL.crew.create(shared);
       world.weapons = playerWorld.weapons;
@@ -700,7 +712,7 @@
     // Voice zone: the EntropyLab group, which its cave on the island shares (`lab`).
     voiceZone: "lab.cleanroom",
     micKey: true,
-    controlsHelp: (touch) => { const help = pilot.controlsHelp(touch, ["weapon", "attack", "swapWeapon"]); help.title = "EntropyLab · " + help.title; return help; },
+    controlsHelp: (touch) => { const help = BL.crew.signatureHelp(pilot.controlsHelp(touch, ["weapon", "attack", "swapWeapon"]), pilot.player, touch); help.title = "EntropyLab · " + help.title; return help; },
     controlsHelpHold: (on) => { pilot.controls.reset(); pilot.setMenuOpen(on, false); },
     id: "cleanroom", buildSteps, enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, stay, leave, stats, liveGeometry,
     root: null, camera: null, input: null, debug: null,

@@ -25633,10 +25633,26 @@ const walkingEyes = async (b, who = null, x = 0, z = 0) => {
       for (let i = 0; i < 18; i++) { B.advance(1 / 60); samples.push(sample()); }
     } finally { key("keyup"); }
     const moved = Math.hypot(p.x - startX, p.z - startZ);
+    // Regression: outside the island and lab the driven Ooga's signature key did nothing. Give the current
+    // walker a form for two presses between frames, so the check needs no particular player's published look.
+    const traits = a.traits, powered = a.powered;
+    let signature;
+    try {
+      a.traits = { ...traits, power: 20, signatureKey: "b" };
+      a.powered = false;
+      const listed = BL.scenes[B.scene].controlsHelp(false).rows.some(row => row.keys.includes("b") && row.text === BL.crew.SIGNATURES.power);
+      const press = () => {
+        for (const type of ["keydown", "keyup"]) window.dispatchEvent(new KeyboardEvent(type, { key: "b", code: "KeyB", bubbles: true }));
+        return BL.crew.signatureFlags(a) & 1;
+      };
+      signature = { listed, up: press(), down: press() };
+    } finally { a.traits = traits; a.powered = powered; }
     P.adopt(saved, false);
     P.navigate({ position, yaw, pitch, dist });
-    return { scene: B.scene, name: a.traits.name, height: a.traits.height, moved, samples };
+    return { scene: B.scene, name: a.traits.name, height: a.traits.height, moved, samples, signature };
   })()`);
+  record(r.scene + " walking: help lists B and two presses set and clear the driven Ooga's shared form",
+    r.signature.listed && r.signature.up === 1 && r.signature.down === 0, JSON.stringify(r.signature));
   const bad = r.samples.find(s => !(s.view === "first-person" && s.row > 2 && s.row < 5 && s.ahead > 0.1 && s.clear > 0));
   record(r.scene + " first person: " + r.name + " at " + r.height.toFixed(2) + " keeps the eye above the chest at rest and walking",
     (!who || r.name === who) && r.moved > 0.1 && !bad, JSON.stringify({ name: r.name, moved: r.moved, bad }));
@@ -32659,8 +32675,15 @@ const secretColdStorage = { name: "secret cold storage way", why: "rule: the por
     visits.every(({ at, flight, there }) => at.open && at.ooga === "portlandhodl" && flight.steps < 150 && there.scene === "poker" && there.ooga === "portlandhodl" && there.salon === -1
       && there.fromTube <= 0.5 && there.facing <= 0.3 && !there.intro), JSON.stringify(visits));
 } };
+// Regression: the hall roof let powered heads grow through decks and passages. Sample the limit the crew
+// hands to characterPower for a body at each spot, without moving the visitor or relying on their traits.
+const headLimits = (b, spots) => b.evaluate(`(${JSON.stringify(spots)}).map(([x, y, z]) =>
+  __ooga.crew.headCeiling({ powered: true, traits: { power: 20 }, baseY: 0, root: { position: { x, y, z } } }).toFixed(2))`);
 const arcadeWalking ={ name: "arcade walking", why: "rule: W A S D walk the visitor's Ooga their way on screen in Ooga Arcade, as they do on the island", run: async (b) => {
   const ooga = await walkKeys(b, "portlandhodl", 0, -1, [0, 2.2], 0.5);
+  const limits = await headLimits(b, [[0, 0, -20], [0, 3.2, -20], [25, 3.2, -20], [64, 3.2, -20], [10, 3.2, -30], [10, 3.2, -42]]);
+  record("arcade walking: powered heads fit under and on the mezzanine and in both passages, with open sky beyond",
+    limits.join() === "2.85,11.00,7.20,Infinity,7.20,Infinity", JSON.stringify(limits));
   record("arcade walking: W A S D walk the visitor's Ooga away, left, back and right on screen on the hall floor from two camera angles", allWalk(ooga), JSON.stringify(ooga));
 } };
 // In Ooga Arcade a walking jump carries on as on the island; the hall parks weapons; and from the
@@ -40897,6 +40920,9 @@ const CLEAN_OOGA = BILL, CLEAN_QUERY = `character=${CLEAN_OOGA}`;
 const cleanroomWalking = { name: "cleanroom walking", why: "rule: W A S D walk the visitor's Ooga their way on screen on the clean room's lab floor, where it carries no weapon", run: async (b) => {
   // The most open floor in the hall: the back of bay 01, before the cross aisle to bay 07, 4 m clear every way.
   const ooga = await walkKeys(b, CLEAN_OOGA, -0.3, -19.9, [0, 2.2], 0.5);
+  const limits = await headLimits(b, [[0, 0, 4], [0, 0, -4], [21, 0, -8], [21, 4.2, -8], [0, 0, -34], [0, 2, 11]]);
+  record("cleanroom walking: powered heads fit the airlock, shower and underside of the viewing deck, with full height on the deck and stair",
+    limits.join() === "3.20,2.70,3.88,11.00,3.88,11.00", JSON.stringify(limits));
   record("cleanroom walking: W A S D walk the visitor's Ooga away, left, back and right on screen on the lab floor from two camera angles", allWalk(ooga), JSON.stringify(ooga));
   record("cleanroom walking: the clean room leaves the Ooga with no weapon in hand, on its body or as a button", await b.evaluate(unarmedInPage("__ooga.pilot.player")));
   // The hall's sound: started by those keys with no cue to start it, and one made with the sound off starts as it comes back on.
@@ -43435,9 +43461,16 @@ const pokerClaimStep = roof => ({ name: "poker live claim", why: "rule: an NPC a
       // Someone else's claim, as everyone else sees it: said over the chair, the NPC still in it, and nothing to press.
       claimed = "Cy"; state(); stand(); B.advance(0.1, 1 / 30);
       const theirs = { note: P.noteAt(i * 9 + j), npc: !!actor(), offered: !button.hidden && button.firstChild.data === "Claim seat" };
+      // Arrive powered up. The chair must clear the form even while the bot finishes its hand.
+      const traits = cave.traits;
+      cave.traits = { ...traits, power: 20 }; cave.powered = true;
+      BL.characterPower.update(cave, true, BL.characterPower.END);
       claimed = ""; state(); stand(); B.advance(0.1, 1 / 30);
+      const large = cave.parts.head.scale.y > cave.template.parts.head.scale.y;
       const now = performance.now; performance.now = () => now.call(performance) + 700; try { BL.scenes.poker.onKey(new KeyboardEvent("keydown", { key: "y", cancelable: true })); } finally { performance.now = now; } B.advance(1 / 30, 1 / 30);
       const ask = sent.filter(m => m.t === "sit").at(-1); pending = true; claimed = "portlandhodl"; state(); B.advance(0.5, 1 / 30);
+      const restored = !cave.powered && cave.parts.head.scale.y === cave.template.parts.head.scale.y;
+      cave.traits = traits;
       const mine = { view: document.body.hasAttribute("data-poker-seated") && P.seated.heroChair === i * 9 + j, npc: !!actor(), turn: document.querySelector('[data-seated="turn"]').textContent, note: P.noteAt(i * 9 + j), moved: sent.some(m => m.t === "move"),
         row: [...document.querySelectorAll(".poker-players-row")].some(x => x.textContent.includes("\u2192 portlandhodl")), told: document.body.textContent.includes("It's yours when Bot"), playing: t.snapshot().seats[j].bot && t.snapshot().seats[j].inHand };
       // Stood up again before the NPC is done: it is back in its chair.
@@ -43450,11 +43483,11 @@ const pokerClaimStep = roof => ({ name: "poker live claim", why: "rule: an NPC a
       const card = { label, sat: P.seated.heroChair === i * 9 + j && document.body.hasAttribute("data-poker-seated"), npc: !!actor(), sit: sent.find(m => m.t === "sit")?.seat === j };
       P.action("walk"); B.advance(0.2, 1 / 30); card.told = sent.at(-1).t; card.back = !!actor();
       pending = false; claimed = ""; state(); P.action("quick"); pending = true; state(); sent.length = 0; P.action("walk"); card.quick = sent.map(m => m.t).join();
-      return { word, npc, theirs, ask, j, mine, let_go, card };
+      return { word, npc, theirs, ask, j, mine, large, restored, let_go, card };
     } finally { N.me = was.me; N.games = was.games; G.open = was.open; window.fetch = was.fetch; }
   })()`);
   record("poker live claim: an NPC playing its hand offers its chair to claim, the claimer watches from it with the NPC playing on, the others are told whose it is next, and standing up puts the NPC back in sight",
-    r.word === "Claim seat" && r.npc && r.theirs.note === "Claimed by Cy" && r.theirs.npc && !r.theirs.offered && r.ask?.seat === r.j && r.mine.view && !r.mine.npc && !/Taking your seat/.test(r.mine.turn) && !r.mine.note && !r.mine.moved && r.mine.row && r.mine.told && r.mine.playing && r.let_go.npc && r.let_go.stood && r.let_go.told === "stand" &&
+    r.large && r.restored && r.word === "Claim seat" && r.npc && r.theirs.note === "Claimed by Cy" && r.theirs.npc && !r.theirs.offered && r.ask?.seat === r.j && r.mine.view && !r.mine.npc && !/Taking your seat/.test(r.mine.turn) && !r.mine.note && !r.mine.moved && r.mine.row && r.mine.told && r.mine.playing && r.let_go.npc && r.let_go.stood && r.let_go.told === "stand" &&
     r.card.label === "Claim this seat" && r.card.sat && !r.card.npc && r.card.sit && r.card.told === "stand" && r.card.back && r.card.quick === "stand", JSON.stringify(r));
 } });
 // A signed-in player at a live table (its link faked, as above): topping up while the dealer shows the hand, collects and shuffles.
