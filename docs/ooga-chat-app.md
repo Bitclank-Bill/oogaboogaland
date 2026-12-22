@@ -113,8 +113,9 @@ messages view next to the chats. `beside(null)` closes it. Losing access also cl
 
 **Desktop.** At 1060 CSS pixels and up the frame fills the available height and spans up to 1840 pixels.
 The left column holds the directory filters, island and audio controls. Voice volume shares the Sound dialog's
-setting. The directory uses two columns when its own content area reaches 790 pixels. Speakers and listeners
-start on separate rows in the voice room, with "You" beside the visitor's role. Joining a room opens Room chat on
+setting. The directory uses two columns when its own content area reaches 790 pixels. Speakers appear first
+in the voice room. Listeners fill any space left on the last speaker row before wrapping to the next row.
+"You" appears beside the visitor's role. Joining a room opens Room chat on
 the right for listeners and speakers. Messages in the bar or menu toggles it. Contributors can switch to
 The Commons for island-wide messages. Both views show portraits and use the same name color for a given
 login, even after a display name change. In Room chat, pressing a portrait, name or visible @login opens

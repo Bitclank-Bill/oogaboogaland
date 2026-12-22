@@ -402,7 +402,6 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
 .cloud-views button:hover { background: var(--ui-face-hover); color: var(--ui-text); }
 .cloud-views button[aria-pressed="true"] { background: #dfbe7725; color: var(--ui-gold-bright); }
 #cloud-panel.cloud-reading > :is(#cloud-roster, .hc-alone) { display: none; }
-#cloud-roster [data-role="speaker"] + [data-role="listener"] { grid-column-start: 1; }
 #cloud-panel[data-space="on"] [data-self="true"] .cloud-name { color: var(--ui-gold-bright); }
 #cloud-panel[data-space="on"] [data-self="true"] .cloud-role::after { content: "· You"; color: var(--ui-gold); }
 #cloud-panel[data-space="on"] #cloud-roster { gap: 8px 4px; padding: 10px 5px; }
