@@ -339,10 +339,11 @@ alphabetical; then listeners, the visitor first and the rest alphabetical. The v
 speaker. Totals sort; they grant nothing.
 
 **Tiles.** A circle portrait (the [apple portrait](#artwork) for `w-s-bitcoin`, otherwise the server's same-origin picture, the island's Ooga face when there is none or it fails,
-asked for once and only as it scrolls near), a speaker's 3px source ring outside a 3px dark gap (green `#22c55e` from
-the island, purple `#b18aff` from Ooga Chat; listeners neutral), the hand over the portrait's centre (#655; a press on the visitor's own lowers it), the name without `@` on one
+asked for once and only as it scrolls near) is the same size for speakers and listeners. Ooga Chat speakers have a
+2px purple ring (`#b18aff`), island speakers have a green ring (`#22c55e`) and listeners have a neutral border.
+The hand sits over the portrait's centre (#655). Press your own hand to lower it. The name appears without `@` on one
 line cut short with its whole self in the title and the accessible name (the ring alone says where a speaker speaks
-from), and under it a speaker's voice mark (crossed and red when source-muted) with Speaker, or Listener. The visitor's own voice
+from). The role appears below the name with a voice mark for speakers (crossed and red when source-muted). The visitor's own voice
 mark mutes or unmutes them while they speak here; anyone else's mutes that voice for this visitor alone. The same
 buttons, tooltips, local mute marks and speaking indicators appear in the island's Online Oogas and Contributing Oogas. A microphone
 held on another device stays under that device's control. Local mutes keep measuring the voice, as on the island, and
