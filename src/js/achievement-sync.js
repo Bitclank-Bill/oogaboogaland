@@ -48,7 +48,8 @@
     s.busy = false;
     if (status === 409 && data.error === "early") { s.busy = true; setTimeout(() => report(s, parts), data.wait + SLACK_MS); return; }
     if (status !== 200) { if (sitting === s) drop(); s.lost = true; emit({ kind: "lost" }); return; }
-    const steps = progress[s.a.id] ||= {}, full = A.full(s.a), whole = data.parts === full && steps[s.step] !== full;
+    // (an opening alone makes no step whole: one answered whole was done before, its progress not yet read here)
+    const steps = progress[s.a.id] ||= {}, full = A.full(s.a), whole = parts > 1 && data.parts === full && steps[s.step] !== full;
     s.kept = steps[s.step] = data.parts;
     if (data.at !== null) earned.set(s.a.id, data.at);
     emit(whole ? { kind: "step", id: s.a.id, step: s.step, done: data.done, at: data.at, fresh: data.fresh } : null);
