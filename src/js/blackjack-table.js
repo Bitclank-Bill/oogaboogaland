@@ -958,7 +958,7 @@
         if (due && secs !== shownSeconds) { shownSeconds = secs; timerNum.textContent = secs + "s"; timerBar.style.transform = "scaleX(" + (left/span).toFixed(2) + ")"; }
       }
       if (link && link.state !== lastLink) { lastLink = link.state; if (lastLink !== "live") busy = chosen = false; paint(); }
-      if (!document.hidden && Date.now() >= lastPoll && offered() && !polling) {
+      if (!document.hidden && !BL.net.idle && Date.now() >= lastPoll && offered() && !polling) {
         lastPoll = Date.now() + 60000; poll();
       }
     };
@@ -966,9 +966,14 @@
       polling = true;
       const who = presence(), roof=roofDirectory && !!who, start=roof ? R.TABLES : 0, end=roof ? places.length : R.TABLES;
       try {
-        const res = await fetch("/api/games/blackjack" + (roof ? "?seating=high-rollers" : who ? "?seating=1" : ""));
-        if (!res.ok) throw new Error("directory unavailable");
-        const data = await res.json(); if (dead || who !== presence() || roof !== (roofDirectory && !!who) || !data.venues || !offered()) return;
+        // (the island's room reads the hall's for everyone in it, room-feeds.js)
+        let data = roof ? null : await BL.roomFeeds?.read("blackjack", 45000);
+        if (!data) {
+          const res = await fetch("/api/games/blackjack" + (roof ? "?seating=high-rollers" : who ? "?seating=1" : ""));
+          if (!res.ok) throw new Error("directory unavailable");
+          data = await res.json();
+        }
+        if (dead || who !== presence() || roof !== (roofDirectory && !!who) || !data.venues || !offered()) return;
         for (let i = start; i < end; i++) {
           const state = data.venues[places[i].name || "blackjack-"+(i+1)];
           const wasHosted = !!summaries[i]; lobby[i] = state || null;

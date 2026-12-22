@@ -15,6 +15,7 @@ import { handleApi } from "./api.js";
 import { handleCharacterRepos, scanInstallations } from "./character-repos.js";
 import { handleCharacterModeration, pruneCharacterReports } from "./character-moderation.js";
 import { handleChats } from "./chats.js";
+import { syncChatHosts } from "./chat-host-roster.js";
 import { handleEquipment, handleEquipmentCatalog, handleEquipmentHat, handleWardrobeCatalog } from "./equipment.js";
 import { handleKeepProgress } from "./keep-progress.js";
 import { handleShipWars } from "./shipwars.js";
@@ -174,6 +175,10 @@ export default {
   // Daily: expired sessions are already refused on read; this keeps the table from growing. Tess's kept questions
   // go 90 days after they were last asked; review notices and dropout reports a week after they came.
   async scheduled(controller, env, ctx) {
+    if (controller.cron === "3,13,23,33,43,53 * * * *") {
+      ctx.waitUntil(syncChatHosts(env));
+      return;
+    }
     if (controller.cron === "*/2 * * * *") {
       ctx.waitUntil(scanInstallations(env));
       return;

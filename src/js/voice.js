@@ -714,9 +714,11 @@
         await pc.setLocalDescription(offer); valid();
         await gathered(pc, config !== ICE); valid();
         const pub = await api("publish", { sdp: pc.localDescription.sdp, mid: tx.mid }, token); valid();
-        await pc.setRemoteDescription(pub.sessionDescription); valid();
+        await pc.setRemoteDescription(pub.dtx ? BL.voiceQuiet.ask(pub.sessionDescription) : pub.sessionDescription); valid();
         const own = pc;
         await connected(pc).catch((err) => { if (pubPc === own) unreached(was); throw err; }); valid();
+        // Nobody can pull this microphone until the room is told it is live, below.
+        if (pub.dtx) { await BL.voiceQuiet.prime(tx.sender, audio, sendTrack); valid(); }
         watch(pc);
         await api("live", null, token); valid();
         return;

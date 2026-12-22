@@ -1,6 +1,6 @@
 // Hosted chats from the island's own page (docs/ooga-chat-hosts.md): the list, starting one, a chat's socket and its
 // media, each from the island session. Ooga Chat reaches the same chats through the bridge (chat-bridge.js), so the
-// list, the rules and each chat's object are one. ChatDirectory checks the hosting allowlist on each start; the
+// list, the rules and each chat's object are one. ChatDirectory checks host access on each start; the
 // principal handed to a chat is the island's own (`ob_<GitHub id>`), so a chat tells it apart from an Ooga Chat one.
 //   GET  /api/chats                 the live chats, through a short edge cache
 //   POST /api/chats                 start one: `{ title, zone }`
