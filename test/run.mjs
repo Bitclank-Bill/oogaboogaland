@@ -23159,15 +23159,22 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       for (let i = 0; i < 6; i++) stride(0);
       airLegs = quiet && z > launchZ + 1 && lion.pet.z > z && !even(pet) && !even(lion.pet);
       driver.stop();
-      // Returning from solo flight omits the pet pose, even if the pilot still wears the pack.
       rec.body = rec.login = "getfoxy"; rec.jet = 5; rec.jetFuel = .6;
       rec.visual = new Int16Array(BL.crew.VISUAL_SIZE); rec.visualBody = true; rec.visualAt = BL.net.serverNow();
-      rec.visual[17] = 1300; rec.pet = [rec.x, 2, rec.z, 0, 0];
+      rec.visual[17] = 1300; rec.visual[22] = 100; rec.y = 3; rec.pet = [rec.x, 2, rec.z, 0, 0];
       observer.update(dt);
       const small = observer.body(id).pet, flying = small.remoteFlight && small.pack.visible && small.flame.visible;
-      rec.pet = null; rec.visual[17] = 0; rec.jet = 1;
+      // The pet coasts, then walks while the pilot is still hovering. Take off again before returning.
+      rec.jet = 3; rec.pet[0] += .5; rec.pet[1] = 1; observer.update(dt);
+      const coast = even(small) && !small.flame.visible;
+      rec.visual[22] = 0; rec.pet[0] += .5; rec.pet[1] = 0; observer.update(dt);
+      const walking = !even(small) && small.remoteFlight;
+      rec.visual[22] = 100; rec.jet = 5; rec.pet[0] += .5; rec.pet[1] = 1; observer.update(dt);
+      const relaunched = even(small) && small.flame.visible;
+      // Return to the grounded pilot. Returning to an airborne pilot can light the ordinary follower pack.
+      rec.pet = null; rec.visual[17] = rec.visual[22] = 0; rec.jet = 1; rec.y = 0;
       observer.update(dt);
-      remoteReturn = flying && !small.remoteFlight && !small.remote && !small.flame.visible;
+      remoteReturn = flying && coast && walking && relaunched && !small.remoteAir && !small.remoteFlight && !small.remote && !small.flame.visible;
     } finally { BL.net.remotes.delete(id); observer.dispose(); }
     return { riding, gait, circled, resumed, maxStep, stayedDown, climbed, descended, flies, fitted, belted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
       snappedSafely, relocated, smallUnchanged: !small.pet.running, leglessUnchanged: !legless.pet.running, remoteSprint, remoteWalk, remoteGap, remoteReturn, airLegs };
@@ -23188,7 +23195,7 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     out.caughtByRunning && out.easedToWalk && out.graceBeforeSnap && out.gaveItTime && out.snappedSafely && out.relocated && out.smallUnchanged && out.leglessUnchanged, JSON.stringify(out));
   record("hub large pet run: an observer sees the run and return to walking from sampled remote poses alone",
     out.remoteSprint && out.remoteWalk && out.remoteGap < 3 && out.airLegs, JSON.stringify(out));
-  record("hub large pet run: ending solo flight clears the observer’s pet flight state and flame",
+  record("hub large pet run: an observer sees solo flight, walking under a hovering owner and a clean return",
     out.remoteReturn, JSON.stringify(out));
 } };
 const hubPetRides = { name: "hub pet rides", why: "regression: a dog leaving a body at rest hopped to the lying body's heel spot, landed on the cloth and stood stuck at its edge, on the owner's page and every other", run: async (b) => {
@@ -40407,10 +40414,13 @@ const studioPlaces = { name: "studio places", why: "playthrough: the studio is w
     step(1); tap("j"); step(.4); key(" "); step(.7);
     const p = c.pet, y = c.root.position.y, fuel = c.jetFuel;
     tap("p"); key("w"); step(.5); key("w", false);
+    const aloft = () => BL.crew.visualState(c)[22] === 100 && p.reptile.legs.every(l => !l.hip.quaternion && !l.knee.quaternion && !l.foot.quaternion);
+    const lifted = aloft();
     const parked = !!p.solo?.flight && p.drive[1] > c.hop && c.hop > 1 && c.root.position.y === y
       && c.jetFuel < fuel && p.flame.visible && c.jet.flame.visible
       && p.pack.jetFuel.visible && p.pack.jetFuel.scale.y === c.jet.node.jetFuel.scale.y;
-    key(" ", false); step(.3);
+    key(" ", false); key("d"); step(.3); key("d", false);
+    const coast = aloft() && p.solo.hop > 0;
     const idle = c.jetFuel;
     step(.2);
     const hover = c.jetFuel < idle && c.root.position.y === y && !p.flame.visible;
@@ -40421,8 +40431,11 @@ const studioPlaces = { name: "studio places", why: "playthrough: the studio is w
       && !p.pack.jetFuel.visible && !c.jet.node.jetFuel.visible;
     step(3);
     const held = !c.hop && p.solo?.hop === 0 && !c.jetFuel && !note.hidden && note.textContent.includes("Return to Ooga");
+    const phase = p.reptile.phase;
+    key("w"); step(.2); key("w", false);
+    const walking = BL.crew.visualState(c)[22] === 0 && p.reptile.phase > phase && p.reptile.legs.every(l => l.hip.quaternion);
     note.click(); step(.2);
-    return { parked, hover, resumed, falling, held, returned: !p.drive && note.hidden };
+    return { parked, lifted, coast, hover, resumed, falling, held, walking, returned: !p.drive && note.hidden };
   })()`);
   record("studio places: a small pet shares hover fuel, falls with the pilot at empty and keeps control until return",
     Object.values(shared).every(Boolean), JSON.stringify(shared));
@@ -40975,6 +40988,20 @@ const cleanroomAirlock = { name: "cleanroom airlock", why: "playthrough: an Ooga
     return { before, there, gone }; })()`);
   record("cleanroom airlock: another player on the lab floor is suited with their pet held up on the deck, and once they leave neither their suit nor their pet's hold is kept",
     !peer.before.body && peer.there.body && peer.there.suited === peer.before.suited + 1 && peer.there.holds === peer.before.holds + 1 && !peer.gone.body && peer.gone.suited === peer.before.suited && peer.gone.holds === peer.before.holds, JSON.stringify(peer));
+  // Regression: a leg whose knee bends is a thigh with the rest hung from it, which the suit once put out of sight as it
+  // walked. The lowest thing drawn of either leg, frame by frame, as one walks across the lab floor.
+  const stride = await b.evaluate(`(() => { const B = __ooga, N = BL.net, id = 990138, at = { id, login: "lab-walker", display: "Lab walker", body: "mhodl", bodyKind: "ooga", bodyName: "mhodl", zone: N.state.zone, poseZone: N.state.zone, x: -12, y: 0, z: -20, yaw: Math.PI };
+    N.remotes.set(id, at); B.advance(1, 1 / 30);
+    const p = BL.remotePlayers.body(id).parts, v = new Float32Array(3); let bent = 0, high = 0;
+    const low = (n) => { let y = Infinity; if (!n.visible) return y; const g = n.geometry; if (g) for (let i = 0; i < g.verts.length; i += 3) { BL.math.mat4.transformPoint(v, n.world, g.verts[i], g.verts[i + 1], g.verts[i + 2]); y = Math.min(y, v[1]); } for (const c of n.children) y = Math.min(y, low(c)); return y; };
+    for (let k = 0; k < 45; k++) { at.z -= 0.09; B.advance(1 / 30, 1 / 30); BL.scene.updateWorld(BL.scenes.cleanroom.root); if (p.shinR.visible || p.shinL.visible) bent++; high = Math.max(high, Math.min(low(p.legR), low(p.legL))); }
+    // Sat down, the leg is one mesh with up along its own z: what faces the floor is the sole, from the heel to the toes.
+    const suit = B.cleanroom.suit, sole = BL.cleanroomSuit.TONE.sole.join(); suit.restore(); BL.bodyFrameV2.poseSeatedLegs(p, "seated"); suit.paint();
+    const g = p.legR.geometry, up = (f) => f.i.reduce((sum, i) => sum + g.verts[i * 3 + 2], 0) / f.i.length, floor = Math.min(...g.faces.map(up)), under = g.faces.filter((f) => up(f) < floor + 0.01);
+    const seated = { under: under.length, sole: under.filter((f) => Array.from(f.color).join() === sole).length }; suit.restore();
+    N.remotes.delete(id); B.advance(0.2, 1 / 30); return { bent, high: +high.toFixed(2), seated }; })()`);
+  record("cleanroom airlock: another player walking the lab floor on bending knees has a suited foot on or near it at every step, and sat down the underside of it is all sole",
+    stride.bent > 10 && stride.high < 0.15 && stride.seated.under > 0 && stride.seated.sole === stride.seated.under, JSON.stringify(stride));
 } };
 const cleanroomSealed = { name: "cleanroom sealed", why: "rule: the lab floor is reached only through the gowning room: with the air shower shut nothing walks from the viewing deck to the floor, and with it open the floor opens", run: async (b) => {
   const r = await b.evaluate(`(() => { const CM = BL.cleanroomModels, G = CM.GATES, L = CM.LAYOUT;
