@@ -239,7 +239,7 @@
     const pet = c.pet, t = code >= 1600 ? code - 1600 : code - 1400;
     pet.remoteFlight = !!pet.remote && code === 1300;
     pet.remoteRide = !!pet.remote && t >= 0 && t <= 100 && rideable(pet);
-    pet.remoteAir = pet.remoteRide && visual[22] === 100;
+    pet.remoteAir = (pet.remoteRide || pet.remoteFlight) && visual[22] === 100;
     if (!pet.remoteRide) { c.root.poseOffset = null; return; }
     pet.remoteMix = pet.warm ? mix : 1;
     pet.remoteMount = c.root.poseOffset !== pet.rider ? t / 100 : lerp(pet.remoteMount, t / 100, mix);
@@ -325,8 +325,8 @@
     node.rotation.y = p.heading; node.rotation.z = 0;
     // Air travel is not a stride. Let go of planted feet before posing the legs,
     // so a turn in flight cannot pull the reptile's knees back to the ground.
-    const lifted = p.mount ? cave.hop > 0 : p.remoteAir;
-    if ((p.mount || p.remoteRide) && p.pack.visible && (lifted || p.flame.visible)) {
+    const lifted = p.drive ? (p.solo || cave).hop > 0 : p.remoteAir;
+    if (p.pack.visible && (lifted || p.flame.visible)) {
       if (p.reptile) BL.reptileGait.release(p.reptile);
       if (node.legs) {
         const gait = BL.crew.QUAD_GAIT;
