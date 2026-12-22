@@ -371,7 +371,7 @@
       return !solids||solids.segmentClear(ax,y+1e-5,az,bx,y+1e-5,bz,r,h-1e-5)||solids.escapeSegmentClear(ax,y+1e-5,az,bx,y+1e-5,bz,r,h-1e-5);
     };
     const shared={
-      headCeiling:()=>interiors?.active?.room.ceiling??Infinity,
+      headCeiling:(x,z,feet)=>{const room=interiors?.active?.room;return room?.ceilingAt?.(x,z,feet)??room?.ceiling??Infinity;},
       tomatoContact:(x,y,z,p)=>seatRoom()?.tomatoContact(x,y,z,p,avatar.camp.seat),
       onTomatoImpact:p=>{if(!seatRoom())return;for(let i=0;i<7;i++){const a=i*Math.PI*2/7;fx.spawnParticle(splatGeometry,p.x,p.y,p.z,Math.cos(a)*1.8,.8+(i%3)*.3,Math.sin(a)*1.8,.4,3,5,interiors.groundAt(p.x,p.z,interiors.active.room.layered?p.y:undefined)+.06);}},
       outsideActors:()=>remotes?remotes.actors():[],outsideActorHeight:BL.remotePlayers.BODY_HEIGHT,
@@ -383,13 +383,16 @@
     crew.wearJetpack(avatar,BL.hubModels.jetpack(),BL.hubModels.jetFlame());
     const localOffset=rec=>{
       const room=studioRoom(),assigned=BL.net.state.studio?.seats;
-      if(!room||!assigned||rec.zone!==room.id||rec.poseZone&&rec.poseZone!==room.id)return null;
+      if(!room||rec.zone!==room.id)return null;
+      if(rec===BL.net.state.self)return crew.player?.camp?.seat?.roomOffset;
+      if(!assigned||rec.poseZone&&rec.poseZone!==room.id)return null;
       // A pose can arrive before the next occupancy snapshot, in either direction.
       const gait=rec.visual?.[17];
       if(gait&&gait!==1002&&!(gait>=1100&&gait<=1199))return null;
       for(let i=0;i<assigned.length;i++)if(assigned[i].id===rec.id)return room.seats[assigned[i].seat]?.roomOffset;
       return null;
     };
+    BL.net.state.localOffset=localOffset;
     remotes=BL.remotePlayers.create({root,crew,fx,unarmed:true,localOffset,visible:rec=>rec.zone===voiceZone()&&(!entrance||entrance.phase==="done")});
     footsteps=BL.footsteps.create(null, footSurface);
     document.addEventListener("focusin",sheetFocus,{signal:ctx.signal});
@@ -784,6 +787,7 @@
   };
   const leave=()=>{
     world.pilot=pilot.player?pilot.player.traits.name:null;
+    BL.net.state.localOffset=null;
     unsubscribeAccount();unsubscribeAccount=null;BL.net.setBody(null);BL.net.setZone("scene-transition");
     leaveSnacks();program?.dispose();program=null;aimButton=studioProgram=null;
     document.removeEventListener("focusin",sheetFocus);remotes.dispose();remotes=null;footsteps.dispose();footsteps=null;

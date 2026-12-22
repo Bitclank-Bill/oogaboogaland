@@ -69614,10 +69614,11 @@ const dsbStudioCheckpoint = {name:"dsb studio checkpoint",why:"playthrough: Stud
   record("Studio: the bottom action is touch-only and closed panels cannot scroll the scene",viewport.action===coarse&&viewport.bodyHeight<=viewport.height&&viewport.stageTop===0,JSON.stringify(viewport));
   const routes=await b.evaluate(`(()=>{const B=__ooga,D=B.dsb,R=D.interiors.active.room,A=D.avatar,
     clear=(a,b)=>D.interiors.walkable(a[0],a[1],b[0],b[1],R.groundAt(...a),2,A);
-    return {left:R.jukeboxAt.x<0,landing:clear([0,18],[5,18])&&clear([5,18],[5,21]),corridor:clear([0,17],[0,8.5]),
+    const cap=y=>B.crew.headCeiling({powered:true,traits:{power:2},baseY:1,root:{position:{x:-17,y:y+1,z:-15}}});
+    return {loft:Math.abs(cap(0)-7.58)<.001,bedroom:Math.abs(cap(8.1)-12.39)<.001,left:R.jukeboxAt.x<0,landing:clear([0,18],[5,18])&&clear([5,18],[5,21]),corridor:clear([0,17],[0,8.5]),
       lounge:clear([0,8.5],[13.5,8.5])&&clear([13.5,8.5],[12.5,6.8]),stairs:clear([-21.25,11.5],[-21.25,-11]),
       seats:R.seats.every(s=>clear([s.walkAt.x,s.walkAt.z],[s.walkAt.x,s.walkAt.z]))};})()`);
-  record("Studio: decorative jukebox, open landing, corridor, lounge and loft approaches stay clear",Object.values(routes).every(Boolean),JSON.stringify(routes));
+  record("Studio: layered headroom, decorative jukebox, open landing, corridor, lounge and loft approaches stay clear",Object.values(routes).every(Boolean),JSON.stringify(routes));
   // Capture what a real sit sends, including the fitted body. Check the same envelopes
   // with the production Room policy, then play the assigned poses on the other page.
   const trips=await b.evaluate(`(()=>{
@@ -69632,6 +69633,15 @@ const dsbStudioCheckpoint = {name:"dsb studio checkpoint",why:"playthrough: Stud
         events.length=0;B.pilot.action();
         const p=A.root.position,pose=events[1],row={id:s.studioId,pose,claim:events[2],sit:A.camp.seat===s&&s.sitter===A&&events[0]==="flush"};
         if(!row.sit){trips.push(row);break;}
+        const state=BL.net.state,other=R.seats[(s.studioId+2)%R.seats.length],o=other.roomOffset;
+        state.self={...pose,zone:R.id};
+        const distance=()=>BL.zoneMap.distance(state.self,remote,state.localOffset);
+        Object.assign(remote,{x:p.x+1,y:p.y-A.baseY,z:p.z});
+        state.studio.seats=[];
+        row.range=Math.abs(distance()-1)<.001;
+        Object.assign(remote,{x:other.x+o.x,y:other.floor+o.y,z:other.z+o.z});
+        state.studio.seats=[{id,seat:other.studioId}];
+        row.range&&=Math.abs(distance()-Math.hypot(other.x-p.x,other.floor-(p.y-A.baseY),other.z-p.z))<.001;
         Object.assign(remote,pose);N.remotes.set(id,remote);
         BL.net.state.studio.seats=[{id,seat:s.studioId}];D.remotes.update(1);
         const q=D.remotes.body(id).root.position,actor=D.remotes.actors().find(a=>a.id===id);
@@ -69644,13 +69654,13 @@ const dsbStudioCheckpoint = {name:"dsb studio checkpoint",why:"playthrough: Stud
     }finally{N.remotes.delete(id);BL.net=N;D.remotes.update(1/60);}
   })()`);
   const {studioSeatAllowed,studioSeats,parseStudioCommand}=await import("../worker/src/studio-policy.js");
-  const bad=trips.filter(({id,pose,claim,sit,mirror,stand},index)=>{
+  const bad=trips.filter(({id,pose,claim,sit,mirror,stand,range},index)=>{
     const p={...pose,zone:layout.id,body:"visitor"},a=studioSeats[index];
-    return !sit||!mirror||!stand||id!==index||parseStudioCommand(claim)?.seat!==id
+    return !sit||!mirror||!stand||!range||id!==index||parseStudioCommand(claim)?.seat!==id
       ||Math.hypot(p.x-a.x,p.z-a.z)>.75||!studioSeatAllowed(p,id,[])
       ||studioSeatAllowed(p,id,[{...p,studioSeat:id}])||studioSeatAllowed({...p,x:a.x+4},id,[]);
   });
-  record("Studio: every audience, lounge and stage seat claims, mirrors, excludes a second sitter and releases safely",trips.length===39&&!bad.length,JSON.stringify(bad.slice(0,3)));
+  record("Studio: every audience, lounge and stage seat claims, mirrors, measures local distance, excludes a second sitter and releases safely",trips.length===39&&!bad.length,JSON.stringify(bad.slice(0,3)));
   await b.evaluate('__ooga.pilot.navigate({position:{x:0,y:1.4,z:17},yaw:0,pitch:.12,dist:3})');
   await b.send("Input.dispatchKeyEvent",{type:"keyDown",key:"w",code:"KeyW"});await step();await b.send("Input.dispatchKeyEvent",{type:"keyUp",key:"w",code:"KeyW"});
   await tap("#act");await step();await step();

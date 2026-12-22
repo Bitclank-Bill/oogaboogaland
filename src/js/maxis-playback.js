@@ -114,11 +114,11 @@
     const lag=q("[data-lag]"),loss=q("[data-loss]");
     const interrupt=()=>{revision++;hold=retry=false;video.playbackRate=1;};
     const stop=()=>{
-      interrupt();sync=null;join.textContent="Join late";
+      interrupt();auto=false;sync=null;join.textContent="Join late";
       link.disabled=host.disabled=true;link.textContent="Disconnect";host.textContent="Drop host";drift.textContent="";
     };
     stop();
-    const reset=()=>{stop();clear();auto=false;};
+    const reset=()=>{stop();clear();};
     const command=(time,playing)=>{
       hold=false;
       if(sync&&sync.connected){video.playbackRate=1;sync.anchor(performance.now(),time,playing);}
