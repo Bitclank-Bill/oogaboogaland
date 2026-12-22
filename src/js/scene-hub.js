@@ -14224,10 +14224,16 @@
         if (claimed) add(claimed.kind, claimed.spec.name, sign.room, "Landmarks", "underground", "Door sign " + code);
         else {
           const site = headquarters.mainRooms.sites.get(sign.room);
+          const occupied = site && !site.expiresAt && !site.daysAway;
           const label = site ? site.owner + (site.expiresAt ? " (reserved)" : site.daysAway ? " (open)" : "") : headquarters.mainRooms.open(sign.room) ? "Open" : "";
-          add("bunk-" + code, label ? label + " · " + code : code, sign.room, "Bunk rooms", "bunk", "Look for " + (site && !site.expiresAt && !site.daysAway ? site.owner : code) + " on the sign above the doorway.");
+          add("bunk-" + code, label ? label + " · " + code : code, sign.room, "Bunk rooms", "bunk", "Look for " + (occupied ? site.owner : code) + " on the sign above the doorway.");
+          const point = points[points.length - 1];
+          point.bunk = occupied ? "occupied" : site?.expiresAt ? "reserved" : "vacant";
+          if (occupied) point.shortLabel = site.owner;
         }
       }
+      // Give named rooms first choice of label space and keep empty beds together at the end of the list.
+      points.sort((a, b) => Number(a.bunk === "vacant") - Number(b.bunk === "vacant"));
       for (const p of points) p.layer = lower ? "basement" : "hq";
     }
     return points;

@@ -24206,6 +24206,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       M.step(-1, room.entrance, room.floor);
       const level = room.basement ? "hq-basement" : "hq", hub = BL.scenes.hub;
       const revision = hub.navigationFloorRevision(level);
+      const mappedRoom = () => hub.navigationFloor(level).find(p => p.x === room.x && p.z === room.z && p.icon === "bunk");
       const defaults = !card.hidden && main.dataset.action === "copy";
       custom = true;
       await M.refresh();
@@ -24215,8 +24216,9 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       await M.refresh();
       // The live pilot can take a frame elsewhere while a response body resolves.
       M.step(-1, room.entrance, room.floor);
+      const reserved = mappedRoom();
       const mapped = hub.navigationFloorRevision(level) !== revision &&
-        hub.navigationFloor(level).some(place => place.label.startsWith(owner + " (reserved)"));
+        reserved?.bunk === "reserved" && reserved.label.startsWith(owner + " (reserved)");
       const held = M.sites.get(room), y = held.plate.position.y, top = sign.position.y + sign.geometry.roomLifehashSign.board[4];
       const above = y > sign.position.y && Math.abs((room.ceiling - y) - (y - top)) < 1e-6 && !held.group &&
         held.plate.geometry.roomLifehashSign.owner === owner && held.plate.children.length === 5;
@@ -24234,10 +24236,16 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       await M.refresh(); M.step(-1, room, room.floor);
       document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
       const persistent = !card.hidden && !release.hidden && card.querySelector("time").textContent === "10:00";
-      release.click(); await new Promise(resolve => setTimeout(resolve, 0));
+      // The action reads the reply and refreshes both room feeds before enabling the buttons again.
+      const act = async button => {
+        button.click();
+        for (let i = 0; i < 60 && button.disabled; i++) await new Promise(resolve => setTimeout(resolve, 0));
+        if (button.disabled) throw new Error("Room action did not finish");
+      };
+      await act(release);
       M.step(-1, room, room.floor);
-      const free = !card.hidden && release.hidden && M.open(room) && main.dataset.action === "reserve" && !lower.privateRoom;
-      main.click(); await new Promise(resolve => setTimeout(resolve, 0));
+      const free = mappedRoom()?.bunk === "vacant" && !card.hidden && release.hidden && M.open(room) && main.dataset.action === "reserve" && !lower.privateRoom;
+      await act(main);
       M.step(-1, room, room.floor);
       const restarted = !release.hidden && card.querySelector("time").textContent === "60:00" && lower.privateRoom;
       rooms = [{ key, owner: "other", expiresAt: now + 3600 }];
@@ -24249,11 +24257,11 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       await M.refresh();
       const site = M.sites.get(room);
       await M.refresh();
-      const stable = bedding() && site.plate.geometry.roomLifehashSign.owner === owner && reopenedCard &&
+      const stable = mappedRoom()?.bunk === "occupied" && bedding() && site.plate.geometry.roomLifehashSign.owner === owner && reopenedCard &&
         site === M.sites.get(room) && !!site.group.parent && !held.plate.parent && door.node === sign && !sign.visible;
       rooms = [{ key, owner: "away", layout, daysAway: 32 }];
       await M.refresh(); M.step(-1, room.entrance, room.floor);
-      const reopened = sign.visible && M.open(room) && main.dataset.action === "reserve" && card.textContent.includes("32 days");
+      const reopened = mappedRoom()?.bunk === "vacant" && sign.visible && M.open(room) && main.dataset.action === "reserve" && card.textContent.includes("32 days");
       const sleeper = __ooga.crew.list.find(c => c.bedroll && c.state === "sleeping" && !c.puppet);
       if (sleeper) {
         rooms = [{ key, owner: BL.characters.ownerOf(sleeper.traits.name), expiresAt: now + 3600 }];
@@ -26712,12 +26720,18 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
       const quietMap = await b.evaluate('!document.getElementById("minimap-show-places").checked && !document.getElementById("minimap-show-players").checked');
       await tap(places);
       await tap(players);
+      // The driven Ooga can wake inside HQ, which opens Map filtered to the current floor.
+      const allFloors = async () => {
+        if (await b.evaluate('__ooga.minimap.debug.layer !== "all"')) await tap('#minimap-layers [data-map-layer="all"]');
+      };
+      await allFloors();
       await tap('#minimap-places [data-place="basement"]');
       const selected=await b.evaluate(`document.querySelector('#minimap-places [data-place="basement"]').getAttribute("aria-pressed")==="true"&&document.getElementById("minimap-card-title").textContent==="B1"`);
       await tap("#minimap-card-a");
       const guided=await b.evaluate(`(BL.destinationMap.update(),!document.getElementById("minimap-full").open&&!document.getElementById("destination-waypoint").hidden&&!__ooga.pilot.looking)`);
       await tap("#destination-waypoint-stop");
       await b.evaluate(`document.getElementById("destination-hud").click()`);
+      await allFloors();
       await tap('#minimap-places [data-place="repos"]');
       await tap("#minimap-card-b");
       const viewed=await b.evaluate(`(BL.destinationMap.update(),__ooga.pilot.looking&&!document.getElementById("destination-return").hidden)`);
