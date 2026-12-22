@@ -139,7 +139,9 @@
   // A scene with `ghost(cave, on)` (the hub, npc-ghosts.js) keeps the crew's copy on its own track instead: never
   // sent away nor marked `remoteControlled`, only drawn as a ghost while the remote body stands beside it.
   // `unarmed` is a place with no weapons: however a body's last pose reads, it shows neither club nor gun there.
-  const create = ({ root, crew = null, fx = null, player = null, posed = null, worldY = null, visible = sameZone, shortlist = null, hide = null, createGorilla = null, hideGorilla = null, ghost = null, unarmed = false, cloudSeat = null, cloudsShown = null }) => {
+  // An interior can present the same shared seat in a different layout. Apply
+  // its translation before easing so body, collisions and nameplate agree.
+  const create = ({ root, crew = null, fx = null, player = null, posed = null, localOffset = null, worldY = null, visible = sameZone, shortlist = null, hide = null, createGorilla = null, hideGorilla = null, ghost = null, unarmed = false, cloudSeat = null, cloudsShown = null }) => {
     const net = BL.net;
     // (Node's checks make pools with no document to measure in.)
     if (!nameFont && !plateQueued && typeof document !== "undefined" && typeof getComputedStyle === "function") {
@@ -268,10 +270,10 @@
       const height = BL.crew.bodyHeightOf(cave);
       cave.sleepParts = { armRX: parts.armR.position.x, armLX: parts.armL.position.x, headX: parts.head.position.x, headY: parts.head.position.y, headZ: parts.head.position.z };
       addChild(root, cave.root);
-      cave.baseY = cave.root.position.y; cave.bodyHeight = height; cave.jetFuel = 1; cave.hopV = 0;
+      cave.baseY = cave.root.position.y; cave.visualHeight = height; cave.bodyHeight = BL.crew.PLAY_BODY.height; cave.bodyRadius = BODY_RADIUS; cave.jetFuel = 1; cave.hopV = 0;
       cave.attachCompanion = () => {
         // The shared terrain queries read the owner's standing envelope and passenger origin.
-        cave.bodyRadius = BL.crew.bodyRadiusOf(cave); cave.hop = 0;
+        cave.hop = 0;
         cave.riding = { support: null, outside: null, x, y: y + cave.baseY, z };
         pets.attach(cave);
         // Detached from the sightHidden root, and as late to the outline registry as the body it follows.
@@ -305,8 +307,9 @@
     };
     const build = (rec) => {
       // A land's areas report from their own middles (zone-map.js `offsetOf`); this scene's coordinates add it back.
-      const o = BL.zoneMap.offsetOf(rec.poseZone || rec.zone), rx = rec.x + o.x, rz = rec.z + o.z;
-      const ry = worldY ? worldY(rx, rec.y, rz) : rec.y;
+      const o = BL.zoneMap.offsetOf(rec.poseZone || rec.zone), shift = localOffset && localOffset(rec);
+      const rx = rec.x + o.x - (shift ? shift.x : 0), rz = rec.z + o.z - (shift ? shift.z : 0);
+      const y = rec.y - (shift ? shift.y : 0), ry = worldY ? worldY(rx, y, rz) : y;
       const gorilla = rec.bodyKind === "gorilla" || rec.body.startsWith("gorilla:");
       const decoded = rec.bodyName || (gorilla ? rec.body.slice(8) : rec.body);
       // Claims are case-insensitive; scene maps use the contributor's canonical handle.
@@ -317,7 +320,7 @@
       const motion = gorilla ? { walkPhase: NaN, walkGait: "knuckle", climb: 0, climbStride: 0, climbDirection: 0, climbSide: 0, swim: 0, lab: false, labRunIn: false, office: false, officeRise: 0, climbApproach: 0, climbLean: 0, haul: NaN, haulTop: 0, dragging: false, throwProgress: 0 } : null;
       if (gorilla) { cave.root.sightHidden = true; addChild(root, cave.root); }
       // Its hip over its feet is the body's own (`cave.baseY`), which a worn height moves (character-wardrobe.js).
-      const entry = { id: rec.id, body: rec.body, name, gorilla, cave, motion, get baseY() { return gorilla ? 0 : this.cave.baseY; }, get height() { return gorilla ? 0 : this.cave.bodyHeight; }, top: NaN, dTop: 0,
+      const entry = { id: rec.id, body: rec.body, name, gorilla, cave, motion, get baseY() { return gorilla ? 0 : this.cave.baseY; }, get height() { return gorilla ? 0 : this.cave.visualHeight; }, top: NaN, dTop: 0,
         fuelTarget: 1, fuelTime: 0,
         // The walk's step from the last sample, when it came and how fast it turned since the one before.
         gaitAt: NaN, gaitPhase: 0, gaitRate: 0, puff: 0, puffs: -1, jetNode: null, jetFlame: null, swing: 0, shotAt: -Infinity, lastHeld: 0, lastMode: 0, lastMelee: 0, sampleAt: 0, sampleSwap: 0, sampleSwapIndex: 0, x: rx, y: ry, z: rz, yaw: rec.yaw, phase: 0, hidden: null, hiddenOverride: null, ghosted: null, label: "", labelW: 0,
@@ -449,11 +452,12 @@
       const cave = entry.cave, parts = cave.parts, rocket = !jet && !!(rec.signature & 128) && !!cave.traits.footRockets;
       if (!entry.jetNode) {
         if (!jet && !owned && !rocket) return;
-        entry.jetNode = parts.jetpack || BL.crew.jetpackNode(cave.root, cave.traits.height, 0, BL.hubModels.jetpack(), BL.hubModels.jetFlame());
-        entry.jetFlame = parts.jetpack ? parts.jetFlame : entry.jetNode.children[0];
+        const builtIn = BL.crew.builtInJetpack(cave);
+        entry.jetNode = builtIn ? parts.jetpack : BL.crew.jetpackNode(cave.root, cave.traits.height, 0, BL.hubModels.jetpack(), BL.hubModels.jetFlame());
+        entry.jetFlame = builtIn ? parts.jetFlame : entry.jetNode.children[0];
         cave.presentationJet = { node: entry.jetNode, flame: entry.jetFlame, power: 0 };
         // Seated on a modelled back as its own page seats it, so what is slung beside it hangs alike.
-        if (!parts.jetpack) BL.crew.seatJetpack(cave, entry.jetNode, BL.hubModels.jetpack(), cave.presentationJet);
+        if (!builtIn) BL.crew.seatJetpack(cave, entry.jetNode, BL.hubModels.jetpack(), cave.presentationJet);
       }
       const power = jet >> 1, flame = entry.jetFlame;
       cave.presentationJet.power = power;
@@ -712,6 +716,7 @@
         const rec = net.remotes.get(entry.id);
         if (!rec || rec.body !== entry.body || selected && !selected.includes(rec)) drop(entry);
       }
+      const eye = (player ? player() : crew?.player)?.root?.position;
       const k = 1 - Math.exp(-EASE * dt);
       let n = 0;
       for (const rec of selected || net.remotes.values()) {
@@ -752,8 +757,9 @@
           entry.x = entry.cave.root.position.x; entry.y = entry.cave.root.position.y - entry.baseY; entry.z = entry.cave.root.position.z;
         }
         entry.restPhase = restPhase;
-        const o = BL.zoneMap.offsetOf(rec.poseZone || rec.zone), rx = rec.x + o.x, rz = rec.z + o.z;
-        const ry = worldY ? worldY(rx, rec.y, rz) : rec.y;
+        const o = BL.zoneMap.offsetOf(rec.poseZone || rec.zone), shift = localOffset && localOffset(rec);
+        const rx = rec.x + o.x - (shift ? shift.x : 0), rz = rec.z + o.z - (shift ? shift.z : 0);
+        const y = rec.y - (shift ? shift.y : 0), ry = worldY ? worldY(rx, y, rz) : y;
         const far = Math.hypot(rx - entry.x, ry - entry.y, rz - entry.z) > SNAP;
         const t = far ? 1 : k;
         entry.dx = (rx - entry.x) * t;
@@ -768,6 +774,7 @@
         entry.cave.root.visible = visible(rec) && !(!entry.gorilla && crew && crew.player && crew.player.traits.name === entry.name);
         if (entry.gorilla) poseGorilla(entry, rec, dt);
         else {
+          BL.characterLoads?.view(entry.name, entry.cave.root.visible, entry.cave.root.position, eye);
           pose(entry, rec, dt);
           showJet(entry, rec, dt);
           showWeapon(entry, rec, dt);
@@ -885,6 +892,38 @@
         const near = Math.max(0, out.distance - PICK_MARGIN) / Math.hypot(dx, dy, dz);
         if (!clear(ox, oy, oz, ox + dx * near, oy + dy * near, oz + dz * near)) return missed(out);
       }
+      return true;
+    };
+
+    // Combat uses a closed, upright cylinder at the feet. Keep mesh picking
+    // for clicks. Intersect the unit ray's horizontal and vertical intervals,
+    // including vertical shots, grazes and shots starting inside a body.
+    const target = (out, ox, oy, oz, dx, dy, dz, maxDistance, clear) => {
+      const { height, radius } = BL.crew.PLAY_BODY, a = dx * dx + dz * dz;
+      let best = maxDistance, owner = null;
+      for (const entry of bodies.values()) {
+        const cave = entry.cave, node = cave.root;
+        if (entry.cloud || !node.visible || node.parent !== root) continue;
+        const p = node.position, x = ox - p.x, z = oz - p.z, y = oy - (p.y - (cave.baseY || 0));
+        const c = x * x + z * z - radius * radius;
+        let lo = 0, hi = best;
+        if (a > 0) {
+          const b = x * dx + z * dz, d = b * b - a * c;
+          if (d < 0) continue;
+          const r = Math.sqrt(d);
+          lo = Math.max(lo, (-b - r) / a); hi = Math.min(hi, (-b + r) / a);
+        } else if (c > 0) continue;
+        if (dy) {
+          const bottom = -y / dy, top = (height - y) / dy;
+          lo = Math.max(lo, Math.min(bottom, top)); hi = Math.min(hi, Math.max(bottom, top));
+        } else if (y < 0 || y > height) continue;
+        if (lo > hi || owner && lo === best) continue;
+        best = lo; owner = entry.pickOwner;
+      }
+      const near = Math.max(0, best - PICK_MARGIN);
+      if (!owner || clear && !clear(ox, oy, oz, ox + dx * near, oy + dy * near, oz + dz * near)) return missed(out);
+      out.owner = owner; out.node = owner.cave.root; out.distance = best;
+      out.x = ox + dx * best; out.y = oy + dy * best; out.z = oz + dz * best;
       return true;
     };
 
@@ -1143,7 +1182,7 @@
       out.x = entry.x; out.y = entry.y; out.z = entry.z;
       return true;
     };
-    const pool = { update, actors, pick, drawNames, measurePlate, liveGeometry, stats, setUnderlying, nameplate, plateTop, cloudSpots, cloudSpot, dispose, body: id => bodies.get(id)?.cave || null };
+    const pool = { update, actors, pick, target, drawNames, measurePlate, liveGeometry, stats, setUnderlying, nameplate, plateTop, cloudSpots, cloudSpot, dispose, body: id => bodies.get(id)?.cave || null };
     return pool;
   };
 

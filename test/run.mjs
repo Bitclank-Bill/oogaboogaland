@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { maxisRoom } from "../scripts/maxis-room.mjs";
 import { load as loadLectures } from "../scripts/lecture-check.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn, spawnSync } from "node:child_process";
@@ -4612,7 +4613,7 @@ const SCENE_FILES = [
   [/^(scene-race|racers)\.js$|^race-/, ["race"]], [/^(scene-drop|skydiver)\.js$|^drop-/, ["drop"]], [/^(scene-block\.js|block-)/, ["block"]],
   [/^(scene-orbit\.js|rocket)/, ["orbit"]], [/^(scene-mine\.js|mine-)/, ["mine"]], [/^(scene-raid\.js|raid-)/, ["raid"]],
   [/^(scene-factory|door-ready)\.js$|^(factory-|kortik)/, ["factory"]], [/^(scene-hangar|forklift-models|sis-models|sis)\.js$|^(hangar-|jet-)/, ["hangar"]],
-  [/^(scene-cleanroom\.js|cleanroom-)/, ["cleanroom"]], [/^tess\.js$/, ["factory", "hub"]],
+  [/^(scene-cleanroom\.js|cleanroom-)/, ["cleanroom"]], [/^tess\.js$/, ["factory", "hub"]], [/^tess-round\.js$/, ["hub", "hangar"]],
   [/^(scene-timechain|model-viewer|whitepaper-pages)\.js$|^timechain-/, ["timechain"]],
   [/^(scene-bifrost\.js|bifrost-)/, ["bifrost", "hub"]], [/^(scene-keep|scene-keep-halls)\.js$|^keep-/, ["keep", "keephalls", "bifrost"]],
   [/^(scene-arcade|game-net|game-wire|game-timeline)\.js$|^(arcade-|ghost-)/, ["arcade", "hub"]],
@@ -4772,7 +4773,7 @@ const scene = (id, { query = "", steps, perf = false, opts = {}, label = "", url
   } });
 };
 // contributors.js reads the roster from the character files, which build on math, scene and models.
-const CONTRIBUTOR_SOURCES = ["math", "scene", "models", "hero-body", "caves", "contributor-identities", "activity-repos", "characters", "character-baked", "characters.gen", "roster-panel", "contributors"];
+const CONTRIBUTOR_SOURCES = ["math", "scene", "models", "hero-body", "caves", "contributor-identities", "activity-repos", "character-fits", "characters", "character-baked", "characters.gen", "roster-panel", "contributors"];
 const contributorActivityChecks = async () => {
   const context = { window: {}, URLSearchParams, location: { search: "" } };
   for (const name of CONTRIBUTOR_SOURCES) runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
@@ -20137,9 +20138,9 @@ const oogaChatAppChecks = async () => {
     const row = (b, n) => b.evaluate(`document.querySelectorAll(".hc-chat-row")[${n}].click()`);
     const waitFor = async (b, test, ms = 8000) => { let at; for (let t = 0; t < ms && !test(at = await chatNow(b)); t += 200) await b.sleep(200); return at; };
     const showStage = async (b) => {
-      const first = await waitFor(b, (s) => s.messages === "Room chat");
-      await click(b, ".oc-back");
-      return first.messages;
+      // A room opens on its stage, with no press and no messages over it.
+      const first = await waitFor(b, (s) => s.space === "on" && s.backShown === 1);
+      return first.backShown === 1 && !first.messages;
     };
     const hostedRuns = {};
     for (const w of [1024, 390]) {
@@ -20369,7 +20370,7 @@ const oogaChatAppChecks = async () => {
       accountVoice: r.contributorList.space === "list" && r.contributorList.accountVoice === 0 && r.hosting.accountVoice > 0 && r.hosting.accountLeave === 0,
       preview: r.preview.preview.title === "Sample Oak's chat" && r.preview.preview.stage === "sample-oak,sample-fern,sample-reed" && /^4 listening · 2 waiting to speak$/.test(r.preview.preview.count)
         && !r.preview.preview.tag && r.preview.preview.inside && !r.cancelled.preview && r.cancelled.focus.startsWith("Sample Oak's chat"),
-      joined: r.first === "Room chat" && r.joined.space === "on" && r.joined.title === "Sample Oak's chat" && r.joined.foot.includes("Request to speak") && !r.joined.foot.includes("End chat") && r.joined.ranks === "host,cohost" && r.joined.asked === 2
+      joined: r.first && r.joined.space === "on" && r.joined.title === "Sample Oak's chat" && r.joined.foot.includes("Request to speak") && !r.joined.foot.includes("End chat") && r.joined.ranks === "host,cohost" && r.joined.asked === 2
         && r.joined.names === "sample-oak,sample-fern,sample-reed,sample-wren,sample-kite,sample-lark,sample-heron,sample contributor" && r.joined.rings === "chat,chat,chat" && /sample-fern, co-host, speaking, reconnecting/.test(r.joined.tiles),
       openStage: r.openSpeaking.invite === 0 && r.openSpeaking.openTag === 1 && r.openSpeaking.captures === 1,
       offer: r.offer.offer === 1 && r.offer.offerHead === "The host invited you to co-host" && r.offer.focus === "Accept" && r.offer.offerInside
@@ -24696,7 +24697,7 @@ const buildHostedPage = (out, keepGeometry) => {
   // A hosted-only group (the lounge's recordings) is not in the page at all: its bundle comes from the source, as
   // scripts/site.mjs builds it.
   const block = (src) => { const start = html.indexOf(`// ---- ${src} ----\n`); return start < 0 ? `// ---- ${src} ----\n${readFileSync(join(root, "src", src), "utf8").trim()}` : html.slice(start, html.indexOf("\n\n// ---- ", start + 1)); };
-  return externalizePage(externalizeModules(html, out, deferred, block, null, undefined, [], null, keepGeometry), out, block, ["js/jumbotron-data.js"]);
+  return externalizePage(externalizeModules(html, out, deferred, block, null, (src, text) => /^js\/ghost-(track-|boss-audio)/.test(src) ? readFileSync(join(root, "src", src), "utf8") : text, [], null, keepGeometry), out, block, ["js/jumbotron-data.js"]);
 };
 // Share only the read-only build. Each test owns its origin, failures and request history.
 const hostedSite = async ({ page, out }) => {
@@ -34251,9 +34252,9 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   const row = (n) => b.evaluate(`document.querySelectorAll(".hc-chat-row")[${n}].click()`);
   const until = async (test, ms = 8000) => { let at; for (let t = 0; t < ms && !test(at = await now()); t += 200) await b.sleep(200); return at; };
   const showStage = async () => {
-    const first = await until((s) => s.reading);
-    await press("#cloud-panel .cloud-views button", "Stage");
-    return first.reading;
+    // A room opens on its stage, its messages one press away.
+    const first = await until((s) => s.space === "on" && s.tiles.length > 0);
+    return first.tiles.length > 0 && !first.reading;
   };
   await b.evaluate(`document.getElementById("cloud-tab").click()`);
   const list = await until((s) => s.rows === 2);
@@ -34342,7 +34343,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
   await row(0);
   await until((s) => !!s.preview);
   await press("dialog.hc-preview button", "Join as listener");
-  const openedMessages = await showStage();
+  const openedStage = await showStage();
   const joined = await until((s) => s.space === "on" && s.tiles.length > 0);
   const liveLink = await sharedRoomLink(b);
   await b.screenshot(join(shots, `order-${w}.png`));
@@ -34392,7 +34393,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
     ended: ended.space === "list" && !ended.call && ended.toast === "The chat ended",
     preview: preview.preview.title === "Sample Oak's chat" && preview.preview.stage === "sample-oak,sample-fern,sample-reed" && /4 listening · 2 waiting to speak/.test(preview.preview.count)
       && preview.preview.inside && !preview.preview.tag && preview.layer && !cancelled.preview && cancelled.focus.startsWith("Sample Oak's chat"),
-    joined: openedMessages && joined.title === "Sample Oak's chat" && joined.foot.includes("Request to speak") && /co-host/.test(joined.tiles)
+    joined: openedStage && joined.title === "Sample Oak's chat" && joined.foot.includes("Request to speak") && /co-host/.test(joined.tiles)
       && joined.names === "sample-oak,sample-fern,sample-reed,sample-wren,sample-kite,sample-lark,sample-heron,sample-contributor" && /sample-wren, listening(,| \|)/.test(joined.tiles) && /sample-fern, co-host, speaking, reconnecting/.test(joined.tiles),
     requested: requested.space === "on" && requested.invite === 0, invited: invited.invite === 1 && invited.focus === "Start speaking", speaking: speaking.invite === 0 && speaking.call,
     openStage: openSpeaking.invite === 0 && openSpeaking.openTag === 1 && openSpeaking.foot.includes("Speak") === false,
@@ -34584,6 +34585,7 @@ const sharedFooter = (phone) => ({ name: "shared footer", why: "rule: the lowest
   if (phone) {
     await b.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 720, deviceScaleFactor: 2, mobile: true });
     await untilPage(b, 'innerWidth === 320');
+    await click("#cloud-panel .cloud-views button:last-child");
     const fits = await b.evaluate(`(() => {
       const field = document.querySelector("#cloud-messages input");
       field.focus();
@@ -36866,8 +36868,13 @@ const droneScenery = { name: "drone scenery", why: "regression: crossing ordinar
     const make = (tag,cls,...children) => { const el = document.createElement(tag); el.append(...children); return el; };
     const menu = camera.menu(make, (cls,label) => make("button",cls,label), false);
     try {
-      camera.publish(); step(); menu.show(true);
-      Array.from(menu.box.children).find(el => el.textContent === "Control camera live").click();
+      step(); menu.show(true);
+      const [home,fly] = menu.box.querySelectorAll("button");
+      const selected = (active,other) => !active.hidden && active.getAttribute("aria-pressed") === "true" && other.getAttribute("aria-pressed") === "false";
+      const initial = home.textContent === "My View" && !home.disabled && selected(home,fly);
+      camera.publish(); step();
+      fly.click();
+      const flying = selected(fly,home);
       if (!camera.controlling) return {scene:B.scene,ready:space.ready(),ground};
       const p = camera.lens.position;
       camera.lens.pitch = -1.4;
@@ -36885,7 +36892,7 @@ const droneScenery = { name: "drone scenery", why: "regression: crossing ordinar
       const up = move("KeyE",32) && p.y > ground && !covered;
       const tree = (B.dsb ? B.dsb.nature.placements : scene.debug.props).some(t => {
         const trunk = {x:t.x, z:t.z, y:space.ground(t.x,t.z)+.5};
-        return space.tree(trunk.x,trunk.y,trunk.z) && space.clear(trunk,trunk);
+        return ["palm","olive","cypress"].includes(t.prop || t.kind) && space.clear(trunk,trunk);
       });
       const edge = !space.clear(p,{x:500,y:0,z});
       let building = true, underground = true;
@@ -36896,19 +36903,19 @@ const droneScenery = { name: "drone scenery", why: "regression: crossing ordinar
       p.y = ground-.25;
       document.querySelector(".bc-editor .foot-primary").click();
       const beforeLock = renders;
-      const locked = !camera.controlling && camera.detached && step() && p.y === ground-.25 &&
+      const locked = selected(fly,home) && !camera.controlling && camera.detached && step() && p.y === ground-.25 &&
         (B.dsb ? !covered : covered && renders === beforeLock);
       p.y = ground+60;
       const range = !step();
       p.y = ground-.25;
-      camera.home();
+      home.click();
       let returned = true;
       for (let i=0;i<80 && camera.detached;i++) if (!step()) { returned = false; break; }
-      return {near,down,up,tree,building,underground,edge,locked,range,returned:returned && !camera.detached};
+      return {initial,flying,near,down,up,tree,building,underground,edge,locked,range,returned:returned && !camera.detached && selected(home,fly)};
     } finally { menu.show(false); camera.stop(); }
   })()`);
   record("broadcast drone flies below and back through ground without losing a frame and still respects scene and range limits",
-    result.near && result.down && result.up && result.tree && result.building && result.underground && result.edge && result.locked && result.range && result.returned, JSON.stringify(result));
+    result.initial && result.flying && result.near && result.down && result.up && result.tree && result.building && result.underground && result.edge && result.locked && result.range && result.returned, JSON.stringify(result));
 } };
 for (const id of ["hub","dsb"]) scene(id, { label: "broadcast drone", query: "solo=1&character=portlandhodl&pos=0", steps: [droneScenery] });
 
@@ -43873,13 +43880,13 @@ scene("poker", { label: "live top up", query: "character=portlandhodl", opts: { 
 scene("poker", { label: "live leaderboard", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerBoardStep] });
 scene("poker", { label: "live claim", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerClaimStep(false)] });
 scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
-  name:"Sovereign journey", why:"playthrough: board from the terrace, try the brake, ride to the foundry and earn a shift stamp",
+  name:"Sovereign journey", why:"playthrough: board from the terrace, try the brake, clip fixes to the cord, pull it to each ending, ride to the foundry and earn a shift stamp",
   run:async b=>{
     const result=await b.evaluate(`(() => {
       const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position,j=d.poker.journey,R=BL.pokerRailway,O=R.origin;
       const act=()=>d.pilot.action(),advance=s=>__ooga.advance(s,.05);
       const press=name=>{
-        const b=[...document.querySelectorAll("dialog.rail-ticket[open] button")].find(n=>(n.getAttribute("aria-label")||n.textContent)===name);
+        const b=[...document.querySelectorAll("dialog.rail-ticket[open] button")].find(n=>!n.hidden && (n.getAttribute("aria-label")||n.textContent)===name);
         if(!b)throw Error("No railway action "+name);
         b.click();
       };
@@ -43888,6 +43895,15 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       const cold=BL.pokerJourney.create(null,null,true,a,d.pilot,d.crew,d.hud,d.poker.audio,()=>[]);
       const waits=!cold.near() && !cold.use();
       cold.dispose();
+      // A ticket saved before the cord keeps everything on it. Clips no car could have set come off.
+      const load=v=>{
+        localStorage.setItem("obl.den.sovereign.1",JSON.stringify(v));
+        const c=BL.pokerJourney.create(null,null,true,a,d.pilot,d.crew,d.hud,d.poker.audio,()=>[]),t=c.ticket;
+        c.dispose();localStorage.removeItem("obl.den.sovereign.1");return t;
+      };
+      const old=load({first:900000,rides:3,brakes:2,seals:5,fix:3,badges:513,supper:4}),odd=load({seals:5,clips:[7,1,"x",9,11,99,-1,1.5],end:9});
+      const kept=old.first===900000 && old.rides===3 && old.seals===5 && old.fix===3 && old.badges===513 && old.supper===4 &&
+        old.end===0 && old.clips.join()===Array(12).fill(0).join() && odd.seals===5 && odd.end===0 && odd.clips.join()==="0,1,0,0,11,0,0,0,0,0,0,0";
       // Start inside the casino looking through the terrace doorway, then
       // cross the threshold and return without approaching the boarding gate.
       p.x=15.5;p.y=a.baseY;p.z=0;d.pilot.resetCamera();d.pilot.turnToward(R.edge,1.4,0);
@@ -43908,13 +43924,13 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       };
       try{advance(6);}finally{renderer.render=render;}
       const doorway=j.profile.exterior && !j.profile.cabins;
-      // Sweep the longest train through both portals with the brake on.
-      // Visible cars must form one chain, even on the first red-car frame.
+      // Sweep the train through both portals with the brake on.
+      // Visible cars must form one chain.
       const {move,train,links}=j.stock;
-      let coupled=train.length===R.cars.length+4 && links.length===train.length-1;
+      let coupled=train.length===R.cars.length && links.length===train.length-1;
       const seenLinks=new Set();
       for(let distance=0;distance<=R.circuit;distance+=2){
-        move(distance,0,1,4,false,0);
+        move(distance,0,1,false);
         let prior=-1;
         for(let i=0;i<train.length;i++){
           const n=train[i],link=links[i-1];
@@ -43935,7 +43951,15 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       p.x=BL.pokerTerrace.inner+2;advance(.5);
       p.x=4;advance(.5);
       const backInside=j.profile.exterior && !j.profile.cabins && !d.poker.renderOpts.trimPassInstances && !d.poker.renderOpts.depthReach;
-      p.x=R.edge;p.z=O+4;advance(.25);act();press("Try Bitcoin mining");
+      p.x=R.edge;p.z=O+4;advance(.25);
+      // Ada asks for a fix first. The ticket carries it, the saved ticket keeps it, and it can be changed.
+      const asked=j.near()==="GET TICKET";
+      act();press("Cut the military");
+      const saved=(key="fix")=>JSON.parse(localStorage.getItem("obl.den.sovereign.1"))[key];
+      let ownFix=asked && saved()===1 && !!document.querySelector('dialog.rail-ticket[open] .rail-punches .mine')?.textContent.includes("5");
+      press("Close");advance(.1);ownFix=ownFix && j.near()==="MY TICKET";
+      act();press("Change my fix");press("Pay it off");ownFix=ownFix && saved()===5;
+      press("Try Bitcoin mining");
       const mining=j.watching && !!document.querySelector('dialog.rail-ticket[data-page="engine"][open]');
       press("Close");
       p.x=R.edge+4.5;p.z=O+11;advance(.15);act();advance(.1);
@@ -43953,7 +43977,15 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       }
       // Look back through the arches, then return to the gaming floor.
       const {room,terrace,renderOpts}=d.poker;
-      p.x=R.edge+19;p.z=O+4;d.pilot.resetCamera();d.pilot.turnToward(R.edge,1.4,O+4);advance(.8);
+      // The timetable's count, once begun, runs to its end even if the visitor steps out of the hall.
+      const boards=[];
+      j.valley && BL.scene.traverseVisible(j.valley,n=>{if(n.canvasSign)boards.push(n);});
+      p.x=R.edge-7;advance(.2);p.x=R.edge+8;p.z=O;advance(2);
+      const plates=()=>boards.filter(n=>n.children[0]?.visible===false).length;
+      const counting=plates()===1;
+      p.x=R.edge+19;p.z=O+4;advance(16);
+      ownFix=ownFix && counting && plates()===0;
+      d.pilot.resetCamera();d.pilot.turnToward(R.edge,1.4,O+4);advance(.8);
       const railwayPasses=renderOpts.heavyOverdraw && renderOpts.tiledLighting && renderOpts.roomDepth &&
         renderOpts.trimPassInstances && renderOpts.depthReach>0;
       const distant=room.root.visible && !room.games.root.visible && !room.tables[0].root.visible &&
@@ -43961,15 +43993,28 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       p.x=R.edge-7;advance(.3);
       const detail=distant && room.root.visible && room.games.root.visible && room.tables[0].root.visible &&
         room.statues.mirror.visible && room.blackjack[0].root.visible;
-      p.x=R.edge+11.8;p.z=O-4.8;advance(.25);act();
+      // Right up against the gate the button still boards. It used to open the newspaper there.
+      p.x=R.edge+11.8;p.z=O-4.8;advance(.25);ownFix=ownFix && j.near()==="BOARD";
+      p.x=R.edge+8;p.z=O-3;advance(.25);act();press("The Night Edition · Lyn Alden");
       const issue=document.querySelector('dialog.rail-ticket[data-page="edition"][open]');
-      const rates=[25,50,100].every(amount=>{
-        press("$"+amount);
-        const selected=issue.querySelectorAll('button[aria-pressed="true"]');
-        return selected.length===1 && selected[0].value===String(amount) &&
-          issue.querySelector("output").textContent.includes("from $2 to $"+(2+amount/25)+".");
-      });
+      const paper=issue.querySelector("a").href==="https://www.lynalden.com/september-2024-newsletter/" && issue.querySelectorAll("details a").length===4;
+      // The other side hangs beside it, then the two levers: a guess and three pours, and one load that never stops growing.
+      press("The Morning Edition · the other side");
+      const other=document.querySelector('dialog.rail-ticket[data-page="morning"][open]');
+      const sides=other.querySelectorAll("a").length===4 && other.textContent.includes("64") && other.textContent.includes("1998");
       press("Close");
+      const words=()=>document.querySelector("dialog.rail-ticket output").textContent,asks=[];
+      const stand=q=>{p.x=R.edge+q.x+(q.x<8?1.3:-1.3);p.y=a.baseY;p.z=O+q.z-.5;advance(.25);asks.push(j.near());act();};
+      let tick=BL.net.serverNow()+20000;
+      const wait=s=>{for(let k=0;k<s*4;k++)j.step(.25,tick+=250,false,true,false);};
+      stand(R.diversions[0]);press("12 days");wait(5);
+      let playtime=words().includes("11.6");
+      press("Pour this year’s borrowing");wait(5);playtime=playtime && words().includes("23 days");
+      press("Pour the whole debt");wait(5);playtime=playtime && words().includes("375 days");
+      press("Close");stand(R.diversions[1]);press("Load it");wait(12);
+      playtime=playtime && words().includes("One pull") && sides;
+      press("Close");stand(R.diversions[2]);press("Close");
+      playtime=playtime && asks.join()==="POUR COINS,LOAD TRAIN,READ PAPERS" && !j.watching;
       p.x=R.edge+10;p.y=a.baseY;p.z=O-2;advance(.25);
       // Board facing away from the arch with a shoulder still turned
       // from passing a neighbour. Neither pose should survive the pivot.
@@ -44014,7 +44059,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       BL.scenes.poker.liveGeometry(retained);
       const ready=[...retained].filter(g=>g.imageSurface?.rect?.[2]===108 && g.imageSurface.rect[3]===43).length===5 &&
         [...retained].filter(g=>g.imageSurface?.rect?.[2]===62.04 && g.imageSurface.rect[3]===43).length===5;
-      const saloon=train[12].geometry!==train[11].geometry && train[12].geometry!==train[13].geometry &&
+      const saloon=train[12].geometry!==train[11].geometry &&
         BL.scenes.poker.floorName==="The Sovereign" && BL.scenes.poker.floorPlaces().at(-1).z===R.tailZ;
       // A return walk must restore the nearby doorway signs, without
       // submitting the entire train's hidden lettering in either direction.
@@ -44076,52 +44121,179 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       }
       p.x=R.cab;p.z=1;advance(.1);
       act();press("Pull emergency brake");advance(.2);
-      // Skip the cinematic while the brake is still resetting. The bill must
-      // already be available, and replacing one decision must undo its cost.
+      // Skip the cinematic. One pull has one answer, and the cab gives it at once.
       const ticket=()=>document.querySelector("dialog.rail-ticket[open]");
       const reading=()=>ticket().querySelector("output").textContent;
-      act();press("Trace the bill to Treasury");press("Borrow $4");
-      const loan=ticket().textContent.includes("Debt $104");
-      press("Use the meal budget");
-      const cut=ticket().textContent.includes("Debt $100") && !ticket().textContent.includes("Debt $104");
-      press("Close");act();press("Talk to Coal");press("Take the two tokens");press("Dining car · 10");advance(.1);
-      press("Keep the tokens and look for one more");press("See Gil · 7");press("Borrow one · repay two");
+      act();
+      const fine=ticket().textContent.includes("It’s the load") && j.ticket.brakes===1 && ![...ticket().querySelectorAll("button")].some(n=>/Treasury|interest|budget|rate shocks/i.test(n.textContent));
+      press("Close");act();press("Talk to Coal");press("Take the two chits");press("Dining car · 10");advance(.1);
+      press("Keep the chits and look for one more");press("See Gil · 7");press("Borrow one · repay two");
       press("Dining car · 10");press("Collect the hot bowl");press("Back to Coal");press("Tell him what the crew owes");
       press("Close");advance(.1);
       const fed=j.ticket.supper===7 && !!(j.ticket.badges&16384) && a.root.visible;
-      act();press("Compare rate shocks");
+      act();
       const adjust=(i,value)=>{
         const s=ticket().querySelectorAll("input")[i];s.value=value;s.dispatchEvent(new Event("input"));
       };
-      const fixed=ticket().textContent.includes("Treasury ($) 100") && ticket().textContent.includes("Mortgage ($) 0") &&
-        ticket().textContent.includes("Treasury pays $4 more") && ticket().textContent.includes("Homeowner pays $0 more");
-      adjust(0,25);adjust(1,100);
-      const flipped=ticket().textContent.includes("Treasury pays $1 more") && ticket().textContent.includes("Homeowner pays $4 more");
-      press("Back to car");
-      const timing=fixed && flipped && ticket().textContent.includes("Renewing $100");
-      press("Night ledger · 0/11");press("1  U.S. Treasury");press("Punch ticket");
-      const refused=j.ticket.seals===0;
-      const actions=[
-        ["Meals +2","Meals +2","Meals +2","Rails +2","Rails +2","Rails +2","Rails +2"],
-        ["+ 1%","+ 1%","+ 1%","+ 1%"],["Retire","Add 1","Add 1","Add 1","Add 1","Add 1"],
-        ["East +1","East +1","West +1"],["Order plate","Launch","Order plate","Order plate","Order plate","Order plate","Launch"],
-        ["Buy bond","Credit 4"],["Wait","Wait","Bid now"],[],["Food 1","Care 1"],["Walk to tail","Buy plate","Buy plate"],
-        ["+1 minute","+1 block"]
-      ];
-      for(let i=0;i<actions.length;i++){
-        press("Punch ticket");
-        if(j.ticket.seals!==(1<<i)-1)throw Error("Early punch in car "+(i+1));
-        for(const label of actions[i])press(label);
-        if(i===7){
-          adjust(0,10);adjust(1,20);
-          if(!reading().includes("Gain $20") || !reading().includes("Tax $4"))throw Error("Tax must apply to the realized gain");
+      press("Night ledger · 0/11");press("1  U.S. Treasury");
+      // A rebuilt car offers no ticket until its question has been tried.
+      const offered=()=>[...ticket().querySelectorAll("button")].some(n=>!n.hidden && n.textContent==="Clip it to the cord");
+      const refused=j.ticket.seals===0 && !offered();
+      const tell=words=>{if(!reading().includes(words))throw Error("Expected "+words+" in "+reading());};
+      const fixes={
+        0(){
+          adjust(0,7);[...ticket().querySelectorAll("button")].find(n=>n.textContent==="Lock it in").focus();
+          press("Lock it in");tell("It was $7.31. You said $7.00.");
+          if(document.activeElement.textContent!=="Social Security 17")throw Error("A keyboard player lost their place between beats");
+          for(const name of ["Social Security 17","Medicare 11","Interest 10","Health 10","Military 10"])press(name);
+          tell("Military 4");tell("The rest 5");
+          if(offered())throw Error("Car 1 must settle the shortfall first");
+          press("Leave them short");tell("The train stops");press("Borrow 20");tell("20 tokens are owed");
+        },
+        1(){
+          press("The military");press("Pay them off");tell("already 20 short");
+          for(let n=0;n<4;n++)press("Renew them");
+          if(offered())throw Error("Car 2 must renew all five years");
+          press("Renew them");tell("$164 billion more a year");
+        },
+        2(){
+          adjust(0,4);press("Lock it in");tell("It will be 2.4. You said 4.0.");
+          adjust(0,6);press("Raise the tax");tell("16.65%");press("Trim benefits");tell("25.2%");
+          if(offered())throw Error("Car 3 must try leaving it alone");
+          press("Do nothing");tell("a cut with a date on it");
+        },
+        3(){
+          adjust(0,2);press("Lock it in");tell("$2.54 trillion. You said $2.0 trillion.");
+          const next=name=>{
+            const b=[...ticket().querySelectorAll("button")].find(n=>n.textContent===name);
+            if(!b.disabled)throw Error("Car 4 must hold the bill before "+name);
+          };
+          for(const [cut,name] of [[9,"Next year"],[17,"Next year"],[23,"Skip to 2035"],[53,"See the gauge"]]){next(name);adjust(0,cut);press(name);}
+          adjust(0,9);
+          if(offered())throw Error("Car 4 must trim a tenth");
+          adjust(0,10);tell("$1.78 trillion");tell("somebody’s income");
+        },
+        7(){
+          adjust(0,1);press("Lock it in");adjust(0,10);tell("$1.45 trillion");
+          if(offered())throw Error("Car 8 must meet a falling market");
+          press("Ring the market bell");tell("$1.99 trillion");tell("rides on the market");
+        },
+        5(){
+          adjust(0,1);press("Lock it in");tell("$324 billion. You said $1.0 trillion.");
+          adjust(0,-3);tell("Prices climb");
+          if(offered())throw Error("Car 6 must try both ways");
+          adjust(0,2);tell("No setting rests both");
+          press("Buy a bond with new money");tell("No new cash went to Treasury");
+        },
+        6(){
+          adjust(0,1);press("Lock it in");tell("$2.77 of bids. You said $1.00.");
+          for(let n=0;n<4;n++)press("Hold back");
+          if(offered())throw Error("Car 7 must sell its bills");
+          press("Bid");tell("$92");tell("8.7%");
+          press("Sell again");for(let n=0;n<5;n++)press("Hold back");tell("$90");tell("without you");
+        },
+        8(){
+          adjust(0,20);press("Lock it in");tell("Four. You said 20.");
+          press("Taxes: as now");press("Call the vote");tell("Passed 6 to 3");
+          if(offered())throw Error("Car 9 must lose a big one too");
+          press("Taxes: a little");press("Call the vote");tell("Lost 3 to 6");tell("majority against it");
+          press("Vote them all out");tell("Same voters");
+        },
+        4(){
+          adjust(0,.5);press("Lock it in");adjust(0,9);
+          if(offered())throw Error("Car 5 must take every token off");
+          adjust(0,10);tell("$1.03 trillion");press("Cancel two half-built ships");tell("still sends a bill");
+        },
+        9(){
+          adjust(0,90);press("Lock it in");tell("$72. You said $90.");
+          adjust(0,2);tell("$82 of today");
+          if(offered())throw Error("Car 10 must let prices rise");
+          adjust(0,6);tell("$56 of today");tell("The bill always gets paid");
+        },
+        10(){
+          adjust(0,3);press("Lock it in");tell("3.125. You said 3.");
+          press("Push it");tell("Bolted");press("Pull it");
+          if(offered())throw Error("Car 11 must try every way to move it");
+          press("Call a vote");tell("does not fix a government");
         }
-        press("Punch ticket");
-        if(i===5 && !reading().includes("No new cash went to Treasury"))throw Error("Fed purchase confused with deficit financing");
+      };
+      // What hangs on the cord is what each machine was left at, not where it finished.
+      const setting={5:1,6:-3,8:14};
+      // A gauge jumps with reduced motion and swings without it, whether or not the block height is known.
+      const needles=[];
+      const dials=n=>{if(n.position.y===3.36 && n.position.z===.26)needles.push(n.children.find(m=>m.position.z===.12));n.children.forEach(dials);};
+      dials(coach);
+      const swings=(calm,height)=>{
+        const chain=BL.chain.snapshot,was=chain.height,at=BL.net.serverNow(),step=()=>j.step(.1,at,calm,true,false);
+        chain.height=height;
+        adjust(0,0);for(let k=0;k<60;k++)step();
+        adjust(0,10);step();
+        const first=needles.map(n=>n.rotation.z);
+        for(let k=0;k<60;k++)step();
+        chain.height=was;
+        return needles.some((n,k)=>Math.abs(n.rotation.z-first[k])>.1);
+      };
+      let poised=false;
+      for(let i=0;i<11;i++){
+        fixes[i]();
+        if(i===4)poised=needles.length===11 && swings(false,0) && swings(false,901000) && !swings(true,0) && !swings(true,901000);
+        if(j.ticket.seals!==(1<<i)-1)throw Error("Early punch in car "+(i+1));
+        if(i+1 in setting)adjust(0,setting[i+1]);
+        press(i+1 in setting?"Clip it to the cord":"Leave it");
         press(i===10?"Last car":"Next car");advance(.1);
       }
+      const hung=saved("clips").join()==="0,0,0,0,0,2,1,0,15,0,0,0" && j.ticket.clips.join()===saved("clips").join();
       const solved=j.ticket.seals===2047 && !!(j.ticket.badges&4096) && Math.abs(p.z-R.tailZ)<.1 &&
         ticket().querySelector("h3").textContent==="Bitcoin";
+      // Pull the cord to each ending. The sum and the vote are read out apart, and the ride can be cut short.
+      const pullCord=()=>{
+        press("Pull the cord");press("Pull the cord");advance(1);
+        const early=ticket().dataset.page==="run" && /Fiscal 20/.test(ticket().textContent);
+        advance(20);
+        return early && ticket().dataset.page==="result"?ticket().querySelector("h3").textContent:"";
+      };
+      const stop=pullCord(),card=ticket().textContent;
+      const stoppedRide=stop==="Stopped, 5 votes of 9" && saved("end")===3 && !!(j.ticket.badges&512) &&
+        card.includes("pay it off") && card.includes("$25.3") && card.includes("not investment advice") && card.includes("$56 trillion");
+      press("Close");
+      const rides=[];
+      for(const [car,value] of [[5,10],[0,0]]){
+        j.ticket.clips.fill(0);if(car)j.ticket.clips[car]=value+1;
+        act();rides.push(pullCord()+" "+saved("end"));press("Close");
+      }
+      act();press("Pull the cord");press("Pull the cord");advance(.5);press("Skip ahead");advance(.1);
+      const skipped=ticket().querySelector("h3").textContent==="Still rolling";
+      press("Close");
+      // One still picture a year with reduced motion shows the debt that year closed on.
+      act();press("Pull the cord");press("Pull the cord");
+      const mark={x:p.x,z:p.z},closes=[],when=BL.net.serverNow();
+      BL.pokerDispatch.cord(j.ticket.clips,0,closes);
+      const owes=i=>ticket().textContent.includes("Fiscal "+(2027+i)) && ticket().textContent.includes("$"+(closes[i]/1000).toFixed(1)+" trillion");
+      j.step(.1,when,true,true,false);
+      let yearly=owes(0);
+      for(let i=1;i<=38;i++)j.step(.5,when+i*500,true,true,false);
+      yearly=yearly && owes(9);
+      press("Skip ahead");
+      // The puller steps off the mark, so the next pull is seen too. Walking down the middle of the car never pulls it.
+      const freed=Math.abs(p.x-R.cab)<.001 && Math.abs(mark.x-R.cab)>.1;
+      const friend={zone:BL.net.state.zone,x:R.cab,z:mark.z},line=d.poker.audio.rail,tugs=[],heard=[];
+      BL.net.remotes.set("cord-friend",friend);
+      d.poker.audio.rail=(kind,x)=>{if(kind===0 && x===R.cab)tugs.push(x);};
+      try{
+        [R.cab,mark.x,R.cab,mark.x].forEach((x,i)=>{friend.x=x;j.step(.2,when+120000+i*1000,false,true,false);heard.push(tugs.length);});
+      }finally{BL.net.remotes.delete("cord-friend");d.poker.audio.rail=line;}
+      const cordShared=freed && heard.join()==="0,1,1,2";
+      press("Ride again");advance(.1);
+      const again=j.aboard && p.z<2 && !!ticket().textContent.includes("red handle");
+      // The express calls at six cars and at the one that tests the visitor's own fix.
+      press("Express ride · 6 cars");
+      const calls=[];
+      for(let i=0;i<8 && ticket().dataset.page==="machine";i++){
+        calls.push(Math.round(p.z/R.pitch));
+        press([...ticket().querySelectorAll("button")].some(n=>n.textContent==="Last car")?"Last car":"Next car");advance(.1);
+      }
+      const express=calls.join()==="1,2,5,6,9" && Math.round(p.z/R.pitch)===12;
+      const ending=stoppedRide && rides.join()==="Held, 3 votes of 9 2,Still rolling 1" && skipped && yearly && cordShared && again;
       press("Open suitcase 6102");press("1933");advance(.1);
       const locked=j.open && !(j.ticket.badges&128);
       press("2009");advance(.1);act();press("Inspect Genesis computer");advance(.1);press("Close");
@@ -44134,14 +44306,10 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       const last=reading().includes("6,929,999") && reading().includes("1 sat");
       press("Advance to fees only");
       const fees=reading().includes("6,930,000") && reading().includes("0 sats");
-      press("Finish the journey");press("Another dollar borrowed");
-      const interest=reading().includes("same $100");
-      press("Another dollar of yearly interest");press("The loan tripled");
-      const principal=reading().includes("stayed at 50");
-      press("The rate rose from 2% to 6%");press("Yes, with more work");
+      press("Finish the journey");press("Yes, with more work");
       const retry=ticket().lastElementChild.hidden;
       press("No, nodes would reject the block");
-      const remembered=reading().includes("meal allowance") && !ticket().lastElementChild.hidden;
+      const remembered=reading().includes("Bitcoin’s subsidy") && !ticket().lastElementChild.hidden;
       press("Test the Bitcoin thesis");press("Yes, scarcity guarantees a gain");
       const priceRetry=reading().includes("no exchange rate") && ticket().lastElementChild.hidden;
       press("No, the dollar price can fall");
@@ -44156,7 +44324,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       // trip in motion, including the stunned pause and the stand-up.
       exit.click();press("Take the Rug Pull Express");advance(.3);
       const calmExit=!j.moving && !j.dazed && !j.aboard;
-      act();press("Board The Sovereign");advance(4);
+      act();press("Ride again");advance(4);
       j.step(.05,BL.net.serverNow(),false,true,false);
       exit.click();press("Take the Rug Pull Express");
       let tripped=false,dazed=false;
@@ -44169,7 +44337,9 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       advance(.3);
       const returned=!j.aboard && !j.moving && exit.hidden && p.x<R.edge+14 && j.ticket.seals===2047;
       const restored=terrace.root.visible && room.hall.aquarium.root.visible && !j.insideCoach;
-      act();press("Board The Sovereign");advance(4);act();press("Exit train");press("Exit at foundry");advance(.3);
+      // A blank ticket takes the last fix off.
+      act();press("Change my fix");press("Board with a blank ticket");ownFix=ownFix && saved()===0;
+      advance(4);act();press("Exit train");press("Exit at foundry");advance(.3);
       const landed=!j.aboard && p.x>R.edge+26;
       act();press("Rehearse block ceremony");advance(.45);
       const rehearsal=j.watching;act();advance(.1);
@@ -44190,27 +44360,24 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       try { j.step(.05,Math.ceil(now/4000)*4000+3500,false,true,false); }
       finally { audio.rail=rail; }
       const spatial=cues.length===1 && cues[0]>R.edge+32;
-      // A passenger at each detent sends the same renewal to a spectator.
+      // Another visitor's pull is heard from the cab once, and is never written on this ticket.
       // A walk down the centre line must not operate the brake.
       const peer={zone:BL.net.state.zone,x:R.cab,z:-1.92},peers=BL.net.remotes;
       let shared=true;
       peers.set("rail-observer",peer);
+      const pulls=[];
+      audio.rail=(kind,x)=>{if(kind===1 && x===R.cab)pulls.push(x);};
       try{
-        let at=now+60000;
-        j.step(.2,at,false,true,false);
-        const priorCars=j.interestCars;
-        j.step(.2,at+6000,false,true,false);
-        shared=j.interestCars===priorCars;
-        for(const [x,count] of [[.12,1],[.24,2],[.36,4]]){
-          peer.x=R.cab+x;at+=20000;
-          j.step(.2,at,false,true,false);j.step(.2,at+5300,false,true,false);
-          shared=shared && j.interestCars===count && j.ticket.brakes===1;
-          peer.x=R.cab;j.step(.2,at+6000,false,true,false);
-        }
-      }finally{peers.delete("rail-observer");}
-      return {clearPanorama,bodyVisible,unarmedNotch,saloon,shared,waits,doorway,packed,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,timing,priceRisk,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
+        let at=now+240000;
+        j.step(.2,at,false,true,false);j.step(.2,at+6000,false,true,false);
+        shared=pulls.length===0;
+        peer.x=R.cab+.36;at+=20000;
+        j.step(.2,at,false,true,false);j.step(.2,at+1000,false,true,false);
+        shared=shared && pulls.length===1 && j.ticket.brakes===1;
+      }finally{peers.delete("rail-observer");audio.rail=rail;}
+      return {ownFix,poised,playtime,clearPanorama,bodyVisible,unarmedNotch,saloon,shared,waits,doorway,packed,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,paper,kept,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,fine,hung,ending,express,reject,allow,last,fees,retry,remembered,priceRisk,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
     })()`);
-    record("Station 21: price renewals, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
+    record("Station 21: read the papers, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }
 }, {
   name:"controller walk", why:"regression: the first stick step follows the current view, including a reversal, and neutral stops the turn",
@@ -48084,11 +48251,36 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
 scene("poker", { label: "steady panel", query: "character=portlandhodl", opts: PHONE_SIZE, steps: [pokerSteadyPanel] });
 // The island world (island-world.js) decides an NPC's state where it runs, over the `override`s this check sets by hand to
 // test the gorillas' beds; off, the crew's own state decides, as the gorillas read it either way.
+const hubTessRound = { name: "hub Tess round", why: "regression: her work spots kept to an old layout, her beam on empty air where the Oogatron had stood; her stops now follow the island's own things, and nothing on it may stand in her way", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const D = BL.scenes.hub.debug, R = D.tessRound, P = BL.tessRound.pose(), n = R.stops.length, hits = [];
+    let from = null, samples = 0;
+    // Enough rounds for most pairs of stops to be flown between.
+    for (let t = 0; t < BL.tessRound.SLOT * n * 12; t += 0.2) {
+      R.at(1.8e9 + t, P);
+      if (from && !D.tessClear(from.x, from.y, from.z, P.x, P.y, P.z) && hits.length < 12) hits.push([P.stop, P.stage, +P.k.toFixed(2), +P.x.toFixed(1), +P.y.toFixed(1), +P.z.toFixed(1)]);
+      from = { x: P.x, y: P.y, z: P.z }; samples++;
+    }
+    // Her beam goes round the Oogatron's own frame, in its own space: to within a tenth of its edges, and never off them.
+    const J = D.jumbotron.node, F = BL.jumbotron.FACE, spot = {}, reach = [Infinity, -Infinity, Infinity, -Infinity], uv = [0, 0], c = Math.cos(J.rotation.y), s = Math.sin(J.rotation.y);
+    const board = R.stops.find(o => Math.hypot(o.x - J.position.x, o.z - J.position.z) < 12);
+    for (let k = 0; k <= 1; k += 0.002) {
+      board.scans[0](k, uv); board.place(uv[0], uv[1], spot);
+      const dx = spot.x - J.position.x, dz = spot.z - J.position.z, x = (c * dx - s * dz) / J.scale.x, y = (spot.y - J.position.y) / J.scale.y;
+      reach[0] = Math.min(reach[0], x); reach[1] = Math.max(reach[1], x); reach[2] = Math.min(reach[2], y); reach[3] = Math.max(reach[3], y);
+    }
+    const edges = [-F.x, F.x, F.bottom, F.top], bordered = edges.every((e, i) => { const inside = (i % 2 ? 1 : -1) * (e - reach[i]); return inside >= 0 && inside < 0.1; });
+    const tess = D.tess.root.position; R.at(BL.net.serverNow() / 1000, P);
+    return { n, samples, hits, bordered, reach, off: Math.hypot(tess.x - P.x, tess.y - P.y, tess.z - P.z), panel: !!document.querySelector(".greeter-menu") };
+  })()`);
+  record("hub Tess round: she calls at the island's sights clear of everything on it, on the room's clock, with no pop-up, her beam bordering the Oogatron", r.bordered && r.n >= 8 && r.samples > 1000 && !r.hits.length && r.off < 6 && !r.panel, JSON.stringify(r));
+} };
+scene("hub", { label: "Tess round", query: "pos=0", steps: [hubTessRound] });
 scene("hub", { label: "gorilla population restoration", query: "status=clankin&islandworld=0", opts: { motion: true }, steps: [hubGorillaPopulation] });
 scene("hub", { label: "weapons", query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&weapon=2&mag=1&ammo=6&jetpack=1&gorillarage=1", steps: [hubCombatGate, ...[hubAk, hubMelee, hubJetpack].map(gameCombat)] });
 // Her greeting comes once a page, to a fresh landing nothing has moved, so the guide has its own page.
-scene("hub", { label: "guide", query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&jetpack=1", steps: [hubGuide, hubAsk, hubTourInput, hubSharedGuide] });
-scene("hub", { label: "shared guide phone", opts: { w: 390, h: 844, mobile: true }, query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&jetpack=1", steps: [hubSharedGuide] });
+scene("hub", { label: "guide", query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&jetpack=1&tesspopup=1", steps: [hubGuide, hubAsk, hubTourInput, hubSharedGuide] });
+scene("hub", { label: "shared guide phone", opts: { w: 390, h: 844, mobile: true }, query: "ooga=portlandhodl:clank:lab,obl,lf&character=portlandhodl&jetpack=1&tesspopup=1", steps: [hubSharedGuide] });
 // Native pointer-lock assertions need sole focus; another browser lane can
 // steal capture and spend this long scenario's deadline waiting for it back.
 scene("hub", { label: "camera modes", exclusive: true, opts: { sampleAdvance: true }, query: "solo=1&character=portlandhodl&weapon=1&mode=shoulder&combat=1", steps: [hubCameraModes] });
@@ -48861,7 +49053,7 @@ const hubTourTouch = { name: "hub tour touch", why: "regression: the touch stick
 } };
 scene("hub", { label: "live nameplates phone", query: "ooga=portlandhodl:clank:lab,obl,lf&solo=1&character=portlandhodl&pos=0", opts: PHONE_SIZE, steps: [hubNameplates] });
 // Debug skips the local character assignment. Drive an Ooga so Jump is present for the drawer checks.
-scene("hub", { query: "pos=0&character=w-s-bitcoin", opts: PHONE_SIZE, steps: [phone("hub", { required: ["#joy-move", "#act", "#sheet-toggle", "#sheet-bananas"], sheet: true }), hubTourTouch, { name: "hub home screen", why: "rule: an iPhone home-screen web app is named OogaBoogaLand and carries its own icon", run: async (b) => {
+scene("hub", { query: "pos=0&character=w-s-bitcoin&tesspopup=1", opts: PHONE_SIZE, steps: [phone("hub", { required: ["#joy-move", "#act", "#sheet-toggle", "#sheet-bananas"], sheet: true }), hubTourTouch, { name: "hub home screen", why: "rule: an iPhone home-screen web app is named OogaBoogaLand and carries its own icon", run: async (b) => {
   const meta = await b.evaluate(`(() => {
     const title = document.querySelector('meta[name="apple-mobile-web-app-title"]')?.content;
     const capable = document.querySelector('meta[name="apple-mobile-web-app-capable"]')?.content;
@@ -49221,8 +49413,20 @@ for (const ready of [false, true]) scene("dsb", { label: "entrance audio " + rea
       await b.evaluate(`AudioContext.prototype.createBufferSource = __entranceLeave.original; AudioContext.prototype.createGain = __entranceLeave.gainOriginal; delete window.__entranceLeave;`);
     }
   } }] });
-scene("dsb", { label: "dsb feeds and audio", url: hubPage(src, "scene=dsb"), steps: [{ name: "dsb feeds and audio", why: "contract: preserve DSB scene behavior independently of the hub entrance", run: async (b) => {
+// Keep the empty-hand assertion on a regular rig. The offline default has a
+// deliberately visible can, so check its identity and try both weapon slots too.
+scene("dsb", { label: "dsb direct route", url: hubPage(src, "scene=dsb&character=rules-without-rulers"), steps: [{ name: "dsb direct route", why: "rule: entering without the hub must still park both weapons", run: async (b) => {
   record("dsb direct route: a visitor who lands straight in DSB Land has no weapon in hand, on their body or as a button", await b.evaluate(unarmedInPage("__ooga.dsb.avatar")));
+} }] });
+scene("dsb", { label: "dsb feeds and audio", url: hubPage(src, "scene=dsb"), steps: [{ name: "dsb feeds and audio", why: "contract: preserve DSB scene behavior independently of the hub entrance", run: async (b) => {
+  record("dsb direct route: Yellow keeps the can but cannot arm, swing or fire", await b.evaluate(`(() => {
+    const c = __ooga.dsb.avatar, w = c.weapon, crew = __ooga.crew;
+    return c.traits.name === "YellowBrokeIt" && c.parts.club.visible && c.parts.club.geometry.keptInHand === true &&
+      !!w.parked && !w.primaryOwned && !w.secondaryOwned && !w.equipped && !w.primaryEquipped && !c.parts.gun.visible &&
+      !crew.selectWeapon(1, c) && !crew.selectWeapon(2, c) && !crew.swingWeapon(c) && !crew.canFire(c) &&
+      ["primary-hud", "weapon-hud", "magazine-hud"].every(id => document.getElementById(id).hidden) &&
+      document.getElementById("weapon-reticle").dataset.unarmed === "true";
+  })()`));
   const feed = await b.evaluate(`(async () => {
     const fetchOriginal = window.fetch, originalChain = BL.chain; let sockets = 0, stopped = 0, listener;
     const socketOriginal = window.WebSocket, now = Date.now();
@@ -49247,7 +49451,19 @@ scene("dsb", { label: "dsb feeds and audio", url: hubPage(src, "scene=dsb"), ste
     AudioContext.prototype.createBufferSource = function() {
       const source = original.call(this), start = source.start.bind(source), ctx = this;
       window.__dsbSoundProbe.context = ctx;
-      source.start = (...args) => { if (!source.loop) window.__dsbSoundProbe.starts.push({ at: ctx.currentTime, duration: source.buffer.duration }); else window.__dsbSoundProbe.loops.push(source.buffer.duration); start(...args); };
+      source.start = (...args) => {
+        if (source.loop) window.__dsbSoundProbe.loops.push(source.buffer.duration);
+        else {
+          // The four recordings alone exceed the scene budget at normal speed. Keep the real
+          // buffers, clock and ended events, speeding up only the probe's one-shot sources.
+          const clip = { at: ctx.currentTime, duration: source.buffer.duration, rate: source.playbackRate.value, ended: null };
+          window.__dsbSoundProbe.starts.push(clip);
+          source.addEventListener("ended", () => { clip.ended = ctx.currentTime; }, { capture: true, once: true });
+          source.playbackRate.value = 3;
+          clip.seconds = clip.duration / source.playbackRate.value;
+        }
+        start(...args);
+      };
       return source;
     };
   })()`);
@@ -49279,7 +49495,9 @@ scene("dsb", { label: "dsb feeds and audio", url: hubPage(src, "scene=dsb"), ste
     record("dsb music: speech ducks the soundtrack without reducing voice gain", ducked.music < 0.019 && ducked.speech === 1, JSON.stringify(ducked));
     await untilPage(b, 'window.__dsbSoundProbe.starts.length === 4 && !__entranceAudio.pending', 40000);
     const sound = await b.evaluate(`(() => { __entranceAudio.update(0, 2); __entranceAudio.update(1, 3); return { starts: __dsbSoundProbe.starts, fired: Array.from(__entranceAudio.fired) }; })()`);
-    record("dsb audio: four supplied clips play sequentially once despite reversing", sound.starts.length === 4 && sound.fired.every((f) => f === 1) && sound.starts.every((s, i, a) => !i || s.at >= a[i - 1].at + a[i - 1].duration - 0.01), JSON.stringify(sound));
+    record("dsb audio: four supplied clips play sequentially once despite reversing", sound.starts.length === 4 && sound.fired.every((f) => f === 1) && sound.starts.every((s, i, a) =>
+      s.rate === 1 && s.duration === supplied.durations[i] && s.ended >= s.at + s.seconds - 0.01 &&
+      (!i || s.at >= a[i - 1].ended)), JSON.stringify(sound));
     await b.evaluate(`__entranceAudio.dispose()`);
     record("dsb audio: component disposal closes its audio context", await b.evaluate(`__dsbSoundProbe.context.state === "closed"`));
   } finally { await b.evaluate(`__entranceAudio?.dispose(); delete window.__entranceAudio; AudioContext.prototype.createBufferSource = __dsbSoundProbe.original; delete window.__dsbSoundProbe;`); }
@@ -49871,6 +50089,15 @@ const dsbSoak = async (b, { factory = false } = {}) => {
     await b.send("HeapProfiler.collectGarbage");
     // Count the page before Chrome's heap-snapshot machinery can add an inspector node.
     const dom = (await b.send("Memory.getDOMCounters")).result;
+    // Compare JS, embedder objects and ArrayBuffer backing stores independently.
+    const pools = {};
+    if (!factory) {
+      const usage = (await b.send("Runtime.getHeapUsage")).result;
+      for (const name of ["usedSize", "embedderHeapUsedSize", "backingStorageSize"]) {
+        if (!(Number.isFinite(usage[name]) && usage[name] > 0)) throw new Error("Missing heap counter " + name);
+        pools[name] = usage[name];
+      }
+    }
     // Heap snapshots can exceed Node's string limit. Count the same node
     // records as chunks arrive, retaining only the header and one number.
     let header = "", token = "", fields = null, types = null, done = false;
@@ -49906,7 +50133,7 @@ const dsbSoak = async (b, { factory = false } = {}) => {
     finally { b.on("HeapProfiler.addHeapSnapshotChunk", null); }
     if (!done || values !== expected || iType < 0 || iSize <= iType || code < 0)
       throw new Error("Incomplete heap node accounting");
-    return { used: (await b.send("Runtime.getHeapUsage")).result.usedSize, objects: total - compiled, code: compiled, nodes: dom.nodes, listeners: dom.jsEventListeners };
+    return { pools, used: (await b.send("Runtime.getHeapUsage")).result.usedSize, objects: total - compiled, code: compiled, nodes: dom.nodes, listeners: dom.jsEventListeners };
   };
   const snapshot = async () => {
     // Freeze only for the two measurements that span separate stats, DOM and heap reads.
@@ -49931,12 +50158,16 @@ const dsbSoak = async (b, { factory = false } = {}) => {
       throw new Error("The return to the hub was blocked");
     return result;
   };
-  const heapDetail = (a, z) => `objects ${mb(a.objects)} -> ${mb(z.objects)} MB (used ${mb(a.used)} -> ${mb(z.used)} MB, code ${mb(a.code)} -> ${mb(z.code)} MB)`;
-  const within = (a, z, share) => Math.abs(z.objects - a.objects) <= a.objects * share;
+  const heapDetail = (a, z) => Object.keys(a.pools).map(k => `${k} ${mb(a.pools[k])} -> ${mb(z.pools[k])} MB`).join(", ")
+    + ` objects ${mb(a.objects)} -> ${mb(z.objects)} MB (used ${mb(a.used)} -> ${mb(z.used)} MB, code ${mb(a.code)} -> ${mb(z.code)} MB)`;
+  const within = (a, z, share) => Object.keys(a.pools).every(k => Math.abs(z.pools[k] - a.pools[k]) <= a.pools[k] * share)
+    && Math.abs(z.objects - a.objects) <= a.objects * share;
   return { until, rendered, snapshot, travel: visit, heapDetail, within, warmHubGeometry, warmWindowBatches };
 };
 
-scene("dsb", { label: "lifecycle", url: hubPage(src, "repospin=0"), steps: [{ name: "dsb lifecycle", why: "contract: repeated DSB visits release nodes, listeners and GPU resources", run: async (b) => {
+// Like Factory, measure both retained heaps on the staged page in a dedicated foreground
+// renderer. Freezing for the baseline can otherwise throttle construction after resume.
+scene("dsb", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSnapshots: true }, url: hubPage(src, "repospin=0&quality=low"), steps: [{ name: "dsb lifecycle", why: "contract: repeated DSB visits release nodes, listeners and GPU resources", run: async (b) => {
   const { until, rendered, snapshot, travel, heapDetail, within, warmHubGeometry, warmWindowBatches } = await dsbSoak(b);
   // The weather deck is sized by tier on each visit. Compare the same tier;
   // low is terminal, so the governor cannot change capacity during the soak.
@@ -49945,14 +50176,20 @@ scene("dsb", { label: "lifecycle", url: hubPage(src, "repospin=0"), steps: [{ na
   await travel("dsb"); await travel("hub"); await rendered(2);
   if (!await until("(() => { const s = BL.scenes.hub.debug.repoIsland?.stats(); return !s || s.built >= s.chunks && !s.pending; })()", 60000)) throw new Error("Merge Rock construction did not finish");
   const hubWarm = await warmHubGeometry(), beforeWindows = await warmWindowBatches(), before = await snapshot();
-  for (let i = 0; i < 6; i++) { await travel("dsb"); await travel("hub"); }
+  await b.evaluate("void (window.__dsbVisits = [])");
+  for (let i = 0; i < 6; i++) {
+    await travel("dsb");
+    await b.evaluate("void __dsbVisits.push(new WeakRef(__ooga.dsb.avatar), new WeakRef(__ooga.dsb.interiors))");
+    await travel("hub");
+  }
   const afterWindows = await warmWindowBatches(), after = await snapshot();
   const same = (key) => before.stats[key] === after.stats[key];
   record("soak: dsb cycles: six round trips retain node, target, tween and DOM counts", same("allNodes") && same("targets") && same("tweens") && same("dom") && after.stats.tweens === 0, JSON.stringify({ before: before.stats, after: after.stats }));
-  const bounded = hubWarm.frames === 0 && hubWarm.characters > 0 && hubWarm.prepared
+  const retained = await b.evaluate("__dsbVisits.filter(ref => ref.deref()).length");
+  const bounded = retained === 0 && hubWarm.frames === 0 && hubWarm.characters > 0 && hubWarm.prepared
     && [beforeWindows, afterWindows].every(w => w.noRoof && w.batches === 9 && w.warmed && w.restored)
     && Math.abs(after.stats.gl.records - before.stats.gl.records) <= 3 && before.nodes === after.nodes && before.listeners === after.listeners && within(before, after, 0.1);
-  record("soak: dsb cycles: GPU records, listeners and heap remain bounded", bounded, heapDetail(before, after)
+  record("soak: dsb cycles: GPU records, listeners and heap remain bounded", bounded, heapDetail(before, after) + `, retained visit objects ${retained}`
     + `, GPU ${before.stats.gl.records} -> ${after.stats.gl.records}, DOM ${before.nodes} -> ${after.nodes}, listeners ${before.listeners} -> ${after.listeners}`
     + (bounded ? "" : `, hub warmup ${JSON.stringify(hubWarm)}, geometry ${JSON.stringify(gpuGeometryDelta(before.geometry, after.geometry))}`));
 } }] });
@@ -50076,10 +50313,11 @@ const sharedTessNewsChecks = (BL) => {
   globalThis.localStorage = { getItem: (k) => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
   const size = { innerWidth: globalThis.innerWidth, innerHeight: globalThis.innerHeight };
   Object.assign(globalThis, { innerWidth: 1280, innerHeight: 800 });
+  let taps = 0;
   const calls = [], seen = () => JSON.parse(store.get(visitKey) || "{}")["news-fixture"] || null;
   N.sendTess = (m) => { calls.push({ ...m, a: m.a?.slice() }); return true; };
   const v = (x, y, z) => ({ x, y, z });
-  const make = () => H.create({ parent: BL.scene.createNode(), input: { add() {}, remove() {} }, fx: new Proxy({}, { get: () => () => {} }), camera: { position: v(0, 4, -12), target: v(0, 2, 0), fov: 1 },
+  const make = (options = { popup: true }) => H.create({ ...options, parent: BL.scene.createNode(), input: { add() { taps++; }, remove() {} }, fx: new Proxy({}, { get: () => () => {} }), camera: { position: v(0, 4, -12), target: v(0, 2, 0), fov: 1 },
     pilot: { controls: { moving: () => false } }, visitor: () => null, world: {}, hud: {}, busy: () => false, coarse: false, quality: () => 1, landing: true });
   const guide = make();
   const s = guide.state, turn = (token) => { N.state.tessGuide = { phase: "active", position: 0, token, count: 1, until: N.serverNow() + 60000, busy: true, pose: null }; guide.update(0.016, 1); };
@@ -50117,12 +50355,41 @@ const sharedTessNewsChecks = (BL) => {
     away.dispose(); N.state.zone = "outside";
     record("shared Tess greeting: she offers her queue unasked to a visitor who lands on the island's ground, until the account has answered Not now in this browser; after that, or off the island, only a tap on her opens it",
       greeted && quiet && tapped && awayQuiet && awayTapped, JSON.stringify({ greeted, quiet, tapped, awayQuiet, awayTapped }));
+    // Her pop-up is deprecated: as the page makes her, she flies her round, takes no tap and asks the room for nothing.
+    const sent = calls.length, tapsBefore = taps, retired = make({});
+    for (let i = 0; i < 400; i++) retired.update(0.016, i * 0.016);
+    record("Tess's pop-up is deprecated: as the page makes her she flies her round, greets nobody, takes no tap and sends the room nothing",
+      retired.state.phase === "work" && taps === tapsBefore && calls.length === sent, JSON.stringify({ phase: retired.state.phase, taps: taps - tapsBefore, sent: calls.length - sent }));
+    retired.dispose();
     const poses = calls.filter(m => m.op === "pose");
     record("shared Tess privacy: without a driven Ooga, the visual pose does not publish the private camera as a look target",
       poses.length > 0 && poses.every(m => m.a[10] === 0 && m.a.slice(7, 10).some((n, i) => n !== [0, 4, -12][i])), JSON.stringify(poses));
   } finally {
     guide.dispose(); globalThis.localStorage = savedStorage; Object.assign(N.state, savedState); N.sendTess = savedSend; Object.assign(globalThis, size);
   }
+};
+// Tess's round in Node, through the module's own functions: two visits' rounds of one place, read in a different order.
+const tessRoundChecks = (BL) => {
+  const R = BL.tessRound, works = [{ at: [10, 4, 0], aim: [16, 3, 0] }, { at: [0, 5, 12], aim: [0, 4, 18] }, { at: [-12, 4, 2], aim: [-18, 3, 3] }, { at: [2, 6, -14], aim: [2, 5, -20] }];
+  const one = R.create({ orbit: true, stops: R.patches(works) }), two = R.create({ orbit: true, stops: R.patches(works) }), a = R.pose(), b = R.pose();
+  const start = 1.8e9, rows = [], seen = new Set(), key = (p) => JSON.stringify([p.x, p.y, p.z, p.slot, p.stage, p.stage === "fly" || p.aim]);
+  let fastest = 0, repeats = 0, still = 0, last = null, slot = -1, stop = -1, low = null, high = null;
+  const swept = () => { if (low && Math.hypot(high.x - low.x, high.y - low.y, high.z - low.z) < 0.5) still++; };
+  for (let t = 0; t < R.SLOT * 24; t += 0.1) {
+    one.at(start + t, a); rows.push([start + t, key(a)]); seen.add(a.stop);
+    if (last) fastest = Math.max(fastest, Math.hypot(a.x - last.x, a.y - last.y, a.z - last.z) / 0.1);
+    last = { x: a.x, y: a.y, z: a.z };
+    if (a.slot !== slot) { if (a.stop === stop) repeats++; swept(); slot = a.slot; stop = a.stop; low = high = null; }
+    if (a.stage === "scan") {
+      const p = a.aim;
+      low = low ? { x: Math.min(low.x, p.x), y: Math.min(low.y, p.y), z: Math.min(low.z, p.z) } : { ...p };
+      high = high ? { x: Math.max(high.x, p.x), y: Math.max(high.y, p.y), z: Math.max(high.z, p.z) } : { ...p };
+    }
+  }
+  swept();
+  const shared = rows.reverse().every(([t, was]) => { two.at(t, b); return key(b) === was; });
+  record("Tess's round: any page at the same moment of the room's clock has her at the same place with the same beam, she calls at every stop, never twice running, without a jump, and every scan sweeps its thing",
+    shared && seen.size === works.length && !repeats && fastest < 16 && !still, JSON.stringify({ shared, seen: seen.size, repeats, fastest, still }));
 };
 // The Lightning Factory in Node: the feed's two contracts, the demo node that stands in for a real one, and the
 // walkable floor of the hall, each through the module's own functions.
@@ -51490,7 +51757,20 @@ const pokerFloorChecks = (BL) => {
       dealer.sync(round,true);
       const hit = {...round, signal:{seq:9,seat:0,action:"hit"},
         seats:round.seats.map((p,j)=>j===0 ? {hands:[{cards:[2,3,5]}]} : p)};
-      dealer.sync(hit,false); tick(.50); dealer.sync(hit,false);
+      dealer.sync(hit,false); tick(.25);
+      // Regression: the tap can coincide with the shoulder. The dealer keeps
+      // dealing, and the hand can reach a regular target again on the next pose.
+      const sitter = BL.models.caveman(BL.characters.traitsFor("w-s-bitcoin"));
+      BL.crew.preparePresentation(sitter);
+      const shoulder = sitter.parts.armR, { x, y, z } = shoulder.position, shell = sitter.traits.shell;
+      sitter.traits = { ...sitter.traits, shell: { ...shell, table: { ...shell.table, tap: [x, y, z], tapDrop: 0 } } };
+      dealer.poseSignal(sitter, 0);
+      const rested = sitter.blackjackSign && !shoulder.quaternion;
+      sitter.traits.shell = shell;
+      dealer.poseSignal(sitter, 0);
+      record("regression: a blackjack tap at the shoulder leaves the resting wrist usable",
+        rested && !!shoulder.quaternion && sitter.parts.fingersR.quaternion.every(Number.isFinite));
+      tick(.25); dealer.sync(hit,false);
       const listened = head.rotation.x > neutral + .1 && dealer.shown(1).length === 2;
       tick(.55);
       const oneSignal = head.rotation.x === neutral;
@@ -54644,8 +54924,8 @@ const vacancyChecks = async BL => {
   record("Vacancies: frozen initial IDs are unique and contiguous 1 through 35",R.length===35&&new Set(R.map(p=>p.number)).size===35&&Array.from({length:35},(_,i)=>i+1).every(n=>V.resolve(n))&&Object.isFrozen(R)&&R.every(Object.isFrozen));
   record("Vacancies: published identities cannot silently renumber",JSON.stringify(R.map(p=>p.buildingId))===JSON.stringify([21,20,19,4,1,5,2,3,11,10,9,8,7,6,25,24,23,22,15,12,13,14,17,18,16,32,26,33,27,28,31,30,29].map(n=>"VACANT "+n).concat(["olympus-mill-east","olympus-mill-west"])));
   record("Vacancies: one two-part world sign belongs to each registered address",V.group.children.length===35&&P.every(p=>p.node.parent===V.group&&p.node.children.length===2&&p.plaque.parent===p.node&&p.lettering.parent===p.node)&&new Set(P.map(p=>p.building)).size===35);
-  const OCCUPIED={1:"Free Puppies Rescue",2:"Free Hardware Wallets",3:"Farmer Bill\'s",7:"SVRN Society"};
-  record("Vacancies: actual lettering preserves VAC numbers with only VAC 1, VAC 2, VAC 3 and VAC 7 occupied",P.every(p=>p.text===(OCCUPIED[p.address.number]||"VAC "+p.address.number)&&p.lettering.geometry===BL.dsbModels.text(p.text,"#fff4df")&&(p.address.status==="occupied")===!!OCCUPIED[p.address.number]));
+  const OCCUPIED={1:"Free Puppies Rescue",2:"Free Hardware Wallets",6:"Farmer Bill\'s",7:"SVRN Society"};
+  record("Vacancies: actual lettering preserves VAC numbers with only VAC 1, VAC 2, VAC 6 and VAC 7 occupied",P.every(p=>p.text===(OCCUPIED[p.address.number]||"VAC "+p.address.number)&&p.lettering.geometry===BL.dsbModels.text(p.text,"#fff4df")&&(p.address.status==="occupied")===!!OCCUPIED[p.address.number]));
   S.updateWorld(W.root);
   const bounds=node=>{const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity],q=[];for(let i=0;i<node.geometry.verts.length;i+=3){BL.math.mat4.transformPoint(q,node.local,...node.geometry.verts.slice(i,i+3));for(let j=0;j<3;j++){lo[j]=Math.min(lo[j],q[j]);hi[j]=Math.max(hi[j],q[j]);}}return {lo,hi};};
   const placement=P.map(p=>{const b=p.building,a=bounds(p.plaque),t=bounds(p.lettering),house=p.address.type==="house",front=house?b.d/2:2.1;
@@ -57387,7 +57667,7 @@ const frameV2Checks = BL => {
   {
     // Rule: extending the apple moves the hip by exactly the extra leg length. A turn mid-growth,
     // a seat and a return to the original length must leave another copy of that build untouched.
-    const small = { ...BL.characters.traitsFor("frame-check-legs"), frame: 2, height: .74 };
+    const small = { ...BL.characters.traitsFor("frame-check-legs"), frame: 2, height: .74, shell: BL.characterFits.get("w-s-bitcoin").shell };
     const actor = BL.models.caveman(small), copy = BL.models.caveman(small), p = actor.parts;
     const original = p.legR.skins, hip = actor.hip, knee = p.shinR.position.y;
     actor.baseY = hip;
@@ -57594,9 +57874,9 @@ const petChecks = BL => {
 const standInChecks = (BL) => {
   const S = BL.scene, C = BL.contributors, noop = () => {}, now = Date.now(), HOUR = 3600000;
   const saved = C.roster.map((c) => [c.lastCommitAt, c.lastContributionAt, c.maintainer]), savedNet = BL.net, crews = [];
-  const make = (standIns) => {
+  const make = (standIns, playerName = null) => {
     const targets = new Set(), root = S.createNode(), told = { mirror: 0, guides: 0 };
-    const crew = BL.crew.create({ root, standIns, world: { level: 0 }, input: { add: (n) => targets.add(n), remove: (n) => targets.delete(n) }, hud: { setRosterRow: noop },
+    const crew = BL.crew.create({ root, standIns, playerName, ceilingAt: playerName ? () => 2 : null, world: { level: 0 }, input: { add: (n) => targets.add(n), remove: (n) => targets.delete(n) }, hud: { setRosterRow: noop },
       game: { state: {} }, pile: { footprintEdge: 1, pileEdge: () => 1 }, viewYaw: 0, buildSpots: [], walkIn: { x: 0, z: 3 }, groundAt: () => 0, walkable: () => true,
       bedrolls: C.roster.map((_, i) => ({ x: 30 + i * 2, y: 0, z: 30 })), refreshMirrorObject: () => told.mirror++, onModelChange: () => told.guides++,
       fx: { say: noop, zzzAt: noop, burst: noop, puff: noop, spawnParticle: noop, damageNumber: noop } });
@@ -57605,7 +57885,7 @@ const standInChecks = (BL) => {
   };
   const round = (v) => typeof v === "number" ? Math.round(v * 1e6) / 1e6 : v;
   // What the crew measured or hung on a body: the same however late the body came.
-  const measures = (cave) => ({ height: round(cave.bodyHeight), radius: round(cave.bodyRadius), baseY: round(cave.baseY), y: round(cave.root.position.y), rest: [cave.sleepParts.armRX, cave.sleepParts.headY, cave.sleepParts.headZ].map(round),
+  const measures = (cave) => ({ height: round(cave.bodyHeight), radius: round(cave.bodyRadius), visual: [cave.visualHeight, cave.visualRadius].map(round), baseY: round(cave.baseY), y: round(cave.root.position.y), rest: [cave.sleepParts.armRX, cave.sleepParts.headY, cave.sleepParts.headZ].map(round),
     arms: [cave.armRZ, cave.armLZ, cave.strideBend].map(round), gear: cave.sleepParts.equipment.length, hits: cave.hitNodes.length, nodes: cave.root.children.length, view: cave.gunViewNodes.length, birds: round(cave.stunBirds.position.y),
     axe: cave.weapon.axeIdle, stick: cave.weapon.stick, pet: !!cave.pet, jet: !!cave.jet, tint: !!cave.tint && cave.tintTime > 0, reach: JSON.stringify(cave.meleePoints), torso: JSON.stringify(cave.clubTorsoBounds) });
   try {
@@ -57626,6 +57906,47 @@ const standInChecks = (BL) => {
     const a = gone[0], b = full.crew.list[6];
     record("crew: an away Ooga shares one plain hidden body and comes back in its own, the same in every measure as one built at arrival",
       shared && present && quiet && off.length === 0 && heard && targets, JSON.stringify({ gone: gone.length, shared, present, quiet, off: off.slice(0, 8), heard: late.told, targets: [late.targets.size, full.targets.size], ...(off.length ? { a: measures(a), b: measures(b) } : {}) }).slice(0, 1800));
+    // Rule: the same walk, jump under a low roof and turn must give the same
+    // feet, shoulder and reach, including when the apple extends its legs.
+    const replay = (model, extend = false) => {
+      const { crew } = make(false, model.traits.name), actor = crew.list[0], trace = [], origin = {};
+      crew.control(actor);
+      crew.relocatePlayer({ x: 0, y: 0, z: 3 }, 0);
+      if (extend) BL.appleLegs.set(actor, true);
+      crew.elevate(0.35); // Step smoothing is clamped to the drawn head.
+      let peak = 0;
+      for (let i = 0; i < 60; i++) {
+        crew.steer(i < 30 ? 1 : 0, i < 30 ? 0 : 1);
+        if (i === 8) crew.jumpPlayer();
+        crew.update(1 / 60, i / 60);
+        const p = actor.root.position, feet = p.y - actor.baseY;
+        crew.weaponOrigin(origin, actor, true);
+        peak = Math.max(peak, feet);
+        trace.push([p.x, feet, p.z, origin.x, origin.y, origin.z, crew.meleeReach(), actor.bodyRadius].map(round));
+      }
+      // Regression: adding the hip to the drop moved the pickup window
+      // twice as far as the hip moved. Reach the same ledge in both forms.
+      crew.setCombatEnabled(true);
+      crew.configureWeapon(actor, 0, 0);
+      crew.steer(0, 0);
+      const drop = actor.stunGear.drops[0];
+      drop.node = S.createNode(); drop.active = true; drop.ammo = 1;
+      for (const y of [-1.1, -0.5]) {
+        Object.assign(drop.node.position, actor.root.position, { y });
+        crew.update(1 / 60, 1);
+        trace.push(actor.weapon.ammo);
+      }
+      const collected = trace.at(-2) === 0 && trace.at(-1) === 1;
+      return { trace: JSON.stringify(trace), collected, peak, moved: trace[59][0] > 0 && trace[59][2] > 3, visual: actor.visualHeight };
+    };
+    const sizes = full.crew.list.slice().sort((a, b) => a.visualHeight - b.visualHeight);
+    const apple = sizes.find(c => c.traits.name === "w-s-bitcoin");
+    const runs = [sizes[0], sizes[sizes.length >> 1], sizes.at(-1), apple].map(c => replay(c));
+    runs.push(replay(apple, true));
+    record("crew: movement, ceiling clearance and reach are independent of the drawn body",
+      runs[0].visual < runs[2].visual && runs[4].visual > runs[3].visual
+        && runs.every(r => r.collected && r.moved && r.peak > 0 && r.peak < 0.5 && r.trace === runs[0].trace),
+      JSON.stringify(runs.map(r => [r.visual, r.peak, r.moved, r.collected, r.trace === runs[0].trace])));
     // On the island's world (what brings one back in the hub), the bodies come first: one Ooga's a frame, each with the
     // scene told of it, all while it is still hidden, so none is built in the frame that shows it.
     C.roster.forEach((c, i) => { if (i >= 6) c.lastCommitAt = c.lastContributionAt = now - 24 * 90 * HOUR; });
@@ -57827,6 +58148,35 @@ const hammockSidewaysChecks = BL => {
 
 // Rule: the authored Maxis routes and stand points must fit the real Yellow actor, not a guessed radius.
 const maxisChecks = BL => {
+  {
+    // One stream owns one ticket. A chair next to a speaker grants no access.
+    const house=maxisRoom(),join=resume=>{
+      const inbox=[],leave=house.join(msg=>inbox.push(msg),resume),{id,key}=inbox[0];
+      return {id,leave,last:()=>inbox.at(-1),act:(op,fields)=>house.act({key,op,...fields})};
+    };
+    const one=join(),two=join(),three=join();
+    const reserve=(p,seat)=>p.act("reserve",{seat});
+    const reservations=reserve(one,-1)===400&&reserve(one,50)===400&&reserve(one,2)===409
+      &&reserve(one,16)===200&&reserve(two,16)===409&&reserve(one,16)===200&&reserve(one,20)===409
+      &&reserve(two,20)===200&&reserve(three,19)===200;
+    const arrival=()=>three.last().occupied.find(v=>v.id===one.id);
+    const entryTime=arrival()?.start,walk=Number.isFinite(entryTime)&&arrival().arrived===false
+      &&one.act("arrived")===200&&arrival().start===entryTime&&arrival().arrived&&arrival().seat===16;
+    const pair=(from,to,op="voice")=>from.act(op,op==="voice"?{peer:[to.id],audio:"A".repeat(5462)+"==",rate:48000}:{peer:to.id});
+    const privateLink=pair(one,two)===403&&pair(one,two,"link")===200&&two.last().incoming.includes(one.id)
+      &&pair(two,one)===403&&pair(two,one,"link")===200&&one.last().mutual.includes(two.id)
+      &&pair(one,two)===200&&two.last().peer===one.id&&!!two.last().audio&&!three.last().audio&&pair(one,three)===403
+      &&pair(two,one,"unlink")===200&&pair(one,two)===403&&pair(two,one)===403;
+    one.leave();one.leave();
+    const released=!arrival()&&reserve(one,16)===401;
+    const ticket={seat:16,arrived:true,popcorn:true},back=join(ticket),late=join(ticket);
+    const restored=back.last().occupied.some(v=>v.id===back.id&&v.seat===16&&v.arrived&&v.popcorn)
+      &&!late.last().occupied.some(v=>v.id===late.id)&&reserve(late,16)===409&&reserve(late,0)===200
+      &&!back.last().mutual.length&&pair(back,two)===403;
+    back.leave();late.leave();
+    record("Maxis tickets: atomic reservation, shared arrival, mutual voice only and release on disconnect",
+      reservations&&walk&&privateLink&&released&&restored,JSON.stringify({reservations,walk,privateLink,released,restored}));
+  }
   const noop=()=>{},S=BL.scene,root=S.createNode(),targets=new Set();
   const land={buildings:[{name:"Maxis Club Theater",x:0,z:0,yaw:0,d:2}],heightAt:()=>0,walkable:()=>true};
   const I=BL.dsbInteriors.create({root,exterior:{visible:true},land,weather:{shared:{state:{muted:true}},setInterior:noop},relocate:noop,lock:noop,onChange:noop});
@@ -57867,6 +58217,143 @@ const maxisChecks = BL => {
   const geometries=new Set();let nodes=0,finite=true;S.updateWorld(R.root);const visit=n=>{nodes++;if(n.geometry){geometries.add(n.geometry);finite&&=n.geometry.verts.every(Number.isFinite);}n.children.forEach(visit);};visit(R.root);
   record("Maxis: shared geometry, finite transforms and five authored lights",finite&&geometries.size<90&&nodes<2200&&R.lighting.lightCount===5,JSON.stringify({nodes,geometries:geometries.size}));
   record("Maxis: main theater gain exceeds lobby and physical screen changes state",R.gainAt(0,0)>R.gainAt(-5.6,16)&&R.gainAt(-5.6,16)>0&&typeof R.setMedia==="function");
+  // Rule: picking up popcorn, eating and throwing never release the seat or leave a hand occupied on exit.
+  const point=R.reviews["maxis-popcorn"].position,chair=R.seats[32],children=A.root.children.length,roomChildren=R.root.children.length;
+  const camera={position:{x:0,y:2,z:0},target:{x:0,y:2,z:-1}},cues=[],peers=[];
+  const visitor={root:S.createNode()},remotes={actors:()=>peers,body:id=>id===1&&peers.length?visitor:null};
+  const snacks=BL.maxisSnacks.create({room:R,avatar:A,camera,crew:C,wallets:{held:()=>-1},hud:{toast:noop},audio:{cue:name=>cues.push(name)},fx:{spawnParticle:noop},remotes});
+  const run=n=>{for(let i=0;i<n;i++){snacks.releasePose();snacks.update(1/60);}};
+  Object.assign(A.root.position,point,{y:point.y+A.baseY});
+  const collected=reachable(point.x,point.z)&&!clear(R.popper.position.x,R.popper.position.z)&&snacks.take();
+  run(120);const standing=snacks.stats().portions;
+  snacks.releasePose();Object.assign(A.root.position,chair.walkAt,{y:chair.floor+A.baseY});
+  const seated=C.sitPlayer(chair);run(100);
+  const ate=cues.includes("crunch")&&!snacks.take(true)&&snacks.stats().portions===standing-1;
+  for(let i=0;i<60;i++){snacks.toss();run(1);}
+  run(70);const thrown=snacks.stats();run(190);const clearAgain=snacks.stats();
+  // Regression: the sight used to pass through the person who intercepted the throw.
+  const peer={id:1,x:chair.x-.23,y:chair.floor,z:chair.z-1.8,radius:.3,height:2.2};
+  peers.push({...peer,id:2,z:peer.z-.3},peer);
+  Object.assign(visitor.root.position,{x:peer.x,y:peer.y+.75,z:peer.z});
+  let endZ=null;
+  snacks.toggle();
+  snacks.draw({save:noop,restore:noop,beginPath:noop,arc:noop,stroke:noop,fill:noop},(x,y,z)=>{endZ=z;return {x,y};});
+  snacks.toss();run(14);
+  const intercepted=snacks.stats().hits===1&&endZ>peer.z&&endZ<peer.z+.5&&visitor.root.poseOffset?.z<0&&visitor.root.position.z===peer.z;
+  run(24);const recovered=!visitor.root.poseOffset&&snacks.stats().splats===1;
+  peers.length=0;run(1);
+  record("Maxis: aim and throw stop at the nearest player, recoil leaves their place intact and the mark leaves with them",intercepted&&recovered&&!snacks.stats().splats,JSON.stringify({intercepted,recovered,endZ,peer,stats:snacks.stats()}));
+  snacks.dispose();
+  record("Maxis: popcorn waits for a seat, a burst caps at three throws and all splats and props clear",collected&&standing>0&&seated&&ate&&thrown.shot===3&&thrown.splats===3&&cues.includes("splat")&&!clearAgain.splats&&!clearAgain.flight&&A.camp.seat===chair&&A.root.children.length===children&&R.root.children.length===roomChildren&&!R.popper.children.length,JSON.stringify({collected,standing,seated,ate,thrown,clearAgain,cues}));
+  C.standPlayer();
+  // Rule: the offline crowd yields the visitor's chair and cannot carry lighting or actors into a new visit.
+  const original=R.lighting.lights,ambient=R.lighting.ambientFloor;
+  const crowd=BL.maxisShow.audience(R),house=BL.maxisShow.house(R,{readyState:0});
+  for(let i=0;i<60;i++)crowd.update(1/60);
+  const filled=new Set(crowd.actors.map(a=>a.id)).size===50&&R.seats.every(s=>!s.sitter);
+  C.sitPlayer(chair);crowd.update(1/60);
+  const yielded=A.camp.seat===chair&&crowd.actors.length===49&&!crowd.body(32).root.visible;
+  crowd.toggle();const empty=!crowd.actors.length&&chair.sitter===A;
+  C.standPlayer();crowd.toggle();crowd.update(1/60);
+  const back=crowd.actors.length===50&&crowd.body(32).root.visible;
+  // Rule: the map agrees with the real seats, and simulated guests can leave and return without claiming one.
+  // Regression: the picture was cropped on phones and the heads in row A
+  // crossed its lower edge from the rear. Project the real corners at every seat.
+  const M=BL.math.mat4,view=M.create(),vp=M.create(),clip=[],cropped=[];
+  for(const [width,height] of [[1320,810],[390,844],[844,390]]){
+    for(const [i,seat] of R.seats.entries()){
+      const aspect=width/height,{yaw,pitch,dist,target,fov}=BL.maxisStage.sightline(seat,aspect,height<=530);
+      const flat=dist*Math.cos(pitch);
+      const eye={x:target.x+Math.sin(yaw)*flat,y:target.y+Math.sin(pitch)*dist,z:target.z+Math.cos(yaw)*flat};
+      M.lookAt(view,eye,target,{x:0,y:1,z:0});
+      M.perspective(vp,fov,aspect,.1,750);M.multiply(vp,vp,view);
+      const z=R.screen.position.z+.04;
+      for(const x of [-6.7,6.7])for(const y of [.725,7.775]){
+        M.transformPoint4(clip,vp,x,y,z);
+        if(!(Math.max(Math.abs(clip[0]),Math.abs(clip[1]))<clip[3]))cropped.push([width,i,x,y]);
+      }
+      for(const a of crowd.actors){
+        if(a.z>=eye.z||a.id===i||Math.abs(a.x)>6.7)continue;
+        const ray=.725+(eye.y-.725)*(a.z-z)/(eye.z-z);
+        if(a.y+a.height>=ray)cropped.push([width,i,a.id]);
+      }
+    }
+  }
+  record("Maxis: all four corners fit and seated heads clear the screen from every place",!cropped.length,JSON.stringify(cropped.slice(0,5)));
+  const labels=new Set(),blocked=[];
+  R.seats.forEach((s,i)=>{
+    const path=BL.maxisStage.route(R,s,i);
+    labels.add(BL.maxisStage.label(i));
+    for(let j=1;j<path.length-1;j++)if(!clear(path[j-1].x,path[j-1].z,path[j].x,path[j].z))blocked.push([i,j]);
+  });
+  crowd.half();crowd.update(1/60);
+  const half=crowd.actors.length===25&&crowd.actors.every(actor=>crowd.taken(actor.id));
+  crowd.moving(-1);for(let n=0;n<600;n++)crowd.update(.05);
+  const departed=!crowd.busy&&crowd.actors.length===0;
+  crowd.moving(1);for(let n=0;n<600;n++)crowd.update(.05);
+  const arrived=!crowd.busy&&crowd.actors.length===50&&crowd.actors.every(actor=>{
+    const s=R.seats[actor.id];return !s.sitter&&Math.hypot(actor.x-s.x,actor.z-s.z)<.001;
+  });
+  crowd.react("ovation");crowd.update(.5);
+  const stood=crowd.body(0).root.position.y>R.seats[0].y+.25;
+  const staggered=crowd.body(4).root.position.y-R.seats[4].y<crowd.body(0).root.position.y-R.seats[0].y-.1;
+  for(let n=0;n<65;n++)crowd.update(.05,true);
+  record("Maxis: numbered seats, walk-in routes and ovations preserve occupancy",
+    labels.size===50&&!blocked.length&&half&&departed&&arrived&&stood&&staggered&&crowd.body(0).root.position.y<R.seats[0].y+.2,
+    JSON.stringify({labels:labels.size,blocked,half,departed,arrived,stood,staggered}));
+  // Contract: recover the host's current position, and discard an old host's delayed play after takeover.
+  const sim=BL.maxisPlayback.clock();
+  sim.anchor(1000,10,true);sim.update(1100,200,50);sim.update(1600,200,50);
+  const lost=sim.dropped===1&&sim.target(1700)===null;
+  sim.update(1800,200,50);
+  const caught=Math.abs(sim.target(1800)-10.8)<.001;
+  sim.disconnect();sim.update(2000,0,0);
+  const offline=sim.target(2000)===null;
+  sim.join();sim.update(5000,100,0);sim.update(5100,100,0);
+  const recent=Math.abs(sim.target(5100)-14.1)<.001;
+  sim.update(5600,800,0);sim.lose(5700);sim.takeover(6000);
+  sim.update(6100,100,0);sim.update(6500,100,0);
+  record("Maxis: delayed snapshots recover a viewer and a host change holds the film paused",
+    lost&&caught&&offline&&recent&&sim.backup&&sim.connected&&!sim.running&&Math.abs(sim.target(6500)-14.7)<.001);
+  // Rule: a reservation owns only its time slot. Adjacent shows may share an endpoint.
+  const plan=BL.maxisEvents.schedule(),phase=BL.maxisEvents.phase;
+  const later=plan.book("Second","",720000,1,0),earlier=plan.book("First","",600000,2,0);
+  const overlap=plan.book("Double booking","",660000,3,0),first=plan.shows[0];
+  const phases=phase(first,0)==="Up next"&&phase(first,590000)==="Doors open"&&phase(first,600000)==="Showtime";
+  first.interval=true;
+  const interval=phase(first,610000)==="Intermission";
+  plan.prune(720000);
+  const boundary=plan.shows.length===1&&plan.shows[0].title==="Second";
+  plan.cancel(plan.shows[0]);
+  record("Maxis: rehearsal slots reject conflicts, advance through doors and intermission and release on time or cancellation",
+    !later&&!earlier&&!!overlap&&phases&&interval&&boundary&&!plan.shows.length);
+  // Rule: the busiest rehearsal must drain every shot, pose and splatter, even if throwing is then disabled.
+  const stress=BL.maxisSnacks.trial(),policy={muted:true,tomatoes:true};
+  const show={actors:()=>crowd.actors,body:crowd.body,stress,policy};
+  const burst=BL.maxisSnacks.create({room:R,avatar:A,camera,crew:C,wallets:{held:()=>-1},hud:{toast:noop},audio:{cue:noop},fx:{spawnParticle:noop},remotes,show});
+  stress.start();crowd.react("clap");
+  let dodged=false;
+  for(let i=0;i<480;i++){
+    crowd.update(1/60);burst.releasePose();burst.update(1/60);
+    if(!dodged)dodged=crowd.actors.some(a=>Math.abs(crowd.body(a.id).parts.head.rotation.z)>.1);
+  }
+  const result=stress.stats();
+  policy.tomatoes=false;burst.toggle();burst.toss();
+  for(let i=0;i<20;i++){burst.releasePose();burst.update(1/60);}
+  record("Maxis: fifty throwers drain nine volleys and the host can disable player throws",
+    !result.running&&result.launched===450&&result.impacts===450&&burst.stats().spills>0&&!burst.aiming&&!burst.stats().shot&&!burst.stats().splats&&
+    dodged&&crowd.actors.every(a=>!crowd.body(a.id).root.poseOffset&&!crowd.body(a.id).parts.head.rotation.z),JSON.stringify({result,dodged}));
+  burst.dispose();
+  house.set(true);house.update(.7);
+  const mid=R.lighting.ambientFloor;
+  house.update(.8);
+  const dimmed=R.lighting.ambientFloor<mid&&mid<ambient&&R.lighting.lightCount===5;
+  house.set(false);house.update(1.5);
+  const restored=R.lighting.ambientFloor===ambient&&R.lighting.lights.every((v,i)=>v===original[i]);
+  house.set(true);house.update(.8);house.dispose();crowd.dispose();
+  record("Maxis: a full rehearsal yields a seat, fades lights in both directions and restores the room on exit",
+    filled&&yielded&&empty&&back&&dimmed&&restored&&R.lighting.lights===original&&R.root.children.length===roomChildren,
+    JSON.stringify({filled,yielded,empty,back,dimmed,restored}));
   const roomRoot=R.root;C.dispose();I.dispose();record("Maxis: actor and room disposal remove input targets and scene children",targets.size===0&&!root.children.includes(roomRoot));
 };
 
@@ -57895,10 +58382,16 @@ const rulersChecks = BL => {
   C.dispose();I.dispose();record("Without Rulers: three entry/exit cycles reuse one room, suppress exterior, stop room audio and dispose",lifecycle&&targets.size===0&&!root.children.includes(roomRoot)&&!I.audio.stats.contexts);
   // Rule: real ambience routing stays local and reuses its existing three-source audio pool.
   const savedAudio=window.AudioContext,activation=Object.getOwnPropertyDescriptor(navigator,"userActivation"),audioNodes=[],contexts=[];
+  // The menu-only order can inherit a muted master. Exercise both gates explicitly.
+  const masterMuted=BL.sound.muted;
   const node=()=>{const n={connected:false,stopped:false,gain:{value:0,setTargetAtTime(v){this.value=v;}},frequency:{value:0,setTargetAtTime(v){this.value=v;}},Q:{value:0},connect(){this.connected=true;},disconnect(){this.connected=false;},start(){},stop(){this.stopped=true;}};audioNodes.push(n);return n;};
   window.AudioContext=class {constructor(){this.destination={};this.currentTime=1;this.sampleRate=8000;this.state="running";contexts.push(this);}createGain(){return node();}createOscillator(){return node();}createBufferSource(){return node();}createBiquadFilter(){return node();}createBuffer(c,n){return {getChannelData:()=>new Float32Array(n)};}close(){this.state="closed";return Promise.resolve();}};
   Object.defineProperty(navigator,"userActivation",{configurable:true,value:{hasBeenActive:true}});
-  try{const audio=BL.dsbInteriorAudio.create();let clean=true;for(let i=0;i<3;i++){audio.setActive(true,"shop");audio.update(false);clean&&=audio.stats.contexts===1&&audio.stats.sources===3&&audio.stats.connected&&audioNodes[0].gain.value===.12;audio.setActive(false);clean&&=!audio.stats.connected;}audio.setActive(true,"shop");audio.update(true);clean&&=!audio.stats.connected;audio.dispose();record("Without Rulers audio: quiet shop gain, mute, three visits and disposal never duplicate contexts or leak connections",clean&&contexts.length===1&&contexts[0].state==="closed"&&audioNodes.every(n=>!n.connected));}finally{window.AudioContext=savedAudio;if(activation)Object.defineProperty(navigator,"userActivation",activation);else delete navigator.userActivation;}
+  try{const audio=BL.dsbInteriorAudio.create();
+    BL.sound.setMuted(true);audio.setActive(true,"shop");audio.update(false);
+    let clean=!audio.stats.connected;
+    BL.sound.setMuted(false);
+    for(let i=0;i<3;i++){audio.setActive(true,"shop");audio.update(false);clean&&=audio.stats.contexts===1&&audio.stats.sources===3&&audio.stats.connected&&audioNodes[0].gain.value===.12;audio.setActive(false);clean&&=!audio.stats.connected;}audio.setActive(true,"shop");audio.update(true);clean&&=!audio.stats.connected;audio.dispose();record("Without Rulers audio: quiet shop gain, mute, three visits and disposal never duplicate contexts or leak connections",clean&&contexts.length===1&&contexts[0].state==="closed"&&audioNodes.every(n=>!n.connected));}finally{BL.sound.setMuted(masterMuted);window.AudioContext=savedAudio;if(activation)Object.defineProperty(navigator,"userActivation",activation);else delete navigator.userActivation;}
   const D=BL.withoutRulersData;
   record("Without Rulers catalog: all categories and five themes contain real bounded official product previews",D.products.length===14&&D.categories.every(c=>D.filter(c.id).length>0)&&D.collections.every(c=>D.filter("home","",c.id).length>0)&&D.products.every(p=>D.official(p.url)&&p.title&&p.price>0&&/^data:image\/(png|jpeg|webp);base64,/.test(p.image))&&D.collections.every(c=>D.official(c.url)));
   record("Without Rulers catalog: local search is case insensitive and outbound links reject lookalikes and unsafe URLs",D.filter("home","BiP-85").map(p=>p.id).sort().join() === ["nyknyc-bip-85-t-shirt","nyknyc-bip-85-hoodie-black-and-white","bip-85-bucket-hat"].sort().join()&&D.filter("home","impossible nonproduct").length===0&&["javascript:alert(1)","https://www.without-rulers.com.evil.test/products/a","https://without-rulers.com/products/a","https://user:pass@www.without-rulers.com/","https://www.without-rulers.com/cart","https://www.without-rulers.com/?email=private"].every(u=>!D.official(u)));
@@ -58156,7 +58649,7 @@ const farmerChecks = BL => {
   record("Farmer Bill’s: no substitution of missing products or more expensive packs",
     !catalog({items:shelf}).order(custom.code)&&catalog({items:[...shelf,{...sampler,price:9999}]}).order("OGDS").total===79.8&&
     catalog({items:[{...special,stock:"out"}]}).order("#50001").blocked&&!catalog({items:[]}).order("HAUL"));
-  const v=BL.dsbVacancies.REGISTRY[2],e=I.registry.get("farmer-bills"),use=p=>{I.request(p);I.update(.4);};
+  const v=BL.dsbVacancies.REGISTRY.find(a=>a.number===6),old=BL.dsbVacancies.REGISTRY.find(a=>a.number===3),e=I.registry.get("farmer-bills"),use=p=>{I.request(p);I.update(.4);};
   record("Farmer Bill’s: neighboring doors choose the right venue",["maxis-club","farmer-bills","free-wallets"].every(id=>I.target(I.registry.get(id).entry).id===id));
   use(e.entry);
   const shop=I.active.room,clear=(x,z,bx,bz)=>I.walkable(x,z,bx,bz,0,1.75,{bodyRadius:.44});
@@ -58166,8 +58659,9 @@ const farmerChecks = BL => {
   shop.stock(catalog({items:[special,{...shelf[0],stock:"out"}]}));const empty=visible();
   shop.stock(live);shop.pack(custom,special,0);
   record("Farmer Bill’s: shelves reflect stock changes without losing targets",full===3&&low===1&&empty===0&&visible()===3);
-  record("Farmer Bill’s: permanent VAC 3, packing table collision and clear east aisle to the ranch",
-    v.status==="occupied"&&v.interiorId===shop.id&&e.building.name==="VACANT 19"&&e.building.x===57&&e.building.z===57&&
+  record("Farmer Bill’s: VAC 6 occupied and VAC 3 released, packing table collision and clear east aisle to the ranch",
+    v.status==="occupied"&&v.interiorId===shop.id&&e.building.name==="VACANT 5"&&e.building.x===4&&e.building.z===44&&
+    old.status==="vacant"&&!old.interiorId&&old.buildingId==="VACANT 19"&&e.entry.x<0&&Math.abs(e.entry.z-44)<1e-6&&
     !clear(0,4,0,1)&&clear(0,6,3.42,6)&&clear(3.42,6,3.42,-6)&&clear(3.42,-6,5,-9)&&shop.seats.every(s=>clear(s.walkAt.x,s.walkAt.z,s.walkAt.x,s.walkAt.z)));
   use(shop.portal.point);const r=I.active.room;
   r.release();const locked=!r.opened;r.pump();r.update(2,2,point);r.release();r.update(16,18,point);
@@ -60019,7 +60513,7 @@ const cloudPanelChecks = async BL => {
     reactions: { mount: (host, options) => { gate = options.handAllowed; }, refresh: () => refreshes.push(gate()) } } };
   const document = { getElementById: $, createElement: el, createElementNS: (_, tag) => el(tag), querySelector: () => el("svg"), addEventListener() {}, removeEventListener() {} };
   window.addEventListener = () => {};
-  runInNewContext(["src/js/microphone-picker.js", "src/js/audience-tiles.js", "src/js/cloud-panel.js"].map(file => readFileSync(join(root, file), "utf8")).join("\n"), { window, document, AbortController, getComputedStyle: () => ({ gridTemplateColumns: "1fr 1fr 1fr 1fr" }), location: { search: "" }, URLSearchParams, MutationObserver: class { constructor(fn) { observers.push(fn); } observe() {} disconnect() {} } });
+  runInNewContext(["src/js/microphone-picker.js", "src/js/character-fits.js", "src/js/audience-tiles.js", "src/js/cloud-panel.js"].map(file => readFileSync(join(root, file), "utf8")).join("\n"), { window, document, AbortController, getComputedStyle: () => ({ gridTemplateColumns: "1fr 1fr 1fr 1fr" }), location: { search: "" }, URLSearchParams, MutationObserver: class { constructor(fn) { observers.push(fn); } observe() {} disconnect() {} } });
   const P = window.BL.cloudPanel, hear = msg => { for (const fn of subs.audience) fn(msg); }, tick = () => { for (const fn of subs.net) fn(state); };
   const row = (id, role, extra = {}) => ({ id, login: id, provider: "github", role, ...(role === "speaker" ? { source: "world" } : {}), ...extra });
   const asked = sent.map(x => `${x.type}:${x.zone}`).join();
@@ -60734,7 +61228,7 @@ const integrationChecks = async BL => {
   peerVisual[3]=7|4096;peerVisual[7]=220;peerRecord.visualAt=remoteNow;pool.update(.1);
   const swappingSpare=spare.node.parent===body.root&&!!body.parts.armL.quaternion&&body.weapon.spareAmmo.join()==="12,7";
   peerVisual[7]=0;peerRecord.visualAt=remoteNow;pool.update(.1);const spareReturned=spare.node===atHip&&spare.node.parent===hipParent
-    &&hipParent===(BL.crew.appleRig(body)?body.root:body.parts.torso)&&isDeepStrictEqual(spare.node.position,hipPosition)&&body.weapon.spareAmmo.join()==="12,7";
+    &&hipParent===(BL.crew.shellRig(body)?body.root:body.parts.torso)&&isDeepStrictEqual(spare.node.position,hipPosition)&&body.weapon.spareAmmo.join()==="12,7";
   record("integration presentation: the actual indexed spare is held while loading, follows the connected left hand during a magazine swap and returns to its hip without changing either ammunition count",spareLoading&&swappingSpare&&spareReturned,JSON.stringify({spareLoading,swappingSpare,spareReturned}));
   if(swingHeard)swingHeard(72);pool.update(.1);remoteNow+=400;pool.update(.4);
   peerRecord.visual=null;pool.update(.1);const strikeExpired=body.weapon.meleeTime===0;
@@ -60743,6 +61237,22 @@ const integrationChecks = async BL => {
   peerVisual[3]=0;peerVisual[15]=peerVisual[16]=0;peerRecord.visualAt=remoteNow;pool.update(.1);const missing=!body.parts.gun.visible&&!body.parts.club.visible;
   record("integration presentation: the AK carry uses both connected arms and keeps the actual primary slung, idle head look follows without firing, reload expires without granting ammunition, and switching or missing gear restores current ownership",carried&&headOnly&&loading&&expired&&restored&&missing,JSON.stringify({carried,headOnly,loading,expired,restored,missing}));
   // Regression: compare authored primary grips and both-hand AK carry with a real local crew's controls.
+  // Regression: a bar directly under the shoulders leaves the elbows without
+  // a bend direction. Keep both wrists at rest until the bar moves away.
+  {
+    const rider = BL.models.caveman(BL.characters.traitsFor("w-s-bitcoin"));
+    BL.crew.preparePresentation(rider);
+    const p = rider.parts, shoulder = p.armL.position, shell = rider.traits.shell;
+    rider.traits = { ...rider.traits, shell: { ...shell, controls: { ...shell.controls,
+      barSpan: shoulder.x, crank: shoulder.z, barPole: 0 } } };
+    rider.weapon.primaryOwned = rider.weapon.secondaryOwned = false;
+    rider.camp.seat = { crank: true, grip: { x: .24, y: .21, z: .51 } };
+    BL.crew.poseEquipment(rider, true, 0);
+    const rested = !p.armL.quaternion && !p.armR.quaternion && p.fingersL.quaternion.every(Number.isFinite) && p.fingersR.quaternion.every(Number.isFinite);
+    rider.traits.shell = shell;
+    BL.crew.poseEquipment(rider, true, 0);
+    record("regression: an aligned exercise bar keeps both wrists usable on the next reach", rested && !!p.armL.quaternion && !!p.armR.quaternion);
+  }
   const gripRows=[],noopPose=()=>{};
   const sameVector=(a,b)=>Math.abs(a.x-b.x)<.025&&Math.abs(a.y-b.y)<.025&&Math.abs(a.z-b.z)<.025;
   const sameTurn=(a,b)=>!!a===!!b&&(!a||Math.abs(a[0]*b[0]+a[1]*b[1]+a[2]*b[2]+a[3]*b[3])>.999);
@@ -60869,10 +61379,20 @@ const integrationChecks = async BL => {
       return along(livePoint)&&liveHit.distance===headDistance&&along(atRest)&&liveHit.node===item&&liveHit.distance===gearDistance
         &&drawn.every((v,i)=>v===item.world[12+i]);
     };
+    const duelTarget=()=>{
+      const p=live.root.position,y=p.y-live.baseY;
+      const across=(x,h,clear)=>ghostPool.target(liveHit,p.x+x,y+h,p.z-3,0,0,1,5,clear);
+      return across(0,1)&&liveHit.owner.cave===live&&!across(0,1,()=>false)&&cleared()
+        &&!across(0,2)&&!across(.5,1)&&ghostPool.target(liveHit,p.x,y+3,p.z,0,-1,0,4)
+        &&Math.abs(liveHit.y-y-BL.crew.PLAY_BODY.height)<1e-6;
+    };
+    const ordinaryTarget=duelTarget();
     const large=samePick(true,0)&&remoteHead.scale.x>live.template.parts.head.scale.x&&!along(itemPoint())&&cleared();
-    const charging=samePick(false,.3),normal=samePick(false,3);
+    const poweredTarget=duelTarget(),charging=samePick(false,.3),normal=samePick(false,3);
     live.traits.power=.25;
     const small=samePick(true,3)&&remoteHead.scale.x<live.template.parts.head.scale.x;
+    record("integration remotes: duel shots respect cover and the same cylinder at every head size",
+      ordinaryTarget&&poweredTarget&&duelTarget(),JSON.stringify({ordinaryTarget,poweredTarget}));
     live.traits=traits;BL.characterPower.update(live,false,0);BL.scene.removeChild(remoteHead,gear);BL.scene.updateWorld(ghostRoot);
     record("integration remotes: a powered head and its gear keep their ordinary contacts through growth, charge and shrink",
       large&&charging&&normal&&small,JSON.stringify({large,charging,normal,small,headDistance,gearDistance}));
@@ -61023,13 +61543,16 @@ const distributionAudioChecks = async () => {
     const module = `// ---- ${track} ----\n${readFileSync(join(root, "src", track), "utf8").trim()}`;
     const player = { window: {} }, music = `\n${module}\n`;
     runInNewContext(music, player);
-    const fixture = `<meta content="script-src 'sha256-${hash(music)}'"><script>${music}</script>`;
-    const pageWithTrack = externalizeModules(fixture, out, new Map([[group, [track]]]), () => module);
-    const url = JSON.parse(pageWithTrack.match(/deferredScripts = (\{[^}]*\})/)[1])[group];
     const recording = Buffer.from(player.window.BL.ghostMusic.boss, "base64");
-    record("distribution audio: the hosted hunt track is exactly the portable MP3, under its own content hash",
-      url === `/audio/${group}-${createHash("sha256").update(recording).digest("hex").slice(0, 16)}.mp3`
-      && readFileSync(join(out, url)).equals(recording) && !pageWithTrack.includes(player.window.BL.ghostMusic.boss));
+    for (const block of [module, pack(module, "js")]) {
+      const script = "\n" + block + "\n";
+      const fixture = `<meta content="script-src 'sha256-${hash(script)}'"><script>${script}</script>`;
+      const pageWithTrack = externalizeModules(fixture, out, new Map([[group, [track]]]), () => block);
+      const url = JSON.parse(pageWithTrack.match(/deferredScripts = (\{[^}]*\})/)[1])[group];
+      record("distribution audio: the hosted hunt track is exactly the portable MP3, under its own content hash" + (block === module ? "" : " (packed)"),
+        url === `/audio/${group}-${createHash("sha256").update(recording).digest("hex").slice(0, 16)}.mp3`
+        && readFileSync(join(out, url)).equals(recording) && !pageWithTrack.includes(player.window.BL.ghostMusic.boss));
+    }
     // The DSB rooms' pictures leave the deferred dsb bundle as same-origin files of the same bytes; the bundle still evaluates.
     const blocks = new Map(PICTURE_MODULES.map(src => [src, `// ---- ${src} ----\n${readFileSync(join(root, "src", src), "utf8").trim()}`]));
     const pictures = [...blocks.values()].flatMap(text => [...text.matchAll(/data:image\/(jpeg|png|webp|avif);base64,([A-Za-z0-9+/=]+)/g)]);
@@ -62774,9 +63297,21 @@ const studioCatalogueProof = async () => {
   return {assets,captions,rejectsUnapproved,multiple:media.sources.length>=2&&new Set(media.sources.map(s=>s.id)).size===media.sources.length,immutable:Object.isFrozen(media)&&Object.isFrozen(media.sources)&&Object.isFrozen(media.byId)&&media.sources.every(source=>Object.isFrozen(source)&&media.byId[source.id]===source)};
 };
 
+// voice-quiet.js `prime`: the encoder hears a tone, then the microphone again, and never stays on the tone.
+const voicePrimeProof = async () => {
+  const win={},log=[];win.setTimeout=(fn,ms)=>{log.push("wait"+ms);fn();};
+  runInNewContext(await readFile(join(root,"src/js/voice-quiet.js"),"utf8"),{window:win});
+  const node=()=>({gain:{},frequency:{},connect(){},disconnect(){},start(){log.push("tone on");},stop(){log.push("tone off");}});
+  const context=state=>({state,createGain:node,createOscillator:node,createMediaStreamDestination:()=>({stream:{getAudioTracks:()=>["tone"]}})});
+  const run=async(state,refuses)=>{log.length=0;const sender={replaceTrack:async track=>{if(refuses===track)throw Error("refused");log.push(track);}};
+    await win.BL.voiceQuiet.prime(sender,state&&context(state),()=>"mic").catch(()=>log.push("rejected"));return log.join();};
+  return await run("running")==="tone on,tone,wait120,tone off,mic"&&await run("suspended")===""&&await run(null)===""
+    &&await run("running","tone")==="tone on,tone off,mic"&&await run("running","mic")==="tone on,tone,wait120,tone off,rejected";
+};
+
 // Exercise the shipped voice lifecycle with deferred permissions/signaling and no real devices/network.
 const studioVoiceLifecycleProof = async () => {
-  const source=await readFile(join(root,"src/js/native-icons.js"),"utf8")+await readFile(join(root,"src/js/duel-listening.js"),"utf8")+await readFile(join(root,"src/js/room-acoustics.js"),"utf8")+await readFile(join(root,"src/js/voice.js"),"utf8");
+  const source=await readFile(join(root,"src/js/native-icons.js"),"utf8")+await readFile(join(root,"src/js/duel-listening.js"),"utf8")+await readFile(join(root,"src/js/room-acoustics.js"),"utf8")+await readFile(join(root,"src/js/voice-quiet.js"),"utf8")+await readFile(join(root,"src/js/voice.js"),"utf8");
   const fixture=(gathering="complete",candidate=true,failFirstPeer=false,voiceTurn=false,stunDead=false,storage=null)=>{
     const calls=[],streams=[],peers=[],elements=[],timers=new Map(),failing=new Map(),clock={at:null};let timerId=0,gum=0,permission=null,publishResponse=null,deferred=null,peerAttempts=0;
     class Peer {
@@ -62797,7 +63332,7 @@ const studioVoiceLifecycleProof = async () => {
     const context={window:win,Date:{now:()=>clock.at??Date.now()},document:{createElement:()=>({})},localStorage:storage||{getItem:()=>null,setItem(){},removeItem(){}},AbortController,RTCPeerConnection:Peer,Audio:Sound,MediaStream:class {constructor(tracks){this.tracks=tracks;}getTracks(){return this.tracks;}},navigator:{mediaDevices:{enumerateDevices:async()=>[{kind:"audioinput",deviceId:"synthetic-mic",label:"Synthetic mic"},{kind:"videoinput",deviceId:"camera",label:"Camera"}],getUserMedia:constraints=>{gum++;calls.push({op:"capture",constraints});return permission||Promise.resolve(makeStream());}}},
       fetch:async(url,options)=>{const op=url.split("/").at(-1);calls.push({op,body:JSON.parse(options.body)});if(failing.get(op)>0){failing.set(op,failing.get(op)-1);return {ok:false,status:502,json:async()=>({error:"synthetic failure"})};}if(deferred?.op===op)return deferred.promise;if(op==="publish"&&publishResponse)return publishResponse;if(op==="pull")return {ok:true,json:async()=>({tracks:JSON.parse(options.body).ids.map(id=>({id,mid:String(id)}))})};return {ok:true,json:async()=>({sessionDescription:{type:"answer",sdp:"synthetic"}})};}};
     runInNewContext(source,context);
-    return {net:win.BL.net,media:context.navigator.mediaDevices,clock,failNext(op,n=1){failing.set(op,n);},fire(delay){const found=[...timers].find(([,task])=>task.delay===delay);if(!found)return false;timers.delete(found[0]);return found[1].fn();},defer(op){let finish;const promise=new Promise(resolve=>{finish=resolve;});deferred={op,promise};return data=>{deferred=null;finish({ok:true,json:async()=>data});};},voice:win.BL.voice,calls,streams,peers,elements,timers,get gum(){return gum;},makeStream,denyPermission(){permission=Promise.reject(Object.assign(Error("denied"),{name:"NotAllowedError"}));},deferPermission(){permission=new Promise(resolve=>{this.resolvePermission=resolve;});},deferPublish(){publishResponse=new Promise(resolve=>{this.resolvePublish=()=>resolve({ok:true,json:async()=>({sessionDescription:{type:"answer",sdp:"synthetic"}})});});}};
+    return {net:win.BL.net,quiet:win.BL.voiceQuiet,media:context.navigator.mediaDevices,clock,failNext(op,n=1){failing.set(op,n);},fire(delay){const found=[...timers].find(([,task])=>task.delay===delay);if(!found)return false;timers.delete(found[0]);return found[1].fn();},defer(op){let finish;const promise=new Promise(resolve=>{finish=resolve;});deferred={op,promise};return data=>{deferred=null;finish({ok:true,json:async()=>data});};},voice:win.BL.voice,calls,streams,peers,elements,timers,get gum(){return gum;},makeStream,denyPermission(){permission=Promise.reject(Object.assign(Error("denied"),{name:"NotAllowedError"}));},deferPermission(){permission=new Promise(resolve=>{this.resolvePermission=resolve;});},deferPublish(){publishResponse=new Promise(resolve=>{this.resolvePublish=(answer={sessionDescription:{type:"answer",sdp:"synthetic"}})=>resolve({ok:true,json:async()=>answer});});}};
   };
   const drain=async()=>{for(let i=0;i<40;i++)await Promise.resolve();};
   // A gather timeout is inconclusive; only a completed empty gather may refuse the listener.
@@ -63027,7 +63562,15 @@ const studioVoiceLifecycleProof = async () => {
   const turnKept = again.voice.stats.enabled && again.peers.length === 4 && again.peers.slice(2).every(pc => hasRelay(pc, "second"))
     && again.calls.filter(c => c.op === "ice").length === 2;
   again.voice.dispose(); await drain();
-  return {networkReturnsOpen,networkRetries,resumedKeeps,resumedRebuilds,lateLandsMuted,longGapListens,givesUp,leaveEndsRecovery,slowGatherJoins,emptyGatherRefuses,unavailableProbeJoins,turnShared,turnRefreshed,turnPrefetched,turnMeasured,turnStopped,turnCancelled,bareAfterUnreached,turnAskedAgain,turnKept,publicationReplaced,leaveStopsAudio,latePlaybackStaysOff,leaveCancelsRestart,receiveOnly,receiveOnlyAudience,audienceKeepsMute,lastListenerLeaves,listenerReturns,invalidAudience,audienceClearedOnStop,permissionCancelled,explicitUnmute,restartMute,publishCancelled,stopCancelled,localPreview,previewReleased,latePreviewReleased,previewCancelCannotStopPublication,receiveLevel,aggregateBlocked,retryClears,stalePlaybackIgnored,deniedPreviewKeepsReceiver,deniedPublishKeepsReceiver,timersReleased:[slow,blocked,unavailable,listener,audience,late,rejoin,stale,stopped,preview,autoplay,denied,replaced,leaving,restarting,change,flaky,held,heldDown,slowBack,gone,dead,quit].every(f=>f.timers.size===0)};
+  // A room that asks for the silence mode has it asked of the far end in the answer it sent back, whatever that names.
+  const quietly=async answer=>{const f=fixture();f.deferPublish();const joined=f.voice.enable();await drain();const pc=f.peers.at(-1);let heard="";pc.setRemoteDescription=d=>{heard=d.sdp;return Promise.resolve();};f.resolvePublish(answer);await joined;await drain();const live=f.voice.stats.publishing;f.voice.dispose();await drain();return live?heard:"not live";};
+  const opus="v=0\r\na=rtpmap:111 opus/48000/2\r\n",tuned=opus+"a=fmtp:111 minptime=10;useinbandfec=1\r\na=rtcp-fb:111 transport-cc\r\n",sent=(sdp,dtx)=>({sessionDescription:{type:"answer",sdp},...(dtx?{dtx}:{})});
+  const silenceMode=await quietly(sent(tuned,true))===tuned.replace("fec=1","fec=1;usedtx=1")&&await quietly(sent(opus,true))===opus+"a=fmtp:111 usedtx=1\r\n"&&await quietly(sent(tuned))===tuned;
+  // In that mode the microphone is live, and so heard, only once the encoder has been primed and has it back; without it nothing is primed.
+  const primes=async dtx=>{const f=fixture();let done=null,own=false;f.quiet.prime=(_sender,_context,track)=>{own=track()===f.streams[0].track;return new Promise(resolve=>{done=resolve;});};f.deferPublish();const joined=f.voice.enable();await drain();f.resolvePublish(sent(tuned,dtx));await drain();const early=f.calls.some(c=>c.op==="live");if(done)done();await joined;await drain();const live=f.calls.some(c=>c.op==="live");f.voice.dispose();await drain();return [!!done,own,early,live].join();};
+  const primedFirst=await primes(true)==="true,true,false,true"&&await primes(false)==="false,false,true,true";
+  const encoderPrimed=await voicePrimeProof();
+  return {silenceMode,primedFirst,encoderPrimed,networkReturnsOpen,networkRetries,resumedKeeps,resumedRebuilds,lateLandsMuted,longGapListens,givesUp,leaveEndsRecovery,slowGatherJoins,emptyGatherRefuses,unavailableProbeJoins,turnShared,turnRefreshed,turnPrefetched,turnMeasured,turnStopped,turnCancelled,bareAfterUnreached,turnAskedAgain,turnKept,publicationReplaced,leaveStopsAudio,latePlaybackStaysOff,leaveCancelsRestart,receiveOnly,receiveOnlyAudience,audienceKeepsMute,lastListenerLeaves,listenerReturns,invalidAudience,audienceClearedOnStop,permissionCancelled,explicitUnmute,restartMute,publishCancelled,stopCancelled,localPreview,previewReleased,latePreviewReleased,previewCancelCannotStopPublication,receiveLevel,aggregateBlocked,retryClears,stalePlaybackIgnored,deniedPreviewKeepsReceiver,deniedPublishKeepsReceiver,timersReleased:[slow,blocked,unavailable,listener,audience,late,rejoin,stale,stopped,preview,autoplay,denied,replaced,leaving,restarting,change,flaky,held,heldDown,slowBack,gone,dead,quit].every(f=>f.timers.size===0)};
 };
 
 // The real controller runs against a bounded DOM/media double: no permission prompts or SFU.
@@ -63086,7 +63629,12 @@ const studioSessionProof = async () => {
   for(let i=0;i<8;i++)await Promise.resolve();voice.stats.publishing=true;voice.stats.muted=true;voiceEvent();
   panel.querySelector("[data-mic]").fire("click");const mutedPublisherUnmutes=calls.toggle===1&&!voice.stats.muted&&calls.enable===1;
   voice.stats.publishing=false;
-  session.seat("audience-0");accept({t:"studio-result",action:"seat",ok:false,error:"occupied"});
+  session.seat(0);const oldSeat=calls.commands.at(-1).commandId;
+  session.seat(null);session.seat(1);const newSeat=calls.commands.at(-1).commandId;
+  accept({t:"studio-result",action:"seat",commandId:oldSeat,ok:false,error:"occupied"});
+  accept({t:"studio",state:{...snapshot,revision:3,mode:"discussion",playbackRevision:6}});
+  const lateReply=calls.rejected===0&&oldSeat!==newSeat;
+  accept({t:"studio-result",action:"seat",commandId:newSeat,ok:false,error:"occupied"});
   const rejection=calls.rejected===1&&panel.querySelector("[data-error]").textContent==="occupied"&&calls.commands.at(-1).playback===6&&calls.commands.at(-1).revision===undefined;
   accept({t:"studio",state:snapshot});const stale=session.stats.mode==="discussion";
   panel.querySelector("[data-next]").fire("click");const nextCommand=calls.commands.at(-1).action==="source"&&calls.commands.at(-1).source==="sample-quiet";
@@ -63113,7 +63661,7 @@ const studioSessionProof = async () => {
   net.state.room="live";session.leave();video.readyState=2;video.fire("canplay");const staleMetadataIgnored=video.currentTime===0;const cleaned=!room.screen.geometry.imageSurface&&video.paused&&video.muted&&!video.src&&session.stats.media===0;
   for(let i=0;i<3;i++){session.enter(room);session.leave();}
   session.dispose();accept({t:"studio",state:snapshot});
-  return {initial,connecting,listening,environmentMute,audible,micErrorKeepsSound,pendingPreviewRelease,previewReleaseDisabledForPublication,blocked,forbidden,discussion,mutedPublisherUnmutes,rejection,stale,nextCommand,catalogueSwap,qaWaiting,invitationConsent,finishQuestion,orderedQueue,buffering,bufferingClears,metadataRecovery,latestSourceSeek,onePendingSeek,latestSeekWaits,latestSeekAfterSettlement,seekSettles,staleMetadataIgnored,disconnected,cleaned,disposed:panel.removed&&calls.unsub===3&&body.children.length===1&&video.loads>=4};
+  return {initial,connecting,listening,environmentMute,audible,micErrorKeepsSound,pendingPreviewRelease,previewReleaseDisabledForPublication,blocked,forbidden,discussion,mutedPublisherUnmutes,lateReply,rejection,stale,nextCommand,catalogueSwap,qaWaiting,invitationConsent,finishQuestion,orderedQueue,buffering,bufferingClears,metadataRecovery,latestSourceSeek,onePendingSeek,latestSeekWaits,latestSeekAfterSettlement,seekSettles,staleMetadataIgnored,disconnected,cleaned,disposed:panel.removed&&calls.unsub===3&&body.children.length===1&&video.loads>=4};
 };
 
 const studioPreviewRangeProof = async () => {
@@ -64262,7 +64810,7 @@ const oogaChatChecks = async () => {
   // on its acknowledgement; refusals leave nothing held; Leave voice keeps listening; the server ending a lease, a new
   // connection or a zone change stop capture exactly once; a sync asked before a zone change plays nothing of the old zone.
   const voiceCheck = async () => {
-    const M = load(["src/js/duel-listening.js", "src/ooga-chat/ooga-chat-media.js"], { window: {}, setTimeout, clearTimeout, Math, Date, Promise, Object, Number, Map, Set, Error }).oogaChatMedia;
+    const shared = load(["src/js/duel-listening.js", "src/js/voice-quiet.js", "src/ooga-chat/ooga-chat-media.js"], { window: {}, setTimeout, clearTimeout, Math, Date, Promise, Object, Number, Map, Set, Error, RegExp }), M = shared.oogaChatMedia;
     const flush = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0)); };
     const rig = ({ deny = null, holdPlay = false, allowed = true, memory = null, stunDead = false, micKey = "", localStorage = undefined } = {}) => {
       const log = [], asked = [], listeners = new Map(), tracks = [], pcs = [], elements = [];
@@ -64283,6 +64831,7 @@ const oogaChatChecks = async () => {
         async createAnswer() { return { type: "answer", sdp: "a" }; }
         async setLocalDescription(d) { this.localDescription = d; for (const t of this.tx) if (t.mid === null) t.mid = "0"; }
         async setRemoteDescription(d) {
+          this.remote = d.sdp;
           const fresh = (d.mids || []).map((mid) => { const tx = { mid, stopped: false, stop() { this.stopped = true; } }; this.tx.push(tx); return tx; });
           // WebKit on an IPv6-only mobile network: with a STUN server listed the SFU is never reached.
           if (stunDead && this.config.iceServers.some((server) => server.urls.startsWith("stun:"))) return;
@@ -64298,7 +64847,7 @@ const oogaChatChecks = async () => {
       let requestId = 0;
       const c = M.create({ broker: () => broker, rtc, target, memory, timers, micKey, allowed: () => allowed, stall: () => { stalls++; }, request: (type, fields) => { asked.push({ type, ...fields, id: ++requestId }); return requestId; } });
       const answer = (ok, you, error) => c.heard({ type: "result", requestId: asked.at(-1).id, ok, you, ...(error ? { error: { code: error, retryable: false } } : {}) });
-      return { c, rtc, log, asked, tracks, pcs, elements, listeners, answer, get captures() { return captures; }, get stalls() { return stalls; }, hold: (op) => { let go; delay = { op, until: new Promise((r) => { go = r; }) }; return () => { delay = null; go(); }; },
+      return { c, rtc, log, asked, tracks, pcs, elements, listeners, answer, replies, get captures() { return captures; }, get stalls() { return stalls; }, hold: (op) => { let go; delay = { op, until: new Promise((r) => { go = r; }) }; return () => { delay = null; go(); }; },
         play: (held) => { playHeld = held; }, failNext: (op) => { failing = op; },
         fire: (ms) => { const i = waits.findIndex((w) => w && w.ms === ms); if (i < 0) return false; const { fn } = waits[i]; waits[i] = null; fn(); return true; } };
     };
@@ -64365,6 +64914,28 @@ const oogaChatChecks = async () => {
       after.f.c.dispose();
       record("regression: Ooga Chat microphone picker: the pick outlives a reload as an ideal for the next join, and picking the default clears it",
         reused && cleared, JSON.stringify({ before: before.seen, after: after.seen, saved: [...store] }));
+    }
+    {
+      // A server that asks for the silence mode (`dtx`): asked of the far end in its answer, and the microphone said to be
+      // ready, so heard, only once the encoder was primed and has it back. Leaving meanwhile says nothing; without it nothing is primed.
+      const { prime } = shared.voiceQuiet, sdp = "v=0\r\na=rtpmap:111 opus/48000/2\r\n", saw = [];
+      for (const how of ["asked", "left", "plain"]) {
+        const f = rig(), ready = () => f.log.some((op) => op.startsWith("publish/ready"));
+        let done = null, own = false;
+        shared.voiceQuiet.prime = (_sender, _context, track) => { own = track() === f.tracks[0]; return new Promise((resolve) => { done = resolve; }); };
+        f.replies["publish/offer"] = () => ({ sessionDescription: { type: "answer", sdp }, ...(how === "plain" ? {} : { dtx: true }) });
+        f.c.zone("main"); snap(f, "quiet", "eligible"); await flush();
+        const join = f.c.join(); await flush(); f.answer(true, { id: "gh:1", speak: "pending", lease: 31 }); await flush(20);
+        const early = ready();
+        if (how === "left") await f.c.leave();
+        if (done) done();
+        await join; await flush();
+        saw.push([how, !!done, own, early, ready(), f.pcs[1].remote === (how === "plain" ? sdp : sdp + "a=fmtp:111 usedtx=1\r\n")].join());
+        f.c.dispose();
+      }
+      shared.voiceQuiet.prime = prime;
+      record("Ooga Chat silence mode: asked for when the server says so, and the microphone is ready only once the encoder was primed; leaving meanwhile never makes it ready",
+        saw.join("; ") === "asked,true,true,false,true,true; left,true,true,false,false,true; plain,false,false,true,true,true", saw.join("; "));
     }
     // A listener: hears the zone, never captures, can't join.
     let r = rig({ allowed: false });
@@ -65496,6 +66067,143 @@ const pokerSeatedChecks = () => {
   }
   record("poker seated: a spectator's and another player's snapshot draw no hole card face up before showdown; the visitor's own only while peeking; showdown shows revealed hands in play only",
     leaks === 0 && decisions > 100 && ownWhilePeeking > 0 && ownHidden === ownWhilePeeking && showdowns > 0 && showdownOk, JSON.stringify({ leaks, decisions, ownWhilePeeking, ownHidden, showdowns, showdownOk }));
+};
+// Station 21's ledger (poker-ledger.js): the U.S. budget every car of The Sovereign reads. The targets are the
+// published figures of CBO's February 2026 outlook, never the model's own formula.
+const pokerLedgerChecks = (BL) => {
+  const L = BL.pokerLedger, D = BL.pokerDispatch, sum = a => a.reduce((n, v) => n + v, 0);
+  record("poker ledger: the spending lines add up to the year's outlays, and every figure names a dated source",
+    !!L && Math.abs(sum(L.lines.map(l => l.amount)) - L.outlays) < .5 && L.deficit === L.outlays - L.receipts &&
+    L.sources.length > 0 && L.sources.every(s => s.title && /^https:\/\//.test(s.url) && /20\d\d/.test(s.date)));
+  if (!L) return;
+  const t = L.tokens();
+  record("poker ledger: tokens of $100bn come to 54 of receipts, 74 of spending and 20 borrowed",
+    t.receipts === 54 && t.outlays === 74 && t.borrowed === 20 && sum(t.lines) === 74 && t.lines.length === L.lines.length, JSON.stringify(t));
+  const base = L.decade({}), near = (v, target) => Math.abs(v / target - 1) <= .05;
+  const more = rates => L.decade({ rates }).borrowed - base.borrowed;
+  const misses = [["borrowed", base.borrowed, 24400], ["deficit", base.deficit, 3100], ["interest", base.interest, 2100], ["debt", base.debt, 56200],
+    ["receipts", base.receipts, 8300], ["outlays", base.outlays, 11400], ["share", base.share, 1.2], ["+0.1", more(.1), 379], ["+0.5", more(.5), 1900], ["+1.5", more(1.5), 6000]]
+    .filter(([, v, target]) => !near(v, target));
+  record("poker ledger: ten years with nothing changed land within 5% of CBO's borrowing, deficit, interest, debt and rate cases",
+    !misses.length && base.mark === "rolling", JSON.stringify(misses));
+  const military = L.lines.find(l => l.id === "military").amount, none = L.decade({ cut: military });
+  record("poker ledger: with no military at all the year still borrows over $1 trillion, and the debt is held but not stopped",
+    L.deficit - military > 1000 && none.mark === "held", JSON.stringify(none));
+  const both = L.decade({ tax: .1, cut: military / 2, growth: .025 }), again = L.decade({});
+  record("poker ledger: a big enough mix stops the borrowing, half measures keep rolling, and the sum keeps nothing between calls",
+    both.mark === "stopped" && L.decade({ cut: military / 2 }).mark === "rolling" && L.decade({ tax: .1 }).mark === "rolling" && JSON.stringify(again) === JSON.stringify(base));
+  const empty = L.decade({ cut: 1e5 }), debtFree = L.decade({ tax: 3 });
+  record("poker ledger: extreme fixes stay finite, and a paid-off debt charges no interest",
+    [empty, debtFree].every(d => Object.values(d).every(v => typeof v === "string" || Number.isFinite(v)) && d.interest === 0 && d.debt === 0 && d.mark === "stopped"));
+  // The rebuilt cars all move one gauge, so its HOLD mark has to sit where the ten-year sum says it does.
+  record("poker ledger: borrowing at the HOLD mark sits between half the military gone and all of it",
+    L.hold > L.deficit - military && L.hold < L.deficit - military / 2, String(L.hold));
+  // Treasury's debt statement of 30 September 2026, added up separately: rolling five years of notes and bonds at that
+  // summer's rate costs $163.5bn more a year.
+  const roll = L.rolled ? [0, 1, 2, 3, 4, 5].map(L.rolled) : [];
+  record("poker ledger: renewing old notes and bonds raises the yearly interest every year, by about $163.5bn after five",
+    roll[0] === 0 && roll.every((v, i) => !i || v > roll[i - 1]) && Math.abs(roll[5] - 163.5) < .5 && L.rolled(9) === roll[5], JSON.stringify(roll));
+  // Published figures typed in again: the 2026 Trustees reports for Social Security and Medicare, Treasury for income tax.
+  const s = L.security, m = L.medicare, tax = L.incomeTax, up = a => a.every((v, i) => !i || v > a[i - 1]);
+  record("poker ledger: workers per retiree, Medicare's bill and patients, and the 2023 income tax fall match the published tables",
+    !!s && s.workers[0].join() === "1960,5.1" && s.workers.at(-1).join() === "2034,2.4" && up(s.workers.map(w => w[0])) &&
+    m[0].join() === "2025,1210.1,69.289" && m.at(-1).join() === "2035,2543.1,80.632" && [0, 1, 2].every(k => up(m.map(y => y[k]))) &&
+    Math.round(tax.before - tax.after) === 456, JSON.stringify({ s, m, tax }));
+  const eased = s ? [s.raise(), s.trim(), s.wait()] : [];
+  record("Sovereign car 3: raising the tax, trimming benefits and waiting each ease the borrowing, waiting eases it least, and none reaches HOLD",
+    eased.length === 3 && eased.every(v => v > 0 && L.deficit - v > L.hold) && eased[2] < eased[0] && eased[2] < eased[1], JSON.stringify(eased));
+  const cuts = m ? m.map((_, i) => L.flat(i)) : [], bill = i => m[i][1] * (1 - cuts[i] / 100);
+  record("Sovereign car 4: holding Medicare's bill flat takes a deeper cut every year, past half by 2035, and each cut is the smallest that does it",
+    cuts[0] === 0 && up(cuts) && cuts.at(-1) > 50 && cuts.every((c, i) => bill(i) <= m[0][1] && (!i || m[i][1] * (1 - (c - 1) / 100) > m[0][1])), JSON.stringify(cuts));
+  record("Sovereign car 8: a tenth more tax and then a fall like 2023's leaves the year borrowing about what it did before",
+    !!tax && Math.abs(L.slump(.1) - .1 * L.receipts) < 10 && L.slump(0) > 0 && L.slump(.2) < .2 * L.receipts, tax && String(L.slump(.1)));
+  // Typed in again from the Fed's statement of 9 December 2026, Treasury's auction results for fiscal 2026, Pew's history
+  // of spending bills and the White House's table 1.1.
+  const sale = L.auctions, books = L.congress;
+  record("poker ledger: the Fed's rate, a year of Treasury auctions, the on-time budgets and the four surpluses match the published tables",
+    L.fed?.join() === "4,4.25" && sale?.count === 436 && Math.round(sale.bid / sale.sold * 100) === 277 && sale.least === 2.21 &&
+    Math.abs(L.yieldAt(sale.price) - 4.66) < .01 && books?.onTime.join() === "1977,1989,1995,1997" && books.years === 50 &&
+    books.surpluses.map(y => y.map(Math.round).join(":")).join() === "1998:69,1999:126,2000:236,2001:128", JSON.stringify({ sale, books }));
+  const levers = D.rates ? [-3, -2.5, -2, -1, 0, 1, 2, 3].map(D.rates) : [];
+  record("Sovereign car 6: a point on the whole debt is $324bn a year, lower rates can reach HOLD, and no setting rests both needles",
+    levers.length === 8 && Math.round(levers[4].owed - levers[3].owed) === 324 && levers[4].owed === L.deficit && levers[1].owed <= L.hold && levers[2].owed > L.hold &&
+    levers.some(l => l.calm) && !levers.some(l => l.calm && l.owed <= L.hold) && up(levers.map(l => l.owed)) && up(levers.map(l => -l.prices)), JSON.stringify(levers));
+  // Bid at each price in turn, then never. Somebody always takes the third bill.
+  const sales = D.auction ? [100, 98, 96, 94, 92, 90, 0].map(D.auction) : [];
+  record("Sovereign car 7: the sale always clears, holding back wins a better yield until a rival takes the last bill, and a dearer sale raises the borrowing",
+    sales.length === 7 && sales.map(r => r.price).join() === "94,94,94,94,92,90,90" && sales.map(r => +r.won).join() === "1,1,1,1,1,0,0" && sales.every(r => r.buyers.length === 3) &&
+    L.renewAt(L.yieldAt(90)) > L.renewAt(L.yieldAt(92)) && Math.abs(L.renewAt(L.notes.renewal) - L.rolled(1)) < .01, JSON.stringify(sales));
+  const bills = D.bill ? Array.from({ length: 81 }, (_, i) => [i % 3, Math.floor(i / 3) % 3, Math.floor(i / 9) % 3, Math.floor(i / 27)]).map(b => ({ b, ...D.bill(b) })) : [];
+  const alone = level => bills.filter(({ b }) => b.filter(n => n).length === 1 && b.includes(level)), held = bills.filter(r => L.deficit - r.saves <= L.hold), deals = held.filter(r => r.yes >= 5);
+  const little = bills.find(({ b }) => b.join() === "1,1,1,1");
+  record("Sovereign car 9: any one small fix passes and falls short, any one big fix fails, a little of everything passes just short of HOLD, and a few deals reach it without leaning on one fix",
+    bills.length === 81 && bills.every(r => r.votes.length === 9 && r.yes === r.votes.filter(v => v).length) && bills[0].saves === 0 &&
+    alone(1).length === 4 && alone(1).every(r => r.yes >= 5 && L.deficit - r.saves > L.hold) && alone(2).length === 4 && alone(2).every(r => r.yes < 5) &&
+    little.yes === 9 && L.deficit - little.saves > L.hold && L.deficit - little.saves < L.hold + 100 &&
+    deals.length === 4 && held.length > 40 && [0, 1, 2, 3].every(k => deals.filter(r => r.b[k]).length === 3), JSON.stringify(deals));
+  // The figures CBO and Treasury publish, to the billion. A carver skips a character it has no glyph for, so a sum could
+  // lose its dollar sign without a word.
+  const flaps = D.flaps || [], shown = flaps.map(f => f.join(" "));
+  const carved = ch => { try { return BL.pokerRailway.carving(ch, 1, "#ffffff").verts.length > 0; } catch { return false; } };
+  record("Station 21 timetable: five stops of public debt match Treasury and CBO, 2036 is marked a forecast, and every letter can be carved",
+    ["2001 $3.3T", "2008 $5.8T", "2020 $21.0T", "2026 $32.4T", "2036 $56.2T"].every((s, i) => shown[i]?.startsWith(s) && shown[i].includes("CBO") === (i === 4)) &&
+    shown[5] === "CAN YOU STOP THIS TRAIN?" && shown.length === 6 && [...shown.join("")].every(ch => ch === " " || carved(ch)) && !carved("€") &&
+    [3339, 5809, 21019, 32425, 56152].every((v, i) => Math.round(L.stops[i][1]) === v), JSON.stringify(shown));
+  record("Station 21 tickets: Ada's six fixes each lead to a different car that has a machine",
+    D.stamps?.length === 6 && new Set(D.stamps.map(s => s[1])).size === 6 && D.stamps.every(([name, car]) => name && car >= 1 && car <= 11), JSON.stringify(D.stamps));
+  const wants = t.lines, orders = [[0, 1, 2, 3, 4, 5, 6, 7], [7, 6, 5, 4, 3, 2, 1, 0], [2, 2, 0, 5, 1, 3, 4, 6, 7]];
+  const pours = D.pour ? orders.map(o => D.pour(o)) : [];
+  record("Sovereign car 1: whatever order the chutes are filled in, 54 tokens go out, none twice, and the short chutes are 20 short between them",
+    pours.length === 3 && pours.every(r => r.left === 0 && sum(r.given) === 54 && r.given.every((n, i) => n <= wants[i]) && wants[2] <= 10) &&
+    pours[2].given[2] === wants[2] && pours[0].given[0] === wants[0] && D.pour([]).left === 54 && D.pour([0]).left === 54 - wants[0], JSON.stringify(pours));
+  // The Bureau of Labor Statistics' all-items index for November 2016 and November 2026, typed in again.
+  const P = L.prices, plates = P ? [2, 4, 6].map(rate => Math.round(P.buys(rate))) : [];
+  record("Sovereign car 10: ten years of rising prices leave $100 buying what the published index says, and $82, $68 or $56 of today's food at 2, 4 or 6%",
+    !!P && P.then === 241.353 && P.now === 336.04 && Math.round(P.kept()) === 72 && plates.join() === "82,68,56" && P.buys(0) === 100, JSON.stringify(plates));
+  // The cord: what the clips on the ticket do to ten years, and what car 9's nine members make of them.
+  const hang = pairs => { const clips = Array(12).fill(0); for (const [car, v] of Object.entries(pairs)) clips[car] = v + 1; return clips; };
+  const pull = (pairs, helpers, path) => D.cord(hang(pairs), helpers, path), same = (x, y) => Math.abs(x - y) < 1e-6;
+  const bare = D.cord ? pull({}) : null, road = [];
+  if (bare) pull({ 5: 10 }, 0, road);
+  record("Sovereign cord: an empty cord is CBO's ten years, no military borrows $11.1 trillion of the $25.3, and the year-by-year debt ends where the sum does",
+    !!bare && same(bare.borrowed, base.borrowed) && bare.mark === "rolling" && !bare.asks && Math.round(base.borrowed / 100) === 253 && Math.round(pull({ 5: 10 }).borrowed / 100) === 111 &&
+    pull({ 5: 10 }).mark === "held" && road.length === 10 && same(road[9], pull({ 5: 10 }).debt), bare && JSON.stringify({ bare, road }));
+  const idle = bare ? [2, 7, 9, 10, 11].filter(car => !same(pull({ [car]: 0 }).borrowed, base.borrowed)) : [0];
+  record("Sovereign cord: the clips that move nothing move nothing, and every one that saves or costs money moves the sum its own way",
+    !idle.length && [{ 1: 0 }, { 3: 0 }, { 3: 1 }, { 3: 2 }, { 4: 10 }, { 5: 5 }, { 6: 4 }, { 8: 10 }].every(c => pull(c).borrowed < base.borrowed) && pull({ 6: 8 }).borrowed > base.borrowed &&
+    pull({ 3: 2 }).borrowed > pull({ 3: 1 }).borrowed, JSON.stringify(idle));
+  const mixes = [];
+  if (bare) for (let sec = -1; sec < 3; sec++) for (let h = 0; h <= 30; h += 10) for (let m = 0; m <= 10; m += 2) for (let r = 0; r <= 12; r += 2) for (let tx = 0; tx <= 20; tx += 5) {
+    const c = { 4: h, 5: m, 6: r, 8: tx }; if (sec >= 0) c[3] = sec; mixes.push(pull(c));
+  }
+  const share = (mark, passed) => mixes.filter(d => d.mark === mark && passed === (d.yes >= 5)).length / mixes.length;
+  record("Sovereign cord: all three endings can be reached and lost, and stopping the train with the votes is possible but rare",
+    mixes.length > 2000 && ["rolling", "held", "stopped"].every(mark => share(mark, false) > .02) && share("stopped", true) > 0 && share("stopped", true) < .02,
+    JSON.stringify(["rolling", "held", "stopped"].map(mark => [mark, share(mark, true), share(mark, false)])));
+  // "Spend only what comes in" is a promise for all ten years, whatever else hangs beside it.
+  const paid = bare && pull({ 1: 0 }), promises = bare ? mixes.map((_, i) => pull({ 1: 0, 4: i % 4 * 10, 5: i % 6 * 2, 6: i % 7 * 2, 8: i % 5 * 5 })) : [];
+  record("Sovereign cord: spending only what comes in borrows nothing in any of the ten years, at any interest rate, and asks everybody to go short",
+    !!paid && paid.borrowed === 0 && paid.debt === L.debt && paid.mark === "stopped" && paid.asks && paid.yes < 5 &&
+    [8, 10, 12].every(rates => pull({ 1: 0, 6: rates }).borrowed === 0) && promises.every(d => d.borrowed <= 0 && d.debt <= L.debt && d.mark === "stopped") && promises.some(d => d.borrowed < 0),
+    JSON.stringify({ paid, worst: Math.max(...promises.map(d => d.borrowed)) }));
+  const lost = bare && pull({ 5: 10, 8: 20 }), helped = bare && pull({ 5: 10, 8: 20 }, 2);
+  record("Sovereign cord: losing the vote never changes the arithmetic, and each friend on a footplate brings one vote, to nine at most",
+    !!lost && lost.asks && lost.yes < 5 && helped.yes === lost.yes + 2 && helped.borrowed === lost.borrowed && helped.mark === lost.mark && pull({ 5: 1 }, 2).yes <= 9, JSON.stringify({ lost, helped }));
+  record("Sovereign cord: every clip has a name, the ticket's own answer names its fix, and a clip outside its car's range is taken off",
+    !!D.clips && Array.from({ length: 11 }, (_, i) => i + 1).every(car => D.clips[car].name(D.clips[car].max).length > 5) &&
+    D.stamps.every(([name], i) => D.answer(i + 1, Array(12).fill(0)).toLowerCase().includes(name.toLowerCase()) && D.answer(i + 1, Array(12).fill(0)).includes("25.3")) &&
+    D.answer(1, hang({ 5: 10 })).includes("$11.1") && [[1, { 5: 0 }], [2, { 4: 0 }], [3, { 8: 0 }], [4, { 6: 6 }]].every(([fix, c]) => /changes nothing/.test(D.answer(fix, hang(c)))) && D.unclip([9, 1, 1, 9, 11, -4, 99, 1, 1.5, "x", 1]).join() === "0,1,1,0,11,0,0,1,0,0,1,0", D.unclip && D.unclip([9, 1, 1, 9, 11, -4, 99, 1, 1.5, "x", 1]).join());
+  // Thirty-two and a half million seconds is a year and ten days. Worked out by hand from the published totals.
+  const minutes = L.days ? L.days(1) * 1440 : 0, days = L.days ? [1000, L.deficit, L.debt].map(L.days) : [];
+  record("Station 21 trillion drop: at $1 million a second a billion takes 17 minutes, a trillion 11.6 days, the year's borrowing 23 and the public debt 375",
+    Math.round(minutes) === 17 && days[0]?.toFixed(1) === "11.6" && days.slice(1).map(Math.round).join() === "23,375", JSON.stringify(days));
+  const R = BL.pokerRailway, Q = R.diversions || [], go = (x, z, u, v) => D.clear(R.edge + x, R.origin + z, R.edge + u, R.origin + v, .4);
+  record("Station 21 waiting room: the three things to try cannot be walked through, leave the rug clear, and never trap an Ooga",
+    Q.length === 3 && Q.every(q => { const side = q.x < 8 ? 1 : -1; return !go(q.x + side * 1.4, q.z, q.x + side * .3, q.z) && !go(q.x, q.z - 1.5, q.x, q.z + 1.5) &&
+      go(q.x, q.z, q.x + side * .3, q.z) && Math.abs(q.x - 8) < R.hallWidth(q.z) - 3; }) &&
+    [6.8, 8, 9.2].every(x => go(x, 8, x, 30)) && [4.4, 11.6].every(x => go(x, 8, x, 17)), JSON.stringify(Q));
+  record("Sovereign express: six cars, or seven with the visitor's own fix, in order, ending at the cord",
+    !!D.express && D.express(0).join() === "1,2,5,6,9,12" && D.express(1).join() === "1,2,5,6,9,12" && D.express(2).join() === "1,2,4,5,6,9,12" && D.express(3).join() === "1,2,5,6,8,9,12", D.express && D.express(3).join());
 };
 // The Ember Den's chips (poker-chips.js, #957), on the unit tier's `BL`: every stack, bet and pot in denominations that
 // add up to the rules' numbers through whole hands, every chip inside its zone and on the felt in every stacking style at
@@ -66657,6 +67365,7 @@ const pokerPlayChecks = async (BL) => {
   pokerEveningChecks(BL);
   pokerCardLayerChecks(BL);
   pokerTellPropChecks(BL);
+  pokerLedgerChecks(BL);
   pokerChipChecks(BL);
   pokerPresenceChecks();
   pokerEmoteChecks();
@@ -67206,6 +67915,7 @@ const unitChecks = async () => {
   factoryChecks(BL);
   tessAnswerChecks(BL);
   sharedTessNewsChecks(BL);
+  tessRoundChecks(BL);
   const clearance = claimClearanceProof();
   record("hub footprint clearance: conservative rejection preserves circular boundaries, live reservations and exceptional numbers", clearance.failures === 0 && clearance.cases >= 4000, JSON.stringify(clearance));
   await unitPart("hopper", BL);
@@ -68765,7 +69475,7 @@ scene("dsb",{label:"SVRN visual review",query:"&view=svrn-door&weather=clear&tim
 
 scene("dsb",{label:"vacancy checkpoint",query:"&view=vac-overview&weather=clear&time=1200",opts:{w:640,h:400,readyMs:45000},steps:[{name:"dsb shoreline vacancy review",why:"contract: the integrated scene draws every vacancy sign and preserves review evidence",run:async b=>{
   const out=join(root,"untracked/vacancy-review");mkdirSync(out,{recursive:true});
-  const state=await b.evaluate('(()=>{const V=__ooga.dsb.vacancies;return {count:V.properties.length,signs:V.group.children.length,ids:V.properties.map(p=>p.address.number),texts:V.properties.every(p=>p.text===({1:"Free Puppies Rescue",2:"Free Hardware Wallets",3:"Farmer Bill\'s",7:"SVRN Society"}[p.address.number]||"VAC "+p.address.number)),visible:V.group.visible&&__ooga.dsb.exterior.visible};})()');
+  const state=await b.evaluate('(()=>{const V=__ooga.dsb.vacancies;return {count:V.properties.length,signs:V.group.children.length,ids:V.properties.map(p=>p.address.number),texts:V.properties.every(p=>p.text===({1:"Free Puppies Rescue",2:"Free Hardware Wallets",6:"Farmer Bill\'s",7:"SVRN Society"}[p.address.number]||"VAC "+p.address.number)),visible:V.group.visible&&__ooga.dsb.exterior.visible};})()');
   record("Vacancy browser: 35 registered signs are attached to the visible exterior",state.count===35&&state.signs===35&&state.texts&&state.visible&&new Set(state.ids).size===35,JSON.stringify(state));
   for(const name of ["vac-overview","vac-lower","vac-central","vac-upper","vac-windmills"]){
     await b.evaluate(`__ooga.pilot.goPreset(${JSON.stringify(name)});__shoreline.advance(.3)`);
@@ -69403,14 +70113,59 @@ const dsbStudioCheckpoint = {name:"dsb studio checkpoint",why:"playthrough: Stud
   };
   await b.key(" ");await step();
   const layout=await b.evaluate(`(()=>{const B=__ooga,D=B.dsb,R=D.interiors.active?.room;return {id:R?.id,seats:R?.seats.length,entry:R?.groundAt(0,17),lower:R?.groundAt(0,-6),stage:R?.groundAt(0,-12),exterior:D.exterior.visible,rain:D.weather.shared.state.drops,master:D.weather.shared.state.masterLevel,lights:R?.lighting.lightCount};})()`);
-  record("Studio: correct door reveals upper entrance, descending room and isolated stage",layout.id==="dsb-studio"&&layout.seats===39&&layout.entry===3&&layout.lower===0&&layout.stage===.6&&!layout.exterior&&layout.rain===0&&layout.master===0&&layout.lights===3&&!await b.evaluate("__ooga.crew.combatEnabled"),JSON.stringify(layout));
+  record("Studio: correct door reveals upper entrance, descending room and isolated stage",layout.id==="dsb-studio"&&layout.seats===39&&layout.entry===1.4&&layout.lower===0&&layout.stage===.6&&!layout.exterior&&layout.rain===0&&layout.master===0&&layout.lights===13&&!await b.evaluate("__ooga.crew.combatEnabled"),JSON.stringify(layout));
   const viewport=await b.evaluate('({action:!!document.getElementById("act").getClientRects().length,height:innerHeight,bodyHeight:document.body.scrollHeight,stageTop:document.querySelector(".stage").getBoundingClientRect().top})');
   record("Studio: the bottom action is touch-only and closed panels cannot scroll the scene",viewport.action===coarse&&viewport.bodyHeight<=viewport.height&&viewport.stageTop===0,JSON.stringify(viewport));
-  const routes=await b.evaluate(`(()=>{const B=__ooga,D=B.dsb,R=D.interiors.active.room,A=D.avatar,clear=(a,b)=>D.interiors.walkable(a[0],a[1],b[0],b[1],3,2,A);return {left:R.jukeboxAt.x<0,booth:clear([0,12],[5,12])&&clear([5,12],[5,15.5]),corridor:clear([0,17],[0,8.5]),balcony:clear([0,8.5],[13.5,8.5])&&clear([13.5,8.5],[12.5,6.8]),seats:R.seats.every(s=>clear([s.walkAt.x,s.walkAt.z],[s.walkAt.x,s.walkAt.z]))};})()`);
-  record("Studio: left archive, enterable right booth, corridor and balcony approaches stay clear",Object.values(routes).every(Boolean),JSON.stringify(routes));
-  const seatRoundTrip=await b.evaluate(`(()=>{const B=__ooga,R=B.dsb.interiors.active.room;return R.seats.every(s=>{B.pilot.navigate({position:{x:s.walkAt.x,y:s.floor,z:s.walkAt.z},yaw:s.viewYaw??0,pitch:.12,dist:3});return B.crew.sitPlayer(s)&&B.crew.standPlayer()&&!s.sitter;});})()`);
-  record("Studio: every audience, balcony and stage seat sits and stands safely",seatRoundTrip);
-  await b.evaluate('__ooga.pilot.navigate({position:{x:0,y:3,z:13},yaw:0,pitch:.12,dist:3})');
+  const routes=await b.evaluate(`(()=>{const B=__ooga,D=B.dsb,R=D.interiors.active.room,A=D.avatar,
+    clear=(a,b)=>D.interiors.walkable(a[0],a[1],b[0],b[1],R.groundAt(...a),2,A);
+    const cap=y=>B.crew.headCeiling({powered:true,traits:{power:2},baseY:1,root:{position:{x:-17,y:y+1,z:-15}}});
+    return {loft:Math.abs(cap(0)-7.58)<.001,bedroom:Math.abs(cap(8.1)-12.39)<.001,left:R.jukeboxAt.x<0,landing:clear([0,18],[5,18])&&clear([5,18],[5,21]),corridor:clear([0,17],[0,8.5]),
+      lounge:clear([0,8.5],[13.5,8.5])&&clear([13.5,8.5],[12.5,6.8]),stairs:clear([-21.25,11.5],[-21.25,-11]),
+      seats:R.seats.every(s=>clear([s.walkAt.x,s.walkAt.z],[s.walkAt.x,s.walkAt.z]))};})()`);
+  record("Studio: layered headroom, decorative jukebox, open landing, corridor, lounge and loft approaches stay clear",Object.values(routes).every(Boolean),JSON.stringify(routes));
+  // Capture what a real sit sends, including the fitted body. Check the same envelopes
+  // with the production Room policy, then play the assigned poses on the other page.
+  const trips=await b.evaluate(`(()=>{
+    const B=__ooga,D=B.dsb,R=D.interiors.active.room,A=D.avatar,N=BL.net,events=[],trips=[];
+    const id=9834,body=A.traits.name==="YellowBrokeIt"?"hotpixelgroup":"YellowBrokeIt";
+    const remote={id,login:body,display:body,body,zone:R.id,poseZone:R.id,yaw:0,hp:100,ko:false,jet:0,weapon:0};
+    BL.net={...N,state:{...N.state,room:"live",studio:{seats:[]}},poseNow:()=>events.push("flush"),
+      sendPose:(x,y,z)=>events.push({x,y,z}),studioCommand:(action,fields)=>{events.push({action,...fields});return true;}};
+    try{
+      for(const s of R.seats){
+        B.pilot.navigate({position:{x:s.walkAt.x,y:s.floor,z:s.walkAt.z},yaw:s.viewYaw??0,pitch:.12,dist:3});
+        events.length=0;B.pilot.action();
+        const p=A.root.position,pose=events[1],row={id:s.studioId,pose,claim:events[2],sit:A.camp.seat===s&&s.sitter===A&&events[0]==="flush"};
+        if(!row.sit){trips.push(row);break;}
+        const state=BL.net.state,other=R.seats[(s.studioId+2)%R.seats.length],o=other.roomOffset;
+        state.self={...pose,zone:R.id};
+        const distance=()=>BL.zoneMap.distance(state.self,remote,state.localOffset);
+        Object.assign(remote,{x:p.x+1,y:p.y-A.baseY,z:p.z});
+        state.studio.seats=[];
+        row.range=Math.abs(distance()-1)<.001;
+        Object.assign(remote,{x:other.x+o.x,y:other.floor+o.y,z:other.z+o.z});
+        state.studio.seats=[{id,seat:other.studioId}];
+        row.range&&=Math.abs(distance()-Math.hypot(other.x-p.x,other.floor-(p.y-A.baseY),other.z-p.z))<.001;
+        Object.assign(remote,pose);N.remotes.set(id,remote);
+        BL.net.state.studio.seats=[{id,seat:s.studioId}];D.remotes.update(1);
+        const q=D.remotes.body(id).root.position,actor=D.remotes.actors().find(a=>a.id===id);
+        row.mirror=!!actor&&Math.hypot(q.x-p.x,q.z-p.z,actor.x-p.x,actor.y-(p.y-A.baseY),actor.z-p.z)<.001;
+        events.length=0;B.pilot.action();
+        row.stand=!s.sitter&&!A.camp.seat&&events[0]?.action==="stand"&&events[1]==="flush"&&Math.hypot(events[2].x-p.x,events[2].y-(p.y-A.baseY),events[2].z-p.z)<.001;
+        trips.push(row);
+      }
+      return trips;
+    }finally{N.remotes.delete(id);BL.net=N;D.remotes.update(1/60);}
+  })()`);
+  const {studioSeatAllowed,studioSeats,parseStudioCommand}=await import("../worker/src/studio-policy.js");
+  const bad=trips.filter(({id,pose,claim,sit,mirror,stand,range},index)=>{
+    const p={...pose,zone:layout.id,body:"visitor"},a=studioSeats[index];
+    return !sit||!mirror||!stand||!range||id!==index||parseStudioCommand(claim)?.seat!==id
+      ||Math.hypot(p.x-a.x,p.z-a.z)>.75||!studioSeatAllowed(p,id,[])
+      ||studioSeatAllowed(p,id,[{...p,studioSeat:id}])||studioSeatAllowed({...p,x:a.x+4},id,[]);
+  });
+  record("Studio: every audience, lounge and stage seat claims, mirrors, measures local distance, excludes a second sitter and releases safely",trips.length===39&&!bad.length,JSON.stringify(bad.slice(0,3)));
+  await b.evaluate('__ooga.pilot.navigate({position:{x:0,y:1.4,z:17},yaw:0,pitch:.12,dist:3})');
   await b.send("Input.dispatchKeyEvent",{type:"keyDown",key:"w",code:"KeyW"});await step();await b.send("Input.dispatchKeyEvent",{type:"keyUp",key:"w",code:"KeyW"});
   await tap("#act");await step();await step();
   const cues=await b.evaluate('__ooga.dsb.interiors.audio.stats');
@@ -69439,7 +70194,7 @@ const dsbStudioCheckpoint = {name:"dsb studio checkpoint",why:"playthrough: Stud
     const standControls=await b.evaluate('Array.from(document.querySelectorAll("button")).filter(e=>/stand up/i.test(e.textContent)&&e.getClientRects().length&&getComputedStyle(e).visibility!=="hidden").length');
     record("Studio: seated control "+cycle+" shows one touch stand action and no desktop action or lighting button",standControls===(coarse?1:0)&&!await b.evaluate('Array.from(document.querySelectorAll("button")).some(e=>/stage lights|studio lights/i.test(e.textContent))'));
     await tap("#act");
-    const stood=await b.evaluate('({seat:!!__ooga.dsb.avatar.camp.seat,close:__ooga.pilot.closeWanted,clear:__ooga.dsb.interiors.walkable(__ooga.dsb.avatar.root.position.x,__ooga.dsb.avatar.root.position.z,__ooga.dsb.avatar.root.position.x,__ooga.dsb.avatar.root.position.z,0,2,__ooga.dsb.avatar)})');
+    const stood=await b.evaluate('({seat:!!__ooga.dsb.avatar.camp.seat,close:__ooga.pilot.closeWanted,clear:__ooga.dsb.interiors.walkable(__ooga.dsb.avatar.root.position.x,__ooga.dsb.avatar.root.position.z,__ooga.dsb.avatar.root.position.x,__ooga.dsb.avatar.root.position.z,.6,2,__ooga.dsb.avatar)})');
     record("Studio: "+(coarse?"touch":"keyboard")+" stand "+cycle+" restores clear ground and follow camera",!stood.seat&&!stood.close&&stood.clear,JSON.stringify(stood));
     await b.evaluate('__ooga.pilot.navigate({position:__ooga.dsb.interiors.active.room.spawn,yaw:Math.PI,pitch:.22,dist:3})');await step();await tap("#dsb-context");
     const snapshot=await b.evaluate(`(()=>{const B=__ooga,D=B.dsb;return {end:{indoor:!!D.interiors.active,seat:!!D.avatar.camp.seat,weather:D.weather.state.exterior,trigger:D.avatar.weapon.triggerHeld,projectiles:B.crew.stats().projectiles,rooms:D.interiors.rooms.size,records:B.renderer.stats.records},geometry:${gpuGeometryPageSnapshot}};})()`),end=snapshot.end;
@@ -70200,15 +70955,16 @@ const equipmentAppChecks = async () => {
       && isDeepStrictEqual(personal.outfits[1].wardrobe?.pet, pet) && Object.values(tracks).every(Boolean), JSON.stringify({tracks,personal}));
     // Studio has no room connection. Even on the same repo head, a new
     // publication must load into the clean view after discarding a preview.
-    personal.characters[0].digest = "b".repeat(64);
-    await b.evaluate(`(() => {
+    personal.characters[0].digest = await b.evaluate(`(async () => {
       const real = window.fetch, data = BL.characterWardrobe.bake(__ooga.studio.cave, {});
       data.character.display = "Updated on GitHub";
-      window.fetch = (url, init) => url === "/api/characters/published/pack/" + "b".repeat(64)
+      const digest = await BL.characterCatalogSchema.sha256(JSON.stringify(data));
+      window.fetch = (url, init) => url === "/api/characters/published/pack/" + digest
         ? Promise.resolve(Response.json(data)) : real(url, init);
-      document.getElementById("studio-discard").click();
+      return digest;
     })()`);
-    await wait('BL.characters.get("w-s-bitcoin").digest==="b".repeat(64)', "Studio missed the competing revision");
+    await b.evaluate('document.getElementById("studio-discard").click()');
+    await wait(`BL.characters.get("w-s-bitcoin").digest===${JSON.stringify(personal.characters[0].digest)}`, "Studio missed the competing revision");
     record("regression: Studio refreshes the preview after a competing publication on the same repository head",
       await b.evaluate('BL.characters.get("w-s-bitcoin").baked.character.display==="Updated on GitHub"') && writes.length === beforeOutfits);
     personal = null;
@@ -70295,7 +71051,8 @@ const equipmentAppChecks = async () => {
       data.character.handle = who.handle; delete data.character.github;
       const tail = data.nodes[data.nodes[data.parts.dog].tail], mesh = data.geometries[tail.geometry];
       const paint = () => { const bytes = atob(mesh.colors); mesh.colors = btoa(String.fromCharCode(bytes.charCodeAt(0) ^ 1) + bytes.slice(1)); };
-      const publish = (key, room = true) => live.want(who.handle, key.repeat(64), room);
+      const digest = () => BL.characterCatalogSchema.sha256(JSON.stringify(data));
+      const publish = async (room = true) => live.want(who.handle, await digest(), room);
       let release, held;
       window.fetch = async (u, o) => {
         if (!String(u).includes("/api/characters/published/pack/")) return real(u, o);
@@ -70303,39 +71060,39 @@ const equipmentAppChecks = async () => {
         return Response.json(data);
       };
       try {
-        await publish("a", false);
-        data.character.display = "New name"; await publish("b");
+        await publish(false);
+        data.character.display = "New name"; await publish();
         const retained = E.state.record.wardrobe?.pet?.species === "bearded-dragon";
         const chosen = E.state.record, old = chosen.wardrobe;
-        paint(); await publish("c");
+        paint(); await publish();
         const fresh = BL.models.caveman(BL.contributors.traitsFor(who.handle));
         E.applyLocal(fresh);
         const original = !!fresh.parts.dog && fresh.parts.dog.geometry === fresh.template.parts.dog?.geometry && !E.state.record.wardrobe?.pet;
         await E.save(chosen.selection, chosen.size, old);
         held = new Promise((done) => { release = done; });
-        paint(); const pending = publish("d");
+        paint(); const latestDigest = await digest(), pending = live.want(who.handle, latestDigest, true);
         await E.save(chosen.selection, chosen.size, { ...old, pet: { ...old.pet, size: 105 } });
         release(); await pending;
-        return { retained, original, latest: E.state.record.wardrobe?.pet?.size === 105, shown: BL.characters.get(who.handle).digest };
+        return { retained, original, latest: E.state.record.wardrobe?.pet?.size === 105, shown: BL.characters.get(who.handle).digest, latestDigest };
       } finally { window.fetch = real; }
     })()`);
     record("shared pets: only a live change to the published pet clears an older species, keeping clothes, hat and a later studio save",
-      publication.retained && publication.original && publication.latest && publication.shown === "d".repeat(64)
+      publication.retained && publication.original && publication.latest && publication.shown === publication.latestDigest
       && writes.length === prior + 3 && JSON.stringify(writes[prior].wardrobe) === JSON.stringify(look)
       && !Object.hasOwn(writes[prior], "selection") && saved.selection?.version === pinBefore.version && saved.size === sizeBefore
       && saved.wardrobe?.pet?.size === 105 && !b.logs.length, JSON.stringify({ publication, writes: writes.slice(prior), logs: b.logs }));
     // Reload the actual hosted page with the same account and browser storage, missing the room notice.
-    const offline = async (key, publishedAt, recolor) => {
+    const offline = async (publishedAt, recolor) => {
       await b.open(address); await untilReady(b,30000);
       await wait(`BL.equipment.state.record.revision===${saved.revision}`, "Offline wardrobe did not load");
-      await b.evaluate(`(() => {
+      await b.evaluate(`(async () => {
         const handle = BL.net.ownCharacter().handle, real = window.fetch;
         const data = BL.characterWardrobe.bake(BL.models.caveman(BL.contributors.traitsFor("reardencode")), {});
         data.character.handle = handle; delete data.character.github;
         data.character.display = "Edition " + ${publishedAt};
         const mesh = data.geometries[data.nodes[data.nodes[data.parts.dog].tail].geometry];
         if (${recolor}) mesh.colors = btoa(String.fromCharCode(5, 211, 245) + atob(mesh.colors).slice(3));
-        const row = { handle, digest: "${key}".repeat(64), publishedAt: ${publishedAt} };
+        const row = { handle, digest: await BL.characterCatalogSchema.sha256(JSON.stringify(data)), publishedAt: ${publishedAt} };
         window.fetch = (u, o) => {
           if (u === "/api/characters/repo") return Promise.resolve(Response.json({ characters: [row] }));
           if (u === "/api/characters/published/pack/" + row.digest) return Promise.resolve(Response.json(data));
@@ -70345,18 +71102,18 @@ const equipmentAppChecks = async () => {
       })()`);
     };
     const beforeOffline = writes.length;
-    await offline("a", 1, false);
+    await offline(1, false);
     await wait("JSON.parse(localStorage.getItem('ooga-pet-publication'))?.at === 1", "First visit did not remember the published pet");
-    await offline("b", 2, false);
+    await offline(2, false);
     await wait("JSON.parse(localStorage.getItem('ooga-pet-publication'))?.at === 2", "Unrelated revision did not preserve the pet");
     saved = { ...saved, revision: saved.revision + 1 };
-    await offline("c", 3, true);
+    await offline(3, true);
     await wait("JSON.parse(localStorage.getItem('ooga-pet-publication'))?.at === 3", "Newer equipment did not take precedence");
     record("shared pets: first visit, unrelated publication and a newer offline wardrobe save all preserve the choice",
       writes.length === beforeOffline && saved.wardrobe.pet.size === 105);
     const { pet: priorPet, ...remaining } = saved.wardrobe;
     const expected = { ...saved, revision: saved.revision + 1, wardrobe: remaining };
-    await offline("d", 4, false);
+    await offline(4, false);
     await wait("!BL.equipment.state.busy && !BL.equipment.state.record.wardrobe?.pet", "Missed publication did not restore Original");
     record("shared pets: a changed pet published offline clears just the previously observed species on return",
       priorPet.species === "bearded-dragon" && isDeepStrictEqual(remaining, look) && isDeepStrictEqual(saved, expected)

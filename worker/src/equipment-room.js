@@ -1,6 +1,6 @@
 // Only explicit saves and admission/wake/sweep read D1. Pose traffic never does. The promise
 // queue orders HTTP saves; revision checks also guard reads finishing after a newer write.
-import { equipmentCommand, equipmentEnabled, equipmentFitSize, equipmentRecord } from "./equipment-model.js";
+import { equipmentCommand, equipmentEnabled, equipmentFitSize, equipmentRecord, fitsEveryHead } from "./equipment-model.js";
 import { readEquipment, writeEquipment } from "./equipment-store.js";
 import { insideBedroom } from "./main-room.js";
 
@@ -94,9 +94,8 @@ export const equipmentRoom = {
       if (value.revision === 0 && value.selection === null && value.declined === null && (value.size === undefined || value.size === 100) && !value.wardrobe) return equipmentRecord(null);
       const record = equipmentRecord({ item: value.selection?.item ?? null, version: value.selection?.version ?? null,
         size: value.size, revision: value.revision, pet_trip: value.trip, declined: value.declined, wardrobe: value.wardrobe ? JSON.stringify(value.wardrobe) : null });
-      // The apple helmet is the only restricted fit. Pins safe even for that wearer do not
-      // need catalog authority while a hibernated Room is still restoring its index.
-      if (equipmentFitSize("w-s-bitcoin", record.selection, record.size) === record.size) return record;
+      // Every enclosing fit is safe at full size, even before a hibernated room has a cast index.
+      if (fitsEveryHead(record.selection, record.size)) return record;
       // Never expose an unsafe legacy attachment if its authoritative D1 refresh fails.
       return equipmentFitSize(room.equipmentCharacter(login, id), record.selection, record.size) === record.size ? record : null;
     } catch { return null; }

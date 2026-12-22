@@ -5,7 +5,7 @@ import { createGitHub } from "./character-github.mjs";
 import { BOT, OPERATORS, isOperator } from "./character-operators.mjs";
 import { CharacterRejection, touchesCharacters } from "./character-safety.mjs";
 import { inspectAccountRename } from "./character-account-rename.mjs";
-import { LANES, manifestPath, branchPrefix, dayOf, hourOf, due, digest, inspectSubmission, readManifest, checkRegistry, isBundle, validateBundle, reviewDecision, queuedCharacters, isMaintainer, trustedHead } from "./character-submissions.mjs";
+import { OWN_REPOSITORY, LANES, manifestPath, branchPrefix, dayOf, hourOf, due, digest, inspectSubmission, readManifest, checkRegistry, isBundle, validateBundle, reviewDecision, queuedCharacters, isMaintainer, trustedHead } from "./character-submissions.mjs";
 import { OVERRIDE_PREFIX, OVERRIDE_VERIFIED, isOverride, inspectOverride, overrideAudit, overridePaths, overrideRecord, readRecord, supersededBy, supersededLine } from "./character-override.mjs";
 
 const serializable = (entry) => Object.fromEntries(Object.entries(entry).filter(([key]) => key !== "source"));
@@ -37,6 +37,35 @@ const body = (lane, state) => [
   ...state.entries.map((entry) => `- ${entry.path} — ${entry.pr ? `#${entry.pr}` : "standalone commit"} at ${entry.head}`)
 ].join("\n\n");
 const describe = (lane, state) => ({ title: title(lane, state), body: body(lane, state) });
+
+// One a player, on their newest refused PR, with a message for the assistant that made it. `numbers` are all
+// the PRs it covers, oldest first.
+const MOVE_MARKER = "<!-- obl-character-bundle:own-repository -->";
+export const moveNotice = (repo, login, numbers) => {
+  const many = numbers.length > 1, link = (number) => `https://github.com/${repo}/pull/${number}`, guide = `https://github.com/${repo}/blob/rock/docs/make-your-ooga.md#10-your-own-character-repository`;
+  return `${MOVE_MARKER}
+Hi @${login}, thanks for the update${many ? "s" : ""}. ${many ? "They" : "It"} can't be merged here: Oogas are now changed in their owner's own GitHub repository instead of by pull request. Your changes are safe in ${many ? numbers.map((number) => `#${number}`).join(", ") : "this PR"}, and any Ooga you already have stays on the island.
+
+Once yours is set up, your changes show on the island within seconds or minutes, with no review to wait for.
+
+**Give this to your clanker:**
+
+\`\`\`text
+Please move my Ooga Booga Land character, with my latest changes, into my own GitHub repository.
+
+- My GitHub login is ${login}. Check that you are signed in to GitHub as me.
+- My latest changes are in ${many ? "these pull requests, oldest first" : link(numbers[0])}, under src/characters.${many ? ` Combine them, and where they disagree use the newest:
+${numbers.map((number) => `  - ${link(number)}`).join("\n")}` : ""}
+- Follow section 10 of ${guide}
+- If I already have a character repository named ooga or ooga-characters, use it. Otherwise make a public one named ooga. If ooga is taken by something else, stop and tell me.
+- Bake my character, run its check and show me a preview.
+- Ask me before you create a public repository or push anything.
+- Then tell me how to install the island's GitHub App on that one repository, and to sign in at https://oogabooga.land to see my Ooga.
+- When I say it looks right there, offer to close ${many ? "any of those pull requests that are" : "that pull request if it is"} still open.
+\`\`\`
+
+Prefer to do it yourself? [The guide has every step](${guide}).`;
+};
 
 export const createCoordinator = (gh, bot, now = () => new Date()) => {
   if (!/^[A-Za-z0-9-]+\[bot\]$/.test(bot || "")) throw new Error("Set CHARACTER_BOT_LOGIN to the automation's bot login");
@@ -328,9 +357,31 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     }
     if (failures.length) throw new Error(failures.join("\n"));
   };
-  // Standalone intake owns statuses only. Even rejected or superseded
-  // revisions stay on the original PR, with their review history intact.
-  const standalone = async (number, refresh = false) => {
+  // What is left to write so a player has one full notice, on their newest refused PR, and a line pointing to it
+  // where an older one was. An edit notifies nobody. A closed PR counts only if it was given the notice, by the
+  // bot or an operator, so changes a player withdrew stay withdrawn.
+  const moveWrites = async (pr) => {
+    const rows = new Map([[pr.number, pr]]), notices = new Map(), covered = [];
+    for (const row of [...await gh.list("pulls?state=open&base=rock"), ...await gh.api("pulls?state=closed&base=rock&sort=updated&direction=desc&per_page=100")])
+      if (row.user?.id === pr.user.id && !row.draft && !row.merged_at) rows.set(row.number, row);
+    for (const number of [...rows.keys()].sort((a, b) => a - b)) {
+      const notice = (await gh.list(`issues/${number}/comments`)).find((row) => row.body.includes(MOVE_MARKER) && (row.user.login === bot || isOperator(row.user)));
+      if (notice) notices.set(number, notice);
+      if (notice || number === pr.number || rows.get(number).state === "open" && (await gh.list(`pulls/${number}/files`, 30)).some(touchesCharacters)) covered.push(number);
+    }
+    const newest = covered.at(-1), writes = [];
+    for (const number of covered) {
+      const notice = notices.get(number), body = number === newest ? moveNotice(gh.repo, pr.user.login, covered)
+        : `${MOVE_MARKER}\nThe notice on #${newest} now covers this PR too, with one message for your clanker.`;
+      if (!notice && number === newest) writes.push([`issues/${number}/comments`, "POST", { body }]);
+      else if (notice?.user.login === bot && notice.body !== body) writes.push([`issues/comments/${notice.id}`, "PATCH", { body }]);
+    }
+    return writes;
+  };
+  // Standalone intake owns statuses, and one notice to each refused player. Even rejected or superseded
+  // revisions stay on the original PR, with their review history intact. The inspector cannot comment, so
+  // it returns true while that notice is still to be written and the writer runs this again.
+  const standalone = async (number, refresh = false, writer = false) => {
     const pr = await gh.api(`pulls/${number}`);
     if (pr.state !== "open" || pr.base.ref !== "rock") return;
     const head = pr.head.sha, rock = await ref("rock");
@@ -375,11 +426,15 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       await publish(STATUS, "failure", error instanceof CharacterRejection ? error.message : "Character inspection unavailable or conflicted. Retry on current rock.");
       await publish(BUNDLE_STATUS, "failure", "Standalone character validation failed");
       if (!(error instanceof CharacterRejection)) throw error;
+      if (error.message !== OWN_REPOSITORY) return;
+      const writes = await moveWrites(pr);
+      if (!writer) return writes.length > 0;
+      for (const write of writes) await gh.api(...write);
     }
   };
-  const standaloneEvent = async (event) => {
+  const standaloneEvent = async (event, writer = false) => {
     if (event.inputs?.override_pr) throw new Error("Batch recovery is disabled in standalone mode.");
-    if (event.pull_request) return standalone(event.pull_request.number);
+    if (event.pull_request) return standalone(event.pull_request.number, false, writer);
     const run = event.workflow_run;
     if (run?.event === "push") {
       if (run.head_branch === "rock") await auditRock(run.head_sha);
@@ -388,12 +443,14 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     if (run && run.event !== "pull_request_review") return;
     const prs = run?.pull_requests?.length ? run.pull_requests : await gh.list("pulls?state=open&base=rock");
     const errors = [];
+    let notice = false;
     for (const pr of prs) {
       if (pr.draft || (pr.user && isBundle(pr, bot)) || isOverride(pr)) continue;
-      try { await standalone(pr.number, true); }
+      try { if (await standalone(pr.number, true, writer)) notice = true; }
       catch (error) { errors.push(`#${pr.number}: ${error.message}`); }
     }
     if (errors.length) throw new Error(errors.join("\n"));
+    return notice;
   };
   const intake = async (submission) => {
     const rock = await ref("rock");
@@ -744,14 +801,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     appendFileSync(process.env.GITHUB_OUTPUT, "write=false\n");
   } else if (standalone && process.argv.includes("--inspect")) {
     // The read-only inspector handles routine checks and review signals.
-    // Only an override's audit comment needs the privileged writer.
+    // Only an override's audit comment and a refused player's notice need the privileged writer.
     const pr = event.pull_request;
-    const write = !!pr && event.action !== "closed" && isOverride(pr);
+    let write = !!pr && event.action !== "closed" && isOverride(pr);
     if (!write && (!pr || event.action !== "closed" && await coordinator.needsWriter(pr.number)))
-      await coordinator.standaloneEvent(event);
+      write = await coordinator.standaloneEvent(event) === true;
     appendFileSync(process.env.GITHUB_OUTPUT, `write=${write}\n`);
   } else if (standalone) {
-    await coordinator.standaloneEvent(event);
+    await coordinator.standaloneEvent(event, true);
   } else if (process.argv.includes("--inspect")) {
     const write = process.env.CHARACTER_ACCOUNT_RENAMES_ONLY === "true" || !event.pull_request
       || await coordinator.needsWriter(event.pull_request.number);

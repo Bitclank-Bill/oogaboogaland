@@ -1183,7 +1183,7 @@
   // or "<heirloom> · Space: look". Written on a change only; `actTitle` names the heirloom the label is about.
   let actPrompt=false,actShown="",actTitle="";
   const ACT_WORDS={"PLAY":"play","PHOTO":"take portrait","SKIP":"skip ride","RETURN":"end close-up","BOARD":"board","STAND":"stand up","CAB":"operate cab","EXPLORE":"explore","VAULT":"inspect vault",
-    "TICKETS":"tickets","TIMETABLE":"timetable","OPERATE":"operate","GO UP":"go up","GO DOWN":"go down","JUMP":"jump","CALL LIFT":"call the lift","ABOUT":"about this table","OPEN":"open","LIFT":"use the elevator","SIT":"sit","LIE DOWN":"lie down","STAND UP!":"stand up","TAKE PASS":"take the founder’s pass","LOOK":"look",
+    "GET TICKET":"get your ticket","POUR COINS":"pour a trillion","LOAD TRAIN":"load the train","READ PAPERS":"read the papers","MY TICKET":"my ticket","OPERATE":"operate","GO UP":"go up","GO DOWN":"go down","JUMP":"jump","CALL LIFT":"call the lift","ABOUT":"about this table","OPEN":"open","LIFT":"use the elevator","SIT":"sit","LIE DOWN":"lie down","STAND UP!":"stand up","TAKE PASS":"take the founder’s pass","LOOK":"look",
     "BUILD":"build","TAKE APART":"take apart","WET THE STONES":"wet the stones","CHOOSE ART":"choose the art","OPEN DOORS":"open the doors","TO THE BAR":"back to the bar",
     "TOP UP":"top up your chips for free","CHIPS":"ask about your chips","TURN":"turn the vault wheel","REPLAY":"replay","UNLOCK":"use shortcut","INSPECT":"inspect","READ THIS MERRY MESSAGE":"read this merry message"};
   const showLoungeAct=act=>{
@@ -1425,7 +1425,7 @@
       return;
     }
     loungeChair={x:p.x,z:p.z,node:chair};
-    const front=BL.models.deepBody(avatar) || BL.crew.appleRig(avatar) ? .5 : 0;
+    const front=BL.models.deepBody(avatar) || BL.crew.shellRig(avatar) ? .5 : 0;
     p.x=x+Math.cos(chair.rotation.y)*front;p.z=z-Math.sin(chair.rotation.y)*front;p.y=BL.pokerModels.SEAT_TOP+(avatar.parts.shinR ? .08 : BL.pokerModels.SIT_HIP)*avatar.traits.height;avatar.root.rotation.y=chair.rotation.y+Math.PI/2;
     pilot.controls.reset();BL.pokerModels.sitPose(avatar, true);
     const tabletop=salons.heirlooms.near(chapelPoint(p),seatedReach);
@@ -2123,7 +2123,7 @@
         if(mp.hug && body){
           // In the air it stands upright behind the Ooga, arms round it, their middles level.
           const head=rig.drawn("head").world[13]-p.y+.2;
-          p.y+=((body.bodyHeight||1.5)-head)/2;S.updateWorld(rig.root,rig.root.parent.world);
+          p.y+=(((body.visualHeight ?? body.bodyHeight)||1.5)-head)/2;S.updateWorld(rig.root,rig.root.parent.world);
         }
         rig.grip("armL",dragHand);
         if(hidden)rig.root.visible=false;
@@ -2403,7 +2403,7 @@
   const clampCamera = (p, mix) => {
     const x = p.x, y = p.y, z = p.z;
     if(inTreasury() && (z< -38.5 || avatar.hop>.18)){
-      const a=avatar.root.position,dx=x-a.x,dz=z-a.z,eye=a.y-avatar.baseY+avatar.bodyHeight*.85;
+      const a=avatar.root.position,dx=x-a.x,dz=z-a.z,eye=a.y-avatar.baseY+(avatar.visualHeight ?? avatar.bodyHeight)*.85;
       const ice=treasury.glacier;
       p.y=clamp(y,.35,Math.max(.35,ice.ceilingAt(x,z,.13)-.15));
       const dy=p.y-eye;

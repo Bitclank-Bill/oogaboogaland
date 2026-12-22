@@ -5,6 +5,31 @@ repository holds the instruments, the caps, the local control-plane figures, the
 staging load runs, the device matrix, billing alerts and the sign-off are the owner's, and their results are recorded
 here as runs are made. Nothing below has been run against staging or production yet.
 
+## Chat hosting
+
+The island Worker refreshes the private OogaBoogaX roster every ten minutes in staging and production.
+The standalone app uses the same decision through the bridge. A start never contacts GitHub.
+
+1. Before deploying each island Worker, provision its own `CHAT_MEMBERS_TOKEN` secret with
+   `wrangler secret put CHAT_MEMBERS_TOKEN --config wrangler.<env>.jsonc`. Use a dedicated fine-grained
+   token owned by an active member, approved for OogaBoogaX with [Members read permission](https://docs.github.com/en/rest/orgs/members#get-an-organization-membership-for-the-authenticated-user)
+   and no private repository access. Set a rotation reminder before expiry. Keep it separate from the public
+   totem token and player sign-in. Never put it in the config or a PR.
+2. Deploy to staging first. The island workflow applies `0041_chat_host_roster.sql`. Allow one scheduled
+   refresh before trying to host. Check only the age and count in the environment’s island D1 database
+   with `SELECT unixepoch() - checked_at / 1000 AS age_s, json_array_length(github_ids) AS members FROM chat_host_roster`.
+   Compare privately with the authenticated GitHub member count. Never paste roster data into logs or issues.
+3. Verify a member outside the original seed can start Voice Only in Ooga Chat and Go Live on the island.
+   End the first chat and wait out the five-minute start limit. Verify a nonmember without a grant can
+   still join but cannot start either mode. Check My View before flight, while hovering and after returning.
+4. Monitor scheduled failures and snapshot age. The Worker checks its credential’s active membership,
+   reads all pages and swaps the snapshot in one write. An incomplete read leaves the last success intact.
+   Before the first success or after one hour (`ROSTER_MAX_AGE_MS`), membership-based starts return 503.
+   Check the token’s expiry, approval and permissions, the cron and migration, then verify the next refresh.
+   [Explicit decisions](ooga-chat-hosts.md#host-access) remain effective. If a rollback is needed, remember
+   that the old Worker honors the historical seed again. Review departures and apply any necessary revocations
+   before rolling back. Leave both tables intact.
+
 ## The launch envelope
 
 Proposed, to be confirmed or revised by the staging matrix and then signed off by the owner:
