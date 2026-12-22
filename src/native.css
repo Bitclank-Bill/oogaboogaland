@@ -755,7 +755,8 @@ details:not(.chat-about) > summary::-webkit-details-marker { display: none; }
   .profile-dialog { width: min(900px, calc(100vw - 24px)); }
   .profile-main { flex-direction: row; align-items: stretch; gap: 14px; padding: 0 0 0 14px; overflow: hidden; }
   .profile-look { flex: 0 0 min(380px, 44%); min-height: 0; margin-bottom: 14px; overflow: auto; scrollbar-width: thin; }
-  .profile-look > .profile-stage-wrap { flex: 1 0 auto; height: auto; min-height: min(460px, calc(100dvh - 90px)); }
+  /* From nothing, not the canvas: a canvas sized while the badges were hidden would push them out of sight. */
+  .profile-look > .profile-stage-wrap { flex: 1 0 0; height: auto; min-height: min(460px, calc(100dvh - 90px)); }
   .profile-side { flex: 1 1 auto; min-height: 0; padding: 0 14px 14px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 }
 .profile-cancel { flex: none; min-height: 44px; padding: 0 16px; border: 1px solid var(--pf-face-edge); border-radius: var(--pf-r-btn); background: var(--pf-face); color: var(--pf-text); font-size: 14px; cursor: pointer; }
