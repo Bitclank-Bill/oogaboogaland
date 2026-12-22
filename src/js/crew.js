@@ -3678,6 +3678,8 @@
     // No stride mix while sitting. Send the hip-to-floor distance for the same knee bend on other pages.
     v[22] = cave.legForm && (v[17] === 1002 || v[17] === 1003 || v[17] >= 1100 && v[17] <= 1199)
       ? Math.floor(clamp(cave.parts.legR.seatHeight ?? .55, 0, 1.5) * 100 / 1.5) : Math.round(clamp(cave.gaitMix || 0, 0, 1) * 100);
+    // A mount has no rider stride. Share liftoff through touchdown, including a glide with the jets off.
+    if (cave.pet?.mount) v[22] = cave.hop > 0 ? 100 : 0;
     // In bed the gait names the side a roll started on. Its mix is progress lying down or turning,
     // so a page joining mid-motion can fit the same pose without restarting the animation.
     const travel = cave.bedTravel;
