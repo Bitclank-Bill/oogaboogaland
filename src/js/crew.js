@@ -1240,33 +1240,31 @@
   const SLEEP_BASE = math.quat.create(), SLEEP_TILT = math.quat.create(), SLEEP_INVERSE = math.quat.create();
   const LOOK_ROTATION = math.quat.create();
   const PILLOW_CLIP_A = new Float64Array(48), PILLOW_CLIP_B = new Float64Array(48);
-  const PILLOW_FRAME = { x: 0, y: 0, z: 0, sr: 0, cr: 1, minX: 0, maxX: 0, minZ: 0, maxZ: 0, minimum: Infinity };
-  const pillowCursors = new WeakMap();
+  const PILLOW_FRAME = { x: 0, y: 0, z: 0, sr: 0, cr: 1, minX: 0, maxX: 0, minZ: 0, maxZ: 0, minimum: Infinity, enough: -Infinity };
   const clipHeadToPillow = (node) => {
     if (!node.visible) return;
     const frame = PILLOW_FRAME;
     if (node.geometry) {
       const geometry = node.geometry, verts = geometry.verts, m = node.world;
-      let cursor = null;
-      if (geometry.compactGeometry) {
-        cursor = pillowCursors.get(geometry);
-        if (!cursor) { cursor = BL.compactGeometry.createCursor(geometry); pillowCursors.set(geometry, cursor); }
-      }
-      for (let index = 0; index < geometry.faces.length; index++) {
-        const face = cursor ? BL.compactGeometry.readFace(geometry, index, cursor) : geometry.faces[index];
-        let src = PILLOW_CLIP_A, dst = PILLOW_CLIP_B, count = face.i.length;
+      const compact = geometry.compactGeometry ? BL.compactGeometry.storageOf(geometry) : null, faces = compact ? null : geometry.faces;
+      for (let index = 0, total = compact ? compact.count : faces.length; index < total; index++) {
+        const corners = compact ? compact.indices : faces[index].i, from = compact ? compact.offsets[index] : 0;
+        let src = PILLOW_CLIP_A, dst = PILLOW_CLIP_B, count = compact ? compact.offsets[index + 1] - from : corners.length;
+        // Clipping only cuts between a face's corners, so a face whose lowest corner is no lower than the lowest point
+        // found so far cannot lower it.
+        let lowest = Infinity;
         for (let i = 0; i < count; i++) {
-          const v = face.i[i] * 3, x = m[0] * verts[v] + m[4] * verts[v + 1] + m[8] * verts[v + 2] + m[12] - frame.x;
+          const v = corners[from + i] * 3, y = m[1] * verts[v] + m[5] * verts[v + 1] + m[9] * verts[v + 2] + m[13] - frame.y;
+          if (y < lowest) lowest = y;
+        }
+        if (lowest >= frame.minimum) continue;
+        for (let i = 0; i < count; i++) {
+          const v = corners[from + i] * 3, x = m[0] * verts[v] + m[4] * verts[v + 1] + m[8] * verts[v + 2] + m[12] - frame.x;
           const z = m[2] * verts[v] + m[6] * verts[v + 1] + m[10] * verts[v + 2] + m[14] - frame.z;
           src[i * 3] = x * frame.cr - z * frame.sr;
           src[i * 3 + 1] = m[1] * verts[v] + m[5] * verts[v + 1] + m[9] * verts[v + 2] + m[13] - frame.y;
           src[i * 3 + 2] = x * frame.sr + z * frame.cr;
         }
-        // Clipping only cuts between a face's corners, so a face whose lowest corner is no lower than the lowest point
-        // found so far cannot lower it.
-        let lowest = Infinity;
-        for (let i = 0; i < count; i++) lowest = Math.min(lowest, src[i * 3 + 1]);
-        if (lowest >= frame.minimum) continue;
         for (let edge = 0; edge < 4 && count >= 3; edge++) {
           const axis = edge < 2 ? 0 : 2, sign = edge & 1 ? -1 : 1;
           const bound = edge === 0 ? frame.maxX : edge === 1 ? frame.minX : edge === 2 ? frame.maxZ : frame.minZ;
@@ -1289,15 +1287,17 @@
           minimum = Math.min(minimum, src[a + 1]);
         }
         if (Math.abs(area) > 1e-12) frame.minimum = Math.min(frame.minimum, minimum);
+        if (frame.minimum < frame.enough) return;
       }
     }
-    for (const child of node.children) clipHeadToPillow(child);
+    for (const child of node.children) { clipHeadToPillow(child); if (frame.minimum < frame.enough) return; }
   };
-  const pillowMinimum = (cave, bed, fitting) => {
+  // `below` asks only whether any face reaches under it: faces above it are passed over, and the first one under it answers.
+  const pillowMinimum = (cave, bed, fitting, below = Infinity) => {
     const frame = PILLOW_FRAME, box = bed.collisionBoxes, travel = cave.bedTravel;
     frame.x = fitting ? 0 : bed.x; frame.y = fitting ? -travel.restY : bed.y; frame.z = fitting ? -travel.restZ : bed.z;
     frame.sr = fitting ? 0 : bed.sr; frame.cr = fitting ? 1 : bed.cr;
-    frame.minX = box[6]; frame.maxX = box[9]; frame.minZ = box[8]; frame.maxZ = box[11]; frame.minimum = Infinity;
+    frame.minX = box[6]; frame.maxX = box[9]; frame.minZ = box[8]; frame.maxZ = box[11]; frame.minimum = below; frame.enough = below === Infinity ? -Infinity : below;
     clipHeadToPillow(cave.parts.head);
     return frame.minimum;
   };
@@ -6697,7 +6697,8 @@
           travel.restY = bed.sleep.surface - SLEEP_COMPRESSION - SLEEP_BOUNDS.feetMin;
           math.quat.rotateVec(MUZZLE, cave.sleepTargetRotation, cave.sleepParts.headX, cave.sleepParts.headY + cave.traits.height * 3.5 / 16, cave.sleepParts.headZ);
           travel.restZ = pillowZ - MUZZLE[2];
-          if (pillowMinimum(cave, bed, true) < bed.sleep.pillowTop - SLEEP_COMPRESSION * 0.6) lo = pitch;
+          const rest = bed.sleep.pillowTop - SLEEP_COMPRESSION * 0.6;
+          if (pillowMinimum(cave, bed, true, rest) < rest) lo = pitch;
           else hi = pitch;
         }
         pitch = hi;

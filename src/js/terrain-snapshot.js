@@ -2,7 +2,9 @@
 (() => {
   "use strict";
   const BL = window.BL;
-  const validate = state => {
+  // `stored` is the record the state was unpacked from: the same values, each once, so the graph check walks a few
+  // thousand objects there instead of every face the unpacking just made.
+  const validate = (state, stored = state) => {
     const c = state?.constants, grid = BL.terrain.SNAPSHOT;
     if (state?.version !== grid.version || c?.SX !== grid.SX || c.SY !== grid.SY || c.SZ !== grid.SZ
       || c.UNIT !== grid.UNIT || c.SURFACE !== grid.SURFACE) throw new Error("Unknown terrain snapshot");
@@ -41,7 +43,7 @@
       || !(paths.lengths instanceof Float32Array) || paths.lengths.length !== 4 || !(paths.initial instanceof Uint8Array) || paths.initial.length !== 4
       || !(paths.bottomByStation instanceof Float32Array) || paths.bottomByStation.length !== 1024) throw new Error("Invalid terrain cutaway paths");
     // Native structured clone is the codec. Reject executable/accessor-bearing graphs and cap malformed records.
-    const pending = [state], seen = new Set(), buffers = new Set(); let bytes = 0;
+    const pending = [stored], seen = new Set(), buffers = new Set(); let bytes = 0;
     while (pending.length) {
       const value = pending.pop();
       if (typeof value === "function" || typeof value === "symbol") throw new Error("Executable terrain snapshot");
@@ -73,7 +75,7 @@
   };
   const create = saved => {
     const state = saved?.packed ? BL.terrainPack.unpack(saved) : saved;
-    validate(state);
+    validate(state, saved);
     const { PATH_TILE } = state.constants;
     // Structured clone returns every plain array with generic elements, so a double in one is a boxed number. The road
     // tile is the one such array the renderer reads as it reads every model's vertices; seeing it there, V8 moved each

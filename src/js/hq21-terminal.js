@@ -112,7 +112,7 @@
       reading = on;
       document.body.classList.toggle("hq21-reading",on);
     };
-    // Distinct actions let the HUD replace READ with BACK on a touch screen.
+    // Distinct actions let the HUD replace WATCH with BACK on a touch screen.
     const read = {kind:"hq-terminal", reading:false, use:() => setReading(true)};
     const back = {kind:"hq-terminal", reading:true, use:() => setReading(false)};
     // Leave the body in view. A raised tool can cross the whole screen.
