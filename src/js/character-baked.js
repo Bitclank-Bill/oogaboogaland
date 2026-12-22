@@ -2,6 +2,7 @@
 // running the code that made it (docs/character-repos.md). Shared unchanged by the classic page and the Worker:
 // `validate` is the whole check a contributor's file gets, `restore` (page only) turns one back into the template
 // `models.templateFor` would have built, and `bake` (page only, from a build made with compactGeometry off) writes one.
+// `pack`, `unpack` and `read` carry one to the page small and exact to the byte.
 (() => {
   "use strict";
   const scope = typeof window === "undefined" ? globalThis : window;
