@@ -4258,8 +4258,10 @@ void main() {
     const meshSteps = function* (geometry, ibo, dataOnly, slice, cache = false) {
       const { verts, faces } = geometry;
       const packed = geometry.compactGeometry && BL.compactGeometry.storageOf(geometry);
-      const cursor = packed ? BL.compactGeometry.createCursor(geometry) : null;
-      const readFace = index => cursor ? BL.compactGeometry.readFace(geometry, index, cursor) : faces[index];
+      // A packed mesh gives its corners and colour straight from its arrays (`m` of `ids` from `base`); its
+      // other fields sit in columns, rewritten only where a face differs from the last one read.
+      const fields = packed ? BL.compactGeometry.createFields(packed) : null;
+      const readFace = index => fields ? BL.compactGeometry.readFields(packed, index, fields) : faces[index];
       let triCount = 0, corners = 0;
       for (let index = 0; index < faces.length; index++) {
         if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
@@ -4271,9 +4273,9 @@ void main() {
       // A voxel geometry names its grid; a face whose corners all sit on it gets block detail, flagged by a doubled
       // normal. Faces moved off the grid after the build (a shift, a scale, a merged prop) simply go without.
       const voxel = geometry.voxel || null;
-      const onGrid = (idx) => {
-        for (let a = 0; a < 3; a++) {
-          const t = (verts[idx * 3 + a] - voxel[1 + a]) / voxel[0];
+      const onGrid = (ids, base, m) => {
+        for (let k = 0; k < m; k++) for (let a = 0; a < 3; a++) {
+          const t = (verts[ids[base + k] * 3 + a] - voxel[1 + a]) / voxel[0];
           if (Math.abs(t - Math.round(t)) > 1e-3) return false;
         }
         return true;
@@ -4297,15 +4299,16 @@ void main() {
       const given = geometry.normals || null;
       if (smooth) for (let index = 0; index < faces.length; index++) {
         if (slice && !(index & 255)) yield* BL.buildTasks.pause(slice);
-        const f = readFace(index);
+        const ids = packed ? packed.indices : faces[index].i, base = packed ? packed.offsets[index] : 0;
+        const m = packed ? packed.offsets[index + 1] - base : ids.length;
         let nx = 0, ny = 0, nz = 0;
-        for (let k = 0, m = f.i.length; k < m; k++) {
-          const a = f.i[k] * 3, b = f.i[(k + 1) % m] * 3;
+        for (let k = 0; k < m; k++) {
+          const a = ids[base + k] * 3, b = ids[base + (k + 1) % m] * 3;
           nx += (verts[a + 1] - verts[b + 1]) * (verts[a + 2] + verts[b + 2]);
           ny += (verts[a + 2] - verts[b + 2]) * (verts[a] + verts[b]);
           nz += (verts[a] - verts[b]) * (verts[a + 1] + verts[b + 1]);
         }
-        for (let k = 0; k < f.i.length; k++) { const idx = f.i[k]; smooth[idx * 3] += nx; smooth[idx * 3 + 1] += ny; smooth[idx * 3 + 2] += nz; }
+        for (let k = 0; k < m; k++) { const idx = ids[base + k]; smooth[idx * 3] += nx; smooth[idx * 3 + 1] += ny; smooth[idx * 3 + 2] += nz; }
       }
       let o = 0;
       // A `dynamic` geometry (smooth, plain faces) rewrites its vertices in place, bumping `revision`: each corner's vertex
@@ -4320,13 +4323,13 @@ void main() {
       // index also keeps coincident points free to separate on a later dynamic revision.
       const last = smooth && !glossFaces && !glassFaces && corners > verts.length / 3 ? new Uint32Array(verts.length / 3) : null;
       let finish = 0;
-      const put = (idx, nx, ny, nz, c, e) => {
+      const put = (idx, nx, ny, nz, c, ci, e) => {
         const b = idx * 3;
         const prior = last ? last[idx] - 1 : -1;
         const at = (o + 4) * 4;
-        bytes[at] = pigment ? pigment[b] : c[0];
-        bytes[at + 1] = pigment ? pigment[b+1] : c[1];
-        bytes[at + 2] = pigment ? pigment[b+2] : c[2];
+        bytes[at] = pigment ? pigment[b] : c[ci];
+        bytes[at + 1] = pigment ? pigment[b+1] : c[ci + 1];
+        bytes[at + 2] = pigment ? pigment[b+2] : c[ci + 2];
         floats[o + 5] = e;
         if (prior >= 0) {
           const prev = prior * stride;
@@ -4356,13 +4359,17 @@ void main() {
       };
       const writeFace = (f, index) => {
         finish = index < glassFaces ? 40 : index < glossFaces ? 48 : 0;
+        const ids = packed ? packed.indices : f.i, base = packed ? packed.offsets[index] : 0;
+        const m = packed ? packed.offsets[index + 1] - base : ids.length;
+        const extra = packed ? packed.colorExtras.get(index) : f.color;
+        const color = packed && !extra ? packed.colors : extra, ci = packed && !extra ? index * 3 : 0;
         // Newell's method, stable when leading vertices coincide.
         let nx = 0, ny = 0, nz = 0;
         // Smooth normals above already include this face. Surface and voxel flags
         // still run below, as gridded faces determine the part's voxel uniform.
         if (!smooth) {
-          for (let k = 0, m = f.i.length; k < m; k++) {
-            const a = f.i[k] * 3, b = f.i[(k + 1) % m] * 3;
+          for (let k = 0; k < m; k++) {
+            const a = ids[base + k] * 3, b = ids[base + (k + 1) % m] * 3;
             nx += (verts[a + 1] - verts[b + 1]) * (verts[a + 2] + verts[b + 2]);
             ny += (verts[a + 2] - verts[b + 2]) * (verts[a] + verts[b]);
             nz += (verts[a] - verts[b]) * (verts[a + 1] + verts[b + 1]);
@@ -4381,7 +4388,7 @@ void main() {
           nx *= surface;
           ny *= surface;
           nz *= surface;
-        } else if (voxel && f.i.every(onGrid)) {
+        } else if (voxel && onGrid(ids, base, m)) {
           nx *= 2;
           ny *= 2;
           nz *= 2;
@@ -4389,32 +4396,32 @@ void main() {
         }
         const emissive = f.emissive || 0;
         const e = f.matrixCave || f.matrixLocalGlyphSurface || f.matrixWorldGlyphSurface || f.matrixPermanentFallback ? -1 - (f.matrixCave || 0) * 2 - (f.matrixWorldGlyphSurface ? 32 : 0) - (f.matrixPermanentFallback ? 64 : 0) - emissive : emissive;
-        if (f.i.length < 3) return;
+        if (m < 3) return;
         const first = o / stride;
         // The mirror program reads this material slot as a reflection weight on glossy sheets.
         const material = geometry.gloss ? (f.glossScale ?? 1) : e;
         if (!smooth && !given && !source && !pigment) {
           // Flat corners share the exact packed normal, color and material. Quantize just once per face.
           const start = o;
-          put(f.i[0], nx, ny, nz, f.color, material);
-          for (let k = 1; k < f.i.length; k++) {
-            const b = f.i[k] * 3;
+          put(ids[base], nx, ny, nz, color, ci, material);
+          for (let k = 1; k < m; k++) {
+            const b = ids[base + k] * 3;
             floats[o] = verts[b]; floats[o + 1] = verts[b + 1]; floats[o + 2] = verts[b + 2];
             words[o + 3] = words[start + 3]; words[o + 4] = words[start + 4]; words[o + 5] = words[start + 5];
             o += stride;
           }
-          for (let k = 1; k < f.i.length - 1; k++) {
+          for (let k = 1; k < m - 1; k++) {
             indices[n++] = first;
             indices[n++] = first + k;
             indices[n++] = first + k + 1;
           }
         } else {
-          const a = put(f.i[0], nx, ny, nz, f.color, material);
-          let b = put(f.i[1], nx, ny, nz, f.color, material);
-          for (let k = 2; k < f.i.length; k++) {
+          const a = put(ids[base], nx, ny, nz, color, ci, material);
+          let b = put(ids[base + 1], nx, ny, nz, color, ci, material);
+          for (let k = 2; k < m; k++) {
             indices[n++] = a;
             indices[n++] = b;
-            b = put(f.i[k], nx, ny, nz, f.color, material);
+            b = put(ids[base + k], nx, ny, nz, color, ci, material);
             indices[n++] = b;
           }
         }

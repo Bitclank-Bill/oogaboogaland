@@ -49,6 +49,23 @@
     }
     return out;
   };
+  // A whole-mesh reader that takes corners and colours from the typed arrays itself reads the rest here: one plain
+  // record, rewritten only where a face's codes differ from the last one read.
+  const createFields = (data) => {
+    const out = { codes: new Uint32Array(data.columns.length), face: {} };
+    for (const column of data.columns) out.face[column.key] = undefined;
+    return out;
+  };
+  const readFields = (data, index, out) => {
+    const { columns } = data, { codes, face } = out;
+    for (let k = 0; k < columns.length; k++) {
+      const code = columns[k].codes[index];
+      if (code === codes[k]) continue;
+      codes[k] = code;
+      face[columns[k].key] = code ? columns[k].values[code - 1] : undefined;
+    }
+    return face;
+  };
   const plainFace = (data, index) => {
     const extra = data.colorExtras.get(index);
     const face = { i: Array.from(data.indices.subarray(data.offsets[index], data.offsets[index + 1])),
@@ -170,5 +187,5 @@
     return geometry;
   };
   const NEGATIVE_ZERO = Object.freeze({});
-  BL.compactGeometry = { enabled, pack, storageOf, createCursor, readFace, copyFace };
+  BL.compactGeometry = { enabled, pack, storageOf, createCursor, readFace, createFields, readFields, copyFace };
 })();
