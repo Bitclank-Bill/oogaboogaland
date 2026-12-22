@@ -50170,17 +50170,25 @@ scene("dsb", { label: "lifecycle", exclusive: true, opts: { hosted: true, heapSn
   // Warm the new cached model builders before comparing retained memory.
   await travel("dsb"); await travel("hub"); await rendered(2);
   if (!await until("(() => { const s = BL.scenes.hub.debug.repoIsland?.stats(); return !s || s.built >= s.chunks && !s.pending; })()", 60000)) throw new Error("Merge Rock construction did not finish");
-  const hubWarm = await warmHubGeometry(), beforeWindows = await warmWindowBatches(), before = await snapshot();
+  const hubWarm = await warmHubGeometry(), beforeWindows = await warmWindowBatches();
+  // Charge all six trips, including fades, settling and driver calls, to one clock.
+  // The session timer and watchdog still cover warmup and both full heap audits.
+  const baselineStart = performance.now(), before = await snapshot(), travelStart = performance.now();
   await b.evaluate("void (window.__dsbVisits = [])");
   for (let i = 0; i < 6; i++) {
     await travel("dsb");
     await b.evaluate("void __dsbVisits.push(new WeakRef(__ooga.dsb.avatar), new WeakRef(__ooga.dsb.interiors))");
     await travel("hub");
   }
-  const afterWindows = await warmWindowBatches(), after = await snapshot();
+  const travelMs = performance.now() - travelStart;
+  const afterWindows = await warmWindowBatches(), auditStart = performance.now(), after = await snapshot();
+  const auditMs = performance.now() - auditStart;
+  const { tracked, retained } = await b.evaluate("({ tracked: __dsbVisits.length, retained: __dsbVisits.filter(ref => ref.deref()).length })");
+  record("soak: dsb cycles: six faded round trips finish within the travel budget",
+    tracked === 12 && travelMs < SCENE_BUDGET_S * 1000,
+    `travel ${travelMs.toFixed(1)} ms (limit ${SCENE_BUDGET_S} s), tracked ${tracked}/12, heap audits ${(travelStart - baselineStart).toFixed(1)} and ${auditMs.toFixed(1)} ms`);
   const same = (key) => before.stats[key] === after.stats[key];
   record("soak: dsb cycles: six round trips retain node, target, tween and DOM counts", same("allNodes") && same("targets") && same("tweens") && same("dom") && after.stats.tweens === 0, JSON.stringify({ before: before.stats, after: after.stats }));
-  const retained = await b.evaluate("__dsbVisits.filter(ref => ref.deref()).length");
   const bounded = retained === 0 && hubWarm.frames === 0 && hubWarm.characters > 0 && hubWarm.prepared
     && [beforeWindows, afterWindows].every(w => w.noRoof && w.batches === 9 && w.warmed && w.restored)
     && Math.abs(after.stats.gl.records - before.stats.gl.records) <= 3 && before.nodes === after.nodes && before.listeners === after.listeners && within(before, after, 0.1);
