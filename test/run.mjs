@@ -24696,7 +24696,7 @@ const buildHostedPage = (out, keepGeometry) => {
   // A hosted-only group (the lounge's recordings) is not in the page at all: its bundle comes from the source, as
   // scripts/site.mjs builds it.
   const block = (src) => { const start = html.indexOf(`// ---- ${src} ----\n`); return start < 0 ? `// ---- ${src} ----\n${readFileSync(join(root, "src", src), "utf8").trim()}` : html.slice(start, html.indexOf("\n\n// ---- ", start + 1)); };
-  return externalizePage(externalizeModules(html, out, deferred, block, null, undefined, [], null, keepGeometry), out, block, ["js/jumbotron-data.js"]);
+  return externalizePage(externalizeModules(html, out, deferred, block, null, (src, text) => /^js\/ghost-(track-|boss-audio)/.test(src) ? readFileSync(join(root, "src", src), "utf8") : text, [], null, keepGeometry), out, block, ["js/jumbotron-data.js"]);
 };
 // Share only the read-only build. Each test owns its origin, failures and request history.
 const hostedSite = async ({ page, out }) => {
@@ -48094,10 +48094,19 @@ const hubTessRound = { name: "hub Tess round", why: "regression: her work spots 
       if (from && !D.tessClear(from.x, from.y, from.z, P.x, P.y, P.z) && hits.length < 12) hits.push([P.stop, P.stage, +P.k.toFixed(2), +P.x.toFixed(1), +P.y.toFixed(1), +P.z.toFixed(1)]);
       from = { x: P.x, y: P.y, z: P.z }; samples++;
     }
+    // Her beam goes round the Oogatron's own frame, in its own space: to within a tenth of its edges, and never off them.
+    const J = D.jumbotron.node, F = BL.jumbotron.FACE, spot = {}, reach = [Infinity, -Infinity, Infinity, -Infinity], uv = [0, 0], c = Math.cos(J.rotation.y), s = Math.sin(J.rotation.y);
+    const board = R.stops.find(o => Math.hypot(o.x - J.position.x, o.z - J.position.z) < 12);
+    for (let k = 0; k <= 1; k += 0.002) {
+      board.scans[0](k, uv); board.place(uv[0], uv[1], spot);
+      const dx = spot.x - J.position.x, dz = spot.z - J.position.z, x = (c * dx - s * dz) / J.scale.x, y = (spot.y - J.position.y) / J.scale.y;
+      reach[0] = Math.min(reach[0], x); reach[1] = Math.max(reach[1], x); reach[2] = Math.min(reach[2], y); reach[3] = Math.max(reach[3], y);
+    }
+    const edges = [-F.x, F.x, F.bottom, F.top], bordered = edges.every((e, i) => { const inside = (i % 2 ? 1 : -1) * (e - reach[i]); return inside >= 0 && inside < 0.1; });
     const tess = D.tess.root.position; R.at(BL.net.serverNow() / 1000, P);
-    return { n, samples, hits, off: Math.hypot(tess.x - P.x, tess.y - P.y, tess.z - P.z), panel: !!document.querySelector(".greeter-menu") };
+    return { n, samples, hits, bordered, reach, off: Math.hypot(tess.x - P.x, tess.y - P.y, tess.z - P.z), panel: !!document.querySelector(".greeter-menu") };
   })()`);
-  record("hub Tess round: she calls at the island's sights clear of everything on it, on the room's clock, with no pop-up", r.n >= 8 && r.samples > 1000 && !r.hits.length && r.off < 6 && !r.panel, JSON.stringify(r));
+  record("hub Tess round: she calls at the island's sights clear of everything on it, on the room's clock, with no pop-up, her beam bordering the Oogatron", r.bordered && r.n >= 8 && r.samples > 1000 && !r.hits.length && r.off < 6 && !r.panel, JSON.stringify(r));
 } };
 scene("hub", { label: "Tess round", query: "pos=0", steps: [hubTessRound] });
 scene("hub", { label: "gorilla population restoration", query: "status=clankin&islandworld=0", opts: { motion: true }, steps: [hubGorillaPopulation] });
@@ -50151,7 +50160,7 @@ const sharedTessNewsChecks = (BL) => {
 const tessRoundChecks = (BL) => {
   const R = BL.tessRound, works = [{ at: [10, 4, 0], aim: [16, 3, 0] }, { at: [0, 5, 12], aim: [0, 4, 18] }, { at: [-12, 4, 2], aim: [-18, 3, 3] }, { at: [2, 6, -14], aim: [2, 5, -20] }];
   const one = R.create({ orbit: true, stops: R.patches(works) }), two = R.create({ orbit: true, stops: R.patches(works) }), a = R.pose(), b = R.pose();
-  const start = 1.8e9, rows = [], seen = new Set(), key = (p) => JSON.stringify([p.x, p.y, p.z, p.slot, p.stage, p.aim, p.aims]);
+  const start = 1.8e9, rows = [], seen = new Set(), key = (p) => JSON.stringify([p.x, p.y, p.z, p.slot, p.stage, p.stage === "fly" || p.aim]);
   let fastest = 0, repeats = 0, still = 0, last = null, slot = -1, stop = -1, low = null, high = null;
   const swept = () => { if (low && Math.hypot(high.x - low.x, high.y - low.y, high.z - low.z) < 0.5) still++; };
   for (let t = 0; t < R.SLOT * 24; t += 0.1) {
@@ -50159,14 +50168,15 @@ const tessRoundChecks = (BL) => {
     if (last) fastest = Math.max(fastest, Math.hypot(a.x - last.x, a.y - last.y, a.z - last.z) / 0.1);
     last = { x: a.x, y: a.y, z: a.z };
     if (a.slot !== slot) { if (a.stop === stop) repeats++; swept(); slot = a.slot; stop = a.stop; low = high = null; }
-    if (a.stage === "scan") for (const p of a.aims || [a.aim]) {
+    if (a.stage === "scan") {
+      const p = a.aim;
       low = low ? { x: Math.min(low.x, p.x), y: Math.min(low.y, p.y), z: Math.min(low.z, p.z) } : { ...p };
       high = high ? { x: Math.max(high.x, p.x), y: Math.max(high.y, p.y), z: Math.max(high.z, p.z) } : { ...p };
     }
   }
   swept();
   const shared = rows.reverse().every(([t, was]) => { two.at(t, b); return key(b) === was; });
-  record("Tess's round: any page at the same moment of the room's clock has her at the same place with the same beams, she calls at every stop, never twice running, without a jump, and every scan sweeps its thing",
+  record("Tess's round: any page at the same moment of the room's clock has her at the same place with the same beam, she calls at every stop, never twice running, without a jump, and every scan sweeps its thing",
     shared && seen.size === works.length && !repeats && fastest < 16 && !still, JSON.stringify({ shared, seen: seen.size, repeats, fastest, still }));
 };
 // The Lightning Factory in Node: the feed's two contracts, the demo node that stands in for a real one, and the

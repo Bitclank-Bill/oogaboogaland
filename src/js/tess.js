@@ -634,16 +634,16 @@
           if ((fx0 * dx + fy0 * dy + fz0 * dz) / length < 0.95) mode = 0;
           else {
             const width = mode === 1 ? 0.07 + Math.sin(elapsed * 37) * 0.012 : 0.05, glow = mode === 1 ? 1.2 + Math.sin(elapsed * 23) * 0.2 : 0.85;
-            const size = mode === 1 ? 0.14 + Math.sin(elapsed * 29) * 0.03 : 0.06, aims = rig.aims;
+            const size = mode === 1 ? 0.14 + Math.sin(elapsed * 29) * 0.03 : 0.06, aims = mode === 2 ? rig.aims : null;
             if (aims) for (let i = 0; i < aims.length && i < BEAMS; i++) lay(laid++, ex, ey, ez, aims[i].x, aims[i].y, aims[i].z, width, glow, size);
             else lay(laid++, ex, ey, ez, aim.x, aim.y, aim.z, width, glow, size);
             lit.x = aim.x - dx / length * 0.4; lit.y = aim.y - dy / length * 0.4; lit.z = aim.z - dz / length * 0.4;
             litGain = 0.85 + Math.sin(elapsed * 31) * 0.15;
             if (mode === 1 && (sparkT -= dt) <= 0) {
               sparkT = 0.05 + Math.random() * 0.05;
-              const sparks = SPARKS(), hit = aims ? aims[Math.floor(Math.random() * Math.min(BEAMS, aims.length))] : aim;
-              fleck(sparks[Math.floor(Math.random() * sparks.length)], hit.x, hit.y, hit.z,
-                (Math.random() - 0.5) * 2.4, 0.6 + Math.random() * 1.6, (Math.random() - 0.5) * 2.4, 0.35 + Math.random() * 0.3, 10, 7, hit.y - 4);
+              const sparks = SPARKS();
+              fleck(sparks[Math.floor(Math.random() * sparks.length)], aim.x, aim.y, aim.z,
+                (Math.random() - 0.5) * 2.4, 0.6 + Math.random() * 1.6, (Math.random() - 0.5) * 2.4, 0.35 + Math.random() * 0.3, 10, 7, aim.y - 4);
             }
           }
         }

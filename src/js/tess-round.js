@@ -1,4 +1,4 @@
-// Tess's round of a place: where she is, and where her scanning beams land, at any moment. It is a pure function of the
+// Tess's round of a place: where she is, and where her one scanning beam lands, at any moment. It is a pure function of the
 // room's clock (`net.serverNow`) and the place, so every live player sees her at the same stop at the same instant and
 // nothing is sent between them. Her rig is `tess.js`; `hub-guide.js` flies it along this.
 //
@@ -6,7 +6,7 @@
 // The stops come round in an order drawn afresh from the round's number. `create({ stops, orbit })` returns `at(seconds,
 // out)`, with `orbit` flying round the middle of the place (the island's pile) rather than across it; `pose()` makes the
 // `out`. A stop is `{ x, y, z, right, place, scans }`: where she hovers, the way she sways, `place(u, v, out)` putting a
-// scan's flat coordinates on the thing itself, and its scans, each `{ beams, at(k, beam, out) }` over k 0 to 1.
+// scan's flat coordinates on the thing itself, and its scans, each `(k, out)` moving the beam's end over it as k goes 0 to 1.
 // `island(places)` builds the island's stops from where its things really stand, so a move of one moves her stop with
 // it; `patches(works)` makes a small scan of each of a place's work spots.
 (() => {
@@ -16,7 +16,9 @@
   const TAU = Math.PI * 2;
   // A slot, s, and its last part when she looks up from her work; her pace in flight, m/s, and a flight's bounds, s; and
   // the beat between arriving and scanning.
-  const SLOT = 20, LOOK = 2.6, PACE = 6, FLY = [2.5, 9], BEAT = 0.5, MAX_BEAMS = 4;
+  const SLOT = 24, LOOK = 2.6, PACE = 6, FLY = [3.5, 12], BEAT = 0.5;
+  // Over the island she crosses clear of the meadow's palms, whose crowns reach 6 m, and higher the farther she goes.
+  const CRUISE = 7, CRUISE_TOP = 10;
 
   // Scans. `along` runs a line through its points at an even speed.
   const along = (points) => {
@@ -30,22 +32,30 @@
       out[0] = lerp(a[0], b[0], n); out[1] = lerp(a[1], b[1], n);
     };
   };
-  const trace = (points) => { const line = along(points); return { beams: 1, at: (k, i, out) => line(k, out) }; };
-  // Two beams, one each side, meeting in the middle.
-  const mirrored = (points) => { const line = along(points); return { beams: 2, at: (k, i, out) => { line(k, out); if (i) out[0] = -out[0]; } }; };
-  // Back and forth down it, `n` rows.
-  const rows = (w, h, n) => {
-    const points = [];
-    for (let i = 0; i < n; i++) {
-      const v = h - 2 * h * i / (n - 1), side = i % 2 ? 1 : -1;
-      points.push([side * w, v], [-side * w, v]);
-    }
-    return trace(points);
+  // Scans of a face `w` and `h` to its edges: all the way round its border, then over the inside of it, back and forth in
+  // rows, in smaller turns to the middle, or in one long curve crossing itself.
+  const faces = (w, h) => {
+    const border = [[-w, h], [w, h], [w, -h], [-w, -h], [-w, h]], x = w * 0.8, y = h * 0.6, curve = [];
+    for (let i = 0; i <= 32; i++) curve.push([-Math.cos(i / 32 * TAU * 1.5) * x, Math.cos(i / 32 * TAU * 2) * y]);
+    return [
+      along([...border, [-x, y], [x, y], [x, 0], [-x, 0], [-x, -y], [x, -y]]),
+      along([...border, [-x, y], [x, y], [x, -y], [-x, -y], [-x, 0], [0, 0]]),
+      along([...border, ...curve])
+    ];
   };
-  // A column of beams swept across it and back.
-  const fan = (w, h) => ({ beams: 4, at: (k, i, out) => { out[0] = -Math.cos(k * TAU * 1.5) * w; out[1] = h * (i * 2 / 3 - 1); } });
-  // Two beams crossing over and under each other.
-  const weave = (w, h) => ({ beams: 2, at: (k, i, out) => { out[0] = Math.sin(k * TAU * 2) * w; out[1] = Math.sin(k * TAU * 3 + i * Math.PI) * h; } });
+  // The outside edge of an upright thing, up its left side, over the top and down its right: how wide it is at each
+  // height, from its own mesh.
+  const outline = (geometry, inset) => {
+    const { verts, faces: sides } = geometry, STEP = 0.25, wide = [];
+    for (const { i } of sides) {
+      let lo = Infinity, hi = -Infinity, x = 0;
+      for (const v of i) { lo = Math.min(lo, verts[v * 3 + 1]); hi = Math.max(hi, verts[v * 3 + 1]); x = Math.max(x, Math.abs(verts[v * 3])); }
+      for (let b = Math.max(0, Math.ceil(lo / STEP - 0.5)); (b + 0.5) * STEP < hi; b++) wide[b] = Math.max(wide[b] || 0, x);
+    }
+    const right = [];
+    for (let b = 0; b < wide.length; b++) if (wide[b]) right.push([Math.max(0.05, wide[b] - inset), Math.min((b + 0.5) * STEP, wide.length * STEP - inset)]);
+    return [...right.map(([x, y]) => [-x, y]), ...right.reverse()];
+  };
 
   // Puts a scan on an upright face at (x, y, z), its front turned `ry` and `lift` metres clear of it.
   const upright = (x, y, z, ry, lift) => {
@@ -57,35 +67,49 @@
     x: x + Math.sin(ry) * off, y: y + up, z: z + Math.cos(ry) * off, right: [Math.cos(ry), -Math.sin(ry)], place: upright(x, y, z, ry, lift), scans
   });
 
-  // The open caves' signs and stone frames, the arch over the north pass, the Oogatron, the camp fires and the pile.
-  // `mouths` are the terrain's, `sign` the height of a cave sign's middle; `gate` is the arch's node and its bounds,
-  // `board` the Oogatron's node, `fires` the camps, and `pile` what `pile.js` shows now: `radius()`, `top()` and its mesh.
-  const island = ({ mouths, sign, gate, bounds, board, fires, pile }) => {
+  // Every outline is the thing's own: the open caves' signs and stone frames, the arch over the north pass, the Oogatron, the camp fires and the pile.
+  // `mouths` are the terrain's, `rim` a mouth's stone frame and `signOf` the sign's node over one; `gate` is the arch's
+  // node, `board` the Oogatron's node, `fires` the camps, and `pile` what `pile.js` shows now: `radius()`, `top()` and its mesh.
+  const island = ({ mouths, rim, signOf, gate, board, fires, pile }) => {
     const stops = [];
     for (const m of mouths) {
-      const hi = sign + 0.3, lo = sign - 0.3;
-      stops.push(facing(m.x, m.floorY, m.z, m.ry, 7.5, 3.8, 0.75, [
-        trace([[-1.7, hi], [1.7, hi], [1.7, lo], [-1.7, lo], [-2.75, 3.2], [-2.75, 0.1], [2.75, 0.1], [2.75, 3.2], [0, 3.25]]),
-        mirrored([[2.75, 0.1], [2.75, 3.2], [0.15, 3.25], [0.15, lo], [1.7, lo], [1.7, hi], [0.15, hi]])
-      ]));
+      const sign = signOf(m), front = BL.scene.boundsOf(sign.geometry).max[2], y = sign.position.y;
+      const w = sign.geometry.signWidth / 2 - 0.04, hi = y + sign.geometry.signHeight / 2 - 0.04, lo = 2 * y - hi;
+      // Along the middle of the frame's stones, which stand half a metre wide round the way in.
+      const { maxX, ceilingY } = rim.geometry.openingBounds, x = maxX + 0.25, top = rim.position.y + ceilingY + 0.25;
+      // From the middle of the sign's foot round the sign, down to the middle of the way in's top, and round that; either way about.
+      const route = (d) => along([[0, lo], [d * w, lo], [d * w, hi], [-d * w, hi], [-d * w, lo], [0, lo], [0, top], [d * x, top], [d * x, 0.1], [-d * x, 0.1], [-d * x, top], [0, top]]);
+      const stop = facing(m.x, m.floorY, m.z, m.ry, 7.5, 3.8, 0, [route(-1), route(1)]);
+      const signZ = sign.position.z + front, rimZ = rim.position.z + 0.02, s = Math.sin(m.ry), c = Math.cos(m.ry);
+      stop.place = (u, v, out) => {
+        const z = lerp(rimZ, signZ, clamp((v - top) / (lo - top), 0, 1));
+        out.x = m.x + c * u + s * z; out.y = m.floorY + v; out.z = m.z - s * u + c * z;
+      };
+      stops.push(stop);
     }
     {
-      const p = gate.position, w = bounds.max[0] - 0.4, top = bounds.max[1] - 0.5;
+      const p = gate.position, bounds = BL.scene.boundsOf(gate.geometry), top = bounds.max[1], edge = outline(gate.geometry, 0.12);
       stops.push(facing(p.x, p.y, p.z, gate.rotation.y, Math.max(9, top * 1.4), top * 0.6, bounds.max[2], [
-        trace([[-w, 0.3], [-w, top * 0.9], [0, top], [w, top * 0.9], [w, 0.3]]),
-        mirrored([[w, 0.3], [w, top * 0.9], [0.1, top], [w, top * 0.9], [w, top * 0.4]])
+        along([...edge, ...edge.slice().reverse()]),
+        along([...edge.slice(edge.length / 2), ...edge.slice().reverse(), ...edge.slice(0, edge.length / 2)])
       ]));
     }
     {
-      const p = board.position;
-      stops.push(facing(p.x, p.y, p.z, board.rotation.y, 10.5, -0.8, 0.4, [fan(4.2, 1.8), rows(4.2, 1.8, 4), weave(4.2, 1.8)]));
+      // Its frame bows forward to its ends, and the beam with it.
+      const p = board.position, s = board.scale, F = BL.jumbotron.FACE, ry = board.rotation.y, middle = (F.top + F.bottom) / 2 * s.y;
+      const stop = facing(p.x, p.y, p.z, ry, 10.5, -0.8, 0, faces((F.x - 0.03) * s.x, (F.top - F.bottom) / 2 * s.y - 0.08));
+      stop.place = (u, v, out) => {
+        const lift = F.front(u / s.x) * s.z + 0.03;
+        out.x = p.x + Math.cos(ry) * u + Math.sin(ry) * lift; out.y = p.y + middle + v; out.z = p.z - Math.sin(ry) * u + Math.cos(ry) * lift;
+      };
+      stops.push(stop);
     }
-    // A fire's ring of stones, round and round from beside it.
+    // A fire's ring of stones, round and round from beside it, far enough off that she can look down on it.
     for (const f of fires) {
       const r = Math.hypot(f.x, f.z), rx = -f.z / r, rz = f.x / r;
-      stops.push({ x: f.x + rx * 3.4, y: 4.2, z: f.z + rz * 3.4, right: [rx, rz],
-        place: (u, v, out) => { out.x = f.x + Math.sin(u) * 0.75; out.y = 0.3 + v; out.z = f.z + Math.cos(u) * 0.75; },
-        scans: [{ beams: 1, at: (k, i, out) => { out[0] = k * TAU * 3; out[1] = 0; } }, { beams: 3, at: (k, i, out) => { out[0] = k * TAU * 1.5 + i * TAU / 3; out[1] = 0; } }] });
+      stops.push({ x: f.x + rx * 5.2, y: 3.8, z: f.z + rz * 5.2, right: [rx, rz],
+        place: (u, v, out) => { out.x = f.x + Math.sin(u) * 0.83; out.y = 0.26 + v; out.z = f.z + Math.cos(u) * 0.83; },
+        scans: [(k, out) => { out[0] = k * TAU * 4; out[1] = 0; }, (k, out) => { out[0] = Math.sin(k * TAU) * TAU; out[1] = 0; }] });
     }
     {
       // The heap's outline by height, from its own mesh: how far out it reaches in each band, as a share of its foot.
@@ -104,10 +128,10 @@
           out.x = Math.sin(side + u) * r; out.y = 0.2 + v * pile.top(); out.z = Math.cos(side + u) * r;
         },
         // It grows and shrinks, so her place by it does too.
-        settle() { const r = Math.max(8, pile.radius() + 4.5); stop.x = Math.sin(side) * r; stop.z = Math.cos(side) * r; stop.y = Math.max(4, pile.top() * 0.7 + 2); },
+        settle() { const r = Math.max(8, pile.radius() + 4.5); stop.x = Math.sin(side) * r; stop.z = Math.cos(side) * r; stop.y = Math.max(CRUISE, pile.top() * 0.7 + 2); },
         scans: [
-          { beams: 1, at: (k, i, out) => { out[0] = Math.sin(k * TAU * 3) * 1.1; out[1] = k * 0.92; } },
-          { beams: 3, at: (k, i, out) => { out[0] = (i - 1) * 0.6 + Math.sin(k * TAU) * 0.35; out[1] = 0.46 - Math.cos(k * TAU * 1.5) * 0.42; } }
+          (k, out) => { out[0] = Math.sin(k * TAU * 3) * 1.1; out[1] = k * 0.92; },
+          (k, out) => { out[0] = Math.sin(k * TAU * 1.5) * 1.1; out[1] = 0.46 - Math.cos(k * TAU * 2.5) * 0.42; }
         ] };
       stops.push(stop);
     }
@@ -117,17 +141,15 @@
   const patches = (works) => works.map(({ at, aim }) => {
     const ry = Math.atan2(at[0] - aim[0], at[2] - aim[2]);
     return { x: at[0], y: at[1], z: at[2], right: [Math.cos(ry), -Math.sin(ry)], place: upright(aim[0], aim[1], aim[2], ry, 0),
-      scans: [rows(0.8, 0.5, 4), fan(0.8, 0.45), weave(0.8, 0.5)] };
+      scans: faces(0.8, 0.5) };
   });
 
-  const point = () => ({ x: 0, y: 0, z: 0 });
-  // `stage` is "fly", "scan" or "look" and `k` how far through it; `aim` is the middle of her beams, `aims` each of them
-  // when there are several; `flip` marks a flight she turns over in.
-  const pose = () => ({ x: 0, y: 0, z: 0, slot: 0, stop: 0, stage: "fly", k: 0, flip: false, aim: point(), aims: null });
+  // `stage` is "fly", "scan" or "look" and `k` how far through the flight, or then the scan; `aim` is where her beam lands, at a stop
+  // only, not in flight; `flip` marks a flight she turns over in.
+  const pose = () => ({ x: 0, y: 0, z: 0, slot: 0, stop: 0, stage: "fly", k: 0, flip: false, aim: { x: 0, y: 0, z: 0 } });
 
   const create = ({ stops, orbit = false }) => {
-    const n = stops.length, order = new Uint8Array(n), uv = [0, 0], beams = Array.from({ length: MAX_BEAMS }, point);
-    const lists = beams.map((_, i) => beams.slice(0, i + 1));
+    const n = stops.length, order = new Uint8Array(n), uv = [0, 0];
     let round = NaN, before = 0;
     // A round's order, shuffled from its number. Its last stop is never the next round's first: that one swaps its first
     // two, which leaves its own last alone.
@@ -157,7 +179,7 @@
       turn = Math.atan2(Math.sin(turn), Math.cos(turn));
       const straight = Math.hypot(to.x - from.x, to.z - from.z), far = orbit ? Math.hypot(turn * (r0 + r1) / 2, r1 - r0) : straight;
       const fly = clamp(far / PACE, FLY[0], FLY[1]), scanFrom = fly + BEAT, scanTo = SLOT - LOOK;
-      out.slot = slot; out.stop = order[i]; out.aims = null;
+      out.slot = slot; out.stop = order[i];
       out.flip = far > 12 && chance(slot, 0x5f3) < 0.4;
       if (t < fly) {
         const p = t / fly, k = p * p * (3 - 2 * p), arc = Math.sin(k * Math.PI);
@@ -165,9 +187,14 @@
         if (orbit) {
           const a = a0 + turn * k, reach = lerp(r0, r1, k) - Math.sin(k * TAU * 1.5) * Math.min(1.2, far * 0.03) * arc;
           out.x = Math.sin(a) * reach; out.z = Math.cos(a) * reach;
-        } else { out.x = lerp(from.x, to.x, k); out.z = lerp(from.z, to.z, k); }
-        // She levels out over the higher of the two, so the way there never dips between them.
-        out.y = lerp(from.y, to.y, k) + arc * (Math.abs(to.y - from.y) / 2 + clamp(far * 0.16, 1, 5));
+          // Up first, then along, then down.
+          const up = clamp(Math.min(p, 1 - p) / 0.3, 0, 1), height = Math.max(from.y, to.y, Math.min(CRUISE_TOP, CRUISE + far * 0.05));
+          out.y = lerp(lerp(from.y, to.y, k), height, up * up * (3 - 2 * up));
+        } else {
+          out.x = lerp(from.x, to.x, k); out.z = lerp(from.z, to.z, k);
+          // She levels out over the higher of the two, so the way there never dips between them.
+          out.y = lerp(from.y, to.y, k) + arc * (Math.abs(to.y - from.y) / 2 + clamp(far * 0.16, 1, 5));
+        }
         return out;
       }
       // At the stop she drifts to and fro as she works, still at either end of it.
@@ -175,15 +202,9 @@
       out.x = to.x + to.right[0] * sway; out.y = to.y + Math.sin(w * 0.8) * 0.3 * ease; out.z = to.z + to.right[1] * sway;
       const looking = t >= scanTo;
       out.stage = looking ? "look" : "scan";
-      out.k = looking ? (t - scanTo) / LOOK : clamp((t - scanFrom) / (scanTo - scanFrom), 0, 1);
-      const scan = to.scans[Math.floor(chance(slot, 0x2b7) * to.scans.length)], aim = out.aim;
-      aim.x = aim.y = aim.z = 0;
-      for (let b = 0; b < scan.beams; b++) {
-        scan.at(looking ? 1 : out.k, b, uv);
-        to.place(uv[0], uv[1], beams[b]);
-        aim.x += beams[b].x / scan.beams; aim.y += beams[b].y / scan.beams; aim.z += beams[b].z / scan.beams;
-      }
-      if (scan.beams > 1) out.aims = lists[scan.beams - 1];
+      out.k = clamp((t - scanFrom) / (scanTo - scanFrom), 0, 1);
+      to.scans[Math.floor(chance(slot, 0x2b7) * to.scans.length)](out.k, uv);
+      to.place(uv[0], uv[1], out.aim);
       return out;
     };
     return { at, stops };

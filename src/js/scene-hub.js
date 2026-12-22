@@ -13677,7 +13677,8 @@
     // one sent to a place or walked back out of a cave, and never while the island is busy.
     const openCaves = new Set(BL.caves.slots.filter((slot) => slot.status === "open" || slot.status === "mirror").map((slot) => slot.id)), pileBounds = BL.scene.boundsOf(pile.core.geometry);
     const tessRound = BL.tessRound.create({ orbit: true, stops: BL.tessRound.island({
-      mouths: island.mouths.filter((m) => openCaves.has(m.id)), sign: CAVE_SIGN_Y, gate, bounds: BL.scene.boundsOf(gate.geometry), board: jumbotron.node, fires: firePositions,
+      mouths: island.mouths.filter((m) => openCaves.has(m.id)), rim: { geometry: hubModels.caveMouthRim(), position: { y: -RIM_SEAM_DROP, z: PORTAL_Z } },
+      signOf: (m) => signDetails.find((d) => Math.hypot(d.x - m.x, d.z - m.z) < 1).node, gate, board: jumbotron.node, fires: firePositions,
       pile: { geometry: pile.core.geometry, radius: () => pile.core.scale.x * pileBounds.max[0], top: () => pile.core.position.y + pile.core.scale.y * pileBounds.max[1] }
     }) });
     cloudNodeStart = root.children.length;

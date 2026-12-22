@@ -729,7 +729,7 @@
       lender = driver;
     };
     // Her round: she keeps to where the room's clock has her, catching up smoothly after anything that took her off it,
-    // sweeps her beams over what stands there, and then looks up at whoever is nearest, if anyone is close.
+    // sweeps her beam over what stands there, and then looks up at whoever is nearest, if anyone is close.
     const course = popup ? null : round || BL.tessRound.create({ stops: BL.tessRound.patches(WORKS) }), on = BL.tessRound.pose();
     const CATCH_UP = 6, CATCH_MAX = 14, SNAP = 25, NEAR = 10;
     const calmMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -761,7 +761,6 @@
       }
       const flying = on.stage === "fly", scanning = on.stage === "scan" && on.k > 0;
       rig.mode = scanning ? 1 : 0;
-      rig.aims = scanning ? on.aims : null;
       if (!flying) { rig.aim.x = on.aim.x; rig.aim.y = on.aim.y; rig.aim.z = on.aim.z; }
       // Still at her stop, she faces her work, not her drift.
       rig.steady = !flying && d < 1; rig.calm = false;
@@ -919,7 +918,6 @@
       // there, otherwise she watches the visitor: their Ooga, or the view.
       const working = state.phase === "work" && state.stage === "beam", at = state.phase === "tour" ? state.legs[state.stop].stop : -1;
       rig.mode = working ? 1 : at >= 0 && rig.onLastLeg ? 2 : 0;
-      if (rig.mode !== 2) rig.aims = null;
       if (working) { const a = WORKS[state.site].aim; rig.aim.x = a[0]; rig.aim.y = a[1]; rig.aim.z = a[2]; }
       else if (rig.mode === 2) {
         // At a stop, the landmark; through a line about something beside it, a beam to each of those at once.
