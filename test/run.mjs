@@ -63287,7 +63287,12 @@ const studioSessionProof = async () => {
   for(let i=0;i<8;i++)await Promise.resolve();voice.stats.publishing=true;voice.stats.muted=true;voiceEvent();
   panel.querySelector("[data-mic]").fire("click");const mutedPublisherUnmutes=calls.toggle===1&&!voice.stats.muted&&calls.enable===1;
   voice.stats.publishing=false;
-  session.seat("audience-0");accept({t:"studio-result",action:"seat",ok:false,error:"occupied"});
+  session.seat(0);const oldSeat=calls.commands.at(-1).commandId;
+  session.seat(null);session.seat(1);const newSeat=calls.commands.at(-1).commandId;
+  accept({t:"studio-result",action:"seat",commandId:oldSeat,ok:false,error:"occupied"});
+  accept({t:"studio",state:{...snapshot,revision:3,mode:"discussion",playbackRevision:6}});
+  const lateReply=calls.rejected===0&&oldSeat!==newSeat;
+  accept({t:"studio-result",action:"seat",commandId:newSeat,ok:false,error:"occupied"});
   const rejection=calls.rejected===1&&panel.querySelector("[data-error]").textContent==="occupied"&&calls.commands.at(-1).playback===6&&calls.commands.at(-1).revision===undefined;
   accept({t:"studio",state:snapshot});const stale=session.stats.mode==="discussion";
   panel.querySelector("[data-next]").fire("click");const nextCommand=calls.commands.at(-1).action==="source"&&calls.commands.at(-1).source==="sample-quiet";
@@ -63314,7 +63319,7 @@ const studioSessionProof = async () => {
   net.state.room="live";session.leave();video.readyState=2;video.fire("canplay");const staleMetadataIgnored=video.currentTime===0;const cleaned=!room.screen.geometry.imageSurface&&video.paused&&video.muted&&!video.src&&session.stats.media===0;
   for(let i=0;i<3;i++){session.enter(room);session.leave();}
   session.dispose();accept({t:"studio",state:snapshot});
-  return {initial,connecting,listening,environmentMute,audible,micErrorKeepsSound,pendingPreviewRelease,previewReleaseDisabledForPublication,blocked,forbidden,discussion,mutedPublisherUnmutes,rejection,stale,nextCommand,catalogueSwap,qaWaiting,invitationConsent,finishQuestion,orderedQueue,buffering,bufferingClears,metadataRecovery,latestSourceSeek,onePendingSeek,latestSeekWaits,latestSeekAfterSettlement,seekSettles,staleMetadataIgnored,disconnected,cleaned,disposed:panel.removed&&calls.unsub===3&&body.children.length===1&&video.loads>=4};
+  return {initial,connecting,listening,environmentMute,audible,micErrorKeepsSound,pendingPreviewRelease,previewReleaseDisabledForPublication,blocked,forbidden,discussion,mutedPublisherUnmutes,lateReply,rejection,stale,nextCommand,catalogueSwap,qaWaiting,invitationConsent,finishQuestion,orderedQueue,buffering,bufferingClears,metadataRecovery,latestSourceSeek,onePendingSeek,latestSeekWaits,latestSeekAfterSettlement,seekSettles,staleMetadataIgnored,disconnected,cleaned,disposed:panel.removed&&calls.unsub===3&&body.children.length===1&&video.loads>=4};
 };
 
 const studioPreviewRangeProof = async () => {
@@ -69604,14 +69609,49 @@ const dsbStudioCheckpoint = {name:"dsb studio checkpoint",why:"playthrough: Stud
   };
   await b.key(" ");await step();
   const layout=await b.evaluate(`(()=>{const B=__ooga,D=B.dsb,R=D.interiors.active?.room;return {id:R?.id,seats:R?.seats.length,entry:R?.groundAt(0,17),lower:R?.groundAt(0,-6),stage:R?.groundAt(0,-12),exterior:D.exterior.visible,rain:D.weather.shared.state.drops,master:D.weather.shared.state.masterLevel,lights:R?.lighting.lightCount};})()`);
-  record("Studio: correct door reveals upper entrance, descending room and isolated stage",layout.id==="dsb-studio"&&layout.seats===39&&layout.entry===3&&layout.lower===0&&layout.stage===.6&&!layout.exterior&&layout.rain===0&&layout.master===0&&layout.lights===3&&!await b.evaluate("__ooga.crew.combatEnabled"),JSON.stringify(layout));
+  record("Studio: correct door reveals upper entrance, descending room and isolated stage",layout.id==="dsb-studio"&&layout.seats===39&&layout.entry===1.4&&layout.lower===0&&layout.stage===.6&&!layout.exterior&&layout.rain===0&&layout.master===0&&layout.lights===13&&!await b.evaluate("__ooga.crew.combatEnabled"),JSON.stringify(layout));
   const viewport=await b.evaluate('({action:!!document.getElementById("act").getClientRects().length,height:innerHeight,bodyHeight:document.body.scrollHeight,stageTop:document.querySelector(".stage").getBoundingClientRect().top})');
   record("Studio: the bottom action is touch-only and closed panels cannot scroll the scene",viewport.action===coarse&&viewport.bodyHeight<=viewport.height&&viewport.stageTop===0,JSON.stringify(viewport));
-  const routes=await b.evaluate(`(()=>{const B=__ooga,D=B.dsb,R=D.interiors.active.room,A=D.avatar,clear=(a,b)=>D.interiors.walkable(a[0],a[1],b[0],b[1],3,2,A);return {left:R.jukeboxAt.x<0,booth:clear([0,12],[5,12])&&clear([5,12],[5,15.5]),corridor:clear([0,17],[0,8.5]),balcony:clear([0,8.5],[13.5,8.5])&&clear([13.5,8.5],[12.5,6.8]),seats:R.seats.every(s=>clear([s.walkAt.x,s.walkAt.z],[s.walkAt.x,s.walkAt.z]))};})()`);
-  record("Studio: left archive, enterable right booth, corridor and balcony approaches stay clear",Object.values(routes).every(Boolean),JSON.stringify(routes));
-  const seatRoundTrip=await b.evaluate(`(()=>{const B=__ooga,R=B.dsb.interiors.active.room;return R.seats.every(s=>{B.pilot.navigate({position:{x:s.walkAt.x,y:s.floor,z:s.walkAt.z},yaw:s.viewYaw??0,pitch:.12,dist:3});return B.crew.sitPlayer(s)&&B.crew.standPlayer()&&!s.sitter;});})()`);
-  record("Studio: every audience, balcony and stage seat sits and stands safely",seatRoundTrip);
-  await b.evaluate('__ooga.pilot.navigate({position:{x:0,y:3,z:13},yaw:0,pitch:.12,dist:3})');
+  const routes=await b.evaluate(`(()=>{const B=__ooga,D=B.dsb,R=D.interiors.active.room,A=D.avatar,
+    clear=(a,b)=>D.interiors.walkable(a[0],a[1],b[0],b[1],R.groundAt(...a),2,A);
+    return {left:R.jukeboxAt.x<0,landing:clear([0,18],[5,18])&&clear([5,18],[5,21]),corridor:clear([0,17],[0,8.5]),
+      lounge:clear([0,8.5],[13.5,8.5])&&clear([13.5,8.5],[12.5,6.8]),stairs:clear([-21.25,11.5],[-21.25,-11]),
+      seats:R.seats.every(s=>clear([s.walkAt.x,s.walkAt.z],[s.walkAt.x,s.walkAt.z]))};})()`);
+  record("Studio: decorative jukebox, open landing, corridor, lounge and loft approaches stay clear",Object.values(routes).every(Boolean),JSON.stringify(routes));
+  // Capture what a real sit sends, including the fitted body. Check the same envelopes
+  // with the production Room policy, then play the assigned poses on the other page.
+  const trips=await b.evaluate(`(()=>{
+    const B=__ooga,D=B.dsb,R=D.interiors.active.room,A=D.avatar,N=BL.net,events=[],trips=[];
+    const id=9834,body=A.traits.name==="YellowBrokeIt"?"hotpixelgroup":"YellowBrokeIt";
+    const remote={id,login:body,display:body,body,zone:R.id,poseZone:R.id,yaw:0,hp:100,ko:false,jet:0,weapon:0};
+    BL.net={...N,state:{...N.state,room:"live",studio:{seats:[]}},poseNow:()=>events.push("flush"),
+      sendPose:(x,y,z)=>events.push({x,y,z}),studioCommand:(action,fields)=>{events.push({action,...fields});return true;}};
+    try{
+      for(const s of R.seats){
+        B.pilot.navigate({position:{x:s.walkAt.x,y:s.floor,z:s.walkAt.z},yaw:s.viewYaw??0,pitch:.12,dist:3});
+        events.length=0;B.pilot.action();
+        const p=A.root.position,pose=events[1],row={id:s.studioId,pose,claim:events[2],sit:A.camp.seat===s&&s.sitter===A&&events[0]==="flush"};
+        if(!row.sit){trips.push(row);break;}
+        Object.assign(remote,pose);N.remotes.set(id,remote);
+        BL.net.state.studio.seats=[{id,seat:s.studioId}];D.remotes.update(1);
+        const q=D.remotes.body(id).root.position,actor=D.remotes.actors().find(a=>a.id===id);
+        row.mirror=!!actor&&Math.hypot(q.x-p.x,q.z-p.z,actor.x-p.x,actor.y-(p.y-A.baseY),actor.z-p.z)<.001;
+        events.length=0;B.pilot.action();
+        row.stand=!s.sitter&&!A.camp.seat&&events[0]?.action==="stand"&&events[1]==="flush"&&Math.hypot(events[2].x-p.x,events[2].y-(p.y-A.baseY),events[2].z-p.z)<.001;
+        trips.push(row);
+      }
+      return trips;
+    }finally{N.remotes.delete(id);BL.net=N;D.remotes.update(1/60);}
+  })()`);
+  const {studioSeatAllowed,studioSeats,parseStudioCommand}=await import("../worker/src/studio-policy.js");
+  const bad=trips.filter(({id,pose,claim,sit,mirror,stand},index)=>{
+    const p={...pose,zone:layout.id,body:"visitor"},a=studioSeats[index];
+    return !sit||!mirror||!stand||id!==index||parseStudioCommand(claim)?.seat!==id
+      ||Math.hypot(p.x-a.x,p.z-a.z)>.75||!studioSeatAllowed(p,id,[])
+      ||studioSeatAllowed(p,id,[{...p,studioSeat:id}])||studioSeatAllowed({...p,x:a.x+4},id,[]);
+  });
+  record("Studio: every audience, lounge and stage seat claims, mirrors, excludes a second sitter and releases safely",trips.length===39&&!bad.length,JSON.stringify(bad.slice(0,3)));
+  await b.evaluate('__ooga.pilot.navigate({position:{x:0,y:1.4,z:17},yaw:0,pitch:.12,dist:3})');
   await b.send("Input.dispatchKeyEvent",{type:"keyDown",key:"w",code:"KeyW"});await step();await b.send("Input.dispatchKeyEvent",{type:"keyUp",key:"w",code:"KeyW"});
   await tap("#act");await step();await step();
   const cues=await b.evaluate('__ooga.dsb.interiors.audio.stats');
@@ -69640,7 +69680,7 @@ const dsbStudioCheckpoint = {name:"dsb studio checkpoint",why:"playthrough: Stud
     const standControls=await b.evaluate('Array.from(document.querySelectorAll("button")).filter(e=>/stand up/i.test(e.textContent)&&e.getClientRects().length&&getComputedStyle(e).visibility!=="hidden").length');
     record("Studio: seated control "+cycle+" shows one touch stand action and no desktop action or lighting button",standControls===(coarse?1:0)&&!await b.evaluate('Array.from(document.querySelectorAll("button")).some(e=>/stage lights|studio lights/i.test(e.textContent))'));
     await tap("#act");
-    const stood=await b.evaluate('({seat:!!__ooga.dsb.avatar.camp.seat,close:__ooga.pilot.closeWanted,clear:__ooga.dsb.interiors.walkable(__ooga.dsb.avatar.root.position.x,__ooga.dsb.avatar.root.position.z,__ooga.dsb.avatar.root.position.x,__ooga.dsb.avatar.root.position.z,0,2,__ooga.dsb.avatar)})');
+    const stood=await b.evaluate('({seat:!!__ooga.dsb.avatar.camp.seat,close:__ooga.pilot.closeWanted,clear:__ooga.dsb.interiors.walkable(__ooga.dsb.avatar.root.position.x,__ooga.dsb.avatar.root.position.z,__ooga.dsb.avatar.root.position.x,__ooga.dsb.avatar.root.position.z,.6,2,__ooga.dsb.avatar)})');
     record("Studio: "+(coarse?"touch":"keyboard")+" stand "+cycle+" restores clear ground and follow camera",!stood.seat&&!stood.close&&stood.clear,JSON.stringify(stood));
     await b.evaluate('__ooga.pilot.navigate({position:__ooga.dsb.interiors.active.room.spawn,yaw:Math.PI,pitch:.22,dist:3})');await step();await tap("#dsb-context");
     const snapshot=await b.evaluate(`(()=>{const B=__ooga,D=B.dsb;return {end:{indoor:!!D.interiors.active,seat:!!D.avatar.camp.seat,weather:D.weather.state.exterior,trigger:D.avatar.weapon.triggerHeld,projectiles:B.crew.stats().projectiles,rooms:D.interiors.rooms.size,records:B.renderer.stats.records},geometry:${gpuGeometryPageSnapshot}};})()`),end=snapshot.end;
