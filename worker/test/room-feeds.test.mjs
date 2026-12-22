@@ -30,7 +30,7 @@ const world = (t, { read = async (kind, n) => JSON.stringify({ kind, n }), on = 
     context.window = context; context.BL = { net };
     runInContext(source, context);
     room.players.set(id, p);
-    return { p, state, timers, read: async (kind, age) => { const out = context.BL.roomFeeds.read(kind, age); await flush(); return out; } };
+    return { p, state, timers, context, read: async (kind, age) => { const out = context.BL.roomFeeds.read(kind, age); await flush(); return out; } };
   };
   return { room, page, asked, advance: (ms) => { now += ms; }, get reads() { return reads; } };
 };
@@ -60,6 +60,39 @@ test("rule: one page's ask brings everyone who asked lately the same reading, an
   // Kinds are apart.
   assert.equal((await pages[0].read("worn", 22500)).kind, "worn");
   assert.equal(w.reads, 4);
+});
+
+// The HQ room card (src/js/main-room.js) on a page whose own clock is `skew` ahead, beside its one door: what its timer says.
+const roomCard = (page, list, skew) => {
+  const { context } = page, clock = context.Date.now, element = () => ({ dataset: {}, style: {}, children: [], setAttribute() {}, addEventListener() {}, append() {}, remove() {} });
+  const node = (props) => ({ position: {}, children: [], ...props }), parts = Array.from({ length: 8 }, element), door = { room: { roomKey: "HQ-21", index: 21, entrance: { x: 0, z: 0 }, angle: 0, ceiling: 3, floor: 0 },
+    node: node({ geometry: { roomLifehashSign: { board: [0, 0, 0, 0, 0] } } }) };
+  parts[5].parentNode = element();
+  context.Date = { now: () => clock() + skew };
+  Object.assign(context, { document: { hidden: false, body: element(), addEventListener() {}, removeEventListener() {}, createElement: (tag) => ({ ...element(), querySelectorAll: () => tag === "aside" ? parts : [] }) },
+    setInterval: () => 0, clearInterval() {}, AbortSignal, fetch: async (path) => ({ ok: true, json: async () => path.includes("rooms=1") ? list() : null }) });
+  Object.assign(context.BL, { scene: { createNode: node, addChild: (parent, child) => parent.children.push(child), removeChild() {} }, models: {},
+    hubModels: { SIGN_GLYPHS: Object.fromEntries([..."0123456789:"].map((ch) => [ch, ["000", "000", "000", "000", "000"]])) },
+    headquartersModels: { roomSign: () => ({ roomLifehashSign: { timer: { x: 0, z: 0, cell: 1 } } }) } });
+  context.BL.net.state.characterRepos = true;
+  runInContext(readFileSync(new URL("../../src/js/main-room.js", import.meta.url), "utf8"), context);
+  const card = context.BL.mainRoom.create(node(), { hangingSigns: [door] }, () => true, () => true, () => {});
+  return { async look() { card.step(0, { x: 0, z: 0 }, -10); await flush(); card.step(1, { x: 0, z: 0 }, -10); return parts[1].textContent; },
+    async again() { await card.refresh(); return parts[1].textContent; } };
+};
+
+test("regression: a room reservation counts down from when a shared list was read, on a page whose clock is wrong too", async (t) => {
+  let w = null;
+  const list = () => ({ now: Date.now() / 1000, keys: ["HQ-21"], rooms: [{ key: "HQ-21", owner: "a", expiresAt: 1060 }] });
+  w = world(t, { read: async () => JSON.stringify(list()) });
+  assert.equal(await roomCard(w.page(1), list, 0).look(), "1:00");
+  w.advance(12000);
+  for (const [id, skew] of [[2, 0], [3, 90000]]) {
+    const card = roomCard(w.page(id), list, skew);
+    assert.equal(await card.look(), "0:48", "the room answered with the list it read 12 s ago");
+    assert.equal(await card.again(), "0:48", "and one read for this page alone agrees");
+  }
+  assert.equal(w.reads, 1);
 });
 
 test("rule: asks that meet while the room is reading share the one reading", async (t) => {

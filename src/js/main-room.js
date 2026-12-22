@@ -316,8 +316,9 @@
       if (!active) return;
       const generation = ++request, user = BL.net.state.me?.login;
       try {
-        const feed = !fresh && await BL.roomFeeds?.read("rooms", 15000) || await read("/api/characters/published?rooms=1");
-        const { rooms, keys, now } = feed, around = JSON.stringify([rooms, keys]);
+        const shared = !fresh && await BL.roomFeeds?.read("rooms", 15000), feed = shared || await read("/api/characters/published?rooms=1");
+        // `now` is the server's clock when the list was read, which for a shared one was a while ago.
+        const { rooms, keys, now } = feed, readAt = shared ? BL.roomFeeds.at(shared) : Date.now(), around = JSON.stringify([rooms, keys]);
         let account = user === claimOf ? claim : null;
         const ask = user && (fresh || below && (!account || around !== beside || Date.now() >= claimAt));
         if (ask) account = await read("/api/characters/repo/room").catch(() => null);
@@ -325,7 +326,7 @@
           !Array.isArray(rooms) || rooms.length > doors.size) return;
         if (ask) { beside = around; claimAt = Date.now() + 300000; }
         claim = account; claimOf = user;
-        offset = Number.isFinite(now) ? now * 1000 - Date.now() : 0;
+        offset = Number.isFinite(now) ? now * 1000 - readAt : 0;
         const seen = new Map();
         let timed = false;
         for (const row of rooms) {

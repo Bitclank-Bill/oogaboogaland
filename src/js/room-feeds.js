@@ -5,12 +5,13 @@
 //
 // `read(kind, age)` resolves to the newest reading when it is under `age` ms old, else asks the room for one. Undefined
 // when the room offers none, holds only an older one, fails or says nothing for WAIT_MS: the caller then asks the Worker, as every page did.
-// A long reading comes gzipped and is opened only when read.
+// A long reading comes gzipped and is opened only when read. `at(data)` is when, on this page's clock, the reading `read`
+// gave was taken: one that carries the server's time is that old by now.
 (() => {
   "use strict";
   const BL = window.BL;
   const WAIT_MS = 8000;
-  const held = new Map(), asking = new Map();
+  const held = new Map(), asking = new Map(), taken = new WeakMap();
 
   const open = async (reading) => {
     if (reading.z) {
@@ -18,6 +19,7 @@
       reading.data = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).json();
       reading.z = "";
     }
+    taken.set(reading.data, reading.at);
     return reading.data;
   };
   const settle = (kind) => {
@@ -51,5 +53,5 @@
     if (!msg.no) held.set(msg.k, { at: Date.now() - msg.age, data: msg.d, z: msg.z || "" });
     settle(msg.k);
   });
-  BL.roomFeeds = { read };
+  BL.roomFeeds = { read, at: (data) => taken.get(data) };
 })();
