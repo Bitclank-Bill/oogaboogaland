@@ -70103,7 +70103,7 @@ const equipmentAppChecks = async () => {
     await b.evaluate(`(() => {
       const real = window.fetch, data = BL.characterWardrobe.bake(__ooga.studio.cave, {});
       data.character.display = "Updated on GitHub";
-      window.fetch = (url, init) => url === "/api/characters/published/json/" + "b".repeat(64)
+      window.fetch = (url, init) => url === "/api/characters/published/pack/" + "b".repeat(64)
         ? Promise.resolve(Response.json(data)) : real(url, init);
       document.getElementById("studio-discard").click();
     })()`);
@@ -70197,7 +70197,7 @@ const equipmentAppChecks = async () => {
       const publish = (key, room = true) => live.want(who.handle, key.repeat(64), room);
       let release, held;
       window.fetch = async (u, o) => {
-        if (!String(u).includes("/api/characters/published/json/")) return real(u, o);
+        if (!String(u).includes("/api/characters/published/pack/")) return real(u, o);
         if (held) await held;
         return Response.json(data);
       };
