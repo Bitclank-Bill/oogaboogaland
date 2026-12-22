@@ -59,8 +59,9 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
   The menu names a game with no zone line of its own (Ooga Drop, Orbit, Mine, Block Frenzy) by its title card.
 - **Shared controls.** Online Oogas, Contributing Oogas and Ooga Chat share one footer. It follows the lowest
   visible bottom edge among those windows, with the frontmost winning a tie. The smile opens reactions for the
-  active voice session. The Commons and Room chat keep their own composer buttons. In the classic layout, which
-  has no menu, the footer also offers sign-in or sign-out.
+  active voice session. The row reserves space for Mute/Unmute, the microphone picker and Join/Leave voice.
+  Unavailable actions stay disabled, including when signed out on a hosted island. The Commons and Room chat
+  keep their own composer buttons. In the classic layout, which has no menu, the footer also offers sign-in or sign-out.
 - **The panels' windows** have no tabs. A row of the list opens its panel, as its tab did, and clears its count: in the
   drawer while the drawer is down, else in a window of its own a step down and left of the window in front, the same
   size, so several panels can be up at once; the menu opens the next. A row whose panel is
@@ -105,6 +106,10 @@ what glass has no use for (nail heads, drop shadows) and place the rail, the men
 The panels keep the classic look's own type: their carved titles, the classic font for their figures and labels, and
 Feed the Oogas as the classic amber button in carved lettering (`.feed-open` and `.panel-primary` keep the classic
 `--ink`, `--wood-edge` and `--nail`, and their carved signs).
+
+The island, World Map and standalone Ooga Chat share the SVG dropdown triangle in `src/native.css`. It is 10px wide,
+12px from the right edge, with at least 6px clear of the label. Expandable sections point up while open.
+Single-choice dropdowns keep their native keyboard behavior and use the browser's arrow in forced colors.
 
 On the mainland, the controls and controller guides, Tess's choices, map, donation and setup dialogs,
 voice picker and interaction prompts use the same glass, text and button states as the rail. Lagoon teal identifies

@@ -142,7 +142,7 @@ island's rail has them, the visitor's own Ooga's face while signed in (the face 
 Profile, `ctx.profile`, the island face button's pop-up, or the menu for an account with no Ooga, an X account) and
 the menu button. The menu is the island's (`.game-menu-*`, taken by `ISLAND_RULES`):
 Feed the Oogas (the donation dialog, greyed out with "Not open right now" while the feed is off), Messages or
-The Commons, Microphone (the shared picker, once in voice), Sound (one level for everyone's voices,
+The Commons, Microphone (the shared picker in voice or while listening in a hosted chat), Sound (one level for everyone's voices,
 `ooga-chat-media.js` `setEveryone`, kept per account as `<preferenceKey><owner>.all`, and the duelists' automatic
 mute), Open the island (the bootstrap's `island`, else `https://oogabooga.land`, in a new tab), Install Ooga Chat
 (an install prompt where available, or instructions for Safari on iOS) and the account at its foot (Sign out,
@@ -267,7 +267,7 @@ server checks the capability again at every privileged operation.
 | `signing-out` | sign-out sent | (Sign out says Signing out) | no |
 | `error` | the session could not be checked | off, saying why | as last answered |
 
-**Microphone selection (#448).** The standalone app and hosted chats use the same **Mic ▾** picker beside Mute/Unmute as OBL (`microphone-picker.js`). It appears only while this page holds a microphone, names the current input and lists the devices the browser permits. Selecting an input calls `oogaChatMedia.selectDevice`, replacing the outgoing sender track without changing the speaker lease or receive connection. The latest mute state is applied only after replacement succeeds; failed or cancelled switches release the candidate capture and retain the previous input where still available. The existing meter follows the new capture. Device choice lasts while capture is held. Releasing it leaves the next join with no device named, including after a reconnect hold expires, and that join asks for the last pick (`voice-mic` under the app's prefix; hosted chats share the island's `oogaboogaland.voice-mic`) as an `ideal`, so a reload keeps it and an unplugged one falls back to the browser default. Picking the default clears it. The dialog supports keyboard focus, Escape, native mobile selection and live device-list changes.
+**Microphone selection (#448).** The standalone app and hosted chats use the same **Mic ▾** picker beside Mute/Unmute as OBL (`microphone-picker.js`). In hosted chats a listener can also pick a preferred input before speaking, from the menu on compact screens. Opening the picker only lists inputs. If names are hidden, a separate Allow mic access press briefly opens and releases the device without publishing. While speaking, the picker names the current input. Switching it calls `oogaChatMedia.selectDevice`, replacing the outgoing sender track without changing the speaker lease or receive connection. The latest mute state is applied only after replacement succeeds; failed or cancelled switches release the candidate capture and retain the previous input where still available. The existing meter follows the new capture. An exact input selection lasts while capture is held. Releasing it leaves the next join with no device named, including after a reconnect hold expires, and that join asks for the last pick (`voice-mic` under the app's prefix; hosted chats share the island's `oogaboogaland.voice-mic`) as an `ideal`, so a reload keeps it and an unplugged one falls back to the browser default. Picking the default clears it. The dialog supports keyboard focus, Escape, native mobile selection and live device-list changes.
 
 Every sign-in lands as a listener, microphone closed: no choice panel, no automatic capture. The session is checked
 before any control shows, then again at its nearest deadline (expiry, or the end of an eligible answer's stale
@@ -409,7 +409,7 @@ server says so over the feed, `{ type: "media", op: "sync", closed? }` (a speake
 arriving or changing); a `closed` mid is dropped at once, its transceiver stopped. Each voice plays in an `<audio>`
 element of its own. A browser that holds playback until a gesture sets `blocked`, the space says "Tap anywhere to
 hear this zone.", and the next tap or key plays every voice. A receiver that fails opens again, backing off from 1 s to
-30 s six times, then the space says it can't hear the zone with Try again. A listener never asks for a microphone.
+30 s six times, then the space says it can't hear the zone with Try again. Listening needs no microphone permission. In a hosted chat the listener can separately request brief access to list devices.
 
 **Speaking.** Join voice, for an account `you.speak` says is `eligible`, asks for the microphone first, inside the
 click, and turns its track off before anything can carry it; then asks the feed for a lease (`setRole: speaker`, whose

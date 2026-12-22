@@ -258,6 +258,7 @@
   // Keep one smile and one set of picker listeners. Change transport only on entering or leaving a hosted chat.
   const islandBar = $("cloud-reactions"), chatBarHost = $("cloud-chat-reactions");
   const react = BL.audienceTiles.smileButton("oc-reaction-toggle", "Reactions");
+  react.id = "account-react";
   mute.before(react);
   let lifetime = null, fold = null;
   const useBar = (host) => {
@@ -452,7 +453,9 @@
     const look = speaker && !mute.disabled ? v.muted ? "muted" : "live" : "";
     if (mute.dataset.mic !== look) mute.dataset.mic = look;
     set(voiceButton, "textContent", speaker ? "Leave voice" : v.phase === "leaving" ? "Leaving…" : v.busy ? "Joining…" : "Join voice");
-    set(voiceButton, "disabled", !speaker && (v.busy || room?.you?.speak !== "eligible"));
+    // The host stays on stage. Only the invitation card can accept a pending invitation.
+    set(voiceButton, "disabled", !room.you || v.busy || (speaker ? room.you.rank === "host"
+      : room.you.speak !== "eligible" || room.you.request === "invited"));
     set(voiceButton, "title", "");
   };
   subs.push(calls.subscribe(() => {
@@ -509,6 +512,7 @@
   // Follows the chat: shown in one, working while its socket is live, the hand the visitor's own row's as the chat keeps it.
   const syncLink = (force = false) => {
     const st = chatLink.state, me = calls.identity(), s = calls.state, in_ = !!s.room && !!me;
+    if (s.room) set(react, "disabled", !in_ || s.audience.status !== "live");
     const own = in_ ? s.audience.list.find((p) => p.id === me.participant) : null, hand = own ? own.hand || "" : "";
     const next = { me: in_ ? me : null, reactions: in_, room: in_ ? s.audience.status : "off", hand: !!hand, handEmoji: hand };
     if (!force && st.me === next.me && st.reactions === next.reactions && st.room === next.room && (handRequest || st.hand === next.hand && st.handEmoji === next.handEmoji)) return;

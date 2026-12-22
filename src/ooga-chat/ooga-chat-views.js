@@ -560,7 +560,7 @@
       set(out, "textContent", state.busy === "signout" ? "Signing out…" : "Sign out");
       set(out, "disabled", !!state.busy);
       const who = state.mode === "live" && state.session;
-      micPicker.update(media, !!who);
+      micPicker.update(media, !!who, !!state.room);
       if (!who) return;
       set(name, "textContent", who.identity.display);
       const mine = !!(ctx.profile && ctx.profile.mine());

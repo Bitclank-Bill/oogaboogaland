@@ -30,9 +30,9 @@
 //   (a host makes a co-host host or ends it first, `hostGo`) and leaves it as it joins (`moveTo`), Stay changing nothing;
 // - in a chat: Back to chats (to the list, the chat playing on: `browse`) and its title; for a host or co-host the Requests bell, in the panel's title right of the
 //   zone tag, and its pop-up: the queue, then who was removed with Allow back (`allow`, the server's `removed` list); the footer's
-//   Request to speak (Requested · Cancel; `speakNow`, the island's, reads Speak now on an open stage) where a listener
-//   read Join voice, End chat for its host, Leave chat for everyone (the name and Sign out on their own line under them); Unmute only for a
-//   speaker or one who may speak; the Requests bell without a badge while none wait; an Open stage tag beside the title, and in the Requests
+//   Request to speak where a listener read Join voice (Cancel request on the island, Requested · Cancel in the app).
+//   On an open stage the island offers Speak now. End chat belongs to the host. The island keeps unavailable
+//   microphone and leave actions disabled. The Requests bell has no badge while none wait, an Open stage tag beside the title, and in the Requests
 //   pop-up the host's switch for it (`open`);
 //   the invite card, focused unless editing or in another dialog, Start speaking being Join voice inside its press; the co-host offer card
 //   (Accept, then Join voice off stage; Not now), again when a co-host left the stage; and a tile's menu, opened by
@@ -902,25 +902,28 @@
     const paint = () => {
       const r = room, you = r?.you || {}, speaker = state.voice.role === "speaker" || state.voice.busy;
       const may = you.speak === "eligible" || you.speak === "pending" || you.speak === "active" || !!state.voice.elsewhere;
-      // The host stays on the stage while hosting (Mute instead of Leave voice): a host and co-hosts always count as
+      // The host stays on the stage while hosting. A host and co-hosts always count as
       // speakers, and handing the chat over or ending it is how a host steps down.
       const hosting = you.rank === "host";
       if (r || !pageVoice) {
-        foot.join.hidden = !r || !speaker && !may || hosting && state.voice.role === "speaker";
-        // A listener who may not speak has no microphone to unmute: the button shows for a speaker or one who may join.
-        foot.mute.hidden = !r || !speaker && !may;
+        // On the island the request button takes the voice slot. The microphone and the host's
+        // Leave voice stay in place, with their disabled states painted by cloud-panel.js.
+        foot.join.hidden = !r || !speaker && !may || !pageVoice && hosting && state.voice.role === "speaker";
+        foot.mute.hidden = !r || !pageVoice && !speaker && !may;
       }
       ask.hidden = !r || speaker || may;
       const open = !!r?.chat?.open;
-      set(ask, "textContent", you.request === "asked" ? "Requested · Cancel" : speakNow && open ? "Speak now" : "Request to speak");
+      const cancel = pageVoice ? "Cancel request" : "Requested · Cancel";
+      set(ask, "textContent", you.request === "asked" ? cancel : speakNow && open ? "Speak now" : "Request to speak");
       openTag.hidden = !open;
       set(openSwitch, "checked", open);
-      set(ask, "disabled", !!asking || !state.device.online);
+      set(ask, "disabled", !!asking || !state.device.online || pageVoice && !r?.you);
       attr(ask, "aria-pressed", String(you.request === "asked"));
       end.hidden = !r || you.rank !== "host";
       // A host leaves only by handing the chat to a co-host (`leaveAsHost`); with none, End chat is the way out.
       const stuck = hosting && !cohostsOf().length;
-      leave.hidden = !r || stuck;
+      leave.hidden = !r || !pageVoice && stuck;
+      if (pageVoice) set(leave, "disabled", stuck);
       if (popKind === "leave" && (!hosting || stuck)) closePop(false);
       // The picker follows its co-hosts: one reconnecting, back or gone is offered or not as it stands now.
       else if (popKind === "leave" && cohostsOf().map((p) => p.id + (p.reconnecting ? "~" : "")).join() !== leaveAway) leaveAsHost(anchor, false);

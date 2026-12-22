@@ -301,19 +301,19 @@
         }
       }
       set(where, "textContent", state.room ? state.room.title || "" : "");
-      micPicker.update(ctx.media, !!session);
+      micPicker.update(ctx.media, !!session, !!state.room);
       const mic = ctx.media.microphone?.();
       const feedOpen = feed === "live" || feed === "demo" && ctx.demo;
       set(feedKey, "hidden", !feedOpen);
-      set(microphone, "hidden", !mic?.active || !mic.available);
+      set(microphone, "hidden", micPicker.button.disabled);
       set(rows.feed, "disabled", !feedOpen);
       note("feed", feedOpen ? "Send bananas to the island's Oogas" : "Not open right now");
       set(rows.commons, "disabled", !messages);
       set(rows.commons.querySelector("span"), "textContent", onChats ? commons.title : inRoom ? "Back to room" : "Back to chats");
       const hint = split ? docked ? "Hide the side panel" : "Show the side panel" : room ? "Room chat" : "The island's text chat";
       note("commons", !messages ? "For contributors signed in with GitHub" : onChats ? hint : "Close messages");
-      set(rows.mic, "disabled", !mic?.active || !mic.available);
-      note("mic", mic?.active ? `Using ${mic.label}` : "Join voice to choose one");
+      set(rows.mic, "disabled", micPicker.button.disabled);
+      note("mic", mic?.active ? `Using ${mic.label}` : micPicker.button.disabled ? "Join voice to choose one" : "Choose your input before joining");
       set(rows.sound, "disabled", !session);
       note("sound", session ? "Everyone's voices and duels" : "Sign in to set");
       note("island", "Ooga Booga Land, in a new tab");

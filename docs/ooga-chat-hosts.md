@@ -33,7 +33,11 @@ SELECT decision, allowed, change_ref, decided_at FROM chat_host_access WHERE git
 | Host | the member who started the chat; one a chat | everything a co-host may, plus make and remove co-hosts, hand the chat over to a co-host, end the chat |
 | Co-host | up to 3, made by the host from the chat's speakers or listeners | approve and decline requests, invite a listener, mute a speaker, move a speaker to listening, remove a listener or speaker from the chat; never touch the host or another co-host, never end the chat |
 | Speaker | approved by a host or co-host, and remembered for the chat (below) | speak, mute and unmute themselves, raise the hand, go back to listening and return with Join voice |
-| Listener | anyone signed in who joined (GitHub or X) | listen, react, request to speak |
+| Listener | anyone signed in who joined (GitHub or X) | listen, react, choose a microphone, request to speak |
+
+**Mic** lets a listener choose the input for their next join without requesting the stage. If the browser hides
+device names, **Allow mic access** briefly opens and immediately releases a local stream to reveal them.
+No audio is published. The listener stays muted and can change the choice while waiting for an invitation.
 
 - **The host is on stage from the start**, muted, as in X Spaces: Start chat opens their microphone on the strength of
   that press (refused, they stay host with no microphone, and Join voice asks again). A co-host joins the stage only by
@@ -73,7 +77,7 @@ SELECT decision, allowed, change_ref, decided_at FROM chat_host_access WHERE git
 
 ## Requests
 
-- A listener's footer reads **Request to speak** where it read Join voice; pressed, it reads **Requested · Cancel**.
+- A listener sees **Request to speak** in place of Join voice. After a request, that button reads **Cancel request** on the island and **Requested · Cancel** in the standalone app.
   A requester's tile carries a small microphone badge. The raised hand keeps its meaning for speakers only.
 - The host and co-hosts see a **Requests** bell with its count in the chat's bar; it drops the queue from the bar over
   the top of the live view (never pushing the view or the roster, and scrolling itself past what the panel has room
@@ -131,14 +135,14 @@ joins, Stay changes nothing. Its host instead ("You host <title>. Hand it to a c
 <name> host and join" for each co-host (one reconnecting dimmed) and "End chat and join", and no way in without
 stepping down. Only Leave chat, End chat or choosing another chat leaves one.
 
-A host steps down only by handing the chat over or ending it. While hosting they stay on the stage (Mute, no Leave
-Voice, in the chat's footer and in Ooga Chat's account rows alike), and the island's own Join voice, which otherwise
+A host steps down only by handing the chat over or ending it. While hosting they stay on the stage.
+The island disables Leave voice and the standalone app hides it. The island's own Join voice, which otherwise
 leaves a chat for the island's voice, only says so in a toast. Leave chat opens **Choose who hosts
 the chat after you leave**: one button a co-host, "Make <name> host and leave", connected co-hosts first, the
 longest-serving of them amber, and Cancel; the chat is handed over (`handover`) and only then left. A co-host whose
 connection dropped stays listed but dimmed, "Reconnecting…" under it, since handed the chat they would leave it with no
 host there; the picker follows them as they drop or come back, and with every co-host reconnecting it says to wait for
-them or end the chat. With no co-host Leave chat does not show, and End chat is the way out. A host's dropped connection
+them or end the chat. With no co-host, Leave chat is disabled on the island and hidden in the standalone app. End chat remains available. A host's dropped connection
 still waits a minute and passes to a co-host, as below.
 
 **OBL** (`src/js/cloud-panel.js`): the same Chats list and chat view in the sheet's cloud tab, through the same shared
