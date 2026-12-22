@@ -104,8 +104,10 @@ laptop against stand-in sockets, 2026-12-17, so without the network's own cost).
 
 - **The page.** Nobody has measured a browser drawing 150 players, a phone above all. The NPC crowd has to thin as
   players arrive, and names, bubbles and far players need less detail.
-- **Voice.** Everyone a listener may hear stays audible (the maintainer's decision of 2026-12-22). A limit for very
-  large crowds can be added later if cost or performance calls for it.
+- **Voice.** Everyone a listener may hear stays audible (the maintainer's decision of 2026-12-22), but the room lets a
+  page receive at most 64 voices at once (`worker/src/room.js`, the `pull` operation). That has to be raised or
+  reworked, and its cost measured (#1489), before `MAX_PLAYERS` nears it. A lower limit for very large crowds can be
+  added later if cost or performance calls for it.
 - **Movement in the plaza.** It should go by distance as the Ember Den's does (`TIERED_GROUPS`).
 - **A load test on staging** with real connections, a step at a time.
 
