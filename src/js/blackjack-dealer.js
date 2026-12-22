@@ -350,6 +350,7 @@
         // Aim the index at the felt only for the taps. Account for the
         // glove's built-in roll when turning into forearm space.
         const a = arm.quaternion;
+        if (!a) return; // No wrist turn when the tap has no shoulder solution.
         Q.fromAxisAngle(palmTurn, 1, 0, 0, p.forearmR.rotation.x);
         Q.multiply(inverse, a, palmTurn);
         inverse[0] *= -1; inverse[1] *= -1; inverse[2] *= -1;

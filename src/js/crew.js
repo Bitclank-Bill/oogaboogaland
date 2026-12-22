@@ -2469,6 +2469,7 @@
       }
       return;
     }
+    if (!parts.armR.quaternion) return;
     math.quat.rotateVec(MUZZLE, g, 0, -0.97, -0.26);
     const ax = MUZZLE[0], ay = MUZZLE[1], az = MUZZLE[2];
     cave.handTurnR = handTurn(parts.armR, parts.forearmR, ax, ay, az);
@@ -2531,6 +2532,8 @@
   const alignGrip = (fingers, fore, arm, x, y, z) => {
     if (arm) {
       const a = arm.quaternion;
+      // A target on the elbow pole has no unique bend. Keep the resting wrist.
+      if (!a) return;
       FINGER_INVERSE[0] = -a[0]; FINGER_INVERSE[1] = -a[1]; FINGER_INVERSE[2] = -a[2]; FINGER_INVERSE[3] = a[3];
       math.quat.rotateVec(MUZZLE, FINGER_INVERSE, x, y, z);
       x = MUZZLE[0]; y = MUZZLE[1]; z = MUZZLE[2];

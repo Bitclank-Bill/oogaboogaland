@@ -51490,7 +51490,20 @@ const pokerFloorChecks = (BL) => {
       dealer.sync(round,true);
       const hit = {...round, signal:{seq:9,seat:0,action:"hit"},
         seats:round.seats.map((p,j)=>j===0 ? {hands:[{cards:[2,3,5]}]} : p)};
-      dealer.sync(hit,false); tick(.50); dealer.sync(hit,false);
+      dealer.sync(hit,false); tick(.25);
+      // Regression: the tap can coincide with the shoulder. The dealer keeps
+      // dealing, and the hand can reach a regular target again on the next pose.
+      const sitter = BL.models.caveman(BL.characters.traitsFor("w-s-bitcoin"));
+      BL.crew.preparePresentation(sitter);
+      const shoulder = sitter.parts.armR, { x, y, z } = shoulder.position, shell = sitter.traits.shell;
+      sitter.traits = { ...sitter.traits, shell: { ...shell, table: { ...shell.table, tap: [x, y, z], tapDrop: 0 } } };
+      dealer.poseSignal(sitter, 0);
+      const rested = sitter.blackjackSign && !shoulder.quaternion;
+      sitter.traits.shell = shell;
+      dealer.poseSignal(sitter, 0);
+      record("regression: a blackjack tap at the shoulder leaves the resting wrist usable",
+        rested && !!shoulder.quaternion && sitter.parts.fingersR.quaternion.every(Number.isFinite));
+      tick(.25); dealer.sync(hit,false);
       const listened = head.rotation.x > neutral + .1 && dealer.shown(1).length === 2;
       tick(.55);
       const oneSignal = head.rotation.x === neutral;
@@ -60693,6 +60706,22 @@ const integrationChecks = async BL => {
   peerVisual[3]=0;peerVisual[15]=peerVisual[16]=0;peerRecord.visualAt=remoteNow;pool.update(.1);const missing=!body.parts.gun.visible&&!body.parts.club.visible;
   record("integration presentation: the AK carry uses both connected arms and keeps the actual primary slung, idle head look follows without firing, reload expires without granting ammunition, and switching or missing gear restores current ownership",carried&&headOnly&&loading&&expired&&restored&&missing,JSON.stringify({carried,headOnly,loading,expired,restored,missing}));
   // Regression: compare authored primary grips and both-hand AK carry with a real local crew's controls.
+  // Regression: a bar directly under the shoulders leaves the elbows without
+  // a bend direction. Keep both wrists at rest until the bar moves away.
+  {
+    const rider = BL.models.caveman(BL.characters.traitsFor("w-s-bitcoin"));
+    BL.crew.preparePresentation(rider);
+    const p = rider.parts, shoulder = p.armL.position, shell = rider.traits.shell;
+    rider.traits = { ...rider.traits, shell: { ...shell, controls: { ...shell.controls,
+      barSpan: shoulder.x, crank: shoulder.z, barPole: 0 } } };
+    rider.weapon.primaryOwned = rider.weapon.secondaryOwned = false;
+    rider.camp.seat = { crank: true, grip: { x: .24, y: .21, z: .51 } };
+    BL.crew.poseEquipment(rider, true, 0);
+    const rested = !p.armL.quaternion && !p.armR.quaternion && p.fingersL.quaternion.every(Number.isFinite) && p.fingersR.quaternion.every(Number.isFinite);
+    rider.traits.shell = shell;
+    BL.crew.poseEquipment(rider, true, 0);
+    record("regression: an aligned exercise bar keeps both wrists usable on the next reach", rested && !!p.armL.quaternion && !!p.armR.quaternion);
+  }
   const gripRows=[],noopPose=()=>{};
   const sameVector=(a,b)=>Math.abs(a.x-b.x)<.025&&Math.abs(a.y-b.y)<.025&&Math.abs(a.z-b.z)<.025;
   const sameTurn=(a,b)=>!!a===!!b&&(!a||Math.abs(a[0]*b[0]+a[1]*b[1]+a[2]*b[2]+a[3]*b[3])>.999);
