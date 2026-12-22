@@ -61,7 +61,7 @@
     }
   };
   // Only the two chat panels pass a chat identity. Island proximity audio has its own controls.
-  const controls = BL.audienceTiles.profileControls(() => dialog.close());
+  const controls = BL.audienceTiles.profileControls();
   let participant = "";
   const updateChat = () => {
     const call = BL.chatCall;

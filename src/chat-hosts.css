@@ -655,10 +655,8 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
   .bc-live { top: calc(70px + env(safe-area-inset-top)); font-size: 11px; }
 }
 
-/* #730. Same action in an Ooga profile and in a moderator's participant sheet. */
-.hc-profile-controls:not([hidden]), .hc-lob:not([hidden]), .hc-throw-settings { display: grid; gap: 10px; min-width: 0; }
-.hc-profile-controls:has(> .hc-lob[hidden] + [hidden]) { display: none; }
-.hc-lob:not([hidden]) { gap: 6px; }
+/* #730. The stage and Room chat open the same participant menu. */
+.hc-lob:not([hidden]), .hc-throw-settings { display: grid; gap: 6px; min-width: 0; }
 .hc-lob-button {
   position: relative; display: flex; align-items: center; justify-content: center; gap: 9px; overflow: hidden;
   border: 1px solid #f5cf815e; border-radius: 12px; background: #f2c878; color: #231909; min-height: 48px;
@@ -671,7 +669,7 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
 .hc-lob-bar { position: absolute; inset: auto 0 0; height: 3px; transform-origin: left; background: #efbf64; }
 .hc-lob-hint, .hc-throw-help { margin: 0; font: 500 12px/1.45 var(--ui-font); color: #c9cbc7; }
 .hc-lob-hint { text-align: center; }
-.hc-throw-settings { width: 100%; gap: 6px; padding: 5px 0 10px; }
+.hc-throw-settings { width: 100%; padding: 5px 0 10px; }
 .hc-throw-toggle, .hc-throw-threshold { display: flex; gap: 10px; align-items: center; min-height: 44px; color: var(--paper); font: 600 14px var(--ui-font); }
 .hc-throw-toggle { cursor: pointer; }
 .hc-throw-toggle input { margin: 0; width: 21px; height: 21px; accent-color: var(--ui-gold); }

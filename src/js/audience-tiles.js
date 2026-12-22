@@ -292,14 +292,10 @@
   };
   // Use the current roster even for a profile opened from an old message. The island creates
   // its media controller on demand, so opening an unrelated profile must never start it.
-  const profileControls = (close) => {
+  const profileControls = () => {
     const badge = roleBadge(), volume = make("div", "oc-profile-volume");
-    const controls = make("div", "hc-profile-controls", volume);
     let level = null;
     const update = (ctx, row, self) => {
-      const lob = BL.chatThrows?.profile(row, close);
-      if (lob && lob.parentNode !== controls) controls.prepend(lob);
-      controls.hidden = !row || row.id === self || (row.role !== "speaker" && !row.rank);
       badge.select(row);
       volume.hidden = !row || row.role !== "speaker" || row.id === self;
       if (volume.hidden) return;
@@ -310,7 +306,7 @@
       }
       level.select(row);
     };
-    return { badge: badge.node, volume: controls, update };
+    return { badge: badge.node, volume, update };
   };
   // The poker player rail's line smiley, shared by Reactions and Insert emoji.
   const smileButton = (className, label) => {

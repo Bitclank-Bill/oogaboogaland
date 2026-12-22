@@ -126,6 +126,15 @@
   // row: only over someone they outrank, never themselves. The host offers co-hosting (an item `disabled` with its
   // `reason` while every slot is held), withdraws an offer, or makes a co-host a plain speaker (a plain listener if off stage).
   const canModerate = (rank, id, row) => !!row && row.id !== id && (LEVEL[rank] || 0) > (LEVEL[row.rank] || 0);
+  // A Room chat byline follows the live roster, even for messages sent before a role or settings change.
+  const authorMenus = (menus, rank, enabled, me, people) => {
+    menus.clear();
+    if (!rank && !enabled) return;
+    for (const row of people) {
+      if (canModerate(rank, me, row)) menus.set(row.id, "Manage");
+      else if (enabled && row.id !== me && BL.chatThrowPolicy.eligible(row)) menus.set(row.id, "Actions for");
+    }
+  };
   const actionsFor = (viewer, row) => {
     const out = [];
     if (!canModerate(viewer.rank, viewer.id, row)) return out;
@@ -777,7 +786,7 @@
     pop.addEventListener("keydown", (event) => {
       if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); return closePop(); }
       if (event.target.tagName === "SELECT" || event.target.type === "range" || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
-      const all = [...pop.querySelectorAll("button")], at = all.indexOf(document.activeElement);
+      const all = [...pop.querySelectorAll("button:not(:disabled, [hidden] *)")], at = all.indexOf(document.activeElement);
       if (!all.length) return;
       event.preventDefault();
       all[(at + (event.key === "ArrowDown" ? 1 : -1) + all.length) % all.length].focus();
@@ -813,10 +822,14 @@
       const items = actionsFor({ id: me, rank, slots }, row);
       // Their Character Profile (character-profile.js), first, wherever the page offers profiles.
       const view = profile && BL.profileOpen ? [{ label: "View profile", run: () => { closePop(); BL.profileOpen(profile, { participantId: id }); } }] : [];
-      // Only moderation needs an intermediate menu. A speaker without a profile still gets personal volume.
-      if (!items.length && view.length) return view[0].run();
+      // Keep the two choices together. Volume lives in the profile unless moderating or there is no profile.
+      const quick = !items.length && view.length > 0;
+      if (quick && !throws.allowed(row)) return view[0].run();
       const participant = space.parts.participant?.(row, tile);
-      if (participant) participant.lob = throws.menu(row, () => closePop());
+      if (participant) {
+        participant.lob = throws.menu(row, closePop);
+        if (quick) participant.volume = null;
+      }
       if (!items.length && !participant?.volume && participant?.lob?.hidden !== false) return;
       openPop(`menu:${id}`, tile, row.display, [...view, ...items.map((a) => ({ action: a, label: a.label, disabled: a.disabled, reason: a.reason, danger: a.type === "remove", run: () => {
         const fields = { id, ...(a.on === undefined ? {} : { on: a.on }), ...(a.approve === undefined ? {} : { approve: a.approve }) };
@@ -1184,5 +1197,5 @@
     };
     return { setupLive: () => starter.open(state.session.identity.display, "live"), update: (next) => { attach(); update(next); }, redraw: () => drawList(), preview: (entry, from = null) => showPreview(entry, from), invitationsBefore, endFrom, leaveFrom, signOutFrom, dispose };
   };
-  BL.chatHosts = { shareUrl, create, startDialog, mainIsland, ZONE_NAMES, ZONE_TAGS, tagged, rosterZone, order, parseRemoved, parsePreview, parseEntry, parseList, canModerate, actionsFor, noticeText, joinNames, REFUSED, STARTS, LIST_MS, ASKED_MS, COHOST_SLOTS };
+  BL.chatHosts = { shareUrl, create, startDialog, mainIsland, ZONE_NAMES, ZONE_TAGS, tagged, rosterZone, order, parseRemoved, parsePreview, parseEntry, parseList, canModerate, authorMenus, actionsFor, noticeText, joinNames, REFUSED, STARTS, LIST_MS, ASKED_MS, COHOST_SLOTS };
 })();

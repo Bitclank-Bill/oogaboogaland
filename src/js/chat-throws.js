@@ -1,5 +1,5 @@
-// Hosted chat throwables (#730). The server owns all clocks. One shared stage view per page supplies the action
-// to both the participant sheet and the character dialog. A snapshot restores timers without replaying flights.
+// Hosted chat throwables (#730). The server owns all clocks. The stage and Room chat share one participant
+// menu action. A snapshot restores timers without replaying flights.
 (() => {
   "use strict";
   const BL = window.BL, P = BL.chatThrowPolicy;
@@ -86,7 +86,6 @@
     return { play, clear };
   };
 
-  let active = null;
   const create = ({ list, send, say, nameOf, signal }) => {
     const fx = effects(), meters = new Map(), badges = new Map();
     let room, me, rules, snapshot, serial = 0, offset = 0, ready = 0, timer = 0, bannerTimer = 0;
@@ -140,7 +139,7 @@
       };
       return { select, paint, node };
     };
-    const profile = action(), menu = action();
+    const menu = action();
     const toggle = make("input", ""), choices = make("select", "hc-throw-count"), settings = make("div", "hc-throw-settings");
     toggle.type = "checkbox";
     toggle.setAttribute("role", "switch");
@@ -201,7 +200,6 @@
         else badge(id, m, now);
       }
       for (const [id, el] of badges) if (!meters.has(id)) { el.remove(); badges.delete(id); }
-      profile.paint(now);
       menu.paint(now);
       if (meters.size || ready > now) timer = setTimeout(refresh, 100);
     };
@@ -215,7 +213,6 @@
       badges.clear();
       rules = snapshot = null;
       ready = serial = offset = 0;
-      profile.select(null);
       menu.select(null);
     };
     const update = (next, self) => {
@@ -275,9 +272,7 @@
       else if (targeted) say(targeted);
       refresh();
     };
-    active = profile;
-    const dispose = () => { clear(); if (active === profile) active = null; };
-    return { settings, toggle, receive, update, dispose, menu: menu.select };
+    return { settings, toggle, receive, update, dispose: clear, allowed, menu: menu.select };
   };
-  BL.chatThrows = { create, profile: (row, close) => active?.select(row, close) };
+  BL.chatThrows = { create };
 })();

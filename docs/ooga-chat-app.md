@@ -118,7 +118,7 @@ start on separate rows in the voice room, with "You" beside the visitor's role. 
 the right for listeners and speakers. Messages in the bar or menu toggles it. Contributors can switch to
 The Commons for island-wide messages. Both views show portraits and use the same name color for a given
 login, even after a display name change. In Room chat, pressing a portrait, name or visible @login opens
-the stage menu when the host or co-host can moderate that person. This works for X accounts without an Ooga too.
+the stage menu when you can throw at or moderate that person. This works for X accounts without an Ooga too.
 Otherwise the author's profile opens directly when available, as it always does in The Commons. Each destination
 keeps its own draft. Edit name opens the island
 display name field. New messages jumps to the latest line when a message arrives while reading back.
@@ -353,8 +353,8 @@ row of the grid. Smaller circles in a panel under 400px wide (the island's drawe
 zones says when the list is not simply live, or is empty.
 
 **Poop throws.** The [room rules](ooga-chat-hosts.md#poop-throws) apply to the stage and Room chat.
-The host can change the threshold during a chat. The participant sheet and profile share the throw button,
-the sender's cooldown and the target's meter.
+When throws are enabled, select another host, co-host or speaker for **Lob poop** and **View profile**.
+The menu shows your cooldown and their meter. Hosts can change the threshold during a chat.
 
 **View profile.** The badge beside a participant's name shows their current room role (Host, Co-host, Speaker
 or Listener). It follows the live roster while the profile is open and disappears when either person leaves.
@@ -363,9 +363,8 @@ new tabs. The profile shows only the Lightning, on-chain and Silent Payments fie
 Tap the address to copy it or the QR button beside it to open the island's QR dialog.
 
 **Per-player volume.** In a hosted chat, click a participant's portrait or name, or press Enter or Space on their tile.
-Listeners go straight to the Ooga profile. For another speaker, Volume for you appears under the name while
-they are on stage. A speaker without an Ooga still has a volume control. When moderation actions are available,
-the tile opens those controls with View profile and the same personal volume setting.
+Choose **View profile** if a menu opens. Volume for you appears under the name of another speaker while
+they are on stage. The slider is also in the participant menu when you can moderate them or they have no profile.
 Outside hosted chats, click another speaker's name in the grid to open their Volume control below it
 (on the island, another player's name in Online Oogas opens their profile, which holds the same slider). The menu's Sound sets
 one level for everyone's voices on top of each one's own. The default is 100%, with 5%

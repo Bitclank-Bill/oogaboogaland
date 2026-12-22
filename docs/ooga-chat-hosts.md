@@ -215,8 +215,9 @@ Chat-only speakers remain in the panel with normal stage audio. The cloud seatin
 
 ## Poop throws
 
-In a hosted chat, open another host, co-host or speaker from the stage or Room chat. **💩 Lob poop** appears above
-volume in their profile or participant menu. Anyone in the room can throw once every 10 seconds across their
+In a hosted chat, select another host, co-host or speaker from the stage or Room chat. Choose **💩 Lob poop**
+to throw and dismiss the menu, or **View profile** for their Ooga and personal volume. The same menu shows
+your cooldown and their meter. Anyone in the room can throw once every 10 seconds across their
 tabs and devices. Throws are free and silent. Several listeners can hit the same speaker at once. The sender's
 portrait can be offscreen. The flight follows scrolling without moving the roster. Reduced motion skips the arc.
 With the stage hidden, throws travel between visible Room chat bylines, or show a short notice if either is missing. There is no personal switch.
@@ -258,18 +259,18 @@ toast and the region.
 ## Accessibility and phones
 
 - The Chats list is a list of buttons. The roster has one tab stop and supports arrow keys. Enter or Space on a
-  tile opens the same profile or moderation menu as a press on its portrait or name. Escape dismisses the menu
+  tile opens the same profile or participant menu as a press on its portrait or name. Escape dismisses the menu
   and returns focus to the tile or message author. On the island, the room panel stays open while Escape leaves
   the message editor or dismisses a confirmation, the reaction tray or the emoji picker.
 - The queue is a list whose rows each have two named buttons ("Approve bea", "Decline bea").
 - The invite card takes focus when it opens (it is the one thing waiting on the person) and closes on Not now or
   Escape.
-- On both the island and in Ooga Chat, listeners open a participant's profile directly from the portrait or name. Other speakers have a
-  personal volume slider in their profile. Its arrow keys change the level. A host or co-host can open the same
-  moderation menu from a Room chat message as from the stage. The current roster and ranks determine the actions,
-  even on earlier messages. The Commons always opens the profile directly. Moderation controls and the volume
-  control for a speaker without a profile open beside the tile on desktop or in a bottom sheet at 680 px and below.
-  The Make host confirmation uses the same placement.
+- On both the island and in Ooga Chat, the stage and Room chat use the same participant menu for throws
+  and moderation. The current roster and ranks determine the actions, even on earlier messages. The menu opens
+  beside the tile or author on desktop and in a bottom sheet at 680 px and below. Make host uses the same placement.
+  Other speakers have a personal volume slider in their profile and in the moderation menu. Its arrow keys
+  change the level. Speakers without a profile have the slider in the menu. When neither throws nor moderation
+  is available, a press opens the profile directly. The Commons always opens profiles directly.
 - Every pop-up follows AGENTS.md's look (wood frame, words on slabs, one amber action) and joins `pad-focus.js`.
 
 ## Server

@@ -420,7 +420,7 @@
     // island's display name, which the island announces back (the Commons' `renamed`); the account is read again too.
     const openProfile = async (handle, options = {}) => {
       try { await BL.oogaChatChunks.load("profile"); } catch { return false; }
-      profileControls ||= BL.audienceTiles.profileControls(() => profiles.close());
+      profileControls ||= BL.audienceTiles.profileControls();
       // Stage tiles and room messages carry the participant id. The Commons carries only a GitHub login.
       const login = handle.toLowerCase();
       profileId = options.participantId || state.audience.list.find((p) => p.id.startsWith("gh:") && p.login.toLowerCase() === login)?.id;
