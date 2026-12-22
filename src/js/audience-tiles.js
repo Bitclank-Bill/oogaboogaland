@@ -367,8 +367,12 @@
     return showBar;
   };
   // A listener has no world body. Only the matching GitHub login can
-  // stand in for the apple, never a display name or an X namesake.
-  const applePortrait = (p) => p.character ? typeof p.character === "string" && p.character.toLowerCase() === "w-s-bitcoin"
-    : p.id.startsWith("gh:") && p.login.toLowerCase() === "w-s-bitcoin";
-  BL.audienceTiles = { create, reactionToggle, volumeControl, profileControls, smileButton, participant, applePortrait };
+  // supply a portrait, never a display name or an X namesake.
+  const portraitHandle = (p) => {
+    const name = p.character || (p.id.startsWith("gh:") && p.login);
+    if (typeof name !== "string") return "";
+    const handle = name.toLowerCase();
+    return BL.characterFits.get(handle)?.portrait ? handle : "";
+  };
+  BL.audienceTiles = { create, reactionToggle, volumeControl, profileControls, smileButton, participant, portraitHandle };
 })();

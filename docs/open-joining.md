@@ -86,9 +86,8 @@ await moderate({ action: "unblock", handle: "someone" });   // also: block, ban,
    repository for it, and meet it from a second account.
 3. Production: set `OPEN_JOINING` to `"1"` and deploy.
 4. Set the repository variable `CHARACTER_OPEN_JOINING` to `true` to turn away joining
-   files. New custom designs always come from personal repositories. The
-   [grandfathered cast](character-bundles.md#which-designs-can-be-hosted-here) can still
-   submit standalone updates. Later generated defaults do not extend that exception.
+   files. Custom designs and changes to them always come from personal repositories, for the
+   [cast](character-bundles.md#which-designs-can-be-hosted-here) as well.
 
 To go back, set `OPEN_JOINING` to `"0"`: newcomers' sessions read as signed out, and nothing of theirs is deleted.
 

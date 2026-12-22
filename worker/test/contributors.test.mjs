@@ -707,7 +707,7 @@ test("the scanner checks earlier character revisions and extracts only character
   current = null;
   author = "attacker";
   await assert.rejects(inspectSubmission(gh, { pr: 7, head }, rock), CharacterRejection);
-  // Once anyone joins by signing in, a new character is sent there instead; a change to one in the cast still lands.
+  // Once anyone joins by signing in, a new character is sent there instead.
   author = "owner";
   for (permission of ["read", "admin"]) {
     for (proposed of [safeCharacterSource({ handle: "owner", joined: 1, lastCommit: 2, look: { bald: true } }), renameBase]) {
@@ -772,7 +772,7 @@ test("rename intake requires immutable operator authority and cosmetic-only hist
   user = { ...OPERATORS[0], type: "Bot" }; assert.equal(await lane(), "manual");
   user = { ...OPERATORS[0], type: "User" }; earlier = true; assert.equal(await lane(), "manual");
   earlier = false; user = { login: "owner", id: 42, type: "User" }; permission = "read";
-  assert.equal(await lane(), "manual");
+  await assert.rejects(lane, /not by pull request/);
   user = { ...OPERATORS[0], type: "User" };
   await assert.rejects(lane, /Only the GitHub owner/);
 });
@@ -867,8 +867,9 @@ test("rename migration preserves held custom submissions and needs fresh Watchto
   assert.equal(writes.length, 2);
 });
 
-// One owner's custom character queued from PR 6, and a newer version arriving in PR 7.
-const pacingFixture = ({ author = "owner", versions = { day: "2026-10-04", count: 1 }, queuedAt = "2026-10-04T08:00:00.000Z", queued = () => ({}), lane = "manual", records = () => ({}), none = false, merged = null } = {}) => {
+// One owner's custom character queued from PR 6, and a newer version arriving in PR 7. The owner is a maintainer
+// unless `permission` says otherwise: nobody else's Ooga changes by PR.
+const pacingFixture = ({ author = "owner", versions = { day: "2026-10-04", count: 1 }, queuedAt = "2026-10-04T08:00:00.000Z", queued = () => ({}), lane = "manual", records = () => ({}), none = false, merged = null, permission = "admin" } = {}) => {
   const repo = "example/land", bot = "private-app[bot]", rock = "a".repeat(40), sourceHead = "b".repeat(40), oldHead = "d".repeat(40);
   const path = "src/characters/owner.js", owner = { login: "owner", id: 42, type: "User" };
   const base = lane === "daily" ? safeCharacterSource({ handle: "owner", github: "owner", joined: 1, lastCommit: 2 }) : renameBase;
@@ -908,7 +909,7 @@ const pacingFixture = ({ author = "owner", versions = { day: "2026-10-04", count
       if (url.startsWith("git/ref/heads/")) { const sha = branches.get(decodeURIComponent(url.slice(14))); return sha ? { object: { sha } } : null; }
       if (url === "git/refs" && method === "POST") { branches.set(data.ref.slice(11), data.sha); return { object: { sha: data.sha } }; }
       if (url === "pulls" && method === "POST") { const pr = { ...data, number: 20 + prs.length, state: "open", user: { login: bot }, head: { sha: branches.get(data.head), ref: data.head, repo: { full_name: repo } }, base: { ref: "rock", repo: { full_name: repo } } }; prs.push(pr); return pr; }
-      if (url.startsWith("collaborators/")) return { permission: OPERATORS.some((op) => url.includes(op.login)) ? "admin" : "read" };
+      if (url.startsWith("collaborators/")) return { permission: OPERATORS.some((op) => url.includes(op.login)) ? "admin" : permission };
       if (url.startsWith("statuses/")) { statuses.set(url.slice(9) + ":" + data.context, data); return {}; }
       if (url.endsWith("/comments")) { comments.push({ number: Number(url.split("/")[1]), body: data.body }); return {}; }
       if (/^pulls\/\d+$/.test(url)) { const pr = Number(url.split("/")[1]) === 7 ? sourcePr : prs.find(row => row.number === Number(url.split("/")[1])); if (method === "PATCH") Object.assign(pr, data); return pr; }
@@ -977,6 +978,58 @@ test("standalone character PRs keep the original fork and require a current clea
     assert.deepEqual(f.writes, []);
     assert.deepEqual(f.comments, []);
   }
+});
+
+test("rule: a player's changes to their Ooga in the cast are refused with one notice and prompt for all their PRs, and a maintainer's still land", async () => {
+  const f = pacingFixture({ none: true, permission: "read" }), { list, api } = f.gh, app = { login: "private-app[bot]" };
+  const comments = new Map(), open = [f.sourcePr], closed = [], notices = (number) => comments.get(number) || [];
+  let id = 1;
+  f.gh.list = async (url) => /^issues\/\d+\/comments$/.test(url) ? notices(Number(url.split("/")[1]))
+    : /^pulls\/\d+\/files$/.test(url) ? [{ filename: url === "pulls/5/files" ? "README.md" : f.path, status: "modified" }]
+    : url.endsWith("/statuses") ? [] : url.startsWith("pulls?state=open") ? open : list(url);
+  f.gh.api = async (url, method, data) => {
+    if (url.startsWith("pulls?state=closed")) return closed;
+    if (method === "PATCH") { [...comments.values()].flat().find((row) => url === `issues/comments/${row.id}`).body = data.body; return {}; }
+    if (method === "POST" && url.endsWith("/comments")) { const number = Number(url.split("/")[1]); comments.set(number, [...notices(number), { id: id++, user: app, body: data.body }]); return {}; }
+    const other = [...open, ...closed].find((pr) => url === `pulls/${pr.number}`);
+    return other || api(url, method, data);
+  };
+  const opened = { pull_request: f.sourcePr }, sweep = {}, run = (event, writer) => f.coordinator.standaloneEvent(event, writer);
+  // The inspector only asks for the writer, on the PR's own event or a sweep; the writer posts the notice.
+  assert.equal(await run(opened), true);
+  assert.equal(await run(sweep), true);
+  assert.match(f.intakeStatus().description, /not by pull request/);
+  assert.equal(comments.size, 0);
+  await run(opened, true);
+  await run(sweep, true);
+  assert.equal(notices(7).length, 1);
+  assert.match(notices(7)[0].body, /My GitHub login is owner[\s\S]*example\/land\/pull\/7,/);
+  assert.ok(!await run(opened) && !await run(sweep));
+  // A second PR takes the notice over, for both; the first one's becomes a line pointing to it.
+  const next = { ...f.sourcePr, number: 8 };
+  open.push(next, { ...f.sourcePr, number: 5 }, { ...f.sourcePr, number: 9, draft: true });
+  await run({ pull_request: next }, true);
+  assert.equal(notices(7).length, 1);
+  assert.match(notices(7)[0].body, /notice on #8/);
+  assert.ok(!notices(7)[0].body.includes("Give this to your clanker"));
+  assert.equal(notices(8).length, 1);
+  assert.match(notices(8)[0].body, /pull\/7\n  - https:\/\/github\.com\/example\/land\/pull\/8\n/);
+  assert.deepEqual([...comments.keys()], [7, 8], "a PR without character files gets no notice");
+  assert.ok(!await run(opened) && !await run({ pull_request: next }));
+  // Closed PRs still count if they were told, by the bot or an operator; an operator's comment is never edited.
+  open.splice(0, 1);
+  closed.push({ ...f.sourcePr, state: "closed" }, { ...f.sourcePr, number: 6, state: "closed" }, { ...f.sourcePr, number: 4, state: "closed" });
+  const told = "<!-- obl-character-bundle:own-repository -->\ntold";
+  comments.set(4, [{ id: 90, user: { ...OPERATORS[0], type: "User" }, body: told }]);
+  comments.set(6, [{ id: 91, user: { login: "someone", id: 44, type: "User" }, body: told }]);
+  await run({ pull_request: next }, true);
+  assert.match(notices(8)[0].body, /pull\/4\n[^\n]*pull\/7\n[^\n]*pull\/8\n/);
+  assert.equal(notices(4)[0].body, told);
+  assert.equal(f.sourcePr.state, "open");
+  assert.deepEqual(f.writes, []);
+  const maintainer = pacingFixture({ none: true });
+  assert.ok(!await maintainer.coordinator.standaloneEvent({ pull_request: maintainer.sourcePr }));
+  assert.equal(maintainer.intakeStatus().state, "success");
 });
 
 test("standalone branch updates check the player's changes and merge resolutions against the verified rock parent", async () => {
@@ -1565,7 +1618,7 @@ const overrideFixture = () => {
     tiffanyQueued: custom("tiffanyvarty", "// original boots\n"), held: custom("held"),
     natalie: custom("natalievarty", "// corrected jaw\n"), tiffany: custom("tiffanyvarty", "// corrected boots\n")
   };
-  const f = { repo, bot, char, custom, sources, commits, commit, blob, permission: { maint: "admin" }, statuses: [], comments: new Map(), writes: [], calls: [], updates: [] };
+  const f = { repo, bot, char, custom, sources, commits, commit, blob, permission: { maint: "admin", natalievarty: "admin", tiffanyvarty: "admin", held: "admin" }, statuses: [], comments: new Map(), writes: [], calls: [], updates: [] };
   f.rock = commit([], { [char("kept")]: characterSource({ handle: "kept", joined: 1, lastCommit: 2 }), [char("bad-actor")]: sources.bad, "README.md": "readme\n" });
   // These old cast members can be restored even after their files have left rock.
   commits.set(HOSTED_CAST, { tree: new Map(["kept", "bad-actor", "repaired", "natalievarty", "tiffanyvarty", "held"]

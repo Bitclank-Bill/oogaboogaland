@@ -46,28 +46,31 @@
     pending = true; readAt = Date.now();
     Promise.resolve().then(read).then(apply, () => {}).finally(() => { pending = false; });
   };
-  // Portrait sheets can predate the published model. Use the
-  // apple's full portrait in both, falling back to the sheet on load failure.
-  const applePath = "art/w-s-bitcoin.png";
-  const participantImage = (p) => BL.audienceTiles.applePortrait(p) ? applePath : "";
-  let apple = null, appleImage = null;
-  const loadApple = () => {
-    const image = appleImage = new Image();
+  // Only reviewed local images may override the sheet. One load per entry,
+  // keeping the sheet available while the image loads or if it fails.
+  const portraits = new Map();
+  const participantImage = (p) => BL.characterFits.get(BL.audienceTiles.portraitHandle(p))?.portrait || "";
+  const loadPortrait = (path) => {
+    const image = new Image();
+    portraits.set(path, null);
     image.addEventListener("load", () => {
-      apple = document.createElement("canvas");
-      apple.width = apple.height = 80;
-      apple.getContext("2d").drawImage(image, 0, 0, 80, 80);
+      const out = document.createElement("canvas");
+      out.width = out.height = 80;
+      out.getContext("2d").drawImage(image, 0, 0, 80, 80);
+      portraits.set(path, out);
       changed();
     }, { once: true });
-    image.src = applePath;
+    image.src = path;
   };
   const canvas = (name, fallback = true) => {
     wanted = true;
     refresh();
     const requested = String(name).toLowerCase();
-    if (requested === "w-s-bitcoin") {
-      if (apple) return apple;
-      if (!appleImage) loadApple();
+    const portrait = BL.characterFits.get(requested)?.portrait;
+    if (portrait) {
+      if (!portraits.has(portrait)) loadPortrait(portrait);
+      const image = portraits.get(portrait);
+      if (image) return image;
     }
     if (!sheet) return null;
     const key = Object.hasOwn(painted.cells, requested) ? requested : " ";

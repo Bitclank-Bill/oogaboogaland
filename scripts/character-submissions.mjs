@@ -24,6 +24,7 @@ const atCutoff = new Map([
   ["NickDaGreek", "nickdagreek1"], ["bc1gui", "ottoz0r"]
 ]);
 const hostedName = (first) => atCutoff.get(first) || first;
+export const OWN_REPOSITORY = "Custom Oogas and changes to them are published from your own <login>/ooga repository, not by pull request (existing ooga-characters repos still work). See docs/make-your-ooga.md, section 10.";
 export const checkHosting = async (gh, row) => {
   const { FORMER, formerOf } = globalThis.BL.contributorIdentities;
   const login = (row.github || row.handle).toLowerCase(), first = formerOf(login);
@@ -31,7 +32,7 @@ export const checkHosting = async (gh, row) => {
   const vacated = !first && Object.values(FORMER).some((name) => hostedName(name).toLowerCase() === login);
   const cast = await gh.tree(HOSTED_CAST);
   if (vacated || login !== row.handle.toLowerCase() || !cast.has(`src/characters/${first ? hostedName(first) : row.handle}.js`))
-    reject("New custom Oogas must be published from your own <login>/ooga repository (existing ooga-characters repos still work). See docs/make-your-ooga.md, section 10.");
+    reject(OWN_REPOSITORY);
 };
 
 export const isMaintainer = async (gh, login) => {
@@ -129,6 +130,8 @@ export const inspectSubmission = async (gh, submission, rock) => {
         && file.filename === `src/characters/${scanned.row.handle}.js`;
       if (joining && process.env.CHARACTER_OPEN_JOINING === "true")
         reject("You don't need a pull request to join. Sign in at https://oogabooga.land and publish your look in your own ooga repository (existing ooga-characters repos still work) (docs/make-your-ooga.md, section 10).");
+      // Only a maintainer still edits the hosted cast here; its owners publish from their repositories.
+      if (!joining && !maintainer) reject(OWN_REPOSITORY);
       if (!joining) await checkHosting(gh, scanned.row);
     }
     entries.push({ pr: pr?.number || null, head: submission.head, author, path: file.filename,

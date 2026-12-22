@@ -1,7 +1,12 @@
 # Standalone character updates
 
-Eligible changes to island character files go through the original PR against
-`rock`, including PRs from forks. Start in draft, change only
+Only maintainers change the island's character files. A player's PR is refused, even
+for their own Ooga in the cast, and stays open. The App comments with a message the player can give their clanker to move
+the Ooga and those changes to [their own repository](make-your-ooga.md#10-your-own-character-repository).
+A player has one such notice, on their newest refused PR, covering all of them; an older
+one is edited to point to it.
+
+A maintainer's changes go through the original PR against `rock`. Start in draft, change only
 `src/characters/<login>.js` files and mark the PR ready when it is finished.
 Plain data, display names and custom code all follow this path. The checker
 reads every revision as text and leaves the PR open even on failure. A push
@@ -31,7 +36,7 @@ off. The standalone setting takes precedence. Keep the existing App and
 required checks in place. Watchtower needs its standalone character queue
 rule on the maintainer machine. Review signals and scheduled checks recover
 missed events, including fork reviews. They never create batches, rewrite
-source branches or close submissions. To roll back, enable the bundle
+source branches or close submissions; the notice on a refused player's PR is their only comment. To roll back, enable the bundle
 coordinator first and disable standalone mode only after reconciling open
 submissions.
 
@@ -59,14 +64,15 @@ submission to a reused data placeholder starts its UTC hour (the lane keeps its 
 ## Which designs can be hosted here
 
 The cast through [#1175](https://github.com/OogaBoogaX/oogaboogaland/pull/1175), including
-Nobyar (Raybon), can keep using the lanes above. `HOSTED_CAST` pins that tree. Later
-automatic contributor defaults do not expand it. This limit also applies to maintainers,
+Nobyar (Raybon), stays hosted here, and maintainers can still change it. Its owners publish
+their changes from their own repositories. `HOSTED_CAST` pins that tree. Later
+automatic contributor defaults do not expand it. This limit applies to maintainers,
 overrides and revalidation of queued revisions. Deletion remains available.
 A [verified account rename](account-rename-operator-path.md) carries the exception
 to the same owner under their new login. The operator records the first handle in
 `FORMER` before the file moves. A new holder of the old login gains no exception.
 
-Publish every new custom Ooga from [your own repository](make-your-ooga.md#10-your-own-character-repository).
+Publish every custom Ooga, and every change to one, from [your own repository](make-your-ooga.md#10-your-own-character-repository).
 This covers plain data, custom code and baked JSON. With `CHARACTER_OPEN_JOINING=true`,
 join by signing in. Otherwise a new player can send only a joining file named for their
 login containing `handle`, `joined` and `lastCommit`.

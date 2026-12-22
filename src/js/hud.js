@@ -292,12 +292,12 @@
     for (const child of source.children) if (child.visible && !child.portraitHidden && !excluded?.has(child)) addChild(copy, copyPortraitNode(child, portraitRoot, portraitGeometry, excluded));
     return copy;
   };
-  // The apple's face is its body. Start with the standing template so a seat, a
+  // A shell's face is its body. Start with the standing template so a seat, a
   // blink or a weapon in the player's hands can't change the silhouette.
-  const appleIcons = new WeakMap();
-  const renderAppleIcon = (canvas, template, px, unlit) => {
-    let icons = appleIcons.get(template);
-    if (!icons) appleIcons.set(template, icons = {});
+  const bodyIcons = new WeakMap();
+  const renderShellIcon = (canvas, template, px, unlit, pose) => {
+    let icons = bodyIcons.get(template);
+    if (!icons) bodyIcons.set(template, icons = {});
     const key = unlit ? "unlit" : "lit";
     if (!icons[key]) {
       const copies = new Map(), body = BL.models.cloneArticulated(template.root, copies), p = template.parts;
@@ -305,13 +305,13 @@
       // In the reference portrait the arms hang straight down, the open
       // gloves reaching just below the shoes. The older body has no gloves.
       const gloves = p.fingersR?.skins?.open && p.fingersL?.skins?.open;
-      const armWidth = 0.75;
+      const armWidth = pose.width;
       for (const arm of [p.armR, p.armL]) {
         const shoulder = copies.get(arm);
         shoulder.rotation.x = shoulder.rotation.z = 0;
         if (gloves) {
-          shoulder.position.x *= 0.96;
-          shoulder.position.y *= 0.84;
+          shoulder.position.x *= pose.spread;
+          shoulder.position.y *= pose.drop;
           shoulder.position.z = 0;
           shoulder.scale.x *= armWidth;
           shoulder.scale.z *= armWidth;
@@ -329,14 +329,14 @@
       // off-centre leaf and both gloves. The camera looks straight down -Z.
       const camera = createCamera({ fov: 18 }), point = new Float32Array(3);
       const top = body.position.y + p.head.position.y + boundsOf(template.headOpen).max[1];
-      camera.position.y = camera.target.y = top * (gloves ? 0.45 : 0.49);
+      camera.position.y = camera.target.y = top * pose.center;
       const slope = 0.95 * Math.tan(camera.fov / 2);
       let distance = 0;
       BL.scene.updateWorld(body, null);
       BL.scene.traverseVisible(body, node => {
         if (!node.geometry) return;
         // Lift the shadows so the face and leaf read at 34 px on the dark rail.
-        if (!unlit) node.highlight = 1.35;
+        if (!unlit) node.highlight = pose.light;
         const v = node.geometry.verts;
         for (let i = 0; i < v.length; i += 3) {
           BL.math.mat4.transformPoint(point, node.world, v[i], v[i + 1], v[i + 2]);
@@ -357,7 +357,10 @@
     ctx.drawImage(icons[key], 0, 0, size, size);
   };
   const renderFaceIcon = (canvas, cave, gorilla = null, px = ICON_PX, unlit = false, frame = null) => {
-    if (!gorilla && cave.traits.name === "w-s-bitcoin") return renderAppleIcon(canvas, cave.template || cave, px, unlit);
+    if (!gorilla) {
+      const pose = cave.traits.shell?.portrait || (!cave.traits.baked && BL.characterFits.get(cave.traits.name?.toLowerCase())?.crown?.portrait);
+      if (pose) return renderShellIcon(canvas, cave.template || cave, px, unlit, pose);
+    }
     const renderer = iconRendererMod.createRenderer(canvas, { width: px, height: px, transparent: true, unlit });
     const source = gorilla ? gorilla.visualHead || gorilla.parts.head : cave.parts.head, geometry = gorilla ? source.geometry : cave.portraitHead;
     const root = createNode(), head = copyPortraitNode(source, source, geometry);
@@ -387,7 +390,7 @@
   const renderBodyIcon = (canvas, cave, w, h, weapons = true) => {
     const renderer = iconRendererMod.createRenderer(canvas, { width: w, height: h, transparent: true });
     const excluded = weapons ? null : new Set([cave.parts.club, cave.parts.gun]);
-    const root = createNode(), body = copyPortraitNode(cave.root, null, null, excluded), tall = cave.bodyHeight;
+    const root = createNode(), body = copyPortraitNode(cave.root, null, null, excluded), tall = (cave.visualHeight ?? cave.bodyHeight);
     body.visible = true;
     body.position.x = body.position.z = 0;
     body.position.y = cave.baseY;
