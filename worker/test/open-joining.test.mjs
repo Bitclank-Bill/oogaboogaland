@@ -693,14 +693,19 @@ test("rule: a private hide and a missed quarantine survive deferred loads and re
   const handle = "newcomer", body = character(handle), digest = hash(body), ownerKey = "1".repeat(32);
   const row = { handle, digest, ownerKey, revision: "a".repeat(64), pets: null, movements: null };
   let list = { characters: [row], revoked: [] };
-  const page = async (storage = new Map(), remote = false) => {
+  const page = async (storage = new Map(), remote = false, gates = null) => {
     const queries = [];
     let notice, connect, poll, reads = 0;
     const context = createContext({ crypto, TextDecoder, TextEncoder, AbortController, AbortSignal,
       localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
       setTimeout: fn => queueMicrotask(fn), setInterval: fn => { poll = fn; },
       fetch: async url => {
-        if (url.includes("?")) { queries.push(url); return Response.json(list); }
+        if (url.includes("?")) {
+          queries.push(url);
+          const reply = Response.json(list);
+          if (gates && url.includes("?handles=")) await new Promise(resolve => gates.push(resolve));
+          return reply;
+        }
         reads++;
         return new Response(body);
       } });
@@ -722,6 +727,22 @@ test("rule: a private hide and a missed quarantine survive deferred loads and re
     return { live, prefs, settle, room, deferred, queries, lane: context.BL.characterLoads, reads: () => reads, current: () => characters.get(handle),
       poll: () => poll(), signal: () => notice([{ handle, digest }]) };
   };
+  // A reconnect request and a later moderation decision can arrive in
+  // either order. Only the latest lookup can authorise the appearance.
+  for (const newestFirst of [false, true]) {
+    const gates = [];
+    list = { stamp: "initial", characters: [row], revoked: [] };
+    const visitor = await page(new Map(), false, gates);
+    await visitor.room("connecting");
+    await visitor.room("live");
+    list = { stamp: "held", characters: [], revoked: [{ handle, revision: row.revision }] };
+    await visitor.poll(); await visitor.settle();
+    assert.equal(gates.length, 2);
+    for (const i of newestFirst ? [1, 0] : [0, 1]) { gates[i](); await visitor.settle(); }
+    assert.ok(visitor.current().filtered);
+    assert.equal(visitor.live.observedRevision(handle), undefined);
+  }
+  list = { characters: [row], revoked: [] };
   const player = await page(new Map(), true), requests = player.queries.length;
   assert.equal(player.current().digest, digest);
   for (const hide of [true, false]) {
@@ -744,7 +765,13 @@ test("rule: a private hide and a missed quarantine survive deferred loads and re
   list.characters = [row];
   player.poll(); await player.settle();
   assert.equal(player.current().digest, digest);
-  const saved = new Map(), a = await page(saved), b = await page();
+  // A held fallback is stock while its replacement is parked. Repeated
+  // unchanged shared decisions must leave that body parked until visible.
+  list = { stamp: "same", characters: [{ ...row, guardFallback: true }], revoked: [] };
+  const guarded = await page(new Map(), true);
+  const saved = new Map();
+  list = { characters: [row], revoked: [] };
+  const a = await page(saved), b = await page();
   assert.equal(a.live.observedRevision(handle), row.revision);
   a.live.setHidden(handle, true);
   assert.ok(a.current().filtered);
@@ -755,6 +782,18 @@ test("rule: a private hide and a missed quarantine survive deferred loads and re
   assert.deepEqual(again.queries, b.queries, "startup never requests the visitor's hide list");
   const budget = b.lane.stats().limits, filler = {};
   b.lane.measure(filler, { bytes: budget.bytes, faces: 1, verts: 1 });
+  guarded.lane.measure(filler, { bytes: budget.bytes, faces: 1, verts: 1 });
+  assert.ok(guarded.lane.admit("wearer", filler));
+  assert.ok(guarded.current().filtered && guarded.lane.isParked(handle));
+  const parkedReads = guarded.reads();
+  list = { stamp: "same", characters: [{ ...row, guardFallback: true }], revoked: [] };
+  for (let n = 0; n < 2; n++) { await guarded.poll(); await guarded.settle(); }
+  assert.equal(guarded.reads(), parkedReads);
+  guarded.lane.forget("wearer");
+  guarded.lane.view(handle, true, { x: 1, z: 2 }, { x: 0, z: 0 });
+  await guarded.settle();
+  assert.equal(guarded.current().digest, digest);
+  list = { characters: [row], revoked: [] };
   assert.ok(b.lane.admit("wearer", filler));
   assert.ok(b.lane.isParked(handle));
   const reads = b.reads();

@@ -25,13 +25,7 @@
     visibility?.identify(row.handle, row.ownerKey);
     requested.set(key, row);
     checked.set(row, Date.now());
-    // A decision refresh can update the extras for a parked body but
-    // only a new digest or the next view warrants another download.
-    if (prior?.digest === row.digest && loads.isParked?.(BL.characters.get(key).handle) && !visibility?.hidden(key)) {
-      wanted.set(key, row.digest);
-      return;
-    }
-    want(row.handle, row.digest, live);
+    want(row.handle, row.digest, live, 0, prior?.digest !== row.digest);
   };
   const bindExtras = (key, current) => {
     const row = requested.get(key);
@@ -201,7 +195,7 @@
     return true;
   };
   const revisit = handle => {
-    const key = handle.toLowerCase(), digest = wanted.get(key);
+    const key = handle.toLowerCase(), digest = wanted.get(key) || requested.get(key)?.digest;
     if (visibility?.hidden(key)) return stock(key);
     if (digest) want(handle, digest);
     else if (started && digest === undefined) ask(handle);
@@ -235,7 +229,7 @@
     return a.length !== b.length || a.some((mesh, i) => PET_FIELDS.some((key) => mesh[key] !== b[i][key]));
   };
 
-  const want = async (handle, digest, live = false, tries = 0) => {
+  const want = async (handle, digest, live = false, tries = 0, changed = false) => {
     const key = String(handle).toLowerCase(), current = BL.characters.get(key);
     if (!current || (digest !== null && !DIGEST.test(digest))) return;
     if (digest && requested.get(key)?.notice) return;
@@ -253,6 +247,9 @@
       return;
     }
     if (current.digest === digest) return bindExtras(key, current);
+    // Every path, including restoration and the shared stamp timer,
+    // remembers the desired digest but leaves a parked body for view().
+    if (!changed && loads.isParked?.(current.handle)) return;
     if (failed.get(current.handle) === digest) return;
     // The handle list can arrive before a room notice's larger body file.
     // Share the load, including with a Studio save awaiting the same body.
@@ -327,7 +324,7 @@
       const rows = new Map(list.characters.slice(0, 256).map(row => [row.handle.toLowerCase(), row]));
       const denied = new Set(list.revoked?.map(row => row.handle.toLowerCase()));
       for (const key of new Set([...rows.keys(), ...denied])) {
-        if (!wanted.has(key)) decide(key, rows.get(key), denied.has(key));
+        if (!wanted.has(key) && !asking.has(key) && !pending.has(key)) decide(key, rows.get(key), denied.has(key));
       }
     } catch {
       // The page keeps what it was built with meanwhile.
@@ -339,37 +336,42 @@
   // (remote-players.js), those of one moment in one request, and the room tells of changes after. Past MET_KEEP, the ones
   // no longer here are forgotten, with what they published.
   const ASK_MS = 50, ASK_MAX = 40, MET_KEEP = 96;
-  const met = new Set(), asking = new Set(), told = new Set();
+  // The current request owns each handle until it settles or a later
+  // lookup supersedes it. The batch itself is the identity token.
+  const met = new Set(), asking = new Set(), told = new Set(), pending = new Map();
   const flush = async () => {
     const handles = [...asking].slice(0, ASK_MAX);
-    for (const h of handles) asking.delete(h);
+    for (const h of handles) { asking.delete(h); pending.set(h, handles); }
     if (asking.size) setTimeout(flush, ASK_MS);
     const before = handles.map(h => requested.get(h));
-    const prior = handles.map(h => wanted.get(h));
     try {
       const list = JSON.parse(await fetchText(`${LIST}?handles=${handles.map(encodeURIComponent).join(",")}&movements=1&revisions=1`, 256 * 1024));
       const rows = new Map(list.characters.map((row) => [row.handle.toLowerCase(), row]));
       const denied = new Set(list.revoked?.map(row => row.handle.toLowerCase()));
-      // A room notice that came meanwhile is newer than this answer.
       handles.forEach((h, i) => {
-        if (requested.get(h) !== before[i] || wanted.get(h) !== prior[i]) return;
+        if (pending.get(h) !== handles) return;
         decide(h, rows.get(h), denied.has(h), before[i]?.notice === true);
         if (connected) told.add(h);
       });
     } catch {
-      stamp = null; // A failed recheck must not acknowledge a new decision.
       // A temporary rollback cannot keep displaying on stale authority.
       handles.forEach((h, i) => {
-        if (visibility?.held(h) && !before[i]?.guardFallback && requested.get(h) === before[i] && wanted.get(h) === prior[i]) {
+        if (pending.get(h) !== handles) return;
+        stamp = null; // Retry this decision even if its stamp stays unchanged.
+        if (visibility?.held(h) && !before[i]?.guardFallback) {
           requested.delete(h);
           stock(h);
         }
       });
+    } finally {
+      for (const h of handles) if (pending.get(h) === handles) pending.delete(h);
     }
   };
   const ask = (handle) => {
+    const key = handle.toLowerCase();
+    pending.delete(key);
     if (!asking.size) setTimeout(flush, ASK_MS);
-    asking.add(handle.toLowerCase());
+    asking.add(key);
   };
   const meet = (handle) => {
     if (!started) return;
@@ -381,8 +383,7 @@
     } else {
       // A local visibility change also rebuilds the existing body. Never
       // send another lookup on that path. A failed file may be retried.
-      if (met.has(key) && told.has(key) && wanted.get(key) && !visibility?.hidden(key) &&
-          !loads.isParked?.(BL.characters.get(key).handle)) want(handle, wanted.get(key));
+      if (met.has(key) && told.has(key) && wanted.get(key)) want(handle, wanted.get(key));
       return;
     }
     if (met.size <= MET_KEEP) return;
@@ -391,7 +392,7 @@
     for (const gone of met) if (!here.has(gone)) {
       const name = BL.characters.get(gone).handle;
       loads.forget(name); failed.delete(name);
-      asking.delete(gone);
+      asking.delete(gone); pending.delete(gone);
       BL.models.forgetCharacter(name);
       visibility?.forget(gone);
       BL.characters.unmeet(gone);
@@ -518,6 +519,7 @@
     for (const key of met) if (!told.has(key)) ask(key);
     for (const key of wanted.keys()) if (visibility?.held(key) && !requested.has(key)) ask(key);
     for (const [key, row] of requested) {
+      if (pending.has(key) || asking.has(key)) continue;
       if (row.notice || (visibility?.held(key) && !row.guardFallback)) ask(key);
       else if (row.digest && BL.characters.get(key)?.filtered && !visibility?.hidden(key)) want(key, row.digest);
     }
