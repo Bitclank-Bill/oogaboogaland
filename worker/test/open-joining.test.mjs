@@ -343,6 +343,35 @@ test("rule: the page shares, cancels and prioritizes personal reads, admitting o
   assert.equal(lane.stats().active + lane.stats().waiting + frames.length, 0);
 });
 
+test("rule: personal model budgets protect the wearer and account for replacement and release", () => {
+  const retired = [], frames = [];
+  const context = createContext({ navigator: { deviceMemory: 4 }, requestAnimationFrame: fn => frames.push(fn) });
+  context.window = context;
+  context.BL = { net: { ownCharacter: () => ({ handle: "wearer" }) },
+    characterLive: { retire(name) { retired.push(name); lane.release(name); } } };
+  runInContext(readFileSync(new URL("../../src/js/character-loads.js", import.meta.url), "utf8"), context);
+  const lane = context.BL.characterLoads, { limits } = lane.stats();
+  for (const field of ["bytes", "faces", "verts"]) {
+    const body = {}, other = {};
+    lane.measure(body, { bytes: 1, faces: 1, verts: 1, [field]: limits[field] });
+    lane.measure(other, { bytes: 1, faces: 1, verts: 1 });
+    assert.ok(lane.admit("visitor", body));
+    assert.ok(lane.admit("visitor", body), "the same slot is replaced");
+    assert.equal(lane.admit("another", other), false);
+    assert.equal(lane.admit("wearer", other, () => false), false, "a failed build cannot displace a good one");
+    assert.equal(lane.stats()[field], limits[field]);
+    assert.ok(lane.admit("wearer", other));
+    assert.equal(lane.admit("visitor", body), false);
+    lane.forget("wearer"); lane.forget("visitor"); lane.forget("another");
+    assert.equal(lane.stats()[field], 0);
+  }
+  assert.deepEqual(retired, ["visitor", "visitor", "visitor"]);
+  assert.ok(lane.rebuild());
+  assert.equal(lane.rebuild(), false);
+  frames.shift()();
+  assert.ok(lane.rebuild());
+});
+
 test("contract: hosted bodies keep the last good revision and only live updates can use a confirmed former handle", async () => {
   let body = character("bitclank-bill");
   const context = createContext({ crypto, TextDecoder, TextEncoder, AbortController, AbortSignal, fetch: async () => new Response(body) });
@@ -398,6 +427,10 @@ test("rule: a newcomer's own character is asked for again when the room returns,
   await tell("live");
   assert.equal(characters.get("newcomer").digest, digest);
   const baked = characters.get("newcomer").baked;
+  const budget = context.BL.characterLoads.stats();
+  assert.equal(budget.bodies, 1);
+  assert.equal(budget.bytes, Buffer.byteLength(body));
+  assert.ok(budget.faces > 0 && budget.verts > 0);
   const loop = [[0,0,0,0], [2,3,1,4], [0,0,0,0], [-1,0,1,0]];
   pets = JSON.stringify({ format: 1, active: "crocodile", sizes: { crocodile: 110 } });
   movements = JSON.stringify({ format: 1, idleSeconds: 6, idle: loop, walk: loop, run: loop });

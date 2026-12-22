@@ -233,7 +233,8 @@
   // The Worker hashes the canonical JSON, never its gzip or wire representation.
   // A former handle belongs here only with its confirmed old or current login.
   const verified = async (data, expected, digest) => {
-    if (validate(data)) return null;
+    const cost = {};
+    if (validate(data, LIMITS, cost)) return null;
     const c = data.character, login = (expected.github || expected.handle).toLowerCase(), owner = (c.github || c.handle).toLowerCase();
     if (c.handle === expected.handle) {
       if (owner !== login) return null;
@@ -241,7 +242,11 @@
       const former = BL.contributorIdentities.formerOf(login);
       if (!former || c.handle !== former || owner !== login && owner !== former.toLowerCase()) return null;
     }
-    return await BL.characterCatalogSchema.sha256(JSON.stringify(data)) === digest ? data : null;
+    const json = JSON.stringify(data);
+    if (await BL.characterCatalogSchema.sha256(json) !== digest) return null;
+    cost.bytes = new TextEncoder().encode(json).byteLength;
+    BL.characterLoads?.measure(data, cost);
+    return data;
   };
   // A missing or unreadable pack can fall back to JSON. Verify either form before publication.
   const read = async (packedUrl, url, expected, digest, job) => {
@@ -407,7 +412,7 @@
   // The most a player may enlarge their pet (equipment-wardrobe.js `PET`), and how far the stock rifle the page puts on
   // a body baked without its own (models.js, the `gear` hook) reaches from its origin, of the body's height (0.4 drawn).
   const PET_MOST = 1.5, STOCK_RIFLE = 0.7;
-  const drawnProblem = (data, budget, radius, corners, detail) => {
+  const drawnProblem = (data, budget, radius, corners, detail, cost) => {
     const { geometries: G, nodes: N, parts: P, build: b } = data, kin = G.map((_, g) => g);
     const of = (g) => { while (kin[g] !== g) g = kin[g]; return g; };
     const join = (g, other) => { if (other !== undefined) kin[of(g)] = of(other); };
@@ -462,9 +467,13 @@
     const waits = (n) => held.has(n) || n > 0 && late.includes(N[n].parent);
     for (let n = 0; n < N.length; n++) if (waits(n)) late.push(n); else if (!place(n)) return "character: node " + n + " reaches too far";
     for (const n of late) if (!place(n)) return "character: node " + n + " reaches too far";
+    if (cost) {
+      cost.verts = Math.max(cost.verts, verts);
+      cost.faces = Math.max(cost.faces, faces);
+    }
     return verts > budget.verts || faces > budget.faces ? "character: too detailed" : null;
   };
-  const validate = (data, budget = LIMITS) => {
+  const validate = (data, budget = LIMITS, cost = null) => {
     const fail = (where) => "character: " + where;
     if (!plain(data) || !only(data, ["standard", "body", "character", "hooks", "geometries", "nodes", "parts", "build", "bare", "made"])) return fail("fields");
     if (data.standard !== STANDARD) return fail("standard");
@@ -614,7 +623,8 @@
     if (!geo(b.skins.club?.default) || !geo(b.skins.gun?.default)) return fail("build.skins");
     if (b.tint !== null && (!Array.isArray(b.tint) || b.tint.length > G.length || !b.tint.every((p) => Array.isArray(p) && p.length === 2 && geo(p[0]) && geo(p[1])))) return fail("build.tint");
     if (data.bare !== null && (!plain(data.bare) || !only(data.bare, ["headOpen", "headClosed", "portraitHead"]) || !["headOpen", "headClosed", "portraitHead"].every((k) => geo(data.bare[k])))) return fail("bare heads");
-    return drawnProblem(data, budget, radius, corners, detail);
+    if (cost) { cost.verts = verts; cost.faces = faces; }
+    return drawnProblem(data, budget, radius, corners, detail, cost);
   };
 
   // ---- baking (page only) ----
@@ -769,6 +779,8 @@
         const live = BL.characters.get(handle);
         if (!live || live.digest === digest) return;
         if (BL.characterLive && !BL.characterLive.accepts(handle, digest)) return;
+        if (BL.characterLive?.hosted) return BL.characterLive.hosted(live, data, digest);
+        if (!BL.characterLoads.admit(handle, data)) return;
         BL.characters.publish(entry(data, digest));
         if (BL.models && BL.models.forgetBaked) BL.models.forgetBaked(live.handle);
         if (BL.characterLive && BL.characterLive.notify) BL.characterLive.notify(live.handle);

@@ -637,6 +637,18 @@ pending JSON fallback. The local player and nearby visible players go
 first when a slot opens. Decoding and building take separate frame turns.
 The existing appearance stays on screen while a replacement waits.
 
+The page budgets downloaded templates by count, UTF-8 bytes of the
+verified JSON, vertices and faces. For both mesh counts it charges the
+larger of stored detail and the validator's worst drawn pose. Replacing a
+revision reuses its slot. On a tight budget the page can return a less
+visible character to its local look, keeping the same player, name and
+position. It can request their publication again on return. An update
+that cannot fit or build leaves the prior body in place. Limits in
+`character-loads.js` are smaller below 8 GiB of reported device memory
+or, with no memory hint, on a coarse pointer. They bound the downloaded
+cast. A template already shipped in the page, a copy still on screen
+during a swap and GPU buffers awaiting housekeeping have separate lifetimes.
+
 Live and hosted readers cap streamed bytes before parsing, including both
 sides of gzip. The decoder checks counts, shared mesh prefixes, indices,
 palettes and the expanded JSON budget before accepting a complete pack.

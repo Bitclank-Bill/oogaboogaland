@@ -14,8 +14,10 @@
   const view = (handle, visible, position, eye) => {
     const item = views.get(handle);
     if (!item) return;
-    item.until = visible ? Date.now() + 500 : 0;
+    const now = Date.now(), entered = visible && item.until <= now;
+    item.until = visible ? now + 500 : 0;
     item.distance = eye ? Math.hypot(position.x - eye.x, position.z - eye.z) : 0;
+    if (entered && parked.delete(handle)) BL.characterLive.revisit(handle);
   };
   const priority = (handle, now, own) => {
     if (handle === own) return -1;
@@ -88,7 +90,69 @@
     pump();
     return job.promise;
   };
-  const forget = handle => { cancel(handle); views.delete(handle); };
-  const stats = () => ({ active, waiting: waiting.length, turns: turns.length, reads: READS });
-  BL.characterLoads = { request, cancel, turn, forget, view, stats };
+  // Count each downloaded template once, including invisible skins and the
+  // largest version of each drawn part. Keep the portable cast independent.
+  const MiB = 1024 * 1024;
+  const limits = Object.freeze({ bodies: small ? 24 : 64, bytes: (small ? 8 : 24) * MiB,
+    verts: small ? 320000 : 960000, faces: small ? 240000 : 720000 });
+  const costs = new WeakMap(), resident = new Map(), parked = new Set();
+  const measure = (data, cost) => costs.set(data, cost);
+  const totals = except => {
+    const sum = { bodies: 0, bytes: 0, verts: 0, faces: 0 };
+    for (const [handle, cost] of resident) if (handle !== except) {
+      sum.bodies++; sum.bytes += cost.bytes; sum.verts += cost.verts; sum.faces += cost.faces;
+    }
+    return sum;
+  };
+  const fits = (sum, cost) => sum.bodies < limits.bodies && sum.bytes + cost.bytes <= limits.bytes
+    && sum.verts + cost.verts <= limits.verts && sum.faces + cost.faces <= limits.faces;
+  const release = handle => { resident.delete(handle); parked.delete(handle); };
+  // Do not evict anybody until the entire replacement fits. Prefer an
+  // off-screen body, then the farthest visible one. Never evict on a tie.
+  const admit = (handle, data, build) => {
+    const cost = costs.get(data);
+    if (!cost) { // baked into the page
+      if (build && !build()) return false;
+      release(handle);
+      return true;
+    }
+    const victims = [];
+    const sum = totals(handle);
+    if (!fits(sum, cost)) {
+      const now = Date.now(), own = BL.net?.ownCharacter?.()?.handle, score = priority(handle, now, own);
+      while (!fits(sum, cost)) {
+        let worst = score, victim = null;
+        for (const name of resident.keys()) {
+          if (name === handle || victims.includes(name)) continue;
+          const rank = priority(name, now, own);
+          if (rank > worst) { worst = rank; victim = name; }
+        }
+        if (!victim) { parked.add(handle); return false; }
+        const old = resident.get(victim);
+        sum.bodies--; sum.bytes -= old.bytes; sum.verts -= old.verts; sum.faces -= old.faces;
+        victims.push(victim);
+      }
+    }
+    if (build && !build()) return false;
+    for (const name of victims) { BL.characterLive.retire(name); parked.add(name); }
+    parked.delete(handle);
+    resident.set(handle, cost);
+    return true;
+  };
+
+  // Multiple instances (a ghost and its owner, for example) can share a
+  // template. Bound their swaps too, independently of new downloads.
+  let rebuilt = 0;
+  const reset = () => { rebuilt = 0; };
+  const full = () => rebuilt >= (small ? 1 : 2);
+  const rebuild = () => {
+    if (!window.requestAnimationFrame) return true;
+    if (full()) return false;
+    if (rebuilt++ === 0) window.requestAnimationFrame(reset);
+    return true;
+  };
+
+  const forget = handle => { cancel(handle); views.delete(handle); release(handle); };
+  const stats = () => ({ active, waiting: waiting.length, turns: turns.length, reads: READS, limits, ...totals() });
+  BL.characterLoads = { request, cancel, turn, forget, view, stats, measure, admit, release, rebuild, full };
 })();

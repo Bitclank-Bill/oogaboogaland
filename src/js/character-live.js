@@ -58,6 +58,7 @@
   // Its name, look and lines are the revision's own; its code stays the page's.
   const revision = (own, data, digest) => own && own.source ? { ...own, ...data.character, handle: own.handle, github: own.github, dress: own.dress, source: own.source, baked: data, digest } : { ...BL.characterBaked.entry(data, digest), handle: own.handle, github: own.github };
   // The registry back to the page's own character, or on to a published revision of it.
+  const loads = BL.characterLoads;
   const show = (handle, character) => {
     const current = BL.characters.get(handle);
     if (!current || current === character) return;
@@ -66,9 +67,37 @@
     BL.models.forgetBaked(character.handle);
     // Its build made now, outside the frame, so a body renewed from it on the next one is a clone (models.js caches it).
     // A revision that cannot be built is never shown: whoever it belongs to keeps the Ooga they had.
-    try { BL.models.templateFor((BL.contributors || BL.characters).traitsFor(character.handle)); }
-    catch { if (character.baked) { BL.characters.replace(current); BL.models.forgetBaked(character.handle); return; } }
+    if (character.baked) {
+      const build = () => {
+        try {
+          BL.models.templateFor((BL.contributors || BL.characters).traitsFor(handle));
+          return true;
+        } catch { return false; }
+      };
+      if (!loads.admit(handle, character.baked, build)) {
+        BL.characters.replace(current);
+        BL.models.forgetBaked(handle);
+        return;
+      }
+    } else loads.release(handle);
     for (const fn of listeners) fn(character.handle);
+  };
+  // Losing a cache slot does not withdraw a publication. Keep its digest
+  // wanted so a later encounter can request it again.
+  const retire = handle => {
+    const own = original.get(handle.toLowerCase());
+    const fallback = codeOf(own) || own;
+    if (fallback) show(handle, fallback);
+    loads.release(handle);
+  };
+  const revisit = handle => {
+    const key = handle.toLowerCase(), digest = wanted.get(key);
+    if (digest) want(handle, digest);
+    else if (started && digest === undefined) ask(handle);
+  };
+  const hosted = (live, data, digest) => {
+    show(live.handle, { ...live, baked: data, digest });
+    bindExtras(live.handle.toLowerCase(), BL.characters.get(live.handle));
   };
 
   // Compare just the authored companion, including its legs and tail. Node and mesh numbers can shift when
@@ -101,6 +130,7 @@
     if (wanted.get(key) !== digest) loading.delete(key);
     wanted.set(key, digest);
     if (digest === null) {
+      loads.release(current.handle);
       requested.delete(key);
       if (current.baked) { motions.delete(current.baked); pets.delete(current.baked); }
       const own = original.get(key) || current;
@@ -215,12 +245,13 @@
   // A shown body whose character has changed since it was built: rebuilt in place from the new revision, whatever it
   // wore taken off first (equipment.js puts it back on: true says so). Cheap when nothing changed (one lookup), so it
   // runs on every equipment pass.
-  const refresh = (cave) => {
+  const refresh = (cave, scheduled = false) => {
     const traits = cave && cave.traits, name = traits && traits.name;
     // The hosted build can deliver a baked look before, or without, a live service.
     if (!name) return false;
     const character = BL.characters.get(name);
     if (!character || (character.baked || null) === (traits.baked || null) || refused.get(cave) === character) return false;
+    if (scheduled && !loads.rebuild()) return false;
     if (BL.characterWardrobe && !BL.characterWardrobe.reset(cave)) { refused.set(cave, character); return false; }
     const fresh = (BL.contributors || BL.characters).traitsFor(name), target = BL.models.templateFor(fresh);
     const base = bases.get(cave) || cave.template, hat = BL.characterEquipment?.detach(cave);
@@ -338,5 +369,5 @@
     // No publication notice yet: check the list, don't let a stale build's digest outrank it.
     if (!wanted.has(key)) return read();
   };
-  BL.characterLive = { start, meet, pet: baked => pets.get(baked)?.choice, movements: baked => motions.get(baked), refresh, want, accepts, retryDeferred, outdated, sparkle, notify: (handle) => { for (const fn of listeners) fn(handle); }, forget: (cave) => { bases.delete(cave); refused.delete(cave); }, subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, get started() { return started; } };
+  BL.characterLive = { start, meet, hosted, retire, revisit, pet: baked => pets.get(baked)?.choice, movements: baked => motions.get(baked), refresh, want, accepts, retryDeferred, outdated, sparkle, notify: (handle) => { for (const fn of listeners) fn(handle); }, forget: (cave) => { bases.delete(cave); refused.delete(cave); }, subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, get started() { return started; } };
 })();
