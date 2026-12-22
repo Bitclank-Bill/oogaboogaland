@@ -12,7 +12,7 @@
     "The accountant","Time traveller","Genesis passenger","Hard cap","Balanced books","6102","Block clock","Night service","Chief engineer","Night supper","The last sat"];
   const stories=[
     "Follow a U.S. Treasury bill from Washington to a saver. Pull the brake to see who pays more when rates rise.",
-    "In fiscal 2024 the U.S. collected $4,919 billion and spent $6,752 billion. That year’s $1,833 billion gap was the deficit. Debt is what remains owed over time.",
+    "In fiscal 2026 the U.S. collected $5,403 billion and spent $7,396 billion. That year’s gap of nearly $2 trillion was the deficit. Debt is what remains owed over time.",
     "An old fixed-rate Treasury note keeps its coupon. Only the debt refinanced at higher yields gets more expensive in this model.",
     "Payroll taxes help fund Social Security. With fewer workers per beneficiary, current income can fall short.",
     "Medicare helps pay for care. Alden sees high U.S. costs per patient as a persistent budget pressure.",
@@ -631,7 +631,7 @@
       const sources=write("div","",fold("Read the evidence"));sources.className="rail-pass";
       for(const [title,url] of [
         ["Alden · Six pressures on the U.S. deficit","https://www.lynalden.com/august-2025-newsletter/"],
-        ["Treasury · Fiscal 2024 results","https://home.treasury.gov/news/press-releases/jy2657"],
+        ["Treasury · Fiscal 2026 results","https://fiscaldata.treasury.gov/datasets/monthly-treasury-statement/"],
         ["Alden · Bitcoin, payments and liquidity","https://www.lynalden.com/bitcoin-network-health/"],
         ["Alden · Bitcoin volatility","https://www.lynalden.com/december-2024-newsletter/"]
       ]){

@@ -1,7 +1,7 @@
 // Station 21. Pure exhibit arithmetic. No money, background mining or writes to the room.
 (() => {
   "use strict";
-  const BL=window.BL, {edge,cab,pitch,tailZ,aisle,origin}=BL.pokerRailway;
+  const BL=window.BL, L=BL.pokerLedger, {edge,cab,pitch,tailZ,aisle,origin}=BL.pokerRailway;
   const subsidy=h=>Math.floor(5e9/2**Math.floor(h/210000));
   // Rebuild Bitcoin's first 80-byte header from the Genesis room fields.
   // One candidate per click. Display the digest in block explorer byte order.
@@ -22,11 +22,11 @@
     for(let n=0;n<=h && subsidy(n);n+=210000)sats+=subsidy(n)*Math.min(210000,h-n+1);
     return sats/1e8;
   };
-  // FY24 final Treasury results, billions. Growth changes the illustrative tax base.
+  // The ledger's year, in whole billions. Growth changes the illustrative tax base.
   // Support is a game score, not an empirical model of voters.
   const budget=([tax,spend,interest,growth])=>{
-    const receipts=Math.round((4919+tax)*(1+growth/100)),outlays=6752+spend+interest;
-    const gap=outlays-receipts, support=Math.max(0,100-Math.ceil((Math.max(0,tax)+Math.max(0,-spend))*.035));
+    const receipts=Math.round((Math.round(L.receipts)+tax)*(1+growth/100)),outlays=Math.round(L.outlays)+spend+interest;
+    const gap=outlays-receipts, support=Math.max(0,100-Math.ceil((Math.max(0,tax)+Math.max(0,-spend))*.0325));
     return {receipts,outlays,gap,support,balanced:gap<=0 && support>=35};
   };
   const weather=["Cheap hydro","Heat wave","Retarget","Halving","Expensive power"];

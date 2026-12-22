@@ -65369,6 +65369,38 @@ const pokerSeatedChecks = () => {
   record("poker seated: a spectator's and another player's snapshot draw no hole card face up before showdown; the visitor's own only while peeking; showdown shows revealed hands in play only",
     leaks === 0 && decisions > 100 && ownWhilePeeking > 0 && ownHidden === ownWhilePeeking && showdowns > 0 && showdownOk, JSON.stringify({ leaks, decisions, ownWhilePeeking, ownHidden, showdowns, showdownOk }));
 };
+// Station 21's ledger (poker-ledger.js): the U.S. budget every car of The Sovereign reads. The targets are the
+// published figures of CBO's February 2026 outlook, never the model's own formula.
+const pokerLedgerChecks = (BL) => {
+  const L = BL.pokerLedger, D = BL.pokerDispatch, sum = a => a.reduce((n, v) => n + v, 0);
+  record("poker ledger: the spending lines add up to the year's outlays, and every figure names a dated source",
+    !!L && Math.abs(sum(L.lines.map(l => l.amount)) - L.outlays) < .5 && L.deficit === L.outlays - L.receipts &&
+    L.sources.length > 0 && L.sources.every(s => s.title && /^https:\/\//.test(s.url) && /20\d\d/.test(s.date)));
+  if (!L) return;
+  const t = L.tokens();
+  record("poker ledger: tokens of $100bn come to 54 of receipts, 74 of spending and 20 borrowed",
+    t.receipts === 54 && t.outlays === 74 && t.borrowed === 20 && sum(t.lines) === 74 && t.lines.length === L.lines.length, JSON.stringify(t));
+  const base = L.decade({}), near = (v, target) => Math.abs(v / target - 1) <= .05;
+  const more = rates => L.decade({ rates }).borrowed - base.borrowed;
+  const misses = [["borrowed", base.borrowed, 24400], ["deficit", base.deficit, 3100], ["interest", base.interest, 2100], ["debt", base.debt, 56200],
+    ["receipts", base.receipts, 8300], ["outlays", base.outlays, 11400], ["share", base.share, 1.2], ["+0.1", more(.1), 379], ["+0.5", more(.5), 1900], ["+1.5", more(1.5), 6000]]
+    .filter(([, v, target]) => !near(v, target));
+  record("poker ledger: ten years with nothing changed land within 5% of CBO's borrowing, deficit, interest, debt and rate cases",
+    !misses.length && base.mark === "rolling", JSON.stringify(misses));
+  const military = L.lines.find(l => l.id === "military").amount, none = L.decade({ cut: military });
+  record("poker ledger: with no military at all the year still borrows over $1 trillion, and the debt is held but not stopped",
+    L.deficit - military > 1000 && none.mark === "held", JSON.stringify(none));
+  const both = L.decade({ tax: .1, cut: military / 2, growth: .025 }), again = L.decade({});
+  record("poker ledger: a big enough mix stops the borrowing, half measures keep rolling, and the sum keeps nothing between calls",
+    both.mark === "stopped" && L.decade({ cut: military / 2 }).mark === "rolling" && L.decade({ tax: .1 }).mark === "rolling" && JSON.stringify(again) === JSON.stringify(base));
+  const empty = L.decade({ cut: 1e5 }), debtFree = L.decade({ tax: 3 });
+  record("poker ledger: extreme fixes stay finite, and a paid-off debt charges no interest",
+    [empty, debtFree].every(d => Object.values(d).every(v => typeof v === "string" || Number.isFinite(v)) && d.interest === 0 && d.debt === 0 && d.mark === "stopped"));
+  // The dialog's own $50bn steps: taxes and cuts alone, with no friend aboard, can still win the vote.
+  const now = D.budget([0, 0, 0, 0]), step = Math.ceil(now.gap / 50) * 50, won = D.budget([step - 500, -500, 0, 0]);
+  record("Sovereign budget: opens on the ledger's year, its gap is the two totals' difference, and taxes and cuts alone can close it with 35 support",
+    now.receipts === Math.round(L.receipts) && now.outlays === Math.round(L.outlays) && now.gap === now.outlays - now.receipts && won.gap <= 0 && won.support >= 35 && won.balanced, JSON.stringify({ now, won }));
+};
 // The Ember Den's chips (poker-chips.js, #957), on the unit tier's `BL`: every stack, bet and pot in denominations that
 // add up to the rules' numbers through whole hands, every chip inside its zone and on the felt in every stacking style at
 // every seat, piles that never share a plane, and a pool whose cap holds.
@@ -66529,6 +66561,7 @@ const pokerPlayChecks = async (BL) => {
   pokerEveningChecks(BL);
   pokerCardLayerChecks(BL);
   pokerTellPropChecks(BL);
+  pokerLedgerChecks(BL);
   pokerChipChecks(BL);
   pokerPresenceChecks();
   pokerEmoteChecks();
