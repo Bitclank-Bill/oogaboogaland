@@ -10538,6 +10538,47 @@ body[data-active-scene] :is(.world-clock, .world-block) {
 .notification-live { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* The bell's list, hung under it as the sound panel hangs under the speaker (`--notifications-top`, `-right`). */
+.still-there {
+  position: fixed;
+  top: calc(72px + var(--safe-top));
+  left: 50%;
+  z-index: 95;
+  display: grid;
+  gap: 10px;
+  box-sizing: border-box;
+  width: min(320px, calc(100vw - 32px));
+  padding: 12px;
+  transform: translateX(-50%);
+  background: var(--planks);
+  border: 3px solid var(--wood-edge);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 12px 28px rgba(0, 0, 0, 0.45);
+  color: var(--paper);
+}
+.still-there[hidden] { display: none; }
+.still-there h2 {
+  margin: 0;
+  font-size: 14px;
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+.still-there .slab { display: grid; gap: 6px; margin: 0; text-align: center; }
+.still-there p { margin: 0; font-size: 12px; line-height: 1.4; text-wrap: balance; }
+.still-there-time { font: 700 22px/1.2 var(--mono); color: var(--accent-text); }
+.still-there button {
+  min-height: 44px;
+  background: linear-gradient(#e2a04a, var(--accent));
+  border: 2px solid var(--wood-edge);
+  border-radius: 6px;
+  box-shadow: 0 3px 0 var(--nail);
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.still-there button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+
 .notifications {
   position: fixed;
   top: var(--notifications-top, calc(58px + var(--safe-top)));
@@ -18854,7 +18895,7 @@ body[data-ui="next"] .minimap-card .actions button:enabled:hover { border-color:
 body[data-ui="next"][data-active-scene="hub"] :is(
   .controls-help, .pad-settings, #recipe, #donation-popup, .microphone-dialog,
   .board-modal:not(.board-floating), #arrival-route, #block-occasion:not([data-tier="3"]),
-  .equipment-update, .greeter-menu, .duel-target, .duel-invite, .duel-hud, .destination-map-receipt, #destination-return
+  .equipment-update, .greeter-menu, .still-there, .duel-target, .duel-invite, .duel-hud, .destination-map-receipt, #destination-return
 ) {
   background: var(--ui-glass); border: 1px solid var(--ui-edge); border-radius: var(--ui-r);
   box-shadow: 0 6px 18px #0006; color: var(--ui-text); font-family: var(--ui-font);
@@ -18872,13 +18913,17 @@ body[data-ui="next"][data-active-scene="hub"] .microphone-dialog select {
 }
 body[data-ui="next"][data-active-scene="hub"] #recipe a { color: var(--ui-on-text); }
 body[data-ui="next"][data-active-scene="hub"] #arrival-route p { font: 650 18px/1.3 var(--ui-font); }
-body[data-ui="next"][data-active-scene="hub"] :is(.equipment-update, .greeter-menu, .duel-invite) {
+body[data-ui="next"][data-active-scene="hub"] :is(.equipment-update, .greeter-menu, .still-there, .duel-invite) {
   padding: 12px; gap: 8px; font-size: 13px; line-height: 1.4; text-shadow: none;
 }
 body[data-ui="next"][data-active-scene="hub"] :is(.greeter-menu-title, .greeter-menu-help) {
   text-transform: none; letter-spacing: normal; font-size: 13px;
 }
 body[data-ui="next"][data-active-scene="hub"] .greeter-menu-title { font-weight: 650; }
+body[data-ui="next"][data-active-scene="hub"] .still-there h2 { font: 650 14px/1.3 var(--ui-font); letter-spacing: normal; text-shadow: none; }
+body[data-ui="next"][data-active-scene="hub"] .still-there .slab { padding: 0; background: none; border: 0; box-shadow: none; text-shadow: none; }
+body[data-ui="next"][data-active-scene="hub"] .still-there p { font-size: 13px; }
+body[data-ui="next"][data-active-scene="hub"] .still-there-time { font-family: var(--ui-font); font-variant-numeric: tabular-nums; }
 body[data-ui="next"][data-active-scene="hub"] .greeter-ask input {
   background: var(--ui-face); border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-in);
   font-family: var(--ui-font); color: var(--ui-text);
@@ -18921,7 +18966,7 @@ body[data-ui="next"][data-active-scene="hub"] .hq-claim p { color: var(--ui-text
 body[data-ui="next"][data-active-scene="hub"] :is(.hq-reopen, .hq-claim nav button):enabled:hover { border-color: var(--ui-highlight); }
 /* One primary action per prompt. Selected tabs and tools match enabled menu settings. */
 body[data-ui="next"][data-active-scene="hub"] :is(
-  .greeter-choice, .greeter-stop, .greeter-chip, .equipment-update button, .duel-button, .recipe-actions button,
+  .greeter-choice, .greeter-stop, .greeter-chip, .still-there button, .equipment-update button, .duel-button, .recipe-actions button,
   .microphone-dialog .foot-button, .controls-modes button,
   .pad-settings button:not(.modal-close), .pad-prompt button, .hq-reopen, .hq-claim nav button
 ) {
@@ -18933,11 +18978,11 @@ body[data-ui="next"][data-active-scene="hub"] :is(#arrival-route button, #stage 
   color: var(--ui-text); background: var(--ui-face); border-color: var(--ui-face-edge); border-radius: var(--ui-r-btn);
 }
 body[data-ui="next"][data-active-scene="hub"] .greeter-chip { border-radius: var(--ui-r-pill); font-size: 12px; }
-body[data-ui="next"][data-active-scene="hub"] :is(.greeter-menu, .equipment-update, .duel-invite, #arrival-route,
+body[data-ui="next"][data-active-scene="hub"] :is(.greeter-menu, .still-there, .equipment-update, .duel-invite, #arrival-route,
   #recipe, .controls-help, .pad-settings) button:enabled:not(.modal-close):hover {
   border-color: var(--ui-highlight);
 }
-body[data-ui="next"][data-active-scene="hub"] :is(.greeter-menu, .equipment-update, .duel-stack, #arrival-route,
+body[data-ui="next"][data-active-scene="hub"] :is(.greeter-menu, .still-there, .equipment-update, .duel-stack, #arrival-route,
   .chalk-modal, #recipe, .controls-help, .pad-settings) :focus-visible {
   outline: 2px solid var(--ui-highlight); outline-offset: 1px;
 }
@@ -18984,7 +19029,7 @@ body[data-ui="next"][data-active-scene="hub"] button:is(:hover, .virtual-hover, 
   --action-top: #f0b05a; --action-bottom: #e2a04a;
 }
 body[data-ui="next"][data-active-scene="hub"] :is(
-  #equipment-accept, .microphone-dialog .foot-primary, #arrival-route #arrival-guide, .greeter-row .greeter-choice:first-child,
+  #equipment-accept, .microphone-dialog .foot-primary, #arrival-route #arrival-guide, .greeter-row .greeter-choice:first-child, .still-there button,
   [data-duel="accept"], [data-action="recipe-copy"], #pad-done, .pad-prompt button:not(.plain),
   .minimap-card-go, .minimap-card-go[hidden] + button, .board-filter-done, .profile-dialog .panel-primary,
   .notifications-signin-go, .rail .account-top[data-signed="false"], .game-menu-account button[data-primary="true"]

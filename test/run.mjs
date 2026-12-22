@@ -59011,16 +59011,64 @@ const roomSocketChecks = async BL => {
   record("room diagnostics: history is bounded, ordered, reset on disable and released on disposal",
     bounded.events.length === 64 && ordered && !disabled.enabled && !disabled.events.length && fresh.events.length === 1 && !ring.net.connectionDiagnostics().enabled);
   capture.net.dispose();
-  // Fires the timers a hidden tab has armed, in order, as the clock reaches each.
-  const run = (f, marks) => { for (let i = 0; i < 12; i++) { const t = f.timers.find(t => !t.ran && marks.includes(t.ms)); if (!t) break; t.ran = true; t.fn(); } };
-  const hidden = netFixture(BL, reply);
-  hidden.document.hidden = true;
-  await hidden.net.start();
-  hidden.sockets[0].onopen();
-  const delays = () => hidden.timers.map(t => t.ms).filter(ms => ms === 270000 || ms === 15000);
-  run(hidden, [270000, 15000]);
-  record("room socket: a tab opened hidden leaves the room after its five minutes like any other", hidden.sockets[0].readyState === 3 && hidden.net.state.room === "paused", JSON.stringify({ room: hidden.net.state.room, delays: delays() }));
-  record("hidden tab: the warnings come at 4:30 and 4:45 and the hang-up at five minutes", delays().join() === "270000,15000,15000" && hidden.voice.warnings.join() === "0,1" && hidden.voice.hangUps === 1, JSON.stringify({ delays: delays(), warnings: hidden.voice.warnings, hangUps: hidden.voice.hangUps }));
+  {
+    // A page left alone, its clock moved by hand and its idle check run at each time asked for.
+    const alone = async ({ hidden = false, voice = null, playing = 0 } = {}) => {
+      const f = netFixture(BL, reply), now = Date.now, base = now(), shown = [];
+      f.document.hidden = hidden;
+      f.voice.playing = playing;
+      if (voice) f.voice.stats = voice;
+      f.BL.hud = { toast() {} };
+      f.BL.stillThere = { show: ms => shown.push(Math.round(ms / 1000)), hide: () => shown.push("gone") };
+      await f.net.start();
+      f.sockets[0].onopen();
+      f.sockets[0].onmessage({ data: JSON.stringify({ t: "welcome", you: { id: 71 }, players: [], now: base }) });
+      const during = (minutes, act) => { try { Date.now = () => base + minutes * 60000; act(); } finally { Date.now = now; } };
+      const check = (minutes) => during(minutes, () => f.timers.filter(t => t.ms === 30000 || t.ms === 1000).at(-1).fn());
+      return { ...f, shown, base, during, check, wait: () => f.timers.at(-1).ms, get room() { return f.net.state.room; } };
+    };
+    const plain = [];
+    for (const hidden of [false, true]) {
+      const f = await alone({ hidden });
+      f.check(9.9); const before = f.room;
+      f.check(10.1); plain.push([before, f.room, f.shown.filter(v => v !== "gone").length].join());
+      f.net.dispose();
+    }
+    record("rule: a tab nobody has touched leaves the room after ten minutes, shown or hidden alike", plain.every(row => row === "live,paused,0"), JSON.stringify(plain));
+    const asked = [];
+    for (const hidden of [false, true]) {
+      const f = await alone({ hidden, voice: { enabled: true }, playing: 700 });
+      f.check(19.9); const early = [f.shown.length, f.wait()];
+      f.check(20); const pace = f.wait(); f.check(29); f.check(29.5); f.check(29.75); const warned = f.voice.warnings.join();
+      f.check(30); const last = f.timers.find(t => t.ms === 700), held = f.room;
+      f.during(30.01, () => last.fn());
+      asked.push([...early, pace, f.shown.join(), warned, f.voice.hangUps, held, f.room].join("|"));
+      f.net.dispose();
+    }
+    record("rule: a silent visitor in voice is asked at twenty minutes, warned near the end, and leaves at thirty once the hang-up has played, shown or hidden alike",
+      asked.every(row => row === "0|30000|1000|600,60,30,15,gone|0,1|1|live|paused"), JSON.stringify(asked));
+    const answers = {
+      touches: f => f.net.wake(),
+      speaks: f => { f.voice.stats.spokeAt = f.base + 25 * 60000; },
+      "comes back": f => { f.document.hidden = false; f.events.get("visibilitychange")(); }
+    }, stayed = {};
+    for (const [how, answer] of Object.entries(answers)) {
+      const f = await alone({ hidden: how === "comes back", voice: { enabled: true, spokeAt: 0 } });
+      f.check(24); f.during(25, () => answer(f)); f.check(25.02);
+      const gone = f.shown.join(), calm = f.wait();
+      f.check(44.9); const quiet = f.shown.length;
+      f.check(45.1);
+      stayed[how] = [gone, calm, f.shown.length - quiet, f.room, f.voice.hangUps].join("|");
+      f.net.dispose();
+    }
+    const late = await alone({ voice: { enabled: true }, playing: 700 });
+    late.check(30); const parting = late.timers.find(t => t.ms === 700);
+    late.during(30.005, () => late.net.wake()); late.during(30.01, () => parting.fn());
+    stayed["touches as the hang-up plays"] = late.room;
+    late.net.dispose();
+    record("rule: touching the page, speaking or coming back to its tab hides the question and starts the time again",
+      Object.values(stayed).every(row => row === "360,gone|30000|1|live|0" || row === "live"), JSON.stringify(stayed));
+  }
   {
     // A full island (the 33rd player): told once, asked again under the Worker's 20 a minute, and joined when there is a place.
     const waiting = netFixture(BL, reply), told = [];
@@ -59048,25 +59096,6 @@ const roomSocketChecks = async BL => {
       idled.join() === "paused,1" && left.sockets.length === 2, JSON.stringify({ idled, after: left.sockets.length }));
     left.net.dispose();
   }
-  // In voice the hang-up plays out first, and leaves the room only when it is over.
-  const speaking = netFixture(BL, reply);
-  speaking.voice.playing = 700;
-  speaking.document.hidden = true;
-  await speaking.net.start();
-  speaking.sockets[0].onopen();
-  run(speaking, [270000, 15000]);
-  const before = speaking.net.state.room, last = speaking.timers.at(-1);
-  last.fn();
-  record("hidden tab: the room is left only once the hang-up has played", before !== "paused" && last.ms === 700 && speaking.net.state.room === "paused", JSON.stringify({ before, last: last.ms, room: speaking.net.state.room }));
-  // Back on the tab in time, nothing more is heard and the visitor stays in the room.
-  const back = netFixture(BL, reply);
-  back.document.hidden = true;
-  await back.net.start();
-  back.sockets[0].onopen();
-  run(back, [270000]);
-  back.document.hidden = false; back.events.get("visibilitychange")();
-  run(back, [15000]);
-  record("hidden tab: coming back after a warning stops the rest and keeps the room", back.voice.warnings.join() === "0" && back.voice.hangUps === 0 && back.sockets[0].readyState === 1, JSON.stringify({ warnings: back.voice.warnings, hangUps: back.voice.hangUps }));
 };
 const cabinetNetworkChecks = async BL => {
   const C = BL.arcadeCabinets;
