@@ -2,7 +2,7 @@
 // imports or evaluation of owner code. Only island policy can approve new bytes.
 // node scripts/character-fallbacks.mjs [--write] <personal checkout> ...
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseManifest, characterPath } from "../worker/src/ooga-manifest.js";
@@ -10,11 +10,46 @@ import { checkBaked, sourceOf } from "./character-bake.mjs";
 
 const src = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
 const json = file => JSON.parse(readFileSync(file, "utf8"));
-const approved = json(join(src, "character-fallbacks.json"));
-const sources = json(join(src, "characters-baked", "sources.json"));
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
+const modulePath = "js/character-fits.js";
+const reviewed = (label, bytes, expected) => {
+  const hash = sha(bytes);
+  if (hash !== expected) throw new Error(`${label} needs review (sha256 ${hash})`);
+  return bytes;
+};
+const policy = (dir) => {
+  const { characters, module } = json(join(dir, "character-fallbacks.json"));
+  const sources = json(join(dir, "characters-baked", "sources.json"));
+  if (!Object.keys(characters).length) throw new Error("Missing fallback approvals");
+  for (const [handle, pin] of Object.entries(characters)) {
+    const source = sources[handle];
+    if (!Number.isSafeInteger(pin.ownerId) || !Number.isSafeInteger(pin.repositoryId)
+      || source?.ownerId !== pin.ownerId || source.repositoryId !== pin.repositoryId)
+      throw new Error(`Unreviewed owner for ${handle}`);
+  }
+  return { characters, module, sources };
+};
+
+// Every island and Chat build checks the island's own bytes before joining the cast.
+// Return the checked source so the bundler uses exactly the bytes that passed.
+export const verifyFallbacks = (dir = src) => {
+  const { characters, module } = policy(dir), builders = new Map();
+  const check = (path, expected) => {
+    const file = join(dir, path);
+    if (!lstatSync(file).isFile()) throw new Error(`Expected a regular file at ${path}`);
+    return reviewed(path, readFileSync(file), expected);
+  };
+  check(modulePath, module);
+  for (const [handle, pin] of Object.entries(characters)) {
+    const file = handle + ".js";
+    builders.set(file, check("characters/" + file, pin.voxel).toString("utf8"));
+    check("ooga-chat/art/" + handle.toLowerCase() + ".png", pin.portrait);
+  }
+  return builders;
+};
 
 export const fallbackFiles = (repos) => {
+  const { characters: approved, module, sources } = policy(src);
   const locations = new Map(), files = new Map(), fits = [];
   for (const repo of repos) {
     const manifest = parseManifest(readFileSync(join(repo, "ooga.json"), "utf8"));
@@ -27,14 +62,8 @@ export const fallbackFiles = (repos) => {
   for (const [handle, pin] of Object.entries(approved)) {
     const dir = locations.get(handle), source = sources[handle];
     if (!dir) throw new Error(`Missing personal checkout for ${handle}`);
-    if (source?.ownerId !== pin.ownerId || source.repositoryId !== pin.repositoryId)
-      throw new Error(`Unreviewed owner for ${handle}`);
     const name = handle.toLowerCase(), login = source.repository.split("/")[0].toLowerCase();
-    const reviewed = (key, bytes) => {
-      const hash = sha(bytes);
-      if (hash !== pin[key]) throw new Error(`${handle} ${key} needs review (sha256 ${hash})`);
-      return bytes;
-    };
+    const asset = (key, path) => reviewed(handle + " " + key, readFileSync(join(dir, path)), pin[key]);
     const text = readFileSync(join(dir, "character.json"), "utf8"), problem = checkBaked(text);
     if (problem) throw new Error(`${handle} ${problem}`);
     const { character, made } = JSON.parse(text);
@@ -43,15 +72,15 @@ export const fallbackFiles = (repos) => {
       throw new Error(`Wrong owner or stale bake for ${handle}`);
     // A new live body may use a different fit or no shell at all. Never derive
     // the old body's pose from the latest revision of the owner's repository.
-    const shell = JSON.parse(reviewed("shell", readFileSync(join(dir, "legacy", "shell.json"))));
-    const crown = JSON.parse(reviewed("crown", readFileSync(join(dir, "legacy", "fit.json"))));
+    const shell = JSON.parse(asset("shell", "legacy/shell.json"));
+    const crown = JSON.parse(asset("crown", "legacy/fit.json"));
     const portrait = "art/" + name + ".png";
-    files.set("characters/" + handle + ".js", reviewed("voxel", readFileSync(join(dir, "legacy", "voxel.js"))));
-    files.set("ooga-chat/" + portrait, reviewed("portrait", readFileSync(join(dir, "portrait.png"))));
+    files.set("characters/" + handle + ".js", asset("voxel", "legacy/voxel.js"));
+    files.set("ooga-chat/" + portrait, asset("portrait", "portrait.png"));
     fits.push([name, { portrait, helmetMinimum: pin.helmetMinimum, reviewedBody: pin.reviewedBody, crown, digest: pin.digest, shell }]);
   }
   // Keep literal local art paths visible to the standalone Chat asset hasher.
-  files.set("js/character-fits.js", Buffer.from(`// Generated by scripts/character-fallbacks.mjs from reviewed personal files.
+  files.set(modulePath, reviewed(modulePath, Buffer.from(`// Generated by scripts/character-fallbacks.mjs from reviewed personal files.
 // Only the matching pre-profile bake uses the archived shell.
 (() => {
   "use strict";
@@ -59,7 +88,7 @@ export const fallbackFiles = (repos) => {
   const BL = scope.BL = scope.BL || {};
   BL.characterFits = new Map(${JSON.stringify(fits, null, 2).replaceAll("\n", "\n  ")});
 })();
-`));
+`), module));
   return files;
 };
 

@@ -308,7 +308,10 @@ For an offline update, review the exact assets and the baked shell first.
 repository IDs, minimum helmet size, wardrobe permission and the digest
 of the old body that needs the compatibility fit. The asset pins cover the
 raw file bytes of each reviewed file, including `legacy/shell.json`.
-The importer reads local files, checks the manifest, ownership, bake, source
+The module pin covers the exact generated `character-fits.js` bytes.
+Every build checks the island's builder, Chat portrait, generated module and
+ownership records before bundling. Review any pin changes independently
+from the submitted assets. The importer reads local files, checks the manifest, ownership, bake, source
 hash and all pins before writing anything. It never evaluates personal code.
 
 ```sh
@@ -324,6 +327,15 @@ copies and require no other checkout. The shell pin freezes the fit of
 the old body. A new live bake supplies its own measurements independently.
 Deploy readers that understand new settings before publishing a body using them.
 Do not advance the compatibility pin for routine changes to a live body.
+
+### Local authoring with a reviewed fallback
+
+Keep the reviewed builder in place. In a separate local island checkout,
+run `npm run build`, then `node scripts/characters.mjs --author <handle> <own-source.js>`.
+This replaces that character in the ignored source preview bundle and omits
+its previous bake. Only use your own trusted JavaScript. Run the usual
+`npm run character:bake -- <handle> <out.json>` and finish with `npm run build`
+to restore the normal preview. CI cannot use the author command.
 
 ## Personal movements
 

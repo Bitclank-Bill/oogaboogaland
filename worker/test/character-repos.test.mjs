@@ -5,7 +5,10 @@ import { memoryD1 } from "./cloudflare-host.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { verifyFallbacks } from "../../scripts/character-fallbacks.mjs";
 import { gunzipSync } from "node:zlib";
 
 const { syncRepository, syncOnVisit, sweepRepositories, handleCharacterRepos } = await import("../src/character-repos.js");
@@ -52,6 +55,27 @@ const setup = (t) => {
   const env = { DB, CHARACTER_REPOS: "1", ROOM: { getByName: name => ({ charactersPublished: async changes => told.push({ name, changes }) }) } };
   return { DB, env, gh, told, me: { id: 100, login: "w-s-bitcoin" } };
 };
+
+test("rule: builds accept only the approved offline cast, without a personal checkout", t => {
+  const root = mkdtempSync(join(tmpdir(), "ooga-fallback-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const paths = ["character-fallbacks.json", "characters-baked/sources.json", "js/character-fits.js"];
+  const { characters } = JSON.parse(readFileSync(new URL("../../src/character-fallbacks.json", import.meta.url)));
+  for (const handle of Object.keys(characters)) paths.push("characters/" + handle + ".js", "ooga-chat/art/" + handle.toLowerCase() + ".png");
+  for (const path of paths) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    copyFileSync(new URL("../../src/" + path, import.meta.url), join(root, path));
+  }
+  assert.deepEqual(verifyFallbacks(root), verifyFallbacks());
+  for (const path of paths.slice(2)) {
+    const file = join(root, path), original = readFileSync(file);
+    writeFileSync(file, Buffer.concat([original, Buffer.from(" ")]));
+    assert.throws(() => verifyFallbacks(root), /needs review/, path);
+    writeFileSync(file, original);
+  }
+  writeFileSync(join(root, paths[1]), "{}");
+  assert.throws(() => verifyFallbacks(root), /Unreviewed owner/);
+});
 
 test("character repos: <login>/ooga-characters is found by itself and publishes its baked character by digest and tells the room", async (t) => {
   const { DB, env, gh, told, me } = setup(t);

@@ -1,13 +1,16 @@
 {
-  "w-s-bitcoin": {
-    "ownerId": 95375789,
-    "repositoryId": 1487313291,
-    "reviewedBody": true,
-    "helmetMinimum": 100,
-    "digest": "f04cf7acac99d65a27aaa66159b8bc14cf30c47f643a19b8d0c0eeb41c09cf31",
-    "voxel": "06a22de97b06dfe08d939f08fc9fc265c61922299ec8c5a664c075169138a84b",
-    "portrait": "c6d446df85020dced15bb89e0b09d5d4d8845abda95c32996edf19bd97d2d52a",
-    "crown": "2875153080a75aaab4ae432f507f0aaca88515c341e4a2132ee2763fe2509f7f",
-    "shell": "9fc40db40457a257209d6a63f278945e8ee6019f1aa284b030ef99f369af4f5b"
+  "module": "ba2b25a6a2b4feb9901e881937fc1d2ab4fca0f418b93594990b5319e9a8439b",
+  "characters": {
+    "w-s-bitcoin": {
+      "ownerId": 95375789,
+      "repositoryId": 1487313291,
+      "reviewedBody": true,
+      "helmetMinimum": 100,
+      "digest": "f04cf7acac99d65a27aaa66159b8bc14cf30c47f643a19b8d0c0eeb41c09cf31",
+      "voxel": "06a22de97b06dfe08d939f08fc9fc265c61922299ec8c5a664c075169138a84b",
+      "portrait": "c6d446df85020dced15bb89e0b09d5d4d8845abda95c32996edf19bd97d2d52a",
+      "crown": "2875153080a75aaab4ae432f507f0aaca88515c341e4a2132ee2763fe2509f7f",
+      "shell": "9fc40db40457a257209d6a63f278945e8ee6019f1aa284b030ef99f369af4f5b"
+    }
   }
 }
