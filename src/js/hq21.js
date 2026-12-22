@@ -10,7 +10,7 @@
   const modelToWorld = mat4.create(), clip = mat4.create(), eye = {x:0,y:0,z:0};
   const blocks = [], seats = [];
   let root, room, camera, headquarters, solidProps, bed, original, crew;
-  let gate, art, loading, model, pass, context, waitForDraw, terminal, desk;
+  let gate, art, loading, model, pass, context, waitForDraw, terminal, desk, screen;
   let ready=false, approaching=false, inside=false, coldTime=0, waiting=0, failed=false;
   const load = async () => {
     const token = loading = {};
@@ -92,7 +92,8 @@
     // Use the fixed HQ bench interaction. The movable lounge chairs have their own drag and ownership system.
     const at = (x,z) => ({x:room.x+x*modelToWorld[0]+z*modelToWorld[8],
       z:room.z+x*modelToWorld[2]+z*modelToWorld[10]});
-    const fire=at(2.58,model.hearth);
+    const fire=at(model.fireX,model.hearth);
+    screen=at(-2.431,1.826);
     for (const {x,z,a,adult,angle,seatY,aisle} of model.chairs) {
       const front=adult ? .122 : .065*a;
       const centre=at(x+front*Math.cos(angle),z-front*Math.sin(angle));
@@ -104,10 +105,35 @@
         viewFocus:at(x,z+(adult ? .39 : -.34)),
         y:position.y+seatY, floor:room.floor,
         ry:Math.atan2(fire.x-centre.x,fire.z-centre.z), seatFront:.461*a-front,
-        walkAt:at(aisle,z), sitter:null
+        // Step out opposite the gap between the chairs, clear of the tall backrest.
+        walkAt:adult ? at(-.45,model.hearth+.12) : at(aisle,z), sitter:null
       });
     }
     hq.seats.push(...seats);
+  };
+  // The screen and the chairs share an aisle. Check reach at the approach
+  // points, but aim at the furniture itself from the player's feet.
+  const alignment = (target,x,z,fx,fz) => {
+    const dx=target.x-x,dz=target.z-z;
+    return (fx*dx+fz*dz)/Math.hypot(dx,dz);
+  };
+  const nearby = (x,feet,z,reach) => {
+    if (!inside || !ready || Math.abs(feet-room.floor)>=.7) return null;
+    if (desk?.action.reading) return desk.action;
+    const fx=camera.target.x-camera.position.x,fz=camera.target.z-camera.position.z;
+    let best=.5*Math.hypot(fx,fz), action=null;
+    if (desk) {
+      const score=alignment(screen,x,z,fx,fz);
+      if (score>best) { best=score; action=desk.action; }
+    }
+    for (const seat of seats) {
+      if (seat.busy || seat.sitter) continue;
+      const limit=desk && seat.adult ? reach : Math.min(reach,1.5);
+      if ((seat.sitFrom.x-x)**2+(seat.sitFrom.z-z)**2>=limit*limit) continue;
+      const score=alignment(seat,x,z,fx,fz);
+      if (score>best) { best=score; action=seat; }
+    }
+    return action;
   };
   // The jointed sleeves sit on the two curved rails, 49 cm
   // either side of the cushion. The wrists fall just beyond the rounded ends.
@@ -160,7 +186,7 @@
         try { terminal=pass.enter(); }
         catch { return fallback(); }
       }
-      desk=ready && actor && x> -1.78 && x< -1.02 && Math.abs(z-1.75)<.91 ? terminal : null;
+      desk=ready && actor && x> -1.78 && x<.25 && Math.abs(z-1.75)<1.1 ? terminal : null;
       terminal.step(dt,desk && actor.hop<.03 && !actor.camp?.seat ? actor : null,x/fit.x,z/fit.z);
     } else if (terminal) leaveDesk();
     // The bed cat stands in for the owner's follower. The crew restores normal
@@ -233,7 +259,7 @@
 
   const reset = () => {
     gate?.dispose();
-    gate=loading=art=null;
+    gate=loading=art=screen=null;
     approaching=inside=false;
     coldTime=waiting=0;
     release();
@@ -259,6 +285,23 @@
     root=camera=room=headquarters=solidProps=bed=crew=null;
     failed=false;
   };
-  const deskView = size => { if (terminal) terminal.view(camera,size); };
-  BL.hq21 = {sit,step,draw,release,leave,deskView,get desk() { return desk; }};
+  const deskView = (size,pilot) => {
+    if (!terminal) return;
+    // Backing out of the armchair can put the orbit behind the desk wall.
+    // Bring the eye along the sightline without changing the chosen orbit.
+    if (pilot.view==="orbit" && !pilot.looking) {
+      const p=camera.position,t=camera.target;
+      const limit=-2.46*fit.x;
+      const x=(p.x-room.x)*modelToWorld[0]+(p.z-room.z)*modelToWorld[2];
+      if (x<limit) {
+        const tx=(t.x-room.x)*modelToWorld[0]+(t.z-room.z)*modelToWorld[2];
+        if (tx>limit) {
+          const f=(limit-x)/(tx-x);
+          p.x+=(t.x-p.x)*f; p.y+=(t.y-p.y)*f; p.z+=(t.z-p.z)*f;
+        }
+      }
+    }
+    terminal.view(camera,size);
+  };
+  BL.hq21 = {nearby,sit,step,draw,release,leave,deskView,get desk() { return desk; }};
 })();

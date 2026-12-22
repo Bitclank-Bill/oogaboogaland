@@ -371,11 +371,11 @@ HQ 21 has a built-in fireside interior on WebGL for an active permanent claim
 without a preset. While you are inside, the computer continuously types the
 code that builds the room, its furnishings, the door and the animated details.
 It stops updating at the doorway and jumps to the current line on return.
-Visitors can sit in either chair or walk up to the desk and press Space
-(tap READ) for a closer look over their shoulder. Move or press Space again
-(tap BACK) to return without interrupting the typing. The assigned Ooga
-sleeps on the flat pillow on the right side of the bed. Weapons stay out of
-sight until the Ooga wakes.
+From the aisle, face a chair and press Space (tap SIT) to sit, or face
+the computer and press Space (tap WATCH) for a closer look over your shoulder.
+Move or press Space again (tap BACK) to return without interrupting the
+typing. The assigned Ooga sleeps on the flat pillow on the right side of
+the bed. Weapons stay out of sight until the Ooga wakes.
 Canvas and failed loads keep the ordinary room.
 
 Only when every eligible bedroom has a permanent claim can an inactive room

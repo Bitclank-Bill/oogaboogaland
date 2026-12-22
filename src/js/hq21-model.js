@@ -403,66 +403,67 @@ window.BL.hq21Model = doorZ => {
   section(.18);
   // Cream earthenware arch, limewashed hood and a hand-painted tile frieze.
   const hearth=2.34,ivory="#f7e6c9",buff="#e1bf97",sienna="#ae5837";
-  // Keep the dark lining inside the jambs. Bury rear bevels beyond the mortar at x=3.005.
-  box(2.954,.92,hearth,.062,1.46,1.54,"#251914",brick);
+  // Recess the arch and grate against the brick face at x=2.98. Keep a deeper shelf for the mantel pieces.
+  const fireFront=2.78,lip=fireFront-.165,fireX=fireFront+.07,lanternX=2.735;
+  box(2.966,.92,hearth,.032,1.46,1.54,"#251914",brick);
   const surround=(front,y,z,h,d,c,m,b)=>box((front+3.035)/2,y,z,3.035-front,h,d,c,m,b);
-  surround(2.272,.103,hearth,.172,2.48,buff,clay,.025);
-  for(let i=-5;i<=5;i++)surround(2.235,.207,hearth+.232*i,.065,.23,i%2?ivory:"#efd8b7",clay,.011);
+  surround(lip+.037,.103,hearth,.172,2.48,buff,clay,.025);
+  for(let i=-5;i<=5;i++)surround(lip,.207,hearth+.232*i,.065,.23,i%2?ivory:"#efd8b7",clay,.011);
   for(const s of [-1,1]){
-    surround(2.457,1.004,hearth+s*.885,1.54,.47,ivory,clay,.022);
-    for(let i=0;i<3;i++)box(2.66,.33+.18*i,hearth+s*.718,.53,.178,.15,i%2?ivory:"#eed4ae",clay,.005);
-    box(2.621,.765,hearth+s*.724,.537,.055,.204,buff,clay,.009);
-    box(2.626,.326,hearth+s*.962,.476,.167,.385,ivory,clay,.016);
+    surround(fireFront+.057,1.004,hearth+s*.885,1.54,.47,ivory,clay,.022);
+    for(let i=0;i<3;i++)box(2.865,.33+.18*i,hearth+s*.718,.18,.178,.15,i%2?ivory:"#eed4ae",clay,.005);
+    box(2.845,.765,hearth+s*.724,.225,.055,.204,buff,clay,.009);
+    box(2.855,.326,hearth+s*.962,.174,.167,.385,ivory,clay,.016);
   }
-  surface(52,1,(u,v)=>[2.46,1.77*v+(1-v)*(.78+.65*sin(pi*u)),hearth+.674*cos(pi*u)],ivory,clay,false);
+  surface(52,1,(u,v)=>[fireFront+.06,1.77*v+(1-v)*(.78+.65*sin(pi*u)),hearth+.674*cos(pi*u)],ivory,clay,false);
   function archPiece(t,end,r,R,x,c){
     const at=(a,b)=>[b*cos(a),.78+b*sin(a)];
-    const g=M.prism([at(t,r),at(t,R),at(end,R),at(end,r)],2.935-x,c);
-    put(M.moved(M.turnedY(g,-pi/2),(x+2.935)/2,0,hearth),clay);
+    const g=M.prism([at(t,r),at(t,R),at(end,R),at(end,r)],2.96-x,c);
+    put(M.moved(M.turnedY(g,-pi/2),(x+2.96)/2,0,hearth),clay);
   }
   for(let i=0;i<15;i++){
     const t=i*pi/15,end=(i+1)*pi/15;
-    archPiece(t,end,.645,.797,2.41,buff);
-    archPiece(t+.004,end-.004,i===7?.618:.644,.79,i===7?2.35:2.394,[ivory,"#edd1a8","#f7e0bd"][i%3]);
+    archPiece(t,end,.645,.797,fireFront+.01,buff);
+    archPiece(t+.004,end-.004,i===7?.618:.644,.79,fireFront-(i===7?.05:.006),[ivory,"#edd1a8","#f7e0bd"][i%3]);
   }
-  surround(2.395,1.602,hearth,.052,2.302,sienna,clay,.012);
-  for(let i=-6;i<=6;i++)surround(2.39,1.712,hearth+i*.174,.17,.17,ivory,tile,.006);
-  surround(2.3115,1.837,hearth,.089,2.472,buff,clay,.016);
-  surround(2.2465,1.912,hearth,.09,2.634,ivory,clay,.021);
+  surround(fireFront-.005,1.602,hearth,.052,2.302,sienna,clay,.012);
+  for(let i=-6;i<=6;i++)surround(fireFront-.01,1.712,hearth+i*.174,.17,.17,ivory,tile,.006);
+  surround(2.625,1.837,hearth,.089,2.472,buff,clay,.016);
+  surround(2.54,1.912,hearth,.09,2.634,ivory,clay,.021);
   // Stop inside the wall beam (3.84–4.14), keeping the visible rings in place.
   surface(52,22,(u,v)=>{
     v*=22/26;
     const w=(1-v)**3,k=cos(pi*u);
-    return [2.99-(.19+.144*w)*sin(pi*u)**.48,1.95+2.29*v,hearth+(.51+.564*w)*Math.sign(k)*Math.abs(k)**.48];
+    return [2.99-(.075+.05*w)*sin(pi*u)**.48,1.95+2.29*v,hearth+(.51+.564*w)*Math.sign(k)*Math.abs(k)**.48];
   },ivory,clay);
   // Oak logs on a wrought iron grate.
-  for(let i=-3;i<=3;i++)beam([2.415,.436,hearth+.146*i],[2.84,.287,hearth+.146*i],.029,metal,iron);
-  box(2.446,.347,hearth,.045,.044,1.06,metal,iron,.006);
+  for(let i=-3;i<=3;i++)beam([fireFront+.015,.436,hearth+.146*i],[2.925,.287,hearth+.146*i],.029,metal,iron);
+  box(fireFront+.026,.347,hearth,.045,.044,1.06,metal,iron,.006);
   for(const s of [-1,1]){
-    box(2.454,.356,hearth+s*.491,.043,.24,.043,metal,iron,.006);
-    beam([2.571,.38+s*.042,1.852],[2.702,.41-s*.044,2.84],.113,"#402521");
+    box(fireFront+.034,.356,hearth+s*.491,.043,.24,.043,metal,iron,.006);
+    beam([fireX-.015,.38+s*.042,1.852],[fireX+.026,.41-s*.044,2.84],.098,"#402521");
   }
   for(let i=0;i<25;i++){
-    const z=hearth+(rand()-.5)*.9,x=2.56+rand()*.18,h=.107+rand()*.308;
+    const z=hearth+(rand()-.5)*.9,x=fireX+(rand()-.5)*.056,h=.107+rand()*.308;
     surface(10,10,(u,t)=>{
       const r=.073*(1-t)*(.98+.32*sin(pi*2*t));
-      return [x+r*cos(2*pi*u),.391+h*t,z+r*sin(2*pi*u)+.032*t*sin(7*t+i)];
+      return [x+.72*r*cos(2*pi*u),.391+h*t,z+r*sin(2*pi*u)+.032*t*sin(7*t+i)];
     },"#ff86"+(32+i).toString(16),fire);
   }
   // The tiled lip is a low step. Only the firebox and jambs block a walker.
-  obstacle(2.7,hearth,.6,2.24);
-  hits.push([2.235,2.4,hearth-1.275,hearth+1.275,.24]);
+  hits.push([fireFront,3,hearth-1.12,hearth+1.12]);
+  hits.push([lip,fireFront,hearth-1.275,hearth+1.275,.24]);
   // A model lighthouse with a lantern room on the mantel.
-  lathe(2.599,1.957,2.33,[[.135,0],[.139,.045],[.112,.047],[.078,.487],[.127,.51],[.127,.54],[0,.54]],cream,brick);
-  for(let j=0;j<2;j++)lathe(2.599,2.09+.192*j,2.33,[[.11-.014*j,0],[.105-.014*j,.085]],"#9e3824",brick);
-  lathe(2.599,2.499,2.33,[[.078,0],[.078,.135]],"#ffda71",fire);
-  lathe(2.599,2.631,2.33,[[.118,0],[.119,.026],[.018,.101],[0,.168]],metal,iron);
-  for(let i=0;i<9;i++)oval(2.511,2.0,1.336+i*.091,.067,.044,.045,i%2?"#776c59":"#b7ab91",brick,i,12);
-  lantern(2.54,1.957,3.25);
+  lathe(2.71,1.957,2.33,[[.135,0],[.139,.045],[.112,.047],[.078,.487],[.127,.51],[.127,.54],[0,.54]],cream,brick);
+  for(let j=0;j<2;j++)lathe(2.71,2.09+.192*j,2.33,[[.11-.014*j,0],[.105-.014*j,.085]],"#9e3824",brick);
+  lathe(2.71,2.499,2.33,[[.078,0],[.078,.135]],"#ffda71",fire);
+  lathe(2.71,2.631,2.33,[[.118,0],[.119,.026],[.018,.101],[0,.168]],metal,iron);
+  for(let i=0;i<9;i++)oval(2.69,2.0,1.336+i*.091,.067,.044,.045,i%2?"#776c59":"#b7ab91",brick,i,12);
+  lantern(lanternX,1.957,3.25);
   // Build each chair in its own frame. Derive the walk block from the rotated woodwork.
   const chairs=[];
   function chair(x,z,a,adult){
-    const angle=Math.atan2(z-hearth,2.58-x);
+    const angle=Math.atan2(z-hearth,fireX-x);
     const base=adult ? 1.02 : a;
     const seatY=.028+.539*base;
     let top=0;
@@ -507,17 +508,18 @@ window.BL.hq21Model = doorZ => {
     chairs.push({x,z,a,adult,angle,seatY,aisle:left-.44});
     hits.push([left,right,near,far,top]);
   }
-  const rugHalf=1.87;
-  chair(.91,hearth-1.05,1.16,true);
-  chair(.97,hearth+.94,.578,false);
+  // Keep the walking gap in front of each chair and pull the rug out of the aisle.
+  chair(fireFront-1.51,hearth-1.05,1.16,true);
+  chair(fireFront-1.45,hearth+.94,.578,false);
+  const rugHalf=1.87,rugX=1.636,rugWidth=2.36;
   section();
-  box(1.456,.018,hearth,2.72,.023,2*rugHalf,"#803731",cloth,.006);
+  box(rugX,.018,hearth,rugWidth,.023,2*rugHalf,"#803731",cloth,.006);
   for(const s of [-1,1])for(const v of [.045,.1,.21]){
-    box(1.456,.031,hearth+s*(rugHalf-v),2.72-v*2,.003,.026,"#cea16c",cloth);
-    box(1.456+s*(1.36-v),.031,hearth,.025,.003,2*(rugHalf-v),"#cea16c",cloth);
+    box(rugX,.031,hearth+s*(rugHalf-v),rugWidth-v*2,.003,.026,"#cea16c",cloth);
+    box(rugX+s*(rugWidth/2-v),.031,hearth,.025,.003,2*(rugHalf-v),"#cea16c",cloth);
   }
   for(let i=0;i<5;i++)for(const s of [-1,1])for(const t of [-1,1])
-    beam([1.456+s*(.23+i*.16),.034,hearth],[1.456,.034,hearth+t*(.21+i*.15)],.009,"#cca16b",cloth);
+    beam([rugX+s*(.23+i*.16),.034,hearth],[rugX,.034,hearth+t*(.21+i*.15)],.009,"#cca16b",cloth);
   section();
   // Writing desk. A framed sunset hangs on the right post.
   box(-2.445,.783,1.857,.881,.092,2.426,honey,wood,.016);
@@ -584,7 +586,7 @@ window.BL.hq21Model = doorZ => {
   obstacle(-2.715,-.724,.53,1.244);
   // Match the solid sides to the two posts either side of the clear aisle.
   for(const sign of [-1,1])hits.push([sign*(jamb+.04)-.12,sign*(jamb+.04)+.12,start,doorZ,4.2]);
-  return {parts,hits,hearth,chairs,tail,catHead,sections,patch,masonry,jamb,pillow};
+  return {parts,hits,hearth,fireX,lanternX,chairs,tail,catHead,sections,patch,masonry,jamb,pillow};
 };
 window.BL.hq21Pass = (gl,model,image,patio,fromEye,applyView,modelToWorld) => {
   "use strict";
@@ -790,8 +792,8 @@ void main(){
  }else if(m==2)base*=.57+.27*g+.35*noise(uv*38.)+.16*noise(uv*8.);
  else if(m==3||m==6)base*=.82+.34*g;
  vec3 warm=vec3(1.,.58,.27);
- float fires=lamp(vec3(2.34,.68,2.34),N,1.6)*2.14+lamp(vec3(-2.46,1.12,2.67),N,5.)*1.63
-   +lamp(vec3(.915,1.02,-3.65),N,4.5)*2.14+lamp(vec3(2.54,2.26,3.25),N,6.)*1.6;
+ float fires=lamp(vec3(${model.fireX-.13},.68,${hearth}),N,1.6)*2.14+lamp(vec3(-2.46,1.12,2.67),N,5.)*1.63
+   +lamp(vec3(.915,1.02,-3.65),N,4.5)*2.14+lamp(vec3(${model.lanternX},2.26,3.25),N,6.)*1.6;
  float sun=lamp(vec3(0.,2.41,-3.95),N,.26);
  float lake=lamp(vec3(2.52,2.31,-2.18),N,.28);
  vec3 light=vec3(.36,.307,.278)+vec3(.23,.214,.179)*day+max(N.y,0.)*.16

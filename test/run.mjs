@@ -24019,15 +24019,15 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     const stable = seats().length === 2;
     const pillow = bed.sleep !== sleep && bed.sleep.pillowZ > sleep.pillowZ && bed.sleep.pillowTop === bed.collisionBoxes[10];
     const room = bed.room, pet = player.pet;
-    const visit = at => {
-      B.pilot.navigate({ position: { x: at.x, y: room.floor, z: at.z }, yaw: -room.angle, pitch: .2, dist: 3 });
+    const visit = (at, turn = 0) => {
+      B.pilot.navigate({ position: { x: at.x, y: room.floor, z: at.z }, yaw: -room.angle + turn, pitch: .2, dist: 3 });
       B.advance(.2, 1 / 30);
       return pet.node.visible;
     };
     const companion = !pet.node.visible && visit(room.approach) && !visit(room);
     const c = Math.cos(-room.angle), s = Math.sin(-room.angle);
     const atDesk = { x: room.x - 1.4*c + 1.75*s, z: room.z + 1.4*s + 1.75*c };
-    visit(atDesk);
+    visit(atDesk, Math.PI/2);
     // Seats are registered before the GPU fence opens the door and enables the desk.
     for (let i = 0; i < 120 && !BL.hq21.desk; i++) {
       await new Promise(resolve => setTimeout(resolve, 40));
@@ -24041,6 +24041,23 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     const position = () => desk.cursor[1]*desk.atlas.width + desk.cursor[0];
     const arrival = desk && position();
     const running = desk && !desk.action.reading && arrival > 0;
+    // Same spot, opposite views. The hint and Space must agree in both directions.
+    const hint = document.getElementById("hint");
+    visit(atDesk, -Math.PI/2);
+    const insideWall = (camera.position.x-room.x)*c - (camera.position.z-room.z)*s > -2.6;
+    const sit = !hint.hidden && hint.textContent.includes("armchair");
+    press();
+    const seated = sit && player.camp.seat?.hearthChair === "armchair" && !desk.action.reading;
+    const fire = player.camp.seat?.fire;
+    press();
+    const stood = !player.camp.seat;
+    // Standing up used to put the tall backrest between the player's eyes and the fire.
+    // Stop just in front of the grate, which is itself solid.
+    const spot = player.root.position;
+    const clearView = stood && !!fire && B.headquarters.solids.props.segmentClear(
+      spot.x, room.floor + player.headOffset, spot.z, fire.x - .35*c, room.floor + .68, fire.z + .35*s, .025, .05);
+    visit(atDesk, Math.PI/2);
+    const watch = seated && stood && !hint.hidden && hint.textContent.includes("watch the computer");
     press(); B.advance(1.5, 1/30);
     const shoulder = player.parts.armL;
     const behind = (camera.position.x-room.x)*c - (camera.position.z-room.z)*s;
@@ -24071,7 +24088,7 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     const exit = desk.cursor.slice(), lastPage = desk.revision;
     B.advance(2, 1/30);
     const idle = !BL.hq21.desk && desk.revision === lastPage && exit.every((v,i) => v === desk.cursor[i]);
-    visit(atDesk);
+    visit(atDesk, Math.PI/2);
     const resumed = BL.hq21.desk === desk && !desk.action.reading;
     const returned = position();
     B.advance(2, 1/30);
@@ -24091,7 +24108,7 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     const weapons = stowed && woke && club.parent !== player.sleepWeapons && gun.parent !== player.sleepWeapons
       && club.visible === carried[0] && gun.visible === carried[1] && player.weapon.selectedSlot === carried[2];
     await claim([]);
-    return { paired, assigned, stable, pillow, companion, terminal, outside, skipped, weapons, restored: pet.node.visible && !seats().length && !bed.privateRoom && bed.sleep === sleep && bed.collisionBoxes === boxes
+    return { paired, assigned, stable, pillow, companion, insideWall, watch, clearView, terminal, outside, skipped, weapons, restored: pet.node.visible && !seats().length && !bed.privateRoom && bed.sleep === sleep && bed.collisionBoxes === boxes
       && B.headquarters.solids.props.stats.nodes === count };
   })()`);
   record("hub hosted hearth: a hold stays plain, one download gives the claimant a double bed, two seats and a working terminal, the companion hides only inside and removal restores the room",

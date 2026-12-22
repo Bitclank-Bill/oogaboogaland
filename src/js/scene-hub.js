@@ -7095,11 +7095,12 @@
       }
     }
     if (player && player.hop < 0.03 && player.hopV <= 0 && headquarters) {
-      if (BL.hq21.desk) return BL.hq21.desk.action;
+      const fireside = BL.hq21.nearby(x, y - 1.1, z, reach);
+      if (fireside) return fireside;
       let nearest = null, distance = Math.min(reach, 1.5) ** 2;
       for (const seat of headquarters.seats) {
-        const target = seat.sitFrom || seat;
-        const d = (x - target.x) ** 2 + (z - target.z) ** 2;
+        if (seat.hearthChair) continue;
+        const d = (x - seat.x) ** 2 + (z - seat.z) ** 2;
         if (!seat.busy && !seat.sitter && d < distance && Math.abs(y - 1.1 - seat.floor) < 0.7) { nearest = seat; distance = d; }
       }
       if (nearest) return nearest;
@@ -7887,6 +7888,8 @@
     const recovering = !!(player && player.jetRecovering);
     if (action === matrixControl.promptAction && player === matrixControl.promptPlayer && equipped === matrixControl.promptJet && recovering === matrixControl.promptRecovering) return;
     const hadPlayerPrompt = matrixControl.promptAction && matrixControl.promptPlayer;
+    const previous = matrixControl.promptAction;
+    if (!action && (previous === STAND_ACTION || previous?.hearthChair || previous?.kind === "hq-terminal")) hud.hideHint();
     matrixControl.promptAction = action;
     matrixControl.promptPlayer = player;
     matrixControl.promptJet = equipped;
@@ -7920,8 +7923,8 @@
         hud.setAct("SIT");
       } else if (action.kind === "hq-terminal") {
         if (action.reading) hud.hideHint();
-        else hud.hint((COARSE ? "Tap READ" : "Press Space") + " to read the computer screen");
-        hud.setAct(action.reading ? "BACK" : "READ");
+        else hud.hint((COARSE ? "Tap WATCH" : "Press Space") + " to watch the computer");
+        hud.setAct(action.reading ? "BACK" : "WATCH");
       } else if (action.hearthChair) {
         hud.hint((COARSE ? "Tap SIT" : "Press Space") + " to sit in the " + action.hearthChair);
         hud.setAct("SIT");
@@ -9370,7 +9373,7 @@
     else if (clankerPlay.active) clankerPlay.update(dt);
     else if (!deepCrossing && !cloudHopper?.fallView()) {
       pilot.update(dt);
-      BL.hq21.deskView(renderer.size);
+      BL.hq21.deskView(renderer.size, pilot);
     }
     bifrostWalk?.update(dt);
     // Flipside's world, turned over, turns the view the pilot or the fall has just set.
