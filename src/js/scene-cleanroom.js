@@ -212,6 +212,18 @@
     RENDER_OPTS.lightCount = LIGHTS.length;
   };
 
+  // The four slabs of the viewing deck leave the stair open to the hall roof.
+  const headCeiling = (x, z, feet) => {
+    if (z >= HALL.z1) return DECK.y + (z < copy.wide ? copy.h : copy.mouthH);
+    if (feet < LOCK.h && Math.abs(x) < LOCK.half && z > LOCK.z0 && z < LOCK.z1) {
+      const S = LOCK.shower;
+      return Math.abs(x) < S.half && z > S.z0 && z < S.z1 ? S.h : LOCK.h;
+    }
+    const under = DECK.y - DECK.slab;
+    if (feet < under && (Math.abs(x) >= HALL.x1 - DECK.w || z <= HALL.z0 + DECK.w || z >= DECK.lobby)) return under;
+    return HALL.h;
+  };
+
   // The floor an Ooga walks here (`cleanroomModels`): its ground, a step along it on foot, and the same in the air
   // without the floor within a step, so a jump clears nothing it should not.
   const groundFor = (x, z, feet) => CM.supportAt(x, z, feet);
@@ -425,7 +437,7 @@
     if (playerName) {
       // Keep the visitor's weapons and magazines across the doorway, as the hangar does.
       playerWorld = { level: 0, weapons: world.weapons, magazine: world.magazine };
-      const shared = { headCeiling: () => HALL.h, root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, viewYaw: 0, outsideActors, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT,
+      const shared = { headCeiling, root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, viewYaw: 0, outsideActors, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT,
         groundAt: groundFor, walkable: walkableFor, flyable: flyableFor, reloadPolicy, useNear: useStation };
       people = shared.crew = BL.crew.create(shared);
       world.weapons = playerWorld.weapons;

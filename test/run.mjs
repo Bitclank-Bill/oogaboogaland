@@ -32520,8 +32520,15 @@ const secretColdStorage = { name: "secret cold storage way", why: "rule: the por
     visits.every(({ at, flight, there }) => at.open && at.ooga === "portlandhodl" && flight.steps < 150 && there.scene === "poker" && there.ooga === "portlandhodl" && there.salon === -1
       && there.fromTube <= 0.5 && there.facing <= 0.3 && !there.intro), JSON.stringify(visits));
 } };
+// Regression: the hall roof let powered heads grow through decks and passages. Sample the limit the crew
+// hands to characterPower for a body at each spot, without moving the visitor or relying on their traits.
+const headLimits = (b, spots) => b.evaluate(`(${JSON.stringify(spots)}).map(([x, y, z]) =>
+  __ooga.crew.headCeiling({ powered: true, traits: { power: 20 }, baseY: 0, root: { position: { x, y, z } } }).toFixed(2))`);
 const arcadeWalking ={ name: "arcade walking", why: "rule: W A S D walk the visitor's Ooga their way on screen in Ooga Arcade, as they do on the island", run: async (b) => {
   const ooga = await walkKeys(b, "portlandhodl", 0, -1, [0, 2.2], 0.5);
+  const limits = await headLimits(b, [[0, 0, -20], [0, 3.2, -20], [25, 3.2, -20], [64, 3.2, -20], [10, 3.2, -30], [10, 3.2, -42]]);
+  record("arcade walking: powered heads fit under and on the mezzanine and in both passages, with open sky beyond",
+    limits.join() === "2.85,11.00,7.20,Infinity,7.20,Infinity", JSON.stringify(limits));
   record("arcade walking: W A S D walk the visitor's Ooga away, left, back and right on screen on the hall floor from two camera angles", allWalk(ooga), JSON.stringify(ooga));
 } };
 // In Ooga Arcade a walking jump carries on as on the island; the hall parks weapons; and from the
@@ -40749,6 +40756,9 @@ const CLEAN_OOGA = BILL, CLEAN_QUERY = `character=${CLEAN_OOGA}`;
 const cleanroomWalking = { name: "cleanroom walking", why: "rule: W A S D walk the visitor's Ooga their way on screen on the clean room's lab floor, where it carries no weapon", run: async (b) => {
   // The most open floor in the hall: the back of bay 01, before the cross aisle to bay 07, 4 m clear every way.
   const ooga = await walkKeys(b, CLEAN_OOGA, -0.3, -19.9, [0, 2.2], 0.5);
+  const limits = await headLimits(b, [[0, 0, 4], [0, 0, -4], [21, 0, -8], [21, 4.2, -8], [0, 0, -34], [0, 2, 11]]);
+  record("cleanroom walking: powered heads fit the airlock, shower and underside of the viewing deck, with full height on the deck and stair",
+    limits.join() === "3.20,2.70,3.88,11.00,3.88,11.00", JSON.stringify(limits));
   record("cleanroom walking: W A S D walk the visitor's Ooga away, left, back and right on screen on the lab floor from two camera angles", allWalk(ooga), JSON.stringify(ooga));
   record("cleanroom walking: the clean room leaves the Ooga with no weapon in hand, on its body or as a button", await b.evaluate(unarmedInPage("__ooga.pilot.player")));
   // The hall's sound: started by those keys with no cue to start it, and one made with the sound off starts as it comes back on.
