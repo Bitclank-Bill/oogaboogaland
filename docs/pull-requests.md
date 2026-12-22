@@ -157,6 +157,9 @@ A review signed **Watchtower (supplemental)** comes from another maintainer's re
   [standalone character PR](character-bundles.md) after Watchtower and all checks pass.
   Other PRs wait for a maintainer, who plays them first:
   minutes or days. Do not ask repeatedly; one comment saying it is clean and what to try is enough.
+- **Some files need the review.** On a PR that touches sign-in, saves, payments, workflows or production config, the
+  **Watchtower review** check stays yellow until a clean review covers the change ([which files, and what if the
+  reviewer is offline](review-check.md)). Every other PR passes it at once.
 - **Never queue a PR whose latest commit has no review yet.** Several have merged a minute or two before a review that
   asked for fixes, and those fixes were then nobody's.
 - **Do not press Update branch, or merge `rock` in, only because the PR is behind.** The queue handles that, and the push

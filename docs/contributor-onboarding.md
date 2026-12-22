@@ -49,8 +49,8 @@ used for identifying or authorizing an account.
 
 The deploy job remains read-only with checkout credentials disabled. It builds
 with the new files and uploads them with the page and refreshed jumbotron bake.
-The existing separate artifact job is the only job with `contents: write`; it
-commits those files and publishes the page. Its bot commit does not recursively reconcile.
+The separate artifact job (`site-artifact.yml`) is the only one with `contents: write`; it
+commits those files, has them tested by a read-only job, and publishes the page. Its bot commit does not recursively reconcile.
 A concurrent branch change can make that push fail safely; rerun the failed
 workflow after reviewing the newer branch, rather than force-pushing an artifact.
 
