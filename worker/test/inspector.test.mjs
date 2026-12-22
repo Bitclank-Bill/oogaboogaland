@@ -229,9 +229,9 @@ test("what the room relays to an Ooga Chat member's socket is counted too", asyn
 });
 
 test("nothing in the room's code writes to a socket but Room.send, so no send goes uncounted", () => {
-  // Other objects' sockets (the Audience, a game host, the Inspector, the World Map's WorldWatch) and the inspector's own
-  // browser page are not the room's.
-  const others = new Set(["audience.js", "audience-media.js", "game-host.js", "inspector.js", "inspect-page.js", "world-watch.js"]);
+  // Other objects' sockets (the Audience, a game host, the Inspector, the World Map's WorldWatch), the kick
+  // a closed venue answers with and the inspector's own browser page are not the room's.
+  const others = new Set(["audience.js", "audience-media.js", "game-host.js", "closed-game.js", "inspector.js", "inspect-page.js", "world-watch.js"]);
   const dir = new URL("../src/", import.meta.url), raw = [];
   for (const name of readdirSync(dir)) {
     if (!name.endsWith(".js") || others.has(name)) continue;

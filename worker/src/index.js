@@ -33,6 +33,7 @@ import { handleWorld, handleWorldLive } from "./world.js";
 import { handleTotems } from "./totems.js";
 import { handleRepoTotems } from "./repo-totems.js";
 import { GAME_KINDS, gameName } from "./games.js";
+import { closedGame } from "./closed-game.js";
 import { handleGameSummaries } from "./game-summaries.js";
 import { handleProfiles } from "./profiles.js";
 import { handleXLink } from "./x-link.js";
@@ -80,6 +81,7 @@ const handleGame = async (request, env, url, ctx) => {
   if (!fromSite(request, env.SITE_ORIGIN)) return text("Forbidden", 403);
   const [, , kind = "", venue = "", rest] = url.pathname.split("/");
   const name = rest === undefined ? gameName(kind, venue, env) : "";
+  if (!name && rest === undefined && GAME_KINDS.get(kind)?.closedVenues?.includes(venue)) return closedGame();
   if (!name || !env.GAMES) return text("No such game", 404);
   const found = await serviceSession(request, env);
   if (found instanceof Response) return found;
