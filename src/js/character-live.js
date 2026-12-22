@@ -20,9 +20,15 @@
   const observedRevision = handle => displayed.get(BL.characters.get(handle));
   const applyRow = (row, live = false) => {
     if (typeof row?.handle !== "string" || !BL.characters.get(row.handle) || !DIGEST.test(row.digest)) return;
-    const key = row.handle.toLowerCase();
+    const key = row.handle.toLowerCase(), prior = requested.get(key);
     visibility?.identify(row.handle, row.ownerKey);
     requested.set(key, row);
+    // A decision refresh can update the extras for a parked body but
+    // only a new digest or the next view warrants another download.
+    if (prior?.digest === row.digest && loads.isParked?.(BL.characters.get(key).handle) && !visibility?.hidden(key)) {
+      wanted.set(key, row.digest);
+      return;
+    }
     want(row.handle, row.digest, live);
   };
   const bindExtras = (key, current) => {
@@ -119,7 +125,9 @@
     if (!c) return;
     loads.cancel(c.handle, null);
     loading.delete(key);
-    wanted.set(key, null);
+    // A local choice must never enroll an otherwise unknown handle in
+    // the network refresh set. The full cast response still identifies it.
+    if (wanted.has(key) || requested.has(key) || visibility?.held(key)) wanted.set(key, null);
     if (c.filtered) return;
     if (c.baked) { motions.delete(c.baked); pets.delete(c.baked); }
     displayed.delete(c);
@@ -139,7 +147,7 @@
       for (const key of keys) if (!visibility.hidden(key)) {
         const own = original.get(key);
         if (own && !requested.has(key) && !visibility.held(key)) show(own.handle, own);
-        if (started && BL.characters.get(key)) ask(key);
+        if (started && wanted.has(key) && BL.characters.get(key)) ask(key);
       }
     }
     return true;
@@ -481,20 +489,20 @@
     }, 30000);
     const own = BL.net.ownCharacter();
     if (own && own.temporary) ask(own.handle);
-    for (const key of wanted.keys()) if (visibility?.blocked(key)) ask(key);
+    for (const key of wanted.keys()) if (visibility?.held(key)) ask(key);
     BL.net.subscribeCharacters((list) => {
       for (const row of list.slice(0, 8)) if (row && typeof row.handle === "string") {
         if (row.handle === BL.net.ownCharacter()?.handle) check++;
         if (!BL.characters.get(row.handle)) continue;
         const key = row.handle.toLowerCase();
         // The socket is a hint. It cannot authorise a body or lift a hold.
+        requested.set(key, { notice: true });
         if (!row.digest || visibility?.held(key)) stock(key);
         else {
           loads.cancel(BL.characters.get(key).handle, null);
           loading.delete(key);
           wanted.set(key, null);
         }
-        requested.set(key, { notice: true });
         ask(key);
       }
     });

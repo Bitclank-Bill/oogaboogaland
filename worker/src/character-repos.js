@@ -1008,6 +1008,7 @@ const handlePublished = async (request, env, url, ctx) => {
   }
   if (url.pathname === "/api/characters/published") {
     const key = motion ? MOVEMENT_LIST : LIST_KEY;
+    if (revisions && !(await spend())) return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
     const hit = !revisions && await caches.default.match(key);
     if (hit) return hit;
     const { results } = await env.DB.prepare(`SELECT ${columns} FROM character_published
@@ -1021,11 +1022,17 @@ const handlePublished = async (request, env, url, ctx) => {
   if (!(await spend())) return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
   const file = await visibleFile(env.DB, digest);
   if (!file) return json({ error: "not found" }, 404);
+  // Permission comes before conditional requests, including on edge hits.
+  const etag = '"' + digest + '"';
+  const match = request.headers.get("if-none-match");
+  if (match && match.split(",").some(tag => tag.trim() === "*" || tag.trim().replace(/^W\//, "") === etag))
+    return new Response(null, { status: 304, headers: { etag, "cache-control": FILE_CACHE } });
   const cache = new Request(`https://characters.invalid/published/${packed ? "pack" : "json"}/${digest}`);
   const hit = await caches.default.match(cache);
   if (hit) {
     const response = new Response(hit.body, hit);
     response.headers.set("cache-control", FILE_CACHE);
+    response.headers.set("etag", etag);
     return response;
   }
   const row = await file.first();
@@ -1042,7 +1049,7 @@ const handlePublished = async (request, env, url, ctx) => {
   // that would not unpack to the same bytes has no packed copy, and its JSON answers there too.
   const whole = packed ? await new Response(jsonBody).json() : null, small = whole && baked.pack(whole);
   const reply = new Response(small ? await gzip(small) : whole ? JSON.stringify(whole) : jsonBody, { headers: { "content-type": small ? "application/octet-stream" : "application/json; charset=utf-8",
-    "cache-control": FILE_CACHE, "x-content-type-options": "nosniff" } });
+    etag, "cache-control": FILE_CACHE, "x-content-type-options": "nosniff" } });
   // A day at the edge, not for good, so one a moderator took off the island is soon nowhere on it.
   const held = new Response(reply.clone().body, reply);
   held.headers.set("cache-control", "public, max-age=86400");

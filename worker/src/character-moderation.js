@@ -48,9 +48,9 @@ const report = async (env, me, body, now) => {
   if (!them) return json({ error: "not found" }, 404);
   if (seen && seen.player_id !== them.id) return json({ error: "That occupant changed. Check again." }, 409);
   if (them.id === me.id) return json({ error: "That is your own Ooga" }, 400);
-  const { n } = await env.DB.prepare("SELECT count(*) AS n FROM character_reports WHERE reporter_id = ? AND created_at > ?").bind(me.id, now - 86400).first();
+  const { n } = await env.DB.prepare("SELECT count(*) AS n FROM appearance_report_feed WHERE reporter_id = ? AND created_at > ?").bind(me.id, now - 86400).first();
   if (n >= REPORTS_PER_DAY) return json({ error: "That is all the reports for today" }, 429, { "retry-after": "3600" });
-  await env.DB.prepare(`INSERT INTO character_reports (player_id, reporter_id, reason, digest, created_at, kind, subject, revision)
+  await env.DB.prepare(`INSERT INTO appearance_reports (player_id, reporter_id, reason, digest, created_at, kind, subject, revision)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(player_id, reporter_id, kind, subject) DO UPDATE SET reason = excluded.reason, digest = excluded.digest,
       created_at = excluded.created_at, revision = excluded.revision`)
@@ -62,7 +62,7 @@ const overview = async (env) => {
   const [pauses, reports, blocks, quarantine] = await Promise.all([
     env.DB.prepare("SELECT name, paused_by AS pausedBy, paused_at AS pausedAt FROM island_pauses").all(),
     env.DB.prepare(`SELECT p.login, r.kind, r.subject, r.revision, count(*) AS reporters, group_concat(DISTINCT r.reason) AS reasons, max(r.created_at) AS newest
-      FROM character_reports r JOIN players p ON p.id = r.player_id GROUP BY r.player_id, r.kind, r.subject, r.revision ORDER BY reporters DESC, newest DESC LIMIT ${LIST_MAX}`).all(),
+      FROM appearance_report_feed r JOIN players p ON p.id = r.player_id GROUP BY r.player_id, r.kind, r.subject, r.revision ORDER BY reporters DESC, newest DESC LIMIT ${LIST_MAX}`).all(),
     env.DB.prepare(`SELECT b.player_id AS id, p.login, b.reason, b.blocked_at AS blockedAt FROM character_blocks b
       LEFT JOIN players p ON p.id = b.player_id ORDER BY b.blocked_at DESC LIMIT ${LIST_MAX}`).all(),
     env.DB.prepare(`SELECT kind, subject, revision, replacement, created_at AS createdAt
@@ -125,7 +125,10 @@ const act = async (env, me, body, now) => {
   if (!them) return json({ error: "not found" }, 404);
   if (teamMember(env, them.id)) return json({ error: "A team member's account" }, 403);
   const reason = typeof body.reason === "string" && body.reason.trim() ? body.reason.trim().slice(0, 200) : "moderated";
-  const dismiss = () => env.DB.prepare("DELETE FROM character_reports WHERE player_id = ?").bind(them.id).run();
+  const dismiss = () => env.DB.batch([
+    env.DB.prepare("DELETE FROM character_reports WHERE player_id = ?").bind(them.id),
+    env.DB.prepare("DELETE FROM appearance_reports WHERE player_id = ?").bind(them.id),
+  ]);
   if (action === "block" || action === "ban") {
     await env.DB.prepare(`INSERT INTO character_blocks (player_id, reason, blocked_by, blocked_at) VALUES (?, ?, ?, ?)
       ON CONFLICT(player_id) DO UPDATE SET reason = excluded.reason, blocked_by = excluded.blocked_by, blocked_at = excluded.blocked_at`).bind(them.id, reason, me.id, now).run();
@@ -169,6 +172,7 @@ export const handleCharacterModeration = async (request, env, url) => {
 
 /** Daily (index.js): reports nobody acted on go after REPORT_KEEP_S. */
 export const pruneCharacterReports = db => db.batch([
+  db.prepare("DELETE FROM appearance_reports WHERE created_at < ?").bind(Math.floor(Date.now() / 1000) - REPORT_KEEP_S),
   db.prepare("DELETE FROM character_reports WHERE created_at < ?").bind(Math.floor(Date.now() / 1000) - REPORT_KEEP_S),
   db.prepare("DELETE FROM appearance_previous WHERE expires <= unixepoch()"),
 ]);

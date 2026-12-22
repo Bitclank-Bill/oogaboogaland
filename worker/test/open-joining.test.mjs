@@ -161,7 +161,15 @@ test("contract: a report follows the observed handle and extras through replacem
   assert.deepEqual(reports.map(r => [r.subject, r.revision]), [[old.handle, old.revision]]);
   assert.equal((await call(viewer, env, "/api/characters/report", "POST",
     { handle: second.handle, reason: "look", revision: second.revision })).status, 200);
-  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM character_reports WHERE player_id = ?").get(me.id).n, 2);
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM appearance_reports WHERE player_id = ?").get(me.id).n, 2);
+  // Staging and production both migrate before replacing the Worker.
+  const legacy = DB.raw.prepare(`INSERT INTO character_reports(player_id, reporter_id, reason, created_at)
+    VALUES (?, 502, ?, unixepoch()) ON CONFLICT(player_id, reporter_id) DO UPDATE SET reason = excluded.reason`);
+  legacy.run(me.id, "words");
+  legacy.run(me.id, "other");
+  const both = (await call(team, env, "/api/characters/moderation")).body.reports;
+  assert.equal(both.length, 3);
+  assert.ok(both.some(r => !r.subject && r.revision === null && r.reasons === "other"));
   DB.raw.prepare("UPDATE character_published SET pets = ? WHERE handle = 'newcomer'").run('{"format":1,"active":null}');
   assert.notEqual((await list()).find(r => r.handle === old.handle).revision, moved.revision);
   assert.equal((await report(old.revision)).status, 409);
@@ -175,7 +183,7 @@ test("contract: a report follows the observed handle and extras through replacem
   DB.raw.exec("UPDATE character_published SET pets = NULL WHERE handle = 'newcomer'");
   assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM appearance_previous").get().n, 0);
   await deletePlayer(DB, me.id);
-  for (const table of ["appearance_previous", "appearance_owners", "character_reports"])
+  for (const table of ["appearance_previous", "appearance_owners", "appearance_reports", "character_reports"])
     assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM " + table).get().n, 0);
 });
 
@@ -192,13 +200,28 @@ test("rule: quarantine and bounded rollback apply to the observed appearance, in
   await syncRepository(env, me);
   const after = (await list()).characters[0], target = { revision: after.revision }, file = format => get("/api/characters/published/" + format + "/" + after.digest);
   assert.notEqual(before.digest, after.digest);
+  const etag = '"' + after.digest + '"';
+  const conditional = path => get("/api/characters/published/" + path + "/" + after.digest, { "if-none-match": etag });
+  for (const path of ["pack", "json"]) {
+    const reply = await file(path);
+    assert.equal(reply.headers.get("etag"), etag);
+    await reply.arrayBuffer();
+    assert.equal((await conditional(path)).status, 304);
+  }
+  base.CHARACTER_READ_LIMITER = { limit: async () => ({ success: false }) };
+  assert.equal((await get("/api/characters/published?revisions=1")).status, 429);
+  assert.equal((await conditional("json")).status, 429);
+  delete base.CHARACTER_READ_LIMITER;
   assert.equal((await moderate("quarantine", target, player)).status, 404);
   assert.equal((await moderate("quarantine", target)).status, 200);
   assert.deepEqual(told.at(-1), { handle: "newcomer", digest: null });
   const cached = caches.default.match;
   caches.default.match = async () => new Response("old cache hit");
   try {
-    for (const path of ["pack", "json"]) assert.equal((await file(path)).status, 404);
+    for (const path of ["pack", "json"]) {
+      assert.equal((await file(path)).status, 404);
+      assert.equal((await conditional(path)).status, 404);
+    }
     assert.deepEqual((await list()).revoked, [{ handle: "newcomer", revision: after.revision }]);
   } finally { caches.default.match = cached; }
   await syncRepository(env, me, { force: true });
@@ -659,18 +682,19 @@ test("rule: a private hide and a missed quarantine survive deferred loads and re
   const row = { handle, digest, ownerKey, revision: "a".repeat(64), pets: null, movements: null };
   let list = { characters: [row], revoked: [] };
   const page = async (storage = new Map()) => {
+    const queries = [];
     let notice, connect, poll, reads = 0;
     const context = createContext({ crypto, TextDecoder, TextEncoder, AbortController, AbortSignal,
       localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
       setTimeout: fn => queueMicrotask(fn), setInterval: fn => { poll = fn; },
       fetch: async url => {
-        if (url.includes("?")) return Response.json(list);
+        if (url.includes("?")) { queries.push(url); return Response.json(list); }
         reads++;
         return new Response(body);
       } });
     context.window = context;
     context.BL = { models: { templateFor() {}, forgetBaked() {}, forgetCharacter() {} },
-      net: { remotes: new Map(), ownCharacter: () => null, subscribe: fn => { connect = fn; }, subscribeCharacters: fn => { notice = fn; } } };
+      net: { remotes: new Map(), ownCharacter: () => ({ handle: "wearer" }), subscribe: fn => { connect = fn; }, subscribeCharacters: fn => { notice = fn; } } };
     const load = name => runInContext(readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8"), context);
     for (const name of ["math", "contributor-identities", "characters", "character-catalog-schema", "character-baked", "character-loads"]) load(name);
     const { characters, characterBaked } = context.BL;
@@ -682,7 +706,7 @@ test("rule: a private hide and a missed quarantine survive deferred loads and re
     const settle = settleReads(context.BL);
     const room = async state => { connect({ room: state, characterRepos: true }); await settle(); };
     await room("live");
-    return { live, prefs, settle, room, deferred, reads: () => reads, current: () => characters.get(handle),
+    return { live, prefs, settle, room, deferred, queries, lane: context.BL.characterLoads, reads: () => reads, current: () => characters.get(handle),
       poll: () => poll(), signal: () => notice([{ handle, digest }]) };
   };
   const saved = new Map(), a = await page(saved), b = await page();
@@ -693,6 +717,20 @@ test("rule: a private hide and a missed quarantine survive deferred loads and re
   assert.equal(b.current().digest, digest);
   const again = await page(saved);
   assert.equal(again.reads(), 0);
+  assert.deepEqual(again.queries, b.queries, "startup never requests the visitor's hide list");
+  const budget = b.lane.stats().limits, filler = {};
+  b.lane.measure(filler, { bytes: budget.bytes, faces: 1, verts: 1 });
+  assert.ok(b.lane.admit("wearer", filler));
+  assert.ok(b.lane.isParked(handle));
+  const reads = b.reads();
+  b.poll(); again.poll();
+  await b.settle(); await again.settle();
+  assert.deepEqual(again.queries, b.queries, "visibility choices do not change poll targets");
+  assert.equal(b.reads(), reads, "a poll leaves unchanged bodies parked");
+  b.lane.forget("wearer");
+  b.lane.view(handle, true, { x: 1, z: 2 }, { x: 0, z: 0 });
+  await b.settle();
+  assert.equal(b.current().digest, digest);
   assert.ok(again.current().filtered);
   again.prefs.identify("renamed", ownerKey);
   assert.ok(again.prefs.hidden("renamed"));

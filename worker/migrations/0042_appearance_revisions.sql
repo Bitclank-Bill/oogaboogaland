@@ -62,18 +62,19 @@ CREATE TABLE appearance_quarantine (
 );
 CREATE INDEX appearance_quarantine_time ON appearance_quarantine(created_at);
 
--- Keep older account reports, without inventing an observed handle for them.
-CREATE TABLE scoped_reports (
+-- Both Workers may serve requests during a rollout. Keep the old writer's
+-- (player_id, reporter_id) conflict target intact, even across a rollback.
+CREATE TABLE appearance_reports (
   player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
   reporter_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
   reason TEXT NOT NULL, digest TEXT, created_at INTEGER NOT NULL,
-  kind TEXT NOT NULL DEFAULT 'character', subject TEXT NOT NULL COLLATE NOCASE DEFAULT '', revision TEXT,
+  kind TEXT NOT NULL, subject TEXT NOT NULL COLLATE NOCASE, revision TEXT,
   PRIMARY KEY (player_id, reporter_id, kind, subject)
 );
-INSERT INTO scoped_reports(player_id, reporter_id, reason, digest, created_at)
-  SELECT player_id, reporter_id, reason, digest, created_at FROM character_reports;
-DROP TABLE character_reports;
-ALTER TABLE scoped_reports RENAME TO character_reports;
-CREATE INDEX character_reports_reporter ON character_reports(reporter_id, created_at);
-CREATE INDEX character_reports_created ON character_reports(created_at);
+CREATE INDEX appearance_reports_reporter ON appearance_reports(reporter_id, created_at);
+CREATE INDEX appearance_reports_created ON appearance_reports(created_at);
+CREATE VIEW appearance_report_feed AS
+  SELECT player_id, reporter_id, reason, created_at, kind, subject, revision FROM appearance_reports
+  UNION ALL
+  SELECT player_id, reporter_id, reason, created_at, 'character', '', NULL FROM character_reports;
 CREATE INDEX appearance_previous_digest ON appearance_previous(digest);
