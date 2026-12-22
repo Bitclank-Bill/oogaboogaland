@@ -122,11 +122,14 @@
     }
     return 0;
   };
-  const draw=(camera,renderer,rigs)=>{
+  const draw=(camera,renderer,rigs,source)=>{
+    // Never render or copy a view through the back of the island shell.
+    const cover=scene.broadcast.cover?.(camera,source.width,source.height);
+    if (cover) return cover;
     // Judge this detached eye independently. The director settles the local
     // camera again before drawing the host’s own view.
     scene.debug.pilot.syncHeadVisibility(owner,camera);
-    return renderer.render(scene.root,camera,scene.renderOpts,rigs);
+    return renderer.render(scene.root,camera,scene.renderOpts,rigs) && source;
   };
   const step=(active,source,renderer,rigs,elapsed,capture)=>{
     if (scene && scene!==active && (editing || fixed)) return false;
@@ -161,13 +164,15 @@
     }
     const due=capture?.due();
     if (fixed && (due || manual)) {
-      if (!draw(shot.camera,renderer,rigs)) return false;
-      if (due) capture.draw(source,fade);
-      if (manual) editor.draw(source);
+      const frame=draw(shot.camera,renderer,rigs,source);
+      if (!frame) return false;
+      if (due) capture.draw(frame,fade,null,source);
+      if (manual) editor.draw(frame,source);
     }
     if (editing && !manual) {
-      if (!draw(draft.camera,renderer,rigs)) return false;
-      editor.draw(source);
+      const frame=draw(draft.camera,renderer,rigs,source);
+      if (!frame) return false;
+      editor.draw(frame,source);
     }
     return true;
   };

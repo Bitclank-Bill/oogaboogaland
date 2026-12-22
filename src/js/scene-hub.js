@@ -14118,6 +14118,14 @@
       clear: (a,b) => island.onLand(b.x,b.z) && b.y >= -SURFACE_DIP &&
         !insideSphere(b.x,b.y,b.z) && !(island.cavityAt(b.x,b.z,CAMERA_COLUMN,0,b.y) && b.y < CAMERA_COLUMN.ceiling+.22 && b.y > CAMERA_COLUMN.floor-.22) &&
         !crossesSealedCave(a.x,a.z,b.x,b.z,b.y),
+      // Enclose the eye and all four near corners. A clipped corner alone can see through a culled back face.
+      cover: (lens,w,h) => {
+        const p = lens.position, tangent = Math.tan(lens.fov/2), aspect = w/h;
+        const r = lens.near * Math.sqrt(1 + tangent*tangent*(1 + aspect*aspect));
+        if (!island.solidAt(p.x,p.y,p.z) && island.clearAt(p.x,p.y-r,p.z,r,2*r) &&
+            entranceSegmentClear(p.x,p.y,p.z,p.x,p.y,p.z,r)) return null;
+        return cameraCover.stoneFrame(lens,island.rockMaterialAt,w,h);
+      },
       surface: (x,y,z) => island.onLand(x,z) && (island.solidAt(x,y,z) || !solids.clearAt(x,y-.04,z,.065,.08)),
       tree: (x,y,z) => {
         for (let i=0;i<props.length;i++) {

@@ -36644,9 +36644,13 @@ const droneScenery = { name: "drone scenery", why: "regression: crossing ordinar
     B.dsb?.entrance?.skip();
     B.advance(.1);
     const player = B.pilot.player, {x,z} = player.root.position, ground = space.ground(x,z);
-    const source = document.createElement("canvas"), renderer = {render: () => true};
-    let frames = 0;
-    const capture = {due: () => true, draw: () => frames++};
+    const source = document.createElement("canvas");
+    let frames = 0, renders = 0, covered = false;
+    const renderer = {render() { renders++; return true; }};
+    const capture = {due: () => true, draw(image,fade,layer,size) {
+      frames++;
+      covered = image !== source && size === source;
+    }};
     const step = () => {
       BL.broadcastGear.restore();
       return camera.step(scene,source,renderer,null,.05,capture);
@@ -36659,7 +36663,10 @@ const droneScenery = { name: "drone scenery", why: "regression: crossing ordinar
       Array.from(menu.box.children).find(el => el.textContent === "Control camera live").click();
       if (!camera.controlling) return {scene:B.scene,ready:space.ready(),ground};
       const p = camera.lens.position;
-      Object.assign(p,{x,y:ground+.35,z});
+      camera.lens.pitch = -1.4;
+      Object.assign(p,{x,y:ground+.01,z});
+      const near = step() && (B.dsb ? !covered : covered && renders === 0);
+      p.y = ground+.35;
       const move = (code,count) => {
         key("keydown",code);
         const before = frames;
@@ -36667,7 +36674,8 @@ const droneScenery = { name: "drone scenery", why: "regression: crossing ordinar
         key("keyup",code);
         return frames === before+count;
       };
-      const down = move("KeyQ",12) && p.y < ground, up = move("KeyE",32) && p.y > ground;
+      const down = move("KeyQ",12) && p.y < ground && covered === !B.dsb;
+      const up = move("KeyE",32) && p.y > ground && !covered;
       const tree = (B.dsb ? B.dsb.nature.placements : scene.debug.props).some(t => {
         const trunk = {x:t.x, z:t.z, y:space.ground(t.x,t.z)+.5};
         return space.tree(trunk.x,trunk.y,trunk.z) && space.clear(trunk,trunk);
@@ -36680,18 +36688,20 @@ const droneScenery = { name: "drone scenery", why: "regression: crossing ordinar
       } else underground = !space.clear(p,{x,y:-2,z});
       p.y = ground-.25;
       document.querySelector(".bc-editor .foot-primary").click();
-      const locked = !camera.controlling && camera.detached && step() && p.y === ground-.25;
+      const beforeLock = renders;
+      const locked = !camera.controlling && camera.detached && step() && p.y === ground-.25 &&
+        (B.dsb ? !covered : covered && renders === beforeLock);
       p.y = ground+60;
       const range = !step();
       p.y = ground-.25;
       camera.home();
       let returned = true;
       for (let i=0;i<80 && camera.detached;i++) if (!step()) { returned = false; break; }
-      return {down,up,tree,building,underground,edge,locked,range,returned:returned && !camera.detached};
+      return {near,down,up,tree,building,underground,edge,locked,range,returned:returned && !camera.detached};
     } finally { menu.show(false); camera.stop(); }
   })()`);
   record("broadcast drone flies below and back through ground without losing a frame and still respects scene and range limits",
-    result.down && result.up && result.tree && result.building && result.underground && result.edge && result.locked && result.range && result.returned, JSON.stringify(result));
+    result.near && result.down && result.up && result.tree && result.building && result.underground && result.edge && result.locked && result.range && result.returned, JSON.stringify(result));
 } };
 for (const id of ["hub","dsb"]) scene(id, { label: "broadcast drone", query: "solo=1&character=portlandhodl&pos=0", steps: [droneScenery] });
 

@@ -156,7 +156,7 @@
       if (count) ctx.closePath();
     };
     let stoneTop = 0, stoneBottom = 0;
-    const updateStone = (materialAt) => {
+    const updateStone = (materialAt, full = false) => {
       textureNext[0] = planeX; textureNext[1] = planeY; textureNext[2] = planeZ;
       textureNext[3] = view[0] * screenW * planeScale; textureNext[4] = view[4] * screenW * planeScale; textureNext[5] = view[8] * screenW * planeScale;
       textureNext[6] = view[1] * screenH * planeScale; textureNext[7] = view[5] * screenH * planeScale; textureNext[8] = view[9] * screenH * planeScale;
@@ -167,7 +167,7 @@
       for (let i = 0; i < 9; i++) if (!(Math.abs(textureNext[i] - textureTransform[i]) < 1e-5)) { changed = true; break; }
       // A partial plain stone cap only samples the rows it covers. Include the filter footprint and
       // refresh newly exposed rows even if the camera stood still while the rock changed.
-      const crop = !glyphMaterial && !uniformGlyph && !interiorTextureAt && state.partialRock && screenH >= TEXTURE_SIZE;
+      const crop = !full && !glyphMaterial && !uniformGlyph && !interiorTextureAt && state.partialRock && screenH >= TEXTURE_SIZE;
       const first = crop ? Math.max(0, Math.floor(cap.top * TEXTURE_SIZE / screenH) - 3) : 0;
       const end = crop ? Math.min(TEXTURE_SIZE, Math.ceil(cap.bottom * TEXTURE_SIZE / screenH) + 3) : TEXTURE_SIZE;
       if (!changed && first >= stoneTop && end <= stoneBottom) { state.glyphInterior = textureGlyph; return; }
@@ -216,15 +216,26 @@
       state.textureUpdates++;
       if (textureGlyph) state.glyphTextureUpdates++;
     };
-    const prepareRock = (camera, solidAt) => {
+    const rockPlane = (camera, w, h) => {
       mat4.lookAt(view, camera.position, camera.target, camera.up || UP);
-      cap.left = cap.width = cssW; cap.top = cap.height = cssH; cap.bottom = cap.right = 0;
-      rockAt = solidAt;
-      screenW = cssW; screenH = cssH;
+      screenW = w; screenH = h;
       planeX = camera.position.x - view[2] * camera.near;
       planeY = camera.position.y - view[6] * camera.near;
       planeZ = camera.position.z - view[10] * camera.near;
       planeScale = 2 * camera.near * Math.tan(camera.fov / 2) / screenH;
+    };
+    // A detached lens touching terrain gets opaque stone across the whole frame.
+    // Its caller copies the texture before the ordinary camera can reuse it.
+    const stoneFrame = (camera, materialAt, w, h) => {
+      rockPlane(camera, w, h);
+      glyphMaterial = null; cueContrast = 0;
+      updateStone(materialAt, true);
+      return stone;
+    };
+    const prepareRock = (camera, solidAt) => {
+      rockPlane(camera, cssW, cssH);
+      cap.left = cap.width = cssW; cap.top = cap.height = cssH; cap.bottom = cap.right = 0;
+      rockAt = solidAt;
       const cols = Math.max(1, Math.ceil(ROCK_GRID * Math.min(1, screenW / screenH))), rows = Math.max(1, Math.ceil(ROCK_GRID * Math.min(1, screenH / screenW)));
       const stride = cols + 1, dx = screenW / cols, dy = screenH / rows;
       let count = 0;
@@ -907,7 +918,7 @@
       glyphMaterial = textureMaterial = null;
       actorDepth = new Float32Array(0); actorColumns = new Int32Array(0); clipActor = false;
     };
-    return { draw, prepareRock, layer, dispose, state };
+    return { draw, prepareRock, stoneFrame, layer, dispose, state };
   };
   BL.cameraCover = { create };
 })();

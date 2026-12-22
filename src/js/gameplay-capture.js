@@ -70,9 +70,10 @@
       lower() { height = 360; },
       beginFrame() { due = performance.now() - last >= 1000 / 30 - 1; },
       due() { return due; },
-      draw(source, fade, cover) {
+      draw(source, fade, cover, size = source) {
         last = performance.now();
-        const w = source.width, h = source.height;
+        // A replacement stone texture still uses the host's native frame shape.
+        const w = size.width, h = size.height;
         if (!w || !h) return pause();
         const scale = Math.min(1, height / Math.min(w, h), height * 16 / 9 / Math.max(w, h));
         const width = Math.max(2, Math.round(w * scale / 2) * 2), rows = Math.max(2, Math.round(h * scale / 2) * 2);
