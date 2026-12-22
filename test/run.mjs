@@ -35158,6 +35158,8 @@ const successfulBoot = async b => {
     R.prepareSteps=function*(...args){tier.before=BL.buildTasks.cpu;yield*prepare.apply(R,args);BL.buildTasks.measure(()=>{const until=performance.now()+2000;while(performance.now()<until);});};
   `, `
     window.BL=window.BL||{};
+    {const list=MediaDevices.prototype.enumerateDevices;window.__bootSound=[];
+      MediaDevices.prototype.enumerateDevices=function(){__bootSound.push(performance.getEntriesByName("ooga:first-playable").length);return list.call(this);};}
     Object.defineProperty(BL,"donations",{configurable:true,set(api){
       Object.defineProperty(BL,"donations",{value:api,writable:true,configurable:true,enumerable:true});
       const subscribe=api.subscribe;
@@ -35191,6 +35193,9 @@ const successfulBoot = async b => {
   const tier = await b.evaluate(`({...__bootTier,quality:__ooga.renderer.quality,cpu:BL.buildTasks.cpu})`);
   const uncovered = await bootWait(b, '!document.getElementById("curtain") && performance.getEntriesByName("ooga:first-playable").length === 1');
   record("hub boot hold: the first picture is playable even without a curtain transition", uncovered);
+  // Opening the browser's audio cold held the first footstep for 160 ms or more.
+  const sound = await b.evaluate("__bootSound");
+  record("hub boot hold: the browser's audio is started once, off the main thread, as soon as the first picture is playable and never while the island builds", sound.join() === "1", JSON.stringify(sound));
   // Interact as soon as the HUD is live. Waiting for all animations to idle
   // here would wait on the donation celebration and miss early input bugs.
   const resumed = await untilPage(b, 'B.scene==="hub" && B.renderedFrames>=2 && !document.getElementById("curtain")', 20000);
@@ -63172,7 +63177,20 @@ const terrainParityChecks = (BL, island) => {
   };
   const plain = BL.terrainPack.unpack(packed), lossless = Object.keys(plain).length === Object.keys(clone).length
     && Object.keys(clone).every((key) => key === "geometry" ? ["verts", "faces", "lines", "voxel"].every((part) => same(clone.geometry[part], plain.geometry[part])) : same(clone[key], plain[key]));
-  const restored = BL.terrainSnapshot.create(packed), snapshotDigest = islandDigest(restored);
+  // The graph check reads the packed record, a few thousand values, never the 300,000 faces the unpacking makes of them;
+  // what it refuses there it must still refuse, wherever in the record it hides.
+  const describe = Object.getOwnPropertyDescriptor;
+  let walked = 0, restored;
+  try { Object.getOwnPropertyDescriptor = (...args) => { walked++; return describe(...args); }; restored = BL.terrainSnapshot.create(packed); }
+  finally { Object.getOwnPropertyDescriptor = describe; }
+  const snapshotDigest = islandDigest(restored);
+  const color = packed.faces.columns.findIndex(([key]) => key === "color"), values = packed.faces.columns[color][1].values;
+  const refused = [
+    [() => ({ ...packed, rest: { ...packed.rest, extra: { deep: [() => {}] } } }), "Executable terrain snapshot"],
+    [() => ({ ...packed, rest: { ...packed.rest, extra: { get trap() { return 1; } } } }), "Terrain accessor"],
+    [() => ({ ...packed, faces: { ...packed.faces, columns: packed.faces.columns.with(color, ["color", { ...packed.faces.columns[color][1], values: values.with(0, () => {}) }]) } }), "Executable terrain snapshot"],
+    [() => ({ ...packed, corners: Uint32Array.from(packed.corners).fill(0xffffffff, 0, 1) }), "Invalid terrain face"]
+  ].map(([record, reason]) => { try { BL.terrainSnapshot.create(record()); return "accepted"; } catch (error) { return error.message === reason ? "refused" : error.message; } });
   // A seeded sample over the grid's box (and a little past it), every query with its own argument shape.
   let seed = 0x9e3779b9;
   const rand = () => { seed = seed + 0x6d2b79f5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -63206,6 +63224,8 @@ const terrainParityChecks = (BL, island) => {
   record("terrain parity: the island keeps its golden digest, its Worker snapshot packs without losing a bit and survives a structured clone and validation with the same mesh, and every snapshot query answers a seeded sample exactly as terrain.js does",
     direct === TERRAIN_GOLDEN && snapshotDigest === direct && lossless && slices > 0 && !mismatches.length && !missing.length && total > 100000,
     JSON.stringify({ direct, golden: TERRAIN_GOLDEN, snapshotDigest, lossless, slices, total, missing, mismatches }));
+  record("terrain snapshot: restoring checks the packed record instead of walking every unpacked face, and still refuses a function, an accessor or a face past its vertices anywhere in it",
+    walked > 0 && walked < 50000 && refused.every((r) => r === "refused"), JSON.stringify({ walked, refused }));
   const sweeps = [island, restored].map(built => String(built.voxelSegmentClearAt));
   record("terrain collision: direct and Worker-restored voxel sweeps use caller-owned typed box queries instead of the allocating scalar adapter",
     sweeps[0] === sweeps[1] && sweeps.every(source => source.includes("segmentBoxQueryClear(") && !source.includes("segmentBoxClear(")));

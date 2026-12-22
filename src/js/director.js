@@ -895,6 +895,8 @@
     if (drawn && !firstPlayable && !curtain.isConnected && !inputHeld && !transition) {
       firstPlayable = true;
       mark("first-playable");
+      // Asking which devices there are starts the browser's audio off the main thread, so the first sound finds it running.
+      navigator.mediaDevices?.enumerateDevices?.().catch(() => {});
       if (BL.visitSpot.fromChat) BL.chatCall.playable();
       if (rehearsal) pulse.rehearse(rehearsal, net.serverNow(), params.get("adjustment"));
     }
