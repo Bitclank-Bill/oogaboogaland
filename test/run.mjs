@@ -40829,8 +40829,13 @@ const cleanroomAirlock = { name: "cleanroom airlock", why: "playthrough: an Ooga
     const p = BL.remotePlayers.body(id).parts, v = new Float32Array(3); let bent = 0, high = 0;
     const low = (n) => { let y = Infinity; if (!n.visible) return y; const g = n.geometry; if (g) for (let i = 0; i < g.verts.length; i += 3) { BL.math.mat4.transformPoint(v, n.world, g.verts[i], g.verts[i + 1], g.verts[i + 2]); y = Math.min(y, v[1]); } for (const c of n.children) y = Math.min(y, low(c)); return y; };
     for (let k = 0; k < 45; k++) { at.z -= 0.09; B.advance(1 / 30, 1 / 30); BL.scene.updateWorld(BL.scenes.cleanroom.root); if (p.shinR.visible || p.shinL.visible) bent++; high = Math.max(high, Math.min(low(p.legR), low(p.legL))); }
-    N.remotes.delete(id); B.advance(0.2, 1 / 30); return { bent, high: +high.toFixed(2) }; })()`);
-  record("cleanroom airlock: another player walking the lab floor on bending knees has a suited foot on or near it at every step", stride.bent > 10 && stride.high < 0.15, JSON.stringify(stride));
+    // Sat down, the leg is one mesh with up along its own z: what faces the floor is the sole, from the heel to the toes.
+    const suit = B.cleanroom.suit, sole = BL.cleanroomSuit.TONE.sole.join(); suit.restore(); BL.bodyFrameV2.poseSeatedLegs(p, "seated"); suit.paint();
+    const g = p.legR.geometry, up = (f) => f.i.reduce((sum, i) => sum + g.verts[i * 3 + 2], 0) / f.i.length, floor = Math.min(...g.faces.map(up)), under = g.faces.filter((f) => up(f) < floor + 0.01);
+    const seated = { under: under.length, sole: under.filter((f) => Array.from(f.color).join() === sole).length }; suit.restore();
+    N.remotes.delete(id); B.advance(0.2, 1 / 30); return { bent, high: +high.toFixed(2), seated }; })()`);
+  record("cleanroom airlock: another player walking the lab floor on bending knees has a suited foot on or near it at every step, and sat down the underside of it is all sole",
+    stride.bent > 10 && stride.high < 0.15 && stride.seated.under > 0 && stride.seated.sole === stride.seated.under, JSON.stringify(stride));
 } };
 const cleanroomSealed = { name: "cleanroom sealed", why: "rule: the lab floor is reached only through the gowning room: with the air shower shut nothing walks from the viewing deck to the floor, and with it open the floor opens", run: async (b) => {
   const r = await b.evaluate(`(() => { const CM = BL.cleanroomModels, G = CM.GATES, L = CM.LAYOUT;
