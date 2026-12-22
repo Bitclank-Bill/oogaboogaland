@@ -28,17 +28,17 @@
   const bindExtras = (key, current) => {
     const row = requested.get(key);
     if (!current?.baked || !row || current.digest !== row.digest) return;
-    if (DIGEST.test(row.revision)) {
-      if (displayed.get(current) === row.revision) return;
-      displayed.set(current, row.revision);
-    }
+    const verified = DIGEST.test(row.revision);
+    if (verified && displayed.get(current) === row.revision) return;
+    displayed.delete(current);
+    let complete = true;
     if (Object.hasOwn(row, "pets")) {
       if (row.pets === null) pets.delete(current.baked);
       else if (row.pets !== pets.get(current.baked)?.text) {
         try {
           const choice = BL.equipmentWardrobe.repositoryPet(JSON.parse(row.pets));
           pets.set(current.baked, { text: row.pets, choice });
-        } catch { /* Keep the last validated companion. */ }
+        } catch { complete = false; } // Keep the last validated companion without claiming the new revision.
       }
     }
     if (!Object.hasOwn(row, "movements")) return;
@@ -46,8 +46,10 @@
     else {
       let data;
       try { data = JSON.parse(row.movements); } catch { return; }
-      if (BL.characterMovements.valid(data)) motions.set(current.baked, data);
+      if (!BL.characterMovements.valid(data)) return;
+      motions.set(current.baked, data);
     }
+    if (verified && complete) displayed.set(current, row.revision);
   };
   const listeners = new Set();
   // A read that failed (a slow start, a limit, a dropped connection) is tried again after each of these, then left.
@@ -125,17 +127,19 @@
     show(handle, { handle, github, display, generated: true, filtered: true, look: { filtered: true } });
   };
   const setHidden = (handle, on, id) => {
-    if (on && !visibility.hide(handle)) return false;
-    if (!on) visibility.restore(handle, id);
-    // Include offline cast members and temporary players with the same owner.
-    for (const key of new Set([handle.toLowerCase(), ...wanted.keys(), ...original.keys()])) {
-      const c = BL.characters.get(key);
-      if (!c) continue;
-      if (visibility.hidden(key)) stock(key);
-      else if (c.filtered && !visibility.held(key)) {
+    // Include offline cast members and temporary players with the same
+    // owner, without disturbing another handle waiting for a decision.
+    const keys = new Set([handle.toLowerCase(), ...wanted.keys(), ...original.keys()]);
+    if (on) {
+      if (!visibility.hide(handle)) return false;
+      for (const key of keys) if (visibility.hidden(key)) stock(key);
+    } else {
+      for (const key of keys) if (!visibility.hidden(key)) keys.delete(key);
+      visibility.restore(handle, id);
+      for (const key of keys) if (!visibility.hidden(key)) {
         const own = original.get(key);
-        if (own && !requested.has(key)) show(c.handle, own);
-        if (started) ask(key);
+        if (own && !requested.has(key) && !visibility.held(key)) show(own.handle, own);
+        if (started && BL.characters.get(key)) ask(key);
       }
     }
     return true;
@@ -287,10 +291,14 @@
   // both a denial and the one replacement the server allows.
   const decide = (key, row, revoked, live = false) => {
     if (!BL.characters.get(key)) return;
+    if (visibility?.held(key) && !DIGEST.test(row?.revision)) {
+      requested.delete(key);
+      return stock(key);
+    }
     if (revoked) {
       visibility?.hold(key, true);
       if (!row || observedRevision(key) !== row.revision) stock(key);
-    } else if (row?.revision) visibility?.hold(key, false);
+    } else if (DIGEST.test(row?.revision)) visibility?.hold(key, false);
     if (row) applyRow(row, live);
     else {
       requested.delete(key);
@@ -332,7 +340,15 @@
         if (requested.get(h) !== before[i] || wanted.get(h) !== prior[i]) return;
         decide(h, rows.get(h), denied.has(h), before[i]?.notice === true);
       });
-    } catch { /* Their default Ooga stands; asked again when next met. */ }
+    } catch {
+      // A temporary rollback cannot keep displaying on stale authority.
+      handles.forEach((h, i) => {
+        if (visibility?.held(h) && requested.get(h) === before[i] && wanted.get(h) === prior[i]) {
+          requested.delete(h);
+          stock(h);
+        }
+      });
+    }
   };
   const ask = (handle) => {
     if (!asking.size) setTimeout(flush, ASK_MS);
@@ -367,8 +383,8 @@
     // The hosted build can deliver a baked look before, or without, a live service.
     if (!name) return false;
     const character = BL.characters.get(name);
-    if (!character || ((character.baked || null) === (traits.baked || null) && !!character.filtered === !!traits.filtered) || refused.get(cave) === character) return false;
-    if (!!character.filtered !== !!traits.filtered) return false;
+    if (!character || !!character.filtered !== !!traits.filtered || (character.baked || null) === (traits.baked || null)
+      || refused.get(cave) === character) return false;
     if (scheduled && !loads.rebuild()) return false;
     try { return rebuild(cave, traits, character); }
     catch (error) {

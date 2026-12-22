@@ -281,22 +281,22 @@
     const name = BL.characters.get(handle)?.handle || handle;
     const self = !!own || name.toLowerCase() === mine()?.toLowerCase();
     const controls = lookControls(name, self);
-    const reportable = player && net.state.me && net.state.characterRepos;
+    seen = BL.characterLive?.observedRevision?.(name);
+    roomSeen = BL.mainRoom?.observed?.(BL.characters.ownerOf(name));
+    const reportable = !self && (player || seen || roomSeen) && net.state.me && net.state.characterRepos;
     if (reportable) {
       if (!care) buildCare();
       careFor = name;
-      seen = BL.characterLive?.observedRevision?.(name);
-      roomSeen = BL.mainRoom?.observed?.(BL.characters.ownerOf(name));
       care.room.hidden = !roomSeen;
       care.said.textContent = "";
-      voice.box.append(care.box);
+      if (player) voice.box.append(care.box);
     } else if (care) care.box.remove();
     voiceFor = player;
     let aside = player ? voice.box : BL.equipment?.state.supported && petOwner(handle) ? petBox : null;
-    if (controls) {
-      if (player) voice.box.append(controls);
-      else if (aside) { personal.replaceChildren(aside, controls); aside = personal; }
-      else aside = controls;
+    if (player && controls) voice.box.append(controls);
+    if (!player && (controls || reportable)) {
+      personal.replaceChildren(...[aside, controls, reportable && care.box].filter(Boolean));
+      aside = personal;
     }
     const opened = dialog.open(own ? own.profile ? own.profile.handle : handle : handle, { ...options, ...own, aside });
     if (aside === petBox || aside === personal) paintPet();

@@ -1,7 +1,7 @@
 // Reports and moderation of players' Oogas (docs/open-joining.md). Nobody approves a character before it shows, so what
 // the validator cannot judge (a crude shape, a name's meaning, a line of speech) is handled after, and so is how somebody
 // behaves in chat or voice (`behaviour`; nothing said is kept with it):
-//   POST /api/characters/report       any signed-in player: `{ handle, reason }`, one kept a player and Ooga, the newest
+//   POST /api/characters/report       any signed-in player: `{ handle, reason, revision?, room? }`, the newest
 //                                     reason, at most REPORTS_PER_DAY a day. A report by itself hides nothing.
 //   GET  /api/characters/moderation   Team Ooga Booga (TEAM_IDS, poker-hosting.js): what is paused, the reported Oogas
 //                                     with the most reporters first, and the blocked accounts.
@@ -34,16 +34,19 @@ const report = async (env, me, body, now) => {
   if (!REASONS.includes(body.reason)) return json({ error: "unknown reason" }, 400);
   const kind = body.room === undefined ? "character" : "room", subject = body.room ?? body.handle;
   if (kind === "room" && (!roomKeys.includes(subject) || !body.revision)) return json({ error: "which room?" }, 400);
-  const them = await accountOf(env, body.handle);
-  if (!them) return json({ error: "not found" }, 404);
-  // A legacy page has no verifiable observation. Keep its reason without
-  // guessing the latest revision or any other character on that account.
+  // A verified handle belongs to the publication's owner, even for a
+  // secondary character whose name differs from the GitHub login.
   let seen = null;
   if (body.revision != null) {
     const rows = await appearances(env.DB, kind, subject);
-    seen = rows.find(row => row.revision === body.revision && row.player_id === them.id);
+    seen = rows.find(row => row.revision === body.revision);
     if (!seen) return json({ error: "That appearance changed. Check it again." }, 409);
   }
+  // Room reports must also name the actual occupant. Leave older pages'
+  // account reports unattributed to any particular appearance.
+  const them = seen && kind === "character" ? { id: seen.player_id } : await accountOf(env, body.handle);
+  if (!them) return json({ error: "not found" }, 404);
+  if (seen && seen.player_id !== them.id) return json({ error: "That occupant changed. Check again." }, 409);
   if (them.id === me.id) return json({ error: "That is your own Ooga" }, 400);
   const { n } = await env.DB.prepare("SELECT count(*) AS n FROM character_reports WHERE reporter_id = ? AND created_at > ?").bind(me.id, now - 86400).first();
   if (n >= REPORTS_PER_DAY) return json({ error: "That is all the reports for today" }, 429, { "retry-after": "3600" });

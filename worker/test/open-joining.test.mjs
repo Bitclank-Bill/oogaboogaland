@@ -80,7 +80,7 @@ const repository = (t, { bucket = false } = {}) => {
   const env = { DB, CHARACTER_REPOS: "1", OPEN_JOINING: "1", ROOM: { getByName: () => ({ charactersPublished: async (c) => told.push(...c) }) } };
   if (bucket) env.CHARACTERS = { put: async (k, v) => { files.set(k, v); }, get: async (k) => files.has(k) ? { arrayBuffer: async () => files.get(k).slice().buffer } : null,
     delete: async (keys) => { for (const k of [].concat(keys)) files.delete(k); } };
-  const get = (path) => handleCharacterRepos(new Request(SITE + path), env, new URL(SITE + path));
+  const get = (path, headers) => handleCharacterRepos(new Request(SITE + path, { headers }), env, new URL(SITE + path));
   return { DB, env, state, told, files, get, me: { id: 501, login: "Newcomer" } };
 };
 
@@ -159,6 +159,9 @@ test("contract: a report follows the observed handle and extras through replacem
   assert.equal((await report(old.revision)).status, 200);
   const { reports } = (await call(team, env, "/api/characters/moderation")).body;
   assert.deepEqual(reports.map(r => [r.subject, r.revision]), [[old.handle, old.revision]]);
+  assert.equal((await call(viewer, env, "/api/characters/report", "POST",
+    { handle: second.handle, reason: "look", revision: second.revision })).status, 200);
+  assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM character_reports WHERE player_id = ?").get(me.id).n, 2);
   DB.raw.prepare("UPDATE character_published SET pets = ? WHERE handle = 'newcomer'").run('{"format":1,"active":null}');
   assert.notEqual((await list()).find(r => r.handle === old.handle).revision, moved.revision);
   assert.equal((await report(old.revision)).status, 409);
@@ -235,6 +238,8 @@ test("rule: reporting and rolling back a room leaves its door and character alon
   const rooms = async () => (await (await get("/api/characters/published?rooms=1&revisions=1")).json()).rooms;
   DB.raw.prepare("INSERT INTO main_room_claims VALUES ('HQ-13',501,77,?)").run('{"format":1,"room":"HQ-13"}');
   const [old] = await rooms();
+  const feed = await get("/api/characters/published?rooms=1", { "x-ooga-revisions": "1" });
+  assert.deepEqual((await feed.json()).rooms, [old]);
   DB.raw.prepare("UPDATE main_room_claims SET layout = ?").run('{"format":1,"room":"HQ-13","welcome":"New"}');
   const [now] = await rooms(), target = { room: now.key, revision: now.revision };
   assert.notEqual(now.revision, old.revision);
@@ -710,6 +715,19 @@ test("rule: a private hide and a missed quarantine survive deferred loads and re
   assert.equal((await page(saved)).reads(), 0);
   const prior = { ...row, revision: "b".repeat(64) };
   list.characters = [prior];
+  a.poll();
+  await a.settle();
+  assert.equal(a.live.observedRevision(handle), prior.revision);
+  const decision = list;
+  list = null;
+  a.poll();
+  await a.settle();
+  assert.ok(a.current().filtered);
+  list = { characters: [{ handle, digest }] };
+  a.poll();
+  await a.settle();
+  assert.ok(a.current().filtered);
+  list = decision;
   a.poll();
   await a.settle();
   assert.equal(a.live.observedRevision(handle), prior.revision);

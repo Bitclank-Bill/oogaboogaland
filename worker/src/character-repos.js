@@ -15,7 +15,8 @@
 // Nothing in a repository is run. A repository that goes away, turns private or changes hands withdraws everything it
 // published. GET /api/characters/published lists what the cast's Oogas published, with ?handles=a,b the ones a page
 // names (the players it meets: the whole list would grow with them), GET /api/characters/published/<digest> serves one
-// (immutable; as JSON, or under /pack/<digest> packed, character-baked.js `pack`), and the island room tells every live page of a change, which swaps that Ooga in place (character-live.js).
+// as JSON or packed under /pack/<digest>. The digest names bytes. Permission to serve them is checked on each read.
+// Live pages use ?revisions=1 to verify notices and the current decision, including an extras-only change.
 
 import { visibleFile, visibleRevisions } from "./appearance-revisions.js";
 import { MAIN_ROOM_PATH, MAIN_ROOM_BYTES, parseMainRoom, publishRoom, reserveRoom, releaseRoom, inactiveRooms, roomKeys, roomRows } from "./main-room.js";

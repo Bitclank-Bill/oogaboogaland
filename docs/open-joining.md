@@ -77,6 +77,7 @@ the player has left. Room décor has its own report on the occupant’s profile
 when the HQ layout is available. A host’s capture includes their local view.
 A viewer cannot change pixels already recorded or sent in a video.
 
+If a recheck fails, a known character rollback falls back to stock.
 An offline page cannot learn a new decision or erase a file already
 downloaded. A known hold keeps the stock fallback across reconnects.
 Older pages with earlier cache rules may need reloading.
