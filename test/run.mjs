@@ -22105,6 +22105,19 @@ const hubArrival = { name: "hub initial bed occupancy", why: "regression: initia
   })()`);
   record("hub arrival: HQ and basement beds each belong to at most one Ooga, with separate sleeping bodies", state.failures.length === 0 && traffic.fixed, JSON.stringify({ ...state, traffic }));
 } };
+const hubFirstBedRoute = { name: "hub first bed route", why: "rule: the bed route graph waits for the first trip to or from a bed, and the ring of a game running then must not cross one of its links", run: async b => {
+  const state = await b.evaluate(`(() => {
+    const B = __ooga, H = BL.scenes.hub.debug, S = B.headquarters.sleepNavigation, waiting = S.nodeCount === 0;
+    const bed = B.headquarters.mattresses[0], apron = B.island.mouths.find(m => m.id === B.island.headquarters.ramps[0].id).apron;
+    const route = () => { try { return !!S.route(apron.x, 0, apron.z, bed, true, apron.x, apron.z); } catch (error) { return error.message; } };
+    try {
+      H.setGameMode(true); H.delayGameRing(0); B.advance(2, 1 / 30);
+      return { waiting, during: route(), linked: S.nodeCount };
+    } finally { H.setGameMode(false); B.advance(1.5, 1 / 30); }
+  })()`);
+  record("hub first bed route: the graph is left out of the boot and links whole on the first trip, even inside a game's ring",
+    state.waiting && state.during === true && state.linked > 0, JSON.stringify(state));
+} };
 const hubWorkingArrival = { name: "hub working arrival", why: "regression: working Oogas must begin at their banana pile places instead of inheriting a sleeping pose underground", run: async b => {
   const state = await b.evaluate(`(() => {
     const B = __ooga, actors = B.crew.list;
@@ -24192,6 +24205,7 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       M.step(-1, room.entrance, room.floor);
       const level = room.basement ? "hq-basement" : "hq", hub = BL.scenes.hub;
       const revision = hub.navigationFloorRevision(level);
+      const mappedRoom = () => hub.navigationFloor(level).find(p => p.x === room.x && p.z === room.z && p.icon === "bunk");
       const defaults = !card.hidden && main.dataset.action === "copy";
       custom = true;
       await M.refresh();
@@ -24201,8 +24215,9 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       await M.refresh();
       // The live pilot can take a frame elsewhere while a response body resolves.
       M.step(-1, room.entrance, room.floor);
+      const reserved = mappedRoom();
       const mapped = hub.navigationFloorRevision(level) !== revision &&
-        hub.navigationFloor(level).some(place => place.label.startsWith(owner + " (reserved)"));
+        reserved?.bunk === "reserved" && reserved.label.startsWith(owner + " (reserved)");
       const held = M.sites.get(room), y = held.plate.position.y, top = sign.position.y + sign.geometry.roomLifehashSign.board[4];
       const above = y > sign.position.y && Math.abs((room.ceiling - y) - (y - top)) < 1e-6 && !held.group &&
         held.plate.geometry.roomLifehashSign.owner === owner && held.plate.children.length === 5;
@@ -24220,10 +24235,16 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       await M.refresh(); M.step(-1, room, room.floor);
       document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
       const persistent = !card.hidden && !release.hidden && card.querySelector("time").textContent === "10:00";
-      release.click(); await new Promise(resolve => setTimeout(resolve, 0));
+      // The action reads the reply and refreshes both room feeds before enabling the buttons again.
+      const act = async button => {
+        button.click();
+        for (let i = 0; i < 60 && button.disabled; i++) await new Promise(resolve => setTimeout(resolve, 0));
+        if (button.disabled) throw new Error("Room action did not finish");
+      };
+      await act(release);
       M.step(-1, room, room.floor);
-      const free = !card.hidden && release.hidden && M.open(room) && main.dataset.action === "reserve" && !lower.privateRoom;
-      main.click(); await new Promise(resolve => setTimeout(resolve, 0));
+      const free = mappedRoom()?.bunk === "vacant" && !card.hidden && release.hidden && M.open(room) && main.dataset.action === "reserve" && !lower.privateRoom;
+      await act(main);
       M.step(-1, room, room.floor);
       const restarted = !release.hidden && card.querySelector("time").textContent === "60:00" && lower.privateRoom;
       rooms = [{ key, owner: "other", expiresAt: now + 3600 }];
@@ -24235,11 +24256,11 @@ const hubOffice = { name: "hq office", why: "rule: basement room 8 keeps one Lif
       await M.refresh();
       const site = M.sites.get(room);
       await M.refresh();
-      const stable = bedding() && site.plate.geometry.roomLifehashSign.owner === owner && reopenedCard &&
+      const stable = mappedRoom()?.bunk === "occupied" && bedding() && site.plate.geometry.roomLifehashSign.owner === owner && reopenedCard &&
         site === M.sites.get(room) && !!site.group.parent && !held.plate.parent && door.node === sign && !sign.visible;
       rooms = [{ key, owner: "away", layout, daysAway: 32 }];
       await M.refresh(); M.step(-1, room.entrance, room.floor);
-      const reopened = sign.visible && M.open(room) && main.dataset.action === "reserve" && card.textContent.includes("32 days");
+      const reopened = mappedRoom()?.bunk === "vacant" && sign.visible && M.open(room) && main.dataset.action === "reserve" && card.textContent.includes("32 days");
       const sleeper = __ooga.crew.list.find(c => c.bedroll && c.state === "sleeping" && !c.puppet);
       if (sleeper) {
         rooms = [{ key, owner: BL.characters.ownerOf(sleeper.traits.name), expiresAt: now + 3600 }];
@@ -26698,12 +26719,18 @@ const hubDestinationNames = { name: "destination accessible names", why: "regres
       const quietMap = await b.evaluate('!document.getElementById("minimap-show-places").checked && !document.getElementById("minimap-show-players").checked');
       await tap(places);
       await tap(players);
+      // The driven Ooga can wake inside HQ, which opens Map filtered to the current floor.
+      const allFloors = async () => {
+        if (await b.evaluate('__ooga.minimap.debug.layer !== "all"')) await tap('#minimap-layers [data-map-layer="all"]');
+      };
+      await allFloors();
       await tap('#minimap-places [data-place="basement"]');
       const selected=await b.evaluate(`document.querySelector('#minimap-places [data-place="basement"]').getAttribute("aria-pressed")==="true"&&document.getElementById("minimap-card-title").textContent==="B1"`);
       await tap("#minimap-card-a");
       const guided=await b.evaluate(`(BL.destinationMap.update(),!document.getElementById("minimap-full").open&&!document.getElementById("destination-waypoint").hidden&&!__ooga.pilot.looking)`);
       await tap("#destination-waypoint-stop");
       await b.evaluate(`document.getElementById("destination-hud").click()`);
+      await allFloors();
       await tap('#minimap-places [data-place="repos"]');
       await tap("#minimap-card-b");
       const viewed=await b.evaluate(`(BL.destinationMap.update(),__ooga.pilot.looking&&!document.getElementById("destination-return").hidden)`);
@@ -34889,7 +34916,7 @@ scene("hub", { label: "Merge Rock", query: "hour=0&pos=0", steps: [{
 scene("hub", { opts: !ONLY || onlyMatches(hubArrival.name) ? { initScript: `(${hubSleepWire.toString()})()` } : {}, steps: [hubArrival, { name: "work movement lab lanes 20Hz and 60Hz", why: "regression: work walkers left their facing-right side of the lab lane", run: labLanes }, donation("hub"), hubWalking, hudVisit, hubKeptDelivery, hubMapNavigation, hubRainforestSteps, hubRoutes, hubGrounding, hubCloudCamera, hubCloudFraming, hubKeypadRedirect, trip("hub")] });
 // These steps set Oogas' states or activity by hand and expect the crew to show them at once: the page crew's own
 // routine, which runs with `islandworld=0` (and in tabs from before the island world), not the world's.
-scene("hub", { label: "crew by hand", query: "islandworld=0", steps: [hubSeparateBodies, hubFall, trip("hub"), factoryActivityRouting] });
+scene("hub", { label: "crew by hand", query: "islandworld=0", steps: [hubFirstBedRoute, hubSeparateBodies, hubFall, trip("hub"), factoryActivityRouting] });
 scene("hub", { label: "full bedrooms", query: "islandworld=0", opts: { initScript: `(${overflowCast.toString()})()` }, steps: [hubLiveWake] });
 // The same ownership contract exercises complete destruction on memory-limited devices.
 // A released hub's return enters in slices (`enterSteps`), one at boot or with no slicing in one go (`enter`): the same
@@ -61327,6 +61354,20 @@ ${extract("buildRigPart", "    const LINE_CORNERS =")}
     before.plainCount > 0 && before.plainCount < before.count && before.plainCount === after.plainCount &&
     before.data.length === after.data.length && before.data.every((v, i) => v === after.data[i]) &&
     before.indices.length === after.indices.length && before.indices.every((v, i) => v === after.indices[i]));
+  // A packed mesh's fields are rewritten only where a face differs from the last: none may linger on the next, and a
+  // colour with a fourth, non-byte entry comes from its own store.
+  const varied = [{}, { water: true }, { water: "lava", emissive: .5 }, { road: true }, { emissive: .9 }, {}, { matrixCave: 2, emissive: .25 }, { lake: true }, { color: [7, 9, 11, -1] }];
+  const lost = [];
+  for (const [form, extra] of [["flat", {}], ["smooth", { smooth: true }], ["voxel", { voxel: [1, 0, 0, 0] }], ["gloss", { gloss: true }]]) {
+    const make = () => ({ ...extra, verts: fan.verts.concat(.5, .25, 0), faces: Array.from({ length: 96 }, (_, i) =>
+      ({ i: i % 4 ? [0, 1, 2, 3] : [0, 1, 4], color: [i, 90, 255 - i], ...(i % 7 ? null : { glossScale: .5 }), ...varied[i % varied.length] })) });
+    const packed = compact.pack(make(), { immutable: true, renderOnly: true });
+    for (const cache of [false, true]) {
+      const a = writers.buildMeshPart(make(), null, false, cache), b = writers.buildMeshPart(packed, null, false, cache);
+      if (!compact.storageOf(packed) || a.plainCount !== b.plainCount || Buffer.compare(Buffer.from(a.data), Buffer.from(b.data)) || a.indices.join() !== b.indices.join()) lost.push([form, cache]);
+    }
+  }
+  record("mesh staging: a packed mesh uploads the bytes of its plain faces, each with its own material and colour", !lost.length, JSON.stringify(lost));
   // The small floor mesh shares the near mesh's vertex buffer. Its first
   // vertex can push the combined index range past the 16-bit restart value.
   writerContext.crowdEnabled = true;

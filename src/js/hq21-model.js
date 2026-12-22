@@ -692,7 +692,7 @@ float lamp(vec3 q,vec3 N,float r){
 }
 // Downtown behind the low brick mills. Keep the skyline on a separate
 // sight line from the nearer bridge as the viewer walks along the window.
-vec3 skyline(vec2 q,vec3 sky,float dusk){
+vec3 skyline(vec2 q,vec3 sky,float dusk,float reflection){
  float x=q.x,y=q.y;
  if(y>.36)return sky;
  float cell=floor(x*22.),height=.067+.114*noise(vec2(cell+.5,1.5));
@@ -714,15 +714,29 @@ vec3 skyline(vec2 q,vec3 sky,float dusk){
    }
  }else if(abs(i)<1.){
    height=.304-.013*step(.77,abs(i));
-   // Feather the two antennae so a narrow view never samples just their tips.
-   if(y>.304&&y<.345){
-     float mast=min(abs(i-.28),abs(i+.37));
-     return mix(vec3(.15,.17,.21),sky,smoothstep(.008,.052,mast));
-   }
    side=.19+.44*step(.13,i)+.24*step(.73,abs(i));
    wall=vec3(.19,.26,.34);
    if(y>.285)wall*=.71;
    else wall+=vec3(.074,.092,.11)*step(.75,fract(i*9.));
+   // Prince's purple lights wrap the IDS crown and both setbacks.
+   // Measure from the roof in skyline space so the river catches the same lights.
+   if(y>.263){
+     float edge=(abs(i)-.77)*.046;
+     float rim=min(length(vec2(max(edge,0.),y-.300)),length(vec2(min(edge,0.),y-.287)));
+     rim=min(rim,length(vec2(edge,max(0.,abs(y-.2935)-.0065))));
+     float bulbs=.5+.5*cos(44.*i);
+     float band=1.-smoothstep(.0007,.0035,rim);
+     vec3 purple=vec3(.53,.065,1.)*(band*(.72+.51*bulbs)+.44*exp(-146.*rim));
+     purple*=.13+.87*smoothstep(.05,.74,dusk)+.35*reflection;
+     if(y>height){
+       // Keep both antennae visible against the glow.
+       float mast=min(abs(i-.28),abs(i+.37));
+       if(y<.345)sky=mix(vec3(.15,.17,.21),sky,smoothstep(.008,.052,mast));
+       return sky+purple;
+     }
+     if(y>height-.009)return vec3(.064,.086,.135)+purple;
+     wall+=purple*1.8;
+   }
  }else if(abs(w)<1.){
    float top=.29-.011*floor(abs(w)*4.);
    height=top;
@@ -757,10 +771,16 @@ vec3 skyline(vec2 q,vec3 sky,float dusk){
  vec2 grid=q*vec2(267.,206.);
  float office=noise(floor(grid)+.5);
  float pane=step(.19,fract(grid.x))*step(.42,fract(grid.y));
- vec3 col=wall*(.68+.5*side)*mix(1.,.38,dusk);
- col+=vec3(.24,.095,.032)*max(0.,.38-side);
+ vec3 col=wall*(.68+.5*side)*mix(1.,.31,dusk);
+ col+=mix(vec3(.07,.18,.3),vec3(.24,.095,.032),dusk)*max(0.,.38-side);
  col*=.87+.13*pane+.09*office;
- col+=vec3(1.,.65,.28)*(light+pane*smoothstep(.69,.96,office))*(.36+.65*dusk);
+ // Reflections spread along the broken water below lit windows.
+ float lit=smoothstep(.69,.96,office);
+ col+=vec3(1.,.67,.32)*(light+pane*lit)*(.08+.96*dusk);
+ if(reflection>0.){
+   float streak=smoothstep(.58,.97,noise(vec2(floor(x*73.)+.5,4.5)));
+   col+=vec3(1.,.63,.29)*reflection*(light+.79*lit+.63*streak);
+ }
  return mix(col,sky,.075+.13*smoothstep(.12,.15,abs(y-.18)));
 }
 // South elevation, looking across the lock toward downtown. The straight
@@ -857,20 +877,39 @@ vec3 bay(vec3 ray){
    v.x+=(swell-ripple)*(.012+.16*depth);
    v.y=max(0.,depth+wave*(.035+.41*depth));
  }
- vec3 horizon=mix(vec3(1.,.704,.407),vec3(.84,.409,.29),dusk);
- vec3 high=mix(vec3(.18,.322,.487),vec3(.038,.071,.194),dusk);
+ // The room keeps some firelight even at night. Use the full daylight
+ // range recovered above for the sky, with gold only around twilight.
+ float twilight=smoothstep(.04,.39,dusk);
+ float night=smoothstep(.76,1.,dusk);
+ vec3 horizon=mix(vec3(.88,.954,1.),vec3(1.,.55,.29),twilight);
+ horizon=mix(horizon,vec3(.15,.216,.373),night);
+ vec3 high=mix(vec3(.095,.474,.875),vec3(.09,.126,.28),dusk);
+ high=mix(high,vec3(.009,.023,.09),night);
  vec3 s=mix(horizon,high,smoothstep(.014,.56,v.y));
  float cloud=noise(v*vec2(5.,51.))+.37*noise(v*vec2(18.,123.));
- s=mix(s,horizon,.31*smoothstep(.72,1.27,cloud));
- float sun=length(v-vec2(-.326,.169-.089*dusk));
- s+=vec3(1.,.66,.26)*(.064/(.048+sun)+.91*(1.-smoothstep(.042,.045,sun)))*(1.-.65*dusk);
- s=skyline(v+vec2(.076,0.),s,dusk);
+ float veil=smoothstep(.72,1.27,cloud);
+ s=mix(s,horizon,mix(.56,.16,dusk)*veil);
+ if(night>0.&&depth==0.){
+   // Anchor stars to the view direction and reuse the room's seeded grain.
+   vec2 cell=v*34.;
+   float seed=textureLod(grain,(floor(cell)+.5)/256.,0.).r;
+   vec2 offset=.72*(fract(seed*vec2(73.,131.))-.5);
+   float r=length(fract(cell)-.5-offset);
+   float star=smoothstep(.54,.98,seed)*(1.-smoothstep(.009,.065,r));
+   s+=vec3(.83,.92,1.)*star*night*(1.-veil)*smoothstep(.12,.31,v.y);
+ }
+ float altitude=.47-.32*twilight-.13*smoothstep(.59,.95,dusk);
+ float sun=length(v-vec2(-.326,altitude));
+ vec3 sunlight=mix(vec3(.84,.94,1.),vec3(1.,.66,.26),twilight)*(1.-night);
+ s+=sunlight*(.047/(.048+sun)+.91*(1.-smoothstep(.042,.045,sun)));
+ s=skyline(v+vec2(.076,0.),s,dusk,depth>0.?night*(.71+smoothstep(.02,.5,wave)):0.);
  float trees=.017+.019*noise(vec2(v.x*25.,.5))+.011*noise(vec2(v.x*314.,0.));
  trees+=.024*smoothstep(.45,.68,v.x);
  if(v.y<trees)s=vec3(.094,.137,.144)*(.73+noise(v*282.)*.57);
  if(depth>0.){
-   s=mix(vec3(.034,.116,.171),s,clamp(.77-.83*depth+wave*.39,.22,.86));
-   s+=vec3(1.,.69,.32)*smoothstep(.13,.57,wave)*day*1.35*exp(-11.*abs(v.x+.326));
+   vec3 river=mix(vec3(.034,.15,.24),vec3(.008,.022,.066),night);
+   s=mix(river,s,clamp(.77-.83*depth+wave*.39,.22,.86));
+   s+=sunlight*smoothstep(.13,.57,wave)*day*1.35*exp(-11.*abs(v.x+.326));
  }
  q.x+=eye.z*.023;
  return crossing(s,q,dusk,wave);

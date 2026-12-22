@@ -818,20 +818,20 @@
       </button>
       <button type="button" class="jetpack-hud" id="jetpack-hud" data-action="jetpack-toggle"
         data-equipped="false" aria-label="Put on jetpack" aria-pressed="false" hidden>
-        <svg class="jetpack-icon" viewBox="0 0 12 14" shape-rendering="crispEdges" aria-hidden="true">
-          <path fill="#9aa1a8" d="M1 1h3v1H1zM8 1h3v1H8zM4 3h4v6H4z" />
-          <path fill="#c8552f" d="M1 2h3v8H1zM8 2h3v8H8z" />
-          <path fill="#e47b4f" d="M1 2h1v7H1zM8 2h1v7H8z" />
-          <path fill="#3c3f44" d="M1 10h3v1H1zM8 10h3v1H8zM4 5h4v2H4z" />
-          <path fill="#ffb13b" d="M1 11h3v1H1zM8 11h3v1H8z" />
-          <path fill="#ffe9a8" d="M2 12h1v1H2zM9 12h1v1H9z" />
+        <svg class="jetpack-icon" id="jetpack-fuel-compact" viewBox="0 0 40 40" shape-rendering="crispEdges"
+          role="meter" aria-label="Jetpack fuel" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+          <path fill="#9aa1a8" d="M5 2h10v4H5zM25 2h10v4H25zM15 9h10v16H15z" />
+          <path fill="#c8552f" d="M5 6h10v22H5zM25 6h10v22H25z" />
+          <path fill="#e47b4f" d="M5 6h2v20H5zM25 6h2v20H25z" />
+          <path fill="#3c3f44" d="M5 28h10v4H5zM25 28h10v4H25zM15 14h10v5H15z" />
+          <path fill="#18232b" d="M7 8h6v18H7zM27 8h6v18H27z" />
+          <path id="jetpack-fuel-compact-fill" fill="#ffba29" d="M8 9h4v16H8zM28 9h4v16H28z" />
+          <path fill="#d6d6cc" d="M7 13h2v1H7zM7 17h2v1H7zM7 21h2v1H7zM31 13h2v1H31zM31 17h2v1H31zM31 21h2v1H31z" />
+          <g class="jetpack-flames">
+            <path fill="#ffb13b" d="M6 32h8v3H6zM26 32h8v3H26z" />
+            <path fill="#ffe9a8" d="M8 35h4v3H8zM28 35h4v3H28z" />
+          </g>
         </svg>
-        <span class="equipment-compact jetpack-compact">
-          <span class="jetpack-compact-fuel" id="jetpack-fuel-compact" role="meter" aria-label="Jetpack fuel"
-            aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
-            <span class="jetpack-compact-fuel-fill" id="jetpack-fuel-compact-fill"></span>
-          </span>
-        </span>
       </button>
       <div class="dance-hud" id="dance-hud" role="group" aria-label="Dance level" data-level="1" hidden>
         <button type="button" class="dance-step" data-action="dance-down" aria-label="Dance calmer" title="Dance calmer (-)">&minus;</button>

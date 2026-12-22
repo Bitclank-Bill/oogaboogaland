@@ -6301,9 +6301,12 @@ body[data-ui="next"] .presets [data-action="leave"] {
   #view-hud { display: none; }
 }
 
-.jetpack-hud[data-equipped="true"] .jetpack-icon {
-  transform: translateX(-13px);
-}
+#jetpack-hud { width: 52px; }
+#jetpack-hud[data-equipped="false"] .jetpack-flames { display: none; }
+/* Centre the tanks alone when the six pixels of flame are gone. */
+#jetpack-hud[data-equipped="false"] .jetpack-icon { transform: translateY(3px); }
+#jetpack-fuel-compact-fill { transform-box: fill-box; transform-origin: center bottom; }
+#jetpack-fuel-compact[data-level="low"] #jetpack-fuel-compact-fill { fill: var(--danger); }
 
 /* The Block Party's dancing level in the banner (timechain-party-dance.js): a slab as tall as the equipment buttons, a
    step down and a step up either side of the dancer and the level, which warms from paper to banana gold as it rises. */
@@ -6487,8 +6490,7 @@ body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none;
 }
 
 .primary-hud[data-equipped="true"],
-.weapon-hud[data-equipped="true"],
-.jetpack-hud[data-equipped="true"] {
+.weapon-hud[data-equipped="true"] {
   border-bottom-color: var(--accent);
 }
 
@@ -6628,11 +6630,6 @@ body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none;
   opacity: 0;
   visibility: hidden;
   transition: opacity 0.1s ease, visibility 0s linear 0.1s;
-}
-
-.jetpack-hud:not([data-equipped="true"]) .jetpack-compact {
-  opacity: 0;
-  visibility: hidden;
 }
 
 .equipment-compact[data-level="empty"] {
@@ -16237,6 +16234,7 @@ body[data-entering] :is(#mode-hud, #view-hud) { visibility: hidden; }
    in its own colour: X-ray's goggles with its seconds (blinking red its last two), the feather, the hook (brighter
    while thrown); on a touch screen the hook's button is held to throw. */
 .cloud-hopper-power { cursor: default; }
+.cloud-hopper-power .jetpack-icon { transform: translateX(-13px); }
 .cloud-hopper-power-readout { font-weight: 700; letter-spacing: .04em; }
 .cloud-hopper-power.xray { border-bottom-color: #4fe3ff; }
 .cloud-hopper-power.xray .cloud-hopper-power-readout { color: #9ef2ff; }
@@ -18795,6 +18793,10 @@ body[data-ui="next"] .minimap-card .actions button:enabled:hover { border-color:
   background: #0e1a1c; border: 2px solid var(--place-ink, #a9a59c);
   fill: none; stroke: #f3e3b5; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
 }
+.minimap-list button[data-bunk="vacant"]:not(:hover, :focus-visible, [aria-pressed="true"]) { color: #a2aaae; }
+.minimap-list button[data-bunk="vacant"] svg { stroke: currentColor; background: #191d1e; }
+.minimap-list button[data-bunk="occupied"] { color: #d5efff; font-weight: 700; }
+.minimap-list button[data-bunk="occupied"] svg { stroke: currentColor; background: #204867; }
 .minimap-list button i {
   flex: none; width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
   background: #13262a; border: 2px solid #5df58a; color: #ece9e2; font-family: inherit; font-size: 10px; font-weight: 700; line-height: 1; font-style: normal;
