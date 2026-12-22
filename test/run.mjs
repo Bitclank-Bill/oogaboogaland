@@ -23115,7 +23115,7 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     const observer = BL.remotePlayers.create({ root: createNode(), visible: () => true });
     const id = 930005, rec = { id, login: "timechainb", body: "timechainb", display: "Lion", zone: "outside",
       x: 0, y: 0, z: 0, yaw: 0, jet: 0, weapon: 0 };
-    let remoteSprint = false, remoteWalk = false, remoteGap = Infinity, remoteReturn = false;
+    let remoteSprint = false, remoteWalk = false, remoteGap = Infinity, remoteReturn = false, airLegs = false;
     try {
       BL.net.remotes.set(id, rec);
       observer.update(dt);
@@ -23131,6 +23131,34 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
         observer.update(dt);
       }
       remoteWalk = !pet.running && pet.runMix < 0.05;
+      // Sample a moving mounted lion, including an unpowered descent, through the rider's visual state.
+      const lion = make("timechainb"), rider = lion.cave;
+      BL.crew.preparePresentation(rider);
+      rider.bodyRadius = BL.crew.bodyRadiusOf(rider); rider.bodyHeight = BL.crew.bodyHeightOf(rider);
+      driver.start(rider, true, true);
+      for (let i = 0; i < 60; i++) lion.step();
+      rider.jet = { power: 2, flame: createNode() }; rider.jetFuel = .6;
+      axes.y = 1;
+      const stride = height => {
+        rider.hop = height; rider.root.position.y = rider.baseY + height;
+        driver.input(rider, axes, dt, 0); lion.step();
+        rec.visual = BL.crew.visualState(rider); rec.visualBody = true; rec.visualAt = BL.net.serverNow();
+        rec.jet = BL.crew.jetFlags(rider); rec.pet = BL.petControl.sample(rec.visual);
+        rec.z = rider.root.position.z; rec.y = height; rec.x = rider.root.position.x;
+        observer.update(dt);
+      };
+      const even = p => p.node.legs[0].rotation.x === p.node.legs[1].rotation.x && p.node.legs[2].rotation.x === p.node.legs[3].rotation.x;
+      const launchZ = lion.pet.z;
+      let quiet = true;
+      for (let i = 0; i < 24; i++) {
+        if (i === 12) rider.jet.power = 0;
+        stride(2 - i * .06);
+        quiet &&= pet.remoteRide && even(pet) && even(lion.pet);
+      }
+      const z = lion.pet.z;
+      for (let i = 0; i < 6; i++) stride(0);
+      airLegs = quiet && z > launchZ + 1 && lion.pet.z > z && !even(pet) && !even(lion.pet);
+      driver.stop();
       // Returning from solo flight omits the pet pose, even if the pilot still wears the pack.
       rec.body = rec.login = "getfoxy"; rec.jet = 5; rec.jetFuel = .6;
       rec.visual = new Int16Array(BL.crew.VISUAL_SIZE); rec.visualBody = true; rec.visualAt = BL.net.serverNow();
@@ -23142,7 +23170,7 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       remoteReturn = flying && !small.remoteFlight && !small.remote && !small.flame.visible;
     } finally { BL.net.remotes.delete(id); observer.dispose(); }
     return { riding, gait, circled, resumed, maxStep, stayedDown, climbed, descended, flies, fitted, belted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
-      snappedSafely, relocated, smallUnchanged: !small.pet.running, leglessUnchanged: !legless.pet.running, remoteSprint, remoteWalk, remoteGap, remoteReturn };
+      snappedSafely, relocated, smallUnchanged: !small.pet.running, leglessUnchanged: !legless.pet.running, remoteSprint, remoteWalk, remoteGap, remoteReturn, airLegs };
   })()`);
   record("hub large pet run: mount smoothly, travel with the crocodile, land beside it and drive it alone",
     Object.values(out.riding).every(Boolean), JSON.stringify(out.riding));
@@ -23159,7 +23187,7 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
   record("hub large pet run: catch up before snapping, allow blocked-path recovery and preserve small pets and door relocations",
     out.caughtByRunning && out.easedToWalk && out.graceBeforeSnap && out.gaveItTime && out.snappedSafely && out.relocated && out.smallUnchanged && out.leglessUnchanged, JSON.stringify(out));
   record("hub large pet run: an observer sees the run and return to walking from sampled remote poses alone",
-    out.remoteSprint && out.remoteWalk && out.remoteGap < 3, JSON.stringify(out));
+    out.remoteSprint && out.remoteWalk && out.remoteGap < 3 && out.airLegs, JSON.stringify(out));
   record("hub large pet run: ending solo flight clears the observer’s pet flight state and flame",
     out.remoteReturn, JSON.stringify(out));
 } };
@@ -40170,10 +40198,19 @@ const studioPlaces = { name: "studio places", why: "playthrough: the studio is w
     tap("p"); step(1.1);
     const joined = p.mount?.t === 1 && Math.hypot(x - c.root.position.x, z - c.root.position.z) < .01
       && c.jetFuel < fuel && c.hopV > 0 && p.flame.visible;
-    press(" ", false); step(4);
+    // Lateral travel and steering used to plant the crocodile's feet in midair.
+    const phase = p.reptile.phase, clear = () => p.reptile.phase === phase
+      && p.reptile.legs.every(l => !l.hip.quaternion && !l.knee.quaternion && !l.foot.quaternion);
+    press("d", true); step(.2); press("d", false);
+    const glide = clear() && Math.hypot(p.x - x, p.z - z) > .5;
+    press(" ", false); step(.2);
+    const coast = clear() && !p.flame.visible && c.hop > 0;
+    step(3.8);
     const landed = !c.hop && !p.flame.visible && !c.jet.flame.visible && p.pack.visible;
+    press("a", true); step(.2); press("a", false);
+    const strides = p.reptile.phase > phase && p.reptile.legs.every(l => l.hip.quaternion);
     tap("j"); step(.1);
-    return { equipped, up, free, joined, landed, off: !p.pack.visible && !c.jet };
+    return { equipped, up, free, joined, glide, coast, landed, strides, off: !p.pack.visible && !c.jet };
   })()`);
   record("studio places: one jet burn through an airborne dismount and remount, then coast and land together",
     Object.values(jets).every(Boolean), JSON.stringify(jets));
