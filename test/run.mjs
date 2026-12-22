@@ -62943,7 +62943,8 @@ const listenOnlyMicStatusProof = async () => {
 const terrainCacheChecks = async () => {
   const source = readFileSync(join(root, "src/js/terrain-cache.js"), "utf8"), build = "a".repeat(64);
   const boot = (records, storage = true) => {
-    const later = fn => setTimeout(fn, 0), workers = [];
+    // The stand-ins and the wait below must use the same task queue.
+    const later = fn => setImmediate(fn), workers = [];
     const request = run => { const r = {}; later(() => { r.result = run(); r.onsuccess?.(); }); return r; };
     const indexedDB = storage ? { open: () => { const r = {}; later(() => {
       r.result = { close() {}, transaction: () => { const t = { abort() {} }; later(() => later(() => t.oncomplete?.()));
