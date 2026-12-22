@@ -60,6 +60,7 @@ suite (`test/run.mjs` adds it to every page it opens) and the character studio d
 - **Shared controls.** Online Oogas, Contributing Oogas and Ooga Chat share one footer. It follows the lowest
   visible bottom edge among those windows, with the frontmost winning a tie. The smile opens reactions for the
   active voice session. The row reserves space for Mute/Unmute, the microphone picker and Join/Leave voice.
+  If a profile fails to load, the selected handle stays visible alongside the player's voice controls.
   Unavailable actions stay disabled, including when signed out on a hosted island. The Commons and Room chat
   keep their own composer buttons. In the classic layout, which has no menu, the footer also offers sign-in or sign-out.
 - **The panels' windows** have no tabs. A row of the list opens its panel, as its tab did, and clears its count: in the
