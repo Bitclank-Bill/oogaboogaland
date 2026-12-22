@@ -119,21 +119,22 @@
     // rowLo/rowHi hold the first and last solid cell per z-row so a slice reads only rows that can show a face.
     const rowLo = new Int16Array(sx * sy).fill(sz), rowHi = new Int16Array(sx * sy).fill(-1);
     const slabLo = new Int16Array(sx).fill(sz), slabHi = new Int16Array(sx).fill(-1);
-    for (let r = 0; r < sx * sy; r++) { if (due(slice, 63)) yield* pause(slice);
+    const bounds = (r) => {
       const base = r * sz, x = Math.floor(r / sy);
       let lo = 0, hi = sz - 1;
       while (lo < sz && !data[base + lo]) { lo++; }
-      if (lo === sz) continue;
+      if (lo === sz) return;
       while (!data[base + hi]) { hi--; }
       rowLo[r] = lo; rowHi[r] = hi;
       if (lo < slabLo[x]) slabLo[x] = lo;
       if (hi > slabHi[x]) slabHi[x] = hi;
-    }
+    };
+    for (let r = 0; r < sx * sy; r++) { if (due(slice, 63)) yield* pause(slice); bounds(r); }
     for (let d = 0; d < 3; d++) {
       const u = (d + 1) % 3, v = (d + 2) % 3;
       const nd = dims[d], nu = dims[u], nv = dims[v];
       const sd = strides[d];
-      for (let k = 0; k <= nd; k++) {
+      const sweep = (k) => {
         // Faces between cells k-1 and k along axis d.
         let i0 = nu, i1 = -1, j0 = nv, j1 = -1;
         const rooms = d === 1 ? floorsByRow.get(k) || NO_ROOMS : floorDetails;
@@ -172,7 +173,7 @@
         };
         if (d === 2) {
           // Rows run along z: one cell per row, in memory order.
-          for (let x = 0; x < sx; x++) { if (due(slice, 63)) yield* pause(slice); if (slabLo[x] <= k && slabHi[x] >= k - 1) for (let y = 0; y < sy; y++) {
+          for (let x = 0; x < sx; x++) { if (slabLo[x] <= k && slabHi[x] >= k - 1) for (let y = 0; y < sy; y++) {
             const r = x * sy + y;
             if (rowLo[r] > k || rowHi[r] < k - 1) continue;
             const base = r * sz + k;
@@ -182,7 +183,7 @@
         } else {
           // The two rows either side of the slice, over their joint solid span.
           const count = d === 0 ? sy : sx;
-          for (let m = 0; m < count; m++) { if (due(slice, 63)) yield* pause(slice);
+          for (let m = 0; m < count; m++) {
             const near = d === 0 ? k * sy + m : m * sy + k, far = d === 0 ? near - sy : near - 1;
             const lo = Math.min(k < nd ? rowLo[near] : sz, k > 0 ? rowLo[far] : sz), hi = Math.max(k < nd ? rowHi[near] : -1, k > 0 ? rowHi[far] : -1);
             let base = near * sz + lo;
@@ -194,7 +195,7 @@
             }
           }
         }
-        for (let j = j0; j <= j1; j++) { if (due(slice, 63)) yield* pause(slice);
+        for (let j = j0; j <= j1; j++) {
           let n = j * nu + i0;
           for (let i = i0; i <= i1;) {
             const c = mask[n];
@@ -232,7 +233,8 @@
             n += w;
           }
         }
-      }
+      };
+      for (let k = 0; k <= nd; k++) { if (due(slice)) yield* pause(slice); sweep(k); }
     }
     return geo;
   };
@@ -917,7 +919,13 @@
       return g < 0.38 ? P.grassDark : g < 0.68 ? P.grass : P.grassLight;
     };
     // Rock strata in metre blocks and metre courses, so a cliff face shows big coloured stones, not speckle.
+    // One noise sample a metre block: 0 not yet drawn.
+    const STRATA = 128, strataCells = new Uint8Array(STRATA * STRATA * 64);
     const strata = (wx, wz, gy) => {
+      const cell = ((Math.floor(wx) + 64) * STRATA + Math.floor(wz) + 64) * 64 + Math.floor(gy * UNIT);
+      return strataCells[cell] || (strataCells[cell] = strataAt(wx, wz, gy));
+    };
+    const strataAt = (wx, wz, gy) => {
       const s = noise(Math.floor(wx) / 2 + Math.floor(gy * UNIT) * 1.8 + 400, Math.floor(wz) / 2 + 400);
       return s < 0.35 ? P.stoneDark : s < 0.7 ? P.stone : P.dirt;
     };
@@ -1022,22 +1030,35 @@
     }
     const row = (j) => tops[j] === NONE ? -1 : SURFACE - 1 + Math.round(tops[j] / UNIT);
     const { data } = grid;
-    for (let gx = 0; gx < SX; gx++) {
-      const wx = (gx + 0.5) * UNIT + ORIGIN.x;
-      for (let gz = 0; gz < SZ; gz++) { if (due(slice, 63)) yield* pause(slice);
-        const i = gx * SZ + gz;
-        const top = tops[i];
-        if (top === NONE) continue;
-        const wz = (gz + 0.5) * UNIT + ORIGIN.z;
-        const gyTop = SURFACE - 1 + Math.round(top / UNIT);
-        const band = Math.floor(noise(q(wx) / 6 + 300, q(wz) / 6 + 300) * 3);
-        const edge = top > 0 && top - Math.min(tops[i - SZ], tops[i + SZ], tops[i - 1], tops[i + 1]) >= 1;
-        const walled = Math.min(row(i - SZ), row(i + SZ), row(i - 1), row(i + 1));
-        const column = (gx * SY) * SZ + gz;
-        for (let gy = bottoms[i]; gy <= gyTop; gy++) {
-          data[column + gy * SZ] = gy === gyTop && !edge ? surfaces[i] : gy < SURFACE ? UNDER_BANDS[Math.floor((SURFACE - 1 - gy + band * 2) / 6) % 4] : gy <= walled && gy < gyTop ? P.stone : strata(wx, wz, gy);
+    // A slab at a time, its rows in memory order.
+    const low = new Int16Array(SZ), high = new Int16Array(SZ), wall = new Int16Array(SZ), bandOf = new Uint8Array(SZ), edges = new Uint8Array(SZ);
+    // Out of the generator: V8 leaves a loop that lives in one this large unoptimized.
+    const fillSlab = (gx, wx, from, to) => {
+      for (let gy = from; gy <= to; gy++) {
+        const base = (gx * SY + gy) * SZ, under = gy < SURFACE;
+        for (let gz = 0; gz < SZ; gz++) {
+          if (gy < low[gz] || gy > high[gz]) continue;
+          data[base + gz] = gy === high[gz] && !edges[gz] ? surfaces[gx * SZ + gz] : under ? UNDER_BANDS[Math.floor((SURFACE - 1 - gy + bandOf[gz] * 2) / 6) % 4] : gy <= wall[gz] && gy < high[gz] ? P.stone : strata(wx, (gz + 0.5) * UNIT + ORIGIN.z, gy);
         }
       }
+    };
+    for (let gx = 0; gx < SX; gx++) { if (due(slice)) yield* pause(slice);
+      const wx = (gx + 0.5) * UNIT + ORIGIN.x;
+      let from = SY, to = -1;
+      for (let gz = 0; gz < SZ; gz++) {
+        const i = gx * SZ + gz;
+        const top = tops[i];
+        low[gz] = SY; high[gz] = -1;
+        if (top === NONE) continue;
+        const wz = (gz + 0.5) * UNIT + ORIGIN.z;
+        low[gz] = bottoms[i]; high[gz] = SURFACE - 1 + Math.round(top / UNIT);
+        bandOf[gz] = Math.floor(noise(q(wx) / 6 + 300, q(wz) / 6 + 300) * 3);
+        edges[gz] = top > 0 && top - Math.min(tops[i - SZ], tops[i + SZ], tops[i - 1], tops[i + 1]) >= 1 ? 1 : 0;
+        wall[gz] = Math.min(row(i - SZ), row(i + SZ), row(i - 1), row(i + 1));
+        if (low[gz] < from) from = low[gz];
+        if (high[gz] > to) to = high[gz];
+      }
+      fillSlab(gx, wx, from, to);
     }
     const encodeCavity = (caveIndex, floor, ceiling) => {
       const floorCell = Math.round(floor / UNIT) + 32;
@@ -1855,21 +1876,23 @@
     // Walkable height is the lowest run's top.
     const surface = new Float32Array(SX * SZ);
     const land = new Uint8Array(SX * SZ);
-    for (let gx = 0; gx < SX; gx++) {
-      for (let gz = 0; gz < SZ; gz++) { if (due(slice, 63)) yield* pause(slice);
-        const column = (gx * SY) * SZ + gz;
-        let gy = 0;
-        while (gy < SY && !data[column + gy * SZ]) { gy++; }
-        if (gy === SY) continue;
-        while (gy < SY && data[column + gy * SZ]) { gy++; }
-        const i = gx * SZ + gz;
-        height[i] = (gy - SURFACE) * UNIT;
-        land[i] = 1;
-        let top = SY;
-        while (top > gy && !data[column + (top - 1) * SZ]) { top--; }
-        surface[i] = (top - SURFACE) * UNIT;
+    // Whole rows in memory order: state 0 air below, 1 in the lowest run, 2 above it.
+    const run = new Uint8Array(SZ);
+    const scanSlab = (gx) => {
+      run.fill(0);
+      const at = gx * SZ;
+      for (let gy = 0; gy < SY; gy++) {
+        const row = (gx * SY + gy) * SZ;
+        for (let gz = 0; gz < SZ; gz++) {
+          if (data[row + gz]) {
+            if (run[gz] === 0) { run[gz] = 1; land[at + gz] = 1; }
+            surface[at + gz] = (gy + 1 - SURFACE) * UNIT;
+          } else if (run[gz] === 1) { run[gz] = 2; height[at + gz] = (gy - SURFACE) * UNIT; }
+        }
       }
-    }
+      for (let gz = 0; gz < SZ; gz++) if (run[gz] === 1) height[at + gz] = (SY - SURFACE) * UNIT;
+    };
+    for (let gx = 0; gx < SX; gx++) { if (due(slice)) yield* pause(slice); scanSlab(gx); }
     const ground = islandQueries({
       gridData: data, land, surface, height, cavities, lowerCavities, hqFloors, b1Floors, basementCavities, basementCells,
       basementHeights, basementCollision, basement, rampCells, rampHeights, rampCollision, frontageCells,

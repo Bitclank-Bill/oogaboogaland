@@ -11,11 +11,14 @@
   // Distinct values in the order they come up, and which one each entry is. A Map takes -0 for 0, so -0 has its own key.
   const column = (count, read) => {
     const ids = new Map(), values = [], index = new Uint32Array(count);
+    let before, beforeId = -1;
     for (let n = 0; n < count; n++) {
-      const value = read(n), key = Object.is(value, -0) ? NEGATIVE_ZERO : value;
+      const value = read(n);
+      if (beforeId >= 0 && Object.is(value, before)) { index[n] = beforeId; continue; }
+      const key = Object.is(value, -0) ? NEGATIVE_ZERO : value;
       let id = ids.get(key);
       if (id === undefined) { id = values.length; ids.set(key, id); values.push(value); }
-      index[n] = id;
+      index[n] = id; before = value; beforeId = id;
     }
     const small = fit(values.length, count);
     small.set(index);
@@ -37,12 +40,17 @@
   };
   // Objects of a few known shapes: each one's shape, then a column for every key over the objects that have it.
   const table = (list, skip) => {
-    const shapes = [], shapeIds = new Map(), keys = new Map();
+    const shapes = [], shapeIds = new Map(), keys = new Map(); let lists = null;
+    let last = null, lastId = 0;
+    const same = (row) => { let k = 0; for (const key in row) { if (key === skip) continue; if (last[k++] !== key) return false; } return k === last.length; };
     const shape = column(list.length, n => {
+      const row = list[n];
+      if (last && same(row)) { for (let k = 0; k < last.length; k++) lists[k].push(row[last[k]]); return lastId; }
       const own = Object.keys(list[n]).filter(key => key !== skip), id = own.join();
       if (!shapeIds.has(id)) { shapeIds.set(id, shapes.length); shapes.push(own); }
       for (const key of own) { if (!keys.has(key)) keys.set(key, []); keys.get(key).push(list[n][key]); }
-      return shapeIds.get(id);
+      last = own; lists = own.map(key => keys.get(key));
+      return lastId = shapeIds.get(id);
     });
     // `column` numbers shapes in the order they come up, as `shapes` lists them.
     return { shapes, shape: shape.index, columns: [...keys].map(([key, values]) => [key, column(values.length, n => values[n])]) };
@@ -97,9 +105,10 @@
     for (let n = 0, at = 0; n < grid.values.length; n++) gridData.fill(grid.values[n], at, at += grid.lengths[n]);
     let corner = 0;
     const faces = rows(saved.faces, n => {
-      const i = [];
-      for (let k = 0; k < sizes[n]; k++) i.push(corners[corner++]);
-      return { i };
+      // Exact-size lists: pushing leaves each of the island's 430,000 faces room for 17 corners.
+      const at = corner, size = sizes[n];
+      corner += size;
+      return { i: size === 4 ? [corners[at], corners[at + 1], corners[at + 2], corners[at + 3]] : Array.from(corners.subarray(at, corner)) };
     });
     const pool = expand(windows.pool);
     const pieces = rows(windows.pieces, n => ({ vertices: pool.subarray(windows.starts[n], windows.starts[n] + windows.lengths[n]) }));

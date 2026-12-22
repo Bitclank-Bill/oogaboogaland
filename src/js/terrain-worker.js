@@ -3,16 +3,6 @@
 // back. This worker never receives code or URLs.
 (() => {
   "use strict";
-  // The worker closes after delivery. Hand over the packed columns' buffers
-  // once storage has finished.
-  const transferList = snapshot => {
-    const buffers = new Set(), pending = [snapshot];
-    while (pending.length) for (const value of Object.values(pending.pop())) {
-      if (ArrayBuffer.isView(value)) buffers.add(value.buffer);
-      else if (value && typeof value === "object") pending.push(value);
-    }
-    return [...buffers];
-  };
   let activeKey = null, deliverSnapshot = false;
   self.onmessage = async event => {
     const { key, build, options, deliver, cancelDelivery } = event.data || {};
@@ -33,11 +23,12 @@
       do { result = window.BL.models.withScope("terrain-worker", () => steps.next()); } while (!result.done);
       const cpu = performance.now() - start, snapshot = window.BL.terrainPack.pack(result.value);
       result = null;
-      // A boot that is waiting gets the finished island even when storage refuses it.
-      try { await window.BL.terrainCache.write(key, build, cpu, snapshot); }
-      catch (error) { if (!deliverSnapshot) throw error; }
-      if (deliverSnapshot) self.postMessage({ type: "stored", key, cpu, snapshot }, transferList(snapshot));
-      else self.postMessage({ type: "stored", key });
+      // A boot that is waiting gets the finished island before it is saved, so slow or refused storage never holds it.
+      // The build took this thread whole, so first let in a boot that has stopped waiting.
+      if (deliverSnapshot) await new Promise(resolve => setTimeout(resolve));
+      if (deliverSnapshot) self.postMessage({ type: "built", key, cpu, snapshot });
+      await window.BL.terrainCache.write(key, build, cpu, snapshot);
+      self.postMessage({ type: "stored", key });
     } catch {
       self.postMessage({ type: "error", key });
     } finally {
