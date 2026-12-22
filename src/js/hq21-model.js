@@ -763,50 +763,85 @@ vec3 skyline(vec2 q,vec3 sky,float dusk){
  col+=vec3(1.,.65,.28)*(light+pane*smoothstep(.69,.96,office))*(.36+.65*dusk);
  return mix(col,sky,.075+.13*smoothstep(.12,.15,abs(y-.18)));
 }
-// Segmental masonry arches recede along the bend. Two bays carry a
-// steel deck truss over the navigation channel instead of stone.
+// South elevation, looking across the lock toward downtown. The straight
+// river spans approach on the right. The west approach turns toward the
+// mills on the left. Project those two runs separately about the steel span.
 vec3 crossing(vec3 bg,vec2 q,float dusk,float wave){
- float d=.636-q.x;
- if(d<=0.||d>2.8)return bg;
- float span=.084+.184*d;
- float rise=q.y+.39*span;
+ float x=q.x+.086;
+ if(x<-.6||x>2.8)return bg;
+ float bend=max(0.,-x-.208);
+ float span=.15+.222*x+.115*bend;
+ float rise=q.y+.417*span;
  bool wet=rise<0.;
- float ripple=wet?wave*(.026+.13*abs(rise)):0.;
+ float ripple=wet?wave*(.025+.16*abs(rise)):0.;
  float h=abs(rise+ripple)/span;
- if(h> .94)return bg;
- float run=log(1.+2.19*(d+.61*ripple))/.184;
+ if(h>.837)return bg;
+ x+=ripple*.62;
+ bend=max(0.,-x-.208);
+ float run=x>=0.?x/(.13+.148*x):bend>0.?-2.-bend/max(.019,.076-.16*bend):x/(.13+.125*x);
  float a=fract(run)-.5,b=abs(a);
  vec3 lamp=vec3(1.,.61,.22),col=bg;
- float glow=length(vec2(.5-b,h-.858));
- bool truss=run>2. && run<4.;
- float r=length(vec2(a,max(0.,h-.122)));
- float crown=.633;
- if(h>crown&&h<.691){
-   col=h>.68?vec3(.86,.62,.41):vec3(.28,.196,.15);
-   if(h<.65)col*=.61;
- }else if(h>=.691&&h<.761&&(h>.75||fract(run*19.)<.13)||b>.494&&h>.69&&h<.86){
-   col=vec3(.128,.10,.092);
- }else if(glow<.021){
-   col=vec3(1.4,1.19,.73);
- }else if(truss&&min(run-2.,4.-run)>.103){
-   float brace=abs(.421+.203*abs(2.*fract(run*2.5)-1.)-h);
-   if(h>.40&&h<.637&&(brace<.017||h<.433||h>.604||fract(run*5.)<.038))
-     col=mix(vec3(.116,.155,.151),vec3(.48,.47,.356),brace<.009||h<.414?.85:.22);
- }else if(h<=crown && r>.395){
-   float row=floor(h*18.);
-   vec2 stone=vec2(run*6.+.5*mod(row,2.),h*18.);
-   if(r<.47&&h>.122)stone=vec2(atan(h-.122,a)*7.32,(r-.395)/.075);
-   vec2 edge=abs(fract(stone)-.5);
-   float seam=smoothstep(.432,.5,max(edge.x,edge.y));
-   float grain=noise(floor(stone)+.5);
-   col=mix(vec3(.57,.352,.22),vec3(.94,.741,.522),grain*.56+.34*step(r,.47));
-   col*=1.-.26*seam-.46*step(r,.41)+.19*(noise(q*962.)-.5);
-   if(b>.407&&h<.186)col*=.68+.39*step(.443,b)+.21*step(.164,h);
-   col*=.76+.24*smoothstep(.0,.097,h);
-   col=mix(col,col*vec3(.31,.37,.52)+lamp*(.45*exp(-28.*abs(r-.42))+.43*exp(-10.*(.5-b))),dusk);
- }else if(r>.31+.035*clamp(d,0.,1.)&&h<.53)col=vec3(.163,.117,.103)*(.57+h);
- col+=lamp*exp(-glow*19.)*(.33+.61*dusk);
- return mix(bg,col,wet?.52:.99);
+ float glow=length(vec2(a-.042,h-.77));
+ float arch=length(vec2(a,max(0.,h-.068)));
+ float channel=abs(run+1.);
+ // Lock guide walls with light concrete ends below the truss seats.
+ if(channel>.82&&channel<1.16&&h<.085)
+   return mix(bg,vec3(.319,.291,.265)*(.7+.45*step(.066,h)+.74*step(channel,.89)),wet?.48:1.);
+ if(run< -7. || (run< -6. && h<.147+(-6.-run)*.14)){
+   // Tree line at the west abutment.
+   float bank=.12+.16*noise(q*86.)+.46*(1.-smoothstep(-.49,-.425,x));
+   if(h<bank)col=mix(bg,vec3(.126,.131,.106)*(.53+noise(q*310.)),smoothstep(-.6,-.49,x));
+ }else if(h>.622){
+   // Thin iron pickets and curved lamp arms above the parapet.
+   if(h<.661&&(h>.652||fract(run*9.)<.089||fract(run*62.)<.19))
+     col=vec3(.21,.126,.089);
+   if((abs(a)<.005&&h<.778)||(h>=.778&&abs(length(vec2(a-.021,h-.778))-.021)<.004))
+     col=vec3(.15,.116,.113);
+   if(glow<.015)col=vec3(1.4,1.19,.73);
+ }else if(channel<.93){
+   // Five Warren panels. The far web shows through the near one in shadow.
+   float panel=(run+1.93)*(5./1.86);
+   float t=abs(fract(panel)-.5)*2.;
+   float brace=abs(.287+.31*t-h);
+   if(h>.265){
+     float rear=abs(.287+.31*abs(fract(panel+.24)-.5)*2.-h);
+     if(h>.55||rear<.022)col=vec3(.085,.058,.062);
+     if(h>.586||brace<.028||t<.066||t>.934||(h<.302&&panel>.48&&panel<4.52))
+       col=vec3(.46,.236,.158)*(.68+.46*step(brace,.02)+.24*step(.603,h));
+   }
+ }else if(channel<1.129||arch>.429){
+   // Rough, narrow courses and a single ring of radial wedge stones.
+   vec2 block=vec2(run*13.,h*35.);
+   block.x+=.5*mod(floor(block.y),2.)+.29*noise(vec2(floor(block.y),.5));
+   if(arch<.471&&h>.068&&channel>1.129)
+     block=vec2(atan(h-.068,a)*13.7,(arch-.429)/.042);
+   float grain=noise(floor(block)+.5);
+   float rough=noise(q*913.);
+   vec2 edge=abs(fract(block)-.5);
+   float seam=smoothstep(.395,.502,max(edge.x,edge.y)+.125*(rough-.5));
+   col=mix(vec3(.493,.352,.249),vec3(1.,.842,.646),.2+.65*grain);
+   col*=1.-.26*seam+.31*(rough-.5)+.1*step(.68,fract(block.y));
+   if(h>.57)col*=.72+.39*step(.64,fract(h*57.));
+   if(h<.083&&channel>1.129){
+     col=vec3(.38,.33,.29)*(.67+.32*grain+.27*step(.067,h));
+   }
+   if(channel<1.129&&h>.455)col*=h<.492?.49:.79;
+   col*=.63+.37*smoothstep(.0,.34,h);
+   col=mix(col,col*vec3(.31,.37,.52)+lamp*(.45*exp(-28.*abs(arch-.44))+.43*exp(-10.*(.5-b))),dusk);
+ }else{
+   // The shaded barrel is visible on one side, with a broader reveal at the bend.
+   float inset=length(vec2(a-.105-.42*bend,max(0.,h-.097)));
+   if(inset>.432||(h<.083&&b>.386))
+     col=vec3(.215,.153,.12)*(.57+.62*noise(floor(vec2(run*12.,h*26.))+.5));
+   else if(run>0.){
+     // The falls sit beyond the arches, level with the distant bank.
+     float falls=abs(q.y+.022+.004*wave);
+     float spray=noise(vec2(q.x*170.,q.y*64.+time*.72));
+     col+=vec3(.51,.46,.39)*(.22+.51*spray)*(1.-smoothstep(.0,.019,falls))*(1.-dusk);
+   }
+ }
+ col+=lamp*exp(-glow*29.)*(.39+1.07*dusk);
+ return mix(bg,col,wet?.48:.99);
 }
 vec3 bay(vec3 ray){
  vec2 q=ray.zy/max(.05,ray.x);
@@ -829,7 +864,7 @@ vec3 bay(vec3 ray){
  s=mix(s,horizon,.31*smoothstep(.72,1.27,cloud));
  float sun=length(v-vec2(-.326,.169-.089*dusk));
  s+=vec3(1.,.66,.26)*(.064/(.048+sun)+.91*(1.-smoothstep(.042,.045,sun)))*(1.-.65*dusk);
- s=skyline(v,s,dusk);
+ s=skyline(v+vec2(.076,0.),s,dusk);
  float trees=.017+.019*noise(vec2(v.x*25.,.5))+.011*noise(vec2(v.x*314.,0.));
  trees+=.024*smoothstep(.45,.68,v.x);
  if(v.y<trees)s=vec3(.094,.137,.144)*(.73+noise(v*282.)*.57);
