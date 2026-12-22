@@ -248,16 +248,26 @@
     BL.characterLoads?.measure(data, cost);
     return data;
   };
+  // Keep the timeout per transfer. Timing out the pack must not cancel
+  // the job's JSON fallback or the live reader's later retries.
+  const readSignal = signal => {
+    const timeout = AbortSignal.timeout(15000);
+    if (!signal) return timeout;
+    if (signal.aborted) return signal;
+    if (AbortSignal.any) return AbortSignal.any([signal, timeout]);
+    const transfer = new AbortController();
+    const abort = () => transfer.abort();
+    const options = { once: true, signal: transfer.signal };
+    signal.addEventListener("abort", abort, options);
+    timeout.addEventListener("abort", abort, options);
+    return transfer.signal;
+  };
   // A missing or unreadable pack can fall back to JSON. Verify either form before publication.
   const read = async (packedUrl, url, expected, digest, job) => {
-    const get = (from, accept) => {
-      const timeout = AbortSignal.timeout(15000);
-      const signal = job ? AbortSignal.any([job.signal, timeout]) : timeout;
-      return fetch(from, { credentials: "same-origin", headers: { accept }, signal });
-    };
+    const get = (from, accept) => fetch(from, { credentials: "same-origin", headers: { accept }, signal: readSignal(job?.signal) });
     const ready = async () => {
       await BL.characterLoads.turn(job);
-      job.signal.throwIfAborted();
+      if (job.signal.aborted) throw job.signal.reason;
     };
     let reply = typeof DecompressionStream === "function" ? await get(packedUrl, "application/octet-stream, application/json") : null;
     if (reply && reply.ok && !/json/.test(reply.headers.get("content-type"))) {

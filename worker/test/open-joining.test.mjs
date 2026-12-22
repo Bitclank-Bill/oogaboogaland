@@ -385,6 +385,25 @@ test("contract: hosted bodies keep the last good revision and only live updates 
   await stage();
   assert.equal(current.digest, first);
   const before = current.baked;
+  // Some browsers have a timeout signal but cannot combine signals natively.
+  let deadline, transfer;
+  context.AbortSignal = { timeout: () => (deadline = new AbortController()).signal };
+  const respond = context.fetch;
+  context.fetch = (url, { signal }) => new Promise((resolve, reject) => {
+    transfer = signal;
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+  const timed = stage();
+  deadline.abort();
+  assert.ok(transfer.aborted);
+  await timed;
+  const withdrawn = stage();
+  context.BL.characterLoads.cancel(handle);
+  assert.ok(transfer.aborted);
+  await withdrawn;
+  context.fetch = respond;
+  assert.equal(current.baked, before);
+
   body = character(handle, "another");
   await stage("0".repeat(64));
   assert.equal(current.baked, before);
@@ -403,6 +422,9 @@ test("contract: hosted bodies keep the last good revision and only live updates 
   await pending;
   assert.equal(current.baked, before);
   assert.equal(current.digest, first);
+  delete context.BL.characterLive;
+  await stage();
+  assert.equal(current.digest, hash(body));
 });
 
 test("rule: a newcomer's own character is asked for again when the room returns, and one that cannot be built is never shown", async () => {
@@ -508,7 +530,7 @@ test("a published character whose first read fails is read again, and one withdr
   const file = readFileSync(new URL("../../src/characters-baked/w-s-bitcoin.json", import.meta.url), "utf8"), digest = hash(JSON.stringify(JSON.parse(file))), asked = [], waits = [];
   let down = true;
   const net = { characterRepos: true }, subscribers = [];
-  const context = createContext({ console, crypto, AbortController, AbortSignal, TextDecoder, TextEncoder, atob, btoa, setTimeout: (fn, ms, ...args) => waits.push({ ms, go: () => fn(...args) }),
+  const context = createContext({ console, crypto, AbortController, AbortSignal: { timeout: ms => AbortSignal.timeout(ms) }, TextDecoder, TextEncoder, atob, btoa, setTimeout: (fn, ms, ...args) => waits.push({ ms, go: () => fn(...args) }),
     fetch: async (url) => {
       asked.push(url);
       if (down) return { ok: false, status: 429, text: async () => "" };
