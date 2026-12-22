@@ -33,6 +33,13 @@
     {title:"Bureau of Labor Statistics · Consumer prices, all items",url:"https://data.bls.gov/timeseries/CUUR0000SA0",date:"November 2026"},
     {title:"Bitcoin Core · The halving interval and block spacing",url:"https://github.com/bitcoin/bitcoin/blob/master/src/kernel/chainparams.cpp",date:"December 2026"}
   ];
+  sources.push(
+    {title:"Lyn Alden · Tighter fiscal, looser monetary",url:"https://www.lynalden.com/august-2025-newsletter/",date:"24 August 2025"},
+    {title:"CBO · Options for reducing the deficit, 2027 to 2036",url:"https://www.cbo.gov/publication/62259",date:"10 December 2026"},
+    {title:"House Resolution 981 · A 3% deficit target",url:"https://www.congress.gov/119/bills/hres981/BILLS-119hres981ih.htm",date:"7 January 2026"},
+    {title:"Committee for a Responsible Federal Budget · Getting to 3%",url:"https://www.crfb.org/project/getting-3",date:"2026"});
+  // Days to pour an amount in billions at $1 million a second.
+  const days=bn=>bn*1000/86400;
   // The economy's size, from Treasury's and CBO's shares of it: this year, then as CBO projects 2036.
   const economy=32500,economy2036=46700;
   // Yearly growth of receipts and of spending apart from interest, the rate on new loans, and the share of the debt
@@ -107,5 +114,5 @@
     return {borrowed,deficit:gap,interest:bill,receipts:income,outlays:spend+bill,debt:owed,share,
       mark:gap<=0?"stopped":share<=debt/economy?"held":"rolling"};
   };
-  BL.pokerLedger={year:2026,closed:"30 September 2026",receipts,outlays,deficit:outlays-receipts,debt,economy,stops,hold,rates,notes,lines,sources,security,medicare,flat,incomeTax,slump,fed,auctions,yieldAt,renewAt,congress,prices,tokens,rolled,decade};
+  BL.pokerLedger={year:2026,closed:"30 September 2026",receipts,outlays,deficit:outlays-receipts,debt,economy,stops,hold,rates,notes,lines,sources,security,medicare,flat,incomeTax,slump,fed,auctions,yieldAt,renewAt,congress,prices,tokens,rolled,days,decade};
 })();

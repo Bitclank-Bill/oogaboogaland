@@ -561,6 +561,8 @@ body:has(#poker .rail-ticket[open],#poker .rail-transit,#poker .rail-caption:not
 }
 #poker .rail-ticket[data-page=machine] .rail-dial {row-gap:0;grid-template-columns:repeat(3,minmax(0,1fr))}
 #poker .rail-ticket[data-page=machine] .rail-dial:not(:has(>button:nth-last-child(3))) {grid-template-columns:1fr 1fr}
+#poker .rail-ticket:is([data-page=drop],[data-page=toy]) .rail-dial {grid-template-columns:1fr 1fr;margin:.5rem 0}
+#poker .rail-ticket:is([data-page=drop],[data-page=toy]) .rail-dial > button:only-child {grid-column:1/-1}
 #poker .rail-ticket[data-page=machine] .rail-lever {width:94%;min-height:44px;margin:0}
 #poker .rail-ticket[data-page=machine] .rail-dial.rail-chutes {grid-template-columns:repeat(4,minmax(0,1fr));row-gap:6px}
 #poker .rail-ticket[data-page=machine] .rail-dial > button:only-of-type {grid-column:1/-1}
@@ -579,9 +581,16 @@ body:has(#poker .rail-ticket[open],#poker .rail-transit,#poker .rail-caption:not
   #poker dialog.rail-ticket.rail-closeup[data-page=machine] {inset:0 3vw 0 auto;width:min(42vw,30rem);max-height:91dvh;margin:auto 0}
 }
 @media(max-width:520px) {
-  #poker dialog.rail-ticket.rail-closeup:is([data-page=machine],[data-page=engine]) {max-height:56dvh;--gutter:14px}
-  #poker .rail-ticket.rail-closeup > header {margin-bottom:.52rem;padding-block:.48rem}
-  #poker .rail-ticket.rail-closeup h3 {margin:.15rem 0;font-size:20px}
+  /* The controls stay under half the screen, so the machine they move is never the smaller part. */
+  #poker dialog.rail-ticket.rail-closeup:is([data-page=machine],[data-page=drop],[data-page=toy]) {max-height:49dvh;--gutter:14px}
+  #poker dialog.rail-ticket.rail-closeup[data-page=engine] {max-height:56dvh;--gutter:14px}
+  #poker .rail-ticket.rail-closeup > header {margin-bottom:.3rem;padding-block:.3rem}
+  #poker .rail-ticket.rail-closeup h3 {margin:.1rem 0;font-size:18px}
+  #poker .rail-ticket[data-page=machine] .rail-actions {margin-top:.3rem;padding-top:.3rem}
+  #poker .rail-ticket[data-page=machine] output {margin:.25rem 0;line-height:1.28}
+  #poker .rail-ticket[data-page=machine] .rail-actions button {margin-block:.1rem}
+  #poker .rail-ticket[data-page=machine] summary {padding-block:.6rem}
+  #poker .rail-ticket[data-page=machine] details {margin-top:.1rem;padding-top:.2rem}
   #poker .rail-ticket[data-page=engine] p {margin-bottom:.45rem;line-height:1.3}
   #poker .rail-ticket[data-page=engine] output {min-height:0;margin:.6rem 0;padding:.45rem .6rem;line-height:1.32}
   #poker .rail-ticket[data-page=engine] details {margin-top:.3rem}
@@ -602,7 +611,7 @@ body:has(#poker .rail-ticket[open],#poker .rail-transit,#poker .rail-caption:not
 #poker .rail-ticket:is([data-page=cord],[data-page=result]) > button:not(.rail-dismiss) {font-size:15px}
 .rail-ticket[data-page=result] details a {color:var(--foil)}
 @media(min-width:620px) and (min-aspect-ratio:5/4) {
-  #poker dialog.rail-ticket.rail-closeup:is([data-page=cord],[data-page=run],[data-page=result]) {inset:0 3vw 0 auto;width:min(42vw,30rem);max-height:91dvh;margin:auto 0}
+  #poker dialog.rail-ticket.rail-closeup:is([data-page=cord],[data-page=run],[data-page=result],[data-page=drop],[data-page=toy]) {inset:0 3vw 0 auto;width:min(42vw,30rem);max-height:91dvh;margin:auto 0}
 }
 @media(max-width:520px) {
   #poker dialog.rail-ticket.rail-closeup[data-page=result] {max-height:66dvh}

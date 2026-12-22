@@ -83,6 +83,8 @@
     // This ride: the brake has been tried, the short route is on, and how far the ten years have run.
     let pulled=false,short=false,returnToClock=false,running=-1,runBeat=-1,tally=null;
     const debts=new Float64Array(10);
+    // The thing to try in the waiting room that fills the view, when its lever was pulled, and what follows.
+    let piece=-1,pulledAt=-1,stage=-1,pouring=null;
     // Seconds into the timetable's count, or -1 before a visitor walks in.
     const rollEnd=(D.flaps.length-1)*1.7+6;
     let roll=-1,flap=-1;
@@ -124,6 +126,10 @@
     const leaveBay=()=>{
       if(bay>=0)valley?.station.reading(bay);
       bay=-1;
+      if(piece>=0){
+        const w=valley.station.waiting;
+        w.load(-1);w.heap(0);w.play(-1,-1,0);w.sign("$1 MILLION","EVERY SECOND");piece=pulledAt=-1;
+      }
     };
     const restoreBody=()=>{if(portraitHidden){avatar.root.visible=true;portraitHidden=false;}};
     const close=()=>{
@@ -142,7 +148,7 @@
       if(brakeView || guiding)caption.hidden=true;
       guiding=false;directionsUntil=-Infinity;
       brakeView=false;endYears();leaveBay();restoreBody();
-      const closeup=["machine","engine","portrait","case","halving","desk","cord","run","result"].includes(name);
+      const closeup=["machine","engine","portrait","case","halving","desk","cord","run","result","drop","toy"].includes(name);
       if(avatar.root.visible && closeup){avatar.root.visible=false;portraitHidden=true;}
       speaker=null;
       dialog.classList.toggle("rail-closeup",closeup);
@@ -157,7 +163,7 @@
     };
     const done=()=>{
       const first=dialog.querySelector("button:not(.rail-dismiss,.rail-leave)");
-      if(first && !first.className && !["run","halving","shift","case","machine","engine","ledger","edition","arrival","fix"].includes(dialog.dataset.page))first.className="poker-primary";
+      if(first && !first.className && !["run","halving","shift","case","machine","engine","ledger","edition","morning","drop","toy","arrival","fix"].includes(dialog.dataset.page))first.className="poker-primary";
       dialog.scrollTop=0;
       dialog.querySelector("h3").focus({preventScroll:true});
     };
@@ -193,6 +199,7 @@
       if(x<2.75 || x>=27)points.push([dock.x,4]);
       else if(z>7){
         if(z>19)points.push([8,Math.max(20,z-4)]);
+        else if(z>11)points.push([8,12]);
         points.push([9.5,6],[dock.x,2]);
       }
       else if(x<10)points.push([dock.x,Math.max(-4.1,z-3)]);
@@ -568,6 +575,92 @@
     const chapterTitle=(number,title)=>{
       dialog.querySelector("small").textContent="CHAPTER "+number+" OF 5   ·   "+title;
     };
+    const tag=(kind,words,root)=>{
+      root.replaceChildren();
+      if(kind)write("b",kind,root).className="rail-tag";
+      root.append(" "+words);
+    };
+    const refer=(source,root)=>{
+      const link=write("a",source.title+", "+source.date+" ↗",root);
+      link.href=source.url;link.target="_blank";link.rel="noopener noreferrer";
+    };
+    const cite=evidence=>{
+      const proof=fold("Where is this from?");
+      for(const [kind,words,source] of evidence){
+        const row=write("p","",proof);tag(kind,words,row);
+        if(source)refer(source,row);
+      }
+    };
+    // Two controls in the waiting room. The lever plays out over a few seconds, then hands on to the next button.
+    const L=BL.pokerLedger,[spending,owing]=L.sources,[late,options,target,campaign]=L.sources.slice(-4),surplus=L.sources.find(s=>s.title.includes("Surpluses"));
+    const tryOut=(name,title,words)=>{
+      start(name,title);dialog.querySelector("small").textContent="STATION 21   /   WAITING ROOM";
+      piece=R.diversions.findIndex(q=>q.page===name);
+      const task=write("p",words),status=write("output",""),strip=write("div","");
+      strip.className="rail-dial";strip.setAttribute("role","group");strip.setAttribute("aria-label",title);status.setAttribute("aria-live","polite");
+      return {task,strip,status,next(words,run){
+        const el=button(words,run);el.className="poker-primary";strip.replaceChildren(el);el.focus({preventScroll:true});
+      }};
+    };
+    const pullLever=()=>{pulledAt=sceneClock;stage=-1;rail(2,p.x,p.z,0);};
+    const drop=()=>{
+      const guesses=["17 minutes","12 hours","12 days","12 years"],days=bn=>L.days(bn).toFixed(bn>1000?0:1)+" days";
+      const {task,strip,status,next}=tryOut("drop","The trillion drop","Pull the lever and $1 million pours out every second. How long until it has poured $1 trillion?");
+      const pour=(bn,name,done)=>{strip.replaceChildren();status.textContent="";task.textContent="Pouring "+name+"…";pouring={bn,done};pullLever();};
+      const all=()=>pour(L.debt,"the whole debt",()=>{
+        task.textContent="The whole public debt";
+        tag("FACT",days(L.debt)+". More than a year of $1 million every second, and the tank is full.",status);
+        next("Try another guess",drop);
+      });
+      const year=()=>pour(L.deficit,"this year’s borrowing",()=>{
+        task.textContent="What Washington borrowed in fiscal "+L.year;
+        tag("FACT",days(L.deficit)+" of $1 million every second. That was one year.",status);
+        next("Pour the whole debt",all);
+      });
+      guesses.forEach((guess,i)=>strip.append(button(guess,()=>pour(1000,"$1 trillion",()=>{
+        task.textContent="$1 trillion";
+        tag("FACT",(i===2?"Right. ":"You said "+guess+". ")+"It takes "+days(1000)+", day and night. $1 billion takes "+Math.round(L.days(1)*1440)+" minutes.",status);
+        next("Pour this year’s borrowing",year);
+      }))));
+      cite([["FACT","A day has 86,400 seconds, so $1 million a second is $86.4 billion a day."],
+        ["FACT","Washington spent "+trillions(L.deficit)+" more than it took in.",spending],["FACT","It owes the public "+trillions(L.debt)+".",owing]]);
+      done();
+    };
+    const toy=()=>{
+      const {status,next}=tryOut("toy","The little train","The train on the far wall pulls four coaches. Put one more load on it.");
+      const words=["The new wagon is heavy. It needs more coal.","The coal is bought with a loan, so the loan rides too.","That is more load, so it needs more coal."];
+      const ready=()=>{
+        pulledAt=-1;valley.station.waiting.load(0);status.textContent="";
+        next("Load it",()=>{
+          dialog.querySelector(".rail-dial").replaceChildren();dialog.querySelector("h3").focus({preventScroll:true});
+          pouring={say(i){
+            if(i<3)status.textContent=words[i];
+            else{
+              tag("MODEL","One pull, and it never stops growing. The coal it borrows is the load. Car 2 has the real figures.",status);
+              next("Take it all off",ready);
+            }
+          }};
+          pullLever();
+        });
+      };
+      ready();cite([["MODEL","A picture, not a forecast. Interest on old loans is paid with new loans."],["FACT","What the public has lent, and what it is paid.",owing]]);
+      done();
+    };
+    // Moves whichever lever was pulled. A still picture goes straight to the end.
+    const playOut=w=>{
+      if(pulledAt<0){w.play(-1,-1,0);return;}
+      const age=sceneClock-pulledAt,over=still?99:age,last=piece===1?3:12;
+      const at=Math.min(last,Math.floor(over/(piece===1?2.4:.34)));
+      w.play(piece===0 && at<last?age:-1,piece,still?1:Math.sin(Math.PI*Math.min(1,age)));
+      if(piece===1)w.load(still?11:Math.max(.001,age));
+      if(at===stage)return;
+      stage=at;
+      if(piece===1){rail(2,p.x,p.z,0);pouring.say(at);return;}
+      const {bn,done}=pouring,n=L.days(bn)*at/last;
+      w.heap(bn*at/last);w.sign("DAY "+Math.round(n),"$"+(bn*at/last/1000).toFixed(bn>1000?1:2)+" TRILLION");
+      if(at<last)rail(3,p.x,p.z,at%9);
+      else done();
+    };
     const edition=()=>{
       start("edition","The Night Edition");
       dialog.querySelector("small").textContent="STATION 21   /   READING ROOM";
@@ -576,10 +669,10 @@
       const link=write("a","Why Nothing Stops This Fiscal Train ↗",paper);
       link.href="https://www.lynalden.com/september-2024-newsletter/";
       link.target="_blank";link.rel="noopener noreferrer";
-      write("span","Alden argues that large U.S. deficits can sustain demand even as the Fed tries to slow borrowing. One reason is that higher yields on new debt pay holders more interest.",paper);
+      write("span","Alden argues that large U.S. deficits can sustain demand even as the Fed tries to slow borrowing. One reason is that higher yields on new debt pay holders more interest. In August 2025 she wrote that tariffs could slow the train for a while, not stop it.",paper);
       const sources=write("div","",fold("Read the evidence"));sources.className="rail-pass";
       for(const [title,url] of [
-        ["Alden · Six pressures on the U.S. deficit","https://www.lynalden.com/august-2025-newsletter/"],
+        ["Alden · Tighter fiscal, looser monetary",late.url],
         ["Treasury · Fiscal 2026 results","https://fiscaldata.treasury.gov/datasets/monthly-treasury-statement/"],
         ["Alden · Bitcoin, payments and liquidity","https://www.lynalden.com/bitcoin-network-health/"],
         ["Alden · Bitcoin volatility","https://www.lynalden.com/december-2024-newsletter/"]
@@ -587,6 +680,21 @@
         const a=write("a",title+" ↗",sources);
         a.href=url;a.target="_blank";a.rel="noopener noreferrer";
       }
+      button("The Morning Edition · the other side",morning);
+      button("Back",()=>aboard?carriage():station());
+      done();
+    };
+    // The case that it can be stopped, from the same shelf and as long as the other.
+    const morning=()=>{
+      start("morning","The Morning Edition");
+      dialog.querySelector("small").textContent="STATION 21   /   READING ROOM";
+      const paper=write("div","");paper.className="rail-pass";
+      write("small","THE OTHER SIDE   ·   DECEMBER 2026",paper);
+      write("strong","The Train Has Stopped Before",paper);
+      write("span","From 1998 to 2001 Washington took in more than it spent, four years in a row. The Congressional Budget Office lists 64 ways to shrink the deficit. Members of both parties want to hold it to 3% of the economy. In fiscal "+L.year+" it was "+(100*L.deficit/L.economy).toFixed(0)+"%.",paper);
+      const sources=write("div","",fold("Read the evidence"));sources.className="rail-pass";
+      for(const source of [surplus,options,target,campaign])refer(source,sources);
+      button("The Night Edition · Lyn Alden",edition);
       button("Back",()=>aboard?carriage():station());
       done();
     };
@@ -635,6 +743,7 @@
       const extras=fold("Explore the station");
       button("Try Bitcoin mining",()=>{land(32,3.4);experiment(0);});
       button("The Night Edition · Lyn Alden",edition);
+      button("The Morning Edition · the other side",morning);
       button("My ticket",register);
       button("Meet Ada",()=>talk(-1));
       button("Locomotive close-up",()=>{
@@ -706,11 +815,6 @@
       const task=write("p",""),strip=write("div",""),status=write("output","");
       strip.className="rail-dial";strip.setAttribute("role","group");strip.setAttribute("aria-label",question);
       status.setAttribute("aria-live","polite");
-      const tag=(kind,words,root)=>{
-        root.replaceChildren();
-        if(kind)write("b",kind,root).className="rail-tag";
-        root.append(" "+words);
-      };
       let setting=0;
       const choose=hang=>{
         const fresh=!device.stamped;
@@ -731,14 +835,7 @@
       const next=button(after===12?"Last car":"Next car",()=>visit(after));
       const actions=write("div","");actions.className="rail-actions";
       actions.append(clip,leave,next,button("Ledger",ledger));
-      const proof=fold("Where is this from?");
-      for(const [kind,words,source] of evidence){
-        const row=write("p","",proof);tag(kind,words,row);
-        if(source){
-          const link=write("a",source.title+", "+source.date+" ↗",row);
-          link.href=source.url;link.target="_blank";link.rel="noopener noreferrer";
-        }
-      }
+      cite(evidence);
       // A new beat replaces the controls. Hand the keyboard on to the first one.
       let held=false;
       const place=n=>{strip.append(n);if(held)n.focus({preventScroll:true});held=false;return n;};
@@ -1067,6 +1164,10 @@
       const x=p.x-edge,ticket=t.fix?"MY TICKET":"GET TICKET";
       if(x< -2 || avatar.camp.seat || Math.abs(p.y-avatar.baseY)>.22)return "";
       if(p.z>7.6 && p.z<43 && x>=2 && x<16 && Math.abs(x-8)>R.hallWidth(p.z)-3.25)return "SIT";
+      for(let i=0;i<R.diversions.length;i++){
+        const q=R.diversions[i];
+        if(Math.hypot(x-q.x,p.z-q.z)<q.r+1.3)return q.act;
+      }
       if(x<2.74)return Math.abs(p.z-4)<1.76?ticket:"";
       if(x<(p.z>19?16:14))return x>=9.64 && p.z<.8?"BOARD":ticket;
       if(x>=27){
@@ -1076,8 +1177,9 @@
       }
       return "";
     };
+    const offered=()=>aboard?-1:R.diversions.findIndex(q=>q.act===near());
     const engine=()=>BL.math.clamp(Math.round((p.z-3.4)/6.3),0,4);
-    const title=()=>tumble>=0?"Rug Pull Express":transfer>=0?"Boarding":tour>=0?"Foundry":aboard?cars[car]:p.x-edge<27?"Station 21":p.z>31?"The hard cap":engines[engine()];
+    const title=()=>tumble>=0?"Rug Pull Express":transfer>=0?"Boarding":tour>=0?"Foundry":aboard?cars[car]:offered()>=0?R.diversions[offered()].title:p.x-edge<27?"Station 21":p.z>31?"The hard cap":engines[engine()];
     const use=()=>{
       const act=near();
       if(!act)return false;
@@ -1087,6 +1189,9 @@
       else if(act==="SIT")takeSeat();
       else if(aboard)carriage();
       else if(act==="BOARD")board();
+      else if(act==="POUR COINS")drop();
+      else if(act==="LOAD TRAIN")toy();
+      else if(act==="READ PAPERS")edition();
       else if(act==="VAULT")network();
       else if(p.x-edge>=27)experiment(engine());
       else station();
@@ -1273,6 +1378,7 @@
         valley.hands[0].rotation.z=-(sceneClock%43200)*Math.PI/21600;
         valley.hands[1].rotation.z=-(sceneClock%3600)*Math.PI/1800;
         valley.hands[2].rotation.z=-Math.floor(sceneClock%60)*Math.PI/30;
+        if(piece>=0)playOut(v.waiting);
         valley.drive(tm);v.update(tm,age,rehearsal?21:seed,calm,shiftRound,dt);
         // Match the express during the boarding shot, then restore the public timetable.
         // During the guided cutaway, align the first coach with the
@@ -1317,10 +1423,12 @@
         const offset=(elapsed+21)%42-21;
         if(!calm && lastOffset< -3.8 && offset>=-3.8)rail(0,cab,p.z-7,0);
         rideDistance+=run;
-        axle+=run;
+        // At a machine the wheels keep time with its gauge: quicker the more is borrowed, silent at STOP.
+        const working=dialog.open && dialog.dataset.page==="machine";
+        axle+=working?run*BL.math.clamp(coach.exhibits[car].gauge.at/L.deficit,0,2):run;
         if(axle>=4.8){
           axle%=4.8;
-          if(!dialog.open && !(seated && chapter===3)){
+          if((!dialog.open || working) && !(seated && chapter===3)){
             rail(4,cab+1,p.z,elapsed>21 && Math.abs(offset)<2?1:0);
             if(seated && Math.floor(rideDistance/4.8)%5===0)rail(5,cab+3,p.z,chapter);
           }
@@ -1363,6 +1471,18 @@
         eye.x=edge+36.32-distance;eye.y=1.75;eye.z=3.4+bay*6.3;
         camera.target.x=edge+36.32;camera.target.y=side?1.79:1.34-distance*.28;
         camera.target.z=eye.z+(side?distance*Math.min(.5,.199*w/h):0);
+      }else if(piece>=0){
+        const portrait=w<h,q=R.diversions[piece];
+        if(piece===1){
+          // The whole far wall, from the middle of the rug.
+          camera.fov=Math.max(camera.fov,portrait?1.3:1);
+          eye.x=edge+8;eye.y=2.3;eye.z=portrait?32.6:33.4;
+          camera.target.x=edge+8-(side?2.2:0);camera.target.y=portrait?-.4:1.7;camera.target.z=42.6;
+          return;
+        }
+        const yaw=Math.PI-.9,range=portrait?3.3:2.9,off=side?.72:0;
+        eye.x=edge+q.x+range*Math.sin(yaw);eye.z=q.z+range*Math.cos(yaw);eye.y=1.62;
+        camera.target.x=edge+q.x+off*Math.cos(yaw);camera.target.z=q.z-off*Math.sin(yaw);camera.target.y=portrait?.42:1.02;
       }else if(brakeView){
         const b=sceneClock-braking;
         if(!still && b>=2 && b<9){
@@ -1583,6 +1703,7 @@
       return [
         {name:"platform-21",label:"Platform 21",x:edge+11.8,z:-5+shift(edge+11.8),about:"Board The Sovereign beside the ticket office."},
         {name:"foundry",label:"Mining foundry",x:edge+32,z:9+shift(edge+32),about:"Follow the turquoise plates under the tracks to the mining bays."},
+        {name:"waiting-room",label:"Waiting room",x:edge+8,z:13+shift(edge+8),about:"Pour a trillion dollars, load the little train or read both newspapers."},
         {name:"station-clock",label:"Waiting hall clock",x:edge+8,z:40+shift(edge+8),about:"Walk between the benches to the end of the hall."}
       ].map(stop=>({...stop,group:"Station 21",marker:true}));
     };
@@ -1640,7 +1761,7 @@
       valley.root.visible=true;
     };
     return {step,prepareExterior,view,concourse:follow,light,block,near,title,use,dispose,floorBase,floorGuide,floorPlaces,get floorName(){return floorName();},liveGeometry(set){for(const g of scenery)set.add(g);},get open(){return dialog.open;},get aboard(){return aboard;},get insideCoach(){return aboard && coach.root.visible;},
-      get watching(){return avatar.camp.seat?.kind==="rail" || bay>=0 || speaker!==null && speaker<0 || preview>=0 || tour>=0;},get dazed(){return tumble>=impact && tumble<recover;},get moving(){return transfer>=0 || tumble>=0;},get area(){return aboard?locations[car]:p.x<edge?"":p.x<edge+25?p.z<0?"Platform 21":"Station 21":"Mining foundry";},
+      get watching(){return avatar.camp.seat?.kind==="rail" || bay>=0 || piece>=0 || speaker!==null && speaker<0 || preview>=0 || tour>=0;},get dazed(){return tumble>=impact && tumble<recover;},get moving(){return transfer>=0 || tumble>=0;},get area(){return aboard?locations[car]:p.x<edge?"":p.x<edge+25?p.z<0?"Platform 21":"Station 21":"Mining foundry";},
       get valley(){return valley?.root || null;},get stock(){return valley?.stock;},get profile(){return {slices,peak,total,exterior:!!valley?.root.visible,cabins:!!coach};},get ticket(){return t;}};
   };
   BL.pokerJourney={create};

@@ -17,6 +17,10 @@
   // Dimensions shared by the rolling stock, walking, camera and remote poses.
   const pitch=15,tailZ=(cars.length-1)*pitch,seatX=1.22,aisle=.84;
   const hallBays=[-7,1,7,13,19,25,31,37,43],waiting=[10,16,22,28,34,40],stationSeats=[],seats=[];
+  // Three things to try beside the waiting room's rug, clear of the benches. `r` is the floor each takes up.
+  const diversions=[{page:"drop",x:5.5,z:13,r:.62,act:"POUR COINS",title:"The trillion drop"},
+    {page:"toy",x:10.5,z:13,r:.4,act:"LOAD TRAIN",title:"The little train"},
+    {page:"edition",x:5.5,z:19,r:.7,act:"READ PAPERS",title:"The newspapers"}];
   const stationBank=origin+hallBays[0],northBank=-BL.pokerGlazing.END_Z;
   const hallWidth=z=>z>=19?7.66:5.74;
   // The raised glass and clock share the line of the viewing galleries.
@@ -2147,7 +2151,7 @@
       values[j]=value;
       bays[j]((j+1)+"  "+engines[j].toUpperCase(),line||prompts[j]);
     };
-    return {tick:vault.tick,lead(gate){aim=gate;},shuttle,move,gate,runner,allAboard,reading,update,dial,mark,stars,engrave,dispatch};
+    return {tick:vault.tick,waiting:vault.waiting,lead(gate){aim=gate;},shuttle,move,gate,runner,allAboard,reading,update,dial,mark,stars,engrave,dispatch};
   };
   const build=function* (parent,lite,vapour){
     const root=add(parent,null,edge,0,origin);root.visible=false;
@@ -2160,5 +2164,5 @@
       for(let i=0;i<2;i++)stock.clockHands[i].rotation.z=hands[i].rotation.z;
     }};
   };
-  BL.pokerRailway={distantValley,build,alpine,dock,edge,cab,origin,stationBank,shift,engines,cars,pitch,tailZ,aisle,circuit,period,speed,trackZ,fir,hallBays,hallWidth,clerestory,waiting,stationSeats,seats,seatedAt,bench,readingTable,seatShade,mesh,add,board,carpet,medal,spill,floorPanel,panel,arch,clerk,box,beam,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream};
+  BL.pokerRailway={distantValley,diversions,carving,signCell,vignette,build,alpine,dock,edge,cab,origin,stationBank,shift,engines,cars,pitch,tailZ,aisle,circuit,period,speed,trackZ,fir,hallBays,hallWidth,clerestory,waiting,stationSeats,seats,seatedAt,bench,readingTable,seatShade,mesh,add,board,carpet,medal,spill,floorPanel,panel,arch,clerk,box,beam,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream};
 })();

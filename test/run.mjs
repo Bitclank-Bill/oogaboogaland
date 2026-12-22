@@ -43967,7 +43967,23 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       p.x=R.edge+8;p.z=O-3;advance(.25);act();press("The Night Edition · Lyn Alden");
       const issue=document.querySelector('dialog.rail-ticket[data-page="edition"][open]');
       const paper=issue.querySelector("a").href==="https://www.lynalden.com/september-2024-newsletter/" && issue.querySelectorAll("details a").length===4;
+      // The other side hangs beside it, then the two levers: a guess and three pours, and one load that never stops growing.
+      press("The Morning Edition · the other side");
+      const other=document.querySelector('dialog.rail-ticket[data-page="morning"][open]');
+      const sides=other.querySelectorAll("a").length===4 && other.textContent.includes("64") && other.textContent.includes("1998");
       press("Close");
+      const words=()=>document.querySelector("dialog.rail-ticket output").textContent,asks=[];
+      const stand=q=>{p.x=R.edge+q.x+(q.x<8?1.3:-1.3);p.y=a.baseY;p.z=O+q.z-.5;advance(.25);asks.push(j.near());act();};
+      let tick=BL.net.serverNow()+20000;
+      const wait=s=>{for(let k=0;k<s*4;k++)j.step(.25,tick+=250,false,true,false);};
+      stand(R.diversions[0]);press("12 days");wait(5);
+      let playtime=words().includes("11.6");
+      press("Pour this year’s borrowing");wait(5);playtime=playtime && words().includes("23 days");
+      press("Pour the whole debt");wait(5);playtime=playtime && words().includes("375 days");
+      press("Close");stand(R.diversions[1]);press("Load it");wait(12);
+      playtime=playtime && words().includes("One pull") && sides;
+      press("Close");stand(R.diversions[2]);press("Close");
+      playtime=playtime && asks.join()==="POUR COINS,LOAD TRAIN,READ PAPERS" && !j.watching;
       p.x=R.edge+10;p.y=a.baseY;p.z=O-2;advance(.25);
       // Board facing away from the arch with a shoulder still turned
       // from passing a neighbour. Neither pose should survive the pivot.
@@ -44290,7 +44306,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
         j.step(.2,at,false,true,false);j.step(.2,at+1000,false,true,false);
         shared=shared && pulls.length===1 && j.ticket.brakes===1;
       }finally{peers.delete("rail-observer");audio.rail=rail;}
-      return {ownFix,clearPanorama,bodyVisible,unarmedNotch,saloon,shared,waits,doorway,packed,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,paper,kept,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,fine,hung,ending,express,reject,allow,last,fees,retry,remembered,priceRisk,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
+      return {ownFix,playtime,clearPanorama,bodyVisible,unarmedNotch,saloon,shared,waits,doorway,packed,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,paper,kept,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,fine,hung,ending,express,reject,allow,last,fees,retry,remembered,priceRisk,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
     })()`);
     record("Station 21: price renewals, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }
@@ -65634,6 +65650,15 @@ const pokerLedgerChecks = (BL) => {
     !!D.clips && Array.from({ length: 11 }, (_, i) => i + 1).every(car => D.clips[car].name(D.clips[car].max).length > 5) &&
     D.stamps.every(([name], i) => D.answer(i + 1, Array(12).fill(0)).toLowerCase().includes(name.toLowerCase()) && D.answer(i + 1, Array(12).fill(0)).includes("25.3")) &&
     D.answer(1, hang({ 5: 10 })).includes("$11.1") && D.unclip([9, 1, 1, 9, 11, -4, 99, 1, 1.5, "x", 1]).join() === "0,1,1,0,11,0,0,1,0,0,1,0", D.unclip && D.unclip([9, 1, 1, 9, 11, -4, 99, 1, 1.5, "x", 1]).join());
+  // Thirty-two and a half million seconds is a year and ten days. Worked out by hand from the published totals.
+  const minutes = L.days ? L.days(1) * 1440 : 0, days = L.days ? [1000, L.deficit, L.debt].map(L.days) : [];
+  record("Station 21 trillion drop: at $1 million a second a billion takes 17 minutes, a trillion 11.6 days, the year's borrowing 23 and the public debt 375",
+    Math.round(minutes) === 17 && days[0]?.toFixed(1) === "11.6" && days.slice(1).map(Math.round).join() === "23,375", JSON.stringify(days));
+  const R = BL.pokerRailway, Q = R.diversions || [], go = (x, z, u, v) => D.clear(R.edge + x, R.origin + z, R.edge + u, R.origin + v, .4);
+  record("Station 21 waiting room: the three things to try cannot be walked through, leave the rug clear, and never trap an Ooga",
+    Q.length === 3 && Q.every(q => { const side = q.x < 8 ? 1 : -1; return !go(q.x + side * 1.4, q.z, q.x + side * .3, q.z) && !go(q.x, q.z - 1.5, q.x, q.z + 1.5) &&
+      go(q.x, q.z, q.x + side * .3, q.z) && Math.abs(q.x - 8) < R.hallWidth(q.z) - 3; }) &&
+    [6.8, 8, 9.2].every(x => go(x, 8, x, 30)) && [4.4, 11.6].every(x => go(x, 8, x, 17)), JSON.stringify(Q));
   record("Sovereign express: six cars, or seven with the visitor's own fix, in order, ending at the cord",
     !!D.express && D.express(0).join() === "1,2,5,6,9,12" && D.express(1).join() === "1,2,5,6,9,12" && D.express(2).join() === "1,2,4,5,6,9,12" && D.express(3).join() === "1,2,5,6,8,9,12", D.express && D.express(3).join());
 };

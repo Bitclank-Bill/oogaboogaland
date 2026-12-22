@@ -1,7 +1,7 @@
 // Station 21. Pure exhibit arithmetic. No money, background mining or writes to the room.
 (() => {
   "use strict";
-  const BL=window.BL, L=BL.pokerLedger, {edge,cab,pitch,tailZ,aisle,origin}=BL.pokerRailway;
+  const BL=window.BL, L=BL.pokerLedger, {edge,cab,pitch,tailZ,aisle,origin,diversions}=BL.pokerRailway;
   const subsidy=h=>Math.floor(5e9/2**Math.floor(h/210000));
   // Rebuild Bitcoin's first 80-byte header from the Genesis room fields.
   // One candidate per click. Display the digest in block explorer byte order.
@@ -156,6 +156,11 @@
       (b>=9.7+r || bz>=-4.54+r) && (bz<7.17-r || b>=(wide?2.04:3.92)+r && b<=(wide?13.96:12.08)-r);
     const bridge=b>=2.74+r && bz>=1.58+r && bz<=6.42-r;
     if(!hall && !bridge && !(b>=27.58+r && bz>=.14+r) && !(bz>=2.38+r && bz<=5.62-r))return false;
+    // Each thing to try is a round post. A step may slide along it or leave it, never go further in.
+    for(let i=0;i<diversions.length;i++){
+      const q=diversions[i],dx=b-a,dz=bz-az,u=BL.math.clamp(((q.x-a)*dx+(q.z-az)*dz)/(dx*dx+dz*dz || 1),0,1);
+      if(u>0 && Math.hypot(a+dx*u-q.x,az+dz*u-q.z)<q.r+r)return false;
+    }
     for(let i=0;i<gates.length;i++){
       const x=gates[i],half=i<2?1.62:2.42;
       if(i===2 && wide || Math.min(a,b)>x+r || Math.max(a,b)<x-r)continue;

@@ -64,6 +64,7 @@
     return {
       set(bn,said=-1){to=bn;guess.visible=said>=0;if(said>=0)point(said);},
       snap(){at=to;},
+      get at(){return at;},
       update(dt,t,calm){
         at+=(to-at)*ease(dt,2.6,calm);
         needle.rotation.z=angle(at)-pi/2+(calm?0:.012*Math.sin(t*9)*at/FULL);
