@@ -174,6 +174,65 @@
   const near = (v) => typeof v === "number" ? Math.abs(v) <= LIMITS.measure : !v || typeof v !== "object" || Object.values(v).every(near);
   const only = (v, allowed) => Object.keys(v).every((k) => allowed.includes(k));
 
+  // A rigid shell carries the shoulders and the head as one. These measurements
+  // affect the poses, never the signature's timing, target height or hit shapes.
+  const range = (x, lo, hi) => finite(x) && x >= lo && x <= hi;
+  const offset = (v, n, limit) => numbers(v, n) && v.every(x => Math.abs(x) <= limit);
+  const boundedFields = (v, names, limit) => has(v, names) && only(v, names) && Object.values(v).every(x => Math.abs(x) <= limit);
+  const curls = (v, outer, middle, index, thumb) => plain(v) && only(v, ["outer", "middle", "index", "thumb"])
+    && offset(v.outer, outer, 1.6) && offset(v.middle, middle, 1.6) && offset(v.index, index, 1.6) && offset(v.thumb, thumb, 1.6);
+  // Opposite points define each joint. Four disjoint runs end at the palm-side ring of the thumb.
+  const gloveFit = g => {
+    if (!plain(g) || !only(g, ["sides", "rings", "hinge", "starts", "rootWeight", "hingeWeight"])
+      || !Number.isInteger(g.sides) || g.sides % 2 || !range(g.sides, 6, 24)
+      || !Number.isInteger(g.rings) || !range(g.rings, 4, 12) || !Number.isInteger(g.hinge) || !range(g.hinge, 1, g.rings - 2)
+      || !range(g.rootWeight, 0, 1) || !range(g.hingeWeight, 0, 1) || !numbers(g.starts, 4)) return false;
+    const span = g.sides * g.rings;
+    return g.starts.every((x, i) => Number.isInteger(x) && x >= (i ? g.starts[i - 1] + span : 0) && x + span <= 2048);
+  };
+  const shellFit = (s) => {
+    if (!plain(s) || !only(s, ["version", "eye", "extend", "seatHip", "seatHand", "pack", "palmTurn", "perch", "legs", "glove", "cup", "riffle", "signal", "portrait", "stance", "controls", "table", "handling", "rifle", "axe", "sleep"])
+      || s.version !== 1 || !range(s.eye, 1, 6) || typeof s.extend !== "boolean"
+      || !range(s.seatHip, 0, 0.15) || !range(s.seatHand, -0.05, 0.05) || !range(s.pack, -0.1, 0.1) || !range(s.palmTurn, -1.6, 1.6)) return false;
+    const { portrait: p, rifle: r, axe: a, sleep, stance, controls: c, table: t, handling: h } = s;
+    const l = s.legs;
+    if ((s.perch !== -1 && s.perch !== 1) || !gloveFit(s.glove) || !curls(s.cup, 3, 4, 3, 5)
+      || !curls(s.riffle, 6, 7, 7, 7) || !curls(s.signal, 6, 4, 5, 4)
+      || !boundedFields(l, ["thigh", "seated", "knee", "calfStart", "calfEnd", "sweep", "roll", "stride", "lift"], 1)
+      || !range(l.thigh, 0.1, 0.9) || !range(l.seated, 0, 0.4) || !range(l.knee, 0.1, 1)
+      || !range(l.calfStart, 0, 0.9) || l.calfEnd - l.calfStart < 0.05 || !range(l.sweep, -0.5, 0.5)
+      || !range(l.roll, 0, 0.6) || !range(l.stride, 0, 0.4) || !range(l.lift, 0, 0.3)) return false;
+    if (!boundedFields(stance, ["shoulder", "lean", "spread", "elbow", "fold", "walk", "run", "closed", "roll"], Math.PI)
+      || !boundedFields(c, ["seatForward", "seatLift", "wheelShift", "wheelPole", "wheelTilt", "barSpan", "barPole", "crank", "rowWidth", "rowReach", "rowTravel", "camera"], 2)
+      || !range(c.seatForward, 0, 0.8) || !range(c.seatLift, 0, 0.4) || !range(c.barSpan, 0.1, 0.5)
+      || !range(c.rowWidth, 0.5, 2) || !range(c.rowReach, 0.2, 0.8) || !range(c.rowTravel, 0, 0.15)
+      || !range(c.crank, 0.1, 0.8) || !range(c.camera, 0, 1) || Math.abs(c.wheelShift) > 0.1) return false;
+    if (!plain(t) || !only(t, ["fingers", "lean", "forward", "span", "near", "far", "wrist", "clearance", "rise", "shuffle", "tap", "tapDrop", "tapTurn", "sweep", "sweepTurn"])
+      || !offset(t.tapTurn, 2, 1.6) || !offset(t.sweepTurn, 2, 1.6)
+      || !offset(t.fingers, 12, 1.6) || !offset(t.tap, 3, 0.9) || !offset(t.sweep, 2, 0.8)
+      || ![t.lean, t.span, t.clearance, t.rise, t.shuffle, t.tapDrop].every(x => range(x, 0, 0.8))
+      || ![t.forward, t.near, t.far, t.wrist].every(x => range(x, -0.3, 0.3))) return false;
+    if (!plain(h) || !only(h, ["magazine", "arm", "spare", "tuck", "pole", "arc", "handArc", "snack", "scale", "reach", "drop", "turns"])
+      || !offset(h.magazine, 3, 1.6) || Math.abs(h.magazine[2]) > 0.2 || ![h.arm, h.pole].every(x => range(x, -1.6, 1.6))
+      || ![h.spare, h.tuck, h.handArc, h.turns].every(v => offset(v, 3, 0.8)) || !offset(h.arc, 2, 0.8)
+      || !offset(h.snack, 2, 0.2) || !range(h.scale, 0.1, 1) || !range(h.reach, 0, 0.4) || !range(h.drop, -0.2, 0.2)) return false;
+    return plain(p) && only(p, ["width", "spread", "drop", "center", "light"])
+      && [p.width, p.spread, p.drop].every(x => range(x, 0.5, 1.5)) && range(p.center, 0.25, 0.75) && range(p.light, 0.5, 2)
+      && plain(r) && only(r, ["stock", "guard", "carry", "sling", "pitch", "yaw", "bash", "floor", "aimSide", "aimDrop", "reach", "sight", "grip", "tuck", "swapCarry", "swapAim", "reload", "support", "swap", "belt", "spare", "reloadTurn", "swapTurn", "reloadPole"])
+      && offset(r.reloadTurn, 3, Math.PI) && offset(r.swapTurn, 3, Math.PI) && range(r.reloadPole, -1, 1)
+      && range(r.pitch, -1, 1) && range(r.yaw, -Math.PI, Math.PI) && offset(r.bash, 2, 0.4) && range(r.floor, 0, 0.3)
+      // The remaining forward reach is sqrt(1 - side² - drop²), including at full thrust.
+      && offset(r.aimSide, 3, 0.35) && offset(r.aimDrop, 2, 0.6)
+      && [r.reach, r.sight].every(v => numbers(v, 2) && v.every(x => range(x, 0.7, 1)))
+      && range(r.stock, -0.6, 0) && range(r.guard, 0, 0.6) && offset(r.sling, 2, 0.15)
+      && [r.carry, r.grip, r.tuck, r.swapCarry, r.swapAim, r.reload, r.support, r.swap, r.belt, r.spare].every(v => offset(v, 3, 0.75))
+      && plain(a) && only(a, ["sling", "hang", "pitch", "grip", "lift", "seated", "shoulder", "lean", "chop", "tilt"]) && offset(a.sling, 2, 0.15)
+      && range(a.shoulder, 0, 0.6) && range(a.lean, 0, 1.6) && range(a.chop, 0, 1.6) && range(a.tilt, 0, 0.6)
+      && range(a.hang, 0, 1.6) && range(a.pitch, 0, 1.55) && range(a.grip, 0.1, 0.5) && range(a.lift, 0, 0.05)
+      && range(a.seated, 0, 0.3) && boundedFields(sleep, ["back", "lower", "upper", "spread", "fold", "elbow", "bend", "sidePitch", "backPitch", "offset"], 1.5)
+      && range(sleep.offset, -0.25, 0.25);
+  };
+
   // What a bake was made from, where the island can make it again (`reproducible`): `source`, the SHA-256 of the
   // character's file in the island's cast (scripts/character-bake.mjs `sourceOf`), and `worn`, the wardrobe it wore
   // (equipment-wardrobe.js's choices, by slot; {} its own look). Only checked for shape here: the page checks each choice
@@ -249,6 +308,14 @@
       const k = of(g);
       radius[k] = Math.max(radius[k], radius[g]); corners[k] = Math.max(corners[k], corners[g]); detail[k] = Math.max(detail[k], detail[g]);
     }
+    // Bound the work after mesh swaps too. Shoes scan the mesh once per outline corner,
+    // leg transitions cache 24 lengths and the moving glove redraws its own surface.
+    if (data.character.look.shell) for (const side of ["L", "R"]) {
+      const leg = N[P["leg" + side]].skins, shin = N[P["shin" + side]].skins, open = N[P["fingers" + side]].skins.open;
+      const shoe = N[P["foot" + side]].geometry, toes = N[P["toes" + side]].geometry;
+      if (corners[of(shoe)] > 1024 || corners[of(toes)] > 1024 || detail[of(open)] > 4096
+        || corners[of(leg.stand)] + corners[of(leg.thigh)] + corners[of(shin.calf)] > 4096) return "character: shell mesh " + side;
+    }
     const worn = new Map([[P.head, [b.headOpen, b.headClosed, b.portraitHead, ...Object.values(data.bare || {})]],
       [P.club, Object.values(b.skins.club)], [P.gunBody, Object.values(b.skins.gun)]]);
     // The scale the page may give each part whatever the file's: its own size, the body's height for a jetpack, and for
@@ -302,6 +369,7 @@
     for (const [k, v] of Object.entries(c.look)) if (!KEY.test(k) || !(finite(v) || typeof v === "boolean" || text(v, 64) || measures(v))) return fail("look." + k);
     // The look the page reads as a size, a colour or a pair of corners, whatever the build beside it says.
     if (c.look.height !== undefined && !(finite(c.look.height) && c.look.height > 0.5 && c.look.height < 2)) return fail("look.height");
+    if (c.look.shell !== undefined && (c.look.frame !== 2 || !shellFit(c.look.shell))) return fail("look.shell");
     if (c.look.power !== undefined && !(finite(c.look.power) && c.look.power >= 0.25 && c.look.power <= LIMITS.scale)) return fail("look.power");
     for (const k of ["skin", "hair", "fur", "eyeColor"]) if (c.look[k] !== undefined && !(typeof c.look[k] === "string" && /^#[0-9a-f]{6}$/i.test(c.look[k]))) return fail("look." + k);
     if (c.look.portrait !== undefined && !(plain(c.look.portrait) && ["min", "max"].every((k) => numbers(c.look.portrait[k], 3)))) return fail("look.portrait");
@@ -386,6 +454,14 @@
           !joint(P["fringe" + side], P.torso, "moving", "seated", "ground")) return fail("frame leg " + side);
       }
     }
+    if (c.look.shell) for (const side of ["L", "R"]) {
+      const hand = N[P["fingers" + side]], shin = N[P["shin" + side]], foot = N[P["foot" + side]];
+      const g = c.look.shell.glove, toes = N[P["toes" + side]];
+      if (!geo(hand.skins?.closed) || !geo(hand.skins?.open) || !geo(hand.skins?.fist)
+        || hand.skins.table !== hand.skins.open || corners[hand.skins.open] !== g.starts[3] + g.sides * g.rings
+        || !geo(foot.geometry) || !geo(toes.geometry) || !corners[foot.geometry] || !corners[toes.geometry]
+        || shin.position[1] >= -0.01 || foot.position[1] >= -0.01) return fail("shell joints " + side);
+    }
     // The reptile selector describes a bounded rig using the same parent/leg references as any baked pet.
     for (let i = 0; i < N.length; i++) if (N[i].reptile) {
       const pet = N[i], children = (id) => N.filter((n) => n.parent === id);
@@ -412,6 +488,8 @@
     }
     const b = data.build;
     if (!plain(b) || !only(b, ["modelled", "elbow", "back", "armScale", "fist", "hip", "headOffset", "headOpen", "headClosed", "portraitHead", "skins", "clubRest", "clubCarry", "tint", "gunHeadBounds", "height", "slim"])) return fail("build fields");
+    if (c.look.shell && (!b.modelled || !finite(b.elbow?.walk) || !finite(b.elbow?.rest)
+      || b.elbow.walk === b.elbow.rest || !range(b.hip, 0.05, 2))) return fail("shell build");
     if (typeof b.modelled !== "boolean" || !finite(b.hip) || !finite(b.headOffset)) return fail("build numbers");
     if (!(finite(b.height) && b.height > 0.5 && b.height < 2) || typeof b.slim !== "boolean") return fail("build height");
     if (!finite(b.back) || !(finite(b.armScale) && b.armScale > 0.1 && b.armScale < 10)) return fail("build.back or armScale");

@@ -129,16 +129,38 @@ a default Ooga needs no character repository where joining is open. The cast thr
 **Future possibility.** We may offer hosting on our servers to premium members under
 terms and conditions that have yet to be written. This option is unavailable today.
 
-## The one idea that makes it safe
+## What personal repositories can publish
 
-**The island never runs code from a player’s repository.** It accepts *baked* characters and choices from the equipment catalog,
+**Live sync accepts data only.** It accepts *baked* characters and choices from the equipment catalog,
 plain data that the game's own code draws and animates. A contributor may write as
 much code as they like to make their Ooga, in their own repository, with our kit,
 on their own machine or in their own GitHub Actions. What reaches us is the output:
 meshes, colours, look fields, voice lines and switches from a fixed list.
 
-Data can be checked completely, quickly and deterministically. Code cannot. So the
-Worker checks each declared file before using it.
+The Worker reads declared paths at one commit and checks ownership and each
+file before publication. The browser checks the body again before restoring it.
+Keep executable builders, install steps and workflow files out of this path.
+A source hash links a recipe to a local version. It cannot establish authorship,
+prove that the recipe made a given mesh or grant permission to run it.
+
+### Reviewing extensions
+
+- Keep each new setting in a versioned data format. Check allowed fields, types,
+  ranges and relationships between parts before a pose uses them. Let island code
+  choose all actions. Keep scripts, HTML, shader source and external URLs out of
+  player settings. Render text as text.
+- Budget both the file and the work it can trigger, including decoded arrays,
+  alternate skins, cached animation frames and many copies in one scene.
+  Check both an ordinary phone and a busy room before raising limits.
+- A valid model or greeting can still impersonate someone, obscure a scene or
+  contain abusive imagery. Keep account identity visible, preserve reporting
+  and moderator withdrawal, and check the fallback after blocking a revision.
+  A new type of unrestricted artwork warrants a moderation plan of its own.
+- Treat [offline copies](#reviewed-offline-copies) separately. The legacy builder
+  becomes executable island code when included in a build. Review its full diff
+  and the exact bytes before updating any pin. Keep pin changes and trusted
+  builds out of workflows that run personal code or accept player-supplied
+  approvals. Never bake another person's source with deployment credentials.
 
 ## The repository standard
 
@@ -231,6 +253,77 @@ the collection and any simultaneous body change together. If the body still
 uses a former handle, that same commit updates `ooga.json` to name the new
 path. An existing file outside the manifest stays protected. A newer push
 requires a refresh. An account-only change such as a hat stays separate.
+
+## Articulated shells
+
+A modelled frame 2 body with a rigid head and torso can include `look.shell`
+in its source. Bake it with the rest of the character. The viewer reads the
+baked measurements on first load and on a live change. Omitting the profile
+returns to the ordinary rig. The island supplies a compatibility copy only
+for the original published apple, matched by its exact digest.
+
+Version 1 requires both jointed legs and gloves with open, closed and fist
+skins. See `shellFit` in `src/js/character-baked.js` for the full set of required
+fields and bounds. The profile gives the eye line in cells above the head
+pivot, whether legs extend, seat and pack offsets, palm rotation, portrait
+framing, rifle and axe positions, sleeping posture and hand gestures. The
+`stance` settings fit the arms to the stride. `handling` fits reloading and
+snacks. `controls` sets reach at the wheel, exercise machines and camera.
+`table` sets reach and neutral finger angles. The three angles per digit
+are base curl, tip curl and spread, with the thumb last. Three-component
+positions are ordered x, y, z. Sling offsets are for an empty back and a
+backpack, in that order. Rotations are radians.
+
+`legs` sets the thigh share, seated cap, knee and calf stretch intervals and
+long stride. Each shoe and toe mesh has at most 1,024 vertices. The standing
+leg, thigh and calf together have at most 4,096 per side. The solver caches
+24 lengths. `perch` selects the left or right side of a crown for a small
+reptile (−1 or 1 along the local x axis).
+
+The open and table skins share one mesh. `glove.starts` gives four vertex
+indices in increasing order, outer finger through thumb. Each digit occupies
+`rings` rings of an even number of `sides` vertices, tip first. Runs cannot
+overlap and the thumb ends at the last vertex. The open mesh has at most
+2,048 vertices and 4,096 faces. `hinge` selects the joint ring. The two weights
+blend the rotations next to the palm and at the hinge. `cup`, `riffle` and
+`signal` supply the angular offsets in the order the corresponding poses in
+`poker-tells.js`, `poker-chip-shuffle.js` and `blackjack-dealer.js` apply them.
+Each digit lists base terms first, then tip and spread terms.
+
+The island owns animation, timing, contact rules, shared gear and the
+standing eye target. Published measurements cannot select a local portrait,
+authorize wardrobe rebuilding or lower the minimum helmet size.
+
+## Reviewed offline copies
+
+An owner's standard 2 checkout can also supply the art for the first frame,
+withdrawal and standalone Chat. The owner edits `character/<handle>/portrait.png`
+(80 by 80), `legacy/voxel.js` and `legacy/fit.json` there. The fit gives the
+fallback portrait framing, crown dimensions, hat lifts, hood treatment and
+helmet pose and hidden piece. `legacy/shell.json` preserves the pose data
+for the old published body independently of the latest bake.
+
+For an offline update, review the exact assets and the baked shell first.
+`src/character-fallbacks.json` records the island's approvals, owner and
+repository IDs, minimum helmet size, wardrobe permission and the digest
+of the old body that needs the compatibility fit. The asset pins cover the
+raw file bytes of each reviewed file, including `legacy/shell.json`.
+The importer reads local files, checks the manifest, ownership, bake, source
+hash and all pins before writing anything. It never evaluates personal code.
+
+```sh
+node scripts/character-fallbacks.mjs --write /path/to/ooga
+node scripts/character-fallbacks.mjs /path/to/ooga
+```
+
+Supply all reviewed checkouts in one invocation. Without `--write` this
+checks the three offline copies. The legacy builder and Chat PNG are
+byte-for-byte mirrors in `src/characters/` and `src/ooga-chat/art/`.
+`src/js/character-fits.js` is generated. Normal builds use these local
+copies and require no other checkout. The shell pin freezes the fit of
+the old body. A new live bake supplies its own measurements independently.
+Deploy readers that understand new settings before publishing a body using them.
+Do not advance the compatibility pin for routine changes to a live body.
 
 ## Personal movements
 

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import "../../src/js/character-baked.js";
+import "../../src/js/character-fits.js";
 
 const baked = globalThis.BL.characterBaked;
 const sample = () => JSON.parse(readFileSync(new URL("../../src/characters-baked/w-s-bitcoin.json", import.meta.url), "utf8"));
@@ -14,6 +15,54 @@ const BL = { pilot: { WALK: { speed: 1, gravity: 1, step: 1 } },
   controlsHelp: { row: (keys, label) => ({ keys, label }) } };
 const script = name => readFileSync(new URL(`../../src/js/${name}.js`, import.meta.url), "utf8");
 for (const name of ["math", "scene", "crew"]) vm.runInNewContext(script(name), { window: { BL } });
+
+// Contract: the body chooses its fit. Only the original published revision needs the island's snapshot.
+test("look.shell follows the baked body across handles and can be withdrawn", () => {
+  const cast = { math: BL.math, characterFits: globalThis.BL.characterFits };
+  for (const name of ["contributor-identities", "characters"]) vm.runInNewContext(script(name), { window: { BL: cast } });
+  const data = sample(), { handle } = data.character, fit = cast.characterFits.get(handle);
+  const parts = Object.fromEntries(["fingersL", "fingersR", "shinR"].map(key => [key, data.nodes[data.parts[key]]]));
+  const actor = name => ({ traits: cast.characters.traitsFor(name), parts });
+  cast.characters.add(baked.entry(data, fit.digest));
+  assert.equal(BL.crew.stretches(actor(handle)), true);
+  const next = structuredClone(data);
+  delete next.character.look.shell;
+  cast.characters.publish(baked.entry(next, "1".repeat(64)));
+  assert.equal(BL.crew.shellRig(actor(handle)), false);
+  next.character.handle = "round-pilot";
+  const shell = next.character.look.shell = structuredClone(fit.shell);
+  shell.extend = false;
+  assert.equal(baked.validate(next), null);
+  cast.characters.add(baked.entry(next));
+  const pilot = actor(next.character.handle);
+  assert.equal(BL.crew.shellRig(pilot), true);
+  assert.equal(BL.crew.stretches(pilot), false);
+  shell.rifle.carry.pop();
+  assert.equal(baked.validate(next), "character: look.shell");
+  shell.rifle.carry = fit.shell.rifle.carry;
+  for (const [part, key, bad] of [["table", "fingers", [0]], ["controls", "seatLift", 2], ["rifle", "aimSide", [1, 1, 1]],
+    ["handling", "scale", 0], ["stance", "roll", 4], ["sleep", "offset", 1], ["glove", "sides", 11],
+    ["glove", "hinge", 7], ["glove", "starts", [0, 84, 85, 432]], ["glove", "rootWeight", 2],
+    ["legs", "calfEnd", shell.legs.calfStart], ["cup", "thumb", []], ["signal", "index", [1, 1, 1, 1, 2]],
+    ["rifle", "reloadTurn", [0, 0, 4]], ["axe", "tilt", -1]]) {
+    shell[part][key] = bad;
+    assert.equal(baked.validate(next), "character: look.shell", part + "." + key);
+    shell[part][key] = fit.shell[part][key];
+  }
+  shell.glove.starts = [0, 84, 168, 433];
+  assert.equal(baked.validate(next), "character: shell joints L");
+  shell.glove.starts = fit.shell.glove.starts;
+  const foot = next.nodes[next.parts.footL], shoe = foot.geometry;
+  foot.geometry = next.build.headOpen;
+  assert.equal(baked.validate(next), "character: shell mesh L");
+  foot.geometry = shoe;
+  shell.script = "unrecognized";
+  assert.equal(baked.validate(next), "character: look.shell");
+  delete shell.script;
+  assert.equal(baked.validate(next), null);
+  delete next.nodes[next.parts.fingersL].skins.closed;
+  assert.equal(baked.validate(next), "character: shell joints L");
+});
 
 const load = (calm = false) => {
   const { createNode } = BL.scene;
