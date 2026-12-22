@@ -4,20 +4,22 @@
   const create=()=>{
     let context=null,bus=null,hum=null,buzz=null,noise=null,filter=null,humGain=null,buzzGain=null,noiseGain=null;
     let kind="meme-factory",duck=false,crowded=false;
-    let murmur=null,voices=null,chorus=null,applause=null;
+    let murmur=null,voices=null,chorus=null,applause=null,voiceBus=null,voiceVolume=1;
+    const voiceLevel=value=>{voiceVolume=value;if(voiceBus)voiceBus.gain.setTargetAtTime(value,context.currentTime,.03);};
     const crowd=on=>{
       if(crowded===on&&(!on||murmur))return;
       crowded=on;
       if(!context)return;
       if(on&&!murmur){
         // Reuse the room's noise for applause and a low bed of voices.
+        voiceBus=context.createGain();voiceBus.gain.value=voiceVolume;voiceBus.connect(bus);
         murmur=context.createBiquadFilter();murmur.type="bandpass";murmur.Q.value=2;
-        voices=context.createGain();voices.gain.value=0;noise.connect(murmur);murmur.connect(voices);voices.connect(bus);
+        voices=context.createGain();voices.gain.value=0;noise.connect(murmur);murmur.connect(voices);voices.connect(voiceBus);
         applause=context.createGain();applause.gain.value=0;filter.connect(applause);applause.connect(bus);
         chorus=[0,1].map(i=>{
           const voice=context.createOscillator(),level=context.createGain();
           voice.type=i?"triangle":"sine";level.gain.value=0;
-          voice.connect(level);level.connect(bus);voice.start();
+          voice.connect(level);level.connect(voiceBus);voice.start();
           return {voice,level};
         });
       }
@@ -106,7 +108,7 @@
     document.addEventListener("pointerdown",gesture);document.addEventListener("keydown",gesture);
     const offSound=window.BL.sound.subscribe(gate);
     return {
-      cue,crowd,setActive:(on,room="meme-factory")=>{active=!!on;soundChannel.show(active);kind=room;duck=false;wake();gate();if(active&&kind==="provisions")cue("bell");},
+      cue,crowd,voiceLevel,setActive:(on,room="meme-factory")=>{active=!!on;soundChannel.show(active);kind=room;duck=false;wake();gate();if(active&&kind==="provisions")cue("bell");},
       setDucked:on=>{duck=!!on;},
       update:on=>{
         if(muted!==!!on){muted=!!on;gate();}
@@ -133,7 +135,7 @@
         crack?.disconnect();crack=null;
         if(chorus){
           for(const {voice,level} of chorus){voice.stop();voice.disconnect();level.disconnect();}
-          murmur.disconnect();voices.disconnect();applause.disconnect();
+          voiceBus.disconnect();murmur.disconnect();voices.disconnect();applause.disconnect();
         }
         if(chime){chime.stop();chime.disconnect();envelope.disconnect();chime=envelope=null;}
         for(const source of [hum,buzz,noise]){source.stop();source.disconnect();}

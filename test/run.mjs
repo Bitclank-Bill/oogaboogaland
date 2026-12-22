@@ -57333,6 +57333,41 @@ const maxisChecks = BL => {
   crowd.toggle();const empty=!crowd.actors.length&&chair.sitter===A;
   C.standPlayer();crowd.toggle();crowd.update(1/60);
   const back=crowd.actors.length===50&&crowd.body(32).root.visible;
+  // Rule: the map agrees with the real seats, and simulated guests can leave and return without claiming one.
+  const labels=new Set(),blocked=[];
+  R.seats.forEach((s,i)=>{
+    const path=BL.maxisStage.route(R,s,i);
+    labels.add(BL.maxisStage.label(i));
+    for(let j=1;j<path.length-1;j++)if(!clear(path[j-1].x,path[j-1].z,path[j].x,path[j].z))blocked.push([i,j]);
+  });
+  crowd.half();crowd.update(1/60);
+  const half=crowd.actors.length===25&&crowd.actors.every(actor=>crowd.taken(actor.id));
+  crowd.moving(-1);for(let n=0;n<600;n++)crowd.update(.05);
+  const departed=!crowd.busy&&crowd.actors.length===0;
+  crowd.moving(1);for(let n=0;n<600;n++)crowd.update(.05);
+  const arrived=!crowd.busy&&crowd.actors.length===50&&crowd.actors.every(actor=>{
+    const s=R.seats[actor.id];return !s.sitter&&Math.hypot(actor.x-s.x,actor.z-s.z)<.001;
+  });
+  crowd.react("ovation");crowd.update(.5);
+  const stood=crowd.body(0).root.position.y>R.seats[0].y+.25;
+  for(let n=0;n<65;n++)crowd.update(.05,true);
+  record("Maxis: numbered seats, walk-in routes and ovations preserve occupancy",
+    labels.size===50&&!blocked.length&&half&&departed&&arrived&&stood&&crowd.body(0).root.position.y<R.seats[0].y+.2,
+    JSON.stringify({labels:labels.size,blocked,half,departed,arrived,stood}));
+  // Contract: recover the host's current position, and discard an old host's delayed play after takeover.
+  const sim=BL.maxisPlayback.clock();
+  sim.anchor(1000,10,true);sim.update(1100,200,50);sim.update(1600,200,50);
+  const lost=sim.dropped===1&&sim.target(1700)===null;
+  sim.update(1800,200,50);
+  const caught=Math.abs(sim.target(1800)-10.8)<.001;
+  sim.disconnect();sim.update(2000,0,0);
+  const offline=sim.target(2000)===null;
+  sim.join();sim.update(5000,100,0);sim.update(5100,100,0);
+  const recent=Math.abs(sim.target(5100)-14.1)<.001;
+  sim.update(5600,800,0);sim.lose(5700);sim.takeover(6000);
+  sim.update(6100,100,0);sim.update(6500,100,0);
+  record("Maxis: delayed snapshots recover a viewer and a host change holds the film paused",
+    lost&&caught&&offline&&recent&&sim.backup&&sim.connected&&!sim.running&&Math.abs(sim.target(6500)-14.7)<.001);
   // Rule: a reservation owns only its time slot. Adjacent shows may share an endpoint.
   const plan=BL.maxisEvents.schedule(),phase=BL.maxisEvents.phase;
   const later=plan.book("Second","",720000,1,0),earlier=plan.book("First","",600000,2,0);
@@ -57355,7 +57390,7 @@ const maxisChecks = BL => {
   policy.tomatoes=false;burst.toggle();burst.toss();
   for(let i=0;i<20;i++){burst.releasePose();burst.update(1/60);}
   record("Maxis: fifty throwers drain nine volleys and the host can disable player throws",
-    !result.running&&result.launched===450&&result.impacts===450&&!burst.aiming&&!burst.stats().shot&&!burst.stats().splats&&
+    !result.running&&result.launched===450&&result.impacts===450&&burst.stats().spills>0&&!burst.aiming&&!burst.stats().shot&&!burst.stats().splats&&
     crowd.actors.every(a=>!crowd.body(a.id).root.poseOffset),JSON.stringify(result));
   burst.dispose();
   house.set(true);house.update(.7);

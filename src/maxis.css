@@ -116,3 +116,34 @@ body:has(.maxis-show .mx-files:not([hidden])) #dsb-context { bottom: 220px; }
   .mx-desk .mx-date { grid-template-columns: 1fr; }
   .maxis-show .mx-tools { flex-wrap: wrap; }
 }
+
+.mx-map { text-align: center; padding: 8px 0; background: #0d1a19; border-radius: 9px; }
+.mx-map b { display: inline-block; width: 60%; border-top: 3px solid #f4dfae; padding: 6px; font-size: 11px; letter-spacing: .2em; }
+.mx-map .mx-row { display: flex; justify-content: center; gap: 3px; margin: 3px 0; }
+.mx-map .mx-row:nth-last-child(2) { margin-top: 14px; }
+.mx-map .mx-row button { padding: 0; flex: 0 0 11%; font-size: 12px; min-height: 34px; white-space: normal; overflow-wrap: anywhere; }
+.mx-map .mx-row button:nth-child(4):not(:last-child) { margin-right: 3%; }
+.mx-map .mx-row button:enabled { background: #eebf75; color: #291905; }
+.mx-map .mx-row button[aria-pressed=true] { opacity: 1; background: #49705a; }
+.mx-desk details p, .mx-desk details output { font-size: 13px; margin: 8px 0; }
+.mx-desk details output { display: block; overflow-wrap: anywhere; }
+.mx-desk [data-timing]:not([hidden]) { margin-top: 10px; }
+.mx-desk [data-order] { padding-left: 24px; }
+.mx-desk [data-order] button { white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.mx-desk input[data-voices] { width: 100%; flex: none; }
+.mx-captions:not([hidden]) {
+  position: fixed; bottom: calc(100% + 12px); left: 50%; transform: translateX(-50%);
+  width: max-content; max-width: min(85vw, 760px); overflow-wrap: anywhere; white-space: pre-line;
+  background: #000e; color: #fff; font: 600 clamp(17px, 2.2vw, 28px)/1.35 system-ui;
+  text-align: center; padding: .2em .5em; pointer-events: none; border-radius: 5px; max-height: 24vh; overflow: auto;
+}
+.mx-captions[data-size="Large"] { font-size: clamp(21px, 3vw, 36px); }
+.mx-captions[data-size="Small"] { font-size: 15px; }
+.mx-captions[data-contrast="Soft"] { background: #131b1aa6; color: #fae7c4; }
+.mx-captions[data-contrast="Yellow"] { color: #ffe357; }
+.mx-wide .mx-captions:not([hidden]) { bottom: 26%; }
+.mx-wide.mx-folded .mx-captions:not([hidden]) { bottom: 14%; }
+@media(max-width:760px) and (min-height:531px) {
+  .maxis-show:not(.mx-wide):not(.mx-folded) .mx-captions:not([hidden]) { top: 52vh; bottom: auto; }
+}
+@media(max-height:530px) { .mx-wide .mx-captions:not([hidden]) { bottom: 43%; } }

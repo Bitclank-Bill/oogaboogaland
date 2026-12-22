@@ -9,7 +9,15 @@
   const audience=room=>{
     const group=S.createNode(),guests=[],actors=[],looks=11;
     S.addChild(room.root,group);
-    let enabled=true,clock=0,reaction="",elapsed=0;
+    let enabled=true,clock=0,reaction="",elapsed=0,motion=0,travel=0,revision=0,alternate=false;
+    const moving=direction=>{
+      if(guests.length!==room.seats.length||motion)return;
+      if(direction<0&&!enabled)return;
+      enabled=group.visible=true;motion=direction;travel=0;
+      if(direction>0)alternate=false;
+      revision++;
+    };
+    const taken=i=>enabled&&(!alternate||i%2===1)&&!room.seats[i].sitter;
     const react=name=>{reaction=name;elapsed=0;};
     const add=i=>{
       const seat=room.seats[i],body=BL.models.caveman(BL.contributors.traitsFor("maxis-extra-"+(i*7%looks)));
@@ -27,20 +35,20 @@
         bucket.scale.x=bucket.scale.y=bucket.scale.z=h;
         if(parts.forearmR)BL.crew.reachArm(body,parts.armR,parts.forearmR,BL.math.quat.create(),-.34*h,bucket.position.y,.41*h,-.65,-1,-.1);
       }
-      const y=seat.y+traits.height*.08;
+      const hip=root.position.y,y=seat.y+traits.height*.08;
       Object.assign(root.position,{x:seat.x,y,z:seat.z});root.rotation.y=seat.ry;
       S.addChild(group,root);
-      const actor={id:i,x:seat.x,y:seat.y,z:seat.z,height:y-seat.y+parts.head.position.y+body.gunHeadBounds.max[1],radius:.3};
+      const actor={id:i,bucket:i%3===1,duck:0,x:seat.x,y:seat.y,z:seat.z,height:y-seat.y+parts.head.position.y+body.gunHeadBounds.max[1],radius:.3};
       const arms=[parts.armL,parts.armR].map((arm,index)=>{
         const fore=index?parts.forearmR:parts.forearmL;
         return {arm,fore,q:BL.math.quat.create(),prior:arm.quaternion,bend:fore?.rotation.x,rest:arm.rotation.x,side:index?-1:1};
       });
-      guests.push({seat,body,actor,arms,holding:i%3===1,phase:i*2.4,turn:Math.atan2(seat.x,seat.z+14)*-.55});
+      guests.push({seat,body,actor,arms,y,hip,path:BL.maxisStage.route(room,seat,i),up:false,leaving:false,holding:actor.bucket,phase:i*2.4,turn:Math.atan2(seat.x,seat.z+14)*-.55});
     };
     const gesture=g=>{
       const t=elapsed-(g.actor.id*17%13)*.032;
       const k=ease(t*5)*ease((2.35-t)*3),beat=Math.sin(t*19+g.phase),p=g.body.parts;
-      const h=g.body.traits.height,clap=reaction==="clap",cheer=reaction==="cheer";
+      const h=g.body.traits.height,clap=reaction==="clap"||reaction==="ovation",cheer=reaction==="cheer";
       if(reaction==="laugh")p.head.rotation.x-=k*(.24+.15*beat);
       if(reaction==="boo")p.head.rotation.y+=k*.4*Math.sin(t*11);
       for(const a of g.arms){
@@ -56,29 +64,53 @@
         else a.arm.rotation.x=lerp(a.rest,cheer?-2.7:-1.35+.18*beat,k);
       }
     };
-    const update=dt=>{
+    const update=(dt,lite=false)=>{
       if(!enabled)return;
       clock+=dt;elapsed+=dt;
       // Build at most one fresh template each frame. Subsequent seats only need clones.
       const end=Math.min(room.seats.length,guests.length+(guests.length<looks?1:3));
       while(guests.length<end)add(guests.length);
       actors.length=0;
+      if(motion)travel+=dt;
+      let walking=false;
       for(const g of guests){
         const {seat,body,phase}=g;
-        if(reaction&&seat.sitter&&elapsed>=2.8)gesture(g);
-        body.root.visible=!seat.sitter;
-        if(seat.sitter)continue;
+        if(reaction&&elapsed>=2.8)gesture(g);
+        const {actor,path}=g;
+        const total=path[path.length-1].d;
+        let distance=total;
+        if(motion){
+          g.leaving=motion<0;
+          const offset=motion>0?actor.id:49-actor.id;
+          const run=(travel-offset*.21)*3.2;
+          if(run<total)walking=true;
+          distance=motion>0?run:total-run;
+        }
+        const rise=reaction==="ovation"?ease(elapsed*3)*ease((2.6-elapsed)*3):0;
+        if(motion||rise||g.up||body.root.position.z!==seat.z)BL.maxisStage.pose(room,g,distance,rise);
+        body.root.visible=taken(actor.id)&&distance>=0;
+        if(!body.root.visible)continue;
         actors.push(g.actor);
         const head=body.parts.head;
+        if(lite&&!reaction&&!actor.duck&&!motion)continue;
         head.rotation.y=g.turn+.064*Math.sin(clock*.79+phase);
         head.rotation.x=-.08+.035*Math.sin(clock*1.7+phase)+.11*Math.max(0,Math.sin(clock*.68+phase)-.82)*5;
-        if(reaction)gesture(g);
+        if(reaction&&elapsed<2.8)gesture(g);
+        if(actor.duck>0){
+          actor.duck=Math.max(0,actor.duck-dt);
+          const duck=actor.duck<.48?Math.sin(Math.PI*actor.duck/.48):0;
+          head.rotation.x+=duck*.72;
+          if(!motion&&!rise)body.root.position.y=g.y-.17*duck;
+        }
         head.geometry=(clock+phase)%4.6<.12?body.headClosed:body.headOpen;
       }
+      if(motion&&!walking){if(motion<0){enabled=group.visible=false;actors.length=0;}motion=0;revision++;}
       if(elapsed>=2.8)reaction="";
     };
-    return {actors,react,body:id=>guests[id]?.body,update,get enabled(){return enabled;},
-      toggle:()=>{enabled=group.visible=!enabled;if(!enabled){actors.length=0;for(const g of guests)g.body.root.visible=false;}},
+    return {actors,react,taken,moving,get revision(){return revision;},get busy(){return motion!==0;},
+      half:()=>{alternate=true;enabled=group.visible=true;revision++;},
+      body:id=>guests[id]?.body,update,get enabled(){return enabled;},
+      toggle:()=>{motion=0;alternate=false;revision++;enabled=group.visible=!enabled;if(!enabled){actors.length=0;for(const g of guests)g.body.root.visible=false;}},
       dispose:()=>{S.removeChild(room.root,group);actors.length=guests.length=0;}};
   };
 
@@ -129,7 +161,7 @@
 
   // The renderer fades a glass beam along local +X. Hang the lens just below the
   // rear truss and spread the beam towards the picture, above the sightlines.
-  const shaft=room=>{
+  const shaft=(room,renderer)=>{
     const M=BL.models,g=M.geometry(),ink=BL.math.hexToRgb("#e7f4ff");
     const lens=S.createNode({position:{x:0,y:7.04,z:7.6},rotation:{x:0,y:Math.PI/2,z:0}});
     S.addChild(room.root,lens);
@@ -161,11 +193,14 @@
         n.scale.x=n.scale.y=n.scale.z=intensity*(.6+.4*Math.sin(i+t*1.7));
       }
     };
-    return {update,dispose:()=>S.removeChild(room.root,lens)};
+    return {update,dispose:()=>{
+      S.removeChild(room.root,lens);
+      for(const part of [casing.geometry,bracket.geometry,g,bulb.geometry,speck])renderer.releaseGeometry(part);
+    }};
   };
 
   // Preserve the idle artwork. Fit a single planar picture inside its frame, with black bars for other aspects.
-  const projector=(room,video)=>{
+  const projector=(room,video,renderer)=>{
     const root=S.createNode({position:{...room.screen.position},visible:false});
     const surface={dynamic:true,asset:{load:()=>video},rect:[-.5,-.5,1,1]};
     const picture=S.createNode({geometry:{verts:[-.5,-.5,0,.5,-.5,0,.5,.5,0,-.5,.5,0],
@@ -180,10 +215,16 @@
       }
       root.visible=on;room.setMedia(on,on);
     };
-    return {show,get blocked(){return surface.mediaErrorCode;},dispose:()=>{show(false);S.removeChild(room.root,root);}};
+    return {show,get blocked(){return surface.mediaErrorCode;},dispose:()=>{
+      show(false);S.removeChild(room.root,root);
+      // Release the texture and its video immediately, even on rapid re-entry
+      // before the director's next pass over unused geometry.
+      renderer.releaseGeometry(picture.geometry);renderer.releaseGeometry(matte.geometry);
+      surface.asset=null;
+    }};
   };
 
-  const create=({room,audio,onOpen,pilot,avatar,plan,reels=[]})=>{
+  const create=({room,renderer,audio,onOpen,pilot,avatar,plan,select,reels=[]})=>{
     const crowd=audience(room),panel=document.createElement("section");
     panel.className="maxis-show";panel.setAttribute("aria-label","Local screening");
     panel.innerHTML=`<video playsinline preload="auto" aria-label="Maxis film"></video>
@@ -210,18 +251,19 @@
         </div>
       </div>`;
     document.body.appendChild(panel);
-    const q=s=>panel.querySelector(s),video=q("video"),lights=house(room,video),screen=projector(room,video),beam=shaft(room);
+    const q=s=>panel.querySelector(s),video=q("video"),lights=house(room,video),screen=projector(room,video,renderer),beam=shaft(room,renderer);
     const play=q("[data-play]"),seek=q("[data-seek]"),wide=q("[data-wide]"),status=q("[data-status]"),light=q("[data-light]"),
       clock=q("[data-clock]"),population=q("[data-crowd]"),sound=q("[data-sound]"),volume=q("[data-volume]"),
       files=q(".mx-files"),choose=q("select"),file=q("[type=file]"),fold=q("[data-fold]");
     let url="",point=0,host=false,open=false,disposed=false,generation=0,muted=true,roomMuted=false;
     let title="",shown=-1,loaded=false,angle=0,centering=0;
-    const view=q("[data-view]"),policy={muted:false,tomatoes:true};
+    const view=q("[data-view]"),policy={muted:false,tomatoes:true,lite:false};
+    const stage=BL.maxisStage.stage(room,renderer);let closed=false;
     const stress=BL.maxisSnacks.trial();
     const react=name=>{
       if(!crowd.actors.length)return;
       crowd.react(name);
-      if(!policy.muted)audio.cue(name);
+      if(!policy.muted)audio.cue(name==="ovation"?"clap":name);
     };
     const look=(x,y,z,tx,ty,tz)=>{
       const dist=Math.hypot(x-tx,y-ty,z-tz);
@@ -255,13 +297,13 @@
       clock.textContent=time(video.currentTime||0)+" / "+time(duration);
     };
     const load=(blob,name)=>{
-      generation++;video.pause();screen.show(false);setLights(false);loaded=false;host=false;point=0;
+      playback.reset();closed=true;generation++;video.pause();screen.show(false);setLights(false);loaded=false;host=false;point=0;
       if(url)URL.revokeObjectURL(url);
       title=name;status.textContent="Loading "+name;
       url=URL.createObjectURL(blob);video.src=url;refresh();
     };
     const fail=message=>{
-      video.pause();loaded=false;screen.show(false);setLights(false);refresh();
+      playback.resetClock();closed=false;video.pause();loaded=false;screen.show(false);setLights(false);refresh();
       status.textContent=message;files.hidden=false;
     };
     listen(video,"loadeddata",()=>{
@@ -269,37 +311,46 @@
       if(!Number.isFinite(video.duration)||!video.duration||video.videoWidth>1280||video.videoHeight>720){
         fail("Choose a film up to 1280 × 720.");return;
       }
-      loaded=true;screen.show(true);status.textContent=title;refresh();
+      loaded=true;screen.show(true);status.textContent=title;refresh();playback.ready();
     });
     listen(video,"error",()=>fail("Film unavailable. Choose an MP4 or WebM."));
     listen(video,"timeupdate",refresh);
-    listen(video,"playing",()=>{status.textContent=title;refresh();});
+    listen(video,"playing",()=>{closed=false;status.textContent=title;refresh();});
     listen(video,"pause",refresh);
-    listen(video,"ended",()=>{react("clap");setLights(false);host=false;point=0;refresh();});
+    listen(video,"ended",()=>{if(playback.advance())return;playback.resetClock();closed=true;react("ovation");setLights(false);host=false;point=0;refresh();});
     const playFilm=()=>{
       command();
+      if(playback.blocked){status.textContent="Reconnect or take over at the host desk.";return;}
+      playback.command(video.ended?0:video.currentTime,video.paused);
       if(!video.paused){video.pause();return;}
       if(!video.currentTime||video.ended)setLights(true);
       const token=++generation;
       video.play().catch(()=>{if(token===generation&&!disposed&&video.paused){status.textContent="Press Play to retry.";setLights(false);}});
     };
     play.onclick=()=>{
-      if(plan.shows[0]?.interval){status.textContent="Resume the show at the host desk.";return;}
+      const slot=plan.shows[0],now=Date.now();
+      if(slot?.interval){status.textContent="Resume the show at the host desk.";return;}
+      if(slot&&slot.start>now&&slot.start-now<=300000){status.textContent="The film starts after the countdown.";return;}
       playFilm();
     };
     const pause=interval=>{
       command();
-      if(interval){video.pause();setLights(false);return;}
+      if(interval){playback.resetClock();video.pause();setLights(false);return;}
       if(loaded&&video.paused){setLights(true);playFilm();}
       else if(!loaded){status.textContent="Showtime · Choose a local film.";files.hidden=false;}
     };
     const finish=()=>{
-      stress.stop();video.pause();setLights(false);host=false;point=0;
+      closed=true;playback.resetClock();stress.stop();video.pause();setLights(false);host=false;point=0;
       if(loaded)video.currentTime=0;
-      status.textContent="Show closed";react("clap");
+      status.textContent="Show closed";react("ovation");
     };
-    const desk=BL.maxisEvents.desk({panel,plan,onOpen,pause,finish,react,stress,policy});
-    seek.oninput=()=>{command();video.currentTime=+seek.value;};
+    const desk=BL.maxisEvents.desk({panel,plan,onOpen,pause,finish,react,stress,policy,crowd});
+    const options=q(".mx-desk");
+    const updateMap=BL.maxisStage.map(options,room,crowd,avatar,seat=>{
+      desk.hide();pilot.endLook();return select(seat);
+    });
+    const playback=BL.maxisPlayback.create({panel,video,files,choose,load,status,listen,audio,canPlay:()=>loaded});
+    seek.oninput=()=>{if(playback.blocked)return;command();playback.command(+seek.value,!video.paused);video.currentTime=+seek.value;};
     light.onclick=()=>{command();setLights(!lights.dim);};
     population.onclick=()=>{crowd.toggle();stress.stop();shown=-1;};
     video.volume=+volume.value;changeSound();
@@ -307,15 +358,9 @@
     volume.oninput=()=>{video.volume=+volume.value;muted=!video.volume;changeSound();};
     for(const reel of reels)choose.add(new Option(reel.name));
     choose.hidden=!reels.length;
-    choose.onchange=()=>{const r=reels[choose.selectedIndex];if(r)load(r.blob,r.name);files.hidden=true;};
+    choose.onchange=()=>{playback.clearList();const r=reels[choose.selectedIndex];if(r)load(r.blob,r.name);files.hidden=true;};
     q("[data-reel]").onclick=()=>{files.hidden=!files.hidden;};
     q("[data-browse]").onclick=()=>file.click();
-    file.onchange=()=>{
-      const f=file.files[0];if(!f)return;
-      file.value="";
-      if(!["video/mp4","video/webm"].includes(f.type)){status.textContent="Choose an MP4 or WebM.";return;}
-      choose.selectedIndex=-1;load(f,f.name);files.hidden=true;
-    };
     fold.onclick=()=>{
       const small=panel.classList.toggle("mx-folded");
       fold.textContent=small?"Controls":"Hide";fold.setAttribute("aria-expanded",String(!small));
@@ -353,9 +398,10 @@
       point=Math.max(0,point-dt);
       if(roomMuted!==mute){roomMuted=mute;changeSound();}
       if(loaded&&screen.blocked)fail("Unable to project this film.");
-      lights.update(dt);beam.update(dt,loaded?lights.level:0);crowd.update(dt);audio.setDucked(!video.paused);
+      lights.update(dt);beam.update(dt,loaded&&!policy.lite&&!closed?lights.level:0);
+      crowd.update(dt,policy.lite);audio.setDucked(!video.paused);
       const count=crowd.actors.length+(avatar.camp.seat?1:0);
-      desk.update(count);
+      desk.update(count);updateMap();stage.update(dt,plan.shows[0],closed);playback.update();
       audio.crowd(crowd.actors.length>0&&!policy.muted);
       if(count!==shown){
         shown=count;population.textContent=crowd.enabled?"Seats "+count+"/"+room.seats.length:"Fill seats";
@@ -363,13 +409,13 @@
       }
     };
     const dispose=()=>{
-      disposed=true;generation++;events.abort();close();video.pause();video.removeAttribute("src");video.load();
+      disposed=true;generation++;events.abort();close();playback.dispose();video.pause();video.removeAttribute("src");video.load();
       if(url)URL.revokeObjectURL(url);
-      audio.crowd(false);panel.remove();beam.dispose();screen.dispose();crowd.dispose();lights.dispose();audio.setDucked(false);
+      audio.crowd(false);panel.remove();stage.dispose();beam.dispose();screen.dispose();crowd.dispose();lights.dispose();audio.setDucked(false);
     };
     return {update,dispose,close,screenView,centerSeat,policy,stress,get open(){return open||desk.open;},get host(){return host;},
       get pointing(){return ease((1.25-point)/.23)*ease(point/.36);},actors:()=>crowd.actors,body:crowd.body,
-      stats:()=>({guests:crowd.actors.length,level:lights.level,loaded,open,desk:desk.open,stress:stress.stats(),playing:!video.paused,host,point})};
+      stats:()=>({guests:crowd.actors.length,walking:crowd.busy,lite:policy.lite,level:lights.level,loaded,open,desk:desk.open,stress:stress.stats(),playing:!video.paused,host,point})};
   };
   BL.maxisShow={create,audience,house};
 })();

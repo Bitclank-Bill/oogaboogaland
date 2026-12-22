@@ -23,8 +23,8 @@
   const phase=(s,now)=>!s?"Open rehearsal":now<s.start-5*minute?"Up next":now<s.start?"Doors open":
     now>=s.end?"Closed":s.interval?"Intermission":"Showtime";
   const countdown=(s,now)=>{
-    const t=Math.max(0,Math.ceil(((s.start>now?s.start:s.end)-now)/1000));
-    return (s.start>now?"Starts in ":"Ends in ")+Math.floor(t/60)+":"+String(t%60).padStart(2,"0");
+    const t=Math.max(0,Math.ceil(((s.interval?s.resume:s.start>now?s.start:s.end)-now)/1000));
+    return (s.interval?"Returns in ":s.start>now?"Starts in ":"Ends in ")+Math.floor(t/60)+":"+String(t%60).padStart(2,"0");
   };
   const local=t=>new Date(t-new Date(t).getTimezoneOffset()*minute).toISOString().slice(0,16);
   const stamp=t=>new Date(t).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
@@ -44,15 +44,16 @@
       sign.children[1].textContent=s?s.title:"No upcoming shows";
       sign.lastChild.textContent=s?stamp(s.start)+" · "+countdown(s,now):"Enter to book a rehearsal";
     };
-    return {plan,outside,dispose:()=>sign.remove()};
+    return {plan,outside,get visible(){return !sign.hidden;},dispose:()=>sign.remove()};
   };
 
-  const desk=({panel,plan,onOpen,pause,finish,react,stress,policy})=>{
+  const desk=({panel,plan,onOpen,pause,finish,react,stress,policy,crowd})=>{
     const dialog=document.createElement("dialog");
     dialog.className="mx-desk";dialog.setAttribute("aria-label","Maxis host desk");
     dialog.innerHTML=`<div class="mx-line"><strong>HOST DESK</strong><span>Local rehearsal</span><button data-done>Done</button></div>
       <article><b data-phase></b><h2></h2><div data-description></div><div data-when></div>
         <div class="mx-line"><span data-count></span><button data-break>Intermission</button><button data-end>End show</button></div>
+        <label data-timing hidden>Break length<select data-length><option value="60">1 minute</option><option value="300">5 minutes</option><option value="600">10 minutes</option></select></label>
       </article>
       <div class="mx-line mx-wrap"><button data-quiet>Mute crowd</button><button data-allow>Disable tomatoes</button></div>
       <details><summary>Book a show</summary>
@@ -68,7 +69,8 @@
       <div data-list></div>
       <details open><summary>Simulated audience</summary>
         <div class="mx-line mx-wrap"><button data-react="cheer">Cheer</button><button data-react="clap">Clap</button>
-          <button data-react="laugh">Laugh</button><button data-react="boo">Boo</button></div>
+          <button data-react="laugh">Laugh</button><button data-react="boo">Boo</button><button data-react="ovation">Ovation</button></div>
+        <div class="mx-line mx-wrap"><button data-arrive>Walk in</button><button data-leave>Walk out</button><button data-lite aria-pressed="false">Low detail</button></div>
         <div class="mx-line mx-wrap"><button data-stress>Tomato test</button><span data-result></span></div>
       </details>`;
     panel.appendChild(dialog);
@@ -96,16 +98,19 @@
       seats=count;last=second;
       plan.prune(now);
       const s=plan.shows[0],live=s&&s.start<=now;
+      if(live&&s.interval&&now>=s.resume){s.interval=false;pause(false);}
       const state=phase(s,now);
       if(previous&&previous!==s&&previous.end<=now){finish();closed=true;}
       if(live)closed=false;
       if(dirty||s!==previous||state!==priorPhase){
         dirty=false;
+        if(state==="Doors open"&&(s!==previous||priorPhase!==state))pause(true);
         if(live&&state==="Showtime"&&s===previous&&(priorPhase==="Doors open"||priorPhase==="Up next"))pause(false);
         previous=s;priorPhase=state;list(now);
         q("h2").textContent=s?s.title:closed?"Show closed":"Maxis Club";
         q("[data-description]").textContent=s?s.description:"Book a time or try the controls with a local film.";
         interval.hidden=end.hidden=!live;
+        q("[data-timing]").hidden=!live||s.interval;
         interval.textContent=s?.interval?"Resume show":"Intermission";
       }
       const timer=s?countdown(s,now):"";
@@ -114,7 +119,8 @@
       q("[data-count]").textContent=count+" / 50 seats";
       launch.textContent=s&&(live||state==="Doors open")?state+" · "+timer.split(" ").pop():"Host desk";
       const busy=stress.running;
-      test.disabled=!policy.tomatoes||!stress.available;
+      test.disabled=!busy&&(!policy.tomatoes||!stress.available||crowd.busy);
+      q("[data-arrive]").disabled=q("[data-leave]").disabled=busy||crowd.busy;
       test.textContent=busy?"Stop test":"Tomato test";
       q("[data-result]").textContent=stress.report||"3 throws per seat per second";
     };
@@ -140,6 +146,7 @@
     nowButton.onclick=()=>book(true);
     interval.onclick=()=>{
       const s=plan.shows[0];s.interval=!s.interval;
+      if(s.interval)s.resume=Math.min(s.end,Date.now()+Number(q("[data-length]").value)*1000);
       pause(s.interval);refresh();
     };
     end.onclick=()=>{plan.cancel(plan.shows[0]);closed=true;finish();refresh();};
@@ -155,6 +162,11 @@
       refresh();
     };
     for(const button of dialog.querySelectorAll("[data-react]"))button.onclick=()=>{hide();react(button.dataset.react);};
+    q("[data-lite]").onclick=e=>{
+      policy.lite=!policy.lite;e.currentTarget.setAttribute("aria-pressed",String(policy.lite));
+    };
+    q("[data-arrive]").onclick=()=>{crowd.moving(1);hide();};
+    q("[data-leave]").onclick=()=>{crowd.moving(-1);hide();};
     test.onclick=()=>{if(stress.running)stress.stop();else {stress.start();hide();}refresh();};
     return {update,hide,get open(){return dialog.open;}};
   };

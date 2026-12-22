@@ -122,7 +122,7 @@
     remotes?.drawNames(ctx2d,project);rescue?.drawOverlay(ctx2d,project);wallets?.drawOverlay(ctx2d,project);snacks?.draw(ctx2d,project);
     const overlay=overlayCanvas.getContext("2d");entrance?.overlay(overlay,overlayCanvas.clientWidth,overlayCanvas.clientHeight);
     if(interiors?.fade){overlay.save();overlay.fillStyle=`rgba(0,0,0,${interiors.fade})`;overlay.fillRect(0,0,overlayCanvas.clientWidth,overlayCanvas.clientHeight);overlay.restore();}
-    if(!DEBUG||!weather||show)return;
+    if(!DEBUG||!weather||show||program?.visible)return;
     const c=overlayCanvas.getContext("2d"),s=weather.state;
     c.save();c.font="12px monospace";c.fillStyle="rgba(5,20,30,.8)";c.fillRect(12,160,350,78);c.fillStyle="#e7f3fa";
     c.fillText(`Weather: ${s.mode} · ${s.quality}`,20,176);
@@ -443,10 +443,13 @@
         if(maxisRoom()){
           // An isolated rehearsal never joins the room or claims hosting rights.
           if(program){
-            show=BL.maxisShow.create({plan:program.plan,room:maxisRoom(),audio:interiors.audio,reels:BL.maxisReels,pilot,avatar,
+            show=BL.maxisShow.create({renderer:ctx.renderer,plan:program.plan,select:seat=>{
+              if(avatar.camp.seat&&!crew.standPlayer())return false;
+              return sit(seat);
+            },room:maxisRoom(),audio:interiors.audio,reels:BL.maxisReels,pilot,avatar,
               onOpen:on=>{pilot.setActive(!on&&!interiors.transitioning);pilot.controls.reset();input.reset();}});
           }
-          snacks=BL.maxisSnacks.create({room:maxisRoom(),avatar,camera,crew,wallets,hud,fx,audio:interiors.audio,remotes,show});
+          snacks=BL.maxisSnacks.create({room:maxisRoom(),renderer:ctx.renderer,avatar,camera,crew,wallets,hud,fx,audio:interiors.audio,remotes,show});
           input.add(snacks.popper,{kind:"popper"});
           aimButton.hidden=false;aimButton.disabled=false;aimButton.setAttribute("aria-pressed","false");aimButton.textContent="Aim tomatoes";
         }

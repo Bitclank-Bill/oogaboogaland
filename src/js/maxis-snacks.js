@@ -55,7 +55,7 @@
       start:()=>{prepare();wave=elapsed=frames=launched=impacts=peak=0;startTime=performance.now();running=true;report="Ready";},
       get running(){return running;},get report(){return report;},stats:()=>({running,wave,launched,impacts,peak,report})};
   };
-  const create=({room,avatar:a,camera,crew,wallets,hud,fx,audio,remotes,show})=>{
+  const create=({room,renderer,avatar:a,camera,crew,wallets,hud,fx,audio,remotes,show})=>{
     const layer=node(room.root),counter=node(room.popper),hands=node(a.root),people=show||remotes;
     const glass=BL.models.box({w:1.33,h:.89,d:.685,color:"#cdf5f5",offset:{x:0,y:1.29,z:0}});
     glass.glassOpacity=.095;glass.castShadow=false;
@@ -169,7 +169,12 @@
       for(let i=0;i<200;i++)volley.push(makeShot());
       for(let i=0;i<96;i++)marks.push(makeMark());
     },()=>show.actors().length>0);
-    let active=0,splash=0,lastSound=-1;
+    let active=0,splash=0,lastSound=-1,lens=0,spills=0,lensHits=0;
+    const viewer={id:-1,x:0,y:0,z:0,radius:.32,height:1.4};
+    const spill=(x,y,z,floor)=>{
+      spills++;
+      for(let i=0;i<7;i++)fx.spawnParticle(corn,x,y,z,Math.sin(i*2.4)*1.5,1.2+i*.22,Math.cos(i*2.4)*1.5,.72,7,9,floor+.04);
+    };
     const mist=BL.dressing.maxis("droplet"),normal={x:0,y:0,z:0,base:0,actor:null};
     let shot=0,mark=0,hits=0;
     // A short recoil on the displayed body only. Never move a seat, a collider or a network pose.
@@ -184,7 +189,13 @@
         if(!show.policy.muted&&clock-lastSound>.1){audio.cue("splat");lastSound=clock;}
       }
       const floor=room.groundAt(p.x,p.z),actor=normal.actor;
-      for(let i=0;i<(s.owner?1:8);i++){
+      if(actor===viewer){
+        if(!show.policy.lite&&lens<=0){lens=1.65;lensHits++;}
+        if(full&&portions>0){spill(p.x,p.y,p.z,floor);portions--;if(!portions)full=false;}
+        return;
+      }
+      if(show&&actor?.bucket&&!show.policy.lite)spill(p.x,p.y,p.z,floor);
+      for(let i=0;i<(s.owner?show.policy.lite?0:1:8);i++){
         const t=i*2.4;
         fx.spawnParticle(mist,p.x,p.y,p.z,1.8*Math.cos(t)+normal.x,.75+i*.19,1.8*Math.sin(t)+normal.z,.38,4,7,floor+.04);
       }
@@ -211,6 +222,19 @@
     // The launch direction comes from the camera, including first-person free look.
     // Use the same parabola for the dotted sight and the thrown fruit.
     const gravity=12;
+    // Predict head-height passes once on release. Aiming alone never triggers a reaction.
+    const warn=(s,p)=>{
+      if(!show||show.policy.lite)return;
+      const speed2=s.vx*s.vx+s.vz*s.vz;
+      if(speed2<1)return;
+      for(const other of people.actors()){
+        if(other===s.owner||other.duck>0)continue;
+        const dx=other.x-p.x,dz=other.z-p.z,t=(s.vx*dx+s.vz*dz)/speed2;
+        if(t<.03||t>.9||Math.abs(dx-t*s.vx)>.52||Math.abs(dz-t*s.vz)>.52)continue;
+        const above=p.y+(s.vy-gravity*.5*t)*t-other.y-other.height;
+        if(above>-.38&&above<.29)other.duck=t+.24;
+      }
+    };
     const launch=(s,p)=>{
       const eye=camera.position,at=camera.target,from=a.root.position,yaw=a.root.rotation.y;
       const dx=at.x-eye.x,dy=at.y-eye.y,dz=at.z-eye.z;
@@ -226,7 +250,8 @@
       const dx=s.vx*dt,dz=s.vz*dt,dy=(s.vy-gravity*.5*dt)*dt,len2=dx*dx+dz*dz;
       s.vy-=gravity*dt;
       let first=1,actor=null;
-      for(const other of actors){
+      for(let i=0;i<actors.length+(s.owner?1:0);i++){
+        const other=i===actors.length?viewer:actors[i];
         if(other===s.owner)continue;
         const ox=x-other.x,oz=z-other.z,r=other.radius+.12;
         if(Math.abs(ox)>r+Math.abs(dx)||Math.abs(oz)>r+Math.abs(dz))continue;
@@ -257,10 +282,16 @@
       const s=volley[active++],p=s.body.position,id=actor.id;
       s.body.visible=true;s.age=0;s.owner=actor;s.seat=room.seats[id];
       set(p,actor.x+.23,actor.y+actor.height*.82,actor.z-.44);
-      const x=((id*31+wave*17)%101-50)*.119,y=1.7+(id*13+wave*7)%41*.1;
-      const duration=Math.hypot(x-p.x,14.25+p.z)/23;
-      s.vx=(x-p.x)/duration;s.vz=(-14.25-p.z)/duration;
-      s.vy=(y-p.y)/duration+gravity*duration*.5;
+      // Reserve one lane for a close pass and one for the bucket in the row ahead.
+      const dx=viewer.x-p.x,dz=viewer.z-p.z;
+      const aim=wave===2&&Math.abs(dx)<.85&&Math.abs(dz)<4&&Math.abs(dz)>1.2;
+      const bucket=wave===5&&id===9?room.seats[1]:null;
+      const x=aim?viewer.x:bucket?bucket.x:((id*31+wave*17)%101-50)*.119;
+      const y=aim?viewer.y+viewer.height*.87:bucket?bucket.y+.65:1.7+(id*13+wave*7)%41*.1;
+      const z=aim?viewer.z:bucket?bucket.z:-14.25;
+      const duration=Math.hypot(x-p.x,z-p.z)/23;
+      s.vx=(x-p.x)/duration;s.vz=(z-p.z)/duration;
+      s.vy=(y-p.y)/duration+gravity*duration*.5;warn(s,p);
       return true;
     };
     const toss=()=>{
@@ -289,10 +320,13 @@
       animate(dt,free);
       if(last>.22&&wind<=.22){
         const s=shots[shot++%shots.length];
-        launch(s,s.body.position);s.age=0;s.body.visible=true;
+        launch(s,s.body.position);warn(s,s.body.position);s.age=0;s.body.visible=true;
       }
       const actors=people.actors();
       if(show){
+        lens=Math.max(0,lens-dt);
+        const p=a.root.position;
+        set(viewer,p.x,p.y-a.baseY,p.z);viewer.height=a.camp.seat?1.25:a.bodyHeight;
         const run=show.stress;
         run.update(dt,actors,fire,active);
         if(!run.running)while(active)volley[--active].body.visible=false;
@@ -338,6 +372,20 @@
     };
     const sight={vx:0,vy:0,vz:0,seat:null},point={x:0,y:0,z:0};
     const draw=(ctx,project)=>{
+      if(lens>0&&show&&!show.policy.lite){
+        const w=ctx.canvas.clientWidth,h=ctx.canvas.clientHeight,k=Math.min(w,h)*.11;
+        ctx.save();ctx.globalAlpha=ease(lens/.7)*.84;
+        ctx.translate(w*.72,h*.34+(1.65-lens)*k*.42);ctx.scale(k,k);
+        ctx.fillStyle="#ac2416";
+        for(let i=0;i<17;i++){
+          const x=Math.sin(i*2.4)*i*.105,y=Math.cos(i*2.4)*i*.078,r=.65/(i+1)+.065;
+          ctx.beginPath();ctx.arc(x,y,r,0,6.29);ctx.fill();
+          if(i%3===0)ctx.fillRect(x-r*.36,y,r*.65,(1.66-lens)*r*1.6);
+        }
+        ctx.fillStyle="#ffac48";
+        for(let i=0;i<6;i++)ctx.fillRect(.52*Math.sin(i*2.4),.36*Math.cos(i*2.4),.09,.043);
+        ctx.restore();
+      }
       if(!aiming||!ready())return;
       launch(sight,point);ctx.save();ctx.lineWidth=2;ctx.fillStyle="#ffdd9c";ctx.strokeStyle="#431912";
       const actors=people.actors();
@@ -359,11 +407,12 @@
     };
     const dispose=()=>{
       for(const m of marks)unstick(m);
+      renderer?.releaseGeometry(glass);
       releasePose();stow(false);removeChild(a.root,hands);removeChild(room.root,layer);removeChild(room.popper,counter);
     };
     return {popper:room.popper,near,take,toss,update,releasePose,draw,dispose,get full(){return full;},
       toggle:()=>aiming=(!show||show.policy.tomatoes)&&!aiming,get aiming(){return aiming;},
-      stats:()=>({portions,cycle,shot,mark,hits,aiming,flight:shots.filter(s=>s.body.visible).length,splats:marks.filter(m=>m.body.visible).length})};
+      stats:()=>({portions,cycle,shot,mark,hits,aiming,lens,lensHits,spills,flight:shots.filter(s=>s.body.visible).length,splats:marks.filter(m=>m.body.visible).length})};
   };
   BL.maxisSnacks={create,trial};
 })();
