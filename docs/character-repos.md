@@ -368,9 +368,10 @@ gear, using the existing outdoor overflow when needed. An unused reservation
 on an open door restores the bunk and ladder.
 
 HQ 21 has a built-in fireside interior on WebGL for an active permanent claim
-without a preset. The computer types excerpts from the code that builds nine
-parts of the room, starting with the fireplace. Every 15 seconds the label,
-floor plan and green Matrix glyphs on the furniture move to the next part
+without a preset. The bay window looks across the Stone Arch Bridge toward
+downtown Minneapolis. The computer types excerpts from the code that builds the
+furnishings, sliding door and arched window. As each excerpt begins, the label,
+floor plan and green Matrix glyphs on the surfaces move to the next part
 together. Reduced motion keeps the glyphs still. The computer stops updating
 at the doorway and jumps to the current line on return.
 From the aisle, face a chair and press Space (tap SIT) to sit, or face

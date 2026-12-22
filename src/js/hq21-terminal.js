@@ -12,7 +12,9 @@
       if (!name) continue;
       const {area} = sections.find(g=>g.name===name);
       const lines = [];
-      const code = source[i+1].replace(/^\s*\/\/.*$/gm,"")
+      // The sliding panel is built separately before the interior loads.
+      const excerpt = name==="Sliding door" ? BL.hq21Door.toString() : source[i+1];
+      const code = excerpt.replace(/^\s*\/\/.*$/gm,"")
         .replace(/,(?=\S)/g,", ")
         .replace(/for\s*\([^)]*\)\s*\{?|;|[)>]\s*\{|}(?=[a-z])/g,
           part => part.startsWith("for") && !part.endsWith("{") ? part : part + "\n");
@@ -90,7 +92,8 @@
       for (const group of plan) {
         const on = group.area===active.area;
         const w = Math.max(3,(group.w-group.pad)*17), d = Math.max(3,(group.d-group.pad)*17);
-        const x = 390+group.x*17-w, y = 155.5+group.z*17-d;
+        // Mark the entrance on the plan even though its panel sits down the passage.
+        const x = 390+group.x*17-w, y = 155.5+Math.min(group.z,4.5)*17-d;
         g.fillStyle = on ? "#42e899" : group.name==="Rug" ? "#0b2520" : "#20473d";
         g.strokeStyle = on ? "#c3ffe1" : "#407565";
         g.fillRect(x,y,2*w,2*d); g.strokeRect(x,y,2*w,2*d);

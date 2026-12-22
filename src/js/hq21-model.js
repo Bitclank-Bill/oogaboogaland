@@ -160,7 +160,12 @@ window.BL.hq21Model = doorZ => {
   // Close the back of the transom above the lower room-side header.
   box(0,3.655,4.535,2.69,.997,.09,walnut);
   box(0,3.196,4.573,2.69,.188,.095,oak,wood,.008);
-  section();
+  // Project only lit pixels onto the inside planks, behind the iron and
+  // the seal. The door itself belongs to the hub and slides in world units.
+  section("Sliding door");
+  const door=sections[sections.length-1];
+  surface(1,1,(u,v)=>[1.62-3.24*u,3.69*v,doorZ-.23],oak,wood,false);
+  section("Arched window");
   // The glass is mapped only onto the curved transom.
   const top=t=>2.06+1.05*Math.sqrt(Math.max(0,1-t*t));
   const X=0;
@@ -393,7 +398,7 @@ window.BL.hq21Model = doorZ => {
   for(const s of [-1,1])rope(t=>[nx-.002+.36*t,.917+.062*sin(pi*t),-3.462+s*.055],.0055,honey,wood);
 
   section("Bay window");
-  // Window on the bay. The water and lighthouse use the visitor's sight line.
+  // Bay window looking across the Stone Arch Bridge toward Minneapolis.
   box(2.938,2.08,-2.24,.098,2.62,3.63,"#6e8ba3",sky);
   for(const s of [-1,1]){
     box(2.82,2.085,-2.24+s*1.8,.205,2.73,.125,oak,wood,.01);
@@ -591,11 +596,11 @@ window.BL.hq21Model = doorZ => {
   obstacle(-2.715,-.724,.53,1.244);
   // Match the solid sides to the two posts either side of the clear aisle.
   for(const sign of [-1,1])hits.push([sign*(jamb+.04)-.12,sign*(jamb+.04)+.12,start,doorZ,4.2]);
-  return {parts,hits,hearth,fireX,lanternX,chairs,tail,catHead,sections,patch,masonry,jamb,pillow};
+  return {parts,hits,door,hearth,fireX,lanternX,chairs,tail,catHead,sections,patch,masonry,jamb,pillow};
 };
 window.BL.hq21Pass = (gl,model,image,patio,fromEye,applyView,modelToWorld) => {
   "use strict";
-const {parts,hits,hearth,chairs,tail,catHead,sections,patch,masonry}=model, {mat4:M,clamp}=BL.math;
+const {parts,hits,door,hearth,chairs,tail,catHead,sections,patch,masonry}=model, {mat4:M,clamp}=BL.math;
 const vs=`#version 300 es
 layout(location=0)in vec3 pos;
 layout(location=1)in vec3 color;
@@ -607,7 +612,7 @@ layout(location=6)in float area;
 uniform mat4 room;
 uniform vec3 uEye;
 ${fromEye}
-uniform vec3 faceMotion;
+uniform vec3 faceMotion,build;
 uniform mat4 joints[${tail.joints.length}];
 uniform vec4 tip;
 uniform float time;
@@ -615,6 +620,10 @@ out vec3 p,c,n;
 flat out int m,part;
 void main(){
  p=pos;c=color;n=normal;m=int(mat);part=int(area);
+ if(part==${door.area}){
+   gl_Position = uViewProj * vec4(fromEye(room, p+vec3(build.z,0.,0.)), 1.0);
+   return;
+ }
  if(m==0){
    bool side=abs(brick.w)>1.;
    float direction=sign(brick.w);
@@ -667,7 +676,7 @@ const fs=`#version 300 es
 precision highp float;
 in vec3 p,c,n;
 flat in int m,part;
-uniform vec2 build;
+uniform vec3 build;
 layout(location=0) out vec4 frag;
 layout(location=1) out vec4 bright;
 uniform sampler2D art,grain,note,display,stitch;
@@ -675,82 +684,161 @@ uniform vec4 cursor;
 uniform vec3 eye;
 uniform vec4 tip;
 uniform float time,day;
-uniform vec4 flames;
+uniform float flick;
 float noise(vec2 q){return texture(grain,q/256.).r;}
 float sq(vec2 v){return dot(v,v);}
 float lamp(vec3 q,vec3 N,float r){
  vec3 L=q-p;return (.34+.74*max(dot(normalize(L),N),0.))/(1.+dot(L,L)*r);
 }
+// Downtown behind the low brick mills. Keep the skyline on a separate
+// sight line from the nearer bridge as the viewer walks along the window.
+vec3 skyline(vec2 q,vec3 sky,float dusk){
+ float x=q.x,y=q.y;
+ if(y>.36)return sky;
+ float cell=floor(x*22.),height=.067+.114*noise(vec2(cell+.5,1.5));
+ height*=1.-.65*smoothstep(.37,.71,abs(x-.12));
+ float u=fract(x*22.),side=step(.68,u);
+ vec3 wall=vec3(.34,.31,.34);
+ float light=0.;
+
+ // Capella's cylindrical crown, IDS glass setbacks and the stepped gold roof.
+ float c=(x+.062)/.038,i=(x-.063)/.046,w=(x-.188)/.044;
+ if(abs(c)<1.){
+   float cap=.265+.009*sqrt(max(0.,1.-c*c));
+   height=cap;
+   side=.5+.48*cos(3.5*c+1.);
+   wall=vec3(.26,.31,.39);
+   if(y>cap-.029){
+     if(c<-.71&&y<cap-.007)return sky;
+     light=y>cap-.006||y<cap-.026?1.:.13;
+   }
+ }else if(abs(i)<1.){
+   height=.304-.013*step(.77,abs(i));
+   if(abs(i-.28)<.015||abs(i+.37)<.013)height=.345;
+   side=.19+.44*step(.13,i)+.24*step(.73,abs(i));
+   wall=vec3(.19,.26,.34);
+   if(y>.285)wall*=.71;
+   else wall+=vec3(.074,.092,.11)*step(.75,fract(i*9.));
+ }else if(abs(w)<1.){
+   float top=.29-.011*floor(abs(w)*4.);
+   height=top;
+   side=.28+.51*step(.17,w);
+   wall=vec3(.46,.34,.27)*(.73+.31*step(.29,fract(w*7.)));
+   if(y>top-.048)light=.36+.61*step(top-.01,y);
+ }else if(abs(x-.323)<.031){
+   float t=abs(x-.323);
+   height=.213-.026*step(.009,t)-.034*step(.021,t);
+   light=.38*step(.171,y);
+ }else if(abs(x+.174)<.032)height=.184;
+ else if(abs(x-.45)<.05)height=.158-.018*step(.46,x);
+ // Set shorter rooftops in front of the towers to break up their bases.
+ float nearRoof=.068+.064*noise(vec2(floor(32.*x)+.5,4.5));
+ if(y<nearRoof&&abs(x-.103)<.39){
+   wall=vec3(.23,.195,.21);
+   side=step(.74,fract(32.*x));
+   height=nearRoof;
+ }
+ // Mill District warehouses and a row of grain silos along the bank.
+ float roof=.046+.034*noise(vec2(floor(15.*x),3.));
+ if(y<roof&&abs(x-.23)<.61){
+   wall=vec3(.41,.224,.16);
+   side=step(.8,fract(15.*x));
+   height=roof;
+ }else if(x>.248&&x<.348&&y<.097){
+   wall=vec3(.57,.49,.43);
+   side=.48+.41*sin(440.*x);
+   height=.097;
+ }
+ if(y>height)return sky;
+ vec2 grid=q*vec2(267.,206.);
+ float office=noise(floor(grid)+.5);
+ float pane=step(.19,fract(grid.x))*step(.42,fract(grid.y));
+ vec3 col=wall*(.68+.5*side)*mix(1.,.38,dusk);
+ col+=vec3(.24,.095,.032)*max(0.,.38-side);
+ col*=.87+.13*pane+.09*office;
+ col+=vec3(1.,.65,.28)*(light+pane*smoothstep(.69,.96,office))*(.36+.65*dusk);
+ return mix(col,sky,.075+.13*smoothstep(.12,.15,abs(y-.18)));
+}
+// Segmental masonry arches recede along the bend. Two bays carry a
+// steel deck truss over the navigation channel instead of stone.
+vec3 crossing(vec3 bg,vec2 q,float dusk,float wave){
+ float d=.636-q.x;
+ if(d<=0.||d>2.8)return bg;
+ float span=.084+.184*d;
+ float rise=q.y+.39*span;
+ bool wet=rise<0.;
+ float ripple=wet?wave*(.026+.13*abs(rise)):0.;
+ float h=abs(rise+ripple)/span;
+ if(h> .94)return bg;
+ float run=log(1.+2.19*(d+.61*ripple))/.184;
+ float a=fract(run)-.5,b=abs(a);
+ vec3 lamp=vec3(1.,.61,.22),col=bg;
+ float glow=length(vec2(.5-b,h-.858));
+ bool truss=run>2. && run<4.;
+ float r=length(vec2(a,max(0.,h-.122)));
+ float crown=.633;
+ if(h>crown&&h<.691){
+   col=h>.68?vec3(.86,.62,.41):vec3(.28,.196,.15);
+   if(h<.65)col*=.61;
+ }else if(h>=.691&&h<.761&&(h>.75||fract(run*19.)<.13)||b>.494&&h>.69&&h<.86){
+   col=vec3(.128,.10,.092);
+ }else if(glow<.021){
+   col=vec3(1.4,1.19,.73);
+ }else if(truss&&min(run-2.,4.-run)>.103){
+   float brace=abs(.421+.203*abs(2.*fract(run*2.5)-1.)-h);
+   if(h>.40&&h<.637&&(brace<.017||h<.433||h>.604||fract(run*5.)<.038))
+     col=mix(vec3(.116,.155,.151),vec3(.48,.47,.356),brace<.009||h<.414?.85:.22);
+ }else if(h<=crown && r>.395){
+   float row=floor(h*18.);
+   vec2 stone=vec2(run*6.+.5*mod(row,2.),h*18.);
+   if(r<.47&&h>.122)stone=vec2(atan(h-.122,a)*7.32,(r-.395)/.075);
+   vec2 edge=abs(fract(stone)-.5);
+   float seam=smoothstep(.432,.5,max(edge.x,edge.y));
+   float grain=noise(floor(stone)+.5);
+   col=mix(vec3(.57,.352,.22),vec3(.94,.741,.522),grain*.56+.34*step(r,.47));
+   col*=1.-.26*seam-.46*step(r,.41)+.19*(noise(q*962.)-.5);
+   if(b>.407&&h<.186)col*=.68+.39*step(.443,b)+.21*step(.164,h);
+   col*=.76+.24*smoothstep(.0,.097,h);
+   col=mix(col,col*vec3(.31,.37,.52)+lamp*(.45*exp(-28.*abs(r-.42))+.43*exp(-10.*(.5-b))),dusk);
+ }else if(r>.31+.035*clamp(d,0.,1.)&&h<.53)col=vec3(.163,.117,.103)*(.57+h);
+ col+=lamp*exp(-glow*19.)*(.33+.61*dusk);
+ return mix(bg,col,wet?.52:.99);
+}
 vec3 bay(vec3 ray){
  vec2 q=ray.zy/max(.05,ray.x);
- float h=q.y+.095,x=q.x-.18,a=abs(x),exposure=.52+.45*day;
- if(a<.115&&h>-.022+.071*a&&h<.002-.17*a+.009*noise(vec2(178.*x,0.)))
-   return vec3(.18,.123,.096)*(.63+noise(q*270.))*exposure;
-
- // Reflect the same sky, shore and tower. Two crossing wave trains spread
- // the highlights sideways and break them into shorter glints at distance.
- float depth=max(-h,0.),wave=0.;
- if(h<0.){
-   float z=1./(.19-h);
+ q.y+=.095;
+ float dusk=clamp((1.-day)*3.125,0.,1.);
+ float depth=max(0.,-q.y),wave=0.;
+ vec2 v=q;
+ if(depth>0.){
+   float z=1./(.19+depth);
    float swell=noise(vec2(q.x*14.+time*.21,18.*z+time*.57))-.5;
    float ripple=noise(vec2(q.x*53.-time*.32,63.*z-q.x*7.-time*.83))-.5;
    wave=swell+ripple*.62;
-   x+=(swell-ripple)*(.016+.21*depth);
-   h=max(0.,depth+wave*(.058+.49*depth));
+   v.x+=(swell-ripple)*(.012+.16*depth);
+   v.y=max(0.,depth+wave*(.035+.41*depth));
  }
- vec3 horizon=mix(vec3(.54,.35,.34),vec3(1.,.763,.49),day);
- vec3 s=mix(horizon,vec3(.16,.27,.42),smoothstep(0.,.63,h));
- float sun=length(vec2(x+.51,h-.152));
- s+=vec3(1.,.72,.33)*(.1/(.07+sun)+.55*(1.-smoothstep(.048,.051,sun)))*day;
- if(h<.08){
-   float u=x+.18;
-   float shore=.014+.009*sin(9.*u)+.009*noise(vec2(u*25.,.5))+.012*noise(vec2(u*360.,0.));
-   shore+=.017*(1.-abs(2.*fract(u*60.)-1.))*noise(vec2(floor(u*60.),.5));
-   float edge=depth>0. ? .016 : .001;
-   s=mix(vec3(.134,.192,.189)*(1.+h*6.),s,smoothstep(shore-edge,shore+edge,h));
- }
- a=abs(x);
- if(a<.036&&h>0.&&h<.218){
-   vec3 iron=vec3(.094,.102,.116);
-   float u=x/(.03-h*.08),v=h+.003*u*u;
-   float light=.49+.65*smoothstep(-.36,.84,.4-u);
-   if(abs(u)<1.&&h<.155){
-     s=(v>.066&&v<.106?vec3(.68,.19,.104):vec3(.98,.88,.73))*light;
-     s*=1.-.48*smoothstep(.134,.144,v);
-     float y=mod(v-.025,.046);
-     if(abs(x+.005)<.004&&y<.012)s=y<.002?vec3(.77,.63,.49):iron;
-   }
-   if(h<.015&&a<.033)s=vec3(.53,.43,.34)*light;
-   if(h>.143&&h<.16&&a<min(.032,h-.124))s=iron;
-   if(h>.16&&h<.172&&a<.031&&(h>.17||mod(a,.007)<.0016))s=iron;
-   if(h>.159&&h<.193&&a<.019){
-     s=iron;
-     if(h>.168&&h<.19&&a<.016&&abs(a-.009)>.001)s=mix(vec3(.25,.43,.48),vec3(1.,.85,.49),1.-smoothstep(.004,.014,a));
-   }
-   if(h>.19&&(a<min(.024,(.21-h)*1.5)||a<.0015))s=vec3(.47,.15,.09)*light;
- }
- // The beam narrows in projection as the lens turns towards the viewer.
- vec3 beacon=flames.yzw;
- vec3 amber=vec3(1.,.71,.32);
- float b=h-.177;
- if(a<.36&&abs(b)<.1){
-   float reach=max(0.,x*beacon.x);
-   float d=abs(b-.17*reach*beacon.y);
-   float cone=(1.-smoothstep(.002,.006+.09*reach,d))*smoothstep(0.,.024,reach);
-   float r=x*x+b*b;
-   s+=amber*(cone*(.5-.32*day)*(1.-smoothstep(.03,.35,reach))
-     +(.15+beacon.z)*.00028*(1.-smoothstep(.002,.009,r))/(.00005+r));
- }
+ vec3 horizon=mix(vec3(1.,.704,.407),vec3(.84,.409,.29),dusk);
+ vec3 high=mix(vec3(.18,.322,.487),vec3(.038,.071,.194),dusk);
+ vec3 s=mix(horizon,high,smoothstep(.014,.56,v.y));
+ float cloud=noise(v*vec2(5.,51.))+.37*noise(v*vec2(18.,123.));
+ s=mix(s,horizon,.31*smoothstep(.72,1.27,cloud));
+ float sun=length(v-vec2(-.326,.169-.089*dusk));
+ s+=vec3(1.,.66,.26)*(.064/(.048+sun)+.91*(1.-smoothstep(.042,.045,sun)))*(1.-.65*dusk);
+ s=skyline(v,s,dusk);
+ float trees=.017+.019*noise(vec2(v.x*25.,.5))+.011*noise(vec2(v.x*314.,0.));
+ trees+=.024*smoothstep(.45,.68,v.x);
+ if(v.y<trees)s=vec3(.094,.137,.144)*(.73+noise(v*282.)*.57);
  if(depth>0.){
-   float glint=smoothstep(.16,.57,wave);
-   s=mix(vec3(.036,.155,.196),s,clamp(.62-.72*depth+wave*.36,.13,.78));
-   s+=amber*glint*(day*1.24*exp(-12.*abs(x+.51))+(.12+beacon.z)*exp(-47.*a));
+   s=mix(vec3(.034,.116,.171),s,clamp(.77-.83*depth+wave*.39,.22,.86));
+   s+=vec3(1.,.69,.32)*smoothstep(.13,.57,wave)*day*1.35*exp(-11.*abs(v.x+.326));
  }
- return s*exposure;
+ q.x+=eye.z*.023;
+ return crossing(s,q,dusk,wave);
 }
 void main(){
- float flick=flames.x;
  bright=vec4(0.,0.,0.,1.);
+ if(part==${door.area} && abs(p.x+build.z)>${model.jamb})discard;
  // Allow an orbiting camera to look in through the near wall.
  if((eye.y>4.21&&p.y>3.84)||(abs(eye.x)>2.93&&p.x*sign(eye.x)>2.73)||
     (eye.z< -4.38&&p.z< -4.2)||(eye.z>4.4&&p.z>4.23&&p.y>.01&&abs(eye.x)>1.3&&p.x*sign(eye.x)>1.2))discard;
@@ -769,7 +857,7 @@ void main(){
      col=texture(note,st).rgb*(.84+day*.18);
    }
    if(m==11)col=bay(normalize(p-eye));
-   if(m==12 && build.x>0.){
+   if(m==12 && (build.x>0.||cursor.y>0.||cursor.x>0.)){
     vec2 px=vec2((1.826-p.z)/.597+.5,.5-(p.y-1.161)/.336)*vec2(460.,260.);
     vec2 cell=(px-vec2(12.,48.))/vec2(10.,20.)+vec2(0.,cursor.z);
     vec2 at=floor(cell);
@@ -883,7 +971,10 @@ void main(){
    vec3 lit=col*vec3(.83,.96,.9)+mint*(.07+.24*rim+.055*trail);
    lit+=mix(mint,vec3(.8,1.,.92),trail*trail)*mark*trail*.78;
    float fade=build.y<0.?1.:smoothstep(0.,.04,min(build.y,1.-build.y));
-   col=mix(col,lit,fade);
+   if(part==${door.area}){
+     if(mark*trail*fade<.14)discard;
+     col=mix(mint*.5,vec3(.78,1.,.84),mark*trail*fade);
+   }else col=mix(col,lit,fade);
  }
  frag=vec4(col,1.);
 }`;
@@ -900,7 +991,7 @@ gl.useProgram(prog);
 const uniform=name=>gl.getUniformLocation(prog,name);
 const program={u:{uViewProj:uniform("uViewProj"),uEye:uniform("uEye")}};
 gl.uniformMatrix4fv(uniform("room"),false,modelToWorld);
-const cam=uniform("eye"),clock=uniform("time"),day=uniform("day"),flames=uniform("flames");
+const cam=uniform("eye"),clock=uniform("time"),day=uniform("day"),flick=uniform("flick");
 // Keep the furniture ahead of the walls for early depth rejection. Adjacent
 // visible sections share a draw, even when several are in the camera frustum.
 const ranges=new Uint32Array(2*sections.length);
@@ -1000,11 +1091,12 @@ function visible(g,m){
  }
  return true;
 }
-function collectRanges(eye){
+function collectRanges(eye,terminal,slide){
  rangeCount=0;
  for(let w=0;w<masonry.length;w++)masonry[w].visible=visible(masonry[w],matrix);
  for(let i=sections.length-1;i>=2;i--){
    const g=sections[i];
+   if(g===door && (terminal?.area!==door.area || -slide>g.w+model.jamb))continue;
    if(!visible(g,matrix))continue;
    if(g.shelf && eye.x< -2.06 && eye.y>1.86 && eye.z>0 && eye.z<3.7)continue;
    if(rangeCount&&ranges[rangeCount-1]===g.first)rangeCount--;
@@ -1117,7 +1209,7 @@ function animateTail(now){
  gl.uniform4f(tip,x,y,z,press*strength);
 }
 
-function render(roomMatrix,eye,brightness,eyeViewProj,worldEye,terminal){
+function render(roomMatrix,eye,brightness,eyeViewProj,worldEye,terminal,slide){
  gl.useProgram(prog);
  gl.bindVertexArray(vao);
  if(terminal && !textures[3]){
@@ -1138,16 +1230,13 @@ function render(roomMatrix,eye,brightness,eyeViewProj,worldEye,terminal){
  matrix.set(roomMatrix);
  applyView(program,eyeViewProj,worldEye);
  gl.uniform3f(cam,eye.x,eye.y,eye.z);
- collectRanges(eye);
+ collectRanges(eye,terminal,slide);
  const ms=performance.now();
  const now=ms*.001,time=reduced.matches?0:now;
  if(terminal)gl.uniform4fv(cursor,terminal.cursor);
- gl.uniform2f(build,terminal?terminal.area:0,terminal&&!reduced.matches?terminal.progress:-1);
+ gl.uniform3f(build,terminal?terminal.area:0,terminal&&!reduced.matches?terminal.progress:-1,slide);
  gl.uniform1f(day,brightness);gl.uniform1f(clock,time);
- // Pack the projected sweep, slope and flash with the fire's existing update.
- const angle=reduced.matches?1.57:time*.85,across=Math.sin(angle),facing=Math.cos(angle);
- gl.uniform4f(flames,1+.043*Math.sin(time*3.7)+.028*Math.cos(time*7.03),
-   Math.abs(across)<.01?0:1/across,facing,Math.max(0,facing)**16);
+ gl.uniform1f(flick,1+.043*Math.sin(time*3.7)+.028*Math.cos(time*7.03));
  animateFace(now);animateTail(now);
  for(let i=0;i<rangeCount;i+=2)gl.drawElements(gl.TRIANGLES,ranges[i+1]-ranges[i],gl.UNSIGNED_INT,4*ranges[i]);
  const panel=sections[0],mortar=sections[1];

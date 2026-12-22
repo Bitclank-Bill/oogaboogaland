@@ -249,7 +249,7 @@
       }
       model=null;
     }
-    pass.render(clip,eye,.68+.32*(day ?? 1),eyeViewProj,p,terminal);
+    pass.render(clip,eye,.68+.32*(day ?? 1),eyeViewProj,p,terminal,gate.slide/fit.x);
     // One non-blocking fence guards the first upload and draw. No timed reveal.
     if (!ready) {
       if (!waitForDraw) {

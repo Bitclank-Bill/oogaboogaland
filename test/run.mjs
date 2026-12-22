@@ -24102,13 +24102,13 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     // One texture and one mesh selection per excerpt, including on a wrap.
     const firstArea = desk.area, areas = new Set();
     let synced = true;
-    for (let i=0; i<9; i++) {
+    for (let i=0; i<11; i++) {
       const rev = desk.revision;
       areas.add(desk.area);
       desk.step(15, null, 0, 0);
       synced = synced && desk.area > 0 && desk.revision === rev+1;
     }
-    synced = synced && areas.size === 9 && desk.area === firstArea;
+    synced = synced && areas.size === 11 && desk.area === firstArea;
     visit(bed.walkAt);
     const carried = [club.visible, gun.visible, player.weapon.selectedSlot];
     const asleep = B.crew.sleepPlayer(bed);

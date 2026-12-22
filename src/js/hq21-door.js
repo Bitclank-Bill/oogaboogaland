@@ -94,6 +94,7 @@ window.BL.hq21Door = (root,room,solids) => {
       panel.visible=progress<1;
       block.visible=distance<2.91;
     },
+    get slide(){return panel.position.x;},
     get open(){return progress>0;},
     dispose(){solids.remove(block);removeChild(root,group);}
   };
