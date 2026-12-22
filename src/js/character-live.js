@@ -62,7 +62,7 @@
   const listeners = new Set();
   // A read that failed (a slow start, a limit, a dropped connection) is tried again after each of these, then left.
   const RETRY_MS = [3000, 15000, 60000];
-  let started = false;
+  let started = false, stamp = null;
 
   const fetchText = async (url, limit) => {
     const reply = await fetch(url, { credentials: "same-origin", headers: { accept: "application/json" }, signal: AbortSignal.timeout(15000) });
@@ -322,6 +322,7 @@
   const read = async (tries = 0) => {
     try {
       const list = JSON.parse(await fetchText(LIST + "?movements=1&revisions=1", 640 * 1024));
+      if (list.stamp && !stamp) stamp = list.stamp;
       // A late, cached startup list must not supersede a room notice received while it was in flight.
       const rows = new Map(list.characters.slice(0, 256).map(row => [row.handle.toLowerCase(), row]));
       const denied = new Set(list.revoked?.map(row => row.handle.toLowerCase()));
@@ -338,7 +339,7 @@
   // (remote-players.js), those of one moment in one request, and the room tells of changes after. Past MET_KEEP, the ones
   // no longer here are forgotten, with what they published.
   const ASK_MS = 50, ASK_MAX = 40, MET_KEEP = 96;
-  const met = new Set(), asking = new Set();
+  const met = new Set(), asking = new Set(), told = new Set();
   const flush = async () => {
     const handles = [...asking].slice(0, ASK_MAX);
     for (const h of handles) asking.delete(h);
@@ -353,8 +354,10 @@
       handles.forEach((h, i) => {
         if (requested.get(h) !== before[i] || wanted.get(h) !== prior[i]) return;
         decide(h, rows.get(h), denied.has(h), before[i]?.notice === true);
+        if (connected) told.add(h);
       });
     } catch {
+      stamp = null; // A failed recheck must not acknowledge a new decision.
       // A temporary rollback cannot keep displaying on stale authority.
       handles.forEach((h, i) => {
         if (visibility?.held(h) && !before[i]?.guardFallback && requested.get(h) === before[i] && wanted.get(h) === prior[i]) {
@@ -371,12 +374,17 @@
   const meet = (handle) => {
     if (!started) return;
     const key = String(handle).toLowerCase();
-    // Rebuilding an existing player (including a visibility toggle) is
-    // not a new encounter. Notices, the timer and reconnect cover changes.
-    if (!BL.characters.meet(handle)) return;
-    met.add(key);
-    if (visibility?.hidden(key) || (visibility?.held(key) && !requested.get(key)?.revision)) stock(key);
-    ask(key);
+    if (BL.characters.meet(handle)) {
+      met.add(key);
+      if (visibility?.blocked(key)) stock(key);
+      ask(key);
+    } else {
+      // A local visibility change also rebuilds the existing body. Never
+      // send another lookup on that path. A failed file may be retried.
+      if (met.has(key) && told.has(key) && wanted.get(key) && !visibility?.hidden(key) &&
+          !loads.isParked?.(BL.characters.get(key).handle)) want(handle, wanted.get(key));
+      return;
+    }
     if (met.size <= MET_KEEP) return;
     const here = new Set([key]);
     for (const rec of BL.net.remotes.values()) if (rec.bodyName) here.add(rec.bodyName.toLowerCase());
@@ -387,7 +395,7 @@
       BL.models.forgetCharacter(name);
       visibility?.forget(gone);
       BL.characters.unmeet(gone);
-      met.delete(gone); loading.delete(gone); requested.delete(gone); wanted.delete(gone); original.delete(gone);
+      met.delete(gone); told.delete(gone); loading.delete(gone); requested.delete(gone); wanted.delete(gone); original.delete(gone);
     }
   };
 
@@ -492,14 +500,34 @@
     // Include a first encounter whose initial request did not finish.
     for (const key of met) if (!wanted.has(key)) ask(key);
   };
+  // The room shares one opaque moderation stamp. Unchanged decisions
+  // leave ordinary connected players alone. Rollbacks still need their
+  // expiry checked and disconnected pages may have missed any notice.
+  const poll = async () => {
+    if (window.document?.hidden) return;
+    if (!connected) return recheck();
+    let current;
+    try {
+      current = await BL.roomFeeds?.read("decisions", 27000) ||
+        JSON.parse(await fetchText(LIST + "?decisions=1", 1024));
+    } catch { return recheck(); }
+    if (!current?.stamp || current.stamp !== stamp) {
+      stamp = current?.stamp || null;
+      return recheck();
+    }
+    for (const key of met) if (!told.has(key)) ask(key);
+    for (const key of wanted.keys()) if (visibility?.held(key) && !requested.has(key)) ask(key);
+    for (const [key, row] of requested) {
+      if (row.notice || (visibility?.held(key) && !row.guardFallback)) ask(key);
+      else if (row.digest && BL.characters.get(key)?.filtered && !visibility?.hidden(key)) want(key, row.digest);
+    }
+  };
   const start = () => {
     if (started) return;
     started = true;
     read();
     // Recover missed notices even if the socket stays connected.
-    window.setInterval?.(() => {
-      if (!window.document?.hidden) recheck();
-    }, RECHECK_MS);
+    window.setInterval?.(poll, RECHECK_MS);
     const own = BL.net.ownCharacter();
     if (own && own.temporary) ask(own.handle);
     for (const key of wanted.keys()) if (visibility?.held(key)) ask(key);
@@ -526,7 +554,7 @@
   };
   BL.net?.subscribe((net) => {
     if (net.characterRepos) start();
-    if (connected && net.room !== "live") observed = null;
+    if (connected && net.room !== "live") { observed = null; told.clear(); }
     if (started && !connected && net.room === "live") {
       // A motion or companion edit can leave the character digest unchanged.
       recheck();

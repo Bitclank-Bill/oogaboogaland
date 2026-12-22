@@ -579,12 +579,20 @@
       ui.sayingsBox.hidden = ui.linksBox.hidden = ui.tipsBox.hidden = true; ui.status.textContent = "";
       showNote(note);
       ui.body.hidden = bare;
+      // Keep the viewer's space while loading, without showing the last player's Ooga or pet controls.
+      ui.stage.hidden = false; ui.stage.dataset.state = "loading"; ui.stageNote.textContent = ""; showViews();
       ui.aside.replaceChildren(...(aside ? [aside] : [])); ui.aside.hidden = !aside;
       if (!dialog.open) dialog.showModal();
       let p = given;
       if (!p) try { p = await host.load(who); } catch { p = null; }
       if (ask !== asked || !dialog.open) return false;
-      if (!p) { ui.name.textContent = "Couldn't load this profile."; ui.stage.dataset.state = "none"; ui.stageNote.textContent = ""; return false; }
+      if (!p) {
+        // The player's voice controls can still be used without a public profile.
+        ui.name.textContent = "@" + who;
+        ui.status.textContent = "Couldn't load this profile.";
+        ui.stage.hidden = true; ui.stage.dataset.state = "none";
+        return false;
+      }
       if (fill(p)) openEditor();
       if (title) ui.title.textContent = title;
       if (note) ui.status.textContent = "";

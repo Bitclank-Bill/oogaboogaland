@@ -957,6 +957,11 @@ const handlePublished = async (request, env, url, ctx) => {
   // A public file still needs authority on an edge hit.
   const spend = () => allowed(env.CHARACTER_READ_LIMITER, clientIp(request));
   const revisions = url.searchParams.get("revisions") === "1";
+  const decisions = () => env.DB.prepare("SELECT stamp FROM appearance_decisions WHERE id = 1").first();
+  if (url.pathname === "/api/characters/published" && url.searchParams.get("decisions") === "1") {
+    if (!(await spend())) return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
+    return json(await decisions(), 200, { "cache-control": "no-store" });
+  }
   if (url.pathname === "/api/characters/published" && url.searchParams.get("rooms") === "1") {
     if (!(await spend())) return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
     return roomList(env, ctx, revisions || request.headers.get("x-ooga-revisions") === "1");
@@ -1018,11 +1023,14 @@ const handlePublished = async (request, env, url, ctx) => {
   if (url.pathname === "/api/characters/published") {
     const key = motion ? MOVEMENT_LIST : LIST_KEY;
     if (revisions && !(await spend())) return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
+    // Sample before assembling the list. A moderation change during the
+    // read will therefore invalidate it on the next shared check.
+    const stamp = revisions && await decisions();
     const hit = !revisions && await caches.default.match(key);
     if (hit) return hit;
     const { results } = await env.DB.prepare(`SELECT ${columns} FROM character_published
       WHERE handle IN (SELECT value FROM json_each(?)) ORDER BY handle`).bind(JSON.stringify(CAST_ROWS.map((row) => row.handle))).all();
-    if (revisions) return json(await listing(results), 200, { "cache-control": "no-store" });
+    if (revisions) return json({ ...stamp, ...await listing(results) }, 200, { "cache-control": "no-store" });
     const reply = json(await listing(results), 200, { "cache-control": `public, max-age=${LIST_S}` });
     ctx?.waitUntil(caches.default.put(key, reply.clone()).catch(() => {}));
     return reply;

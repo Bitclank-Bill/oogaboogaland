@@ -35,7 +35,7 @@ stranger who then took the old login before the cast followed. That stranger get
 |---|---|
 | The page | Nothing. It ships the cast alone. |
 | `GET /api/characters/published` | The cast's rows alone. Revision-aware reads bypass the legacy 30-second edge list. |
-| `GET /api/characters/published?handles=a,b` | What a page asks for the players it meets, one request for those of a moment, 40 handles at most. A second indexed lookup resolves moderation decisions for the batch. |
+| `GET /api/characters/published?handles=a,b` | What a page asks for the players it meets, one request for those of a moment, 40 handles at most. A second indexed lookup resolves moderation decisions for the batch. Rebuilding a player reuses the lookup while connected. Notices, reconnects, changes to the shared moderation stamp and temporary rollbacks prompt fresh decisions. |
 | A character's file | In R2 (`CHARACTERS`) by its digest, revalidated by digest ETag. D1 checks permission before an edge hit or a 304 response. Replacement deletes the old object. D1 can hold one prior version for seven days. |
 | A page's memory | The players met, with those gone forgotten past 96 (`character-live.js` `MET_KEEP`). |
 | GitHub's limit (5,000 requests an hour on one token) | One request a sign-in, then free conditional reads. Once GitHub says the limit is spent, nothing asks again until it lifts. |
@@ -51,7 +51,7 @@ stranger who then took the old login before the cast followed. That stranger get
 | How far any published character reaches from its root | 12 units, every scale counted, each part at the largest scale and heaviest mesh the page can give it, a pet at the 150% the wardrobe allows, with its jetpack, and the stock rifle where the page swaps it in; turns are restored at unit length (the cast's reach 3.2 at most) | `characterBaked.LIMITS.extent` |
 | What places a part (grip, sling, hip, a hanging charm's drop) | 3 units, a laid charm 0.5 | `characterBaked.LIMITS.measure`, `drop` |
 | Its name | The account's login; the file may name no other | `checkCharacter` |
-| Revision lists, handle and room lookups, and public file reads including edge hits and conditional requests | 120 a minute an address | `CHARACTER_READ_LIMITER` |
+| Revision lists, moderation stamps, handle and room lookups, and public file reads including edge hits and conditional requests | 120 a minute an address | `CHARACTER_READ_LIMITER` |
 | Reports | 20 a day a player, one kept for each Ooga | `REPORTS_PER_DAY` |
 
 There is no account age limit and no daily cap on joining, on purpose: many players make their GitHub account to play.

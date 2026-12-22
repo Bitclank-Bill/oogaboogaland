@@ -41,7 +41,7 @@ import {
   PM_FEATURE, PM_HZ, PM_BURST, PM_INVITE_HZ, PM_INVITE_BURST, PM_CONTROL_HZ, PM_CONTROL_BURST, PM_INVITES, PM_BLOCKS, PM_ACCOUNT_KEEP,
   callFeatures, callOn, LINK_FEATURE, LINK_HZ, LINK_BURST, LINK_WANTS, LINK_ACCOUNTS, voiceLinked, restoreLinks, storedLinks, linkView, inVoice,
   chatLog, flooding, floodList, IDLE_MS, castIndex, bodyName, ownedBody, electHost, npcFollowers, claimRefusal, fromRail, toRail, tableListeners, parseClientMessage, playerFromHeaders, spawnPoint, takeToken, voicePeers,
-  broadcastWire, BLEND, BLEND_HZ, seenTogether, poseTier, TIERED_GROUPS, POSE_FULL, POSE_REDUCED, POSE_HELD, POSE_EVERY, inspectReporter, INSPECT_FEATURE, worldReporter, audienceRoom, commonsRoom, chatMembersRoom, roomCatalog, equipmentRoom, sessionGone, cleanupPass,
+  broadcastWire, BLEND, BLEND_HZ, seenTogether, poseTier, TIERED_GROUPS, POSE_FULL, POSE_REDUCED, POSE_HELD, POSE_EVERY, inspectReporter, INSPECT_FEATURE, worldReporter, audienceRoom, commonsRoom, chatMembersRoom, roomCatalog, equipmentRoom, roomFeeds, sessionGone, cleanupPass,
 } from "./protocol.js";
 import { randomToken, sha256Hex } from "./crypto.js";
 import { getPlayer } from "./db.js";
@@ -50,6 +50,7 @@ import { sfuClient, turnCredentials } from "./sfu.js";
 import { STUDIO_TRANSPORT, STUDIO_ZONE, studioState, studioHostAllowed, studioCanSpeak, studioPosition, studioSeatAllowed, studioSource } from "./studio-policy.js";
 import CAST_ROWS from "./characters.gen.json";
 import { sweepRepositories } from "./character-repos.js";
+import { readFeed } from "./feed-sources.js";
 
 // The voice cleanup queue's bound (`shedCleanup`).
 const CLEANUP_JOBS_MAX = 64;
@@ -1314,7 +1315,7 @@ export class Room extends DurableObject {
       others.push(pokerSuites.together(p,o)?this.view(o,broadcastWire.scope(p.zone)):
         {id:o.id,login:o.login,display:o.display,zone:pokerSuites.zoneOf(o),body:null});
     }
-    const shared = [...(this.env?.EQUIPMENT_ENABLED === "1" ? ["equipment-v1"] : []), ...(this.catalog.enabled ? ["character-catalog-v1"] : []), ...(this.inspect.on ? [INSPECT_FEATURE] : [])];
+    const shared = [...(this.env?.EQUIPMENT_ENABLED === "1" ? ["equipment-v1"] : []), ...(this.catalog.enabled ? ["character-catalog-v1"] : []), ...(this.inspect.on ? [INSPECT_FEATURE] : []), ...(this.env?.ROOM_FEEDS === "1" ? [roomFeeds.FEATURE] : [])];
     this.send(server, { t: "welcome", you: this.view(p), players: others, connectionToken: p.connectionToken, resume: p.resumeKey, ...(resumed ? { resumed: true } : {}), tickHz: TICK_HZ, now: Date.now(), loopEpoch: this.loopEpoch, host: this.hostId, followers: this.followers, crew: this.crewFollowers, locks: this.lockedRooms(),
       ...(this.chairs ? { outlook: this.chairs } : {}),
       ...(this.aquarium ? { features: [DANCE_FEATURE, CHAT_FEATURE, ...callFeatures(this.env), PM_FEATURE, REACT_FEATURE, HAND_EMOJI_FEATURE, LINK_FEATURE, ...shared] }
@@ -1511,6 +1512,8 @@ export class Room extends DurableObject {
       ws.close(CLOSE_PROTOCOL, "unreadable message");
       return;
     }
+    // The page's own timer sends it, so it is no sign of anyone there (`hereAt`).
+    if (msg && msg.t === "feed") { p.seenAt = Date.now(); return roomFeeds.message(this, p, msg.k, readFeed); }
     p.seenAt = p.hereAt = Date.now();
     if (!msg) return;
     // Kept now, so a room that sleeps until its next sweep still knows it.
@@ -2787,7 +2790,8 @@ export class Room extends DurableObject {
         p.voice.pubMid = mid;
         p.voice.pending = VOICE_TRACK;
         p.ws.serializeAttachment(this.attachment(p));
-        return json({ sessionDescription: res.sessionDescription });
+        // VOICE_DTX=1 asks the page to send almost nothing while its microphone hears nothing (voice-quiet.js).
+        return json({ sessionDescription: res.sessionDescription, ...(this.env.VOICE_DTX === "1" ? { dtx: true } : {}) });
       }
       if (op === "live") {
         if (!mayPublish()) return json({ error: "Studio speaking is not permitted" }, 403);

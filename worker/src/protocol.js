@@ -30,6 +30,8 @@ export { commonsRoom };
 export { chatMembersRoom } from "./room-chat-members.js";
 export { roomCatalog } from "./room-catalog.js";
 export { equipmentRoom } from "./equipment-room.js";
+import * as roomFeeds from "./room-feeds.js";
+export { roomFeeds };
 // The island's bridge switches, for the Room's `call-v1` (hosted chats, docs/ooga-chat-hosts.md).
 import { bridgeFeatures } from "./chat-bridge-protocol.js";
 // The Durable Object inspector's reporter (inspect-report.js), here so the room and game host take it with the rest.
@@ -60,6 +62,7 @@ import "../../src/js/reaction-policy.js";
 //                 { t: "hub", on, props?, crew? } this page shows the island and is visible (host candidates); `props`: it reads prop
 //                                                frames; `crew`: it follows the host's crew (`?islandworld=0`), and gets the NPC frames
 //                 { t: "here" }                  this page means to stay, though it may have nothing else to say (IDLE_MS)
+//                 { t: "feed", k }               this page's copy of shared reading `k` has grown old (room-feeds.js)
 //                 { t: "outlook", i, mode }     claim a lounge chair to sit or drag, or drop the claim
 //                 { t: "prop", k, a }            a follower's round, blow or poke at a loose prop, for the host
 //                 { t: "visible", on }           this page is visible (Block Frenzy's host candidates, block.js)
@@ -528,6 +531,8 @@ export const parseClientMessage = (text) => {
     return typeof msg.name === "string" && BODY_NAME.test(msg.name) ? { t: "body", name: msg.name } : null;
   }
   if (msg.t === "here") return { t: "here" };
+  // A shared reading this page's copy of has grown old (room-feeds.js).
+  if (msg.t === "feed") return roomFeeds.parse(msg);
   if (msg.t === "hub") {
     if (typeof msg.on !== "boolean" || msg.roster !== undefined && (typeof msg.roster !== "string" || !/^[a-f0-9]{64}$/.test(msg.roster))) return null;
     return { t: "hub", on: msg.on, ...(msg.props === true ? { props: true } : {}), ...(msg.crew === true ? { crew: true } : {}), ...(msg.roster !== undefined ? { roster: msg.roster } : {}) };

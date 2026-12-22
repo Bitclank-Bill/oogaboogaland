@@ -63,6 +63,24 @@ CREATE TABLE appearance_quarantine (
 CREATE INDEX appearance_quarantine_subject ON appearance_quarantine(player_id, kind, subject);
 CREATE INDEX appearance_quarantine_time ON appearance_quarantine(created_at);
 
+-- One shared change signal. Every connected visitor can check the same
+-- opaque value without sending the roster or receiving a list of subjects.
+CREATE TABLE appearance_decisions (id INTEGER PRIMARY KEY CHECK(id = 1), stamp TEXT NOT NULL);
+INSERT INTO appearance_decisions VALUES (1, lower(hex(randomblob(16))));
+CREATE TRIGGER appearance_hold AFTER INSERT ON appearance_quarantine BEGIN
+  UPDATE appearance_decisions SET stamp = lower(hex(randomblob(16)));
+END;
+CREATE TRIGGER appearance_revise AFTER UPDATE ON appearance_quarantine BEGIN
+  UPDATE appearance_decisions SET stamp = lower(hex(randomblob(16)));
+END;
+CREATE TRIGGER appearance_release AFTER DELETE ON appearance_quarantine BEGIN
+  UPDATE appearance_decisions SET stamp = lower(hex(randomblob(16)));
+END;
+
+CREATE TRIGGER appearance_removed AFTER DELETE ON character_published BEGIN
+  UPDATE appearance_decisions SET stamp = lower(hex(randomblob(16)));
+END;
+
 -- Both Workers may serve requests during a rollout. Keep the old writer's
 -- (player_id, reporter_id) conflict target intact, even across a rollback.
 CREATE TABLE appearance_reports (

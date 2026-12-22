@@ -214,9 +214,16 @@ test("rule: quarantine and bounded rollback apply to the observed appearance, in
   delete base.CHARACTER_READ_LIMITER;
   assert.equal((await moderate("quarantine", target, player)).status, 404);
   const older = { revision: before.revision };
+  const decisions = async () => (await (await get("/api/characters/published?decisions=1")).json()).stamp;
+  const start = await decisions();
+  assert.match(start, /^[a-f0-9]{32}$/);
+  assert.equal((await (await get("/api/characters/published?revisions=1")).json()).stamp, start);
   assert.equal((await moderate("quarantine", older)).status, 200);
+  const held = await decisions();
+  assert.notEqual(held, start);
   assert.deepEqual((await list()).characters, [{ ...after, guardFallback: true }]);
   assert.equal((await moderate("release", older)).status, 200);
+  assert.notEqual(await decisions(), held);
   assert.deepEqual((await list()).characters, [after]);
   assert.equal((await moderate("quarantine", target)).status, 200);
   assert.deepEqual(told.at(-1), { handle: "newcomer", digest: null });

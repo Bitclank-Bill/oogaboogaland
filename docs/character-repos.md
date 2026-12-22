@@ -490,7 +490,10 @@ player keeps the door and can publish it from a newly verified replacement.
 If the inactivity rule later opens a detached door, it appears without the former owner's name.
 The room remains usable without a publication. Active reads can catch a missed
 push while the owner is away. The active hub reads
-`/api/characters/published?rooms=1` every 20 seconds underground. It places a
+`/api/characters/published?rooms=1` every 20 seconds underground, or takes the
+island room's own copy (`ROOM_FEEDS`, [auth-and-presence.md](auth-and-presence.md)).
+The visitor's own claim is read underground, and again only when a room changes,
+after they act or once five minutes have passed. It places a
 nameplate above the door. Reservations keep the swinging hash board and
 show a countdown. Claims hide the board. Both switch the bunk to a single bed
 for the owner's sleeping Ooga. Other sleepers beam to free beds with their
@@ -614,7 +617,10 @@ once. It carries no secret and is never believed: it only says which repository 
 - **Everyone else, and offline Oogas.** The ghost keeps the player's saved look
   while the player is away. The page reads `/api/characters/published` on
   startup with `movements=1&revisions=1`. It follows notices and checks known
-  handles on reconnect and every 30 seconds while visible. A hold masks the
+  handles on reconnect. While visible, a page checks an opaque moderation
+  stamp every 30 seconds, shared through the room where available. A changed
+  stamp prompts a fresh check, as do temporary rollbacks and missed connections.
+  Rebuilding an already met player reuses the last lookup. A hold masks the
   bundled and downloaded copies, including deferred replies. A verified
   rollback may show the approved alternative while the hold remains.
   If an older revision is held, the approved current revision can still
