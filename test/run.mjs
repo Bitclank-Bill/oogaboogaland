@@ -24019,12 +24019,15 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     const stable = seats().length === 2;
     const pillow = bed.sleep !== sleep && bed.sleep.pillowZ > sleep.pillowZ && bed.sleep.pillowTop === bed.collisionBoxes[10];
     const room = bed.room, pet = player.pet;
+    const {club, gun, gunFlash} = player.parts;
+    const hidden = () => club.cameraHidden && gun.cameraHidden && gunFlash.cameraHidden;
+    const released = () => !club.cameraHidden && !gun.cameraHidden && !gunFlash.cameraHidden;
     const visit = (at, turn = 0) => {
       B.pilot.navigate({ position: { x: at.x, y: room.floor, z: at.z }, yaw: -room.angle + turn, pitch: .2, dist: 3 });
       B.advance(.2, 1 / 30);
       return pet.node.visible;
     };
-    const companion = !pet.node.visible && visit(room.approach) && !visit(room);
+    const companion = !pet.node.visible && hidden() && visit(room.approach) && released() && !visit(room) && hidden();
     const c = Math.cos(-room.angle), s = Math.sin(-room.angle);
     const atDesk = { x: room.x - 1.4*c + 1.75*s, z: room.z + 1.4*s + 1.75*c };
     visit(atDesk, Math.PI/2);
@@ -24047,10 +24050,10 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     const insideWall = (camera.position.x-room.x)*c - (camera.position.z-room.z)*s > -2.6;
     const sit = !hint.hidden && hint.textContent.includes("armchair");
     press();
-    const seated = sit && player.camp.seat?.hearthChair === "armchair" && !desk.action.reading;
+    const seated = sit && player.camp.seat?.hearthChair === "armchair" && !desk.action.reading && hidden();
     const fire = player.camp.seat?.fire;
     press();
-    const stood = !player.camp.seat;
+    const stood = !player.camp.seat && hidden();
     // Standing up used to put the tall backrest between the player's eyes and the fire.
     // Stop just in front of the grate, which is itself solid.
     const spot = player.root.position;
@@ -24061,14 +24064,14 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     press(); B.advance(1.5, 1/30);
     const shoulder = player.parts.armL;
     const behind = (camera.position.x-room.x)*c - (camera.position.z-room.z)*s;
-    const focused = desk?.action.reading && !BL.scene.hiddenFromCamera(shoulder) && player.parts.club.cameraHidden
+    const focused = desk?.action.reading && !BL.scene.hiddenFromCamera(shoulder) && hidden()
       && Math.abs(behind - (-1.4+.48)) < .03 && distance() > 1 && !document.getElementById("board-modal").open;
     B.advance(2, 1/30);
     const typed = desk && position() > arrival;
     press(); B.advance(.9, 1/30);
     const before = desk && position();
     B.advance(2, 1/30);
-    const back = desk && !desk.action.reading && !player.root.cameraHidden && !player.parts.club.cameraHidden && distance() > 1 && position() > before;
+    const back = desk && !desk.action.reading && !player.root.cameraHidden && hidden() && distance() > 1 && position() > before;
     press(); B.advance(1.5, 1/30);
     desk?.step(60, player, -1.4/.94, 1.75/.96);
     const scrolled = desk?.cursor[2] > 0;
@@ -24083,21 +24086,30 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
     B.advance(2, 1/30);
     const terminal = running && focused && typed && back && scrolled && paged && looped && position() > after
       && !BL.hq21.desk && !desk.action.reading
-      && !player.root.cameraHidden && !player.parts.club.cameraHidden && !document.body.classList.contains("hq21-reading");
+      && !player.root.cameraHidden && hidden() && !document.body.classList.contains("hq21-reading");
     visit(room.approach);
     const exit = desk.cursor.slice(), lastPage = desk.revision;
     B.advance(2, 1/30);
-    const idle = !BL.hq21.desk && desk.revision === lastPage && exit.every((v,i) => v === desk.cursor[i]);
+    const idle = released() && !BL.hq21.desk && desk.revision === lastPage && exit.every((v,i) => v === desk.cursor[i]);
     visit(atDesk, Math.PI/2);
-    const resumed = BL.hq21.desk === desk && !desk.action.reading;
+    const resumed = hidden() && BL.hq21.desk === desk && !desk.action.reading;
     const returned = position();
     B.advance(2, 1/30);
     const outside = idle && resumed && position() > returned;
     const priorPage = desk.revision;
     desk.step(7*24*3600, null, 0, 0);
     const skipped = desk.revision === priorPage+1 && desk.cursor[1] * 20 < desk.atlas.height;
+    // One texture and one mesh selection per excerpt, including on a wrap.
+    const firstArea = desk.area, areas = new Set();
+    let synced = true;
+    for (let i=0; i<9; i++) {
+      const rev = desk.revision;
+      areas.add(desk.area);
+      desk.step(15, null, 0, 0);
+      synced = synced && desk.area > 0 && desk.revision === rev+1;
+    }
+    synced = synced && areas.size === 9 && desk.area === firstArea;
     visit(bed.walkAt);
-    const {club, gun} = player.parts;
     const carried = [club.visible, gun.visible, player.weapon.selectedSlot];
     const asleep = B.crew.sleepPlayer(bed);
     B.advance(1.2, 1/30);
@@ -24105,10 +24117,10 @@ const hubHostedHearth = { name: "hub hosted hearth", label: "hearth", why: "rule
       && !club.visible && !gun.visible && !player.parts.gunFlash.visible;
     const woke = B.crew.wakePlayer();
     B.advance(.3, 1/30);
-    const weapons = stowed && woke && club.parent !== player.sleepWeapons && gun.parent !== player.sleepWeapons
+    const weapons = stowed && woke && hidden() && club.parent !== player.sleepWeapons && gun.parent !== player.sleepWeapons
       && club.visible === carried[0] && gun.visible === carried[1] && player.weapon.selectedSlot === carried[2];
     await claim([]);
-    return { paired, assigned, stable, pillow, companion, insideWall, watch, clearView, terminal, outside, skipped, weapons, restored: pet.node.visible && !seats().length && !bed.privateRoom && bed.sleep === sleep && bed.collisionBoxes === boxes
+    return { paired, assigned, stable, pillow, companion, insideWall, watch, clearView, terminal, outside, skipped, synced, weapons, restored: released() && pet.node.visible && !seats().length && !bed.privateRoom && bed.sleep === sleep && bed.collisionBoxes === boxes
       && B.headquarters.solids.props.stats.nodes === count };
   })()`);
   record("hub hosted hearth: a hold stays plain, one download gives the claimant a double bed, two seats and a working terminal, the companion hides only inside and removal restores the room",

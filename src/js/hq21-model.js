@@ -6,7 +6,12 @@ window.BL.hq21Model = doorZ => {
   const wood=1, brick=2, cloth=3, iron=4, brass=5, fur=6, iris=7, fire=8, glass=9, paper=10, sky=11, screen=12, trim=13, clay=14, leather=15, tile=16, aluminium=17;
   const oak="#96552d", walnut="#643622", honey="#b5743e", dark="#351f19", gold="#d7984a", metal="#362d2a", cream="#ffe7c1", moss="#606039";
   const parts=[], hits=[], colors=new Map(), sections=[];
-  const section=(pad=0)=>sections.push({start:parts.length,pad});
+  // The terminal reads these same labels from the running builder. Both
+  // chairs belong to one step even though they have separate culling bounds.
+  const section=(name="",pad=0)=>{
+    const prior=name && sections.find(g=>g.name===name);
+    sections.push({start:parts.length,pad,name,area:name ? prior?.area ?? sections.length+1 : 0});
+  };
   const ink=c=>{if(!colors.has(c)) colors.set(c,hexToRgb(c)); return colors.get(c);};
   const put=(g,m)=>parts.push({g,m});
   const box=(x,y,z,w,h,d,c,m=wood,b=0)=>put((b?M.bevelBox:M.box)({w,h,d,color:c,bevel:b,offset:{x,y,z}}),m);
@@ -168,7 +173,7 @@ window.BL.hq21Model = doorZ => {
   }
   box(X,1.457,-4.295,4.59,.095,.25,oak,wood,.016);
   box(X,3.36,-4.32,4.68,.14,.2,walnut,wood,.012);
-  section();
+  section("Bed");
   // Extend toward the window, keeping the left rail fixed.
   const half=1.45,bx=-2.35+half,bz=-2.625,throwWidth=2*half+.37;
   obstacle(bx,bz,2*half+.13,2.63);
@@ -219,7 +224,7 @@ window.BL.hq21Model = doorZ => {
     const [x,y,z]=blanket(.5+(i/71-.5)*2*half/throwWidth,1);
     beam([x,y,z],[x+rand()*.016,y-.06-rand()*.033,z+.01],.009,"#a59561",cloth);
   }
-  section(.4);
+  section("Cat",.4);
   const tail={first:21,joints:[]},catHead={x:-2.084,y:.239,z:-1.87,u:.0155,tilt:-.135,yaw:.23};
   // Resting cat on the throw.
   {
@@ -357,7 +362,7 @@ window.BL.hq21Model = doorZ => {
     }
     put(moved(M.turnedY(mesh(paws),.23),x0,y0,z0),fur);
   }
-  section();
+  section("Nightstand");
   // Lantern, stitched journal and miniature arched bridge.
   const nx=bx+half+.59,nz=-3.564;
   obstacle(nx,nz,.867,.73);
@@ -387,7 +392,7 @@ window.BL.hq21Model = doorZ => {
   }
   for(const s of [-1,1])rope(t=>[nx-.002+.36*t,.917+.062*sin(pi*t),-3.462+s*.055],.0055,honey,wood);
 
-  section();
+  section("Bay window");
   // Window on the bay. The water and lighthouse use the visitor's sight line.
   box(2.938,2.08,-2.24,.098,2.62,3.63,"#6e8ba3",sky);
   for(const s of [-1,1]){
@@ -400,7 +405,7 @@ window.BL.hq21Model = doorZ => {
   box(2.439,.595,-2.32,.816,.16,3.02,"#c19668",cloth,.056);
   obstacle(2.49,-2.32,.87,3.04);
   for(let i=0;i<3;i++)oval(2.679,.838,-3.48+.535*i,.155,.256,.265,i===1?cream:moss,cloth,-.16,24,.54);
-  section(.18);
+  section("Fireplace",.18);
   // Cream earthenware arch, limewashed hood and a hand-painted tile frieze.
   const hearth=2.34,ivory="#f7e6c9",buff="#e1bf97",sienna="#ae5837";
   // Recess the arch and grate against the brick face at x=2.98. Keep a deeper shelf for the mantel pieces.
@@ -467,7 +472,7 @@ window.BL.hq21Model = doorZ => {
     const base=adult ? 1.02 : a;
     const seatY=.028+.539*base;
     let top=0;
-    section();
+    section("Chairs");
     const first=parts.length,camel="#d59659";
     for(const s of [-1,1]){
       const side=s*.421;
@@ -511,8 +516,8 @@ window.BL.hq21Model = doorZ => {
   // Keep the walking gap in front of each chair and pull the rug out of the aisle.
   chair(fireFront-1.51,hearth-1.05,1.16,true);
   chair(fireFront-1.45,hearth+.94,.578,false);
+  section("Rug");
   const rugHalf=1.87,rugX=1.636,rugWidth=2.36;
-  section();
   box(rugX,.018,hearth,rugWidth,.023,2*rugHalf,"#803731",cloth,.006);
   for(const s of [-1,1])for(const v of [.045,.1,.21]){
     box(rugX,.031,hearth+s*(rugHalf-v),rugWidth-v*2,.003,.026,"#cea16c",cloth);
@@ -520,7 +525,7 @@ window.BL.hq21Model = doorZ => {
   }
   for(let i=0;i<5;i++)for(const s of [-1,1])for(const t of [-1,1])
     beam([rugX+s*(.23+i*.16),.034,hearth],[rugX,.034,hearth+t*(.21+i*.15)],.009,"#cca16b",cloth);
-  section();
+  section("Desk");
   // Writing desk. A framed sunset hangs on the right post.
   box(-2.445,.783,1.857,.881,.092,2.426,honey,wood,.016);
   obstacle(-2.445,1.857,.91,2.445);
@@ -569,7 +574,7 @@ window.BL.hq21Model = doorZ => {
   box(-2.758,1.627,.617,.042,.472,.712,walnut,wood,.009);
   box(-2.735,1.627,.617,.009,.42,.66,gold,brass,.003);
   box(-2.728,1.627,.617,.006,.40,.64,cream,paper);
-  section();
+  section("Bookcase");
   // A low bookcase, keepsakes, and a pot of wildflowers.
   box(-2.79,.482,-.724,.38,.947,1.23,walnut,wood,.014);
   box(-2.728,.937,-.724,.513,.036,1.31,oak,wood,.007);
@@ -598,6 +603,7 @@ layout(location=2)in float mat;
 layout(location=3)in vec3 normal;
 layout(location=4)in vec4 brick;
 layout(location=5)in vec3 clay;
+layout(location=6)in float area;
 uniform mat4 room;
 uniform vec3 uEye;
 ${fromEye}
@@ -606,9 +612,9 @@ uniform mat4 joints[${tail.joints.length}];
 uniform vec4 tip;
 uniform float time;
 out vec3 p,c,n;
-flat out int m;
+flat out int m,part;
 void main(){
- p=pos;c=color;n=normal;m=int(mat);
+ p=pos;c=color;n=normal;m=int(mat);part=int(area);
  if(m==0){
    bool side=abs(brick.w)>1.;
    float direction=sign(brick.w);
@@ -660,7 +666,8 @@ void main(){
 const fs=`#version 300 es
 precision highp float;
 in vec3 p,c,n;
-flat in int m;
+flat in int m,part;
+uniform vec2 build;
 layout(location=0) out vec4 frag;
 layout(location=1) out vec4 bright;
 uniform sampler2D art,grain,note,display,stitch;
@@ -762,15 +769,17 @@ void main(){
      col=texture(note,st).rgb*(.84+day*.18);
    }
    if(m==11)col=bay(normalize(p-eye));
-   if(m==12 && cursor.y>0.){
-    vec2 st=vec2((1.826-p.z)/.597+.5,.5-(p.y-1.161)/.336);
-    vec2 cell=st*vec2(46.,13.)+vec2(-1.,cursor.z-1.);
-    vec2 uv=cell*vec2(10.,20.)/vec2(textureSize(display,0));
-    vec3 ink=texture(display,uv).rgb;
+   if(m==12 && build.x>0.){
+    vec2 px=vec2((1.826-p.z)/.597+.5,.5-(p.y-1.161)/.336)*vec2(460.,260.);
+    vec2 cell=(px-vec2(12.,48.))/vec2(10.,20.)+vec2(0.,cursor.z);
     vec2 at=floor(cell);
-    bool visible=cell.x>=0. && cell.y>=cursor.z && (at.y<cursor.y || (at.y==cursor.y && at.x<cursor.x));
-    col=visible?ink:vec3(.027,.082,.071);
-    if(cursor.w>0. && all(equal(at,cursor.xy)) && abs(fract(cell.y)-.5)<.41)col=vec3(.52,1.,.69);
+    bool fixedPanel=px.y<40. || px.x>=320.;
+    vec2 uv=fixedPanel?px:cell*vec2(10.,20.)+vec2(0.,40.);
+    vec3 ink=texture(display,uv/vec2(textureSize(display,0))).rgb;
+    bool typed=at.y<cursor.y || (at.y==cursor.y && at.x<cursor.x);
+    col=fixedPanel || (cell.x>=0. && cell.y>=cursor.z && typed)?ink:vec3(.027,.082,.071);
+    if(!fixedPanel && cursor.w>0. && all(equal(at,cursor.xy)) && abs(fract(cell.y)-.5)<.41)col=vec3(.52,1.,.69);
+    if(px.y>37. && px.y<40. && px.x<460.*build.y)col=vec3(.36,1.,.72);
    }
    if(m==8) bright=vec4(.19*col,1.);
    frag=vec4(col,1.);
@@ -854,6 +863,28 @@ void main(){
    vec2 st=clamp((p.zx-vec2(1.09225,-2.43375))/.24,.001,.999);
    col*=texture(stitch,st).rgb*(.8+.19*g);
  }
+ // The island's 4 by 6 Matrix masks, projected on the material itself.
+ // A train runs down upright faces and across horizontal ones.
+ if(part!=0 && part==int(build.x)){
+   const int masks[8]=int[8](630678,497559,988959,495513,1009263,288049,456438,616809);
+   vec2 grid=uv*vec2(1./.12,-1./.13);
+   float stream=floor(grid.x),seed=fract(stream*.618034);
+   grid.y-=seed*13.+build.y*(33.+seed*21.);
+   int row=int(floor(grid.y));
+   float trail=smoothstep(3.,12.,mod(float(row),13.));
+   vec2 dotGrid=fract(grid)*6.;
+   ivec2 pixel=ivec2(dotGrid);
+   int glyph=(abs(int(stream)*73+row*151)+int(build.y*40.))&7;
+   float bit=float((masks[glyph]>>(pixel.y*4+max(0,pixel.x-1)))&1);
+   vec2 edge=abs(fract(dotGrid)-.5);
+   float mark=pixel.x>0 && pixel.x<5?bit*(1.-smoothstep(.34,.49,max(edge.x,edge.y))):0.;
+   float rim=pow(1.-clamp(dot(N,V),0.,1.),2.);
+   vec3 mint=vec3(.18,1.,.61);
+   vec3 lit=col*vec3(.83,.96,.9)+mint*(.07+.24*rim+.055*trail);
+   lit+=mix(mint,vec3(.8,1.,.92),trail*trail)*mark*trail*.78;
+   float fade=build.y<0.?1.:smoothstep(0.,.04,min(build.y,1.-build.y));
+   col=mix(col,lit,fade);
+ }
  frag=vec4(col,1.);
 }`;
 const prog=gl.createProgram();
@@ -885,17 +916,19 @@ function bake(){
  }
  const data=new ArrayBuffer(24*vertices),pos=new Float32Array(data),rgba=new Uint8Array(data);
  const normal=new Int16Array(data),index=new Uint32Array(indices);
- let id=0,offset=0;
+ let id=0,offset=0,area=0;
  function vertex(v,j,c,m,x,y,z){
    const k=id*6,n=id*12+8,b=id*24+12,scale=32767/(Math.sqrt(x*x+y*y+z*z)||1);
    pos[k]=v[j];pos[k+1]=v[j+1];pos[k+2]=v[j+2];
    rgba[b]=c[0];rgba[b+1]=c[1];rgba[b+2]=c[2];rgba[b+3]=m;
+   rgba[b+10]=area; // Spare byte following the three 16-bit normals.
    normal[n]=Math.round(x*scale);normal[n+1]=Math.round(y*scale);normal[n+2]=Math.round(z*scale);
    id++;
  }
  let end=parts.length;
  for(let s=sections.length-1;s>=0;s--){
    const group=sections[s];
+   area=group.area;
    group.first=offset;
    let x0=Infinity,y0=Infinity,z0=Infinity,x1=-Infinity,y1=-Infinity,z1=-Infinity;
    for(let r=group.start;r<end;r++){
@@ -939,6 +972,8 @@ function bake(){
    gl.vertexAttribPointer(1,3,gl.UNSIGNED_BYTE,true,24,12);
    gl.vertexAttribPointer(2,1,gl.UNSIGNED_BYTE,false,24,15);
    gl.vertexAttribPointer(3,3,gl.SHORT,true,24,16);
+   gl.enableVertexAttribArray(6);
+   gl.vertexAttribPointer(6,1,gl.UNSIGNED_BYTE,false,24,22);
  }
  bindMesh();
  gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
@@ -1013,10 +1048,10 @@ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
 gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
 const matrix=M.create(),reduced=matchMedia("(prefers-reduced-motion: reduce)");
 // Approaching the door loads the room, but only crossing it prepares code.
-const cursor=uniform("cursor");
+const cursor=uniform("cursor"),build=uniform("build");
 let desktop=null,displayRevision=0;
 function enter(){
- if(!desktop)desktop=BL.hq21Terminal(reduced,modelToWorld);
+ if(!desktop)desktop=BL.hq21Terminal(reduced,modelToWorld,sections);
  desktop.resume();
  return desktop;
 }
@@ -1107,6 +1142,7 @@ function render(roomMatrix,eye,brightness,eyeViewProj,worldEye,terminal){
  const ms=performance.now();
  const now=ms*.001,time=reduced.matches?0:now;
  if(terminal)gl.uniform4fv(cursor,terminal.cursor);
+ gl.uniform2f(build,terminal?terminal.area:0,terminal&&!reduced.matches?terminal.progress:-1);
  gl.uniform1f(day,brightness);gl.uniform1f(clock,time);
  // Pack the projected sweep, slope and flash with the fire's existing update.
  const angle=reduced.matches?1.57:time*.85,across=Math.sin(angle),facing=Math.cos(angle);

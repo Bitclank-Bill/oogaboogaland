@@ -1,14 +1,18 @@
 // The camera follows the reader’s shoulder to the actual desktop display.
 (() => {
   "use strict";
-  const BL = window.BL, columns = 38;
-  // Read the builders already running here. Restore line breaks in the
-  // hosted bundle, keeping loop headers together and the art bytes out.
-  const listing = () => {
-    const lines = [];
-    for (const name of ["hq21Model", "hq21Door", "hq21Pass"]) {
-      const source = "window.BL." + name + " = " + BL[name].toString() + ";";
-      const code = source.replace(/^\s*\/\/.*$/gm,"")
+  const BL = window.BL, columns = 30, page = 24, seconds = 15;
+  // A labelled section is both a mesh group and a source excerpt. Start
+  // opposite the desk. Bare section() calls end an excerpt in both builds.
+  const listing = sections => {
+    const source = BL.hq21Model.toString().split(/\bsection\(\s*(?:"([^"]+)")?[^)]*\);/);
+    const blocks = [];
+    for (let i=1; i<source.length; i+=2) {
+      const name = source[i];
+      if (!name) continue;
+      const {area} = sections.find(g=>g.name===name);
+      const lines = [];
+      const code = source[i+1].replace(/^\s*\/\/.*$/gm,"")
         .replace(/,(?=\S)/g,", ")
         .replace(/for\s*\([^)]*\)\s*\{?|;|[)>]\s*\{|}(?=[a-z])/g,
           part => part.startsWith("for") && !part.endsWith("{") ? part : part + "\n");
@@ -22,6 +26,7 @@
           if (ch === "{") depth++;
           if (ch === "}") depth--;
         }
+        const before = lines.length;
         while (indent.length + line.length > columns) {
           const width = columns - indent.length;
           const space = line.lastIndexOf(" ",width), split = space > 0 ? space : width;
@@ -30,10 +35,16 @@
           indent = "  ".repeat(Math.min(level+1,4));
         }
         lines.push(indent + line);
+        if (lines.length > page) lines.length = before;
+        if (lines.length >= page-3 || lines.length === before) break;
       }
+      blocks.push({name, area, lines, ...index(lines)});
     }
-    // Index one loop in milliseconds. A key's time relative to its line
-    // fits in 16 bits, even for a full line of the slowest punctuation.
+    const start = blocks.findIndex(b=>b.name==="Fireplace");
+    return blocks.slice(start).concat(blocks.slice(0,start));
+  };
+  // Scale each excerpt's keystrokes to one turn, retaining the pauses.
+  const index = lines => {
     const starts = new Uint32Array(lines.length+1), keys = new Uint16Array(lines.length*columns);
     const random = BL.math.mulberry32(210);
     for (let i=0; i<lines.length; i++) {
@@ -49,28 +60,46 @@
       }
       starts[i+1] = starts[i]+ms;
     }
-    return {lines, starts, keys};
+    return {starts, keys};
   };
-  // Reuse the index on a cold return. No canvas, GPU resources or timer
-  // need to stay alive with it.
   let program, bookmark;
-  BL.hq21Terminal = (reduced, model) => {
-    // Keep only a page of glyphs on the GPU. The shader reveals each key
-    // and blinks the cursor without uploading another texture.
-    const atlas = document.createElement("canvas"), page = 32;
-    atlas.width = 460; atlas.height = page * 20;
+  BL.hq21Terminal = (reduced, model, sections) => {
+    const atlas = document.createElement("canvas");
+    atlas.width = 460; atlas.height = 40 + page * 20;
     const g = atlas.getContext("2d");
-    const {lines, starts, keys} = program ??= listing();
-    const duration = starts[lines.length];
-    let first = 0, revision = 0;
+    const blocks = program ??= listing(sections);
+    // Lay the rug under the chairs, then keep the build order (cat on bed).
+    const plan = sections.filter(g=>g.area).sort((a,b)=>Number(b.name==="Rug")-Number(a.name==="Rug"));
+    let turn = -1, revision = 0, active, progress = 0;
+    // Keep the fixed header and plan in the same texture as the scrolling
+    // program. Only a change of section needs an upload.
     const paint = () => {
       g.fillStyle = "#071512"; g.fillRect(0,0,atlas.width,atlas.height);
+      g.fillStyle = "#102e26"; g.fillRect(0,0,460,40);
+      g.font = "bold 20px monospace";
+      g.fillStyle = "#87a99c"; g.fillText("HQ 21 /",12,27);
+      g.fillStyle = "#82ffc1"; g.fillText(active.name.toUpperCase(),110,27);
       g.font = "bold 16px monospace";
-      for (let row = 0; row < page; row++) {
-        const line = lines[(first+row) % lines.length];
+      g.fillStyle = "#ffc37e"; g.fillText(String(turn%blocks.length+1).padStart(2,"0")+" / "+String(blocks.length).padStart(2,"0"),355,26);
+      g.fillStyle = "#205046"; g.fillRect(320,48,2,202);
+      g.fillStyle = "#97ceba"; g.fillText("FLOOR PLAN",343,67);
+      g.lineWidth = 2;
+      g.strokeStyle = "#629583"; g.strokeRect(339,79,102,153);
+      g.fillStyle = "#071512"; g.fillRect(378,230,24,4);
+      // Same local x,z and half-extents as the room's visibility pass.
+      for (const group of plan) {
+        const on = group.area===active.area;
+        const w = Math.max(3,(group.w-group.pad)*17), d = Math.max(3,(group.d-group.pad)*17);
+        const x = 390+group.x*17-w, y = 155.5+group.z*17-d;
+        g.fillStyle = on ? "#42e899" : group.name==="Rug" ? "#0b2520" : "#20473d";
+        g.strokeStyle = on ? "#c3ffe1" : "#407565";
+        g.fillRect(x,y,2*w,2*d); g.strokeRect(x,y,2*w,2*d);
+      }
+      for (let row = 0; row < active.lines.length; row++) {
+        const line = active.lines[row];
         for (const token of line.matchAll(/"[^"]*"|\b(?:const|let|function|return|for|if|else|while|new)\b|./g)) {
           g.fillStyle = token[0].length > 1 ? "#ffc37e" : "#a2f7c6";
-          for (let i=0; i<token[0].length; i++) g.fillText(token[0][i], (token.index+i)*10, row*20+16);
+          for (let i=0; i<token[0].length; i++) g.fillText(token[0][i], (token.index+i)*10, row*20+56);
         }
       }
       revision++;
@@ -79,32 +108,34 @@
     let blink = 0, reading = false, pan = 0, fromX = 0, fromZ = 0;
     const cursor = new Float32Array(4);
     const type = dt => {
-      elapsed += dt*1000;
-      if (elapsed < next) return;
-      // Skip whole loops, then search the line starts. Even after days
-      // away only the current line needs a character scan.
-      const phase = elapsed % duration;
+      elapsed += dt;
+      const current = Math.floor(elapsed/seconds);
+      progress = elapsed/seconds-current;
+      if (current !== turn) {
+        turn = current;
+        active = blocks[turn%blocks.length];
+        next = 0;
+        paint();
+      }
+      const {lines, starts, keys} = active;
+      const phase = progress*starts[lines.length];
+      if (phase < next) return;
       let lo = 0, hi = lines.length;
       while (lo+1 < hi) {
         const mid = (lo+hi) >>> 1;
         if (starts[mid] <= phase) lo = mid;
         else hi = mid;
       }
-      const row = Math.floor(elapsed/duration)*lines.length+lo;
       const offset = lo*columns, length = lines[lo].length;
       let col = 0;
       while (col < length && keys[offset+col] <= phase-starts[lo]) col++;
-      next = elapsed-phase + (col < length ? starts[lo]+keys[offset+col] : starts[lo+1]);
-      if (!revision || row >= first+page) {
-        first = Math.max(0,row-10);
-        paint();
-      }
+      next = col < length ? starts[lo]+keys[offset+col] : starts[lo+1];
       cursor[0] = col;
-      cursor[1] = row-first;
-      cursor[2] = Math.max(0,row-first-10);
+      cursor[1] = lo;
+      cursor[2] = Math.max(0,lo-9);
     };
     const resume = () => {
-      elapsed = bookmark ? bookmark.elapsed + performance.now()-bookmark.time : 30000;
+      elapsed = bookmark ? bookmark.elapsed + (performance.now()-bookmark.time)/1000 : 3;
       type(0);
     };
     const setReading = on => {
@@ -115,22 +146,13 @@
     // Distinct actions let the HUD replace WATCH with BACK on a touch screen.
     const read = {kind:"hq-terminal", reading:false, use:() => setReading(true)};
     const back = {kind:"hq-terminal", reading:true, use:() => setReading(false)};
-    // Leave the body in view. A raised tool can cross the whole screen.
-    const gear = (actor,on) => {
-      const p = actor.parts;
-      BL.scene.hideFromCamera(p.club,gear,on);
-      BL.scene.hideFromCamera(p.gun,gear,on);
-      BL.scene.hideFromCamera(p.gunFlash,gear,on);
-    };
     const sx = Math.hypot(model[0],model[2]), sz = Math.hypot(model[8],model[10]);
     const facing = Math.atan2(-model[0],-model[2]);
     let reader = null, eyeX, eyeY, eyeZ, distance;
     const frame = actor => {
       if (reader === actor) return;
-      if (reader) gear(reader,false);
       reader = actor;
       if (!reader) return;
-      gear(reader,true);
       // Choose the inside shoulder and frame its outside edge once. Breathing
       // and idle arm motion should never move the camera along with the sleeve.
       const side = fromZ > 1.826 ? -1 : 1;
@@ -188,6 +210,8 @@
       frame(null);
       setReading(false);
     };
-    return {atlas, cursor, step, view, pause, resume, get revision() { return revision; }, get action() { return reading ? back : read; }};
+    return {atlas, cursor, step, view, pause, resume,
+      get area() { return active.area; }, get progress() { return progress; },
+      get revision() { return revision; }, get action() { return reading ? back : read; }};
   };
 })();

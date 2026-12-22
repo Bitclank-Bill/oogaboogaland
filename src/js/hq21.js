@@ -162,6 +162,22 @@
     orbit.tPitch=seat.adult ? .32 : .38;
     orbit.tDist=2.68;
   };
+  // The doorway owns the camera hold, so leaving the desk or standing up
+  // keeps the view clear. Track the parts in case the driven body changes.
+  let stowed=null;
+  const gear = (parts,on) => {
+    const hide=BL.scene.hideFromCamera;
+    if (parts.club) hide(parts.club,gear,on);
+    if (parts.gun) hide(parts.gun,gear,on);
+    if (parts.gunFlash) hide(parts.gunFlash,gear,on);
+    if (parts.chukTrail) for (const node of parts.chukTrail) hide(node,gear,on);
+  };
+  const stow = parts => {
+    if (parts===stowed) return;
+    if (stowed) gear(stowed,false);
+    stowed=parts;
+    if (stowed) gear(stowed,true);
+  };
   const step = (dt,p,feet,actor,hub,hq,solids,view,actors) => {
     if (!root) attach(hub,hq,solids,view,actors);
     const site=headquarters.mainRooms.sites.get(room);
@@ -181,6 +197,7 @@
     const level=feet>=room.floor-.5 && feet<room.ceiling;
     const delta=z-gate.z;
     inside=level && z> -4.8 && delta<0 && Math.abs(x)<(z>4.5?1.65:3.35);
+    stow(inside && actor ? actor.parts : null);
     if (inside && pass) {
       if (!terminal) {
         try { terminal=pass.enter(); }
@@ -251,6 +268,7 @@
     desk=terminal=null;
   };
   const release = () => {
+    stow(null);
     if (terminal) leaveDesk();
     if (waitForDraw) context.deleteSync(waitForDraw);
     waitForDraw=context=null; ready=false;
