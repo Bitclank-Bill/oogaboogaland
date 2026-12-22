@@ -23140,6 +23140,20 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       return pup.jets?.along === 0 && plume.min[0] < 0 && plume.max[0] > 0 && plume.max[2] < .06
         && pup.pack.position.z > pup.node.legs[2].position.z && pup.pack.position.z < pup.node.legs[0].position.z;
     });
+    // MrHodlX's deep-chested dog used to lose the belt to the reach check.
+    // Refit the same four legs with a small backpack anchor, then with none.
+    const dog = make("getfoxy"), torso = dog.pet.node;
+    torso.geometry = BL.models.box({ w: .38, h: .38, d: .8, color: "#fff", offset: { x: 0, y: .56, z: 0 } });
+    torso.legs.forEach((leg, i) => { leg.position.z = i < 2 ? .29 : -.26; });
+    torso.packAt = { y: .785, z: -.078, scale: .45 };
+    BL.crew.refreshPet(dog.cave, torso);
+    const deep = dog.pet.jets?.along === 0;
+    delete torso.packAt;
+    BL.crew.refreshPet(dog.cave, torso);
+    const automatic = dog.pet.jets?.along === 0;
+    torso.legs[0].position.z = torso.legs[2].position.z;
+    BL.crew.fitPetPack(dog.pet);
+    const clear = deep && automatic && !dog.pet.jets && dog.pet.pack.geometry === original;
     const fitted = corners === 15 && frame[5] > 0 && Math.hypot(frame[4], frame[6]) < 1e-6
       && scale.x >= 2 * anchor.scale && scale.x === scale.y && scale.y === scale.z
       && Math.abs(pet.pack.position.z + centre * scale.y - (anchor.z + centre * anchor.scale)) < 1e-6;
@@ -23211,7 +23225,7 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       observer.update(dt);
       remoteReturn = flying && coast && walking && relaunched && !small.remoteAir && !small.remoteFlight && !small.remote && !small.flame.visible;
     } finally { BL.net.remotes.delete(id); observer.dispose(); }
-    return { riding, gait, circled, resumed, maxStep, stayedDown, climbed, descended, flies, fitted, belted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
+    return { riding, gait, circled, resumed, maxStep, stayedDown, climbed, descended, flies, fitted, belted, clear, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
       snappedSafely, relocated, smallUnchanged: !small.pet.running, leglessUnchanged: !legless.pet.running, remoteSprint, remoteWalk, remoteGap, remoteReturn, airLegs };
   })()`);
   record("hub large pet run: mount smoothly, travel with the crocodile, land beside it and drive it alone",
@@ -23220,7 +23234,7 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     out.circled && out.resumed, JSON.stringify(out));
   record("hub large pet run: a published crocodile keeps flying while its owner rises after a tap and a miniature dragon still perches",
     out.stayedDown && out.climbed && out.descended && out.flies && out.rides && out.broad, JSON.stringify(out));
-  record("hub large pet run: two jets on a large pup and four centred on the crocodile", out.belted && out.fitted, JSON.stringify(out));
+  record("hub large pet run: two jets on a large pup with a clear waist and four centred on the crocodile", out.belted && out.clear && out.fitted, JSON.stringify(out));
   const g = out.gait;
   record("hub large pet run: a crocodile keeps pace, rounds a corner and settles with bounded turns, cadence and sway",
     g.follows && g.turn > 0 && g.turn < 0.08 && g.bend > 0 && g.bend < 0.07 && g.beat > 3 && g.beat < 5 && g.lateral < 0.02, JSON.stringify(g));
