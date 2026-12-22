@@ -43849,7 +43849,7 @@ scene("poker", { label: "live top up", query: "character=portlandhodl", opts: { 
 scene("poker", { label: "live leaderboard", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerBoardStep] });
 scene("poker", { label: "live claim", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerClaimStep(false)] });
 scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
-  name:"Sovereign journey", why:"playthrough: board from the terrace, try the brake, ride to the foundry and earn a shift stamp",
+  name:"Sovereign journey", why:"playthrough: board from the terrace, try the brake, clip fixes to the cord, pull it to each ending, ride to the foundry and earn a shift stamp",
   run:async b=>{
     const result=await b.evaluate(`(() => {
       const d=BL.scenes.poker.debug,a=d.pilot.player,p=a.root.position,j=d.poker.journey,R=BL.pokerRailway,O=R.origin;
@@ -43864,6 +43864,15 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       const cold=BL.pokerJourney.create(null,null,true,a,d.pilot,d.crew,d.hud,d.poker.audio,()=>[]);
       const waits=!cold.near() && !cold.use();
       cold.dispose();
+      // A ticket saved before the cord keeps everything on it. Clips no car could have set come off.
+      const load=v=>{
+        localStorage.setItem("obl.den.sovereign.1",JSON.stringify(v));
+        const c=BL.pokerJourney.create(null,null,true,a,d.pilot,d.crew,d.hud,d.poker.audio,()=>[]),t=c.ticket;
+        c.dispose();localStorage.removeItem("obl.den.sovereign.1");return t;
+      };
+      const old=load({first:900000,rides:3,brakes:2,seals:5,fix:3,badges:513,supper:4}),odd=load({seals:5,clips:[7,1,"x",9,11,99,-1,1.5],end:9});
+      const kept=old.first===900000 && old.rides===3 && old.seals===5 && old.fix===3 && old.badges===513 && old.supper===4 &&
+        old.end===0 && old.clips.join()===Array(12).fill(0).join() && odd.seals===5 && odd.end===0 && odd.clips.join()==="0,1,0,0,11,0,0,0,0,0,0,0";
       // Start inside the casino looking through the terrace doorway, then
       // cross the threshold and return without approaching the boarding gate.
       p.x=15.5;p.y=a.baseY;p.z=0;d.pilot.resetCamera();d.pilot.turnToward(R.edge,1.4,0);
@@ -43884,13 +43893,13 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       };
       try{advance(6);}finally{renderer.render=render;}
       const doorway=j.profile.exterior && !j.profile.cabins;
-      // Sweep the longest train through both portals with the brake on.
-      // Visible cars must form one chain, even on the first red-car frame.
+      // Sweep the train through both portals with the brake on.
+      // Visible cars must form one chain.
       const {move,train,links}=j.stock;
-      let coupled=train.length===R.cars.length+4 && links.length===train.length-1;
+      let coupled=train.length===R.cars.length && links.length===train.length-1;
       const seenLinks=new Set();
       for(let distance=0;distance<=R.circuit;distance+=2){
-        move(distance,0,1,4,false,0);
+        move(distance,0,1,false);
         let prior=-1;
         for(let i=0;i<train.length;i++){
           const n=train[i],link=links[i-1];
@@ -43915,7 +43924,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       // Ada asks for a fix first. The ticket carries it, the saved ticket keeps it, and it can be changed.
       const asked=j.near()==="GET TICKET";
       act();press("Cut the military");
-      const saved=()=>JSON.parse(localStorage.getItem("obl.den.sovereign.1")).fix;
+      const saved=(key="fix")=>JSON.parse(localStorage.getItem("obl.den.sovereign.1"))[key];
       let ownFix=asked && saved()===1 && !!document.querySelector('dialog.rail-ticket[open] .rail-punches .mine')?.textContent.includes("5");
       press("Close");advance(.1);ownFix=ownFix && j.near()==="MY TICKET";
       act();press("Change my fix");press("Pay it off");ownFix=ownFix && saved()===5;
@@ -43957,12 +43966,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       p.x=R.edge+11.8;p.z=O-4.8;advance(.25);ownFix=ownFix && j.near()==="BOARD";
       p.x=R.edge+8;p.z=O-3;advance(.25);act();press("The Night Edition · Lyn Alden");
       const issue=document.querySelector('dialog.rail-ticket[data-page="edition"][open]');
-      const rates=[25,50,100].every(amount=>{
-        press("$"+amount);
-        const selected=issue.querySelectorAll('button[aria-pressed="true"]');
-        return selected.length===1 && selected[0].value===String(amount) &&
-          issue.querySelector("output").textContent.includes("from $2 to $"+(2+amount/25)+".");
-      });
+      const paper=issue.querySelector("a").href==="https://www.lynalden.com/september-2024-newsletter/" && issue.querySelectorAll("details a").length===4;
       press("Close");
       p.x=R.edge+10;p.y=a.baseY;p.z=O-2;advance(.25);
       // Board facing away from the arch with a shoulder still turned
@@ -44008,7 +44012,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       BL.scenes.poker.liveGeometry(retained);
       const ready=[...retained].filter(g=>g.imageSurface?.rect?.[2]===108 && g.imageSurface.rect[3]===43).length===5 &&
         [...retained].filter(g=>g.imageSurface?.rect?.[2]===62.04 && g.imageSurface.rect[3]===43).length===5;
-      const saloon=train[12].geometry!==train[11].geometry && train[12].geometry!==train[13].geometry &&
+      const saloon=train[12].geometry!==train[11].geometry &&
         BL.scenes.poker.floorName==="The Sovereign" && BL.scenes.poker.floorPlaces().at(-1).z===R.tailZ;
       // A return walk must restore the nearby doorway signs, without
       // submitting the entire train's hidden lettering in either direction.
@@ -44070,32 +44074,23 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       }
       p.x=R.cab;p.z=1;advance(.1);
       act();press("Pull emergency brake");advance(.2);
-      // Skip the cinematic while the brake is still resetting. The bill must
-      // already be available, and replacing one decision must undo its cost.
+      // Skip the cinematic. One pull has one answer, and the cab gives it at once.
       const ticket=()=>document.querySelector("dialog.rail-ticket[open]");
       const reading=()=>ticket().querySelector("output").textContent;
-      act();press("Trace the bill to Treasury");press("Borrow $4");
-      const loan=ticket().textContent.includes("Debt $104");
-      press("Use the meal budget");
-      const cut=ticket().textContent.includes("Debt $100") && !ticket().textContent.includes("Debt $104");
+      act();
+      const fine=ticket().textContent.includes("It’s the load") && j.ticket.brakes===1 && ![...ticket().querySelectorAll("button")].some(n=>/Treasury|interest|budget|rate shocks/i.test(n.textContent));
       press("Close");act();press("Talk to Coal");press("Take the two chits");press("Dining car · 10");advance(.1);
       press("Keep the chits and look for one more");press("See Gil · 7");press("Borrow one · repay two");
       press("Dining car · 10");press("Collect the hot bowl");press("Back to Coal");press("Tell him what the crew owes");
       press("Close");advance(.1);
       const fed=j.ticket.supper===7 && !!(j.ticket.badges&16384) && a.root.visible;
-      act();press("Compare rate shocks");
+      act();
       const adjust=(i,value)=>{
         const s=ticket().querySelectorAll("input")[i];s.value=value;s.dispatchEvent(new Event("input"));
       };
-      const fixed=ticket().textContent.includes("Treasury ($) 100") && ticket().textContent.includes("Mortgage ($) 0") &&
-        ticket().textContent.includes("Treasury pays $4 more") && ticket().textContent.includes("Homeowner pays $0 more");
-      adjust(0,25);adjust(1,100);
-      const flipped=ticket().textContent.includes("Treasury pays $1 more") && ticket().textContent.includes("Homeowner pays $4 more");
-      press("Back to car");
-      const timing=fixed && flipped && ticket().textContent.includes("Renewing $100");
       press("Night ledger · 0/11");press("1  U.S. Treasury");
       // A rebuilt car offers no ticket until its question has been tried.
-      const offered=()=>[...ticket().querySelectorAll("button")].some(n=>!n.hidden && n.textContent==="Punch ticket");
+      const offered=()=>[...ticket().querySelectorAll("button")].some(n=>!n.hidden && n.textContent==="Clip it to the cord");
       const refused=j.ticket.seals===0 && !offered();
       const tell=words=>{if(!reading().includes(words))throw Error("Expected "+words+" in "+reading());};
       const fixes={
@@ -44161,21 +44156,61 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
           adjust(0,.5);press("Lock it in");adjust(0,9);
           if(offered())throw Error("Car 5 must take every token off");
           adjust(0,10);tell("$1.03 trillion");press("Cancel two half-built ships");tell("still sends a bill");
+        },
+        9(){
+          adjust(0,90);press("Lock it in");tell("$72. You said $90.");
+          adjust(0,2);tell("$82 of today");
+          if(offered())throw Error("Car 10 must let prices rise");
+          adjust(0,6);tell("$56 of today");tell("The bill always gets paid");
+        },
+        10(){
+          adjust(0,3);press("Lock it in");tell("3.125. You said 3.");
+          press("Push it");tell("Bolted");press("Pull it");
+          if(offered())throw Error("Car 11 must try every way to move it");
+          press("Call a vote");tell("does not fix a government");
         }
       };
-      const actions=[
-        [],[],[],[],[],[],[],[],[],["Walk to tail","Buy plate","Buy plate"],["+1 minute","+1 block"]
-      ];
-      for(let i=0;i<actions.length;i++){
-        if(fixes[i])fixes[i]();
-        else press("Punch ticket");
+      // What hangs on the cord is what each machine was left at, not where it finished.
+      const setting={5:1,6:-3,8:14};
+      for(let i=0;i<11;i++){
+        fixes[i]();
         if(j.ticket.seals!==(1<<i)-1)throw Error("Early punch in car "+(i+1));
-        for(const label of actions[i])press(label);
-        press("Punch ticket");
+        if(i+1 in setting)adjust(0,setting[i+1]);
+        press(i+1 in setting?"Clip it to the cord":"Leave it");
         press(i===10?"Last car":"Next car");advance(.1);
       }
+      const hung=saved("clips").join()==="0,0,0,0,0,2,1,0,15,0,0,0" && j.ticket.clips.join()===saved("clips").join();
       const solved=j.ticket.seals===2047 && !!(j.ticket.badges&4096) && Math.abs(p.z-R.tailZ)<.1 &&
         ticket().querySelector("h3").textContent==="Bitcoin";
+      // Pull the cord to each ending. The sum and the vote are read out apart, and the ride can be cut short.
+      const pullCord=()=>{
+        press("Pull the cord");press("Pull the cord");advance(1);
+        const early=ticket().dataset.page==="run" && /Fiscal 20/.test(ticket().textContent);
+        advance(20);
+        return early && ticket().dataset.page==="result"?ticket().querySelector("h3").textContent:"";
+      };
+      const stop=pullCord(),card=ticket().textContent;
+      const stoppedRide=stop==="Stopped, 5 votes of 9" && saved("end")===3 && !!(j.ticket.badges&512) &&
+        card.includes("pay it off") && card.includes("$25.3") && card.includes("not investment advice") && card.includes("$56 trillion");
+      press("Close");
+      const rides=[];
+      for(const [car,value] of [[5,10],[0,0]]){
+        j.ticket.clips.fill(0);if(car)j.ticket.clips[car]=value+1;
+        act();rides.push(pullCord()+" "+saved("end"));press("Close");
+      }
+      act();press("Pull the cord");press("Pull the cord");advance(.5);press("Skip ahead");advance(.1);
+      const skipped=ticket().querySelector("h3").textContent==="Still rolling";
+      press("Ride again");advance(.1);
+      const again=j.aboard && p.z<2 && !!ticket().textContent.includes("red handle");
+      // The express calls at six cars and at the one that tests the visitor's own fix.
+      press("Express ride · 6 cars");
+      const calls=[];
+      for(let i=0;i<8 && ticket().dataset.page==="machine";i++){
+        calls.push(Math.round(p.z/R.pitch));
+        press([...ticket().querySelectorAll("button")].some(n=>n.textContent==="Last car")?"Last car":"Next car");advance(.1);
+      }
+      const express=calls.join()==="1,2,5,6,9" && Math.round(p.z/R.pitch)===12;
+      const ending=stoppedRide && rides.join()==="Held, 3 votes of 9 2,Still rolling 1" && skipped && again;
       press("Open suitcase 6102");press("1933");advance(.1);
       const locked=j.open && !(j.ticket.badges&128);
       press("2009");advance(.1);act();press("Inspect Genesis computer");advance(.1);press("Close");
@@ -44188,14 +44223,10 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       const last=reading().includes("6,929,999") && reading().includes("1 sat");
       press("Advance to fees only");
       const fees=reading().includes("6,930,000") && reading().includes("0 sats");
-      press("Finish the journey");press("Another dollar borrowed");
-      const interest=reading().includes("same $100");
-      press("Another dollar of yearly interest");press("The loan tripled");
-      const principal=reading().includes("stayed at 50");
-      press("The rate rose from 2% to 6%");press("Yes, with more work");
+      press("Finish the journey");press("Yes, with more work");
       const retry=ticket().lastElementChild.hidden;
       press("No, nodes would reject the block");
-      const remembered=reading().includes("meal allowance") && !ticket().lastElementChild.hidden;
+      const remembered=reading().includes("Bitcoin’s subsidy") && !ticket().lastElementChild.hidden;
       press("Test the Bitcoin thesis");press("Yes, scarcity guarantees a gain");
       const priceRetry=reading().includes("no exchange rate") && ticket().lastElementChild.hidden;
       press("No, the dollar price can fall");
@@ -44244,25 +44275,22 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       try { j.step(.05,Math.ceil(now/4000)*4000+3500,false,true,false); }
       finally { audio.rail=rail; }
       const spatial=cues.length===1 && cues[0]>R.edge+32;
-      // A passenger at each detent sends the same renewal to a spectator.
+      // Another visitor's pull is heard from the cab once, and is never written on this ticket.
       // A walk down the centre line must not operate the brake.
       const peer={zone:BL.net.state.zone,x:R.cab,z:-1.92},peers=BL.net.remotes;
       let shared=true;
       peers.set("rail-observer",peer);
+      const pulls=[];
+      audio.rail=(kind,x)=>{if(kind===1 && x===R.cab)pulls.push(x);};
       try{
         let at=now+60000;
-        j.step(.2,at,false,true,false);
-        const priorCars=j.interestCars;
-        j.step(.2,at+6000,false,true,false);
-        shared=j.interestCars===priorCars;
-        for(const [x,count] of [[.12,1],[.24,2],[.36,4]]){
-          peer.x=R.cab+x;at+=20000;
-          j.step(.2,at,false,true,false);j.step(.2,at+5300,false,true,false);
-          shared=shared && j.interestCars===count && j.ticket.brakes===1;
-          peer.x=R.cab;j.step(.2,at+6000,false,true,false);
-        }
-      }finally{peers.delete("rail-observer");}
-      return {ownFix,clearPanorama,bodyVisible,unarmedNotch,saloon,shared,waits,doorway,packed,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,rates,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,loan,cut,reject,allow,last,fees,interest,principal,retry,remembered,timing,priceRisk,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
+        j.step(.2,at,false,true,false);j.step(.2,at+6000,false,true,false);
+        shared=pulls.length===0;
+        peer.x=R.cab+.36;at+=20000;
+        j.step(.2,at,false,true,false);j.step(.2,at+1000,false,true,false);
+        shared=shared && pulls.length===1 && j.ticket.brakes===1;
+      }finally{peers.delete("rail-observer");audio.rail=rail;}
+      return {ownFix,clearPanorama,bodyVisible,unarmedNotch,saloon,shared,waits,doorway,packed,coupled,backInside,mining,lounge,detail,railwayPasses,isolated,ready,sight,smooth,restored,calmExit,tripped,dazed,upright,windows,lanes,paper,kept,transferSafe,gate,stopped,crossed,continuous,pivoted,aligned,walked:platformSteps>10 && cabSteps>10,cabSafe,boarded,spatial,fine,hung,ending,express,reject,allow,last,fees,retry,remembered,priceRisk,noSubsidy,paidFees,bounded,fed,locked,unlocked,refused,solved,rehearsal,cancelled,landed,visible,returned,paid:j.ticket.shifts===1 && j.ticket.brakes===1,once,closed:!j.open};
     })()`);
     record("Station 21: price renewals, board, serve supper, open Genesis, punch eleven exhibits, disembark, rehearse, a full shift, brake and one stamp per block",Object.values(result).every(Boolean),JSON.stringify(result));
   }
@@ -65575,10 +65603,39 @@ const pokerLedgerChecks = (BL) => {
   record("Sovereign car 1: whatever order the chutes are filled in, 54 tokens go out, none twice, and the short chutes are 20 short between them",
     pours.length === 3 && pours.every(r => r.left === 0 && sum(r.given) === 54 && r.given.every((n, i) => n <= wants[i]) && wants[2] <= 10) &&
     pours[2].given[2] === wants[2] && pours[0].given[0] === wants[0] && D.pour([]).left === 54 && D.pour([0]).left === 54 - wants[0], JSON.stringify(pours));
-  // The dialog's own $50bn steps: taxes and cuts alone, with no friend aboard, can still win the vote.
-  const now = D.budget([0, 0, 0, 0]), step = Math.ceil(now.gap / 50) * 50, won = D.budget([step - 500, -500, 0, 0]);
-  record("Sovereign budget: opens on the ledger's year, its gap is the two totals' difference, and taxes and cuts alone can close it with 35 support",
-    now.receipts === Math.round(L.receipts) && now.outlays === Math.round(L.outlays) && now.gap === now.outlays - now.receipts && won.gap <= 0 && won.support >= 35 && won.balanced, JSON.stringify({ now, won }));
+  // The Bureau of Labor Statistics' all-items index for November 2016 and November 2026, typed in again.
+  const P = L.prices, plates = P ? [2, 4, 6].map(rate => Math.round(P.buys(rate))) : [];
+  record("Sovereign car 10: ten years of rising prices leave $100 buying what the published index says, and $82, $68 or $56 of today's food at 2, 4 or 6%",
+    !!P && P.then === 241.353 && P.now === 336.04 && Math.round(P.kept()) === 72 && plates.join() === "82,68,56" && P.buys(0) === 100, JSON.stringify(plates));
+  // The cord: what the clips on the ticket do to ten years, and what car 9's nine members make of them.
+  const hang = pairs => { const clips = Array(12).fill(0); for (const [car, v] of Object.entries(pairs)) clips[car] = v + 1; return clips; };
+  const pull = (pairs, helpers, path) => D.cord(hang(pairs), helpers, path), same = (x, y) => Math.abs(x - y) < 1e-6;
+  const bare = D.cord ? pull({}) : null, road = [];
+  if (bare) pull({ 5: 10 }, 0, road);
+  record("Sovereign cord: an empty cord is CBO's ten years, no military borrows $11.1 trillion of the $25.3, and the year-by-year debt ends where the sum does",
+    !!bare && same(bare.borrowed, base.borrowed) && bare.mark === "rolling" && !bare.asks && Math.round(base.borrowed / 100) === 253 && Math.round(pull({ 5: 10 }).borrowed / 100) === 111 &&
+    pull({ 5: 10 }).mark === "held" && road.length === 10 && same(road[9], pull({ 5: 10 }).debt), bare && JSON.stringify({ bare, road }));
+  const idle = bare ? [2, 7, 9, 10, 11].filter(car => !same(pull({ [car]: 0 }).borrowed, base.borrowed)) : [0];
+  record("Sovereign cord: the clips that move nothing move nothing, and every one that saves or costs money moves the sum its own way",
+    !idle.length && [{ 1: 0 }, { 3: 0 }, { 3: 1 }, { 3: 2 }, { 4: 10 }, { 5: 5 }, { 6: 4 }, { 8: 10 }].every(c => pull(c).borrowed < base.borrowed) && pull({ 6: 8 }).borrowed > base.borrowed &&
+    pull({ 3: 2 }).borrowed > pull({ 3: 1 }).borrowed, JSON.stringify(idle));
+  const mixes = [];
+  if (bare) for (let sec = -1; sec < 3; sec++) for (let h = 0; h <= 30; h += 10) for (let m = 0; m <= 10; m += 2) for (let r = 0; r <= 12; r += 2) for (let tx = 0; tx <= 20; tx += 5) {
+    const c = { 4: h, 5: m, 6: r, 8: tx }; if (sec >= 0) c[3] = sec; mixes.push(pull(c));
+  }
+  const share = (mark, passed) => mixes.filter(d => d.mark === mark && passed === (d.yes >= 5)).length / mixes.length;
+  record("Sovereign cord: all three endings can be reached and lost, and stopping the train with the votes is possible but rare",
+    mixes.length > 2000 && ["rolling", "held", "stopped"].every(mark => share(mark, false) > .02) && share("stopped", true) > 0 && share("stopped", true) < .02,
+    JSON.stringify(["rolling", "held", "stopped"].map(mark => [mark, share(mark, true), share(mark, false)])));
+  const lost = bare && pull({ 5: 10, 8: 20 }), helped = bare && pull({ 5: 10, 8: 20 }, 2);
+  record("Sovereign cord: losing the vote never changes the arithmetic, and each friend on a footplate brings one vote, to nine at most",
+    !!lost && lost.asks && lost.yes < 5 && helped.yes === lost.yes + 2 && helped.borrowed === lost.borrowed && helped.mark === lost.mark && pull({ 5: 1 }, 2).yes <= 9, JSON.stringify({ lost, helped }));
+  record("Sovereign cord: every clip has a name, the ticket's own answer names its fix, and a clip outside its car's range is taken off",
+    !!D.clips && Array.from({ length: 11 }, (_, i) => i + 1).every(car => D.clips[car].name(D.clips[car].max).length > 5) &&
+    D.stamps.every(([name], i) => D.answer(i + 1, Array(12).fill(0)).toLowerCase().includes(name.toLowerCase()) && D.answer(i + 1, Array(12).fill(0)).includes("25.3")) &&
+    D.answer(1, hang({ 5: 10 })).includes("$11.1") && D.unclip([9, 1, 1, 9, 11, -4, 99, 1, 1.5, "x", 1]).join() === "0,1,1,0,11,0,0,1,0,0,1,0", D.unclip && D.unclip([9, 1, 1, 9, 11, -4, 99, 1, 1.5, "x", 1]).join());
+  record("Sovereign express: six cars, or seven with the visitor's own fix, in order, ending at the cord",
+    !!D.express && D.express(0).join() === "1,2,5,6,9,12" && D.express(1).join() === "1,2,5,6,9,12" && D.express(2).join() === "1,2,4,5,6,9,12" && D.express(3).join() === "1,2,5,6,8,9,12", D.express && D.express(3).join());
 };
 // The Ember Den's chips (poker-chips.js, #957), on the unit tier's `BL`: every stack, bet and pot in denominations that
 // add up to the rules' numbers through whole hands, every chip inside its zone and on the felt in every stacking style at

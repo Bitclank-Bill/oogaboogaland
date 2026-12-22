@@ -29,7 +29,9 @@
     {title:"Treasury · Auction results",url:"https://fiscaldata.treasury.gov/datasets/treasury-securities-auctions-data/",date:"October 2025 to September 2026"},
     {title:"Pew Research Center · Spending bills on time",url:"https://www.pewresearch.org/short-reads/2025/10/01/congress-has-long-struggled-to-pass-spending-bills-on-time/",date:"1 October 2025"},
     {title:"White House budget office · Surpluses and deficits, table 1.1",url:"https://www.whitehouse.gov/omb/information-resources/budget/historical-tables/",date:"April 2026"},
-    {title:"Lyn Alden · Why nothing stops this fiscal train",url:"https://www.lynalden.com/september-2024-newsletter/",date:"8 September 2024"}
+    {title:"Lyn Alden · Why nothing stops this fiscal train",url:"https://www.lynalden.com/september-2024-newsletter/",date:"8 September 2024"},
+    {title:"Bureau of Labor Statistics · Consumer prices, all items",url:"https://data.bls.gov/timeseries/CUUR0000SA0",date:"November 2026"},
+    {title:"Bitcoin Core · The halving interval and block spacing",url:"https://github.com/bitcoin/bitcoin/blob/master/src/kernel/chainparams.cpp",date:"December 2026"}
   ];
   // The economy's size, from Treasury's and CBO's shares of it: this year, then as CBO projects 2036.
   const economy=32500,economy2036=46700;
@@ -76,6 +78,8 @@
   const yieldAt=price=>100*(100/price-1),renewAt=rate=>notes.due[0][0]*(rate-notes.due[0][1])/100;
   // Budget years since 1977 when every spending bill was law on time, and the last run of surpluses.
   const congress={years:50,onTime:[1977,1989,1995,1997],surpluses:[[1998,69.27],[1999,125.61],[2000,236.241],[2001,128.236]]};
+  // The consumer price index in November 2016 and November 2026, and what $100 still buys after ten years of rises.
+  const prices={then:241.353,now:336.04,buys:rate=>100/(1+rate/100)**10,kept:()=>100*prices.then/prices.now};
   // $100bn tokens. Whole ones first, then the largest remainders, so the lines always make the total.
   const tokens=()=>{
     const total=Math.round(outlays/100),taxes=Math.round(receipts/100);
@@ -85,20 +89,23 @@
     return {receipts:taxes,outlays:total,borrowed:total-taxes,lines:parts};
   };
   // Ten years of one fix, held throughout: taxes up by a fraction, spending cut by an amount a year, rates moved by
-  // points, or spending growing at another pace. It leaves out what the fix does to the economy.
-  const decade=({tax=0,cut=0,rates=0,growth=GROWTH.spending})=>{
+  // points, a yearly cut that starts by itself when Social Security’s fund runs out in 2034, or spending growing at
+  // another pace. It leaves out what the fix does to the economy. `path` takes the debt at the end of each year.
+  const decade=({tax=0,cut=0,rates=0,late=0,growth=GROWTH.spending,path=null})=>{
     let income=receipts*(1+tax),spend=Math.max(0,outlays-interest-cut),owed=debt,rate=interest/32000;
     let borrowed=0,bill=0,gap=0;
     for(let year=0;year<10;year++){
       rate+=(NEW_RATE+rates/100-rate)*ROLL;
-      income*=1+GROWTH.receipts;spend*=1+growth;
+      income*=1+GROWTH.receipts;spend*=1+growth;late*=1+growth;
+      if(year===7)spend=Math.max(0,spend-late);
       bill=rate*(owed+.5*Math.max(0,owed && spend-income));
       gap=spend+bill-income;borrowed+=gap;owed=Math.max(0,owed+gap);
+      if(path)path[year]=owed;
     }
     const share=owed/economy2036;
     // Stopped is no new borrowing by the tenth year. Held is a debt no larger beside the economy than today's.
     return {borrowed,deficit:gap,interest:bill,receipts:income,outlays:spend+bill,debt:owed,share,
       mark:gap<=0?"stopped":share<=debt/economy?"held":"rolling"};
   };
-  BL.pokerLedger={year:2026,closed:"30 September 2026",receipts,outlays,deficit:outlays-receipts,debt,economy,stops,hold,rates,notes,lines,sources,security,medicare,flat,incomeTax,slump,fed,auctions,yieldAt,renewAt,congress,tokens,rolled,decade};
+  BL.pokerLedger={year:2026,closed:"30 September 2026",receipts,outlays,deficit:outlays-receipts,debt,economy,stops,hold,rates,notes,lines,sources,security,medicare,flat,incomeTax,slump,fed,auctions,yieldAt,renewAt,congress,prices,tokens,rolled,decade};
 })();

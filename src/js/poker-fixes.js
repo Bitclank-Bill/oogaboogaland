@@ -589,6 +589,74 @@
       }
     };
   };
+  // Car 10. A $100 note that never changes, and the five plates of supper it buys today.
+  const menu=(stage,k)=>{
+    const p=[box(0,1.15,-.12,3.2,.26,.44,wood),box(0,1.29,-.12,3.24,.03,.48,gold),box(-.7,2.03,-.14,1.8,.04,.34,wood),box(-.7,2.055,-.14,1.84,.014,.37,gold)];
+    for(const x of [-1.56,.16])p.push(beam(x,1.3,-.26,x,2.8,-.26,.035,gold));
+    add(stage,mesh(...p));
+    add(stage,panel(3.12,.2,1024,66,(c,W,H)=>{
+      c.fillStyle="#0c161a";c.fillRect(0,0,W,H);c.strokeStyle=gold;c.lineWidth=3;c.strokeRect(2,2,W-4,H-4);
+      c.textAlign="center";c.textBaseline="middle";c.fillStyle="#ffe7b5";c.font="bold 34px Georgia,serif";
+      c.fillText("WHAT $100 BUYS",W*.28,H/2);c.fillText("YOUR NOTE",W*.8,H/2);
+    },false,1),0,1.17,.12);
+    add(stage,panel(1.06,.5,384,181,(c,W,H)=>{
+      c.fillStyle="#d9e4c4";c.fillRect(0,0,W,H);c.strokeStyle="#2c6a4c";c.lineWidth=8;c.strokeRect(10,10,W-20,H-20);
+      c.beginPath();c.arc(W/2,H/2,58,0,2*pi);c.lineWidth=4;c.stroke();
+      c.textAlign="center";c.textBaseline="middle";c.fillStyle="#1d4f38";c.font="bold 60px Georgia,serif";c.fillText("$100",W/2,H/2+3);
+      c.font="bold 30px Georgia,serif";for(const x of [46,W-46])for(const y of [36,H-34])c.fillText("100",x,y);
+    },false,1),.94,1.66,-.02);
+    const price=R.board(stage,.94,2.42,-.02,0,1.16,.6,"$20.00","A PLATE TODAY");
+    const plateful=mesh(drum(0,0,0,.155,.022,porcelain,.7,18),drum(0,.022,0,.1,.05,"#8c4a24",.7,14),drum(-.03,.07,.02,.045,.035,amber,.8,10),drum(.04,.07,-.02,.035,.03,jade,.8,10));
+    const plates=[];
+    for(let n=0;n<5;n++)plates.push(add(stage,plateful,-1.27+n%3*.56,n<3?1.31:2.07,-.1));
+    let rate=0,count=5;
+    const pose=()=>{for(let n=0;n<5;n++){const s=1.6*BL.math.clamp(count-n,0,1);plates[n].visible=s>.03;plates[n].scale.x=plates[n].scale.y=plates[n].scale.z=s;}};
+    const set=v=>{
+      rate=v;
+      price(v?"$"+(2000/L.prices.buys(v)).toFixed(2):"$20.00",v?"A PLATE IN "+(L.year+10):"A PLATE TODAY");
+    };
+    return {
+      clear(){set(0);},set,
+      snap(){count=L.prices.buys(rate)/20;pose();},
+      animate(dt,t,calm){count+=(L.prices.buys(rate)/20-count)*ease(dt,5,calm);pose();}
+    };
+  };
+  // Car 11. A throttle nobody can move, and blocks that keep coming whatever is done to it.
+  // Fifty coins a block, halved four times by block 840,000.
+  const reward=50/2**4;
+  const throttle=(stage,k)=>{
+    const p=[box(0,1.15,-.12,3.2,.26,.44,wood),box(0,1.29,-.12,3.24,.03,.48,gold),plate(0,1.42,-.12,.27,.2,brass),plate(0,1.42,.08,.17,.05,iron),
+      box(0,2.5,-.14,3.1,.04,.3,iron),box(0,2.53,.01,3.14,.03,.03,gold)];
+    for(let n=-3;n<=3;n++){const a=pi/2-n*.24;p.push(beam(.76*Math.cos(a),1.42+.76*Math.sin(a),-.2,.84*Math.cos(a),1.42+.84*Math.sin(a),-.2,.03,n?gold:porcelain,.8));}
+    // The bolt through the quadrant that holds the handle upright.
+    for(const s of [-1,1])p.push(box(s*.14,1.86,.12,.07,.16,.12,iron),box(s*.14,1.86,.19,.045,.05,.03,gold));
+    add(stage,mesh(...p));
+    add(stage,panel(3.12,.2,1024,66,(c,W,H)=>{
+      c.fillStyle="#0c161a";c.fillRect(0,0,W,H);c.strokeStyle=gold;c.lineWidth=3;c.strokeRect(2,2,W-4,H-4);
+      c.textAlign="center";c.textBaseline="middle";c.fillStyle="#ffe7b5";c.font="bold 32px Georgia,serif";
+      c.fillText("FEWER NEW COINS",W*.2,H/2);c.fillText("MORE NEW COINS",W*.8,H/2);
+    },false,1),0,1.17,.12);
+    const lever=add(stage,mesh(box(0,.36,0,.055,.72,.05,brass),plate(0,.76,-.03,.1,.12,jade),plate(0,.76,.09,.05,.02,"#ffd9b0")),0,1.42,.12);
+    // One strip of blocks, sliding by a block's length and starting over.
+    const strip=[];
+    for(let n=0;n<6;n++){const x=n*.44-1.32;strip.push(box(x,0,0,.3,.24,.2,amber,.8),box(x,0,.105,.24,.18,.012,ink),box(x,0,.113,.13,.035,.01,"#ffe7b5",1),box(x+.24,0,0,.2,.05,.05,gold));}
+    const blocks=add(stage,mesh(...strip),0,2.68,-.1);
+    const pip=mesh(plate(0,0,0,.05,.035,"#7ff0ee",1)),pips=[];
+    for(const s of [-1,1])for(let n=0;n<9;n++)if((n<5)===(s<0))pips.push(add(stage,pip,s*1.36-s*(n%5)*.17,1.5,.02));
+    let strain=0,way=1,voted=false,run=0;
+    const pose=()=>{
+      lever.rotation.z=-way*.05*strain*(1+.5*Math.sin(run*46));
+      blocks.position.x=run*.11%1*.44;
+      for(const n of pips)n.visible=voted;
+    };
+    return {
+      clear(){strain=0;voted=false;},
+      shove(side){way=side;strain=1;},
+      vote(){voted=true;strain=1;},
+      snap(){strain=0;pose();},
+      animate(dt,t,calm){if(!calm)run+=dt;strain-=strain*ease(dt,3,calm);pose();}
+    };
+  };
   // What each beat says and asks. `ui` is the control strip in poker-journey.js.
   const playChutes=(ui,m)=>{
     let said=5;
@@ -666,7 +734,7 @@
       ui.clear();ui.say("Each token is a tenth of the military. Take them off and watch the gauge.");
       let cancel=null;
       const show=n=>{
-        m.take(n);ui.gauge(left(n),said*1000);ui.label("$"+(left(n)/1000).toFixed(2)+"T BORROWED");
+        m.take(n);ui.clip(n);ui.gauge(left(n),said*1000);ui.label("$"+(left(n)/1000).toFixed(2)+"T BORROWED");
         if(cancel)cancel.disabled=n<10;
         if(n<10){ui.tell("MODEL",n+" of 10 gone. Still borrowing "+money(left(n))+" a year.");return;}
         ui.finish("MODEL","No military at all, and we still borrow "+money(left(10))+". You said "+trillions(said)+". That is HOLD, not STOP. The train keeps rolling.");
@@ -692,13 +760,13 @@
         m.year(n);ui.gauge(L.deficit);ui.label(year+" · "+ratio.toFixed(1)+" WORKERS EACH");
         if(n===last && !keys.length){
           keys.push(ui.key("Raise the tax",()=>{
-            m.choose("raise");ui.gauge(less(S.raise()));ui.label("TAX UP A THIRD");
+            m.choose("raise");ui.clip(0);ui.gauge(less(S.raise()));ui.label("TAX UP A THIRD");
             ui.tell("MODEL","The tax goes from "+S.rate+"% of pay to "+(S.rate+S.points).toFixed(2)+"%. Washington still borrows "+money(less(S.raise()))+".");
           }),ui.key("Trim benefits",()=>{
-            m.choose("trim");ui.gauge(less(S.trim()));ui.label("BENEFITS CUT TODAY");
+            m.choose("trim");ui.clip(1);ui.gauge(less(S.trim()));ui.label("BENEFITS CUT TODAY");
             ui.tell("MODEL","Every benefit shrinks "+(S.share*100).toFixed(1)+"%, starting today. Washington still borrows "+money(less(S.trim()))+".");
           }),ui.key("Do nothing",()=>{
-            m.choose("wait");ui.gauge(less(S.wait()));ui.label("BENEFITS CUT IN "+S.workers[last][0]);ui.thud();
+            m.choose("wait");ui.clip(2);ui.gauge(less(S.wait()));ui.label("BENEFITS CUT IN "+S.workers[last][0]);ui.thud();
             ui.finish("MODEL","From "+S.workers[last][0]+" the tax covers about "+Math.round(S.covers*100)+"%. Every benefit shrinks "+trimmed+"%. Leaving it alone is a cut with a date on it.");
           }));
         }
@@ -717,7 +785,7 @@
       ui.clear();ui.say("Now the gauge. Trim everything Washington spends on health, Medicare included.");
       ui.slide("Health spending trimmed, percent",0,30,1,0,v=>{
         const owed=L.deficit-HEALTH*v/100;
-        m.trim(v/100);ui.gauge(owed);ui.label("$"+(owed/1000).toFixed(2)+"T BORROWED");
+        m.trim(v/100);ui.clip(v);ui.gauge(owed);ui.label("$"+(owed/1000).toFixed(2)+"T BORROWED");
         if(v<10)ui.tell("MODEL",v+"% trimmed. Still borrowing "+money(owed)+" a year.");
         else ui.finish("MODEL",v+"% trimmed, and Washington still borrows "+money(owed)+". Next year the bill grows again. Waste is real. It is also somebody’s income.");
       },v=>v+"%");
@@ -746,7 +814,7 @@
       ui.clear();ui.say("Raise every federal tax together. Then see what the market does.");
       const show=()=>{
         const owed=L.deficit-L.receipts*up/100+(fell?L.slump(up/100):0);
-        m.raise(up,fell);ui.gauge(owed,said*1000);ui.label("$"+(owed/1000).toFixed(2)+"T BORROWED");
+        m.raise(up,fell);ui.clip(up);ui.gauge(owed,said*1000);ui.label("$"+(owed/1000).toFixed(2)+"T BORROWED");
         if(bell)bell.disabled=up<10 && !fell;
         if(fell)ui.finish("MODEL","Income tax falls "+fall+"%, as it did in 2023. Washington borrows "+money(owed)+". It helps, but the tax take rides on the market.");
         else ui.tell("MODEL","Taxes up "+up+"%. Still borrowing "+money(owed)+" a year."+(up===10?" You said "+trillions(said)+".":""));
@@ -770,7 +838,7 @@
       ui.clear();ui.say("Move every rate Washington pays. Can you rest both needles in the green?");
       ui.slide("Points added to every rate",-3,3,.5,0,v=>{
         const {owed}=BL.pokerDispatch.rates(v),bn=Math.round(Math.abs(L.debt*v/100));
-        m.set(v);ui.gauge(owed);ui.label("$"+(owed/1000).toFixed(2)+"T BORROWED");
+        m.set(v);ui.clip(v*2+6);ui.gauge(owed);ui.label("$"+(owed/1000).toFixed(2)+"T BORROWED");
         low=low || v<=-1;high=high || v>=1;
         if(low && high){
           ui.finish("VIEW","No setting rests both needles. When the debt is this big, the Fed’s brake is wired to the throttle.");
@@ -846,7 +914,41 @@
     ui.slide("Budgets on time",0,books.years,1,said,v=>{said=v;ui.tell("",v+" of "+books.years);},v=>v+" budgets");
     ui.key("Lock it in",()=>{draft();ui.tell("FACT","Four. You said "+said+". The last was "+books.onTime[3]+".");});
   };
-  const [results,,statement,average,,,security,shortfall,ratios,medicare,receipts,fell,fed,sale,late,surplus,alden]=L.sources;
+  const playMenu=(ui,m)=>{
+    const P=L.prices,cash=v=>"$"+v;
+    let said=100;
+    const age=()=>{
+      ui.clear();ui.say("The menu ages ten years. Your $100 note does not. How fast do prices rise?");
+      ui.slide("Prices rise each year, percent",0,10,1,0,v=>{
+        const left=Math.round(P.buys(v));
+        m.set(v);ui.clip(v);ui.label(v?"$100 BUYS $"+left+" OF SUPPER":"FIVE PLATES");
+        if(v<4)ui.tell("MODEL",v?"At "+v+"% a year, $100 buys $"+left+" of today’s food.":"No rise. $100 still buys five plates.");
+        else ui.finish("VIEW","At "+v+"%, $100 buys $"+left+" of today’s food. The bill always gets paid: in tax, in cuts, or in what your money buys.");
+      },v=>v+"% a year");
+    };
+    ui.say("$100 today. How much would the same shopping have cost ten years ago?");
+    ui.slide("Ten years ago, in dollars",40,100,1,said,v=>{said=v;ui.tell("",cash(v));},cash);
+    ui.key("Lock it in",()=>{age();ui.tell("FACT",cash(Math.round(P.kept()))+". You said "+cash(said)+".");});
+  };
+  const playThrottle=(ui,m)=>{
+    let said=6;
+    const coins=v=>v+" BTC",tried=new Set();
+    const grab=()=>{
+      ui.clear();ui.say("This throttle sets how much new bitcoin each block brings. Move it.");
+      const shove=(name,run,words)=>ui.key(name,()=>{
+        run();ui.thud();ui.label("STILL "+reward+" BTC");tried.add(name);
+        if(tried.size<3)ui.tell("MODEL",words);
+        else ui.finish("FACT","It will not move. That fixes how many coins there are. It does not fix a government’s budget, or bitcoin’s price.");
+      });
+      shove("Push it",()=>m.shove(1),"Bolted. Ten minutes or so later, the next block brings "+reward+" again.");
+      shove("Pull it",()=>m.shove(-1),"Bolted that way too. Blocks keep arriving, about ten minutes apart.");
+      shove("Call a vote",()=>m.vote(),"Nine to nothing in favor. Every computer checking the rules still turns down a bigger reward.");
+    };
+    ui.say("Every new block still brings new bitcoin. How many?");
+    ui.slide("New bitcoin in each block",0,10,.125,said,v=>{said=v;ui.tell("",coins(v));},coins);
+    ui.key("Lock it in",()=>{grab();ui.tell("FACT",reward+". You said "+said+". It halves every 210,000 blocks, about four years.");});
+  };
+  const [results,,statement,average,outlook,,security,shortfall,ratios,medicare,receipts,fell,fed,sale,late,surplus,alden,prices,core]=L.sources;
   const fixes={
     1:{question:"What if we just spent what we take in?",plate:"SPEND WHAT WE TAKE IN?",build:chutes,play:playChutes,
       evidence:[["FACT","Receipts, spending and borrowing for fiscal "+L.year+", rounded to $100 billion tokens.",results],
@@ -868,7 +970,7 @@
     5:{question:"What if we just cut the military?",plate:"CUT THE MILITARY?",build:fleet,play:playFleet,
       evidence:[["FACT","National defense spending and borrowing, fiscal "+L.year+".",results],
         ["MODEL","The cut is taken straight off that year’s borrowing. It leaves out what it would do to jobs, taxes and growth."],
-        ["MODEL","HOLD is about "+money(L.hold)+" a year. Borrow that much and the debt grows no faster than CBO expects the economy to.",L.sources[4]]]},
+        ["MODEL","HOLD is about "+money(L.hold)+" a year. Borrow that much and the debt grows no faster than CBO expects the economy to.",outlook]]},
     6:{question:"What if we just lowered rates?",plate:"LOWER RATES?",build:brake,play:playBrake,
       evidence:[["FACT","The Fed raised its target range to "+L.fed[0]+" to "+L.fed[1]+"% and said inflation remains elevated.",fed],
         ["MODEL","The change lands on all $"+(L.debt/1000).toFixed(1)+" trillion at once. In life it arrives as old loans are renewed, as in car 2. The Fed sets one short rate, not all of them."],
@@ -888,7 +990,16 @@
       evidence:[["FACT","Individual income tax fell from $2.63 trillion in fiscal 2022 to $2.18 trillion in 2023.",receipts],
         ["FACT","Treasury put that down mostly to smaller capital gains, with tax credit claims and delayed deadlines adding to it.",fell],
         ["MODEL","Every tax brings in the same share more, and nobody changes what they do. The fall is 2023’s, applied to fiscal "+L.year+"’s income tax."],
-        ["MODEL","The share price bars are our drawing."]]}
+        ["MODEL","The share price bars are our drawing."]]},
+    10:{question:"So who pays?",plate:"WHO PAYS?",build:menu,play:playMenu,
+      evidence:[["FACT","Prices for all city shoppers, November 2016 to November 2026. They rose about "+(100*((L.prices.now/L.prices.then)**.1-1)).toFixed(1)+"% a year.",prices],
+        ["MODEL","The note sits in a drawer. In a savings account it would earn interest."],
+        ["MODEL","The cord’s sum leaves rising prices out. They lift taxes, spending and the interest lenders ask for, all at once."],
+        ["VIEW","When a government will not raise tax or cut spending, Lyn Alden expects the currency to give way.",alden]]},
+    11:{question:"What if nobody could touch the throttle?",plate:"HANDS OFF?",build:throttle,play:playThrottle,
+      evidence:[["FACT","New bitcoin halves every 210,000 blocks, and the network aims for ten minutes a block. The last halving, at block 840,000, set it to "+reward+".",core],
+        ["MODEL","The bolt and the vote are ours. Changing the rule would take the people who run Bitcoin’s computers choosing new software."],
+        ["VIEW","A fixed supply is a rule about coins. Governments that owe dollars still owe them, and bitcoin’s price can fall."]]}
   };
   BL.pokerFixes={fixes,kit,gauge,turns,slips};
 })();

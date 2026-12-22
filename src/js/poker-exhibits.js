@@ -3,49 +3,11 @@
 (() => {
   "use strict";
   const BL=window.BL,M=BL.models,R=BL.pokerRailway,F=BL.pokerFixes.fixes,pi=Math.PI;
-  const {mesh,box,beam,ring,drum,add,panel,board,gold,copper,iron,cream,glass,red,wood}=R;
+  const {mesh,box,beam,drum,add,panel,board,gold,copper,iron,cream,wood}=R;
   const ink="#10161e",walnut="#412127",brass="#c99049",porcelain="#f5e7c8",amber="#ffae47";
-  // The popular fixes ask their own question (poker-fixes.js).
-  const cases=[null,
-    [F[1].question],
-    [F[2].question],
-    [F[3].question],
-    [F[4].question],
-    [F[5].question],
-    [F[6].question],
-    [F[7].question],
-    [F[8].question],
-    [F[9].question],
-    ["Supper prices","At $2 a meal, $6 bought three plates. Walk to the tail and spend the same $6 at the new price.","At $3 each you served two. Your $6 bought one fewer meal. A menu alone cannot measure U.S. inflation."],
-    ["The block clock","A minute passes in Washington. Which hand waits for proof of work? Advance a minute, then add a simulated block.","The middle hand counts blocks. Bitcoin’s subsidy halves every 210,000 blocks regardless of U.S. debt."]
-  ];
-  // The cabinet animates from the same balances the visitor can spend.
-  const controls=(i,root,button,change)=>{
-    let paint;
-    const key=(name,run)=>{
-      const b=button(name,()=>{run();paint();});root.append(b);return b;
-    };
-    if(i===10){
-      let price=2,n=0;
-      const tail=key("Walk to tail",()=>price=3),serve=key("Buy plate",()=>n++);
-      paint=()=>{
-        tail.disabled=price===3;serve.disabled=price===2 || n===2;
-        change(n,n+" SERVED","$"+price+" per plate · $"+(6-price*n)+" left · "+n+" served",n===2,price===2?"Visit the tail first.":"Buy another meal.");
-      };
-    }else{
-      let minutes=0,blocks=0;
-      const time=key("+1 minute",()=>minutes++),tick=key("+1 block",()=>blocks++);
-      paint=()=>{
-        tick.disabled=!minutes || !!blocks;time.disabled=!!minutes;
-        change(minutes,blocks+" BLOCK",minutes+" min · "+blocks+" simulated blocks · "+(blocks?"Middle moved":"Middle waiting"),!!blocks,"Move the time hand first.",blocks);
-      };
-    }
-    paint();
-  };
   const palette=["#153345","#185047","#512634","#293e65","#10525b","#173454","#513259",
     "#1f4749","#692f2f","#332456","#70283b","#112e4a","#2d223b"];
   const sealMask=(1<<11)-1;
-  const solved=[0,0,0,0,0,0,0,0,0,0,2,1];
   const turn=(g,x,y,z,a)=>M.moved(M.turnedZ(g,a),x,y,z);
   const plate=(x,y,z,r,d,c)=>M.moved(M.turnedX(drum(0,0,0,r,d,c,.57,20),pi/2),x,y,z);
   // Deep enamel, engine-turned guilloché and a fine stamped maker's border.
@@ -101,63 +63,19 @@
   };
   // Each case faces the aisle. Local +z points at the glass, local y=1 is the shelf.
   const fit=(car,i,kit)=>{
-    const data=cases[i],stage=add(car,null,-4.09,0,0,pi/2),p=[],parts=[];
+    const stage=add(car,null,-4.09,0,0,pi/2),{plate:name,build}=F[i];
     add(stage,kit.frame);add(stage,enamel(palette[i]),0,2,-.371);
     add(stage,kit.relief,0,2,.502);
-    const read=board(stage,0,.46,.482,0,1.78,.58,data[0].toUpperCase());
-    const seal=add(stage,kit.seal,F[i]?1.45:0,F[i]?3.36:2.76,F[i]?.4:-.25);
-    if(F[i]){
-      const {plate:name,build}=F[i],gauge=BL.pokerFixes.gauge(stage,kit.fix),machine=build(stage,kit.fix);
-      let stamped=false;
-      const label=words=>read(name,words);
-      const reset=punched=>{
-        stamped=punched;seal.visible=stamped;machine.clear();machine.snap();gauge.set(BL.pokerLedger.deficit);gauge.snap();
-        label(punched?"TICKET PUNCHED":"TAKE A GUESS");
-      };
-      return {machine,gauge,label,reset,update(dt,t,h,calm){machine.animate(dt,t,calm);gauge.update(dt,t,calm);},
-        stamp(){stamped=seal.visible=true;},get stamped(){return stamped;}};
-    }
-    const piece=(g,x,y,z)=>{const n=add(stage,g,x,y,z);parts.push(n);return n;};
-    let animate;
-    if(i===10){
-      for(let j=0;j<3;j++){
-        const x=j-1;
-        p.push(drum(x,1,.03,.13,.5,brass),drum(x,1.44,.03,.46,.08,porcelain),drum(x,1.52,.03,.412,.032,gold),
-          drum(x,1.58,.03,.28,.15,red),drum(x,1.73,.03,.22,.06,cream),drum(x,1.79,.03,.12,.067,amber));
-        piece(mesh(M.lathe({profile:[[.43,0],[.4,.11],[.31,.26],[.15,.34],[0,.34]],segments:16,color:brass,emissive:.54}),
-          drum(0,.35,0,.084,.087,gold),drum(0,.016,0,.44,.037,gold),drum(0,.279,0,.261,.023,cream)),x,1.58,.03);
-      }
-      animate=v=>{for(let j=0;j<3;j++)parts[j].position.y=1.55+.67*BL.math.clamp(v-j,0,1);};
-    }else{
-      for(let j=0;j<3;j++){
-        const x=j-1;
-        add(stage,kit.face,x,1.94,0);
-        piece(kit.hand,x,1.94,.056);
-        p.push(box(x,1.29,0,.64,.065,.24,brass),drum(x,1.31,-.046,.123,.264,brass),
-          ring(x,1.94,-.014,.453,.031,gold),plate(x,1.94,.067,.042,.038,brass));
-        for(const d of [-1,1])p.push(beam(x+d*.23,1.31,0,x+d*.302,1.626,0,.048,copper));
-      }
-      animate=(v,t,h)=>{for(let j=0;j<3;j++){
-        parts[j].rotation.z=j===1?-(aux<0?h*pi/30:aux*1.3):-(aux<0?t:v*2)*(j===0?1:.53);
-        parts[j].glow=j===1 && aux===1?2:1;
-      }};
-    }
-    if(p.length)add(stage,mesh(...p));
-    let index=0,value=index,stamped=false,aux=0;
-    const update=(dt,t,h,calm)=>{
-      value=calm?index:value+(index-value)*(1-Math.exp(-8*dt));
-      animate(value,t,h);
-    };
-    const set=(k,label,extra=0)=>{
-      index=k;aux=extra;
-      read(data[0].toUpperCase(),label);
-    };
+    const read=board(stage,0,.46,.482,0,1.78,.58,name);
+    const seal=add(stage,kit.seal,1.45,3.36,.4),gauge=BL.pokerFixes.gauge(stage,kit.fix),machine=build(stage,kit.fix);
+    let stamped=false;
+    const label=words=>read(name,words);
     const reset=punched=>{
-      stamped=punched;seal.visible=stamped;
-      set(punched?solved[i]:0,punched?"TICKET PUNCHED":"",i===11?-1:0);
-      value=index;
+      stamped=punched;seal.visible=stamped;machine.clear();machine.snap();gauge.set(BL.pokerLedger.deficit);gauge.snap();
+      label(punched?"TICKET PUNCHED":"TAKE A GUESS");
     };
-    return {set,reset,update,get stamped(){return stamped;}};
+    return {machine,gauge,label,reset,update(dt,t,calm){machine.animate(dt,t,calm);gauge.update(dt,t,calm);},
+      stamp(){stamped=seal.visible=true;},get stamped(){return stamped;}};
   };
-  BL.pokerExhibits={cases,controls,palette,sealMask,fit,casework};
+  BL.pokerExhibits={palette,sealMask,fit,casework};
 })();

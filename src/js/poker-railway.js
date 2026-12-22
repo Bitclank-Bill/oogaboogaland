@@ -481,10 +481,11 @@
     pose(0,true);
     return {root:a.root,pose,grip:a.grip};
   };
-  // Reset the whole express in the mountain, after the longest possible
-  // tail has passed the back of the bore. No car wraps independently.
-  const portalZ=109,hiddenArc=152,maxCars=cars.length+4;
-  const circuit=2*hiddenArc+(maxCars-1)*pitch,period=102,speed=circuit/period,trackX=z=>17+.003*z*z;
+  // Reset the whole express in the mountain, after its tail has passed the
+  // back of the bore. No car wraps independently. The spare four lengths
+  // keep the timetable everybody's room already runs to.
+  const portalZ=109,hiddenArc=152;
+  const circuit=2*hiddenArc+(cars.length+3)*pitch,period=102,speed=circuit/period,trackX=z=>17+.003*z*z;
   // Arc length on the parabolic viaduct. Two Newton steps are enough
   // over this circuit, even at the far end of either tunnel.
   const lengthAt=z=>.5*(z*Math.sqrt(1+.000036*z*z)+Math.asinh(.006*z)/.006);
@@ -1365,16 +1366,8 @@
         }
       }
     }
-    const body=mesh(...underframe,...coach),train=[loco],links=[],windows=[],flares=[];
+    const body=mesh(...underframe,...coach),train=[loco],links=[],windows=[];
     const hitch=coupling(false,lite),gangway=coupling(true,lite);yield;
-    const cladding=[];
-    for(const s of [-1,1]){
-      cladding.push(box(s*1.747,1.55,0,.02,.92,7.14,"#b12027",.63));
-      for(const y of [1.14,1.96])cladding.push(box(s*1.767,y,0,.03,.044,7.15,gold));
-      for(let k=-3;k<=3;k++)cladding.push(box(s*1.772,1.55,k*1.17,.033,.84,.031,copper));
-    }
-    const crimson=mesh(...cladding),spark=spill(2.19,1.52);
-    spark.imageSurface.blend="add";yield;
     body.tintedMetal=.38;
     const panes=[compartments(9),compartments(6)],wash=spill(13.6,3.76),pulse=[];
     wash.imageSurface.blend="add";yield;
@@ -1427,9 +1420,9 @@
     const saloon=mesh(...observation),dial=medal(1.28,true),bitcoin=medal(.78);
     saloon.tintedMetal=.42;
     yield;
-    for(let i=1;i<maxCars;i++){
+    for(let i=1;i<cars.length;i++){
       links.push(add(root,i===1?hitch:gangway));
-      const last=i===cars.length-1,interest=i>=cars.length;
+      const last=i===cars.length-1;
       const n=add(root,last?saloon:body);n.scale.z=pitch/10;train.push(n);
       const car=add(n,null);car.scale.z=10/pitch;
       bogie(car,truck,-base,half);bogie(car,truck,base,half);
@@ -1446,16 +1439,8 @@
         windows.push(pane);
       }
       pulse.push(add(n,wash,-1.84,3.02,0,-pi/2));
-      if(interest){
-        add(n,crimson);flares.push(add(n,spark,-1.8,1.08,-4.91,-pi/2));
-      }
-      if(interest){
-        const label=board(n,-1.81,1.55,0,-pi/2,6.42,1.34,"+ $1  /  YEAR","INTEREST  "+(i-cars.length+1),"#ffb258");
-        add(n,label.face.geometry,1.81,1.55,0,pi/2);
-      }else{
-        const plate=coachPlate(i,last);
-        for(const s of [-1,1])add(n,plate,s*1.81,last?1.47:1.56,0,s*pi/2).glow=1.17;
-      }
+      const plate=coachPlate(i,last);
+      for(const s of [-1,1])add(n,plate,s*1.81,last?1.47:1.56,0,s*pi/2).glow=1.17;
     }
     // Shattered amber glints on the basin, clipped by its walkable piers.
     const glints=[],reflections=[],vents=[],embers=[];
@@ -1473,17 +1458,16 @@
     for(let i=0;i<(lite?5:14);i++){steam.push(add(root,plume));sparks.push(add(loco,fleck));}
     const jets=[];
     for(let i=0;i<(lite?4:10);i++)jets.push(add(loco,plume));
-    const move=(distance,t,brake,extra,calm,impact=-1,age=-1,open=0)=>{
+    const move=(distance,t,brake,calm,age=-1,open=0)=>{
       door.position.z=3.1-2.47*open;
       // Arc length already accounts for braking. With travel toward -Z,
       // negative rotation about X cancels that motion at the rail head.
       const front=hiddenArc-((distance+hiddenArc-62)%circuit+circuit)%circuit;
       const headZ=trackZ(front),spin=-front/driverRadius;
       for(let i=0;i<train.length;i++){
-        // Braking acts on the whole train. The red coaches are coupled
-        // from their first visible frame, including during the cutaway.
+        // Braking acts on the whole train.
         const n=train[i],z=i?trackZ(front+i*pitch):headZ;
-        n.visible=Math.abs(z)<portalZ+bore+6 && i<cars.length+extra;
+        n.visible=Math.abs(z)<portalZ+bore+6;
         if(i)links[i-1].visible=n.visible && train[i-1].visible;
         if(i)reflections[i-1].visible=n.visible && Math.abs(z)>11 && Math.abs(z)<portalZ;
         if(!n.visible)continue;
@@ -1499,12 +1483,6 @@
           glint.glow=.61+.19*Math.cos(t*4+i)+wave*1.84;
           pulse[i-1].visible=wave>0;pulse[i-1].glow=wave*2.74;
           windows[2*i-2].glow=windows[2*i-1].glow=1+wave*2.6;
-          if(i>=cars.length){
-            const unit=i-cars.length;
-            const flash=impact<0?0:Math.max(0,1-Math.abs(impact-1-(unit+1)/1.55)*3);
-            flares[unit].glow=flash*4;
-            if(flash>0){pulse[i-1].visible=true;pulse[i-1].glow=flash*1.12;}
-          }
         }
         n.position.x=trackX(z);n.position.y=4.1;n.position.z=z;n.rotation.y=Math.atan(.006*z);
         // Curvature of the parabola at this car. Offset the pivot from
@@ -1693,8 +1671,7 @@
       }
     };
   };
-  // A two-ink engraving for the station broadsheet and the reader's copy.
-  // Each crimson coach represents one extra dollar of annual interest.
+  // A two-ink engraving for the station broadsheet. The crimson coaches are the load.
   const vignette=(c,count)=>{
     const ink="#282126",paper="#f7e5bf";
     c.fillStyle=ink;c.fillRect(0,79,480,2);
@@ -1717,7 +1694,7 @@
       c.fillStyle="#862f21";c.fillRect(x,30,76,33);c.fillRect(x-3,26,82,3);
       c.fillStyle=ink;c.fillRect(x-5,61,86,4);
       for(let k=0;k<2;k++)wheel(x+13+50*k,7);
-      c.fillStyle=paper;c.textAlign="center";c.font="bold 26px Georgia,serif";c.fillText("$1",x+38,54);
+      c.fillStyle=paper;c.textAlign="center";c.font="bold 26px Georgia,serif";c.fillText("IOU",x+38,54);
     }
   };
   // The conductor hauls a loose runner sideways. Draw the two gold
@@ -2183,5 +2160,5 @@
       for(let i=0;i<2;i++)stock.clockHands[i].rotation.z=hands[i].rotation.z;
     }};
   };
-  BL.pokerRailway={distantValley,build,vignette,alpine,dock,edge,cab,origin,stationBank,shift,engines,cars,pitch,tailZ,aisle,circuit,period,speed,trackZ,fir,hallBays,hallWidth,clerestory,waiting,stationSeats,seats,seatedAt,bench,readingTable,seatShade,mesh,add,board,carpet,medal,spill,floorPanel,panel,arch,clerk,box,beam,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream};
+  BL.pokerRailway={distantValley,build,alpine,dock,edge,cab,origin,stationBank,shift,engines,cars,pitch,tailZ,aisle,circuit,period,speed,trackZ,fir,hallBays,hallWidth,clerestory,waiting,stationSeats,seats,seatedAt,bench,readingTable,seatShade,mesh,add,board,carpet,medal,spill,floorPanel,panel,arch,clerk,box,beam,ring,drum,iron,blue,copper,gold,wood,red,glass,fire,cream};
 })();
