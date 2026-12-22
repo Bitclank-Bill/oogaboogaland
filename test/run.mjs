@@ -23159,15 +23159,22 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
       for (let i = 0; i < 6; i++) stride(0);
       airLegs = quiet && z > launchZ + 1 && lion.pet.z > z && !even(pet) && !even(lion.pet);
       driver.stop();
-      // Returning from solo flight omits the pet pose, even if the pilot still wears the pack.
       rec.body = rec.login = "getfoxy"; rec.jet = 5; rec.jetFuel = .6;
       rec.visual = new Int16Array(BL.crew.VISUAL_SIZE); rec.visualBody = true; rec.visualAt = BL.net.serverNow();
-      rec.visual[17] = 1300; rec.pet = [rec.x, 2, rec.z, 0, 0];
+      rec.visual[17] = 1300; rec.visual[22] = 100; rec.y = 3; rec.pet = [rec.x, 2, rec.z, 0, 0];
       observer.update(dt);
       const small = observer.body(id).pet, flying = small.remoteFlight && small.pack.visible && small.flame.visible;
-      rec.pet = null; rec.visual[17] = 0; rec.jet = 1;
+      // The pet coasts, then walks while the pilot is still hovering. Take off again before returning.
+      rec.jet = 3; rec.pet[0] += .5; rec.pet[1] = 1; observer.update(dt);
+      const coast = even(small) && !small.flame.visible;
+      rec.visual[22] = 0; rec.pet[0] += .5; rec.pet[1] = 0; observer.update(dt);
+      const walking = !even(small) && small.remoteFlight;
+      rec.visual[22] = 100; rec.jet = 5; rec.pet[0] += .5; rec.pet[1] = 1; observer.update(dt);
+      const relaunched = even(small) && small.flame.visible;
+      // Return to the grounded pilot. Returning to an airborne pilot can light the ordinary follower pack.
+      rec.pet = null; rec.visual[17] = rec.visual[22] = 0; rec.jet = 1; rec.y = 0;
       observer.update(dt);
-      remoteReturn = flying && !small.remoteFlight && !small.remote && !small.flame.visible;
+      remoteReturn = flying && coast && walking && relaunched && !small.remoteAir && !small.remoteFlight && !small.remote && !small.flame.visible;
     } finally { BL.net.remotes.delete(id); observer.dispose(); }
     return { riding, gait, circled, resumed, maxStep, stayedDown, climbed, descended, flies, fitted, belted, rides, broad, sprinting, speed, sprint, maxGap, foreSwing, walking, caughtByRunning, easedToWalk, graceBeforeSnap, gaveItTime,
       snappedSafely, relocated, smallUnchanged: !small.pet.running, leglessUnchanged: !legless.pet.running, remoteSprint, remoteWalk, remoteGap, remoteReturn, airLegs };
@@ -23188,7 +23195,7 @@ const hubLargePetRun = { name: "hub large pet run", why: "rule: large ground pet
     out.caughtByRunning && out.easedToWalk && out.graceBeforeSnap && out.gaveItTime && out.snappedSafely && out.relocated && out.smallUnchanged && out.leglessUnchanged, JSON.stringify(out));
   record("hub large pet run: an observer sees the run and return to walking from sampled remote poses alone",
     out.remoteSprint && out.remoteWalk && out.remoteGap < 3 && out.airLegs, JSON.stringify(out));
-  record("hub large pet run: ending solo flight clears the observer’s pet flight state and flame",
+  record("hub large pet run: an observer sees solo flight, walking under a hovering owner and a clean return",
     out.remoteReturn, JSON.stringify(out));
 } };
 const hubPetRides = { name: "hub pet rides", why: "regression: a dog leaving a body at rest hopped to the lying body's heel spot, landed on the cloth and stood stuck at its edge, on the owner's page and every other", run: async (b) => {
@@ -40407,10 +40414,13 @@ const studioPlaces = { name: "studio places", why: "playthrough: the studio is w
     step(1); tap("j"); step(.4); key(" "); step(.7);
     const p = c.pet, y = c.root.position.y, fuel = c.jetFuel;
     tap("p"); key("w"); step(.5); key("w", false);
+    const aloft = () => BL.crew.visualState(c)[22] === 100 && p.reptile.legs.every(l => !l.hip.quaternion && !l.knee.quaternion && !l.foot.quaternion);
+    const lifted = aloft();
     const parked = !!p.solo?.flight && p.drive[1] > c.hop && c.hop > 1 && c.root.position.y === y
       && c.jetFuel < fuel && p.flame.visible && c.jet.flame.visible
       && p.pack.jetFuel.visible && p.pack.jetFuel.scale.y === c.jet.node.jetFuel.scale.y;
-    key(" ", false); step(.3);
+    key(" ", false); key("d"); step(.3); key("d", false);
+    const coast = aloft() && p.solo.hop > 0;
     const idle = c.jetFuel;
     step(.2);
     const hover = c.jetFuel < idle && c.root.position.y === y && !p.flame.visible;
@@ -40421,8 +40431,11 @@ const studioPlaces = { name: "studio places", why: "playthrough: the studio is w
       && !p.pack.jetFuel.visible && !c.jet.node.jetFuel.visible;
     step(3);
     const held = !c.hop && p.solo?.hop === 0 && !c.jetFuel && !note.hidden && note.textContent.includes("Return to Ooga");
+    const phase = p.reptile.phase;
+    key("w"); step(.2); key("w", false);
+    const walking = BL.crew.visualState(c)[22] === 0 && p.reptile.phase > phase && p.reptile.legs.every(l => l.hip.quaternion);
     note.click(); step(.2);
-    return { parked, hover, resumed, falling, held, returned: !p.drive && note.hidden };
+    return { parked, lifted, coast, hover, resumed, falling, held, walking, returned: !p.drive && note.hidden };
   })()`);
   record("studio places: a small pet shares hover fuel, falls with the pilot at empty and keeps control until return",
     Object.values(shared).every(Boolean), JSON.stringify(shared));
