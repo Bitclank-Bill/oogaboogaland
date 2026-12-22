@@ -183,7 +183,7 @@ changes. Try a normal approach, action and exit as well as any direct preview.
 | Rowboat, ship’s wheel, tower cannon, ship gun and arcade rail | Check movement with the seat, aiming over nearby obstacles and where the feet land on exit. |
 
 **Try both lengths on the articulated apple.** Press B in the studio, hub or
-lab. The standing eye reaches 1.71 m, about 12 cm below a six-foot crown.
+lab. The standing eye reaches 1.71 m, about 12 cm below the 1.83 m crown.
 Walk, sprint and reverse the growth in first person. The view should follow
 the eyes through the change and stay at chair height if you toggle while
 seated. Check the hip joints from the side and watch the shoes roll from

@@ -1425,7 +1425,7 @@
       return;
     }
     loungeChair={x:p.x,z:p.z,node:chair};
-    const front=BL.models.deepBody(avatar) || BL.crew.appleRig(avatar) ? .5 : 0;
+    const front=BL.models.deepBody(avatar) || BL.crew.shellRig(avatar) ? .5 : 0;
     p.x=x+Math.cos(chair.rotation.y)*front;p.z=z-Math.sin(chair.rotation.y)*front;p.y=BL.pokerModels.SEAT_TOP+(avatar.parts.shinR ? .08 : BL.pokerModels.SIT_HIP)*avatar.traits.height;avatar.root.rotation.y=chair.rotation.y+Math.PI/2;
     pilot.controls.reset();BL.pokerModels.sitPose(avatar, true);
     const tabletop=salons.heirlooms.near(chapelPoint(p),seatedReach);

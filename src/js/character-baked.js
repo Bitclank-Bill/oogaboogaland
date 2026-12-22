@@ -88,20 +88,56 @@
     };
     return { out, uint, raw, deltas, floats, palette };
   };
+  // Bound every count before allocating. The pack is made by OBL, and must describe
+  // a body that still fits the JSON budget after expanding all shared prefixes.
+  const PACK_BYTES = 2 * LIMITS.bytes;
+  const invalidPack = () => { throw new Error("character: invalid pack"); };
   const reader = (b) => {
     let at = 0;
-    const uint = () => { let n = 0, m = 1, c; do { c = b[at++]; n += (c & 127) * m; m *= 128; } while (c > 127); return n; };
-    const raw = (n) => { if (at + n > b.length) throw new Error("character: short pack"); return b.subarray(at, at += n); };
-    const deltas = (list) => { for (let i = 0, last = 0; i < list.length; i++) { const z = uint(); list[i] = last += z % 2 ? -(z + 1) / 2 : z / 2; } };
-    const floats = (v) => {
-      for (let k = 0; k < 3; k++) {
-        const list = new Float32Array(uint()), o = bytesOf(list);
-        for (let j = 0; j < 4; j++) for (let i = j; i < o.length; i += 4) o[i] = b[at++];
-        for (let i = k, n = 0; i < v.length; i += 3) { const d = uint(); v[i] = list[d ? n - d : n++]; }
+    const uint = (max) => {
+      let n = 0;
+      for (let shift = 0; shift <= 21 && at < b.length; shift += 7) {
+        const c = b[at++];
+        n += (c & 127) << shift;
+        if (n > max) invalidPack();
+        if (c < 128) {
+          if (shift && !c) invalidPack();
+          return n;
+        }
+      }
+      invalidPack();
+    };
+    const raw = (n) => { if (n > b.length - at) invalidPack(); return b.subarray(at, at += n); };
+    const deltas = (list, vertices) => {
+      for (let i = 0, last = 0; i < list.length; i++) {
+        const z = uint(vertices * 2);
+        last += z % 2 ? -(z + 1) / 2 : z / 2;
+        if (last < 0 || last >= vertices) invalidPack();
+        list[i] = last;
       }
     };
-    const palette = (o, size) => { const list = raw(uint() * size); for (let i = 0; i < o.length; i += size) { const k = uint() * size; o.set(list.subarray(k, k + size), i); } };
-    return { uint, raw, deltas, floats, palette };
+    const floats = (v) => {
+      for (let k = 0; k < 3; k++) {
+        const count = uint(v.length / 3), bytes = raw(count * 4);
+        const list = new Float32Array(count), o = bytesOf(list);
+        for (let j = 0, p = 0; j < 4; j++) for (let i = j; i < o.length; i += 4) o[i] = bytes[p++];
+        let n = 0;
+        for (let i = k; i < v.length; i += 3) {
+          const d = uint(n);
+          if (!d && n === count) invalidPack();
+          v[i] = list[d ? n - d : n++];
+        }
+        if (n !== count) invalidPack();
+      }
+    };
+    const palette = (o, size) => {
+      const count = uint(o.length / size), list = raw(count * size);
+      for (let i = 0; i < o.length; i += size) {
+        const k = uint(count - 1) * size;
+        o.set(list.subarray(k, k + size), i);
+      }
+    };
+    return { uint, raw, deltas, floats, palette, done: () => at === b.length };
   };
   const pack = (data) => {
     const w = writer(), meshes = data.geometries.map((x) => Object.fromEntries(Object.entries(ARRAYS).filter(([k]) => x[k] !== undefined).map(([k, Type]) => [k, fromBase64(x[k], Type)])));
@@ -133,33 +169,122 @@
     return JSON.stringify(unpack(packed)) === JSON.stringify(data) ? packed : null;
   };
   const unpack = (packed) => {
-    const r = reader(packed), data = JSON.parse(new TextDecoder().decode(r.raw(r.uint()))), meshes = [];
+    if (packed.length > PACK_BYTES) invalidPack();
+    const r = reader(packed), header = r.raw(r.uint(LIMITS.bytes)), meshes = [];
+    const data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(header));
+    if (!Array.isArray(data?.geometries) || data.geometries.length > LIMITS.geometries) invalidPack();
+    let points = 0, surfaces = 0, bytes = header.length;
+    // A zero placeholder becomes a quoted base64 string.
+    const encoded = size => 1 + 4 * Math.ceil(size / 3);
     for (const x of data.geometries) {
-      const from = r.uint(), o = meshes[from - 1], verts = from && r.uint(), faces = from && r.uint(), index = from && r.uint();
-      const m = { verts: new Float32Array(r.uint()), sizes: new Uint8Array(r.uint()), index: new Uint32Array(r.uint()) };
-      m.colors = new Uint8Array(m.sizes.length * 3);
-      if (from) { m.verts.set(o.verts.subarray(0, verts)); m.sizes.set(o.sizes.subarray(0, faces)); m.index.set(o.index.subarray(0, index)); m.colors.set(o.colors.subarray(0, faces * 3)); }
-      r.floats(m.verts.subarray(verts)); m.sizes.set(r.raw(m.sizes.length - faces), faces); r.deltas(m.index.subarray(index)); r.palette(m.colors.subarray(faces * 3), 3);
-      if (x.emissive !== undefined) { m.emissive = new Float64Array(m.sizes.length); r.palette(bytesOf(m.emissive), 8); }
-      if (x.normals !== undefined) { m.normals = new Float32Array(m.verts.length); r.floats(m.normals); }
+      if (!plain(x) || x.verts !== 0 || x.sizes !== 0 || x.index !== 0 || x.colors !== 0
+        || x.emissive !== undefined && x.emissive !== 0 || x.normals !== undefined && x.normals !== 0) invalidPack();
+      const from = r.uint(meshes.length), o = meshes[from - 1];
+      const verts = from && r.uint(o.verts.length), faces = from && r.uint(o.sizes.length), index = from && r.uint(o.index.length);
+      const v = r.uint((LIMITS.verts - points) * 3), f = r.uint(LIMITS.faces - surfaces), i = r.uint(f * LIMITS.faceVerts);
+      if (v % 3 || verts % 3 || verts > v || faces > f || index > i || i < 3 * f) invalidPack();
+      points += v / 3; surfaces += f;
+      bytes += encoded(v * 4) + encoded(f) + encoded(i * 4) + encoded(f * 3);
+      if (x.emissive !== undefined) bytes += encoded(f * 8);
+      if (x.normals !== undefined) bytes += encoded(v * 4);
+      if (bytes > LIMITS.bytes) invalidPack();
+      const m = { verts: new Float32Array(v), sizes: new Uint8Array(f), index: new Uint32Array(i), colors: new Uint8Array(f * 3) };
+      if (from) {
+        m.verts.set(o.verts.subarray(0, verts)); m.sizes.set(o.sizes.subarray(0, faces));
+        m.index.set(o.index.subarray(0, index)); m.colors.set(o.colors.subarray(0, faces * 3));
+      }
+      r.floats(m.verts.subarray(verts)); m.sizes.set(r.raw(f - faces), faces);
+      let corners = 0;
+      for (let j = 0; j < f; j++) {
+        if (j === faces && corners !== index || m.sizes[j] < 3 || m.sizes[j] > LIMITS.faceVerts) invalidPack();
+        corners += m.sizes[j];
+      }
+      if (corners !== i || faces === f && index !== i) invalidPack();
+      r.deltas(m.index.subarray(index), v / 3); r.palette(m.colors.subarray(faces * 3), 3);
+      if (x.emissive !== undefined) { m.emissive = new Float64Array(f); r.palette(bytesOf(m.emissive), 8); }
+      if (x.normals !== undefined) { m.normals = new Float32Array(v); r.floats(m.normals); }
       for (const k of Object.keys(ARRAYS)) if (x[k] !== undefined) x[k] = toBase64(m[k]);
       meshes.push(m);
     }
+    if (!r.done()) invalidPack();
     return data;
   };
-  // A published file, from its packed copy where this browser can open one, else its JSON, which the Worker sends at the
-  // packed address too for a file with no packed copy. The caller validates it.
-  const read = async (packedUrl, url) => {
-    const get = (from, accept) => fetch(from, { credentials: "same-origin", headers: { accept }, signal: AbortSignal.timeout(15000) });
+  // Count actual bytes even for chunked replies. Keep one growing buffer, cancel on overflow.
+  const bounded = async (stream, limit) => {
+    const reader = stream.getReader();
+    let bytes = new Uint8Array(Math.min(limit, 16384)), used = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return bytes.subarray(0, used);
+        if (used + value.length > limit) {
+          await reader.cancel();
+          throw new Error("character: oversized response");
+        }
+        if (used + value.length > bytes.length) {
+          const larger = new Uint8Array(Math.min(limit, Math.max(used + value.length, bytes.length * 2)));
+          larger.set(bytes); bytes = larger;
+        }
+        bytes.set(value, used); used += value.length;
+      }
+    } finally { reader.releaseLock(); }
+  };
+  const readText = async (reply, limit) => new TextDecoder("utf-8", { fatal: true }).decode(await bounded(reply.body, limit));
+  // The Worker hashes the canonical JSON, never its gzip or wire representation.
+  // A former handle belongs here only with its confirmed old or current login.
+  const verified = async (data, expected, digest) => {
+    const cost = {};
+    if (validate(data, LIMITS, cost)) return null;
+    const c = data.character, login = (expected.github || expected.handle).toLowerCase(), owner = (c.github || c.handle).toLowerCase();
+    if (c.handle === expected.handle) {
+      if (owner !== login) return null;
+    } else {
+      const former = BL.contributorIdentities.formerOf(login);
+      if (!former || c.handle !== former || owner !== login && owner !== former.toLowerCase()) return null;
+    }
+    const json = JSON.stringify(data);
+    if (await BL.characterCatalogSchema.sha256(json) !== digest) return null;
+    cost.bytes = new TextEncoder().encode(json).byteLength;
+    BL.characterLoads?.measure(data, cost);
+    return data;
+  };
+  // Keep the timeout per transfer. Timing out the pack must not cancel
+  // the job's JSON fallback or the live reader's later retries.
+  const readSignal = signal => {
+    const timeout = AbortSignal.timeout(15000);
+    if (!signal) return timeout;
+    if (signal.aborted) return signal;
+    if (AbortSignal.any) return AbortSignal.any([signal, timeout]);
+    const transfer = new AbortController();
+    const abort = () => transfer.abort();
+    const options = { once: true, signal: transfer.signal };
+    signal.addEventListener("abort", abort, options);
+    timeout.addEventListener("abort", abort, options);
+    return transfer.signal;
+  };
+  // A missing or unreadable pack can fall back to JSON. Verify either form before publication.
+  const read = async (packedUrl, url, expected, digest, job) => {
+    const get = (from, accept) => fetch(from, { credentials: "same-origin", headers: { accept }, signal: readSignal(job?.signal) });
+    const ready = async () => {
+      await BL.characterLoads.turn(job);
+      if (job.signal.aborted) throw job.signal.reason;
+    };
     let reply = typeof DecompressionStream === "function" ? await get(packedUrl, "application/octet-stream, application/json") : null;
     if (reply && reply.ok && !/json/.test(reply.headers.get("content-type"))) {
-      try { return unpack(new Uint8Array(await new Response(reply.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer())); } catch { reply = null; }
+      try {
+        const gzip = await bounded(reply.body, PACK_BYTES + 65536);
+        const stream = new Blob([gzip]).stream().pipeThrough(new DecompressionStream("gzip"), job ? { signal: job.signal } : undefined);
+        const bytes = await bounded(stream, PACK_BYTES);
+        if (job) await ready();
+        const data = unpack(bytes);
+        return await verified(data, expected, digest);
+      } catch { if (job?.signal.aborted) return null; reply = null; }
     }
     if (!reply || reply.status === 404) reply = await get(url, "application/json");
     if (!reply.ok) throw new Error(`${url}: ${reply.status}`);
-    const json = await reply.text();
-    if (json.length > LIMITS.bytes) throw new Error(`${url}: too large`);
-    return JSON.parse(json);
+    const text = await readText(reply, LIMITS.bytes);
+    if (job) await ready();
+    try { return await verified(JSON.parse(text), expected, digest); } catch { return null; }
   };
 
   // ---- validation: one linear pass, nothing run ----
@@ -173,6 +298,65 @@
   // Whether every number in a file's own measures, nested or not, is one the page may place a part by.
   const near = (v) => typeof v === "number" ? Math.abs(v) <= LIMITS.measure : !v || typeof v !== "object" || Object.values(v).every(near);
   const only = (v, allowed) => Object.keys(v).every((k) => allowed.includes(k));
+
+  // A rigid shell carries the shoulders and the head as one. These measurements
+  // affect the poses, never the signature's timing, target height or hit shapes.
+  const range = (x, lo, hi) => finite(x) && x >= lo && x <= hi;
+  const offset = (v, n, limit) => numbers(v, n) && v.every(x => Math.abs(x) <= limit);
+  const boundedFields = (v, names, limit) => has(v, names) && only(v, names) && Object.values(v).every(x => Math.abs(x) <= limit);
+  const curls = (v, outer, middle, index, thumb) => plain(v) && only(v, ["outer", "middle", "index", "thumb"])
+    && offset(v.outer, outer, 1.6) && offset(v.middle, middle, 1.6) && offset(v.index, index, 1.6) && offset(v.thumb, thumb, 1.6);
+  // Opposite points define each joint. Four disjoint runs end at the palm-side ring of the thumb.
+  const gloveFit = g => {
+    if (!plain(g) || !only(g, ["sides", "rings", "hinge", "starts", "rootWeight", "hingeWeight"])
+      || !Number.isInteger(g.sides) || g.sides % 2 || !range(g.sides, 6, 24)
+      || !Number.isInteger(g.rings) || !range(g.rings, 4, 12) || !Number.isInteger(g.hinge) || !range(g.hinge, 1, g.rings - 2)
+      || !range(g.rootWeight, 0, 1) || !range(g.hingeWeight, 0, 1) || !numbers(g.starts, 4)) return false;
+    const span = g.sides * g.rings;
+    return g.starts.every((x, i) => Number.isInteger(x) && x >= (i ? g.starts[i - 1] + span : 0) && x + span <= 2048);
+  };
+  const shellFit = (s) => {
+    if (!plain(s) || !only(s, ["version", "eye", "extend", "seatHip", "seatHand", "pack", "palmTurn", "perch", "legs", "glove", "cup", "riffle", "signal", "portrait", "stance", "controls", "table", "handling", "rifle", "axe", "sleep"])
+      || s.version !== 1 || !range(s.eye, 1, 6) || typeof s.extend !== "boolean"
+      || !range(s.seatHip, 0, 0.15) || !range(s.seatHand, -0.05, 0.05) || !range(s.pack, -0.1, 0.1) || !range(s.palmTurn, -1.6, 1.6)) return false;
+    const { portrait: p, rifle: r, axe: a, sleep, stance, controls: c, table: t, handling: h } = s;
+    const l = s.legs;
+    if ((s.perch !== -1 && s.perch !== 1) || !gloveFit(s.glove) || !curls(s.cup, 3, 4, 3, 5)
+      || !curls(s.riffle, 6, 7, 7, 7) || !curls(s.signal, 6, 4, 5, 4)
+      || !boundedFields(l, ["thigh", "seated", "knee", "calfStart", "calfEnd", "sweep", "roll", "stride", "lift"], 1)
+      || !range(l.thigh, 0.1, 0.9) || !range(l.seated, 0, 0.4) || !range(l.knee, 0.1, 1)
+      || !range(l.calfStart, 0, 0.9) || l.calfEnd - l.calfStart < 0.05 || !range(l.sweep, -0.5, 0.5)
+      || !range(l.roll, 0, 0.6) || !range(l.stride, 0, 0.4) || !range(l.lift, 0, 0.3)) return false;
+    if (!boundedFields(stance, ["shoulder", "lean", "spread", "elbow", "fold", "walk", "run", "closed", "roll"], Math.PI)
+      || !boundedFields(c, ["seatForward", "seatLift", "wheelShift", "wheelPole", "wheelTilt", "barSpan", "barPole", "crank", "rowWidth", "rowReach", "rowTravel", "camera"], 2)
+      || !range(c.seatForward, 0, 0.8) || !range(c.seatLift, 0, 0.4) || !range(c.barSpan, 0.1, 0.5)
+      || !range(c.rowWidth, 0.5, 2) || !range(c.rowReach, 0.2, 0.8) || !range(c.rowTravel, 0, 0.15)
+      || !range(c.crank, 0.1, 0.8) || !range(c.camera, 0, 1) || Math.abs(c.wheelShift) > 0.1) return false;
+    if (!plain(t) || !only(t, ["fingers", "lean", "forward", "span", "near", "far", "wrist", "clearance", "rise", "shuffle", "tap", "tapDrop", "tapTurn", "sweep", "sweepTurn"])
+      || !offset(t.tapTurn, 2, 1.6) || !offset(t.sweepTurn, 2, 1.6)
+      || !offset(t.fingers, 12, 1.6) || !offset(t.tap, 3, 0.9) || !offset(t.sweep, 2, 0.8)
+      || ![t.lean, t.span, t.clearance, t.rise, t.shuffle, t.tapDrop].every(x => range(x, 0, 0.8))
+      || ![t.forward, t.near, t.far, t.wrist].every(x => range(x, -0.3, 0.3))) return false;
+    if (!plain(h) || !only(h, ["magazine", "arm", "spare", "tuck", "pole", "arc", "handArc", "snack", "scale", "reach", "drop", "turns"])
+      || !offset(h.magazine, 3, 1.6) || Math.abs(h.magazine[2]) > 0.2 || ![h.arm, h.pole].every(x => range(x, -1.6, 1.6))
+      || ![h.spare, h.tuck, h.handArc, h.turns].every(v => offset(v, 3, 0.8)) || !offset(h.arc, 2, 0.8)
+      || !offset(h.snack, 2, 0.2) || !range(h.scale, 0.1, 1) || !range(h.reach, 0, 0.4) || !range(h.drop, -0.2, 0.2)) return false;
+    return plain(p) && only(p, ["width", "spread", "drop", "center", "light"])
+      && [p.width, p.spread, p.drop].every(x => range(x, 0.5, 1.5)) && range(p.center, 0.25, 0.75) && range(p.light, 0.5, 2)
+      && plain(r) && only(r, ["stock", "guard", "carry", "sling", "pitch", "yaw", "bash", "floor", "aimSide", "aimDrop", "reach", "sight", "grip", "tuck", "swapCarry", "swapAim", "reload", "support", "swap", "belt", "spare", "reloadTurn", "swapTurn", "reloadPole"])
+      && offset(r.reloadTurn, 3, Math.PI) && offset(r.swapTurn, 3, Math.PI) && range(r.reloadPole, -1, 1)
+      && range(r.pitch, -1, 1) && range(r.yaw, -Math.PI, Math.PI) && offset(r.bash, 2, 0.4) && range(r.floor, 0, 0.3)
+      // The remaining forward reach is sqrt(1 - side² - drop²), including at full thrust.
+      && offset(r.aimSide, 3, 0.35) && offset(r.aimDrop, 2, 0.6)
+      && [r.reach, r.sight].every(v => numbers(v, 2) && v.every(x => range(x, 0.7, 1)))
+      && range(r.stock, -0.6, 0) && range(r.guard, 0, 0.6) && offset(r.sling, 2, 0.15)
+      && [r.carry, r.grip, r.tuck, r.swapCarry, r.swapAim, r.reload, r.support, r.swap, r.belt, r.spare].every(v => offset(v, 3, 0.75))
+      && plain(a) && only(a, ["sling", "hang", "pitch", "grip", "lift", "seated", "shoulder", "lean", "chop", "tilt"]) && offset(a.sling, 2, 0.15)
+      && range(a.shoulder, 0, 0.6) && range(a.lean, 0, 1.6) && range(a.chop, 0, 1.6) && range(a.tilt, 0, 0.6)
+      && range(a.hang, 0, 1.6) && range(a.pitch, 0, 1.55) && range(a.grip, 0.1, 0.5) && range(a.lift, 0, 0.05)
+      && range(a.seated, 0, 0.3) && boundedFields(sleep, ["back", "lower", "upper", "spread", "fold", "elbow", "bend", "sidePitch", "backPitch", "offset"], 1.5)
+      && range(sleep.offset, -0.25, 0.25);
+  };
 
   // What a bake was made from, where the island can make it again (`reproducible`): `source`, the SHA-256 of the
   // character's file in the island's cast (scripts/character-bake.mjs `sourceOf`), and `worn`, the wardrobe it wore
@@ -238,7 +422,7 @@
   // The most a player may enlarge their pet (equipment-wardrobe.js `PET`), and how far the stock rifle the page puts on
   // a body baked without its own (models.js, the `gear` hook) reaches from its origin, of the body's height (0.4 drawn).
   const PET_MOST = 1.5, STOCK_RIFLE = 0.7;
-  const drawnProblem = (data, budget, radius, corners, detail) => {
+  const drawnProblem = (data, budget, radius, corners, detail, cost) => {
     const { geometries: G, nodes: N, parts: P, build: b } = data, kin = G.map((_, g) => g);
     const of = (g) => { while (kin[g] !== g) g = kin[g]; return g; };
     const join = (g, other) => { if (other !== undefined) kin[of(g)] = of(other); };
@@ -248,6 +432,14 @@
     for (let g = 0; g < G.length; g++) {
       const k = of(g);
       radius[k] = Math.max(radius[k], radius[g]); corners[k] = Math.max(corners[k], corners[g]); detail[k] = Math.max(detail[k], detail[g]);
+    }
+    // Bound the work after mesh swaps too. Shoes scan the mesh once per outline corner,
+    // leg transitions cache 24 lengths and the moving glove redraws its own surface.
+    if (data.character.look.shell) for (const side of ["L", "R"]) {
+      const leg = N[P["leg" + side]].skins, shin = N[P["shin" + side]].skins, open = N[P["fingers" + side]].skins.open;
+      const shoe = N[P["foot" + side]].geometry, toes = N[P["toes" + side]].geometry;
+      if (corners[of(shoe)] > 1024 || corners[of(toes)] > 1024 || detail[of(open)] > 4096
+        || corners[of(leg.stand)] + corners[of(leg.thigh)] + corners[of(shin.calf)] > 4096) return "character: shell mesh " + side;
     }
     const worn = new Map([[P.head, [b.headOpen, b.headClosed, b.portraitHead, ...Object.values(data.bare || {})]],
       [P.club, Object.values(b.skins.club)], [P.gunBody, Object.values(b.skins.gun)]]);
@@ -285,9 +477,13 @@
     const waits = (n) => held.has(n) || n > 0 && late.includes(N[n].parent);
     for (let n = 0; n < N.length; n++) if (waits(n)) late.push(n); else if (!place(n)) return "character: node " + n + " reaches too far";
     for (const n of late) if (!place(n)) return "character: node " + n + " reaches too far";
+    if (cost) {
+      cost.verts = Math.max(cost.verts, verts);
+      cost.faces = Math.max(cost.faces, faces);
+    }
     return verts > budget.verts || faces > budget.faces ? "character: too detailed" : null;
   };
-  const validate = (data, budget = LIMITS) => {
+  const validate = (data, budget = LIMITS, cost = null) => {
     const fail = (where) => "character: " + where;
     if (!plain(data) || !only(data, ["standard", "body", "character", "hooks", "geometries", "nodes", "parts", "build", "bare", "made"])) return fail("fields");
     if (data.standard !== STANDARD) return fail("standard");
@@ -302,6 +498,7 @@
     for (const [k, v] of Object.entries(c.look)) if (!KEY.test(k) || !(finite(v) || typeof v === "boolean" || text(v, 64) || measures(v))) return fail("look." + k);
     // The look the page reads as a size, a colour or a pair of corners, whatever the build beside it says.
     if (c.look.height !== undefined && !(finite(c.look.height) && c.look.height > 0.5 && c.look.height < 2)) return fail("look.height");
+    if (c.look.shell !== undefined && (c.look.frame !== 2 || !shellFit(c.look.shell))) return fail("look.shell");
     if (c.look.power !== undefined && !(finite(c.look.power) && c.look.power >= 0.25 && c.look.power <= LIMITS.scale)) return fail("look.power");
     for (const k of ["skin", "hair", "fur", "eyeColor"]) if (c.look[k] !== undefined && !(typeof c.look[k] === "string" && /^#[0-9a-f]{6}$/i.test(c.look[k]))) return fail("look." + k);
     if (c.look.portrait !== undefined && !(plain(c.look.portrait) && ["min", "max"].every((k) => numbers(c.look.portrait[k], 3)))) return fail("look.portrait");
@@ -386,6 +583,14 @@
           !joint(P["fringe" + side], P.torso, "moving", "seated", "ground")) return fail("frame leg " + side);
       }
     }
+    if (c.look.shell) for (const side of ["L", "R"]) {
+      const hand = N[P["fingers" + side]], shin = N[P["shin" + side]], foot = N[P["foot" + side]];
+      const g = c.look.shell.glove, toes = N[P["toes" + side]];
+      if (!geo(hand.skins?.closed) || !geo(hand.skins?.open) || !geo(hand.skins?.fist)
+        || hand.skins.table !== hand.skins.open || corners[hand.skins.open] !== g.starts[3] + g.sides * g.rings
+        || !geo(foot.geometry) || !geo(toes.geometry) || !corners[foot.geometry] || !corners[toes.geometry]
+        || shin.position[1] >= -0.01 || foot.position[1] >= -0.01) return fail("shell joints " + side);
+    }
     // The reptile selector describes a bounded rig using the same parent/leg references as any baked pet.
     for (let i = 0; i < N.length; i++) if (N[i].reptile) {
       const pet = N[i], children = (id) => N.filter((n) => n.parent === id);
@@ -412,6 +617,8 @@
     }
     const b = data.build;
     if (!plain(b) || !only(b, ["modelled", "elbow", "back", "armScale", "fist", "hip", "headOffset", "headOpen", "headClosed", "portraitHead", "skins", "clubRest", "clubCarry", "tint", "gunHeadBounds", "height", "slim"])) return fail("build fields");
+    if (c.look.shell && (!b.modelled || !finite(b.elbow?.walk) || !finite(b.elbow?.rest)
+      || b.elbow.walk === b.elbow.rest || !range(b.hip, 0.05, 2))) return fail("shell build");
     if (typeof b.modelled !== "boolean" || !finite(b.hip) || !finite(b.headOffset)) return fail("build numbers");
     if (!(finite(b.height) && b.height > 0.5 && b.height < 2) || typeof b.slim !== "boolean") return fail("build height");
     if (!finite(b.back) || !(finite(b.armScale) && b.armScale > 0.1 && b.armScale < 10)) return fail("build.back or armScale");
@@ -426,7 +633,8 @@
     if (!geo(b.skins.club?.default) || !geo(b.skins.gun?.default)) return fail("build.skins");
     if (b.tint !== null && (!Array.isArray(b.tint) || b.tint.length > G.length || !b.tint.every((p) => Array.isArray(p) && p.length === 2 && geo(p[0]) && geo(p[1])))) return fail("build.tint");
     if (data.bare !== null && (!plain(data.bare) || !only(data.bare, ["headOpen", "headClosed", "portraitHead"]) || !["headOpen", "headClosed", "portraitHead"].every((k) => geo(data.bare[k])))) return fail("bare heads");
-    return drawnProblem(data, budget, radius, corners, detail);
+    if (cost) { cost.verts = verts; cost.faces = faces; }
+    return drawnProblem(data, budget, radius, corners, detail, cost);
   };
 
   // ---- baking (page only) ----
@@ -508,6 +716,7 @@
   // ---- restoring (page only): the template, as models.buildCaveman returns it ----
   const restore = (data, traits) => {
     const { createNode, addChild } = BL.scene;
+    const owner = BL.characterLive?.owner?.(traits.name, data);
     const G = data.geometries.map((x) => {
       const v = fromBase64(x.verts, Float32Array), sizes = fromBase64(x.sizes, Uint8Array), index = fromBase64(x.index, Uint32Array), colors = fromBase64(x.colors, Uint8Array);
       const emissive = x.emissive ? fromBase64(x.emissive, Float64Array) : null, faces = new Array(sizes.length);
@@ -518,6 +727,8 @@
         faces[f] = face; at += sizes[f];
       }
       const g = { verts: Array.from(v), faces, lines: [] };
+      // Keep this runtime tag out of mesh signatures, batching keys and bakes.
+      if (owner) Object.defineProperty(g, "personalBody", { value: owner });
       if (x.normals) g.normals = Array.from(fromBase64(x.normals, Float32Array));
       if (x.voxel) g.voxel = Float32Array.from(x.voxel);
       for (const k of [...GEO_NUMBERS, ...GEO_FLAGS]) if (x[k] !== undefined) g[k] = x[k];
@@ -575,12 +786,14 @@
         BL.characterLive.retryDeferred(handle, digest);
       }
     };
-    read(url.replace(/json$/, "pack"), url)
+    return BL.characterLoads.request(url.replace(/json$/, "pack"), url, c, digest)
       .then((data) => {
-        if (validate(data)) { retry(); return; }
+        if (!data || data.character.handle !== handle) { retry(); return; }
         const live = BL.characters.get(handle);
         if (!live || live.digest === digest) return;
         if (BL.characterLive && !BL.characterLive.accepts(handle, digest)) return;
+        if (BL.characterLive?.hosted) return BL.characterLive.hosted(live, data, digest);
+        if (!BL.characterLoads.admit(handle, data)) return;
         BL.characters.publish(entry(data, digest));
         if (BL.models && BL.models.forgetBaked) BL.models.forgetBaked(live.handle);
         if (BL.characterLive && BL.characterLive.notify) BL.characterLive.notify(live.handle);
@@ -588,5 +801,5 @@
       .catch(retry);
   };
 
-  BL.characterBaked = Object.freeze({ STANDARD, BODY, LIMITS, JOIN_LIMITS, HOOKS, validate, bake, restore, pack, unpack, read, entry, reproducible, publishDeferred });
+  BL.characterBaked = Object.freeze({ STANDARD, BODY, LIMITS, JOIN_LIMITS, HOOKS, validate, bake, restore, pack, unpack, read, readText, entry, reproducible, publishDeferred });
 })();

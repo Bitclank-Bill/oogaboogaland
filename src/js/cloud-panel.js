@@ -6,7 +6,7 @@
 // that view (`audience-view`) wherever the visitor's Ooga stands, which never moves the Ooga or their microphone.
 // One roster of circles, Ooga Chat's own (audience-tiles.js, which the app draws with too): speakers, then listeners,
 // the whole list scrolling in its slab, each a portrait (the Ooga's face for a world speaker with a character the server
-// names or the apple's own GitHub account; else the GitHub picture from this origin, the Worker's `/api/avatar/<id>`; else, or when
+// names or an account with a dedicated portrait; else the GitHub picture from this origin, the Worker's `/api/avatar/<id>`; else, or when
 // that does not load, the native Ooga face; audience.js leaves out the room's own picture paths), the name, and Speaker or
 // Listener under it after a speaker's microphone. A speaker's portrait carries the ring of where they speak from: green
 // for the island, purple for Ooga Chat. The visitor's own microphone mutes them as M does; anyone else's mutes that
@@ -83,7 +83,7 @@
     const look = !speaker ? "" : muted ? "muted" : speaking ? "speaking" : "on";
     const blocked = speaker && !row.self && voice.mutedLocally(row.login);
     t.id = id; t.display = row.display; t.role = row.role; t.source = row.source || ""; t.self = row.self; t.rank = t.request = ""; t.chat = false; t.reconnecting = false;
-    const handle = BL.audienceTiles.applePortrait(row) ? "w-s-bitcoin" : row.character;
+    const handle = BL.audienceTiles.portraitHandle(row) || row.character;
     t.face = handle && BL.characters.get(handle) ? faceUrl(handle) : key ? `/api/avatar/${key}` : "";
     t.look = look; t.hand = row.hand; t.micPressed = blocked;
     // A hand raised from this page: one raised in Ooga Chat's app is that page's to lower.
@@ -95,9 +95,11 @@
   // A hosted chat's row (Ooga Chat's roster, ooga-chat-roster.js) as the tiles draw it, from the chat's own voice: an
   // island account's portrait is its Ooga, or its GitHub picture; never Ooga Chat's own picture paths.
   const myId = () => { const me = calls.identity(); return me ? me.participant : null; };
-  const chatFace = (p) => BL.audienceTiles.applePortrait(p) ? faceUrl("w-s-bitcoin")
-    : p.character && BL.characters.get(p.character) ? faceUrl(p.character)
-    : !calls.fixture && /^gh:\d+$/.test(p.id) ? `/api/avatar/${p.id.slice(3)}` : "";
+  const chatFace = (p) => {
+    const handle = BL.audienceTiles.portraitHandle(p) || p.character;
+    return handle && BL.characters.get(handle) ? faceUrl(handle)
+      : !calls.fixture && /^gh:\d+$/.test(p.id) ? `/api/avatar/${p.id.slice(3)}` : "";
+  };
   const chatDescribe = (p, t) => {
     const m = calls.state.voice, speaker = p.role === "speaker", self = p.id === myId(), own = self && m.role === "speaker";
     const muted = own ? m.muted : p.muted;
