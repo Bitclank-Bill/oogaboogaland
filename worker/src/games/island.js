@@ -1,4 +1,4 @@
-// The island's world as the server runs it, hosted by game-host.js as kind "island" at the venue "main": every Ooga
+// The island's world as the server runs it, hosted by game-host.js as kind "island" at the venue "crew": every Ooga
 // nobody drives, on its passive routine (src/js/island-sim.js, imported unchanged), so every signed-in page on the
 // island sees the same crew at the same moment. Pages only listen; they send nothing this reads.
 //

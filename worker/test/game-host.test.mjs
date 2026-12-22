@@ -40,7 +40,8 @@ const echo = {
 };
 const KINDS = new Map([[echo.id, echo], [ghostHunt.id, ghostHunt], [island.id, island]]);
 
-const harness = ({ stored = new Map(), env = {}, accepted = [], now = 1.7e12 } = {}) => {
+// `late` is how many ms after its time each timer fires, as an object's timer does under load.
+const harness = ({ stored = new Map(), env = {}, late = () => 0, accepted = [], now = 1.7e12 } = {}) => {
   const clock = { now };
   const timers = [];
   const socket = () => ({
@@ -63,7 +64,7 @@ const harness = ({ stored = new Map(), env = {}, accepted = [], now = 1.7e12 } =
   const context = { ...protocol, kindOf, BL: globalThis.BL, WebSocketPair, Response, WebSocketRequestResponsePair: class {}, Date: Clock,
     DurableObject: class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } },
     Map, Set, Object, JSON, Promise, ArrayBuffer, DataView, Math, String, Number,
-    setTimeout: (fn, ms) => { timers.push({ fn, at: clock.now + ms, ms }); return timers.length; }, clearTimeout: () => {} };
+    setTimeout: (fn, ms) => { timers.push({ fn, at: clock.now + ms + late(), ms }); return timers.length; }, clearTimeout: () => {} };
   runInNewContext(source, context);
   let ready = null;
   const alarm = { at: null };
