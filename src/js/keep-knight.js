@@ -313,6 +313,7 @@
 
     const val = new Float64Array(NAMES.length), vel = new Float64Array(NAMES.length), aim = new Float64Array(NAMES.length);
     // Critically damped: `w` how quickly it gets there.
+    const R = (n, x, y, z) => { n.rotation.x = x; n.rotation.y = y; n.rotation.z = z; };
     const ease = (i, w, dt) => { const x = val[i] - aim[i], t = (vel[i] + w * x) * dt, e = exp(-w * dt); val[i] = aim[i] + (x + t) * e; vel[i] = (vel[i] - w * t) * e; };
     const feet = [1, -1].map((s) => ({ s, x: 0, z: 0, yaw: 0, fx: 0, fz: 0, fyaw: 0, t: 1, age: 9, up: 0, pitch: 0, from: 0, land: 0, flex: 0, span: 0, gx: 0, gz: 0, gyaw: 0, ax: 0, ay: 0, az: 0 }));
     const LEG = [[N.legL, N.shinL, N.footL], [N.legR, N.shinR, N.footR]];
@@ -365,7 +366,6 @@
       me.v += clamp(want - me.v, -WALK.accel * 1.5 * dt, WALK.accel * dt);
       const vx = d > 1e-4 ? tx / d * me.v : 0, vz = d > 1e-4 ? tz / d * me.v : 0, go = min(d, me.v * dt);
       if (d > 1e-4) { me.x += tx / d * go; me.z += tz / d * go; }
-      blocked = false;
       aim[CH.go] = min(1, me.v / WALK.speed * 1.15); ease(CH.go, 5, dt);
       const stride = val[CH.go];
 
@@ -454,7 +454,6 @@
       for (let i = CH.neckY; i <= CH.neckZ; i++) ease(i, 6.5, dt);
       for (let i = CH.backY; i <= CH.backZ; i++) ease(i, 7, dt);
       for (let i = CH.aLx; i <= CH.wRy; i++) ease(i, i === CH.eL ? 5 : 6, dt);
-      const R = (n, x, y, z) => { n.rotation.x = x; n.rotation.y = y; n.rotation.z = z; };
       R(N.torso, val[CH.backX], val[CH.backY], val[CH.backZ]); R(N.head, val[CH.neckX], val[CH.neckY], val[CH.neckZ]);
       R(N.armL, val[CH.aLx], val[CH.aLy], val[CH.aLz]); N.foreL.rotation.x = val[CH.eL]; N.foreL.rotation.z = val[CH.wLz]; N.handL.rotation.x = val[CH.wL];
       R(N.armR, val[CH.aRx], val[CH.aRy], val[CH.aRz]); N.foreR.rotation.x = val[CH.eR]; N.handR.rotation.x = val[CH.wRx]; N.handR.rotation.y = val[CH.wRy];
@@ -512,6 +511,7 @@
       // Even steps, so a slow frame moves him as a quick one does.
       last = min(0.12, last + dt);
       while (last > 1e-4) { const h = min(1 / 60, last); step(h); last -= h; }
+      blocked = false;
       // The fire in him breathes.
       for (let i = 0; i < looks.length; i++) looks[i].n.glow = 0.82 + 0.13 * sin(clock * 1.25 + looks[i].phase) + 0.05 * sin(clock * 5.3 + looks[i].phase * 3);
       if (off < STILL) wind();

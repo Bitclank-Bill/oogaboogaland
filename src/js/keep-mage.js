@@ -243,7 +243,9 @@
   const chilled = (g) => {
     const pigment = g.vertexPigment && g.vertexPigment.slice();
     if (pigment) for (let i = 0; i < pigment.length; i += 3) chill(pigment, i);
-    return { ...g, faces: g.faces.map((f) => ({ ...f, color: chill([...f.color]) })), ...(pigment ? { vertexPigment: pigment } : {}) };
+    // Copied one by one: his parts may have been packed since they were built (keep-pack.js).
+    const faces = Array.from({ length: g.faces.length }, (_, i) => { const f = BL.compactGeometry.copyFace(g, i); return { ...f, color: chill([...f.color]) }; });
+    return { ...g, faces, ...(pigment ? { vertexPigment: pigment } : {}) };
   };
   // 0 his parts and 1 the coarse ones; 2 and 3 the same in blue.
   const mesh = variants((i) => cachedSteps(i < 2 ? buildSteps(!!i) : function* (slice = null) {

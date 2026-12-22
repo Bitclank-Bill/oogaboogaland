@@ -7595,13 +7595,13 @@
     }
   };
   // The court's knight and mage (keep-knight.js, keep-mage.js), told of everyone near them this frame: the visitor, and
-  // each other player where the room last put them. What stands in a walker's way goes where the knight does. Embers
+  // each other player in the yard where the room last put them. What stands in a walker's way goes where the knight does. Embers
   // rise off the knight's blade and the ring in the mage's staff.
   const wardensUpdate = (s, dt, cave) => {
     const k = s.knight, m = s.mage;
     if (cave) { const p = cave.root.position; k.see(cave, p.x, p.y - cave.baseY, p.z); m.see(cave, p.x, p.y - cave.baseY, p.z); }
     for (const rec of BL.net.remotes.values()) {
-      if (!rec.body) continue;
+      if (!rec.body || !yardZone(rec.zone)) continue;
       const at = ZM.offsetOf(rec.zone);
       k.see(rec, rec.x + at.x, rec.y, rec.z + at.z); m.see(rec, rec.x + at.x, rec.y, rec.z + at.z);
     }
