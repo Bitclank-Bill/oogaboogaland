@@ -34506,6 +34506,17 @@ const sharedFooter = (phone) => ({ name: "shared footer", why: "rule: the lowest
       both.owner === "roster" && both.bottom.roster > both.bottom.players && tie.bottom.players === tie.bottom.roster && tie.owner === "roster"
       && moved.owner === "players" && moved.bottom.players > moved.bottom.roster && focused.focus === "account-voice" && closed.owner === "roster",
       JSON.stringify({ both, tie, moved, focused, closed }));
+  } else {
+    // A real touch can land on the disclosure even when elementFromPoint returns the ×.
+    const edge = await b.evaluate(`(() => {
+      const r = document.querySelector("#players-panel .people-close").getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.bottom - 1 };
+    })()`);
+    await b.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [edge] });
+    await b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await b.sleep(350);
+    const closed = await b.evaluate('document.getElementById("sheet").dataset.open === "false" && !document.getElementById("players-settings").open');
+    record("shared footer: a tap on the lower edge of the phone × closes Online Oogas without opening Advanced settings", closed, JSON.stringify(edge));
   }
   await open("chat");
   const commons = await read("commons");

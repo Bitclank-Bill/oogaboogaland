@@ -410,7 +410,32 @@ body[data-ui="next"] :is(#cloud-panel, #chat-panel).panel { background: #101411f
 :is(#roster-panel, #players-panel):has(> #account) > .slab { min-height: 40px; }
 #players-panel:has(> #account),
 #cloud-panel.cloud-reading:has(> #account) { scroll-padding-bottom: 56px; }
+/* Leave room above the voice footer for our row and the first other player, even under a second zone heading.
+   A drawer the player resized keeps its height. On short screens the controls step aside as they do for The Commons. */
+@media (pointer: coarse) and (max-height: 540px) {
+  #stage:has(#sheet[data-dock="bottom"][data-sized="false"][data-open="true"]:not([hidden]) #players-panel:not([hidden])) :is(.joysticks, .bottom-hud > .act) { display: none; }
+}
+/* On the shortest landscape screens keep both zone headings without shrinking the touch targets. */
+@media (pointer: coarse) and (max-height: 360px) {
+  #sheet[data-dock="bottom"][data-sized="false"] #players-panel { gap: 2px; padding-block: 4px; }
+  #sheet[data-dock="bottom"][data-sized="false"] #players-list { gap: 2px; padding-block: 2px; }
+}
 @media (pointer: coarse) {
+  /* A full-width disclosure below the × can take its bottom-edge taps when the browser adjusts touch targets. */
+  body[data-ui="next"] #sheet[data-dock="bottom"] #players-settings > summary { width: fit-content; }
+  /* Draw the desktop-sized face inside the full 44px button so taps near its edge still close the drawer. */
+  #sheet[data-dock="bottom"] #players-panel .people-close {
+    isolation: isolate; border: 0; border-radius: 0; background: none; font-size: 16px;
+  }
+  #sheet[data-dock="bottom"] #players-panel .people-close::before {
+    inset: 8px; z-index: -1; border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-in); background: var(--ui-face);
+  }
+  #sheet[data-dock="bottom"] #players-panel .people-close:is(:hover, :focus-visible, .virtual-hover)::before {
+    background: var(--ui-face-hover); border-color: var(--ui-highlight, var(--ui-face-edge));
+  }
+  :root:has(#sheet[data-dock="bottom"][data-sized="false"] #players-panel:not([hidden])) {
+    --drawer-height: max(calc(var(--drawer-share) * 1vh), calc(288px + var(--safe-bottom)));
+  }
   :root:has(#sheet[data-dock="bottom"][data-sized="false"] #cloud-panel.cloud-reading:not([hidden])) {
     --drawer-height: min(50dvh, calc(100dvh - var(--stick-size) - var(--drawer-clear) - 86px - var(--safe-top)));
   }
