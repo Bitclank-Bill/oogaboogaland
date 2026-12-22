@@ -5,16 +5,16 @@
   const BL=window.BL,M=BL.models,R=BL.pokerRailway,F=BL.pokerFixes.fixes,pi=Math.PI;
   const {mesh,box,beam,ring,drum,add,panel,board,gold,copper,iron,cream,glass,red,wood}=R;
   const ink="#10161e",walnut="#412127",brass="#c99049",porcelain="#f5e7c8",jade="#18796b",amber="#ffae47";
-  // Cars 1, 2 and 5 ask their own question (poker-fixes.js).
+  // The popular fixes ask their own question (poker-fixes.js).
   const cases=[null,
     [F[1].question],
     [F[2].question],
-    ["The trust fund","Retire one worker. Each worker pays $1 and each retiree gets $4. Use reserves to fill the gap.","Seven workers paid $7 toward $12 in benefits. Redeeming $5 in Treasuries closes this gap but draws down reserves."],
-    ["Hospital costs","Cover five East beds and three West beds. Each team covers up to three in one ward. Medicare pays $2 per occupied bed here.","Eight beds cost $16. At $3 per bed the same care costs $24. More spending need not buy more care."],
+    [F[3].question],
+    [F[4].question],
     [F[5].question],
     ["Fed reserves","Move a $4 Treasury bond from a bank to the Fed. Credit the bank’s reserves. Each light is $1.","The Fed holds the bond and owes the bank $4 more in reserves. No new cash went to Treasury."],
     ["The bill market","A dealer offers a U.S. bill paying $100 in a year. Wait for a 25% return and bid before Gil. Prices are fictional.","You earn $20 on $80 if paid in full. Lower prices raise yields. That can make new U.S. borrowing costlier."],
-    ["Stock sale","A U.S. saver sells stock for $30. Set the original cost to $10 and the model tax rate to 20%.","The $20 gain brings in $4. Selling for $10 instead leaves no gain to tax. A slump can hit receipts."],
+    [F[8].question],
     ["House committee","Win five of nine votes on a U.S. spending bill. Promise at most $2. Tap again to withdraw an offer.","Two promises won the vote. Both chambers must still agree before the bill goes to the president."],
     ["Supper prices","At $2 a meal, $6 bought three plates. Walk to the tail and spend the same $6 at the new price.","At $3 each you served two. Your $6 bought one fewer meal. A menu alone cannot measure U.S. inflation."],
     ["The block clock","A minute passes in Washington. Which hand waits for proof of work? Advance a minute, then add a simulated block.","The middle hand counts blocks. Bitcoin’s subsidy halves every 210,000 blocks regardless of U.S. debt."]
@@ -25,30 +25,7 @@
     const key=(name,run)=>{
       const b=button(name,()=>{run();paint();});root.append(b);return b;
     };
-    const slide=(name,min,max,step,value,set)=>{
-      const n=document.createElement("input");
-      n.type="range";n.className="rail-lever";n.min=min;n.max=max;n.step=step;n.value=value;
-      n.setAttribute("aria-label",name);root.append(n);
-      n.addEventListener("input",()=>{set(+n.value);paint();});
-      return n;
-    };
-    if(i===3){
-      let retired=0,fund=0;
-      const retire=key("Retire",()=>retired=1),pay=key("Add 1",()=>fund++);
-      paint=()=>{
-        retire.disabled=!!retired;pay.disabled=!retired || fund===5;
-        change(8-retired+fund,8-retired+fund+" PAID",8-retired+" workers · "+(2+retired)+" retirees · $"+(8-retired+fund)+" of $"+(8+4*retired)+" paid",fund===5,retired?"Redeem $"+(5-fund)+" more from reserves.":"Move a worker into retirement.",retired);
-      };
-    }else if(i===4){
-      let east=0,west=0;
-      const a=key("East +1",()=>east++),b=key("West +1",()=>west++);
-      key("Recall",()=>{east=west=0;});
-      paint=()=>{
-        a.disabled=b.disabled=east+west===3;
-        const x=Math.min(5,east*3),y=Math.min(3,west*3);
-        change(x+y,x+y+" BEDS","East "+x+"/5 · West "+y+"/3 · "+(3-east-west)+" teams free · $"+2*(x+y),x+y===8,"Recall and send two east and one west.",x);
-      };
-    }else if(i===6){
+    if(i===6){
       let step=0;
       const bond=key("Buy bond",()=>step=1),credit=key("Credit 4",()=>step=2);
       paint=()=>{
@@ -63,19 +40,6 @@
       paint=()=>{
         wait.disabled=bid.disabled=!!sold;
         change(price,sold||price+" ASK",(sold?sold+" won":"Gil & Fig waiting")+" · $"+price+" · "+(price===95?"5.3":price===90?"11.1":"25")+"%",sold==="You" && price===80,sold?"Relist and bid at 80.":"Wait for 80, then bid.",sold==="You"?1:sold?2:0);
-      };
-    }else if(i===8){
-      let basis=0,rate=0;
-      const cost=slide("Original cost in dollars",0,20,5,0,n=>basis=n);
-      const taxRate=slide("Model tax rate",0,40,10,0,n=>rate=n);
-      root.classList.add("rail-tax");
-      for(const input of [cost,taxRate]){
-        const name=document.createElement("span");
-        name.textContent=input===cost?"Cost":"Tax rate";input.before(name);
-      }
-      paint=()=>{
-        const gain=30-basis,tax=gain*rate/100;
-        change(tax,"$"+tax+" TAX","Cost $"+basis+" · Gain $"+gain+" · Rate "+rate+"% · Tax $"+tax,basis===10 && rate===20,"Set the upper slider to 10 and the lower to 20.",basis);
       };
     }else if(i===9){
       let deal=0;
@@ -105,8 +69,8 @@
   const palette=["#153345","#185047","#512634","#293e65","#10525b","#173454","#513259",
     "#1f4749","#692f2f","#332456","#70283b","#112e4a","#2d223b"];
   const sealMask=(1<<11)-1;
-  const initial=[0,0,2,8,0,0,0,95,0,3,0,0],solved=[0,14,6,12,8,2,2,80,4,5,2,1];
-  const settled=[0,6,0,1,5,0,0,1,10,0,0,1];
+  const initial=[0,0,0,0,0,0,0,95,0,3,0,0],solved=[0,0,0,0,0,0,2,80,0,5,2,1];
+  const settled=[0,0,0,0,0,0,0,1,0,0,0,1];
   const turn=(g,x,y,z,a)=>M.moved(M.turnedZ(g,a),x,y,z);
   const plate=(x,y,z,r,d,c)=>M.moved(M.turnedX(drum(0,0,0,r,d,c,.57,20),pi/2),x,y,z);
   // Deep enamel, engine-turned guilloché and a fine stamped maker's border.
@@ -180,35 +144,7 @@
     }
     const piece=(g,x,y,z)=>{const n=add(stage,g,x,y,z);parts.push(n);return n;};
     let animate;
-    if(i===3){
-      for(let j=0;j<3;j++){
-        const x=j-1;
-        p.push(box(x,1.46,0,.77,.9,.44,wood),box(x,1.5,.22,.68,.64,.038,brass),box(x,1.6,.25,.55,.068,.044,ink),
-          box(x,1.17,.28,.63,.071,.13,gold),plate(x,1.35,.26,.073,.05,iron));
-        for(const d of [-1,1])p.push(box(x+d*.316,1.51,.252,.021,.738,.044,gold),plate(x+d*.252,1.712,.253,.028,.03,cream));
-        p.push(box(x,1.926,0,.81,.067,.481,copper),box(x,1.975,0,.736,.031,.375,gold));
-        piece(mesh(box(0,0,0,.64,.43,.06,porcelain),beam(-.3,.2,.04,0,-.023,.04,.016,copper),
-          beam(.3,.2,.04,0,-.023,.04,.016,copper),plate(0,-.03,.06,.056,.034,red)),x,2.22,.1);
-      }
-      animate=(v,t)=>{for(let j=0;j<3;j++){
-        parts[j].visible=j<2+aux;parts[j].position.y=1.77+.58*BL.math.clamp((v-4*j)/4,0,1)+.03*Math.sin(t*2+j);
-      }};
-    }else if(i===4){
-      const bed=mesh(box(0,0,0,.43,.16,.32,jade),box(0,.1,0,.42,.053,.32,cream),box(-.12,.18,0,.143,.14,.19,copper),
-        box(.075,.17,0,.26,.14,.33,glass,1),box(-.233,.096,0,.032,.259,.366,brass),
-        box(.233,.057,0,.032,.199,.366,brass),box(.06,.219,0,.048,.06,.34,porcelain));
-      for(const side of [-1,1])board(stage,side*.809,2.802,0,0,.804,.168,side<0?"EAST":"WEST");
-      for(let j=0;j<8;j++){
-        const x=j<5?-1.31+j%3*.5:.31+(j-5)*.5;
-        piece(bed,x,j>=3 && j<5?1.85:1.3,.1);
-      }
-      for(const x of [-.82,.82])p.push(box(x,2.41,0,.48,.14,.08,red),box(x,2.41,0,.14,.48,.08,red));
-      p.push(box(0,1.97,-.15,.057,1.89,.32,gold));
-      animate=(v,t)=>{for(let j=0;j<8;j++){
-        const lit=j<5?j<aux:j-5<Math.round(v)-aux;
-        parts[j].glow=lit?1.46:.07;parts[j].position.y=(j>=3 && j<5?1.85:1.3)+(lit?.04*Math.sin(t*3+j):0);
-      }};
-    }else if(i===6){
+    if(i===6){
       // A purchased Treasury moves from the bank to the Fed. The ten lamps
       // show the bank’s dollar balance in its Fed account.
       for(const side of [-1,1]){
@@ -243,17 +179,6 @@
         parts[j].position.y=1.48+(raised?.55+.085*Math.sin(t*4+j):0);
         parts[j].rotation.z=(95-v)*.033;parts[j].glow=raised?1.5:.3;
       }};
-    }else if(i===8){
-      p.push(box(0,1.22,0,2.47,.42,.73,wood),box(0,1.47,0,2.64,.12,.8,gold),
-        box(0,1.92,-.18,2.26,.85,.37,iron),box(0,2.39,-.18,2.4,.14,.44,copper));
-      for(let k=-3;k<=3;k++)for(let j=0;j<2;j++)p.push(drum(k*.29,1.47,.12+j*.19,.093,.14+j*.061,cream));
-      for(let k=-1;k<=1;k++){
-        p.push(plate(k*.69,1.99,.029,.285,.053,"#122e36"));
-        for(let j=0;j<12;j++)p.push(turn(box(0,.196,0,.014,.053,.029,gold),
-          k*.69,1.99,.092,j*pi/6));
-      }
-      for(let k=-1;k<=1;k++)piece(mesh(ring(0,0,0,.255,.04,gold),box(0,.14,0,.046,.22,.073,porcelain)),k*.69,1.99,.123);
-      animate=v=>{for(let j=0;j<3;j++)parts[j].rotation.z=-(j===0?aux:j===1?v:30-v)*.31;};
     }else if(i===9){
       for(let j=0;j<9;j++){
         const x=(j%3-1)*.78,y=1.31+Math.floor(j/3)*.53;

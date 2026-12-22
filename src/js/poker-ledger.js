@@ -18,7 +18,13 @@
     {title:"Treasury · Statement of the public debt",url:"https://fiscaldata.treasury.gov/datasets/monthly-statement-public-debt/",date:"30 September 2026"},
     {title:"Treasury · Average interest rates",url:"https://fiscaldata.treasury.gov/datasets/average-interest-rates-treasury-securities/",date:"30 September 2026"},
     {title:"CBO · Budget outlook, 2026 to 2036",url:"https://www.cbo.gov/publication/61882",date:"February 2026"},
-    {title:"CBO · If interest rates were higher",url:"https://www.cbo.gov/publication/62809",date:"October 2026"}
+    {title:"CBO · If interest rates were higher",url:"https://www.cbo.gov/publication/62809",date:"October 2026"},
+    {title:"Congressional Research Service · Social Security’s 2026 report",url:"https://www.congress.gov/crs-product/IF13256",date:"June 2026"},
+    {title:"Congressional Research Service · Social Security’s funding shortfall",url:"https://www.congress.gov/crs-product/IF10522",date:"June 2026"},
+    {title:"Congressional Record · Covered workers and beneficiaries",url:"https://www.congress.gov/crec/2003/03/19/CREC-2003-03-19-pt1-PgS3913-6.pdf",date:"19 March 2003"},
+    {title:"Medicare Trustees · Annual report",url:"https://www.cms.gov/oact/tr/2026",date:"9 June 2026"},
+    {title:"White House budget office · Receipts by source, table 2.1",url:"https://www.whitehouse.gov/omb/information-resources/budget/historical-tables/",date:"April 2026"},
+    {title:"Treasury · Budget results for fiscal 2023",url:"https://home.treasury.gov/news/press-releases/jy1829",date:"20 October 2023"}
   ];
   // The economy's size, from Treasury's and CBO's shares of it: this year, then as CBO projects 2036.
   const economy=32500,economy2036=46700;
@@ -42,6 +48,20 @@
     for(let i=0;i<years && i<notes.due.length;i++)extra+=notes.due[i][0]*(notes.renewal-notes.due[i][1])/100;
     return extra;
   };
+  // Social Security: workers paying in for each person drawing benefits, and the fund as 2026 opened. Once it is empty
+  // the money coming in covers `covers` of the benefits. The other two are what either change would have to be today to
+  // last 75 years: points on the 12.4% payroll tax, or a share off every benefit. `payroll` is the pay that tax falls on.
+  const security={workers:[[1960,5.1],[1970,3.7],[1980,3.2],[1990,3.4],[2002,3.3],[2026,2.6],[2034,2.4]],
+    fund:2561.3,covers:.83,rate:12.4,points:4.25,share:.252,payroll:11043,
+    raise:()=>security.payroll*security.points/100,trim:()=>lines[0].amount*security.share,wait:()=>lines[0].amount*(1-security.covers)};
+  // Medicare each calendar year: the whole bill, premiums included, and the millions of people enrolled.
+  const medicare=[[2025,1210.1,69.289],[2026,1328.9,70.743],[2027,1440.9,72.322],[2028,1567.1,74.026],[2035,2543.1,80.632]];
+  // The whole percentage off every patient’s price that holds a year’s bill at the first one’s.
+  const flat=i=>Math.ceil(100*(1-medicare[0][1]/medicare[i][1]));
+  // Individual income tax: fiscal 2026, and either side of the fall in 2023.
+  const incomeTax={amount:2845.5,before:2632.1,after:2176.5};
+  // What another fall that size takes, with every rate already raised by a fraction.
+  const slump=tax=>incomeTax.amount*(1+tax)*(1-incomeTax.after/incomeTax.before);
   // $100bn tokens. Whole ones first, then the largest remainders, so the lines always make the total.
   const tokens=()=>{
     const total=Math.round(outlays/100),taxes=Math.round(receipts/100);
@@ -66,5 +86,5 @@
     return {borrowed,deficit:gap,interest:bill,receipts:income,outlays:spend+bill,debt:owed,share,
       mark:gap<=0?"stopped":share<=debt/economy?"held":"rolling"};
   };
-  BL.pokerLedger={year:2026,closed:"30 September 2026",receipts,outlays,deficit:outlays-receipts,debt,economy,stops,hold,rates,notes,lines,sources,tokens,rolled,decade};
+  BL.pokerLedger={year:2026,closed:"30 September 2026",receipts,outlays,deficit:outlays-receipts,debt,economy,stops,hold,rates,notes,lines,sources,security,medicare,flat,incomeTax,slump,tokens,rolled,decade};
 })();

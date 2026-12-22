@@ -44094,7 +44094,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
       press("Back to car");
       const timing=fixed && flipped && ticket().textContent.includes("Renewing $100");
       press("Night ledger · 0/11");press("1  U.S. Treasury");
-      // Cars 1, 2 and 5 offer no ticket until their question has been tried.
+      // A rebuilt car offers no ticket until its question has been tried.
       const offered=()=>[...ticket().querySelectorAll("button")].some(n=>!n.hidden && n.textContent==="Punch ticket");
       const refused=j.ticket.seals===0 && !offered();
       const tell=words=>{if(!reading().includes(words))throw Error("Expected "+words+" in "+reading());};
@@ -44114,6 +44114,28 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
           if(offered())throw Error("Car 2 must renew all five years");
           press("Renew them");tell("$164 billion more a year");
         },
+        2(){
+          adjust(0,4);press("Lock it in");tell("It will be 2.4. You said 4.0.");
+          adjust(0,6);press("Raise the tax");tell("16.65%");press("Trim benefits");tell("25.2%");
+          if(offered())throw Error("Car 3 must try leaving it alone");
+          press("Do nothing");tell("a cut with a date on it");
+        },
+        3(){
+          adjust(0,2);press("Lock it in");tell("$2.54 trillion. You said $2.0 trillion.");
+          const next=name=>{
+            const b=[...ticket().querySelectorAll("button")].find(n=>n.textContent===name);
+            if(!b.disabled)throw Error("Car 4 must hold the bill before "+name);
+          };
+          for(const [cut,name] of [[9,"Next year"],[17,"Next year"],[23,"Skip to 2035"],[53,"See the gauge"]]){next(name);adjust(0,cut);press(name);}
+          adjust(0,9);
+          if(offered())throw Error("Car 4 must trim a tenth");
+          adjust(0,10);tell("$1.78 trillion");tell("somebody’s income");
+        },
+        7(){
+          adjust(0,1);press("Lock it in");adjust(0,10);tell("$1.45 trillion");
+          if(offered())throw Error("Car 8 must meet a falling market");
+          press("Ring the market bell");tell("$1.99 trillion");tell("rides on the market");
+        },
         4(){
           adjust(0,.5);press("Lock it in");adjust(0,9);
           if(offered())throw Error("Car 5 must take every token off");
@@ -44121,8 +44143,7 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
         }
       };
       const actions=[
-        [],[],["Retire","Add 1","Add 1","Add 1","Add 1","Add 1"],
-        ["East +1","East +1","West +1"],[],
+        [],[],[],[],[],
         ["Buy bond","Credit 4"],["Wait","Wait","Bid now"],[],["Food 1","Care 1"],["Walk to tail","Buy plate","Buy plate"],
         ["+1 minute","+1 block"]
       ];
@@ -44131,10 +44152,6 @@ scene("poker", { label: "Station 21", query: "character=portlandhodl", steps: [{
         else press("Punch ticket");
         if(j.ticket.seals!==(1<<i)-1)throw Error("Early punch in car "+(i+1));
         for(const label of actions[i])press(label);
-        if(i===7){
-          adjust(0,10);adjust(1,20);
-          if(!reading().includes("Gain $20") || !reading().includes("Tax $4"))throw Error("Tax must apply to the realized gain");
-        }
         press("Punch ticket");
         if(i===5 && !reading().includes("No new cash went to Treasury"))throw Error("Fed purchase confused with deficit financing");
         press(i===10?"Last car":"Next car");advance(.1);
@@ -65480,7 +65497,7 @@ const pokerLedgerChecks = (BL) => {
   const empty = L.decade({ cut: 1e5 }), debtFree = L.decade({ tax: 3 });
   record("poker ledger: extreme fixes stay finite, and a paid-off debt charges no interest",
     [empty, debtFree].every(d => Object.values(d).every(v => typeof v === "string" || Number.isFinite(v)) && d.interest === 0 && d.debt === 0 && d.mark === "stopped"));
-  // Cars 1, 2 and 5 all move one gauge, so its HOLD mark has to sit where the ten-year sum says it does.
+  // The rebuilt cars all move one gauge, so its HOLD mark has to sit where the ten-year sum says it does.
   record("poker ledger: borrowing at the HOLD mark sits between half the military gone and all of it",
     L.hold > L.deficit - military && L.hold < L.deficit - military / 2, String(L.hold));
   // Treasury's debt statement of 30 September 2026, added up separately: rolling five years of notes and bonds at that
@@ -65488,6 +65505,20 @@ const pokerLedgerChecks = (BL) => {
   const roll = L.rolled ? [0, 1, 2, 3, 4, 5].map(L.rolled) : [];
   record("poker ledger: renewing old notes and bonds raises the yearly interest every year, by about $163.5bn after five",
     roll[0] === 0 && roll.every((v, i) => !i || v > roll[i - 1]) && Math.abs(roll[5] - 163.5) < .5 && L.rolled(9) === roll[5], JSON.stringify(roll));
+  // Published figures typed in again: the 2026 Trustees reports for Social Security and Medicare, Treasury for income tax.
+  const s = L.security, m = L.medicare, tax = L.incomeTax, up = a => a.every((v, i) => !i || v > a[i - 1]);
+  record("poker ledger: workers per retiree, Medicare's bill and patients, and the 2023 income tax fall match the published tables",
+    !!s && s.workers[0].join() === "1960,5.1" && s.workers.at(-1).join() === "2034,2.4" && up(s.workers.map(w => w[0])) &&
+    m[0].join() === "2025,1210.1,69.289" && m.at(-1).join() === "2035,2543.1,80.632" && [0, 1, 2].every(k => up(m.map(y => y[k]))) &&
+    Math.round(tax.before - tax.after) === 456, JSON.stringify({ s, m, tax }));
+  const eased = s ? [s.raise(), s.trim(), s.wait()] : [];
+  record("Sovereign car 3: raising the tax, trimming benefits and waiting each ease the borrowing, waiting eases it least, and none reaches HOLD",
+    eased.length === 3 && eased.every(v => v > 0 && L.deficit - v > L.hold) && eased[2] < eased[0] && eased[2] < eased[1], JSON.stringify(eased));
+  const cuts = m ? m.map((_, i) => L.flat(i)) : [], bill = i => m[i][1] * (1 - cuts[i] / 100);
+  record("Sovereign car 4: holding Medicare's bill flat takes a deeper cut every year, past half by 2035, and each cut is the smallest that does it",
+    cuts[0] === 0 && up(cuts) && cuts.at(-1) > 50 && cuts.every((c, i) => bill(i) <= m[0][1] && (!i || m[i][1] * (1 - (c - 1) / 100) > m[0][1])), JSON.stringify(cuts));
+  record("Sovereign car 8: a tenth more tax and then a fall like 2023's leaves the year borrowing about what it did before",
+    !!tax && Math.abs(L.slump(.1) - .1 * L.receipts) < 10 && L.slump(0) > 0 && L.slump(.2) < .2 * L.receipts, tax && String(L.slump(.1)));
   // The figures CBO and Treasury publish, to the billion. A carver skips a character it has no glyph for, so a sum could
   // lose its dollar sign without a word.
   const flaps = D.flaps || [], shown = flaps.map(f => f.join(" "));
