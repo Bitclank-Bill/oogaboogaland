@@ -46,7 +46,7 @@
     if (live && fixed) { returning=true; shot.reset(); update(); BL.sheet.closePanel("cloud"); }
     else reset();
   };
-  // Done, Escape and B all leave the drone where it is.
+  // Done, Escape, A and B all leave the drone where it is.
   const leave=()=>{
     if (!editing) return;
     if (!manual) F.read(shot.camera,draft.camera);

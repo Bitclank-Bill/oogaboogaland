@@ -805,7 +805,7 @@ body[data-ui="next"] {
 .oc:not(.oc-wide) .oc-chat .hc-open-island span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 @media (pointer: coarse) { .oc:not(.oc-wide) .oc-chat .hc-open-island { width: 44px; height: 44px; } }
 
-/* The dialogs' one frame is their own: the slab inside draws none, and what is chosen or focused is gold, as in the panels. */
+/* The dialogs' one frame is their own: the slab inside draws none, and what is chosen is teal and focus is orange, as in the panels. */
 .oc :is(.hc-preview, .hc-start) { padding: 20px; }
 .oc :is(.hc-preview, .hc-start) .hc-start-slab { gap: 14px; padding: 0; border: 0; background: none; box-shadow: none; }
 .oc :is(.hc-preview, .hc-start) .hc-start-go { margin-top: 6px; }
