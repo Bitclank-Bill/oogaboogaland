@@ -6301,9 +6301,12 @@ body[data-ui="next"] .presets [data-action="leave"] {
   #view-hud { display: none; }
 }
 
-.jetpack-hud[data-equipped="true"] .jetpack-icon {
-  transform: translateX(-13px);
-}
+#jetpack-hud { width: 52px; }
+#jetpack-hud[data-equipped="false"] .jetpack-flames { display: none; }
+/* Centre the tanks alone when the six pixels of flame are gone. */
+#jetpack-hud[data-equipped="false"] .jetpack-icon { transform: translateY(3px); }
+#jetpack-fuel-compact-fill { transform-box: fill-box; transform-origin: center bottom; }
+#jetpack-fuel-compact[data-level="low"] #jetpack-fuel-compact-fill { fill: var(--danger); }
 
 /* The Block Party's dancing level in the banner (timechain-party-dance.js): a slab as tall as the equipment buttons, a
    step down and a step up either side of the dancer and the level, which warms from paper to banana gold as it rises. */
@@ -6487,8 +6490,7 @@ body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none;
 }
 
 .primary-hud[data-equipped="true"],
-.weapon-hud[data-equipped="true"],
-.jetpack-hud[data-equipped="true"] {
+.weapon-hud[data-equipped="true"] {
   border-bottom-color: var(--accent);
 }
 
@@ -6628,11 +6630,6 @@ body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none;
   opacity: 0;
   visibility: hidden;
   transition: opacity 0.1s ease, visibility 0s linear 0.1s;
-}
-
-.jetpack-hud:not([data-equipped="true"]) .jetpack-compact {
-  opacity: 0;
-  visibility: hidden;
 }
 
 .equipment-compact[data-level="empty"] {
