@@ -30,11 +30,13 @@ export function externalizeAudio(html, root, out) {
 
 // A hunt track is the only module in its group. Give the deferred loader the MP3
 // itself so it can fetch the current and next tracks without parsing megabytes of JS.
+// The page's markup picks the file, so it is read as text and never run: a deploy's build runs reviewed files only.
 export function stageHuntTrack(group, parts, out) {
-  const key = group.slice("halloween-track-".length), context = { window: {} };
+  const key = group.slice("halloween-track-".length);
   if (parts.length !== 1 || !/^[a-z]+$/.test(key)) throw new Error("Invalid hunt group: " + group);
-  vm.runInNewContext(parts[0], context);
-  const encoded = context.window.BL.ghostMusic[key], bytes = Buffer.from(encoded, "base64");
+  const found = [...parts[0].matchAll(/^ *\(BL\.ghostMusic = BL\.ghostMusic \|\| \{\}\)\.([a-z]+) = "([A-Za-z0-9+/=]+)";$/gm)];
+  if (found.length !== 1 || found[0][1] !== key) throw new Error("Invalid hunt recording: " + key);
+  const encoded = found[0][2], bytes = Buffer.from(encoded, "base64");
   if (bytes.toString("ascii", 0, 3) !== "ID3" || bytes.toString("base64") !== encoded) throw new Error("Invalid hunt recording: " + key);
   const name = `${group}-${hash(bytes, "hex").slice(0, 16)}.mp3`;
   mkdirSync(join(out, "audio"), { recursive: true });

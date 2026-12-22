@@ -11,7 +11,7 @@
 // dress has no column and stays in the repository.
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
+import { createContext, runInContext } from "node:vm";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkBaked, sourceOf } from "./character-bake.mjs";
@@ -57,14 +57,18 @@ export const writeCharacters = () => {
   return files.length;
 };
 
-// The registry as the page builds it, under a minimal window shim.
+// The registry's rows as the page builds them, `dress` only as whether there is one. Character files are not reviewed as
+// the scripts are, and deploys run this: their context holds nothing of Node's, and only text comes out of it.
 export const readCharacters = () => {
   writeCharacters();
-  const context = { window: {}, URLSearchParams, location: { search: "" } };
+  const context = createContext(Object.create(null));
+  runInContext("window = globalThis", context);
   for (const name of ["math", "scene", "models", "characters", "character-baked", "characters.gen"]) {
-    runInNewContext(readFileSync(join(root, "src", "js", `${name}.js`), "utf8"), context);
+    runInContext(readFileSync(join(root, "src", "js", `${name}.js`), "utf8"), context);
   }
-  return context.window.BL.characters.all();
+  const rows = runInContext("JSON.stringify(BL.characters.all().map((c) => ({ ...c, dress: !!c.dress })))", context);
+  if (typeof rows !== "string") throw new Error("characters: the registry could not be read");
+  return JSON.parse(rows);
 };
 
 const iso = (seconds) => new Date(seconds * 1e3).toISOString();
