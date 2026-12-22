@@ -416,7 +416,7 @@ The sound is an eight-second crackle over an ember rumble, synthesized in Web Au
 
 ## Shared Tess
 
-The island guide uses an opt-in FIFO queue for signed-in room visitors. Turns and visual movement are shared; conversation text and camera controls stay private. See [Shared Tess](shared-tess.md) for timing, reconnect, persistence and standalone behavior.
+Off for now with her pop-up (#1700): no visitor joins the queue unless the page has `debug=1&tesspopup=1`. With it on, the island guide uses an opt-in FIFO queue for signed-in room visitors. Turns and visual movement are shared; conversation text and camera controls stay private. See [Shared Tess](shared-tess.md) for timing, reconnect, persistence and standalone behavior.
 
 ## Voice
 
